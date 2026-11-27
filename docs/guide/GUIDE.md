@@ -171,6 +171,7 @@ build/rakupp -I lib program.raku      # add lib dirs to the module search path
 | `--precomp-files=on\|off` | Cache the main program's own parse (**off** by default) |
 | `--precomp-info` | What is cached, where, and what it holds — see [CACHING.md](CACHING.md) |
 | `--precomp-clean` | Empty that cache (entries are derived data — always safe) |
+| `--rat-roundtrip=on\|off` | `Num.Rat` with no epsilon gives the simplest fraction that converts back to the same Num, rather than Rakudo's absolute 1e-6 (**off** by default) — see [the FAQ](faq/differences.md#numrat-and-small-numbers-opt-in) |
 | `--highlight [SRC]` | Syntax-highlight Raku — `--html` (default) or `--ansi`; a `pygmentize` drop-in |
 | `--doc-links [SRC]` | Every construct linked to its docs.raku.org page — a list, `--html`, `--ansi` or `--json` ([CLI.md](CLI.md#linking-a-program-to-its-documentation---doc-links)) |
 | `--help`, `-h` | Show help |
@@ -190,6 +191,7 @@ program `use`s are found and embedded, so the binary needs nothing at run time.
 | `RAKUPP_NO_PRECOMP=1` | Force both caches off for this run — see [CACHING.md](CACHING.md) |
 | `RAKUPP_PRECOMP_MODULES=1`, `RAKUPP_PRECOMP_FILES=1` | Turn a half on for this run only, without saving it |
 | `RAKUPP_PRECOMP_DIR=…` | Put the cache somewhere other than `~/.cache/rakupp/precomp` |
+| `RAKUPP_RAT_ROUNDTRIP=1` (or `0`) | Turn `--rat-roundtrip` on (or off) for this run only, over the saved setting |
 | `RAKUPP_CONFIG=…` | Use a different settings file than `~/.config/rakupp/rakupp.config` |
 | `RAKUPP_TRACE=1` | Report every module as it loads: where it came from, and whether it parsed or came from the cache |
 | `RAKUPP_NO_DECLCHECK=1` | Skip the check that refuses a program naming an undeclared variable before it starts — see [CLI.md](CLI.md) |

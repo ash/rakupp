@@ -480,6 +480,9 @@ std::string precompModulesSource();
 std::string precompFilesSource();
 std::string precompConfigPath();
 bool precompSetSetting(const std::string& key, bool on);
+// `rakupp --rat-roundtrip=on` (config key rat-roundtrip, RAKUPP_RAT_ROUNDTRIP
+// for one run): Num.Rat's default epsilon becomes 0 rather than Rakudo's 1e-6.
+bool ratRoundtripEnabled();
 
 // Where the precompiled-AST cache lives (see loadModule), "" when disabled.
 std::string precompCacheDir();

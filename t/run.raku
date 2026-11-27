@@ -1696,6 +1696,31 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         ok($x == 4 && $e.contains('Usage'), '--precomp-modules=bogus: usage error, exit 4');
     }
 
+    # rat-roundtrip: off, Num.Rat is Rakudo's (absolute 1e-6: 1e-5 is 1/99999,
+    # 1e-6 is 0); on, from the env var or the saved setting, no epsilon means 0
+    {
+        my $cfg = $work.add('rat.config');
+        sub rat-run(*%extra) {
+            my %e = %*ENV; %e<RAKUPP_RAT_ROUNDTRIP>:delete; %e<RAKUPP_CONFIG> = $cfg.Str;
+            %e{.key} = .value for %extra;
+            my $p = run($*EXECUTABLE, '-e',
+                'say (1e-5, 1e-6, pi).map(*.Rat.nude.join("/")).join(" "), " ", pi.Rat(1e-6).nude.join("/")',
+                :out, :!err, :env(%e));
+            $p.out.slurp(:close)
+        }
+        my $rakudo = "1/99999 0/1 355/113 355/113\n";
+        my $round  = "1/100000 1/1000000 245850922/78256779 355/113\n";
+        ok(rat-run() eq $rakudo, 'Num.Rat by default: Rakudo\'s absolute 1e-6');
+        ok(rat-run(:RAKUPP_RAT_ROUNDTRIP<1>) eq $round, 'RAKUPP_RAT_ROUNDTRIP=1: the round-trip fraction; an explicit epsilon still wins');
+        my $set = run($*EXECUTABLE, '--rat-roundtrip=on', :out, :!err, :env(%(%*ENV, RAKUPP_CONFIG => $cfg.Str)));
+        $set.out.slurp(:close);
+        ok($set.exitcode == 0 && $cfg.slurp.contains('rat-roundtrip = on'), '--rat-roundtrip=on saves the setting');
+        ok(rat-run() eq $round, 'the saved setting turns it on');
+        ok(rat-run(:RAKUPP_RAT_ROUNDTRIP<0>) eq $rakudo, 'RAKUPP_RAT_ROUNDTRIP=0 overrides the saved setting');
+        my ($o, $e, $x) = run-rakupp-err('--rat-roundtrip=bogus');
+        ok($x == 4 && $e.contains('Usage'), '--rat-roundtrip=bogus: usage error, exit 4');
+    }
+
     # a program named by a URL, fetched with curl — offline: file:// is a URL
     # curl reads, and a stand-in curl on PATH shows what a GitHub page becomes
     {

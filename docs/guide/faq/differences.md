@@ -51,6 +51,43 @@ not*. Most are small — `1.asinh` gives the documented `0.881373587019543` here
 rather than real wins; the classified list lives in
 [the spec site's source](https://github.com/ash/raku.online/tree/main/sites/spec).
 
+### `Num.Rat` and small numbers (opt-in)
+
+By default, `Num.Rat` matches Rakudo. Its signature is
+`Rat(Real $epsilon = 1e-6)`, and it returns the first continued-fraction
+convergent within epsilon of the number. That epsilon is **absolute**, so it
+stops working once the number is near 1e-6 itself:
+
+```raku
+say 1e-4.Rat.nude;    # (1 10000)
+say 1e-5.Rat.nude;    # (1 99999)    ← within 1e-6, so the walk stops early
+say 1e-6.Rat.nude;    # (0 1)        ← 0 is within 1e-6 of 1e-6
+say pi.Rat.nude;      # (355 113)
+```
+
+Both engines print the same results. This is documented behaviour, not a bug.
+Raku++ offers a switch that changes the default to epsilon 0. `.Rat` then
+returns the simplest convergent that converts back to the same Num, as
+`.Rat(0)` does in both engines:
+
+```bash
+rakupp --rat-roundtrip=on              # saved in ~/.config/rakupp/rakupp.config
+RAKUPP_RAT_ROUNDTRIP=1 rakupp app.raku # this run only (=0 forces it off)
+```
+
+```raku
+say 1e-5.Rat.nude;        # (1 100000)
+say 1e-6.Rat.nude;        # (1 1000000)
+say 0.1e0.Rat.nude;       # (1 10)
+say pi.Rat.nude;          # (245850922 78256779)  ← no longer 355/113
+say pi.Rat(1e-6).nude;    # (355 113)             ← an explicit epsilon still wins
+```
+
+It applies to `.Rat` and `.FatRat` on a Num when no epsilon is given. It is
+off by default because it changes answers a Rakudo program may rely on, and
+Roast's `pi.Rat` checks among them. For code that has to be portable, write
+`.Rat(0)`. A program compiled with `--exe` reads the setting where it runs.
+
 ## Where Rakudo is ahead
 
 **Maturity and coverage.** Rakudo is a complete, production implementation with

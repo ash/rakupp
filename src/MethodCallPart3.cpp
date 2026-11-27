@@ -2417,7 +2417,9 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             // `.Rat(0)` is therefore NOT the double's exact binary value, in
             // either engine: `0.1e0.Rat(0)` is 1/10.
             double x = inv.toNum();
-            double eps = args.size() > 0 ? args[0].toNum() : 1e-6;
+            // `rat-roundtrip` on: no epsilon means 0, the simplest convergent that
+            // is the same double again (1e-5 → 1/100000, 1e-6 → 1/1000000)
+            double eps = args.size() > 0 ? args[0].toNum() : ratRoundtripEnabled() ? 0.0 : 1e-6;
             const bool neg = x < 0;
             const double num = neg ? -x : x;
             double fr = num - std::floor(num);

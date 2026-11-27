@@ -2803,6 +2803,7 @@ static const FlagDoc kFlagDocs[] = {
     {"--precomp-clean", 0, nullptr, "empty the parsed-module cache"},
     {"--precomp-modules", 1, "on off", "cache the parse of used modules"},
     {"--precomp-files", 1, "on off", "cache the parse of the main program itself"},
+    {"--rat-roundtrip", 1, "on off", "Num.Rat with no epsilon gives the fraction that round-trips"},
     {"--mcp", 0, nullptr, "serve the interpreter over the Model Context Protocol"},
     {"--timeout", 1, nullptr, "seconds a stuck --mcp call gets"},
     {"--lsp", 0, nullptr, "run the Language Server"},
@@ -3152,6 +3153,13 @@ static void reportParseErrorIn(const ParseError& e, const std::string& src, cons
         if (b != std::string::npos && b <= src.size()) sl = src.substr(b, src.find('\n', b) - b);
     }
     printParseError(e, sl, e.file.empty() ? fileName : e.file);
+}
+
+// The `--key=on|off` flags that save a switch in the config file.
+static bool isSettingFlag(const std::string& a) {
+    for (const char* k : {"--precomp-modules=", "--precomp-files=", "--rat-roundtrip="})
+        if (a.rfind(k, 0) == 0) return true;
+    return false;
 }
 
 int main(int argc, char** argv) {
@@ -3613,7 +3621,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (a == "--ast-roundtrip") { if (!setMode(Mode::AstRoundtrip, a)) return 4; continue; }
-            if (a.rfind("--precomp-modules=", 0) == 0 || a.rfind("--precomp-files=", 0) == 0) {
+            if (isSettingFlag(a)) {
                 if (!setMode(Mode::PrecompSetting, a.substr(0, a.find('=')))) return 4;
                 auto eq = a.find('=');
                 precompKey = a.substr(2, eq - 2); precompVal = a.substr(eq + 1);
@@ -4132,6 +4140,7 @@ int main(int argc, char** argv) {
 "  rakupp --precomp-clean       Empty it (entries are derived data — always safe)\n"
 "  rakupp --precomp-modules=on|off   Cache the parse of `use`d modules (default off)\n"
 "  rakupp --precomp-files=on|off     Cache the main program's own parse (default off)\n"
+"  rakupp --rat-roundtrip=on|off     Num.Rat: the fraction that round-trips, not Rakudo's 1e-6 (default off)\n"
 "  rakupp --cpp SRC [-O]        Print the C++ that --exe would transpile to\n"
 "                               (--target=cpp; -o OUT.cpp writes it; add -O to\n"
 "                               print the optimized codegen instead)\n"

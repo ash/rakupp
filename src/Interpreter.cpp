@@ -8795,6 +8795,18 @@ static bool precompProgramEnabled() {
     return v;
 }
 
+// `rat-roundtrip`: a Num's .Rat/.FatRat with no epsilon walks to the first
+// convergent that converts back to the same Num (as `.Rat(0)` does), instead of
+// Rakudo's absolute 1e-6, which turns 1e-5 into 1/99999 and 1e-6 into 0. Off by
+// default, since it changes answers (pi.Rat is no longer 355/113).
+bool ratRoundtripEnabled() {
+    static bool v = [] {
+        if (const char* e = std::getenv("RAKUPP_RAT_ROUNDTRIP")) return truthySetting(e);
+        return truthySetting(configGet("rat-roundtrip"));
+    }();
+    return v;
+}
+
 #ifndef RAKUPP_VERSION
 #define RAKUPP_VERSION "0.0.0"
 #endif
@@ -9024,7 +9036,7 @@ std::string precompConfigPath()    { return configPath(); }
 // Rewrite one key in the config, leaving every other line as the user wrote it —
 // including comments and anything a later version adds.
 bool precompSetSetting(const std::string& key, bool on) {
-    if (!(key == "precomp-modules" || key == "precomp-files")) return false;
+    if (!(key == "precomp-modules" || key == "precomp-files" || key == "rat-roundtrip")) return false;
     std::string path = configPath();
     if (path.empty()) return false;
     auto slash = path.rfind('/');
