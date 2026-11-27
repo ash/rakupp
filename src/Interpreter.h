@@ -5354,6 +5354,7 @@ private:
     // subscript base), not to overwrite it — so a read-only attribute is fine
     // (`$obj.ro-attr.inner = v` mutates what ro-attr points at; `$obj.ro-attr = v` still dies).
     Value* lvalue(Expr* e, bool asInvocant = false);
+    Value* ourWriteSlot(const std::string& name);   // `@OUR::B = …` on an undeclared B
     Value* lvalueThroughRw(Expr* e);   // lvalue() for a container leaving the routine
     int rwThroughDepth_ = 0;           // recursion guard for lvalueThroughRw's chain walk
     ValueList evalArgs(const std::vector<ExprPtr>& exprs); // spreads `|@a`

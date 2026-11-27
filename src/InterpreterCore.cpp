@@ -11483,6 +11483,20 @@ void Interpreter::immutableCallTarget(MethodCall* mc, const std::string& name, c
         throwImmutable(methodCall(inv, name, none));
     }
 }
+// A write through `OUR::` to a package variable nobody declared: it springs
+// into being, as `$GLOBAL::x = …` does. At the top level that is GLOBAL's `$x`
+// (pseudo-6e.t's root subtest writes one and reads it back) unless a lexical
+// has the name; inside `package P` it is `@P::B`, which evalVarExpr's read arm
+// finds, whatever `my @B` is in scope. Null: the ordinary lvalue path decides.
+Value* Interpreter::ourWriteSlot(const std::string& name) {
+    if (!global_ || !tctx().cur || name.size() < 2 || !std::strchr("$@%", name[0])) return nullptr;
+    const std::string& pp = tctx().pkgPrefix;
+    const std::string q = pp.empty() ? name : name.substr(0, 1) + pp + name.substr(1);
+    if (Value* p = tctx().cur->find(q)) return pp.empty() ? nullptr : p;
+    if (!global_->vars.count(q)) global_->define(q, defaultFor(name[0]));
+    return &global_->vars[q];
+}
+
 Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
     // set only by the arms that resolve an immutable place, which is rare —
     // test before clearing so the common lvalue() pays one length compare
@@ -11530,15 +11544,8 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         if (ve->viaPseudoPkg && vd.pseudoPkg == "DYNAMIC" && !ve->declare &&
             ve->name.size() > 2 && ve->name[1] == '*')
             if (Value* p = findDynamicViaGlobal(ve->name)) return p;
-        // `OUR::<$x> = …` at the top level, with no `our $x` anywhere: the
-        // package variable springs into being, as `$GLOBAL::x = …` does
-        // (pseudo-6e.t's root subtest writes one and reads it back)
-        if (ve->viaPseudoPkg && vd.pseudoPkg == "OUR" && !ve->declare && global_ &&
-            tctx().pkgPrefix.empty() && ve->name.size() > 1 && std::strchr("$@%", ve->name[0]) &&
-            tctx().cur && !tctx().cur->find(ve->name)) {
-            global_->define(ve->name, defaultFor(sigil));
-            return &global_->vars[ve->name];
-        }
+        if (ve->viaPseudoPkg && vd.pseudoPkg == "OUR" && !ve->declare)
+            if (Value* p = ourWriteSlot(ve->name)) return p;
 
         if (ve->declare) {
             if (vd.declScope == "state" && tcx.curStateEnv) { // persistent across calls

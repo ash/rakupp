@@ -5,6 +5,9 @@
 # and `with %Foo::BAR` entered its block. Rakudo answers Any, as it does for
 # `$Foo::BAR`. `%OUR::BAR` was worse: X::Undeclared where Rakudo answers Any.
 # A write still installs the symbol, and declared names read as they are.
+# A write through `OUR::` inside a package to a name it never declared died
+# with X::Undeclared too; Rakudo creates the package variable (`@P::B`), and a
+# `my @B` in scope is not it.
 #
 # Contract: exit 0 + last line PASS.
 my @fail;
@@ -31,6 +34,21 @@ package P {
     check %OUR::H2<b>, 2, 'declared %OUR::H2';
 }
 check %OUR::NOPE.defined, False, '%OUR::NOPE at file scope';
+package Q {
+    @OUR::B.push(5);
+    %OUR::C<k> = 1;
+    $OUR::D = 3;
+    my @L = 9;
+    @OUR::L.push(2);
+    check @L.List, (9,), 'a lexical @L is not @OUR::L';
+    sub f { @OUR::F.push(7) }
+    f(); f();
+}
+check @Q::B.List, (5,), '@OUR::B.push in a package creates @Q::B';
+check %Q::C<k>, 1, '%OUR::C<k> = 1 creates %Q::C';
+check $Q::D, 3, '$OUR::D = 3 creates $Q::D';
+check @Q::L.List, (2,), '@OUR::L beside a lexical @L';
+check @Q::F.List, (7, 7), '@OUR::F from a sub in the package';
 
 if @fail { .say for @fail; say 'FAIL'; exit 1 }
 say 'PASS';
