@@ -259,13 +259,13 @@ Value typedElemDefault(const Value& base);
 inline void fillArrayHoles(const Value& arr, ValueList& items) {
     if (arr.t != VT::Array) return;
     if (arr.elemDefault()) {
-        for (auto& e : items) if (e.t == VT::Any) e = *arr.elemDefault();
+        for (auto& e : items) if (e.isHole()) e = *arr.elemDefault();
         return;
     }
     if (arr.ofType().empty() || !std::isupper((unsigned char)arr.ofType()[0])) return;
     Value d; bool have = false;
     for (auto& e : items)
-        if (e.t == VT::Any) { if (!have) { d = typedElemDefault(arr); have = true; } e = d; }
+        if (e.isHole()) { if (!have) { d = typedElemDefault(arr); have = true; } e = d; }
 }
 // A negative (or int64-overflowing) START POSITION for a string search is out of
 // range: a returned X::OutOfRange Failure naming the method (Str sheet ST-27).

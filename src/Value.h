@@ -1328,6 +1328,14 @@ struct Value {
     // 10). Read a Pair's key through hasPairKey()/pairKeyV()/nonStrKey() and
     // set it through setPairKey(); pairKeyRaw() does not see an inline one.
     bool keyInt : 1;
+    // An ARRAY SLOT nobody wrote: a hole (`my @a; @a[2] = 1` leaves two, `:delete`
+    // leaves one). It is a property of the SLOT, kept on the undefined Any that
+    // fills it, and no value has it: an undefined value that is stored (`@a[0] =
+    // $u`, `@a.push: %h<missing>`) is an element that is there. Made by
+    // Value::hole(), asked by isHole(); a whole-Value store over the slot clears
+    // it, being a copy of a value that does not have it. Read it nowhere else.
+    bool unset_ : 1;
+    bool isHole() const { return t == VT::Any && unset_; }
     // Native int width (uint8/int16/…), 0 = not native; wraps on assignment.
     // Held in BYTES (it is only ever 0/8/16/32/64 bits), so it is 4 bits and
     // the flags with it are two bytes: read natBits(), write setNatBits().
@@ -1366,7 +1374,7 @@ struct Value {
                i == o.i && s.sameRep(o.s) && hashKind == o.hashKind &&
                b == o.b && isList == o.isList && itemized == o.itemized &&
                objKeyed == o.objKeyed && readonly == o.readonly && immutableBind == o.immutableBind &&
-               pairValRO == o.pairValRO && namedArg == o.namedArg && natSigned == o.natSigned && keyInt == o.keyInt &&
+               pairValRO == o.pairValRO && namedArg == o.namedArg && natSigned == o.natSigned && keyInt == o.keyInt && unset_ == o.unset_ &&
                natFloat == o.natFloat && natBytes_ == o.natBytes_;
     }
 
@@ -1605,10 +1613,11 @@ struct Value {
     // and MSVC refuses it under /std:c++17 (clang and gcc accept it).
     Value() : t(VT::Any), b(false), isList(false), itemized(false), objKeyed(false),
               readonly(false), immutableBind(false), pairValRO(false), namedArg(false),
-              natSigned(false), natFloat(false), keyInt(false), natBytes_(0) {}
+              natSigned(false), natFloat(false), keyInt(false), unset_(false), natBytes_(0) {}
 
     static Value nil() { Value v; v.t = VT::Nil; return v; }
     static Value any() { Value v; v.t = VT::Any; return v; }
+    static Value hole() { Value v; v.t = VT::Any; v.unset_ = true; return v; }   // (see unset_)
     static Value boolean(bool x) { Value v; v.t = VT::Bool; v.b = x; return v; }
     static Value integer(long long x) { Value v; v.t = VT::Int; v.i = x; return v; }
     static Value bigint(const BigInt& b) {

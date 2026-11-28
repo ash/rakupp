@@ -2108,7 +2108,7 @@ static bool rakuIdentKey(std::string_view s) {
 // LA-21). A hole is an undefined Any; a stored Any type object looks the same
 // to a reader, which is how Rakudo prints those too.
 static Value arrayHoleFill(const Value& arr, const Value& e) {
-    if (e.t != VT::Any) return e;
+    if (!e.isHole()) return e;
     if (arr.elemDefault()) return *arr.elemDefault();
     if (!arr.ofType().empty() && arr.ofType() != "Mu" &&
         arr.ofType().find(',') == std::string::npos &&
@@ -6977,7 +6977,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         if (i >= (1LL << 20)) growToIndexCheck(i);
         if (inv.ext()) materializeLazy(inv, (size_t)i + 1);
         if (i >= 0) {
-            while ((long long)inv.arr()->size() <= i) inv.arr()->push_back(Value::any());
+            while ((long long)inv.arr()->size() <= i) inv.arr()->push_back(Value::hole());
             (*inv.arr())[(size_t)i] = args[1];
             return args[1];
         }

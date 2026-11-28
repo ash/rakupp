@@ -774,9 +774,9 @@ bool isNativeScalarName(const std::string& t);
 // `my %g = %h` after `%h<b> := $var` must not follow $var (S03-binding/hashes.t).
 // One test of two bytes per element on the fresh, cache-hot buffer.
 static inline void decontCopied(Value& e) {
-    if (e.readonly | (e.t == VT::Hash)) {
+    if (e.readonly | (e.t == VT::Hash) | e.unset_) {   // (…and a copied hole is a value: Any)
         if (e.t == VT::Hash && e.hash() && g_deproxy && e.hashKind == "Proxy") e = g_deproxy(e);
-        e.readonly = e.immutableBind = false;
+        e.readonly = e.immutableBind = e.unset_ = false;
     }
 }
 static inline void decontCopiedElems(ValueList& l) {

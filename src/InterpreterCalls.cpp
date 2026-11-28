@@ -769,7 +769,7 @@ bool Interpreter::assignMultiDimSlice(Expr* target, const Value& rhs) {
                 long long i = tup[d2].toInt();
                 if (i < 0) negIndexThrow(i);
                 if (i >= (1LL << 20)) growToIndexCheck(i);   // (an index past the machine's memory)
-                while ((long long)node->arr()->size() <= i) node->arr()->push_back(Value::any());
+                while ((long long)node->arr()->size() <= i) node->arr()->push_back(Value::hole());
                 node = &(*node->arr())[i];
             }
         }
@@ -2996,7 +2996,7 @@ static Value keptWrite(Interpreter& I, const Value& proxy, Value nv) {
             if (at >= in->size()) {
                 if (!grow) return;
                 if (at >= ((size_t)1 << 20)) growToIndexCheck((long long)at);   // (an index past the machine's memory)
-                while (in->size() <= at) in->push_back(Value::any());   // (a slice's place past the end)
+                while (in->size() <= at) in->push_back(Value::hole());   // (a slice's place past the end)
             }
             Value& slot = (*in)[at];
             if (!(slot.t == VT::Hash && slot.hashKind == proxyKind() && slot.hash())) { slot = nv; return; }
@@ -4223,7 +4223,7 @@ void Interpreter::assignListTarget(ListExpr* lst, const Value& rhs, bool isBindi
                             long long i = k.toInt();
                             if (i < 0) continue;
                             if (i >= (1LL << 20)) growToIndexCheck(i);   // (an index past the machine's memory)
-                            if ((size_t)i >= bp->arr()->size()) bp->arrRef().resize((size_t)i + 1, Value::any());
+                            if ((size_t)i >= bp->arr()->size()) bp->arrRef().resize((size_t)i + 1, Value::hole());
                             bp->arrRef()[(size_t)i] = v;
                         }
                     }

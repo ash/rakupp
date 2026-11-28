@@ -1261,7 +1261,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         if (i < 0) i += (long long)inv.arr()->size();
         if (i < 0) i = 0;
         if (i >= (1LL << 20)) growToIndexCheck(i);   // (an index past the machine's memory)
-        while ((long long)inv.arr()->size() <= i) inv.arr()->push_back(Value::any());
+        while ((long long)inv.arr()->size() <= i) inv.arr()->push_back(Value::hole());
         (*inv.arr())[(size_t)i] = args[1];
         return args[1];
     }
@@ -2926,7 +2926,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             // `cross(|@a.List)` and `@a.List.flat` see its elements, as in Rakudo
             if (m == "List" && inv.t == VT::Array && !inv.isList && out.arr())
                 for (auto& e : *out.arr()) {
-                    if (e.t == VT::Any) e = Value::nil();
+                    if (e.isHole()) e = Value::nil();
                     e.itemized = false;
                 }
             if (m == "Seq") out.s = "Seq"; // `.Seq` really is one — `(1,2).Seq.raku` says so
@@ -2948,7 +2948,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             // a HOLE in a typed (or defaulted) array reads as what reading it gives
             if (inv.t == VT::Array && (inv.elemDefault() || !inv.ofType().empty()))
                 for (auto& e : items)
-                    if (e.t == VT::Any || e.t == VT::Nil) e = arrayMissingDefaultPublic(inv);
+                    if (e.isHole() || e.t == VT::Nil) e = arrayMissingDefaultPublic(inv);
             Value out = Value::list(items);
             if (inv.t == VT::Array && inv.arr() && inv.arr()->size() == items.size() && !items.empty())
                 attachElemView(out, inv, orderOf(ElemView::Reverse, items.size() - 1));
@@ -4953,7 +4953,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 if (mt.t == VT::Code) {
                     ValueList ca;
                     for (size_t k = 0; k < ar && gi + k < items.size(); k++) ca.push_back(items[gi + k]);
-                    if (aliasable && ar == 1 && !(inv.elemDefault() && (*inv.arr())[gi].t == VT::Any))
+                    if (aliasable && ar == 1 && !(inv.elemDefault() && (*inv.arr())[gi].isHole()))
                         aliasTopic(tctx(), &(*inv.arr())[gi], wbGuard); // $_ mutations alias the element (a hole stays one)
                     try { match = predAnswerTruthy(*this, callCallable(mt, ca), v); }
                     catch (LastEx&) { tctx().topicWriteback = nullptr; break; }   // `last` in the block ends the grep
@@ -5456,7 +5456,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     if (b > 0) return Value::integer(0);
                     std::string f = inv.ofType().substr(0, inv.ofType().find(','));
                     if (!f.empty() && typeNameLead(f[0])) return Value::typeObj(f); }
-                return Value::any();
+                return inv.elemDefault() ? *inv.elemDefault() : Value::any();   // (`is default(42)`: 42, a value that is there)
             };
             // push/unshift add each argument as one element; append/prepend flatten
             // A SLIP argument SLIPS: `@a.push(Empty)` adds nothing and
@@ -5558,7 +5558,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 if (v.t == VT::Array) v.itemized = true;
                 // a HOLE pops or shifts as the container's default, the same
                 // value reading that slot would have given (sheet LA-23)
-                if (v.t == VT::Any && inv.elemDefault()) return *inv.elemDefault();
+                if (v.isHole()) { if (inv.elemDefault()) return *inv.elemDefault(); v = Value::any(); }
                 return v;
             }
             // `.grab` is `.pick` that CONSUMES: the drawn elements leave the

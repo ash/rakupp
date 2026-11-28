@@ -9959,7 +9959,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 if (!inv.isList) {
                     Value d = arrayMissingDefaultPublic(inv);
                     if (d.t == VT::Nil) d = Value::typeObj("Any");   // an untyped Array's is Any
-                    for (auto& e : *r.arr()) if (e.t == VT::Any) e = d;
+                    for (auto& e : *r.arr()) if (e.isHole()) e = d;
                 }
             }
             return r;

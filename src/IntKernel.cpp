@@ -3637,7 +3637,7 @@ void undoContainers(KConts& cc) {
         const size_t was = a.size();
         if (logging(*R.cc, (int)n->lit)) logWrite(*R.cc, (int)n->lit, {CUndo::Size, 0, &a, was, nullptr, Value()});
         a.resize((size_t)i + 1);
-        for (size_t j = was; j <= (size_t)i; j++) a[j] = Value::any();
+        for (size_t j = was; j <= (size_t)i; j++) a[j] = Value::hole();
     }
     if (write && logging(*R.cc, (int)n->lit)) logWrite(*R.cc, (int)n->lit, {CUndo::Elem, 0, &a, (size_t)i, nullptr, a[(size_t)i]});
     return &a[(size_t)i];

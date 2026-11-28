@@ -1,0 +1,43 @@
+# A hole is a slot nobody wrote: past a gap (`@a[3] = 1` leaves three), after
+# `:delete`, in a fresh shaped array. It does not exist, `.List` shows it as
+# Nil, and a read gives the element default (Any, the element type, or
+# `is default`). Whatever is read out of one, or copied from one by
+# assignment, is a value and no hole. The other half of the rule is in
+# stored-undefined-elements: a stored undefined value is no hole.
+# GENERALISE-PLAN phase 4.
+=== grown-gap
+my @a; @a[3] = 1; say @a[0]:exists, ' ', @a[3]:exists, ' ', @a.List.raku, ' ', @a.raku, ' ', @a.elems; @a[3]:delete; say @a.elems;
+=== delete-middle-and-end
+my @b = 1, 2, 3; @b[1]:delete; say @b.raku, ' ', @b[1]:exists, ' ', @b.List.raku; @b[2]:delete; say @b.elems;
+=== typed-gap
+my Int @t; @t[2] = 5; say @t.raku, ' ', @t[0].raku, ' ', @t[0]:exists, ' ', @t.List.raku;
+=== is-default-gap
+my @d is default(7); @d[2] = 1; say @d.raku, ' ', @d[0], ' ', @d[0]:exists; my $u; @d[0] = $u; say @d[0].raku, ' ', @d[0]:exists;
+=== shaped
+my @s[3]; say @s[0]:exists, ' ', @s.raku; @s[1] = 4; say @s[1]:exists;
+=== read-then-push
+my @e; @e[2] = 1; my $x = @e[0]; my @f; @f.push: $x; say @f[0]:exists;
+=== iterate
+my @g; @g[2] = 1; for @g { .say }; say @g.map({ $_ // 'u' }).join(','); say @g.grep(*.defined).elems;
+=== copy-by-assignment
+my @h; @h[1] = 1; my @i = @h; say @i[0]:exists; say @h.reverse.raku; say @h.clone[0]:exists;
+=== written-undefined-among-holes
+my @j; @j[5] = 1; @j[2] = Any; my $u; @j[3] = $u; say (^6).map({ @j[$_]:exists ?? 1 !! 0 }).join;
+=== views
+my @k = 1, 2, 3; @k[5] = 6; say @k.raku; say @k.kv.raku; say @k.pairs.raku;
+=== autoviv-ops
+my @l; @l[2]++; say @l.raku, ' ', @l[0]:exists; my @m; @m[1] += 3; say @m.raku;
+=== slice-grow
+my @n = 1, 2; @n[4, 5] = 7, 8; say @n.raku, (^6).map({ @n[$_]:exists ?? 1 !! 0 }).join;
+=== native
+my int @ni; @ni[3] = 1; say @ni.raku; my @src; @src[1] = 1; my int @nb = @src; say @nb.raku;
+=== unshift-then-grow
+my @o; @o.unshift: 1; @o[3] = 2; say @o.elems, @o.List.raku;
+=== delete-pos-method
+my @p = 1, 2, 3; say @p.DELETE-POS(1); say @p.EXISTS-POS(1), ' ', @p.EXISTS-POS(0), ' ', @p.AT-POS(1).raku;
+=== multi-index-delete
+my @q = [1, 2], [3, 4]; @q[1;0]:delete; say @q[1;0]:exists, ' ', @q[1;1]:exists, ' ', @q.raku;
+=== pop-and-shift-a-hole
+my @r; @r[2] = 1; say @r.shift.raku; my @w = 1; @w[2] = 3; @w[2]:delete; say @w.elems;
+=== typed-copy
+my Int @t; @t[2] = 5; my Int @u = @t; say @u.raku, ' ', @u[0]:exists;

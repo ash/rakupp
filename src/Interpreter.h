@@ -1221,9 +1221,9 @@ bool rtIsDefined(const Value& v);
 inline bool rtIsDefinite(const Value& v) {
     return rtIsDefined(v) || (v.t == VT::Array && v.s == "Slip" && v.enumType().empty());
 }
-// Does an ARRAY SLOT exist? A hole is the bare undefined scalar; a type object
-// put there on purpose (`my @a = 42, Any, 23`) is an element like any other.
-inline bool rtSlotExists(const Value& v) { return v.t == VT::Type || rtIsDefined(v); }
+// Does an ARRAY SLOT exist? All but a hole do (Value::isHole): an undefined value
+// that was stored (`@a[0] = $u`, `my @a = 42, Any, 23`) is an element like any other.
+inline bool rtSlotExists(const Value& v) { return !v.isHole(); }
 
 // Native extension modules (include/rakupp/rakupp_ext.h): dlopen `path`, check
 // its ABI against RAKUPP_EXT_ABI, and hand back the subs it declares. On

@@ -1048,7 +1048,7 @@ Value makeShapedContainer(const std::vector<long long>& dims, const std::string&
     // native (lowercase) element types default to a concrete zero/empty; named
     // types default to the type object; untyped to Any.
     Value elemDef;
-    if (declType.empty()) elemDef = Value::any();
+    if (declType.empty()) elemDef = Value::hole();   // (`my @a[3]; @a[0]:exists` is False)
     else if (declType == "str") elemDef = Value::str("");
     else if (declType.rfind("num", 0) == 0) elemDef = Value::number(0);
     else if (declType.rfind("int", 0) == 0 || declType.rfind("uint", 0) == 0 ||
@@ -4385,6 +4385,7 @@ Value coerceArray(const Value& v, bool nativeTarget) {
         // NOT alias the source (nested itemized arrays are containers, shared by value,
         // matching Rakudo). Mirrors rtArrayVal so the interpreter and native backends agree.
         Value r = Value::array(*v.arr()); r.isList = false;
+        fillArrayHoles(v, *r.arr());   // (a copied hole is the value a read of it gives, and no hole)
         decontCopiedElems(*r.arr());   // …as does an eager gather's take-rw
         // a boxed array's elements are boxed: a native's tags stay behind, or
         // `@a[1] = 0.5` would truncate and `@a[0] + 1` wrap (see dropNativeTags)

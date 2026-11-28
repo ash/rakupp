@@ -2085,12 +2085,12 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                     // an unshaped structure autovivifies on a write, like `@a[1][2] = 9`
                     if (!(cur->t == VT::Array && cur->arr())) *cur = Value::array({});
                     if (ix >= (1LL << 20)) growToIndexCheck(ix);   // (an index past the machine's memory)
-                    while ((long long)cur->arr()->size() <= ix) cur->arr()->push_back(Value::any());
+                    while ((long long)cur->arr()->size() <= ix) cur->arr()->push_back(Value::hole());
                 }
                 if (leaf) {
                     Value& slot = (*cur->arr())[(size_t)ix];
                     if (m == "EXISTS-POS") return Value::boolean(rtSlotExists(slot));
-                    if (m == "AT-POS") return slot;
+                    if (m == "AT-POS") return slot.isHole() ? Value::any() : slot;
                     if (writes) {
                         // a slot BOUND to a plain value has no container to assign into
                         if (m == "ASSIGN-POS" && slot.readonly)
@@ -2100,8 +2100,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                         slot.readonly = (m == "BIND-POS");
                         return args.back();
                     }
-                    Value old = slot;
-                    slot = Value::any();
+                    Value old = slot.isHole() ? Value::any() : slot;
+                    slot = Value::hole();
                     return old;
                 }
                 cur = &(*cur->arr())[(size_t)ix];
@@ -2131,17 +2131,17 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         bool in = i < (long long)inv.arr()->size();
         if (m == "EXISTS-POS") return Value::boolean(in && rtSlotExists((*inv.arr())[i]));
         // (past the end a List has no element default: `(1, 2, 3).AT-POS(5)` is Nil)
-        if (m == "AT-POS") return in ? (*inv.arr())[i] : inv.isList ? Value::nil() : Value::any();
+        if (m == "AT-POS") return in && !(*inv.arr())[i].isHole() ? (*inv.arr())[i] : inv.isList ? Value::nil() : Value::any();
         if (m == "ASSIGN-POS") {
             Value v = args.size() > 1 ? args[1] : Value::any();
             if (i >= (1LL << 20)) growToIndexCheck(i);   // (an index past the machine's memory)
-            if (i >= 0) { while ((long long)inv.arr()->size() <= i) inv.arr()->push_back(Value::any());
+            if (i >= 0) { while ((long long)inv.arr()->size() <= i) inv.arr()->push_back(Value::hole());
                           (*inv.arr())[i] = rtElementItem(v); }
             return v;
         }
         // DELETE-POS
-        Value old = in ? (*inv.arr())[i] : Value::any();
-        if (in) (*inv.arr())[i] = Value::any();
+        Value old = in && !(*inv.arr())[i].isHole() ? (*inv.arr())[i] : Value::any();
+        if (in) (*inv.arr())[i] = Value::hole();
         return old;
     }
     if (m == "minpairs" || m == "maxpairs") {

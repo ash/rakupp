@@ -4019,13 +4019,13 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     cycleMaybeCollect();   // (a flat body clears no scope: the safe point is here)
                     ParStripe es(*this, arr.get()); raceElem(arr.get(), pi, RaceAcc::Read);
                     if (pi >= arr->size()) break;
-                    wasHole = holeDflt && (*arr)[pi].t == VT::Any;
+                    wasHole = holeDflt && (*arr)[pi].isHole();
                     *topic = asTopic(wasHole ? *holeDflt : (*arr)[pi], var, 0);
                 } else {
                     freshScope();
                     ParStripe es(*this, arr.get()); raceElem(arr.get(), pi, RaceAcc::Read);
                     if (pi >= arr->size()) break;
-                    wasHole = holeDflt && (*arr)[pi].t == VT::Any;
+                    wasHole = holeDflt && (*arr)[pi].isHole();
                     topic = &scope->define(var, asTopic(wasHole ? *holeDflt : (*arr)[pi], var, 0));
                 }
                 taf.at(scope.get(), pi);
@@ -13140,7 +13140,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 if (n >= 0) {
                     idxHold = b;
                     if ((long long)n >= (1LL << 20)) growToIndexCheck((long long)n);   // (an index past the machine's memory)
-                    if ((size_t)n >= idxHold.arr()->size()) idxHold.arr()->resize((size_t)n + 1, Value::any());
+                    if ((size_t)n >= idxHold.arr()->size()) idxHold.arr()->resize((size_t)n + 1, Value::hole());
                     return &(*idxHold.arr())[(size_t)n];
                 }
             }
@@ -14322,7 +14322,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                             Value v = nextVal();
                             if (i >= 0) {
                                 if ((long long)i >= (1LL << 20)) growToIndexCheck((long long)i);   // (an index past the machine's memory)
-                                if ((size_t)i >= bp->arr()->size()) bp->arr()->resize((size_t)i + 1, Value::any());
+                                if ((size_t)i >= bp->arr()->size()) bp->arr()->resize((size_t)i + 1, Value::hole());
                                 (*bp->arr())[(size_t)i] = v;
                             }
                             out.arr()->push_back(v);
@@ -15176,7 +15176,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     long long k = idx[i];
                     if (k < 0) negIndexThrow(k);
                     if (k >= (1LL << 20)) growToIndexCheck(k);   // (an index past the machine's memory)
-                    while ((long long)base->arr()->size() <= k) base->arr()->push_back(Value::any());
+                    while ((long long)base->arr()->size() <= k) base->arr()->push_back(Value::hole());
                     Value v = i < vs.size() ? vs[i] : Value::any();
                     v.itemized = false;
                     (*base->arr())[(size_t)k] = v;
@@ -15572,7 +15572,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                             long long n = ks[i].toInt();
                             if (n < 0) continue;
                             if ((long long)n >= (1LL << 20)) growToIndexCheck((long long)n);   // (an index past the machine's memory)
-                            if ((size_t)n >= basep->arr()->size()) basep->arr()->resize((size_t)n + 1, Value::any());
+                            if ((size_t)n >= basep->arr()->size()) basep->arr()->resize((size_t)n + 1, Value::hole());
                             (*basep->arr())[(size_t)n] = v;
                         }
                     }
@@ -15891,7 +15891,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                             long long i = tup[d2].toInt();
                             if (i < 0) negIndexThrow(i);
                             if (i < 0) i = 0;
-                            while ((long long)node->arr()->size() <= i) node->arr()->push_back(Value::any());
+                            while ((long long)node->arr()->size() <= i) node->arr()->push_back(Value::hole());
                             node = &(*node->arr())[i];
                         }
                     }
@@ -16073,7 +16073,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                                 long long j = ks[i].toInt();
                                 if (j < 0) negIndexThrow(j); // (this skipped the key and kept the rest of the assignment)
                                 if ((long long)j >= (1LL << 20)) growToIndexCheck((long long)j);   // (an index past the machine's memory)
-                                if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1, Value::any());
+                                if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1, Value::hole());
                                 storeThrough((*bp->arr())[j], v);
                             }
                             out.arr()->push_back(std::move(took));
@@ -23439,7 +23439,7 @@ Value Interpreter::evalBinary(Binary* b) {
                                         long long j = keys[i].toInt();
                                         if (j < 0) continue;
                                         if ((long long)j >= (1LL << 20)) growToIndexCheck((long long)j);   // (an index past the machine's memory)
-                                        if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1);
+                                        if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1, Value::hole());
                                         (*bp->arr())[j] = v;
                                     }
                                 }
@@ -27466,7 +27466,7 @@ Value Interpreter::evalIndex(Index* idx) {
                     ParStripe rs(*this, &slot); raceElem(bp->arr(), (size_t)i, RaceAcc::Read);
                     // a HOLE of a typed array reads as its element type
                     // (`my Int @a; @a[2] = 1; @a[0]` is Int), as past its end
-                    if (slot.t == VT::Any && !bp->ofType().empty()) return arrayMissingDefault(*bp);
+                    if (slot.isHole()) return bp->ofType().empty() ? Value::any() : arrayMissingDefault(*bp);   // (…and an untyped one's as Any, no hole)
                     return itemizeElem(slot, bp->isList);
                 }
             }
@@ -28409,7 +28409,7 @@ Value Interpreter::evalIndex(Index* idx) {
                     keys.back() = Value::integer(i);
                     if (i >= 0 && i < n && rtSlotExists((*cur.arr())[i])) { exists = true; val = (*cur.arr())[i]; }
                     if (wantDelete && exists) {
-                        (*cur.arr())[i] = Value::any();
+                        (*cur.arr())[i] = Value::hole();
                         while (!cur.arr()->empty() && !rtSlotExists(cur.arr()->back())) cur.arr()->pop_back(); // trailing holes shrink
                     }
                 }
@@ -28463,7 +28463,7 @@ Value Interpreter::evalIndex(Index* idx) {
                         tup.back() = Value::integer(i);
                         if (i >= 0 && i < n && rtSlotExists((*cur.arr())[i])) { exists = true; val = (*cur.arr())[i]; }
                         if (wantDelete && exists) {
-                            (*cur.arr())[i] = Value::any();
+                            (*cur.arr())[i] = Value::hole();
                             while (!cur.arr()->empty() && !rtSlotExists(cur.arr()->back())) cur.arr()->pop_back();
                         }
                     }
@@ -28716,7 +28716,7 @@ Value Interpreter::evalIndex(Index* idx) {
                 if (base.hashKind == "Stash" && !base.s.empty()) stashDeleteSymbol(base.s.copyText(), k);
             }
             else { long long ai = h.keyV.toInt();
-                   if (base.arr() && ai >= 0 && ai < (long long)base.arr()->size()) { raceElem(base.arr(), (size_t)ai, RaceAcc::Write); (*base.arr())[ai] = Value::any(); } }
+                   if (base.arr() && ai >= 0 && ai < (long long)base.arr()->size()) { raceElem(base.arr(), (size_t)ai, RaceAcc::Write); (*base.arr())[ai] = Value::hole(); } }
         }
         // trailing holes shrink the array after deletes (plain subscripts only —
         // a multidim form that fell through indexes NESTED arrays, not this one)
@@ -29095,7 +29095,7 @@ Value Interpreter::evalIndex(Index* idx) {
                 }
                 if (i >= 0 && i < n) {
                     // a hole (deleted slot) in a defaulted/typed array reads as the default
-                    if (base.t == VT::Array && (src[i].t == VT::Nil || src[i].t == VT::Any) &&
+                    if (base.t == VT::Array && (src[i].t == VT::Nil || src[i].isHole()) &&
                         (base.elemDefault() || !base.ofType().empty()))
                         return arrayMissingDefault(base);
                     ParStripe rs(*this, &src[i]); raceElem(&src != &built ? &src : nullptr, (size_t)i, RaceAcc::Read); // torn-copy contract
@@ -29160,7 +29160,7 @@ Value Interpreter::evalIndex(Index* idx) {
                 if (k < n) {
                     // a HOLE in a defaulted/typed array reads as the default, in a
                     // slice as for a single index (`@a is default(42)`, `@a[1,2]`)
-                    if (base.t == VT::Array && (src[k].t == VT::Nil || src[k].t == VT::Any) &&
+                    if (base.t == VT::Array && (src[k].t == VT::Nil || src[k].isHole()) &&
                         (base.elemDefault() || !base.ofType().empty()))
                         out.arr()->push_back(arrayMissingDefault(base));
                     else out.arr()->push_back(src[k]);

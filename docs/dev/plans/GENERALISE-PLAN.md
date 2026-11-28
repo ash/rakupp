@@ -10,9 +10,9 @@ shortcuts each carry a hand-written guard.*
 (the shortcut guards, method side and operator side), except the compiled
 tiers' twins, and phase 2 (user code is asked first, the path
 methods included), and phase 3 (a setting type's name that the program binds is read from the
-scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first row (itemization) is built, and it turned
-up a class of its own (a stored undefined value reads as a hole) that is
-measured and next. Phases 5–6 not started. Two decisions are open; see the last section.**
+scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first row (itemization) is built, and so is the
+class it turned up (a stored undefined value read as a hole); five rows
+and the opt-out list are left. Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -635,17 +635,7 @@ routines changed, each one the shared one.
 13 probes came off `known.txt` (`array-literal-spread` 9 → 3, `undef-in-list`
 24 → 17).
 
-**Found, measured, not fixed: a stored undefined value reads as a hole.** The
-undefined scalar (`my $u`, a missing hash key, a missing element) and a slot
-nobody wrote have one representation, so `my @a = $u; @a[0]:exists` is False
-and `@a.List` shows `(Nil,)`, by whatever route the value was stored: push,
-assignment, the composer, a slurpy, an attribute. `Any` written as a literal
-is a type object and is fine. `stored-undefined-elements` holds 27 ways of
-storing; 25 differ and are on `known.txt`. This is the same row of the table
-turned round: here a value's shape (undefined) stands in for a property of
-the SLOT (never written). The fix is a representation of the hole that no
-value can have, with the readers that ask (`:exists`, `.List`, the native
-copy) asking that; it is the next unit.
+**Found here: a stored undefined value read as a hole.** The next section.
 
 Still listed, and why:
 
@@ -666,6 +656,45 @@ Still listed, and why:
 Cost: constructing an object with an `@` and a `%` attribute from the
 caller's containers, 0.22 s → 0.23 s for 300,000 (the hash is copied now); a
 loop of composers and array assignments, 27.20 → 27.24 billion instructions.
+
+### Phase 4, the hole — built 2026-11-28
+
+The first row of the table turned round: a value's shape (undefined) stood
+in for a property of the SLOT (nobody wrote it). The undefined scalar and an
+unwritten slot had one representation, so by every route an undefined value
+was stored (assignment, `push`, the composer, a slurpy, an attribute, a
+`gather`) it read back as a hole: `my @a = $u; @a[0]:exists` was False and
+`@a.List` showed `(Nil,)`.
+
+- **A hole is its own thing.** `Value::hole()` makes one and `isHole()` asks;
+  it is an undefined Any with one bit set (`unset_`, the last spare bit of
+  Value's tag block, so sizeof(Value) is unchanged), and no value has it. It
+  still reads as an undefined Any to everything that does not ask, so
+  iteration, `.defined`, the kernels and the renderers needed no change.
+- **Who makes one**: the routines that grow an array past its end
+  (`containerFill`, the grow-to-index loops, the integer kernel's), `:delete`
+  and `DELETE-POS`, and a fresh untyped shaped array.
+- **Who asks**: `rtSlotExists` (`:exists`, `EXISTS-POS`, the shrink after a
+  delete), `.List` (a hole is Nil there), the reads that give a typed or
+  `is default` array's default, `fillArrayHoles`, `.raku`.
+- **What is read out of a hole is a value**: an element read, `AT-POS`,
+  `pop`/`shift`, and a copy by assignment (`my @b = @a` leaves no holes, as
+  in Rakudo; a typed source's holes arrive as the element type).
+
+`stored-undefined-elements`: 25 of 27 differed, 4 do. The new `array-holes`
+family pins the other half (what a real hole is) in 18 probes, all agreeing.
+
+Still listed, and why:
+
+- **A Nil stored by `Array.new`, `.Array`, the `push` sub or `splice`** stays
+  Nil where the other routes store the element default. These four do not
+  call `nilElemDefault`; the hole used to hide it (the slot did not exist
+  either way). The four probes left in `stored-undefined-elements`.
+- **A typed shaped array** (`my Int @a[3]`) is filled with its type object,
+  so its slots exist; Rakudo's do not.
+
+Cost: none measured. A loop of indexed stores, reads, copies, grows and
+deletes runs 4.56 → 4.53 billion instructions.
 
 ## Phase 5 — tiers agree, or refuse
 

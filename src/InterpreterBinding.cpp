@@ -4288,7 +4288,7 @@ Value rtIndexAdverb(Value& base, const Value& keyIn, bool isHash, const std::str
     if (wantDelete && exists) {
         if (isHash) base.hash()->erase(key);
         else {
-            (*base.arr())[ai] = Value::any();
+            (*base.arr())[ai] = Value::hole();
             // a trailing delete SHORTENS the array — unless it is LAZY, whose
             // reified prefix is not its end (see evalIndex's adverb arm)
             if (ai == (long long)base.arr()->size() - 1 && !base.ext()) {
@@ -5329,7 +5329,7 @@ Value containerFill(const Value& base) {
         }
         if (d.t != VT::Nil) return d;
     }
-    return Value::any();
+    return Value::hole();
 }
 
 // A Failure used as a subscript throws what it carries, as Rakudo's does, a
@@ -5516,7 +5516,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         if (i < n) {
             const Value& v = (*base.arr())[i];
             // a deleted slot (undefined hole) in a typed/defaulted array reads as the default
-            if (base.t == VT::Array && (v.t == VT::Nil || v.t == VT::Any) &&
+            if (base.t == VT::Array && (v.t == VT::Nil || v.isHole()) &&
                 (base.elemDefault() || !base.ofType().empty()))
                 return arrayMissingDefault(base);
             // an Array's element lives in a Scalar container, so an Array or a
@@ -5524,7 +5524,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
             // has it (a List's elements are bare)
             // (an untyped Array's hole is an empty container: (Any))
             if (base.t == VT::Array && !base.isList && v.t == VT::Nil) return Value::any();
-            Value r = v;
+            Value r = v.isHole() ? Value::any() : v;   // (the value read out of a hole is no hole)
             if (base.t == VT::Array && !base.isList && !v.ext()) itemizeScalar(r);
             return r;
         }
