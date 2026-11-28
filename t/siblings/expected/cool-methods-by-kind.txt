@@ -1,0 +1,120 @@
+=== Int
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== Num
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== Rat
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== Complex
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== Bool
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== Str
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== IntStr
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== IO-Path
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== List
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round
+[exit 0]
+=== Array
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round
+[exit 0]
+=== Seq
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round
+[exit 0]
+=== Range
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round
+[exit 0]
+=== Hash
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round
+[exit 0]
+=== Map
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round
+[exit 0]
+=== Pair
+| split fmt
+[exit 0]
+=== Set
+| split fmt
+[exit 0]
+=== SetHash
+| split fmt
+[exit 0]
+=== Bag
+| split fmt
+[exit 0]
+=== BagHash
+| split fmt
+[exit 0]
+=== Mix
+| split fmt
+[exit 0]
+=== Date
+| IO split fmt succ pred
+[exit 0]
+=== DateTime
+| IO split fmt
+[exit 0]
+=== Duration
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== Instant
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== Version
+| split fmt
+[exit 0]
+=== Buf
+| chars split fmt
+[exit 0]
+=== Blob
+| chars split fmt
+[exit 0]
+=== Regex
+| split fmt
+[exit 0]
+=== Block
+| split fmt
+[exit 0]
+=== Sub
+| split fmt
+[exit 0]
+=== Match
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round
+[exit 0]
+=== Promise
+| split fmt
+[exit 0]
+=== Supply
+| lines words comb split fmt
+[exit 0]
+=== Channel
+| split fmt
+[exit 0]
+=== Exception
+| split fmt
+[exit 0]
+=== Capture
+| split fmt
+[exit 0]
+=== Object
+| split fmt
+[exit 0]
+=== Any-type
+| split fmt
+[exit 0]
+=== Int-type
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]
+=== Str-type
+| IO path lines words comb chars uc lc flip trim chomp substr index contains starts-with split fmt ords abs sqrt floor ceiling round succ pred
+[exit 0]

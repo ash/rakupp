@@ -372,16 +372,47 @@ Still listed:
 - **`IO::Path.contents`** exists here and not in Rakudo.
 - **`.rw` of a Block and a Regex** is Routine's, another matter.
 
-The same shape, not done. The matrix probe that found the path cells
-(18 kinds of value, 52 method names) had 114 cells where we answer and
-Rakudo has no such method. 65 were the path names and are gone. The other
-49 are two more groups of arms that answer by name:
+The matrix probe that found the path cells (18 kinds of value, 52 method
+names) had 114 cells where we answer and Rakudo has no such method. 65 were
+the path names. The other 49 were two more groups of arms that answer by
+name, done next.
 
-- **Cool's string methods on a value that is not Cool**: `.IO`, `.path`,
-  `.lines`, `.words`, `.comb` on a Pair, a Set, a Version, a Regex, a Block,
-  a Date (29 cells).
-- **`.succ` and `.pred`** on a Hash, a List, a Pair, a Range, a Seq, a Set,
-  a Version, a Regex, a Block (18 cells), and `.rw` of a Block (2).
+### Phase 2, Cool's methods and `succ`/`pred` — built 2026-11-28
+
+The arm for `chars`, `uc` or `sqrt` turns whatever reaches it into a string
+or a number. That is right for a Cool value and wrong for the rest:
+`(a => 1).uc` was `"A\t1"`, `set(1).chars` 1, `{ 1 }.lines` a Seq,
+`Any.uc` an empty string, and `(1, 2).succ` 3.
+
+Measured first, as the path names were: `t/siblings/gen/cool-kinds.raku`
+writes one probe a kind, 40 kinds, each listing which of 25 names it has
+(Cool's string and number methods, `succ`, `pred`). Thirteen kinds agreed.
+The ones that did not were always the same eighteen, the kinds that are not
+Cool.
+
+One test, ahead of the ladder (`Interpreter::typeLacksMethod`, asked in
+`methodCallInner`):
+
+- **Which names** comes from a table the engine already had for `.can`:
+  Rakudo's own list of Cool's methods beyond Any's. No new list of names.
+- **Which values**: the kinds that are not Cool (a Pair, a Regex, code, a
+  QuantHash, a Date, a Version, a Capture, a Promise, a Channel, a Supply, an
+  exception, `Any` itself). A name the kind owns stays its own, again from
+  the table where it has the kind (a Supply's `lines`) and by name for two
+  that it does not (a Date's `IO` and `succ`).
+- **`succ` and `pred`** are refused for those kinds and for the Cool ones
+  that do not count: a List, an Array, a Hash, a Range, a Match.
+- The table is trusted only for these names. As a general "does this type
+  have this method" it has gaps (`Code` lists no `name`), so the test does
+  not ask it that.
+
+38 of the 40 kinds agree now. The matrix is at 2 cells of 114: `.rw` of a
+Block and of a Regex. The two kinds left: `Int.IO` and `Str.IO` on the type
+objects, where Rakudo has the method and refuses the invocant another way.
+
+Cost: a method call on a Pair, a Block or a QuantHash asks one hash set
+first. A loop of such calls measures 2.5% slower; calls on other values are
+unchanged.
 
 ## Phase 3 — a type is more than its name
 

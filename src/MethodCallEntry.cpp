@@ -344,6 +344,65 @@ void Interpreter::retypeNamesake(const std::string& type, Value* slot, Env* de, 
     de->x().varDefault[name] = *slot;
 }
 
+// The ladder answers many methods by NAME: the arm for `chars` or `sqrt` turns
+// whatever reaches it into a string or a number. That is right for a Cool
+// value, which has those methods, and wrong for a Pair, a Set, a Version, a
+// Regex, a Block, a Date or a Promise, which Rakudo refuses: `(a => 1).uc` was
+// "A\t1". Likewise `.succ` and `.pred`, which belong to the types that count
+// and answered for a List or a Hash. True for such a call, before any arm
+// sees it; the caller hands it to methodCallUnresolved.
+//
+// Which names: the methods Cool has beyond Any's (tabledTypeHasMethod, from
+// Rakudo's own lists), and `succ`/`pred`. Which values: the kinds below that
+// are NOT Cool. A name the kind owns itself stays its own (a Supply's `lines`,
+// a Date's `IO` and `succ`). Every other kind of value, and every other name,
+// is left to the ladder.
+bool Interpreter::typeLacksMethod(const Value& inv, const MName& m) {
+    const char* kind = "";   // the method table's name for the kind, where it has one
+    bool cool = false;       // Cool, but neither a number nor a string: only `succ`/`pred` are not its
+    switch (inv.t) {
+    case VT::Pair: break;
+    case VT::Regex: kind = "Regex"; break;
+    case VT::Code:
+        if (!inv.code() || inv.code()->ci().isWhateverCode) return false;   // (a WhateverCode curries)
+        kind = inv.code()->ci().isBlock ? "Block" : "Routine";
+        break;
+    case VT::Range: case VT::Match: cool = true; break;
+    case VT::Array:
+        if (!inv.enumName().empty() || !inv.enumType().empty()) return false;   // a Junction autothreads; an enum's type object
+        if (inv.hashKind == "Capture") break;
+        if (!inv.hashKind.empty() || !(inv.s.empty() || inv.s == "Seq")) return false;   // (a Uni, a Slip, a Buf's list)
+        cool = true;
+        break;
+    case VT::Hash:
+        if (inv.hashKind.empty() || inv.hashKind == "Map") { cool = true; break; }
+        if (inv.hashKind == "Promise" || inv.hashKind == "Channel" || inv.hashKind == "Supply") { kind = inv.hashKind == "Promise" ? "Promise" : inv.hashKind == "Channel" ? "Channel" : "Supply"; break; }
+        if (inv.hashKind == "Set" || inv.hashKind == "SetHash" || inv.hashKind == "Bag" || inv.hashKind == "BagHash" ||
+            inv.hashKind == "Mix" || inv.hashKind == "MixHash" || inv.hashKind == "Date" || inv.hashKind == "DateTime") break;
+        return false;   // a handle, a Proc, a Failure, a Proxy: not for this test
+    case VT::Str:
+        if (inv.hashKind != "Version") return false;
+        break;
+    case VT::Any: break;
+    case VT::Type:
+        if (!(inv.s == "Any" || inv.s == "Mu")) return false;
+        break;
+    case VT::Object:   // an exception (its class's own methods were asked before this)
+        if (!inv.obj() || !inv.obj()->cls || !inv.obj()->cls->isException()) return false;
+        break;
+    default: return false;
+    }
+    if (m == "succ" || m == "pred") return !(inv.t == VT::Hash && inv.hashKind == "Date");
+    if (cool) return false;
+    // (not one of Cool's own: asked of the table once a name, on each thread; the table does not change)
+    static thread_local std::unordered_map<std::string, bool> coolOwn;
+    auto co = coolOwn.find(m.s);
+    if (co == coolOwn.end()) co = coolOwn.emplace(m.s, tabledTypeHasMethod("Cool", m.s) == 1 && tabledTypeHasMethod("Any", m.s) != 1).first;
+    if (!co->second) return false;
+    if (*kind) return tabledTypeHasMethod(kind, m.s) != 1;
+    return !(m == "IO" && inv.t == VT::Hash && (inv.hashKind == "Date" || inv.hashKind == "DateTime"));   // (Dateish has an `IO`)
+}
+
 // A user class's TYPE OBJECT answers its own methods first, as an instance does
 // (methodCallOwn). `class Date { method today {…} }; Date.today` met the
 // built-in Date's `today` arm, which tests the name `Date`, long before the arm

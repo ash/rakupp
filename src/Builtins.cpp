@@ -6932,6 +6932,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
     }
     const Value& inv = *invp;
     if (inv.t == VT::Type && !skipOwn && !opEq(mName, "new")) if (auto r = methodCallOwnType(inv, mName, args, rwArgs)) return std::move(*r);   // (a user class's type object: its own methods first)
+    if (RAKUPP_UNLIKELY(typeLacksMethod(inv, m))) return methodCallUnresolved(inv, m, args, rwArgs);   // (a Cool method on a value that is not Cool, `.succ` on a list)
     // A grammar CURSOR — the `self` of a method reached through `<.method>`
     // (issue #64) — answers its grammar's RULES as method calls (`self.b`,
     // `self.expr($x)`: matched in the running parse, at the cursor's position),

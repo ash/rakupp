@@ -2927,6 +2927,7 @@ public:
                                                          const std::vector<ExprPtr>* rwArgs);
     // …and the same for a user class's TYPE OBJECT (MethodCallEntry.cpp)
     [[gnu::noinline]] std::optional<Value> methodCallOwnType(const Value& inv, const std::string& name, ValueList& args, const std::vector<ExprPtr>* rwArgs);
+    bool typeLacksMethod(const Value& inv, const struct MName& m);   // …and a name the value's type does not have, which an arm would answer by name (MethodCallEntry.cpp)
     // …whose X::Method::NotFound is not thrown there but RETURNED, tagged
     // kNoMethodTag, and thrown by methodCall once methodCallInner and the
     // segments have returned (throwNoMethod). The unwinder scans each frame's

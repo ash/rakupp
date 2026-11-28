@@ -593,3 +593,5 @@ path-methods-by-kind/Block
 path-methods-by-kind/IO-Path
 path-methods-by-kind/Regex
 path-methods-by-kind/Str
+cool-methods-by-kind/Int-type
+cool-methods-by-kind/Str-type
