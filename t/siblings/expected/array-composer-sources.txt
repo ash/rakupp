@@ -1,0 +1,114 @@
+=== array-variable
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== hash-variable
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== scalar-holding-array
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== scalar-holding-hash
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== scalar-holding-list
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== array-element-array
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== array-element-hash
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== hash-value-array
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== hash-value-hash
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== sub-returning-array
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== sub-returning-hash
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== sub-returning-scalar
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== sub-returning-scalar-hash
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== accessor-of-array
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== accessor-of-hash
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== accessor-of-scalar
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== accessor-of-scalar-hash
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== pair-value
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== list-literal
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== nested-composer
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== itemized-literal
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== item-method
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== decont-of-scalar
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== zen-slice-of-scalar
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== range
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== seq
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== clone-of-hash
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== array-slice
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== hash-slice
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== map-result
+| 2 2 2 2 2 2 2 2 2 2 1
+[exit 0]
+=== junction
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== capture
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== pair
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== set
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== buf
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== string
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== type-object
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]
+=== undefined-scalar
+| 1 1 1 1 1 1 1 1 1 1 1
+[exit 0]

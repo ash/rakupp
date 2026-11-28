@@ -4413,7 +4413,7 @@ Value coerceArray(const Value& v, bool nativeTarget) {
         if (g_objListItems(v, items)) { Value r = Value::array(std::move(items)); r.isList = false; return r; }
     }
     Value a = Value::array();
-    if (v.t != VT::Nil && v.t != VT::Any) {
+    {   // (an undefined value is one item as any scalar is: `my @b = $u` is [Any])
         a.arr()->push_back(v);
         if (!nativeTarget && v.natBits()) dropNativeTags(a.arr()->back());   // `my @a = $an-int`
     }

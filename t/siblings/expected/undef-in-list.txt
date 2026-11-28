@@ -239,3 +239,7 @@
 | Int 0
 | chars died X::Method::NotFound
 [exit 0]
+=== named-destructure-missing
+| 0
+| 0 0 False
+[exit 0]

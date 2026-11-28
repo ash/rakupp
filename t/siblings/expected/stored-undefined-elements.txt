@@ -1,0 +1,216 @@
+=== declare-assign
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Int,)
+| True (Any,)
+[exit 0]
+=== declare-assign-list
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== assign
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Int,)
+| True (Any,)
+[exit 0]
+=== assign-element
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Int,)
+| True (Any,)
+[exit 0]
+=== assign-slice
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== push
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Int,)
+| True (Any,)
+[exit 0]
+=== push-sub
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Int,)
+| True (Any,)
+[exit 0]
+=== unshift
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== append
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== prepend
+| True (Any, 2, 1)
+| True (Any, 2, 1)
+| True (Any, 2, 1)
+| True (Any, 2, 1)
+| True (Int, 2, 1)
+| True (Any, 2, 1)
+[exit 0]
+=== splice
+| True (Any, 2)
+| True (Any, 2)
+| True (Any, 2)
+| True (Any, 2)
+| True (Int, 2)
+| True (Any, 2)
+[exit 0]
+=== composer
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== composer-single
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Int,)
+| True (Any,)
+[exit 0]
+=== list-to-array
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== array-new
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== map-result
+| True (Any, Any)
+| True (Any, Any)
+| True (Any, Any)
+| True (Any, Any)
+| True (Int, Int)
+| True (Any, Any)
+[exit 0]
+=== gather-take
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== copy-of-array
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== copy-of-holes
+| True (Any, Any)
+| True (Any, Any)
+| True (Any, Any)
+| True (Any, Any)
+| True (Any, Int)
+| True (Any, Any)
+[exit 0]
+=== slurpy
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Nil, 1)
+[exit 0]
+=== is-copy-param
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== attribute-new
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== attribute-assign
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== hash-value
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Int,)
+| True (Any,)
+[exit 0]
+=== hash-element
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Any,)
+| True (Int,)
+| True (Any,)
+[exit 0]
+=== clone
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]
+=== reverse
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Any, 1)
+| True (Int, 1)
+| True (Any, 1)
+[exit 0]

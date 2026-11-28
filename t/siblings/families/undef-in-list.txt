@@ -93,3 +93,5 @@ my $x; my %h = $x; say %h.raku; CATCH { default { say .^name } }
 my $x; for <head tail first end pick roll unique squish eager sum Set Bag Supply> -> $m { say $m, ' ', (try $x."$m"().raku) // "died {$!.^name}" }
 === methods-on-undefined-3
 my $x; for <min max minmax rotate rotor join elems Numeric Str Int chars> -> $m { say $m, ' ', (try { my $r = $x."$m"(); $r.raku }) // "died {$!.^name}" }
+=== named-destructure-missing
+my %c = named => [1, 2]; my (:@positional, :@named) := %c; say @positional.elems; my (:@a, :%b, :$s) := {}; say @a.elems, " ", %b.elems, " ", $s.defined; for @positional.kv -> $i, $p { say "never" }

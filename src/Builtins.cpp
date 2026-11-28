@@ -1862,71 +1862,30 @@ void Interpreter::runProcPromise(Value& promise, double timeoutSec) {
     if (sinkErr) std::rethrow_exception(sinkErr);
 }
 
-// An attribute's SIGIL is a container type: `has @.a` holds an Array and
-// `has %.h` a Hash, whatever shape the initialiser produced. Without this a
-// `has @.a = (1,2)` kept the List and `has %.h = (a=>1)` kept the bare Pair, so
-// `.WHAT` and the default renderer both disagreed with Rakudo.
-Value coerceToSigil(Value v, char sigil) {
+// Filling an attribute is the ASSIGNMENT its sigil makes: `C.new(a => X)` and
+// `has @.a = X` leave what `my @a = X` leaves, and the `%` forms what
+// `my %h = X` leaves, with the same refusals. So the routines that assignment
+// uses decide, and nothing here repeats their rules:
+//   - the attribute OWNS its container: `T.new(pts => @src)` fills @!pts FROM
+//     @src, and the class's later `@!pts = …` or `%!h<k> = …` is not seen
+//     through the caller's variable (Algorithm::KDimensionalTree);
+//   - an itemized list or hash is ONE element, a lazy Seq is what it has yet
+//     to make, a Hash, a Set or a Map gives its pairs to an `@`;
+//   - an undefined value is one element, and Nil the element default: [Any];
+//   - a `%` takes pairs and key/value runs, and refuses a lone value
+//     (X::Hash::Store::OddNumber), an undefined one included.
+// (t/siblings/families/attribute-store-sources.txt holds one probe a kind of value.)
+Value coerceArrayTake(Value& v, bool nativeTarget);
+Value coerceHash(const Value& v, bool store, bool objKeyed);
+Value coerceToSigil(Value v, char sigil, bool objKeyed) {
     if (sigil == '@') {
         // `has @.a is Buf`: a byte buffer IS the Positional container
         if (v.t == VT::Str && (v.hashKind == "Buf" || v.hashKind == "Blob")) return v;
-        // an ITEMIZED list (`$[1,2,3]`, a `$x` holding an Array) is ONE element
-        if (v.t == VT::Array && v.itemized && v.enumName().empty()) {
-            Value a = Value::array();
-            a.arr()->push_back(v);
-            return a;
-        }
-        // …and the attribute OWNS its buffer. Construction is assignment, not
-        // binding: `T.new(pts => @src)` fills @!pts FROM @src, and passing the
-        // caller's array through here let the class's own later
-        // `@!pts = @!pts.pairs` rewrite @src under the caller's feet
-        // (Algorithm::KDimensionalTree).
-        // A LAZY Seq — a `.map` a sub handed back — is what it has yet to make:
-        // copying its buffer took only what had been pulled, nothing at all, and
-        // JSON::Unmarshal's `is unmarshalled-by(&code)` arrays came out empty.
-        // List assignment's rule decides instead (finite: made; endless: lazy).
-        if (v.t == VT::Array && v.ext()) { Value r = rtArrayVal(v); r.isList = false; r.itemized = false; return r; }
-        if (v.t == VT::Array) {
-            v.isList = false; v.itemized = false;
-            if (v.arr() && !v.payloadUnique()) {
-                Value own = Value::array();
-                *own.arr() = *v.arr();
-                own.ofTypeM() = v.ofType();
-                own.elemDefaultM() = v.elemDefault();
-                return own;
-            }
-            return v;
-        }
-        if (v.t == VT::Nil || v.t == VT::Any) return v;
-        // …and a HASH (a Map, a Set, a Bag…) is its pairs, as in `my @a = %h`:
-        // `T.new(a => {k => 1})` and `has @.a = {k => 1}` hold [k => 1], where
-        // they held the one Hash. An ITEMIZED hash (`$%h`, a `$h` holding one)
-        // stays one element; rtArrayVal decides both, for list assignment too.
-        if (v.t == VT::Hash && v.hash()) {
-            const IStr& k = v.hashKind;
-            if (k.empty() || k == "Map" || k == "Set" || k == "SetHash" || k == "Bag" ||
-                k == "BagHash" || k == "Mix" || k == "MixHash")
-                return rtArrayVal(v);
-        }
-        Value a = Value::array();
-        if (v.t == VT::Range) *a.arr() = v.flatten(); else a.arr()->push_back(v);
-        return a;
+        Value r = coerceArrayTake(v, false);   // (…and a Nil among the values is the default, as `my @a = Nil, 1` has it)
+        if (r.t == VT::Array && r.arr() && !r.ext()) for (auto& e : *r.arr()) if (e.t == VT::Nil) e = Value::typeObj("Any");
+        return r;
     }
-    if (sigil == '%') {
-        if (v.t == VT::Hash) return v;
-        if (v.t == VT::Nil || v.t == VT::Any) return v;
-        Value h = Value::makeHash();
-        ValueList items;
-        if (v.t == VT::Array && v.arr()) items = *v.arr();
-        // an object that says what it holds (`.list`/`.iterator`, declared or
-        // delegated) spreads its pairs here rather than vanishing — a `%` attribute
-        // initialised from such a wrapper is how zef hands its config around
-        else if (!(v.t == VT::Object && g_objListItems && g_objListItems(v, items)))
-            items = ValueList{v};
-        for (auto& e : items)
-            if (e.t == VT::Pair) (*h.hash())[e.s] = e.pairVal() ? *e.pairVal() : Value::any();
-        return h;
-    }
+    if (sigil == '%') return coerceHash(v, /*store=*/true, objKeyed);
     return v;
 }
 

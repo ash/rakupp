@@ -1,0 +1,290 @@
+=== undefined-scalar
+| my @  $[Any]
+| new @ $[Any]
+| has @ $[Any]
+| set @ $[Any]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]
+=== nil
+| my @  $[Any]
+| new @ $[Any]
+| has @ $[Any]
+| set @ $[Any]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]
+=== any-type
+| my @  $[Any]
+| new @ $[Any]
+| has @ $[Any]
+| set @ $[Any]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]
+=== missing-hash-key
+| my @  $[Any]
+| new @ $[Any]
+| has @ $[Any]
+| set @ $[Any]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]
+=== missing-index
+| my @  $[Any]
+| new @ $[Any]
+| has @ $[Any]
+| set @ $[Any]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]
+=== empty
+| my @  $[]
+| new @ $[]
+| has @ $[]
+| set @ $[]
+| my %  Hash{}
+| new % Hash{}
+| has % Hash{}
+| set % Hash{}
+[exit 0]
+=== empty-list
+| my @  $[]
+| new @ $[]
+| has @ $[]
+| set @ $[]
+| my %  Hash{}
+| new % Hash{}
+| has % Hash{}
+| set % Hash{}
+[exit 0]
+=== one-int
+| my @  $[1]
+| new @ $[1]
+| has @ $[1]
+| set @ $[1]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]
+=== two-ints
+| my @  $[1, 2]
+| new @ $[1, 2]
+| has @ $[1, 2]
+| set @ $[1, 2]
+| my %  Hash{"1" => 2}
+| new % Hash{"1" => 2}
+| has % Hash{"1" => 2}
+| set % Hash{"1" => 2}
+[exit 0]
+=== three-words
+| my @  $["a", "b", "c"]
+| new @ $["a", "b", "c"]
+| has @ $["a", "b", "c"]
+| set @ $["a", "b", "c"]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]
+=== array-variable
+| my @  $[1, 2]
+| new @ $[1, 2]
+| has @ $[1, 2]
+| set @ $[1, 2]
+| my %  Hash{"1" => 2}
+| new % Hash{"1" => 2}
+| has % Hash{"1" => 2}
+| set % Hash{"1" => 2}
+[exit 0]
+=== scalar-holding-array
+| my @  $[[1, 2],]
+| new @ $[[1, 2],]
+| has @ $[[1, 2],]
+| set @ $[[1, 2],]
+| my %  Hash{"1" => 2}
+| new % Hash{"1" => 2}
+| has % Hash{"1" => 2}
+| set % Hash{"1" => 2}
+[exit 0]
+=== hash-variable
+| my @  $[:a(1)]
+| new @ $[:a(1)]
+| has @ $[:a(1)]
+| set @ $[:a(1)]
+| my %  Hash{:a(1)}
+| new % Hash{:a(1)}
+| has % Hash{:a(1)}
+| set % Hash{:a(1)}
+[exit 0]
+=== scalar-holding-hash
+| my @  $[{:a(1)},]
+| new @ $[{:a(1)},]
+| has @ $[{:a(1)},]
+| set @ $[{:a(1)},]
+| my %  Hash{:a(1)}
+| new % Hash{:a(1)}
+| has % Hash{:a(1)}
+| set % Hash{:a(1)}
+[exit 0]
+=== hash-literal
+| my @  $[:a(1)]
+| new @ $[:a(1)]
+| has @ $[:a(1)]
+| set @ $[:a(1)]
+| my %  Hash{:a(1)}
+| new % Hash{:a(1)}
+| has % Hash{:a(1)}
+| set % Hash{:a(1)}
+[exit 0]
+=== array-of-pairs
+| my @  $[:a(1), :b(2)]
+| new @ $[:a(1), :b(2)]
+| has @ $[:a(1), :b(2)]
+| set @ $[:a(1), :b(2)]
+| my %  Hash{:a(1), :b(2)}
+| new % Hash{:a(1), :b(2)}
+| has % Hash{:a(1), :b(2)}
+| set % Hash{:a(1), :b(2)}
+[exit 0]
+=== one-pair
+| my @  $[:a(1)]
+| new @ $[:a(1)]
+| has @ $[:a(1)]
+| set @ $[:a(1)]
+| my %  Hash{:a(1)}
+| new % Hash{:a(1)}
+| has % Hash{:a(1)}
+| set % Hash{:a(1)}
+[exit 0]
+=== pair-then-flat
+| my @  $[:a(1), "b", 2]
+| new @ $[:a(1), "b", 2]
+| has @ $[:a(1), "b", 2]
+| set @ $[:a(1), "b", 2]
+| my %  Hash{:a(1), :b(2)}
+| new % Hash{:a(1), :b(2)}
+| has % Hash{:a(1), :b(2)}
+| set % Hash{:a(1), :b(2)}
+[exit 0]
+=== pair-then-hash
+| my @  $[:a(1), {:a(1)}]
+| new @ $[:a(1), {:a(1)}]
+| has @ $[:a(1), {:a(1)}]
+| set @ $[:a(1), {:a(1)}]
+| my %  Hash{:a(1)}
+| new % Hash{:a(1)}
+| has % Hash{:a(1)}
+| set % Hash{:a(1)}
+[exit 0]
+=== hash-pairs
+| my @  $[:a(1)]
+| new @ $[:a(1)]
+| has @ $[:a(1)]
+| set @ $[:a(1)]
+| my %  Hash{:a(1)}
+| new % Hash{:a(1)}
+| has % Hash{:a(1)}
+| set % Hash{:a(1)}
+[exit 0]
+=== hash-kv
+| my @  $["a", 1]
+| new @ $["a", 1]
+| has @ $["a", 1]
+| set @ $["a", 1]
+| my %  Hash{:a(1)}
+| new % Hash{:a(1)}
+| has % Hash{:a(1)}
+| set % Hash{:a(1)}
+[exit 0]
+=== set
+| my @  $[1 => Bool::True]
+| new @ $[1 => Bool::True]
+| has @ $[1 => Bool::True]
+| set @ $[1 => Bool::True]
+| my %  Hash{"1" => Bool::True}
+| new % Hash{"1" => Bool::True}
+| has % Hash{"1" => Bool::True}
+| set % Hash{"1" => Bool::True}
+[exit 0]
+=== map
+| my @  $[:a(1)]
+| new @ $[:a(1)]
+| has @ $[:a(1)]
+| set @ $[:a(1)]
+| my %  Hash{:a(1)}
+| new % Hash{:a(1)}
+| has % Hash{:a(1)}
+| set % Hash{:a(1)}
+[exit 0]
+=== range
+| my @  $[1, 2, 3]
+| new @ $[1, 2, 3]
+| has @ $[1, 2, 3]
+| set @ $[1, 2, 3]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]
+=== seq
+| my @  $[1, 2]
+| new @ $[1, 2]
+| has @ $[1, 2]
+| set @ $[1, 2]
+| my %  Hash{"1" => 2}
+| new % Hash{"1" => 2}
+| has % Hash{"1" => 2}
+| set % Hash{"1" => 2}
+[exit 0]
+=== nil-in-list
+| my @  $[Any, 1]
+| new @ $[Any, 1]
+| has @ $[Any, 1]
+| set @ $[Any, 1]
+| my %  Hash{"" => 1}
+| new % Hash{"" => 1}
+| has % Hash{"" => 1}
+| set % Hash{"" => 1}
+[exit 0]
+=== undefined-in-list
+| my @  $[Any, 1]
+| new @ $[Any, 1]
+| has @ $[Any, 1]
+| set @ $[Any, 1]
+| my %  Hash{"" => 1}
+| new % Hash{"" => 1}
+| has % Hash{"" => 1}
+| set % Hash{"" => 1}
+[exit 0]
+=== nested-array
+| my @  $[[1, 2],]
+| new @ $[[1, 2],]
+| has @ $[[1, 2],]
+| set @ $[[1, 2],]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]
+=== object
+| my @  $[Bool::True]
+| new @ $[Bool::True]
+| has @ $[Bool::True]
+| set @ $[Bool::True]
+| my %  died: X::Hash::Store::OddNumber
+| new % died: X::Hash::Store::OddNumber
+| has % died: X::Hash::Store::OddNumber
+| set % died: X::Hash::Store::OddNumber
+[exit 0]

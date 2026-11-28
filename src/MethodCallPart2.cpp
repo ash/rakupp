@@ -687,13 +687,13 @@ int Interpreter::probeMethodExists(const Value& inv, const std::string& mn, cons
 // readonly mark of the name it was read through (a sigilless parameter, a
 // constant) stays with that name. Copying the mark left `C.new(x => v)` and
 // `.clone(x => v)` with an attribute that `$!x = …` could not write.
+static const std::set<std::string> kQuantHashKinds = {"Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
 static Value nilResetForAttr(const Value& v, const ClassAttr& a) {
     if (v.t != VT::Nil) { Value r = v; r.readonly = r.immutableBind = false; return r; }
-    if (a.sigil == '@') return Value::array();
-    if (a.sigil == '%') return Value::makeHash();
-    if (!a.type.empty() && typeNameLead(a.type[0]))
-        return Value::typeObj(a.type);
-    return Value::any();
+    if (a.sigil == '%') return v;   // `%!h = Nil` is refused, as any lone value is (coerceToSigil)
+    Value d = !a.type.empty() && typeNameLead(a.type[0]) ? Value::typeObj(a.type) : Value::any();
+    if (a.sigil == '@') { Value r = Value::array(); r.arr()->push_back(d); return r; }   // `@!a = Nil` is ONE element, the default
+    return d;
 }
 
 // A role's TYPE-CAPTURE parameter is a NAME until the composition binds it:
@@ -1146,9 +1146,11 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
         if (v.natBits() && !isNativeTypeName(at.type)) { v.setNatBits(0); v.natSigned = v.natFloat = false; }
         return v;
     };
-    // (a caller's typed container value: see typedAttrContainer)
+    // What an `@` or `%` attribute holds once it is GIVEN v: the assignment its container makes
+    // (coerceToSigil), a `has %.b is Bag` its own; then the declared element type (typedAttrContainer).
     auto typedContainer = [&](Value v, const ClassAttr& at) -> Value {
-        return typedAttrContainer(*this, std::move(v), at, ci.get());
+        if (at.sigil == '%' && kQuantHashKinds.count(at.containerIs)) return makeBaggy(v.flatten(), at.containerIs);
+        return typedAttrContainer(*this, coerceToSigil(std::move(v), at.sigil, at.objKeyed), at, ci.get());
     };
     for (size_t lvlIx = nChain; lvlIx-- > 0;) {
         ClassInfo* lvl = chainAt(lvlIx);
@@ -1197,8 +1199,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
             if (provided) {
                 // (an `is default` is evaluated in this level's scope, as a default is)
                 if (at.defaultTrait && provided->val && provided->val->t == VT::Nil) ensureEnv();
-                Value stored = typedContainer(
-                    coerceToSigil(namedStore(provided->val, at, lvl->declEnv.get()), at.sigil), at);
+                Value stored = typedContainer(namedStore(provided->val, at, lvl->declEnv.get()), at);
                 // …and a passed container keeps the attribute's ELEMENT default:
                 // `DA.new(subtags => <a b>).subtags[5]` is the `is default("")`,
                 // not the bare element type
@@ -1238,9 +1239,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
             }
             bool userContainer = false;
             if (!at.containerIs.empty() && at.sigil == '%') {
-                static const std::set<std::string> quant = {
-                    "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
-                if (quant.count(at.containerIs))
+                if (kQuantHashKinds.count(at.containerIs))
                     seed = makeBaggy({}, at.containerIs); // has %.a is Set — empty Setty
                 else if (classes_.count(at.containerIs)) {
                     userContainer = true;
@@ -1298,7 +1297,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
             // …but a USER container type is the value: coercing it to
             // the sigil would turn the object straight back into the
             // plain Hash it was declared not to be.
-            if (!userContainer) dv = typedContainer(coerceToSigil(dv, at.sigil), at);
+            if (!userContainer && (at.def || at.hasDefVal || at.buildFn.t == VT::Code)) dv = typedContainer(dv, at);   // (a seed is the container already)
             // `has @.a is default(42)` — on a positional or associative the
             // trait is the ELEMENT default, as `my @a is default(42)` is
             if (at.defaultTrait && (at.sigil == '@' || at.sigil == '%') &&
@@ -1344,8 +1343,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
     // through a SECOND parent, since the walk follows `parent` alone.
     for (auto& pv : providedArgs)
         if (!pv.bound)
-            od->attrs[pv.name] = typedContainer(
-                coerceToSigil(namedStore(pv.val, *pv.at, ci->declEnv.get()), pv.at->sigil), *pv.at);
+            od->attrs[pv.name] = typedContainer(namedStore(pv.val, *pv.at, ci->declEnv.get()), *pv.at);
     if (RAKUPP_UNLIKELY(g_attrLayoutCheck != nullptr)) attrLayoutCheck(*od, ci.get(), chain, attrsWereEmpty);
 }
 
@@ -8304,7 +8302,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 if (wasNil && at->defaultTrait && at->sigil == '$') v = eval(const_cast<Expr*>(at->defaultTrait));
                 std::string held;
                 checkAttrStore(*this, v, *at, roleTypeIn(ci.get(), at->type, held), wasNil, ci->declEnv.get());
-                ni->attrs[a.s] = coerceToSigil(std::move(v), at->sigil);
+                ni->attrs[a.s] = coerceToSigil(std::move(v), at->sigil, at->objKeyed);
             }
             nv.setObj(ni); return nv;
         }

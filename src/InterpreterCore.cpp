@@ -14817,7 +14817,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                         }
                 }
                 Value* lv = lvalue(it.get());
-                if (ve->name[0] == '@') raceW(lv) = coerceArray(v, isNativeScalarName(lv->ofType()));
+                if (ve->name[0] == '@')   // (a named the right side lacks is an empty array, as the hash below)
+                    raceW(lv) = coerceArray(v.t == VT::Any ? Value::array() : v, isNativeScalarName(lv->ofType()));
                 else if (ve->name[0] == '%')   // (a named the right side lacks is an empty hash)
                     raceW(lv) = coerceHash(v.t == VT::Any ? Value::array() : v, /*store=*/true, lv->objKeyed);
                 else *lv = v;
@@ -30576,10 +30577,19 @@ Value Interpreter::eval(Expr* e) {
                 // flag does not survive the store, so this keys on the syntax.
                 const bool dollarItem = it->kind == NK::VarExpr &&
                                         static_cast<VarExpr*>(it.get())->name.rfind('$', 0) == 0;
-                bool flatten = isSlip || (!dollarItem && (oneArgSpread || callSpread ||
+                // Every OTHER way of writing the argument hands on a value it was given:
+                // `do X`, `c ?? X !! Y`, `X || Y`, `X // Y`, `try X`, a block, an `if`.
+                // That value says where it came from. Out of a `$` variable, an element
+                // or a hash value it is itemized (the store and itemizeElem mark it); out
+                // of an `@` or `%` variable, a call or a literal it is not. So for these
+                // the flag decides, and `[do @g]` is what `[@g]` is.
+                const bool handedOn = l->items.size() == 1 && !l->fromCommaList && !v.itemized && it->kind != NK::VarExpr &&
+                                      it->kind != NK::Index && it->kind != NK::Call && it->kind != NK::MethodCall &&
+                                      it->kind != NK::HashLit && it->kind != NK::ArrayLit;
+                bool flatten = isSlip || (!dollarItem && (oneArgSpread || callSpread || (handedOn && v.t == VT::Array && !isJunction(v)) ||
                                (!isHyper &&
                                ((bareAtVar && l->items.size() == 1 && !l->fromCommaList) ||
-                                (v.t == VT::Array && v.isList && !l->fromCommaList)))));
+                                (v.t == VT::Array && v.isList && !v.itemized && !l->fromCommaList)))));   // (`$(1, 2)` is one item)
                 if (flatten && v.t == VT::Array) {
                     forceLazy(v);   // `[gather { … }]` is the gather's elements
                     for (auto& x : *v.arr()) a.arr()->push_back(x);
@@ -30628,8 +30638,8 @@ Value Interpreter::eval(Expr* e) {
                 // the flag instead spread `[@r[0]]` and took apart the Perl
                 // showcase's frame stack.
                 else if (v.t == VT::Hash && v.hash() && !v.itemized && l->items.size() == 1 && !l->fromCommaList &&
-                         (v.hashKind.empty() || (v.hashKind == "Map" && (it->kind == NK::Call || it->kind == NK::MethodCall))) &&
-                         (it->kind == NK::HashLit || it->kind == NK::Call || it->kind == NK::MethodCall ||
+                         (v.hashKind.empty() || (v.hashKind == "Map" && (it->kind == NK::Call || it->kind == NK::MethodCall || handedOn))) &&
+                         (handedOn || it->kind == NK::HashLit || it->kind == NK::Call || it->kind == NK::MethodCall ||
                           (it->kind == NK::Unary && (opEq(static_cast<Unary*>(it.get())->op, "ctx%") ||
                                                      opEq(static_cast<Unary*>(it.get())->op, "decont"))) ||
                           (it->kind == NK::VarExpr &&

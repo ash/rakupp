@@ -1,0 +1,60 @@
+=== undefined-scalar
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== typed-scalar
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== missing-hash-key
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== missing-array-index
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== any-type
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== int-type
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== nil
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== sub-with-empty-body
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== sub-returning-any
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== sub-returning-nil
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== sub-bare-return
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== unset-attribute
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== if-that-did-not-run
+| 0 0 0 0 0 1 0 0 0
+[exit 0]
+=== do-if-false
+| 0 0 0 0 0 1 0 0 0
+[exit 0]
+=== empty
+| 0 0 0 0 0 1 0 0 0
+[exit 0]
+=== empty-list
+| 0 0 1 1 0 2 0 0 0
+[exit 0]
+=== failed-try
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== defined-or-any
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== ternary-to-undefined
+| 1 1 1 1 1 2 1 1 1
+[exit 0]
+=== do-undefined
+| 1 1 1 1 1 2 1 1 1
+[exit 0]

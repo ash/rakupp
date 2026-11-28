@@ -10,7 +10,9 @@ shortcuts each carry a hand-written guard.*
 (the shortcut guards, method side and operator side), except the compiled
 tiers' twins, and phase 2 (user code is asked first, the path
 methods included), and phase 3 (a setting type's name that the program binds is read from the
-scope), except for modules and packages of such names; see the "built" sections below. Phases 4–6 not started. Two decisions are open; see the last section.**
+scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first row (itemization) is built, and it turned
+up a class of its own (a stored undefined value reads as a hole) that is
+measured and next. Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -594,6 +596,76 @@ a member that cannot use it says so.
 
 **Done when:** each row has either been converted or has a note in this file
 saying why not.
+
+### Phase 4, itemization — built 2026-11-28
+
+The first row of the table. Its question had an answer: **yes, the value
+carries the flag.** A `$` variable's store, an element read (`itemizeElem`)
+and `$(…)` set `itemized`; an `@` variable, a call and a literal do not. The
+shape tests were standing in for a property that was already there. Three
+routines changed, each one the shared one.
+
+- **The array composer.** `[X]` decided by the node kind of X, kind by kind,
+  and a wrapper it had no arm for fell to a default. Every way of writing the
+  argument that only hands a value on (`do X`, `(X)`, `c ?? X !! Y`,
+  `X || Y`, `X // Y`, `try X`, a block, an `if`) now reads the flag:
+  `[do @g]` is what `[@g]` is and `[do $a]` what `[$a]` is. The arms for a
+  variable, an index, a call and a literal stay, as their comments say why.
+  A junction is no list under any wrapper (`[1|2]` is one element).
+  `array-composer-sources`, 38 kinds of source under 11 wrappers, agrees in
+  full; Rakudo's answer never depends on the wrapper.
+- **List assignment.** `coerceArray` dropped an undefined value: `my @b = $u`
+  was `[]`, and so was `@b = %h<missing>` or `@b = @a[9]`. An undefined value
+  is one element, as any scalar is. The rule is in `coerceArray` itself. One
+  of its 25 callers wanted the old answer and now says so: `my (:@a) := %h`
+  where `%h` has no `a` binds an empty array (Cro's router classifies a
+  signature's parameters this way; `t/run.raku` caught it).
+  `undefined-item-sources`, 20 sources under 9 forms, agrees in full.
+- **Filling an attribute is the assignment its sigil makes.**
+  `coerceToSigil`, which `C.new(a => X)` and `has @.a = X` go through, had
+  its own copy of the rules, and the copy had drifted: a `%` attribute
+  dropped whatever was not a Pair (`h => (1, 2)` gave `{}`, a lone value was
+  not refused), kept a Set or a Map as it was, and SHARED the caller's hash,
+  so `%!h<k> = 1` inside the class wrote to the caller's variable. It now
+  calls `coerceArrayTake` and `coerceHash`, the routines `my @a = X` and
+  `my %h = X` use, and says nothing of its own. `has %.b is Bag` takes its
+  values as `my %b is Bag = …` does. `attribute-store-sources`, 29 kinds of
+  value under 4 forms and 2 sigils: 9 agreed before, all 29 now.
+
+13 probes came off `known.txt` (`array-literal-spread` 9 → 3, `undef-in-list`
+24 → 17).
+
+**Found, measured, not fixed: a stored undefined value reads as a hole.** The
+undefined scalar (`my $u`, a missing hash key, a missing element) and a slot
+nobody wrote have one representation, so `my @a = $u; @a[0]:exists` is False
+and `@a.List` shows `(Nil,)`, by whatever route the value was stored: push,
+assignment, the composer, a slurpy, an attribute. `Any` written as a literal
+is a type object and is fine. `stored-undefined-elements` holds 27 ways of
+storing; 25 differ and are on `known.txt`. This is the same row of the table
+turned round: here a value's shape (undefined) stands in for a property of
+the SLOT (never written). The fix is a representation of the hole that no
+value can have, with the readers that ask (`:exists`, `.List`, the native
+copy) asking that; it is the next unit.
+
+Still listed, and why:
+
+- **`array-literal-spread`**: `[%h || 0]` and kin, where the operand is a
+  hash variable under a wrapper; `[@a».foo]` and `[@a.map(…)]` under the
+  same wrappers. The hash and the hyper arms still key on the node.
+- **`undef-in-list`**: the 17 left are other classes filed under this name:
+  seven are `"$Foo::S"` interpolation, three are `@$x` on Mu or a Failure,
+  the rest `$x[*]` on an undefined scalar and one warning's position.
+- **`has %.s is Set` given a value** holds the Set; Rakudo 2026.09 answers
+  `set()`, which reads as its own bug.
+- **A typed `@` attribute given a list with a Nil in it** (`has Int @.a`,
+  `a => (Nil, 1)`) is refused; Rakudo stores the element type.
+- **`--exe`** has the assignment and the attribute store, which it shares
+  with the interpreter, and not the composer: `[do @g]` is one element when
+  compiled. `Codegen.cpp` has its own copy of the composer's arms; phase 5.
+
+Cost: constructing an object with an `@` and a `%` attribute from the
+caller's containers, 0.22 s → 0.23 s for 300,000 (the hash is copied now); a
+loop of composers and array assignments, 27.20 → 27.24 billion instructions.
 
 ## Phase 5 — tiers agree, or refuse
 

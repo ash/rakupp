@@ -360,7 +360,7 @@ struct SemaphoreState { std::mutex m; std::condition_variable cv; long count = 0
 struct LockState { std::recursive_mutex m; };            // Raku Lock (used reentrantly by protect)
 // `$lock.condition`: a condition variable over the Lock's own mutex
 struct LockCondState { std::shared_ptr<LockState> lock; std::condition_variable_any cv; };
-Value coerceToSigil(Value v, char sigil);
+Value coerceToSigil(Value v, char sigil, bool objKeyed = false);   // (objKeyed: a `%` attribute declared `{KeyType}`)
 // Set by the Interpreter (it takes calling a user method to answer): the values
 // an OBJECT contributes when it lands in a `%` container — its own `.list` or
 // `.iterator`. See Interpreter::objListItems.
