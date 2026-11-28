@@ -2262,7 +2262,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                                // exactly as a `while` topic is
                         ValueList one{cv};
                         one[0].namedArg = false;
-                        bindParams(*bps, one, scope);
+                        bindParams(*bps, one, scope); linkLoneRwParam(*bps, scope, br.first.get());
                     }
                     else if (!bv.empty() && bv[0] == '*') { // slurpy binder: one-element list
                         Value l = Value::array({cv}); l.isList = false;
@@ -2275,7 +2275,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                             if (sp->t == VT::Object && sp->obj())
                                 sp->obj()->attrs[bv.substr(2)] = cv;
                     }
-                    else if (!bv.empty()) scope->define(bv, cv); // if/elsif EXPR -> $x
+                    else if (!bv.empty()) bindPointyVar(*this, *scope, bv, cv); // if/elsif EXPR -> $x
                     else if (condUsed) { // a lone $^placeholder in the branch body receives the condition
                         auto ph = computePlaceholders(br.second->stmts);
                         if (ph.size() == 1 && ph[0] != "@_") scope->define(ph[0], cv);
@@ -2374,9 +2374,9 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                     // `for` topic is.
                     ValueList one{cv};
                     one[0].namedArg = false;
-                    bindParams(ws->params, one, scope);
+                    bindParams(ws->params, one, scope); linkLoneRwParam(ws->params, scope, ws->cond.get());
                 }
-                else if (!ws->var.empty()) scope->define(ws->var, cv); // while EXPR -> $x { }
+                else if (!ws->var.empty()) bindPointyVar(*this, *scope, ws->var, cv); // while EXPR -> $x { }
                 // FIRST runs on the first iteration only. LAST is NOT positional
                 // here (no lookahead through a condition): the normal-exit branch
                 // above runs it when the condition turns false, and runLoopBody
@@ -2508,7 +2508,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             for (;;) {
                 if (!scope || scope.use_count() > 1) { if (scope) scope->cycleNoteKeptSlots(); scope = makeSlabShared<Env>(); scope->parent = tctx().cur; }
                 else scope->clearBindings(); // reuse buckets, drop last iteration's bindings
-                if (!r->var.empty()) scope->define(r->var, lastCond);
+                if (!r->var.empty()) bindPointyVar(*this, *scope, r->var, lastCond);
                 // LAST is not positional in a condition loop; see WhileStmt
                 if (!runLoopBody(r->body.get(), scope, r->label, firstIter, false)) break;
                 firstIter = false;
@@ -2678,7 +2678,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
                               // signature's single argument
         ValueList one{topic};
         one[0].namedArg = false;
-        bindParams(g->params, one, scope);
+        bindParams(g->params, one, scope); linkLoneRwParam(g->params, scope, g->topic.get());
     }
     // `with EXPR -> $!foo { self }`: an ATTRIBUTIVE binder writes through
     // to self's attribute (S12-methods/attribute-params.t)
@@ -2686,7 +2686,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
         if (Value* sp = scope->find("self"))
             if (sp->t == VT::Object && sp->obj()) sp->obj()->attrs[g->var.substr(2)] = topic;
     }
-    else if (!g->var.empty()) scope->define(g->var, topic);
+    else if (!g->var.empty()) bindPointyVar(*this, *scope, g->var, topic);
     // `do with (EXPR) { $^a … }` — a placeholder block receives the topic as
     // its argument (mirrors the statement-modifier form above; Base64 pads via
     // `do with (3 - ($c.key+1) % 3) { $^a == 3 ?? 0 !! $^a }`)
@@ -3458,7 +3458,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         const unsigned char tr = loopVars.empty() ? ForStmt::VT_RAW
                                : k < fs->varTraits.size() ? fs->varTraits[k] : 0;
         if (tr & ForStmt::VT_RAW) { if (immSrc) v.readonly = v.immutableBind = true; }
-        else if (!(tr & ForStmt::VT_RW)) v.readonly = true;
+        else if (!(tr & ForStmt::VT_RW)) { paramTakesValue(*this, v); v.readonly = true; }   // (a plain `-> $t` takes the value)
         if (quantSrc && v.t == VT::Pair) v.pairValRO = true; // `.value = 9 for $bag.pairs`
     };
     auto asTopic = [&](Value v, const std::string& nm, size_t k) {
@@ -4880,6 +4880,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                     if (v.natBits() || paramIsNative(params[i])) bindNativeParam(params[i], v);
                     // `is raw`/`is rw` bind a writable container; `is copy` a FRESH one, whatever came (a constant,
                     // a sigilless `\x`: both readonly), typed as the slow path's varDefault
+                    if (!params[i].isRw && !params[i].isRaw) paramTakesValue(*this, v);
                     if (!params[i].isCopy) v.readonly = !params[i].isRw && !params[i].isRaw;
                     else { v.readonly = v.immutableBind = false;
                            if (!params[i].type.empty() && typeNameLead(params[i].type[0])) env->x().varDefault[params[i].name] = Value::typeObj(params[i].type); }
@@ -5271,6 +5272,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             for (auto& ak : p.aliasKeys)          // :x(:y(:z($a))): y/z answer too
                 if (it == named.end()) it = named.find(ak);
             if (it != named.end()) {
+                if (p.sigil == '$' && !p.isRaw && !p.isRw) paramTakesValue(*this, it->second);
                 // a bare `:j` (Bool True) cannot bind a %- or @-sigil named param
                 if ((p.sigil == '%' || p.sigil == '@') && it->second.t == VT::Bool)
                     throw RakuError{Value::typeObj("X::TypeCheck::Binding::Parameter"),
@@ -5358,6 +5360,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
         }
         if (pi < positional.size()) {
             Value v = positional[pi++];
+            if (p.sigil == '$' && !p.isRaw && !p.isRw && !p.invocant) paramTakesValue(*this, v);
             // a Seq bound to `Positional $p` is the List it caches into, as
             // for an `@` parameter (Rakudo's PositionalBindFailover)
             if (p.sigil == '$' && p.type == "Positional" && v.t == VT::Array && v.isList &&
@@ -7948,6 +7951,7 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
         if (k == LeanNum) wrapNative(v, 64, true, /*isFloat=*/true);   // bindNativeParam's
         else if (k == LeanInt) wrapNative(v, 64, true);
         else if (v.natBits()) dropNativeTags(v);   // a boxed parameter takes the VALUE
+        paramTakesValue(*this, v);
         v.readonly = true;
         itemizeScalar(v);
         const int ps = params[i].padSlot;
@@ -10437,6 +10441,7 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
     for (size_t i = 0; i < np; i++) {   // bindParams' simple path, as callPlainSub takes it
         Value v = std::move(args[i]);
         if (v.natBits()) dropNativeTags(v);
+        paramTakesValue(*this, v);
         v.readonly = true;
         itemizeScalar(v);
         const int ps = (*c.ci().params)[i].padSlot;
@@ -16562,10 +16567,9 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         };
         Value rhs = cs == 1 ? guardedRhs() : evalValueOf(a->value.get()); // `$rx = /pat/` stores a Regex object
         if (cs == 1 && (tctx().loopCtl || tctx().returning)) return Value::any();
-        // A call handing back a Proxy (`method m() is rw { Proxy.new: … }`) is READ by
-        // `=`: FETCH once, now, or every later read of the copy ran it again (#281)
-        if (rhs.t == VT::Hash && rhs.hashKind == proxyKind() && opEq(a->op, "=") &&
-            (a->value->kind == NK::Call || a->value->kind == NK::MethodCall)) rhs = deproxy(rhs);
+        // A Proxy reaching `=` is READ, whatever handed it over: FETCH once, now, or
+        // every later read of the copy ran it again (#281)
+        if (rhs.t == VT::Hash && rhs.hashKind == proxyKind() && opEq(a->op, "=")) rhs = deproxy(rhs);
         // coercion-type container `my Int(Str) $x = '42'`: coerce the value to the target
         if (opEq(a->op, "=") && a->target->kind == NK::VarExpr) {
             const std::string& ct = static_cast<VarExpr*>(a->target.get())->d().declCoerce;

@@ -1,0 +1,59 @@
+# The lone variable of a pointy block (`if X -> $t`, `elsif`, `with`, `given`,
+# `while`, `repeat`, `for`) is a PARAMETER, whatever statement the block
+# belongs to: it is readonly, a `$` one holds a list as one item, and it takes
+# the value out of a Proxy once (that part is in proxy-fetch). Each probe
+# prints: what a write to it does, what a List gives, what an Array gives.
+# GENERALISE-PLAN phase 4.
+=== if
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $l = (1, 2); my @a = 1, 2;
+say t({ if 5 -> $t { $t = 6; $t } }), ' ', t({ if $l -> $t { $t.raku } }), ' ', t({ if @a -> $t { $t.raku } });
+=== elsif
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $l = (1, 2); my @a = 1, 2;
+say t({ if 0 { } elsif 5 -> $t { $t = 6; $t } }), ' ', t({ if 0 { } elsif $l -> $t { $t.raku } }), ' ', t({ if 0 { } elsif @a -> $t { $t.raku } });
+=== with
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $l = (1, 2); my @a = 1, 2;
+say t({ with 5 -> $t { $t = 6; $t } }), ' ', t({ with $l -> $t { $t.raku } }), ' ', t({ with @a -> $t { $t.raku } });
+=== orwith
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $l = (1, 2); my @a = 1, 2;
+say t({ with Int { } orwith 5 -> $t { $t = 6; $t } }), ' ', t({ with Int { } orwith $l -> $t { $t.raku } });
+=== given
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $l = (1, 2); my @a = 1, 2;
+say t({ given 5 -> $t { $t = 6; $t } }), ' ', t({ given $l -> $t { $t.raku } }), ' ', t({ given @a -> $t { $t.raku } });
+=== while
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $l = (1, 2);
+say t({ my $i = 0; my $r; while !$i++ -> $t { $r = try { $t = 6; 'wrote' } // "ro" }; $r }), ' ', t({ my $i = 0; my $r; while $i++ < 1 && $l -> $t { $r = $t.raku }; $r });
+=== until
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r };
+say t({ my $i = 0; my $r; until $i++ -> $t { $r = try { $t = 6; 'wrote' } // "ro" }; $r });
+=== repeat
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r };
+say t({ my $i = 0; my $r; repeat { } while $i++ < 1 -> $t { }; 'ran' }), ' ', t({ my $i = 0; my @seen; repeat -> $t { @seen.push: $t.raku } while $i++ < 2; @seen.join(',') });
+=== for
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $l = (1, 2);
+say t({ my $r; for 5 -> $t { $t = 6; $r = $t }; $r }), ' ', t({ my $r; for $l -> $t { $r = $t.raku }; $r });
+=== the-condition-variable-is-not-written
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $x = 5;
+say t({ if $x -> $t { $t = 6 }; $x }), ' ', t({ with $x -> $t { $t = 7 }; $x }), ' ', $x;
+=== array-and-hash-variables
+my @a = 1, 2; my %h = a => 1;
+if @a -> @t { say @t.raku, ' ', @t.elems }; with %h -> %t { say %t.raku }; given @a -> @t { @t.push: 3; say @a.raku };
+=== rw-and-copy-traits
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $x = 5;
+say t({ with $x -> $t is copy { $t = 6; $t } }), ' ', t({ given $x -> $t is rw { $t = 9 }; $x });
+=== topic-named-explicitly
+my $x = 5; given $x -> $_ { $_ = 6 }; say $x; with $x -> $_ { say $_ + 1 };
+=== sigilless
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my @a = 1, 2;
+say t({ with 5 -> \t { t + 1 } }), ' ', t({ if @a -> \t { t.raku } });
+=== typed
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r };
+say t({ with 5 -> Int $t { $t + 1 } }), ' ', t({ with 5 -> Str $t { $t } }), ' ', t({ if 5 -> Str $t { $t } }), ' ', t({ given 5 -> Str $t { $t } }), ' ', t({ my $i = 0; my $r = 'none'; while !$i++ -> Str $t { $r = $t }; $r });
+=== where-and-smiley
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r };
+say t({ with 5 -> $t where * > 9 { $t } }), ' ', t({ if 5 -> $t where * > 1 { $t } }), ' ', t({ given Int -> Int:D $t { 'bound' } }), ' ', t({ given Int -> Int:U $t { 'bound' } });
+=== more-than-one-parameter
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r };
+say t({ with 5 -> $t, $u = 3 { $t + $u } }), ' ', t({ given 5 -> $t? { $t } }), ' ', t({ if 5 -> $t, $u { 'two' } });
+=== is-rw-writes-the-condition-variable
+sub t(&c) { my $r = try c(); $! ?? "died: $!.^name()" !! $r }; my $x = 5; my $y = 5; my $z = 5;
+say t({ given $x -> $t is rw { $t = 9 }; $x }), ' ', t({ if $y -> $t is rw { $t = 8 }; $y }), ' ', t({ with $z -> $t is rw { $t = 7 }; $z });

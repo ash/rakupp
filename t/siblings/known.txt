@@ -288,17 +288,10 @@ path-methods/user-class-with-its-own-fallback-handles
 proxy-fetch/bind-stays-live
 proxy-fetch/bind-then-raw-param
 proxy-fetch/constant
-proxy-fetch/for-list-of-proxies
-proxy-fetch/for-pointy-param
-proxy-fetch/for-pointy-param-method
-proxy-fetch/for-topic-given
-proxy-fetch/map
-proxy-fetch/named-param
 proxy-fetch/raw-param-direct-call
 proxy-fetch/return-through-plain-sub
 proxy-fetch/rw-param
 proxy-fetch/slurpy-param
-proxy-fetch/with-if
 qualified-miss/interpolation
 rakuast-names/ra-bare
 rakuast-names/ra-can
@@ -583,3 +576,4 @@ path-methods-by-kind/Str
 cool-methods-by-kind/Int-type
 cool-methods-by-kind/Str-type
 stored-nil-elements/postfix-store
+pointy-variable-is-a-parameter/more-than-one-parameter

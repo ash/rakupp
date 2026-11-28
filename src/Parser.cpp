@@ -14987,6 +14987,30 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
     return cd;
 }
 
+// A pointy parameter carrying anything the plain-name path would DROP needs
+// real signature binding. That path keeps only the NAME, so a type, a coercion,
+// a `:D`/`:U` smiley or a `where` silently stopped existing: `for @f -> IO() $x`
+// bound a Str and `.e` was then "no such method", and `for ("x",) -> Int $n`
+// bound it without a murmur where Rakudo fails the type check. `is copy` was
+// already fixed here once, one trait at a time; this asks the question once.
+static bool pointyParamNeedsBinding(const Param& p) {
+    return p.subSig || p.isCopy || p.coerce || !p.type.empty() ||
+           p.defConstraint != 0 || p.whereExpr || p.hadWhere ||
+           p.defaultVal || p.optional ||   // a short last chunk binds these
+           p.slurpy ||                     // `-> *@x` takes one value per iteration
+           p.sigil == '%';                 // `-> %h` takes an Associative only (#207)
+}
+// …and the same question for the LONE parameter of a conditional's block
+// (`if X -> …`, `while`, `given`, `with`, and their `else`): the name alone
+// binds one plain `$name` or `\name`. More than one parameter, a named one, an
+// `@` (its binding checks: `if 5 -> @n { }` dies), `is rw` and `is raw` need
+// the signature too. Every such statement asks here; each used to keep a list
+// of its own, grown one trait at a time.
+static bool lonePointyNeedsBinding(const std::vector<Param>& ps) {
+    return ps.size() > 1 || (ps.size() == 1 && (pointyParamNeedsBinding(ps[0]) || ps[0].named ||
+                                                ps[0].sigil == '@' || ps[0].isRw || ps[0].isRaw));
+}
+
 StmtPtr Parser::parseIf(bool isUnless) {
     auto s = std::make_unique<IfStmt>();
     s->isUnless = isUnless;
@@ -15001,16 +15025,7 @@ StmtPtr Parser::parseIf(bool isUnless) {
     // sub-signature needs real binding; a lone name keeps the string fast path.
     auto arrowBind = [this](std::string& into, std::vector<Param>& intoParams) {
         std::vector<Param> ps = parsePointyParams();
-        bool anySub = false;
-        for (auto& p : ps) anySub = anySub || (bool)p.subSig;
-        // …and so does anything past one plain name: several parameters
-        // (`-> :$foo, *@a`) or a slurpy of any kind (`*@a` flattens the
-        // condition, `**@a` keeps it whole, `+@a` takes the single-arg rule)
-        // …and a COERCION (`if $s -> Int() $n`), which the name alone would drop
-        // …and an `@`/`%` parameter, whose binding CHECKS: `if 5 -> @n { }` dies
-        if (anySub || ps.size() > 1 || (ps.size() == 1 && (ps[0].slurpy || ps[0].named || ps[0].coerce ||
-                                                          ps[0].sigil == '@' || ps[0].sigil == '%')))
-            intoParams = std::move(ps);
+        if (lonePointyNeedsBinding(ps)) intoParams = std::move(ps);   // (all but one plain name)
         else if (!ps.empty() && !ps[0].name.empty())
             into = ps[0].name;
     };
@@ -15073,9 +15088,7 @@ StmtPtr Parser::parseWhile(bool isUntil) {
         // a DESTRUCTURING signature — `while $c.receive -> (:key($i), :value($r))`,
         // `-> @ ($head, *@tail)`. Only a sub-signature needs real binding.
         std::vector<Param> ps = parsePointyParams();
-        bool anySub = false;
-        for (auto& p : ps) anySub = anySub || (bool)p.subSig;
-        if (anySub) s->params = std::move(ps);
+        if (lonePointyNeedsBinding(ps)) s->params = std::move(ps);
         else if (!ps.empty() && !ps[0].name.empty()) s->var = ps[0].name;
     }
     const size_t bodyAt = pos_;
@@ -15100,20 +15113,6 @@ std::string Parser::placeholderIn(size_t openAt) {
             return "$" + tk.text.substr(2);
     }
     return std::string();
-}
-
-// A pointy parameter carrying anything the plain-name path would DROP needs
-// real signature binding. That path keeps only the NAME, so a type, a coercion,
-// a `:D`/`:U` smiley or a `where` silently stopped existing: `for @f -> IO() $x`
-// bound a Str and `.e` was then "no such method", and `for ("x",) -> Int $n`
-// bound it without a murmur where Rakudo fails the type check. `is copy` was
-// already fixed here once, one trait at a time; this asks the question once.
-static bool pointyParamNeedsBinding(const Param& p) {
-    return p.subSig || p.isCopy || p.coerce || !p.type.empty() ||
-           p.defConstraint != 0 || p.whereExpr || p.hadWhere ||
-           p.defaultVal || p.optional ||   // a short last chunk binds these
-           p.slurpy ||                     // `-> *@x` takes one value per iteration
-           p.sigil == '%';                 // `-> %h` takes an Associative only (#207)
 }
 
 StmtPtr Parser::parseFor() {
@@ -16699,11 +16698,7 @@ StmtPtr Parser::parseStatementImpl() {
             if (isOp("->") || isOp("<->")) { // `given X -> $y is copy { }` / `-> ($a, $b)`
                 advance();
                 auto ps = parsePointyParams();
-                bool anySub = false;
-                // a COERCION too (`with $s -> Int() $n`): the name alone would drop it,
-                // and a `%h` or `@a`, which take an Associative or a Positional only (#207)
-                for (auto& p : ps) anySub = anySub || (bool)p.subSig || p.coerce || p.sigil == '%' || p.sigil == '@';
-                if (anySub) g->params = std::move(ps); // destructuring binder — bindParams
+                if (lonePointyNeedsBinding(ps)) g->params = std::move(ps);   // (all but one plain name) — bindParams
                 else if (!ps.empty() && !ps[0].name.empty()) g->var = ps[0].name; // "$_" too: marks an explicit binder
             }
             g->body = parseBlock();
@@ -16737,9 +16732,7 @@ StmtPtr Parser::parseStatementImpl() {
                 if (isOp("->") || isOp("<->")) { // `else -> $pos { }` binds the topic
                     advance();
                     auto ps = parsePointyParams();
-                    bool anySub = false;
-                    for (auto& p : ps) anySub = anySub || (bool)p.subSig || p.coerce || p.sigil == '%' || p.sigil == '@';
-                    if (anySub) g->elseParams = std::move(ps);
+                    if (lonePointyNeedsBinding(ps)) g->elseParams = std::move(ps);
                     else if (!ps.empty() && !ps[0].name.empty()) g->elseVar = ps[0].name;
                 }
                 g->elseBody = parseBlock();

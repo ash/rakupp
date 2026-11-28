@@ -1513,6 +1513,31 @@ const Value& cellProxyStore();   // cell proxy shares, finding its cell through 
 // The "Proxy" kind, interned once: assigning the literal interns it again on
 // every proxy built, under the intern table's lock (5% of an element bind).
 inline const IStr& proxyKind() { static const IStr k("Proxy"); return k; }
+// A Proxy is a container, and a `$` parameter that is not `is raw` or `is rw` takes
+// the VALUE out of it: FETCH runs once, where the parameter is bound. EVERY binder
+// asks this, the general one and each fast lane, for a sub's parameter, a block's,
+// a named one and a loop's variable alike (t/siblings/families/proxy-fetch.txt).
+// (The Proxy handed to its OWN FETCH or STORE, `sub ($self) { … }`, is the container
+// those were asked about: taking its value there would call FETCH from inside FETCH.)
+extern thread_local const void* t_proxyOwnCall;   // InterpreterCalls.cpp: the Proxy whose FETCH/STORE is running
+struct ProxyOwnCall {
+    const void* was;
+    explicit ProxyOwnCall(const Value& p) : was(t_proxyOwnCall) { t_proxyOwnCall = &*p.hash(); }
+    ~ProxyOwnCall() { t_proxyOwnCall = was; }
+};
+inline void paramTakesValue(Interpreter& I, Value& v) {
+    if (v.t == VT::Hash && v.hashKind == proxyKind() && v.hash() && &*v.hash() != t_proxyOwnCall) v = I.deproxy(v);
+}
+// A pointy block's lone variable (`if X -> $t`, `with`, `given`, `while`, `repeat`)
+// is a PARAMETER, bound as the binder binds one: a `$` takes the value out of a
+// Proxy, is readonly and holds a list as one item; an `@` or `%` is the container
+// itself. (`for` binds its own the same way: asTopic. Whatever says more than a
+// name, a type, a trait, a `where`, went to bindParams: Parser, lonePointyNeedsBinding.)
+inline void bindPointyVar(Interpreter& I, Env& scope, const std::string& name, Value v) {
+    if (name[0] == '$') { paramTakesValue(I, v); v.readonly = true; itemizeScalar(v); }
+    else if ((name[0] == '@' || name[0] == '%') && (v.t == VT::Array || v.t == VT::Hash)) v.itemized = false;
+    scope.define(name, std::move(v));
+}
 // A Proxy's constant keys, each hashed once: the engine's own proxies are
 // looked up on every read and write through a binding.
 struct ProxyKey {

@@ -10,9 +10,9 @@ shortcuts each carry a hand-written guard.*
 (the shortcut guards, method side and operator side), except the compiled
 tiers' twins, and phase 2 (user code is asked first, the path
 methods included), and phase 3 (a setting type's name that the program binds is read from the
-scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first row (itemization) is built, and so is the
-class it turned up (a stored undefined value read as a hole); five rows
-and the opt-out list are left. Phases 5–6 not started. Two decisions are open; see the last section.**
+scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first two rows (itemization, the Proxy) are built,
+with the classes they turned up (holes, stored Nils, a pointy block's
+variable); four rows and the opt-out list are left. Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -724,6 +724,67 @@ Still listed, and why:
   an alias to the slot and does not know whose slot it is.
 
 Cost: a loop of `push @a, $_` and kin, 7.98 → 8.11 billion instructions.
+
+### Phase 4, the Proxy row — built 2026-11-28
+
+The second row of the table. A Proxy is a container; the question is who
+takes a VALUE out of it, and the answer belongs to the taker, not to the
+spelling of what handed the Proxy over.
+
+- **`=` reads any Proxy that reaches it.** The test for a call node on the
+  right is gone. (Nothing depended on it: the wrappers already passed.)
+- **A value parameter takes the value** (`paramTakesValue`): a `$` parameter
+  that is not `is raw` or `is rw` fetches once, where it is bound. The
+  general binder asks, for a positional and a named one, and so do its three
+  fast lanes and the `for` loop's variable. Before, only a positional
+  argument of a call was fetched, and that at the call site: a named
+  argument, a block's parameter under `for`, `map`, `with` or `if` stayed
+  live and ran FETCH at every read.
+- **The Proxy handed to its own FETCH or STORE** (`sub ($self) { … }`) is
+  the container itself; the binder does not fetch it there.
+
+**Found here: a pointy block's lone variable was not a parameter.** Two
+copies of the same shortcut, one at run time and one in the parser.
+
+- **At run time**, `if X -> $t`, `with`, `given`, `while` and `repeat` each
+  defined the name as the value came: not readonly (`with 5 -> $t { $t = 6 }`
+  ran), a list not itemized, a Proxy live. Only `for` bound it as a
+  parameter. They all call `bindPointyVar` now; `-> $_` is readonly too, as
+  in Rakudo.
+- **In the parser**, each of five statements kept its own list of what "the
+  name alone" would drop, grown a trait at a time (`…and a COERCION`, `…and
+  an @`), while `for` already asked `pointyParamNeedsBinding` once. A type,
+  a `where`, `is copy`, `is rw` and a second parameter were dropped by one
+  statement or another: `with 5 -> Str $t` bound the 5, and `with 5 -> $t,
+  $u = 3` did not know `$u`. `lonePointyNeedsBinding` is the one question,
+  and anything past one plain name goes to `bindParams`. An `is rw` one is
+  linked to the condition's own container (`given $x -> $t is rw { $t = 9 }`
+  writes `$x`).
+
+`proxy-fetch`: 33 of 47 agreed, 40 do. The new
+`pointy-variable-is-a-parameter` family: 17 of 18 (4 of 18 before).
+
+Still listed, and why:
+
+- **The raw side** (four probes): an argument is fetched when it is
+  EVALUATED, whatever parameter will take it, so `is raw`, `is rw` and `+v`
+  get the value where Rakudo binds the container, and a `:=`-bound Proxy
+  passed to an `is raw` parameter stops being live. Dispatch needs the
+  value to choose a candidate and a raw parameter needs the container; a
+  Value is one or the other here. The fix is an argument that carries both,
+  or a fetch that waits for the binder with dispatch fetching for itself.
+  The last shape test of this row lives there too: `Proxy.new(…)` WRITTEN
+  as an argument is kept whole (`freshProxy`).
+- **A plain routine's return value** is not decontainerized: `sub g { f() };
+  my $a := g()` stays live. A routine has a dozen exits and no one place
+  where a result leaves.
+- **`my constant K = $o.m`** is refused by Rakudo for the probe's own reason
+  (the object does not exist at BEGIN time); the probe wants rewriting.
+- **A conditional's block with too few values** (`if 5 -> $t, $u { }`) binds
+  Any to the second, where Rakudo refuses the call.
+
+Cost: a loop of calls, named arguments, method calls, `for`, `map`, `while`,
+`if` and `with` blocks: 8.24 → 8.32 billion instructions (+1.0%).
 
 ## Phase 5 — tiers agree, or refuse
 

@@ -734,6 +734,14 @@ void Interpreter::setupRwSlots(const std::vector<Param>* params, std::shared_ptr
     }
 }
 
+void Interpreter::linkLoneRwParam(const std::vector<Param>& ps, std::shared_ptr<Env>& scope, Expr* cond) {
+    if (ps.size() != 1 || !ps[0].isRw || !cond) return;
+    Value* lv = nullptr;
+    try { lv = lvalue(cond); } catch (RakuError&) { return; }   // (no container: the parameter stays a value)
+    std::vector<Value*> slots{lv};
+    setupRwSlots(&ps, scope, &slots);
+}
+
 // After a mutation through a variable target, push the new value through the
 // caller's argument expression if the variable is a linked rw/raw param.
 // `\target` bound to `@a[*;0;0]` and then assigned: the value is spread over
@@ -2396,12 +2404,14 @@ static constexpr size_t kPlainCellProxyKeys = 3;
 static inline bool keptTagged(const Value& proxy) {
     return proxy.t == VT::Hash && proxy.hash() && proxy.hash()->size() > kPlainCellProxyKeys;
 }
+thread_local const void* t_proxyOwnCall = nullptr;
 Value Interpreter::deproxy(Value v) {
     if (v.t == VT::Hash && v.hashKind == proxyKind() && v.hash()) {
         if (const Value* r = slotProxyRef(v)) return slotProxyReadRef(*this, v, *r);   // compact slot: no call
         if (PRef<Value> c = cellOfProxy(&v)) return *c;   // a shared cell (makeSharedCellProxy): no call
         auto it = v.hash()->find("FETCH");
         if (it == v.hash()->end()) return v;
+        ProxyOwnCall own(v);   // (its FETCH takes the Proxy itself: paramTakesValue)
         // FETCH may be written as a `method` — XML::Element's is — in which case the
         // Proxy is its INVOCANT, not its first positional.
         if (it->second.t == VT::Code && it->second.code() && it->second.code()->ci().isMethod)
@@ -2437,6 +2447,7 @@ Value Interpreter::proxyStore(const Value& proxy, const Value& v) {
     }
     auto it = proxy.hash()->find("STORE");
     if (it == proxy.hash()->end()) return v;
+    ProxyOwnCall own(proxy);   // (its STORE takes the Proxy itself: paramTakesValue)
     // `method ($val)` takes the Proxy as its invocant; `sub ($, $v)` takes it as the
     // first positional. Both spellings appear in the wild — XML uses the method form.
     if (it->second.t == VT::Code && it->second.code() && it->second.code()->ci().isMethod)

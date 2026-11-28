@@ -1,0 +1,54 @@
+=== if
+| died: X::AdHoc $(1, 2) $[1, 2]
+[exit 0]
+=== elsif
+| died: X::AdHoc $(1, 2) $[1, 2]
+[exit 0]
+=== with
+| died: X::AdHoc $(1, 2) $[1, 2]
+[exit 0]
+=== orwith
+| died: X::AdHoc $(1, 2)
+[exit 0]
+=== given
+| died: X::AdHoc $(1, 2) $[1, 2]
+[exit 0]
+=== while
+| ro $(1, 2)
+[exit 0]
+=== until
+| ro
+[exit 0]
+=== repeat
+[exit 1 X::Comp::AdHoc]
+=== for
+| died: X::AdHoc $(1, 2)
+[exit 0]
+=== the-condition-variable-is-not-written
+| died: X::AdHoc died: X::AdHoc 5
+[exit 0]
+=== array-and-hash-variables
+| [1, 2] 2
+| {:a(1)}
+| [1, 2, 3]
+[exit 0]
+=== rw-and-copy-traits
+| 6 9
+[exit 0]
+=== topic-named-explicitly
+[exit 1 X::AdHoc]
+=== sigilless
+| 6 [1, 2]
+[exit 0]
+=== typed
+| 6 died: X::TypeCheck::Binding::Parameter died: X::TypeCheck::Binding::Parameter died: X::TypeCheck::Binding::Parameter died: X::TypeCheck::Binding::Parameter
+[exit 0]
+=== where-and-smiley
+| died: X::TypeCheck::Binding::Parameter 5 died: X::Parameter::InvalidConcreteness bound
+[exit 0]
+=== more-than-one-parameter
+| 8 5 died: X::AdHoc
+[exit 0]
+=== is-rw-writes-the-condition-variable
+| 9 8 7
+[exit 0]
