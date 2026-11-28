@@ -1,0 +1,108 @@
+=== x-hyper-sm
+| (True True True)
+[exit 0]
+=== x-encode-empty
+| X::Encoding::Unknown
+[exit 0]
+=== x-decode-cp1252
+| X::AdHoc
+[exit 0]
+=== x-promise-sub
+| 5
+[exit 0]
+=== x-try-return
+| before
+| after X::ControlFlow::Return
+[exit 0]
+=== x-start-next
+| Broken X::ControlFlow
+[exit 0]
+=== x-for-array-map
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== x-for-range-map
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== x-hash2
+| Hash[Int,Int]
+[exit 0]
+=== x-comma-eq
+[exit 1 X::Syntax::InfixInTermPosition]
+=== x-comma-cmp
+[exit 1 X::Undeclared::Symbols]
+=== x-subst-comma
+[exit 1 X::Comp::Group]
+=== x-token-comma
+[exit 1 X::Comp::Group]
+=== x-gather-set
+| 1200000
+[exit 0]
+=== x-mixhash-grab
+| Failure
+[exit 0]
+=== x-range-div0
+| alive
+| Range
+[exit 0]
+=== x-version-adverb
+[exit 1 X::Syntax::Adverb]
+=== x-ro-incr
+| X::Multi::NoMatch
+[exit 0]
+=== x-first-inf
+| 1100001
+[exit 0]
+=== x-rakuast-stash
+| RakuAST::Node
+[exit 0]
+=== t-start-return
+| X::ControlFlow::Return
+[exit 0]
+=== t-start-return-nontail
+| X::ControlFlow::Return
+[exit 0]
+=== t-X-sm
+| (True True)
+| True
+| True
+| True
+[exit 0]
+=== t-encode-gbk
+| X::Encoding::Unknown
+[exit 0]
+=== t-base-ntz
+| 0.5
+| 12.000
+[exit 0]
+=== t-ro-msg
+| X::Assignment::RO Cannot modify an immutable Int (5)
+| Cannot modify an immutable Int (7)
+[exit 0]
+=== t-subset-ret
+| Type check failed for return value; expected RT but got Rat (1.8)
+[exit 0]
+=== t-range-inf-div
+| Attempt to divide Inf by zero using /
+[exit 0]
+=== t-rakuast
+| 42
+| RakuAST::Node
+[exit 0]
+=== t-ast-rule
+| grammar G {
+|     token t { a+ }
+| }
+|
+[exit 0]
+=== t-stmt-for-map
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== t-for-grep
+| g0 b0 g1 b1 g2 b2 
+[exit 0]
+=== t-for-gather-map
+| 1200000
+[exit 0]
+=== t-gather-elems
+| 1200000
+[exit 0]

@@ -1,0 +1,149 @@
+# e2981dc5: `X~~ &code` calls the code.
+# The class: `~~` against a Callable under every meta-operator, and for every kind of Callable.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== sm-X-sub
+sub f($x) { $x > 1 }; say (1, 2) X~~ &f;
+=== sm-X-regex
+say (<a b> X~~ /a/).map(*.so);
+=== sm-X-type
+say (1, "a") X~~ Int;
+=== sm-X-junction
+say (1, 2) X~~ (1|3);
+=== sm-reduce-code-noargs
+say [~~] 1, { $_ == 1 };
+=== sm-hyper-list-code
+say (1, 2, 3) »~~» (* > 1);
+=== sm-R
+say (-> $x { $x > 1 }) R~~ 2;
+=== sm-infix-neg
+say infix:<!~~>(1, -> $ { True });
+=== sm-X-method-ref
+say (1, 2) X~~ &is-prime;
+=== sm-X-zeroarity
+say (1, 2) X~~ -> { True };
+=== sm-Z-range
+say (1, 20) Z~~ (0..5, 0..5);
+=== sm-X-pair
+class P { has $.a = 1 }; say (P.new,) X~~ (:a(1));
+=== sm-X-signature
+say ((1, 2),) X~~ :($a, $b);
+=== sm-X-hash
+say ("a",) X~~ ({ a => 1 },);
+=== sm-grep-first
+say (1, "a", 2.5).grep(Int), (1,2,3).first(* > 1), (1,2,3).grep(&is-prime);
+=== enc-decode-unknown
+try Buf.new(65).decode("gbk"); say $!.^name;
+=== enc-encode-sq
+try 'x'.encode('klingon'); say $!.^name;
+=== enc-encode-var
+my $e = "klingon"; try "x".encode($e); say $!.^name;
+=== enc-open
+try { my $fh = open($*PROGRAM, :enc("klingon")); $fh.get; }; say $!.^name;
+=== enc-slurp
+try { $*PROGRAM.slurp(:enc("klingon")) }; say $!.^name;
+=== enc-spurt
+try { spurt("zz-enc.txt", "abc", :enc("klingon")) }; say $!.^name;
+=== enc-handle-encoding
+try { my $fh = open($*PROGRAM); $fh.encoding("klingon"); }; say $!.^name;
+=== enc-encoding-registry
+try { Encoding::Registry.find("klingon") }; say $!.^name;
+=== enc-encode-empty
+try "x".encode(""); say $!.^name;
+=== enc-encode-aliases
+say "x".encode("UTF8").bytes, "x".encode("iso-8859-1").bytes, "x".encode("utf-16le").bytes, "x".encode("utf16be").bytes, "x".encode("windows-1251").bytes, "x".encode("windows-1252").bytes;
+=== enc-encode-gb2312
+try { say "中".encode("gb2312").bytes }; say $!.^name; try { say "中".encode("gb18030").bytes }; say $!.^name; try { say "中".encode("shiftjis").bytes }; say $!.^name;
+=== enc-utf32
+try { say "x".encode("utf-32").bytes }; say $!.^name; try { say "x".encode("utf8-c8").bytes }; say $!.^name;
+=== enc-buf-decode-unknown-sq
+try Blob.new(65).decode('nope'); say $!.^name;
+=== base-ntz-fatrat
+say FatRat.new(1,2).base(10, 20, :no-trailing-zeroes);
+=== base-ntz-nodigits
+say <1/2>.base(10, :no-trailing-zeroes); say 0.25.base(2, :no-trailing-zeroes);
+=== base-ntz-neg
+say (-0.5).base(10, 5, :no-trailing-zeroes); say 0.0.base(10, 3, :no-trailing-zeroes);
+=== base-ntz-round
+say <1/3>.base(10, 0, :no-trailing-zeroes); say 2.5.base(10, 0, :no-trailing-zeroes); say 100.0.base(10, 0, :no-trailing-zeroes);
+=== base-ntz-allomorph
+say <0.50>.base(10, 4, :no-trailing-zeroes); say <5>.base(10, 4, :no-trailing-zeroes);
+=== base-ntz-complex
+try { say (1+2i).base(10, 3, :no-trailing-zeroes) }; say $!.^name;
+=== base-ntz-str
+say "0.5".base(10, 4, :no-trailing-zeroes);
+=== base-ntz-whatever
+say 0.5.base(10, *, :no-trailing-zeroes); say <1/3>.base(3, *, :no-trailing-zeroes);
+=== base-repeating
+say <1/3>.base-repeating(10); say 0.5.base(10, 3);
+=== base-ntz-unknown-named
+say 0.5.base(10, 3, :bogus);
+=== X-plus-junction
+say ((1, 2) X+ (1|3)).elems;
+=== X-junction-eq
+say ((1, 2) X== (1|3)).elems;
+=== X-sm-junction-var
+my $j = 1|3; say ((1, 2) X~~ $j).raku;
+=== Z-sm-junction
+say ((1, 2) Z~~ (1|3, 2|4)).raku;
+=== hyper-sm-pointy-list
+say (1, 2, 3) »~~» -> $x { $x > 1 };
+=== hyper-sm-wc-noparen
+say (1, 2, 3) »~~» *.so;
+=== X-sm-wc-paren
+say (1, 2) X~~ (* > 1);
+=== plain-zeroarity
+say 1 ~~ -> { True };
+=== plain-zeroarity-sub
+sub z() { True }; say 1 ~~ &z; say (1,) X~~ &z;
+=== given-when-zeroarity
+given 1 { when -> { True } { say "hit" } }
+=== grep-zeroarity
+say (1, 2).grep(-> { True });
+=== enc-gb
+try { say "中".encode("gb2312").bytes }; say $!.^name; try { say "中".encode("gb18030").bytes }; say $!.^name; try { say "中".encode("shiftjis").bytes }; say $!.^name;
+=== enc-u32
+try { say "x".encode("utf-32").bytes }; say $!.^name;
+=== enc-many
+for <utf-32 utf32 ucs-2 ucs2 utf-7 koi8-r cp1252 cp437 latin-2 iso-8859-2 iso-8859-15 macroman euc-jp big5 ebcdic binary bin raw windows-1250 utf-8-c8 utf16 US-ASCII ANSI_X3.4-1968 Latin1 WINDOWS-1252> -> $e { my $r = try "a".encode($e).bytes; print "$e=", ($r // $!.^name), " " }; say "";
+=== dec-many
+for <utf-32 utf32 ucs-2 koi8-r cp1252 latin-2 iso-8859-2 iso-8859-15 macroman euc-jp big5 gbk binary windows-1250 utf16 US-ASCII Latin1> -> $e { my $r = try Buf.new(97).decode($e); print "$e=", ($r // $!.^name), " " }; say "";
+=== enc-typeobj
+try "x".encode(Str); say $!.^name;
+=== enc-int
+try "x".encode(42); say $!.^name;
+=== h1
+say 1 »~~» *.so;
+=== h2
+say [~~] 1, *.so;
+=== h3
+say infix:<~~>(1, *.so);
+=== h4
+say (1, 0) Z~~ (*.so, *.not);
+=== h5
+say (1, 2, 3) «~~» (* > 1);
+=== h6
+my &m = * > 1; say (1, 2, 3) »~~» &m;
+=== h7
+say (1, 2, 3) »~~» { $_ > 1 };
+=== h8
+say (1, 2, 3) »!~~» -> $x { $x > 1 };
+=== h9
+say (1, 2, 3) >>~~>> *.so;
+=== h10
+say (1, 2, 3) »+» *;
+=== h11
+say ((1, 2, 3) »*» *)(2);
+=== h12
+say (1, 2) X~~ (*.so, *.not);
+=== h13
+my @m = *.so, *.not; say (1, 0) »~~« @m;
+=== enc-ws
+try "x".encode(" "); say $!.^name; try "x".encode("utf8 "); say $!.^name;
+=== dec-cp1252
+try { say Buf.new(97).decode("cp1252") }; say $!.^name; try { say Buf.new(97).decode("US-ASCII") }; say $!.^name; try { say Buf.new(97,0,0,0).decode("utf-32") }; say $!.^name; try { say Buf.new(97).decode("") }; say $!.^name;
+=== ra-stash-pragma
+use experimental :rakuast; say RakuAST::<Node>.^name;
+=== zero-arity-blocks
+say 1 ~~ -> { True };
+=== when-block
+given 5 { when { $_ > 3 } { say "big" } }; given 5 { when * > 3 { say "big2" } }; given 5 { when &is-prime { say "prime" } }

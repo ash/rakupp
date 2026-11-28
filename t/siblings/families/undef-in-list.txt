@@ -1,0 +1,95 @@
+# fe5df52a (#266): `@$x` of an undefined item is a one-item list.
+# The class: an undefined item keeps its place wherever a list is built from it.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== interp-checks
+package Foo { our $S = 's' }; say "[$Foo::S]";
+=== interp-arr
+package Foo { our @BAR = 1,2; }; say "[@Foo::BAR[]] [@Foo::BAR[0]]";
+=== interp-hash
+package Foo { our %H = a => 1; }; say "[%Foo::H{}] [%Foo::H<a>]";
+=== methods-on-undefined
+my $x; say $x.list.raku; say $x.List.raku; say $x.Array.raku; say $x.flat.raku; say $x.Slip.raku; say $x.Seq.raku; say $x.cache.raku;
+=== slip-prefix
+my $x; my @a = |$x; say @a.raku; say (|$x).elems;
+=== hash-ctx
+my $x; say (%$x).raku; say $x.hash.raku; say $x.Hash.raku; CATCH { default { say .^name } }
+=== typed-undefined
+my Int $x; say (@$x).raku; say $x.list.raku; say @(Int).raku; say @(Str).elems;
+=== nil-and-failure
+say @(Nil).raku; say Nil.list.raku; say (|Nil).elems;
+=== iteration-methods
+my $x; say $x.map({ 1 }).raku; say $x.grep({ True }).raku; say $x.sort.raku; say $x.reverse.raku; say $x.elems; say $x.values.raku; say $x.keys.raku; say $x.kv.raku; say $x.pairs.raku;
+=== decont-and-index
+my $x; say $x<>.raku; say $x[0].raku; say $x[*].raku; say $x[].raku;
+=== hash-miss-ctx
+my %h; say @(%h<k>).raku; say @%h<k>.raku; say %h<k>.list.raku; my @a; say @(@a[3]).raku; say @a[3].list.raku;
+=== hyper-and-reduce
+my $x; say (@$x».defined).raku; say ([+] @$x.map({1})); say @$x.elems; say (@$x).join('|').raku;
+=== attribute-undefined
+class C { has $.a; method m { @$!a.elems }; method n { @($.a).elems }; method o { $!a.list.elems } }; say C.new.m, C.new.n, C.new.o;
+=== sub-return-undefined
+sub f { Any }; say @(f()).raku; say f().list.raku; my @a = @(f()); say @a.raku; sub g(*@s) { @s.elems }; say g(@(f()));
+=== state-our-vars
+our $o; say @$o.raku; sub s { state $s; @$s.elems }; say s();
+=== at-sign-coercer-forms
+my $x; say @($x).raku; say @$x.raku; say $x.@.raku; CATCH { default { say .^name } }
+=== dollar-var-holding-type-objects
+for Any, Mu, Int, Nil, Empty, Failure.new -> $v { say (try @$v.elems) // 'died' }
+=== list-of-type-object
+say Any.list.raku; say Int.list.raku; say Mu.list.raku; CATCH { default { say .^name } }
+=== for-over-undefined-directly
+my $x; my $n = 0; for $x.list { $n++ }; for @$x { $n++ }; for $x<> { $n++ }; for |$x { $n++ }; say $n;
+=== hash-ctx-for-loop
+my $x; my $n = 0; for %$x { $n++ }; for $x.pairs { $n++ }; for $x.kv { $n++ }; say $n;
+=== interp-plain
+package Foo { our $S = 's' }; say "$Foo::S"; say "a $Foo::S b";
+=== interp-class-var
+class Foo { our $S = 's' }; say "v=$Foo::S";
+=== interp-bracket
+package Foo { our $S = 's' }; say "($Foo::S)";
+=== interp-square
+package Foo { our $S = 's' }; say "[$Foo::S]";
+=== interp-square-lexical
+my $S = 's'; say "[$S]"; my $Foo = 1; say "[$Foo]";
+=== whatever-slice-undefined
+my $x; say $x[*].raku; say $x[0,].raku; say $x[^1].raku; say $x[0..0].raku; say $x[*-1].raku;
+=== zen-slice-typed
+my Int $x; say $x[*].raku; say $x[].raku; say $x[0].raku;
+=== mu-list
+my Mu $v = Mu; say (try { @$v.elems }) // 'died'; say $!.^name;
+=== failure-list
+my $v = Failure.new; say (try { @$v.elems }) // 'died'; say $!.^name;
+=== hash-miss-ctx-2
+my %h; say @(%h<k>).raku; say %h<k>.list.raku; my @a; say @(@a[3]).raku; say @a[3].list.raku;
+=== flat-slip-of-undefined-in-list
+my $x; say (1, |$x, 2).elems; say (1, $x.Slip, 2).elems; say flat(1, $x, 2).elems; say (1, @$x, 2).flat.elems; say [1, |@$x].elems;
+=== assignment-forms
+my $x; my @a = $x.list; my @b = $x; my @c = |$x; my @d = $x<>; my @e = $x[]; say @a.elems, @b.elems, @c.elems, @d.elems, @e.elems;
+=== positional-binding
+my $x; sub f(@p) { @p.elems }; say (try f($x)) // "died {$!.^name}"; sub g(+p) { p.elems }; say g($x); sub k(*@p) { @p.elems }; say k($x), k(@$x), k(|$x);
+=== list-y-methods-undefined-2
+my $x; say $x.head.raku; say $x.tail.raku; say $x.first.raku; say $x.end; say $x.pick.raku; say $x.roll.raku; say $x.min.raku; say $x.unique.raku; say $x.rotor(1).raku; say $x.combinations.raku;
+=== list-y-methods-undefined-3
+my $x; say $x.Set.raku; say $x.Bag.elems; say $x.join.raku; say $x.sum.raku; say $x.squish.raku; say $x.rotate.raku; say $x.eager.raku; say $x.lazy.elems; say $x.iterator.pull-one.raku; CATCH { default { say .^name } }
+=== assign-undefined-scalar-to-array
+my $x; my @b = $x; say @b.elems; say @b.raku;
+=== assign-undefined-typed
+my Int $x; my @b = $x; say @b.raku; my @c = Any; say @c.raku; my @d = Int; say @d.raku; my @e = (Any,); say @e.raku;
+=== assign-undefined-existing-array
+my $x; my @b = 1,2; @b = $x; say @b.raku; my @c; @c = Nil; say @c.raku;
+=== assign-decont-undefined
+my $x; my @d = $x<>; say @d.raku; my @e = $x[]; say @e.raku;
+=== assign-undefined-in-list
+my $x; my @b = $x, 1; say @b.raku; my @c = ($x); say @c.raku; my @d = $x,; say @d.raku;
+=== assign-from-hash-miss-call
+my %h; my @b = %h<k>; say @b.raku; sub f { Any }; my @c = f(); say @c.raku; my @a; my @d = @a[3]; say @d.raku;
+=== array-attr-and-param-default
+class C { has @.a = Any; has @.b }; say C.new.a.raku; say C.new(b => Any).b.raku; my $u; say C.new(b => $u).b.raku;
+=== push-append-undefined
+my $x; my @a; @a.push($x); @a.append($x); @a.unshift($x); say @a.elems; my @b = 1; @b = |@b, $x; say @b.elems;
+=== hash-from-undefined
+my $x; my %h = $x; say %h.raku; CATCH { default { say .^name } }
+=== methods-on-undefined-2
+my $x; for <head tail first end pick roll unique squish eager sum Set Bag Supply> -> $m { say $m, ' ', (try $x."$m"().raku) // "died {$!.^name}" }
+=== methods-on-undefined-3
+my $x; for <min max minmax rotate rotor join elems Numeric Str Int chars> -> $m { say $m, ' ', (try { my $r = $x."$m"(); $r.raku }) // "died {$!.^name}" }

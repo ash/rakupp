@@ -1,0 +1,367 @@
+=== unknown-method-on-many-built-in-objects
+| $*KERNEL died X::Method::NotFound
+| $*DISTRO died X::Method::NotFound
+| $*VM died X::Method::NotFound
+| $*RAKU died X::Method::NotFound
+| $*RAKU.compiler died X::Method::NotFound
+| $*PERL died X::Method::NotFound
+| $*EXECUTABLE died X::Method::NotFound
+| $*PROGRAM died X::Method::NotFound
+| $*CWD died X::Method::NotFound
+| $*TMPDIR died X::Method::NotFound
+| $*HOME died X::Method::NotFound
+| $*SPEC died X::Method::NotFound
+| $*PID died X::Method::NotFound
+| $*USER died X::Method::NotFound
+| $*GROUP died X::Method::NotFound
+| $*TZ died X::Method::NotFound
+| $*THREAD died X::Method::NotFound
+| $*SCHEDULER died X::Method::NotFound
+| $*REPO died X::Method::NotFound
+| $*IN died X::Method::NotFound
+| $*OUT died X::Method::NotFound
+| $*ERR died X::Method::NotFound
+| $*ARGFILES died X::Method::NotFound
+| $*INIT-INSTANT died X::Method::NotFound
+| $*COLLATION died X::Method::NotFound
+| $*TOLERANCE died X::Method::NotFound
+| $*SAMPLER died X::Dynamic::NotFound
+| %*ENV died X::Method::NotFound
+| @*ARGS died X::Method::NotFound
+| $*PROGRAM-NAME died X::Method::NotFound
+| $*EXECUTABLE-NAME died X::Method::NotFound
+| $*DEFAULT-READ-ELEMS died X::Method::NotFound
+| $*RAKUDO_MODULE_DEBUG died X::Method::NotFound
+| $?FILE died X::Method::NotFound
+| $?DISTRIBUTION died X::Method::NotFound
+| &?ROUTINE died X::Method::NotFound
+| $*USAGE died X::Method::NotFound
+[exit 0]
+=== unknown-method-on-built-in-instances
+| now died X::Method::NotFound
+| Date died X::Method::NotFound
+| DateTime died X::Method::NotFound
+| Duration died X::Method::NotFound
+| Version died X::Method::NotFound
+| Promise died X::Method::NotFound
+| Supplier died X::Method::NotFound
+| Supply died X::Method::NotFound
+| Channel died X::Method::NotFound
+| Lock died X::Method::NotFound
+| Lock::Async died X::Method::NotFound
+| Semaphore died X::Method::NotFound
+| Proc died X::Method::NotFound
+| Proc::Async died X::Method::NotFound
+| Thread died X::Method::NotFound
+| Match died X::Method::NotFound
+| Regex died X::Method::NotFound
+| Signature died X::Method::NotFound
+| Parameter died X::Method::NotFound
+| Capture died X::Method::NotFound
+| Pair died X::Method::NotFound
+| IO::Path died X::Method::NotFound
+| Instant died X::Method::NotFound
+| Backtrace died X::Method::NotFound
+| Exception died X::Method::NotFound
+| Set died X::Method::NotFound
+| Bag died X::Method::NotFound
+| Mix died X::Method::NotFound
+| Range died X::Method::NotFound
+| Seq died X::Method::NotFound
+| Slip died X::Method::NotFound
+| Complex died X::Method::NotFound
+| Rat died X::Method::NotFound
+| FatRat died X::Method::NotFound
+| Num died X::Method::NotFound
+| Blob died X::Method::NotFound
+| Buf died X::Method::NotFound
+| utf8 died X::Method::NotFound
+| Uni died X::Method::NotFound
+| IntStr died X::Method::NotFound
+| Encoding died X::Method::NotFound
+| Tap died X::Method::NotFound
+| Stash died X::Method::NotFound
+[exit 1 ?]
+=== typo-on-type-objects
+| Kernel died X::Method::NotFound
+| VM died X::Method::NotFound
+| Distro died X::Method::NotFound
+| Compiler died X::Method::NotFound
+| Raku died X::Method::NotFound
+| Perl died X::Method::NotFound
+| Date died X::Method::NotFound
+| Instant died X::Method::NotFound
+| Duration died X::Method::NotFound
+| Version died X::Method::NotFound
+| Promise died X::Method::NotFound
+| Supply died X::Method::NotFound
+| Channel died X::Method::NotFound
+| Proc died X::Method::NotFound
+| IO::Path died X::Method::NotFound
+| IO::Handle died X::Method::NotFound
+| IO::Spec died X::Method::NotFound
+| Lock died X::Method::NotFound
+| Thread died X::Method::NotFound
+| Match died X::Method::NotFound
+| Regex died X::Method::NotFound
+| Signature died X::Method::NotFound
+| Encoding died X::AdHoc
+| Backtrace died X::Method::NotFound
+| Exception died X::Method::NotFound
+| Systemic died X::Method::NotFound
+| Buf died X::Method::NotFound
+| Blob died X::Method::NotFound
+[exit 0]
+=== kernel-family-values-and-types
+| Kernel Distro VM Raku Compiler Raku
+| TrueTrueTrueTrueTrueTrue
+| TrueTrueTrue
+| Perl6::Metamodel::ClassHOW Perl6::Metamodel::ClassHOW Perl6::Metamodel::ClassHOW
+[exit 0]
+=== any-mu-methods-on-raku-and-compiler
+| $*RAKU.defined Bool::True
+| $*RAKU.so Bool::True
+| $*RAKU.Bool Bool::True
+| $*RAKU.elems 1
+| $*RAKU.keys $((0,).Seq)
+| $*RAKU.values $(Raku.new(compiler => Co
+| $*RAKU.list $(Raku.new(compiler => Co
+| $*RAKU.lc died X::Method::NotFound
+| $*RAKU.Numeric died X::Multi::NoMatch
+| $*RAKU.Int died X::Multi::NoMatch
+| $*RAKU.split died X::Multi::NoMatch
+| $*RAKU.fmt died X::Multi::NoMatch
+| $*RAKU.uc died X::Method::NotFound
+| $*RAKU.chars died X::Method::NotFound
+| compiler.defined Bool::True
+| compiler.so Bool::True
+| compiler.Bool Bool::True
+| compiler.elems 1
+| compiler.keys $((0,).Seq)
+| compiler.values $(Compiler.new(id => "55B
+| compiler.list $(Compiler.new(id => "55B
+| compiler.lc died X::Method::NotFound
+| compiler.Numeric died X::Multi::NoMatch
+| compiler.Int died X::Multi::NoMatch
+| compiler.split died X::Multi::NoMatch
+| compiler.fmt died X::Multi::NoMatch
+| compiler.uc died X::Method::NotFound
+| compiler.chars died X::Method::NotFound
+| PERL.defined Bool::True
+| PERL.so Bool::True
+| PERL.Bool Bool::True
+| PERL.elems 1
+| PERL.keys $((0,).Seq)
+| PERL.values $(Raku.new(compiler => Co
+| PERL.list $(Raku.new(compiler => Co
+| PERL.lc died X::Method::NotFound
+| PERL.Numeric died X::Multi::NoMatch
+| PERL.Int died X::Multi::NoMatch
+| PERL.split died X::Multi::NoMatch
+| PERL.fmt died X::Multi::NoMatch
+| PERL.uc died X::Method::NotFound
+| PERL.chars died X::Method::NotFound
+[exit 0]
+=== can-on-the-family
+| $*KERNEL name=True auth=True version=True signature=True desc=True lc=False hostname=True cpu-cores=True release=True is-win=False config=False compiler=False backend=False id=False build-date=False verbose-config=False gist=True Str=True raku=True nosuch=False
+| $*DISTRO name=True auth=True version=True signature=True desc=True lc=False hostname=False cpu-cores=False release=True is-win=True config=False compiler=False backend=False id=False build-date=False verbose-config=False gist=True Str=True raku=True nosuch=False
+| $*VM name=True auth=True version=True signature=True desc=True lc=False hostname=False cpu-cores=False release=False is-win=False config=True compiler=False backend=False id=False build-date=False verbose-config=False gist=True Str=True raku=True nosuch=False
+| $*RAKU name=True auth=True version=True signature=True desc=True lc=False hostname=False cpu-cores=False release=False is-win=False config=False compiler=True backend=False id=False build-date=False verbose-config=False gist=True Str=True raku=True nosuch=False
+| compiler name=True auth=True version=True signature=True desc=True lc=False hostname=False cpu-cores=False release=True is-win=False config=False compiler=False backend=True id=True build-date=False verbose-config=True gist=True Str=True raku=True nosuch=False
+[exit 0]
+=== return-types-of-kernel-distro-vm-members
+| K.name Str
+| K.auth Str
+| K.version Version
+| K.signature Blob
+| K.desc Str
+| K.release Str
+| K.hardware Str
+| K.arch Str
+| K.bits Int
+| K.hostname Str
+| K.cpu-cores Int
+| K.cpu-cores-but-one Int
+| K.total-memory Int
+| K.free-memory Int
+| K.cpu-usage Int
+| K.signals Array
+| K.endian Endian
+| D.name Str
+| D.auth Str
+| D.version Version
+| D.signature Blob
+| D.desc Str
+| D.release Str
+| D.is-win Bool
+| D.path-sep Str
+| D.cur-sep Str
+| V.name Str
+| V.auth Str
+| V.version Version
+| V.signature Blob
+| V.desc Str
+| V.config Hash
+| V.properties died X::Method::NotFound
+| V.precomp-ext Str
+| V.precomp-target Str
+| V.prefix Str
+| V.osname Str
+| V.remote-debugging Int
+| V.platform-library-name died X::AdHoc
+| R.name Str
+| R.auth Str
+| R.version Version
+| R.signature Blob
+| R.desc Str
+| R.compiler Compiler
+| R.KERNEL died X::Method::NotFound
+| R.DISTRO died X::Method::NotFound
+| R.VM died X::Method::NotFound
+| R.language-version died X::Method::NotFound
+| C.name Str
+| C.auth Str
+| C.version Version
+| C.signature Blob
+| C.desc Str
+| C.id Str
+| C.release Str
+| C.codename Str
+| C.backend Str
+| C.build-date died X::Method::NotFound
+| C.verbose-config Hash+{<anon|4>}
+[exit 0]
+=== raku-gist-str-of-the-family
+| Raku.new(
+| Compiler.new(
+| Raku
+| Raku
+| rakudo
+| True
+| True
+| True
+[exit 0]
+=== methods-with-args-named
+| 2
+| 2
+| 2
+| X::AdHoc
+| 64
+| IO::Path
+| Kernel
+| x
+[exit 0]
+=== smartmatch-eq-sort-hash-key-usage
+| TrueTrueTrue
+| True
+| True
+| True
+| Str
+| SameFalseTrue
+[exit 0]
+=== meta-methods
+| KernelKernel,Any,Mu
+| True
+| True
+| True
+| True
+| 1
+| Systemic
+| 3
+[exit 0]
+=== attribute-names-in-raku-of-the-family
+| Kernel.new name,version,hardware,arch,bits,release,desc,signature
+| Distro.new release,path-sep,name,auth,version,signature,desc
+| VM.new config,prefix,precomp-ext,precomp-target,name,auth,version,signature,desc
+| Raku.new compiler,id,release,codename,name,auth,version,signature,desc
+| Compiler.new id,release,codename,name,auth,version,signature,desc
+| Raku.new compiler,id,release,codename,name,auth,version,signature,desc
+[exit 0]
+=== dd-gist-str-put-forms
+| True True True True (Kernel) Kernel Kernel True ObjAt Int
+| False True True True (Distro) Distro Distro True ObjAt Int
+| False True True True (VM) VM VM True ObjAt Int
+[exit 0]
+=== raku-of-containers-holding-them
+| [Kernel.new(
+| {:k(VM.new(confi
+| :a(Distro.new(re
+| True
+| Kernel.new(
+| Kernel.new(
+[exit 0]
+=== version-new-spellings
+| "1.2-3" -> v1.2.3 "1.2.3" v1.2.3 parts=(1, 2, 3) plus=False
+| "1a2" -> v1.a.2 "1.a.2" v1.a.2 parts=(1, "a", 2) plus=False
+| "a b" -> Version.new('a.b') "a.b" va.b parts=("a", "b") plus=False
+| "1.2+" -> v1.2+ "1.2+" v1.2+ parts=(1, 2) plus=True
+| "1.2-" -> v1.2- "1.2-" v1.2- parts=(1, 2) plus=False
+| "1.*" -> v1.* "1.*" v1.* parts=(1, "*") plus=False
+| "" -> Version.new "" v parts=() plus=False
+| "1..2" -> v1.2 "1.2" v1.2 parts=(1, 2) plus=False
+| "1_2" -> v1._.2 "1._.2" v1._.2 parts=(1, "_", 2) plus=False
+| "a_b" -> Version.new('a_b') "a_b" va_b parts=("a_b",) plus=False
+| "1.2.3-rc1+build" -> v1.2.3.rc.1.build "1.2.3.rc.1.build" v1.2.3.rc.1.build parts=(1, 2, 3, "rc", 1, "build") plus=False
+| "v1.2" -> Version.new('v.1.2') "v.1.2" vv.1.2 parts=("v", 1, 2) plus=False
+| "1.02" -> v1.02 "1.02" v1.02 parts=(1, 2) plus=False
+| "01" -> v01 "01" v01 parts=(1,) plus=False
+| "1.2.*+" -> v1.2.*+ "1.2.*+" v1.2.*+ parts=(1, 2, "*") plus=True
+| "*" -> Version.new('*') "*" v* parts=("*",) plus=False
+| "1-2-3" -> v1.2.3 "1.2.3" v1.2.3 parts=(1, 2, 3) plus=False
+| "1+2" -> v1.2 "1.2" v1.2 parts=(1, 2) plus=False
+| "+" -> Version.new "" v parts=() plus=True
+| "-" -> Version.new "" v parts=() plus=False
+| "1.a.2b3" -> v1.a.2.b.3 "1.a.2.b.3" v1.a.2.b.3 parts=(1, "a", 2, "b", 3) plus=False
+| "α1" -> Version.new('α.1') "α.1" vα.1 parts=("α", 1) plus=False
+| "1 2" -> v1.2 "1.2" v1.2 parts=(1, 2) plus=False
+| " 1" -> v1 "1" v1 parts=(1,) plus=False
+| "1,2" -> v1.2 "1.2" v1.2 parts=(1, 2) plus=False
+| "1/2" -> v1.2 "1.2" v1.2 parts=(1, 2) plus=False
+| "1.2 " -> v1.2 "1.2" v1.2 parts=(1, 2) plus=False
+| "Darwin Kernel 25.6" -> Version.new('Darwin.Kernel.25.6') "Darwin.Kernel.25.6" vDarwin.Kernel.25.6 parts=("Darwin", "Kernel", 25, 6) plus=False
+| "１２" -> Version.new('１２') "１２" v１２ parts=(12,) plus=False
+| "1.2e3" -> v1.2.e.3 "1.2.e.3" v1.2.e.3 parts=(1, 2, "e", 3) plus=False
+[exit 0]
+=== version-new-non-string-args
+| 12 -> v12 parts=(12,) plus=False
+| 1.5 -> v1.5 parts=(1, 5) plus=False
+| v1.2 -> v1.2 parts=(1, 2) plus=False
+| $(1, 2) -> v1.2 parts=(1, 2) plus=False
+| $[1, "a"] -> v1.a parts=(1, "a") plus=False
+| Bool::True -> Version.new('True') parts=("True",) plus=False
+| Any -> Version.new parts=() plus=False
+| 1e0 -> v1 parts=(1,) plus=False
+| v3+ -> v3+ parts=(3,) plus=True
+| Version.new
+| X::Constructor::Positional
+| Version.new
+[exit 0]
+=== version-literals-and-str-coercion
+| v1.2.raku v1.2+ v1.*.raku v1.2.3.4.5.raku v1.a.2.raku v12.raku
+| v1.2.3 ("a_b",) Version.new
+| v1.a.2
+| v1.5
+[exit 0]
+=== comparisons-with-mixed-parts
+| 1222001002222222010200000200220002120000020022000001000002002200222212222222222222220122222222221222001002222222222200212222222222220020122222220000000001002200022200000211220002220000021122000000000000001000000000000000210002220000022222110222000002222211
+| 111000000000000000111000010010010000000000000000000111000000000000000000010010010000000000000000000000111000000000000000010010010000000000000000000010000111000000000000010010010000000000000000000000000000111000000000010010010000000000000000000000000000000111000000010010010000000000000000111000000000000000111000010010010000000000000000010000000000000000000111010010010000000000000000010000000000000000010000111010010000000000000000010010010000010010010000010111010010000000000000000000000000000000000000000010111111000000000000000000000000000000000000000010111111000000000000000000000000000000000000010000000000111000000000000000000000000000000000010000000000000111000000010000000000000000000000010010010000000000111111010000000000000000000000010010010000000000111111
+[exit 0]
+=== sort-and-min-max
+| a 1.a.b 1.a 1.a_b 1 1.0 1.2.a 1.9 1.10
+| 1.10
+| FalseTrueVersion|1.2
+[exit 0]
+=== version-methods
+| (1, 2, "a", 3)TrueFalse11.2.a.3+v1.2.a.3+v1.2.a.3+
+| v1.2.a.3+
+| X::Multi::NoMatch
+| X::Multi::NoMatch
+| True
+| True
+| X::Method::NotFound
+| X::Method::NotFound
+[exit 0]
+=== ver-adverb-parsing-shares-the-spelling
+| v1.2.3 v1.a.2 (1, 2, 3) x
+| Version Version Version Version Version Str
+[exit 0]

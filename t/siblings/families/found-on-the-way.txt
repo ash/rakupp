@@ -1,0 +1,70 @@
+# Divergences the 2026-11-27 audit met while probing something else.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== x-hyper-sm
+say (1, 2, 3) »~~» *.so;
+=== x-encode-empty
+try "x".encode(""); say $!.^name;
+=== x-decode-cp1252
+try { say Buf.new(97).decode("cp1252") }; say $!.^name;
+=== x-promise-sub
+say await Promise.start(sub { return 5 });
+=== x-try-return
+say "before"; try { return 5 }; say "after ", $!.^name.subst(/'+{' .* $/, '');
+=== x-start-next
+my $p = start { next; 5 }; try await $p; say $p.status, " ", $!.^name.subst(/'+{' .* $/, '');
+=== x-for-array-map
+my @a = 0, 1, 2; for @a.map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== x-for-range-map
+for (^3).map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== x-hash2
+my $K = Int; my $V = Int; my %h := Hash[$V, $K].new; say %h.^name;
+=== x-comma-eq
+say 1, == 3;
+=== x-comma-cmp
+say 1, cmp 3;
+=== x-subst-comma
+my $s = 'a,b'; $s ~~ s/a,b/x/; say $s;
+=== x-token-comma
+grammar G { token TOP { a,b } }; say so G.parse('a,b');
+=== x-gather-set
+say (gather { take $_ for ^1_200_000 }).Set.elems;
+=== x-mixhash-grab
+say MixHash.new(<a b>).grab.^name;
+=== x-range-div0
+my $r = (1..5) / 0; say "alive"; say $r.^name;
+=== x-version-adverb
+say v1.2:foo;
+=== x-ro-incr
+try { "ab".chars++ }; say $!.^name;
+=== x-first-inf
+say (1..*).first(* > 1_100_000);
+=== x-rakuast-stash
+say RakuAST::<Node>.^name;
+=== t-start-return
+try await start { return 5 }; say $!.^name.subst(/'+{' .* $/, '');
+=== t-start-return-nontail
+try await start { if 1 { return 9 } }; say $!.^name.subst(/'+{' .* $/, '');
+=== t-X-sm
+say ((1, 2) X~~ -> $ { True }); say (1 »~~» -> $x { $x == 1 }); say ([~~] 1, -> $x { $x == 1 }); say infix:<~~>(1, -> $ { True });
+=== t-encode-gbk
+try "中".encode("gbk"); say $!.^name;
+=== t-base-ntz
+say <1/2>.base(10, 20, :no-trailing-zeroes); say 12.base(10, 3, :no-trailing-zeroes);
+=== t-ro-msg
+try { (-5).abs += 1 }; say $!.^name, " ", $!.message; my $n = 7; try { $n.abs = 1 }; say $!.message;
+=== t-subset-ret
+subset RT of Any where Int; sub f(--> RT) { 1.8 }; try f(); say $!.message;
+=== t-range-inf-div
+try { say ((Inf .. 5) / 0).min }; say $!.message;
+=== t-rakuast
+say RakuAST::IntLiteral.new(42).EVAL; say ::("RakuAST::Node").^name;
+=== t-ast-rule
+say "grammar G \{ token t \{ a+ \} \}".AST.DEPARSE;
+=== t-stmt-for-map
+print "b$_ " for (^3).map({ print "m$_ "; $_ }); say "";
+=== t-for-grep
+for (^3).grep({ print "g$_ "; True }) { print "b$_ " }; say "";
+=== t-for-gather-map
+my $n = 0; for (gather { take $_ for ^1_200_000 }).map(* + 1) { $n++ }; say $n;
+=== t-gather-elems
+say (gather { take $_ for ^1_200_000 }).elems;

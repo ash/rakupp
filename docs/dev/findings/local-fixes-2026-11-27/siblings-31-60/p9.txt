@@ -1,0 +1,70 @@
+=== m-gather-elems
+say (gather { take $_ for ^1_200_000 }).elems;
+=== m-gather-sum
+say (gather { take 1 for ^1_200_000 }).sum;
+=== m-gather-map-elems
+say (gather { take $_ for ^1_200_000 }).map(* + 1).elems;
+=== m-gather-array
+my @a = gather { take $_ for ^1_200_000 }; say @a.elems;
+=== m-gather-list-tail
+say (gather { take $_ for ^1_200_000 }).tail;
+=== m-gather-grep-elems
+say (gather { take $_ for ^1_200_000 }).grep(* %% 2).elems;
+=== m-seqnew-elems
+my $i = 0; say Seq.new(class :: does Iterator { method pull-one { $i++ < 1_200_000 ?? $i !! IterationEnd } }.new).elems;
+=== m-fromloop
+my $i = 0; say Seq.from-loop({ $i++ }, { $i < 1_200_000 }).elems;
+=== m-seqop-head
+say (1, 2 ... *).head(1_200_000).elems;
+=== m-seqop-finite
+say (1, 2 ... 1_200_000).elems; say (1, 3 ... 2_400_001).tail;
+=== m-xx
+say (1 xx 1_200_000).elems; my $n = 0; say ({ $n++ } xx 1_200_000).elems;
+=== m-lazy-map-sum
+say (1..*).map(* * 2).head(1_200_000).sum;
+=== m-gather-join
+say (gather { take "a" for ^1_200_000 }).join.chars;
+=== m-gather-max
+say (gather { take $_ for ^1_200_000 }).max;
+=== m-gather-reduce
+say [+] gather { take 1 for ^1_200_000 };
+=== m-gather-sort
+say (gather { take $_ for ^1_200_000 }).sort.tail;
+=== m-gather-unique
+say (gather { take $_ for ^1_200_000 }).unique.elems;
+=== m-gather-set
+say (gather { take $_ for ^1_200_000 }).Set.elems;
+=== m-gather-reverse
+say (gather { take $_ for ^1_200_000 }).reverse.head;
+=== m-gather-kv
+say (gather { take $_ for ^1_200_000 }).kv.elems; say (gather { take $_ for ^1_200_000 }).pairs.elems;
+=== m-gather-rotor
+say (gather { take $_ for ^1_200_000 }).rotor(2).elems; say (gather { take $_ for ^1_200_000 }).batch(3).elems;
+=== m-gather-skip
+say (gather { take $_ for ^1_200_000 }).skip(1_100_000).elems;
+=== m-gather-index
+say (gather { take $_ for ^1_200_000 })[1_100_000];
+=== m-gather-eager
+say (eager gather { take $_ for ^1_200_000 }).elems; say (gather { take $_ for ^1_200_000 }).List.elems; say (gather { take $_ for ^1_200_000 }).cache.elems;
+=== m-gather-slurpy
+sub f(*@a) { @a.elems }; say f(gather { take $_ for ^1_200_000 });
+=== m-gather-flat
+say (gather { take ($_, $_) for ^700_000 }).flat.elems;
+=== m-gather-zip
+say ((gather { take $_ for ^1_200_000 }) Z (1..*)).elems;
+=== m-gather-classify
+say (gather { take $_ for ^1_200_000 }).classify(* %% 2).values.map(*.elems).sum;
+=== m-gather-first-last
+say (gather { take $_ for ^1_200_000 }).first(* > 1_100_000); say (gather { take $_ for ^1_200_000 }).minmax;
+=== m-gather-combs
+say (gather { take $_ for ^1_200_000 }).Bag.total; say (gather { take $_ for ^1_200_000 }).Array.elems; say +(gather { take $_ for ^1_200_000 });
+=== m-gather-hyper-op
+say ((gather { take $_ for ^1_200_000 }) »+» 1).elems;
+=== m-gather-str
+say (gather { take 1 for ^1_200_000 }).Str.chars;
+=== m-lines-str
+say ("a\n" x 1_200_000).lines.elems; say ("a " x 1_200_000).words.elems; say ("a" x 1_200_000).comb.elems;
+=== m-supply
+my $c = 0; (supply { emit $_ for ^1_200_000 }).tap({ $c++ }); say $c; say (supply { emit $_ for ^1_200_000 }).list.elems;
+=== m-channel
+my $ch = Channel.new; start { $ch.send($_) for ^1_200_000; $ch.close }; say $ch.list.elems;

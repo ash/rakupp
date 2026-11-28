@@ -1,0 +1,816 @@
+p003-Int-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p005-Int-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p008-Int-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p010-Int-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p011-Int-constant.raku
+  RPP: Int | 1.2
+  RKD: Version | v1.2
+p015-Int-lexsub.raku
+  RPP: mine
+  RKD: 42
+p016-Int-enum.raku
+  RPP: Int | No such method 'value' for invocant of type 'Int' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Int Blue>; say Int.^name; say Int.value;
+  RKD: Colour | 1
+p017-Int-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p020-Str-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p022-Str-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p025-Str-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p027-Str-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p028-Str-constant.raku
+  RPP: Str | Default constructor for 'Str' only takes named arguments |   (X::Constructor::Positional) |  |       1 | my constant Str = Version; say Str.^name; say Str.new('1.2').raku;
+  RKD: Version | v1.2
+p032-Str-lexsub.raku
+  RPP: mine
+  RKD: 42
+p033-Str-enum.raku
+  RPP: Str | No such method 'value' for invocant of type 'Str' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Str Blue>; say Str.^name; say Str.value;
+  RKD: Colour | 1
+p034-Str-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p037-Num-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p039-Num-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p042-Num-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p044-Num-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p045-Num-constant.raku
+  RPP: Num | 1.2e0
+  RKD: Version | v1.2
+p049-Num-lexsub.raku
+  RPP: mine
+  RKD: 42
+p050-Num-enum.raku
+  RPP: Num | No such method 'value' for invocant of type 'Num' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Num Blue>; say Num.^name; say Num.value;
+  RKD: Colour | 1
+p051-Num-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p054-Rat-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p056-Rat-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p059-Rat-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p061-Rat-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p062-Rat-constant.raku
+  RPP: Rat | Type check failed in binding to parameter 'nu'; expected Int but got Str ("1.2") |   (X::TypeCheck::Binding::Parameter) |  |       1 | my constant Rat = Version; say Rat.^name; say Rat.new('1.2').raku;
+  RKD: Version | v1.2
+p066-Rat-lexsub.raku
+  RPP: mine
+  RKD: 42
+p067-Rat-enum.raku
+  RPP: Rat | No such method 'value' for invocant of type 'Rat' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Rat Blue>; say Rat.^name; say Rat.value;
+  RKD: Colour | 1
+p068-Rat-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p071-Bool-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p072-Bool-class-sig.raku
+  RPP: bound
+  RKD: refused
+p073-Bool-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p076-Bool-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p077-Bool-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p078-Bool-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p079-Bool-constant.raku
+  RPP: Bool | Enum 'Bool' is insufficiently type-like to be instantiated. Did you mean 'class'? |   (X::Constructor::BadType) |  |       1 | my constant Bool = Version; say Bool.^name; say Bool.new('1.2').raku;
+  RKD: Version | v1.2
+p080-Bool-subset.raku
+  RPP: Bool | True | Perl6::Metamodel::EnumHOW
+  RKD: Bool | True | Perl6::Metamodel::SubsetHOW
+p081-Bool-role.raku
+  RPP: Bool | Perl6::Metamodel::EnumHOW | mine
+  RKD: Bool | Perl6::Metamodel::ParametricRoleGroupHOW | mine
+p082-Bool-package.raku
+  RPP: mine | Perl6::Metamodel::EnumHOW
+  RKD: mine | Perl6::Metamodel::PackageHOW
+p083-Bool-lexsub.raku
+  RPP: mine
+  RKD: True
+p084-Bool-enum.raku
+  RPP: Bool | No such method 'value' for invocant of type 'Bool' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Bool Blue>; say Bool.^name; say Bool.value;
+  RKD: Colour | 1
+p085-Bool-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p088-List-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p089-List-class-sig.raku
+  RPP: bound
+  RKD: refused
+p090-List-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p093-List-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p094-List-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p095-List-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p096-List-constant.raku
+  RPP: List | ("1.2",)
+  RKD: Version | v1.2
+p100-List-lexsub.raku
+  RPP: mine
+  RKD: (42)
+p101-List-enum.raku
+  RPP: List | No such method 'value' for invocant of type 'List' |   (X::Method::NotFound) |  |       1 | enum Colour <Red List Blue>; say List.^name; say List.value;
+  RKD: Colour | 1
+p102-List-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p105-Array-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p106-Array-class-sig.raku
+  RPP: bound
+  RKD: refused
+p107-Array-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p110-Array-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p111-Array-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p112-Array-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p113-Array-constant.raku
+  RPP: Array | ["1.2"]
+  RKD: Version | v1.2
+p117-Array-lexsub.raku
+  RPP: mine
+  RKD: [42]
+p118-Array-enum.raku
+  RPP: Array | No such method 'value' for invocant of type 'Array' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Array Blue>; say Array.^name; say Array.value;
+  RKD: Colour | 1
+p119-Array-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p122-Hash-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p123-Hash-class-sig.raku
+  RPP: bound
+  RKD: refused
+p124-Hash-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p127-Hash-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p128-Hash-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p129-Hash-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p130-Hash-constant.raku
+  RPP: Hash | Odd number of elements found where hash initializer expected: | Only saw: "1.2" |   (X::Hash::Store::OddNumber) |  |       1 | my constant Hash = Version; say Hash.^name; say Hash.new('1.2').raku;
+  RKD: Version | v1.2
+p134-Hash-lexsub.raku
+  RPP: mine
+  RKD: Odd number of elements found where hash initializer expected: | Only saw: 42
+p135-Hash-enum.raku
+  RPP: Hash | No such method 'value' for invocant of type 'Hash' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Hash Blue>; say Hash.^name; say Hash.value;
+  RKD: Colour | 1
+p136-Hash-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p139-Map-class-isa.raku
+  RPP: Default constructor for 'Map' only takes named arguments |   (X::Constructor::Positional) |  |       1 | class Map { }; say Map.new("a",1).isa(Map); say Map.new("a",1) ~~ Map; say Map.new("a",1).WHAT === Map;
+  RKD: Default constructor for 'Map' only takes named arguments
+p141-Map-class-multi.raku
+  RPP: Default constructor for 'Map' only takes named arguments |   (X::Constructor::Positional) |  |       1 | class Map { }; multi g(Map $x) { 'user' }; multi g(Any $x) { 'any' }; say g(Map.new("a",1)); say g(Map.new);
+  RKD: Default constructor for 'Map' only takes named arguments
+p144-Map-my-class-isa.raku
+  RPP: Default constructor for 'Map' only takes named arguments |   (X::Constructor::Positional) |  |       1 | my class Map { }; say Map.new("a",1).isa(Map); say Map.new("a",1) ~~ Map; say Map.new("a",1).WHAT === Map;
+  RKD: Default constructor for 'Map' only takes named arguments
+p146-Map-my-class-multi.raku
+  RPP: Default constructor for 'Map' only takes named arguments |   (X::Constructor::Positional) |  |       1 | my class Map { }; multi g(Map $x) { 'user' }; multi g(Any $x) { 'any' }; say g(Map.new("a",1)); say g(Map.new);
+  RKD: Default constructor for 'Map' only takes named arguments
+p147-Map-constant.raku
+  RPP: Map | Odd number of elements found where hash initializer expected: | Only saw: "1.2" |   (X::Hash::Store::OddNumber) |  |       1 | my constant Map = Version; say Map.^name; say Map.new('1.2').raku;
+  RKD: Version | v1.2
+p151-Map-lexsub.raku
+  RPP: mine
+  RKD: Odd number of elements found where hash initializer expected: | Only saw: 42
+p152-Map-enum.raku
+  RPP: Map | No such method 'value' for invocant of type 'Map' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Map Blue>; say Map.^name; say Map.value;
+  RKD: Colour | 1
+p153-Map-scope.raku
+  RPP: Default constructor for 'Map' only takes named arguments |   (X::Constructor::Positional) |  |       1 | { my class Map { }; say Map.new("a",1).isa(Map) }; say Map.new("a",1).isa(Map); say Map.new("a",1) ~~ Map;
+  RKD: Default constructor for 'Map' only takes named arguments
+p156-Set-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p157-Set-class-sig.raku
+  RPP: bound
+  RKD: refused
+p158-Set-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p161-Set-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p162-Set-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p163-Set-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p164-Set-constant.raku
+  RPP: Set | Set.new("1.2")
+  RKD: Version | v1.2
+p168-Set-lexsub.raku
+  RPP: mine
+  RKD: Set(42)
+p169-Set-enum.raku
+  RPP: Set | No such method 'value' for invocant of type 'Set' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Set Blue>; say Set.^name; say Set.value;
+  RKD: Colour | 1
+p170-Set-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p173-Bag-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p174-Bag-class-sig.raku
+  RPP: bound
+  RKD: refused
+p175-Bag-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p178-Bag-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p179-Bag-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p180-Bag-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p181-Bag-constant.raku
+  RPP: Bag | ("1.2"=>1).Bag
+  RKD: Version | v1.2
+p185-Bag-lexsub.raku
+  RPP: mine
+  RKD: Bag(42)
+p186-Bag-enum.raku
+  RPP: Bag | No such method 'value' for invocant of type 'Bag' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Bag Blue>; say Bag.^name; say Bag.value;
+  RKD: Colour | 1
+p187-Bag-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p190-Pair-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p191-Pair-class-sig.raku
+  RPP: bound
+  RKD: refused
+p192-Pair-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p195-Pair-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p196-Pair-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p197-Pair-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p198-Pair-constant.raku
+  RPP: Pair | "1.2" => Any
+  RKD: Version | v1.2
+p202-Pair-lexsub.raku
+  RPP: mine
+  RKD: Impossible coercion from 'Int' into 'Pair': no acceptable coercion method found
+p203-Pair-enum.raku
+  RPP: Pair | No such method 'value' for invocant of type 'Pair' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Pair Blue>; say Pair.^name; say Pair.value;
+  RKD: Colour | 1
+p204-Pair-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p207-Range-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p208-Range-class-sig.raku
+  RPP: bound
+  RKD: refused
+p209-Range-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p212-Range-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p213-Range-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p214-Range-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p215-Range-constant.raku
+  RPP: Range | ()
+  RKD: Version | v1.2
+p219-Range-lexsub.raku
+  RPP: mine
+  RKD: Invocant of method 'Range' must be a type object of type 'Int', not an | object instance of type 'Int'. Did you forget a 'multi'?
+p220-Range-enum.raku
+  RPP: Range | No such method 'value' for invocant of type 'Range' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Range Blue>; say Range.^name; say Range.value;
+  RKD: Colour | 1
+p221-Range-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p226-Buf-constant.raku
+  RPP: Buf | Buf.new(1)
+  RKD: Version | v1.2
+p230-Buf-lexsub.raku
+  RPP: mine
+  RKD: Buf:0x<2A>
+p231-Buf-enum.raku
+  RPP: Buf | No such method 'value' for invocant of type 'Buf' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Buf Blue>; say Buf.^name; say Buf.value;
+  RKD: Colour | 1
+p236-Blob-constant.raku
+  RPP: Blob | Blob.new(1)
+  RKD: Version | v1.2
+p240-Blob-lexsub.raku
+  RPP: mine
+  RKD: Blob:0x<2A>
+p241-Blob-enum.raku
+  RPP: Blob | No such method 'value' for invocant of type 'Blob' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Blob Blue>; say Blob.^name; say Blob.value;
+  RKD: Colour | 1
+p250-Date-lexsub.raku
+  RPP: mine
+  RKD: Impossible coercion from 'Int' into 'Date': no acceptable coercion method found
+p260-DateTime-lexsub.raku
+  RPP: mine
+  RKD: 1970-01-01T00:00:42Z
+p264-Duration-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p265-Duration-class-sig.raku
+  RPP: bound
+  RKD: refused
+p266-Duration-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p269-Duration-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p270-Duration-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p271-Duration-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p276-Duration-lexsub.raku
+  RPP: mine
+  RKD: 42
+p278-Duration-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p293-Version-lexsub.raku
+  RPP: mine
+  RKD: v42
+p294-Version-enum.raku
+  RPP: Version | No such method 'value' for invocant of type 'Version' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Version Blue>; say Version.^name; say Version.value;
+  RKD: Colour | 1
+p298-Complex-class-isa.raku
+  RPP: 2 | True | Use of uninitialized value of type Complex in numeric context |  | False
+  RKD: 1 | Use of uninitialized value of type Complex in numeric context | False | False
+p299-Complex-class-sig.raku
+  RPP: bound
+  RKD: refused
+p300-Complex-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p303-Complex-my-class-isa.raku
+  RPP: 2 | True | Use of uninitialized value of type Complex in numeric context |  | False
+  RKD: 1 | Use of uninitialized value of type Complex in numeric context | False | False
+p304-Complex-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p305-Complex-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p306-Complex-constant.raku
+  RPP: Complex | <1.2+0i>
+  RKD: Version | v1.2
+p310-Complex-lexsub.raku
+  RPP: mine
+  RKD: 42+0i
+p311-Complex-enum.raku
+  RPP: Complex | No such method 'value' for invocant of type 'Complex' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Complex Blue>; say Complex.^name; say Complex.value;
+  RKD: Colour | 1
+p312-Complex-scope.raku
+  RPP: 2 | 2 | True
+  RKD: 1 | 2 | True
+p315-Seq-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p316-Seq-class-sig.raku
+  RPP: bound
+  RKD: refused
+p317-Seq-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p320-Seq-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p321-Seq-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p322-Seq-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p323-Seq-constant.raku
+  RPP: Seq | ("1.2",)
+  RKD: Version | v1.2
+p327-Seq-lexsub.raku
+  RPP: mine
+  RKD: (42)
+p328-Seq-enum.raku
+  RPP: Seq | No such method 'value' for invocant of type 'Seq' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Seq Blue>; say Seq.^name; say Seq.value;
+  RKD: Colour | 1
+p329-Seq-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p334-Any-constant.raku
+  RPP: Any | Default constructor for 'Any' only takes named arguments |   (X::Constructor::Positional) |  |       1 | my constant Any = Version; say Any.^name; say Any.new('1.2').raku;
+  RKD: Version | v1.2
+p338-Any-lexsub.raku
+  RPP: mine
+  RKD: 42
+p339-Any-enum.raku
+  RPP: Any | No such method 'value' for invocant of type 'Any' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Any Blue>; say Any.^name; say Any.value;
+  RKD: Colour | 1
+p340-Mu-class-method.raku
+  RPP: mine | Mu | mine
+  RKD: mine | No such method 'new' for invocant of type 'Mu' |  |  | Mu
+p341-Mu-class-mro.raku
+  RPP: Mu Any Mu
+  RKD: Mu
+p342-Mu-my-class-method.raku
+  RPP: mine | Mu | mine
+  RKD: mine | No such method 'new' for invocant of type 'Mu' |  |  | Mu
+p343-Mu-my-class-mro.raku
+  RPP: Mu Any Mu
+  RKD: Mu
+p344-Mu-constant.raku
+  RPP: Mu | Default constructor for 'Mu' only takes named arguments |   (X::Constructor::Positional) |  |       1 | my constant Mu = Version; say Mu.^name; say Mu.new('1.2').raku;
+  RKD: Version | v1.2
+p348-Mu-lexsub.raku
+  RPP: mine
+  RKD: 42
+p349-Mu-enum.raku
+  RPP: Mu | No such method 'value' for invocant of type 'Mu' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Mu Blue>; say Mu.^name; say Mu.value;
+  RKD: Colour | 1
+p354-Cool-constant.raku
+  RPP: Cool | Default constructor for 'Cool' only takes named arguments |   (X::Constructor::Positional) |  |       1 | my constant Cool = Version; say Cool.^name; say Cool.new('1.2').raku;
+  RKD: Version | v1.2
+p355-Cool-subset.raku
+  RPP: Cool | False | Perl6::Metamodel::SubsetHOW
+  RKD: Cool | True | Perl6::Metamodel::SubsetHOW
+p358-Cool-lexsub.raku
+  RPP: mine
+  RKD: 42
+p359-Cool-enum.raku
+  RPP: Cool | No such method 'value' for invocant of type 'Cool' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Cool Blue>; say Cool.^name; say Cool.value;
+  RKD: Colour | 1
+p365-Exception-subset.raku
+  RPP: Exception | True | Perl6::Metamodel::ClassHOW
+  RKD: Exception | True | Perl6::Metamodel::SubsetHOW
+p368-Exception-lexsub.raku
+  RPP: mine
+  RKD: Impossible coercion from 'Int' into 'Exception': no acceptable coercion method found
+p378-Promise-lexsub.raku
+  RPP: mine
+  RKD: Impossible coercion from 'Int' into 'Promise': no acceptable coercion method found
+p388-Supply-lexsub.raku
+  RPP: mine
+  RKD: Supply.new
+p398-Channel-lexsub.raku
+  RPP: mine
+  RKD: Impossible coercion from 'Int' into 'Channel': no acceptable coercion method found
+p408-Match-lexsub.raku
+  RPP: mine
+  RKD: Impossible coercion from 'Int' into 'Match': no acceptable coercion method found
+p412-Regex-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p413-Regex-class-sig.raku
+  RPP: bound
+  RKD: refused
+p414-Regex-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p417-Regex-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p418-Regex-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p419-Regex-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p424-Regex-lexsub.raku
+  RPP: mine
+  RKD: Cannot look up attributes in a Regex type object. Did you forget a '.new'?
+p426-Regex-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p429-Code-class-isa.raku
+  RPP: True | True | False
+  RKD: False | False | False
+p430-Code-class-sig.raku
+  RPP: bound
+  RKD: refused
+p431-Code-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p434-Code-my-class-isa.raku
+  RPP: True | True | False
+  RKD: False | False | False
+p435-Code-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p436-Code-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p437-Code-constant.raku
+  RPP: Code | No such method 'new' for invocant of type 'Code' |   (X::Method::NotFound) |  |       1 | my constant Code = Version; say Code.^name; say Code.new('1.2').raku;
+  RKD: Version | v1.2
+p441-Code-lexsub.raku
+  RPP: mine
+  RKD: Cannot invoke a Code type object
+p442-Code-enum.raku
+  RPP: Code | No such method 'value' for invocant of type 'Code' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Code Blue>; say Code.^name; say Code.value;
+  RKD: Colour | 1
+p443-Code-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p446-Block-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p447-Block-class-sig.raku
+  RPP: bound
+  RKD: refused
+p448-Block-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p451-Block-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p452-Block-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p453-Block-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p454-Block-constant.raku
+  RPP: Block | No such method 'new' for invocant of type 'Block' |   (X::Method::NotFound) |  |       1 | my constant Block = Version; say Block.^name; say Block.new('1.2').raku;
+  RKD: Version | v1.2
+p458-Block-lexsub.raku
+  RPP: mine
+  RKD: Cannot invoke a Block type object
+p459-Block-enum.raku
+  RPP: Block | No such method 'value' for invocant of type 'Block' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Block Blue>; say Block.^name; say Block.value;
+  RKD: Colour | 1
+p460-Block-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p463-Sub-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p464-Sub-class-sig.raku
+  RPP: bound
+  RKD: refused
+p465-Sub-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p468-Sub-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p469-Sub-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p470-Sub-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p471-Sub-constant.raku
+  RPP: Sub | No such method 'new' for invocant of type 'Sub' |   (X::Method::NotFound) |  |       1 | my constant Sub = Version; say Sub.^name; say Sub.new('1.2').raku;
+  RKD: Version | v1.2
+p475-Sub-lexsub.raku
+  RPP: mine
+  RKD: Cannot look up attributes in a Sub type object. Did you forget a '.new'?
+p476-Sub-enum.raku
+  RPP: Sub | No such method 'value' for invocant of type 'Sub' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Sub Blue>; say Sub.^name; say Sub.value;
+  RKD: Colour | 1
+p477-Sub-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p486-Method-lexsub.raku
+  RPP: mine
+  RKD: Cannot look up attributes in a Method type object. Did you forget a '.new'?
+p490-Junction-class-isa.raku
+  RPP: any(False, False) | True | True
+  RKD: False | False | False
+p491-Junction-class-sig.raku
+  RPP: bound
+  RKD: refused
+p492-Junction-class-multi.raku
+  RPP: user | any
+  RKD: any(any, any) | user
+p495-Junction-my-class-isa.raku
+  RPP: any(False, False) | True | True
+  RKD: False | False | False
+p496-Junction-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p497-Junction-my-class-multi.raku
+  RPP: user | any
+  RKD: any(any, any) | user
+p498-Junction-constant.raku
+  RPP: Junction | Cannot resolve caller new(Junction); none of these signatures matches |  |       1 | my constant Junction = Version; say Junction.^name; say Junction.new('1.2').raku;
+  RKD: Version | v1.2
+p502-Junction-lexsub.raku
+  RPP: mine
+  RKD: Cannot look up attributes in a Junction type object. Did you forget a '.new'?
+p503-Junction-enum.raku
+  RPP: Junction | No such method 'value' for invocant of type 'Junction' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Junction Blue>; say Junction.^name; say Junction.value;
+  RKD: Colour | 1
+p504-Junction-scope.raku
+  RPP: any(False, False) | any(False, False) | True
+  RKD: False | True | True
+p507-Whatever-class-isa.raku
+  RPP: WhateverCode.new | WhateverCode.new | True
+  RKD: *.isa(Whatever) | * ~~ Whatever | False
+p508-Whatever-class-sig.raku
+  RPP: bound
+  RKD: refused
+p509-Whatever-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p512-Whatever-my-class-isa.raku
+  RPP: WhateverCode.new | WhateverCode.new | True
+  RKD: *.isa(Whatever) | * ~~ Whatever | False
+p513-Whatever-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p514-Whatever-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p515-Whatever-constant.raku
+  RPP: Whatever | *
+  RKD: Version | v1.2
+p519-Whatever-lexsub.raku
+  RPP: mine
+  RKD: Impossible coercion from 'Int' into 'Whatever': no acceptable coercion method found
+p520-Whatever-enum.raku
+  RPP: Whatever | No such method 'value' for invocant of type 'Whatever' |   (X::Method::NotFound) |  |       1 | enum Colour <Red Whatever Blue>; say Whatever.^name; say Whatever.value;
+  RKD: Colour | 1
+p521-Whatever-scope.raku
+  RPP: WhateverCode.new | WhateverCode.new | WhateverCode.new
+  RKD: *.isa(Whatever) | *.isa(Whatever) | * ~~ Whatever
+p522-Nil-class-method.raku
+  RPP: Nil | Nil | Nil
+  RKD: mine | Nil | mine
+p524-Nil-my-class-method.raku
+  RPP: Nil | Nil | Nil
+  RKD: mine | Nil | mine
+p526-Nil-constant.raku
+  RPP: Nil | Nil
+  RKD: Version | v1.2
+p527-Nil-subset.raku
+  RPP: Nil | False | Perl6::Metamodel::ClassHOW
+  RKD: Nil | True | Perl6::Metamodel::SubsetHOW
+p528-Nil-role.raku
+  RPP: Nil | Perl6::Metamodel::ClassHOW | mine
+  RKD: Nil | Perl6::Metamodel::ParametricRoleGroupHOW | mine
+p529-Nil-package.raku
+  RPP: mine | Perl6::Metamodel::ClassHOW
+  RKD: mine | Perl6::Metamodel::PackageHOW
+p530-Nil-lexsub.raku
+  RPP: mine
+  RKD: Cannot find method 'is_dispatcher' on object of type BOOTCode
+p531-Nil-enum.raku
+  RPP: Nil | Nil
+  RKD: Colour | 1
+p534-Instant-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p535-Instant-class-sig.raku
+  RPP: bound
+  RKD: refused
+p536-Instant-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p539-Instant-my-class-isa.raku
+  RPP: True | True | True
+  RKD: False | False | False
+p540-Instant-my-class-sig.raku
+  RPP: bound
+  RKD: refused
+p541-Instant-my-class-multi.raku
+  RPP: user | user
+  RKD: any | user
+p546-Instant-lexsub.raku
+  RPP: mine
+  RKD: Cannot make a Instant object using .new
+p548-Instant-scope.raku
+  RPP: True | True | True
+  RKD: False | True | True
+p555-meth-Array-push-class.raku
+  RPP: [] | [1] | [1 x 2]
+  RKD: mine | mine | mine
+p557-meth-Array-push-my-class.raku
+  RPP: [] | [1] | [1 x 2]
+  RKD: mine | mine | mine
+p577-meth-Blob-allocate-class.raku
+  RPP: Blob:0x<> | Blob:0x<00> | Blob:0x<>
+  RKD: mine | mine | mine
+p579-meth-Blob-allocate-my-class.raku
+  RPP: Blob:0x<> | Blob:0x<00> | Blob:0x<>
+  RKD: mine | mine | mine
+p591-meth-Buf-allocate-class.raku
+  RPP: Buf:0x<> | Buf:0x<00> | Buf:0x<>
+  RKD: mine | mine | mine
+p593-meth-Buf-allocate-my-class.raku
+  RPP: Buf:0x<> | Buf:0x<00> | Buf:0x<>
+  RKD: mine | mine | mine
+p629-meth-Date-today-class.raku
+  RPP: 2026-11-27 | 2026-11-27 | 2026-11-27
+  RKD: mine | mine | mine
+p631-meth-Date-today-my-class.raku
+  RPP: 2026-11-27 | 2026-11-27 | 2026-11-27
+  RKD: mine | mine | mine
+p701-meth-Promise-start-class.raku
+  RPP: result	 | status	Kept | result	1 | status	Kept | result	x | status	Kept
+  RKD: mine | mine | mine
+p703-meth-Promise-start-my-class.raku
+  RPP: result	 | status	Kept | result	1 | status	Kept | result	x | status	Kept
+  RKD: mine | mine | mine
+p705-meth-Promise-in-class.raku
+  RPP: fires_at	1795817456.23127 | kind	timer | seconds	0 | status	Planned | fires_at	1795817457.231318 | kind	timer
+  RKD: mine | mine | mine
+p707-meth-Promise-in-my-class.raku
+  RPP: fires_at	1795817456.443568 | kind	timer | seconds	0 | status	Planned | fires_at	1795817457.443614 | kind	timer
+  RKD: mine | mine | mine
+p795-meth-Supply-from-list-class.raku
+  RPP: values	 | values	1 | values	x 2
+  RKD: mine | mine | mine
+p797-meth-Supply-from-list-my-class.raku
+  RPP: values	 | values	1 | values	x 2
+  RKD: mine | mine | mine
+p799-meth-Supply-interval-class.raku
+  RPP: delay	0 | interval	1 | kind	interval | delay	0 | interval	1 | kind	interval
+  RKD: mine | mine | mine
+p801-meth-Supply-interval-my-class.raku
+  RPP: delay	0 | interval	1 | kind	interval | delay	0 | interval	1 | kind	interval
+  RKD: mine | mine | mine

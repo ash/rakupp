@@ -1,0 +1,158 @@
+=== path-methods-on-defined-non-path-values
+| Int: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=Int pred=Int IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Rat: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=Rat pred=Rat IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Bool: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=Bool pred=Bool IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| List: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=X pred=X IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Hash: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=X pred=X IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Pair: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=X words=X comb=X dir=X contents=X succ=X pred=X IO=X path=X SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Block: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=X words=X comb=X dir=X contents=X succ=X pred=X IO=X path=X SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| C: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=X words=X comb=X dir=X contents=X succ=X pred=X IO=X path=X SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Range: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=X pred=X IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Instant: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=Instan pred=Instan IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Date: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=X words=X comb=X dir=X contents=X succ=Date pred=Date IO=IO::Pa path=X SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Version: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=List dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=X words=X comb=X dir=X contents=X succ=X pred=X IO=X path=X SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Num: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=Num pred=Num IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Seq: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=X pred=X IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Set: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=X words=X comb=X dir=X contents=X succ=X pred=X IO=X path=X SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Complex: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=Seq words=Seq comb=Seq dir=X contents=X succ=Comple pred=Comple IO=IO::Pa path=IO::Pa SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| utf8: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=X rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=X words=X comb=X dir=X contents=List succ=X pred=X IO=X path=X SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+| Regex: add=X child=X sibling=X parent=X basename=X extension=X resolve=X relative=X absolute=X is-absolute=X is-relative=X parts=X dirname=X volume=X cleanup=X open=X e=X d=X f=X l=X r=X w=X x=X s=X z=X rw=Bool rwx=X modified=X accessed=X changed=X mode=X inode=X dev=X created=X user=X group=X slurp=X lines=X words=X comb=X dir=X contents=X succ=X pred=X IO=X path=X SPEC=X CWD=X watch=X absolute-path=X stem=X chdir-ok=X canonpath=X is-root=X l-target=X
+[exit 0]
+=== path-methods-on-undefined-invocants
+[skip unstable]
+=== str-invocant-documented-as-kept
+| add died X::Method::NotFound
+| child died X::Method::NotFound
+| sibling died X::Method::NotFound
+| parent died X::Method::NotFound
+| basename died X::Method::NotFound
+| extension died X::Method::NotFound
+| resolve died X::Method::NotFound
+| absolute died X::Method::NotFound
+| is-absolute died X::Method::NotFound
+| parts died X::Method::NotFound
+| dirname died X::Method::NotFound
+| volume died X::Method::NotFound
+| cleanup died X::Method::NotFound
+| e died X::Method::NotFound
+| d died X::Method::NotFound
+| f died X::Method::NotFound
+| s died X::Method::NotFound
+| slurp died X::Method::NotFound
+| open died X::Method::NotFound
+[exit 0]
+=== str-subclasses-allomorphs-stringy
+| IntStr add=X parent=X basename=X e=X
+| MyS add=X parent=X basename=X e=X
+| Str+{<anon|1>} add=X parent=X basename=X e=X
+| Str add=X parent=X basename=X e=X
+[exit 0]
+=== sub-forms-and-other-spellings
+[exit 1 X::Undeclared::Symbols]
+=== user-class-with-its-own-fallback-handles
+| own fb:add fb:basename own fb:sibling
+| b "a".IO died X::Method::NotFound
+| b F
+| died X::Method::NotFound
+[exit 0]
+=== roles-mixed-into-non-path-multi-parent-classes
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+[exit 0]
+=== minimal-range-and-date-as-paths
+| died X::Method::NotFound
+| died X::Method::NotFound
+| v1.2.basename.raku
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+[exit 0]
+=== minimal-io-and-lines-on-non-cool
+| died X::Method::NotFound
+| IO::Path
+| v1.2.IO.raku
+| died X::Method::NotFound
+| died X::Method::NotFound
+| IO::Path.new("2020-01-01", :SPEC(IO::Spec::Unix), :CWD("<CWD>/w"))
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+[exit 0]
+=== minimal-undefined-invocant-other-methods
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Multi::NoMatch
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+| died X::Method::NotFound
+[exit 0]
+=== user-fallback-class
+| own
+| fb:add
+| fb:basename
+| own
+| fb:sibling
+[exit 0]
+=== handles
+| b IO::Path.new("a", :SPEC(IO::Spec::Unix), :CWD("<CWD>/w")) died X::Method::NotFound
+[exit 0]
+=== subclass-of-io-path
+| b F
+[exit 0]
+=== does-io
+| died X::Method::NotFound
+[exit 0]
+=== fallback-instance
+| fb:foo
+| basename fb:basename
+| add fb:add
+| parent fb:parent
+| open fb:open
+| dirname fb:dirname
+| volume fb:volume
+| e fb:e
+| slurp fb:slurp
+| lines fb:lines
+| IO fb:IO
+[exit 0]
+=== fallback-type-object
+| fb:foo
+| basename fb:basename
+| add fb:add
+| parent fb:parent
+| open fb:open
+| dirname fb:dirname
+| contents fb:contents
+| dir fb:dir
+| e fb:e
+| lines fb:lines
+[exit 0]
+=== role-provided-and-inherited-own-methods
+| rolerolebase1base2
+| e
+| mixed
+[exit 0]
+=== call-me-handles-delegation
+| b
+| IO::Path
+| a
+[exit 0]

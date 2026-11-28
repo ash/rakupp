@@ -1,0 +1,14 @@
+### imported subset use
+use Login; say 5 ~~ Small; my Small $x = 3; say $x;
+### subset of imported subset no where
+use Login; subset SS of Small; say SS.^refinee.^name; say 5 ~~ SS, 50 ~~ SS;
+### typed array smartmatch local class control
+class Top { }; my Top @a; say @a ~~ Array[Top], @a ~~ Positional[Top]; say @a.^name;
+### typed array smartmatch imported
+use Login; my UserSession @a; say @a ~~ Array[UserSession]; say @a ~~ Positional[UserSession]; say @a.^name;
+### typed hash imported
+use Login; my UserSession %h; say %h ~~ Hash[UserSession]; say %h ~~ Associative[UserSession];
+### typed attr imported
+use Login; class H { has UserSession @.l }; say H.new.l.^name; say H.new.l ~~ Array[UserSession];
+### typed array param imported
+use Login; sub f(UserSession @x) { 'ok' }; my UserSession @a; say f(@a); my @b := Array[UserSession].new; say f(@b); my Login::UserSession @c; say f(@c); say @c ~~ Array[UserSession];

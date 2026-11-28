@@ -1,0 +1,239 @@
+=== sm-X-sub
+| (False True)
+[exit 0]
+=== sm-X-regex
+| (True False)
+[exit 0]
+=== sm-X-type
+| (True False)
+[exit 0]
+=== sm-X-junction
+| (True False)
+[exit 0]
+=== sm-reduce-code-noargs
+| True
+[exit 0]
+=== sm-hyper-list-code
+| (False True True)
+[exit 0]
+=== sm-R
+| True
+[exit 0]
+=== sm-infix-neg
+| False
+[exit 0]
+=== sm-X-method-ref
+| (False True)
+[exit 0]
+=== sm-X-zeroarity
+| (True True)
+[exit 0]
+=== sm-Z-range
+| (True False)
+[exit 0]
+=== sm-X-pair
+| (True)
+[exit 0]
+=== sm-X-signature
+| (True)
+[exit 0]
+=== sm-X-hash
+| (True)
+[exit 0]
+=== sm-grep-first
+| (1)2(2 3)
+[exit 0]
+=== enc-decode-unknown
+| X::AdHoc
+[exit 0]
+=== enc-encode-sq
+| X::Encoding::Unknown
+[exit 0]
+=== enc-encode-var
+| X::Encoding::Unknown
+[exit 0]
+=== enc-open
+| X::Encoding::Unknown
+[exit 0]
+=== enc-slurp
+| X::AdHoc
+[exit 0]
+=== enc-spurt
+| X::AdHoc
+[exit 0]
+=== enc-handle-encoding
+| X::Encoding::Unknown
+[exit 0]
+=== enc-encoding-registry
+| X::Encoding::Unknown
+[exit 0]
+=== enc-encode-empty
+| X::Encoding::Unknown
+[exit 0]
+=== enc-encode-aliases
+| 112211
+[exit 0]
+=== enc-encode-gb2312
+| 2
+| Nil
+| 2
+| Nil
+| X::Encoding::Unknown
+[exit 0]
+=== enc-utf32
+| X::Encoding::Unknown
+| 1
+| Nil
+[exit 0]
+=== enc-buf-decode-unknown-sq
+| X::AdHoc
+[exit 0]
+=== base-ntz-fatrat
+| 0.5
+[exit 0]
+=== base-ntz-nodigits
+| 0.5
+| 0.01
+[exit 0]
+=== base-ntz-neg
+| -0.5
+| 0
+[exit 0]
+=== base-ntz-round
+| 0
+| 3
+| 100
+[exit 0]
+=== base-ntz-allomorph
+| 0.5
+| 5.0000
+[exit 0]
+=== base-ntz-complex
+| X::Method::NotFound
+[exit 0]
+=== base-ntz-str
+[exit 1 X::Method::NotFound]
+=== base-ntz-whatever
+| 0.5
+| 0.1
+[exit 0]
+=== base-repeating
+| (0. 3)
+| 0.500
+[exit 0]
+=== base-ntz-unknown-named
+| 0.500
+[exit 0]
+=== X-plus-junction
+| 2
+[exit 0]
+=== X-junction-eq
+| 2
+[exit 0]
+=== X-sm-junction-var
+| (Bool::True, Bool::False).Seq
+[exit 0]
+=== Z-sm-junction
+| (Bool::True, Bool::True).Seq
+[exit 0]
+=== hyper-sm-pointy-list
+| (False True True)
+[exit 0]
+=== hyper-sm-wc-noparen
+| (True True True)
+[exit 0]
+=== X-sm-wc-paren
+| (False True)
+[exit 0]
+=== plain-zeroarity
+| True
+[exit 0]
+=== plain-zeroarity-sub
+| True
+| (True)
+[exit 0]
+=== given-when-zeroarity
+| hit
+[exit 0]
+=== grep-zeroarity
+[exit 1 X::AdHoc]
+=== enc-gb
+| 2
+| Nil
+| 2
+| Nil
+| X::Encoding::Unknown
+[exit 0]
+=== enc-u32
+| X::Encoding::Unknown
+[exit 0]
+=== enc-many
+| utf-32=X::Encoding::Unknown utf32=X::Encoding::Unknown ucs-2=X::Encoding::Unknown ucs2=X::Encoding::Unknown utf-7=X::Encoding::Unknown koi8-r=X::Encoding::Unknown cp1252=X::Encoding::Unknown cp437=X::Encoding::Unknown latin-2=X::Encoding::Unknown iso-8859-2=X::Encoding::Unknown iso-8859-15=X::Encoding::Unknown macroman=X::Encoding::Unknown euc-jp=X::Encoding::Unknown big5=X::Encoding::Unknown ebcdic=X::Encoding::Unknown binary=X::Encoding::Unknown bin=X::Encoding::Unknown raw=X::Encoding::Unknown windows-1250=X::Encoding::Unknown utf-8-c8=1 utf16=2 US-ASCII=X::Encoding::Unknown ANSI_X3.4-1968=X::Encoding::Unknown Latin1=1 WINDOWS-1252=1 
+[exit 0]
+=== dec-many
+| utf-32=X::AdHoc utf32=X::AdHoc ucs-2=X::AdHoc koi8-r=X::AdHoc cp1252=X::AdHoc latin-2=X::AdHoc iso-8859-2=X::AdHoc iso-8859-15=X::AdHoc macroman=X::AdHoc euc-jp=X::AdHoc big5=X::AdHoc gbk=X::AdHoc binary=X::AdHoc windows-1250=X::AdHoc utf16=X::AdHoc US-ASCII=X::AdHoc Latin1=a 
+[exit 0]
+=== enc-typeobj
+[skip timeout]
+=== enc-int
+[skip timeout]
+=== h1
+| True
+[exit 0]
+=== h2
+| True
+[exit 0]
+=== h3
+| True
+[exit 0]
+=== h4
+| (True True)
+[exit 0]
+=== h5
+| (False True True)
+[exit 0]
+=== h6
+| (False True True)
+[exit 0]
+=== h7
+| (False True True)
+[exit 0]
+=== h8
+| (True False False)
+[exit 0]
+=== h9
+| (True True True)
+[exit 0]
+=== h10
+| (1, 2, 3) »+» *
+[exit 0]
+=== h11
+| (2 4 6)
+[exit 0]
+=== h12
+| (True False True False)
+[exit 0]
+=== h13
+| (True True)
+[exit 0]
+=== enc-ws
+| X::Encoding::Unknown
+| X::Encoding::Unknown
+[exit 0]
+=== dec-cp1252
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+[exit 0]
+=== ra-stash-pragma
+| RakuAST::Node
+[exit 0]
+=== zero-arity-blocks
+| True
+[exit 0]
+=== when-block
+| big
+| big2
+| prime
+[exit 0]

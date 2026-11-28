@@ -1,0 +1,97 @@
+# b084275a (#280): `my foo_t $x` keeps a lowercase type.
+# The class: a user type is a type whatever its first letter, in every declarator and on every assignment.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== baseline-my
+class foo_t { has $.v = 1 }; my foo_t $x; say $x.^name; my foo_t $y .= new; say $y.v; say (try { $x = 5; 'stored' }) // $!.^name;
+=== has
+class foo_t { has $.v = 1 }; class C { has foo_t $.a; has foo_t $.b is rw; has foo_t @.l; has foo_t %.h }; my $c = C.new; say $c.a.^name; say (try { $c.b = 5; 'stored' }) // $!.^name; say (try { C.new(a => 5); 'built' }) // $!.^name; say $c.l.^name, ' ', $c.h.^name;
+=== our-and-state
+class foo_t { }; our foo_t $o; say $o.^name; say (try { $o = 5; 'stored' }) // $!.^name; sub s { state foo_t $s; $s.^name }; say s();
+=== sub-param-and-return
+class foo_t { }; sub f(foo_t $p) { 'ok' }; say (try f(5)) // $!.^name; say f(foo_t.new); sub r(--> foo_t) { 5 }; say (try { r(); 'returned' }) // $!.^name; say &f.signature.params[0].type.^name; say &r.returns.^name;
+=== array-and-hash
+class foo_t { }; my foo_t @a; say @a.^name; say (try { @a.push(5); 'pushed' }) // $!.^name; say (try { @a[0] = 5; 'stored' }) // $!.^name; my foo_t %h; say %h.^name; say (try { %h<k> = 5; 'stored' }) // $!.^name; say @a[3].^name, %h<z>.^name;
+=== list-declaration
+class foo_t { }; my foo_t ($a, $b); say $a.^name, $b.^name; say (try { $a = 5; 'stored' }) // $!.^name; my (foo_t $c, Int $d); say $c.^name; say (try { $c = 5; 'stored' }) // $!.^name;
+=== smiley-and-coercion
+class foo_t { method COERCE($v) { foo_t.new } }; my foo_t:D $x = foo_t.new; say (try { $x = foo_t; 'stored' }) // $!.^name; my foo_t:U $u; say (try { $u = foo_t.new; 'stored' }) // $!.^name; my foo_t() $c = 5; say $c.^name;
+=== of-key-type-parametric
+class foo_t { }; my @a of foo_t; say @a.^name; my %k{foo_t}; say %k.^name; my Array[foo_t] $p; say $p.^name; my $s of foo_t; say $s.^name; say (try { $s = 5; 'stored' }) // $!.^name;
+=== lowercase-role-enum-subset
+role r_t { }; enum e_t <aa bb>; subset s_t of Int where * > 3; my r_t $r; my e_t $e; my s_t $s; say $r.^name, ' ', $e.^name, ' ', $s.^name; say (try { $r = 5; 'stored' }) // $!.^name; say (try { $e = 5; 'stored' }) // $!.^name; say (try { $s = 1; 'stored' }) // $!.^name; $e = bb; say $e;
+=== qualified-lowercase
+module m { class foo_t is export { } }; my m::foo_t $x; say $x.^name; say (try { $x = 5; 'stored' }) // $!.^name; class foo { class bar_t { } }; my foo::bar_t $y; say $y.^name;
+=== shadowing-nativecall-ish-names
+class long { }; class size_t { }; class bool { }; class void { }; class ulong { }; my long $a; my size_t $b; my bool $c; my void $d; my ulong $e; say $a.^name, ' ', $b.^name, ' ', $c.^name, ' ', $d.^name, ' ', $e.^name; say (try { $a = 5; 'stored' }) // $!.^name;
+=== names-with-native-prefixes
+class int_t { }; class num_x { }; class strbuf { }; class intx { }; class uint128 { }; my int_t $a; my num_x $b; my strbuf $c; my intx $d; my uint128 $e; say $a.^name, ' ', $b.^name, ' ', $c.^name, ' ', $d.^name, ' ', $e.^name; say (try { $a = 5; 'stored' }) // $!.^name;
+=== constant-and-sigilless
+class foo_t { }; my foo_t \s = foo_t.new; say s.^name; my foo_t constant K = foo_t.new; say K.^name; say (try { my foo_t \t = 5; 'bound' }) // $!.^name;
+=== is-default-and-nil
+class foo_t { }; my foo_t $x is default(foo_t.new) ; say $x.defined; $x = Nil; say $x.defined; my foo_t $y = foo_t.new; $y = Nil; say $y.^name, $y.defined;
+=== bind-and-typed-binding
+class foo_t { }; my foo_t $x; say (try { $x := 5; 'bound' }) // $!.^name; my foo_t @a; say (try { @a[0] := 5; 'bound' }) // $!.^name;
+=== method-param-and-multi
+class foo_t { }; class C { method m(foo_t $p) { 'ok' }; multi method n(foo_t $p) { 'foo' }; multi method n(Int $p) { 'int' } }; say (try C.m(5)) // $!.^name; say C.n(5), C.n(foo_t.new); multi sub g(foo_t $p) { 'foo' }; multi sub g($p) { 'any' }; say g(5), g(foo_t);
+=== pointy-block-for-given-signature
+class foo_t { }; my &b = -> foo_t $p { 'ok' }; say (try b(5)) // $!.^name; say (try { for 5 -> foo_t $p { }; 'looped' }) // $!.^name; say b(foo_t.new);
+=== destructuring-subsignature-where
+class foo_t { has $.v = 1 }; sub f(foo_t $p (:$v)) { $v }; say f(foo_t.new); sub g(foo_t @l) { @l.elems }; my foo_t @t = foo_t.new; say g(@t); say (try g([foo_t.new])) // $!.^name;
+=== lowercase-grammar-and-native-typed-attr
+grammar g_t { token TOP { \d+ } }; my g_t $g; say $g.^name; class c { has g_t $.g }; say c.new.g.^name; my c $c; say $c.^name;
+=== single-letter-and-dashed
+class x { }; class a-b { }; class it's { }; my x $x; my a-b $y; my it's $z; say $x.^name, ' ', $y.^name, ' ', $z.^name; say (try { $x = 5; 'stored' }) // $!.^name;
+=== assignment-check-direct-lower
+class foo_t { }; my foo_t $x; $x = 5; say 'stored'; CATCH { default { say .^name } }
+=== assignment-check-in-try-lower
+class foo_t { }; my foo_t $x; try { $x = 5; say 'stored' }; say $!.^name;
+=== assignment-check-in-block-lower
+class foo_t { }; my foo_t $x; { $x = 5; say 'stored' }; CATCH { default { say .^name } }
+=== assignment-check-in-sub-lower
+class foo_t { }; my foo_t $x; sub s { $x = 5; say 'stored' }; s(); CATCH { default { say .^name } }
+=== assignment-check-in-try-upper
+class Foo_t { }; my Foo_t $x; try { $x = 5; say 'stored' }; say $!.^name;
+=== init-check-lower
+class foo_t { }; my foo_t $x = 5; say 'stored'; CATCH { default { say .^name } }
+=== string-assign-lower
+class foo_t { }; my foo_t $x; my $v = "s"; $x = $v; say 'stored'; CATCH { default { say .^name } }
+=== baseline-my-2
+class Foo_t { has $.v = 1 }; my Foo_t $x; say $x.^name; my Foo_t $y .= new; say $y.v; say (try { $x = 5; 'stored' }) // $!.^name;
+=== has-2
+class Foo_t { has $.v = 1 }; class C { has Foo_t $.a; has Foo_t $.b is rw; has Foo_t @.l; has Foo_t %.h }; my $c = C.new; say $c.a.^name; say (try { $c.b = 5; 'stored' }) // $!.^name; say (try { C.new(a => 5); 'built' }) // $!.^name; say $c.l.^name, ' ', $c.h.^name;
+=== our-and-state-2
+class Foo_t { }; our Foo_t $o; say $o.^name; say (try { $o = 5; 'stored' }) // $!.^name; sub s { state Foo_t $s; $s.^name }; say s();
+=== sub-param-and-return-2
+class Foo_t { }; sub f(Foo_t $p) { 'ok' }; say (try f(5)) // $!.^name; say f(Foo_t.new); sub r(--> Foo_t) { 5 }; say (try { r(); 'returned' }) // $!.^name; say &f.signature.params[0].type.^name; say &r.returns.^name;
+=== array-and-hash-2
+class Foo_t { }; my Foo_t @a; say @a.^name; say (try { @a.push(5); 'pushed' }) // $!.^name; say (try { @a[0] = 5; 'stored' }) // $!.^name; my Foo_t %h; say %h.^name; say (try { %h<k> = 5; 'stored' }) // $!.^name; say @a[3].^name, %h<z>.^name;
+=== list-declaration-2
+class Foo_t { }; my Foo_t ($a, $b); say $a.^name, $b.^name; say (try { $a = 5; 'stored' }) // $!.^name; my (Foo_t $c, Int $d); say $c.^name; say (try { $c = 5; 'stored' }) // $!.^name;
+=== smiley-and-coercion-2
+class Foo_t { method COERCE($v) { Foo_t.new } }; my Foo_t:D $x = Foo_t.new; say (try { $x = Foo_t; 'stored' }) // $!.^name; my Foo_t:U $u; say (try { $u = Foo_t.new; 'stored' }) // $!.^name; my Foo_t() $c = 5; say $c.^name;
+=== of-key-type-parametric-2
+class Foo_t { }; my @a of Foo_t; say @a.^name; my %k{Foo_t}; say %k.^name; my Array[Foo_t] $p; say $p.^name; my $s of Foo_t; say $s.^name; say (try { $s = 5; 'stored' }) // $!.^name;
+=== lowercase-role-enum-subset-2
+role r_t { }; enum e_t <aa bb>; subset s_t of Int where * > 3; my r_t $r; my e_t $e; my s_t $s; say $r.^name, ' ', $e.^name, ' ', $s.^name; say (try { $r = 5; 'stored' }) // $!.^name; say (try { $e = 5; 'stored' }) // $!.^name; say (try { $s = 1; 'stored' }) // $!.^name; $e = bb; say $e;
+=== qualified-lowercase-2
+module m { class Foo_t is export { } }; my m::Foo_t $x; say $x.^name; say (try { $x = 5; 'stored' }) // $!.^name; class foo { class Bar_t { } }; my foo::Bar_t $y; say $y.^name;
+=== shadowing-nativecall-ish-names-2
+class long { }; class size_t { }; class bool { }; class void { }; class ulong { }; my long $a; my size_t $b; my bool $c; my void $d; my ulong $e; say $a.^name, ' ', $b.^name, ' ', $c.^name, ' ', $d.^name, ' ', $e.^name; say (try { $a = 5; 'stored' }) // $!.^name;
+=== names-with-native-prefixes-2
+class int_t { }; class num_x { }; class strbuf { }; class intx { }; class uint128 { }; my int_t $a; my num_x $b; my strbuf $c; my intx $d; my uint128 $e; say $a.^name, ' ', $b.^name, ' ', $c.^name, ' ', $d.^name, ' ', $e.^name; say (try { $a = 5; 'stored' }) // $!.^name;
+=== constant-and-sigilless-2
+class Foo_t { }; my Foo_t \s = Foo_t.new; say s.^name; my Foo_t constant K = Foo_t.new; say K.^name; say (try { my Foo_t \t = 5; 'bound' }) // $!.^name;
+=== is-default-and-nil-2
+class Foo_t { }; my Foo_t $x is default(Foo_t.new) ; say $x.defined; $x = Nil; say $x.defined; my Foo_t $y = Foo_t.new; $y = Nil; say $y.^name, $y.defined;
+=== bind-and-typed-binding-2
+class Foo_t { }; my Foo_t $x; say (try { $x := 5; 'bound' }) // $!.^name; my Foo_t @a; say (try { @a[0] := 5; 'bound' }) // $!.^name;
+=== method-param-and-multi-2
+class Foo_t { }; class C { method m(Foo_t $p) { 'ok' }; multi method n(Foo_t $p) { 'foo' }; multi method n(Int $p) { 'int' } }; say (try C.m(5)) // $!.^name; say C.n(5), C.n(Foo_t.new); multi sub g(Foo_t $p) { 'foo' }; multi sub g($p) { 'any' }; say g(5), g(Foo_t);
+=== pointy-block-for-given-signature-2
+class Foo_t { }; my &b = -> Foo_t $p { 'ok' }; say (try b(5)) // $!.^name; say (try { for 5 -> Foo_t $p { }; 'looped' }) // $!.^name; say b(Foo_t.new);
+=== destructuring-subsignature-where-2
+class Foo_t { has $.v = 1 }; sub f(Foo_t $p (:$v)) { $v }; say f(Foo_t.new); sub g(Foo_t @l) { @l.elems }; my Foo_t @t = Foo_t.new; say g(@t); say (try g([Foo_t.new])) // $!.^name;
+=== lowercase-grammar-and-native-typed-attr-2
+grammar G_t { token TOP { \d+ } }; my G_t $g; say $g.^name; class Cc { has G_t $.g }; say Cc.new.g.^name; my Cc $c; say $c.^name;
+=== single-letter-and-dashed-2
+class x { }; class a-b { }; class it's { }; my x $x; my a-b $y; my it's $z; say $x.^name, ' ', $y.^name, ' ', $z.^name; say (try { $x = 5; 'stored' }) // $!.^name;

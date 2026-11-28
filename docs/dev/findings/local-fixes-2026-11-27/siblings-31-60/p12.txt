@@ -1,0 +1,16 @@
+=== sm-append-gather
+my @b; @b.append: gather { take $_ for ^5 }; say @b.elems;
+=== sm-append-gather-big
+my @b; @b.append: gather { take $_ for ^1_200_000 }; say @b.elems;
+=== sm-minpairs
+say (gather { take $_ for ^5 }).minpairs; say (gather { take $_ for ^5 }).maxpairs;
+=== sm-zip
+say zip((gather { take $_ for ^5 }), 1..*).elems;
+=== sm-first-lazymap
+say (1..*).map(* + 0).first(* > 10);
+=== sm-first-lazymap-900k
+say (1..*).map(* + 0).first(* > 900_000);
+=== sm-first-range-inf
+say (1..*).first(* > 1_100_000); say (1, 2 ... *).first(* > 1_100_000);
+=== sm-Z-inf
+say ((gather { take $_ for ^20_000 }) Z (1..*)).elems; say ((^20_000) Z (1..*)).elems; say ((^20_000).map(* + 1) Z (1..*)).elems;

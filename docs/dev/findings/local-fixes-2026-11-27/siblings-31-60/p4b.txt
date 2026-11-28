@@ -1,0 +1,56 @@
+=== sub-start
+say await Promise.start(sub { return 5 });
+=== sub-start-in-sub
+sub outer { await Promise.start(sub { return 5 }) }; say outer();
+=== sub-var-start
+my &f = sub { return 6 }; say await Promise.start(&f);
+=== named-sub-start
+sub g { return 7 }; say await Promise.start(&g);
+=== method-start
+class C { method m { return 8 } }; say await Promise.start({ C.m });
+=== thread-sub
+my $r; my $t = Thread.start(sub { $r = 1; return 5 }); $t.finish; say $r;
+=== then-sub
+say await Promise.kept(1).then(sub ($p) { return 9 });
+=== cue-sub
+my $p = Promise.new; $*SCHEDULER.cue(sub { $p.keep(3); return 5 }); say await $p;
+=== start-sub-call-tail
+sub h { return 11 }; say await start { h };
+=== start-callable-var
+my &f = sub { return 6 }; say await start f();
+=== try-return-mainline
+say "before"; try { return 5 }; say "after ", $!.^name.subst(/'+{' .* $/, '');
+=== try-return-stmt
+say "before"; try return 5; say "after ", $!.^name.subst(/'+{' .* $/, '');
+=== if-return-mainline
+say "before"; if False { return 5 }; say "after";
+=== catch-return-mainline
+{ return 5; CATCH { default { say "caught ", .^name.subst(/'+{' .* $/, '') } } }; say "after";
+=== end-return
+END { say "in end"; return 5; say "not reached" }
+=== end-try-return
+END { try { return 5 }; say "end: ", $!.^name.subst(/'+{' .* $/, '') }
+=== begin-return
+BEGIN { try { return 5 }; say "begin: ", $!.^name.subst(/'+{' .* $/, '') }
+=== init-return
+INIT { try { return 5 }; say "init: ", $!.^name.subst(/'+{' .* $/, '') }
+=== leave-return
+{ LEAVE { try { return 5 }; say "leave: ", $!.^name.subst(/'+{' .* $/, '') }; 1 }
+=== start-next
+my $p = start { next; 5 }; try await $p; say $p.status, " ", $!.^name.subst(/'+{' .* $/, ''), " ", $!.message;
+=== start-last
+my $p = start { last; 5 }; try await $p; say $p.status, " ", $!.^name.subst(/'+{' .* $/, '');
+=== start-next-in-loop
+my @r = do for 1..3 { await start { next if $_ == 2; $_ } }; say @r;
+=== mainline-next
+try { next }; say $!.^name.subst(/'+{' .* $/, '');
+=== mainline-last-blockvar
+my $b = { last }; try $b(); say $!.^name.subst(/'+{' .* $/, '');
+=== mainline-proceed
+try { proceed }; say $!.^name.subst(/'+{' .* $/, '');
+=== mainline-take
+try { take 5 }; say $!.^name.subst(/'+{' .* $/, '');
+=== mainline-emit
+try { emit 5 }; say $!.^name.subst(/'+{' .* $/, '');
+=== sub-next
+sub f { next }; try f(); say $!.^name.subst(/'+{' .* $/, '');

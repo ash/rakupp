@@ -1,0 +1,63 @@
+# A shortcut that answers ahead of the method or operator chain must stand
+# aside when user code could answer instead: an added or wrapped method, a
+# user operator, a class of the same name, a value the lane was not built for.
+# Each probe is one shortcut whose guard missed a channel.
+# From the 2026-11-27 audit: docs/dev/findings/local-fixes-2026-11-27/shortcuts/REPORT.md
+=== write-method-on-buf-named-class
+class buffer2 { method write-x($a) { "user" } }; say buffer2.write-x(1)
+=== user-subst-mutate
+class A { method subst-mutate($x) { "user" } }; my $a = A.new; say $a.subst-mutate(1)
+=== wrapped-array-name
+Array.^find_method("name").wrap(-> |c { "wrapped" }); my @a; say @a.name; say [1].name
+=== augmented-any-str-on-undefined
+use MONKEY-TYPING; augment class Any { method Str { "user" } }; my $x; say $x.Str
+=== augmented-hash-values-map
+use MONKEY-TYPING; augment class Hash { method values { (10,20) } }; my %h = a => 1; say %h.values.map({ $_ + 1 })
+=== wrapped-pair-freeze
+Pair.^find_method("freeze").wrap(-> |c { "wrapped" }); say (a => 1).freeze
+=== user-array-class-push
+class Array { method push($x) { "user" } }; my Array $x; say $x.push(1)
+=== wrapped-accessor
+class A { has $.x = 1 }; A.^find_method("x").wrap({ 42 }); say A.new.x
+=== call-me-on-set-named-class
+class Set { method CALL-ME($x) { "user" } }; say Set(1)
+=== big-int-index
+my @a = 1,2,3; my $i = 2**70; say @a[$i].raku; say @a[$i + 0].raku
+=== curry-user-infix
+class V { has $.n }; multi sub infix:<+>(V $a, V $b) { V.new(n => $a.n + $b.n) }; my $f = * + *; say $f(V.new(n=>1), V.new(n=>2)).^name
+=== block-user-infix
+class V { has $.n }; multi sub infix:<+>(V $a, V $b) { V.new(n => $a.n + $b.n) }; my $f = { $^a + $^b }; say $f(V.new(n=>1), V.new(n=>2)).^name
+=== enum-user-eq
+enum Color <Red Green Blue>; multi sub infix:<==>(Color $a, Cool $b) { "eqq" }; my $a = Green; my $s = "1"; say $a == $s; say Green == "1"
+=== lexical-prefix-minus
+my $i = 1; { my &prefix:<-> = -> $x { "neg" }; say -$i }
+=== reduce-duration
+say ([+] Duration.new(5), Duration.new(3)).^name; my $d = Duration.new(5); my $e = Duration.new(3); say ($d + $e).^name
+=== package-named-str
+package Str {}; say "a" ~~ Str
+=== module-named-int
+module Int {}; say 5.isa(Int)
+=== sigilless-alias-int
+my \Int = Str; say 5 ~~ Int
+=== subset-named-int
+subset Int of Str; say 5.isa(Int)
+=== augmented-accepts
+use MONKEY-TYPING; augment class Int { multi method ACCEPTS(Int:U: Str:D) { "aug" } }; say "a" ~~ Int
+=== broad-user-infix
+multi sub infix:<+>(Cool $a, Cool $b) { "user" }; say 1 + "2"
+=== user-postfix-incr
+sub postfix:<++>($x is rw) { $x = 42 }; my $n = 1; $n++; say $n
+=== wrapped-core-infix
+&infix:<+>.wrap(-> |c { "wrapped" }); say 1 + 2
+=== is-user-array-subclass
+class MyArr is Array { method foo { "mine" } }; my @a is MyArr; say @a.^name; say @a.foo
+=== enum-arm-user-multi
+enum Color <Red Green Blue>; multi infix:<+>(Color $a, $b) { "mix" }; say Green + 1
+=== user-str-eq
+class A { method Str { "S" } }; my $o = A.new; say $o eq "S"
+=== allomorph-plus-assign
+sub f($x is copy) { $x += 1; $x }; say f(<007>)
+=== wrapped-abs
+&abs.wrap(-> $x { 42 }); my $x = -3; say abs($x)
+=== prefix-tilde-user-str
+class A { method Str { "S" } }; my $o = A.new; say ~$o

@@ -1,0 +1,40 @@
+### baseline chain
+my %a = a => { "'b-c'" => 1, 'b-c' => 2, '"x"' => 3, 'x' => 4 }; say %a<a><'b-c'>, %a<a><"x">, %a<a><b-c>, %a<a><x>;
+### after curly / index / call / method
+my %h = "'k'" => 1, k => 2; my %o = o => %h; my @l = %h,; sub f { %h }; class C { method m { %h } }; say %o{'o'}<'k'>, @l[0]<'k'>, f()<'k'>, C.m<'k'>, C.new.m()<'k'>, (%h)<'k'>, %h.self<'k'>;
+### dotted subscript
+my %h = "'k'" => 1, k => 2; my $r = %h; say %h.<'k'>, $r.<'k'>, $r<'k'>, %h<k>.<'k'> // 'none';
+### slice with quotes
+my %h = "'a" => 1, "b'" => 2, a => 3, b => 4, "'a b'" => 5, c => 6; my %o = o => %h; say %h<'a b' c>.raku; say %o<o><'a b' c>.raku;
+### double angle chain
+my %h = "a b" => 1, a => 2, b => 3, c => 4; my %o = o => %h; say %h<<'a b' c>>.raku; say %o<o><<'a b' c>>.raku; say %o<o>«"a b" c».raku;
+### adverbs
+my %h = "'k'" => 1, k => 2; my %o = o => %h; say %o<o><'k'>:exists, %o<o><'z'>:exists, %o<o><'k'>:k.raku, %o<o><'k'>:p.raku; say %o<o><'k'>:delete; say %o<o>.keys.sort;
+### assignment through quoted chain
+my %o = o => {}; %o<o><'k'> = 1; %o<o><"q"> = 2; say %o<o>.keys.sort.raku; my @a = {},; @a[0]<'z'>++; say @a[0].keys.raku;
+### term position lists
+say <a 'b c' d>.raku; my @x = <'a' "b">; say @x.raku; say (<'x'>).raku; say <'x y'>.elems; for <'a' b> { .say }
+### arg position lists
+sub f(*@a) { @a.raku }; say f <a 'b c' d>; say f(<a 'b c' d>); say (f <'x'>); say f <"a b">, 1;
+### method arg and colonpair
+sub f(*@a, *%n) { @a.raku ~ %n.raku }; say f :k<'a' b>; say f(:k<'a b'>); say (1,2).join: <'-'>; my %h = :k<'v'>; say %h.raku; say (:k<'a b'>).raku;
+### qw and quote forms
+say qw<'a b' c>.raku; say qw['a b' c].raku; say q:w/'a b' c/.raku; say qqw<'a b' c>.raku; say Q:w<'a b'>.raku; say qww<'a b' c>.raku; say qqww<"a b" c>.raku;
+### match captures
+'abc' ~~ /$<x>=(b)/; say $<x>.Str; say ($<'x'> // 'none').Str; say ($/<'x'> // 'none').Str; say ($/.<'x'> // 'none').Str;
+### env and dynamic
+%*ENV<'ZZ'> = 'q'; say %*ENV<'ZZ'>; say %*ENV{"'ZZ'"}; say %*ENV<ZZ> // 'none'; my %*D = k => 1; say %*D<'k'> // 'none';
+### interpolation in double-quoted string
+my %h = "'k'" => 1, k => 2; my %o = o => %h; my @l = %h,; say "%h<'k'> %o<o><'k'> @l[0]<'k'> %h<k>";
+### interpolation method chain
+my %h = "'k'" => 1, k => 2; class C { has %.h = "'k'" => 1, k => 2; method m { %h } }; my $c = C.new; say "$c.h()<'k'> $c.m()<'k'> {$c.h<'k'>}";
+### after postfix ops and parens
+my %h = "'k'" => 1, k => 2; my @l = %h, %h; say @l[*-1]<'k'>, @l.head<'k'>, @l[0]{"'k'"}, (@l[1])<'k'>, [%h][0]<'k'>, @l»<'k'>.raku;
+### attribute and self
+class C { has %!h = "'k'" => 1, k => 2; has $.r = { "'k'" => 1, k => 2 }; method a { %!h<'k'> }; method b { $!r<'k'> }; method c { self.r<'k'> }; method d { $.r<'k'> } }; my $c = C.new; say $c.a, $c.b, $c.c, $c.d;
+### other quote characters inside angle
+my %h = '‘k’' => 1, k => 2, '“q”' => 3, q => 4, '｢r｣' => 5, r => 6; my %o = o => %h; say %o<o><‘k’>, %o<o><“q”>, %o<o><｢r｣>, %h<‘k’>, %h<“q”>;
+### escapes and hash in angle
+my %o = o => { 'a\\b' => 1, 'a#b' => 2, '$x' => 3, '@y' => 4, '{z}' => 5 }; say %o<o><a\b> // 'n', %o<o><a#b> // 'n', %o<o><$x> // 'n', %o<o><@y> // 'n', %o<o><{z}> // 'n';
+### numeric and allomorph keys chain
+my %o = o => { 1 => 'a', '1.5' => 'b', "'1'" => 'c' }; say %o<o><1>, %o<o><1.5>, %o<o><'1'>; say %o<o><1>.^name; say <'1'>.^name, <1>.^name, <"1">.^name;

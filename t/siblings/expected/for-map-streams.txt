@@ -1,0 +1,147 @@
+=== fm-base
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-range-var
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-range-const
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-array
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-list
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-seq
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-map-map
+| m0 n0 b0 m1 n1 b1 m2 n2 b2 
+[exit 0]
+=== fm-map-grep
+| m0 g0 b0 m1 g1 b1 m2 g2 b2 
+[exit 0]
+=== fm-sub-form
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-sub-form-grep
+| g0 b0 g1 b1 g2 b2 
+[exit 0]
+=== fm-arity2
+| m01 b1 m23 b5 
+[exit 0]
+=== fm-whatever
+| b1 b2 b3 
+[exit 0]
+=== fm-named-sub
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-str-range
+| ma ba mb bb mc bc 
+[exit 0]
+=== fm-rat-range
+| m0.5 b0.5 m1.5 b1.5 m2.5 b2.5 
+[exit 0]
+=== fm-inf-range
+| m1 b1 m2 b2 m3 b3 
+[exit 0]
+=== fm-flatmap
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-kv
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-head
+| m0 b0 m1 b1 
+[exit 0]
+=== fm-skip
+| m0 m1 b1 m2 b2 m3 b3 
+[exit 0]
+=== fm-first
+| m0 m1 m2 2
+[exit 0]
+=== fm-index
+| m0 m1 1
+[exit 0]
+=== fm-var-seq
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-var-seq-list
+| m0 m1 m2 | b0 b1 b2 
+[exit 0]
+=== fm-lazy-assign
+| | m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-stmt-mod
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-stmt-mod-array
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-pointy
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-two-params
+| m0 m1 b01 m2 m3 b23 
+[exit 0]
+=== fm-do-for
+| m0 b0 m1 b1 m2 b2 [0 1 2]
+[exit 0]
+=== fm-hash-keys
+| ma ba 
+[exit 0]
+=== fm-lines
+| ma ba mb bb 
+[exit 0]
+=== fm-comb
+| ma ba mb bb 
+[exit 0]
+=== fm-zip
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-range-method-sugar
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-reverse
+| m2 b2 m1 b1 m0 b0 
+[exit 0]
+=== fm-pairs
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-grep-type
+| g0 b0 g1 b1 g2 b2 
+[exit 0]
+=== fm-map-last
+| m0 b0 m1 b1 
+[exit 0]
+=== fm-array-last
+| m0 b0 m1 b1 
+[exit 0]
+=== fm-gather
+| t0 b0 t1 b1 t2 b2 
+[exit 0]
+=== fm-while-iter
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-xx
+| b b b 
+[exit 0]
+=== fm-map-in-sub
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-method-returning-map
+| m0 b0 m1 b1 m2 b2 
+[exit 0]
+=== fm-duckmap
+| m0 m1 m2 b0 b1 b2 
+[exit 0]
+=== fm-produce
+| p b1 p b3 b6 
+[exit 0]
+=== fm-unique
+| u0 b0 u1 b1 u2 b2 
+[exit 0]
+=== fm-squish
+| u0 b0 u1 b1 u2 b2 
+[exit 0]

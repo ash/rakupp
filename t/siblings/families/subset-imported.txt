@@ -1,0 +1,76 @@
+# f54b0673 (#278): a subset of an imported short-named class resolves.
+# The class: an imported short name means the same type in every declarator.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+#?args -I ../lib4
+=== baseline-subset-param-type
+use Login; subset NotLoggedIn of UserSession where { !.logged-in }; my &r = -> NotLoggedIn $s { }; say &r.signature.params[0].type.^name; say &r.signature.params[0].type ~~ Auth; say NotLoggedIn ~~ Auth; say NotLoggedIn.^refinee === UserSession; say NotLoggedIn.^refinee.^name;
+=== plain-param-type
+use Login; sub f(UserSession $s) { }; say &f.signature.params[0].type.^name; say &f.signature.params[0].type === UserSession; say &f.signature.params[0].type ~~ Auth;
+=== smiley-and-coercion-param-types
+use Login; sub f(UserSession:D $s, UserSession:U $t, UserSession() $u) { }; say &f.signature.params.map({ .type.^name }).join(' '); say &f.signature.params.map({ .type ~~ Auth }).join(' ');
+=== return-type
+use Login; sub f(--> UserSession) { }; say &f.returns.^name; say &f.returns === UserSession; say &f.signature.returns ~~ Auth;
+=== variable-and-attribute-container-types
+use Login; my UserSession $x; say $x.VAR.of.^name; say $x.VAR.of === UserSession; class H { has UserSession $.s; has UserSession @.l }; say H.^attributes[0].type.^name; say H.^attributes[0].type === UserSession; say H.new.l.of.^name;
+=== typed-array-hash-parametric
+use Login; my UserSession @a; say @a.of.^name, ' ', @a.of === UserSession, ' ', @a.^name; my UserSession %h; say %h.of === UserSession; my Array[UserSession] $p; say $p.^name; my %k{UserSession}; say %k.keyof.^name;
+=== nested-subset-and-subset-of-subset
+use Login; subset A of UserSession; subset B of A where { True }; say B.^refinee.^name, ' ', B ~~ Auth, ' ', A.^refinee === UserSession; my &r = -> B $s { }; say &r.signature.params[0].type.^name, ' ', &r.signature.params[0].type ~~ Auth;
+=== subset-of-imported-role-enum-subset
+use Login; subset SR of Auth; subset SE of Level where * == hi; subset SS of Small where * > 2; say SR.^refinee.^name, ' ', SE.^refinee.^name, ' ', SS.^refinee.^name; say SR.^refinee === Auth, SE.^refinee === Level, SS.^refinee === Small; say UserSession.new ~~ SR, hi ~~ SE, 5 ~~ SS, 1 ~~ SS;
+=== my-our-anonymous-subset-declarators
+use Login; my subset MS of UserSession; our subset OS of UserSession; my $anon = subset :: of UserSession; say MS.^refinee === UserSession, OS.^refinee === UserSession, $anon.^refinee === UserSession; say MS.^refinee.^name;
+=== subset-in-class-inside-sub
+use Login; class K { subset KS of UserSession; method t { KS.^refinee.^name } }; say K.t; sub g { my subset GS of UserSession where *.defined; GS.^refinee === UserSession }; say g();
+=== inheritance-and-role-by-short-name
+use Login; class Child is UserSession { }; class Doer does Auth { }; say Child.^parents[0].^name, ' ', Child.^parents[0] === UserSession, ' ', Doer.^roles[0].^name, ' ', Doer ~~ Auth, ' ', Child ~~ Auth; say Child.^mro.map(*.^name).join(',');
+=== constant-alias-and-type-capture
+use Login; constant Alias = UserSession; sub f(Alias $s) { }; say &f.signature.params[0].type.^name, ' ', &f.signature.params[0].type ~~ Auth; subset SA of Alias; say SA.^refinee.^name; sub g(::T $x) { T.^name }; say g(UserSession.new); my \Sigil = UserSession; say Sigil.^name;
+=== names-name-shortname-raku-gist
+use Login; say UserSession.^name, ' ', UserSession.^shortname, ' ', UserSession.raku, ' ', UserSession.gist, ' ', UserSession.new.^name, ' ', UserSession.WHAT.raku; subset NL of UserSession; say NL.^name, ' ', NL.raku, ' ', NL.gist; say :(UserSession $a).raku; say :(NL $a).raku;
+=== multi-dispatch-on-subset-of-imported-class
+use Login; subset In of UserSession where *.logged-in; subset Out of UserSession where !*.logged-in; multi m(In $s) { 'in' }; multi m(Out $s) { 'out' }; multi m($x) { 'other' }; say m(UserSession.new(user => 1)), m(UserSession.new), m(5); say &m.candidates.map({ .signature.params[0].type.^name }).join(' ');
+=== where-clause-param-on-imported-class
+use Login; sub f(UserSession $s where { !.logged-in }) { 'ok' }; say &f.signature.params[0].type.^name, ' ', &f.signature.params[0].type ~~ Auth, ' ', f(UserSession.new); say &f.signature.params[0].constraints.^name;
+=== qualified-spelling
+use Login; subset Q of Login::UserSession; say Q.^refinee === UserSession; sub f(Login::UserSession $s) { }; say &f.signature.params[0].type === UserSession; say Login::UserSession === UserSession;
+=== x-typecheck-messages-name
+use Login; subset NL of UserSession where { !.logged-in }; sub f(NL $s) { }; f(UserSession.new(user => 1)); CATCH { default { say .^name; say .message.contains('NL'); } }
+=== subset-of-imported-role
+use Login; subset SR of Auth; say SR.^refinee.^name; say SR.^refinee === Auth; say UserSession.new ~~ SR; my &r = -> SR $s { }; say &r.signature.params[0].type.^name;
+=== subset-of-imported-enum
+use Login; subset SE of Level where * == hi; say SE.^refinee.^name; say SE.^refinee === Level; say hi ~~ SE, lo ~~ SE;
+=== subset-of-imported-subset
+use Login; subset SS of Small where * > 2; say SS.^refinee.^name; say SS.^refinee === Small; say 5 ~~ SS, 1 ~~ SS, 50 ~~ SS;
+=== my-our-subset-declarators
+use Login; my subset MS of UserSession; our subset OS of UserSession; say MS.^refinee === UserSession, OS.^refinee === UserSession; say MS.^refinee.^name;
+=== anonymous-subset
+use Login; my $anon = subset :: of UserSession; say $anon.^refinee === UserSession;
+=== qualified-spelling-2
+use Login; subset QQ of Login::UserSession; say QQ.^refinee === UserSession; sub f(Login::UserSession $s) { }; say &f.signature.params[0].type === UserSession; say Login::UserSession === UserSession;
+=== type-named-q
+class Q { method hi { 'q' } }; say Q.hi; say Q.new.hi;
+=== parametric-names-with-imported-short-name
+use Login; my UserSession @a; say @a.^name; my UserSession %h; say %h.^name; say Array[UserSession].^name; say Hash[UserSession].^name; say Array[UserSession] === Array[Login::UserSession]; my @b of UserSession; say @b.^name; say (my UserSession @c).of.^name; say Positional[UserSession].^name;
+=== parametric-with-local-class-in-package
+module M { class Local { }; our sub t { my Local @a; @a.^name } }; say M::t(); class Top { }; my Top @t; say @t.^name; my M::Local @q; say @q.^name;
+=== smartmatch-of-typed-arrays-by-imported-name
+use Login; my UserSession @a; say @a ~~ Array[UserSession], @a ~~ Array[Login::UserSession], @a ~~ Positional[UserSession]; sub f(UserSession @x) { 'ok' }; say f(@a); sub g(Array[Login::UserSession] $x) { 'ok2' }; say (try g(@a)) // "died {$!.^name}";
+=== role-parameterised-by-imported-class
+use Login; role Box[::T] { method t { T.^name } }; class B1 does Box[UserSession] { }; say B1.t; say B1.^roles[0].^name; say Box[UserSession].^name; say B1 ~~ Box[Login::UserSession];
+=== coercion-and-definite-type-names
+use Login; say UserSession:D.^name, ' ', UserSession:U.^name, ' ', UserSession().^name, ' ', Int(UserSession).^name; my UserSession:D $d = UserSession.new; say $d.VAR.of.^name;
+=== imported-subset-use
+use Login; say 5 ~~ Small; my Small $x = 3; say $x;
+=== subset-of-imported-subset-no-where
+use Login; subset SS of Small; say SS.^refinee.^name; say 5 ~~ SS, 50 ~~ SS;
+=== typed-array-smartmatch-local-class-control
+class Top { }; my Top @a; say @a ~~ Array[Top], @a ~~ Positional[Top]; say @a.^name;
+=== typed-array-smartmatch-imported
+use Login; my UserSession @a; say @a ~~ Array[UserSession]; say @a ~~ Positional[UserSession]; say @a.^name;
+=== typed-hash-imported
+use Login; my UserSession %h; say %h ~~ Hash[UserSession]; say %h ~~ Associative[UserSession];
+=== typed-attr-imported
+use Login; class H { has UserSession @.l }; say H.new.l.^name; say H.new.l ~~ Array[UserSession];
+=== typed-array-param-imported
+use Login; sub f(UserSession @x) { 'ok' }; my UserSession @a; say f(@a); my @b := Array[UserSession].new; say f(@b); my Login::UserSession @c; say f(@c); say @c ~~ Array[UserSession];

@@ -1,0 +1,106 @@
+=== ca-const-alias
+| 2 6 NativeCall::Types::CArray[uint64]
+[exit 0]
+=== ca-my-const
+| 2 6
+[exit 0]
+=== ca-sigilless
+| 2 6 NativeCall::Types::CArray[NativeCall::Types::size_t]
+[exit 0]
+=== ca-lower-class
+| NativeCall::Types::CArray[point]
+[exit 0]
+=== ca-pointer-param
+| NativeCall::Types::Pointer[NativeCall::Types::size_t]
+| NativeCall::Types::Pointer[int32]
+[exit 0]
+=== ca-two-runtime
+| Hash[Int,Str] 1
+[exit 0]
+=== ca-hash-one-runtime
+| Hash[Int]
+[exit 0]
+=== ca-mixed
+| Hash[Int,Str]
+[exit 0]
+=== ca-array-native-runtime
+| array[int32] 3
+[exit 0]
+=== ca-array-native-literal
+| array[int32] 3
+| array[num64]
+[exit 0]
+=== ca-blob-runtime
+| Blob[uint16].new(1,2)
+| Buf[uint32].new(7)
+[exit 0]
+=== ca-smiley-runtime
+| Array[Int:D]
+[exit 0]
+=== ca-positional-param
+| Positional[Int]
+| True
+| Callable[Int]
+[exit 0]
+=== ca-role-param
+| Str
+| Int
+[exit 0]
+=== ca-in-sig
+| 3
+[exit 0]
+=== ca-typed-var
+| 2
+[exit 0]
+=== ca-attr
+| 4
+[exit 0]
+=== ca-c-types-plain
+| 9
+| NativeCall::Types::size_t NativeCall::Types::long
+[exit 0]
+=== ca-allocate
+| 3 0
+[exit 0]
+=== ca-cstruct-field
+| 1
+| 16
+[exit 0]
+=== ca-type-capture
+| Array[Int]
+| Array[Str]
+[exit 0]
+=== ca-index-typeobj-hash
+| 1
+| 2
+[exit 0]
+=== ca-typeobj-subscript-list
+| Str
+| Int
+| Array[Int].new(1)
+[exit 0]
+=== cs-sizet
+| 16
+[exit 0]
+=== cs-int64
+| 16
+[exit 0]
+=== cs-sizet-one
+| 8
+| 8881
+[exit 0]
+=== cs-long-only
+| 24
+[exit 0]
+=== hash2-typecheck
+| X::TypeCheck::Binding::Parameter
+| Int Int
+[exit 0]
+=== smiley-typecheck
+| X::TypeCheck::Assignment
+[exit 0]
+=== pointer-of
+| int32
+| int32
+| int32
+[exit 0]

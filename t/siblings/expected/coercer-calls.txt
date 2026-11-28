@@ -1,0 +1,307 @@
+=== one-int-arg-many-types
+| Str Str 5
+| Int Int 5
+| Num Num 5
+| Rat Rat 5
+| Bool Bool True
+| Numeric Int 5
+| Real Int 5
+| Cool Int 5
+| Any Int 5
+| Mu Int 5
+| Stringy Str 5
+| Complex Complex 5+0i
+| FatRat FatRat 5
+| Duration Duration 5
+| Instant died X::Cannot::New
+| Version Version v5
+| Date died X::Coerce::Impossible
+| DateTime DateTime 1970-01-01T00:00:05Z
+| Range died X::Parameter::InvalidConcreteness
+| List List (5)
+| Array Array [5]
+| Hash died X::Hash::Store::OddNumber
+| Map died X::Hash::Store::OddNumber
+| Pair died X::Coerce::Impossible
+| Seq Seq (5)
+| Slip Slip (5)
+| Capture died X::Cannot::Capture
+| Set Set Set(5)
+| SetHash SetHash SetHash(5)
+| Bag Bag Bag(5)
+| BagHash BagHash BagHash(5)
+| Mix Mix Mix(5)
+| MixHash MixHash MixHash(5)
+| Blob Blob Blob:0x<05>
+| Buf Buf Buf:0x<05>
+| utf8 utf8 utf8:0x<05>
+| Uni Uni Uni:0x<0005>
+| Junction died X::AdHoc
+| Positional died X::Coerce::Impossible
+| Associative died X::Coerce::Impossible
+| Callable died X::Coerce::Impossible
+| Iterable died X::Coerce::Impossible
+| IO::Path IO::Path "5".IO
+| IO::Handle died X::Coerce::Impossible
+| Order died X::Enum::NoValue
+| Endian died X::Enum::NoValue
+| Signal Signal SIGTRAP
+| Whatever died X::Coerce::Impossible
+| Code died X::AdHoc
+| Block died X::AdHoc
+| Regex died X::AdHoc
+| Match died X::Coerce::Impossible
+| Exception died X::Coerce::Impossible
+| Failure died X::Parameter::InvalidConcreteness
+| Promise died X::Coerce::Impossible
+| Supply Supply Supply.new
+| Supplier died X::Coerce::Impossible
+| Channel died X::Coerce::Impossible
+| Lock died X::Coerce::Impossible
+| Thread died X::Coerce::Impossible
+| Proc died X::Coerce::Impossible
+| Stash died X::Hash::Store::OddNumber
+| Scalar died X::Cannot::New
+| Proxy died X::AdHoc
+| Nil Int 5
+| Empty died X::Method::NotFound
+| IntStr died X::AdHoc
+| NumStr died X::AdHoc
+| RatStr died X::AdHoc
+| Allomorph died X::AdHoc
+| UInt Int 5
+| Rational Rational 5
+| Dateish died X::Coerce::Impossible
+| int died X::Coerce::Impossible
+| num died X::AdHoc
+| str died X::AdHoc
+| uint8 died X::Coerce::Impossible
+| int8 died X::Coerce::Impossible
+| uint64 died X::Coerce::Impossible
+| atomicint died X::AdHoc
+| ObjAt died X::Coerce::Impossible
+| ValueObjAt died X::Coerce::Impossible
+| Kernel died X::Coerce::Impossible
+| Distro died X::Coerce::Impossible
+| VM died X::Coerce::Impossible
+| Compiler died X::Coerce::Impossible
+| Encoding died X::AdHoc
+| Backtrace Backtrace Backtrace(2 frames)
+| Parameter died X::Coerce::Impossible
+| Signature died X::Coerce::Impossible
+| Label died X::Coerce::Impossible
+| Grammar died X::Coerce::Impossible
+| Semaphore died X::Coerce::Impossible
+| IterationBuffer died X::Coerce::Impossible
+| PseudoStash died X::Coerce::Impossible
+| Method died X::AdHoc
+| Sub died X::AdHoc
+| Routine died X::AdHoc
+| Pod::Block died X::Coerce::Impossible
+| Tap died X::Coerce::Impossible
+| Cancellation died X::Coerce::Impossible
+| Collation died X::Coerce::Impossible
+| Telemetry died X::NoSuchSymbol
+[exit 0]
+=== one-str-arg
+| Int Int 7
+| Num Num 7
+| Rat Rat 7
+| Bool Bool True
+| Numeric Int 7
+| Real Int 7
+| Complex Complex 7+0i
+| Duration Duration 7
+| Instant died X::Cannot::New
+| Version Version v7
+| Date died X::Temporal::InvalidFormat
+| DateTime died X::Temporal::InvalidFormat
+| Range died X::Coerce::Impossible
+| List List (7)
+| Array Array [7]
+| Hash died X::Hash::Store::OddNumber
+| Map died X::Hash::Store::OddNumber
+| Pair died X::Coerce::Impossible
+| Set Set Set(7)
+| Bag Bag Bag(7)
+| Mix Mix Mix(7)
+| Blob died X::TypeCheck
+| Buf died X::TypeCheck
+| utf8 died X::TypeCheck
+| Uni died X::AdHoc
+| IO::Path IO::Path "7".IO
+| Order died X::Enum::NoValue
+| Regex died X::AdHoc
+| Exception died X::Coerce::Impossible
+| Failure died X::Parameter::InvalidConcreteness
+| UInt Int 7
+| int died X::Coerce::Impossible
+| num died X::AdHoc
+| str died X::AdHoc
+| uint8 died X::Coerce::Impossible
+| IntStr died X::AdHoc
+| Allomorph Allomorph 7
+| Stringy Str 7
+[exit 0]
+=== zero-args
+| Str died X::Method::NotFound
+| Int died X::Method::NotFound
+| Num died X::Method::NotFound
+| Rat died X::Method::NotFound
+| Bool died X::Method::NotFound
+| Duration died X::Method::NotFound
+| Instant died X::Method::NotFound
+| Version died X::Method::NotFound
+| Date died X::Method::NotFound
+| Range died X::Method::NotFound
+| List died X::Method::NotFound
+| Array died X::Method::NotFound
+| Hash died X::Method::NotFound
+| Map died X::Method::NotFound
+| Pair died X::Method::NotFound
+| Set died X::Method::NotFound
+| Bag died X::Method::NotFound
+| Blob died X::Method::NotFound
+| Buf died X::Method::NotFound
+| utf8 died X::Method::NotFound
+| IO::Path died X::Method::NotFound
+| Order died X::AdHoc
+| Promise died X::Method::NotFound
+| Supply died X::Method::NotFound
+| Channel died X::Method::NotFound
+| Any died X::Method::NotFound
+| Mu died X::Method::NotFound
+| Cool died X::Method::NotFound
+[exit 0]
+=== two-args
+| Str Str 1 2
+| Int Int 2
+| Num Num 2
+| Rat Rat 2
+| Bool Bool True
+| Duration Duration 2
+| Version Version v1.2
+| Date died X::Coerce::Impossible
+| Range died X::Coerce::Impossible
+| List List (1 2)
+| Array Array [1 2]
+| Hash Hash {1 => 2}
+| Map Map Map.new((1 => 2))
+| Pair died X::Coerce::Impossible
+| Set Set Set(1 2)
+| Bag Bag Bag(1 2)
+| Blob Blob Blob:0x<01 02>
+| Buf Buf Buf:0x<01 02>
+| utf8 utf8 utf8:0x<01 02>
+| IO::Path IO::Path "1 2".IO
+| Complex Complex 2+0i
+| Any List (1 2)
+| Mu List (1 2)
+| Cool List (1 2)
+| Slip Slip (1 2)
+| Seq Seq (1 2)
+| Capture Capture \(1, 2)
+| Junction died X::AdHoc
+[exit 0]
+=== static-spellings
+| Duration Duration.new(1.5)
+| Blob.new(1,2)
+| Buf.new(1,2)
+| Buf[uint8].new(1,2)
+| Blob[uint16].new(1,2)
+| Blob[uint16].new(1,2)
+| Buf[int32].new(1)
+| hi
+| utf8.new(97,98,99)
+[exit 0]
+=== parameter-and-variable-coercion-types
+| Duration
+| Blob
+| Duration
+| X::Cannot::New
+| v1.2
+| Date.new(2020,1,2)
+| IO::Path
+| X::Parameter::InvalidConcreteness
+[exit 0]
+=== named-args-and-adverbs-on-coercer-call
+| X::Method::NotFound
+| X::Method::NotFound
+| X::Coerce::Impossible
+| 2.0
+| <2+0i>
+| X::Coerce::Impossible
+[exit 0]
+=== type-object-argument
+| Int Int undef
+|   Any: Int def
+| Str Str undef
+|   Any: Str def
+| Duration Duration undef
+|   Any: Duration def
+| Blob Blob undef
+|   Any: died X::TypeCheck
+| Date Date undef
+|   Any: died X::Coerce::Impossible
+| Range Range undef
+|   Any: died X::Coerce::Impossible
+| Version Version undef
+|   Any: Version def
+| List List undef
+|   Any: List def
+| Array Array undef
+|   Any: Array def
+| Set Set undef
+|   Any: Set def
+[exit 0]
+=== user-class-coercers
+| 5
+| (1 2)
+| C(Any)
+| X::Coerce::Impossible
+| i5sa
+| X::Coerce::Impossible
+| 7
+| X::Method::NotFound
+[exit 0]
+=== method-form-of-the-same-coercions
+| Duration died X::Method::NotFound
+| Blob died X::Method::NotFound
+| Buf died X::Method::NotFound
+| Instant died X::Method::NotFound
+| Range died X::Parameter::InvalidConcreteness
+| Version Version
+| Date died X::Method::NotFound
+| IO IO::Path
+| Set Set
+| Map died X::Hash::Store::OddNumber
+| Capture died X::Cannot::Capture
+| Seq Seq
+| Slip Slip
+| Pair died X::Method::NotFound
+| Complex Complex
+| FatRat FatRat
+[exit 0]
+=== subclass-and-subset-coercer
+| MyInt
+| 5
+| X::Coerce::Impossible
+| green Failure.new(exception => X::Enum::NoValue.new(type => Col, value => 7), backtrace => Backtrace.new) Failure.new(exception => X::Enum::NoValue.new(type => Col, value => "red"), backtrace => Backtrace.new)
+| X::Coerce::Impossible
+[exit 0]
+=== literal-multi-arg
+| (1, 2)
+| [1, 2]
+| Set.new(2,1)
+| "1 2"
+| 2
+| {"1" => 2}
+| v1.2
+| (1, 2)
+[exit 0]
+=== datetime-uni-rational
+| DateTime.new(1970,1,1,0,0,5)
+| Uni.new(0x0005)
+| Rational.new(5, 1)
+| X::Enum::NoValue
+[exit 0]

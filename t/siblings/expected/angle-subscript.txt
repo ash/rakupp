@@ -1,0 +1,166 @@
+=== baseline-chain
+| 1324
+[exit 0]
+=== after-curly-index-call-method
+| 1111111
+[exit 0]
+=== dotted-subscript
+| 111none
+[exit 0]
+=== slice-with-quotes
+| (1, 2, 6)
+| (1, 2, 6)
+[exit 0]
+=== double-angle-chain
+| (1, 4)
+| (1, 4)
+| (1, 4)
+[exit 0]
+=== adverbs
+| TrueFalse"'k'""'k'" => 1
+| 1
+| (k)
+[exit 0]
+=== assignment-through-quoted-chain
+| ("\"q\"", "'k'").Seq
+| ("'z'",).Seq
+[exit 0]
+=== term-position-lists
+| ("a", "'b", "c'", "d")
+| ["'a'", "\"b\""]
+| "'x'"
+| 2
+| 'a'
+| b
+[exit 0]
+=== arg-position-lists
+| ["a", "'b", "c'", "d"]
+| ["a", "'b", "c'", "d"]
+| ["'x'"]
+| ["\"a", "b\"", 1]
+[exit 0]
+=== method-arg-and-colonpair
+| []{:k(("'a'", "b"))}
+| []{:k(("'a", "b'"))}
+| 1'-'2
+| {:k("'v'")}
+| :k(("'a", "b'"))
+[exit 0]
+=== qw-and-quote-forms
+| ("'a", "b'", "c")
+| ("'a", "b'", "c")
+| ("'a", "b'", "c")
+| ("'a", "b'", "c")
+| ("'a", "b'")
+| ("a b", "c")
+| ("a b", "c")
+[exit 0]
+=== match-captures
+| b
+| none
+| none
+| none
+[exit 0]
+=== env-and-dynamic
+| q
+| q
+| none
+| none
+[exit 0]
+=== interpolation-in-double-quoted-string
+| 1 1 1 2
+[exit 0]
+=== interpolation-method-chain
+| 1 1 1
+[exit 0]
+=== after-postfix-ops-and-parens
+| 11111(1, 1)
+[exit 0]
+=== attribute-and-self
+| 1111
+[exit 0]
+=== other-quote-characters-inside-angle
+| 13513
+[exit 0]
+=== escapes-and-hash-in-angle
+| 12345
+[exit 0]
+=== numeric-and-allomorph-keys-chain
+| abc
+| Str
+| StrIntStrStr
+[exit 0]
+=== backslash-chained
+| 1
+| 1
+[exit 0]
+=== backslash-first
+| 1
+[exit 0]
+=== hash-char-chained
+| 2
+[exit 0]
+=== hash-char-first
+| 2
+[exit 0]
+=== dollar-chained
+| 3
+[exit 0]
+=== at-chained
+| 4
+[exit 0]
+=== braces-chained
+| 5
+[exit 0]
+=== dollar-first
+| 345
+[exit 0]
+=== smart-single-first-vs-chained
+| 1
+| 1
+[exit 0]
+=== smart-double-chained
+| 3
+| 3
+[exit 0]
+=== corner-bracket-chained
+| 5
+| 5
+[exit 0]
+=== low-quotes-chained
+| 1
+| 1
+| 3
+[exit 0]
+=== smart-quotes-in-arg-position-list
+| ["a", "‘b", "c’", "d"]
+| ["“x", "y”"]
+| ("a", "‘b", "c’", "d")
+[exit 0]
+=== smart-after-call-and-index
+| 111
+[exit 0]
+=== q-forms-inside-angle-chained
+| 1
+[exit 0]
+=== mixed-quote-word-adjacent-chained
+| 124
+[exit 0]
+=== mixed-first
+| 124
+[exit 0]
+=== quote-containing-escape-chained
+| 1
+| 2
+[exit 0]
+=== quote-with-interpolation-chained
+| 1
+| 2
+[exit 0]
+=== empty-quotes-chained
+| 12
+[exit 0]
+=== unbalanced-single-quote-chained
+| 1
+| 2
+[exit 0]

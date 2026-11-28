@@ -1,0 +1,34 @@
+### baseline ARGS-TO-CAPTURE lexical sub
+sub ARGS-TO-CAPTURE(&main, @args) { \(|@args.map(*.uc)) }; sub MAIN($a, $b) { say "$a $b" }; BEGIN @*ARGS = <x y>;
+### ARGS-TO-CAPTURE returning named
+sub ARGS-TO-CAPTURE(&main, @args) { \(:v(@args.elems)) }; sub MAIN(:$v) { say "v=$v" }; BEGIN @*ARGS = <x y>;
+### ARGS-TO-CAPTURE with multi MAIN
+sub ARGS-TO-CAPTURE(&main, @args) { @args[0] eq 'n' ?? \(5) !! \('str') }; multi MAIN(Int $n) { say "int $n" }; multi MAIN(Str $s) { say "str $s" }; BEGIN @*ARGS = <n>;
+### ARGS-TO-CAPTURE calling default via callsame-like &*ARGS-TO-CAPTURE
+sub ARGS-TO-CAPTURE(&main, @args) { my $c = &*ARGS-TO-CAPTURE(&main, @args); say 'default gave ', $c.raku; $c }; sub MAIN($a, :$flag) { say "$a $flag" }; BEGIN @*ARGS = <--flag x>;
+### GENERATE-USAGE lexical sub
+sub GENERATE-USAGE(&main, |c) { "custom usage for {&main.name}" }; sub MAIN(Int $n) { say "n=$n" }; BEGIN @*ARGS = <notint>;
+### GENERATE-USAGE with --help
+sub GENERATE-USAGE(&main, |c) { "custom help" }; sub MAIN(Int $n) { say "n=$n" }; BEGIN @*ARGS = <--help>;
+### GENERATE-USAGE delegating to default
+sub GENERATE-USAGE(&main, |c) { "PRE\n" ~ &*GENERATE-USAGE(&main, |c).lines.elems }; sub MAIN(Int $n) { say "n=$n" }; BEGIN @*ARGS = <notint>;
+### RUN-MAIN override
+sub RUN-MAIN(&main, $ret) { say 'custom run-main'; main(42) }; sub MAIN($n) { say "n=$n" }; BEGIN @*ARGS = <1>;
+### $*USAGE inside MAIN
+sub MAIN($a, :$opt) { say $*USAGE.lines.elems > 0; say $*USAGE.contains('<a>') }; BEGIN @*ARGS = <x>;
+### %*SUB-MAIN-OPTS named-anywhere
+my %*SUB-MAIN-OPTS = :named-anywhere; sub MAIN($a, :$flag) { say "$a {$flag.raku}" }; BEGIN @*ARGS = <x --flag>;
+### %*SUB-MAIN-OPTS bundling
+my %*SUB-MAIN-OPTS = :bundling; sub MAIN(:$a, :$b, :$c) { say "$a $b {$c.raku}" }; BEGIN @*ARGS = <-ab>;
+### %*SUB-MAIN-OPTS numeric-suffix-as-value / coerce-allomorphs-to
+my %*SUB-MAIN-OPTS = :numeric-suffix-as-value; sub MAIN(:$j) { say $j.raku }; BEGIN @*ARGS = <-j2>;
+### MAIN negation and typed named baseline
+sub MAIN(Bool :$v = True, Int :$n, :@list, Str :$s) { say $v.raku, ' ', $n.raku, ' ', @list.raku, ' ', $s.raku }; BEGIN @*ARGS = <--/v --n=3 --list=a --list=b --s=q>;
+### ARGS-TO-CAPTURE as our sub and as dynamic var
+our sub ARGS-TO-CAPTURE(&main, @args) { \('our') }; sub MAIN($a) { say $a }; BEGIN @*ARGS = <x>;
+### dynamic &*ARGS-TO-CAPTURE assignment
+my &*ARGS-TO-CAPTURE = sub (&main, @args) { \('dyn') }; sub MAIN($a) { say $a }; BEGIN @*ARGS = <x>;
+### ARGS-TO-CAPTURE inside a module block exported :MAIN-less
+module M { sub ARGS-TO-CAPTURE(&main, @args) is export { \('mod') } }; import M; sub MAIN($a) { say $a }; BEGIN @*ARGS = <x>;
+### ARGS-TO-CAPTURE with unit sub MAIN
+sub ARGS-TO-CAPTURE(&main, @args) { \('unit', 2) }; BEGIN @*ARGS = <x>; unit sub MAIN($a, $b); say "$a $b";

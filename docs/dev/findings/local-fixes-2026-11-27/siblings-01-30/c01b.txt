@@ -1,0 +1,26 @@
+### method push in class
+class P { method m() { @OUR::B.push(5) } }; P.m; say @P::B.elems; CATCH { default { say .^name } }
+### method hash in class
+class P { method m() { %OUR::C<k> = 1 } }; P.m; say %P::C<k> // 'undef'; CATCH { default { say .^name } }
+### sub in class
+class P { our sub f() { $OUR::D = 7 } }; P::f(); say $P::D // 'undef';
+### method in class where does it go
+class P { method m() { $OUR::D = 7; say $OUR::D } }; P.m; say $P::D // 'undef'; say $GLOBAL::D // 'gundef';
+### method in grammar
+grammar P { method m() { $OUR::D = 7 } }; P.m; say $P::D // 'undef';
+### method in role composed
+role R { method m() { $OUR::D = 7 } }; class P does R {}; P.m; say $P::D // 'undef'; say $R::D // 'rundef';
+### method read of our var
+class P { our $D = 4; method m() { $OUR::D } }; say P.m;
+### method read of OUR after write from body
+class P { $OUR::D = 4; method m() { $OUR::D // 'undef' } }; say P.m;
+### block in package
+package P { if True { $OUR::D = 7 } }; say $P::D // 'undef';
+### closure in package called outside
+package P { our &f = { $OUR::D = 7 } }; P::f(); say $P::D // 'undef';
+### submethod BUILD
+class P { submethod BUILD() { $OUR::D = 7 } }; P.new; say $P::D // 'undef';
+### role body runs eagerly?
+role P { say "body" }; say "end";
+### qualified interp declared
+package Foo { our @BAR = 1,2; our %H = a => 1; our $S = 's' }; say "[@Foo::BAR[]] [%Foo::H{}] [$Foo::S] [@Foo::BAR[0]] [%Foo::H<a>]";

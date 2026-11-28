@@ -1,0 +1,24 @@
+### subset of imported role
+use Login; subset SR of Auth; say SR.^refinee.^name; say SR.^refinee === Auth; say UserSession.new ~~ SR; my &r = -> SR $s { }; say &r.signature.params[0].type.^name;
+### subset of imported enum
+use Login; subset SE of Level where * == hi; say SE.^refinee.^name; say SE.^refinee === Level; say hi ~~ SE, lo ~~ SE;
+### subset of imported subset
+use Login; subset SS of Small where * > 2; say SS.^refinee.^name; say SS.^refinee === Small; say 5 ~~ SS, 1 ~~ SS, 50 ~~ SS;
+### my / our subset declarators
+use Login; my subset MS of UserSession; our subset OS of UserSession; say MS.^refinee === UserSession, OS.^refinee === UserSession; say MS.^refinee.^name;
+### anonymous subset
+use Login; my $anon = subset :: of UserSession; say $anon.^refinee === UserSession;
+### qualified spelling
+use Login; subset QQ of Login::UserSession; say QQ.^refinee === UserSession; sub f(Login::UserSession $s) { }; say &f.signature.params[0].type === UserSession; say Login::UserSession === UserSession;
+### type named Q
+class Q { method hi { 'q' } }; say Q.hi; say Q.new.hi;
+### parametric names with imported short name
+use Login; my UserSession @a; say @a.^name; my UserSession %h; say %h.^name; say Array[UserSession].^name; say Hash[UserSession].^name; say Array[UserSession] === Array[Login::UserSession]; my @b of UserSession; say @b.^name; say (my UserSession @c).of.^name; say Positional[UserSession].^name;
+### parametric with local class in package
+module M { class Local { }; our sub t { my Local @a; @a.^name } }; say M::t(); class Top { }; my Top @t; say @t.^name; my M::Local @q; say @q.^name;
+### smartmatch of typed arrays by imported name
+use Login; my UserSession @a; say @a ~~ Array[UserSession], @a ~~ Array[Login::UserSession], @a ~~ Positional[UserSession]; sub f(UserSession @x) { 'ok' }; say f(@a); sub g(Array[Login::UserSession] $x) { 'ok2' }; say (try g(@a)) // "died {$!.^name}";
+### role parameterised by imported class
+use Login; role Box[::T] { method t { T.^name } }; class B1 does Box[UserSession] { }; say B1.t; say B1.^roles[0].^name; say Box[UserSession].^name; say B1 ~~ Box[Login::UserSession];
+### coercion and definite type names
+use Login; say UserSession:D.^name, ' ', UserSession:U.^name, ' ', UserSession().^name, ' ', Int(UserSession).^name; my UserSession:D $d = UserSession.new; say $d.VAR.of.^name;

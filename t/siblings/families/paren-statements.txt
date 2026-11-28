@@ -1,0 +1,159 @@
+# 43afaabe (#288): statements in parens end at a line-closing `}`.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== baseline
+my @list = 1, 2; my %output = %(
+  my %dict;
+  for @list { %dict{$_} = $_ }
+  %dict;
+); say %output.elems;
+=== other-loop-kinds-ending-a-line-in-parens
+my $n = 0; my $r = (
+  while $n < 2 { $n++ }
+  until $n > 3 { $n++ }
+  loop (my $i = 0; $i < 2; $i++) { $n++ }
+  repeat { $n++ } while $n < 8;
+  $n
+); say $r;
+=== conditionals-ending-a-line
+my $r = (
+  if True { 1 }
+  unless False { 2 }
+  with 5 { 3 }
+  without Nil { 4 }
+  given 6 { 7 }
+  99
+); say $r;
+=== phaser-ish-and-block-statements-ending-a-line
+my $r = (
+  try { die 'x' }
+  do { 1 }
+  { 2 }
+  gather { take 3 }
+  start { 4 }
+  quietly { 5 }
+  77
+); say $r;
+=== declarations-ending-a-line
+my $r = (
+  sub helper($x) { $x * 2 }
+  class Local { method m { 21 } }
+  my &f = -> $x { $x + 1 }
+  role Ro { }
+  helper(Local.m)
+); say $r;
+=== statement-in-middle-and-at-end-of-paren-list
+say (1; if 1 { 2 }); say (for 1, 2 { $_ * 2 }; 5); say (1; for 1, 2 { $_ }); say (if 0 { 1 } else { 2 }; 3); say (given 4 { $_ + 1 });
+=== while-loop-unless-as-paren-heads
+my $i = 0; say (while $i < 3 { $i++ }); say (unless 0 { 8 }; 9); say (with 3 { $_ }; 4); say (repeat { $i++ } until $i > 4; $i); say (loop { last }; 6);
+=== contextualizers
+say $(if 1 { 2 }); say @(for 1, 2 { $_ * 3 }); say %(for 1, 2 { $_ => 1 }).elems; say @(my $x = 3; $x, $x); say $(
+  my $t = 4;
+  if $t { $t + 1 }
+);
+=== slip-item-other-prefixes-with-parens
+say |(for 1, 2 { $_ }); my @a = flat (for 1, 2 { $_, $_ }); say @a.elems; say [(if 1 { 2 }; 3)]; say {(if 1 { 2 }; 3) => 4}.keys;
+=== things-that-must-stay-one-term
+my %h = a => 1; say (%h{'a'}
+); say (sub { 1 }
+)(); say (-> $x { $x }
+)(5); say ({ a => 1 }
+).^name; say (if 0 {3} else {4}); say ($_ for 1, 2); say (1 if True); say (
+  %h<a>
+  + 1
+);
+=== call-arguments-spanning-lines-with-blocks
+sub f(*@a) { @a.elems }; say f(
+  { 1 },
+  { 2 }
+); say f(
+  sub { 1 }
+); say (1, 2).map(
+  { $_ * 2 }
+).join(',');
+=== method-call-chains-after-a-block-ending-line-inside-pare
+say (
+  (1, 2, 3).grep({ $_ > 1 })
+  .map({ $_ * 2 })
+  .join('-')
+); say (
+  [1, 2].map: { $_ + 1 }
+).join(',');
+=== array-hash-composers-with-statements
+say [for 1, 2 { $_ * 2 }]; say [1; if 1 { 2 }]; say [
+  my $x = 2;
+  for 1, 2 { $_ * $x }
+]; say {
+  my $k = 'a';
+  $k => 1
+}.^name;
+=== subscripts-with-statement-lists
+my @m = [1, 2], [3, 4]; say @m[1; 0]; say @m[(my $i = 1; $i)]; my %g = a => 1; say %g{(if 1 { 'a' })}; say @m[do { 0 }][1];
+=== string-interpolation-of-paren-statement-lists
+say "a{ (if 1 { 2 }; 3) }b"; say "v=$( my $x = 2; $x * 2 )"; say "l=@( for 1, 2 { $_ } )"; say "c={
+  my $z = 5;
+  if $z { $z }
+}";
+=== nested-parens-with-blocks-at-line-end
+say ((
+  for 1, 2 { $_ }
+  7
+), 8); say ((1,
+  (if 1 { 2 }
+   3)
+)).raku;
+=== signature-argument-defaults-containing-blocks
+sub g($x = (if 1 { 5 }), :$y = (
+  my $t = 2;
+  $t * 2
+)) { $x + $y }; say g(); my ($a, $b) = (
+  { 1 }(),
+  2
+); say $a + $b;
+=== comment-and-unspace-after-closing-brace
+say (
+  for 1, 2 { $_ }  # trailing comment
+  9
+); say (
+  if 1 { 2 } #`( inline ) 
+  10
+);
+=== heredoc-and-quoted-braces
+say (
+  "} not a block end"
+  ~ '}'
+); say (q:to/E/.chars
+  }
+  E
+);
+=== else-on-next-line
+say (
+  if 0 { 1 }
+  else { 2 }
+); say (
+  if 0 { 1 }
+  elsif 1 { 3 }
+  else { 2 }
+); my $r = (
+  try { die 'x' }
+  // 'rescued'
+); say $r;
+=== repeat-value-outside-parens-control
+my $n = 0; my @r = do repeat { $n++ } while $n < 3; say @r.raku; my $m = 0; my $v = do { repeat { $m++ } until $m > 1 }; say $v.raku;
+=== repeat-value-in-parens
+my $n = 0; say (repeat { $n++ } while $n < 3).raku; my $m = 0; say (repeat { $m++ } until $m > 1; 5).raku; my $k = 0; say (repeat while $k < 2 { $k++ }).raku;
+=== other-loop-values-in-parens
+my $n = 0; say (while $n < 2 { $n++ }).raku; $n = 0; say (until $n > 1 { $n++ }).raku; say (loop (my $i = 0; $i < 2; $i++) { $i * 2 }).raku; say (for ^2 { $_ }).raku;
+=== repeat-in-contextualizers-and-brackets
+my $n = 0; say @(repeat { $n++ } while $n < 3).raku; $n = 0; say [repeat { $n++ } while $n < 3].raku; $n = 0; say $(repeat { $n++ } while $n < 2).raku;
+=== hash-composer-with-paren-key-control
+say {(1, 3) => 4}.^name; say {(1; 3) => 4}.^name; say {(if 1 { 2 }; 3) => 4}.^name; say {(if 1 { 2 }) => 4}.^name; say %((if 1 { 2 }) => 4).keys;
+=== statement-modifiers-and-prefixes-inside-parens
+say (do for ^2 { $_ }).raku; say (lazy for ^2 { $_ }).elems; say (eager for ^2 { $_ }).raku; say (hyper for ^2 { $_ }).elems; say (race for ^2 { $_ }).elems; say (sink for ^2 { $_ }).raku; say (quietly for ^2 { $_ }).raku; say (try for ^2 { $_ }).raku; say (gather for ^2 { take $_ }).raku; say (once for ^2 { $_ }).raku;
+=== labels-and-nested-control
+say (OUTER: for ^3 { next OUTER if $_ == 1; $_ }).raku; say (for ^2 -> $a { for ^2 -> $b { $a + $b } }).raku; say (if 1 { for ^2 { $_ } }; 9).raku; say (for ^2 { if $_ { 'y' } else { 'n' } }).raku;
+=== when-default-catch-inside-parens
+say (given 5 { when 5 { 'five' }; default { 'other' } }).raku; say (given 6 { when 5 { 'five' }
+  default { 'other' }
+}).raku; say (try { die 'x'; CATCH { default { 'caught' } } }).raku;
+=== pointy-and-signature-forms-as-paren-heads
+say (for 1, 2 -> $x { $x * 2 }).raku; say (for 1, 2, 3, 4 -> $x, $y { $x + $y }).raku; say (if 5 -> $v { $v + 1 }).raku; say (with 5 -> $v { $v + 1 }).raku; say (given 5 -> $v { $v + 2 }).raku; say (while 0 -> $v { $v }).raku; say (unless 0 { 3 }).raku; say (without Any { 4 }).raku;

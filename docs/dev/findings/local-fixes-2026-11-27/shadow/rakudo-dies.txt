@@ -1,0 +1,45 @@
+p004-Int-class-sig.raku
+  RPP: bound
+  RKD: ===SORRY!=== Error while compiling p004-Int-class-sig.raku | Calling f(Int) will never work with declared signature (Int $x) | at p004-Int-class-sig.raku:1 | ------>  }; sub f(Int $x) { 'bound' }; say (try <HERE>f(5)) // 'refused';
+p009-Int-my-class-sig.raku
+  RPP: bound
+  RKD: ===SORRY!=== Error while compiling p009-Int-my-class-sig.raku | Calling f(Int) will never work with declared signature (Int $x) | at p009-Int-my-class-sig.raku:1 | ------>  }; sub f(Int $x) { 'bound' }; say (try <HERE>f(5)) // 'refused';
+p021-Str-class-sig.raku
+  RPP: bound
+  RKD: ===SORRY!=== Error while compiling p021-Str-class-sig.raku | Calling f(Str) will never work with declared signature (Str $x) | at p021-Str-class-sig.raku:1 | ------>  }; sub f(Str $x) { 'bound' }; say (try <HERE>f("a")) // 'refused';
+p026-Str-my-class-sig.raku
+  RPP: bound
+  RKD: ===SORRY!=== Error while compiling p026-Str-my-class-sig.raku | Calling f(Str) will never work with declared signature (Str $x) | at p026-Str-my-class-sig.raku:1 | ------>  }; sub f(Str $x) { 'bound' }; say (try <HERE>f("a")) // 'refused';
+p038-Num-class-sig.raku
+  RPP: bound
+  RKD: ===SORRY!=== Error while compiling p038-Num-class-sig.raku | Calling f(Num) will never work with declared signature (Num $x) | at p038-Num-class-sig.raku:1 | ------>  }; sub f(Num $x) { 'bound' }; say (try <HERE>f(1e0)) // 'refused';
+p043-Num-my-class-sig.raku
+  RPP: bound
+  RKD: ===SORRY!=== Error while compiling p043-Num-my-class-sig.raku | Calling f(Num) will never work with declared signature (Num $x) | at p043-Num-my-class-sig.raku:1 | ------>  }; sub f(Num $x) { 'bound' }; say (try <HERE>f(1e0)) // 'refused';
+p055-Rat-class-sig.raku
+  RPP: bound
+  RKD: ===SORRY!=== Error while compiling p055-Rat-class-sig.raku | Calling f(Rat) will never work with declared signature (Rat $x) | at p055-Rat-class-sig.raku:1 | ------>  }; sub f(Rat $x) { 'bound' }; say (try <HERE>f(1.5)) // 'refused';
+p060-Rat-my-class-sig.raku
+  RPP: bound
+  RKD: ===SORRY!=== Error while compiling p060-Rat-my-class-sig.raku | Calling f(Rat) will never work with declared signature (Rat $x) | at p060-Rat-my-class-sig.raku:1 | ------>  }; sub f(Rat $x) { 'bound' }; say (try <HERE>f(1.5)) // 'refused';
+p281-Version-class-isa.raku
+  RPP: Default constructor for 'Version' only takes named arguments |   (X::Constructor::Positional) |  |       1 | class Version { }; say v1.2.isa(Version); say v1.2 ~~ Version; say v1.2.WHAT === Version;
+  RKD: ===SORRY!=== | Default constructor for 'Version' only takes named arguments
+p282-Version-class-sig.raku
+  RPP: refused
+  RKD: ===SORRY!=== | Default constructor for 'Version' only takes named arguments
+p283-Version-class-multi.raku
+  RPP: Default constructor for 'Version' only takes named arguments |   (X::Constructor::Positional) |  |       1 | class Version { }; multi g(Version $x) { 'user' }; multi g(Any $x) { 'any' }; say g(v1.2); say g(Version.new);
+  RKD: ===SORRY!=== | Default constructor for 'Version' only takes named arguments
+p286-Version-my-class-isa.raku
+  RPP: Default constructor for 'Version' only takes named arguments |   (X::Constructor::Positional) |  |       1 | my class Version { }; say v1.2.isa(Version); say v1.2 ~~ Version; say v1.2.WHAT === Version;
+  RKD: ===SORRY!=== | Default constructor for 'Version' only takes named arguments
+p287-Version-my-class-sig.raku
+  RPP: refused
+  RKD: ===SORRY!=== | Default constructor for 'Version' only takes named arguments
+p288-Version-my-class-multi.raku
+  RPP: Default constructor for 'Version' only takes named arguments |   (X::Constructor::Positional) |  |       1 | my class Version { }; multi g(Version $x) { 'user' }; multi g(Any $x) { 'any' }; say g(v1.2); say g(Version.new);
+  RKD: ===SORRY!=== | Default constructor for 'Version' only takes named arguments
+p295-Version-scope.raku
+  RPP: Default constructor for 'Version' only takes named arguments |   (X::Constructor::Positional) |  |       1 | { my class Version { }; say v1.2.isa(Version) }; say v1.2.isa(Version); say v1.2 ~~ Version;
+  RKD: ===SORRY!=== | Default constructor for 'Version' only takes named arguments

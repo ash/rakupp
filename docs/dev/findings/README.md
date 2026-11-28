@@ -219,6 +219,15 @@ logs and the reviews. This page is the complete list.
   re-baseline: twenty-five defects fixed, including binaries picked by bare PATH
   lookup and hand-written lists that nothing compares against, and gate 7 shown
   to have no red path at all.
+- **[LOCAL-FIXES-2026-11-27.md](LOCAL-FIXES-2026-11-27.md)** *(2026-11-27,
+  5.11.0-49, Rakudo 2026.09)* — an audit of the habit of fixing the reported
+  case and not its class. Siblings of the 60 most recent issue fixes: 34 of 40
+  examined are local, most often missing another spelling of the same
+  operation. A user declaration reusing a built-in type's name: 272 of 820
+  probes diverge, because a type is its name. About 90 shortcuts with
+  hand-written guards and no shared predicate: 22 divergences. Five structural
+  causes; the plan is [`plans/GENERALISE-PLAN.md`](../plans/GENERALISE-PLAN.md).
+  Data in [`local-fixes-2026-11-27/`](local-fixes-2026-11-27/).
 
 ## Release-gate post-mortems
 
@@ -393,4 +402,5 @@ logs and the reviews. This page is the complete list.
 
 Raw output for the logs above, kept so a claim can be re-checked rather than
 taken on trust: [`corpus-diff/`](corpus-diff/), [`course-diff/`](course-diff/),
-[`ecosweep/`](ecosweep/), [`fresh100/`](fresh100/), [`pwc/`](pwc/).
+[`ecosweep/`](ecosweep/), [`fresh100/`](fresh100/),
+[`local-fixes-2026-11-27/`](local-fixes-2026-11-27/), [`pwc/`](pwc/).

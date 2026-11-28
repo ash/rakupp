@@ -1,0 +1,50 @@
+=== k-pairup
+say (gather { take $_ for ^1_200_000 }).pairup.elems;
+=== k-produce
+say (gather { take 1 for ^1_200_000 }).produce(&[+]).tail;
+=== k-flatmap
+say (gather { take $_ for ^1_200_000 }).flatmap({ $_ }).elems;
+=== k-toggle
+say (gather { take $_ for ^1_200_000 }).toggle(* >= 0).elems;
+=== k-duckmap
+say (gather { take $_ for ^1_200_000 }).duckmap({ $_ }).elems;
+=== k-zip-sub
+say zip((gather { take $_ for ^1_200_000 }), 1..*).elems;
+=== k-Z-finite
+say ((gather { take $_ for ^1_200_000 }) Z (^1_200_000)).elems;
+=== k-X
+say ((gather { take $_ for ^1_200_000 }) X (1,)).elems;
+=== k-cross-op
+say ((gather { take $_ for ^1_200_000 }) Z+ (^1_200_000)).tail;
+=== k-set-seqnew
+my $i = 0; say Seq.new(class :: does Iterator { method pull-one { $i++ < 1_200_000 ?? $i !! IterationEnd } }.new).Set.elems;
+=== k-set-lazymap
+say (1..*).map(* + 0).head(1_200_000).Set.elems;
+=== k-set-fromloop
+my $i = 0; say Seq.from-loop({ $i++ }, { $i < 1_200_000 }).Set.elems;
+=== k-slurpy-seqop
+sub f(*@a) { @a.elems }; say f((1, 2 ... *).head(1_200_000));
+=== k-slurpy-map
+sub f(*@a) { @a.elems }; say f((^1_200_000).map(* + 1));
+=== k-str-lazymap
+say (1..*).map({ 1 }).head(1_200_000).Str.chars;
+=== k-gather-min
+say (gather { take $_ for ^1_200_000 }).min; say (gather { take $_ for ^1_200_000 }).minpairs.elems; say (gather { take $_ for ^1_200_000 }).maxpairs[0].key;
+=== k-gather-any
+say so (gather { take $_ for ^1_200_000 }).any == 1_100_000; say so (gather { take $_ for ^1_200_000 }).grep(1_100_000);
+=== k-gather-contains
+say 1_100_000 ∈ (gather { take $_ for ^1_200_000 }); say (gather { take $_ for ^1_200_000 }).Hash.elems;
+=== k-gather-bind
+my @a := (gather { take $_ for ^1_200_000 }).List; say @a.elems; my ($x, *@r) = gather { take $_ for ^1_200_000 }; say @r.elems;
+=== k-gather-push
+my @a; @a.push: |gather { take $_ for ^1_200_000 }; say @a.elems; my @b; @b.append: gather { take $_ for ^1_200_000 }; say @b.elems;
+=== k-gather-capture
+sub f(|c) { c.elems }; say f(|gather { take $_ for ^1_200_000 }); say [max] gather { take $_ for ^1_200_000 };
+=== k-gather-join-fmt
+say (gather { take 1 for ^1_200_000 }).fmt("%d", "").chars; say (gather { take $_ for ^1_200_000 }).rotate(1).elems; say (gather { take $_ for ^1_200_000 }).pick(*).elems;
+=== k-gather-eqv
+say (gather { take $_ for ^1_200_000 }).combinations(1).elems; say (gather { take $_ for ^1_200_000 }).categorize(* %% 2).values».elems.sum;
+=== k-gather-in-sub
+sub g { gather { take $_ for ^1_200_000 } }; say g().Set.elems; say g().first(* > 1_100_000);
+=== k-first-lazymap
+say (1..*).map(* + 0).first(* > 1_100_000); say (gather { take $_ for ^1_200_000 }).first(* > 1_100_000, :k);

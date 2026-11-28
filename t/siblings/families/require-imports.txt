@@ -1,0 +1,72 @@
+# 26ec71cf (#291): a bare `require Foo` imports nothing.
+# The class: what `require` binds, for every spelling of it and every kind of symbol.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+#?args -I ../lib2
+=== baseline-bare-require-imports-nothing
+require Foo; say MY::<&foo>:exists; say ::("Foo::EXPORT::DEFAULT::&foo")(1);
+=== other-symbol-kinds-not-imported
+require Foo; say MY::<&tagged>:exists, MY::<$lex>:exists, MY::<KONST>:exists, MY::<Klass>:exists, MY::<Colour>:exists, MY::<red>:exists, MY::{'&infix:<+++>'}:exists;
+=== runtime-lookups-after-bare-require
+require Foo; say ::('Foo::Klass').hi; say ::('Foo::Inner').hi; say ::('&Foo::oursub')(); say ::('$Foo::ourvar'); say ::('Foo').^name; say (try ::('Klass').hi) // "died {$!.^name}"; say (try ::('KONST')) // "died {$!.^name}";
+=== import-list-forms
+require Foo <&foo>; say foo(1); say MY::<&tagged>:exists;
+=== import-list-with-var-and-class
+require Foo <$lex KONST Klass>; say $lex; say KONST; say Klass.hi; CATCH { default { say "died {.^name}" } }
+=== import-list-missing-symbol
+require Foo <&nope>; say 'alive'; CATCH { default { say "died {.^name}" } }
+=== require-returns-the-module
+my $m = (require Foo); say $m.^name; say $m === ::('Foo'); my \M = (require Foo <&foo>); say M.^name;
+=== require-in-a-block-is-lexically-scoped
+{ require Foo <&foo>; say foo(2) }; say MY::<&foo>:exists; say (try ::('&foo')(1)) // "died {$!.^name}";
+=== require-file-path-form
+require "lib2/Foo.rakumod"; say MY::<&foo>:exists; say ::('Foo::Klass').hi; CATCH { default { say "died {.^name}" } }
+=== require-file-path-with-import-list
+require "lib2/Foo.rakumod" <&foo>; say foo(3); CATCH { default { say "died {.^name}" } }
+=== require-indirect-name
+my $n = 'Foo'; require ::($n); say MY::<&foo>:exists; say ::("{$n}::Klass").hi; require ::($n) <&foo>; say foo(4);
+=== need-imports-nothing-import-then-brings-in
+need Foo; say MY::<&foo>:exists; say Foo::Klass.hi; import Foo; say foo(5); say KONST;
+=== need-then-import-with-tag
+need Foo; import Foo :extra; say tagged(); say MY::<&foo>:exists;
+=== use-with-tags
+use Foo :extra; say tagged(); say MY::<&foo>:exists; say MY::<Klass>:exists;
+=== use-all-and-empty-list
+use Foo :ALL; say tagged(), foo(1), KONST; { use Foo (); say MY::<&nope>:exists }
+=== the-issue-shape-via-nested-module
+use Foo::Bar; say foo(6); say MY::<Klass>:exists;
+=== unit-class-module
+require UnitClass; say MY::<&helper>:exists; say ::('UnitClass').hi; { use UnitClass; say helper(), UnitClass.hi }
+=== module-with-sub-export
+require WithExportSub; say MY::<&from-export-sub>:exists, MY::<&plain>:exists;
+=== package-less-module
+require NoPkg; say MY::<&nopkg>:exists; say $GLOBAL::NP // 'undef'; { use NoPkg; say nopkg() }
+=== missing-module
+require Nope::Missing; say 'alive'; CATCH { default { say "died {.^name}" } }
+=== missing-module-try
+say (try { require Nope::Missing; 'loaded' }) // "died {$!.^name}"; say (try { require ::('Nope::Missing2'); 'loaded' }) // "died {$!.^name}";
+=== conditional-require-idiom
+my $have = (try require Foo) !=== Nil; say $have; if $have { say ::('Foo::Klass').hi }; my $no = (try require Nope::X) !=== Nil; say $no;
+=== require-then-own-sub-same-name
+require Foo; sub foo($d) { "mine($d)" }; say foo(7);
+=== use-then-own-sub-same-name
+use Foo; sub foo($d) { "mine($d)" }; say foo(7); CATCH { default { say "died {.^name}" } }
+=== require-import-list-then-own-sub-same-name
+require Foo <&foo>; sub foo($d) { "mine($d)" }; say foo(7); CATCH { default { say "died {.^name}" } }
+=== static-class-short-name-after-bare-require
+require Foo; say Klass.hi;
+=== dynamic-short-names-after-bare-require
+require Foo; for <Klass Colour red KONST Inner &foo $lex> -> $n { say $n, ' ', (try { ::($n); 'visible' }) // "died {$!.^name}" }
+=== type-constraint-by-short-name
+require Foo; say (try { my $x = ::('Foo::Klass').new; $x ~~ ::('Klass') }) // "died {$!.^name}";
+=== class-declared-with-same-short-name-after-require
+require Foo; class Klass { method hi { 'mine' } }; say Klass.hi; say ::('Foo::Klass').hi;
+=== enum-value-own-after-require
+require Foo; enum Mine <red blue>; say red.^name;
+=== need-short-class-name
+need Foo; say (try { ::('Klass'); 'visible' }) // "died {$!.^name}"; say Foo::Klass.hi;
+=== require-nonexistent-file-path
+require "nope/Missing.rakumod"; say 'alive'; CATCH { default { say "died {.^name}" } }
+=== require-existing-file-path
+require "../lib2/Foo.rakumod"; say MY::<&foo>:exists; say ::('Foo::Klass').hi; CATCH { default { say "died {.^name}" } }
+=== require-existing-file-path-with-list
+require "../lib2/Foo.rakumod" <&foo>; say foo(3); CATCH { default { say "died {.^name}" } }

@@ -1,0 +1,90 @@
+### baseline method
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = $o.m; say stable($a);
+### baseline sub
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = f(); say stable($a);
+### parenthesised
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = ($o.m); say stable($a);
+### ternary
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = True ?? $o.m !! 0; say stable($a);
+### do block
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = do { $o.m }; say stable($a);
+### defined-or
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = $o.m // 0; say stable($a);
+### or
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = $o.m || 0; say stable($a);
+### existing var parens
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a; $a = ($o.m); say stable($a);
+### existing var ternary
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a; $a = True ?? f() !! 0; say stable($a);
+### list assign
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my ($a, $b) = $o.m, f(); say stable($a), stable($b);
+### array assign
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my @a = $o.m, f(); say stable(@a[0]), stable(@a[1]);
+### hash value
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my %h = k => $o.m; say stable(%h<k>);
+### elem store
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my @a; @a[0] = $o.m; my %h; %h<k> = f(); say stable(@a[0]), stable(%h<k>);
+### push
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my @a; @a.push($o.m); @a.append(f()); say stable(@a[0]), stable(@a[1]);
+### attribute store
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+class H { has $.x is rw; has $.y; method set($o) { $!y = $o.m; self } }; my $h = H.new.set($o); $h.x = $o.m; say stable($h.x), stable($h.y);
+### attribute default/new
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+class H { has $.x = f(); has $.z }; my $h = H.new(z => $o.m); say stable($h.x), stable($h.z);
+### state our
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+sub s { state $s = $o.m; stable($s) }; our $g = f(); say s(), stable($g);
+### constant
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my constant K = $o.m; say stable(K);
+### through wrapper sub
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+sub g { $o.m }; my $a = g(); say stable($a); sub g2 { return $o.m }; my $b = g2(); say stable($b);
+### param binding
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+sub h($v) { my $v1 = $v; my $v2 = $v; $v1 == $v2 ?? "once" !! "live" }; say h($o.m); say h(f());
+### param is copy
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+sub h($v is copy) { my $v1 = $v; my $v2 = $v; $v1 == $v2 ?? "once" !! "live" }; say h($o.m);
+### bind stays live
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a := $o.m; say stable($a);
+### copy of bound proxy var
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $p := $o.m; my $a = $p; say stable($a);
+### safe-call and indirect
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = $o.?m; say stable($a); my $b = $o."m"(); say stable($b); my $c = $o.&{ .m }; say stable($c);
+### op-assign
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = 0; $a += $o.m; say stable($a); my $b; $b //= f(); say stable($b);
+### code var call
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my &c = &f; my $a = c(); say stable($a); my $cc = &f; my $b = $cc(); say stable($b); my $d = &f(); say stable($d);
+### for topic / given
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+given $o.m { my $v1 = $_; my $v2 = $_; say $v1 == $v2 ?? "once" !! "live" }; for f() -> $t { my $v1 = $t; my $v2 = $t; say $v1 == $v2 ?? "once" !! "live" }
+### proxy attribute accessor
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+class Q { has $!r = 0; method v() is rw { my $s = self; Proxy.new(FETCH => method () { ++$n }, STORE => method ($x) { }) } }; my $q = Q.new; my $a = $q.v; say stable($a); my $b = $q.v + 0; say stable($b);
+### return value stored then compared
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $a = $o.m; my $b = $o.m; say $a == $b ?? "same" !! "distinct"; say $a.VAR.^name;
+### proxy from block / pointy
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new; sub stable($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" };
+my $bl = -> { $o.m }; my $a = $bl(); say stable($a); my $w = { f() }(); say stable($w);

@@ -1,0 +1,53 @@
+# edc7c865: `--exe` nested classes and six wrong compiled answers.
+# Run here on the interpreter only; the compiled tier is GENERALISE-PLAN phase 5.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== baseline-list-gist-with-own-gist
+class H { has $.y = 5; method gist { "H$!y" } }; my @h = H.new, H.new(y => 6); say @h; say @h.gist; say (a => H.new).gist;
+=== own-gist-in-other-aggregates
+class H { has $.y = 5; method gist { "H$!y" } }; my $h = H.new; say ($h,); say [$h]; say {k => $h}; say ($h, ($h, [$h])); say (1, $h); say $h => $h; say (k => [$h]); say ($h xx 2); say ($h, $h).Seq; say Map.new((k => $h)); say $h;
+=== own-str-in-aggregates
+class S { has $.y = 5; method Str { "S$!y" } }; my @s = S.new, S.new(y => 6); put @s; say "@s[]"; say ~@s; say @s.join('|'); say @s.Str; print @s, "\n"; say "{@s}"; say (k => S.new).Str; my %h = k => S.new; put %h; say "$(S.new)"; say 'x' ~ S.new;
+=== own-raku-in-aggregates
+class R { has $.y = 5; method raku { "R<$!y>" } }; my @r = R.new, R.new(y => 6); say @r.raku; say (R.new,).raku; say {k => R.new}.raku; say (k => R.new).raku; say [R.new, [R.new]].raku; say R.new.raku;
+=== own-gist-via-role-inherited-multi
+role G { method gist { 'role-gist' } }; class A does G { }; class B { method gist { 'base-gist' } }; class C is B { }; class D { multi method gist(D:D:) { 'multi-gist' } }; say (A.new, C.new, D.new); say [A.new]; say (A, C, D); my @m = D.new; say @m;
+=== note-say-sub-forms-method-say
+class H { method gist { 'HG' }; method Str { 'HS' } }; my @h = H.new, H.new; @h.say; say(@h); (H.new, 1).say; @h.put; put(@h); @h.print; print "\n"; say @h.map(*.gist); say @h».gist; say @h.gist.chars;
+=== smartmatch-topic-forms
+my $x = 5; say $x ~~ { $_ > 3 }; say $x ~~ $_ * 1 given 5; say (7 ~~ .so); say 'abc' ~~ .chars == 3; say 'abc' ~~ (.chars == 3); say 'abc' ~~ .starts-with('a'); say 'abc' !~~ .starts-with('z'); given 3 { say 9 ~~ $_ * 3; say 9 ~~ $_ + 6 }; say 'ab' ~~ * eq 'ab'; say 4 ~~ * > 3;
+=== smartmatch-topic-with-regex-ish-and-assignment
+my $y; 'abc' ~~ ($y = $_); say $y; say ('hello' ~~ m/ll/).Str; say 'hello' ~~ S/l/L/; say ('hello' ~~ .uc); say ('hello' ~~ .uc eq 'HELLO'); $_ = 'outer'; say 'inner' ~~ $_ eq 'inner'; say 'inner' ~~ ($_ eq 'inner'); say $_;
+=== when-given-with-topic-reading-expressions
+for 1, 12, 'abc' { when $_ ~~ Int && $_ > 10 { say "big $_" }; when .chars == 3 { say "three $_" }; when * < 5 { say "small $_" }; default { say "other $_" } }; given 5 { when $_ * 2 == 10 { say 'ten' } }; say do given 'q' { when .uc eq 'Q' { 'Q!' } };
+=== lazy-index-forms
+my @a = 1, 2, 3; say @a[lazy ^5].elems; say @a[^5].elems; say @a[0..*].elems; say @a[1..Inf].elems; say @a[(^10).lazy].elems; say @a[lazy 0, 1, 9].elems; say (1, 2, 3)[lazy ^10].elems; say 'abc'.comb[lazy ^10].elems; say @a[lazy 1..*].elems; say @a[lazy ^2].elems; say (1, 2, 3).Seq[lazy ^10].elems; say @a[0, 1 ... *].elems; say @a[2..^Inf].raku; say @a[lazy ^5].raku;
+=== whatever-forms
+say 5 ~~ *; say (5 ~~ *).^name; my &c = *.&{ $_ + 1 }; say c(4); sub inc($v) { $v + 1 }; my &d = *.&inc; say d(4); my &e = *.&uc; say e('a'); say (1, 2, 3).map(*.&{ $_ * 2 }); say (* ~~ 5).^name; say ((* ~~ 5)(5)); my &f = * ~~ Int; say f(3), f('s'); say (1, 'a', 2).grep(* ~~ Int); say Int ~~ *;
+=== computed-method-names
+class P { method !priv { 'priv' }; method pub { 'pub' }; method t($n) { (try self."!$n"()) // "died {$!.^name}" }; method u($n) { self."$n"() }; method v($n) { self!"$n"() }; method w { my $m = 'pub'; self.$m() }; method x { my &m = method { 'anon' }; self.&m() } }; my $p = P.new; say $p.t('priv'); say $p.u('pub'); say (try $p.v('priv')) // "died {$!.^name}"; say $p.w; say $p.x; say (try $p."!priv"()) // "died {$!.^name}";
+=== attribute-type-aliases
+grammar Gr { token TOP { \d+ } }; class K { has Cursor $.c; has Match $.m; has Grammar $.g; has Capture $.cap; has Callable $.cb; has Positional $.p; has Associative $.as; has Numeric $.n; has Stringy $.st; has Real $.r; has Cool $.cool; has Iterable $.it; has Code $.code; has Regex $.rx; has Dateish $.dt }; my $m = Gr.parse('12'); my $k = K.new(c => $m, m => $m, g => $m, cap => \(1), cb => { 1 }, p => [1], as => {a=>1}, n => 1.5, st => 's', r => 2, cool => 3, it => (1,2), code => sub { }, rx => /a/, dt => Date.new(2020,1,1)); say $k.c.Str, $k.m.Str, $k.g.^name, $k.cap.^name, $k.p.^name, $k.as.^name, $k.n, $k.st, $k.r, $k.cool, $k.it.^name, $k.code.^name, $k.rx.^name, $k.dt.^name; say (try K.new(c => 5)) // "died {$!.^name}"; say (try K.new(n => 'x')) // "died {$!.^name}";
+=== class-in-sub-method-block-if-loop
+sub s($n) { my class A { has $.n; method d { $!n * 2 } }; A.new(:$n).d }; class Outer { method m { my class In { method v { 7 } }; In.v } }; say s(2), Outer.m; if True { class InIf { method v { 'if' } }; say InIf.v }; for ^2 { class InFor { method v { 'for' } }; say InFor.v }; { class InBlock { method v { 'blk' } }; say InBlock.v }
+=== role-enum-subset-grammar-in-a-routine
+sub s { my role R { method r { 'role' } }; my class A does R { }; my enum E <ea eb>; my subset Sm of Int where * < 5; grammar Gg { token TOP { \w+ } }; (A.r, eb.Int, 3 ~~ Sm, 7 ~~ Sm, Gg.parse('ab').Str).join(' ') }; say s();
+=== class-closing-over-routine-variable
+sub mk($k) { my class A { method v { $k } }; A.v }; say mk(1), mk(2); sub mk2($k) { my $loc = $k * 10; class B { method v { $loc } }; B.v }; say mk2(1), mk2(2);
+=== class-as-value-of-its-block-anonymous-class
+my $c = do { class V { method v { 'val' } } }; say $c.v; my $anon = class { method v { 'anon' } }; say $anon.v; sub f { class Last { method v { 'last' } } }; say f().v; say (class Inline { method v { 'inl' } }).v;
+=== same-name-in-two-scopes
+{ my class Dup { method v { 1 } }; say Dup.v }; { my class Dup { method v { 2 } }; say Dup.v }; sub a { my class Dup { method v { 3 } }; Dup.v }; say a();
+=== class-with-body-statements-and-attribute-defaults-from-o
+my $top = 5; sub s { class WithBody { my $count = 0; has $.d = $top + 1; method inc { ++$count }; say 'body ran' }; WithBody.new.d + WithBody.inc + WithBody.inc }; say s();
+=== inheritance-across-scopes-and-method-resolution
+class Base { method who { 'base' }; method hello { 'hi ' ~ self.who } }; sub s { my class Derived is Base { method who { 'derived' } }; Derived.new.hello }; say s(); sub t { my class D2 is Base { method hello { callsame() ~ '!' } }; D2.hello }; say t();
+=== own-gist-str-of-nested-class-in-aggregates
+sub s { my class N { has $.v; method gist { "N{$!v}" }; method Str { "S{$!v}" } }; my @n = N.new(v => 1), N.new(v => 2); (@n.gist, @n.Str, (a => @n[0]).gist, {k => @n[1]}.gist, "@n[]").join(' | ') }; say s();
+=== pair-and-hash-str-with-own-str-minimal
+class S { method Str { 'own' } }; say (k => S.new).Str; my %h = k => S.new; say %h.Str; say ~(k => S.new); say "{(k => S.new)}"; say (1, S.new).Str; say [S.new].Str; say (k => S.new).gist.chars > 0;
+=== chained-smartmatch-topic-minimal
+say ('abc' ~~ .chars == 3); say ('abc' ~~ .uc eq 'ABC'); $_ = 'zz'; say ('abc' ~~ .chars == 2);
+=== sequence-index-minimal
+my @a = 1, 2, 3; say @a[0, 1 ... *].elems; say @a[0, 2 ... *].raku; say @a[1 ... *].elems; say @a[0 ... 10].elems; say @a[(0, 1 ... *)].elems; say (1, 2, 3)[0, 1 ... *].elems; say @a[0 ... *].raku; say @a[2, 1 ... 0].raku;
+=== indirect-method-by-str-variable-minimal
+class P { method pub { 'pub' }; method w { my $m = 'pub'; self.$m() } }; say (try P.w) // "died {$!.^name}"; my $n = 'pub'; say (try P.$n()) // "died {$!.^name}"; my &c = P.^lookup('pub'); say P.&c(); my $meth = P.^lookup('pub'); say P.$meth();

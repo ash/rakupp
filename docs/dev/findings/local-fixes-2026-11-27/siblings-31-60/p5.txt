@@ -1,0 +1,54 @@
+=== start-last-cause
+my $p = start { last; 5 }; try await $p; say $p.cause.^name.subst(/'+{' .* $/, '');
+=== ra-typed-var
+my RakuAST::Node $x; say $x.^name;
+=== ra-sig
+sub f(RakuAST::Node $n) { $n.^name }; say f(RakuAST::IntLiteral.new(1));
+=== ra-inherit
+class Mine is RakuAST::Node { }; say Mine.^mro.map(*.^name).head(2);
+=== ra-smartmatch
+say RakuAST::IntLiteral.new(1) ~~ RakuAST::Node; say RakuAST::IntLiteral ~~ RakuAST::Literal;
+=== ra-v6c
+use v6.c; say RakuAST::IntLiteral.new(42).EVAL;
+=== ra-v6d
+use v6.d; say RakuAST::IntLiteral.new(42).EVAL;
+=== ra-nosuch
+try { EVAL 'RakuAST::NoSuchThing.new' }; say $!.^name.subst(/'+{' .* $/, '');
+=== ra-symbolic-nosuch
+my $t = ::("RakuAST::NoSuchThing"); say $t.^name;
+=== ra-pkg-who
+say RakuAST::<Node>.^name;
+=== ra-bare
+say RakuAST.^name; say RakuAST.HOW.^name;
+=== ra-smiley
+my RakuAST::Node:D $x = RakuAST::IntLiteral.new(1); say $x.^name;
+=== ra-in-eval
+say EVAL 'RakuAST::StrLiteral.new("a").EVAL';
+=== ra-quasi-AST
+say "42".AST.^name; say Q|say 1|.AST.EVAL;
+=== ra-pragma-still
+use experimental :rakuast; say RakuAST::IntLiteral.new(5).EVAL;
+=== ra-user-class
+class RakuAST::Mine { method hi { "hi" } }; say RakuAST::Mine.hi; say RakuAST::Node.^name;
+=== ra-user-shadow
+class RakuAST::IntLiteral { method hi { "mine" } }; say RakuAST::IntLiteral.hi;
+=== ra-subset
+subset Lit of RakuAST::Literal; say RakuAST::IntLiteral.new(1) ~~ Lit;
+=== ra-multi
+multi f(RakuAST::IntLiteral $) { "int" }; multi f(RakuAST::StrLiteral $) { "str" }; say f(RakuAST::StrLiteral.new("x"));
+=== ra-does-role
+say RakuAST::Sub ~~ RakuAST::Routine; say RakuAST::Sub.^mro.elems > 2;
+=== ra-can
+say RakuAST::Node.^can("DEPARSE").so; say RakuAST::IntLiteral.^methods.elems > 0;
+=== ra-our-scope
+my $c = RakuAST::; say $c.^name; say RakuAST::.keys.elems > 10;
+=== ra-other-experimental-macros
+try EVAL 'macro m() { quasi { 1 } }; say m()'; say $!.^name.subst(/'+{' .* $/, '');
+=== ra-experimental-cached
+try EVAL 'sub f($x) is cached { $x }; say f(1)'; say $!.^name.subst(/'+{' .* $/, '');
+=== ra-experimental-pack
+try EVAL 'say pack("A", "a").^name'; say $!.^name.subst(/'+{' .* $/, '');
+=== ra-experimental-will-complain
+try EVAL 'my Int $x will complain { "no" } = 1; say $x'; say $!.^name.subst(/'+{' .* $/, '');
+=== ra-experimental-monkey
+try EVAL 'augment class Int { method zz { 1 } }; say 1.zz'; say $!.^name.subst(/'+{' .* $/, '');

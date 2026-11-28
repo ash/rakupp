@@ -1,0 +1,40 @@
+### interp checks
+package Foo { our $S = 's' }; say "[$Foo::S]";
+### interp arr
+package Foo { our @BAR = 1,2; }; say "[@Foo::BAR[]] [@Foo::BAR[0]]";
+### interp hash
+package Foo { our %H = a => 1; }; say "[%Foo::H{}] [%Foo::H<a>]";
+### methods on undefined
+my $x; say $x.list.raku; say $x.List.raku; say $x.Array.raku; say $x.flat.raku; say $x.Slip.raku; say $x.Seq.raku; say $x.cache.raku;
+### slip prefix
+my $x; my @a = |$x; say @a.raku; say (|$x).elems;
+### hash ctx
+my $x; say (%$x).raku; say $x.hash.raku; say $x.Hash.raku; CATCH { default { say .^name } }
+### typed undefined
+my Int $x; say (@$x).raku; say $x.list.raku; say @(Int).raku; say @(Str).elems;
+### Nil and Failure
+say @(Nil).raku; say Nil.list.raku; say (|Nil).elems;
+### iteration methods
+my $x; say $x.map({ 1 }).raku; say $x.grep({ True }).raku; say $x.sort.raku; say $x.reverse.raku; say $x.elems; say $x.values.raku; say $x.keys.raku; say $x.kv.raku; say $x.pairs.raku;
+### decont and index
+my $x; say $x<>.raku; say $x[0].raku; say $x[*].raku; say $x[].raku;
+### hash miss ctx
+my %h; say @(%h<k>).raku; say @%h<k>.raku; say %h<k>.list.raku; my @a; say @(@a[3]).raku; say @a[3].list.raku;
+### hyper and reduce
+my $x; say (@$x».defined).raku; say ([+] @$x.map({1})); say @$x.elems; say (@$x).join('|').raku;
+### attribute undefined
+class C { has $.a; method m { @$!a.elems }; method n { @($.a).elems }; method o { $!a.list.elems } }; say C.new.m, C.new.n, C.new.o;
+### sub return undefined
+sub f { Any }; say @(f()).raku; say f().list.raku; my @a = @(f()); say @a.raku; sub g(*@s) { @s.elems }; say g(@(f()));
+### state/our vars
+our $o; say @$o.raku; sub s { state $s; @$s.elems }; say s();
+### at-sign coercer forms
+my $x; say @($x).raku; say @$x.raku; say $x.@.raku; CATCH { default { say .^name } }
+### dollar-var holding type objects
+for Any, Mu, Int, Nil, Empty, Failure.new -> $v { say (try @$v.elems) // 'died' }
+### list of type object
+say Any.list.raku; say Int.list.raku; say Mu.list.raku; CATCH { default { say .^name } }
+### for over undefined directly
+my $x; my $n = 0; for $x.list { $n++ }; for @$x { $n++ }; for $x<> { $n++ }; for |$x { $n++ }; say $n;
+### hash ctx for loop
+my $x; my $n = 0; for %$x { $n++ }; for $x.pairs { $n++ }; for $x.kv { $n++ }; say $n;

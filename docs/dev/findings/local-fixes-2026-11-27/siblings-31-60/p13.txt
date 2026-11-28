@@ -1,0 +1,12 @@
+=== g-small
+my $fh = "crlf9.txt".IO.open; my $n = 0; $n++ while $fh.getc.defined; say $n; say "crlf9.txt".IO.slurp.chars;
+=== g-big-ascii
+my $fh = "crlf-ascii-big.txt".IO.open; my $n = 0; $n++ while $fh.getc.defined; say $n; say "crlf-ascii-big.txt".IO.slurp.chars;
+=== g-big-ascii-tell
+my $fh = "crlf-ascii-big.txt".IO.open; $fh.getc for ^300000; say $fh.tell; my $c = $fh.getc; say $c.ords; say $fh.tell;
+=== g-big-readchars-tell
+my $fh = "crlf-ascii-big.txt".IO.open; my $s = $fh.readchars(300000); say $s.chars, " ", $fh.tell; say $fh.readchars(10).ords;
+=== g-big-get-readchars-get-tell
+my $fh = "crlf-ascii-big.txt".IO.open; $fh.get for ^15000; say $fh.tell; my $a = $fh.readchars(100000); say $a.chars, " ", $fh.tell; my $x = $fh.get; say $x, " ", $fh.tell;
+=== g-mid-getc-lines
+my $fh = "crlf-ascii-big.txt".IO.open; $fh.getc for ^1000; say $fh.lines.elems;

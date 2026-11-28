@@ -1,0 +1,40 @@
+### baseline my
+class Foo_t { has $.v = 1 }; my Foo_t $x; say $x.^name; my Foo_t $y .= new; say $y.v; say (try { $x = 5; 'stored' }) // $!.^name;
+### has
+class Foo_t { has $.v = 1 }; class C { has Foo_t $.a; has Foo_t $.b is rw; has Foo_t @.l; has Foo_t %.h }; my $c = C.new; say $c.a.^name; say (try { $c.b = 5; 'stored' }) // $!.^name; say (try { C.new(a => 5); 'built' }) // $!.^name; say $c.l.^name, ' ', $c.h.^name;
+### our and state
+class Foo_t { }; our Foo_t $o; say $o.^name; say (try { $o = 5; 'stored' }) // $!.^name; sub s { state Foo_t $s; $s.^name }; say s();
+### sub param and return
+class Foo_t { }; sub f(Foo_t $p) { 'ok' }; say (try f(5)) // $!.^name; say f(Foo_t.new); sub r(--> Foo_t) { 5 }; say (try { r(); 'returned' }) // $!.^name; say &f.signature.params[0].type.^name; say &r.returns.^name;
+### array and hash
+class Foo_t { }; my Foo_t @a; say @a.^name; say (try { @a.push(5); 'pushed' }) // $!.^name; say (try { @a[0] = 5; 'stored' }) // $!.^name; my Foo_t %h; say %h.^name; say (try { %h<k> = 5; 'stored' }) // $!.^name; say @a[3].^name, %h<z>.^name;
+### list declaration
+class Foo_t { }; my Foo_t ($a, $b); say $a.^name, $b.^name; say (try { $a = 5; 'stored' }) // $!.^name; my (Foo_t $c, Int $d); say $c.^name; say (try { $c = 5; 'stored' }) // $!.^name;
+### smiley and coercion
+class Foo_t { method COERCE($v) { Foo_t.new } }; my Foo_t:D $x = Foo_t.new; say (try { $x = Foo_t; 'stored' }) // $!.^name; my Foo_t:U $u; say (try { $u = Foo_t.new; 'stored' }) // $!.^name; my Foo_t() $c = 5; say $c.^name;
+### of / key type / parametric
+class Foo_t { }; my @a of Foo_t; say @a.^name; my %k{Foo_t}; say %k.^name; my Array[Foo_t] $p; say $p.^name; my $s of Foo_t; say $s.^name; say (try { $s = 5; 'stored' }) // $!.^name;
+### lowercase role / enum / subset
+role r_t { }; enum e_t <aa bb>; subset s_t of Int where * > 3; my r_t $r; my e_t $e; my s_t $s; say $r.^name, ' ', $e.^name, ' ', $s.^name; say (try { $r = 5; 'stored' }) // $!.^name; say (try { $e = 5; 'stored' }) // $!.^name; say (try { $s = 1; 'stored' }) // $!.^name; $e = bb; say $e;
+### qualified lowercase
+module m { class Foo_t is export { } }; my m::Foo_t $x; say $x.^name; say (try { $x = 5; 'stored' }) // $!.^name; class foo { class Bar_t { } }; my foo::Bar_t $y; say $y.^name;
+### shadowing NativeCall-ish names
+class long { }; class size_t { }; class bool { }; class void { }; class ulong { }; my long $a; my size_t $b; my bool $c; my void $d; my ulong $e; say $a.^name, ' ', $b.^name, ' ', $c.^name, ' ', $d.^name, ' ', $e.^name; say (try { $a = 5; 'stored' }) // $!.^name;
+### names with native prefixes
+class int_t { }; class num_x { }; class strbuf { }; class intx { }; class uint128 { }; my int_t $a; my num_x $b; my strbuf $c; my intx $d; my uint128 $e; say $a.^name, ' ', $b.^name, ' ', $c.^name, ' ', $d.^name, ' ', $e.^name; say (try { $a = 5; 'stored' }) // $!.^name;
+### constant and sigilless
+class Foo_t { }; my Foo_t \s = Foo_t.new; say s.^name; my Foo_t constant K = Foo_t.new; say K.^name; say (try { my Foo_t \t = 5; 'bound' }) // $!.^name;
+### is default and Nil
+class Foo_t { }; my Foo_t $x is default(Foo_t.new) ; say $x.defined; $x = Nil; say $x.defined; my Foo_t $y = Foo_t.new; $y = Nil; say $y.^name, $y.defined;
+### bind and typed binding
+class Foo_t { }; my Foo_t $x; say (try { $x := 5; 'bound' }) // $!.^name; my Foo_t @a; say (try { @a[0] := 5; 'bound' }) // $!.^name;
+### method param and multi
+class Foo_t { }; class C { method m(Foo_t $p) { 'ok' }; multi method n(Foo_t $p) { 'foo' }; multi method n(Int $p) { 'int' } }; say (try C.m(5)) // $!.^name; say C.n(5), C.n(Foo_t.new); multi sub g(Foo_t $p) { 'foo' }; multi sub g($p) { 'any' }; say g(5), g(Foo_t);
+### pointy block / for / given signature
+class Foo_t { }; my &b = -> Foo_t $p { 'ok' }; say (try b(5)) // $!.^name; say (try { for 5 -> Foo_t $p { }; 'looped' }) // $!.^name; say b(Foo_t.new);
+### destructuring / subsignature / where
+class Foo_t { has $.v = 1 }; sub f(Foo_t $p (:$v)) { $v }; say f(Foo_t.new); sub g(Foo_t @l) { @l.elems }; my Foo_t @t = Foo_t.new; say g(@t); say (try g([Foo_t.new])) // $!.^name;
+### lowercase grammar and native-typed attr
+grammar G_t { token TOP { \d+ } }; my G_t $g; say $g.^name; class Cc { has G_t $.g }; say Cc.new.g.^name; my Cc $c; say $c.^name;
+### single letter and dashed
+class x { }; class a-b { }; class it's { }; my x $x; my a-b $y; my it's $z; say $x.^name, ' ', $y.^name, ' ', $z.^name; say (try { $x = 5; 'stored' }) // $!.^name;

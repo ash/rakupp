@@ -1,0 +1,36 @@
+=== h1
+say 1 »~~» *.so;
+=== h2
+say [~~] 1, *.so;
+=== h3
+say infix:<~~>(1, *.so);
+=== h4
+say (1, 0) Z~~ (*.so, *.not);
+=== h5
+say (1, 2, 3) «~~» (* > 1);
+=== h6
+my &m = * > 1; say (1, 2, 3) »~~» &m;
+=== h7
+say (1, 2, 3) »~~» { $_ > 1 };
+=== h8
+say (1, 2, 3) »!~~» -> $x { $x > 1 };
+=== h9
+say (1, 2, 3) >>~~>> *.so;
+=== h10
+say (1, 2, 3) »+» *;
+=== h11
+say ((1, 2, 3) »*» *)(2);
+=== h12
+say (1, 2) X~~ (*.so, *.not);
+=== h13
+my @m = *.so, *.not; say (1, 0) »~~« @m;
+=== enc-ws
+try "x".encode(" "); say $!.^name; try "x".encode("utf8 "); say $!.^name;
+=== dec-cp1252
+try { say Buf.new(97).decode("cp1252") }; say $!.^name; try { say Buf.new(97).decode("US-ASCII") }; say $!.^name; try { say Buf.new(97,0,0,0).decode("utf-32") }; say $!.^name; try { say Buf.new(97).decode("") }; say $!.^name;
+=== ra-stash-pragma
+use experimental :rakuast; say RakuAST::<Node>.^name;
+=== zero-arity-blocks
+say 1 ~~ -> { True }; 
+=== when-block
+given 5 { when { $_ > 3 } { say "big" } }; given 5 { when * > 3 { say "big2" } }; given 5 { when &is-prime { say "prime" } }

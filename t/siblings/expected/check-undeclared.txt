@@ -1,0 +1,74 @@
+=== c01
+[exit 1 X::Undeclared::Symbols]
+=== c02
+[exit 1 X::Undeclared::Symbols]
+=== c03
+[exit 1 X::Undeclared::Symbols]
+=== c04
+[exit 1 X::Undeclared::Symbols]
+=== c05
+[exit 1 X::Undeclared::Symbols]
+=== c06
+[exit 1 X::Undeclared::Symbols]
+=== c07
+[exit 1 X::Undeclared::Symbols]
+=== c08
+[exit 1 X::Undeclared::Symbols]
+=== c09
+[exit 1 X::Undeclared::Symbols]
+=== c10
+[exit 1 X::Undeclared::Symbols]
+=== c11
+[exit 1 X::Undeclared::Symbols]
+=== c12
+[exit 1 X::Undeclared::Symbols]
+=== c13
+[exit 1 ?]
+=== c14
+| Syntax OK
+[exit 0]
+=== c15
+[exit 1 X::Syntax::Confused]
+=== c16
+[exit 1 X::Undeclared::Symbols]
+=== c17
+[exit 1 X::Undeclared::Symbols]
+=== c18
+[exit 1 X::Undeclared::Symbols]
+=== c19
+[exit 1 X::Undeclared::Symbols]
+=== c20
+[exit 1 ?]
+=== c21
+| Syntax OK
+[exit 0]
+=== c22
+[exit 1 X::Undeclared::Symbols]
+=== c23
+[exit 1 X::Undeclared::Symbols]
+=== c24
+[exit 1 X::Undeclared::Symbols]
+=== c25
+[exit 1 X::Undeclared::Symbols]
+=== c26
+[exit 1 X::Undeclared]
+=== c27
+[exit 1 X::Undeclared]
+=== c28
+[exit 1 X::Undeclared::Symbols]
+=== c29
+| Syntax OK
+[exit 0]
+=== c30
+| Syntax OK
+[exit 0]
+=== c31
+[exit 1 X::Undeclared::Symbols]
+=== c32
+[exit 1 X::Undeclared::Symbols]
+=== c33
+[exit 1 X::Undeclared::Symbols]
+=== c34
+[exit 1 X::Undeclared::Symbols]
+=== c35
+[exit 1 X::Undeclared::Symbols]

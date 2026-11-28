@@ -1,0 +1,64 @@
+### param double angle
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; my $z = 'zed'; sub a(:$v is option<<a b>>) { };
+### param french
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub b(:$v is option«c d») { };
+### param padded angle
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub c(:$v is option< sp >) { };
+### positional param
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub a($x is option<1>) { };
+### slurpy param
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub a(*@r is option<2>, *%n is option<3>) { };
+### capture param
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub b(|c is option<4>) { };
+### typed default param
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub c(Int $y is option<5> = 3) { };
+### two traits
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub c(:$z is option<6> is copy) { };
+### pointy block param
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; my &blk = -> $q is option<7> { };
+### method param
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; class K { method m($s: $t is option<8>) { } };
+### routine angle
+multi trait_mod:<is>(Routine $r, :$tagged!) { say "R ", $r.name, " ", $tagged.raku }; sub a() is tagged<x> { };
+### routine angle list
+multi trait_mod:<is>(Routine $r, :$tagged!) { say "R ", $r.name, " ", $tagged.raku }; sub b() is tagged<x y> { };
+### routine paren
+multi trait_mod:<is>(Routine $r, :$tagged!) { say "R ", $r.name, " ", $tagged.raku }; sub c() is tagged('p') { };
+### routine bracket
+multi trait_mod:<is>(Routine $r, :$tagged!) { say "R ", $r.name, " ", $tagged.raku }; sub d() is tagged['q'] { };
+### routine brace
+multi trait_mod:<is>(Routine $r, :$tagged!) { say "R ", $r.name, " ", $tagged.raku }; sub e() is tagged{ 1 } { };
+### routine =s
+multi trait_mod:<is>(Routine $r, :$tagged!) { say "R ", $r.name, " ", $tagged.raku }; sub f() is tagged<=s> { };
+### routine bang
+multi trait_mod:<is>(Routine $r, :$tagged!) { say "R ", $r.name, " ", $tagged.raku }; sub g() is tagged<!> { };
+### method angle
+multi trait_mod:<is>(Routine $r, :$tagged!) { say "R ", $r.name, " ", $tagged.raku }; class K { method m() is tagged<mm> { } };
+### anon sub angle
+multi trait_mod:<is>(Routine $r, :$tagged!) { say "R ", $r.name, " ", $tagged.raku }; my &an = sub () is tagged<anon> { };
+### var angle
+multi trait_mod:<is>(Variable $v, :$marked!) { say "V ", $v.name, " ", $marked.raku }; my $a is marked<x>;
+### var angle list init
+multi trait_mod:<is>(Variable $v, :$marked!) { say "V ", $v.name, " ", $marked.raku }; my $b is marked<x y> = 1;
+### var paren
+multi trait_mod:<is>(Variable $v, :$marked!) { say "V ", $v.name, " ", $marked.raku }; my @c is marked('p');
+### var bracket
+multi trait_mod:<is>(Variable $v, :$marked!) { say "V ", $v.name, " ", $marked.raku }; my %d is marked['q'];
+### var bang
+multi trait_mod:<is>(Variable $v, :$marked!) { say "V ", $v.name, " ", $marked.raku }; my $e is marked<!>;
+### var =s
+multi trait_mod:<is>(Variable $v, :$marked!) { say "V ", $v.name, " ", $marked.raku }; my $f is marked<=s>;
+### our var
+multi trait_mod:<is>(Variable $v, :$marked!) { say "V ", $v.name, " ", $marked.raku }; our $g is marked<o>;
+### state var
+multi trait_mod:<is>(Variable $v, :$marked!) { say "V ", $v.name, " ", $marked.raku }; state $h is marked<st>;
+### param == and =
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub a(:$v is option<==>) { }; sub b(:$v is option<=>) { };
+### param plus pipe
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub d(:$v is option<+>) { }; sub e(:$v is option<a|b>) { };
+### param =i@
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub f(:$v is option<=i@>) { };
+### param default after
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub a(:$v is option<a> = 5) { $v }; say a();
+### param alias
+multi trait_mod:<is>(Parameter $p, :$option!) { say "P ", $p.name, " ", $option.raku }; sub d(:v(:$verbose) is option<d>) { $verbose }; say d(:v);

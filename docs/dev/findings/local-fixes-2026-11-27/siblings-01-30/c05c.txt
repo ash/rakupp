@@ -1,0 +1,8 @@
+### FALLBACK instance
+class C { method FALLBACK($n, |c) { "fb:$n" } }; say C.new.foo; for <basename add parent open dirname volume e slurp lines IO> -> $m { say $m, ' ', (try C.new."$m"()) // "died {$!.^name}" }
+### FALLBACK type object
+class C { method FALLBACK($n, |c) { "fb:$n" } }; say C.foo; for <basename add parent open dirname contents dir e lines> -> $m { say $m, ' ', (try C."$m"()) // "died {$!.^name}" }
+### role-provided and inherited own methods
+role R { method parent { 'role' } }; class C does R { }; class B { method add($x) { "base$x" } }; class D is B { }; say C.new.parent, C.parent, D.new.add(1), D.add(2); class E { method basename { 'e' } }; say (E.new but role { }).basename; my $o = E.new but role { method dirname { 'mixed' } }; say $o.dirname;
+### CALL-ME / handles * / delegation
+class W { has $.p handles * = 'a/b'.IO }; say (try W.new.basename) // "died {$!.^name}"; say (try W.new.add('c').^name) // "died {$!.^name}"; class V { has IO::Path $.p handles IO::Path = 'a/b'.IO }; say (try V.new.dirname) // "died {$!.^name}";

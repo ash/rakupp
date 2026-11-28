@@ -171,6 +171,22 @@ because every one of them checked output. To find the commit, judge older
 builds with the same shapes:
 `rakupp t/scaling/run.raku --only=SHAPE --engine=/path/to/old/rakupp -v`.
 
+### 2a. The sibling gate
+
+```bash
+rakupp t/siblings/run.raku
+```
+
+Every probe in `t/siblings/families/` against Rakudo's committed answer: a
+behaviour that was fixed once, and its neighbours. It fails on a divergence
+that `t/siblings/known.txt` does not list, and on a listed probe that now
+agrees (run it with `--prune` and commit the shorter list). The list is the
+backlog of [plans/GENERALISE-PLAN.md](plans/GENERALISE-PLAN.md).
+[FIXING.md](FIXING.md) is the rule the gate enforces.
+
+The references were produced on macOS (arm64). The gate is not in CI yet: a
+few probes print what the platform is, and no other platform has run them.
+
 ### 3. Performance — no regression
 
 ```bash

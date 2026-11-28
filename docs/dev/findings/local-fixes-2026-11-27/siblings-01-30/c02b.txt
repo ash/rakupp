@@ -1,0 +1,18 @@
+### static class short name after bare require
+require Foo; say Klass.hi;
+### dynamic short names after bare require
+require Foo; for <Klass Colour red KONST Inner &foo $lex> -> $n { say $n, ' ', (try { ::($n); 'visible' }) // "died {$!.^name}" }
+### type constraint by short name
+require Foo; say (try { my $x = ::('Foo::Klass').new; $x ~~ ::('Klass') }) // "died {$!.^name}";
+### class declared with same short name after require
+require Foo; class Klass { method hi { 'mine' } }; say Klass.hi; say ::('Foo::Klass').hi;
+### enum value own after require
+require Foo; enum Mine <red blue>; say red.^name;
+### need + short class name
+need Foo; say (try { ::('Klass'); 'visible' }) // "died {$!.^name}"; say Foo::Klass.hi;
+### require nonexistent file path
+require "nope/Missing.rakumod"; say 'alive'; CATCH { default { say "died {.^name}" } }
+### require existing file path
+require "../lib2/Foo.rakumod"; say MY::<&foo>:exists; say ::('Foo::Klass').hi; CATCH { default { say "died {.^name}" } }
+### require existing file path with list
+require "../lib2/Foo.rakumod" <&foo>; say foo(3); CATCH { default { say "died {.^name}" } }

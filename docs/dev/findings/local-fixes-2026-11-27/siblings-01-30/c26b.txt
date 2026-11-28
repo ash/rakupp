@@ -1,0 +1,4 @@
+### literal multi-arg
+say List(1, 2).raku; say Array(1, 2).raku; say Set(1, 2).raku; say Str(1, 2).raku; say Int(1, 2).raku; say Hash(1, 2).raku; say Version(1,2).raku; say Any(1,2).raku;
+### DateTime Uni Rational
+say DateTime(5).raku; say Uni(5).raku; say Rational(5).raku; say (try Order(5)) // $!.^name;

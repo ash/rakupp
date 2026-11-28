@@ -1,0 +1,32 @@
+### baseline
+role R does Iterable { multi method Bool(R:D:) { True }; method t { ?self } }; class C does R {}; say C.t; say C.new.t;
+### other implicit coercions in a role method
+role R { multi method Str(R:D:) { 'str' }; multi method Numeric(R:D:) { 7 }; multi method gist(R:D:) { 'g' }; method s { ~self }; method n { +self }; method g { self.gist }; method i { "{self}" } }; class C does R {}; my $o = C.new; say $o.s, $o.n, $o.g, $o.i; say (try C.g) // "died {$!.^name}"; say (try C.s) // "died {$!.^name}"; say (try C.n) // "died {$!.^name}";
+### in a class method (no role)
+class C { multi method Bool(C:D:) { True }; method t { ?self }; method u { self ?? 'y' !! 'n' }; method v { so self }; method w { !self }; method x { self.Bool }; method y { if self { 'y' } else { 'n' } }; method z { self && 'and' } }; say C.t, C.u, C.v, C.w, C.x, C.y, C.z; my $o = C.new; say $o.t, $o.u, $o.v, $o.w, $o.x, $o.y, $o.z;
+### with a parent class providing the method
+class P { method t { ?self }; method d { self.defined }; method s { self.Str } }; class C is P { multi method Bool(C:D:) { True }; multi method defined(C:D:) { True }; multi method Str(C:D:) { 'cs' } }; say C.t, C.new.t; say (try C.d) // "died {$!.^name}"; say C.new.s; say (try C.s) // "died {$!.^name}";
+### user multi called from another method on wrong definedness
+class C { multi method foo(C:D:) { 'D' }; method t { self.foo }; method u { try self.foo; $!.^name } }; say C.new.t; say (try C.t) // "died {$!.^name}"; say C.u;
+### multi with no match defers to parent's same-named method
+class P { method foo { 'parent' }; method bar($x) { "pbar$x" } }; class C is P { multi method foo(C:D:) { 'child-D' }; multi method bar(Int $x) { "cint$x" }; method t { self.foo }; method u { self.bar('s') } }; say C.new.t, ' ', C.t, ' ', C.new.u, ' ', C.foo, ' ', C.bar('z'), ' ', C.new.bar(1);
+### nested method calls: inner multi no-match inside outer chain with nextsame
+class P { method outer { 'p-outer' } }; class C is P { multi method inner(Int $x) { 'int' }; method outer { my $r = (try self.inner('s')) // "nomatch"; $r ~ '/' ~ callsame() } }; say C.new.outer; say C.outer;
+### role method calling a multi that no candidate takes, with callsame chain present
+role R { multi method m(R:D: Int $x) { 'int' }; method t($v) { self.m($v) } }; class P { method t($v) { 'p' } }; class C is P does R { }; say C.new.t(1); say (try C.new.t('s')) // "died {$!.^name}"; say (try C.t(1)) // "died {$!.^name}";
+### proto method with no match in a chain
+class C { proto method p(|) {*}; multi method p(Int $x) { 'int' }; method t { self.p('s') } }; class D is C { method t { callsame() } }; say (try D.new.t) // "died {$!.^name}"; say (try C.new.t) // "died {$!.^name}";
+### multi sub with no match inside a method chain
+multi sub ms(Int $x) { 'int' }; class P { method t { 'pt' } }; class C is P { method t { (try ms('s')) // 'nomatch' } }; say C.new.t; class E is P { method t { ms('s') } }; say (try E.new.t) // "died {$!.^name}";
+### ACCEPTS / smartmatch / eq inside a method
+role R { multi method ACCEPTS(R:D: $x) { 'acc' }; method t { 5 ~~ self }; multi method Str(R:D:) { 'rs' }; method e { self eq 'rs' } }; class C does R {}; say C.new.t; say C.t; say C.new.e; say (try C.e) // "died {$!.^name}";
+### grammar/action style: method in class calls coercer on other type object
+class Other { multi method Bool(Other:D:) { True } }; class C { method t { ?Other }; method u { ?Other.new }; method v($x) { ?$x } }; say C.t, C.u, C.v(Other), C.v(Other.new), C.new.v(Other);
+### wrapped / submethod / private method frames
+class C { multi method Bool(C:D:) { True }; method !priv { ?self }; method t { self!priv }; submethod s { ?self }; method FALLBACK($n) { ?self } }; say C.t, C.s, C.zzz, C.new.t; my &w = C.^lookup('t'); say w(C);
+### nextsame inside the multi candidates themselves still works
+class P { method foo($x) { "P$x" } }; class C is P { multi method foo(Int $x) { "Ci" ~ callsame() }; multi method foo(Str $x) { "Cs" ~ nextwith($x ~ '!') }; multi method foo($x) { 'Cany' } }; say C.new.foo(1), ' ', C.new.foo('a'), ' ', C.new.foo(1.5); class D is C { method foo($x) { 'D' ~ callsame() } }; say D.new.foo(1), ' ', D.new.foo(2.5);
+### deferral chain across role + class + parent with multi in middle
+class P { method m { 'P' } }; role R { method m { 'R>' ~ callsame() } }; class C is P does R { }; class D is C { multi method m() { 'D>' ~ callsame() } }; say D.new.m; say D.m; class E is D { method m { 'E>' ~ nextsame() } }; say E.new.m;
+### samewith and redispatch
+class C { multi method f(Int $x) { $x > 0 ?? samewith($x - 1) !! 'zero' }; multi method f(Str $x) { samewith($x.chars) }; method t { self.f('abc') } }; say C.t, C.new.t, C.f(2);

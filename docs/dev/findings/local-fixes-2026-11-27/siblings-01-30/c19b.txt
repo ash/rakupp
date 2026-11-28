@@ -1,0 +1,14 @@
+### assignment check direct lower
+class foo_t { }; my foo_t $x; $x = 5; say 'stored'; CATCH { default { say .^name } }
+### assignment check in try lower
+class foo_t { }; my foo_t $x; try { $x = 5; say 'stored' }; say $!.^name;
+### assignment check in block lower
+class foo_t { }; my foo_t $x; { $x = 5; say 'stored' }; CATCH { default { say .^name } }
+### assignment check in sub lower
+class foo_t { }; my foo_t $x; sub s { $x = 5; say 'stored' }; s(); CATCH { default { say .^name } }
+### assignment check in try upper
+class Foo_t { }; my Foo_t $x; try { $x = 5; say 'stored' }; say $!.^name;
+### init check lower
+class foo_t { }; my foo_t $x = 5; say 'stored'; CATCH { default { say .^name } }
+### string assign lower
+class foo_t { }; my foo_t $x; my $v = "s"; $x = $v; say 'stored'; CATCH { default { say .^name } }

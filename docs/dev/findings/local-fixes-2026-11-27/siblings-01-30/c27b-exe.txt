@@ -1,0 +1,24 @@
+### class in sub, method, block, if, loop
+sub s($n) { my class A { has $.n; method d { $!n * 2 } }; A.new(:$n).d }; class Outer { method m { my class In { method v { 7 } }; In.v } }; say s(2), Outer.m; if True { class InIf { method v { 'if' } }; say InIf.v }; for ^2 { class InFor { method v { 'for' } }; say InFor.v }; { class InBlock { method v { 'blk' } }; say InBlock.v }
+### role / enum / subset / grammar in a routine
+sub s { my role R { method r { 'role' } }; my class A does R { }; my enum E <ea eb>; my subset Sm of Int where * < 5; grammar Gg { token TOP { \w+ } }; (A.r, eb.Int, 3 ~~ Sm, 7 ~~ Sm, Gg.parse('ab').Str).join(' ') }; say s();
+### class closing over routine variable
+sub mk($k) { my class A { method v { $k } }; A.v }; say mk(1), mk(2); sub mk2($k) { my $loc = $k * 10; class B { method v { $loc } }; B.v }; say mk2(1), mk2(2);
+### class as value of its block / anonymous class
+my $c = do { class V { method v { 'val' } } }; say $c.v; my $anon = class { method v { 'anon' } }; say $anon.v; sub f { class Last { method v { 'last' } } }; say f().v; say (class Inline { method v { 'inl' } }).v;
+### same name in two scopes
+{ my class Dup { method v { 1 } }; say Dup.v }; { my class Dup { method v { 2 } }; say Dup.v }; sub a { my class Dup { method v { 3 } }; Dup.v }; say a();
+### class with body statements and attribute defaults from outer
+my $top = 5; sub s { class WithBody { my $count = 0; has $.d = $top + 1; method inc { ++$count }; say 'body ran' }; WithBody.new.d + WithBody.inc + WithBody.inc }; say s();
+### inheritance across scopes and method resolution
+class Base { method who { 'base' }; method hello { 'hi ' ~ self.who } }; sub s { my class Derived is Base { method who { 'derived' } }; Derived.new.hello }; say s(); sub t { my class D2 is Base { method hello { callsame() ~ '!' } }; D2.hello }; say t();
+### own gist/Str of nested class in aggregates
+sub s { my class N { has $.v; method gist { "N{$!v}" }; method Str { "S{$!v}" } }; my @n = N.new(v => 1), N.new(v => 2); (@n.gist, @n.Str, (a => @n[0]).gist, {k => @n[1]}.gist, "@n[]").join(' | ') }; say s();
+### Pair and Hash Str with own Str (minimal)
+class S { method Str { 'own' } }; say (k => S.new).Str; my %h = k => S.new; say %h.Str; say ~(k => S.new); say "{(k => S.new)}"; say (1, S.new).Str; say [S.new].Str; say (k => S.new).gist.chars > 0;
+### chained smartmatch topic (minimal)
+say ('abc' ~~ .chars == 3); say ('abc' ~~ .uc eq 'ABC'); $_ = 'zz'; say ('abc' ~~ .chars == 2);
+### sequence index (minimal)
+my @a = 1, 2, 3; say @a[0, 1 ... *].elems; say @a[0, 2 ... *].raku; say @a[1 ... *].elems; say @a[0 ... 10].elems; say @a[(0, 1 ... *)].elems; say (1, 2, 3)[0, 1 ... *].elems; say @a[0 ... *].raku; say @a[2, 1 ... 0].raku;
+### indirect method by Str variable (minimal)
+class P { method pub { 'pub' }; method w { my $m = 'pub'; self.$m() } }; say (try P.w) // "died {$!.^name}"; my $n = 'pub'; say (try P.$n()) // "died {$!.^name}"; my &c = P.^lookup('pub'); say P.&c(); my $meth = P.^lookup('pub'); say P.$meth();

@@ -1,0 +1,84 @@
+=== baseline-unexported-scalar
+[exit 1 X::Undeclared]
+=== exported-scalar-ok
+| Syntax OK
+[exit 0]
+=== unexported-array
+[exit 1 X::Undeclared]
+=== unexported-hash
+[exit 1 X::Undeclared]
+=== tagged-var-without-tag
+[exit 1 X::Undeclared]
+=== tagged-var-with-tag
+| Syntax OK
+[exit 0]
+=== unexported-our-sub-call
+[exit 1 X::Undeclared::Symbols]
+=== lexical-sub-call
+[exit 1 X::Undeclared::Symbols]
+=== tagged-sub-without-tag
+[exit 1 X::Undeclared::Symbols]
+=== unexported-sub-as-ref
+[exit 1 X::Undeclared::Symbols]
+=== unexported-code-var
+[exit 1 X::Undeclared::Symbols]
+=== unexported-class
+[exit 1 ?]
+=== my-class
+[exit 1 ?]
+=== unexported-constant
+[exit 1 ?]
+=== exported-constant-ok
+| Syntax OK
+[exit 0]
+=== unexported-enum-value
+[exit 1 X::Undeclared::Symbols]
+=== qualified-access-ok
+| Syntax OK
+[exit 0]
+=== need-imports-nothing
+[exit 1 X::Undeclared]
+=== need-then-sub
+[exit 1 X::Undeclared::Symbols]
+=== unit-class-our-var
+[exit 1 X::Undeclared]
+=== unit-class-lexical-var
+[exit 1 X::Undeclared]
+=== non-unit-module-block
+[exit 1 X::Undeclared]
+=== non-unit-module-block-exported
+| Syntax OK
+[exit 0]
+=== non-unit-module-block-sub
+[exit 1 X::Undeclared::Symbols]
+=== transitive-export-not-re-exported
+[exit 1 X::Undeclared]
+=== transitive-sub-not-re-exported
+[exit 1 X::Undeclared::Symbols]
+=== interpolated-in-string
+[exit 1 X::Undeclared]
+=== used-in-a-nested-block-sub
+[exit 1 X::Undeclared]
+=== attribute-like-and-twigils-unaffected
+| Syntax OK
+[exit 0]
+=== assignment-to-unexported
+[exit 1 X::Undeclared]
+=== use-inside-block-scoping
+[exit 1 X::Undeclared]
+=== require-then-var
+[exit 1 X::Undeclared]
+=== import-list-on-use
+[exit 1 X::Undeclared]
+=== no-module-undeclared-sub
+[exit 1 X::Undeclared::Symbols]
+=== no-module-undeclared-class
+[exit 1 ?]
+=== no-module-undeclared-bare-term
+[exit 1 ?]
+=== module-present-name-nowhere
+[exit 1 X::Undeclared::Symbols]
+=== module-present-class-nowhere
+[exit 1 ?]
+=== run-not-c-unexported-sub
+[exit 1 X::Undeclared::Symbols]

@@ -1,0 +1,139 @@
+=== baseline-bare-require-imports-nothing
+| False
+| Foo::foo(1)
+[exit 0]
+=== other-symbol-kinds-not-imported
+| FalseFalseFalseFalseFalseFalseFalse
+[exit 0]
+=== runtime-lookups-after-bare-require
+| klass
+| inner
+| oursub
+| ourvar
+| Foo
+| died X::NoSuchSymbol
+| died X::NoSuchSymbol
+[exit 0]
+=== import-list-forms
+| Foo::foo(1)
+| False
+[exit 0]
+=== import-list-with-var-and-class
+| exported-var
+| 42
+| klass
+[exit 0]
+=== import-list-missing-symbol
+| died X::Import::MissingSymbols
+[exit 0]
+=== require-returns-the-module
+| Foo
+| True
+| Foo
+[exit 0]
+=== require-in-a-block-is-lexically-scoped
+| Foo::foo(2)
+| False
+| died X::NoSuchSymbol
+[exit 0]
+=== require-file-path-form
+| died X::NotFoundInRepository
+[exit 0]
+=== require-file-path-with-import-list
+| died X::NotFoundInRepository
+[exit 0]
+=== require-indirect-name
+| True
+| klass
+| Foo::foo(4)
+[exit 0]
+=== need-imports-nothing-import-then-brings-in
+| True
+| klass
+| Foo::foo(5)
+| 42
+[exit 0]
+=== need-then-import-with-tag
+| tagged
+| False
+[exit 0]
+=== use-with-tags
+| tagged
+| False
+| False
+[exit 0]
+=== use-all-and-empty-list
+| taggedFoo::foo(1)42
+| False
+[exit 0]
+=== the-issue-shape-via-nested-module
+| Bar::foo(6)
+| False
+[exit 0]
+=== unit-class-module
+| False
+| unitclass
+| helperunitclass
+[exit 0]
+=== module-with-sub-export
+| FalseFalse
+[exit 0]
+=== package-less-module
+| False
+| undef
+| nopkg
+[exit 0]
+=== missing-module
+| died X::CompUnit::UnsatisfiedDependency
+[exit 0]
+=== missing-module-try
+| died X::CompUnit::UnsatisfiedDependency
+| died X::CompUnit::UnsatisfiedDependency
+[exit 0]
+=== conditional-require-idiom
+| True
+| klass
+| False
+[exit 0]
+=== require-then-own-sub-same-name
+| mine(7)
+[exit 0]
+=== use-then-own-sub-same-name
+[exit 1 X::Redeclaration]
+=== require-import-list-then-own-sub-same-name
+[exit 1 X::Redeclaration]
+=== static-class-short-name-after-bare-require
+[exit 1 ?]
+=== dynamic-short-names-after-bare-require
+| Klass died X::NoSuchSymbol
+| Colour died X::NoSuchSymbol
+| red died X::NoSuchSymbol
+| KONST died X::NoSuchSymbol
+| Inner died X::NoSuchSymbol
+| &foo died X::NoSuchSymbol
+| $lex died X::NoSuchSymbol
+[exit 0]
+=== type-constraint-by-short-name
+| died X::NoSuchSymbol
+[exit 0]
+=== class-declared-with-same-short-name-after-require
+| mine
+| klass
+[exit 0]
+=== enum-value-own-after-require
+| Mine
+[exit 0]
+=== need-short-class-name
+| died X::NoSuchSymbol
+| klass
+[exit 0]
+=== require-nonexistent-file-path
+| died X::NotFoundInRepository
+[exit 0]
+=== require-existing-file-path
+| False
+| klass
+[exit 0]
+=== require-existing-file-path-with-list
+| Foo::foo(3)
+[exit 0]

@@ -1,0 +1,22 @@
+### assign undefined scalar to array
+my $x; my @b = $x; say @b.elems; say @b.raku;
+### assign undefined typed
+my Int $x; my @b = $x; say @b.raku; my @c = Any; say @c.raku; my @d = Int; say @d.raku; my @e = (Any,); say @e.raku;
+### assign undefined, existing array
+my $x; my @b = 1,2; @b = $x; say @b.raku; my @c; @c = Nil; say @c.raku;
+### assign decont undefined
+my $x; my @d = $x<>; say @d.raku; my @e = $x[]; say @e.raku;
+### assign undefined in list
+my $x; my @b = $x, 1; say @b.raku; my @c = ($x); say @c.raku; my @d = $x,; say @d.raku;
+### assign from hash miss / call
+my %h; my @b = %h<k>; say @b.raku; sub f { Any }; my @c = f(); say @c.raku; my @a; my @d = @a[3]; say @d.raku;
+### array attr and param default
+class C { has @.a = Any; has @.b }; say C.new.a.raku; say C.new(b => Any).b.raku; my $u; say C.new(b => $u).b.raku;
+### push/append undefined
+my $x; my @a; @a.push($x); @a.append($x); @a.unshift($x); say @a.elems; my @b = 1; @b = |@b, $x; say @b.elems;
+### hash from undefined
+my $x; my %h = $x; say %h.raku; CATCH { default { say .^name } }
+### methods on undefined 2
+my $x; for <head tail first end pick roll unique squish eager sum Set Bag Supply> -> $m { say $m, ' ', (try $x."$m"().raku) // "died {$!.^name}" }
+### methods on undefined 3
+my $x; for <min max minmax rotate rotor join elems Numeric Str Int chars> -> $m { say $m, ' ', (try { my $r = $x."$m"(); $r.raku }) // "died {$!.^name}" }

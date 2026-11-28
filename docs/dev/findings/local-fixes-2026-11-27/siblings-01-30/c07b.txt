@@ -1,0 +1,20 @@
+### repeat value outside parens (control)
+my $n = 0; my @r = do repeat { $n++ } while $n < 3; say @r.raku; my $m = 0; my $v = do { repeat { $m++ } until $m > 1 }; say $v.raku;
+### repeat value in parens
+my $n = 0; say (repeat { $n++ } while $n < 3).raku; my $m = 0; say (repeat { $m++ } until $m > 1; 5).raku; my $k = 0; say (repeat while $k < 2 { $k++ }).raku;
+### other loop values in parens
+my $n = 0; say (while $n < 2 { $n++ }).raku; $n = 0; say (until $n > 1 { $n++ }).raku; say (loop (my $i = 0; $i < 2; $i++) { $i * 2 }).raku; say (for ^2 { $_ }).raku;
+### repeat in contextualizers and brackets
+my $n = 0; say @(repeat { $n++ } while $n < 3).raku; $n = 0; say [repeat { $n++ } while $n < 3].raku; $n = 0; say $(repeat { $n++ } while $n < 2).raku;
+### hash composer with paren key (control)
+say {(1, 3) => 4}.^name; say {(1; 3) => 4}.^name; say {(if 1 { 2 }; 3) => 4}.^name; say {(if 1 { 2 }) => 4}.^name; say %((if 1 { 2 }) => 4).keys;
+### statement modifiers and prefixes inside parens
+say (do for ^2 { $_ }).raku; say (lazy for ^2 { $_ }).elems; say (eager for ^2 { $_ }).raku; say (hyper for ^2 { $_ }).elems; say (race for ^2 { $_ }).elems; say (sink for ^2 { $_ }).raku; say (quietly for ^2 { $_ }).raku; say (try for ^2 { $_ }).raku; say (gather for ^2 { take $_ }).raku; say (once for ^2 { $_ }).raku;
+### labels and nested control
+say (OUTER: for ^3 { next OUTER if $_ == 1; $_ }).raku; say (for ^2 -> $a { for ^2 -> $b { $a + $b } }).raku; say (if 1 { for ^2 { $_ } }; 9).raku; say (for ^2 { if $_ { 'y' } else { 'n' } }).raku;
+### when / default / CATCH inside parens
+say (given 5 { when 5 { 'five' }; default { 'other' } }).raku; say (given 6 { when 5 { 'five' }
+  default { 'other' }
+}).raku; say (try { die 'x'; CATCH { default { 'caught' } } }).raku;
+### pointy and signature forms as paren heads
+say (for 1, 2 -> $x { $x * 2 }).raku; say (for 1, 2, 3, 4 -> $x, $y { $x + $y }).raku; say (if 5 -> $v { $v + 1 }).raku; say (with 5 -> $v { $v + 1 }).raku; say (given 5 -> $v { $v + 2 }).raku; say (while 0 -> $v { $v }).raku; say (unless 0 { 3 }).raku; say (without Any { 4 }).raku;

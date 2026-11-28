@@ -1,0 +1,47 @@
+=== rr1
+say 10 / (1..5);
+=== rr2
+say 10 - (1..5);
+=== rr3
+say 2 * (1..5);
+=== rr4
+say 10 % (1..3);
+=== rr5
+say 10 + (1..5);
+=== rr6
+say (1..5) / 0 ~~ Range; say ((1..5)/0).min.nude;
+=== rr7
+say ((1..5) % 0).^name;
+=== rr8
+say ((1.5..5) / 0).^name;
+=== v-adv
+say v1.2:foo;
+=== type-adv
+say Int:foo;
+=== wi-many
+my @ops = <unicmp coll minmax lcm eqv le ge gt Z X xor orelse andthen notandthen fff ^ff ff^ (elem) (cont) (|) (&) (-) (^) ∈ ∪ ≤ ≠ +| +& ~| ?| +< %% ** <=> ... === =:= =~= ^^ ~ - + / ^ ?? := .= ^.. ..^ & | max min does but div mod gcd before after cmp leg x xx o ∘ >>+<< R+ Z+ X+ [+] !eq !== !~~ ⊂ ∖ (<) ≡ notandthen>;
+for @ops -> $o { try EVAL "my \$r = (1, $o 3); 1"; print "$o=", ($! ?? $!.^name.subst(/'+{' .* $/, '').subst('X::', '') !! 'ok'), " " }; say "";
+=== sym1
+try EVAL 'say 1, && 3'; say $!.^name;
+=== sym2
+try EVAL 'say 1, || 3'; say $!.^name;
+=== sym3
+try EVAL 'say 1, == 3'; say $!.^name;
+=== sym4
+try EVAL 'say 1, ~~ 3'; say $!.^name;
+=== sym5
+try EVAL 'say 1, // 3'; say $!.^name;
+=== sym6
+try EVAL 'say 1, ?? 3 !! 4'; say $!.^name;
+=== sym7
+try EVAL 'say 1, => 3'; say $!.^name;
+=== sym8
+try EVAL 'say 1, .. 3'; say $!.^name;
+=== sym9
+try EVAL 'say 1, <=> 3'; say $!.^name;
+=== sym10
+try EVAL 'say 1, % 3'; say $!.^name;
+=== sym11
+try EVAL 'say 1, * 3'; say $!.^name;
+=== sym12
+try EVAL 'say 1, = 3'; say $!.^name;

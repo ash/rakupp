@@ -1,0 +1,38 @@
+### amp miss
+say (&Foo::bar // 5).raku;
+### amp miss defined
+say &Foo::bar.defined; say &Foo::bar.^name;
+### array miss type
+say @Foo::BAR.^name, ' ', @Foo::BAR.defined;
+### hash miss elems
+say %Foo::BAR.elems; say @Foo::BAR.elems;
+### existing package
+class Foo {}; say (%Foo::BAR // 5).raku; say (@Foo::BAR // 6).raku; say ($Foo::BAR // 7).raku;
+### deep
+say (%Foo::Baz::Qux::BAR // 5).raku;
+### subscript form
+say (Foo::<%BAR> // 5).raku; CATCH { default { say .^name } };
+### subscript form existing pkg
+class Foo {}; say (Foo::<%BAR> // 5).raku; say (Foo::<@BAR> // 5).raku; say Foo::<$BAR>:exists;
+### elem read
+say (%Foo::BAR<k> // 5).raku; say (@Foo::BAR[0] // 6).raku;
+### OUR miss
+say (@OUR::x // 5).raku; say (%OUR::y // 6).raku; say ($OUR::z // 7).raku;
+### OUR miss in package
+package P { say (@OUR::x // 5).raku; say (%OUR::y // 6).raku; say ($OUR::z // 7).raku; }
+### GLOBAL miss
+say (%GLOBAL::NOPE // 5).raku; say (@GLOBAL::NOPE // 5).raku;
+### PROCESS miss
+say (%PROCESS::NOPE // 5).raku; say ($PROCESS::NOPE // 5).raku;
+### with
+with @Foo::BAR { say "in" } else { say "out" }; if %Foo::BAR { say "t" } else { say "f" };
+### for loop over miss
+my $n = 0; for @Foo::BAR { $n++ }; say $n;
+### read does not vivify
+my $a = %Foo::BAR; say Foo::.keys.elems; CATCH { default { say .^name } };
+### interpolation
+say "[@Foo::BAR[]]"; say "[%Foo::BAR{}]";
+### CORE miss
+say ($CORE::nope // 5).raku; say (@CORE::nope // 5).raku;
+### MY miss
+say ($MY::nope // 5).raku; say (@MY::nope // 5).raku; CATCH { default { say .^name } };

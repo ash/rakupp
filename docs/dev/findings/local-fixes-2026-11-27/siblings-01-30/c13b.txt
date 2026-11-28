@@ -1,0 +1,30 @@
+### interp plain
+package Foo { our $S = 's' }; say "$Foo::S"; say "a $Foo::S b";
+### interp class var
+class Foo { our $S = 's' }; say "v=$Foo::S";
+### interp bracket
+package Foo { our $S = 's' }; say "($Foo::S)"; 
+### interp square
+package Foo { our $S = 's' }; say "[$Foo::S]";
+### interp square lexical
+my $S = 's'; say "[$S]"; my $Foo = 1; say "[$Foo]";
+### whatever slice undefined
+my $x; say $x[*].raku; say $x[0,].raku; say $x[^1].raku; say $x[0..0].raku; say $x[*-1].raku;
+### zen slice typed
+my Int $x; say $x[*].raku; say $x[].raku; say $x[0].raku;
+### Mu list
+my Mu $v = Mu; say (try { @$v.elems }) // 'died'; say $!.^name;
+### Failure list
+my $v = Failure.new; say (try { @$v.elems }) // 'died'; say $!.^name;
+### hash miss ctx 2
+my %h; say @(%h<k>).raku; say %h<k>.list.raku; my @a; say @(@a[3]).raku; say @a[3].list.raku;
+### flat/slip of undefined in list
+my $x; say (1, |$x, 2).elems; say (1, $x.Slip, 2).elems; say flat(1, $x, 2).elems; say (1, @$x, 2).flat.elems; say [1, |@$x].elems;
+### assignment forms
+my $x; my @a = $x.list; my @b = $x; my @c = |$x; my @d = $x<>; my @e = $x[]; say @a.elems, @b.elems, @c.elems, @d.elems, @e.elems;
+### positional binding
+my $x; sub f(@p) { @p.elems }; say (try f($x)) // "died {$!.^name}"; sub g(+p) { p.elems }; say g($x); sub k(*@p) { @p.elems }; say k($x), k(@$x), k(|$x);
+### list-y methods undefined 2
+my $x; say $x.head.raku; say $x.tail.raku; say $x.first.raku; say $x.end; say $x.pick.raku; say $x.roll.raku; say $x.min.raku; say $x.unique.raku; say $x.rotor(1).raku; say $x.combinations.raku;
+### list-y methods undefined 3
+my $x; say $x.Set.raku; say $x.Bag.elems; say $x.join.raku; say $x.sum.raku; say $x.squish.raku; say $x.rotate.raku; say $x.eager.raku; say $x.lazy.elems; say $x.iterator.pull-one.raku; CATCH { default { say .^name } }

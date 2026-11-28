@@ -1,0 +1,104 @@
+=== baseline
+| False
+| True
+[exit 0]
+=== other-implicit-coercions-in-a-role-method
+| str7gstr
+| (C)
+|
+| 0
+[exit 0]
+=== in-a-class-method-no-role
+| FalsenFalseTrueFalsen(C)
+| TrueyTrueFalseTrueyand
+[exit 0]
+=== with-a-parent-class-providing-the-method
+| FalseTrue
+| False
+| cs
+|
+[exit 0]
+=== user-multi-called-from-another-method-on-wrong-definedne
+| D
+| died X::Multi::NoMatch
+| X::Multi::NoMatch
+[exit 0]
+=== multi-with-no-match-defers-to-parent-s-same-named-method
+[exit 1 ?]
+=== nested-method-calls-inner-multi-no-match-inside-outer-ch
+| nomatch/p-outer
+| nomatch/p-outer
+[exit 0]
+=== role-method-calling-a-multi-that-no-candidate-takes-with
+| int
+| died X::Multi::NoMatch
+| died X::Multi::NoMatch
+[exit 0]
+=== proto-method-with-no-match-in-a-chain
+| died X::Multi::NoMatch
+| died X::Multi::NoMatch
+[exit 0]
+=== multi-sub-with-no-match-inside-a-method-chain
+[exit 1 X::Comp::Group]
+=== accepts-smartmatch-eq-inside-a-method
+| True
+| False
+| True
+| False
+[exit 0]
+=== grammar-action-style-method-in-class-calls-coercer-on-ot
+| FalseTrueFalseTrueFalse
+[exit 0]
+=== wrapped-submethod-private-method-frames
+| FalseFalseFalseTrue
+| False
+[exit 0]
+=== nextsame-inside-the-multi-candidates-themselves-still-wo
+| CiCany Cany Cany
+| DCiCany DCany
+[exit 0]
+=== deferral-chain-across-role-class-parent-with-multi-in-mi
+| D>R>P
+| D>R>P
+| D>R>P
+[exit 0]
+=== samewith-and-redispatch
+| zerozerozero
+[exit 0]
+=== no-match-multi-vs-parent-s-same-named-method-direct
+| died X::Multi::NoMatch
+| child
+[exit 0]
+=== no-match-multi-by-arg-type-vs-parent-s-method
+| died X::Multi::NoMatch
+| cint1
+[exit 0]
+=== no-match-multi-vs-role-s-same-named-method
+[exit 1 X::Comp::AdHoc]
+=== no-match-multi-vs-parent-s-multi
+| pstr
+| died X::Multi::NoMatch
+[exit 0]
+=== user-multi-defined-d-on-type-object-direct
+| False
+| True
+[exit 0]
+=== user-multi-bool-str-gist-raku-d-on-type-object-direct
+| False
+| (C)
+| C
+| ValueObjAt
+| (C)
+| False
+[exit 0]
+=== user-multi-u-only-called-on-instance
+| True
+| C.
+| C<
+| 1
+[exit 0]
+=== user-multi-with-extra-arg-on-any-methods
+| 1
+| 1
+| C
+[exit 0]

@@ -1,0 +1,51 @@
+### bind direct
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+my $a := $o.m; my $v1 = $a; my $v2 = $a; say $v1 == $v2 ?? "once" !! "live";
+### bind then raw param
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+sub st($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" }; my $a := $o.m; say st($a);
+### raw param direct call
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+sub st($a is raw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" }; say st($o.m); say st(f());
+### sigilless param
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+sub st() { my $v1 = a; my $v2 = a; $v1 == $v2 ?? "once" !! "live" }; say st($o.m); my $b := f(); say st($b);
+### rw param
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+sub st($a is rw) { my $v1 = $a; my $v2 = $a; $v1 == $v2 ?? "once" !! "live" }; say st($o.m);
+### for pointy param
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+for f() -> $t { my $v1 = $t; my $v2 = $t; say $v1 == $v2 ?? "once" !! "live" }
+### for pointy param method
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+for $o.m -> $t { my $v1 = $t; my $v2 = $t; say $v1 == $v2 ?? "once" !! "live" }
+### for topic
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+for f() { my $v1 = $_; my $v2 = $_; say $v1 == $v2 ?? "once" !! "live" }
+### for list of proxies
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+for f(), f() -> $t { my $v1 = $t; my $v2 = $t; say $v1 == $v2 ?? "once" !! "live" }
+### block param
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+my &b = -> $t { my $v1 = $t; my $v2 = $t; $v1 == $v2 ?? "once" !! "live" }; say b(f()); say b($o.m);
+### map
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+say (f(),).map(-> $t { my $v1 = $t; my $v2 = $t; $v1 == $v2 ?? "once" !! "live" });
+### with / if -> 
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+with f() -> $t { my $v1 = $t; my $v2 = $t; say $v1 == $v2 ?? "once" !! "live" }; if $o.m -> $t { my $v1 = $t; my $v2 = $t; say $v1 == $v2 ?? "once" !! "live" }
+### method param
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+class K { method k($t) { my $v1 = $t; my $v2 = $t; $v1 == $v2 ?? "once" !! "live" } }; say K.k(f()); say K.k($o.m);
+### named param
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+sub h(:$v) { my $v1 = $v; my $v2 = $v; $v1 == $v2 ?? "once" !! "live" }; say h(v => $o.m); say h(:v(f()));
+### slurpy param
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+sub h(*@v) { my $v1 = @v[0]; my $v2 = @v[0]; $v1 == $v2 ?? "once" !! "live" }; say h($o.m); sub h2(+v) { my $v1 = v[0]; my $v2 = v[0]; $v1 == $v2 ?? "once" !! "live" }; say h2(f(), 1);
+### list literal holding
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+my $l = (f(), $o.m); my $v1 = $l[0]; my $v2 = $l[0]; say $v1 == $v2 ?? "once" !! "live"; my @a = $l; my $w1 = @a[0][1]; my $w2 = @a[0][1]; say $w1 == $w2 ?? "once" !! "live";
+### return through plain sub
+my $n = 0; class O { method m() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) } }; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; my $o = O.new;
+sub g { f() }; my $a := g(); my $v1 = $a; my $v2 = $a; say $v1 == $v2 ?? "once" !! "live";

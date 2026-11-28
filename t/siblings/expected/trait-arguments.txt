@@ -1,0 +1,199 @@
+=== baseline-parameter-trait-arg-forms
+| P "!"
+| P "=s"
+| P "x"
+| P $["a", 1]
+| P -> ;; $_? is raw = OUTER::<$_> { #`(Block|ADDR) ... }
+| P $("a", "b")
+[exit 0]
+=== double-angle-french-on-parameter
+| P "a"
+| P $("c", "d")
+| P "sp"
+[exit 0]
+=== positional-slurpy-invocant-params-with-trait-arg
+| P $x IntStr.new(1, "1")
+| P @r IntStr.new(2, "2")
+| P %n IntStr.new(3, "3")
+| P c IntStr.new(4, "4")
+| P $y IntStr.new(5, "5")
+| P $z IntStr.new(6, "6")
+| P $q IntStr.new(7, "7")
+| P $t IntStr.new(8, "8")
+[exit 0]
+=== routine-trait-arg-forms
+| R a "x"
+| R b $("x", "y")
+| R c "p"
+| R d $["q"]
+| R e -> ;; $_? is raw = OUTER::<$_> { #`(Block|ADDR) ... }
+| R f "=s"
+| R g "!"
+| R m "mm"
+| R  "anon"
+[exit 0]
+=== variable-trait-arg-forms
+| V $a "x"
+| V $b $("x", "y")
+| V @c "p"
+| V %d $["q"]
+| V $e "!"
+| V $f "=s"
+| V $g "o"
+| V $h "st"
+[exit 0]
+=== attribute-trait-arg-forms
+| A $!a "x"
+| A $!b $("x", "y")
+| A $!c "p"
+| A $!d $["q"]
+| A $!e "!"
+| A $!f "=s"
+| A @!g -> ;; $_? is raw = OUTER::<$_> { #`(Block|ADDR) ... }
+[exit 0]
+=== class-role-package-trait-arg-forms
+| T A "x"
+| T B $("x", "y")
+| T C "p"
+| T R "r"
+| T D "!"
+| T E "=s"
+| T G "g"
+| T M "m"
+[exit 0]
+=== constant-enum-subset-trait-args
+| T "s"
+| T "e"
+| SE
+[exit 0]
+=== other-trait-mods-with-unparenthesised-args
+| W 42
+[exit 1 ?]
+=== built-in-traits-with-angle-args-on-params
+[exit 1 X::Comp::Group]
+=== operator-like-text-in-angle-args
+| P "=="
+| P "="
+| P $("=>)", ";", "sub", "d(", :v(Any), "is", "option<+>)", ";", "sub", "e(", :v(Any), "is", "option<a|b>)", ";", "sub", "f(", :v(Any), "is", "option<=i\@>)", ";", "sub", "g(", :v(Any), "is", "option<", :s, ">)", ";", "sub", "h(", :v(Any), "is", "option<=")
+[exit 0]
+=== trait-arg-then-default-where-other-traits
+| P "a"
+| P "b"
+| P "c"
+| P "d"
+[exit 1 X::Trait::Invalid]
+=== param-double-angle
+| P $v $("a", "b")
+[exit 0]
+=== param-french
+| P $v $("c", "d")
+[exit 0]
+=== param-padded-angle
+| P $v "sp"
+[exit 0]
+=== positional-param
+| P $x IntStr.new(1, "1")
+[exit 0]
+=== slurpy-param
+| P @r IntStr.new(2, "2")
+| P %n IntStr.new(3, "3")
+[exit 0]
+=== capture-param
+| P c IntStr.new(4, "4")
+[exit 0]
+=== typed-default-param
+| P $y IntStr.new(5, "5")
+[exit 0]
+=== two-traits
+| P $z IntStr.new(6, "6")
+[exit 0]
+=== pointy-block-param
+| P $q IntStr.new(7, "7")
+[exit 0]
+=== method-param
+| P $t IntStr.new(8, "8")
+[exit 0]
+=== routine-angle
+| R a "x"
+[exit 0]
+=== routine-angle-list
+| R b $("x", "y")
+[exit 0]
+=== routine-paren
+| R c "p"
+[exit 0]
+=== routine-bracket
+| R d $["q"]
+[exit 0]
+=== routine-brace
+| R e -> ;; $_? is raw = OUTER::<$_> { #`(Block|ADDR) ... }
+[exit 0]
+=== routine-s
+| R f "=s"
+[exit 0]
+=== routine-bang
+| R g "!"
+[exit 0]
+=== method-angle
+| R m "mm"
+[exit 0]
+=== anon-sub-angle
+| R  "anon"
+[exit 0]
+=== var-angle
+| V $a "x"
+[exit 0]
+=== var-angle-list-init
+| V $b $("x", "y")
+[exit 0]
+=== var-paren
+| V @c "p"
+[exit 0]
+=== var-bracket
+| V %d $["q"]
+[exit 0]
+=== var-bang
+| V $e "!"
+[exit 0]
+=== var-s
+| V $f "=s"
+[exit 0]
+=== our-var
+| V $g "o"
+[exit 0]
+=== state-var
+| V $h "st"
+[exit 0]
+=== param-and
+| P $v "=="
+| P $v "="
+[exit 0]
+=== param-plus-pipe
+| P $v "+"
+| P $v "a|b"
+[exit 0]
+=== param-i
+| P $v "=i\@"
+[exit 0]
+=== param-default-after
+| P $v "a"
+| 5
+[exit 0]
+=== param-alias
+| P $verbose "d"
+| True
+[exit 0]
+=== run-main-override-proper-signature
+| custom run-main
+| n=42
+[exit 0]
+=== run-main-delegating-to-default
+| before
+[exit 1 X::Dynamic::NotFound]
+=== generate-usage-delegating-to-default-stdout
+| default lines: 2
+| mine
+[exit 0]
+=== args-to-capture-delegating-minimal
+| a=x
+[exit 0]

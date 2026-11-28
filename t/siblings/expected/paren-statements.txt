@@ -1,0 +1,139 @@
+=== baseline
+| 2
+[exit 0]
+=== other-loop-kinds-ending-a-line-in-parens
+| ((0 1) (2 3) (4 5) (6 7) 8)
+[exit 0]
+=== conditionals-ending-a-line
+| (1 2 3 4 7 99)
+[exit 0]
+=== phaser-ish-and-block-statements-ending-a-line
+| (Nil 1 -> ;; $_? is raw = OUTER::<$_> { #`(Block|ADDR) ... } (3) Promise.new(scheduler => ThreadPoolScheduler.new(uncaught_handler => Callable), status => PromiseStatus::Kept) 5 77)
+[exit 0]
+=== declarations-ending-a-line
+| (&helper (Local) -> $x { #`(Block|ADDR) ... } (Ro) 42)
+[exit 0]
+=== statement-in-middle-and-at-end-of-paren-list
+| (1 2)
+| ((2 4) 5)
+| (1 (1 2))
+| (2 3)
+| 5
+[exit 0]
+=== while-loop-unless-as-paren-heads
+| (0 1 2)
+| (8 9)
+| (3 4)
+| ((3 4) 5)
+| (() 6)
+[exit 0]
+=== contextualizers
+| 2
+| (3 6)
+| 2
+| (3 3)
+| 5
+[exit 0]
+=== slip-item-other-prefixes-with-parens
+| 12
+| 4
+| [2 3]
+| (2 3)
+[exit 0]
+=== things-that-must-stay-one-term
+| 1
+| 1
+| 5
+| Hash
+| 4
+| (1 2)
+| 1
+| 2
+[exit 0]
+=== call-arguments-spanning-lines-with-blocks
+| 2
+| 1
+| 2,4
+[exit 0]
+=== method-call-chains-after-a-block-ending-line-inside-pare
+| 4-6
+| 2,3
+[exit 0]
+=== array-hash-composers-with-statements
+| [2 4]
+| [1 2]
+| [2 (2 4)]
+| Block
+[exit 0]
+=== subscripts-with-statement-lists
+| 3
+| ([3 4] [3 4])
+| 1
+| 2
+[exit 0]
+=== string-interpolation-of-paren-statement-lists
+| a2 3b
+| v=4
+| l=@( for 1, 2  )
+| c=5
+[exit 0]
+=== nested-parens-with-blocks-at-line-end
+| (((1 2) 7) 8)
+| (1, (2, 3))
+[exit 0]
+=== signature-argument-defaults-containing-blocks
+[exit 1 ?]
+=== comment-and-unspace-after-closing-brace
+[exit 1 X::Syntax::Confused]
+=== heredoc-and-quoted-braces
+| } not a block end}
+| 2
+[exit 0]
+=== else-on-next-line
+[exit 1 X::Syntax::Regex::NullRegex]
+=== repeat-value-outside-parens-control
+| [0, 1, 2]
+| Any
+[exit 0]
+=== repeat-value-in-parens
+| (0, 1, 2).Seq
+| ((0, 1).Seq, 5)
+| (0, 1).Seq
+[exit 0]
+=== other-loop-values-in-parens
+| (0, 1).Seq
+| (0, 1).Seq
+| (0, 2).Seq
+| (0, 1)
+[exit 0]
+=== repeat-in-contextualizers-and-brackets
+| (0, 1, 2)
+| [0, 1, 2]
+| $((0, 1).Seq)
+[exit 0]
+=== hash-composer-with-paren-key-control
+| Hash
+| Hash
+| Hash
+| Hash
+| (2)
+[exit 0]
+=== statement-modifiers-and-prefixes-inside-parens
+[exit 1 X::AdHoc]
+=== labels-and-nested-control
+[exit 1 ?]
+=== when-default-catch-inside-parens
+| "five"
+| "other"
+| Nil
+[exit 0]
+=== pointy-and-signature-forms-as-paren-heads
+| (2, 4)
+| (3, 7)
+| 6
+| 6
+| 7
+| ().Seq
+| 3
+| 4
+[exit 0]

@@ -1,0 +1,241 @@
+=== interp-checks
+| [s]
+[exit 0]
+=== interp-arr
+| [1 2] [1]
+[exit 0]
+=== interp-hash
+| [a	1] [1]
+[exit 0]
+=== methods-on-undefined
+| (Any,)
+| (Any,)
+| [Any]
+| (Any,).Seq
+| slip(Any,)
+| (Any,).Seq
+| (Any,)
+[exit 0]
+=== slip-prefix
+| [Any]
+| 1
+[exit 0]
+=== hash-ctx
+| {}
+| {}
+| {}
+[exit 0]
+=== typed-undefined
+| (Int,)
+| (Int,)
+| (Int,)
+| 1
+[exit 0]
+=== nil-and-failure
+| (Nil,)
+| (Nil,)
+| 1
+[exit 0]
+=== iteration-methods
+| (1,).Seq
+| (Any,).Seq
+| (Any,).Seq
+| (Any,).Seq
+| 1
+| ()
+| ()
+| ()
+| ()
+[exit 0]
+=== decont-and-index
+| Any
+| Any
+| (Any,)
+| Any
+[exit 0]
+=== hash-miss-ctx
+| (Any,)
+| Failure.new(exception => X::AdHoc.new(payload => "Type List does not support associative indexing."), backtrace => Backtrace.new)
+| (Any,)
+| (Any,)
+| (Any,)
+[exit 0]
+=== hyper-and-reduce
+| (Bool::False,)
+| 1
+| 1
+| ""
+[exit 0]
+=== attribute-undefined
+| 111
+[exit 0]
+=== sub-return-undefined
+| (Any,)
+| (Any,)
+| [Any]
+| 1
+[exit 0]
+=== state-our-vars
+| (Any,)
+| 1
+[exit 0]
+=== at-sign-coercer-forms
+[exit 1 X::Syntax::NoSelf]
+=== dollar-var-holding-type-objects
+| 1
+| died
+| 1
+| 1
+| died
+[exit 0]
+=== list-of-type-object
+| (Any,)
+| (Int,)
+| X::Method::NotFound
+[exit 0]
+=== for-over-undefined-directly
+| 4
+[exit 0]
+=== hash-ctx-for-loop
+| 0
+[exit 0]
+=== interp-plain
+| s
+| a s b
+[exit 0]
+=== interp-class-var
+| v=s
+[exit 0]
+=== interp-bracket
+| (s)
+[exit 0]
+=== interp-square
+| [s]
+[exit 0]
+=== interp-square-lexical
+| [s]
+| [1]
+[exit 0]
+=== whatever-slice-undefined
+| (Any,)
+| (Any,)
+| (Any,)
+| (Any,)
+| Any
+[exit 0]
+=== zen-slice-typed
+| (Int,)
+| Int
+| Any
+[exit 0]
+=== mu-list
+| died
+| X::Method::NotFound
+[exit 0]
+=== failure-list
+| died
+| X::AdHoc
+[exit 0]
+=== hash-miss-ctx-2
+| (Any,)
+| (Any,)
+| (Any,)
+| (Any,)
+[exit 0]
+=== flat-slip-of-undefined-in-list
+| 3
+| 3
+| 3
+| 3
+| 2
+[exit 0]
+=== assignment-forms
+| 11111
+[exit 0]
+=== positional-binding
+| died X::TypeCheck::Binding::Parameter
+| 1
+| 111
+[exit 0]
+=== list-y-methods-undefined-2
+| Any
+| Any
+| Any
+| 0
+| Any
+| Any
+[exit 1 ?]
+=== list-y-methods-undefined-3
+| Set.new(Any)
+| 1
+| ""
+| X::Multi::NoMatch
+[exit 0]
+=== assign-undefined-scalar-to-array
+| 1
+| [Any]
+[exit 0]
+=== assign-undefined-typed
+| [Int]
+| [Any]
+| [Int]
+| [Any]
+[exit 0]
+=== assign-undefined-existing-array
+| [Any]
+| [Any]
+[exit 0]
+=== assign-decont-undefined
+| [Any]
+| [Any]
+[exit 0]
+=== assign-undefined-in-list
+| [Any, 1]
+| [Any]
+| [Any]
+[exit 0]
+=== assign-from-hash-miss-call
+| [Any]
+| [Any]
+| [Any]
+[exit 0]
+=== array-attr-and-param-default
+| [Any]
+| [Any]
+| [Any]
+[exit 0]
+=== push-append-undefined
+| 3
+| 2
+[exit 0]
+=== hash-from-undefined
+| X::Hash::Store::OddNumber
+[exit 0]
+=== methods-on-undefined-2
+| head Any
+| tail Any
+| first Any
+| end 0
+| pick Any
+| roll Any
+| unique (Any,).Seq
+| squish (Any,).Seq
+| eager (Any,)
+| sum died X::Multi::NoMatch
+| Set Set.new(Any)
+| Bag (Any=>1).Bag
+| Supply Supply.new
+[exit 0]
+=== methods-on-undefined-3
+| min died X::Multi::NoMatch
+| max died X::Multi::NoMatch
+| minmax died X::Multi::NoMatch
+| rotate died X::Method::NotFound
+| rotor died X::Multi::NoMatch
+| join ""
+| elems 1
+| Numeric 0
+| Str ""
+| Int 0
+| chars died X::Method::NotFound
+[exit 0]

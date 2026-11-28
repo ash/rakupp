@@ -1,0 +1,76 @@
+=== sm-X-sub
+sub f($x) { $x > 1 }; say (1, 2) X~~ &f;
+=== sm-X-regex
+say (<a b> X~~ /a/).map(*.so);
+=== sm-X-type
+say (1, "a") X~~ Int;
+=== sm-X-junction
+say (1, 2) X~~ (1|3);
+=== sm-reduce-code-noargs
+say [~~] 1, { $_ == 1 };
+=== sm-hyper-list-code
+say (1, 2, 3) »~~» (* > 1);
+=== sm-R
+say (-> $x { $x > 1 }) R~~ 2;
+=== sm-infix-neg
+say infix:<!~~>(1, -> $ { True });
+=== sm-X-method-ref
+say (1, 2) X~~ &is-prime;
+=== sm-X-zeroarity
+say (1, 2) X~~ -> { True };
+=== sm-Z-range
+say (1, 20) Z~~ (0..5, 0..5);
+=== sm-X-pair
+class P { has $.a = 1 }; say (P.new,) X~~ (:a(1));
+=== sm-X-signature
+say ((1, 2),) X~~ :($a, $b);
+=== sm-X-hash
+say ("a",) X~~ ({ a => 1 },);
+=== sm-grep-first
+say (1, "a", 2.5).grep(Int), (1,2,3).first(* > 1), (1,2,3).grep(&is-prime);
+=== enc-decode-unknown
+try Buf.new(65).decode("gbk"); say $!.^name;
+=== enc-encode-sq
+try 'x'.encode('klingon'); say $!.^name;
+=== enc-encode-var
+my $e = "klingon"; try "x".encode($e); say $!.^name;
+=== enc-open
+try { my $fh = open($*PROGRAM, :enc("klingon")); $fh.get; }; say $!.^name;
+=== enc-slurp
+try { $*PROGRAM.slurp(:enc("klingon")) }; say $!.^name;
+=== enc-spurt
+try { spurt("zz-enc.txt", "abc", :enc("klingon")) }; say $!.^name; 
+=== enc-handle-encoding
+try { my $fh = open($*PROGRAM); $fh.encoding("klingon"); }; say $!.^name;
+=== enc-encoding-registry
+try { Encoding::Registry.find("klingon") }; say $!.^name;
+=== enc-encode-empty
+try "x".encode(""); say $!.^name;
+=== enc-encode-aliases
+say "x".encode("UTF8").bytes, "x".encode("iso-8859-1").bytes, "x".encode("utf-16le").bytes, "x".encode("utf16be").bytes, "x".encode("windows-1251").bytes, "x".encode("windows-1252").bytes;
+=== enc-encode-gb2312
+try { say "中".encode("gb2312").bytes }; say $!.^name; try { say "中".encode("gb18030").bytes }; say $!.^name; try { say "中".encode("shiftjis").bytes }; say $!.^name;
+=== enc-utf32
+try { say "x".encode("utf-32").bytes }; say $!.^name; try { say "x".encode("utf8-c8").bytes }; say $!.^name;
+=== enc-buf-decode-unknown-sq
+try Blob.new(65).decode('nope'); say $!.^name;
+=== base-ntz-fatrat
+say FatRat.new(1,2).base(10, 20, :no-trailing-zeroes);
+=== base-ntz-nodigits
+say <1/2>.base(10, :no-trailing-zeroes); say 0.25.base(2, :no-trailing-zeroes);
+=== base-ntz-neg
+say (-0.5).base(10, 5, :no-trailing-zeroes); say 0.0.base(10, 3, :no-trailing-zeroes);
+=== base-ntz-round
+say <1/3>.base(10, 0, :no-trailing-zeroes); say 2.5.base(10, 0, :no-trailing-zeroes); say 100.0.base(10, 0, :no-trailing-zeroes);
+=== base-ntz-allomorph
+say <0.50>.base(10, 4, :no-trailing-zeroes); say <5>.base(10, 4, :no-trailing-zeroes);
+=== base-ntz-complex
+try { say (1+2i).base(10, 3, :no-trailing-zeroes) }; say $!.^name;
+=== base-ntz-str
+say "0.5".base(10, 4, :no-trailing-zeroes);
+=== base-ntz-whatever
+say 0.5.base(10, *, :no-trailing-zeroes); say <1/3>.base(3, *, :no-trailing-zeroes);
+=== base-repeating
+say <1/3>.base-repeating(10); say 0.5.base(10, 3);
+=== base-ntz-unknown-named
+say 0.5.base(10, 3, :bogus);

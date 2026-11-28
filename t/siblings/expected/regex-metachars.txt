@@ -1,0 +1,33 @@
+=== p5-comma
+[exit 1 X::Comp::Group]
+=== p5-eq
+[exit 1 X::Comp::Group]
+=== subst-comma
+[exit 1 X::Comp::Group]
+=== token-eq
+[exit 1 X::Comp::Group]
+=== gram-comma
+[exit 1 X::Comp::Group]
+=== gram-rule-dash
+[exit 1 X::Comp::Group]
+=== before-comma
+[exit 1 X::Comp::Group]
+=== interp-comma
+[exit 1 X::Comp::Group]
+=== brace-close
+[exit 1 X::Comp::AdHoc]
+=== bracket-close
+[exit 1 X::Comp::AdHoc]
+=== gt
+[exit 1 X::Comp::AdHoc]
+=== colon
+[exit 1 X::Syntax::Regex::UnrecognizedModifier]
+=== tilde
+[exit 1 X::Comp::Group]
+=== embedded-comment
+[exit 1 X::Comp::Group]
+=== quant-closure
+| True
+[exit 0]
+=== middot
+[exit 1 X::Comp::Group]

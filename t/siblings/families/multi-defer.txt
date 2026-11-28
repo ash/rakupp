@@ -1,0 +1,51 @@
+# c78578b9 (#269): a multi method defers up only its own method's frame.
+# The class: a multi with no matching candidate, for inherited and built-in method names.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== baseline
+role R does Iterable { multi method Bool(R:D:) { True }; method t { ?self } }; class C does R {}; say C.t; say C.new.t;
+=== other-implicit-coercions-in-a-role-method
+role R { multi method Str(R:D:) { 'str' }; multi method Numeric(R:D:) { 7 }; multi method gist(R:D:) { 'g' }; method s { ~self }; method n { +self }; method g { self.gist }; method i { "{self}" } }; class C does R {}; my $o = C.new; say $o.s, $o.n, $o.g, $o.i; say (try C.g) // "died {$!.^name}"; say (try C.s) // "died {$!.^name}"; say (try C.n) // "died {$!.^name}";
+=== in-a-class-method-no-role
+class C { multi method Bool(C:D:) { True }; method t { ?self }; method u { self ?? 'y' !! 'n' }; method v { so self }; method w { !self }; method x { self.Bool }; method y { if self { 'y' } else { 'n' } }; method z { self && 'and' } }; say C.t, C.u, C.v, C.w, C.x, C.y, C.z; my $o = C.new; say $o.t, $o.u, $o.v, $o.w, $o.x, $o.y, $o.z;
+=== with-a-parent-class-providing-the-method
+class P { method t { ?self }; method d { self.defined }; method s { self.Str } }; class C is P { multi method Bool(C:D:) { True }; multi method defined(C:D:) { True }; multi method Str(C:D:) { 'cs' } }; say C.t, C.new.t; say (try C.d) // "died {$!.^name}"; say C.new.s; say (try C.s) // "died {$!.^name}";
+=== user-multi-called-from-another-method-on-wrong-definedne
+class C { multi method foo(C:D:) { 'D' }; method t { self.foo }; method u { try self.foo; $!.^name } }; say C.new.t; say (try C.t) // "died {$!.^name}"; say C.u;
+=== multi-with-no-match-defers-to-parent-s-same-named-method
+class P { method foo { 'parent' }; method bar($x) { "pbar$x" } }; class C is P { multi method foo(C:D:) { 'child-D' }; multi method bar(Int $x) { "cint$x" }; method t { self.foo }; method u { self.bar('s') } }; say C.new.t, ' ', C.t, ' ', C.new.u, ' ', C.foo, ' ', C.bar('z'), ' ', C.new.bar(1);
+=== nested-method-calls-inner-multi-no-match-inside-outer-ch
+class P { method outer { 'p-outer' } }; class C is P { multi method inner(Int $x) { 'int' }; method outer { my $r = (try self.inner('s')) // "nomatch"; $r ~ '/' ~ callsame() } }; say C.new.outer; say C.outer;
+=== role-method-calling-a-multi-that-no-candidate-takes-with
+role R { multi method m(R:D: Int $x) { 'int' }; method t($v) { self.m($v) } }; class P { method t($v) { 'p' } }; class C is P does R { }; say C.new.t(1); say (try C.new.t('s')) // "died {$!.^name}"; say (try C.t(1)) // "died {$!.^name}";
+=== proto-method-with-no-match-in-a-chain
+class C { proto method p(|) {*}; multi method p(Int $x) { 'int' }; method t { self.p('s') } }; class D is C { method t { callsame() } }; say (try D.new.t) // "died {$!.^name}"; say (try C.new.t) // "died {$!.^name}";
+=== multi-sub-with-no-match-inside-a-method-chain
+multi sub ms(Int $x) { 'int' }; class P { method t { 'pt' } }; class C is P { method t { (try ms('s')) // 'nomatch' } }; say C.new.t; class E is P { method t { ms('s') } }; say (try E.new.t) // "died {$!.^name}";
+=== accepts-smartmatch-eq-inside-a-method
+role R { multi method ACCEPTS(R:D: $x) { 'acc' }; method t { 5 ~~ self }; multi method Str(R:D:) { 'rs' }; method e { self eq 'rs' } }; class C does R {}; say C.new.t; say C.t; say C.new.e; say (try C.e) // "died {$!.^name}";
+=== grammar-action-style-method-in-class-calls-coercer-on-ot
+class Other { multi method Bool(Other:D:) { True } }; class C { method t { ?Other }; method u { ?Other.new }; method v($x) { ?$x } }; say C.t, C.u, C.v(Other), C.v(Other.new), C.new.v(Other);
+=== wrapped-submethod-private-method-frames
+class C { multi method Bool(C:D:) { True }; method !priv { ?self }; method t { self!priv }; submethod s { ?self }; method FALLBACK($n) { ?self } }; say C.t, C.s, C.zzz, C.new.t; my &w = C.^lookup('t'); say w(C);
+=== nextsame-inside-the-multi-candidates-themselves-still-wo
+class P { method foo($x) { "P$x" } }; class C is P { multi method foo(Int $x) { "Ci" ~ callsame() }; multi method foo(Str $x) { "Cs" ~ nextwith($x ~ '!') }; multi method foo($x) { 'Cany' } }; say C.new.foo(1), ' ', C.new.foo('a'), ' ', C.new.foo(1.5); class D is C { method foo($x) { 'D' ~ callsame() } }; say D.new.foo(1), ' ', D.new.foo(2.5);
+=== deferral-chain-across-role-class-parent-with-multi-in-mi
+class P { method m { 'P' } }; role R { method m { 'R>' ~ callsame() } }; class C is P does R { }; class D is C { multi method m() { 'D>' ~ callsame() } }; say D.new.m; say D.m; class E is D { method m { 'E>' ~ nextsame() } }; say E.new.m;
+=== samewith-and-redispatch
+class C { multi method f(Int $x) { $x > 0 ?? samewith($x - 1) !! 'zero' }; multi method f(Str $x) { samewith($x.chars) }; method t { self.f('abc') } }; say C.t, C.new.t, C.f(2);
+=== no-match-multi-vs-parent-s-same-named-method-direct
+class P { method foo { 'parent' } }; class C is P { multi method foo(C:D:) { 'child' } }; say (try C.foo) // "died {$!.^name}"; say C.new.foo;
+=== no-match-multi-by-arg-type-vs-parent-s-method
+class P { method bar($x) { "pbar$x" } }; class C is P { multi method bar(Int $x) { "cint$x" } }; say (try C.new.bar('s')) // "died {$!.^name}"; say C.new.bar(1);
+=== no-match-multi-vs-role-s-same-named-method
+role R { method baz($x) { "rbaz" } }; class C does R { multi method baz(Int $x) { "cint" } }; say (try C.new.baz('s')) // "died {$!.^name}";
+=== no-match-multi-vs-parent-s-multi
+class P { multi method q(Str $x) { "pstr" } }; class C is P { multi method q(Int $x) { "cint" } }; say (try C.new.q('s')) // "died {$!.^name}"; say (try C.new.q(1.5)) // "died {$!.^name}";
+=== user-multi-defined-d-on-type-object-direct
+class C { multi method defined(C:D:) { True } }; say (try C.defined) // "died {$!.^name}"; say C.new.defined;
+=== user-multi-bool-str-gist-raku-d-on-type-object-direct
+class C { multi method Bool(C:D:) { True }; multi method Str(C:D:) { 's' }; multi method gist(C:D:) { 'g' }; multi method raku(C:D:) { 'r' }; multi method WHICH(C:D:) { 'w' } }; say (try C.Bool) // "died {$!.^name}"; say (try C.gist) // "died {$!.^name}"; say (try C.raku) // "died {$!.^name}"; say (try C.WHICH.^name) // "died {$!.^name}"; say C; say (try so C) // "died {$!.^name}";
+=== user-multi-u-only-called-on-instance
+class C { multi method Bool(C:U:) { True }; multi method gist(C:U:) { 'ug' }; multi method Str(C:U:) { 'us' }; multi method elems(C:U:) { 9 } }; my $o = C.new; say (try ?$o) // "died {$!.^name}"; say (try $o.gist.substr(0,2)) // "died {$!.^name}"; say (try $o.Str.substr(0,2)) // "died {$!.^name}"; say (try $o.elems) // "died {$!.^name}";
+=== user-multi-with-extra-arg-on-any-methods
+class C { multi method elems(C:D: Int $x) { 'e' }; multi method list(C:D: Int $x) { 'l' }; multi method new(Int $x) { self.bless } }; say (try C.new.elems) // "died {$!.^name}"; say (try C.new(1).list.elems) // "died {$!.^name}"; say (try C.new.^name) // "died {$!.^name}";

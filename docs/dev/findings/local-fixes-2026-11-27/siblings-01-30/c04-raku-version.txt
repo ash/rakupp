@@ -1,0 +1,20 @@
+### attribute names in .raku of the family
+for $*KERNEL, $*DISTRO, $*VM, $*RAKU, $*RAKU.compiler, $*PERL { say .raku.match(/^ <[\w:]>+ '.new'/).Str, ' ', .raku.match(:g, / <|w> (<[\w-]>+) ' => '/).map(*[0].Str).unique.join(',').substr(0, 150) }
+### dd / gist / Str / put forms
+for $*KERNEL, $*DISTRO, $*VM { say .gist eq .name, ' ', .Str eq .name, ' ', "$_" eq .name, ' ', .raku.starts-with(.^name ~ '.new('), ' ', .WHAT.gist, ' ', .WHAT.raku, ' ', .^name, ' ', .DEFINITE, ' ', .WHICH.^name, ' ', .WHERE.^name }
+### raku of containers holding them
+say [$*KERNEL].raku.substr(0, 12); say {k => $*VM}.raku.substr(0, 16); say (a => $*DISTRO).raku.substr(0, 16); say ($*KERNEL,).gist eq "({$*KERNEL.name})"; my $k = $*KERNEL; say $k.raku.substr(0, 11); say $*KERNEL.item.raku.substr(0,11);
+### Version.new spellings
+for "1.2-3", "1a2", "a b", "1.2+", "1.2-", "1.*", "", "1..2", "1_2", "a_b", "1.2.3-rc1+build", "v1.2", "1.02", "01", "1.2.*+", "*", "1-2-3", "1+2", "+", "-", "1.a.2b3", "α1", "1 2", " 1", "1,2", "1/2", "1.2 ", "Darwin Kernel 25.6", "１２", "1.2e3" -> $s { my $v = try Version.new($s); say $s.raku, ' -> ', $! ?? "died {$!.^name}" !! "{$v.raku} {$v.Str.raku} {$v.gist} parts={$v.parts.raku} plus={$v.plus}" }
+### Version.new non-string args
+for 12, 1.5, v1.2, (1,2), [1, 'a'], True, Any, 1e0, Version.new('3+') -> $s { my $v = try Version.new($s); say $s.raku, ' -> ', $! ?? "died {$!.^name}" !! "{$v.raku} parts={$v.parts.raku} plus={$v.plus}" }; say (try Version.new.raku) // $!.^name; say (try Version.new(1, 2).raku) // $!.^name; say (try Version.new(:parts(1,2)).raku) // $!.^name;
+### Version literals and Str coercion
+say v1.2.raku, ' ', v1.2+.raku, ' ', v1.*.raku, ' ', v1.2.3.4.5.raku, ' ', v1.a2.raku, ' ', v12.raku; say "1.2-3".Version.raku, ' ', "a_b".Version.parts.raku, ' ', (try "".Version.raku) // $!.^name; say Version("1a2").raku; say (try 1.5.Version.raku) // $!.^name;
+### comparisons with mixed parts
+my @v = <1.2 1.a 1.a_b 1.a.b 1.10 1.9 1.2.0 1.2-3 1.2+ 1.* 1 1.0.0 a b_c 1.2a 1.2.a>; for @v X @v -> ($a, $b) { print (Version.new($a) cmp Version.new($b)).Int + 1 }; say ''; for @v X @v -> ($a, $b) { print +(Version.new($a) eqv Version.new($b)), +(Version.new($a) ~~ Version.new($b)), +(Version.new($a) == Version.new($b)) }; say '';
+### sort and min/max
+say <1.10 1.9 1.2a 1.a 1.a_b 1.a.b 1 1.0 a>.map({ Version.new($_) }).sort.map(*.Str).join(' '); say <1.10 1.9 1.a>.map({ Version.new($_) }).max.Str; say (Version.new('1.a_b') before Version.new('1.a.b')), (Version.new('1.2') === Version.new('1.2')), Version.new('1.2').WHICH;
+### Version methods
+my $v = Version.new('1.2a-3+'); say $v.parts.raku, $v.plus, $v.whatever, $v.elems // 'x', $v.Str, $v.gist, $v.raku; say (try $v[0]) // $!.^name; say (try $v.Numeric) // $!.^name; say (try $v.Int) // $!.^name; say $v.Bool; say Version.new('1.*').whatever; say (try $v.major) // $!.^name; say (try $v.lc) // $!.^name;
+### :ver adverb parsing shares the spelling
+class A:ver<1.2-3> { }; class B:ver<1a2>:auth<x> { }; say A.^ver.raku, ' ', B.^ver.raku, ' ', A.^ver.parts.raku, ' ', B.^auth; say $*RAKU.version.^name, ' ', $*RAKU.compiler.version.^name, ' ', $*KERNEL.version.^name, ' ', $*DISTRO.version.^name, ' ', $*VM.version.^name, ' ', $*KERNEL.release.^name;

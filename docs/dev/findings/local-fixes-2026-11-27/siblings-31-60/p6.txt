@@ -1,0 +1,32 @@
+=== p5-comma
+say 'a,b' ~~ m:P5/a,b/;
+=== p5-eq
+say so 'a=b' ~~ m:P5/a=b/;
+=== subst-comma
+my $s = 'a,b'; $s ~~ s/a,b/x/; say $s;
+=== token-eq
+my token foo { a=b }; say so 'a=b' ~~ /<foo>/;
+=== gram-comma
+grammar G { token TOP { a,b } }; say so G.parse('a,b');
+=== gram-rule-dash
+grammar G { rule TOP { a - b } }; say so G.parse('a - b');
+=== before-comma
+say so 'a,b' ~~ / <?before a,b> a /;
+=== interp-comma
+my $r = 'a,b'; say so 'a,b' ~~ / <$r> /;
+=== brace-close
+say so 'a}b' ~~ /a}b/;
+=== bracket-close
+say so 'a]b' ~~ /a]b/;
+=== gt
+say so 'a>b' ~~ /a>b/;
+=== colon
+say so 'a:b' ~~ /a:b/;
+=== tilde
+say so 'a~b' ~~ /a~b/;
+=== embedded-comment
+say so 'a,b' ~~ / a #`(x) , b /;
+=== quant-closure
+say so 'aa' ~~ / a ** {1,2} /;
+=== middot
+say so 'a·b' ~~ /a·b/;

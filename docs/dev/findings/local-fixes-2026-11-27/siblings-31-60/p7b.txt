@@ -1,0 +1,14 @@
+=== cs-sizet
+use NativeCall; class S is repr('CStruct') { has size_t $.n; has long $.l }; say nativesizeof(S);
+=== cs-int64
+use NativeCall; class S is repr('CStruct') { has int64 $.n; has int64 $.l }; say nativesizeof(S);
+=== cs-sizet-one
+use NativeCall; class S is repr('CStruct') { has size_t $.n }; say nativesizeof(S); say nativesizeof(size_t), nativesizeof(long), nativesizeof(ulonglong), nativesizeof(bool);
+=== cs-long-only
+use NativeCall; class S is repr('CStruct') { has long $.a; has long $.b; has int32 $.c }; say nativesizeof(S);
+=== hash2-typecheck
+my $K = Int; my $V = Int; my %h := Hash[$V, $K].new; try { %h{"str"} = "x" }; say $!.^name; say %h.keyof.^name, " ", %h.of.^name;
+=== smiley-typecheck
+my $T = Int:D; my @a := Array[$T].new(1, 2); try { @a.push(Int) }; say $!.^name;
+=== pointer-of
+use NativeCall; say Pointer[int32].of.^name; my $T = int32; say Pointer[$T].of.^name; say CArray[$T].of.^name;

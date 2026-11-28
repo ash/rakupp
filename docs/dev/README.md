@@ -18,6 +18,11 @@ The user-facing documentation is one level up, in [../](../README.md).
 
 ## Process
 
+- **[FIXING.md](FIXING.md)** — the rule for a fix that changes behaviour: name the
+  class the reported case belongs to, write the sibling probes first (another
+  spelling, method family, declarator, type, argument shape), fix where every
+  sibling passes through, and list what is left in `t/siblings/known.txt` on
+  purpose. Written after an audit found 34 of 40 recent fixes local.
 - **[MODULE-HUNTING.md](MODULE-HUNTING.md)** — how to find engine faults by
   running real distributions, staged cheapest-first: a compile pass, then a load
   pass, then the test suite, with Rakudo as the filter that throws out what is
@@ -67,6 +72,13 @@ Next up:
   `tctx_`, frame size and calls to closure compilation, fused integer leaves and
   a `--cnp` tier-up for loops. Schedules V6's P2, P3 and P6 items for the
   interpreter.
+- **[plans/GENERALISE-PLAN.md](plans/GENERALISE-PLAN.md)** — **fix the class,
+  not the case** (written 2026-11-27, not started). Six phases against the
+  five causes [findings/LOCAL-FIXES-2026-11-27.md](findings/LOCAL-FIXES-2026-11-27.md)
+  measured: a sibling gate and a rule for issue fixes, one guard vocabulary
+  for the ~90 shortcuts, user code asked before built-in arms, a type that is
+  more than its name, properties in place of source-shape tests, and tiers
+  that agree or refuse. Four decisions open.
 - **[plans/RAKUDO-ISSUES-PLAN.md](plans/RAKUDO-ISSUES-PLAN.md)** — **fixing what
   Rakudo's issue tracker found** (planned 2026-11-12, from
   [findings/RAKUDO-ISSUES-2026-11.md](findings/RAKUDO-ISSUES-2026-11.md)).
@@ -292,6 +304,11 @@ to look when what you want is not listed here.
 - **[findings/ROSETTACODE.md](findings/ROSETTACODE.md)** — Raku++ vs Rakudo on real
   [RosettaCode](https://rosettacode.org/wiki/Category:Raku) programs: the
   `tools/rc-compare.raku` harness, results, and the gaps it surfaces.
+- **[findings/LOCAL-FIXES-2026-11-27.md](findings/LOCAL-FIXES-2026-11-27.md)** —
+  how often a fix covers the reported case and not its class: 34 of 40 recent
+  issue fixes leave a neighbour wrong, 272 of 820 probes of a shadowed
+  built-in name diverge, and 22 divergences come from a shortcut's
+  hand-written guard.
 - **[findings/REVIEW-1.0.md](findings/REVIEW-1.0.md)** — the pre-1.0 independent
   review, and what it turned up.
 - **[findings/REVIEW-2.0.md](findings/REVIEW-2.0.md)** — the pre-2.0 review of the

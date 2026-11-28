@@ -1,0 +1,20 @@
+### lexical token, code block, bare call
+my token r { 'a' {} 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str;
+### lexical token, code assertion, bare call
+my token r { 'a' <?{ True }> 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str;
+### lexical regex (backtracking), code block, bare call
+my regex r { 'a' {} 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str;
+### lexical token, code block, aliased call
+my token r { 'a' {} 'bcd' }; say ('abcd' ~~ / [ <s=&r> | 'ab' ] /).Str;
+### lexical rule
+my rule r { 'a' {} 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str;
+### grammar regex declarator (not token) in proto candidate
+grammar G { token TOP { <a> }; proto regex a {*}; regex a:sym<x> { 'a' {} 'bcd' }; regex a:sym<y> { 'ab' } }; say G.subparse('abcd').Str;
+### grammar rule declarator in proto candidate
+grammar G { token TOP { <a> }; proto rule a {*}; rule a:sym<x> { 'a' {} 'bcd' }; rule a:sym<y> { 'ab' } }; say G.subparse('abcd').Str;
+### grammar regex called from alternation
+grammar G { token TOP { [ <c> | 'ab' ] }; regex c { 'a' {} 'bcd' } }; say G.subparse('abcd').Str;
+### lexical via variable interpolation
+my $r = / 'a' {} 'bcd' /; say ('abcd' ~~ / [ <$r> | 'ab' ] /).Str; say ('abcd' ~~ / [ $r | 'ab' ] /).Str;
+### nested proto from a lexical regex into grammar
+grammar G { proto token b {*}; token b:sym<1> { 'a' {} 'bcd' } }; say ('abcd' ~~ / [ <G::b> | 'ab' ] /).Str;

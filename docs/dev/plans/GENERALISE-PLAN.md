@@ -1,0 +1,304 @@
+# Plan: fix the class, not the case
+
+*Written 2026-11-27, before any code. It follows from
+[`findings/LOCAL-FIXES-2026-11-27.md`](../findings/LOCAL-FIXES-2026-11-27.md):
+34 of 40 recent issue fixes leave a neighbour of the fixed case wrong, 272 of
+820 probes of a shadowed built-in name diverge from Rakudo, and about 90
+shortcuts each carry a hand-written guard.*
+
+**Status: phase 0 is built (2026-11-28), except its CI step; see "Phase 0 — built"
+below. Phases 1–6 not started. Four decisions are open; see the last section.**
+
+**The number a stranger can re-measure:**
+
+```bash
+mkdir /tmp/shadow && cp docs/dev/findings/local-fixes-2026-11-27/shadow/{gen.raku,run.sh,tally.pl} /tmp/shadow && cd /tmp/shadow
+rakudo gen.raku && RAKUPP=/abs/path/build/rakupp RAKUDO=/abs/path/rakudo ./run.sh
+# 2026-11-27: same 533  diverge 272  rakudo-refuses 15
+```
+
+## What this plan is for
+
+The findings name five structural causes. Each makes the narrow fix the easy
+one to write. The plan removes them in the order of cost, cheapest first, and
+adds a gate at the start so that the habit cannot return while the rest is
+being done.
+
+It is not a conformance campaign. The 45 unrelated divergences the audits
+found, and the neighbours of the 34 fixes, are a backlog (phase 6). The phases
+before it change how fixes get written.
+
+| phase | cause it removes | size | risk |
+|---|---|---|---|
+| 0. The sibling gate and the rule | the process | small | none (tests and docs) |
+| 1. One guard vocabulary | 3: hand-written guards | medium | performance of the hot shortcuts |
+| 2. User code is asked first | 2: built-in arms pre-empt | medium | performance of object method calls |
+| 3. A type is more than its name | 1: types are names | large | wide; every name comparison |
+| 4. Properties, and opt-out | 4 and 5: shape tests, opt-in | ongoing | per conversion |
+| 5. Tiers agree or refuse | tiers | medium | `--exe` builds |
+| 6. The backlog | — | ongoing | — |
+
+Phases 1 and 2 are independent of each other. Phase 3 needs phase 0's gate and
+is easier after phase 2. Phase 4 is a rule plus a list, done as the code is
+touched.
+
+## Phase 0 — the sibling gate and the rule
+
+Nothing in the engine changes. Two things are added.
+
+**A gate: `t/siblings/`.** The probe kits from the findings become a suite.
+
+- Each probe file is a family: a fixed case and its neighbours along the axes
+  (spelling, method family, declarator, type, argument shape, quote kind).
+- Expected output is Rakudo's, generated once by a script and committed, as
+  `findings/corpus-diff/` does. CI needs no Rakudo.
+- A baseline file lists the probes that diverge today. The gate fails when a
+  probe not on the list diverges, and when a listed probe starts to agree
+  without being removed. The list only shrinks.
+- Seeds: the 820 shadowing probes, the 1,169 sibling probes, the 22 shortcut
+  programs.
+- The generator stays: `shadow/gen.raku` is 50 lines and adding a type or a
+  declarator to it is one word.
+
+**A rule for an issue fix.** Written as `docs/dev/FIXING.md`, listed in the dev index's Process section beside
+[`RELEASING.md`](../RELEASING.md), and into the instructions a coding session
+starts from:
+
+1. Before writing the fix, name the class: one sentence of the form "a user's
+   method beats a built-in arm of the same name", not "`Buf.new` on a user
+   class".
+2. Write the sibling probes first, along every axis in the table that applies,
+   and run them against Rakudo. They go into `t/siblings/`.
+3. Fix at the place all the siblings pass through. If the fix is a new
+   condition next to a shared routine (a name list, a node-kind test), say in
+   the commit message why the shared routine could not take it.
+4. Siblings that still diverge go on the baseline with the commit, on purpose,
+   not by omission.
+5. A comment on a new arm states what must stay true for the arm to be right.
+   The issue number and the module that prompted it go in the commit message.
+
+**Done when:** the gate is listed with the other separate gates in `t/README.md`,
+runs in CI, and the baseline is committed.
+
+### Phase 0 — built 2026-11-28
+
+- `t/siblings/run.raku` is the gate: 2,049 probes in 43 families, 1,219 agree,
+  827 are listed in `t/siblings/known.txt`, 3 have no stable answer from
+  Rakudo. About 13 s with eight workers; three runs in a row gave the same
+  827.
+- It compares stdout, the exit status and the type of the exception (both
+  engines run with `RAKU_EXCEPTIONS_HANDLER=JSON`). It fails on an unlisted
+  divergence, on a listed probe that now agrees, on a listed probe that no
+  longer exists and on a probe with no reference. All four were exercised.
+- The families: ten generated `shadow-*` ones (`t/siblings/gen/shadow.raku`),
+  thirty-two from the two sibling audits, one of shortcut programs.
+- Under the gate's comparison the shadowing matrix diverges on 277 of 820
+  probes. The findings counted 272 plus 15 that Rakudo refuses to compile,
+  with a looser comparison that also saw error wording.
+- [`FIXING.md`](../FIXING.md) is the rule; it is in the dev index's Process
+  section, `t/README.md` lists the gate, and `RELEASING.md` has it as gate 2a.
+- **Not done: CI.** The references come from macOS arm64. A few probes print
+  what the platform is (`$*KERNEL`, native sizes), and the `start` probes have
+  not run on a loaded runner. Next step: run the gate once on Linux, move what
+  differs into a platform-keyed skip, then add the step to `release.yml`.
+- Left out of the gate: `.pick(*)` on a 1,200,000-element Seq, which does not
+  finish in 30 s here (200,000 elements take 4.5 s, so it is quadratic). It
+  belongs in phase 6.
+
+## Phase 1 — one guard vocabulary
+
+Today each shortcut lists the override channels it thought of. After this
+phase a shortcut states which channels it may ignore, and why.
+
+**Design.**
+
+- A header, `src/Pristine.h`, owns the list of channels as bits: added method,
+  user metaobject, shadowed name, alias, race detector, value tag, cold block,
+  user operator, value smartmatch, wrapped sub, bound type name, revision
+  switch.
+- One word, `g_userTouched`, holds the global channels that are armed. Arming
+  happens where each flag is set today (`builtinExt_` insert, `haveCustomHows_`
+  store, `g_lexShadowMask`, …). A shortcut's global test becomes one load and
+  one mask.
+- Two predicates: `pristineType(v, waive)` for a type object and
+  `pristineValue(v, waive)` for a value. **The default is every channel.** A
+  site passes the channels it waives, with a comment giving the reason:
+  `pristineValue(inv, Waive::Hows /* a plain Str has no metaobject */)`.
+- The file-static helpers that approximate this today fold into it:
+  `typeMemoType`, `rtQueryPlain`, `rtPlainStr`, `plainIntArg`,
+  `plainWordValue`, `plainIntSlotValue` and the rest of the list in the
+  shortcut report, section 6.
+- A lint in the line-budget style: a raw `builtinExt_.empty()`,
+  `haveCustomHows_.load` or `lexShadowPossible` outside `Pristine.h` fails.
+
+**What it fixes directly:** the 16 interpreter divergences of the shortcut
+report (curry ignoring a user `infix:<+>`, the big-Int index, `[+]` of
+Durations, the enum arm of `==`, `prefix:<->`, the race reads of `.join` and
+`@a[expr]`, and the rest). They are the phase's tests.
+
+**Two arming bugs to fix on the way**, both from the report's section 4: a
+broad-typed user candidate (`multi sub infix:<+>(Cool, Cool)`) never arms
+`g_lexShadowMask`, and `my &prefix:<->` does not arm `g_userPrefixShadow`.
+
+**Gates.** Roast, `t/run.raku`, `t/exe/parity.raku`, `t/jit`. Performance: the
+shortcuts exist for speed, so `run-bench` before and after, with the order
+swapped once (the first command of a round wins about 0.6%). One load and a
+mask should be no slower than the three to twelve tests it replaces.
+
+**Done when:** the lint passes, the 16 programs agree with Rakudo, and no
+benchmark moves beyond noise.
+
+## Phase 2 — user code is asked first
+
+One rule at the top of the method call: **if the invocant's class is declared
+by the user, or has a user-declared ancestor, its method resolution order
+answers before any built-in arm.** Built-in arms are reached only for a core
+type, or by falling through to a core parent.
+
+- The rule covers instances and type objects. Today only instances get it
+  (`tryOwn`), with `new`, `perl` and `Stringy` excepted by name.
+- `FALLBACK` and `handles *` belong to the user class and are asked before the
+  path-method guard and every other name list.
+- A wrapped method or accessor is the user's method.
+- The path methods (`add`, `parent`, `dirname`, …) answer for a `Str` and an
+  `IO::Path`. The `kPathOnly` name list with its per-kind switch goes; the
+  test is the invocant's type.
+- The `!classes_.count(…)` tests (77 lines in 11 files) become
+  unreachable for user classes and are removed as the arms are touched.
+
+**What it fixes:** the eight type-object methods that lose to a built-in arm,
+`FALLBACK` and `handles *` pre-emption, the wrapped accessor, `subst-mutate`,
+`write-x`, `CALL-ME` on a class named `Set`, `(1..3).add('x')`.
+
+**Risk.** `methodCallOwn` moved ahead of the ladder for objects for a measured
+reason (the comment at `Builtins.cpp` ~6690: unwinding through the large
+frame). The extension to type objects must keep that. `MethodCallPart2.cpp` is
+close to its line ceiling; this phase removes lines from it.
+
+**Done when:** the `meth` rows of the shadowing matrix are 0 of 150, and the
+`FALLBACK`/`handles`/wrap probes agree.
+
+## Phase 3 — a type is more than its name
+
+The large one. 167 arms compare a type's name to a string, and the plan does
+not rewrite them.
+
+**Design: a colliding user type gets its own registry name.** The chain keeps
+asking `inv.s == "Int"`; the answer is true only for the core type.
+
+- When a declaration binds a name that is a core type's (`class Int`,
+  `my class Int`, `constant Int = …`, `subset Int`, an enum value `Int`,
+  `package Int`), the user type is registered under a distinct internal name
+  and the source name is bound lexically to it.
+- A type name is resolved once, where the name is evaluated or a declaration
+  reads it, through the lexical scope. `lexicalTypeName` already does this for
+  imports and constants at eleven call sites; it moves to the one place every
+  name passes through. `g_boundTypeMask` already says whether any scope bound
+  a core name, so a program that never does pays one load.
+- `.^name`, `.raku`, `.gist` and error messages print the source name.
+- `::('Int')`, `EVAL` and a module that exports such a type resolve through
+  the same lexical lookup.
+- `Int(42)` with a user `sub Int` in scope is a coercion: a parser rule,
+  separate and small.
+
+The alternative is a type id in `Value` and a rewrite of the name comparisons.
+It is cleaner and much larger, and it touches the `Value` layout, which has a
+32-byte floor. It can follow later if the registry-name scheme proves leaky.
+
+**What it fixes:** the `isa`, `~~`, `===`, signature, multi and inner-scope
+rows of the shadowing matrix, the `constant` and `enum` rows, and the latent
+`pkgKind_`/`classAliases_` gaps in `typeMatchMemo` and `isaMemo`, which then
+need no name-shadow channel at all.
+
+**Order inside the phase:** `class` and `my class` first (157 of the 272 divergences, with the
+scope row), then `constant`, then enum values, then
+`subset`/`role`/`package`.
+
+**Done when:** the shadowing matrix diverges only where the baseline says a
+row is out of scope, with a reason.
+
+## Phase 4 — properties, and opt-out
+
+Not one change. A rule for new fixes (phase 0, step 3) and two lists of
+existing code to convert when it is next touched.
+
+**Shape tests to turn into properties.** Each starts with a question the audit
+did not answer: does the value carry the property today?
+
+| property | shape tests that stand in for it | first step |
+|---|---|---|
+| the value arrives itemized | array-literal node kinds (`78bb0a72`), the `@$x` arm (`fe5df52a`), `my @b = $x` | find out whether a returned container keeps its item flag through a call |
+| the value is a Proxy, fetched once at binding | `kind == Call \|\| MethodCall` (`a10df015`) | one fetch point in binding, for `=`, parameters, `for`, `with` |
+| the source is lazy | a literal Range with one `.map` (`41e0b608`) | `for` asks the iterator, whatever built it |
+| the token is an infix; the term is a literal | six words and a list of literal kinds (`06212d97`) | the operator table and the term parser answer |
+| this is regex source | five characters on the literal path (`d3059bf5`) | the check moves into the regex parser that `token`, `s///` and `<?before>` share |
+| the routine is declared | "plain statements only" (`a9c5615f`, `1a5145f1`, `72e3db13`) | the `-c` check walks every block |
+
+**Opt-in to turn into opt-out.** The shared mechanism becomes the default and
+a member that cannot use it says so.
+
+- Seq streaming and the 1,000,000 drain cap: every producer and consumer
+  streams and reads to the end; the helper that keeps the cap for a running
+  gather is the exception, named.
+- Handle readers: a reader is lazy unless it is marked eager.
+- `Type(args)` coercion: one rule for every type, with the type's own
+  constructor as the fallback.
+- Trait arguments: one parser for `is name<…>`, `is name[…]`, `is name(…)`
+  used by every declarator.
+
+**Done when:** each row has either been converted or has a note in this file
+saying why not.
+
+## Phase 5 — tiers agree, or refuse
+
+- `t/siblings/` runs under `--exe` and `--exe -O` as well, on the families
+  that compile, with its own baseline. `--cnp` and `--jit` follow.
+- The `rt*` twins of the interpreter's shortcuts use `Pristine.h` (phase 1),
+  so a guard is written once.
+- What a compiled tier cannot honour, it refuses at compile time. Today
+  `augment` under `--exe` compiles and answers "No such method", and a wrap by
+  computed name is ignored. A refusal with a message is right; a silent wrong
+  answer is not.
+- The six tier divergences of the shortcut report are the tests.
+
+## Phase 6 — the backlog
+
+The neighbours of the 34 local fixes and the 45 unrelated divergences. They
+enter `t/siblings/` in phase 0 as baseline entries, so each one is a line that
+can be removed. Phases 1–4 remove many without being aimed at them. What is
+left is ordinary issue work, done under the phase 0 rule.
+
+## What this plan does not do
+
+- **It does not replace the method chain with a table.** A table keyed by
+  value kind and method name would make most shortcuts unnecessary, and
+  phases 1–3 make it more mechanical. It is a separate decision with its own
+  measurements: [`DISPATCH-PERF-PLAN.md`](DISPATCH-PERF-PLAN.md) records that a
+  call-site inline cache was built, measured neutral and reverted.
+- **It does not rewrite the 321 comments that cite an issue.** The rule
+  applies to new arms and to arms that are touched.
+- **It does not change `Value`.**
+
+## What would falsify it
+
+- Phase 1: the single mask is measurably slower than the hand-written guards
+  on the benchmarks the shortcuts were written for. Then the predicates stay
+  and the per-site waivers are tuned by hand, which is still one vocabulary.
+- Phase 3: the registry name leaks into user-visible output in more places
+  than can be enumerated (`.^name` in every error path). Then the type id in
+  `Value` is the route, and this phase's probes are its gate.
+- Phase 0: after a month under the rule, a second audit of 40 fixes still
+  finds most of them local. Then the rule is not what is missing, and the
+  cause is in how the work is specified.
+
+## Decisions to make before starting
+
+1. **Phase 3's route.** A registry name for a colliding user type
+   (recommended, smaller, no `Value` change), or a type id in `Value`.
+2. **`augment` and computed `.wrap` under `--exe`.** Refuse at compile time
+   (recommended), or implement.
+3. **Where the rule lives.** In the dev index's Process section and in the
+   standing instructions for coding sessions (recommended: both), or the
+   index only.
+4. **Order.** Phase 0, then 2, then 1, then 3 (recommended: 2 is the smallest
+   engine change with the most visible effect), or 1 before 2.

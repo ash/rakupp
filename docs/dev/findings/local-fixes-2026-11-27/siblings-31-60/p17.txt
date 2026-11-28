@@ -1,0 +1,10 @@
+=== ap1
+my @b; @b.append: gather { take $_ for ^5 }; say @b.elems;
+=== ap2
+my @b; @b.append(gather { take $_ for ^5 }); say @b.elems;
+=== ap3
+my @b; @b.push: gather { take $_ for ^5 }; say @b.elems; my @c; @c.append: (1,2,3).map(* + 1); say @c.elems; my @d; @d.prepend: gather { take 1 }; say @d.elems; my @e; @e.unshift: |gather { take 1; take 2 }; say @e.elems;
+=== ap4
+my @b = 0; my $g = gather { take $_ for ^5 }; @b.append: $g<>; say @b.elems; my @c; @c.append: (gather { take $_ for ^5 }); say @c.elems;
+=== mp1
+say (gather { take $_ for 3, 1, 2 }).minpairs; say (3, 1, 2).Seq.minpairs; say (3, 1, 2).map(* + 0).maxpairs;

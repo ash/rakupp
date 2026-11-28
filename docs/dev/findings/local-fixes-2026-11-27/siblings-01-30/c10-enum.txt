@@ -1,0 +1,58 @@
+### baseline
+enum numbers << :one(1) two three >>; for one, two { say .Int }
+### french quotes
+enum E « :a(1) b c »; for a, b { say .Int }
+### paren list colonpairs
+enum E (:a(1), :b(5), 'c'); for a, b, c { say .Int }
+### paren list bare colonpair flags
+enum E (:a, :b); for a, b { say .Int }; CATCH { default { say "died {.^name}" } }
+### colonpair without value in word list
+enum E << :a b >>; for a, b { say .raku }; CATCH { default { say "died {.^name}" } }
+### double-quoted keys
+enum E ("a", "b"); for a, b { say .Int }
+### mixed pair spellings
+enum E (a => 1, 'b' => 5, "c" => 7, :d(9), 'e'); for a, b, c, d, e { say .Int }
+### fat-arrow with quoted keys and trailing comma
+enum E ('a' => 1, 'b' => 2,); for a, b { say .Int }
+### q forms as keys
+enum E (q<a>, Q<b>, qq<c>, q{d}); for a, b, c, d { say .Int }
+### angle list inside parens
+enum E (<a b c>); for a, b { say .Int }
+### qw / qqw
+enum E qw<a b c>; enum F qqw<d e>; for a, b, d { say .Int }
+### quote-protected words in double angles
+enum E << a "b" 'c' >>; for a, b, c { say .Int }
+### constant list
+constant @names = <a b c>; enum E (@names); for a, b { say .Int }
+### computed list
+enum E (<a b c> Z=> 10, 20, 30); for a, b { say .Int }
+### computed list map
+enum E ((1..3).map({ "k$_" => $_ * 2 })); for k1, k2 { say .Int }
+### anonymous enum
+enum << :x(3) y >>; for x, y { say .Int }
+### my / our scoped
+my enum M << :a(1) b >>; our enum O << :c(4) d >>; for a, b, c, d { say .Int }
+### typed enum with string values
+enum S ( sa => 'x', sb => 'y' ); for sa, sb { say .Str }; enum T << :ta<p> tb >>; for ta, tb { say .Str }; CATCH { default { say "died {.^name}" } }
+### colonpair value forms
+enum E << :a<5> b >>; for a, b { say .Int }; enum F (:c<7>, :d[8], :e{9}); say c.value.raku; CATCH { default { say "died {.^name}" } }
+### colonpair negative and expression values
+enum E (:a(-1), :b(1 + 1), 'c'); for a, b, c { say .Int }
+### colonpair key with dash and digits
+enum E << :a-b(1) c-d e1 >>; for a-b, c-d, e1 { say .Int }
+### enum in class / package then used before block
+class K { enum E << :a(1) b >>; method t { for a, b { .Int.say } } }; K.t; for K::a, K::b { say .Int }; package P { our enum Q2 << :m(3) n >> }; for P::m, P::n { say .Int }
+### member before block in other statement kinds
+enum E << :a(1) b c >>; if b { say 'if' }; while c { say 'while'; last }; given b { say .Int }; with c { say .Int }; say do { a } + 1; my @x = (b, c).map: { .Int }; say @x; unless a { say 'unl' }; say (b xx 2).elems; loop (my $i = a; $i < c; $i++) { print $i }; say '';
+### member as listop-like before other tokens
+enum E << :a(1) b c >>; say b + 1; say b < c; say [a, b]; say b.succ; say (b, c).elems; say a ~ b; say b ?? 'y' !! 'n'; my %h = a => 1; say %h{a}:exists; say b => 1; say b, c;
+### is export enum colonpair in module-less file
+enum E is export << :a(1) b >>; for a, b { say .Int }
+### unit-scoped enum of Str type
+enum E of Str << :a<x> b >>; say a.value.raku; CATCH { default { say "died {.^name}" } }
+### single member colonpair
+enum E :a(3); say a.Int; enum F (:b(4)); say b.Int; enum G <c>; for c { say .Int }; CATCH { default { say "died {.^name}" } }
+### subset / constant / class before a block
+constant K = 5; subset Sm of Int; class Kl { }; for K, K { .say }; if K { say 'k' }; for Kl, Sm { say .^name }
+### sub-declared terms before a block
+sub term:<zz> { 7 }; constant yy = 3; my \ww = 4; for zz, yy, ww { .say }; if zz { say 'z' }

@@ -1,0 +1,71 @@
+# fffc225d (#274): writing through `OUR::` in a package creates the package variable.
+# The class: `OUR::` names the package the code was compiled in, whoever calls it.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== class-body-push
+class P { @OUR::B.push(5) }; say @P::B.elems, ' ', @P::B[0];
+=== module-body-hash-elem
+module P { %OUR::C<k> = 1 }; say %P::C<k>;
+=== role-body
+role P { $OUR::D = 3 }; say $P::D // 'undef';
+=== grammar-body
+grammar P { $OUR::D = 3 }; say $P::D // 'undef';
+=== inside-sub-in-package
+package P { sub f() { @OUR::B.push(5) }; f() }; say @P::B.elems;
+=== inside-method-in-class
+class P { method m() { $OUR::D = 7 } }; P.m; say $P::D // 'undef';
+=== list-assign
+package P { @OUR::B = 1, 2, 3 }; say @P::B.elems;
+=== index-assign
+package P { @OUR::B[2] = 1 }; say @P::B.elems;
+=== hash-assign-whole
+package P { %OUR::C = a => 1, b => 2 }; say %P::C.elems;
+=== scalar-increment
+package P { $OUR::D++; $OUR::D++ }; say $P::D;
+=== scalar-op-assign
+package P { $OUR::D ~= "x"; $OUR::D //= 4 }; say $P::D;
+=== hash-elem-increment
+package P { %OUR::C<k>++; %OUR::C<k> += 2 }; say %P::C<k>;
+=== append-unshift
+package P { @OUR::B.append(1, 2); @OUR::B.unshift(0) }; say @P::B.join(',');
+=== nested-package
+package P::Q { @OUR::B.push(5) }; say @P::Q::B.elems;
+=== bind
+package P { $OUR::D := 9 }; say $P::D // 'undef';
+=== subscript-form
+package P { OUR::<$D> = 9 }; say $P::D // 'undef';
+=== read-back-via-our-inside
+package P { @OUR::B.push(5); say @OUR::B.elems; say @B.elems; CATCH { default { say .^name } } };
+=== qualified-write-from-outside
+@P::B.push(5); %P::C<k> = 2; $P::D = 3; say @P::B.elems, %P::C<k>, $P::D;
+=== qualified-write-from-outside-ops
+@P::B[1] = 5; %P::C<k>++; $P::D ~= 'a'; say @P::B.elems, %P::C<k>, $P::D;
+=== global-write
+@GLOBAL::B.push(5); say @GLOBAL::B.elems; say @B.elems; CATCH { default { say .^name } };
+=== our-then-our-in-package
+package P { our @B = 1,2; @OUR::B.push(5); say @B.elems }; say @P::B.elems;
+=== method-push-in-class
+class P { method m() { @OUR::B.push(5) } }; P.m; say @P::B.elems; CATCH { default { say .^name } }
+=== method-hash-in-class
+class P { method m() { %OUR::C<k> = 1 } }; P.m; say %P::C<k> // 'undef'; CATCH { default { say .^name } }
+=== sub-in-class
+class P { our sub f() { $OUR::D = 7 } }; P::f(); say $P::D // 'undef';
+=== method-in-class-where-does-it-go
+class P { method m() { $OUR::D = 7; say $OUR::D } }; P.m; say $P::D // 'undef'; say $GLOBAL::D // 'gundef';
+=== method-in-grammar
+grammar P { method m() { $OUR::D = 7 } }; P.m; say $P::D // 'undef';
+=== method-in-role-composed
+role R { method m() { $OUR::D = 7 } }; class P does R {}; P.m; say $P::D // 'undef'; say $R::D // 'rundef';
+=== method-read-of-our-var
+class P { our $D = 4; method m() { $OUR::D } }; say P.m;
+=== method-read-of-our-after-write-from-body
+class P { $OUR::D = 4; method m() { $OUR::D // 'undef' } }; say P.m;
+=== block-in-package
+package P { if True { $OUR::D = 7 } }; say $P::D // 'undef';
+=== closure-in-package-called-outside
+package P { our &f = { $OUR::D = 7 } }; P::f(); say $P::D // 'undef';
+=== submethod-build
+class P { submethod BUILD() { $OUR::D = 7 } }; P.new; say $P::D // 'undef';
+=== role-body-runs-eagerly
+role P { say "body" }; say "end";
+=== qualified-interp-declared
+package Foo { our @BAR = 1,2; our %H = a => 1; our $S = 's' }; say "[@Foo::BAR[]] [%Foo::H{}] [$Foo::S] [@Foo::BAR[0]] [%Foo::H<a>]";

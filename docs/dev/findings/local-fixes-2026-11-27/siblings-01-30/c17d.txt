@@ -1,0 +1,8 @@
+### RUN-MAIN override proper signature
+sub RUN-MAIN(&main, $ret, *%n) { say 'custom run-main'; main(42) }; sub MAIN($n) { say "n=$n" }; BEGIN @*ARGS = <1>;
+### RUN-MAIN delegating to default
+sub RUN-MAIN(&main, $ret, *%n) { say 'before'; my $r = &*RUN-MAIN(&main, $ret, |%n); say 'after'; $r }; sub MAIN($n) { say "n=$n" }; BEGIN @*ARGS = <1>;
+### GENERATE-USAGE delegating to default, stdout
+sub GENERATE-USAGE(&main, |c) { my $d = &*GENERATE-USAGE(&main, |c); say 'default lines: ', $d.lines.elems; 'mine' }; sub MAIN(Int $n) { say "n=$n" }; BEGIN @*ARGS = <--help>;
+### ARGS-TO-CAPTURE delegating minimal
+sub ARGS-TO-CAPTURE(&main, @args) { &*ARGS-TO-CAPTURE(&main, @args) }; sub MAIN($a) { say "a=$a" }; BEGIN @*ARGS = <x>;

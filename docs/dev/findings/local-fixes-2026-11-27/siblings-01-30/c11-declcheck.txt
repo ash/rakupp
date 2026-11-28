@@ -1,0 +1,66 @@
+### baseline unexported scalar
+use Z; say $Q;
+### exported scalar ok
+use Z; say $EXP;
+### unexported array
+use Z; say @QA;
+### unexported hash
+use Z; say %QH;
+### tagged var without tag
+use Z; say $TAGGED;
+### tagged var with tag
+use Z :extra; say $TAGGED;
+### unexported our sub call
+use Z; say oursub();
+### lexical sub call
+use Z; say lexsub();
+### tagged sub without tag
+use Z; say tagsub();
+### unexported sub as &ref
+use Z; say &oursub;
+### unexported code var
+use Z; say &code;
+### unexported class
+use Z; say Hidden.new;
+### my class
+use Z; say MyHidden.new;
+### unexported constant
+use Z; say HK;
+### exported constant ok
+use Z; say EK;
+### unexported enum value
+use Z; say ha;
+### qualified access ok
+use Z; say $Z::Q, @Z::QA, Z::Hidden, Z::HK, Z::oursub();
+### need imports nothing
+need Z; say $EXP;
+### need then sub
+need Z; say expsub();
+### unit class our var
+use ZC; say $CQ;
+### unit class lexical var
+use ZC; say $LEX;
+### non-unit module block
+use ZP; say $PQ;
+### non-unit module block exported
+use ZP; say $PE;
+### non-unit module block sub
+use ZP; say psub();
+### transitive export not re-exported
+use ZU; say $EXP;
+### transitive sub not re-exported
+use ZU; say expsub();
+### interpolated in string
+use Z; say "v=$Q";
+### used in a nested block / sub
+use Z; sub f { $Q + 1 }; say 1;
+### attribute-like and twigils unaffected
+use Z; say $*Q // 'dyn'; say $?FILE.chars > 0;
+### assignment to unexported
+use Z; $Q = 5;
+### use inside block scoping
+{ use Z; say $EXP }; say $EXP;
+### require then var
+require Z; say $EXP;
+### import list on use
+use Z <$Q>; say $Q;

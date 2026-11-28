@@ -1,0 +1,18 @@
+### array in expression forms
+my @g = 1,2; sub a { @g }; say [do a()].elems, [do { @g }].elems, [True ?? a() !! 0].elems, [a() || 0].elems, [@g || 0].elems, [a() // 0].elems, [if 1 { @g }].elems, [try { @g }].elems, [try @g].elems, [slip a()].elems;
+### list/range/seq in expression forms
+sub l { (1,2) }; say [do l()].elems, [True ?? l() !! 0].elems, [l() || 0].elems, [True ?? 1..2 !! 0].elems, [(1,2).Seq || 0].elems, [do 1..2].elems, [try (1,2)].elems;
+### hash var in expression forms
+my %g = a=>1,b=>2; say [True ?? %g !! 0].elems, [%g // 0].elems, [%g or 0].elems, [%g andthen $_].elems, [do %g].elems, [(do %g)].elems, [%g but True].elems;
+### call spellings
+sub h { my %h = a=>1,b=>2; %h }; my &c = &h; my $c = &h; say [h].elems, [&h()].elems, [c()].elems, [$c()].elems, [$c.()].elems, [(h())].elems, [(h)].elems, [&h.()].elems, [&c()].elems;
+### object hash literal / typed hash var
+my %o{Int} = 1 => 2, 3 => 4; say [%o].elems, [:{1=>2, 3=>4}].elems, [:{1=>2, 3=>4}.clone].elems; my Int %t = a=>1,b=>2; say [%t].elems;
+### same in list assignment
+my %g = a=>1,b=>2; sub h { %g }; my @a = do h(); my @b = True ?? h() !! 0; my @c = h() || 0; my @d = (if 1 { %g }); my @e = try { %g }; say @a.elems, @b.elems, @c.elems, @d.elems, @e.elems;
+### same with parens list
+my %g = a=>1,b=>2; sub h { %g }; say (do h()).elems, (True ?? h() !! 0).elems, (h() || 0).elems; say (do h()).^name, (h() || 0).^name;
+### Map expression forms
+my $m = Map.new((a=>1,b=>2)); my %g := Map.new((a=>1,b=>2)); say [$m].elems, [$m<>].elems, [%g].elems, [%g || 0].elems, [Map.new((a=>1,b=>2)) || 0].elems;
+### for loop over same forms
+my %g = a=>1,b=>2; sub h { %g }; my $n = 0; for do h() { $n++ }; for (True ?? h() !! 0) { $n++ }; for (h() || 0) { $n++ }; say $n;

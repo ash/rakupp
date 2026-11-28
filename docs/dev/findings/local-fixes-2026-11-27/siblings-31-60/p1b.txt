@@ -1,0 +1,34 @@
+=== X-plus-junction
+say ((1, 2) X+ (1|3)).elems;
+=== X-junction-eq
+say ((1, 2) X== (1|3)).elems;
+=== X-sm-junction-var
+my $j = 1|3; say ((1, 2) X~~ $j).raku;
+=== Z-sm-junction
+say ((1, 2) Z~~ (1|3, 2|4)).raku;
+=== hyper-sm-pointy-list
+say (1, 2, 3) »~~» -> $x { $x > 1 };
+=== hyper-sm-wc-noparen
+say (1, 2, 3) »~~» *.so;
+=== X-sm-wc-paren
+say (1, 2) X~~ (* > 1);
+=== plain-zeroarity
+say 1 ~~ -> { True };
+=== plain-zeroarity-sub
+sub z() { True }; say 1 ~~ &z; say (1,) X~~ &z;
+=== given-when-zeroarity
+given 1 { when -> { True } { say "hit" } }
+=== grep-zeroarity
+say (1, 2).grep(-> { True });
+=== enc-gb
+try { say "中".encode("gb2312").bytes }; say $!.^name; try { say "中".encode("gb18030").bytes }; say $!.^name; try { say "中".encode("shiftjis").bytes }; say $!.^name;
+=== enc-u32
+try { say "x".encode("utf-32").bytes }; say $!.^name;
+=== enc-many
+for <utf-32 utf32 ucs-2 ucs2 utf-7 koi8-r cp1252 cp437 latin-2 iso-8859-2 iso-8859-15 macroman euc-jp big5 ebcdic binary bin raw windows-1250 utf-8-c8 utf16 US-ASCII ANSI_X3.4-1968 Latin1 WINDOWS-1252> -> $e { my $r = try "a".encode($e).bytes; print "$e=", ($r // $!.^name), " " }; say "";
+=== dec-many
+for <utf-32 utf32 ucs-2 koi8-r cp1252 latin-2 iso-8859-2 iso-8859-15 macroman euc-jp big5 gbk binary windows-1250 utf16 US-ASCII Latin1> -> $e { my $r = try Buf.new(97).decode($e); print "$e=", ($r // $!.^name), " " }; say "";
+=== enc-typeobj
+try "x".encode(Str); say $!.^name;
+=== enc-int
+try "x".encode(42); say $!.^name;

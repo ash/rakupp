@@ -1,0 +1,50 @@
+### fffc225d OUR write from method
+class P { method m() { $OUR::D = 7 } }; P.m; say $P::D // 'undef';
+### 26ec71cf class short name after bare require
+require Foo; say ::('Klass').hi; CATCH { default { say "died {.^name}" } }
+### 26ec71cf file-path require imports
+require "../lib2/Foo.rakumod"; say MY::<&foo>:exists;
+### f8666104 RAKU answers Str methods
+say (try $*RAKU.lc) // "died {$!.^name}"; say (try $*RAKU.compiler.chars) // "died {$!.^name}"; say $*RAKU.elems;
+### f8666104 extra positional accepted
+say (try $*KERNEL.name(1)) // "died {$!.^name}"; say (try Kernel.new.^name) // "died {$!.^name}"; say $*KERNEL ~~ Systemic;
+### 0fef8e51 ver adverb spelling
+class A:ver<1.2-3> { }; say A.^ver.raku; say Version.new('1.2-3').raku;
+### 0fef8e51 Version answers Str methods
+say (try v1.2.lc) // "died {$!.^name}"; say (try Version.new(1, 2).raku) // "died {$!.^name}";
+### e6278cea undefined invocant other path methods
+say (try Any.modified) // "died {$!.^name}"; say (try Any.lines.raku) // "died {$!.^name}"; class C { method FALLBACK($n, |c) { "fb:$n" } }; say (try C.dir) // "died {$!.^name}"; say C.zzz;
+### 43558c4f other types as paths
+say (try (1..3).add('x').^name) // "died {$!.^name}"; say (try Date.new(2020,1,1).parent.^name) // "died {$!.^name}"; say (try set(1).dirname) // "died {$!.^name}"; class C { method FALLBACK($n, |c) { "fb:$n" } }; say (try C.new.add('x')) // "died {$!.^name}";
+### 28fc129a lexical token with code assertion
+my token r { 'a' <?{ True }> 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str; my $q = / 'a' {} 'bcd' /; say ('abcd' ~~ / [ <$q> | 'ab' ] /).Str;
+### 43afaabe hash composer with paren statement list key
+say {(1; 3) => 4}.^name; say {(1, 3) => 4}.^name;
+### 8e5485ec computed enum list
+constant @names = <a b c>; enum E (@names); for a, b { say .Int }
+### 8e5485ec colonpair flag value
+enum E (:a, :b); say a.Int, b.Int;
+### 72e3db13 tagged export under -c (run without -c here: runtime)
+say 'see -c run';
+### c78578b9 no-match multi defers to parent
+class P { method foo { 'parent' } }; class C is P { multi method foo(C:D:) { 'child' } }; say (try C.foo) // "died {$!.^name}";
+### c78578b9 defined multi
+class C { multi method defined(C:D:) { True } }; say (try C.defined) // "died {$!.^name}";
+### fe5df52a assignment of undefined scalar
+my $x; my @b = $x; say @b.raku; say $x[*].raku; my %h; my @c = %h<k>; say @c.raku;
+### 78bb0a72 composer expression forms
+my %g = a => 1, b => 2; sub h { %g }; say [do h()].elems, [True ?? h() !! 0].elems, [h() || 0].elems, [(h)].elems, [try { %g }].elems, [:{1 => 2, 3 => 4}].elems; my @a = 1, 2; say [do { @a }].elems, [@a || 0].elems;
+### f54b0673 typed array of imported class
+say 'see lib4 run';
+### e46aa838 variable trait arg
+multi trait_mod:<is>(Variable $v, :$marked!) { say $marked.raku }; my $a is marked<x>; multi trait_mod:<is>(Routine $r, :$tagged!) { say $tagged.raku }; sub d() is tagged['q'] { }; sub f() is tagged<=s> { };
+### a10df015 named param / for pointy / raw
+my $n = 0; sub f() is rw { Proxy.new(FETCH => method () { ++$n }, STORE => method ($v) { }) }; sub h(:$v) { my $a = $v; my $b = $v; $a == $b ?? 'once' !! 'live' }; say h(v => f()); for f() -> $t { my $a = $t; my $b = $t; say $a == $b ?? 'once' !! 'live' }; sub r($a is raw) { my $p = $a; my $q = $a; $p == $q ?? 'once' !! 'live' }; say r(f());
+### b084275a later assignment and has
+class foo_t { }; my foo_t $x; say (try { $x = 5; 'stored' }) // "died {$!.^name}"; class C { has foo_t $.a }; say C.new.a.^name; class long { }; my long $l; say $l.^name; class int_t { }; my int_t $i; say $i.^name;
+### 82f6aba0 other quote chars in chained subscript
+my %o = o => { '‘k’' => 1, k => 2, "a'b'" => 3, 'a#b' => 4 }; say %o<o><‘k’> // 'miss'; say %o<o><a'b'> // 'miss';
+### 82f6aba0 hash char chained
+my %o = o => { 'a#b' => 4 }; say %o<o><a#b> // 'miss';
+### 9bcdc9e1 multi-arg coercer
+say Str(1, 2).raku; say Int(1, 2).raku; say Version(1, 2).raku; my $t = List; say $t(1, 2).raku; my $d = DateTime; say (try $d(5).raku) // "died {$!.^name}"; say (try Any(1, 2).raku) // "died {$!.^name}";

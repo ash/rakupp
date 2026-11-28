@@ -1,0 +1,98 @@
+=== fm-base
+for (^3).map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-range-var
+my $r = ^3; for $r.map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-range-const
+constant R = 0..2; for R.map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-array
+my @a = 0, 1, 2; for @a.map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-list
+for (0, 1, 2).map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-seq
+for (0, 1 ... 2).map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-map-map
+for (^3).map({ print "m$_ "; $_ }).map({ print "n$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-map-grep
+for (^3).map({ print "m$_ "; $_ }).grep({ print "g$_ "; True }) { print "b$_ " }; say "";
+=== fm-sub-form
+for map({ print "m$_ "; $_ }, ^3) { print "b$_ " }; say "";
+=== fm-sub-form-grep
+for grep({ print "g$_ "; True }, ^3) { print "b$_ " }; say "";
+=== fm-arity2
+for (^4).map(-> $a, $b { print "m$a$b "; $a + $b }) { print "b$_ " }; say "";
+=== fm-whatever
+my $c = 0; for (^3).map(* + 1) { print "b$_ " }; say "";
+=== fm-named-sub
+sub f($x) { print "m$x "; $x }; for (^3).map(&f) { print "b$_ " }; say "";
+=== fm-str-range
+for ('a'..'c').map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-rat-range
+for (0.5..2.5).map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-inf-range
+for (1..*).map({ print "m$_ "; $_ }) { print "b$_ "; last if $_ >= 3 }; say "";
+=== fm-flatmap
+for (^3).flatmap({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-kv
+for (^3).map({ print "m$_ "; $_ }).kv -> $k, $v { print "b$v " }; say "";
+=== fm-head
+for (^5).map({ print "m$_ "; $_ }).head(2) { print "b$_ " }; say "";
+=== fm-skip
+for (^4).map({ print "m$_ "; $_ }).skip(1) { print "b$_ " }; say "";
+=== fm-first
+say (^5).map({ print "m$_ "; $_ }).first(* > 1);
+=== fm-index
+say (^5).map({ print "m$_ "; $_ })[1];
+=== fm-var-seq
+my $s = (^3).map({ print "m$_ "; $_ }); for $s<> { print "b$_ " }; say "";
+=== fm-var-seq-list
+my @s = (^3).map({ print "m$_ "; $_ }); print "| "; for @s { print "b$_ " }; say "";
+=== fm-lazy-assign
+my \s = (^3).map({ print "m$_ "; $_ }); print "| "; for s { print "b$_ " }; say "";
+=== fm-stmt-mod
+print "b$_ " for (^3).map({ print "m$_ "; $_ }); say "";
+=== fm-stmt-mod-array
+my @a = 0,1,2; print "b$_ " for @a.map({ print "m$_ "; $_ }); say "";
+=== fm-pointy
+for (^3).map({ print "m$_ "; $_ }) -> $x { print "b$x " }; say "";
+=== fm-two-params
+for (^4).map({ print "m$_ "; $_ }) -> $x, $y { print "b$x$y " }; say "";
+=== fm-do-for
+my @r = do for (^3).map({ print "m$_ "; $_ }) { print "b$_ "; $_ }; say @r;
+=== fm-hash-keys
+my %h = a => 1; for %h.keys.map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-lines
+for "a\nb".lines.map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-comb
+for "ab".comb.map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-zip
+for (^3).map({ print "m$_ "; $_ }) Z (^3) -> ($a, $b) { print "b$a " }; say "";
+=== fm-range-method-sugar
+for ^3 .map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-reverse
+for (^3).reverse.map({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-pairs
+for (^3).pairs.map({ print "m{.key} "; $_ }) { print "b{.key} " }; say "";
+=== fm-grep-type
+for (^3).grep({ print "g$_ "; True }) { print "b$_ " }; say "";
+=== fm-map-last
+for (^5).map({ print "m$_ "; $_ }) { print "b$_ "; last if $_ == 1 }; say "";
+=== fm-array-last
+my @a = ^5; for @a.map({ print "m$_ "; $_ }) { print "b$_ "; last if $_ == 1 }; say "";
+=== fm-gather
+for (gather { for ^3 { print "t$_ "; take $_ } }) { print "b$_ " }; say "";
+=== fm-while-iter
+my $it = (^3).map({ print "m$_ "; $_ }).iterator; until (my $v := $it.pull-one) =:= IterationEnd { print "b$v " }; say "";
+=== fm-xx
+for ({ print "m "; 1 } xx 3) { print "b " }; say "";
+=== fm-map-in-sub
+sub f(@x) { @x.map({ print "m$_ "; $_ }) }; for f([0,1,2]) { print "b$_ " }; say "";
+=== fm-method-returning-map
+sub f() { (^3).map({ print "m$_ "; $_ }) }; for f() { print "b$_ " }; say "";
+=== fm-duckmap
+for (^3).duckmap({ print "m$_ "; $_ }) { print "b$_ " }; say "";
+=== fm-produce
+for (1..3).produce({ print "p "; $^a + $^b }) { print "b$_ " }; say "";
+=== fm-unique
+for (0,1,2).unique(:as({ print "u$_ "; $_ })) { print "b$_ " }; say "";
+=== fm-squish
+for (0,1,2).squish(:as({ print "u$_ "; $_ })) { print "b$_ " }; say "";

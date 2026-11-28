@@ -1,0 +1,68 @@
+=== s-getc-crlf
+my $fh = "small-crlf.txt".IO.open; my @c; while (my $c = $fh.getc).defined { @c.push($c.ords.join("+")) }; say @c.join(" "); $fh.close;
+=== s-getc-tell
+my $fh = "small-crlf.txt".IO.open; $fh.getc for ^3; say $fh.tell; $fh.close;
+=== s-readchars-crlf
+my $fh = "small-crlf.txt".IO.open; say $fh.readchars(3).ords; say $fh.tell; say $fh.readchars(100).ords; $fh.close;
+=== s-get-tell-crlf
+my $fh = "small-crlf.txt".IO.open; $fh.get; say $fh.tell; $fh.get; say $fh.tell; $fh.close;
+=== s-bom-tell
+my $fh = "small-bom.txt".IO.open; say $fh.get; say $fh.tell; $fh.close;
+=== s-bom-getc-tell
+my $fh = "small-bom.txt".IO.open; say $fh.getc.ord; say $fh.tell; $fh.close;
+=== s-nl-in-multi
+my $fh = "small5.txt".IO.open(:nl-in(["\n", "l"])); say $fh.lines.elems; $fh.close;
+=== s-nl-in-attr
+my $fh = "small5.txt".IO.open; $fh.nl-in = "3"; say $fh.lines.raku; $fh.close;
+=== s-utf8-on-latin1
+my $fh = "small-latin1.txt".IO.open; try { say $fh.lines.elems }; say $!.^name; $fh.close;
+=== s-slurp-latin1
+try { say "small-latin1.txt".IO.slurp.chars }; say $!.^name;
+=== s-lines-head-then-get
+my $fh = "small5.txt".IO.open; my @h = $fh.lines.head(2); say $fh.get; $fh.close;
+=== s-lines-first-then-get
+my $fh = "small5.txt".IO.open; my $x = $fh.lines.first(* eq "l2"); say $fh.get; $fh.close;
+=== s-lines-idx-then-get
+my $fh = "small5.txt".IO.open; my $x = $fh.lines[1]; say $fh.get; $fh.close;
+=== s-lines-for-last-then-get
+my $fh = "small5.txt".IO.open; for $fh.lines { last if $_ eq "l2" }; say $fh.get; $fh.close;
+=== s-lines-n-then-get
+my $fh = "small5.txt".IO.open; my @a = $fh.lines(2); say $fh.get; $fh.close;
+=== s-lines-map-head-then-get
+my $fh = "small5.txt".IO.open; my @a = $fh.lines.map(*.uc).head(2); say $fh.get; $fh.close;
+=== s-lines-grep-head-then-get
+my $fh = "small5.txt".IO.open; my @a = $fh.lines.grep(*.chars).head(2); say $fh.get; $fh.close;
+=== s-lines-pairs-head
+my $fh = "small5.txt".IO.open; my @a = $fh.lines.pairs.head(2); say $fh.get; $fh.close;
+=== s-lines-kv-head
+my $fh = "small5.txt".IO.open; my @a = $fh.lines.kv.head(2); say $fh.get; $fh.close;
+=== s-lines-skip-head
+my $fh = "small5.txt".IO.open; my @a = $fh.lines.skip(1).head(1); say $fh.get; $fh.close;
+=== s-lines-twice
+my $fh = "small5.txt".IO.open; my $l = $fh.lines; say $l.head(2); say $fh.lines.elems; $fh.close;
+=== s-words-head-then-get
+my $fh = "small5.txt".IO.open; my @a = $fh.words.head(2); say $fh.get; $fh.close;
+=== s-stdin-lines-head
+my $p = run($*EXECUTABLE, "-e", 'my @h = $*IN.lines.head(2); say $*IN.get', :in, :out); $p.in.say("l$_") for 1..5; $p.in.close; say $p.out.slurp(:close).trim;
+=== s-proc-readchars
+my $p = run("cat", "small5.txt", :out); say $p.out.readchars(4).raku; $p.out.close;
+=== s-proc-getc
+my $p = run("cat", "small5.txt", :out); say $p.out.getc.raku; $p.out.close;
+=== s-proc-lines-nochomp
+my $p = run("cat", "small5.txt", :out); say $p.out.lines(:!chomp).head(2).raku; $p.out.close;
+=== s-proc-chomp-false
+my $p = run("cat", "small5.txt", :out, :!chomp); say $p.out.get.raku; $p.out.close;
+=== s-proc-read
+my $p = run("cat", "small5.txt", :out, :bin); say $p.out.read(4); $p.out.close;
+=== s-proc-eof
+my $p = run("cat", "small5.txt", :out); my $n = 0; until $p.out.eof { $p.out.get; $n++ }; say $n; $p.out.close;
+=== s-proc-lines-head-get
+my $p = run("cat", "small5.txt", :out); my @h = $p.out.lines.head(2); say $p.out.get; $p.out.close;
+=== s-proc-split
+my $p = run("cat", "small5.txt", :out); say $p.out.split("l").elems; $p.out.close;
+=== s-proc-comb
+my $p = run("cat", "small5.txt", :out); say $p.out.comb.elems; $p.out.close;
+=== s-stdin-readchars
+my $p = run($*EXECUTABLE, "-e", 'say $*IN.readchars(4).raku; say $*IN.getc.raku; say $*IN.get.raku', :in, :out); $p.in.print("abcdefg\nhij\n"); $p.in.close; say $p.out.slurp(:close).trim;
+=== s-mix-get-read
+my $fh = "small5.txt".IO.open; $fh.get; try { say $fh.read(2) }; say $!.^name; $fh.close;

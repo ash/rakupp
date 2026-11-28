@@ -1,0 +1,32 @@
+### attribute accessor hash
+class C { has %.h = a => 1, b => 2; has @.a = 1,2,3; has $.s = { x => 1, y => 2 }; }; my $o = C.new; say [$o.h].elems, [$o.a].elems, [$o.s].elems;
+### sub returning kinds
+sub ra { my @a = 1,2,3; @a }; sub rl { (1,2,3) }; sub rs { (1,2,3).Seq }; sub rr { 1..3 }; sub rset { set 1,2,3 }; sub rp { a => 1 }; sub rm { Map.new((a=>1,b=>2)) }; sub ri { $[1,2,3] }; sub rih { ${ a=>1,b=>2 } };
+say [ra()].elems, [rl()].elems, [rs()].elems, [rr()].elems, [rset()].elems, [rp()].elems, [rm()].elems, [ri()].elems, [rih()].elems;
+### explicit return forms
+sub h1 { my %h = a=>1,b=>2; return %h }; sub h2 { my %h = a=>1,b=>2; %h.item }; sub h3 { my $h = { a=>1,b=>2 }; $h }; sub h4 { my $h = { a=>1,b=>2 }; return $h }; sub h5 { { a=>1,b=>2 } }; sub h6 { %( a=>1,b=>2 ) };
+say [h1()].elems, [h2()].elems, [h3()].elems, [h4()].elems, [h5()].elems, [h6()].elems;
+### list composer and assignment
+sub h { my %h = a=>1,b=>2; %h }; say (h()).elems, (h(),).elems, [h(),].elems; my @a = h(); say @a.elems; my @b = (h()); say @b.elems; my @c = [h()]; say @c.elems;
+### call spellings
+sub h { my %h = a=>1,b=>2; %h }; my &c = &h; my $c = &h; say [h].elems, [&h()].elems, [h.()].elems, [c()].elems, [$c()].elems, [$c.()].elems, [(h())].elems, [(h)].elems;
+### expression forms
+sub h { my %h = a=>1,b=>2; %h }; my %g = a=>1,b=>2; say [do h()].elems, [do { %g }].elems, [True ?? h() !! 0].elems, [h() || 0].elems, [%g || 0].elems, [h() // 0].elems, [(%g)].elems, [%g<>].elems;
+### statement forms
+my %g = a=>1,b=>2; say [if 1 { %g }].elems, [do if 1 { %g }].elems, [gather { take %g }].elems, [try { %g }].elems, [try %g].elems;
+### hash elements and deconts
+my %g = a=>1,b=>2; my %o = h => %g; my $s = %g; my @l = %g,; say [%o<h>].elems, [%o<h><>].elems, [$s<>].elems, [@l[0]].elems, [@l[0]<>].elems, [$s.self].elems, [%g.self].elems, [$s.Hash].elems, [$s.clone].elems;
+### method call results
+my %g = a=>1,b=>2; say [%g.Map].elems, [%g.clone].elems, [%g.Hash].elems, [%g.item].elems, [%g.pairs].elems, [%g.keys].elems, [%g.antipairs].elems, [%g.invert].elems, [%g.Set].elems, [%g.Bag].elems;
+### Array.new and other constructors
+sub h { my %h = a=>1,b=>2; %h }; say Array.new(h()).elems, List.new(h()).elems, (h(), ).Array.elems, Array(h()).elems, h().Array.elems, [|h()].elems, [h().list].elems;
+### object hash and typed
+sub oh { my %h{Int} = 1 => 2, 3 => 4; %h }; sub th { my Int %h = a=>1,b=>2; %h }; say [oh()].elems, [th()].elems, [:{1=>2, 3=>4}].elems;
+### method returning hash
+class C { method m { my %h = a=>1,b=>2; %h }; method r { my %h = a=>1,b=>2; return %h } ; method i { my $h = %(a=>1,b=>2); $h } }; say [C.m].elems, [C.r].elems, [C.i].elems, [C.new.m].elems, [C."m"()].elems, [C.?m].elems;
+### hyper / map results
+sub h { my %h = a=>1,b=>2; %h }; say [(1,2).map({ h() })].elems, [h() xx 2].elems, [h(), h()].elems, [flat h(), h()].elems, [slip h()].elems;
+### brackets in other positions
+sub h { my %h = a=>1,b=>2; %h }; my @a; @a.push: [h()]; say @a[0].elems; sub f(@x) { @x.elems }; say f([h()]); say [h()].raku.chars > 10; my $r = [h()]; say $r.elems;
+### rw / is raw returns
+my %g = a=>1,b=>2; sub rw is rw { %g }; sub raw is raw { %g }; my $i = %g; sub ritem is rw { $i }; say [rw()].elems, [raw()].elems, [ritem()].elems;

@@ -1,0 +1,12 @@
+### no module undeclared sub
+say nosuchsub();
+### no module undeclared class
+say Hidden.new;
+### no module undeclared bare term
+say HK;
+### module present, name nowhere
+use Z; say nosuchsub();
+### module present, class nowhere
+use Z; say Nowhere.new;
+### run (not -c) unexported sub
+use Z; say 'start'; say oursub();

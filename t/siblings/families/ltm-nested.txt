@@ -1,0 +1,65 @@
+# 28fc129a (#286): longest-token ranking sees through a nested proto and a parameterized rule.
+# The class: the declarative prefix of an alternative, however the subrule is reached.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== baseline-nested-proto-prefix
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<x> { <b> }; token a:sym<y> { 'ab' }; proto token b {*}; token b:sym<1> { 'a' <?{ True }> 'bcd' }; token b:sym<2> { 'a' } }; say G.subparse('abcd').Str;
+=== baseline-parameterized-rule-prefix
+grammar G { token TOP { [ 'x' <p('y')> | 'xy' <q> ] }; token p($n) { $n 'zw' }; token q { 'z' } }; say G.subparse('xyzw').Str;
+=== plain-token-called-from-proto-candidate-code-assertion-e
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<x> { <c> }; token a:sym<y> { 'ab' }; token c { 'a' <?{ True }> 'bcd' } }; say G.subparse('abcd').Str;
+=== non-capturing-call-c
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<x> { <.c> }; token a:sym<y> { 'ab' }; token c { 'a' <?{ True }> 'bcd' } }; say G.subparse('abcd').Str;
+=== aliased-call-n-c-and-n-c
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<x> { <n=.c> }; token a:sym<y> { 'ab' }; token c { 'a' {} 'bcd' } }; say G.subparse('abcd').Str; grammar H { token TOP { [ <n=c> | 'ab' ] }; token c { 'a' {} 'bcd' } }; say H.subparse('abcd').Str;
+=== two-level-nested-proto
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<x> { <b> }; token a:sym<y> { 'ab' }; proto token b {*}; token b:sym<1> { <c> }; proto token c {*}; token c:sym<1> { 'a' {} 'bcd' }; token c:sym<2> { 'zz' } }; say G.subparse('abcd').Str;
+=== nested-proto-with-sym
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<x> { <b> }; token a:sym<y> { 'ab' }; proto token b {*}; token b:sym<a> { <sym> {} 'bcd' }; token b:sym<abc> { <sym> } }; say G.subparse('abcd').Str;
+=== inherited-rule-in-nested-call
+grammar B { token c { 'a' {} 'bcd' }; proto token b {*}; token b:sym<1> { 'a' {} 'bcd' } }; grammar G is B { token TOP { <a> }; proto token a {*}; token a:sym<x> { <c> }; token a:sym<y> { 'ab' } }; say G.subparse('abcd').Str; grammar G2 is B { token TOP { <a> }; proto token a {*}; token a:sym<x> { <b> }; token a:sym<y> { 'ab' } }; say G2.subparse('abcd').Str;
+=== role-supplied-rule
+role R { token c { 'a' {} 'bcd' } }; grammar G does R { token TOP { <a> }; proto token a {*}; token a:sym<x> { <c> }; token a:sym<y> { 'ab' } }; say G.subparse('abcd').Str;
+=== parameterized-colon-form-named-arg-alias-non-capturing
+grammar G { token TOP { [ 'x' <p: 'y'> | 'xy' 'z' ] }; token p($n) { $n 'zw' } }; say G.subparse('xyzw').Str; grammar H { token TOP { [ 'x' <p(:n<y>)> | 'xy' 'z' ] }; token p(:$n) { $n 'zw' } }; say H.subparse('xyzw').Str; grammar I { token TOP { [ 'x' <.p('y')> | 'xy' 'z' ] }; token p($n) { $n 'zw' } }; say I.subparse('xyzw').Str; grammar J { token TOP { [ 'x' <k=p('y')> | 'xy' 'z' ] }; token p($n) { $n 'zw' } }; say J.subparse('xyzw').Str;
+=== parameterized-where-param-is-not-read-first
+grammar G { token TOP { [ 'x' <p('q')> | 'xyz' ] }; token p($n) { 'yzw' $n } }; say G.subparse('xyzwq').Str; say G.subparse('xyzw').Str;
+=== parameterized-rule-with-default-param-called-bare
+grammar G { token TOP { [ 'x' <p> | 'xy' 'z' ] }; token p($n = 'y') { $n 'zw' } }; say G.subparse('xyzw').Str;
+=== alternation-inside-a-called-rule
+grammar G { token TOP { [ <c> | 'abc' ] }; token c { [ 'a' {} 'bcd' | 'ab' ] } }; say G.subparse('abcd').Str;
+=== lexical-regex-call-r-and-my-regex
+my token r { 'a' {} 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str; my regex s { 'a' <?{ True }> 'bcd' }; say ('abcd' ~~ / [ <s=&s> | 'ab' ] /).Str;
+=== other-prefix-terminators-inside-nested-proto-candidate
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<x> { <b> }; token a:sym<y> { 'ab' }; proto token b {*}; token b:sym<1> { 'a' :my $v = 1; 'bcd' }; token b:sym<2> { 'q' } }; say G.subparse('abcd').Str; grammar H { token TOP { <a> }; proto token a {*}; token a:sym<x> { <b> }; token a:sym<y> { 'ab' }; proto token b {*}; token b:sym<1> { 'a' <?before 'b'> 'bcd' }; token b:sym<2> { 'q' } }; say H.subparse('abcd').Str;
+=== sequential-alternation-and-backref-in-nested
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<x> { <b> }; token a:sym<y> { 'ab' }; proto token b {*}; token b:sym<1> { 'a' [ 'x' || 'bcd' ] }; token b:sym<2> { 'q' } }; say G.subparse('abcd').Str; grammar H { token TOP { [ <c> | 'aa' ] }; token c { ('a') $0 'cd' } }; say H.subparse('aacd').Str;
+=== quantified-call-and-separator
+grammar G { token TOP { [ <c>+ | 'aaa' ] }; token c { 'a' {} 'a' } }; say G.subparse('aaaa').Str; grammar H { token TOP { [ <c>+ % ',' | 'a,a' ] }; token c { 'a' } }; say H.subparse('a,a,a').Str; grammar I { token TOP { [ <c> ** 2 | 'aaa' ] }; token c { 'a' } }; say I.subparse('aaa').Str;
+=== multi-token-candidates-documented-gap
+grammar G { token TOP { [ <f(0)> | 'ab' ] }; multi token f(0) { 'a' {} 'bcd' }; multi token f(1) { 'zz' } }; say G.subparse('abcd').Str;
+=== recursion-through-nested-proto
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<paren> { '(' <a> ')' }; token a:sym<lit> { 'x' }; token a:sym<pp> { '((' 'x' }; }; say G.subparse('((x))').Str;
+=== cross-grammar-call
+grammar O { token c { 'a' {} 'bcd' } }; grammar G { token TOP { [ <O::c> | 'ab' ] } }; say G.subparse('abcd').Str;
+=== ties-declaration-order-vs-literal-length-through-nested
+grammar G { token TOP { <a> }; proto token a {*}; token a:sym<x> { <b> }; token a:sym<y> { \w+ }; proto token b {*}; token b:sym<1> { 'abc' } }; say G.subparse('abc').<a>.keys.sort; grammar H { token TOP { <a> }; proto token a {*}; token a:sym<y> { \w ** 3 }; token a:sym<x> { <b> }; proto token b {*}; token b:sym<1> { 'abc' } }; say H.subparse('abc').<a>.keys.sort;
+=== lexical-token-code-block-bare-call
+my token r { 'a' {} 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str;
+=== lexical-token-code-assertion-bare-call
+my token r { 'a' <?{ True }> 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str;
+=== lexical-regex-backtracking-code-block-bare-call
+my regex r { 'a' {} 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str;
+=== lexical-token-code-block-aliased-call
+my token r { 'a' {} 'bcd' }; say ('abcd' ~~ / [ <s=&r> | 'ab' ] /).Str;
+=== lexical-rule
+my rule r { 'a' {} 'bcd' }; say ('abcd' ~~ / [ <&r> | 'ab' ] /).Str;
+=== grammar-regex-declarator-not-token-in-proto-candidate
+grammar G { token TOP { <a> }; proto regex a {*}; regex a:sym<x> { 'a' {} 'bcd' }; regex a:sym<y> { 'ab' } }; say G.subparse('abcd').Str;
+=== grammar-rule-declarator-in-proto-candidate
+grammar G { token TOP { <a> }; proto rule a {*}; rule a:sym<x> { 'a' {} 'bcd' }; rule a:sym<y> { 'ab' } }; say G.subparse('abcd').Str;
+=== grammar-regex-called-from-alternation
+grammar G { token TOP { [ <c> | 'ab' ] }; regex c { 'a' {} 'bcd' } }; say G.subparse('abcd').Str;
+=== lexical-via-variable-interpolation
+my $r = / 'a' {} 'bcd' /; say ('abcd' ~~ / [ <$r> | 'ab' ] /).Str; say ('abcd' ~~ / [ $r | 'ab' ] /).Str;
+=== nested-proto-from-a-lexical-regex-into-grammar
+grammar G { proto token b {*}; token b:sym<1> { 'a' {} 'bcd' } }; say ('abcd' ~~ / [ <G::b> | 'ab' ] /).Str;

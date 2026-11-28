@@ -1,0 +1,43 @@
+# e6278cea, 43558c4f (#275): IO::Path methods on a non-path invocant raise X::Method::NotFound.
+# The class: a path method answers for a Str and an IO::Path, and a user class's own methods and FALLBACK come first.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== path-methods-on-defined-non-path-values
+my @m = <add child sibling parent basename extension resolve relative absolute is-absolute is-relative parts dirname volume cleanup open e d f l r w x s z rw rwx modified accessed changed mode inode dev created user group slurp lines words comb dir contents succ pred IO path SPEC CWD watch absolute-path stem chdir-ok canonpath is-root l-target>;
+class C { }
+for 42, 1.5, True, (1,2), {a=>1}, (a => 1), {;}, C.new, 1..3, now, Date.new(2020,1,1), v1.2, 1e0, <1 2>.Seq, set(1), 1+2i, 'x'.encode, /a/ -> $v { say $v.^name, ': ', @m.map(-> $m { my $r = try { my $x = ($m eq 'add'|'child'|'sibling'|'relative' ?? $v."$m"('x') !! $v."$m"()); $x.sink if $x ~~ Failure; $x }; $m ~ '=' ~ ($! ?? 'X' !! $r.^name.substr(0,6)) }).join(' ') }
+=== path-methods-on-undefined-invocants
+my @m = <add child sibling parent basename extension resolve relative absolute is-absolute is-relative parts dirname volume cleanup open e d f l r w x s z rw rwx modified accessed changed mode inode dev created user group slurp lines words comb dir contents succ pred IO path SPEC CWD watch>;
+class C { }; class P is IO::Path { }; role R { }; subset S of Str; enum E <aa bb>;
+for Any, Mu, Int, Str, Cool, C, P, R, S, E, IO::Path, IO::Handle, IO, IO::Spec, IO::Path::Unix, Nil, Failure, List, Hash, Date, Code, Numeric -> $v { say $v.^name, ': ', @m.map(-> $m { my $r = try { my $x = ($m eq 'add'|'child'|'sibling'|'relative' ?? $v."$m"('x') !! $v."$m"()); $x.sink if $x ~~ Failure:D; $x }; $m ~ '=' ~ ($! ?? $!.^name.subst('X::', '').substr(0,9) !! ($r.defined ?? '' !! 'U:') ~ $r.^name.substr(0,6)) }).join(' ') }
+=== str-invocant-documented-as-kept
+for <add child sibling parent basename extension resolve absolute is-absolute parts dirname volume cleanup e d f s slurp open> -> $m { my $r = try { $m eq 'add'|'child'|'sibling' ?? "zz"."$m"('x') !! "zz"."$m"() }; say $m, ' ', $! ?? "died {$!.^name}" !! $r.^name }
+=== str-subclasses-allomorphs-stringy
+class MyS is Str { }; for <1>, MyS.new(value => 'q'), 'a' but role { }, "zz".Str -> $v { say $v.^name, ' ', <add parent basename e>.map(-> $m { my $r = try { $m eq 'add' ?? $v."$m"('x') !! $v."$m"() }; $m ~ '=' ~ ($! ?? 'X' !! $r.^name) }).join(' ') }
+=== sub-forms-and-other-spellings
+say (try basename(42)) // "died {$!.^name}"; say (try dirname(42)) // "died {$!.^name}"; say (try 42.&basename) // "died {$!.^name}"; say (try 42.?add('x')).raku; say (try 42.+parent) // "died {$!.^name}"; say (try (1,2)».parent) // "died {$!.^name}"; say (try 42."parent"()) // "died {$!.^name}"; my $m = 'parent'; say (try 42."$m"()) // "died {$!.^name}"; say 42.can('parent').elems, 42.can('add').elems, 'x'.can('parent').elems, 'x'.IO.can('parent').elems > 0, 42.^can('basename').elems, 42.^lookup('parent').defined, 'x'.^can('add').elems;
+=== user-class-with-its-own-fallback-handles
+class C { method parent { 'own' }; method FALLBACK($n, |c) { "fb:$n" } }; say C.new.parent, ' ', C.new.add('x'), ' ', C.new.basename, ' ', C.parent, ' ', C.sibling('q'); class D { has $.p handles <basename parent> = 'a/b'.IO }; say D.new.basename, ' ', D.new.parent, ' ', (try D.new.add('x')) // "died {$!.^name}"; class F is IO::Path { }; say F.new('a/b').basename, ' ', F.new('a/b').add('c').^name; class G does IO { }; say (try G.new.basename) // "died {$!.^name}";
+=== roles-mixed-into-non-path-multi-parent-classes
+class A { }; class B { }; class AB is A is B { }; say (try AB.new.add('x').^name) // "died {$!.^name}"; say (try AB.new.parent.^name) // "died {$!.^name}"; class H is Hash { }; say (try H.new.parent.^name) // "died {$!.^name}"; say (try H.new.add('x').^name) // "died {$!.^name}"; class K is IO::Handle { }; say (try K.new.parent.^name) // "died {$!.^name}"; say (try (42 but role { }).parent.^name) // "died {$!.^name}"; say (try BagHash.new.parent.^name) // "died {$!.^name}"; say (try $*OUT.parent.^name) // "died {$!.^name}"; say (try $*OUT.basename.^name) // "died {$!.^name}"; say (try SetHash.new.child('x').^name) // "died {$!.^name}"; say (try %(a=>1).basename.^name) // "died {$!.^name}";
+=== minimal-range-and-date-as-paths
+say (try (1..3).add('x').raku) // "died {$!.^name}"; say (try Date.new(2020,1,1).parent.raku) // "died {$!.^name}"; say (try v1.2.basename.raku) // "died {$!.^name}"; say (try set(1).dirname.raku) // "died {$!.^name}"; say (try /a/.extension.raku) // "died {$!.^name}"; say (try 'a'.encode.parent.raku) // "died {$!.^name}"; say (try DateTime.new(0).sibling('x').raku) // "died {$!.^name}"; say (try now.parent.raku) // "died {$!.^name}"; say (try Duration.new(1).basename.raku) // "died {$!.^name}";
+=== minimal-io-and-lines-on-non-cool
+say (try (a => 1).IO.raku) // "died {$!.^name}"; say (try {;}.IO.^name) // "died {$!.^name}"; say (try v1.2.IO.raku) // "died {$!.^name}"; say (try (a => 1).lines.raku) // "died {$!.^name}"; say (try set(1).IO.raku) // "died {$!.^name}"; say (try Date.new(2020,1,1).IO.raku) // "died {$!.^name}"; class C { }; say (try C.new.IO.^name) // "died {$!.^name}"; say (try C.new.lines.^name) // "died {$!.^name}"; say (try C.new.slurp.^name) // "died {$!.^name}";
+=== minimal-undefined-invocant-other-methods
+say (try Any.modified) // "died {$!.^name}"; say (try Any.lines.raku) // "died {$!.^name}"; say (try Any.words.raku) // "died {$!.^name}"; say (try Any.succ.raku) // "died {$!.^name}"; say (try Any.path.raku) // "died {$!.^name}"; say (try Int.lines.raku) // "died {$!.^name}"; class C { }; say (try C.modified) // "died {$!.^name}"; say (try C.lines.raku) // "died {$!.^name}"; say (try C.chars) // "died {$!.^name}"; say (try C.succ) // "died {$!.^name}"; say (try Any.mkdir.raku) // "died {$!.^name}"; say (try Any.s) // "died {$!.^name}"; say (try Any.spurt('')) // "died {$!.^name}";
+=== user-fallback-class
+class C { method parent { 'own' }; method FALLBACK($n, |c) { "fb:$n" } }; say C.new.parent; say C.new.add('x'); say C.new.basename; say C.parent; say C.sibling('q');
+=== handles
+class D { has $.p handles <basename parent> = 'a/b'.IO }; say D.new.basename, ' ', D.new.parent.raku, ' ', (try D.new.add('x')) // "died {$!.^name}";
+=== subclass-of-io-path
+class F is IO::Path { }; say F.new('a/b').basename, ' ', F.new('a/b').add('c').^name;
+=== does-io
+class G does IO { }; say (try G.new.basename) // "died {$!.^name}";
+=== fallback-instance
+class C { method FALLBACK($n, |c) { "fb:$n" } }; say C.new.foo; for <basename add parent open dirname volume e slurp lines IO> -> $m { say $m, ' ', (try C.new."$m"()) // "died {$!.^name}" }
+=== fallback-type-object
+class C { method FALLBACK($n, |c) { "fb:$n" } }; say C.foo; for <basename add parent open dirname contents dir e lines> -> $m { say $m, ' ', (try C."$m"()) // "died {$!.^name}" }
+=== role-provided-and-inherited-own-methods
+role R { method parent { 'role' } }; class C does R { }; class B { method add($x) { "base$x" } }; class D is B { }; say C.new.parent, C.parent, D.new.add(1), D.add(2); class E { method basename { 'e' } }; say (E.new but role { }).basename; my $o = E.new but role { method dirname { 'mixed' } }; say $o.dirname;
+=== call-me-handles-delegation
+class W { has $.p handles * = 'a/b'.IO }; say (try W.new.basename) // "died {$!.^name}"; say (try W.new.add('c').^name) // "died {$!.^name}"; class V { has IO::Path $.p handles IO::Path = 'a/b'.IO }; say (try V.new.dirname) // "died {$!.^name}";

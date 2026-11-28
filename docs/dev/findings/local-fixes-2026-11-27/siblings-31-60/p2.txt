@@ -1,0 +1,88 @@
+=== ro-complex
+try { (1+2i).re = 3 }; say $!.^name;
+=== ro-chars-incr
+try { "ab".chars++ }; say $!.^name;
+=== ro-list-elems
+try { (1,2).elems = 3 }; say $!.^name;
+=== ro-array-elems
+my @a = 1,2; try { @a.elems = 5 }; say $!.^name; say @a.elems;
+=== ro-hash-elems
+my %h = a => 1; try { %h.elems = 5 }; say $!.^name;
+=== ro-with-args
+try { "abc".substr(0,1) = "x" }; say $!.^name;
+=== ro-substr-rw
+my $s = "abc"; $s.substr-rw(0,1) = "x"; say $s;
+=== ro-pair-key
+my $p = a => 1; try { $p.key = "b" }; say $!.^name; $p.value = 5; say $p;
+=== ro-range
+try { (1..5).min = 3 }; say $!.^name;
+=== ro-date
+try { Date.new(2020,1,1).year = 3 }; say $!.^name;
+=== ro-version
+try { v1.2.parts = 3 }; say $!.^name;
+=== ro-sub-call
+sub f { 42 }; try { f() = 3 }; say $!.^name;
+=== ro-sub-call-incr
+sub f { 42 }; try { f()++ }; say $!.^name;
+=== ro-literal
+try { EVAL '42 = 3' }; say $!.^name; try { EVAL '"a" ~= "b"' }; say $!.^name;
+=== ro-bind
+my $n = 3; try { EVAL '$n.abs := 3' }; say $!.^name;
+=== ro-str-sq
+try { 'ab'.uc = 1 }; say $!.^name; say $!.message;
+=== ro-typeobj
+try { Int.abs = 1 }; say $!.^name;
+=== ro-set
+try { set(1,2).elems = 1 }; say $!.^name;
+=== ro-seq
+try { (1,2).Seq.elems = 1 }; say $!.^name;
+=== ro-num-neg
+try { (-1.5e0).abs -= 1 }; say $!.^name; say $!.message;
+=== ro-first-elem
+my @a = 1,2; @a.first = 9; say @a; @a.head = 7; say @a; @a.tail = 8; say @a;
+=== grab-mixhash-n
+my $f = MixHash.new(<a b c>).grab(2); say $f.^name;
+=== grabpairs-mixhash
+my $f = MixHash.new(<a b c>).grabpairs; say $f.^name;
+=== grab-mix
+try { Mix.new(<a b>).grab }; say $!.^name;
+=== grabpairs-mix
+try { Mix.new(<a b>).grabpairs }; say $!.^name;
+=== grab-set-bag
+try { Set.new(<a b>).grab }; say $!.^name; try { Bag.new(<a b>).grab }; say $!.^name; try { Bag.new(<a b>).grabpairs }; say $!.^name; try { Set.new(<a b>).grabpairs }; say $!.^name;
+=== grab-baghash
+my $b = BagHash.new(<a a>); say $b.grab; say $b.grabpairs; say $b.elems; my $s = SetHash.new(<a>); say $s.grabpairs; say $s.elems;
+=== grab-typeobj
+try { say MixHash.grab.^name }; say $!.^name;
+=== pick-mix
+try { say Mix.new(<a b>).pick.^name }; say $!.^name; try { say MixHash.new(<a b>).pick.^name }; say $!.^name; say Mix.new(<a>).roll;
+=== pickpairs-mix
+try { say Mix.new(<a b>).pickpairs.^name }; say $!.^name; try { say MixHash.new(<a b>).pickpairs.^name }; say $!.^name;
+=== range-div0
+try { say ((1..5) / 0).min }; say $!.^name, " ", $!.message;
+=== range-mod0
+try { say ((1..5) % 0).min }; say $!.^name;
+=== range-div0-int
+try { say ((1..5) div 0) }; say $!.^name;
+=== range-excl-div0
+try { say ((1^..^5) / 0).max }; say $!.^name, " ", $!.message;
+=== range-times
+say (1..5) * 2; say (1..5) + 1; say (1..5) - 1; say (1..5) / 2; say ((1..5) * 0);
+=== range-rev-div
+try { say 10 / (1..5) }; say $!.^name; 
+=== subset-ret-msg
+subset Ev of Int where * %% 2; sub f(--> Ev) { 3 }; try f(); say $!.^name, " | ", $!.message;
+=== subset-ret-method
+subset Ev of Int where * %% 2; class C { method m(--> Ev) { 3 } }; try C.m; say $!.^name, " | ", $!.message;
+=== subset-ret-str-dq
+subset NE of Str where *.chars; sub f(--> NE) { "" }; try f(); say $!.^name, " | ", $!.message;
+=== subset-ret-returns
+subset Ev of Int where * %% 2; sub f() returns Ev { 3 }; try f(); say $!.^name, " | ", $!.message;
+=== subset-ret-pointy
+subset Ev of Int where * %% 2; my $b = -> --> Ev { 3 }; try $b(); say $!.^name, " | ", $!.message;
+=== subset-ret-typeobj
+subset Ev of Int where * %% 2; sub f(--> Ev) { Str }; try f(); say $!.^name, " | ", $!.message;
+=== subset-ret-nil
+subset Ev of Int where * %% 2; sub f(--> Ev) { Nil }; say f().raku; sub g(--> Ev) { fail "x" }; say g().^name;
+=== type-ret-msg
+sub f(--> Int) { "a" }; try f(); say $!.^name, " | ", $!.message;

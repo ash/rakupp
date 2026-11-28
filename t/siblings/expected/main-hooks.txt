@@ -1,0 +1,50 @@
+=== baseline-args-to-capture-lexical-sub
+| X Y
+[exit 0]
+=== args-to-capture-returning-named
+| v=2
+[exit 0]
+=== args-to-capture-with-multi-main
+| int 5
+[exit 0]
+=== args-to-capture-calling-default-via-callsame-like-args-t
+| default gave \("x", :flag(Bool::True))
+| x True
+[exit 0]
+=== generate-usage-lexical-sub
+[exit 2 ?]
+=== generate-usage-with-help
+| custom help
+[exit 0]
+=== generate-usage-delegating-to-default
+[exit 2 ?]
+=== run-main-override
+[exit 1 X::AdHoc]
+=== usage-inside-main
+| True
+| True
+[exit 0]
+=== sub-main-opts-named-anywhere
+| x Bool::True
+[exit 0]
+=== sub-main-opts-bundling
+| True True Any
+[exit 0]
+=== sub-main-opts-numeric-suffix-as-value-coerce-allomorphs
+| IntStr.new(2, "2")
+[exit 0]
+=== main-negation-and-typed-named-baseline
+| Bool::False IntStr.new(3, "3") ["a", "b"] "q"
+[exit 0]
+=== args-to-capture-as-our-sub-and-as-dynamic-var
+| our
+[exit 0]
+=== dynamic-args-to-capture-assignment
+| x
+[exit 0]
+=== args-to-capture-inside-a-module-block-exported-main-less
+| mod
+[exit 0]
+=== args-to-capture-with-unit-sub-main
+| unit 2
+[exit 0]

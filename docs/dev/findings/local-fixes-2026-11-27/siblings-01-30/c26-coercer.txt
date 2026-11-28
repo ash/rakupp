@@ -1,0 +1,22 @@
+### one Int arg, many types
+for <Str Int Num Rat Bool Numeric Real Cool Any Mu Stringy Complex FatRat Duration Instant Version Date DateTime Range List Array Hash Map Pair Seq Slip Capture Set SetHash Bag BagHash Mix MixHash Blob Buf utf8 Uni Junction Positional Associative Callable Iterable IO::Path IO::Handle Order Endian Signal Whatever Code Block Regex Match Exception Failure Promise Supply Supplier Channel Lock Thread Proc Stash Scalar Proxy Nil Empty IntStr NumStr RatStr Allomorph UInt Rational Dateish int num str uint8 int8 uint64 atomicint ObjAt ValueObjAt Kernel Distro VM Compiler Encoding Backtrace Parameter Signature Label Grammar Semaphore IterationBuffer PseudoStash Method Sub Routine Pod::Block Tap Cancellation Collation Telemetry> -> $n { my $t = ::($n); my $r = try $t(5); say $n, ' ', $! ?? "died {$!.^name}" !! $r.^name ~ ' ' ~ ($r.defined ?? (try $r.gist.substr(0, 20)) // '?' !! 'undef') }
+### one Str arg
+for <Int Num Rat Bool Numeric Real Complex Duration Instant Version Date DateTime Range List Array Hash Map Pair Set Bag Mix Blob Buf utf8 Uni IO::Path Order Regex Exception Failure UInt int num str uint8 IntStr Allomorph Stringy> -> $n { my $t = ::($n); my $r = try $t("7"); say $n, ' ', $! ?? "died {$!.^name}" !! $r.^name ~ ' ' ~ ($r.defined ?? (try $r.gist.substr(0, 20)) // '?' !! 'undef') }
+### zero args
+for <Str Int Num Rat Bool Duration Instant Version Date Range List Array Hash Map Pair Set Bag Blob Buf utf8 IO::Path Order Promise Supply Channel Any Mu Cool> -> $n { my $t = ::($n); my $r = try $t(); say $n, ' ', $! ?? "died {$!.^name}" !! $r.^name ~ ' ' ~ ($r.defined ?? 'def' !! 'undef') }
+### two args
+for <Str Int Num Rat Bool Duration Version Date Range List Array Hash Map Pair Set Bag Blob Buf utf8 IO::Path Complex Any Mu Cool Slip Seq Capture Junction> -> $n { my $t = ::($n); my $r = try $t(1, 2); say $n, ' ', $! ?? "died {$!.^name}" !! $r.^name ~ ' ' ~ ($r.defined ?? (try $r.gist.substr(0, 20)) // '?' !! 'undef') }
+### static spellings
+say Duration(120).^name, ' ', Duration(1.5).raku; say Blob(1,2).raku; say Buf(1,2).raku; say buf8(1,2).raku; say blob16(1,2).raku; say Blob[uint16](1,2).raku; say Buf[int32](1).raku; say utf8(104,105).decode; say Blob("abc".encode).raku;
+### parameter and variable coercion types
+sub f(Duration() $d) { $d.^name }; say f(5); sub g(Blob() $b) { $b.^name }; say (try g((1,2))) // $!.^name; my Duration() $x = 5; say $x.^name; sub h(Instant() $i) { $i.^name }; say (try h(5)) // $!.^name; sub k(Version() $v) { $v.raku }; say (try k("1.2")) // $!.^name; sub m(Date() $d) { $d.raku }; say (try m("2020-01-02")) // $!.^name; sub p(IO::Path() $p) { $p.^name }; say p("x"); sub r(Range() $r) { $r.raku }; say (try r(5)) // $!.^name;
+### named args and adverbs on coercer call
+say (try Date(:year(2020), :month(1), :day(2)).raku) // $!.^name; say (try Duration(:x).raku) // $!.^name; say (try Int(5, :x).raku) // $!.^name; say (try Rat(1, 3).raku) // $!.^name; say (try Complex(1, 2).raku) // $!.^name; say (try Pair("a", 1).raku) // $!.^name;
+### type object argument
+for <Int Str Duration Blob Date Range Version List Array Set> -> $n { my $t = ::($n); my $r = try $t($t); say $n, ' ', $! ?? "died {$!.^name}" !! $r.^name ~ ' ' ~ ($r.defined ?? 'def' !! 'undef'); my $r2 = try $t(Any); say '  Any: ', $! ?? "died {$!.^name}" !! $r2.^name ~ ' ' ~ ($r2.defined ?? 'def' !! 'undef'); }
+### user class coercers
+class C { has $.v; method COERCE($x) { C.new(v => $x) } }; say C(5).v; say (try C(1, 2).v) // $!.^name; say (try C().^name) // $!.^name; class D { }; say (try D(5).^name) // $!.^name; class E { has $.v; multi method COERCE(Int $x) { E.new(v => "i$x") }; multi method COERCE(Str $x) { E.new(v => "s$x") } }; say E(5).v, E("a").v; say (try E(1.5).v) // $!.^name; sub f(C() $c) { $c.v }; say f(7); say 5.C.v // 'x'; CATCH { default { say .^name } }
+### method form of the same coercions
+for <Duration Blob Buf Instant Range Version Date IO Set Map Capture Seq Slip Pair Complex FatRat> -> $n { my $r = try 5."$n"(); say $n, ' ', $! ?? "died {$!.^name}" !! $r.^name }
+### subclass and subset coercer
+class MyInt is Int { }; say (try MyInt(5).^name) // $!.^name; subset Pos of Int where * > 0; say (try Pos(5).raku) // $!.^name; say (try Pos(-5).raku) // $!.^name; enum Col <red green>; say Col(1), ' ', (try Col(7).raku) // $!.^name, ' ', (try Col("red").raku) // $!.^name; class MyDur is Duration { }; say (try MyDur(5).^name) // $!.^name;

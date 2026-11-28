@@ -1,0 +1,156 @@
+=== ro-complex
+| X::Assignment::RO
+[exit 0]
+=== ro-chars-incr
+| X::Multi::NoMatch
+[exit 0]
+=== ro-list-elems
+| X::Assignment::RO
+[exit 0]
+=== ro-array-elems
+| X::Assignment::RO
+| 2
+[exit 0]
+=== ro-hash-elems
+| X::Assignment::RO
+[exit 0]
+=== ro-with-args
+| X::Assignment::RO
+[exit 0]
+=== ro-substr-rw
+| xbc
+[exit 0]
+=== ro-pair-key
+| X::Assignment::RO
+[exit 1 X::Assignment::RO]
+=== ro-range
+| X::Assignment::RO
+[exit 0]
+=== ro-date
+| X::Assignment::RO
+[exit 0]
+=== ro-version
+| X::Assignment::RO
+[exit 0]
+=== ro-sub-call
+| X::Assignment::RO
+[exit 0]
+=== ro-sub-call-incr
+| X::Multi::NoMatch
+[exit 0]
+=== ro-literal
+| X::Assignment::RO
+| X::Assignment::RO
+[exit 0]
+=== ro-bind
+| X::Bind+{X::Comp}
+[exit 0]
+=== ro-str-sq
+| X::Assignment::RO
+| Cannot modify an immutable Str (AB)
+[exit 0]
+=== ro-typeobj
+| X::Parameter::InvalidConcreteness
+[exit 0]
+=== ro-set
+| X::Assignment::RO
+[exit 0]
+=== ro-seq
+| X::Assignment::RO
+[exit 0]
+=== ro-num-neg
+| X::Assignment::RO
+| Cannot modify an immutable Num (1.5)
+[exit 0]
+=== ro-first-elem
+| [9 2]
+| [7 2]
+| [7 8]
+[exit 0]
+=== grab-mixhash-n
+| Failure
+[exit 0]
+=== grabpairs-mixhash
+| Pair
+[exit 0]
+=== grab-mix
+| X::Immutable
+[exit 0]
+=== grabpairs-mix
+| X::Immutable
+[exit 0]
+=== grab-set-bag
+| X::Immutable
+| X::Immutable
+| X::Immutable
+| X::Immutable
+[exit 0]
+=== grab-baghash
+| a
+| a => 1
+| 0
+| a => True
+| 0
+[exit 0]
+=== grab-typeobj
+| X::Multi::NoMatch
+[exit 0]
+=== pick-mix
+| X::AdHoc
+| X::AdHoc
+| a
+[exit 0]
+=== pickpairs-mix
+| Pair
+| Nil
+| Pair
+| Nil
+[exit 0]
+=== range-div0
+| X::Numeric::DivideByZero Attempt to divide 1 by zero when coercing Rational to Str
+[exit 0]
+=== range-mod0
+| X::Numeric::DivideByZero
+[exit 0]
+=== range-div0-int
+| X::Numeric::DivideByZero
+[exit 0]
+=== range-excl-div0
+| X::Numeric::DivideByZero Attempt to divide 1 by zero when coercing Rational to Str
+[exit 0]
+=== range-times
+| 2..10
+| 2..6
+| 0..4
+| 0.5..2.5
+| 0..0
+[exit 0]
+=== range-rev-div
+| 2
+| Nil
+[exit 0]
+=== subset-ret-msg
+| X::TypeCheck::Return | Type check failed for return value; expected Ev but got Int (3)
+[exit 0]
+=== subset-ret-method
+| X::TypeCheck::Return | Type check failed for return value; expected Ev but got Int (3)
+[exit 0]
+=== subset-ret-str-dq
+| X::TypeCheck::Return | Type check failed for return value; expected NE but got Str ("")
+[exit 0]
+=== subset-ret-returns
+| X::TypeCheck::Return | Type check failed for return value; expected Ev but got Int (3)
+[exit 0]
+=== subset-ret-pointy
+| X::TypeCheck::Return | Type check failed for return value; expected Ev but got Int (3)
+[exit 0]
+=== subset-ret-typeobj
+| X::TypeCheck::Return | Type check failed for return value; expected Ev but got Str (Str)
+[exit 0]
+=== subset-ret-nil
+| Nil
+| Failure
+[exit 0]
+=== type-ret-msg
+| X::TypeCheck::Return | Type check failed for return value; expected Int but got Str ("a")
+[exit 0]

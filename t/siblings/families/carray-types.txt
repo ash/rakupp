@@ -1,0 +1,63 @@
+# 901a4cca (#261): `CArray[size_t]` and a run-time `Type[$T]`.
+# The class: a parameterized type whose arguments are values, for every parametric type.
+# From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+=== ca-const-alias
+use NativeCall; constant gsize = uint64; my $a = CArray[gsize].new(5, 6); say $a.elems, " ", $a[1], " ", $a.^name;
+=== ca-my-const
+use NativeCall; my constant mytype = int32; my $a = CArray[mytype].new(5, 6); say $a.elems, " ", $a[1];
+=== ca-sigilless
+use NativeCall; my \T = size_t; my $a = CArray[T].new(5, 6); say $a.elems, " ", $a[1], " ", $a.^name;
+=== ca-lower-class
+use NativeCall; class point is repr('CStruct') { has int32 $.x }; my $a = CArray[point].new; say $a.^name;
+=== ca-pointer-param
+use NativeCall; my $p = Pointer[size_t].new; say $p.^name; my $T = int32; say Pointer[$T].new.^name;
+=== ca-two-runtime
+my $K = Str; my $V = Int; my %h := Hash[$V, $K].new; %h<a> = 1; say %h.^name, " ", %h<a>;
+=== ca-hash-one-runtime
+my $V = Int; my %h := Hash[$V].new; %h<a> = 1; say %h.^name;
+=== ca-mixed
+my $K = Str; my %h := Hash[Int, $K].new; %h<a> = 1; say %h.^name;
+=== ca-array-native-runtime
+my $T = int32; my $a = array[$T].new(1, 2); say $a.^name, " ", $a.sum;
+=== ca-array-native-literal
+my $a = array[int32].new(1, 2); say $a.^name, " ", $a.sum; my $b = array[num64].new(1e0); say $b.^name;
+=== ca-blob-runtime
+my $T = uint16; say Blob[$T].new(1, 2).raku; say Buf[uint32].new(7).raku;
+=== ca-smiley-runtime
+my $T = Int:D; my @a := Array[$T].new(1, 2); say @a.^name;
+=== ca-positional-param
+my $T = Int; say Positional[$T].^name; say Array[Int] ~~ Positional[$T]; say Callable[$T].^name;
+=== ca-role-param
+role R[::T] { method t { T.^name } }; my $X = Str; say R[$X].new.t; class C does R[Int] { }; say C.t;
+=== ca-in-sig
+use NativeCall; sub f(CArray[size_t] $a) { $a.elems }; say f(CArray[size_t].new(1, 2, 3));
+=== ca-typed-var
+use NativeCall; my CArray[size_t] $a .= new(1, 2); say $a.elems;
+=== ca-attr
+use NativeCall; class C { has CArray[ssize_t] $.a = CArray[ssize_t].new(4) }; say C.new.a[0];
+=== ca-c-types-plain
+use NativeCall; my size_t $n = 5; my long $l = -3; my ulonglong $u = 7; say $n + $l + $u; say size_t.^name, " ", long.^name;
+=== ca-allocate
+use NativeCall; my $a = CArray[size_t].allocate(3); say $a.elems, " ", $a[0];
+=== ca-cstruct-field
+use NativeCall; class S is repr('CStruct') { has size_t $.n; has long $.l }; my $s = S.new(n => 3, l => -2); say $s.n + $s.l; say nativesizeof(S);
+=== ca-type-capture
+sub mk(::T) { Array[T].new }; say mk(Int).^name; sub mk2($t) { Array[$t].new }; say mk2(Str).^name;
+=== ca-index-typeobj-hash
+my %h = Int => 1; my $T = Int; say %h{$T.^name}; my @a = 1,2,3; say @a[1];
+=== ca-typeobj-subscript-list
+my $T = Int; say (Int, Str)[1].^name; my @t = Int, Str; say @t[0].^name; say Array[@t[0]].new(1).raku;
+=== cs-sizet
+use NativeCall; class S is repr('CStruct') { has size_t $.n; has long $.l }; say nativesizeof(S);
+=== cs-int64
+use NativeCall; class S is repr('CStruct') { has int64 $.n; has int64 $.l }; say nativesizeof(S);
+=== cs-sizet-one
+use NativeCall; class S is repr('CStruct') { has size_t $.n }; say nativesizeof(S); say nativesizeof(size_t), nativesizeof(long), nativesizeof(ulonglong), nativesizeof(bool);
+=== cs-long-only
+use NativeCall; class S is repr('CStruct') { has long $.a; has long $.b; has int32 $.c }; say nativesizeof(S);
+=== hash2-typecheck
+my $K = Int; my $V = Int; my %h := Hash[$V, $K].new; try { %h{"str"} = "x" }; say $!.^name; say %h.keyof.^name, " ", %h.of.^name;
+=== smiley-typecheck
+my $T = Int:D; my @a := Array[$T].new(1, 2); try { @a.push(Int) }; say $!.^name;
+=== pointer-of
+use NativeCall; say Pointer[int32].of.^name; my $T = int32; say Pointer[$T].of.^name; say CArray[$T].of.^name;

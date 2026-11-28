@@ -1,0 +1,96 @@
+=== Int
+| 42
+[exit 0]
+=== Str
+| 42
+[exit 0]
+=== Num
+| 42
+[exit 0]
+=== Rat
+| 42
+[exit 0]
+=== Bool
+| True
+[exit 0]
+=== List
+| (42)
+[exit 0]
+=== Array
+| [42]
+[exit 0]
+=== Hash
+[exit 1 X::Hash::Store::OddNumber]
+=== Map
+[exit 1 X::Hash::Store::OddNumber]
+=== Set
+| Set(42)
+[exit 0]
+=== Bag
+| Bag(42)
+[exit 0]
+=== Pair
+[exit 1 X::Coerce::Impossible]
+=== Range
+[exit 1 X::Parameter::InvalidConcreteness]
+=== Buf
+| Buf:0x<2A>
+[exit 0]
+=== Blob
+| Blob:0x<2A>
+[exit 0]
+=== Date
+[exit 1 X::Coerce::Impossible]
+=== DateTime
+| 1970-01-01T00:00:42Z
+[exit 0]
+=== Duration
+| 42
+[exit 0]
+=== Version
+| v42
+[exit 0]
+=== Complex
+| 42+0i
+[exit 0]
+=== Seq
+| (42)
+[exit 0]
+=== Any
+| 42
+[exit 0]
+=== Mu
+| 42
+[exit 0]
+=== Cool
+| 42
+[exit 0]
+=== Exception
+[exit 1 X::Coerce::Impossible]
+=== Promise
+[exit 1 X::Coerce::Impossible]
+=== Supply
+| Supply.new
+[exit 0]
+=== Channel
+[exit 1 X::Coerce::Impossible]
+=== Match
+[exit 1 X::Coerce::Impossible]
+=== Regex
+[exit 1 X::AdHoc]
+=== Code
+[exit 1 X::AdHoc]
+=== Block
+[exit 1 X::AdHoc]
+=== Sub
+[exit 1 X::AdHoc]
+=== Method
+[exit 1 X::AdHoc]
+=== Junction
+[exit 1 X::AdHoc]
+=== Whatever
+[exit 1 X::Coerce::Impossible]
+=== Nil
+[exit 1 X::AdHoc]
+=== Instant
+[exit 1 X::Cannot::New]

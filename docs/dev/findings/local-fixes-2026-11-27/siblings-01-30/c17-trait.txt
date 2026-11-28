@@ -1,0 +1,24 @@
+### baseline parameter trait arg forms
+multi trait_mod:<is>(Parameter $p, :$option!) { say 'P ', $option.raku }; sub a(:$v is option<!>) { }; sub b(:$v is option<=s>) { }; sub c(:$v is option("x")) { }; sub d(:$v is option['a', 1]) { }; sub e(:$v is option{ 5 }) { }; sub f(:$v is option<a b>) { };
+### double angle / french on parameter
+multi trait_mod:<is>(Parameter $p, :$option!) { say 'P ', $option.raku }; my $z = 'zed'; sub a(:$v is option<<a $z>>) { }; sub b(:$v is option«c d») { }; sub c(:$v is option< sp >) { };
+### positional / slurpy / invocant params with trait arg
+multi trait_mod:<is>(Parameter $p, :$option!) { say 'P ', $p.name, ' ', $option.raku }; sub a($x is option<1>, *@r is option<2>, *%n is option<3>) { }; sub b(|c is option<4>) { }; sub c(Int $y is option<5> = 3, :$z is option<6> is copy) { }; my &blk = -> $q is option<7> { }; class K { method m($s: $t is option<8>) { } };
+### routine trait arg forms
+multi trait_mod:<is>(Routine $r, :$tagged!) { say 'R ', $r.name, ' ', $tagged.raku }; sub a() is tagged<x> { }; sub b() is tagged<x y> { }; sub c() is tagged('p') { }; sub d() is tagged['q'] { }; sub e() is tagged{ 1 } { }; sub f() is tagged<=s> { }; sub g() is tagged<!> { }; class K { method m() is tagged<mm> { } }; my &an = sub () is tagged<anon> { };
+### variable trait arg forms
+multi trait_mod:<is>(Variable $v, :$marked!) { say 'V ', $v.name, ' ', $marked.raku }; my $a is marked<x>; my $b is marked<x y> = 1; my @c is marked('p'); my %d is marked['q']; my $e is marked<!>; my $f is marked<=s>; our $g is marked<o>; state $h is marked<st>;
+### attribute trait arg forms
+multi trait_mod:<is>(Attribute $a, :$col!) { say 'A ', $a.name, ' ', $col.raku }; class K { has $.a is col<x>; has $.b is col<x y>; has $.c is col('p'); has $.d is col['q']; has $!e is col<!>; has $.f is col<=s> is rw; has @.g is col{ 1 } }
+### class / role / package trait arg forms
+multi trait_mod:<is>(Mu:U $t, :$kind!) { say 'T ', $t.^name, ' ', $kind.raku }; class A is kind<x> { }; class B is kind<x y> { }; class C is kind('p') { }; role R is kind<r> { }; class D is kind<!> { }; class E is kind<=s> { }; grammar G is kind<g> { }; module M is kind<m> { }; CATCH { default { say "died {.^name}" } }
+### constant / enum / subset trait args
+multi trait_mod:<is>(Mu $t, :$kind!) { say 'T ', $kind.raku }; subset S of Int is kind<s>; enum E is kind<e> <ea eb>; say S.^name, E.^name; CATCH { default { say "died {.^name}" } }
+### other trait_mods with unparenthesised args
+multi trait_mod:<will>(Variable $v, &b, :$frob!) { say 'W ', b().raku }; my $w will frob { 42 }; multi trait_mod:<of>(Routine $r, Mu $t) { say 'OF ', $t.^name }; sub o() of Int { 1 }; multi trait_mod:<returns>(Routine $r, Mu $t) { say 'RET ', $t.^name }; sub q() returns Str { '' }; multi trait_mod:<hides>(Mu $a, Mu $b) { say 'H' }; role HR { }; multi trait_mod:<does>(Variable $v, Mu $r) { say 'DOES' };
+### built-in traits with angle args on params
+sub a($x is copy, :$y is required, :$z is raw) { 1 }; say a(1, :y, :z); sub b(:$v is DEPRECATED<foo>) { 2 }; say (try b()) // "died {$!.^name}"; sub c() is DEPRECATED<bar> { 3 }; say &c.DEPRECATED // 'none'; sub d() is export<tag> { }; say 'ok'; CATCH { default { say "died {.^name}" } }
+### operator-like text in angle args
+multi trait_mod:<is>(Parameter $p, :$option!) { say 'P ', $option.raku }; sub a(:$v is option<==>) { }; sub b(:$v is option<=>) { }; sub c(:$v is option<<=>) { }; sub d(:$v is option<+>) { }; sub e(:$v is option<a|b>) { }; sub f(:$v is option<=i@>) { }; sub g(:$v is option<:s>) { }; sub h(:$v is option<=>>) { };
+### trait arg then default / where / other traits
+multi trait_mod:<is>(Parameter $p, :$option!) { say 'P ', $option.raku }; sub a(:$v is option<a> = 5) { $v }; say a(); sub b(Int :$v is option<b> where * > 0 = 1) { $v }; say b(); sub c(:$v is option<c> is copy is rw) { }; sub d(:v(:$verbose) is option<d>) { $verbose }; say d(:v);
