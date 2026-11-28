@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c.*
 
 ---
 
@@ -104,6 +104,18 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A pointy block's variable is a parameter, and a parameter reads a Proxy
+  once** (632d445c): `with 5 -> $t { $t = 6 }` ran, `with 5 -> Str $t` bound
+  the 5, `with 5 -> $t, $u = 3` did not know `$u`, and `given $x -> $t is rw`
+  did not write `$x`. Under `if`, `with`, `given`, `while` and `repeat` the
+  lone variable was defined as the value came, and five parser sites each
+  listed what a bare name would drop; all bind as `for` does now, through
+  the signature when there is more than a plain name. A Proxy given to a
+  named parameter or to a block's parameter (`for f() -> $t`, `.map(-> $t
+  …)`, `with f() -> $t`) is fetched once, where it is bound, as a positional
+  argument was; it ran FETCH at every read. 17 of 18 pointy-block probes
+  agree with Rakudo (4 did) and 40 of 47 Proxy probes (33 did).
+  t/siblings/families/pointy-variable-is-a-parameter.txt, proxy-fetch.txt.
 - **A stored Nil is the element default, by every route** (7249d816):
   `push @a, Nil` stored the Nil, `my Int @a is default(7); @a.push: Nil` took
   Int, and `Array.new(Nil, 1)`, `(Nil, 1).Array` and `@a.ASSIGN-POS(0, Nil)`
