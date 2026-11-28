@@ -101,6 +101,7 @@ bool coreEnumValue(const std::string& n, Value& out);
 const Value* coreEnumValueRef(const std::string& n);
 bool isCoreEnumMemberName(const std::string& n);   // …is there one by this name (cheaply)
 bool isKnownTypeName(std::string_view n); // core type-name set (Int, Str, …)
+bool settingTypeName(std::string_view n);   // …and the ones a user class may take and be its own type (MethodCallEntry.cpp)
 bool isSettingMetamodelName(std::string_view n); // `Metamodel::ClassHOW` and the rest of the setting's
 // a channel's send/close wakes its parallel-mode readers (BuiltinsSupply.cpp)
 void chanWake();
@@ -1866,6 +1867,7 @@ struct ExecContext {
     // Meta-method names currently being forwarded from a metaobject to
     // `type.^name`: the `^` ladder's .HOW fallback must not send them back.
     std::set<std::string> metaForwarding;
+    Env* typeScope = nullptr;   // a signature's own scope while its parameters are checked (TypeScopeGuard, ownNamesake)
     uint64_t curLoopFrame = kNoFrame; // frameTop when the innermost native loop body runs
     // A cooperative LABELLED next/last (loopCtl 1/2): the label of the loop it
     // is for. Every loop it reaches first ends and leaves it set, and the loop
@@ -3639,6 +3641,15 @@ public:
     // lookup must not run per dispatch.
     const std::string& typeAliasTarget(const std::string& name);
     std::unordered_map<std::string, std::string> typeAliasCache_;
+    // GENERALISE-PLAN phase 3: the core type names a top-level user class took. Such a class is registered
+    // under the name plus kOwnTypeMark, shows the plain name (ClassInfo::dispName), and is what the name
+    // means only where its declaration is in scope (ownNamesake: its registry name there, else null).
+    static constexpr const char* kOwnTypeMark = "\x1e";
+    std::set<std::string, std::less<>> ownNamesakes_;
+    const std::string* ownNamesake(std::string_view name, Env* scope = nullptr);   // (MethodCallEntry.cpp; `scope`: a routine's declaring scope, else the running one)
+    const std::string& paramTypeFor(const struct Param* p, const Value& cand);    // a parameter's type as its routine's scope reads it
+    void retypeNamesake(const std::string& type, Value* slot, Env* de, const std::string& name);   // a predeclared `my Int $x`, once `class Int` has run
+    Value declTypeObj(const std::string& t) { if (touched(Touch::CoreName)) if (const std::string* own = ownNamesake(t)) return Value::typeObj(*own); return Value::typeObj(t); }   // `my Int $x`: the type object the scope means
     // `.^add_fallback(&condition, &calculator)`, keyed by type name: consulted
     // for a method nothing else answers (S12 fallbacks; advent2013-day09 adds
     // one to the built-in Pair)
@@ -4228,6 +4239,7 @@ public:
         // dists (OpenSSL's suite) — one static alias, so every Pointer
         // special-case downstream just works
         if (n == "OpaquePointer") { static const std::string P = "Pointer"; return &P; }
+        if (touched(Touch::CoreName)) if (const std::string* own = ownNamesake(n)) return own;   // (a user class that took the core name, in scope)
         if (classes_.count(n)) return nullptr;
         // …and a SUBSET of that exact name beats the package-relative alias, for
         // the same reason a class of that name does: Rakudo looks lexically
@@ -6075,6 +6087,18 @@ inline bool rtPushPlainTarget(const Value& inv) {
 inline bool rtPushPlainArg(const Value& a) {
     return !((a.t == VT::Array && (a.isList || !a.s.empty())) || a.t == VT::Nil || a.natBits());
 }
+// (`CORE::Int $x`: the setting's type whatever the scope made of the name — a scope that binds nothing)
+inline Env* const kSettingTypeScope = reinterpret_cast<Env*>(uintptr_t(1));
+// While a parameter is checked, a core type name a user class took (Interpreter::ownNamesake) is
+// read in the scope its signature was WRITTEN in, not the one that happens to be running.
+struct TypeScopeGuard {
+    Env* saved; bool on;
+    explicit TypeScopeGuard(Env* s) : saved(Interpreter::tctx().typeScope), on(s && touched(Touch::CoreName)) { if (on) Interpreter::tctx().typeScope = s; }
+    ~TypeScopeGuard() { if (on) Interpreter::tctx().typeScope = saved; }
+};
+// …and such a class's registry name, as it prints: the plain name (kOwnTypeMark off)
+inline std::string plainTypeName(std::string n) { if (!n.empty() && n.back() == Interpreter::kOwnTypeMark[0]) n.pop_back(); return n; }
+inline std::string withoutOwnMark(std::string s) { s.erase(std::remove(s.begin(), s.end(), Interpreter::kOwnTypeMark[0]), s.end()); return s; }   // …and a message that names some
 // A plain value for the zero-argument arms: no enum, allomorph or native tag
 inline bool rtQueryPlain(const Value& v) {
     return v.hashKind.empty() && v.enumName().empty() && v.enumType().empty() && !v.natBits() && !v.natFloat;

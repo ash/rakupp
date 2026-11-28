@@ -3221,7 +3221,7 @@ Value Interpreter::keptTypedStore(const Value& proxy, Value v) {
     const std::string want = (type.empty() ? std::string("Any") : type) + ":" + std::string(sm);
     throwTypedV("X::TypeCheck::Assignment",
         {{"got", v}, {"expected", Value::typeObj(want)}, {"symbol", k[0]}},
-        "Type check failed in assignment to " + std::string(nm) + "; expected " + want + " but got " + v.typeName() +
+        "Type check failed in assignment to " + std::string(nm) + "; expected " + plainTypeName(want) + " but got " + plainTypeName(v.typeName()) +
             (def ? " (" + typeCheckRepr(v) + ")" : " (" + v.typeName() + ") (perhaps Nil was assigned to a :D which had no default?)"));
 }
 // The container an ALIAS of the variable `nm` (declared in `own`) holds: its
@@ -6938,7 +6938,7 @@ bool Interpreter::typeCallCore(const std::string& name, ValueList& args, bool pa
     }
     // A user class of the name is not the core coercer below: its CALL-ME, or the
     // coercion protocol on the class, answers (the caller goes on to them).
-    if (touched(Touch::CoreName) && classes_.count(name)) return false;
+    if (touched(Touch::CoreName) && ownNamesake(name)) return false;
     // `Hash(…)` / `Map(…)`: the whole argument list becomes ONE hash, later
     // keys winning — which is how a sub layers defaults, computed values
     // and extras into the hash it returns (`Hash(%defaults, %computed,

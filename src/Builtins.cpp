@@ -2690,7 +2690,7 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
             if (!v.obj() || !v.obj()->cls) return v.gist();
             // a class's OWN `.raku` renders its objects, nested ones included
             if (g_objMethodStr) { std::string o; if (g_objMethodStr(v, "raku", o)) return o; }
-            std::string r = v.obj()->cls->name + ".new";
+            std::string r = v.obj()->cls->shown() + ".new";
             // INHERITED attributes count: iterating only cls->attrs dropped every
             // one, so `class Q is P` reprd as `Q.new(q => 2)` and would not survive
             // a round trip through EVAL.
@@ -8620,8 +8620,8 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             }
             {   // …and so does an INSTANCE of one: `Foo[Int].new.^name`
                 auto cn = classes_.find(inv.typeName());
-                if (cn != classes_.end() && cn->second && !cn->second->dispName.empty())
-                    return Value::str(!cn->second->shownName.empty() ? cn->second->shownName : cn->second->dispName);
+                if (cn != classes_.end() && cn->second && (!cn->second->dispName.empty() || !cn->second->shownName.empty()))
+                    return Value::str(cn->second->shown());
             }
             if (inv.t == VT::Type)   // (a subset declared in package K is named for it: `K::S`)
                 if (auto si = subsets_.find(inv.s.str()); si != subsets_.end() && !si->second.shownName.empty())
@@ -10556,10 +10556,10 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
     static const IStr kTag(kNoMethodTag);
     Value ex = makeTypedEx("X::Method::NotFound",
                            {{"method",   Value::str(name)},
-                            {"typename", Value::str(inv.typeName())},
+                            {"typename", Value::str(plainTypeName(inv.typeName()))},
                             {"private",  Value::boolean(priv)}},
                            std::string("No such ") + (priv ? "private " : "") + "method '" +
-                               (const std::string&)m + "' for invocant of type '" + inv.typeName() + "'");
+                               (const std::string&)m + "' for invocant of type '" + plainTypeName(inv.typeName()) + "'");
     ex.hashKind = kTag;
     return ex;
 }

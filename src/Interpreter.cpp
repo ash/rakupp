@@ -1159,7 +1159,7 @@ Value typedDefault(const std::string& type, char sigil) {
         // `my Nil $x` holds Nil itself (`$x === Nil`), not a (Nil) type object
         if (type == "Nil") return Value::nil();
         // my Int $x -> (Int); a lowercase name that is no native is a type too (`my foo_t $x`, #280)
-        if (typeNameLead(type[0]) || !isNativeTypeName(type)) return Value::typeObj(type);
+        if (typeNameLead(type[0]) || !isNativeTypeName(type)) { if (touched(Touch::CoreName) && g_cbInterp) if (const std::string* own = g_cbInterp->ownNamesake(type)) return Value::typeObj(*own); return Value::typeObj(type); }
     }
     // typed containers: `my Int @a` -> Array[Int], `my int @a` (native) too
     if ((sigil == '@' || sigil == '%') && !type.empty() &&

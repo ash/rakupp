@@ -1,0 +1,80 @@
+# A top-level class that takes a core type's name is a type of its own. The
+# name means the class wherever its declaration is in scope: as a term, a
+# parameter, variable, attribute or return type, a parent, in `when` and `~~`.
+# It prints as the plain name. The core type is untouched and still reachable.
+# GENERALISE-PLAN phase 3. The generated shadow-class and shadow-scope
+# families hold the matrix over 24 type names; these are the other axes.
+=== prints-type-and-instance
+class Int { }; say Int; say Int.^name; say Int.raku; say Int.new.^name; say Int.new.raku; say Int.new.WHAT
+=== prints-instance-with-attributes
+class Int { has $.v }; say Int.new(v => 1).raku; say Int.new(v => 1).v
+=== prints-in-messages
+class Int { }; try Int.new.nosuch; say $!.message; my Int $x = Int.new; try { $x = 5 }; say $!.message.subst(/\(.*/, "")
+=== typed-variable-mainline
+class Int { method zork { "z" } }; my Int $x; say $x.zork; my Int $y = Int.new; say $y.zork; say (try { $y = 5; "stored" }) // "refused"
+=== typed-variable-block-and-sub
+class Int { method zork { "z" } }; { my Int $x; say $x.zork }; sub f { my Int $x; $x.zork }; say f()
+=== typed-variable-reset
+class Int { method zork { "z" } }; my Int $x = Int.new; $x = Nil; say $x.zork; say $x.defined
+=== typed-array-and-hash
+class Int { has $.v }; my Int @a = Int.new(v => 1); say @a[0].v; say (try { @a.push(5); "pushed" }) // "refused"; my Int %h; say (try { %h<k> = 5; "stored" }) // "refused"
+=== typed-attribute
+class Int { }; class Box { has Int $.i }; say Box.new(i => Int.new).i.^name; say (try Box.new(i => 5)) // "refused"
+=== return-type
+class Int { }; sub f(--> Int) { Int.new }; say f().^name; sub g(--> Int) { 5 }; say (try g()) // "refused"
+=== parameter-smileys
+class Int { }; sub d(Int:D $x) { "D" }; sub u(Int:U $x) { "U" }; say d(Int.new); say u(Int); say (try d(Int)) // "refused"; say (try u(5)) // "refused"
+=== parameter-named-and-optional
+class Int { }; sub f(Int :$n) { $n.^name }; say f(n => Int.new); say (try f(n => 5)) // "refused"; sub g(Int $x?) { $x.^name }; say g()
+=== when-and-smartmatch
+class Int { }; given 5 { when Int { say "user" }; default { say "core" } }; given Int.new { when Int { say "user" }; default { say "core" } }; say 5 ~~ Int:D; say Int.new ~~ Int:D
+=== subset-of-namesake
+class Int { has $.v }; subset Big of Int where *.v > 1; say Int.new(v => 2) ~~ Big; say Int.new(v => 1) ~~ Big; say 5 ~~ Big
+=== inherits-from-namesake
+class Int { method z { "z" } }; class Kid is Int { }; say Kid.new.z; say Kid.^mro.map(*.^name); say Kid.new ~~ Int; say 5 ~~ Kid
+=== namesake-does-role
+role R { method r { "r" } }; class Int does R { }; say Int.new.r; say Int ~~ R; say Int.new ~~ R; say 5 ~~ R
+=== method-takes-own-type
+class Int { has $.v; method add(Int $o) { Int.new(v => $!v + $o.v) } }; say Int.new(v => 1).add(Int.new(v => 2)).v; say (try Int.new(v => 1).add(5)) // "refused"
+=== core-still-works
+class Int { }; say 1 + 2; say 5.Str; my $n = 5; say $n.^name; say $n * 2; say "7".Int + 1; say (1..3).sum; say 5.WHAT.^name
+=== core-reachable-by-name
+class Int { }; say 5 ~~ CORE::Int; say 5.isa(CORE::Int); say CORE::Int === 5.WHAT; say Int === CORE::Int
+=== core-conversions
+class Int { }; say "42".Int.^name; say 3.7.Int; say 3.7.floor.^name; say Int.new ~~ Cool; say 5 ~~ Cool
+=== closure-leaves-its-scope
+my &f; { my class Int { }; &f = sub (Int $x) { "took" } }; say (try f(5)) // "refused"; say 5 ~~ Int
+=== sub-declared-before-class-in-file
+sub early(Int $x) { "early" }; class Int { }; sub late(Int $x) { "late" }; say early(5); say (try late(5)) // "refused"
+=== class-declared-after-use
+say 5 ~~ Int; class Int { }; say 5 ~~ Int
+=== eval-sees-namesake
+class Int { method z { "z" } }; use MONKEY-SEE-NO-EVAL; say EVAL 'Int.z'; say EVAL '5 ~~ Int'
+=== indirect-name-lookup
+class Int { method z { "z" } }; say ::("Int").z; say ::("Int") === Int
+=== two-namesakes
+class Int { }; class Str { }; say 5 ~~ Int; say "a" ~~ Str; say Int.new ~~ Str; say Str.new ~~ Str
+=== namesake-str
+class Str { method z { "z" } }; say "a" ~~ Str; say "a".isa(Str); say Str.z; say "a".uc; say "a" ~ "b"; my Str $s = Str.new; say $s.^name
+=== namesake-array
+class Array { method z { "z" } }; say [1, 2] ~~ Array; my @a = 1, 2; say @a ~~ Array; say @a.elems; say Array.z; say Array.new.^name
+=== namesake-hash
+class Hash { method z { "z" } }; my %h = a => 1; say %h ~~ Hash; say %h<a>; say Hash.z; say {b => 2}.^name
+=== namesake-bool
+class Bool { method z { "z" } }; say True ~~ Bool; say Bool.z; say so 1; say True.^name
+=== namesake-date
+class Date { method z { "z" } }; say Date.z; say Date.new.^name; say DateTime.now.Date.^name eq "Date"
+=== namesake-version
+class Version { method z { "z" } }; say v1.2 ~~ Version; say Version.z; say v1.2.parts
+=== namesake-pair-and-rat
+class Pair { }; class Rat { }; say (a => 1) ~~ Pair; say 1.5 ~~ Rat; say (a => 1).key; say 1.5 + 1
+=== grammar-and-role-namesakes
+role Numeric { method n { "n" } }; class C does Numeric { }; say C.new.n; say 5 ~~ Numeric; say C.new ~~ Numeric
+=== namesake-inside-package-unaffected
+module M { class Int { method z { "z" } }; our sub f() { Int.z } }; say M::f(); say 5 ~~ Int; say M::Int.z; say M::Int.^name
+=== known-name-that-is-no-setting-type
+class Nd { method v { 2 } }; say Nd.v; say Nd.^name; say Nd.new ~~ Nd
+=== core-qualified-beside-own-type
+module Own { class DateTime is DateTime { }; our sub core(CORE::DateTime $d) { "core " ~ $d.^name }; our sub mine(DateTime $d) { "own " ~ $d.^name } }; say Own::core(DateTime.new(0)); say (try Own::mine(DateTime.new(0))) // "refused"; say Own::mine(Own::DateTime.new(0)); say Own::core(Own::DateTime.new(0))
+=== exception-class-in-x-namespace
+class X::Mine is Exception { method message { "mine" } }; try X::Mine.new.throw; say $!.^name; say $!.message; say $! ~~ X::Mine; say $! ~~ Exception

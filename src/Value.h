@@ -2379,6 +2379,8 @@ struct ClassInfo {
     // `R["x"]`, `R[Block]` for `R[{…}]` (Rakudo). The key above keeps the values,
     // so `C does R[5]` still is no `R[6]`. Empty when the two agree.
     std::string shownName;
+    // The name to PRINT: the two above when set, else the registry key.
+    const std::string& shown() const { return !shownName.empty() ? shownName : !dispName.empty() ? dispName : name; }
     std::shared_ptr<ClassInfo> parent;
     std::set<std::string> trusts; // `trusts Foo` — packages allowed to call its private methods
     std::string nativeParent; // a built-in parent (`is Str`/`is Cool`/…) that has no user ClassInfo

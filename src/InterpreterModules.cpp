@@ -7098,7 +7098,8 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 ? "<anon|" + std::to_string(++anonTypeCounter_) + ">"
                 : (!tctx().pkgPrefix.empty() && declName.rfind(tctx().pkgPrefix, 0) != 0
                     ? tctx().pkgPrefix + declName : declName);
-            if (isKnownTypeName(clsName)) touch(Touch::CoreName);   // (Pristine.h)
+            // (a top-level class that takes a core type's name is a type of its own: Interpreter::ownNamesake)
+            const bool coreNamed = !cd->isAugment && settingTypeName(declName), namesake = coreNamed && tctx().pkgPrefix.empty(); if (coreNamed) { ownNamesakes_.insert(declName); touch(Touch::CoreName); if (namesake) clsName += kOwnTypeMark; }   // (in a package the key is `M::Int` already; the bare name still has to ask the scope)
             // A class a parametric role's generic statements declare, whose
             // PARENT is parameterized by a role parameter, is a class of this
             // parameterization's own, named for the parent's arguments:
@@ -7135,7 +7136,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                     break;
                 }
             }
-            ci->name = clsName;
+            ci->name = clsName; if (namesake) ci->shownName = declName;   // (shownName, not dispName: that one means "a role pun" to the type checks)
             ci->pod = cd->pod; ci->podTrail = cd->podTrail;
             // A type composing a parametric role gets its own parameterization
             // of it, one per `does` (concretizeRole): the arguments of the k-th
@@ -9797,7 +9798,7 @@ int Interpreter::run(Program& prog) {
                     if (e0 && e0->kind == NK::VarExpr) {
                         auto* ve0 = static_cast<VarExpr*>(e0);
                         if (e0->line > 0) curLine_ = e0->line;
-                        checkBareSubsetDecl(ve0, ve0->name[0]);
+                        checkBareSubsetDecl(ve0, ve0->name[0]); if (touched(Touch::CoreName)) if (Value* hv = global_->local(ve0->name)) { Value* c = hv->isCell() ? hv->deref() : hv; if (c->t == VT::Type) retypeNamesake(ve0->d().declType, c, global_.get(), ve0->name); }   // (predeclared before `class Int` ran)
                         if (ve0->d().declSmiley) { global_->x().varSmiley[ve0->name] = ve0->d().declSmiley; elemSmileyDeclared_.store(true, std::memory_order_relaxed); } // `my Int:D @a …;`
                         if (ve0->d().declWhereExpr && ve0->name[0] == '$')
                             global_->x().varWhere[ve0->name] = ve0->d().declWhereExpr;   // `my $x where Int;`

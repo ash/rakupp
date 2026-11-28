@@ -13,6 +13,7 @@
 namespace rakupp {
 
 extern std::atomic<uint64_t> g_symbolGen;   // Interpreter.cpp: moves on every structural symbol change
+extern Interpreter* g_cbInterp;             // the interpreter free functions reach (InterpreterParts.h)
 
 // `$x ~~ Int`, `when Pair`, `where Str` — a CORE type object against a plain
 // built-in value. applyArithGeneral answers it at the bottom of two thousand
@@ -253,6 +254,59 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
         }
     }
     return std::nullopt;
+}
+
+// What a core type's name means in the scope that is running, when a top-level
+// user class took it: that class's registry name, or null where the name is
+// the core type's (outside the declaration's scope, or never taken). The
+// declaration bound the source name to its type object, so the scope answers.
+const std::string* Interpreter::ownNamesake(std::string_view name, Env* scope) {
+    if (ownNamesakes_.find(name) == ownNamesakes_.end()) return nullptr;
+    if (!scope) scope = tctx().typeScope ? tctx().typeScope : tctx().cur.get();
+    if (scope == kSettingTypeScope) return nullptr;
+    Value* tv = scope ? scope->find(std::string(name)) : nullptr;
+    if (!tv || tv->t != VT::Type || tv->s == name) return nullptr;
+    auto it = classes_.find(tv->s);
+    return it != classes_.end() && it->second ? &it->second->name : nullptr;
+}
+
+bool ownNameTaken(const std::string& name) { return g_cbInterp && !name.empty() && g_cbInterp->ownNamesakes_.count(name) != 0; }
+
+// The types whose NAME a user class may take and become a type of its own
+// (ownNamesake): those Rakudo's setting declares, where the setting's lexical
+// symbol is found ahead of a GLOBAL class of the same name. isKnownTypeName is
+// not that test. It also passes names this engine merely knows (`Nd`, `CArray`,
+// every `X::…`), and a class of such a name is an ordinary class, found by name
+// from any compilation unit that loads it.
+bool settingTypeName(std::string_view n) {
+    static const std::set<std::string, std::less<>> k = {
+        "Any", "Mu", "Cool", "Int", "Num", "Rat", "FatRat", "Complex", "Bool", "Str", "Numeric", "Real", "Rational",
+        "Stringy", "List", "Array", "Seq", "Slip", "Hash", "Map", "Pair", "Range", "Set", "SetHash", "Bag", "BagHash",
+        "Mix", "MixHash", "Buf", "Blob", "Date", "DateTime", "Duration", "Instant", "Version", "Exception", "Failure",
+        "Promise", "Supply", "Supplier", "Channel", "Match", "Regex", "Code", "Block", "Sub", "Method", "Routine",
+        "Junction", "Whatever", "Capture", "Signature", "Parameter", "Positional", "Associative", "Iterable", "Callable"};
+    return k.find(n) != k.end();
+}
+
+// …and for a parameter: the name as the scope its routine was DECLARED in
+// reads it (a multi is scored from its caller's scope), else the alias target
+// every other parameter resolves once.
+const std::string& Interpreter::paramTypeFor(const Param* p, const Value& cand) {
+    if (!p->typeIsSetting && touched(Touch::CoreName) && cand.t == VT::Code && cand.code())
+        if (const std::string* own = ownNamesake(p->type, cand.code()->closure.get())) return *own;
+    return p->aliasTarget ? *p->aliasTarget : *(p->aliasTarget = p->typeIsSetting ? &p->type : &typeAliasTarget(p->type));
+}
+
+// A mainline `my Int $x` is predeclared when its scope is entered, before a
+// `class Int` above it has run, so its cell holds the core type object. When
+// the declaration itself runs, the name means the user class: the cell and the
+// value `$x = Nil` resets to are made that class's type object.
+void Interpreter::retypeNamesake(const std::string& type, Value* slot, Env* de, const std::string& name) {
+    if (!(slot->s == type) || type.empty()) return;
+    const std::string* own = ownNamesake(type);
+    if (!own) return;
+    *slot = Value::typeObj(*own);
+    de->x().varDefault[name] = *slot;
 }
 
 // A user class's TYPE OBJECT answers its own methods first, as an instance does

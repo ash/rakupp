@@ -1259,7 +1259,7 @@ std::string Value::toStr() const {
             // Rakudo's default Mu.Str is `Name<identity>` — DISTINCT per object.
             // `isnt $a, $a.clone` is a string compare and must see two objects.
             return obj() && obj()->cls
-                ? obj()->cls->name + "<" + std::to_string((uintptr_t)obj()) + ">"
+                ? obj()->cls->shown() + "<" + std::to_string((uintptr_t)obj()) + ">"
                 : "Object";
         case VT::Regex: return std::string(s);
         case VT::Match: return std::string(s);

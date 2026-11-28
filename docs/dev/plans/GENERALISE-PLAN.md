@@ -9,7 +9,8 @@ shortcuts each carry a hand-written guard.*
 **Status: phase 0 is built (2026-11-28), except its CI step, and so is phase 1
 (the shortcut guards, method side and operator side), except the compiled
 tiers' twins, and phase 2 (user code is asked first), except the path
-methods; see the "built" sections below. Phases 3–6 not started. Four decisions are open; see the last section.**
+methods, and phase 3a (a class that takes a core type's name is a type of its
+own); see the "built" sections below. The rest of phase 3 and phases 4–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -386,6 +387,72 @@ scope row), then `constant`, then enum values, then
 **Done when:** the shadowing matrix diverges only where the baseline says a
 row is out of scope, with a reason.
 
+### Phase 3a — built 2026-11-28: `class` and `my class`
+
+The registry-name route, for a class. It needed less new machinery than
+planned, because three pieces were already there: a class declaration binds
+its source name lexically to whatever key it registered under; a class
+record can carry a name to print that differs from its key (role puns use
+it); and `resolveClassAlias` is the one place most class lookups by name pass
+through.
+
+- **The key.** A top-level class whose name is a core type's (`class Int`,
+  `my class Str`) is registered as the name plus one marker byte
+  (`Interpreter::kOwnTypeMark`) and prints as the plain name
+  (`ClassInfo::shownName`). Which names: the types Rakudo's setting declares
+  (`settingTypeName`, an explicit list), where the setting's lexical symbol is
+  found ahead of a GLOBAL class. Not `isKnownTypeName`: that passes every
+  `X::…` and `IO::…`, which Roast found (six files), and names the engine
+  merely knows, like `Nd`, which `t/run.raku` found: a class of such a name
+  is an ordinary one, reached by name from any unit that loads it.
+- **`CORE::Int $x` stays the setting's type** whatever the scope made of
+  the name (`kSettingTypeScope`). `t/run.raku` found that too, on a module
+  with its own `DateTime` beside `CORE::DateTime` candidates.
+- **The name, read lexically.** `Interpreter::ownNamesake(name, scope)`
+  answers the class's key where its declaration is in scope, and null where
+  the name is the core type's. It is asked in a handful of shared routines,
+  behind one flag, so a program that never takes a core name pays one load:
+  the bare term (`Int`, `Int:D`), `classAliasOf`, `typeOrSubsetMatches`,
+  `rtTypeMatch`, `typedDefault`, a declaration's type object, the coercer
+  call, and a parameter's type as the scope its routine was DECLARED in
+  reads it (`paramTypeFor`, `TypeScopeGuard`).
+- **The core name, untouched.** `inv.s == "Int"` in the ladder is now true
+  only for the core type, which is the point: none of the 167 arms changed.
+- **Speed paths that read a name as the core type stand aside**: a routine
+  that names a taken type is not lean (`plainSubShape`), its return type has
+  no shortcut, and the integer kernel is not entered in a program where any
+  core name was taken.
+- A class inside a package had its own key already (`M::Int`); its bare name
+  inside the package now asks the scope too, so `Int.z` there is the
+  package's class. That was wrong before this work.
+
+What it fixed: 141 probes off `known.txt` (shadow-class 140 → 20,
+shadow-scope 22 → 2), and all 37 of the new `own-namesake` family, written
+after the first build and before the rest: typed variables, arrays and
+attributes, return types, smileys, named parameters, `when`, subsets,
+inheritance, roles, a closure that leaves its scope, the core type still
+working and reachable as `CORE::Int`, and what prints.
+
+Still listed in the two families, and why:
+
+- **Ten `sig` probes** (`sub f(Int $x); f(5)`): Rakudo refuses at compile
+  time ("will never work"). We refuse at run time, which prints differently.
+- **`Mu`, `Nil`, `Junction`, `Whatever`**: a class of those names meets
+  special terms and autothreading; not attempted.
+
+Not done:
+
+- **The other declarators**: `constant Int = …` (26 probes), an enum value
+  named like a type (27), `subset`, `role`, `package` (7), and the parser
+  rule that makes `Int(42)` a coercion whatever `sub Int` exists (38).
+- **Classes are declared when their statement runs, not at compile time.** A
+  mainline `my Int $x` is created with the core type when the unit starts and
+  retyped when its own statement runs after the class's. Hoisting class
+  declarations would remove the retyping; it is a change of its own.
+- **Messages** built outside `makeTypedEx` can still show the marker byte. It
+  is one invisible character; three common ones are cleaned by name.
+- **The compiled tiers** (`--exe`, `--cnp`, `--jit`) do not know about it.
+
 ## Phase 4 — properties, and opt-out
 
 Not one change. A rule for new fixes (phase 0, step 3) and two lists of
@@ -462,12 +529,11 @@ left is ordinary issue work, done under the phase 0 rule.
 
 ## Decisions to make before starting
 
-1. **Phase 3's route.** A registry name for a colliding user type
-   (recommended, smaller, no `Value` change), or a type id in `Value`.
+1. ~~Phase 3's route.~~ Decided 2026-11-28: a registry name for a colliding
+   user type. Phase 3a is built on it.
 2. **`augment` and computed `.wrap` under `--exe`.** Refuse at compile time
    (recommended), or implement.
 3. **Where the rule lives.** In the dev index's Process section and in the
    standing instructions for coding sessions (recommended: both), or the
    index only.
-4. **Order.** Phase 0, then 2, then 1, then 3 (recommended: 2 is the smallest
-   engine change with the most visible effect), or 1 before 2.
+4. ~~Order.~~ Done as 0, 1, 2, 3a.

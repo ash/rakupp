@@ -109,6 +109,7 @@ inline void runLetRestoresOf(const std::shared_ptr<Env>& e) {
 // decided once on its Callable (InterpreterCore.cpp)
 int bodyEntryWork(Callable& c);
 // Whether a sub takes callCallableRaw's lean lane (PlainMethod.cpp)
+bool ownNameTaken(const std::string& name);   // a core type name some user class took (MethodCallEntry.cpp)
 signed char plainSubShape(Callable& c);
 // Whether a method takes invokeMethod's lean lane, and under which test of the call (PlainMethod.cpp)
 signed char plainMethodShape(Callable& c);

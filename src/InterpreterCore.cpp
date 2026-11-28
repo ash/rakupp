@@ -4376,6 +4376,9 @@ bool Interpreter::typeMatchesInScope(const Value& v, const std::string& type, En
 
 void Interpreter::typeCheckBindImpl(const Param& p, const Value& v, bool blockParam,
                                     bool whereVerified, Env* sigEnv) {
+    TypeScopeGuard typeScope(p.typeIsSetting ? kSettingTypeScope : sigEnv);   // (a taken core type name is read where the signature was written; `CORE::Int` is the setting's)
+    if (touched(Touch::CoreName) && !p.typeIsSetting) if (const std::string* own = ownNamesake(p.type, sigEnv)) if (v.t != VT::Nil && !typeMatchesResolved(v, *own))   // …and a value that is none of that class is refused before any core-name shortcut below
+        throwTypedV("X::TypeCheck::Binding::Parameter", {{"got", v}, {"expected", Value::typeObj(*own)}, {"symbol", Value::str(p.name)}}, "Type check failed in binding to parameter '" + paramShownName(p) + "'; expected " + p.type + " but got " + plainTypeName(v.typeName()) + " (" + typeCheckRepr(v) + ")");
     // Fast-ACCEPT for a parameter typed by a user class (`HeapNode $left`) or Mu:
     // the name resolved once per symbol generation (Param::objAcceptKey), then an
     // instance of the class or a subclass binds with no further question — every
@@ -6805,8 +6808,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
                     nominal = 12;
                 }
                 else {
-                    const std::string& t = p->aliasTarget ? *p->aliasTarget
-                                                          : *(p->aliasTarget = p->typeIsSetting ? &p->type : &typeAliasTarget(p->type));
+                    const std::string& t = paramTypeFor(p, cand);
                     if (!typeMatchesArg(pos[i], t)) return -1;
                     nominal = 8 + (t == pos[i].typeName() ? 2 : 0);
                 }
@@ -6990,8 +6992,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             score += 6;
         }
         else if (!typeMatchesArg(pos[i],
-                 p->aliasTarget ? *p->aliasTarget
-                                : *(p->aliasTarget = p->typeIsSetting ? &p->type : &typeAliasTarget(p->type))) &&
+                 paramTypeFor(p, cand)) &&
                  // …the name as the candidate's declaring scope reads it, once the
                  // program has bound a type under another name at all
                  !(g_lexTypeAlias.load(std::memory_order_relaxed) &&
@@ -7067,8 +7068,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             // nominal 8, declaration order decided instead: PDF::Grammar::Test's
             // json-eqv declares `(List:D, List:D)` above `(array:D, $b)`, and
             // every shaped uint64 xref table went down the wrong candidate.
-            if ((p->aliasTarget ? *p->aliasTarget
-                                : *(p->aliasTarget = p->typeIsSetting ? &p->type : &typeAliasTarget(p->type))) == pos[i].typeName() ||
+            if ((paramTypeFor(p, cand)) == pos[i].typeName() ||
                 (p->type == "array" && pos[i].t == VT::Array && !pos[i].isList &&
                  isNativeScalarName(pos[i].ofType())))
                 score += 2;                            // exact type beats a supertype
@@ -9668,7 +9668,7 @@ resumeBody:
 // time); | 4 for a `:D`. A class name must be registered, so no type capture
 // of the signature can stand for it (capturedType refuses a class name).
 unsigned Interpreter::retFastDecide(const Callable& c) {
-    if (retTypeCoerces(c.cold().retType)) return 0;
+    if (retTypeCoerces(c.cold().retType) || (touched(Touch::CoreName) && ownNameTaken(retTypeName(c.cold().retType)))) return 0;   // (a name a user class took: the full check asks the scope)
     const char sm = retTypeSmiley(c.cold().retType);
     if (sm && sm != 'D') return 0;
     const std::string base = retTypeName(c.cold().retType);
@@ -11554,7 +11554,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                     // its TYPE, which later assignments check (see evalVarDecl)
                     if (sigil == '$' && !vd.declType.empty() && !vd.declDefault &&
                         !tcx.curStateEnv->xr().varDefault.count(ve->name))
-                        tcx.curStateEnv->x().varDefault[ve->name] = Value::typeObj(vd.declType);
+                        tcx.curStateEnv->x().varDefault[ve->name] = declTypeObj(vd.declType);
                 }
                 return &tcx.curStateEnv->vars[ve->name];
             }
@@ -11579,7 +11579,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             // and a loop body's `my` must stay one variable per turn.
             if (vd.declScope == "my") {
                 Value* have = de->localRaw(ve->name);
-                if (have && have->isCell()) return have->deref();
+                if (have && have->isCell()) { Value* c = have->deref(); if (c->t == VT::Type && touched(Touch::CoreName)) retypeNamesake(vd.declType, c, de, ve->name); return c; }
                 if (have && have->t == VT::Hash && have->hashKind == "Proxy") return have;
             }
             Value init = declInitial(ve, sigil);
@@ -11628,7 +11628,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                     init = dv; de->x().varDefault[ve->name] = dv;
                     if (dv.t == VT::Type && (vd.declType.empty() || vd.declType == "Mu" || vd.declType == "Any")) de->x().varDefaultUntyped.insert(ve->name);   // (Mu/Any constrain nothing)
                     else if (sigil == '$' && !vd.declType.empty() && (typeNameLead(vd.declType[0]) || !isNativeTypeName(vd.declType)))
-                        de->x().varDefaultType[ve->name] = Value::typeObj(vd.declType);
+                        de->x().varDefaultType[ve->name] = declTypeObj(vd.declType);
                 }
             }
             else if (sigil == '$' && !vd.declType.empty() && (typeNameLead(vd.declType[0]) || vd.declType == "atomicint" || !isNativeTypeName(vd.declType))) {   // (`my foo_t $x`: #280)
@@ -11636,7 +11636,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 // in a routine with `::T` in its signature (see capturedType)
                 Value cap;
                 if (capturedType(*this, tctx().cur.get(), vd.declType, cap)) { cap.i = 0; init = cap; }
-                else cap = Value::typeObj(vd.declType);
+                else cap = declTypeObj(vd.declType);
                 de->x().varDefault[ve->name] = cap;
             }
             if (!vd.declCoerce.empty())   // `my Int() $x` / `my Rat(Str) @a` coerce every later assignment
@@ -27038,7 +27038,7 @@ Value Interpreter::evalCall(Call* c) {
     {
         // container constructors called as functions: Array(...)/Set(...)/Bag(...)/Mix(...)
         // (the bareword without a call stays the type object)
-        if (c->name == "Slip" && !args.empty() && !(touched(Touch::CoreName) && classes_.count(c->name))) { // Slip(...) coercer call
+        if (c->name == "Slip" && !args.empty() && !(touched(Touch::CoreName) && ownNamesake(c->name))) { // Slip(...) coercer call
             Value sl = Value::array(); sl.isList = true; sl.s = "Slip";
             for (auto& v : args) {
                 if (v.t == VT::Array && v.arr()) for (auto& x : *v.arr()) sl.arr()->push_back(x);
@@ -27049,7 +27049,7 @@ Value Interpreter::evalCall(Call* c) {
         }
         if ((c->name == "Array" || c->name == "List" || c->name == "Set" ||
              c->name == "Bag" || c->name == "Mix" || c->name == "SetHash" ||
-             c->name == "BagHash" || c->name == "MixHash") && !args.empty() && !(touched(Touch::CoreName) && classes_.count(c->name))) {
+             c->name == "BagHash" || c->name == "MixHash") && !args.empty() && !(touched(Touch::CoreName) && ownNamesake(c->name))) {
             if (c->name == "Array" || c->name == "List") {
                 // ONE argument is coerced, `List(x)` being `x.List`: a List (an
                 // Array is one) comes back as it is, nested Arrays and all, and
@@ -29808,7 +29808,7 @@ struct RatLitParts {
             // R[Int] is Int:D), a per-parameterization `G::A` — is that type
             if (nt->defConstraint) {
                 Value ty;
-                if (!boundTypeFor(*this, n, ty)) ty = Value::typeObj(n);
+                if (!boundTypeFor(*this, n, ty)) ty = declTypeObj(n);
                 ty.i = nt->defConstraint;
                 return ty;
             }
@@ -29857,7 +29857,7 @@ struct RatLitParts {
                 "Version", "Blob", "Buf", "Compiler", "Seq", "IO::Path", "Iterable",
                 "Uni", "NFC", "NFD", "NFKC", "NFKD",
             };
-            if (nt->coreType != 0) {
+            if (nt->coreType != 0 && !(touched(Touch::CoreName) && ownNamesakes_.count(n))) {   // (a name a user class took: the scope answers, below)
                 if (types.count(n)) { nt->coreType = 1; return Value::typeObj(n); }
                 nt->coreType = 0;
             }
@@ -30267,7 +30267,7 @@ Value Interpreter::eval(Expr* e) {
             // `DateTime` while none is bound): evalRareExpr's tests ask the name, as this node has answered
             if (const void* c = static_cast<NameTerm*>(e)->coreVal.get())
                 if (!g_coreEnumNameBound.load(std::memory_order_relaxed)) return *static_cast<const Value*>(c);
-            if (static_cast<NameTerm*>(e)->coreType == 1 || nameTypeMemoHit(static_cast<NameTerm*>(e)))
+            if ((static_cast<NameTerm*>(e)->coreType == 1 && !touched(Touch::CoreName)) || nameTypeMemoHit(static_cast<NameTerm*>(e)))
                 return Value::typeObj(static_cast<NameTerm*>(e)->name);
             return evalRareExpr(e);
         case NK::AllomorphLit:
@@ -31467,7 +31467,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
                 // `sub f { state Str $s; $s = 5 }` dies
                 if (sigil == '$' && !vd.declType.empty() && !vd.declDefault &&
                     !tctx().curStateEnv->xr().varDefault.count(ve->name))
-                    tctx().curStateEnv->x().varDefault[ve->name] = Value::typeObj(vd.declType);
+                    tctx().curStateEnv->x().varDefault[ve->name] = declTypeObj(vd.declType);
             }
             return tctx().curStateEnv->vars[ve->name];
         }
@@ -31482,7 +31482,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
         // the first run of a scope a BEGIN-time phaser already filled:
         // `my $x;` declares what is there, it does not reset it
         if (de->staticSeeded && vd.declScope == "my")
-            if (Value* have = de->local(ve->name)) return *have;
+            if (Value* have = de->local(ve->name)) { if (have->t == VT::Type && touched(Touch::CoreName)) retypeNamesake(vd.declType, have, de, ve->name); return *have; }
         // `our &foo;` re-declaration: bind to the existing package (global) code
         // symbol — e.g. an `our sub` defined in a sibling block. Restricted to the
         // `&` sigil so scalar/array/hash `our` vars keep their assignable containers.
@@ -31583,7 +31583,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
             de->x().varDefault[ve->name] = dv;
             if (dv.t == VT::Type && (vd.declType.empty() || vd.declType == "Mu" || vd.declType == "Any")) de->x().varDefaultUntyped.insert(ve->name);   // (Mu/Any constrain nothing)
             else if (sigil == '$' && !vd.declType.empty() && typeNameLead(vd.declType[0]))
-                de->x().varDefaultType[ve->name] = Value::typeObj(vd.declType);
+                de->x().varDefaultType[ve->name] = declTypeObj(vd.declType);
             return declDef(dv);
         }
         if (vd.declShape && sigil == '@') { // shaped array `my @a[2;3]`
@@ -31629,7 +31629,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
                 // assignments are then checked against
                 Value cap;
                 if (capturedType(*this, tctx().cur.get(), vd.declType, cap)) cap.i = 0;
-                else cap = Value::typeObj(vd.declType);
+                else cap = declTypeObj(vd.declType);
                 de->x().varDefault[ve->name] = cap;
             }
             if (!vd.declCoerce.empty())

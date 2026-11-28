@@ -36,6 +36,8 @@ signed char plainSubShape(Callable& c) {
                  !c.ci().retLiteral && !c.ci().retRw && c.ci().padLayout &&
                  bodyEntryWork(c) == 0 && c.ci().catchScan.get() == 0 && c.ci().controlScan.get() == 0 &&
                  (signed char)c.ci().hoistNeed == 0 && c.ci().arityShape.get() == 1 && !c.ci().arityUnbounded;
+    // (a type name a user class took is no lean core type: the full path asks the scope)
+    if (plain && touched(Touch::CoreName)) { if (ownNameTaken(c.cold().retType)) plain = false; for (auto& p : *c.ci().params) if (ownNameTaken(p.type)) plain = false; }
     const signed char ret = plain ? leanTypeOf(c.cold().retType, true) : 0;
     bool typed = ret > 0;
     if (ret < 0) plain = false;
@@ -75,6 +77,7 @@ signed char plainMethodShape(Callable& c) {
                  c.cold().retType.empty() && c.ci().padLayout && bodyEntryWork(c) == 0 &&
                  c.ci().catchScan.get() == 0 && c.ci().controlScan.get() == 0 && c.ci().phaserScan.get() == 0 &&
                  (signed char)c.ci().hoistNeed == 0 && (!noSig || (signed char)c.ci().atArgsScan == 0);
+    if (plain && !noSig && touched(Touch::CoreName)) for (auto& p : *c.ci().params) if (ownNameTaken(p.type)) plain = false;   // (as plainSubShape)
     signed char shape = 1;
     if (plain && !noSig)
         for (auto& p : *c.ci().params) {
