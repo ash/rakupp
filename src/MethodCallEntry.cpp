@@ -269,6 +269,8 @@ std::optional<Value> Interpreter::methodCallOwnType(const Value& inv, const std:
     if (it == classes_.end() || !it->second || it->second->isRole) return std::nullopt;
     ClassInfo* ci = it->second.get();
     const MName m{name};
+    // (a grammar's own `parse` keeps the arm that knows the built-in parse is what its `nextwith` reaches)
+    if ((ci->isGrammar || ci->findRule("TOP")) && (name == "parse" || name == "subparse" || name == "parsefile")) return std::nullopt;
     if (!ci->delegatedNames.empty() && ci->delegatedNames.count(m)) return std::nullopt;
     ClassInfo* owner = nullptr;
     Value* um = ci->findMethodForCall(m, langRev_ < 2, &owner);

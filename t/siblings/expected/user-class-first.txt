@@ -189,3 +189,18 @@
 | inst
 | X::Parameter::InvalidConcreteness
 [exit 0]
+=== grammar-parse-override-nextwith
+| abc
+| True
+[exit 0]
+=== grammar-parse-override-callsame
+| wrapped:abc
+[exit 0]
+=== grammar-own-class-method
+| h1
+| t
+| ab
+[exit 0]
+=== type-method-nextsame-to-core
+| mine MyDate
+[exit 0]

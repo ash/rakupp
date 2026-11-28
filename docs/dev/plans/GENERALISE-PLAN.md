@@ -322,6 +322,15 @@ on top of the generated `shadow-type-methods` family and `path-methods`.
 
 17 probes came off `known.txt`; 44 of the 46 new ones agree.
 
+`t/exe/parity` caught one more case after the commit: a grammar that
+overrides `parse` and calls `nextwith` failed compiled ("nextwith is not in
+the dynamic scope of a dispatcher"). The built-in `parse` is no method in the
+class chain; the ladder's grammar arm is what makes it the next candidate.
+`methodCallOwnType` leaves `parse`, `subparse` and `parsefile` of a grammar
+to that arm. Four probes were added (`grammar-*`,
+`type-method-nextsame-to-core`); one stays listed: `callsame` from
+`MyDate.today` answers a `Date`, not a `MyDate`, as it did before.
+
 Not done, and why:
 
 - **The path methods still answer by a list of value kinds.** `(1..3).add("x")`

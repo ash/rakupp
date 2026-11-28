@@ -97,3 +97,11 @@ class C { method mro { "m" }; method name { "n" }; method methods { "ms" } }; sa
 class C { method !priv { "p" }; method pub { self!priv }; submethod sm { "sub" } }; say C.pub; say C.sm
 === type-method-with-self-type-check
 class C { method inst(C:D:) { "inst" }; method typ(C:U:) { "typ" } }; say C.typ; say C.new.inst; say (try C.inst) // $!.^name
+=== grammar-parse-override-nextwith
+grammar G { token TOP { \w+ }; method parse($s, *%args) { nextwith($s, |%args) }; method subparse($s, *%args) { nextwith($s, |%args) } }; say ~G.parse("abc"); say so G.subparse("abc")
+=== grammar-parse-override-callsame
+grammar G { token TOP { \w+ }; method parse(|c) { my $m = callsame; "wrapped:" ~ $m } }; say G.parse("abc")
+=== grammar-own-class-method
+grammar G { token TOP { \w+ }; method helper($x) { "h$x" }; method today { "t" } }; say G.helper(1); say G.today; say ~G.parse("ab")
+=== type-method-nextsame-to-core
+class MyDate is Date { method today(|c) { "mine " ~ (callsame).^name } }; say MyDate.today

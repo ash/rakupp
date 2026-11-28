@@ -807,3 +807,4 @@ operator-shortcuts/user-postfix-incr-on-class
 operator-shortcuts/user-prefix-incr
 user-class-first/handles-type
 user-class-first/path-method-on-str
+user-class-first/type-method-nextsame-to-core
