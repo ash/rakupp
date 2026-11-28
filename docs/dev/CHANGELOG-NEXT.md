@@ -8,8 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27
-.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59.*
 
 ---
 
@@ -105,6 +104,16 @@ here.*
 
 ### Behaves like Rakudo
 
+- **Only a path has a path's methods** (e2a4dd59) (#275): `(1..3).add("x")` was
+  the path `1 2 3/x`, `Date.new(…).parent` a directory, `v1.2.basename` a
+  file name, and `42.modified` looked for a file called 42. The guard in
+  front of the IO::Path arms listed kinds of value to refuse; it now says
+  what can be a path (an IO::Path, a Str, an allomorph) and refuses the
+  rest with X::Method::NotFound, keeping `Version.parts`, a Buf's
+  `contents`, `BagHash.add` and a handle's `open` for their owners. 37 of
+  41 kinds of value agree with Rakudo on which of 40 path method names they
+  have (none did). New: `IO::Path.inode` and `.dev`.
+  t/siblings/families/path-methods-by-kind.txt.
 - **A class that takes a core type's name is a type of its own** (32fcd90a, a6124a27):
   after `class Int { }`, `5.isa(Int)`, `5 ~~ Int` and `5.WHAT === Int` were
   True, `sub f(Int $x)` took 5, and a `multi g(Int)` beat `g(Any)` for it. A
