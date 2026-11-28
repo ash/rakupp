@@ -284,7 +284,6 @@ paren-statements/slip-item-other-prefixes-with-parens
 paren-statements/while-loop-unless-as-paren-heads
 path-methods/call-me-handles-delegation
 path-methods/minimal-io-and-lines-on-non-cool
-path-methods/minimal-range-and-date-as-paths
 path-methods/minimal-undefined-invocant-other-methods
 path-methods/path-methods-on-defined-non-path-values
 path-methods/roles-mixed-into-non-path-multi-parent-classes
@@ -590,3 +589,7 @@ bound-type-names/listop-form-reaches-sub
 bound-type-names/module-named-like-type
 bound-type-names/package-named-like-type
 bound-type-names/subset-as-parameter-type
+path-methods-by-kind/Block
+path-methods-by-kind/IO-Path
+path-methods-by-kind/Regex
+path-methods-by-kind/Str

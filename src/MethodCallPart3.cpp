@@ -985,23 +985,38 @@ static void refuseNumericOnCode(Interpreter& I, const Value& inv, const std::str
                       "No such method '" + m + "' for invocant of type '" + inv.typeName() + "'");
 }
 
-// The IO::Path methods the string-as-path arms below answer, and the values
-// that are never a path: numbers, Bools, plain Lists and Hashes, code, and a
-// user object with no IO:: class in its chain (#275)
+// The IO::Path methods the string-as-path arms below answer by NAME, whatever
+// reaches them (#275)
 static const std::set<std::string> kPathOnly = {
     "add", "child", "sibling", "parent", "basename", "extension", "resolve", "relative",
-    "absolute", "is-absolute", "is-relative", "parts", "dirname", "volume", "cleanup", "open"};
-static bool pathlessValue(const Value& v) {
+    "absolute", "is-absolute", "is-relative", "parts", "dirname", "volume", "cleanup", "open",
+    "modified", "accessed", "changed", "created", "dir", "contents", "SPEC", "CWD"};
+// …and whether a value can be their invocant. The test is of the VALUE: an
+// IO::Path, a Str (taken as a path here on purpose) or an allomorph, a
+// handle or another kinded object with arms of its own, and an object with
+// an IO:: class in its chain. Nothing else is a path: a number, a Bool, a
+// Pair, a Range, a Regex, code, a Match, a list, a Date, a Set. It used to be
+// the other way round, a list of kinds to refuse, so every kind not on it
+// (Range, Date, Version, Set, Regex) was stringified into a path. The names a
+// value of another type owns are its own: `v1.2.parts`, `$buf.contents`,
+// `$baghash.add`.
+static bool pathlessValue(const Value& v, const MName& m) {
     switch (v.t) {
-    case VT::Int: case VT::Num: case VT::Rat: case VT::Complex: case VT::Bool: case VT::Code: case VT::Pair:
-        return true;
-    case VT::Array: case VT::Hash: return v.hashKind.empty();
+    case VT::Any: case VT::Type: case VT::Nil: return false;   // (the undefined invocants: the arm above this one's caller)
+    case VT::Str:
+        if (v.hashKind.empty() || v.hashKind == "IO" || v.isAllomorph()) return false;
+        return !(v.hashKind == "Version" ? m == "parts" : m == "contents");   // (a Buf's or a Blob's `contents`)
+    case VT::Hash:
+        if (v.hashKind == "Failure" || v.hashKind == "Proxy") return false;   // (not themselves: one throws, one is fetched)
+        if (v.hashKind == "FileHandle") return m != "open";                   // a handle is no path; it has its own `open`
+        if (v.hashKind == "Pod") return m != "contents";
+        return !(m == "add" && (v.hashKind == "BagHash" || v.hashKind == "MixHash"));
     case VT::Object:
         if (!v.obj() || !v.obj()->cls) return false;
         for (const ClassInfo* c = v.obj()->cls.get(); c; c = c->parent.get())
             if (c->name.rfind("IO::", 0) == 0 || !c->extraParents.empty()) return false;
         return true;
-    default: return false;
+    default: return true;
     }
 }
 
@@ -2626,7 +2641,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     // is the right class but no instance, which Rakudo words as a concreteness
     // error.
     if ((inv.t == VT::Any || inv.t == VT::Type || inv.t == VT::Nil) && inv.hashKind.empty() &&
-        (m == "contents" || m == "dir" || kPathOnly.count(m))) {
+        kPathOnly.count(m)) {
         if (inv.t == VT::Nil) return Value::nil(); if (inv.t == VT::Type && classes_.count(inv.s)) return methodCallUnresolved(inv, m, args, rwArgs);   // (a user class: its FALLBACK, or NotFound)
         if (inv.t == VT::Type && inv.s.str().rfind("IO::Path", 0) == 0) {
             std::string tn = inv.s.copyText();
@@ -2645,7 +2660,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     // …and a DEFINED value that is no Str and no path has none of them either:
     // `42.add('x')` stringified 42 into a path, and a user object's `.open`
     // opened its `C<139…>` gist (#275). A Str stays a path on purpose (above).
-    if ((kPathOnly.count(m) || m == "contents" || m == "dir") && pathlessValue(inv)) {   // (an object: its `handles *`, its FALLBACK, or NotFound)
+    if (kPathOnly.count(m) && pathlessValue(inv, m)) {   // (an object: its `handles *`, its FALLBACK, or NotFound)
         if (inv.t == VT::Object) { if (auto r = catchAllDelegation(inv, m, args, rwArgs)) return std::move(*r); return methodCallUnresolved(inv, m, args, rwArgs); }
         throwTypedV("X::Method::NotFound", {{"method", Value::str(m)}, {"typename", Value::str(inv.typeName())},
                     {"private", Value::boolean(false)}}, "No such method '" + (const std::string&)m + "' for invocant of type '" + inv.typeName() + "'"); }
@@ -2806,6 +2821,11 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         if (!statOrFailure(ioFsPath(inv), inv.toStr(), st, fail)) return fail;
         if (m == "z") return Value::boolean(st.st_size == 0);
         return Value::integer((long long)st.st_size);
+    }
+    if ((m == "inode" || m == "dev") && inv.hashKind == "IO") {   // the file's serial number and its device's, from the same stat
+        struct stat st; Value fail;
+        if (!statOrFailure(ioFsPath(inv), inv.toStr(), st, fail)) return fail;
+        return Value::integer(m == "inode" ? (long long)st.st_ino : (long long)st.st_dev);
     }
     if (m == "mode" && inv.hashKind == "IO") { // permission bits, as an IntStr: 0o644 numerically, "0644" as a string
         struct stat st; Value fail;

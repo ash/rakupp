@@ -8,8 +8,8 @@ shortcuts each carry a hand-written guard.*
 
 **Status: phase 0 is built (2026-11-28), except its CI step, and so is phase 1
 (the shortcut guards, method side and operator side), except the compiled
-tiers' twins, and phase 2 (user code is asked first), except the path
-methods, and phase 3 (a setting type's name that the program binds is read from the
+tiers' twins, and phase 2 (user code is asked first, the path
+methods included), and phase 3 (a setting type's name that the program binds is read from the
 scope), except for modules and packages of such names; see the "built" sections below. Phases 4–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
@@ -334,19 +334,54 @@ to that arm. Four probes were added (`grammar-*`,
 
 Not done, and why:
 
-- **The path methods still answer by a list of value kinds.** `(1..3).add("x")`
-  and `Date.new(…).parent` are still paths. The path arms in
-  `MethodCallPart3.cpp` test the method name only and stringify whatever
-  reaches them, so the guard in front can only list the kinds to refuse. The
-  fix is to gather those arms under one test of the invocant (a Str or an
-  IO::Path), about a thousand lines to move, and is its own change. Most of
-  the ten `path-methods` probes still listed wait for it.
+- **The path methods** were done next: "Phase 2, the path methods", below.
 - **`"a/b".basename` answers `b`.** Rakudo refuses it. A Str is accepted as a
   path here on purpose; listed, not changed.
 - **`has Str $.s handles Str`** (delegation by type) and
   **`.wrap` on a generated accessor** are missing features.
 - **The `!classes_.count(…)` tests in the ladder** are now unreachable for a
   user class's own methods, and are still there. They go as arms are touched.
+
+### Phase 2, the path methods — built 2026-11-28
+
+The arms for `add`, `parent`, `basename` and the rest test the method name
+and stringify whatever reaches them. The guard in front listed the kinds of
+value to refuse, so every kind not on the list was a path: `(1..3).add("x")`
+was `"1 2 3/x".IO`, `Date.new(…).parent` a directory, `v1.2.basename` a
+file name, and `42.modified` looked for a file called 42.
+
+The plan was to move the arms under one test of the invocant, about a
+thousand lines. The same effect needed twenty: the guard's test was
+inverted. `pathlessValue(v, m)` now says what CAN be a path (an IO::Path, a
+Str or allomorph, an object with an IO:: class in its chain) and everything
+else is refused, with the three names another type owns kept for it:
+`Version.parts`, a Buf's `contents`, `BagHash.add`. A handle is no path and
+keeps its `open`. The timestamp names, `dir`, `contents`, `SPEC` and `CWD`
+joined the guarded names; they had no guard for any kind.
+
+The measurement came first: `t/siblings/gen/path-kinds.raku` generates one
+probe a kind, 41 kinds, each listing which of 40 IO::Path method names the
+value has. Rakudo's answer is one line: only an IO::Path has them, plus the
+few another type owns. Before the change no kind agreed (the timestamp names
+answered for every value); 37 of 41 agree now. `IO::Path.inode` and `.dev`
+were missing and are added, from the stat `mode` already makes.
+
+Still listed:
+
+- **A Str is a path** (`"a/b".basename`), by the earlier decision.
+- **`IO::Path.contents`** exists here and not in Rakudo.
+- **`.rw` of a Block and a Regex** is Routine's, another matter.
+
+The same shape, not done. The matrix probe that found the path cells
+(18 kinds of value, 52 method names) had 114 cells where we answer and
+Rakudo has no such method. 65 were the path names and are gone. The other
+49 are two more groups of arms that answer by name:
+
+- **Cool's string methods on a value that is not Cool**: `.IO`, `.path`,
+  `.lines`, `.words`, `.comb` on a Pair, a Set, a Version, a Regex, a Block,
+  a Date (29 cells).
+- **`.succ` and `.pred`** on a Hash, a List, a Pair, a Range, a Seq, a Set,
+  a Version, a Regex, a Block (18 cells), and `.rw` of a Block (2).
 
 ## Phase 3 — a type is more than its name
 
