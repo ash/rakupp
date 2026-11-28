@@ -582,7 +582,4 @@ path-methods-by-kind/Regex
 path-methods-by-kind/Str
 cool-methods-by-kind/Int-type
 cool-methods-by-kind/Str-type
-stored-undefined-elements/array-new
-stored-undefined-elements/list-to-array
-stored-undefined-elements/push-sub
-stored-undefined-elements/splice
+stored-nil-elements/postfix-store

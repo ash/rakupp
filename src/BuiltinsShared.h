@@ -267,6 +267,15 @@ inline void fillArrayHoles(const Value& arr, ValueList& items) {
     for (auto& e : items)
         if (e.isHole()) { if (!have) { d = typedElemDefault(arr); have = true; } e = d; }
 }
+// A Nil STORED into an element is the container's default: `is default(v)`, else
+// the element type's own (a type object, a native's zero), else Any. EVERY route
+// that stores into an Array asks this (InterpreterCore.cpp): assignment, a slice,
+// push/unshift/append/prepend as methods and as subs, ASSIGN-POS, Array.new,
+// `.Array`, an attribute. (t/siblings/families/stored-nil-elements.txt.)
+Value nilElemDefault(const Value& v, const Value& container);
+inline void nilElemsToDefault(ValueList& items, const Value& container) {
+    for (auto& e : items) if (e.t == VT::Nil) e = nilElemDefault(e, container);
+}
 // A negative (or int64-overflowing) START POSITION for a string search is out of
 // range: a returned X::OutOfRange Failure naming the method (Str sheet ST-27).
 Value outOfRangePos(Interpreter& I, const std::string& method, const Value& got,

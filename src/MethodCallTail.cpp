@@ -2835,7 +2835,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             // A slot bound to a container (`@a[0] := $x`) copies as what it
             // holds, so the copy does not write through to `$x`.
             decontCopiedElems(items);
-            return Value::array(std::move(items));
+            { Value out = Value::array(std::move(items)); nilElemsToDefault(*out.arr(), out); return out; }   // (a Nil is Any in an Array)
         }
         if (m == "values") {
             Value out = Value::array();
@@ -5449,15 +5449,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 return v;
             };
             // a stored Nil resets to the element default, as assignment does
-            auto elemDef = [&](const Value& v) -> Value {
-                if (v.t != VT::Nil) return v;
-                if (inv.pairVal()) return *inv.pairVal();
-                if (!inv.ofType().empty()) { bool sg; int b = Value::natWidthOfType(inv.ofType(), sg);
-                    if (b > 0) return Value::integer(0);
-                    std::string f = inv.ofType().substr(0, inv.ofType().find(','));
-                    if (!f.empty() && typeNameLead(f[0])) return Value::typeObj(f); }
-                return inv.elemDefault() ? *inv.elemDefault() : Value::any();   // (`is default(42)`: 42, a value that is there)
-            };
+            auto elemDef = [&](const Value& v) -> Value { return nilElemDefault(v, inv); };
             // push/unshift add each argument as one element; append/prepend flatten
             // A SLIP argument SLIPS: `@a.push(Empty)` adds nothing and
             // `@a.push(slip(7, 8))` adds two elements, where an ordinary list
@@ -5642,6 +5634,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 for (long k = 0; k < count; k++) removed.arr()->push_back((*inv.arr())[start + k]);
                 ValueList repl;
                 for (size_t k = 2; k < args.size(); k++) {
+                    // (a Nil ARGUMENT is Any, as any slurpy sees it; not the array's default)
+                    if (args[k].t == VT::Nil) { repl.push_back(Value::typeObj("Any")); continue; }
                     // From 6.e an ITEMIZED array argument goes in whole: the
                     // point of writing `$[8, 9]` is to insert one element that
                     // happens to be an array, and before 6.e there was no way to
@@ -5673,7 +5667,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     for (auto& x : repl) nativeElemStore(nt, x, 'a');
                 else if (std::string want = elemTypeOf(inv); !want.empty())
                     for (auto& x : repl) {
-                        if (x.t == VT::Nil || typeOrSubsetMatches(x, want)) continue;
+                        if (typeOrSubsetMatches(x, want)) continue;   // (Nil too: splice stores, it does not reset)
                         throwTypedV("X::TypeCheck::Splice",
                             {{"got", x}, {"expected", Value::typeObj(want)}},
                             "Type check failed in splice; expected " + want +

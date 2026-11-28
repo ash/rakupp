@@ -402,22 +402,23 @@ void Interpreter::registerBuiltinsPart5() {
     };
     B["push"] = [](Interpreter& I, ValueList& a) -> Value {
         arrayOpArgs("push", a, false);
-        // a List refuses resizing — the METHOD arm owns the X::Immutable throw —
-        // and a TYPED array type-checks what it is given: the method does both
-        if (!a.empty() && a[0].t == VT::Array && (a[0].isList || !a[0].ofType().empty())) { Value inv = a[0]; ValueList rest(a.begin() + 1, a.end()); return I.methodCall(inv, "push", rest); }
-        // a Slip argument is its elements, as in any argument list:
-        // `push @c, (1,2).Slip` adds two (Rakudo), as `@c.push: (1,2).Slip` does
+        // the METHOD's, as `unshift` below: a List refuses resizing, a typed
+        // array checks, a Slip slips, a Nil is the element default, a native's
+        // tags stay behind. (This had its own loop for an untyped Array, which
+        // knew the Slip and none of the rest.)
         if (!a.empty() && a[0].t == VT::Array) {
-            // under the array's stripe, as the method's mutators take it: two
-            // threads pushing at once must not tear the buffer (the no-crash
-            // contract; the race itself is still the program's)
-            Interpreter::ParStripe ps(I, a[0].arr());
-            for (size_t i = 1; i < a.size(); i++) {
-                if (a[i].t == VT::Array && a[i].arr() && a[i].s == "Slip")
-                    for (auto& e : *a[i].arr()) a[0].arr()->push_back(e);
-                else a[0].arr()->push_back(a[i]);
+            // …but for the method's own shortcut, on its own guards (methodCallEntry,
+            // Interpreter.h): a plain target takes plain arguments as they are
+            if (a.size() > 1 && rtPushPlainTarget(a[0]) && pristineBut(Touch::PlainValue | Touch::Reports)) {
+                bool plain = true;
+                for (size_t i = 1; i < a.size() && plain; i++) plain = rtPushPlainArg(a[i]);
+                if (plain) {
+                    Interpreter::ParStripe ps(I, a[0].arr()); raceLen(a[0].arr(), RaceAcc::Write);
+                    for (size_t i = 1; i < a.size(); i++) a[0].arr()->push_back(a[i]);
+                    return a[0];
+                }
             }
-            return a[0];
+            Value inv = a[0]; ValueList rest(a.begin() + 1, a.end()); return I.methodCall(inv, "push", rest);
         }
         return Value::any();
     };

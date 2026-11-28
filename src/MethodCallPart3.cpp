@@ -2136,7 +2136,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             Value v = args.size() > 1 ? args[1] : Value::any();
             if (i >= (1LL << 20)) growToIndexCheck(i);   // (an index past the machine's memory)
             if (i >= 0) { while ((long long)inv.arr()->size() <= i) inv.arr()->push_back(Value::hole());
-                          (*inv.arr())[i] = rtElementItem(v); }
+                          (*inv.arr())[i] = rtElementItem(nilElemDefault(v, inv)); }
             return v;
         }
         // DELETE-POS

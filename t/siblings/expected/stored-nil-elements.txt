@@ -1,0 +1,183 @@
+=== declare-assign
+| [Any]
+| Array[Int].new(Int)
+| [7]
+| Array[Int].new(7)
+[exit 0]
+=== declare-assign-list
+| [Any, 1]
+| Array[Int].new(Int, 1)
+| [7, 1]
+| Array[Int].new(7, 1)
+[exit 0]
+=== assign
+| [Any]
+| Array[Int].new(Int)
+| [7]
+| Array[Int].new(7)
+[exit 0]
+=== assign-list
+| [1, Any]
+| Array[Int].new(1, Int)
+| [1, 7]
+| Array[Int].new(1, 7)
+[exit 0]
+=== assign-element
+| [Any]
+| Array[Int].new(Int)
+| [7]
+| Array[Int].new(7)
+[exit 0]
+=== assign-element-past-gap
+| [Any, Any, Any]
+| Array[Int].new(Int, Int, Int)
+| [7, 7, 7]
+| Array[Int].new(7, 7, 7)
+[exit 0]
+=== assign-slice
+| [Any, 1]
+| Array[Int].new(Int, 1)
+| [7, 1]
+| Array[Int].new(7, 1)
+[exit 0]
+=== push
+| [Any]
+| Array[Int].new(Int)
+| [7]
+| Array[Int].new(7)
+[exit 0]
+=== push-two
+| [Any, 1]
+| Array[Int].new(Int, 1)
+| [7, 1]
+| Array[Int].new(7, 1)
+[exit 0]
+=== push-sub
+| [Any]
+| Array[Int].new(Int)
+| [7]
+| Array[Int].new(7)
+[exit 0]
+=== unshift
+| [Any, 1]
+| Array[Int].new(Int, 1)
+| [7, 1]
+| Array[Int].new(7, 1)
+[exit 0]
+=== unshift-sub
+| [Any, 1]
+| Array[Int].new(Int, 1)
+| [7, 1]
+| Array[Int].new(7, 1)
+[exit 0]
+=== append
+| [Any, 1]
+| Array[Int].new(Int, 1)
+| [7, 1]
+| Array[Int].new(7, 1)
+[exit 0]
+=== append-sub
+| [Any, 1]
+| Array[Int].new(Int, 1)
+| [7, 1]
+| Array[Int].new(7, 1)
+[exit 0]
+=== prepend
+| [Any, 2, 1]
+| Array[Int].new(Int, 2, 1)
+| [7, 2, 1]
+| Array[Int].new(7, 2, 1)
+[exit 0]
+=== prepend-sub
+| [Any, 2, 1]
+| Array[Int].new(Int, 2, 1)
+| [7, 2, 1]
+| Array[Int].new(7, 2, 1)
+[exit 0]
+=== splice
+| [Any, 2]
+| died: X::TypeCheck::Splice
+| [Any, 2]
+| died: X::TypeCheck::Splice
+[exit 0]
+=== splice-sub
+| [Any, 2]
+| died: X::TypeCheck::Splice
+| [Any, 2]
+| died: X::TypeCheck::Splice
+[exit 0]
+=== splice-insert-list
+| [1, Nil, 3, 2]
+| died: X::TypeCheck::Splice
+| [1, Nil, 3, 2]
+| died: X::TypeCheck::Splice
+[exit 0]
+=== assign-pos
+| [Any]
+| Array[Int].new(Int)
+| [7]
+| Array[Int].new(7)
+[exit 0]
+=== reassign-existing
+| [1, Any]
+| Array[Int].new(1, Int)
+| [1, 7]
+| Array[Int].new(1, 7)
+[exit 0]
+=== from-sub-return
+| [Any]
+| Array[Int].new(Int)
+| [7]
+| Array[Int].new(7)
+[exit 0]
+=== from-map
+| [Any, Any]
+| Array[Int].new(Int, Int)
+| [7, 7]
+| Array[Int].new(7, 7)
+[exit 0]
+=== from-list-variable
+| [Any, 1]
+| Array[Int].new(Int, 1)
+| [7, 1]
+| Array[Int].new(7, 1)
+[exit 0]
+=== postfix-store
+| [Any, Any]
+| Array[Int].new(Int, Int)
+| [7, 7]
+| Array[Int].new(7, 7)
+[exit 0]
+=== composer
+| [Any, 1]
+[exit 0]
+=== composer-single
+| [Any]
+[exit 0]
+=== array-new
+| [Any, 1]
+[exit 0]
+=== typed-array-new
+| Array[Int].new(Int, 1)
+[exit 0]
+=== list-to-array
+| [Any, 1]
+[exit 0]
+=== seq-to-array
+| [Any, 1]
+[exit 0]
+=== list-stays-nil
+| (Nil, 1)
+[exit 0]
+=== hash-value
+| ({:a(Any)}, Any)
+[exit 0]
+=== hash-element
+| ({:a(Any)}, Any, Any)
+[exit 0]
+=== typed-hash-element
+| ((my Int % = :a(Int)), Int, Int)
+[exit 0]
+=== default-hash-element
+| ({:a(7)}, 7, 7)
+[exit 0]

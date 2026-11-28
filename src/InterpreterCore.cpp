@@ -7770,11 +7770,10 @@ bool Interpreter::boolify(const Value& v) {
 }
 // Nil STORED into an element container becomes that container's default —
 // `@a[0] = Nil` leaves (Any), `my Int @a` leaves (Int), `is default(9)` leaves 9.
-// Applied wherever a value enters an Array/Hash element: assignment, slice
-// assignment, list initialisation, push/unshift/append/prepend.
-// (The untyped reset is the `Any` TYPE OBJECT, not the bare undefined value:
-// that one is a HOLE — a deleted or never-written slot — and `.List`, `:exists`
-// and the typed renderings tell the two apart, as Rakudo does.)
+// Applied wherever a value enters an Array/Hash element; the routes are listed
+// where this is declared (BuiltinsShared.h), and each one calls it.
+// (The untyped reset is the `Any` type object. A HOLE, a slot nobody wrote, is
+// its own thing: Value::isHole.)
 void coerceElemValue(Interpreter& I, const std::string& want, Value& v, char how = 'o');   // InterpreterBinding.cpp
 std::string coercionTarget(const std::string& t, std::string* from = nullptr);   // InterpreterBinding.cpp
 // an element type as a store must satisfy it: a coercion type's target (`Hash(Any)` → Hash)
@@ -17145,9 +17144,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             Value* bp = nullptr;
             if (ix->base->kind == NK::VarExpr) bp = lvalue(ix->base.get());
             else if (plainAccessor) { try { bp = lvalue(ix->base.get()); } catch (RakuError&) {} }
-            if (bp && bp->elemDefault()) raceW(lv) = *bp->elemDefault();          // `is default(…)`
-            else if (bp && !bp->ofType().empty()) raceW(lv) = typedElemDefault(*bp);
-            else *lv = Value::typeObj("Any");   // a reset, not a hole (see nilElemDefault)
+            raceW(lv) = bp ? nilElemDefault(rhs, *bp) : Value::typeObj("Any");   // (the one rule for a stored Nil)
         }
         else if (rhs.t == VT::Nil && opEq(a->op, "=") && a->target->kind == NK::VarExpr &&
                  // (`my \x = Nil` and `constant c = Nil` BIND: there is no

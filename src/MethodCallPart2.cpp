@@ -6217,6 +6217,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return lz;
         }
         *v.arr() = seed;
+        if (!v.isList) nilElemsToDefault(*v.arr(), v);   // (`Array.new(Nil)` is [Any], `Array[Int].new(Nil)` [Int])
         // `List.new(1, 2, my $ = 3)` keeps a CONTAINER it is handed: element 2
         // is that `my $`, assignable through the List, while 1 and 2 are values
         // (list.t). Only when every argument is one element.

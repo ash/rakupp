@@ -686,15 +686,44 @@ family pins the other half (what a real hole is) in 18 probes, all agreeing.
 
 Still listed, and why:
 
-- **A Nil stored by `Array.new`, `.Array`, the `push` sub or `splice`** stays
-  Nil where the other routes store the element default. These four do not
-  call `nilElemDefault`; the hole used to hide it (the slot did not exist
-  either way). The four probes left in `stored-undefined-elements`.
+- **A Nil stored by `Array.new`, `.Array`, the `push` sub or `splice`**: the
+  next section.
 - **A typed shaped array** (`my Int @a[3]`) is filled with its type object,
   so its slots exist; Rakudo's do not.
 
 Cost: none measured. A loop of indexed stores, reads, copies, grows and
 deletes runs 4.56 → 4.53 billion instructions.
+
+### Phase 4, a stored Nil — built 2026-11-28
+
+A Nil stored into an element is the container's default: `is default(v)`,
+else the element type's own, else Any. `nilElemDefault` has said so since
+assignment was fixed, and the comment over it claimed every store came
+through it. Six did not; each had its own copy of the rule, or none.
+
+- **`.push`, `.unshift`, `.append`, `.prepend`** had a copy that asked the
+  element type before `is default`, so `my Int @a is default(7)` took Int.
+- **The `push` sub** had its own loop for an untyped array, which knew a
+  Slip and nothing else (no Nil, no native's tags, no `is default`). It is
+  the method now, as `unshift` already was, behind the method's shortcut on
+  the method's guards.
+- **`ASSIGN-POS`, `Array.new`, `.Array`** stored the Nil.
+- **`@a[i] = Nil`** had the three branches written out; it calls the routine.
+- **An attribute** (the copy I added two commits ago) calls it too.
+- **`splice` is not such a store**, and now says so: a Nil argument is Any,
+  as any slurpy sees it, whatever the array's default, and a typed array
+  refuses it (X::TypeCheck::Splice), where it was let through as a Nil.
+
+`stored-nil-elements`: 25 routes under 4 containers (untyped, `Int`,
+`is default(7)`, both) and 11 constructors. 18 of the 36 agreed; 35 do.
+`stored-undefined-elements` is 27 of 27.
+
+Still listed, and why:
+
+- **`$_ = Nil for @a`** on an `is default(7)` array leaves Any. The topic is
+  an alias to the slot and does not know whose slot it is.
+
+Cost: a loop of `push @a, $_` and kin, 7.98 → 8.11 billion instructions.
 
 ## Phase 5 — tiers agree, or refuse
 

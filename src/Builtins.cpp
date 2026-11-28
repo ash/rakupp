@@ -1882,7 +1882,7 @@ Value coerceToSigil(Value v, char sigil, bool objKeyed) {
         // `has @.a is Buf`: a byte buffer IS the Positional container
         if (v.t == VT::Str && (v.hashKind == "Buf" || v.hashKind == "Blob")) return v;
         Value r = coerceArrayTake(v, false);   // (…and a Nil among the values is the default, as `my @a = Nil, 1` has it)
-        if (r.t == VT::Array && r.arr() && !r.ext()) for (auto& e : *r.arr()) if (e.t == VT::Nil) e = Value::typeObj("Any");
+        if (r.t == VT::Array && r.arr() && !r.ext()) for (auto& e : *r.arr()) e = nilElemDefault(e, r);
         return r;
     }
     if (sigil == '%') return coerceHash(v, /*store=*/true, objKeyed);
