@@ -6931,6 +6931,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         }
     }
     const Value& inv = *invp;
+    if (inv.t == VT::Type && !skipOwn && !opEq(mName, "new")) if (auto r = methodCallOwnType(inv, mName, args, rwArgs)) return std::move(*r);   // (a user class's type object: its own methods first)
     // A grammar CURSOR — the `self` of a method reached through `<.method>`
     // (issue #64) — answers its grammar's RULES as method calls (`self.b`,
     // `self.expr($x)`: matched in the running parse, at the cursor's position),
@@ -9042,7 +9043,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 return methodCall(howv, mm, ha, rwArgs);
             }
         }
-        return methodCall(tobj, mm, args, rwArgs);
+        return methodCall(tobj, mm, args, rwArgs, tobj.t == VT::Type);   // (skipOwn: `.^mro` is never the class's own `method mro`)
     }
 
     // ---- Iterator protocol (S07). An iterator over a materialized list:

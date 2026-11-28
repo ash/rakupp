@@ -283,8 +283,6 @@ paren-statements/signature-argument-defaults-containing-blocks
 paren-statements/slip-item-other-prefixes-with-parens
 paren-statements/while-loop-unless-as-paren-heads
 path-methods/call-me-handles-delegation
-path-methods/fallback-instance
-path-methods/fallback-type-object
 path-methods/minimal-io-and-lines-on-non-cool
 path-methods/minimal-range-and-date-as-paths
 path-methods/minimal-undefined-invocant-other-methods
@@ -294,7 +292,6 @@ path-methods/str-invocant-documented-as-kept
 path-methods/str-subclasses-allomorphs-stringy
 path-methods/subclass-of-io-path
 path-methods/user-class-with-its-own-fallback-handles
-path-methods/user-fallback-class
 proxy-fetch/bind-stays-live
 proxy-fetch/bind-then-raw-param
 proxy-fetch/constant
@@ -650,20 +647,6 @@ shadow-subset/Bool
 shadow-subset/Cool
 shadow-subset/Exception
 shadow-subset/Nil
-shadow-type-methods/Blob-allocate-class
-shadow-type-methods/Blob-allocate-my-class
-shadow-type-methods/Buf-allocate-class
-shadow-type-methods/Buf-allocate-my-class
-shadow-type-methods/Date-today-class
-shadow-type-methods/Date-today-my-class
-shadow-type-methods/Promise-in-class
-shadow-type-methods/Promise-in-my-class
-shadow-type-methods/Promise-start-class
-shadow-type-methods/Promise-start-my-class
-shadow-type-methods/Supply-from-list-class
-shadow-type-methods/Supply-from-list-my-class
-shadow-type-methods/Supply-interval-class
-shadow-type-methods/Supply-interval-my-class
 shortcut-guards/augmented-accepts
 shortcut-guards/big-int-index
 shortcut-guards/module-named-int
@@ -822,3 +805,5 @@ shortcut-guards/wrapped-native-array-sum
 operator-shortcuts/user-postfix-decr
 operator-shortcuts/user-postfix-incr-on-class
 operator-shortcuts/user-prefix-incr
+user-class-first/handles-type
+user-class-first/path-method-on-str

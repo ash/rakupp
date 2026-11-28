@@ -8,7 +8,8 @@ shortcuts each carry a hand-written guard.*
 
 **Status: phase 0 is built (2026-11-28), except its CI step, and so is phase 1
 (the shortcut guards, method side and operator side), except the compiled
-tiers' twins; see the "built" sections below. Phases 2–6 not started. Four decisions are open; see the last section.**
+tiers' twins, and phase 2 (user code is asked first), except the path
+methods; see the "built" sections below. Phases 3–6 not started. Four decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -290,6 +291,52 @@ close to its line ceiling; this phase removes lines from it.
 
 **Done when:** the `meth` rows of the shadowing matrix are 0 of 150, and the
 `FALLBACK`/`handles`/wrap probes agree.
+
+### Phase 2 — built 2026-11-28
+
+Forty-six sibling probes first (`t/siblings/families/user-class-first.txt`),
+on top of the generated `shadow-type-methods` family and `path-methods`.
+
+- **A user class's type object answers its own methods first**
+  (`Interpreter::methodCallOwnType`, asked at the top of `methodCallInner`
+  where an instance already was). `Buf.allocate`, `Date.today`, `Promise.in`,
+  `Promise.start`, `Supply.from-list` and `Supply.interval` on a user class of
+  the name now run the user's method: `shadow-type-methods` is 0 of 150.
+  The same step fixes a method reached through a variable, a quoted name,
+  `.?`, a multi, a role and a parent, and a class method named like a
+  metamodel call (`C.mro`, `C.methods`, `C.ver`, `C.can`), which had answered
+  the metamodel's.
+- **`.^mro` is never the class's own `method mro`.** A meta call is forwarded
+  to the type object under its bare name; that forward now skips the class's
+  own methods. Without it the first change made `C.^mro` call the user's
+  `mro`: a probe written for the purpose caught it.
+- **The path-method guard hands an object to its class.** `C.new.add("x")`,
+  `.parent`, `.basename` raised X::Method::NotFound before `handles *` or a
+  `FALLBACK` was asked. An object now goes to `catchAllDelegation` and then
+  `methodCallUnresolved`, the routine every other miss ends in; a user class's
+  type object likewise. `dir` and `contents` joined the guard: `C.new.dir`
+  listed the directory named by the object's gist.
+- A side effect worth having: a class-method call on a user class no longer
+  walks the built-in ladder. `Foo.make($x)` in a loop is 45% faster; calls on
+  core type objects time the same.
+
+17 probes came off `known.txt`; 44 of the 46 new ones agree.
+
+Not done, and why:
+
+- **The path methods still answer by a list of value kinds.** `(1..3).add("x")`
+  and `Date.new(…).parent` are still paths. The path arms in
+  `MethodCallPart3.cpp` test the method name only and stringify whatever
+  reaches them, so the guard in front can only list the kinds to refuse. The
+  fix is to gather those arms under one test of the invocant (a Str or an
+  IO::Path), about a thousand lines to move, and is its own change. Most of
+  the ten `path-methods` probes still listed wait for it.
+- **`"a/b".basename` answers `b`.** Rakudo refuses it. A Str is accepted as a
+  path here on purpose; listed, not changed.
+- **`has Str $.s handles Str`** (delegation by type) and
+  **`.wrap` on a generated accessor** are missing features.
+- **The `!classes_.count(…)` tests in the ladder** are now unreachable for a
+  user class's own methods, and are still there. They go as arms are touched.
 
 ## Phase 3 — a type is more than its name
 

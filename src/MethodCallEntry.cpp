@@ -255,6 +255,27 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
     return std::nullopt;
 }
 
+// A user class's TYPE OBJECT answers its own methods first, as an instance does
+// (methodCallOwn). `class Date { method today {…} }; Date.today` met the
+// built-in Date's `today` arm, which tests the name `Date`, long before the arm
+// that looks a type object's class up (MethodCallPart2.cpp); `new` was the one
+// name that had been reported and fixed. That arm keeps `new` (its multis ADD
+// to the default constructor), a meta call (`.^name`), a role (punned there)
+// and a name the class delegates with `handles`.
+std::optional<Value> Interpreter::methodCallOwnType(const Value& inv, const std::string& name, ValueList& args,
+                                                    const std::vector<ExprPtr>* rwArgs) {
+    if (name.empty() || name[0] == '^' || name[0] == '!') return std::nullopt;
+    auto it = classes_.find(inv.s);
+    if (it == classes_.end() || !it->second || it->second->isRole) return std::nullopt;
+    ClassInfo* ci = it->second.get();
+    const MName m{name};
+    if (!ci->delegatedNames.empty() && ci->delegatedNames.count(m)) return std::nullopt;
+    ClassInfo* owner = nullptr;
+    Value* um = ci->findMethodForCall(m, langRev_ < 2, &owner);
+    if (!um || (um->t == VT::Code && um->code() && um->code()->ci().isStub)) return std::nullopt;
+    return invokeMethodChain(m, ci, inv, std::move(args), rwArgs, um, owner);
+}
+
 // A Pod block's `.raku`, as Rakudo writes it: the constructor that builds it,
 // `Pod::Heading.new(level => 1, config => {}, contents => [Pod::Block::Para.new(…)])`,
 // each block inside it the same way. It was the block's text.

@@ -2627,7 +2627,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     // error.
     if ((inv.t == VT::Any || inv.t == VT::Type || inv.t == VT::Nil) && inv.hashKind.empty() &&
         (m == "contents" || m == "dir" || kPathOnly.count(m))) {
-        if (inv.t == VT::Nil) return Value::nil();
+        if (inv.t == VT::Nil) return Value::nil(); if (inv.t == VT::Type && classes_.count(inv.s)) return methodCallUnresolved(inv, m, args, rwArgs);   // (a user class: its FALLBACK, or NotFound)
         if (inv.t == VT::Type && inv.s.str().rfind("IO::Path", 0) == 0) {
             std::string tn = inv.s.copyText();
             throwTypedV("X::Parameter::InvalidConcreteness",
@@ -2645,9 +2645,10 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     // …and a DEFINED value that is no Str and no path has none of them either:
     // `42.add('x')` stringified 42 into a path, and a user object's `.open`
     // opened its `C<139…>` gist (#275). A Str stays a path on purpose (above).
-    if (kPathOnly.count(m) && pathlessValue(inv))
+    if ((kPathOnly.count(m) || m == "contents" || m == "dir") && pathlessValue(inv)) {   // (an object: its `handles *`, its FALLBACK, or NotFound)
+        if (inv.t == VT::Object) { if (auto r = catchAllDelegation(inv, m, args, rwArgs)) return std::move(*r); return methodCallUnresolved(inv, m, args, rwArgs); }
         throwTypedV("X::Method::NotFound", {{"method", Value::str(m)}, {"typename", Value::str(inv.typeName())},
-                    {"private", Value::boolean(false)}}, "No such method '" + (const std::string&)m + "' for invocant of type '" + inv.typeName() + "'");
+                    {"private", Value::boolean(false)}}, "No such method '" + (const std::string&)m + "' for invocant of type '" + inv.typeName() + "'"); }
     // a PIPE has no path: `.IO` is the IO::Path type object, and `.Str` is ""
     if ((m == "IO" || m == "Str") && args.empty() && inv.t == VT::Hash &&
         inv.hashKind == "FileHandle" && inv.hash() && inv.hash()->count("proc-owner"))

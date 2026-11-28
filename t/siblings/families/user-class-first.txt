@@ -1,0 +1,99 @@
+# A class the program declares answers its own methods before any built-in
+# arm of the same name: on an instance and on the type object, for a class
+# named like a built-in type and for one that inherits from one, through an
+# indirect call, a role, `handles` and FALLBACK. A built-in arm is reached
+# only by falling through to a core parent.
+# GENERALISE-PLAN phase 2. The generated shadow-type-methods and
+# shadow-instance-methods families and path-methods hold the first cases.
+=== type-method-via-variable
+class Buf { method allocate(|) { "mine" } }; my $t = Buf; say $t.allocate(1)
+=== type-method-quoted-name
+class Buf { method allocate(|) { "mine" } }; say Buf."allocate"(1)
+=== type-method-maybe-call
+class Date { method today(|) { "mine" } }; say Date.?today
+=== type-method-multi
+class Date { multi method today() { "mine" }; multi method today($x) { "mine $x" } }; say Date.today; say Date.today(1)
+=== type-method-from-role
+role R { method allocate(|) { "role" } }; class Buf does R { }; say Buf.allocate(2)
+=== type-method-from-parent
+class Base { method today(|) { "base" } }; class Date is Base { }; say Date.today
+=== type-method-in-module
+module M { class Supply { method interval(|) { "mine" } } }; say M::Supply.interval(1)
+=== subclass-of-date-today
+class MyDate is Date { method today(|) { "mine" } }; say MyDate.today
+=== subclass-of-date-keeps-core
+class MyDate is Date { method zork { "z" } }; say MyDate.new(2020, 1, 2).year; say MyDate.new(2020, 1, 2).zork; say MyDate.new(2020, 1, 2).^name
+=== subclass-of-promise-start
+class P is Promise { method start(|) { "mine" } }; say P.start({ 1 })
+=== subclass-of-supply-from-list
+class S is Supply { method from-list(|) { "mine" } }; say S.from-list(1, 2)
+=== subclass-of-hash-keys
+class H is Hash { method keys { "mine" } }; my $h = H.new; say $h.keys
+=== subclass-of-array-elems
+class A is Array { method elems { "mine" } }; my $a = A.new; say $a.elems
+=== subclass-of-str-chars
+class S is Str { method chars { "mine" } }; say S.new(value => "abc").chars
+=== own-new
+class C { method new(|) { "mine" } }; say C.new; say C.new(1)
+=== own-perl
+class C { method perl { "mine" } }; say C.new.perl; say C.perl
+=== own-raku-gist-str
+class C { method raku { "r" }; method gist { "g" }; method Str { "s" } }; my $c = C.new; say $c.raku; say $c; say ~$c; say C.raku
+=== own-stringy
+class C { method Stringy { "mine" } }; say C.new.Stringy
+=== own-bool-numeric
+class C { method Bool { False }; method Numeric { 42 } }; my $c = C.new; say ?$c; say +$c; say $c + 1
+=== own-accepts
+class C { method ACCEPTS($x) { "acc $x" } }; say 5 ~~ C.new
+=== own-elems-on-plain-class
+class C { method elems { "mine" }; method keys { "k" }; method push($x) { "p" }; method join($s) { "j" } }; my $c = C.new; say $c.elems; say $c.keys; say $c.push(1); say $c.join(",")
+=== own-methods-on-type-object
+class C { method elems { "mine" }; method keys { "k" }; method Str { "s" }; method gist { "g" } }; say C.elems; say C.keys; say C.Str; say C.gist
+=== fallback-chars
+class C { method FALLBACK($n, |c) { "fb:$n" } }; my $c = C.new; say $c.chars; say $c.uc; say $c.zork(1)
+=== fallback-keeps-any-methods
+class C { method FALLBACK($n, |c) { "fb:$n" } }; my $c = C.new; say $c.elems; say $c.defined; say $c.^name
+=== fallback-on-type-object
+class C { method FALLBACK($n, |c) { "fb:$n" } }; say C.chars; say C.lines; say C.add("x")
+=== fallback-path-names
+class C { method FALLBACK($n, |c) { "fb:$n" } }; my $c = C.new; say $c.add("x"); say $c.parent; say $c.basename; say $c.dir
+=== fallback-inherited
+class B { method FALLBACK($n, |c) { "fb:$n" } }; class C is B { }; say C.new.chars; say C.new.add(1)
+=== fallback-multi
+class C { multi method FALLBACK("chars") { "c" }; multi method FALLBACK($n, |c) { "other:$n" } }; say C.new.chars; say C.new.uc
+=== handles-list
+class C { has $.p handles <basename extension> = "a/b.txt".IO }; say C.new.basename; say C.new.extension
+=== handles-star
+class C { has $.p handles * = "a/b.txt".IO }; say C.new.basename; say C.new.extension
+=== handles-pair
+class C { has $.s handles (:len<chars>, :up<uc>) = "abc" }; say C.new.len; say C.new.up
+=== handles-regex
+class C { has $.s handles /^u/ = "abc" }; say C.new.uc
+=== handles-str-method-names
+class C { has $.s handles <chars uc flip> = "abc" }; my $c = C.new; say $c.chars; say $c.uc; say $c.flip
+=== handles-type
+class C { has Str $.s handles Str = "abc" }; say C.new.chars
+=== path-method-on-int
+say (try 42.basename) // $!.^name; say (try 42.parent) // $!.^name
+=== path-method-on-list
+say (try (1, 2).add("x")) // $!.^name; say (try [1].sibling("x")) // $!.^name
+=== path-method-on-str
+say "a/b".IO.basename; say (try "a/b".basename) // $!.^name
+=== path-dir-on-non-path
+say (try 42.dir) // $!.^name; say (try (1, 2).dir) // $!.^name; say (try {a => 1}.contents) // $!.^name
+=== path-dir-on-object
+class C { }; say (try C.new.dir) // $!.^name; say (try C.new.open) // $!.^name
+=== handles-star-path-names
+class C { has $.p handles * = "a/b.txt".IO }; my $c = C.new; say $c.parent.Str; say $c.dirname; say $c.add("x").Str
+=== handles-star-and-fallback
+class D { method known { "d" } }; class C { has $.d handles * = D.new; method FALLBACK($n, |c) { "fb:$n" } }; my $c = C.new; say $c.known; say $c.basename; say $c.zork
+=== type-method-named-like-meta
+class C { method mro { "m" }; method methods { "ms" }; method parents { "p" }; method name { "n" } }; say C.mro; say C.methods; say C.parents; say C.name
+=== type-method-named-like-meta-2
+class C { method ver { "v" }; method auth { "a" }; method can($x) { "c" }; method attributes { "at" } }; say C.ver; say C.auth; say C.can("x"); say C.attributes
+=== meta-calls-keep-working
+class C { method mro { "m" }; method name { "n" }; method methods { "ms" } }; say C.^name; say C.^mro.map(*.^name); say C.^methods.map(*.name).grep(/^ <[a..z]>+ $/).sort; say C.new.^name
+=== type-method-private-and-submethod
+class C { method !priv { "p" }; method pub { self!priv }; submethod sm { "sub" } }; say C.pub; say C.sm
+=== type-method-with-self-type-check
+class C { method inst(C:D:) { "inst" }; method typ(C:U:) { "typ" } }; say C.typ; say C.new.inst; say (try C.inst) // $!.^name
