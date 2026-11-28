@@ -1158,8 +1158,8 @@ struct Env {
         // (…and a multi on a BUILT-IN prefix's name, whose candidates evalUnary tries first)
         if (name.size() > 10 && name[0] == '&' && name[1] == 'p' &&
             name.compare(0, 9, "&prefix:<") == 0 &&
-            v.t == VT::Code && v.code() && !v.code()->ci().isMultiCandidate && !v.code()->ci().isProto &&
-            !v.code()->ci().builtin && (!v.code()->ci().isMultiDispatcher || corePrefixName(name)))
+            (v.t != VT::Code || !v.code() || (!v.code()->ci().isMultiCandidate && !v.code()->ci().isProto &&
+            !v.code()->ci().builtin && (!v.code()->ci().isMultiDispatcher || corePrefixName(name)))))
             g_userPrefixShadow.store(true, std::memory_order_relaxed);
         if (layout) {
             auto it = layout->byName.find(name);
@@ -2792,7 +2792,8 @@ public:
     // A user `multi infix:<op>` over core operands, judged against the
     // built-in candidate it competes with (see InterpreterBinding.cpp).
     bool userInfixOverCore(const std::string& op, const Value& l, const Value& r, Value& out);
-    bool userInfixOverCoreOf(const Value& f, const std::string& op, const Value& l, const Value& r, Value& out);
+    bool userInfixOverCoreOf(const Value& f, const std::string& op, const Value& l, const Value& r, Value& out, bool* unmodelled = nullptr);
+    bool userInfixForOperands(const Value& f, const std::string& op, const Value& l, const Value& r, Value& out);   // an object or enum operand (InterpreterOperators.cpp)
     // …and a metaop's step over `op` as `l op r` written out would take it
     // (a program with no operator of its own steps straight to applyBinOp)
     Value* metaInfixUser(const std::string& op);

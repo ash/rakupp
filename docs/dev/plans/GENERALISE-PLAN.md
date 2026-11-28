@@ -6,9 +6,9 @@
 820 probes of a shadowed built-in name diverge from Rakudo, and about 90
 shortcuts each carry a hand-written guard.*
 
-**Status: phase 0 is built (2026-11-28), except its CI step, and so is phase 1a,
-the method side of the guard vocabulary; see the "built" sections below.
-Phase 1b and phases 2–6 not started. Four decisions are open; see the last section.**
+**Status: phase 0 is built (2026-11-28), except its CI step, and so is phase 1
+(the shortcut guards, method side and operator side), except the compiled
+tiers' twins; see the "built" sections below. Phases 2–6 not started. Four decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -214,12 +214,52 @@ reports two real differences that the previous source has too:
 `list-of-undefined-scalar.raku` pass interpreted and fail compiled, because
 their fixes (78bb0a72, fe5df52a) were made in the interpreter only.
 
-### Phase 1b — not started: the operator side
+### Phase 1b — built 2026-11-28: the operator side
 
-The curry `* + *` ignoring a user `infix:<+>`, the enum arm of `==`,
-`my &prefix:<->`, `[+]` of Durations, and the two arming rules (a broad-typed
-user candidate, a lexical prefix). Then the compiled tiers' twins, which
-phase 5 needs anyway.
+Forty-one sibling probes first, forty-seven by the end (`t/siblings/families/operator-shortcuts.txt`);
+26 diverged. Each fix went into the routine the siblings share.
+
+| what | was | now |
+|---|---|---|
+| the curry `* + *`, `* - 1`, `* ~ *` | ran `applyArith` on its two values | runs what `l op r` written out runs (`applyUniOp`): a user multi over an object or enum operand answers |
+| an enum operand and a user multi | the fast shape always answered with the built-in; the long path always called the user's | weighed against the built-in's own candidate, in one routine (`userInfixForOperands`): with `multi infix:<==>(Color, Cool)`, `Green == "1"` is the user's and `Green == 1` the built-in's, as in Rakudo |
+| `my &prefix:<-> = -> $x {…}` | not noticed: the flag was armed only by a value that was already code at declaration | armed at declaration, as a lexical infix is |
+| `[+]`, `Z+`, `X+`, `»+«` over Durations and Instants | a `Rat` | a `Duration` or `Instant`: `applyBinOp` tags its result as `evalBinary` does |
+| `multi infix:<+>(Cool, Cool)` and `1 + "2"` | never asked: broad types were taken to lose to every built-in candidate | asked: mixed core operands meet the built-in at `(Any, Any)`, which `Cool` is narrower than. `1 + 2` is still the built-in's |
+
+The enum row is the instructive one. The first fix made the fast shape agree
+with the long path, and two probes that had passed began to fail: the long
+path was wrong the other way. Both were replaced by the weighing that
+`userInfixOverCoreOf` already did for two core operands.
+
+Six more probes came off `known.txt`; 44 of the 47 new ones agree.
+
+`t/run.raku` caught one more case after that: with `multi infix:<+>(Order,
+Order)`, `Less + More` had become the built-in's. The type table does not
+know the built-in enum `Order` as an Int, so the weighing called the
+candidate broader. A parameter typed with the operand's own enum is now the
+narrower one by definition. Six probes for built-in enums were added before
+that fix (`core-enum-*`, `bool-user-infix`).
+
+Left on the list on purpose: a user `postfix:<++>`, `postfix:<-->` or
+`prefix:<++>` sub is ignored on every path. A missing feature, not a guard.
+
+**Cost.** A program that declares a core operator over two broad scalar types
+(`Any`, `Mu`, `Cool`, `Numeric`, `Real`, `Rational`, `Stringy`) now sends that
+operator through the weighing everywhere, as one that declares it over `Int`
+always did. Interpreted operator loops with no such declaration time the same
+as before (−0.5%, −0.1%, 0.0% on three kernels); the curry keeps its old path
+for operands with no cold block.
+
+**Gates on the finished binary (2026-11-28).** Roast 1,425 of 1,425 files;
+`t/run.raku` 2,425 of 2,425; `t/siblings` 0 new, 820 listed; `t/race-detect`
+138 of 138. `t/exe/parity` and `t/jit` were run on the build before the
+`Order` fix and showed what they showed after phase 1a: the two
+interpreter-only fixes, measured numbers, and the recorded JIT baseline.
+
+**Not done.** The compiled tiers' twins of these shortcuts (cnp `.elems`
+and prefix `~`, Codegen's `rtAdd…` on an object with a user `.Str`, the
+unboxed lanes on an allomorph). They are phase 5's.
 
 ## Phase 2 — user code is asked first
 

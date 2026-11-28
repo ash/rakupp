@@ -666,14 +666,8 @@ shadow-type-methods/Supply-interval-class
 shadow-type-methods/Supply-interval-my-class
 shortcut-guards/augmented-accepts
 shortcut-guards/big-int-index
-shortcut-guards/broad-user-infix
-shortcut-guards/curry-user-infix
-shortcut-guards/enum-arm-user-multi
-shortcut-guards/enum-user-eq
-shortcut-guards/lexical-prefix-minus
 shortcut-guards/module-named-int
 shortcut-guards/package-named-str
-shortcut-guards/reduce-duration
 shortcut-guards/sigilless-alias-int
 shortcut-guards/subset-named-int
 shortcut-guards/user-postfix-incr
@@ -825,3 +819,6 @@ shortcut-guards/big-int-index-negative
 shortcut-guards/wrapped-buf-new
 shortcut-guards/wrapped-native-array-elems
 shortcut-guards/wrapped-native-array-sum
+operator-shortcuts/user-postfix-decr
+operator-shortcuts/user-postfix-incr-on-class
+operator-shortcuts/user-prefix-incr

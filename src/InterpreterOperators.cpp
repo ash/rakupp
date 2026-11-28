@@ -3291,8 +3291,13 @@ Value whateverInfixCurry(const std::string& name, const std::string& op, const V
         // one visible from here (a `* cmp *` written and run in one scope)
         if (shadow.t == VT::Code && shadow.code())
             return I.callCallable(shadow, ValueList{lv, rv});
-        if (Value* f = I.lexShadowedInfix(nm, lv, rv))
-            return I.callCallable(*f, ValueList{lv, rv});
+        // …then what `lv op rv` written out meets (applyUniOp): a shadow visible
+        // from here, a user multi over an object or enum operand, the built-in.
+        // Two operands with no cold block (so no enum tag) that are no object or
+        // type object can meet no user multi: the shadow, then the built-in.
+        auto bare = [](const Value& v) { return v.t != VT::Object && v.t != VT::Type && !v.x_; };
+        if (!bare(lv) || !bare(rv)) return I.applyUniOp(nm, opc.c_str(), lv, rv);
+        if (Value* f = I.lexShadowedInfix(nm, lv, rv)) return I.callCallable(*f, ValueList{lv, rv});
         return applyArith(opc, lv, rv);
     };
     return code;
@@ -3311,7 +3316,7 @@ Value Interpreter::applyUniOp(const std::string& name, const char* builtin, cons
     if ((l.t == VT::Object || r.t == VT::Object || userClassTypeObj(*this, l) || userClassTypeObj(*this, r) ||
          !l.enumType().empty() || !r.enumType().empty()) && boundInfixPossible(name) && tctx().cur)
         if (Value* f = tctx().cur->find("&infix:<" + name + ">"))
-            try { return callCallable(*f, ValueList{l, r}); }
+            try { if (Value uv; userInfixForOperands(*f, name, l, r, uv)) return uv; }
             catch (RakuError& e) { // only "no candidate took these operands" falls back
                 std::string en = e.payload.t == VT::Type ? e.payload.s.copyText() : e.payload.typeName();
                 if (en != "X::Multi::NoMatch" && en != "X::Multi::Ambiguous") throw;
@@ -3354,10 +3359,26 @@ bool bridgedNumericInfix(Interpreter& I, const std::string& op, const Value& l, 
 // `X+`, `R+` — meets what evalBinary gives `V + V`: a `multi infix:<op>` some
 // scope declared, when a candidate takes the operands, and then the numeric
 // bridge above. False leaves the operands to the built-in as they are.
+// A user `&infix:<op>` for operands one of which is an object, a user class's
+// type object or an enum value. An object is the multi's to answer. An enum
+// value is a core value too (`Green` is an Int), so the built-in has a
+// candidate of its own for it, and the user's answers only where it is the
+// narrower one, as for two core operands (userInfixOverCoreOf): with `multi
+// infix:<==>(Color, Cool)`, `Green == "1"` is the user's and `Green == 1` the
+// built-in's. False: the built-in runs.
+bool Interpreter::userInfixForOperands(const Value& f, const std::string& op, const Value& l, const Value& r, Value& out) {
+    if (l.t != VT::Object && r.t != VT::Object && !userClassTypeObj(*this, l) && !userClassTypeObj(*this, r)) {
+        bool unmodelled = false;
+        if (userInfixOverCoreOf(f, op, l, r, out, &unmodelled)) return true;
+        if (!unmodelled) return false;
+    }
+    out = callCallable(f, ValueList{l, r});
+    return true;
+}
 bool objectOperandInfix(Interpreter& I, const std::string& op, const Value& l, const Value& r, Value& out) {
     if (boundInfixPossible(op) && Interpreter::tctx().cur)
         if (Value* f = Interpreter::tctx().cur->find("&infix:<" + op + ">"))
-            try { out = I.callCallable(*f, ValueList{l, r}); return true; }
+            try { if (I.userInfixForOperands(*f, op, l, r, out)) return true; }
             catch (RakuError& e) { // only "no candidate took these operands" falls back
                 std::string en = e.payload.t == VT::Type ? e.payload.s.copyText() : e.payload.typeName();
                 if (en != "X::Multi::NoMatch" && en != "X::Multi::Ambiguous") throw;

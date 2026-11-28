@@ -21942,7 +21942,7 @@ Value Interpreter::applyBinOp(const std::string& op, const Value& l, const Value
             [&](const Value& x, const Value& y, Value*, Value*) { return applyBinOp(inner, x, y); }));
     }
     if (Value* f = lexShadowedInfix(op, l, r)) return callCallable(*f, ValueList{l, r});
-    try { return applyArith(op, l, r); }
+    try { Value res = applyArith(op, l, r); if (!l.hashKind.empty() || !r.hashKind.empty()) tagTemporal(op, l, r, res); return res; }
     catch (RakuError&) {
         if (Value* f = tctx().cur->find("&infix:<" + op + ">")) return callCallable(*f, ValueList{l, r});
         throw;
@@ -22268,7 +22268,7 @@ Value Interpreter::binaryFastHandler(Interpreter& I, Expr* e) {
             auto* ve = static_cast<VarExpr*>(x);
             Value* p = padPtrIn(ve, cur);
             if (!p) p = cur->find(ve->name); raceRd(p);
-            return (p && p->hashKind.empty() &&
+            return (p && p->hashKind.empty() && (!p->x_ || p->enumType().empty() || !boundInfixPossible(b->written())) &&
                     (p->t == VT::Int || p->t == VT::Num ||
                      p->t == VT::Str || p->t == VT::Bool)) ? p : nullptr;
         };
@@ -23224,7 +23224,7 @@ Value Interpreter::evalBinary(Binary* b) {
                 auto* ve = static_cast<VarExpr*>(e);
                 Value* p = padPtrIn(ve, cur);   // annotated: the slot, no hashing
                 if (!p) p = cur->find(ve->name); raceRd(p);
-                return (p && p->hashKind.empty() &&
+                return (p && p->hashKind.empty() && (!p->x_ || p->enumType().empty() || !boundInfixPossible(b->written())) &&
                         (p->t == VT::Int || p->t == VT::Num ||
                          p->t == VT::Str || p->t == VT::Bool)) ? p : nullptr;
             };
@@ -23362,7 +23362,7 @@ Value Interpreter::evalBinary(Binary* b) {
         if ((l.t == VT::Object || r.t == VT::Object || userClassTypeObj(*this, l) || userClassTypeObj(*this, r) ||
              !l.enumType().empty() || !r.enumType().empty()) && boundInfixPossible(name))
             if (Value* f = tctx().cur->find("&infix:<" + name + ">"))
-                try { return callCallable(*f, ValueList{l, r}); }
+                try { if (Value uv; userInfixForOperands(*f, name, l, r, uv)) return uv; }
                 catch (RakuError& e) { // only "no candidate took these operands" falls back
                     std::string en = e.payload.t == VT::Type ? e.payload.s.copyText() : e.payload.typeName();
                     if (en != "X::Multi::NoMatch" && en != "X::Multi::Ambiguous") throw;

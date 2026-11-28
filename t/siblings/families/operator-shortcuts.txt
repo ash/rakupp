@@ -1,0 +1,101 @@
+# An operator shortcut (a fast shape, a curry, a reduce, a fused assign) must
+# stand aside for a user operator: a multi candidate, a lexical `&infix:<op>`,
+# a prefix or postfix sub. And it must keep what the general operator keeps:
+# the type of a tagged value (a Duration, an enum).
+# GENERALISE-PLAN phase 1b. Its first cases are in shortcut-guards.txt
+# (curry-user-infix, enum-user-eq, lexical-prefix-minus, reduce-duration,
+# broad-user-infix, user-postfix-incr, wrapped-core-infix, enum-arm-user-multi).
+=== curry-minus-user-infix
+class V { has $.n }; multi sub infix:<->(V $a, V $b) { V.new(n => $a.n - $b.n) }; my $f = * - *; say $f(V.new(n=>5), V.new(n=>2)).^name
+=== curry-one-side-user-infix
+class V { has $.n }; multi sub infix:<+>(V $a, Int $b) { "user {$a.n + $b}" }; my $f = * + 1; say $f(V.new(n=>5))
+=== curry-left-literal-user-infix
+class V { has $.n }; multi sub infix:<+>(Int $a, V $b) { "user {$a + $b.n}" }; my $f = 1 + *; say $f(V.new(n=>5))
+=== curry-concat-user-infix
+class V { has $.n }; multi sub infix:<~>(V $a, V $b) { "user" }; my $f = * ~ *; say $f(V.new(n=>1), V.new(n=>2))
+=== curry-eq-user-infix
+class V { has $.n }; multi sub infix:<==>(V $a, V $b) { "user" }; my $f = * == *; say $f(V.new(n=>1), V.new(n=>2))
+=== curry-enum-user-infix
+enum Color <Red Green Blue>; multi sub infix:<+>(Color $a, Color $b) { "mix" }; my $f = * + *; say $f(Red, Green)
+=== curry-plain-values-keep-core
+class V { has $.n }; multi sub infix:<+>(V $a, V $b) { "user" }; my $f = * + *; say $f(1, 2); say $f(1.5, 2)
+=== curry-map-user-infix
+class V { has $.n }; multi sub infix:<+>(V $a, Int $b) { $a.n + $b + 100 }; say (V.new(n=>1), V.new(n=>2)).map(* + 1)
+=== enum-user-ne-variables
+enum Color <Red Green Blue>; multi sub infix:<!=>(Color $a, Cool $b) { "nee" }; my $a = Green; my $s = "1"; say $a != $s; say Green != "1"
+=== enum-user-lt-variables
+enum Color <Red Green Blue>; multi sub infix:«<»(Color $a, Cool $b) { "ltt" }; my $a = Green; my $s = "1"; say $a < $s; say Green < "1"
+=== enum-user-plus-variables
+enum Color <Red Green Blue>; multi sub infix:<+>(Color $a, Color $b) { "mix" }; my $a = Green; my $b = Blue; say $a + $b; say Green + Blue
+=== enum-user-eq-literal-right
+enum Color <Red Green Blue>; multi sub infix:<==>(Color $a, Cool $b) { "eqq" }; my $a = Green; say $a == 1; say $a == "1"
+=== enum-user-eq-in-condition
+enum Color <Red Green Blue>; multi sub infix:<==>(Color $a, Cool $b) { False }; my $a = Green; my $s = 1; say ($a == $s) ?? "core" !! "user"; if $a == $s { say "core" } else { say "user" }
+=== enum-user-plus-assign
+enum Color <Red Green Blue>; multi sub infix:<+>(Color $a, Int $b) { "mix" }; my $a = Green; $a += 1; say $a
+=== enum-no-user-op-keeps-core
+enum Color <Red Green Blue>; my $a = Green; my $s = "1"; say $a == $s; say $a + 1; say $a ~ "x"
+=== lexical-prefix-plus
+my $i = "3"; { my &prefix:<+> = -> $x { "pos" }; say +$i }; say +$i
+=== lexical-prefix-not
+my $i = 1; { my &prefix:<!> = -> $x { "nope" }; say !$i }; say !$i
+=== lexical-prefix-tilde
+my $i = 1; { my &prefix:<~> = -> $x { "str" }; say ~$i }; say ~$i
+=== lexical-prefix-minus-after-block
+my $i = 1; { my &prefix:<-> = -> $x { "neg" }; say -$i }; say -$i
+=== sub-prefix-minus
+my $i = 1; { my sub prefix:<->($x) { "neg" }; say -$i; say -5 }; say -$i
+=== multi-prefix-minus-on-class
+class V { has $.n }; multi sub prefix:<->(V $a) { "negv" }; my $v = V.new(n => 1); my $i = 1; say -$v; say -$i
+=== lexical-infix-plus-variable
+my $a = 1; my $b = 2; { my &infix:<+> = -> $x, $y { "plus" }; say $a + $b; say 1 + 2 }; say $a + $b
+=== reduce-duration-minus
+say ([-] Duration.new(5), Duration.new(3)).^name
+=== reduce-instant-duration
+my $i = Instant.from-posix(10); say ([+] $i, Duration.new(3)).^name
+=== reduce-max-duration
+say ([max] Duration.new(5), Duration.new(3)).^name
+=== reduce-plus-one-duration
+say ([+] Duration.new(5)).^name; say ([+] Duration.new(5), 1).^name
+=== zip-plus-duration
+say ((Duration.new(5),) Z+ (Duration.new(3),)).map(*.^name)
+=== cross-plus-duration
+say ((Duration.new(5),) X+ (Duration.new(3),)).map(*.^name)
+=== hyper-plus-duration
+say ((Duration.new(5),) »+« (Duration.new(3),)).map(*.^name)
+=== sum-duration
+say (Duration.new(5), Duration.new(3)).sum.^name
+=== reduce-user-class-infix
+class V { has $.n }; multi sub infix:<+>(V $a, V $b) { V.new(n => $a.n + $b.n) }; say ([+] V.new(n=>1), V.new(n=>2), V.new(n=>3)).n
+=== broad-user-infix-any
+multi sub infix:<+>(Any $a, Str $b) { "user" }; say 1 + "2"; say 1 + 2
+=== broad-user-infix-variables
+multi sub infix:<+>(Cool $a, Cool $b) { "user" }; my $a = 1; my $b = "2"; say $a + $b
+=== broad-user-infix-minus
+multi sub infix:<->(Cool $a, Cool $b) { "user" }; say 5 - "2"
+=== broad-user-infix-concat
+multi sub infix:<~>(Int $a, Int $b) { "user" }; say 1 ~ 2; say "a" ~ "b"
+=== narrow-user-infix-str-int
+multi sub infix:<+>(Str $a, Int $b) { "user" }; say "1" + 2; say 1 + 2
+=== only-sub-infix-plus
+sub infix:<+>($a, $b) { "only" }; say 1 + 2; my $x = 3; say $x + $x
+=== user-postfix-decr
+sub postfix:<-->($x is rw) { $x = 42 }; my $n = 1; $n--; say $n
+=== user-prefix-incr
+sub prefix:<++>($x is rw) { $x = 42 }; my $n = 1; ++$n; say $n
+=== user-postfix-incr-on-class
+class V { has $.n is rw }; multi sub postfix:<++>(V $v) { $v.n = 99; $v }; my $v = V.new(n => 1); $v++; say $v.n; my $i = 1; $i++; say $i
+=== user-custom-postfix
+sub postfix:<!>($n) { [*] 1..$n }; my $n = 5; say $n!; say 3!
+=== core-enum-user-infix
+multi sub infix:<+>(Order $a, Order $b) { "ord" }; say Less + More; my $a = Less; my $b = More; say $a + $b
+=== core-enum-user-infix-meta
+multi sub infix:<+>(Order $a, Order $b) { "ord" }; say ([+] Less, More); say ((Less,) Z+ (More,)); say Less R+ More
+=== core-enum-user-infix-curry
+multi sub infix:<+>(Order $a, Order $b) { "ord" }; my $f = * + *; say $f(Less, More)
+=== core-enum-mixed-keeps-core
+multi sub infix:<+>(Order $a, Order $b) { "ord" }; say Less + 1; say 1 + More; say (1 cmp 2) == Less
+=== core-enum-user-eq-str
+multi sub infix:<==>(Order $a, Str $b) { "user" }; say (1 cmp 2) == "x"; say (1 cmp 2) == Less; say (1 cmp 2) == -1
+=== bool-user-infix
+multi sub infix:<+>(Bool $a, Bool $b) { "bools" }; say True + False; say True + 1; my $t = True; say $t + $t

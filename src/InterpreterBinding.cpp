@@ -2681,8 +2681,8 @@ static InfixParamKind userInfixTypeKind(std::string& t, const Subsets& subsets, 
         t = it->second.base;
     }
     if (userInfixCoreType(t)) return InfixParamKind::Core;
-    static const std::set<std::string> kBroad = {
-        "Any", "Mu", "Cool", "Numeric", "Real", "Rational", "Stringy", "Positional", "Associative",
+    static const std::set<std::string> kBroad = {   // (not Any, Cool, Numeric…: mixed core operands meet the built-in at (Any, Any), which those are narrower than)
+        "Positional", "Associative",
         "Callable", "Code", "Iterable", "Junction", "List", "Array", "Hash", "Seq", "Range"};
     if (t.empty() || kBroad.count(t) || classes.count(t)) return InfixParamKind::Other;
     return isKnownTypeName(t) ? InfixParamKind::Core : InfixParamKind::Undeclared;
@@ -2760,7 +2760,7 @@ void Interpreter::reviewUserInfixPending() {
 // multis a user candidate can be narrower than: `multi infix:«-»(Date:D, Str:D)`)
 static bool userInfixCoreOperand(const Value& v) {
     if (v.t == VT::Hash && (v.hashKind == "Date" || v.hashKind == "DateTime")) return true;
-    return isDefined(v) && v.hashKind.empty() && !v.isAllomorph() && v.enumType().empty() &&
+    return isDefined(v) && v.hashKind.empty() && !v.isAllomorph() &&   // (an enum value too: it meets the built-in as its Int or Str)
            (v.t == VT::Int || v.t == VT::Num || v.t == VT::Rat || v.t == VT::Str ||
             v.t == VT::Bool || v.t == VT::Complex);
 }
@@ -2778,13 +2778,13 @@ bool Interpreter::userInfixOverCore(const std::string& op, const Value& l, const
 // …over the group a caller already holds: compiled code's lexical binding or
 // module export (rtValueInfix), which it found by value rather than by name
 bool Interpreter::userInfixOverCoreOf(const Value& fv, const std::string& op, const Value& l, const Value& r,
-                                      Value& out) {
-    bool stringOp;
+                                      Value& out, bool* unmodelled) {
+    bool stringOp; if (unmodelled) *unmodelled = true;
     if (!userInfixModelledOp(op, stringOp) || !userInfixCoreOperand(l) || !userInfixCoreOperand(r)) return false;
     const Value* f = &fv;
     if (f->t != VT::Code || !f->code() || !f->code()->ci().isMultiDispatcher) return false;
-    // the built-in candidate these operands meet
-    const std::string tl = l.typeName(), tr = r.typeName();
+    if (unmodelled) *unmodelled = false;   // (weighed from here on) The built-in candidate these operands meet, an enum value as its base:
+    auto cn = [](const Value& v) { return v.enumType().empty() ? v.typeName() : std::string(v.t == VT::Str ? "Str" : v.t == VT::Num ? "Num" : "Int"); }; const std::string tl = cn(l), tr = cn(r);
     auto intish = [](const std::string& t) { return t == "Int" || t == "Bool"; };
     auto real = [&](const std::string& t) { return intish(t) || t == "Num" || t == "Rat" || t == "FatRat"; };
     std::string core;
@@ -2817,7 +2817,7 @@ bool Interpreter::userInfixOverCoreOf(const Value& fv, const std::string& op, co
                 constrained = true;
             }
             if (t == "UInt") { t = "Int"; constrained = true; }
-            if (t == core) continue;
+            if (t == core) continue; if (!args[i].enumType().empty() && args[i].enumType() == t) { narrower = true; continue; }   // (the operand's own enum: Order is an Int)
             if (typeMatchesArg(Value::typeObj(t), core)) narrower = true;
             else broader = true;
         }
