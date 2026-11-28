@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87.*
 
 ---
 
@@ -104,6 +104,24 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A user class, method or operator answers where a shortcut used to**
+  (92c4004b, d435fc87): about 90 fast paths each tested by hand whether user
+  code could answer instead, and most tested only part of it. They now ask
+  one shared guard (src/Pristine.h). A class named `Array`, `Set`, `Int` or
+  `buffer2` answers its own `push`, `CALL-ME` and `write-*`; an object's own
+  `subst-mutate` is called; `@a.name`, `Pair.freeze` and `%h.values.map`
+  honour a wrapped method. `* + *` calls a user `infix:<+>` on a class or
+  enum (it answered a Num); `my &prefix:<-> = -> $x {…}` is honoured;
+  `[+]`, `Z+`, `X+` and `»+«` over Durations answer a Duration, not a Rat;
+  `multi infix:<+>(Cool, Cool)` takes `1 + "2"`. An enum operand is weighed
+  against the built-in as Rakudo weighs it: with `multi infix:<==>(Color,
+  Cool)`, `Green == "1"` is the user's and `Green == 1` the built-in's.
+  `@a[$i]` with an Int past 64 bits no longer answers element 0.
+  `--detect-races` sees the reads of `@a.join(",")` and `@a[$i + 0]`.
+  A program that declares a core operator over two broad scalar types
+  (`Cool`, `Any`, `Numeric`…) pays the weighing on that operator;
+  others time the same (20 kernels, old binary against new).
+  t/siblings/families/shortcut-guards.txt, operator-shortcuts.txt.
 - **Parameter traits take `<…>`, `{…}` and `[…]` arguments, and MAIN asks
   a module's ARGS-TO-CAPTURE** (e46aa838) (#284): `Bool :$v is option<!>` was
   a parse error, so App::Prove6's `prove6` could not start. With that
@@ -170,6 +188,14 @@ here.*
 
 ### Tools
 
+- **A sibling gate, `t/siblings/run.raku`** (04a1722e): 2,125 small programs
+  in 44 families, each a behaviour that was fixed once and the same
+  behaviour reached another way, compared with Rakudo's committed answer
+  (stdout, exit status, exception type). It was built after an audit found
+  34 of 40 recent issue fixes left a neighbour of the fixed case wrong.
+  `t/siblings/known.txt` lists what diverges today (820) and only shrinks.
+  docs/dev/FIXING.md is the rule it enforces; `tools/source-helpers/guards.raku`
+  keeps hand-written shortcut guards from coming back.
 - **`--profile` tells multi candidates apart** (606e98fe): the candidates
   of a `multi` sub or method each get their own row, named with their
   signature (`multi quicksort($pivot, *@rest)`). Before, they all showed the
