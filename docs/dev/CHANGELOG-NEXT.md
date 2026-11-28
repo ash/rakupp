@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a.*
 
 ---
 
@@ -104,6 +104,17 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A class that takes a core type's name is a type of its own** (32fcd90a):
+  after `class Int { }`, `5.isa(Int)`, `5 ~~ Int` and `5.WHAT === Int` were
+  True, `sub f(Int $x)` took 5, and a `multi g(Int)` beat `g(Any)` for it. A
+  type was its name. Such a class is now registered under a name of its own
+  and is what `Int` means only where its declaration is in scope: a `my
+  class Int` in a block leaves `Int` outside it the core type. It prints as
+  `Int`; `CORE::Int` is always the setting's. Typed variables, attributes,
+  return types, `when` and subsets follow the scope. For a class named like
+  one of the setting's types; a program that declares one runs without the
+  integer kernel. `constant Int = …` and an enum value of such a name are
+  not covered yet. t/siblings/families/own-namesake.txt, shadow-class.txt.
 - **A user class's type object answers its own methods first** (591c50cd):
   `class Date { method today {…} }; Date.today` ran the built-in's `today`,
   and so did `allocate`, `in`, `start`, `from-list` and `interval` on a user
