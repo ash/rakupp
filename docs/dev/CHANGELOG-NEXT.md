@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd.*
 
 ---
 
@@ -104,6 +104,16 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A user class's type object answers its own methods first** (591c50cd):
+  `class Date { method today {…} }; Date.today` ran the built-in's `today`,
+  and so did `allocate`, `in`, `start`, `from-list` and `interval` on a user
+  class named `Buf`, `Promise` or `Supply`; only `new` had been fixed. A class
+  method named like a metamodel call (`C.mro`, `C.methods`, `C.ver`, `C.can`)
+  answered the metamodel's; `C.^mro` still does. An object's `handles *` and
+  `FALLBACK` are asked before the path methods refuse it (`C.new.add("x")`),
+  and `C.new.dir` no longer lists a directory named by the object's gist.
+  A class-method call on a user class is 45% faster in a loop (it no longer
+  walks the built-in ladder). t/siblings/families/user-class-first.txt.
 - **A user class, method or operator answers where a shortcut used to**
   (92c4004b, d435fc87): about 90 fast paths each tested by hand whether user
   code could answer instead, and most tested only part of it. They now ask
