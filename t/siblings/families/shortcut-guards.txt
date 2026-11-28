@@ -61,3 +61,61 @@ sub f($x is copy) { $x += 1; $x }; say f(<007>)
 &abs.wrap(-> $x { 42 }); my $x = -3; say abs($x)
 === prefix-tilde-user-str
 class A { method Str { "S" } }; my $o = A.new; say ~$o
+=== wrapped-int-str
+Int.^find_method("Str").wrap(-> |c { "w" }); my $n = 5; say $n.Str
+=== wrapped-int-int
+Int.^find_method("Int").wrap(-> |c { "w" }); my $n = 5; say $n.Int
+=== wrapped-num-int
+Num.^find_method("Int").wrap(-> |c { "w" }); my $n = 1.5e0; say $n.Int
+=== wrapped-pair-key
+Pair.^find_method("key").wrap(-> |c { "w" }); my $p = a => 1; say $p.key
+=== wrapped-pair-value
+Pair.^find_method("value").wrap(-> |c { "w" }); my $p = a => 1; say $p.value
+=== wrapped-array-elems
+Array.^find_method("elems").wrap(-> |c { "w" }); my @a = 1, 2; say @a.elems
+=== wrapped-array-push
+Array.^find_method("push").wrap(-> |c { "w" }); my @a; say @a.push(1)
+=== wrapped-list-join
+List.^find_method("join").wrap(-> |c { "w" }); my @a = <a b>; say @a.join(",")
+=== wrapped-hash-elems
+Hash.^find_method("elems").wrap(-> |c { "w" }); my %h = a => 1; say %h.elems
+=== wrapped-hash-values
+Hash.^find_method("values").wrap(-> |c { "w" }); my %h = a => 1; say %h.values
+=== wrapped-hash-name
+Hash.^find_method("name").wrap(-> |c { "wrapped" }); my %h; say %h.name
+=== wrapped-str-subst
+Str.^find_method("subst").wrap(-> |c { "w" }); say "abc".subst("x", "y", :g)
+=== wrapped-buf-new
+Buf.^find_method("new").wrap(-> |c { "w" }); say Buf.new(1, 2)
+=== wrapped-native-array-elems
+my int @a = 1, 2, 3; @a.^find_method("elems").wrap(-> |c { "w" }); say @a.elems
+=== wrapped-native-array-sum
+my int @a = 1, 2, 3; @a.^find_method("sum").wrap(-> |c { "w" }); say @a.sum
+=== added-method-keeps-builtins
+use MONKEY-TYPING; augment class Int { method zork { "z" } }; my $n = 5; say $n.zork; say $n.Str; say $n.Int; say $n.defined
+=== added-method-keeps-array-builtins
+use MONKEY-TYPING; augment class Array { method zork { "z" } }; my @a = 1, 2; say @a.zork; say @a.elems; say @a.push(3); say @a.join("-")
+=== write-method-on-utf-named-class
+class utf9 { method write-x($a) { "user" } }; say utf9.write-x(1)
+=== write-method-on-blob-named-class
+class blob3 { method write-thing($a) { "user" } }; say blob3.write-thing(1)
+=== user-array-class-append
+class Array { method append($x) { "user" } }; my Array $x; say $x.append(1)
+=== user-array-class-unshift
+class Array { method unshift($x) { "user" } }; my Array $x; say $x.unshift(1)
+=== user-subst-mutate-two-args
+class A { method subst-mutate($x, $y) { "user" } }; my $a = A.new; say $a.subst-mutate(/1/, 2)
+=== call-me-on-array-named-class
+class Array { method CALL-ME($x) { "user" } }; say Array(1)
+=== call-me-on-int-named-class
+class Int { method CALL-ME($x) { "user" } }; say Int(1)
+=== big-int-index-negative
+my @a = 1, 2, 3; my $i = -(2**70); my $r = try @a[$i]; say $!.^name
+=== big-int-index-list
+my $l = (1, 2, 3); my $i = 2**70; my $r = try $l[$i]; say $!.^name
+=== big-int-index-literal
+my @a = 1, 2, 3; my $r = try @a[18446744073709551616]; say $!.^name
+=== augmented-any-int-on-undefined
+use MONKEY-TYPING; augment class Any { method Int { "user" } }; my $x; say $x.Int
+=== augmented-hash-values-grep
+use MONKEY-TYPING; augment class Hash { method values { (10, 20) } }; my %h = a => 1; say %h.values.grep(* > 5)

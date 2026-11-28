@@ -4148,7 +4148,7 @@ bool Interpreter::hyperNumericInfix(const std::string& op, const Value& l, const
 
 bool Interpreter::hyperNumericMethod(const Value& inv, const std::string& m, const ValueList& args,
                                      Value& out) {
-    if (g_hyperKernelsOff || !args.empty() || !builtinExt_.empty()) return false;
+    if (g_hyperKernelsOff || !args.empty() || !pristineBut(Touch::PlainValue)) return false;
     const HMeth k = hyperMethCode(m);
     if (k == HMeth::None) return false;
     KSide S;

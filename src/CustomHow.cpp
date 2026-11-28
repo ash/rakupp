@@ -105,7 +105,7 @@ bool Interpreter::customHowMethod(const Value& inv, const std::string& m, ValueL
                 std::lock_guard<std::mutex> lk(customHowMu_);
                 customHows_[ch->name] = ch;
             }
-            haveCustomHows_ = true;
+            haveCustomHows_ = true; touch(Touch::Hows);
             out = Value::typeObj(ch->name);
             return true;
         }

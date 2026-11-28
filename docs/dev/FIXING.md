@@ -91,6 +91,12 @@ constant of the same name, a mixin, a subclass, the race detector. Probe each
 one with the shortcut's own program, and probe once with an argument the
 shortcut rejects, to see the general code's answer beside it.
 
+In the code, a shortcut does not spell this test itself. It asks
+[`src/Pristine.h`](../../src/Pristine.h): `pristine()` when nothing may be
+ignored, `pristineBut(…)` with a named waiver when something may, plus
+`Interpreter::coreNameTaken(name)` for a type object. A hand-written
+`builtinExt_.empty()` fails `tools/source-helpers/guards.raku`.
+
 ## What the gate compares
 
 Standard output, the exit status and the type of the exception a run died

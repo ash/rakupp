@@ -6884,6 +6884,7 @@ void Interpreter::gilMainlineLeave(bool outermost) {
 // must avoid. Off by default (no behaviour change); set RAKUPP_FREEZE_TRACE to
 // have each post-freeze mutation reported to stderr with the offending thread.
 std::atomic<uint64_t> g_symbolGen{0};
+std::atomic<uint32_t> g_userTouched{0};   // Pristine.h: the override channels the program has used
 void Interpreter::noteSymbolMutation(const char* what) {
     // every structural change moves the generation the multi-dispatch cache
     // was filled under (dispatchCacheLookup), whatever the freeze says

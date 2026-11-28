@@ -6295,7 +6295,7 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     // PACKED-ARRAY-PLAN: `.elems` / `.end` of a packed native array, from its
     // words — through arr() they would unpack it
     if (inv.pk_ == PK::Packed && args.empty() && m.size() <= 5 && inv.hashKind.empty() && inv.packedLive() &&
-        (opEq(m, "elems") || opEq(m, "end"))) {
+        pristineBut(Touch::PlainValue) && (opEq(m, "elems") || opEq(m, "end"))) {
         const long long n = (long long)inv.packed()->w.size();
         return Value::integer(m[0] == 'e' && m[1] == 'l' ? n : n - 1);
     }
@@ -6304,7 +6304,7 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     // leaving int64 goes on through applyArith, Ints compare as Ints, and a
     // `num` array folds `.sum` only. Empty, it takes the general arms.
     if (inv.pk_ == PK::Packed && args.empty() && m.size() == 3 && inv.hashKind.empty() && inv.packedLive() &&
-        builtinExt_.empty() && (opEq(m, "sum") || opEq(m, "min") || opEq(m, "max"))) {
+        pristineBut(Touch::PlainValue) && (opEq(m, "sum") || opEq(m, "min") || opEq(m, "max"))) {
         const PackedArr* pa = inv.packed();
         const std::vector<int64_t>& w = pa->w;
         if (!w.empty() && pa->isNum && m[0] == 's') {
@@ -6333,7 +6333,7 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     // …and `.push` of plain machine words appends words (not while worker
     // threads run: a word appended there could race the unpack)
     if (inv.pk_ == PK::Packed && !args.empty() && m.size() == 4 && opEq(m, "push") && inv.hashKind.empty() &&
-        inv.packedLive() && !(parallelMode_ && liveWorkers_.load(std::memory_order_relaxed) > 0)) {
+        inv.packedLive() && pristineBut(Touch::PlainValue) && !(parallelMode_ && liveWorkers_.load(std::memory_order_relaxed) > 0)) {
         PackedArr* pa = inv.packed();
         bool words = true;
         for (auto& a : args) if (!plainWordValue(a, pa->isNum)) { words = false; break; }
@@ -6350,7 +6350,7 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     // straight to the store. The guards rule out every special case the general path meets
     // before its push arm (methodCallTail), which it reached only after ~250 ns of other
     // method checks per call. (The tests are Interpreter.h's; -O's rtMPush makes the same.)
-    if (m.size() == 4 && opEq(m, "push") && !args.empty() && rtPushPlainTarget(inv) && builtinExt_.empty()) {
+    if (m.size() == 4 && opEq(m, "push") && !args.empty() && rtPushPlainTarget(inv) && pristineBut(Touch::PlainValue | Touch::Reports)) {
         bool plain = true;
         for (auto& a : args)
             if (!rtPushPlainArg(a)) { plain = false; break; }
@@ -6375,8 +6375,8 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     if (args.size() == 1 && !skipOwn && inv.t == VT::Array && m.size() == 4 && opEq(m, "join") &&
         inv.arr() && inv.s.empty() && inv.hashKind.empty() && inv.enumName().empty() && inv.enumType().empty() && !inv.ext() &&
         inv.noWords() && !inv.elemDefault() && !inv.holdsContainers() &&
-        args[0].t == VT::Str && args[0].hashKind.empty() && builtinExt_.empty()) {
-        bool plain = true;
+        args[0].t == VT::Str && args[0].hashKind.empty() && pristineBut(Touch::PlainValue | Touch::Reports)) {
+        bool plain = true; raceLen(inv.arr(), RaceAcc::Read);
         for (auto& e : *inv.arr())
             if (e.t != VT::Str || !(e.hashKind.empty() || e.hashKind == "ObjAt" || e.hashKind == "ValueObjAt")) {
                 plain = false; break;
@@ -6735,7 +6735,7 @@ Value jsonParseDoc(const std::string& text) {
 }
 
 Value* Interpreter::builtinExtMethod(const Value& inv, const std::string& m) {
-    if (builtinExt_.empty() || inv.t == VT::Object) return nullptr;
+    if (!touched(Touch::Ext) || inv.t == VT::Object) return nullptr;
     std::string tn = inv.t == VT::Type ? inv.s.copyText() : inv.typeName();
     auto lookup = [&](const std::string& t) -> Value* {
         auto ti = builtinExt_.find(t);

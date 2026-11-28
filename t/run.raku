@@ -2519,6 +2519,20 @@ section('the source size budget (tools/source-helpers/budget.raku)');
     diag($_) for $out.lines.grep(*.contains('over:'));
 }
 
+section('shortcut guards go through src/Pristine.h (tools/source-helpers/guards.raku)');
+# A shortcut asks pristine() whether user code could answer instead of it. A
+# hand-written `builtinExt_.empty()`, or a method added to a built-in type
+# past extMethodsFor, is how a shortcut comes to answer for a built-in the
+# program changed.
+{
+    my $p = run($*EXECUTABLE, $ROOT.add('tools/source-helpers/guards.raku').Str,
+                "--root={$ROOT}", :out, :err);
+    my $out = $p.out.slurp(:close);
+    $p.err.slurp(:close);
+    ok($p.exitcode == 0, 'no shortcut guard is written by hand');
+    diag($_) for $out.lines.grep(*.starts-with('finding:'));
+}
+
 # ---- summary ----------------------------------------------------------
 note "";
 say "1..$count";

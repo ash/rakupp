@@ -4505,7 +4505,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     if (!callsBound(L->k.graph)) return notEntered("a sub it calls is wrapped or re-bound");
     if (L->usesPrefix && g_userPrefixShadow.load(std::memory_order_relaxed))
         return notEntered("the program declares a prefix operator");
-    if (L->usesMethods && !builtinExt_.empty()) return notEntered("a built-in type is augmented");
+    if (L->usesMethods && touched(Touch::Ext)) return notEntered("a built-in type is augmented");
     if (!L->classes.empty()) {
         // The classes it holds objects of are still what their names find
         // from this entry's scope, and no method it compiled in place is

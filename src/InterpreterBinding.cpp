@@ -9496,7 +9496,7 @@ Value Interpreter::leanMethodCall(MethodCall* mc) {
         (inv.t == VT::Array && ((inv.isList && inv.seqTok()) || isJunction(inv))) || inv.t == VT::Whatever ||
         (inv.t == VT::Code && inv.code() && inv.code()->ci().isWhateverCode) ||
         (inv.t == VT::Str && (inv.hashKind == "Buf" || inv.hashKind == "Blob" || inv.hashKind == "CArray")) ||
-        (inv.t != VT::Object && !builtinExt_.empty()) || uninitMethodShape(mc, inv);
+        (inv.t != VT::Object && touched(Touch::Ext)) || uninitMethodShape(mc, inv);
     if (special) return evalMethodCallExpr(mc, &inv);
     struct RwInvG { ExecContext& t; Expr* prev; ~RwInvG() { t.rwInvocantExpr = prev; } } rwInvG{tctx(), tctx().rwInvocantExpr};
     tctx().rwInvocantExpr = mc->inv.get();

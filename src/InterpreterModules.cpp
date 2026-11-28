@@ -6802,8 +6802,8 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                                    {{"package-kind", "class"}, {"package", cd->name}},
                                    "You tried to augment class " + cd->name +
                                    ", but it does not exist");
-                    addRolesTo(builtinExt_[cd->name]);
-                    for (auto& md : cd->methods) addTo(builtinExt_[cd->name], md.get());
+                    addRolesTo(extMethodsFor(cd->name));
+                    for (auto& md : cd->methods) addTo(extMethodsFor(cd->name), md.get());
                     noteSymbolMutation("augment (built-in type)");
                 }
                 { // nested decls, if any — under this package's prefix so an inner
@@ -7098,6 +7098,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 ? "<anon|" + std::to_string(++anonTypeCounter_) + ">"
                 : (!tctx().pkgPrefix.empty() && declName.rfind(tctx().pkgPrefix, 0) != 0
                     ? tctx().pkgPrefix + declName : declName);
+            if (isKnownTypeName(clsName)) touch(Touch::CoreName);   // (Pristine.h)
             // A class a parametric role's generic statements declare, whose
             // PARENT is parameterized by a role parameter, is a class of this
             // parameterization's own, named for the parent's arguments:

@@ -34,6 +34,8 @@ const bool g_raceTrace = traceHas("edges");
 const bool g_raceTraceAcc = traceHas("access");
 }
 const bool g_race = envOn("RAKUPP_RACE") || g_raceTrace || g_raceTraceAcc;
+// (the detector is a channel every shortcut asks about: Pristine.h)
+[[maybe_unused]] static const bool g_raceArmed = g_race ? (touch(Touch::Race), true) : false;
 
 using VC = std::vector<uint32_t>;
 

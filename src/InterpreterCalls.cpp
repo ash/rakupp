@@ -290,7 +290,7 @@ Value Interpreter::rewrapDerivedDateTime(const Value& inv, const std::string& m,
 // callsame in the wrapper lands on the core method, not back in the wrapper.
 
 Value Interpreter::wrapBuiltinMethod(const std::string& type, const std::string& name, const Value& wrapper) {
-    Value& slot = builtinExt_[type][name];
+    Value& slot = extMethodsFor(type)[name];
     if (slot.t != VT::Code || !slot.code()) {
         Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
         code.code()->ciM().name = name; code.code()->ciM().isMethod = true; code.code()->ciM().pkg = type;
@@ -6936,6 +6936,9 @@ bool Interpreter::typeCallCore(const std::string& name, ValueList& args, bool pa
             { out = Value::typeObj(tgt + "(" + (args.empty() ? std::string("Any") : args[0].s.copyText()) + ")"); return true; }
         }
     }
+    // A user class of the name is not the core coercer below: its CALL-ME, or the
+    // coercion protocol on the class, answers (the caller goes on to them).
+    if (touched(Touch::CoreName) && classes_.count(name)) return false;
     // `Hash(…)` / `Map(…)`: the whole argument list becomes ONE hash, later
     // keys winning — which is how a sub layers defaults, computed values
     // and extras into the hash it returns (`Hash(%defaults, %computed,

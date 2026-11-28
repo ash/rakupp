@@ -6,8 +6,9 @@
 820 probes of a shadowed built-in name diverge from Rakudo, and about 90
 shortcuts each carry a hand-written guard.*
 
-**Status: phase 0 is built (2026-11-28), except its CI step; see "Phase 0 — built"
-below. Phases 1–6 not started. Four decisions are open; see the last section.**
+**Status: phase 0 is built (2026-11-28), except its CI step, and so is phase 1a,
+the method side of the guard vocabulary; see the "built" sections below.
+Phase 1b and phases 2–6 not started. Four decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -147,6 +148,78 @@ mask should be no slower than the three to twelve tests it replaces.
 
 **Done when:** the lint passes, the 16 programs agree with Rakudo, and no
 benchmark moves beyond noise.
+
+### Phase 1a — built 2026-11-28: the method side
+
+The design changed in one respect when it met the code. The operator filters
+(`g_lexShadowMask`, `g_boundInfixMask`) are per spelling on purpose: as a
+single flag, one program's `infix:<tops>` made every `+` 2.4x slower. They
+stay as they are. What `src/Pristine.h` owns is the three channels that are
+global to a program.
+
+- **`g_userTouched`**, one word: `Touch::Ext` (a method added to a built-in
+  type or wrapped), `Touch::Hows` (a user metaobject), `Touch::Race` (the
+  detector is on). Armed where each is first used, never cleared.
+- **`pristine()`** asks all three. **`pristineBut(waiver)`** names what a
+  shortcut may ignore: `Touch::PlainValue` (a plain core value has no
+  metaobject of its own) or `Touch::Reports` (it reports its own reads and
+  writes, or touches no container). `touched(Touch::Ext)` is for code that is
+  not a shortcut.
+- **`Interpreter::extMethodsFor(type)`** is the one way to add a method to a
+  built-in type, and arms `Touch::Ext`.
+- **`Interpreter::coreNameTaken(name)`** is the one test for "a user class,
+  subset, alias or package has this core type's name". `typeMatchMemo` and
+  `isaMemo` asked about two of the four.
+- Every `builtinExt_.empty()` is gone (19 lines in 6 files), and
+  `tools/source-helpers/guards.raku`, run by `t/run.raku`, keeps it gone.
+- The line the audit started from, `MethodCallEntry.cpp:143`, went from
+  twelve conditions to
+  `typeMemoType(inv) && pristine() && !coreNameTaken(inv.s)`.
+
+What that fixed, each a probe in `t/siblings/families/shortcut-guards.txt`:
+
+| shortcut | was | now |
+|---|---|---|
+| packed `.elems`, `.end`, `.push` | asked nothing about added methods | `pristineBut(PlainValue)` |
+| `.join(Str)` | did not report its read; `--detect-races` missed it | reports, like `.elems` |
+| `` | the same | reports, like `` |
+| the `-O` helpers `rtMElems`, `rtMPush` | answered under the race detector | stand aside (by construction; no race-enabled native build was run) |
+| `%h.values.map`, `.name`, `Pair.freeze`, `.Str` on an undefined value | ignored an added or wrapped method | ask |
+| `write-*` on a type object | took any class named `buf…N` | not a user class |
+| `Any.push`, `Array:U.push`, `.append`, `.unshift` | took a user class named `Array` | not a user class |
+| `.subst-mutate` | took an object with its own method | an object answers itself |
+| `Set(…)`, `Array(…)`, `Int(…)` | ran the core coercer for a user class of the name | the class's `CALL-ME` answers |
+| `` with a big Int | read `.i`, answered element 0 | takes the general path |
+
+Ten probes came off `known.txt`, and nine of the fifteen siblings written
+before the fix agree.
+
+Left on the list on purpose:
+
+- A big Int index should die ("Cannot unbox 71 bit wide bigint"); the general
+  path answers `Any`. A class of its own: an Int that does not fit a native
+  int is not an index, for reads, writes and slices.
+- A wrapped method of a native array is ignored on every path.
+- `A.^find_method("x").wrap(…)` on a generated accessor: there is no method
+  for the wrap to go on. A feature, not a guard.
+
+**Gates on the finished binary (2026-11-28).** Roast 1,425 of 1,425 files;
+`t/run.raku` 2,425 of 2,425; `t/siblings` 0 new; `t/race-detect` 138 of 138
+with two cases added (`.join` and a computed index); eleven kernels over the
+converted shortcuts timed against the previous binary, all within noise.
+`perf-guard` flags `junctionwide` at 17% over the v5.11 baseline; both
+binaries run it in the same 23 ms, so it predates this work. `t/exe/parity`
+reports two real differences that the previous source has too:
+`array-composer-spreads-returned-hash.raku` and
+`list-of-undefined-scalar.raku` pass interpreted and fail compiled, because
+their fixes (78bb0a72, fe5df52a) were made in the interpreter only.
+
+### Phase 1b — not started: the operator side
+
+The curry `* + *` ignoring a user `infix:<+>`, the enum arm of `==`,
+`my &prefix:<->`, `[+]` of Durations, and the two arming rules (a broad-typed
+user candidate, a lexical prefix). Then the compiled tiers' twins, which
+phase 5 needs anyway.
 
 ## Phase 2 — user code is asked first
 

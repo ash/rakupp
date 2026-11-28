@@ -84,7 +84,7 @@ static bool typeMemoRead(Interpreter& I, std::atomic<uint64_t>& slot, const Valu
         out = Value::boolean((seen & 3) == 2);
         return true;
     }
-    if (I.subsets_.count(type.s) || I.classes_.count(type.s)) {
+    if (I.coreNameTaken(type.s)) {
         slot.store(gen << 2 | 3, std::memory_order_relaxed);
         return false;
     }
@@ -101,9 +101,8 @@ bool Interpreter::typeMatchMemo(const std::string& op, const Value& l, const Val
     const unsigned k = typeMatchShape(l);
     // (a user metaobject, a one-shot value match pending and a user `infix:<~~>`
     // all change who answers; the memo stays out of their way)
-    if (!k || !typeMemoType(r) || valueSmartmatch_ || haveCustomHows_.load(std::memory_order_relaxed) ||
-        boundInfixPossible(op))
-        return false;
+    if (!k || !typeMemoType(r) || valueSmartmatch_ || !pristineBut(Touch::Reports) || boundInfixPossible(op))
+        return false;   // (Reports: a type test reads no container)
     const unsigned t = typeMatchCode(r.s);
     return t && typeMemoRead(*this, typeMatchMemo_[t][k], r, out, [&] {
         return applyArith(op, l, r);   // (applyBinOp's own arms are for other shapes)
@@ -119,9 +118,7 @@ bool Interpreter::isaMemo(const Value& inv, const std::string& m, const ValueLis
                           const std::vector<ExprPtr>* rwArgs, Value& out) {
     if (!opEq(m, "isa") || args.size() != 1 || inv.t == VT::Array) return false;
     const unsigned k = typeMatchShape(inv);
-    if (!k || !typeMemoType(args[0]) || !builtinExt_.empty() ||
-        haveCustomHows_.load(std::memory_order_relaxed) || RAKUPP_RACE_ON())
-        return false;
+    if (!k || !typeMemoType(args[0]) || !pristine()) return false;
     const unsigned t = typeMatchCode(args[0].s);
     return t && typeMemoRead(*this, isaMemo_[t][k], args[0], out, [&] {
         Value r = methodCallInner(inv, m, ValueList(args), rwArgs, false);
@@ -141,9 +138,7 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
     // sized or parameterized buffer, a method added to a built-in type and a
     // user metaobject all take the long way.
     if (inv.t == VT::Type && m.size() >= 3 && (opEq(m, "new") || opEq(m, "allocate")) &&
-        (inv.s == "Buf" || inv.s == "Blob") && !inv.i && !inv.x_.get() && inv.hashKind.empty() &&
-        inv.enumType().empty() && builtinExt_.empty() && !haveCustomHows_.load(std::memory_order_relaxed) &&
-        !RAKUPP_RACE_ON() && !classes_.count(inv.s) && !classAliases_.count(inv.s) && !pkgKind_.count(inv.s)) {
+        (inv.s == "Buf" || inv.s == "Blob") && typeMemoType(inv) && pristine() && !coreNameTaken(inv.s)) {
         const bool allocate = m[0] == 'a';
         bool words = !allocate || args.size() == 1 || args.size() == 2;
         for (auto& a : args) if (a.t != VT::Int || a.big()) { words = false; break; }
@@ -157,7 +152,7 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
     // adverb but :g, an empty or tagged pattern, and a tagged invocant take
     // the long way.
     if (inv.t == VT::Str && m.size() == 5 && opEq(m, "subst") && inv.hashKind.empty() && inv.enumName().empty() &&
-        builtinExt_.empty()) {
+        pristineBut(Touch::PlainValue | Touch::Reports)) {
         const Value* pat = nullptr;
         size_t npos = 0;
         bool plain = true;
@@ -176,7 +171,8 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
     // native, a big Int, and a lazy, packed, shaped or Seq array.
     // (The plain-value test and the `.elems` one are Interpreter.h's, which -O's
     // rtMElems and rtMDefined make too.)
-    if (args.empty() && m.size() >= 2 && m.size() <= 7 && rtQueryPlain(inv) && builtinExt_.empty()) {
+    if (args.empty() && m.size() >= 2 && m.size() <= 7 && rtQueryPlain(inv) &&
+        pristineBut(Touch::PlainValue | Touch::Reports)) {   // (each arm below that reads a container reports it)
         // `.WHICH` of a plain value — the general arm's own answer (whichOf)
         auto which = [&]() {
             Value w = Value::str(whichOf(inv));
@@ -216,7 +212,7 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
                 break;
             // a CORE type object (a user class may declare its own WHICH)
             case VT::Type:
-                if (opEq(m, "WHICH") && !classes_.count(inv.s)) return which();
+                if (opEq(m, "WHICH") && !coreNameTaken(inv.s)) return which();
                 break;
             case VT::Array:
                 if (opEq(m, "elems") && rtElemsPlain(inv)) { raceLen(inv.arr(), RaceAcc::Read); return Value::integer((long long)inv.arr()->size()); }

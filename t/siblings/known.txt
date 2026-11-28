@@ -650,8 +650,6 @@ shadow-subset/Bool
 shadow-subset/Cool
 shadow-subset/Exception
 shadow-subset/Nil
-shadow-type-methods/Array-push-class
-shadow-type-methods/Array-push-my-class
 shadow-type-methods/Blob-allocate-class
 shadow-type-methods/Blob-allocate-my-class
 shadow-type-methods/Buf-allocate-class
@@ -667,11 +665,8 @@ shadow-type-methods/Supply-from-list-my-class
 shadow-type-methods/Supply-interval-class
 shadow-type-methods/Supply-interval-my-class
 shortcut-guards/augmented-accepts
-shortcut-guards/augmented-any-str-on-undefined
-shortcut-guards/augmented-hash-values-map
 shortcut-guards/big-int-index
 shortcut-guards/broad-user-infix
-shortcut-guards/call-me-on-set-named-class
 shortcut-guards/curry-user-infix
 shortcut-guards/enum-arm-user-multi
 shortcut-guards/enum-user-eq
@@ -681,13 +676,8 @@ shortcut-guards/package-named-str
 shortcut-guards/reduce-duration
 shortcut-guards/sigilless-alias-int
 shortcut-guards/subset-named-int
-shortcut-guards/user-array-class-push
 shortcut-guards/user-postfix-incr
-shortcut-guards/user-subst-mutate
 shortcut-guards/wrapped-accessor
-shortcut-guards/wrapped-array-name
-shortcut-guards/wrapped-pair-freeze
-shortcut-guards/write-method-on-buf-named-class
 smartmatch-meta/X-junction-eq
 smartmatch-meta/X-plus-junction
 smartmatch-meta/dec-cp1252
@@ -829,3 +819,9 @@ undef-in-list/methods-on-undefined-2
 undef-in-list/methods-on-undefined-3
 undef-in-list/mu-list
 undef-in-list/whatever-slice-undefined
+shortcut-guards/big-int-index-list
+shortcut-guards/big-int-index-literal
+shortcut-guards/big-int-index-negative
+shortcut-guards/wrapped-buf-new
+shortcut-guards/wrapped-native-array-elems
+shortcut-guards/wrapped-native-array-sum

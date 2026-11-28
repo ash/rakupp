@@ -7,6 +7,7 @@
 #include "IntOps.h"
 #include "ConstInit.h"  // RAKUPP_CONSTINIT on the thread_local declarations below
 #include "RaceDetector.h"  // --race: the sync edges (RaceDone, RaceCv, the fork in BigStackThread)
+#include "Pristine.h"      // what a shortcut asks before it answers ahead of the general code
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -4374,6 +4375,10 @@ public:
     // `augment class Int {…}` on a built-in type: extra methods keyed by type name.
     // methodCall consults this for native values whose type has been augmented.
     std::unordered_map<std::string, std::unordered_map<std::string, Value>> builtinExt_;
+    // (the one way to add to it: arms Touch::Ext, which every shortcut on a built-in value asks)
+    std::unordered_map<std::string, Value>& extMethodsFor(const std::string& type) { touch(Touch::Ext); return builtinExt_[type]; }
+    // A user class, subset, alias or package has taken a core type's name: the type object is not the core one
+    template <class S> bool coreNameTaken(const S& n) const { return classes_.count(n) || subsets_.count(n) || classAliases_.count(n) || pkgKind_.count(n); }
     long anonTypeCounter_ = 0; // names anonymous `role {…}` / `class {…}` literals
 
     // GIL-removal step 2: symbol-table freeze. The shared symbol tables (classes_,
@@ -6021,7 +6026,7 @@ inline std::string chrsCp(const Value& x) {
 }
 Value rtBOrd(Interpreter& I, const Value& v);      // ord: Str → first codepoint (BuiltinsSupply.cpp)
 inline Value rtBAbs(Interpreter& I, const Value& v) {
-    if (v.t == VT::Int && !v.big() && I.builtinExt_.empty() && v.i != std::numeric_limits<long long>::min())
+    if (v.t == VT::Int && !v.big() && pristineBut(Touch::PlainValue | Touch::Reports) && v.i != std::numeric_limits<long long>::min())
         return Value::integer(v.i < 0 ? -v.i : v.i);   // plain-Int hot path, inlined at the call site (-2**63 takes the slow path: its abs is a BigInt)
     return rtBAbsSlow(I, v);
 }
@@ -6031,11 +6036,11 @@ inline Value rtBAbs(Interpreter& I, const Value& v) {
 // and methodCall for every other invocant, and for all of them while an
 // `augment` is live. Through methodCall each was ~300 ns, against ~40 for `[0]`.
 inline Value rtMKey(Interpreter& I, const Value& v) {
-    if (v.t == VT::Pair && I.builtinExt_.empty()) return v.pairKeyV();
+    if (v.t == VT::Pair && pristineBut(Touch::PlainValue | Touch::Reports)) return v.pairKeyV();
     return I.methodCall(v, "key", ValueList{});
 }
 inline Value rtMValue(Interpreter& I, const Value& v) {
-    if (v.t == VT::Pair && I.builtinExt_.empty()) {
+    if (v.t == VT::Pair && pristineBut(Touch::PlainValue | Touch::Reports)) {
         if (!v.pairVal()) return Value::any();
         Value r = *v.pairVal();
         if (r.t != VT::Pair && r.hasPairKey()) r.pairKeyRawM() = nullptr;   // an object hash's key stays the hash's
@@ -6044,7 +6049,7 @@ inline Value rtMValue(Interpreter& I, const Value& v) {
     return I.methodCall(v, "value", ValueList{});
 }
 inline Value rtMInt(Interpreter& I, const Value& v) {
-    if (v.t == VT::Num && v.hashKind.empty() && v.enumName().empty() && !v.x_ && I.builtinExt_.empty() &&
+    if (v.t == VT::Num && v.hashKind.empty() && v.enumName().empty() && !v.x_ && pristineBut(Touch::PlainValue | Touch::Reports) &&
         v.n > -9.2e18 && v.n < 9.2e18)   // (NaN fails both tests)
         return Value::integer((long long)v.n);   // the cast truncates toward zero, as .Int does
     return I.methodCall(v, "Int", ValueList{});
@@ -6077,20 +6082,20 @@ inline bool rtElemsPlain(const Value& v) {
            !(v.shape() && !v.shape()->empty());
 }
 inline Value rtMElems(Interpreter& I, const Value& v) {
-    if (rtElemsPlain(v) && rtQueryPlain(v) && I.builtinExt_.empty()) return Value::integer((long long)v.arr()->size());
+    if (rtElemsPlain(v) && rtQueryPlain(v) && pristineBut(Touch::PlainValue)) return Value::integer((long long)v.arr()->size());
     return I.methodCall(v, "elems", ValueList{});
 }
 // `.defined`: a plain Num, machine Int or Str is (methodCall's arm), and Any
 // and Nil are not — neither can carry a method of its own but by `augment`
 inline Value rtMDefined(Interpreter& I, const Value& v) {
-    if (rtQueryPlain(v) && I.builtinExt_.empty()) {
+    if (rtQueryPlain(v) && pristineBut(Touch::PlainValue | Touch::Reports)) {
         if (v.t == VT::Num || (v.t == VT::Int && !v.big()) || v.t == VT::Str) return Value::boolean(true);
         if (v.t == VT::Any || v.t == VT::Nil) return Value::boolean(false);
     }
     return I.methodCall(v, "defined", ValueList{});
 }
 inline Value rtMPush(Interpreter& I, const Value& inv, Value a) {
-    if (rtPushPlainTarget(inv) && rtPushPlainArg(a) && I.builtinExt_.empty()) {
+    if (rtPushPlainTarget(inv) && rtPushPlainArg(a) && pristineBut(Touch::PlainValue)) {
         Interpreter::ParStripe mutStripe(I, inv.arr());
         inv.arr()->push_back(std::move(a));
         return inv;
@@ -6138,7 +6143,7 @@ Value rtBAsinh(Interpreter& I, const Value& v);
 Value rtBAcosh(Interpreter& I, const Value& v);
 Value rtBAtanh(Interpreter& I, const Value& v);
 inline Value rtBSign(Interpreter& I, const Value& v) {
-    if (v.t == VT::Int && !v.big() && I.builtinExt_.empty())
+    if (v.t == VT::Int && !v.big() && pristineBut(Touch::PlainValue | Touch::Reports))
         return Value::integer(v.i < 0 ? -1 : v.i > 0 ? 1 : 0);
     return rtBSignSlow(I, v);
 }

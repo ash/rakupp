@@ -27038,7 +27038,7 @@ Value Interpreter::evalCall(Call* c) {
     {
         // container constructors called as functions: Array(...)/Set(...)/Bag(...)/Mix(...)
         // (the bareword without a call stays the type object)
-        if (c->name == "Slip" && !args.empty()) { // Slip(...) coercer call
+        if (c->name == "Slip" && !args.empty() && !(touched(Touch::CoreName) && classes_.count(c->name))) { // Slip(...) coercer call
             Value sl = Value::array(); sl.isList = true; sl.s = "Slip";
             for (auto& v : args) {
                 if (v.t == VT::Array && v.arr()) for (auto& x : *v.arr()) sl.arr()->push_back(x);
@@ -27049,7 +27049,7 @@ Value Interpreter::evalCall(Call* c) {
         }
         if ((c->name == "Array" || c->name == "List" || c->name == "Set" ||
              c->name == "Bag" || c->name == "Mix" || c->name == "SetHash" ||
-             c->name == "BagHash" || c->name == "MixHash") && !args.empty()) {
+             c->name == "BagHash" || c->name == "MixHash") && !args.empty() && !(touched(Touch::CoreName) && classes_.count(c->name))) {
             if (c->name == "Array" || c->name == "List") {
                 // ONE argument is coerced, `List(x)` being `x.List`: a List (an
                 // Array is one) comes back as it is, nested Arrays and all, and
@@ -27443,7 +27443,7 @@ Value Interpreter::evalIndex(Index* idx) {
                     auto* ive = static_cast<VarExpr*>(idx->index.get());
                     Value* ip = padPtr(ive);
                     if (!ip) ip = tctx().cur->find(ive->name);
-                    if (ip && ip->t == VT::Int && ip->hashKind.empty()) { i = ip->i; have = true; }
+                    if (ip && ip->t == VT::Int && ip->hashKind.empty() && !ip->big()) { i = ip->i; have = true; }
                 }
                 // NON-NEGATIVE only. A negative subscript is not "from the end"
                 // here: `my $i = -1; @a[$i]` throws X::OutOfRange, as it must
@@ -27639,6 +27639,7 @@ Value Interpreter::evalIndex(Index* idx) {
                             return negIndexFailure(ix);
                         }
                         if (ix < (long long)arr->size()) {
+                            raceElem(arr, (size_t)ix, RaceAcc::Read);
                             Value el = (*arr)[ix];
                             // an element is a scalar container: a nested Array stays
                             // ONE item downstream (`my @row = @m[0]` is [[...],])
@@ -31964,7 +31965,7 @@ bool Interpreter::uninitMethodShape(const MethodCall* mc, const Value& inv) {
         return false;
     if (inv.t == VT::Any || inv.t == VT::Type) {
         if (m[0] != 'S' && m[0] != 'N' && m[0] != 'I') return false;
-        return mc->args.empty() && (m == "Str" || m == "Numeric" || m == "Int") && uninitOperand(inv);
+        return mc->args.empty() && (m == "Str" || m == "Numeric" || m == "Int") && !builtinExtMethod(inv, m) && uninitOperand(inv);
     }
     if (inv.t == VT::Array && (m[0] == 'j' || m[0] == 's') && (m == "join" || m == "sum") &&
         !inv.packedLive() && inv.arr()) {   // (the name first: arr() unpacks packed words, never undefined)
@@ -32004,7 +32005,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
         }
     }
     // `%h.values.map({ $_ = 0 })` writes the hash's own values (mapHashValues, MethodCallTail.cpp)
-    if ((opEq(mc->method, "map") || opEq(mc->method, "grep")) && mc->inv && mc->inv->kind == NK::MethodCall)
+    if ((opEq(mc->method, "map") || opEq(mc->method, "grep")) && mc->inv && mc->inv->kind == NK::MethodCall && !touched(Touch::Ext))
         if (Value out; mapHashValues(mc, out)) return out;
     // This call is the TAIL of a binding's right-hand side, so `.value`
     // names the Pair's CONTAINER rather than a copy of what it holds —
@@ -32087,7 +32088,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     // it: an anonymous `[1, 2].name` is the generic "element", which is
     // what the value-level arm still answers. A PARAMETER: varContainerName.
     if (mc->inv && mc->inv->kind == NK::VarExpr && mc->args.empty() && !mc->allMode &&
-        !mc->meta && !mc->hyper && !mc->methodExpr && opEq(mc->method, "name")) {
+        !mc->meta && !mc->hyper && !mc->methodExpr && opEq(mc->method, "name") && !touched(Touch::Ext)) {
         const std::string& vn = static_cast<VarExpr*>(mc->inv.get())->name;
         if (vn.size() > 1 && (vn[0] == '@' || vn[0] == '%')) return varContainerName(vn);
     }
@@ -32436,7 +32437,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     // the Pair where it is kept takes a private, read-only copy of the
     // value, so a later `$v = …` no longer shows through, and the answer
     // is that value (Rakudo's Pair.freeze)
-    if (inv.t == VT::Pair && opEq(mc->method, "freeze") && mc->args.empty() && !mc->meta && !mc->hyper) {
+    if (inv.t == VT::Pair && opEq(mc->method, "freeze") && mc->args.empty() && !mc->meta && !mc->hyper && !builtinExtMethod(inv, mc->method)) {
         auto freezeOne = [](Value& p) {
             Value v = p.pairVal() ? *p.pairVal() : Value::any();
             v.readonly = v.immutableBind = false;
@@ -32576,7 +32577,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     }
     // a write- on the buf8/buf16/… TYPE object autocreates a zero buffer of
     // the needed size; blob types stay immutable
-    if (inv.t == VT::Type && !mc->meta && mc->method.rfind("write-", 0) == 0 &&
+    if (inv.t == VT::Type && !mc->meta && mc->method.rfind("write-", 0) == 0 && !coreNameTaken(inv.s) &&
         (inv.s.rfind("buf", 0) == 0 || inv.s.rfind("blob", 0) == 0 || inv.s.rfind("utf", 0) == 0) &&
         inv.s.size() > 3 && ascii::isdigit((unsigned char)inv.s.back())) {
         if (inv.s.rfind("buf", 0) != 0)
@@ -32636,7 +32637,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     // …and so does an `Array[Int]` type object — the typed element of a
     // `my Array of Int @x` — into an Array[Int], which keeps checking
     if ((inv.t == VT::Any ||
-         (inv.t == VT::Type && (inv.s == "Array" || inv.s.str().rfind("Array[", 0) == 0))) &&
+         (inv.t == VT::Type && !coreNameTaken(inv.s) && (inv.s == "Array" || inv.s.str().rfind("Array[", 0) == 0))) &&
         !mc->meta && !mc->methodExpr &&
         (opEq(mc->method, "push") || opEq(mc->method, "append") ||
          opEq(mc->method, "unshift") || opEq(mc->method, "prepend"))) {
@@ -32669,7 +32670,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     if (opEq(mc->method, "subst-mutate") && !mc->meta && !mc->methodExpr && !mc->args.empty()) {
         Value* lv = nullptr;
         try { lv = lvalue(mc->inv.get()); } catch (RakuError&) {}
-        if (lv) {
+        if (lv && lv->t != VT::Object) {
             return substMutate(lv, evalArgs(mc->args));
         }
     }

@@ -6491,7 +6491,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         if (!classes_.count(inv.s) && isCoreTypeName(inv.s.copyText())) {
             if (m == "add_method" && args.size() >= 2) {
                 noteSymbolMutation("runtime .^add_method on a built-in type");
-                builtinExt_[inv.s.copyText()][args[0].toStr()] = args[1];
+                extMethodsFor(inv.s.copyText())[args[0].toStr()] = args[1];
                 return args[1];
             }
             if (m == "compose" || m == "publish_method_cache" || m == "invalidate_method_caches")
