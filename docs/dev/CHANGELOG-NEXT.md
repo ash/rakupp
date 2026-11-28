@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5.*
 
 ---
 
@@ -104,6 +104,14 @@ here.*
 
 ### Behaves like Rakudo
 
+- **Cool's methods answer for a Cool value** (2db47ea5): `(a => 1).uc` was
+  `"A\t1"`, `set(1).chars` 1, `{ 1 }.lines` a Seq, `Any.uc` an empty string
+  and `(1, 2).succ` 3. A string or number method on a Pair, a Set, a
+  Version, a Regex, a Block, a Date, a Promise or `Any` is now
+  X::Method::NotFound, and so are `succ`/`pred` on a list or a hash. Which
+  names is read from Rakudo's own list of Cool's methods. 38 of 40 kinds of
+  value agree with Rakudo on 25 names (13 did).
+  t/siblings/families/cool-methods-by-kind.txt.
 - **Only a path has a path's methods** (e2a4dd59) (#275): `(1..3).add("x")` was
   the path `1 2 3/x`, `Date.new(…).parent` a directory, `v1.2.basename` a
   file name, and `42.modified` looked for a file called 42. The guard in
