@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a.*
 
 ---
 
@@ -104,6 +104,19 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A value says whether it is one item** (2889ad4a): `[do @g]` was one
+  element where `[@g]` is two, `my @b = $u` and `@b = %h<missing>` were empty,
+  and `T.new(h => %src)` let the class write to the caller's `%src`. The
+  array composer reads the value's item flag under every form that only
+  hands a value on (`do`, parentheses, `?? !!`, `||`, `//`, `try`, a block);
+  an assigned undefined value is one element, `[Any]`; and filling an `@` or
+  `%` attribute, by `.new` or by its default, is the assignment `my @a = X`
+  or `my %h = X` makes, with its refusals (`T.new(h => 1)` is
+  X::Hash::Store::OddNumber, where it was `{}`) and a container of the
+  attribute's own. 38 kinds of composer argument, 20 undefined sources and
+  29 kinds of attribute value agree with Rakudo in full (9 of the 29 did).
+  t/siblings/families/array-composer-sources.txt, undefined-item-sources.txt,
+  attribute-store-sources.txt.
 - **Cool's methods answer for a Cool value** (2db47ea5): `(a => 1).uc` was
   `"A\t1"`, `set(1).chars` 1, `{ 1 }.lines` a Seq, `Any.uc` an empty string
   and `(1, 2).succ` 3. A string or number method on a Pair, a Set, a
