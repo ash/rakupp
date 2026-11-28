@@ -9,8 +9,8 @@ shortcuts each carry a hand-written guard.*
 **Status: phase 0 is built (2026-11-28), except its CI step, and so is phase 1
 (the shortcut guards, method side and operator side), except the compiled
 tiers' twins, and phase 2 (user code is asked first), except the path
-methods, and phase 3a (a class that takes a core type's name is a type of its
-own); see the "built" sections below. The rest of phase 3 and phases 4–6 not started. Two decisions are open; see the last section.**
+methods, and phase 3 (a setting type's name that the program binds is read from the
+scope), except for modules and packages of such names; see the "built" sections below. Phases 4–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -442,9 +442,7 @@ Still listed in the two families, and why:
 
 Not done:
 
-- **The other declarators**: `constant Int = …` (26 probes), an enum value
-  named like a type (27), `subset`, `role`, `package` (7), and the parser
-  rule that makes `Int(42)` a coercion whatever `sub Int` exists (38).
+- **The other declarators** were phase 3b, below.
 - **Classes are declared when their statement runs, not at compile time.** A
   mainline `my Int $x` is created with the core type when the unit starts and
   retyped when its own statement runs after the class's. Hoisting class
@@ -452,6 +450,52 @@ Not done:
 - **Messages** built outside `makeTypedEx` can still show the marker byte. It
   is one invisible character; three common ones are cleaned by name.
 - **The compiled tiers** (`--exe`, `--cnp`, `--jit`) do not know about it.
+
+### Phase 3b — built 2026-11-28: constants, enum values, subsets, and `Int(42)`
+
+Phase 3a asked the scope about a name only when a class had taken it. The
+other declarators needed the same question, so the trigger moved to where
+every name is bound.
+
+- **Any binding of a setting type's name is noticed.** `noteNameBound`, which
+  every scope insert already calls, now looks at names of two characters and
+  up (it skipped anything under four, so `Int`, `Str` and `Mu` were never
+  seen), and sets a bit for the name in `g_takenSettingNames`: one word, a bit
+  a type, armed and read without a lock. The set of names a class took
+  (`ownNamesakes_`) is gone.
+- **A constant, a sigilless name, an enum value**: the bare term reads the
+  scope once the name's bit is set, so `my constant Int = Version; Int.new`
+  builds a Version and `enum E <Red Int>; Int.value` is 1. `ownNamesake` now
+  answers any type the scope bound the name to, not only a class, so a
+  parameter or a variable typed `Int` follows a constant as well. A constant
+  whose initializer names itself (`my constant Str = Str`) reads the core
+  type: its own slot is still empty.
+- **A subset** at the top level whose name is a setting type's is registered
+  under its own key, as a class is, and bound in its scope. `{ my subset Int
+  of Str }` used to change `Int` for the rest of the program.
+- **`Int(42)` is the coercion** whatever `sub Int` the program declares, as
+  Rakudo ranks it for every type tried (`settingTypeOutranksRoutine`); the
+  static call check stands aside for such a name. `&Int(42)` still reaches
+  the sub. This reverses a decision the code recorded: a user routine named
+  like a built-in had always won here.
+- **The integer kernel and the lean call** stand aside only when one of the
+  names they read as core types is bound (`kernelTypeNameTaken`: Int, Num,
+  Str, Bool, Rat and kin), not for any setting name.
+
+81 probes came off `known.txt` (constant 26 → 1, enum 27 → 1, `Int(42)` 38 →
+13, subset 4 → 1), and 25 of the 29 new ones in `bound-type-names` agree.
+
+Still listed, and why:
+
+- **Thirteen `Type(42)` probes** now reach the coercion and differ in what
+  the coercion does (`Date(42)`, `Hash(42)`, `Supply(42)`). That is the
+  `coercer-calls` family's class, not this one.
+- **A `module` or `package` named like a type**: `5 ~~ Int` is still True.
+  Their names are also the prefix of every qualified name inside them, so a
+  key of their own is a larger change.
+- **`Int 42` without parentheses** calls the sub; Rakudo refuses it.
+- **`subset Int of Str; sub f(Int $x); f(5)`** is refused at run time, where
+  Rakudo refuses at compile time, like the ten `sig` probes above.
 
 ## Phase 4 — properties, and opt-out
 

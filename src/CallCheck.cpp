@@ -1,6 +1,7 @@
 #include "CallCheck.h"
 #include "AsciiCtype.h"
 #include "Ast.h"
+namespace rakupp { bool settingTypeName(std::string_view n); }   // MethodCallEntry.cpp: a type Rakudo's setting declares
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -1752,6 +1753,7 @@ struct Checker {
 
     void judge(const std::string& name, const std::vector<ExprPtr>* argExprs, int line) {
         if (name.empty() || name.find(':') != std::string::npos) return;   // a package path, an operator
+        if (settingTypeName(name)) return;   // `Int(42)` is the coercion, whatever `sub Int` the program declares
         Target tg;
         if (!resolve(name, line, tg)) {
             // a Test or NativeCall routine the unit never `use`s that module for (gatedModuleOf)

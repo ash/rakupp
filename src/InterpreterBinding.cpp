@@ -1772,7 +1772,7 @@ void Interpreter::refuseUnpassedSubset(const Param& p) {
 }
 
 bool Interpreter::typeOrSubsetMatches(const Value& v, const std::string& type) {
-    if (touched(Touch::CoreName)) if (const std::string* own = ownNamesake(type)) return typeMatchesResolved(v, *own);   /* a user class that took the core name, in scope */   if (subsets_.count(type)) return subsetMatches(type, v);
+    if (touched(Touch::CoreName)) if (const std::string* own = ownNamesake(type)) return typeOrSubsetMatches(v, *own);   /* what the scope bound the core name to */   if (subsets_.count(type)) return subsetMatches(type, v);
     return typeMatchesResolved(v, type);
 }
 
@@ -2432,7 +2432,7 @@ const std::string& Interpreter::typeAliasTarget(const std::string& name) {
     // every dispatch for no answer. A parameterized type keeps its parameter:
     // `constant AI = Array[Int]; sub f(AI $x)` refuses an untyped Array, as
     // `Array[Int] $x` does (issue #220)
-    if (!name.empty() && !classes_.count(name) && !subsets_.count(name) && !ownNamesakes_.count(name) &&
+    if (!name.empty() && !classes_.count(name) && !subsets_.count(name) && !settingNameTaken(name) &&
         name.find("+{") == std::string::npos)
         if (Value* v = tctx().cur ? tctx().cur->find(name) : nullptr)
             if (v->t == VT::Type && !v->s.empty()) target = v->typeName();
@@ -5668,7 +5668,7 @@ bool Interpreter::retFastCoreFits(unsigned code, const Value& v) {
 
 // Nominal type check for native multi-dispatch.
 bool rtTypeMatch(const Value& v, const std::string& type) {
-    if (touched(Touch::CoreName) && g_cbInterp) if (const std::string* own = g_cbInterp->ownNamesake(type)) return g_cbInterp->typeMatchesResolved(v, *own);   /* a user class that took the name, in scope */   if (type.empty() || type == "Any" || type == "Mu" || type == "Cool") return true;
+    if (touched(Touch::CoreName) && g_cbInterp) if (const std::string* own = g_cbInterp->ownNamesake(type)) return g_cbInterp->typeOrSubsetMatches(v, *own);   /* what the scope bound the name to */   if (type.empty() || type == "Any" || type == "Mu" || type == "Cool") return true;
     // an enum's TYPE OBJECT: its own type, Enumeration, and its value type's
     // ancestry (`Color ~~ Int`, `my Int $v = Color`) — as typeMatchesResolved
     if (v.t == VT::Array && !v.enumType().empty() && v.enumName().empty() && g_revInterp &&

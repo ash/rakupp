@@ -4248,7 +4248,7 @@ bool Interpreter::tryIntKernel(Callable& c, ValueList& args, int callDepth, Valu
         !callsBound(k->graph, k, c.closure ? c.closure.get() : global_.get())) return false;
     for (auto& op : k->binOps)
         if (opShadowed(op)) return false;
-    if ((k->usesPrefix && g_userPrefixShadow.load(std::memory_order_relaxed)) || touched(Touch::CoreName)) return false;   // (…or a user class took a core type's name: a kernel reads `Int` as the core type)
+    if ((k->usesPrefix && g_userPrefixShadow.load(std::memory_order_relaxed)) || kernelTypeNameTaken()) return false;   // (…or a scope bound `Int` or its kin: a kernel reads those names as the core types)
     // the generic path's own limits (DepthGuard): bail where it would refuse,
     // and it will refuse with its own error. (Recorded here when no guarded
     // frame has run yet: a sub called from the mainline declined until one
@@ -4505,7 +4505,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     if (!callsBound(L->k.graph)) return notEntered("a sub it calls is wrapped or re-bound");
     if (L->usesPrefix && g_userPrefixShadow.load(std::memory_order_relaxed))
         return notEntered("the program declares a prefix operator");
-    if (L->usesMethods && touched(Touch::Ext)) return notEntered("a built-in type is augmented"); if (touched(Touch::CoreName)) return notEntered("a user class took a core type's name");
+    if (L->usesMethods && touched(Touch::Ext)) return notEntered("a built-in type is augmented"); if (kernelTypeNameTaken()) return notEntered("a scope bound a core type's name");
     if (!L->classes.empty()) {
         // The classes it holds objects of are still what their names find
         // from this entry's scope, and no method it compiled in place is

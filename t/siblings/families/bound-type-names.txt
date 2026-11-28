@@ -1,0 +1,65 @@
+# A setting type's name that a scope binds to something else (a constant, a
+# sigilless name, an enum value, a subset, a role, a package) means that
+# thing where the binding is in scope, and the setting's type everywhere
+# else. And `Int(42)` is the coercion whatever `sub Int` exists.
+# GENERALISE-PLAN phase 3b. The generated shadow-constant, shadow-enum,
+# shadow-subset, shadow-role, shadow-package and shadow-lexsub families hold
+# the matrix over the type names; these are the other axes.
+=== constant-in-block
+{ my constant Int = Str; say 5 ~~ Int; say "a" ~~ Int }; say 5 ~~ Int; say "a" ~~ Int
+=== constant-as-parameter-type
+my constant Int = Str; sub f(Int $x) { "ok" }; say f("a"); say (try f(5)) // "refused"
+=== constant-as-variable-type
+my constant Int = Str; my Int $x = "a"; say $x.^name; say (try { $x = 5; "stored" }) // "refused"
+=== constant-unscoped
+constant Int = Str; say Int.^name; say 5 ~~ Int; say "a" ~~ Int; say Int.new.^name
+=== constant-holds-a-value
+constant Int = 42; say Int + 1; say 5 ~~ Int; say 42 ~~ Int; say 5.^name
+=== constant-in-package
+module M { constant Int = Str; our sub f() { Int.^name } }; say M::f(); say 5 ~~ Int; say Int.^name
+=== constant-own-name-in-initializer
+my constant Str = Str; say Str.^name; say "a" ~~ Str
+=== sigilless-name
+my \Int = Str; say 5 ~~ Int; say "a" ~~ Int; say Int.^name; say 5.^name
+=== sigilless-name-in-block
+{ my \Num = Int; say 5 ~~ Num }; say 5 ~~ Num; say 1e0 ~~ Num
+=== enum-values-named-like-types
+enum E <Int Str>; say Int.^name; say Int.value; say Str.value; say 5.^name; say "a".chars; say 1 + 1
+=== enum-value-in-when
+enum E <Red Int>; given Int { when Red { say "r" }; when Int { say "i" } }; say Int ~~ E; say 5 ~~ E
+=== enum-scoped-to-block
+{ my enum E <Int Num>; say Int.value; say Num.value }; say Int.^name; say 5 ~~ Int; say 1e0 ~~ Num
+=== enum-pair-form
+enum E (Int => 7, Str => 9); say Int.value; say Int.^name; say +Str; say "a" ~ "b"
+=== subset-in-block
+{ my subset Int of Str; say "a" ~~ Int; say 5 ~~ Int }; say 5 ~~ Int; say "a" ~~ Int
+=== subset-as-parameter-type
+subset Int of Str; sub f(Int $x) { "ok" }; say f("a"); say (try f(5)) // "refused"; say 5.^name; say 5 + 1
+=== subset-of-other-type-with-where
+subset Str of Int where * > 0; my Str $x = 5; say $x; say (try { $x = -1; "stored" }) // "refused"; say "a".uc
+=== subset-then-core-by-qualified-name
+subset Int of Str; say 5 ~~ CORE::Int; say "a" ~~ CORE::Int; say "a" ~~ Int
+=== role-named-like-type
+role Int { method z { "z" } }; class C does Int { }; say C.new.z; say 5 ~~ Int; say C.new ~~ Int; say 5.does(Int)
+=== role-in-block
+{ my role Str { }; say "a" ~~ Str }; say "a" ~~ Str
+=== module-named-like-type
+module Int { our sub f() { "f" } }; say Int::f(); say 5 ~~ Int; say 5.^name; say 5.isa(Int)
+=== package-named-like-type
+package Str { our $v = 1 }; say $Str::v; say "a".uc; say "a" ~~ Str
+=== coercion-beside-sub
+sub Int($x) { "mine" }; say Int(42); say Int("7") + 1; say &Int(42)
+=== coercion-beside-sub-str
+sub Str($x) { "mine" }; say Str(42).^name; say &Str(1); say Str(42)
+=== coercion-beside-slurpy-sub
+sub Set(*@a) { "mine" }; say Set(1, 2).^name; say &Set(1, 2)
+=== coercion-beside-multi-sub
+multi sub Int(Str $x) { "mine" }; say Int("42"); say Int(4.5)
+=== listop-form-reaches-sub
+sub Int($x) { "mine" }; say (Int 42); my $r = Int 7; say $r
+=== method-named-like-type
+class C { method Int { 7 }; method Str { "s" } }; say C.new.Int; say Int(C.new); say Str(C.new); say ~C.new
+=== sub-named-like-ordinary-class
+class Foo { }; sub Foo($x) { "mine" }; say Foo(1)
+=== sub-named-like-nothing
+sub Zork($x) { "mine" }; say Zork(1)

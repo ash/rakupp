@@ -4377,7 +4377,7 @@ bool Interpreter::typeMatchesInScope(const Value& v, const std::string& type, En
 void Interpreter::typeCheckBindImpl(const Param& p, const Value& v, bool blockParam,
                                     bool whereVerified, Env* sigEnv) {
     TypeScopeGuard typeScope(p.typeIsSetting ? kSettingTypeScope : sigEnv);   // (a taken core type name is read where the signature was written; `CORE::Int` is the setting's)
-    if (touched(Touch::CoreName) && !p.typeIsSetting) if (const std::string* own = ownNamesake(p.type, sigEnv)) if (v.t != VT::Nil && !typeMatchesResolved(v, *own))   // …and a value that is none of that class is refused before any core-name shortcut below
+    if (touched(Touch::CoreName) && !p.typeIsSetting) if (const std::string* own = ownNamesake(p.type, sigEnv)) if (v.t != VT::Nil && !typeOrSubsetMatches(v, *own))   // …and a value that is none of that type is refused before any core-name shortcut below
         throwTypedV("X::TypeCheck::Binding::Parameter", {{"got", v}, {"expected", Value::typeObj(*own)}, {"symbol", Value::str(p.name)}}, "Type check failed in binding to parameter '" + paramShownName(p) + "'; expected " + p.type + " but got " + plainTypeName(v.typeName()) + " (" + typeCheckRepr(v) + ")");
     // Fast-ACCEPT for a parameter typed by a user class (`HeapNode $left`) or Mu:
     // the name resolved once per symbol generation (Param::objAcceptKey), then an
@@ -26708,7 +26708,7 @@ Value Interpreter::evalCall(Call* c) {
             // which case the BARE spelling is that type's coercion and the
             // routine is reached as `&name(…)` — which arrives with a callee
             // and so never gets here. See declaredTypeOutranksRoutine.
-            if (!(c->parenned && !c->callee && declaredTypeOutranksRoutine(c))) {
+            if (!(c->parenned && !c->callee && (declaredTypeOutranksRoutine(c) || settingTypeOutranksRoutine(c, *f)))) {
                 tctx().arityCallName = &c->name;
                 TranspCall transp{tctx(), *f};
                 return callCallable(*f, std::move(args), &c->args, /*ownFrame=*/false, /*arityCheck=*/true);
@@ -29857,7 +29857,7 @@ struct RatLitParts {
                 "Version", "Blob", "Buf", "Compiler", "Seq", "IO::Path", "Iterable",
                 "Uni", "NFC", "NFD", "NFKC", "NFKD",
             };
-            if (nt->coreType != 0 && !(touched(Touch::CoreName) && ownNamesakes_.count(n))) {   // (a name a user class took: the scope answers, below)
+            if (nt->coreType != 0 && !(settingNameTaken(n) && [&] { Value* p = tctx().cur->find(n); return p && p->t != VT::Any; }())) {   // (a name a scope bound AND filled: the scope answers, below. `my constant Version = Version` reads the core one)
                 if (types.count(n)) { nt->coreType = 1; return Value::typeObj(n); }
                 nt->coreType = 0;
             }

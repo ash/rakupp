@@ -261,16 +261,21 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
 // the core type's (outside the declaration's scope, or never taken). The
 // declaration bound the source name to its type object, so the scope answers.
 const std::string* Interpreter::ownNamesake(std::string_view name, Env* scope) {
-    if (ownNamesakes_.find(name) == ownNamesakes_.end()) return nullptr;
+    if (!settingNameTaken(name)) return nullptr;
     if (!scope) scope = tctx().typeScope ? tctx().typeScope : tctx().cur.get();
     if (scope == kSettingTypeScope) return nullptr;
     Value* tv = scope ? scope->find(std::string(name)) : nullptr;
-    if (!tv || tv->t != VT::Type || tv->s == name) return nullptr;
+    if (!tv || tv->t != VT::Type || tv->s.empty() || tv->s == name) return nullptr;
     auto it = classes_.find(tv->s);
-    return it != classes_.end() && it->second ? &it->second->name : nullptr;
+    if (it != classes_.end() && it->second) return &it->second->name;
+    // …or another type the name was bound to (`my constant Int = Version`): its name, kept where it does not move
+    static std::mutex mu;
+    static std::set<std::string> kept;
+    std::lock_guard<std::mutex> lk(mu);
+    return &*kept.insert(tv->s.copyText()).first;
 }
 
-bool ownNameTaken(const std::string& name) { return g_cbInterp && !name.empty() && g_cbInterp->ownNamesakes_.count(name) != 0; }
+bool ownNameTaken(const std::string& name) { return settingNameTaken(name); }
 
 // The types whose NAME a user class may take and become a type of its own
 // (ownNamesake): those Rakudo's setting declares, where the setting's lexical
@@ -278,14 +283,44 @@ bool ownNameTaken(const std::string& name) { return g_cbInterp && !name.empty() 
 // not that test. It also passes names this engine merely knows (`Nd`, `CArray`,
 // every `X::…`), and a class of such a name is an ordinary class, found by name
 // from any compilation unit that loads it.
-bool settingTypeName(std::string_view n) {
-    static const std::set<std::string, std::less<>> k = {
+// (at most 64: each has a bit in g_takenSettingNames)
+static const std::vector<std::string_view>& settingTypeList() {
+    static const std::vector<std::string_view> k = {
         "Any", "Mu", "Cool", "Int", "Num", "Rat", "FatRat", "Complex", "Bool", "Str", "Numeric", "Real", "Rational",
         "Stringy", "List", "Array", "Seq", "Slip", "Hash", "Map", "Pair", "Range", "Set", "SetHash", "Bag", "BagHash",
         "Mix", "MixHash", "Buf", "Blob", "Date", "DateTime", "Duration", "Instant", "Version", "Exception", "Failure",
         "Promise", "Supply", "Supplier", "Channel", "Match", "Regex", "Code", "Block", "Sub", "Method", "Routine",
         "Junction", "Whatever", "Capture", "Signature", "Parameter", "Positional", "Associative", "Iterable", "Callable"};
-    return k.find(n) != k.end();
+    return k;
+}
+int settingTypeIndex(std::string_view n) {
+    static const std::unordered_map<std::string_view, int> ix = [] {
+        std::unordered_map<std::string_view, int> m;
+        for (size_t i = 0; i < settingTypeList().size(); i++) m.emplace(settingTypeList()[i], (int)i);
+        return m;
+    }();
+    if (n.size() < 2 || n.size() > 11) return -1;
+    auto it = ix.find(n);
+    return it == ix.end() ? -1 : it->second;
+}
+bool settingTypeName(std::string_view n) { return settingTypeIndex(n) >= 0; }
+std::atomic<uint64_t> g_takenSettingNames{0};
+void noteSettingNameTaken(std::string_view n) {
+    const int i = settingTypeIndex(n);
+    if (i < 0) return;
+    const uint64_t bit = uint64_t(1) << i;
+    if (!(g_takenSettingNames.load(std::memory_order_relaxed) & bit)) g_takenSettingNames.fetch_or(bit, std::memory_order_relaxed);
+    touch(Touch::CoreName);
+}
+// The integer kernel, the lean call and the return-type shortcut read these names as the core types.
+bool kernelTypeNameTaken() {
+    static const uint64_t mask = [] {
+        uint64_t m = 0;
+        for (const char* n : {"Int", "Num", "Str", "Bool", "Rat", "FatRat", "Complex", "Real", "Numeric", "Rational", "Any", "Mu", "Cool", "Stringy"})
+            m |= uint64_t(1) << settingTypeIndex(n);
+        return m;
+    }();
+    return (g_takenSettingNames.load(std::memory_order_relaxed) & mask) != 0;
 }
 
 // …and for a parameter: the name as the scope its routine was DECLARED in

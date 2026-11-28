@@ -5644,8 +5644,11 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 // the short name (resolveAttrTypeAlias).
                 const bool shadowsCore = !tctx().pkgPrefix.empty() && !sd->isMy &&
                                          isKnownTypeName(sd->name) && !subsets_.count(sd->name);
+                // …and at the top level it is a type of its own under that name, read where it is in scope (ownNamesake)
+                const std::string subKey = tctx().pkgPrefix.empty() && settingTypeName(sd->name) ? sd->name + kOwnTypeMark : sd->name;
+                if (subKey != sd->name) { info.shownName = sd->name; tctx().cur->define(sd->name, Value::typeObj(subKey)); }
                 const size_t hadSubsets = subsets_.size();
-                if (!shadowsCore) subsets_[sd->name] = info;
+                if (!shadowsCore) subsets_[subKey] = info;
                 // …and under the PACKAGE-QUALIFIED name, the way a class registers.
                 // Without it an importer writing `URI::Scheme` got a bare type
                 // object whose `where` had been dropped, so `~~` against it was
@@ -5659,7 +5662,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 // …and its user traits run on it, as on a class (Red's `is sub-model`),
                 // with ONE metaobject under both names for what they mix into it
                 Value* tm = sd->traits.empty() ? nullptr : tctx().cur->find("&trait_mod:<is>");
-                const Value self = Value::typeObj(shadowsCore ? tctx().pkgPrefix + sd->name : sd->name);
+                const Value self = Value::typeObj(shadowsCore ? tctx().pkgPrefix + sd->name : subKey);
                 if (tm && tm->t == VT::Code && !tctx().pkgPrefix.empty() && !sd->isMy && !shadowsCore)
                     subsets_[tctx().pkgPrefix + sd->name].howObj = methodCall(self, "HOW", ValueList{});
                 applySubsetTraits(*sd, self, tm);
@@ -7099,7 +7102,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 : (!tctx().pkgPrefix.empty() && declName.rfind(tctx().pkgPrefix, 0) != 0
                     ? tctx().pkgPrefix + declName : declName);
             // (a top-level class that takes a core type's name is a type of its own: Interpreter::ownNamesake)
-            const bool coreNamed = !cd->isAugment && settingTypeName(declName), namesake = coreNamed && tctx().pkgPrefix.empty(); if (coreNamed) { ownNamesakes_.insert(declName); touch(Touch::CoreName); if (namesake) clsName += kOwnTypeMark; }   // (in a package the key is `M::Int` already; the bare name still has to ask the scope)
+            const bool coreNamed = !cd->isAugment && settingTypeName(declName), namesake = coreNamed && tctx().pkgPrefix.empty(); if (coreNamed) { noteSettingNameTaken(declName); if (namesake) clsName += kOwnTypeMark; }   // (in a package the key is `M::Int` already; the bare name still has to ask the scope)
             // A class a parametric role's generic statements declare, whose
             // PARENT is parameterized by a role parameter, is a class of this
             // parameterization's own, named for the parent's arguments:

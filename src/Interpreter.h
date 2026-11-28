@@ -102,6 +102,19 @@ const Value* coreEnumValueRef(const std::string& n);
 bool isCoreEnumMemberName(const std::string& n);   // …is there one by this name (cheaply)
 bool isKnownTypeName(std::string_view n); // core type-name set (Int, Str, …)
 bool settingTypeName(std::string_view n);   // …and the ones a user class may take and be its own type (MethodCallEntry.cpp)
+// Which of them some scope has BOUND (a class, a constant, an enum value, a subset, an import of that
+// name): a bit a name, so every thread may ask and arm without a lock. Clear means the name is the
+// setting's everywhere, and nothing asks the scope about it.
+extern std::atomic<uint64_t> g_takenSettingNames;   // (MethodCallEntry.cpp)
+int settingTypeIndex(std::string_view n);            // its bit, or -1 for a name that is no setting type
+void noteSettingNameTaken(std::string_view n);       // arms it, and Touch::CoreName
+inline bool settingNameTaken(std::string_view n) {
+    const uint64_t m = g_takenSettingNames.load(std::memory_order_relaxed);
+    if (!m) return false;
+    const int i = settingTypeIndex(n);
+    return i >= 0 && ((m >> i) & 1);
+}
+bool kernelTypeNameTaken();   // …one of those the integer kernel and the lean call read as the core type
 bool isSettingMetamodelName(std::string_view n); // `Metamodel::ClassHOW` and the rest of the setting's
 // a channel's send/close wakes its parallel-mode readers (BuiltinsSupply.cpp)
 void chanWake();
@@ -689,12 +702,13 @@ extern std::atomic<bool> g_coreEnumNameBound;
 extern std::atomic<uint64_t> g_boundTypeMask;
 extern std::atomic<uint64_t> g_boundInfixMask;
 void noteNameBoundSlow(const std::string& k);
-// A name of 4+ characters starting A–Z (every core enum member's spelling,
+// A name of 2+ characters starting A–Z (every core enum member's spelling, and since
+// GENERALISE-PLAN phase 3b the short setting types too: `Int`, `Str`, `Mu`;
 // qualified or not, is one) or `&i` (`&infix:<…>`) goes out of line; a
 // sigilled variable stops at one compare, a type capture's `T` at two.
 inline void noteNameBound(const std::string& k) {
     const unsigned c = k.empty() ? 0u : (unsigned char)k[0];
-    if ((c - 'A' < 26u && k.size() >= 4) ||
+    if ((c - 'A' < 26u && k.size() >= 2) ||
         (c == '&' && ((k.size() > 9 && k[1] == 'i') || (k.size() >= 5 && (unsigned char)k[1] - 'A' < 26u))))
         noteNameBoundSlow(k);
 }
@@ -3645,7 +3659,6 @@ public:
     // under the name plus kOwnTypeMark, shows the plain name (ClassInfo::dispName), and is what the name
     // means only where its declaration is in scope (ownNamesake: its registry name there, else null).
     static constexpr const char* kOwnTypeMark = "\x1e";
-    std::set<std::string, std::less<>> ownNamesakes_;
     const std::string* ownNamesake(std::string_view name, Env* scope = nullptr);   // (MethodCallEntry.cpp; `scope`: a routine's declaring scope, else the running one)
     const std::string& paramTypeFor(const struct Param* p, const Value& cand);    // a parameter's type as its routine's scope reads it
     void retypeNamesake(const std::string& type, Value* slot, Env* de, const std::string& name);   // a predeclared `my Int $x`, once `class Int` has run
@@ -4204,10 +4217,10 @@ public:
     // (S02-names-vars/names.t: `Day(0)` is the enum coercer, `foo()` a
     // coercion type, and `&Day()` / `&foo()` are the subs).
     //
-    // Scoped to types the program declares. A BUILT-IN's name is shared with a
-    // great many ordinary routines — rakupp has always let `sub Int` win for
-    // `Int(…)`, and the coercion arms further down evalCall are written for
-    // that — so re-ranking those is a separate question from this one.
+    // That was scoped to types the program declares, and `sub Int` won for
+    // `Int(…)`. Rakudo ranks a SETTING type the same way (`sub Bag($x) {…};
+    // Bag(42)` is the coercion, for every type tried), so a user routine named
+    // like one stands aside too: settingTypeOutranksRoutine, below.
     //
     // Cost: this sits on the routine-call path, so the registry probe comes
     // first and the scope walk only runs for a name a registry knows. The
@@ -4230,6 +4243,10 @@ public:
         if (!known) return false;
         Value* v = tctx().cur->find(n);
         return v && (v->t == VT::Type || (v->t == VT::Array && !v->enumType().empty()));
+    }
+    bool settingTypeOutranksRoutine(const Call* c, const Value& f) {   // (a user routine only: the engine's own `&Set` is the coercer)
+        const std::string& n = c->name;
+        return !n.empty() && (unsigned char)n[0] - 'A' < 26u && f.t == VT::Code && f.code() && !f.code()->ci().builtin && settingTypeName(n);
     }
     const std::string& resolveClassAlias(const std::string& n) { const std::string* a = classAliasOf(n); return a ? *a : n; }
     std::string_view resolveClassAlias(std::string_view n) { const std::string* a = classAliasOf(n); return a ? std::string_view(*a) : n; }

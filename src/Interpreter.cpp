@@ -4836,6 +4836,7 @@ void noteNameBoundSlow(const std::string& k) {
     if (!g_coreEnumNameBound.load(std::memory_order_relaxed) && isCoreEnumMemberName(k))
         g_coreEnumNameBound.store(true, std::memory_order_relaxed);
     if (simpleCoreTypeName(k)) g_boundTypeNames.arm(g_boundTypeMask, k.data(), k.size());
+    if (settingTypeName(k)) noteSettingNameTaken(k);   // (…and the short ones: `Int`, `Str`, `Mu`)
 }
 // applyArith is a free function, but the Whatever-curry it builds has to resolve
 // a shadowing `&infix:<op>` in the scope it is being written in — same shape as
