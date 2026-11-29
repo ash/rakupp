@@ -282,6 +282,17 @@ The same items grouped by theme, with a complexity estimate for each:
   task), the re-read's 13 PPBUG and 11 LAX cases (FIX-LIST.md's last
   section), and the SHARED threads, still to download. The rest of R10's
   LAX list stays open.
+- [ ] **A hyphenated array name in a regex is refused** (found 2026-11-29
+  against Rakudo 2026.11, on a clean build of ed20744b):
+  `my @same-site = <Lax Strict>; say so "Lax" ~~ / @same-site /` dies at
+  compile time with "Unrecognized regex metacharacter - (must be quoted to
+  match literally)", where Rakudo prints `True`; the same inside a `token`.
+  `Cro::HTTP::Cookie` no longer loads because of it (its line 58,
+  `token cookie-av:sym<samesite> { :i 'SameSite=' @same-site-opts }`), and
+  `use Cro::HTTP::Router` goes with it. Not bisected: 89ae59a3 (an unquoted
+  symbol is refused in every regex) is the likely cause. Not probed: the
+  siblings, a hyphen or an apostrophe in `$name`, `%name`, `&name`,
+  `<$name>`, `<@name>` and `$<name>`.
 - [ ] **`.raku` and `.gist` of a RakuAST node print only the class name**
   (found 2026-11-29 against Rakudo 2026.11):
   `say q{'abc'.rindex(<a b>, 1)}.AST` prints `RakuAST::StatementList.new`
@@ -902,6 +913,14 @@ with its tag, after the release run is green.
 
 ## 6. Tooling, release and CI
 
+- [ ] **A `#?requires` module that fails to load is a skip, so the gate
+  cannot see a module we broke** (found 2026-11-29): `t/run.raku` skips a
+  regression case when `use Module` exits non-zero. That is right when the
+  module is not installed and wrong when it is installed and has stopped
+  parsing: `cro-live-server` is skipped today for the second reason (the
+  hyphenated array name in a regex, section 2), and the run stays green.
+  Next: tell "Could not find … in:" from any other failure of the probe, and
+  fail on the other.
 - [ ] **`--sandbox`**: [SANDBOX-PLAN.md](SANDBOX-PLAN.md), 2026-10-08. S0–S2
   committed (on top of `425d70df`, not pushed): the interpreter's checks, `RkConfig.sandbox`,
   `--mcp --sandbox`, and the OS layer (Seatbelt; Landlock + seccomp), fail
