@@ -10,11 +10,11 @@ shortcuts each carry a hand-written guard.*
 (the shortcut guards, method side and operator side), except the compiled
 tiers' twins, and phase 2 (user code is asked first, the path
 methods included), and phase 3 (a setting type's name that the program binds is read from the
-scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first four rows (itemization, the Proxy, the lazy
-source, a term or an operator) are built, with the classes they turned up
-(holes, stored Nils, a pointy block's variable, a modifier loop written as a
-`map`, a type's name read as a routine); two rows and the opt-out list are
-left. Phases 5–6 not started. Two decisions are open; see the last section.**
+scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: five of its six rows (itemization, the Proxy, the lazy
+source, a term or an operator, regex source) are built, with the classes
+they turned up (holes, stored Nils, a pointy block's variable, a modifier
+loop written as a `map`, a type's name read as a routine); the last row
+(the `-c` check walks every block) and the opt-out list are left. Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -1012,6 +1012,60 @@ Still listed, and why:
 - **In a file** `say eq 3` is still `say() eq 3` (see above).
 - **`PROCESS::<$OUT>:exists`** is False (the PROCESS stash does not list
   it), and **`MY::<$x>:exists`** sees an outer scope's variable.
+
+### Phase 4, regex source — built 2026-11-29
+
+The fifth row. In regex source a character that is neither a word
+character, a space nor regex syntax must be quoted to match as itself:
+`/a,b/` is refused and `/a ',' b/` matches (`d3059bf5`). The test was a scan
+of the pattern's TEXT, run on a `/…/` literal and a `regex` declaration: 110
+lines that kept their own idea of where a quote, a class, a code block, an
+escape and a variable's name end, for five kinds of character (`,`, a
+backtick, `-`, `=`, a symbol beyond ASCII), with `;`, `!` and a leading `-`
+in another branch. So it did not run where the text was not a literal's:
+
+    my token t { a,b }          # matched "a,b"
+    s/a,b/x/                    # substituted
+    / <?before a,b> a /         # matched
+    my $r = token { a-b }       # built
+
+The regex COMPILER reads every regex there is, the same way. It notes the
+first character it has to take as a bare literal that is no word character
+(`Regex::noteUnquoted`, at the one place such an atom is made), and the
+parser asks it for each regex source it builds a node from
+(`Parser::checkRegexSymbols`): a literal, `rx`, `m`, the pattern of an
+`s///`, a `token`, `rule` or `regex` (named, anonymous, in a grammar, a
+proto's candidate). What is inside a group, a capture, an alternation or a
+lookaround is read by the same compiler, so it is covered without a word.
+The text scan and its helpers are gone. A regex built at run time is matched
+as it was: the note is only asked for at compile time.
+
+With more of the pattern after the character Rakudo reports two things, the
+character and the regex it could then not finish, as one X::Comp::Group;
+alone or last it is X::Syntax::Regex::UnrecognizedMetachar. Both as there.
+
+**What the compiler had to learn** to be handed raw source, all of it found
+by Roast: `@( … )` is code and is stepped over (the interpreter evaluates it
+before the pattern is compiled); `:temp`, `:let`, `:our`, `:state` and
+`:constant` declare as `:my` does (`:temp $a = 5;` was read as an adverb and
+then as literal text); an escaped character beyond ASCII is escaped whole
+(`\€` left two bytes behind). The adverbs the lexer writes before a pattern
+are not part of it, and `tr///` is no regex.
+
+Family `regex-source-unquoted-symbol` (38 places the source stands, ten
+characters): 7 agreed, 35 do.
+In the older families eight listed probes now agree, six of them in
+`regex-metachars`; `known.txt` is at 563 lines.
+
+Still listed, and why:
+
+- **`/=b/` and `/=/`** are lexed as the `/=` operator before any regex is
+  seen.
+- **`\x` with nothing after it** is refused under another name (X::AdHoc
+  for Rakudo's X::Comp::AdHoc).
+- **A regex built at run time** (`<$str>`, `EVAL`'s own are compiled and
+  checked; a string interpolated as a pattern is not) matches such a
+  character as itself, where Rakudo refuses it when the match runs.
 
 ## Phase 5 — tiers agree, or refuse
 

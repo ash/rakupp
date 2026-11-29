@@ -646,6 +646,7 @@ private:
     void checkNativeParamAssign(const std::vector<Param>& params, size_t bodyAt);
     void resolveConstWords(std::vector<std::string>& w);
     void checkVirtualCallInDefault(size_t defStart); // `has $.x = $.y` is illegal
+    static void checkRegexSymbols(const std::string& pat, int line);   // an unquoted symbol, asked of the regex compiler
     static void checkNullRegex(const std::string& pat, int line,
                                int branches = 1); // `/ /`; 1: `/a|/` too, 2: s///
     StmtPtr parseSub(bool isMulti, bool isProto = false, bool asMethod = false);

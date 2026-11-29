@@ -7623,6 +7623,7 @@ ExprPtr Parser::parsePrimary() {
             }
             g_rxReservedHash = false;
             checkNullRegex(full.substr(i), tk.line, !p5);
+            if (!p5) checkRegexSymbols(full.substr(i), tk.line);
             if (!p5) checkRegexPlaceholders(full.substr(i), tk.line, /*methodBody=*/false);
             if (!p5 && rxUsesSym(full.substr(i)))   // no proto candidate here either
                 throw ParseError("Can only use <sym> token in a proto regex", tk.line, "X::Comp::AdHoc", {});
@@ -7637,7 +7638,9 @@ ExprPtr Parser::parsePrimary() {
         case Tok::SubstLit: {
             const Token& t = advance();
             checkNullRegex(t.text, t.line, /*s///=*/2);
-            {   // `s/-/1/` — a pattern cannot START with a bare `-` or `!` (unless :P5)
+            {   // the pattern's own source, past the adverbs the lexer wrote before it: an
+                // unquoted symbol in it is refused as in any regex (`s/-/1/`, `s/a,b/x/`);
+                // a :P5 pattern has its own syntax, and `tr` (\x01) is no regex
                 size_t i = 0; bool p5 = false;
                 while (i < t.text.size() && t.text[i] == ':') {
                     size_t j = t.text.find(' ', i);
@@ -7646,11 +7649,7 @@ ExprPtr Parser::parsePrimary() {
                     if (adv == "P5" || adv == "Perl5") p5 = true;
                     i = j + 1;
                 }
-                while (i < t.text.size() && std::strchr(" \t\n", t.text[i])) i++;
-                if (!p5 && i < t.text.size() && (t.text[i] == '-' || t.text[i] == '!'))
-                    throw ParseError(std::string("Unrecognized regex metacharacter ") + t.text[i] +
-                                         " (must be quoted to match literally)", t.line,
-                                     "X::Syntax::Regex::UnrecognizedMetachar", {{"metachar", std::string(1, t.text[i])}});
+                if (!p5 && !(i < t.text.size() && t.text[0] == '\x01')) checkRegexSymbols(t.text.substr(i), t.line);
             }
             return std::make_unique<SubstLit>(t.text, t.text2, t.flag);
         }
@@ -9130,6 +9129,7 @@ ExprPtr Parser::parsePrimary() {
                 advance();                                        // the declarator keyword
                 if (isKind(Tok::Ident) && cur().text.empty()) advance(); // lexer's empty name slot
                 auto rl = std::make_unique<RegexLit>(advance().text);
+                checkRegexSymbols(rl->pattern, t.line);
                 rl->declKind = name;
                 rl->isRx = true;
                 return rl;
@@ -14781,6 +14781,7 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
                     std::string pat = isKind(Tok::RegexLit) ? advance().text : "";
                     if (kind == "regex" && !wasProtoMulti)
                         checkNullRegex(pat, cur().line);
+                    checkRegexSymbols(pat, ruleLine);   // a token's and a rule's source too
                     checkRegexPlaceholders(pat, cur().line, /*methodBody=*/true);
                     // `<sym>` names the `:sym<…>` of a proto CANDIDATE — anywhere else it
                     // has nothing to match (Rakudo refuses it while compiling)
@@ -16063,6 +16064,7 @@ StmtPtr Parser::parseStatementImpl() {
                 // anonymous `regex {…}` at statement level (e.g. as an EVAL's
                 // last statement): a first-class Regex VALUE, not a declaration
                 auto rl = std::make_unique<RegexLit>(advance().text);
+                checkRegexSymbols(rl->pattern, cur().line);
                 rl->declKind = knd;
                 rl->isRx = true;
                 auto es = std::make_unique<ExprStmt>();
@@ -16091,6 +16093,7 @@ StmtPtr Parser::parseStatementImpl() {
                 const int bodyLine = cur().line;
                 nr->pattern = advance().text;
                 if (knd == "regex") checkNullRegex(nr->pattern, bodyLine);   // as a class body's does
+                checkRegexSymbols(nr->pattern, bodyLine);
             }
             else { // fallback: skip a brace body we couldn't capture
                 while (!isKind(Tok::LBrace) && !isKind(Tok::End) && !isKind(Tok::Semicolon)) advance();

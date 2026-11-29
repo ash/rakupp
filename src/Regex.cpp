@@ -1694,7 +1694,15 @@ Regex::NodePtr Regex::parseAtom() {
         if (code.compare(0, 9, "constant ") == 0) code = "my " + code.substr(9);
         auto cn = std::make_unique<Node>(); cn->k = K::Code; cn->lit = code; cn->runOnly = true; return cn;
     }
-    if (c == ':' && pat_.compare(pos_, 3, ":my") == 0) { // :my $x [= …]; — a declaration statement
+    // `:my $x [= …];` — a declaration statement, with any of the declarators
+    // (`:temp $a = 5;` was read as an adverb and then as literal text)
+    if (c == ':' && [&] {
+            for (const char* d : {"my", "our", "state", "constant", "temp", "let"}) {
+                const size_t n = std::strlen(d);
+                if (pat_.compare(pos_ + 1, n, d) == 0 && pos_ + 1 + n < pat_.size() && std::strchr(" \t\n", pat_[pos_ + 1 + n])) return true;
+            }
+            return false;
+        }()) {
         pos_++; // ':'
         std::string code;
         while (!eof() && peek() != ';' && peek() != '}' && peek() != '>') code += pat_[pos_++];
@@ -1712,6 +1720,14 @@ Regex::NodePtr Regex::parseAtom() {
     }
     if ((c == '>' && peek(1) == '>') || ((unsigned char)c == 0xC2 && (unsigned char)peek(1) == 0xBB)) {
         pos_ += 2; auto n = std::make_unique<Node>(); n->k = K::WBRight; return n;
+    }
+    // `@( … )` — code, not regex source: the interpreter evaluates it before the
+    // pattern is compiled, so it is met here only when the SOURCE is read for
+    // its syntax (Parser::checkRegexSymbols), and is stepped over whole
+    if (c == '@' && peek(1) == '(') {
+        pos_++;
+        for (int depth = 0; !eof();) { const char p = pat_[pos_++]; if (p == '(') depth++; else if (p == ')' && --depth == 0) break; }
+        auto nop = std::make_unique<Node>(); nop->k = K::Nop; return nop;
     }
     // `%bases=( … )+`, `@a=( … )+`, `$x=( … )` — the capture is bound to a
     // VARIABLE of the enclosing scope. Parsed as the `%<name>=` form under a
@@ -2647,7 +2663,8 @@ Regex::NodePtr Regex::parseAtom() {
                 while (!eof()) {
                     char p = peek();
                     if (ascii::isalnum((unsigned char)p) || p == '_') { var += p; pos_++; }
-                    else if (p == '-' && (ascii::isalnum((unsigned char)peek(1)) || peek(1) == '_')) { var += p; pos_++; }
+                    else if (p == '-' && (ascii::isalnum((unsigned char)peek(1)) || peek(1) == '_' ||
+                                  ((unsigned char)peek(1) >= 0x80 && uniIdentCharAt(pat_, pos_ + 1, true)))) { var += p; pos_++; }   // (`$é-ü`)
                     else if (size_t L = (unsigned char)p >= 0x80 && !ascii::isdigit((unsigned char)var[1])
                                             ? uniIdentCharAt(pat_, pos_) : 0) { var.append(pat_, pos_, L); pos_ += L; }
                     else break;
@@ -2760,7 +2777,8 @@ Regex::NodePtr Regex::parseAtom() {
         while (!eof()) {
             char p = peek();
             if (ascii::isalnum((unsigned char)p) || p == '_') { var += p; pos_++; }
-            else if (p == '-' && (ascii::isalnum((unsigned char)peek(1)) || peek(1) == '_')) { var += p; pos_++; }
+            else if (p == '-' && (ascii::isalnum((unsigned char)peek(1)) || peek(1) == '_' ||
+                                  ((unsigned char)peek(1) >= 0x80 && uniIdentCharAt(pat_, pos_ + 1, true)))) { var += p; pos_++; }   // (`$é-ü`)
             // a name beyond ASCII (`$é`, `$𝐯x`), which a digit cannot start
             // (`$١` is a capture, below) and a capture number does not run into
             // (`(a)$0é` is `$0`, then the letter)
@@ -2910,7 +2928,10 @@ Regex::NodePtr Regex::parseAtom() {
                 // Rakudo: a compile error ("Unrecognized backslash sequence") — this
                 // arm matched the LETTER, so `/\y/` matched "y" and `/\b/` "b"
                 if (ascii::isalnum((unsigned char)e)) throw BadEscape{std::string("\\") + e};
-                n->lit = std::string(1, e); break;
+                n->lit = std::string(1, e);
+                // (a character beyond ASCII is escaped whole: `\€`, `\…`)
+                if ((unsigned char)e >= 0xC0) while (pos_ < pat_.size() && ((unsigned char)pat_[pos_] & 0xC0) == 0x80) n->lit += pat_[pos_++];
+                break;
         }
         return n;
     }
@@ -2923,7 +2944,41 @@ Regex::NodePtr Regex::parseAtom() {
     if (e <= pos_) e = pos_ + 1;
     n->lit = pat_.substr(pos_, e - pos_);
     pos_ = e;
+    noteUnquoted(n->lit);
     return n;
+}
+
+// The atom just read is a character matched as itself. A word character may
+// be (a letter, a mark, a digit, `_`, in any script); anything else is no regex
+// syntax and Rakudo wants it quoted: `/a,b/`, `/a-b/`, a `€`. The FIRST one is
+// kept, with whether more of the pattern follows, for the parser to refuse
+// when it compiles the source (Parser::checkRegexSymbols): every regex is read
+// here, a `/…/`, a token, `s///`, the inside of `<?before …>`, so this is the
+// one place that knows. A regex built at run time is matched as it was.
+void Regex::noteUnquoted(const std::string& ch) {
+    if (!unquoted_.empty() || ch.empty()) return;
+    const unsigned char c = (unsigned char)ch[0];
+    if (c < 0x80) {
+        if (ascii::isalnum(c) || c == '_' || c == ' ' || c == '\t' || c == '\n' || c == '\r') return;
+        // A character that IS regex syntax and stands here for another reason
+        // (a quantifier with nothing to quantify, a stray closer) has an error
+        // of its own. What is left is `,` `-` `=` `;` `!` `/` a backtick, and a
+        // `@` that starts no variable.
+        if (std::strchr("\\.^$|&()[]{}<>*+?:#'\"~%", c)) return;
+        if (c == '@' && pos_ < pat_.size() && (ascii::isalpha((unsigned char)pat_[pos_]) || (unsigned char)pat_[pos_] >= 0x80 ||
+                                               std::strchr("_($<*.!@", pat_[pos_]))) return;
+    } else {
+        uint32_t cp = c >= 0xF0 ? (c & 0x07) : c >= 0xE0 ? (c & 0x0F) : (c & 0x1F);
+        const size_t n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+        for (size_t k = 1; k < n && k < ch.size(); k++) cp = (cp << 6) | ((unsigned char)ch[k] & 0x3F);
+        const bool space = cp == 0x85 || cp == 0xA0 || cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200A) ||
+                           cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F || cp == 0x3000;
+        if (space || uniIdContinue(cp)) return;
+    }
+    unquoted_ = ch;
+    size_t k = pos_;
+    while (k < pat_.size() && std::strchr(" \t\n\r", pat_[k])) k++;
+    unquotedFollowed_ = k < pat_.size();
 }
 
 // member: parse "<[ ... ]>" inner content (after the '[') into ranges/flags

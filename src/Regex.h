@@ -331,6 +331,9 @@ public:
     bool ok() const { return ok_; }
     const std::string& obsolete() const { return obsolete_; } // non-empty: retired P5 metachar
     const std::string& badEscape() const { return badEscape_; } // non-empty: unknown backslash sequence
+    // non-empty: a symbol the pattern matches as itself, unquoted (noteUnquoted), and whether more follows it
+    const std::string& unquoted() const { return unquoted_; }
+    bool unquotedFollowed() const { return unquotedFollowed_; }
     // Find the first match whose start is >= startPos (unanchored search).
     bool search(const std::string& subject, long startPos, RxMatch& out) const;
     bool search(const std::string& subject, long startPos, RxMatch& out, const SubResolver& r,
@@ -510,6 +513,8 @@ private:
     bool ok_ = true;
     std::string obsolete_;               // retired metachar seen (e.g. "\\A"), for X::Obsolete
     std::string badEscape_;              // unknown backslash sequence seen (e.g. "\\y")
+    std::string unquoted_;               // the first unquoted symbol read as a literal (noteUnquoted)
+    bool unquotedFollowed_ = false;
     bool icase_ = false;
     bool curIcase_ = false; // parse-time adverb state: :i/:!i scoped to the enclosing group
     bool curImark_ = false; // parse-time adverb state: :m/:ignoremark scoped to the enclosing group
@@ -549,6 +554,7 @@ private:
     NodePtr parseSeq();
     NodePtr parseQuant();
     NodePtr parseAtom();
+    void noteUnquoted(const std::string& ch);
     static NodePtr wsWrap(NodePtr inner); // sigspace: Seq(inner, <.ws>)
     void parseClassBodyMember(Node* node);
     void skipWs();

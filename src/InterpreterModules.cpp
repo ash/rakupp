@@ -2791,8 +2791,9 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
                 // exception type; rebuild it as a real object list in .sorrows
                 // (…and `panic` the fatal one, `worry` a warning; each may carry
                 // its own message and `what`)
-                std::string stype, smsg, swhat, ptype, pmsg, pwhat, ppre, ppost, wmsg, sline, pline;
+                std::string stype, smsg, swhat, ptype, pmsg, pwhat, ppre, ppost, wmsg, sline, pline, smeta;
                 for (auto& kv : e.exAttrs) {
+                    if (kv.first == "sorrow-metachar") smeta = kv.second;
                     if (kv.first == "sorrow-line") sline = kv.second;
                     else if (kv.first == "panic-line") pline = kv.second;
                     else if (kv.first == "sorrow") stype = kv.second;
@@ -2810,6 +2811,7 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
                               const std::string& ln = std::string()) {
                     std::vector<std::pair<std::string, Value>> a;
                     if (!w.empty()) a.emplace_back("what", Value::str(w));
+                    if (!smeta.empty() && t == stype) a.emplace_back("metachar", Value::str(smeta));
                     if (pre && (!pre->empty() || !post->empty())) {
                         a.emplace_back("pre", Value::str(*pre));
                         a.emplace_back("post", Value::str(*post));
