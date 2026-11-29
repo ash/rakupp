@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0.*
 
 ---
 
@@ -104,6 +104,14 @@ here.*
 
 ### Behaves like Rakudo
 
+- **An undeclared routine is refused wherever the call stands** (2b37fac0):
+  `if 0 { nope() }`, `sub f { nope() }` and a method that calls `nope()` ran
+  and said nothing, and `say 1; sub f { }; nope()` printed 1 before dying:
+  the compile-time check looked only at a program of plain statements. Every
+  block is checked now, by a run, an EVAL and `-c`, and the program is refused
+  before its first statement, as in Rakudo. A file that `import`s or
+  `require`s is left to run, and so is a name a `use`d module may supply.
+  t/regression/undeclared-routine-in-every-block.raku.
 - **An unquoted symbol is refused in every regex** (89ae59a3): `/a,b/` was
   refused, as in Rakudo, but `my token t { a,b }`, `s/a,b/x/`, an anonymous
   `token { a-b }` and `/ <?before a,b> a /` matched the symbol as itself. The
