@@ -2666,11 +2666,10 @@ static void printJsonFindings(const std::vector<std::string>& items) {
     std::cout << "]\n";
 }
 // "Undeclared routine": the check a run makes before its first statement
-// (Interpreter::checkUndeclaredCalls), on the same terms — plain statements
-// only. True, with the run's report and its line, when it refuses the program.
+// (Interpreter::checkUndeclaredCalls), on the same terms. True, with the run's
+// report and its line, when it refuses the program.
 static bool undeclaredRoutineReport(const Program& prog, const std::string& fileName, int& line, std::string& msg) {
     if (!declCheckEnabled() || prog.stmts.empty()) return false;
-    for (auto& s : prog.stmts) if (!s || s->kind != NK::ExprStmt) return false;
     Interpreter ci;
     ci.srcFile_ = fileName;
     try { ci.checkUndeclaredCalls(prog.stmts, true); return false; }

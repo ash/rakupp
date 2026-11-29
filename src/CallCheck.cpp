@@ -576,6 +576,25 @@ struct Checker {
     const std::function<bool(const std::string&)>* isCore = nullptr;
     int curLine = 0;
     int langRev = 0;                     // the unit's language revision (2 = 6.e)
+    // The names called that nothing lexically visible declares, each with the
+    // last line it is used at (findUnresolvedCalls): as a call or a `&name`,
+    // and bare. `opaqueNames`: the unit declares names this pass cannot list.
+    std::map<std::string, int>* unresolvedCalls = nullptr;
+    std::map<std::string, int>* unresolvedBare = nullptr;
+    bool opaqueNames = false;
+    bool declaresOps = false;   // the unit declares an operator: `infix:<Rfoo>(…)` may be a metaop over it
+
+    bool visible(const std::string& name) const {
+        for (auto it = scopes.rbegin(); it != scopes.rend(); ++it)
+            if (it->subs.count(name) || it->terms.count(name) || it->vars.count("&" + name)) return true;
+        return T.unit.count(name) > 0;   // a type the unit declares
+    }
+    void noteUnresolved(const std::string& name, int line, bool bare) {
+        auto* m = bare ? unresolvedBare : unresolvedCalls;
+        if (!m || name.empty() || visible(name) || (declaresOps && name.find(':') != std::string::npos)) return;
+        int& l = (*m)[name];
+        l = std::max(l, line);
+    }
 
     int lineOf(const Node* n) const { return n && n->line ? n->line : curLine; }
 
@@ -586,6 +605,7 @@ struct Checker {
         v.onStmt = [&](const Stmt* s) {
             if (s->kind == NK::ClassDecl) {
                 auto* c = static_cast<const ClassDecl*>(s);
+                for (auto& rp : c->roleParams) if (rp.name.find(':') != std::string::npos) declaresOps = true;   // `role R[&infix:<tops>]`
                 if (c->isStubDecl) return;   // a forward declaration names what follows
                 if (c->nameExpr || c->isAugment || c->isPackage || c->isModuleDecl || c->parameterized ||
                     c->isAnonDecl || !c->howName.empty() || !c->userTraits.empty()) {
@@ -617,7 +637,7 @@ struct Checker {
                 if (words)
                     for (auto& x : static_cast<const ArrayLit*>(d->values.get())->items)
                         if (!x || x->kind != NK::StrLit) words = false;
-                if (!words) { T.opaque(d->name); return; }
+                if (!words) { T.opaque(d->name); opaqueNames = true; return; }   // (its values are terms this pass cannot name)
                 UnitType u;
                 u.kind = 'c';
                 u.parents = {"Int"};
@@ -642,6 +662,8 @@ struct Checker {
             else if (s->kind == NK::SubDecl) {
                 auto* sd = static_cast<const SubDecl*>(s);
                 if (!sd->hadSig) noteImplicitArgs(sd);
+                if (sd->nameExpr) opaqueNames = true;   // `sub ::($name) { }`: a name decided when it runs
+                if (sd->name.find(':') != std::string::npos) declaresOps = true;
             }
         };
         v.onExpr = [&](const Expr* e) {
@@ -670,6 +692,11 @@ struct Checker {
     Scope& cur() { return scopes.back(); }
 
     void declareSub(const SubDecl* sd) {
+        // `sub term:<x>` declares the term `x`, and a term is no routine here
+        if (sd->name.rfind("term:<", 0) == 0 && sd->name.back() == '>') { cur().terms.insert(sd->name.substr(6, sd->name.size() - 7)); return; }
+        // a `method` written where statements are (`my method m { }`, `our method m`)
+        // is installed by name too: `&m`, `m($obj)`
+        if ((sd->isMethod || sd->isSubmethod) && !sd->name.empty() && !sd->nameExpr) { cur().terms.insert(sd->name); return; }
         if (sd->isMethod || sd->isSubmethod || sd->name.empty() || sd->nameExpr) return;
         Routines& r = cur().subs[sd->name];
         if (sd->isProto) { r.proto = sd; r.protos++; }
@@ -753,6 +780,7 @@ struct Checker {
     }
 
     void declareParam(const Param& p) {
+        if (p.subSig) for (auto& q : *p.subSig) declareParam(q);   // (`-> ($a, \b)`: the unpacked names, of a nameless parameter too)
         if (p.name.empty()) return;
         ArgT a;
         // A parameter is typed by its nominal type — through a subset, a `where`
@@ -762,7 +790,6 @@ struct Checker {
             !p.codeSig && p.sigil != '\\' && p.type.find("::?") == std::string::npos)
             containerType(p.sigil, p.type, /*exact=*/false, a);
         declareVar(p.name, a);
-        if (p.subSig) for (auto& q : *p.subSig) declareParam(q);
     }
 
     void collectExpr(const Expr* e) {
@@ -812,12 +839,18 @@ struct Checker {
             }
             case NK::ListExpr: for (auto& x : static_cast<const ListExpr*>(e)->items) collectExpr(x.get()); return;
             case NK::Pair: collectExpr(static_cast<const PairExpr*>(e)->value.get()); return;
+            case NK::BlockExpr: {   // a NAMED sub term declares its name where it stands: `my &up = sub k($c) {…}; k(49)`
+                auto* be = static_cast<const BlockExpr*>(e);
+                if (be->isSub && !be->isMethodTerm && !be->anonTerm && !be->termName.empty()) cur().terms.insert(be->termName);
+                return;
+            }
             default: return;
         }
     }
 
     void collectStmt(const Stmt* s) {
         if (!s) return;
+        if (!s->label.empty()) cur().terms.insert(s->label);   // `outer: for …` — `next outer` names no routine
         auto shared = [&](const Block* b) { if (b) for (auto& x : b->stmts) collectStmt(x.get()); };
         switch (s->kind) {
             case NK::ExprStmt: collectExpr(static_cast<const ExprStmt*>(s)->e.get()); return;
@@ -828,6 +861,7 @@ struct Checker {
                 return;
             }
             case NK::SubDecl: declareSub(static_cast<const SubDecl*>(s)); return;
+            case NK::NamedRegexDecl: cur().terms.insert(static_cast<const NamedRegexDecl*>(s)->name); return;   // `my regex b { }`: `&b`
             case NK::Block: {
                 auto* b = static_cast<const Block*>(s);
                 if (b->stmtForm) shared(b);
@@ -949,6 +983,11 @@ struct Checker {
             }
             case NK::VarExpr: {
                 auto* v = static_cast<const VarExpr*>(e);
+                // `&nope` names a routine as a call does (not `&?ROUTINE`, `&*x`, `&A::b`)
+                if (!v->declare && v->name.size() > 1 && v->name[0] == '&' && v->name.find("::") == std::string::npos &&
+                    (ascii::isalpha((unsigned char)v->name[1]) || v->name[1] == '_') && !v->viaPseudoPkg && !v->pkgSymbol &&
+                    v->d().pseudoPkg.empty())
+                    noteUnresolved(v->name.substr(1), lineOf(v), false);
                 walkExpr(v->d().declDefault.get()); walkExpr(v->d().declShape.get()); walkExpr(v->d().declTypeExpr.get());
                 return;
             }
@@ -1073,6 +1112,7 @@ struct Checker {
             case NK::ClassDecl: {
                 auto* c = static_cast<const ClassDecl*>(s);
                 scopes.emplace_back();
+                for (auto& rp : c->roleParams) declareParam(rp);   // `role R[&how]`: the body calls `how(…)`
                 // `$!x` reads an attribute: typed as it was declared
                 for (auto& a : c->attrs) {
                     ArgT t;
@@ -1082,8 +1122,8 @@ struct Checker {
                     declareVar(std::string(1, a.sigil) + "!" + a.name, t);
                     if (!a.twigilWritten) declareVar(std::string(1, a.sigil) + a.name, ArgT{});
                 }
+                walkStmts(c->body);   // (first: an attribute's default may call a sub of the body, `has $.x = inner()`)
                 for (auto& a : c->attrs) { walkExpr(a.def.get()); walkExpr(a.whereExpr.get()); }
-                walkStmts(c->body);
                 for (auto& m : c->methods) {
                     if (!m) continue;
                     if (m->line) curLine = m->line;
@@ -1752,10 +1792,12 @@ struct Checker {
     }
 
     void judge(const std::string& name, const std::vector<ExprPtr>* argExprs, int line) {
+        if (name.find(':') != std::string::npos) noteUnresolved(name, line, !argExprs);   // (an operator's name: the caller asks the operators)
         if (name.empty() || name.find(':') != std::string::npos) return;   // a package path, an operator
         if (settingTypeName(name)) return;   // `Int(42)` is the coercion, whatever `sub Int` the program declares
         Target tg;
         if (!resolve(name, line, tg)) {
+            noteUnresolved(name, line, !argExprs);
             // a Test or NativeCall routine the unit never `use`s that module for (gatedModuleOf)
             const char* mod = gatedModuleOf(name);
             for (auto it = scopes.rbegin(); mod && it != scopes.rend(); ++it)   // (a sigilless `\plan`, a `my &ok` here is no call of Test's)
@@ -1877,6 +1919,39 @@ std::vector<DoomedCall> findDoomedCalls(const Program& prog, const std::vector<s
     std::stable_sort(kept.begin(), kept.end(),
                      [](const DoomedCall& a, const DoomedCall& b) { return a.line < b.line; });
     return kept;
+}
+
+// The routine names a unit calls that nothing in it declares where the call can
+// see it, with the last line of each: every statement and block is walked, a
+// sub nobody calls and a branch never taken included. Not what the SETTING or
+// an enclosing scope declares, which the caller knows and this pass does not.
+// Empty when the unit brings names in where this pass cannot follow (`import`,
+// `require`, an enum whose values are computed); a name an imported module may
+// supply is left out.
+UnresolvedCalls findUnresolvedCalls(const std::vector<StmtPtr>& stmts, int langRev,
+                                    const std::vector<std::string>& searchPath) {
+    static const std::function<bool(const std::string&)> none = [](const std::string&) { return false; };
+    UnresolvedCalls u;
+    Checker C;
+    C.isCore = &none;
+    C.unitStmts = &stmts;
+    C.langRev = langRev;
+    C.unresolvedCalls = &u.calls;
+    C.unresolvedBare = &u.bare;
+    C.survey(stmts);
+    if (C.standDown || C.opaqueNames) return {};
+    C.scopes.emplace_back();   // the unit
+    C.walkStmts(stmts);
+    C.scopes.pop_back();
+    std::vector<std::string> sp(C.extraLibs.begin(), C.extraLibs.end());
+    sp.insert(sp.end(), searchPath.begin(), searchPath.end());
+    for (auto* m : {&u.calls, &u.bare})
+        for (auto it = m->begin(); it != m->end();)
+            if ((C.usesTest && testExports().count(it->first)) ||
+                (!C.imports.empty() && importsMaySupplyName(C.imports, sp, langRev >= 2, it->first)))
+                it = m->erase(it);
+            else ++it;
+    return u;
 }
 
 int reportDoomedCalls(const std::vector<DoomedCall>& findings, const std::string& fileName,

@@ -2,6 +2,7 @@
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "InterpreterParts.h"
+#include "CallCheck.h"
 #include "Sandbox.h"
 #include <cstddef>   // offsetof: a CStruct member's alignment, as C lays it out
 
@@ -7233,74 +7234,35 @@ Value Interpreter::roleCandidates(ClassInfo* ci) {
     push(self != classes_.end() && self->second.get() == ci ? self->second : nullptr);
     return out;
 }
-// The line of the LAST call to each routine name, the one Rakudo's "used at
-// line N" names. The same walk as spCallsE; a node without a line of its own
-// has its parent's.
-static void lastCallLines(const Expr* e, int line, std::map<std::string, int>& out);
-static void lastCallLinesS(const Stmt* s, std::map<std::string, int>& out) {
-    if (!s) return;
-    if (s->kind == NK::ExprStmt) lastCallLines(static_cast<const ExprStmt*>(s)->e.get(), s->line, out);
-    else if (s->kind == NK::Block) for (auto& st : static_cast<const Block*>(s)->stmts) lastCallLinesS(st.get(), out);
-    else if (s->kind == NK::ReturnStmt) lastCallLines(static_cast<const ReturnStmt*>(s)->value.get(), s->line, out);
-}
-static void lastCallLines(const Expr* e, int line, std::map<std::string, int>& out) {
-    if (!e) return;
-    if (e->line) line = e->line;
-    switch (e->kind) {
-        case NK::Call: { auto* c = static_cast<const Call*>(e);
-            int& l = out[c->name]; l = std::max(l, line);
-            lastCallLines(c->callee.get(), line, out); for (auto& a : c->args) lastCallLines(a.get(), line, out); return; }
-        case NK::MethodCall: { auto* m = static_cast<const MethodCall*>(e); lastCallLines(m->inv.get(), line, out);
-            for (auto& a : m->args) lastCallLines(a.get(), line, out); return; }
-        case NK::Assign: { auto* a = static_cast<const Assign*>(e); lastCallLines(a->target.get(), line, out); lastCallLines(a->value.get(), line, out); return; }
-        case NK::Binary: { auto* b = static_cast<const Binary*>(e); lastCallLines(b->lhs.get(), line, out); lastCallLines(b->rhs.get(), line, out); return; }
-        case NK::Unary: lastCallLines(static_cast<const Unary*>(e)->operand.get(), line, out); return;
-        case NK::Ternary: { auto* t = static_cast<const Ternary*>(e); lastCallLines(t->cond.get(), line, out);
-            lastCallLines(t->then.get(), line, out); lastCallLines(t->els.get(), line, out); return; }
-        case NK::ListExpr: for (auto& i : static_cast<const ListExpr*>(e)->items) lastCallLines(i.get(), line, out); return;
-        case NK::BlockExpr: for (auto& st : static_cast<const BlockExpr*>(e)->body) lastCallLinesS(st.get(), out); return;
-        case NK::VarExpr: if (static_cast<const VarExpr*>(e)->name.size() > 1 && static_cast<const VarExpr*>(e)->name[0] == '&') {
-            int& l = out[static_cast<const VarExpr*>(e)->name.substr(1)]; l = std::max(l, line); } return;
-        default: return;
-    }
-}
 // A call to a routine nothing declares, found BEFORE the code runs: `say 42;
-// nope()` prints nothing. Only for code the call walker sees all of (plain
-// statements — any declaration or other statement kind makes it opaque), and
-// only names no scope, builtin or type answers.
+// nope()` prints nothing, and `if 0 { nope() }` and `sub f { nope() }` are
+// refused though the call would never run. The call checker walks every
+// statement and block and knows what each call can see declared
+// (findUnresolvedCalls); what is left is asked here, of the setting and of the
+// scope the code is compiled in. (It was a walk of plain statements, which
+// stood down for a unit with a declaration, a loop or an `if` in it.)
 // For the main program (`unit`) it is Rakudo's compile-time report, every
 // such name at once with its line:
 //   ===SORRY!=== Error while compiling -e
 //   Undeclared routine:
 //       length used at line 1. Did you mean 'elems', 'chars', 'codes'?
 void Interpreter::checkUndeclaredCalls(const std::vector<StmtPtr>& stmts, bool unit) {
-    std::set<std::string> calls, declared;
-    for (auto& st : stmts) {
-        spCallsS(st.get(), calls);
-        // `our constant &f = …` / `my &f = …` declares a routine name here
-        if (st && st->kind == NK::ExprStmt) {
-            const Expr* e = static_cast<const ExprStmt*>(st.get())->e.get();
-            if (e && e->kind == NK::Assign) e = static_cast<const Assign*>(e)->target.get();
-            auto noteAmp = [&](const Expr* x) { auto* ve = x && x->kind == NK::VarExpr ? static_cast<const VarExpr*>(x) : nullptr;
-                if (ve && ve->declare && ve->name.size() > 1 && ve->name[0] == '&') declared.insert(ve->name.substr(1)); };
-            if (e && e->kind == NK::ListExpr) for (auto& it : static_cast<const ListExpr*>(e)->items) noteAmp(it->kind == NK::Assign ? static_cast<const Assign*>(it.get())->target.get() : it.get());   // …and a list's: `my (&op) = …`
-            else noteAmp(e);
-        }
-    }
-    if (calls.count("\x01other")) return;
-    // …and so does a named sub term, anywhere in the walked code (the walker
-    // marks it "\x02name"): it is declared when it runs, and recursion inside it
-    // or a call after it must not be refused here
-    for (auto& n : calls) if (n.size() > 1 && n[0] == '\x02') declared.insert(n.substr(1));
+    const UnresolvedCalls seen = findUnresolvedCalls(stmts, sixE() ? 2 : 1, libPaths_);
+    std::map<std::string, int> lines = seen.calls;
+    for (auto& kv : seen.bare) { int& l = lines[kv.first]; l = std::max(l, kv.second); }
     static const std::set<std::string> kSpecial = {
         "...", "!!!", "???", "defined", "let", "temp", "lazy", "eager", "hyper", "race",
         "take", "take-rw", "undefine", "cas", "so", "not", "EVAL", "EVALFILE", "return",
         "return-rw", "last", "next", "redo", "proceed", "succeed", "leave", "emit", "done",
         "callsame", "callwith", "nextsame", "nextwith", "samewith", "nextcallee", "lastcall",
-        "sink", "quietly", "do", "gather", "start", "await", "item", "list", "flat", "slip"};
+        "sink", "quietly", "do", "gather", "start", "await", "item", "list", "flat", "slip", "subbuf-rw", "array"};
     std::vector<std::string> unknown;   // (in name order, as Rakudo lists them)
-    for (auto& n : calls) {
-        if (n.empty() || n[0] == '\x02' || n.rfind("__", 0) == 0 || declared.count(n)) continue;
+    for (auto& kv : lines) {
+        const std::string& n = kv.first;
+        if (n.empty() || n.rfind("__", 0) == 0) continue;
+        const bool bareOnly = !seen.calls.count(n);   // named with no arguments: a term the setting or the scope has is no routine
+        if (bareOnly && (termConstantName(n) || n == "now" || n == "time" || (n == "nano" && sixE()) || (unsigned char)n[0] >= 0x80 ||   // (`∅`, `∞`: a symbol is a term)
+                         (tctx().cur && tctx().cur->find(n)) || (global_ && global_->find(n)))) continue;
         // an operator's name (`infix:<nosuch>(42)`) is asked of the operators;
         // any other qualified name is not this check's
         if (n.find(':') != std::string::npos) {
@@ -7308,7 +7270,7 @@ void Interpreter::checkUndeclaredCalls(const std::vector<StmtPtr>& stmts, bool u
             continue;
         }
         if (ascii::isupper((unsigned char)n[0]) || kSpecial.count(n) || n.rfind("atomic-", 0) == 0) continue;
-        if (builtins_.count(n) || builtinRef(n) || classes_.count(n) || isKnownTypeName(n)) continue;
+        if (builtins_.count(n) || builtinRef(n) || classes_.count(n) || isKnownTypeName(n) || isNativeTypeName(n)) continue;
         if (tctx().cur && tctx().cur->find("&" + n)) continue;
         if (global_ && global_->find("&" + n)) continue;
         // (`pi()` is an undeclared VARIABLE)
@@ -7324,8 +7286,6 @@ void Interpreter::checkUndeclaredCalls(const std::vector<StmtPtr>& stmts, bool u
         {"local", "temp (or dynamic var)"}, {"foreach", "'for'"}, {"quit", "'exit'"},
         {"new", "method call syntax"}, {"y", "'tr'"}, {"qr", "'rx'"},
         {"use", "\"v\" prefix for pragma (e.g., \"use v6;\", \"use v6.c;\")"}};
-    std::map<std::string, int> lines;
-    for (auto& st : stmts) lastCallLinesS(st.get(), lines);
     std::string msg = unknown.size() == 1 ? "Undeclared routine:" : "Undeclared routines:";
     Value unk = Value::makeHash(), sugs = Value::makeHash();
     int first = 0;

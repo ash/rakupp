@@ -8166,6 +8166,9 @@ ExprPtr Parser::parsePrimary() {
             }
             auto e = std::make_unique<VarExpr>(stripped);
             if (callerSetting) { e->viaPseudoPkg = true; e->dm().pseudoPkg = "CORE"; }
+            // `&OUR::f`, `&CALLER::f`: looked up as `&f` is, but WRITTEN through a
+            // package — the compile-time call check does not ask what declares it
+            else if (stripped != raw && stripped[0] == '&') e->dm().pseudoPkg = raw.substr(1, raw.find("::") - 1);
             e->processScoped = raw.find("PROCESS::") != std::string::npos;
             if (raw.size() > 2 && raw[1] == '*' && raw == e->name && !dynUsed_.empty())
                 dynUsed_.back().insert(raw);

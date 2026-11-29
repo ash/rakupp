@@ -2865,9 +2865,9 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
     // at run time is no finding.
     // (…and an EVAL written where `no strict` holds inherits the lax pragma)
     // …and so is a call to a routine nothing declares: `EVAL '$bad = 1;
-    // nope()'` dies before `$bad` is set. Only for a snippet the call walker
-    // sees all of (plain statements; any declaration or other statement kind
-    // makes it opaque), and only names no scope, builtin or type answers. The
+    // nope()'` dies before `$bad` is set, wherever in the snippet the call
+    // stands (checkUndeclaredCalls), and only names no scope, builtin or type
+    // answers. The
     // variables are judged first: Rakudo refuses one the moment it parses it
     // (X::Undeclared) and the routines only at the end of the compilation
     // (X::Undeclared::Symbols), so `EVAL 'nope $var'` is about `$var`.
@@ -9583,13 +9583,8 @@ int Interpreter::run(Program& prog) {
     try {
         hoistSubs(prog.stmts);
         preinstallNestedOurSubs(prog.stmts);
-        // the main program's calls are checked before it runs, as an EVAL's
-        // are — when it is plain statements the walker sees whole
-        if (unitIsOutermost(&prog) && declCheckEnabled()) {
-            bool plain = !prog.stmts.empty();
-            for (auto& st : prog.stmts) if (!st || st->kind != NK::ExprStmt) { plain = false; break; }
-            if (plain) checkUndeclaredCalls(prog.stmts, true);
-        }
+        // the main program's calls are checked before it runs, as an EVAL's are
+        if (unitIsOutermost(&prog) && declCheckEnabled() && !prog.stmts.empty()) checkUndeclaredCalls(prog.stmts, true);
         // Remember what the program declared for itself, before any `use` runs:
         // a module's publish must not overwrite these (see mainlineSubNames_).
         if (mainlineSubNames_.empty())

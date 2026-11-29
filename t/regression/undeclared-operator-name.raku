@@ -41,11 +41,12 @@ refused('say 0; say &infix:<nosuch>;',       'infix:<nosuch>',  '',    '`&infix:
 refused('say 0; say infix:<nosuch>(1, 2);',  'infix:<nosuch>',  '',    'two-argument infix call is refused');
 refused('say 0; say prefix:<nosuch>(1);',    'prefix:<nosuch>', '',    'prefix call is refused');
 
-# …and at run time, where the program is not all plain statements
-refused('say 0; sub f {}; say infix:<nosuch>(42);', 'infix:<nosuch>',   "0\n", 'run-time call form');
-refused('say 0; sub f {}; say &infix:<nosuch>;',    'infix:<nosuch>',   "0\n", 'run-time `&infix` form');
-refused('say 0; sub f {}; say &prefix:<nosuch>;',   'prefix:<nosuch>',  "0\n", '`&prefix:<…>` of nothing');
-refused('say 0; sub f {}; say &postfix:<nosuch>;',  'postfix:<nosuch>', "0\n", '`&postfix:<…>` of nothing');
+# …and in a program that is not all plain statements, where the check used to
+# stand down and the call was refused only when it ran, after the `0`
+refused('say 0; sub f {}; say infix:<nosuch>(42);', 'infix:<nosuch>',   '', 'with a declaration: the call form');
+refused('say 0; sub f {}; say &infix:<nosuch>;',    'infix:<nosuch>',   '', 'with a declaration: the `&infix` form');
+refused('say 0; sub f {}; say &prefix:<nosuch>;',   'prefix:<nosuch>',  '', '`&prefix:<…>` of nothing');
+refused('say 0; sub f {}; say &postfix:<nosuch>;',  'postfix:<nosuch>', '', '`&postfix:<…>` of nothing');
 refused('say infix:<ff>(1, 2);', 'infix:<ff>', '', 'flip-flop is syntax, not a routine (as in Rakudo)');
 
 # --- the exception itself --------------------------------------------------

@@ -1,11 +1,14 @@
 #pragma once
 #include <functional>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace rakupp {
 
 struct Program;
+struct Stmt;
 
 // One call the compiler can prove will never bind: Rakudo's compile-time
 // X::TypeCheck::Argument, "Calling f(Int) will never work with declared
@@ -62,6 +65,12 @@ struct DoomedCall {
 // that name: a `multi` the unit declares without a proto of its own joins the
 // setting's candidates, which this pass cannot see, so such a name is left be.
 const char* gatedModuleOf(const std::string& name);   // "Test" / "NativeCall": a routine only its `use` brings in
+// The routine names a unit calls that nothing in it declares where the call can
+// see it (CallCheck.cpp): `calls` for `f(…)`, `f …` and `&f`, `bare` for a
+// name with no arguments; each with the last line it is used at.
+struct UnresolvedCalls { std::map<std::string, int> calls, bare; };
+UnresolvedCalls findUnresolvedCalls(const std::vector<std::unique_ptr<Stmt>>& stmts, int langRev,
+                                    const std::vector<std::string>& searchPath);
 std::vector<DoomedCall> findDoomedCalls(const Program& prog, const std::vector<std::string>& searchPath,
                                         const std::function<bool(const std::string&)>& isCoreRoutine);
 

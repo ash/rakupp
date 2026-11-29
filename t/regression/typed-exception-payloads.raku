@@ -20,9 +20,9 @@ my @fail;
 sub check($got, $want, $what) { @fail.push("$what: got $got want $want") unless $got eq $want }
 
 # every internal throw is catchable by class and answers .message
-try { nosuchsub(1) }
+try { EVAL 'nosuchsub(1)' }   # (in an EVAL: written here it is refused when the file compiles, as in Rakudo)
 check($!.^name,  'X::Undeclared::Symbols',      'an undeclared routine is typed');
-check($!.message, "Undefined routine 'nosuchsub'", 'and has a message');
+check($!.message.contains('nosuchsub'), 'True', 'and has a message');
 
 # (through a variable: `rgm("s")` is refused before the file runs, as on Rakudo)
 multi rgm(Int $x) { 1 }

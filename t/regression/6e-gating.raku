@@ -181,7 +181,7 @@ check $e, '3',                                   '…and navigates the dimension
 # --- phase 4: routines 6.e adds that did not exist here at all -------------
 
 ($d, $e) = both 'say nano ~~ Int';
-like-check $d, 'Undefined routine', 'the nano term does not exist before 6.e';
+like-check $d, 'Undeclared routine', 'the nano term does not exist before 6.e';
 check      $e, 'True',              '…and is an Int of nanoseconds from 6.e on';
 
 ($d, $e) = both 'say trans("a" => "b", "c" => "d", "abc")';

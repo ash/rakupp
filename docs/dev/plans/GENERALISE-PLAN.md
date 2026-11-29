@@ -10,11 +10,11 @@ shortcuts each carry a hand-written guard.*
 (the shortcut guards, method side and operator side), except the compiled
 tiers' twins, and phase 2 (user code is asked first, the path
 methods included), and phase 3 (a setting type's name that the program binds is read from the
-scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: five of its six rows (itemization, the Proxy, the lazy
-source, a term or an operator, regex source) are built, with the classes
-they turned up (holes, stored Nils, a pointy block's variable, a modifier
-loop written as a `map`, a type's name read as a routine); the last row
-(the `-c` check walks every block) and the opt-out list are left. Phases 5–6 not started. Two decisions are open; see the last section.**
+scope), except for modules and packages of such names; see the "built" sections below. Phase 4's table is done: all six rows (itemization, the Proxy, the lazy
+source, a term or an operator, regex source, the routine is declared) are
+built, with the classes they turned up (holes, stored Nils, a pointy
+block's variable, a modifier loop written as a `map`, a type's name read as
+a routine). Its opt-out list is left. Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -1066,6 +1066,67 @@ Still listed, and why:
 - **A regex built at run time** (`<$str>`, `EVAL`'s own are compiled and
   checked; a string interpolated as a pattern is not) matches such a
   character as itself, where Rakudo refuses it when the match runs.
+
+### Phase 4, the routine is declared — built 2026-11-29
+
+The sixth row, and the last. A call to a routine nothing declares is a
+compile-time error in Rakudo, wherever the call stands. Here the check ran
+"on plain statements only" (`a9c5615f`, `1a5145f1`): a walker that knew
+three statement kinds and gave up on any other, and three callers that each
+asked first whether every top-level statement was an expression. One `my`,
+`if`, `for`, `sub` or `use` and the unit was not checked:
+
+    if 0 { nope() }                  # ran, said nothing
+    sub f { nope() }                 # the same
+    my class C { method m { nope() } }
+    my $s = "a{ nope() }b" if 0;
+
+Each died only if and when the call ran.
+
+The call checker (CallCheck.cpp, the "will never work" pass) already walks
+every statement and block and keeps, scope by scope, what a call can see
+declared: subs above and below, parameters, `&` variables, constants,
+sigilless names, enum values. It now also notes a call it can resolve to
+nothing (`findUnresolvedCalls`), and the old check asks IT for the names
+instead of walking by itself, then asks the setting and the enclosing scope
+as before and words the report as before. The three "is it plain"
+preconditions are gone: the main program, an EVAL and `-c` are all checked
+whole. A bare name (`nope` with no arguments) and `&nope` are calls too.
+
+It stands down, as that pass does, where the unit brings names in that it
+cannot follow (`import`, `require`, an enum whose values are computed, a
+sub whose name is computed), and leaves out a name an imported module may
+supply.
+
+**Declarations the checker had to learn**, each found by Roast or the
+regression suite as a false refusal: `my regex`/`token`/`rule` (`&b`), a `method` written where
+statements are (`my method m`), `sub term:<x>`, a named sub term
+(`my &up = sub k { }`), a loop's label, the names a sub-signature unpacks
+(`-> ($a, \b)`), a class body's subs when an attribute default calls one,
+the native type names, `now` and `time`, a role's parameters
+(`role R[&how]`), and a routine written through a package (`&OUR::f`),
+which is no lexical lookup to judge. An operator's name is left alone in a
+unit that declares operators (`infix:<Rfoo>` may be a metaop over one).
+Three tests had the old stand-down written into them (a call in a program
+with a declaration "is refused when it runs, after the first output") and
+say what Rakudo says now.
+
+Family `undeclared-routine-anywhere` (51 places a call can stand, each
+written four ways, and 38 ways a name is or is not declared): 28 agreed,
+86 do.
+In the older families 18 listed probes now agree, 17 of them in
+`check-undeclared` (the family phase 0 wrote for this very check);
+`known.txt` is at 548 lines.
+
+Still listed, and why:
+
+- **Three places where Rakudo says more**: under `gather`, `CATCH` and
+  `LEAVE` it reports the undeclared name together with a second complaint
+  (X::Comp::Group); here it is the one.
+- **A module is not checked when it is loaded**, only the main program, an
+  EVAL and `-c`.
+- **Where it stands down** (above) an undeclared call is found when it runs,
+  as before.
 
 ## Phase 5 — tiers agree, or refuse
 
