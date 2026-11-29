@@ -677,10 +677,14 @@ void Interpreter::registerBuiltinsPart3() {
             return Value::boolean(I.global_->vars.count(q) > 0);
         }
         // `GLOBAL::<$x>:exists` — a GLOBAL (`our`) symbol, not a lexical
-        if (a.size() > 2 && a[2].toStr() == "GLOBAL") {
-            Value st = I.makePseudoStash("GLOBAL");
-            ValueList ka{Value::str(n)};
-            return I.pseudoStashCall("EXISTS-KEY", st, ka);
+        // …and DYNAMIC, CALLER and the rest: the pseudo-package's own answer
+        if (a.size() > 2) {
+            const std::string pkg = a[2].toStr();
+            if (pkg != "MY" && pkg != "LEXICAL" && pkg != "UNIT" && pkg != "OUTER" && !pkg.empty()) {
+                Value st = I.makePseudoStash(pkg);
+                ValueList ka{Value::str(n)};
+                return I.pseudoStashCall("EXISTS-KEY", st, ka);
+            }
         }
         Env* e = symEnv(I, a, 1);
         if (e && e->find(n)) return Value::boolean(true);

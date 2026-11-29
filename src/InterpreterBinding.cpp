@@ -3765,9 +3765,9 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
         else if (!nm.empty() && nm[0] == '$' && (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range)) v.itemized = true;
     }
     if (target && target->kind == NK::Index) tctx().lastLvalueElemType.clear();
+    else if (target && target->kind == NK::NameTerm && invVal && invVal->t == VT::Type) refuseTypeMutate(*invVal);   // `C .= new`: a type object is no container
     if (Value* lv = lvalue(target)) {
-        if (lv->readonly)
-            throwNotWritable(*lv);
+        if (lv->readonly) throwNotWritable(*lv);
         v.readonly = v.immutableBind = false;                 // the flag marks the container, not the value
         // a native converts or refuses what it is given, as `=` into it does:
         // `$i .= Str` and `@ints[0] .= Str` die

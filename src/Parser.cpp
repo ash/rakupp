@@ -371,14 +371,6 @@ bool Parser::matchOp(const std::string& s) { if (isOp(s)) { advance(); return tr
 bool Parser::matchKind(Tok k) { if (cur().kind == k) { advance(); return true; } return false; }
 void Parser::expectKind(Tok k, const char* what) {
     if (cur().kind != k) {
-        // `(3 :foo)` — an adverb hung on a LITERAL: there is no operator for it
-        // to modify (Rakudo: X::Syntax::Adverb naming the literal)
-        if (k == Tok::RParen && pos_ > 0 && cur().kind == Tok::Op && cur().text == ":" && cur().spaceBefore &&
-            peek().kind == Tok::Ident && !peek().spaceBefore &&
-            (toks_[pos_ - 1].kind == Tok::IntLit || toks_[pos_ - 1].kind == Tok::NumLit ||
-             toks_[pos_ - 1].kind == Tok::StrLit))
-            throw ParseError("You can't adverb " + toks_[pos_ - 1].text, cur().line, "X::Syntax::Adverb",
-                             {{"what", toks_[pos_ - 1].text}});
         // A TERM standing where a closing bracket belongs, on a later line than
         // the token before it: the author wrote a second statement and left out
         // the separator. Rakudo names that case rather than reporting the
@@ -910,18 +902,12 @@ static ExprPtr circumfixOperand(ExprPtr e) {
     return e;
 }
 
-// The word-shaped infixes — the ones spelled as a bare identifier, which is also
-// a spelling a sub can have. `startsListopArg` and `scanOpsIn` share this list:
-// the first vetoes a listop argument starting with one, the second learns when a
-// module declares a SUB by that name and lifts the veto for it.
-bool Parser::isWordInfixName(const std::string& n) {
-    static const std::set<std::string> kWordInfix = {
-        "eq", "ne", "lt", "gt", "le", "ge", "cmp", "leg", "eqv", "before", "after",
-        "unicmp", "coll", "x", "xx", "and", "or", "andthen", "orelse", "div", "mod",
-        "gcd", "lcm", "but", "does", "min", "max", "minmax",
-    };
-    return kWordInfix.count(n) > 0;
-}
+// The word-shaped infixes (`eq`, `x`, `and`, …): the runtime's table, the one
+// list there is (InterpreterCalls.cpp).
+bool isWordInfixName(std::string_view n);
+bool wordInfixIsRoutine(std::string_view n);
+bool Parser::isWordInfixName(const std::string& n) { return rakupp::isWordInfixName(n); }
+bool Parser::wordInfixIsRoutine(const std::string& n) { return rakupp::wordInfixIsRoutine(n); }
 
 bool Parser::scanModuleOps(const std::string& module) {
     lastScanSlang_ = false;
@@ -1730,23 +1716,15 @@ bool Parser::startsListopArg(const Token& t, const std::string& lhsName) const {
                 return true;
             // A word-infix operator right after a bareword term is an INFIX, not the
             // start of a listop argument: `Seq eqv Seq`, `Int eq Int`, `$x div $y`.
-            static const std::set<std::string> wordInfix = {
-                "eq", "ne", "lt", "gt", "le", "ge", "cmp", "leg", "eqv", "before", "after", "unicmp", "coll",
-                "x", "xx", "and", "or", "xor", "andthen", "orelse", "notandthen",
-                "div", "mod", "gcd", "lcm",
-                // …and the mixin infixes: `C but R` / `C does R` on a bare TYPE
-                // NAME read as a call to `C` whose first argument was the routine
-                // `but`, so mixing a role into a type object was a parse error
-                // (Lingua::NumericWordForms picks its parser role that way).
-                "but", "does", "min", "max", "minmax",
-            };
+            // (the mixin infixes too: `C but R` on a bare type name; isWordInfixName has the list)
+            const bool wordInfix = isWordInfixName(t.text);
             // …but an identifier TIGHT against `(` is a call, never an infix —
             // that is the rule Raku states, and it is what `say min(3, 9)` needs:
             // vetoing it made `say` a no-argument call (printing a blank line)
             // and `min` an infix between it and the parenthesised list. Same for
             // `max`/`minmax`, and for any user sub that happens to share a
             // word-operator's name.
-            if (wordInfix.count(t.text) && &t == &cur() &&
+            if (wordInfix && &t == &cur() &&
                 peek().kind == Tok::LParen && !peek().spaceBefore)
                 return true;
             // Three of them are also list-op SUBS. Which reading wins is decided
@@ -1755,8 +1733,7 @@ bool Parser::startsListopArg(const Token& t, const std::string& lhsName) const {
             // but after a lowercase bareword, which is a ROUTINE name and not a
             // term, they start its argument. `say min @a` is say(min(@a)), and
             // `lower min 3, 9` is lower(min(3, 9)), both Rakudo-verified.
-            static const std::set<std::string> alsoSubs = {"min", "max", "minmax"};
-            if (alsoSubs.count(t.text) && !lhsName.empty() &&
+            if (wordInfixIsRoutine(t.text) && !lhsName.empty() &&
                 ascii::islower((unsigned char)lhsName[0]))
                 return true;
             // …and a word infix this unit or an imported module declares as a SUB
@@ -1764,21 +1741,23 @@ bool Parser::startsListopArg(const Token& t, const std::string& lhsName) const {
             // which is what Rakudo answers once `&div` is in scope. Without this
             // `say` took no arguments and `div` was the operator between them —
             // the reason a `<div>` tag builder could not be called.
-            if (wordInfix.count(t.text) && wordInfixSubs_.count(t.text)) return true;
-            // After an output LISTOP, a loose word infix is its argument — a call
-            // of a routine by that name, which Rakudo then reports undeclared:
-            // `say and die 73266` never dies 73266 (S03-operators/precedence.t).
-            // In EVAL'd snippets only, as for the tight-quote rule above.
-            if (strictSep_ && (lhsName == "say" || lhsName == "print" || lhsName == "put" || lhsName == "note") &&
-                (t.text == "and" || t.text == "or" || t.text == "xor" || t.text == "andthen" ||
-                 t.text == "orelse" || t.text == "notandthen"))
-                return true;
+            if (wordInfix && wordInfixSubs_.count(t.text)) return true;
             // …and a declared sigilless TERM by that name is the term after a
             // routine name: `my \x = 10; say x` says 10, as in Rakudo
-            if (wordInfix.count(t.text) && sigilless_.count(t.text) && !lhsName.empty() &&
+            if (wordInfix && sigilless_.count(t.text) && !lhsName.empty() &&
                 ascii::islower((unsigned char)lhsName[0]))
                 return true;
-            if (wordInfix.count(t.text)) return false;
+            // After a ROUTINE's name a term belongs, so any word infix there is
+            // its argument — a call of a routine by that name, which Rakudo then
+            // reports undeclared: `say and die 73266` never dies 73266
+            // (S03-operators/precedence.t), and `say eq 3` is no comparison. The
+            // routine is one the unit declares or an output listop; any other
+            // lowercase name may be a term a module exports. In EVAL'd snippets
+            // only, as for the tight-quote rule above.
+            if (strictSep_ && wordInfix && (declaredSubNames_.count(lhsName) || lhsName == "say" || lhsName == "print" ||
+                                            lhsName == "put" || lhsName == "note"))
+                return true;
+            if (wordInfix) return false;
             // …and a METAOP over one of them is just as much an infix: `rand Rxx 5`,
             // `@a Zcmp @b`, `$x RRxx 5`. Read as an argument instead, the metaop
             // became a routine name nobody declared. (A word that merely STARTS
@@ -1789,7 +1768,7 @@ bool Parser::startsListopArg(const Token& t, const std::string& lhsName) const {
                 while (i < t.text.size() && (t.text[i] == 'R' || t.text[i] == 'Z' || t.text[i] == 'X')) i++;
                 // (…unless this unit declares a TYPE by that name: `my class Req`
                 // makes `say Req.new` a call with the type, as Bailador writes it)
-                if (i > 0 && i < t.text.size() && wordInfix.count(t.text.substr(i)) &&
+                if (i > 0 && i < t.text.size() && isWordInfixName(t.text.substr(i)) &&
                     !declTypeNames_.count(t.text)) return false;
             }
             // a keyword directly followed by `=>` is a bareword PAIR KEY, not the
@@ -2012,7 +1991,7 @@ ExprPtr Parser::termAdverbCall(const std::string& name, int line) {
 
 bool Parser::spacedAdverbAhead(bool allowTight) {
     return isOp(":") && (cur().spaceBefore || allowTight) && !peek().spaceBefore &&
-           (peek().kind == Tok::Ident || peek().kind == Tok::IntLit ||
+           (peek().kind == Tok::Ident || peek().kind == Tok::IntLit || peek().kind == Tok::Var ||   // `:name`, `:3rd`, `:$var`
             (peek().kind == Tok::Op && peek().text == "!" && peek(2).kind == Tok::Ident));
 }
 
@@ -2065,8 +2044,56 @@ bool Parser::attachSpacedAdverb(ExprPtr& lhs) {
             lhs = std::move(c);
             return true;
         }
+        // The TERMS: nothing an operator made, so nothing for the adverb to
+        // modify (refuseTermAdverb). A colon pair is followed by the next one
+        // (`:a :b`, `f(:a:b)`), a comma list's adverb is its last element's
+        // business, and a declaration takes traits.
+        case NK::Pair: case NK::ListExpr:
+            if (!parenned_.count(lhs.get())) return false;
+            break;
+        case NK::VarExpr:
+            if (static_cast<VarExpr*>(lhs.get())->declare && !parenned_.count(lhs.get())) return false;
+            break;
+        case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::InterpStr: case NK::BoolLit: case NK::AllomorphLit:
+        case NK::ArrayLit: case NK::HashLit: case NK::BlockExpr: case NK::NameTerm: case NK::RegexLit: case NK::SubstLit:
+        case NK::Whatever: case NK::SelfTerm:
+            break;
+        // (a subscript's adverbs are the postfix parser's; a symbolic lookup's are its own)
         default: return false;
     }
+    // (the middle of `?? !!` has an answer of its own: "too loose to use inside")
+    if (exprCtx_.size() == ternaryMiddleDepth_) return false;
+    refuseTermAdverb(lhs.get());
+}
+// An adverb modifies the OPERATOR before it. No operator made this term (a
+// literal of any kind, a variable, a list, a block, a name), so there is
+// nothing to modify: Rakudo's "You can't adverb 42". Asked of the expression,
+// where it was three lists of literal kinds. A name with an adverb GLUED to it
+// is one longer name, which nothing declares; on a type it is a smiley.
+[[noreturn]] void Parser::refuseTermAdverb(const Expr* lhs) {
+    const Token& prev = toks_[pos_ > 0 ? pos_ - 1 : 0];
+    std::string what = prev.text;
+    if (prev.kind == Tok::StrLit) what = "\"" + what + "\"";
+    const bool plainName = !cur().spaceBefore && prev.kind == Tok::Ident && peek().kind == Tok::Ident &&
+                           lhs->kind == NK::NameTerm && !parenned_.count(lhs);
+    const bool typeName = plainName && (typeLikeName(prev.text) || prev.text == "Nil") && !sigilless_.count(prev.text);
+    if (plainName && !typeName)
+        throw ParseError("No such symbol '" + prev.text + ":" + peek().text + "'", cur().line,
+                         "X::NoSuchSymbol", {{"symbol", prev.text + ":" + peek().text}});
+    const std::string msg = typeName ? "Invalid type smiley '" + peek().text + "' used in type name" : "You can't adverb " + what;
+    const char* cls = typeName ? "X::InvalidTypeSmiley" : "X::Syntax::Adverb";
+    // …and two of them are two complaints, which Rakudo reports together
+    const std::string name1 = peek().text;
+    const size_t save = pos_;
+    advance(); if (isOp("!")) advance(); advance();
+    if (isKind(Tok::LParen) && !cur().spaceBefore) { int d = 0; do { if (isKind(Tok::LParen)) d++; else if (isKind(Tok::RParen)) d--; advance(); } while (d > 0 && !isKind(Tok::End)); }
+    const bool second = !cur().spaceBefore && spacedAdverbAhead(true);
+    pos_ = save;
+    if (second)
+        throw ParseError(msg + "\n" + msg, cur().line, "X::Comp::Group",
+                         {{"sorrow", cls}, {"sorrow-msg", msg}, {"sorrow-what", what}, {"sorrow-twice", "1"}});
+    if (typeName) throw ParseError(msg, cur().line, cls, {{"name", name1}});
+    throw ParseError(msg, cur().line, "X::Syntax::Adverb", {{"what", what}});
 }
 
 // `0 || %h<k>:exists` — a subscript adverb written at the end of an operand
@@ -3121,7 +3148,12 @@ ExprPtr Parser::parseExpr(int minbp) {
             advance(); // ??
             const size_t thenAt = pos_;
             ExprPtr then;
-            { ExprCtxScope own{exprCtx_, 'T'}; then = parseExpr(BP_ASSIGN); }   // its own expression
+            {   // its own expression (…whose depth attachSpacedAdverb knows: see there)
+                ExprCtxScope own{exprCtx_, 'T'};
+                const size_t outerMiddle = std::exchange(ternaryMiddleDepth_, exprCtx_.size() + 1);
+                try { then = parseExpr(BP_ASSIGN); } catch (...) { ternaryMiddleDepth_ = outerMiddle; throw; }
+                ternaryMiddleDepth_ = outerMiddle;
+            }
             // `$a ?? $a = 42 !! …` — an assignment is looser than ?? !!: Rakudo
             // refuses it in the middle part rather than guess (`:=` binds fine)
             if (then && then->kind == NK::Assign && !parenned_.count(then.get()) &&
@@ -3264,17 +3296,20 @@ ExprPtr Parser::parseExpr(int minbp) {
             if (!modNext && isKind(Tok::Comma))
                 throw ParseError("Preceding context expects a term, but found infix , instead",
                                  cur().line, "X::Syntax::InfixInTermPosition", {{"infix", ","}});
+            bool wordName = false;
             if (!modNext && !startsTermToken(cur())) {
                 InfixInfo nx = classifyInfix(cur());
                 if (nx.valid && nx.isAssign)
                     throw ParseError("Preceding context expects a term, but found infix "
                                      + nx.op + " instead",
                                      cur().line, "X::Syntax::InfixInTermPosition", {{"infix", nx.op}});
-                // `say 1, 2, and 3` — a loose word infix where a term belongs is a NAME
-                // there, and nothing declares a routine of it (Rakudo; it was `(say 1, 2) and 3`)
-                if (cur().kind == Tok::Ident && (cur().text == "and" || cur().text == "or" || cur().text == "xor" ||
-                    cur().text == "andthen" || cur().text == "orelse" || cur().text == "notandthen") &&
-                    !declaredSubNames_.count(cur().text) && !importsModules_)
+                // `say 1, 2, and 3` — a word infix where a term belongs is a NAME
+                // there. A term or a routine the unit declares by it is that
+                // (wordName, below); nothing else declares one (Rakudo; it was
+                // `(say 1, 2) and 3`)
+                wordName = cur().kind == Tok::Ident && isWordInfixName(cur().text) &&
+                           (declaredSubNames_.count(cur().text) || sigilless_.count(cur().text));
+                if (cur().kind == Tok::Ident && isWordInfixName(cur().text) && !wordName && !importsModules_)
                     throw ParseError("Undeclared routine:\n    " + cur().text + " used at line " + std::to_string(cur().line),
                                      cur().line, "X::Undeclared::Symbols", {});
             }
@@ -3294,7 +3329,7 @@ ExprPtr Parser::parseExpr(int minbp) {
                 lhs = std::move(list);
                 continue;
             }
-            if (!modNext && startsTermToken(cur())) {
+            if (!modNext && (wordName || startsTermToken(cur()))) {
                 list->items.push_back(parseExpr(BP_COMMA + 1));
             }
             lhs = std::move(list);
@@ -4159,10 +4194,6 @@ bool Parser::prefixOpCallAt(size_t i) const {
 // A declaration leaves it alone: Rakudo's declarator has a $*LEFTSIGIL of its own.
 ExprPtr Parser::parsePostfix(ExprPtr base, bool stopAtSpaceDot) {
     const Expr* b0 = base.get();
-    // `42:foo`, `False:so` — an adverb glued to a LITERAL modifies nothing (Rakudo: X::Syntax::Adverb)
-    if (b0 && (b0->kind == NK::IntLit || b0->kind == NK::NumLit || b0->kind == NK::BoolLit) && pos_ > 0 && isOp(":") &&
-        !cur().spaceBefore && peek().kind == Tok::Ident && !peek().spaceBefore)
-        throw ParseError("You can't adverb " + toks_[pos_ - 1].text, cur().line, "X::Syntax::Adverb", {{"what", toks_[pos_ - 1].text}});
     const bool decl = b0 && b0->kind == NK::VarExpr && static_cast<const VarExpr*>(b0)->declare;
     if (b0 && !decl && !leftSigil_ && !parenned_.count(b0)) {   // (`($x)` was an expression of its own)
         if (b0->kind == NK::VarExpr && !static_cast<const VarExpr*>(b0)->name.empty())
@@ -7535,6 +7566,7 @@ ExprPtr Parser::parsePrimary() {
             mc->inv = std::make_unique<NameTerm>("Version");
             mc->method = "new";
             mc->args.push_back(std::make_unique<StrLit>(advance().text));
+            if (spacedAdverbAhead(true)) refuseTermAdverb(mc.get());   // (a literal, however it is built: `v1.2:foo`)
             return mc;
         }
         case Tok::StrInterp: {
@@ -9808,9 +9840,13 @@ ExprPtr Parser::parsePrimary() {
                                   (peek(2).text == "exists" || peek(2).text == "p");
                     // (`OUTER::<&g>:exists` too: the adverb was dropped, and the
                     // lookup's value answered for it)
-                    if ((pseudoPkg == "MY" || pseudoPkg == "LEXICAL" || pseudoPkg == "UNIT" ||
-                         pseudoPkg == "SETTING" || pseudoPkg == "GLOBAL" || pseudoPkg == "OUTER" ||
-                         (pseudoPkg == "OUR" && name == "OUR::")) &&
+                    // Every pseudo-package answers `:exists` (`DYNAMIC::<$*x>:exists`,
+                    // `CALLER::<$x>:exists`): the adverb is the lookup's, whichever
+                    // package it is. `:p` is the lexical ones'.
+                    const bool lexPkg = pseudoPkg == "MY" || pseudoPkg == "LEXICAL" || pseudoPkg == "UNIT" ||
+                                        pseudoPkg == "SETTING" || pseudoPkg == "GLOBAL" || pseudoPkg == "OUTER" ||
+                                        (pseudoPkg == "OUR" && name == "OUR::");
+                    if ((lexPkg || (pseudoPkg != "OUR" && (negAdv ? peek(2).text : peek().text) == "exists")) &&
                         isOp(":") && !cur().spaceBefore &&
                         (negAdv || (peek().kind == Tok::Ident &&
                                     (peek().text == "exists" || peek().text == "p")))) {
@@ -10181,15 +10217,23 @@ ExprPtr Parser::parsePrimary() {
             // For +/-/? the prefix reading is only valid when the operand is
             // tight against the operator (`f -5` => f(-5), but `f - 5` => f() - 5).
             bool listopOk = startsListopArg(cur(), name);
+            // A TYPE is a term, never a listop: what follows its name is an
+            // operator's (`Int ~ "x"`, `Int < 2`), the statement's (a block, a
+            // pointy), an adverb with nothing to modify, or a second term, which
+            // is an error (`Int 5`). Only glued parentheses call it: `Int(5)`.
+            // A routine of the same name is the routine.
+            const bool typeTerm = (isKnownTypeName(name) || declTypeNames_.count(name) || declClassDecls_.count(name) ||
+                                   usedTypeNames_.count(name) || isNativeTypeName(name)) &&
+                                  !declaredSubNames_.count(name) && !capSubNames_.count(name);
+            if (listopOk && typeTerm && !(isKind(Tok::LParen) && !cur().spaceBefore)) listopOk = false;
             // `now` and `time` are TERMS, never listops: `now +300` is now + 300
             if (listopOk && (name == "now" || name == "time") && cur().kind != Tok::LParen) listopOk = false;
             if (listopOk && isKind(Tok::LBrace) && !cur().spaceBefore && (declaredSubNames_.count(name) || capSubNames_.count(name))) listopOk = false;   // `T{"max-rss"}`: a TIGHT brace subscripts the call's answer (rakudo#5144)
-            // …and so, before a block or a pointy, are `rand`, `i`, `Empty` and a TYPE: the
-            // block is the statement's (`if rand { … }`, `for buf8 -> \bt { }`), as in Rakudo
+            // …and so, before a block or a pointy, are `rand`, `i` and `Empty`: the
+            // block is the statement's (`if rand { … }`), as in Rakudo
             if (listopOk && (isKind(Tok::LBrace) || isOp("->") || isOp("<->")) && (name == "rand" || name == "i" ||
                 (name == "Empty" && !declaredSubNames_.count(name)) || (name.size() > 2 && !name.compare(name.size() - 2, 2, "::")) || (stmtCond_ && name.find("::") != std::string::npos && name.rfind("X::", 0) != 0) ||   // a stash, `for A:: -> $p` (#238); `for Pkg::CONST -> $t`, a package's term (refuseGobbledBlocks decides)
-                isKnownTypeName(name) || declTypeNames_.count(name) || declClassDecls_.count(name) || usedTypeNames_.count(name) ||
-                (isNativeTypeName(name) && !declaredSubNames_.count(name)))) listopOk = false;   // `for uint64 -> \T`
+                false)) listopOk = false;
             // callsame/nextsame are nullary redispatchers — they reuse the current
             // args and take none of their own, so `"[" ~ callsame ~ "]"` must not read
             // the trailing `~ "]"` (prefix ~) as an argument. (callwith/nextwith/
@@ -10243,17 +10287,6 @@ ExprPtr Parser::parsePrimary() {
                 }
                 if (open > 0) listopOk = false;
             }
-            // A TYPE name is no listop: `Int ~ "x"` and even `Int ~"x"` are the
-            // infix on the type object (Rakudo), not the coercion `Int(~"x")` —
-            // nor before a SPACED `<`, whatever closes it: `Int < 2, 3 > 2` is two
-            // comparisons, not `Int(<2, 3>) 2` (a tight `Int<…>` never gets here).
-            // Any type the unit declares, an enum's or a subset's too: `E ~ "x"`
-            // coerced "x" to E's first member (issue #216)
-            if (listopOk && cur().kind == Tok::Op &&
-                (cur().text == "~" || cur().text == "+" || cur().text == "-" ||
-                 (cur().text == "<" && cur().spaceBefore)) &&
-                (isKnownTypeName(name) || declTypeNames_.count(name)))
-                listopOk = false;
             // `foo < 1` (space after `<`) is infix less-than, not the word-list `foo(< 1 >)` —
             // UNLESS a matching `>` actually closes a word-list first (`is < foo bar >, exp`).
             // A spaced `<=` / `<==` (a list whose first word starts with `=`, which

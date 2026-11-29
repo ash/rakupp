@@ -344,6 +344,7 @@ private:
 public:
     // Is `n` a word-shaped infix operator whose name a sub may also carry?
     static bool isWordInfixName(const std::string& n);
+    static bool wordInfixIsRoutine(const std::string& n);   // …and the three the setting also has as routines (min, max, minmax)
 private:
     std::set<std::string> userInfixRight_;   // user infixes declared `is assoc<right>`
     std::set<std::string> labelNames_;       // statement labels, which are terms too
@@ -477,6 +478,7 @@ private:
     std::string sigillessTermName(const std::string& nm); // `\\term:<ℵ₀>` → `ℵ₀`
     bool spacedAdverbAhead(bool allowTight = false); // ` :name` next, tight on its own
     bool attachSpacedAdverb(ExprPtr& lhs); // …given to the loosest op of `lhs`
+    [[noreturn]] void refuseTermAdverb(const Expr* lhs);   // …or refused: no operator made `lhs`
     // A SUBSCRIPT adverb that ends an operand of an operator tighter than item
     // assignment belongs to that operator (`0 || %h<k>:exists`, issue #109):
     // where the last one ended (a token index) and the Index it was hung on.
@@ -495,6 +497,7 @@ private:
     // or a term ('T', whose inner expressions start their own).
     char leftSigil_ = 0;
     std::vector<char> exprCtx_;
+    size_t ternaryMiddleDepth_ = 0;   // exprCtx_'s depth inside the middle part of a `?? !!` being parsed (0: none)
     void giveAdverbToOperator(ExprPtr& lhs, std::vector<ExprPtr> named, const std::string& advText);
     void regInfix(const std::string& n, int bp) {
         auto it = userInfix_.find(n);

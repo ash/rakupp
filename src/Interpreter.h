@@ -101,6 +101,8 @@ bool coreEnumValue(const std::string& n, Value& out);
 const Value* coreEnumValueRef(const std::string& n);
 bool isCoreEnumMemberName(const std::string& n);   // …is there one by this name (cheaply)
 bool isKnownTypeName(std::string_view n); // core type-name set (Int, Str, …)
+bool isWordInfixName(std::string_view n);    // `eq`, `x`, `and`, `div`, … (InterpreterCalls.cpp)
+bool wordInfixIsRoutine(std::string_view n); // …and the three the setting has as routines too: min, max, minmax
 bool settingTypeName(std::string_view n);   // …and the ones a user class may take and be its own type (MethodCallEntry.cpp)
 // Which of them some scope has BOUND (a class, a constant, an enum value, a subset, an import of that
 // name): a bit a name, so every thread may ask and arm without a lock. Clear means the name is the
@@ -2855,6 +2857,7 @@ public:
     // the `.=` write-backs, which do not go through the assignment operator and
     // so never met its guard.
     Value assignChecked(struct Expr* target, Value v, const Value* invVal = nullptr);
+    [[noreturn]] void refuseTypeMutate(const Value& type);   // `Int .= new` (InterpreterCalls.cpp)
     void assignListTarget(struct ListExpr* lst, const Value& rhs, bool isBinding = false);
     // A code assertion (`<?{…}>` / `<!{…}>`) only evaluates when the engine is
     // handed a hook; with none it defaults to PASS. Every site that builds its

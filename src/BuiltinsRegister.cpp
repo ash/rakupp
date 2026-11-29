@@ -2972,9 +2972,8 @@ void Interpreter::registerBuiltinsPart2() {
 
     // --- utility functions ---
     B["abs"] = [](Interpreter& I, ValueList& a) -> Value { return rtBAbs(I, a.empty() ? Value::any() : a[0]); };
-    // Comparison operators usable as subs: `cmp($a,$b)`, `$a leg $b`, etc.
-    for (auto op : {"cmp", "leg", "before", "after"})
-        B[op] = [op](Interpreter&, ValueList& a) -> Value { return a.size() >= 2 ? applyArith(op, a[0], a[1]) : Value::any(); };
+    // (No routines named `cmp`, `leg`, `before` or `after`: a word infix is an
+    // operator, `&infix:<cmp>`, and `cmp(1, 2)` is an undeclared routine.)
     // List routines that delegate to the method of the same name. An ADVERB the
     // routine understands is forwarded as a method argument rather than swept into
     // the list — `unique @a, as => {.abs}` was uniquing the adverb along with the

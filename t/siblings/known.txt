@@ -2,19 +2,9 @@
 # The gate passes these and fails on any other divergence. A probe that starts
 # to agree must come off this list (run.raku --prune). The list only shrinks,
 # except in the commit that adds the probes (run.raku --accept FAMILY).
-adverb-and-infix/adv-array
 adverb-and-infix/adv-block
-adverb-and-infix/adv-colonvar
 adverb-and-infix/adv-complex
-adverb-and-infix/adv-dq
 adverb-and-infix/adv-inf
-adverb-and-infix/adv-neg
-adverb-and-infix/adv-nil
-adverb-and-infix/adv-space
-adverb-and-infix/adv-sq
-adverb-and-infix/adv-type
-adverb-and-infix/adv-version
-adverb-and-infix/adv-wordlist
 adverb-and-infix/range-div0-lazy
 adverb-and-infix/range-inf-div0
 adverb-and-infix/rev-div
@@ -32,12 +22,6 @@ adverb-and-infix/sym5
 adverb-and-infix/sym6
 adverb-and-infix/sym8
 adverb-and-infix/sym9
-adverb-and-infix/type-adv
-adverb-and-infix/v-adv
-adverb-and-infix/wi-after
-adverb-and-infix/wi-cmp
-adverb-and-infix/wi-declared
-adverb-and-infix/wi-leg
 adverb-and-infix/wi-symbolic
 adverb-and-infix/wi-symbolic2
 adverb-and-infix/wi-symbolic3
@@ -135,7 +119,6 @@ exe-nested/whatever-forms
 for-map-streams/fm-produce
 for-map-streams/fm-unique
 for-map-streams/fm-zip
-found-on-the-way/x-comma-cmp
 found-on-the-way/x-comma-eq
 found-on-the-way/x-decode-cp1252
 found-on-the-way/x-encode-empty
@@ -151,7 +134,6 @@ found-on-the-way/x-start-next
 found-on-the-way/x-subst-comma
 found-on-the-way/x-token-comma
 found-on-the-way/x-try-return
-found-on-the-way/x-version-adverb
 handle-reads/s-bom-getc-tell
 handle-reads/s-bom-tell
 handle-reads/s-lines-first-then-get
@@ -562,3 +544,25 @@ map-runs-as-it-is-read/for-map-sub
 map-runs-as-it-is-read/for-map-unique
 map-runs-as-it-is-read/statement-for-grep
 map-runs-as-it-is-read/zip-with-shorter
+adverb-on-a-term/a-block
+adverb-on-a-term/a-complex
+adverb-on-a-term/a-postfix
+adverb-on-a-term/a-sigilless
+adverb-on-a-term/a-term-constant
+type-name-is-a-term/a-block
+type-name-is-a-term/a-colon-and-args
+type-name-is-a-term/a-glued-adverb
+type-name-is-a-term/a-glued-bracket
+type-name-is-a-term/a-glued-minus
+type-name-is-a-term/a-glued-word-list
+type-name-is-a-term/a-method
+type-name-is-a-term/a-pair
+type-name-is-a-term/a-plus
+type-name-is-a-term/a-pointy-block
+type-name-is-a-term/a-prefix-bang
+type-name-is-a-term/a-regex
+type-name-is-a-term/a-smiley
+type-name-is-a-term/a-spaced-less-than
+type-name-is-a-term/a-spaced-method
+type-name-is-a-term/a-word-infix
+type-name-is-a-term/glued-parens

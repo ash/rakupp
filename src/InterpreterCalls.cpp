@@ -6824,6 +6824,29 @@ bool Interpreter::takeParkedSubscript(const Expr* e, Value& out) {
     return false;
 }
 
+// The word-shaped infixes — the ones spelled as a bare identifier, which is also
+// a spelling a sub can have. THE list: the parser asks it wherever it has to
+// tell an infix from a name (Parser::isWordInfixName), and so does the runtime,
+// which in a --slim binary has no Parser. Where a TERM belongs such a word is
+// a name, and what it names decides; the setting has routines for three.
+bool isWordInfixName(std::string_view n) {
+    static const std::set<std::string, std::less<>> kWordInfix = {
+        "eq", "ne", "lt", "gt", "le", "ge", "cmp", "leg", "eqv", "before", "after",
+        "unicmp", "coll", "x", "xx", "and", "or", "xor", "andthen", "orelse", "notandthen",
+        "div", "mod", "gcd", "lcm", "but", "does", "min", "max", "minmax",
+    };
+    return kWordInfix.count(n) > 0;
+}
+bool wordInfixIsRoutine(std::string_view n) { return n == "min" || n == "max" || n == "minmax"; }
+
+// `C .= new`, `Int .= succ`: `.=` stores into its invocant, and a type object is
+// no container (Rakudo's X::Assignment::RO). It used to read as the call
+// `C(.= new)`, which died for a reason of its own.
+void Interpreter::refuseTypeMutate(const Value& type) {
+    throwTypedV("X::Assignment::RO", {{"value", type}},
+                "Cannot modify an immutable '" + type.typeName() + "' type object");
+}
+
 // The coercion-type CALL of a type name — `Int(x)`, `Str()`, `Hash(a, b)`,
 // `Int(Any)` — once the name is known to be no routine. True with `out` set
 // when it answers; evalCall runs it, and compiled code reaches it through

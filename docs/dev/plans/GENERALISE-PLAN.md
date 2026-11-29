@@ -10,10 +10,11 @@ shortcuts each carry a hand-written guard.*
 (the shortcut guards, method side and operator side), except the compiled
 tiers' twins, and phase 2 (user code is asked first, the path
 methods included), and phase 3 (a setting type's name that the program binds is read from the
-scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first three rows (itemization, the Proxy, the lazy
-source) are built, with the classes they turned up (holes, stored Nils, a
-pointy block's variable, a modifier loop written as a `map`); three rows and
-the opt-out list are left. Phases 5–6 not started. Two decisions are open; see the last section.**
+scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first four rows (itemization, the Proxy, the lazy
+source, a term or an operator) are built, with the classes they turned up
+(holes, stored Nils, a pointy block's variable, a modifier loop written as a
+`map`, a type's name read as a routine); two rows and the opt-out list are
+left. Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -926,6 +927,91 @@ A long list is faster because nothing copies it first; a three-element one
 pays for the Seq's state (two allocations a call). The first cut cost +33%
 on the short lists: it dispatched the method twice and kept a second state
 for the source.
+
+### Phase 4, a term or an operator — built 2026-11-29
+
+The fourth row: "the token is an infix; the term is a literal", which stood
+in the parser as six words and a list of literal kinds (`06212d97`). Three
+questions were being answered by lists, and each has one answer now.
+
+**Is this word an infix?** Six copies of the list of word-shaped infixes
+(`eq`, `x`, `and`, `div`, …), no two the same: two in the parser, the six
+loose ones written out twice more, one in the runtime's "did you mean", and
+the four registered as routines. One table is left, in the runtime
+(`isWordInfixName`, InterpreterCalls.cpp; a --slim binary has no parser),
+and the parser asks it. Where a TERM belongs such a word is a name:
+
+- **After a comma** any of them that the unit declares, as a routine or a
+  sigilless term, is that (`my \and = 5; my @a = 1, and`); any other is an
+  undeclared routine. It was the six loose ones, and a declared term by
+  one of their names was refused too.
+- **After a routine's name** (`say eq 3`, `f and 3`) it is the routine's
+  argument, so an undeclared routine, for every word and for a routine the
+  unit declares as for the four output listops. In EVAL'd snippets only, as
+  the rule it replaces: in a file a lowercase name may be a term a module
+  exports, which the parser cannot see.
+- **`cmp`, `leg`, `before` and `after` are no routines.** `cmp(1, 2)` ran;
+  Rakudo has `&infix:<cmp>` and no `&cmp`.
+
+**Did an operator make this term?** An adverb modifies the operator before
+it. After a term no operator made there is nothing to modify, and Rakudo
+says "You can't adverb 42". Three lists of literal kinds asked (Int, Num and
+Bool glued; Int, Num and Str before a closing paren; nothing anywhere
+else), and `"a":foo`, `<a b> :foo`, `$x :foo`, `(1, 2):foo` and `[1]:foo`
+were a different error or none. The expression parser asks now, once
+(`attachSpacedAdverb`): an adverb it can give to no operator, after any
+term node, is refused (`refuseTermAdverb`). `:$var` is an adverb like
+`:name`; a version literal is a term though it is built as a call; two
+adverbs are two complaints (X::Comp::Group); a colon pair is followed by
+the next one, as before.
+
+**Is this name a term or a routine?** A type is a term, and what follows a
+term is never its first argument. `Int 5`, `Int $x`, `Int [1]`, `Int *` and
+`Int :foo` were read as the coercion `Int(…)` and ran; two rules each
+vetoed that for one follower (a block or a pointy; `~`, `+`, `-`, a spaced
+`<`). One rule is left: a known type's name is not a listop, whatever
+follows, unless the unit declares a routine by that name. Only glued
+parentheses call it.
+
+**Found on the way.**
+
+- `C .= new` on a type object ran, and Roast's test of it passed only
+  because the statement was misread as `C(.= new)`, which died. It is
+  X::Assignment::RO now.
+- `DYNAMIC::<$*x>:exists` (and CALLER, CORE) left its adverb for the
+  enclosing call: `ok DYNAMIC::<$*x>:exists, "…"` passed a named argument
+  to `ok`. A list of pseudo-package names decided which lookups took the
+  adverb; every one does now, through the package's own EXISTS-KEY.
+- The regex word boundary `>>` does not match before `»` (`"M»" ~~ / M >> /`
+  is False). Not fixed; the generators avoid it.
+
+Families: `word-infix-in-term-position` (24 positions, each over 34 words):
+8 agreed, 24 do. `adverb-on-a-term` (40 terms, eight ways of writing
+the adverb): 5 agreed, 35 do. `type-name-is-a-term` (33 followers,
+ten names): 3 agreed, 16 do.
+The seventeen that still differ there all refuse what Rakudo refuses, or
+are one of the other matters below; none accepts what Rakudo refuses for a
+core type or a class.
+In the older families 18 listed probes now agree, 16 of them in
+`adverb-and-infix`; `known.txt` is at 568 lines (22 added, 18 gone).
+
+Still listed, and why:
+
+- **A different refusal.** Where both refuse but name it differently:
+  `2i:foo` and `$x++ :foo` (Rakudo gives the adverb to the postfix, which
+  has no such candidate), `pi:foo` and a sigilless `t:foo` (Rakudo reads
+  one longer name, X::NoSuchSymbol; here it is an undeclared routine), a
+  block followed by an adverb, and a type followed by a block, a prefix, a
+  regex or `*` (Rakudo's X::Comp::AdHoc "unexpected block", ours
+  X::Syntax::Confused).
+- **`int` is not a term here**: `int ~ "x"` is an undeclared routine.
+- **`T[1]`, `T<a b>` and `T: 5`** after a type are parameterization, a
+  subscript and a label; the family found them and they are other matters.
+- **A subset in arithmetic** (`S + 1`) is quiet here; Rakudo warns that the
+  type object is used as a number.
+- **In a file** `say eq 3` is still `say() eq 3` (see above).
+- **`PROCESS::<$OUT>:exists`** is False (the PROCESS stash does not list
+  it), and **`MY::<$x>:exists`** sees an outer scope's variable.
 
 ## Phase 5 — tiers agree, or refuse
 
