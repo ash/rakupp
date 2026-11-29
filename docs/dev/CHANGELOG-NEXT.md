@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c.*
 
 ---
 
@@ -104,6 +104,27 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A Seq reads its source as it is read** (fb6cb38c): `for
+  $src.map({…}).unique {…}` ran the source to its end before the first
+  iteration; it runs the source and then the body for each element now, as
+  `.map` and `.grep` already did. The same for `.squish`, `.repeated`,
+  `.toggle`, `.produce`, `.head(*-N)`, `.slice`, `Z`, `X`, grep's `:k`, `:kv`
+  and `:p`, a `map` that takes two elements a call, `flatmap`, and the routine
+  forms (`unique(@x)`, `head(2, @x)`, `first`, `zip`, `cross`), whatever
+  produces the source: a map over an Array, a gather, a handle's lines, an
+  endless Range. A loop over such a view no longer holds the list: 318 MiB
+  became 11 MiB for three million elements. `(1..*).toggle(* <= 20_000)` had
+  10,000 elements.
+  t/regression/seq-views-read-as-they-go.raku.
+- **Reading a gather whole reads all of it** (fb6cb38c): `.Set`, `.Bag`,
+  `∈`, a hyper operator, a slurpy parameter, `.Str` and interpolation stopped
+  at 1,000,000 elements and answered as if that were the list. A lazy `grep`
+  or `first` over an endless source gave up after a million tries. `.Slip` of
+  a running gather still reads at most a million (a Slip is spliced whole,
+  and a gather may never end).
+- **`[1..1_000_010]` is a million elements**, not one Range, and `[1^..5]`
+  is four (fb6cb38c). `.pick(*)` of a long list no longer takes time
+  quadratic in its length.
 - **An undeclared routine is refused wherever the call stands** (2b37fac0):
   `if 0 { nope() }`, `sub f { nope() }` and a method that calls `nope()` ran
   and said nothing, and `say 1; sub f { }; nope()` printed 1 before dying:
