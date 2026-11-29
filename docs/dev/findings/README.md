@@ -228,6 +228,16 @@ logs and the reviews. This page is the complete list.
   hand-written guards and no shared predicate: 22 divergences. Five structural
   causes; the plan is [`plans/GENERALISE-PLAN.md`](../plans/GENERALISE-PLAN.md).
   Data in [`local-fixes-2026-11-27/`](local-fixes-2026-11-27/).
+- **[rule-ledger-pilot-2026-11-29/](rule-ledger-pilot-2026-11-29/README.md)**
+  *(2026-11-29, 5.11.0-78, Rakudo 2026.11)* — can the rules of Raku this engine
+  holds be written down? A pilot on the cheapest source, the header comments of
+  the regression tests and sibling families: 1,782 headers gave 4,022 language
+  rules, one sentence each, 3,527 of them in a test file Rakudo passes as
+  written. Rakudo does not pass 178 of the 1,719 regression files; 105 of those
+  drive rakupp itself and 73 are a list to triage. The sentences were extracted
+  by a model and are not reviewed; a rule points at a whole test file, not a
+  probe of its own. Published as
+  [raku.online/spec/cases](https://raku.online/spec/cases/).
 
 ## Release-gate post-mortems
 
@@ -403,4 +413,5 @@ logs and the reviews. This page is the complete list.
 Raw output for the logs above, kept so a claim can be re-checked rather than
 taken on trust: [`corpus-diff/`](corpus-diff/), [`course-diff/`](course-diff/),
 [`ecosweep/`](ecosweep/), [`fresh100/`](fresh100/),
-[`local-fixes-2026-11-27/`](local-fixes-2026-11-27/), [`pwc/`](pwc/).
+[`local-fixes-2026-11-27/`](local-fixes-2026-11-27/), [`pwc/`](pwc/),
+[`rule-ledger-pilot-2026-11-29/`](rule-ledger-pilot-2026-11-29/).

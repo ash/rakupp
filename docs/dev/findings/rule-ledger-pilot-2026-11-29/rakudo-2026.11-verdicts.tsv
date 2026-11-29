@@ -1,0 +1,1720 @@
+test	verdict	exit	cause	scopes	first-stderr-line
+6e-gating	red	0	drives-rakupp	divergence,language	FAILED: the snip sub is absent under 6.d: got "===SORRY!=== Error while compiling -e\nUndeclared routine:\n   
+6e-pm-extension	red	1	drives-rakupp	language	Failed to remove the directory '$TMPDIR/pmext-2895': Failed to rmdir:
+absolute-is-idempotent	green	0		language	
+adverb-goes-to-tight-operator	green	0		language	
+adverb-on-literal-and-word-infix-after-comma	green	0		language	
+alias-forms-run-actions-once	green	0		language	
+allomorph-encode	green	0		language	
+allomorph-numeric-sheds-the-str	green	0		divergence,language	
+allomorph-str-methods	green	0		language	
+amp-brace-term-is-the-block	green	0		language	
+andthen-topic-typed-variable	green	0		language	
+angle-list-dollar-caret	green	0		language	
+angle-subscript-glued-infix	green	0		language	
+angle-subscript-hash-comment	green	0		language	
+angle-words-nest-by-character	green	0		language	
+angle-words-starting-with-equals	green	0		language	
+anon-class-statement-takes-infix-and-modifier	green	0		language	
+anon-param-and-whatevercode-bind	green	0		language	
+anon-rule-interpolated-keeps-kind	green	0		language	
+anon-rule-value-keeps-sigspace	green	0		language	
+anon-sigil-in-named-alias	green	0		language	
+anonymous-my-and-ternary-on-declaration-lane	green	0		engine	
+anton-batch-2026-09-12	green	0		language	
+anton-batch-round2	green	0		language	
+any-flatmap-and-match-flat	green	0		language	
+any-identity	green	0		language	
+any-narrower-than-mu	green	0		language	
+aot-excerpt-not-from-cwd	green	0		engine	
+append-shapes-linear	green	0		engine	
+approx-equal-tolerance	green	0		language	
+argfiles	green	0		language	
+arity-lax-callers	red	1	dies-at-run-time	language	Too many positionals passed; expected 1 argument but got 3
+arity-with-named-arg-at-run-time	green	0		language	
+array-array-copies	green	0		language	
+array-coercion-decont	green	0		language	
+array-composer-contextualized-array	green	0		language	
+array-composer-contextualized-hash	green	0		language	
+array-composer-one-arg-range	green	0		engine,language	
+array-composer-spreads-returned-hash	green	0		language	
+array-elements-are-items-to-list-methods	green	0		language	
+array-ends-are-containers	green	0		language	
+array-from-endless-range-is-lazy	green	0		engine,language	
+array-head-keeps-element-containers	green	0		divergence,language	
+array-is-list-container	green	0		language	
+array-list-decontainerizes	green	0		language	
+array-mutators-no-snapshot	green	0		engine	
+array-op-args-getc-get-and-friends	green	0		language	
+array-type-meta	green	0		language	
+array-views-typed	green	0		language	
+array-views-write-through	green	0		language	
+assign-lane-cell-bound-names	green	0		engine	
+assign-pos-key-itemize	green	0		language	
+assoc-index-on-scalar-dies	green	0		language	
+assuming-residual-default	green	0		language	
+ast-cache-publication	green	0		engine	
+async-listen-close-keeps-pending	green	0		language	
+async-socket-eof-forgets-fd	green	0		engine	
+async-socket-supply-and-decoder	green	0		language	
+async-socket-taps	green	0		language	
+async-socket-udp	green	0		language	
+async-socket-unix-path	green	0		language	
+async-socket-write-queued	green	0		language	
+at-param-binding-nonpositional	green	0		language	
+at-param-where-sees-seq-as-list	green	0		language	
+atomic-callables-and-unicode-minus	green	0		divergence,language	
+atomic-forms	green	0		divergence,language	
+attr-container-type	green	0		language	
+attr-default-block-placeholder	green	0		language	
+attr-layout-store-order	red	1	drives-rakupp	engine,language	Failed to remove the directory '$TMPDIR/attr-layout-2906': Failed to 
+attr-read-site	green	0		engine,language	
+attr-smiley-typecheck	red	1	compile-refused	language	===SORRY!===
+attr-table-empty	green	0		engine	
+attribute-array-assign-native	green	0		engine	
+attribute-init-drops-readonly	green	0		language	
+attribute-shadowed-by-other-sigil	green	0		language	
+attribute-store-type-checks	green	0		language	
+attribute-trait-argument-shapes	green	0		language	
+attribute-user-traits	green	0		language	
+audited-language-gaps-1	green	0		language	
+audited-language-gaps-2	green	0		language	
+audited-language-gaps-3	green	0		language	
+audited-language-gaps-4	green	0		language	
+augment-composes-role	green	0		language	
+backtrace-caught	green	0		language	
+backtrace-new	red	0	drives-rakupp	language	FAILED:
+backtrace-uncaught	timeout	142	timeout	language	
+backtrace-warn-fail-await	red	0	drives-rakupp	language	Use of uninitialized value $al of type Any in numeric context
+bare-sigil-anon-in-block	green	0		language	
+bare-sigil-anonymous-declaration	green	0		language	
+bare-type-is-an-anonymous-slot	green	0		language	
+bare-whatever-before-a-closing-bracket	green	0		language	
+base-exact-and-exp-base	green	0		language	
+base-indent-count-is-capped	green	0		language	
+base-repeating-integral-and-long-cycles	green	0		divergence,engine,language	
+base64-sextet	green	0		language	
+batch1-silent-wrong-answers	green	0		language	
+batch11-parse-cluster	green	0		engine,language	
+batch11b-typed-blobs	green	0		language	
+batch2-twin-consolidation	red	0	drives-rakupp	divergence,engine,language	FAILED:
+battery-proto-new-x-stash-write-position	green	0		language	
+battery-regressions-v5	green	0		language	
+before-assertion-group	green	0		language	
+begin-time-failure-wrapped	green	0		language	
+bigint-gcd-lehmer	green	0		engine	
+bigint-karatsuba-and-shifts	green	0		engine	
+bigint-multiply-kernel	green	0		engine	
+binary-handle-refuses-text-reads	green	0		language	
+bind-pos-variable-cell	green	0		language	
+bind-to-hash-slot	green	0		language	
+bind-type-object-immutable	green	0		language	
+binding-a-list-target-is-a-signature	green	0		language	
+binding-failure-priors-and-hint	green	0		language	
+binding-is-a-list-operation	green	0		language	
+binding-slots-ops-create-invocant	green	0		engine,language	
+bitwise-huge-ints	green	0		engine,language	
+blob-element-op-assign-refused	green	0		divergence,language	
+blob-iteration-and-mutate-lvalue	green	0		language	
+blob-new-of-lazy-seq	green	0		language	
+blob-not-str-and-position-edges	green	0		language	
+blob-numeric-and-zip-metaop	green	0		language	
+blob-param-costs-nothing	green	0		engine,language	
+block-constant-not-over-core-term	green	0		language	
+block-import-last-wins	green	0		language	
+block-pad-scopes	green	0		language	
+block-use-module-sees-its-deps	green	0		language	
+bool-binds-a-native-int	green	0		language	
+bool-of-type-object-inside-role-method	green	0		language	
+bound-array-param-stays-a-list	green	0		language	
+bound-attribute-truthiness	green	0		language	
+bound-element-compound-assign	green	0		language	
+bound-element-reads-through-proxy	green	0		language	
+bound-element-store	green	0		language	
+bound-scalar-array-identity	green	0		language	
+bound-slice-is-a-list	green	0		divergence,language	
+bounded-quantifier-zero-width-item	green	0		divergence,language	
+brace-subscript-after-routine-call	green	0		language	
+bson-simple-and-hash-agnostic	green	0		language	
+bson-simple-codec	red	1	compile-refused	language	===SORRY!=== Error while compiling t/regression/bson-simple-codec.raku
+buf-element-step	green	0		language	
+buf-param-refuses-blob	green	0		language	
+buf-signed-element-type	green	0		language	
+buf-write-in-place	green	0		engine,language	
+buffer-concat-keeps-type	green	0		language	
+build-attributive-param-unpassed	green	0		language	
+build-binds-required-defined-attr	green	0		language	
+build-initializes-required-attr-undefined	green	0		divergence,language	
+build-tweak-walk-the-mro	green	0		language	
+buildall-role-hook-belongs-to-composer	green	0		language	
+builtin-char-class-rules	green	0		language	
+builtin-class-vs-grammar-token	green	0		language	
+builtin-exception-stringifies	green	0		language	
+builtin-object-identity-which	green	0		language	
+builtin-operator-called-by-name	green	0		language	
+builtin-takes-junction-whole	green	0		language	
+builtin-type-find-method-answers-no	green	0		language	
+c-style-ternary-refused	green	0		language	
+callable-as-infix	green	0		language	
+callable-context-callme-raw	green	0		language	
+callable-for-phaser-sees-state	green	0		language	
+callables-method-rw-capture-required	green	0		language	
+callers-call-form	green	0		language	
+calls-rakudo-refuses	green	0		language	
+callsame-reaches-builtin-operator	green	0		language	
+can-on-a-mixin-over-a-builtin	green	0		language	
+can-on-builtin-dateish	green	0		language	
+can-on-builtin-types	green	0		language	
+cannot-map-message-suggestion	green	0		language	
+capture-candidate-is-least-specific	green	0		language	
+capture-no-flatten	green	0		language	
+capture-scoping	green	0		language	
+capture-var-reads-scoped-match	green	0		language	
+carray-index-once	green	0		language	
+carray-type-identity	green	0		language	
+case-subs-dispatch-as-methods	green	0		language	
+cat-assign-in-place	green	0		engine,language	
+cat-assign-shapes	green	0		engine	
+cat-assign-user-infix	timeout	142	timeout	language	
+cat-user-candidate-object-operand	green	0		language	
+catch-before-leave	green	0		divergence,language	
+catch-by-hand	green	0		engine,language	
+catch-in-method	green	0		language	
+categorical-method-name	green	0		language	
+cbor-and-nqp-buffer-ops	red	1	dies-at-run-time	engine,language	This representation (P6opaque) does not support positional access (for type Scalar)
+cell-rebind-and-alias-identity	green	0		language	
+chained-angle-quoted-key	green	0		language	
+channel-pipe-clone-issues-144-148	green	0		language	
+char-positions-trans-continue	green	0		engine,language	
+chars-in-while-condition-linear	green	0		engine	
+check-mode-undeclared-routine	red	1	drives-rakupp	engine,language	--json: exit 0
+check-only-unexported-module-variable	green	0		language	
+child-output-live	red	1	drives-rakupp	language	Invocant of method 'slurp' must be an object instance of type
+chrs-refuses-non-codepoints	green	0		language	
+class-begin-and-run-sink	green	0		language	
+class-invocant-typed-by-class	green	0		language	
+class-range-spaces-set-identity-alias	green	0		language	
+class-traits-and-module-gates	red	0	drives-rakupp	engine,language	FAILED:
+class-type-named-parameter	green	0		language	
+clone-semantics	green	0		language	
+closed-tap-calls-no-done	green	0		language	
+closed-write-handle-registry	green	0		engine,language	
+cmp-ok-smartmatch-matcher	green	0		language	
+code-accepts-and-regex-callable	green	0		language	
+code-objects-have-a-list-view	green	0		language	
+codegen-captured-container-and-autoviv	green	0		engine,language	
+codegen-drops-param-constraints	red	1	drives-rakupp	engine	FAIL:
+codegen-signature-param-names	red	1	drives-rakupp	engine	FAIL:
+codegen-sub-placeholders	red	1	drives-rakupp	engine,language	FAIL:
+coerce-boxed-builtin-subclass	green	0		language	
+coercing-return-type	green	0		language	
+coercion-type-converts-on-assignment	green	0		language	
+coercion-typed-container	green	0		language	
+coercion-typed-element-stores	green	0		language	
+colon-arg-anon-class-has	green	0		language	
+colon-call-int-arg-then-less-than	green	0		language	
+colon-listop-paren-arg	green	0		language	
+colonpair-digits-regex-key	green	0		language	
+colonpair-key-may-be-unicode	green	0		language	
+colonpair-value-takes-statement-modifiers	green	0		language	
+combinations-rat-range-sizes	green	0		language	
+comma-assign-metaop	green	0		language	
+comma-before-assign-is-an-error	green	0		language	
+compile-adhoc-does-x-comp	green	0		language	
+compiled-program-name	green	0		engine	
+complex-words-order-and-allomorph-new	green	0		language	
+compose-cross-placeholder	green	0		language	
+compound-assign-typecheck	green	0		language	
+concurrent-match-scoping	green	0		engine,language	
+concurrent-output	green	0		engine,language	
+conformance-io-path	green	0		language	
+conformance-list-adverbs	green	0		language	
+conformance-missing-routines	green	0		divergence,language	
+conformance-phase1-repr	green	0		language	
+conformance-phase2-introspection	green	0		language	
+conformance-phase3-containers	green	0		language	
+constant-type-alias-in-signature	green	0		language	
+container-class-survives-its-initialiser	green	0		language	
+container-lists-and-pair-cells	green	0		language	
+container-raku-of-tagged-values	green	0		language	
+container-store-initialize	green	0		language	
+contextualizer-modifiers-and-dir	red	1	compile-refused	language	===SORRY!=== Error while compiling:
+contextualizer-postfix-binding	green	0		language	
+control-handled-leaves-block-lax-package-var-str-warns	green	0		language	
+control-vs-catch-phaser	green	0		language	
+control-warn-and-datetime-attrs	green	0		language	
+cool-methods-not-on-plain-class	green	0		language	
+cool-round-and-numeric-failures	green	0		language	
+copy-array-param-refuses-scalar	green	0		language	
+copy-move-refuse-a-directory	red	0	assertions-fail	language	FAILED:
+core-class-extended-in-place	green	0		language	
+core-qualified-parameter-type	green	0		language	
+core-trait-candidates-test-assertion	green	0		language	
+core-type-roles-and-iterator-defaults	green	0		language	
+core-type-shortcuts	green	0		engine	
+corner-quote-not-a-declaration	green	0		language	
+corpus-batch-1	green	0		engine,language	
+corpus-batch-2	green	0		language	
+crlf-is-one-grapheme-on-every-backend	green	0		engine,language	
+cro-core-cluster	green	0		language	
+cro-family-cluster	green	0		language	
+cro-install-engine-fixes	green	0		language	
+cro-live-cluster	green	0		language	
+cro-live-server	red	134	drives-rakupp	engine	WARNING: rakudo is loading libcrypto in an unsafe way
+currying-and-signature-render	red	0	assertions-fail	language	FAILED: default-thunk: got :($x = -1) want :($x = Code.new)
+custom-iterator-protocol	green	0		language	
+custom-real-bridges	green	0		language	
+dash-path-is-standard-stream	green	0		language	
+data-dump-cluster	green	0		language	
+data-generators-cluster	green	0		language	
+data-native-csv	red	1	drives-rakupp	engine	WARNING: unhandled Failure detected in DESTROY. If you meant to ignore it, you can mark it as handled by calli
+data-native-digest	red	1	drives-rakupp	engine	WARNING: unhandled Failure detected in DESTROY. If you meant to ignore it, you can mark it as handled by calli
+data-native-digest-reference	red	1	drives-rakupp	engine	Earlier failure:
+data-native-json	red	1	drives-rakupp	engine	Earlier failure:
+data-native-precedence	red	1	drives-rakupp	engine	Type check failed in binding to parameter '$d'; expected IO::Path but got Any (Any)
+data-native-random	red	1	drives-rakupp	engine	Earlier failure:
+data-native-random-reference	red	1	drives-rakupp	engine	Earlier failure:
+data-native-use-in-routine	red	1	compile-refused	engine	===SORRY!=== Error while compiling t/regression/data-native-use-in-routine.raku
+data-native-zlib	red	1	drives-rakupp	engine	WARNING: unhandled Failure detected in DESTROY. If you meant to ignore it, you can mark it as handled by calli
+data-native-zlib-reference	red	1	drives-rakupp	engine	Earlier failure:
+date-compares-by-daycount	green	0		language	
+date-formatter-everywhere	green	0		language	
+date-new-instant-dateish	green	0		language	
+date-new-ymd-strings	green	0		language	
+datetime-components-and-exactness	green	0		language	
+datetime-number-is-instant	green	0		language	
+datetime-timer-clock	green	0		language	
+dbdish-native-and-list-defects	green	0		language	
+dd-failure-not-sunk-and-exception-raku	green	0		language	
+decl-call-lane	green	0		engine	
+decl-type-compiled	green	0		engine,language	
+declaration-list-routine-items	green	0		language	
+declarations-rakudo-refuses	green	0		language	
+declarator-doc-after-body	green	0		language	
+declarator-doc-attachment	red	1	assertions-fail	language	GOT [Nil] WANT [across code]
+decoded-text-is-nfc	green	0		language	
+default-constructor-positional	green	0		language	
+default-object-renderer	green	0		language	
+definiteness-types-and-runtime-classes	green	0		language	
+dependency-specification-names-its-type	green	0		language	
+deref-subscript-lvalue	green	0		language	
+die-exception-composed-role-first	green	0		language	
+digest-bigint-and-native-cluster	green	0		language	
+digest-native-widths-cluster	green	0		language	
+dir-test-without-path	green	0		language	
+directory-slurp-and-lines	green	0		language	
+dispatch-cache-builtin-answers	green	0		engine,language	
+dispatch-cache-where	green	0		engine	
+dist-suite-quartet	green	0		language	
+distro-macos	green	0		language	
+divergence-result-types	green	0		language	
+divide-by-zero-failure	green	0		divergence,language	
+divmod-zero-6e	red	1	compile-refused	divergence,language	===SORRY!===
+do-quietly-in-place	green	0		engine,language	
+do-statement-modifier-then-outer-modifier	green	0		language	
+do-while-is-obsolete	green	0		language	
+doc-links	green	0		engine	
+doc-missing-methods	red	0	drives-rakupp	divergence,language	FAILED: Format.directives names each conversion: got (d x *) want (d x s)
+doc-renders-without-running	green	0		language	
+dot-assign-itemizes-into-scalar	green	0		language	
+dot-attr-through-read-only-accessor	green	0		language	
+dot-equals-new-attr-default	green	0		language	
+dot-method-call-and-formatter	green	0		language	
+dot-twigil-needs-a-name	green	0		language	
+dsl-shared-engine-fixes	green	0		language	
+duration-slip-fail-destructure	red	0	drives-rakupp	engine,language	
+dynamic-falls-back-to-global	green	0		language	
+dynamic-handle-rebind	green	0		language	
+dynamic-method-lvalue	green	0		language	
+dynamic-subrule-second-parse	green	0		engine	
+dynamic-var-caller-chain	red	1	assertions-fail	language	
+dynamic-var-memo	green	0		engine,language	
+dynamic-var-not-found	green	0		divergence,language	
+eager-from-loop-runs-to-last	green	0		language	
+eco-blockers-2026-09-14	green	0		language	
+ecosweep-1000-batch	red	1	drives-rakupp	language	PLAIN-ERR-14
+ecosweep-2026-09	green	0		language	
+ecosweep-900-batch	green	0		language	
+ecosweep-batch-five	green	0		language	
+ecosweep-batch-three	green	0		engine,language	
+ecosweep-condition-binders-and-hyper	green	0		engine,language	
+element-alias-nil-resets	green	0		language	
+element-bind-compact-proxy	green	0		engine	
+element-binds-the-container	green	0		language	
+element-target-survives-array-growth	green	0		engine	
+embedded-comment-guillemets	green	0		language	
+embedded-comment-repeated-brackets	green	0		language	
+emit-waits-for-busy-supply-on-another-thread	green	0		language	
+empty-before-pointy-block	green	0		language	
+empty-block-is-nil	green	0		language	
+empty-global-match-is-a-list	green	0		language	
+empty-import-list-imports-nothing	red	1	compile-refused	language	===SORRY!=== Error while compiling t/regression/empty-import-list-imports-nothing.raku
+end-anchor-in-assertion-and-match-slice	green	0		language	
+end-phaser-in-sub	green	0		language	
+endless-range-reduce	green	0		language	
+engine-objects-list-as-one	green	0		language	
+enum-and-type-terms-before-infix	green	0		language	
+enum-colonpair-word-list	green	0		language	
+enum-does-role-and-archetypes	green	0		language	
+enum-how-add-enum-value	green	0		language	
+enum-member-is-a-term	green	0		divergence,language	
+enum-numify	green	0		language	
+enum-package-qualified-type	green	0		language	
+enum-raku-and-divzero	green	0		language	
+enum-type-called-from-a-container	green	0		language	
+enum-type-object-gist-short-name	green	0		language	
+enum-type-object-is-one-item	green	0		language	
+env-delete-reaches-children	green	0		language	
+env-extras-lazy	green	0		engine	
+eqv-list-vs-array	green	0		language	
+error-messages-rakudo-settled	green	0		divergence,language	
+escaped-operator-name	green	0		language	
+eval-loop-control	green	0		language	
+eval-undeclared-routine-report	green	0		language	
+eval-undeclared-variable-before-routine	green	0		language	
+evalfile	red	1	drives-rakupp	language	No compiler available for language 'Perl6'
+evalfile-from-a-module-file	green	0		language	
+exception-gist-message-method	green	0		language	
+exception-hierarchy	green	0		language	
+exception-messages-and-mop-mutators	green	0		language	
+exception-new-message	green	0		language	
+exception-new-messages	green	0		language	
+exe-accessor-assign	green	0		engine,language	
+exe-allomorph-literal-native	green	0		engine,language	
+exe-args-in-a-module	green	0		engine,language	
+exe-atomic-ops	green	0		engine	
+exe-attribute-traits	green	0		engine,language	
+exe-bare-block-outer-topic	green	0		engine,language	
+exe-buf-element-step	green	0		engine	
+exe-buf-whatever-index-native	green	0		engine,language	
+exe-builtin-routine-value	green	0		engine,language	
+exe-callframe	green	0		engine	
+exe-carray-c-int-param	red	1	drives-rakupp	engine,language	
+exe-condition-binder-value	green	0		engine,language	
+exe-constrained-var-native	red	0	drives-rakupp	engine	
+exe-declaration-inside-routine	green	0		engine	
+exe-declarator-pod	green	0		engine,language	
+exe-delegated-code-var	green	0		engine	
+exe-do-try-block-scope	green	0		engine,language	
+exe-dynamic-global-fallback	green	0		engine,language	
+exe-endless-range	green	0		engine	
+exe-eval-literal-native	green	0		engine	
+exe-eval-reads-program	green	0		engine	
+exe-fail-in-routine	red	0	drives-rakupp	engine,language	
+exe-float-fast-paths	red	0	drives-rakupp	engine,language	
+exe-for-pulls-lazy-source	green	0		engine	
+exe-for-topic-parameter-native	green	0		language	
+exe-grammar-sees-program-names	green	0		engine	
+exe-imported-main	green	0		engine,language	
+exe-introspection-refusals	green	0		engine	
+exe-junction-autothreads-call	green	0		divergence,engine,language	
+exe-kept-list-writes	red	0	drives-rakupp	engine,language	
+exe-lane-top-types-in-blocks	green	0		engine	
+exe-leave-armed-first	green	0		engine,language	
+exe-leave-unwinding	green	0		engine,language	
+exe-lexical-sub-topic	green	0		engine,language	
+exe-lexical-token-calls	red	0	drives-rakupp	divergence,engine,language	
+exe-literal-parameter	green	0		engine,language	
+exe-loop-code-parameter	green	0		engine	
+exe-match-make	green	0		engine	
+exe-mechanical-native	green	0		engine,language	
+exe-module-buf-and-bind-issues-160-161-200	green	0		engine,language	
+exe-module-closure-lexicals	green	0		engine,language	
+exe-module-metaclass	green	0		engine	
+exe-module-native-bodies	green	0		engine	
+exe-module-routine-refusals	green	0		engine	
+exe-multi-nomatch	green	0		engine,language	
+exe-native-arrays	green	0		engine	
+exe-native-elem-store	green	0		engine	
+exe-native-elem-store-bundled	green	0		engine	
+exe-native-elem-store-holders	green	0		engine	
+exe-native-elements	green	0		engine	
+exe-native-loop-facts	green	0		engine	
+exe-native-loop-header	red	0	drives-rakupp	engine,language	
+exe-native-mainline	green	0		engine	
+exe-native-multi-dispatch	green	0		engine	
+exe-native-routines	green	0		engine	
+exe-nativecall	red	0	drives-rakupp	engine	FAILED:
+exe-nested-class-native	green	0		engine,language	
+exe-nested-sub-capture	green	0		engine,language	
+exe-nested-sub-instances	green	0		engine	
+exe-nfc-join-and-destructure	red	0	drives-rakupp	engine,language	
+exe-num-lane-bails	red	0	drives-rakupp	engine,language	
+exe-num-lane-written	red	0	drives-rakupp	engine	
+exe-outer-step-native-ops	green	0		engine,language	
+exe-package-qualified-variable	green	0		engine	
+exe-pair-containers-through-a-module	green	0		engine,language	
+exe-pair-key-and-adverbs	green	0		engine,language	
+exe-pair-subsignature-loop-native	green	0		engine,language	
+exe-process-scoped-store	green	0		engine,language	
+exe-readonly-parameter-write	green	0		engine,language	
+exe-refusals-keep-the-meaning	green	0		engine,language	
+exe-regex-literal-values	red	0	drives-rakupp	engine,language	
+exe-required-and-attributive-params	green	0		engine,language	
+exe-return-type-checks	red	0	drives-rakupp	engine,language	
+exe-reverse-word-metaop	green	0		engine,language	
+exe-routine-scope-shapes	green	0		engine,language	
+exe-routine-self-reference	green	0		engine,language	
+exe-rw-param-write-back	green	0		engine,language	
+exe-scalar-store-nil-and-type	red	0	drives-rakupp	engine,language	
+exe-sigil-param-binding	green	0		engine,language	
+exe-sinks-discarded-values	green	0		engine,language	
+exe-slice-assignment	green	0		engine	
+exe-slurpy-flattens	green	0		engine	
+exe-state-variable	green	0		engine	
+exe-sub-reads-at-underscore	green	0		engine,language	
+exe-sub-signature-param	green	0		engine	
+exe-try-fatal	green	0		engine,language	
+exe-typed-container-declaration	green	0		engine	
+exe-typed-for-lane	red	0	drives-rakupp	engine	
+exe-typed-store-checked	red	0	drives-rakupp	engine,language	
+exe-use-import-forms	green	0		engine,language	
+exe-value-semantics	green	0		engine,language	
+exe-where-var-checked	red	0	drives-rakupp	engine,language	
+exit-runs-no-leave	green	0		engine,language	
+expmod-modulus-must-be-positive	green	0		divergence,engine,language	
+export-failure-fails-the-use	green	0		divergence,language	
+export-hand-built-stash	green	0		language	
+export-sub-scope	green	0		language	
+export-tag-selective	green	0		divergence,language	
+export-tags-and-package-stashes	green	0		language	
+exported-nested-class-coercion	green	0		language	
+exporthow-declare-monitor-locks	green	0		language	
+ext-in-compiled-binary	green	0		engine	
+fail-in-mainline-block-throws	green	0		language	
+fail-in-start-breaks-promise	green	0		language	
+failed-match-stale-captures	green	0		language	
+failed-use-fails-again	green	0		language	
+fails-like-returned-failure	green	0		language	
+fails-like-subtest	green	0		language	
+failure-as-subscript	green	0		language	
+failure-can-is-failures-own	green	0		language	
+failure-detonates-on-any-method	green	0		language	
+failure-detonation	green	0		language	
+failure-is-concrete-for-smiley	green	0		language	
+failure-mess-and-backtrace	green	0		language	
+fallback-after-any-methods	green	0		language	
+fallback-nil-and-slices	green	0		language	
+fatrat-str-and-new-arguments	green	0		language	
+feed-into-prefix-operator	red	1	compile-refused	language	===SORRY!===
+ffi-wide-args-and-words	green	0		engine	
+file-magical-in-module	green	0		language	
+file-write-reaches-disk-at-once	green	0		language	
+filesystem-repo-resolves-to-a-compunit	green	0		language	
+find-method-from-table	green	0		language	
+finite-lazy-array	green	0		language	
+first-init-written-last-value	green	0		language	
+first-phaser-once-per-clone	green	0		language	
+first-topic-aliases-element	green	0		language	
+flat-keeps-itemized-hash	green	0		language	
+flat-squish-and-exit-from-a-worker	green	0		language	
+flatmap-is-map-then-flat	green	0		language	
+flatmap-of-gather	green	0		language	
+flatmap-spreads-lazily	green	0		language	
+flipflop-and-exclusive-seq	green	0		language	
+flipflop-and-nil-term	green	0		language	
+flipflop-regex-operands-exclusive	green	0		language	
+float-exe-report	green	0		engine,language	
+fmt-after-fudge-directive	red	1	drives-rakupp	engine	Use of uninitialized value of type Any in string context.
+fmt-basics	red	1	drives-rakupp	engine	
+for-as-block-value-is-not-sunk	green	0		language	
+for-bigint-range	red	0	drives-rakupp	engine,language	
+for-expression-is-a-list	green	0		language	
+for-immutable-topic	green	0		divergence,language	
+for-loop-var-is-readonly	green	0		language	
+for-over-itemized-empty-array	green	0		language	
+for-over-listing-value	green	0		language	
+for-over-pod-variable	green	0		language	
+for-over-range-map-streams	green	0		engine,language	
+for-over-slice-aliases	green	0		divergence,language	
+for-param-type-is-kept	green	0		language	
+for-subsig-multi-element	green	0		language	
+for-values-view-aliases	green	0		language	
+forward-types-and-statement-end	green	0		language	
+fractional-range	green	0		language	
+fresh100-parse-cluster-and-hostname	green	0		language	
+from-iterator-keeps-its-type	green	0		language	
+fudge-inside-a-literal	red	1	drives-rakupp	engine	
+gather-coroutine-laziness	green	0		engine,language	
+gather-in-numeric-context	green	0		language	
+gather-late-block	green	0		language	
+gather-loop-lazy-for	green	0		engine,language	
+gather-probe-budget	green	0		engine,language	
+gather-probe-stops-looping	green	0		language	
+gcd-lcm-at-int64-min	green	0		language	
+generic-role-bodies	red	1	assertions-fail	language	
+get-attribute-for-usage	green	0		language	
+getopt-long-parameter-traits	green	0		divergence,language	
+global-match-carries-its-subject	green	0		language	
+global-package-slot	green	0		language	
+goal-operator-and-term-category	green	0		language	
+gobbled-block-refused-at-compile-time	green	0		divergence,language	
+grammar-action-my-dynamic	green	0		language	
+grammar-actions-fallback-and-ws	green	0		language	
+grammar-actions-fire-during-parse	green	0		language	
+grammar-alias-built-once	red	1	dies-at-run-time	engine,language	No such method 'concretize' for string '- title: t0 url: u0 items: -
+grammar-ancestry	green	0		language	
+grammar-how-is-grammarhow	green	0		language	
+grammar-issues-147-153	green	0		language	
+grammar-param-survives-code-blocks	green	0		language	
+grammar-parse-named-before-target	green	0		language	
+grand-review-b-parser	green	0		language	
+grand-review-c1-interp	green	0		language	
+grand-review-c2-methods	green	0		language	
+grand-review-c3-procs	green	0		language	
+grand-review-c3b-subscripts	green	0		language	
+grand-review-c4a-types	green	0		language	
+grand-review-c4b-modules-seq	green	0		divergence,language	
+grand-review-e-regex	green	0		divergence,language	
+grand-review-f-cli	green	0		divergence,engine	
+graph-fast-paths-keep-semantics	green	0		engine	
+grapheme-indexing	green	0		language	
+grapheme-table-one-walk	green	0		engine,language	
+grapheme-units-split-rules-sprintf	green	0		language	
+guillemet-subscript	red	1	assertions-fail	language	
+handle-closed-getc-astral-proc-signal	green	0		engine,language	
+handle-flush-and-main-usage	green	0		language	
+handle-getc-readchars-graphemes	green	0		language	
+handle-read-get-one-position	green	0		language	
+handle-read-reads-what-it-asks	green	0		engine	
+handle-spurt-close	green	0		language	
+handle-text-window	green	0		engine	
+handle-write-binds-a-blob	green	0		language	
+handles-assign-key	green	0		language	
+handles-delegation-satisfies-and-dispatches	green	0		language	
+has-in-sub-in-class	green	0		language	
+has-list-item-traits	green	0		language	
+hash-chunk-slab	green	0		engine	
+hash-classify-list-and-defaults	green	0		language	
+hash-composer-prefixed-key	green	0		language	
+hash-elems-size	green	0		engine	
+hash-entry-stability	green	0		engine	
+hash-exact-first-chunk	green	0		engine	
+hash-into-array-attribute	green	0		language	
+hash-map-pair-semantics-sheet	green	0		language	
+hash-new-flatten-and-cool-encode	green	0		language	
+hash-push-append-and-itemised-values	green	0		language	
+hash-store-of-nil-is-odd	green	0		language	
+hash-values-map-rw-param	green	0		language	
+hash-vs-block-and-caps-subs	green	0		language	
+head-tail-callable-count-from-end	green	0		language	
+head-tap-single-done	green	0		language	
+heredoc-any-delimiter	green	0		language	
+heredoc-positive-interpolation-adverbs	green	0		language	
+heredoc-sub-text-not-declared	green	0		language	
+heredoc-trailing-comment	green	0		language	
+hidden-from-backtrace-frames	green	0		divergence,language	
+highlight-hyper-and-double-angle	red	0	drives-rakupp	engine	FAILED: >>+<<: "\&gt;\&gt;+\&lt;\&lt; <span class=\"nv\">\$b</span>, <span class=\"nv\">\$c</span>, <span clas
+highlight-lossless	red	1	drives-rakupp	engine	
+highlight-multiline-comment	red	0	drives-rakupp	engine	Illegal option --highlight
+highlight-names	red	0	drives-rakupp	engine,language	FAILED: a Cyrillic variable: "<span class=\"nv\">\$соу</span>" missing from ""; a sub with a precomposed lette
+highlight-quotes-word-lists-shifts	red	0	drives-rakupp	engine,language	FAILED: “…”: "<span class=\"s\">“a \$x \{1}”</span>" missing from ""; „…“ and „…”: "<span class=\"s\">„a“</spa
+highlight-unicode-delimiter	red	0	drives-rakupp	engine	FAILED: q:to«END»: "<span class=\"s\">q:to«END»</span>" missing from ""; q:to｢END｣: "<span class=\"s\">q:to｢EN
+hoist-expr-decls-cache	green	0		engine,language	
+how-compose-sees-declared-methods	green	0		language	
+how-declaration-hooks	green	0		language	
+how-legacy-exporthow	green	0		language	
+http-simple-cluster	green	0		language	
+http-useragent-cluster	green	0		language	
+huge-array-index-refused	green	0		language	
+hyper-ascii-markers-and-shape	green	0		language	
+hyper-chains-and-the-m-form	green	0		language	
+hyper-compound-assign	green	0		language	
+hyper-configuration-remembers-args	green	0		language	
+hyper-for-over-threads	green	0		language	
+hyper-in-whatevercode	green	0		language	
+hyper-invoke-keeps-shape	green	0		language	
+hyper-metaop-precedence	green	0		language	
+hyper-numeric-kernels	green	0		engine,language	
+hyper-reduce-one-operand	green	0		language	
+hyper-seq-map-over-threads	green	0		divergence,engine,language	
+hyperwhatever	green	0		language	
+hyperwhatever-slice-any-base	green	0		language	
+hyphen-continues-a-name-in-a-replacement	green	0		language	
+hyphen-ident-vs-subtraction	green	0		language	
+ident-continuation-and-native-return-boundary	green	0		engine,language	
+immutable-step-and-vivify	green	0		engine,language	
+implementation-detail-is-a-trait	green	0		language	
+implicit-topic-parameter-introspects	green	0		language	
+implied-package-of-qualified-name	green	0		language	
+import-is-lexical	green	0		language	
+import-no-such-tag	green	0		language	
+import-over-local-routine	green	0		language	
+import-runs-module-body-once	green	0		language	
+import-statement-tags	green	0		language	
+imported-operator-spellings	green	0		engine,language	
+imported-operator-traits	green	0		language	
+imported-token-runs-as-a-subrule	green	0		language	
+increment-steps-as-succ	green	0		engine,language	
+index-from-pos-nonascii	green	0		engine,language	
+indices-comb-grapheme-boundary	green	0		engine,language	
+indices-on-cool	green	0		language	
+indirect-declarations	green	0		engine,language	
+indirect-method-call-native	green	0		engine,language	
+init-in-routine-runs-once	green	0		language	
+install-engine-module-dep	green	0		engine	
+install-gc	green	0		engine	
+install-info	green	0		engine	
+install-uninstall-dry-run	green	0		engine	
+installed-newest-version-wins	green	0		language	
+instant-rat-and-nested-raku	green	0		language	
+int-kernel-exactness	green	0		engine	
+int-kernel-mod	green	0		engine,language	
+int-over-int-small-rat	green	0		engine,language	
+int-word-ops-hot-path	green	0		divergence,engine,language	
+internals-json-to-json-honours-adverbs	green	0		language	
+interp-identifier-chars	green	0		language	
+interp-meta-mixin-block-sig-allomorph	green	0		divergence,language	
+interp-postcircumfix-call	green	0		divergence,language	
+interpolated-block-error-line	green	0		language	
+interpolated-block-two-terms	green	0		language	
+interpolated-hyper-method-chain	green	0		language	
+interpolated-variable-line	green	0		language	
+invocant-coercion-and-smiley	green	0		language	
+invocant-smiley-and-role-multis	red	1	compile-refused	language	===SORRY!===
+io-cwd-capture	green	0		language	
+io-native-descriptor	green	0		divergence,language	
+io-path-chown	green	0		language	
+io-path-cwd-operations	green	0		language	
+io-path-extension-and-flavors	green	0		language	
+io-path-methods-undefined	green	0		language	
+io-path-subclass-boxed	green	0		language	
+io-path-symlink-link	red	1	dies-at-run-time	language	Failed to readlink file: no such file or directory
+io-path-user-group-mode	green	0		language	
+io-path-watch-directory	green	0		language	
+io-readers-stream	green	0		engine	
+iospec-parts-and-numeric-identity	green	0		language	
+iospec-versioning-enums-filetest	green	0		language	
+is-cached-answers-a-seen-call	green	0		language	
+is-cached-needs-experimental	green	0		language	
+is-copy-default-from-a-slurpy	green	0		language	
+is-copy-of-a-readonly-argument	green	0		language	
+is-deeply-strict-and-anton-batch	green	0		language	
+is-dynamic-and-sum	green	0		language	
+issue-110-constructor-typecheck	green	0		language	
+issue-113-seq-infinite-endpoints	green	0		language	
+issue-116-module-type-short-names	green	0		engine,language	
+issue-131-underscore-identifier	green	0		language	
+issue-132-crlf-grapheme-string-ops	green	0		language	
+issue-134-spaced-prefix-boolify	green	0		language	
+issue-137-escaped-quote-in-qq-block	green	0		language	
+issue-138-qq-block-in-regex-atom	green	0		language	
+issue-139-code-block-sees-nested-capture	green	0		language	
+issue-142-assertion-sees-repeated-capture	green	0		language	
+issue-161-exe-buf-element-store-in-routine	green	0		engine,language	
+issue-168-p5-trailing-regex-modifier	green	0		language	
+issue-169-class-our-sub-in-module	green	0		language	
+issue-170-exported-our-one-container	green	0		language	
+issue-171-constant-before-phasers	green	0		language	
+issue-172-stub-completion-sees-types-between	green	0		language	
+issue-174-native-buffer-through-flattening	green	0		language	
+issue-175-loop-kernel-interpolated-hash-key	green	0		engine	
+issue-18-react-phasers	green	0		language	
+issue-180-wired-regex-match-var	green	0		language	
+issue-182-create-on-instance	green	0		language	
+issue-183-native-array-element-type-check	green	0		language	
+issue-184-aliased-element-type	green	0		divergence,language	
+issue-185-andthen-topic-container	green	0		language	
+issue-190-binary-embeds-compile-time	green	0		engine	
+issue-192-junction-invocant-and-argument	green	0		language	
+issue-193-shared-hash-reads	green	0		engine	
+issue-196-compile-time-call-declared-later	green	0		language	
+issue-198-titlecase-sub-block-arg	green	0		language	
+issue-202-stash-our-variable-lookup	green	0		language	
+issue-206-text-after-block	green	0		divergence,language	
+issue-207-hash-param-takes-associative	green	0		language	
+issue-208-temporal-string-shape	green	0		language	
+issue-209-threads-share-a-dir-walking-sub	green	0		engine	
+issue-211-trait-is-candidates	green	0		language	
+issue-221-array-list-which-identity	green	0		language	
+issue-222-parameterized-role-arguments-smartmatch	green	0		language	
+issue-223-224-pdf-content-declarations	green	0		language	
+issue-225-fallback-gets-name	green	0		language	
+issue-229-exit-past-blocked-read	green	0		engine	
+issue-43-private-method-quoted-name	red	1	dies-at-run-time	language	No such private method '!foo' for invocant of type 'Kid'
+issue-64-grammar-method-subrule	green	0		language	
+issue-65-interp-quote-in-postfix	green	0		language	
+issue-68-multidim-endless-range	timeout	142	timeout	divergence,language	
+issue-98-seqalt-quantified-capture	green	0		language	
+issue276-builtin-coercer-calls	green	0		language	
+issue34-handles-renaming	green	0		language	
+issue34-hyper-hash-subscript	green	0		language	
+issue34-io-path-relative	green	0		language	
+issue34-named-coercion-and-await	green	0		language	
+issue34-pointy-destructure	green	0		language	
+issue34-proto-body-dispatch	green	0		language	
+issue34-supply-lines	green	0		language	
+issue35-zef-after-install	red	1	drives-rakupp	engine,language	Could not find symbol '&Staging' in 'CompUnit::Repository'
+issue37-fez-zef-install	red	1	drives-rakupp	language	===SORRY!=== Error while compiling t/regression/issue37-fez-zef-install.raku
+issue54-interpolated-assertion-captures	green	0		language	
+issue63-typed-container-elements	green	0		language	
+issue91-atomicint-is-a-native-int	green	0		language	
+istype-dateish-role	green	0		language	
+itemization-and-list-folds	green	0		language	
+itemized-argument-is-one-item	green	0		language	
+itemized-list-hash-key-assign	green	0		language	
+itemized-range-hash-key	green	0		language	
+itemized-range-stays-one	green	0		language	
+itemized-stores	green	0		language	
+iterable-object-and-named-subsig	green	0		language	
+iteration-buffer-create	green	0		language	
+js-backend-fixes-2026-10-11	green	0		engine,language	
+js-backend-framework-cluster	green	0		engine,language	
+js-nul-before-digit-and-num-boundary	green	0		engine,language	
+js-pick-and-dynamic-failure	green	0		engine,language	
+json-codec-number-typing-and-nfc	green	0		language	
+json-codec-routine	red	0	drives-rakupp	engine	
+json-fast-cluster	red	1	dies-at-run-time	language	Parameter '$p' expects a writable container (variable) as an argument,
+json-fast-fidelity-2026-10	green	0		engine	
+json-fast-native-fastpath	green	0		engine	
+json-lines	green	0		engine	
+json-native-answered-by-the-engine	red	0	drives-rakupp	engine	
+json-native-jsonl	red	0	drives-rakupp	engine	
+json-native-reads-paths	red	1	drives-rakupp	engine	===SORRY!=== Error while compiling t/regression/json-native-reads-paths.raku
+junction-arg-autothreads-everywhere	green	0		language	
+junction-hyper-method-call	green	0		language	
+junction-interpolation	green	0		language	
+junction-regex-match-var	green	0		language	
+kept-list-typed-writes	red	0	drives-rakupp	engine,language	
+kernel-bool-variables	green	0		engine,language	
+kernel-closure-callees	green	0		language	
+kernel-gcd-lcm	green	0		engine	
+kernel-memory-cpu	green	0		language	
+kernel-shared-flag	green	0		engine	
+keyof-capture-and-cool-subs	green	0		language	
+keyword-named-callable-param	green	0		language	
+keyword-named-routine-call	green	0		language	
+keyword-pair-keys	green	0		language	
+label-names-a-symbol	green	0		language	
+langrev-travels-with-code	red	1	drives-rakupp	divergence,language	Failed to remove the directory '$TMPDIR/langrev-19416': Failed to rmd
+lazy-list-through-slurpy	green	0		language	
+lazy-seq-past-a-million	green	0		language	
+lazy-views-are-seqs	green	0		language	
+leap-second-in-timezone	green	0		language	
+leave-after-early-return	green	0		language	
+leave-die-dynstack	green	0		engine	
+leave-on-every-exit-native	green	0		engine,language	
+leave-reads-block-locals	green	0		language	
+let-undone-when-leave-dies	green	0		language	
+lex-shadow-filter-exact	green	0		engine,language	
+lexer-line-after-backtrack	red	1	drives-rakupp	language	
+lexical-type-alias	green	0		language	
+librarycheck-native-role	green	0		language	
+lint-new-args-stub-and-augment	green	0		engine	
+list-array-semantics-sheet	green	0		language	
+list-assign-checks-typed-scalar	green	0		language	
+list-assign-keeps-inner-list-whole	green	0		language	
+list-assoc-operators-do-not-mix	green	0		language	
+list-constant-native	green	0		engine,language	
+list-holds-variable-containers	green	0		engine,language	
+list-literal-item-typed-assign	green	0		language	
+list-methods-no-copy	green	0		engine	
+list-of-undefined-scalar	green	0		language	
+listop-angle-words-unicode	green	0		language	
+listop-capture-contextualizer	green	0		language	
+listop-star-method-vs-multiplication	green	0		language	
+listop-takes-a-brace-composer	green	0		language	
+listop-terms-and-empty-container-failures	green	0		language	
+literal-type-infinity	green	0		language	
+live-channel-supply-hops-threads	green	0		language	
+live-finite-sources-not-lazy	green	0		language	
+lizmat-containers-and-dispatch	green	0		language	
+lizmat-nqp-ops	green	0		language	
+load-time-linear	timeout	142	timeout	engine	Potential difficulties:
+lock-condition-variable-type	green	0		language	
+logical-newlines	green	0		language	
+lookahead-right-word-boundary	green	0		language	
+lookbehind-lexical-token-window	red	1	assertions-fail	divergence,engine	
+lookbehind-one-char-window	red	1	dies-at-run-time	engine	No such method 'concretize' for string '- title: t0 # note 0 url: u0 -
+loop-header-my-shadows	green	0		engine,language	
+loop-kernel-containers	green	0		engine	
+loop-kernel-exactness	green	0		engine	
+loop-kernel-return	green	0		engine	
+loop-lanes-native	green	0		engine	
+loop-state-frame-scan	green	0		language	
+loose-prefixes-and-listop-adverbs	green	0		language	
+lowercase-type-in-my	green	0		language	
+lsp-accepts-stdio	green	0		engine	
+lsp-hover-completion	green	0		engine	
+lsp-rejects-malformed-json	green	0		engine	
+lsp-reports-undeclared	green	0		engine	
+ltm-declarative-prefix	green	0		divergence,engine,language	
+ltm-nested-proto-and-param-rules	green	0		language	
+ltm-sep-quantifier-first-element	red	1	drives-rakupp	divergence	GOT [nil
+main-args-conventions	green	0		language	
+main-args-exe	green	0		engine	
+main-bool-named-value	green	0		language	
+main-enum-argument	green	0		divergence,language	
+main-named-allomorph	green	0		language	
+main-return-value-is-sunk	green	0		engine,language	
+main-usage-17	green	0		language	
+map-grep-under-first-stop-early	green	0		language	
+map-return-in-list-assignment	green	0		engine,language	
+map-runs-as-it-is-read	green	0		language	
+map-rw-param-binds-element	green	0		language	
+match-continue-after-non-ascii	green	0		language	
+match-continue-ignoremark	green	0		language	
+match-g-subject-is-not-code	green	0		engine	
+match-multidim-subscript	green	0		language	
+match-numifies-exact-native	green	0		engine,language	
+match-numify-int	green	0		language	
+match-offsets-count-crlf-once	green	0		language	
+match-offsets-linear	green	0		engine,language	
+match-values-slips-captures	green	0		language	
+match-var-shared-scope-across-threads	green	0		engine	
+match-which-and-self-in-rule	green	0		language	
+math-nintegrate-fixes	green	0		language	
+math-sparsematrix-install	green	0		language	
+metamodel-mixin-and-trait-imports	green	0		language	
+metaop-core-operands-user-infix	green	0		language	
+metaop-object-operands-user-infix	green	0		language	
+method-also-role-composition-2026-09-02	green	0		divergence,language	
+method-argument-edges	green	0		divergence,language	
+method-arity-and-invocant-signature	green	0		language	
+method-call-lean-path	green	0		engine	
+method-call-shapes-and-core-tables	green	0		language	
+method-call-site	green	0		engine	
+method-entry-fast-paths	green	0		engine	
+method-introspection-and-indirect-call	green	0		language	
+method-leave-dies-unwinding	green	0		engine	
+method-name-is-not-a-listop	green	0		language	
+method-not-found-unthrown	green	0		engine,language	
+method-return-as-statement	green	0		engine,language	
+method-trait-mixin	green	0		language	
+min-max-mapper-after-adverb	green	0		language	
+minmax-real-range	green	0		language	
+missing-routines-batch	green	0		language	
+mixed-in-attribute-meta-access	green	0		language	
+mixin-keeps-parameterized-of	green	0		language	
+mkdir-failure-is-a-failure	red	1	drives-rakupp	language	FAILED:
+modifier-for-drains-an-iterator	green	0		language	
+modifier-for-over-endless-range	green	0		language	
+modifier-my-declares	green	0		language	
+modinfo-ecosystem-cluster	green	0		language	
+module-compat-cluster	green	0		language	
+module-enum-is-our	green	0		language	
+module-extensions-exclude-raku	green	0		divergence,language	
+module-fixes-batch-1	green	0		language	
+module-name-case	green	0		language	
+module-name-not-taken-by-nested-type	green	0		language	
+module-page-sextet	green	0		language	
+module-parse-error-location	red	1	drives-rakupp	engine	Failed to remove the file '$TMPDIR/modparseloc-20185/lib/.precomp': F
+module-quote-word-sub-scope	green	0		language	
+module-sees-not-the-programs-operators	green	0		language	
+module-supplied-package-declarator	green	0		language	
+module-trait-exported-from-begin	green	0		language	
+module-type-before-pointy-block	green	0		language	
+module-unblock-batch	green	0		language	
+module-variables-stay-the-modules	green	0		language	
+mop-metamodel	red	1	dies-at-run-time	language	Required named parameter 'package' not passed
+mro-puns-and-hidden	green	0		language	
+msb-lsb-builtins	green	0		language	
+msb-lsb-huge-ints	green	0		engine,language	
+msb-lsb-js-backend	green	0		engine,language	
+mu-roles-and-itemization	green	0		language	
+multi-callable-alias-and-smiley-ranking	green	0		language	
+multi-literal-candidates	green	0		engine,language	
+multi-method-compiled-dispatch	green	0		engine,language	
+multi-method-nomatch-signatures	green	0		language	
+multi-narrowness	green	0		language	
+multi-narrowness-band	red	1	dies-at-run-time	divergence,language	Ambiguous call to 's1(Int)'; these signatures all match:
+multi-nomatch-dispatcher-capture	green	0		language	
+multi-slurpy-where-flattens	green	0		language	
+multi-tie-sigilless-raw-copy	green	0		language	
+multi-where-default-in-candidate-scope	green	0		language	
+multi-where-evaluated-twice	red	1	assertions-fail	language	FAIL:
+my-class-shadow	green	0		language	
+my-in-short-circuit-and-do-init	green	0		language	
+my-list-slot-coercion-type	green	0		language	
+my-redeclare-keeps-container	green	0		language	
+my-stash-sees-test-imports	green	0		language	
+my-token-closes-over-its-frame	green	0		divergence,language	
+naive-word-wrapper-wraps-at-71	green	0		language	
+named-alias-bracket-subsig	green	0		language	
+named-container-param-absent-native	green	0		engine,language	
+named-param-subsignature	green	0		language	
+named-placeholders	red	1	drives-rakupp	engine,language	FAIL:
+named-positional-param-refuses-type-object	green	0		language	
+named-regex-callable-flags	green	0		language	
+named-rw-param-writes-back	green	0		language	
+named-scalar-param-itemizes	green	0		language	
+named-sub-term-declares-name	green	0		language	
+named-subsig-pair-and-nested-coercion-smiley	green	0		language	
+named-where-sees-its-siblings	green	0		language	
+native-and-resources	red	1	compile-refused	engine,language	===SORRY!===
+native-array-element-stores	green	0		language	
+native-array-elements	green	0		language	
+native-array-grown-stays-packed	green	0		engine,language	
+native-buffer-symbol-and-null	red	1	drives-rakupp	language	===SORRY!=== Error while compiling t/regression/native-buffer-symbol-and-null.raku
+native-decl-lane	green	0		engine	
+native-element-aliases	green	0		language	
+native-int-arith-wraps	green	0		language	
+native-int-folded-literal	green	0		language	
+native-int-num-convert	green	0		language	
+native-lib-expression-and-resources	green	0		language	
+native-lib-keg-only	green	0		divergence	
+native-library-folded-into-libsystem	red	1	drives-rakupp	divergence,language	
+native-multi-dispatch	green	0		language	
+native-param-bigint-width	green	0		language	
+native-param-is-native	green	0		language	
+native-param-refuses-kind	green	0		language	
+native-refuses-other-numeric-kind	green	0		language	
+native-return-carray-param	green	0		language	
+native-return-type-checked	red	1	assertions-fail	language	
+native-return-value-is-not-a-container	green	0		language	
+native-smartmatch-and-whatever-values	green	0		engine,language	
+native-store-compiled	green	0		engine	
+native-typed-sub-lean-and-loop-kernel	red	0	drives-rakupp	engine,language	
+nativecall-alias-repr-deref	green	0		language	
+nativecall-c-integer-aliases	green	0		language	
+nativecall-cache-and-rw-pointer	green	0		engine,language	
+nativecall-carray-elements	green	0		language	
+nativecall-carray-of-cstruct	green	0		language	
+nativecall-features	red	1	dies-at-run-time	language	Native call cast expected return type with CPointer, CStruct, CArray, or VMArray representation, but got a P6o
+nativecall-has-inline-struct	green	0		divergence,language	
+nativecall-libffi	red	0	drives-rakupp	engine,language	FAILED: fallback-loud (no error) trace (no trace) explicit-path ()
+nativecall-names-and-null-fields	green	0		language	
+nativecall-openssl-symbol-alias	red	1	drives-rakupp	engine	# the 3.x name binds a 1.1 library through the old name: got "threw", want 12648430
+nativecall-struct-callback	green	0		language	
+nativecall-types-and-versioned-cglobal	green	0		language	
+nativecall-void-and-exports	green	0		language	
+nativecast-of-a-routine	red	1	assertions-fail	language	it still answers: Native call cast expected return type with CPointer, CStruct, CArray, or VMArray representat
+needle-compile-cluster	green	0		language	
+needle-type-object-no-match	green	0		language	
+negated-reduce-and-blocking-receive	timeout	142	timeout	language	
+negative-subscript	red	1	drives-rakupp	language	FAIL:
+nested-list-assign-flattens	green	0		engine,language	
+nested-list-container-stringifies	green	0		language	
+nested-named-alias-and-reverse-comma	green	0		language	
+nested-sub-backtrace-file	red	1	drives-rakupp	language	the method frame changed: <no frame for go>
+nested-sub-keeps-its-closure	green	0		language	
+nested-use-qualified-name	green	0		language	
+new-array-attr-from-a-returned-seq	green	0		language	
+new-strays-and-virtual-accessor	green	0		language	
+next-in-first-phaser	green	0		language	
+next-return-in-expression-cooperative	green	0		engine,language	
+next-return-in-expression-native	green	0		engine	
+nextcallee-in-method	green	0		language	
+nfc-join-window	red	1	assertions-fail	divergence,engine,language	
+nil-binds-and-resets	green	0		language	
+no-strict-exe	green	0		engine,language	
+no-strict-lexical	red	1	drives-rakupp	language	FAILED:
+nominal-type-checks	green	0		language	
+non-ascii-names-bind-and-type	green	0		language	
+non-ascii-names-in-regex-and-twigils	green	0		language	
+non-ascii-type-names-in-parser-guesses	green	0		language	
+non-breaking-space-is-lexer-whitespace	green	0		language	
+now-is-exact-rat	green	0		language	
+nqp-codegen	red	0	drives-rakupp	engine	
+nqp-div-mod-by-minus-one	green	0		language	
+nqp-exception-ops-and-where	green	0		language	
+nqp-iterator-buffer-and-bindattr	green	0		language	
+nqp-json-fast-support	green	0		engine,language	
+nqp-key-and-null-ops	green	0		language	
+nqp-nextfiledir-end-of-dir	green	0		language	
+nqp-p6definite	green	0		language	
+nqp-scope-and-list	green	0		engine,language	
+nqp-sha1	green	0		language	
+nqp-stat	green	0		language	
+nqp-string-compare-ops	green	0		language	
+nqp-string-ops-ascii	green	0		engine	
+nqp-subset	red	0	drives-rakupp	engine	
+nqp-time-n	green	0		language	
+nqp-unipropcode-int	green	0		divergence,language	
+nude-only-on-rationals	green	0		language	
+num-beside-rat-literal	green	0		engine,language	
+num-past-int64-integer-ops	green	0		engine,language	
+num-rat-continued-fraction	timeout	142	timeout	divergence,language	
+num-str-subnormal-shortest	green	0		language	
+number-dot-and-bracket-infix	green	0		language	
+numeric-coercions-and-refusals	red	1	compile-refused	language	===SORRY!=== Error while compiling t/regression/numeric-coercions-and-refusals.raku
+object-cmp-by-stringy	green	0		language	
+object-hash-copy-keeps-keys	green	0		language	
+object-hash-keys	green	0		divergence,language	
+object-kernel	red	1	assertions-fail	engine	
+obsolete-braced-sigil	green	0		language	
+one-arg-rule-and-qw-allomorphs	green	0		language	
+only-ellipsis-bracketed-infix	green	0		language	
+op-assign-consults-user-infix	green	0		language	
+op-assign-element-refusal-name	green	0		language	
+op-assign-infix-error-propagates	green	0		language	
+opaquepointer-is-pointer	green	0		language	
+open-failure-is-loud	red	0	assertions-fail	divergence,language	WARNING: unhandled Failure detected in DESTROY. If you meant to ignore it, you can mark it as handled by calli
+open-modes-bind-end-shift	red	1	drives-rakupp	language	Failed to remove the directory '$TMPDIR/rakupp-om-26292-mod/lib': Fai
+open-undefined-encoding-is-default	green	0		language	
+operator-as-value-identity	green	0		language	
+operator-by-assignment	green	0		language	
+operator-name-quoted-guillemet-word	green	0		language	
+operator-strictness	green	0		language	
+optional-subset-param-default	green	0		language	
+order-enum-term-cache	green	0		engine,language	
+our-belongs-to-its-package	green	0		language	
+our-is-one-container	green	0		language	
+our-multi-under-proto	green	0		language	
+our-on-worker-threads	green	0		engine,language	
+our-qualified-name-is-absolute	green	0		divergence,language	
+our-var-in-package-block	green	0		language	
+our-var-subscript-writes-through	green	0		language	
+out-buffer	green	0		language	
+p5-regex-literal-amp	red	1	compile-refused	language	===SORRY!===
+package-constant-qualified	green	0		language	
+package-declaration-is-term	green	0		language	
+package-gaps	green	0		language	
+package-name-adverbs	green	0		language	
+package-relative-names	green	0		language	
+package-stash-symbols	green	0		language	
+package-symbols-and-package-how	green	0		language	
+package-then-role-coexist	green	0		language	
+packed-array-copy	green	0		engine,language	
+packed-computed-key	green	0		engine,language	
+pair-and-list-are-immutable	green	0		language	
+pair-as-key-value-and-pattern	green	0		language	
+pair-subscript-native	green	0		engine,language	
+param-container-name	green	0		language	
+param-readonly	green	0		language	
+param-trait-unparenthesised-arg	green	0		language	
+parameter-introspection-details	green	0		language	
+parameter-twigil-and-sigil	green	0		language	
+parameter-why	green	0		language	
+parameterized-decl-bind-pos	green	0		language	
+parameterized-role-value-params	green	0		language	
+parameterized-type-smartmatch	red	0	assertions-fail	language	
+params-refuse-what-sigil-refuses	green	0		language	
+paren-is-not-a-quote-delimiter	green	0		language	
+paren-segment-statement-modifier	green	0		language	
+paren-signature-beside-declared-set-op	green	0		language	
+paren-statement-list	green	0		language	
+parse-error-excerpt-everywhere	green	0		divergence	
+parse-unicode-and-shapes	green	0		language	
+path-methods-need-a-path	green	0		language	
+path-methods-on-any-value	green	0		divergence,language	
+path-methods-on-type-objects	green	0		language	
+pdf-family-2026-09	green	0		language	
+perl-is-raku-alias	red	0	assertions-fail	language	FAILED: a Set: got Set.new(2,1) want Set.new(1,2)
+perl5var-legal-readings	green	0		language	
+phaser-block-takes-statement-modifier	green	0		divergence,language	
+phaser-name-called-like-routine	green	0		language	
+phaser-written-last-is-nil	green	0		language	
+pick-negative-and-combinations-range	green	0		language	
+pipe-whatever-curries	green	0		language	
+plain-class-new	green	0		engine	
+plain-class-new-fill	green	0		engine	
+plain-method-lane	green	0		engine	
+plain-object-any-list-methods	green	0		language	
+plain-object-any-mutators	green	0		language	
+plus-slurpy-keeps-array-containers	green	0		language	
+pod-block-gist-is-rakudos	green	0		language	
+pod-block-str-and-raku	green	0		language	
+pod-blocks-and-text	green	0		language	
+pod-finish-not-a-block	green	0		language	
+pod-para-block-is-named	green	0		language	
+pod-verbatim-margin	red	1	compile-refused	language	===SORRY!===
+pointer-is-real	green	0		divergence,language	
+pointer-numeric-is-int	green	0		language	
+pointy-block-for-modifier	green	0		language	
+polymod-answers-seq	green	0		language	
+polymod-divisor-rules	green	0		language	
+polymod-junction-and-real-steps	green	0		language	
+postcircumfix-routines-by-name	green	0		language	
+precomp-langrev	green	0		engine,language	
+precomp-method-call-flags	green	0		engine,language	
+pred-answer-regex-and-modifier-temp	green	0		language	
+prefix-minus-int64-min	green	0		language	
+prefix-minus-object-keeps-numeric-kind	green	0		language	
+prefix-plus-boxes-native	green	0		engine,language	
+prefix-plus-failure-native	green	0		engine,language	
+primed-code-arity-count	green	0		language	
+private-attr-not-inherited	green	0		language	
+private-call-and-import-shadowing	green	0		language	
+private-call-resolves-in-its-package	green	0		engine,language	
+private-method-named-regex	green	0		language	
+private-method-notfound-payload	red	1	compile-refused	language	===SORRY!=== Error while compiling t/regression/private-method-notfound-payload.raku
+private-method-result-writable	green	0		language	
+private-public-method-same-name	green	0		language	
+proc-async-eager-start	green	0		language	
+proc-async-in-supply-block	green	0		language	
+proc-async-runs-without-await	green	0		language	
+proc-in-streams	green	0		language	
+proc-new-runs-later	green	0		language	
+proc-pipe-close-reports-a-failed-child	green	0		language	
+proc-run-shell	green	0		engine	
+proc-sink-throws-inside-try	green	0		language	
+proc-stream-tap-fidelity	green	0		language	
+process-scope-and-sigilless-while	green	0		divergence,language	
+process-stash-computed-key	green	0		language	
+promise-combinator-then	green	0		language	
+promise-continuations-reuse-threads	green	0		engine	
+promise-planned-bool	green	0		language	
+promise-whenever-fires-later-and-in-turn	green	0		language	
+prompt-takes-no-nameds	red	1	drives-rakupp	engine,language	FAIL:
+proto-method-package	green	0		language	
+proto-multi-as-term	green	0		language	
+proto-term-joins-later-multis	green	0		language	
+proxy-returned-by-call-fetched-once	green	0		language	
+pseudo-package-adverbs	green	0		language	
+pseudo-package-beats-label	green	0		language	
+pseudo-package-stash-value	green	0		language	
+q-bare-punctuation-delimiters	green	0		divergence,language	
+q-quote-semicolon-comma-dot	green	0		language	
+qq-block-parse-error-is-reported	green	0		language	
+qq-closure-holds-delimiter	green	0		language	
+qqw-interpolates-then-splits	green	0		language	
+qualified-constant-before-block	green	0		language	
+qualified-dispatch-and-nil-smartmatch	green	0		language	
+qualified-sigil-miss	green	0		language	
+quanthash-coerce-flatten	green	0		language	
+quanthash-exact-sethash-zen-dynamic	green	0		language	
+quanthash-not-map	green	0		language	
+quanthash-roles-bind	green	0		language	
+quantifier-modifiers-and-anon-methods	green	0		language	
+quote-names-as-type-names	green	0		language	
+quote-word-sub-scope	green	0		language	
+quote-word-vs-non-ascii-name	green	0		language	
+quoted-literal-backslash	green	0		language	
+qw-backslashed-delimiter	green	0		language	
+qw-val-adverb	green	0		language	
+r-metaop-flips-associativity	green	0		language	
+r-metaop-over-zip-and-cross	green	0		language	
+radix-prefix-too-long-is-no-number	green	0		language	
+rak-chain-install-gaps	green	0		language	
+raku-version-is-main-units	green	0		language	
+rakuast-declaration-terminator	red	1	compile-refused	language	===SORRY!=== Error while compiling:
+rakuast-declaration-traits	green	0		language	
+rakuast-deparse	green	0		language	
+rakuast-deparse-l10n	red	1	drives-rakupp	language	Failed to remove the directory '$TMPDIR/rakupp-deparse-l10n-26334': F
+rakuast-doc	green	0		divergence,language	
+rakuast-empty-and-pointy-blocks	green	0		language	
+rakuast-empty-edge	red	1	assertions-fail	language	
+rakuast-eval	green	0		language	
+rakuast-eval-keeps-tree-grouping	green	0		language	
+rakuast-grammar-rule-view	green	0		language	
+rakuast-l10n	red	1	drives-rakupp	language	Failed to remove the file '$TMPDIR/rakupp-l10n-26350/.precomp/625216D
+rakuast-needs-no-pragma	green	0		language	
+rakuast-registry	red	1	drives-rakupp	language	Failed to remove the file '$TMPDIR/rakuast-p0-mod-26437/.precomp': Fa
+rakuast-start-block-deparse	green	0		language	
+rakuast-start-expression-deparse	green	0		language	
+rakuast-view	red	1	drives-rakupp	engine,language	Potential difficulties:
+rakuast-view-declarations	red	1	assertions-fail	language	Potential difficulties:
+rakuast-view-parentheses	green	0		language	
+rakuast-visit	green	0		language	
+rakudo-t-language-gaps-1	green	0		language	
+rakudo-t-language-gaps-2	green	0		language	
+rakudo-t-language-gaps-3	green	0		language	
+rakudo-t-language-gaps-4	green	0		language	
+rakudo-t-language-gaps-5	green	0		language	
+rakudo-t-language-gaps-6	green	0		engine,language	
+rakudo-t-language-gaps-7	green	0		language	
+rakuglaze-round-4	green	0		language	
+rakuglaze-round-5	green	0		language	
+rakuglaze-round-6	green	0		language	
+rakupp-upgrade	red	1	drives-rakupp	engine,language	
+range-construction-and-membership	green	0		language	
+range-endpoint-objects	green	0		language	
+range-endpoints-and-adverbs	green	0		language	
+range-is-the-set-of-its-elements	green	0		language	
+range-pick-excluded-endpoint	green	0		language	
+range-rand	green	0		language	
+range-reduce-excludes-int-minimum	green	0		language	
+rat-body-shared-and-written	green	0		engine	
+rat-num-rounds-ties-to-even	green	0		language	
+rat-rounding-exact	green	0		language	
+react-body-fed-from-inside-a-supply-block	green	0		language	
+react-channel-closed-and-turns	green	0		divergence,language	
+react-died-names-the-react	green	0		divergence,language	
+react-done-and-timer	green	0		language	
+react-done-closes-supply-taps	green	0		language	
+react-last-done-from-another-thread	green	0		language	
+react-promise-body-in-turn	red	0	drives-rakupp	language	
+react-socket-last-at-eof	green	0		language	
+recursion-failure-and-match-deref	green	0		language	
+redispatch-grammar-parse-override	green	0		language	
+redispatch-past-a-builtin-ancestor	green	0		language	
+reduce-assoc-and-classify-as	green	0		language	
+reduce-lone-array-operand	green	0		engine,language	
+reduce-with-chaining-operator	green	0		language	
+refused-parent-leaves-no-type	green	0		language	
+regex-after-listop-name	green	0		language	
+regex-alias-interp-comb-match	green	0		language	
+regex-alt-captures-and-cursor	red	1	compile-refused	language	===SORRY!=== Error while compiling t/regression/regex-alt-captures-and-cursor.raku
+regex-array-in-code-blocks	green	0		language	
+regex-as-callable-param-and-loop-phasers	red	1	assertions-fail	language	Potential difficulties:
+regex-block-exit-leaves	green	0		language	
+regex-body-scan-groups-and-classes	green	0		language	
+regex-capture-marker-and-mirrored-quotes	green	0		language	
+regex-char-names-any-case	green	0		language	
+regex-class-assertion-needs-its-close	green	0		language	
+regex-class-bracket-member	green	0		language	
+regex-class-members-and-match-var	green	0		language	
+regex-class-set-expression-bracket-member	green	0		language	
+regex-closure-and-io-dot	green	0		language	
+regex-code-block-interpolation	green	0		language	
+regex-code-block-string-holds-brace	green	0		language	
+regex-code-blocks	green	0		language	
+regex-corner-quotes-and-block-recursion	green	0		language	
+regex-cursor-protocol	green	0		language	
+regex-ignorecase-on-interpolated-atom	green	0		language	
+regex-literal-is-a-value	green	0		language	
+regex-long-group-repetition	green	0		engine	
+regex-negated-class-escapes	green	0		language	
+regex-p5-class-and-splice	red	1	compile-refused	language	===SORRY!===
+regex-property-value-aliases	red	1	assertions-fail	divergence,language	GOT $(Bool::True, Bool::False) WANT $(Bool::True, Bool::True)
+regex-quantified-named-binding	green	0		language	
+regex-quantifier-count-edges	green	0		language	
+regex-quoted-angle-var	green	0		language	
+regex-quoted-block-string-holds-quote	green	0		language	
+regex-quoted-escapes	green	0		language	
+regex-routine-in-a-variable	green	0		language	
+regex-scan-class-brace-and-group-quote	green	0		language	
+regex-search-prefilters	green	0		engine	
+regex-spaced-negated-class	green	0		language	
+regex-tight-inline-adverb	green	0		language	
+regex-unicode-bracket-delimiters	green	0		language	
+regex-unquoted-symbols-refused	green	0		language	
+regex-value-naming-itself	green	0		divergence,language	
+regex-value-variable-atom	green	0		language	
+regex-var-interpolation	green	0		language	
+regex-word-boundary-in-group	green	0		language	
+repeat-until-in-method-beside-sub	green	0		engine	
+repl-dumb-terminal	red	1	drives-rakupp	engine	
+repl-echo-rule	red	1	drives-rakupp	language	FAIL: for + say: got "", want "1\n2\n3\n"
+repl-hoists-branch-declarations	red	1	drives-rakupp	engine	
+repl-print-keeps-unterminated-line	red	1	drives-rakupp	engine	The spawned command 'script' exited unsuccessfully (exit code: 1, signal: 0)
+repl-sandbox-and-capture-scoping	green	0		engine,language	
+require-imports-nothing	green	0		language	
+require-path-loads-file-runs-main	green	0		language	
+require-symbolic-name	green	0		language	
+resolve-completely-fails	green	0		language	
+return-call-to-keyword-named-sub	green	0		language	
+return-check-sees-through-bound-attribute	green	0		language	
+return-from-when-in-loop	green	0		language	
+return-in-comma-list	green	0		language	
+return-in-mainline-start-block	green	0		language	
+return-is-a-list-operator	green	0		language	
+return-listop-in-parens	green	0		language	
+return-operand-keyword-text	green	0		language	
+return-rw-local-not-dangling	green	0		language	
+return-through-block-undo	green	0		language	
+return-type-package-scope	green	0		language	
+return-type-same-module	green	0		language	
+return-type-sibling-refused	green	0		language	
+returned-map-is-lazy	green	0		language	
+returned-map-read-by-builtins	green	0		language	
+roast-3log-batch1	green	0		language	
+roast-3log-batch2	green	0		language	
+roast-3log-batch3	green	0		language	
+roast-last-files	green	0		language	
+roast-sweep-dispatch	green	0		divergence,language	
+roast-sweep-parse	red	1	assertions-fail	language	GOT ["X::Comp::Group"] WANT ["X::Comp::Trait::Unknown"]
+roast-sweep-runtime	red	1	drives-rakupp	language	GOT ["X::AdHoc"] WANT ["X::Comp::AdHoc"]
+roast-sweep-signatures	red	1	assertions-fail	language	GOT [":(|)"] WANT [":(;; Mu |)"]
+role-body-class-finds-the-original	green	0		language	
+role-build-fills-required-attr	green	0		language	
+role-callsame-skips-composed-role	green	0		language	
+role-candidate-required-named-key	green	0		language	
+role-clash-through-role	green	0		language	
+role-concretization	green	0		language	
+role-conflict-message	green	0		language	
+role-does-native-array-generic	green	0		language	
+role-group-candidate-by-value	green	0		language	
+role-group-candidate-does-bare-role	green	0		language	
+role-how-specialize-wraps-specialize-with	green	0		language	
+role-in-role-multi-candidates-join	green	0		language	
+role-metaclass-mixin-hooks	green	0		engine,language	
+role-multi-siblings-differing-by-named	green	0		language	
+role-parameter-reaches-body-subs	green	0		language	
+role-params-and-bare-attributes	green	0		language	
+role-pun-binds-named-parameters	green	0		language	
+role-state-and-nested-assign	green	0		language	
+role-stub-first-missing	green	0		language	
+roles-order-and-value-arguments	green	0		language	
+rotor-sub-6e	green	0		language	
+round-to-scale	green	0		language	
+roundrobin-single-argument	green	0		language	
+routine-has-its-own-topic	green	0		language	
+routine-is-lexical	green	0		language	
+routine-mixin-attribute-and-direct-dispatcher	green	0		language	
+routine-prec	green	0		language	
+routine-scoped-match-and-when-last	green	0		language	
+rule-code-sees-its-module	green	0		language	
+rule-separator-sigspace	green	0		language	
+run-adverbs-keep-undo-rule-capture	green	0		language	
+run-child-process-group	green	0		engine,language	
+run-child-sigpipe-default	green	0		language	
+run-env-adverb-shapes	green	0		language	
+run-env-cwd	green	0		language	
+run-in-file-handle	green	0		language	
+run-in-non-handle-closes-stdin	green	0		language	
+run-in-with-out-sink	green	0		language	
+run-live-pipes	green	0		language	
+run-main-protocol	green	0		language	
+run-positional-pair-argument	green	0		language	
+run-reaps-children-never-asked	green	0		engine	
+run-refuses-unknown-named	green	0		divergence,language	
+run-roast-no-plan-is-no-pass	green	0		engine	
+run-stderr-inherit	green	0		language	
+runtime-built-signature	red	1	assertions-fail	language	GOT ["()"] WANT ["( --> Mu)"]
+runtime-metamodel-surface	green	0		language	
+rw-arg-assignment-not-rerun	green	0		language	
+rw-chain-keeps-the-intermediate-frame-current	green	0		language	
+rw-kv-loop-over-deref	green	0		language	
+rw-kv-loop-over-scalar	green	0		language	
+rw-param-move	green	0		divergence,engine,language	
+rw-returns-and-container-traits	green	0		language	
+rw-sub-lvalue	green	0		language	
+rw-through-flattening	green	0		language	
+rx-block-cursor-under-grep	green	0		language	
+samecase-ignoremark-graphemes	green	0		language	
+samewith-only-routine	green	0		language	
+scalar-alias-keeps-type	green	0		language	
+scalar-itemizes-native	green	0		engine,language	
+scalar-param-itemizes	green	0		language	
+scalars-nil-junction-complex-date	green	0		language	
+scheduler-cue-die-reported	green	0		language	
+second-parent-attribute-defaults	green	0		language	
+self-as-pair-key	green	0		language	
+self-in-token-code-block	green	0		language	
+self-referential-render	green	0		divergence,language	
+selfpack-arrays	green	0		engine	
+selfpack-int-arrays	green	0		engine	
+semicolon-arglist-segments	red	1	assertions-fail	language	FAIL: f(x => 1;) — the named argument vanishes
+seq-bigint-gist-cap	green	0		language	
+seq-drained-keeps-nothing	green	0		engine	
+seq-generator-shapes	green	0		engine,language	
+seq-lol-and-callable-named	green	0		language	
+seq-producers-keep-nothing	green	0		engine	
+seq-pulled-on-demand	green	0		language	
+seq-read-once	green	0		language	
+sequence-generator-exclusive-endpoint	green	0		language	
+sequence-generator-over-huge-ints	green	0		engine	
+sequence-rat-seeds	green	0		language	
+set-iterates-pairs	green	0		language	
+set-op-assign-starts-empty	green	0		language	
+set-ops-reduce-max-adverbs	green	0		language	
+set-predicate-reduce-chains	green	0		language	
+setty-str	green	0		language	
+shaped-array-assign	green	0		language	
+shaped-param-dimension-is-its-value	green	0		language	
+shell-cwd-adverb	green	0		language	
+shell-out-to-a-handle	green	0		language	
+shift-count-does-not-fit-native-int	green	0		language	
+shift-left-count-is-bounded	green	0		language	
+short-circuit-assign-into-container	green	0		language	
+sigilled-compile-time-class	green	0		language	
+sigilless-binds-the-container	green	0		language	
+sigilless-name-shadows-term	green	0		language	
+sigilless-names-token-and-destructure	green	0		language	
+sigilless-object-store	green	0		language	
+sigilless-param-arity-at-run-time	green	0		language	
+sigilless-param-refuses-a-bare-value	green	0		language	
+sigilless-parameter-binds-one-argument	green	0		engine,language	
+sigilless-traits-and-container-assign	green	0		language	
+signal-enum-has-its-names	green	0		language	
+signal-supply	green	0		language	
+signature-binding-errors	green	0		language	
+signature-return-literal-type	green	0		language	
+signature-text-names-types-as-raku	green	0		language	
+single-dash-long-option	red	0	drives-rakupp	engine	
+sink-context-method	green	0		language	
+sink-does-not-descend-a-container	green	0		language	
+slang-seams	red	1	drives-rakupp	engine,language	===SORRY!===
+slang-used-again-after-a-module-that-uses-it	red	1	drives-rakupp	language	
+slice-list-with-endless-range	green	0		language	
+slices-trans-and-exact-sequences	green	0		language	
+slip-array-elements-stay-items	green	0		language	
+slip-flattens-into-every-slurpy	green	0		language	
+slip-of-unpulled-gather	green	0		language	
+slip-repeat-whatever-iterator	green	0		language	
+slot-sharing	green	0		engine	
+slurp-leaves-handle-at-end	green	0		language	
+slurpy-flattens-a-hash	green	0		language	
+slurpy-is-wider-than-a-declared-parameter	green	0		language	
+slurpy-of-values-is-immutable	green	0		language	
+small-rat-spill-rounds-once	green	0		language	
+small-speed-paths	green	0		engine	
+smartmatch-reads-a-proxy	green	0		language	
+smartmatch-topic-pad	green	0		language	
+smiley-element-type-checked	green	0		language	
+smiley-element-type-kept	green	0		language	
+smiley-refusal-wording	green	0		language	
+smiley-var-checked	red	0	drives-rakupp	engine,language	
+socket-host-carries-port	green	0		language	
+socket-inet-ipv6	green	0		language	
+socket-read-and-stringy	green	0		language	
+socket-recv-counts-characters	green	0		language	
+socket-role-and-recv-inf	green	0		language	
+socket-text-is-nfc	green	0		language	
+socket-type-and-regex-expr-interpolation	green	0		language	
+sort-comparator-shape	green	0		engine	
+sparrow6-blockers	green	0		language	
+splice-hash-element-2026-09-02	green	0		language	
+splice-rotor-rettype-and-placeholders	green	0		language	
+split-adverbs-and-regex-values	green	0		language	
+split-zero-width-match	green	0		language	
+sprintf-integer-directive-edges	green	0		language	
+sprintf-percent-takes-width	green	0		language	
+sprintf-s-exception-message	green	0		language	
+stacked-user-postfixes	green	0		language	
+stash-exists-answers	green	0		language	
+stash-reads-and-lexical-routines	green	0		language	
+stash-term-before-pointy-block	green	0		language	
+statistics-distributions-cluster	green	0		language	
+stdin-is-one-handle	green	0		language	
+stdin-lines-streams	green	0		language	
+stdin-read-bytes-and-eof	green	0		language	
+stdin-read-returns-what-arrived	green	0		language	
+stdin-reads-a-block-at-a-time	green	0		engine	
+str-abs-numifies-exactly	green	0		language	
+str-ignorecase-and-indices	green	0		language	
+str-literal-shared-value	green	0		engine	
+str-match-adverbs-and-substr	green	0		language	
+str-of-object-ignores-gist	green	0		language	
+str-position-and-ignoremark	green	0		language	
+str-predicates-in-place	green	0		engine,language	
+str-range-bounds-and-runaway	green	0		divergence,engine,language	
+str-range-consumers	green	0		language	
+strict-separation-false-positives	green	0		language	
+string-bitwise-codepoints	green	0		language	
+string-block-anonymous-state	green	0		language	
+string-escape-past-last-codepoint	green	0		language	
+string-escapes-c-x-o	green	0		language	
+string-numification-without-throwing	green	0		engine	
+string-perlish-arrow-and-colon-name	green	0		language	
+string-position-out-of-range-failure	green	0		language	
+string-views	green	0		engine,language	
+stub-completed-in-nested-block	green	0		language	
+stub-role-after-use	green	0		language	
+sub-signature-arity-message	green	0		language	
+submatch-orig	green	0		language	
+submethod-table-and-method-table	green	0		language	
+subparse-pos-and-failed-match	green	0		language	
+subrule-action-sees-capture-span	green	0		language	
+subscript-key-evaluated-once	green	0		language	
+subscript-key-recursive-rhs	green	0		language	
+subset-metamodel-for-sub-models	green	0		language	
+subset-named-for-package	green	0		language	
+subset-of-imported-class-param-type	green	0		language	
+subset-return-undefined	red	1	drives-rakupp	language	
+subset-unknown-trait-and-new-type-name	green	0		divergence,language	
+subsig-accepts-and-dispatch	green	0		language	
+subsig-after-traits	green	0		language	
+subsig-unpacks-user-capture	green	0		language	
+subst-assign-placeholder	green	0		language	
+subst-code-interpolation-and-p5	green	0		divergence,language	
+subst-interpolated-quote-char	green	0		language	
+subst-replacement-codepoint-escapes	green	0		language	
+substr-out-of-range-hint	green	0		language	
+substr-start-and-length	green	0		language	
+subtest-tap-format	green	0		language	
+succ-pred-exact-tower	green	0		language	
+sum-and-junction-object-numeric	green	0		language	
+sum-through-the-exact-tower	green	0		language	
+sunk-construct-sinks-its-value	green	0		language	
+sunk-start-reported	green	0		language	
+sunk-ternary-regex-matches	green	0		language	
+superscript-call-but-bool-redo-copy-and-friends	green	0		language	
+supplier-preserving-is-its-own-type	green	0		language	
+supplier-preserving-nothing-after-done	green	0		engine	
+supplies-delivering-into-each-other	red	1	assertions-fail	divergence	
+supply-await-list-read-chdir-path	green	0		language	
+supply-block-map-grep-on-demand	green	0		language	
+supply-block-merge-is-live	green	0		language	
+supply-block-whenever-ordering	green	0		language	
+supply-channel-supply-live	green	0		language	
+supply-close-before-quit	green	0		language	
+supply-combinators	red	1	assertions-fail	language	FAILED:
+supply-delayed-delays-done-and-quit	green	0		language	
+supply-deliveries-across-threads	green	0		engine,language	
+supply-factories-and-coercers	red	1	assertions-fail	language	FAILED:
+supply-interval-per-connection	green	0		language	
+supply-interval-ticker	green	0		language	
+supply-on-close-and-close-phaser-scope	green	0		language	
+supply-promise-whenevers-in-keep-order	green	0		language	
+supply-protocol-lifecycle	red	1	assertions-fail	language	FAILED:
+supply-stable-delayed-live	green	0		language	
+supply-tapper-death-is-not-a-quit	green	0		language	
+supply-timers-and-unique-order	green	0		language	
+symbolic-package-variable-miss	green	0		language	
+symlink-and-x-io	green	0		language	
+systemic-raku-and-version-spelling	green	0		language	
+tagged-code-constant-export	green	0		language	
+tapper-death-to-scheduler	green	0		language	
+target-spellings-and-js-pragma	red	1	drives-rakupp	engine	Failed to open file $TMPDIR/target-spellings-27707/out.cpp: No such f
+telemetry-module	green	0		language	
+temp-and-env-allomorph	green	0		language	
+temp-restored-when-leave-dies	green	0		language	
+temporal-out-of-range	green	0		language	
+temporal-str-field-refused	green	0		language	
+temporal-string-digits-and-ranges	green	0		language	
+term-or-operator	green	0		language	
+test-and-nativecall-routines-need-use	green	0		language	
+test-exit-status	green	0		language	
+test-failure-line-is-the-callers	green	0		language	
+test-routine-redeclaration	green	0		language	
+text-slurp-crlf	green	0		language	
+then-callback-off-settler-thread	green	0		engine,language	
+threads-own-match-var-native	green	0		engine,language	
+throw-from-small-frames	green	0		engine,language	
+tilde-is-a-quote-delimiter	green	0		language	
+timed-waits-not-capped	green	0		language	
+tls-handshake-chain-and-identity	green	0		language	
+tmpdir-exists	green	0		language	
+to-json-of-a-cycle-is-refused	green	0		divergence	
+todo-small-divergences	green	0		language	
+todo-small-divergences-2026-10-11	red	255	dies-at-run-time	divergence,language	Type check failed in binding to parameter '$p'; expected Positional but got Capture (\(1, 2))
+token-commits-to-regex-subrule	green	0		language	
+top100-chunk-b2b3-2026-09-03	green	0		language	
+top100-chunk-c-b1-2026-09-03	red	0	assertions-fail	language	not ok - require with :auth and :ver adverbs parses
+top100-chunk-css-2026-09-03	green	0		language	
+top100-chunk-d-grammar-made-2026-09-03	green	0		language	
+top100-chunk-export-tags-2026-09-03	green	0		divergence,language	
+top100-four-roots-2026-09-02	red	1	drives-rakupp	language	Type check failed in binding; expected CompUnit::PrecompilationStore:D but got Nil (Nil)
+top100-refresh-2026-09-03	green	0		engine,language	
+top100-roots-2026-09-02	red	1	dies-at-run-time	language	Cannot resolve caller infix:<==>(ContainerDescriptor::Untyped, Int:D); none of these signatures matches:
+topic-alias-and-repl-methods	green	0		language	
+topic-binding-keeps-containerness	green	0		language	
+topic-param-not-a-pad-slot	green	0		language	
+tr-non-mutating	green	0		language	
+tr-smartmatch-answers-the-string	green	0		language	
+trait-after-initializer-refused	green	0		language	
+trans-named-adverbs	green	0		engine,language	
+trans-regex-key	green	0		language	
+tries-with-frequencies	green	0		language	
+try-block-sink-and-trailing-catch	green	0		language	
+try-in-place	green	0		engine	
+try-statement-is-a-block-frame	green	0		language	
+type-argument-smiley-name	green	0		language	
+type-capture-after-constraint	green	0		language	
+type-capture-constrains	green	0		language	
+type-capture-ignores-a-leaked-class	green	0		language	
+type-capture-smiley-is-constraint	red	1	assertions-fail	language	
+type-capture-smiley-undeclared-name	red	0	drives-rakupp	divergence,language	FAILED:
+type-coercion-call	green	0		language	
+type-object-needle-and-signature-blob	green	0		language	
+type-object-stringifies-empty	green	0		language	
+type-objects-as-lists-and-adverbs	green	0		language	
+type-registry	green	0		language	
+type-suggestions-native-and-terms	green	0		language	
+typecheck-exception-built-by-hand	green	0		language	
+typed-array-raku-undefined-element	green	0		language	
+typed-buf-elements	green	0		language	
+typed-element-alias-guards	green	0		language	
+typed-exception-payloads	red	1	compile-refused	engine,language	===SORRY!=== Error while compiling t/regression/typed-exception-payloads.raku
+typed-for-counted-range	green	0		engine,language	
+typed-hash-pair-value-checks-type	green	0		language	
+typed-int-store-lanes	green	0		engine	
+typed-param-refuses-other-type-objects	green	0		language	
+typed-param-var-is-value	green	0		language	
+typed-params-and-upto-loops	green	0		engine,language	
+typed-positional-param-element-and-item	green	0		language	
+typed-subtree-native-and-rat-leaves	green	0		engine,language	
+typed-where-variable-refusal	green	0		language	
+uint-type-constraint	green	0		language	
+unboxed-loop-lanes	green	0		engine,language	
+unclear-reread-fixes	red	1	assertions-fail	language	WhateverCode object coerced to string (please use .gist or .raku to do that)
+undeclared-attr-sorry-banner	green	0		language	
+undeclared-bare-names	green	0		language	
+undeclared-in-declaration-initializer	green	0		language	
+undeclared-operator-name	red	1	drives-rakupp	language	FAIL: one-argument infix call is refused — Bool::False vs Bool::True
+undeclared-routine-compile-time-report	green	0		language	
+undeclared-routine-reference	green	0		language	
+undeclared-type-in-declaration	red	1	assertions-fail	language	
+undeclared-var-compile-time	red	1	drives-rakupp	engine,language	Failed to remove the directory '$TMPDIR/rakupp-undeclared-lib-28205/l
+undeclared-variable-hint	green	0		language	
+undeclared-variable-routine-suggestions	green	0		language	
+undefined-array-head-lvalue-empty-match	green	0		language	
+uni-and-date-rendering	green	0		language	
+uni-encode-is-a-buf	green	0		language	
+unicmp-identical-level-is-nfd	red	1	assertions-fail	divergence	GOT More
+unicode-bracket-quote-nests	green	0		language	
+unicode-num-sigma-fold-collate	green	0		language	
+unicode-operator-names-apart	green	0		language	
+unicode-ops-quadratic	green	0		language	
+unicode-version-and-nfg	green	0		divergence,language	
+uniname-is-the-formal-name	green	0		language	
+uninit-warning-names-and-place	red	1	drives-rakupp	language	
+uniprop-against-the-ucd	red	1	assertions-fail	divergence,language	GOT "L" WANT "R"
+unit-module-our-sub-qualified	red	1	drives-rakupp	language	FAIL: a `my sub` is NOT published — only `our` is package-scoped
+unit-stash-exists-under-import-list	green	0		language	
+unknown-parent-message	green	0		language	
+unspace-after-block-close	green	0		language	
+unterminated-quotes-at-eof	red	1	drives-rakupp	divergence,language	unterminated-literal diagnostics broken:
+untyped-param-rejects-mu	green	0		language	
+usage-lists-every-alias	green	0		language	
+use-if-is-answered-natively	green	0		language	
+use-in-routine-body	red	1	drives-rakupp	engine,language	Failed to remove the file '$TMPDIR/rakupp-use-in-routine-28469/.preco
+use-ok-adverbed-name	green	0		language	
+use-ok-does-not-import	green	0		language	
+use-trace-pragma	green	0		language	
+use-v6e-needs-preview	green	0		language	
+use-ver-meta-provides	green	0		language	
+user-class-named-rat	green	0		language	
+user-infix-concat-meets-builtin	green	0		language	
+user-infix-filter-after-declarations	green	0		engine,language	
+user-infix-multi-over-core	green	0		language	
+user-infix-takes-a-type-object	green	0		language	
+user-method-vs-mop-noop	green	0		language	
+user-multi-infix-one-arg	green	0		language	
+user-multi-on-builtin-prefix	green	0		language	
+user-operators-compiled	timeout	142	timeout	engine,language	
+user-operators-metaops	green	0		engine,language	
+user-str-in-join-and-sprintf	green	0		language	
+user-terms-across-units	green	0		language	
+utf8-c8-stray-byte-positions	green	0		engine	
+utf8-c8-synthetic-stands-alone	green	0		language	
+val-complex-inf-nan	green	0		language	
+value-identity	green	0		language	
+value-phasers-run-at-their-phase	green	0		language	
+value-role-argument-accepts	green	0		language	
+valuelist-relocating-growth	green	0		engine	
+version-star-parts	green	0		language	
+version-wildcards-and-io-succ	green	0		language	
+vivified-scalar-is-itemized	green	0		language	
+vm-config-hash	green	0		language	
+vm-name-override	green	0		engine,language	
+vow-keep-needs-value	green	0		language	
+watch-ignores-writes-before-it	red	0	drives-rakupp	divergence	
+whatever-curries-user-postfix	green	0		language	
+whatever-curry-is-syntactic	green	0		language	
+whatever-curry-past-user-accepts	green	0		language	
+whatever-hyper-method-after-listop	green	0		language	
+whatever-prefix-numify	green	0		language	
+whatever-sub-and-modifier-decl	green	0		language	
+whatever-subscript-asks-the-container	green	0		language	
+whatever-value-infix-does-not-curry	green	0		language	
+whatever-value-method-does-not-curry	green	0		language	
+whatever-value-not-numeric	green	0		language	
+whatever-value-pair-key	green	0		language	
+whatever-value-smartmatch	green	0		language	
+when-condition-whatever-curry	green	0		engine,language	
+whenever-coerces-user-class-supply	green	0		language	
+whenever-done-semantics	green	0		language	
+whenever-nested-sub-and-react-teardown	red	130	dies-at-run-time	language	
+whenever-promise-emit-preserving	green	0		language	
+whenever-supply-transform-chain	red	0	assertions-fail	language	Potential difficulties:
+where-alias-checked	green	0		language	
+where-int-compare	green	0		engine	
+where-sees-earlier-params-ov-and-cursor	green	0		language	
+which-identity-and-set-op-elements	green	0		language	
+while-destructure-and-cando	green	0		language	
+who-stash-and-export-slots	green	0		language	
+will-never-work-compile-time	green	0		language	
+with-pointy-topic	green	0		language	
+word-list-escapes-comma-op-forward-type	green	0		language	
+wordop-name-called-as-listop	green	0		language	
+wordquote-colonpair-bracket	green	0		language	
+worker-exit-runs-end	green	0		language	
+worker-exit-vs-cycle-collector	green	0		engine	
+worker-lock-wait-exits-promptly	green	0		engine,language	
+worker-teardown-is-not-a-running-body	green	0		engine	
+wrap-builtin	green	0		language	
+xblock-listop-in-condition	green	0		language	
+xml-triad-backref-indirect-coerce	green	0		language	
+yamlish-issue-100	red	1	assertions-fail	language	
+zef-ecosystem-cluster	green	0		language	
+zef-install-cluster	green	0		language	
+zef-load-fixes	green	0		language	
+zen-slice-decontainerizes	red	1	assertions-fail	language	
+zero-denominator-rat-ordering	green	0		language	
+zero-denominator-rat-orders	green	0		language	
+zero-dep-module-sweep	green	0		language	
+zlib-framing-and-code-completeness	red	1	drives-rakupp	engine	Earlier failure:
