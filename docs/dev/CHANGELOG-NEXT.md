@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5.*
 
 ---
 
@@ -104,6 +104,16 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A reader of a handle leaves the rest on the handle** (4bbe5af5):
+  `$fh.lines.head(2)` read the handle to its end, so `$fh.get` after it was
+  Nil; it reads two lines now. The same for `.first`, an iterator, `.skip`,
+  `.unique`, `.rotor`, `Z` and every other view of `$fh.lines`: only a `for`,
+  an index, `.kv`, `.pairs` and a one-argument `.map` or `.grep` had left the
+  rest unread. `.lines($limit)` stops at its limit instead of reading up to it
+  at once, `.lines(:!chomp)` keeps the line endings, and `.tail(N)` reads
+  nothing until it is read. Over a 50 MB file `.lines.head(3)` held 122 MiB
+  and holds 11.
+  t/regression/handle-reader-leaves-the-rest.raku.
 - **A Seq reads its source as it is read** (fb6cb38c): `for
   $src.map({…}).unique {…}` ran the source to its end before the first
   iteration; it runs the source and then the body for each element now, as
