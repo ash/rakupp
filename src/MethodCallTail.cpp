@@ -944,6 +944,7 @@ static bool lazyArmTakes(std::string_view m, const ValueList& args) {
 static bool makesView(std::string_view m, const ValueList& args) {
     if (m == "map" || m == "flatmap" || m == "grep") return lazyArmTakes(m, args);
     if (m == "head" || m == "skip") return args.empty() || args[0].t == VT::Int;
+    if (m == "tail") return args.size() == 1 && args[0].t == VT::Int;   // (read whole, but not before it is read itself)
     return m == "Seq" || m == "list" || m == "List" || m == "cache" || m == "values" || m == "lazy" || m == "kv" ||
            m == "pairs" || m == "antipairs" || m == "flat" || m == "rotor" || m == "batch" ||
            m == "unique" || m == "squish" || m == "repeated" || m == "toggle" || m == "produce" || m == "slice";
@@ -2138,6 +2139,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         }
         if (m == "skip" && asItGoes) { // lazy skip: shared view starting n further along the source
             long long n = args.empty() ? 1 : std::max(0LL, args[0].toInt());
+            materializeLazy(inv, (size_t)n);   // (what it skips is read here, as Rakudo's `.skip` steps its iterator when it is called)
             Value src = inv;
             Value out = Value::array(); out.isList = true; out.s = "Seq";
             auto st = std::make_shared<LazySeqState>();

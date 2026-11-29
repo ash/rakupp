@@ -6568,20 +6568,10 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     if ((opEq(m, "new") || opEq(m, "bless")) && inv.t == VT::Type && pkgKind_.count(inv.s.copyText()) &&
         !classes_.count(inv.s))
         throw RakuError{Value::typeObj("X::AdHoc"), "You cannot create an instance of this type (" + inv.s + ")"};
-    // A handle's lazy `.lines` is read in full before a list method works on
-    // it (`$fh.lines.grep(…)`): only `for` and subscripts walk it line by line
-    // (…but not for its INDEX views: `.kv`/`.pairs`/`.antipairs` pull as they
-    // are read, so `for $fh.lines.kv -> \k, \v { last }` leaves the rest unread)
-    if (inv.t == VT::Array && inv.ext() && inv.arr() &&
-        std::static_pointer_cast<LazySeqState>(inv.ext())->finiteSource &&
-        m != "kv" && m != "pairs" && m != "antipairs" &&
-        // (…nor for a lazy map or grep view, which reads it as it is read: #262)
-        !(m == "grep" && !args.empty()) && !(m == "map" && args.size() == 1 && args[0].t == VT::Code && codeArity(args[0]) == 1) &&
-        // (…nor for a question about the object rather than its elements, and
-        // a List view is not read by sinking it — `Supply.list.sink` taps only)
-        m[0] != '^' && m != "WHAT" && m != "WHICH" &&
-        !(m == "sink" && std::static_pointer_cast<LazySeqState>(inv.ext())->listView))
-        forceLazy(inv);
+    // (A handle's lazy `.lines` was read in full here before any list method
+    // but a named few worked on it. It is a list still being produced, like a
+    // gather's: the lazy-list block reads it whole for the methods that need
+    // all of it, and its views read it as they are read.)
     // A JUNCTION argument autothreads: `$s.contains(none "01")` is a junction of
     // the per-eigenstate answers, which collapses later. This used to live only in
     // the MethodCall eval arm, so every internal caller lost it — the one that

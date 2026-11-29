@@ -304,6 +304,27 @@ bool Interpreter::seqViewMethod(const Value& inv, ValueList* items, std::string_
         });
         return true;
     }
+    if (m == "tail" && args.size() == 1 && args[0].t == VT::Int) {
+        // the last n: nothing is read until it is read itself, and then all of
+        // its source is (one that may never end refuses, where it always did)
+        auto* src = static_cast<const LazySeqState*>(inv.ext().get());
+        if (src->infinite || src->overEndless || src->declaredLazy || src->iterObj.t == VT::Object) return false;
+        const size_t n = (size_t)std::max(0LL, args[0].toInt());
+        auto last = std::make_shared<ValueList>();
+        auto at = std::make_shared<size_t>(SIZE_MAX);
+        out = viewOver(inv, pullOf(*this, inv, nullptr), 'x', [n, last, at](Pull& p, ValueList& o) {
+            if (*at == SIZE_MAX) {
+                Value v;
+                p.want = 4096;
+                while (p.next(v)) { last->push_back(std::move(v)); if (last->size() > 2 * n + 64) last->erase(last->begin(), last->end() - (std::ptrdiff_t)n); }
+                *at = last->size() > n ? last->size() - n : 0;
+            }
+            if (*at >= last->size()) return false;
+            o.push_back((*last)[(*at)++]);
+            return true;
+        });
+        return true;
+    }
     if (m == "slice" && !args.empty()) {
         // the elements at these positions, when they are asked for in order:
         // read as far as each one, and no further than the last

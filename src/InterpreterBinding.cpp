@@ -6324,7 +6324,7 @@ Value Interpreter::zxOp(const std::string& op, Value l, Value r) {
             auto gathering = [&](const Value& v) { auto* s = stateOf(v); return s && s->gatherSeq && !s->exhausted; };
             auto declLazy = [&](const Value& v) { auto* s = stateOf(v); return s && s->declaredLazy; };
             st->gatherSeq = gathering(l) || gathering(r);
-            st->declaredLazy = declLazy(l) || declLazy(r);
+            st->declaredLazy = zip ? declLazy(l) && declLazy(r) : declLazy(l) || declLazy(r);   // (a zip ends with its shorter side)
             st->finiteChain = st->mapView = !st->gatherSeq;
         }
         auto idx = std::make_shared<size_t>(0);

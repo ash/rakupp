@@ -14,8 +14,8 @@ scope), except for modules and packages of such names; see the "built" sections 
 source, a term or an operator, regex source, the routine is declared) are
 built, with the classes they turned up (holes, stored Nils, a pointy
 block's variable, a modifier loop written as a `map`, a type's name read as
-a routine). Of its opt-out list the first item is built (Seq streaming and
-the drain cap); three are left (handle readers, `Type(args)`, trait
+a routine). Of its opt-out list two items are built (Seq streaming and the
+drain cap; handle readers) and two are left (`Type(args)`, trait
 arguments). Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
@@ -1268,6 +1268,68 @@ Still listed, and why:
   (`continuationreset requires a continuation`), `.keys` of a Seq and
   `rotor()` as a routine have no stable answer, a two-parameter `grep`
   block dies.
+
+### Phase 4, opt-out: handle readers — built 2026-11-30
+
+The second item of the opt-out list: a reader of a handle is lazy unless it
+is marked eager.
+
+`$fh.lines` was lazy, and the handle was read out anyway. One block ahead of
+every method (`Builtins.cpp`) read a handle's lines in full "before a list
+method works on it", and excused a named few from that: `.kv`, `.pairs`,
+`.antipairs`, a one-argument `.map`, a `.grep`. So `for $fh.lines { last }`
+left nine lines on the handle and `$fh.lines.head(2)` left none.
+
+Probes first: `handle-reader-is-lazy`, 51 readers (`.lines` and its views,
+`.words`, `.comb`, `.split`, the one-at-a-time readers, a pipe, a
+CatHandle, a path) each read in twelve ways (a `for` that stops, `.head`,
+an index, `.first`, held unread, an iterator, a view of a view, `Z`,
+`.elems`), reporting what was read and what the handle hands out next.
+Before: 28 of 51 agreed with Rakudo. After: 47.
+
+What was built:
+
+- **The block is gone.** A handle's lines are a list still being produced,
+  as a gather's are, and the lazy-list block of the item above already says
+  which methods read such a list whole (`forceAll`, and the general arms
+  through `toList`) and which make a view of it. Nothing about handles is
+  left in the rule.
+- **`.lines($limit)` stops at its limit instead of reading up to it at
+  once.** `for $fh.lines(5) { last }` read five lines. With `:close` the
+  handle still closes the moment the limit is reached (Roast's
+  `.lines(2, :close)[^2]`).
+- **`.lines(:!chomp)` and `.lines(:chomp)`** are honoured for that read,
+  whatever the handle's own setting; the argument was dropped.
+- **`.tail(N)` is a view**: nothing is read until it is, and then all of it.
+  `my $t = $fh.lines.tail(3)` read the handle where it stood.
+- **`.skip(N)` steps over its N elements where it is called**, as Rakudo's
+  steps its iterator; it read nothing until it was read.
+- **A zip is lazy only if both sides are.** `($fh.lines.lazy Z (7, 8)).List`
+  was `(...)`.
+
+In the older `handle-reads` family 12 of 23 listed probes agree now.
+`known.txt`: 547 lines to 539.
+
+What it saves, over a 50 MB file of 500,000 lines (peak memory, user
+seconds, before → after): `.lines.head(3)`, 122 MiB and 0.07 s → 11 MiB and
+no measurable time; `.lines.unique`, `for … .lines.squish` and
+`.lines.tail(2)`, 137 MiB → 13 MiB at the same speed. `.lines.elems`,
+`.lines.grep(…).elems` and `.lines.map(…).sum` are unchanged.
+
+Still listed, and why:
+
+- **`$fh.lines.cache Z (7, 8)`** (and `.list`, `.List`): Rakudo's `Z` reads
+  a List to its end, and a Seq as far as it zips. Here both are read as far
+  as they are zipped.
+- **`.lines(:!chomp)` over a handle nothing has read from**: Rakudo applies
+  the argument from the second line (the first comes back chomped).
+- **`.words`, `.comb` and `.split`** read the handle whole in Rakudo too,
+  for a file this small; over a file larger than the text window `.words`
+  streams here (#262). The family has no probe that large.
+- **The readers are still written per kind of handle** (a file, standard
+  input, a pipe, a CatHandle each have a `.lines` of their own, and only
+  the file's takes a limit lazily). One reader over a "next line" function
+  would be the same move one level down.
 
 ## Phase 5 — tiers agree, or refuse
 

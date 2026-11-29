@@ -705,10 +705,11 @@ static std::string textFrom(Interpreter& I, const Value& inv, long long off, Tex
     return ss.str();
 }
 // Line `p` of a handle's line cache, with its terminator when `.chomp` is off
-static Value cachedLine(ValueMap& h, long long p) {
+// (`keep`: what the reader asked for, `.lines(:!chomp)` 1 or `.lines(:chomp)` 0; -1 the handle's own)
+static Value cachedLine(ValueMap& h, long long p, int keep = -1) {
     const Value& l = (*h["lines"].arr())[(size_t)p];
     auto ch = h.find("chomp"), eo = h.find("line-eols");
-    if (ch != h.end() && !ch->second.truthy() && eo != h.end() && eo->second.arr() &&
+    if ((keep < 0 ? ch != h.end() && !ch->second.truthy() : keep == 1) && eo != h.end() && eo->second.arr() &&
         p < (long long)eo->second.arr()->size())
         return Value::str(l.toStr() + (*eo->second.arr())[(size_t)p].toStr());
     return l;
@@ -5089,7 +5090,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             // `.lines` is LAZY, one line per pull from the handle's own
             // position: `for $fh.lines { …; last }` leaves the rest for the next
             // `$fh.lines`, and `$fh.lines[1,2]` reads three lines, not all.
-            // A limit (`.lines(2)`) still takes eagerly.
+            // A limit (`.lines(2)`) is where it stops, not how much it reads at once.
             if (m == "lines") {
                 long long limit = -1;
                 // any Numeric is a limit: 5, 5/1, 5e0, 5+0i and their allomorphs
@@ -5107,17 +5108,10 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 for (auto& av : args)
                     if (av.t == VT::Pair && av.namedArg && av.s == "close" && av.pairVal() && av.pairVal()->truthy())
                         closeArg = true;
-                if (limit >= 0) {
-                    for (long long got = 0; got < limit; got++) {   // (a window at a time, as `.get`)
-                        nextTextWindow(*this, inv, true);
-                        const long long p = (*inv.hash())["pos"].toInt();
-                        if (p >= (long long)(*inv.hash())["lines"].arr()->size()) break;
-                        out.arr()->push_back(withEol(p));
-                        (*inv.hash())["pos"] = Value::integer(p + 1);
-                    }
-                    if (closeArg) methodCall(const_cast<Value&>(inv), "close", ValueList{});
-                    return out;
-                }
+                int keepEol = -1;   // `:chomp` or `:!chomp` for this read, whatever the handle's own setting
+                for (auto& av : args)
+                    if (av.t == VT::Pair && av.namedArg && av.s == "chomp") keepEol = av.pairVal() && !av.pairVal()->truthy() ? 1 : 0;
+                auto left = std::make_shared<long long>(limit);
                 auto hs = inv.hashS();
                 auto st = std::make_shared<LazySeqState>();
                 st->streaming = st->finiteSource = st->dropsRead = true;
@@ -5125,18 +5119,25 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 // before: a slice that stops early leaves it open)
                 Value hv = inv;
                 Interpreter* self = this;
-                st->appendNext = [hs, hv, closeArg, self](ValueList& cache) -> bool {
+                st->appendNext = [hs, hv, closeArg, self, left, keepEol](ValueList& cache) -> bool {
                     // (the next window, when the cache has one: nextTextWindow)
-                    if (hs->count("wend") && !hs->count("closed")) nextTextWindow(*self, hv, true);
+                    if (*left != 0 && hs->count("wend") && !hs->count("closed")) nextTextWindow(*self, hv, true);
                     auto li = hs->find("lines"), pi = hs->find("pos");
                     if (li == hs->end() || pi == hs->end() || !li->second.arr()) return false;
                     long long p = pi->second.toInt();
+                    if (*left == 0) {   // (the limit: closed when it was reached, below; a limit of none is reached here)
+                        if (closeArg && !hs->count("closed")) { Value h = hv; self->methodCall(h, "close", ValueList{}); }
+                        return false;
+                    }
                     if (p >= (long long)li->second.arr()->size()) {
                         if (closeArg) { Value h = hv; self->methodCall(h, "close", ValueList{}); }
                         return false;
                     }
+                    if (*left > 0) --*left;
                     pi->second = Value::integer(p + 1);
-                    cache.push_back(cachedLine(*hs, p));
+                    cache.push_back(cachedLine(*hs, p, keepEol));
+                    // (with a limit the lines are all read the moment it is reached: `.lines(2, :close)[^2]` closes)
+                    if (*left == 0 && closeArg) { Value h = hv; self->methodCall(h, "close", ValueList{}); }
                     return true;
                 };
                 out.extM() = st;
