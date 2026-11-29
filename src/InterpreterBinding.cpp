@@ -3570,7 +3570,7 @@ void Interpreter::gatherProbeCheck() {
 bool seqIsLazy(const Value& v) {
     if (!(v.t == VT::Array && v.ext())) return false;
     auto* st = static_cast<LazySeqState*>(v.ext().get());
-    return !st->gatherSeq || st->declaredLazy;
+    return st->declaredLazy || !(st->gatherSeq || st->finiteChain);   // (a map or grep over a list that is all there: not lazy, as a gather)
 }
 
 static void forceLazyImpl(const Value& v) {
@@ -3872,6 +3872,7 @@ ValueList Interpreter::subSigCapture(const Value& v0, const std::vector<std::str
         for (auto& kv : *v.hash()) { Value na = Value::pair(kv.first, kv.second); na.namedArg = true; inner.push_back(na); }
         return inner;
     }
+    forceLazy(v);   // (a map or a gather nobody read yet: its elements)
     ValueList inner = (v.t == VT::Array && v.arr()) ? *v.arr()
                     : (v.t == VT::Range) ? v.flatten() : ValueList{v};
     // The value binds as its `.Capture`, and a LIST's Capture makes every
@@ -9518,8 +9519,7 @@ Value Interpreter::fatalCheckedMethodCall(Expr* e) {
     auto* mc = static_cast<MethodCall*>(e);
     if (mc->leanCall < 0) mc->leanCall = leanCallShape(mc) ? 1 : 0;
     ExecContext& t = tctx(); if (RAKUPP_UNLIKELY(t.heldCallOf == e)) { t.heldCallOf = nullptr; return std::move(t.heldCall); }   // (declCallLane's)
-    const bool lean = mc->leanCall == 1 && !t.lazyChainNode && mc->lazyChain == 0 && !mc->lazyTail &&
-                      t.catchFrames.empty() && !(t.bindRawTails && opEq(mc->method, "value"));
+    const bool lean = mc->leanCall == 1 && t.catchFrames.empty() && !(t.bindRawTails && opEq(mc->method, "value"));
     Value r = lean ? leanMethodCall(mc) : evalMethodCallExpr(e);
     if (RAKUPP_UNLIKELY(r.t == VT::Hash && r.hashKind == "Failure") &&
         !static_cast<MethodCall*>(e)->fatalExempt && fatalHere())

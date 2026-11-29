@@ -689,8 +689,6 @@ struct MethodCall : Expr {
     // one-argument map/grep: the links below it are built lazily, so a block
     // runs only for what the consumer reads (evalMethodCallExpr's lazy chain).
     // -1 undecided, 0 no, 1 yes (decided once, from the syntax)
-    mutable DecidedOnce<signed char> lazyChain{-1};
-    bool lazyTail = false; // a routine's or closure's VALUE: read lazily too (Parser's markLazyTail)
     // A call none of evalMethodCallExpr's special arms is written for — no
     // `.^`/`».`/`.?`/`.+`/`.=`, no computed or qualified name, none of the names
     // they test — which fatalCheckedMethodCall takes without them (leanCallShape).

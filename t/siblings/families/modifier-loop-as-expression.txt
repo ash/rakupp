@@ -1,0 +1,42 @@
+# `EXPR for LIST` where a value is wanted (after `do`, `gather`, `try`, in
+# parentheses, on the right of `=`) is the LOOP, run where it stands, and its
+# values are a List. The parser wrote the parenthesized spelling as a loop and
+# the statement-prefix spelling as `map({ EXPR }, LIST)`: a Seq, and a block
+# that runs only when the Seq is read, which under `gather` is never.
+# GENERALISE-PLAN phase 4 (found while making `map` run as it is read).
+=== gather-takes-in-the-loop
+my $x = gather take $_ for 0, 1; say $x.raku;
+=== gather-runs-when-read
+my $n = 0; my $z = gather take $n++ for 0, 1; say $n; say $z.raku; say $n;
+=== do-is-a-list
+my $d = do $_ * 2 for 0, 1; say $d.raku;
+=== do-into-array
+my @e = do $_ * 2 for 0, 1; say @e.raku;
+=== parenthesized
+my @f = ($_ * 2 for 0, 1); say @f.raku; say ($_ * 2 for 0, 1).raku;
+=== try-is-a-list
+my $t = try $_ * 2 for 0, 1; say $t.raku;
+=== pointy-block-is-the-body
+my @h = do -> $v { $v * 2 } for 0, 1; say @h.raku;
+=== list-valued-body
+my @i = do $_ xx 2 for 0, 1; say @i.raku;
+=== next-in-the-body
+my @j = do (next if $_ == 0; $_) for 0, 1; say @j.raku;
+=== last-in-the-body
+my @j = do (last if $_ == 1; $_) for 0, 1, 2; say @j.raku;
+=== topic-writes-through
+my @k = 1, 2; my @l = do $_++ for @k; say @k.raku, @l.raku;
+=== slip-spreads
+my @m = do slip($_, $_) for 0, 1; say @m.raku;
+=== with-a-condition
+my $w = do $_ if $_ for 0, 1, 2; say $w.raku;
+=== order-of-effects
+my @o; my @r = (@o.push("a$_") for 0, 1); @o.push: 'x'; say @o.join(' ');
+=== sunk-do
+my @o; do @o.push($_) for 0, 1; say @o.raku;
+=== eager-prefix
+my @o; my $e = eager @o.push($_) for 0, 1; say @o.raku;
+=== quietly-prefix
+my $q = quietly $_ * 2 for 0, 1; say $q.raku;
+=== once-prefix
+my $q = once $_ * 2 for 0, 1; say $q.raku;

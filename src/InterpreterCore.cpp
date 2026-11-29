@@ -2034,6 +2034,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             }
             // (a thread_local: read only for the statement that can use it)
             const unsigned long long refusalsBefore = e->kind == NK::Index ? g_subscriptRefusals : 0;
+            if (sink) tc.valContained = false;   // (what an EARLIER statement's block left says nothing of this one: a lazy map runs none)
             Value r = eval(e);
             // A SUNK `start` (nobody will await it) hands a death to the
             // scheduler's uncaught_handler, or ends the process (sunkStartBroke)
@@ -3054,7 +3055,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             ~TailVarG() { t.bindRawTails = b; t.tailVarSlot = s; }
         } tvg{tctx(), tctx().bindRawTails, tctx().tailVarSlot};
         if (!tailVars.empty()) { tctx().bindRawTails = &tailVars; tctx().tailVarSlot = nullptr; }
-        Value lvRaw = forListEval(fs->list.get());
+        Value lvRaw = eval(fs->list.get());
         // …a slot the loop's own scope still reaches: the same variable,
         // not one the block declared and has already let go of
         Value* tailSlot = nullptr;
@@ -3063,8 +3064,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 if (tctx().cur->find(static_cast<const VarExpr*>(n)->name) == ts) { tailSlot = ts; break; }
         tctx().bindRawTails = tvg.b; tctx().tailVarSlot = tvg.s;
         if (!lvRaw.itemized) seqUse(lvRaw, SeqUse::Iterate);   // a Seq is read once (SeqToken)
-        Value lv = iterationSourceOf(lvRaw);
-        drainIfFiniteLazy(lv);
+        Value lv = iterationSourceOf(lvRaw);   // (a lazy one is read as the loop goes: walkedLive)
         // `STMT for A .. B` over machine integers: a loop kernel, on the test
         // the block form's integer-Range path makes, for a range whose ends
         // are machine integers (a BigInt end rides in ext()), and only for a
@@ -3226,18 +3226,17 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                                   fs->list->kind == NK::Call || fs->list->kind == NK::MethodCall);
             bool oneItem = !viaIterator && !(lv.t == VT::Array && lv.arr() && lv.s == "Slip") && !lists &&
                 (lv.itemized || (dollar && !valueBound));
-            if (lists) { lv = forListOf(lv); drainIfFiniteLazy(lv); }
-            // an ENDLESS lazy source iterates LIVE, growing just-in-time —
-            // a snapshot would freeze `.say for (1 xx *)` at the cached
-            // prefix (issue #30); finite lazies were drained above.
-            // An unfinished GATHER is live for the same reason: nothing
-            // knows where it ends, and draining it to find out is the
-            // work this avoids (see drainIfFiniteLazy).
+            if (lists) lv = forListOf(lv);
+            // A lazy source whose producer has not said it is done is read
+            // LIVE, one pull an iteration, whatever built it (walkedLive): an
+            // endless one (a snapshot would freeze `.say for (1 xx *)` at the
+            // cached prefix, issue #30), a gather, a stream, and a map or
+            // grep, whose block runs as the loop reads.
             PRef<ValueList> liveArr;
             std::shared_ptr<LazySeqState> liveSt;
             if (!oneItem && lv.t == VT::Array && lv.arr() && lv.ext() && !isMultiDimShaped(lv)) {
                 auto st = std::static_pointer_cast<LazySeqState>(lv.ext());
-                if (st->appendNext && (st->infinite || st->overEndless || st->streaming || (st->gatherSeq && !st->exhausted)))
+                if (st->walkedLive())
                     { liveSt = st; liveArr = lv.arrS(); }
             }
             // an integer Range is walked by its ends, as the block form walks
@@ -3322,10 +3321,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         if (hadTopic) env->vars["$_"] = savedTopic; else env->vars.erase("$_");
         return forResult();
     }
-    Value listvRaw = forListEval(fs->list.get());
+    Value listvRaw = eval(fs->list.get());
     if (!listvRaw.itemized) seqUse(listvRaw, SeqUse::Iterate);   // a Seq is read once (SeqToken)
-    Value listv = iterationSourceOf(listvRaw);
-    drainIfFiniteLazy(listv);
+    Value listv = iterationSourceOf(listvRaw);   // (a lazy one is read as the loop goes: walkedLive)
     bool viaIterator = listvRaw.t == VT::Object && listv.t != VT::Object && !boxedIteration(listvRaw);
     // a user object doing the Iterator role iterates by the pull-one
     // protocol: drain it (until IterationEnd) and loop over the values
@@ -3379,7 +3377,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                              fs->list->kind == NK::Call || fs->list->kind == NK::MethodCall);
     bool scalarItem = !viaIterator && !(listv.t == VT::Array && listv.s == "Slip" && listv.arr()) && !lists &&
         (listv.itemized || (dollar && !constantVar));
-    if (lists) { listv = forListOf(listv); drainIfFiniteLazy(listv); }
+    if (lists) listv = forListOf(listv);
     // Each element of an ARRAY lives in its own scalar container, so
     // iterating one hands the body an ITEMIZED value: over `my @t =
     // (1,2),(3,4)`, Rakudo's `for @t { say $_.raku }` says `$(1, 2)`.
@@ -3778,9 +3776,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         // (a LIVE lazy source — streaming, endless, an unfinished
         // gather — has nothing cached yet: it is walked by the general
         // loop below, which pulls one element per iteration)
-        const bool liveLazy = listv.ext() && [&] {
+        const bool liveLazy = listv.ext() && [&] {   // (…but a map or grep of a list that is all there holds no more than the list: the loop just below pulls it)
             auto st = std::static_pointer_cast<LazySeqState>(listv.ext());
-            return st->appendNext && (st->infinite || st->overEndless || st->streaming || (st->gatherSeq && !st->exhausted));
+            return st->walkedLive() && (st->dropsRead || !st->finiteChain);
         }();
         // PACKED-ARRAY-PLAN: `for @a` over a still-packed array walks the
         // words, and a write through the topic goes back as a word while it
@@ -3867,7 +3865,11 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         // container — the one-element view endsArrayView names, below
         if (aliasVars && listv.t != VT::Array && endsElementCall(fs->list.get()))
             listv = Value::array(ValueList{listv});
-        if (listv.t == VT::Array && listv.arr() && !liveLazy) {
+        // `for @a.grep(PRED) { $_ = … }` writes the array's own elements: the
+        // positions grep keeps (grepArrayView), found here, where the grep
+        // itself is still unread — and stays so
+        auto grepView = liveLazy && aliasVars ? grepArrayView(fs->list.get()) : nullptr;
+        if (listv.t == VT::Array && listv.arr() && (!liveLazy || grepView)) {
             auto arr = listv.arrS(); // share, don't copy the elements
             // `$_` is rw-aliased to the elements when the source is a mutable
             // `@`-variable, so `for @a { $_ *= 10 }` writes back into @a.
@@ -3891,14 +3893,13 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 // write back the wrong ones.
                 else if (auto d = valuesArrayAlias(fs->list.get())) { arr = d; rw = true; }
                 else if (auto d = reverseArrayAlias(fs->list.get())) { arr = d; rw = true; reversed = true; }
-                else if (auto gv = grepArrayView(fs->list.get());
+                else if (auto gv = grepView ? grepView : grepArrayView(fs->list.get());
                 gv || (gv = sliceArrayView(fs->list.get())) || (gv = endsArrayView(fs->list.get()))) {
                     arr = gv->first; rw = true; pick = std::move(gv->second); picked = true;
                 }
             }
             // An ENDLESS lazy source (`1 xx *`, an infinite `...` seq, a
-            // .map view over one — drainIfFiniteLazy above materialised
-            // every finite one) grows JUST-IN-TIME: one more element when
+            // .map view over one) grows JUST-IN-TIME: one more element when
             // the loop walks off the cached prefix, so `for (1 xx *) {
             // last if … }` loops instead of silently stopping at the
             // prefix (issue #30). Such a loop has no positional last
@@ -3908,16 +3909,13 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             auto lzst = listv.ext() && arr == listv.arrS()
                             ? std::static_pointer_cast<LazySeqState>(listv.ext())
                             : std::shared_ptr<LazySeqState>();
-            // An unfinished GATHER grows the same way, and for the same
-            // reason: it was not drained on the way in because nothing
-            // knows where it ends (see drainIfFiniteLazy), so this loop
-            // is what pulls on it. Unlike a truly endless source it can
-            // RUN OUT, and then it does have a positional last
-            // iteration — which is why `live` and `endless` are two
-            // flags rather than one.
+            // Any other source with a producer still running (a gather, a
+            // map or grep: walkedLive) grows the same way: this loop is
+            // what pulls on it. Unlike a truly endless source it can RUN
+            // OUT, and then it does have a positional last iteration —
+            // which is why `live` and `endless` are two flags, not one.
             const bool endless = lzst && lzst->appendNext && lzst->infinite;
-            const bool live = endless ||
-                (lzst && lzst->appendNext && lzst->gatherSeq && !lzst->exhausted);
+            const bool live = endless || (lzst && lzst->walkedLive());
             auto growTo = [&](size_t want) -> bool { // true = element `want` exists
                 if (want < arr->size()) return true;
                 if (!live) return false;
@@ -4053,17 +4051,15 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         }
     }
     ValueList items;
-    // An ENDLESS lazy source iterates the LIVE list, growing it
-    // just-in-time per iteration — a snapshot would freeze the loop at
-    // whatever prefix happened to be cached (issue #30). Finite lazies
-    // were drained above and keep the snapshot path; an unfinished
-    // GATHER is live too, since nothing knows where it ends and finding
-    // out costs a run of its generator (see drainIfFiniteLazy).
+    // A lazy source whose producer has not said it is done iterates the
+    // LIVE list, growing it just-in-time per iteration (walkedLive): a
+    // snapshot would freeze the loop at whatever prefix happened to be
+    // cached (issue #30), and a map's block runs as the loop reads.
     PRef<ValueList> liveArr;
     std::shared_ptr<LazySeqState> liveSt;
     if (!scalarItem && listv.t == VT::Array && listv.arr() && listv.ext()) {
         auto st = std::static_pointer_cast<LazySeqState>(listv.ext());
-        if (st->appendNext && (st->infinite || st->overEndless || st->streaming || (st->gatherSeq && !st->exhausted)))
+        if (st->walkedLive())
             { liveSt = st; liveArr = listv.arrS(); }
     }
     // a Blob/Buf iterates its BYTES (as Int) — `for $data -> $b1,$b2?,$b3?`
@@ -4729,6 +4725,19 @@ void Interpreter::typeCheckBindImpl(const Param& p, const Value& v, bool blockPa
         p.type + " but got " + v.typeName() + " (" + typeCheckRepr(v) + ")");
 }
 
+// An `@` parameter's argument with every element in hand. A map, a grep or a
+// gather nobody has read is not lazy: it is read here, to its end, and is
+// then a list like any other (a Seq binds as the List of its values).
+static bool listInHand(Value& v) {
+    if (!v.ext()) return true;
+    if (v.itemized || seqIsLazy(v)) return false;
+    forceLazy(v);
+    auto* st = static_cast<LazySeqState*>(v.ext().get());
+    if (!st->exhausted || st->infinite) return false;
+    v.extM().reset();
+    return true;
+}
+
 // A slurpy argument that is lazy as Rakudo means it, an endless Range or a
 // lazy list: the list to pull its elements from, and whether it ever ends.
 static bool slurpyLazySource(Interpreter& I, const Value& x, Value& src, bool& endless) {
@@ -5307,7 +5316,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                         if (u.isList && u.s == "Seq") { u.seqTouch(); u.s.clear(); }   // a Seq in a `$`
                         bv = u.isList ? u : coerceArray(u);
                     }
-                    else if (bv.t == VT::Array && !p.isCopy && !bv.ext()) {
+                    else if (bv.t == VT::Array && !p.isCopy && listInHand(bv)) {
                         if (bv.s == "Seq") bv.s.clear();   // a reified Seq binds as a List
                     }
                     else {
@@ -5441,7 +5450,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 // Digest::RIPEMD its constant table: `flat @c »xx» 16` over a
                 // destructured `@c` gave 5 entries instead of 80. `is copy` still
                 // copies into an Array, which is what makes THAT arm give 2.
-                else if (v.t == VT::Array && !p.isCopy && !v.ext()) {
+                else if (v.t == VT::Array && !p.isCopy && listInHand(v)) {
                     // bind: share the buffer. A reified Seq binds as the LIST it
                     // becomes — Rakudo's `sub f(@c)` over `(1,2,3).Seq` answers
                     // List, not Seq; the values and the one-shot-ness are already
@@ -26770,7 +26779,7 @@ Value Interpreter::evalCall(Call* c) {
             // read to its end first: the subs walk the elements they hold, and
             // one that had not been pulled held none — `slip`, `cache`, `zip`,
             // `cross`, `any`, `first` and `flat(f(), $x)` saw an empty list
-            if (c->name != "eager" && !(c->name == "list" && args.size() == 1))
+            if (!builtinTakesListAsIs(c->name, args.size()))
                 for (auto& a : args)
                     if (a.t == VT::Array) { if (a.ext()) drainIfFiniteLazy(a); a.seqTouch(); }
             // a WRAPPED builtin goes the long way so its wrapper stack runs
@@ -27953,7 +27962,7 @@ Value Interpreter::evalIndex(Index* idx) {
     // A lazy list (infinite `… … *` / lazy `.map`): grow its prefix to cover the
     // requested index/slice before subscripting.
     if (base.t == VT::Array && base.ext() && !idx->isHash) {
-        Value iv = subscriptKey(idx->index.get());
+        if (!early) early = subscriptKey(idx->index.get()); const Value& iv = *early;   // (evaluated ONCE: the arms below take it, `$s[$i++]`)
         // an infinite lazy array has no end: `@a[*-1]` / `@a[*]` can't be indexed
         if (std::static_pointer_cast<LazySeqState>(base.ext())->infinite &&
             (iv.t == VT::Whatever || (iv.t == VT::Code && iv.code() && iv.code()->ci().isWhateverCode)))
@@ -28494,7 +28503,7 @@ Value Interpreter::evalIndex(Index* idx) {
                 return out;
             }
         }
-        Value iv = subscriptKey(idx->index.get());
+        Value iv = early ? *early : subscriptKey(idx->index.get());
         // A LAZY array reifies up to the index before an adverb looks at it:
         // `my @a = 1...*; @a[2]:delete` must delete the 3 that is there, not a
         // slot nothing has pulled yet — a later read would pull it back fresh
@@ -29024,7 +29033,10 @@ Value Interpreter::evalIndex(Index* idx) {
                 // element, not the two seeds that happened to be materialised.
                 // (fft.raku halves its input that way; a 2-element list sliced
                 // back to 2 recursed until the depth guard fired.)
-                if (iv.t == VT::Array && iv.ext()) {
+                // (a map or grep over a list that is all there is no lazy index: all of it)
+                const bool chainIdx = iv.t == VT::Array && iv.ext() && static_cast<LazySeqState*>(iv.ext().get())->finiteChain;
+                if (chainIdx) forceLazy(iv);
+                if (iv.t == VT::Array && iv.ext() && !chainIdx) {
                     for (size_t k = 0; ; k++) {
                         if (k >= iv.arr()->size()) {
                             materializeLazy(iv, k + 1);
@@ -31989,7 +32001,6 @@ Value elemScalarRecord(Interpreter& I, const Value& guard, const Value& value); 
 
 Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     auto* mc = static_cast<MethodCall*>(e);
-    LazyChainMark lazyMark(mc);   // `.first` over map/grep reads lazily (InterpreterCalls.cpp)
     // `$node.left` — an attribute ACCESSOR on a plain user object is answered here, before the special
     // arms below, none of which a call of this shape can meet (plainShape; `.value` only while a binding's
     // raw tail is pending). A miss keeps the invocant, as fatalCheckedMethodCall's lean path hands its own.
@@ -33073,7 +33084,6 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
         if (ci) userMeth = ci->findMethod(mname);
     }
     TranspCall transp{tctx(), userMeth ? *userMeth : Value()};
-    if (lazyMark.wanted) inv = lazyChainSource(inv, mname, args);
     Value res = methodCall(inv, mname, std::move(args), &mc->args);
     // …and a Seq it answers with is a Seq of its own (SeqToken)
     seqMint(res, inv);

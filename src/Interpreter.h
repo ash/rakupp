@@ -2041,7 +2041,6 @@ struct ExecContext {
     // The map/grep link a `.first`/`.head` above it asked to stay LAZY (see
     // evalMethodCallExpr's lazy chain): only that node, while its invocant is
     // evaluated. Null everywhere else.
-    const Expr* lazyChainNode = nullptr;
     // The assignment whose store is guarded while its right side runs, and the
     // frame it runs in: evalAssignInner's general path sets both and stores
     // nothing once a cooperative next/last/redo/return is up, so a control word
@@ -2102,11 +2101,10 @@ struct LazySeqState {
     // a LIST over a finished stream (`Supply.list`): read like a handle's lines,
     // but sinking a List reads nothing, so a sunk `.list` raises no quit error
     bool listView = false;
-    // an Array's own elements, read lazily by a map/grep a `.first` stops early
-    // (lazyChainSource): the buffer IS the array's, so a block's write to `$_`
-    // lands in the element, as the eager map's does
-    bool aliasSource = false;
-    bool finiteChain = false; // a map/grep view over a FINITE source: not lazy (`.is-lazy`), as in Rakudo
+    // a map or grep (or a view of one) over a list that is all there: read as
+    // it is asked for, but not lazy (`.is-lazy`), and read whole by whatever
+    // wants a list (an assignment, a sink, a method that is no view)
+    bool finiteChain = false;
     // The producer only appends: it never reads the buffer back, nor counts
     // by its size. A reader that ALONE holds the buffer may then drop what it
     // has read, as Rakudo's single-pass Seq keeps nothing (issue #263); the
@@ -2127,6 +2125,10 @@ struct LazySeqState {
     // May not end: endless, a view over one, lazy by declaration. Reading ALL
     // of one (kDrainAll) stops at a million; any other is read to its end (a
     // cap on EVERY read stopped `(gather …).elems` at 1,000,000 without a word)
+    // What a `for` asks: is there a producer that has not said it is done? Then
+    // the loop reads it as it goes, one pull an iteration, whatever built it
+    // (an endless source, a stream, a gather, a map or grep nobody has read).
+    bool walkedLive() const { return appendNext && !exhausted; }
     bool mayNotEnd() const { return infinite || mayEnd || overEndless || (declaredLazy && !exhausted); }
     // How many elements the NEXT appendNext call is wanted for, when the caller
     // knows (materializeLazy does); 0 means one. A gather's coroutine runs until
@@ -2843,21 +2845,12 @@ public:
     void materializeLazy(const Value& v, size_t n);
     static constexpr size_t kDrainAll = (size_t)-1;
     void drainIfFiniteLazy(const Value& v);         // …all of it, when the list is lazy but finite
-    // `@h.map({…}).grep(*.so).first` runs the block only until `first` has its
-    // answer, as Rakudo's lazy Seq does (InterpreterCalls.cpp). Every method
-    // call opens one of these: it says whether a `.first`/`.head` above asked
-    // this map/grep to stay lazy, and passes the request on to the link below.
-    struct LazyChainMark {
-        explicit LazyChainMark(const MethodCall* mc) : was(tctx().lazyChainNode) {
-            if (RAKUPP_UNLIKELY(was != nullptr || mc->lazyChain != 0 || mc->lazyTail)) arm(mc);
-        }
-        ~LazyChainMark() { if (on) tctx().lazyChainNode = was; }
-        void arm(const MethodCall* mc);
-        const Expr* was;
-        bool wanted = false, on = false;
-    };
-    // …and the invocant such a link reads from, lazily (or itself, unchanged)
+    // The source a one-argument map or grep reads without a snapshot of it
+    // (a plain Array's own elements, an Int Range counted out), or the invocant
+    // itself (MethodCallTail.cpp)
     Value lazyChainSource(const Value& inv, const std::string& m, const ValueList& args);
+    Value lazyMapOver(const Value& inv, const Value& fn);     // …and the lazy arms over it, or over any list with a producer
+    Value lazyGrepOver(const Value& inv, const Value& pred);
     // Store through an lvalue expression, refusing a readonly container. Used by
     // the `.=` write-backs, which do not go through the assignment operator and
     // so never met its guard.
@@ -4062,7 +4055,6 @@ public:
     // Channel, a Supply, a Match, a class's own `list`); forListOf gives it
     bool forListsValue(const Value& v, bool bare);
     Value forListOf(const Value& v);
-    Value forListEval(Expr* e);   // a `for` loop's list: `RANGE.map(…)` read as the loop goes (MethodCallTail.cpp)
     std::thread::id mainThreadId() const { return mainThread_; } // `exit` ends the process from any thread
     // The END phasers of the run() in progress, for an `exit` (or an unhandled
     // cued die) on a worker thread to run before it ends the process, as
@@ -6037,7 +6029,14 @@ inline Value rtConcat(const Value& l, const Value& r) {
 // at program start (__rakupp_register → Interpreter::builtinPtr); a null (not a
 // registered builtin — e.g. a module-loaded routine) falls back to the full
 // by-name callBuiltin path, so semantics are identical.
+// A builtin routine walks the elements its arguments hold, so a finite lazy
+// one (a map or grep nobody read) is read to its end first, in every tier:
+// the interpreter's call (evalCall) and the compiled one below. The two
+// routines that take a list as it stands are the exceptions.
+inline bool builtinTakesListAsIs(std::string_view name, size_t nargs) { return name == "eager" || (name == "list" && nargs == 1); }
+void rtBuiltinArgsWhole(Interpreter& I, const char* name, ValueList& args);   // (Interpreter.cpp)
 inline Value rtCallB(Interpreter& I, const BuiltinFn* f, const char* name, ValueList args) {
+    for (auto& a : args) if (RAKUPP_UNLIKELY(a.t == VT::Array && a.ext())) { rtBuiltinArgsWhole(I, name, args); break; }
     if (f) return (*f)(I, args);
     return I.callBuiltin(name, std::move(args));
 }
@@ -6357,14 +6356,15 @@ Value rtAccessorAssign(Interpreter& I, Value& inv, const std::string& name, Valu
 Value rtArrayVal(const Value& v);
 inline Value rtForList(const Value& v) {
     if (v.itemized && (v.t == VT::Array || v.t == VT::Hash)) { Value a = Value::array(); a.arr()->push_back(v); return a; }
-    // A source the interpreter's `for` iterates LIVE (execForStmt's liveSt)
-    // stays lazy here as well, and rtForHas grows it a turn at a time: an
-    // endless one, a STREAMING one and an unfinished gather. rtArrayVal reads a
+    // A source the interpreter's `for` iterates LIVE (execForStmt's liveSt,
+    // walkedLive) stays lazy here as well, and rtForHas grows it a turn at a
+    // time: an endless one, a STREAMING one, an unfinished gather, a map or
+    // grep nobody has read. rtArrayVal reads a
     // handle's lines to the end first, so a compiled `for $*IN.lines` answered
     // nothing until stdin was closed, and a gather ran ahead of its loop body.
     if (v.t == VT::Array && v.arr() && v.ext() && !isMultiDimShaped(v)) {
         auto st = std::static_pointer_cast<LazySeqState>(v.ext());
-        if (st->appendNext && (st->infinite || st->streaming || (st->gatherSeq && !st->exhausted))) return v;
+        if (st->walkedLive()) return v;
     }
     return rtArrayVal(v);
 }

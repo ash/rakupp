@@ -2028,6 +2028,9 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         // PDF::COS::Tie::Array reads every tied element that way.
         ValueList posArgs;
         for (auto& a : args) if (!(a.t == VT::Pair && a.namedArg)) posArgs.push_back(a);
+        // (a lazy list is read as far as the index asked for: a map nobody read yet has none stored)
+        if (inv.ext() && posArgs.size() == 1 && posArgs[0].t == VT::Int && posArgs[0].i >= 0 && (m == "AT-POS" || m == "EXISTS-POS"))
+            materializeLazy(inv, (size_t)posArgs[0].i + 1);
         const ValueList& args = posArgs;    // indices only, from here down
         // multi-dim access (`@a.AT-POS(i, j)`): walk each index level.
         // ASSIGN-POS and BIND-POS take a trailing value, so their last arg is it.

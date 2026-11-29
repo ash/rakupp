@@ -1,0 +1,57 @@
+=== gather-takes-in-the-loop
+| $((0, 1).Seq)
+[exit 0]
+=== gather-runs-when-read
+| 0
+| $((0, 1).Seq)
+| 2
+[exit 0]
+=== do-is-a-list
+| $(0, 2)
+[exit 0]
+=== do-into-array
+| [0, 2]
+[exit 0]
+=== parenthesized
+| [0, 2]
+| (0, 2)
+[exit 0]
+=== try-is-a-list
+| $(0, 2)
+[exit 0]
+=== pointy-block-is-the-body
+| [0, 2]
+[exit 0]
+=== list-valued-body
+| [(0, 0).Seq, (1, 1).Seq]
+[exit 0]
+=== next-in-the-body
+| [(1,),]
+[exit 0]
+=== last-in-the-body
+| [(0,),]
+[exit 0]
+=== topic-writes-through
+| [2, 3][1, 2]
+[exit 0]
+=== slip-spreads
+| [0, 0, 1, 1]
+[exit 0]
+=== with-a-condition
+| $(1, 2)
+[exit 0]
+=== order-of-effects
+| a0 a1 x
+[exit 0]
+=== sunk-do
+| [0, 1]
+[exit 0]
+=== eager-prefix
+| [0, 1]
+[exit 0]
+=== quietly-prefix
+| $(0, 2)
+[exit 0]
+=== once-prefix
+| $(0, 2)
+[exit 0]

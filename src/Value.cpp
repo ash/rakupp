@@ -2332,6 +2332,8 @@ static int valueCmpImpl(const Value& a, const Value& b) {
     // Lists compare elementwise, shorter-is-less on a tie — so a sort key of
     // `{ -.value, .key }` orders by the first element, then the second.
     if (a.t == VT::Array && b.t == VT::Array && a.arr() && b.arr() && a.enumName().empty() && b.enumName().empty()) {
+        if (a.ext()) forceLazy(a);   // (a map or a gather nobody read yet: its elements)
+        if (b.ext()) forceLazy(b);
         size_t n = std::min(a.arr()->size(), b.arr()->size());
         for (size_t k = 0; k < n; k++) {
             int c = valueCmp((*a.arr())[k], (*b.arr())[k]);

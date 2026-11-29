@@ -305,45 +305,25 @@ void Interpreter::registerBuiltinsPart5() {
         if (a.size() == 2 && a[0].t == VT::Code && a[1].t == VT::Array && a[1].arr() &&
             !a[1].isList && !a[1].itemized && !a[1].shape())
             return I.methodCall(a[1], "map", ValueList{a[0]});
-        Value out = Value::array(); out.isList = true; out.s = "Seq";
-        auto emit = [&](const Value& v) {
-            Value r = I.callCallable(a[0], {v});
-            if (r.t == VT::Array && r.isList && r.s == "Slip")
-                for (auto& x : *r.arr()) out.arr()->push_back(x);
-            else out.arr()->push_back(r);
-        };
-        // a block taking SEVERAL elements at a time (`map -> $a, $b { … }, @list`)
-        // is the method's business: it knows how to chunk by arity
-        if (a.size() >= 2 && a[0].t == VT::Code && a[0].code() && a[0].code()->ci().params) {
-            size_t npos = 0;
-            for (auto& p : *a[0].code()->ci().params) if (!p.named && !p.slurpy) npos++;
-            if (npos > 1 || !a[0].code()->ci().placeholders.empty()) {
-                Value lst = Value::array(); lst.isList = true;
-                if (a.size() == 2) *lst.arr() = toList(a[1]);
-                else for (size_t i = 1; i < a.size(); i++) {
-                    if (a[i].t == VT::Array && a[i].isList && a[i].s == "Slip") for (auto& v : *a[i].arr()) lst.arr()->push_back(v);
-                    else lst.arr()->push_back(a[i]);
-                }
-                return I.methodCall(lst, "map", ValueList{a[0]});
-            }
+        if (a.size() < 2 || a[0].t != VT::Code) { Value out = Value::array(); out.isList = true; out.s = "Seq"; return out; }
+        // Any other list is the METHOD's too, which chunks by arity and runs the
+        // block as the result is read (one implementation, as `grep` below).
+        // The single-arg rule: ONE list argument is iterated; with SEVERAL, each
+        // argument is one element (a parenthesized group stays whole —
+        // Digest::RIPEMD maps a destructuring block over two tuples), except a
+        // Slip, which always flattens in; and an ITEMIZED one (`map {…}, $hash`,
+        // `${…}`) is one element.
+        if (a.size() == 2 && a[1].t == VT::Range && !a[1].itemized) return I.methodCall(a[1], "map", ValueList{a[0]});
+        Value lst = Value::array(); lst.isList = true;
+        if (a.size() == 2 && (a[1].t == VT::Hash || a[1].t == VT::Array) && a[1].itemized &&
+            a[1].hashKind.empty() && a[1].enumName().empty())
+            lst.arr()->push_back(a[1]);
+        else if (a.size() == 2) *lst.arr() = toList(a[1]);
+        else for (size_t i = 1; i < a.size(); i++) {
+            if (a[i].t == VT::Array && a[i].isList && a[i].s == "Slip") for (auto& v : *a[i].arr()) lst.arr()->push_back(v);
+            else lst.arr()->push_back(a[i]);
         }
-        if (a.size() >= 2 && a[0].t == VT::Code) {
-            // the single-arg rule: ONE list argument is iterated; with SEVERAL,
-            // each argument is one element (a parenthesized group stays whole —
-            // Digest::RIPEMD maps a destructuring block over two tuples), except
-            // a Slip, which always flattens in
-            // …and an ITEMIZED one (`map {…}, $hash`, `${…}`) is one element
-            if (a.size() == 2 && (a[1].t == VT::Hash || a[1].t == VT::Array) && a[1].itemized &&
-                a[1].hashKind.empty() && a[1].enumName().empty())
-                emit(a[1]);
-            else if (a.size() == 2) { for (auto& v : toList(a[1])) emit(v); }
-            else for (size_t i = 1; i < a.size(); i++) {
-                if (a[i].t == VT::Array && a[i].isList && a[i].s == "Slip")
-                    for (auto& v : *a[i].arr()) emit(v);
-                else emit(a[i]);
-            }
-        }
-        return out;
+        return I.methodCall(lst, "map", ValueList{a[0]});
     };
     B["grep"] = [](Interpreter& I, ValueList& a) -> Value {
         // …and the same for grep: the method form pulls lazily, this one did not
@@ -1071,6 +1051,7 @@ void Interpreter::registerBuiltinsPart5() {
             }
             // a NESTED list of awaitables is awaited all the way down
             if (p.t == VT::Array && p.arr() && p.enumName().empty() && p.hashKind.empty()) {
+                if (p.ext()) forceLazy(p);   // (`await @x.map: { start {…} }`: every Promise of it)
                 Value out = Value::array(); out.isList = true;
                 for (auto& e : *p.arr()) { Value ee = e; out.arr()->push_back(resolve(ee)); }
                 return out;
@@ -1255,6 +1236,7 @@ void Interpreter::registerBuiltinsPart5() {
             auto it = p.hash()->find("result"); return it != p.hash()->end() ? it->second : p; // plain/old-style
         };
         if (a.size() == 1 && a[0].t == VT::Array) {
+            if (a[0].ext()) forceLazy(a[0]);   // (`await @x.map: { start {…} }`: every Promise of it)
             Value out = Value::array(); out.isList = true;
             for (auto& x : *a[0].arr()) out.arr()->push_back(resolve(x));
             return out;

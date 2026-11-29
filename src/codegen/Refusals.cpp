@@ -40,9 +40,6 @@ const char* methodRefusal(const MethodCall* m, bool& routineWide) {
     if (m->method == "backtrace") return ".backtrace";
     if (m->method == "mess") return ".mess";
     routineWide = false;
-    // a map/grep a routine hands back is a lazy Seq its caller reads (the
-    // parser's markLazyTail); the native call ran every block where it stood
-    if (m->lazyTail) return "a map or grep returned lazily";
     // a wrapper must see every call, and a native call reaches the body directly
     if (m->method == "wrap") return ".wrap";
     if (m->method == "unwrap") return ".unwrap";

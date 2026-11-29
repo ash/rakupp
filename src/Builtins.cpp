@@ -5641,6 +5641,7 @@ static void jfEncode(const Value& v, const JfOpts& o, int level, std::string& ou
             // how to jsonify Capture", and that is its answer to give
             if (v.hashKind == "Capture") return jfOutside(v, o, "cannot serialise a Capture", out);
             if (!v.arr()) { out += o.pretty ? "[\n]" : "[]"; return; }
+            if (v.ext()) forceLazy(v);   // (a map or a gather nobody read yet: its elements)
             auto& xs = *v.arr();
             if (o.pretty) {
                 // JSON::Fast's exact shape: "[\n<ind>… ,\n<ind>… \n<outd>]",

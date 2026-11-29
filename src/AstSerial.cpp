@@ -391,15 +391,14 @@ template <class IO> void visit(IO& io, Call& n)     { F(io, n.name); ioExpr(io, 
                                                       F(io, n.parenned);    // P1 surface fact
                                                       F(io, n.fatalExempt); }
 // The parser decides these flags and records them nowhere else, so a cached
-// module that dropped them ran differently from the second load on: a returned
-// `.map` ran every block where `.head` asks for one (lazyTail — FunctionalParsers'
-// chain-left died on a parse it never reads, issue #60), `.+m` called one
-// candidate, `((*.flip))` curried on, and `so f()` under `use fatal` threw.
+// module that dropped them ran differently from the second load on: `.+m`
+// called one candidate, `((*.flip))` curried on, and `so f()` under `use fatal`
+// threw.
 template <class IO> void visit(IO& io, MethodCall& n) { ioExpr(io, n.inv); F(io, n.method); F(io, n.methodQual);
                                                         ioExpr(io, n.methodExpr); ioExprVec(io, n.args);
                                                         F(io, n.maybe); F(io, n.bang); F(io, n.mutate);
                                                         F(io, n.hyper); F(io, n.meta);
-                                                        F(io, n.allMode); F(io, n.curryClosed); F(io, n.lazyTail);
+                                                        F(io, n.allMode); F(io, n.curryClosed);
                                                         F(io, n.fatalExempt); }
 template <class IO> void visit(IO& io, Index& n)    { ioExpr(io, n.base); ioExpr(io, n.index); F(io, n.isHash);
                                                       F(io, n.multiDim); F(io, n.semicolonSub); F(io, n.adverb);

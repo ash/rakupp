@@ -1,0 +1,696 @@
+=== for-map
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-grep
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+[exit 0]
+=== for-map-map
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+| m0 n0 b0 m1 n1 b1 m2 n2 b2
+[exit 0]
+=== for-map-grep
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+| m0 g0 b0 m1 g1 b1 m2 g2 b2
+[exit 0]
+=== for-grep-map
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+| g0 m0 b0 g1 m1 b1 g2 m2 b2
+[exit 0]
+=== statement-for-map
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== statement-for-grep
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+[exit 0]
+=== for-map-sub
+| m0 b0 m1 b1 m2 b2
+| m0 1 2 b0 1 2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 1 2 b0 1 2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-grep-sub
+| g0 b0 g1 b1 g2 b2
+| g0 1 2 b0 1 2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 1 2 b0 1 2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+| g0 b0 g1 b1 g2 b2
+[exit 0]
+=== for-map-colon
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-pointy
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-two-at-once
+| m0 b0 m2 b2
+| m0 b0 m2 b2
+| m0 b0 m2 b2
+| m0 b0 m2 b2
+| m0 b0 m2 b2
+| m0 b0 m2 b2
+| m0 b0 m2 b2
+| m0 b0 m2 b2
+| m0 b0 m2 b2
+| m0 b0 m2 b2
+[exit 0]
+=== for-map-whatever
+| b1 b2 b3
+| b1 b2 b3
+| b1 b2 b3
+| b1 b2 b3
+| b1 b2 b3
+| b1 b2 b3
+| b1 b2 b3
+| b1 b2 b3
+| b1 b2 b3
+| b1 b2 b3
+[exit 0]
+=== for-map-slip
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+| m0 b0 b0 m1 b1 b1 m2 b2 b2
+[exit 0]
+=== for-flatmap
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-two-parameters
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+[exit 0]
+=== for-named-parameter
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-last-in-body
+| m0 b0
+| m0 b0
+| m0 b0
+| m0 b0
+| m0 b0
+| m0 b0
+| m0 b0
+| m0 b0
+| m0 b0
+| m0 b0
+[exit 0]
+=== for-last-in-block
+| m0 b0 m1
+| m0 b0 m1
+| m0 b0 m1
+| m0 b0 m1
+| m0 b0 m1
+| m0 b0 m1
+| m0 b0 m1
+| m0 b0 m1
+| m0 b0 m1
+| m0 b0 m1
+[exit 0]
+=== for-next-in-block
+| m0 b0 m1 m2 b2
+| m0 b0 m1 m2 b2
+| m0 b0 m1 m2 b2
+| m0 b0 m1 m2 b2
+| m0 b0 m1 m2 b2
+| m0 b0 m1 m2 b2
+| m0 b0 m1 m2 b2
+| m0 b0 m1 m2 b2
+| m0 b0 m1 m2 b2
+| m0 b0 m1 m2 b2
+[exit 0]
+=== for-map-head
+| m0 b0 m1 b1
+| m0 b0 m1 b1
+| m0 b0 m1 b1
+| m0 b0 m1 b1
+| m0 b0 m1 b1
+| m0 b0 m1 b1
+| m0 b0 m1 b1
+| m0 b0 m1 b1
+| m0 b0 m1 b1
+| m0 b0 m1 b1
+[exit 0]
+=== for-map-skip
+| m0 m1 b1 m2 b2
+| m0 m1 b1 m2 b2
+| m0 m1 b1 m2 b2
+| m0 m1 b1 m2 b2
+| m0 m1 b1 m2 b2
+| m0 m1 b1 m2 b2
+| m0 m1 b1 m2 b2
+| m0 m1 b1 m2 b2
+| m0 m1 b1 m2 b2
+| m0 m1 b1 m2 b2
+[exit 0]
+=== for-map-kv
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-pairs
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-list
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-cache
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-seq
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-flat
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-squish
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-unique
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-rotor
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+[exit 0]
+=== for-map-batch
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+| m0 m1 b0 m2 b2
+[exit 0]
+=== for-lazy-map
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== for-map-eager
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+[exit 0]
+=== for-eager-map
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+[exit 0]
+=== for-map-reverse
+| m0 m1 m2 b2 b1 b0
+| m0 m1 m2 b2 b1 b0
+| m0 m1 m2 b2 b1 b0
+| m0 m1 m2 b2 b1 b0
+| m0 m1 m2 b2 b1 b0
+| m0 m1 m2 b2 b1 b0
+| m0 m1 m2 b2 b1 b0
+| m0 m1 m2 b2 b1 b0
+| m0 m1 m2 b2 b1 b0
+| m0 m1 m2 b2 b1 b0
+[exit 0]
+=== for-map-sort
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+| m0 m1 m2 b0 b1 b2
+[exit 0]
+=== held-then-for
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+[exit 0]
+=== held-then-list
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+| x m0 b0 m1 b1 m2 b2
+[exit 0]
+=== bound-then-elems
+| x m0 m1 m2
+| x m0 m1 m2
+| x m0 m1 m2
+| x m0 m1 m2
+| x m0 m1 m2
+| x m0 m1 m2
+| x m0 m1 m2
+| x m0 m1 m2
+| x m0 m1 m2
+| x m0 m1 m2
+[exit 0]
+=== returned-then-for
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+| m0 b0 m1 b1 m2 b2
+[exit 0]
+=== never-read
+| x
+| x
+| x
+| x
+| x
+| x
+| x
+| x
+| x
+| x
+[exit 0]
+=== first
+| m0 m1
+| m0 m1
+| m0 m1
+| m0 m1
+| m0 m1
+| m0 m1
+| m0 m1
+| m0 m1
+| m0 m1
+| m0 m1
+[exit 0]
+=== first-of-grep
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+[exit 0]
+=== head-sunk
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+[exit 0]
+=== index-zero
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+| m0
+[exit 0]
+=== index-of-grep
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+| g0 g1
+[exit 0]
+=== pull-one
+| m0 x m1
+| m0 x m1
+| m0 x m1
+| m0 x m1
+| m0 x m1
+| m0 x m1
+| m0 x m1
+| m0 x m1
+| m0 x m1
+| m0 x m1
+[exit 0]
+=== zip-with-shorter
+| m0 b0 m1 b1 m2
+| m0 b0 m1 b1 m2
+| m0 b0 m1 b1 m2
+| m0 b0 m1 b1 m2
+| m0 b0 m1 b1 m2
+| m0 b0 m1 b1 m2
+| m0 b0 m1 b1 m2
+| m0 b0 m1 b1 m2
+| m0 b0 m1 b1 m2
+| m0 b0 m1 b1 m2
+[exit 0]
+=== assigned-to-array
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+[exit 0]
+=== elems
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+[exit 0]
+=== join
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+[exit 0]
+=== tail
+| m0 m1 m2
+| m0 m1 m2
+| m0 m1 m2
+| m0 m1 m2
+| m0 m1 m2
+| m0 m1 m2
+| m0 m1 m2
+| m0 m1 m2
+| m0 m1 m2
+| m0 m1 m2
+[exit 0]
+=== sunk-statement
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+[exit 0]
+=== sum
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+[exit 0]
+=== hash-from-map
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+[exit 0]
+=== passed-to-slurpy
+| m0 m1 m2 f
+| m0 m1 m2 f
+| m0 m1 m2 f
+| m0 m1 m2 f
+| m0 m1 m2 f
+| m0 m1 m2 f
+| m0 m1 m2 f
+| m0 m1 m2 f
+| m0 m1 m2 f
+| m0 m1 m2 f
+[exit 0]
+=== interpolated
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+| m0 m1 m2 x
+[exit 0]

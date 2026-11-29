@@ -2022,8 +2022,10 @@ Value listToArray(const ValueList& items) {
     // .Slip — all tagged s=="Slip" by their producers).
     Value v = Value::array();
     for (auto& it : items) {
-        if (it.t == VT::Array && it.arr() && it.s == "Slip")
+        if (it.t == VT::Array && it.arr() && it.s == "Slip") {
+            if (it.ext()) forceLazy(it);   // (a map or a gather nobody read yet: its elements)
             v.arr()->insert(v.arr()->end(), it.arr()->begin(), it.arr()->end());
+        }
         else v.arr()->push_back(it);
     }
     return v;
@@ -3489,6 +3491,10 @@ void rtSpreadArg(ValueList& as, const Value& v, bool argPos) {
     }
     as.push_back(v);
 }
+void rtBuiltinArgsWhole(Interpreter& I, const char* name, ValueList& args) {
+    if (builtinTakesListAsIs(name, args.size())) return;
+    for (auto& a : args) if (a.t == VT::Array && a.ext()) I.drainIfFiniteLazy(a);
+}
 // |x as a list-literal element: a pre-spread List that listToArray will splice.
 Value rtSlipVal(const Value& v) {
     Value out = Value::array(); out.isList = true; out.s = "Slip"; // splices via listToArray
@@ -4162,7 +4168,10 @@ Value rtArrayVal(const Value& v) {
         if (v.itemized) { Value a = Value::array(); a.arr()->push_back(v); return a; }
         if (v.ext()) { // a lazy seq stays lazy; a finite gather does not
             Value r = reifyIfFinite(v);
-            if (v.s == "Seq" && r.arrS() != v.arrS()) deproxyElems(r);
+            if (r.arrS() != v.arrS()) {   // (read whole: a copy, as below)
+                if (v.s == "Seq") deproxyElems(r);
+                for (auto& e : *r.arr()) if (e.natBits()) dropNativeTags(e);
+            }
             return r;
         }
         // a shaped source contributes its LEAVES, as it does in coerceArray —
@@ -4372,8 +4381,14 @@ Value coerceArray(const Value& v, bool nativeTarget) {
         if (v.ext()) { // a lazy seq stays lazy; a finite gather does not
             Value r = reifyIfFinite(v);
             // …and only a FRESH buffer may be decontainerized: a still-lazy seq
-            // is shared with v, where the Proxies are the write-through
-            if (v.s == "Seq" && r.arrS() != v.arrS()) deproxyElems(r);
+            // is shared with v, where the Proxies are the write-through. One
+            // read whole (a map, a gather) is a copy like the plain one below.
+            if (r.arrS() != v.arrS()) {
+                if (v.s == "Seq") deproxyElems(r);
+                decontCopiedElems(*r.arr());
+                if (!nativeTarget)
+                    for (auto& e : *r.arr()) if (e.natBits()) dropNativeTags(e);
+            }
             return r;
         }
         // A shaped array STORED into an unshaped one contributes its leaves:

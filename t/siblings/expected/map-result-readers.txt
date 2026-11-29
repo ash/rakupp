@@ -1,0 +1,2089 @@
+=== method-elems
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== method-end
+| 2
+| 1
+| 2
+| 2
+| 2
+[exit 0]
+=== method-Bool
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== method-so
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== method-not
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== method-Int
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== method-Numeric
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== method-Str
+| "4 2 3"
+| "3 2"
+| "6 2 4"
+| "6 4 5"
+| "8 4 6"
+[exit 0]
+=== method-gist
+| "(4 2 3)"
+| "(3 2)"
+| "(6 2 4)"
+| "(6 4 5)"
+| "(8 4 6)"
+[exit 0]
+=== method-raku
+| "(4, 2, 3).Seq"
+| "(3, 2).Seq"
+| "(6, 2, 4).Seq"
+| "(6, 4, 5).Seq"
+| "(8, 4, 6).Seq"
+[exit 0]
+=== method-join
+| "423"
+| "32"
+| "624"
+| "645"
+| "846"
+[exit 0]
+=== method-sum
+| 9
+| 5
+| 12
+| 15
+| 18
+[exit 0]
+=== method-min
+| 2
+| 2
+| 2
+| 4
+| 4
+[exit 0]
+=== method-max
+| 4
+| 3
+| 6
+| 6
+| 8
+[exit 0]
+=== method-minmax
+| 2..4
+| 2..3
+| 2..6
+| 4..6
+| 4..8
+[exit 0]
+=== method-sort
+| $((2, 3, 4).Seq)
+| $((2, 3).Seq)
+| $((2, 4, 6).Seq)
+| $((4, 5, 6).Seq)
+| $((4, 6, 8).Seq)
+[exit 0]
+=== method-reverse
+| $((3, 2, 4).Seq)
+| $((2, 3).Seq)
+| $((4, 2, 6).Seq)
+| $((5, 4, 6).Seq)
+| $((6, 4, 8).Seq)
+[exit 0]
+=== method-List
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== method-Array
+| $[4, 2, 3]
+| $[3, 2]
+| $[6, 2, 4]
+| $[6, 4, 5]
+| $[8, 4, 6]
+[exit 0]
+=== method-Seq
+| $((4, 2, 3).Seq)
+| $((3, 2).Seq)
+| $((6, 2, 4).Seq)
+| $((6, 4, 5).Seq)
+| $((8, 4, 6).Seq)
+[exit 0]
+=== method-list
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== method-cache
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== method-eager
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== method-flat
+| $((4, 2, 3).Seq)
+| $((3, 2).Seq)
+| $((6, 2, 4).Seq)
+| $((6, 4, 5).Seq)
+| $((8, 4, 6).Seq)
+[exit 0]
+=== method-Slip
+| $(slip(4, 2, 3))
+| $(slip(3, 2))
+| $(slip(6, 2, 4))
+| $(slip(6, 4, 5))
+| $(slip(8, 4, 6))
+[exit 0]
+=== method-Set
+[skip unstable]
+=== method-Bag
+[skip unstable]
+=== method-Mix
+[skip unstable]
+=== method-SetHash
+[skip unstable]
+=== method-BagHash
+[skip unstable]
+=== method-keys
+| $((0, 1, 2).Seq)
+| $((0, 1).Seq)
+| $((0, 1, 2).Seq)
+| $((0, 1, 2).Seq)
+| $((0, 1, 2).Seq)
+[exit 0]
+=== method-values
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== method-kv
+| $((0, 4, 1, 2, 2, 3).Seq)
+| $((0, 3, 1, 2).Seq)
+| $((0, 6, 1, 2, 2, 4).Seq)
+| $((0, 6, 1, 4, 2, 5).Seq)
+| $((0, 8, 1, 4, 2, 6).Seq)
+[exit 0]
+=== method-pairs
+| $((0 => 4, 1 => 2, 2 => 3).Seq)
+| $((0 => 3, 1 => 2).Seq)
+| $((0 => 6, 1 => 2, 2 => 4).Seq)
+| $((0 => 6, 1 => 4, 2 => 5).Seq)
+| $((0 => 8, 1 => 4, 2 => 6).Seq)
+[exit 0]
+=== method-antipairs
+| $((4 => 0, 2 => 1, 3 => 2).Seq)
+| $((3 => 0, 2 => 1).Seq)
+| $((6 => 0, 2 => 1, 4 => 2).Seq)
+| $((6 => 0, 4 => 1, 5 => 2).Seq)
+| $((8 => 0, 4 => 1, 6 => 2).Seq)
+[exit 0]
+=== method-head
+| 4
+| 3
+| 6
+| 6
+| 8
+[exit 0]
+=== method-tail
+| 3
+| 2
+| 4
+| 5
+| 6
+[exit 0]
+=== method-first
+| 4
+| 3
+| 6
+| 6
+| 8
+[exit 0]
+=== method-unique
+| $((4, 2, 3).Seq)
+| $((3, 2).Seq)
+| $((6, 2, 4).Seq)
+| $((6, 4, 5).Seq)
+| $((8, 4, 6).Seq)
+[exit 0]
+=== method-squish
+| $((4, 2, 3).Seq)
+| $((3, 2).Seq)
+| $((6, 2, 4).Seq)
+| $((6, 4, 5).Seq)
+| $((8, 4, 6).Seq)
+[exit 0]
+=== method-repeated
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+[exit 0]
+=== method-rotor-2
+| $(((4, 2),).Seq)
+| $(((3, 2),).Seq)
+| $(((6, 2),).Seq)
+| $(((6, 4),).Seq)
+| $(((8, 4),).Seq)
+[exit 0]
+=== method-batch-2
+| $(((4, 2), (3,)).Seq)
+| $(((3, 2),).Seq)
+| $(((6, 2), (4,)).Seq)
+| $(((6, 4), (5,)).Seq)
+| $(((8, 4), (6,)).Seq)
+[exit 0]
+=== method-rotate
+| $((2, 3, 4).Seq)
+| $((2, 3).Seq)
+| $((2, 4, 6).Seq)
+| $((4, 5, 6).Seq)
+| $((4, 6, 8).Seq)
+[exit 0]
+=== method-pick-sort
+| $((2, 3, 4).Seq)
+| $((2, 3).Seq)
+| $((2, 4, 6).Seq)
+| $((4, 5, 6).Seq)
+| $((4, 6, 8).Seq)
+[exit 0]
+=== method-roll-0
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+[exit 0]
+=== method-combinations-2
+| $(((4, 2), (4, 3), (2, 3)).Seq)
+| $(((3, 2),).Seq)
+| $(((6, 2), (6, 4), (2, 4)).Seq)
+| $(((6, 4), (6, 5), (4, 5)).Seq)
+| $(((8, 4), (8, 6), (4, 6)).Seq)
+[exit 0]
+=== method-permutations-elems
+| 6
+| 2
+| 6
+| 6
+| 6
+[exit 0]
+=== method-produce
+| $((4, 6, 9).Seq)
+| $((3, 5).Seq)
+| $((6, 8, 12).Seq)
+| $((6, 10, 15).Seq)
+| $((8, 12, 18).Seq)
+[exit 0]
+=== method-reduce
+| 9
+| 5
+| 12
+| 15
+| 18
+[exit 0]
+=== method-classify-2
+| $(my Mu %{Mu} = Bool::False => $[3], Bool::True => $[4, 2])
+| $(my Mu %{Mu} = Bool::False => $[3], Bool::True => $[2])
+| $(my Mu %{Mu} = Bool::True => $[6, 2, 4])
+| $(my Mu %{Mu} = Bool::False => $[5], Bool::True => $[6, 4])
+| $(my Mu %{Mu} = Bool::True => $[8, 4, 6])
+[exit 0]
+=== method-categorize-2
+| $(my Mu %{Mu} = Bool::False => $[3], Bool::True => $[4, 2])
+| $(my Mu %{Mu} = Bool::False => $[3], Bool::True => $[2])
+| $(my Mu %{Mu} = Bool::True => $[6, 2, 4])
+| $(my Mu %{Mu} = Bool::False => $[5], Bool::True => $[6, 4])
+| $(my Mu %{Mu} = Bool::True => $[8, 4, 6])
+[exit 0]
+=== method-first-3
+| 4
+| Any
+| 6
+| 6
+| 8
+[exit 0]
+=== method-grep-3
+| $((4,).Seq)
+| $(().Seq)
+| $((6, 4).Seq)
+| $((6, 4, 5).Seq)
+| $((8, 4, 6).Seq)
+[exit 0]
+=== method-map-1
+| $((5, 3, 4).Seq)
+| $((4, 3).Seq)
+| $((7, 3, 5).Seq)
+| $((7, 5, 6).Seq)
+| $((9, 5, 7).Seq)
+[exit 0]
+=== method-head-2
+| $((4, 2).Seq)
+| $((3, 2).Seq)
+| $((6, 2).Seq)
+| $((6, 4).Seq)
+| $((8, 4).Seq)
+[exit 0]
+=== method-tail-2
+| $((2, 3).Seq)
+| $((3, 2).Seq)
+| $((2, 4).Seq)
+| $((4, 5).Seq)
+| $((4, 6).Seq)
+[exit 0]
+=== method-skip
+| $((2, 3).Seq)
+| $((2,).Seq)
+| $((2, 4).Seq)
+| $((4, 5).Seq)
+| $((4, 6).Seq)
+[exit 0]
+=== method-skip-1
+| $((2, 3).Seq)
+| $((2,).Seq)
+| $((2, 4).Seq)
+| $((4, 5).Seq)
+| $((4, 6).Seq)
+[exit 0]
+=== method-minpairs
+| $(1 => 2,)
+| $(1 => 2,)
+| $(1 => 2,)
+| $(1 => 4,)
+| $(1 => 4,)
+[exit 0]
+=== method-maxpairs
+| $(0 => 4,)
+| $(0 => 3,)
+| $(0 => 6,)
+| $(0 => 6,)
+| $(0 => 8,)
+[exit 0]
+=== method-is-lazy
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== method-defined
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== method-WHAT-name
+| "Seq"
+| "Seq"
+| "Seq"
+| "Seq"
+| "Seq"
+[exit 0]
+=== method-iterator-pull-one
+| 4
+| 3
+| 6
+| 6
+| 8
+[exit 0]
+=== method-any-so
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== method-all-so
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== method-one-so
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== method-none-so
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== method-Capture-elems
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== method-sum-Str
+| "9"
+| "5"
+| "12"
+| "15"
+| "18"
+[exit 0]
+=== method-chrs-chars
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== method-fmt-d
+| "4 2 3"
+| "3 2"
+| "6 2 4"
+| "6 4 5"
+| "8 4 6"
+[exit 0]
+=== method-pairup-elems
+| died: X::Pairup::OddNumber
+| 1
+| died: X::Pairup::OddNumber
+| died: X::Pairup::OddNumber
+| died: X::Pairup::OddNumber
+[exit 0]
+=== method-toggle-1
+| $((4, 2, 3).Seq)
+| $((3, 2).Seq)
+| $((6, 2, 4).Seq)
+| $((6, 4, 5).Seq)
+| $((8, 4, 6).Seq)
+[exit 0]
+=== method-snip-3
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+[exit 0]
+=== method-Supply-list
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== method-tree-elems
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== method-invert-elems
+| died: X::TypeCheck
+| died: X::TypeCheck
+| died: X::TypeCheck
+| died: X::TypeCheck
+| died: X::TypeCheck
+[exit 0]
+=== method-push-1
+| died: X::Multi::NoMatch
+| died: X::Multi::NoMatch
+| died: X::Multi::NoMatch
+| died: X::Multi::NoMatch
+| died: X::Multi::NoMatch
+[exit 0]
+=== method-pop
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+[exit 0]
+=== method-AT-POS-1
+| 2
+| 2
+| 2
+| 4
+| 4
+[exit 0]
+=== method-EXISTS-POS-1
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== method-ACCEPTS-4-2-3
+| Bool::True
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== method-item-elems
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== method-lazy-elems
+| died: X::Cannot::Lazy
+| died: X::Cannot::Lazy
+| died: X::Cannot::Lazy
+| died: X::Cannot::Lazy
+| died: X::Cannot::Lazy
+[exit 0]
+=== method-hyper-map-1-sort
+| $((3, 4, 5).Seq)
+| $((3, 4).Seq)
+| $((3, 5, 7).Seq)
+| $((5, 6, 7).Seq)
+| $((5, 7, 9).Seq)
+[exit 0]
+=== method-race-grep-3-sort
+| $((4,).Seq)
+| $(().Seq)
+| $((4, 6).Seq)
+| $((4, 5, 6).Seq)
+| $((4, 6, 8).Seq)
+[exit 0]
+=== method-deepmap-1
+| $(5, 3, 4)
+| $(4, 3)
+| $(7, 3, 5)
+| $(7, 5, 6)
+| $(9, 5, 7)
+[exit 0]
+=== method-nodemap-1
+| $(5, 3, 4)
+| $(4, 3)
+| $(7, 3, 5)
+| $(7, 5, 6)
+| $(9, 5, 7)
+[exit 0]
+=== method-duckmap-1
+| $(5, 3, 4)
+| $(4, 3)
+| $(7, 3, 5)
+| $(7, 5, 6)
+| $(9, 5, 7)
+[exit 0]
+=== method-flatmap-1
+| $((5, 3, 4).Seq)
+| $((4, 3).Seq)
+| $((7, 3, 5).Seq)
+| $((7, 5, 6).Seq)
+| $((9, 5, 7).Seq)
+[exit 0]
+=== method-max-k
+| $(0,)
+| $(0,)
+| $(0,)
+| $(0,)
+| $(0,)
+[exit 0]
+=== method-min-p
+| $(1 => 2,)
+| $(1 => 2,)
+| $(1 => 2,)
+| $(1 => 4,)
+| $(1 => 4,)
+[exit 0]
+=== method-sort--
+| $((4, 3, 2).Seq)
+| $((3, 2).Seq)
+| $((6, 4, 2).Seq)
+| $((6, 5, 4).Seq)
+| $((8, 6, 4).Seq)
+[exit 0]
+=== method-reverse-head
+| 3
+| 2
+| 4
+| 5
+| 6
+[exit 0]
+=== method-antipairs-elems
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== method-Hash-elems
+| died: X::Hash::Store::OddNumber
+| 1
+| died: X::Hash::Store::OddNumber
+| died: X::Hash::Store::OddNumber
+| died: X::Hash::Store::OddNumber
+[exit 0]
+=== method-rotor-2-partial
+| $(((4, 2), (3,)).Seq)
+| $(((3, 2),).Seq)
+| $(((6, 2), (4,)).Seq)
+| $(((6, 4), (5,)).Seq)
+| $(((8, 4), (6,)).Seq)
+[exit 0]
+=== method-head--1
+| $((4, 2).Seq)
+| $((3,).Seq)
+| $((6, 2).Seq)
+| $((6, 4).Seq)
+| $((8, 4).Seq)
+[exit 0]
+=== method-tail--1
+| $((2, 3).Seq)
+| $((2,).Seq)
+| $((2, 4).Seq)
+| $((4, 5).Seq)
+| $((4, 6).Seq)
+[exit 0]
+=== index-0
+| 4
+| 3
+| 6
+| 6
+| 8
+[exit 0]
+=== index-last
+| 3
+| 2
+| 4
+| 5
+| 6
+[exit 0]
+=== slice
+| $(4, 2)
+| $(3, 2)
+| $(6, 2)
+| $(6, 4)
+| $(8, 4)
+[exit 0]
+=== index-past-end
+| Any
+| Any
+| Any
+| Any
+| Any
+[exit 0]
+=== index-evaluated-once
+| "4 1"
+| "3 1"
+| "6 1"
+| "6 1"
+| "8 1"
+[exit 0]
+=== await-promises
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== at-param-is-list
+| "List"
+| "List"
+| "List"
+| "List"
+| "List"
+[exit 0]
+=== numeric
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== boolean
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== negated
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== stringified
+| "4 2 3"
+| "3 2"
+| "6 2 4"
+| "6 4 5"
+| "8 4 6"
+[exit 0]
+=== interpolated
+| "4 2 3"
+| "3 2"
+| "6 2 4"
+| "6 4 5"
+| "8 4 6"
+[exit 0]
+=== flattened
+| $(4, 2, 3, 9)
+| $(3, 2, 9)
+| $(6, 2, 4, 9)
+| $(6, 4, 5, 9)
+| $(8, 4, 6, 9)
+[exit 0]
+=== in-a-list
+| 2
+| 2
+| 2
+| 2
+| 2
+[exit 0]
+=== in-an-array
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== array-of-one
+| 1
+| 1
+| 1
+| 1
+| 1
+[exit 0]
+=== hash-of-pairs
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== assign-array
+| $[4, 2, 3]
+| $[3, 2]
+| $[6, 2, 4]
+| $[6, 4, 5]
+| $[8, 4, 6]
+[exit 0]
+=== assign-scalar
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== bind-array
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== list-assign
+| "4 2"
+| "3 2"
+| "6 2"
+| "6 4"
+| "8 4"
+[exit 0]
+=== push-onto
+| 1
+| 1
+| 1
+| 1
+| 1
+[exit 0]
+=== append-onto
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== unshift-onto
+| 1
+| 1
+| 1
+| 1
+| 1
+[exit 0]
+=== prepend-onto
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== splice-in
+| $[7, 4, 2, 3, 8]
+| $[7, 3, 2, 8]
+| $[7, 6, 2, 4, 8]
+| $[7, 6, 4, 5, 8]
+| $[7, 8, 4, 6, 8]
+[exit 0]
+=== equals-number
+| Bool::True
+| Bool::False
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== eqv-list
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== smartmatch
+| Bool::True
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== string-repeat
+| "4 2 34 2 3"
+| "3 23 2"
+| "6 2 46 2 4"
+| "6 4 56 4 5"
+| "8 4 68 4 6"
+[exit 0]
+=== list-repeat
+| 2
+| 2
+| 2
+| 2
+| 2
+[exit 0]
+=== zip
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== zip-plus
+| $((11, 10, 12).Seq)
+| $((10, 10).Seq)
+| $((13, 10, 13).Seq)
+| $((13, 12, 14).Seq)
+| $((15, 12, 15).Seq)
+[exit 0]
+=== cross
+| 6
+| 4
+| 6
+| 6
+| 6
+[exit 0]
+=== hyper-plus
+| $(5, 3, 4)
+| $(4, 3)
+| $(7, 3, 5)
+| $(7, 5, 6)
+| $(9, 5, 7)
+[exit 0]
+=== hyper-method
+| $(5, 3, 4)
+| $(4, 3)
+| $(7, 3, 5)
+| $(7, 5, 6)
+| $(9, 5, 7)
+[exit 0]
+=== hyper-prefix
+| $(-4, -2, -3)
+| $(-3, -2)
+| $(-6, -2, -4)
+| $(-6, -4, -5)
+| $(-8, -4, -6)
+[exit 0]
+=== reduce-plus
+| 9
+| 5
+| 12
+| 15
+| 18
+[exit 0]
+=== reduce-triangle
+| $((4, 6, 9).Seq)
+| $((3, 5).Seq)
+| $((6, 8, 12).Seq)
+| $((6, 10, 15).Seq)
+| $((8, 12, 18).Seq)
+[exit 0]
+=== reduce-max
+| 4
+| 3
+| 6
+| 6
+| 8
+[exit 0]
+=== set-union
+| 4
+| 3
+| 4
+| 4
+| 4
+[exit 0]
+=== set-elem
+| Bool::True
+| Bool::False
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== junction-any
+| Bool::True
+| Bool::False
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== junction-all
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== sub-elems
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-sum
+| 9
+| 5
+| 12
+| 15
+| 18
+[exit 0]
+=== sub-join
+| "4,2,3"
+| "3,2"
+| "6,2,4"
+| "6,4,5"
+| "8,4,6"
+[exit 0]
+=== sub-sort
+| $((2, 3, 4).Seq)
+| $((2, 3).Seq)
+| $((2, 4, 6).Seq)
+| $((4, 5, 6).Seq)
+| $((4, 6, 8).Seq)
+[exit 0]
+=== sub-reverse
+| $((3, 2, 4).Seq)
+| $((2, 3).Seq)
+| $((4, 2, 6).Seq)
+| $((5, 4, 6).Seq)
+| $((6, 4, 8).Seq)
+[exit 0]
+=== sub-min
+| 2
+| 2
+| 2
+| 4
+| 4
+[exit 0]
+=== sub-max
+| 4
+| 3
+| 6
+| 6
+| 8
+[exit 0]
+=== sub-flat
+| $((4, 2, 3, 9).Seq)
+| $((3, 2, 9).Seq)
+| $((6, 2, 4, 9).Seq)
+| $((6, 4, 5, 9).Seq)
+| $((8, 4, 6, 9).Seq)
+[exit 0]
+=== sub-first
+| 4
+| Any
+| 6
+| 6
+| 8
+[exit 0]
+=== sub-grep
+| $((4,).Seq)
+| $(().Seq)
+| $((6, 4).Seq)
+| $((6, 4, 5).Seq)
+| $((8, 4, 6).Seq)
+[exit 0]
+=== sub-map
+| $((5, 3, 4).Seq)
+| $((4, 3).Seq)
+| $((7, 3, 5).Seq)
+| $((7, 5, 6).Seq)
+| $((9, 5, 7).Seq)
+[exit 0]
+=== sub-unique
+| $((4, 2, 3).Seq)
+| $((3, 2).Seq)
+| $((6, 2, 4).Seq)
+| $((6, 4, 5).Seq)
+| $((8, 4, 6).Seq)
+[exit 0]
+=== sub-head
+| $((4, 2).Seq)
+| $((3, 2).Seq)
+| $((6, 2).Seq)
+| $((6, 4).Seq)
+| $((8, 4).Seq)
+[exit 0]
+=== sub-tail
+| $((2, 3).Seq)
+| $((3, 2).Seq)
+| $((2, 4).Seq)
+| $((4, 5).Seq)
+| $((4, 6).Seq)
+[exit 0]
+=== sub-zip
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-cross
+| 6
+| 4
+| 6
+| 6
+| 6
+[exit 0]
+=== sub-roundrobin
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-pick
+| $((2, 3, 4).Seq)
+| $((2, 3).Seq)
+| $((2, 4, 6).Seq)
+| $((4, 5, 6).Seq)
+| $((4, 6, 8).Seq)
+[exit 0]
+=== sub-reduce
+| 9
+| 5
+| 12
+| 15
+| 18
+[exit 0]
+=== sub-produce
+| $((4, 6, 9).Seq)
+| $((3, 5).Seq)
+| $((6, 8, 12).Seq)
+| $((6, 10, 15).Seq)
+| $((8, 12, 18).Seq)
+[exit 0]
+=== sub-classify
+| 2
+| 2
+| 1
+| 2
+| 1
+[exit 0]
+=== sub-push
+| 1
+| 1
+| 1
+| 1
+| 1
+[exit 0]
+=== sub-append
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-say
+| "(4 2 3)\n"
+| "(3 2)\n"
+| "(6 2 4)\n"
+| "(6 4 5)\n"
+| "(8 4 6)\n"
+[exit 0]
+=== sub-put
+| "4 2 3\n"
+| "3 2\n"
+| "6 2 4\n"
+| "6 4 5\n"
+| "8 4 6\n"
+[exit 0]
+=== sub-sprintf
+| died: X::Str::Sprintf::Directives::Count
+| "3-2"
+| died: X::Str::Sprintf::Directives::Count
+| died: X::Str::Sprintf::Directives::Count
+| died: X::Str::Sprintf::Directives::Count
+[exit 0]
+=== sub-item
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-list
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-eager
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== sub-lazy
+| died: X::Cannot::Lazy
+| died: X::Cannot::Lazy
+| died: X::Cannot::Lazy
+| died: X::Cannot::Lazy
+| died: X::Cannot::Lazy
+[exit 0]
+=== sub-cache
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-slip
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-set
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-bag
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-any
+| Bool::True
+| Bool::False
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== sub-so
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== sub-not
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== sub-defined
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== positional-param
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== scalar-param
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== raw-param
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== slurpy-param
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== slurpy-after-one
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== plus-slurpy
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== plus-sigilless
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== nonflat-slurpy
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== capture-param
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== copy-param
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== unpacked-param
+| "4 2 3"
+| "3 2"
+| "6 2 4"
+| "6 4 5"
+| "8 4 6"
+[exit 0]
+=== iterable-typed
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== positional-typed
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== named-arg
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== flattened-arg
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== returned
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== returned-list
+| 2
+| 2
+| 2
+| 2
+| 2
+[exit 0]
+=== method-arg
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== new-attribute
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== attribute-assign
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== for-count
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== for-pairs
+| 2
+| 1
+| 2
+| 2
+| 2
+[exit 0]
+=== statement-for
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== given-topic
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== with-topic
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== if-true
+| "t"
+| "t"
+| "t"
+| "t"
+| "t"
+[exit 0]
+=== while-pop
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== ternary
+| "t"
+| "t"
+| "t"
+| "t"
+| "t"
+[exit 0]
+=== defined-or
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== gather-take
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== take-whole
+| 1
+| 1
+| 1
+| 1
+| 1
+[exit 0]
+=== do-for
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== hyper-for
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== str-method-words
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== to-json-like
+| "4|2|3"
+| "3|2"
+| "6|2|4"
+| "6|4|5"
+| "8|4|6"
+[exit 0]
+=== sort-by
+| $((4, 3, 2).Seq)
+| $((3, 2).Seq)
+| $((6, 4, 2).Seq)
+| $((6, 5, 4).Seq)
+| $((8, 6, 4).Seq)
+[exit 0]
+=== min-by
+| 4
+| 3
+| 6
+| 6
+| 8
+[exit 0]
+=== first-index
+| 0
+| Any
+| 0
+| 0
+| 0
+[exit 0]
+=== grep-index
+| $((0,).Seq)
+| $(().Seq)
+| $((0, 2).Seq)
+| $((0, 1, 2).Seq)
+| $((0, 1, 2).Seq)
+[exit 0]
+=== elems-twice
+| 6
+| 4
+| 6
+| 6
+| 6
+[exit 0]
+=== cached-reuse
+| 7
+| 5
+| 9
+| 9
+| 11
+[exit 0]
+=== seq-consumed
+| died: X::Seq::Consumed
+| died: X::Seq::Consumed
+| died: X::Seq::Consumed
+| died: X::Seq::Consumed
+| died: X::Seq::Consumed
+[exit 0]
+=== array-element
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== hash-element
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== pair-value
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== itemized
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== decont
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== at-key
+| died: X::Hash::Store::OddNumber
+| 1
+| died: X::Hash::Store::OddNumber
+| died: X::Hash::Store::OddNumber
+| died: X::Hash::Store::OddNumber
+[exit 0]
+=== buf-new
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== blob-new
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== array-new
+| $[4, 2, 3]
+| $[3, 2]
+| $[6, 2, 4]
+| $[6, 4, 5]
+| $[8, 4, 6]
+[exit 0]
+=== list-new
+| 1
+| 1
+| 1
+| 1
+| 1
+[exit 0]
+=== set-new
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== bag-new
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== mix-new
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sethash-new
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== map-new
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== hash-new
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== hash-from-pairs
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== capture-literal
+| 1
+| 1
+| 1
+| 1
+| 1
+[exit 0]
+=== pair-new
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== slice-a-list-by
+| $(50, 30, 40)
+| $(40, 30)
+| $(70, 30, 50)
+| $(70, 50, 60)
+| $(Nil, 50, 70)
+[exit 0]
+=== slice-an-array-by
+| $(50, 30, 40)
+| $(40, 30)
+| $(70, 30, 50)
+| $(70, 50, 60)
+| $(Any, 50, 70)
+[exit 0]
+=== slice-a-hash-by
+| $("d", "b", "c")
+| $("c", "b")
+| $("f", "b", "d")
+| $("f", "d", "e")
+| $("h", "d", "f")
+[exit 0]
+=== slice-assign
+| $[0, 0, 1, 1, 1, 0, 0, 0]
+| $[0, 0, 1, 1, 0, 0, 0, 0]
+| $[0, 0, 1, 0, 1, 0, 1, 0]
+| $[0, 0, 0, 0, 1, 1, 1, 0]
+| $[0, 0, 0, 0, 1, 0, 1, 0, 1]
+[exit 0]
+=== slice-delete
+| 5
+| 6
+| 5
+| 5
+| 5
+[exit 0]
+=== slice-exists
+| $(Bool::True, Bool::True, Bool::True)
+| $(Bool::True, Bool::True)
+| $(Bool::True, Bool::True, Bool::True)
+| $(Bool::True, Bool::True, Bool::True)
+| $(Bool::True, Bool::True, Bool::True)
+[exit 0]
+=== slice-of-a-string
+| $("e", "c", "d")
+| $("d", "c")
+| $("g", "c", "e")
+| $("g", "e", "f")
+| $(Nil, "e", "g")
+[exit 0]
+=== sub-keys
+| $((0, 1, 2).Seq)
+| $((0, 1).Seq)
+| $((0, 1, 2).Seq)
+| $((0, 1, 2).Seq)
+| $((0, 1, 2).Seq)
+[exit 0]
+=== sub-values
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== sub-kv
+| $((0, 4, 1, 2, 2, 3).Seq)
+| $((0, 3, 1, 2).Seq)
+| $((0, 6, 1, 2, 2, 4).Seq)
+| $((0, 6, 1, 4, 2, 5).Seq)
+| $((0, 8, 1, 4, 2, 6).Seq)
+[exit 0]
+=== sub-pairs
+| $((0 => 4, 1 => 2, 2 => 3).Seq)
+| $((0 => 3, 1 => 2).Seq)
+| $((0 => 6, 1 => 2, 2 => 4).Seq)
+| $((0 => 6, 1 => 4, 2 => 5).Seq)
+| $((0 => 8, 1 => 4, 2 => 6).Seq)
+[exit 0]
+=== sub-end
+| 2
+| 1
+| 2
+| 2
+| 2
+[exit 0]
+=== sub-squish
+| $((4, 2, 3).Seq)
+| $((3, 2).Seq)
+| $((6, 2, 4).Seq)
+| $((6, 4, 5).Seq)
+| $((8, 4, 6).Seq)
+[exit 0]
+=== sub-repeated
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+[exit 0]
+=== sub-combinations
+| 3
+| 1
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-permutations
+| 6
+| 2
+| 6
+| 6
+| 6
+[exit 0]
+=== sub-categorize
+| 2
+| 2
+| 1
+| 2
+| 1
+[exit 0]
+=== sub-roll
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+| $(().Seq)
+[exit 0]
+=== sub-splice
+| $[7, 4, 2, 3, 8]
+| $[7, 3, 2, 8]
+| $[7, 6, 2, 4, 8]
+| $[7, 6, 4, 5, 8]
+| $[7, 8, 4, 6, 8]
+[exit 0]
+=== sub-unshift
+| 1
+| 1
+| 1
+| 1
+| 1
+[exit 0]
+=== sub-prepend
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-chrs
+| "\@>?"
+| "?>"
+| "B>\@"
+| "B\@A"
+| "D\@B"
+[exit 0]
+=== sub-none
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== sub-one
+| Bool::True
+| Bool::False
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== sub-minmax
+| 2..4
+| 2..3
+| 2..6
+| 4..6
+| 4..8
+[exit 0]
+=== sub-die-payload
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-return-value
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sub-printf
+| "4|2|3"
+| died: X::Str::Sprintf::Directives::Count
+| "6|2|4"
+| "6|4|5"
+| "8|4|6"
+[exit 0]
+=== sub-is-prime-map
+| $((Bool::False, Bool::True, Bool::True).Seq)
+| $((Bool::True, Bool::True).Seq)
+| $((Bool::False, Bool::True, Bool::False).Seq)
+| $((Bool::False, Bool::False, Bool::True).Seq)
+| $((Bool::False, Bool::False, Bool::False).Seq)
+[exit 0]
+=== hash-push
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== hash-append
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== grep-by-membership
+| $((2, 3, 4).Seq)
+| $((2, 3).Seq)
+| $((2, 4).Seq)
+| $((4,).Seq)
+| $((4,).Seq)
+[exit 0]
+=== first-by-any
+| 2
+| 2
+| 2
+| 4
+| 4
+[exit 0]
+=== join-of-strs
+| "4-2-3"
+| "3-2"
+| "6-2-4"
+| "6-4-5"
+| "8-4-6"
+[exit 0]
+=== str-trans
+| "x-x-x"
+| "4-x-x"
+| "x-x-3"
+| "x-2-3"
+| "x-2-3"
+[exit 0]
+=== substr-args
+| "ef"
+| "de"
+| "gh"
+| "gh"
+| ""
+[exit 0]
+=== array-assign-pos
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== supply-from-list
+| $(4, 2, 3)
+| $(3, 2)
+| $(6, 2, 4)
+| $(6, 4, 5)
+| $(8, 4, 6)
+[exit 0]
+=== channel-like
+| $[4, 2, 3]
+| $[3, 2]
+| $[6, 2, 4]
+| $[6, 4, 5]
+| $[8, 4, 6]
+[exit 0]
+=== infix-cmp
+| Order::Same
+| Order::Less
+| Order::More
+| Order::More
+| Order::More
+[exit 0]
+=== infix-eqv-self
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== infix-eq
+| Bool::True
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== infix-concat
+| "4 2 3x"
+| "3 2x"
+| "6 2 4x"
+| "6 4 5x"
+| "8 4 6x"
+[exit 0]
+=== two-in-a-list
+| 6
+| 4
+| 6
+| 6
+| 6
+[exit 0]
+=== infix-min
+| 2
+| 2
+| 2
+| 2
+| 2
+[exit 0]
+=== infix-subset
+| Bool::True
+| Bool::False
+| Bool::True
+| Bool::False
+| Bool::False
+[exit 0]
+=== infix-intersect
+| 1
+| 0
+| 1
+| 1
+| 1
+[exit 0]
+=== infix-andthen
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== infix-orelse
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== infix-does
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== infix-positional
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::False
+[exit 0]
+=== infix-iterable
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+| Bool::True
+[exit 0]
+=== reduce-min
+| 2
+| 2
+| 2
+| 4
+| 4
+[exit 0]
+=== reduce-concat
+| "423"
+| "32"
+| "624"
+| "645"
+| "846"
+[exit 0]
+=== reduce-comma
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== cross-product
+| 6
+| 4
+| 6
+| 6
+| 6
+[exit 0]
+=== zip-with-pairs
+| 3
+| 2
+| 3
+| 3
+| 3
+[exit 0]
+=== sequence-seed
+| died: X::Sequence::Deduction
+| 0
+| died: X::Sequence::Deduction
+| died: X::Sequence::Deduction
+| died: X::Sequence::Deduction
+[exit 0]

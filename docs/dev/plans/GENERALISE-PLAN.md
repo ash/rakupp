@@ -10,9 +10,10 @@ shortcuts each carry a hand-written guard.*
 (the shortcut guards, method side and operator side), except the compiled
 tiers' twins, and phase 2 (user code is asked first, the path
 methods included), and phase 3 (a setting type's name that the program binds is read from the
-scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first two rows (itemization, the Proxy) are built,
-with the classes they turned up (holes, stored Nils, a pointy block's
-variable); four rows and the opt-out list are left. Phases 5–6 not started. Two decisions are open; see the last section.**
+scope), except for modules and packages of such names; see the "built" sections below. Phase 4 is started: its first three rows (itemization, the Proxy, the lazy
+source) are built, with the classes they turned up (holes, stored Nils, a
+pointy block's variable, a modifier loop written as a `map`); three rows and
+the opt-out list are left. Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -785,6 +786,146 @@ Still listed, and why:
 
 Cost: a loop of calls, named arguments, method calls, `for`, `map`, `while`,
 `if` and `with` blocks: 8.24 → 8.32 billion instructions (+1.0%).
+
+### Phase 4, the lazy source — built 2026-11-29
+
+The third row. The property is not the loop's: it is the `map`'s. A `map` or
+`grep` block runs when its result is READ, an element a pull, and the result
+carries that with it to whoever reads.
+
+Before, a map over a list that was all there ran its block where the call
+stood, and four shape tests each bought laziness for one spelling:
+
+| shape test | what it recognised |
+|---|---|
+| `forListEval` | `for` over `.map`/`.grep` of a Range written as one (`41e0b608`) |
+| `LazyChainMark` | `.first` or `.head` written directly after a one-argument map or grep |
+| `lazyTail`, set by the parser | a map or grep that is a routine's or block's last statement, or `return`'s operand |
+| `mapBlockReturnsOut` | a map whose block contains a `return` |
+
+All four are gone, with the AST field, its serialized form and the compiled
+tier's refusal for it. What replaces them:
+
+- **One loop for `map`, `flatmap` and `grep`** over a finished list
+  (`ChainStep`, MethodCallTail.cpp): the eager loop made resumable, a chunk a
+  pull, with everything it knew (arity, the short last chunk, loop phasers,
+  `$_` and `is rw` aliasing, holes, grep's adverbs and `redo`). A plain
+  Array's elements are read where they are, with no snapshot of them, and an
+  Int Range is counted out (`lazyChainSource`) and never built. The lazy
+  arms for a source with a producer of its own (an endless one, a gather, a
+  handle's lines) are two functions now, `lazyMapOver` and `lazyGrepOver`.
+  The `map` sub had a fourth copy of the loop; it calls the method, as the
+  `grep` sub did.
+- **`for` asks the value** (`LazySeqState::walkedLive`): a producer that has
+  not said it is done is read one pull an iteration, whatever built it. The
+  test was written out four times (endless, streaming, a running gather);
+  the loop no longer drains anything first. A map or grep of a finished
+  list holds no more than that list, so the fast array loop pulls it; one
+  that drops what it has read (a Range, a stream) takes the general loop.
+- **Every other method reads it whole, unless it says otherwise**
+  (`readsAsItGoes`). The lazy-list block had a list of methods that read to
+  the end first (`forceAll`), and a method missing from it saw the prefix
+  already pulled, which for a map nobody had read is nothing. For a map or
+  grep over a finished list the list is now of the exceptions: `map`,
+  `grep`, `first`, `head`, `skip`, the views (`Seq`, `list`, `cache`, `kv`,
+  `pairs`, `antipairs`, `flat`, `rotor`, `batch`) and the questions that
+  read nothing. The view arms, written for endless sources and gathers, take
+  an unread map too.
+- **It is not lazy** (`.is-lazy` False, `seqIsLazy`): list assignment, a
+  slurpy, `+@a`, a sub-signature and a sink read it to its end, as they read
+  a gather.
+
+**What the eager map had been hiding.** Each of these read a list's storage
+where a list that was all there used to be:
+
+- **A sunk statement after a block** was not sunk: the "is this value still
+  in a container" flag was whatever the last block to run had left, and an
+  eager map always ran one. Two map statements in a row ran the first only.
+  The flag is cleared before a sunk statement is evaluated.
+- **A modifier loop in expression position** was two things. `(EXPR for
+  LIST)` was a loop; after a statement prefix (`do EXPR for LIST`, `gather
+  take $_ for LIST`) the parser wrote `map({ EXPR }, LIST)`. Under `gather`
+  nothing reads that map, so nothing was taken. Both are the loop now, and a
+  List (`do $_ * 2 for 0, 1` was a Seq; `next` in it died "next without
+  loop construct").
+- **A List or Slip made of a Seq** kept the Seq's read-once token, so
+  `(1, 2, 3).Seq.Slip.raku` was `Seq.new()`.
+- **An index into a lazy list was evaluated twice**, once to read the list
+  that far and once to subscript it: `$s[$i++]` stepped `$i` by two, for a
+  gather as for a map. It is evaluated once.
+- `@a = @a.grep(…)` (the array was emptied before the grep read it), a
+  sub-signature's unpacking, an `@` parameter (which binds the List of it,
+  as it did of a Seq already read), hyper operators, `cmp`, a slice whose
+  index list is a map, `AT-POS`/`EXISTS-POS`, `.Slip`, `.skip(*-1)`,
+  `await`, the JSON writer, a list-backed Supply's `grep(Type)`, a Slip of
+  a map spread by another map, and the copy a list assignment makes (its
+  elements kept the source's readonly marks).
+- **The compiled tier** had a fifth copy of the "read it live" test in its
+  `for`; it asks `walkedLive` too, so a natively compiled loop over a map
+  runs in the interpreter's order. The interpreter's call of a builtin
+  routine reads a finite lazy argument to its end first (`c0691dff`); the
+  compiled call did not, and `slip`, `await` and a composer handed a map
+  held none of it. Both ask `builtinTakesListAsIs`, and the compiled
+  composer reads a lazy Slip before it splices it.
+- The lazy arms' own limits, written for endless sources: `grep` gave up
+  after a million elements without a match and `first` after a million
+  elements, whatever the source; `last` in a grep ended it for one reader
+  only.
+
+Families: `map-runs-as-it-is-read` (58 readers, each over ten sources): 14
+agreed, 50 do. `map-result-readers` (302 readers of a map's result: methods,
+operators, routines, constructors, subscripts, parameters, loops; Rakudo
+gives five no stable answer): 277 of 297 agreed, 289 do.
+`modifier-loop-as-expression`: 11 of 18, now 18. In the older families 31
+listed probes now agree, and `known.txt` went from 579 lines to 564.
+
+Still listed, and why:
+
+- **`squish` and `unique`** read their source whole; Rakudo's read as they
+  go. They have no arm of that kind for any source. The opt-out list's
+  first item (every producer and consumer streams) is where they belong.
+- **`Z`** reads both sides to their end first, where Rakudo stops with the
+  shorter one. Same item.
+- **`for lazy X.map(…)`**: the `lazy` prefix reads its operand.
+- **A map over a gather** under `.flat` is read whole (the gather's own
+  list of lazy views does not have `flat`).
+- **`for map({…}, $r)`** with a Range held in a scalar is one item in
+  Rakudo; the argument loses its item flag on the way to the routine
+  (the itemization row's leftover).
+- **Readers that should refuse**: `(lazy M).elems`, `.pop` and `.push` on a
+  Seq, a Seq read twice (`X::Seq::Consumed`), and `.minpairs`/`.maxpairs`
+  on a Seq. None is about laziness; the family found them.
+- **An `@` parameter** reads the map when it is bound; Rakudo binds the Seq
+  and reads it when the routine does. No probe yet.
+- **`for @a.grep({…})`** over an Array runs the grep before the body, in
+  the block form too: the loop writes `$_` through to the array, and finds
+  the positions by recognising the grep's node (`grepArrayView`), which
+  filters first. A grep whose result held the array's containers would
+  need no recognising; that is the aliasing kind of shape test.
+- **`@b[$held<>] = …`** takes the held Seq as one index (the itemization
+  row's leftover).
+- **The hyper subscripts** (`@a»<k>`, `@a».[0]`) are written by the parser
+  as a `map`, so they are a Seq read later, where Rakudo's hyper is done
+  when it returns. Their blocks only read, so the order cannot be seen.
+- **The JS tier** has its own eager `map`. Phase 5.
+
+Cost, in instructions retired, a block of `$_ + 1` or the like:
+
+| | before | after |
+|---|---|---|
+| `@a.map({…}).sum`, 1,000 elements × 2,000 | 6.72 G | 6.31 G (−6%) |
+| `@a.grep({…}).elems`, the same | 6.73 G | 5.89 G (−12%) |
+| `my @b = @a.map({…})`, the same | 6.78 G | 6.56 G (−3%) |
+| `for @a.map({…}) {…}`, the same | 9.66 G | 9.27 G (−4%) |
+| `@a.map({…}).sum`, 3 elements × 600,000 | 14.00 G | 14.41 G (+2.9%) |
+| `@a.grep(…).elems`, the same | 12.01 G | 12.15 G (+1.2%) |
+| `my @b = @a.map(…)`, the same | 14.38 G | 15.01 G (+4.4%) |
+| `for @a.map(…) {…}`, the same | 13.83 G | 14.07 G (+1.7%) |
+
+A long list is faster because nothing copies it first; a three-element one
+pays for the Seq's state (two allocations a call). The first cut cost +33%
+on the short lists: it dispatched the method twice and kept a second state
+for the source.
 
 ## Phase 5 — tiers agree, or refuse
 

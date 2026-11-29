@@ -450,6 +450,7 @@ Value Interpreter::hyperQuantWeights(const Value& inv, const std::function<Value
 Value Interpreter::hyperWalk(Value& v, const std::function<Value(Value&)>& leaf) {
     std::function<Value(Value&)> deep = [&](Value& x) -> Value {
         if (x.t == VT::Array && x.arr()) {
+            if (x.ext()) forceLazy(x);   // (a map nobody read yet: its elements)
             Value out = Value::array(); out.isList = x.isList;
             for (auto& e : *x.arr()) out.arr()->push_back(deep(e));
             return out;
@@ -1472,7 +1473,7 @@ static void swapExecContext(ExecContext& a, ExecContext& b) {
     swap(a.lvalueImmutableGist, b.lvalueImmutableGist); swap(a.lvalueImmutableVal, b.lvalueImmutableVal); swap(a.lvalueOutLocal, b.lvalueOutLocal); swap(a.lvalueOut, b.lvalueOut);
     swap(a.lvalueOutCell, b.lvalueOutCell); swap(a.collectTailBody, b.collectTailBody); swap(a.collectTail, b.collectTail); swap(a.unsunkBody, b.unsunkBody); swap(a.sinkTailCallable, b.sinkTailCallable); swap(a.protoDepth, b.protoDepth);
     swap(a.lastLvalueAttrType, b.lastLvalueAttrType); swap(a.lastLvalueAttrWhere, b.lastLvalueAttrWhere); swap(a.lastLvalueAttrDefault, b.lastLvalueAttrDefault); swap(a.lastLvalueAttrCls, b.lastLvalueAttrCls); swap(a.lastLvalueAttr, b.lastLvalueAttr); swap(a.lastLvalueElemType, b.lastLvalueElemType); swap(a.lastLvalueGrowBase, b.lastLvalueGrowBase); swap(a.lastLvalueGrowSize, b.lastLvalueGrowSize); swap(a.lastLvalueElemIdx, b.lastLvalueElemIdx); swap(a.viewMirrorArr, b.viewMirrorArr); swap(a.viewMirrorIdx, b.viewMirrorIdx);
-    swap(a.dynMethodNode, b.dynMethodNode); swap(a.dynMethodName, b.dynMethodName); swap(a.curGather, b.curGather); swap(a.lazyChainNode, b.lazyChainNode);
+    swap(a.dynMethodNode, b.dynMethodNode); swap(a.dynMethodName, b.dynMethodName); swap(a.curGather, b.curGather);
     swap(a.ctorCatchSkip, b.ctorCatchSkip); swap(a.ctorCatchDepth, b.ctorCatchDepth);
     swap(a.topicWriteback, b.topicWriteback); swap(a.topicWritebackGuard, b.topicWritebackGuard); swap(a.pendingRwSlots, b.pendingRwSlots);
     swap(a.pendingArgWriter, b.pendingArgWriter); swap(a.noAutothread, b.noAutothread);
@@ -1485,7 +1486,7 @@ static void swapExecContext(ExecContext& a, ExecContext& b) {
     // a free list of unused frames — and either side may use it)
 }
 #if defined(__APPLE__) && defined(__aarch64__) && defined(_LIBCPP_VERSION) && !defined(RAKUPP_IN_AUDIT) && !defined(RAKUPP_STR_CENSUS)
-static_assert(sizeof(ExecContext) == (RAKUPP_BODY_HANDLES ? 1440 : 1520),
+static_assert(sizeof(ExecContext) == (RAKUPP_BODY_HANDLES ? 1432 : 1512),
               "ExecContext changed: list the new member in swapExecContext (Interpreter.cpp), "
               "then update this size");
 #endif

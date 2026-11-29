@@ -5101,8 +5101,9 @@ void Interpreter::seqUse(const Value& v, SeqUse how) {
 }
 
 void Interpreter::seqMintList(Value& r, const Value& inv) {
-    if (!isSeqKind(r)) return;
     SeqToken* have = r.seqTok();
+    // (a List or Slip made of a Seq is none: it does not carry the Seq's read-once state)
+    if (!isSeqKind(r)) { if (have && have == inv.seqTok()) r.setSeqTok(nullptr); return; }
     if (have && have != inv.seqTok()) return;   // a Seq handed back as it is keeps its state
     r.setSeqTok(makeSlabShared<SeqToken>());
 }

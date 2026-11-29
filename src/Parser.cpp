@@ -33,26 +33,8 @@ std::vector<std::pair<std::string, std::string>> infixTraitsIn(const std::string
 std::vector<std::string> precTraitsOfTokens(const std::vector<Token>& t, size_t from, size_t to);   // …and off a declaration's tokens
 static bool typeLikeName(const std::string& n) { return uniTypeLikeName(n); }
 
-// A routine's or a closure's VALUE that is a plain one-argument map or grep is
-// a lazy Seq, as in Rakudo: its block runs for what the caller reads, not
-// where it is written. `apply(&f, &p)` returning `-> @x { &p(@x).map(…) }`
-// answers `.head` with one call of its block. Only the return positions are
-// marked — the body's last statement and `return`'s operand — and the shape
-// is lazyChainLink's (InterpreterCalls.cpp), whose lazy read it asks for.
-static void markLazyTail(Expr* e) {
-    if (!e || e->kind != NK::MethodCall) return;
-    auto* m = static_cast<MethodCall*>(e);
-    if ((m->method == "map" || m->method == "grep") && m->args.size() == 1 && m->inv && !m->methodExpr &&
-        !m->meta && !m->hyper && !m->maybe && !m->allMode && !m->bang && !m->mutate && m->methodQual.empty())
-        m->lazyTail = true;
-}
-static void markLazyTail(std::vector<StmtPtr>& body) {
-    if (!body.empty() && body.back() && body.back()->kind == NK::ExprStmt)
-        markLazyTail(static_cast<ExprStmt*>(body.back().get())->e.get());
-}
 // The value of a pointy block or an anonymous routine: a `--> LIT` literal in
-// its signature is its last statement, as a declared sub's is, and whatever is
-// last then is marked as the value it is.
+// its signature is its last statement, as a declared sub's is.
 static void closeBlockValue(BlockExpr& be, ExprPtr retLit) {
     if (retLit) {
         auto es = std::make_unique<ExprStmt>();
@@ -60,7 +42,6 @@ static void closeBlockValue(BlockExpr& be, ExprPtr retLit) {
         be.body.push_back(std::move(es));
         be.retLiteralPresent = true;
     }
-    markLazyTail(be.body);
 }
 
 // Does a pattern call `<sym>` — outside its quoted literals, where `"<sym>"`
@@ -13289,7 +13270,6 @@ StmtPtr Parser::parseSub(bool isMulti, bool isProto, bool asMethod) {
         es->e = std::move(s->retLiteral);
         s->body.push_back(std::move(es));
     }
-    markLazyTail(s->body);
     // `sub MAIN (sig);` with no block: like `unit sub MAIN` — the rest of the
     // file is the body (a common PWC idiom Rakudo accepts). An explicit `{}`
     // (however empty) is a real body — no capture.
@@ -15364,32 +15344,30 @@ ExprPtr Parser::applyExprModifiers(ExprPtr e, bool leaveRest) {
             e = std::move(u);
             continue;
         }
-        if (isIdent("for")) { // (EXPR for LIST) → map({ EXPR }, LIST)
+        if (isIdent("for")) { // (EXPR for LIST): the loop, run where it stands, and its values
+            // A loop and no `map`: a map's block runs when its result is read,
+            // and nothing reads `gather take $_ for 1, 2`'s — the loop is what
+            // takes. (It is a List too, as the parenthesized spelling is.)
             advance();
             ExprPtr list = parseExpression();
-            // …but a POINTY block is the loop body, not each iteration's value:
+            auto fs = std::make_unique<ForStmt>();
+            fs->line = e ? e->line : cur().line;
+            fs->list = std::move(list);
+            fs->asExpr = true;
+            // a POINTY block is the loop body, not each iteration's value:
             // `do -> $x { $x * 2 } for 1..3` is (2 4 6), as without the `do`
-            if (e && e->kind == NK::BlockExpr && !parenned_.count(e.get())) {
-                auto* be = static_cast<BlockExpr*>(e.get());
-                if (be->isPointy && !be->isSub && !be->isMethodTerm && !be->isSubmethodTerm) {
-                    auto fs = std::make_unique<ForStmt>();
-                    fs->list = std::move(list);
-                    fs->line = be->line;
-                    pointyIntoFor(*fs, *be);
-                    fs->asExpr = true;
-                    auto blk = std::make_unique<BlockExpr>(); blk->body.push_back(std::move(fs));
-                    auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(blk);
-                    e = std::move(u);
-                    continue;
-                }
+            auto* pb = e && e->kind == NK::BlockExpr && !parenned_.count(e.get())
+                     ? static_cast<BlockExpr*>(e.get()) : nullptr;
+            if (pb && pb->isPointy && !pb->isSub && !pb->isMethodTerm && !pb->isSubmethodTerm)
+                pointyIntoFor(*fs, *pb);
+            else {
+                fs->body = std::make_unique<Block>();
+                auto es = std::make_unique<ExprStmt>(); es->e = std::move(e);
+                fs->body->stmts.push_back(std::move(es));
             }
-            auto blk = std::make_unique<BlockExpr>();
-            auto es = std::make_unique<ExprStmt>(); es->e = std::move(e);
-            blk->body.push_back(std::move(es));
-            auto call = std::make_unique<Call>(); call->name = "map";
-            call->args.push_back(std::move(blk));
-            call->args.push_back(std::move(list));
-            e = std::move(call);
+            auto blk = std::make_unique<BlockExpr>(); blk->body.push_back(std::move(fs));
+            auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(blk);
+            e = std::move(u);
             continue;
         }
         if (isIdent("while") || isIdent("until")) {
@@ -16813,7 +16791,6 @@ StmtPtr Parser::parseStatementImpl() {
             // …so a loose infix after it is dead code: read and dropped
             while (isIdent("or") || isIdent("and") || isIdent("xor") || isIdent("andthen") ||
                    isIdent("orelse") || isIdent("notandthen")) { advance(); (void)parseExpr(BP_AND + 1); }
-            markLazyTail(r->value.get());   // `return @a.map(…)` is the routine's value too
             return applyModifiers(std::move(r));
         }
         if ((kw == "last" || kw == "next" || kw == "redo") &&

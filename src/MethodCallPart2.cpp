@@ -3197,7 +3197,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             if (m == "start" || m == "schedule-on" ||
                 m == "migrate" || m == "on-demand" || m == "batch") return inv; // scheduling no-ops
             Value r = methodCall(arr, m, args, rwArgs);
-            if (r.t == VT::Array) return mkSupply(*r.arr());
+            if (r.t == VT::Array) { forceLazy(r); return mkSupply(*r.arr()); }   // (a map or grep: every value of it)
             return mkSupply(ValueList{r});
         }
         if (m == "wait") {
@@ -9952,8 +9952,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // (Graph's neighborhood-graph). An endless source stays as it is.
             if (inv.ext()) forceLazy(inv);
             Value r = inv; r.isList = true; r.s = "Slip";
+            // (one read to its end is a list like any other: its elements, and no producer)
+            const bool readOut = inv.ext() && !isEndlessLazy(inv) && std::static_pointer_cast<LazySeqState>(inv.ext())->exhausted;
+            if (readOut) r.extM().reset();
             // a snapshot: pushing onto the Array afterwards leaves the Slip as it was
-            if (!inv.ext() && inv.arr()) {
+            if ((!inv.ext() || readOut) && inv.arr()) {
                 r.setArr(makePayload<ValueList>(*inv.arr()));
                 // …and an ARRAY's holes read as its element default: Any, the
                 // element type, or `is default` (delete.t)
