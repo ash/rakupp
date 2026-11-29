@@ -282,6 +282,17 @@ The same items grouped by theme, with a complexity estimate for each:
   task), the re-read's 13 PPBUG and 11 LAX cases (FIX-LIST.md's last
   section), and the SHARED threads, still to download. The rest of R10's
   LAX list stays open.
+- [ ] **`.raku` and `.gist` of a RakuAST node print only the class name**
+  (found 2026-11-29 against Rakudo 2026.11):
+  `say q{'abc'.rindex(<a b>, 1)}.AST` prints `RakuAST::StatementList.new`
+  where Rakudo prints the whole tree, and `say RakuAST::IntLiteral.new(1)`
+  prints `RakuAST::IntLiteral.new` for Rakudo's `RakuAST::IntLiteral.new(1)`.
+  The tree itself is built: `.statements.elems` is 1, and `.EVAL` and
+  `.DEPARSE` work on it. This is the Raku.rakumod port that R12, in the item
+  above, leaves open. Found beside it: `<a b>` parses to
+  `RakuAST::Circumfix::ArrayComposer` where Rakudo has a
+  `RakuAST::QuotedString` with `processors => <words val>`, so `.DEPARSE`
+  gives `["a", "b"]` for Rakudo's `<a b>`.
 - [ ] **Five suspected bugs the UNCLEAR re-read runs turned up**
   (2026-11-14, not yet reproduced by hand):
   - a `react` over `IO::Socket::Async.listen("localhost", 111390)`, a port
