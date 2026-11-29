@@ -227,6 +227,29 @@ static void flatOneInto(const Value& x, bool ofArray, bool hammer, ValueList& ou
         out.push_back(std::move(keep));
     }
 }
+// A `.flat` or `flatmap` element that is itself a list still being produced
+// (a gather, an endless one): its elements come one a pull, as the result is
+// read. flatOneInto reads an element whole, and this one may never end:
+// `(1, 2).flatmap({ gather { take $_ for 1..* } })[^3]`.
+struct FlatInner {
+    Value cur; size_t at = 0;
+    static bool takes(const Value& x) {
+        if (!(x.t == VT::Array && x.ext() && x.arr() && !x.itemized)) return false;
+        auto* st = static_cast<LazySeqState*>(x.ext().get());
+        return st->infinite || st->walkedLive();
+    }
+    void take(Value x) { cur = std::move(x); at = 0; }
+    bool pull(Interpreter& I, bool hammer, ValueList& out) {   // one more of it; false when it has ended (or there is none)
+        while (cur.t == VT::Array) {
+            const size_t off = lazyViewSource(I, cur, at, 1);
+            if (at - off >= cur.arr()->size()) { cur = Value::nil(); return false; }
+            const size_t had = out.size();
+            flatOneInto((*cur.arr())[at++ - off], !cur.isList, hammer, out);
+            if (out.size() > had) return true;
+        }
+        return false;
+    }
+};
 
 // .rotor/.batch argument parsing, shared by the eager arm and the lazy view
 // over an endless source. Sizes CYCLE (rotor(2, 3) is windows of 2, 3, 2, …);
@@ -671,6 +694,7 @@ struct ChainStep {
     bool lean = false;    // …one at a time by a block that asks for nothing more: the short loops below
     char adv = 'v';       // grep's shape: v values, k indices, K :kv, p pairs
     Value wbGuard;
+    FlatInner inner;      // flatmap: an answer still being produced, spread as it is read
     Value* slotAt(size_t at) const { return inv.arr() && at < inv.arr()->size() ? &(*inv.arr())[at] : nullptr; }
     size_t size() const { return live ? inv.arr()->size() : items.size(); }
     Value elem(size_t at) const {   // what the block is handed (an Array's element is an item)
@@ -765,6 +789,7 @@ struct ChainStep {
             }
             return false;
         }
+        if (flat && inner.pull(*I, false, out)) return true;
         while (i < size()) {
             const size_t at = i, n = size(); i += ar;
             ValueList ca;
@@ -805,6 +830,7 @@ struct ChainStep {
             // is map then `.flat`: a gather spreads its elements (#235), a
             // nested list all the way down, and an itemized one stays whole.
             const size_t had = out.size();
+            if (flat && FlatInner::takes(r)) { inner.take(std::move(r)); if (inner.pull(*I, false, out)) return true; continue; }
             if (flat) flatOneInto(r, false, false, out);
             else if (r.t == VT::Array && r.isList && r.s == "Slip" && !isEndlessLazy(r)) {
                 forceLazy(r);   // (`(map …).Slip`: every element of it)
@@ -883,11 +909,27 @@ struct ChainStep {
 // filter it). Anything else comes back as it is.
 // A map or grep the lazy arms answer: one block, one element a call, no loop
 // phasers and no parameter bound to the element.
+// grep's shape, from its arguments: v values, k indices, K `:kv`, p pairs; 0
+// when they are not one matcher and at most one of those adverbs
+static char grepShape(const ValueList& args, const Value*& matcher) {
+    char shape = 'v'; size_t n = 0;
+    for (auto& a : args) {
+        if (a.t != VT::Pair) { matcher = &a; n++; continue; }
+        if (!a.pairVal() || !a.pairVal()->truthy()) return 0;
+        if (a.s == "k") shape = 'k'; else if (a.s == "kv") shape = 'K'; else if (a.s == "p") shape = 'p';
+        else if (a.s != "v") return 0;
+    }
+    return n == 1 ? shape : 0;
+}
 static bool lazyArmTakes(std::string_view m, const ValueList& args) {
+    if (m == "grep") {   // a block that tests one element, or a matcher that is no block (a type, a regex, a value)
+        const Value* mt = nullptr;
+        if (!grepShape(args, mt) || mt->t == VT::Bool) return false;
+        return mt->t != VT::Code || (mt->code() && codeArity(*mt) <= 1);
+    }
     if (args.size() != 1 || args[0].t != VT::Code || !args[0].code()) return false;
     const Value& fn = args[0];
-    if (m == "grep") return codeArity(fn) <= 1;
-    if (codeArity(fn) != 1 || takesRwParam(fn)) return false;
+    if (takesRwParam(fn)) return false;   // (any number of elements a call)
     if (fn.code()->ci().body)
         for (auto& s : *fn.code()->ci().body)
             if (s->kind == NK::Block) {
@@ -896,20 +938,26 @@ static bool lazyArmTakes(std::string_view m, const ValueList& args) {
             }
     return true;
 }
+// The methods whose answer is a VIEW of the list: a Seq (or the List of it)
+// that reads the list as it is read itself. The lazy arms, the views below
+// them and the ones in SeqViews.cpp.
+static bool makesView(std::string_view m, const ValueList& args) {
+    if (m == "map" || m == "flatmap" || m == "grep") return lazyArmTakes(m, args);
+    if (m == "head" || m == "skip") return args.empty() || args[0].t == VT::Int;
+    return m == "Seq" || m == "list" || m == "List" || m == "cache" || m == "values" || m == "lazy" || m == "kv" ||
+           m == "pairs" || m == "antipairs" || m == "flat" || m == "rotor" || m == "batch" ||
+           m == "unique" || m == "squish" || m == "repeated" || m == "toggle" || m == "produce" || m == "slice";
+}
 // The methods that read a lazy list AS THEY GO, an element a pull. Every other
 // method of a map or grep over a list that is all there reads it to its end
 // first: its arm is written for a list it can see all of.
 static bool readsAsItGoes(std::string_view m, const ValueList& args) {
-    if (m == "map" || m == "grep") return lazyArmTakes(m, args);
-    if (m == "head" || m == "skip") return args.empty() || args[0].t == VT::Int;
-    // …and the views of it, which read their source by their own count
-    if (m == "Seq" || m == "list" || m == "cache" || m == "kv" || m == "pairs" || m == "antipairs" ||
-        m == "flat" || m == "rotor" || m == "batch") return true;
+    if (makesView(m, args)) return true;
     if (m == "first") {   // (`:end` reads from the other end)
         for (auto& a : args) if (a.t == VT::Pair && a.s == "end") return false;
         return true;
     }
-    return m == "is-lazy" || m == "iterator" || m == "lazy" || m == "sink" || m == "defined" || m == "WHAT";
+    return m == "is-lazy" || m == "iterator" || m == "sink" || m == "defined" || m == "WHAT";
 }
 Value Interpreter::lazyChainSource(const Value& inv, const std::string& m, const ValueList& args) {
     if (!lazyArmTakes(m, args)) return inv;
@@ -936,7 +984,7 @@ Value Interpreter::lazyChainSource(const Value& inv, const std::string& m, const
 // The lazy arms: a map or grep over a list that has a producer (an endless
 // one, a gather, a handle's lines, lazyChainSource's view of an Array or a
 // Range), one element a pull.
-Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg) {
+Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg, bool flat) {
     auto lst = std::static_pointer_cast<LazySeqState>(inv.ext());
     const bool infinite = lst->infinite || lst->overEndless;
         Value fn = fnArg, src = inv;                 // src shares arr+ext with inv
@@ -954,14 +1002,18 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg) {
         auto spos = std::make_shared<size_t>(0);
         auto ended = std::make_shared<bool>(false);
         std::weak_ptr<LazySeqState> stw = st;   // weak: st owns the closure
-        st->appendNext = [self, src, fn, spos, ended, stw](ValueList& cache) -> bool {
+        const size_t ar = std::max<size_t>(1, codeArity(fn));   // a block of arity N takes N elements a call (a short last chunk is its signature's to judge)
+        auto inner = std::make_shared<FlatInner>();
+        st->appendNext = [self, src, fn, spos, ended, stw, ar, flat, inner](ValueList& cache) -> bool {
             for (;;) {
+                if (flat && inner->pull(*self, false, cache)) return true;
                 if (*ended) return false;
                 dropViewRead(src, *spos); size_t si = *spos;
-                self->materializeLazy(src, si + 1);
+                self->materializeLazy(src, si + ar);
                 if (si >= src.arr()->size()) return false;
-                (*spos)++;
-                ValueList one{ (*src.arr())[si] };
+                ValueList one;
+                for (size_t k = si; k < si + ar && k < src.arr()->size(); k++) one.push_back((*src.arr())[k]);
+                *spos += one.size();
                 // `last` ends the map and `next` skips the element, as in the
                 // eager loop: `(^Inf).map({ last if $_ > 2; $_ })` is (0 1 2)
                 // a Slip the block answers joins as its elements, as in the
@@ -969,6 +1021,13 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg) {
                 // and an EMPTY one adds nothing, so the next element is asked for
                 try {
                     Value r = self->callCallable(fn, one);
+                    if (flat) {   // flatmap is map then `.flat`: what the block answers spreads, by .flat's rule
+                        if (FlatInner::takes(r)) { inner->take(std::move(r)); continue; }
+                        const size_t had = cache.size();
+                        flatOneInto(r, false, false, cache);
+                        if (cache.size() > had) return true;
+                        continue;
+                    }
                     if (r.t == VT::Array && r.arr() && r.s == "Slip" && !isEndlessLazy(r)) {
                         forceLazy(r);   // (`(map …).Slip`: every element of it)
                         if (r.arr()->empty()) continue;
@@ -993,7 +1052,7 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg) {
         out.extM() = st;
         return out;
 }
-Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg) {
+Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg, char shape) {
     auto lst = std::static_pointer_cast<LazySeqState>(inv.ext());
     const bool infinite = lst->infinite || lst->overEndless;
         // lazy filter: each appendNext pulls source elements (bounded per call)
@@ -1012,10 +1071,10 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg) {
         Interpreter* self = this;
         std::weak_ptr<LazySeqState> stw = st; // weak: st owns the closure
         auto ended = std::make_shared<bool>(false);   // a `last` in the block: nothing more, whoever asks again
-        st->appendNext = [self, src, pred, spos, stw, ended](ValueList& cache) -> bool {
+        auto seen = std::make_shared<size_t>(0);      // how many elements it has tested: the next one's index
+        st->appendNext = [self, src, pred, spos, stw, ended, seen, shape](ValueList& cache) -> bool {
             if (*ended) return false;
-            const bool ends = !isEndlessLazy(src);   // (a source that ends is read to there, however few match)
-            for (long long tries = 0; ends || tries < 1000000; tries++) { // bail on a never-matching predicate
+            for (;;) {   // to the next match, however far that is (a million tries were the limit over an endless source)
                 dropViewRead(src, *spos); self->materializeLazy(src, *spos + 1);
                 if (*spos >= src.arr()->size()) {
                     // the source stopped growing: either it truly ran out, or it
@@ -1026,6 +1085,7 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg) {
                     return false;
                 }
                 Value v = (*src.arr())[(*spos)++];
+                const size_t at = (*seen)++;
                 bool match;
                 if (pred.t == VT::Code) {
                     self->tctx().topicWriteback = &(*src.arr())[*spos - 1]; // $_ mutations alias the element
@@ -1035,9 +1095,12 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg) {
                     catch (RedoEx&) { self->tctx().topicWriteback = nullptr; (*spos)--; continue; } // `redo` retries
                     v = (*src.arr())[*spos - 1]; // keep the (possibly mutated) value
                     } else match = self->boolify(self->smartmatchValue("~~", v, pred));   // a Regex, a type, a value
-                if (match) { cache.push_back(v); return true; }
+                if (!match) continue;
+                if (shape == 'k' || shape == 'K') cache.push_back(Value::integer((long long)at));
+                if (shape == 'p') { Value p = Value::pair(std::to_string(at), v); p.setPairKey(Value::integer((long long)at)); cache.push_back(std::move(p)); }
+                else if (shape != 'k') cache.push_back(v);
+                return true;
             }
-            return false;
         };
         out.extM() = st;
         return out;
@@ -1923,6 +1986,15 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         // no count for it until it is made eager — but `.eager` and `.reduce`
         // run it out, which an endless one cannot do.
         const bool declLive = !infinite && lst->declaredLazy && !lst->exhausted;
+        // A list still being produced, whatever produces it (an endless source,
+        // a gather, a stream, a map or grep nobody has read to its end): the
+        // Seqs made of it are views, read as they are read themselves.
+        const bool live = infinite || lst->walkedLive();
+        const bool asItGoes = readsAsItGoes(m.s, args);
+        if (live) { Value view; if (seqViewMethod(inv, nullptr, m.s, args, view)) return view; }
+        // `.lazy` of one that ends: the routine's declared view of it
+        if (live && !infinite && m == "lazy" && args.empty() && !lst->gatherSeq && !lst->declaredLazy)
+            return callBuiltin("lazy", ValueList{inv});
         if (declLive && (m == "eager" || m == "reduce")) materializeLazy(inv, kDrainAll);
         else if (infinite || declLive) {
             // operations that need the end of the list can't complete on an infinite
@@ -1938,22 +2010,27 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 "elems", "reverse", "sum", "pick", "roll", "Capture", "rotate",
                 "Numeric", "Int", "pop"};
             static const std::set<std::string> kLazyThrow = {
-                "end", "tail", "sort", "min", "max", "eager", "reduce",
-                "push", "append", "grab"};
+                "end", "tail", "sort", "min", "max", "minmax", "eager", "reduce",
+                "push", "append", "grab", "Set", "Bag", "Mix", "SetHash", "BagHash", "MixHash",
+                "classify", "categorize", "combinations", "permutations", "nodemap"};
             // …but `.roll($n)` and `.List` of a lazy ARRAY throw where the
             // no-argument forms fail, and a lazy LIST answers `.List` with
             // itself.
             // …except a `.map` over one, which may yet END — its block can say
             // `last` — so `.eager` runs it to that point, as Rakudo does:
             // `(^Inf).map({ last if $_ > 6; $_ }).eager` is (0 … 6)
-            if (m == "eager" && (lst->mapView || lst->mayEnd || lst->overEndless) && lst->appendNext && !lst->exhausted) {   // (…and a from-loop, a grep)
+            // …and so do the methods Rakudo lets read one whole (`.reduce`,
+            // `.Hash`, a junction of it, `.pairup`): it is a list that has ended then
+            static const std::set<std::string> kRunsOut = {
+                "eager", "reduce", "Hash", "any", "all", "one", "none", "pairup", "deepmap", "duckmap"};
+            if (kRunsOut.count(m) && (lst->mapView || lst->mayEnd || lst->overEndless) && lst->appendNext && !lst->exhausted) {   // (…and a from-loop, a grep)
                 ValueList& buf = *inv.arr();
                 while (lst->appendNext(buf)) {}
                 lst->exhausted = true;
-                lst->infinite = false;
+                lst->infinite = lst->overEndless = false;
                 Value all = Value::array(); all.isList = true;
                 *all.arr() = buf;
-                return all;
+                return m == "eager" ? all : methodCall(all, m, args, rwArgs);
             }
             if (m == "roll" && !args.empty())
                 throwTyped("X::Cannot::Lazy", {{"action", "roll"}}, "Cannot roll a lazy list");
@@ -2006,38 +2083,24 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 "classify", "categorize", "Set", "Bag", "Mix", "SetHash", "BagHash",
                 "MixHash", "Hash", "hash", "antipairs", "pairs", "kv", "keys", "values",
                 "rotate", "pick", "roll", "combinations", "permutations", "splice"};
-            // …except the index views of a gather still producing: `.kv`,
-            // `.pairs` and `.antipairs` pull nothing up front in Rakudo, and
-            // are answered lazily below, as for an endless source
-            // (…and so are those of a file handle's `.lines`, read as the loop goes:
-            // `for $fh.lines.kv -> \k, \v { last }` leaves the rest on the handle)
-            const bool gatherIndexView = (lst->gatherSeq || lst->finiteSource || lst->streaming) &&
-                                         !lst->exhausted &&
-                                         (m == "kv" || m == "pairs" || m == "antipairs");
-            // …and a map or grep over a list that is all there is read to its
-            // end by EVERY method but the ones that read as they go (readsAsItGoes)
-            if (lst->finiteChain && !lst->exhausted ? !readsAsItGoes(m.s, args) : (forceAll.count(m) && !gatherIndexView))
+            // …but not by the ones that read as they go (readsAsItGoes): the
+            // views of it pull nothing up front, whatever produces it. A map
+            // or grep over a list that is all there is read to its end by
+            // EVERY other method; a gather or a stream by the ones above (the
+            // general arms ask for the rest of it themselves).
+            if (!asItGoes && (lst->finiteChain ? !lst->exhausted : forceAll.count(m) > 0))
                 materializeLazy(inv, kDrainAll);
         }
-        // a gather still producing: lazy like an endless source, but it ends
-        const bool gatherLive = !infinite && lst->gatherSeq && !lst->exhausted;
-        // a handle's lines, pulled one per iteration (finiteSource / streaming)
-        const bool streamLive = !infinite && (lst->finiteSource || lst->streaming) && !lst->exhausted;
-        const bool chainWhole = lst->finiteChain && !readsAsItGoes(m.s, args);   // (read to its end above: the general arms answer)
-        // …and one nobody has read to its end: its views read it as they go, as
-        // an endless source's and a gather's do, and are what it is (a list that
-        // is all there: an assignment or a sink reads them whole)
-        const bool chainLive = !infinite && lst->finiteChain && !lst->exhausted;
-        auto chainView = [&](LazySeqState& st) { if (chainLive) st.finiteChain = st.mapView = true; };
-        if (m == "map" && !chainWhole && !args.empty() && args[0].t == VT::Code && codeArity(args[0]) == 1) {
+        // a map or grep the lazy arms take (lazyArmTakes), whatever produces the
+        // list; and over one with a producer of its own, the plain forms as before
+        if ((m == "map" || m == "flatmap") && asItGoes) return lazyMapOver(inv, args[0], m == "flatmap");
+        if (m == "grep" && asItGoes) { const Value* mt = nullptr; const char shape = grepShape(args, mt); return lazyGrepOver(inv, *mt, shape); }
+        if (m == "map" && !lst->finiteChain && !args.empty() && args[0].t == VT::Code && codeArity(args[0]) == 1)
             return lazyMapOver(inv, args[0]);
-        }
-        if (m == "grep" && !chainWhole && !args.empty()) {
-            return lazyGrepOver(inv, args[0]);
-        }
+        if (m == "grep" && !lst->finiteChain && !args.empty()) return lazyGrepOver(inv, args[0]);
         // first match, scanning lazily (bounded) — and with no matcher, the first
         // element: `(1..*).map(…).first` is that element, not Nil, and pulls one
-        if (m == "first" && !chainWhole) {
+        if (m == "first" && (asItGoes || infinite)) {
             bool wantK = false, wantKv = false, wantP = false; // :k index / :kv / :p forms
             for (auto& a : args) if (a.t == VT::Pair && a.pairVal() && a.pairVal()->truthy()) {
                 if (a.s == "k") wantK = true;
@@ -2054,7 +2117,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 if (a.t == VT::Pair && a.s == "end" && (!a.pairVal() || a.pairVal()->truthy()) && infinite)
                     throwTyped("X::Cannot::Lazy", {{"action", "first"}},
                                "Cannot first a lazy list");
-            for (size_t si = 0; si < 1000000 || !infinite; si++) {
+            for (size_t si = 0; ; si++) {   // to the first match, however far that is
                 materializeLazy(inv, si + 1);
                 if (si >= inv.arr()->size()) break;
                 Value v = (*inv.arr())[si];
@@ -2073,16 +2136,14 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             }
             return Value::nil();
         }
-        if (m == "skip" && !chainWhole) { // lazy skip: shared view starting n further along the source
+        if (m == "skip" && asItGoes) { // lazy skip: shared view starting n further along the source
             long long n = args.empty() ? 1 : std::max(0LL, args[0].toInt());
             Value src = inv;
             Value out = Value::array(); out.isList = true; out.s = "Seq";
             auto st = std::make_shared<LazySeqState>();
-            st->infinite = infinite; // a view over an endless source is endless too
-            st->gatherSeq = lst->gatherSeq; st->declaredLazy = lst->declaredLazy; st->finiteChain = lst->finiteChain;   // see map
-            chainView(*st);
+            st->viewOf(lst.get(), 'e');   // (it is what its source is; by its own count: dropped + size)
             Interpreter* self = this;
-            LazySeqState* stp = st.get(); stp->dropsRead = true;   // (by its own count: dropped + size)
+            LazySeqState* stp = st.get();
             st->appendNext = [self, src, n, stp](ValueList& cache) -> bool {
                 const size_t si = stp->dropped + cache.size() + (size_t)n, off = lazyViewSource(*self, src, si, 1);
                 if (si - off >= src.arr()->size()) return false;
@@ -2092,24 +2153,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             out.extM() = st;
             return out;
         }
-        if (m == "head" && (chainLive || gatherLive) && !args.empty() && args[0].t == VT::Int) {   // the first n, read as they are asked for
-            const size_t n = (size_t)std::max(0LL, args[0].toInt());
-            Value src = inv; Interpreter* self = this;
-            Value out = Value::array(); out.isList = true; out.s = "Seq";
-            auto st = std::make_shared<LazySeqState>(); chainView(*st); st->gatherSeq = gatherLive;
-            LazySeqState* stp = st.get(); stp->dropsRead = true;   // (by its own count, as .skip)
-            st->appendNext = [self, src, n, stp](ValueList& cache) -> bool {
-                const size_t si = stp->dropped + cache.size();
-                if (si >= n) return false;
-                const size_t off = lazyViewSource(*self, src, si, 1);
-                if (si - off >= src.arr()->size()) return false;
-                cache.push_back((*src.arr())[si - off]);
-                return true;
-            };
-            out.extM() = st;
-            return out;
-        }
-        if (m == "head" && !chainWhole && (args.empty() || args[0].t != VT::Whatever)) {
+        if (m == "head" && asItGoes) {
             size_t n = args.empty() ? 1 : (size_t)std::max(0LL, args[0].toInt());
             materializeLazy(inv, n);
             Value out = Value::array(); out.isList = true;
@@ -2121,9 +2165,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         // `.kv`/`.pairs`/… over `1 xx *` stream instead of freezing at whatever
         // prefix happened to be materialised. Finite lazies keep the
         // force-then-eager path (the forceAll block above).
-        if ((infinite && (m == "values" || m == "Seq" || m == "list" || m == "List" ||
-                          m == "lazy" || m == "cache")) ||
-            (chainLive && (m == "Seq" || m == "list" || m == "cache"))) {
+        if ((live && args.empty() && (m == "values" || m == "Seq" || m == "list" || m == "List" || m == "cache")) ||
+            (infinite && m == "lazy")) {
             Value out = inv; out.isList = true; out.itemized = false; // the same shared cache + state, list-shaped (and no item: `$s.list`)
             // …and the VIEW's own type: `.List`/`.list`/`.cache` of an endless
             // Seq is a List, which is why `(1…∞) eqv (1…∞).List` is False.
@@ -2150,12 +2193,10 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             out.extM() = st;
             return out;
         }
-        if ((infinite || gatherLive || streamLive || chainLive) && m == "kv") { // index, value, index, value, …
+        if (live && m == "kv") { // index, value, index, value, …
             Value src = inv; Interpreter* self = this;
             Value out = Value::array(); out.isList = true;
-            auto st = std::make_shared<LazySeqState>(); st->infinite = infinite; chainView(*st);
-            st->gatherSeq = gatherLive; st->declaredLazy = lst->declaredLazy;
-            st->finiteSource = lst->finiteSource; st->streaming = lst->streaming; LazySeqState* stp = st.get(); stp->dropsRead = true;
+            auto st = std::make_shared<LazySeqState>(); st->viewOf(lst.get(), 'e'); LazySeqState* stp = st.get();
             st->appendNext = [self, src, stp](ValueList& cache) -> bool {   // (by its own count, as .skip)
                 const size_t k = (stp->dropped + cache.size()) / 2, off = lazyViewSource(*self, src, k, 1); // two per element
                 if (k - off >= src.arr()->size()) return false;
@@ -2166,14 +2207,12 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             out.extM() = st;
             return out;
         }
-        if ((infinite || gatherLive || streamLive || chainLive) && (m == "pairs" || m == "antipairs")) {
+        if (live && (m == "pairs" || m == "antipairs")) {
             bool anti = m == "antipairs";
             Value src = inv; Interpreter* self = this;
             Value out = Value::array(); out.isList = true;
-            auto st = std::make_shared<LazySeqState>(); st->infinite = infinite; chainView(*st);
-            st->gatherSeq = gatherLive; st->declaredLazy = lst->declaredLazy;
-            st->finiteSource = lst->finiteSource; st->streaming = lst->streaming;
-            LazySeqState* stp = st.get(); stp->dropsRead = true;   // (by its own count, as .skip)
+            auto st = std::make_shared<LazySeqState>(); st->viewOf(lst.get(), 'e');
+            LazySeqState* stp = st.get();   // (by its own count, as .skip)
             st->appendNext = [self, src, anti, stp](ValueList& cache) -> bool {
                 const size_t k = stp->dropped + cache.size(), off = lazyViewSource(*self, src, k, 1);
                 if (k - off >= src.arr()->size()) return false;
@@ -2193,27 +2232,31 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             out.extM() = st;
             return out;
         }
-        if ((infinite || chainLive) && m == "flat") {
+        if (live && m == "flat") {
             bool hammer = false;
             for (auto& a : args)
                 if (a.t == VT::Pair && a.s == "hammer")
                     hammer = !a.pairVal() || a.pairVal()->truthy();
             Value src = inv; Interpreter* self = this;
             Value out = Value::array(); out.isList = true; out.s = "Seq";
-            auto st = std::make_shared<LazySeqState>(); st->infinite = infinite; st->dropsRead = true; chainView(*st);
+            auto st = std::make_shared<LazySeqState>(); st->viewOf(lst.get(), 'e');
             auto spos = std::make_shared<size_t>(0); // next source element to spread
-            st->appendNext = [self, src, hammer, spos](ValueList& cache) -> bool {
+            auto inner = std::make_shared<FlatInner>();
+            st->appendNext = [self, src, hammer, spos, inner](ValueList& cache) -> bool {
+                if (inner->pull(*self, hammer, cache)) return true;
                 const size_t off = lazyViewSource(*self, src, *spos, 1);
                 if (*spos - off >= src.arr()->size()) return false;
                 // a Seq's element spreads by the LIST rule (ofArray = false); may
                 // add ZERO elements (an empty sublist) — callers simply re-pull
-                flatOneInto((*src.arr())[(*spos)++ - off], false, hammer, cache);
+                const Value& e = (*src.arr())[(*spos)++ - off];
+                if (FlatInner::takes(e)) inner->take(e);
+                else flatOneInto(e, false, hammer, cache);
                 return true;
             };
             out.extM() = st;
             return out;
         }
-        if ((infinite || gatherLive || streamLive || chainLive) && (m == "rotor" || m == "batch")) {   // (…or one still read as it goes)
+        if (live && (m == "rotor" || m == "batch")) {   // (…or one still read as it goes)
             std::vector<RotorSpec> specs;
             bool partial;
             // a LAZY list of sizes (`.rotor(1...*)`) is read as far as any list
@@ -2230,8 +2273,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             parseRotorSpecs(rargs, m == "batch", specs, partial);
             Value src = inv; Interpreter* self = this;
             Value out = Value::array(); out.isList = true;
-            auto st = std::make_shared<LazySeqState>(); st->infinite = infinite; st->dropsRead = true; st->gatherSeq = gatherLive;
-            st->streaming = lst->streaming; st->finiteSource = lst->finiteSource; chainView(*st);
+            auto st = std::make_shared<LazySeqState>(); st->viewOf(lst.get(), 'e');
             auto pos = std::make_shared<size_t>(0); // next source index
             auto cyc = std::make_shared<size_t>(0); // spec cycle counter
             st->appendNext = [self, src, specs, partial, pos, cyc](ValueList& cache) -> bool {
@@ -2829,9 +2871,11 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         if (m == "excludes-min") return Value::boolean(inv.rExFrom());
         if (m == "excludes-max") return Value::boolean(inv.rExTo());
         if (m == "bounds") { Value o = Value::array({Value::integer(inv.rFrom()), Value::number(INFINITY)}); o.isList = true; return o; }
-        if (m == "list" || m == "List" || m == "Seq" || m == "cache" || m == "lazy" || m == "flat" ||
-            m == "map" || m == "grep" || m == "first" || m == "rotor" || m == "batch")
-            return (m == "map" || m == "grep" || m == "first") ? methodCall(makeInfArray(lo), m, args, rwArgs) : makeInfArray(lo);
+        // …and to every method that makes a view of a list it is the endless
+        // list of its elements, read as that view is read (a method with no
+        // such arm saw `flatten()`'s first 10,000: `(1..*).toggle(* < 20000)`)
+        if (m == "list" || m == "List" || m == "Seq" || m == "cache" || m == "lazy" || m == "flat") return makeInfArray(lo);
+        if (makesView(m.s, args) || m == "map" || m == "grep" || m == "first") return methodCall(makeInfArray(lo), m, args, rwArgs);
         if (m == "AT-POS" && !args.empty()) return Value::integer(lo + args[0].toInt()); // infRange[i]
         // (`Str` and `gist` are NOT here: an endless range renders as its endpoint
         // form — 1..* and 1..Inf — instead of dying, the same as Rakudo.)
@@ -3494,14 +3538,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         // A RIGHT-associative operator folds from the right: `.reduce(&[**])` is
         // 2**(3**4), not (2**3)**4. `&[OP]` callables carry their name, which is
         // the only place the associativity is recorded.
-        auto rightAssoc = [this](const Value& f) {
-            if (f.t != VT::Code || !f.code()) return false;
-            if (f.code()->ci().assocRight) return true;   // `sub f is assoc<right>`
-            const std::string& n = f.code()->ci().name;
-            if (n.rfind("infix:<", 0) != 0 || n.size() < 9) return false;
-            std::string op = n.substr(7, n.size() - 8);
-            return op == "**" || op == "=>" || rightAssocOps_.count(op) > 0;
-        };
+        auto rightAssoc = [this](const Value& f) { return foldsFromRight(f); };
         if (m == "reduce" && !args.empty() && args[0].t == VT::Code) { // fold with a 2-arg op: (1,2,3).reduce(* + *)
             // over NOTHING an operator answers its identity — `().reduce(&[+])`
             // is 0 — which the [op] metaop already knows how to look up
@@ -3635,19 +3672,12 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             return acc;
         }
         if (m == "produce" && !args.empty() && args[0].t == VT::Code) { // scan: running reductions
+            { Value view; if (seqViewMethod(inv, &items, m.s, args, view)) return view; }   // (binary, from the left: read as it is read)
             Value out = Value::array(); out.isList = true; out.s = "Seq"; // .produce is a Seq
             if (items.empty()) return out;
             // an N-ARY producer takes N-1 new items per step, as `.reduce` does
             {
-                size_t arity = 0;
-                if (args[0].code()) {
-                    if (args[0].code()->ci().params && !args[0].code()->ci().params->empty()) {
-                        for (auto& pp : *args[0].code()->ci().params)
-                            if (!pp.named && !pp.slurpy && !pp.optional && !pp.defaultVal) arity++;
-                    } else
-                        for (auto& ph : args[0].code()->ci().placeholders)
-                            if (!ph.empty() && ph.find(':') == std::string::npos) arity++;
-                }
+                const size_t arity = reducerArity(args[0]);
                 if (arity > 2) {
                     const size_t step = arity - 1;
                     if (rightAssoc(args[0])) {
@@ -3681,15 +3711,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 for (size_t k = items.size(); k-- > 0; ) out.arr()->push_back(acc[k]);
                 return out;
             }
-            Value acc = items[0]; out.arr()->push_back(acc);
-            // `last` ends the scan — and DROPS the most recent running value, because
-            // Rakudo produces lazily and so lags one behind what has been computed.
-            // Checked against `(2,3,4,5).produce: {last if $^a > 7; $^a+$^b}` -> (2 5),
-            // `(1,2,3,4)` with `$^a > 2` -> (1), and `$^a > 0` -> ().
-            try {
-                for (size_t k = 1; k < items.size(); k++) { acc = callCallable(args[0], {acc, items[k]}); out.arr()->push_back(acc); }
-            } catch (LastEx&) { if (!out.arr()->empty()) out.arr()->pop_back(); }
-            return out;
+            return out;   // (not reached: the binary producer is the view above)
         }
         // `%h.classify-list($mapper, *@values)` classifies INTO the invocant and
         // answers it. A list-valued key NESTS — `("1a","1b")` files the value
@@ -4557,130 +4579,18 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 ValueList pool = pool0;
                 for (long long i = 0; i < n && !pool.empty(); i++) {
                     size_t j = (size_t)(randDouble() * pool.size());
-                    out.arr()->push_back(pool[j]); pool.erase(pool.begin() + j);
+                    out.arr()->push_back(std::move(pool[j]));   // (the last one takes its place: no shifting the rest down)
+                    pool[j] = std::move(pool.back()); pool.pop_back();
                 }
             } else { // roll: with replacement
                 for (long long i = 0; i < n; i++) out.arr()->push_back(pool0[(size_t)(randDouble() * pool0.size())]);
             }
             return out;
         }
-        if (m == "unique") {
-            // :as(&mapper) compares mapped keys; :with(&eq) uses a custom equality (O(n²)).
-            Value asF, withF;
-            for (auto& a : args) if (a.t == VT::Pair && a.pairVal() && a.pairVal()->t == VT::Code) { if (a.s == "as") asF = *a.pairVal(); else if (a.s == "with") withF = *a.pairVal(); }
-            auto keyOf = [&](const Value& v) { return asF.t == VT::Code ? callCallable(asF, ValueList{v}) : v; };
-            Value out = Value::array(); out.isList = true;
-            if (withF.t == VT::Code) {
-                ValueList kept;
-                for (auto& v : items) { Value k = keyOf(v); bool dup = false;
-                    for (auto& kk : kept) if (callCallable(withF, ValueList{k, kk}).truthy()) { dup = true; break; }
-                    if (!dup) { kept.push_back(k); out.arr()->push_back(v); } }
-            } else {
-                std::set<std::string> seen;
-                for (auto& v : items) if (seen.insert(whichOf(keyOf(v))).second) out.arr()->push_back(v); // === identity: 1, "1", 1.0 are three
-            }
-            return out;
-        }
-        if (m == "repeated") { // elements seen more than once (2nd+ occurrences)
-            // `:as(&code)` compares the MAPPED value; `:with(&op)` supplies the
-            // comparison itself, which needs a linear scan rather than a set
-            Value asF, withF;
-            for (auto& a : args)
-                if (a.t == VT::Pair && a.pairVal()) {
-                    if (a.s == "as") asF = *a.pairVal();
-                    else if (a.s == "with") withF = *a.pairVal();
-                }
-            Value out = Value::array(); out.isList = true; out.s = "Seq";
-            auto keyOf = [&](const Value& v) {
-                if (asF.t != VT::Code) return v;
-                ValueList one{v}; return callCallable(asF, one);
-            };
-            if (withF.t == VT::Code) {
-                ValueList kept;
-                for (auto& v : items) {
-                    Value k = keyOf(v);
-                    bool dup = false;
-                    for (auto& p : kept) { ValueList two{p, k}; if (callCallable(withF, two).truthy()) { dup = true; break; } }
-                    if (dup) out.arr()->push_back(v); else kept.push_back(k);
-                }
-                return out;
-            }
-            std::set<std::string> seen;
-            for (auto& v : items) if (!seen.insert(whichOf(keyOf(v))).second) out.arr()->push_back(v); // === identity, as unique
-            return out;
-        }
-        if (m == "toggle") { // gate values on/off, flipping at each condition boundary
-            // ON: emit while cond(v) is true; the first false value flips OFF (not
-            // emitted) and consumes the condition. OFF: skip while false; the first
-            // true value flips ON (emitted) and consumes the condition. Out of
-            // conditions → the state freezes. :off starts in the OFF state.
-            bool on = true;
-            ValueList conds;
-            for (auto& a : args) {
-                if (a.t == VT::Pair && a.s == "off") on = !(a.pairVal() && a.pairVal()->truthy());
-                else if (a.t == VT::Code) conds.push_back(a);
-            }
-            Value out = Value::array(); out.isList = true;
-            size_t ci = 0;
-            for (auto& v : items) {
-                if (ci < conds.size()) {
-                    bool c = predAnswerTruthy(*this, callCallable(conds[ci], ValueList{v}), v);
-                    if (on) { if (c) out.arr()->push_back(v); else { on = false; ci++; } }
-                    else if (c) { on = true; ci++; out.arr()->push_back(v); }
-                } else if (on) out.arr()->push_back(v);
-            }
-            return out;
-        }
-        if (m == "squish") { // collapse adjacent duplicates (:as maps keys, :with compares them)
-            Value asF, withF;
-            for (auto& a : args) if (a.t == VT::Pair && a.pairVal() && a.pairVal()->t == VT::Code) { if (a.s == "as") asF = *a.pairVal(); else if (a.s == "with") withF = *a.pairVal(); }
-#if RAKUPP_HAVE_CORO
-            // With callbacks, the result is produced as it is read, one kept
-            // element per pull: `:as` runs once per element as the reader gets
-            // to it and `:with` once per adjacent pair, which squish.t counts
-            // through `.iterator.pull-one`. The view is flagged the way an
-            // unpulled gather is — not lazy, only not reified yet — so every
-            // reader that drains one drains this.
-            if (asF.t == VT::Code || withF.t == VT::Code) {
-                struct SquishState { ValueList src; size_t i = 0; bool first = true; Value prevKey; };
-                auto ss = std::make_shared<SquishState>();
-                ss->src = std::move(items);
-                Value out = Value::array(); out.isList = true;
-                auto st = std::make_shared<LazySeqState>();
-                st->gatherSeq = true;
-                Interpreter* self = this;
-                st->appendNext = [self, ss, asF, withF](ValueList& cache) -> bool {
-                    while (ss->i < ss->src.size()) {
-                        Value v = ss->src[ss->i++];
-                        Value k = asF.t == VT::Code ? self->callCallable(asF, ValueList{v}) : v;
-                        bool keep = ss->first ||
-                            !(withF.t == VT::Code ? self->callCallable(withF, ValueList{ss->prevKey, k}).truthy()
-                                                  : applyArith("===", k, ss->prevKey).truthy());
-                        ss->prevKey = std::move(k); ss->first = false;
-                        if (keep) { cache.push_back(std::move(v)); return true; }
-                    }
-                    return false;
-                };
-                out.extM() = st;
-                return out;
-            }
-#endif
-            auto keyOf = [&](const Value& v) { return asF.t == VT::Code ? callCallable(asF, ValueList{v}) : v; };
-            Value out = Value::array(); out.isList = true;
-            bool first = true; Value prevKey;
-            for (auto& v : items) {
-                Value k = keyOf(v); bool same = false;
-                // `:with` is called (PREVIOUS, CURRENT) — the operands were the
-                // other way round, so an asymmetric test like
-                // `-> $prev, $cur { $cur == $prev + 1 }` read backwards and
-                // squished nothing (Nil-Any sheet NA-26; roast squish.t
-                // asserts the call sequence as well as the result).
-                if (!first) same = withF.t == VT::Code ? callCallable(withF, ValueList{prevKey, k}).truthy()
-                                                      : applyArith("===", k, prevKey).truthy();
-                if (first || !same) out.arr()->push_back(v);
-                prevKey = k; first = false;
-            }
-            return out;
+        // The Seqs that read their source as they are read themselves (SeqViews.cpp)
+        if (m == "unique" || m == "repeated" || m == "toggle" || m == "squish") {
+            Value view;
+            if (seqViewMethod(inv, &items, m.s, args, view)) return view;
         }
         if (m == "sort") {
             // Deciding the order from a flat array of int64 keys instead of from

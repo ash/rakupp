@@ -283,6 +283,10 @@ void Interpreter::registerBuiltinsPart3() {
         // `cross(%h<>:v.map: *.flat)` crosses what the Seq holds
         ValueList pos;
         for (auto& v : a) if (!(v.t == VT::Pair && v.namedArg)) pos.push_back(v);
+        // two lists, the left one still being produced: the operator's own cross, read as it is read
+        if (pos.size() == 2 && pos.size() == a.size() && pos[0].t == VT::Array && pos[0].ext() && !pos[0].itemized)
+            return I.zxOpPublic("X", pos[0], pos[1]);
+        for (auto& v : a) if (v.t == VT::Array && v.ext()) I.drainIfFiniteLazy(v);   // (the rows below are read whole)
         if (pos.size() == 1 && pos[0].t == VT::Array && pos[0].arr() && (!pos[0].itemized || pos[0].s == "Seq")) {
             ValueList rest;
             for (auto& v : a) if (v.t == VT::Pair && v.namedArg) rest.push_back(v);

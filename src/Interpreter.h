@@ -2131,6 +2131,9 @@ struct LazySeqState {
     // the loop reads it as it goes, one pull an iteration, whatever built it
     // (an endless source, a stream, a gather, a map or grep nobody has read).
     bool walkedLive() const { return appendNext && !exhausted; }
+    // What a view of `src` (null: a list that is all there) is, from what it
+    // reads: endless, a gather, a stream, lazy (SeqViews.cpp says how)
+    void viewOf(const LazySeqState* src, char kind);
     bool mayNotEnd() const { return infinite || mayEnd || overEndless || (declaredLazy && !exhausted); }
     // How many elements the NEXT appendNext call is wanted for, when the caller
     // knows (materializeLazy does); 0 means one. A gather's coroutine runs until
@@ -2851,8 +2854,13 @@ public:
     // (a plain Array's own elements, an Int Range counted out), or the invocant
     // itself (MethodCallTail.cpp)
     Value lazyChainSource(const Value& inv, const std::string& m, const ValueList& args);
-    Value lazyMapOver(const Value& inv, const Value& fn);     // …and the lazy arms over it, or over any list with a producer
-    Value lazyGrepOver(const Value& inv, const Value& pred);
+    Value lazyMapOver(const Value& inv, const Value& fn, bool flat = false);     // …and the lazy arms over it, or over any list with a producer
+    Value lazyGrepOver(const Value& inv, const Value& pred, char shape = 'v');   // (shape: v values, k indices, K `:kv`, p pairs)
+    // The Seq `m` makes of `inv` as a VIEW of it, read as it is read itself
+    // (SeqViews.cpp); false when `m` is no view. `items`: the elements of a
+    // list that is all there, taken; without them `inv` has a producer.
+    bool seqViewMethod(const Value& inv, ValueList* items, std::string_view m, const ValueList& args, Value& out);
+    bool foldsFromRight(const Value& f);   // a reducer that is `assoc<right>`
     // Store through an lvalue expression, refusing a readonly container. Used by
     // the `.=` write-backs, which do not go through the assignment operator and
     // so never met its guard.
@@ -6036,7 +6044,16 @@ inline Value rtConcat(const Value& l, const Value& r) {
 // one (a map or grep nobody read) is read to its end first, in every tier:
 // the interpreter's call (evalCall) and the compiled one below. The two
 // routines that take a list as it stands are the exceptions.
-inline bool builtinTakesListAsIs(std::string_view name, size_t nargs) { return name == "eager" || (name == "list" && nargs == 1); }
+// A built-in routine walks the elements it is handed, so a list still being
+// produced is read to its end before the call. Not for a routine that hands
+// its list on to the method of its name, which reads it as that method does
+// (`unique(@x)` is `@x.unique`), nor for `eager` and a lone `list`.
+inline bool builtinTakesListAsIs(std::string_view name, size_t nargs) {
+    static const std::set<std::string_view> asMethod = {
+        "map", "grep", "first", "head", "skip", "flat", "unique", "squish", "repeated", "produce",
+        "pairs", "antipairs", "kv", "keys", "values", "zip", "cross", "lazy"};
+    return name == "eager" || (name == "list" && nargs == 1) || asMethod.count(name) > 0;
+}
 void rtBuiltinArgsWhole(Interpreter& I, const char* name, ValueList& args);   // (Interpreter.cpp)
 inline Value rtCallB(Interpreter& I, const BuiltinFn* f, const char* name, ValueList args) {
     for (auto& a : args) if (RAKUPP_UNLIKELY(a.t == VT::Array && a.ext())) { rtBuiltinArgsWhole(I, name, args); break; }
@@ -6562,6 +6579,7 @@ Value  rtReduce(Interpreter& I, const std::string& op, const Value& list,
 bool isEndlessRange(const Value& v);
 bool isEndlessLazy(const Value& v);
 size_t lazyViewSource(Interpreter& I, const Value& src, size_t L, size_t need);   // (MethodCallTail.cpp)
+size_t reducerArity(const Value& fn);   // (SeqViews.cpp)
 // The limit of an endless Range's arithmetic series, which is what `.sum`
 // answers: ±Inf, or NaN when the range runs from -Inf all the way to +Inf.
 Value endlessRangeSum(const Value& v);

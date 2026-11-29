@@ -1,0 +1,814 @@
+=== values
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== Seq
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== lazy
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== lazy-prefix
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== cache
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== list
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== List
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== Slip
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== slip-prefix
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== head
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| b0 b1
+| s0 b0 s1 b1
+[exit 0]
+=== head-all-but
+| s0 s1 b0 s2 b1
+| s0 s1 b0 s2 b1
+| s0 s1 b0 s2 b1
+| s0 s1 b0 s2 b1
+| b0 b1
+| s0 s1 b0 s2 b1
+[exit 0]
+=== skip
+| s0 s1 b1 s2 b2
+| s0 s1 b1 s2 b2
+| s0 s1 b1 s2 b2
+| s0 s1 b1 s2 b2
+| b1 b2
+| s0 s1 b1 s2 b2
+[exit 0]
+=== skip-head
+| s0 s1 b1
+| s0 s1 b1
+| s0 s1 b1
+| s0 s1 b1
+| b1
+| s0 s1 b1
+[exit 0]
+=== slice
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| b0 b1
+| s0 b0 s1 b1
+[exit 0]
+=== unique
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== unique-as
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| c0 b0 c1 b1 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+[exit 0]
+=== unique-with
+| s0 b0 s1 c10 b1 s2 c20 c21 b2
+| s0 b0 s1 c10 b1 s2 c20 c21 b2
+| s0 b0 s1 c10 b1 s2 c20 c21 b2
+| s0 b0 s1 c10 b1 s2 c20 c21 b2
+| b0 c10 b1 c20 c21 b2
+| s0 b0 s1 c10 b1 s2 c20 c21 b2
+[exit 0]
+=== squish
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== squish-as
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| c0 b0 c1 b1 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+[exit 0]
+=== squish-with
+| s0 b0 s1 c01 b1 s2 c12 b2
+| s0 b0 s1 c01 b1 s2 c12 b2
+| s0 b0 s1 c01 b1 s2 c12 b2
+| s0 b0 s1 c01 b1 s2 c12 b2
+| b0 c01 b1 c12 b2
+| s0 b0 s1 c01 b1 s2 c12 b2
+[exit 0]
+=== repeated
+| s0 s1 b0 s2
+| s0 s1 b0 s2
+| s0 s1 b0 s2
+| s0 s1 b0 s2
+| b0
+| s0 s1 b0 s2
+[exit 0]
+=== toggle
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| c0 b0 c1 b1 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+[exit 0]
+=== toggle-off
+| s0 c0 s1 c1 b1 s2 b2
+| s0 c0 s1 c1 b1 s2 b2
+| s0 c0 s1 c1 b1 s2 b2
+| s0 c0 s1 c1 b1 s2 b2
+| c0 c1 b1 b2
+| s0 c0 s1 c1 b1 s2 b2
+[exit 0]
+=== grep-k
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== grep-kv
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== grep-p
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| b0 => 0 b1 => 1 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+[exit 0]
+=== grep-type
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== grep-regex
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== grep-two-at-once
+| died: X::AdHoc
+| died: X::AdHoc
+| died: X::AdHoc
+| died: X::AdHoc
+| died: X::AdHoc
+| died: X::AdHoc
+[exit 0]
+=== map-two-at-once
+| s0 s1 c0 b0 s2 c2 b2
+| s0 s1 c0 b0 s2 c2 b2
+| s0 s1 c0 b0 s2 c2 b2
+| s0 s1 c0 b0 s2 c2 b2
+| c0 b0 c2 b2
+| s0 s1 c0 b0 s2 c2 b2
+[exit 0]
+=== flatmap
+| s0 c0 b0 b0 s1 c1 b1 b1 s2 c2 b2 b2
+| s0 c0 b0 b0 s1 c1 b1 b1 s2 c2 b2 b2
+| s0 c0 b0 b0 s1 c1 b1 b1 s2 c2 b2 b2
+| s0 c0 b0 b0 s1 c1 b1 b1 s2 c2 b2 b2
+| c0 b0 b0 c1 b1 b1 c2 b2 b2
+| s0 c0 b0 b0 s1 c1 b1 b1 s2 c2 b2 b2
+[exit 0]
+=== produce
+| s0 s1 c01 b0 s2 c12 b1 b3
+| s0 s1 c01 b0 s2 c12 b1 b3
+| s0 s1 c01 b0 s2 c12 b1 b3
+| died: X::AdHoc
+| c01 b0 c12 b1 b3
+| s0 s1 c01 b0 s2 c12 b1 b3
+[exit 0]
+=== produce-op
+| s0 s1 b0 s2 b1 b3
+| s0 s1 b0 s2 b1 b3
+| s0 s1 b0 s2 b1 b3
+| died: X::AdHoc
+| b0 b1 b3
+| s0 s1 b0 s2 b1 b3
+[exit 0]
+=== triangle-reduce
+| s0 s1 b0 s2 b1 b3
+| s0 s1 b0 s2 b1 b3
+| s0 s1 b0 s2 b1 b3
+| died: X::AdHoc
+| b0 b1 b3
+| s0 s1 b0 s2 b1 b3
+[exit 0]
+=== kv
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== pairs
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| b0 => 0 b1 => 1 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+[exit 0]
+=== antipairs
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| b0 => 0 b1 => 1 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+[exit 0]
+=== keys
+[skip timeout]
+=== flat
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== rotor
+| s0 s1 b(0 1) s2 b(2)
+| s0 s1 b(0 1) s2 b(2)
+| s0 s1 b(0 1) s2 b(2)
+| s0 s1 b(0 1) s2 b(2)
+| b(0 1) b(2)
+| s0 s1 b(0 1) s2 b(2)
+[exit 0]
+=== rotor-overlap
+| s0 s1 b(0 1) s2 b(1 2)
+| s0 s1 b(0 1) s2 b(1 2)
+| s0 s1 b(0 1) s2 b(1 2)
+| s0 s1 b(0 1) s2 b(1 2)
+| b(0 1) b(1 2)
+| s0 s1 b(0 1) s2 b(1 2)
+[exit 0]
+=== batch
+| s0 s1 b(0 1) s2 b(2)
+| s0 s1 b(0 1) s2 b(2)
+| s0 s1 b(0 1) s2 b(2)
+| s0 s1 b(0 1) s2 b(2)
+| b(0 1) b(2)
+| s0 s1 b(0 1) s2 b(2)
+[exit 0]
+=== pairup
+| died: X::Pairup::OddNumber
+| died: X::Pairup::OddNumber
+| died: X::Pairup::OddNumber
+| died: X::Pairup::OddNumber
+| died: X::Pairup::OddNumber
+| died: X::Pairup::OddNumber
+[exit 0]
+=== snip
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+| died: X::Method::NotFound
+[exit 0]
+=== map-sub
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| c0 b0 c1 b1 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+[exit 0]
+=== grep-sub
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| c0 b0 c1 b1 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+[exit 0]
+=== first-sub
+| s0 c0 s1 c1
+| s0 c0 s1 c1
+| s0 c0 s1 c1
+| s0 c0 s1 c1
+| c0 c1
+| s0 c0 s1 c1
+[exit 0]
+=== head-sub
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| b0 b1
+| s0 b0 s1 b1
+[exit 0]
+=== flat-sub
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== flat-sub-two
+| s0 b0 s1 b1 s2 b2 b9
+| s0 b0 s1 b1 s2 b2 b9
+| s0 b0 s1 b1 s2 b2 b9
+| s0 b0 s1 b1 s2 b2 b9
+| b0 b1 b2 b9
+| s0 b0 s1 b1 s2 b2 b9
+[exit 0]
+=== unique-sub
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== squish-sub
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== repeated-sub
+| s0 s1 s2
+| s0 s1 s2
+| s0 s1 s2
+| s0 s1 s2
+|
+| s0 s1 s2
+[exit 0]
+=== produce-sub
+| s0 s1 b0 s2 b1 b3
+| s0 s1 b0 s2 b1 b3
+| s0 s1 b0 s2 b1 b3
+| died: X::AdHoc
+| b0 b1 b3
+| s0 s1 b0 s2 b1 b3
+[exit 0]
+=== pairs-sub
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| b0 => 0 b1 => 1 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+[exit 0]
+=== kv-sub
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== keys-sub
+[skip timeout]
+=== values-sub
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== rotor-sub
+[exit 1 X::Undeclared::Symbols]
+=== slip-sub
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== zip
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+| b(0 7) b(1 8) b(2 9)
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+[exit 0]
+=== zip-shorter-right
+| s0 b(0 7) s1 b(1 8) s2
+| s0 b(0 7) s1 b(1 8) s2
+| s0 b(0 7) s1 b(1 8) s2
+| s0 b(0 7) s1 b(1 8) s2
+| b(0 7) b(1 8)
+| s0 b(0 7) s1 b(1 8) s2
+[exit 0]
+=== zip-shorter-left
+| s0 b(7 0) s1 b(8 1) s2
+| s0 b(7 0) s1 b(8 1) s2
+| s0 b(7 0) s1 b(8 1) s2
+| s0 b(7 0) s1 b(8 1) s2
+| b(7 0) b(8 1)
+| s0 b(7 0) s1 b(8 1) s2
+[exit 0]
+=== zip-two-sources
+| s0 r0 b(0 0) s1 r1 b(1 1) s2 r2 b(2 2)
+| s0 r0 b(0 0) s1 r1 b(1 1) s2 r2 b(2 2)
+| s0 r0 b(0 0) s1 r1 b(1 1) s2 r2 b(2 2)
+| s0 r0 b(0 0) s1 r1 b(1 1) s2 r2 b(2 2)
+| r0 b(0 0) r1 b(1 1) r2 b(2 2)
+| s0 r0 b(0 0) s1 r1 b(1 1) s2 r2 b(2 2)
+[exit 0]
+=== zip-with-op
+| s0 b10 s1 b21 s2 b32
+| s0 b10 s1 b21 s2 b32
+| s0 b10 s1 b21 s2 b32
+| s0 b10 s1 b21 s2 b32
+| b10 b21 b32
+| s0 b10 s1 b21 s2 b32
+[exit 0]
+=== zip-sub
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+| b(0 7) b(1 8) b(2 9)
+| s0 b(0 7) s1 b(1 8) s2 b(2 9)
+[exit 0]
+=== roundrobin
+| s0 b(0 7) s1 b(1 8) s2 b(2)
+| s0 b(0 7) s1 b(1 8) s2 b(2)
+| s0 b(0 7) s1 b(1 8) s2 b(2)
+| s0 b(0 7) s1 b(1 8) s2 b(2)
+| b(0 7) b(1 8) b(2)
+| s0 b(0 7) s1 b(1 8) s2 b(2)
+[exit 0]
+=== cross
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+| b(0 7) b(0 8) b(1 7) b(1 8) b(2 7) b(2 8)
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+[exit 0]
+=== cross-sub
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+| b(0 7) b(0 8) b(1 7) b(1 8) b(2 7) b(2 8)
+| s0 b(0 7) s1 b(0 8) b(1 7) s2 b(1 8) b(2 7) b(2 8)
+[exit 0]
+=== sequence
+| s0 s1 s2 b0 b1 b2 b3 b4
+| s0 s1 s2 b0 b1 b2 b3 b4
+| s0 s1 s2 b0 b1 b2 b3 b4
+| s0 s1 s2 b0 b1 b2 b3 b4
+| b0 b1 b2 b3 b4
+| s0 s1 s2 b0 b1 b2 b3 b4
+[exit 0]
+=== comma
+| s0 s1 s2 b(0 1 2) b9
+| s0 s1 s2 b(0 1 2) b9
+| s0 s1 s2 b(0 1 2) b9
+| s0 s1 s2 b(0 1 2) b9
+| b(0 1 2) b9
+| b(...) b9
+[exit 0]
+=== hyper
+| s0 s1 s2 b1 b2 b3
+| s0 s1 s2 b1 b2 b3
+| s0 s1 s2 b1 b2 b3
+| s0 s1 s2 b1 b2 b3
+| b1 b2 b3
+| s0 s1 s2 b1 b2 b3
+[exit 0]
+=== unique-head
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| s0 b0 s1 b1
+| b0 b1
+| s0 b0 s1 b1
+[exit 0]
+=== squish-skip
+| s0 s1 b1 s2 b2
+| s0 s1 b1 s2 b2
+| s0 s1 b1 s2 b2
+| s0 s1 b1 s2 b2
+| b1 b2
+| s0 s1 b1 s2 b2
+[exit 0]
+=== toggle-kv
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| s0 b0 s1 b1 s2 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== produce-pairs
+| s0 s1 b0 => 0 s2 b1 => 1 b2 => 3
+| s0 s1 b0 => 0 s2 b1 => 1 b2 => 3
+| s0 s1 b0 => 0 s2 b1 => 1 b2 => 3
+| died: X::AdHoc
+| b0 => 0 b1 => 1 b2 => 3
+| s0 s1 b0 => 0 s2 b1 => 1 b2 => 3
+[exit 0]
+=== values-map
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| c0 b0 c1 b1 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+[exit 0]
+=== unique-grep
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+| c0 b0 c1 b1 c2 b2
+| s0 c0 b0 s1 c1 b1 s2 c2 b2
+[exit 0]
+=== zip-map
+| s0 c0 b(0 7) s1 c1 b(1 8) s2 c2 b(2 9)
+| s0 c0 b(0 7) s1 c1 b(1 8) s2 c2 b(2 9)
+| s0 c0 b(0 7) s1 c1 b(1 8) s2 c2 b(2 9)
+| s0 c0 b(0 7) s1 c1 b(1 8) s2 c2 b(2 9)
+| c0 b(0 7) c1 b(1 8) c2 b(2 9)
+| s0 c0 b(0 7) s1 c1 b(1 8) s2 c2 b(2 9)
+[exit 0]
+=== pairs-unique
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+| b0 => 0 b1 => 1 b2 => 2
+| s0 b0 => 0 s1 b1 => 1 s2 b2 => 2
+[exit 0]
+=== unique-first
+| s0 s1
+| s0 s1
+| s0 s1
+| s0 s1
+|
+| s0 s1
+[exit 0]
+=== squish-index
+| s0 s1
+| s0 s1
+| s0 s1
+| s0 s1
+|
+| s0 s1
+[exit 0]
+=== toggle-head-sunk
+| s0
+| s0
+| s0
+| s0
+|
+| s0
+[exit 0]
+=== produce-pull-one
+| s0 s1 x s2
+| s0 s1 x s2
+| s0 s1 x s2
+| s0 s1 x s2
+| x
+| s0 s1 x s2
+[exit 0]
+=== squish-pull-one
+| s0 x s1
+| s0 x s1
+| s0 x s1
+| s0 x s1
+| x
+| s0 x s1
+[exit 0]
+=== unique-then-last
+| s0 b0
+| s0 b0
+| s0 b0
+| s0 b0
+| b0
+| s0 b0
+[exit 0]
+=== zip-then-last
+| s0 b0
+| s0 b0
+| s0 b0
+| s0 b0
+| b0
+| s0 b0
+[exit 0]
+=== held-then-for
+| x s0 b0 s1 b1 s2 b2
+| x s0 b0 s1 b1 s2 b2
+| x s0 b0 s1 b1 s2 b2
+| x s0 b0 s1 b1 s2 b2
+| x b0 b1 b2
+| x s0 b0 s1 b1 s2 b2
+[exit 0]
+=== never-read
+| x
+| x
+| x
+| x
+| x
+| x
+[exit 0]
+=== reverse
+| s0 s1 s2 b2 b1 b0
+| s0 s1 s2 b2 b1 b0
+| s0 s1 s2 b2 b1 b0
+| s0 s1 s2 b2 b1 b0
+| b2 b1 b0
+| died: X::Cannot::Lazy
+[exit 0]
+=== sort
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| b0 b1 b2
+| died: X::Cannot::Lazy
+[exit 0]
+=== tail
+| s0 s1 s2 b1 b2
+| s0 s1 s2 b1 b2
+| s0 s1 s2 b1 b2
+| s0 s1 s2 b1 b2
+| b1 b2
+| died: X::Cannot::Lazy
+[exit 0]
+=== eager
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+[exit 0]
+=== Array
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| b0 b1 b2
+| s0 b0 s1 b1 s2 b2
+[exit 0]
+=== rotate
+| s0 s1 b1 s2 b2 b0
+| s0 s1 b1 s2 b2 b0
+| s0 s1 b1 s2 b2 b0
+| s0 s1 b1 s2 b2 b0
+| b1 b2 b0
+| died: X::Cannot::Lazy
+[exit 0]
+=== pick-all
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| b0 b1 b2
+| died: X::Cannot::Lazy
+[exit 0]
+=== combinations
+| s0 s1 s2 b(0) b(1) b(2)
+| s0 s1 s2 b(0) b(1) b(2)
+| s0 s1 s2 b(0) b(1) b(2)
+| s0 s1 s2 b(0) b(1) b(2)
+| b(0) b(1) b(2)
+| died: X::Cannot::Lazy
+[exit 0]
+=== deepmap
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+[exit 0]
+=== duckmap
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+[exit 0]
+=== nodemap
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| s0 s1 s2 b0 b1 b2
+| b0 b1 b2
+| died: X::Cannot::Lazy
+[exit 0]
+=== classify
+| s0 s1 s2 bFalse => [1] bTrue => [0 2]
+| s0 s1 s2 bFalse => [1] bTrue => [0 2]
+| s0 s1 s2 bFalse => [1] bTrue => [0 2]
+| s0 s1 s2 bFalse => [1] bTrue => [0 2]
+| bFalse => [1] bTrue => [0 2]
+| died: X::Cannot::Lazy
+[exit 0]
+=== assigned
+| s0 s1 s2 x
+| s0 s1 s2 x
+| s0 s1 s2 x
+| s0 s1 s2 x
+| x
+| x
+[exit 0]
+=== sunk
+| s0 s1 s2 x
+| s0 s1 s2 x
+| s0 s1 s2 x
+| s0 s1 s2 x
+| x
+| s0 s1 s2 x
+[exit 0]
+=== elems
+| s0 s1 s2 x3
+| s0 s1 s2 x3
+| s0 s1 s2 x3
+| s0 s1 s2 x3
+| x3
+| died: X::Cannot::Lazy
+[exit 0]

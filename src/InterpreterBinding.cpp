@@ -3591,7 +3591,7 @@ static void forceLazyImpl(const Value& v) {
         if (!st->exhausted) return;                         // unbounded: no "all of it"
     }
 #endif
-    g_cbInterp->materializeLazy(v, st->gatherSeq && !st->exhausted ? 1000000 : Interpreter::kDrainAll);   // (one running may not end)
+    g_cbInterp->materializeLazy(v, Interpreter::kDrainAll);   // (to its end, as whatever reads a gather whole reads it)
 }
 // The display name of a registry key — see ClassInfo::dispName. Reads the live
 // class registry through g_matchClasses, so a free function suffices and Value
@@ -6277,10 +6277,6 @@ Value Interpreter::zxOp(const std::string& op, Value l, Value r) {
     Value uf;
     if (sub != "max" && sub != "min")
         if (Value* f = metaInfixUser(sub)) uf = *f;
-    // a FINITE lazy side — a map a routine returned — is read to its end: it
-    // holds none of its elements until then, and `f() X <a>` crossed nothing
-    if (l.t == VT::Array && l.ext()) drainIfFiniteLazy(l);
-    if (r.t == VT::Array && r.ext()) drainIfFiniteLazy(r);
     auto oneLevel = [](const Value& v) -> ValueList {
         // an ITEMIZED array is ONE element: `$[1,2] X~ "a"` is ("1 2a"), not
         // two crossings (Z/X are not nodal — `.item` is what stops the spread)
@@ -6291,124 +6287,81 @@ Value Interpreter::zxOp(const std::string& op, Value l, Value r) {
             return v.blobList();
         return ValueList{v};
     };
-    // A LAZY operand (`7 xx *`, an infinite sequence) carries only its
-    // materialized PREFIX in `arr` — usually one element — so a zip against one
-    // stopped after a single pair. Z stops at the shortest side, so force the
-    // lazy side out to the other's length. `@$key Z[+^] $i xx *` is how Digest's
-    // HMAC builds its key pad, and it was yielding one byte.
-    // Cross (X) against an infinite side has no finite answer; leave it alone.
     auto isLazy = [](const Value& v) { return v.t == VT::Array && v.ext(); };
-    // An ENDLESS side — an infinite Range (`2..*`) or an infinite lazy list.
-    // Zipping two of them has no finite answer to compute up front, and
-    // Rakudo's answer is itself lazy: `2..* Z* 2..*` is the perfect squares.
-    // Produce a lazy list that pulls one element from each side per step.
-    auto endlessInt = [&](const Value& v) {
-        if (v.t == VT::Range && !v.rNum() && v.rTo() >= 9000000000000000000LL) return true;
-        if (v.t == VT::Array && v.ext()) {
-            auto st = std::static_pointer_cast<LazySeqState>(v.ext());
-            return st && st->infinite;
-        }
-        return false;
+    // A side still being produced (an endless Range or list, a gather, a
+    // stream, a map nobody has read) is read as the RESULT is read, whatever
+    // produces it. Z takes one position from every side per element, and reads
+    // every side before it finds that one has ended; X walks its LEFT side
+    // against a right side it has to read whole anyway (an endless right side
+    // never gets past the first left element, which is what Rakudo yields).
+    // The result is endless when no side can end it, a gather when a side is
+    // one, lazy if a side was declared so (lazy-lists.t: `(g Z @b)[^3]` runs g
+    // three takes deep), and otherwise a list read whole by whatever wants one.
+    auto endlessRange = [](const Value& v) { return v.t == VT::Range && !v.rNum() && v.rTo() >= 9000000000000000000LL; };
+    auto stateOf = [](const Value& v) -> LazySeqState* {
+        return v.t == VT::Array && v.ext() && v.arr() && !v.itemized ? static_cast<LazySeqState*>(v.ext().get()) : nullptr;
     };
-    if (op[0] == 'Z' && endlessInt(l) && endlessInt(r)) {
-        // the i-th element of a side, materialising a lazy one as it goes
-        auto nth = [this](const Value& src, size_t i) -> Value {   // (what a side read goes: lazyViewSource)
-            if (src.t == VT::Range) return Value::integer(src.rFrom() + (long long)i);
-            const size_t off = lazyViewSource(*this, src, i, 1);
-            return src.arr() && i - off < src.arr()->size() ? (*src.arr())[i - off] : Value::any();
+    auto endless = [&](const Value& v) { auto* s = stateOf(v); return endlessRange(v) || (s && s->infinite); };
+    auto live = [&](const Value& v) { auto* s = stateOf(v); return endless(v) || (s && s->walkedLive()); };
+    const bool zip = op[0] == 'Z';
+    if (zip ? (live(l) || live(r)) : (live(l) || endless(r))) {
+        if (!zip && !endless(r)) forceLazy(r);
+        // a side: an endless Range counted out ('r'), a list read in place ('l'), or its one-level elements ('i')
+        // (`cur`, `at`: a cross's left element in hand, and the one read ahead of it)
+        struct Side { Value src; char how; ValueList items; Value cur, ahead; size_t at = SIZE_MAX; bool more = false; };
+        auto side = [&](const Value& v, bool inPlace) {
+            Side sd{v, endlessRange(v) ? 'r' : inPlace && live(v) ? 'l' : 'i', {}, {}, {}};
+            if (sd.how == 'i') sd.items = oneLevel(v);
+            return std::make_shared<Side>(std::move(sd));
         };
+        auto ls = side(l, true), rs = side(r, zip || endless(r));
         Value out = Value::array(); out.isList = true; out.s = "Seq";
-        auto st = std::make_shared<LazySeqState>(); st->infinite = st->dropsRead = true;
-        auto idx = std::make_shared<size_t>(0);
-        Value lv = l, rv = r; std::string inner = sub;
-        st->appendNext = [this, nth, idx, lv, rv, inner, uf](ValueList& cache) -> bool {
-            size_t i = (*idx)++;
-            Value x = nth(lv, i), y = nth(rv, i);
-            cache.push_back(inner.empty() || inner == "," ? Value::list(ValueList{x, y})
-                                                          : metaInfixStep(uf.t == VT::Code ? &uf : nullptr, inner, x, y));
-            return true;
-        };
-        out.extM() = st;
-        return out;
-    }
-    // `1..* X 42` / `42 X 1..*` — a cross with an endless side is endless and
-    // LAZY. Its order is the usual one (left side slowest), so an endless LEFT
-    // walks its elements against the whole right side, and an endless RIGHT
-    // never gets past the first left element — which is what Rakudo yields.
-    if (op[0] == 'X' && (endlessInt(l) || endlessInt(r))) {
-        auto nth = [this](const Value& src, size_t i) -> Value {
-            if (src.t == VT::Range) return Value::integer(src.rFrom() + (src.rExFrom() ? 1 : 0) + (long long)i);
-            const size_t off = lazyViewSource(*this, src, i, 1);
-            return src.arr() && i - off < src.arr()->size() ? (*src.arr())[i - off] : Value::any();
-        };
-        Value out = Value::array(); out.isList = true; out.s = "Seq";
-        auto st = std::make_shared<LazySeqState>(); st->infinite = st->dropsRead = true;
-        auto idx = std::make_shared<size_t>(0);
-        bool leftEndless = endlessInt(l);
-        ValueList fin = leftEndless ? oneLevel(r) : oneLevel(l);
-        if (fin.empty()) { Value e = Value::array(); e.isList = true; e.s = "Seq"; return e; }
-        Value endless = leftEndless ? l : r; std::string inner = sub;
-        st->appendNext = [this, nth, idx, fin, endless, leftEndless, inner, uf](ValueList& cache) -> bool {
-            size_t i = (*idx)++;
-            Value x, y;
-            if (leftEndless) { x = nth(endless, i / fin.size()); y = fin[i % fin.size()]; }
-            else { x = fin[0]; y = nth(endless, i); }
-            cache.push_back(inner.empty() || inner == "," ? Value::list(ValueList{x, y})
-                                                          : metaInfixStep(uf.t == VT::Code ? &uf : nullptr, inner, x, y));
-            return true;
-        };
-        out.extM() = st;
-        return out;
-    }
-    // A side that has not been pulled yet — a gather, or a map/grep/skip view
-    // of one — is read only as far as the result is: Z takes one position from
-    // each side per element, X walks its LEFT side lazily against a right side
-    // it has to read whole anyway. The result is a gather-like Seq, lazy only
-    // if a side was declared so (lazy-lists.t: `(g Z @b)[^3]` runs g three takes
-    // deep).
-    auto unpulled = [](const Value& v) {
-        if (!(v.t == VT::Array && v.ext() && v.arr() && !v.itemized)) return false;
-        auto st = std::static_pointer_cast<LazySeqState>(v.ext());
-        return st->gatherSeq && !st->exhausted;
-    };
-    auto declLazy = [](const Value& v) {
-        return v.t == VT::Array && v.ext() &&
-               std::static_pointer_cast<LazySeqState>(v.ext())->declaredLazy;
-    };
-    if ((op[0] == 'Z' && (unpulled(l) || unpulled(r))) || (op[0] == 'X' && unpulled(l))) {
-        const bool zip = op[0] == 'Z';
-        if (!zip) forceLazy(r);
-        // a side read in place (lazy) or as its one-level elements, once
-        struct Side { Value src; bool lazy; ValueList items; };
-        auto side = [&](const Value& v) {
-            Side s{v, unpulled(v), {}};
-            if (!s.lazy) s.items = oneLevel(v);
-            return std::make_shared<Side>(std::move(s));
-        };
-        auto ls = side(l), rs = side(r);
-        if (!zip && rs->items.empty()) { Value e = Value::array(); e.isList = true; e.s = "Seq"; return e; }
-        Value out = Value::array(); out.isList = true; out.s = "Seq";
+        if (!zip && ((ls->how == 'i' && ls->items.empty()) || (rs->how == 'i' && rs->items.empty()))) return out;
         auto st = std::make_shared<LazySeqState>();
-        st->gatherSeq = st->dropsRead = true;
-        st->declaredLazy = declLazy(l) || declLazy(r);
+        st->dropsRead = true;
+        st->infinite = zip ? endless(l) && endless(r) : endless(l) || endless(r);
+        if (!st->infinite) {
+            auto gathering = [&](const Value& v) { auto* s = stateOf(v); return s && s->gatherSeq && !s->exhausted; };
+            auto declLazy = [&](const Value& v) { auto* s = stateOf(v); return s && s->declaredLazy; };
+            st->gatherSeq = gathering(l) || gathering(r);
+            st->declaredLazy = declLazy(l) || declLazy(r);
+            st->finiteChain = st->mapView = !st->gatherSeq;
+        }
         auto idx = std::make_shared<size_t>(0);
+        auto done = std::make_shared<bool>(false);
         std::string inner = sub;
-        st->appendNext = [this, ls, rs, idx, inner, zip, uf](ValueList& cache) -> bool {
-            auto nth = [this](Side& s, size_t i, Value& out) -> bool {
-                if (!s.lazy) { if (i >= s.items.size()) return false; out = s.items[i]; return true; }
-                const size_t off = lazyViewSource(*this, s.src, i, 1);
-                if (i - off >= s.src.arr()->size()) return false;
-                out = (*s.src.arr())[i - off];
+        st->appendNext = [this, ls, rs, idx, done, inner, zip, uf](ValueList& cache) -> bool {
+            auto nth = [this](Side& sd, size_t i, Value& o) -> bool {
+                if (sd.how == 'r') { o = Value::integer(sd.src.rFrom() + (sd.src.rExFrom() ? 1 : 0) + (long long)i); return true; }
+                if (sd.how == 'i') { if (i >= sd.items.size()) return false; o = sd.items[i]; return true; }
+                const size_t off = lazyViewSource(*this, sd.src, i, 1);   // (what a side has handed on goes)
+                if (i - off >= sd.src.arr()->size()) return false;
+                o = (*sd.src.arr())[i - off];
                 return true;
             };
-            size_t i = *idx;
+            if (*done) return false;
+            const size_t i = *idx;
             Value x, y;
-            if (zip) { if (!nth(*ls, i, x) || !nth(*rs, i, y)) return false; }
+            bool have;
+            if (zip) { const bool a = nth(*ls, i, x), b = nth(*rs, i, y); have = a && b; }
+            else if (rs->how != 'i') have = nth(*ls, 0, x) && nth(*rs, i, y);
             else {
-                const size_t n = rs->items.size();
-                if (!nth(*ls, i / n, x)) return false;
-                y = rs->items[i % n];
+                // Before the last pair of a left element the next one is read,
+                // as Rakudo's cross reads it: `for $src X (7, 8)` runs the source
+                // again between the two.
+                const size_t n = rs->items.size(), li = i / n;
+                Side& L = *ls;
+                if (L.at != li) {
+                    if (L.at == SIZE_MAX) L.more = nth(L, 0, L.ahead);
+                    L.cur = L.ahead; L.at = li;
+                    have = L.more;
+                }
+                else have = true;
+                if (have && i % n == n - 1) L.more = nth(L, li + 1, L.ahead);
+                x = L.cur;
+                if (have) y = rs->items[i % n];
             }
+            if (!have) { *done = true; return false; }
             ++*idx;
             if (inner == "=>") {
                 Value p = Value::pair(x.toStr(), y);

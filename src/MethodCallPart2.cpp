@@ -9950,7 +9950,12 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // a gather not yet pulled has an EMPTY buffer, and what splices a
             // Slip reads the buffer: `(gather {…},).map(*.Slip)` spliced nothing
             // (Graph's neighborhood-graph). An endless source stays as it is.
-            if (inv.ext()) forceLazy(inv);
+            // THE ONE READER THAT KEEPS THE MILLION: a gather may never end, and
+            // a Slip has to be in hand whole (`(gather { take $_ for 1..* }).Slip[^3]`).
+            if (inv.ext()) {
+                auto* gs = static_cast<LazySeqState*>(inv.ext().get());
+                if (gs->gatherSeq && !gs->exhausted && !gs->infinite) materializeLazy(inv, 1000000); else forceLazy(inv);
+            }
             Value r = inv; r.isList = true; r.s = "Slip";
             // (one read to its end is a list like any other: its elements, and no producer)
             const bool readOut = inv.ext() && !isEndlessLazy(inv) && std::static_pointer_cast<LazySeqState>(inv.ext())->exhausted;

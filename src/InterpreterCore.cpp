@@ -4725,14 +4725,15 @@ void Interpreter::typeCheckBindImpl(const Param& p, const Value& v, bool blockPa
         p.type + " but got " + v.typeName() + " (" + typeCheckRepr(v) + ")");
 }
 
-// An `@` parameter's argument with every element in hand. A map, a grep or a
-// gather nobody has read is not lazy: it is read here, to its end, and is
-// then a list like any other (a Seq binds as the List of its values).
+// An `@` parameter's argument with every element in hand. A map or a grep
+// over a list that is all there is read here, to its end; a gather still
+// running is bound as it is (it may never end: gather.t's `grep-div`).
 static bool listInHand(Value& v) {
     if (!v.ext()) return true;
     if (v.itemized || seqIsLazy(v)) return false;
-    forceLazy(v);
     auto* st = static_cast<LazySeqState*>(v.ext().get());
+    if (st->gatherSeq && !st->exhausted) return false;
+    forceLazy(v);
     if (!st->exhausted || st->infinite) return false;
     v.extM().reset();
     return true;
@@ -30616,7 +30617,7 @@ Value Interpreter::eval(Expr* e) {
                 // (…but a Range held in a `$` variable is an ITEM: `my $r = 1..3;
                 // [$r]` is one element, as in Rakudo)
                 else if (v.t == VT::Range && !v.itemized && l->items.size() == 1 && !l->fromCommaList &&   // ($(1..2), `.item`: one)
-                         !v.rExFrom() && v.rTo() - v.rFrom() < 1000000 &&
+                         !isEndlessRange(v) && !v.big() &&
                          !(l->items[0]->kind == NK::VarExpr &&
                            static_cast<const VarExpr*>(l->items[0].get())->name.rfind('$', 0) == 0)) {
                     for (auto& x : v.flatten()) a.arr()->push_back(x);

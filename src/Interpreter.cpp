@@ -3872,7 +3872,7 @@ Value rtSpliceIfList(const Value& v) {
 // here — codegen passes a `$` variable through as the one item it is)
 Value rtOneArgItem(const Value& v) {
     if (v.t == VT::Array && v.arr() && v.isList && !v.itemized) { Value r = v; r.s = "Slip"; return r; }
-    if (v.t == VT::Range && !v.itemized && !v.rExFrom() && v.rTo() - v.rFrom() < 1000000) return rtSlipShallow(v);
+    if (v.t == VT::Range && !v.itemized && !isEndlessRange(v) && !v.big()) return rtSlipShallow(v);   // (one that ends, however long)
     return v;
 }
 // `[ ITEM ]` with one plain item, for native codegen: the one-arg rule above,

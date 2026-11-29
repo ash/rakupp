@@ -14,7 +14,9 @@ scope), except for modules and packages of such names; see the "built" sections 
 source, a term or an operator, regex source, the routine is declared) are
 built, with the classes they turned up (holes, stored Nils, a pointy
 block's variable, a modifier loop written as a `map`, a type's name read as
-a routine). Its opt-out list is left. Phases 5–6 not started. Two decisions are open; see the last section.**
+a routine). Of its opt-out list the first item is built (Seq streaming and
+the drain cap); three are left (handle readers, `Type(args)`, trait
+arguments). Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -882,6 +884,9 @@ listed probes now agree, and `known.txt` went from 579 lines to 564.
 
 Still listed, and why:
 
+(The first four were closed by the opt-out unit below, the same day: they
+are views now.)
+
 - **`squish` and `unique`** read their source whole; Rakudo's read as they
   go. They have no arm of that kind for any source. The opt-out list's
   first item (every producer and consumer streams) is where they belong.
@@ -1127,6 +1132,142 @@ Still listed, and why:
   EVAL and `-c`.
 - **Where it stands down** (above) an undeclared call is found when it runs,
   as before.
+
+### Phase 4, opt-out: Seq streaming and the drain cap — built 2026-11-29
+
+The first item of the opt-out list. Two mechanisms existed, each with a list
+of members that had asked for it.
+
+**Streaming.** A Seq made of a list reads that list when it is read itself:
+`for $src.map({…}) {…}` runs the source and then the body, an element at a
+time. `map` and `grep` did (the lazy-source row); `kv`, `pairs`, `rotor` and
+`flat` did over some kinds of source and not others, each arm with its own
+test (`infinite || gatherLive || streamLive || chainLive`, in four spellings);
+`unique`, `squish`, `repeated`, `toggle`, `produce`, `head(*-N)`, `slice`,
+`Z`, `X` and every routine form read their source to its end first.
+
+**The cap.** A read of a whole list stopped at 1,000,000 elements. It had
+been lifted for `.elems`, `for` and assignment; a gather read by `.Set`,
+`.Bag`, `∈`, a hyper operator, a slurpy parameter, `.Str` or interpolation
+still stopped there, and answered as if that were all.
+
+Probes first: two families, `seq-producer-reads-as-it-goes` (104 producers
+over six sources: a map over an Array, a map over a Range, a grep over a
+List, a gather, a Seq over an Iterator, a map over an endless Range that ends
+itself) and `seq-read-to-its-end` (74 readers over six sources of 1,000,010
+elements). Before: 22 of 104 and 2 of 74 agreed with Rakudo. After: 86 of
+104 (16 listed, 2 with no stable answer from Rakudo) and 59 of 74 (15
+listed). In the older families 32 listed probes now agree, most of them in
+`seq-drain`; `known.txt` went from 548 lines to 547 with the 31 new ones in.
+
+What was built:
+
+- **One reader and one constructor for a view** (`src/SeqViews.cpp`: `Pull`,
+  `viewOver`, `LazySeqState::viewOf`). A view reads by its own count, drops
+  what it has read when nobody else holds the source, and *is* what its
+  source is (endless, a gather, a stream, lazy) by one rule with three
+  kinds: an answer for each element, some of the elements, or an end of its
+  own. `unique`, `squish`, `repeated`, `toggle`, `produce`, `head(N)`,
+  `head(*-N)` and `slice` are written against it once. The eager arms of the
+  first five are gone: over a list that is all there, with no callback the
+  program could watch, the same step is run to its end at once.
+- **A view arm takes any list still being produced.** The lazy-list block
+  asks one question, `live` (`walkedLive()`, or endless), where each arm
+  listed the kinds of source it knew. `kv`, `pairs`, `antipairs`, `flat`,
+  `rotor`, `batch`, `skip`, and the identity views (`Seq`, `list`, `List`,
+  `cache`, `values`) all use it, and take their flags from `viewOf`.
+- **`map` and `grep` take what they took over an Array**: N elements a call,
+  `flatmap`, grep's `:k`, `:kv` and `:p`, a matcher that is no block.
+- **`Z` and `X` have one lazy path** (`zxOp`), where there were three (both
+  sides endless; a cross with an endless side; a side that is a gather) and
+  a drain of anything else. Z reads every side before it finds one has
+  ended, and X reads its left side one ahead, as Rakudo's do.
+- **A routine that is its method takes the list as the method does**
+  (`builtinTakesListAsIs`): `unique(@x)`, `head(2, @x)`, `first(…, @x)`,
+  `produce`, `flat`, `kv`, `zip`, `cross`, `lazy` and the rest hand a list
+  still being produced on, unread.
+- **An endless Range is the endless list of its elements to every method
+  that makes a view** (`makesView`). The arm named six methods; any other
+  saw `flatten()`'s first 10,000 elements, so `(1..*).toggle(* <= 20_000)`
+  had 10,000.
+- **The cap is gone from reading a gather** (`forceLazy`), and from the two
+  searches that gave up after a million tries over an endless source (the
+  lazy `grep` and `first`). The one test that leaned on it bound an endless
+  gather to an `@` parameter, which read it there; it is bound as it is now.
+
+Found on the way, same class or next to it:
+
+- **`[1..1_000_010]` was one element**, a Range: the array composer and the
+  compiled tier's one-argument rule asked whether the Range was shorter than
+  a million, not whether it ends. `[1^..5]` was one element too.
+- **`.pick(*)` was quadratic** (it erased from the middle of its pool): a
+  million elements did not finish.
+
+What the cap had been hiding. With it gone, three regression tests read an
+endless gather for ever where they had read a million elements of it and
+passed: `.flat` and `flatmap` read an element that is itself a gather whole
+before spreading it, and an `@` parameter read its argument at binding. Both
+are fixed where they read (`FlatInner`: an element still being produced is
+spread an element a pull; a running gather is bound as it is).
+
+What it costs, and saves (user seconds, three runs each, before → after):
+
+- **Memory.** A loop over a view no longer holds the list. `for
+  (gather { take $_ for ^3_000_000 }).squish {…}`: 318 MiB → 11 MiB.
+  `for (^3_000_000).map(* + 1).toggle(* > 0).kv {…}`: 654 MiB → 11 MiB.
+- **A list that is all there, nothing to watch.** The step runs to its end
+  on the spot, with no Seq state made. `.unique` of 200,000 elements, 30
+  times: 0.45 → 0.48. `.squish`: 0.12 → 0.13. `.toggle`, `.produce`,
+  `.repeated`: unchanged. Four-element lists, `.unique` and `.squish`
+  200,000 times each: 0.30 → 0.35 (the step's state is one allocation).
+- **A gather read whole through a view.** A view that only computes asks
+  its source for as many as its own reader asked it for, so a gather hands
+  over a batch a switch: `.unique.elems` of 500,000 takes: 0.37 → 0.41. It
+  was 0.87 before the batching, a switch an element.
+- **A gather read by a `for` through a view**: 0.24 → 0.76 for 1,500,000
+  elements. That is what a `for` over the gather itself costs (0.67), now
+  that the view reads it an element an iteration instead of all at once.
+- **A map `Z` an Array**, 300,000 pairs, 10 times: 0.30 → 0.36. It streams.
+
+**The exception, named.** `.Slip` of a running gather reads at most
+1,000,000 elements. A Slip is spliced whole by whoever holds it, some
+thirty places that read its buffer, and a gather may never end:
+`(gather { take $_ for 1..* }).Slip[^3]`. It is the one reader that keeps
+the million, and says so where it does (`MethodCallPart2.cpp`, the `Slip`
+arm). `materializeLazy` still stops at a million for a list flagged as one
+that may not end (endless, lazy by declaration) when a caller asks for all
+of it; nothing in Roast or `t/run.raku` reaches that.
+
+Still listed, and why:
+
+- **A lazy Slip** (`.Slip`, `|X`, `slip(X)` in a `for`): Rakudo's reads as
+  the loop goes. The exception above is the reason.
+- **`[\+] X`, `roundrobin`, `flat(X, 9)`, `X.rotate`**: each builds its
+  operand list first (the triangle reduce at five call sites). `rotate`
+  reads all but the first element as it goes in Rakudo, which nothing here
+  is written to do.
+- **`X ... 4`** with a Seq on the left stops at the Seq's end; Rakudo
+  continues the sequence. A different rule (the sequence operator's
+  left-hand list), found by these probes.
+- **A list flagged endless that ends itself** (a map over `0..*` whose block
+  says `last`), read by a method with no lazy arm: `.Set`, `.Bag`, `.Int`,
+  `(|X, 0)`, a hyper method call and `.iterator.push-all` read the prefix it
+  has, which is nothing. Rakudo refuses the first three and reads the rest
+  whole. `.reduce`, `.Hash`, a junction, `.pairup`, `.deepmap` and
+  `.duckmap` run it out now (`kRunsOut`), and `.classify`, `.categorize`,
+  `.minmax`, `.combinations` and `.nodemap` refuse, as Rakudo does; the
+  others are answered before the lazy block is reached. This is the same
+  list-of-methods shape the unit set out to remove, one level down.
+- **`Value::flatten` hands out 10,000 elements of an endless Range** to a
+  caller with no arm for one. The view methods no longer get there; `.pick`,
+  `.sum` over a custom type and the like still do.
+- **A routine is exempt from the drain by name** (`builtinTakesListAsIs`):
+  the property belongs to how a routine is registered, and is still a list.
+- **Sunk, a `.toggle` runs none of its callbacks** in Rakudo; here it does.
+- **Rakudo's own**: `.produce` over a gather dies with an internal error
+  (`continuationreset requires a continuation`), `.keys` of a Seq and
+  `rotor()` as a routine have no stable answer, a two-parameter `grep`
+  block dies.
 
 ## Phase 5 — tiers agree, or refuse
 

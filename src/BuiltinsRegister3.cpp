@@ -371,6 +371,7 @@ void Interpreter::registerBuiltinsPart5() {
             else pos.push_back(a[i]);
         }
         bool singleList = (pos.size() == 1 && (pos[0].t == VT::Array || pos[0].t == VT::Range) && !pos[0].itemized);
+        if (singleList && pos[0].ext()) return I.methodCall(pos[0], "first", margs);   // (one still being produced: read as the method reads it)
         for (auto& x : pos) {
             bool isSlip = (x.t == VT::Array && x.arr() && x.s == "Slip");
             if (isSlip || (singleList && (x.t == VT::Array || x.t == VT::Range))) {
@@ -596,7 +597,7 @@ void Interpreter::registerBuiltinsPart5() {
             // from it, leaving the source itself as it was
             if (v.t == VT::Array && v.ext() && !v.itemized) {
                 auto src = std::static_pointer_cast<LazySeqState>(v.ext());
-                if (!src->infinite && !src->declaredLazy && (src->streaming || src->finiteSource)) {
+                if (!src->infinite && !src->declaredLazy && !src->gatherSeq && src->walkedLive()) {   // (…a map nobody has read; a gather is marked, below)
                     Value out = Value::array(); out.isList = true; out.s = "Seq"; out.b = true;
                     auto st = std::make_shared<LazySeqState>();
                     st->gatherSeq = true;
@@ -708,6 +709,11 @@ void Interpreter::registerBuiltinsPart5() {
         // and `zip @fitted.map(*.[^$max])` transposes the rows. Treating that one
         // argument as the only list wrapped every element a level too deep, and
         // Text::MiscUtils' text-columns handed `("",)` to a Str:D parameter.
+        // two lists, one of them still being produced: the operator's own zip, read as it is read
+        if (items.size() == 2 && with.t != VT::Code &&
+            ((items[0].t == VT::Array && items[0].ext() && !items[0].itemized) || (items[1].t == VT::Array && items[1].ext() && !items[1].itemized)))
+            return I.zxOpPublic("Z", items[0], items[1]);
+        for (auto& it : items) if (it.t == VT::Array && it.ext()) I.drainIfFiniteLazy(it);   // (the rows below are read whole)
         if (items.size() == 1 && items[0].t == VT::Array && items[0].arr() && (!items[0].itemized || items[0].s == "Seq"))
             items = *items[0].arr();
         // …and an ITEMIZED argument is one value, a one-element list to zip:

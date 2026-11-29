@@ -3145,6 +3145,7 @@ void Interpreter::registerBuiltinsPart2() {
             // 16-word block arrived as sixteen separate values, so `$block[$t]`
             // was undefined for every t but 0.
             if (a.size() == 2 && (a[1].t == VT::Array || a[1].t == VT::Range)) {
+                if (a[1].t == VT::Array && a[1].ext()) { ValueList ma{f}; return I.methodCall(a[1], rname, ma); }   // (one still being produced: the method reads it)
                 if (a[1].t == VT::Array && a[1].arr()) for (auto& x : *a[1].arr()) items.push_back(x);
                 else items = a[1].flatten();
             }
