@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9.*
 
 ---
 
@@ -104,6 +104,18 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A term is a term: adverbs, type names and word infixes** (38c09ed9): an
+  adverb after a term no operator made is refused as Rakudo refuses it,
+  "You can't adverb 42", for any term and not only some literals
+  (`"abc":foo`, `$x :foo`, `<a b> :foo`; `(1, 2):foo` and `v1.2:foo` ran).
+  A type's name is never a call without parentheses: `Int 5`, `Int $x` and
+  `Int :foo` ran as `Int(…)` and are errors now, and `Int:foo` is an invalid
+  type smiley. A word infix where a term belongs is a name: `cmp(1, 2)` ran
+  and is an undeclared routine (`cmp`, `leg`, `before` and `after` are
+  operators only), `my \and = 5; my @a = 1, and` is the term, and in an EVAL
+  `say eq 3` is an undeclared `eq`. `C .= new` on a type object is
+  X::Assignment::RO (it ran), and `DYNAMIC::<$*x>:exists` answers instead of
+  passing `:exists` to the enclosing call. t/regression/term-or-operator.raku.
 - **A `map` or `grep` block runs when its result is read** (f9f31192):
   `for @a.map({…}) {…}` ran the block for every element before the body saw
   the first (`m0 m1 m2 b0 b1 b2`); it runs block, body, block, body, as
