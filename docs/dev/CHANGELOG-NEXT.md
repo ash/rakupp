@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192.*
 
 ---
 
@@ -104,6 +104,22 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A `map` or `grep` block runs when its result is read** (f9f31192):
+  `for @a.map({…}) {…}` ran the block for every element before the body saw
+  the first (`m0 m1 m2 b0 b1 b2`); it runs block, body, block, body, as
+  Rakudo does and as a literal Range already did. The same holds for `grep`,
+  the sub forms, and a map held in a variable, which runs when the variable
+  is read and never if it is not; `.first` and `[0]` run the block only as
+  far as their answer. Assignment, a slurpy, an `@` parameter and a sunk
+  statement still read it whole. Fixed on the way: `gather take $_ for 1, 2`
+  took nothing and `do $_ * 2 for 0, 1` was a Seq (the parser wrote such a
+  loop as a `map`), two sunk map statements in a row ran only the first,
+  `$s[$i++]` on a lazy list stepped `$i` twice, `(1, 2, 3).Seq.Slip.raku`
+  was `Seq.new()`, and a lazy `grep` gave up after a million elements
+  without a match. Maps over 1,000-element lists are 3% to 12% cheaper in
+  instructions; over three-element lists 1% to 4% dearer. 50 of 58 probes
+  of who reads a map agree with Rakudo (14 before), and 289 of 297 readers
+  of its result. t/regression/map-runs-as-it-is-read.raku.
 - **A pointy block's variable is a parameter, and a parameter reads a Proxy
   once** (632d445c): `with 5 -> $t { $t = 6 }` ran, `with 5 -> Str $t` bound
   the 5, `with 5 -> $t, $u = 3` did not know `$u`, and `given $x -> $t is rw`
