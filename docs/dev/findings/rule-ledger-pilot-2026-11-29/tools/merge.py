@@ -185,6 +185,20 @@ if OUT:
             cause[f't/regression/{p[0]}.raku'] = p[3]
     def clean(s):
         return re.sub(r'\s+', ' ', s).strip()
+    # What Raku++ itself says: the same run of every regression file under the
+    # engine (rakupp-out/, with the build's version beside it), and for a
+    # sibling family the probes t/siblings/known.txt does not list as diverging.
+    own = {}
+    for of in (f'{S}/rakupp-out/verdicts.tsv', f'{S}/rakupp-serial/verdicts.tsv'):   # the serial rerun wins
+        if os.path.exists(of):
+            for l in open(of):
+                b, v, rc, el = l.rstrip('\n').split('\t')
+                own[f't/regression/{b}.raku'] = v
+    known = collections.Counter()
+    for l in open('t/siblings/known.txt'):
+        l = l.strip()
+        if l and not l.startswith('#'):
+            known[l.split('/')[0]] += 1
     rows = []
     for c in clusters.values():
         head = recs[c[0]]
@@ -196,19 +210,24 @@ if OUT:
         fam = src.startswith('t/siblings')
         name = os.path.basename(src).rsplit('.', 1)[0]
         v = 'family' if fam else {'green': 'pass', 'red': 'fail', 'timeout': 'timeout'}.get(verdict.get(src), 'unrun')
+        w = 'family' if fam else {'green': 'pass', 'red': 'fail', 'timeout': 'timeout'}.get(own.get(src), 'unrun')
+        # t/run.raku skips a test whose `#?requires` module does not load; so does this.
+        if w == 'fail' and any(l.startswith('#?requires ') for l in open(src, errors='replace')):
+            w = 'skip'
         nprobes = sum(1 for l in open(src, errors='replace') if l.startswith('=== ')) if fam else 0
+        agree = nprobes - known[name] if fam else 0
         also = sorted({os.path.basename(recs[i]['src']).rsplit('.', 1)[0] for i in c} - {name})
         refs = sorted({x for i in c for x in recs[i]['refs']})
         ex = next((recs[i]['example'] for i in c if recs[i]['example']), '')
-        rows.append([f"{name}.{head['n']}", head['area'], head['scope'], v, cause.get(src, ''),
-                     '1' if all(recs[i]['sure'] for i in c) else '0', raw[src]['date'], src, str(nprobes),
+        rows.append([f"{name}.{head['n']}", head['area'], head['scope'], w, v, cause.get(src, ''),
+                     '1' if all(recs[i]['sure'] for i in c) else '0', raw[src]['date'], src, str(nprobes), str(agree),
                      raw[src]['sha'][:8], ' '.join(refs), ' '.join(also), clean(head['rule']), clean(ex)])
     ids = collections.Counter(r[0] for r in rows)
     assert max(ids.values()) == 1, [k for k, v in ids.items() if v > 1][:5]
-    rows.sort(key=lambda r: (r[1], r[7], int(r[0].rsplit('.', 1)[1])))
+    rows.sort(key=lambda r: (r[1], r[8], int(r[0].rsplit('.', 1)[1])))
     with open(f'{OUT}/cases.tsv', 'w', encoding='utf-8') as o:
-        o.write('id\tarea\tscope\trakudo\tcause\tsure\tdate\tprobe\tnprobes\tcommit\trefs\talso\trule\texample\n')
+        o.write('id\tarea\tscope\trakupp\trakudo\tcause\tsure\tdate\tprobe\tnprobes\tagree\tcommit\trefs\talso\trule\texample\n')
         for r in rows:
             assert all('\t' not in x for x in r)
             o.write('\t'.join(r) + '\n')
-    print('wrote', f'{OUT}/cases.tsv', len(rows), dict(collections.Counter(r[2] for r in rows)), dict(collections.Counter(r[3] for r in rows)))
+    print('wrote', f'{OUT}/cases.tsv', len(rows), dict(collections.Counter(r[2] for r in rows)), dict(collections.Counter((r[3], r[4]) for r in rows)))

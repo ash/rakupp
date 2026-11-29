@@ -81,6 +81,30 @@ do. The pilot did not open them. See
 Carried to the rules: 3,527 language rules have a probe file Rakudo passes, 485
 sit in a file Rakudo fails, 10 in one that times out.
 
+## What Raku++ says
+
+"Passes on Rakudo" says nothing about Raku++, so the same run was made under a
+clean build of commit ed20744b (5.11.0-81): 1,717 of that commit's 1,720
+regression files pass, and the other 3 need an ecosystem module that does not
+load (`#?requires`; the suite skips them too).
+
+For the sibling families the comparison is already recorded, and it is not
+flattering: `t/siblings/known.txt` lists 559 of the 3,111 probes as places
+where Raku++ differs from Rakudo. Only 11 of the 64 families agree on every
+probe. A family's rule is what Rakudo does; Raku++ does not yet do it for every
+sibling.
+
+So of the 1,563 tests that hold a language rule, 1,397 are confirmed on both
+engines: both pass the file, or Raku++ gives Rakudo's answer on every probe of
+the family. `cases.tsv` carries both verdicts (`rakupp`, `rakudo`) and, for a
+family, `nprobes` and `agree`.
+
+One of the three skipped tests turned up a bug. `cro-live-server` is skipped
+because `Cro::HTTP::Cookie` no longer parses: at ed20744b a hyphenated array
+name in a regex, `token t { 'S=' @same-site }`, is refused with "Unrecognized
+regex metacharacter -". Rakudo accepts it. The gate cannot see this, because a
+`#?requires` module that fails to load is a skip.
+
 ## Deduplication
 
 Merging on identical wording removed 121 records. Word overlap is no use beyond
