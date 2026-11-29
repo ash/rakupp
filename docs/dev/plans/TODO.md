@@ -686,6 +686,9 @@ The same items grouped by theme, with a complexity estimate for each:
 
 ## 3. Compiled backends
 
+The `--exe` items of this section and of sections 1 and 2, in the order to
+take them: [COMPILER-TODO.md](COMPILER-TODO.md).
+
 - [ ] **`--target=arduino`** ([ARDUINO-PLAN.md](ARDUINO-PLAN.md), started
   2026-11-02): A0 is in, with constants and `BEGIN` values computed while
   building, shaped native arrays, and `--sim` — a sketch and its source agree
