@@ -692,7 +692,7 @@ void report() {
     table(rows);
     std::fprintf(o, "\nA Num is a 64-bit float: 0.1 + 0.2 is no longer exactly 0.3, and a division by\n"
                     "zero fails at the division. To see what that does to this program:\n"
-                    "  rakupp --rat=compare %s   run it both ways; compare the output and the time\n"
+                    "  rakupp --rat=compare %s   run it each way; compare the output and the time\n"
                     "  rakupp --rat=num %s       run it with Nums\n"
                     "The other way, where the program has to stay exact:\n"
                     "  rakupp --rat=fat %s       a Rat that outgrows 64 bits becomes a FatRat, not a Num\n",

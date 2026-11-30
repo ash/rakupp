@@ -2610,86 +2610,186 @@ static void dropEnv(const std::string& key) {
     unsetenv(key.c_str());
 #endif
 }
-// --rat=compare: the program runs twice, as written and with RAKUPP_RAT=num,
-// each with its output in a file, and the answer is whether the two agree
-// and how long each took. Twice is the point, and it is why this is a value
-// the user asks for and not something --rat=check does on its own: a program
-// that writes files or talks to a network does that twice too.
+// --rat=compare: the program runs three times, as written, with
+// RAKUPP_RAT=num and with RAKUPP_RAT=fat, each with its output in a file, and
+// the answer is whether they agree and how long each took. Running it again
+// is the point, and it is why this is a value the user asks for and not
+// something --rat=check does on its own: a program that writes files or
+// talks to a network does that every time.
+//
+// The exact run may never end: a value squared in a loop doubles its digits
+// each time round. So it is given ten times what the run as written took, and
+// five seconds at the least, and is stopped there. Stopping a child needs its
+// pid, hence fork and exec here where the rest of this file uses system();
+// Windows, which has neither, leaves the exact run out.
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
+#endif
 static int ratCompare(int argc, char** argv) {
     namespace fs = std::filesystem;
+    std::vector<std::string> args;
     std::string cmd, shown;
     bool dropped = false, pastFlags = false;
     for (int i = 0; i < argc; i++) {
         const std::string a = argv[i];
         if (!dropped && a == "--rat=compare") { dropped = true; continue; }
         cmd += (i ? " " : "") + shq(a);
+        args.push_back(a);
         if (i && !pastFlags && (a.empty() || a[0] != '-')) { pastFlags = true; shown = a; }
     }
     std::error_code ec;
     const std::string base = (fs::temp_directory_path(ec) / ("rakupp-rat-" + std::to_string((long long)
         std::chrono::steady_clock::now().time_since_epoch().count()))).string();
     const std::string in = base + ".in";
-    // Both runs have to be given the same input. A file on standard input
+    // Every run has to be given the same input. A file on standard input
     // (`< data.txt`) is read once here and handed to each; anything else, a
-    // terminal or a pipe that may never end, is not read at all, and the two
+    // terminal or a pipe that may never end, is not read at all, and the
     // runs get an empty input.
 #ifdef _WIN32
     struct _stat64 st;
     const bool isFile = ::_fstat64(::_fileno(stdin), &st) == 0 && (st.st_mode & _S_IFMT) == _S_IFREG;
-    const char* const nowhere = "NUL";
+    const bool exact = false;
 #else
     struct stat st;
     const bool isFile = ::fstat(0, &st) == 0 && S_ISREG(st.st_mode);
-    const char* const nowhere = "/dev/null";
+    const bool exact = true;
 #endif
     if (isFile) { std::ofstream f = openOut(in); f << std::cin.rdbuf(); }
     auto slurp = [](const std::string& p) { std::ifstream f(p, std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
-    struct Run { std::string out, err; int rc = 0; double s = 0; };
-    auto run = [&](const char* tag, bool num) {
-        if (num) putEnv("RAKUPP_RAT", "num", true); else dropEnv("RAKUPP_RAT");
+    struct Run { std::string out, err; int rc = 0; double s = 0; bool stopped = false; };
+    // mode: the RAKUPP_RAT of the run, null for none. limit: seconds after
+    // which the run is stopped, 0 for never.
+    auto run = [&](const char* tag, const char* mode, double limit) {
+        if (mode) putEnv("RAKUPP_RAT", mode, true); else dropEnv("RAKUPP_RAT");
         Run r;
         const std::string o = base + "." + tag + "-out", e = base + "." + tag + "-err";
         const auto t0 = std::chrono::steady_clock::now();
-        r.rc = runCommand(cmd + " < " + (isFile ? shq(in) : std::string(nowhere)) + " > " + shq(o) + " 2> " + shq(e));
-        r.s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-#ifndef _WIN32
-        if (r.rc > 255) r.rc >>= 8;
+        auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+#ifdef _WIN32
+        (void)limit;
+        r.rc = runCommand(cmd + " < " + (isFile ? shq(in) : std::string("NUL")) + " > " + shq(o) + " 2> " + shq(e));
+#else
+        std::vector<char*> av;
+        for (auto& a : args) av.push_back(const_cast<char*>(a.c_str()));
+        av.push_back(nullptr);
+        std::cout.flush(); std::cerr.flush();
+        const pid_t pid = forkForExec();
+        if (pid == 0) {
+            const int fi = ::open(isFile ? in.c_str() : "/dev/null", O_RDONLY);
+            const int fo = ::open(o.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            const int fe = ::open(e.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            if (fi < 0 || fo < 0 || fe < 0) _exit(126);
+            ::dup2(fi, 0); ::dup2(fo, 1); ::dup2(fe, 2);
+            ::execvp(av[0], av.data());
+            _exit(127);
+        }
+        int status = 0;
+        r.rc = -1;
+        while (pid > 0) {
+            const pid_t w = ::waitpid(pid, &status, limit > 0 ? WNOHANG : 0);
+            if (w == pid) { r.rc = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1; break; }
+            if (w < 0 && errno != EINTR) break;
+            if (limit > 0 && elapsed() > limit) {
+                ::kill(pid, SIGKILL);
+                while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+                r.stopped = true;
+                break;
+            }
+            if (limit > 0) ::usleep(2000);
+        }
 #endif
+        r.s = elapsed();
         r.out = slurp(o); r.err = slurp(e);
         removeFile(o); removeFile(e);
         return r;
     };
-    std::cerr << "--rat=compare: running " << (shown.empty() ? "the program" : shown) << " twice\n";
-    const Run a = run("a", false), b = run("b", true);
+    std::cerr << "--rat=compare: running " << (shown.empty() ? "the program" : shown) << (exact ? " three times\n" : " twice\n");
+    const Run a = run("a", nullptr, 0);
+    Run b = run("b", "num", 0);
+    // What --rat=num says of its own on stderr (a program that names Rat runs
+    // as written) is not the program's output: it is taken out and said below.
+    std::string numSays;
+    {
+        std::string kept;
+        for (std::istringstream is(b.err); std::getline(is, kept);) if (kept.rfind("--rat=num: ", 0) == 0) numSays = kept.substr(11);
+        if (!numSays.empty()) {
+            kept.clear();
+            std::string l;
+            for (std::istringstream is(b.err); std::getline(is, l);) if (l.rfind("--rat=num: ", 0) != 0) kept += l + "\n";
+            b.err = kept;
+        }
+    }
+    const double limit = std::max(5.0, 10 * a.s);
+    const Run c = exact ? run("c", "fat", limit) : Run();
     if (isFile) removeFile(in);
     auto lines = [](const std::string& t) {
         std::vector<std::string> ls; std::string l;
         for (std::istringstream is(t); std::getline(is, l);) ls.push_back(l);
         return ls;
     };
-    char buf[160];
-    std::snprintf(buf, sizeof buf, "  as written   %8.3f s\n  --rat=num    %8.3f s", a.s, b.s);
-    std::cerr << buf;
-    if (b.s > 0 && a.s / b.s >= 1.15) { std::snprintf(buf, sizeof buf, "   %.1f times faster", a.s / b.s); std::cerr << buf; }
-    else if (a.s > 0 && b.s / a.s >= 1.15) { std::snprintf(buf, sizeof buf, "   %.1f times slower", b.s / a.s); std::cerr << buf; }
-    std::cerr << "\n";
-    bool same = a.rc == b.rc;
-    if (!same) std::cerr << "  The exit status differs: " << a.rc << " as written, " << b.rc << " with Nums.\n";
-    auto differ = [&](const char* what, const std::string& x, const std::string& y) {
-        const auto lx = lines(x), ly = lines(y);
-        if (x == y) { std::cerr << "  " << what << " is the same (" << lx.size() << (lx.size() == 1 ? " line" : " lines") << ").\n"; return; }
-        same = false;
-        size_t first = 0, n = 0;
-        const size_t most = std::max(lx.size(), ly.size());
-        for (size_t i = most; i-- > 0;)
-            if ((i < lx.size() ? lx[i] : std::string()) != (i < ly.size() ? ly[i] : std::string())) { first = i; n++; }
-        auto cut = [](std::string l) { if (l.size() > 100) { l.resize(97); l += "..."; } return l; };
-        std::cerr << "  " << what << " differs in " << n << " of " << most << (most == 1 ? " line" : " lines") << ", first at line " << first + 1 << ":\n"
-                  << "    as written   " << (first < lx.size() ? cut(lx[first]) : "(no such line)") << "\n"
-                  << "    --rat=num    " << (first < ly.size() ? cut(ly[first]) : "(no such line)") << "\n";
+    char buf[200];
+    auto timed = [&](const char* label, const Run& r) {
+        std::snprintf(buf, sizeof buf, "  %-12s %8.3f s", label, r.s);
+        std::cerr << buf;
+        if (&r != &a && std::fabs(a.s - r.s) >= 0.05) {   // (under 50 ms either way is the machine, not the mode)
+            if (r.s > 0 && a.s / r.s >= 1.15) { std::snprintf(buf, sizeof buf, "   %.1f times faster", a.s / r.s); std::cerr << buf; }
+            else if (a.s > 0 && r.s / a.s >= 1.15) { std::snprintf(buf, sizeof buf, "   %.1f times slower", r.s / a.s); std::cerr << buf; }
+        }
+        std::cerr << "\n";
     };
-    differ("The output", a.out, b.out);
-    if (a.err != b.err) differ("What it wrote to stderr", a.err, b.err);
+    timed("as written", a);
+    timed("--rat=num", b);
+    if (exact && !c.stopped) timed("--rat=fat", c);
+    else if (exact) {
+        std::snprintf(buf, sizeof buf, "  %-12s stopped after %.1f s, ten times the run as written (five seconds at the\n"
+                                       "  %-12s least): the exact arithmetic did not finish\n", "--rat=fat", c.s, "");
+        std::cerr << buf;
+    }
+    bool same = true;
+    // The part of a line around the column where two lines part: a line of a
+    // thousand digits differs at one place, and that is the place to show.
+    auto window = [](const std::string& l, size_t col) {
+        size_t from = col > 60 ? col - 40 : 0;
+        while (from > 0 && ((unsigned char)l[from] & 0xC0) == 0x80) from--;
+        std::string w = l.substr(from, 96);
+        while (!w.empty() && ((unsigned char)w.back() & 0xC0) == 0x80) w.pop_back();
+        return (from ? "..." : "") + w + (from + 96 < l.size() ? "..." : "");
+    };
+    auto against = [&](const char* flag, const Run& r) {
+        if (a.rc != r.rc) {
+            same = false;
+            std::cerr << "  With " << flag << " the exit status differs: " << a.rc << " as written, " << r.rc << ".\n";
+        }
+        auto differ = [&](const char* what, const std::string& x, const std::string& y, bool sayWhenSame) {
+            const auto lx = lines(x), ly = lines(y);
+            if (x == y) {
+                if (sayWhenSame)
+                    std::cerr << "  With " << flag << " " << what << " is the same (" << lx.size() << (lx.size() == 1 ? " line" : " lines") << ").\n";
+                return;
+            }
+            same = false;
+            size_t first = 0, n = 0;
+            const size_t most = std::max(lx.size(), ly.size());
+            for (size_t i = most; i-- > 0;)
+                if ((i < lx.size() ? lx[i] : std::string()) != (i < ly.size() ? ly[i] : std::string())) { first = i; n++; }
+            const std::string none = "(no such line)";
+            const std::string& l1 = first < lx.size() ? lx[first] : none;
+            const std::string& l2 = first < ly.size() ? ly[first] : none;
+            size_t col = 0;
+            while (col < l1.size() && col < l2.size() && l1[col] == l2[col]) col++;
+            std::snprintf(buf, sizeof buf, "    %-12s ", flag);
+            std::cerr << "  With " << flag << " " << what << " differs in " << n << " of " << most << (most == 1 ? " line" : " lines")
+                      << ", first at line " << first + 1 << ":\n"
+                      << "    as written   " << window(l1, col) << "\n" << buf << window(l2, col) << "\n";
+        };
+        differ("the output", a.out, r.out, true);
+        differ("what it wrote to stderr", a.err, r.err, false);
+    };
+    if (!numSays.empty()) std::cerr << "  With --rat=num nothing changes: " << numSays << ".\n";
+    against("--rat=num", b);
+    if (exact && !c.stopped) against("--rat=fat", c);
     return same ? 0 : 1;
 }
 

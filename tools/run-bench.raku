@@ -150,10 +150,12 @@ my @benches =
     %( :name<rats>,     :file("rats.raku"),     :note('200k short-lived Rats summed and read') ),
     # pi (2026-11-30): the other end of the Rat type from the row above. A
     # thousand digits of π by Machin's formula, on fractions that outgrow 64
-    # bits at the third term and are kept exact by `$*RAT-OVERFLOW = FatRat`:
-    # the first row that times FatRat arithmetic, and the gcd behind it, on
-    # operands of a thousand digits.
-    %( :name<pi>,       :file("pi.raku"),       :note('1000 digits of π in exact fractions (FatRat, Machin)') ),
+    # bits at the third term. The program says nothing about what its numbers
+    # are, so that `--rat` can be tried on it; `:rat<fat>` is what keeps this
+    # row exact, and makes it the first that times FatRat arithmetic, and the
+    # gcd behind it, on operands of a thousand digits.
+    %( :name<pi>,       :file("pi.raku"),       :rat<fat>,
+       :note('1000 digits of π in exact fractions (--rat=fat, Machin)') ),
     # multiwhere (2026-09-15): a `where`-constrained multi candidate, 400k calls.
     # Nothing else here dispatches on a constrained signature, which is where
     # UInt and most of the ecosystem's validated types are actually checked.
@@ -215,8 +217,8 @@ unless @benches {
 }
 
 # Compile a program to a native binary via `--exe`; True on success.
-sub compile-native(Str $path, Str $out --> Bool) {
-    my $p = run($RAKUPP, '--exe', $path, '-o', $out, :out, :err);
+sub compile-native(Str $path, Str $out, @flags = () --> Bool) {
+    my $p = run($RAKUPP, |@flags, '--exe', $path, '-o', $out, :out, :err);
     $p.out.slurp(:close); $p.err.slurp(:close);
     $p.exitcode == 0;
 }
@@ -378,14 +380,20 @@ for @benches -> %b {
     # Correctness gate: every engine must emit byte-identical stdout, else the
     # timings aren't a like-for-like comparison. Rakudo is the oracle; if it
     # isn't available, Raku++'s interpreter is the reference instead.
-    my $built = $want-native && compile-native($path, $nbin);
+    # `:rat<fat>`: the kernel is run exact. Our lanes get `--rat=fat`, which
+    # the compiled binary keeps. Rakudo has no such flag, and gets the same
+    # default from a module of one line (tools/bench/lib/RatFat.rakumod).
+    # mutsu is run as it is, and its row says so if it then disagrees.
+    my @rat  = %b<rat> ?? ("--rat=%b<rat>",) !! ();
+    my @ratR = %b<rat> ?? ('-I', $bench.add('lib').Str, '-MRatFat') !! ();
+    my $built = $want-native && compile-native($path, $nbin, @rat);
     my %g;   # lane => its gate-run
     my sub gate(Str $k, Bool $want, @cmd) { $want ?? (%g{$k} = gate-run(@cmd))<out> !! Str }
     my sub why(Str $k) { %g{$k}<timeout> ?? "timed out after {$TIMEOUT}s" !! 'did not run' }
-    my $oi = gate('interp', True,            [$RAKUPP, $path]);
+    my $oi = gate('interp', True,            [$RAKUPP, |@rat, $path]);
     my $on = gate('native', $built,          [$nbin]);
-    my $oc = gate('cnp',    $want-cnp,       [$RAKUPP, '--cnp=on', $path]);
-    my $or = gate('rakudo', $RAKUDO-OK,      [$RAKUDO, $path]);
+    my $oc = gate('cnp',    $want-cnp,       [$RAKUPP, '--cnp=on', |@rat, $path]);
+    my $or = gate('rakudo', $RAKUDO-OK,      [$RAKUDO, |@ratR, $path]);
     my $om = gate('mutsu',  $MUTSU.defined,  [$MUTSU, $path]);
     my $op = gate('perl',   $ppath.defined,  [$PERL, $ppath]);
     my $oracle = $or.defined ?? 'rakudo' !! 'interp';
@@ -414,11 +422,11 @@ for @benches -> %b {
     # One lane per engine that produced output; each measured round times every
     # lane once, back to back, warm-up round discarded.
     my @lanes;
-    @lanes.push: 'interp' => [$RAKUPP, $path]              if $oi.defined;
+    @lanes.push: 'interp' => [$RAKUPP, |@rat, $path]       if $oi.defined;
     @lanes.push: 'native' => [$nbin]                       if $built && $on.defined;
-    @lanes.push: 'cnp'    => [$RAKUPP, '--cnp=on', $path]  if $oc.defined;
+    @lanes.push: 'cnp'    => [$RAKUPP, '--cnp=on', |@rat, $path]  if $oc.defined;
     @lanes.push: 'mutsu'  => [$MUTSU, $path]               if $om.defined;
-    @lanes.push: 'rakudo' => [$RAKUDO, $path]              if $or.defined;
+    @lanes.push: 'rakudo' => [$RAKUDO, |@ratR, $path]      if $or.defined;
     @lanes.push: 'perl'   => [$PERL, $ppath]               if $ppath.defined && $op.defined;
     my %times;
     my %sections;

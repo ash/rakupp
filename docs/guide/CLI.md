@@ -504,8 +504,10 @@ With --rat=num
 
 A Num is a 64-bit float: 0.1 + 0.2 is no longer exactly 0.3, and a division by
 zero fails at the division. To see what that does to this program:
-  rakupp --rat=compare integrate.raku   run it both ways; compare the output and the time
+  rakupp --rat=compare integrate.raku   run it each way; compare the output and the time
   rakupp --rat=num integrate.raku       run it with Nums
+The other way, where the program has to stay exact:
+  rakupp --rat=fat integrate.raku       a Rat that outgrows 64 bits becomes a FatRat, not a Num
 ```
 
 One division, run once, is why two million additions were Rat additions.
@@ -528,22 +530,55 @@ result needs a denominator past 64 bits, which makes it a Num. So 196,685
 points finished on Nums as written, and `--rat=num` gives the same checksum
 59 times faster.
 
-**`--rat=compare`** runs the program twice, as written and with `--rat=num`,
-and says how long each took and whether the output agrees. It exits 0 when
-the output is the same and 1 when it differs.
+**`--rat=compare`** runs the program three times: as written, with
+`--rat=num` and with `--rat=fat`. It says how long each took and whether each
+output agrees with the program as written. It exits 0 when every run that
+finished printed the same, and 1 when one differs.
 
 ```
 $ rakupp --rat=compare integrate.raku
---rat=compare: running integrate.raku twice
-  as written      2.735 s
-  --rat=num       0.385 s   7.1 times faster
-  The output is the same (1 line).
+--rat=compare: running integrate.raku three times
+  as written      2.653 s
+  --rat=num       0.383 s   6.9 times faster
+  --rat=fat       2.683 s
+  With --rat=num the output is the same (1 line).
+  With --rat=fat the output is the same (1 line).
 ```
 
-The program really runs twice, so a program that writes files or talks to a
-network does that twice. A file on standard input (`< data.txt`) is given
-to both runs; a terminal or a pipe is not read, and both runs get an empty
-input.
+Here Nums are enough: the output does not change, and the run is seven times
+shorter. A program whose digits are the point reads the other way.
+[tools/bench/pi.raku](../../tools/bench/pi.raku) computes π by Machin's
+formula on plain fractions, and says nothing about what its numbers are:
+
+```
+$ rakupp --rat=compare tools/bench/pi.raku 40
+--rat=compare: running tools/bench/pi.raku three times
+  as written      0.007 s
+  --rat=num       0.007 s
+  --rat=fat       0.008 s
+  With --rat=num the output differs in 1 of 2 lines, first at line 1:
+    as written   3.1415926535897936
+    --rat=num    3.141592653589794
+  With --rat=fat the output differs in 2 of 2 lines, first at line 1:
+    as written   3.1415926535897936
+    --rat=fat    3.1415926535897932384626433832795028841971
+```
+
+Only the last line is π to forty digits. A Num holds about sixteen: as
+written the series left Rat at its third term, and with `--rat=num` it was
+never in it.
+
+Three things about the runs:
+
+- **The program really runs three times,** so a program that writes files or
+  talks to a network does that three times.
+- **A file on standard input** (`< data.txt`) is given to every run; a
+  terminal or a pipe is not read, and the runs get an empty input.
+- **The exact run may never end:** a value squared in a loop doubles its
+  digits each time round. It is given ten times what the run as written took,
+  five seconds at the least, and is stopped there with a line saying so. The
+  other two are still compared. On Windows, where a run cannot be stopped,
+  the exact run is left out.
 
 **`--rat=num`** runs the program with Nums. It works with `--exe` too, where
 the gain is larger: the program above compiles to a binary that takes 2.4 s
@@ -554,7 +589,7 @@ as written and 0.03 s with `--rat=num --exe -O` (Apple M4).
 | `--rat=num` | decimal literals are Nums, and a division gives a Num |
 | `--rat=fat` | a Rat that outgrows 64 bits becomes a FatRat, not a Num |
 | `--rat=check` | run as written; report where the Rats come from |
-| `--rat=compare` | run both ways; compare the output and the time |
+| `--rat=compare` | run as written, with Nums and exact; compare the output and the time |
 | `--rat=off` | as written, whatever the environment says |
 | `RAKUPP_RAT=num`, `fat` or `check` | the same switch as an environment variable |
 
@@ -682,19 +717,19 @@ PROCESS::<$RAT-OVERFLOW> = FatRat;  # for the rest of the program, every thread
 A program that sets the variable itself is obeyed where it does, under any
 `--rat` value.
 
-[tools/bench/pi.raku](../../tools/bench/pi.raku) is a whole program of this
-kind: Machin's formula on plain fractions, with the variable set on its first
-line. It prints as many digits of π as it is asked for, and a thousand take
-0.14 s:
+[tools/bench/pi.raku](../../tools/bench/pi.raku) is a whole program for it:
+Machin's formula on plain fractions, with nothing in the source about what
+its numbers are. It prints as many digits of π as it is asked for, when it is
+run exact, and a thousand take 0.14 s:
 
 ```
-$ rakupp tools/bench/pi.raku 50
+$ rakupp --rat=fat tools/bench/pi.raku 50
 3.14159265358979323846264338327950288419716939937510
-FatRat, 50 digits
+FatRat, 50 digits asked for
+$ rakupp tools/bench/pi.raku 50
+3.1415926535897936
+Num, 50 digits asked for
 ```
-
-Without that first line the same program gives 16 correct digits, because the
-series leaves Rat at its third term. `--rat=fat` gives all of them again.
 
 Three things to know before using it on a long computation:
 

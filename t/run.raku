@@ -1803,14 +1803,39 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         ok($fb.out.slurp(:close) eq "FatRat 3230237388259077233637600\n", '--rat=fat --exe: the binary keeps the setting');
         $fb.err.slurp(:close);
 
-        # --rat=compare: both runs, the times, and whether the output agrees
+        # --rat=compare: the program as written, with Nums and exact; the times,
+        # and whether each output agrees. The exact run needs a child that can
+        # be stopped, which Windows does not give: it has the first two only.
         ($o, $e, $x) = run-rakupp-err('--rat=compare', '-e', 'say (1 / 4) + 1');
-        ok($x == 0 && $o eq '' && $e.contains('running') && $e.contains('The output is the same (1 line).'),
-           '--rat=compare: a program whose output is the same either way exits 0');
+        ok($x == 0 && $o eq '' && $e.contains('running') && $e.contains('With --rat=num the output is the same (1 line).'),
+           '--rat=compare: a program whose output is the same every way exits 0');
         ($o, $e, $x) = run-rakupp-err('--rat=compare', '-e', 'say 1; say 0.1 + 0.2');
-        ok($x == 1 && $e.contains('The output differs in 1 of 2 lines, first at line 2:') &&
+        ok($x == 1 && $e.contains('With --rat=num the output differs in 1 of 2 lines, first at line 2:') &&
            $e.contains('as written   0.3') && $e.contains('--rat=num    0.30000000000000004'),
            '--rat=compare: a difference is shown, both sides, and exits 1');
+        ($o, $e, $x) = run-rakupp-err('--rat=compare', '-e', 'my Rat $r = 0.5; say $r');
+        ok($x == 0 && $e.contains('With --rat=num nothing changes: -e names Rat (line 1), so it runs as written.'),
+           '--rat=compare: what --rat=num says of a kept program is relayed, not counted as its output');
+        unless $*DISTRO.is-win {
+            ($o, $e, $x) = run-rakupp-err('--rat=compare', '-e', 'say (1 / 4) + 1');
+            ok($e.contains('three times') && $e.contains('With --rat=fat the output is the same (1 line).'),
+               '--rat=compare: the exact run is the third');
+            ($o, $e, $x) = run-rakupp-err('--rat=compare', $harm.Str);
+            # (as written the sum is a Num, and asking it for a denominator dies)
+            ok($x == 1 && $e.contains('With --rat=num nothing changes') &&
+               $e.contains('With --rat=fat the exit status differs: 1 as written, 0.') &&
+               $e.contains('With --rat=fat the output differs in 1 of 1 line, first at line 1:') &&
+               $e.contains('--rat=fat    FatRat 3230237388259077233637600'),
+               '--rat=compare: a sum that overflows as written is shown exact beside it');
+            # a value squared in a loop doubles its digits each time round: the
+            # exact run is stopped, and the other two are still compared
+            ($o, $e, $x) = run-rakupp-err('--rat=compare', '-e',
+                'my $x = 1 / 3; my $n = 0; for ^40 { $x = $x * $x + 1 / 7; $n++ }; say $n');
+            ok($x == 0 && $e.contains('--rat=fat    stopped after 5.') && $e.contains('the exact arithmetic did not finish') &&
+               $e.contains('With --rat=num the output is the same (1 line).') && !$e.contains('With --rat=fat'),
+               '--rat=compare: an exact run that does not finish is stopped after five seconds, and said so');
+        }
+
         # --exe: the program and the modules it embeds are compiled switched
         my $bin = $dir.add('main-bin').Str;
         my $c = run($*EXECUTABLE, '--rat=num', '--exe', '-I', $lib.Str, $main.Str, '-o', $bin, :out, :err);
