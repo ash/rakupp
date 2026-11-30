@@ -115,10 +115,19 @@ struct UnitInfo {
     int literals = 0, divisions = 0;
     std::vector<int> literalLines;
 };
+// How one variable's kind moved from store to store. A variable declared
+// inside a loop is a new variable each time round, so a declaring store starts
+// the count afresh: what the last one ended as is no change of this one's.
+struct Flow {
+    int last = -1;                    // the kind after the previous store; -1 = none yet
+    uint64_t changes = 0, ratToNum = 0;
+};
 struct StoreSite {
     int unit = 0, line = 0, declLine = 0;
     std::string name;
+    bool declares = false;           // `my $x = …`
     std::unique_ptr<VarExpr> read;   // a plain read of the variable, evaluated after the store
+    Flow* flow = nullptr;            // its variable's, shared by every store into it
     Seen seen;
 };
 struct DivSite {
@@ -129,6 +138,7 @@ struct DivSite {
 std::mutex g_mu;
 std::vector<UnitInfo> g_units;
 std::unordered_map<const Assign*, std::unique_ptr<StoreSite>> g_stores;
+std::map<std::tuple<int, std::string, int>, Flow> g_flows;   // by unit, name and declaring line
 std::unordered_map<const Expr*, DivSite> g_divs;
 uint64_t g_tick = 0;
 thread_local const Assign* t_inside = nullptr;
@@ -191,6 +201,8 @@ struct Scan : AstVisitor {
                 auto site = std::make_unique<StoreSite>();
                 site->unit = unit; site->line = line; site->name = t.name;
                 site->declLine = t.declare ? line : declared(t.name);
+                site->declares = t.declare;
+                site->flow = &g_flows[{unit, t.name, site->declLine}];
                 site->read = std::make_unique<VarExpr>(t.name);
                 site->read->line = line;
                 g_stores[&a] = std::move(site);
@@ -485,6 +497,13 @@ Value store(Interpreter& I, Assign* a, bool sink) {
     catch (...) { return out; }   // the variable is out of reach here: nothing to say
     std::lock_guard<std::mutex> lk(g_mu);
     site->seen.add(held, ++g_tick);
+    Flow& f = *site->flow;
+    if (site->declares) f.last = -1;
+    if (f.last >= 0 && f.last != (int)held) {
+        f.changes++;
+        if (f.last == (int)VT::Rat && held == VT::Num) f.ratToNum++;
+    }
+    f.last = (int)held;
     return out;
 }
 
@@ -605,17 +624,28 @@ void report() {
             std::vector<int> order;
             for (int k = 0; k < kKinds; k++) if (v->seen.n[k]) order.push_back(k);
             std::sort(order.begin(), order.end(), [&](int a, int b) { return v->seen.first[a] < v->seen.first[b]; });
+            // "then" only when it is true: each kind held once, one after
+            // another. A variable that went back and forth (a Rat again for
+            // every point, a Num once it overflowed) is given as counts, with
+            // how often it left Rat for Num.
+            const Flow& f = g_flows[{v->unit, v->name, v->declLine}];
+            const bool inTurn = f.changes + 1 == order.size();
             std::string was;
             for (size_t j = 0; j < order.size(); j++)
-                was += std::string(j ? ", then " : "") + kindName(order[j]) + " " + times(v->seen.n[order[j]]);
+                was += std::string(!j ? "" : inTurn ? ", then " : ", ") + kindName(order[j]) + " " + times(v->seen.n[order[j]]);
+            // (no change at all, with several kinds: a variable declared anew
+            // for every store, each one holding what it was given)
+            if (!inTurn && f.changes)
+                was += f.ratToNum ? ", going from Rat to Num " + times(f.ratToNum) : std::string(", back and forth");
             rows.push_back({v->name, where(v->unit, v->declLine ? v->declLine : v->firstLine), was});
-            if (v->seen.n[(int)VT::Num] && v->seen.first[(int)VT::Num] > v->seen.first[ratK]) outgrew = true;
+            if (f.ratToNum) outgrew = true;
         }
         table(rows);
         if (held.size() > 16) std::fprintf(o, "  ... and %zu more\n", held.size() - 16);
         if (outgrew)
-            std::fprintf(o, "  A Rat that turns into a Num has outgrown a 64-bit denominator: from there\n"
-                            "  on the program computes with Nums already.\n");
+            std::fprintf(o, "  A variable usually goes from Rat to Num because exact arithmetic needed a\n"
+                            "  denominator past 64 bits, and the result of that is a Num. From that store\n"
+                            "  on, until it is given a Rat again, the program computes with Nums already.\n");
     }
 
     // 3. what --rat=num would do, unit by unit

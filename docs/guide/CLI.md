@@ -510,6 +510,22 @@ One division, run once, is why two million additions were Rat additions.
 The run is slower than a plain one, because every store into a scalar and
 every division is recorded.
 
+Each count is a number of assignments, sorted by what the variable held
+afterwards. "Int once, then Rat 2,000,000 times" is written with "then"
+because the variable held each type once, in that order. A variable that
+goes back and forth is given as plain counts, with how often it left Rat for
+Num:
+
+```
+  $zr  line 14  Rat 2,314,718 times, Num 1,825,134 times, going from Rat to Num 196,685 times
+```
+
+That is [mandel-rat.raku](../../tools/bench/types/mandel-rat.raku) at 900 ×
+700. Each point starts from `0.0`, a Rat, and after a few squarings the exact
+result needs a denominator past 64 bits, which makes it a Num. So 196,685
+points finished on Nums as written, and `--rat=num` gives the same checksum
+59 times faster.
+
 **`--rat=compare`** runs the program twice, as written and with `--rat=num`,
 and says how long each took and whether the output agrees. It exits 0 when
 the output is the same and 1 when it differs.

@@ -1755,6 +1755,19 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         ($o, $e, $x) = run-rakupp-err('--rat=check', '-e', 'my $h = 1 / 8; my $s = 0; for ^1000 -> $i { $s = $s + $i * $h }; say $s');
         ok($o eq "62437.5\n" && $e.contains('Int once, then Rat 1,000 times'), '--rat=check: every store in a hot loop is counted');
 
+        # a variable's kinds are "then" only when each was held once, in turn;
+        # one that goes back and forth is given as counts, with its Rat-to-Num steps
+        ($o, $e, $x) = run-rakupp-err('--rat=check', '-e',
+            'for ^4 { my $z = 1/3; $z = $z * $z for ^7; my $t = $z; }; my $w = 0.5; for ^3 { $w = 1; $w = 0.5 }; my $y = 1/3; $y = $y * $y for ^8; say 1');
+        contains-all($e, ['Rat 24 times, Num 8 times, going from Rat to Num 4 times',
+                          'Rat 4 times, Int 3 times, back and forth',
+                          'Rat 6 times, then Num 3 times',
+                          'A variable usually goes from Rat to Num because exact arithmetic needed'],
+                     '--rat=check: a variable that goes back and forth is counted, not given as "then"');
+        ($o, $e, $x) = run-rakupp-err('--rat=check', '-e', 'for ^4 { my $u = $_ %% 2 ?? 1/3 !! 1e0 }; say 1');
+        ok($e.lines.grep(*.starts-with('  $u ')).join.ends-with('Rat 2 times, Num 2 times'),
+           '--rat=check: a variable declared anew for each store has no changes to report');
+
         # --rat=compare: both runs, the times, and whether the output agrees
         ($o, $e, $x) = run-rakupp-err('--rat=compare', '-e', 'say (1 / 4) + 1');
         ok($x == 0 && $o eq '' && $e.contains('running') && $e.contains('The output is the same (1 line).'),
