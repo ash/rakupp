@@ -120,6 +120,7 @@ enum class KOp : uint8_t {
     NPreInc, NPreDec, NPostInc, NPostDec,
     NOfInt,   // an Int as a Num, as the generic path converts one
     NTruth,   // a Num as a condition: true when not zero
+    NSqrt, NAbs,   // `.sqrt`, `.abs` of a Num (a negative's square root bails)
     SNum,     // a Num's text
     // more integer operators and pure methods
     Pow, Min, Max, Abs, Sign, Gcd, Lcm,
@@ -2320,6 +2321,11 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             else if ((mn == "abs" || mn == "sign") && !na && it == KT::Int) {
                 n = k.node(mn == "abs" ? KOp::Abs : KOp::Sign); n->a = inv; t = KT::Int;
             }
+            // (an Int's square root is a Num, as Int.sqrt answers)
+            else if (mn == "sqrt" && !na && (it == KT::Num || it == KT::Int)) {
+                n = k.node(KOp::NSqrt); n->a = asNum(k, inv, it); t = KT::Num;
+            }
+            else if (mn == "abs" && !na && it == KT::Num) { n = k.node(KOp::NAbs); n->a = inv; t = KT::Num; }
             else if (mn == "Str" && !na && (it == KT::Int || it == KT::Num || it == KT::Str || it == KT::Exact ||
                                              it == KT::Bool)) {
                 n = asStr(k, inv, it); t = KT::Str;
@@ -3419,6 +3425,14 @@ int64_t nstepFn(const KNode* n, int64_t* fr, KRun&) {
 int64_t nnegFn(const KNode* n, int64_t* fr, KRun& R) { return dbits(-bitsd(krun(n->a, fr, R))); }
 int64_t nofintFn(const KNode* n, int64_t* fr, KRun& R) { return dbits((double)krun(n->a, fr, R)); }
 int64_t ntruthFn(const KNode* n, int64_t* fr, KRun& R) { return bitsd(krun(n->a, fr, R)) != 0.0; }
+// (a negative, -0e0 among them, is the generic path's to answer: NaN, or a
+// Complex under 6.e)
+int64_t nsqrtFn(const KNode* n, int64_t* fr, KRun& R) {
+    const double x = bitsd(krun(n->a, fr, R));
+    if (std::signbit(x)) { R.bail = true; return 0; }
+    return dbits(std::sqrt(x));
+}
+int64_t nabsFn(const KNode* n, int64_t* fr, KRun& R) { return dbits(std::fabs(bitsd(krun(n->a, fr, R)))); }
 const std::string& snumFn(const KNode* n, int64_t* fr, KRun& R) {
     std::string& out = R.sfr[n->slot];
     out = Value::number(bitsd(krun(n->a, fr, R))).toStr();
@@ -3988,6 +4002,8 @@ void link(KNode* n) {
         case KOp::NEq: n->fn = nbinPick<KOp::NEq>(l, r); break;
         case KOp::NNe: n->fn = nbinPick<KOp::NNe>(l, r); break;
         case KOp::NNeg: n->fn = nnegFn; break;
+        case KOp::NSqrt: n->fn = nsqrtFn; break;
+        case KOp::NAbs: n->fn = nabsFn; break;
         case KOp::NAddTo: n->fn = nstorePick<KOp::NAddTo>(l); break;
         case KOp::NSubTo: n->fn = nstorePick<KOp::NSubTo>(l); break;
         case KOp::NMulTo: n->fn = nstorePick<KOp::NMulTo>(l); break;

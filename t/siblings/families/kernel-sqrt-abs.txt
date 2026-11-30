@@ -1,0 +1,38 @@
+# src/IntKernel.cpp: `.sqrt` of an Int or a Num, and `.abs` of a Num, inside a loop kernel.
+# The class: a pure numeric method in a loop kernel answers what the generic method answers, and hands a value the generic path decides differently (a negative's square root: NaN, or a Complex under 6.e) back to it.
+# From mutsu's benchmarks/method-call.raku (2026-11-30): `(($!x - $other.x) ** 2 + ($!y - $other.y) ** 2).sqrt` kept the loop interpreted.
+=== distance
+class Point { has $.x; has $.y; method distance-to(Point $o) { (($!x - $o.x) ** 2 + ($!y - $o.y) ** 2).sqrt } }
+my $p1 = Point.new(x => 0, y => 0); my $s = 0e0; for ^1000 { my $p2 = Point.new(x => $_, y => $_ * 2); $s += $p1.distance-to($p2) }; say $s.Int, " ", $s;
+=== int-sqrt
+my $s = 0e0; for 1..1000 { $s += $_.sqrt }; say $s; say 16.sqrt, " ", 16.sqrt.^name, " ", 2.sqrt;
+=== num-sqrt
+my $s = 0e0; for 1..1000 { $s += ($_ * 0.5e0).sqrt }; say $s;
+=== negative-6c
+my $s = 0e0; my $n = 0; for -3..3 { my $r = $_.sqrt; $n++ if $r.isNaN; $s += $r unless $r.isNaN }; say $n, " ", $s;
+=== negative-6e
+use v6.e.PREVIEW;
+my @r; for -2..2 { @r.push: $_.sqrt }; say @r.map(*.^name).join(","), " ", @r[0];
+=== neg-zero-nan-inf
+my @r; for ^1 { @r.push: (-0e0).sqrt; @r.push: NaN.sqrt; @r.push: Inf.sqrt; @r.push: (-Inf).sqrt }; say @r;
+=== num-abs
+my $s = 0e0; for -500..500 { $s += ($_ * 0.25e0).abs }; say $s, " ", (-0e0).abs, " ", (-2.5e0).abs.^name, " ", (-Inf).abs, " ", NaN.abs;
+=== sqrt-in-expr
+my $c = 0; for 1..1000 { $c++ if $_.sqrt == $_.sqrt.Int }; say $c;
+=== big-int
+my $s = 0e0; for (2**62, 2**63, 2**70) { $s += $_.sqrt }; say $s;
+=== rat-sqrt
+my $s = 0e0; for 1..10 { $s += ($_ / 4).sqrt }; say $s;
+=== sub-form
+my $s = 0e0; for 1..1000 { $s += sqrt($_) }; say $s;
+=== augment-num
+use MONKEY-TYPING; augment class Int { method sqrt { 42 } }; my $s = 0; for 1..10 { $s += $_.sqrt }; say $s;
+=== negative-bails-6c
+my $s = 0e0; for -3..3 { $s += $_.sqrt }; say $s; my $t = 0e0; for 0..3 { $t += ($_ - 1).sqrt }; say $t;
+=== negative-bails-6e
+use v6.e.PREVIEW;
+my $s = 0e0; for -3..3 { $s += $_.sqrt }; say $s, " ", $s.^name;
+=== neg-zero-bails
+my $s = 1e0; for ^3 { $s = (-0e0 * $s).sqrt }; say $s, " ", 1/$s;
+=== nan-inf-in-loop
+my $s = 0e0; my $x = NaN; for ^3 { $s += $x.sqrt }; say $s; my $t = 0e0; my $y = Inf; for ^3 { $t += $y.sqrt + $y.abs }; say $t;

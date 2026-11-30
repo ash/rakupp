@@ -1,0 +1,49 @@
+=== distance
+| 1116915 1116915.9547611463
+[exit 0]
+=== int-sqrt
+| 21097.455887480734
+| 4 Num 1.4142135623730951
+[exit 0]
+=== num-sqrt
+| 14918.154123821685
+[exit 0]
+=== negative-6c
+| 3 4.146264369941973
+[exit 0]
+=== negative-6e
+| Complex,Complex,Num,Num,Num 0+1.4142135623730951i
+[exit 0]
+=== neg-zero-nan-inf
+| [-0 NaN Inf NaN]
+[exit 0]
+=== num-abs
+| 62625 0 Num Inf NaN
+[exit 0]
+=== sqrt-in-expr
+| 31
+[exit 0]
+=== big-int
+| 39544222515.97605
+[exit 0]
+=== rat-sqrt
+| 11.23413909310205
+[exit 0]
+=== sub-form
+| 21097.455887480734
+[exit 0]
+=== augment-num
+[exit 1 X::Method::Duplicate]
+=== negative-bails-6c
+| NaN
+| NaN
+[exit 0]
+=== negative-bails-6e
+| 4.146264369941973+4.146264369941973i Complex
+[exit 0]
+=== neg-zero-bails
+[exit 1 X::Numeric::DivideByZero]
+=== nan-inf-in-loop
+| NaN
+| Inf
+[exit 0]
