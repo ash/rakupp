@@ -6312,6 +6312,15 @@ bool typeMatchesArg(const Value& arg, const std::string& type) {
             // picks `multi h(Int)` over `multi h($)` (Red maps a `UInt $.id`
             // column to its SQL type that way)
             if (arg.s == "UInt") return typeMatchesArg(Value::typeObj("Int"), type);
+            // …and so is any subset's: `subset S of Int` binds `Int $x` and its
+            // own name, and nothing the lenient tail below would let it into
+            // (it took a `Routine $r` candidate, the name being no class)
+            if (g_revInterp)
+                if (auto si = g_revInterp->subsets_.find(arg.s); si != g_revInterp->subsets_.end() && !si->second.base.empty())
+                    return type == arg.s.str() || typeMatchesArg(Value::typeObj(si->second.base), type);
+            // (a module's or a package's is of no type but its own)
+            if (g_revInterp && g_revInterp->pkgKind_.count(arg.s.copyText()) && !(g_matchClasses && g_matchClasses->count(arg.s.copyText())))
+                return type == arg.s.str();
             if (typeNameConforms(arg.s.copyText(), type, arg.ofType(), std::string())) return true;
             std::string ln = arg.s.copyText();
             size_t br = ln.find('['); if (br != std::string::npos) ln = ln.substr(0, br);

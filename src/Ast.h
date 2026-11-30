@@ -1355,6 +1355,7 @@ struct EnumDecl : Stmt {
     std::string pod, podTrail; // declarator pod (.WHY)
     std::string ofType;  // `my Str enum …` / `enum E of Str …` — every value must be one
     bool isMy = false;   // `my enum` — lexical: no module publishes its type or its members
+    std::vector<SubTraitSpec> traits;   // `enum E is tag<x> <a b>`: a user trait_mod:<is>'s
     EnumDecl(): Stmt(NK::EnumDecl) {}
 };
 

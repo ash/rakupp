@@ -1656,17 +1656,47 @@ Value Interpreter::subsetNewType(const Value& inv, const ValueList& args) {
 // sub-model`), and one nothing takes is a parent no one declared, as Rakudo
 // reads `subset S is no-such of Int` (a built-in type trait is taken). It was
 // dropped without a word.
+// One trait of a type, handed to the user's `trait_mod:<is>` as `:name(arg)`,
+// for the types that are no class: a subset, an enum, a module, a package.
+// False when there is no `trait_mod:<is>` or none of its candidates takes it;
+// what the trait's own body throws is the program's.
+bool Interpreter::offerTypeTrait(const Value& self, const std::string& name, Expr* arg) {
+    Value* tm = tctx().cur ? tctx().cur->find("&trait_mod:<is>") : nullptr;
+    if (!tm || tm->t != VT::Code) return false;
+    Value p = Value::pair(name, arg ? eval(arg) : Value::boolean(true));
+    p.namedArg = true;
+    try { callCallable(*tm, ValueList{self, p}); return true; }
+    catch (RakuError& te) { if (te.message.rfind("Cannot resolve caller", 0) != 0) throw; }
+    return false;
+}
+
+// A module's or a package's traits, as a class's: `module M is tag { }` calls
+// `trait_mod:<is>(M, :tag)` and `is tag<x>` hands it the argument. A bare name
+// was read as a parent; true when a trait took it, so it is no unknown parent.
+bool Interpreter::packageTraits(ClassDecl* cd) {
+    if (cd->name.empty()) return false;
+    const std::string full = tctx().pkgPrefix + cd->name;
+    const Value self = Value::typeObj(full);
+    auto declare = [&] { pkgKind_[full] = cd->isModuleDecl ? 1 : 2; };   // (the handler is handed a type that exists)
+    bool parentIsTrait = false;
+    if (!cd->parent.empty() && !classes_.count(cd->parent) && !isKnownTypeName(cd->parent) &&
+        !pkgKind_.count(cd->parent) && !subsets_.count(cd->parent) && !(tctx().cur && tctx().cur->find(cd->parent))) {
+        declare();
+        parentIsTrait = offerTypeTrait(self, cd->parent, nullptr);
+    }
+    if (!cd->userTraits.empty()) {
+        declare();
+        for (auto& ut : cd->userTraits) offerTypeTrait(self, ut.first, ut.second.get());
+    }
+    return parentIsTrait;
+}
+
 void Interpreter::applySubsetTraits(const SubsetDecl& sd, const Value& self, Value* tm) {
     static const std::set<std::string> kTypeTraits = {"export", "DEPRECATED", "hidden", "rw", "repr",
         "nativesize", "unsigned", "ctype", "array_type", "pure", "nodal", "implementation-detail"};
     for (auto& tr : sd.traits) {
         bool taken = kTypeTraits.count(tr.name) || isKnownTypeName(tr.name) || classes_.count(tr.name);
-        if (tm && tm->t == VT::Code) {
-            Value p = Value::pair(tr.name, tr.arg ? eval(tr.arg.get()) : Value::boolean(true));
-            p.namedArg = true;
-            try { callCallable(*tm, ValueList{self, p}); taken = true; }
-            catch (RakuError& te) { if (te.message.rfind("Cannot resolve caller", 0) != 0) throw; }
-        }
+        if (tm && tm->t == VT::Code && offerTypeTrait(self, tr.name, tr.arg.get())) taken = true;
         if (!taken)
             throwTypedV("X::Inheritance::UnknownParent",
                 {{"child", Value::str(sd.name)}, {"parent", Value::str(tr.name)}, {"suggestions", Value::array()}},

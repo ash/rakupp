@@ -3335,6 +3335,8 @@ public:
     void keepMatchOrig(Value& m, const Value& topic);
     void preinstallNestedOurSubs(const std::vector<StmtPtr>& stmts); // `{ our sub f {…} }` → &OUR::f at compile time
     void callRoutineTrait(const Value& tm, const Value& code, const struct SubTraitSpec& st);
+    bool offerTypeTrait(const Value& self, const std::string& name, struct Expr* arg);   // a subset's, an enum's, a module's
+    bool packageTraits(struct ClassDecl* cd);   // a module's or a package's traits; true: its "parent" was one
     Value applyVarTrait(const std::string& var, const std::string& trait, const Value* arg);   // `my $a is noted`
     bool routineTraitsCertain();
     bool routineTraitKnown(const std::string& n);

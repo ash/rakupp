@@ -727,6 +727,8 @@ private:
     // sub-signature, then is/where traits.
     void parseSigillessTail(Param& p);
     std::vector<Param> parseSignature(Tok closeTok = Tok::RParen); // after '(' … ')' (or '[' … ']' for a sub-signature)
+    ExprPtr parseTraitArg(bool* given = nullptr);   // the argument of a trait, for every declarator
+    static bool traitArgAhead(const Token& t);       // …and whether a token opens one
     void recordParamTrait(Param& p, const std::string& name); // `is option("=s%")` — a user parameter trait
     std::vector<Param> parsePointyParams();   // -> $a, \b { ... }  (stops at '{')
     void refuseAttrParamsWithoutSelf(const std::vector<Param>& ps);   // `-> $!x { }` outside a method

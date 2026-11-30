@@ -14,9 +14,9 @@ scope), except for modules and packages of such names; see the "built" sections 
 source, a term or an operator, regex source, the routine is declared) are
 built, with the classes they turned up (holes, stored Nils, a pointy
 block's variable, a modifier loop written as a `map`, a type's name read as
-a routine). Of its opt-out list three items are built (Seq streaming and the
-drain cap; handle readers; `Type(args)`) and one is left (trait
-arguments). Phases 5–6 not started. Two decisions are open; see the last section.**
+a routine). Its opt-out list is done too: all four items (Seq streaming and
+the drain cap; handle readers; `Type(args)`; trait arguments) are built.
+Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -1460,6 +1460,76 @@ Still listed, and why:
   tells some sixty of them what they refuse; a table of what each takes (its
   signatures, as Rakudo has them) would make the refusal the default and
   is the same move one level down.
+
+### Phase 4, opt-out: trait arguments — built 2026-11-30
+
+The fourth and last item of the opt-out list: one parser for `is name<…>`,
+`is name[…]`, `is name(…)`, used by every declarator.
+
+Each declarator read a trait's argument itself. A parameter took every
+form but `<<…>>` and `«…»` (`e46aa838` had taught it `<…>`, `[…]` and
+`{…}`). A routine took `(…)` and `<…>`, the words as plain strings, so
+`is tag<1>` was `"1"` and `is tag<=s>` was True. A variable took `(…)`. An
+attribute and a class took all but `[…]` and an angle the lexer had fused
+with what follows it. A subset took `(…)`. A module, a package and an enum
+took none. Where a form was not read the trait arrived as True, or the
+declaration did not parse.
+
+Probes first: `trait-argument-on-every-declarator`, 39 declarators (ten
+kinds of parameter, eight of routine, eight of variable, five of
+attribute, eight of type) each with 19 forms of argument (bare, eight
+angle forms, `<<…>>`, `«…»`, five parenthesized, `[…]`, a Block, a Hash,
+two traits), reporting what `trait_mod:<is>` was called with. Rakudo's rows
+are regular: the argument is the same whatever is declared. Before: none of
+the 39 agreed. After: 38.
+
+What was built:
+
+- **`Parser::parseTraitArg`.** The argument is the circumfix glued to the
+  trait's name, read as the term it is, as Rakudo's grammar has it
+  (`<longname><circumfix>?`): `<x>` is the word, `<x y>` the two, `<1>` the
+  allomorph, `("p", 2)` the list, `()` the empty one, `["q", 1]` an Array,
+  `{ 1 }` a Block, `{ a => 1 }` a Hash. Twelve places call it (a parameter
+  and a capture, a routine, an anonymous routine, a variable, an attribute,
+  a class, a module or package, a subset, an enum), and each lost its own
+  reading; `is DEPRECATED` reads its argument there too.
+- **The declarators that ran no trait run theirs**: a method's parameters
+  (only a sub's ran), a capture parameter (it did not parse), a module and
+  a package (a bare `is name` was read as a parent, and is one still when no
+  trait takes it), and an enum, before or after its values.
+  `Interpreter::offerTypeTrait` hands a trait to `trait_mod:<is>` for the
+  types that are no class; a subset's was the only one that did.
+- **A subset's type object dispatches as the type it refines.** It matched
+  any nominal type the engine does not know as a class, through the lenient
+  tail of `typeMatchesArg`, so `multi f(Routine $)` took `S` ahead of
+  `multi f(Mu:U $)` and died binding. That kept a subset's trait from a
+  handler with a Routine candidate beside it. A module's and a package's
+  type object is of no type but its own.
+
+In the older `trait-arguments` family 18 of 31 listed probes agree now.
+`known.txt`: 555 lines to 538 (18 off, the family's one on).
+
+Nothing is measured: the parser runs where a trait is written.
+
+Still listed, and why:
+
+- **`token t is tag<x> { … }`**: a `token`, `rule` or `regex` declaration
+  is read whole by the lexer, which keeps its name and its body and drops
+  its traits. It is the one declarator that does not reach the parser.
+- **When a trait runs.** Rakudo runs every trait while it compiles, so
+  `sub a(:$v is option<a> = 5) { $v }; say a(); sub b(…is option<b>…)`
+  reports both traits before the first `say`, and `is option<<a $z>>` sees
+  `$z` before it is assigned. Here a trait runs when its declaration does.
+- **`will name { … }`** for a user's `trait_mod:<will>` is refused as an
+  unknown trait; only the phaser names are read.
+- **The runtime half is still per declarator.** `applyParamTraits`,
+  `callRoutineTrait`, the variable's, the attribute's and the class's each
+  evaluate the argument and call `trait_mod:<is>` in their own lines
+  (`offerTypeTrait` serves four of them). One routine taking the declarand
+  and the trait would be the same move on the other side of the parser.
+- **A built-in trait's argument that is data for the parser** (`is
+  assoc<left>`, `is equiv(&infix:<+>)`, `is export(:tag)`) is read where
+  the parser needs it, as words, and not as an expression.
 
 ## Phase 5 — tiers agree, or refuse
 

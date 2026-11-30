@@ -1,0 +1,819 @@
+=== named-param
+| is tag => Parameter $v Bool::True
+| is tag<x> => Parameter $v "x"
+| is tag<x y> => Parameter $v $("x", "y")
+| is tag<1> => Parameter $v IntStr.new(1, "1")
+| is tag< sp > => Parameter $v "sp"
+| is tag<=s> => Parameter $v "=s"
+| is tag<!> => Parameter $v "!"
+| is tag<a|b> => Parameter $v "a|b"
+| is tag<<a "b c">> => Parameter $v $("a", "b c")
+| is tag«c d» => Parameter $v $("c", "d")
+| is tag("p") => Parameter $v "p"
+| is tag("p", 2) => Parameter $v $("p", 2)
+| is tag(:k) => Parameter $v :k
+| is tag() => Parameter $v $( )
+| is tag(1 + 2) => Parameter $v 3
+| is tag["q", 1] => Parameter $v $["q", 1]
+| is tag{ 1 } => Parameter $v Block answering 1
+| is tag{ a => 1 } => Parameter $v ${:a(1)}
+| is tag<x> is tag<y> => Parameter $v "x"; Parameter $v "y"
+[exit 0]
+=== positional-param
+| is tag => Parameter $x Bool::True
+| is tag<x> => Parameter $x "x"
+| is tag<x y> => Parameter $x $("x", "y")
+| is tag<1> => Parameter $x IntStr.new(1, "1")
+| is tag< sp > => Parameter $x "sp"
+| is tag<=s> => Parameter $x "=s"
+| is tag<!> => Parameter $x "!"
+| is tag<a|b> => Parameter $x "a|b"
+| is tag<<a "b c">> => Parameter $x $("a", "b c")
+| is tag«c d» => Parameter $x $("c", "d")
+| is tag("p") => Parameter $x "p"
+| is tag("p", 2) => Parameter $x $("p", 2)
+| is tag(:k) => Parameter $x :k
+| is tag() => Parameter $x $( )
+| is tag(1 + 2) => Parameter $x 3
+| is tag["q", 1] => Parameter $x $["q", 1]
+| is tag{ 1 } => Parameter $x Block answering 1
+| is tag{ a => 1 } => Parameter $x ${:a(1)}
+| is tag<x> is tag<y> => Parameter $x "x"; Parameter $x "y"
+[exit 0]
+=== typed-default-param
+| is tag => Parameter $y Bool::True
+| is tag<x> => Parameter $y "x"
+| is tag<x y> => Parameter $y $("x", "y")
+| is tag<1> => Parameter $y IntStr.new(1, "1")
+| is tag< sp > => Parameter $y "sp"
+| is tag<=s> => Parameter $y "=s"
+| is tag<!> => Parameter $y "!"
+| is tag<a|b> => Parameter $y "a|b"
+| is tag<<a "b c">> => Parameter $y $("a", "b c")
+| is tag«c d» => Parameter $y $("c", "d")
+| is tag("p") => Parameter $y "p"
+| is tag("p", 2) => Parameter $y $("p", 2)
+| is tag(:k) => Parameter $y :k
+| is tag() => Parameter $y $( )
+| is tag(1 + 2) => Parameter $y 3
+| is tag["q", 1] => Parameter $y $["q", 1]
+| is tag{ 1 } => Parameter $y Block answering 1
+| is tag{ a => 1 } => Parameter $y ${:a(1)}
+| is tag<x> is tag<y> => Parameter $y "x"; Parameter $y "y"
+[exit 0]
+=== slurpy-param
+| is tag => Parameter @r Bool::True
+| is tag<x> => Parameter @r "x"
+| is tag<x y> => Parameter @r $("x", "y")
+| is tag<1> => Parameter @r IntStr.new(1, "1")
+| is tag< sp > => Parameter @r "sp"
+| is tag<=s> => Parameter @r "=s"
+| is tag<!> => Parameter @r "!"
+| is tag<a|b> => Parameter @r "a|b"
+| is tag<<a "b c">> => Parameter @r $("a", "b c")
+| is tag«c d» => Parameter @r $("c", "d")
+| is tag("p") => Parameter @r "p"
+| is tag("p", 2) => Parameter @r $("p", 2)
+| is tag(:k) => Parameter @r :k
+| is tag() => Parameter @r $( )
+| is tag(1 + 2) => Parameter @r 3
+| is tag["q", 1] => Parameter @r $["q", 1]
+| is tag{ 1 } => Parameter @r Block answering 1
+| is tag{ a => 1 } => Parameter @r ${:a(1)}
+| is tag<x> is tag<y> => Parameter @r "x"; Parameter @r "y"
+[exit 0]
+=== slurpy-hash-param
+| is tag => Parameter %n Bool::True
+| is tag<x> => Parameter %n "x"
+| is tag<x y> => Parameter %n $("x", "y")
+| is tag<1> => Parameter %n IntStr.new(1, "1")
+| is tag< sp > => Parameter %n "sp"
+| is tag<=s> => Parameter %n "=s"
+| is tag<!> => Parameter %n "!"
+| is tag<a|b> => Parameter %n "a|b"
+| is tag<<a "b c">> => Parameter %n $("a", "b c")
+| is tag«c d» => Parameter %n $("c", "d")
+| is tag("p") => Parameter %n "p"
+| is tag("p", 2) => Parameter %n $("p", 2)
+| is tag(:k) => Parameter %n :k
+| is tag() => Parameter %n $( )
+| is tag(1 + 2) => Parameter %n 3
+| is tag["q", 1] => Parameter %n $["q", 1]
+| is tag{ 1 } => Parameter %n Block answering 1
+| is tag{ a => 1 } => Parameter %n ${:a(1)}
+| is tag<x> is tag<y> => Parameter %n "x"; Parameter %n "y"
+[exit 0]
+=== capture-param
+| is tag => Parameter c Bool::True
+| is tag<x> => Parameter c "x"
+| is tag<x y> => Parameter c $("x", "y")
+| is tag<1> => Parameter c IntStr.new(1, "1")
+| is tag< sp > => Parameter c "sp"
+| is tag<=s> => Parameter c "=s"
+| is tag<!> => Parameter c "!"
+| is tag<a|b> => Parameter c "a|b"
+| is tag<<a "b c">> => Parameter c $("a", "b c")
+| is tag«c d» => Parameter c $("c", "d")
+| is tag("p") => Parameter c "p"
+| is tag("p", 2) => Parameter c $("p", 2)
+| is tag(:k) => Parameter c :k
+| is tag() => Parameter c $( )
+| is tag(1 + 2) => Parameter c 3
+| is tag["q", 1] => Parameter c $["q", 1]
+| is tag{ 1 } => Parameter c Block answering 1
+| is tag{ a => 1 } => Parameter c ${:a(1)}
+| is tag<x> is tag<y> => Parameter c "x"; Parameter c "y"
+[exit 0]
+=== method-param
+| is tag => Parameter $t Bool::True
+| is tag<x> => Parameter $t "x"
+| is tag<x y> => Parameter $t $("x", "y")
+| is tag<1> => Parameter $t IntStr.new(1, "1")
+| is tag< sp > => Parameter $t "sp"
+| is tag<=s> => Parameter $t "=s"
+| is tag<!> => Parameter $t "!"
+| is tag<a|b> => Parameter $t "a|b"
+| is tag<<a "b c">> => Parameter $t $("a", "b c")
+| is tag«c d» => Parameter $t $("c", "d")
+| is tag("p") => Parameter $t "p"
+| is tag("p", 2) => Parameter $t $("p", 2)
+| is tag(:k) => Parameter $t :k
+| is tag() => Parameter $t $( )
+| is tag(1 + 2) => Parameter $t 3
+| is tag["q", 1] => Parameter $t $["q", 1]
+| is tag{ 1 } => Parameter $t Block answering 1
+| is tag{ a => 1 } => Parameter $t ${:a(1)}
+| is tag<x> is tag<y> => Parameter $t "x"; Parameter $t "y"
+[exit 0]
+=== pointy-param
+| is tag => Parameter $q Bool::True
+| is tag<x> => Parameter $q "x"
+| is tag<x y> => Parameter $q $("x", "y")
+| is tag<1> => Parameter $q IntStr.new(1, "1")
+| is tag< sp > => Parameter $q "sp"
+| is tag<=s> => Parameter $q "=s"
+| is tag<!> => Parameter $q "!"
+| is tag<a|b> => Parameter $q "a|b"
+| is tag<<a "b c">> => Parameter $q $("a", "b c")
+| is tag«c d» => Parameter $q $("c", "d")
+| is tag("p") => Parameter $q "p"
+| is tag("p", 2) => Parameter $q $("p", 2)
+| is tag(:k) => Parameter $q :k
+| is tag() => Parameter $q $( )
+| is tag(1 + 2) => Parameter $q 3
+| is tag["q", 1] => Parameter $q $["q", 1]
+| is tag{ 1 } => Parameter $q Block answering 1
+| is tag{ a => 1 } => Parameter $q ${:a(1)}
+| is tag<x> is tag<y> => Parameter $q "x"; Parameter $q "y"
+[exit 0]
+=== aliased-param
+| is tag => Parameter $verbose Bool::True
+| is tag<x> => Parameter $verbose "x"
+| is tag<x y> => Parameter $verbose $("x", "y")
+| is tag<1> => Parameter $verbose IntStr.new(1, "1")
+| is tag< sp > => Parameter $verbose "sp"
+| is tag<=s> => Parameter $verbose "=s"
+| is tag<!> => Parameter $verbose "!"
+| is tag<a|b> => Parameter $verbose "a|b"
+| is tag<<a "b c">> => Parameter $verbose $("a", "b c")
+| is tag«c d» => Parameter $verbose $("c", "d")
+| is tag("p") => Parameter $verbose "p"
+| is tag("p", 2) => Parameter $verbose $("p", 2)
+| is tag(:k) => Parameter $verbose :k
+| is tag() => Parameter $verbose $( )
+| is tag(1 + 2) => Parameter $verbose 3
+| is tag["q", 1] => Parameter $verbose $["q", 1]
+| is tag{ 1 } => Parameter $verbose Block answering 1
+| is tag{ a => 1 } => Parameter $verbose ${:a(1)}
+| is tag<x> is tag<y> => Parameter $verbose "x"; Parameter $verbose "y"
+[exit 0]
+=== param-then-copy
+| is tag => Parameter $x Bool::True
+| is tag<x> => Parameter $x "x"
+| is tag<x y> => Parameter $x $("x", "y")
+| is tag<1> => Parameter $x IntStr.new(1, "1")
+| is tag< sp > => Parameter $x "sp"
+| is tag<=s> => Parameter $x "=s"
+| is tag<!> => Parameter $x "!"
+| is tag<a|b> => Parameter $x "a|b"
+| is tag<<a "b c">> => Parameter $x $("a", "b c")
+| is tag«c d» => Parameter $x $("c", "d")
+| is tag("p") => Parameter $x "p"
+| is tag("p", 2) => Parameter $x $("p", 2)
+| is tag(:k) => Parameter $x :k
+| is tag() => Parameter $x $( )
+| is tag(1 + 2) => Parameter $x 3
+| is tag["q", 1] => Parameter $x $["q", 1]
+| is tag{ 1 } => Parameter $x Block answering 1
+| is tag{ a => 1 } => Parameter $x ${:a(1)}
+| is tag<x> is tag<y> => Parameter $x "x"; Parameter $x "y"
+[exit 0]
+=== sub
+| is tag => Sub f Bool::True
+| is tag<x> => Sub f "x"
+| is tag<x y> => Sub f $("x", "y")
+| is tag<1> => Sub f IntStr.new(1, "1")
+| is tag< sp > => Sub f "sp"
+| is tag<=s> => Sub f "=s"
+| is tag<!> => Sub f "!"
+| is tag<a|b> => Sub f "a|b"
+| is tag<<a "b c">> => Sub f $("a", "b c")
+| is tag«c d» => Sub f $("c", "d")
+| is tag("p") => Sub f "p"
+| is tag("p", 2) => Sub f $("p", 2)
+| is tag(:k) => Sub f :k
+| is tag() => Sub f $( )
+| is tag(1 + 2) => Sub f 3
+| is tag["q", 1] => Sub f $["q", 1]
+| is tag{ 1 } => Sub f Block answering 1
+| is tag{ a => 1 } => Sub f ${:a(1)}
+| is tag<x> is tag<y> => Sub f "x"; Sub f "y"
+[exit 0]
+=== multi-sub
+| is tag => Sub g Bool::True
+| is tag<x> => Sub g "x"
+| is tag<x y> => Sub g $("x", "y")
+| is tag<1> => Sub g IntStr.new(1, "1")
+| is tag< sp > => Sub g "sp"
+| is tag<=s> => Sub g "=s"
+| is tag<!> => Sub g "!"
+| is tag<a|b> => Sub g "a|b"
+| is tag<<a "b c">> => Sub g $("a", "b c")
+| is tag«c d» => Sub g $("c", "d")
+| is tag("p") => Sub g "p"
+| is tag("p", 2) => Sub g $("p", 2)
+| is tag(:k) => Sub g :k
+| is tag() => Sub g $( )
+| is tag(1 + 2) => Sub g 3
+| is tag["q", 1] => Sub g $["q", 1]
+| is tag{ 1 } => Sub g Block answering 1
+| is tag{ a => 1 } => Sub g ${:a(1)}
+| is tag<x> is tag<y> => Sub g "x"; Sub g "y"
+[exit 0]
+=== proto
+| is tag => Sub p Bool::True
+| is tag<x> => Sub p "x"
+| is tag<x y> => Sub p $("x", "y")
+| is tag<1> => Sub p IntStr.new(1, "1")
+| is tag< sp > => Sub p "sp"
+| is tag<=s> => Sub p "=s"
+| is tag<!> => Sub p "!"
+| is tag<a|b> => Sub p "a|b"
+| is tag<<a "b c">> => Sub p $("a", "b c")
+| is tag«c d» => Sub p $("c", "d")
+| is tag("p") => Sub p "p"
+| is tag("p", 2) => Sub p $("p", 2)
+| is tag(:k) => Sub p :k
+| is tag() => Sub p $( )
+| is tag(1 + 2) => Sub p 3
+| is tag["q", 1] => Sub p $["q", 1]
+| is tag{ 1 } => Sub p Block answering 1
+| is tag{ a => 1 } => Sub p ${:a(1)}
+| is tag<x> is tag<y> => Sub p "x"; Sub p "y"
+[exit 0]
+=== method
+| is tag => Method m Bool::True
+| is tag<x> => Method m "x"
+| is tag<x y> => Method m $("x", "y")
+| is tag<1> => Method m IntStr.new(1, "1")
+| is tag< sp > => Method m "sp"
+| is tag<=s> => Method m "=s"
+| is tag<!> => Method m "!"
+| is tag<a|b> => Method m "a|b"
+| is tag<<a "b c">> => Method m $("a", "b c")
+| is tag«c d» => Method m $("c", "d")
+| is tag("p") => Method m "p"
+| is tag("p", 2) => Method m $("p", 2)
+| is tag(:k) => Method m :k
+| is tag() => Method m $( )
+| is tag(1 + 2) => Method m 3
+| is tag["q", 1] => Method m $["q", 1]
+| is tag{ 1 } => Method m Block answering 1
+| is tag{ a => 1 } => Method m ${:a(1)}
+| is tag<x> is tag<y> => Method m "x"; Method m "y"
+[exit 0]
+=== submethod
+| is tag => Submethod s Bool::True
+| is tag<x> => Submethod s "x"
+| is tag<x y> => Submethod s $("x", "y")
+| is tag<1> => Submethod s IntStr.new(1, "1")
+| is tag< sp > => Submethod s "sp"
+| is tag<=s> => Submethod s "=s"
+| is tag<!> => Submethod s "!"
+| is tag<a|b> => Submethod s "a|b"
+| is tag<<a "b c">> => Submethod s $("a", "b c")
+| is tag«c d» => Submethod s $("c", "d")
+| is tag("p") => Submethod s "p"
+| is tag("p", 2) => Submethod s $("p", 2)
+| is tag(:k) => Submethod s :k
+| is tag() => Submethod s $( )
+| is tag(1 + 2) => Submethod s 3
+| is tag["q", 1] => Submethod s $["q", 1]
+| is tag{ 1 } => Submethod s Block answering 1
+| is tag{ a => 1 } => Submethod s ${:a(1)}
+| is tag<x> is tag<y> => Submethod s "x"; Submethod s "y"
+[exit 0]
+=== anon-sub
+| is tag => Sub  Bool::True
+| is tag<x> => Sub  "x"
+| is tag<x y> => Sub  $("x", "y")
+| is tag<1> => Sub  IntStr.new(1, "1")
+| is tag< sp > => Sub  "sp"
+| is tag<=s> => Sub  "=s"
+| is tag<!> => Sub  "!"
+| is tag<a|b> => Sub  "a|b"
+| is tag<<a "b c">> => Sub  $("a", "b c")
+| is tag«c d» => Sub  $("c", "d")
+| is tag("p") => Sub  "p"
+| is tag("p", 2) => Sub  $("p", 2)
+| is tag(:k) => Sub  :k
+| is tag() => Sub  $( )
+| is tag(1 + 2) => Sub  3
+| is tag["q", 1] => Sub  $["q", 1]
+| is tag{ 1 } => Sub  Block answering 1
+| is tag{ a => 1 } => Sub  ${:a(1)}
+| is tag<x> is tag<y> => Sub  "x"; Sub  "y"
+[exit 0]
+=== token
+| is tag => Regex t Bool::True
+| is tag<x> => Regex t "x"
+| is tag<x y> => Regex t $("x", "y")
+| is tag<1> => Regex t IntStr.new(1, "1")
+| is tag< sp > => Regex t "sp"
+| is tag<=s> => Regex t "=s"
+| is tag<!> => Regex t "!"
+| is tag<a|b> => Regex t "a|b"
+| is tag<<a "b c">> => Regex t $("a", "b c")
+| is tag«c d» => Regex t $("c", "d")
+| is tag("p") => Regex t "p"
+| is tag("p", 2) => Regex t $("p", 2)
+| is tag(:k) => Regex t :k
+| is tag() => Regex t $( )
+| is tag(1 + 2) => Regex t 3
+| is tag["q", 1] => Regex t $["q", 1]
+| is tag{ 1 } => Regex t Block answering 1
+| is tag{ a => 1 } => Regex t ${:a(1)}
+| is tag<x> is tag<y> => Regex t "x"; Regex t "y"
+[exit 0]
+=== sub-after-trait
+| is tag => Sub f Bool::True
+| is tag<x> => Sub f "x"
+| is tag<x y> => Sub f $("x", "y")
+| is tag<1> => Sub f IntStr.new(1, "1")
+| is tag< sp > => Sub f "sp"
+| is tag<=s> => Sub f "=s"
+| is tag<!> => Sub f "!"
+| is tag<a|b> => Sub f "a|b"
+| is tag<<a "b c">> => Sub f $("a", "b c")
+| is tag«c d» => Sub f $("c", "d")
+| is tag("p") => Sub f "p"
+| is tag("p", 2) => Sub f $("p", 2)
+| is tag(:k) => Sub f :k
+| is tag() => Sub f $( )
+| is tag(1 + 2) => Sub f 3
+| is tag["q", 1] => Sub f $["q", 1]
+| is tag{ 1 } => Sub f Block answering 1
+| is tag{ a => 1 } => Sub f ${:a(1)}
+| is tag<x> is tag<y> => Sub f "x"; Sub f "y"
+[exit 0]
+=== my-scalar
+| is tag => Variable $a Bool::True
+| is tag<x> => Variable $a "x"
+| is tag<x y> => Variable $a $("x", "y")
+| is tag<1> => Variable $a IntStr.new(1, "1")
+| is tag< sp > => Variable $a "sp"
+| is tag<=s> => Variable $a "=s"
+| is tag<!> => Variable $a "!"
+| is tag<a|b> => Variable $a "a|b"
+| is tag<<a "b c">> => Variable $a $("a", "b c")
+| is tag«c d» => Variable $a $("c", "d")
+| is tag("p") => Variable $a "p"
+| is tag("p", 2) => Variable $a $("p", 2)
+| is tag(:k) => Variable $a :k
+| is tag() => Variable $a $( )
+| is tag(1 + 2) => Variable $a 3
+| is tag["q", 1] => Variable $a $["q", 1]
+| is tag{ 1 } => Variable $a Block answering 1
+| is tag{ a => 1 } => Variable $a ${:a(1)}
+| is tag<x> is tag<y> => Variable $a "x"; Variable $a "y"
+[exit 0]
+=== my-scalar-init
+| is tag => Variable $a Bool::True
+| is tag<x> => Variable $a "x"
+| is tag<x y> => Variable $a $("x", "y")
+| is tag<1> => Variable $a IntStr.new(1, "1")
+| is tag< sp > => Variable $a "sp"
+| is tag<=s> => Variable $a "=s"
+| is tag<!> => Variable $a "!"
+| is tag<a|b> => Variable $a "a|b"
+| is tag<<a "b c">> => Variable $a $("a", "b c")
+| is tag«c d» => Variable $a $("c", "d")
+| is tag("p") => Variable $a "p"
+| is tag("p", 2) => Variable $a $("p", 2)
+| is tag(:k) => Variable $a :k
+| is tag() => Variable $a $( )
+| is tag(1 + 2) => Variable $a 3
+| is tag["q", 1] => Variable $a $["q", 1]
+| is tag{ 1 } => Variable $a Block answering 1
+| is tag{ a => 1 } => Variable $a ${:a(1)}
+| is tag<x> is tag<y> => Variable $a "x"; Variable $a "y"
+[exit 0]
+=== my-typed
+| is tag => Variable $i Bool::True
+| is tag<x> => Variable $i "x"
+| is tag<x y> => Variable $i $("x", "y")
+| is tag<1> => Variable $i IntStr.new(1, "1")
+| is tag< sp > => Variable $i "sp"
+| is tag<=s> => Variable $i "=s"
+| is tag<!> => Variable $i "!"
+| is tag<a|b> => Variable $i "a|b"
+| is tag<<a "b c">> => Variable $i $("a", "b c")
+| is tag«c d» => Variable $i $("c", "d")
+| is tag("p") => Variable $i "p"
+| is tag("p", 2) => Variable $i $("p", 2)
+| is tag(:k) => Variable $i :k
+| is tag() => Variable $i $( )
+| is tag(1 + 2) => Variable $i 3
+| is tag["q", 1] => Variable $i $["q", 1]
+| is tag{ 1 } => Variable $i Block answering 1
+| is tag{ a => 1 } => Variable $i ${:a(1)}
+| is tag<x> is tag<y> => Variable $i "x"; Variable $i "y"
+[exit 0]
+=== my-array
+| is tag => Variable @a Bool::True
+| is tag<x> => Variable @a "x"
+| is tag<x y> => Variable @a $("x", "y")
+| is tag<1> => Variable @a IntStr.new(1, "1")
+| is tag< sp > => Variable @a "sp"
+| is tag<=s> => Variable @a "=s"
+| is tag<!> => Variable @a "!"
+| is tag<a|b> => Variable @a "a|b"
+| is tag<<a "b c">> => Variable @a $("a", "b c")
+| is tag«c d» => Variable @a $("c", "d")
+| is tag("p") => Variable @a "p"
+| is tag("p", 2) => Variable @a $("p", 2)
+| is tag(:k) => Variable @a :k
+| is tag() => Variable @a $( )
+| is tag(1 + 2) => Variable @a 3
+| is tag["q", 1] => Variable @a $["q", 1]
+| is tag{ 1 } => Variable @a Block answering 1
+| is tag{ a => 1 } => Variable @a ${:a(1)}
+| is tag<x> is tag<y> => Variable @a "x"; Variable @a "y"
+[exit 0]
+=== my-hash
+| is tag => Variable %h Bool::True
+| is tag<x> => Variable %h "x"
+| is tag<x y> => Variable %h $("x", "y")
+| is tag<1> => Variable %h IntStr.new(1, "1")
+| is tag< sp > => Variable %h "sp"
+| is tag<=s> => Variable %h "=s"
+| is tag<!> => Variable %h "!"
+| is tag<a|b> => Variable %h "a|b"
+| is tag<<a "b c">> => Variable %h $("a", "b c")
+| is tag«c d» => Variable %h $("c", "d")
+| is tag("p") => Variable %h "p"
+| is tag("p", 2) => Variable %h $("p", 2)
+| is tag(:k) => Variable %h :k
+| is tag() => Variable %h $( )
+| is tag(1 + 2) => Variable %h 3
+| is tag["q", 1] => Variable %h $["q", 1]
+| is tag{ 1 } => Variable %h Block answering 1
+| is tag{ a => 1 } => Variable %h ${:a(1)}
+| is tag<x> is tag<y> => Variable %h "x"; Variable %h "y"
+[exit 0]
+=== my-code
+| is tag => Variable &c Bool::True
+| is tag<x> => Variable &c "x"
+| is tag<x y> => Variable &c $("x", "y")
+| is tag<1> => Variable &c IntStr.new(1, "1")
+| is tag< sp > => Variable &c "sp"
+| is tag<=s> => Variable &c "=s"
+| is tag<!> => Variable &c "!"
+| is tag<a|b> => Variable &c "a|b"
+| is tag<<a "b c">> => Variable &c $("a", "b c")
+| is tag«c d» => Variable &c $("c", "d")
+| is tag("p") => Variable &c "p"
+| is tag("p", 2) => Variable &c $("p", 2)
+| is tag(:k) => Variable &c :k
+| is tag() => Variable &c $( )
+| is tag(1 + 2) => Variable &c 3
+| is tag["q", 1] => Variable &c $["q", 1]
+| is tag{ 1 } => Variable &c Block answering 1
+| is tag{ a => 1 } => Variable &c ${:a(1)}
+| is tag<x> is tag<y> => Variable &c "x"; Variable &c "y"
+[exit 0]
+=== our-scalar
+| is tag => Variable $g Bool::True
+| is tag<x> => Variable $g "x"
+| is tag<x y> => Variable $g $("x", "y")
+| is tag<1> => Variable $g IntStr.new(1, "1")
+| is tag< sp > => Variable $g "sp"
+| is tag<=s> => Variable $g "=s"
+| is tag<!> => Variable $g "!"
+| is tag<a|b> => Variable $g "a|b"
+| is tag<<a "b c">> => Variable $g $("a", "b c")
+| is tag«c d» => Variable $g $("c", "d")
+| is tag("p") => Variable $g "p"
+| is tag("p", 2) => Variable $g $("p", 2)
+| is tag(:k) => Variable $g :k
+| is tag() => Variable $g $( )
+| is tag(1 + 2) => Variable $g 3
+| is tag["q", 1] => Variable $g $["q", 1]
+| is tag{ 1 } => Variable $g Block answering 1
+| is tag{ a => 1 } => Variable $g ${:a(1)}
+| is tag<x> is tag<y> => Variable $g "x"; Variable $g "y"
+[exit 0]
+=== state-scalar
+| is tag => Variable $s Bool::True
+| is tag<x> => Variable $s "x"
+| is tag<x y> => Variable $s $("x", "y")
+| is tag<1> => Variable $s IntStr.new(1, "1")
+| is tag< sp > => Variable $s "sp"
+| is tag<=s> => Variable $s "=s"
+| is tag<!> => Variable $s "!"
+| is tag<a|b> => Variable $s "a|b"
+| is tag<<a "b c">> => Variable $s $("a", "b c")
+| is tag«c d» => Variable $s $("c", "d")
+| is tag("p") => Variable $s "p"
+| is tag("p", 2) => Variable $s $("p", 2)
+| is tag(:k) => Variable $s :k
+| is tag() => Variable $s $( )
+| is tag(1 + 2) => Variable $s 3
+| is tag["q", 1] => Variable $s $["q", 1]
+| is tag{ 1 } => Variable $s Block answering 1
+| is tag{ a => 1 } => Variable $s ${:a(1)}
+| is tag<x> is tag<y> => Variable $s "x"; Variable $s "y"
+[exit 0]
+=== attribute
+| is tag => Attribute $!a Bool::True
+| is tag<x> => Attribute $!a "x"
+| is tag<x y> => Attribute $!a $("x", "y")
+| is tag<1> => Attribute $!a IntStr.new(1, "1")
+| is tag< sp > => Attribute $!a "sp"
+| is tag<=s> => Attribute $!a "=s"
+| is tag<!> => Attribute $!a "!"
+| is tag<a|b> => Attribute $!a "a|b"
+| is tag<<a "b c">> => Attribute $!a $("a", "b c")
+| is tag«c d» => Attribute $!a $("c", "d")
+| is tag("p") => Attribute $!a "p"
+| is tag("p", 2) => Attribute $!a $("p", 2)
+| is tag(:k) => Attribute $!a :k
+| is tag() => Attribute $!a $( )
+| is tag(1 + 2) => Attribute $!a 3
+| is tag["q", 1] => Attribute $!a $["q", 1]
+| is tag{ 1 } => Attribute $!a Block answering 1
+| is tag{ a => 1 } => Attribute $!a ${:a(1)}
+| is tag<x> is tag<y> => Attribute $!a "x"; Attribute $!a "y"
+[exit 0]
+=== private-attribute
+| is tag => Attribute $!a Bool::True
+| is tag<x> => Attribute $!a "x"
+| is tag<x y> => Attribute $!a $("x", "y")
+| is tag<1> => Attribute $!a IntStr.new(1, "1")
+| is tag< sp > => Attribute $!a "sp"
+| is tag<=s> => Attribute $!a "=s"
+| is tag<!> => Attribute $!a "!"
+| is tag<a|b> => Attribute $!a "a|b"
+| is tag<<a "b c">> => Attribute $!a $("a", "b c")
+| is tag«c d» => Attribute $!a $("c", "d")
+| is tag("p") => Attribute $!a "p"
+| is tag("p", 2) => Attribute $!a $("p", 2)
+| is tag(:k) => Attribute $!a :k
+| is tag() => Attribute $!a $( )
+| is tag(1 + 2) => Attribute $!a 3
+| is tag["q", 1] => Attribute $!a $["q", 1]
+| is tag{ 1 } => Attribute $!a Block answering 1
+| is tag{ a => 1 } => Attribute $!a ${:a(1)}
+| is tag<x> is tag<y> => Attribute $!a "x"; Attribute $!a "y"
+[exit 0]
+=== array-attribute
+| is tag => Attribute @!a Bool::True
+| is tag<x> => Attribute @!a "x"
+| is tag<x y> => Attribute @!a $("x", "y")
+| is tag<1> => Attribute @!a IntStr.new(1, "1")
+| is tag< sp > => Attribute @!a "sp"
+| is tag<=s> => Attribute @!a "=s"
+| is tag<!> => Attribute @!a "!"
+| is tag<a|b> => Attribute @!a "a|b"
+| is tag<<a "b c">> => Attribute @!a $("a", "b c")
+| is tag«c d» => Attribute @!a $("c", "d")
+| is tag("p") => Attribute @!a "p"
+| is tag("p", 2) => Attribute @!a $("p", 2)
+| is tag(:k) => Attribute @!a :k
+| is tag() => Attribute @!a $( )
+| is tag(1 + 2) => Attribute @!a 3
+| is tag["q", 1] => Attribute @!a $["q", 1]
+| is tag{ 1 } => Attribute @!a Block answering 1
+| is tag{ a => 1 } => Attribute @!a ${:a(1)}
+| is tag<x> is tag<y> => Attribute @!a "x"; Attribute @!a "y"
+[exit 0]
+=== attribute-rw
+| is tag => Attribute $!a Bool::True
+| is tag<x> => Attribute $!a "x"
+| is tag<x y> => Attribute $!a $("x", "y")
+| is tag<1> => Attribute $!a IntStr.new(1, "1")
+| is tag< sp > => Attribute $!a "sp"
+| is tag<=s> => Attribute $!a "=s"
+| is tag<!> => Attribute $!a "!"
+| is tag<a|b> => Attribute $!a "a|b"
+| is tag<<a "b c">> => Attribute $!a $("a", "b c")
+| is tag«c d» => Attribute $!a $("c", "d")
+| is tag("p") => Attribute $!a "p"
+| is tag("p", 2) => Attribute $!a $("p", 2)
+| is tag(:k) => Attribute $!a :k
+| is tag() => Attribute $!a $( )
+| is tag(1 + 2) => Attribute $!a 3
+| is tag["q", 1] => Attribute $!a $["q", 1]
+| is tag{ 1 } => Attribute $!a Block answering 1
+| is tag{ a => 1 } => Attribute $!a ${:a(1)}
+| is tag<x> is tag<y> => Attribute $!a "x"; Attribute $!a "y"
+[exit 0]
+=== attribute-default
+| is tag => Attribute $!a Bool::True
+| is tag<x> => Attribute $!a "x"
+| is tag<x y> => Attribute $!a $("x", "y")
+| is tag<1> => Attribute $!a IntStr.new(1, "1")
+| is tag< sp > => Attribute $!a "sp"
+| is tag<=s> => Attribute $!a "=s"
+| is tag<!> => Attribute $!a "!"
+| is tag<a|b> => Attribute $!a "a|b"
+| is tag<<a "b c">> => Attribute $!a $("a", "b c")
+| is tag«c d» => Attribute $!a $("c", "d")
+| is tag("p") => Attribute $!a "p"
+| is tag("p", 2) => Attribute $!a $("p", 2)
+| is tag(:k) => Attribute $!a :k
+| is tag() => Attribute $!a $( )
+| is tag(1 + 2) => Attribute $!a 3
+| is tag["q", 1] => Attribute $!a $["q", 1]
+| is tag{ 1 } => Attribute $!a Block answering 1
+| is tag{ a => 1 } => Attribute $!a ${:a(1)}
+| is tag<x> is tag<y> => Attribute $!a "x"; Attribute $!a "y"
+[exit 0]
+=== class
+| is tag => type K Bool::True
+| is tag<x> => type K "x"
+| is tag<x y> => type K $("x", "y")
+| is tag<1> => type K IntStr.new(1, "1")
+| is tag< sp > => type K "sp"
+| is tag<=s> => type K "=s"
+| is tag<!> => type K "!"
+| is tag<a|b> => type K "a|b"
+| is tag<<a "b c">> => type K $("a", "b c")
+| is tag«c d» => type K $("c", "d")
+| is tag("p") => type K "p"
+| is tag("p", 2) => type K $("p", 2)
+| is tag(:k) => type K :k
+| is tag() => type K $( )
+| is tag(1 + 2) => type K 3
+| is tag["q", 1] => type K $["q", 1]
+| is tag{ 1 } => type K Block answering 1
+| is tag{ a => 1 } => type K ${:a(1)}
+| is tag<x> is tag<y> => type K "x"; type K "y"
+[exit 0]
+=== role
+| is tag => type R Bool::True
+| is tag<x> => type R "x"
+| is tag<x y> => type R $("x", "y")
+| is tag<1> => type R IntStr.new(1, "1")
+| is tag< sp > => type R "sp"
+| is tag<=s> => type R "=s"
+| is tag<!> => type R "!"
+| is tag<a|b> => type R "a|b"
+| is tag<<a "b c">> => type R $("a", "b c")
+| is tag«c d» => type R $("c", "d")
+| is tag("p") => type R "p"
+| is tag("p", 2) => type R $("p", 2)
+| is tag(:k) => type R :k
+| is tag() => type R $( )
+| is tag(1 + 2) => type R 3
+| is tag["q", 1] => type R $["q", 1]
+| is tag{ 1 } => type R Block answering 1
+| is tag{ a => 1 } => type R ${:a(1)}
+| is tag<x> is tag<y> => type R "x"; type R "y"
+[exit 0]
+=== grammar
+| is tag => type G Bool::True
+| is tag<x> => type G "x"
+| is tag<x y> => type G $("x", "y")
+| is tag<1> => type G IntStr.new(1, "1")
+| is tag< sp > => type G "sp"
+| is tag<=s> => type G "=s"
+| is tag<!> => type G "!"
+| is tag<a|b> => type G "a|b"
+| is tag<<a "b c">> => type G $("a", "b c")
+| is tag«c d» => type G $("c", "d")
+| is tag("p") => type G "p"
+| is tag("p", 2) => type G $("p", 2)
+| is tag(:k) => type G :k
+| is tag() => type G $( )
+| is tag(1 + 2) => type G 3
+| is tag["q", 1] => type G $["q", 1]
+| is tag{ 1 } => type G Block answering 1
+| is tag{ a => 1 } => type G ${:a(1)}
+| is tag<x> is tag<y> => type G "x"; type G "y"
+[exit 0]
+=== module
+| is tag => type M Bool::True
+| is tag<x> => type M "x"
+| is tag<x y> => type M $("x", "y")
+| is tag<1> => type M IntStr.new(1, "1")
+| is tag< sp > => type M "sp"
+| is tag<=s> => type M "=s"
+| is tag<!> => type M "!"
+| is tag<a|b> => type M "a|b"
+| is tag<<a "b c">> => type M $("a", "b c")
+| is tag«c d» => type M $("c", "d")
+| is tag("p") => type M "p"
+| is tag("p", 2) => type M $("p", 2)
+| is tag(:k) => type M :k
+| is tag() => type M $( )
+| is tag(1 + 2) => type M 3
+| is tag["q", 1] => type M $["q", 1]
+| is tag{ 1 } => type M Block answering 1
+| is tag{ a => 1 } => type M ${:a(1)}
+| is tag<x> is tag<y> => type M "x"; type M "y"
+[exit 0]
+=== package
+| is tag => type P Bool::True
+| is tag<x> => type P "x"
+| is tag<x y> => type P $("x", "y")
+| is tag<1> => type P IntStr.new(1, "1")
+| is tag< sp > => type P "sp"
+| is tag<=s> => type P "=s"
+| is tag<!> => type P "!"
+| is tag<a|b> => type P "a|b"
+| is tag<<a "b c">> => type P $("a", "b c")
+| is tag«c d» => type P $("c", "d")
+| is tag("p") => type P "p"
+| is tag("p", 2) => type P $("p", 2)
+| is tag(:k) => type P :k
+| is tag() => type P $( )
+| is tag(1 + 2) => type P 3
+| is tag["q", 1] => type P $["q", 1]
+| is tag{ 1 } => type P Block answering 1
+| is tag{ a => 1 } => type P ${:a(1)}
+| is tag<x> is tag<y> => type P "x"; type P "y"
+[exit 0]
+=== subset
+| is tag => type S Bool::True
+| is tag<x> => type S "x"
+| is tag<x y> => type S $("x", "y")
+| is tag<1> => type S IntStr.new(1, "1")
+| is tag< sp > => type S "sp"
+| is tag<=s> => type S "=s"
+| is tag<!> => type S "!"
+| is tag<a|b> => type S "a|b"
+| is tag<<a "b c">> => type S $("a", "b c")
+| is tag«c d» => type S $("c", "d")
+| is tag("p") => type S "p"
+| is tag("p", 2) => type S $("p", 2)
+| is tag(:k) => type S :k
+| is tag() => type S $( )
+| is tag(1 + 2) => type S 3
+| is tag["q", 1] => type S $["q", 1]
+| is tag{ 1 } => type S Block answering 1
+| is tag{ a => 1 } => type S ${:a(1)}
+| is tag<x> is tag<y> => type S "x"; type S "y"
+[exit 0]
+=== subset-where
+| is tag => type S Bool::True
+| is tag<x> => type S "x"
+| is tag<x y> => type S $("x", "y")
+| is tag<1> => type S IntStr.new(1, "1")
+| is tag< sp > => type S "sp"
+| is tag<=s> => type S "=s"
+| is tag<!> => type S "!"
+| is tag<a|b> => type S "a|b"
+| is tag<<a "b c">> => type S $("a", "b c")
+| is tag«c d» => type S $("c", "d")
+| is tag("p") => type S "p"
+| is tag("p", 2) => type S $("p", 2)
+| is tag(:k) => type S :k
+| is tag() => type S $( )
+| is tag(1 + 2) => type S 3
+| is tag["q", 1] => type S $["q", 1]
+| is tag{ 1 } => type S Block answering 1
+| is tag{ a => 1 } => type S ${:a(1)}
+| is tag<x> is tag<y> => type S "x"; type S "y"
+[exit 0]
+=== enum
+| is tag => type E Bool::True
+| is tag<x> => type E "x"
+| is tag<x y> => type E $("x", "y")
+| is tag<1> => type E IntStr.new(1, "1")
+| is tag< sp > => type E "sp"
+| is tag<=s> => type E "=s"
+| is tag<!> => type E "!"
+| is tag<a|b> => type E "a|b"
+| is tag<<a "b c">> => type E $("a", "b c")
+| is tag«c d» => type E $("c", "d")
+| is tag("p") => type E "p"
+| is tag("p", 2) => type E $("p", 2)
+| is tag(:k) => type E :k
+| is tag() => type E $( )
+| is tag(1 + 2) => type E 3
+| is tag["q", 1] => type E $["q", 1]
+| is tag{ 1 } => type E Block answering 1
+| is tag{ a => 1 } => type E ${:a(1)}
+| is tag<x> is tag<y> => type E "x"; type E "y"
+[exit 0]

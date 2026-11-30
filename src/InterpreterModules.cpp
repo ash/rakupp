@@ -6566,6 +6566,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 if (ourEnumName) global_->define(ed->name, pairs);
                 if (ed->isExport && global_ && loadingModuleDepth_ == 0) global_->define(ed->name, pairs);
             }
+            for (auto& tr : ed->traits) offerTypeTrait(pairs, tr.name, tr.arg.get());   // `enum E is tag<x> <a b>`
             // an enum declaration is valued as the Map of its members, named or
             // not: `my %e = enum :: <foo bar>` is `{foo => 0, bar => 1}`, and so
             // is `my $e = enum Ea <foo bar>`
@@ -6860,7 +6861,9 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 }
                 // `module M is NoSuch {}` — a parent nobody declared (Rakudo:
                 // X::Inheritance::UnknownParent, as for a class)
-                if (!cd->name.empty() && !cd->parent.empty() && !classes_.count(cd->parent) &&
+                // …unless it is a TRAIT, which a module takes as a class does (packageTraits)
+                const bool parentIsTrait = packageTraits(cd);
+                if (!parentIsTrait && !cd->name.empty() && !cd->parent.empty() && !classes_.count(cd->parent) &&
                     !isKnownTypeName(cd->parent) && !pkgKind_.count(cd->parent) &&
                     !subsets_.count(cd->parent) && !(tctx().cur && tctx().cur->find(cd->parent))) {
                     auto sug = typeSuggestions(cd->parent);
@@ -8047,6 +8050,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
             // methods carrying user `is` traits: dispatched to trait_mod:<is> AFTER the
             // class registers (the handler may call $*PACKAGE.^add_method / .HOW)
             std::vector<std::tuple<SubDecl*, Value, std::string>> methodTraitQueue; // decl, routine, table key
+            std::vector<std::pair<SubDecl*, Value>> paramTraitQueue;   // …and those whose PARAMETERS carry one
             for (auto& md : cd->methods) {
                 // `method ::('indirect')` / `method ::('with space')` — the
                 // name is an expression, computed as the class is built. The
@@ -8153,6 +8157,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 const std::string key = md->isPrivate ? "!" + mdName : mdName;
                 if (md->isExport && !md->isPrivate) ci->exportedMethods.insert(key);
                 if (!md->traits.empty()) methodTraitQueue.push_back({md.get(), code, key});
+                for (auto& mp : md->params) if (!mp.userTraits.empty()) { paramTraitQueue.push_back({md.get(), code}); break; }
                 if (md->isMulti) {
                     auto it = ci->methods.find(key);
                     if (it != ci->methods.end() && it->second.code() && it->second.code()->ci().isMultiDispatcher) {
@@ -8599,6 +8604,8 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 for (auto& st : cd->body)
                     if (st->kind == NK::EnumDecl) try { exec(st.get()); } catch (...) {}
             }
+            // …and a method's parameters take theirs as a sub's do (only a sub's ran)
+            for (auto& mp : paramTraitQueue) { ScopeBack back; tctx().cur = bodyEnv; applyParamTraits(mp.first->params, mp.second); }
             // METHOD-level user `is` traits: `method m() is also<mag> {…}` calls
             // trait_mod:<is>($m, :also<mag>) with $*PACKAGE bound to the class under
             // declaration (Method::Also registers aliases keyed by $*PACKAGE.^name).

@@ -5464,15 +5464,8 @@ void Parser::skipTraits(bool onVarDecl, ExprPtr* defaultOut) {
                 if (isKind(Tok::RBracket)) advance();
             }
         }
-        if (!userTraitName.empty()) {   // …with its argument, as an expression
-            ExprPtr arg;
-            if (isKind(Tok::LParen) && !cur().spaceBefore) {
-                advance();
-                arg = isKind(Tok::RParen) ? nullptr : parseExpression();
-                while (!isKind(Tok::RParen) && !isKind(Tok::End)) advance();
-                if (isKind(Tok::RParen)) advance();
-            }
-            lastUserTraits_.emplace_back(userTraitName, std::move(arg));
+        if (!userTraitName.empty()) {   // …with its argument (parseTraitArg)
+            lastUserTraits_.emplace_back(userTraitName, parseTraitArg());
             continue;
         }
         if (isKind(Tok::LParen)) { int d = 0; do { if (isKind(Tok::LParen)) d++; else if (isKind(Tok::RParen)) d--; advance(); } while (d > 0 && !isKind(Tok::End)); }
@@ -9329,11 +9322,7 @@ ExprPtr Parser::parsePrimary() {
                     if (isIdent("is") && peek().kind == Tok::Ident && peek().text != "rw" && peek().text != "raw") {
                         advance();
                         SubTraitSpec st; st.name = advance().text;
-                        if (isKind(Tok::LParen) && !cur().spaceBefore) {
-                            advance();
-                            if (!isKind(Tok::RParen)) st.arg = parseExpression();
-                            expectKind(Tok::RParen, ")");
-                        }
+                        st.arg = parseTraitArg();
                         be->userTraits.push_back(std::move(st));
                         continue;
                     }
@@ -11091,34 +11080,58 @@ static void aliasAttrName(Param& p) {
     if (bare != p.namedKey) p.aliasKeys.push_back(bare);  // `:x(:$!x)` names one key, not two
 }
 
-// `is NAME` / `is NAME(EXPR)` on a parameter, where NAME is none of the built-in
-// flags (rw/copy/raw/required): a USER trait. Its argument is parsed as a real
-// expression rather than skipped, because that is where the payload lives —
-// `:$foo is option("=s%")` is how Getopt::Long declares an option's spec, and
-// the interpreter hands both to a `trait_mod:<is>(Parameter, :option(…))` when
-// the routine is declared. Mirrors the attribute-trait parse exactly.
-void Parser::recordParamTrait(Param& p, const std::string& name) {
-    // …and unparenthesised, as an attribute's: `:$v is option<!>` (App::Prove6),
-    // `is foo{ … }`, `is foo[…]` (#284) — `is option<=s>` lexed its `<=` as one operator
-    if (!cur().spaceBefore && isKind(Tok::Op) && cur().text.size() > 1 && cur().text[0] == '<' && cur().text[1] != '<') {
+// THE ARGUMENT OF A TRAIT, for every declarator: `is name<…>`, `is name<<…>>`,
+// `is name[…]`, `is name{…}`, `is name(…)`. It is the circumfix glued to the
+// trait's name, read as the term it is, as Rakudo's `<longname><circumfix>?`
+// reads it: `<x>` is the word, `<x y>` the two, `<1>` the allomorph, `("p", 2)`
+// the list, `()` the empty one, `["q", 1]` an Array, `{ 1 }` a Block and
+// `{ a => 1 }` a Hash. Null with *given false when the trait is bare.
+//
+// A parameter, a routine, a variable, an attribute, a class, a role, a module,
+// a subset and an enum each read it here. They used to read it themselves:
+// one took `(…)` only, one `(…)` and `<…>` (as plain strings), one `{…}` but
+// not `[…]`, and where none read it the trait arrived as True.
+// …and whether the token after a trait's name opens one
+bool Parser::traitArgAhead(const Token& t) {
+    if (t.spaceBefore) return false;
+    return t.kind == Tok::LParen || t.kind == Tok::LBrace || t.kind == Tok::LBracket || t.kind == Tok::QwList ||
+           (t.kind == Tok::Op && !t.text.empty() && (t.text[0] == '<' || t.text == "\xC2\xAB"));
+}
+ExprPtr Parser::parseTraitArg(bool* given) {
+    if (given) *given = false;
+    if (cur().spaceBefore) return nullptr;
+    // `<=s>`, `<==>`, `<=>`: the lexer fused the opening angle with what follows it
+    if (isKind(Tok::Op) && cur().text.size() > 1 && cur().text[0] == '<' && cur().text[1] != '<') {
         Token rest = cur(); rest.text = rest.text.substr(1); rest.text2.clear(); rest.spaceBefore = false;
         toks_[pos_].text = "<"; toks_[pos_].text2.clear();
         toks_.insert(toks_.begin() + pos_ + 1, rest);
     }
-    if (!cur().spaceBefore && (isKind(Tok::LBrace) || isKind(Tok::LBracket) || isKind(Tok::QwList) ||
-                               (isKind(Tok::Op) && cur().text == "<"))) {
-        p.userTraits.emplace_back(name, parsePrimary());
-        return;
-    }
-    if (isKind(Tok::LParen) && !cur().spaceBefore) {
+    if (!(isKind(Tok::LParen) || isKind(Tok::LBrace) || isKind(Tok::LBracket) || isKind(Tok::QwList) ||
+          (isKind(Tok::Op) && (cur().text == "<" || cur().text == "<<" || cur().text == "\xC2\xAB"))))
+        return nullptr;
+    if (given) *given = true;
+    // `(…)` is the expression inside it (the node a deparse prints back as
+    // written), and `()` the empty list
+    if (isKind(Tok::LParen)) {
         advance();
-        ExprPtr arg = isKind(Tok::RParen) ? nullptr : parseExpression();
+        ExprPtr arg;
+        if (isKind(Tok::RParen)) { auto none = std::make_unique<ListExpr>(); none->parenned = true; arg = std::move(none); }
+        else arg = parseExpression();
+        if (arg && arg->kind == NK::Pair) static_cast<PairExpr*>(arg.get())->parenned = true;   // (`(:k)` is the Pair, a value)
         while (!isKind(Tok::RParen) && !isKind(Tok::End)) advance();
         if (isKind(Tok::RParen)) advance();
-        p.userTraits.emplace_back(name, std::move(arg));
-        return;
+        return arg;
     }
-    p.userTraits.emplace_back(name, nullptr); // bare `is getopt`
+    return parsePrimary();
+}
+
+// `is NAME` / `is NAME(EXPR)` on a parameter, where NAME is none of the built-in
+// flags (rw/copy/raw/required): a USER trait. Its argument is where the payload
+// lives — `:$foo is option("=s%")` is how Getopt::Long declares an option's
+// spec, and the interpreter hands both to a `trait_mod:<is>(Parameter,
+// :option(…))` when the routine is declared.
+void Parser::recordParamTrait(Param& p, const std::string& name) {
+    p.userTraits.emplace_back(name, parseTraitArg());
 }
 
 // Is the `{` at the current token a HASH COMPOSER or a BLOCK? One rule for the
@@ -11564,6 +11577,10 @@ std::vector<Param> Parser::parseSignature(Tok closeTok) {
             while (isIdent("where") || isIdent("is") || isIdent("of")) {
                 std::string trait = advance().text;
                 if (trait == "where") p.whereExpr = parseExpr(BP_ASSIGN + 1); // stop before the `= default`
+                else if (trait == "is" && isKind(Tok::Ident)) {   // a trait on it, as on any parameter
+                    const std::string tn = advance().text;
+                    if (tn != "raw" && tn != "rw" && tn != "copy" && tn != "readonly") recordParamTrait(p, tn);
+                }
                 else if (!isKind(Tok::Comma) && !isKind(Tok::RParen) && !isKind(Tok::End)) advance();
             }
             p.slurpy = true; p.sigil = '\\';
@@ -13133,21 +13150,10 @@ StmtPtr Parser::parseSub(bool isMulti, bool isProto, bool asMethod) {
         if (isIdent("is") && peek().kind == Tok::Ident && peek().text == "DEPRECATED") {
             advance(); advance();
             s->deprecated = true;
-            if (isKind(Tok::LParen) && !cur().spaceBefore) {
-                advance();
-                if (!isKind(Tok::RParen)) s->deprecatedWith = parseExpression();
-                expectKind(Tok::RParen, ")");
-            }
-            // …and the angle spelling, `is DEPRECATED<b>` (precompilation.t)
-            else if (!cur().spaceBefore && (isKind(Tok::QwList) || (isKind(Tok::Op) && cur().text == "<"))) {
-                std::string with;
-                if (isKind(Tok::QwList)) with = advance().text;
-                else {
-                    advance();
-                    for (auto& w : readAngleWords(">")) with += (with.empty() ? "" : " ") + w;
-                }
-                s->deprecatedWith = std::make_unique<StrLit>(with);
-            }
+            s->deprecatedWith = parseTraitArg();   // `is DEPRECATED("use X")`, `is DEPRECATED<b>` (precompilation.t)
+            if (s->deprecatedWith && s->deprecatedWith->kind == NK::ListExpr &&
+                static_cast<ListExpr*>(s->deprecatedWith.get())->items.empty())
+                s->deprecatedWith.reset();   // (`is DEPRECATED()` names nothing)
             continue;
         }
         // `multi f(…) is default` — kept so dispatch can break a tie with it
@@ -13178,23 +13184,7 @@ StmtPtr Parser::parseSub(bool isMulti, bool isProto, bool asMethod) {
                 if (st.name == "cached" && !experimentalCached_)   // (as in Rakudo: an experiment needs asking for)
                     throw ParseError("Use of the 'is cached' trait is experimental; please 'use experimental :cached;'",
                                      cur().line, "X::Experimental", {{"feature", "the 'is cached' trait"}, {"use", "cached"}});
-                if (isKind(Tok::LParen)) {
-                    advance();
-                    st.arg = parseExpression();
-                    expectKind(Tok::RParen, ")");
-                }
-                else if (isOp("<") && !cur().spaceBefore) {
-                    // `is also<mag>` — the angle word list is the trait's argument
-                    // (one word → Str, several → a List, as trait_mod:<is> receives)
-                    advance();
-                    std::vector<std::string> ws = readAngleWords(">");
-                    if (ws.size() == 1) st.arg = std::make_unique<StrLit>(ws[0]);
-                    else {
-                        auto lst = std::make_unique<ListExpr>();
-                        for (auto& w : ws) lst->items.push_back(std::make_unique<StrLit>(w));
-                        st.arg = std::move(lst);
-                    }
-                }
+                st.arg = parseTraitArg();   // (`is also<mag>`, `is role('admin')`)
                 s->traits.push_back(std::move(st));
                 continue;
             }
@@ -13418,11 +13408,7 @@ StmtPtr Parser::parseSubset() {
             SubTraitSpec st;   // any other trait is a user trait_mod:<is>'s (Red's `is sub-model`)
             if (isKind(Tok::Ident)) st.name = advance().text;
             if (exp) sd->exportTags = readExportTags();
-            else if (isKind(Tok::LParen) && !cur().spaceBefore) {
-                advance();
-                if (!isKind(Tok::RParen)) st.arg = parseExpression();
-                expectKind(Tok::RParen, ")");
-            }
+            else st.arg = parseTraitArg();
             if (!exp && !st.name.empty()) sd->traits.push_back(std::move(st));
             continue;
         }
@@ -13448,18 +13434,17 @@ StmtPtr Parser::parseEnum() {
     // `<…>` after it stays the value list (rakudo#3376); consumed, as the one after them is)
     while (isIdent("is") || isIdent("does")) {
         if (isIdent("does") && peek().kind == Tok::Ident) { advance(); advance(); continue; }
+        const bool wasIs = isIdent("is");
         advance();
         if (isKind(Tok::Ident) || isKind(Tok::Var)) {
             const bool exp = cur().text == "export";
             if (exp) ed->isExport = true;
-            advance();
-            // trait argument: `is export(:sort-list)` (Text::Utils)
+            SubTraitSpec st; st.name = advance().text;
+            // trait argument: `is export(:sort-list)` (Text::Utils), or a user
+            // trait's own, glued to its name (parseTraitArg): `is tag<x> <a b>`
             if (exp) ed->exportTags = readExportTags();
-            else if (isKind(Tok::LParen) && !cur().spaceBefore) {
-                int d = 0;
-                do { if (isKind(Tok::LParen)) d++; else if (isKind(Tok::RParen)) d--; advance(); }
-                while (d > 0 && !isKind(Tok::End));
-            }
+            else st.arg = parseTraitArg();
+            if (wasIs && !exp) ed->traits.push_back(std::move(st));
         }
     }
     if (!isKind(Tok::Semicolon) && !isKind(Tok::End) && !isKind(Tok::RBrace))
@@ -13474,6 +13459,7 @@ StmtPtr Parser::parseEnum() {
     // role into the enum's values in Rakudo; the members are what matters here,
     // and the role is consumed rather than composed (noted as a gap).
     while (isIdent("is") || isIdent("does")) {
+        const bool wasIs = isIdent("is");
         advance();
         if (isIdent("role") && peek().kind == Tok::LBrace) {   // `does role { … }`
             advance();                                        // role
@@ -13485,13 +13471,10 @@ StmtPtr Parser::parseEnum() {
         if (isKind(Tok::Ident) || isKind(Tok::Var)) {
             const bool exp = cur().text == "export";
             if (exp) ed->isExport = true;
-            advance();
+            SubTraitSpec st; st.name = advance().text;
             if (exp) ed->exportTags = readExportTags();
-            else if (isKind(Tok::LParen) && !cur().spaceBefore) {
-                int d = 0;
-                do { if (isKind(Tok::LParen)) d++; else if (isKind(Tok::RParen)) d--; advance(); }
-                while (d > 0 && !isKind(Tok::End));
-            }
+            else st.arg = parseTraitArg();
+            if (wasIs && !exp) ed->traits.push_back(std::move(st));
         }
     }
     if (!ed->name.empty()) declTypeNames_.insert(ed->name);
@@ -13808,6 +13791,12 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
             if (isKind(Tok::Ident) || isKind(Tok::Var)) {
                 // `module M is NoSuchType {}` names a parent the interpreter
                 // then refuses (X::Inheritance::UnknownParent / ::Unsupported)
+                // …and one with an argument is a trait (parseTraitArg), as a class's
+                if (isIs && isKind(Tok::Ident) && cur().text != "export" && traitArgAhead(peek())) {
+                    const std::string utn = advance().text;
+                    cd->userTraits.emplace_back(utn, parseTraitArg());
+                    continue;
+                }
                 if (isIs && isKind(Tok::Ident) && cd->parent.empty() &&
                     cur().text != "export" && cur().text != "rw" && cur().text != "DEPRECATED")
                     cd->parent = cur().text;
@@ -13949,13 +13938,9 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
         // before it complains (see the ClassDecl executor), which is where a
         // bare `is temp` lands.
         if (!isDoes && isKind(Tok::Ident) && !cur().text.empty() &&
-            ascii::islower((unsigned char)cur().text[0]) &&
-            !peek().spaceBefore &&
-            (peek().kind == Tok::LParen || peek().kind == Tok::LBrace ||
-             peek().kind == Tok::QwList ||
-             (peek().kind == Tok::Op && peek().text == "<"))) {
+            ascii::islower((unsigned char)cur().text[0]) && traitArgAhead(peek())) {
             std::string utn = advance().text;
-            cd->userTraits.emplace_back(utn, parsePrimary());
+            cd->userTraits.emplace_back(utn, parseTraitArg());
             continue;
         }
         if (isKind(Tok::Ident) || isKind(Tok::Var)) {
@@ -14520,11 +14505,7 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
                             // `trait_mod:<is>(Attribute, Doc, $arg)` — no container
                             // type takes one
                             if (isKind(Tok::LParen) && !cur().spaceBefore && full != "DEPRECATED") {
-                                advance();
-                                ExprPtr arg = isKind(Tok::RParen) ? nullptr : parseExpression();
-                                while (!isKind(Tok::RParen) && !isKind(Tok::End)) advance();
-                                if (isKind(Tok::RParen)) advance();
-                                a.userTraits.emplace_back(full, std::move(arg));
+                                a.userTraits.emplace_back(full, parseTraitArg());
                                 continue;
                             }
                             a.containerIs = full;
@@ -14549,12 +14530,7 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
                         // brace was left in the stream and the trait arrived as
                         // a bare True, matching no candidate and silently doing
                         // nothing: every Red model came out with no columns.
-                        if (!known && !cur().spaceBefore &&
-                            (isKind(Tok::LBrace) || isKind(Tok::QwList) ||
-                             (isKind(Tok::Op) && cur().text == "<"))) {
-                            a.userTraits.emplace_back(utn, parsePrimary());
-                            continue;
-                        }
+                        if (!known) { a.userTraits.emplace_back(utn, parseTraitArg()); continue; }
                         if (isKind(Tok::LParen) && !cur().spaceBefore) {
                             advance();
                             ExprPtr arg = isKind(Tok::RParen) ? nullptr : parseExpression();
@@ -14566,11 +14542,8 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
                             // `has $.a is default(42)` read as (Any). An explicit
                             // initialiser still wins — `is default(42) = 768` is
                             // 768 — but `.VAR.default` answers 42 either way.
-                            if (known && utn == "default" && arg)
-                                a.defaultTrait = std::move(arg);
-                            else if (!known) a.userTraits.emplace_back(utn, std::move(arg));
+                            if (utn == "default" && arg) a.defaultTrait = std::move(arg);
                         }
-                        else if (!known) a.userTraits.emplace_back(utn, nullptr);
                         continue;
                     }
                     // `has $.x does Foo` — the role is mixed into the attribute's
