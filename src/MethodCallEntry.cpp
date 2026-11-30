@@ -185,6 +185,7 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
                 if (opEq(m, "Num")) return Value::number(inv.n);
                 if (opEq(m, "defined")) return Value::boolean(true);
                 if (opEq(m, "WHICH")) return which();
+                if (opEq(m, "abs")) return Value::number(std::fabs(inv.n));
                 break;
             case VT::Int:
                 if (inv.big()) break;
@@ -193,11 +194,21 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
                 if (opEq(m, "Num")) return Value::number((double)inv.i);
                 if (opEq(m, "defined")) return Value::boolean(true);
                 if (opEq(m, "WHICH")) return which();
+                // (-2**63's abs is a big Int: the chain's)
+                if (opEq(m, "abs") && inv.i != std::numeric_limits<long long>::min())
+                    return Value::integer(inv.i < 0 ? -inv.i : inv.i);
+                // (its digits and a sign: one grapheme each, as graphemeCount of its Str says)
+                if (opEq(m, "chars")) return Value::integer((long long)std::to_string(inv.i).size());
                 break;
             case VT::Str:
                 if (opEq(m, "Str")) return inv;
                 if (opEq(m, "defined")) return Value::boolean(true);
                 if (opEq(m, "WHICH")) return which();
+                // the counts and case maps of MethodCallPart3's string arms
+                if (opEq(m, "chars")) return Value::integer(cowGraphemeCount(inv.s));
+                if (opEq(m, "uc")) return Value::str(mapCase(inv.toStr(), 1, 0));
+                if (opEq(m, "lc")) return Value::str(mapCase(inv.toStr(), 0, 0));
+                if (opEq(m, "tc")) return Value::str(mapCase(inv.toStr(), 0, 1));
                 break;
             case VT::Bool:
                 if (opEq(m, "WHICH")) return which();

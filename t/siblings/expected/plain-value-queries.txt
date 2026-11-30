@@ -1,0 +1,65 @@
+=== chars-graphemes
+| 8 0 1 1 1 5
+[exit 0]
+=== chars-int
+| 2 3 1 22 20
+[exit 0]
+=== chars-num-rat
+| 3 3 8
+[exit 0]
+=== chars-allomorph
+| 2 2 3 5
+[exit 0]
+=== chars-native
+| 4 3
+[exit 0]
+=== chars-enum
+| 3 4 5
+[exit 0]
+=== chars-sub-form
+| True 5
+[exit 0]
+=== chars-arity
+| Too many positionals passed; expected 1 argument but got 2
+[exit 0]
+=== case-maps
+| STRASSE i̇stanbul ǅemal école  42
+[exit 0]
+=== case-maps-allomorph
+| ABC 42 X
+[exit 0]
+=== abs-int
+| 5 5 0 9223372036854775808 Int 1180591620717411303424
+[exit 0]
+=== abs-num
+| 2.5 0 NaN Inf Num
+[exit 0]
+=== abs-rat-native
+| 0.5 7 1.5 3 Int
+[exit 0]
+=== mixin-overrides
+| 42 UP
+[exit 0]
+=== mixin-int
+| 99
+[exit 0]
+=== augment-str
+[exit 1 X::Method::Duplicate]
+=== augment-int
+[exit 1 X::Method::Duplicate]
+=== subclass-str
+| 1000
+[exit 0]
+=== type-object
+| 0
+| X::Parameter::InvalidConcreteness
+[exit 0]
+=== in-loop
+| 502500
+[exit 0]
+=== in-method
+| 3LAB
+[exit 0]
+=== chained
+| 6 2 x
+[exit 0]

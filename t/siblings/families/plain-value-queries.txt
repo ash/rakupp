@@ -1,0 +1,48 @@
+# src/MethodCallEntry.cpp: `.chars`, `.uc`, `.lc`, `.tc` and `.abs` of a plain core value answer before the general method chain.
+# The class: a zero-argument built-in query on a plain Str, Int or Num answers what the chain's own arm answers, and anything tagged, extended or user-defined still takes the chain.
+# From mutsu's benchmarks/bench-class.raku (2026-11-30): `$s.chars` cost ~140 ns through methodCallInner and Part1b..Part3.
+=== chars-graphemes
+say "Labrador".chars, " ", "".chars, " ", "e\x[301]".chars, " ", "\r\n".chars, " ", "👨‍👩‍👧".chars, " ", "naïve".chars;
+=== chars-int
+say 42.chars, " ", (-42).chars, " ", 0.chars, " ", (2**70).chars, " ", (-2**63).chars;
+=== chars-num-rat
+say 1.5e0.chars, " ", 0.5.chars, " ", (1/3).chars;
+=== chars-allomorph
+say <42>.chars, " ", <  42  >.chars, " ", <1.5>.chars, " ", IntStr.new(7, "seven").chars;
+=== chars-native
+my int $i = -123; my str $s = "abc"; say $i.chars, " ", $s.chars;
+=== chars-enum
+enum Color <Red Green>; say Red.chars, " ", True.chars, " ", Bool::False.chars;
+=== chars-sub-form
+my $s = "héllo"; say chars($s) == $s.chars, " ", $s.chars;
+=== chars-arity
+say (try "abc".chars(1)) // $!.message;
+=== case-maps
+say "straße".uc, " ", "İSTANBUL".lc, " ", "ǆemal".tc, " ", "ÉCOLE".lc, " ", "".uc, " ", 42.uc;
+=== case-maps-allomorph
+say <abc>.uc, " ", <42>.lc, " ", <x>.tc;
+=== abs-int
+say (-5).abs, " ", 5.abs, " ", 0.abs, " ", (-2**63).abs, " ", (-2**63).abs.^name, " ", (-2**70).abs;
+=== abs-num
+say (-2.5e0).abs, " ", (-0e0).abs, " ", NaN.abs, " ", (-Inf).abs, " ", (-0e0).abs.^name;
+=== abs-rat-native
+my int $n = -7; my num $f = -1.5e0; say (-1/2).abs, " ", $n.abs, " ", $f.abs, " ", <-3>.abs, " ", <-3>.abs.^name;
+=== mixin-overrides
+my $s = "abc" but role { method chars { 42 }; method uc { "UP" } }; say $s.chars, " ", $s.uc;
+=== mixin-int
+my $n = -5 but role { method abs { 99 } }; say $n.abs;
+=== augment-str
+use MONKEY-TYPING; augment class Str { method chars { 7 } }; say "abc".chars;
+=== augment-int
+use MONKEY-TYPING; augment class Int { method abs { -1 } }; say (-3).abs;
+=== subclass-str
+class MyStr is Str { method chars { 1000 } }; say MyStr.new(value => "xy").chars;
+=== type-object
+say (try Str.chars) // $!.^name;
+say (try Int.abs) // $!.^name;
+=== in-loop
+my $c = 0; for ^1000 { $c += "abc".chars + (-$_).abs }; say $c;
+=== in-method
+class D { has $.b; method x { $.b.chars ~ $.b.uc } }; say D.new(b => "lab").x;
+=== chained
+say "  Ab  ".uc.chars, " ", (-42).abs.chars, " ", "x".uc.lc;

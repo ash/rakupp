@@ -565,3 +565,5 @@ return-parent-type/ret-real
 return-parent-type/ret-seq
 return-parent-type/ret-stringy
 return-parent-type/typed-array
+plain-value-queries/augment-int
+plain-value-queries/augment-str
