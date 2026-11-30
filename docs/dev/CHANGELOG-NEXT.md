@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7.*
 
 ---
 
@@ -104,6 +104,19 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A trait's argument reaches the trait, whatever is declared** (74a142c7):
+  `my $a is tag<x>` handed a user's `trait_mod:<is>` True; it hands it
+  `"x"`. Every declarator reads the argument the same way now, `<…>`,
+  `<<…>>`, `[…]`, `{…}` or `(…)`: a parameter, a routine, a variable, an
+  attribute, a class, a module, a subset and an enum. On a routine
+  `is tag<1>` is the allomorph and `is tag<=s>` the word, where they were
+  `"1"` and True. The traits of a method's parameters, of a capture
+  parameter, of a module, a package and an enum run; they did not, and
+  `module M is tag<x> { }` died as an unknown parent.
+  t/regression/trait-argument-on-every-declarator.raku.
+- **A subset's type object dispatches as the type it refines** (74a142c7):
+  with `multi f(Routine $)` beside `multi f(Mu:U $)`, `f(S)` for a
+  `subset S of Int` took the first and died binding.
 - **A type applied to arguments is one rule for every type** (ada0ee08):
   `Str(1, 2)` was `"1"` and is `"1 2"`: several arguments are coerced as the
   List of them, so `Int(1, 2)` is 2, `Hash(1, 2)` is `{1 => 2}` and
