@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08.*
 
 ---
 
@@ -104,6 +104,25 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A type applied to arguments is one rule for every type** (ada0ee08):
+  `Str(1, 2)` was `"1"` and is `"1 2"`: several arguments are coerced as the
+  List of them, so `Int(1, 2)` is 2, `Hash(1, 2)` is `{1 => 2}` and
+  `Version(1, 2)` is `v1.2`. A named argument is refused (`Int(5, :x)` was
+  5, `Hash(a => 1)` built a hash; write `Hash((a => 1))`), a class's
+  `new($a, $b)` is no longer called by `P(1, 2)`, and a type held in a
+  variable answers as its name does (`my $t = Hash; $t(1, 2)` died). The
+  coercion itself is the value's method of the type's name, then the type's
+  COERCE, then its constructor, for `T(x)`, a `T()` parameter or variable, a
+  `--> T()` routine and `T().^coerce` alike. `Int("abc")` fails as
+  `"abc".Int` does, where it was 0.
+  t/regression/type-call-is-one-rule.raku.
+- **Built-in constructors refuse a positional they do not take** (ada0ee08):
+  `Channel.new(5)`, `Promise.new(5)` and `X::AdHoc.new(5)` built an object,
+  `Pair.new(5)` was `5 => Any`, `Date.new(5)` the first of January of the
+  year 5, and `Blob.new("a")` was `Blob:0x<00>`. Each is the error Rakudo
+  gives. `Hash[Int].new(%h)` checks the values of the hash it is given.
+- **`"42".Int` is two and a half times faster** (ada0ee08): a string of
+  digits is read by hand, where a `std::regex` matched it first.
 - **A reader of a handle leaves the rest on the handle** (4bbe5af5):
   `$fh.lines.head(2)` read the handle to its end, so `$fh.get` after it was
   Nil; it reads two lines now. The same for `.first`, an iterator, `.skip`,
