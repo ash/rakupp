@@ -1,0 +1,43 @@
+# src/IntKernel.cpp: a method of statements whose value is a Str (`if … { return "a" } else { return "b" }`, a Str local built up and returned) compiles in place in a loop kernel.
+# The class: a method body of statements compiled in place answers a Str the way it answers an Int, a Num or a Bool, from whichever end the body reaches.
+# Follows 729dac45 (Str-valued expression methods); mutsu's benchmarks have both shapes.
+=== if-else-return
+class A { has $.n; method size() { if $!n > 2 { return "big" } else { return "small" } } }
+my $a = A.new(n => 3); my $b = A.new(n => 1); my $c = 0; for 1..1000 { $c += $a.size().chars + $b.size().chars }; say $c, " ", $a.size, " ", $b.size;
+=== elsif-value
+class A { has $.n; method lab() { if $!n > 5 { "many" } elsif $!n > 2 { "some" } else { "few" } } }
+my $c = 0; for 1..1000 -> $i { my $o = A.new(n => $i % 8); $c += $o.lab().chars }; say $c;
+=== early-return
+class A { has $.n; method d() { return "zero" if $!n == 0; my $s = "n=" ~ $!n; return $s } }
+my $c = 0; for 0..999 -> $i { my $o = A.new(n => $i % 3); $c += $o.d().chars }; say $c;
+=== str-local
+class A { has $.n; has $.s; method tag() { my $t = $!s ~ "-"; $t ~= $!n; $t ~= "!"; return $t } }
+my $a = A.new(n => 42, s => "id"); my $c = 0; for 1..1000 { $c += $a.tag().chars }; say $c, " ", $a.tag;
+=== mutates-then-str
+class A { has $.n; method bump() { $!n++; return "n" ~ $!n } }
+my $a = A.new(n => 0); my $c = 0; for 1..10 { $c += $a.bump().chars }; say $c, " ", $a.n, " ", $a.bump;
+=== made-in-loop
+class P { has $.x; has $.y; method quad() { if $!x >= 0 { if $!y >= 0 { return "I" } else { return "IV" } } else { if $!y >= 0 { return "II" } else { return "III" } } } }
+my %seen; my $c = 0; for -500..499 -> $i { my $p = P.new(x => $i, y => 250 - $i); $c += $p.quad().chars }; say $c;
+=== two-types
+class A { has $.n; method v() { if $!n > 2 { return "big" } else { return 7 } } }
+my $c = 0; for 1..10 -> $i { my $o = A.new(n => $i % 5); $c += $o.v().Str.chars }; say $c;
+=== bail-inside
+class A { has $.n; method big() { my $x = $!n * 4611686018427387904; return "v" ~ $x } }
+my $c = 0; for 1..3 -> $i { my $o = A.new(n => $i); $c += $o.big().chars }; say $c, " ", A.new(n => 3).big;
+=== nfc-in-statements
+class A { has $.b; has $.m; method j() { my $t = $!b; $t ~= $!m; return $t } }
+my $a = A.new(b => "e", m => "\x[301]"); my $c = 0; for 1..100 { $c += $a.j().chars }; say $c, " ", $a.j.NFD.elems;
+=== empty-and-unicode
+class A { has $.n; method w() { if $!n { return "ŝœ" } else { return "" } } }
+my $c = 0; for ^1000 -> $i { my $o = A.new(n => $i % 2); $c += $o.w().chars }; say $c;
+=== calls-statement-method
+class A { has $.n; method size() { if $!n > 2 { return "big" } else { return "small" } }; method say-it() { return "it is " ~ self.size() } }
+my $a = A.new(n => 5); my $c = 0; for 1..1000 { $c += $a.say-it().chars }; say $c, " ", $a.say-it;
+=== str-compare-result
+class A { has $.n; method size() { if $!n > 2 { return "big" } else { return "small" } } }
+my $c = 0; for 1..1000 -> $i { my $o = A.new(n => $i % 5); $c++ if $o.size() eq "big" }; say $c;
+=== user-infix
+class A { has $.s; method d() { my $t = $!s; $t ~= "b"; return $t } }
+multi infix:<~>(Str $a, Str $b where "b") { "custom" }
+my $a = A.new(s => "a"); my $c = 0; for 1..10 { $c += $a.d().chars }; say $c, " ", $a.d;

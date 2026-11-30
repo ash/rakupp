@@ -1,0 +1,39 @@
+=== if-else-return
+| 8000 big small
+[exit 0]
+=== elsif-value
+| 3625
+[exit 0]
+=== early-return
+| 3334
+[exit 0]
+=== str-local
+| 6000 id-42!
+[exit 0]
+=== mutates-then-str
+| 21 10 n11
+[exit 0]
+=== made-in-loop
+| 1749
+[exit 0]
+=== two-types
+| 18
+[exit 0]
+=== bail-inside
+| 61 v13835058055282163712
+[exit 0]
+=== nfc-in-statements
+| 100 2
+[exit 0]
+=== empty-and-unicode
+| 1000
+[exit 0]
+=== calls-statement-method
+| 9000 it is big
+[exit 0]
+=== str-compare-result
+| 400
+[exit 0]
+=== user-infix
+| 60 custom
+[exit 0]

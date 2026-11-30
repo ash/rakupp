@@ -108,6 +108,8 @@ enum class KOp : uint8_t {
     CLoop,    // loop (; a; b) { c }: a C-style loop whose init has already run
     SInt,     // an Int's text (into a string temporary)
     SCond,    // a ?? b !! c over strings
+    SInl,     // a method of statements compiled in place whose value is a Str: Inl's, from string slot `slot`
+    SSeq,     // Seq's, ending in a Str: kids[0..nargs-2] run, kids[nargs-1] answers
     Chars,    // a.chars
     // strings: SVar, SLit and SCat yield a string (sfn), the rest an integer
     SVar, SLit, SCat, SSet, SApp,
@@ -1289,10 +1291,12 @@ KNode* Compiler::inlRet(IKernel& k, Expr* e, bool ret) {
         KT t;
         KNode* v = expr(k, nullptr, e, false, t);
         if (!v) return nullptr;
-        if (t != KT::Int && t != KT::Num && t != KT::Bool) return refuse("a method of statements whose value is not an Int, a Num or a Bool");
-        if (!r.have) { r.t = t; r.slot = L->nint++; r.have = true; }
+        if (t != KT::Int && t != KT::Num && t != KT::Bool && t != KT::Str)
+            return refuse("a method of statements whose value is not an Int, a Num, a Str or a Bool");
+        // (a Str end into a string slot, read back by SInl)
+        if (!r.have) { r.t = t; r.slot = t == KT::Str ? L->nstr++ : L->nint++; r.have = true; }
         else if (r.t != t) return refuse("a method compiled in place that answers values of two types");
-        KNode* n = k.node(KOp::Set); n->slot = r.slot; n->a = v;
+        KNode* n = k.node(t == KT::Str ? KOp::SSet : KOp::Set); n->slot = r.slot; n->a = v;
         seq.push_back(n);
     }
     if (ret) {
@@ -1487,7 +1491,7 @@ KNode* Compiler::objCall(IKernel& k, const Callable* c, const VObj& self, KNode*
             KNode* bn = known && (r.cls != nullptr) == (objOut != nullptr) ? inlTail(k, *mc->ci().body) : nullptr;
             L->inModifier = sm; L->loops = sl; L->givens = sg;
             if (bn && r.have) {
-                val = k.node(KOp::Inl); val->a = bn; val->slot = objOut ? -1 : r.slot;
+                val = k.node(!objOut && r.t == KT::Str ? KOp::SInl : KOp::Inl); val->a = bn; val->slot = objOut ? -1 : r.slot;
                 if (objOut) *objOut = r.obj;
                 else t = r.t;
             }
@@ -1505,11 +1509,10 @@ KNode* Compiler::objCall(IKernel& k, const Callable* c, const VObj& self, KNode*
     if (objOut) t = KT::Void;
     if (seq.empty()) return val;
     // (a Seq answers its last statement's int64, and an exact number's
-    // denominator stays where that statement left it; a Str has no such road)
-    if (t == KT::Str) return refuse("a Str from a method of an object the loop makes");
+    // denominator stays where that statement left it; a Str's road is SSeq)
     if (seq.size() >= 255) return refuse("a method call with too many parts");
     seq.push_back(val);
-    KNode* n = k.node(KOp::Seq);
+    KNode* n = k.node(t == KT::Str ? KOp::SSeq : KOp::Seq);
     n->kids = k.list(seq.size()); n->nargs = (uint8_t)seq.size();
     for (size_t i = 0; i < seq.size(); i++) n->kids[i] = seq[i];
     return n;
@@ -3302,6 +3305,20 @@ const std::string& sintFn(const KNode* n, int64_t* fr, KRun& R) {
 const std::string& scondFn(const KNode* n, int64_t* fr, KRun& R) {
     return krun(n->a, fr, R) != 0 ? srun(n->b, fr, R) : srun(n->c, fr, R);
 }
+const std::string& sinlFn(const KNode* n, int64_t* fr, KRun& R) {
+    krun(n->a, fr, R);
+    R.ret = false;
+    return R.sfr[n->slot];
+}
+// (stopped part-way, by a bail: what it answers is never read)
+const std::string& sseqFn(const KNode* n, int64_t* fr, KRun& R) {
+    static const std::string none;
+    for (int i = 0; i + 1 < n->nargs; i++) {
+        krun(n->kids[i], fr, R);
+        if (stopped(R)) return none;
+    }
+    return srun(n->kids[n->nargs - 1], fr, R);
+}
 inline int64_t textInfo(const std::string& s) {
     return byteIsGraphemeIndex(s) ? ((int64_t)s.size() << 1 | 1) : ((int64_t)graphemeCount(s) << 1);
 }
@@ -3978,6 +3995,8 @@ void link(KNode* n) {
         case KOp::CLoop: n->fn = cloopFn; break;
         case KOp::SInt: n->sfn = sintFn; break;
         case KOp::SCond: n->sfn = scondFn; break;
+        case KOp::SInl: n->sfn = sinlFn; break;
+        case KOp::SSeq: n->sfn = sseqFn; break;
         case KOp::Chars: n->fn = n->a->op == KOp::SVar ? charsVarFn : charsFn; break;
         case KOp::SVar: n->sfn = svarFn; break;
         case KOp::SLit: n->sfn = slitFn; break;
