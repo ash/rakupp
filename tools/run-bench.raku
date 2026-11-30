@@ -148,6 +148,12 @@ my @benches =
     %( :name<intcat>,   :file("intcat.raku"),   :perl("intcat.pl"),
        :note('2M Int appends into two strings, one with a separator') ),
     %( :name<rats>,     :file("rats.raku"),     :note('200k short-lived Rats summed and read') ),
+    # pi (2026-11-30): the other end of the Rat type from the row above. A
+    # thousand digits of π by Machin's formula, on fractions that outgrow 64
+    # bits at the third term and are kept exact by `$*RAT-OVERFLOW = FatRat`:
+    # the first row that times FatRat arithmetic, and the gcd behind it, on
+    # operands of a thousand digits.
+    %( :name<pi>,       :file("pi.raku"),       :note('1000 digits of π in exact fractions (FatRat, Machin)') ),
     # multiwhere (2026-09-15): a `where`-constrained multi candidate, 400k calls.
     # Nothing else here dispatches on a constrained signature, which is where
     # UInt and most of the ecosystem's validated types are actually checked.

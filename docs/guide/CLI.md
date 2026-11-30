@@ -682,6 +682,19 @@ PROCESS::<$RAT-OVERFLOW> = FatRat;  # for the rest of the program, every thread
 A program that sets the variable itself is obeyed where it does, under any
 `--rat` value.
 
+[tools/bench/pi.raku](../../tools/bench/pi.raku) is a whole program of this
+kind: Machin's formula on plain fractions, with the variable set on its first
+line. It prints as many digits of π as it is asked for, and a thousand take
+0.14 s:
+
+```
+$ rakupp tools/bench/pi.raku 200
+FatRat 3.141592653589793238462643383279...852110555964462294895493038196 (200 digits)
+```
+
+Without that first line the same program gives 16 correct digits, because the
+series leaves Rat at its third term. `--rat=fat` gives all of them again.
+
 Three things to know before using it on a long computation:
 
 - **Exact numbers grow.** Each multiplication adds the digits of its
