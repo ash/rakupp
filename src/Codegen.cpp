@@ -776,7 +776,7 @@ struct Codegen {
         // %(...) hash composer; a Match is its named captures (`%<x>`), as the
         // interpreter's ctx% arm has it — a hash built from it died "Odd number"
         if (u->op == "ctx%")
-            return "([&]()->Value{ Value _v = " + x + "; return _v.t == VT::Match ? RT.methodCall(_v, \"hash\", ValueList{}) : rtCoerceHash(_v); }())";
+            return "RT.hashContext(RT.deproxy(" + x + "))";   // (the interpreter's routine)
         if (u->op == "ctx%{}") return "rtObjHash(" + x + ")";  // :{ ... } object hash
         if (u->op == "decont") // `$x<>` — the value, out of its item container
             return "([&]()->Value{ Value _v = " + x +
@@ -784,7 +784,7 @@ struct Codegen {
         if (u->op == "ctx$") // $(...) — an array or a hash becomes one non-flattening item
             return "itemizedScalar(" + x + ")";
         if (u->op == "ctx@") // @(...) — one-level list context, of an item too (`@($x)`); a Match's positionals (`@<x>`)
-            return "([&]()->Value{ Value _v = " + x + "; return _v.t == VT::Match ? RT.methodCall(_v, \"list\", ValueList{}) : rtArrayVal(unitemized(_v)); }())";
+            return "RT.listContext(RT.deproxy(" + x + "))";   // (the interpreter's routine: an undefined item is `(Any,)`)
         if (u->op == "|") return "rtSlipShallow(" + x + ")"; // |x in value position: one-level marker
         unsupported("prefix operator '" + u->op + "'");
     }
@@ -3672,55 +3672,38 @@ struct Codegen {
                 return "([&]()->Value{ Value _l = " + built + "; _l.isList = true; return _l; }())";
             }
             case NK::HashLit:  return "rtHashLit({" + argList(static_cast<HashLit*>(e)->items) + "})";
-            case NK::ArrayLit: { // mirror the interpreter's per-item splice rules
+            case NK::ArrayLit: {
+                // THE INTERPRETER'S RULE, item by item (Interpreter::composeArrayItem):
+                // each item's value, and what the rule asks of the way it is written.
+                // This case used to mirror that rule from the item's syntax, and
+                // had fallen behind it: `[f()]`, `[do @g]` and `[%h.clone]` were one
+                // element where interpreted they are the elements, `[Nil]` kept Nil.
                 auto* l = static_cast<ArrayLit*>(e);
-                // one plain item: the whole array comes from rtOneArgArray, which
-                // is where an endless Range becomes a lazy Array (`[1..*]`)
-                if (l->items.size() == 1 && !l->fromCommaList && !l->isList) {
-                    Expr* it = l->items[0].get();
-                    const bool spreadOp = it->kind == NK::Unary && (static_cast<Unary*>(it)->op == "ctx@" ||
-                        static_cast<Unary*>(it)->op == "ctx%" || static_cast<Unary*>(it)->op == "decont");
-                    const bool plain = !isSlip(it) && it->kind != NK::VarExpr && !spreadOp &&
-                                       !(it->kind == NK::MethodCall && static_cast<MethodCall*>(it)->hyper);
-                    // a nested `[…]` spreads as a bare @-variable does: `[[1]]` is `[1]`
-                    if (it->kind == NK::ArrayLit) return "rtOneArgAtVar(" + exArg(it) + ")";
-                    if (plain) return "rtOneArgArray(" + exArg(it) + ")";
-                    if (it->kind == NK::VarExpr && static_cast<VarExpr*>(it)->name.rfind('@', 0) == 0)
-                        return "rtOneArgAtVar(" + exArg(it) + ")";
-                }
-                std::string s;
+                const bool lone = l->items.size() == 1;
+                std::string s = "([&]()->Value{ Value _a = Value::array();";
+                if (l->isList) s += " _a.isList = true;";
                 for (size_t i = 0; i < l->items.size(); i++) {
-                    if (i) s += ", ";
                     Expr* it = l->items[i].get();
-                    // a TRAILING COMMA (or any comma) takes the members out of the
-                    // one-arg rule: `[<a b>,]` / `[@a,]` is ONE element holding the
-                    // list, exactly as in the interpreter's ArrayLit eval
-                    bool one = l->items.size() == 1 && !l->fromCommaList;
-                    bool isHyper = it->kind == NK::MethodCall && static_cast<MethodCall*>(it)->hyper;
-                    bool atVar = it->kind == NK::VarExpr && !static_cast<VarExpr*>(it)->name.empty()
-                              && static_cast<VarExpr*>(it)->name[0] == '@';
-                    if (isSlip(it))
-                        s += "rtSlipShallow(" + ex(static_cast<Unary*>(it)->operand.get()) + ")";
-                    else if (atVar && one) // a lone bare @-variable flattens into the literal
-                        s += "rtSlipShallow(" + exArg(it) + ")";
-                    else if (one && it->kind == NK::Unary && (static_cast<Unary*>(it)->op == "ctx@" ||
-                             static_cast<Unary*>(it)->op == "ctx%" || static_cast<Unary*>(it)->op == "decont"))
-                        // `[ @$v ]` / `[ $v<> ]` / `[ %$h ]`: an array (or a hash's pairs) out of its item spreads
-                        s += "([&]()->Value{ Value _v = " + exArg(it) + "; return _v.t == VT::Array ||"
-                             " (_v.t == VT::Hash && _v.hashKind.empty()) ? rtSlipShallow(_v) : rtOneArgItem(_v); }())";
-                    else if (one && it->kind == NK::VarExpr && static_cast<VarExpr*>(it)->name.rfind('$', 0) == 0)
-                        s += exArg(it);  // `[$r]`: what a `$` variable holds is one item
-                    else if (isHyper)    // hyper results stay one (itemized) element
-                        s += (one ? "rtOneArgItem(" : "rtHyperItem(") + exArg(it) + ")";
-                    else if (one)        // single list-valued item spreads (one-arg rule)
-                        s += "rtOneArgItem(" + exArg(it) + ")";
-                    else if (!l->fromCommaList) // non-comma members: a List splices
-                        s += "rtSpliceIfList(" + exArg(it) + ")";
-                    else
-                        s += exArg(it);
+                    char sigil = 0, unary = 0;
+                    bool hyper = false;
+                    if (it->kind == NK::VarExpr) { const auto& n = static_cast<VarExpr*>(it)->name; sigil = n.empty() ? 0 : n[0]; }
+                    else if (it->kind == NK::MethodCall) hyper = static_cast<MethodCall*>(it)->hyper;
+                    else if (it->kind == NK::Unary) {
+                        const auto& op = static_cast<Unary*>(it)->op;
+                        unary = op == "ctx@" ? '@' : op == "ctx%" ? '%' : op == "decont" ? 'd' : op == "|" ? '|' : 0;
+                    }
+                    // (a `|` written last of several hands over its operand, which may never end)
+                    const bool slipTail = i + 1 == l->items.size() && !lone && !l->isList && unary == '|';
+                    const std::string val = slipTail ? exArg(static_cast<Unary*>(it)->operand.get())
+                                          : isSlip(it) ? "rtSlipShallow(" + ex(static_cast<Unary*>(it)->operand.get()) + ")"
+                                          : exArg(it);
+                    s += " if (RT.composeArrayItem(_a, " + val + ", ComposerItem{static_cast<NK>(" +
+                         std::to_string(static_cast<int>(it->kind)) + "), " + (sigil ? "'" + std::string(1, sigil) + "'" : std::string("0")) +
+                         ", " + (hyper ? "true" : "false") + ", " + (unary ? "'" + std::string(1, unary) + "'" : std::string("0")) + "}, " +
+                         (lone ? "true" : "false") + ", " + (l->fromCommaList ? "true" : "false") + ", " +
+                         (slipTail ? "true" : "false") + ")) return _a;";
                 }
-                std::string built = "listToArray({" + s + "})";
-                return l->isList ? "rtMarkList(" + built + ")" : built;
+                return s + " return _a; }())";
             }
             default: unsupported(nkName(e->kind));
         }
@@ -5168,7 +5151,9 @@ struct Codegen {
             const bool one = !ix->multiDim && !ix->zen && !ix->semicolonSub && ix->adverb.empty() && k &&
                 (k->kind == NK::IntLit || k->kind == NK::StrLit || k->kind == NK::InterpStr ||
                  (k->kind == NK::VarExpr && static_cast<const VarExpr*>(k)->name.rfind('$', 0) == 0));
-            return one && !scalarOnly(value) ? "rtItemized(" + retBoxed(value, rhs) + ")" : retBoxed(value, rhs);
+            // (…and a Nil stored into an element is the element's default, Any: `@a[0] = Nil`)
+            if (scalarOnly(value)) return retBoxed(value, rhs);
+            return one ? "rtItemized(rtNilToAny(" + retBoxed(value, rhs) + "))" : "rtNilToAny(" + retBoxed(value, rhs) + ")";
         }
         return rhs;
     }
@@ -9735,7 +9720,21 @@ struct Codegen {
             if (!a.pod.empty())      // `has $.x; #= …`: the Attribute's .WHY
                 d += " __at.pod = " + cesc(a.pod) + "; __at.podTrail = " + cesc(a.podTrail) +
                      "; __at.declLine = " + std::to_string(a.declLine) + ";";
-            if (a.def) d += " __at.hasDefVal = true; __at.defVal = " + ex(a.def.get()) + ";";
+            // A default is computed for EACH instance, as interpreted (`has $.s = []`
+            // was one Array for every object, `has $.id = next-id()` one id, and
+            // `has @.g = @g` what @g held before it was assigned). Only a literal
+            // is its value once: that is what the plain fill stores without a call.
+            if (a.def) {
+                const Expr* de = a.def.get();
+                if (de->kind == NK::Unary && !static_cast<const Unary*>(de)->postfix &&
+                    (static_cast<const Unary*>(de)->op == "-" || static_cast<const Unary*>(de)->op == "+") &&
+                    static_cast<const Unary*>(de)->operand)
+                    de = static_cast<const Unary*>(de)->operand.get();
+                const bool literal = de->kind == NK::IntLit || de->kind == NK::NumLit || de->kind == NK::StrLit ||
+                                     de->kind == NK::BoolLit || de->kind == NK::AllomorphLit;
+                d += literal ? " __at.hasDefVal = true; __at.defVal = " + ex(a.def.get()) + ";"
+                             : " __at.buildFn = Value::closure([=](ValueList&)->Value{ return " + ex(a.def.get()) + "; });";
+            }
             d += " " + ci + "->attrs.push_back(__at); }";
             line(1, d);
         }

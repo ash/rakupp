@@ -3882,40 +3882,6 @@ Value rtSlipShallow(const Value& v) {
     if (v.t != VT::Nil) out.arr()->push_back(v);
     return out;
 }
-// [ … ] composer items for native codegen — mirror the interpreter's ArrayLit
-// splice rules (listToArray then splices anything tagged Slip one level):
-// a List-valued member of a non-comma [..] splices; a comma-list member stays.
-Value rtSpliceIfList(const Value& v) {
-    if (v.t == VT::Array && v.arr() && v.isList) { Value r = v; r.s = "Slip"; return r; }
-    return v;
-}
-// the one-arg rule: `[<a b>».Str]` — a SINGLE list-valued, non-itemized item spreads
-// …and so does a lone Range, under the interpreter's own bounds: `[1..3]` is
-// three elements, `[($k*8) ..^ ($k*8+8)]` eight (a `$`-held Range never gets
-// here — codegen passes a `$` variable through as the one item it is)
-Value rtOneArgItem(const Value& v) {
-    if (v.t == VT::Array && v.arr() && v.isList && !v.itemized) { Value r = v; r.s = "Slip"; return r; }
-    if (v.t == VT::Range && !v.itemized && !isEndlessRange(v) && !v.big()) return rtSlipShallow(v);   // (one that ends, however long)
-    return v;
-}
-// `[ ITEM ]` with one plain item, for native codegen: the one-arg rule above,
-// and an ENDLESS integer Range is the lazy Array of its elements (`[1..*]`),
-// as the interpreter's ArrayLit arm makes it
-// An endless integer Range as the lazy Array of its elements, or false.
-static bool endlessRangeArray(const Value& v, Value& out) {
-    if (v.t != VT::Range || v.rTo() < 9000000000000000000LL || v.rNum() || v.ofType() == "Str" || v.itemized)
-        return false;
-    out = makeInfArray(v.rFrom() + (v.rExFrom() ? 1 : 0));
-    out.isList = false;
-    return true;
-}
-// a single lazy list (endless, or lazy by declaration and unread) is the lazy
-// Array over it, as the interpreter's ArrayLit arm makes it
-static bool lazyListArray(const Value& v, Value& out) {
-    if (v.t != VT::Array || !v.ext() || v.itemized || !(endlessLazy(v) || declLazyLive(v))) return false;
-    out = v; out.isList = false; out.s.clear();
-    return true;
-}
 void rtSinkUserMethod(Interpreter& I, const Value& v) {
     if (v.t == VT::Object && v.obj() && v.obj()->cls && v.obj()->cls->findMethod("sink"))
         I.methodCall(v, "sink", ValueList{});
@@ -3925,21 +3891,6 @@ bool rtForPull(const Value& lst, size_t i) {
     if (!lst.arr() || !g_pullLazy) return false;
     g_pullLazy(lst, i + 1);
     return i < lst.arr()->size();
-}
-Value rtOneArgArray(const Value& v) {
-    if (Value a; endlessRangeArray(v, a) || lazyListArray(v, a)) return a;
-    return listToArray({rtOneArgItem(v)});
-}
-// `[@a]` for native codegen: the elements of @a, or the lazy Array over it
-Value rtOneArgAtVar(const Value& v) {
-    if (Value a; lazyListArray(v, a)) return a;
-    return listToArray({rtSlipShallow(v)});
-}
-// a hyper result kept as one element is itemized — clear isList so later list
-// contexts don't re-spread it (matches the interpreter's ArrayLit else-branch)
-Value rtHyperItem(const Value& v) {
-    if (v.t == VT::Array) { Value r = v; r.isList = false; return r; }
-    return v;
 }
 
 // next/last/redo in EXPRESSION position for native codegen (`$x > 3 && last`):
@@ -4174,52 +4125,28 @@ static void deproxyElems(Value& a) {
         if (e.t == VT::Hash && e.hashKind == "Proxy" && e.hash()) e = g_deproxy(e);
 }
 
+// What `@a = X` takes from X, for native codegen: THE INTERPRETER'S ROUTINE
+// (coerceArray), and what its store then does to an untyped array's elements
+// (a stored Nil is the element's default, Any). This was a copy of coerceArray
+// that the two comments over it asked to be kept in step, and was not: a hole
+// was copied as a hole, a Nil element stayed Nil, an object with an
+// `.iterator` was one element.
+// Two things are the compiled side's own: a packed array's words are copied
+// as words, and a list built by compiled code may still hold a Slip to splice.
+// A Nil is no element here (`rtNilToAny` in front makes `@a = Nil` one).
+Value coerceArray(const Value& v, bool nativeTarget, bool storeNil);
+Value coerceArrayTake(Value& v, bool nativeTarget, bool storeNil);
+static bool holdsSlip(const Value& v) {
+    if (v.t != VT::Array || !v.arr() || !v.isList || v.itemized || v.ext() || v.pk_ != PK::List) return false;
+    for (auto& it : *v.arr()) if (it.t == VT::Array && it.arr() && it.s == "Slip") return true;
+    return false;
+}
 Value rtArrayVal(const Value& v) {
-    // an ITEMIZED hash (`$%h`, `$(%h)`) is one element, not a spread of pairs
-    // (…and so is an engine object kept in a hash: `my @a = DateTime.new(0)`)
-    if (v.t == VT::Hash && v.hash() && (v.itemized || opaqueHashKind(v.hashKind))) {
-        Value a = Value::array(); a.arr()->push_back(v); return a;
-    }
-    // `my @a = %h` / `my @a = set(1)` is an ARRAY of the pairs — hashToPairs
-    // builds the List form its other callers want, so untag it here (LA-04).
-    if (v.t == VT::Hash && v.hash()) { Value a = hashToPairs(v); a.isList = false; return a; }
+    if (v.t == VT::Nil) return Value::array();
     // a packed Num array's words, copied, where arr() would unpack the source (selfPackCopy)
     if (v.t == VT::Array && v.pk_ == PK::Packed) { Value r; if (selfPackCopy(v, r, false)) return r; }
-    if (v.t == VT::Array && v.arr()) {
-        // …and so is an itemized Array, as coerceArray has it for the interpreter:
-        // `my $x = [1, 2, 3]; my @a = $x` is [[1 2 3]], and compiled it was three
-        if (v.itemized) { Value a = Value::array(); a.arr()->push_back(v); return a; }
-        if (v.ext()) { // a lazy seq stays lazy; a finite gather does not
-            Value r = reifyIfFinite(v);
-            if (r.arrS() != v.arrS()) {   // (read whole: a copy, as below)
-                if (v.s == "Seq") deproxyElems(r);
-                for (auto& e : *r.arr()) if (e.natBits()) dropNativeTags(e);
-            }
-            return r;
-        }
-        // a shaped source contributes its LEAVES, as it does in coerceArray —
-        // these two must agree, or a program means one thing interpreted and
-        // another compiled
-        if (isMultiDimShaped(v)) return Value::array(shapedLeaves(v));
-        // (a kept List's items are its variables' containers: the copy takes
-        // their values, as coerceArray's decontCopiedElems gives them)
-        // (a boxed array's elements are boxed, as coerceArray drops a native's tags)
-        if (v.isList) { Value r = listToArray(*v.arr()); r.isList = false;
-                        if (v.s == "Seq" || v.holdsContainers()) deproxyElems(r);
-                        for (auto& e : *r.arr()) if (e.natBits()) dropNativeTags(e);
-                        return r; }
-        Value r = Value::array(*v.arr()); // fresh buffer: `@a = @b` must not alias @b
-        if (v.s == "Seq" || v.holdsContainers()) deproxyElems(r); // take-rw's Proxies decontainerize on assign
-        for (auto& e : *r.arr()) if (e.natBits()) dropNativeTags(e);
-        return r;
-    }
-    // `my @a = 1..*` is lazy, as interpreted: flattening reached the cap
-    // and `@a.is-lazy` said False
-    if (Value lz; endlessRangeArray(v, lz)) return lz;
-    if (v.t == VT::Range) return Value::array(v.flatten());
-    Value a = Value::array();
-    if (v.t != VT::Nil) a.arr()->push_back(v);
-    return a;
+    if (holdsSlip(v)) { Value flat = listToArray(*v.arr()); flat.isList = true; return coerceArray(flat, false, /*storeNil=*/true); }
+    return coerceArray(v, false, /*storeNil=*/true);
 }
 
 // ---- DESTROY protocol ------------------------------------------------------
@@ -4354,18 +4281,8 @@ void Interpreter::runDestroyChain(const PRef<ObjectData>& od) {
 // Slip to splice, a lazy tail, shape, or a shared buffer takes the copying
 // path, whose semantics stay authoritative.
 Value rtArrayVal(Value&& v) {
-    if (v.pk_ == PK::Packed) return rtArrayVal(static_cast<const Value&>(v));   // (arr() unpacks it)
-    if (v.t == VT::Array && v.arr() && v.isList && !v.ext() && !v.itemized && !v.holdsContainers() &&
-        !(v.shape() && !v.shape()->empty()) && v.payloadUnique()) {
-        for (auto& it : *v.arr())
-            if (it.t == VT::Array && it.arr() && it.s == "Slip")
-                return rtArrayVal(static_cast<const Value&>(v));
-        for (auto& it : *v.arr()) if (it.natBits()) dropNativeTags(it);   // (boxed elements, as above)
-        Value r = Value::array();
-        r.setArr(v.arrS());
-        return r;
-    }
-    return rtArrayVal(static_cast<const Value&>(v));
+    if (v.t == VT::Nil || v.pk_ == PK::Packed || holdsSlip(v)) return rtArrayVal(static_cast<const Value&>(v));
+    return coerceArrayTake(v, false, /*storeNil=*/true);   // (its buffer, when nothing else holds it)
 }
 bool isNativeScalarName(const std::string& t) {
     static const std::set<std::string> k = {
@@ -4374,7 +4291,20 @@ bool isNativeScalarName(const std::string& t) {
         "size_t", "ssize_t", "bool", "atomicint"};
     return k.count(t) > 0;
 }
-Value coerceArray(const Value& v, bool nativeTarget) {
+// What a copied buffer's elements become, in ONE pass (it was three: the copy
+// of a 50-element array in a compiled loop paid for each): a container's state
+// stays behind (decontCopied), a boxed array holds boxed numbers, and, for a
+// caller that is the store of an untyped array (`storeNil`), a Nil is Any.
+static inline void finishCopied(ValueList& l, bool nativeTarget, bool storeNil) {
+    for (auto& e : l) {
+        // (one test for the element that needs none of it, which is nearly every one)
+        if (!RAKUPP_UNLIKELY(e.readonly | e.unset_ | (e.natBits() != 0) | (e.t == VT::Hash) | (e.t == VT::Nil))) continue;
+        decontCopied(e);
+        if (!nativeTarget && e.natBits()) dropNativeTags(e);
+        if (storeNil && e.t == VT::Nil) e = Value::typeObj("Any");
+    }
+}
+Value coerceArray(const Value& v, bool nativeTarget, bool storeNil) {
     v.seqTouch();   // an Array made of a Seq has its values: the Seq is cached (SeqToken)
     // `@a = Nil` is ONE element reset to the container default ([Any] — and a
     // typed array's store turns it into the element type's type object), NOT
@@ -4408,9 +4338,7 @@ Value coerceArray(const Value& v, bool nativeTarget) {
             // read whole (a map, a gather) is a copy like the plain one below.
             if (r.arrS() != v.arrS()) {
                 if (v.s == "Seq") deproxyElems(r);
-                decontCopiedElems(*r.arr());
-                if (!nativeTarget)
-                    for (auto& e : *r.arr()) if (e.natBits()) dropNativeTags(e);
+                finishCopied(*r.arr(), nativeTarget, storeNil);
             }
             return r;
         }
@@ -4424,11 +4352,10 @@ Value coerceArray(const Value& v, bool nativeTarget) {
         // matching Rakudo). Mirrors rtArrayVal so the interpreter and native backends agree.
         Value r = Value::array(*v.arr()); r.isList = false;
         fillArrayHoles(v, *r.arr());   // (a copied hole is the value a read of it gives, and no hole)
-        decontCopiedElems(*r.arr());   // …as does an eager gather's take-rw
-        // a boxed array's elements are boxed: a native's tags stay behind, or
-        // `@a[1] = 0.5` would truncate and `@a[0] + 1` wrap (see dropNativeTags)
-        if (!nativeTarget)
-            for (auto& e : *r.arr()) if (e.natBits()) dropNativeTags(e);
+        // …as does an eager gather's take-rw; and a boxed array's elements are
+        // boxed: a native's tags stay behind, or `@a[1] = 0.5` would truncate
+        // and `@a[0] + 1` wrap (see dropNativeTags)
+        finishCopied(*r.arr(), nativeTarget, storeNil);
         return r;
     }
     if (v.t == VT::Range) {
@@ -4464,17 +4391,14 @@ Value coerceArray(const Value& v, bool nativeTarget) {
 // and then destroying the original — 34 ms of 2M Nums, against 7 ms for the
 // `»*«` that built them. The elements end up as coerceArray's copy leaves
 // them; `v` keeps its type and is left empty. Anything else copies.
-Value coerceArrayTake(Value& v, bool nativeTarget) {
+Value coerceArrayTake(Value& v, bool nativeTarget, bool storeNil) {
     if (v.t != VT::Array || v.pk_ != PK::List || v.itemized || v.ext() || !v.payloadUnique() ||
         isMultiDimShaped(v))
-        return coerceArray(v, nativeTarget);
+        return coerceArray(v, nativeTarget, storeNil);
     v.seqTouch();
     Value r = Value::array(std::move(*v.arr()));
     r.isList = false;
-    for (auto& e : *r.arr()) {
-        decontCopied(e);
-        if (!nativeTarget && e.natBits()) dropNativeTags(e);
-    }
+    finishCopied(*r.arr(), nativeTarget, storeNil);
     return r;
 }
 

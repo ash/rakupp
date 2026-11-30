@@ -68,7 +68,7 @@ static void pushLoopPayload(ValueList& out, const Value& v) {
 
 Value arrayMissingDefaultPublic(const Value& base);
 Value coerceHash(const Value& v, bool store, bool objKeyed);
-Value coerceArray(const Value& v, bool nativeTarget);
+Value coerceArray(const Value& v, bool nativeTarget, bool storeNil);
 
 // `%h.STORE(list)` / `@a.STORE(list)` — what `%h = list` and `@a = list` do,
 // into the SAME container (an alias sees it), answering the container.

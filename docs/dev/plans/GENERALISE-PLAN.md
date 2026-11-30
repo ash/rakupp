@@ -17,8 +17,10 @@ block's variable, a modifier loop written as a `map`, a type's name read as
 a routine). Its opt-out list is done too: all four items (Seq streaming and
 the drain cap; handle readers; `Type(args)`; trait arguments) are built.
 Phase 5 is started: the sibling probes run compiled (`--tier=exe`,
-`--tier=exe-O`) with a baseline each, and what `--exe` cannot honour it
-refuses; the compiled copies of phases 1–4, cnp and jit are left. Phase 6
+`--tier=exe-O`) with a baseline each, what `--exe` cannot honour it
+refuses, and compiled code calls the interpreter's array composer, array
+store and contextualizers (65 probes differ under `--exe`, 72 under
+`-O`, from 497); operators, smartmatch, cnp and jit are left. Phase 6
 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -1600,8 +1602,9 @@ loop) are probes of the family and not touched.
 
 After: 142 probes differ under `--exe` and 149 under `--exe -O`, listed.
 
-Still listed, and why. They are the compiled copies of what phases 1 to 4
-fixed in the interpreter, and each is a family:
+Listed then (the next section took the first group), and why. They are the
+compiled copies of what phases 1 to 4 fixed in the interpreter, and each is
+a family:
 
 - **What an array composer spreads and what a list keeps** (phase 4's
   itemization and holes: `stored-undefined-elements` 23, `undef-in-list` 13,
@@ -1615,6 +1618,70 @@ fixed in the interpreter, and each is a family:
 - **A pointy block's variable** (6) is written where the interpreter refuses
   the write, and **`.map`'s result** (6) is read whole.
 - About thirty single probes in twenty families.
+- **`--cnp` and `--jit`** have no tier in the gate yet.
+
+### Phase 5, the composer, the array store and the contextualizers — built 2026-12-01
+
+The second part: where compiled code had a copy of an interpreter routine,
+it calls the routine. The copies were the largest group of the 142: what an
+array composer spreads, what a store keeps of a Nil, a hole and an
+undefined item (eight families, 81 probes).
+
+- **The array composer.** The interpreter's per-item rule is
+  `Interpreter::composeArrayItem`, moved out of `eval`: the item's value,
+  and what the rule asks of the way the item is written (its node kind, a
+  variable's sigil, a hyper call, a contextualizer; `ComposerItem`). The
+  code generator emits a call for each item with those as constants. Its
+  own case "mirrored the interpreter's per-item splice rules" from the
+  syntax alone and predated phase 4: `[f()]`, `[do @g]` and `[%h.clone]`
+  were one element, `[Nil]` kept the Nil. The six runtime helpers that
+  case emitted (`rtOneArgArray`, `rtOneArgAtVar`, `rtOneArgItem`,
+  `rtSpliceIfList`, `rtHyperItem`, `rtMarkList`) are gone.
+- **Array assignment.** `rtArrayVal` was a second `coerceArray`, with a
+  comment on each asking that the two agree. It is `coerceArray` now, plus
+  the store's rule for a Nil element; a packed array's words and a Slip
+  still to splice, which are the compiled side's own, stay in front of it.
+  So a copied hole is a value compiled too, and an object with an
+  `.iterator` assigned to an `@` gives its elements.
+- **`@(…)` and `%(…)`** are `Interpreter::listContext` and `hashContext`,
+  the two arms of `evalUnary`. Compiled code used the assignment routine
+  for the first (`@($u)` was the Array `[Any]`, `@(Nil)` was empty) and a
+  hash store for the second (`%$u` died "Odd number").
+- **`:exists` on an element** asks `rtSlotExists`: a stored undefined is
+  there. **`@a[0] = Nil` and `%h<k> = Nil`** store the default. **`for Nil
+  { }`** runs once.
+- **An attribute's default in a compiled class is computed for each
+  instance**, through the `buildFn` a runtime-built attribute already had.
+  It was evaluated once, when the class was registered: `has $.s = []` was
+  one Array for every object, `has $.id = next-id()` one id, `has @.g = @g`
+  what `@g` held before the program assigned it. No probe had this; the
+  attribute-store family showed its last case. A literal default is still
+  its value, which the plain fill stores without a call.
+
+Cost, compiled with `-O` (user seconds, before → after): a composer
+`[$i, $i + 1, 2]` in a loop 0.35 → 0.31; `my @b = $i, 2, 3` 0.34 → 0.35;
+`@($r)` with `for @$r` 0.28 → 0.29; `my @b = @a` of 50 elements 0.30 → 0.33
+and `for @a` of 20 0.21 → 0.23. The last two pay for what the copy skipped
+(a copied hole, a bound element, a Nil). `coerceArray` made three passes
+over a copied buffer; it makes one, with a single test for the element that
+needs nothing, which the interpreter gains too.
+
+The eight families: 81 probes differed under `--exe`, 4 do. Over all of
+them, 142 → 65 under `--exe` and 149 → 72 under `--exe -O`, with no probe
+newly differing.
+
+Still listed, and why:
+
+- **Operators and smartmatch** (`smartmatch-meta` 10, 16 under `-O`;
+  `operator-shortcuts` 6; `shortcut-guards` 4): a user infix over core
+  types, a metaoperator over a junction, the `rt*` twins that ask no guard.
+- **A pointy block's variable** (6) is written where the interpreter refuses
+  the write, and **`.map`'s result** (6, and 3 in two smaller families) is
+  read whole where interpreted it is read as it goes.
+- **`start` and `return`** (4), **CArray types** (4), **an undefined item**
+  in four more spellings (a typed zen slice, a hash in a `for`, a Failure
+  in a list), **`require`** (3), **a nested routine** (3, 4 under `-O`).
+- Fourteen single probes in twelve families.
 - **`--cnp` and `--jit`** have no tier in the gate yet.
 
 ## Phase 6 — the backlog

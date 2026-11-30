@@ -101,6 +101,10 @@ bool coreEnumValue(const std::string& n, Value& out);
 const Value* coreEnumValueRef(const std::string& n);
 const Value* coreEnumMemberByValue(std::string_view type, long long value, bool& known);   // `Order(1)`
 bool isCoreEnumMemberName(const std::string& n);   // …is there one by this name (cheaply)
+// What an array composer's rule asks of the way an item is WRITTEN (Interpreter::
+// composeArrayItem): its node kind, a variable's sigil, a hyper method call, and
+// for a prefix one of `@` (ctx@), `%` (ctx%), `d` (decont), `|` (a slip), else 0.
+struct ComposerItem { NK kind; char sigil; bool hyper; char unary; };
 bool isKnownTypeName(std::string_view n); // core type-name set (Int, Str, …)
 bool isWordInfixName(std::string_view n);    // `eq`, `x`, `and`, `div`, … (InterpreterCalls.cpp)
 bool wordInfixIsRoutine(std::string_view n); // …and the three the setting has as routines too: min, max, minmax
@@ -2842,6 +2846,9 @@ public:
     bool typeCallCore(const std::string& name, ValueList& args, bool parenned, Value& out,
                       const std::vector<ExprPtr>* rwArgs = nullptr);
     Value typeCall(const Value& type, ValueList args, const std::vector<ExprPtr>* rwArgs = nullptr);   // `T(args)`: TypeCalls.cpp
+    bool composeArrayItem(Value& a, Value v, ComposerItem it, bool lone, bool fromCommaList, bool slipTail);   // one item of `[…]`
+    Value listContext(Value v);   // `@(…)` of a value
+    Value hashContext(Value v);   // `%(…)` of a value
     void refuseCtorArgs(const Value& type, const ValueList& args);   // what a built-in's `new` does not take
     Value rtTypeCall(const char* name, ValueList args, bool parenned);
     void registerNamedRegex(const std::string& name, const std::string& pattern, const std::string& kind) {
@@ -6388,7 +6395,8 @@ Value rtAccessorAssign(Interpreter& I, Value& inv, const std::string& name, Valu
 // array in $x — is ONE item, as the interpreter's `for` has it.
 Value rtArrayVal(const Value& v);
 inline Value rtForList(const Value& v) {
-    if (v.itemized && (v.t == VT::Array || v.t == VT::Hash)) { Value a = Value::array(); a.arr()->push_back(v); return a; }
+    if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil)   // (`for Nil { }` runs once, as interpreted)
+        { Value a = Value::array(); a.arr()->push_back(v); return a; }
     // A source the interpreter's `for` iterates LIVE (execForStmt's liveSt,
     // walkedLive) stays lazy here as well, and rtForHas grows it a turn at a
     // time: an endless one, a STREAMING one, an unfinished gather, a map or
@@ -6551,12 +6559,6 @@ Value  rtSlipShallow(const Value& v); // |x in value position (one-level splice 
 void   rtXxAppend(ValueList& out, Value one); // one `xx` replication: a Slip contributes its elements
 void   rtXxCountCheck(const Value& count);   // `xx NaN` / `xx -Inf` name no count: X::Numeric::CannotConvert
 long long rtXxCount(const Value& count);     // …and as xxRepeat reads it: `xx "b"` is X::Str::Numeric
-Value  rtSpliceIfList(const Value& v); // [..] item: a List value splices one level
-Value  rtOneArgItem(const Value& v);   // [..] one-arg rule: single list-valued item spreads
-Value  rtOneArgArray(const Value& v);
-Value  rtOneArgAtVar(const Value& v);   // [@a]: its elements, or the lazy Array over a lazy @a  // [ITEM]: the one-arg rule, and an endless Range as a lazy Array
-Value  rtHyperItem(const Value& v);    // [..] hyper item: stays one element, isList cleared
-inline Value rtMarkList(Value v) { v.isList = true; return v; } // word-lists are flattening Lists
 Value  rtHashLit(const ValueList& items); // { k => v, … } hash constructor
 Value  rtNamedPair(const std::string& k, Value v); // k => v as a NAMED call argument
 size_t rtPosCount(const ValueList& a, size_t from = 0); // positional-arg count (named pairs excluded)

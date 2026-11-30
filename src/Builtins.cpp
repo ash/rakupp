@@ -1875,15 +1875,13 @@ void Interpreter::runProcPromise(Value& promise, double timeoutSec) {
 //   - a `%` takes pairs and key/value runs, and refuses a lone value
 //     (X::Hash::Store::OddNumber), an undefined one included.
 // (t/siblings/families/attribute-store-sources.txt holds one probe a kind of value.)
-Value coerceArrayTake(Value& v, bool nativeTarget);
+Value coerceArrayTake(Value& v, bool nativeTarget, bool storeNil);
 Value coerceHash(const Value& v, bool store, bool objKeyed);
 Value coerceToSigil(Value v, char sigil, bool objKeyed) {
     if (sigil == '@') {
         // `has @.a is Buf`: a byte buffer IS the Positional container
         if (v.t == VT::Str && (v.hashKind == "Buf" || v.hashKind == "Blob")) return v;
-        Value r = coerceArrayTake(v, false);   // (…and a Nil among the values is the default, as `my @a = Nil, 1` has it)
-        if (r.t == VT::Array && r.arr() && !r.ext()) for (auto& e : *r.arr()) e = nilElemDefault(e, r);
-        return r;
+        return coerceArrayTake(v, false, /*storeNil=*/true);   // (…and a Nil among the values is the default, as `my @a = Nil, 1` has it)
     }
     if (sigil == '%') return coerceHash(v, /*store=*/true, objKeyed);
     return v;

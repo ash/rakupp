@@ -12,6 +12,12 @@
 # routine. The other three are refused: native code calls a routine's body and
 # a built-in's method directly, and reads a core type's name as the core type.
 #
+# And where compiled code had a copy of an interpreter routine, it calls the
+# routine: `[f()]` was one element compiled and `[Nil]` kept its Nil (the array
+# composer), `my @a = Nil, 1` kept it too and a copied hole stayed a hole
+# (array assignment), `@($u)` was the Array `[Any]` and `%$u` died (the
+# contextualizers), and `has $.s = []` was one Array for every object.
+#
 # Every case asserts INTERPRETED == COMPILED, under `--exe` and `--exe -O`,
 # and that the compile was native or refused as the case says. The whole
 # table is the tiers-agree family and the sibling gate's `--tier=exe`.
@@ -95,6 +101,46 @@ agree('allomorph-in-a-store', q:to/END/, '8|42|10|Int|8|Num|Duration 4');
     my $d = Duration.new(2); my $j = 0;
     while $j < 2 { $d += 1; $j++ }
     say $d.^name, " ", $d;
+    END
+
+# ---- fixed: an array composer, an array assignment and a contextualizer are the
+# interpreter's routines (the compiled copies of them had fallen behind)
+agree('array-composer', q:to/END/, '2 2 2 2 2 1 1|[Any, 1] [Any]|2 3|2 1');
+    my @g = 1, 2; my %h = a => 1, b => 2; my $a = [1, 2];
+    sub fa { @g }
+    say [fa()].elems, " ", [do @g].elems, " ", [(@g)].elems, " ", [True ?? @g !! 0].elems, " ", [%h.clone].elems,
+        " ", [$a].elems, " ", [@g,].elems;
+    say [Nil, 1].raku, " ", [Nil].raku;
+    say [1..2].elems, " ", [0, |(1, 2)].elems;
+    say [[1, 2]].elems, " ", [[1, 2],].elems;
+    END
+
+agree('stored-nil-and-holes', q:to/END/, '[Any, 1]|[Any]|{:k(Any)}|True True False|[Any, Any, 1]');
+    my @a = Nil, 1; say @a.raku;
+    my @f; @f[0] = Nil; say @f.raku;
+    my %h; %h<k> = Nil; say %h.raku;
+    my $u; my @s; @s.push: $u; my @w; @w[1] = 1;
+    say (@s[0]:exists), " ", (@a[0]:exists), " ", (@w[0]:exists);
+    my @c = 0, 1; my @d; @d[2] = 1; @c = @d; say @c.raku;
+    END
+
+agree('contextualizers', q:to/END/, '(Any,) 1|(Nil,)|{}|[1, 2]|1 1 1');
+    my $u; say @($u).raku, " ", @$u.elems;
+    say @(Nil).raku;
+    say (%$u).raku;
+    my $r = [1, 2]; say @($r).raku;
+    my ($n, $m, $k) = 0, 0, 0;
+    for Nil { $n++ }; for $u { $m++ }; for $r { $k++ }
+    say "$n $m $k";
+    END
+
+agree('attribute-defaults', q:to/END/, '[] [] 1 2 [1, 2] lit');
+    my @g = 1, 2; my $n = 0;
+    sub next-id { ++$n }
+    class C { has @.a = []; has $.s = []; has $.id = next-id(); has @.g = @g; has $.t = "lit" }
+    my $x = C.new; my $y = C.new;
+    $x.a.push(1); $x.s.push(7);
+    say $y.a.raku, " ", $y.s.raku, " ", $x.id, " ", $y.id, " ", $x.g.raku, " ", $y.t;
     END
 
 # ---- refused: a built-in type is added to

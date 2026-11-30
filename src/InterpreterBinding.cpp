@@ -4302,7 +4302,7 @@ Value rtIndexAdverb(Value& base, const Value& keyIn, bool isHash, const std::str
             if (ai < 0) ai += (long long)base.arr()->size();
             if (ai >= 0 && ai < (long long)base.arr()->size()) {
                 const Value& v = (*base.arr())[ai];
-                exists = !(v.t == VT::Nil || v.t == VT::Any || v.t == VT::Type);
+                exists = rtSlotExists(v);   // (all but a hole: a stored undefined is there, as interpreted)
                 val = v;
             }
         }

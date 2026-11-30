@@ -24701,6 +24701,92 @@ Value rtPrefixUpto(const Value& v) {
     return r;
 }
 
+// `%(…)`, the hash contextualizer, of a value, for the interpreter's eval and
+// compiled code alike (compiled code built a hash from an undefined item and
+// died "Odd number").
+Value Interpreter::hashContext(Value v) {
+    // …and a Match in hash context is its NAMED captures — `.hash` — which is
+    // what `%<x>` reads. Coercing the match itself built a hash of its
+    // stringification instead, so `%<x>` came back empty.
+    if (v.t == VT::Match) {
+        Value h = Value::makeHash();
+        if (v.hash()) *h.hash() = *v.hash();
+        h.hashKind = "Map";   // (as `.hash` is: the captures' Map)
+        return h;
+    }
+    // `%(…)` is a hash STORE: an odd number of plain items is the error,
+    // not a dropped tail (sheet HM-01)
+    // (the `%` context DEcontainerizes: `my @a = %$h` is the hash's pairs)
+    if (v.t == VT::Hash) { v.itemized = false; return v; }
+    // (an undefined one is `.hash`'s empty Hash, not a store's item)
+    return coerceHash(v.t == VT::Nil || v.t == VT::Any || v.t == VT::Type ? Value::array() : v, true);
+}
+
+// `@(…)`, the list contextualizer, of a value: one level of list context, of an
+// item too. The interpreter's eval and compiled code both call it; compiled
+// code used the routine of an array ASSIGNMENT for it, so `@($u)` of an
+// undefined item was the Array `[Any]` where it is the List `(Any,)`, and
+// `@(Nil)` was empty.
+Value Interpreter::listContext(Value v) {
+    seqUse(v, SeqUse::Cache);   // `@$s` keeps a Seq's values — unless it was read (SeqToken)
+    // A Match in list context is its POSITIONAL CAPTURES — `.list` — and
+    // that is the same question however the match was reached: `@$/`
+    // reads $0 $1 $2 at once, and `@<x>` reads the captures of `$<x>`
+    // (empty when it has none). Answering `($match,)` for the subscript
+    // form made `:@<x>` a one-element list of the whole match.
+    if (v.t == VT::Match) {
+        Value a = Value::array(); a.isList = true;
+        if (v.arr()) *a.arr() = *v.arr();
+        return a;
+    }
+    // an undefined item is ONE item, as any scalar is: `my $x; @$x` and a missed
+    // `@(%h<k>)` are `(Any,)`, a missing capture's `@<x>` is `(Nil,)` (#266)
+    if (v.t == VT::Any || v.t == VT::Nil) { Value a = Value::array(); a.isList = true; a.arr()->push_back(v); return a; }
+    // an object that IS an array (`class Vector is Array`): its elements,
+    // unless its class says how it lists
+    if (v.t == VT::Object && v.obj() && v.obj()->hasBoxed && v.obj()->boxed().t == VT::Array &&
+        v.obj()->boxed().arr() && v.obj()->cls && !v.obj()->cls->findMethod("list") &&
+        !v.obj()->cls->findMethod("iterator")) {
+        Value a = Value::array(*v.obj()->boxed().arr());
+        return a;
+    }
+    // one-level list context: an array yields its top-level elements (nested
+    // itemized arrays stay intact); a Range flattens; a scalar becomes (x,).
+    // `@(…)` DECONTAINERISES; it does not convert. An Array stays an Array
+    // (Rakudo: `@(%h<k>).raku` is `[1, 2]`, not `(1, 2)`) — only the
+    // itemisation is stripped. A List stays a List.
+    // A LAZY list keeps its source: copying the elements read so far
+    // made `@$gather-list` the empty list nothing had pulled yet.
+    if (v.t == VT::Array && v.arr() && v.ext()) { Value a = v; a.itemized = false; return a; }
+    if (v.t == VT::Array && v.arr()) {
+        Value a = Value::array(*v.arr());
+        a.isList = v.isList;
+        if (!v.ofType().empty()) a.ofTypeM() = v.ofType();   // (a plain copy stays plain: no words to carry)
+        if (v.shape()) a.shapeM() = v.shape();
+        return a;
+    }
+    if (v.t == VT::Range) return Value::array(v.flatten());
+    // `@$blob` lists a Blob/Buf's elements (`flat @$msg, 0x80, …` in Digest)
+    if (v.t == VT::Str && (v.hashKind == "Blob" || v.hashKind == "Buf")) {
+        Value a = Value::array(v.blobList()); a.isList = true; return a;
+    }
+    // A Channel is not a Hash to list the fields of: `@$c` DRAINS it,
+    // which is how `for @$c { … }` reads a channel (Roast Channel.t).
+    // The same goes for a Supply, whose values are what it lists.
+    if (v.t == VT::Hash && (v.hashKind == "Channel" || v.hashKind == "Supply")) {
+        ValueList na;
+        Value l = methodCall(v, "list", na);
+        // (a Channel's list is lazy — each value is received as it is
+        // read — so it is the answer itself: its cache is still empty)
+        if (v.hashKind == "Channel" && l.t == VT::Array) return l;
+        if (l.t == VT::Array && l.arr()) { Value a = Value::array(*l.arr()); a.isList = true; return a; }
+        Value a = Value::array(); a.isList = true; a.arr()->push_back(l); return a;
+    }
+    // `@%h` / `@$hash` lists the hash's Pairs (zef: `for @$node -> $sub-node`)
+    if (v.t == VT::Hash && v.hash()) { Value a = hashToPairs(v); a.isList = true; return a; }
+    Value a = Value::array(); a.arr()->push_back(v); a.isList = true; return a;
+}
+
 Value Interpreter::evalUnary(Unary* u) {
     signed char path = u->evalPath;
     if (path < 0) u->evalPath = path = unaryPath(u->op);
@@ -25087,80 +25173,8 @@ Value Interpreter::evalUnary(Unary* u) {
     if (opEq(u->op, "decont")) return zenSlice(eval(u->operand.get()), u->operand->kind == NK::Whatever);
     if (opEq(u->op, "ctx$") || opEq(u->op, "ctx@") || opEq(u->op, "ctx%") || opEq(u->op, "ctx%{}")) {
         Value v = deproxy(eval(u->operand.get()));
-        if (opEq(u->op, "ctx@")) {
-            seqUse(v, SeqUse::Cache);   // `@$s` keeps a Seq's values — unless it was read (SeqToken)
-            // A Match in list context is its POSITIONAL CAPTURES — `.list` — and
-            // that is the same question however the match was reached: `@$/`
-            // reads $0 $1 $2 at once, and `@<x>` reads the captures of `$<x>`
-            // (empty when it has none). Answering `($match,)` for the subscript
-            // form made `:@<x>` a one-element list of the whole match.
-            if (v.t == VT::Match) {
-                Value a = Value::array(); a.isList = true;
-                if (v.arr()) *a.arr() = *v.arr();
-                return a;
-            }
-            // an undefined item is ONE item, as any scalar is: `my $x; @$x` and a missed
-            // `@(%h<k>)` are `(Any,)`, a missing capture's `@<x>` is `(Nil,)` (#266)
-            if (v.t == VT::Any || v.t == VT::Nil) { Value a = Value::array(); a.isList = true; a.arr()->push_back(v); return a; }
-            // an object that IS an array (`class Vector is Array`): its elements,
-            // unless its class says how it lists
-            if (v.t == VT::Object && v.obj() && v.obj()->hasBoxed && v.obj()->boxed().t == VT::Array &&
-                v.obj()->boxed().arr() && v.obj()->cls && !v.obj()->cls->findMethod("list") &&
-                !v.obj()->cls->findMethod("iterator")) {
-                Value a = Value::array(*v.obj()->boxed().arr());
-                return a;
-            }
-            // one-level list context: an array yields its top-level elements (nested
-            // itemized arrays stay intact); a Range flattens; a scalar becomes (x,).
-            // `@(…)` DECONTAINERISES; it does not convert. An Array stays an Array
-            // (Rakudo: `@(%h<k>).raku` is `[1, 2]`, not `(1, 2)`) — only the
-            // itemisation is stripped. A List stays a List.
-            // A LAZY list keeps its source: copying the elements read so far
-            // made `@$gather-list` the empty list nothing had pulled yet.
-            if (v.t == VT::Array && v.arr() && v.ext()) { Value a = v; a.itemized = false; return a; }
-            if (v.t == VT::Array && v.arr()) {
-                Value a = Value::array(*v.arr());
-                a.isList = v.isList;
-                a.ofTypeM() = v.ofType();
-                a.shapeM() = v.shape();
-                return a;
-            }
-            if (v.t == VT::Range) return Value::array(v.flatten());
-            // `@$blob` lists a Blob/Buf's elements (`flat @$msg, 0x80, …` in Digest)
-            if (v.t == VT::Str && (v.hashKind == "Blob" || v.hashKind == "Buf")) {
-                Value a = Value::array(v.blobList()); a.isList = true; return a;
-            }
-            // A Channel is not a Hash to list the fields of: `@$c` DRAINS it,
-            // which is how `for @$c { … }` reads a channel (Roast Channel.t).
-            // The same goes for a Supply, whose values are what it lists.
-            if (v.t == VT::Hash && (v.hashKind == "Channel" || v.hashKind == "Supply")) {
-                ValueList na;
-                Value l = methodCall(v, "list", na);
-                // (a Channel's list is lazy — each value is received as it is
-                // read — so it is the answer itself: its cache is still empty)
-                if (v.hashKind == "Channel" && l.t == VT::Array) return l;
-                if (l.t == VT::Array && l.arr()) { Value a = Value::array(*l.arr()); a.isList = true; return a; }
-                Value a = Value::array(); a.isList = true; a.arr()->push_back(l); return a;
-            }
-            // `@%h` / `@$hash` lists the hash's Pairs (zef: `for @$node -> $sub-node`)
-            if (v.t == VT::Hash && v.hash()) { Value a = hashToPairs(v); a.isList = true; return a; }
-            Value a = Value::array(); a.arr()->push_back(v); a.isList = true; return a;
-        }
-        // …and a Match in hash context is its NAMED captures — `.hash` — which is
-        // what `%<x>` reads. Coercing the match itself built a hash of its
-        // stringification instead, so `%<x>` came back empty.
-        if (opEq(u->op, "ctx%") && v.t == VT::Match) {
-            Value h = Value::makeHash();
-            if (v.hash()) *h.hash() = *v.hash();
-            h.hashKind = "Map";   // (as `.hash` is: the captures' Map)
-            return h;
-        }
-        // `%(…)` is a hash STORE: an odd number of plain items is the error,
-        // not a dropped tail (sheet HM-01)
-        // (the `%` context DEcontainerizes: `my @a = %$h` is the hash's pairs)
-        if (opEq(u->op, "ctx%")) { if (v.t == VT::Hash) { Value h = v; h.itemized = false; return h; }
-                               // (an undefined one is `.hash`'s empty Hash, not a store's item)
-                               return coerceHash(v.t == VT::Nil || v.t == VT::Any || v.t == VT::Type ? Value::array() : v, true); }
+        if (opEq(u->op, "ctx@")) return listContext(std::move(v));
+        if (opEq(u->op, "ctx%")) return hashContext(std::move(v));
         if (opEq(u->op, "ctx%{}")) {                        // :{ ... } object-hash composer
             Value h = v.t == VT::Hash && v.hashKind.empty() ? v
                                                            : coerceHash(v, /*store=*/false, /*objKeyed=*/true);
@@ -30026,6 +30040,194 @@ static inline Value listOfContainersRead(Interpreter& I, Value&& v, char sigil) 
     return std::move(v);
 }
 
+// ONE ITEM INTO AN ARRAY COMPOSER, `[…]`: what the item gives the array being
+// composed, by the composer's rule. The interpreter's eval and compiled code
+// both call it (the code generator had its own, older copy of the rule, and
+// `[f()]`, `[do @g]` and `[Nil]` meant one thing interpreted and another
+// compiled). `v` is the item's value; `it` is what the rule asks of the way
+// the item is WRITTEN, which a value does not carry: its node kind, a
+// variable's sigil, a hyper call, a contextualizer. `lone`: the composer's
+// only item. `slipTail`: `v` is the operand of a `|` written last of several.
+// True when `a` IS the answer now, a lazy Array over an endless source.
+bool Interpreter::composeArrayItem(Value& a, Value v, ComposerItem it, bool lone, bool fromCommaList, bool slipTail) {
+    // An ARRAY element cannot hold Nil — a stored Nil becomes the
+    // element's default — so `[Nil]` is `[Any]` while the LIST `(Nil,)`
+    // keeps it (Nil-Any sheet NA-11). `@a.push(Nil)` and `%h<a> = Nil`
+    // already reset; only the literal did not.
+    auto storeSlot = [&](Value x) {
+        if (x.t == VT::Nil && !a.isList) x = Value::any();
+        if (x.natBits() && !a.isList) dropNativeTags(x);   // an Array holds the boxed number
+        a.arr()->push_back(std::move(x));
+    };
+    // an ENDLESS source slipped in LAST (`[0, |(1...*)]`) makes the
+    // Array lazy over it, as the same list in parens is
+    if (slipTail) {
+        if (isEndlessTailSource(v)) { a = lazyTailOver(*a.arr(), v); a.isList = false; return true; }
+        forceLazy(v);
+        if (v.t == VT::Array && v.arr()) for (auto& x : *v.arr()) storeSlot(x);
+        else if (v.t == VT::Range) for (auto& x : v.flatten()) storeSlot(x);
+        else {
+            Value slipped = methodCall(v, "Slip", {});
+            if (slipped.t == VT::Array && slipped.arr()) for (auto& x : *slipped.arr()) storeSlot(x);
+            else storeSlot(v);
+        }
+        return false;
+    }
+    const bool one = lone && !fromCommaList;
+    const bool isCall = it.kind == NK::Call || it.kind == NK::MethodCall;
+    // …and a `$` variable is the one item it holds, whatever that is:
+    // `my $l = (1, 2); [$l]` is one element in Rakudo. The itemized
+    // flag does not survive the store, so this keys on the syntax.
+    const bool dollarItem = it.kind == NK::VarExpr && it.sigil == '$';
+        // An ENDLESS integer Range under the one-arg rule is a lazy Array
+        // of its elements, as in Rakudo: `[1..*].is-lazy` is True and
+        // `[1..*][2]` is 3. Storing the Range as the array's one element
+        // (the finite spread below refuses an endless one) made
+        // `[1..*][^5]` read `(1..Inf (Any) (Any) …)`. A `$`-held Range is
+        // the one item it is, as for a finite one.
+        if (one && !a.isList && v.t == VT::Range &&
+            v.rTo() >= 9000000000000000000LL && !v.rNum() && v.ofType() != "Str" && !dollarItem) {
+            a = makeInfArray(v.rFrom() + (v.rExFrom() ? 1 : 0));
+            a.isList = false;
+            return true;
+        }
+        // …and a single LAZY list — endless, or lazy by declaration and not
+        // yet read to its end — is the lazy Array over it, as `my @x = @e`
+        // makes it: `[@e].is-lazy` and `[lazy 1..3].is-lazy` are True.
+        if (one && !a.isList && v.t == VT::Array &&
+            v.ext() && !v.itemized && (endlessLazy(v) || declLazyLive(v)) && !dollarItem) {
+            a = v; a.isList = false; a.s.clear();
+            return true;
+        }
+        // a bare @-variable (or a |slip) flattens into the array literal;
+        // nested [...] literals stay as single items. A hyper result
+        // (`@x».meth`) is itemized — it stays one element (so
+        // `[Foo, @x».ast]` is a 2-element [class, list] tuple).
+        const bool isHyper = it.hyper;
+        // one-arg rule: `[<a b>».Str]` (a SINGLE list-valued item) spreads —
+        // even a hyper result; with several members the comma rules apply.
+        // A TRAILING COMMA takes the item out of the one-arg rule: `[<a b>,]`
+        // is a 1-element array holding the list, `[<a b>]` is two elements.
+        // (Math::NumberTheory tests `is-deeply factor-integer(11).Array,
+        // [(11, 1),]` — the single-pair-of-factors shape.)
+        bool oneArgSpread = one && v.t == VT::Array && v.isList && !v.itemized;
+        // …and a CALL's Array result spreads under that same one-arg rule.
+        // Rakudo decides it by itemization: a returned Array sits in no
+        // Scalar container, so `[f()]`, `[$csv.strings]` and
+        // `[(1,2).Array]` are its ELEMENTS, while `[$s]`, `[@nest[0]]`
+        // and `[%h<k>]` keep it whole because those are containers.
+        // rakupp's itemized flag does not model container-derived values
+        // (see the hash note below), so this keys on the syntax that
+        // cannot BE a container — a call. Text::CSV's `is-deeply
+        // [$csv.strings], [","]` is exactly this shape, and it was
+        // comparing a one-element array-of-array against a flat one.
+        bool callSpread = one && !isHyper && v.t == VT::Array && !v.itemized && isCall;
+        // …and an ITERABLE OBJECT spreads through its own iterator, which
+        // is what makes it Iterable: `[$csv.error_diag]` is the six
+        // fields the Diag yields, not one object. Only under the same
+        // one-arg rule, and only for a class that says it is Iterable.
+        if (!callSpread && one && !isHyper &&
+            v.t == VT::Object && v.obj() && v.obj()->cls &&
+            v.obj()->cls->findMethod("iterator")) {
+            Value src = iterationSourceOf(v);
+            if (src.t == VT::Array && src.arr() && !src.itemized) {
+                for (auto& x : *src.arr()) a.arr()->push_back(x);
+                return false;
+            }
+        }
+        // A `|` slip splices whatever the surrounding list looks like —
+        // that is the whole point of the operator. `[|@a, @a[0]]` was
+        // keeping the slip whole because the enclosing comma list
+        // suppressed flattening, so the array came out nested.
+        bool isSlip = v.t == VT::Array && v.s == "Slip";
+        // A bare `@`-variable spreads under the ONE-ARG RULE — and only
+        // there. `[@a]` is the elements of @a; `[@a, @b]` is TWO elements,
+        // each an Array, and `[1, @a]` keeps @a whole. Spreading it in
+        // every position flattened an array of arrays into one long list —
+        // DBDish::Pg builds a multi-dimensional Postgres array literal from
+        // exactly `[ @part1, @part2, @part3 ]`.
+        bool bareAtVar = it.kind == NK::VarExpr && it.sigil == '@';
+        // …and so does an array taken OUT of its item: `@$v`, `@($v)` and
+        // `$v<>` exist to strip the Scalar, so `[ @$v ]` is the elements
+        // of the array in $v, not a one-element array holding it.
+        if (!bareAtVar && it.kind == NK::Unary && v.t == VT::Array) bareAtVar = it.unary == '@' || it.unary == 'd';
+        // …and so does a nested `[…]`, which no container holds: `[[1]]`
+        // is `[1]` and `[[]]` is `[]` (`[[1],]` keeps it, by the comma)
+        if (!bareAtVar && it.kind == NK::ArrayLit && v.t == VT::Array && !v.itemized)
+            bareAtVar = true;
+        // Every OTHER way of writing the argument hands on a value it was given:
+        // `do X`, `c ?? X !! Y`, `X || Y`, `X // Y`, `try X`, a block, an `if`.
+        // That value says where it came from. Out of a `$` variable, an element
+        // or a hash value it is itemized (the store and itemizeElem mark it); out
+        // of an `@` or `%` variable, a call or a literal it is not. So for these
+        // the flag decides, and `[do @g]` is what `[@g]` is.
+        const bool handedOn = one && !v.itemized && it.kind != NK::VarExpr && it.kind != NK::Index && !isCall &&
+                              it.kind != NK::HashLit && it.kind != NK::ArrayLit;
+        bool flatten = isSlip || (!dollarItem && (oneArgSpread || callSpread || (handedOn && v.t == VT::Array && !isJunction(v)) ||
+                       (!isHyper &&
+                       ((bareAtVar && one) ||
+                        (v.t == VT::Array && v.isList && !v.itemized && !fromCommaList)))));   // (`$(1, 2)` is one item)
+        if (flatten && v.t == VT::Array) {
+            forceLazy(v);   // `[gather { … }]` is the gather's elements
+            for (auto& x : *v.arr()) a.arr()->push_back(x);
+        }
+        // A finite Range spreads under the ONE-ARG rule and only there:
+        // `[1..10]` is ten elements, `[1..3, 5..6]` is two RANGES, and
+        // `[<a b>, "0".."9"]` is a list and a range — which is how a
+        // module writes "these are the character sets to draw from".
+        // Spreading every Range item made that four hundred elements of
+        // the wrong type, and the check that rejected it was right to.
+        // (…but a Range held in a `$` variable is an ITEM: `my $r = 1..3;
+        // [$r]` is one element, as in Rakudo)
+        else if (v.t == VT::Range && !v.itemized && one &&   // ($(1..2), `.item`: one)
+                 !isEndlessRange(v) && !v.big() && !dollarItem) {
+            for (auto& x : v.flatten()) a.arr()->push_back(x);
+        }
+        // …and a single HASH spreads into its PAIRS, by that same one-arg
+        // rule: `[%h]` is `[:a(1), :b(2)]` and `[{}]` is the EMPTY array,
+        // while `[%h, %g]` stays two Hashes and `[%h,]` one. A typed hash
+        // (Set/Bag/Mix/Map) keeps its identity, as in the HashLit arm
+        // below, and an itemized `$%h` is one element like any item.
+        // Crane's TOML shape `:hello([{}])` is an empty array in Rakudo,
+        // so its walk stops at "hello"; here the array had one element
+        // and the walk descended a level that does not exist (issue #69).
+        // …and a single HASH spreads into its PAIRS under that same
+        // one-arg rule: `[%h]` is `[:a(1), :b(2)]` and `[{}]` is the
+        // EMPTY array, while `[%h, %g]` stays two Hashes and `[%h,]`
+        // one. Crane's TOML shape `:hello([{}])` is an empty array in
+        // Rakudo, so its walk stops at "hello"; here the array had one
+        // element and the walk descended a level that does not exist
+        // (issue #69).
+        //
+        // Rakudo decides this by ITEMIZATION — `[$x]` and `[@r[0]]`
+        // keep the Hash whole because both are Scalar containers — but
+        // rakupp only marks a `$`-held hash itemized, not one fetched
+        // out of a container element or returned from a call. Rather
+        // than spread on a flag that does not model enough, spread only
+        // the SYNTACTIC forms that cannot be itemized: a hash literal,
+        // a bare `%`-variable, and the `%( … )` / `%$h` contextualizer,
+        // whose whole job is to strip the item. That is the same shape
+        // as the `bareAtVar` rule above — and a CALL, whose result sits in
+        // no container (as for an Array, callSpread above): `[f()]`,
+        // `[%h.clone]` and `[Map.new(…)]` are their pairs (#283). Trusting
+        // the flag instead spread `[@r[0]]` and took apart the Perl
+        // showcase's frame stack.
+        else if (v.t == VT::Hash && v.hash() && !v.itemized && one &&
+                 (v.hashKind.empty() || (v.hashKind == "Map" && (isCall || handedOn))) &&
+                 (handedOn || it.kind == NK::HashLit || isCall ||
+                  (it.kind == NK::Unary && (it.unary == '%' || it.unary == 'd')) ||
+                  (it.kind == NK::VarExpr && it.sigil == '%'))) {
+            for (auto& kv : *v.hash()) a.arr()->push_back(Value::pair(kv.first, kv.second));
+        }
+        else {
+            // a hyper result kept as one element is itemized, so it stays nested
+            // through later list contexts (`@(...)`, list-assignment) rather than re-spreading.
+            if (isHyper && v.t == VT::Array) v.isList = false;
+            storeSlot(std::move(v));
+        }
+    return false;
+}
+
 Value Interpreter::eval(Expr* e) {
 #ifdef RAKUPP_NODE_COUNT
     ++g_evalNodes;
@@ -30275,208 +30477,22 @@ Value Interpreter::eval(Expr* e) {
             auto* l = static_cast<ArrayLit*>(e);
             Value a = Value::array();
             a.isList = l->isList; // word-lists are Lists (flatten in list context)
-            // An ARRAY element cannot hold Nil — a stored Nil becomes the
-            // element's default — so `[Nil]` is `[Any]` while the LIST `(Nil,)`
-            // keeps it (Nil-Any sheet NA-11). `@a.push(Nil)` and `%h<a> = Nil`
-            // already reset; only the literal did not.
-            auto storeSlot = [&](Value v) {
-                if (v.t == VT::Nil && !a.isList) v = Value::any();
-                if (v.natBits() && !a.isList) dropNativeTags(v);   // an Array holds the boxed number
-                a.arr()->push_back(std::move(v));
-            };
+            const bool lone = l->items.size() == 1;
             for (auto& it : l->items) {
-                // an ENDLESS source slipped in LAST (`[0, |(1...*)]`) makes the
-                // Array lazy over it, as the same list in parens is
-                if (&it == &l->items.back() && l->items.size() > 1 && !a.isList &&
-                    it->kind == NK::Unary && static_cast<Unary*>(it.get())->op == "|") {
-                    Value sv = eval(static_cast<Unary*>(it.get())->operand.get());
-                    if (isEndlessTailSource(sv)) {
-                        Value lz = lazyTailOver(*a.arr(), sv);
-                        lz.isList = false;
-                        return lz;
-                    }
-                    forceLazy(sv);
-                    if (sv.t == VT::Array && sv.arr()) for (auto& x : *sv.arr()) storeSlot(x);
-                    else if (sv.t == VT::Range) for (auto& x : sv.flatten()) storeSlot(x);
-                    else {
-                        Value slipped = methodCall(sv, "Slip", {});
-                        if (slipped.t == VT::Array && slipped.arr()) for (auto& x : *slipped.arr()) storeSlot(x);
-                        else storeSlot(sv);
-                    }
-                    continue;
+                // what the composer's rule asks of the way an item is written (composeArrayItem)
+                ComposerItem shape{it->kind, 0, false, 0};
+                if (it->kind == NK::VarExpr) { const auto& n = static_cast<const VarExpr*>(it.get())->name; shape.sigil = n.empty() ? 0 : n[0]; }
+                else if (it->kind == NK::MethodCall) shape.hyper = static_cast<const MethodCall*>(it.get())->hyper;
+                else if (it->kind == NK::Unary) {
+                    const auto& op = static_cast<const Unary*>(it.get())->op;
+                    shape.unary = opEq(op, "ctx@") ? '@' : opEq(op, "ctx%") ? '%' : opEq(op, "decont") ? 'd' : opEq(op, "|") ? '|' : 0;
                 }
+                // (a `|` written last of several: its operand, which may never end)
+                const bool slipTail = &it == &l->items.back() && !lone && !a.isList && shape.unary == '|';
                 // an element is a VALUE: a bare `/pat/` in `["a", /b+/, 4]` is the
                 // Regex itself, not an immediate match against $_
-                Value v = evalValueOf(it.get());
-                // An ENDLESS integer Range under the one-arg rule is a lazy Array
-                // of its elements, as in Rakudo: `[1..*].is-lazy` is True and
-                // `[1..*][2]` is 3. Storing the Range as the array's one element
-                // (the finite spread below refuses an endless one) made
-                // `[1..*][^5]` read `(1..Inf (Any) (Any) …)`. A `$`-held Range is
-                // the one item it is, as for a finite one.
-                if (l->items.size() == 1 && !l->fromCommaList && !a.isList && v.t == VT::Range &&
-                    v.rTo() >= 9000000000000000000LL && !v.rNum() && v.ofType() != "Str" &&
-                    !(it->kind == NK::VarExpr &&
-                      static_cast<const VarExpr*>(it.get())->name.rfind('$', 0) == 0)) {
-                    Value lz = makeInfArray(v.rFrom() + (v.rExFrom() ? 1 : 0));
-                    lz.isList = false;
-                    return lz;
-                }
-                // …and a single LAZY list — endless, or lazy by declaration and not
-                // yet read to its end — is the lazy Array over it, as `my @x = @e`
-                // makes it: `[@e].is-lazy` and `[lazy 1..3].is-lazy` are True.
-                if (l->items.size() == 1 && !l->fromCommaList && !a.isList && v.t == VT::Array &&
-                    v.ext() && !v.itemized && (endlessLazy(v) || declLazyLive(v)) &&
-                    !(it->kind == NK::VarExpr &&
-                      static_cast<const VarExpr*>(it.get())->name.rfind('$', 0) == 0)) {
-                    Value r = v; r.isList = false; r.s.clear();
-                    return r;
-                }
-                // a bare @-variable (or a |slip) flattens into the array literal;
-                // nested [...] literals stay as single items. A hyper result
-                // (`@x».meth`) is itemized — it stays one element (so
-                // `[Foo, @x».ast]` is a 2-element [class, list] tuple).
-                bool isHyper = it->kind == NK::MethodCall && static_cast<MethodCall*>(it.get())->hyper;
-                // one-arg rule: `[<a b>».Str]` (a SINGLE list-valued item) spreads —
-                // even a hyper result; with several members the comma rules apply.
-                // A TRAILING COMMA takes the item out of the one-arg rule: `[<a b>,]`
-                // is a 1-element array holding the list, `[<a b>]` is two elements.
-                // (Math::NumberTheory tests `is-deeply factor-integer(11).Array,
-                // [(11, 1),]` — the single-pair-of-factors shape.)
-                bool oneArgSpread = l->items.size() == 1 && !l->fromCommaList &&
-                                    v.t == VT::Array && v.isList && !v.itemized;
-                // …and a CALL's Array result spreads under that same one-arg rule.
-                // Rakudo decides it by itemization: a returned Array sits in no
-                // Scalar container, so `[f()]`, `[$csv.strings]` and
-                // `[(1,2).Array]` are its ELEMENTS, while `[$s]`, `[@nest[0]]`
-                // and `[%h<k>]` keep it whole because those are containers.
-                // rakupp's itemized flag does not model container-derived values
-                // (see the hash note below), so this keys on the syntax that
-                // cannot BE a container — a call. Text::CSV's `is-deeply
-                // [$csv.strings], [","]` is exactly this shape, and it was
-                // comparing a one-element array-of-array against a flat one.
-                bool callSpread = l->items.size() == 1 && !l->fromCommaList && !isHyper &&
-                                  v.t == VT::Array && !v.itemized &&
-                                  (it->kind == NK::Call || it->kind == NK::MethodCall);
-                // …and an ITERABLE OBJECT spreads through its own iterator, which
-                // is what makes it Iterable: `[$csv.error_diag]` is the six
-                // fields the Diag yields, not one object. Only under the same
-                // one-arg rule, and only for a class that says it is Iterable.
-                if (!callSpread && l->items.size() == 1 && !l->fromCommaList && !isHyper &&
-                    v.t == VT::Object && v.obj() && v.obj()->cls &&
-                    v.obj()->cls->findMethod("iterator")) {
-                    Value src = iterationSourceOf(v);
-                    if (src.t == VT::Array && src.arr() && !src.itemized) {
-                        for (auto& x : *src.arr()) a.arr()->push_back(x);
-                        continue;
-                    }
-                }
-                // A `|` slip splices whatever the surrounding list looks like —
-                // that is the whole point of the operator. `[|@a, @a[0]]` was
-                // keeping the slip whole because the enclosing comma list
-                // suppressed flattening, so the array came out nested.
-                bool isSlip = v.t == VT::Array && v.s == "Slip";
-                // A bare `@`-variable spreads under the ONE-ARG RULE — and only
-                // there. `[@a]` is the elements of @a; `[@a, @b]` is TWO elements,
-                // each an Array, and `[1, @a]` keeps @a whole. Spreading it in
-                // every position flattened an array of arrays into one long list —
-                // DBDish::Pg builds a multi-dimensional Postgres array literal from
-                // exactly `[ @part1, @part2, @part3 ]`.
-                bool bareAtVar = it->kind == NK::VarExpr &&
-                                 !static_cast<VarExpr*>(it.get())->name.empty() &&
-                                 static_cast<VarExpr*>(it.get())->name[0] == '@';
-                // …and so does an array taken OUT of its item: `@$v`, `@($v)` and
-                // `$v<>` exist to strip the Scalar, so `[ @$v ]` is the elements
-                // of the array in $v, not a one-element array holding it.
-                if (!bareAtVar && it->kind == NK::Unary && v.t == VT::Array) {
-                    const auto& op = static_cast<Unary*>(it.get())->op;
-                    bareAtVar = opEq(op, "ctx@") || opEq(op, "decont");
-                }
-                // …and so does a nested `[…]`, which no container holds: `[[1]]`
-                // is `[1]` and `[[]]` is `[]` (`[[1],]` keeps it, by the comma)
-                if (!bareAtVar && it->kind == NK::ArrayLit && v.t == VT::Array && !v.itemized)
-                    bareAtVar = true;
-                // …and a `$` variable is the one item it holds, whatever that is:
-                // `my $l = (1, 2); [$l]` is one element in Rakudo. The itemized
-                // flag does not survive the store, so this keys on the syntax.
-                const bool dollarItem = it->kind == NK::VarExpr &&
-                                        static_cast<VarExpr*>(it.get())->name.rfind('$', 0) == 0;
-                // Every OTHER way of writing the argument hands on a value it was given:
-                // `do X`, `c ?? X !! Y`, `X || Y`, `X // Y`, `try X`, a block, an `if`.
-                // That value says where it came from. Out of a `$` variable, an element
-                // or a hash value it is itemized (the store and itemizeElem mark it); out
-                // of an `@` or `%` variable, a call or a literal it is not. So for these
-                // the flag decides, and `[do @g]` is what `[@g]` is.
-                const bool handedOn = l->items.size() == 1 && !l->fromCommaList && !v.itemized && it->kind != NK::VarExpr &&
-                                      it->kind != NK::Index && it->kind != NK::Call && it->kind != NK::MethodCall &&
-                                      it->kind != NK::HashLit && it->kind != NK::ArrayLit;
-                bool flatten = isSlip || (!dollarItem && (oneArgSpread || callSpread || (handedOn && v.t == VT::Array && !isJunction(v)) ||
-                               (!isHyper &&
-                               ((bareAtVar && l->items.size() == 1 && !l->fromCommaList) ||
-                                (v.t == VT::Array && v.isList && !v.itemized && !l->fromCommaList)))));   // (`$(1, 2)` is one item)
-                if (flatten && v.t == VT::Array) {
-                    forceLazy(v);   // `[gather { … }]` is the gather's elements
-                    for (auto& x : *v.arr()) a.arr()->push_back(x);
-                }
-                // A finite Range spreads under the ONE-ARG rule and only there:
-                // `[1..10]` is ten elements, `[1..3, 5..6]` is two RANGES, and
-                // `[<a b>, "0".."9"]` is a list and a range — which is how a
-                // module writes "these are the character sets to draw from".
-                // Spreading every Range item made that four hundred elements of
-                // the wrong type, and the check that rejected it was right to.
-                // (…but a Range held in a `$` variable is an ITEM: `my $r = 1..3;
-                // [$r]` is one element, as in Rakudo)
-                else if (v.t == VT::Range && !v.itemized && l->items.size() == 1 && !l->fromCommaList &&   // ($(1..2), `.item`: one)
-                         !isEndlessRange(v) && !v.big() &&
-                         !(l->items[0]->kind == NK::VarExpr &&
-                           static_cast<const VarExpr*>(l->items[0].get())->name.rfind('$', 0) == 0)) {
-                    for (auto& x : v.flatten()) a.arr()->push_back(x);
-                }
-                // …and a single HASH spreads into its PAIRS, by that same one-arg
-                // rule: `[%h]` is `[:a(1), :b(2)]` and `[{}]` is the EMPTY array,
-                // while `[%h, %g]` stays two Hashes and `[%h,]` one. A typed hash
-                // (Set/Bag/Mix/Map) keeps its identity, as in the HashLit arm
-                // below, and an itemized `$%h` is one element like any item.
-                // Crane's TOML shape `:hello([{}])` is an empty array in Rakudo,
-                // so its walk stops at "hello"; here the array had one element
-                // and the walk descended a level that does not exist (issue #69).
-                // …and a single HASH spreads into its PAIRS under that same
-                // one-arg rule: `[%h]` is `[:a(1), :b(2)]` and `[{}]` is the
-                // EMPTY array, while `[%h, %g]` stays two Hashes and `[%h,]`
-                // one. Crane's TOML shape `:hello([{}])` is an empty array in
-                // Rakudo, so its walk stops at "hello"; here the array had one
-                // element and the walk descended a level that does not exist
-                // (issue #69).
-                //
-                // Rakudo decides this by ITEMIZATION — `[$x]` and `[@r[0]]`
-                // keep the Hash whole because both are Scalar containers — but
-                // rakupp only marks a `$`-held hash itemized, not one fetched
-                // out of a container element or returned from a call. Rather
-                // than spread on a flag that does not model enough, spread only
-                // the SYNTACTIC forms that cannot be itemized: a hash literal,
-                // a bare `%`-variable, and the `%( … )` / `%$h` contextualizer,
-                // whose whole job is to strip the item. That is the same shape
-                // as the `bareAtVar` rule above — and a CALL, whose result sits in
-                // no container (as for an Array, callSpread above): `[f()]`,
-                // `[%h.clone]` and `[Map.new(…)]` are their pairs (#283). Trusting
-                // the flag instead spread `[@r[0]]` and took apart the Perl
-                // showcase's frame stack.
-                else if (v.t == VT::Hash && v.hash() && !v.itemized && l->items.size() == 1 && !l->fromCommaList &&
-                         (v.hashKind.empty() || (v.hashKind == "Map" && (it->kind == NK::Call || it->kind == NK::MethodCall || handedOn))) &&
-                         (handedOn || it->kind == NK::HashLit || it->kind == NK::Call || it->kind == NK::MethodCall ||
-                          (it->kind == NK::Unary && (opEq(static_cast<Unary*>(it.get())->op, "ctx%") ||
-                                                     opEq(static_cast<Unary*>(it.get())->op, "decont"))) ||
-                          (it->kind == NK::VarExpr &&
-                           !static_cast<VarExpr*>(it.get())->name.empty() &&
-                           static_cast<VarExpr*>(it.get())->name[0] == '%'))) {
-                    for (auto& kv : *v.hash()) a.arr()->push_back(Value::pair(kv.first, kv.second));
-                }
-                else {
-                    // a hyper result kept as one element is itemized, so it stays nested
-                    // through later list contexts (`@(...)`, list-assignment) rather than re-spreading.
-                    if (isHyper && v.t == VT::Array) v.isList = false;
-                    storeSlot(std::move(v));
-                }
+                Value v = slipTail ? eval(static_cast<Unary*>(it.get())->operand.get()) : evalValueOf(it.get());
+                if (composeArrayItem(a, std::move(v), shape, lone, l->fromCommaList, slipTail)) return a;
             }
             return a;
         }
