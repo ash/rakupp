@@ -1009,9 +1009,10 @@ struct Callable {
         StateSlot(const StateSlot&) {}             // a clone starts with no state env of its own, FIRST not yet run
     };
     StateSlot state;
-    // A multi dispatcher's monomorphic cache: the argument shape of a dispatch
-    // it could cache and the candidate that won it (Interpreter's
-    // dispatchCacheLookup). Not copied with the Callable, freed with it.
+    // A multi dispatcher's cache: a short list of the argument shapes of
+    // dispatches it could cache, each with the candidate that won it
+    // (Interpreter's dispatchCacheLookup). Not copied with the Callable, freed
+    // with it.
     struct DispatchCacheSlot {
         std::atomic<const void*> p{nullptr};
         DispatchCacheSlot() = default;

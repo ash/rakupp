@@ -568,3 +568,5 @@ return-parent-type/typed-array
 plain-value-queries/augment-int
 plain-value-queries/augment-str
 kernel-sqrt-abs/augment-num
+multi-dispatch-cache-shapes/added-candidate
+multi-dispatch-cache-shapes/allomorph-ambiguous

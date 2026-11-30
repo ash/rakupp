@@ -5183,7 +5183,14 @@ namespace {
 constexpr int kWhereMaxCand = 8;    // candidates a where-aware entry covers
 constexpr int kWhereMaxBits = 6;    // `where`s in all: the table has 1 << this slots
 constexpr uint32_t kNoCandidate = UINT32_MAX;   // DispatchCacheEntry::best: the fallback answers
+// A dispatcher's cache is a list of these, newest first: one per argument
+// shape, published whole and never changed after but for `win`. A shape is
+// cached once per symbol generation; past kMaxShapes current entries, or
+// kMaxEntries in all (stale ones included), nothing more is added.
+constexpr int kMaxShapes = 8;
+constexpr int kMaxEntries = 16;
 struct DispatchCacheEntry {
+    const DispatchCacheEntry* next = nullptr;
     uint64_t gen; uint32_t ncand; uint32_t nkey; uint32_t best; uint64_t key[8];
     // where-aware (nwhere > 0): per candidate, its first outcome bit and how
     // many it has; which candidates match the shape; per outcome pattern, the
@@ -5209,6 +5216,11 @@ inline bool dispatchArgKey(const Value& v, uint64_t& k0, uint64_t& k1) {
         case VT::Object:
             if (!v.obj() || !v.obj()->cls || v.obj()->hasBoxed) return false;
             k0 = (uint64_t)v.t; k1 = (uint64_t)(uintptr_t)v.obj()->cls.get(); return true;
+        // a Rat matches by its type alone, and a FatRat is one by a flag
+        case VT::Rat:
+            k0 = (uint64_t)v.t | (uint64_t)v.fatRat() << 18;
+            k1 = 0;
+            return true;
         default: return false;
     }
 }
@@ -5227,7 +5239,11 @@ inline bool dispatchKey(const Value* self, const ValueList& as, uint64_t* key, u
 }  // namespace
 
 Callable::DispatchCacheSlot::~DispatchCacheSlot() {
-    delete static_cast<const DispatchCacheEntry*>(p.load(std::memory_order_relaxed));
+    for (auto* e = static_cast<const DispatchCacheEntry*>(p.load(std::memory_order_relaxed)); e;) {
+        const DispatchCacheEntry* nx = e->next;
+        delete e;
+        e = nx;
+    }
 }
 
 // Whether every candidate's parameters are ones a cached answer can stand for:
@@ -5270,15 +5286,27 @@ const Value* Interpreter::dispatchToBuiltin() {
     return &mark;
 }
 
+// The entry for this argument shape under the current symbol generation, or null
+static const DispatchCacheEntry* dispatchCacheFind(const Callable& c, const uint64_t* key, uint32_t n) {
+    const uint64_t gen = g_symbolGen.load(std::memory_order_relaxed);
+    const size_t ncand = c.cold().candidates.size();
+    for (auto* e = static_cast<const DispatchCacheEntry*>(c.dispatchCache.p.load(std::memory_order_acquire)); e; e = e->next) {
+        if (e->gen != gen || e->ncand != ncand || e->nkey != n) continue;
+        uint32_t k = 0;
+        while (k < n && key[k] == e->key[k]) k++;
+        if (k == n) return e;
+    }
+    return nullptr;
+}
+
 const Value* Interpreter::dispatchCacheLookup(Callable& c, const Value* self, const ValueList& as,
-                                              uint32_t* pattern, bool builtinOk) {
+                                              uint32_t* pattern, bool builtinOk, const void** hit) {
     if (pattern) *pattern = UINT32_MAX;
-    auto* e = static_cast<const DispatchCacheEntry*>(c.dispatchCache.p.load(std::memory_order_acquire));
-    if (!e || e->ncand != c.cold().candidates.size() || e->gen != g_symbolGen.load(std::memory_order_relaxed))
-        return nullptr;
     uint64_t key[8]; uint32_t n;
-    if (!dispatchKey(self, as, key, n) || n != e->nkey) return nullptr;
-    for (uint32_t k = 0; k < n; k++) if (key[k] != e->key[k]) return nullptr;
+    if (!dispatchKey(self, as, key, n)) return nullptr;
+    const DispatchCacheEntry* e = dispatchCacheFind(c, key, n);
+    if (!e) return nullptr;
+    if (hit) *hit = e;
     if (e->best == kNoCandidate) return builtinOk ? dispatchToBuiltin() : nullptr;
     if (!e->nwhere) return &c.cold().candidates[e->best];
     if (!pattern) return nullptr;
@@ -5306,8 +5334,8 @@ const Value* Interpreter::dispatchCacheLookup(Callable& c, const Value* self, co
     return nullptr;
 }
 
-bool Interpreter::dispatchWhereBits(const Callable& c, const Value* cand, uint32_t pattern, WhereAssume& out) {
-    auto* e = static_cast<const DispatchCacheEntry*>(c.dispatchCache.p.load(std::memory_order_acquire));
+bool Interpreter::dispatchWhereBits(const Callable& c, const Value* cand, uint32_t pattern, WhereAssume& out, const void* hit) {
+    auto* e = static_cast<const DispatchCacheEntry*>(hit);
     if (!e || !e->nwhere || cand < c.cold().candidates.data() || cand >= c.cold().candidates.data() + e->ncand) return false;
     const size_t ci = (size_t)(cand - c.cold().candidates.data());
     out.next = 0;
@@ -5316,8 +5344,8 @@ bool Interpreter::dispatchWhereBits(const Callable& c, const Value* cand, uint32
     return true;
 }
 
-void Interpreter::dispatchCacheRecord(Callable& c, uint32_t pattern, const Value* best) {
-    auto* e = static_cast<const DispatchCacheEntry*>(c.dispatchCache.p.load(std::memory_order_acquire));
+void Interpreter::dispatchCacheRecord(Callable& c, uint32_t pattern, const Value* best, const void* hit) {
+    auto* e = static_cast<const DispatchCacheEntry*>(hit);
     if (!e || !e->nwhere || pattern >= (1u << kWhereMaxBits) || !best ||
         best < c.cold().candidates.data() || best >= c.cold().candidates.data() + e->ncand)
         return;
@@ -5325,7 +5353,6 @@ void Interpreter::dispatchCacheRecord(Callable& c, uint32_t pattern, const Value
 }
 
 void Interpreter::dispatchCacheStore(Callable& c, const Value* self, const ValueList& as, const Value* best) {
-    if (c.dispatchCache.p.load(std::memory_order_relaxed)) return;   // published once
     const uint32_t ncand = (uint32_t)c.cold().candidates.size();
     if (c.ci().dispatchCacheable < 0 || c.ci().dispatchCacheN != ncand) {
         c.ci().dispatchCacheable = (signed char)dispatchCandidatesCacheable(c, classes_, subsets_);
@@ -5334,13 +5361,21 @@ void Interpreter::dispatchCacheStore(Callable& c, const Value* self, const Value
     if (c.ci().dispatchCacheable != 1 && c.ci().dispatchCacheable != 2) return;
     // no candidate: only where no `where` could have decided it
     if (!best && c.ci().dispatchCacheable != 1) return;
-    auto* e = new DispatchCacheEntry;
-    if (!dispatchKey(self, as, e->key, e->nkey) ||
-        (best && (best < c.cold().candidates.data() || best >= c.cold().candidates.data() + ncand))) {
-        delete e;
+    uint64_t key[8]; uint32_t nkey;
+    if (!dispatchKey(self, as, key, nkey) ||
+        (best && (best < c.cold().candidates.data() || best >= c.cold().candidates.data() + ncand)))
         return;
-    }
-    e->gen = g_symbolGen.load(std::memory_order_relaxed);
+    // (this shape is there already, or the list is full)
+    const uint64_t gen = g_symbolGen.load(std::memory_order_relaxed);
+    const void* head = c.dispatchCache.p.load(std::memory_order_acquire);
+    if (dispatchCacheFind(c, key, nkey)) return;
+    int all = 0, current = 0;
+    for (auto* x = static_cast<const DispatchCacheEntry*>(head); x; x = x->next) { all++; if (x->gen == gen) current++; }
+    if (all >= kMaxEntries || current >= kMaxShapes) return;
+    auto* e = new DispatchCacheEntry;
+    std::memcpy(e->key, key, sizeof key);
+    e->nkey = nkey;
+    e->gen = gen;
     e->ncand = ncand;
     e->best = best ? (uint32_t)(best - c.cold().candidates.data()) : kNoCandidate;
     if (c.ci().dispatchCacheable == 2) {
@@ -5362,7 +5397,10 @@ void Interpreter::dispatchCacheStore(Callable& c, const Value* self, const Value
         if (off == 0 || off > kWhereMaxBits) { delete e; return; }
         e->nwhere = off;
     }
-    const void* expected = nullptr;
+    // prepended; another thread's entry published meanwhile wins, and this one
+    // goes (a later dispatch of the shape stores it again)
+    e->next = static_cast<const DispatchCacheEntry*>(head);
+    const void* expected = head;
     if (!c.dispatchCache.p.compare_exchange_strong(expected, e, std::memory_order_release,
                                                     std::memory_order_relaxed))
         delete e;

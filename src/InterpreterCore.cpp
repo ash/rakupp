@@ -8640,8 +8640,9 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
             }
             // the dispatch cache's answer for this argument shape (dispatchCacheLookup)
             uint32_t wherePattern = UINT32_MAX;   // outcomes the where-aware cache evaluated
+            const void* cacheHit = nullptr;       // …in this entry
             const Value* cached = visited.empty() && c.dispatchCache.p.load(std::memory_order_relaxed)
-                ? dispatchCacheLookup(c, nullptr, as, &wherePattern, true) : nullptr;
+                ? dispatchCacheLookup(c, nullptr, as, &wherePattern, true, &cacheHit) : nullptr;
             if (cached) { if (cached != dispatchToBuiltin()) { best = cached; bestScore = 0; } }   // (else: no candidate)
             else if (bestS.lease() && vecS.lease())
             for (auto& cand : c.cold().candidates) {
@@ -8650,7 +8651,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
                 if (visited.contains(&cand)) continue;
                 vec.clear();
                 WhereAssume wa;
-                const bool assumed = wherePattern != UINT32_MAX && dispatchWhereBits(c, &cand, wherePattern, wa);
+                const bool assumed = wherePattern != UINT32_MAX && dispatchWhereBits(c, &cand, wherePattern, wa, cacheHit);
                 int s = scoreCandidate(cand, as, &vec, nullptr, assumed ? &wa : nullptr);
                 if (s >= 0 && visited.empty() && rwCandidateRejects(cand, as.size(), rwArgs, &as)) s = -1;
                 // a tie goes to the candidate binding a container `is rw`
@@ -8661,7 +8662,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
             }
             if (!cached && best && visited.empty() && nMatched > 1) throwIfAmbiguous(c, best, matched, nMatched, as);
             if (!cached && best && bestScore >= 0 && wherePattern != UINT32_MAX)
-                dispatchCacheRecord(c, wherePattern, best);
+                dispatchCacheRecord(c, wherePattern, best, cacheHit);
             else if (!cached && (!best || bestScore >= 0) && visited.empty() && c.ci().dispatchCacheable != 0)
                 dispatchCacheStore(c, nullptr, as, best && bestScore >= 0 ? best : nullptr);   // null: the fallback's
             if (!best || bestScore < 0) {
@@ -10705,8 +10706,9 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
             // multimeth is 400k calls x 2 candidates, so it is 800k allocations there.
             // the dispatch cache's answer for this argument shape (dispatchCacheLookup)
             uint32_t wherePattern = UINT32_MAX;   // outcomes the where-aware cache evaluated
+            const void* cacheHit = nullptr;       // …in this entry
             const Value* cached = visited.empty() && c.dispatchCache.p.load(std::memory_order_relaxed)
-                ? dispatchCacheLookup(c, &selfCopy, as, &wherePattern) : nullptr;
+                ? dispatchCacheLookup(c, &selfCopy, as, &wherePattern, false, &cacheHit) : nullptr;
             if (cached) { best = cached; bestScore = 0; }
             else if (bestS.lease() && vecS.lease())
             for (auto& cand : c.cold().candidates) {
@@ -10715,7 +10717,7 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
                 if (visited.contains(&cand)) continue;
                 vec.clear();
                 WhereAssume wa;
-                const bool assumed = wherePattern != UINT32_MAX && dispatchWhereBits(c, &cand, wherePattern, wa);
+                const bool assumed = wherePattern != UINT32_MAX && dispatchWhereBits(c, &cand, wherePattern, wa, cacheHit);
                 int s = scoreCandidate(cand, as, &vec, &selfCopy, assumed ? &wa : nullptr);
                 if (s >= 0 && visited.empty() && rwCandidateRejects(cand, as.size(), rwArgs)) s = -1;
                 // the invocant's definedness smiley (`D:U:` / `::?CLASS:D:`): a
@@ -10753,7 +10755,7 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
             }
             if (!cached && best && visited.empty() && nMatched > 1) throwIfAmbiguous(c, best, matched, nMatched, as);
             if (!cached && best && bestScore >= 0 && wherePattern != UINT32_MAX)
-                dispatchCacheRecord(c, wherePattern, best);
+                dispatchCacheRecord(c, wherePattern, best, cacheHit);
             else if (!cached && best && bestScore >= 0 && visited.empty() && c.ci().dispatchCacheable != 0)
                 dispatchCacheStore(c, &selfCopy, as, best);
             if (!best || bestScore < 0) {

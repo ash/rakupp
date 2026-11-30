@@ -4464,12 +4464,13 @@ public:
     // assume and then record with dispatchCacheRecord); UINT32_MAX otherwise
     // `builtinOk`: a sub's dispatch, which may be answered dispatchToBuiltin() —
     // no candidate takes this shape, so the built-in fallback answers
+    // `hit`: the entry that answered or set `pattern`, for the two calls below
     const Value* dispatchCacheLookup(Callable& c, const Value* self, const ValueList& as,
-                                     uint32_t* pattern = nullptr, bool builtinOk = false);
+                                     uint32_t* pattern = nullptr, bool builtinOk = false, const void** hit = nullptr);
     static const Value* dispatchToBuiltin();
-    void dispatchCacheRecord(Callable& c, uint32_t pattern, const Value* best);
+    void dispatchCacheRecord(Callable& c, uint32_t pattern, const Value* best, const void* hit);
     // the where outcomes for one candidate of a pattern (null: none to assume)
-    bool dispatchWhereBits(const Callable& c, const Value* cand, uint32_t pattern, WhereAssume& out);
+    bool dispatchWhereBits(const Callable& c, const Value* cand, uint32_t pattern, WhereAssume& out, const void* hit);
     // (`best` null: no candidate took the shape — stored only where no `where` decides)
     void dispatchCacheStore(Callable& c, const Value* self, const ValueList& as, const Value* best);
 
