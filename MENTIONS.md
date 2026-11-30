@@ -40,6 +40,7 @@ say something worth quoting.
 | 12 October 2026 | [Raku Weekly 2026.41](https://rakuweekly.blog/2026/10/12/2026-41-riscy-business/) | Elizabeth Mattijsen | the RISC-V and module-install posts, Webraku; a corner on the 2colours article |
 | 14 October 2026 | [on Hacker News](https://news.ycombinator.com/item?id=50091511) | F3nd0, Elizabeth Mattijsen | Raku++ named in passing as a vibe-coded project; the reply that it is not, and the definitions of the term |
 | 26 October 2026 | [Raku Weekly 2026.42/43](https://rakuweekly.blog/2026/10/26/2026-42-43-appropriate-raku/) | Elizabeth Mattijsen | the Learn Raku app for iOS and Android, and the two posts that came with it |
+| 29 November 2026 | [YAPC::Tokyo 2026](https://64p.org/talks/20261129-yapc-tokyo-mutsu/index.html), a talk | tokuhirom | the mutsu talk: a section on Raku++, mutsu's bench CI measuring against it, and its integer kernels as the idea behind mutsu's native kernels |
 
 ## Raku Weekly News
 
@@ -218,6 +219,54 @@ the more correct one.
 
 Raku Weekly 2026.42/43 listed the first comment among its comments about
 Raku, as *An ambitious vibe-coded project*.
+
+## tokuhirom at YAPC::Tokyo, November 2026
+
+[*mutsu — 令和の時代に JIT 搭載の Raku インタープリタを実装した話*](https://64p.org/talks/20261129-yapc-tokyo-mutsu/index.html)
+(29 November 2026; the slides carry English subtitles as *mutsu: Building a
+Raku Interpreter with a JIT in 2026*) is tokuhirom's forty-minute talk on
+[mutsu](https://github.com/tokuhirom/mutsu), the Raku interpreter in Rust with
+a Cranelift JIT, released as 1.0.0 the day before. It is the first entry in this file
+that is a conference talk, and it gives Raku++ a section of its own, *Another implementation*, plus two
+mentions in the plans that close it.
+
+What the section says:
+
+- **Found midway.** Partway through building mutsu (begun February 2026) the
+  author learned of Raku++, a Raku implementation written from scratch in
+  C++17 by Andrew Shitov, started in July 2026 — two new implementations
+  begun independently in the same year, a slide titled *Synchronicity*.
+- **Roast by September.** It reached 100% of Roast by the end of September,
+  which the next slide answers with *That was quick!!!* — the same words the
+  talk uses for mutsu's own two-day JIT.
+- **The honest reaction.** On finding it, the author thought for a moment
+  that had it existed first, mutsu might never have been built — and then
+  wondered what a Rust one would look like, since this one is C++.
+- **Measured against.** mutsu's benchmark CI now compares with Raku++ as
+  well as Rakudo; having several implementations shows each where it can
+  improve.
+
+The next section, *The Raku world changed a little*, is the Raku Weekly
+rename: it quotes Elizabeth Mattijsen's line from 2026.40 that there are now
+three viable implementations, of which Rakudo is only one, turns the Perl
+motto into *There's More Than One Way To Implement It* — Rakudo, Raku++,
+mutsu — and puts up a slide that Raku++ and Mutsu are mentioned by name,
+followed by *That made me happy*.
+
+In *What's next*, Raku++ appears twice more. Investigating the gap to it
+pointed mutsu at start-up page faults, memory allocation and cache misses;
+and mutsu's native kernels — integer- and float-only functions and loops
+compiled to typed native code, rerun from the start on the generic path when
+they cannot continue, accepted and landed on 28 November — took the idea from
+Raku++'s integer kernels. With them mutsu's fib went from 1.2× to 28× faster
+than Rakudo. The slide's speaker notes name the source read: `src/IntKernel.cpp`
+and the v5.2.0 changelog's fib line, aimed at the benchmark rows (fib, tak,
+mandelbrot, integer arithmetic) where mutsu retired seven to twenty times the
+instructions Raku++ did.
+
+There is no criticism of Raku++ in it. The wider talk is about building a
+Raku with AI on top of Roast, the docs and Rakudo's own code, and it closes
+on thanks to Larry and the Raku community.
 
 ## Adding an entry
 
