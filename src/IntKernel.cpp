@@ -475,6 +475,74 @@ struct Compiler {
         }
         return n;
     }
+    // The truth of a condition cexpr reduced to a constant — a literal, a
+    // top-level constant, `!`/`not` of one — or -1 when it is decided at run
+    // time. Only for what cexpr returns: a bare Lit there is an Int or a Bool
+    // (a Num or a Rat comes wrapped in its truth node), so its truth is `!= 0`.
+    static int constTruth(const KNode* n) {
+        if (n->op == KOp::Lit) return n->lit != 0;
+        if (n->op == KOp::Not) { const int v = constTruth(n->a); return v < 0 ? v : !v; }
+        return -1;
+    }
+    // Whether an expression certainly declares nothing (conservative: a node
+    // kind not listed may).
+    static bool declaresNothing(const Expr* e) {
+        if (!e) return true;
+        switch (e->kind) {
+            case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit:
+            case NK::NameTerm: case NK::SelfTerm:
+                return true;
+            case NK::VarExpr: return !static_cast<const VarExpr*>(e)->declare;
+            case NK::InterpStr:
+                for (auto& p : static_cast<const InterpStr*>(e)->parts) if (!declaresNothing(p.get())) return false;
+                return true;
+            case NK::Binary: {
+                auto* b = static_cast<const Binary*>(e);
+                return declaresNothing(b->lhs.get()) && declaresNothing(b->rhs.get());
+            }
+            case NK::Unary: return declaresNothing(static_cast<const Unary*>(e)->operand.get());
+            case NK::Call:
+                for (auto& a : static_cast<const Call*>(e)->args) if (!declaresNothing(a.get())) return false;
+                return true;
+            case NK::MethodCall: {
+                auto* m = static_cast<const MethodCall*>(e);
+                if (!declaresNothing(m->inv.get())) return false;
+                for (auto& a : m->args) if (!declaresNothing(a.get())) return false;
+                return true;
+            }
+            default: return false;
+        }
+    }
+    // The conditions of an if/elsif chain, front to back (`unless` negated),
+    // and the truth of each one that is a constant (constTruth; -1 if not).
+    // A branch whose condition is a constant False is never taken, and the
+    // branches and the `else` after a constant True are never reached, so the
+    // caller compiles none of those bodies: the generic path never runs them
+    // either, and what they hold — a `note` under `if DEBUG` with `constant
+    // DEBUG = False` — no longer keeps the rest of the routine or loop out of
+    // a kernel. Only `conds.size()` branches may be reached; `elseLive` says
+    // whether the `else` may. A statement modifier's body declares into the
+    // enclosing scope even when it never runs, so unless it certainly
+    // declares nothing it is compiled (and judged) as if its condition were
+    // decided at run time.
+    bool ifConds(IKernel& k, const Callable* c, IfStmt* is, std::vector<KNode*>& conds,
+                 std::vector<int>& truth, bool& elseLive) {
+        elseLive = true;
+        for (size_t bi = 0; bi < is->branches.size(); bi++) {
+            KT ct;
+            KNode* cn = cexpr(k, c, is->branches[bi].first.get(), ct);
+            if (!cn) return false;
+            if (ct == KT::Str || ct == KT::Void) { refuse("a Str as a condition"); return false; }
+            if (is->isUnless && bi == 0) { KNode* nn = k.node(KOp::Not); nn->a = cn; cn = nn; }
+            int v = constTruth(cn);
+            if (v >= 0 && is->modifier)
+                for (auto& s : is->branches[bi].second->stmts)
+                    if (s->kind != NK::ExprStmt || !declaresNothing(static_cast<ExprStmt*>(s.get())->e.get())) v = -1;
+            conds.push_back(cn); truth.push_back(v);
+            if (v == 1) { elseLive = false; break; }
+        }
+        return true;
+    }
     KNode* refuse(const std::string& why) {
         if (L && L->why.empty()) L->why = why;
         return nullptr;
@@ -1526,7 +1594,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             return n;
         }
         case NK::NameTerm: {
-            // A top-level `constant` holding a machine Int is that literal.
+            // A top-level `constant` holding a machine Int or a Bool is that literal.
             // Only where the term resolves from the global scope itself — a
             // top-level sub's body, a loop of the mainline — and to the
             // program's own top-level constant: that one runs once, so every
@@ -1547,9 +1615,12 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             Env* scope = home ? (home->closure ? home->closure.get() : global) : L ? L->env : nullptr;
             Env* owner = nullptr;
             const Value* p = scope ? scope->findRaw(nt->name, &owner) : nullptr;
-            if (!p || scope != global || owner != global || p->deref() != p || !plainIntValue(*p))
-                return refuse("the term " + nt->name + " (not a top-level Int constant)");
-            KNode* n = k.node(KOp::Lit); n->lit = p->i; t = KT::Int;
+            if (!p || scope != global || owner != global || p->deref() != p ||
+                !(plainIntValue(*p) || plainBoolValue(*p)))
+                return refuse("the term " + nt->name + " (not a top-level Int or Bool constant)");
+            KNode* n = k.node(KOp::Lit);
+            if (plainBoolValue(*p)) { n->lit = p->b ? 1 : 0; t = KT::Bool; }
+            else { n->lit = p->i; t = KT::Int; }
             return n;
         }
         case NK::NumLit: {
@@ -2366,26 +2437,24 @@ KNode* Compiler::stmt(IKernel& k, const Callable& c, Stmt* s, bool tail) {
             for (auto& bp : is->branchParams) if (!bp.empty()) return nullptr;
             // in value position every path must produce a value
             if (tail && !is->elseBlock) return nullptr;
+            if (is->isUnless && is->branches.size() > 1) return nullptr;
+            if (is->elseBlock && !is->elseBlock->label.empty()) return nullptr;
+            for (auto& br : is->branches) if (!br.second || !br.second->label.empty()) return nullptr;
+            std::vector<KNode*> conds; std::vector<int> truth; bool elseLive = true;
+            if (!ifConds(k, &c, is, conds, truth, elseLive)) return nullptr;
             KNode* elseN = nullptr;
-            if (is->elseBlock) {
-                if (!is->elseBlock->label.empty()) return nullptr;
-                elseN = stmts(k, c, is->elseBlock->stmts, tail);
-                if (!elseN) return nullptr;
-            }
+            if (is->elseBlock && elseLive && !(elseN = stmts(k, c, is->elseBlock->stmts, tail))) return nullptr;
             // build the elsif chain from the back
-            for (size_t bi = is->branches.size(); bi-- > 0;) {
-                auto& br = is->branches[bi];
-                if (!br.second || !br.second->label.empty()) return nullptr;
-                KT ct;
-                KNode* cn = cexpr(k, &c, br.first.get(), ct);
-                if (!cn || ct == KT::Str || ct == KT::Void) return nullptr;
-                if (is->isUnless && bi == 0) { KNode* nn = k.node(KOp::Not); nn->a = cn; cn = nn; }
-                KNode* body = stmts(k, c, br.second->stmts, tail);
+            for (size_t bi = conds.size(); bi-- > 0;) {
+                const int v = truth[bi];
+                if (v == 0) continue;
+                KNode* body = stmts(k, c, is->branches[bi].second->stmts, tail);
                 if (!body) return nullptr;
-                KNode* n = k.node(KOp::If); n->a = cn; n->b = body; n->c = elseN;
+                if (v == 1) { elseN = body; continue; }
+                KNode* n = k.node(KOp::If); n->a = conds[bi]; n->b = body; n->c = elseN;
                 elseN = n;
             }
-            if (is->isUnless && is->branches.size() > 1) return nullptr;
+            if (!elseN) { elseN = k.node(KOp::Lit); elseN->lit = 0; }   // (only out of value position: see above)
             return elseN;
         }
         default:
@@ -2646,21 +2715,20 @@ KNode* Compiler::lif(IKernel& k, IfStmt* is, bool tail) {
     };
     const bool sv = L->inModifier;
     L->inModifier = sv || is->modifier;
+    std::vector<KNode*> conds; std::vector<int> truth; bool elseLive = true;
+    if (!ifConds(k, nullptr, is, conds, truth, elseLive)) return nullptr;
     KNode* elseN = nullptr;
-    if (is->elseBlock && !(elseN = branch(is->elseBlock.get()))) return nullptr;
-    for (size_t bi = is->branches.size(); bi-- > 0;) {
-        auto& br = is->branches[bi];
-        KT ct;
-        KNode* cn = cexpr(k, nullptr, br.first.get(), ct);
-        if (!cn) return nullptr;
-        if (ct == KT::Str || ct == KT::Void) return refuse("a Str as a condition");
-        if (is->isUnless && bi == 0) { KNode* nn = k.node(KOp::Not); nn->a = cn; cn = nn; }
-        KNode* body = branch(br.second.get());
+    if (is->elseBlock && elseLive && !(elseN = branch(is->elseBlock.get()))) return nullptr;
+    for (size_t bi = conds.size(); bi-- > 0;) {
+        if (truth[bi] == 0) continue;
+        KNode* body = branch(is->branches[bi].second.get());
         if (!body) return nullptr;
-        KNode* n = k.node(KOp::If); n->a = cn; n->b = body; n->c = elseN;
+        if (truth[bi] == 1) { elseN = body; continue; }
+        KNode* n = k.node(KOp::If); n->a = conds[bi]; n->b = body; n->c = elseN;
         elseN = n;
     }
     L->inModifier = sv;
+    if (!elseN) { elseN = k.node(KOp::Lit); elseN->lit = 0; }   // every branch dead (never in value position)
     return elseN;
 }
 
