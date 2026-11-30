@@ -18201,6 +18201,57 @@ Value applyArith(const std::string& op, const Value& l, const Value& r) {
         if (Value out; rtNumPair(l, r, a, b) && rtNumArith(op.c_str(), a, b, out)) return out;
         if (Value out; numRatPair(l, r, a, b) && rtNumArith(op.c_str(), a, b, out)) return out;
     }
+    // Str/Str fast path: comparisons and concat on two PLAIN strings (no
+    // Version/IO/Buf hashKind tag, no enum identity) dispatch by char and
+    // compare/concat `s` directly — exactly what the op-chain tail does for
+    // them (a plain Str's toStr() is its `s`). Tagged values (Version
+    // part-compare, enum stringification), junctions (VT::Array), mixins
+    // (VT::Object) and Whatever-currying all miss this guard and keep their
+    // full-chain semantics. (It sat two hundred lines into applyArithGeneral,
+    // behind tests a plain Str never meets: objects, Seqs, lazy lists, type
+    // objects, natives, Code, Proxies, Pointers, Pairs. Not a Whatever either,
+    // so the one-shot valueSmartmatch_ is not this arm's to consume, as it is
+    // not the Int/Int one's.)
+    if (l.t == VT::Str && r.t == VT::Str && !op.empty() && op.size() <= 2 &&
+        l.hashKind.empty() && r.hashKind.empty() && l.enumName().empty() && r.enumName().empty()) {
+        char c0 = op[0], c1 = op.size() > 1 ? op[1] : '\0';
+        switch (c0) {
+            case '~':
+                if (c1 != '\0') break;
+                // a view on the left claims the space after it (APPEND-PLAN.md):
+                // `$t = $s ~ x` costs x, not $s — when the join changes nothing
+                if (l.s.isView() && (r.s.firstByte() < 0x80 ||
+                                     !uniNfcJoin(l.s.bytes(), l.s.size(), r.s.bytes(), r.s.size()).changed)) {
+                    Value out; out.t = VT::Str;
+                    if (CowStr::joinAppend(out.s, l.s, r.s.bytes(), r.s.size())) return out;
+                }
+                return nfcConcatStr(l.s, r.s);
+            case 'e': if (c1 == 'q') return Value::boolean(l.s == r.s); break;
+            case 'n': if (c1 == 'e') return Value::boolean(l.s != r.s); break;
+            case 'l': if (c1 == 't') return Value::boolean(l.s <  r.s);
+                      if (c1 == 'e') return Value::boolean(l.s <= r.s); break;
+            case 'g': if (c1 == 't') return Value::boolean(l.s >  r.s);
+                      if (c1 == 'e') return Value::boolean(l.s >= r.s); break;
+        }
+    }
+    // `~` of an untagged Int and an untagged Str or Int (no allomorph, Buf,
+    // enum or mixin): the general path's `~` arm, without the hundred-odd
+    // operator tests in front of it, none of which such a pair meets (its Uni,
+    // Blob and undefined-operand cases are other values). `$.name ~ " has " ~
+    // $.legs` spent a third of its time getting there. (Two Strs have an arm
+    // of their own early in the general path, which joins onto a view.)
+    if (op.size() == 1 && op[0] == '~' && (l.t == VT::Int || r.t == VT::Int)) {
+        auto plainCat = [](const Value& v) {
+            return (v.t == VT::Str || v.t == VT::Int) && v.hashKind.empty() && v.enumName().empty() &&
+                   v.enumType().empty();
+        };
+        if (plainCat(l) && plainCat(r)) {
+            const std::string li = l.t == VT::Int ? l.toStr() : std::string();
+            const std::string ri = r.t == VT::Int ? r.toStr() : std::string();
+            return Value::str(nfcConcat(l.t == VT::Int ? std::string_view(li) : l.s.str(),
+                                        r.t == VT::Int ? std::string_view(ri) : r.s.str(), nfcKnown(l), nfcKnown(r)));
+        }
+    }
 #if RAKUPP_HAS_INT128
     // `+ - * /` over Rats and machine Ints, and Int / Int: the exact tower's
     // small-Rat lane, without the page of tests in front of it
@@ -18441,35 +18492,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
             }
         }
     }
-    // Str/Str fast path: comparisons and concat on two PLAIN strings (no
-    // Version/IO/Buf hashKind tag, no enum identity) dispatch by char and
-    // compare/concat `s` directly — exactly what the op-chain tail does for
-    // them (a plain Str's toStr() is its `s`). Tagged values (Version
-    // part-compare, enum stringification), junctions (VT::Array), mixins
-    // (VT::Object) and Whatever-currying all miss this guard and keep their
-    // full-chain semantics.
-    if (l.t == VT::Str && r.t == VT::Str && !op.empty() && op.size() <= 2 &&
-        l.hashKind.empty() && r.hashKind.empty() && l.enumName().empty() && r.enumName().empty()) {
-        char c0 = op[0], c1 = op.size() > 1 ? op[1] : '\0';
-        switch (c0) {
-            case '~':
-                if (c1 != '\0') break;
-                // a view on the left claims the space after it (APPEND-PLAN.md):
-                // `$t = $s ~ x` costs x, not $s — when the join changes nothing
-                if (l.s.isView() && (r.s.firstByte() < 0x80 ||
-                                     !uniNfcJoin(l.s.bytes(), l.s.size(), r.s.bytes(), r.s.size()).changed)) {
-                    Value out; out.t = VT::Str;
-                    if (CowStr::joinAppend(out.s, l.s, r.s.bytes(), r.s.size())) return out;
-                }
-                return nfcConcatStr(l.s, r.s);
-            case 'e': if (c1 == 'q') return Value::boolean(l.s == r.s); break;
-            case 'n': if (c1 == 'e') return Value::boolean(l.s != r.s); break;
-            case 'l': if (c1 == 't') return Value::boolean(l.s <  r.s);
-                      if (c1 == 'e') return Value::boolean(l.s <= r.s); break;
-            case 'g': if (c1 == 't') return Value::boolean(l.s >  r.s);
-                      if (c1 == 'e') return Value::boolean(l.s >= r.s); break;
-        }
-    }
+    // (two plain Strs under `~ eq ne lt le gt ge`: applyArith's Str/Str arm)
     // A Range in NUMERIC comparison is its ELEMENT COUNT — `Range.Numeric` is
     // `.elems`, so `4 > 1..3` asks 4 > 3 and `(1..3) == 3` is True. rakupp
     // compared the Range as a structure, so `2 > (1..4)` came out True. Only the

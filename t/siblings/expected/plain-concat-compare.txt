@@ -1,0 +1,76 @@
+=== int-str
+| 4legs|legs4|44|-7x|0
+[exit 0]
+=== big-int
+| 1180591620717411303424!|#-18446744073709551616|ADDR
+[exit 0]
+=== seam
+| 1 1 2 2
+[exit 0]
+=== allomorph
+| 42x|x1.5|seven!|34
+[exit 0]
+=== enum-bool
+| Bb!|True1|1False|Lessx
+[exit 0]
+=== native
+| -3z|z-3|200u|-3200
+[exit 0]
+=== num-rat
+| 1.5x|0.51|10.333333
+[exit 0]
+=== undefined
+| a
+| 1
+[exit 0]
+=== objects
+| 1P!|P!2
+[exit 0]
+=== mixin
+| five!|!five
+[exit 0]
+=== versions
+| 1.2x|x1.2|True True More
+[exit 0]
+=== buf
+| X::Buf::AsStr
+| Buf.new(1,2)
+[exit 0]
+=== str-compare
+| True True True True True False True
+[exit 0]
+=== str-compare-int
+| True False False False
+[exit 0]
+=== reduction-metaop
+| 1a2b
+| (1a 2b)
+| (1x 2x)
+| a1b
+[exit 0]
+=== assign-op
+| n=5! 7x Str
+[exit 0]
+=== user-infix-shadow
+| U(1,a)
+| U(1,b)
+| c2
+[exit 0]
+=== user-infix-str
+| my-eq
+[exit 0]
+=== whatever-curry
+| 3!
+| 1z
+| True
+[exit 0]
+=== junction
+| any(1x, 2x)
+| True
+[exit 0]
+=== views
+| xxxy xxx1 10 3
+[exit 0]
+=== in-method
+| Rex has 4 legs
+[exit 0]

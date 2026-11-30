@@ -1,0 +1,47 @@
+# src/InterpreterCore.cpp applyArith: `~` of a plain Int with a plain Str or Int, and the Str/Str arm (`~ eq ne lt le gt ge`), answer before applyArithGeneral's operator tests.
+# The class: a string operator over two untagged Strs or Ints answers what the general path's arm answers, by every road that reaches applyArith (an infix, a metaop, a reduction, an assignment op), and a tagged, native, undefined or object operand still takes the general path.
+# From mutsu's benchmarks/bench-class.raku (2026-11-30): `$.name ~ " has " ~ $.legs ~ " legs"`.
+=== int-str
+my $n = 4; my $s = "legs"; say $n ~ $s, "|", $s ~ $n, "|", $n ~ $n, "|", (-7) ~ "x", "|", 0 ~ "";
+=== big-int
+say 2**70 ~ "!", "|", "#" ~ -2**64, "|", (2**63) ~ 1;
+=== seam
+say ("e" ~ "\x[301]").chars, " ", (1 ~ "\x[301]").chars, " ", ("\x[301]" ~ 1).chars, " ", ("e" ~ "\x[301]").NFD.elems;
+=== allomorph
+say <42> ~ "x", "|", "x" ~ <1.5>, "|", IntStr.new(7, "seven") ~ "!", "|", <3> ~ 4;
+=== enum-bool
+enum E <Aa Bb>; say Bb ~ "!", "|", True ~ 1, "|", 1 ~ False, "|", Order::Less ~ "x";
+=== native
+my int $i = -3; my str $t = "z"; my uint8 $u = 200; say $i ~ $t, "|", $t ~ $i, "|", $u ~ "u", "|", $i ~ $u;
+=== num-rat
+say 1.5e0 ~ "x", "|", 0.5 ~ 1, "|", 1 ~ 1/3;
+=== undefined
+my $x; say (try { "a" ~ $x }) // 'died'; say (try { 1 ~ Int }) // 'died';
+=== objects
+class P { method Str { "P!" } }; say 1 ~ P.new, "|", P.new ~ 2;
+=== mixin
+my $m = 5 but role { method Str { "five" } }; say $m ~ "!", "|", "!" ~ $m;
+=== versions
+say v1.2 ~ "x", "|", "x" ~ v1.2, "|", (v1.2 eq "1.2"), " ", ("1.10" lt "1.9"), " ", (v1.10 cmp v1.9);
+=== buf
+say (try { "a" ~ Buf.new(65) }) // $!.^name; say (Buf.new(1) ~ Buf.new(2)).raku;
+=== str-compare
+say "abc" eq "abc", " ", "abc" ne "abd", " ", "a" lt "b", " ", "b" le "b", " ", "c" gt "b", " ", "a" ge "b", " ", "é" eq "e\x[301]";
+=== str-compare-int
+say 10 eq "10", " ", 9 lt 10, " ", "9" lt "10", " ", 10 gt 9;
+=== reduction-metaop
+say [~] 1, "a", 2, "b"; say (1, 2) Z~ <a b>; say (1, 2) X~ <x>; say <a b>.join(1);
+=== assign-op
+my $s = "n="; $s ~= 5; $s ~= "!"; my $k = 7; $k ~= "x"; say $s, " ", $k, " ", $k.^name;
+=== user-infix-shadow
+multi infix:<~>(Int $a, Str $b) { "U($a,$b)" }; say 1 ~ "a"; say [~] 1, "b"; say "c" ~ 2;
+=== user-infix-str
+sub infix:<eq>($a, $b) { "my-eq" }; say "a" eq "a";
+=== whatever-curry
+my &f = * ~ "!"; say f(3); my &g = 1 ~ *; say g("z"); say (* eq "a")("a");
+=== junction
+say (1|2) ~ "x"; say so ("a"|"b") eq "b";
+=== views
+my $big = "x" x 10; my $v = $big.substr(0, 3); say $v ~ "y", " ", $v ~ 1, " ", $big.chars, " ", ($v ~ "\x[301]").chars;
+=== in-method
+class D { has $.n = "Rex"; has $.l = 4; method d { $.n ~ " has " ~ $.l ~ " legs" } }; say D.new.d;
