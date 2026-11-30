@@ -11,6 +11,7 @@
 // almost right. `--aot`'s emitter has exactly that bug today: it rebuilds only
 // the fields it happens to mention, so `my Int(Str) $x` loses its coercion.
 #include "AstSerial.h"
+#include "RatNum.h"
 #include <cstring>
 #include <type_traits>
 
@@ -743,6 +744,7 @@ void walkAst(Program& prog, AstVisitor& v) {
 void deserializeAst(const std::string& blob, Program& out) {
     if (blob.size() < 5 || std::memcmp(blob.data(), kMagic, 4) != 0)
         throw AstSerialError{"not an AST cache blob"};
+    if (blob.find("RAT-OVERFLOW") != std::string::npos) ratnum::overflowNamed = true;   // RatNum.h: a cached unit names it
     Reader r{blob.data() + 4, blob.data() + blob.size()};
     if (r.uvar() != kAstSerialVersion) throw AstSerialError{"AST cache version mismatch"};
     out.stmts.clear();

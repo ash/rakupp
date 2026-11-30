@@ -2,6 +2,7 @@
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "InterpreterParts.h"
+#include "RatNum.h"
 #include "CallCheck.h"
 #include "Sandbox.h"
 #include <cstddef>   // offsetof: a CStruct member's alignment, as C lays it out
@@ -4044,6 +4045,8 @@ Value Interpreter::dynVar(const std::string& name) {
     // and never reaches here; reading it used to answer Any, which is a value
     // no arithmetic can use.
     if (name == "$*TOLERANCE") return Value::number(1e-15);
+    // what a Rat past its 64-bit denominator becomes (RatNum.h): Num, unless the run asked for --rat=fat
+    if (name == "$*RAT-OVERFLOW") return Value::typeObj(ratnum::mode() == ratnum::Mode::Fat ? "FatRat" : "Num");
     if (name == "$*INIT-INSTANT") return initInstantVal();
     if (name == "$*THREAD") return currentThread();
     if (name == "$*SCHEDULER") {
@@ -4180,7 +4183,7 @@ bool Interpreter::isBuiltinDynamic(const std::string& name) {
         "$*ARGFILES", "$*COLLATION", "$*CWD", "$*DEFAULT-READ-ELEMS", "$*DISTRO",
         "$*ERR", "$*EXECUTABLE", "$*EXECUTABLE-NAME", "$*EXIT", "$*GROUP",
         "$*HOME", "$*IN", "$*INIT-INSTANT", "$*KERNEL", "$*OUT", "$*PERL",
-        "$*PID", "$*PROGRAM", "$*PROGRAM-NAME", "$*RAKU", "$*REPO", "$*SCHEDULER",
+        "$*PID", "$*PROGRAM", "$*PROGRAM-NAME", "$*RAKU", "$*RAT-OVERFLOW", "$*REPO", "$*SCHEDULER",
         "$*SPEC", "$*THREAD", "$*TMPDIR", "$*TOLERANCE", "$*TZ", "$*USAGE",
         "$*USER", "$*VM", "%*ENV", "%*SUB-MAIN-OPTS", "@*ARGS",
     };
@@ -5019,6 +5022,7 @@ bool Interpreter::attrWhereOk(const void* whereExpr, const Value& v) {
 }
 
 Value& Interpreter::dynVarRef(const std::string& name) {
+    if (name.size() == 14 && name == "$*RAT-OVERFLOW") ratnum::overflowNamed = true;   // compiled code names it (RatNum.h)
     if (Value* p = findDynamicLenient(name)) return *p;
     return global_->define(name, Value::any());
 }

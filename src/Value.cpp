@@ -1,4 +1,5 @@
 #include "CNumeric.h"
+#include "RatNum.h"
 #include "Value.h"
 #include "IntOps.h"
 #include <set>
@@ -2219,7 +2220,12 @@ bool objectStructEqv(const Value& a, const Value& b,
     long long n1, d1, n2, d2;
     __int128 n, d;
     if (!parts(l, n1, d1) || !parts(r, n2, d2) || !rakupp::ratOp128(c, n1, d1, n2, d2, n, d)) return false;
-    if (d > (__int128)0xFFFFFFFFFFFFFFFFULL) { out = Value::number(smallRatSpill(n, d)); return true; }
+    if (d > (__int128)0xFFFFFFFFFFFFFFFFULL) {
+        // (`$*RAT-OVERFLOW` may say otherwise: the exact parts are the BigInt arm's to build)
+        if (RAKUPP_UNLIKELY(ratnum::overflowAsked())) return false;
+        out = Value::number(smallRatSpill(n, d));
+        return true;
+    }
     if (n < (__int128)LLONG_MIN || n > (__int128)LLONG_MAX || d > (__int128)LLONG_MAX) return false;
     out.t = VT::Rat;   // already reduced with d > 0: no second gcd
     out.setRatParts(BigInt((long long)n), BigInt((long long)d));

@@ -2009,6 +2009,17 @@ static int compileBoard(bool microbit, const std::string& src, const std::string
 }
 
 // back with a clear message if the program uses an unsupported construct.
+// --rat=fat --exe: the binary keeps the setting. It is a default the run reads
+// at an overflow, not a change to the tree, so it is compiled in as the
+// statement that sets it for the process.
+static void ratFatInto(Program& prog) {
+    if (rakupp::ratnum::mode() != rakupp::ratnum::Mode::Fat) return;
+    Lexer lx("PROCESS::<$RAT-OVERFLOW> = FatRat;");
+    Parser ps(lx.tokenize());
+    Program pre = ps.parseProgram();
+    prog.stmts.insert(prog.stmts.begin(), std::make_move_iterator(pre.stmts.begin()), std::make_move_iterator(pre.stmts.end()));
+}
+
 static int compileNative(const std::string& src, const std::string& srcName, std::string outPath, const std::string& selfExe, bool optimize = false, const std::string& ccOpt = "-O2",
                          const std::vector<std::string>& libPaths = {}) {
     if (outPath.empty()) outPath = defaultOut(srcName);
@@ -2032,6 +2043,7 @@ static int compileNative(const std::string& src, const std::string& srcName, std
         parser.srcFile_ = srcName;
         Program prog = parser.parseProgram();
         rakupp::ratnum::compileUnit(prog, srcName);   // --rat=num
+        ratFatInto(prog);                             // --rat=fat
         applyCompileTimeValues(prog, g_ct);
         // The program is compiled; its MODULES ride along as parsed ASTs, so the
         // binary is self-sufficient. (Natively compiling module code is a separate
@@ -2157,6 +2169,7 @@ static int compileAotAst(const std::string& src, const std::string& srcName, std
         finish = lexer.finishData();
         Program prog = parser.parseProgram();
         rakupp::ratnum::compileUnit(prog, srcName);   // --rat=num
+        ratFatInto(prog);                             // --rat=fat
         applyCompileTimeValues(prog, g_ct);
         // Everything the program `use`s, resolved and parsed NOW, so the binary
         // carries it. Anything unresolvable is simply absent and falls back to a
@@ -2690,10 +2703,10 @@ static bool knobFlag(const std::string& a, int argc, char** argv, int& rc) {
     if (a == "--hints") { putEnv("RAKUPP_HINTS", "1", true); return true; }
     if (a.rfind("--rat=", 0) != 0) return false;
     const std::string v = a.substr(6);
-    if (v == "num" || v == "check") putEnv("RAKUPP_RAT", v, true);
+    if (v == "num" || v == "check" || v == "fat") putEnv("RAKUPP_RAT", v, true);
     else if (v == "off") dropEnv("RAKUPP_RAT");
     else if (v == "compare") rc = ratCompare(argc, argv);
-    else { std::cerr << "--rat wants num, check, compare or off\n"; rc = 4; }
+    else { std::cerr << "--rat wants num, fat, check, compare or off\n"; rc = 4; }
     return true;
 }
 static std::string loadEnvFile(const std::string& path) {
@@ -2884,7 +2897,7 @@ static const FlagDoc kFlagDocs[] = {
     {"--runtime", 0, nullptr, "write just the JavaScript runtime"},
     {"--fallback", 1, "wasm", "accept a program outside the JavaScript core"},
     {"--profile", 1, "FILE", "routine-level wall-time profile"},
-    {"--rat", 1, "num check compare off", "Rats as Nums; check says where the Rats of a program come from"},
+    {"--rat", 1, "num fat check compare off", "Rats as Nums, or kept exact as FatRats; check says where the Rats of a program come from"},
     {"--seed", 1, nullptr, "pin the random generator"},
     {"--sandbox", 1, "language", "no files, processes, network, native code or environment for the program"},
     {"--stack-size", 1, nullptr, "the stack of the program thread, the recursion ceiling"},
@@ -4114,7 +4127,7 @@ int main(int argc, char** argv) {
 "  -i[.ext]                     With -n/-p: edit the argument files in place\n"
 "                               (extension glued, as in perl: -pi.bak keeps a\n"
 "                               backup; the current file is $*ARGV)\n"
-"  --rat=num|check|compare      Rats as Nums; check says where the Rats of a program come from\n"
+"  --rat=num|fat|check|compare  Rats as Nums, or exact as FatRats; check says where they come from\n"
 "  --profile[=FILE]             Routine-level wall-time profile after the run\n"
 "                               (stderr by default; a .json FILE gets JSON).\n"
 "                               Builtins are attributed to their caller\n"

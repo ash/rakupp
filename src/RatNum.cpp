@@ -33,7 +33,9 @@ namespace rakupp {
 struct RatNumHooks {
     static Value division(Interpreter& I, Expr* e);
     static Value assign(Interpreter& I, Assign* a, bool sink) { return I.evalAssign(a, sink); }
+    static Value overflowed(Value rat);
 };
+Interpreter* attachedInterpreter() noexcept;   // Cycle.cpp
 
 namespace ratnum {
 
@@ -43,7 +45,7 @@ Mode mode() {
     static const Mode m = [] {
         const char* e = std::getenv("RAKUPP_RAT");
         const std::string v = e ? e : "";
-        return v == "num" ? Mode::Num : v == "check" ? Mode::Check : Mode::Off;
+        return v == "num" ? Mode::Num : v == "check" ? Mode::Check : v == "fat" ? Mode::Fat : Mode::Off;
     }();
     return m;
 }
@@ -441,7 +443,7 @@ struct Lines {
 
 void onUnit(Program& prog, const std::string& name, const std::string& file) {
     const Mode m = mode();
-    if (m == Mode::Off) return;
+    if (m == Mode::Off || m == Mode::Fat) return;   // (fat changes no tree: it is a default, read at an overflow)
     std::lock_guard<std::mutex> lk(g_mu);
     g_units.emplace_back();
     UnitInfo& u = g_units.back();
@@ -509,6 +511,27 @@ Value store(Interpreter& I, Assign* a, bool sink) {
 
 } // namespace ratnum
 
+// `$*RAT-OVERFLOW`, as Rakudo's Rational arithmetic reads it at the moment a
+// result no longer fits: the type object the variable holds decides. Its
+// messages are Rakudo's. A class of the program's own with an UPGRADE-RAT
+// method is not called: the result is a Num, as by default.
+Value RatNumHooks::overflowed(Value rat) {
+    std::string how = ratnum::mode() == ratnum::Mode::Fat ? "FatRat" : "Num";
+    if (Value* p = Interpreter::findDynamicLenient("$*RAT-OVERFLOW")) how = p->typeName();
+    if (how == "FatRat") { rat.setFatRat(true); return rat; }
+    if (how == "Num") return Value::number(rat.toNum());
+    const std::string frac = rat.ratN()->toString() + " / " + rat.ratD()->toString();
+    if (how == "CX::Warn") {
+        const std::string msg = "Downgrading Rat " + frac + " to Num";
+        if (Interpreter* I = attachedInterpreter()) I->warnUninit(msg); else std::fprintf(stderr, "%s\n", msg.c_str());
+        return Value::number(rat.toNum());
+    }
+    const std::string msg = "Upgrading of Rat " + frac + " not allowed";
+    if (how == "Exception") throw RakuError{Value::typeObj("X::AdHoc"), msg};
+    if (how == "Failure") return armedFailure("X::AdHoc", msg);
+    return Value::number(rat.toNum());
+}
+
 Value RatNumHooks::division(Interpreter& I, Expr* e) {
     Value v = I.evalBinary(static_cast<Binary*>(e));
     std::lock_guard<std::mutex> lk(ratnum::g_mu);
@@ -520,6 +543,8 @@ Value RatNumHooks::division(Interpreter& I, Expr* e) {
 }
 
 namespace ratnum {
+
+Value overflowed(Value rat) { return RatNumHooks::overflowed(std::move(rat)); }
 
 void report() {
     if (mode() != Mode::Check || !recording) return;
@@ -645,7 +670,8 @@ void report() {
         if (outgrew)
             std::fprintf(o, "  A variable usually goes from Rat to Num because exact arithmetic needed a\n"
                             "  denominator past 64 bits, and the result of that is a Num. From that store\n"
-                            "  on, until it is given a Rat again, the program computes with Nums already.\n");
+                            "  on, until it is given a Rat again, the program computes with Nums already.\n"
+                            "  --rat=fat keeps such a result exact, as a FatRat.\n");
     }
 
     // 3. what --rat=num would do, unit by unit
@@ -667,7 +693,10 @@ void report() {
     std::fprintf(o, "\nA Num is a 64-bit float: 0.1 + 0.2 is no longer exactly 0.3, and a division by\n"
                     "zero fails at the division. To see what that does to this program:\n"
                     "  rakupp --rat=compare %s   run it both ways; compare the output and the time\n"
-                    "  rakupp --rat=num %s       run it with Nums\n", again.c_str(), again.c_str());
+                    "  rakupp --rat=num %s       run it with Nums\n"
+                    "The other way, where the program has to stay exact:\n"
+                    "  rakupp --rat=fat %s       a Rat that outgrows 64 bits becomes a FatRat, not a Num\n",
+                 again.c_str(), again.c_str(), again.c_str());
 }
 
 } // namespace ratnum

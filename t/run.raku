@@ -1633,7 +1633,7 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         ($o, $e, $x) = run-rakupp-err('--rat=off', '-e', $prog);
         ok($o eq "0.75 Rat True\n", '--rat=off: as written');
         ($o, $e, $x) = run-rakupp-err('--rat=sometimes', '-e', $prog);
-        ok($x == 4 && $e.contains('--rat wants num, check, compare or off'), '--rat with a value it does not know is a usage error');
+        ok($x == 4 && $e.contains('--rat wants num, fat, check, compare or off'), '--rat with a value it does not know is a usage error');
 
         # every spelling of a Rat literal and of a division
         my %forms =
@@ -1767,6 +1767,41 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         ($o, $e, $x) = run-rakupp-err('--rat=check', '-e', 'for ^4 { my $u = $_ %% 2 ?? 1/3 !! 1e0 }; say 1');
         ok($e.lines.grep(*.starts-with('  $u ')).join.ends-with('Rat 2 times, Num 2 times'),
            '--rat=check: a variable declared anew for each store has no changes to report');
+
+        # $*RAT-OVERFLOW says what a Rat past its 64-bit denominator becomes: Num by
+        # default, FatRat, Failure, Exception or CX::Warn, as Rakudo reads it. The
+        # operands are variables: a literal expression is Rakudo's to fold first.
+        my $over = 'my $one = 1; my $p = 2 ** 40; my $q = $one / $p; ';
+        ($o, $e, $x) = run-rakupp-err('-e', $over ~ 'say ($q * $q).^name, " ", $*RAT-OVERFLOW.raku');
+        ok($o eq "Num Num\n", 'a Rat past a 64-bit denominator is a Num, and $*RAT-OVERFLOW says so');
+        ($o, $e, $x) = run-rakupp-err('-e', 'my $*RAT-OVERFLOW = FatRat; ' ~ $over ~
+            'say ($q * $q).raku; say ($one / 2 ** 70).^name, " ", ($q / $p).^name, " ", ($q + $one / 3 ** 30).^name, " ", ((1/3) ** ($one * 50)).^name, " ", (2 ** -($one * 70)).^name, " ", ($q * $q + 1e0).^name, " ", ($one / 3).^name');
+        ok($o eq "FatRat.new(1, 1208925819614629174706176)\nFatRat FatRat FatRat FatRat FatRat Num Rat\n",
+           '$*RAT-OVERFLOW = FatRat: every result that overflows is exact, and one that fits is still a Rat');
+        ($o, $e, $x) = run-rakupp-err('-e', $over ~ 'sub f { $q * $q }; { my $*RAT-OVERFLOW = FatRat; print f().^name, " " }; print f().^name, " "; PROCESS::<$RAT-OVERFLOW> = FatRat; say f().^name, " ", await(start { f().^name })');
+        ok($o eq "FatRat Num FatRat FatRat\n", '$*RAT-OVERFLOW is dynamic: a block has it, the block\'s end does not, PROCESS sets it for every thread');
+        ($o, $e, $x) = run-rakupp-err('-e', 'my $*RAT-OVERFLOW = Exception; ' ~ $over ~ 'my $r = try { $q * $q }; say $!.^name, " | ", $!.message');
+        ok($o eq "X::AdHoc | Upgrading of Rat 1 / 1208925819614629174706176 not allowed\n", '$*RAT-OVERFLOW = Exception dies, with Rakudo\'s message');
+        ($o, $e, $x) = run-rakupp-err('-e', 'my $*RAT-OVERFLOW = Failure; ' ~ $over ~ 'my $r = $q * $q; say $r.^name, " ", $r.exception.message');
+        ok($o eq "Failure Upgrading of Rat 1 / 1208925819614629174706176 not allowed\n", '$*RAT-OVERFLOW = Failure fails');
+        ($o, $e, $x) = run-rakupp-err('-e', 'my $*RAT-OVERFLOW = CX::Warn; ' ~ $over ~ 'say ($q * $q).^name');
+        ok($o eq "Num\n" && $e.contains('Downgrading Rat 1 / 1208925819614629174706176 to Num'), '$*RAT-OVERFLOW = CX::Warn warns and gives the Num');
+
+        # --rat=fat is that setting for the whole run, without touching the source
+        my $harm = $dir.add('harmonic.raku');
+        $harm.spurt: "my \$s = 0;\nfor 1..60 -> \$i \{ \$s += 1 / \$i \}\nsay \$s.^name, ' ', \$s.denominator // 'none';\n";
+        ($o, $e, $x) = run-rakupp-err($harm.Str);
+        ok($x != 0 || $o.starts-with('Num'), 'a sum of sixty fractions is a Num as written');
+        ($o, $e, $x) = run-rakupp-err('--rat=fat', $harm.Str);
+        ok($x == 0 && $o eq "FatRat 3230237388259077233637600\n" && $e eq '', '--rat=fat: the same sum is exact');
+        ($o, $e, $x) = run-rakupp-err('--rat=fat', '-e', 'say $*RAT-OVERFLOW.raku; { my $*RAT-OVERFLOW = Num; ' ~ $over ~ 'say ($q * $q).^name }');
+        ok($o eq "FatRat\nNum\n", '--rat=fat is the default the variable reads as, and a program that sets it is obeyed');
+        my $fbin = $dir.add('harmonic-bin').Str;
+        my $fc = run($*EXECUTABLE, '--rat=fat', '--exe', $harm.Str, '-o', $fbin, :out, :err);
+        $fc.out.slurp(:close); $fc.err.slurp(:close);
+        my $fb = run($fbin ~ ($*DISTRO.is-win ?? '.exe' !! ''), :out, :err);
+        ok($fb.out.slurp(:close) eq "FatRat 3230237388259077233637600\n", '--rat=fat --exe: the binary keeps the setting');
+        $fb.err.slurp(:close);
 
         # --rat=compare: both runs, the times, and whether the output agrees
         ($o, $e, $x) = run-rakupp-err('--rat=compare', '-e', 'say (1 / 4) + 1');

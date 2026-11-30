@@ -1,6 +1,7 @@
 #include "CNumeric.h"
 #include "AsciiCtype.h"
 #include "Lexer.h"
+#include "RatNum.h"
 #include <cstdint>
 #include "Parser.h"   // ParseError
 #include "Unicode.h"  // uniGeneralCategory / uniNumValue
@@ -403,6 +404,7 @@ static std::string applyRakudoFudge(const std::string& src) {
 // compares `ΩΩ => …` with a percent-decoded key). ASCII passes straight through.
 Lexer::Lexer(std::string src, bool honourFudge)
     : src_(nfcNormalize(honourFudge ? applyRakudoFudge(std::move(src)) : std::move(src))) {
+    if (src_.find("RAT-OVERFLOW") != std::string::npos) ratnum::overflowNamed = true;   // RatNum.h
     scanUserOps();
 }
 

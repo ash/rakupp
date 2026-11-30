@@ -74,9 +74,9 @@ compatibility.
   [When something dies](#when-something-dies).
 - `--hints` — performance hints on stderr (`RAKUPP_HINTS=1`); see
   [Performance hints](#performance-hints---hints).
-- `--rat=num|check|compare` — run a numeric program with Nums where it has
-  Rats, or find out where its Rats come from (`RAKUPP_RAT`); see
-  [Rats as Nums](#rats-as-nums---rat).
+- `--rat=num|fat|check|compare` — run a numeric program with Nums where it
+  has Rats, keep its Rats exact past 64 bits, or find out where they come
+  from (`RAKUPP_RAT`); see [Rats as Nums](#rats-as-nums---rat).
 - `--detect-races` — report data races between threads, and exit 66; see
   [Finding data races](#finding-data-races---detect-races).
 - `--stagestats`, `--trace`, `--repl-after` — what a run did, as it did it;
@@ -468,8 +468,10 @@ fraction of two integers, reduced after each operation. A numeric program
 written the ordinary way therefore computes with Rats throughout, and runs
 many times slower than the same program on Nums, which are machine floats.
 
-`--rat` is three things: a run that says where a program's Rats come from, a
-run that compares the program both ways, and the switch itself.
+`--rat` is a run that says where a program's Rats come from, a run that
+compares the program both ways, and two switches that go in opposite
+directions: `num` for speed, and `fat` for
+[a program that has to stay exact](#staying-exact---ratfat-and-rat-overflow).
 
 ```raku
 # integrate.raku
@@ -550,10 +552,11 @@ as written and 0.03 s with `--rat=num --exe -O` (Apple M4).
 | Knob | Meaning |
 |---|---|
 | `--rat=num` | decimal literals are Nums, and a division gives a Num |
+| `--rat=fat` | a Rat that outgrows 64 bits becomes a FatRat, not a Num |
 | `--rat=check` | run as written; report where the Rats come from |
 | `--rat=compare` | run both ways; compare the output and the time |
 | `--rat=off` | as written, whatever the environment says |
-| `RAKUPP_RAT=num`, `RAKUPP_RAT=check` | the same switch as an environment variable |
+| `RAKUPP_RAT=num`, `fat` or `check` | the same switch as an environment variable |
 
 ### What `--rat=num` changes
 
@@ -626,6 +629,74 @@ any division. `--rat=check` shows the variables that still hold one.
 A module that exports a `/` for its own type sees the right operand after
 the multiplication by `1e0`: an Int there arrives as a Num. If that matters,
 declare the operator in the file that uses it, or leave the flag off.
+
+### Staying exact: `--rat=fat` and `$*RAT-OVERFLOW`
+
+A Rat's denominator has 64 bits. Arithmetic that needs more gives a Num, so
+a computation that starts exact can stop being exact part of the way
+through, without a word:
+
+```raku
+# harmonic.raku
+my $s = 0;
+for 1..60 -> $i { $s += 1 / $i }
+say $s.^name, " ", $s;
+```
+
+```
+$ rakupp harmonic.raku
+Num 4.679870412951737
+$ rakupp --rat=check harmonic.raku
+...
+Variables that held a Rat
+  $s  line 2  Int once, then Rat 46 times, then Num 14 times
+$ rakupp --rat=fat harmonic.raku
+FatRat 4.6798704129517378171888468119245
+```
+
+**`--rat=fat`** makes such a result a FatRat, whose numerator and denominator
+have no limit. Nothing else changes: a Rat that fits is still a Rat, and
+nothing in the program's tree is rewritten. It works with `--exe`, where the
+binary keeps the setting.
+
+It is Raku's own dynamic variable, set for the whole run. **`$*RAT-OVERFLOW`**
+says what an overflowing Rat becomes, and rakupp reads it as Rakudo does,
+with or without the flag:
+
+| `$*RAT-OVERFLOW` | a Rat past a 64-bit denominator |
+|---|---|
+| `Num` | becomes a Num; the default |
+| `FatRat` | becomes a FatRat; what `--rat=fat` makes the default |
+| `CX::Warn` | becomes a Num, with a warning: `Downgrading Rat 1 / 1208925819614629174706176 to Num` |
+| `Failure` | is a Failure: `Upgrading of Rat 1 / 1208925819614629174706176 not allowed` |
+| `Exception` | dies with that message |
+
+```raku
+{
+    my $*RAT-OVERFLOW = FatRat;     # for this block and what it calls
+    ...
+}
+PROCESS::<$RAT-OVERFLOW> = FatRat;  # for the rest of the program, every thread
+```
+
+A program that sets the variable itself is obeyed where it does, under any
+`--rat` value.
+
+Three things to know before using it on a long computation:
+
+- **Exact numbers grow.** Each multiplication adds the digits of its
+  operands, so a value squared in a loop doubles in length every time
+  round: after twenty squarings of `1/3` the denominator has half a million
+  digits. An iteration that a Num runs in constant time may not finish at
+  all when it is exact. `--rat=check` shows which variables overflow and how
+  often, which is the place to look first.
+- **Only arithmetic stays exact.** `sqrt`, `sin`, `exp` and `pi` are Nums
+  whatever they are given, as in Rakudo, and a Num makes what it meets a Num.
+- **Rakudo folds a literal expression before the setting applies:**
+  `(1 / 2**40) * (1 / 2**40)` is a Num there even under
+  `my $*RAT-OVERFLOW = FatRat`, because it is computed while compiling.
+  rakupp computes it when it runs, so it is a FatRat. With variables the two
+  agree.
 
 ## Finding data races: `--detect-races`
 

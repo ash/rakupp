@@ -196,7 +196,7 @@ program `use`s are found and embedded, so the binary needs nothing at run time.
 | `RAKUPP_TRACE=1` | Report every module as it loads: where it came from, and whether it parsed or came from the cache |
 | `RAKUPP_NO_DECLCHECK=1` | Skip the check that refuses a program naming an undeclared variable before it starts — see [CLI.md](CLI.md) |
 | `RAKUPP_HINTS=1` | Performance hints on stderr, as `--hints` — see [HINTS.md](HINTS.md) |
-| `RAKUPP_RAT=num` | Decimal literals and divisions give Nums, as `--rat=num`; `check` reports where a program's Rats come from — see [CLI.md](CLI.md#rats-as-nums---rat) |
+| `RAKUPP_RAT=num` | Decimal literals and divisions give Nums, as `--rat=num`; `fat` keeps a Rat that outgrows 64 bits exact, as a FatRat; `check` reports where a program's Rats come from — see [CLI.md](CLI.md#rats-as-nums---rat) |
 | `RAKUPP_VM_NAME=moar` | Make `$*VM.name` answer that instead of `cpp`, for modules that branch on it and die on the `else` — see [the FAQ](faq/unknown-vm.md) |
 
 `-I <path>` (or `-I<path>`, repeatable) prepends directories to the module

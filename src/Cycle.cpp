@@ -849,6 +849,10 @@ void cycleDetach(Interpreter* in) noexcept {
     if (g_interp) g_mainId = g_interps.front().second;
 }
 
+// The interpreter attached first: what a runtime routine with none in hand
+// speaks through (RatNum.cpp, a `$*RAT-OVERFLOW = CX::Warn` warning).
+Interpreter* attachedInterpreter() noexcept { return g_interp; }
+
 void cycleDisable() noexcept { g_cycleMode = 0; }
 
 } // namespace rakupp

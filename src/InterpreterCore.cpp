@@ -19207,7 +19207,8 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
             Value v = Value::rat(std::move(n), std::move(d)); v.setFatRat(fat);
             // Rat denominators are capped at uint64: arithmetic that would grow
             // one past that spills to Num (FatRat is arbitrary-precision, never spills).
-            if (!fat && v.ratD() && !v.ratD()->fitsU64()) return Value::number(v.toNum());
+            if (!fat && v.ratD() && !v.ratD()->fitsU64())
+                return RAKUPP_UNLIKELY(ratnum::overflowAsked()) ? ratnum::overflowed(std::move(v)) : Value::number(v.toNum());
             return v;
         };
         auto getN = [](const Value& v) { return v.t == VT::Rat ? *v.ratN() : v.toBig(); };
@@ -19322,7 +19323,8 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
                 Value v; v.t = VT::Rat;
                 v.setRatParts(std::move(n), std::move(d));
                 v.setFatRat(fat);
-                if (!fat && !v.ratD()->fitsU64()) return Value::number(v.toNum());
+                if (!fat && !v.ratD()->fitsU64())
+                    return RAKUPP_UNLIKELY(ratnum::overflowAsked()) ? ratnum::overflowed(std::move(v)) : Value::number(v.toNum());
                 return v;
             };
             // Every power gets a BUDGET of work — limb products, some five seconds'
@@ -31263,6 +31265,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
     // the `=~=` tolerance, readable as well as settable (a `my
     // $*TOLERANCE = …` is found by findDynamicLenient above and wins)
     if (ve->name == "$*TOLERANCE") return Value::number(1e-15);
+    if (ve->name == "$*RAT-OVERFLOW") return Value::typeObj(ratnum::mode() == ratnum::Mode::Fat ? "FatRat" : "Num");
     // …and the process Collation, one per program: `$*COLLATION.set(…)`
     // at the top level adjusts the one every later `coll` reads
     if (ve->name == "$*COLLATION")
