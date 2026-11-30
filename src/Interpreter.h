@@ -3754,6 +3754,8 @@ public:
     unsigned retFastDecide(const Callable& c);       // …and its accepting shortcut (InterpreterCore.cpp)
     unsigned retFastCore(const Callable& c, const std::string& base);   // …for a CORE type (InterpreterBinding.cpp)
     static bool retFastCoreFits(unsigned code, const Value& v);
+    unsigned retFastParent(const Callable& c, const std::string& base);   // …for a parent type or role of a core value (RetFast.cpp)
+    static unsigned retFastPlainKind(const Value& v);                     // which plain core value `v` is, 0 for none
     // the default constructor's build: attributes, argument checks, BUILD/TWEAK
     // (MethodCallPart2.cpp)
     Value constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueList& args, const std::string& nb);

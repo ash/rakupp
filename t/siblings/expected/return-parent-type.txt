@@ -1,0 +1,688 @@
+=== ret-map
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Hash
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Map
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-map-d
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Hash
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Map
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-associative
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Hash
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Map
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Pair
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-associative-d
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Hash
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Map
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Pair
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-iterable
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Hash
+| Array
+| List
+| Map
+| Seq
+| Range
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-positional
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Array
+| List
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Range
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Buf
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-positional-d
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Array
+| List
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Range
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Buf
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-numeric
+| Int
+| Num
+| Rat
+| FatRat
+| died: X::TypeCheck::Return
+| Bool
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Complex
+| IntStr
+| Any
+| Int
+| died: X::TypeCheck::Return
+| Order
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-numeric-d
+| Int
+| Num
+| Rat
+| FatRat
+| died: X::TypeCheck::Return
+| Bool
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Complex
+| IntStr
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Order
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-real
+| Int
+| Num
+| Rat
+| FatRat
+| died: X::TypeCheck::Return
+| Bool
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| IntStr
+| Any
+| Int
+| died: X::TypeCheck::Return
+| Order
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-real-d
+| Int
+| Num
+| Rat
+| FatRat
+| died: X::TypeCheck::Return
+| Bool
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| IntStr
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Order
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-rational
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Rat
+| FatRat
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-cool
+| Int
+| Num
+| Rat
+| FatRat
+| Str
+| Bool
+| Hash
+| Array
+| List
+| Map
+| Seq
+| Range
+| died: X::TypeCheck::Return
+| Complex
+| IntStr
+| Any
+| Int
+| died: X::TypeCheck::Return
+| Order
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-cool-d
+| Int
+| Num
+| Rat
+| FatRat
+| Str
+| Bool
+| Hash
+| Array
+| List
+| Map
+| Seq
+| Range
+| died: X::TypeCheck::Return
+| Complex
+| IntStr
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Order
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-any
+| Int
+| Num
+| Rat
+| FatRat
+| Str
+| Bool
+| Hash
+| Array
+| List
+| Map
+| Seq
+| Range
+| Pair
+| Complex
+| IntStr
+| Any
+| Int
+| Any
+| Order
+| Buf
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-any-d
+| Int
+| Num
+| Rat
+| FatRat
+| Str
+| Bool
+| Hash
+| Array
+| List
+| Map
+| Seq
+| Range
+| Pair
+| Complex
+| IntStr
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Order
+| Buf
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-mu
+| Int
+| Num
+| Rat
+| FatRat
+| Str
+| Bool
+| Hash
+| Array
+| List
+| Map
+| Seq
+| Range
+| Pair
+| Complex
+| IntStr
+| Any
+| Int
+| Any
+| Order
+| Buf
+| Junction
+[exit 0]
+=== ret-stringy
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Str
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| IntStr
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Buf
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-callable
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-dateish
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-hash
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Hash
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-int
+| Int
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Bool
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| IntStr
+| Any
+| Int
+| died: X::TypeCheck::Return
+| Order
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-array
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Array
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-list
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Array
+| List
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-seq
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Seq
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== ret-bool
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Bool
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== method-form
+| Int
+| Num
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== returns-trait
+| Hash
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== explicit-return
+| Array
+| List
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== repeated-calls
+| Int
+| died: X::TypeCheck::Return
+| Rat
+| Int
+| died: X::TypeCheck::Return
+| Rat
+| Int
+| died: X::TypeCheck::Return
+| Rat
+[exit 0]
+=== user-class-named
+| died: X::TypeCheck::Return
+| Numeric
+[exit 0]
+=== subset-of-parent
+| Int
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]
+=== coercion
+| Hash
+| Map
+[exit 0]
+=== constant-alias
+| Int
+| died: X::TypeCheck::Return
+[exit 0]
+=== undefined-smiley
+| died: X::TypeCheck::Return
+| Int
+| Num
+[exit 0]
+=== class-declared-later
+| Int
+| Int
+| died: X::TypeCheck::Return
+[exit 0]
+=== augmented-int
+| Int
+| Int
+| Int
+[exit 0]
+=== role-of-own
+| Int+{R}
+| died: X::TypeCheck::Return
+[exit 0]
+=== typed-array
+| Array[Int]
+| Array[Int]
+| died: X::TypeCheck::Return
+[exit 0]
+=== native-array
+| array[int]
+| array[int]
+[exit 0]
+=== object-hash
+| Hash[Any,Any]
+| Hash[Int]
+[exit 0]
+=== failure
+| died: X::AdHoc
+[exit 0]
+=== enum-member
+| E
+| E
+[exit 0]
+=== allomorph
+| IntStr
+| RatStr
+| IntStr
+[exit 0]

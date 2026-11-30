@@ -9726,7 +9726,11 @@ Value Interpreter::checkRetType(const Callable& c, Value v) {
                 fits = isa(v.obj()->cls.get());
             }
         }
-        else if (kind >= 2) fits = kind == 2 ? v.t == VT::Bool : retFastCoreFits(unsigned(k >> 3) & 15, v);
+        else if (kind == 2) fits = v.t == VT::Bool;
+        else if (kind == 3) {
+            const unsigned code = unsigned(k >> 3) & 15;
+            fits = code == 10 ? (c.ci().retFastMask >> retFastPlainKind(v)) & 1 : retFastCoreFits(code, v);
+        }
         if (fits && (!(k & 4) || isDefined(v))) return v;
     }
     // `--> T` where T is a type capture of the signature is the type it bound

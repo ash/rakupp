@@ -893,11 +893,14 @@ struct CodeInfo : RefCounted {
     // checkRetType's ACCEPTING shortcut for `--> T` / `--> T:D`, resolved once
     // per symbol generation: retFastKey is (generation + 1) << 7 | core << 3 |
     // 'D' bit << 2 | kind — kind 0 none (the full check), 1 a user class
-    // (retFastCls), 2 Bool, 3 a core type (Interpreter::retFastCore's code).
+    // (retFastCls), 2 Bool, 3 a core type (Interpreter::retFastCore's code;
+    // code 10 is a parent type or role of plain core values, and retFastMask
+    // says which kinds of plain value it takes: RetFast.cpp).
     // Only a value that plainly fits returns early; everything else, every
     // refusal included, takes the full check.
     mutable DecidedOnce<uint64_t> retFastKey{0};
     mutable DecidedOnce<ClassInfo*> retFastCls{nullptr};
+    mutable DecidedOnce<uint16_t> retFastMask{0};
     bool isMultiDispatcher = false;
     bool protoDeclared = false;   // a group whose `proto` has run in order, not only been hoisted (importClashesWithLocal)
     // a NAMED routine declared without `our` (`sub f`, `my sub f`, `multi f`):

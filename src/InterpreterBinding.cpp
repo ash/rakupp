@@ -5675,7 +5675,8 @@ unsigned Interpreter::retFastCore(const Callable& c, const std::string& base) {
     static const char* const kCore[] = {"Str", "Int", "Num", "Rat", "Blob", "Buf", "Hash", "Array", "List"};
     unsigned code = 0;
     for (unsigned i = 0; i < std::size(kCore) && !code; i++) if (base == kCore[i]) code = i + 1;
-    if (!code || subsets_.count(base) || !isKnownTypeName(base) ||
+    if (!code) return retFastParent(c, base);   // `--> Map:D`, `--> Numeric`, `--> Positional` (RetFast.cpp)
+    if (subsets_.count(base) || !isKnownTypeName(base) ||
         resolveClassAlias(qualifyDeclType(base, c.ci().pkg)) != base)
         return 0;
     if (c.ci().params)

@@ -73,3 +73,5 @@ curried-subscript/key-on-pair
 curried-subscript/on-item
 curried-subscript/on-str
 curried-subscript/use-hyper
+return-parent-type/constant-alias
+return-parent-type/ret-any-d
