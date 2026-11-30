@@ -2,6 +2,7 @@
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "InterpreterParts.h"
+#include "RatNum.h"
 #include "Sandbox.h"
 
 namespace rakupp {
@@ -9872,6 +9873,7 @@ std::vector<BundledModule> collectModuleGraph(const Program& prog,
         // DISK at run time still exports these names, and a compiled call site
         // has to resolve them the same way either way.
         if (exportsOut) collectExportedSubNames(mp.stmts, *exportsOut);
+        if (!bundled) ratnum::compileUnit(mp, name, /*program=*/false);   // --rat=num --exe: the module too
         std::string blob;
         try { blob = serializeAst(mp); }
         catch (AstSerialError& e) {                       // not embeddable: disk fallback

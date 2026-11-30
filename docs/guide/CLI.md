@@ -74,6 +74,9 @@ compatibility.
   [When something dies](#when-something-dies).
 - `--hints` — performance hints on stderr (`RAKUPP_HINTS=1`); see
   [Performance hints](#performance-hints---hints).
+- `--rat=num|check|compare` — run a numeric program with Nums where it has
+  Rats, or find out where its Rats come from (`RAKUPP_RAT`); see
+  [Rats as Nums](#rats-as-nums---rat).
 - `--detect-races` — report data races between threads, and exit 66; see
   [Finding data races](#finding-data-races---detect-races).
 - `--stagestats`, `--trace`, `--repl-after` — what a run did, as it did it;
@@ -455,6 +458,158 @@ hint: line 1: an exact Rat raised to 10000: its numerator and denominator run to
 The one hint so far, when it fires and what to do about it, is in
 [HINTS.md](HINTS.md). Its static counterpart is the `exact-power` rule of
 `--lint` ([LINT.md](LINT.md)).
+
+## Rats as Nums: `--rat`
+
+In Raku a decimal literal is a Rat, and so is one Int divided by another.
+A Rat is exact, and it makes everything it meets a Rat: after
+`my $h = 1 / $n`, every product and sum that `$h` takes part in is a
+fraction of two integers, reduced after each operation. A numeric program
+written the ordinary way therefore computes with Rats throughout, and runs
+many times slower than the same program on Nums, which are machine floats.
+
+`--rat` is three things: a run that says where a program's Rats come from, a
+run that compares the program both ways, and the switch itself.
+
+```raku
+# integrate.raku
+sub f($x) { $x * $x + 1 }
+my $n = 2_000_000;
+my $h = 1 / $n;
+my $s = 0;
+for ^$n -> $i { $s += f($i * $h) * $h }
+say $s.Num.round(1e-9);
+```
+
+**`--rat=check`** runs the program as written and, when it ends, reports on
+stderr. The program's own output is untouched.
+
+```
+$ rakupp --rat=check integrate.raku
+1.333333083
+
+--rat=check: integrate.raku
+
+Divisions that made a Rat
+  line 4  once  my $h = 1 / $n;
+
+Variables that held a Rat
+  $s  line 5  Int once, then Rat 2,000,000 times
+  $h  line 4  Rat once
+
+With --rat=num
+  integrate.raku  0 literals and 1 division give Nums
+
+A Num is a 64-bit float: 0.1 + 0.2 is no longer exactly 0.3, and a division by
+zero fails at the division. To see what that does to this program:
+  rakupp --rat=compare integrate.raku   run it both ways; compare the output and the time
+  rakupp --rat=num integrate.raku       run it with Nums
+```
+
+One division, run once, is why two million additions were Rat additions.
+The run is slower than a plain one, because every store into a scalar and
+every division is recorded.
+
+**`--rat=compare`** runs the program twice, as written and with `--rat=num`,
+and says how long each took and whether the output agrees. It exits 0 when
+the output is the same and 1 when it differs.
+
+```
+$ rakupp --rat=compare integrate.raku
+--rat=compare: running integrate.raku twice
+  as written      2.735 s
+  --rat=num       0.385 s   7.1 times faster
+  The output is the same (1 line).
+```
+
+The program really runs twice, so a program that writes files or talks to a
+network does that twice. A file on standard input (`< data.txt`) is given
+to both runs; a terminal or a pipe is not read, and both runs get an empty
+input.
+
+**`--rat=num`** runs the program with Nums. It works with `--exe` too, where
+the gain is larger: the program above compiles to a binary that takes 2.4 s
+as written and 0.03 s with `--rat=num --exe -O` (Apple M4).
+
+| Knob | Meaning |
+|---|---|
+| `--rat=num` | decimal literals are Nums, and a division gives a Num |
+| `--rat=check` | run as written; report where the Rats come from |
+| `--rat=compare` | run both ways; compare the output and the time |
+| `--rat=off` | as written, whatever the environment says |
+| `RAKUPP_RAT=num`, `RAKUPP_RAT=check` | the same switch as an environment variable |
+
+### What `--rat=num` changes
+
+Each file of the program, the main one and every module it loads, is changed
+in memory after it is parsed and before any of it runs. The source is not
+touched, and neither is the parsed-module cache: the next run without the
+flag gets the program as written.
+
+- A decimal literal is a Num: `0.1` is `0.1e0`. So are `<1/3>`, `½` and
+  `:16<A.8>`, and `<0.5>` is a `NumStr`.
+- A division gives a Num: `$a / $b`, `$x /= $b`, `@a »/» $b`. The right
+  operand is multiplied by `1e0` first, and a literal operand becomes a Num
+  literal, so `1 / $n` runs as `1e0 / $n`.
+- Nothing else changes. `div`, `%` and `**` give what they gave, an Int stays
+  an Int, and a Complex division is a Complex division.
+
+A Num is a 64-bit float, so three things a program can observe do change:
+
+- **Sums of decimals are no longer exact.** `0.1 + 0.2 == 0.3` is False, and
+  `say 0.1 + 0.2` prints `0.30000000000000004`.
+- **A division by zero fails at the division.** `1 / 0` is a Rat that
+  only dies when it is printed; `1e0 / 0` is a Failure at once.
+- **The type is Num.** `.nude`, `.numerator`, `~~ Rat` and a `multi` on `Rat`
+  no longer apply.
+
+A file that depends on the third is left as it is: **a file that names
+`Rat`, `FatRat`, `Rational` or `RatStr`, or calls `.nude`, `.numerator` or
+`.denominator`, runs as written.** For the main program one line on stderr
+says so; for a module `--rat=check` lists it as kept. The modules built into
+rakupp are always kept, and a file that declares an `infix:</>` or
+`infix:<*>` of its own keeps its divisions and has only its literals changed.
+
+**What a kept file declared a Rat stays a Rat.** The values that reach it now
+come from files that compute with Nums, so its declarations take a Num the
+way the coercion type `Rat(Num)` does: a Rat is taken as it is, a Num is
+converted with `.Rat`, and anything else is refused as before.
+
+```raku
+# Bank.rakumod, kept: it names Rat
+sub cents(Rat $x) is export { ($x * 100).Int }
+
+# the program, switched
+say cents(19.99);        # 1999: $x is the Rat 1999/100
+```
+
+This covers a `Rat` parameter, a `has Rat` attribute and a `my Rat` variable.
+`.Rat` finds the simplest fraction within 1e-6, so `0.1 + 0.2` arrives as
+3/10, and a literal with more than six decimal places arrives rounded to a
+nearby fraction. Two declarations are not covered:
+
+- a `multi` with other candidates in the same file is left to dispatch as
+  written, so a Num goes to the `Num` candidate if there is one and is
+  refused if there is not;
+- a `--> Rat` return type still refuses a Num.
+
+### What it does not reach
+
+These still give Rats under `--rat=num`:
+
+- `**` with a negative exponent (`2 ** -1`), `[/]`, and `X/` or `Z/` between
+  two lists;
+- a string that becomes a number: `+"0.5"`, a value from `@*ARGS` or
+  `prompt`;
+- `.Rat`, `Rat.new` and `FatRat`, which ask for one by name;
+- code compiled at run time: an `EVAL` string, a code block inside a regex.
+
+Such a Rat becomes a Num at the first operation it shares with a Num, and at
+any division. `--rat=check` shows the variables that still hold one.
+
+A module that exports a `/` for its own type sees the right operand after
+the multiplication by `1e0`: an Int there arrives as a Num. If that matters,
+declare the operator in the file that uses it, or leave the flag off.
 
 ## Finding data races: `--detect-races`
 

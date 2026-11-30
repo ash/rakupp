@@ -3,6 +3,7 @@
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include <unordered_set>
 #include "InterpreterParts.h"
+#include "RatNum.h"
 #include "CompileTime.h"
 #include "Sandbox.h"
 #include "AotModules.h"
@@ -2040,6 +2041,7 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
             std::unique_lock<std::mutex> kl(sharedMut_, std::defer_lock); if (parallelMode_) kl.lock();
             unitNameOfFile_[srcPath] = name;
         }
+        if (srcPath.rfind("rakupp:", 0) != 0) ratnum::onUnit(*prog, name, srcPath);   // --rat
         loadParsed(prog, finish);
         // (after the load: a refused tag fails the `use`, and the module stays loaded)
         if (doImport && !requireForm) checkImportTags(name, importArgs);   // (a `require` list names symbols)
@@ -9414,6 +9416,7 @@ int Interpreter::run(Program& prog) {
     // keeps the namespace open in its own body wherever it is called from.
     if (prog.usesRakuAst) { rakuAstPragma_ = true; anyRevSwitch_ = true; rakuAstMaterialize(); }
     if (prog.langRev != 1) anyRevSwitch_ = true;
+    ratnum::onUnit(prog, srcFile_.empty() ? "-e" : srcFile_, srcFile_);   // --rat: before anything of it runs
     unitPush(&prog);
     struct UnitGuard { Interpreter& I; ~UnitGuard() { I.unitPop(); } } unitG{*this};
     { // mainline sink warnings, printed before execution (Rakudo compile-time style)

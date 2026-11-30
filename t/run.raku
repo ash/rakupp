@@ -1618,6 +1618,161 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         ok(!$o.contains('[exact-power]'), 'lint: a Num base, a small literal power and an Int base are not');
     }
 
+    # --rat=num: a decimal literal is a Num and a division gives one, in the
+    # program and in its modules, with the source and the parsed-module cache
+    # left alone; --rat=check runs the program as written and says where its
+    # Rats come from; --rat=compare runs it both ways (RatNum.h).
+    {
+        my $prog = 'my $n = 4; my $h = 1 / $n; my $s = 0; $s += $_ * $h for ^3; say $s, " ", $s.^name, " ", 0.1 + 0.2 == 0.3';
+        my ($o, $e, $x) = run-rakupp-err('-e', $prog);
+        ok($x == 0 && $o eq "0.75 Rat True\n", 'without --rat, a division of Ints is a Rat');
+        ($o, $e, $x) = run-rakupp-err('--rat=num', '-e', $prog);
+        ok($x == 0 && $o eq "0.75 Num False\n" && $e eq '', '--rat=num: the same program computes with Nums, and says nothing');
+        my $p = run($*EXECUTABLE, '-e', $prog, :out, :!err, :env(%(|%*ENV, RAKUPP_RAT => 'num')));
+        ok($p.out.slurp(:close) eq "0.75 Num False\n", 'RAKUPP_RAT=num is the same switch');
+        ($o, $e, $x) = run-rakupp-err('--rat=off', '-e', $prog);
+        ok($o eq "0.75 Rat True\n", '--rat=off: as written');
+        ($o, $e, $x) = run-rakupp-err('--rat=sometimes', '-e', $prog);
+        ok($x == 4 && $e.contains('--rat wants num, check, compare or off'), '--rat with a value it does not know is a usage error');
+
+        # every spelling of a Rat literal and of a division
+        my %forms =
+            '(7 / 2).raku'                        => '3.5e0',
+            '("7" / 2).raku'                      => '3.5e0',
+            '{ my $v = 12; $v /= 5; $v }().raku'  => '2.4e0',
+            '0.25.raku'                           => '0.25e0',
+            '<3/4>.raku'                          => '0.75e0',
+            '<0.75>.^name'                        => 'NumStr',
+            '½.raku'                              => '0.5e0',
+            ':16<A.8>.raku'                       => '10.5e0',
+            '(* / 4)(2).raku'                     => '0.5e0',
+            '(2 / *)(4).raku'                     => '0.5e0',
+            '((1, 2, 4) »/» 2).raku'              => '(0.5e0, 1e0, 2e0)',
+            '{ my @m = 2, 4; (1, 2) »/« @m }().raku' => '(0.5e0, 0.5e0)',
+            '(1, 2 X/ 4).raku'                    => '(0.25e0, 0.5e0).Seq',
+            '(sub ($d = 0.5) { $d })().raku'      => '0.5e0',
+            # …and what is not a Rat is not touched
+            '((1+2i) / 2).raku'                   => '<0.5+1i>',
+            '(7 div 2).raku'                      => '3',
+            '(2 ** 10).raku'                      => '1024',
+            '(6e0 / 4).raku'                      => '1.5e0',
+            'sprintf("%.3f", 1 / 3)'              => '0.333';
+        my @off;
+        for %forms.sort -> (:key($src), :value($want)) {
+            ($o, $e, $x) = run-rakupp-err('--rat=num', '-e', "say $src");
+            @off.push("$src gave {$o.chomp}, not $want") unless $x == 0 && $o eq "$want\n";
+        }
+        ok(!@off, "--rat=num: {%forms.elems} spellings of a literal and of a division");
+        diag($_) for @off;
+        ($o, $e, $x) = run-rakupp-err('--rat=num', '-e', 'my $z = 0; my $r = 1 / $z; say $r.^name');
+        ok($o eq "Failure\n", '--rat=num: a division by zero is a Failure at the division, as a Num division is');
+
+        # a unit that names Rat is left as written, and the main program says so
+        ($o, $e, $x) = run-rakupp-err('--rat=num', '-e', 'my Rat $x = 0.5; say $x.nude');
+        ok($x == 0 && $o eq "(1 2)\n" && $e.contains('names Rat (line 1), so it runs as written'),
+           '--rat=num: a program that names Rat runs as written, with one line saying why');
+        ($o, $e, $x) = run-rakupp-err('--rat=num', '-e', 'say "a Rat is exact: ", 0.5.raku');
+        ok($o eq "a Rat is exact: 0.5e0\n" && $e eq '', '--rat=num: the word in a string names nothing');
+        # …and so are a unit's divisions when it declares a `/` of its own
+        ($o, $e, $x) = run-rakupp-err('--rat=num', '-e',
+            'class V { has $.x }; multi infix:</>(V $a, Int $n) { V.new(x => $a.x div $n) }; say (V.new(x => 9) / 2).x, " ", 0.5.raku');
+        ok($x == 0 && $o eq "4 0.5e0\n", '--rat=num: a unit with its own infix:</> keeps its divisions, and its literals still change');
+
+        # modules: switched in memory, kept when they name Rat, the cache untouched
+        my $dir = $*TMPDIR.add("rakupp-suite-rat-$*PID");
+        my $lib = $dir.add('lib');
+        $lib.mkdir;
+        $lib.add('RatGeom.rakumod').spurt: "unit module RatGeom;\nsub half(\$x) is export \{ \$x / 2 \}\nsub tenth() is export \{ 0.1 \}\n";
+        $lib.add('RatMoney.rakumod').spurt: "unit module RatMoney;\nsub cents(Rat \$x) is export \{ (\$x * 100).Int \}\nsub price() is export \{ 19.99 \}\n";
+        my $main = $dir.add('main.raku');
+        $main.spurt: q:to/END/;
+            use RatGeom;
+            use RatMoney;
+            my $a = 0;
+            $a += half($_) for 1..3;
+            say $a.raku, " ", tenth().raku, " ", cents(price());
+            END
+        my @run = '-I', $lib.Str, $main.Str;
+        ($o, $e, $x) = run-rakupp-err(|@run);
+        ok($x == 0 && $o eq "3.0 0.1 1999\n", 'a program and two modules, as written');
+        ($o, $e, $x) = run-rakupp-err('--rat=num', |@run);
+        ok($x == 0 && $o eq "3e0 0.1e0 1999\n" && $e eq '',
+           '--rat=num reaches a module, and leaves the one that names Rat as written');
+        ($o, $e, $x) = run-rakupp-err('--rat=num', |@run);
+        ok($o eq "3e0 0.1e0 1999\n", '…and again with the modules read from the cache');
+        ($o, $e, $x) = run-rakupp-err(|@run);
+        ok($o eq "3.0 0.1 1999\n", '…which still holds them as written');
+
+        # what a kept unit declared a Rat stays one, and takes the Num a switched
+        # unit hands it: a parameter, an attribute, a variable
+        $lib.add('RatBank.rakumod').spurt: q:to/END/;
+            unit module RatBank;
+            sub cents(Rat $x) is export { ($x * 100).Int ~ " " ~ $x.^name }
+            class Account is export {
+                has Rat $.balance;
+                method add(Rat $d) { Account.new(balance => $!balance + $d) }
+            }
+            multi kind(Rat $x) is export { "rat" }
+            multi kind(Num $x) is export { "num" }
+            multi lone(Rat $x) is export { $x.^name }
+            END
+        my $bank = $dir.add('bank.raku');
+        $bank.spurt: q:to/END/;
+            use RatBank;
+            my $p = 0.1 + 0.2;
+            say cents(19.99), " ", cents($p);
+            my $a = Account.new(balance => 10.5).add(0.25);
+            say $a.balance.raku, " ", $a.balance.^name;
+            say lone(0.5), " ", kind(0.5), " ", (try cents("x")) // "refused";
+            END
+        ($o, $e, $x) = run-rakupp-err('-I', $lib.Str, $bank.Str);
+        ok($x == 0 && $o eq "1999 Rat 30 Rat\n10.75 Rat\nRat rat refused\n", 'a module with Rat parameters and a Rat attribute, as written');
+        ($o, $e, $x) = run-rakupp-err('--rat=num', '-I', $lib.Str, $bank.Str);
+        ok($x == 0 && $o eq "1999 Rat 30 Rat\n10.75 Rat\nRat num refused\n",
+           '--rat=num: its declared Rats stay Rats and take a Num; a multi with a Num sibling is left to dispatch');
+        my $keptmain = $dir.add('keptmain.raku');
+        $keptmain.spurt: "use RatGeom;\nmy Rat \$r = half(3);\n\$r = half(5);\nsay \$r.raku, ' ', \$r.^name;\n";
+        ($o, $e, $x) = run-rakupp-err('--rat=num', '-I', $lib.Str, $keptmain.Str);
+        ok($x == 0 && $o eq "2.5 Rat\n" && $e.contains('names Rat (line 2), so it runs as written'),
+           '--rat=num: a declared Rat variable in a kept program takes a switched module\'s Num');
+
+        # --rat=check: stdout as written; on stderr, where the Rats come from
+        ($o, $e, $x) = run-rakupp-err('--rat=check', |@run);
+        ok($x == 0 && $o eq "3.0 0.1 1999\n", '--rat=check: the program runs as written');
+        contains-all($e, ['--rat=check: ' ~ $main.Str,
+                          'Divisions that made a Rat', 'RatGeom line 2', '3 times', 'sub half($x) is export { $x / 2 }',
+                          'Decimal literals, each one a Rat',
+                          'Variables that held a Rat', 'Int once, then Rat 3 times',
+                          'With --rat=num', '1 literal and 1 division give Nums',
+                          'kept as written', 'it names Rat (line 2)',
+                          'rakupp --rat=compare ' ~ $main.Str],
+                     '--rat=check: the report names the division, the variable, and what each unit would get');
+        ($o, $e, $x) = run-rakupp-err('--rat=check', '-e', 'my $s = 0; $s += $_ * 2 for ^5; say $s');
+        ok($o eq "20\n" && $e.contains('--rat=num would change nothing'), '--rat=check: a program with no Rat is told so');
+        ($o, $e, $x) = run-rakupp-err('--rat=check', '-e', 'my $t = now; my $d = now - $t; say 1');
+        ok($e.contains('--rat=num would change nothing'), '--rat=check: an Instant is not one of the program\'s Rats');
+        # the recorder sees a store inside a loop a kernel would have run
+        ($o, $e, $x) = run-rakupp-err('--rat=check', '-e', 'my $h = 1 / 8; my $s = 0; for ^1000 -> $i { $s = $s + $i * $h }; say $s');
+        ok($o eq "62437.5\n" && $e.contains('Int once, then Rat 1,000 times'), '--rat=check: every store in a hot loop is counted');
+
+        # --rat=compare: both runs, the times, and whether the output agrees
+        ($o, $e, $x) = run-rakupp-err('--rat=compare', '-e', 'say (1 / 4) + 1');
+        ok($x == 0 && $o eq '' && $e.contains('running') && $e.contains('The output is the same (1 line).'),
+           '--rat=compare: a program whose output is the same either way exits 0');
+        ($o, $e, $x) = run-rakupp-err('--rat=compare', '-e', 'say 1; say 0.1 + 0.2');
+        ok($x == 1 && $e.contains('The output differs in 1 of 2 lines, first at line 2:') &&
+           $e.contains('as written   0.3') && $e.contains('--rat=num    0.30000000000000004'),
+           '--rat=compare: a difference is shown, both sides, and exits 1');
+        # --exe: the program and the modules it embeds are compiled switched
+        my $bin = $dir.add('main-bin').Str;
+        my $c = run($*EXECUTABLE, '--rat=num', '--exe', '-I', $lib.Str, $main.Str, '-o', $bin, :out, :err);
+        $c.out.slurp(:close); $c.err.slurp(:close);
+        my $b = run($bin ~ ($*DISTRO.is-win ?? '.exe' !! ''), :out, :err);
+        ok($b.out.slurp(:close) eq "3e0 0.1e0 1999\n", '--rat=num --exe: the binary computes with Nums, its module too');
+        $b.err.slurp(:close);
+        run('rm', '-rf', $dir.Str) unless $*DISTRO.is-win;
+    }
+
     # --hints: the same finding at run time, once per line, on stderr only.
     {
         my $prog = 'my $n = 10 ** 4; say ((1 + 1/$n) ** $n).^name; say ((1 + 1/$n) ** $n).^name';

@@ -48,4 +48,22 @@ std::string serializeAst(const Program& prog, bool stripLines = false);
 // miss and parse the source instead.
 void deserializeAst(const std::string& blob, Program& out);
 
+// A walk over every node of a tree, driven by the SAME per-node field lists
+// the cache is written from: a field that is saved is walked, so a walker
+// cannot fall behind Ast.h the way a hand-written one does. `expr` is called
+// before a node's children and `exprDone` after them, `stmt` and `stmtDone`
+// likewise, and `str` receives every string field of whichever node is open.
+// A visitor may change the fields and the children of the node it is handed
+// (RatNum.cpp rewrites a division's right operand); it must not replace the
+// node itself, which a shared owner may hold.
+struct AstVisitor {
+    virtual ~AstVisitor() = default;
+    virtual void expr(Expr&) {}
+    virtual void exprDone(Expr&) {}
+    virtual void stmt(Stmt&) {}
+    virtual void stmtDone(Stmt&) {}
+    virtual void str(const std::string&) {}
+};
+void walkAst(Program& prog, AstVisitor& v);
+
 } // namespace rakupp

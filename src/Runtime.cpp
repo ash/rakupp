@@ -7,6 +7,7 @@
 #include "Lexer.h"
 #include "Parser.h"
 #include "Pod.h"
+#include "RatNum.h"
 #include <cctype>
 #include <cstdio>      // _fileno (Windows console check)
 #include <cstdlib>
@@ -293,6 +294,7 @@ int rakuppRunOn(Interpreter& interp, const std::string& src, std::vector<std::st
         return -1;
     };
     StageClock stage;   // --stagestats: reports from its destructor, whichever way this returns
+    struct RatReport { ~RatReport() { ratnum::report(); } } ratReport;   // --rat=check: likewise
     try {
         // The main program gets the same precompiled-AST cache its modules do —
         // keyed on this file's path, validated against its contents. A cache hit

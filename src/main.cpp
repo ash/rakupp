@@ -2,6 +2,7 @@
 #include "BuildInfo.h"
 #include "Runtime.h"
 #include "Profiler.h"
+#include "RatNum.h"
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -2030,6 +2031,7 @@ static int compileNative(const std::string& src, const std::string& srcName, std
         parser.libPaths_ = effectiveSearchPath(libPaths); // find a `use`d module's operators
         parser.srcFile_ = srcName;
         Program prog = parser.parseProgram();
+        rakupp::ratnum::compileUnit(prog, srcName);   // --rat=num
         applyCompileTimeValues(prog, g_ct);
         // The program is compiled; its MODULES ride along as parsed ASTs, so the
         // binary is self-sufficient. (Natively compiling module code is a separate
@@ -2154,6 +2156,7 @@ static int compileAotAst(const std::string& src, const std::string& srcName, std
         parser.srcFile_ = srcName;
         finish = lexer.finishData();
         Program prog = parser.parseProgram();
+        rakupp::ratnum::compileUnit(prog, srcName);   // --rat=num
         applyCompileTimeValues(prog, g_ct);
         // Everything the program `use`s, resolved and parsed NOW, so the binary
         // carries it. Anything unresolvable is simply absent and falls back to a
@@ -2594,6 +2597,105 @@ static void dropEnv(const std::string& key) {
     unsetenv(key.c_str());
 #endif
 }
+// --rat=compare: the program runs twice, as written and with RAKUPP_RAT=num,
+// each with its output in a file, and the answer is whether the two agree
+// and how long each took. Twice is the point, and it is why this is a value
+// the user asks for and not something --rat=check does on its own: a program
+// that writes files or talks to a network does that twice too.
+static int ratCompare(int argc, char** argv) {
+    namespace fs = std::filesystem;
+    std::string cmd, shown;
+    bool dropped = false, pastFlags = false;
+    for (int i = 0; i < argc; i++) {
+        const std::string a = argv[i];
+        if (!dropped && a == "--rat=compare") { dropped = true; continue; }
+        cmd += (i ? " " : "") + shq(a);
+        if (i && !pastFlags && (a.empty() || a[0] != '-')) { pastFlags = true; shown = a; }
+    }
+    std::error_code ec;
+    const std::string base = (fs::temp_directory_path(ec) / ("rakupp-rat-" + std::to_string((long long)
+        std::chrono::steady_clock::now().time_since_epoch().count()))).string();
+    const std::string in = base + ".in";
+    // Both runs have to be given the same input. A file on standard input
+    // (`< data.txt`) is read once here and handed to each; anything else, a
+    // terminal or a pipe that may never end, is not read at all, and the two
+    // runs get an empty input.
+#ifdef _WIN32
+    struct _stat64 st;
+    const bool isFile = ::_fstat64(::_fileno(stdin), &st) == 0 && (st.st_mode & _S_IFMT) == _S_IFREG;
+    const char* const nowhere = "NUL";
+#else
+    struct stat st;
+    const bool isFile = ::fstat(0, &st) == 0 && S_ISREG(st.st_mode);
+    const char* const nowhere = "/dev/null";
+#endif
+    if (isFile) { std::ofstream f = openOut(in); f << std::cin.rdbuf(); }
+    auto slurp = [](const std::string& p) { std::ifstream f(p, std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+    struct Run { std::string out, err; int rc = 0; double s = 0; };
+    auto run = [&](const char* tag, bool num) {
+        if (num) putEnv("RAKUPP_RAT", "num", true); else dropEnv("RAKUPP_RAT");
+        Run r;
+        const std::string o = base + "." + tag + "-out", e = base + "." + tag + "-err";
+        const auto t0 = std::chrono::steady_clock::now();
+        r.rc = runCommand(cmd + " < " + (isFile ? shq(in) : std::string(nowhere)) + " > " + shq(o) + " 2> " + shq(e));
+        r.s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+#ifndef _WIN32
+        if (r.rc > 255) r.rc >>= 8;
+#endif
+        r.out = slurp(o); r.err = slurp(e);
+        removeFile(o); removeFile(e);
+        return r;
+    };
+    std::cerr << "--rat=compare: running " << (shown.empty() ? "the program" : shown) << " twice\n";
+    const Run a = run("a", false), b = run("b", true);
+    if (isFile) removeFile(in);
+    auto lines = [](const std::string& t) {
+        std::vector<std::string> ls; std::string l;
+        for (std::istringstream is(t); std::getline(is, l);) ls.push_back(l);
+        return ls;
+    };
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "  as written   %8.3f s\n  --rat=num    %8.3f s", a.s, b.s);
+    std::cerr << buf;
+    if (b.s > 0 && a.s / b.s >= 1.15) { std::snprintf(buf, sizeof buf, "   %.1f times faster", a.s / b.s); std::cerr << buf; }
+    else if (a.s > 0 && b.s / a.s >= 1.15) { std::snprintf(buf, sizeof buf, "   %.1f times slower", b.s / a.s); std::cerr << buf; }
+    std::cerr << "\n";
+    bool same = a.rc == b.rc;
+    if (!same) std::cerr << "  The exit status differs: " << a.rc << " as written, " << b.rc << " with Nums.\n";
+    auto differ = [&](const char* what, const std::string& x, const std::string& y) {
+        const auto lx = lines(x), ly = lines(y);
+        if (x == y) { std::cerr << "  " << what << " is the same (" << lx.size() << (lx.size() == 1 ? " line" : " lines") << ").\n"; return; }
+        same = false;
+        size_t first = 0, n = 0;
+        const size_t most = std::max(lx.size(), ly.size());
+        for (size_t i = most; i-- > 0;)
+            if ((i < lx.size() ? lx[i] : std::string()) != (i < ly.size() ? ly[i] : std::string())) { first = i; n++; }
+        auto cut = [](std::string l) { if (l.size() > 100) { l.resize(97); l += "..."; } return l; };
+        std::cerr << "  " << what << " differs in " << n << " of " << most << (most == 1 ? " line" : " lines") << ", first at line " << first + 1 << ":\n"
+                  << "    as written   " << (first < lx.size() ? cut(lx[first]) : "(no such line)") << "\n"
+                  << "    --rat=num    " << (first < ly.size() ? cut(ly[first]) : "(no such line)") << "\n";
+    };
+    differ("The output", a.out, b.out);
+    if (a.err != b.err) differ("What it wrote to stderr", a.err, b.err);
+    return same ? 0 : 1;
+}
+
+// The flags that only set a knob the environment has, so that every site
+// reads one answer and a child process hears it too: a bare --color (always),
+// --hints, and --rat=VALUE (RatNum.h). True when `a` was one of them; `rc` is
+// then the status to exit with, or -1 to carry on.
+static bool knobFlag(const std::string& a, int argc, char** argv, int& rc) {
+    rc = -1;
+    if (a == "--color" || a == "--colour") { putEnv("RAKUPP_COLOR", "1", true); return true; }
+    if (a == "--hints") { putEnv("RAKUPP_HINTS", "1", true); return true; }
+    if (a.rfind("--rat=", 0) != 0) return false;
+    const std::string v = a.substr(6);
+    if (v == "num" || v == "check") putEnv("RAKUPP_RAT", v, true);
+    else if (v == "off") dropEnv("RAKUPP_RAT");
+    else if (v == "compare") rc = ratCompare(argc, argv);
+    else { std::cerr << "--rat wants num, check, compare or off\n"; rc = 4; }
+    return true;
+}
 static std::string loadEnvFile(const std::string& path) {
     std::ifstream in(path);
     if (!in) return "--env-file: cannot open " + path;
@@ -2782,6 +2884,7 @@ static const FlagDoc kFlagDocs[] = {
     {"--runtime", 0, nullptr, "write just the JavaScript runtime"},
     {"--fallback", 1, "wasm", "accept a program outside the JavaScript core"},
     {"--profile", 1, "FILE", "routine-level wall-time profile"},
+    {"--rat", 1, "num check compare off", "Rats as Nums; check says where the Rats of a program come from"},
     {"--seed", 1, nullptr, "pin the random generator"},
     {"--sandbox", 1, "language", "no files, processes, network, native code or environment for the program"},
     {"--stack-size", 1, nullptr, "the stack of the program thread, the recursion ceiling"},
@@ -3443,13 +3546,12 @@ int main(int argc, char** argv) {
             // has (RAKUPP_COLOR=0|1), so every colour site — the backtrace, the
             // REPL — reads one answer. `auto` is the default: a terminal,
             // unless NO_COLOR is set. A bare --color means always.
-            if (a == "--color" || a == "--colour") { putEnv("RAKUPP_COLOR", "1", true); continue; }
             // --hints: the engine says on stderr when a construct is costing far
             // more than it looks, and what to write instead. It sets the knob the
             // environment has, RAKUPP_HINTS=1, as --color does, so a child
             // process hears it too. Off by default: Rakudo prints nothing there,
             // and a program's stderr is part of what it does.
-            if (a == "--hints") { putEnv("RAKUPP_HINTS", "1", true); continue; }
+            if (int rc; knobFlag(a, argc, argv, rc)) { if (rc >= 0) return rc; continue; }   // …and --rat=VALUE
             if (a == "--detect-races") { detectRaces = true; continue; }
             if (a.rfind("--color=", 0) == 0 || a.rfind("--colour=", 0) == 0) {
                 std::string v = a.substr(a.find('=') + 1);
@@ -4012,6 +4114,7 @@ int main(int argc, char** argv) {
 "  -i[.ext]                     With -n/-p: edit the argument files in place\n"
 "                               (extension glued, as in perl: -pi.bak keeps a\n"
 "                               backup; the current file is $*ARGV)\n"
+"  --rat=num|check|compare      Rats as Nums; check says where the Rats of a program come from\n"
 "  --profile[=FILE]             Routine-level wall-time profile after the run\n"
 "                               (stderr by default; a .json FILE gets JSON).\n"
 "                               Builtins are attributed to their caller\n"

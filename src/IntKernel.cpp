@@ -45,6 +45,7 @@
 // RAKUPP_NO_KERNELS=1 turns the whole thing off (A/B and gates);
 // RAKUPP_KERNEL_TRACE=1 names each sub and loop as its kernel is decided.
 #include "InterpreterParts.h"
+#include "RatNum.h"
 #include "IntOps.h"
 #include "BuiltinsShared.h"   // graphemeCount
 #include "PlainFill.h"
@@ -4180,7 +4181,7 @@ bool callsBound(const std::vector<IKernel*>& graph, const IKernel* root = nullpt
 void intKernelFree(void* k) { delete static_cast<IKernel*>(k); }
 
 bool Interpreter::tryIntKernel(Callable& c, ValueList& args, int callDepth, Value& out) {
-    if (g_noKernels || g_traceStmts) return false;
+    if (g_noKernels || g_traceStmts || ratnum::recording) return false;
     signed char st = c.ci().intKernel.state.load(std::memory_order_acquire);
     if (st == 2) st = awaitKernelVerdict(c.ci().intKernel.state);
     if (st == 0 || st == 2) return false;
@@ -4284,7 +4285,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     const bool isFor = loop->kind == NK::ForStmt;
     // (`--cnp` / `--jit` sites see only the loops a kernel declines: the kernel
     // is asked first, and it caches a refusal)
-    if (g_noKernels || g_traceStmts || (isFor && lo > hi)) return false;
+    if (g_noKernels || g_traceStmts || ratnum::recording || (isFor && lo > hi)) return false;
     // The kernel holds the loop's variables in its frame until the loop is
     // done. While another thread is live (PARALLEL-SCALING-PLAN P5) it may
     // hold only variables no other thread can reach, checked at entry below;

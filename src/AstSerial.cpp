@@ -71,7 +71,22 @@ struct Reader {
     }
 };
 
+// The third stream: it writes nowhere and hands each node to a visitor
+// (walkAst). It takes the WRITE direction of every field list.
+struct Walker {
+    AstVisitor& v;
+    static constexpr bool reading = false;
+    bool stripLines = false;
+    void raw(const void*, size_t) {}
+    void u8(uint8_t) {}
+    void uvar(uint64_t) {}
+    void ivar(int64_t) {}
+};
+
 // ---- scalar field operations, one overload set per direction ------------
+
+template <class T> inline void io_(Walker&, const T&) {}
+inline void io_(Walker& w, const std::string& s) { w.v.str(s); }
 
 inline void io_(Writer& w, bool v)              { w.u8(v ? 1 : 0); }
 inline void io_(Reader& r, bool& v)             { v = r.u8() != 0; }
@@ -624,6 +639,7 @@ template <class IO> void ioExpr(IO& io, ExprPtr& e) {
         }
     } else {
         if (!e) { io.u8(kNull); return; }
+        if constexpr (std::is_same_v<IO, Walker>) io.v.expr(*e);
         io.u8((uint8_t)e->kind);
         uint64_t line = io.stripLines ? 0 : (uint64_t)(e->line < 0 ? 0 : e->line);
         io.uvar(line << 2 | (e->blockPart ? 2 : 0) | (e->inParens ? 1 : 0));
@@ -633,6 +649,7 @@ template <class IO> void ioExpr(IO& io, ExprPtr& e) {
 #undef X
             default: throw AstSerialError{"unserializable expression kind"};
         }
+        if constexpr (std::is_same_v<IO, Walker>) io.v.exprDone(*e);
     }
 }
 
@@ -651,6 +668,7 @@ template <class IO> void ioStmt(IO& io, StmtPtr& s) {
         if (!label.empty()) markCoopLoopControl(s.get());   // derived, as the parser derives it
     } else {
         if (!s) { io.u8(kNull); return; }
+        if constexpr (std::is_same_v<IO, Walker>) io.v.stmt(*s);
         io.u8((uint8_t)s->kind);
         io.uvar(io.stripLines ? 0 : (uint64_t)(s->line < 0 ? 0 : s->line));
         io_(io, s->label);
@@ -660,6 +678,7 @@ template <class IO> void ioStmt(IO& io, StmtPtr& s) {
 #undef X
             default: throw AstSerialError{"unserializable statement kind"};
         }
+        if constexpr (std::is_same_v<IO, Walker>) io.v.stmtDone(*s);
     }
 }
 
@@ -673,10 +692,12 @@ template <class IO> void ioBlock(IO& io, std::unique_ptr<Block>& b) {
         visit(io, *b);
     } else {
         if (!b) { io.u8(kNull); return; }
+        if constexpr (std::is_same_v<IO, Walker>) io.v.stmt(*b);
         io.u8(0);
         io.uvar(io.stripLines ? 0 : (uint64_t)(b->line < 0 ? 0 : b->line));
         io_(io, b->label);
         visit(io, *b);
+        if constexpr (std::is_same_v<IO, Walker>) io.v.stmtDone(*b);
     }
 }
 template <class IO> void ioSubDecl(IO& io, std::unique_ptr<SubDecl>& d) {
@@ -688,10 +709,12 @@ template <class IO> void ioSubDecl(IO& io, std::unique_ptr<SubDecl>& d) {
         visit(io, *d);
     } else {
         if (!d) { io.u8(kNull); return; }
+        if constexpr (std::is_same_v<IO, Walker>) io.v.stmt(*d);
         io.u8(0);
         io.uvar(io.stripLines ? 0 : (uint64_t)(d->line < 0 ? 0 : d->line));
         io_(io, d->label);
         visit(io, *d);
+        if constexpr (std::is_same_v<IO, Walker>) io.v.stmtDone(*d);
     }
 }
 
@@ -710,6 +733,11 @@ std::string serializeAst(const Program& prog, bool stripLines) {
     auto& stmts = const_cast<std::vector<StmtPtr>&>(prog.stmts);
     ioStmtVec(w, stmts);
     return std::move(w.buf);
+}
+
+void walkAst(Program& prog, AstVisitor& v) {
+    Walker w{v};
+    ioStmtVec(w, prog.stmts);
 }
 
 void deserializeAst(const std::string& blob, Program& out) {

@@ -2236,6 +2236,7 @@ struct ReactStack : std::vector<std::shared_ptr<ReactCtx>> {
 long long nowMicros(); // steady_clock microseconds — the gather probe's budget clock
 
 class Interpreter {
+    friend struct RatNumHooks;   // RatNum.cpp: the recorder wraps evalAssign and evalBinary
 public:
     Interpreter();
     int run(Program& prog);

@@ -4,6 +4,7 @@
 #include "InterpreterParts.h"
 #include "AotModules.h"
 #include "CallLanes.h"
+#include "RatNum.h"
 #include <array>   // kShape in the typed-store check; MSVC does not bring it in through the headers
 #if defined(__linux__)
 #include <sys/resource.h>   // RLIMIT_STACK: the main thread's stack on musl (currentThreadStackSize)
@@ -13357,6 +13358,7 @@ static bool keptEndsCall(const MethodCall* m) {
 }
 
 Value Interpreter::evalAssign(Assign* a, bool sink) {
+    if (RAKUPP_UNLIKELY(ratnum::recording) && ratnum::enter(a)) return ratnum::store(*this, a, sink);   // --rat=check
     // `my $m = ($c, 2)` / `$l := (…)` / `my \l = (…)` keep the List, which holds
     // its items' containers (keepListContainers), and `my $h = @a.head(2)` /
     // `my \t = @a.tail(2)` the Seq, which holds the array's (keepEndsContainers)
@@ -22678,7 +22680,7 @@ static bool typedTreeRoot(const Binary* b) {
 // Decide once whether a Binary is a typed-subtree root, and compile it to
 // typedTreeHandler if it is (true).
 [[gnu::noinline]] bool Interpreter::typedTreeDecide(Binary* b) {
-    const bool typed = typedTreeRoot(b);
+    const bool typed = !ratnum::recording && typedTreeRoot(b);   // (--rat=check watches each division)
     auto lit = [](const Expr* x) { return x->kind == NK::IntLit || x->kind == NK::NumLit; };
     b->typedTree = !typed ? 0 : lit(b->lhs.get()) && lit(b->rhs.get()) ? 2 : 1;
     if (typed && !(Expr::EvalFn)b->handler) b->handler = &Interpreter::typedTreeHandler;
