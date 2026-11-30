@@ -8,12 +8,18 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6.*
 
 ---
 
 ### New
 
+- **The sibling gate runs compiled** (76cb5dc6): `t/siblings/run.raku
+  --tier=exe` and `--tier=exe-O` build every probe with `--exe` and compare
+  the binary with the interpreter. A probe the compiler hands to the
+  interpreter is counted, one it compiles has to agree. The first run found
+  497 probes that compiled and answered differently; 142 are left
+  (`known-exe.txt`), 149 under `-O`.
 - **`rakupp info Foo` describes a distribution** (6ce6ba24, fdf40adb) (#289): the
   `zef info` view of one dist in the store — identity, description, authors,
   license, source URL, tags, who installed it, its dependencies by phase,
@@ -142,6 +148,21 @@ here.*
 
 ### Behaves like Rakudo
 
+- **`--exe` refuses what it cannot run as the interpreter does** (76cb5dc6): a
+  program that gives a core type's name another meaning (`class Int { }`,
+  `sub Int($x) {…}`, `my constant Str = …`), one that uses `augment`, and
+  one that calls a method on a routine by a computed name (a `wrap` in
+  disguise) compiled and answered something else: `5 ~~ Int` was True under
+  a user `class Int`, and `5.foo` after `augment class Int` was "No such
+  method". Such a program is bundled with the interpreter now, with a note
+  that says why.
+- **A compiled `$o eq "S"` asks the object's Str** (76cb5dc6): with a user
+  `method Str`, `eq`, `ne` and `leg` were answered by identity under
+  `--exe`. `$o x 2` asks it too, interpreted as well.
+- **An allomorph in a compiled loop keeps its value** (76cb5dc6): under
+  `--exe -O`, `sub f($x is copy) { $x += 1; $x }; f(<007>)` answered
+  `007`; it is 8.
+  t/regression/exe-tiers-agree-or-refuse.raku.
 - **A trait's argument reaches the trait, whatever is declared** (74a142c7):
   `my $a is tag<x>` handed a user's `trait_mod:<is>` True; it hands it
   `"x"`. Every declarator reads the argument the same way now, `<…>`,
