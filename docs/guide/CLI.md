@@ -688,8 +688,9 @@ line. It prints as many digits of π as it is asked for, and a thousand take
 0.14 s:
 
 ```
-$ rakupp tools/bench/pi.raku 200
-FatRat 3.141592653589793238462643383279...852110555964462294895493038196 (200 digits)
+$ rakupp tools/bench/pi.raku 50
+3.14159265358979323846264338327950288419716939937510
+FatRat, 50 digits
 ```
 
 Without that first line the same program gives 16 correct digits, because the
