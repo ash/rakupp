@@ -537,3 +537,9 @@ type-call-is-one-rule/str
 type-call-is-one-rule/uint8
 trait-argument-on-every-declarator/token
 tiers-agree/augment-replaces-a-builtin
+curried-subscript/key-on-pair
+curried-subscript/on-item
+curried-subscript/on-str
+curried-subscript/on-undefined
+curried-subscript/use-hyper
+curried-subscript/use-smartmatch

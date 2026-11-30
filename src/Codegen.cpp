@@ -35,7 +35,7 @@ std::string introspectionRefusal(const Program&, bool evalCut); bool introspecti
 const char* routineIntrospectionRefusal(const Program&);
 bool exprMayUseTopic(const Expr* e);   // Interpreter.cpp: may `e` read or write `$_`?
 std::string shadowRefusal(Program& prog);
-const char* builtinRefusal(const std::string& name, bool inTopic);   // codegen/Refusals.cpp, as are:
+const char* builtinRefusal(const std::string& name, bool inTopic); const char* curriedSubscriptRefusal(const Expr* e);   // codegen/Refusals.cpp, as are:
 const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(const Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
 bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
@@ -1476,6 +1476,7 @@ struct Codegen {
         // (the sequence op consumes `*` itself — hasWhatever already answers
         // false for all four `...` forms, so no special case is needed here)
         if (!hasWhatever(e)) return ex(e);
+        if (const char* why = curriedSubscriptRefusal(e)) throw CodegenError{why, /*routineWide=*/false};
         wcDepth++; wcArity.push_back(0);
         std::string an = "__w" + std::to_string(wcDepth);
         std::string body = ex(e);

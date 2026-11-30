@@ -152,3 +152,8 @@ undefined-item-sources/sub-bare-return
 undefined-item-sources/sub-returning-nil
 undefined-item-sources/sub-with-empty-body
 user-class-first/type-method-private-and-submethod
+curried-subscript/adverb-p
+curried-subscript/key-on-pair
+curried-subscript/on-item
+curried-subscript/on-str
+curried-subscript/use-hyper

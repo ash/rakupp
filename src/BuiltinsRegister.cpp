@@ -1768,6 +1768,7 @@ static Value postcircumfixByName(Interpreter& I, ValueList& a, bool hash) {
         throw RakuError{Value::typeObj("X::Multi::NoMatch"), "Cannot resolve caller " + name + "(" + sig + "); none of these signatures matches"};
     }
     if (pos.size() == 1 && adv.empty()) return pos[0];
+    if (pos.size() < 3) return I.subscriptOn(pos[0], pos.size() == 2 ? &pos[1] : nullptr, hash, adv);
     const Value& b = pos[0];
     const char bs = b.t == VT::Hash && !b.itemized ? '%' : b.t == VT::Array && !b.itemized ? '@' : '$';
     auto scope = makeSlabShared<Env>(); scope->parent = I.tctx().cur;
@@ -1782,7 +1783,6 @@ static Value postcircumfixByName(Interpreter& I, ValueList& a, bool hash) {
     }
     struct Back { ExecContext& t; std::shared_ptr<Env> s; ~Back() { t.cur = s; } } back{I.tctx(), I.tctx().cur};
     I.tctx().cur = scope;
-    if (pos.size() < 3) return I.eval(&ix);
     scope->define("$__pc_value", pos[2]);
     Assign as; as.line = ix.line; as.op = "="; as.value = std::make_unique<VarExpr>("$__pc_value");
     as.target.reset(&ix);

@@ -1,0 +1,240 @@
+=== seq-map-dot-index
+| 12
+[exit 0]
+=== seq-map-index
+| 12
+[exit 0]
+=== seq-grep-index
+| 12
+[exit 0]
+=== seq-gather-index
+| 6
+[exit 0]
+=== seq-held-index
+| 12
+[exit 0]
+=== seq-nested-column
+| $(12, 22)
+[exit 0]
+=== seq-read-first
+| $(12, 22)
+[exit 0]
+=== seq-endless-index
+| 8
+[exit 0]
+=== seq-slice
+| $(11, 12)
+[exit 0]
+=== seq-range-slice
+| $(10, 11)
+[exit 0]
+=== seq-from-end
+| 12
+[exit 0]
+=== seq-whatever
+| $(10, 11, 12)
+[exit 0]
+=== seq-zen
+| $(10, 11, 12)
+[exit 0]
+=== seq-out-of-range
+| Any
+[exit 0]
+=== seq-runs-as-far
+| 20
+| [1, 2]
+[exit 0]
+=== chain-method
+| 13
+[exit 0]
+=== chain-arith
+| 13
+[exit 0]
+=== chain-after-method
+| 12
+[exit 0]
+=== chain-cache
+| 12
+[exit 0]
+=== chain-two-indexes
+| 3
+[exit 0]
+=== chain-key-index
+| 8
+[exit 0]
+=== chain-compare
+| $(1, 5)
+[exit 0]
+=== index-expression
+| "c"
+[exit 0]
+=== index-variable
+| "c"
+[exit 0]
+=== index-changes-later
+| "c"
+[exit 0]
+=== index-steps
+| $("a", "b", 2)
+[exit 0]
+=== index-is-string
+| "b"
+[exit 0]
+=== index-is-rat
+| "b"
+[exit 0]
+=== on-array
+| 12
+[exit 0]
+=== on-list
+| 12
+[exit 0]
+=== on-range
+| 12
+[exit 0]
+=== on-item
+| $(42, Failure.new(exception => X::OutOfRange.new(what => "Index", got => 1, range => "0..0", comment => Any), backtrace => Backtrace.new))
+[exit 0]
+=== on-str
+| $("ab", Failure.new(exception => X::OutOfRange.new(what => "Index", got => 1, range => "0..0", comment => Any), backtrace => Backtrace.new))
+[exit 0]
+=== on-typed-array
+| 12
+[exit 0]
+=== on-native-array
+| 12
+[exit 0]
+=== on-buf
+| 2
+[exit 0]
+=== on-match
+| "b"
+[exit 0]
+=== on-undefined
+| died: X::OutOfRange
+[exit 0]
+=== on-nil
+| Any
+[exit 0]
+=== on-at-pos
+| "pos3"
+[exit 0]
+=== on-default-array
+| 7
+[exit 0]
+=== array-out-of-range
+| Any
+[exit 0]
+=== array-slice
+| $(10, 12)
+[exit 0]
+=== array-from-end
+| 11
+[exit 0]
+=== array-whatever
+| $(10, 11, 12)
+[exit 0]
+=== array-zen
+| $[10, 11, 12]
+[exit 0]
+=== key-dot-angle
+| 2
+[exit 0]
+=== key-angle
+| 2
+[exit 0]
+=== key-brace
+| 2
+[exit 0]
+=== key-variable
+| 2
+[exit 0]
+=== key-slice
+| $(1, 2)
+[exit 0]
+=== key-missing
+| Any
+[exit 0]
+=== key-on-pair
+| died: X::AdHoc
+[exit 0]
+=== key-on-map
+| 2
+[exit 0]
+=== key-on-set
+| $(Bool::True, Bool::False)
+[exit 0]
+=== key-on-bag
+| 2
+[exit 0]
+=== key-on-match
+[exit 1 X::Comp::Group]
+=== key-on-at-key
+| "keyq"
+[exit 0]
+=== key-on-hash-of-map
+| 2
+[exit 0]
+=== key-whatever
+| $(1,)
+[exit 0]
+=== key-zen
+| ${:a(1)}
+[exit 0]
+=== adverb-exists
+| $(Bool::True, Bool::False)
+[exit 0]
+=== adverb-not-exists
+| Bool::True
+[exit 0]
+=== adverb-kv
+| $(1, 11)
+[exit 0]
+=== adverb-p
+| 1 => 11
+[exit 0]
+=== adverb-k
+| $(0, 2)
+[exit 0]
+=== adverb-key-exists
+| $(Bool::True, Bool::False)
+[exit 0]
+=== adverb-key-delete
+| $(1, ("b",))
+[exit 0]
+=== adverb-key-p
+| :a(1)
+[exit 0]
+=== adverb-seq-exists
+| Bool::True
+[exit 0]
+=== use-map
+| $(2, 4)
+[exit 0]
+=== use-map-of-seqs
+| $(20, 40)
+[exit 0]
+=== use-sort
+| $((2, 3), (1, 9))
+[exit 0]
+=== use-grep-key
+| $({:a(1)},)
+[exit 0]
+=== use-first-key
+| ${:n(5)}
+[exit 0]
+=== use-hyper
+| $($(1, 2), $(3, 4))
+[exit 0]
+=== use-min-by
+| $(2, 3)
+[exit 0]
+=== use-classify
+| $("a", "b")
+[exit 0]
+=== use-stored
+| $(8, 8, "WhateverCode")
+[exit 0]
+=== use-smartmatch
+| Bool::False
+[exit 0]

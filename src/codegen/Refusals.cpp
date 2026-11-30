@@ -32,6 +32,44 @@ const char* builtinRefusal(const std::string& name, bool inTopic) {
     return nullptr;
 }
 
+// A subscript written on a `*` whose own index has a `*` in it: `*.[*-1]`,
+// `*.[*]`, `*.{*}`. The native curry counts the stars of an expression to know
+// how many arguments its closure takes, and here both are one argument's: the
+// inner star is the subscript's own (from the end, the whole slice). It
+// compiled to a closure of two arguments that died when it was handed one.
+// The interpreter's curried subscript reads its index at each call
+// (SubscriptCurry.cpp) and has it right.
+static bool holdsStar(const Expr* e) {
+    if (!e) return false;
+    switch (e->kind) {
+        case NK::Whatever:   return true;
+        case NK::Binary:     return holdsStar(static_cast<const Binary*>(e)->lhs.get()) || holdsStar(static_cast<const Binary*>(e)->rhs.get());
+        case NK::Unary:      return holdsStar(static_cast<const Unary*>(e)->operand.get());
+        case NK::Index:      return holdsStar(static_cast<const Index*>(e)->base.get()) || holdsStar(static_cast<const Index*>(e)->index.get());
+        case NK::MethodCall: return holdsStar(static_cast<const MethodCall*>(e)->inv.get());
+        default:             return false;
+    }
+}
+const char* curriedSubscriptRefusal(const Expr* e) {
+    if (!e) return nullptr;
+    switch (e->kind) {
+        case NK::Index: {
+            auto* ix = static_cast<const Index*>(e);
+            if (holdsStar(ix->base.get()) && holdsStar(ix->index.get())) return "a subscript on a `*` with a `*` in its index";
+            if (const char* why = curriedSubscriptRefusal(ix->base.get())) return why;
+            return curriedSubscriptRefusal(ix->index.get());
+        }
+        case NK::Binary: {
+            auto* b = static_cast<const Binary*>(e);
+            if (const char* why = curriedSubscriptRefusal(b->lhs.get())) return why;
+            return curriedSubscriptRefusal(b->rhs.get());
+        }
+        case NK::Unary:      return curriedSubscriptRefusal(static_cast<const Unary*>(e)->operand.get());
+        case NK::MethodCall: return curriedSubscriptRefusal(static_cast<const MethodCall*>(e)->inv.get());
+        default:             return nullptr;
+    }
+}
+
 // …and a method call; `routineWide` says whether the refusal is the routine's
 const char* methodRefusal(const MethodCall* m, bool& routineWide) {
     routineWide = true;

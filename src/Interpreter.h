@@ -2244,6 +2244,8 @@ public:
 
     // evaluation
     Value eval(Expr* e);
+    // `base[key]` / `base{key}` over two VALUES, adverbs included; a null key is the zen slice (SubscriptCurry.cpp)
+    Value subscriptOn(const Value& base, const Value* key, bool hash, const std::string& adverb, bool asParameter = false);
     Value* lvalueOf(Expr* e) { return lvalue(e); }   // for native module bodies (AotModules.cpp)
     // `sink`: the statement's value is discarded (loop bodies etc.), so an
     // assignment need not materialize its (possibly large) result — skips the copy.
@@ -5439,6 +5441,8 @@ private:
     static constexpr long long kPackedGrowGap = 1 << 20;   // how far past its end a store may grow one
     bool packedComputedRead(Index* ix, const Value& base, std::optional<Value>& key, Value& out);   // `@a[$i + 1]` from the words
     Value subscriptKey(Expr* e);   // a subscript's key, evaluated; a Failure throws (detonateFailureKey)
+    Value curriedSubscript(Index* idx, const Value& inner);   // `*.[2]`: SubscriptCurry.cpp
+    Value zenSlice(Value v, bool star);                       // `$x[]`, and `*.[]` when `star`
     bool packedCopy(const Value& rhs, const std::string& keepType, Value& out);   // `my num @c = @b`: the words
     bool packedStep(Unary* u, Value& out);         // `@a[$i]++` on that word (PACKED-ARRAY-PLAN)
     static bool shapedLaneShape(const Index* ix);   // `@m[$i; 2]`: the shaped-array lanes' syntax

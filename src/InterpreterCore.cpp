@@ -25083,11 +25083,8 @@ Value Interpreter::evalUnary(Unary* u) {
     }
     // the zen slice `$x<>` / `$x[]` / `$x{}` — `.item`'s exact inverse: the value, READ through a Proxy
     // (as `@(…)` reads it too; `%a<x> := %b<y>` leaves one), steps out of its item container
-    if (opEq(u->op, "decont")) {
-        Value v = deproxy(eval(u->operand.get()));
-        if (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) v.itemized = false;
-        return v;
-    }
+    // (on a `*` it is the WhateverCode that does that to its argument: `*.[]`)
+    if (opEq(u->op, "decont")) return zenSlice(eval(u->operand.get()), u->operand->kind == NK::Whatever);
     if (opEq(u->op, "ctx$") || opEq(u->op, "ctx@") || opEq(u->op, "ctx%") || opEq(u->op, "ctx%{}")) {
         Value v = deproxy(eval(u->operand.get()));
         if (opEq(u->op, "ctx@")) {
@@ -27102,7 +27099,7 @@ Value Interpreter::evalCall(Call* c) {
 // `*@indexes` does: Math::SparseMatrix's `$m[<b c>; <A C>]` handed row-slice a
 // single $("b","c") instead of two strings, and it rejected them.
 // Already-itemized elements are left alone: a list may legitimately hold one.
-static Value itemizeElem(const Value& v, bool fromList = false) {
+Value itemizeElem(const Value& v, bool fromList = false) {   // (SubscriptCurry.cpp's shortcut reads with it too)
     Value r = v;
     if (!fromList && !v.ext()) itemizeScalar(r);   // a Hash element too: `@hs[1]` is `${…}`
     return r;
@@ -27864,73 +27861,11 @@ Value Interpreter::evalIndex(Index* idx) {
             forceLazy(base);
     }
 
-    // Whatever-currying for subscripts: `*.<key>` / `*<key>` / `*[i]` yield a
-    // WhateverCode that indexes its argument (mirrors `*.method`).
-    if (base.t == VT::Whatever || (base.t == VT::Code && base.code() && base.code()->ci().isWhateverCode)) {
-        bool isHash = idx->isHash;
-        Value keyv = subscriptKey(idx->index.get());
-        Value inner = base;
-        Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
-        code.code()->ciM().isWhateverCode = true;
-        code.code()->ciM().builtin = [inner, isHash, keyv](Interpreter& I, ValueList& a) -> Value {
-            Value arg = a.empty() ? Value::any() : a[0];
-            Value b = arg;
-            if (inner.t == VT::Code && inner.code() && inner.code()->ci().isWhateverCode) b = I.callCallable(inner, ValueList{arg});
-            // one associative read: a Hash or Match by its key, a Pair on its
-            // ONE key (zef's `.grep(*.<requires>)` over a hash's pairs), an
-            // object through its AT-KEY; `missing` for anything else
-            auto atKey = [&I](const Value& b, const std::string& k, const Value& missing) -> Value {
-                if ((b.t == VT::Hash || b.t == VT::Match) && b.hash()) {
-                    auto it = b.hash()->find(k);
-                    return it != b.hash()->end() ? it->second : missing;
-                }
-                if (b.t == VT::Pair)
-                    return b.s == k ? (b.pairVal() ? *b.pairVal() : Value::any()) : Value::nil();   // Pair.AT-KEY: Nil
-                if (b.t == VT::Object && b.obj()) return I.methodCall(b, "AT-KEY", ValueList{Value::str(k)});
-                return missing;
-            };
-            // A LIST subscript is a SLICE, curried the same as anywhere else:
-            // `*<A B>` answers two values and `*[0,1]` two elements. Only the
-            // single-key form was implemented, so `.map(*<A B>)` — the idiom for
-            // pulling columns out of a list of records — answered Nil per row.
-            if (keyv.t == VT::Array || keyv.t == VT::Range) {
-                Value out = Value::array(); out.isList = true;
-                for (auto& k : keyv.flatten()) {
-                    if (isHash) out.arr()->push_back(atKey(b, k.toStr(), Value::any()));
-                    else {
-                        long long n = k.toInt();
-                        if ((b.t == VT::Array || b.t == VT::Match) && b.arr()) {
-                            if (n < 0) negIndexThrow(n); // a SLICE with a negative index throws (Rakudo), a single read is a Failure
-                            out.arr()->push_back(n < (long long)b.arr()->size()
-                                                 ? itemizeElem((*b.arr())[n], b.isList) : Value::any());
-                        } else out.arr()->push_back(Value::any());
-                    }
-                }
-                return out;
-            }
-            if (isHash) {
-                std::string k = keyv.toStr();
-                return atKey(b, k, Value::nil());
-            }
-            long long n = keyv.toInt();
-            // `*.[* - $x]` — the index is a WhateverCode of the list's own length
-            if (keyv.t == VT::Code && keyv.code() && keyv.code()->ci().isWhateverCode &&
-                (b.t == VT::Array || b.t == VT::Match) && b.arr())
-                n = I.whateverPos(keyv, (long long)b.arr()->size()).toInt();
-            if ((b.t == VT::Array || b.t == VT::Match) && b.arr()) { if (n < 0) return negIndexFailure(n); if (n < (long long)b.arr()->size()) return itemizeElem((*b.arr())[n], b.isList); }
-            // a single item is a one-element list: `*.[0]` of 2 is 2
-            if (b.t != VT::Array && b.t != VT::Hash && b.t != VT::Match && b.t != VT::Object &&
-                b.t != VT::Range && b.t != VT::Nil)
-                return n == 0 ? b : Value::nil();
-            if (b.t == VT::Range || b.t == VT::Object) {
-                Value* bp = &b;
-                (void)bp;
-                return I.methodCall(b, "AT-POS", ValueList{Value::integer(n)});
-            }
-            return Value::nil();
-        };
-        return code;
-    }
+    // A subscript on a Whatever (`*.[2]`, `*<a b>`, `*.[*-1]:exists`), or on a
+    // WhateverCode (`*.list.[2]`), is a WhateverCode that applies THIS
+    // subscript to its argument, as `-> $x { $x[2] }` does (SubscriptCurry.cpp)
+    if (base.t == VT::Whatever || (base.t == VT::Code && base.code() && base.code()->ci().isWhateverCode))
+        return curriedSubscript(idx, base);
 
     // Hash whatever-slice `%h{*}` (all top-level values) and hyperslice `%h{**}`
     // (all leaf values, descending nested hashes). An ADVERBED `{*}` falls
