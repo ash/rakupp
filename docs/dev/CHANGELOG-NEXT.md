@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2.*
 
 ---
 
@@ -69,6 +69,16 @@ here.*
   benchmark row is kept exact by `run-bench.raku`'s new `:rat<fat>`.
 
 ### Faster
+
+- **A return type that is a parent or a role of the value costs no more**
+  (74a32ef2): `--> Map:D` returning a Hash took 802 ns a call where an untyped
+  return takes 406; `--> Numeric` returning an Int 484 ns against 197, and
+  `--> Positional` an Array 569 against 242. The return check's shortcut took
+  only the value's own type, and every other name went through the full
+  check on every return. It now takes a parent type or role too, decided
+  once by asking the matcher about one plain value of each kind.
+  Math::NIntegrate declares `--> Map:D` throughout: an integral over the whole
+  line went from 21.1 to 18.5 ms. 44 sibling probes.
 
 - **`my Int` variables cost what untyped ones do** (cd3c0205): a loop over
   `my Int` variables now runs as a kernel (one was refused as "a container a
