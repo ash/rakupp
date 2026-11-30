@@ -728,7 +728,6 @@ Value numifyStr(std::string_view in) {
     if (s == "Inf" || s == "+Inf") return Value::number(INFINITY);
     if (s == "-Inf") return Value::number(-INFINITY);
     if (s == "NaN") return Value::number(NAN);
-    static const std::regex reInt(R"(^[+-]?\d+$)");
     // …and a RADIX POINT is allowed after the prefix: `0x1.8` is 1.5 and
     // `0b1.1` is 1.5 (Str sheet ST-06). parseRadix already reads a dot; the
     // pattern that reaches it did not admit one.
@@ -763,7 +762,14 @@ Value numifyStr(std::string_view in) {
         return Value::rat(num, den);
     };
     try {
-        if (std::regex_match(s, reInt)) {
+        // (`^[+-]?\d+$`, read by hand: the regex was most of what `"42".Int` cost)
+        const bool plainInt = [&] {
+            size_t k = !s.empty() && (s[0] == '+' || s[0] == '-') ? 1 : 0;
+            if (k >= s.size()) return false;
+            for (; k < s.size(); k++) if (s[k] < '0' || s[k] > '9') return false;
+            return true;
+        }();
+        if (plainInt) {
             try { return Value::integer(std::stoll(s)); }
             catch (...) { return Value::bigint(BigInt::fromString(s)); }
         }
@@ -3636,6 +3642,22 @@ bool coreEnumValue(const std::string& n, Value& out) {
     if (it == m.end()) return false;
     out = it->second;
     return true;
+}
+// A core enumeration applied to a value (`Order(1)`, `Signal(9)`): the member
+// that has it. `known` says whether `type` is one of them at all; Bool is not
+// asked (its call is the coercion to a truth value).
+const Value* coreEnumMemberByValue(std::string_view type, long long value, bool& known) {
+    // (asked for every type that is called: the names first, one probe)
+    static const auto* names = [] {
+        auto* n = new std::set<std::string, std::less<>>;
+        for (auto& kv : coreEnumMembers()) if (kv.second.enumType().str() != "Bool") n->insert(std::string(kv.second.enumType().str()));
+        return n;
+    }();
+    known = names->count(type) > 0;
+    if (!known) return nullptr;
+    for (auto& kv : coreEnumMembers())
+        if (kv.second.enumType().str() == type && kv.second.toInt() == value) return &kv.second;
+    return nullptr;
 }
 const Value* coreEnumValueRef(const std::string& n) {
     const auto& m = coreEnumMembers();

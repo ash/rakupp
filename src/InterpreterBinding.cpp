@@ -1883,7 +1883,7 @@ void Interpreter::nativeElemStore(const std::string& t, Value& v, char how, long
         else if (v.t == VT::Nil) { warnUninit("Use of Nil in numeric context"); v = fam == 'n' ? Value::number(0) : Value::integer(0); }
         else if (fam == 'n' ? v.t != VT::Num
                             : v.t != VT::Int || (fam == 'u' && (v.big() ? v.big()->sign < 0 : v.i < 0))) {
-            v = coerceToType(v, fam == 'n' ? "Num" : fam == 'u' ? "UInt" : "Int");
+            v = methodCall(v, fam == 'n' ? "Num" : fam == 'u' ? "UInt" : "Int", ValueList{});   // (the METHOD: `.UInt` of -1 is a Failure)
             if (v.t == VT::Hash && v.hashKind == "Failure") throwNativeKind(v, fam == 'n', fam != 'u');
         }
     }
@@ -9841,31 +9841,6 @@ bool Interpreter::intRangeReduce(const std::string& op, const Value& v, Value& o
 // itself; else the value is coerced to the subset's nominal type (`.Int` for
 // `subset Even of UInt`) and must then pass the subset, or the coercion is
 // impossible.
-Value Interpreter::subsetCoerceCall(const std::string& name, const Value& v) {
-    auto accepts = [&](const Value& x) {
-        try { return boolify(smartmatchValue("~~", x, Value::typeObj(name))); } catch (RakuError&) { return false; }
-    };
-    if (accepts(v)) return v;
-    std::string base = name;
-    for (int hop = 0; hop < 32; hop++) {
-        auto it = subsets_.find(base);
-        if (it == subsets_.end()) break;
-        base = it->second.base;
-    }
-    if (base == "UInt") base = "Int";
-    std::string why = "no acceptable coercion method found";
-    if (!base.empty() && base != "Any" && base != "Mu") {
-        Value cv;
-        bool got = false;
-        try { cv = methodCall(v, base, ValueList{}); got = true; } catch (RakuError&) {}
-        if (got && accepts(cv)) return cv;
-        if (got) why = "method " + base + " returned " + (cv.t == VT::Type ? "a type object " : "an instance of ") + cv.typeName();
-    }
-    throwTypedV("X::Coerce::Impossible",
-        {{"target-type", Value::typeObj(name)}, {"from-type", Value::typeObj(v.typeName())}},
-        "Impossible coercion from '" + v.typeName() + "' into '" + name + "': " + why);
-}
-
 // `@a.VAR.name` / `@a.name`: the variable's own name (sheet LA-21) — unless
 // `@a` is a PARAMETER. Rakudo names the CONTAINER, and the name travels with
 // the Array or Hash, so a parameter bound to a caller's `my @x` is "@x" and

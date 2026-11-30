@@ -1,0 +1,2128 @@
+=== Str
+| T(5) => Str 5
+| T("7") => Str 7
+| T(1, 2) => Str 1 2
+| T(|@two) => Str 1 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Str': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Str(Any) undef
+| $t(5) => Str 5
+| $t("7") => Str 7
+| $t(1, 2) => Str 1 2
+| $t() => died X::Method::NotFound
+| T.(5) => Str 5
+| T() $x => Str 5
+| T(Str) $x => Str 7
+| my T() $v => Str 5
+| --> T() => Str 5
+| T().^coerce => Str 5
+[exit 0]
+=== Int
+| T(5) => Int 5
+| T("7") => Int 7
+| T(1, 2) => Int 2
+| T(|@two) => Int 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Int': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Int(Any) undef
+| $t(5) => Int 5
+| $t("7") => Int 7
+| $t(1, 2) => Int 2
+| $t() => died X::Method::NotFound
+| T.(5) => Int 5
+| T() $x => Int 5
+| T(Str) $x => Int 7
+| my T() $v => Int 5
+| --> T() => Int 5
+| T().^coerce => Int 5
+[exit 0]
+=== Num
+| T(5) => Num 5
+| T("7") => Num 7
+| T(1, 2) => Num 2
+| T(|@two) => Num 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Num': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Num(Any) undef
+| $t(5) => Num 5
+| $t("7") => Num 7
+| $t(1, 2) => Num 2
+| $t() => died X::Method::NotFound
+| T.(5) => Num 5
+| T() $x => Num 5
+| T(Str) $x => Num 7
+| my T() $v => Num 5
+| --> T() => Num 5
+| T().^coerce => Num 5
+[exit 0]
+=== Rat
+| T(5) => Rat 5
+| T("7") => Rat 7
+| T(1, 2) => Rat 2
+| T(|@two) => Rat 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Rat': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Rat(Any) undef
+| $t(5) => Rat 5
+| $t("7") => Rat 7
+| $t(1, 2) => Rat 2
+| $t() => died X::Method::NotFound
+| T.(5) => Rat 5
+| T() $x => Rat 5
+| T(Str) $x => Rat 7
+| my T() $v => Rat 5
+| --> T() => Rat 5
+| T().^coerce => Rat 5
+[exit 0]
+=== Bool
+| T(5) => Bool True
+| T("7") => Bool True
+| T(1, 2) => Bool True
+| T(|@two) => Bool True
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Bool': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Bool(Any) undef
+| $t(5) => Bool True
+| $t("7") => Bool True
+| $t(1, 2) => Bool True
+| $t() => died X::Method::NotFound
+| T.(5) => Bool True
+| T() $x => Bool True
+| T(Str) $x => Bool True
+| my T() $v => Bool True
+| --> T() => Bool True
+| T().^coerce => Bool True
+[exit 0]
+=== Complex
+| T(5) => Complex 5+0i
+| T("7") => Complex 7+0i
+| T(1, 2) => Complex 2+0i
+| T(|@two) => Complex 2+0i
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Complex': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Complex(Any) undef
+| $t(5) => Complex 5+0i
+| $t("7") => Complex 7+0i
+| $t(1, 2) => Complex 2+0i
+| $t() => died X::Method::NotFound
+| T.(5) => Complex 5+0i
+| T() $x => Complex 5+0i
+| T(Str) $x => Complex 7+0i
+| my T() $v => Complex 5+0i
+| --> T() => Complex 5+0i
+| T().^coerce => Complex 5+0i
+[exit 0]
+=== FatRat
+| T(5) => FatRat 5
+| T("7") => FatRat 7
+| T(1, 2) => FatRat 2
+| T(|@two) => FatRat 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'FatRat': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => FatRat(Any) undef
+| $t(5) => FatRat 5
+| $t("7") => FatRat 7
+| $t(1, 2) => FatRat 2
+| $t() => died X::Method::NotFound
+| T.(5) => FatRat 5
+| T() $x => FatRat 5
+| T(Str) $x => FatRat 7
+| my T() $v => FatRat 5
+| --> T() => FatRat 5
+| T().^coerce => FatRat 5
+[exit 0]
+=== Numeric
+| T(5) => Int 5
+| T("7") => Int 7
+| T(1, 2) => Int 2
+| T(|@two) => Int 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Numeric': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Numeric(Any) undef
+| $t(5) => Int 5
+| $t("7") => Int 7
+| $t(1, 2) => Int 2
+| $t() => died X::Method::NotFound
+| T.(5) => Int 5
+| T() $x => Int 5
+| T(Str) $x => Int 7
+| my T() $v => Int 5
+| --> T() => Int 5
+| T().^coerce => Int 5
+[exit 0]
+=== Real
+| T(5) => Int 5
+| T("7") => Int 7
+| T(1, 2) => Int 2
+| T(|@two) => Int 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Real': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Real(Any) undef
+| $t(5) => Int 5
+| $t("7") => Int 7
+| $t(1, 2) => Int 2
+| $t() => died X::Method::NotFound
+| T.(5) => Int 5
+| T() $x => Int 5
+| T(Str) $x => Int 7
+| my T() $v => Int 5
+| --> T() => Int 5
+| T().^coerce => Int 5
+[exit 0]
+=== Stringy
+| T(5) => Str 5
+| T("7") => Str 7
+| T(1, 2) => Str 1 2
+| T(|@two) => Str 1 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Stringy': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Stringy(Any) undef
+| $t(5) => Str 5
+| $t("7") => Str 7
+| $t(1, 2) => Str 1 2
+| $t() => died X::Method::NotFound
+| T.(5) => Str 5
+| T() $x => Str 5
+| T(Str) $x => Str 7
+| my T() $v => Str 5
+| --> T() => Str 5
+| T().^coerce => Str 5
+[exit 0]
+=== Cool
+| T(5) => Int 5
+| T("7") => Str 7
+| T(1, 2) => List (1 2)
+| T(|@two) => List (1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Cool': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Cool(Any) undef
+| $t(5) => Int 5
+| $t("7") => Str 7
+| $t(1, 2) => List (1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => Int 5
+| T() $x => Int 5
+| T(Str) $x => Str 7
+| my T() $v => Int 5
+| --> T() => Int 5
+| T().^coerce => Int 5
+[exit 0]
+=== Any
+| T(5) => Int 5
+| T("7") => Str 7
+| T(1, 2) => List (1 2)
+| T(|@two) => List (1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Any': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Any(Any) undef
+| $t(5) => Int 5
+| $t("7") => Str 7
+| $t(1, 2) => List (1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => Int 5
+| T() $x => Int 5
+| T(Str) $x => Str 7
+| my T() $v => Int 5
+| --> T() => Int 5
+| T().^coerce => Int 5
+[exit 0]
+=== Mu
+| T(5) => Int 5
+| T("7") => Str 7
+| T(1, 2) => List (1 2)
+| T(|@two) => List (1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Mu': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Mu(Any) undef
+| $t(5) => Int 5
+| $t("7") => Str 7
+| $t(1, 2) => List (1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => Int 5
+| T() $x => Int 5
+| T(Str) $x => Str 7
+| my T() $v => Int 5
+| --> T() => Int 5
+| T().^coerce => Int 5
+[exit 0]
+=== UInt
+| T(5) => Int 5
+| T("7") => Int 7
+| T(1, 2) => Int 2
+| T(|@two) => Int 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'UInt': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => UInt(Any) undef
+| $t(5) => Int 5
+| $t("7") => Int 7
+| $t(1, 2) => Int 2
+| $t() => died X::Method::NotFound
+| T.(5) => Int 5
+| T() $x => Int 5
+| T(Str) $x => Int 7
+| my T() $v => Int 5
+| --> T() => Int 5
+| T().^coerce => Int 5
+[exit 0]
+=== Duration
+| T(5) => Duration 5
+| T("7") => Duration 7
+| T(1, 2) => Duration 2
+| T(|@two) => Duration 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Duration': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Duration(Any) undef
+| $t(5) => Duration 5
+| $t("7") => Duration 7
+| $t(1, 2) => Duration 2
+| $t() => died X::Method::NotFound
+| T.(5) => Duration 5
+| T() $x => Duration 5
+| T(Str) $x => Duration 7
+| my T() $v => Duration 5
+| --> T() => Duration 5
+| T().^coerce => Duration 5
+[exit 0]
+=== Instant
+| T(5) => died X::Cannot::New
+| T("7") => died X::Cannot::New
+| T(1, 2) => died X::Cannot::New
+| T(|@two) => died X::Cannot::New
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Instant': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Instant(Any) undef
+| $t(5) => died X::Cannot::New
+| $t("7") => died X::Cannot::New
+| $t(1, 2) => died X::Cannot::New
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Cannot::New
+| T() $x => died X::Cannot::New
+| T(Str) $x => died X::Cannot::New
+| my T() $v => died X::Cannot::New
+| --> T() => died X::Cannot::New
+| T().^coerce => died X::Cannot::New
+[exit 0]
+=== Date
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Date': no acceptable coercion method found
+| T("7") => died X::Temporal::InvalidFormat
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Date': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Date': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Date': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Date(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Date': no acceptable coercion method found
+| $t("7") => died X::Temporal::InvalidFormat
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Date': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Date': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Date': no acceptable coercion method found
+| T(Str) $x => died X::Temporal::InvalidFormat
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Date': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Date': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Date': no acceptable coercion method found
+[exit 0]
+=== DateTime
+| T(5) => DateTime 1970-01-01T00:00:05Z
+| T("7") => died X::Temporal::InvalidFormat
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'DateTime': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'DateTime': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'DateTime': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => DateTime(Any) undef
+| $t(5) => DateTime 1970-01-01T00:00:05Z
+| $t("7") => died X::Temporal::InvalidFormat
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'DateTime': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => DateTime 1970-01-01T00:00:05Z
+| T() $x => DateTime 1970-01-01T00:00:05Z
+| T(Str) $x => died X::Temporal::InvalidFormat
+| my T() $v => DateTime 1970-01-01T00:00:05Z
+| --> T() => DateTime 1970-01-01T00:00:05Z
+| T().^coerce => DateTime 1970-01-01T00:00:05Z
+[exit 0]
+=== Version
+| T(5) => Version v5
+| T("7") => Version v7
+| T(1, 2) => Version v1.2
+| T(|@two) => Version v1.2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Version': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Version(Any) undef
+| $t(5) => Version v5
+| $t("7") => Version v7
+| $t(1, 2) => Version v1.2
+| $t() => died X::Method::NotFound
+| T.(5) => Version v5
+| T() $x => Version v5
+| T(Str) $x => Version v7
+| my T() $v => Version v5
+| --> T() => Version v5
+| T().^coerce => Version v5
+[exit 0]
+=== List
+| T(5) => List (5)
+| T("7") => List (7)
+| T(1, 2) => List (1 2)
+| T(|@two) => List (1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'List': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => List(Any) undef
+| $t(5) => List (5)
+| $t("7") => List (7)
+| $t(1, 2) => List (1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => List (5)
+| T() $x => List (5)
+| T(Str) $x => List (7)
+| my T() $v => List (5)
+| --> T() => List (5)
+| T().^coerce => List (5)
+[exit 0]
+=== Array
+| T(5) => Array [5]
+| T("7") => Array [7]
+| T(1, 2) => Array [1 2]
+| T(|@two) => Array [1 2]
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Array': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Array(Any) undef
+| $t(5) => Array [5]
+| $t("7") => Array [7]
+| $t(1, 2) => Array [1 2]
+| $t() => died X::Method::NotFound
+| T.(5) => Array [5]
+| T() $x => Array [5]
+| T(Str) $x => Array [7]
+| my T() $v => Array [5]
+| --> T() => Array [5]
+| T().^coerce => Array [5]
+[exit 0]
+=== Seq
+| T(5) => Seq (5)
+| T("7") => Seq (7)
+| T(1, 2) => Seq (1 2)
+| T(|@two) => Seq (1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Seq': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Seq(Any) undef
+| $t(5) => Seq (5)
+| $t("7") => Seq (7)
+| $t(1, 2) => Seq (1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => Seq (5)
+| T() $x => Seq (5)
+| T(Str) $x => Seq (7)
+| my T() $v => Seq (5)
+| --> T() => Seq (5)
+| T().^coerce => Seq (5)
+[exit 0]
+=== Slip
+| T(5) => Slip (5)
+| T("7") => Slip (7)
+| T(1, 2) => Slip (1 2)
+| T(|@two) => Slip (1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Slip': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Slip(Any) undef
+| $t(5) => Slip (5)
+| $t("7") => Slip (7)
+| $t(1, 2) => Slip (1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => Slip (5)
+| T() $x => Slip (5)
+| T(Str) $x => Slip (7)
+| my T() $v => Slip (5)
+| --> T() => Slip (5)
+| T().^coerce => Slip (5)
+[exit 0]
+=== Capture
+| T(5) => died X::Cannot::Capture
+| T("7") => died X::Cannot::Capture
+| T(1, 2) => Capture \(1, 2)
+| T(|@two) => Capture \(1, 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Capture': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Capture(Any) undef
+| $t(5) => died X::Cannot::Capture
+| $t("7") => died X::Cannot::Capture
+| $t(1, 2) => Capture \(1, 2)
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Cannot::Capture
+| T() $x => died X::Cannot::Capture
+| T(Str) $x => died X::Cannot::Capture
+| my T() $v => died X::Cannot::Capture
+| --> T() => died X::Cannot::Capture
+| T().^coerce => died X::Cannot::Capture
+[exit 0]
+=== Range
+| T(5) => died X::Parameter::InvalidConcreteness
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Range': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Range': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Range': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Range': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Range(Any) undef
+| $t(5) => died X::Parameter::InvalidConcreteness
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Range': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Range': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Parameter::InvalidConcreteness
+| T() $x => died X::Parameter::InvalidConcreteness
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Range': no acceptable coercion method found
+| my T() $v => died X::Parameter::InvalidConcreteness
+| --> T() => died X::Parameter::InvalidConcreteness
+| T().^coerce => died X::Parameter::InvalidConcreteness
+[exit 0]
+=== Pair
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Pair': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Pair': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Pair': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Pair': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Pair': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Pair(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Pair': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Pair': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Pair': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Pair': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Pair': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Pair': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Pair': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Pair': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Pair': no acceptable coercion method found
+[exit 0]
+=== Hash
+| T(5) => died X::Hash::Store::OddNumber
+| T("7") => died X::Hash::Store::OddNumber
+| T(1, 2) => Hash {1 => 2}
+| T(|@two) => Hash {1 => 2}
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Hash': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Hash(Any) undef
+| $t(5) => died X::Hash::Store::OddNumber
+| $t("7") => died X::Hash::Store::OddNumber
+| $t(1, 2) => Hash {1 => 2}
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Hash::Store::OddNumber
+| T() $x => died X::Hash::Store::OddNumber
+| T(Str) $x => died X::Hash::Store::OddNumber
+| my T() $v => died X::Hash::Store::OddNumber
+| --> T() => died X::Hash::Store::OddNumber
+| T().^coerce => died X::Hash::Store::OddNumber
+[exit 0]
+=== Map
+| T(5) => died X::Hash::Store::OddNumber
+| T("7") => died X::Hash::Store::OddNumber
+| T(1, 2) => Map Map.new((1 => 2))
+| T(|@two) => Map Map.new((1 => 2))
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Map': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Map(Any) undef
+| $t(5) => died X::Hash::Store::OddNumber
+| $t("7") => died X::Hash::Store::OddNumber
+| $t(1, 2) => Map Map.new((1 => 2))
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Hash::Store::OddNumber
+| T() $x => died X::Hash::Store::OddNumber
+| T(Str) $x => died X::Hash::Store::OddNumber
+| my T() $v => died X::Hash::Store::OddNumber
+| --> T() => died X::Hash::Store::OddNumber
+| T().^coerce => died X::Hash::Store::OddNumber
+[exit 0]
+=== Set
+| T(5) => Set Set(5)
+| T("7") => Set Set(7)
+| T(1, 2) => Set Set(1 2)
+| T(|@two) => Set Set(1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Set': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Set(Any) undef
+| $t(5) => Set Set(5)
+| $t("7") => Set Set(7)
+| $t(1, 2) => Set Set(1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => Set Set(5)
+| T() $x => Set Set(5)
+| T(Str) $x => Set Set(7)
+| my T() $v => Set Set(5)
+| --> T() => Set Set(5)
+| T().^coerce => Set Set(5)
+[exit 0]
+=== SetHash
+| T(5) => SetHash SetHash(5)
+| T("7") => SetHash SetHash(7)
+| T(1, 2) => SetHash SetHash(1 2)
+| T(|@two) => SetHash SetHash(1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'SetHash': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => SetHash(Any) undef
+| $t(5) => SetHash SetHash(5)
+| $t("7") => SetHash SetHash(7)
+| $t(1, 2) => SetHash SetHash(1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => SetHash SetHash(5)
+| T() $x => SetHash SetHash(5)
+| T(Str) $x => SetHash SetHash(7)
+| my T() $v => SetHash SetHash(5)
+| --> T() => SetHash SetHash(5)
+| T().^coerce => SetHash SetHash(5)
+[exit 0]
+=== Bag
+| T(5) => Bag Bag(5)
+| T("7") => Bag Bag(7)
+| T(1, 2) => Bag Bag(1 2)
+| T(|@two) => Bag Bag(1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Bag': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Bag(Any) undef
+| $t(5) => Bag Bag(5)
+| $t("7") => Bag Bag(7)
+| $t(1, 2) => Bag Bag(1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => Bag Bag(5)
+| T() $x => Bag Bag(5)
+| T(Str) $x => Bag Bag(7)
+| my T() $v => Bag Bag(5)
+| --> T() => Bag Bag(5)
+| T().^coerce => Bag Bag(5)
+[exit 0]
+=== BagHash
+| T(5) => BagHash BagHash(5)
+| T("7") => BagHash BagHash(7)
+| T(1, 2) => BagHash BagHash(1 2)
+| T(|@two) => BagHash BagHash(1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'BagHash': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => BagHash(Any) undef
+| $t(5) => BagHash BagHash(5)
+| $t("7") => BagHash BagHash(7)
+| $t(1, 2) => BagHash BagHash(1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => BagHash BagHash(5)
+| T() $x => BagHash BagHash(5)
+| T(Str) $x => BagHash BagHash(7)
+| my T() $v => BagHash BagHash(5)
+| --> T() => BagHash BagHash(5)
+| T().^coerce => BagHash BagHash(5)
+[exit 0]
+=== Mix
+| T(5) => Mix Mix(5)
+| T("7") => Mix Mix(7)
+| T(1, 2) => Mix Mix(1 2)
+| T(|@two) => Mix Mix(1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Mix': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Mix(Any) undef
+| $t(5) => Mix Mix(5)
+| $t("7") => Mix Mix(7)
+| $t(1, 2) => Mix Mix(1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => Mix Mix(5)
+| T() $x => Mix Mix(5)
+| T(Str) $x => Mix Mix(7)
+| my T() $v => Mix Mix(5)
+| --> T() => Mix Mix(5)
+| T().^coerce => Mix Mix(5)
+[exit 0]
+=== Array-Int
+| T(5) => Array[Int] [5]
+| T("7") => died X::TypeCheck::Assignment
+| T(1, 2) => Array[Int] [1 2]
+| T(|@two) => Array[Int] [1 2]
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Array[Int]': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Array[Int](Any) undef
+| $t(5) => Array[Int] [5]
+| $t("7") => died X::TypeCheck::Assignment
+| $t(1, 2) => Array[Int] [1 2]
+| $t() => died X::Method::NotFound
+| T.(5) => Array[Int] [5]
+| T() $x => Array[Int] [5]
+| T(Str) $x => died X::TypeCheck::Assignment
+| my T() $v => Array[Int] [5]
+| --> T() => Array[Int] [5]
+| T().^coerce => Array[Int] [5]
+[exit 0]
+=== Hash-Int
+| T(5) => died X::Hash::Store::OddNumber
+| T("7") => died X::Hash::Store::OddNumber
+| T(1, 2) => Hash[Int] {1 => 2}
+| T(|@two) => Hash[Int] {1 => 2}
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Hash[Int]': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Hash[Int](Any) undef
+| $t(5) => died X::Hash::Store::OddNumber
+| $t("7") => died X::Hash::Store::OddNumber
+| $t(1, 2) => Hash[Int] {1 => 2}
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Hash::Store::OddNumber
+| T() $x => died X::Hash::Store::OddNumber
+| T(Str) $x => died X::Hash::Store::OddNumber
+| my T() $v => died X::Hash::Store::OddNumber
+| --> T() => died X::Hash::Store::OddNumber
+| T().^coerce => died X::Hash::Store::OddNumber
+[exit 0]
+=== Blob
+| T(5) => Blob Blob:0x<05>
+| T("7") => died X::TypeCheck
+| T(1, 2) => Blob Blob:0x<01 02>
+| T(|@two) => Blob Blob:0x<01 02>
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Blob': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Blob(Any) undef
+| $t(5) => Blob Blob:0x<05>
+| $t("7") => died X::TypeCheck
+| $t(1, 2) => Blob Blob:0x<01 02>
+| $t() => died X::Method::NotFound
+| T.(5) => Blob Blob:0x<05>
+| T() $x => Blob Blob:0x<05>
+| T(Str) $x => died X::TypeCheck
+| my T() $v => Blob Blob:0x<05>
+| --> T() => Blob Blob:0x<05>
+| T().^coerce => Blob Blob:0x<05>
+[exit 0]
+=== Buf
+| T(5) => Buf Buf:0x<05>
+| T("7") => died X::TypeCheck
+| T(1, 2) => Buf Buf:0x<01 02>
+| T(|@two) => Buf Buf:0x<01 02>
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Buf': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Buf(Any) undef
+| $t(5) => Buf Buf:0x<05>
+| $t("7") => died X::TypeCheck
+| $t(1, 2) => Buf Buf:0x<01 02>
+| $t() => died X::Method::NotFound
+| T.(5) => Buf Buf:0x<05>
+| T() $x => Buf Buf:0x<05>
+| T(Str) $x => died X::TypeCheck
+| my T() $v => Buf Buf:0x<05>
+| --> T() => Buf Buf:0x<05>
+| T().^coerce => Buf Buf:0x<05>
+[exit 0]
+=== utf8
+| T(5) => utf8 utf8:0x<05>
+| T("7") => died X::TypeCheck
+| T(1, 2) => utf8 utf8:0x<01 02>
+| T(|@two) => utf8 utf8:0x<01 02>
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'utf8': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => utf8(Any) undef
+| $t(5) => utf8 utf8:0x<05>
+| $t("7") => died X::TypeCheck
+| $t(1, 2) => utf8 utf8:0x<01 02>
+| $t() => died X::Method::NotFound
+| T.(5) => utf8 utf8:0x<05>
+| T() $x => utf8 utf8:0x<05>
+| T(Str) $x => died X::TypeCheck
+| my T() $v => utf8 utf8:0x<05>
+| --> T() => utf8 utf8:0x<05>
+| T().^coerce => utf8 utf8:0x<05>
+[exit 0]
+=== buf8
+| T(5) => Buf[uint8] Buf[uint8]:0x<05>
+| T("7") => died X::TypeCheck
+| T(1, 2) => Buf[uint8] Buf[uint8]:0x<01 02>
+| T(|@two) => Buf[uint8] Buf[uint8]:0x<01 02>
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Buf[uint8]': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Buf[uint8](Any) undef
+| $t(5) => Buf[uint8] Buf[uint8]:0x<05>
+| $t("7") => died X::TypeCheck
+| $t(1, 2) => Buf[uint8] Buf[uint8]:0x<01 02>
+| $t() => died X::Method::NotFound
+| T.(5) => Buf[uint8] Buf[uint8]:0x<05>
+| T() $x => Buf[uint8] Buf[uint8]:0x<05>
+| T(Str) $x => died X::TypeCheck
+| my T() $v => Buf[uint8] Buf[uint8]:0x<05>
+| --> T() => Buf[uint8] Buf[uint8]:0x<05>
+| T().^coerce => Buf[uint8] Buf[uint8]:0x<05>
+[exit 0]
+=== blob16
+| T(5) => Blob[uint16] Blob[uint16]:0x<0005>
+| T("7") => died X::TypeCheck
+| T(1, 2) => Blob[uint16] Blob[uint16]:0x<0001 000
+| T(|@two) => Blob[uint16] Blob[uint16]:0x<0001 000
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Blob[uint16]': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Blob[uint16](Any) undef
+| $t(5) => Blob[uint16] Blob[uint16]:0x<0005>
+| $t("7") => died X::TypeCheck
+| $t(1, 2) => Blob[uint16] Blob[uint16]:0x<0001 000
+| $t() => died X::Method::NotFound
+| T.(5) => Blob[uint16] Blob[uint16]:0x<0005>
+| T() $x => Blob[uint16] Blob[uint16]:0x<0005>
+| T(Str) $x => died X::TypeCheck
+| my T() $v => Blob[uint16] Blob[uint16]:0x<0005>
+| --> T() => Blob[uint16] Blob[uint16]:0x<0005>
+| T().^coerce => Blob[uint16] Blob[uint16]:0x<0005>
+[exit 0]
+=== Blob-uint16
+| T(5) => Blob[uint16] Blob[uint16]:0x<0005>
+| T("7") => died X::TypeCheck
+| T(1, 2) => Blob[uint16] Blob[uint16]:0x<0001 000
+| T(|@two) => Blob[uint16] Blob[uint16]:0x<0001 000
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Blob[uint16]': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Blob[uint16](Any) undef
+| $t(5) => Blob[uint16] Blob[uint16]:0x<0005>
+| $t("7") => died X::TypeCheck
+| $t(1, 2) => Blob[uint16] Blob[uint16]:0x<0001 000
+| $t() => died X::Method::NotFound
+| T.(5) => Blob[uint16] Blob[uint16]:0x<0005>
+| T() $x => Blob[uint16] Blob[uint16]:0x<0005>
+| T(Str) $x => died X::TypeCheck
+| my T() $v => Blob[uint16] Blob[uint16]:0x<0005>
+| --> T() => Blob[uint16] Blob[uint16]:0x<0005>
+| T().^coerce => Blob[uint16] Blob[uint16]:0x<0005>
+[exit 0]
+=== Uni
+| T(5) => Uni Uni:0x<0005>
+| T("7") => died X::AdHoc
+| T(1, 2) => Uni Uni:0x<0001 0002>
+| T(|@two) => Uni Uni:0x<0001 0002>
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Uni': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Uni(Any) undef
+| $t(5) => Uni Uni:0x<0005>
+| $t("7") => died X::AdHoc
+| $t(1, 2) => Uni Uni:0x<0001 0002>
+| $t() => died X::Method::NotFound
+| T.(5) => Uni Uni:0x<0005>
+| T() $x => Uni Uni:0x<0005>
+| T(Str) $x => died X::AdHoc
+| my T() $v => Uni Uni:0x<0005>
+| --> T() => Uni Uni:0x<0005>
+| T().^coerce => Uni Uni:0x<0005>
+[exit 0]
+=== IO-Path
+| T(5) => IO::Path "5".IO
+| T("7") => IO::Path "7".IO
+| T(1, 2) => IO::Path "1 2".IO
+| T(|@two) => IO::Path "1 2".IO
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IO::Path': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => IO::Path(Any) undef
+| $t(5) => IO::Path "5".IO
+| $t("7") => IO::Path "7".IO
+| $t(1, 2) => IO::Path "1 2".IO
+| $t() => died X::Method::NotFound
+| T.(5) => IO::Path "5".IO
+| T() $x => IO::Path "5".IO
+| T(Str) $x => IO::Path "7".IO
+| my T() $v => IO::Path "5".IO
+| --> T() => IO::Path "5".IO
+| T().^coerce => IO::Path "5".IO
+[exit 0]
+=== IO-Handle
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IO::Handle': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'IO::Handle': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'IO::Handle': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'IO::Handle': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IO::Handle': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => IO::Handle(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IO::Handle': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'IO::Handle': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'IO::Handle': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IO::Handle': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IO::Handle': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'IO::Handle': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IO::Handle': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IO::Handle': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IO::Handle': no acceptable coercion method found
+[exit 0]
+=== Positional
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Positional': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Positional': no acceptable coercion method found
+| T(1, 2) => List (1 2)
+| T(|@two) => List (1 2)
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Positional': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Positional(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Positional': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Positional': no acceptable coercion method found
+| $t(1, 2) => List (1 2)
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Positional': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Positional': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Positional': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Positional': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Positional': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Positional': no acceptable coercion method found
+[exit 0]
+=== Callable
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Callable': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Callable': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Callable': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Callable': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Callable': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Callable(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Callable': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Callable': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Callable': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Callable': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Callable': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Callable': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Callable': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Callable': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Callable': no acceptable coercion method found
+[exit 0]
+=== Exception
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Exception': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Exception': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Exception': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Exception': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Exception': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Exception(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Exception': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Exception': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Exception': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Exception': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Exception': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Exception': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Exception': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Exception': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Exception': no acceptable coercion method found
+[exit 0]
+=== X-AdHoc
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'X::AdHoc': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'X::AdHoc': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'X::AdHoc': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'X::AdHoc': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'X::AdHoc': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => X::AdHoc(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'X::AdHoc': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'X::AdHoc': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'X::AdHoc': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'X::AdHoc': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'X::AdHoc': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'X::AdHoc': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'X::AdHoc': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'X::AdHoc': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'X::AdHoc': no acceptable coercion method found
+[exit 0]
+=== Promise
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Promise': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Promise': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Promise': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Promise': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Promise': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Promise(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Promise': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Promise': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Promise': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Promise': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Promise': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Promise': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Promise': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Promise': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Promise': no acceptable coercion method found
+[exit 0]
+=== Supply
+| T(5) => Supply Supply.new
+| T("7") => Supply Supply.new
+| T(1, 2) => Supply Supply.new
+| T(|@two) => Supply Supply.new
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Supply': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Supply(Any) undef
+| $t(5) => Supply Supply.new
+| $t("7") => Supply Supply.new
+| $t(1, 2) => Supply Supply.new
+| $t() => died X::Method::NotFound
+| T.(5) => Supply Supply.new
+| T() $x => Supply Supply.new
+| T(Str) $x => Supply Supply.new
+| my T() $v => Supply Supply.new
+| --> T() => Supply Supply.new
+| T().^coerce => Supply Supply.new
+[exit 0]
+=== Channel
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Channel': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Channel': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Channel': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Channel': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Channel': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Channel(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Channel': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Channel': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Channel': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Channel': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Channel': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Channel': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Channel': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Channel': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Channel': no acceptable coercion method found
+[exit 0]
+=== Match
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Match': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Match': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Match': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Match': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Match': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Match(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Match': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Match': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Match': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Match': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Match': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Match': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Match': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Match': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Match': no acceptable coercion method found
+[exit 0]
+=== Whatever
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Whatever': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Whatever': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Whatever': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Whatever': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Whatever': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Whatever(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Whatever': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Whatever': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Whatever': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Whatever': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Whatever': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Whatever': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Whatever': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Whatever': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Whatever': no acceptable coercion method found
+[exit 0]
+=== Order
+| T(5) => died X::Enum::NoValue
+| T("7") => died X::Enum::NoValue
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::AdHoc
+| T(5, :x) => died X::Enum::NoValue
+| T(:x) => died X::AdHoc
+| T(Any) => Order(Any) undef
+| $t(5) => died X::Enum::NoValue
+| $t("7") => died X::Enum::NoValue
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::AdHoc
+| T.(5) => died X::Enum::NoValue
+| T() $x => Order More
+| T(Str) $x => Order More
+| my T() $v => Order More
+| --> T() => Order More
+| T().^coerce => Order More
+[exit 0]
+=== Signal
+| T(5) => Signal SIGTRAP
+| T("7") => Signal SIGEMT
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::AdHoc
+| T(5, :x) => Signal SIGTRAP
+| T(:x) => died X::AdHoc
+| T(Any) => Signal(Any) undef
+| $t(5) => Signal SIGTRAP
+| $t("7") => Signal SIGEMT
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::AdHoc
+| T.(5) => Signal SIGTRAP
+| T() $x => Signal SIGTRAP
+| T(Str) $x => Signal SIGEMT
+| my T() $v => Signal SIGTRAP
+| --> T() => Signal SIGTRAP
+| T().^coerce => Signal SIGTRAP
+[exit 0]
+=== Junction
+| T(5) => died X::AdHoc
+| T("7") => died X::AdHoc
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::AdHoc
+| T(5, :x) => died X::AdHoc
+| T(:x) => died X::AdHoc
+| T(Any) => Junction(Any) undef
+| $t(5) => died X::AdHoc
+| $t("7") => died X::AdHoc
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::AdHoc
+| T.(5) => died X::AdHoc
+| T() $x => died X::AdHoc
+| T(Str) $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+[exit 0]
+=== Code
+| T(5) => died X::AdHoc
+| T("7") => died X::AdHoc
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::AdHoc
+| T(5, :x) => died X::AdHoc
+| T(:x) => died X::AdHoc
+| T(Any) => Code(Any) undef
+| $t(5) => died X::AdHoc
+| $t("7") => died X::AdHoc
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::AdHoc
+| T.(5) => died X::AdHoc
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Code': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Code': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Code': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Code': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Code': no acceptable coercion method found
+[exit 0]
+=== Failure
+| T(5) => died X::Parameter::InvalidConcreteness
+| T("7") => died X::Parameter::InvalidConcreteness
+| T(1, 2) => died X::Parameter::InvalidConcreteness
+| T(|@two) => died X::Parameter::InvalidConcreteness
+| T(|@none) => died X::Parameter::InvalidConcreteness
+| T(5, :x) => died X::Parameter::InvalidConcreteness
+| T(:x) => died X::Parameter::InvalidConcreteness
+| T(Any) => died X::Parameter::InvalidConcreteness
+| $t(5) => died X::Parameter::InvalidConcreteness
+| $t("7") => died X::Parameter::InvalidConcreteness
+| $t(1, 2) => died X::Parameter::InvalidConcreteness
+| $t() => died X::Parameter::InvalidConcreteness
+| T.(5) => died X::Parameter::InvalidConcreteness
+| T() $x => died X::AdHoc
+| T(Str) $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+[exit 0]
+=== int
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'int': method int returned an instance of BOOTInt
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'int': method int returned an instance of Int
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'int': method int returned an instance of Int
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'int': method int returned an instance of Int
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'int': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => int(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'int': method int returned an instance of BOOTInt
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'int': method int returned an instance of Int
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'int': method int returned an instance of Int
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'int': method int returned an instance of BOOTInt
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'int': method int returned an instance of BOOTInt
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'int': method int returned an instance of Int
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'int': method int returned an instance of BOOTInt
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'int': method int returned an instance of BOOTInt
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'int': method int returned an instance of BOOTInt
+[exit 0]
+=== num
+| T(5) => died X::AdHoc
+| T("7") => died X::AdHoc
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'num': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => num(Any) undef
+| $t(5) => died X::AdHoc
+| $t("7") => died X::AdHoc
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::Method::NotFound
+| T.(5) => died X::AdHoc
+| T() $x => died X::AdHoc
+| T(Str) $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+[exit 0]
+=== str
+| T(5) => died X::AdHoc
+| T("7") => died X::AdHoc
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'str': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => str(Any) undef
+| $t(5) => died X::AdHoc
+| $t("7") => died X::AdHoc
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::Method::NotFound
+| T.(5) => died X::AdHoc
+| T() $x => died X::AdHoc
+| T(Str) $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+[exit 0]
+=== uint8
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'uint8': method uint8 returned an instance of BOOTInt
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'uint8': method uint8 returned an instance of Int
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'uint8': method uint8 returned an instance of Int
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'uint8': method uint8 returned an instance of Int
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'uint8': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => uint8(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'uint8': method uint8 returned an instance of BOOTInt
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'uint8': method uint8 returned an instance of Int
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'uint8': method uint8 returned an instance of Int
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'uint8': method uint8 returned an instance of BOOTInt
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'uint8': method uint8 returned an instance of BOOTInt
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'uint8': method uint8 returned an instance of Int
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'uint8': method uint8 returned an instance of BOOTInt
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'uint8': method uint8 returned an instance of BOOTInt
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'uint8': method uint8 returned an instance of BOOTInt
+[exit 0]
+=== IntStr
+| T(5) => died X::AdHoc
+| T("7") => died X::AdHoc
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'IntStr': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => IntStr(Any) undef
+| $t(5) => died X::AdHoc
+| $t("7") => died X::AdHoc
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::Method::NotFound
+| T.(5) => died X::AdHoc
+| T() $x => died X::AdHoc
+| T(Str) $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+[exit 0]
+=== Allomorph
+| T(5) => died X::AdHoc
+| T("7") => Allomorph 7
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Allomorph': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Allomorph(Any) undef
+| $t(5) => died X::AdHoc
+| $t("7") => Allomorph 7
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::Method::NotFound
+| T.(5) => died X::AdHoc
+| T() $x => died X::AdHoc
+| T(Str) $x => Allomorph 7
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+[exit 0]
+=== Plain
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Plain': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Plain': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Plain': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Plain': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Plain': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Plain(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Plain': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Plain': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Plain': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Plain': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Plain': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Plain': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Plain': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Plain': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Plain': no acceptable coercion method found
+[exit 0]
+=== WithCoerce
+| T(5) => WithCoerce WithCoerce.new(v => "co 
+| T("7") => WithCoerce WithCoerce.new(v => "co 
+| T(1, 2) => WithCoerce WithCoerce.new(v => "co 
+| T(|@two) => WithCoerce WithCoerce.new(v => "co 
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'WithCoerce': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => WithCoerce(Any) undef
+| $t(5) => WithCoerce WithCoerce.new(v => "co 
+| $t("7") => WithCoerce WithCoerce.new(v => "co 
+| $t(1, 2) => WithCoerce WithCoerce.new(v => "co 
+| $t() => died X::Method::NotFound
+| T.(5) => WithCoerce WithCoerce.new(v => "co 
+| T() $x => WithCoerce WithCoerce.new(v => "co 
+| T(Str) $x => WithCoerce WithCoerce.new(v => "co 
+| my T() $v => WithCoerce WithCoerce.new(v => "co 
+| --> T() => WithCoerce WithCoerce.new(v => "co 
+| T().^coerce => WithCoerce WithCoerce.new(v => "co 
+[exit 0]
+=== MultiCoerce
+| T(5) => MultiCoerce MultiCoerce.new(v => "in
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'MultiCoerce': no acceptable coercion method found
+| T(1, 2) => MultiCoerce MultiCoerce.new(v => "li
+| T(|@two) => MultiCoerce MultiCoerce.new(v => "li
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'MultiCoerce': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => MultiCoerce(Any) undef
+| $t(5) => MultiCoerce MultiCoerce.new(v => "in
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'MultiCoerce': no acceptable coercion method found
+| $t(1, 2) => MultiCoerce MultiCoerce.new(v => "li
+| $t() => died X::Method::NotFound
+| T.(5) => MultiCoerce MultiCoerce.new(v => "in
+| T() $x => MultiCoerce MultiCoerce.new(v => "in
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'MultiCoerce': no acceptable coercion method found
+| my T() $v => MultiCoerce MultiCoerce.new(v => "in
+| --> T() => MultiCoerce MultiCoerce.new(v => "in
+| T().^coerce => MultiCoerce MultiCoerce.new(v => "in
+[exit 0]
+=== SubCoerce
+| T(5) => SubCoerce SubCoerce.new(v => "sub 
+| T("7") => SubCoerce SubCoerce.new(v => "sub 
+| T(1, 2) => SubCoerce SubCoerce.new(v => "sub 
+| T(|@two) => SubCoerce SubCoerce.new(v => "sub 
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'SubCoerce': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => SubCoerce(Any) undef
+| $t(5) => SubCoerce SubCoerce.new(v => "sub 
+| $t("7") => SubCoerce SubCoerce.new(v => "sub 
+| $t(1, 2) => SubCoerce SubCoerce.new(v => "sub 
+| $t() => died X::Method::NotFound
+| T.(5) => SubCoerce SubCoerce.new(v => "sub 
+| T() $x => SubCoerce SubCoerce.new(v => "sub 
+| T(Str) $x => SubCoerce SubCoerce.new(v => "sub 
+| my T() $v => SubCoerce SubCoerce.new(v => "sub 
+| --> T() => SubCoerce SubCoerce.new(v => "sub 
+| T().^coerce => SubCoerce SubCoerce.new(v => "sub 
+[exit 0]
+=== NewOne
+| T(5) => NewOne NewOne.new(v => 5)
+| T("7") => NewOne NewOne.new(v => "7")
+| T(1, 2) => NewOne NewOne.new(v => $(1, 2))
+| T(|@two) => NewOne NewOne.new(v => $(1, 2))
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewOne': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => NewOne(Any) undef
+| $t(5) => NewOne NewOne.new(v => 5)
+| $t("7") => NewOne NewOne.new(v => "7")
+| $t(1, 2) => NewOne NewOne.new(v => $(1, 2))
+| $t() => died X::Method::NotFound
+| T.(5) => NewOne NewOne.new(v => 5)
+| T() $x => NewOne NewOne.new(v => 5)
+| T(Str) $x => NewOne NewOne.new(v => "7")
+| my T() $v => NewOne NewOne.new(v => 5)
+| --> T() => NewOne NewOne.new(v => 5)
+| T().^coerce => NewOne NewOne.new(v => 5)
+[exit 0]
+=== NewTwo
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewTwo': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'NewTwo': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'NewTwo': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'NewTwo': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewTwo': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => NewTwo(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewTwo': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'NewTwo': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'NewTwo': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewTwo': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewTwo': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'NewTwo': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewTwo': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewTwo': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewTwo': no acceptable coercion method found
+[exit 0]
+=== NewSlurpy
+| T(5) => NewSlurpy NewSlurpy.new(v => "5")
+| T("7") => NewSlurpy NewSlurpy.new(v => "7")
+| T(1, 2) => NewSlurpy NewSlurpy.new(v => "1+2"
+| T(|@two) => NewSlurpy NewSlurpy.new(v => "1+2"
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewSlurpy': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => NewSlurpy(Any) undef
+| $t(5) => NewSlurpy NewSlurpy.new(v => "5")
+| $t("7") => NewSlurpy NewSlurpy.new(v => "7")
+| $t(1, 2) => NewSlurpy NewSlurpy.new(v => "1+2"
+| $t() => died X::Method::NotFound
+| T.(5) => NewSlurpy NewSlurpy.new(v => "5")
+| T() $x => NewSlurpy NewSlurpy.new(v => "5")
+| T(Str) $x => NewSlurpy NewSlurpy.new(v => "7")
+| my T() $v => NewSlurpy NewSlurpy.new(v => "5")
+| --> T() => NewSlurpy NewSlurpy.new(v => "5")
+| T().^coerce => NewSlurpy NewSlurpy.new(v => "5")
+[exit 0]
+=== NewMulti
+| T(5) => NewMulti NewMulti.new(v => "int")
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'NewMulti': no acceptable coercion method found
+| T(1, 2) => NewMulti NewMulti.new(v => "list"
+| T(|@two) => NewMulti NewMulti.new(v => "list"
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'NewMulti': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => NewMulti(Any) undef
+| $t(5) => NewMulti NewMulti.new(v => "int")
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'NewMulti': no acceptable coercion method found
+| $t(1, 2) => NewMulti NewMulti.new(v => "list"
+| $t() => died X::Method::NotFound
+| T.(5) => NewMulti NewMulti.new(v => "int")
+| T() $x => NewMulti NewMulti.new(v => "int")
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'NewMulti': no acceptable coercion method found
+| my T() $v => NewMulti NewMulti.new(v => "int")
+| --> T() => NewMulti NewMulti.new(v => "int")
+| T().^coerce => NewMulti NewMulti.new(v => "int")
+[exit 0]
+=== CallMe
+| T(5) => Str call-me (5,) 
+| T("7") => Str call-me ("7",) 
+| T(1, 2) => Str call-me (1, 2) 
+| T(|@two) => Str call-me (1, 2) 
+| T(|@none) => Str call-me () 
+| T(5, :x) => Str call-me (5,) x
+| T(:x) => Str call-me () x
+| T(Any) => CallMe(Any) undef
+| $t(5) => Str call-me (5,) 
+| $t("7") => Str call-me ("7",) 
+| $t(1, 2) => Str call-me (1, 2) 
+| $t() => Str call-me () 
+| T.(5) => Str call-me (5,) 
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CallMe': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'CallMe': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CallMe': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CallMe': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CallMe': no acceptable coercion method found
+[exit 0]
+=== CallMeAndCoerce
+| T(5) => Str call-me (5,) 
+| T("7") => Str call-me ("7",) 
+| T(1, 2) => Str call-me (1, 2) 
+| T(|@two) => Str call-me (1, 2) 
+| T(|@none) => Str call-me () 
+| T(5, :x) => Str call-me (5,) x
+| T(:x) => Str call-me () x
+| T(Any) => CallMeAndCoerce(Any) undef
+| $t(5) => Str call-me (5,) 
+| $t("7") => Str call-me ("7",) 
+| $t(1, 2) => Str call-me (1, 2) 
+| $t() => Str call-me () 
+| T.(5) => Str call-me (5,) 
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CallMeAndCoerce': method COERCE returned an instance of Str
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'CallMeAndCoerce': method COERCE returned an instance of Str
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CallMeAndCoerce': method COERCE returned an instance of Str
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CallMeAndCoerce': method COERCE returned an instance of Str
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CallMeAndCoerce': method COERCE returned an instance of Str
+[exit 0]
+=== CoerceWrong
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CoerceWrong': method COERCE returned an instance of Str
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'CoerceWrong': method COERCE returned an instance of Str
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'CoerceWrong': method COERCE returned an instance of Str
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'CoerceWrong': method COERCE returned an instance of Str
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CoerceWrong': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => CoerceWrong(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CoerceWrong': method COERCE returned an instance of Str
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'CoerceWrong': method COERCE returned an instance of Str
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'CoerceWrong': method COERCE returned an instance of Str
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CoerceWrong': method COERCE returned an instance of Str
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CoerceWrong': method COERCE returned an instance of Str
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'CoerceWrong': method COERCE returned an instance of Str
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CoerceWrong': method COERCE returned an instance of Str
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CoerceWrong': method COERCE returned an instance of Str
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CoerceWrong': method COERCE returned an instance of Str
+[exit 0]
+=== CoerceDies
+| T(5) => died X::AdHoc
+| T("7") => died X::AdHoc
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'CoerceDies': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => CoerceDies(Any) undef
+| $t(5) => died X::AdHoc
+| $t("7") => died X::AdHoc
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::Method::NotFound
+| T.(5) => died X::AdHoc
+| T() $x => died X::AdHoc
+| T(Str) $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+[exit 0]
+=== Child
+| T(5) => Child Child.new(v => "co 5")
+| T("7") => Child Child.new(v => "co \"7\"
+| T(1, 2) => Child Child.new(v => "co \$(1,
+| T(|@two) => Child Child.new(v => "co \$(1,
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Child': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Child(Any) undef
+| $t(5) => Child Child.new(v => "co 5")
+| $t("7") => Child Child.new(v => "co \"7\"
+| $t(1, 2) => Child Child.new(v => "co \$(1,
+| $t() => died X::Method::NotFound
+| T.(5) => Child Child.new(v => "co 5")
+| T() $x => Child Child.new(v => "co 5")
+| T(Str) $x => Child Child.new(v => "co \"7\"
+| my T() $v => Child Child.new(v => "co 5")
+| --> T() => Child Child.new(v => "co 5")
+| T().^coerce => Child Child.new(v => "co 5")
+[exit 0]
+=== MyInt
+| T(5) => MyInt 5
+| T("7") => MyInt 7
+| T(1, 2) => MyInt 2
+| T(|@two) => MyInt 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'MyInt': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => MyInt(Any) undef
+| $t(5) => MyInt 5
+| $t("7") => MyInt 7
+| $t(1, 2) => MyInt 2
+| $t() => died X::Method::NotFound
+| T.(5) => MyInt 5
+| T() $x => MyInt 5
+| T(Str) $x => MyInt 7
+| my T() $v => MyInt 5
+| --> T() => MyInt 5
+| T().^coerce => MyInt 5
+[exit 0]
+=== MyStr
+| T(5) => died X::AdHoc
+| T("7") => MyStr 7
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'MyStr': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => MyStr(Any) undef
+| $t(5) => died X::AdHoc
+| $t("7") => MyStr 7
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::Method::NotFound
+| T.(5) => died X::AdHoc
+| T() $x => died X::AdHoc
+| T(Str) $x => MyStr 7
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+[exit 0]
+=== MyList
+| T(5) => MyList (5)
+| T("7") => MyList (7)
+| T(1, 2) => MyList ((1 2))
+| T(|@two) => MyList ((1 2))
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'MyList': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => MyList(Any) undef
+| $t(5) => MyList (5)
+| $t("7") => MyList (7)
+| $t(1, 2) => MyList ((1 2))
+| $t() => died X::Method::NotFound
+| T.(5) => MyList (5)
+| T() $x => MyList (5)
+| T(Str) $x => MyList (7)
+| my T() $v => MyList (5)
+| --> T() => MyList (5)
+| T().^coerce => MyList (5)
+[exit 0]
+=== MyHash
+| T(5) => died X::Hash::Store::OddNumber
+| T("7") => died X::Hash::Store::OddNumber
+| T(1, 2) => MyHash {1 => 2}
+| T(|@two) => MyHash {1 => 2}
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'MyHash': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => MyHash(Any) undef
+| $t(5) => died X::Hash::Store::OddNumber
+| $t("7") => died X::Hash::Store::OddNumber
+| $t(1, 2) => MyHash {1 => 2}
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Hash::Store::OddNumber
+| T() $x => died X::Hash::Store::OddNumber
+| T(Str) $x => died X::Hash::Store::OddNumber
+| my T() $v => died X::Hash::Store::OddNumber
+| --> T() => died X::Hash::Store::OddNumber
+| T().^coerce => died X::Hash::Store::OddNumber
+[exit 0]
+=== RolePlain
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'RolePlain': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'RolePlain': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'RolePlain': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'RolePlain': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'RolePlain': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => RolePlain(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'RolePlain': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'RolePlain': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'RolePlain': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'RolePlain': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'RolePlain': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'RolePlain': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'RolePlain': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'RolePlain': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'RolePlain': no acceptable coercion method found
+[exit 0]
+=== RoleCoerce
+| T(5) => RoleCoerce RoleCoerce.new(v => "co 
+| T("7") => RoleCoerce RoleCoerce.new(v => "co 
+| T(1, 2) => RoleCoerce RoleCoerce.new(v => "co 
+| T(|@two) => RoleCoerce RoleCoerce.new(v => "co 
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'RoleCoerce': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => RoleCoerce(Any) undef
+| $t(5) => RoleCoerce RoleCoerce.new(v => "co 
+| $t("7") => RoleCoerce RoleCoerce.new(v => "co 
+| $t(1, 2) => RoleCoerce RoleCoerce.new(v => "co 
+| $t() => died X::Method::NotFound
+| T.(5) => RoleCoerce RoleCoerce.new(v => "co 
+| T() $x => RoleCoerce RoleCoerce.new(v => "co 
+| T(Str) $x => RoleCoerce RoleCoerce.new(v => "co 
+| my T() $v => RoleCoerce RoleCoerce.new(v => "co 
+| --> T() => RoleCoerce RoleCoerce.new(v => "co 
+| T().^coerce => RoleCoerce RoleCoerce.new(v => "co 
+[exit 0]
+=== Par-Int
+| T(5) => Par[Int] Par[Int].new(v => "Int 5
+| T("7") => Par[Int] Par[Int].new(v => "Int \
+| T(1, 2) => Par[Int] Par[Int].new(v => "Int \
+| T(|@two) => Par[Int] Par[Int].new(v => "Int \
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Par[Int]': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Par[Int](Any) undef
+| $t(5) => Par[Int] Par[Int].new(v => "Int 5
+| $t("7") => Par[Int] Par[Int].new(v => "Int \
+| $t(1, 2) => Par[Int] Par[Int].new(v => "Int \
+| $t() => died X::Method::NotFound
+| T.(5) => Par[Int] Par[Int].new(v => "Int 5
+| T() $x => Par[Int] Par[Int].new(v => "Int 5
+| T(Str) $x => Par[Int] Par[Int].new(v => "Int \
+| my T() $v => Par[Int] Par[Int].new(v => "Int 5
+| --> T() => Par[Int] Par[Int].new(v => "Int 5
+| T().^coerce => Par[Int] Par[Int].new(v => "Int 5
+[exit 0]
+=== Even
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Even': method Int returned an instance of Int
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Even': method Int returned an instance of Int
+| T(1, 2) => Int 2
+| T(|@two) => Int 2
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Even': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Even(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Even': method Int returned an instance of Int
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Even': method Int returned an instance of Int
+| $t(1, 2) => Int 2
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Even': method Int returned an instance of Int
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Even': method Int returned an instance of Int
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Even': method Int returned an instance of Int
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Even': method Int returned an instance of Int
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Even': method Int returned an instance of Int
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Even': method Int returned an instance of Int
+[exit 0]
+=== SubOfCoerce
+| T(5) => Base Base.new(v => "co 5")
+| T("7") => Base Base.new(v => "co \"7\""
+| T(1, 2) => Base Base.new(v => "co \$(1, 
+| T(|@two) => Base Base.new(v => "co \$(1, 
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'SubOfCoerce': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => SubOfCoerce(Any) undef
+| $t(5) => Base Base.new(v => "co 5")
+| $t("7") => Base Base.new(v => "co \"7\""
+| $t(1, 2) => Base Base.new(v => "co \$(1, 
+| $t() => died X::Method::NotFound
+| T.(5) => Base Base.new(v => "co 5")
+| T() $x => Base Base.new(v => "co 5")
+| T(Str) $x => Base Base.new(v => "co \"7\""
+| my T() $v => Base Base.new(v => "co 5")
+| --> T() => Base Base.new(v => "co 5")
+| T().^coerce => Base Base.new(v => "co 5")
+[exit 0]
+=== Col
+| T(5) => died X::Enum::NoValue
+| T("7") => died X::Enum::NoValue
+| T(1, 2) => died X::AdHoc
+| T(|@two) => died X::AdHoc
+| T(|@none) => died X::AdHoc
+| T(5, :x) => died X::Enum::NoValue
+| T(:x) => died X::AdHoc
+| T(Any) => Col(Any) undef
+| $t(5) => died X::Enum::NoValue
+| $t("7") => died X::Enum::NoValue
+| $t(1, 2) => died X::AdHoc
+| $t() => died X::AdHoc
+| T.(5) => died X::Enum::NoValue
+| T() $x => died X::Enum::NoValue
+| T(Str) $x => died X::Enum::NoValue
+| my T() $v => died X::Enum::NoValue
+| --> T() => died X::Enum::NoValue
+| T().^coerce => died X::Enum::NoValue
+[exit 0]
+=== Gram
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Gram': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Gram': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Gram': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Gram': no acceptable coercion method found
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Gram': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Gram(Any) undef
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Gram': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Gram': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Gram': no acceptable coercion method found
+| $t() => died X::Method::NotFound
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Gram': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Gram': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Gram': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Gram': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Gram': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Gram': no acceptable coercion method found
+[exit 0]
+=== Outer-Inner
+| T(5) => Outer::Inner Outer::Inner.new(v => "c
+| T("7") => Outer::Inner Outer::Inner.new(v => "c
+| T(1, 2) => Outer::Inner Outer::Inner.new(v => "c
+| T(|@two) => Outer::Inner Outer::Inner.new(v => "c
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Outer::Inner': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Outer::Inner(Any) undef
+| $t(5) => Outer::Inner Outer::Inner.new(v => "c
+| $t("7") => Outer::Inner Outer::Inner.new(v => "c
+| $t(1, 2) => Outer::Inner Outer::Inner.new(v => "c
+| $t() => died X::Method::NotFound
+| T.(5) => Outer::Inner Outer::Inner.new(v => "c
+| T() $x => Outer::Inner Outer::Inner.new(v => "c
+| T(Str) $x => Outer::Inner Outer::Inner.new(v => "c
+| my T() $v => Outer::Inner Outer::Inner.new(v => "c
+| --> T() => Outer::Inner Outer::Inner.new(v => "c
+| T().^coerce => Outer::Inner Outer::Inner.new(v => "c
+[exit 0]
+=== Alias
+| T(5) => Plain2 Plain2.new(v => "co 5")
+| T("7") => Plain2 Plain2.new(v => "co \"7\
+| T(1, 2) => Plain2 Plain2.new(v => "co \$(1
+| T(|@two) => Plain2 Plain2.new(v => "co \$(1
+| T(|@none) => died X::Method::NotFound
+| T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Plain2': named arguments passed
+| T(:x) => died X::Method::NotFound
+| T(Any) => Plain2(Any) undef
+| $t(5) => Plain2 Plain2.new(v => "co 5")
+| $t("7") => Plain2 Plain2.new(v => "co \"7\
+| $t(1, 2) => Plain2 Plain2.new(v => "co \$(1
+| $t() => died X::Method::NotFound
+| T.(5) => Plain2 Plain2.new(v => "co 5")
+| T() $x => Plain2 Plain2.new(v => "co 5")
+| T(Str) $x => Plain2 Plain2.new(v => "co \"7\
+| my T() $v => Plain2 Plain2.new(v => "co 5")
+| --> T() => Plain2 Plain2.new(v => "co 5")
+| T().^coerce => Plain2 Plain2.new(v => "co 5")
+[exit 0]
+=== arg-has-the-method
+| --- Target
+| T(Has.new) => Target Target.new(v => "its own
+| T(Has.new, Has.new) => Target Target.new(v => "COERCE"
+| $t(Has.new) => Target Target.new(v => "its own
+| T() $x => Target Target.new(v => "its own
+| my T() $v => Target Target.new(v => "its own
+| --> T() => Target Target.new(v => "its own
+| T().^coerce => Target Target.new(v => "its own
+| --- Int
+| T(Has.new) => Int 42
+| T(Has.new, Has.new) => Int 2
+| $t(Has.new) => Int 42
+| T() $x => Int 42
+| my T() $v => Int 42
+| --> T() => Int 42
+| T().^coerce => Int 42
+| --- Str
+| T(Has.new) => Str s
+| T(Has.new, Has.new) => Str s s
+| $t(Has.new) => Str s
+| T() $x => Str s
+| my T() $v => Str s
+| --> T() => Str s
+| T().^coerce => Str s
+| --- Date
+| T(Has.new) => Date 2020-01-02
+| T(Has.new, Has.new) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Date': no acceptable coercion method found
+| $t(Has.new) => Date 2020-01-02
+| T() $x => Date 2020-01-02
+| my T() $v => Date 2020-01-02
+| --> T() => Date 2020-01-02
+| T().^coerce => Date 2020-01-02
+| --- List
+| T(Has.new) => List (7 8)
+| T(Has.new, Has.new) => List (Has.new Has.new)
+| $t(Has.new) => List (7 8)
+| T() $x => List (7 8)
+| my T() $v => List (7 8)
+| --> T() => List (7 8)
+| T().^coerce => List (7 8)
+| --- Hash
+| T(Has.new) => Hash {a => 1}
+| T(Has.new, Has.new) => Hash {s => Has.new}
+| $t(Has.new) => Hash {a => 1}
+| T() $x => Hash {a => 1}
+| my T() $v => Hash {a => 1}
+| --> T() => Hash {a => 1}
+| T().^coerce => Hash {a => 1}
+| --- Version
+| T(Has.new) => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| T(Has.new, Has.new) => Version vs.s
+| $t(Has.new) => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| --- Set
+| T(Has.new) => Set Set(3)
+| T(Has.new, Has.new) => Set Set(Has.new Has.new)
+| $t(Has.new) => Set Set(3)
+| T() $x => Set Set(3)
+| my T() $v => Set Set(3)
+| --> T() => Set Set(3)
+| T().^coerce => Set Set(3)
+| --- Blob
+| T(Has.new) => Blob Blob:0x<09>
+| T(Has.new, Has.new) => died X::TypeCheck
+| $t(Has.new) => Blob Blob:0x<09>
+| T() $x => Blob Blob:0x<09>
+| my T() $v => Blob Blob:0x<09>
+| --> T() => Blob Blob:0x<09>
+| T().^coerce => Blob Blob:0x<09>
+| --- Num
+| T(Has.new) => died X::Method::NotFound
+| T(Has.new, Has.new) => Num 2
+| $t(Has.new) => died X::Method::NotFound
+| T() $x => died X::Method::NotFound
+| my T() $v => died X::Method::NotFound
+| --> T() => died X::Method::NotFound
+| T().^coerce => died X::Method::NotFound
+[exit 0]
+=== arg-lacks-it
+| --- Target
+| T(Lacks.new) => Target Target.new(v => "COERCE"
+| T(Lacks.new, Lacks.new) => Target Target.new(v => "COERCE"
+| $t(Lacks.new) => Target Target.new(v => "COERCE"
+| T() $x => Target Target.new(v => "COERCE"
+| my T() $v => Target Target.new(v => "COERCE"
+| --> T() => Target Target.new(v => "COERCE"
+| T().^coerce => Target Target.new(v => "COERCE"
+| --- Int
+| T(Lacks.new) => died X::Multi::NoMatch
+| T(Lacks.new, Lacks.new) => Int 2
+| $t(Lacks.new) => died X::Multi::NoMatch
+| T() $x => died X::Multi::NoMatch
+| my T() $v => died X::Multi::NoMatch
+| --> T() => died X::Multi::NoMatch
+| T().^coerce => died X::Multi::NoMatch
+| --- Str
+| T(Lacks.new) => Str Lacks<ID>
+| T(Lacks.new, Lacks.new) => Str Lacks<ID> Lacks<ID>
+| $t(Lacks.new) => Str Lacks<ID>
+| T() $x => Str Lacks<ID>
+| my T() $v => Str Lacks<ID>
+| --> T() => Str Lacks<ID>
+| T().^coerce => Str Lacks<ID>
+| --- Date
+| T(Lacks.new) => died X::Coerce::Impossible: Impossible coercion from 'Lacks' into 'Date': no acceptable coercion method found
+| T(Lacks.new, Lacks.new) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Date': no acceptable coercion method found
+| $t(Lacks.new) => died X::Coerce::Impossible: Impossible coercion from 'Lacks' into 'Date': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Lacks' into 'Date': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Lacks' into 'Date': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Lacks' into 'Date': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Lacks' into 'Date': no acceptable coercion method found
+| --- List
+| T(Lacks.new) => List (Lacks.new)
+| T(Lacks.new, Lacks.new) => List (Lacks.new Lacks.new)
+| $t(Lacks.new) => List (Lacks.new)
+| T() $x => List (Lacks.new)
+| my T() $v => List (Lacks.new)
+| --> T() => List (Lacks.new)
+| T().^coerce => List (Lacks.new)
+| --- Hash
+| T(Lacks.new) => died X::Hash::Store::OddNumber
+| T(Lacks.new, Lacks.new) => Hash {Lacks<ID> => Lacks.new}
+| $t(Lacks.new) => died X::Hash::Store::OddNumber
+| T() $x => died X::Hash::Store::OddNumber
+| my T() $v => died X::Hash::Store::OddNumber
+| --> T() => died X::Hash::Store::OddNumber
+| T().^coerce => died X::Hash::Store::OddNumber
+| --- Version
+| T(Lacks.new) => Version vLacks.ID
+| T(Lacks.new, Lacks.new) => Version vLacks.ID.Lacks.ID
+| $t(Lacks.new) => Version vLacks.ID
+| T() $x => Version vLacks.ID
+| my T() $v => Version vLacks.ID
+| --> T() => Version vLacks.ID
+| T().^coerce => Version vLacks.ID
+| --- Set
+| T(Lacks.new) => Set Set(Lacks.new)
+| T(Lacks.new, Lacks.new) => Set Set(Lacks.new Lacks.new)
+| $t(Lacks.new) => Set Set(Lacks.new)
+| T() $x => Set Set(Lacks.new)
+| my T() $v => Set Set(Lacks.new)
+| --> T() => Set Set(Lacks.new)
+| T().^coerce => Set Set(Lacks.new)
+| --- Blob
+| T(Lacks.new) => died X::TypeCheck
+| T(Lacks.new, Lacks.new) => died X::TypeCheck
+| $t(Lacks.new) => died X::TypeCheck
+| T() $x => died X::TypeCheck
+| my T() $v => died X::TypeCheck
+| --> T() => died X::TypeCheck
+| T().^coerce => died X::TypeCheck
+| --- Num
+| T(Lacks.new) => died X::Method::NotFound
+| T(Lacks.new, Lacks.new) => Num 2
+| $t(Lacks.new) => died X::Method::NotFound
+| T() $x => died X::Method::NotFound
+| my T() $v => died X::Method::NotFound
+| --> T() => died X::Method::NotFound
+| T().^coerce => died X::Method::NotFound
+[exit 0]
+=== arg-has-a-fallback
+| --- Target
+| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new, Fallback.new) => Target Target.new(v => "COERCE"
+| $t(Fallback.new) => died X::AdHoc
+| T() $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+| --- Int
+| T(Fallback.new) => died X::Multi::NoMatch
+| T(Fallback.new, Fallback.new) => Int 2
+| $t(Fallback.new) => died X::Multi::NoMatch
+| T() $x => died X::Multi::NoMatch
+| my T() $v => died X::Multi::NoMatch
+| --> T() => died X::Multi::NoMatch
+| T().^coerce => died X::Multi::NoMatch
+| --- Str
+| T(Fallback.new) => Str Fallback<ID>
+| T(Fallback.new, Fallback.new) => Str Fallback<ID> Fallback<ID
+| $t(Fallback.new) => Str Fallback<ID>
+| T() $x => Str Fallback<ID>
+| my T() $v => Str Fallback<ID>
+| --> T() => Str Fallback<ID>
+| T().^coerce => Str Fallback<ID>
+| --- Date
+| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new, Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Date': no acceptable coercion method found
+| $t(Fallback.new) => died X::AdHoc
+| T() $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+| --- List
+| T(Fallback.new) => List (Fallback.new)
+| T(Fallback.new, Fallback.new) => List (Fallback.new Fallback.n
+| $t(Fallback.new) => List (Fallback.new)
+| T() $x => List (Fallback.new)
+| my T() $v => List (Fallback.new)
+| --> T() => List (Fallback.new)
+| T().^coerce => List (Fallback.new)
+| --- Hash
+| T(Fallback.new) => died X::Hash::Store::OddNumber
+| T(Fallback.new, Fallback.new) => Hash {Fallback<ID> => Fallbac
+| $t(Fallback.new) => died X::Hash::Store::OddNumber
+| T() $x => died X::Hash::Store::OddNumber
+| my T() $v => died X::Hash::Store::OddNumber
+| --> T() => died X::Hash::Store::OddNumber
+| T().^coerce => died X::Hash::Store::OddNumber
+| --- Version
+| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new, Fallback.new) => Version vFallback.ID.Fallback.ID
+| $t(Fallback.new) => died X::AdHoc
+| T() $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+| --- Set
+| T(Fallback.new) => Set Set(Fallback.new)
+| T(Fallback.new, Fallback.new) => Set Set(Fallback.new Fallbac
+| $t(Fallback.new) => Set Set(Fallback.new)
+| T() $x => Set Set(Fallback.new)
+| my T() $v => Set Set(Fallback.new)
+| --> T() => Set Set(Fallback.new)
+| T().^coerce => Set Set(Fallback.new)
+| --- Blob
+| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new, Fallback.new) => died X::TypeCheck
+| $t(Fallback.new) => died X::TypeCheck
+| T() $x => died X::TypeCheck
+| my T() $v => died X::TypeCheck
+| --> T() => died X::TypeCheck
+| T().^coerce => died X::TypeCheck
+| --- Num
+| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new, Fallback.new) => Num 2
+| $t(Fallback.new) => died X::AdHoc
+| T() $x => died X::AdHoc
+| my T() $v => died X::AdHoc
+| --> T() => died X::AdHoc
+| T().^coerce => died X::AdHoc
+[exit 0]
+=== arg-a-type-object
+| --- Target
+| T(Has) => Target(Has) undef
+| T(Has, Has) => Target Target.new(v => "COERCE"
+| $t(Has) => Target Target.new(v => "its own
+| T() $x => Target Target.new(v => "its own
+| my T() $v => Target Target.new(v => "its own
+| --> T() => Target Target.new(v => "its own
+| T().^coerce => Target Target.new(v => "its own
+| --- Int
+| T(Has) => Int(Has) undef
+| T(Has, Has) => Int 2
+| $t(Has) => Int 42
+| T() $x => Int 42
+| my T() $v => Int 42
+| --> T() => Int 42
+| T().^coerce => Int 42
+| --- Str
+| T(Has) => Str(Has) undef
+| T(Has, Has) => Str s s
+| $t(Has) => Str s
+| T() $x => Str s
+| my T() $v => Str s
+| --> T() => Str s
+| T().^coerce => Str s
+| --- Date
+| T(Has) => Date(Has) undef
+| T(Has, Has) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Date': no acceptable coercion method found
+| $t(Has) => Date 2020-01-02
+| T() $x => Date 2020-01-02
+| my T() $v => Date 2020-01-02
+| --> T() => Date 2020-01-02
+| T().^coerce => Date 2020-01-02
+| --- List
+| T(Has) => List(Has) undef
+| T(Has, Has) => List ((Has) (Has))
+| $t(Has) => List (7 8)
+| T() $x => List (7 8)
+| my T() $v => List (7 8)
+| --> T() => List (7 8)
+| T().^coerce => List (7 8)
+| --- Hash
+| T(Has) => Hash(Has) undef
+| T(Has, Has) => Hash {s => (Has)}
+| $t(Has) => Hash {a => 1}
+| T() $x => Hash {a => 1}
+| my T() $v => Hash {a => 1}
+| --> T() => Hash {a => 1}
+| T().^coerce => Hash {a => 1}
+| --- Version
+| T(Has) => Version(Has) undef
+| T(Has, Has) => Version vs.s
+| $t(Has) => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Has' into 'Version': method Version returned an instance of Str
+| --- Set
+| T(Has) => Set(Has) undef
+| T(Has, Has) => Set Set((Has))
+| $t(Has) => Set Set(3)
+| T() $x => Set Set(3)
+| my T() $v => Set Set(3)
+| --> T() => Set Set(3)
+| T().^coerce => Set Set(3)
+| --- Blob
+| T(Has) => Blob(Has) undef
+| T(Has, Has) => died X::TypeCheck
+| $t(Has) => Blob Blob:0x<09>
+| T() $x => Blob Blob:0x<09>
+| my T() $v => Blob Blob:0x<09>
+| --> T() => Blob Blob:0x<09>
+| T().^coerce => Blob Blob:0x<09>
+| --- Num
+| T(Has) => Num(Has) undef
+| T(Has, Has) => Num 2
+| $t(Has) => died X::Method::NotFound
+| T() $x => died X::Method::NotFound
+| my T() $v => died X::Method::NotFound
+| --> T() => died X::Method::NotFound
+| T().^coerce => died X::Method::NotFound
+[exit 0]

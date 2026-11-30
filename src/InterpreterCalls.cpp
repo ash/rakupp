@@ -2171,10 +2171,6 @@ bool Interpreter::scalarListAlias(Expr* listExpr, std::vector<Value*>& slots, st
 // happened for one held in a variable, but not for one handed back by a method —
 // `$elem<id>`, where AT-KEY returns a Proxy (XML::Element's attributes), came back
 // as the Proxy's own guts. Assignment targets go through lvalue() and never here.
-// `T($v)` — the coercion a `T() $param` or `my T() $x` asks for. Rakudo tries the
-// value's own method named T first and falls back to the type's COERCE/new; a
-// QUALIFIED name has no matching method on a built-in (Str has `.IO`, not
-// `.IO::Path`), which is what `IO::Path() :$filename` in XML's from-xml-file hits.
 // Coerce a container's ELEMENTS in place, for `my Int() @a` / `my Hash() %h`.
 // A `%` coerces the VALUE of each pair and leaves the key alone; an `@` coerces
 // each element. Undefined values are left as they are — Rakudo's
@@ -2213,11 +2209,12 @@ void Interpreter::coerceElems(Value& v, const std::string& ct, char sigil) {
 // COERCE — every candidate along the MRO, less a parent's SUBMETHOD, a plain
 // method ending the walk because it hides what is further up — and, when no
 // candidate takes the value, the type's own `new`, with `$*COERCION-TYPE`
-// telling it why it was called. What answers must BE the target, or the
+// telling it why it was called. False when neither has a candidate for the
+// value (coerceToType goes on). What answers must BE the target, or the
 // coercion is impossible: a COERCE written as `C1.new(…)` fails for a subclass
 // of C1 (S12-coercion/coercion-methods.t). Which candidates take the value is
 // asked the way `.cando` asks it, so a COERCE that dies inside is heard.
-Value Interpreter::coerceThroughType(const Value& v, const std::string& target, const std::string& coercion) {
+bool Interpreter::coerceThroughType(const Value& v, const std::string& target, const std::string& coercion, Value& r) {
     auto cit = classes_.find(target);
     ClassInfo* tc = cit != classes_.end() ? cit->second.get() : nullptr;
     auto impossible = [&](const std::string& why) {
@@ -2225,7 +2222,7 @@ Value Interpreter::coerceThroughType(const Value& v, const std::string& target, 
             {{"target-type", Value::typeObj(target)}, {"from-type", Value::typeObj(v.typeName())}},
             "Impossible coercion from '" + v.typeName() + "' into '" + target + "': " + why);
     };
-    if (!tc) impossible("no acceptable coercion method found");
+    if (!tc) return false;
     auto candidatesOf = [&](const char* name) {
         ValueList out;
         std::set<ClassInfo*> seen;
@@ -2259,12 +2256,11 @@ Value Interpreter::coerceThroughType(const Value& v, const std::string& target, 
         disp.code()->coldM().candidates = std::move(cands);
         return invokeMethod(disp, Value::typeObj(target), ValueList{v});
     };
-    Value r;
     const char* via = "COERCE";
     if (ValueList co = candidatesOf("COERCE"); !co.empty()) r = dispatch("COERCE", std::move(co));
     else {
         ValueList nw = candidatesOf("new");
-        if (nw.empty()) impossible("no acceptable coercion method found");
+        if (nw.empty()) return false;
         via = "new";
         auto frame = makeSlabShared<Env>();
         frame->parent = tctx().cur;
@@ -2275,11 +2271,11 @@ Value Interpreter::coerceThroughType(const Value& v, const std::string& target, 
         catch (...) { tctx().cur = saved; throw; }
         tctx().cur = saved;
     }
-    if (r.t == VT::Hash && r.hashKind == "Failure") return r;
+    if (r.t == VT::Hash && r.hashKind == "Failure") return true;
     if (!typeOrSubsetMatches(r, target))
         impossible(std::string("method ") + via + " returned " + (isDefined(r) ? "an instance" : "a type object") +
                    " of " + r.typeName());
-    return r;
+    return true;
 }
 
 void Interpreter::checkBoxedStrSource(const ClassInfo* cls, const Value& v) {
@@ -2297,98 +2293,6 @@ bool isBlobFamilyName(const std::string& n) {
     static const std::set<std::string> names = {"Blob", "Buf", "utf8", "blob8", "buf8", "blob16", "buf16",
                                                 "blob32", "buf32", "blob64", "buf64"};
     return names.count(n) || n.rfind("Blob[", 0) == 0 || n.rfind("Buf[", 0) == 0;
-}
-
-Value Interpreter::coerceToType(const Value& v, const std::string& type) {
-    // A value that IS already the target type is not coerced at all — Rakudo's
-    // coercion protocol only runs when it has to. Without this, `Mu:D(Int) $a`
-    // (a way of saying "take anything, definite") died looking for a `.Mu`
-    // method on an Int.
-    // A Map is not a Hash. Both are one VT here, so the nominal check below
-    // calls a Map a Hash and the coercion never ran — `my Hash() %o = %defaults`
-    // left Text::Table::Simple's inner Maps immutable and its `.append` built an
-    // Array. Rakudo's Map is Hash's PARENT (`Map ~~ Hash` is False here too),
-    // and the same holds for the set family, so ask `.Hash`.
-    if (type == "Hash" && v.t == VT::Hash && !v.hashKind.empty() && v.hashKind != "Hash")
-        return methodCall(v, "Hash", ValueList{});
-    if (type == "Mu" || type == "Any" || typeOrSubsetMatches(v, type)) return v;
-    // no value has a `.Duration` or `.Blob`: these are built from it, as Rakudo's
-    // COERCE does (`Duration(120)`, `Duration("3.5")`, `Blob((1, 2))`)
-    if (type == "Duration" && v.t != VT::Type)
-        return methodCall(Value::typeObj("Duration"), "new", ValueList{coerceToType(v, "Real")});
-    if (isBlobFamilyName(type) && v.t != VT::Type)
-        return methodCall(Value::typeObj(type), "new", ValueList{v});
-    try {
-        // a missing coercer comes back unthrown (noMethodBack): another route
-        Value r = methodCall(v, type, ValueList{}, nullptr, false, true);
-        if (!isNoMethod(r)) return r;
-    }
-    catch (RakuError& e) {
-        // only a MISSING coercer means "try another route"; a coercer that ran
-        // and refused (`"a".Date` — X::Temporal::InvalidFormat, `"a".Int` —
-        // X::Str::Numeric) is the answer
-        const Value& p = e.payload;
-        bool notFound = noMethodPayload(p);
-        // (an `Int()` given a type object says so in Rakudo's own words)
-        if (type == "Int" && v.t == VT::Type && p.t == VT::Object && p.obj() && p.obj()->cls &&
-            p.obj()->cls->name == "X::Parameter::InvalidConcreteness")
-            throw RakuError{Value::typeObj("X::AdHoc"),
-                            "Cannot create an Int from a '" + v.typeName() + "' type object"};
-        if (!notFound && (type == "Date" || type == "DateTime" || type == "Int" || type == "Num" ||
-                          type == "Rat" || type == "Numeric" || type == "Real" || type == "Complex"))
-            throw;
-        // …and a USER coercion method that died is the answer too: `my
-        // Str(Source) $e = Source.new` with `method Str { die … }` dies with
-        // that (S02-types/nominalizables.t)
-        if (!notFound && v.t == VT::Object && v.obj() && v.obj()->cls && v.obj()->cls->findMethod(type))
-            throw;
-    }
-    if (type == "IO::Path") return methodCall(v, "IO", ValueList{});
-    // a user type coerces through its own COERCE, then through a `new` of its OWN
-    // that takes the value (coerceThroughType) — never the default constructor:
-    // `-> Foo() $x {…}("42")` is an error in Rakudo when Foo says nothing about
-    // coercing, and answering `Foo.new("42")` would hide it. The type is looked
-    // up under its registered name: an exported nested class (`class N-Error is
-    // export` inside `unit class Gnome::Glib::T-error`) is spelled `N-Error()`
-    // by its importer and registered as Gnome::Glib::T-error::N-Error (#90).
-    const std::string& reg = resolveClassAlias(type);
-    auto ci = classes_.find(reg);
-    if (ci != classes_.end() && ci->second && (ci->second->findMethod("COERCE") || ci->second->findMethod("new")))
-        return coerceThroughType(v, reg, "");
-    // A class deriving a BOXED SCALAR built-in — `class Symbol is Str` — holds
-    // that value and is built from it positionally, as the `T(x)` call arm
-    // already knew. Every other route to a coercion lands here and did not: a
-    // type in a variable (`$t('b')`), a `Sym()` parameter, a role's `T($v)`,
-    // and the short name of a class inside its own package (BSON::Simple's
-    // `Symbol(read-string)`, read as a bound type).
-    if (ci != classes_.end() && ci->second) {
-        static const std::set<std::string> kBoxedBase = {"Str", "Int", "Num", "Rat"};
-        for (const ClassInfo* c2 = ci->second.get(); c2; c2 = c2->parent.get())
-            if (kBoxedBase.count(c2->nativeParent)) {
-                checkBoxedStrSource(ci->second.get(), v);
-                return methodCall(Value::typeObj(reg), "new", ValueList{v});
-            }
-    }
-    if (size_t sep = type.rfind("::"); sep != std::string::npos) {
-        try { return methodCall(v, type.substr(sep + 2), ValueList{}); }
-        catch (RakuError&) {}
-    }
-    // an ENUM coerces by value (or by member name): `A(Any) $x` given 0 is A::b,
-    // what `A(0)` answers
-    {
-        auto ep = enumPairs_.find(type);
-        if (ep != enumPairs_.end() && ep->second.arr())
-            for (auto& p : *ep->second.arr()) {
-                Value* pv = p.pairVal();
-                bool hit = (v.t == VT::Str && !v.isAllomorph()) ? p.s.str() == v.s.str()
-                                                                  : (pv && valueEq(*pv, v));
-                if (!hit) continue;
-                if (Value* ev = tctx().cur->find(type + "::" + p.s)) return *ev;
-                if (Value* ev = tctx().cur->find(p.s.copyText())) return *ev;
-            }
-    }
-    throw RakuError{Value::typeObj("X::Coerce::Impossible"),
-        "Impossible coercion from '" + v.typeName() + "' into '" + type + "'"};
 }
 
 // the compact array-slot proxy (makeArraySlotProxy, below)
@@ -6847,18 +6751,19 @@ void Interpreter::refuseTypeMutate(const Value& type) {
                 "Cannot modify an immutable '" + type.typeName() + "' type object");
 }
 
-// The coercion-type CALL of a type name — `Int(x)`, `Str()`, `Hash(a, b)`,
-// `Int(Any)` — once the name is known to be no routine. True with `out` set
-// when it answers; evalCall runs it, and compiled code reaches it through
-// rtTypeCall, so the two read the same rules. `parenned`: written with
-// parentheses, and no callee expression.
-bool Interpreter::typeCallCore(const std::string& name, ValueList& args, bool parenned, Value& out) {
+// The CALL of a type name — `Int(x)`, `Str()`, `Hash(a, b)`, `Int(Any)` — once
+// the name is known to be no routine. True with `out` set when the name is a
+// type; evalCall runs it, and compiled code reaches it through rtTypeCall, so
+// the two read the same rule (typeCall, in TypeCalls.cpp). `parenned`: written
+// with parentheses, and no callee expression.
+bool Interpreter::typeCallCore(const std::string& name, ValueList& args, bool parenned, Value& out,
+                               const std::vector<ExprPtr>* rwArgs) {
     // A type name applied to NOTHING, or to a single TYPE OBJECT, is the
     // COERCION TYPE and not a call: `Int()` is `Int(Any)`, `A(Any)` is
     // `A(Any)`, and both answer a Metamodel::CoercionHOW. Rakudo reads it
     // that way even when the class has a CALL-ME — `A()` is the coercion
     // where `A.()` is the call — so this comes before every coercer below.
-    if (parenned) {
+    if (parenned && (!rwArgs || rwArgs->size() == args.size())) {   // (written so: `T(|@none)` is a call with nothing)
         bool typeArg = args.size() == 1 && args[0].t == VT::Type && !args[0].namedArg &&
                        args[0].ofType().empty() && args[0].s.find('(') == std::string::npos;
         // A name BOUND to a type first — a role's type capture, `T()` in
@@ -6868,9 +6773,6 @@ bool Interpreter::typeCallCore(const std::string& name, ValueList& args, bool pa
             Value bt;
             if ((args.empty() || typeArg) && boundTypeFor(*this, name, bt))
                 { out = Value::typeObj(bt.s + "(" + (args.empty() ? std::string("Any") : args[0].s.copyText()) + ")"); return true; }
-            if (args.size() == 1 && !args[0].namedArg && !classes_.count(name) &&
-                capturedType(*this, tctx().cur.get(), name, bt))
-                { out = coerceToType(args[0], bt.s.copyText()); return true; }
         }
         // A MODULE or PACKAGE is a type here too. It is registered in
         // pkgKind_ rather than classes_, so `module foo {}; foo()` was
@@ -6878,63 +6780,35 @@ bool Interpreter::typeCallCore(const std::string& name, ValueList& args, bool pa
         // `foo(Any)` — the same answer it gives for a class.
         if ((args.empty() || typeArg) &&
             (isKnownTypeName(name) || classes_.count(resolveClassAlias(name)) ||
-             pkgKind_.count(name))) {
+             subsets_.count(name) || enumPairs_.count(name) || pkgKind_.count(name))) {
             std::string tgt = classes_.count(resolveClassAlias(name))
                                   ? resolveClassAlias(name) : name;
             { out = Value::typeObj(tgt + "(" + (args.empty() ? std::string("Any") : args[0].s.copyText()) + ")"); return true; }
         }
     }
-    // A user class of the name is not the core coercer below: its CALL-ME, or the
-    // coercion protocol on the class, answers (the caller goes on to them).
-    if (touched(Touch::CoreName) && ownNamesake(name)) return false;
-    // `Hash(…)` / `Map(…)`: the whole argument list becomes ONE hash, later
-    // keys winning — which is how a sub layers defaults, computed values
-    // and extras into the hash it returns (`Hash(%defaults, %computed,
-    // %extra)`). The generic coercion path below reaches only args[0], so
-    // every argument after the first used to be dropped in silence.
-    if ((name == "Hash" || name == "Map") && args.size() > 1)
-        { out = methodCall(Value::typeObj(name), "new", args); return true; }
-    // `DateTime($instant)` / `Date($str)` coercion routines == .new
-    if ((name == "DateTime" || name == "Date") && !args.empty())
-        { out = methodCall(Value::typeObj(name), "new", args); return true; }
-    // `Uni(97)` / `NFC(...)` etc. coercion routines build a Uni from codepoints
-    if ((name == "Uni" || name == "NFC" || name == "NFD" ||
-         name == "NFKC" || name == "NFKD"))
-        { out = methodCall(Value::typeObj(name), "new", args); return true; }
-    // `Blob(1, 2)` / `buf8(@bytes)` build one from the elements, as `.new` does;
-    // a single value already of that type is itself (`Blob($buf)` stays a Buf)
-    if (isBlobFamilyName(name) && !args.empty()) {
-        out = args.size() == 1 ? coerceToType(args[0], name) : methodCall(Value::typeObj(name), "new", args);
-        return true;
+    if (!parenned && args.empty()) return false;   // (a bare name is the type object, not a call)
+    // Which type the name means here: one a scope bound it to (a role's type
+    // capture, a constant, a class that took a core type's name), else the
+    // registered or the built-in type of that name. No type, no answer.
+    Value type;
+    const bool core = !touched(Touch::CoreName) && isKnownTypeName(name) && !classes_.count(name);   // (the common call: `Int($x)`)
+    if (core) {
+        // (one positional and nothing named is the coercion itself: typeCall would only find that out)
+        if (bool isEnum = false; args.size() == 1 && !(args[0].t == VT::Pair && args[0].namedArg) &&
+                                 (coreEnumMemberByValue(name, 0, isEnum), !isEnum))
+            { out = coerceToType(args[0], name, "", nullptr, /*knownBuiltin=*/true); return true; }
+        type = Value::typeObj(name);
     }
-    static const std::set<std::string> coerce = {"Str", "Int", "Num", "Bool", "Numeric", "Real", "Rat"};
-    if (coerce.count(name)) {
-        if (args.empty())
-            { out = name == "Str" ? Value::str("")
-                     : name == "Bool" ? Value::boolean(false)
-                     : name == "Num" ? Value::number(0) : Value::integer(0); return true; }
-        Value a0 = args[0];
-        if (name == "Str") { out = Value::str(strOf(a0)); return true; }
-        if (name == "Bool") { out = Value::boolean(boolify(a0)); return true; }
-        if (a0.t == VT::Object && a0.obj() && a0.obj()->cls) { // honour .Int/.Num/.Numeric
-            if (Value* m = a0.obj()->cls->findMethod(name)) { ValueList none; a0 = invokeMethod(*m, a0, none); }
-        }
-        if (a0.t == VT::Complex && (name == "Int" || name == "Num" ||
-                                    name == "Real" || name == "Rat"))
-            { out = methodCall(a0, name, {}); return true; } // $*TOLERANCE-aware imaginary-part check
-        if (name == "Int" && a0.t == VT::Rat) { out = methodCall(a0, "Int", {}); return true; } // 0-denominator fails X::Numeric::DivideByZero
-        // a Bool IS an Int, and comes back as itself (Rakudo: `Int(True)` is True)
-        if (name == "Int" && a0.t == VT::Bool) { out = a0; return true; }
-        // NaN and the infinities have no Int: X::Numeric::CannotConvert, as `.Int` says
-        // (numToIntExact made NaN 0 and Inf the int64 maximum)
-        if (name == "Int" && a0.t == VT::Num && !std::isfinite(a0.n)) { out = methodCall(a0, "Int", {}); return true; }
-        if (name == "Int" && a0.t == VT::Num) { out = numToIntExact(std::trunc(a0.n)); return true; } // exact past 2**63 (toInt saturates)
-        if (name == "Int") { out = Value::integer(a0.toInt()); return true; }
-        if (name == "Num" || name == "Real") { out = Value::number(a0.toNum()); return true; }
-        if (name == "Rat") { out = methodCall(a0, "Rat", {}); return true; } // CF approximation for Num
-        { out = a0.isNumeric() ? a0 : Value::number(a0.toNum()); return true; } // Numeric
+    else if (Value bt; !classes_.count(name) && capturedType(*this, tctx().cur.get(), name, bt)) type = bt;
+    else if (const std::string* own = touched(Touch::CoreName) ? ownNamesake(name) : nullptr) type = Value::typeObj(*own);
+    else {
+        const std::string& reg = resolveClassAlias(name);
+        if (classes_.count(reg)) type = Value::typeObj(reg);
+        else if (subsets_.count(reg) || isKnownTypeName(name) || isBlobFamilyName(name)) type = Value::typeObj(name);
+        else return false;
     }
-    return false;
+    out = typeCall(type, std::move(args), rwArgs);
+    return true;
 }
 Value Interpreter::rtTypeCall(const char* name, ValueList args, bool parenned) {
     Value out;

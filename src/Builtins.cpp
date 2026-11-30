@@ -6556,14 +6556,10 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
             if (mm == tn) return inv;   // `Int.Int`, `Num.Num`: the type object itself
         }
     }
-    // `Mu.new(1)`, `Str.new(1)` — the default constructor takes named arguments
-    // only, and these core types have no `new` of their own
-    if (opEq(m, "new") && inv.t == VT::Type && (inv.s == "Mu" || inv.s == "Str" || inv.s == "Any" ||
-        inv.s == "Cool" || inv.s == "Match" || inv.s == "Exception" || inv.s == "Capture" || inv.s == "Signature"))
-        for (auto& a : args)
-            if (!(a.t == VT::Pair && a.namedArg))
-                throwTypedV("X::Constructor::Positional", {{"type", inv}},
-                            "Default constructor for '" + inv.s + "' only takes named arguments");
+    // `Mu.new(1)`, `Channel.new(1)`, `Pair.new(1)` — what a built-in's constructor
+    // does not take (the table is in TypeCalls.cpp, beside the coercion that
+    // falls back on a constructor)
+    if (inv.t == VT::Type && opEq(m, "new")) refuseCtorArgs(inv, args);
     // …and a package or a module has no instances at all (Rakudo's PackageHOW)
     if ((opEq(m, "new") || opEq(m, "bless")) && inv.t == VT::Type && pkgKind_.count(inv.s.copyText()) &&
         !classes_.count(inv.s))
@@ -8525,12 +8521,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                         "Impossible coercion from '" + args[0].typeName() + "' into '" + target +
                         "': no acceptable coercion method found");
                 if (typeOrSubsetMatches(args[0], target) && rtIsDefined(args[0])) return args[0];
-                {   // a built-in target has no COERCE method: its own coercer
-                    auto uc = classes_.find(target);
-                    if (uc == classes_.end() || !uc->second->findMethod("COERCE"))
-                        return coerceToType(args[0], target);
-                }
-                return coerceThroughType(args[0], target, inv.s.copyText());
+                return coerceToType(args[0], target, inv.s.copyText());
             }
         }
         if (mm == "name") {

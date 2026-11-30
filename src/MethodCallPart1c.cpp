@@ -60,6 +60,18 @@ void Interpreter::loadIoNotification() {
     notificationLoading_ = false;
 }
 
+// An element of a Blob or a Buf is an integer: `Blob.new("7")`, `buf8.new(1.5)`
+// and `Blob[uint16].new($obj)` are type errors, where each constructor used to
+// numify what it was given. One check for every kind of buffer.
+void bufElementCheck(const Value& v, std::string_view type, std::string_view elem, size_t index) {
+    const bool refused = (v.t == VT::Str && !v.isAllomorph()) || v.t == VT::Num || v.t == VT::Rat ||
+                         v.t == VT::Complex || (v.t == VT::Object && v.obj() && !v.obj()->hasBoxed);
+    if (!refused) return;
+    throw RakuError{Value::typeObj("X::TypeCheck"),
+        "Type check failed in initializing element #" + std::to_string(index) + " to " + std::string(type) +
+        "; expected " + std::string(elem) + " but got " + v.typeName() + " (" + typeCheckRepr(v) + ")"};
+}
+
 // `Buf.new(…)` / `Blob.new(…)` and `.allocate(…)`, out of methodCallPart1c
 // (methodCallEntry takes it for machine-Int arguments too)
 Value bufNewOrAllocate(const Value& inv, bool allocate, const ValueList& args) {
@@ -113,7 +125,7 @@ Value bufNewOrAllocate(const Value& inv, bool allocate, const ValueList& args) {
                     "Type check failed in initializing an element of " + inv.s +
                     "; expected uint8 but got " + v.hashKind};
             }
-            else bytes += (char)(unsigned char)(v.toInt() & 0xFF);
+            else { bufElementCheck(v, inv.s.str(), "uint8", bytes.size()); bytes += (char)(unsigned char)(v.toInt() & 0xFF); }
         };
         for (auto& a : args) add(a);
     }

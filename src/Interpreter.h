@@ -99,6 +99,7 @@ bool coreEnumValue(const std::string& n, Value& out);
 // …the same member as one Value per name that lives as long as the program
 // (null for a name that is none), for a NameTerm to keep (see coreVal)
 const Value* coreEnumValueRef(const std::string& n);
+const Value* coreEnumMemberByValue(std::string_view type, long long value, bool& known);   // `Order(1)`
 bool isCoreEnumMemberName(const std::string& n);   // …is there one by this name (cheaply)
 bool isKnownTypeName(std::string_view n); // core type-name set (Int, Str, …)
 bool isWordInfixName(std::string_view n);    // `eq`, `x`, `and`, `div`, … (InterpreterCalls.cpp)
@@ -2835,7 +2836,10 @@ public:
     bool rtStableNameTerm(const std::string& n, Value& out); // …once, for a name codegen proved unbound
     // `Int(x)` / `Str()` / `Int(Any)`: a type name CALLED, once it is known to
     // be no routine (evalCall's coercion arm, and codegen's way into it)
-    bool typeCallCore(const std::string& name, ValueList& args, bool parenned, Value& out);
+    bool typeCallCore(const std::string& name, ValueList& args, bool parenned, Value& out,
+                      const std::vector<ExprPtr>* rwArgs = nullptr);
+    Value typeCall(const Value& type, ValueList args, const std::vector<ExprPtr>* rwArgs = nullptr);   // `T(args)`: TypeCalls.cpp
+    void refuseCtorArgs(const Value& type, const ValueList& args);   // what a built-in's `new` does not take
     Value rtTypeCall(const char* name, ValueList args, bool parenned);
     void registerNamedRegex(const std::string& name, const std::string& pattern, const std::string& kind) {
         namedRegex_[name] = pattern; namedRegexKind_[name] = kind; // (used by codegen)
@@ -3107,7 +3111,9 @@ public:
     // A Proxy read as a VALUE answers its FETCH. See the definition in InterpreterCalls.cpp.
     Value deproxy(Value v);
     // `T($v)` coercion — see the definition in InterpreterCalls.cpp.
-    Value coerceToType(const Value& v, const std::string& type);
+    Value coerceToType(const Value& v, const std::string& type, const std::string& coercion = "",
+                       const Value* parameterized = nullptr, bool knownBuiltin = false);   // TypeCalls.cpp
+    Value enumCall(const Value& ty, const ValueList& args);   // an enum's type object, applied
     // `Sym(42)` with `class Sym is Str`: a non-string cannot be the string a
     // Str-derived class holds (Rakudo dies unboxing it). Throws, or returns.
     void checkBoxedStrSource(const ClassInfo* cls, const Value& v);
@@ -3115,7 +3121,7 @@ public:
     std::string enumBaseType(const std::string& enumType);   // Int for `enum <a b>`, Str for `(a => "x")`
     Value enumCoerce(const Value& enumTypeObj, const Value& v);   // `Color(1)`, `$t(1)`: the member, or a Failure
     std::optional<Value> enumTypeObjectMethod(const Value& inv, const std::string& m, ValueList& args);   // Any's methods on it
-    Value coerceThroughType(const Value& v, const std::string& target, const std::string& coercion);  // COERCE, then new
+    bool coerceThroughType(const Value& v, const std::string& target, const std::string& coercion, Value& out);  // COERCE, then new
     void coerceElems(Value& v, const std::string& ct, char sigil); // `my Int() @a`: the ELEMENTS coerce
     Value coerceViaSubset(const Value& v, const std::string& type); // `subset CC of Str()` param
     bool isCoercionSubset(const std::string& type) const;
@@ -3815,7 +3821,6 @@ public:
     Value evalString(const std::string& src, bool mainlinePH = false, bool* incompleteOut = nullptr,
                      bool checkOnly = false);
     void installRuleResolved(ClassInfo* ci, const GrammarRuleDecl& r);   // `token t:sym(EXPR)`
-    Value subsetCoerceCall(const std::string& name, const Value& v);  // `Even(56)`
     Value matchSubscriptAdverb(const Value& base, Index* idx, bool& done);  // `$<a>:exists`, `$0:kv`, …
     bool cmpEndlessLazy(const Value& l, const Value& r, Value& out);      // `(1..Inf).Seq cmp (1, 2)`
     Value roleBodyHow(const Value& inv);                                  // `$*PACKAGE.HOW` in a role body

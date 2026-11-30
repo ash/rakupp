@@ -14,8 +14,8 @@ scope), except for modules and packages of such names; see the "built" sections 
 source, a term or an operator, regex source, the routine is declared) are
 built, with the classes they turned up (holes, stored Nils, a pointy
 block's variable, a modifier loop written as a `map`, a type's name read as
-a routine). Of its opt-out list two items are built (Seq streaming and the
-drain cap; handle readers) and two are left (`Type(args)`, trait
+a routine). Of its opt-out list three items are built (Seq streaming and the
+drain cap; handle readers; `Type(args)`) and one is left (trait
 arguments). Phases 5–6 not started. Two decisions are open; see the last section.**
 
 **The number a stranger can re-measure:**
@@ -1330,6 +1330,136 @@ Still listed, and why:
   input, a pipe, a CatHandle each have a `.lines` of their own, and only
   the file's takes a limit lazily). One reader over a "next line" function
   would be the same move one level down.
+
+### Phase 4, opt-out: `Type(args)` coercion — built 2026-11-30
+
+The third item of the opt-out list: one rule for every type, with the
+type's own constructor as the fallback.
+
+A type applied to arguments was answered in four places, each with arms for
+the types it knew: the name in a call (`evalCall`: `Slip`, the eight list
+and set types, `Any`/`Mu`/`Cool`, a user class, a subset, then the rest),
+`typeCallCore` for compiled code and the scalars (`Hash`/`Map`, `Date`,
+`Uni`, the Blob family, seven scalar names), `callNonCode` for a type held
+in a variable (the Blob family, then the first argument), and
+`coerceToType` for a `T()` parameter (`Duration`, the Blob family,
+`IO::Path`, a class boxing `Str`/`Int`/`Num`/`Rat`, a qualified name, an
+enum). What a type did depended on which of the four was asked and on how
+many arguments it got: `Str(1, 2)` was `"1"`, `Hash(1, 2)` was `{1 => 2}`
+by name and an error through a variable (`Set(1, 2)` was `Set(1)` there),
+`Int(5, :x)` was 5, `Hash(a => 1)` built a hash from a named argument,
+and a class with `method new($a, $b)` was called with two arguments as
+if `P(1, 2)` were `P.new(1, 2)`.
+
+Probes first: `type-call-is-one-rule`, 90 types (the scalars, time and
+versions, lists and hashes, bytes, the types with no coercion, the ones
+that answer a call themselves, natives, and 25 kinds of user type: plain,
+with a COERCE, a multi COERCE, a submethod, a `new` of one, two, a slurpy
+and a multi, a CALL-ME, a COERCE that answers the wrong type or dies, a
+child, a class of `Int`, `Str`, `List` and `Hash`, roles, a parameterized
+role, two subsets, an enum, a grammar, a nested class, a constant) each
+asked in eighteen ways (`T(5)`, `T("7")`, `T(1, 2)`, two flattened lists,
+with a named argument, with only one, with a type; held in a variable;
+`T.(5)`; a `T()` and a `T(Str)` parameter, a `T()` variable, a `--> T()`
+routine, `T().^coerce`), and four kinds of argument (one that has a method
+of the type's name, one that lacks it, one with a FALLBACK, a type object)
+against ten types in seven ways. Rakudo's rows are regular: every way gives
+the same answer. Before: none of the 94 agreed. After: 71.
+
+What was built (`src/TypeCalls.cpp`):
+
+- **`typeCall`, the call.** A CALL-ME of the type answers with every
+  argument. With no positional argument there is nothing to coerce
+  (X::Method::NotFound for `CALL-ME`, as Rakudo says it). A named argument
+  beside a positional one is impossible. One positional is coerced, and
+  several are coerced as the List of them: `Str(1, 2)` is `"1 2"`,
+  `Int(1, 2)` is 2, `Hash(1, 2)` is `{1 => 2}`, `Any(1, 2)` is `(1, 2)`.
+- **`coerceToType`, the coercion**, for every caller it already had and the
+  ones that had their own: the value if it is of the type; for a subset,
+  the type it refines and then the subset's check; the value's method of
+  the type's name; the type's COERCE that takes the value; the type's
+  constructor, if it takes the value (`coerceThroughType` for a `new` the
+  class wrote, by `.cando`; the inherited or built-in one by calling it,
+  where "takes no positional" is the refusal). What answers has to be of
+  the type.
+- **The four places call it.** `evalCall` lost some 150 lines of arms and
+  `typeCallCore` its lists; `callNonCode`, `.^coerce`, the return type and
+  the smiley form (`Int:D(x)`) are one line each. `subsetCoerceCall` is
+  gone. The coercion type (`Int()`, `Int(Str)`) is still read where it is
+  written, and is what was written: `Int(|@none)` is a call with nothing.
+- **Built-in constructors refuse what they do not take.** The constructor
+  is the last route, so one that took anything turned an impossible
+  coercion into a wrong value. `refuseCtorArgs`, one table at the
+  constructor: the default constructor (`Channel.new(5)`,
+  `X::AdHoc.new(5)`, `Proc.new(5)`, 42 types and every `X::`, `CX::` and
+  `Pod::` name), a `new` with named parameters only (`Promise`, `Lock`,
+  `Proxy`), exactly two (`Pair`, `Range`, the allomorphs), and `Date` and
+  `DateTime` given one value that is no date. An element of a Blob or a
+  Buf is an integer (`Blob.new("a")` was `Blob:0x<00>`).
+- **A type with parameters** (`Array[Int]`, `Hash[Int]`, `Blob[uint16]`) is
+  built by the type object, which carries them; applied to nothing or to a
+  type it is the coercion type. The one-argument arm that filled a
+  `Hash[…]` or an `Array[…]` by hand is gone, and `Hash[Int].new(%h)`
+  checks the values of a hash it is given as a store does, which that arm
+  did and the constructor did not.
+- **An enumeration's call takes one value** (`Col(1, 2)` answered
+  `Col(1)`), and `Col()`, `Col(Any)` and `Even()` for a subset are the
+  coercion type.
+
+One kind of type opts out, and says so (`kNativeCtor` in `coerceToType`): a
+type whose constructor takes a native value. Rakudo's `.cando` refuses a
+boxed value for it, so `Semaphore(5)` is impossible although
+`Semaphore.new(5)` is a Semaphore.
+
+What it costs and saves, 1.5 million calls in a loop (user seconds, before
+→ after): `Int($num)` 0.25 → 0.19, `Str($int)` 0.26 → 0.24, `Num($int)`
+0.29 → 0.22, `Bool($int)` 0.27 → 0.23, a type in a variable `$t("42")`
+0.75 → 0.41, an `Int()` parameter given a string 0.69 → 0.50, a class's
+COERCE 0.24 → 0.25, `Array(1, 2, $x)` with `Set(1, $x)` 0.45 → 0.52.
+`Int("42")` is 0.26 → 0.38: it is the string's `.Int` now, which refuses
+`Int("abc")` where the arm answered 0. That method read its string with a
+`std::regex` first; read by hand, `"42".Int` itself went 0.60 → 0.24. The
+general routine alone was two to four times slower than the arms, so it
+carries three shortcuts, each asking `Pristine.h`: a plain machine Int or
+Num to Int, Num, Str or Bool; a plain built-in value has no method named
+after a user's class; `List` and `Array` of several arguments are the list
+in hand. A built-in's name with no class behind it skips the questions
+about aliases, captures, subsets and enums.
+
+In the older `coercer-calls` family three of twelve listed probes agree
+now, and four in `shadow-lexsub` (`Type(42)` under a user sub of the
+name). `known.txt`: 539 lines to 555 (7 off, the family's 23 on).
+
+Still listed, and why:
+
+- **`int`, `num`, `str`, `uint8`**: a native type's name in a call is
+  refused at compile time here. Rakudo runs it and fails inside (`method
+  int returned an instance of BOOTInt`).
+- **`Junction`, `Code`, `Failure`**: Rakudo's own CALL-ME answers (a
+  Junction autothreads the call, a Code's is its invocation, Failure's
+  wants an instance) and dies its own way; here the coercion is impossible.
+  Both die.
+- **`IntStr`, `Allomorph`, `Range`**: what Rakudo's constructor or
+  `5.Range` dies with (too few positionals, an invocant that must be a
+  type object); here the coercion is impossible.
+- **`Signal`**: `Signal("7")` is SIGEMT, a member the table here lacks.
+- **`Supply`**: the gist of a Supply.
+- **`Uni`, `buf8`, `blob16`**: `Uni.new("7")` still numifies its
+  argument, and a message names `buf8` where Rakudo names `Buf[uint8]`.
+- **A type with parameters in a declaration**: `--> Array[Int]()` is a
+  return type check before the coercion, a `Blob[uint16]()` parameter
+  loses the parameter, and a parameterized role's pun (`Par[Int]`) shows
+  its internal name. The coercion type is a name here, and these read it
+  as one.
+- **`my Col() $v = 5`** for an enumeration holds a member where Rakudo's
+  variable holds the Failure.
+- **The `arg-…` rows**: Rakudo counts a FALLBACK as the method of the
+  type's name; a Hash key and a List's `.Str` do not call an object's own
+  `.Str`. Neither is this rule.
+- **The built-in constructors are still an arm each.** `refuseCtorArgs`
+  tells some sixty of them what they refuse; a table of what each takes (its
+  signatures, as Rakudo has them) would make the refusal the default and
+  is the same move one level down.
 
 ## Phase 5 — tiers agree, or refuse
 

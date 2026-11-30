@@ -1178,6 +1178,7 @@ std::optional<Value> Interpreter::methodCallPart1b(const Value& inv, const MName
             if ((v.t == VT::Array || v.t == VT::Range) && !(v.t == VT::Array && !v.arr())) { for (auto& e : v.flatten()) add(e); }
             else if (v.t == VT::Str && (v.hashKind == "Blob" || v.hashKind == "Buf")) bytes += v.s; // copy an existing buffer's bytes
             else {
+                if (m == "new") bufElementCheck(v, inv.typeName(), "uint" + std::to_string(w * 8), bytes.size() / (size_t)w);
                 // low bits, not a saturated toInt(): a 64-bit word above 2^63-1 is
                 // ordinary in a blob64 (SHA-512's constants are full of them)
                 unsigned long long x = (v.t == VT::Int && v.big())

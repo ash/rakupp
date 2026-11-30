@@ -6284,8 +6284,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // a HASH argument contributes its own pairs (`Hash.new({ :$curi, :@dists })`
             // and `Hash.new(%other)` — zef's list-installed builds its rows that way);
             // it used to be paired up as a KEY, so the hash came back empty
-            if (items[k].t == VT::Hash && items[k].hash() && !items[k].itemized) {
-                for (auto& kv : *items[k].hash()) (*v.hash())[kv.first] = kv.second;
+            if (items[k].t == VT::Hash && items[k].hash() && !items[k].itemized) {   // (a type with parameters checks each value, as a store does)
+                for (auto& kv : *items[k].hash()) if (inv.ofType().empty()) (*v.hash())[kv.first] = kv.second; else { checkElemType(v, kv.second); methodCall(v, "ASSIGN-KEY", ValueList{hashEntryKey(items[k], kv.first, kv.second), kv.second}); }
                 continue;
             }
             // …and so does an OBJECT doing Associative: `Hash.new(self)` is how the
