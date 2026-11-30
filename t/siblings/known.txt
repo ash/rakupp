@@ -536,3 +536,4 @@ type-call-is-one-rule/num
 type-call-is-one-rule/str
 type-call-is-one-rule/uint8
 trait-argument-on-every-declarator/token
+tiers-agree/augment-replaces-a-builtin

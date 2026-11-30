@@ -187,6 +187,20 @@ backlog of [plans/GENERALISE-PLAN.md](plans/GENERALISE-PLAN.md).
 The references were produced on macOS (arm64). The gate is not in CI yet: a
 few probes print what the platform is, and no other platform has run them.
 
+The same probes compiled, against the interpreter (16 minutes each):
+
+```bash
+rakupp t/siblings/run.raku --tier=exe
+```
+
+```bash
+rakupp t/siblings/run.raku --tier=exe-O
+```
+
+A probe `--exe` hands to the interpreter is counted as bundled and not run;
+one it compiles has to answer what the interpreter answers, or be on
+`t/siblings/known-exe.txt` (`known-exe-O.txt`).
+
 ### 3. Performance — no regression
 
 ```bash

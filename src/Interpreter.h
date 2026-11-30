@@ -5669,8 +5669,9 @@ void nativeAssignCheck(const Value& v, int bits, bool isFloat, const std::string
 // A native container is a lane slot only at full width: `int` is an int64 the
 // lane may hold (it bails on overflow to the boxed code, which wraps), but a
 // sized one (`int8`, `uint`) must wrap at its own width on every store.
+// (…nor a tagged one: an allomorph `<007>` written through `.i` kept its "007")
 inline bool rtIntSlot(const Value& v) {
-    return v.t == VT::Int && !v.big() && v.enumName().empty() &&
+    return v.t == VT::Int && !v.big() && v.enumName().empty() && v.hashKind.empty() &&
            (!v.natBits() || (v.natBits() == 64 && v.natSigned && !v.natFloat));
 }
 // -O unboxed LOOP lanes (UNBOX-PLAN.md): the same question for a float slot.
@@ -5679,7 +5680,7 @@ inline bool rtIntSlot(const Value& v) {
 // Deliberately NOT accepting an Int here: a lane never changes a variable's
 // runtime type, so a slot the lane holds as a double must already BE a Num.
 inline bool rtNumSlot(const Value& v) {
-    return v.t == VT::Num && (!v.natFloat || v.natBits() == 64) && v.enumName().empty();   // num, not num32
+    return v.t == VT::Num && (!v.natFloat || v.natBits() == 64) && v.enumName().empty() && v.hashKind.empty();   // num, not num32
 }
 // …and a string slot: a plain Str (no Blob/Buf or other tag, no enum, no
 // native width), which a lane holds as a std::string and writes back into `.s`.

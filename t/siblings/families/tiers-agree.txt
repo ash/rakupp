@@ -1,0 +1,37 @@
+# What a compiled tier answers is what the interpreter answers, or the tier
+# refuses the program. The six divergences of the shortcut audit
+# (docs/dev/findings/local-fixes-2026-11-27/shortcuts/REPORT.md, items 17-22)
+# and their neighbours: an object with its own `.Str` under the string
+# operators, a tagged number in a loop that stores it, `augment`, and a wrap.
+# Run with --tier=exe and --tier=exe-O as well as against Rakudo.
+# GENERALISE-PLAN phase 5.
+=== object-str-eq
+class A { method Str {"S"} }; my $o = A.new; say $o eq "S";
+=== object-str-operators
+class A { method Str {"S"}; method Numeric { 7 }; method Bool { False } }; my $o = A.new; say $o eq "S"; say "S" eq $o; say $o ne "S"; say $o lt "T"; say $o gt "A"; say $o le "S"; say $o ge "T"; say $o leg "S"; say "R" leg $o; say $o ~ "!"; say "<$o>"; say $o x 2; say ($o, $o).join(","); say "$o" eq "S";
+=== object-str-in-a-loop
+class A { has $.n; method Str { "s$!n" } }; my @o = (1..3).map({ A.new(n => $_) }); my $hits = 0; for @o -> $o { $hits++ if $o eq "s2" || $o ne "s" ~ $o.n }; say $hits; say @o.grep(* eq "s3").elems; say [eq] @o[0], @o[0]; say @o.sort({ $^b leg $^a }).map(~*).join(" ");
+=== object-numeric-operators
+class A { method Numeric { 7 }; method Bridge { 7 } }; my $o = A.new; say $o == 7; say $o + 1; say $o * 2; say 10 - $o; say $o ** 2;
+=== allomorph-copy-parameter
+sub f($x is copy) { $x += 1; $x }; say f(<007>); sub g($s is copy) { $s++; $s }; say g(<041>); sub h($x is copy) { $x *= 2; $x.^name }; say h(<3>);
+=== allomorph-in-a-while
+my $y = <007>; my $i = 0; while $i < 3 { $y += 1; $i++ }; say $y; say $y.^name; my $n = <2e0>; my $k = 0; while $k < 2 { $n *= 2; $k++ }; say $n; say $n.^name;
+=== tagged-number-in-a-loop
+my $d = Duration.new(2); my $j = 0; while $j < 2 { $d += 1; $j++ }; say $d.^name, " ", $d; enum E <a b c>; my $e = b; my $m = 0; while $m < 2 { $e += 1; $m++ }; say $e, " ", $e.^name;
+=== augment-method
+use MONKEY-TYPING; augment class Int { method foo {"X"} }; say 5.foo;
+=== augment-in-a-hot-loop
+use MONKEY-TYPING; augment class Str { method shout { self.uc ~ "!" } }; my $t; my $i = 0; while $i < 300 { $t = "a".shout; $i++ }; say $t;
+=== augment-replaces-a-builtin
+use MONKEY-TYPING; augment class Array { method elems {43} }; my @a = 1, 2, 3; my $i = 0; my $t; while $i < 300 { $t = @a.elems; $i++ }; say $t;
+=== wrap-a-sub
+sub f($n) { $n * 2 }; &f.wrap(-> $x { 42 }); say f(3);
+=== wrap-by-a-computed-name
+sub f($n) { $n * 2 }; my $m = "wr" ~ "ap"; &f."$m"(-> $x { 42 }); say f(3);
+=== wrap-a-sub-in-a-hot-loop
+sub f($n) { $n * 2 }; &f.wrap(-> $x { 42 }); my $t; my $i = 0; while $i < 300 { $t = f($i); $i++ }; say $t;
+=== wrap-a-builtin-in-a-hot-loop
+&abs.wrap(-> $x { 42 }); my $i = 0; my $t; my $x = -3; while $i < 300 { $t = abs($x); $i++ }; say $t;
+=== wrap-a-method
+class A { method x { 1 } }; A.^find_method("x").wrap(-> | { 2 }); say A.x; say A.new.x;

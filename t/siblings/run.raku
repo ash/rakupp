@@ -14,6 +14,8 @@
 #   rakupp t/siblings/run.raku --accept FAMILY …  # list FAMILY's new divergences in known.txt
 #   rakupp t/siblings/run.raku --reference=/path/to/rakudo [FAMILY …]
 #                                                 # (re)write expected/ from Rakudo
+#   rakupp t/siblings/run.raku --tier=exe         # the probes compiled with --exe, against the interpreter
+#   rakupp t/siblings/run.raku --tier=exe-O       # …and with --exe -O
 #
 # A family file:
 #
@@ -46,21 +48,34 @@
 # except on purpose: --accept, in the commit that adds the probes.
 #
 # Exit 1 on any of those.
+#
+# --tier=NAME asks another question of the same probes: does a COMPILED tier
+# answer what the interpreter answers? Each probe is run interpreted and then
+# built with the tier's flags and run as a binary; the two are compared the way
+# a probe is compared with Rakudo. What Rakudo says is not consulted, except
+# that a probe it has no stable answer for is skipped here too. A tier may
+# REFUSE a program: `--exe` falls back to bundling the interpreter for what it
+# does not compile, and such a probe is counted as bundled and not run. What
+# it compiles it has to get right. known-NAME.txt is the tier's own list, and
+# --prune and --accept work on it.
 
 my $HERE     = $*PROGRAM.parent;
 my $FAMILIES = $HERE.add('families');
 my $EXPECTED = $HERE.add('expected');
-my $KNOWN    = $HERE.add('known.txt');
+my $KNOWN    = $HERE.add('known.txt');   # (known-TIER.txt under --tier)
 my $rakupp   = $*EXECUTABLE.Str;
 
 my $jobs = 8;
 my $rakudo;
 my $prune = False;
 my $accept = False;
+my $tier;
+my %tier-flags = 'exe' => ('--exe',), 'exe-O' => ('--exe', '-O');
 my @only;
 for @*ARGS {
     if /^ '-j=' (\d+) $/               { $jobs = +$0 }
     elsif /^ '--reference=' (.+) $/    { $rakudo = ~$0 }
+    elsif /^ '--tier=' (.+) $/         { $tier = ~$0 }
     elsif $_ eq '--prune'              { $prune = True }
     elsif $_ eq '--accept'             { $accept = True }
     elsif .starts-with('-')            { note "unknown option: $_"; exit 2 }
@@ -68,6 +83,9 @@ for @*ARGS {
 }
 if $accept && !@only { note "--accept needs the families to accept, by name"; exit 2 }
 if $rakudo.defined && !$rakudo.IO.e { note "no such Rakudo: $rakudo"; exit 2 }
+if $tier.defined && !%tier-flags{$tier} { note "no such tier: $tier (one of {%tier-flags.keys.sort})"; exit 2 }
+if $tier.defined && $rakudo.defined { note "--tier compares with the interpreter: it takes no --reference"; exit 2 }
+$KNOWN = $HERE.add("known-$tier.txt") if $tier.defined;
 
 my $scratch = $*TMPDIR.add("rakupp-siblings-$*PID");
 $scratch.mkdir;
@@ -181,6 +199,40 @@ sub run-probe($engine, $limit, $family, $name, $program, @args) {
     %( lines => @lines, exit => $rc, type => ($rc == 0 ?? '' !! exception-type($err)) )
 }
 
+# A probe under a compiled tier: the interpreter's record and the binary's,
+# from one directory. `built` says how the tier took the program: 'native',
+# 'bundled' (it fell back to the interpreter, and is not run), 'refused' (it
+# does not compile, and does not interpreted either) or 'failed'.
+sub run-tier-probe(@flags, $family, $name, $program, @args) {
+    my $n = $serial-lock.protect({ ++$serial });
+    my $root = $scratch.add("r$n");
+    $root.mkdir;
+    my $fix = $FAMILIES.add("$family.d");
+    run 'cp', '-R', $fix.Str ~ '/.', $root.Str if $fix.d;
+    my $w = $root.add('w');
+    $w.mkdir;
+    $w.add('p.raku').spurt: $program;
+    LEAVE run 'rm', '-rf', $root.Str;
+    my @roots = ($root.Str, $root.resolve.Str).unique.sort(-*.chars);
+    my sub record($rc, $out, $err) {
+        return %( skip => 'timeout' ) without $rc;
+        my @lines = normalise($out, @roots).lines;
+        if @lines > MAXLINES { @lines = @lines.head(MAXLINES); @lines.push: '[truncated]' }
+        %( lines => @lines, exit => $rc, type => ($rc == 0 ?? '' !! exception-type($err)) )
+    }
+    my %interp = record(|bounded(30, $rakupp, |@args, 'p.raku', :cwd($w)));
+    return %( built => 'skipped', why => 'the interpreter did not finish' ) if %interp<skip>;
+    my ($brc, $, $berr) = bounded(180, $rakupp, |@args, |@flags, 'p.raku', '-o', 'p.bin', :cwd($w));
+    unless ($brc // -1) == 0 && $w.add('p.bin').e {
+        # (a program that does not compile interpreted either is refused by both)
+        return %( built => 'refused' ) if %interp<exit> != 0 && !%interp<lines>;
+        return %( built => 'failed', why => ($berr.lines.grep(/error|fatal/).head // $berr.lines.head // 'no binary') );
+    }
+    return %( built => 'bundled' ) unless $berr.contains('Compiled (native)');
+    my %bin = record(|bounded(60, $w.add('p.bin').Str, :cwd($w)));
+    %( built => 'native', interp => %interp, bin => %bin )
+}
+
 # '' when the two records agree, or what differs
 sub difference(%got, %exp) {
     return 'did not finish' if %got<skip>;
@@ -265,6 +317,7 @@ if $rakudo.defined {
 
 my %expected;
 %expected{$_} = read-expected($EXPECTED.add("$_.txt")) for @families;
+%env<RAKUPP_EXE_INTERPRETER> = $rakupp if $tier.defined;   # a binary's `$*EXECUTABLE` (t/exe/parity.raku)
 
 my @results = in-parallel(@work, -> $item {
     my ($f, $name, $program) = @$item;
@@ -272,6 +325,20 @@ my @results = in-parallel(@work, -> $item {
     my $exp = %expected{$f}{$name};
     if !$exp.defined      { ['noref', $id, ''] }
     elsif $exp<skip>      { ['skip', $id, $exp<skip>] }
+    elsif $tier.defined && '-c' (elem) %args{$f} { ['skip', $id, 'a -c probe runs nothing'] }
+    elsif $tier.defined {
+        my %r = run-tier-probe(%tier-flags{$tier}, $f, $name, $program, @(%args{$f}));
+        given %r<built> {
+            when 'bundled' { ['bundled', $id, ''] }
+            when 'refused' { ['agree', $id, ''] }
+            when 'skipped' { ['skip', $id, %r<why>] }
+            when 'failed'  { ['differ', $id, "does not build: {%r<why>.substr(0, 90)}"] }
+            default {
+                my $why = difference(%r<bin>, %r<interp>).subst('rakudo:', 'interpreter:', :g);
+                [$why eq '' ?? 'agree' !! 'differ', $id, $why]
+            }
+        }
+    }
     else {
         my %got = run-probe($rakupp, 30, $f, $name, $program, @(%args{$f}));
         my $why = difference(%got, %$exp);
@@ -302,23 +369,25 @@ unless @only {
 
 if $accept && @new {
     $KNOWN.spurt: (|@known-lines, |@new).join("\n") ~ "\n";
-    say "listed in known.txt: $_" for @new;
+    say "listed in {$KNOWN.basename}: $_" for @new;
     @new = ();
 }
 if $prune && (@fixed || @gone) {
     my %drop = (|@fixed, |@gone).map(* => True);
     $KNOWN.spurt: @known-lines.grep({ !%drop{.trim} }).join("\n") ~ "\n";
-    say "taken off known.txt: $_" for |@fixed, |@gone;
+    say "taken off {$KNOWN.basename}: $_" for |@fixed, |@gone;
     @fixed = ();
     @gone = ();
 }
-say "now agrees, take it off known.txt (--prune): $_" for @fixed;
-say "listed in known.txt, but there is no such probe (--prune): $_" for @gone;
+say "now agrees, take it off {$KNOWN.basename} (--prune): $_" for @fixed;
+say "listed in {$KNOWN.basename}, but there is no such probe (--prune): $_" for @gone;
 say "no reference, run --reference=/path/to/rakudo: $_" for @noref;
 
 say "";
 say "families     {+@families}";
+say "tier         $tier   (a binary against the interpreter)" if $tier.defined;
 say "agree        {%n<agree> // 0}";
-say "differ       {%n<differ> // 0}   ({%n<known> // 0} listed in known.txt, {+@new} new)";
-say "skipped      {%n<skip> // 0}   (no stable answer from Rakudo)";
+say "differ       {%n<differ> // 0}   ({%n<known> // 0} listed in {$KNOWN.basename}, {+@new} new)";
+say "bundled      {%n<bundled> // 0}   (the tier fell back to the interpreter: not run)" if $tier.defined;
+say "skipped      {%n<skip> // 0}   (no stable answer from Rakudo{$tier.defined ?? ', a -c probe, or the interpreter did not finish' !! ''})";
 exit (@new || @fixed || @gone || @noref) ?? 1 !! 0;

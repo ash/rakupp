@@ -43,7 +43,49 @@ const char* methodRefusal(const MethodCall* m, bool& routineWide) {
     // a wrapper must see every call, and a native call reaches the body directly
     if (m->method == "wrap") return ".wrap";
     if (m->method == "unwrap") return ".unwrap";
+    // …and a method called on a routine by a COMPUTED name may be one of them:
+    // `&f."$m"(…)` with "wrap" in `$m` wrapped nothing a native call could see
+    if (m->methodExpr && m->inv && m->inv->kind == NK::VarExpr) {
+        const std::string& n = static_cast<const VarExpr*>(m->inv.get())->name;
+        if (n.size() > 1 && n[0] == '&') return "a method called on a routine by a computed name";
+    }
     return nullptr;
+}
+
+// A program native code cannot run as the interpreter does, whatever its
+// statements: one that gives a core type's name another meaning, or adds to a
+// built-in type. The interpreter reads such a name from the scope that bound
+// it (a user class `Set` is a type of its own, `Int(42)` is the coercion
+// whatever `sub Int` says, a `constant Str` is what it was given) and finds an
+// augmented method on the built-in. The native backend emits a core type's
+// name as the core type and a built-in's methods as the runtime's, so the
+// program compiled and answered something else: `5.twice` after `augment
+// class Int` was "No such method", `5 ~~ Int` under a user `class Int` True.
+// Empty when the program is neither.
+bool settingTypeName(std::string_view n);   // MethodCallEntry.cpp: a type Rakudo's setting declares
+std::string shadowRefusal(Program& prog) {
+    auto core = [](const std::string& n) { return settingTypeName(n) || n == "Nil"; };
+    for (auto& n : prog.declaredTypeNames)
+        if (core(n)) return "a type declared under the core type name `" + n + "`";
+    for (auto& n : prog.declaredTermNames)
+        if (core(n)) return "a term declared under the core type name `" + n + "`";
+    std::string why;
+    std::function<void(Node*)> walk = [&](Node* n) {
+        if (!n || !why.empty()) return;
+        if (n->kind == NK::SubDecl) {
+            auto* d = static_cast<SubDecl*>(n);
+            // (…or like a type of the program's own: `class Foo { }; sub Foo($x) { }; Foo(1)` is the type's call)
+            if (!d->isMethod && (core(d->name) || prog.declaredTypeNames.count(d->name)))
+                { why = "a routine named like the type `" + d->name + "`"; return; }
+        }
+        if (n->kind == NK::ClassDecl && static_cast<ClassDecl*>(n)->isAugment) {
+            why = "`augment` (" + static_cast<ClassDecl*>(n)->name + ")";
+            return;
+        }
+        forEachAstChild(n, walk);
+    };
+    for (auto& st : prog.stmts) walk(st.get());
+    return why;
 }
 
 // A routine the interpreter runs, whole: one that is `is cached` (callCached

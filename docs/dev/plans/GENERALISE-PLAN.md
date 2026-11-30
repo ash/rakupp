@@ -16,7 +16,11 @@ built, with the classes they turned up (holes, stored Nils, a pointy
 block's variable, a modifier loop written as a `map`, a type's name read as
 a routine). Its opt-out list is done too: all four items (Seq streaming and
 the drain cap; handle readers; `Type(args)`; trait arguments) are built.
-Phases 5–6 not started. Two decisions are open; see the last section.**
+Phase 5 is started: the sibling probes run compiled (`--tier=exe`,
+`--tier=exe-O`) with a baseline each, and what `--exe` cannot honour it
+refuses; the compiled copies of phases 1–4, cnp and jit are left. Phase 6
+not started. One decision is open, and one was taken as recommended without
+being asked; see the last section.**
 
 **The number a stranger can re-measure:**
 
@@ -1543,6 +1547,76 @@ Still listed, and why:
   answer is not.
 - The six tier divergences of the shortcut report are the tests.
 
+### Phase 5, the gate and the refusals — built 2026-11-30
+
+The first part of phase 5: the sibling probes run compiled, and `--exe`
+refuses what it cannot honour.
+
+**The gate.** `t/siblings/run.raku --tier=exe` and `--tier=exe-O` build
+every probe with `--exe` (and `-O`) and compare the binary with the
+interpreter, the way a probe is compared with Rakudo: stdout, the exit
+status, the type of the exception. Rakudo's answer is not consulted; the
+question is whether the tiers agree. `--exe` hands what it does not compile
+to the interpreter (it bundles), and such a probe is counted as bundled and
+not run. A `-c` family and a probe Rakudo has no stable answer for are
+skipped. Each tier has its own list (`known-exe.txt`, `known-exe-O.txt`),
+with `--prune` and `--accept`. A run is 16 minutes on this machine, so it is
+a gate of its own and not a part of `t/run.raku`.
+
+The first run under `--exe`, 3,473 probes: 1,534 agreed, 1,432 were
+bundled, and 497 compiled and answered something else than the interpreter.
+
+**The refusals** (`shadowRefusal` and `methodRefusal`, in
+`src/codegen/Refusals.cpp`):
+
+- **A core type's name given another meaning.** 317 of the 497 were this one
+  class, phase 3's: `class Int { }; say 5 ~~ Int` was True compiled,
+  `sub Int($x) { "mine" }; Int(42)` called the sub, `my constant Str =
+  Version; Str.^name` was `Str`. The interpreter reads such a name from the
+  scope that bound it; native code emits a core type's name as the core
+  type. A program that declares a type, a term or a routine under a setting
+  type's name, or a routine named like a type of its own, is refused.
+- **`augment`.** `augment class Int { method foo {"X"} }; 5.foo` was "No
+  such method": a native call of a built-in's method goes to the runtime's.
+- **A method called on a routine by a computed name.** `&f."$m"(…)` with
+  "wrap" in `$m` wrapped nothing a native call could see. A literal `.wrap`
+  was refused already.
+
+**The six tier divergences of the shortcut report** are the family
+`tiers-agree`, fifteen probes with their neighbours. The four that are
+`--exe`'s agree now, two by a refusal (above) and two by a fix:
+
+- **`$o eq "S"` with a user `method Str`** was False compiled. `eq`, `ne`
+  and `leg` with an object operand ask its Str in `applyArithGeneral`, where
+  `~` had an arm of its own and `lt` reached the method another way; the arm
+  is the string operators' now. `$o x 2` was `A<…>A<…>` interpreted too.
+- **`sub f($x is copy) { $x += 1; $x }; f(<007>)`** was `007` under `-O`: an
+  unboxed lane wrote the number of an allomorph and kept its string. A
+  tagged number (an allomorph, a Duration) is no lane slot (`rtIntSlot`,
+  `rtNumSlot`).
+
+The two that are cnp's (a wrapped `&abs`, an augmented `.elems` in a hot
+loop) are probes of the family and not touched.
+
+After: 142 probes differ under `--exe` and 149 under `--exe -O`, listed.
+
+Still listed, and why. They are the compiled copies of what phases 1 to 4
+fixed in the interpreter, and each is a family:
+
+- **What an array composer spreads and what a list keeps** (phase 4's
+  itemization and holes: `stored-undefined-elements` 23, `undef-in-list` 13,
+  `array-composer-sources` 13, `array-literal-spread` 12,
+  `attribute-store-sources` 10, `undefined-item-sources` 5 and four smaller
+  ones). Compiled code builds `[f()]` and `(…, $undefined)` with routines of
+  its own.
+- **Operators and smartmatch** (`smartmatch-meta` 10, 16 under `-O`;
+  `operator-shortcuts` 6; `shortcut-guards` 4): a user infix over core
+  types, a metaoperator over a junction, the `rt*` twins that ask no guard.
+- **A pointy block's variable** (6) is written where the interpreter refuses
+  the write, and **`.map`'s result** (6) is read whole.
+- About thirty single probes in twenty families.
+- **`--cnp` and `--jit`** have no tier in the gate yet.
+
 ## Phase 6 — the backlog
 
 The neighbours of the 34 local fixes and the 45 unrelated divergences. They
@@ -1578,7 +1652,9 @@ left is ordinary issue work, done under the phase 0 rule.
 1. ~~Phase 3's route.~~ Decided 2026-11-28: a registry name for a colliding
    user type. Phase 3a is built on it.
 2. **`augment` and computed `.wrap` under `--exe`.** Refuse at compile time
-   (recommended), or implement.
+   (recommended), or implement. *Built as recommended on 2026-11-30 (phase 5,
+   below): both are refused and the program bundles. Nobody was asked; it
+   stays here until someone says it is the decision.*
 3. **Where the rule lives.** In the dev index's Process section and in the
    standing instructions for coding sessions (recommended: both), or the
    index only.

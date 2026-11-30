@@ -18223,6 +18223,15 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         const std::string lt = g_cbInterp->strInStrContext(l);   // (composing across the join)
         return Value::str(nfcConcat(lt, g_cbInterp->strInStrContext(r), nfcKnown(l), nfcKnown(r)));
     }
+    // …and so does every other STRING operator: `$o eq "S"` with a user `method
+    // Str` was False compiled, where `$o lt "T"` and `$o ~ "!"` asked the method
+    // (the object arms further down answer `eq`, `ne` and `leg` by identity)
+    if ((l.t == VT::Object || r.t == VT::Object) && g_cbInterp &&
+        (opEq(op, "eq") || opEq(op, "ne") || opEq(op, "leg") || opEq(op, "lt") || opEq(op, "gt") ||
+         opEq(op, "le") || opEq(op, "ge"))) {
+        auto str = [](const Value& v) { return v.t == VT::Object ? Value::str(g_cbInterp->strInStrContext(v)) : v; };
+        return applyArith(op, str(l), str(r));
+    }
     // …and a NUMERIC operator over one with a `.Bridge` or `.Numeric` works
     // through it, as evalBinary's own arm does — compiled `$v * $w` and
     // `[*]`, `Z*` and `$v += 1` came here and multiplied two zeroes. `cmp`,
@@ -19620,7 +19629,8 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         // nothing (`'x' x Int`)
         if ((r.t == VT::Type || r.t == VT::Any) && g_revInterp)
             g_revInterp->warnUninit("Use of uninitialized value of type " + r.typeName() + " in numeric context");
-        std::string base = l.toStr(), out;
+        // (an object is asked for its Str, as under `~` and `eq`: `$o x 2` was `A<…>A<…>`)
+        std::string base = l.t == VT::Object && g_cbInterp ? g_cbInterp->strInStrContext(l) : l.toStr(), out;
         // a non-finite or astronomical count is a refusal, not a 2**63-iteration
         // append (`"a" x Inf` ran until memory ran out). An INFINITE count is the
         // lazy string Rakudo has not built either: a Failure of X::NYI

@@ -34,6 +34,7 @@ std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<co
 std::string introspectionRefusal(const Program&, bool evalCut); bool introspectiveCallName(const std::string&); // codegen/Introspection.cpp
 const char* routineIntrospectionRefusal(const Program&);
 bool exprMayUseTopic(const Expr* e);   // Interpreter.cpp: may `e` read or write `$_`?
+std::string shadowRefusal(Program& prog);
 const char* builtinRefusal(const std::string& name, bool inTopic);   // codegen/Refusals.cpp, as are:
 const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(const Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
 bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
@@ -10098,6 +10099,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
                            const std::string& srcText, bool evalCut) {
     const std::string mainSig = mainSigBlob(prog);
     if (std::string why = introspectionRefusal(prog, evalCut); !why.empty()) throw CodegenError{why};
+    if (std::string why = shadowRefusal(prog); !why.empty()) throw CodegenError{why};   // (codegen/Refusals.cpp)
     Codegen g;
     g.optimize_ = optimize;
     g.evalCut_ = evalCut;

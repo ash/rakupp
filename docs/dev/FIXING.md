@@ -77,6 +77,23 @@ A fix that makes listed probes agree takes them off the list:
 build/rakupp t/siblings/run.raku --prune
 ```
 
+**4a. The compiled tiers answer the same, or refuse.** A fix in the
+interpreter is half a fix when compiled code has a copy of the routine.
+The same probes run as binaries, compared with the interpreter:
+
+```bash
+build/rakupp t/siblings/run.raku --tier=exe NAME
+```
+
+```bash
+build/rakupp t/siblings/run.raku --tier=exe-O NAME
+```
+
+A probe the compiler hands to the interpreter (`bundled`) is fine. One it
+compiles and answers differently is fixed in the same commit, refused in
+the compiler (`src/codegen/Refusals.cpp`), or listed with `--tier=exe
+--accept NAME` and named in the commit message.
+
 **5. A comment says what must stay true.** On a new arm or shortcut, the
 comment states the condition under which the code is right ("only for a plain
 core type: no user class of the name, no added method"). The issue number, the
