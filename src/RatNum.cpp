@@ -284,12 +284,25 @@ struct Rewrite : AstVisitor {
         auto& il = static_cast<const IntLit&>(x);
         return numLit((double)il.v, std::to_string(il.v) + "e0", x);
     }
-    // Already a Num by its shape: a real literal, or a product with one.
-    static bool numShaped(const Expr* x) {
+    // Already a Num by its shape, so a division it takes part in gives a Num
+    // as it stands: a real literal, a variable declared `num`, a division
+    // (which this walk makes a Num), or arithmetic with one of those in it,
+    // since a Num makes what it meets a Num. Wrapping such an operand would
+    // cost a multiplication for nothing, and in a loop of floats that is
+    // 15% (perf-review's numloop: `$sign / (2e0 * $k + 1e0)`).
+    static bool numShaped(const Expr* x, int depth = 0) {
+        if (!x || depth > 8) return false;
         if (realLit(x)) return true;
-        if (!x || x->kind != NK::Binary) return false;
+        if (x->kind == NK::VarExpr) return static_cast<const VarExpr*>(x)->nativeNumRead;
+        if (x->kind == NK::Unary) {
+            auto* u = static_cast<const Unary*>(x);
+            return !u->postfix && (u->op == "-" || u->op == "+") && numShaped(u->operand.get(), depth + 1);
+        }
+        if (x->kind != NK::Binary) return false;
         auto* b = static_cast<const Binary*>(x);
-        return (b->op == "*" || b->op == ">>*>>") && (realLit(b->lhs.get()) || realLit(b->rhs.get()));
+        if (b->op == "/") return true;
+        if (!(b->op == "+" || b->op == "-" || b->op == "*" || b->op == "%" || b->op == "**" || b->op == ">>*>>")) return false;
+        return numShaped(b->lhs.get(), depth + 1) || numShaped(b->rhs.get(), depth + 1);
     }
     // Give a division a Num operand. `lhs` is null for `/=`, whose left side
     // is the variable. `times` is the product that makes the operand a Num:

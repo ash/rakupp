@@ -49,6 +49,15 @@
 #                          copy-and-patch JIT on; loop kernels still go first);
 #                          a binary without `--cnp` skips it on its own
 #     --no-mutsu           skip the mutsu lane even when mutsu is installed
+#     --with=OPTION        run our own lanes with OPTION, as in
+#                          `--with=--rat=num`; give it again for another. The
+#                          interpreter and `--cnp` get it on their command
+#                          line and `--exe` when it compiles, so the binary is
+#                          built that way. Rakudo and mutsu are run as ever:
+#                          they are what an option that changes an answer is
+#                          caught against, and the row says `≠ rakudo` where
+#                          it did. Two runs, one with and one without, are the
+#                          comparison; the TSV records the options given.
 #     --slow=SECONDS       a lane whose first run of a kernel (the correctness
 #                          one) takes longer than this is not timed 7 more
 #                          times: that one run is its figure, printed in
@@ -87,6 +96,7 @@ my $suite  = '';
 my $want-native = True;
 my $want-mutsu  = True;
 my $want-cnp    = True;
+my @with;            # options for our own lanes; see --with
 my $SLOW    = 5;     # seconds; see --slow
 my $TIMEOUT = 600;   # seconds; see --timeout
 for @*ARGS -> $a {
@@ -97,6 +107,7 @@ for @*ARGS -> $a {
     elsif $a eq '--no-native' { $want-native = False }
     elsif $a eq '--no-mutsu'  { $want-mutsu = False }
     elsif $a eq '--no-cnp'    { $want-cnp = False }
+    elsif $a.starts-with('--with=') && $a.chars > 7 { @with.push: $a.substr(7) }
     elsif $a ~~ /^ '--slow=' (\d+ ['.' \d+]?) $/    { $SLOW = +$0 }
     elsif $a ~~ /^ '--timeout=' (\d+) $/            { $TIMEOUT = +$0 }
     else { note "run-bench: unknown argument $a"; exit 2 }
@@ -118,6 +129,7 @@ require-native(%PICK, :tool<run-bench>,
     :consequence('It would be measured under translation, which costs 1.7-2x uniformly.'));
 my $RAKUPP = %PICK<path>;
 note provenance-line('run-bench', %PICK);
+note "run-bench: interp, native and cnp are run with {@with.join(' ')}" if @with;
 
 # A release before the JIT has no `--cnp` (rakupp-bench-sweep.sh runs this
 # harness over every old tag): the lane is left out, as with --no-cnp, rather
@@ -349,6 +361,7 @@ if $tfh {
     $tfh.say: "# mutsu_version=$mutsu-v";
     $tfh.say: "# cpu=$cpu";
     $tfh.say: "# cxx=$cxx";
+    $tfh.say: "# with={@with.join(' ')}" if @with;
     $tfh.say: "# suite=mutsu benchmarks @ $suite-commit" if $suite;
     $tfh.say: ('kernel',
                'interp_min_ms', 'interp_med_ms', 'native_min_ms', 'native_med_ms',
@@ -384,7 +397,8 @@ for @benches -> %b {
     # the compiled binary keeps. Rakudo has no such flag, and gets the same
     # default from a module of one line (tools/bench/lib/RatFat.rakumod).
     # mutsu is run as it is, and its row says so if it then disagrees.
-    my @rat  = %b<rat> ?? ("--rat=%b<rat>",) !! ();
+    # (--with comes after it, so `--with=--rat=num` is what the kernel gets)
+    my @rat  = |(%b<rat> ?? ("--rat=%b<rat>",) !! ()), |@with;
     my @ratR = %b<rat> ?? ('-I', $bench.add('lib').Str, '-MRatFat') !! ();
     my $built = $want-native && compile-native($path, $nbin, @rat);
     my %g;   # lane => its gate-run
