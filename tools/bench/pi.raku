@@ -13,7 +13,8 @@
 # fractions whose parts run to over a thousand digits, with a gcd behind every
 # one. rats.raku is the other end of the same type, 200k Rats that fit in a
 # word. The digit count is the first argument; the output is the head and the
-# tail of the expansion, so it stays one line while every digit has to be right.
+# tail of the expansion (all of it up to sixty digits), so it stays one line
+# while every digit has to be right.
 my $*RAT-OVERFLOW = FatRat;
 
 my $digits = (@*ARGS[0] // 1000).Int;
@@ -37,5 +38,6 @@ sub atan-inv($n) {
 }
 
 my $pi = 16 * atan-inv(5) - 4 * atan-inv(239);
-my $s = ($pi * 10 ** $digits).floor.Str;
-say $pi.^name, " 3.", $s.substr(1, 30), "...", $s.substr($s.chars - 30), " ($digits digits)";
+my $frac = ($pi * 10 ** $digits).floor.Str.substr(1);
+my $shown = $frac.chars <= 60 ?? $frac !! $frac.substr(0, 30) ~ "..." ~ $frac.substr($frac.chars - 30);
+say $pi.^name, " 3.", $shown, " ($digits digits)";
