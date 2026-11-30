@@ -1,0 +1,87 @@
+# src/IntKernel.cpp: a method whose body holds a double-quoted literal, or is a single `return E`, compiles in place in a loop kernel.
+# The class: what a loop kernel inlines is decided by what the method computes, not by how its string literals are quoted or whether its one value is written with `return`.
+# From mutsu's benchmarks/bench-class.raku (2026-11-30): `method describe() { return $.name ~ " has " ~ $.legs ~ " legs" }` kept the loop interpreted.
+=== describe-return
+class A { has $.name; has $.legs; method d() { return $.name ~ " has " ~ $.legs ~ " legs" } }
+my $a = A.new(name => "Rex", legs => 4); my $c = 0; for 1..1000 { $c += $a.d().chars }; say $c, " ", $a.d;
+=== describe-expr
+class A { has $.name; has $.legs; method d() { $!name ~ " has " ~ $!legs } }
+my $a = A.new(name => "Rex", legs => 4); my $c = 0; for 1..1000 { $c += $a.d().chars }; say $c;
+=== literal-method
+class D { method bark() { "Woof!" }; method meow() { return 'Meow' } }
+my $d = D.new; my $c = 0; for 1..1000 { $c += $d.bark().chars + $d.meow().chars }; say $c;
+=== interpolating
+class A { has $.name = "Rex"; has $.legs = 4; method d() { "$!name has $!legs legs" }; method e() { "{$!name}!" } }
+my $a = A.new; my $c = 0; for 1..100 { $c += $a.d().chars }; say $c, " ", $a.d, " ", $a.e;
+=== escapes
+class A { method t() { "a\tb\n" }; method u() { "\x[41]\c[LATIN SMALL LETTER E WITH ACUTE]" } }
+my $a = A.new; my $c = 0; for 1..100 { $c += $a.t().chars + $a.u().chars }; say $c;
+=== nfc-seam
+class A { has $.base = "e"; method acc() { $!base ~ "\x[301]" }; method acc2() { return "\x[301]" } }
+my $a = A.new; my $c = 0; for 1..100 { $c += $a.acc().chars }; say $c, " ", $a.acc.chars, " ", ($a.base ~ $a.acc2).chars, " ", $a.acc.NFD.elems;
+=== self-call
+class A { has $.name = "Rex"; method d() { return $.name ~ "!" }; method f() { return self.d() ~ "?" } }
+my $a = A.new; my $c = 0; for 1..1000 { $c += $a.f().chars }; say $c, " ", $a.f;
+=== accessor-overridden
+class A { has $.name = "Rex"; method d() { return $.name ~ "!" } }
+class B is A { method name() { "Bobby" } }
+my $b = B.new; my $c = 0; for 1..1000 { $c += $b.d().chars }; say $c, " ", $b.d;
+=== made-in-loop
+class Dog { has $.name; has $.breed; method info() { return $.name ~ " (" ~ $.breed ~ ")" }; method bark() { return "Woof!" } }
+my $c = 0; for 1..1000 -> $i { my $d = Dog.new(name => "Rex", breed => "Lab"); $c += $d.info().chars + $d.bark().chars }; say $c;
+=== str-compare
+class A { has $.k = "b"; method key() { return $!k ~ "x" } }
+my $a = A.new; my $c = 0; for 1..1000 { $c++ if $a.key() eq "bx"; $c++ if $a.key() lt "c" }; say $c;
+=== numeric-return
+class P { has $.x = 3; has $.y = 4; method sq() { return $!x * $!x + $!y * $!y }; method half() { return $!x / 2 }; method big() { return $!x > 2 } }
+my $p = P.new; my $c = 0; for 1..1000 { $c += $p.sq(); $c += $p.big() ?? 1 !! 0 }; say $c, " ", $p.half;
+=== return-self
+class P { has $.v = 2; method me() { return self }; method twice() { return $!v * 2 } }
+my $p = P.new; my $c = 0; for 1..1000 { $c += $p.me().twice() }; say $c;
+=== return-undef-attr
+class A { has $.name; method d() { return "n:" ~ $!name } }
+my $a = A.new; my $c = 0; for 1..3 { $c += $a.d().chars }; say $c;
+=== return-int-attr-str
+class A { has $.n = 7; method d() { return $!n ~ "" } }
+my $a = A.new; my $c = 0; for 1..1000 { $c += $a.d().chars }; say $c, " ", $a.d.^name;
+=== user-infix
+class A { has $.s = "a"; method d() { return $!s ~ "b" } }
+multi infix:<~>(Str $a, Str $b where "b") { "custom" }
+my $a = A.new; my $c = 0; for 1..10 { $c += $a.d().chars }; say $c, " ", $a.d;
+=== polymorphic
+class A { method d() { return "A" } }; class B { method d() { return "Bee" } }
+my @o = A.new, B.new; my $c = 0; for 1..500 -> $i { $c += @o[$i % 2].d().chars }; say $c;
+=== rw-return
+class A { has $.s is rw = "x"; method r() is rw { return-rw $!s } }
+my $a = A.new; my $c = 0; for 1..10 { $c += $a.r().chars }; say $c;
+=== statements-str
+class A { has $.n = 3; method d() { if $!n > 2 { return "big" } else { return "small" } } }
+my $a = A.new; my $c = 0; for 1..1000 { $c += $a.d().chars }; say $c;
+=== mutating-method
+class A { has $.n = 0; method bump() { $!n++; return "n" ~ $!n } }
+my $a = A.new; my $c = 0; for 1..10 { $c += $a.bump().chars }; say $c, " ", $a.n;
+=== return-in-sub
+sub s() { return "x" ~ "y" }; my $c = 0; for 1..1000 { $c += s().chars }; say $c;
+=== nfc-seam-kernel
+class A { has $.base; has $.mark; method acc() { $!base ~ "\x[301]" }; method acc2() { return $!base ~ $!mark } }
+my $a = A.new(base => "e", mark => "\x[301]"); my $c = 0; my $d = 0; for 1..100 { $c += $a.acc().chars; $d += $a.acc2().chars }; say $c, " ", $d, " ", $a.acc2.NFD.elems, " ", $a.acc2.NFC.elems;
+=== self-call-kernel
+class A { has $.name; method d() { return $.name ~ "!" }; method f() { return self.d() ~ "?" } }
+my $a = A.new(name => "Rex"); my $c = 0; for 1..1000 { $c += $a.f().chars }; say $c, " ", $a.f;
+=== str-compare-kernel
+class A { has $.k; method key() { return $!k ~ "x" } }
+my $a = A.new(k => "b"); my $c = 0; for 1..1000 { $c++ if $a.key() eq "bx"; $c++ if $a.key() lt "c" }; say $c;
+=== user-infix-kernel
+class A { has $.s; method d() { return $!s ~ "b" } }
+multi infix:<~>(Str $a, Str $b where "b") { "custom" }
+my $a = A.new(s => "a"); my $c = 0; for 1..10 { $c += $a.d().chars }; say $c, " ", $a.d;
+=== accessor-overridden-kernel
+class A { has $.name; method d() { return $.name ~ "!" } }
+class B is A { method name() { "Bobby" } }
+my $b = B.new(name => "Rex"); my $c = 0; for 1..1000 { $c += $b.d().chars }; say $c, " ", $b.d;
+=== interpolating-kernel
+class A { has $.name; has $.legs; method d() { "$!name has $!legs legs" } }
+my $a = A.new(name => "Rex", legs => 4); my $c = 0; for 1..100 { $c += $a.d().chars }; say $c, " ", $a.d;
+=== int-attr-concat-kernel
+class A { has $.n; has $.m; method d() { return $!n ~ "-" ~ $!m } }
+my $a = A.new(n => -7, m => 2**70); my $c = 0; for 1..100 { $c += $a.d().chars }; say $c, " ", $a.d;

@@ -1,0 +1,81 @@
+=== describe-return
+| 14000 Rex has 4 legs
+[exit 0]
+=== describe-expr
+| 9000
+[exit 0]
+=== literal-method
+| 9000
+[exit 0]
+=== interpolating
+| 1400 Rex has 4 legs Rex!
+[exit 0]
+=== escapes
+| 600
+[exit 0]
+=== nfc-seam
+| 100 1 1 2
+[exit 0]
+=== self-call
+| 5000 Rex!?
+[exit 0]
+=== accessor-overridden
+| 6000 Bobby!
+[exit 0]
+=== made-in-loop
+| 14000
+[exit 0]
+=== str-compare
+| 2000
+[exit 0]
+=== numeric-return
+| 26000 1.5
+[exit 0]
+=== return-self
+| 4000
+[exit 0]
+=== return-undef-attr
+| 6
+[exit 0]
+=== return-int-attr-str
+| 1000 Str
+[exit 0]
+=== user-infix
+| 60 custom
+[exit 0]
+=== polymorphic
+| 1000
+[exit 0]
+=== rw-return
+| 10
+[exit 0]
+=== statements-str
+| 3000
+[exit 0]
+=== mutating-method
+| 21 10
+[exit 0]
+=== return-in-sub
+| 2000
+[exit 0]
+=== nfc-seam-kernel
+| 100 100 2 1
+[exit 0]
+=== self-call-kernel
+| 5000 Rex!?
+[exit 0]
+=== str-compare-kernel
+| 2000
+[exit 0]
+=== user-infix-kernel
+| 60 custom
+[exit 0]
+=== accessor-overridden-kernel
+| 6000 Bobby!
+[exit 0]
+=== interpolating-kernel
+| 1400 Rex has 4 legs
+[exit 0]
+=== int-attr-concat-kernel
+| 2500 -7-1180591620717411303424
+[exit 0]

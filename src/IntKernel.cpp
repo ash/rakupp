@@ -782,6 +782,10 @@ bool inlSafe(const Expr* e) {
                                                            : v->name[0] == '$' && v->attrTwin.empty());
         }
         case NK::Binary: return inlSafe(static_cast<const Binary*>(e)->lhs.get()) && inlSafe(static_cast<const Binary*>(e)->rhs.get());
+        // `"…"`: every double-quoted literal is one, interpolating or not
+        case NK::InterpStr:
+            for (auto& p : static_cast<const InterpStr*>(e)->parts) if (!inlSafe(p.get())) return false;
+            return true;
         case NK::Unary: {
             auto* u = static_cast<const Unary*>(e);
             if (u->op == "++" || u->op == "--") {   // of the body's own variable, or `$!x`
@@ -869,6 +873,12 @@ bool inlShape(const Callable& c, size_t nargs) {
 // (one expression: compiled as a value, with no slot for it)
 inline Expr* inlOneExpr(const Callable& c) {
     auto& b = *c.ci().body;
+    // (`return E` alone is E: a method's value is decontainerized either way,
+    // and a kernel's values hold no container)
+    if (b.size() == 1 && b[0]->kind == NK::ReturnStmt) {
+        auto* r = static_cast<ReturnStmt*>(b[0].get());
+        return r->isRw ? nullptr : r->value.get();
+    }
     if (b.size() != 1 || b[0]->kind != NK::ExprStmt) return nullptr;
     Expr* e = static_cast<ExprStmt*>(b[0].get())->e.get();
     if (e->kind == NK::Assign) {   // (a write to an attribute has a value; `my $t = …` alone has none)
