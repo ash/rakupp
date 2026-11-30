@@ -143,6 +143,7 @@ enum class KOp : uint8_t {
     // `a` the subscript, `nargs` the kFlag bits below. Every write is logged
     // first, so a bail can put the container back (KRun::undo).
     CGet, SCGet,          // @a[i] / %h{k} as an Int / a Str (`slot`: a string temporary)
+    GGet,                 // @g[a][b] as an Int: row a of grid `lit`, its element b
     PNGet, PNSet,         // @a[i] of a packed Num array, its word; … = b (plainPackedWords)
     CElems,               // @a.elems / %h.elems
     CSet, SCSet,          // … = b
@@ -276,7 +277,7 @@ struct LOuter { std::string name; KT t; int slot; bool written; bool nat = false
 // A container of the program the loop reads or writes in place: `@a` or `%h`,
 // and the kind of element it holds (Int or Str, from its contents or from the
 // first value the loop stores; Void while neither has said).
-struct LCont { std::string name; bool hash; KT elem; bool written; bool packed = false; bool pushed = false; bool objs = false; };   // (objs: holds or is pushed objects; no element of it is read)   // (packed: a Num array's words; pushed: `.push`ed onto)
+struct LCont { std::string name; bool hash; KT elem; bool written; bool packed = false; bool pushed = false; bool objs = false; bool grid = false; };   // (grid: an Array of Arrays of Ints, read as `@g[i][j]` only)   // (objs: holds or is pushed objects; no element of it is read)   // (packed: a Num array's words; pushed: `.push`ed onto)
 struct LoopCx {
     Env* env = nullptr;                      // where the loop's free names resolve (this entry)
     // other threads are live (PARALLEL-SCALING-PLAN P5): a variable another
@@ -419,6 +420,8 @@ struct Compiler {
     // containers (task 1)
     int cont(const std::string& name, bool hash, std::string& why);
     KNode* contRef(IKernel& k, const Callable* c, Index* ix, KOp op, KT& elem);
+    int gridCont(const std::string& name, std::string& why);
+    KNode* gridRef(IKernel& k, const Callable* c, Index* ix, KT& t);
     // An Int or a Str as a string (an Int's text is what `~` and interpolation
     // make of it); null for anything else.
     KNode* asStr(IKernel& k, KNode* n, KT t) {
@@ -646,9 +649,10 @@ inline bool plainStrValue(const Value& v) {
 // An `@a` / `%h` a loop kernel may read and write in place: one whose element
 // store is a plain store and nothing more. Not a List or a Map (immutable),
 // not typed, shaped, native or lazy, no `is default`, no bound elements, no
-// object keys, no Set/Bag/Mix or other tagged kind.
-inline bool plainContainer(const Value& v, bool hash) {
-    if (v.isList || v.itemized || v.objKeyed || v.namedArg || !v.enumName().empty() || !v.enumType().empty() ||
+// object keys, no Set/Bag/Mix or other tagged kind. (`rowRead`: a grid's
+// row, only read, may be itemized — `@g[i] = [...]` stores one so.)
+inline bool plainContainer(const Value& v, bool hash, bool rowRead = false) {
+    if (v.isList || (v.itemized && !rowRead) || v.objKeyed || v.namedArg || !v.enumName().empty() || !v.enumType().empty() ||
         !v.hashKind.empty() || !v.s.empty() || v.natBits() || v.natSigned || v.natFloat)
         return false;
     if (hash ? (v.t != VT::Hash || v.pk_ != PK::Hash || !v.hash() || v.hash()->hasObjKeys())
@@ -1534,7 +1538,10 @@ KNode* Compiler::attrVar(IKernel& k, const Callable* c, VarExpr* v, KT& t) {
 // used, with `why` saying so.
 int Compiler::cont(const std::string& name, bool hash, std::string& why) {
     for (size_t i = 0; i < L->conts.size(); i++)
-        if (L->conts[i].name == name) return (int)i;
+        if (L->conts[i].name == name) {
+            if (L->conts[i].grid) { why = "container " + name + " read both as a grid and as a list"; return -1; }
+            return (int)i;
+        }
     if (!plainContName(name, hash ? '%' : '@')) { why = "container " + name; return -1; }
     // (another thread may hold the same Array: see tryLoopKernel)
     if (L->threads) { why = "container " + name + " while other threads are live"; return -1; }
@@ -1565,6 +1572,67 @@ int Compiler::cont(const std::string& name, bool hash, std::string& why) {
     L->conts.push_back({name, hash, elem, false});
     L->conts.back().objs = objs;
     return (int)L->conts.size() - 1;
+}
+
+// The program's `@g` read as a grid, `@g[i][j]`: a plain Array whose first
+// element is a row — a plain Array, or one that packed itself into Int words —
+// whose first element is a plain Int. Every read checks its own row and
+// element again (GGet), as CGet checks an element, so a ragged or mixed grid
+// only bails where it is. A container is a grid or a list in one loop, not
+// both.
+int Compiler::gridCont(const std::string& name, std::string& why) {
+    for (size_t i = 0; i < L->conts.size(); i++)
+        if (L->conts[i].name == name) {
+            if (L->conts[i].grid) return (int)i;
+            why = "container " + name + " read both as a grid and as a list";
+            return -1;
+        }
+    if (!plainContName(name, '@')) { why = "container " + name; return -1; }
+    if (L->threads) { why = "container " + name + " while other threads are live"; return -1; }
+    Value* raw = L->env->findRaw(name);
+    if (!raw) { why = "container " + name + " is not in scope"; return -1; }
+    Value& cv = *raw->deref();
+    cv.packedSettle();
+    if (cv.pk_ == PK::Packed || !plainContainer(cv, false)) {
+        why = "container " + name + " of a kind a plain store would not honour";
+        return -1;
+    }
+    const Value* row = cv.arr()->empty() ? nullptr : (*cv.arr())[0].deref();
+    if (!row || row->t != VT::Array) { why = "container " + name + " holds neither a plain Int nor a plain Str yet"; return -1; }
+    const bool words = plainPackedWords(*row, false);
+    if (!words && !(plainContainer(*row, false, true) && !row->arr()->empty() && plainIntValue((*row->arr())[0]))) {
+        why = "container " + name + " holds neither a plain Int nor a plain Str (rows of Ints)";
+        return -1;
+    }
+    L->conts.push_back({name, false, KT::Int, false});
+    L->conts.back().grid = true;
+    return (int)L->conts.size() - 1;
+}
+
+// `@g[ROW][COL]`, both Ints with no side effect: an Int read through a row.
+KNode* Compiler::gridRef(IKernel& k, const Callable* c, Index* ix, KT& t) {
+    if (!L || L->sub) return refuse("a container in a sub");
+    auto* in = static_cast<Index*>(ix->base.get());
+    if (ix->isHash || ix->multiDim || ix->zen || ix->semicolonSub || !ix->adverb.empty() || !ix->index ||
+        in->isHash || in->multiDim || in->zen || in->semicolonSub || !in->adverb.empty() || !in->index || !in->base ||
+        in->base->kind != NK::VarExpr)
+        return refuse("a subscript of this form");
+    auto* bv = static_cast<VarExpr*>(in->base.get());
+    if (bv->declare || bv->name.empty() || bv->name[0] != '@') return refuse("a subscript of something not an @ variable");
+    std::string why;
+    const int ci = gridCont(bv->name, why);
+    if (ci < 0) return refuse(why);
+    if (sideEffect(in->index.get()) || sideEffect(ix->index.get())) return refuse("a subscript with a side effect");
+    if (objCallIn(in->index.get()) || objCallIn(ix->index.get())) return refuse("a grid subscript that calls a method");
+    KT rt, ct;
+    KNode* ri = expr(k, c, in->index.get(), false, rt);
+    if (!ri) return nullptr;
+    KNode* cj = expr(k, c, ix->index.get(), false, ct);
+    if (!cj) return nullptr;
+    if (rt != KT::Int || ct != KT::Int) return refuse("a grid subscript that is not an Int");
+    KNode* n = k.node(KOp::GGet); n->lit = ci; n->a = ri; n->b = cj;
+    t = KT::Int;
+    return n;
 }
 
 // `@a[EXPR]` / `%h{EXPR}` as a container node of kind `op`: the subscript an
@@ -1780,6 +1848,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             // an element read: the element is checked on every read, and
             // anything but the kind the loop was compiled for bails
             if (!L) return nullptr;
+            if (auto* gx = static_cast<Index*>(e); gx->base && gx->base->kind == NK::Index) return gridRef(k, c, gx, t);
             KT et;
             KNode* n = contRef(k, c, static_cast<Index*>(e), KOp::CGet, et);
             if (!n) return nullptr;
@@ -3779,6 +3848,28 @@ int64_t cgetFn(const KNode* n, int64_t* fr, KRun& R) {
     if (!el || !plainIntValue(*el)) { R.bail = true; return 0; }
     return el->i;
 }
+// a grid's element: its row checked at every read (a plain Array, or Int
+// words), the element a plain Int; a row or an element that is not there bails
+int64_t ggetFn(const KNode* n, int64_t* fr, KRun& R) {
+    const ValueList& g = *R.cc->conts[n->lit]->arr();
+    const int64_t i = krun(n->a, fr, R);
+    if (R.bail) return 0;
+    const int64_t j = krun(n->b, fr, R);
+    if (R.bail) return 0;
+    if ((uint64_t)i >= g.size()) { R.bail = true; return 0; }
+    const Value* row = g[(size_t)i].deref();
+    if (!row || row->t != VT::Array) { R.bail = true; return 0; }
+    if (row->pk_ == PK::Packed) {
+        if (!plainPackedWords(*row, false)) { R.bail = true; return 0; }
+        const std::vector<int64_t>& w = row->packed()->w;
+        if ((uint64_t)j >= w.size()) { R.bail = true; return 0; }
+        return w[(size_t)j];
+    }
+    if (!plainContainer(*row, false, true)) { R.bail = true; return 0; }
+    const ValueList& a = *row->arr();
+    if ((uint64_t)j >= a.size() || !plainIntValue(a[(size_t)j])) { R.bail = true; return 0; }
+    return a[(size_t)j].i;
+}
 const std::string& scgetFn(const KNode* n, int64_t* fr, KRun& R) {
     std::string& out = R.sfr[n->slot];
     const Value* el = contSlot(n, fr, R, false);
@@ -4051,6 +4142,7 @@ void link(KNode* n) {
         case KOp::Lc: n->sfn = caseFn<false>; break;
         case KOp::Substr: n->sfn = substrFn; break;
         case KOp::CGet: n->fn = cgetFn; break;
+        case KOp::GGet: n->fn = ggetFn; break;
         case KOp::PNGet: n->fn = pngetFn; break;
         case KOp::PNSet: n->fn = pnsetFn; break;
         case KOp::SCGet: n->sfn = scgetFn; break;
@@ -4533,6 +4625,14 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
                 boxed = cx.boxed;
                 finishSession(cc, false, nullptr);
                 delete lk2;
+            }
+            // A grid's rows are Arrays a store could reach by another name (`my
+            // @r := @g[0]`, or a row pushed elsewhere): a loop that reads a grid
+            // stores into no element at all.
+            if (root) {
+                bool grid = false, wrote = false;
+                for (auto& ct : cx.conts) { grid = grid || ct.grid; wrote = wrote || ct.written; }
+                if (grid && wrote) { root = body = nullptr; cx.why = "a grid read in a loop that stores into a container"; }
             }
             // the sub kernels the body calls were compiled with it
             finishSession(cc, body != nullptr, nullptr);
