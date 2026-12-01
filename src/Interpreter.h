@@ -2854,6 +2854,7 @@ public:
     void registerNamedRegex(const std::string& name, const std::string& pattern, const std::string& kind) {
         namedRegex_[name] = pattern; namedRegexKind_[name] = kind; // (used by codegen)
     }
+    Value hyperCodeCall(const Value& inv, const Value& mv, const ValueList& extra, bool allMode = false);   // `».&code`
     Value scalarAsListIndex(const Value& base, const Value& key, std::string adverb, bool inContainer); // `5[0]`, both tiers
     Value whateverKeySlice(const Value& base);             // `X{*}`: X{X.keys}, both tiers
     Value idxW(const Value& base, Value key, bool isHash); // index with a Whatever/WhateverCode key (@a[*-1], @a[*])
@@ -5479,6 +5480,11 @@ private:
     Value* nativeDeclLane(Assign* a);              // …which answers the new slot, or null before anything ran
     bool typedTreeDecide(Binary* b);               // is it a typed-subtree root (and compiled to one)?
     Value* plainIntStepSlot(VarExpr* ve);           // the slot `$n++` steps in place, or null
+    ValueList lazyIndexKeys(Value& iv, long long n);   // a lazy index list, until it leaves the array
+    bool typeArgsKnown(const std::string& t, size_t br);   // `Name[…]`: every type between the brackets resolves
+    void checkCallArity(Callable& c, const ValueList& args, const std::vector<ExprPtr>* rwArgs,
+                        const std::string* writtenName);    // a written call's positionals against the signature
+    static void refuseUnknownNamed(const std::vector<Param>* params, const ValueList& as);   // "Unexpected named argument"
     bool blockTakesAtArgs(Callable& c);             // does a called block get an `@_`?
     Value* plainIntStepTarget(Expr* e);             // …`@a[$i]++` / `%h{$k}++` / `$!n++`'s, or null
     // The Env a call's own frame hangs from: the callable's `state` frame, made

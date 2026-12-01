@@ -1,0 +1,43 @@
+# A subscript with adverbs (`:p`, `:k`, `:kv`, `:v`, `:exists`, `:delete`, and
+# their `!` forms) answers the same on any base: an Array, a List, a Range, a
+# Str, a Hash, a curried subscript. Compiled code had a reader of its own that
+# keyed a `:p` pair by the index as text (`"1" => 11`) and answered `[]` for
+# a Range or a Str; it now asks the interpreter's subscript (subscriptOn) for
+# everything but `:exists`/`:delete` on a plain Array or Hash.
+# Class: an adverbed subscript is the subscript, whatever the base.
+=== p-array
+my @a = 10, 11, 12; say (@a[1]:p).raku;
+=== p-list
+my $l = (10, 11, 12); say ($l[1]:p).raku;
+=== p-range
+say ((1..3)[1]:p).raku;
+=== p-str
+say ('x'[0]:p).raku;
+=== p-missing
+my @a = 10, 11, 12; say (@a[5]:p).raku; say (@a[5]:!p).raku;
+=== kv-k-v
+my @a = 10, 11, 12; say (@a[1]:kv).raku; say (@a[1]:k).raku; say (@a[1]:v).raku;
+=== hash-p
+my %h = a => 1, b => 2; say (%h<a>:p).raku; say (%h<z>:!k).raku;
+=== exists-kv
+my %h = a => 1; say (%h<a>:exists:kv).raku; say (%h<a>:exists:p).raku;
+=== exists-plain
+my @a = 10, 11, 12; my %h = a => 1; say @a[1]:exists, @a[9]:!exists, %h<a>:exists, %h<z>:exists;
+=== delete-array
+my @b = 1, 2, 3; say @b[0]:delete; say @b.raku;
+=== delete-hash
+my %g = x => 1; say %g<x>:delete; say %g<x>:delete; say %g.raku;
+=== delete-list
+my $l = (1, 2); say (try $l[0]:delete) // $!.message;
+=== key-from-sub
+my @a = 10, 11, 12; sub ks { 0, 1 }; say (@a[ks()]:v).raku;
+=== native-p
+my int @n = 1, 2; say (@n[1]:exists), (@n[1]:p).raku;
+=== whatever-p
+my @a = 10, 11, 12; say (@a[*-1]:exists), (@a[*-1]:p).raku;
+=== curried-p
+my @a = 10, 11, 12; say (*.[1]:p)(@a).raku; say (*.[1]:k)(@a).raku;
+=== curried-hash-p
+my %h = a => 1; say (*.<a>:p)(%h).raku;
+=== loop-exists
+my @a = 10, 11, 12; my $t = 0; for ^100 { $t++ if @a[$_ % 4]:exists }; say $t;

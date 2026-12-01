@@ -1446,8 +1446,10 @@ static std::string retCoercionMark(const Token& next) {
 // element type the unmarshalling needs, exactly as a PARAMETER of that type
 // does (see the `keep` flag in parseSignature). Dropping it left every element
 // of a returned CArray reading as the raw pointer — Geo::Hash binds a
-// `char **` and got eight addresses where it expected eight geohashes. Other
-// parameterised return types stay bare, as they always were.
+// `char **` and got eight addresses where it expected eight geohashes. A
+// container's keeps it too, as Rakudo's does: `--> Positional[Int]` refuses
+// an untyped `[1]` (checkRetType asks `~~`), and `.returns` names it whole.
+// Other parameterised return types stay bare, as they always were.
 // The return type named at cur(): the name (with a NativeCall parameter), and
 // for a COERCION its source in the parens — `Str(Numeric:D)`, `Map()` — with a
 // smiley on the target riding before them (`Foo\x01D()`). Nothing is consumed.
@@ -1478,7 +1480,8 @@ std::string Parser::retTypeSpecHere() const {
 
 std::string Parser::nativeRetParam(size_t identPos) const {
     const Token& id = toks_[identPos];
-    if (id.text != "CArray" && id.text != "Pointer") return "";
+    static const std::set<std::string> kKeeps = {"CArray", "Pointer", "Positional", "Array", "List", "Associative", "Hash", "Map"};
+    if (!kKeeps.count(id.text)) return "";
     size_t k = identPos + 1;
     if (toks_[k].kind != Tok::LBracket || toks_[k].spaceBefore) return "";
     std::string out;

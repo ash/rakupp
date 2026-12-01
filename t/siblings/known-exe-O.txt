@@ -5,8 +5,6 @@
 # except in the commit that adds the probes (--tier=exe-O --accept FAMILY).
 attribute-store-sources/range
 exe-nested/computed-method-names
-exe-nested/lazy-index-forms
-exe-nested/sequence-index-minimal
 lowercase-types/init-check-lower
 ltm-nested/multi-token-candidates-documented-gap
 map-runs-as-it-is-read/for-grep
@@ -22,8 +20,3 @@ subset-imported/plain-param-type
 subset-imported/return-type
 systemic-objects/version-methods
 user-class-first/type-method-private-and-submethod
-curried-subscript/adverb-p
-curried-subscript/key-on-pair
-curried-subscript/use-hyper
-return-parent-type/constant-alias
-return-parent-type/ret-any-d

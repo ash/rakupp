@@ -4270,125 +4270,53 @@ long long writeIndexInt(const Value& k) {
     throw RakuError{outOfRangeEx(i, msg), msg};
 }
 
-static Value rtIndexAdverb1(Value& base, const Value& keyIn, bool isHash, const std::string& adverb, bool& existed);
-// A key that is a list VALUE — a map's result, what a sub returns — is a
-// slice, as the interpreter's subscript and rtIndexGet read one: each key's
-// answer in turn, where `:k`, `:v`, `:p` and `:kv` leave out a key that is not
-// there. (A slice WRITTEN as one, `%h{@k}:exists`, the compiler refuses.)
+// `:exists`, `:!exists` or `:delete` on one key of a plain Hash or Array
+// (nothing behind it: no producer, element type or default), the adverbs a
+// loop asks; rtIndexAdverb sends every other subscript to the interpreter's.
+static Value rtIndexAdverbPlain(Value& base, const Value& keyIn, bool isHash, const std::string& adverb) {
+    bool exists = false;
+    if (isHash) {
+        auto it = base.hash()->find(keyIn.toStr());
+        exists = it != base.hash()->end();
+        if (exists && adverb == "delete") { Value v = it->second; base.hash()->erase(it); return v; }
+    } else {
+        long long ai = keyIn.toInt();
+        auto& a = *base.arr();
+        if (ai < 0) ai += (long long)a.size();
+        exists = ai >= 0 && ai < (long long)a.size() && rtSlotExists(a[(size_t)ai]);   // (a stored undefined is there)
+        if (adverb == "delete") {
+            // A List is immutable: `:delete` on it is an error, not a no-op. The
+            // WORDING is asserted: Crane matches `Can not remove [values|elements]
+            // from a (\w+)` and rethrows it as its own X::Crane::Remove::RO.
+            if (base.isList && base.s != "Seq" && base.enumName().empty())
+                throw RakuError{Value::typeObj("X::AdHoc"), "Can not remove elements from a List"};
+            if (!exists) return Value::any();
+            Value v = a[(size_t)ai];
+            a[(size_t)ai] = Value::hole();
+            if (ai == (long long)a.size() - 1) {   // a trailing delete shortens the array
+                a.pop_back();
+                while (!a.empty() && (a.back().t == VT::Nil || a.back().t == VT::Any)) a.pop_back();
+            }
+            return v;
+        }
+    }
+    if (adverb == "delete") return Value::any();
+    return Value::boolean(adverb == "exists" ? exists : !exists);
+}
+// A subscript with adverbs, compiled: the interpreter's subscript over the two
+// values (subscriptOn), which reads every adverb and its polarity (`:!k`,
+// `:exists:kv`), keys a `:p` pair by the index it is, slices a key that is a
+// list value (a map's result, what a sub returns) and takes any base, a Range
+// or a Str as much as an Array. One Str key of a plain Hash or one Int index
+// of a plain Array under `:exists` or `:delete` is answered here.
 Value rtIndexAdverb(Value& base, const Value& keyIn, bool isHash, const std::string& adverb) {
     Interpreter::readChainKey(keyIn);
-    bool existed = false;
-    if (!(keyIn.t == VT::Range || (keyIn.t == VT::Array && keyIn.arr() && !isJunction(keyIn))))
-        return rtIndexAdverb1(base, keyIn, isHash, adverb, existed);
-    bool exists = false, kv = false, kvp = false;   // (the adverbs, as the one-key routine reads them)
-    for (size_t at = 0; at <= adverb.size();) {
-        size_t c = adverb.find(':', at);
-        if (c == std::string::npos) c = adverb.size();
-        std::string part = adverb.substr(at, c - at);
-        if (!part.empty() && part[0] == '!') part.erase(0, 1);
-        if (part == "exists") exists = true;
-        else if (part == "kv") kv = kvp = true;
-        else if (part == "k" || part == "v" || part == "p") kvp = true;
-        at = c + 1;
-    }
-    const bool drops = !exists && kvp;
-    Value out = Value::array(); out.isList = true;
-    for (const Value& k : keyIn.flatten()) {
-        Value r = rtIndexAdverb1(base, k, isHash, adverb, existed);
-        if (drops && !existed) continue;
-        if (kv && r.t == VT::Array && r.arr()) for (auto& e : *r.arr()) out.arr()->push_back(e);
-        else out.arr()->push_back(std::move(r));
-    }
-    return out;
-}
-static Value rtIndexAdverb1(Value& base, const Value& keyIn, bool isHash, const std::string& adverb, bool& existed) {
-    bool wantExists = false, negExists = false, wantDelete = false;
-    bool kvF = false, pF = false, kF = false, vF = false;
-    {
-        std::string rest = adverb;
-        while (!rest.empty()) {
-            size_t c = rest.find(':');
-            std::string part = c == std::string::npos ? rest : rest.substr(0, c);
-            rest = c == std::string::npos ? "" : rest.substr(c + 1);
-            bool neg = !part.empty() && part[0] == '!';
-            if (neg) part = part.substr(1);
-            if (part == "exists") { wantExists = true; negExists = neg; }
-            else if (part == "delete") wantDelete = true;
-            else if (part == "kv") kvF = true;
-            else if (part == "p") pF = true;
-            else if (part == "k") kF = true;
-            else if (part == "v") vF = true;
-        }
-    }
-    bool exists = false;
-    Value val;
-    std::string key;
-    long long ai = 0;
-    if (isHash) {
-        key = keyIn.toStr();
-        if (base.t == VT::Hash && base.hash()) {
-            auto it = base.hash()->find(key);
-            if (it != base.hash()->end()) { exists = true; val = it->second; }
-        }
-        // a Pair is associative on its one key (the interpreter's lookup1)
-        if (base.t == VT::Pair && key == base.s && base.pairVal()) { exists = true; val = *base.pairVal(); }
-    } else {
-        ai = keyIn.toInt();
-        // a LAZY array reifies up to the index first (see the evaluator's
-        // adverb arm): `@a[2]:delete` deletes what is there
-        if (ai >= 0 && base.t == VT::Array && base.ext() && base.arr() && g_cbInterp)
-            g_cbInterp->materializeLazy(base, (size_t)ai + (wantDelete ? 2 : 1));
-        if (base.t == VT::Array && base.arr()) {
-            if (ai < 0) ai += (long long)base.arr()->size();
-            if (ai >= 0 && ai < (long long)base.arr()->size()) {
-                const Value& v = (*base.arr())[ai];
-                exists = rtSlotExists(v);   // (all but a hole: a stored undefined is there, as interpreted)
-                val = v;
-            }
-        }
-    }
-    existed = exists;
-    Value keyV = isHash ? Value::str(key) : Value::integer(ai);
-    // A Pair and a List are immutable: `:delete` on either is an error, not a
-    // no-op. `base.hash()` is null for a Pair, so the erase below dereferenced
-    // nothing and took the process with it — Crane's remove tests segfaulted
-    // once the Pair stopped being silently promoted to a Hash (issue #69).
-    // The WORDING is asserted, not decoration: Crane matches the payload with
-    // `Can not remove [values|elements] from a (\w+)` and rethrows as its own
-    // X::Crane::Remove::RO.
-    if (wantDelete && base.t == VT::Pair)
-        throw RakuError{Value::typeObj("X::AdHoc"), "Can not remove values from a Pair"};
-    if (wantDelete && base.t == VT::Array && base.isList && base.s != "Seq" &&
-        base.enumName().empty())
-        throw RakuError{Value::typeObj("X::AdHoc"), "Can not remove elements from a List"};
-    if (wantDelete && exists) {
-        if (isHash) base.hash()->erase(key);
-        else {
-            (*base.arr())[ai] = Value::hole();
-            // a trailing delete SHORTENS the array — unless it is LAZY, whose
-            // reified prefix is not its end (see evalIndex's adverb arm)
-            if (ai == (long long)base.arr()->size() - 1 && !base.ext()) {
-                base.arr()->pop_back();
-                while (!base.arr()->empty() &&
-                       (base.arr()->back().t == VT::Nil || base.arr()->back().t == VT::Any))
-                    base.arr()->pop_back();
-            }
-        }
-    }
-    if (wantExists) {
-        Value ex = Value::boolean(negExists ? !exists : exists);
-        if (kvF) { Value o = Value::array({keyV, ex}); o.isList = true; return o; }
-        if (pF) return Value::pair(keyV.toStr(), ex);
-        return ex;
-    }
-    if (kF) return exists ? keyV : Value::array();
-    if (vF) return exists ? val : Value::array();
-    if (kvF) { Value o = exists ? Value::array({keyV, val}) : Value::array(); o.isList = true; return o; }
-    if (pF) return exists ? Value::pair(keyV.toStr(), val) : Value::array();
-    if (exists) return val;
-    // missing (or just-deleted) element: the container's default, when it has one
-    Value dv = arrayMissingDefault(base);
-    return dv.t == VT::Nil ? Value::any() : dv;
+    if ((adverb == "exists" || adverb == "!exists" || adverb == "delete") &&
+        !base.ext() && base.ofType().empty() && !base.elemDefault() && base.hashKind.empty() &&
+        (isHash ? base.t == VT::Hash && base.hash() && !base.objKeyed && keyIn.t == VT::Str
+                : base.t == VT::Array && base.arr() && keyIn.t == VT::Int && !keyIn.ext()))
+        return rtIndexAdverbPlain(base, keyIn, isHash, adverb);
+    return g_cbInterp->subscriptOn(base, &keyIn, isHash, adverb);
 }
 
 // $obj.accessor as an assignable slot (native codegen) — same semantics as the
@@ -5473,6 +5401,11 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         nativeSlice(out);
         return out;
     }
+    // a key that is a list still to be read — `0, 1 ... *`, a gather, a lazy
+    // map — is read as the interpreter's subscript reads it, as far as the base
+    // goes: flattened, it was what had been read so far
+    if (key.t == VT::Array && key.ext() && !static_cast<LazySeqState*>(key.ext().get())->finiteChain && g_cbInterp)
+        return g_cbInterp->subscriptOn(base, &key, isHash, "");
     // a Range/list key is a slice: `@a[1..3]` / `@a[1,3]` / `%h<a b>`; a LAZY one (`@a[lazy ^9]`) ends with the array (evalIndex's lazyIdx)
     if (key.t == VT::Range || (key.t == VT::Array && key.arr())) {
         // (a scalar's slice is its one-item list's: it fails as a whole — scalarAsListIndex)

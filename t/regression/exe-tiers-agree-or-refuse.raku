@@ -295,5 +295,36 @@ agree('cstruct-method', q:to/END/, '8', :refused('a method of a native-memory'))
     say S.new(a => 4).sum;
     END
 
+# A subscript with adverbs is the interpreter's subscript on any base.
+agree('adverb-subscript-any-base', q:to/END/, '1 => 11|1 => 2|0 => "x"|"z"|1|True');
+    my @a = 10, 11, 12; say (@a[1]:p).raku; say ((1..3)[1]:p).raku; say ('x'[0]:p).raku;
+    my %h = a => 1; say (%h<z>:!k).raku; say (*.[1]:k)(@a).raku; say @a[2]:exists;
+    END
+
+# A call checks its arguments against the callee's signature, and `».&code`
+# descends as a hyper does.
+agree('call-checks-arguments', q:to/END/, 'refused|refused|refused|refused|3|((1 2) (3 4))|(2 3)');
+    say (try ({ $_ })(a => 1)) // 'refused'; say (try (-> $x { $x })(a => 1)) // 'refused';
+    say (try (*.<a>)(a => 1)) // 'refused'; say (try (-> $x, $y { $x })(1)) // 'refused';
+    say (-> :$x { $x })(x => 3); say ((1, 2), (3, 4))».&(*.[0]);
+    sub e($x) is nodal { $x.elems }; say ((1, 2), (3, 4, 5))».&e;
+    END
+
+# A return type checks undefined values, Junctions and container
+# parameterizations, and a constant naming a type is that type.
+agree('return-type-checks', q:to/END/, 'refused|refused|refused|refused|4|Junction');
+    sub g(--> Int) { Any }; say (try g()) // 'refused';
+    sub j(Mu $v --> Any) { $v }; say (try j(1|2)) // 'refused';
+    sub m(Mu $v --> Positional[Int]) { $v }; say (try m([1])) // 'refused';
+    my constant N = Numeric; sub n(Mu $v --> N:D) { $v }; say (try n(Int)) // 'refused'; say n(4);
+    sub k(Mu $v --> Mu) { $v }; say k(1|2).^name;
+    END
+
+# A lazy key is read as far as the array reaches.
+agree('lazy-key-to-the-end', q:to/END/, '3|(1 3)|(2 4 6 8 10)');
+    my @a = 1, 2, 3; say @a[0, 1 ... *].elems; say @a[0, 2 ... *];
+    my @c = 1..10; say @c[1, 3 ... *];
+    END
+
 say $fails ?? "FAIL ($fails)" !! 'PASS';
 exit $fails ?? 1 !! 0;

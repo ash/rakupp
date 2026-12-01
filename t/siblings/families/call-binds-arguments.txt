@@ -1,0 +1,60 @@
+# A call the program writes binds its arguments to the callee's signature,
+# whatever the callee is: a pointy block, a bare block (`;; $_? is raw`), an
+# anonymous sub, a WhateverCode. A named argument no parameter takes is
+# "Unexpected named argument", and positionals it has no place for or misses
+# are too many or too few. The interpreter took a named argument as the
+# topic of a bare block and of a curried subscript or method (`(*.<a>)(a =>
+# 1)` read `.<a>` of the Pair); compiled code bound nothing and ran.
+# Class: every callee checks a written call's arguments the same way.
+=== curried-subscript-named
+say (try (*.<a>)(a => 1)) // $!.message;
+=== curried-index-named
+say (try (*.[0])(a => 1)) // $!.message;
+=== curried-method-named
+say (try (*.uc)(a => 1)) // $!.message;
+=== whatever-op-named
+say (try (* + 1)(a => 1)) // $!.message;
+=== curried-extra-named
+say (try (*.<a>)(1, a => 1)) // $!.message;
+=== bare-block-named
+say (try ({ $_ })(a => 1)) // $!.message;
+=== bare-block-no-topic-named
+say (try ({ 5 })(a => 1)) // $!.message;
+=== empty-pointy-named
+say (try (-> { 1 })(a => 1)) // $!.message;
+=== pointy-named-only
+say (try (-> $x { $x })(a => 1)) // $!.message;
+=== pointy-optional-named
+say (try (-> $x? { $x })(a => 1)) // $!.message;
+=== anon-sub-named
+say (try (sub ($x) { $x })(a => 1)) // $!.message;
+=== var-dot-call-named
+my $c = { $_ }; say (try $c.(a => 1)) // $!.message;
+=== code-var-named
+my &b = { $_ * 2 }; say b(3); say (try b(:x)) // $!.message;
+=== passed-block-named
+sub f(&c) { c(4, :y) }; say (try f({ $_ })) // $!.message;
+=== pointy-too-many
+say (try (-> $x { $x })(1, 2)) // $!.message;
+=== pointy-too-few
+say (try (-> $x, $y { $x })(1)) // $!.message;
+=== pointy-named-param
+say (-> :$x { $x })(x => 3);
+=== pointy-slurpy-hash
+say (-> *%h { %h.elems })(a => 1, b => 2);
+=== block-reads-percent-underscore
+say ({ %_.elems })(a => 1);
+=== map-over-pairs
+say (:a, :b).map(*.key); say (a => 1, b => 2).grep({ .value > 1 }); my %h = a => 1; say %h.map({ .value });
+=== hyper-curried-index
+say ((1, 2), (3, 4))».&(*.[0]);
+=== hyper-block
+say ((1, 2), (3, 4))».&({ $_[0] });
+=== hyper-sub
+sub f($x) { $x[0] }; say ((1, 2), (3, 4))».&f;
+=== hyper-code-var
+my &g = * + 1; say (1, 2)».&g;
+=== hyper-nodal-sub
+sub e($x) is nodal { $x.elems }; say ((1, 2), (3, 4, 5))».&e;
+=== hyper-extra-args
+sub f($x, $y) { $x * $y }; say (1, 2, 3)».&f(10);

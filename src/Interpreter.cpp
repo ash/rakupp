@@ -3463,17 +3463,7 @@ Value rtIndirectMethod(Interpreter& I, const Value& inv, const Value& mv, ValueL
             return I.callCallable(mv, std::move(ca));
         };
         if (!hyper) return one(inv);
-        if (inv.t == VT::Hash && inv.hash() && inv.hashKind.empty()) { // %h».&f keeps the keys
-            Value hout = Value::makeHash();
-            for (auto& kv : *inv.hash()) (*hout.hash())[kv.first] = one(kv.second);
-            return hout;
-        }
-        Value out = Value::array(); out.isList = true;
-        if (inv.t == VT::Array && inv.arr())
-            for (auto& el : *inv.arr()) out.arr()->push_back(one(el));
-        else
-            for (auto& el : inv.flatten()) out.arr()->push_back(one(el));
-        return out;
+        return I.hyperCodeCall(inv, mv, args);   // (nodal or deep, as interpreted)
     }
     // `."$name"()` names a public method, never a private one: `self."!$n"()` is
     // X::Method::NotFound, as on the interpreter's methodExpr path (rakudo#3802)

@@ -914,9 +914,17 @@ struct Codegen {
         if (rt.empty() || moduleMode_) return "";
         auto known = [&](std::string t) {
             if (t.size() > 2 && t[t.size() - 2] == ':') t.resize(t.size() - 2);   // `Numeric:D`
-            return !t.empty() && t.find_first_of("[(:\x01") == std::string::npos && t != "Mu" &&
-                   t != "Any" && (isKnownTypeName(t) || isNativeTypeName(t) || classNames.count(t));
+            static const std::set<std::string> kContainer = {"Positional", "Array", "List", "Associative", "Hash", "Map"};
+            if (size_t br = t.find('['); br != std::string::npos && t.back() == ']' && kContainer.count(t.substr(0, br)))
+                t.resize(br);   // (`Positional[Int]`: the interpreter's check reads the parameter)
+            return !t.empty() && t.find_first_of("[(:\x01") == std::string::npos &&
+                   (isKnownTypeName(t) || isNativeTypeName(t) || classNames.count(t));
         };
+        // (Mu bare takes everything; `Mu:U`, `Any` and `Any:D` are checked)
+        // (a top-level `constant Num-ish = Numeric` names the type it holds)
+        if (auto tc = typeConsts_.find(retTypeName(rt)); tc != typeConsts_.end() && known(tc->second))
+            return retCheckOf(tc->second + rt.substr(tc->first.size()));
+        if (retTypeName(rt) == "Mu" && !retTypeSmiley(rt) && !retTypeCoerces(rt)) return "";   // (`--> Any` refuses a Junction)
         if (!known(retTypeName(rt))) return "";
         if (retTypeCoerces(rt) && !retTypeCoerceFrom(rt).empty() && !known(retTypeCoerceFrom(rt))) return "";
         return rt;
@@ -2378,8 +2386,9 @@ struct Codegen {
     // binary too. Only when there is some: most routines have none, and the
     // wrapper is a lambda per reference.
     std::string withPod(const std::string& mk, const SubDecl* d) {
-        if (!d || d->pod.empty()) return mk;
-        return "([&]()->Value{ Value _c = " + mk + "; _c.code()->coldM().pod = " + cesc(d->pod) +
+        const std::string nodal = d && d->isNodal ? " _c.code()->ciM().isNodal = true;" : "";   // (`is nodal`: a hyper applies it per node)
+        if (!d || d->pod.empty()) return nodal.empty() ? mk : "([&]()->Value{ Value _c = " + mk + ";" + nodal + " return _c; }())";
+        return "([&]()->Value{ Value _c = " + mk + ";" + nodal + " _c.code()->coldM().pod = " + cesc(d->pod) +
                "; _c.code()->coldM().podTrail = " + cesc(d->podTrail) +
                "; _c.code()->ciM().declLine = " + std::to_string(d->line) + "; return _c; }())";
     }
@@ -2815,12 +2824,12 @@ struct Codegen {
                 if (topVars_.count(n))  return mangleVar(n); // sigilless top-level var/constant (a global)
                 // user-declared code wins over type names, matching the interpreter's
                 // env-first NameTerm resolution (a `sub Date {…}` calls the sub).
-                if (codeVars.count(n)) return "RT.callCallable(" + mangleVar("&" + n) + ", ValueList{})"; // `my &rs`
+                if (codeVars.count(n)) return "RT.callCallable(" + mangleVar("&" + n) + ", ValueList{}, nullptr, false, true)"; // `my &rs` (arity-checked, as written)
                 if (userSubs.count(n))
                     return rwSubs.count(n) ? "([&]()->Value{ ValueList __rw{}; return " + mangleSub(n) + "(__rw); }())"
                                            : mangleSub(n) + "(ValueList{})";        // zero-arg sub call
                 if (multiNames.count(n)) return mangleSub(n) + "(ValueList{})";     // zero-arg multi dispatch
-                if (envSubs.count(n))    return "RT.callCallable(RT.dynVar(" + cesc("&" + n) + "), ValueList{})"; // lexical sub
+                if (envSubs.count(n))    return "RT.callCallable(RT.dynVar(" + cesc("&" + n) + "), ValueList{}, nullptr, false, true)"; // lexical sub
                 if (classNames.count(n)) return "Value::typeObj(" + cesc(n) + ")";  // a user class: a type object
                 // a bare `fail` in a routine (the Call case's rtFailRoutine)
                 if (n == "fail" && !moduleExports_.count(n) && !callEnvNames_.count(n))
@@ -3376,15 +3385,17 @@ struct Codegen {
                     ((moduleExports_.count(c->name) || callEnvNames_.count(c->name)) &&
                      !userSubs.count(c->name) && !multiNames.count(c->name)))
                     noteKeptToForeign(c->args);
-                if (c->callee) return "RT.callCallable(" + exArg(c->callee.get()) + ", " + vl + ")";
+                // (a call the program writes: its arguments are checked against the
+                // callee's signature, as the interpreter's evalCall checks them)
+                if (c->callee) return "RT.callCallable(" + exArg(c->callee.get()) + ", " + vl + ", nullptr, false, true)";
                 if (codeVars.count(c->name)) // a `my &name = …` variable called by bare name
-                    return "RT.callCallable(" + mangleVar("&" + c->name) + ", " + vl + ")";
+                    return "RT.callCallable(" + mangleVar("&" + c->name) + ", " + vl + ", nullptr, false, true)";
                 if (envSubs.count(c->name)) {  // a lexical sub registered in the runtime env
                     // …called straight, where its handle is in reach (lexDirect_)
                     if (auto ld = lexDirect_.find(c->name);
                         ld != lexDirect_.end() && !slip && simpleArgs(c->args) && (int)c->args.size() == ld->second.arity)
                         return "rtLexCall(RT, " + ld->second.weak + ", " + vl + ", " + cesc("&" + c->name) + ")";
-                    return "RT.callCallable(RT.dynVar(" + cesc("&" + c->name) + "), " + vl + ")";
+                    return "RT.callCallable(RT.dynVar(" + cesc("&" + c->name) + "), " + vl + ", nullptr, false, true)";
                 }
                 if (multiNames.count(c->name)) return mangleSub(c->name) + "(" + vl + ")"; // multi dispatcher
                 if (userSubs.count(c->name)) {
@@ -3515,7 +3526,7 @@ struct Codegen {
                     if (m->hyper && m->mutate) unsupported(">>.= hyper-mutate");
                     if (m->mutate && m->inv->kind != NK::VarExpr && m->inv->kind != NK::Index)
                         unsupported(".= on this invocant");
-                    std::string mv = ex(m->methodExpr.get());
+                    std::string mv = exArg(m->methodExpr.get());   // (`».&(*.[0])`: the `*` curries, as an argument's does)
                     if (m->mutate) { // $x .= &f — rebind the invocant to the result
                         checkWritable(m->inv.get());
                         return "([&]()->Value{ Value& __r = " + lvalueExpr(m->inv.get()) + "; Value __m = " + mv +
@@ -3762,6 +3773,7 @@ struct Codegen {
     // is never assigned. Through the global it read, `($m % BIG)` kept the
     // whole sub off its kernel: 8.4 ns a call against 1.5 for the literal.
     std::map<std::string, const Expr*> litConsts_;
+    std::map<std::string, std::string> typeConsts_;   // top-level `constant N = SomeType`: N names that type (retCheckOf)
     bool atTopLevel_ = false;         // emitting the mainline (not a sub body)
     // …and the mainline or a block nested in it (a bare block, a `do`/`try`
     // block), outside every routine and closure: a name there is the top-level
@@ -10164,6 +10176,9 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
                 !tv->name.empty() && !std::strchr("$@%&", tv->name[0]) && v && v->kind == NK::IntLit &&
                 static_cast<IntLit*>(v)->big.empty())
                 g.litConsts_[tv->name] = a->value.get();
+            if (tv->d().declScope == "constant" && v && v->kind == NK::NameTerm && !static_cast<NameTerm*>(v)->defConstraint &&
+                static_cast<NameTerm*>(v)->ofType.empty() && !tv->name.empty() && !std::strchr("$@%&", tv->name[0]))
+                g.typeConsts_[tv->name] = static_cast<NameTerm*>(v)->name;
         }
         for (auto& nm : otherInit) g.topNumInit_.erase(nm);
     }

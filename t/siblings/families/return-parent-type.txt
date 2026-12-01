@@ -97,3 +97,17 @@ sub t(&c) { my $r = try c(); say $! ?? "died: $!.^name()" !! $r.^name }; sub f(-
 sub t(&c) { my $r = try c(); say $! ?? "died: $!.^name()" !! $r.^name }; enum E <A B>; sub f(Mu $v --> Numeric) { $v }; t { f(A) }; sub g(Mu $v --> Cool) { $v }; t { g(B) };
 === allomorph
 sub t(&c) { my $r = try c(); say $! ?? "died: $!.^name()" !! $r.^name }; sub f(Mu $v --> Numeric:D) { $v }; t { f(<42>) }; t { f(<1.5>) }; sub g(Mu $v --> Stringy) { $v }; t { g(<42>) };
+=== undefined-any
+sub t(&c) { my $r = try c(); say $! ?? "died: $!.^name()" !! $r.^name }; sub g(--> Int) { Any }; t { g() }; sub k(--> Int) { my $x; $x }; t { k() }; sub n(Mu $v --> Map) { $v }; t { n(Any) }; t { n(Map) };
+=== junction-mu
+sub t(&c) { my $r = try c(); say $! ?? "died: $!.^name()" !! $r.^name }; sub j(Mu $v --> Mu) { $v }; t { j(1|2) }; sub jj(Mu $v --> Junction) { $v }; t { jj(1|2) }; sub jc(Mu $v --> Cool) { $v }; t { jc(1|2) };
+=== seq-not-positional
+sub t(&c) { my $r = try c(); say $! ?? "died: $!.^name()" !! $r.^name }; sub m(Mu $v --> Positional) { $v }; t { m((1, 2).Seq) }; t { m((1, 2)) }; sub p(Positional $x) { $x.^name }; t { p((1, 2).Seq) };
+=== hash-iterable-param
+sub t(&c) { my $r = try c(); say $! ?? "died: $!.^name()" !! $r }; sub p(Iterable $x) { $x.^name }; t { p(%(a => 1)) }; t { p(Map.new((a => 1))) }; t { p(set(1)) };
+=== parameterized-container
+sub t(&c) { my $r = try c(); say $! ?? "died: $!.^name()" !! $r.^name }; sub g(Mu $v --> Positional[Int]) { $v }; t { g([1]) }; my Int @a = 1; t { g(@a) }; t { g(Nil) }; sub h(Mu $v --> Hash[Int]) { $v }; my Int %h = a => 1; t { h(%h) }; t { h({a => 1}) }; say &g.returns.raku;
+=== capture-parameterized
+sub r(::T $x --> Positional[T]) { [$x] }; say r(1);
+=== constant-alias-smiley
+sub t(&c) { my $r = try c(); say $! ?? "died: $!.^name()" !! $r.^name }; my constant Num-ish = Numeric; sub f(Mu $v --> Num-ish:D) { $v }; t { f(42) }; t { f(Int) }; t { f("s") };

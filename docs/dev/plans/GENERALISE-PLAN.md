@@ -21,8 +21,9 @@ Phase 5 is started: the sibling probes run compiled (`--tier=exe`,
 refuses, and compiled code calls the interpreter's array composer, array
 store and contextualizers, and the operators and smartmatch, a pointy
 block's variable and a map's readers, `start` and `return`, a scalar read
-as a list and a CStruct agree or are refused (24 probes differ under
-`--exe` and under `-O`, from 497); the rest
+as a list, a CStruct, adverbs, a call's arguments, return types and lazy
+keys agree or are refused (17 probes differ under `--exe` and under `-O`,
+from 497); the rest
 of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -1890,6 +1891,74 @@ newly; 14 came off each tier's list. Interpreted, seven probes now agree
 with Rakudo and came off known.txt (a routine run by `start`, `X{*}` on an
 undefined item, the decontainerized index); the four new ones are the block
 `$_` above and `@a<x>:delete`. New family: `scalar-as-list`, 36 probes.
+
+### Phase 5, adverbs, a call's arguments, return types, lazy keys — built 2026-12-01
+
+The sixth part, from the curried-subscript, return-type and lazy-index
+probes still listed. Each turned out to be a routine of the interpreter
+that compiled code, and sometimes the interpreter itself, went around.
+
+- **A subscript with adverbs is the interpreter's** on any base. Compiled
+  code had its own reader (`rtIndexAdverb1`), which keyed a `:p` pair by
+  the index as text (`@a[1]:p` was `"1" => 11`), answered `[]` for a Range
+  or a Str and had no `:!k`. `rtIndexAdverb` now hands every subscript to
+  `subscriptOn` but one Str key of a plain Hash or one Int index of a plain
+  Array under `:exists`/`:!exists`/`:delete`, which it answers itself
+  (`rtIndexAdverbPlain`, faster than the old reader: an `:exists` loop
+  14–19% compiled). New family `subscript-adverbs`, 19 probes.
+- **A call checks its arguments against the callee's signature**, whatever
+  the callee. The interpreter took a named argument as a bare block's topic
+  (`({ $_ })(a => 1)` was the Pair) and as a curried subscript's or
+  method's argument (`(*.<a>)(a => 1)` read `.<a>` of it); Rakudo dies.
+  Every WhateverCode now takes its stars' worth of positionals and no named
+  argument, and a block with no signature or an empty one no named argument
+  unless its body may read `%_` (blockTakesAtArgs). Compiled code called a
+  value without the check (`RT.callCallable(code, args)`) and its blocks
+  bound what came; it now passes `arityCheck` as `evalCall` does, and
+  `callCallableRaw` checks a compiled closure by its signature:
+  `checkCallArity` (moved out of `callCallableRaw`) and
+  `refuseUnknownNamed` (shared with the proto's named check). A call with
+  no Pair and a count in bounds is decided inline.
+- **`».&code` is one routine**, `hyperCodeCall`, out of the MethodCall
+  eval: compiled `rtIndirectMethod` mapped the rows without descending
+  (`((1, 2), (3, 4))».&f` was `(1 3)`) and ignored `is nodal`, which a
+  compiled sub now carries; and Codegen curries the `*` in a method-call
+  expression (`».&(*.[0])` died "No such method ''"). New family
+  `call-binds-arguments`, 26 probes.
+- **A return type checks what Rakudo's does.** `checkRetType` let every
+  undefined value through (`--> Int` returning Any), a Junction through any
+  type but the seven it named (`--> Any`, `--> Cool`) while refusing one
+  for `--> Junction`, and a Seq through `--> Positional` (the binder's bind
+  failover). The parser dropped a container's type parameter (`--> Positional[Int]`
+  took `[1]`); it keeps it now, and the check asks `~~` as a parameter of
+  that type does (`typeArgsKnown`, out of the binder). A Hash binds an
+  `Iterable` parameter. Compiled code skipped `--> Any:D` and a constant
+  naming a type (`my constant Num-ish = Numeric`); `retCheckOf` checks both.
+- **A lazy key is read as far as the base reaches**, read or written.
+  Compiled `rtIndexGet` flattened `0, 1 ... *` to what had been produced
+  (`@a[0, 1 ... *]` was two of three) and now asks `subscriptOn`; the
+  interpreter's slice store did the same, or grew the array to the whole
+  `lazy ^9`, and now takes the keys a read takes (`lazyIndexKeys`, out of
+  `evalIndex`). New family `lazy-index-key`, 18 probes.
+
+Cost, compiled (user seconds, plain `--exe` and `-O`, before → after,
+interleaved best of five): six million calls through a variable 0.20 →
+0.21 and 0.19 → 0.19 (the inline test; through the two routines it was
+11–15%); six million `:exists` 0.36 → 0.31 and 0.31 → 0.25; six million
+typed returns 0.24 → 0.24 and 0.12 → 0.13. The interpreter's times are
+within 2%.
+
+After: 17 probes differ under `--exe` and 17 under `-O` (24 before), none
+newly. Interpreted, 23 probes now agree with Rakudo (22 return types and
+`key-on-pair`); two join known.txt, both old: a bare block reading `%_` has none, and a
+`--> Positional[T]` over a type capture stays unenforced.
+
+Still differing, found here:
+
+- **An itemized lazy key**, `my $s = (0, 1 ... *); @a[$s]`, slices here;
+  Rakudo takes it as one item and dies counting it.
+- **A trailing `:delete`** shortens an array here; Rakudo 2026.09 keeps
+  its length, or not, depending on how much of it was reified.
 
 ## Phase 6 — the backlog
 

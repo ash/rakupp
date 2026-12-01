@@ -1,0 +1,63 @@
+=== p-array
+| 1 => 11
+[exit 0]
+=== p-list
+| 1 => 11
+[exit 0]
+=== p-range
+| 1 => 2
+[exit 0]
+=== p-str
+| 0 => "x"
+[exit 0]
+=== p-missing
+| ()
+| 5 => Any
+[exit 0]
+=== kv-k-v
+| (1, 11)
+| 1
+| 11
+[exit 0]
+=== hash-p
+| :a(1)
+| "z"
+[exit 0]
+=== exists-kv
+| ("a", Bool::True)
+| :a
+[exit 0]
+=== exists-plain
+| TrueTrueTrueFalse
+[exit 0]
+=== delete-array
+| 1
+| [Any, 2, 3]
+[exit 0]
+=== delete-hash
+| 1
+| (Any)
+| {}
+[exit 0]
+=== delete-list
+| Can not remove elements from a List
+[exit 0]
+=== key-from-sub
+| (10, 11)
+[exit 0]
+=== native-p
+| True1 => 2
+[exit 0]
+=== whatever-p
+| True2 => 12
+[exit 0]
+=== curried-p
+| 1 => 11
+| 1
+[exit 0]
+=== curried-hash-p
+| :a(1)
+[exit 0]
+=== loop-exists
+| 75
+[exit 0]

@@ -5512,6 +5512,253 @@ static bool stmtsMayReadAtArgs(const std::vector<StmtPtr>& v) {
     for (auto& s : v) if (stmtMayReadAtArgs(s.get())) return true;
     return false;
 }
+// `inv».&code` / `inv».$code`, the extra arguments riding along (`@a».&f(2)`
+// calls f($_, 2)): the interpreter's MethodCall eval and compiled code's
+// rtIndirectMethod both call it.
+Value Interpreter::hyperCodeCall(const Value& inv, const Value& mv, const ValueList& extra, bool allMode) {
+    if (!inv.itemized) seqUse(inv, SeqUse::Iterate);   // a Seq is read once
+    // Same element source as hyperMethodEach: anything that is
+    // not already an array iterates through flatten(), so a
+    // RANGE hypers too — `(100 .. 103)».&prime` answered the
+    // empty list because only VT::Array was walked. The extra
+    // arguments ride along: `@a».&f(2)` calls f($_, 2).
+    auto one = [&](const Value& el) {
+        ValueList as; as.push_back(el);
+        for (auto& x : extra) as.push_back(x);
+        return callCallable(mv, as);
+    };
+    // A NODAL routine answers about each NODE and does not
+    // descend: `(<a b>, <c d e>)».&elems` is (2, 3), for the
+    // built-in `&elems`, for List's own `elems` method object
+    // and for a `sub … is nodal` alike. `.+`/`.*` hand back
+    // each answer as the List of its one candidate.
+    const bool nodalCode = mv.t == VT::Code && mv.code() &&
+        (mv.code()->ci().isNodal || (mv.code()->ci().builtin && isNodalMethod(mv.code()->ci().name)));
+    if (nodalCode && !(inv.t == VT::Hash && inv.hash())) {
+        Value out = Value::array(); out.isList = true;
+        ValueList els = (inv.t == VT::Array && inv.arr()) ? *inv.arr() : inv.flatten();
+        for (auto& el : els) {
+            Value r = one(el);
+            if (allMode) { Value l = Value::array({r}); l.isList = true; r = std::move(l); }
+            out.arr()->push_back(std::move(r));
+        }
+        return out;
+    }
+    // a callable hyper is Rakudo's deepmap, like a non-nodal
+    // method: nested lists keep their shape with the LEAVES
+    // mapped (`((1,2),(3,4))».&f`), an Array stays an Array,
+    // and a Slip — in the source or returned — splices
+    std::function<Value(const Value&)> deep;
+    auto deepHash = [&](const Value& h) {
+        Value hout = Value::makeHash();
+        for (auto& kv : *h.hash())
+            (*hout.hash())[kv.first] = (kv.second.t == VT::Array && kv.second.arr())
+                ? deep(kv.second) : one(kv.second);
+        return hout;
+    };
+    deep = [&](const Value& src) -> Value {
+        Value out = Value::array();
+        auto emit = [&](const Value& el) {
+            bool nested = el.t == VT::Array && el.arr() && !isJunction(el);
+            if (el.t == VT::Hash && el.hash() && el.hashKind.empty()) {
+                out.arr()->push_back(deepHash(el));
+                return;
+            }
+            Value r = nested ? deep(el) : one(el);
+            if ((nested && el.s == "Slip") ||
+                (r.t == VT::Array && r.arr() && r.s == "Slip")) {
+                for (auto& x : *r.arr()) out.arr()->push_back(x);
+                return;
+            }
+            out.arr()->push_back(std::move(r));
+        };
+        if (src.t == VT::Array && src.arr())
+            for (auto& el : *src.arr()) emit(el);
+        else
+            for (auto& el : src.flatten()) emit(el);
+        out.isList = !(src.t == VT::Array && !src.isList);
+        return out;
+    };
+    if (inv.t == VT::Hash && inv.hash() && inv.hashKind.empty())
+        return deepHash(inv);
+    // …and a QuantHash maps its WEIGHTS, keeping its kind:
+    // `$bag».&{ 3 }` is the same keys, each weighing 3
+    if (inv.t == VT::Hash && inv.hash() && quantValueType(inv.hashKind.str()))
+        return hyperQuantWeights(inv, one);
+    forceLazy(inv);
+    return deep(inv);
+}
+
+// The arity a call's positionals must meet, Rakudo's errors when they do not
+// (callCallableRaw, for a call the program writes): a signature's bounds, a
+// pointy block's included (`-> { }(23)`, `-> $x { }()`), and a block or
+// routine compiled natively by the same rule.
+void Interpreter::checkCallArity(Callable& c, const ValueList& args, const std::vector<ExprPtr>* rwArgs,
+                                 const std::string* writtenName) {
+    if (c.ci().arityShape < 0) {
+        signed char applies = (c.ci().hadSig &&
+            // a POINTY block has a real signature too: `-> { }(23)` and
+            // `-> $x { }()` die when the caller invokes it directly
+            !c.ci().isMethod && !c.ci().isProto && !c.ci().isMultiDispatcher &&
+            !c.ci().isWhateverCode && !c.cold().isNative && (!c.ci().builtin || c.ci().programCode()) && !c.cold().hasPrimed &&
+            (c.ci().placeholders.empty() || (c.ci().builtin && c.ci().params)) && !c.ci().usesArgs) ? 1 : 0; // `sub f { @_ }` slurps implicitly
+        if (applies) {
+            bool unbounded = false;
+            int maxPos = 0, reqPos = 0;
+            if (c.ci().params)
+                for (auto& p : *c.ci().params) {
+                    if (p.invocant || p.named) continue;
+                    // `*%h` takes NAMED arguments only; `*$f` takes one positional
+                    if (p.slurpy && p.sigil == '%') continue;
+                    if (p.slurpy && p.sigil == '$' && !p.subSig) { maxPos++; continue; }
+                    if (p.slurpy || p.sigil == '|') { unbounded = true; continue; }   // `\x` is one positional
+                    // an @-positional historically absorbs capture-interpolated
+                    // argument lists (foo(|$c) with sub foo(@arr) — roast-blessed),
+                    // and the interpolation is invisible after flattening: treat it
+                    // as unbounded for the too-many test (still required below)
+                    if (p.sigil == '@') unbounded = true;
+                    maxPos++;
+                    if (!p.optional && !p.defaultVal && !p.litVal) reqPos++;
+                }
+            c.ci().arityMaxPos = maxPos; c.ci().arityReqPos = reqPos; c.ci().arityUnbounded = unbounded;
+        }
+        c.ci().arityShape = applies;
+    }
+    if (c.ci().arityShape == 1) {
+        const bool unbounded = c.ci().arityUnbounded;
+        const int maxPos = c.ci().arityMaxPos, reqPos = c.ci().arityReqPos;
+        // Pairs are ambiguous at this level (a quoted-key pair binds
+        // positionally), so the too-many test counts only non-Pair positionals
+        // and the too-few test credits every pair that is NOT a named argument —
+        // reject only what can never fit. A named argument, including one a
+        // flattened capture or `|$pair` contributed, binds to no positional and
+        // is not credited: `sub f($a) {…}; f(|(a => 42))` used to bind nothing
+        // and run with $a undefined where Rakudo reports too few positionals
+        // (S02-literals/pairs.t, S02-types/capture.t).
+        // A Pair the call site passed POSITIONALLY (`f("x" => 5)`, a quoted key)
+        // is a positional like any other value, and one too many is refused
+        // (Rakudo: "Too many positionals passed"); only a call through the
+        // syntax (`writtenName`) can tell the two apart, so the others keep
+        // the old leniency.
+        int posStrict = 0, pairish = 0;
+        for (auto& a : args) { if (isNamedArg(a)) continue; if (a.t == VT::Pair) pairish++; else posStrict++; }
+        const int posCounted = writtenName && *writtenName == c.ci().name ? posStrict + pairish : posStrict;
+        if (posStrict + pairish < reqPos || (!unbounded && posCounted > maxPos)) {
+            std::string prof, sigt;
+            for (auto& a : args) {
+                if (isNamedArg(a)) continue;
+                if (!prof.empty()) prof += ", ";
+                prof += a.typeName();
+            }
+            if (c.ci().params)
+                for (auto& p : *c.ci().params) {
+                    if (p.invocant) continue;
+                    if (!sigt.empty()) sigt += ", ";
+                    sigt += (p.slurpy ? "*" : "") + std::string(p.named ? ":" : "") +
+                            p.name + (p.optional && !p.named ? "?" : "");
+                }
+            // "Will never work" is what Rakudo says when the COMPILER can count
+            // the arguments: a call that names the routine and flattens nothing.
+            // Through a variable (`my &g = &f; g(…)`, `$block()`) or with a `|`
+            // slip, or beside a named argument (`g(:a)`), only the run finds out, and
+            // the run says how many it expected (Rakudo-checked wording, an X::AdHoc
+            // — thrown as our X::Signature::ArityMismatch, which IS one and says more).
+            bool slipped = std::any_of(args.begin(), args.end(), [](const Value& a) { return isNamedArg(a); });
+            if (rwArgs)
+                for (auto& ae : *rwArgs)
+                    if (ae && ae->kind == NK::Unary && static_cast<const Unary*>(ae.get())->op == "|") { slipped = true; break; }
+            if (!writtenName || *writtenName != c.ci().name || slipped) {
+                const int got = posStrict + pairish;
+                const bool few = got < reqPos;
+                // (worded by the real slurpies: an `@` counted unbounded above only for the too-many test)
+                bool unbounded = false;
+                if (c.ci().params) for (auto& p : *c.ci().params) unbounded = unbounded || (!p.invocant && !p.named && (p.sigil == '|' || (p.slurpy && p.sigil != '%' && (p.sigil != '$' || p.subSig))));
+                std::string expected;
+                if (unbounded) expected = "at least " + std::to_string(reqPos) + " arguments";
+                else if (reqPos == maxPos)
+                    expected = std::to_string(reqPos) + (reqPos == 1 ? " argument" : " arguments");
+                else expected = std::to_string(reqPos) + (maxPos == reqPos + 1 ? " or " : " to ") +
+                                std::to_string(maxPos) + " arguments";
+                throw RakuError{Value::typeObj("X::Signature::ArityMismatch"),
+                    std::string(few ? "Too few" : "Too many") + " positionals passed; expected " + expected +
+                    " but got " + (few && unbounded ? "only " : "") + std::to_string(few ? got : posCounted)};
+            }
+            {
+                Value argTypes = Value::array(); argTypes.isList = true;
+                for (auto& a : args) if (!isNamedArg(a)) argTypes.arr()->push_back(Value::str(a.typeName()));
+                throwTypedV("X::TypeCheck::Argument",
+                    {{"objname", Value::str(c.ci().name)}, {"signature", Value::str("(" + sigt + ")")},
+                     {"arguments", argTypes}},
+                    "Calling " + c.ci().name + "(" + prof + ") will never work with "
+                    "declared signature (" + sigt + ")");
+            }
+        }
+        // A LITERAL argument whose type can never satisfy the parameter's core
+        // nominal type is Rakudo's compile-time X::TypeCheck::Argument
+        // ("Calling f(Str) will never work"), not a binding failure: the call
+        // site alone decides it. Only the plain one-to-one shape is judged —
+        // no named or flattened arguments — and only an unadorned core type.
+        // (…and only a call that NAMES the routine: through a variable —
+        // `my &h = -> Int $n {…}; h('nope')` — the compiler cannot know, and the
+        // run fails BINDING, X::TypeCheck::Binding::Parameter, as in Rakudo)
+        if (rwArgs && rwArgs->size() == args.size() && c.ci().params &&
+            writtenName && !c.ci().name.empty() && *writtenName == c.ci().name) {
+            static const std::set<std::string> kCore = {"Int", "Str", "Num", "Rat", "Complex", "Bool"};
+            size_t i = 0;
+            bool bad = false;
+            for (auto& p : *c.ci().params) {
+                if (p.invocant || p.named) continue;
+                if (p.slurpy || p.sigil != '$' || i >= args.size()) break;
+                const Expr* ae = (*rwArgs)[i].get();
+                const Value& av = args[i++];
+                if (!ae || isNamedArg(av)) break;
+                const bool lit = ae->kind == NK::StrLit || ae->kind == NK::InterpStr || ae->kind == NK::IntLit ||
+                                 (ae->kind == NK::NumLit && !static_cast<const NumLit*>(ae)->imaginary);
+                // (a parameter with a DEFAULT is left to binding: Rakudo's
+                // `sub h(Int $ = 5)` called h("x") fails at run time)
+                if (lit && kCore.count(p.type) && !p.coerce && !p.whereExpr && !p.hadWhere && !p.defaultVal &&
+                    !p.subSig && !p.typeCapture && !rtTypeMatch(av, p.type)) { bad = true; break; }
+            }
+            if (bad) {
+                std::string prof, sigt;
+                for (auto& a : args) { if (!prof.empty()) prof += ", "; prof += a.typeName(); }
+                for (auto& p : *c.ci().params) {
+                    if (p.invocant) continue;
+                    if (!sigt.empty()) sigt += ", ";
+                    sigt += p.type.empty() ? p.name : p.name.empty() ? p.type : p.type + " " + p.name;
+                }
+                Value argTypes = Value::array(); argTypes.isList = true;
+                for (auto& a : args) argTypes.arr()->push_back(Value::str(a.typeName()));
+                throwTypedV("X::TypeCheck::Argument",
+                    {{"objname", Value::str(c.ci().name)}, {"signature", Value::str("(" + sigt + ")")},
+                     {"arguments", argTypes}, {"protoguilt", Value::boolean(c.ci().isMultiDispatcher)}},
+                    "Calling " + c.ci().name + "(" + prof + ") will never work with "
+                    "declared signature (" + sigt + ")");
+            }
+        }
+    }
+}
+
+// A named argument no parameter takes, unless a `*%` or `|` one does:
+// "Unexpected named argument" (Rakudo). A proto's signature decides for its
+// candidates; a natively compiled block or routine's for itself.
+void Interpreter::refuseUnknownNamed(const std::vector<Param>* params, const ValueList& as) {
+    if (std::none_of(as.begin(), as.end(), [](const Value& a) { return isNamedArg(a); })) return;   // (the usual call)
+    std::set<std::string> keys;
+    if (params)
+        for (auto& p : *params) {
+            if ((p.slurpy && (p.sigil == '%' || p.sigil == '\\')) || p.sigil == '|') return;
+            if (!p.named) continue;
+            if (!p.namedKey.empty()) keys.insert(p.namedKey);
+            else if (p.name.size() > 1) keys.insert(p.name.substr(1));
+            if (p.aliasBoth && p.name.size() > 1) keys.insert(p.name.substr(1));
+            for (auto& k : p.aliasKeys) keys.insert(k);
+        }
+    for (auto& a : as)
+        if (isNamedArg(a) && !keys.count(a.s.copyText()))
+            throw RakuError{Value::typeObj("X::AdHoc"), "Unexpected named argument '" + a.s + "' passed"};
+}
+
 bool Interpreter::blockTakesAtArgs(Callable& c) {
     signed char v = c.ci().blockAtArgs;
     if (v < 0) {

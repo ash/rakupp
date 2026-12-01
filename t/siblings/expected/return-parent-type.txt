@@ -686,3 +686,39 @@
 | RatStr
 | IntStr
 [exit 0]
+=== undefined-any
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+| Map
+[exit 0]
+=== junction-mu
+| Junction
+| Junction
+| died: X::TypeCheck::Return
+[exit 0]
+=== seq-not-positional
+| died: X::TypeCheck::Return
+| List
+| Str
+[exit 0]
+=== hash-iterable-param
+| Hash
+| Map
+| died: X::TypeCheck::Binding::Parameter
+[exit 0]
+=== parameterized-container
+| died: X::TypeCheck::Return
+| Array[Int]
+| Any
+| Hash[Int]
+| died: X::TypeCheck::Return
+| Positional[Int]
+[exit 0]
+=== capture-parameterized
+[exit 1 X::TypeCheck::Return]
+=== constant-alias-smiley
+| Int
+| died: X::TypeCheck::Return
+| died: X::TypeCheck::Return
+[exit 0]

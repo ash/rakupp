@@ -1,0 +1,81 @@
+=== curried-subscript-named
+| Too few positionals passed; expected 1 argument but got 0
+[exit 0]
+=== curried-index-named
+| Too few positionals passed; expected 1 argument but got 0
+[exit 0]
+=== curried-method-named
+| Too few positionals passed; expected 1 argument but got 0
+[exit 0]
+=== whatever-op-named
+| Too few positionals passed; expected 1 argument but got 0
+[exit 0]
+=== curried-extra-named
+| Unexpected named argument 'a' passed
+[exit 0]
+=== bare-block-named
+| Unexpected named argument 'a' passed
+[exit 0]
+=== bare-block-no-topic-named
+| Unexpected named argument 'a' passed
+[exit 0]
+=== empty-pointy-named
+| Unexpected named argument 'a' passed
+[exit 0]
+=== pointy-named-only
+| Too few positionals passed; expected 1 argument but got 0
+[exit 0]
+=== pointy-optional-named
+| Unexpected named argument 'a' passed
+[exit 0]
+=== anon-sub-named
+| Too few positionals passed; expected 1 argument but got 0
+[exit 0]
+=== var-dot-call-named
+| Unexpected named argument 'a' passed
+[exit 0]
+=== code-var-named
+| 6
+| Unexpected named argument 'x' passed
+[exit 0]
+=== passed-block-named
+| Unexpected named argument 'y' passed
+[exit 0]
+=== pointy-too-many
+| Too many positionals passed; expected 1 argument but got 2
+[exit 0]
+=== pointy-too-few
+| Too few positionals passed; expected 2 arguments but got 1
+[exit 0]
+=== pointy-named-param
+| 3
+[exit 0]
+=== pointy-slurpy-hash
+| 2
+[exit 0]
+=== block-reads-percent-underscore
+| 1
+[exit 0]
+=== map-over-pairs
+| (a b)
+| (b => 2)
+| (1)
+[exit 0]
+=== hyper-curried-index
+| ((1 2) (3 4))
+[exit 0]
+=== hyper-block
+| ((1 2) (3 4))
+[exit 0]
+=== hyper-sub
+| ((1 2) (3 4))
+[exit 0]
+=== hyper-code-var
+| (2 3)
+[exit 0]
+=== hyper-nodal-sub
+| (2 3)
+[exit 0]
+=== hyper-extra-args
+| (10 20 30)
+[exit 0]

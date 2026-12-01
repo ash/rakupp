@@ -1,0 +1,44 @@
+# A subscript whose key is a lazy list — `0, 1 ... *`, `lazy ^9`, a gather, a
+# map still to run — is read until a key first leaves the array, and no
+# further: a read takes those elements, a store fills those slots and does
+# not grow the array. Compiled code flattened the key, which read only what
+# had been produced so far (`@a[0, 1 ... *]` was two elements of three), and
+# the interpreter's slice store did the same, or grew the array to the whole
+# key (`@c[lazy ^9] = …` made nine slots).
+# Class: a lazy key is read as far as the base reaches, read or written.
+=== seq-key-elems
+my @a = 1, 2, 3; say @a[0, 1 ... *].elems;
+=== seq-key-step
+my @a = 1, 2, 3; say @a[0, 2 ... *].raku;
+=== seq-key-from-one
+my @a = 1, 2, 3; say @a[1 ... *].elems;
+=== seq-key-finite
+my @a = 1, 2, 3; say @a[0 ... 10].elems;
+=== seq-key-parens
+my @a = 1, 2, 3; say @a[(0, 1 ... *)].elems;
+=== seq-key-on-list
+say (1, 2, 3)[0, 1 ... *].elems;
+=== seq-key-whole
+my @a = 1, 2, 3; say @a[0 ... *].raku;
+=== seq-key-down
+my @a = 1, 2, 3; say @a[2, 1 ... 0].raku;
+=== gather-key
+my @a = 10, 20, 30; say @a[gather { take 0; take 2 }].raku;
+=== hash-gather-key
+my %h = a => 1, b => 2; say %h{ gather { take 'a'; take 'b' } }.raku;
+=== map-key
+my @a = 1, 2, 3; say @a[(^10).map(* * 2)].raku;
+=== longer-array
+my @c = 1..10; say @c[1, 3 ... *].raku;
+=== list-method-key
+say (1..5).list[0, 2 ... *].raku;
+=== in-loop
+my @a = 1, 2, 3; for ^3 { print @a[0, 1 ... *].elems }; say '';
+=== store-seq-key
+my @b = 0 xx 3; @b[0, 1 ... *] = <x y z w>; say @b.raku;
+=== store-lazy-range
+my @c = 0 xx 3; @c[lazy ^9] = <x y z w>; say @c.raku;
+=== store-endless-range
+my @d = 0 xx 3; @d[0..*] = <x y z w>; say @d.raku;
+=== lazy-range-key
+my @a = 1, 2, 3; say @a[lazy ^5].elems; say @a[lazy 1..*].elems; say @a[lazy 0, 1, 9].elems;
