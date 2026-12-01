@@ -19,8 +19,9 @@ the drain cap; handle readers; `Type(args)`; trait arguments) are built.
 Phase 5 is started: the sibling probes run compiled (`--tier=exe`,
 `--tier=exe-O`) with a baseline each, what `--exe` cannot honour it
 refuses, and compiled code calls the interpreter's array composer, array
-store and contextualizers, and the operators and smartmatch agree or are
-refused (52 probes differ under `--exe` and under `-O`, from 497); the rest
+store and contextualizers, and the operators and smartmatch, a pointy
+block's variable and a map's readers agree or are refused (38 probes
+differ under `--exe` and under `-O`, from 497); the rest
 of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -1753,6 +1754,73 @@ Still listed, and why:
   in four more spellings, **`require`** (3), **a nested routine** (3).
 - Twelve probes in ten families.
 - **`--cnp` and `--jit`** have no tier in the gate yet.
+
+### Phase 5, a pointy block's variable and a map's readers — built 2026-12-01
+
+The fourth part. Both groups were compiled code reading a value its own way
+where the interpreter has a routine.
+
+- **A pointy block's variable** (`if X -> $t`, `with`, `orwith`, `given`)
+  is bound as the interpreter binds it (`bindPointyVar`): the value out of a
+  Proxy, one item (`with @a -> $t { $t.raku }` is `$[1, 2]`), and read-only.
+  Compiled, it was a plain variable. `rtPointyBind` gives it the binder's value, and
+  a write to such a `$t` is refused at compile time, as a write to a
+  read-only parameter already was (`checkWritable`).
+- **A map's result, read as the interpreter reads it.** A `.map` or `.grep`
+  over a list that is all there is a Seq that runs its block as it is read.
+  Compiled code called the same `.map` and then read the result with
+  helpers of its own:
+  - an index (`@a.map(* + 1)[*-1]` died "out of range": nothing was read).
+    `readLazyForIndex`, moved out of `evalIndex`, reads a lazy base as far as
+    the key reaches and a key that is a map result whole; `idxW`,
+    `rtIndexGet`, `rtIndexAdverb` and `evalIndex` ask it;
+  - an adverb (`%h{@a.map(…)}:exists` asked about one key). A key that is a
+    list value is a slice, as `rtIndexGet` already had it; `rtIndexAdverb`
+    answers each key;
+  - a store (`@b[@a.map(…)] = …` stored the whole list in one element). The
+    interpreter decides at run time whether a call's result is a slice; the
+    slice store is `Interpreter::sliceStore` now, out of `evalAssign`, and
+    compiled code makes the same test (`rtManyKey`, Codegen's `runtimeSlice`)
+    for a subscript that is a call;
+  - an `@` parameter (`sub f(@v)` bound the Seq where the interpreter binds
+    the List it caches into). `bindAtParam` is the binder's `@` arm, which
+    compiled code's `rtSigilArg` calls;
+  - a slip (`|@a.map(…)` slipped nothing, `|Buf.new(1, 2)` one Buf):
+    `rtSlipShallow` is the interpreter's `slipOf`;
+  - a `for` over `.produce` (all its steps ran before the first iteration).
+    A view of a list that is all there is read at once when its callback is
+    none the program could watch, and a compiled block looked like a
+    built-in to that test: `CodeInfo::programCode` tells them apart.
+
+Moved to `codegen/Whatever.cpp` for room (`Codegen.cpp` is at its
+ceiling): `hasStarLit`, `isSliceSubscript` and the `ctl*` path walks.
+
+Cost, compiled (user seconds, plain `--exe` and `-O`, before → after,
+interleaved best of five): a sub with an `@` parameter called 15 million
+times 0.51 → 0.52 and 0.31 → 0.31; `@b[k($i)] = $i` and `%h{$s.uc} = $i`
+5 million times 0.45 → 0.46 and 0.36 → 0.38; `my @c = |@a, 4` a million
+times 0.10 → 0.10 and 0.10 → 0.09; `with $i -> $t { $s += $t }` 20 million
+times 0.17 → 0.19 and 0.11 → 0.13, which is the read-only mark the
+interpreter's binder sets too (about a nanosecond an iteration). Each of the
+first three has a test in front for the case with nothing to do (a plain
+Array, a key that is no list), and a plain Array slips as it did. The
+interpreter's own times are unchanged.
+
+Still differing in this group: `for @a.grep(PRED) { … }` with `$_` runs
+PRED over the whole array before the first iteration, interpreted
+(`grepArrayView`, which finds the positions a write to `$_` goes back to).
+The binary interleaves, as Rakudo does. The view's walk counts its
+iterations up front for a LAST phaser, so making PRED lazy there is a
+change to that loop of its own (2 probes).
+
+Probes: 52 → 38 under `--exe` and 52 → 38 under `-O`, none newly
+differing. Eight now run compiled and agree (the map readers, `produce`
+in a `for`, `(Nil, Failure)` slipped); six are refused, each a write to a
+pointy block's variable, which the bundled interpreter then reports as
+Rakudo does. The six still differing
+that are not listed (`kernel-grid-read` ×3, `kernel-inline-str-methods` ×2,
+`multi-dispatch-cache-shapes/callsame-shapes`) came with their families'
+commits and differ at the commit before this one as well.
 
 ## Phase 6 — the backlog
 

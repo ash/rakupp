@@ -1533,9 +1533,13 @@ inline void paramTakesValue(Interpreter& I, Value& v) {
 // Proxy, is readonly and holds a list as one item; an `@` or `%` is the container
 // itself. (`for` binds its own the same way: asTopic. Whatever says more than a
 // name, a type, a trait, a `where`, went to bindParams: Parser, lonePointyNeedsBinding.)
+// (pointyVarValue is the value it binds, which compiled code binds too: rtPointyBind)
+inline void pointyVarValue(Interpreter& I, char sigil, Value& v) {
+    if (sigil == '$') { paramTakesValue(I, v); v.readonly = true; itemizeScalar(v); }
+    else if ((sigil == '@' || sigil == '%') && (v.t == VT::Array || v.t == VT::Hash)) v.itemized = false;
+}
 inline void bindPointyVar(Interpreter& I, Env& scope, const std::string& name, Value v) {
-    if (name[0] == '$') { paramTakesValue(I, v); v.readonly = true; itemizeScalar(v); }
-    else if ((name[0] == '@' || name[0] == '%') && (v.t == VT::Array || v.t == VT::Hash)) v.itemized = false;
+    pointyVarValue(I, name[0], v);
     scope.define(name, std::move(v));
 }
 // A Proxy's constant keys, each hashed once: the engine's own proxies are

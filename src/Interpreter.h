@@ -2855,6 +2855,15 @@ public:
         namedRegex_[name] = pattern; namedRegexKind_[name] = kind; // (used by codegen)
     }
     Value idxW(const Value& base, Value key, bool isHash); // index with a Whatever/WhateverCode key (@a[*-1], @a[*])
+    // What a subscript reads of a lazy list before it indexes: the base as far
+    // as the key reaches (all of a finite one for `*-1`, `*`), and a key that is
+    // a map or grep over a list that is all there, whole. evalIndex and the
+    // compiled subscripts (rtIndexGet, idxW, rtIndexAdverb, rtIndexRef) ask it.
+    void readLazyForIndex(const Value& base, const Value& key, bool isHash);
+    static void readChainKey(const Value& key);
+    // `@a[KEYS] = …` on the resolved container (InterpreterCore.cpp)
+    Value sliceStore(Value& base, const Value& keys, ValueList ks, const Value& rv, bool isHash, bool wholeSlice,
+                     const std::string& containerName);
     // `-> (:$key, :$value)`: the arguments a value binds as against a sub-signature
     // with these named keys (a compiled loop's too), and the keys a signature names
     ValueList subSigCapture(const Value& v, const std::vector<std::string>& keys, bool* list = nullptr);
@@ -5578,6 +5587,7 @@ public:
         return v;
     }
     Value defaultScheduler_; // the ONE $*SCHEDULER (copies share .hash(), so attr writes persist)
+    void bindAtParam(const Param& p, Value& v, bool lax = false);   // an `@` parameter's argument, as the binder binds it
     [[noreturn]] void refuseNotPositional(const Param& p, const Value& v);   // bindParams' refusal (InterpreterBinding.cpp)
     [[noreturn]] void refuseNotAssociative(const Param& p, const Value& v);  // …a `%` parameter's
     bool notPositionalArg(const Value& v);     // what an `@` parameter refuses
@@ -6628,6 +6638,17 @@ Value  rtObjHash(const Value& v);                              // `:{ … }` →
 // list (built once per `ps` table, program lifetime), the routine's name and
 // its return type to the callable `c`, and returns it.
 Value  rtSig(Value c, const RtSigParam* ps, size_t n, const char* name, const char* retType, unsigned cflags);
+bool   rtManyKeySlow(const Value& k);
+// `@b[f()] = …`: is the key a slice (Codegen's runtimeSlice)
+inline bool rtManyKey(const Value& k) { return (k.t == VT::Array || k.t == VT::Range) && rtManyKeySlow(k); }
+ValueList rtSliceKeys(const Value& k);  // …and its keys, for Interpreter::sliceStore
+Value  rtPointyVarSlow(Interpreter& I, Value v, char sigil);   // `if X -> $t`: the binder's value (bindPointyVar)
+// …applied to the variable in place, a `$` over a value no container holds
+// (no Proxy, Array or Hash) only made read-only here
+inline void rtPointyBind(Interpreter& I, Value& v, char sigil) {
+    if (sigil == '$' && v.t != VT::Hash && v.t != VT::Array) { v.readonly = true; return; }
+    v = rtPointyVarSlow(I, std::move(v), sigil);
+}
 // A compiled routine's TYPED parameter, bound as the interpreter binds it:
 // rtParamOf builds the Param once from its descriptor (program lifetime), and
 // rtBindTyped passes an instance of the core type the parameter names (`fast`,

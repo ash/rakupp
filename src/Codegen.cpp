@@ -45,6 +45,11 @@ std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/
 const char* sigillessSlurpyRefusal(const Program& prog);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
 bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
+bool codegenHasStarLit(Expr* e);               // …is a `*` WRITTEN in here
+bool codegenCtlOnPath(const Expr* e, int depth = 0);   // …a `next`/`last`/`return` an operand can lift
+bool codegenCtlWord(const Expr* e);
+std::string containerNameOf(const Expr* e, char sigil);   // (InterpreterBinding.cpp: a typed store's container name)
+bool codegenIsSliceSubscript(const Expr* i);   // …a subscript that names several places
 std::vector<Stmt*> withLiftedClasses(Program& prog); std::string nestedClassRefusal(const Node* cd);   // codegen/NestedClass.cpp
 std::string mainSigBlob(Program& prog); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
 namespace {
@@ -825,6 +830,20 @@ struct Codegen {
             }
         }
     }
+    // A pointy block's lone variable, `if X -> $t`, `with X -> $t`, `given X ->
+    // $t`: bound as the interpreter binds it (rtPointyBind), and a `$` one is a
+    // read-only parameter for the block, a write to which is refused. The
+    // caller keeps readonlyVars_ (ReadonlyScope) across the block.
+    std::string pointyVar(const std::string& name, const std::string& v) {
+        if (name.size() > 1 && name[0] == '$' && name[1] != '!' && name[1] != '.') readonlyVars_.insert(name);
+        if (name[0] != '$' && name[0] != '@' && name[0] != '%') return declVar(name, v);
+        return declVar(name, v) + "; rtPointyBind(RT, " + mangleVar(name) + ", '" + name[0] + "')";
+    }
+    struct ReadonlyScope {
+        Codegen* g; std::set<std::string> saved;
+        explicit ReadonlyScope(Codegen* c) : g(c), saved(c->readonlyVars_) {}
+        ~ReadonlyScope() { g->readonlyVars_ = std::move(saved); }
+    };
     void checkWritable(Expr* e) {
         if (!e || e->kind != NK::VarExpr) return;
         auto* v = static_cast<VarExpr*>(e);
@@ -932,19 +951,7 @@ struct Codegen {
     // element type of `my Int @a` (`.^name`, the store checks), and the traits
     // that change what a store means. Compiled as a plain variable, each of
     // these answered differently from the interpreter and Rakudo.
-    // a subscript that names several places: `@a[0, 1]`, `[^3]`, `[1..*]`, `[*]`,
-    // `[@idx]`, `<a b>`, `[0, 2 ... 8]`, `[1 xx 3]` (the JS emitter's isSliceIndex)
-    static bool isSliceSubscript(const Expr* i) {
-        switch (i->kind) {
-            case NK::ListExpr: case NK::Range: case NK::Whatever: return true;
-            case NK::ArrayLit: return static_cast<const ArrayLit*>(i)->items.size() != 1;
-            case NK::Unary: return static_cast<const Unary*>(i)->op == "^";
-            case NK::VarExpr: return static_cast<const VarExpr*>(i)->name[0] == '@';
-            case NK::Binary: { const std::string& o = static_cast<const Binary*>(i)->op;
-                return o == "..." || o == "...^" || o == "^..." || o == "^...^" || o == "xx"; }
-            default: return false;
-        }
-    }
+    static bool isSliceSubscript(const Expr* i) { return codegenIsSliceSubscript(i); }   // (codegen/Whatever.cpp)
     static bool nativeArrayType(const std::string& t) { return t == "int" || t == "int64" || t == "num" || t == "num64"; }
     // Every `@` name the program declares a full-width native array, in any
     // scope: an element read or a statement store of one takes the
@@ -1375,28 +1382,7 @@ struct Codegen {
 
     static bool hasWhatever(Expr* e) { return codegenHasWhatever(e); }   // (codegen/Whatever.cpp)
 
-    // Is a `*` WRITTEN anywhere in here? Narrower than hasWhatever, which answers
-    // what COMPOSES; this answers what the emitted code can hand the runtime as a
-    // Whatever. Where it is false, a whateverish operand arrived as a value — out
-    // of a variable, a return, an element — and composes no further, which is the
-    // rule the interpreter's evalBinary applies (`my $c = * > 100; $c eqv True`
-    // is False, not one more curry).
-    // (the same shapes the interpreter's exprHasWhateverLit walks, so the two
-    // backends draw the line in the same place)
-    static bool hasStarLit(Expr* e) {
-        if (!e) return false;
-        switch (e->kind) {
-            case NK::Whatever:   return true;
-            case NK::Binary:     { auto* b = static_cast<Binary*>(e); return hasStarLit(b->lhs.get()) || hasStarLit(b->rhs.get()); }
-            case NK::Unary:      return hasStarLit(static_cast<Unary*>(e)->operand.get());
-            case NK::MethodCall: return hasStarLit(static_cast<MethodCall*>(e)->inv.get());
-            case NK::Index:      return hasStarLit(static_cast<Index*>(e)->base.get());
-            case NK::ChainExpr:  { for (auto& o : static_cast<ChainExpr*>(e)->operands) if (hasStarLit(o.get())) return true; return false; }
-            case NK::ListExpr:   { auto* l = static_cast<ListExpr*>(e);
-                                   return l->items.size() == 1 && hasStarLit(l->items[0].get()); }
-            default: return false;
-        }
-    }
+    static bool hasStarLit(Expr* e) { return codegenHasStarLit(e); }   // (codegen/Whatever.cpp)
     // Which dispatch a written binary operator gets: the plain one where a `*` is
     // present to compose, the value-site one where none is and a whateverish
     // operand can only have arrived as a value.
@@ -2564,6 +2550,7 @@ struct Codegen {
     // ---- expressions: return a C++ expression string of type Value ----
     std::string ex(Expr* e) {
         if (e == preEvalNode_) return preEvalCode_;   // already evaluated (emitCtlPath)
+        if (e == preKeyNode_) return preKeyCode_;     // (runtimeSlice)
         if (tryHere_ && e != fatalSkip_ && fatalCallSite(e)) {   // (under a `try`: see tryHere_)
             const Expr* saved = std::exchange(fatalSkip_, e); std::string r = "rtFatalCall(RT, " + ex(e) + ")";
             fatalSkip_ = saved; return r; }
@@ -4067,6 +4054,26 @@ struct Codegen {
     // assignment `my $x = f($i) // next` stores what emitCtlPath computed
     // instead of evaluating its right side a second time. Null otherwise.
     const Expr* preEvalNode_ = nullptr;
+    const Expr* preKeyNode_ = nullptr;   // a subscript's key, evaluated already (runtimeSlice)
+    std::string preKeyCode_;
+    // `@b[f()] = …`, `%h{$o.keys} = …`: what a call answers decides, as the
+    // interpreter's assignment has it (its sliceSubscript) — a list is a slice,
+    // which sliceStore stores, and anything else is the one key of the store
+    // emitted as before, with the key evaluated once
+    std::string runtimeSlice(Assign* a) {
+        auto* ix = static_cast<Index*>(a->target.get());
+        const std::string k = gensym("__sk"), key = ex(ix->index.get());
+        const Expr* pn = std::exchange(preKeyNode_, ix->index.get());
+        std::string pc = std::exchange(preKeyCode_, k), one;
+        try { one = assignImpl(a); } catch (...) { preKeyNode_ = pn; preKeyCode_ = std::move(pc); throw; }
+        preKeyNode_ = pn; preKeyCode_ = std::move(pc);
+        const std::string base = ix->base->kind == NK::Call ? "__sb" : lvalueExpr(ix->base.get());
+        return "([&]()->Value{ Value " + k + " = " + key + "; if (rtManyKey(" + k + ")) { ValueList __ks = rtSliceKeys(" +
+               k + "); Value __sv = " + exArg(a->value.get()) + "; " +
+               (ix->base->kind == NK::Call ? "Value __sb = " + ex(ix->base.get()) + "; " : "") + "return RT.sliceStore(" +
+               base + ", " + k + ", std::move(__ks), __sv, " + (ix->isHash ? "true" : "false") + ", false, " +
+               cesc(containerNameOf(ix->base.get(), ix->isHash ? '%' : '@')) + "); } return (" + one + "); }())";
+    }
     std::string preEvalCode_;
     // The LABELLED native loops among them, innermost last: `next L` / `last L`
     // inside one is a goto to its continue or break point (loopBody), where the
@@ -4302,47 +4309,8 @@ struct Codegen {
         else line(ind, "return " + v + ";");
     }
 
-    // `f($i) or next`, `$c ?? $v !! return 0`, `my $x = f($i) // next`: a
-    // `next`, `last` or `return` on the path the interpreter's ctlOnStmtPath
-    // walks — the right side of `&&`, `and`, `||`, `or` or `//`, a ternary
-    // branch — all the way up to the statement. As an operand a `next` threw
-    // (rtThrowNext: ~3 µs a skip, against 0.1 for `continue`) and a `return`
-    // was refused, which sent the whole program to --aot and kept a module's
-    // routine interpreted (#195). Lifted out (emitCtlPath), each is its
-    // statement form's own jump. A `redo` keeps the exception: it has no
-    // native statement form.
-    // (Natively a LEFT operand may be one too, unlike in the interpreter:
-    // `(return 5) or say 'x'` is the `return`, its right side never reached.)
-    static bool ctlShortCircuit(const std::string& op) {
-        return op == "&&" || op == "and" || op == "||" || op == "or" || op == "//";
-    }
-    static bool ctlWord(const Expr* e) {
-        if (!e || e->kind != NK::Unary) return false;
-        auto* u = static_cast<const Unary*>(e);
-        return u->op == "return" || ((u->op == "next" || u->op == "last") && !u->operand);
-    }
-    static bool ctlOnPath(const Expr* e, int depth = 0) {
-        for (; e && depth < 64; depth++) {
-            switch (e->kind) {
-                case NK::Unary: return ctlWord(e);
-                case NK::Binary: {
-                    auto* b = static_cast<const Binary*>(e);
-                    if (!ctlShortCircuit(b->op)) return false;
-                    if (ctlWord(b->lhs.get())) return true;
-                    e = b->rhs.get();
-                    break;
-                }
-                case NK::Ternary: {
-                    auto* t = static_cast<const Ternary*>(e);
-                    if (ctlOnPath(t->then.get(), depth + 1)) return true;
-                    e = t->els.get();
-                    break;
-                }
-                default: return false;
-            }
-        }
-        return false;
-    }
+    static bool ctlOnPath(const Expr* e) { return codegenCtlOnPath(e); }   // (codegen/Whatever.cpp)
+    static bool ctlWord(const Expr* e) { return codegenCtlWord(e); }
     // …that may be lifted: a `*` in it makes the whole a WhateverCode, which
     // runs later, where no jump of this statement's can reach
     bool ctlLiftable(Expr* e) { return ctlOnPath(e) && !hasWhatever(e); }
@@ -5214,6 +5182,10 @@ struct Codegen {
                        coerceFor(tgt, exArg(a->value.get()), a->value.get()) + ")";
         }
         checkWritable(tgt);
+        if (a->op == "=" && tgt->kind == NK::Index && !preKeyNode_)
+            if (auto* ix = static_cast<Index*>(tgt); ix->index && !ix->multiDim && ix->adverb.empty() &&
+                ix->base->kind != NK::Unary && (ix->index->kind == NK::MethodCall || ix->index->kind == NK::Call))
+                return runtimeSlice(a);
         if (tgt->kind == NK::ListExpr)
             for (auto& it : static_cast<ListExpr*>(tgt)->items) checkWritable(it.get());
         if (tgt->kind == NK::VarExpr && static_cast<VarExpr*>(tgt)->declare) { // `my $x = ..`
@@ -5544,7 +5516,8 @@ struct Codegen {
             if (f->branches.size() != 1) unsupported("if EXPR -> $x with elsif");
             std::string v = mangleVar(f->thenVar);
             line(ind, "{");   // (declVar: a sigilless `-> \x` is a local its term reads)
-            line(ind + 1, declVar(f->thenVar, ex(f->branches[0].first.get())) + ";");
+            ReadonlyScope ro(this);
+            line(ind + 1, pointyVar(f->thenVar, ex(f->branches[0].first.get())) + ";");
             std::string c = "RT.boolify(" + v + ")";
             line(ind + 1, (f->isUnless ? "if (!" : "if (") + c + ") {");
             auto body = [&](Block* b) { if (dst) blockValue(b, ind + 2, *dst); else block(b, ind + 2); };
@@ -6067,6 +6040,7 @@ struct Codegen {
         if (f->elseBlock) { line(ind, "else {"); blockValue(f->elseBlock.get(), ind + 1, dst); line(ind, "}"); }
     }
     void givenValue(GivenStmt* g, int ind, const std::string& dst) {
+        ReadonlyScope ro(this);   // (pointyVar)
         if (!g->params.empty() || !g->elseParams.empty())
             unsupported("given/with EXPR -> ($a, $b) destructuring binder");
         if (g->defGuard != 0) { // with / without in value position
@@ -6075,7 +6049,7 @@ struct Codegen {
             line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
             std::string def = "rtIsDefined(" + topic + ")"; // one definedness rule (Failure/enum-type aware), same as `//`
             line(ind + 1, "if (" + (g->defGuard == 1 ? def : "!" + def) + ") {");
-            if (!g->var.empty()) line(ind + 2, declVar(g->var, topic) + ";");   // `with X -> $y`
+            if (!g->var.empty()) line(ind + 2, pointyVar(g->var, topic) + ";");   // `with X -> $y`
             const bool own = g->var.empty() || g->var == "$_";   // a pointy one leaves `$_` alone
             if (own) topics.push_back(topic);
             blockValue(g->body.get(), ind + 2, dst);
@@ -6097,7 +6071,7 @@ struct Codegen {
         std::string topic = gensym("v__g"), done = gensym("__gdone");
         line(ind, "{");
         line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
-        if (!g->var.empty()) line(ind + 1, declVar(g->var, topic) + ";");   // `given X -> $y`
+        if (!g->var.empty()) line(ind + 1, pointyVar(g->var, topic) + ";");   // `given X -> $y`
         // a pointy `given X -> $y` leaves `$_` alone, and its `when` tests that
         const bool own = g->var.empty() || g->var == "$_";
         const std::string wt = own ? topic : curTopicExpr();
@@ -6123,6 +6097,7 @@ struct Codegen {
     }
 
     void givenStmt(GivenStmt* g, int ind) { SigillessScope __ss{this};
+        ReadonlyScope ro(this);   // (pointyVar)
         if (!g->params.empty() || !g->elseParams.empty())
             unsupported("given/with EXPR -> ($a, $b) destructuring binder");
         if (g->defGuard != 0) {
@@ -6134,7 +6109,7 @@ struct Codegen {
             line(ind + 1, "if (" + (g->defGuard == 1 ? def : "!" + def) + ") {");
             // `with X -> $y { }` binds $y to the topic as well (it was dropped,
             // and $y read an outer variable or a type object of that name)
-            if (!g->var.empty()) line(ind + 2, declVar(g->var, topic) + ";");
+            if (!g->var.empty()) line(ind + 2, pointyVar(g->var, topic) + ";");
             const bool own = g->var.empty() || g->var == "$_";   // a pointy one leaves `$_` alone
             if (own) topics.push_back(topic);
             block(g->body.get(), ind + 2);
@@ -6155,7 +6130,7 @@ struct Codegen {
         std::string topic = gensym("v__g"), done = gensym("__gdone");
         line(ind, "{");
         line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
-        if (!g->var.empty()) line(ind + 1, declVar(g->var, topic) + ";");   // `given X -> $y { }`
+        if (!g->var.empty()) line(ind + 1, pointyVar(g->var, topic) + ";");   // `given X -> $y { }`
         const bool own = g->var.empty() || g->var == "$_";   // (as the value form above)
         const std::string wt = own ? topic : curTopicExpr();
         if (own) topics.push_back(topic);

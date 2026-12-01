@@ -1,7 +1,8 @@
 // Does an expression curry over a `*` it holds — the WhateverCode `* + 1`,
 // `*.foo`, `1 < * < 5` — or is the star one side's own? Codegen::hasWhatever,
 // moved here unchanged (Codegen.cpp sits at its size ceiling): it reads
-// nothing of the emitter, only the tree.
+// nothing of the emitter, only the tree. So do the other walks below
+// (codegenHasStarLit, codegenIsSliceSubscript, codegenCtlOnPath).
 #include "../Ast.h"
 #include "../Codegen.h"
 #include <set>
@@ -78,6 +79,86 @@ bool codegenHasWhatever(Expr* e) {
         // each item curries on its own, where argList already puts it)
         default: return false;
     }
+}
+
+// Is a `*` WRITTEN anywhere in here? Narrower than codegenHasWhatever, which answers
+// what COMPOSES; this answers what the emitted code can hand the runtime as a
+// Whatever. Where it is false, a whateverish operand arrived as a value — out
+// of a variable, a return, an element — and composes no further, which is the
+// rule the interpreter's evalBinary applies (`my $c = * > 100; $c eqv True`
+// is False, not one more curry).
+// (the same shapes the interpreter's exprHasWhateverLit walks, so the two
+// backends draw the line in the same place)
+bool codegenHasStarLit(Expr* e) {
+    if (!e) return false;
+    switch (e->kind) {
+        case NK::Whatever:   return true;
+        case NK::Binary:     { auto* b = static_cast<Binary*>(e); return codegenHasStarLit(b->lhs.get()) || codegenHasStarLit(b->rhs.get()); }
+        case NK::Unary:      return codegenHasStarLit(static_cast<Unary*>(e)->operand.get());
+        case NK::MethodCall: return codegenHasStarLit(static_cast<MethodCall*>(e)->inv.get());
+        case NK::Index:      return codegenHasStarLit(static_cast<Index*>(e)->base.get());
+        case NK::ChainExpr:  { for (auto& o : static_cast<ChainExpr*>(e)->operands) if (codegenHasStarLit(o.get())) return true; return false; }
+        case NK::ListExpr:   { auto* l = static_cast<ListExpr*>(e);
+                               return l->items.size() == 1 && codegenHasStarLit(l->items[0].get()); }
+        default: return false;
+    }
+}
+
+// a subscript that names several places: `@a[0, 1]`, `[^3]`, `[1..*]`, `[*]`,
+// `[@idx]`, `<a b>`, `[0, 2 ... 8]`, `[1 xx 3]` (the JS emitter's isSliceIndex)
+bool codegenIsSliceSubscript(const Expr* i) {
+    switch (i->kind) {
+        case NK::ListExpr: case NK::Range: case NK::Whatever: return true;
+        case NK::ArrayLit: return static_cast<const ArrayLit*>(i)->items.size() != 1;
+        case NK::Unary: return static_cast<const Unary*>(i)->op == "^";
+        case NK::VarExpr: return static_cast<const VarExpr*>(i)->name[0] == '@';
+        case NK::Binary: { const std::string& o = static_cast<const Binary*>(i)->op;
+            return o == "..." || o == "...^" || o == "^..." || o == "^...^" || o == "xx"; }
+        default: return false;
+    }
+}
+
+// `f($i) or next`, `$c ?? $v !! return 0`, `my $x = f($i) // next`: a
+// `next`, `last` or `return` on the path the interpreter's ctlOnStmtPath
+// walks — the right side of `&&`, `and`, `||`, `or` or `//`, a ternary
+// branch — all the way up to the statement. As an operand a `next` threw
+// (rtThrowNext: ~3 µs a skip, against 0.1 for `continue`) and a `return`
+// was refused, which sent the whole program to --aot and kept a module's
+// routine interpreted (#195). Lifted out (emitCtlPath), each is its
+// statement form's own jump. A `redo` keeps the exception: it has no
+// native statement form.
+// (Natively a LEFT operand may be one too, unlike in the interpreter:
+// `(return 5) or say 'x'` is the `return`, its right side never reached.)
+static bool ctlShortCircuit(const std::string& op) {
+    return op == "&&" || op == "and" || op == "||" || op == "or" || op == "//";
+}
+static bool ctlWord(const Expr* e) {
+    if (!e || e->kind != NK::Unary) return false;
+    auto* u = static_cast<const Unary*>(e);
+    return u->op == "return" || ((u->op == "next" || u->op == "last") && !u->operand);
+}
+bool codegenCtlWord(const Expr* e) { return ctlWord(e); }
+bool codegenCtlOnPath(const Expr* e, int depth) {
+    for (; e && depth < 64; depth++) {
+        switch (e->kind) {
+            case NK::Unary: return ctlWord(e);
+            case NK::Binary: {
+                auto* b = static_cast<const Binary*>(e);
+                if (!ctlShortCircuit(b->op)) return false;
+                if (ctlWord(b->lhs.get())) return true;
+                e = b->rhs.get();
+                break;
+            }
+            case NK::Ternary: {
+                auto* t = static_cast<const Ternary*>(e);
+                if (codegenCtlOnPath(t->then.get(), depth + 1)) return true;
+                e = t->els.get();
+                break;
+            }
+            default: return false;
+        }
+    }
+    return false;
 }
 
 }  // namespace rakupp

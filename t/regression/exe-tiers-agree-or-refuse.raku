@@ -176,6 +176,37 @@ agree('own-subst-mutate', q:to/END/, 'user|a-b');
     my $s = "aXb"; $s.subst-mutate("X", "-"); say $s;
     END
 
+# ---- fixed: a pointy block's variable is the binder's (one item, read-only:
+# a write to it is refused), and a map's result is read by every reader of it
+agree('pointy-variable-is-bound', q:to/END/, '$[1, 2]|$[1, 2]|2|${:a(1)}|item|6|5|5');
+    my $l = (1, 2); my @a = 1, 2; my %h = a => 1;
+    if @a -> $t { say $t.raku }
+    with @a -> $t { say $t.raku; say $t.elems }
+    with %h -> $t { say $t.raku }
+    given $l -> $t { for $t { say "item" } }
+    if 5 -> $t { say $t + 1 }
+    my $x = 5; with $x -> $t { say $t }; say $x;
+    END
+
+agree('pointy-variable-written', q:to/END/, 'died|5', :refused('a write to the read-only parameter $t'));
+    my $x = 5;
+    say (try { with $x -> $t { $t = 6 }; "no" }) // "died";
+    say $x;
+    END
+
+my $readers = '3|[0 0 1 1 1 0 0 0]|(True True True)|5|(a)|List 3|List 2|(0, 4, 2, 3)|(0, 1, 2)|died|p b1 p b3 b6 ';
+agree('map-result-readers', q:to/END/, $readers);
+    my @a = 3, 1, 2;
+    say @a.map(* + 1)[*-1];
+    my @b = 0 xx 8; @b[@a.map(* + 1)] = 1 xx 3; say @b;
+    my %e = 1..8 Z=> "a".."h"; say %e{@a.map(* + 1)}:exists; %e{@a.map(* + 1)}:delete; say %e.elems;
+    say %e{(1, 2, 99).map(* + 0)}:v;
+    sub f(@v) { @v.^name ~ " " ~ @v.elems }; say f(@a.map(* + 1)); say f((3, 1, 2).grep(* > 1));
+    say (0, |@a.map(* + 1)).raku; say (0, |Buf.new(1, 2)).raku;
+    say (try (|@a.map(* + 1) ... 9).elems) // "died";
+    for (1..3).produce({ print "p "; $^a + $^b }) { print "b$_ " }; say "";
+    END
+
 # ---- refused: a user operator candidate that meets the built-in's own candidates
 agree('user-infix-over-core-types', q:to/END/, 'user|3', :refused('a candidate over core types'));
     multi sub infix:<+>(Cool $a, Str $b) { "user" }

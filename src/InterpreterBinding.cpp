@@ -810,7 +810,10 @@ void Interpreter::refuseNotAssociative(const Param& p, const Value& v) {
 // refusals, of what was passed, and what came handed back
 Value rtSigilArg(Interpreter& I, const Value& v, const Param& p, bool passed) {
     if (!passed) return v;
-    if (p.sigil == '@' && I.notPositionalArg(v)) I.refuseNotPositional(p, v);
+    if (p.sigil == '@') {   // (the binder's own arm, which leaves a plain Array as it is)
+        if (v.t == VT::Array && !v.ext() && !v.itemized && v.s != "Seq" && p.type.empty() && !p.isCopy) return v;
+        Value b = v; I.bindAtParam(p, b); return b;
+    }
     if (p.sigil == '%' && I.notAssociativeArg(v)) I.refuseNotAssociative(p, v);
     return v;
 }
@@ -3811,7 +3814,40 @@ void Interpreter::drainIfFiniteLazy(const Value& v) {
     materializeLazy(v, kDrainAll);
 }
 
+// A subscript key that is a slice, for compiled code's `@b[f()] = …`
+// (Codegen's runtimeSlice): a list that is no item, as the interpreter's
+// assignment asks, and the keys sliceStore takes for it
+bool rtManyKeySlow(const Value& k) {
+    Interpreter::readChainKey(k);
+    return (k.t == VT::Array || k.t == VT::Range) && !k.itemized;
+}
+ValueList rtSliceKeys(const Value& k) { return k.t == VT::Range ? ValueList{} : k.flatten(); }
+// (Interpreter.h says what these are for)
+void Interpreter::readChainKey(const Value& key) {
+    if (key.t == VT::Array && key.ext() && static_cast<LazySeqState*>(key.ext().get())->finiteChain) forceLazy(key);
+}
+void Interpreter::readLazyForIndex(const Value& base, const Value& iv, bool isHash) {
+    readChainKey(iv);
+    if (isHash || base.t != VT::Array || !base.ext()) return;
+    auto whateverish = [&] { return iv.t == VT::Whatever || (iv.t == VT::Code && iv.code() && iv.code()->ci().isWhateverCode); };
+    // an infinite lazy array has no end: `@a[*-1]` / `@a[*]` can't be indexed
+    if (std::static_pointer_cast<LazySeqState>(base.ext())->infinite && whateverish())
+        throw RakuError{Value::typeObj("X::Cannot::Lazy"), "Cannot use a Whatever index on an infinite list"};
+    long long maxi = -1;
+    // isNumeric, not a list of the types that came to mind: a RAT index was
+    // not on that list, so `$seq[($n + 2) / 2]` — an ordinary way to write
+    // half of something, and how Math::SpecialFunctions indexes its
+    // Bernoulli-number gather — materialised nothing and answered Nil.
+    if (iv.isNumeric()) maxi = iv.toInt();
+    else if (iv.t == VT::Range || iv.t == VT::Array)
+        for (auto& e : iv.flatten()) if (e.isNumeric()) maxi = std::max(maxi, e.toInt());
+    if (maxi >= 0) materializeLazy(base, (size_t)maxi + 1);
+    // an END-relative subscript (`*-1`, `*`) needs the whole of a finite one
+    else if (whateverish()) forceLazy(base);
+}
+
 Value Interpreter::idxW(const Value& base, Value key, bool isHash) {
+    readLazyForIndex(base, key, isHash);
     // a `but`/`does` mixin over a Hash/Array delegates subscripting to the box
     if (base.t == VT::Object && base.obj() && base.obj()->hasBoxed)
         return idxW(base.obj()->boxed(), std::move(key), isHash);
@@ -4217,7 +4253,38 @@ long long writeIndexInt(const Value& k) {
     throw RakuError{outOfRangeEx(i, msg), msg};
 }
 
+static Value rtIndexAdverb1(Value& base, const Value& keyIn, bool isHash, const std::string& adverb, bool& existed);
+// A key that is a list VALUE — a map's result, what a sub returns — is a
+// slice, as the interpreter's subscript and rtIndexGet read one: each key's
+// answer in turn, where `:k`, `:v`, `:p` and `:kv` leave out a key that is not
+// there. (A slice WRITTEN as one, `%h{@k}:exists`, the compiler refuses.)
 Value rtIndexAdverb(Value& base, const Value& keyIn, bool isHash, const std::string& adverb) {
+    Interpreter::readChainKey(keyIn);
+    bool existed = false;
+    if (!(keyIn.t == VT::Range || (keyIn.t == VT::Array && keyIn.arr() && !isJunction(keyIn))))
+        return rtIndexAdverb1(base, keyIn, isHash, adverb, existed);
+    bool exists = false, kv = false, kvp = false;   // (the adverbs, as the one-key routine reads them)
+    for (size_t at = 0; at <= adverb.size();) {
+        size_t c = adverb.find(':', at);
+        if (c == std::string::npos) c = adverb.size();
+        std::string part = adverb.substr(at, c - at);
+        if (!part.empty() && part[0] == '!') part.erase(0, 1);
+        if (part == "exists") exists = true;
+        else if (part == "kv") kv = kvp = true;
+        else if (part == "k" || part == "v" || part == "p") kvp = true;
+        at = c + 1;
+    }
+    const bool drops = !exists && kvp;
+    Value out = Value::array(); out.isList = true;
+    for (const Value& k : keyIn.flatten()) {
+        Value r = rtIndexAdverb1(base, k, isHash, adverb, existed);
+        if (drops && !existed) continue;
+        if (kv && r.t == VT::Array && r.arr()) for (auto& e : *r.arr()) out.arr()->push_back(e);
+        else out.arr()->push_back(std::move(r));
+    }
+    return out;
+}
+static Value rtIndexAdverb1(Value& base, const Value& keyIn, bool isHash, const std::string& adverb, bool& existed) {
     bool wantExists = false, negExists = false, wantDelete = false;
     bool kvF = false, pF = false, kF = false, vF = false;
     {
@@ -4263,6 +4330,7 @@ Value rtIndexAdverb(Value& base, const Value& keyIn, bool isHash, const std::str
             }
         }
     }
+    existed = exists;
     Value keyV = isHash ? Value::str(key) : Value::integer(ai);
     // A Pair and a List are immutable: `:delete` on either is an error, not a
     // no-op. `base.hash()` is null for a Pair, so the erase below dereferenced
@@ -6880,6 +6948,12 @@ std::function<Value(ValueList&)> rtThreaded(uint64_t mask, std::function<Value(V
     return [mask, f](ValueList& a) -> Value { return junctionArgAt(a, mask) < 0 ? f(a) : rtAutothread(a, mask, f); };
 }
 
+// A pointy block's lone variable in compiled code (`if X -> $t`, `with`,
+// `given`): the value the interpreter's bindPointyVar binds
+Value rtPointyVarSlow(Interpreter& I, Value v, char sigil) {
+    pointyVarValue(I, sigil, v);
+    return v;
+}
 Value rtSig(Value c, const RtSigParam* ps, size_t n, const char* name, const char* retType, unsigned cflags) {
     if (c.t != VT::Code || !c.code()) return c;
     // one Param list per descriptor table: every evaluation of the closure

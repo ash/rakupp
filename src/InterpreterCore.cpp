@@ -5410,93 +5410,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             // CALLER'S container, so pushing or keying through the parameter is
             // visible outside. Only `is copy` (and a List/itemized/lazy source,
             // which has to be materialised) makes a fresh buffer.
-            if (p.sigil == '@') {
-                // a Seq bound to an `@` parameter is its cache (Rakudo's
-                // PositionalBindFailover): an unread one is cached (SeqToken)
-                if (v.t == VT::Array) v.seqTouch();
-                if (v.t == VT::Type && (v.s == "Positional" || v.s == "Array" || v.s == "List")) {
-                    /* a Positional TYPE OBJECT binds raw: `multi f($j, @x)` called
-                       with Positional[License] must answer @x.of == License, not
-                       wrap the type in a one-element array (JSON::Unmarshal) */
-                }
-                // a CArray IS Positional and binds AS ITSELF: coercing it to a
-                // plain Array threw away its type (`@v ~~ CArray:D` is how
-                // Math::DistanceFunctions picks the native fast path) and copied
-                // the buffer a C callee was expected to see.
-                // A LIVE CArray — read from a CStruct field or returned by C — is
-                // the same Positional over memory C owns, and binds as itself too:
-                // wrapped as one element, Math::SparseMatrix::Native's `clone`
-                // copied the handle's address in place of each value.
-                else if (isCArrayValue(v)) { v.itemized = false; /* bind raw, decont */ }
-                else if (v.t == VT::Array && v.itemized) {
-                    // An itemized Positional binds as the Positional it is, and as
-                    // WHICH one: `$(1,2,3)` is a List and stays a List, `$[1,2,3]`
-                    // and `@m[0]` are Arrays and stay Arrays. Coercing both to an
-                    // Array lost the first, and with it the spread — Rakudo's
-                    // `my $l = ((1,2),(3,4)); sub f(@c) { @c.flat }` is four.
-                    Value u = v;
-                    u.itemized = false;
-                    // (…and a Seq in a `$` binds as the List it caches into)
-                    if (u.isList && !p.isCopy && u.s == "Seq") u.s.clear();
-                    // An Array binds as ITSELF too, its element type and its
-                    // buffer: `g(@b[0])` pushes onto @b's own element, and
-                    // `Int @x` takes an Array[Int] held in a Scalar (Cro::RPC::JSON
-                    // passes its unmarshalled arguments so). (`is copy`: a fresh Array)
-                    v = !p.isCopy ? u : coerceArray(u);
-                }
-                // …and a LIST binds AS THE LIST IT IS. Binding never itemises, so
-                // Rakudo keeps `sub f(@c)` called with `(7,8,9)` a List — `@c.WHAT`
-                // is List, not Array — and a List's slots are BARE, so `@c.flat`
-                // spreads its Iterable elements where an Array's would not.
-                // Coercing here made every bound `@` param an Array and cost
-                // Digest::RIPEMD its constant table: `flat @c »xx» 16` over a
-                // destructured `@c` gave 5 entries instead of 80. `is copy` still
-                // copies into an Array, which is what makes THAT arm give 2.
-                else if (v.t == VT::Array && !p.isCopy && listInHand(v)) {
-                    // bind: share the buffer. A reified Seq binds as the LIST it
-                    // becomes — Rakudo's `sub f(@c)` over `(1,2,3).Seq` answers
-                    // List, not Seq; the values and the one-shot-ness are already
-                    // settled by this point, only the marker would have leaked.
-                    if (v.s == "Seq") v.s.clear();
-                }
-                // …and so does a RANGE: it is Positional, and `sub f(@x)` called
-                // with `1..3` holds the Range (`@x.^name` is Range in Rakudo)
-                // rather than a copy of its elements. (A typed `Int @x` still
-                // coerces below and judges the Array, as before.)
-                else if (v.t == VT::Range && !p.isCopy && !v.itemized &&
-                         (p.type.empty() || p.type == "Any" || p.type == "Mu")) {
-                }
-                // a definite scalar is no Positional: `sub f(@a) {}; f(1)` is a
-                // binding failure, not a one-element array — and nor is Nil, Any
-                // or a non-Positional type object (`f(Nil)` refuses in Rakudo),
-                // whether or not the parameter is `is copy`
-                else if (!laxOverflow() && notPositionalArg(v)) refuseNotPositional(p, v);
-                else {
-                    v = coerceArray(v);
-                    // a LAZY Seq stays lazy, and binds as the List it caches
-                    // into, as a reified one does above: `@x.^name` is List
-                    if (!p.isCopy && v.t == VT::Array && v.s == "Seq") v.s.clear();
-                }
-                // `Int @x` is a Positional[Int]: the ARRAY must be typed so —
-                // "You have to pass an explicitly typed array, not one that just
-                // might happen to contain elements of the correct type"
-                if (!p.type.empty() && !p.slurpy && !p.isCopy && !laxOverflow() &&
-                    v.t == VT::Array && v.arr() && !v.ext() && !isJunction(v) &&
-                    p.type != "Any" && p.type != "Mu" && isKnownTypeName(p.type) &&
-                    p.type.find('[') == std::string::npos && p.type.find(':') == std::string::npos) {
-                    const std::string et = v.ofType();
-                    bool ok = !et.empty() && et != "Mu" && et != "Any" &&
-                              (et == p.type || typeOrSubsetMatches(Value::typeObj(et), p.type));
-                    if (!ok)
-                        throwTypedV("X::TypeCheck::Binding::Parameter",
-                            {{"got", v}, {"expected", Value::typeObj("Positional[" + p.type + "]")},
-                             {"symbol", Value::str(p.name)}},
-                            "Type check failed in binding to parameter '" + paramShownName(p) + "'; expected Positional[" +
-                            p.type + "] but got " + v.typeName() + " (" + typeCheckRepr(v) + "). You have to pass an\n"
-                            "explicitly typed array, not one that just might happen to contain\n"
-                            "elements of the correct type.");
-                }
-            }
+            if (p.sigil == '@') bindAtParam(p, v, laxOverflow());
             // `sub f(&c)` takes a Callable: `f(5)` or `f(A)` (a type that is no
             // Callable) is a binding failure
             else if (p.sigil == '&' && p.type.empty() && !laxOverflow() && notCallableArg(v)) refuseNotCallable(p, v);
@@ -6465,6 +6379,100 @@ static bool ncLiveAddrOf(const Value& v, long long& addr, std::string& of) {
     auto oi = h.find("of");
     of = oi != h.end() ? oi->second.toStr() : std::string("int64");
     return true;
+}
+
+// An argument bound to an `@` parameter, as the binder binds it: a Seq is the
+// List it caches into, an itemized Positional and a List bind as themselves,
+// a Range is held, a CArray is raw, anything else is coerced (or refused, when
+// it is no Positional, unless `lax`: a call that passes too many), and `Int @x`
+// wants an Array typed so. The interpreter's binder and compiled code's
+// (rtSigilArg) both bind through it.
+void Interpreter::bindAtParam(const Param& p, Value& v, bool lax) {
+    // a Seq bound to an `@` parameter is its cache (Rakudo's
+    // PositionalBindFailover): an unread one is cached (SeqToken)
+    if (v.t == VT::Array) v.seqTouch();
+    if (v.t == VT::Type && (v.s == "Positional" || v.s == "Array" || v.s == "List")) {
+        /* a Positional TYPE OBJECT binds raw: `multi f($j, @x)` called
+           with Positional[License] must answer @x.of == License, not
+           wrap the type in a one-element array (JSON::Unmarshal) */
+    }
+    // a CArray IS Positional and binds AS ITSELF: coercing it to a
+    // plain Array threw away its type (`@v ~~ CArray:D` is how
+    // Math::DistanceFunctions picks the native fast path) and copied
+    // the buffer a C callee was expected to see.
+    // A LIVE CArray — read from a CStruct field or returned by C — is
+    // the same Positional over memory C owns, and binds as itself too:
+    // wrapped as one element, Math::SparseMatrix::Native's `clone`
+    // copied the handle's address in place of each value.
+    else if (isCArrayValue(v)) { v.itemized = false; /* bind raw, decont */ }
+    else if (v.t == VT::Array && v.itemized) {
+        // An itemized Positional binds as the Positional it is, and as
+        // WHICH one: `$(1,2,3)` is a List and stays a List, `$[1,2,3]`
+        // and `@m[0]` are Arrays and stay Arrays. Coercing both to an
+        // Array lost the first, and with it the spread — Rakudo's
+        // `my $l = ((1,2),(3,4)); sub f(@c) { @c.flat }` is four.
+        Value u = v;
+        u.itemized = false;
+        // (…and a Seq in a `$` binds as the List it caches into)
+        if (u.isList && !p.isCopy && u.s == "Seq") u.s.clear();
+        // An Array binds as ITSELF too, its element type and its
+        // buffer: `g(@b[0])` pushes onto @b's own element, and
+        // `Int @x` takes an Array[Int] held in a Scalar (Cro::RPC::JSON
+        // passes its unmarshalled arguments so). (`is copy`: a fresh Array)
+        v = !p.isCopy ? u : coerceArray(u);
+    }
+    // …and a LIST binds AS THE LIST IT IS. Binding never itemises, so
+    // Rakudo keeps `sub f(@c)` called with `(7,8,9)` a List — `@c.WHAT`
+    // is List, not Array — and a List's slots are BARE, so `@c.flat`
+    // spreads its Iterable elements where an Array's would not.
+    // Coercing here made every bound `@` param an Array and cost
+    // Digest::RIPEMD its constant table: `flat @c »xx» 16` over a
+    // destructured `@c` gave 5 entries instead of 80. `is copy` still
+    // copies into an Array, which is what makes THAT arm give 2.
+    else if (v.t == VT::Array && !p.isCopy && listInHand(v)) {
+        // bind: share the buffer. A reified Seq binds as the LIST it
+        // becomes — Rakudo's `sub f(@c)` over `(1,2,3).Seq` answers
+        // List, not Seq; the values and the one-shot-ness are already
+        // settled by this point, only the marker would have leaked.
+        if (v.s == "Seq") v.s.clear();
+    }
+    // …and so does a RANGE: it is Positional, and `sub f(@x)` called
+    // with `1..3` holds the Range (`@x.^name` is Range in Rakudo)
+    // rather than a copy of its elements. (A typed `Int @x` still
+    // coerces below and judges the Array, as before.)
+    else if (v.t == VT::Range && !p.isCopy && !v.itemized &&
+             (p.type.empty() || p.type == "Any" || p.type == "Mu")) {
+    }
+    // a definite scalar is no Positional: `sub f(@a) {}; f(1)` is a
+    // binding failure, not a one-element array — and nor is Nil, Any
+    // or a non-Positional type object (`f(Nil)` refuses in Rakudo),
+    // whether or not the parameter is `is copy`
+    else if (!lax && notPositionalArg(v)) refuseNotPositional(p, v);
+    else {
+        v = coerceArray(v);
+        // a LAZY Seq stays lazy, and binds as the List it caches
+        // into, as a reified one does above: `@x.^name` is List
+        if (!p.isCopy && v.t == VT::Array && v.s == "Seq") v.s.clear();
+    }
+    // `Int @x` is a Positional[Int]: the ARRAY must be typed so —
+    // "You have to pass an explicitly typed array, not one that just
+    // might happen to contain elements of the correct type"
+    if (!p.type.empty() && !p.slurpy && !p.isCopy && !lax &&
+        v.t == VT::Array && v.arr() && !v.ext() && !isJunction(v) &&
+        p.type != "Any" && p.type != "Mu" && isKnownTypeName(p.type) &&
+        p.type.find('[') == std::string::npos && p.type.find(':') == std::string::npos) {
+        const std::string et = v.ofType();
+        bool ok = !et.empty() && et != "Mu" && et != "Any" &&
+                  (et == p.type || typeOrSubsetMatches(Value::typeObj(et), p.type));
+        if (!ok)
+            throwTypedV("X::TypeCheck::Binding::Parameter",
+                {{"got", v}, {"expected", Value::typeObj("Positional[" + p.type + "]")},
+                 {"symbol", Value::str(p.name)}},
+                "Type check failed in binding to parameter '" + paramShownName(p) + "'; expected Positional[" +
+                p.type + "] but got " + v.typeName() + " (" + typeCheckRepr(v) + "). You have to pass an\n"
+                "explicitly typed array, not one that just might happen to contain\n"
+                "elements of the correct type.");
+    }
 }
 
 // A Seq bound to an `@` parameter is the List it caches into (Rakudo's
@@ -15978,119 +15986,13 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     ValueList ks;
                     if (keys.t != VT::Range) ks = keys.flatten(); // a Range waits for the target's size below
                     Value rv = evalValueOf(a->value.get());
-                    ValueList vs;
-                    // ONE level: each element of the RHS fills one key. A nested
-                    // list stays nested — `@c[0..2] = ([1,2],[3,4],Nil)` puts an
-                    // Array in each of the first two slots. Deep-flattening (what
-                    // this used to do) spread [1,2] across two keys instead, which
-                    // is how Terminal::ANSI's screen rows lost a dimension.
-                    if (rv.t == VT::Range) vs = rv.flatten();
-                    else if (rv.t == VT::Array && rv.arr()) vs = *rv.arr();
-                    else vs.push_back(rv);
                     Value* bp;
                     Value callHold; // `foo()[$b,] = …` — the result shares arr/hash with the container
                     if (ix->base->kind == NK::Call) { callHold = eval(ix->base.get()); bp = &callHold; }
                     else bp = lvalue(ix->base.get(), /*asInvocant=*/true);
                     if (bp) {
-                        if (bp->t == VT::Any || bp->t == VT::Nil)
-                            *bp = ix->isHash ? Value::makeHash() : Value::array();
-                        // `@a[0..*] = 1, 2, 3, 4` fills the EXISTING slots: Rakudo's
-                        // endless range stops at the array's end, so the 4th value
-                        // is dropped and the array does not grow (issue #68 — it grew
-                        // by 10,000). A finite `@a[0..9] = …` still extends it.
-                        if (keys.t == VT::Range) {
-                            long long n = bp->t == VT::Array && bp->arr() ? (long long)bp->arr()->size()
-                                        : bp->t == VT::Str && (bp->hashKind == "Buf" || bp->hashKind == "Blob") ? bp->blobElems()
-                                        : 0;
-                            ks = dimKeysAt(keys, n);
-                        }
-                        if (wholeSlice) {   // `@a[*]` / `@a[]`: the current indices
-                            ks.clear();
-                            // …but a HASH has no order to distribute across, so
-                            // Rakudo refuses `%h{*} = …` outright
-                            if (ix->isHash)
-                                throw RakuError{Value::typeObj("X::AdHoc"),
-                                    "Cannot assign to *, as the order of keys is non-deterministic"};
-                            if (bp->t == VT::Array && bp->arr())
-                                for (size_t k = 0; k < bp->arr()->size(); k++)
-                                    ks.push_back(Value::integer((long long)k));
-                        }
-                        // a WhateverCode index inside the list (`@a[*-1, 0]`)
-                        // resolves against the size, exactly as the read path does
-                        if (bp->t == VT::Array && bp->arr())
-                            for (auto& k : ks)
-                                if (k.t == VT::Code && k.code() && k.code()->ci().isWhateverCode)
-                                    k = whateverPos(k, (long long)bp->arr()->size());
-                        // a LAZY array reifies up to the highest index first, or the
-                        // generator appends its own values after the ones written
-                        // here: `my @a = 1..Inf; @a[0,1] = 98, 99` is 98 99 3 …
-                        if (!ix->isHash && bp->t == VT::Array && bp->arr() && bp->ext()) {
-                            long long hi = -1;
-                            for (auto& k : ks) if (k.isNumeric()) hi = std::max(hi, k.toInt());
-                            if (hi >= 0) materializeLazy(*bp, (size_t)hi + 1);
-                        }
-                        // a Blob/Buf slice-assign writes the BYTES in place —
-                        // `$new-state[$_ ..^ $_+8] = store64 $lane` is how
-                        // Digest::SHA3 serialises each Keccak lane
-                        if (!ix->isHash && bp->t == VT::Str &&
-                            (bp->hashKind == "Buf" || bp->hashKind == "Blob")) {
-                            int esz = bp->blobElemSize();
-                            Value outB = Value::array(); outB.isList = true;
-                            for (size_t i = 0; i < ks.size(); i++) {
-                                long long j = ks[i].toInt();
-                                if (j < 0) continue;
-                                Value v = i < vs.size() ? vs[i] : Value::integer(0);
-                                size_t need = (size_t)(j + 1) * (size_t)esz;
-                                if (bp->s.size() < need) bp->s.resize(need, '\0');
-                                unsigned long long w = v.big() ? v.big()->toU64Wrap()
-                                                             : (unsigned long long)v.toInt();
-                                for (int b = 0; b < esz; b++)
-                                    bp->s.edit([&](std::string& t) { t[(size_t)j * esz + b] = (char)((w >> (8 * b)) & 0xFF); });
-                                outB.arr()->push_back(v);
-                            }
-                            return sink ? Value::any() : outB;
-                        }
-                        // a LAZY right-hand side (`%h{@k} = $a X=> 1..*`) fills
-                        // only as many keys as there are: reify that much of it
-                        if (rv.t == VT::Array && rv.ext() && vs.size() < ks.size()) {
-                            materializeLazy(rv, ks.size());
-                            if (rv.arr()) vs = *rv.arr();
-                        }
-                        Value out = sliceStoreResult(*bp);   // (a List, or a native array's own kind)
-                        for (size_t i = 0; i < ks.size(); i++) {
-                            Value v = i < vs.size() ? nilElemDefault(vs[i], *bp) : Value::any();
-                            // a typed container checks a SLICE assignment too (sliceElemStore)
-                            Value took = sliceElemStore(*bp, ix->isHash, v, containerNameOf(ix->base.get(), ix->isHash ? '%' : '@'));
-                            if (ix->isHash && bp->t == VT::Hash && bp->hash()) {
-                                const std::string& hk = bp->hashKind;
-                                if (hk == "SetHash" || hk == "BagHash" || hk == "MixHash") {
-                                    // the quanthash rule, per key: falsy/zero removes
-                                    std::string key = ks[i].toStr();
-                                    if (hk == "SetHash" ? !v.truthy() : v.toNum() == 0.0) bp->hash()->erase(key);
-                                    else (*bp->hash())[key] = hk == "SetHash" ? Value::boolean(true)
-                                                          : hk == "BagHash" ? (v.t == VT::Int && v.enumName().empty() ? v : Value::integer(v.toInt())) : v;
-                                } else {
-                                    // through hashSubKey, so a SLICE into an
-                                    // object-keyed hash keys by identity like
-                                    // every other write does (sheet HM-04)
-                                    checkObjHashKey(*bp, ks[i]);
-                                    const std::string key = hashSubKey(ks[i], bp);
-                                    if (!objHashKeyType(*bp).empty()) {
-                                        Value stored = ks[i]; stored.itemized = false;
-                                        bp->hash()->setObjKey(key, stored);
-                                    }
-                                    storeThrough((*bp->hash())[key], v);
-                                }
-                            }
-                            else if (bp->t == VT::Array && bp->arr()) {
-                                long long j = ks[i].toInt();
-                                if (j < 0) negIndexThrow(j); // (this skipped the key and kept the rest of the assignment)
-                                if ((long long)j >= (1LL << 20)) growToIndexCheck((long long)j);   // (an index past the machine's memory)
-                                if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1, Value::hole());
-                                storeThrough((*bp->arr())[j], v);
-                            }
-                            out.arr()->push_back(std::move(took));
-                        }
+                        Value out = sliceStore(*bp, keys, std::move(ks), rv, ix->isHash, wholeSlice,
+                                               containerNameOf(ix->base.get(), ix->isHash ? '%' : '@'));
                         return sink ? Value::any() : out;
                     }
                 }
@@ -21810,6 +21712,125 @@ Value Interpreter::substMutate(Value* lv, ValueList sargs) {
     // it held (an Int stays an Int, as in Rakudo)
     if (nsub) raceW(lv) = Value::str(out);
     return mres;
+}
+
+// A slice assignment on its resolved container, `@a[KEYS] = …` / `%h{KEYS} =
+// …`: each element of `rv` (one level) fills one key. `ks` is the keys read,
+// or empty while `keys` is a Range, which is clamped to the container here.
+// The interpreter's assignment and compiled code's (rtIndexAssign) both store
+// a slice through it; the answer is what the slice assignment returns.
+Value Interpreter::sliceStore(Value& base, const Value& keys, ValueList ks, const Value& rv, bool isHash,
+                              bool wholeSlice, const std::string& containerName) {
+    Value* bp = &base;
+    ValueList vs;
+    // ONE level: each element of the RHS fills one key. A nested
+    // list stays nested — `@c[0..2] = ([1,2],[3,4],Nil)` puts an
+    // Array in each of the first two slots. Deep-flattening (what
+    // this used to do) spread [1,2] across two keys instead, which
+    // is how Terminal::ANSI's screen rows lost a dimension.
+    if (rv.t == VT::Range) vs = rv.flatten();
+    else if (rv.t == VT::Array && rv.arr()) vs = *rv.arr();
+    else vs.push_back(rv);
+    if (bp->t == VT::Any || bp->t == VT::Nil)
+        *bp = isHash ? Value::makeHash() : Value::array();
+    // `@a[0..*] = 1, 2, 3, 4` fills the EXISTING slots: Rakudo's
+    // endless range stops at the array's end, so the 4th value
+    // is dropped and the array does not grow (issue #68 — it grew
+    // by 10,000). A finite `@a[0..9] = …` still extends it.
+    if (keys.t == VT::Range) {
+        long long n = bp->t == VT::Array && bp->arr() ? (long long)bp->arr()->size()
+                    : bp->t == VT::Str && (bp->hashKind == "Buf" || bp->hashKind == "Blob") ? bp->blobElems()
+                    : 0;
+        ks = dimKeysAt(keys, n);
+    }
+    if (wholeSlice) {   // `@a[*]` / `@a[]`: the current indices
+        ks.clear();
+        // …but a HASH has no order to distribute across, so
+        // Rakudo refuses `%h{*} = …` outright
+        if (isHash)
+            throw RakuError{Value::typeObj("X::AdHoc"),
+                "Cannot assign to *, as the order of keys is non-deterministic"};
+        if (bp->t == VT::Array && bp->arr())
+            for (size_t k = 0; k < bp->arr()->size(); k++)
+                ks.push_back(Value::integer((long long)k));
+    }
+    // a WhateverCode index inside the list (`@a[*-1, 0]`)
+    // resolves against the size, exactly as the read path does
+    if (bp->t == VT::Array && bp->arr())
+        for (auto& k : ks)
+            if (k.t == VT::Code && k.code() && k.code()->ci().isWhateverCode)
+                k = whateverPos(k, (long long)bp->arr()->size());
+    // a LAZY array reifies up to the highest index first, or the
+    // generator appends its own values after the ones written
+    // here: `my @a = 1..Inf; @a[0,1] = 98, 99` is 98 99 3 …
+    if (!isHash && bp->t == VT::Array && bp->arr() && bp->ext()) {
+        long long hi = -1;
+        for (auto& k : ks) if (k.isNumeric()) hi = std::max(hi, k.toInt());
+        if (hi >= 0) materializeLazy(*bp, (size_t)hi + 1);
+    }
+    // a Blob/Buf slice-assign writes the BYTES in place —
+    // `$new-state[$_ ..^ $_+8] = store64 $lane` is how
+    // Digest::SHA3 serialises each Keccak lane
+    if (!isHash && bp->t == VT::Str &&
+        (bp->hashKind == "Buf" || bp->hashKind == "Blob")) {
+        int esz = bp->blobElemSize();
+        Value outB = Value::array(); outB.isList = true;
+        for (size_t i = 0; i < ks.size(); i++) {
+            long long j = ks[i].toInt();
+            if (j < 0) continue;
+            Value v = i < vs.size() ? vs[i] : Value::integer(0);
+            size_t need = (size_t)(j + 1) * (size_t)esz;
+            if (bp->s.size() < need) bp->s.resize(need, '\0');
+            unsigned long long w = v.big() ? v.big()->toU64Wrap()
+                                         : (unsigned long long)v.toInt();
+            for (int b = 0; b < esz; b++)
+                bp->s.edit([&](std::string& t) { t[(size_t)j * esz + b] = (char)((w >> (8 * b)) & 0xFF); });
+            outB.arr()->push_back(v);
+        }
+        return outB;
+    }
+    // a LAZY right-hand side (`%h{@k} = $a X=> 1..*`) fills
+    // only as many keys as there are: reify that much of it
+    if (rv.t == VT::Array && rv.ext() && vs.size() < ks.size()) {
+        materializeLazy(rv, ks.size());
+        if (rv.arr()) vs = *rv.arr();
+    }
+    Value out = sliceStoreResult(*bp);   // (a List, or a native array's own kind)
+    for (size_t i = 0; i < ks.size(); i++) {
+        Value v = i < vs.size() ? nilElemDefault(vs[i], *bp) : Value::any();
+        // a typed container checks a SLICE assignment too (sliceElemStore)
+        Value took = sliceElemStore(*bp, isHash, v, containerName);
+        if (isHash && bp->t == VT::Hash && bp->hash()) {
+            const std::string& hk = bp->hashKind;
+            if (hk == "SetHash" || hk == "BagHash" || hk == "MixHash") {
+                // the quanthash rule, per key: falsy/zero removes
+                std::string key = ks[i].toStr();
+                if (hk == "SetHash" ? !v.truthy() : v.toNum() == 0.0) bp->hash()->erase(key);
+                else (*bp->hash())[key] = hk == "SetHash" ? Value::boolean(true)
+                                      : hk == "BagHash" ? (v.t == VT::Int && v.enumName().empty() ? v : Value::integer(v.toInt())) : v;
+            } else {
+                // through hashSubKey, so a SLICE into an
+                // object-keyed hash keys by identity like
+                // every other write does (sheet HM-04)
+                checkObjHashKey(*bp, ks[i]);
+                const std::string key = hashSubKey(ks[i], bp);
+                if (!objHashKeyType(*bp).empty()) {
+                    Value stored = ks[i]; stored.itemized = false;
+                    bp->hash()->setObjKey(key, stored);
+                }
+                storeThrough((*bp->hash())[key], v);
+            }
+        }
+        else if (bp->t == VT::Array && bp->arr()) {
+            long long j = ks[i].toInt();
+            if (j < 0) negIndexThrow(j); // (this skipped the key and kept the rest of the assignment)
+            if ((long long)j >= (1LL << 20)) growToIndexCheck((long long)j);   // (an index past the machine's memory)
+            if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1, Value::hole());
+            storeThrough((*bp->arr())[j], v);
+        }
+        out.arr()->push_back(std::move(took));
+    }
+    return out;
 }
 
 Value Interpreter::applyBinOp(const std::string& op, const Value& l, const Value& r) {
@@ -27897,29 +27918,12 @@ Value Interpreter::evalIndex(Index* idx) {
     // requested index/slice before subscripting.
     if (base.t == VT::Array && base.ext() && !idx->isHash) {
         if (!early) early = subscriptKey(idx->index.get()); const Value& iv = *early;   // (evaluated ONCE: the arms below take it, `$s[$i++]`)
-        // an infinite lazy array has no end: `@a[*-1]` / `@a[*]` can't be indexed
-        if (std::static_pointer_cast<LazySeqState>(base.ext())->infinite &&
-            (iv.t == VT::Whatever || (iv.t == VT::Code && iv.code() && iv.code()->ci().isWhateverCode)))
-            throw RakuError{Value::typeObj("X::Cannot::Lazy"), "Cannot use a Whatever index on an infinite list"};
-        long long maxi = -1;
-        // isNumeric, not a list of the types that came to mind: a RAT index was
-        // not on that list, so `$seq[($n + 2) / 2]` — an ordinary way to write
-        // half of something, and how Math::SpecialFunctions indexes its
-        // Bernoulli-number gather — materialised nothing and answered Nil.
-        if (iv.isNumeric()) {
-            maxi = iv.toInt();
-            // One index into an arithmetic endless range is arithmetic too.
-            // (Guarded against the add itself overflowing, which would answer a
-            // negative element for an index near the top of the range.)
-            if (endlessArith && maxi >= 0 && endlessLo <= 9223372036854775807LL - maxi)
-                return Value::integer(endlessLo + maxi);
-        }
-        else if (iv.t == VT::Range || iv.t == VT::Array)
-            for (auto& e : iv.flatten()) if (e.isNumeric()) maxi = std::max(maxi, e.toInt());
-        if (maxi >= 0) materializeLazy(base, (size_t)maxi + 1);
-        // an END-relative subscript (`*-1`, `*`) needs the whole of a finite one
-        else if (iv.t == VT::Whatever || (iv.t == VT::Code && iv.code() && iv.code()->ci().isWhateverCode))
-            forceLazy(base);
+        // One index into an arithmetic endless range is arithmetic too.
+        // (Guarded against the add itself overflowing, which would answer a
+        // negative element for an index near the top of the range.)
+        if (iv.isNumeric() && endlessArith && iv.toInt() >= 0 && endlessLo <= 9223372036854775807LL - iv.toInt())
+            return Value::integer(endlessLo + iv.toInt());
+        readLazyForIndex(base, iv, false);
     }
 
     // A subscript on a Whatever (`*.[2]`, `*<a b>`, `*.[*-1]:exists`), or on a

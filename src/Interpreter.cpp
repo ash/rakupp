@@ -3870,17 +3870,16 @@ Value rtPairOf(const Value& kv, Value value, bool kVar, bool vVar) {
 }
 
 Value rtSlipOf(const Value& v);   // InterpreterCore.cpp — the interpreter's own `|`
+// `|x` in value position is the interpreter's prefix `|` (slipOf): its copy
+// here slipped a Buf as one item, a map nobody had read as nothing and `|Nil`
+// as no item. A plain Array — all there, no default or element type to fill a
+// hole with, no shape — slips what slipOf would copy, so it is marked rather
+// than copied: what it is slipped into copies the elements anyway.
 Value rtSlipShallow(const Value& v) {
-    // (out of its item container: `|$x` with an Array in $x slips its elements)
-    if (v.t == VT::Array && v.arr()) { Value r = v; r.isList = true; r.s = "Slip"; r.itemized = false; return r; }
-    // A Hash/Map slips its pairs, out of its item container too: `(|$h, 5)` and
-    // `%(|$h, k => 1)` spread the pairs of the Hash in $h, as the interpreter's
-    // list and hash composers do.
-    if (v.t == VT::Hash) { Value d = v; d.itemized = false; return rtSlipOf(d); }
-    if (v.t == VT::Range) { Value r = Value::array(v.flatten()); r.isList = true; r.s = "Slip"; return r; }
-    Value out = Value::array(); out.isList = true; out.s = "Slip";
-    if (v.t != VT::Nil) out.arr()->push_back(v);
-    return out;
+    if (v.t == VT::Array && v.arr() && !v.ext() && !v.elemDefault() && !v.shape() &&
+        (v.ofType().empty() || !std::isupper((unsigned char)v.ofType()[0])))
+        { Value r = v; r.isList = true; r.s = "Slip"; r.itemized = false; return r; }
+    return rtSlipOf(v);
 }
 void rtSinkUserMethod(Interpreter& I, const Value& v) {
     if (v.t == VT::Object && v.obj() && v.obj()->cls && v.obj()->cls->findMethod("sink"))

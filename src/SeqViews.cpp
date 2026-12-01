@@ -65,9 +65,10 @@ PullP pullOf(Interpreter& I, const Value& inv, ValueList* items) {
 }
 
 // A callback of the producer the program could watch run: a block, a routine
-// of its own. (An operator handed over as itself has nothing to watch.)
+// of its own, compiled or not. (An operator handed over as itself has nothing
+// to watch.)
 bool watchable(const Value& fn) {
-    return fn.t == VT::Code && fn.code() && !fn.code()->ci().builtin;
+    return fn.t == VT::Code && fn.code() && fn.code()->ci().programCode();
 }
 
 } // namespace
