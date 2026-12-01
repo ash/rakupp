@@ -3846,6 +3846,23 @@ void Interpreter::readLazyForIndex(const Value& base, const Value& iv, bool isHa
     else if (whateverish()) forceLazy(base);
 }
 
+// `X{*}` is `X{X.keys}`, as Rakudo's postcircumfix:<{ }>(\SELF, Whatever) is:
+// a Hash's values, and for anything else the values at its own keys — none
+// for an undefined item, a Pair's value, what a class's AT-KEY answers for
+// the keys its `keys` lists, a Failure for each of a scalar's. Both tiers'
+// `{*}` read it (evalIndex, idxW).
+Value Interpreter::whateverKeySlice(const Value& base) {
+    Value o = Value::array(); o.isList = true;
+    if (base.t == VT::Hash && base.hash()) {
+        for (auto& kv : *base.hash()) o.arr()->push_back(kv.second);
+        return o;
+    }
+    Value keys = methodCall(base, "keys", ValueList{});
+    ValueList ks = keys.flatten();
+    for (auto& k : ks) o.arr()->push_back(rtIndexGet(base, k, true));
+    return o;
+}
+
 Value Interpreter::idxW(const Value& base, Value key, bool isHash) {
     readLazyForIndex(base, key, isHash);
     // a `but`/`does` mixin over a Hash/Array delegates subscripting to the box
@@ -3861,9 +3878,9 @@ Value Interpreter::idxW(const Value& base, Value key, bool isHash) {
     if (key.t == VT::Code && key.code() && key.code()->ci().isWhateverCode)
         key = callCallable(key, ValueList{Value::integer(n)});
     if (key.t == VT::Whatever) { // @a[*] — the whole list / %h{*} — all values
+        if (isHash) return whateverKeySlice(base);
         Value o = Value::array(); o.isList = true;
-        if (isHash && base.t == VT::Hash && base.hash()) { for (auto& kv : *base.hash()) o.arr()->push_back(kv.second); }
-        else if (base.t == VT::Array && base.arr()) *o.arr() = *base.arr();
+        if (base.t == VT::Array && base.arr()) *o.arr() = *base.arr();
         else *o.arr() = base.flatten();
         return o;
     }
@@ -5406,6 +5423,21 @@ void detonateFailureKey(const Value& key) {
 static inline void detonateFailureKeyAt(const Value& key) {
     if (key.t == VT::Hash || key.t == VT::Array) detonateFailureKey(key);
 }
+// What a positional subscript reads as a one-item list (scalarAsListIndex):
+// a defined scalar, a type object, a Regex, an object with no AT-POS of its own.
+bool rtScalarAsListBase(const Value& base) {
+    return base.t == VT::Pair || base.t == VT::Int || base.t == VT::Num || base.t == VT::Rat ||
+           base.t == VT::Bool || base.t == VT::Complex || base.t == VT::Regex ||
+           (base.t == VT::Type && base.s != "Mu") || (base.t == VT::Str && base.hashKind.empty()) ||
+           (base.t == VT::Object && base.obj() && !base.obj()->hasBoxed &&
+            !(base.obj()->cls && base.obj()->cls->findMethod("AT-POS")));
+}
+// An undefined value bound read-only (rtIndexGetC): the one-item list.
+Value rtUndefBoundIndex(const Value& base, const Value& key) {
+    if (g_cbInterp && key.t != VT::Whatever && !(key.t == VT::Code && key.code() && key.code()->ci().isWhateverCode))
+        return g_cbInterp->scalarAsListIndex(base, key, "", false);
+    return rtIndexGet(base, key, false);
+}
 Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     detonateFailureKeyAt(key);
     if (base.t == VT::Type && key.t == VT::Type && !isHash) return rtParameterizeType(base, key);   // `CArray[$T]` (#261)
@@ -5443,6 +5475,8 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     }
     // a Range/list key is a slice: `@a[1..3]` / `@a[1,3]` / `%h<a b>`; a LAZY one (`@a[lazy ^9]`) ends with the array (evalIndex's lazyIdx)
     if (key.t == VT::Range || (key.t == VT::Array && key.arr())) {
+        // (a scalar's slice is its one-item list's: it fails as a whole — scalarAsListIndex)
+        if (!isHash && g_cbInterp && rtScalarAsListBase(base)) return g_cbInterp->scalarAsListIndex(base, key, "", false);
         Value out = Value::array(); out.isList = true;
         const ValueList ks = key.flatten(); const long long lazyEnd = key.b && !isHash && base.t == VT::Array && base.arr() ? (long long)base.arr()->size() : -1;
         for (auto& k : ks) { if (lazyEnd >= 0 && k.t == VT::Int && !k.big() && k.i >= lazyEnd) break; out.arr()->push_back(rtIndexGet(base, k, isHash)); }
@@ -5485,7 +5519,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
             if (it != base.hash()->end()) return it->second;
         }
         // an array-backed base: a Capture (or an argument list that kept its
-        // named parts) answers its named part, anything else dies, as the
+        // named parts) answers its named part, anything else fails, as the
         // interpreter's evalIndex (native code read Nil from `@a.item<k>`)
         if (base.t == VT::Array) {
             const std::string k = key.toStr();
@@ -5495,8 +5529,8 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
             if (base.arr() && capturish)
                 for (auto& el : *base.arr())
                     if (el.t == VT::Pair && el.s == k) return el.pairVal() ? *el.pairVal() : Value::any();
-            if (capturish) return Value::any();
-            throw RakuError{Value::typeObj("X::AdHoc"), "Type Array does not support associative indexing."};
+            if (capturish) return Value::nil();   // (Capture.AT-KEY of a missing name)
+            return refusedSubscript("X::AdHoc", "Type Array does not support associative indexing.");
         }
         // a Pair is associative on its ONE key; any other key is Nil, as the
         // interpreter's lookup answers (native code read Nil for the key too)
@@ -5589,6 +5623,11 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
             return r;
         }
     }
+    // A scalar read positionally is a one-item list, by the interpreter's rule:
+    // `5[0]` is 5, `$pair[0]` the Pair, `5[1]` and `Int.[1]` Failures (all Nil
+    // compiled). (An undefined Any is the empty container it is above.)
+    if (!isHash && g_cbInterp && rtScalarAsListBase(base))
+        return g_cbInterp->scalarAsListIndex(base, key, "", false);
     // A Blob/Buf and a NativeCall CArray index their ELEMENTS, as the
     // interpreter's subscript does. Native module bodies fell through to the
     // missing-element default here, so NativeHelpers::Array's copy-to-array —

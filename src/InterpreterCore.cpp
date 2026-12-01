@@ -9326,7 +9326,9 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     // A bare block is not a routine — except the one a worker thread starts on,
     // which must own its `$/` rather than share the lexical scope every worker
     // closes over. One-shot, consumed here (see spawnPromise).
-    bool isRoutine = !c.ci().isBlock || tcx.forceRoutineFrame; const bool noLexRoutine = tcx.forceRoutineFrame == 2;   // (a mainline `start`'s: no id, so a `return` there has nothing to leave)
+    // (a mainline `start` block's: no id, so a `return` there has nothing to
+    // leave; a routine the worker runs is its own `return`'s, wherever it was spawned)
+    bool isRoutine = !c.ci().isBlock || tcx.forceRoutineFrame; const bool noLexRoutine = tcx.forceRoutineFrame == 2 && c.ci().isBlock;
     tcx.forceRoutineFrame = 0;
     Env* const savedRoutineEnv = tcx.curRoutineEnv;
     if (isRoutine) { tcx.curRoutineFrame = tcx.frameTop; env->routineFrame = true; env->routineFrameId = noLexRoutine ? 0 : tcx.frameTop; tcx.curRoutineEnv = env.get(); } // $/ scopes here
@@ -27699,22 +27701,6 @@ Value Interpreter::evalIndex(Index* idx) {
         }
         return miss;
     }
-    // An UNDEFINED base slices like an empty array: `my $x; $x[1..3]` is three
-    // (Any)s, not one. Terminal::ANSI renders its virtual screen by slicing rows
-    // that may not exist yet (`self.chars[$row][1..$w]`) and counting on the
-    // slice's WIDTH; answering a lone (Any) collapsed the row to nothing.
-    if (base.t == VT::Any && idx->index && !idx->multiDim && !idx->isHash) {
-        Value k = subscriptKey(idx->index.get());
-        if (k.t == VT::Range || (k.t == VT::Array && k.arr())) {
-            // an undefined scalar is a one-item list, so `$x[0..*]` is ((Any)):
-            // an endless range stops at that one element, as Rakudo's does
-            ValueList ks = dimKeysAt(k, 1);
-            Value out = Value::array(); out.isList = true;
-            for (size_t j = 0; j < ks.size(); j++) out.arr()->push_back(Value::any());
-            return out;
-        }
-        return Value::any();
-    }
     // NativeCall CArray / Pointer element read (`$carray[$i]`): byte-backed
     // (CArray.new/allocate stores packed bytes) or a live native pointer.
     if (!idx->isHash && idx->index && !idx->multiDim) {
@@ -27816,6 +27802,13 @@ Value Interpreter::evalIndex(Index* idx) {
         Value p = subscriptKey(idx->index.get());
         if (p.t == VT::Type) return rtParameterizeType(base, p);
     }
+    // `X{*}` over anything but a Hash is `X{X.keys}` (whateverKeySlice), the
+    // keys and values a class of AT-KEY and `keys` gives too
+    // (…but on a `*` it curries, below: `*.{*}` is a WhateverCode)
+    if (idx->isHash && base.t != VT::Hash && idx->adverb.empty() && idx->index &&
+        idx->index->kind == NK::Whatever && !static_cast<const WhateverExpr*>(idx->index.get())->hyper &&
+        base.t != VT::Whatever && !(base.t == VT::Code && base.code() && base.code()->ci().isWhateverCode))
+        return whateverKeySlice(base);
     // An object that implements or delegates (`handles`) AT-KEY/AT-POS is
     // subscripted through it: `$obj<k>` == `$obj.AT-KEY("k")`, `$obj[i]` ==
     // `$obj.AT-POS(i)` (zef's config: `class :: { has %.hash handles <AT-KEY …> }`).
@@ -28709,9 +28702,18 @@ Value Interpreter::evalIndex(Index* idx) {
         // die: `"$a$b</div>"` in a template parses `$b</div>` as `$b<'/div'>`,
         // and the quiet empty answer turned a broken template into a page that
         // rendered with pieces silently missing. Type objects and undefined
-        // values keep Rakudo's quiet Any; an Array keeps its own message below.
+        // values keep Rakudo's quiet Any; an Array that is no Capture (below)
+        // answers the same Failure.
+        auto capturishArr = [&] {
+            if (base.hashKind == "Capture") return true;   // \(…) — even with no named parts
+            // …or an argument list that kept its NAMED parts; a plain List of
+            // Pairs is no Associative at all (`(a => "b",)<a>` fails, hash.t)
+            if (base.arr()) for (auto& el : *base.arr()) if (el.t == VT::Pair && el.namedArg) return true;
+            return false;
+        };
         if (base.t == VT::Str || base.t == VT::Int || base.t == VT::Num ||
-            base.t == VT::Rat || base.t == VT::Bool || base.t == VT::Complex) {
+            base.t == VT::Rat || base.t == VT::Bool || base.t == VT::Complex ||
+            (base.t == VT::Array && !capturishArr())) {
             // …as a FAILURE, which is what Rakudo hands back: it still detonates
             // the moment the value is used (which is what caught the broken
             // template), but `$x<k>:exists` can answer False without dying
@@ -28728,19 +28730,13 @@ Value Interpreter::evalIndex(Index* idx) {
         // Associative indexing on an array-backed value: a Capture (`\(1, :i)`) is
         // stored as an Array of positionals + Pairs, and `c<i>` finds the named part.
         // On a plain Array with no such named element it's a type error (`$aref<0>`).
-        if (base.t == VT::Array) {
+        if (base.t == VT::Array) {   // (a Capture: a plain Array failed above)
             Value iv = subscriptKey(idx->index.get());
             std::string key = iv.toStr();
-            bool capturish = base.hashKind == "Capture"; // \(…) — even with no named parts
-            // …or an argument list that kept its NAMED parts; a plain List of
-            // Pairs is no Associative at all (`(a => "b",)<a>` dies, hash.t)
-            if (base.arr() && !capturish)
-                for (auto& el : *base.arr()) if (el.t == VT::Pair && el.namedArg) { capturish = true; break; }
-            if (base.arr() && capturish)
+            if (base.arr())
                 for (auto& el : *base.arr())
                     if (el.t == VT::Pair && el.s == key) return el.pairVal() ? *el.pairVal() : Value::any();
-            if (capturish) return Value::any(); // Capture without that named part
-            throw RakuError{Value::typeObj("X::AdHoc"), "Type Array does not support associative indexing."};
+            return Value::nil(); // Capture without that named part (Capture.AT-KEY: Nil)
         }
         Value iv = subscriptKey(idx->index.get());
         auto lookup1 = [&](const std::string& key) -> Value {
@@ -29105,85 +29101,97 @@ Value Interpreter::evalIndex(Index* idx) {
                // smartmatch `$key ~~ Any` — True — and the option's name became
                // "True". An object with its own AT-POS never reaches here.
                base.t == VT::Regex || base.t == VT::Object) {
-        // A scalar is a ONE-item list: index 0 (and `*-1`) is the value itself
-        // and every other index is out of range, with `0..0` for the range
-        // (Nil-Any sheet NA-35). The answer is an ARMED FAILURE, not a throw:
+        // (scalarAsListIndex) Past its one item the answer is an ARMED FAILURE, not a throw:
         // Rakudo's is a Failure too, and the soft form is what keeps
         // S03-operators/assign.t alive where rakupp wrongly makes `@p[0]` a
         // scalar — a hard death there took 201 further assertions with it.
-        std::string sadv = idx->adverb;
-        if (!sadv.empty() && sadv[0] == '!') sadv = sadv.substr(1);
-        const bool undefInContainer = sadv.empty() && idx->base &&
-            (idx->base->kind == NK::VarExpr || idx->base->kind == NK::Index) &&
-            (base.t == VT::Any || (base.t == VT::Type && base.enumName().empty()));
-        auto one = [&](const Value& ixv) -> Value {
-            // `*-1` resolves against the one element this stands for
-            long long i = (ixv.t == VT::Code && ixv.code() && ixv.code()->ci().isWhateverCode)
-                            ? callCallable(ixv, ValueList{Value::integer(1)}).toInt()
-                            : ixv.toInt();
-            if (sadv == "exists") return Value::boolean(i == 0 || i == -1);
-            if (sadv == "delete")
-                return armedFailure("X::AdHoc",
-                    "Can not remove elements from a " + base.typeName());
-            // …but an undefined value held in a CONTAINER — `my $x = Any; $x[1]`,
-            // an element reset to its default — reads as an EMPTY container:
-            // every index is (Any). A bare type object is still the one-item
-            // list above: `(Any)[1]` is the Failure (sheet NA-35; Rakudo both)
-            if (undefInContainer) return Value::any();
-            if (i == 0 || i == -1) return base;
-            // The Failure carries the exception's OWN attributes — `.what`,
-            // `.got`, `.range` — not just a message, because that is what a
-            // caller inspects (Nil-Any sheet NA-35).
-            Value f = Value::makeHash(); f.hashKind = "Failure";
-            const std::string msg =
-                "Index out of range. Is: " + std::to_string(i) + ", should be in 0..0";
-            (*f.hash())["exception"] = makeTypedEx(
-                "X::OutOfRange",
-                {{"what", Value::str("Index")}, {"got", Value::integer(i)},
-                 {"range", Value::str("0..0")}}, msg);
-            (*f.hash())["message"] = Value::str(msg);
-            return f;
-        };
-        // `42[*]` is the whole one-element list; `42[()]` is the empty slice and
-        // `42[0, 0]` two copies — a LIST index slices here as anywhere else.
-        if (ivRaw.t == VT::Whatever) {
-            Value out = Value::array(); out.isList = true; out.arr()->push_back(base);
-            return out;
-        }
-        // A SLICE out of the one element fails as a whole — `'foo'[2..3]` and
-        // `'foo'[0, 1]` are X::OutOfRange for the first index past it — and an
-        // endless range stops at the end, as it does on any list (`'foo'[0..*]`
-        // is `(foo)`, `'foo'[1..*]` has nothing to start from)
-        if (sadv.empty() && (ivRaw.t == VT::Array || ivRaw.t == VT::Range)) {
-            const bool endless = ivRaw.t == VT::Range && !ivRaw.rNum() &&
-                                 ivRaw.rTo() >= 9000000000000000000LL;
-            ValueList ixs;
-            if (endless) {
-                long long from = ivRaw.rFrom() + (ivRaw.rExFrom() ? 1 : 0);
-                if (from != 0) ixs.push_back(Value::integer(from));
-                else ixs.push_back(Value::integer(0));
-            }
-            else ixs = ivRaw.flatten();
-            Value out = Value::array(); out.isList = true;
-            for (auto& e : ixs) {
-                if (e.t == VT::Code) { out.arr()->push_back(one(e)); continue; }
-                long long i = e.toInt();
-                // (the whole slice is then that Failure — soft, like the
-                // single index above, for the reason given there)
-                if (undefInContainer) { out.arr()->push_back(Value::any()); continue; }
-                if (i != 0) return one(e);
-                out.arr()->push_back(base);
-            }
-            return out;
-        }
-        if (ivRaw.t == VT::Array || ivRaw.t == VT::Range) {
-            Value out = Value::array(); out.isList = true;
-            for (auto& e : ivRaw.flatten()) out.arr()->push_back(one(e));
-            return out;
-        }
-        return one(ivRaw);
+        // (a variable is a container unless it is bound read-only: a
+        // parameter, a pointy block's variable, `for Any`'s topic)
+        bool inContainer = idx->base && (idx->base->kind == NK::VarExpr || idx->base->kind == NK::Index);
+        if (inContainer && idx->base->kind == NK::VarExpr && tctx().cur)
+            if (const Value* slot = tctx().cur->find(static_cast<VarExpr*>(idx->base.get())->name); slot && (slot->readonly || slot->immutableBind))
+                inContainer = false;
+        return scalarAsListIndex(base, ivRaw, idx->adverb, inContainer);
     }
     return Value::any();
+}
+
+// A scalar read positionally is a ONE-item list: index 0 (and `*-1`) is the
+// value itself and every other index is out of range, with `0..0` for the
+// range (Nil-Any sheet NA-35); `[*]` is the one-element list. An undefined
+// value held in a container (`inContainer`: the subscript's base is a variable
+// or an element) reads as an empty container instead. The interpreter's
+// evalIndex and compiled code's rtIndexGet / rtIndexGetC both read it.
+Value Interpreter::scalarAsListIndex(const Value& base, const Value& ivRaw, std::string sadv, bool inContainer) {
+    if (!sadv.empty() && sadv[0] == '!') sadv = sadv.substr(1);
+    const bool undefInContainer = inContainer && sadv.empty() &&
+        (base.t == VT::Any || (base.t == VT::Type && base.enumName().empty()));
+    auto one = [&](const Value& ixv) -> Value {
+        // `*-1` resolves against the one element this stands for
+        long long i = (ixv.t == VT::Code && ixv.code() && ixv.code()->ci().isWhateverCode)
+                        ? callCallable(ixv, ValueList{Value::integer(1)}).toInt()
+                        : ixv.toInt();
+        if (sadv == "exists") return Value::boolean(i == 0 || i == -1);
+        if (sadv == "delete")
+            return armedFailure("X::AdHoc",
+                "Can not remove elements from a " + base.typeName());
+        // …but an undefined value held in a CONTAINER — `my $x = Any; $x[1]`,
+        // an element reset to its default — reads as an EMPTY container:
+        // every index is (Any). A bare type object is still the one-item
+        // list above: `(Any)[1]` is the Failure (sheet NA-35; Rakudo both)
+        if (undefInContainer) return Value::any();
+        if (i == 0 || i == -1) return base;
+        // The Failure carries the exception's OWN attributes — `.what`,
+        // `.got`, `.range` — not just a message, because that is what a
+        // caller inspects (Nil-Any sheet NA-35).
+        Value f = Value::makeHash(); f.hashKind = "Failure";
+        const std::string msg =
+            "Index out of range. Is: " + std::to_string(i) + ", should be in 0..0";
+        (*f.hash())["exception"] = makeTypedEx(
+            "X::OutOfRange",
+            {{"what", Value::str("Index")}, {"got", Value::integer(i)},
+             {"range", Value::str("0..0")}}, msg);
+        (*f.hash())["message"] = Value::str(msg);
+        return f;
+    };
+    // `42[*]` is the whole one-element list; `42[()]` is the empty slice and
+    // `42[0, 0]` two copies — a LIST index slices here as anywhere else.
+    if (ivRaw.t == VT::Whatever) {
+        Value out = Value::array(); out.isList = true; out.arr()->push_back(base);
+        return out;
+    }
+    // A SLICE out of the one element fails as a whole — `'foo'[2..3]` and
+    // `'foo'[0, 1]` are X::OutOfRange for the first index past it — and an
+    // endless range stops at the end, as it does on any list (`'foo'[0..*]`
+    // is `(foo)`, `'foo'[1..*]` has nothing to start from)
+    if (sadv.empty() && (ivRaw.t == VT::Array || ivRaw.t == VT::Range)) {
+        const bool endless = ivRaw.t == VT::Range && !ivRaw.rNum() &&
+                             ivRaw.rTo() >= 9000000000000000000LL;
+        ValueList ixs;
+        if (endless) {
+            long long from = ivRaw.rFrom() + (ivRaw.rExFrom() ? 1 : 0);
+            if (from != 0) ixs.push_back(Value::integer(from));
+            else ixs.push_back(Value::integer(0));
+        }
+        else ixs = ivRaw.flatten();
+        Value out = Value::array(); out.isList = true;
+        for (auto& e : ixs) {
+            if (e.t == VT::Code) { out.arr()->push_back(one(e)); continue; }
+            long long i = e.toInt();
+            // (the whole slice is then that Failure — soft, like the
+            // single index above, for the reason given there)
+            if (undefInContainer) { out.arr()->push_back(Value::any()); continue; }
+            if (i != 0) return one(e);
+            out.arr()->push_back(base);
+        }
+        return out;
+    }
+    if (ivRaw.t == VT::Array || ivRaw.t == VT::Range) {
+        Value out = Value::array(); out.isList = true;
+        for (auto& e : ivRaw.flatten()) out.arr()->push_back(one(e));
+        return out;
+    }
+    return one(ivRaw);
 }
 
 // The published payload behind NumLit::ratCache. Immutable once built: a Rat

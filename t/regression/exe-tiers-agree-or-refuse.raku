@@ -268,5 +268,32 @@ agree('a-sub-named-like-its-class', q:to/END/, 'refused', :refused('a routine na
     say (try Foo(1)) // "refused";
     END
 
+# A scalar read positionally is a one-item list; an undefined one in a
+# container is an empty container, bound (a parameter) the one-item list.
+agree('scalar-is-a-one-item-list', q:to/END/, '5|ab|:a(1)|Int|Failure|Any|(Any,)|Failure|(3 4)|()|(1,)|Failure');
+    say 5[0]; say "ab"[0]; my $p = a => 1; say $p[0].raku; say Int.[0].raku; say 5[1].^name;
+    my Int $x; say $x[1].raku; say $x[0,].raku;
+    sub f($v) { $v[1].^name }; say f(Any);
+    my $l = (1, 2, 3).map(* + 1); say $l[1..*];
+    my $u; say $u{*}.raku; say (a => 1){*}.raku; my @a = 1; say @a{0}.^name;
+    END
+
+agree('start-runs-a-sub', q:to/END/, '7|5');
+    sub g { return 7 }; say await Promise.start(&g);
+    say await Promise.start(sub { return 5 });
+    END
+
+agree('cstruct-size', q:to/END/, '16|CStruct|9');
+    use NativeCall;
+    class S is repr('CStruct') { has int64 $.n is rw; has int32 $.c }
+    say nativesizeof(S); say S.REPR; my $s = S.new(n => 3, c => 2); $s.n = 7; say $s.n + $s.c;
+    END
+
+agree('cstruct-method', q:to/END/, '8', :refused('a method of a native-memory'));
+    use NativeCall;
+    class S is repr('CStruct') { has int32 $.a; method sum { $!a * 2 } }
+    say S.new(a => 4).sum;
+    END
+
 say $fails ?? "FAIL ($fails)" !! 'PASS';
 exit $fails ?? 1 !! 0;

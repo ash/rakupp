@@ -2854,6 +2854,8 @@ public:
     void registerNamedRegex(const std::string& name, const std::string& pattern, const std::string& kind) {
         namedRegex_[name] = pattern; namedRegexKind_[name] = kind; // (used by codegen)
     }
+    Value scalarAsListIndex(const Value& base, const Value& key, std::string adverb, bool inContainer); // `5[0]`, both tiers
+    Value whateverKeySlice(const Value& base);             // `X{*}`: X{X.keys}, both tiers
     Value idxW(const Value& base, Value key, bool isHash); // index with a Whatever/WhateverCode key (@a[*-1], @a[*])
     // What a subscript reads of a lazy list before it indexes: the base as far
     // as the key reaches (all of a finite one for `*-1`, `*`), and a key that is
@@ -6765,6 +6767,23 @@ inline void rtIndexStore(Interpreter& I, Value& base, const Value& key, Value v)
 // long way; anything else as rtIndexGet. (Codegen asks for these two only
 // for an array declared native: an ordinary one pays nothing for them.)
 Value rtIndexGet(const Value& base, const Value& key, bool isHash);
+bool  rtScalarAsListBase(const Value& base);   // (InterpreterBinding.cpp)
+Value rtUndefBoundIndex(const Value& base, const Value& key);   // (InterpreterBinding.cpp)
+// …of a subscript whose base is a variable or an element: an undefined type
+// object there is an empty container, every index (Any), as the interpreter's
+// scalarAsListIndex has it for such a base (`my Int $x; $x[0]`)
+inline Value rtIndexGetC(const Value& base, const Value& key, bool isHash) {
+    if (!isHash && base.t == VT::Type && base.enumName().empty()) return rtIndexGet(Value::any(), key, false);
+    return rtIndexGet(base, key, isHash);
+}
+// …and of one whose base is a read-only variable, a value BOUND (a parameter,
+// a pointy block's variable): an undefined one is the one-item list a bare
+// type object is, `sub f($x) { $x[1] }; f(Any)` a Failure
+inline Value rtIndexGetB(const Value& base, const Value& key, bool isHash) {
+    if (!isHash && (base.t == VT::Any || (base.t == VT::Type && base.enumName().empty())))
+        return rtUndefBoundIndex(base, key);
+    return rtIndexGet(base, key, isHash);
+}
 // `my @a = …` compiled: an untyped Array of plain Nums packs itself (selfPack).
 // One of plain Ints does not, here: compiled code has no lane for an Int word.
 inline Value rtSelfPack(Value v) { selfPack(v, false); return v; }

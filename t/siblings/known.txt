@@ -99,7 +99,6 @@ found-on-the-way/x-comma-eq
 found-on-the-way/x-decode-cp1252
 found-on-the-way/x-encode-empty
 found-on-the-way/x-hash2
-found-on-the-way/x-promise-sub
 found-on-the-way/x-rakuast-stash
 found-on-the-way/x-range-div0
 found-on-the-way/x-ro-incr
@@ -329,19 +328,15 @@ start-return/ml-grep
 start-return/ml-lazy
 start-return/ml-map
 start-return/ml-reduce
-start-return/named-sub-start
 start-return/st-hyper
 start-return/st-last
 start-return/st-map-race
 start-return/st-next
 start-return/st-redo
-start-return/st-sub-ok
 start-return/st-succeed
 start-return/start-last
 start-return/start-next
 start-return/sub-next
-start-return/sub-start
-start-return/sub-var-start
 start-return/try-return-mainline
 start-return/try-return-stmt
 subset-imported/anonymous-subset
@@ -387,7 +382,6 @@ trait-arguments/run-main-delegating-to-default
 trait-arguments/run-main-override-proper-signature
 trait-arguments/trait-arg-then-default-where-other-traits
 undef-in-list/at-sign-coercer-forms
-undef-in-list/decont-and-index
 undef-in-list/dollar-var-holding-type-objects
 undef-in-list/failure-list
 undef-in-list/hash-miss-ctx
@@ -402,7 +396,6 @@ undef-in-list/list-of-type-object
 undef-in-list/methods-on-undefined-2
 undef-in-list/methods-on-undefined-3
 undef-in-list/mu-list
-undef-in-list/whatever-slice-undefined
 shortcut-guards/big-int-index-list
 shortcut-guards/big-int-index-literal
 shortcut-guards/big-int-index-negative
@@ -557,3 +550,7 @@ plain-value-queries/augment-str
 kernel-sqrt-abs/augment-num
 multi-dispatch-cache-shapes/added-candidate
 multi-dispatch-cache-shapes/allomorph-ambiguous
+scalar-as-list/array-key-delete
+scalar-as-list/topic-for-undefined
+scalar-as-list/topic-given-undefined
+scalar-as-list/curried-undefined

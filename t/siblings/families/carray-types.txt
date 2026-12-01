@@ -61,3 +61,21 @@ my $K = Int; my $V = Int; my %h := Hash[$V, $K].new; try { %h{"str"} = "x" }; sa
 my $T = Int:D; my @a := Array[$T].new(1, 2); try { @a.push(Int) }; say $!.^name;
 === pointer-of
 use NativeCall; say Pointer[int32].of.^name; my $T = int32; say Pointer[$T].of.^name; say CArray[$T].of.^name;
+=== cs-repr-kept
+use NativeCall; class S is repr('CStruct') { has int64 $.n; has int32 $.c }; say nativesizeof(S); say S.REPR;
+=== cs-field-rw
+use NativeCall; class S is repr('CStruct') { has int64 $.n is rw; has int32 $.c }; my $s = S.new(n => 3, c => 2); $s.n = 7; say $s.n + $s.c;
+=== cs-num-and-int8
+use NativeCall; class S is repr('CStruct') { has num64 $.x; has int8 $.b }; my $s = S.new(x => 1.5e0, b => 3); say $s.x, " ", $s.b; say nativesizeof(S);
+=== cs-union-size
+use NativeCall; class U is repr('CUnion') { has int64 $.a; has int32 $.b }; say nativesizeof(U);
+=== cs-method-reads-field
+use NativeCall; class S is repr('CStruct') { has int32 $.a; method sum { $!a * 2 } }; say S.new(a => 4).sum;
+=== cs-tweak-writes-field
+use NativeCall; class S is repr('CStruct') { has int32 $.a; submethod TWEAK { $!a = 9 } }; say S.new.a;
+=== cs-instance-size
+use NativeCall; class S is repr('CStruct') { has int32 $.a; has int64 $.b }; say nativesizeof(S.new);
+=== cs-list-of-structs
+use NativeCall; class S is repr('CStruct') { has int32 $.a }; my @l = S.new(a => 1), S.new(a => 2); say @l.map(*.a).sum;
+=== cpointer-repr
+use NativeCall; class P is repr('CPointer') { }; say P.REPR;

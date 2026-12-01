@@ -4,14 +4,9 @@
 # to agree must come off this list (--tier=exe-O --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe-O --accept FAMILY).
 attribute-store-sources/range
-carray-types/ca-cstruct-field
-carray-types/cs-int64
-carray-types/cs-long-only
-carray-types/cs-sizet
 exe-nested/computed-method-names
 exe-nested/lazy-index-forms
 exe-nested/sequence-index-minimal
-found-on-the-way/x-promise-sub
 lowercase-types/init-check-lower
 ltm-nested/multi-token-candidates-documented-gap
 map-runs-as-it-is-read/for-grep
@@ -23,21 +18,12 @@ readonly-errors/ro-pair-key
 require-imports/import-list-missing-symbol
 require-imports/require-import-list-then-own-sub-same-name
 require-imports/use-then-own-sub-same-name
-start-return/named-sub-start
-start-return/st-sub-ok
-start-return/sub-start
-start-return/sub-var-start
 subset-imported/plain-param-type
 subset-imported/return-type
 systemic-objects/version-methods
-undef-in-list/decont-and-index
-undef-in-list/whatever-slice-undefined
-undef-in-list/zen-slice-typed
 user-class-first/type-method-private-and-submethod
 curried-subscript/adverb-p
 curried-subscript/key-on-pair
-curried-subscript/on-item
-curried-subscript/on-str
 curried-subscript/use-hyper
 return-parent-type/constant-alias
 return-parent-type/ret-any-d

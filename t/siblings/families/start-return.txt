@@ -151,3 +151,21 @@ try { take 5 }; say $!.^name.subst(/'+{' .* $/, '');
 try { emit 5 }; say $!.^name.subst(/'+{' .* $/, '');
 === sub-next
 sub f { next }; try f(); say $!.^name.subst(/'+{' .* $/, '');
+=== named-sub-start-result
+sub g { return 7 }; say Promise.start(&g).result;
+=== named-sub-start-two
+sub g { return 7 }; say await (Promise.start(&g), Promise.start(&g));
+=== named-sub-thread
+my $r = "ok"; sub g { CATCH { default { $r = .^name } }; return 5 }; Thread.start(&g).finish; say $r;
+=== named-sub-cue
+my $r = "ok"; my $p = Promise.new; sub g { CATCH { default { $r = .^name } }; $p.keep(1); return 5 }; $*SCHEDULER.cue(&g); await $p; sleep 0.1; say $r;
+=== multi-sub-start
+multi g() { return 4 }; say await Promise.start(&g);
+=== sub-default-start
+say await Promise.start(sub ($x = 3) { return $x });
+=== wrapped-sub-start
+sub g { return 7 }; &g.wrap(-> { callsame() + 1 }); say await Promise.start(&g);
+=== sub-return-in-loop-start
+say await Promise.start(sub { for 1..5 { return $_ if $_ == 3 }; 0 });
+=== pointy-in-sub-start
+sub outer { await Promise.start(-> { 5 }) }; say outer();

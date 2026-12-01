@@ -2770,7 +2770,10 @@ struct Codegen {
                 // (an array declared native: its word while it is packed)
                 if (fn == "rtIndexGet" && !ix->isHash && nativeArrayBase(ix->base.get()))
                     return "rtIndexGetP(" + ex(ix->base.get()) + ", " + ex(ix->index.get()) + ")";
-                return fn + "(" + ex(ix->base.get()) + ", " + ex(ix->index.get()) + ", "
+                if (fn == "rtIndexGet" && (ix->base->kind == NK::VarExpr || ix->base->kind == NK::Index ||   // (scalarAsListIndex's inContainer;
+                                           ix->base->kind == NK::Whatever))                          // `*.[1]` reads as `{ $_[1] }`)
+                    fn = ix->base->kind == NK::VarExpr && readonlyVars_.count(static_cast<VarExpr*>(ix->base.get())->name) ? "rtIndexGetB" : "rtIndexGetC";
+                return fn + "(" + exVal(ix->base.get()) + ", " + ex(ix->index.get()) + ", "
                      + (ix->isHash ? "true" : "false") + ")";
             }
             case NK::NameTerm: {
@@ -9680,6 +9683,7 @@ struct Codegen {
         if (std::string why = classRefusal(cd, classNames); !why.empty()) unsupported(why);
         std::string ci = gensym("ci");
         line(1, "{ auto " + ci + " = std::make_shared<ClassInfo>(); " + ci + "->name = " + cesc(cd->name) + ";");
+        if (!cd->repr.empty()) line(1, "  " + ci + "->repr = " + cesc(cd->repr) + ";");   // `is repr('CStruct')`, as the interpreter's
         if (!cd->pod.empty())    // `#| …` on the class: `C.WHY`
             line(1, "  " + ci + "->pod = " + cesc(cd->pod) + "; " + ci + "->podTrail = " + cesc(cd->podTrail) + ";");
         if (!cd->parent.empty())

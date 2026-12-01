@@ -3285,15 +3285,18 @@ Value rtRangeVal(const Value& from, const Value& toIn, bool exFrom, bool exTo) {
 Value rtSliceFrom(const Value& base, long long from, bool exFrom) {
     Value out = Value::array(); out.isList = true;
     if (from < 0) return out;
-    if (base.t == VT::Array && base.arr()) {
+    if (base.t == VT::Array && base.arr() && !base.ext()) {   // (a lazy one is read as far as it goes, below)
         long long n = (long long)base.arr()->size();
         for (long long i = from + (exFrom ? 1 : 0); i < n; i++) out.arr()->push_back((*base.arr())[i]);
         // (a native array's slice is a native array of its type, as rtIndexGet's)
         if (!base.isList && isNativeScalarName(base.ofType())) { out.isList = false; out.ofTypeM() = base.ofType(); }
     }
-    else if (base.t == VT::Str) { // "abc"[1..*] is rare but harmless to support: chars
-        std::string ss = base.s.copyText();
-        if (from + (exFrom ? 1 : 0) < (long long)ss.size()) return Value::str(ss.substr(from + (exFrom ? 1 : 0)));
+    // anything else — a Range, a Seq, a scalar (`'foo'[1..*]` is out of range,
+    // not "oo") — is the interpreter's subscript with the endless range
+    else if (g_cbInterp) {
+        Value key = Value::range(from, std::numeric_limits<long long>::max(), exFrom, false);
+        if (rtScalarAsListBase(base)) return g_cbInterp->scalarAsListIndex(base, key, "", false);
+        return g_cbInterp->subscriptOn(base, &key, false, "");
     }
     return out;
 }

@@ -20,8 +20,9 @@ Phase 5 is started: the sibling probes run compiled (`--tier=exe`,
 `--tier=exe-O`) with a baseline each, what `--exe` cannot honour it
 refuses, and compiled code calls the interpreter's array composer, array
 store and contextualizers, and the operators and smartmatch, a pointy
-block's variable and a map's readers agree or are refused (38 probes
-differ under `--exe` and under `-O`, from 497); the rest
+block's variable and a map's readers, `start` and `return`, a scalar read
+as a list and a CStruct agree or are refused (24 probes differ under
+`--exe` and under `-O`, from 497); the rest
 of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -1821,6 +1822,74 @@ Rakudo does. The six still differing
 that are not listed (`kernel-grid-read` ×3, `kernel-inline-str-methods` ×2,
 `multi-dispatch-cache-shapes/callsame-shapes`) came with their families'
 commits and differ at the commit before this one as well.
+
+### Phase 5, `start` and `return`, a scalar as a list, CStruct — built 2026-12-01
+
+The fifth part: three groups of the list. The undefined item turned out to
+be one spelling of a wider class, the positional read of a scalar, which
+compiled code had no rule for at all (`5[0]` was Nil).
+
+- **A routine a worker runs owns its `return`** (`Promise.start(&g)`, `sub
+  { return 5 }`). A worker's first frame is marked as outside every routine
+  when it was spawned in the mainline, so that `start { return }` has nothing
+  to leave; the mark was applied to a sub too, and its own `return` died.
+  `callCallableRaw` applies it to a bare block only. The interpreter was the
+  one wrong here.
+- **A scalar is a one-item list.** The interpreter's rule (the value at 0 and
+  `*-1`, a Failure past it, `[*]` the one-element list, a slice failing as a
+  whole) was the tail of `evalIndex`; it is `scalarAsListIndex` now, and
+  compiled code's `rtIndexGet` reads by it for a defined scalar, a type
+  object, a Regex and an object with no AT-POS (`rtScalarAsListBase`).
+  An undefined value is an empty container when a variable or an element
+  holds it (`my Int $x; $x[1]` is Any) and the one-item list when it is
+  bound: a bare type object, a parameter, a pointy block's variable
+  (`sub f($x) { $x[1] }; f(Any)` is a Failure, as in Rakudo). The
+  interpreter decides by the base's node and the variable's read-only mark,
+  compiled code by Codegen's `readonlyVars_` (`rtIndexGetC`, `rtIndexGetB`).
+  A curried subscript reads its argument as `{ $_[1] }` does, which is a
+  container in both tiers (below). An arm of `evalIndex` that answered Any
+  to every subscript of an untyped undefined item, whatever its adverb
+  (`$x[0]:exists` was Any), is gone; the general path answers each.
+- **`X[N..*]` compiled** was a plain Array's alone (`rtSliceFrom`): a Range,
+  a Seq and an element gave `()`, a Str its substring. Anything else is now
+  the interpreter's subscript. A regex literal subscripted (`(/a/)[0]`) is
+  the Regex (`exVal`), not a match against `$_`.
+- **`X{*}` is `X{X.keys}`** for anything but a Hash (`whateverKeySlice`,
+  both tiers): `()` for an undefined item, a Pair's value, what a class's
+  AT-KEY gives for its keys. An associative read of a plain Array is a
+  Failure, as of a scalar (it died at once), and a Capture's missing name is
+  Nil.
+- **A CStruct class keeps its `repr` compiled** (`nativesizeof` was 8 for
+  every struct). Its fields live in native memory, which a compiled
+  method's `$!a` does not read, so a native-memory class with methods is
+  refused; one of fields alone compiles.
+
+Cost, compiled (user seconds, plain `--exe` and `-O`, before → after,
+interleaved best of five): three million reads of `@a[$i]`, `@g[$i][$j]`
+and `%h<a>[$i]` 0.35 → 0.36 and 0.26 → 0.27; three million calls reading a
+parameter's element 0.14 → 0.15 and 0.05 → 0.05. The scalar test sits
+where an Array read with an Int key never passes (first placed in front of
+every read, it cost 6–12%). The interpreter's times are unchanged.
+
+Still differing, found here, and each a class of its own:
+
+- **A block's `$_` is raw-bound to its argument** in Rakudo: `{ $_[1]
+  }(Any)` is a Failure, `{ $_ = 5 }(1)` dies, and `$f($u)` writes through
+  to `$u`. Here it is a plain variable, and the topic of `for Any` and
+  `given Any` too, in both tiers (`scalar-as-list`, 4 probes in known.txt).
+  `*.[1]` stays that block's equal: `curried-subscript-is-the-subscript`
+  holds the two together.
+- **A lazy key on a scalar**, `my @k := 0..*; 5[@k]`, is `()` interpreted
+  (Rakudo `(5,)`; from 1, X::OutOfRange): the key is read only as far as it
+  is materialized. `('foo',).map(*.[1..*])` is that `()` interpreted and
+  the Failure compiled.
+- **`@a<x>:delete`** is Any, both tiers; Rakudo's is a Failure.
+
+After: 24 probes differ under `--exe` and 24 under `-O` (38 before), none
+newly; 14 came off each tier's list. Interpreted, seven probes now agree
+with Rakudo and came off known.txt (a routine run by `start`, `X{*}` on an
+undefined item, the decontainerized index); the four new ones are the block
+`$_` above and `@a<x>:delete`. New family: `scalar-as-list`, 36 probes.
 
 ## Phase 6 — the backlog
 

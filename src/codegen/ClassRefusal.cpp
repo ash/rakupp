@@ -42,6 +42,13 @@ std::string classRefusal(const ClassDecl* cd, const std::set<std::string>& progr
     for (auto& st : cd->body)
         if (st && (st->kind == NK::ClassDecl || st->kind == NK::EnumDecl || st->kind == NK::SubsetDecl))
             return "a type declared inside a class body";
+    // A native-memory class (`is repr('CStruct')`) keeps its fields in that
+    // memory, and the interpreter reads and writes `$!a` there; a compiled
+    // method's `$!a` reads the object's own map, which a field written
+    // natively never reaches (TWEAK's `$!a = 9` read back 0). Its accessors
+    // are the interpreter's, so a class of fields alone compiles.
+    if ((cd->repr == "CStruct" || cd->repr == "CPPStruct" || cd->repr == "CUnion") && !cd->methods.empty())
+        return "a method of a native-memory (`is repr('" + cd->repr + "')`) class";
     // (a native `is rw` method hands back a copy of the container it returns)
     for (auto& md : cd->methods)
         if (md->retRw) return "an `is rw` method, whose result is a container";

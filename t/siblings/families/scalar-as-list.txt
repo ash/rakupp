@@ -1,0 +1,74 @@
+# The class: a scalar read positionally is a one-item list — the value at 0 (and *-1), a Failure past it — and an
+# undefined value is that list when it is bound (a parameter, a bare type object) but an empty container when a
+# variable or an element holds it. `X{*}` is `X{X.keys}` for anything but a Hash. Every tier reads one rule.
+# Found compiling the undefined-item probes (GENERALISE-PLAN phase 5): `5[0]` was Nil under --exe.
+=== int-at-0
+say 5[0]; say 5[*-1]; say 5[0, 0].raku;
+=== int-past-end
+my $x = 5; say $x[1].^name;
+=== str-at-0
+say "ab"[0]; my $x = "ab"; say $x[0..0].raku;
+=== num-and-rat
+say 1.5[0]; say 2e0[0]; say True[0];
+=== pair-at-0
+my $p = a => 1; say $p[0].raku;
+=== object-at-0
+class P { has $.v }; say P.new(v => 1)[0].v; say P.new(v => 1)[1].^name;
+=== regex-at-0
+say (/a/)[0] ~~ Regex;
+=== type-object-bare
+say Int.[0].raku; say Int.[1].^name; say Any.[0].raku;
+=== typed-var-undefined
+my Int $x; say $x[0].raku; say $x[1].raku; say $x[0,].raku; say $x[*].raku; say $x[].raku;
+=== str-var-undefined-slice
+my Str $x; say $x[0..0].raku;
+=== var-holding-type
+my $x = Int; say $x[0].raku; say $x[0][0].raku;
+=== element-holding-type
+my @a = Int, 2; say @a[0][0].raku; my %h = a => Int; say %h<a>[0].raku;
+=== untyped-undefined
+my $x; say $x[*].raku; say $x[1..3].raku; say $x[0..*].raku; say $x[*-1].raku;
+=== untyped-undefined-adverbs
+my $x; say $x[0]:exists; say $x[0]:p; say $x[*]:v; say $x[0]:kv;
+=== param-undefined
+sub f($x) { $x[1].^name }; say f(Any); sub g(Int $x) { $x[1].^name }; say g(Int);
+=== param-undefined-at-0
+sub f($x) { $x[0].raku }; say f(Any); sub g($x) { $x[*].raku }; say g(Any);
+=== param-copy-undefined
+sub f($x is copy) { $x[1].^name }; say f(Any);
+=== pointy-undefined
+say -> $x { $x[1].^name }(Any);
+=== curried-undefined
+say (*.[1])(Any).^name; say (*.[0])(Any).raku;
+=== topic-for-undefined
+for Any { say .[1].^name };
+=== topic-given-undefined
+given Any { say .[1].^name };
+=== topic-for-container
+my $x; for $x { say .[1].^name };
+=== from-index-to-end
+say (1..5)[2..*]; my $r = 1..5; say $r[2..*]; my @a = 1..4; say @a[1^..*];
+=== from-index-on-seq
+my $l = (1, 2, 3).map(* + 1); say $l[1..*];
+=== from-index-on-scalar
+say 'foo'[0..*].raku; my %h = a => 1; say %h<a>[0..*];
+=== whatever-key-undefined
+my $x; say $x{*}.raku; my Int $y; say $y{*}.raku; my Hash $h; say $h{*}.raku;
+=== whatever-key-pair
+say (a => 1){*}.raku;
+=== whatever-key-at-key
+class C { method AT-KEY($k) { 1 }; method keys { <a b> } }; say C.new{*}.raku;
+=== whatever-key-scalar
+say 5{*}.elems; say 5{*}[0].^name;
+=== whatever-key-array
+my @a = 1, 2; say @a{*}.elems; say @a{*}[0].^name;
+=== whatever-key-hash-kinds
+say set(<a b>){*}.raku; say Map.new((a => 1)){*}.raku; my %h = a => 1; my $r = %h; say $r{*}.raku;
+=== whatever-key-curried
+say (*.{*})({ a => 1 }).List.raku;
+=== array-key-is-a-failure
+my @a = 1, 2; say (@a{0}).^name; say @a<x>:exists; my $l = (1, 2); say $l<a>.^name;
+=== array-key-delete
+my @a; say (@a<x>:delete).^name;
+=== capture-missing-key
+say \(1)<i>.raku; say \(1, :i(2))<i>;
