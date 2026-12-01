@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4, cf86aa05.*
 
 ---
 
@@ -228,6 +228,18 @@ here.*
   t/regression/bool-of-type-object-inside-role-method.raku.
 
 ### Behaves like Rakudo
+
+- **Adverbed subscripts, a call's arguments, return types and lazy keys
+  agree with Rakudo** (cf86aa05): compiled, `@a[1]:p` was `"1" => 11` and
+  `(1..3)[1]:p` was `[]`; `-> $x, $y { }(1)` ran; `».&(*.[0])` died and
+  `».&f` did not descend. Interpreted, `({ $_ })(a => 1)` and
+  `(*.<a>)(a => 1)` took the Pair as their argument where Rakudo refuses a
+  named argument. A return type now refuses an undefined value of another
+  type (`--> Int` returning Any), a Junction (all but `--> Mu`/`Junction`),
+  a Seq for `--> Positional` and an untyped `[1]` for `--> Positional[Int]`,
+  whose parameter `.returns` now names. `@a[0, 1 ... *]` reads to the end of
+  the array compiled, and `@b[lazy ^9] = …` fills the slots it has without
+  growing it. An `:exists` loop is 14–19% faster compiled.
 
 - **A routine run by `start`, a scalar read as a list and a CStruct agree
   with Rakudo** (c82fe1b4): `await Promise.start(sub { return 5 })` died
