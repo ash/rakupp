@@ -3241,7 +3241,8 @@ struct Codegen {
                     // defined-or — including a Failure, which rtIsDefined knows about
                     return "([&]()->Value{ Value _a=(" + L + "); return !rtIsDefined(_a)?(" + R + "):_a; }())";
                 }
-                std::string L = ex(b->lhs.get()), R = ex(b->rhs.get());
+                // (an operand is a value: `<a b> X~~ /a/` crosses the Regex)
+                std::string L = exVal(b->lhs.get()), R = exVal(b->rhs.get());
                 // A user `infix:<op>` that overloads this spelling. It wins for the
                 // operand shapes it has candidates for and only those, which is
                 // what rtUserInfix decides — the same two decisions evalBinary
@@ -3483,8 +3484,8 @@ struct Codegen {
                         {"sinh", "rtBSinh"}, {"cosh", "rtBCosh"}, {"tanh", "rtBTanh"},
                         {"asinh", "rtBAsinh"}, {"acosh", "rtBAcosh"}, {"atanh", "rtBAtanh"}};
                     auto fb = fastB.find(c->name);
-                    if (fb != fastB.end())
-                        return std::string(fb->second) + "(RT, " + ex(c->args[0].get()) + ")";
+                    if (fb != fastB.end())   // (the argument as any call's: a curry of its own, a regex value)
+                        return std::string(fb->second) + "(RT, " + exArg(c->args[0].get()) + ")";
                 }
                 // `fail` in a ROUTINE returns its Failure from that routine: the
                 // builtin sees no routine frame of the interpreter's in compiled

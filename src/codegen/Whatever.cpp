@@ -6,6 +6,7 @@
 #include "../Codegen.h"
 #include <set>
 #include <string>
+#include <string_view>
 
 namespace rakupp {
 
@@ -38,7 +39,14 @@ bool codegenHasWhatever(Expr* e) {
             // the curried method about $x. Currying the whole expression
             // answered a closure to both. This is the rule evalBinary
             // applies, spelled syntactically.
-            if (b->op.size() >= 2 && b->op.compare(b->op.size() - 2, 2, "~~") == 0) return b->lhs->kind == NK::Whatever || b->rhs->kind == NK::Whatever;   // (`X~~`, `Z!~~` too)
+            // (`X~~`, `Z!~~` and a hyper `»~~»` too, which the interpreter's
+            // hyperSmartmatchOverCode matches against a WhateverCode on its right)
+            std::string_view o = b->op;
+            auto hyperSide = [](std::string_view s) { return s == ">>" || s == "<<" || s == "\xC2\xBB" || s == "\xC2\xAB"; };
+            if (o.size() >= 6 && hyperSide(o.substr(0, 2)) && hyperSide(o.substr(o.size() - 2)) &&
+                o.substr(2, o.size() - 4) == "~~")   // (not `»!~~»`: curried, as Rakudo has it)
+                o = "~~";
+            if (o.size() >= 2 && o.substr(o.size() - 2) == "~~") return b->lhs->kind == NK::Whatever || b->rhs->kind == NK::Whatever;
             return codegenHasWhatever(b->lhs.get()) || codegenHasWhatever(b->rhs.get()); }
         case NK::Unary:  return static_cast<Unary*>(e)->op != "capture" && codegenHasWhatever(static_cast<Unary*>(e)->operand.get());   // (`\(*)` holds the star)
         case NK::Ternary: { auto* t = static_cast<Ternary*>(e); return codegenHasWhatever(t->cond.get()) || codegenHasWhatever(t->then.get()) || codegenHasWhatever(t->els.get()); }

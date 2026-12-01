@@ -143,6 +143,52 @@ agree('attribute-defaults', q:to/END/, '[] [] 1 2 [1, 2] lit');
     say $y.a.raku, " ", $y.s.raku, " ", $x.id, " ", $y.id, " ", $x.g.raku, " ", $y.t;
     END
 
+# ---- fixed in both tiers: a zero-arity matcher is called with nothing, a
+# junction is one item of a cross, a regex operand is the Regex, and a hyper
+# smartmatch matches against a WhateverCode (the interpreter was wrong on all
+# but the regex, the binary on the cross and the regex)
+agree('smartmatch-zero-arity', q:to/END/, 'True|hit|(True True)|True|(True)');
+    say 1 ~~ -> { True };
+    given 1 { when -> { True } { say "hit" } }
+    say (1, 2) X~~ -> { True };
+    sub z() { True }; say 1 ~~ &z; say (1,) X~~ &z;
+    END
+
+my $cross = '(any(True, False) any(False, False))|(True False)|(any(4, 5) any(5, 6))|((1 any(3, 4)))|(True False)';
+agree('cross-over-a-junction', q:to/END/, $cross);
+    say ((1, 2) X== (1|3));
+    say (1, 2) X~~ (1|3);
+    say [X+] (1, 2), (3|4);
+    say [Z] (1, 2), (3|4);
+    say (<a b> X~~ /a/).map(*.so);
+    END
+
+agree('hyper-smartmatch-over-code', q:to/END/, '(True True True)|(False True True)|True');
+    say (1, 2, 3) »~~» *.so;
+    say (1, 2, 3) »~~» (* > 1);
+    say 1 »~~» *.so;
+    END
+
+# ---- fixed: a class's own subst-mutate is its own (compiled code called the built-in)
+agree('own-subst-mutate', q:to/END/, 'user|a-b');
+    class A { method subst-mutate($x) { "user" } }
+    my $a = A.new; say $a.subst-mutate(1);
+    my $s = "aXb"; $s.subst-mutate("X", "-"); say $s;
+    END
+
+# ---- refused: a user operator candidate that meets the built-in's own candidates
+agree('user-infix-over-core-types', q:to/END/, 'user|3', :refused('a candidate over core types'));
+    multi sub infix:<+>(Cool $a, Str $b) { "user" }
+    say 1 + "2"; say 1 + 2;
+    END
+
+agree('user-infix-over-an-enum', q:to/END/, '2|minus|minus', :refused('a candidate over an enum'));
+    enum Color <Red Green Blue>;
+    multi infix:<+>(Color $a, $b) { "mix" }
+    multi infix:<->(Color $a, Int $b) { "minus" }
+    say Green + 1; say Green - 1; my $c = Green; $c -= 1; say $c;
+    END
+
 # ---- refused: a built-in type is added to
 agree('augment-method', q:to/END/, 'X|A!', :refused('augment'));
     use MONKEY-TYPING;

@@ -5,6 +5,7 @@
 #include "RatNum.h"
 #include "CallCheck.h"
 #include "Sandbox.h"
+#include "UserInfix.h"
 #include <cstddef>   // offsetof: a CStruct member's alignment, as C lays it out
 
 namespace rakupp {
@@ -2659,65 +2660,20 @@ void Interpreter::throwIfAmbiguous(const Callable& c, const Value* best, const V
 // arms the operator's bit in g_lexShadowMask): a group over a user class
 // alone keeps the fast paths, and its candidates are dispatched where object
 // operands are (evalBinary).
-static bool userInfixModelledOp(const std::string& op, bool& stringOp) {
-    static const std::unordered_map<std::string, bool> kOps = {
-        {"+", false}, {"-", false}, {"*", false}, {"/", false}, {"%", false}, {"**", false},
-        {"==", false}, {"!=", false}, {"<", false}, {">", false}, {"<=", false}, {">=", false},
-        {"<=>", false}, {"div", false}, {"mod", false},
-        {"~", true}, {"eq", true}, {"ne", true}, {"lt", true}, {"gt", true}, {"le", true}, {"ge", true}, {"leg", true},
-        // …and the names `*` `/` `-` `<=` `>=` `!=` also go by (uniOpWritten)
-        {"\xC3\x97", false}, {"\xC3\xB7", false}, {"\xE2\x88\x92", false},
-        {"\xE2\x89\xA4", false}, {"\xE2\x89\xA5", false}, {"\xE2\x89\xA0", false}};
-    auto it = kOps.find(op);
-    if (it == kOps.end()) return false;
-    stringOp = it->second;
-    return true;
-}
-
-static bool userInfixCoreType(const std::string& t) {
-    return t == "Int" || t == "UInt" || t == "Num" || t == "Rat" || t == "FatRat" || t == "Str" ||
-           t == "Bool" || t == "Complex";
-}
-
-// The two positional parameters a binary candidate dispatches on, or false
-// when it has some other shape (a slurpy, an optional, a named it requires…).
+// The classification is UserInfix.h's, which the compiler's refusal asks too;
+// these give it the interpreter's view of the program's types.
 static bool userInfixParams(const Callable* c, const Param*& a, const Param*& b) {
-    if (!c || !c->ci().params) return false;
-    const Param* ps[2] = {nullptr, nullptr};
-    int n = 0;
-    for (auto& p : *c->ci().params) {
-        if (p.invocant) continue;
-        if (p.named) { if (p.required) return false; continue; }
-        if (p.pastDoubleSemi || p.slurpy || p.optional || p.defaultVal || p.subSig || p.coerce ||
-            p.typeCapture || p.sigil != '$' || n == 2)
-            return false;
-        ps[n++] = &p;
-    }
-    if (n != 2) return false;
-    a = ps[0]; b = ps[1];
-    return true;
+    return c && userInfixParams(c->ci().params, a, b);
 }
-
-// How a type a candidate's parameter names stands against a core operand:
-// Core for a concrete core type or a subset of one; Other where no core
-// operand can be narrower than the built-in's own candidate (a broad type, a
-// declared class); Undeclared for a name nothing has declared YET — the sub
-// is hoisted above the `subset P of Int` or the `class Pt` its parameter
-// names, so it may turn out to be either. `t` is left at the name decided on.
-enum class InfixParamKind { Core, Other, Undeclared };
 template <class Subsets, class Classes>
 static InfixParamKind userInfixTypeKind(std::string& t, const Subsets& subsets, const Classes& classes) {
-    for (int guard = 0; guard < 16; guard++) {
-        auto it = subsets.find(t);
-        if (it == subsets.end() || it->second.base.empty()) break;
-        t = it->second.base;
-    }
-    if (userInfixCoreType(t)) return InfixParamKind::Core;
-    static const std::set<std::string> kBroad = {   // (not Any, Cool, Numeric…: mixed core operands meet the built-in at (Any, Any), which those are narrower than)
-        "Positional", "Associative",
-        "Callable", "Code", "Iterable", "Junction", "List", "Array", "Hash", "Seq", "Range"};
-    if (t.empty() || kBroad.count(t) || classes.count(t)) return InfixParamKind::Other;
-    return isKnownTypeName(t) ? InfixParamKind::Core : InfixParamKind::Undeclared;
+    return userInfixTypeKindOf(
+        t,
+        [&](const std::string& n) {
+            auto it = subsets.find(n);
+            return it == subsets.end() ? std::string() : std::string(it->second.base);
+        },
+        [&](const std::string& n) { return classes.count(n) != 0; });
 }
 template <class Subsets, class Classes>
 static InfixParamKind userInfixParamKind(const Param* p, const Subsets& subsets, const Classes& classes,
@@ -6315,7 +6271,7 @@ Value Interpreter::zxOp(const std::string& op, Value l, Value r) {
     auto oneLevel = [](const Value& v) -> ValueList {
         // an ITEMIZED array is ONE element: `$[1,2] X~ "a"` is ("1 2a"), not
         // two crossings (Z/X are not nodal — `.item` is what stops the spread)
-        if (v.t == VT::Array && v.arr() && v.itemized) return ValueList{v};
+        if (v.t == VT::Array && v.arr() && (v.itemized || isJunction(v))) return ValueList{v};   // (a junction is a value)
         if (v.t == VT::Array && v.arr()) return *v.arr();
         if (v.t == VT::Range) return v.flatten();
         if (v.t == VT::Str && !v.itemized && (v.hashKind == "Blob" || v.hashKind == "Buf"))

@@ -3420,6 +3420,17 @@ static bool objectCmpHook(const Value& a, const Value& b, int& out) {
 }
 static const bool g_objCmpInstalled = ((g_objCmp = &objectCmpHook), true);
 
+// One side of an n-way zip or cross (`[X] …`, `[Z] …`): its elements, and a
+// junction as ONE item, as the two-sided form takes it (zxOp): `[X+] (1, 2),
+// (3|4)` threads each step. (An itemized array spreads here, as in Rakudo.)
+static ValueList nwaySide(const Value& it) {
+    if (isJunction(it)) return ValueList{it};
+    if (it.t == VT::Array && it.arr()) return *it.arr();
+    if (it.t == VT::Range) return it.flatten();
+    if (it.t == VT::Str && (it.hashKind == "Blob" || it.hashKind == "Buf")) return it.blobList();
+    return ValueList{it};
+}
+
 // [op] reduce over an item list — shared by the [op] unary, prefix:<[op]>(…)
 // calls, and &prefix:<[op]> references. `op` may carry a leading '\' (scan form).
 Value Interpreter::applyReduce(std::string op, ValueList& items) {
@@ -3665,10 +3676,7 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
             for (auto& it : items) {
                 Dim d; d.src = it; d.endless = endless(it);
                 if (!d.endless) {
-                    if (it.t == VT::Array && it.arr() && it.itemized) d.fin = ValueList{it};
-                    else if (it.t == VT::Array && it.arr()) d.fin = *it.arr();
-                    else if (it.t == VT::Range) d.fin = it.flatten();
-                    else d.fin = ValueList{it};
+                    d.fin = it.t == VT::Array && it.arr() && it.itemized ? ValueList{it} : nwaySide(it);
                 }
                 if (!d.endless && d.fin.empty()) return Value::seq();
                 dims->push_back(std::move(d));
@@ -3709,12 +3717,7 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
     }
     if (op == "Z") { // n-ary zip: [Z] rows == transpose (a fold would nest tuples)
         std::vector<ValueList> rows;
-        for (auto& it : items) {
-            if (it.t == VT::Array && it.arr()) rows.push_back(*it.arr());
-            else if (it.t == VT::Range) rows.push_back(it.flatten());
-            else if (it.t == VT::Str && (it.hashKind == "Blob" || it.hashKind == "Buf")) rows.push_back(it.blobList());
-            else rows.push_back(ValueList{it});
-        }
+        for (auto& it : items) rows.push_back(nwaySide(it));
         Value out = Value::seq();
         if (!rows.empty()) {
             size_t n = rows[0].size();
@@ -3729,12 +3732,7 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
     }
     if (op == "X") { // n-ary cross: [X] 1..2, 3..4, 5..6 yields 3-tuples
         std::vector<ValueList> rows;
-        for (auto& it : items) {
-            if (it.t == VT::Array && it.arr()) rows.push_back(*it.arr());
-            else if (it.t == VT::Range) rows.push_back(it.flatten());
-            else if (it.t == VT::Str && (it.hashKind == "Blob" || it.hashKind == "Buf")) rows.push_back(it.blobList());
-            else rows.push_back(ValueList{it});
-        }
+        for (auto& it : items) rows.push_back(nwaySide(it));
         Value out = Value::seq();
         bool any = !rows.empty();
         for (auto& r : rows) if (r.empty()) any = false;

@@ -99,7 +99,6 @@ found-on-the-way/x-comma-eq
 found-on-the-way/x-decode-cp1252
 found-on-the-way/x-encode-empty
 found-on-the-way/x-hash2
-found-on-the-way/x-hyper-sm
 found-on-the-way/x-promise-sub
 found-on-the-way/x-rakuast-stash
 found-on-the-way/x-range-div0
@@ -300,8 +299,6 @@ shortcut-guards/module-named-int
 shortcut-guards/package-named-str
 shortcut-guards/user-postfix-incr
 shortcut-guards/wrapped-accessor
-smartmatch-meta/X-junction-eq
-smartmatch-meta/X-plus-junction
 smartmatch-meta/dec-cp1252
 smartmatch-meta/dec-many
 smartmatch-meta/enc-encode-empty
@@ -312,19 +309,9 @@ smartmatch-meta/enc-spurt
 smartmatch-meta/enc-u32
 smartmatch-meta/enc-utf32
 smartmatch-meta/enc-ws
-smartmatch-meta/given-when-zeroarity
 smartmatch-meta/grep-zeroarity
-smartmatch-meta/h1
 smartmatch-meta/h10
-smartmatch-meta/h5
-smartmatch-meta/h9
-smartmatch-meta/hyper-sm-wc-noparen
-smartmatch-meta/plain-zeroarity
 smartmatch-meta/ra-stash-pragma
-smartmatch-meta/sm-X-junction
-smartmatch-meta/sm-X-zeroarity
-smartmatch-meta/sm-hyper-list-code
-smartmatch-meta/zero-arity-blocks
 start-return/begin-return
 start-return/catch-return-mainline
 start-return/end-try-return

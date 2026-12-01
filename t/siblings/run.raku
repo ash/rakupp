@@ -57,7 +57,8 @@
 # REFUSE a program: `--exe` falls back to bundling the interpreter for what it
 # does not compile, and such a probe is counted as bundled and not run. What
 # it compiles it has to get right. known-NAME.txt is the tier's own list, and
-# --prune and --accept work on it.
+# --prune and --accept work on it (a listed probe the tier now refuses is
+# pruned too: the binary runs the interpreter).
 
 my $HERE     = $*PROGRAM.parent;
 my $FAMILIES = $HERE.add('families');
@@ -358,6 +359,8 @@ for @results.sort(*.[1]) -> ($kind, $id, $why) {
         else { @new.push: $id; say "not ok - $id: $why" unless $accept }
     }
     elsif $kind eq 'agree' { @fixed.push: $id if %known{$id} }
+    # (a listed probe the tier now refuses runs the interpreter: it agrees)
+    elsif $kind eq 'bundled' { @fixed.push: $id if %known{$id} }
     elsif $kind eq 'noref' { @noref.push: $id }
 }
 # a listed probe that no longer exists (only a full run can tell)

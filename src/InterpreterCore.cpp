@@ -18129,6 +18129,19 @@ static inline int intWordOp3(const std::string& op) {
            (c0 == 'g' && c1 == 'c' && c2 == 'd') || (c0 == 'l' && c1 == 'c' && c2 == 'm') ? 1 : 0;
 }
 
+// A hyper smartmatch with a WhateverCode on its right matches each element
+// against it, as `~~` does, and curries nothing: `(1, 2, 3) »~~» *.so` is
+// (True True True). (evalBinary's hyper arm and applyArith's both ask.) Not
+// `!~~`, which Rakudo curries over the WhateverCode, hyper or not.
+static bool hyperSmartmatchOverCode(const std::string& op, const Value& l, const Value& r) {
+    if (op.size() < 6 || r.t != VT::Code || l.t == VT::Whatever ||
+        (l.t == VT::Code && l.code() && l.code()->ci().isWhateverCode))
+        return false;
+    auto side = [](std::string_view s) { return s == ">>" || s == "<<" || s == "\xC2\xBB" || s == "\xC2\xAB"; };
+    const std::string_view o(op), in = o.substr(2, o.size() - 4);
+    return side(o.substr(0, 2)) && side(o.substr(o.size() - 2)) && in == "~~";
+}
+
 // Arithmetic on two machine Ints answers here; everything else goes to
 // applyArithGeneral, out of line. The general path's frame is over a page, so
 // every call paid a stack probe for it, the Int case included.
@@ -18647,7 +18660,9 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         }
         return out;
     }
-    if ((isJunction(l) || isJunction(r)) && !whateverish(l) && !whateverish(r)) {
+    // (`Z` and `X` are list infixes, which take a junction as one item of a
+    // side: `(1, 2) X== (1|3)` threads each step, not the whole cross)
+    if ((isJunction(l) || isJunction(r)) && !whateverish(l) && !whateverish(r) && op[0] != 'Z' && op[0] != 'X') {
         // when BOTH sides are junctions, all/none is the OUTER (tighter) thread:
         // ('a'|'b') eq ($x & $y) threads the & first, then the | inside it
         bool bothJ = isJunction(l) && isJunction(r);
@@ -18858,6 +18873,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
     // a HyperWhatever on the RIGHT of a smartmatch is the always-matching
     // PATTERN (`@a ~~ **` holds for any list), not a curry
     if ((opEq(op, "~~") || opEq(op, "!~~")) && r.t == VT::Whatever && r.b) skipCurry = true;
+    if (hyperSmartmatchOverCode(op, l, r)) skipCurry = true;
     // composition COMPOSES Callables — a WhateverCode is one (`&f o *.succ`,
     // Red's `&func o self.last-filter`); only a bare `*` curries it
     if ((opEq(op, "o") || opEq(op, "\xE2\x88\x98")) && l.t == VT::Code && r.t == VT::Code)
@@ -21770,6 +21786,8 @@ Value Interpreter::junctionMatcher(const std::string& op, const Value& lTopic, c
 // `$s.subst-mutate(…)` on the invocant's slot: substitutes IN PLACE and
 // answers the Match. The MethodCall eval and --exe's compiled call share it.
 Value Interpreter::substMutate(Value* lv, ValueList sargs) {
+    // an object's own method: `class A { method subst-mutate($x) {…} }`
+    if (lv->t == VT::Object) return methodCall(*lv, "subst-mutate", std::move(sargs));
     // the adverbs are NAMED, wherever they are written: `:g` or a
     // slipped `|(nth => 1..3)` may come before the pattern
     ValueList posArgs, adv;
@@ -23422,7 +23440,7 @@ Value Interpreter::evalBinary(Binary* b) {
             (op.compare(op.size() - 2, 2, ">>") == 0 || op.compare(op.size() - 2, 2, "<<") == 0)) {
             // `* <<+>> @b` / `@a >>+>> *` — a Whatever(Code) operand curries the metaop
             auto whr = [](const Value& v) { return v.t == VT::Whatever || (v.t == VT::Code && v.code() && v.code()->ci().isWhateverCode); };
-            if (whr(l) || whr(r)) {
+            if ((whr(l) || whr(r)) && !hyperSmartmatchOverCode(op, l, r)) {
                 Value lc = l, rc = r; std::string opc = op;
                 Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
                 code.code()->ciM().isWhateverCode = true;
@@ -32549,9 +32567,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     if (opEq(mc->method, "subst-mutate") && !mc->meta && !mc->methodExpr && !mc->args.empty()) {
         Value* lv = nullptr;
         try { lv = lvalue(mc->inv.get()); } catch (RakuError&) {}
-        if (lv && lv->t != VT::Object) {
-            return substMutate(lv, evalArgs(mc->args));
-        }
+        if (lv) return substMutate(lv, evalArgs(mc->args));
     }
     // `.DEFINITE` as a literal identifier is a metamodel macro: it always
     // reports concreteness and never a user-declared DEFINITE method. The

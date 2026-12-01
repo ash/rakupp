@@ -4,6 +4,7 @@
 // its size ceiling (tools/source-helpers/budget.txt).
 #include "../Codegen.h"
 #include "../Ast.h"
+#include "../UserInfix.h"
 #include <functional>
 #include <set>
 #include <string>
@@ -103,59 +104,54 @@ std::string operatorDeclRefusal(const std::string& name, bool classBody) {
 // A candidate over CORE types joins the built-in's own dispatch in the
 // interpreter (userInfixOverCore: narrower wins, a tie is ambiguous), which no
 // compiled dispatcher models — and a lane that reads only Ints would never ask
-// it. The test is noteUserInfixCandidate's, which arms that dispatch.
+// it. Which candidates those are is the interpreter's own test (UserInfix.h,
+// which noteUserInfixCandidate arms that dispatch by): `(Cool $a, Str $b)` is
+// one, and `1 + "2"` is its. A type the program does not declare is taken to be
+// a core one, as the interpreter takes it until the type is declared.
+// A candidate naming one of the program's ENUMS is refused too: an enum value
+// is a core value (`Green` is an Int), so the built-in has a candidate of its
+// own for it and the user's answers only where it is the narrower one
+// (userInfixForOperands), which compiled code cannot weigh either.
 std::string coreTypedMultiRefusal(const std::vector<Program*>& units, const std::string& name,
                                   const std::vector<SubDecl*>& cands, int& line) {
-    static const std::set<std::string> kModelled = {
-        "+", "-", "*", "/", "%", "**", "==", "!=", "<", ">", "<=", ">=", "<=>", "div", "mod",
-        "~", "eq", "ne", "lt", "gt", "le", "ge", "leg"};
-    static const std::set<std::string> kCore = {"Int", "UInt", "Num", "Rat", "FatRat", "Str", "Bool", "Complex"};
-    static const std::set<std::string> kBroad = {
-        "Any", "Mu", "Cool", "Numeric", "Real", "Rational", "Stringy", "Positional", "Associative",
-        "Callable", "Code", "Iterable", "Junction", "List", "Array", "Hash", "Seq", "Range"};
     std::string cat, op;
-    if (!operatorRoutineName(name, cat, op) || cat != "infix" || !kModelled.count(op)) return "";
+    bool stringOp;
+    if (!operatorRoutineName(name, cat, op) || cat != "infix" || !userInfixModelledOp(op, stringOp)) return "";
     std::map<std::string, std::string> subsetOf;
-    std::set<std::string> ownTypes;
-    auto own = [&](const std::string& n) {   // full and short, as a parameter may spell it
-        ownTypes.insert(n);
-        if (size_t c = n.rfind("::"); c != std::string::npos) ownTypes.insert(n.substr(c + 2));
+    std::set<std::string> classes, enums;
+    auto own = [](std::set<std::string>& in, const std::string& n) {   // full and short, as a parameter may spell it
+        in.insert(n);
+        if (size_t c = n.rfind("::"); c != std::string::npos) in.insert(n.substr(c + 2));
     };
     std::function<void(std::vector<StmtPtr>&)> types = [&](std::vector<StmtPtr>& ss) {
         for (auto& st : ss) {
             if (st->kind == NK::SubsetDecl)
                 subsetOf[static_cast<SubsetDecl*>(st.get())->name] = static_cast<SubsetDecl*>(st.get())->baseType;
             else if (st->kind == NK::ClassDecl) {
-                own(static_cast<ClassDecl*>(st.get())->name);
+                own(classes, static_cast<ClassDecl*>(st.get())->name);
                 types(static_cast<ClassDecl*>(st.get())->body);
             }
-            else if (st->kind == NK::EnumDecl) own(static_cast<EnumDecl*>(st.get())->name);
+            else if (st->kind == NK::EnumDecl) own(enums, static_cast<EnumDecl*>(st.get())->name);
         }
     };
     for (Program* u : units) types(u->stmts);
-    auto concrete = [&](const Param& p) {
-        if (p.litVal) return true;
-        std::string t = p.type;
-        for (int guard = 0; guard < 16; guard++) {
-            auto it = subsetOf.find(t);
-            if (it == subsetOf.end() || it->second.empty()) break;
-            t = it->second;
-        }
-        if (kCore.count(t)) return true;
-        return !t.empty() && !kBroad.count(t) && !ownTypes.count(t);   // a type nothing here declares: maybe a core one
+    auto baseOf = [&](const std::string& t) { auto it = subsetOf.find(t); return it == subsetOf.end() ? std::string() : it->second; };
+    auto isClass = [&](const std::string& t) { return classes.count(t) != 0; };
+    auto kind = [&](const Param* p, std::string& t) {
+        t = p->type;
+        return p->litVal ? InfixParamKind::Core : userInfixTypeKindOf(t, baseOf, isClass);
     };
     for (const SubDecl* d : cands) {
-        std::vector<const Param*> pos;
-        bool shaped = true;
-        for (auto& p : d->params) {
-            if (p.invocant) continue;
-            if (p.named) { if (p.required) shaped = false; continue; }
-            if (p.pastDoubleSemi || p.slurpy || p.optional || p.defaultVal || p.subSig || p.coerce ||
-                p.typeCapture || p.sigil != '$')
-                shaped = false;
-            pos.push_back(&p);
+        const Param *a, *b;
+        if (!userInfixParams(&d->params, a, b)) continue;
+        std::string ta, tb;
+        const InfixParamKind ka = kind(a, ta), kb = kind(b, tb);
+        if (enums.count(ta) || enums.count(tb)) {
+            line = d->line;
+            return "a multi " + name + " with a candidate over an enum, whose values meet the built-in operator's "
+                   "own candidates";
         }
-        if (shaped && pos.size() == 2 && concrete(*pos[0]) && concrete(*pos[1])) {
+        if (ka != InfixParamKind::Other && kb != InfixParamKind::Other) {
             line = d->line;
             return "a multi " + name + " with a candidate over core types, which meets the built-in operator's "
                    "own candidates";

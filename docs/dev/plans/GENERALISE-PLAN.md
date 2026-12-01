@@ -19,9 +19,9 @@ the drain cap; handle readers; `Type(args)`; trait arguments) are built.
 Phase 5 is started: the sibling probes run compiled (`--tier=exe`,
 `--tier=exe-O`) with a baseline each, what `--exe` cannot honour it
 refuses, and compiled code calls the interpreter's array composer, array
-store and contextualizers (65 probes differ under `--exe`, 72 under
-`-O`, from 497); operators, smartmatch, cnp and jit are left. Phase 6
-not started. One decision is open, and one was taken as recommended without
+store and contextualizers, and the operators and smartmatch agree or are
+refused (52 probes differ under `--exe` and under `-O`, from 497); the rest
+of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
 **The number a stranger can re-measure:**
@@ -1682,6 +1682,76 @@ Still listed, and why:
   in four more spellings (a typed zen slice, a hash in a `for`, a Failure
   in a list), **`require`** (3), **a nested routine** (3, 4 under `-O`).
 - Fourteen single probes in twelve families.
+- **`--cnp` and `--jit`** have no tier in the gate yet.
+
+### Phase 5, operators and smartmatch — built 2026-12-01
+
+The third part: the operator group of the list, 20 probes under `--exe`
+and 27 under `-O`. In 7 of them (13 under `-O`) the interpreter was wrong
+too, and the binary had Rakudo's answer or a third one. So the tiers are
+made to agree with Rakudo, at the routine both reach where there is one.
+
+- **A user operator that meets the built-in's own candidates is refused.**
+  `multi sub infix:<+>(Cool $a, Str $b) { "user" }; 1 + "2"` is the user's in
+  Rakudo and interpreted, where the operator's candidates are weighed against
+  the built-in's (`userInfixOverCore`). Compiled code cannot weigh them, and
+  its refusal tested the parameter types with a list of its own, which took
+  `Any` and `Cool` for broad: such a program compiled and answered 3. The
+  test is one now, `UserInfix.h`, which the interpreter arms its weighing by
+  and the compiler refuses by. A candidate that names one of the program's
+  enums is refused too: an enum value is a core value (`Green` is an Int),
+  and whether `Green + 1` is the user's is the same weighing
+  (`userInfixForOperands`). Compiled, the candidate was called for any enum
+  operand.
+- **A Callable of no parameters is called with nothing** when it is
+  smartmatched: `1 ~~ -> { True }`, `when -> { True }`, `(1, 2) X~~ -> {
+  True }`. The interpreter called a pointy block with the topic and died; a
+  bare block still takes its `$_`. `smartmatchCallArgs` is the one rule, and
+  it now reads a compiled routine's signature too, which `rtSig` gives it:
+  `(1,) X~~ &z` with `sub z() { True }` died compiled.
+- **`X` and `Z` take a junction as one item of a side.** `(1, 2) X==
+  (1|3)` is `(any(True, False) any(False, False))`: the interpreter spread
+  the junction into two items (four results), and the binary threaded the
+  junction over the whole cross (`any((…), (…))`), because `applyArith`
+  autothreads before it reaches the cross. `zxOp`'s side, `applyArith`'s
+  junction arm and the n-way `[X]` and `[Z]` (`nwaySide`, which was three
+  copies of the side rule) all hold it whole.
+- **A regex literal is a value as an operand.** `<a b> X~~ /a/` crossed a
+  match of `$_` compiled; the general binary case uses `exVal`, as the value
+  positions already did.
+- **A hyper smartmatch matches a WhateverCode on its right**, as `~~` does:
+  `(1, 2, 3) »~~» *.so` is `(True True True)`. It curried, interpreted and
+  in plain `--exe`; `-O` emitted `say`'s argument without its own curry
+  scope, so it agreed by accident and `say (… »+» *).^name` did not.
+  `hyperSmartmatchOverCode` is the interpreter's rule and `Whatever.cpp`
+  says the same; `-O`'s one-argument built-ins take their argument as any
+  call does (`exArg`). `»!~~»`, like `!~~`, curries, as Rakudo has it.
+- **A class's own `subst-mutate`** is called compiled: `substMutate`, which
+  both sides call, leaves an object to its method.
+
+`t/siblings/run.raku --prune` takes a listed probe off a tier's list when
+the tier now refuses it: a bundled program runs the interpreter.
+
+Cost: none measured. The arms are behind a junction, a WhateverCode or a
+regex literal operand, a refusal changes no compiled program that compiles,
+and the interpreter's Int and Str fast paths are untouched.
+
+The operator group: 20 → 0 probes differ under `--exe` and 27 → 0 under
+`-O`, eight of them by a refusal. Over all, 72 → 52 under `--exe` and 79 →
+52 under `-O`, with none newly differing (the 72 and 79 count the seven
+probes each that another commit listed after the second part). Against
+Rakudo, 13 more probes agree.
+
+Still listed, and why:
+
+- **A pointy block's variable** (6) is written where the interpreter
+  refuses the write, and **`.map`'s result** (6, and 3 in two smaller
+  families) is read whole where interpreted it is read as it goes.
+- **A curried subscript** (5) and **a return type's parent** (2), listed
+  by another commit on 2026-12-01.
+- **`start` and `return`** (4), **CArray types** (4), **an undefined item**
+  in four more spellings, **`require`** (3), **a nested routine** (3).
+- Twelve probes in ten families.
 - **`--cnp` and `--jit`** have no tier in the gate yet.
 
 ## Phase 6 — the backlog

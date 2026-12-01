@@ -4354,11 +4354,15 @@ bool Interpreter::pairAccepts(const Value& topic, const Value& pair) {
 // always won, and a compiled `given @a[$i] - @a[$i-1] { when * < 1 … }` printed
 // the opposite of what the interpreter printed.
 // Callable.ACCEPTS calls a ZERO-arity routine with no arguments: `$x ~~ &always`
-// where `sub always { True }` asks only the sub (S03-smartmatch/any-callable.t)
+// where `sub always { True }` asks only the sub (S03-smartmatch/any-callable.t),
+// and so is a pointy block of no parameters: `1 ~~ -> { True }` (Rakudo's
+// `self.count ?? self($topic) !! self()`). A bare block has its `$_`.
 ValueList smartmatchCallArgs(const Value& r, const Value& topic) {
     const Callable* c = r.code();
-    if (c && !c->ci().isBlock && !c->ci().isWhateverCode && !c->ci().builtin && c->ci().placeholders.empty() && !c->ci().isMethod) {
-        if (!c->ci().hadSig && !c->ci().usesArgs && !c->ci().name.empty()) return {};
+    // (a compiled routine is a `builtin` whose signature rtSig gave it)
+    if (c && !c->ci().isWhateverCode && c->ci().placeholders.empty() && !c->ci().isMethod) {
+        if (!c->ci().builtin && !c->ci().isBlock && !c->ci().hadSig && !c->ci().usesArgs && !c->ci().name.empty())
+            return {};
         if (c->ci().hadSig && c->ci().params) {
             bool any = false;
             for (auto& p : *c->ci().params) if (!p.named) { any = true; break; }
