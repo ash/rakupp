@@ -3756,7 +3756,7 @@ size_t rtPosCount(const ValueList& a, size_t from) {
 // `use MODULE` for native codegen: mirror exec(UseStmt) — Test flag, language
 // pragma, lib paths, real module loading into the runtime env.
 void Interpreter::rtUse(const std::string& module, const std::string& arg, bool isNo,
-                        const std::vector<std::string>& importArgs) {
+                        const std::vector<std::string>& importArgs, bool isRequire) {
     if (module == "Test") {   // (the stash marker, as the UseStmt arm leaves it)
         usedTest_ = true;
         if (tctx().cur) tctx().cur->define("\x01import:Test", Value::boolean(true));
@@ -3795,7 +3795,12 @@ void Interpreter::rtUse(const std::string& module, const std::string& arg, bool 
     }
     // (the import list is the `sub EXPORT`'s arguments and the tags, as the
     // UseStmt arm hands them: `use M <a>` ran EXPORT with none)
-    if (!module.empty()) loadModule(module, isNo ? std::vector<std::string>{} : importArgs);
+    // A `require` loads as the UseStmt arm loads it: a bare one imports
+    // nothing, a list names symbols the module must export.
+    if (module.empty()) return;
+    loadModule(module, isNo ? std::vector<std::string>{} : importArgs, !(isRequire && importArgs.empty()),
+               /*quiet=*/false, "", /*requireForm=*/isRequire);
+    if (isRequire) requireSymbolsImported(module, importArgs);
 }
 
 // |@a in VALUE position (a return value, an assignment RHS) for native codegen:

@@ -536,6 +536,24 @@ bool Interpreter::importJoinsLocalMulti(const std::string& key, const Value& val
     return true;
 }
 
+// `require Mod <&sym $var term>` names SYMBOLS, each of which the module must
+// export: a missing one is X::Import::MissingSymbols — and a bare `quux` is a
+// sigilless term, not the sub &quux (S11-modules/require.t). Asked after the
+// load, by the UseStmt arm and by rtUse for a compiled `require`.
+void Interpreter::requireSymbolsImported(const std::string& from, const std::vector<std::string>& syms) {
+    Value missing = Value::array(); missing.isList = true;
+    std::string joined;
+    for (auto& sym : syms) {
+        if (sym.empty()) continue;
+        if ((tctx().cur && tctx().cur->find(sym)) || (global_ && global_->vars.count(sym))) continue;
+        missing.arr()->push_back(Value::str(sym));
+        joined += (joined.empty() ? "" : ", ") + sym;
+    }
+    if (!joined.empty())
+        throwTypedV("X::Import::MissingSymbols", {{"from", Value::str(from)}, {"missing", missing}},
+                    "Module '" + from + "' does not export " + joined);
+}
+
 // A `use` bringing `key` into a scope that DECLARES that routine itself is
 // Rakudo's X::Redeclaration, in either order (issue #230). The import used to
 // step aside and leave the local one, without a word, and the clash surfaced
@@ -858,7 +876,7 @@ void Interpreter::importPackageExports(const std::string& pkg, const std::set<st
 // the AST; a variable, constant, class or enum does not). Null when the module
 // builds its own EXPORT (a `sub EXPORT` or an `EXPORT::` package), whose tags
 // only running it would tell.
-static std::optional<std::set<std::string>> scanExportTags(const std::string& src) {
+std::optional<std::set<std::string>> scanExportTags(const std::string& src) {
     if (src.empty() || src.find("EXPORT") != std::string::npos) return std::nullopt;
     std::set<std::string> tags{"DEFAULT", "ALL", "MANDATORY"};
     for (size_t p = 0; (p = src.find("export", p)) != std::string::npos; ) {
@@ -881,6 +899,17 @@ static std::optional<std::set<std::string>> scanExportTags(const std::string& sr
         }
     }
     return tags;
+}
+// …and what that scan answered for a module compiled into this binary, which
+// carries the module's AST but not its source (emitModuleTable registers it).
+static std::map<std::string, std::set<std::string>>& embeddedModuleTags() {
+    static std::map<std::string, std::set<std::string>> m;
+    return m;
+}
+void rakuppRegisterModuleTags(const std::string& module, const std::string& spaceSeparated) {
+    auto& tags = embeddedModuleTags()[module];
+    std::istringstream in(spaceSeparated);
+    for (std::string t; in >> t;) tags.insert(t);
 }
 
 // `use Foo :NoSucTag` — a tag the module exports nothing under is an error,
@@ -2079,6 +2108,7 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
         if (okEmbedded) attachAotBodies(name, *prog);   // its routines' native bodies, if compiled
         if (okEmbedded) {
             if (traceLoad) fprintf(stderr, "[Load] %s <- embedded in this binary\n", name.c_str());
+            if (auto t = embeddedModuleTags().find(name); t != embeddedModuleTags().end()) srcExportTags = t->second;
             // Its distribution travelled with it (MODULES-PLAN B3): bind
             // %?RESOURCES and $?DISTRIBUTION exactly as the two disk paths below
             // do, or a module that reads a resource sees an empty hash and dies
@@ -2091,9 +2121,11 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                 struct RG { ValueList& s; ~RG() { s.pop_back(); } } rg{resourceStack_};
                 struct DG { ValueList& s; ~DG() { s.pop_back(); } } dg{distStack_};
                 loadParsed(prog, em->finish);
+                if (doImport && !requireForm) checkImportTags(name, importArgs);   // (as the parse path does)
                 return;
             }
             loadParsed(prog, em->finish);
+            if (doImport && !requireForm) checkImportTags(name, importArgs);
             return;
         }
     }
@@ -5971,24 +6003,9 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 // `require Stub:file($path)`: the FILE is loaded (its directory
                 // searched for its stem), and what it declares lands in the
                 // package Stub — `Stub::<InnerClass>` reaches the class
-                // `require Mod <&sym $var term>` names SYMBOLS, each of which the
-                // module must export: a missing one is X::Import::MissingSymbols
-                // — and a bare `quux` is a sigilless term, not the sub &quux
-                // (S11-modules/require.t)
-                auto requireSymbols = [&](const std::string& from) {
-                    if (!u->isRequire || u->importArgs.empty()) return;
-                    Value missing = Value::array(); missing.isList = true;
-                    std::string joined;
-                    for (auto& sym : u->importArgs) {
-                        if (sym.empty()) continue;
-                        if ((tctx().cur && tctx().cur->find(sym)) || (global_ && global_->vars.count(sym))) continue;
-                        missing.arr()->push_back(Value::str(sym));
-                        joined += (joined.empty() ? "" : ", ") + sym;
-                    }
-                    if (!joined.empty())
-                        throwTypedV("X::Import::MissingSymbols", {{"from", Value::str(from)}, {"missing", missing}},
-                                    "Module '" + from + "' does not export " + joined);
-                };
+                // `require Mod <&sym $var term>`: requireSymbolsImported, which
+                // rtUse asks of a compiled `require` too
+                auto requireSymbols = [&](const std::string& from) { if (u->isRequire) requireSymbolsImported(from, u->importArgs); };
                 if (u->isRequire && u->fileExpr) {
                     std::string path = eval(u->fileExpr.get()).toStr();
                     size_t sl = path.rfind('/');

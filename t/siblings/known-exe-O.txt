@@ -6,6 +6,3 @@
 ltm-nested/multi-token-candidates-documented-gap
 map-runs-as-it-is-read/for-grep
 map-runs-as-it-is-read/statement-for-grep
-require-imports/import-list-missing-symbol
-require-imports/require-import-list-then-own-sub-same-name
-require-imports/use-then-own-sub-same-name

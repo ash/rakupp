@@ -137,3 +137,38 @@
 === require-existing-file-path-with-list
 | Foo::foo(3)
 [exit 0]
+=== import-meets-own-sub-before-use
+[exit 1 X::Redeclaration]
+=== import-meets-own-sub-after-use-tag
+[exit 1 X::Redeclaration]
+=== import-meets-own-sub-in-block
+[exit 1 X::Redeclaration]
+=== import-meets-own-multi-after-use
+[exit 1 X::Comp::Group]
+=== import-meets-own-op-after-use
+| mine
+| a+++b
+[exit 0]
+=== import-meets-require-list-two-missing
+| died X::Import::MissingSymbols: &nope &gone
+[exit 0]
+=== import-meets-require-list-var-missing
+| died X::Import::MissingSymbols
+[exit 0]
+=== import-meets-use-in-sub-own-outer
+| Foo::foo(1)
+| mine(2)
+[exit 0]
+=== import-meets-own-class-after-use
+[exit 1 X::Redeclaration]
+=== import-meets-own-constant-after-use
+[exit 1 X::Redeclaration]
+=== import-meets-own-our-var-after-use
+[exit 1 X::Redeclaration]
+=== import-meets-use-in-block-leaks
+[exit 1 X::Undeclared::Symbols]
+=== import-meets-use-missing-tag-alone
+[exit 1 X::Import::NoSuchTag]
+=== import-meets-use-good-tag
+| tagged
+[exit 0]

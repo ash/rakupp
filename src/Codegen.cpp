@@ -34,7 +34,7 @@ bool multiDefers(const std::vector<SubDecl*>& cands); bool protoNotCandidate(con
 std::string introspectionRefusal(const Program&, bool evalCut); bool introspectiveCallName(const std::string&); // codegen/Introspection.cpp
 const char* routineIntrospectionRefusal(const Program&);
 bool exprMayUseTopic(const Expr* e);   // Interpreter.cpp: may `e` read or write `$_`?
-std::string shadowRefusal(Program& prog);
+std::string shadowRefusal(Program& prog); std::string importClashRefusal(const Program&, const std::set<std::string>&);
 const char* builtinRefusal(const std::string& name, bool inTopic); const char* curriedSubscriptRefusal(const Expr* e);   // codegen/Refusals.cpp, as are:
 const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
 bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
@@ -4517,8 +4517,8 @@ struct Codegen {
                     tags += "}";
                 }
                 line(ind, "RT.rtUse(" + cesc(u->module) + ", " + arg +
-                          (u->isNo || !tags.empty() ? (u->isNo ? ", true" : ", false") : "") +
-                          tags + ");");
+                          (u->isNo || !tags.empty() || u->isRequire ? (u->isNo ? ", true" : ", false") : "") +
+                          (u->isRequire ? (tags.empty() ? ", {}" : tags) + ", true" : tags) + ");");
                 return;
             }
             case NK::SubDecl: return; // registered by hoistLexicalSubs at block entry
@@ -10117,7 +10117,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
                            const std::string& srcText, bool evalCut) {
     const std::string mainSig = mainSigBlob(prog);
     if (std::string why = introspectionRefusal(prog, evalCut); !why.empty()) throw CodegenError{why};
-    if (std::string why = shadowRefusal(prog); !why.empty()) throw CodegenError{why};   // (codegen/Refusals.cpp)
+    if (std::string why = shadowRefusal(prog); !why.empty() || !(why = importClashRefusal(prog, moduleExports)).empty()) throw CodegenError{why};   // (codegen/Refusals.cpp)
     Codegen g;
     g.optimize_ = optimize;
     g.evalCut_ = evalCut;

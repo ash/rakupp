@@ -414,6 +414,10 @@ void rakuppRegisterModule(const std::string& name, const char* blob, size_t blob
 // memory, because `is native(%?RESOURCES<libraries/x>)` hands the value to
 // dlopen — an in-memory blob could never satisfy that.
 void rakuppRegisterModuleDist(const std::string& module, const std::string& distKey);
+// An embedded module's export tags, as scanExportTags read them from its source
+// at compile time (the binary carries no source): X::Import::NoSuchTag needs them.
+void rakuppRegisterModuleTags(const std::string& module, const std::string& spaceSeparated);
+std::optional<std::set<std::string>> scanExportTags(const std::string& src);   // (InterpreterModules.cpp)
 void rakuppRegisterDistResource(const std::string& distKey, const std::string& key,
                                 const std::string& rel, const char* bytes, size_t len);
 void rakuppRegisterDistMeta(const std::string& distKey, const char* meta, size_t len);
@@ -2814,7 +2818,8 @@ public:
                // the `:tag` import arguments — a pragma whose MEANING is in its
                // tags (`use experimental :rakuast`) is otherwise indistinguishable
                // from the bare pragma once codegen has emitted the call
-               const std::vector<std::string>& importArgs = {}); // `use`/`no MODULE` (used by codegen)
+               const std::vector<std::string>& importArgs = {},
+               bool isRequire = false); // `use`/`no`/`require MODULE` (used by codegen)
     bool bodyUsesAtUnderscore(const Callable* c);   // does a block's body read @_ (its implicit `*@_`)?
     bool bodyMayUseTopic(const Callable& c);         // may its body, or a parameter's default, touch `$_`? (Interpreter.cpp)
     Value coerceVarValue(const Value& rhs, const std::string& target, const std::string& from,
@@ -2906,6 +2911,7 @@ public:
     // …and a multi an EXPORT sub hands over joins the scope's own group of that
     // name instead of replacing it; true when it did (see the definition)
     bool importJoinsLocalMulti(const std::string& key, const Value& val);
+    void requireSymbolsImported(const std::string& from, const std::vector<std::string>& syms);   // X::Import::MissingSymbols
     int importClashesWithLocal(Env* scope, const std::string& key, const Value& val);   // issue #230
     void refuseDeclOverImport(const SubDecl* sd, const std::string& sname, const Value& code);   // …the other order
     [[noreturn]] void throwImportClash(const std::string& key, int clash);             // …its X::Redeclaration

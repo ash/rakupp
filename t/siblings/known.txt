@@ -514,3 +514,12 @@ scalar-as-list/topic-given-undefined
 scalar-as-list/curried-undefined
 call-binds-arguments/block-reads-percent-underscore
 return-parent-type/capture-parameterized
+require-imports/import-meets-own-class-after-use
+require-imports/import-meets-own-constant-after-use
+require-imports/import-meets-own-multi-after-use
+require-imports/import-meets-own-our-var-after-use
+require-imports/import-meets-own-sub-after-use-tag
+require-imports/import-meets-own-sub-before-use
+require-imports/import-meets-own-sub-in-block
+require-imports/import-meets-use-in-block-leaks
+require-imports/import-meets-use-missing-tag-alone

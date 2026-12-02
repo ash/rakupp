@@ -63,6 +63,12 @@ void emitModuleTable(const std::vector<BundledModule>& mods, std::ostream& decls
         calls << "  rakupp::rakuppRegisterModule(" << S(mods[i].name)
               << ", reinterpret_cast<const char*>(kMod" << i << "), sizeof kMod" << i
               << ", " << S(mods[i].finish) << ");\n";
+        // its export tags, which the binary could not read without the source
+        if (auto tags = scanExportTags(mods[i].src)) {
+            std::string list;
+            for (auto& t : *tags) list += (list.empty() ? "" : " ") + t;
+            calls << "  rakupp::rakuppRegisterModuleTags(" << S(mods[i].name) << ", " << S(list) << ");\n";
+        }
         // --bundle parses the MAIN program at run time, and that parse scans each
         // `use`d module for the operators it declares. Carry the source for it.
         if (withSources) {

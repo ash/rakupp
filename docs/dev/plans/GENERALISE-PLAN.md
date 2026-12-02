@@ -24,8 +24,8 @@ block's variable and a map's readers, `start` and `return`, a scalar read
 as a list, a CStruct, adverbs, a call's arguments, return types, lazy
 keys, a type's name and a qualified `&` name, what `use fatal` throws, a
 proto, a store into a held container, a Pair's value and a scalar of any
-kind as a list agree or are refused (6 probes differ under `--exe` and
-under `-O`, from 497, all listed); the rest
+kind as a list, and an import that meets the program agree or are refused
+(3 probes differ under `--exe` and under `-O`, from 497, all listed); the rest
 of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -2148,6 +2148,56 @@ Still differing, found here:
   in Rakudo.
 - **`\(1, 2, :k(3))[*-1]`** is the named `k => 3` in both tiers; Rakudo
   counts the positionals only and answers 2. Older than this part.
+
+### Phase 5, an import that meets the program — built 2026-12-02
+
+The tenth part, from three of the six listed tier probes (`use Foo; sub
+foo …`, `require Foo <&foo>; sub foo …`, `require Foo <&nope>`). Compiled,
+an import was never checked against the program, and the class was wider
+than the three.
+
+- **A routine of the program's own beside an imported one.** A compiled
+  call to the program's own routine is static, so it saw no import: `use
+  Foo; sub foo …` answered the local `foo` in either order, with a tag and
+  in a block, where the interpreter refuses the clash (X::Redeclaration); a
+  local `multi infix:<+++>` lost the module's candidates (`"a" +++ "b"` was
+  X::Multi::NoMatch); `sub g { use Foo; foo(1) }` called the outer `foo`.
+  And `{ use Foo }; foo(2)` ran: the compiled import lands in the program's
+  scope. A program that declares a routine named like one an embedded
+  module exports, or imports a module inside a block or routine, is the
+  interpreter's (`importClashRefusal`, codegen/Refusals.cpp).
+- **A compiled `require` loads as the interpreter's.** `rtUse` takes
+  `isRequire`: a bare `require` imports nothing, and a list is checked by
+  `requireSymbolsImported`, the UseStmt arm's lambda made a member both
+  call. `require Foo <&nope &gone>` was ignored compiled.
+- **A binary knows its modules' export tags.** A binary carries a module's
+  AST, not its source, and `scanExportTags` reads the source: `use Foo
+  :nosuch` was ignored in every binary tier (`--exe`, `-O`, `--bundle`).
+  `emitModuleTable` runs the same scan at compile time and registers its
+  answer (`rakuppRegisterModuleTags`); the embedded load checks the tags
+  as the parse path does.
+
+`require-imports` grew by 14 probes (`import-meets-*`); 9 are listed for
+Rakudo, which refuses these at compile time where the interpreter throws
+the same exception at run time.
+
+Cost: none measurable. A binary that `use`s and `require`s a module and runs a
+loop of its routines retires 672.73M instructions before and 672.66M after;
+interpreted it runs in 8 ms on both builds.
+
+After: 3 probes differ under `--exe` and 3 under `-O` (6 before), all
+listed: the for-grep pair and a documented LTM gap; the three `require`
+imports now agree and are pruned.
+
+Still differing, found here:
+
+- **`require Foo <&foo $lex>`** does not compile to C++ (an imported `$lex`
+  is emitted as a native local) and bundles; older than this part.
+- **A class, a constant or an `our` variable of the program's own named
+  like an export** is the program's in both tiers; Rakudo refuses the
+  redeclaration.
+- **A module that builds its own `EXPORT`** has no tags the scan can read,
+  so a missing tag passes in every tier, as before.
 
 ## Phase 6 — the backlog
 

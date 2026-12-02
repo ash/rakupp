@@ -338,4 +338,34 @@ const char* pairCellRefusal(const Program& prog) {
     return cell && writes ? "a write to a Pair's `.value` where a Pair may hold a variable's container" : nullptr;
 }
 
+// A routine of the program's own named like one a module it embeds exports
+// (`use Foo; sub foo …`, a `multi infix:<+++>` beside the module's): the
+// interpreter refuses the clash (X::Redeclaration), merges a multi into the
+// imported group, and lets a `use` inside a block shadow an outer one. A
+// compiled call to the program's own routine is static and saw none of it:
+// the local one answered. And a module imported inside a block or routine:
+// the compiled import lands in the program's scope, where it outlives the
+// block. Such a program is the interpreter's.
+bool isPragmaName(const std::string& n);   // Interpreter.cpp
+std::string importClashRefusal(const Program& prog, const std::set<std::string>& exports) {
+    if (exports.empty()) return "";
+    std::string why;
+    std::function<void(Node*, bool)> walk = [&](Node* n, bool top) {
+        if (!n || !why.empty()) return;
+        if (n->kind == NK::SubDecl) {
+            auto* d = static_cast<SubDecl*>(n);
+            if (!d->isMethod && !d->name.empty() && exports.count(d->name))
+                { why = "a routine of the program's own (" + d->name + ") named like one a module exports"; return; }
+        }
+        if (n->kind == NK::UseStmt && !top) {
+            auto* u = static_cast<UseStmt*>(n);
+            if (!u->isNeed && !u->isNo && !u->module.empty() && !isPragmaName(u->module) && !(u->isRequire && u->importArgs.empty()))
+                { why = "a module imported inside a block or routine (" + u->module + ")"; return; }
+        }
+        forEachAstChild(n, [&](Node* c) { walk(c, false); });
+    };
+    for (auto& st : prog.stmts) walk(st.get(), true);
+    return why;
+}
+
 }  // namespace rakupp

@@ -1,6 +1,9 @@
 # 26ec71cf (#291): a bare `require Foo` imports nothing.
 # The class: what `require` binds, for every spelling of it and every kind of symbol.
 # From the 2026-11-27 audit: docs/dev/findings/LOCAL-FIXES-2026-11-27.md
+# The import meets the program (2026-12-02, `import-meets-*`): a routine of its own
+# named like an export, in either order, with a tag, a multi, in a block; a `use`
+# inside a block; a missing tag or symbol. Compiled, none of these were asked.
 #?args -I ../lib2
 === baseline-bare-require-imports-nothing
 require Foo; say MY::<&foo>:exists; say ::("Foo::EXPORT::DEFAULT::&foo")(1);
@@ -70,3 +73,31 @@ require "nope/Missing.rakumod"; say 'alive'; CATCH { default { say "died {.^name
 require "../lib2/Foo.rakumod"; say MY::<&foo>:exists; say ::('Foo::Klass').hi; CATCH { default { say "died {.^name}" } }
 === require-existing-file-path-with-list
 require "../lib2/Foo.rakumod" <&foo>; say foo(3); CATCH { default { say "died {.^name}" } }
+=== import-meets-own-sub-before-use
+sub foo($d) { "mine($d)" }; use Foo; say foo(7); CATCH { default { say "died {.^name}" } }
+=== import-meets-own-sub-after-use-tag
+use Foo :extra; sub tagged() { "mine" }; say tagged(); CATCH { default { say "died {.^name}" } }
+=== import-meets-own-sub-in-block
+{ use Foo; sub foo($d) { "mine($d)" }; say foo(7) }; CATCH { default { say "died {.^name}" } }
+=== import-meets-own-multi-after-use
+use Foo; multi sub foo(Int $d) { "mine($d)" }; say foo(7); say foo("s"); CATCH { default { say "died {.^name}" } }
+=== import-meets-own-op-after-use
+use Foo; multi sub infix:<+++>(Int $a, Int $b) { "mine" }; say 1 +++ 2; say "a" +++ "b"; CATCH { default { say "died {.^name}" } }
+=== import-meets-require-list-two-missing
+require Foo <&nope &foo &gone>; say "alive"; CATCH { default { say "died {.^name}: {.missing}" } }
+=== import-meets-require-list-var-missing
+require Foo <$nope>; say "alive"; CATCH { default { say "died {.^name}" } }
+=== import-meets-use-in-sub-own-outer
+sub foo($d) { "mine($d)" }; sub g { use Foo; foo(1) }; say g(); say foo(2); CATCH { default { say "died {.^name}" } }
+=== import-meets-own-class-after-use
+use Foo; class Klass { method hi { "mine" } }; say Klass.hi; CATCH { default { say "died {.^name}" } }
+=== import-meets-own-constant-after-use
+use Foo; constant KONST = 1; say KONST; CATCH { default { say "died {.^name}" } }
+=== import-meets-own-our-var-after-use
+use Foo; our $lex = 5; say $lex; CATCH { default { say "died {.^name}" } }
+=== import-meets-use-in-block-leaks
+{ use Foo; say foo(1) }; say (try foo(2)) // "died {$!.^name}";
+=== import-meets-use-missing-tag-alone
+use Foo :nosuch; say "after"; CATCH { default { say "died {.^name}" } }
+=== import-meets-use-good-tag
+use Foo :extra; say tagged(); CATCH { default { say "died {.^name}" } }
