@@ -6642,6 +6642,7 @@ void   rtAttrParam(Interpreter& I, const Value& self, const std::string& pname, 
 Value  rtPairKeyed(const Value& key, Value value);             // `EXPR => v`: a non-Str key stays itself (codegen)
 Value  rtPairCurry(const Value& key, const Value& value, bool keyIsVar, bool valueIsVar); // `* => v` curries (Any if not)
 Value  rtPairOf(const Value& key, Value value, bool keyIsVar, bool valueIsVar);          // …the curry, else rtPairKeyed
+Value  rtPairRO(Value p);   // a Pair of a VALUE, not a container: `.value = …` refuses (markPairValueRO)
 bool   rtTypeMatch(const Value& v, const std::string& type);    // nominal type check for multi-dispatch (codegen)
 // argument-binding helpers used by native codegen for flexible signatures
 Value  rtPos(const ValueList& a, size_t idx);        // idx-th positional (non-Pair) arg, or Any
@@ -6757,6 +6758,7 @@ bool rtLiveFailure(const Value& r);   // a Failure nothing has handled yet (the 
 // otherwise, as every element store was
 Value rtNativeArrayNew(Interpreter& I, const char* type, const char* name, Value rhs, bool dollarSource);
 Value rtArrayAssignTo(Interpreter& I, Value& lv, Value rhs, const char* name, bool dollarSource);
+Value rtHashAssignTo(Value& lv, Value h);   // `%h = …` compiled (InterpreterCalls.cpp)
 Value rtConstPositional(Interpreter& I, Value v);   // `constant @L = …`: a Positional as it is, the rest a List
 bool rtPackedStore(Interpreter& I, Value& base, const Value& key, const Value& v);
 Value rtElemStoreN(Interpreter& I, Value& base, const Value& key, Value v, char how);

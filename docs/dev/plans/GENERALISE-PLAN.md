@@ -22,9 +22,10 @@ refuses, and compiled code calls the interpreter's array composer, array
 store and contextualizers, and the operators and smartmatch, a pointy
 block's variable and a map's readers, `start` and `return`, a scalar read
 as a list, a CStruct, adverbs, a call's arguments, return types, lazy
-keys, a type's name and a qualified `&` name, and what `use fatal` throws
-agree or are refused (10 probes differ under `--exe` and under `-O`, from
-497, all listed); the rest
+keys, a type's name and a qualified `&` name, what `use fatal` throws, a
+proto, a store into a held container, a Pair's value and a scalar of any
+kind as a list agree or are refused (6 probes differ under `--exe` and
+under `-O`, from 497, all listed); the rest
 of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -2081,6 +2082,72 @@ Still differing, found here:
   side from `use fatal` here; Rakudo throws its Failure. (`orelse` is
   exempt for S04-exceptions/fail.t's `fails-like`.)
 - **Compiled `use fatal` outside a `try`** is refused, not compiled.
+
+### Phase 5, a proto, a store into a held container, a Pair's value, a scalar as a list — built 2026-12-02
+
+The ninth part, from four of the ten listed tier probes (a proto method in a
+`callsame` chain, `$o.a = 1..3` into an `is rw` array, `$p.value = 5` on
+`a => 1`, `$v[0]` on a Version). Each was the visible end of a wider class.
+
+- **A bare `proto … {*}` is no candidate.** Compiled, a proto method was the
+  group's first candidate, so every call answered `*`; a proto sub with a
+  typed signature sorted first and did the same (`proto p(Int $) {*}`), and
+  a proto with a body of its own lost the body (`<int>` was `int`).
+  `bareProto` (Ast.h) is now the one test, the interpreter's `isProto` and
+  codegen's `protoNotCandidate` (codegen/MultiOrder.cpp) both read it: a
+  bare proto leaves the native dispatcher (a lone one still answers
+  X::Multi::NoMatch), a proto with a body is the interpreter's.
+- **`@a = …` and `%h = …` keep the container.** Compiled, the variable took
+  a new Array or Hash, so whatever else held the old one kept the old
+  contents: `my $r = @a`, a routine's `@p` (`sub f(@p) { @p = 5, 6 }` left
+  the caller's array alone), `my @x := $o.a`. `rtArrayAssignTo` and the new
+  `rtHashAssignTo` refill it in place when another Value shares it, as the
+  interpreter's store does; one no one else holds is replaced as before.
+  And `$o.a = 1..3` into an `is rw` `@` attribute stored the Range as one
+  element: `rtAccessorAssign` handed the value over in a `$` variable, which
+  itemized it.
+- **A Pair of a value refuses `.value = …`; a Pair of a variable writes
+  it.** Compiled, `a => 1` took the write; now a Pair whose value names no
+  container is read-only (`rtPairRO`, the interpreter's markPairValueRO).
+  A compiled Pair cannot hold a native variable's container, so a program
+  that writes a Pair's `.value` and builds a Pair of a container
+  (`a => $x`, `Pair.new(k, $x)`) is the interpreter's (`pairCellRefusal`).
+  Compiled `.value++ for %h.pairs` died "Target is not assignable"
+  (`accessorRef` knows a Pair now), and the interpreter's `Pair.new('a', $x)`
+  copied $x where Rakudo binds it.
+- **A scalar of any kind read positionally is a one-item list.** A Version,
+  an IO::Path read Nil compiled; a Date, a DateTime, a Set, a Bag, a Map, a
+  Promise read (Any) in both tiers; `%h[1]` was (Any), not out of range;
+  `5[$i]` with `$i = -1` was 5, not a Failure. `rtScalarAsListBase` and
+  evalIndex's tail take every kind but the positional ones (a Buf, a Blob, a
+  CArray, a Pointer, IO::Path::Parts), and `*-1` counts one item (a plain
+  Hash's pairs).
+
+New families `proto-is-the-group` (12 probes), `assignment-keeps-the-container`
+(11), `pair-value-container` (9); `scalar-as-list` grew by 4.
+
+Cost: interpreted, the same time (1.55–1.56 s, 0.65 s). Compiled, an `@a = …`
+or `%h = …` into a container another name holds retires 7.5% more
+instructions (it now refills it; before it replaced it, and the other name
+kept the old contents), one no one else holds 1.4% more (0.28–0.31 s,
+0.28–0.29 s); a Pair built retires 0.6% fewer.
+
+After: 6 probes differ under `--exe` and 6 under `-O`, all listed: the
+for-grep pair, three `require` imports and a documented LTM gap; four
+listed ones now agree and are pruned.
+
+Still differing, found here:
+
+- **`for @a.grep(…)`** (2 probes) runs the grep first interpreted, as
+  recorded in the part that found it.
+- **`Pair.new('b', @a[0])` and `b => @a[0]`** copy the element in the
+  interpreter; Rakudo binds it.
+- **`5[$i]:exists`** with `$i = -1` is True in both tiers (evalIndex's
+  adverb arm reads -1 as the item, for a `*-1` resolved against no length).
+- **`$p.value++` on `a => 1`** is X::Assignment::RO here, X::Multi::NoMatch
+  in Rakudo.
+- **`\(1, 2, :k(3))[*-1]`** is the named `k => 3` in both tiers; Rakudo
+  counts the positionals only and answers 2. Older than this part.
 
 ## Phase 6 — the backlog
 

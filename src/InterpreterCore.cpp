@@ -28714,10 +28714,9 @@ Value Interpreter::evalIndex(Index* idx) {
         if (iv.t == VT::Code && iv.code() && iv.code()->ci().isWhateverCode) {
             long long n = whateverPos(iv, base.hash() ? (long long)base.hash()->size() : 0).toInt();
             if (n < 0) return negIndexFailure(n);
-            return n == 0 ? base : Value::any();
+            iv = Value::integer(n);   // (past the one item: out of range)
         }
-        if (iv.t != VT::Array && iv.t != VT::Range && iv.toInt() == 0) return base;
-        return Value::any();
+        return scalarAsListIndex(base, iv, idx->adverb, false);   // (`%h[1]` is out of range, `%h[0..0]` a slice)
     }
     // array/list slice: @a[1..*], @a[0,2,4], @a[@indices]
     if (!idx->isHash && (base.t == VT::Array || base.t == VT::Range || base.t == VT::Str)) {
@@ -29010,7 +29009,8 @@ Value Interpreter::evalIndex(Index* idx) {
                // (`.key ~~ / ^ (\w+) /[0]`). Answering Any there made the
                // smartmatch `$key ~~ Any` — True — and the option's name became
                // "True". An object with its own AT-POS never reaches here.
-               base.t == VT::Regex || base.t == VT::Object) {
+               base.t == VT::Regex || base.t == VT::Object ||
+               base.t == VT::Hash) {   // (…and a Date, a Set, a Map, a Promise: a Hash of a kind)
         // (scalarAsListIndex) Past its one item the answer is an ARMED FAILURE, not a throw:
         // Rakudo's is a Failure too, and the soft form is what keeps
         // S03-operators/assign.t alive where rakupp wrongly makes `@p[0]` a
@@ -29041,7 +29041,7 @@ Value Interpreter::scalarAsListIndex(const Value& base, const Value& ivRaw, std:
         long long i = (ixv.t == VT::Code && ixv.code() && ixv.code()->ci().isWhateverCode)
                         ? callCallable(ixv, ValueList{Value::integer(1)}).toInt()
                         : ixv.toInt();
-        if (sadv == "exists") return Value::boolean(i == 0 || i == -1);
+        if (sadv == "exists") return Value::boolean(i == 0);   // (`5[-1]` is out of range; `*-1` read 0 above)
         if (sadv == "delete")
             return armedFailure("X::AdHoc",
                 "Can not remove elements from a " + base.typeName());
@@ -29050,7 +29050,7 @@ Value Interpreter::scalarAsListIndex(const Value& base, const Value& ivRaw, std:
         // every index is (Any). A bare type object is still the one-item
         // list above: `(Any)[1]` is the Failure (sheet NA-35; Rakudo both)
         if (undefInContainer) return Value::any();
-        if (i == 0 || i == -1) return base;
+        if (i == 0) return base;
         // The Failure carries the exception's OWN attributes — `.what`,
         // `.got`, `.range` — not just a message, because that is what a
         // caller inspects (Nil-Any sheet NA-35).

@@ -348,5 +348,15 @@ agree('fatal-subscript-and-accessor', q:to/END/, 'X::OutOfRange|X::Str::Numeric|
     class A { has $.name = "Rex"; method d { $.name ~ "!" } }; class B is A { method name { "Bobby" } }; say B.new.d;
     END
 
+# Phase 5, part 9: a bare proto is no candidate, `@a = …` keeps the Array, a Pair of a
+# value is read-only, a Version or a Date read positionally is a one-item list
+agree('proto-store-pair-scalar', q:to/END/, 'intstr|died X::Multi::NoMatch|[5 6]|{z => 0}|X::Assignment::RO|{c => 2}|v1.2|X::OutOfRange|2020-01-01');
+    class C { proto method p(|) {*}; multi method p(Int $x) { "int" }; multi method p(Str $x) { "str" } };
+    say C.new.p(1), C.new.p("a"); say (try C.new.p(1.5)) // "died {$!.^name}";
+    sub f(@p) { @p = 5, 6 }; my @b = 1; f(@b); say @b; sub g(%p) { %p = z => 0 }; my %c = y => 1; g(%c); say %c;
+    my $p = a => 1; say (try { $p.value = 5; 1 }) // $!.^name; my %h = c => 1; .value++ for %h.pairs; say %h;
+    my $v = Version.new("1.2"); say $v[0]; say (try $v[1]) // $!.^name; say Date.new(2020, 1, 1)[0];
+    END
+
 say $fails ?? "FAIL ($fails)" !! 'PASS';
 exit $fails ?? 1 !! 0;

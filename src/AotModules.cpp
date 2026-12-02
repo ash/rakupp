@@ -499,7 +499,7 @@ Value rtAotAttrAssign(Interpreter& I, const Value& self, Expr* node, bool inClos
             t->attrTwin = ve->attrTwin;
             t->line = ve->line;
             slot->target = std::move(t);
-            slot->value = std::make_unique<VarExpr>("$\x01aot-value");
+            slot->value = std::make_unique<VarExpr>("\x01aot-value");
             slot->line = ve->line;
         }
         as = slot.get();
@@ -509,7 +509,7 @@ Value rtAotAttrAssign(Interpreter& I, const Value& self, Expr* node, bool inClos
     (void)inClosure;   // self comes from the scope either way
     scope->parent = tcx.cur;
     scope->define("self", self);
-    scope->define("$\x01aot-value", std::move(v));
+    scope->define("\x01aot-value", std::move(v));
     struct Restore { ExecContext& t; std::shared_ptr<Env> s; ~Restore() { t.cur = std::move(s); } } r{tcx, tcx.cur};
     tcx.cur = scope;
     return I.eval(as);
@@ -534,7 +534,7 @@ Value rtAccessorAssign(Interpreter& I, Value& inv, const std::string& name, Valu
             mc->inv = std::make_unique<VarExpr>("$\x01aot-inv");
             mc->method = name;
             slot->target = std::move(mc);
-            slot->value = std::make_unique<VarExpr>("$\x01aot-value");
+            slot->value = std::make_unique<VarExpr>("\x01aot-value");
         }
         as = slot.get();
     }
@@ -542,7 +542,7 @@ Value rtAccessorAssign(Interpreter& I, Value& inv, const std::string& name, Valu
     auto scope = makeSlabShared<Env>();
     scope->parent = tcx.cur;
     scope->define("$\x01aot-inv", *inv.deref());
-    scope->define("$\x01aot-value", std::move(v));
+    scope->define("\x01aot-value", std::move(v));
     struct Restore { ExecContext& t; std::shared_ptr<Env> s; ~Restore() { t.cur = std::move(s); } } rs{tcx, tcx.cur};
     tcx.cur = scope;
     return I.eval(as);   // (an object, an Array, a Pair share what the store writes)

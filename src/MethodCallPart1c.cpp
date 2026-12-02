@@ -437,6 +437,10 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
         // argument EXPRESSION is what says which, so ask it.
         if (pos.size() >= 2 && rwArgs && rwArgs->size() > 1) {
             p.pairValRO = !exprNamesContainer((*rwArgs)[1].get());
+            // …and a variable's container is the one it holds: `$p.value = 7` writes $x
+            bool bare = false;
+            if (auto c = exprVarCell((*rwArgs)[1].get(), &bare)) { p.setPairVal(std::move(c)); p.setPairLive(); }
+            else if (bare) p.pairValRO = true;
             // `Pair.new("foo", my Int $)` — a TYPED container: an assignment
             // through `.value` is checked against the type (see lvalue())
             if (const Expr* ae = (*rwArgs)[1].get(); ae && ae->kind == NK::VarExpr) {

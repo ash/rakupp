@@ -7327,5 +7327,15 @@ Value Interpreter::varNamed(const std::string& name, unsigned marks, const std::
     return eval(ve);
 }
 
-} // namespace rakupp
+// `%h = …` compiled, into a Hash another name holds too (`my $r = %h`, a
+// routine's `%p`, `my %x := $o.h`): refilled where it is, as the
+// interpreter's store does, so the other name sees it. A Hash no one else
+// holds takes the new one.
+Value rtHashAssignTo(Value& lv, Value h) {
+    if (lv.t != VT::Hash || lv.payloadUnique() || !lv.hash() || h.t != VT::Hash || !h.hash() || lv.hash() == h.hash()) return h;
+    auto c = h.payloadUnique() ? std::move(*h.hash()) : *h.hash();   // (a fresh one is moved, not copied)
+    *lv.hash() = std::move(c);
+    return lv;
+}
 
+} // namespace rakupp

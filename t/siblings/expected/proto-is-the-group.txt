@@ -1,0 +1,43 @@
+=== proto-method-bare
+| intstr
+| died X::Multi::NoMatch
+[exit 0]
+=== proto-method-typed-signature
+| intany
+[exit 0]
+=== proto-method-with-a-body
+| <int><str>
+[exit 0]
+=== proto-method-alone
+| died X::Multi::NoMatch
+| 1
+[exit 0]
+=== proto-method-in-a-chain
+| died X::Multi::NoMatch
+| died X::Multi::NoMatch
+| int
+[exit 0]
+=== proto-method-in-a-parent
+| intstr
+[exit 0]
+=== proto-method-in-a-role
+| int
+| died X::Multi::NoMatch
+[exit 0]
+=== proto-sub-bare
+| intstr
+| died X::Multi::NoMatch
+[exit 0]
+=== proto-sub-typed-signature
+| any
+| any
+[exit 0]
+=== proto-sub-with-a-body
+| <int><str>
+[exit 0]
+=== proto-sub-alone
+| died X::Multi::NoMatch
+[exit 0]
+=== proto-sub-body-reads-its-arguments
+| intneg
+[exit 0]

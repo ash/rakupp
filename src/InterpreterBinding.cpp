@@ -3910,7 +3910,8 @@ Value Interpreter::idxW(const Value& base, Value key, bool isHash) {
         throw RakuError{Value::typeObj("X::Cannot::Lazy"), "Cannot use a Whatever index on an infinite list"};
     long long n = (base.t == VT::Array && base.arr()) ? (long long)base.arr()->size()
                 : base.t == VT::Range ? (long long)base.flatten().size()
-                : rtIsBuf(base) ? base.blobElems() : 0;   // (`$b[*-1]`: a Buf's or a Blob's elements)
+                : base.t == VT::Hash && base.hashKind.empty() && base.hash() ? (long long)base.hash()->size()   // (`%h[*-1]` counts its pairs, as evalIndex)
+                : rtIsBuf(base) ? base.blobElems() : rtScalarAsListBase(base) ? 1 : 0;   // (`$b[*-1]`: a Buf's elements; `5[*-1]` one)
     if (key.t == VT::Code && key.code() && key.code()->ci().isWhateverCode)
         key = callCallable(key, ValueList{Value::integer(n)});
     if (key.t == VT::Whatever) { // @a[*] — the whole list / %h{*} — all values
@@ -4384,6 +4385,9 @@ Value& Interpreter::accessorRef(Value& base, const std::string& name) {
                 }
         return base.obj()->attrs[acc ? *slot : name];
     }
+    // a Pair's `.value` is its container, unless it holds a value (`a => 1`): `.value++ for %h.pairs`
+    if (base.t == VT::Pair && name == "value" && base.pairVal())
+        { if (base.pairValRO) throwImmutable(*base.pairVal()); return *base.pairVal(); }
     // `42.abs = 1` compiled: the refusal names the method's answer (rakudo#1987)
     if (base.t == VT::Int || base.t == VT::Num || base.t == VT::Rat || base.t == VT::Str || base.t == VT::Bool ||
         (base.t == VT::Array && base.isList)) { ValueList none; throwImmutable(methodCall(base, name, none)); }
@@ -5392,7 +5396,9 @@ static inline void detonateFailureKeyAt(const Value& key) {
 bool rtScalarAsListBase(const Value& base) {
     return base.t == VT::Pair || base.t == VT::Int || base.t == VT::Num || base.t == VT::Rat ||
            base.t == VT::Bool || base.t == VT::Complex || base.t == VT::Regex ||
-           (base.t == VT::Type && base.s != "Mu") || (base.t == VT::Str && base.hashKind.empty()) ||
+           (base.t == VT::Type && base.s != "Mu") || (base.t == VT::Str && base.hashKind != "Blob" && base.hashKind != "Buf" && base.hashKind != "CArray") ||
+           (base.t == VT::Hash && base.hashKind != "IO::Path::Parts" && base.hashKind != "Failure" &&
+            base.hashKind != "CArray" && base.hashKind != "Pointer") ||   // (a Version, an IO::Path; a Date, a Set, a Map)
            (base.t == VT::Object && base.obj() && !base.obj()->hasBoxed &&
             !(base.obj()->cls && base.obj()->cls->findMethod("AT-POS")));
 }
@@ -9557,7 +9563,11 @@ Value rtNativeArrayNew(Interpreter& I, const char* type, const char* name, Value
 // …and `@a = …` into a container that exists: a typed one as the interpreter
 // stores it; any other as a compiled `@a = …` always did
 Value rtArrayAssignTo(Interpreter& I, Value& lv, Value rhs, const char* name, bool dollarSource) {
-    if (lv.t != VT::Array || lv.ofType().empty() || lv.shape()) return rtArrayVal(rtNilToAny(std::move(rhs)));
+    if (lv.t != VT::Array || lv.ofType().empty() || lv.shape()) {   // (…and one another name holds too — `my $r = @a`, a
+        Value nv = rtArrayVal(rtNilToAny(std::move(rhs)));            // routine's `@p`, `my @x := $o.a` — is refilled where it is)
+        if (lv.t != VT::Array || lv.payloadUnique() || lv.shape() || nv.t != VT::Array || !nv.arr() || lv.arr() == nv.arr()) return nv;
+        ValueList c = nv.payloadUnique() ? std::move(*nv.arr()) : *nv.arr(); *lv.arr() = std::move(c); return lv;
+    }
     I.refuseLazyNative(lv, rhs);
     I.arrayStore(lv, rhs, true, dollarSource, name);
     return lv;

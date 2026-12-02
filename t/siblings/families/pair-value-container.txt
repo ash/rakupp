@@ -1,0 +1,26 @@
+# A Pair holds its value's CONTAINER when the value names one (`a => $x`,
+# `Pair.new('a', $x)`), so `$p.value = 5` writes $x; a Pair of a value
+# (`a => 1`, `:d(4)`, `$k => 3`) refuses the write, X::Assignment::RO.
+# Compiled, a Pair took a copy either way: the write went into the Pair and
+# not into $x, and a Pair of a value took it. Now a Pair of a value is
+# read-only compiled too, and a program that writes a Pair's `.value` where a
+# Pair may hold a container is the interpreter's.
+# Class: what `.value = …` writes, by what the Pair was built from.
+=== literal-value
+my $p = a => 1; say (try { $p.value = 5; 1 }) // $!.^name; say $p;
+=== colon-pair-value
+my $p = :d(4); say (try { $p.value = 1; 1 }) // $!.^name; my $q = :flag; say (try { $q.value = False; 1 }) // $!.^name;
+=== computed-key-literal-value
+my $k = 'z'; my $p = $k => 3; say (try { $p.value = 4; 1 }) // $!.^name; say (try { $p.value += 2; 1 }) // $!.^name; say $p;
+=== parenthesized
+my $q = (b => 2); say (try { $q.value = 3; 1 }) // $!.^name;
+=== variable-value-writes-back
+my $x = 1; my $p = a => $x; $p.value = 5; say $p, " ", $x;
+=== pair-new
+my $x = 1; my $p = Pair.new('a', $x); $p.value = 7; say $x; my $pr = Pair.new('e', 1); say (try { $pr.value = 2; 1 }) // $!.^name;
+=== hash-pairs-write-through
+my %h = c => 1; my $hp = %h.pairs[0]; $hp.value = 9; say %h; for %h.pairs { .value = 7 }; say %h; .value++ for %h.pairs; say %h;
+=== key-is-read-only
+my $p = a => 1; try { $p.key = 'b' }; say $!.^name; my $x = 2; my $q = b => $x; try { $q.key = 'c' }; say $!.^name;
+=== values-unchanged-for-readers
+my $x = 1; my @ps = (a => 1), (b => $x); say @ps.map(*.value).sum; say (a => 1).raku, (:x).raku;

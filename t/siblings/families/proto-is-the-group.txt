@@ -1,0 +1,33 @@
+# A `proto` whose whole body is `{*}` names a dispatch group and is no
+# candidate of it; a proto with a body of its own runs that body around the
+# dispatch. Compiled, a proto METHOD was the group's first candidate, so every
+# call answered `*` (`C.new.p(1)` was `*`, a miss was `*` too), and a proto
+# sub's own signature ordered it first (`proto p(Int $) {*}`: `p(1)` was `*`);
+# a proto with a body dropped the body (`<int>` was `int`). Now a bare proto
+# leaves the compiled dispatcher and one with a body is the interpreter's.
+# Class: what a proto is to its group, sub or method, bare or with a body,
+# alone or with candidates, in a class, a subclass or a role.
+=== proto-method-bare
+class C { proto method p(|) {*}; multi method p(Int $x) { 'int' }; multi method p(Str $x) { 'str' } }; say C.new.p(1), C.new.p('a'); say (try C.new.p(1.5)) // "died {$!.^name}";
+=== proto-method-typed-signature
+class C { proto method p($) {*}; multi method p(Int $x) { 'int' }; multi method p($x) { 'any' } }; say C.new.p(1), C.new.p('a');
+=== proto-method-with-a-body
+class C { proto method p($) { '<' ~ {*} ~ '>' }; multi method p(Int $x) { 'int' }; multi method p(Str $x) { 'str' } }; say C.new.p(1), C.new.p('s');
+=== proto-method-alone
+class C { proto method q(|) {*} }; say (try C.new.q(1)) // "died {$!.^name}"; say C.^can('q').elems;
+=== proto-method-in-a-chain
+class C { proto method p(|) {*}; multi method p(Int $x) { 'int' }; method t { self.p('s') } }; class D is C { method t { callsame() } }; say (try D.new.t) // "died {$!.^name}"; say (try C.new.t) // "died {$!.^name}"; say D.new.p(3);
+=== proto-method-in-a-parent
+class C { proto method p(|) {*}; multi method p(Int $x) { 'int' } }; class D is C { multi method p(Str $x) { 'str' } }; say D.new.p(1), D.new.p('a');
+=== proto-method-in-a-role
+role R { proto method p(|) {*}; multi method p(Int $x) { 'int' } }; class C does R { }; say C.new.p(1); say (try C.new.p('a')) // "died {$!.^name}";
+=== proto-sub-bare
+proto sub p(|) {*}; multi sub p(Int $x) { 'int' }; multi sub p(Str $x) { 'str' }; my $n = 1.5; say p(1), p('a'); say (try p($n)) // "died {$!.^name}";
+=== proto-sub-typed-signature
+proto sub p(Int $) {*}; multi sub p($x) { 'any' }; my $s = 's'; say (try p($s)) // "died {$!.^name}"; say p(1);
+=== proto-sub-with-a-body
+proto sub p($) { '<' ~ {*} ~ '>' }; multi sub p(Int $x) { 'int' }; multi sub p(Str $x) { 'str' }; say p(1), p('s');
+=== proto-sub-alone
+proto sub q(|) {*}; my &f = &q; say (try f(1)) // "died {$!.^name}";
+=== proto-sub-body-reads-its-arguments
+proto sub p($x) { $x > 0 ?? {*} !! 'neg' }; multi sub p(Int $x) { 'int' }; say p(1), p(-1);

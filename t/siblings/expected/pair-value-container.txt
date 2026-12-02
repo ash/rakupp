@@ -1,0 +1,36 @@
+=== literal-value
+| X::Assignment::RO
+| a => 1
+[exit 0]
+=== colon-pair-value
+| X::Assignment::RO
+| X::Assignment::RO
+[exit 0]
+=== computed-key-literal-value
+| X::Assignment::RO
+| X::Assignment::RO
+| z => 3
+[exit 0]
+=== parenthesized
+| X::Assignment::RO
+[exit 0]
+=== variable-value-writes-back
+| a => 5 5
+[exit 0]
+=== pair-new
+| 7
+| X::Assignment::RO
+[exit 0]
+=== hash-pairs-write-through
+| {c => 9}
+| {c => 7}
+| {c => 8}
+[exit 0]
+=== key-is-read-only
+| X::Assignment::RO
+| X::Assignment::RO
+[exit 0]
+=== values-unchanged-for-readers
+| 2
+| :a(1):x
+[exit 0]

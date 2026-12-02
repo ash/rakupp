@@ -13,6 +13,7 @@
 #include <string>
 
 namespace rakupp {
+bool exprNamesContainer(const Expr* e);   // Interpreter.cpp
 
 // A call to the built-in `name` that native code cannot do as the interpreter
 // does; nullptr for any other. `inTopic`: a native topic is in force (a routine
@@ -307,6 +308,34 @@ std::string nkName(NK k) {
         case NK::SubsetDecl: return "a subset declaration";
     }
     return "an unsupported construct (node kind " + std::to_string((int)k) + ")";
+}
+
+// A Pair holds its value's CONTAINER when the value names one (`a => $x`,
+// `k => @a[0]`, `Pair.new(k, $x)`): `$p.value = 5` writes $x. A native
+// variable is a C++ value the Pair copies, so a program that writes a Pair's
+// `.value` (`=`, `+=`, `++`, …) and builds such a Pair is the interpreter's.
+// (A Pair of a value refuses the write compiled too: rtPairRO.)
+const char* pairCellRefusal(const Program& prog) {
+    bool cell = false, writes = false;
+    auto isValue = [](const Expr* e) {
+        return e && e->kind == NK::MethodCall && static_cast<const MethodCall*>(e)->method == "value";
+    };
+    std::function<void(Node*)> walk = [&](Node* n) {
+        if (!n || (cell && writes)) return;
+        if (n->kind == NK::Pair && exprNamesContainer(static_cast<PairExpr*>(n)->value.get())) cell = true;
+        if (n->kind == NK::MethodCall) {
+            auto* m = static_cast<MethodCall*>(n);
+            if (m->method == "new" && m->inv && m->inv->kind == NK::NameTerm && static_cast<NameTerm*>(m->inv.get())->name == "Pair")
+                cell = true;
+        }
+        if (n->kind == NK::Assign && isValue(static_cast<Assign*>(n)->target.get())) writes = true;
+        if (n->kind == NK::Unary && (static_cast<Unary*>(n)->op == "++" || static_cast<Unary*>(n)->op == "--") &&
+            isValue(static_cast<Unary*>(n)->operand.get()))
+            writes = true;
+        forEachAstChild(n, walk);
+    };
+    for (auto& st : prog.stmts) walk(st.get());
+    return cell && writes ? "a write to a Pair's `.value` where a Pair may hold a variable's container" : nullptr;
 }
 
 }  // namespace rakupp

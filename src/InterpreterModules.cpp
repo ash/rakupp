@@ -6146,10 +6146,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 // Only a PURE `{*}` proto (a bare redispatcher) is excluded from
                 // dispatch; a proto with a real body (or an operator proto with no
                 // multis) stays a callable candidate.
-                c.code()->ciM().isProto = sd->isProto && sd->body.size() == 1 &&
-                    sd->body[0]->kind == NK::ExprStmt &&
-                    static_cast<ExprStmt*>(sd->body[0].get())->e &&
-                    static_cast<ExprStmt*>(sd->body[0].get())->e->kind == NK::Whatever;
+                c.code()->ciM().isProto = bareProto(sd);
                 c.code()->ciM().isProtoBody = sd->isProto && !c.code()->ci().isProto;
                 if (sd->isNative) { c.code()->coldM().isNative = true; c.code()->coldM().nativeLib = sd->nativeLib;
                                     c.code()->coldM().nativeLibSub = sd->nativeLibSub;

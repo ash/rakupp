@@ -201,4 +201,16 @@ std::string multiOrderRefusal(const std::vector<SubDecl*>& sorted, const std::ve
     return "";
 }
 
+// Is this `multi`/`proto` declaration left out of the native dispatcher? A bare
+// `proto … {*}` names the group and is no candidate (bareProto, as the
+// interpreter reads it); the dispatcher took it for the first one, and every
+// call answered `*`. A proto with a body of its own runs that body around the
+// dispatch (`{*}` inside it), which the native dispatcher does not do: the
+// group is the interpreter's.
+bool protoNotCandidate(const SubDecl* d) {
+    if (!d->isProto) return false;
+    if (!bareProto(d)) throw CodegenError{"a proto with a body of its own (" + d->name + ")"};
+    return true;
+}
+
 } // namespace rakupp

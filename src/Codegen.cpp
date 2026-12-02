@@ -29,7 +29,7 @@ const std::set<std::string>& testExports(); // CallCheck.cpp: the names `use Tes
 bool arithOpKnown(const std::string& op);    // InterpreterOperators.cpp: applyArith knows `op`
 bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // codegen/Operators.cpp
 std::string classRefusal(const ClassDecl*, const std::set<std::string>&); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
-bool multiDefers(const std::vector<SubDecl*>& cands); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
+bool multiDefers(const std::vector<SubDecl*>& cands); bool protoNotCandidate(const SubDecl*); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
                               int (*)(const SubDecl*));   // codegen/MultiOrder.cpp
 std::string introspectionRefusal(const Program&, bool evalCut); bool introspectiveCallName(const std::string&); // codegen/Introspection.cpp
 const char* routineIntrospectionRefusal(const Program&);
@@ -42,7 +42,7 @@ bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set
 std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
 
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
-const char* sigillessSlurpyRefusal(const Program& prog);   // codegen/Refusals.cpp
+const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
 bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
@@ -3675,10 +3675,10 @@ struct Codegen {
                 if (p->keyExpr) {
                     auto isVar = [](Expr* x) { return x && x->kind == NK::VarExpr ? "true" : "false"; };
                     // (a regex key is the Regex: `.trans(/\s/ => '_')`, exVal)
-                    return "rtPairOf(" + exVal(p->keyExpr.get()) + ", " + val + ", " + isVar(p->keyExpr.get()) +
-                           ", " + isVar(p->value.get()) + ")";
+                    return std::string(exprNamesContainer(p->value.get()) ? "(" : "rtPairRO(") + "rtPairOf(" + exVal(p->keyExpr.get()) + ", " + val + ", " + isVar(p->keyExpr.get()) +
+                           ", " + isVar(p->value.get()) + "))";
                 }
-                return "Value::pair(" + cesc(p->key) + ", " + val + ")";
+                return std::string(exprNamesContainer(p->value.get()) ? "(" : "rtPairRO(") + "Value::pair(" + cesc(p->key) + ", " + val + "))";   // (a value, not a container, refuses `.value = …`)
             }
             case NK::ListExpr: {
                 auto* le = static_cast<ListExpr*>(e);
@@ -5115,7 +5115,7 @@ struct Codegen {
                 if (v->declare && v->d().declScope == "constant") return "rtConstPositional(RT, " + rhs + ")";   // (a List stays one)
                 return std::string(v->declare && v->d().declType.empty() ? "rtSelfPack(" : "(") + "rtArrayVal(rtNilToAny(" + rhs + ")))";
             }
-            if (!n.empty() && n[0] == '%') return "rtCoerceHash(" + rhs + ")"; // my %h = a=>1,…
+            if (!n.empty() && n[0] == '%') return !v->declare && !moduleMode_ ? "rtHashAssignTo(" + lvalueExpr(tgt) + ", rtCoerceHash(" + rhs + "))" : "rtCoerceHash(" + rhs + ")"; // my %h = a=>1,…
             // A store into a NATIVE scalar converts, checks and wraps as the
             // interpreter's does, and the value comes back carrying the width,
             // so the plain assignment around it keeps the variable native.
@@ -9627,7 +9627,7 @@ struct Codegen {
             if (mp->nameExpr) unsupported("a method with an indirect ::() name");
         std::map<std::string, int> multiSeq; // per-name candidate counter
         for (auto& mp : cd->methods) {
-            SubDecl* md = mp.get();
+            SubDecl* md = mp.get(); if (protoNotCandidate(md)) continue;
             const std::string mkey = methodKey(md);
             std::string fname = md->isMulti ? methodCandFn(cd->name, mkey, multiSeq[mkey]++)
                                             : methodFn(cd->name, mkey);
@@ -9760,7 +9760,7 @@ struct Codegen {
             std::map<std::string, std::vector<SubDecl*>> multis;
             std::map<std::string, int> seq;
             for (auto& mp : cd->methods) {
-                if (mp->isMulti) { multis[methodKey(mp.get())].push_back(mp.get()); continue; }
+                if (protoNotCandidate(mp.get())) { multis[methodKey(mp.get())]; continue; } if (mp->isMulti) { multis[methodKey(mp.get())].push_back(mp.get()); continue; }
                 line(1, "  " + ci + "->methods[" + cesc(methodKey(mp.get())) + "] = " + withPod(asSubmethod("([&]()->Value{ Value _c = Value::closure(" +   // (marked a user's, so
                         methodFn(cd->name, methodKey(mp.get())) + "); _c.code()->ciM().compiledMethod = true;" +   // a list's .gist asks it:
                         " return _c; }())", mp.get()), mp.get()) + ";");   // objMethodStrHook)
@@ -10207,7 +10207,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
         for (auto& nm : otherInit) g.topNumInit_.erase(nm);
     }
     // class-body `my` names, checked for collisions once the whole file is seen
-    if (const char* why = sigillessSlurpyRefusal(prog)) throw CodegenError{why};
+    if (const char* why = sigillessSlurpyRefusal(prog); why || (why = pairCellRefusal(prog))) throw CodegenError{why};
     { std::function<void(Node*)> w = [&](Node* n) {   // (tailResets_: a block whose value is a container's)
           if (!n || g.tailResets_) return;
           if (n->kind == NK::BlockExpr && !static_cast<BlockExpr*>(n)->isSub && !static_cast<BlockExpr*>(n)->body.empty() &&
@@ -10222,7 +10222,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
             if (d->isMethod) throw CodegenError{"a method sub at statement level"};
             if (d->name.empty()) throw CodegenError{"an anonymous sub at statement level"};
             if (d->isMulti) {
-                multiCands[d->name].push_back(d); g.multiNames.insert(d->name);
+                if (auto& mc = multiCands[d->name]; !protoNotCandidate(d)) mc.push_back(d); g.multiNames.insert(d->name);
                 if (d->isProto) g.multiProtos_[d->name] = d;
             }
             else {

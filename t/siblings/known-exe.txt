@@ -3,13 +3,9 @@
 # The gate passes these and fails on any other divergence. A probe that starts
 # to agree must come off this list (--tier=exe --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe --accept FAMILY).
-attribute-store-sources/range
 ltm-nested/multi-token-candidates-documented-gap
 map-runs-as-it-is-read/for-grep
 map-runs-as-it-is-read/statement-for-grep
-multi-defer/proto-method-with-no-match-in-a-chain
-readonly-errors/ro-pair-key
 require-imports/import-list-missing-symbol
 require-imports/require-import-list-then-own-sub-same-name
 require-imports/use-then-own-sub-same-name
-systemic-objects/version-methods

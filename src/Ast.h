@@ -1797,4 +1797,13 @@ inline std::string retLiteralText(const Expr* e) {
     return "";
 }
 
+// A proto whose whole body is `{*}`: it names a dispatch group and is no
+// candidate of it (the interpreter's ci().isProto; codegen's protoNotCandidate).
+// A proto with a body of its own runs that body around the dispatch.
+inline bool bareProto(const SubDecl* d) {
+    return d->isProto && d->body.size() == 1 && d->body[0]->kind == NK::ExprStmt &&
+           static_cast<const ExprStmt*>(d->body[0].get())->e &&
+           static_cast<const ExprStmt*>(d->body[0].get())->e->kind == NK::Whatever;
+}
+
 } // namespace rakupp

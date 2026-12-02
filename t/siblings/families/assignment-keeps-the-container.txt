@@ -1,0 +1,30 @@
+# `@a = …` and `%h = …` fill the Array or Hash the variable holds, so
+# everything else holding it sees the new contents: `my $r = @a`, a routine's
+# `@p` parameter, `my @x := $o.a`. Compiled, the variable took a new Array and
+# the others kept the old one (`sub f(@p) { @p = 5, 6 }` left the caller's
+# array alone). And `$o.a = 1..3` into an `is rw` `@` attribute stored the
+# Range as one element compiled (the value went through a `$` variable).
+# Class: a store into an existing container keeps the container, whatever
+# else holds it and whatever the value is.
+=== array-seen-through-a-scalar
+my @a = 1, 2; my $r = @a; @a = 3, 4; say $r; @a = (); say $r.elems;
+=== hash-seen-through-a-scalar
+my %h = a => 1; my $q = %h; %h = b => 2; say $q; %h = (); say $q.elems;
+=== array-parameter
+sub f(@p) { @p = 5, 6 }; my @b = 1; f(@b); say @b; sub g(@p) { @p = @p.map(* * 2) }; g(@b); say @b;
+=== hash-parameter
+sub f(%p) { %p = z => 0 }; my %c = y => 1; f(%c); say %c;
+=== bound-to-an-accessor
+class K { has @.k; has %.h }; my $k = K.new(k => (1,), h => { a => 1 }); my @m := $k.k; @m = 2, 3; say $k.k; my %n := $k.h; %n = b => 2; say $k.h;
+=== bound-to-an-rw-accessor
+class A { has @.a is rw }; my $o = A.new(a => (1, 2)); my @x := $o.a; @x = 5, 6; say $o.a; @x[0] = 0; say $o.a;
+=== in-an-array-of-arrays
+my @a = 1; my @outer = $(@a), 0; @a = 7, 8; say @outer[0];
+=== self-referencing
+my @s = 1, 2; my $r = @s; @s = 0, |@s; say $r; say @s.elems;
+=== rw-accessor-takes-a-range
+class A { has @.a is rw; has %.h is rw; has $.s is rw }; my $o = A.new; $o.a = 1..3; say $o.a.raku; $o.h = 1..4; say $o.h.sort.raku; $o.s = 1..2; say $o.s.raku; my $r = 1..2; $o.a = $r; say $o.a.elems;
+=== rw-accessor-takes-a-seq-and-a-list
+class A { has @.a is rw }; my $o = A.new; my @src = 4, 5; $o.a = @src; say $o.a.raku; $o.a = (1..2).map(* * 2); say $o.a.raku; $o.a = (7, 8); say $o.a.raku; $o.a = [9]; say $o.a.raku;
+=== attribute-assigned-in-a-method
+class A { has @.a; has %.h; method m { @!a = 7..8; %!h = 1..4 } }; my $o = A.new; my $held = $o.a; $o.m; say $o.a, " ", $held; say $o.h.sort;

@@ -3882,6 +3882,7 @@ Value rtPairOf(const Value& kv, Value value, bool kVar, bool vVar) {
     if (Value code = rtPairCurry(kv, value, kVar, vVar); code.t == VT::Code) return code;
     return rtPairKeyed(kv, std::move(value));
 }
+Value rtPairRO(Value p) { if (p.t == VT::Pair) p.pairValRO = true; return p; }
 
 Value rtSlipOf(const Value& v);   // InterpreterCore.cpp — the interpreter's own `|`
 // `|x` in value position is the interpreter's prefix `|` (slipOf): its copy

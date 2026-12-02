@@ -1,0 +1,46 @@
+=== array-seen-through-a-scalar
+| [3 4]
+| 0
+[exit 0]
+=== hash-seen-through-a-scalar
+| {b => 2}
+| 0
+[exit 0]
+=== array-parameter
+| [5 6]
+| [10 12]
+[exit 0]
+=== hash-parameter
+| {z => 0}
+[exit 0]
+=== bound-to-an-accessor
+| [2 3]
+| {b => 2}
+[exit 0]
+=== bound-to-an-rw-accessor
+| [5 6]
+| [0 6]
+[exit 0]
+=== in-an-array-of-arrays
+| [7 8]
+[exit 0]
+=== self-referencing
+| [0 1 2]
+| 3
+[exit 0]
+=== rw-accessor-takes-a-range
+| [1, 2, 3]
+| ("1" => 2, "3" => 4).Seq
+| 1..2
+| 1
+[exit 0]
+=== rw-accessor-takes-a-seq-and-a-list
+| [4, 5]
+| [2, 4]
+| [7, 8]
+| [9]
+[exit 0]
+=== attribute-assigned-in-a-method
+| [7 8] [7 8]
+| (1 => 2 3 => 4)
+[exit 0]

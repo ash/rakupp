@@ -72,3 +72,11 @@ my @a = 1, 2; say (@a{0}).^name; say @a<x>:exists; my $l = (1, 2); say $l<a>.^na
 my @a; say (@a<x>:delete).^name;
 === capture-missing-key
 say \(1)<i>.raku; say \(1, :i(2))<i>;
+=== kinds-at-0-and-past
+sub t($x) { my $b = $x[1]; say $x[0].^name, " ", ($b ~~ Failure ?? $b.exception.^name !! $b.^name), " ", $x[0..0].map(*.^name).join(","); $b.so }; t Date.new(2020, 1, 1); t DateTime.new(0); t (1..2).Set; t Bag.new(1); t (a => 1).Map; t %(a => 1); t Version.new('1.2'); t 'a'.IO; t Instant.from-posix(0); t Duration.new(1); t Promise.new; t Channel.new;
+=== kinds-in-a-variable
+my $v = Version.new('1.2a'); say $v[0]; say (try $v[1]) // $!.^name; my $d = Date.new(2020, 1, 1); say $d[0]; say $d[*-1]; say $d[*-2].^name; my $s = set 1; say $s[0].^name; say (try { my $x = $s[1]; 'alive' }) // $!.^name;
+=== hash-positionally
+my %h = a => 1, b => 2; say %h[0].elems; say (try %h[1]) // $!.^name; say %h[*-1].^name; say %h[*-2].^name; say %h[0..0].elems; my %e; say %e[*-1].^name; say %e[0].^name;
+=== negative-index
+my $i = -1; say 5[$i].^name; say 'ab'[$i].^name; my %h; say %h[$i].^name; say 5[*-1]; say 5[*-2].^name;

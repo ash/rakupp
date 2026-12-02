@@ -138,3 +138,42 @@
 | Nil
 | 2
 [exit 0]
+=== kinds-at-0-and-past
+| Date X::OutOfRange Date
+| DateTime X::OutOfRange DateTime
+| Set X::OutOfRange Set
+| Bag X::OutOfRange Bag
+| Map X::OutOfRange Map
+| Hash X::OutOfRange Hash
+| Version X::OutOfRange Version
+| IO::Path X::OutOfRange IO::Path
+| Instant X::OutOfRange Instant
+| Duration X::OutOfRange Duration
+| Promise X::OutOfRange Promise
+| Channel X::OutOfRange Channel
+[exit 0]
+=== kinds-in-a-variable
+| v1.2.a
+| X::OutOfRange
+| 2020-01-01
+| 2020-01-01
+| Failure
+| Set
+| X::OutOfRange
+[exit 0]
+=== hash-positionally
+| 2
+| X::OutOfRange
+| Failure
+| Hash
+| 1
+| Failure
+| Hash
+[exit 0]
+=== negative-index
+| Failure
+| Failure
+| Failure
+| 5
+| Failure
+[exit 0]
