@@ -40,7 +40,12 @@ say something worth quoting.
 | 12 October 2026 | [Raku Weekly 2026.41](https://rakuweekly.blog/2026/10/12/2026-41-riscy-business/) | Elizabeth Mattijsen | the RISC-V and module-install posts, Webraku; a corner on the 2colours article |
 | 14 October 2026 | [on Hacker News](https://news.ycombinator.com/item?id=50091511) | F3nd0, Elizabeth Mattijsen | Raku++ named in passing as a vibe-coded project; the reply that it is not, and the definitions of the term |
 | 26 October 2026 | [Raku Weekly 2026.42/43](https://rakuweekly.blog/2026/10/26/2026-42-43-appropriate-raku/) | Elizabeth Mattijsen | the Learn Raku app for iOS and Android, and the two posts that came with it |
+| 2 November 2026 | [Raku Weekly 2026.44](https://rakuweekly.blog/2026/11/02/2026-44-new-doc-beta/) | Elizabeth Mattijsen | the new docs site's beta, with Raku++ and Mutsu as its two in-browser compilers; Arduino in the module list |
+| 9 November 2026 | [Raku Weekly 2026.45](https://rakuweekly.blog/2026/11/09/2026-45-general-koan/) | Elizabeth Mattijsen | the Raku-on-Arduino post; Arduino::LEDMatrix and Arduino::WiFi |
+| 17 November 2026 | [Raku Weekly 2026.46](https://rakuweekly.blog/2026/11/17/2026-46-secure-release/) | Elizabeth Mattijsen | a section on commercial support for Raku++; MicroBit |
+| 23 November 2026 | [Raku Weekly 2026.47](https://rakuweekly.blog/2026/11/23/2026-47-foundation-models/) | Elizabeth Mattijsen | the slides of the London Perl & Raku Workshop talk |
 | 29 November 2026 | [YAPC::Tokyo 2026](https://64p.org/talks/20261129-yapc-tokyo-mutsu/index.html), a talk | tokuhirom | the mutsu talk: a section on Raku++, mutsu's bench CI measuring against it, and its integer kernels as the idea behind mutsu's native kernels |
+| 2 December 2026 | [Raku Advent Calendar, Day 2](https://raku-advent.blog/2026/12/02/day-2-ringing-in-the-greetings/) | Richard Hainsworth | Raku++ compiling the docs site's greeting selector to JavaScript; Raku++ and mutsu as the year's gifts |
 
 ## Raku Weekly News
 
@@ -134,6 +139,35 @@ After that it has been steady, roughly a mention per release or per post:
   closing words call it a fully functional Raku on mobile devices. F3nd0's
   Hacker News comment is in the comments-about-Raku list, and JSON::Native
   among the updated modules.
+- [**2026.44 New Doc Beta**](https://rakuweekly.blog/2026/11/02/2026-44-new-doc-beta/)
+  (2 November 2026) — the issue opens on the beta of the new documentation
+  site, [dev.docs.raku.org](http://dev.docs.raku.org/), whose list of
+  features includes two in-browser Raku compilers, Raku++ and Mutsu.
+  [Arduino](https://raku.land/zef:ash/Arduino), the stub for the
+  `use Arduino` built into Raku++, is in the new-module list.
+- [**2026.45 General Koan**](https://rakuweekly.blog/2026/11/09/2026-45-general-koan/)
+  (9 November 2026) — an *Andrew's Corner* on
+  [Raku on Arduino](https://andrewshitov.com/2026/11/05/raku-on-arduino/),
+  blinking an LED, with the
+  [/r/rakulang comments](https://www.reddit.com/r/rakulang/comments/1xp9bah/comment/19s9wwmgns7gj/).
+  [Arduino::LEDMatrix](https://raku.land/zef:ash/Arduino::LEDMatrix) and
+  [Arduino::WiFi](https://raku.land/zef:ash/Arduino::WiFi) are new modules,
+  Arduino an updated one.
+- [**2026.46 Secure Release**](https://rakuweekly.blog/2026/11/17/2026-46-secure-release/)
+  (17 November 2026) — a section headed *Raku++ Support*: Andrew Shitov now
+  also provides [commercial support](https://deepsoft.online/software/rakupp-support)
+  for Raku++, quoting the offer. [MicroBit](https://raku.land/zef:ash/MicroBit)
+  is in the new-module list.
+- [**2026.47 Foundation Models**](https://rakuweekly.blog/2026/11/23/2026-47-foundation-models/)
+  (23 November 2026) — under *London Workshop*, the slides of the
+  [*Raku++ – a new Raku compiler*](https://act.yapc.eu/lpw2026/talk/8059) talk
+  at the London Perl & Raku Workshop
+  ([PDF](https://raw.githubusercontent.com/ash/talks/main/LPRW2026/RakuPP.pdf)).
+  JSON::Native among the updated modules.
+
+[2026.48 First Mutsu](https://rakuweekly.blog/2026/11/30/2026-48-first-mutsu/)
+(30 November 2026) opens on mutsu's 1.0.0 and links tokuhirom's YAPC::Tokyo
+slides (below), but does not name Raku++ itself, so it has no row.
 
 ## perlancar, August 2026
 
@@ -267,6 +301,42 @@ instructions Raku++ did.
 There is no criticism of Raku++ in it. The wider talk is about building a
 Raku with AI on top of Roast, the docs and Rakudo's own code, and it closes
 on thanks to Larry and the Raku community.
+
+## Richard Hainsworth's Advent post, December 2026
+
+[*Day 2 — Ringing in the Greetings*](https://raku-advent.blog/2026/12/02/day-2-ringing-in-the-greetings/)
+(2 December 2026), subtitled *Using Raku++ to create website functionality*,
+is Richard Hainsworth's Raku Advent Calendar post. It is the first entry in
+this file that is a tutorial: somebody else building with Raku++ and showing how.
+
+The opening, *Gifts this year*, names Raku++ ([raku.online](https://raku.online),
+in C++) and [mutsu](https://tokuhirom.github.io/mutsu/) (in Rust) as two new
+compilers developed this year with generative AI tools, both able to run in
+the browser through WASM, and calls them amazing gifts to the Raku community.
+On the new documentation site, [dev.docs.raku.org](https://dev.docs.raku.org)
+(still being developed), a terminal icon opens either one. The author chose
+Raku++ for the article as the one whose language, C++, the author knows
+better, expecting to look under the hood; the post apologises to mutsu's
+author for passing it over, and notes there was never a need to read the code.
+
+The rest of the post moves the JavaScript of the docs site's multi-language
+greeting selector into Raku, step by step: the greeting dictionary first,
+then the DOM updates through `use js;` and its `JS` object
+(`JS.document.getElementById`, `addEventListener`, `innerHTML`), then the
+whole selector. It links our [install guide](docs/guide/INSTALL.md), asks for
+a version after 5.11.0, and builds with
+`raku++ -o rFunctions.js --js --standalone r-functions.raku`; `is export` is
+what makes the Raku subs callable from JavaScript, the part the post calls
+magic. The three stages run as pages from
+[finanalyst/Advent2026_Articles](https://github.com/finanalyst/Advent2026_Articles).
+It closes that the move was remarkably easy and that more of the site's
+JavaScript, regexes above all, should follow.
+
+A footnote on Rakudo: a JavaScript backend was meant to give it the same,
+but that work came before WASM, and Rakudo's multi-threaded run-time does not
+fit the browser's single thread.
+
+There is no criticism of Raku++ in it.
 
 ## Adding an entry
 
