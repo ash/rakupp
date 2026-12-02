@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4, cf86aa05, f488639c, 3a20d6e1, 4298156d, 9961a34b.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4, cf86aa05, f488639c, 3a20d6e1, 4298156d, 9961a34b, b039e069.*
 
 ---
 
@@ -229,6 +229,15 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A loop reads its source as it goes, as in Rakudo** (b039e069): `for
+  @a.grep({…}) { … }` runs the grep's block for an element just before
+  the body that is handed it, as it does over a List or a Range; before,
+  the grep ran over the whole Array first, and so `last`, `next`, an `is
+  rw` parameter or a `push` in the body saw it run ahead. `my \x =
+  @a.grep({…}).first` stops at the first match, and `for
+  @a.grep({…}).first { … }` runs the block once, not twice. A `LAST`
+  phaser in a loop over a map, a gather or a file's lines no longer runs
+  the source one element ahead of the body.
 - **An import that meets the program, compiled as interpreted**
   (9961a34b): a compiled program whose own routine is named like one a
   module it uses exports, or that imports a module inside a block or
