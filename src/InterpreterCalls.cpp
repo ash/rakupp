@@ -3,6 +3,9 @@
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "InterpreterParts.h"
 #include "PlainValue.h"
+#include <map>
+#include <mutex>
+#include <tuple>
 
 namespace rakupp {
 bool argIsNeverContainer(const Expr* e) {
@@ -7299,6 +7302,29 @@ Value Interpreter::callCached(const Value& codeVal, ValueList args, const std::v
         cache->byGist.insert_or_assign(key, r);
     }
     return r;
+}
+
+// What a variable of that name reads as, the interpreter's own reading of it
+// in the running scope: compiled code asks this of a qualified `&Foo::bar`,
+// which no compiled routine is and no builtin either (it forwarded the call to
+// a builtin of that name, and `&Foo::bar // 5` was a `sub { ... }`). One node
+// per name, kept, as a parse keeps it.
+Value Interpreter::varNamed(const std::string& name, unsigned marks, const std::string& pseudoPkg) {
+    static std::mutex mu;
+    static std::map<std::tuple<std::string, unsigned, std::string>, std::unique_ptr<VarExpr>> nodes;
+    VarExpr* ve;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        auto& slot = nodes[{name, marks, pseudoPkg}];
+        if (!slot) {
+            slot = std::make_unique<VarExpr>(name);
+            slot->pkgSymbol = marks & 1; slot->viaPseudoPkg = marks & 2; slot->processScoped = marks & 4;
+            if (!pseudoPkg.empty()) slot->dm().pseudoPkg = pseudoPkg;
+        }
+        ve = slot.get();
+    }
+    ve->line = testLine();
+    return eval(ve);
 }
 
 } // namespace rakupp

@@ -43,3 +43,9 @@
 === threads
 | 10667
 [exit 0]
+=== callsame-in-a-multi-sub
+| int:any,str,any
+[exit 0]
+=== nextsame-and-callwith-in-a-multi-method
+| int:real:1.5 cool
+[exit 0]

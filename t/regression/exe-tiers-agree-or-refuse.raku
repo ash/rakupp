@@ -338,5 +338,15 @@ agree('type-name-resolves', q:to/END/, 'refused|refused|Int|refused|refused|refu
     say !defined &GLOBAL::nope; say C.q;
     END
 
+# A `try` block's subscript or prefix that hands back a Failure throws it, a
+# condition tests it, a Failure indexed is the Failure, and `$.x` is `self.x`.
+agree('fatal-subscript-and-accessor', q:to/END/, 'X::OutOfRange|X::Str::Numeric|False|1|Failure|3 X::OutOfRange|Bobby!');
+    my @a = 1, 2; my $k = -1; say (try { my $x = @a[$k]; 'alive' }) // $!.^name;
+    say (try { my $x = +"a"; 'alive' }) // $!.^name; say (try { defined @a[$k] }) // $!.^name;
+    say (try { 1 if @a[$k]; 1 }) // $!.^name; my $f = @a[$k]; say $f[0].^name;
+    my @g = [1, 2], [3, 4]; my $s = 0; try { for ^2 -> $i { $s += @g[1 - $i * 2][0] } }; say $s, " ", $!.^name;
+    class A { has $.name = "Rex"; method d { $.name ~ "!" } }; class B is A { method name { "Bobby" } }; say B.new.d;
+    END
+
 say $fails ?? "FAIL ($fails)" !! 'PASS';
 exit $fails ?? 1 !! 0;

@@ -143,10 +143,15 @@ const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::v
 // Is `e` a call that a `try` block's `use fatal` reaches — one whose Failure
 // throws where it is handed back? Not in a boolean or definedness context (the
 // parser's fatalExempt), and not a control call, which hands nothing back.
-bool fatalCallSite(const Expr* e) {
+// (`defined X` exempts its X here, as the interpreter's Call eval does: it is
+// asked before X is emitted.)
+bool fatalCallSite(Expr* e) {
     if (e->kind == NK::MethodCall) return !static_cast<const MethodCall*>(e)->fatalExempt;
+    if (e->kind == NK::Index) return !static_cast<const Index*>(e)->fatalExempt;   // (a subscript and a prefix are calls)
+    if (e->kind == NK::Unary) return fatalPrefix(static_cast<const Unary*>(e));
     if (e->kind != NK::Call) return false;
-    auto* c = static_cast<const Call*>(e);
+    auto* c = static_cast<Call*>(e);
+    if (c->args.size() == 1 && c->name == "defined") markFatalExempt(c->args[0].get());
     static const std::set<std::string> ctl = {"return", "return-rw", "fail", "die", "take", "take-rw", "emit",
         "done", "leave", "succeed", "proceed", "next", "last", "redo", "goto", "callsame", "nextsame",
         "callwith", "nextwith", "exit"};

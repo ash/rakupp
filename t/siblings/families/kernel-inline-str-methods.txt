@@ -85,3 +85,9 @@ my $a = A.new(name => "Rex", legs => 4); my $c = 0; for 1..100 { $c += $a.d().ch
 === int-attr-concat-kernel
 class A { has $.n; has $.m; method d() { return $!n ~ "-" ~ $!m } }
 my $a = A.new(n => -7, m => 2**70); my $c = 0; for 1..100 { $c += $a.d().chars }; say $c, " ", $a.d;
+=== accessor-own-method-of-the-name
+class E { has $.v = 3; method v { 42 }; method g { $.v + 1 } }; my $e = E.new; my $c = 0; for 1..1000 { $c += $e.g() }; say $c, " ", $e.g;
+=== accessor-redeclared-in-a-subclass
+class A { has $.name = "Rex"; method d() { $.name ~ "!" } }; class C is A { has $.name = "Cee" }; my $c = C.new; my $n = 0; for 1..1000 { $n += $c.d().chars }; say $n, " ", $c.d, " ", A.new.d;
+=== accessor-not-overridden
+class F { has $.w = 1; method g { $.w + 1 } }; my $f = F.new; my $c = 0; for 1..1000 { $c += $f.g() }; say $c;

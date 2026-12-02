@@ -22,8 +22,9 @@ refuses, and compiled code calls the interpreter's array composer, array
 store and contextualizers, and the operators and smartmatch, a pointy
 block's variable and a map's readers, `start` and `return`, a scalar read
 as a list, a CStruct, adverbs, a call's arguments, return types, lazy
-keys, and a type's name and a qualified `&` name agree or are refused (10
-probes differ under `--exe` and under `-O`, from 497); the rest
+keys, a type's name and a qualified `&` name, and what `use fatal` throws
+agree or are refused (10 probes differ under `--exe` and under `-O`, from
+497, all listed); the rest
 of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -2025,6 +2026,61 @@ Still differing, found here:
 - **`require` imports** (3 probes in `require-imports`) need the
   compile-time clash and MissingSymbols checks; compiled subs are not in
   the Env the runtime check reads.
+
+### Phase 5, `use fatal`'s calls, an overridden accessor, a deferring multi — built 2026-12-02
+
+The eighth part, from the four tier differences no list held (the gate
+failed on them every run): a negative index under `try`, an accessor a
+subclass overrides (two probes), and `callsame` in a multi method. Each
+turned out to be a class of its own.
+
+- **`use fatal` throws what a subscript or a prefix hands back.** In Rakudo
+  `@a[$k]` is a call (`postcircumfix:<[ ]>`), and so is `+$s`, so a `try`
+  block — which is under `use fatal` — throws their Failure where it is
+  handed back: `try { my $x = @a[-1]; … }` dies. Both tiers ran on with
+  the Failure. Index and Unary nodes carry `fatalExempt` now, the
+  interpreter's eval and Codegen's `fatalCallSite` check them, and
+  `markFatalExempt` (in Ast.h, shared) marks a loop's and a statement
+  modifier's condition too: `1 if f()`, `while f() { }`, `repeat … while`,
+  `loop (;f();)` tested the Failure in Rakudo and threw here, a call's
+  included. `defined X` exempts X compiled as interpreted. Compiled,
+  `use fatal` outside a `try` is refused.
+- **A Failure indexed is the Failure** (`@g[-1][0]`), compiled as
+  interpreted (`rtIndexGet`); compiled `:delete`/`:exists` read a negative
+  index from the end (`@a[-1]:delete` removed the last element) and now
+  hand it to `subscriptOn`, which answers the Failure.
+- **`$.x` in a method is `self.x`** compiled when anything else in the
+  program declares `x` — a subclass's method or attribute, a method of the
+  attribute's own class (`accessorMayBeOverridden`, codegen/ClassRefusal.cpp);
+  it read the attribute directly.
+- **A multi whose candidate defers** (`callsame`, `nextsame`, `callwith`,
+  `nextwith`, `nextcallee`, `samewith`) is the interpreter's: the native
+  dispatcher keeps no candidate list, and the call died "not in the
+  dynamic scope of a dispatcher" (`multiDefers`, codegen/MultiOrder.cpp),
+  multi subs and multi methods alike.
+- **`typeAliasTarget`'s cache is locked.** Concurrent `start` blocks
+  dispatching a multi filled it at once: 8 runs in 60 of
+  `multi-dispatch-cache-shapes/threads` crashed or hung (an old race, since
+  2026-09, that the gate had been reporting as load noise).
+
+New family `fatal-subscripts-and-prefixes`, 13 probes;
+`kernel-inline-str-methods` grew by 3 and `multi-dispatch-cache-shapes` by 2.
+`varNamed` moved to InterpreterCalls.cpp (InterpreterBinding.cpp was at
+its ceiling).
+
+Cost: interpreted, the same instructions within 0.3%; compiled, an index
+read retires 0.4% more and one in a `try` 4% more (its throw check), with no
+time between them (0.16–0.17 s, 0.04–0.05 s).
+
+After: the tier gates pass with no unlisted difference for the first time;
+10 probes differ under `--exe` and 10 under `-O`, all listed.
+
+Still differing, found here:
+
+- **`andthen`, `notandthen`, `^^`, `orelse` and `xor`** exempt their left
+  side from `use fatal` here; Rakudo throws its Failure. (`orelse` is
+  exempt for S04-exceptions/fail.t's `fails-like`.)
+- **Compiled `use fatal` outside a `try`** is refused, not compiled.
 
 ## Phase 6 — the backlog
 

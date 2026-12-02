@@ -1,0 +1,64 @@
+=== subscript-in-try
+| X::OutOfRange
+| X::OutOfRange
+| alive
+[exit 0]
+=== subscript-chained-in-try
+| 3 X::OutOfRange
+[exit 0]
+=== subscript-of-a-failure
+| Failure
+| Failure
+| Failure
+| False
+[exit 0]
+=== subscript-under-use-fatal
+| caught X::OutOfRange
+| Failure
+[exit 0]
+=== subscript-adverbs-in-try
+| X::OutOfRange
+| False
+| Failure
+| [1 2 3]
+[exit 0]
+=== subscript-tested-in-try
+| False
+| 3
+| False
+| 2
+| 5
+[exit 0]
+=== subscript-method-in-try
+| X::OutOfRange
+| X::OutOfRange
+[exit 0]
+=== prefix-in-try
+| X::Str::Numeric
+| False
+| a
+| Failure
+[exit 0]
+=== condition-tests-a-failure
+| 1 1 1 1 1
+[exit 0]
+=== modifier-tests-a-failure
+| 1 1 1 X::AdHoc
+[exit 0]
+=== modifier-on-a-subscript
+| alive
+| alive
+| alive
+[exit 0]
+=== call-in-try-baseline
+| X::AdHoc
+| False
+| 3
+| X::AdHoc
+[exit 0]
+=== no-try-no-throw
+| Failure
+| Failure
+| Failure
+| done
+[exit 0]

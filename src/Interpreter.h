@@ -3697,6 +3697,7 @@ public:
     // lookup must not run per dispatch.
     const std::string& typeAliasTarget(const std::string& name);
     std::unordered_map<std::string, std::string> typeAliasCache_;
+    std::mutex typeAliasMu_;   // …which `start` blocks' dispatches fill at once (held for a find or an insert only)
     // GENERALISE-PLAN phase 3: the core type names a top-level user class took. Such a class is registered
     // under the name plus kOwnTypeMark, shows the plain name (ClassInfo::dispName), and is what the name
     // means only where its declaration is in scope (ownNamesake: its registry name there, else null).

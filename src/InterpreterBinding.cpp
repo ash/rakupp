@@ -2480,16 +2480,25 @@ static std::string mapTypeArgs(const std::string& t, F&& f) {
 }
 
 const std::string& Interpreter::typeAliasTarget(const std::string& name) {
-    auto hit = typeAliasCache_.find(name);
-    if (hit != typeAliasCache_.end()) return hit->second;
+    {
+        std::lock_guard<std::mutex> lk(typeAliasMu_);
+        auto hit = typeAliasCache_.find(name);
+        if (hit != typeAliasCache_.end()) return hit->second;   // (an element's place survives a rehash)
+    }
+    // (the answer is worked out unlocked — a parameterized name asks for its
+    // parts — and the first insert of a name wins)
+    auto keep = [&](std::string t) -> const std::string& {
+        std::lock_guard<std::mutex> lk(typeAliasMu_);
+        return typeAliasCache_.emplace(name, std::move(t)).first->second;
+    };
     if (std::string m = mapTypeArgs(name, [&](const std::string& n) { return std::string(typeAliasTarget(n)); }); !m.empty())
-        return typeAliasCache_.emplace(name, std::move(m)).first->second;
+        return keep(std::move(m));
     std::string target = name;
     // `CORE::DateTime $self` is the setting's type, never what the scope has
     // made of the short name since (DateTime::Timezones' own DateTime)
     if (name.size() > 6 && name.compare(0, 6, "CORE::") == 0 && !classes_.count(name) &&
         isKnownTypeName(name.substr(6)))
-        return typeAliasCache_.emplace(name, name.substr(6)).first->second;
+        return keep(name.substr(6));
     // Only a name nothing else claims: a real class, a subset or a built-in
     // resolves itself, and asking the scope about those would cost a lookup on
     // every dispatch for no answer. A parameterized type keeps its parameter:
@@ -2499,7 +2508,7 @@ const std::string& Interpreter::typeAliasTarget(const std::string& name) {
         name.find("+{") == std::string::npos)
         if (Value* v = tctx().cur ? tctx().cur->find(name) : nullptr)
             if (v->t == VT::Type && !v->s.empty()) target = v->typeName();
-    return typeAliasCache_.emplace(name, std::move(target)).first->second;
+    return keep(std::move(target));
 }
 
 bool Interpreter::typeMatchesResolved(const Value& v, const std::string& type) {
@@ -3409,29 +3418,6 @@ Value Interpreter::envAmpOr(const std::string& ampName, const Value& fallback) {
     return p ? *p : fallback;
 }
 
-// What a variable of that name reads as, the interpreter's own reading of it
-// in the running scope: compiled code asks this of a qualified `&Foo::bar`,
-// which no compiled routine is and no builtin either (it forwarded the call to
-// a builtin of that name, and `&Foo::bar // 5` was a `sub { ... }`). One node
-// per name, kept, as a parse keeps it.
-Value Interpreter::varNamed(const std::string& name, unsigned marks, const std::string& pseudoPkg) {
-    static std::mutex mu;
-    static std::map<std::tuple<std::string, unsigned, std::string>, std::unique_ptr<VarExpr>> nodes;
-    VarExpr* ve;
-    {
-        std::lock_guard<std::mutex> lk(mu);
-        auto& slot = nodes[{name, marks, pseudoPkg}];
-        if (!slot) {
-            slot = std::make_unique<VarExpr>(name);
-            slot->pkgSymbol = marks & 1; slot->viaPseudoPkg = marks & 2; slot->processScoped = marks & 4;
-            if (!pseudoPkg.empty()) slot->dm().pseudoPkg = pseudoPkg;
-        }
-        ve = slot.get();
-    }
-    ve->line = testLine();
-    return eval(ve);
-}
-
 // A native module routine's by-name lookups, through the slot its lexical
 // scope gave the name at entry (rtAotOuterOpt): a closure it handed another
 // module's routine runs under that routine's frame, where `tctx().cur` holds
@@ -4320,7 +4306,8 @@ long long writeIndexInt(const Value& k) {
     throw RakuError{outOfRangeEx(i, msg), msg};
 }
 
-// `:exists`, `:!exists` or `:delete` on one key of a plain Hash or Array
+// `:exists`, `:!exists` or `:delete` on one key of a plain Hash or Array, or
+// an index of one that is not negative
 // (nothing behind it: no producer, element type or default), the adverbs a
 // loop asks; rtIndexAdverb sends every other subscript to the interpreter's.
 static Value rtIndexAdverbPlain(Value& base, const Value& keyIn, bool isHash, const std::string& adverb) {
@@ -4330,9 +4317,8 @@ static Value rtIndexAdverbPlain(Value& base, const Value& keyIn, bool isHash, co
         exists = it != base.hash()->end();
         if (exists && adverb == "delete") { Value v = it->second; base.hash()->erase(it); return v; }
     } else {
-        long long ai = keyIn.toInt();
+        long long ai = keyIn.toInt();   // (never negative: that one is subscriptOn's, a Failure)
         auto& a = *base.arr();
-        if (ai < 0) ai += (long long)a.size();
         exists = ai >= 0 && ai < (long long)a.size() && rtSlotExists(a[(size_t)ai]);   // (a stored undefined is there)
         if (adverb == "delete") {
             // A List is immutable: `:delete` on it is an error, not a no-op. The
@@ -4364,7 +4350,7 @@ Value rtIndexAdverb(Value& base, const Value& keyIn, bool isHash, const std::str
     if ((adverb == "exists" || adverb == "!exists" || adverb == "delete") &&
         !base.ext() && base.ofType().empty() && !base.elemDefault() && base.hashKind.empty() &&
         (isHash ? base.t == VT::Hash && base.hash() && !base.objKeyed && keyIn.t == VT::Str
-                : base.t == VT::Array && base.arr() && keyIn.t == VT::Int && !keyIn.ext()))
+                : base.t == VT::Array && base.arr() && keyIn.t == VT::Int && !keyIn.ext() && !keyIn.big() && keyIn.i >= 0))
         return rtIndexAdverbPlain(base, keyIn, isHash, adverb);
     return g_cbInterp->subscriptOn(base, &keyIn, isHash, adverb);
 }
@@ -5418,6 +5404,8 @@ Value rtUndefBoundIndex(const Value& base, const Value& key) {
 }
 Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     detonateFailureKeyAt(key);
+    // a Failure indexed is the Failure, as evalIndex has it (`@a[-1][0]`)
+    if (RAKUPP_UNLIKELY(base.t == VT::Hash && !base.hashKind.empty()) && base.hashKind == "Failure") return base;
     if (base.t == VT::Type && key.t == VT::Type && !isHash) return rtParameterizeType(base, key);   // `CArray[$T]` (#261)
     // a packed array's element from its word, a self-packed one's too (rtIndexGetP's test): arr() below would unpack it for good
     if (!isHash && base.pk_ == PK::Packed && key.t == VT::Int && base.t == VT::Array && base.packedLive() &&

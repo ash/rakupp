@@ -52,3 +52,7 @@ my int $i = 1; my num $f = 1e0; say nn($i), nn(1), nn($f), nn(1e0), nn($i), nn(2
 === threads
 multi t(Int $n) { $n }; multi t(Str $s) { $s.chars }; multi t(Rat $r) { ($r * 2).Int }
 my @w = (^4).map: -> $k { start { my $c = 0; for ^2000 -> $i { $c += t((1, "ab", 1/2)[($i + $k) % 3]) }; $c } }; say [+] await @w;
+=== callsame-in-a-multi-sub
+multi f(Int $n) { "int:" ~ callsame() }; multi f(Str $n) { "str" }; multi f(Any $n) { "any" }; say (1, "a", 1.5).map(&f).join(",");
+=== nextsame-and-callwith-in-a-multi-method
+class P { multi method v(Int $n) { "int:" ~ callwith($n + 0.5) }; multi method v(Real $n) { "real:$n" }; multi method w(Int $n) { nextsame }; multi method w(Cool $n) { "cool" } }; my $p = P.new; say $p.v(1), " ", $p.w(1);

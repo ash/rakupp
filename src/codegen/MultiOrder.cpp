@@ -15,6 +15,7 @@
 // narrow at every position. Anything it cannot decide refuses, and the
 // program bundles with the interpreter, which dispatches it properly.
 #include "../Ast.h"
+#include "../Codegen.h"
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -114,8 +115,29 @@ struct Shape {
 } // namespace
 
 // "" when the order is sound; else why not
+// Does a candidate defer — `callsame`, `nextsame`, `callwith`, `nextwith`,
+// `nextcallee`, `samewith` — to the dispatch that chose it? The native
+// dispatcher keeps no candidate list to defer along ("callsame is not in the
+// dynamic scope of a dispatcher"), so such a group is the interpreter's. (A
+// routine declared inside a candidate defers in its own dispatch.)
+bool multiDefers(const std::vector<SubDecl*>& cands) {
+    static const std::set<std::string> defer = {"callsame", "nextsame", "callwith", "nextwith", "nextcallee", "samewith"};
+    bool found = false;
+    std::function<void(Node*)> walk = [&](Node* n) {
+        if (!n || found) return;
+        if (n->kind == NK::SubDecl) return;
+        if (n->kind == NK::Call && defer.count(static_cast<Call*>(n)->name)) { found = true; return; }
+        forEachAstChild(n, walk);
+    };
+    for (SubDecl* d : cands)
+        if (d) for (auto& st : d->body) walk(st.get());
+    return found;
+}
+
 std::string multiOrderRefusal(const std::vector<SubDecl*>& sorted, const std::vector<const Program*>& units,
                               int (*natCount)(const SubDecl*)) {
+    if (multiDefers(sorted))
+        return "multi candidates `" + (sorted.empty() ? std::string() : sorted[0]->name) + "` one of which defers (`callsame`, `nextsame`, …)";
     Classes cl;
     std::function<void(const std::vector<StmtPtr>&)> collect = [&](const std::vector<StmtPtr>& ss) {
         for (auto& st : ss) {

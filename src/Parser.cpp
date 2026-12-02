@@ -1810,15 +1810,6 @@ bool Parser::startsListopArg(const Token& t, const std::string& lhsName) const {
 }
 
 // ---------------- expressions ----------------
-// A call in a BOOLEAN or DEFINEDNESS context — `f() // 0`, `if f()`, `?f()`,
-// `so f()`, `defined f()` — tests its Failure rather than using it, so
-// `use fatal` leaves the Failure alone there (S04-exceptions/fail.t)
-void markFatalExempt(Expr* e) {
-    if (!e) return;
-    if (e->kind == NK::Call) static_cast<Call*>(e)->fatalExempt = true;
-    else if (e->kind == NK::MethodCall) static_cast<MethodCall*>(e)->fatalExempt = true;
-}
-
 ExprPtr Parser::parseExpression() { return parseExpr(0); }
 // A statement's condition (`if`, `for`, `given`, `whenever`, …), Rakudo's xblock:
 // a listop in it takes a block after it as its argument, as anywhere (`if foo
@@ -15075,6 +15066,7 @@ StmtPtr Parser::parseWhile(bool isUntil) {
     auto s = std::make_unique<WhileStmt>();
     s->isUntil = isUntil;
     s->cond = parseStmtCond();
+    markFatalExempt(s->cond.get());   // (a loop's condition tests its Failure, as `if`'s does)
     if (matchOp("->")) {
         // The binder is the full pointy-signature grammar, as on a block: a plain
         // name, a sigilless `\r` (DBIish's StatementHandle is written that way), or
@@ -15498,6 +15490,7 @@ StmtPtr Parser::applyModifiers(StmtPtr s) {
             is->isUnless = (kw == "unless");
             is->modifier = true; // postfix form: a `my` in the modified STMT leaks to the enclosing scope
             ExprPtr cond = parseExpression();
+            markFatalExempt(cond.get());   // (the modifier's condition tests a Failure, as `if`'s does)
             // `say 1 if 2 if 3 { … }` — only a LOOP modifier may follow a
             // conditional one; a second condition is a missing semicolon
             if (isKind(Tok::Ident) && (isIdent("if") || isIdent("unless") || isIdent("with") ||
@@ -15525,6 +15518,7 @@ StmtPtr Parser::applyModifiers(StmtPtr s) {
             ws->isUntil = (kw == "until");
             ws->modifier = true; // postfix form: a `my` in STMT leaks to the enclosing scope
             ws->cond = parseExpression();
+            markFatalExempt(ws->cond.get());
             ws->body = wrapStmt(std::move(s));
             return applyModifiers(std::move(ws));
         }
@@ -16659,7 +16653,7 @@ StmtPtr Parser::parseStatementImpl() {
                 if (!isKind(Tok::Semicolon)) ls->init = parseExpression();
                 if (isKind(Tok::RParen)) partsGot("1");
                 expectKind(Tok::Semicolon, ";");
-                if (!isKind(Tok::Semicolon)) ls->cond = parseExpression();
+                if (!isKind(Tok::Semicolon)) { ls->cond = parseExpression(); markFatalExempt(ls->cond.get()); }
                 if (isKind(Tok::RParen)) partsGot("2");
                 expectKind(Tok::Semicolon, ";");
                 if (!isKind(Tok::RParen)) ls->incr = parseExpression();
@@ -16752,6 +16746,7 @@ StmtPtr Parser::parseStatementImpl() {
             if (isIdent("while") || isIdent("until")) {
                 r->isUntil = (cur().text == "until"); advance();
                 r->cond = parseStmtCond();
+                markFatalExempt(r->cond.get());
                 if (matchOp("->")) { if (isKind(Tok::Var)) r->var = advance().text; } // pointy var
                 const size_t bodyAt = pos_;
                 r->body = parseBlock();
@@ -16763,6 +16758,7 @@ StmtPtr Parser::parseStatementImpl() {
                 if (isIdent("while") || isIdent("until")) {
                     r->isUntil = (cur().text == "until"); advance();
                     r->cond = parseExpression();
+                    markFatalExempt(r->cond.get());
                 }
                 else
                     throw ParseError("Missing \"while\" or \"until\"", cur().line, "X::Syntax::Missing",

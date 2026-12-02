@@ -11,6 +11,7 @@
 // classes (`class G is Int`) was never found, so `G.new(7)` died. Those
 // classes refuse here, and the program bundles with the interpreter.
 #include "../Ast.h"
+#include <map>
 #include <set>
 #include <string>
 
@@ -53,6 +54,27 @@ std::string classRefusal(const ClassDecl* cd, const std::set<std::string>& progr
     for (auto& md : cd->methods)
         if (md->retRw) return "an `is rw` method, whose result is a container";
     return "";
+}
+
+} // namespace rakupp
+
+namespace rakupp {
+
+// Is `$.name` in a method a call that something may answer other than the
+// attribute's own accessor? `$.name` is `self.name`: a subclass's `method
+// name`, its own `has $.name`, a role's method or the class's own method of
+// that name answer it, as the interpreter's call asks. Only when the program
+// declares `name` once — the one accessor — is it the attribute read.
+bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>& classes, const std::string& name) {
+    int seen = 0;
+    for (auto& [cn, cd] : classes) {
+        (void)cn;
+        if (!cd) continue;
+        for (auto& a : cd->attrs) if (a.pub && a.name == name) seen++;
+        for (auto& m : cd->methods) if (m && m->name == name) seen++;
+        if (seen > 1) return true;
+    }
+    return false;
 }
 
 } // namespace rakupp

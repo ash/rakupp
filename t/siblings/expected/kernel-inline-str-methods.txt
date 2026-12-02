@@ -79,3 +79,12 @@
 === int-attr-concat-kernel
 | 2500 -7-1180591620717411303424
 [exit 0]
+=== accessor-own-method-of-the-name
+| 43000 43
+[exit 0]
+=== accessor-redeclared-in-a-subclass
+| 4000 Cee! Rex!
+[exit 0]
+=== accessor-not-overridden
+| 2000
+[exit 0]

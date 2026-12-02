@@ -28,15 +28,15 @@ std::shared_ptr<Param> signatureParamCopy(const Param& p); // Builtins.cpp
 const std::set<std::string>& testExports(); // CallCheck.cpp: the names `use Test` puts in scope
 bool arithOpKnown(const std::string& op);    // InterpreterOperators.cpp: applyArith knows `op`
 bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // codegen/Operators.cpp
-std::string classRefusal(const ClassDecl*, const std::set<std::string>&);   // src/codegen/ClassRefusal.cpp
-std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
+std::string classRefusal(const ClassDecl*, const std::set<std::string>&); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
+bool multiDefers(const std::vector<SubDecl*>& cands); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
                               int (*)(const SubDecl*));   // codegen/MultiOrder.cpp
 std::string introspectionRefusal(const Program&, bool evalCut); bool introspectiveCallName(const std::string&); // codegen/Introspection.cpp
 const char* routineIntrospectionRefusal(const Program&);
 bool exprMayUseTopic(const Expr* e);   // Interpreter.cpp: may `e` read or write `$_`?
 std::string shadowRefusal(Program& prog);
 const char* builtinRefusal(const std::string& name, bool inTopic); const char* curriedSubscriptRefusal(const Expr* e);   // codegen/Refusals.cpp, as are:
-const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(const Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
+const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
 bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
 std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
@@ -2610,6 +2610,7 @@ struct Codegen {
                     if (moduleMode_)
                         return "rtAotAttr(RT, " + self_ + ", " + delegateNode(v) + ", " +
                                (inClosure() ? "true" : "false") + ")";
+                    if (v->name[0] == '$' && v->name[1] == '.' && accessorMayBeOverridden(classDecls_, v->name.substr(2))) return "RT.methodCall(" + self_ + ", " + cesc(v->name.substr(2)) + ", ValueList{})";   // (`$.x` is `self.x`)
                     return "rtAttrGet(" + self_ + ", " + cesc(v->name.substr(2)) + ")"; // $!x / @.y / %!z
                 }
                 if (v->name.size() && v->name[0] == '&') { // &sub : a reference to a routine
@@ -4500,8 +4501,8 @@ struct Codegen {
                 // Which names `no strict` auto-vivifies was answered statically;
                 // if that answer is partial, no local emitted from here can be
                 // trusted, so hand the whole unit to the interpreter instead.
-                if (u->isNeed || u->emptyImport || u->ifCond || u->fileExpr)   // (rtUse loads and imports)
-                    unsupported("`need`, `use M ()`, `:if` or `:file` (rtUse always imports)");
+                if (u->isNeed || u->emptyImport || u->ifCond || u->fileExpr || (u->module == "fatal" && !u->isNo))   // (rtUse loads and imports; only a `try` is fatal compiled)
+                    unsupported(u->module == "fatal" ? "`use fatal` outside a `try` block" : "`need`, `use M ()`, `:if` or `:file` (rtUse always imports)");
                 if (u->isNo && u->module == "strict" && !laxKnown_)
                     unsupported("`no strict` in a unit the declaration check could not finish");
                 // …and the `:tag` arguments, for the pragmas whose meaning is in
@@ -9708,7 +9709,7 @@ struct Codegen {
                 if (pp.whereExpr || pp.defConstraint) return "a where/:D constraint";
                 if (pp.named && !pp.slurpy)           return "a named parameter";
             }
-        if (nativeWidthTie(cands)) return "natives of one family and two widths";
+        if (nativeWidthTie(cands)) return "natives of one family and two widths"; if (multiDefers(cands)) return "a candidate that defers (`callsame`, `nextsame`, …)";
         bool unknown = false;
         std::set<ClassDecl*> seen;
         if (ancestorDeclares(cd, mname, unknown, seen)) return "a candidate in a parent class";

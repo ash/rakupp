@@ -30581,14 +30581,19 @@ Value Interpreter::eval(Expr* e) {
             }
             return last;
         }
-        case NK::Unary: return evalUnary(static_cast<Unary*>(e));
+        case NK::Unary: {
+            // under `use fatal` (a `try` block's too) a prefix call's Failure
+            // throws, as Rakudo's `prefix:<+>` call does: `try { my $x = +"a" }`
+            Value r = evalUnary(static_cast<Unary*>(e));
+            if (RAKUPP_UNLIKELY(r.t == VT::Hash && r.hashKind == "Failure") && fatalPrefix(static_cast<Unary*>(e)) && fatalHere())
+                failureDetonate(r);
+            return r;
+        }
         case NK::Call: {
             auto* c = static_cast<Call*>(e);
             // `defined f()` tests the Failure (see markFatalExempt)
             if (c->args.size() == 1 && c->name.size() == 7 && c->name == "defined") {
-                Expr* a0 = c->args[0].get();
-                if (a0->kind == NK::Call) static_cast<Call*>(a0)->fatalExempt = true;
-                else if (a0->kind == NK::MethodCall) static_cast<MethodCall*>(a0)->fatalExempt = true;
+                markFatalExempt(c->args[0].get());
             }
             Value r = evalCall(c);
             // under `use fatal` a call that hands back a Failure throws it
@@ -30596,7 +30601,13 @@ Value Interpreter::eval(Expr* e) {
                 failureDetonate(r);
             return r;
         }
-        case NK::Index: return listOfContainersRead(*this, evalIndex(static_cast<Index*>(e)), '$');
+        case NK::Index: {
+            // …and so does a subscript's: `@a[-1]` is `postcircumfix:<[ ]>`'s Failure
+            Value r = evalIndex(static_cast<Index*>(e));
+            if (RAKUPP_UNLIKELY(r.t == VT::Hash && r.hashKind == "Failure") && !static_cast<Index*>(e)->fatalExempt && fatalHere())
+                failureDetonate(r);
+            return listOfContainersRead(*this, std::move(r), '$');
+        }
         case NK::MethodCall: return fatalCheckedMethodCall(e); // out of this frame (and `use fatal`)
         case NK::Ternary: {
             auto* t = static_cast<Ternary*>(e);

@@ -1,0 +1,38 @@
+# Under `use fatal` — and a `try` block is under it — a call that hands back a
+# Failure throws it where it is handed back. A subscript is a call in Rakudo
+# (`postcircumfix:<[ ]>`), and so is a prefix operator (`prefix:<+>`): both
+# tiers let `try { my $x = @a[-1]; … }` and `try { my $x = +"a"; … }` run on
+# with the Failure, and compiled code read a Failure indexed as Any where it
+# is the Failure (`@g[-1][0]`). A boolean or definedness context tests the
+# Failure instead (`defined @a[$k]`, `@a[$k] // 3`, `if`), and so does a loop's
+# or a statement modifier's condition, which both tiers threw from, a call's
+# included (`1 if f()`, `while f() { }`).
+# Compiled, `use fatal` outside a `try` is refused: only a `try` is fatal there.
+# Class: what `use fatal` throws, decided by the call and its context, whatever
+# kind of call it is.
+=== subscript-in-try
+my @a = 1, 2; my $k = -1; say (try { my $x = @a[$k]; 'alive' }) // $!.^name; say (try { @a[$k]; 'alive' }) // $!.^name; my %h; say (try { my $x = %h<a>; 'alive' }) // $!.^name;
+=== subscript-chained-in-try
+my @g = [1, 2], [3, 4]; my $s = 0; try { for ^2 -> $i { $s += @g[1 - $i * 2][0] } }; say $s, " ", $!.^name;
+=== subscript-of-a-failure
+my @g = [1, 2], [3, 4]; my $k = -1; my $f = @g[$k]; my $x = $f[0]; say $x.^name; my $y = $f<a>; say $y.^name; my $z = @g[$k][0]; say $z.^name; say $f.handled;
+=== subscript-under-use-fatal
+my @g = 1, 2; my $k = -1; { use fatal; my $w = @g[$k]; CATCH { default { say "caught ", .^name } } }; { no fatal; my $w = @g[$k]; say $w.^name }
+=== subscript-adverbs-in-try
+my @a = 1, 2, 3; my $k = -1; say (try { my $x = @a[$k]:delete; 'alive' }) // $!.^name; say (try { my $x = @a[$k]:exists; $x }) // $!.^name; my $x = @a[$k]:delete; say $x.^name; say @a;
+=== subscript-tested-in-try
+my @a = 1, 2; my $k = -1; say (try { my $r = defined @a[$k]; $r }) // $!.^name; say (try { my $r = @a[$k] // 3; $r }) // $!.^name; say (try { my $r = ?@a[$k]; $r }) // $!.^name; say (try { my $r = @a[$k] ?? 1 !! 2; $r }) // $!.^name; say (try { my $r = @a[$k] || 5; $r }) // $!.^name;
+=== subscript-method-in-try
+my @a = 1, 2; my $k = -1; say (try { my $r = @a[$k].defined; $r }) // $!.^name; say (try { my $r = @a[$k].so; $r }) // $!.^name;
+=== prefix-in-try
+my $s = "a"; say (try { my $x = +$s; 'alive' }) // $!.^name; say (try { my $x = ?+$s; $x }) // $!.^name; say (try { my $x = ~$s; $x }) // $!.^name; my $n = +$s; say $n.^name;
+=== condition-tests-a-failure
+sub f { fail "x" }; my @o; @o.push: (try { while f() { }; 1 }) // $!.^name; @o.push: (try { until f() { last }; 1 }) // $!.^name; @o.push: (try { repeat { } while f(); 1 }) // $!.^name; @o.push: (try { loop (; f(); ) { }; 1 }) // $!.^name; @o.push: (try { if f() { }; 1 }) // $!.^name; say @o.join(" ");
+=== modifier-tests-a-failure
+sub f { fail "x" }; my @o; @o.push: (try { 1 if f(); 1 }) // $!.^name; @o.push: (try { 1 unless f(); 1 }) // $!.^name; @o.push: (try { 1 while f(); 1 }) // $!.^name; @o.push: (try { 1 with f(); 1 }) // $!.^name; say @o.join(" ");
+=== modifier-on-a-subscript
+my @a = 1, 2; my $k = -1; say (try { 1 if @a[$k]; 'alive' }) // $!.^name; say (try { 1 unless @a[$k]; 'alive' }) // $!.^name; say (try { my $n = 0; $n++ while @a[$k]; 'alive' }) // $!.^name;
+=== call-in-try-baseline
+sub f { fail "x" }; say (try { my $x = f(); 'alive' }) // $!.^name; say (try { my $r = defined f(); $r }) // $!.^name; say (try { my $r = f() // 3; $r }) // $!.^name; say (try { my $r = f().so; $r }) // $!.^name;
+=== no-try-no-throw
+my @a = 1, 2; my $k = -1; my $x = @a[$k]; say $x.^name; my $y = +"a"; say $y.^name; sub f { fail "x" }; my $z = f(); say $z.^name; say "done";

@@ -605,6 +605,7 @@ struct Binary : Expr {
 struct Unary : Expr {
     std::string op;
     bool postfix = false;
+    bool fatalExempt = false; // see Call::fatalExempt (and fatalPrefix)
     ExprPtr operand;
     // Which part of evalUnary answers `op` (unaryPath in InterpreterCore.cpp),
     // decided on the first evaluation and cached here: -1 not yet decided. It
@@ -710,6 +711,12 @@ struct MethodCall : Expr {
     MethodCall(): Expr(NK::MethodCall) {}
 };
 
+// A prefix operator that `use fatal` reaches: a call in Rakudo, which can hand
+// back a Failure (`+"a"`); `?`, `!`, `so` and `not` test one
+inline bool fatalPrefix(const Unary* u) {
+    return !u->postfix && !u->fatalExempt && (u->op == "+" || u->op == "-" || u->op == "~" || u->op == "^");
+}
+
 struct Index : Expr { // base[idx] or base{key}
     ExprPtr base;
     ExprPtr index;
@@ -722,6 +729,7 @@ struct Index : Expr { // base[idx] or base{key}
     // the same thing, so only the spelling the parser saw can tell the view
     // which to build. Rides the hole after `semicolonSub`; sizeof unchanged.
     bool angleKey = false;
+    bool fatalExempt = false; // see Call::fatalExempt: a subscript is a call (`postcircumfix:<[ ]>`)
     std::string adverb; // :exists / :delete / :k / :v / :kv / :p  (may start with '!')
     // Fast-path shape for `@arr[$i]` / `@arr[0]`, decided once from the syntax:
     // -1 not yet looked at, 0 none, 1 plain lexical base with a plain lexical
@@ -733,6 +741,18 @@ struct Index : Expr { // base[idx] or base{key}
     mutable DecidedOnce<long long> litIdx{0}; // the constant subscript, for shape 2 (same value from every thread)
     Index(): Expr(NK::Index) {}
 };
+
+// A call in a BOOLEAN or DEFINEDNESS context — `f() // 0`, `if f()`, `?f()`,
+// `so f()`, `defined f()` — tests its Failure rather than using it, so
+// `use fatal` leaves the Failure alone there (S04-exceptions/fail.t). A
+// subscript and a prefix operator are calls too (`postcircumfix:<[ ]>`).
+inline void markFatalExempt(Expr* e) {
+    if (!e) return;
+    if (e->kind == NK::Call) static_cast<Call*>(e)->fatalExempt = true;
+    else if (e->kind == NK::MethodCall) static_cast<MethodCall*>(e)->fatalExempt = true;
+    else if (e->kind == NK::Index) static_cast<Index*>(e)->fatalExempt = true;
+    else if (e->kind == NK::Unary) static_cast<Unary*>(e)->fatalExempt = true;
+}
 
 struct Ternary : Expr {
     ExprPtr cond, then, els;
