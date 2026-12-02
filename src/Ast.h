@@ -300,6 +300,18 @@ inline bool nameLetterAt(const std::string& n, size_t i) {
 // letter beyond ASCII (`Еоо`, `Éa`, `甲`, `𝐀`) always names a type; under
 // `ascii::isupper` alone, `my Еоо $x` declared an untyped `$x`.
 inline bool typeNameLead(unsigned char c) { return ascii::isupper(c) || c >= 0x80; }
+bool isNativeTypeName(const std::string& n);   // InterpreterModules.cpp
+bool programDeclaresType(const std::string& n);  // …and is `n` a class the running program declares (`class long`)?
+// Is `t`, the type a variable, attribute or parameter is declared with, one
+// whose stores are checked by name and whose unset value is its type object?
+// Any type but a native (its store converts on a lane of its own) and a type
+// capture (`::T`). Not by the case of its first letter: `class foo_t`, `buf8`,
+// a lowercase subset or role are types like any other (#280), and a class the
+// program declares under a native's name (`class long`) is that class.
+inline bool nominalDeclType(const std::string& t) {
+    return !t.empty() && (typeNameLead((unsigned char)t[0]) ||
+                          (t[0] != ':' && (!isNativeTypeName(t) || programDeclaresType(t))));
+}
 // An anonymous `my $`'s slot, `$` + "\x01anonN" (Parser's freshAnonSlot): a
 // plain scalar no source text can name, so the lanes and kernels that take a
 // `my $x` take it too (rakudo#1416)

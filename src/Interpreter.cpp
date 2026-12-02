@@ -1139,23 +1139,32 @@ std::vector<long long> Interpreter::evalShapeDims(Expr* shape) {
 // concrete defaults; a named type (`my Int $x`) defaults to that type object.
 Value typedDefault(const std::string& type, char sigil) {
     if (sigil == '$' && !type.empty()) {
+        // (a class the program declares under a native's name, `class long`, is
+        // that class, as an uppercase name is; and a native is its exact name, not one it begins:
+        // `class int_t`, `class num_x` are classes)
+        // (an uppercase name is no native: `my Int $x` asks none of this)
+        const bool own = typeNameLead((unsigned char)type[0]) || programDeclaresType(type);
         // sized native integers wrap to their bit width on assignment
         static const struct { const char* n; int bits; bool sgn; } nts[] = {
             {"uint8",8,false},{"int8",8,true},{"byte",8,false},{"uint16",16,false},{"int16",16,true},
             {"uint32",32,false},{"int32",32,true},{"uint64",64,false},{"int64",64,true},
             {"uint",64,false},{"int",64,true}};   // the unsized spellings are 64-bit
-        for (auto& t : nts) if (type == t.n) { Value v = Value::integer(0); v.setNatBits(t.bits); v.natSigned = t.sgn; return v; }
-        // num32 rounds to float32 precision on assignment (num/num64 are already
-        // double, so they need no truncation marker).
-        if (type == "num32") { Value v = Value::number(0); v.setNatBits(32); v.natFloat = true; return v; }
-        // …while num/num64 carry the 64-bit float tag: it marks the value as
-        // NATIVE (multi dispatch prefers a `num` parameter for it) and makes an
-        // Int assigned in a Num
-        if (type == "num" || type == "num64") { Value v = Value::number(0); v.setNatBits(64); v.natFloat = true; return v; }
-        if (type.rfind("num", 0) == 0) return Value::number(0);
-        if (type == "int" || type.rfind("int", 0) == 0 || type.rfind("uint", 0) == 0 ||
-            type == "atomicint") return Value::integer(0);
-        if (type == "str") return Value::str("");
+        if (!own) {
+            for (auto& t : nts) if (type == t.n) { Value v = Value::integer(0); v.setNatBits(t.bits); v.natSigned = t.sgn; return v; }
+            // num32 rounds to float32 precision on assignment (num/num64 are already
+            // double, so they need no truncation marker).
+            if (type == "num32") { Value v = Value::number(0); v.setNatBits(32); v.natFloat = true; return v; }
+            // …while num/num64 carry the 64-bit float tag: it marks the value as
+            // NATIVE (multi dispatch prefers a `num` parameter for it) and makes an
+            // Int assigned in a Num
+            if (type == "num" || type == "num64") { Value v = Value::number(0); v.setNatBits(64); v.natFloat = true; return v; }
+            switch (nativeKindOf(type)) {   // (atomicint, and NativeCall's long, size_t, bool…)
+                case NatKind::Int: case NatKind::UInt: return Value::integer(0);
+                case NatKind::Num: return Value::number(0);
+                case NatKind::Str: return Value::str("");
+                default: break;
+            }
+        }
         // The lowercase Buf/Blob aliases are TYPE names, not native scalars:
         // `my buf8 $b .= new` needs the (buf8) type object to dispatch .new on
         // (it was falling through to Any, so `.= new` died "No such method
@@ -1166,7 +1175,7 @@ Value typedDefault(const std::string& type, char sigil) {
         // `my Nil $x` holds Nil itself (`$x === Nil`), not a (Nil) type object
         if (type == "Nil") return Value::nil();
         // my Int $x -> (Int); a lowercase name that is no native is a type too (`my foo_t $x`, #280)
-        if (typeNameLead(type[0]) || !isNativeTypeName(type)) { if (touched(Touch::CoreName) && g_cbInterp) if (const std::string* own = g_cbInterp->ownNamesake(type)) return Value::typeObj(*own); return Value::typeObj(type); }
+        if (nominalDeclType(type)) { if (touched(Touch::CoreName) && g_cbInterp) if (const std::string* own = g_cbInterp->ownNamesake(type)) return Value::typeObj(*own); return Value::typeObj(type); }
     }
     // typed containers: `my Int @a` -> Array[Int], `my int @a` (native) too
     if ((sigil == '@' || sigil == '%') && !type.empty() &&
@@ -1450,7 +1459,11 @@ Value Interpreter::declInitial(const VarExpr* ve, char sigil) {
             return typedDefault(ve->d().declCoerce + "(" + (ve->d().declCoerceFrom.empty() ? "Any" : ve->d().declCoerceFrom) +
                                 ")" + (comma == std::string::npos ? std::string() : dt.substr(comma)), sigil);
     }
-    Value out = typedDefault(ve ? ve->d().declType : std::string(), sigil);
+    // (a `constant` naming a type is that type for an `@`/`%` too, as capturedType
+    // makes it for a `$`: `constant Bl = Int; my Bl @x` is an Array[Int])
+    Value out = ve && sigil != '$' && !ve->d().declType.empty() && !isKnownTypeName(ve->d().declType)
+              ? typedDefault(typeAliasIn(ve->d().declType, tctx().cur.get()), sigil)
+              : typedDefault(ve ? ve->d().declType : std::string(), sigil);
     // …and a smiley is the container's too: `my Int:D @a` is an Array[Int:D], as
     // `Array[Int:D].new` is (its `.of`, `.raku` and `.^name` say so), whose default
     // is the bare type, as the variable's is (`@a[5]` is `(Int)`)
@@ -3449,6 +3462,14 @@ Value rtMiscall(Interpreter& I, const std::string& name, const std::string& sigt
 // "^" metamodel, "" ordinary). Mirrors the methodExpr path of the interpreter's
 // MethodCall eval, minus its Whatever currying: codegen curries statically
 // (exArg wraps a `*`-bearing expression in a closure before this is reached).
+const Value& methodVarInvocable(Interpreter& I, const Value& mv) {
+    if (mv.t == VT::Str && !mv.isAllomorph())
+        I.throwTypedV("X::Method::NotFound",
+                      {{"method", Value::str("CALL-ME")}, {"typename", Value::str("Str")},
+                       {"private", Value::boolean(false)}},
+                      "No such method 'CALL-ME' for string '" + mv.toStr() + "'");
+    return mv;
+}
 Value rtIndirectMethod(Interpreter& I, const Value& inv, const Value& mv, ValueList args,
                        const char* prefix, bool hyper) {
     // A Code — or a TYPE OBJECT, which Rakudo invokes as a coercion, so
@@ -5846,8 +5867,10 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
             declaredVars(s.get(), ds);
             // (an untyped `my $x where * < 10` checks each store: not simple)
             for (auto* v : ds)
+                // (a native's store converts on its own lane; a lowercase name is
+                // no native by its case — `class foo_t`, `buf8` — and is checked)
                 L.add(v->name, /*simple=*/!v->d().declWhereExpr && (v->d().declType.empty() ||
-                    (!typeNameLead(v->d().declType[0]) && v->d().declType != "atomicint")),
+                    (!nominalDeclType(v->d().declType) && v->d().declType != "atomicint")),
                       /*intSlot=*/plainIntDecl(v));
             if (s->kind == NK::VarDecl) {
                 auto* vd = static_cast<const VarDecl*>(s.get());

@@ -4593,9 +4593,10 @@ static bool literalParamStr(const Expr* e, std::string& out) {
 // A type capture, `CORE::Int` and a role's `::?CLASS` stay as written.
 static std::string paramTypeName(const Param& p, const Callable* c) {
     Interpreter* li = Interpreter::liveTarget();
-    if (!li || !c || !c->closure || p.typeCapture || p.typeFromCapture || p.typeIsSetting || !p.typeShown.empty())
+    if (!li || !c || p.typeCapture || p.typeFromCapture || p.typeIsSetting || !p.typeShown.empty())
         return p.type;
-    return li->typeAliasIn(p.type, c->closure.get());
+    Env* scope = li->declScopeOf(*c);
+    return scope ? li->typeAliasIn(p.type, scope) : p.type;
 }
 // …and how a signature's TEXT names it, as its `.raku` does: NativeCall's Pointer
 // is `NativeCall::Types::Pointer` (#220's follow-up), a program's own `class Pointer` itself
@@ -6186,6 +6187,8 @@ Value* mixinAttrSlot(const Value& attrMeta, Value& obj) {
     if (!oh.count(key)) oh[key] = sigil == '@' ? Value::array() : sigil == '%' ? Value::makeHash() : Value::any();
     return &oh[key];
 }
+std::optional<Value> privateCallFirst(Interpreter& I, const Value& inv, const std::string& m, ValueList& args,
+                                      const std::vector<ExprPtr>* rwArgs);   // MethodCallEntry.cpp
 Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList args, const std::vector<ExprPtr>* rwArgs,
                               bool skipOwn, bool noMethodBack) {
     // A PLAIN class's default constructor (plainNewClass): straight to the
@@ -6644,6 +6647,9 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
         raceOn(&inv, m);
         own = methodCallOwn(inv, MName(m), args, rwArgs);
     }
+    // (…and `!Pkg::name` on a class's type object, which has no methodCallOwn)
+    else if (RAKUPP_UNLIKELY(inv.t == VT::Type && m.size() > 1 && m[0] == '!' && m.find("::") != std::string::npos))
+        own = privateCallFirst(*this, inv, m, args, rwArgs);
     Value r = own ? std::move(*own) : methodCallInner(inv, m, std::move(args), rwArgs, skipOwn, tryOwn);
     if (RAKUPP_UNLIKELY(!r.hashKind.empty())) {   // (an error tagged to be raised here: kNoMethodTag, kThrowTag)
         if (isNoMethod(r)) {

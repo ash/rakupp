@@ -4286,8 +4286,11 @@ static inline bool isMuTypeObject(const Value& v) {
 // What an optional parameter nobody passed holds: its type object — and for an
 // UNTYPED `$` parameter, Any in a routine but Mu in a block, whose parameters
 // default to Mu (Rakudo: `-> $x? { $x.^name }()` is Mu, `sub f($x?)` gives Any)
-static Value unpassedDefault(const std::string& type, char sigil, bool blockParam) {
-    if (blockParam && type.empty() && sigil == '$') return Value::typeObj("Mu");
+// A type a `constant` names is that type, as the scope being bound sees it
+// (`constant Bl = Int; sub o(Bl $m?)` holds Int).
+static Value unpassedDefault(const std::string& type0, char sigil, bool blockParam, Env* scope) {
+    if (blockParam && type0.empty() && sigil == '$') return Value::typeObj("Mu");
+    const std::string type = type0.empty() || !g_cbInterp || isKnownTypeName(type0) ? type0 : g_cbInterp->typeAliasIn(type0, scope);
     // (a SUBSET's is its nominal type, which refuseUnpassedDefinite has had the `where` check)
     if (sigil == '$' && !type.empty() && g_cbInterp) if (std::string n = g_cbInterp->subsetNominal(type); !n.empty())
         return Value::typeObj(n);
@@ -4628,16 +4631,18 @@ void Interpreter::typeCheckBindImpl(const Param& p, const Value& v, bool blockPa
             if (!p.typeCapture && p.type.back() == ']') {
                 size_t br = p.type.find('[');
                 std::string base = br == std::string::npos ? std::string() : p.type.substr(0, br);
-                if ((base == "Array" || base == "List" || base == "Hash" || base == "Map" ||
-                     base == "Positional" || base == "Associative") &&
-                    typeArgsKnown(p.type, br)) {
+                // (a `constant` naming a type argument is that type: `Array[Bl]`, `constant Bl = Int`)
+                const bool cont = base == "Array" || base == "List" || base == "Hash" || base == "Map" ||
+                                  base == "Positional" || base == "Associative";
+                const std::string pt = !cont || typeArgsKnown(p.type, br) || !sigEnv ? p.type : typeAliasIn(p.type, sigEnv);
+                if (cont && typeArgsKnown(pt, br)) {
                     Value tw = Value::typeObj(base);
-                    tw.ofTypeM() = p.type.substr(br + 1, p.type.size() - br - 2);
+                    tw.ofTypeM() = pt.substr(br + 1, pt.size() - br - 2);
                     if (boolify(smartmatchValue("~~", v, tw))) return;
                     throwTypedV("X::TypeCheck::Binding::Parameter",
-                        {{"got", v}, {"expected", Value::typeObj(p.type)}, {"symbol", Value::str(p.name)}},
+                        {{"got", v}, {"expected", Value::typeObj(pt)}, {"symbol", Value::str(p.name)}},
                         "Type check failed in binding to parameter '" + paramShownName(p) + "'; expected " +
-                        p.type + " but got " + v.typeName() + " (" + typeCheckRepr(v) + ")");
+                        pt + " but got " + v.typeName() + " (" + typeCheckRepr(v) + ")");
                 }
             }
             // (a `constant AI = Array[Int]` keeps its parameter: an untyped Array is no AI, #220)
@@ -4880,7 +4885,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                     if (!params[i].isRw && !params[i].isRaw) paramTakesValue(*this, v);
                     if (!params[i].isCopy) v.readonly = !params[i].isRw && !params[i].isRaw;
                     else { v.readonly = v.immutableBind = false;
-                           if (!params[i].type.empty() && typeNameLead(params[i].type[0])) env->x().varDefault[params[i].name] = Value::typeObj(params[i].type); }
+                           if (nominalDeclType(params[i].type)) env->x().varDefault[params[i].name] = Value::typeObj(params[i].type); }
                     // and a `$` parameter ITEMIZES what it binds (see the slow path)
                     if (!params[i].isRaw) itemizeScalar(v);
                     // TARG C2: an annotated param writes its slot directly —
@@ -4903,12 +4908,12 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                     Env* e = env.get();
                     if (ps >= 0 && e->layout &&
                         (const void*)e->layout == params[i].padOwner) {
-                        e->pad[ps] = unpassedDefault(params[i].type, '$', blockParams);
+                        e->pad[ps] = unpassedDefault(params[i].type, '$', blockParams, e);
                         e->padLive.fetch_or((uint64_t)1 << ps, std::memory_order_release);
                         if (e->vars.walked() && isDynName(params[i].name)) bumpDynEpoch();
                         if (!e->vars.empty()) e->vars.erase(params[i].name);
                     }
-                    else e->define(params[i].name, unpassedDefault(params[i].type, '$', blockParams));
+                    else e->define(params[i].name, unpassedDefault(params[i].type, '$', blockParams, e));
                 }
             }
             return;
@@ -5345,7 +5350,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 throw RakuError{Value::typeObj("X::AdHoc"),
                                 "Required named parameter '" + bareName + "' not passed"};
             else { refuseUnpassedDefinite(p);
-                   Value dv = unpassedDefault(p.type, p.sigil, blockParams);
+                   Value dv = unpassedDefault(p.type, p.sigil, blockParams, env.get());
                    env->define(slotName(p, pidx), dv);
                    // `:$!t` with nothing passed still STORES its default in $!t, as
                    // Rakudo's binder does: Any, or the parameter's type, through the
@@ -5504,7 +5509,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             env->define(slotName(p, pidx), std::move(dv));
         } else {
             refuseUnpassedDefinite(p);
-            env->define(slotName(p, pidx), unpassedDefault(p.type, p.sigil, blockParams));
+            env->define(slotName(p, pidx), unpassedDefault(p.type, p.sigil, blockParams, env.get()));
         }
     }
 
@@ -5605,7 +5610,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
     // (Before the return below: a multi candidate binds with whereVerified.)
     for (auto& p : params)
         if (p.isCopy && p.sigil == '$' && p.name.size() > 1 && !p.type.empty() && !p.typeCapture &&
-            !p.coerce && typeNameLead(p.type[0]))
+            !p.coerce && nominalDeclType(p.type))
             env->x().varDefault[p.name] = Value::typeObj(p.type);
     if (whereVerified) return;
     for (size_t i = 0; i < params.size(); i++) {
@@ -11593,8 +11598,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                         for (auto& at : ci->attrs)
                             if (at.name == ve->attrBare) {
                                 if (at.sigil == '$') tcx.lastLvalueAttr = &at;
-                                if (at.sigil == '$' && !at.type.empty() &&
-                                    (typeNameLead(at.type[0]) || isNativeTypeName(at.type)))
+                                if (at.sigil == '$' && (nominalDeclType(at.type) || isNativeTypeName(at.type)))
                                     tcx.lastLvalueAttrType = at.type;
                                 if (at.sigil == '$') tcx.lastLvalueAttrWhere = at.where;
                                 goto selfAttrTypeDone;
@@ -12808,7 +12812,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                         tcx.lastLvalueAttrWhere = nullptr;
                         tcx.lastLvalueAttr = nullptr;
                         if (target->sigil == '$') {
-                            if (!target->type.empty() && typeNameLead(target->type[0]))
+                            if (nominalDeclType(target->type))
                                 tcx.lastLvalueAttrType = target->type;
                             tcx.lastLvalueAttrWhere = target->where;
                             tcx.lastLvalueAttr = target;
@@ -12868,8 +12872,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                     if (at.name == mcName && (!acc || &at == acc)) {
                         g_lvAttrSigil = at.sigil;
                         if (at.sigil == '$') tcx.lastLvalueAttr = &at;
-                        if (at.sigil == '$' && !at.type.empty() &&
-                            (typeNameLead(at.type[0]) || isNativeTypeName(at.type)))
+                        if (at.sigil == '$' && (nominalDeclType(at.type) || isNativeTypeName(at.type)))
                             tcx.lastLvalueAttrType = at.type;
                         if (at.sigil == '$') tcx.lastLvalueAttrWhere = at.where;
                         if (at.sigil == '$') { tcx.lastLvalueAttrDefault = at.defaultTrait; tcx.lastLvalueAttrCls = base->obj()->cls.get(); }
@@ -31399,7 +31402,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
             }
             de->x().varDefault[ve->name] = dv;
             if (dv.t == VT::Type && (vd.declType.empty() || vd.declType == "Mu" || vd.declType == "Any")) de->x().varDefaultUntyped.insert(ve->name);   // (Mu/Any constrain nothing)
-            else if (sigil == '$' && !vd.declType.empty() && typeNameLead(vd.declType[0]))
+            else if (sigil == '$' && nominalDeclType(vd.declType))
                 de->x().varDefaultType[ve->name] = declTypeObj(vd.declType);
             return declDef(dv);
         }
@@ -31440,7 +31443,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
         }
         if (!vd.declType.empty()) checkDeclTypeSane(ve);
         if (!vd.declType.empty() || !de->local(ve->name)) {
-            if (sigil == '$' && !vd.declType.empty() && typeNameLead(vd.declType[0])) {
+            if (sigil == '$' && nominalDeclType(vd.declType)) {
                 // `$x = Nil` resets to (Type) — a captured `my T $x`, to
                 // the type T bound for this call, which is also what the
                 // assignments are then checked against
@@ -31992,11 +31995,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     if (mc->methodExpr) { // indirect ."$name"() / .$var (Callable or name)
         Value mv = eval(mc->methodExpr.get());
         // `.$var` INVOKES what the variable holds, never a lookup by name ("No such method 'CALL-ME' for string 'uc'")
-        if (mv.t == VT::Str && mc->methodExpr->kind == NK::VarExpr && !mv.isAllomorph())
-            throwTypedV("X::Method::NotFound",
-                        {{"method", Value::str("CALL-ME")}, {"typename", Value::str("Str")},
-                         {"private", Value::boolean(false)}},
-                        "No such method 'CALL-ME' for string '" + mv.toStr() + "'");
+        if (mc->methodExpr->kind == NK::VarExpr) methodVarInvocable(*this, mv);
         // …and `."$name"()` names a public method, never a private one: `self."!$n"()` is Rakudo's X::Method::NotFound
         if (mv.t == VT::Str && mv.s.size() > 1 && mv.s[0] == '!')
             throwTypedV("X::Method::NotFound", {{"method", mv}, {"typename", Value::str(inv.typeName())}, {"private", Value::boolean(false)}},

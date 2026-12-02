@@ -565,19 +565,26 @@ Value* privateInCallerPackage(Interpreter& I, const Value& inv, std::string_view
 // THAT PACKAGE — what compiled code calls for `$o!Pkg::name`, and for a plain
 // `self!name` in a class's method, which names its class (Codegen). An object
 // that is no Pkg, or a Pkg without one, gets the ordinary lookup of `!name`.
-// Empty: carry on with methodCall's ordinary lookup of `m`.
+// A TYPE OBJECT of a class is that class's invocant as an instance is (`C.pub`
+// whose `self!priv` compiled names `!C::priv`). Empty: carry on with
+// methodCall's ordinary lookup of `m`.
 std::optional<Value> privateCallFirst(Interpreter& I, const Value& inv, const std::string& m, ValueList& args,
                                       const std::vector<ExprPtr>* rwArgs) {
     const size_t q = m.rfind("::");
+    const bool typeObj = inv.t == VT::Type;
     if (q == std::string::npos) {
+        if (typeObj) return std::nullopt;
         if (Value* um = privateInCallerPackage(I, inv, std::string_view(m).substr(1))) return I.invokeMethod(*um, inv, std::move(args), rwArgs);
         return std::nullopt;
     }
     const std::string bare = "!" + m.substr(q + 2);
     auto ci = I.classes_.find(m.substr(1, q - 1));
+    ClassInfo* own = nullptr;
+    if (typeObj) { auto oi = I.classes_.find(inv.typeName()); if (oi == I.classes_.end()) return std::nullopt; own = oi->second.get(); }
+    else own = inv.obj()->cls.get();
     if (ci != I.classes_.end() && ci->second) {
         bool isa = false;
-        for (ClassInfo* c = inv.obj()->cls.get(); c && !isa; c = c->parent.get()) isa = c == ci->second.get();
+        for (ClassInfo* c = own; c && !isa; c = c->parent.get()) isa = c == ci->second.get();
         if (isa) if (Value* um = ci->second->findMethod(bare)) return I.invokeMethod(*um, inv, std::move(args), rwArgs);
     }
     return I.methodCall(inv, bare, std::move(args), rwArgs);

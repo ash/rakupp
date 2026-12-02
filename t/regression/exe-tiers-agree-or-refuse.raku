@@ -326,5 +326,17 @@ agree('lazy-key-to-the-end', q:to/END/, '3|(1 3)|(2 4 6 8 10)');
     my @c = 1..10; say @c[1, 3 ... *];
     END
 
+# A type's name is the type it resolves to where it is written: a constant
+# naming one, a lowercase class (no native by its case), an attribute's in
+# a method's store; and a qualified `&` name is what that package holds.
+agree('type-name-resolves', q:to/END/, 'refused|refused|Int|refused|refused|refused|True|p');
+    constant Al = Int; my $s = "s"; sub g(Al $x) { $x }; say (try g($s)) // 'refused';
+    my Al $v = 3; say (try { $v = "s"; 1 }) // 'refused'; my Al $w; say $w.^name;
+    class foo_t { }; my foo_t $f; say (try { $f = 5; 1 }) // 'refused';
+    class C { has Int $.n; method s { $!n = "a" }; method !p { 'p' }; method q { self!p } };
+    say (try C.new.s) // 'refused'; my $m = 'q'; say (try C.new.$m()) // 'refused';
+    say !defined &GLOBAL::nope; say C.q;
+    END
+
 say $fails ?? "FAIL ($fails)" !! 'PASS';
 exit $fails ?? 1 !! 0;

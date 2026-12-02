@@ -74,3 +74,9 @@ use Login; my UserSession %h; say %h ~~ Hash[UserSession]; say %h ~~ Associative
 use Login; class H { has UserSession @.l }; say H.new.l.^name; say H.new.l ~~ Array[UserSession];
 === typed-array-param-imported
 use Login; sub f(UserSession @x) { 'ok' }; my UserSession @a; say f(@a); my @b := Array[UserSession].new; say f(@b); my Login::UserSession @c; say f(@c); say @c ~~ Array[UserSession];
+=== pointy-and-anonymous-param-type
+use Login; my &b = -> UserSession $u { }; say &b.signature.params[0].type ~~ Auth; my $c = sub (UserSession $s) { }; say $c.signature.params[0].type ~~ Auth; sub w(UserSession @a, UserSession :$n) { }; say &w.signature.params[0].type.of ~~ Auth; say &w.signature.params[1].type ~~ Auth;
+=== constant-alias-of-imported
+use Login; constant Al = UserSession; sub g(Al $x --> Al) { $x }; say g(UserSession.new).^name; say (try g(Plain.new)) // $!.^name; say &g.signature.raku; say &g.returns ~~ Auth;
+=== signature-text
+use Login; sub f(UserSession $s --> UserSession) { }; say &f.signature.raku; sub l(Level $v) { }; say &l.signature.params[0].type ~~ Level;

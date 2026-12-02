@@ -4,19 +4,12 @@
 # to agree must come off this list (--tier=exe --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe --accept FAMILY).
 attribute-store-sources/range
-exe-nested/computed-method-names
-lowercase-types/init-check-lower
 ltm-nested/multi-token-candidates-documented-gap
 map-runs-as-it-is-read/for-grep
 map-runs-as-it-is-read/statement-for-grep
 multi-defer/proto-method-with-no-match-in-a-chain
-qualified-miss/amp-miss
-qualified-miss/amp-miss-defined
 readonly-errors/ro-pair-key
 require-imports/import-list-missing-symbol
 require-imports/require-import-list-then-own-sub-same-name
 require-imports/use-then-own-sub-same-name
-subset-imported/plain-param-type
-subset-imported/return-type
 systemic-objects/version-methods
-user-class-first/type-method-private-and-submethod

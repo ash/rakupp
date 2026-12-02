@@ -45,6 +45,7 @@ std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/
 const char* sigillessSlurpyRefusal(const Program& prog);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
 bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
+void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
 bool codegenHasStarLit(Expr* e);               // …is a `*` WRITTEN in here
 bool codegenCtlOnPath(const Expr* e, int depth = 0);   // …a `next`/`last`/`return` an operand can lift
 bool codegenCtlWord(const Expr* e);
@@ -1096,7 +1097,7 @@ struct Codegen {
         // a `$` variable's `:D`/`:U` and `where` are asked by each store into it
         // (scalarStore); a native's, a dynamic's, an `@`'s or a `%`'s are not,
         // nor a `where` that reads another variable (whereInlinable)
-        const bool boxed = plainScalarName(n) && (v->d().declType.empty() || typeNameLead(v->d().declType[0]));
+        const bool boxed = plainScalarName(n) && (v->d().declType.empty() || nominalDeclType(v->d().declType));
         if ((v->d().declSmiley == 'D' || v->d().declSmiley == 'U') && !boxed) unsupported("a `:D`/`:U` variable");
         if ((v->d().declWhereExpr || v->d().declHasWhere) && (!boxed || !whereInlinable(v->d().declWhereExpr)))
             unsupported("a `where`-constrained variable");
@@ -2621,6 +2622,9 @@ struct Codegen {
                             return routineRef_.back();
                         unsupported("'" + v->name + "' here");
                     }
+                    // (`&CORE::uc` under a `sub uc`: compiled subs are builtins by name)
+                    if (v->d().pseudoPkg == "CORE" && hiddenRoutines_.count(nm))
+                        unsupported("`&CORE::" + nm + "` in a program that declares its own `" + nm + "`");
                     if (userSubs.count(nm))
                         return subRefSig("Value::closure([](ValueList& __a)->Value{ return " + mangleSub(nm) + "(__a); })", nm);
                     if (multiNames.count(nm)) {   // a dispatch group is documented by its proto
@@ -2644,6 +2648,14 @@ struct Codegen {
                         // …the interpreter's own, named `infix:<op>` (`.reduce(&[+])` reads the name)
                         knownOp(op);
                         return "RT.infixCallable(" + cesc(nm) + ")";
+                    }
+                    // a qualified one (`&Foo::bar`, `&GLOBAL::nope`, `&CORE::say`) is no
+                    // builtin: what the interpreter reads under that name, or Any
+                    if (nm.find("::") != std::string::npos || v->pkgSymbol || v->viaPseudoPkg || v->processScoped) {
+                        const unsigned marks = (v->pkgSymbol ? 1 : 0) | (v->viaPseudoPkg ? 2 : 0) | (v->processScoped ? 4 : 0);
+                        const std::string q = "RT.varNamed(" + cesc(v->name) + ", " + std::to_string(marks) + "u, " +
+                                              cesc(v->d().pseudoPkg) + ")";
+                        return moduleMode_ ? "RT.envAmpOrAt(" + aotSlot(v->name) + ", " + cesc(v->name) + ", " + q + ")" : q;
                     }
                     // a builtin (say, is_even, …) — dispatch by name at runtime
                     // …through the interpreter's one Callable for it when it has one
@@ -3527,6 +3539,7 @@ struct Codegen {
                     if (m->mutate && m->inv->kind != NK::VarExpr && m->inv->kind != NK::Index)
                         unsupported(".= on this invocant");
                     std::string mv = exArg(m->methodExpr.get());   // (`».&(*.[0])`: the `*` curries, as an argument's does)
+                    if (m->methodExpr->kind == NK::VarExpr) mv = "methodVarInvocable(RT, " + mv + ")";   // (`.$m()`: a Str is no name)
                     if (m->mutate) { // $x .= &f — rebind the invocant to the result
                         checkWritable(m->inv.get());
                         return "([&]()->Value{ Value& __r = " + lvalueExpr(m->inv.get()) + "; Value __m = " + mv +
@@ -3773,7 +3786,8 @@ struct Codegen {
     // is never assigned. Through the global it read, `($m % BIG)` kept the
     // whole sub off its kernel: 8.4 ns a call against 1.5 for the literal.
     std::map<std::string, const Expr*> litConsts_;
-    std::map<std::string, std::string> typeConsts_;   // top-level `constant N = SomeType`: N names that type (retCheckOf)
+    std::map<std::string, std::string> typeConsts_;   // `constant N = SomeType`: N names that type (retCheckOf, and the AST pass after it)
+    std::set<std::string> unresolvedTypeConsts_;      // …one declared twice, or as no plain type name
     bool atTopLevel_ = false;         // emitting the mainline (not a sub body)
     // …and the mainline or a block nested in it (a bare block, a `do`/`try`
     // block), outside every routine and closure: a name there is the top-level
@@ -4936,7 +4950,8 @@ struct Codegen {
         else if (topVars_.count(n)) { auto t = topVarTypes_.find(n); if (t != topVarTypes_.end()) ty = t->second; }
         else return 'p';
         if (ty.empty() || ty == "Any") return 'a';
-        return ty[0] >= 'a' && ty[0] <= 'z' ? 'p' : 't';   // (a native: the native store has it)
+        // (a native: the native store has it; a lowercase `class foo_t` is no native)
+        return nominalDeclType(ty) || classNames.count(ty) ? 't' : 'p';   // (`class long`: the program's own)
     }
     std::string scalarStore(const VarExpr* v, const std::string& rhs) {
         std::string ty;
@@ -5015,7 +5030,7 @@ struct Codegen {
         std::string ty;
         const char k = storeKind(v, ty);
         if (k == 'o') { if (!v->lexResolved || whereScalars_.count(v->name)) return false; ty = v->d().readType; }
-        return k == 'p' || ints.count(ty) || (ty[0] >= 'a' && ty[0] <= 'z') || (lane && (ty == "Num" || ty == "Str"));
+        return k == 'p' || ints.count(ty) || (isNativeTypeName(ty) && !classNames.count(ty)) || (lane && (ty == "Num" || ty == "Str"));
     }
     // An assignment's native target of exactly full width: 'i' (`int`, `int64`),
     // 'n' (`num`, `num64`), else 0 (a sized one wraps or rounds on the store)
@@ -5356,9 +5371,19 @@ struct Codegen {
         // the interpreter's assignment does
         if (a->op == "=" && tgt->kind == NK::VarExpr && !self_.empty()) {
             auto* v = static_cast<VarExpr*>(tgt);
-            if (!v->declare && v->name.size() > 2 && v->name[0] == '$' && (v->name[1] == '!' || v->name[1] == '.'))
-                return lvalueExpr(tgt) + " = rtAttrNil(" + self_ + ", " + cesc(v->name.substr(2)) + ", " +
-                       coerceFor(tgt, rhs, a->value.get()) + ")";
+            if (!v->declare && v->name.size() > 2 && v->name[0] == '$' && (v->name[1] == '!' || v->name[1] == '.')) {
+                // …and a constrained one checks what it takes (`has Int $.x; $!x = "a"`)
+                const std::string bare = v->name.substr(2); const AttrDecl* ad = nullptr;
+                if (auto ci = classDecls_.find(curClass_); !curClass_.empty() && ci != classDecls_.end())
+                    for (auto& at : ci->second->attrs) if (at.name == bare && at.sigil == '$') ad = &at;
+                const bool unq = ad && !ad->whereExpr && !ad->defConstraint && !ad->coerce;   // (no where, smiley or coercion)
+                if (unq && (ad->type.empty() || ad->type == "Any" || ad->type == "Mu"))
+                    return lvalueExpr(tgt) + " = rtAttrNil(" + self_ + ", " + cesc(bare) + ", " +
+                           coerceFor(tgt, rhs, a->value.get()) + ")";
+                Param tp; tp.type = unq ? ad->type : std::string();
+                return lvalueExpr(tgt) + " = rtAttrStore(RT, " + self_ + ", " + cesc(bare) + ", " +
+                       coerceFor(tgt, rhs, a->value.get()) + ", " + typedFastCode(tp) + ")";
+            }
         }
         // A module routine's `X[k] = v` may write through a List the interpreter
         // kept (keepListContainers), whose item for a TYPED variable checks what
@@ -10150,6 +10175,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
             for (auto& it : static_cast<ListExpr*>(e)->items) one(it.get());
         else one(e);
     };
+    resolveTypeConsts(prog, g.typeConsts_, g.unresolvedTypeConsts_);   // (codegen/TypeConsts.cpp)
     g.scanRwReach(prog.stmts);
     g.inlineSubsets_ = inlineSubsets(prog);
     MyDeclFn asTopVar = [&](const std::string& nm, const std::string& dt) {
@@ -10176,9 +10202,6 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
                 !tv->name.empty() && !std::strchr("$@%&", tv->name[0]) && v && v->kind == NK::IntLit &&
                 static_cast<IntLit*>(v)->big.empty())
                 g.litConsts_[tv->name] = a->value.get();
-            if (tv->d().declScope == "constant" && v && v->kind == NK::NameTerm && !static_cast<NameTerm*>(v)->defConstraint &&
-                static_cast<NameTerm*>(v)->ofType.empty() && !tv->name.empty() && !std::strchr("$@%&", tv->name[0]))
-                g.typeConsts_[tv->name] = static_cast<NameTerm*>(v)->name;
         }
         for (auto& nm : otherInit) g.topNumInit_.erase(nm);
     }
@@ -10570,20 +10593,6 @@ std::set<std::string> nativeArrayNames(const Program& p) {
     Codegen g;
     g.collectNativeArrays(p.stmts);
     return g.nativeElemNames_;
-}
-
-std::set<std::string> whereScalarNames(const Program& p) {
-    std::set<std::string> out;
-    std::function<void(Node*)> walk = [&](Node* n) {
-        if (!n) return;
-        if (n->kind == NK::VarExpr) {
-            auto* v = static_cast<VarExpr*>(n);
-            if (v->declare && v->d().declWhereExpr && v->name.size() > 1 && v->name[0] == '$') out.insert(v->name);
-        }
-        forEachAstChild(n, walk);
-    };
-    for (auto& s : p.stmts) walk(s.get());
-    return out;
 }
 
 std::map<std::string, const SubsetDecl*> inlineSubsets(const Program& p) {

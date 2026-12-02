@@ -691,7 +691,7 @@ static const std::set<std::string> kQuantHashKinds = {"Set", "SetHash", "Bag", "
 static Value nilResetForAttr(const Value& v, const ClassAttr& a) {
     if (v.t != VT::Nil) { Value r = v; r.readonly = r.immutableBind = false; return r; }
     if (a.sigil == '%') return v;   // `%!h = Nil` is refused, as any lone value is (coerceToSigil)
-    Value d = !a.type.empty() && typeNameLead(a.type[0]) ? Value::typeObj(a.type) : Value::any();
+    Value d = nominalDeclType(a.type) ? Value::typeObj(a.type) : Value::any();
     if (a.sigil == '@') { Value r = Value::array(); r.arr()->push_back(d); return r; }   // `@!a = Nil` is ONE element, the default
     return d;
 }
@@ -735,10 +735,10 @@ static void checkAttrStore(Interpreter& I, Value& v, const ClassAttr& at,
     if (at.sigil != '$' || ty.empty() || ty == "Mu") return;
     if (ty.find('[') != std::string::npos) return;
     if (v.t == VT::Hash && v.hashKind == "Proxy") return;
-    // a NATIVE attribute takes only what unboxes to it. The lowercase names that
-    // are not storage types (buf8, blob8, NativeCall's long/size_t aliases) are
-    // not asked here.
-    if (!typeNameLead(ty[0])) {
+    // a NATIVE attribute takes only what unboxes to it. NativeCall's long/size_t
+    // aliases are not asked here; a lowercase name that is no native at all
+    // (`class foo_t`, buf8) is checked as any type is, below.
+    if (!nominalDeclType(ty)) {
         const char* kind = nullptr;
         const char* boxT = nullptr;
         if (ty == "num" || ty == "num32" || ty == "num64") { kind = "number"; boxT = "Num"; }
@@ -1235,7 +1235,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
                     seed = Value::integer(0);
                 else if (at.type.rfind("num", 0) == 0) seed = Value::number(0);
                 else if (at.type == "str") seed = Value::str("");
-                else if (typeNameLead(at.type[0])) seed = Value::typeObj(at.type);
+                else if (nominalDeclType(at.type)) seed = Value::typeObj(at.type);
             }
             bool userContainer = false;
             if (!at.containerIs.empty() && at.sigil == '%') {
@@ -1283,7 +1283,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
             // attribute, so the declared type is checked at run time
             // (S12-attributes/defaults.t)
             if (at.sigil == '$' && !at.hasDefVal && !at.def && at.buildFn.t == VT::Code && !at.coerce &&
-                !at.type.empty() && typeNameLead(at.type[0]) &&
+                nominalDeclType(at.type) &&
                 at.type.find('[') == std::string::npos && dv.t != VT::Nil &&
                 !typeOrSubsetMatches(dv, resolveRoleType(at.type)))
                 throwTypedV("X::TypeCheck::Assignment", {{"got", dv}, {"expected", Value::typeObj(at.type)}},

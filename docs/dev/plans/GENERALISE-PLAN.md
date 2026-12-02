@@ -21,9 +21,9 @@ Phase 5 is started: the sibling probes run compiled (`--tier=exe`,
 refuses, and compiled code calls the interpreter's array composer, array
 store and contextualizers, and the operators and smartmatch, a pointy
 block's variable and a map's readers, `start` and `return`, a scalar read
-as a list, a CStruct, adverbs, a call's arguments, return types and lazy
-keys agree or are refused (17 probes differ under `--exe` and under `-O`,
-from 497); the rest
+as a list, a CStruct, adverbs, a call's arguments, return types, lazy
+keys, and a type's name and a qualified `&` name agree or are refused (10
+probes differ under `--exe` and under `-O`, from 497); the rest
 of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -1959,6 +1959,72 @@ Still differing, found here:
   Rakudo takes it as one item and dies counting it.
 - **A trailing `:delete`** shortens an array here; Rakudo 2026.09 keeps
   its length, or not, depending on how much of it was reified.
+
+### Phase 5, a type's name in both tiers — built 2026-12-02
+
+The seventh part, from the lowercase-type, imported-subset and
+qualified-name probes still listed. Each is one question asked two ways:
+what type a declaration's name stands for, and what a qualified name holds.
+
+- **A `constant` naming a type is that type**, in every declarator and both
+  tiers. Compiled, the constant was a C++ global no scope held, so
+  `constant Al = Int; sub g(Al $x)` bound a Str and `my Al $v; $v = "s"`
+  stored it. Codegen now collects every `constant N = SomeType` at any depth
+  and rewrites each type the program spells with one before it reads any
+  (`resolveTypeConsts`, in `codegen/TypeConsts.cpp`): parameters,
+  `-->`, pointy and loop signatures, attributes, variables. One declared
+  twice or as a type expression, and one inside a type's arguments, is
+  refused. The interpreter read `my Bl $w` as a type called Bl (mainline
+  and in a block) and `Array[Bl]` as unresolved, binding anything;
+  `typeAliasIn`/`typeAliasTarget` now read a parameterized name part by part
+  (`mapTypeArgs`), and an unpassed optional's default and a native routine's
+  typed store resolve the name where it was written.
+- **A lowercase name is a native only when it is one.** Both tiers took
+  `foo_t`, `buf8` or a lowercase subset for a native by its first letter,
+  so `my foo_t $x; $x = 5`, `$!y = 5` into a `has foo_t $.y` and an `is copy`
+  parameter went unchecked. `nominalDeclType` (Ast.h) is the one test: a
+  name that is no native, or a class the program declares under a native's
+  name (`class long`). `typedDefault` takes natives by their exact names.
+- **A compiled `$!x = v` checks the attribute's type** (`rtAttrStore`); a
+  plain attribute keeps `rtAttrNil`.
+- **A qualified `&` name is what the interpreter reads**: `&Foo::bar`,
+  `&GLOBAL::nope`, `&OUR::x` compiled were taken for builtins; they go to
+  `varNamed` now, and `&CORE::uc` under a program's own `sub uc` is refused
+  (compiled subs answer to their names as builtins do).
+- **The compiled scope is a routine's declaring scope** (`declScopeOf`), so
+  `.signature`/`.returns` of a compiled sub name an imported type in full.
+- **`.$m()` with a Str in `$m`** is no method name (`methodVarInvocable`),
+  and **`self!priv` on a type object** finds the private method in both
+  tiers (`privateCallFirst`).
+
+New family `type-name-in-both-tiers`, 18 probes; `qualified-miss` and
+`subset-imported` grew by 4 and 3.
+
+Cost, interpreted (user seconds, interleaved best of five, before →
+after): a `my Int $w; my Str $q` in a loop of three million 1.17 → 0.99
+and two million calls leaving `Int $m?, Int :$n` unpassed 0.67 → 0.58
+(`typedDefault` no longer compares an uppercase name against the native
+names; with the lowercase tests in place and not that, they were 13% and
+17% slower). Attribute stores and typed stores retire the same
+instructions as before; compiled, all four are unchanged.
+
+After: 10 probes differ under `--exe` and 10 under `-O` (17 before), none
+newly; a `-O` lane no longer writes an Int into a `class long`'s slot.
+Interpreted, 19 listed probes now agree with Rakudo (18 of `lowercase-types` and
+`subset-imported`'s `parametric-with-local-class-in-package`), and none joins
+known.txt.
+
+Still differing, found here:
+
+- **A parameterized attribute type** takes any Array: `has Array[Int]
+  $.a` stores `[1]`, which Rakudo refuses.
+- **Buf, Blob and IO::Path** are not refused on a typed store in either
+  tier (`my Buf $b = "s"` passes).
+- **A native int attribute** takes `2**70` in the interpreter.
+- **`my foo_t $x := 5`** binds unchecked.
+- **`require` imports** (3 probes in `require-imports`) need the
+  compile-time clash and MissingSymbols checks; compiled subs are not in
+  the Env the runtime check reads.
 
 ## Phase 6 — the backlog
 

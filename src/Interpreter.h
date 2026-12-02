@@ -2250,6 +2250,9 @@ public:
     Value eval(Expr* e);
     // `base[key]` / `base{key}` over two VALUES, adverbs included; a null key is the zen slice (SubscriptCurry.cpp)
     Value subscriptOn(const Value& base, const Value* key, bool hash, const std::string& adverb, bool asParameter = false);
+    // the read a VarExpr of that name is, in the running scope (compiled `&Foo::bar`, `&CORE::say`);
+    // `marks`: 1 pkgSymbol, 2 viaPseudoPkg, 4 processScoped, and the node's pseudoPkg
+    Value varNamed(const std::string& name, unsigned marks = 0, const std::string& pseudoPkg = "");
     Value* lvalueOf(Expr* e) { return lvalue(e); }   // for native module bodies (AotModules.cpp)
     // `sink`: the statement's value is discarded (loop bodies etc.), so an
     // assignment need not materialize its (possibly large) result — skips the copy.
@@ -2537,6 +2540,7 @@ public:
     std::string resolveAttrTypeAlias(const std::string& t, const std::string& pkg = ""); // `has GType $.x` with `constant GType = uint64`
     std::string typeAliasIn(const std::string& t, Env* scope);   // `constant Alias = Foo::Bar` → "Foo::Bar", as `scope` sees it
     std::string retTypeAliased(const Callable& c);              // c's declared return type, an alias resolved in its closure
+    Env* declScopeOf(const Callable& c);                         // the scope c's signature was written in (a compiled routine's: the running one)
     std::shared_ptr<ClassInfo> ncInlineClass(const std::string& type); // the struct a `HAS` member inlines
     // True once any class has declared a `HAS` member. The assignment path
     // consults it before looking for an inline-struct view, so a program with no
@@ -6560,6 +6564,9 @@ Value  rtHyperMethod(Interpreter& I, const Value& inv, const std::string& m, Val
 // `$obj."$name"()` / `$obj.$code` / `self!"$name"()`: the method NAME (or the
 // Code/type object to call with the invocant) is a run-time value; `prefix` is
 // the call form's dispatch-key prefix ("!" private, "^" meta, "" ordinary).
+// `.$var(…)` INVOKES what the variable holds: a Str there is no method name
+// (X::Method::NotFound, CALL-ME), as `."$name"()` would make it. Both tiers.
+const Value& methodVarInvocable(Interpreter& I, const Value& mv);
 Value  rtIndirectMethod(Interpreter& I, const Value& inv, const Value& mv, ValueList args,
                         const char* prefix, bool hyper);
 Value  rtBindPositional(Interpreter& I, Value rhs, const std::string& name);   // `my @a := …` compiled
@@ -6627,6 +6634,9 @@ Value  rtNqpOp(NqpOpc op, ValueList& args);                 // eager `use nqp` l
 Value  rtAttrGet(const Value& self, const std::string& name);   // $!attr / $.attr read (codegen)
 Value& rtAttrRef(Value& self, const std::string& name);         // $!attr write (codegen)
 Value  rtAttrNil(const Value& self, const std::string& name, Value v);   // `$!attr = Nil` resets it (codegen)
+// …and a store into a constrained one (a type, a `where`, a smiley): the
+// interpreter's check (checkAttrParamStore), a value of the type as it is
+Value  rtAttrStore(Interpreter& I, const Value& self, const std::string& name, Value v, int fast);
 void   rtAttrParam(Interpreter& I, const Value& self, const std::string& pname, const Value& v, bool passed); // `:$!attr` binds (codegen)
 Value  rtPairKeyed(const Value& key, Value value);             // `EXPR => v`: a non-Str key stays itself (codegen)
 Value  rtPairCurry(const Value& key, const Value& value, bool keyIsVar, bool valueIsVar); // `* => v` curries (Any if not)

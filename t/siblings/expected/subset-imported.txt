@@ -175,3 +175,19 @@
 | ok
 | True
 [exit 0]
+=== pointy-and-anonymous-param-type
+| True
+| True
+| True
+| True
+[exit 0]
+=== constant-alias-of-imported
+| Login::UserSession
+| X::TypeCheck::Binding::Parameter
+| :(Login::UserSession $x --> Login::UserSession)
+| True
+[exit 0]
+=== signature-text
+| :(Login::UserSession $s --> Login::UserSession)
+| True
+[exit 0]

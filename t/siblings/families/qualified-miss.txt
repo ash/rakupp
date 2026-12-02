@@ -38,3 +38,11 @@ say "[@Foo::BAR[]]"; say "[%Foo::BAR{}]";
 say ($CORE::nope // 5).raku; say (@CORE::nope // 5).raku;
 === my-miss
 say ($MY::nope // 5).raku; say (@MY::nope // 5).raku; CATCH { default { say .^name } };
+=== amp-miss-call
+say (try &Foo::bar()) // $!.^name; say (try &Foo::Baz::bar(1)) // $!.^name;
+=== amp-pseudo-packages
+say &GLOBAL::nope.defined; say (&Foo::Baz::bar // 6).raku; our sub ours { 7 }; say &OUR::ours(); say &GLOBAL::ours.defined;
+=== amp-core
+say &CORE::say.name; &CORE::say("hi"); my &c = &CORE::uc; say c("q");
+=== amp-core-under-a-shadow
+sub uc($x) { "mine" }; say &CORE::uc("a"); say &uc("a"); say uc("b");

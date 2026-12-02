@@ -1,0 +1,46 @@
+# A type a declaration names is the type that name resolves to where it is
+# written, in both tiers and in every declarator. Compiled code read it as
+# text: a `constant` naming a type was a C++ global no scope held, so
+# `constant Al = Int; sub g(Al $x)` bound a Str and `my Al $v; $v = "s"`
+# stored it; and both tiers took a lowercase name for a native by its case,
+# so `my foo_t $x; $x = 5` (no initializer) and `$!y = 5` into a `has foo_t
+# $.y` were not checked. Compiled `$!x = v` checked no attribute type at all.
+# The same family: `.$m()` with a Str in `$m` (no method name: CALL-ME), and a
+# compiled `self!priv` whose invocant is the class's type object.
+# Class: one reading of a declared type's name, wherever it is declared.
+=== constant-alias-param
+constant Al = Int; my $s = "s"; sub g(Al $x) { $x }; say g(5); say (try g($s)) // $!.^name; say &g.signature.raku;
+=== constant-alias-return
+constant Al = Int; my $s = "s"; sub g($x --> Al) { $x }; say g(5); say (try g($s)) // $!.^name; say &g.returns.^name;
+=== constant-alias-variable
+my constant Bl = Int; my Bl $v = 3; say (try { $v = "s"; 'stored' }) // $!.^name; $v++; say $v; my Bl $w; say $w.^name;
+=== constant-alias-in-routine-variable
+my constant Bl = Int; sub f { my Bl $w = 1; $w ~= "x"; $w }; say (try f()) // $!.^name;
+=== constant-alias-unpassed-optional
+my constant Bl = Int; sub o(Bl $m?, Bl :$n) { $m.raku ~ " " ~ $n.raku }; say o();
+=== constant-alias-attribute
+my constant Bl = Int; class K { has Bl $.z; method set($v) { $!z = $v } }; say (try K.new(z => "q")) // $!.^name; say K.new(z => 2).z; say (try K.new.set("q")) // $!.^name;
+=== constant-alias-pointy-and-for
+constant Bl = Int; for 1, 2 -> Bl $x { print $x }; say ""; say (try { for "a" -> Bl $x { } }) // $!.^name; my &pb = -> Bl $q --> Bl { $q }; say &pb.signature.raku;
+=== constant-alias-coercion
+constant Bl = Int; sub cc(Bl() $x) { $x.^name }; say cc("5");
+=== constant-alias-multi
+constant Bl = Int; multi mm(Bl $x) { "int" }; multi mm(Str $x) { "str" }; say mm(1), mm("s"); my $r = 1.5; say (try mm($r)) // $!.^name;
+=== constant-alias-type-argument
+constant Bl = Int; sub h(Array[Bl] $a) { $a.elems }; my Bl @x = 1, 2; say (try h(@x)) // $!.^name; say (try h([1, 2])) // $!.^name;
+=== lowercase-store-no-initializer
+class foo_t { }; my foo_t $x; say (try { $x = 5; 'stored' }) // $!.^name; $x = foo_t.new; say $x.^name;
+=== lowercase-attribute-store-in-method
+class foo_t { }; class C { has foo_t $.y; has buf8 $.b; method t { $!y = 5 }; method bb { $!b = "s" }; method ok { $!b = buf8.new(1); $!y = foo_t.new; 'ok' } }; my $c = C.new; say (try $c.t) // $!.^name; say (try $c.bb) // $!.^name; say $c.ok;
+=== lowercase-attribute-accessor
+class foo_t { }; class C { has foo_t $.x is rw; has buf8 $.b is rw }; my $c = C.new; say $c.x.^name; say (try { $c.x = 5; 'stored' }) // $!.^name; say (try { $c.b = "s"; 'stored' }) // $!.^name; $c.x = Nil; say $c.x.^name;
+=== lowercase-is-copy-parameter
+class foo_t { }; my $n = 5; sub p(foo_t $y is copy) { $y = $n; $y.^name }; say (try p(foo_t.new)) // $!.^name; sub q(foo_t $y is copy) { $y = Nil; $y.^name }; say q(foo_t.new);
+=== lowercase-is-default
+class foo_t { }; my foo_t $u is default(foo_t) = foo_t.new; say (try { $u = 5; 'stored' }) // $!.^name; $u = Nil; say $u.^name;
+=== attribute-store-in-method
+class Foo { }; class C { has Foo $.x; has Int $.n = 0; has $.u; has Str $.s; method s { $!x = 5 }; method inc { $!n = $!n + 1; $!u = "any"; $!n }; method nn { $!x = Nil; $!x.^name }; method ss { $!s = 3 } }; my $c = C.new; say (try $c.s) // $!.^name; say $c.inc; say $c.nn; say (try $c.ss) // $!.^name;
+=== method-var-holding-a-str
+class P { method pub { 'pub' } }; my $p = P.new; my $m = 'pub'; say (try $p.$m()) // $!.^name; say $p."$m"(); my $c = &uc; say 'a'.$c(); my $t = Rat; say 3.$t.^name; my &mm = method { 'anon' }; say $p.&mm();
+=== private-method-on-type-object
+class C { method !priv { 'p' }; method pub { self!priv }; method pub2($x) { $x!priv } }; class F is C { }; say C.pub; say C.pub2(C); say F.pub; say C.new.pub;

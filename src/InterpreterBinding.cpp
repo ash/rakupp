@@ -2078,7 +2078,7 @@ std::string containerNameOf(const Expr* e, char sigil) {
 void Interpreter::checkDeclDefault(const std::string& declType, char sigil, const Value& dv, bool attr, char smiley) {
     std::string t = declType.substr(0, declType.find(','));   // `%h{Str}` → value type
     if (t.empty() || t == "Mu" || t == "Any") return;   // (an object hash's implicit value type is Any)
-    if (ascii::islower((unsigned char)t[0])) {
+    if (isNativeTypeName(t)) {   // (a lowercase class is no native: `class foo_t`)
         if (attr) return;
         throwTyped("X::Comp::Trait::NotOnNative", {{"type", "is"}, {"subtype", "default"}},
                    "Can't use trait 'is default' on a native.");
@@ -2454,9 +2454,36 @@ void Interpreter::copyOutRw(const std::vector<Param>* params, std::shared_ptr<En
 // `method port(--> Port)` returns exactly this when neither the URI nor its
 // scheme carries a port, and its whole suite died at that boundary. A
 // hash-miss Any still fails an Int-based constraint — nominal first.
+// A parameterized name with each of its parts read through `f`: `Array[Bl]`
+// is `Array[Int]` when `constant Bl = Int`. Empty when it has no parameters.
+template <class F>
+static std::string mapTypeArgs(const std::string& t, F&& f) {
+    const size_t br = t.find('[');
+    if (br == std::string::npos || br == 0 || t.back() != ']') return {};
+    std::string out = f(t.substr(0, br)) + "[";
+    int depth = 0;
+    size_t from = br + 1;
+    for (size_t i = from; i < t.size(); i++) {
+        const char ch = t[i];
+        if (ch == '[' || ch == '(') depth++;
+        else if ((ch == ']' || ch == ')') && depth > 0) depth--;
+        else if ((ch == ',' && depth == 0) || i == t.size() - 1) {
+            size_t a = from, b = i;
+            while (a < b && t[a] == ' ') a++;
+            while (b > a && t[b - 1] == ' ') b--;
+            out += f(t.substr(a, b - a));
+            out += ch == ',' ? "," : "]";
+            from = i + 1;
+        }
+    }
+    return out;
+}
+
 const std::string& Interpreter::typeAliasTarget(const std::string& name) {
     auto hit = typeAliasCache_.find(name);
     if (hit != typeAliasCache_.end()) return hit->second;
+    if (std::string m = mapTypeArgs(name, [&](const std::string& n) { return std::string(typeAliasTarget(n)); }); !m.empty())
+        return typeAliasCache_.emplace(name, std::move(m)).first->second;
     std::string target = name;
     // `CORE::DateTime $self` is the setting's type, never what the scope has
     // made of the short name since (DateTime::Timezones' own DateTime)
@@ -3380,6 +3407,29 @@ Value Interpreter::envAmpOr(const std::string& ampName, const Value& fallback) {
     if (!p && ampName == "&trait_mod:<is>") return builtinTraitIsGroup();
     if (!p && ampName.size() > 1) p = const_cast<Value*>(builtinRef(ampName.substr(1)));
     return p ? *p : fallback;
+}
+
+// What a variable of that name reads as, the interpreter's own reading of it
+// in the running scope: compiled code asks this of a qualified `&Foo::bar`,
+// which no compiled routine is and no builtin either (it forwarded the call to
+// a builtin of that name, and `&Foo::bar // 5` was a `sub { ... }`). One node
+// per name, kept, as a parse keeps it.
+Value Interpreter::varNamed(const std::string& name, unsigned marks, const std::string& pseudoPkg) {
+    static std::mutex mu;
+    static std::map<std::tuple<std::string, unsigned, std::string>, std::unique_ptr<VarExpr>> nodes;
+    VarExpr* ve;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        auto& slot = nodes[{name, marks, pseudoPkg}];
+        if (!slot) {
+            slot = std::make_unique<VarExpr>(name);
+            slot->pkgSymbol = marks & 1; slot->viaPseudoPkg = marks & 2; slot->processScoped = marks & 4;
+            if (!pseudoPkg.empty()) slot->dm().pseudoPkg = pseudoPkg;
+        }
+        ve = slot.get();
+    }
+    ve->line = testLine();
+    return eval(ve);
 }
 
 // A native module routine's by-name lookups, through the slot its lexical
@@ -5629,7 +5679,7 @@ Value nilResetForAttrSlot(const Value& v, const Value& self, const std::string& 
     if (v.t != VT::Nil) { Value r = v; r.readonly = r.immutableBind = false; return r; }
     if (self.t == VT::Object && self.obj() && self.obj()->cls)
         if (const ClassAttr* at = self.obj()->cls->findAttr(an))
-            if (!at->type.empty() && typeNameLead(at->type[0]))
+            if (nominalDeclType(at->type))
                 return Value::typeObj(at->type);
     return Value::any();
 }
@@ -5638,6 +5688,13 @@ Value nilResetForAttrSlot(const Value& v, const Value& self, const std::string& 
 // assignment does, where storing the Nil itself made `.x` answer Nil
 Value rtAttrNil(const Value& self, const std::string& name, Value v) {
     return v.t == VT::Nil ? nilResetForAttrSlot(v, self, name) : v;
+}
+Value rtAttrStore(Interpreter& I, const Value& self, const std::string& name, Value v, int fast) {
+    if (rtTypedFast(v, fast)) return v;
+    const bool wasNil = v.t == VT::Nil;
+    Value av = nilResetForAttrSlot(v, self, name);
+    I.checkAttrParamStore(av, self, name, wasNil);
+    return av;
 }
 
 // A natively compiled routine's attributive parameter (`submethod
@@ -6815,8 +6872,11 @@ const Callable& rtRetCallable(const char* retType) {
 // checked as the interpreter checks the same store (enforceTypedValue). Compiled
 // code checked nothing: `my Int $x; $x = "a"` stored the Str, `$x = Nil` the Nil.
 Value Interpreter::rtTypedScalarStore(Value rhs, const char* want, const char* nm) {
-    if (rhs.t == VT::Nil) return rtTypedDefault(want, '$');
-    enforceTypedValue(nm, want, rhs, global_.get());
+    // (a name a `constant` in the running scope gives a type is that type: a
+    // module routine's native body runs in its interpreter frame)
+    const std::string w = typeAliasIn(want, tctx().cur.get());
+    if (rhs.t == VT::Nil) return rtTypedDefault(w.c_str(), '$');
+    enforceTypedValue(nm, w, rhs, global_.get());
     return rhs;
 }
 // …and one into a `$` the INTERPRETER declared, from a module routine's native
@@ -7660,6 +7720,7 @@ void Interpreter::ncStoreStructField(Value& inv, const std::string& field, const
 // term keeps winning; and only a TYPE value counts.
 std::string Interpreter::resolveAttrTypeAlias(const std::string& t, const std::string& pkg) {
     if (t.empty()) return t;
+    if (std::string m = mapTypeArgs(t, [&](const std::string& n) { return resolveAttrTypeAlias(n, pkg); }); !m.empty()) return m;
     // A NESTED class shadows an outer one of the same name for the names written
     // in its parent's body: `class Outer { class Inner {…}; has Inner @.xs }`
     // means Outer::Inner even where another `Inner` is in scope. JSON::Unmarshal's
@@ -7686,15 +7747,25 @@ std::string Interpreter::resolveAttrTypeAlias(const std::string& t, const std::s
 // wins, and only a TYPE value counts.
 std::string Interpreter::typeAliasIn(const std::string& t, Env* scope) {
     if (t.empty() || classes_.count(t) || subsets_.count(t)) return t;
+    if (std::string m = mapTypeArgs(t, [&](const std::string& n) { return typeAliasIn(n, scope); }); !m.empty()) return m;
     Value* v = scope ? scope->find(t) : nullptr;
     return v && v->t == VT::Type && !v->s.empty() ? v->typeName() : t;
+}
+
+// The scope a routine's signature was written in: its closure. A compiled
+// routine has none, and its names are the running program's, where compiled
+// code's imports land (`use Login; sub f(UserSession $s)` is a
+// Login::UserSession parameter in either tier).
+Env* Interpreter::declScopeOf(const Callable& c) {
+    if (c.closure) return c.closure.get();
+    return c.ci().builtin && c.ci().programCode() ? tctx().cur.get() : nullptr;
 }
 
 // …and a routine's declared return type, in the closure it was declared in:
 // `--> Alias` is `--> Foo::Bar`, its smiley and coercion source kept
 std::string Interpreter::retTypeAliased(const Callable& c) {
     const std::string& rt = c.cold().retType;
-    const std::string n = retTypeName(rt), to = typeAliasIn(n, c.closure.get());
+    const std::string n = retTypeName(rt), to = typeAliasIn(n, declScopeOf(c));
     return to == n ? rt : to + rt.substr(n.size());
 }
 
@@ -9608,7 +9679,7 @@ bool Interpreter::tryBodySaysNoFatal(const Expr* operand) {
 // default: the `is default` value, else the declared type, else Any.
 Value Interpreter::nilAttrDefault(const ClassAttr& at, const std::string& resolvedType) {
     if (at.defaultTrait) return eval(const_cast<Expr*>(at.defaultTrait));
-    if (!at.type.empty() && typeNameLead(at.type[0]) &&
+    if (nominalDeclType(at.type) &&
         at.type.find('[') == std::string::npos && at.type.find('(') == std::string::npos)
         return Value::typeObj(resolvedType);
     return Value::any();

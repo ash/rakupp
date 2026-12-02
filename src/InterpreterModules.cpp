@@ -4096,6 +4096,11 @@ bool isNativeTypeName(const std::string& n) {
     return t.count(n) > 0;
 }
 
+bool programDeclaresType(const std::string& n) {
+    Interpreter* I = Interpreter::liveTarget();
+    return I && I->classes_.count(n);
+}
+
 NatKind nativeKindOf(const std::string& n) {
     if (n == "int" || n == "int64" || n == "int32" || n == "int16" || n == "int8" || n == "atomicint")
         return NatKind::Int;
@@ -7955,7 +7960,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 // that no value of the type (nor of a coercion's source type) can
                 // hold is refused where the class is declared, as Rakudo does at
                 // compile time (APPENDICES/A02-some-day-maybe/misc.t)
-                if (a.sigil == '$' && a.def && !a.type.empty() && typeNameLead(a.type[0]) &&
+                if (a.sigil == '$' && a.def && nominalDeclType(a.type) &&
                     a.type.find('[') == std::string::npos &&
                     (a.def->kind == NK::StrLit || a.def->kind == NK::IntLit || a.def->kind == NK::NumLit ||
                      (a.def->kind == NK::InterpStr && [&] {   // "42" with nothing interpolated
@@ -9835,14 +9840,23 @@ int Interpreter::run(Program& prog) {
                                                          ve0->d().declType == "Any"))
                                     global_->x().varDefaultUntyped.insert(ve0->name);
                                 // …and a typed one keeps its type beside the reset value
-                                else if (!ve0->d().declType.empty() && typeNameLead(ve0->d().declType[0]))
+                                else if (nominalDeclType(ve0->d().declType))
                                     global_->x().varDefaultType[ve0->name] = Value::typeObj(ve0->d().declType);
                                 global_->vars[ve0->name] = dv;
                             }
                         }
-                        else if (ve0->name[0] == '$' && !ve0->d().declType.empty() &&
-                                 typeNameLead(ve0->d().declType[0]))
-                            global_->x().varDefault[ve0->name] = Value::typeObj(ve0->d().declType);
+                        else if (ve0->name[0] == '$' && nominalDeclType(ve0->d().declType)) {
+                            // (a `constant` naming a type, bound by now, is that type: the
+                            // predeclared container held the alias's name)
+                            const std::string& dt = ve0->d().declType;
+                            const std::string to = isKnownTypeName(dt) ? dt : typeAliasIn(dt, global_.get());
+                            global_->x().varDefault[ve0->name] = Value::typeObj(to);
+                            if (to != dt)
+                                if (Value* hv = global_->local(ve0->name)) {
+                                    Value* c = hv->isCell() ? hv->deref() : hv;
+                                    if (c->t == VT::Type && c->typeName() == dt) *c = Value::typeObj(to);
+                                }
+                        }
                         // …its coercion type, for the same reason: a hoisted
                         // `my Int() $x;` never reaches the declaration path that
                         // would have recorded it, and the later `$x = "7"` would
