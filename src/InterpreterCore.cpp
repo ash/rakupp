@@ -3056,7 +3056,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             ~TailVarG() { t.bindRawTails = b; t.tailVarSlot = s; }
         } tvg{tctx(), tctx().bindRawTails, tctx().tailVarSlot};
         if (!tailVars.empty()) { tctx().bindRawTails = &tailVars; tctx().tailVarSlot = nullptr; }
-        Value lvRaw = eval(fs->list.get());
+        auto endsView = endsElementCall(fs->list.get()) ? endsArrayView(fs->list.get()) : nullptr;   // (the matcher runs once)
+        Value lvRaw = endsView && endsView->second.size() == 1 ? (*endsView->first)[endsView->second[0]] : eval(fs->list.get());
         // …a slot the loop's own scope still reaches: the same variable,
         // not one the block declared and has already let go of
         Value* tailSlot = nullptr;
@@ -3125,13 +3126,12 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         // `$_ = … for @a.reverse`: the array's own elements, last first
         bool reversed = false;
         if (!rw && !derefArr) { derefArr = reverseArrayAlias(fs->list.get()); reversed = derefArr != nullptr; }
-        // `$_ = 0 for @a.grep(PRED)`: only the positions grep keeps
-        std::vector<size_t> pick;
-        bool picked = false;
+        // `$_ = 0 for @a.grep(PRED)`: only the positions grep keeps (found as the loop goes)
+        std::shared_ptr<ArrayView> pick;
         if (!rw && !derefArr)
             if (auto gv = grepArrayView(fs->list.get());
-                gv || (gv = sliceArrayView(fs->list.get())) || (gv = endsArrayView(fs->list.get()))) {
-                derefArr = gv->first; pick = std::move(gv->second); picked = true;
+                gv || (gv = sliceArrayView(fs->list.get())) || (gv = endsView ? endsView : endsArrayView(fs->list.get()))) {
+                derefArr = gv->first; pick = gv;
             }
         if (derefArr) { lv.setArr(derefArr); rw = true; }
         std::vector<Value*> aliasSlots;
@@ -3187,9 +3187,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         }
         else if (rw) {
             auto arr = lv.arrS();
-            const size_t n0 = picked ? pick.size() : arr->size();
-            for (size_t i = 0; (reversed || picked) ? i < n0 : i < arr->size(); i++) {
-                const size_t pi = picked ? pick[i] : reversed ? n0 - 1 - i : i;
+            const size_t n0 = arr->size();
+            for (size_t i = 0; pick ? pick->has(i) : reversed ? i < n0 : i < arr->size(); i++) {
+                const size_t pi = pick ? pick->second[i] : reversed ? n0 - 1 - i : i;
                 {   // P3 no-crash contract: the element COPY takes the
                     // container's stripe (same key as the push/mutator
                     // stripe) — copying unstriped raced a sibling
@@ -3202,8 +3202,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     if (pi >= arr->size()) break;
                     env->vars["$_"] = (*arr)[pi];
                 }
-                bool cont = runLoopBody(fs->body.get(), env, fs->label, i == 0,
-                                        (reversed || picked) ? i + 1 == n0 : i + 1 == arr->size(), col);
+                bool cont = runLoopBody(fs->body.get(), env, fs->label, i == 0, pick ? !pick->more &&
+                                        i + 1 == pick->second.size() : i + 1 == (reversed ? n0 : arr->size()), col);
                 {   ParStripe es(*this, arr.get());
                     if (pi < arr->size()) (*arr)[pi] = env->vars["$_"];
                 }
@@ -3322,7 +3322,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         if (hadTopic) env->vars["$_"] = savedTopic; else env->vars.erase("$_");
         return forResult();
     }
-    Value listvRaw = eval(fs->list.get());
+    // `for @a.first(…) { $_ = … }` runs the matcher once: the element endsArrayView names
+    auto endsView = (fs->vars.empty() || fs->rwVars) && endsElementCall(fs->list.get()) ? endsArrayView(fs->list.get()) : nullptr;
+    Value listvRaw = endsView && endsView->second.size() == 1 ? (*endsView->first)[endsView->second[0]] : eval(fs->list.get());
     if (!listvRaw.itemized) seqUse(listvRaw, SeqUse::Iterate);   // a Seq is read once (SeqToken)
     Value listv = iterationSourceOf(listvRaw);   // (a lazy one is read as the loop goes: walkedLive)
     bool viaIterator = listvRaw.t == VT::Object && listv.t != VT::Object && !boxedIteration(listvRaw);
@@ -3884,8 +3886,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             bool reversed = false;
             // `for @a.grep(PRED) { $_ = … }` — the positions grep keeps,
             // walked in the real storage (grep hands out the containers)
-            std::vector<size_t> pick;
-            bool picked = false;
+            std::shared_ptr<ArrayView> pick;
             if (!rw && aliasVars) {
                 if (auto d = derefArrayAlias(fs->list.get())) { arr = d; rw = true; }
                 // `@a.values` / `@a.list` — the view IS the array, so walk
@@ -3895,8 +3896,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 else if (auto d = valuesArrayAlias(fs->list.get())) { arr = d; rw = true; }
                 else if (auto d = reverseArrayAlias(fs->list.get())) { arr = d; rw = true; reversed = true; }
                 else if (auto gv = grepView ? grepView : grepArrayView(fs->list.get());
-                gv || (gv = sliceArrayView(fs->list.get())) || (gv = endsArrayView(fs->list.get()))) {
-                    arr = gv->first; rw = true; pick = std::move(gv->second); picked = true;
+                gv || (gv = sliceArrayView(fs->list.get())) || (gv = endsView ? endsView : endsArrayView(fs->list.get()))) {
+                    arr = gv->first; rw = true; pick = gv;
                 }
             }
             // An ENDLESS lazy source (`1 xx *`, an infinite `...` seq, a
@@ -3936,9 +3937,13 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             Value* topic = nullptr;
             size_t i = 0;
             // the element iteration i walks: i itself, or from the end
-            const size_t n0 = picked ? pick.size() : arr->size();
-            auto P = [&](size_t k) -> size_t { return picked ? pick[k] : reversed ? n0 - 1 - k : k; };
-            const bool fixedWalk = reversed || picked;   // a count known up front
+            const size_t n0 = pick ? (hyperLoop ? pick->all().size() : 0) : arr->size();   // (a hyper loop's view, all found)
+            auto P = [&](size_t k) -> size_t { return pick ? pick->second[k] : reversed ? n0 - 1 - k : k; };
+            const bool fixedWalk = reversed || pick;   // walked by position, not grown
+            // a walk that learns its end by pulling (a live source, grep's view)
+            // runs a LAST phaser after it, where the loop pulls anyway: asking
+            // ahead ran the source's block before the body (`m0 m1 b0`)
+            const bool pulls = live || (pick && pick->more);
             // What a write through the loop variable goes back as: a typed
             // array's element answers to its type (#184), judged as natBack
             // judges a native one, when the body changed it
@@ -4005,7 +4010,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             const Value* holeDflt = arr == listv.arrS() && listv.elemDefault() ? listv.elemDefault().get()
                                   : typedHole.t == VT::Type ? &typedHole : nullptr;
             bool wasHole = false;
-            for (i = 0; fixedWalk ? i < n0 : growTo(i); i++) {
+            for (i = 0; pick ? pick->has(i) : reversed ? i < n0 : growTo(i); i++) {
                 if (__jg.site && jit::isReady(__jg.site)) {
                     if (!kframe) { kframe = makeSlabShared<Env>(); kframe->parent = tctx().cur; }
                     kframe->define(jit::arrayForIndexSlot(), Value::integer((long long)i));
@@ -4028,8 +4033,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     topic = &scope->define(var, asTopic(wasHole ? *holeDflt : (*arr)[pi], var, 0));
                 }
                 taf.at(scope.get(), pi);
-                bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0,
-                                        fixedWalk ? i + 1 == n0 : atEnd(i + 1), col, rb);
+                bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, !pulls && (pick ? i + 1 ==
+                                        pick->second.size() : reversed ? i + 1 == n0 : atEnd(i + 1)), col, rb);
                 if (rw) {
                     auto it = scope->vars.find(var);
                     if (it != scope->vars.end() && !(wasHole && sameBoundValue(*it->second.deref(), *holeDflt))) {
@@ -4047,6 +4052,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                             if ((*arr)[pi].t == VT::Array && arrayElemSrc) (*arr)[pi].itemized = false; } }
                 }
                 if (!cont) break;
+                if (pulls && wantsLast && !(pick ? pick->has(i + 1) : growTo(i + 1))) { runLoopLast(fs->body.get(), scope); break; }
             }
             return forResult();
         }
@@ -4105,12 +4111,13 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         return want < base + itemsR.size();
     };
     // A live source only learns it is at its end by asking for one more
-    // element, so only a body with a LAST phaser waiting pays that
-    // lookahead — and an endless source is never at its end.
+    // element: a LAST phaser runs after the body, when the loop asks anyway
+    // (lastAfter), not before it — that ran the source's block first
     const bool wantsLast = loopPhaserMask(fs->body.get()) & 2;
-    auto atEnd = [&](size_t next) -> bool {
-        if (!liveSt) return next >= itemsR.size();
-        return wantsLast && !haveItem(next);
+    auto atEnd = [&](size_t next) -> bool { return !liveSt && next >= itemsR.size(); };
+    auto lastAfter = [&](size_t next, const std::shared_ptr<Env>& sc) {   // true = the loop is over
+        if (!liveSt || !wantsLast || haveItem(next)) return false;
+        runLoopLast(fs->body.get(), sc); return true;
     };
     // `-> (:key($k), :value($v))` / nested sub-signatures: real signature
     // binding — each element is the single argument of the pointy signature.
@@ -4195,7 +4202,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                         return runLoopBody(fs->body.get(), sc, fs->label, i == 0, atEnd(i + np), col, rb2);
                     };
                     keepGoing = runRow(row);
-                    if (!keepGoing) break;
+                    if (!keepGoing || lastAfter(i + np, scope)) break;
                     continue;
                 }
             }
@@ -4210,7 +4217,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             std::function<void()> rb = [&] { bindParams(fs->params, row, scope, false, /*blockParams=*/true); };
             const bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, atEnd(i + np), col, rb);
             writeBack(scope, i);
-            if (!cont) break;
+            if (!cont || lastAfter(i + np, scope)) break;
         }
         return forResult();
     }
@@ -4222,7 +4229,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             for (size_t k = 0; k < fs->vars.size(); k++)
                 scope->define(fs->vars[k], k < row.size() ? row[k] : Value::any());
             if (!runLoopBody(fs->body.get(), scope, fs->label, i == 0,
-                             atEnd(i + 1), col)) break;
+                             atEnd(i + 1), col) || lastAfter(i + 1, scope)) break;
         }
         return forResult();
     }
@@ -4269,7 +4276,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             }
         }
         if (!runLoopBody(fs->body.get(), scope, fs->label, i == 0,
-                         atEnd(i + nvars), col)) break;
+                         atEnd(i + nvars), col) || lastAfter(i + nvars, scope)) break;
     }
     return forResult();
 }
@@ -26808,7 +26815,7 @@ Value Interpreter::evalCall(Call* c) {
             if (auto kept = grepArrayView(c->args[0].get());
                 kept || (kept = sliceArrayView(c->args[0].get())) || (kept = endsArrayView(c->args[0].get()))) {
                 Value tmp = Value::array();
-                for (size_t k : kept->second) tmp.arr()->push_back((*kept->first)[k]);
+                for (size_t k : kept->all()) tmp.arr()->push_back((*kept->first)[k]);
                 Value r = hyperPostfixApply(c->name.substr(15, c->name.size() - 16), tmp);
                 for (size_t j = 0; j < kept->second.size() && j < tmp.arr()->size(); j++)
                     if (kept->second[j] < kept->first->size()) (*kept->first)[kept->second[j]] = (*tmp.arr())[j];

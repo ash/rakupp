@@ -1,0 +1,75 @@
+# A loop reads its source as it goes: the source's block runs for an
+# element just before the body that is handed it, never ahead. Two shapes
+# read ahead: grep's view of an Array (`for @a.grep({…}) { $_ = … }`, whose
+# positions were all found before the first iteration) and a LAST phaser
+# over a live source (the loop asked for one more element before the body,
+# to learn whether this was the last). Each probe prints the order things
+# ran in: `g0` the grep block seeing 0, `m0` a map block, `b0` the body,
+# `L`, `N`, `F` the phasers.
+# GENERALISE-PLAN phase 5, its eleventh part (2026-12-02).
+# Still differing (listed): `.head(2)` over the view hands the loop copies,
+# and an assignment to `.first` of it is to a copy.
+=== grep-view-block
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; True }) { @o.push: "b$_" }; say @o;
+=== grep-view-statement
+my @o; my @a = 0, 1, 2, 3; @o.push("b$_") for @a.grep({ @o.push: "g$_"; $_ %% 2 }); say @o;
+=== grep-view-last
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; True }) { @o.push: "b$_"; last if $_ == 1 }; say @o;
+=== grep-view-next
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; True }) { @o.push: "b$_"; next }; say @o;
+=== grep-view-writes
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; $_ > 0 }) { @o.push: "b$_"; $_ = 9 }; say @o, " ", @a;
+=== grep-view-rw-param
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; True }) -> $x is rw { @o.push: "b$x"; $x = 5 }; say @o, " ", @a;
+=== grep-view-doubly-pointy
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; True }) <-> $x { @o.push: "b$x"; $x = 0 }; say @o, " ", @a;
+=== grep-view-push-in-body
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; True }) { @o.push: "b$_"; @a.push(4) if $_ == 0 }; say @o;
+=== grep-view-store-ahead
+my @o; my @a = 0, 1, 2, 3; for @a.grep(* > 1) { @o.push: "b$_"; @a[3] = 0 if $_ == 2 }; say @o;
+=== grep-view-two-params
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; True }) -> $x, $y { @o.push: "b$x$y" }; say @o;
+=== grep-first-bound
+my @o; my @a = 0, 1, 2, 3; my \x = @a.grep({ @o.push: "g$_"; $_ > 0 }).first; say @o, " ", x;
+=== grep-head-bound
+my @o; my @a = 0, 1, 2, 3; my \x = @a.grep({ @o.push: "g$_"; $_ > 1 }).head; say @o, " ", x;
+=== grep-first-loop
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; $_ > 0 }).first { @o.push: "b$_"; $_ = 7 }; say @o, " ", @a;
+=== grep-first-statement
+my @o; my @a = 0, 1, 2, 3; $_ = 7 for @a.grep({ @o.push: "g$_"; $_ > 0 }).first; say @o, " ", @a;
+=== grep-first-matcher
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; $_ > 0 }).first(* > 1) { $_ = 7 }; say @o, " ", @a;
+=== grep-first-end
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; $_ > 0 }).first(:end) { $_ = 7 }; say @o, " ", @a;
+=== grep-tail-loop
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; $_ > 0 }).tail { $_ = 7 }; say @o, " ", @a;
+=== grep-hyper-postfix
+my @o; my @a = 0, 1, 2, 3; @a.grep({ @o.push: "g$_"; $_ > 1 })»++; say @o, " ", @a;
+=== last-phaser-grep-view
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; $_ %% 2 }) { @o.push: "b$_"; LAST { @o.push: "L$_" } }; say @o;
+=== last-phaser-grep-none
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; False }) { @o.push: "b$_"; LAST { @o.push: "L" } }; say @o;
+=== last-phaser-grep-next-phaser
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; True }) { @o.push: "b$_"; NEXT { @o.push: "N" }; LAST { @o.push: "L" } }; say @o;
+=== last-phaser-grep-last
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; True }) { @o.push: "b$_"; last if $_ == 1; LAST { @o.push: "L$_" } }; say @o;
+=== last-phaser-range-map
+my @o; my @a = 0, 1, 2, 3; for (^4).map({ @o.push: "m$_"; $_ }) { @o.push: "b$_"; LAST { @o.push: "L$_" } }; say @o;
+=== last-phaser-array-map
+my @o; my @a = 0, 1, 2, 3; for @a.map({ @o.push: "m$_"; $_ }) { @o.push: "b$_"; LAST { @o.push: "L$_" } }; say @o;
+=== last-phaser-first-phaser
+my @o; my @a = 0, 1, 2, 3; for (^4).map({ @o.push: "m$_"; $_ }) { @o.push: "b$_"; FIRST { @o.push: "F" }; LAST { @o.push: "L" } }; say @o;
+=== last-phaser-gather
+my @o; my @a = 0, 1, 2, 3; for gather { for ^3 { @o.push: "t$_"; take $_ } } { @o.push: "b$_"; LAST { @o.push: "L$_" } }; say @o;
+=== last-phaser-pointy
+my @o; my @a = 0, 1, 2, 3; for @a.map({ @o.push: "m$_"; $_ }) -> $x { @o.push: "b$x"; LAST { @o.push: "L$x" } }; say @o;
+=== last-phaser-two-params
+my @o; my @a = 0, 1, 2, 3; for @a.map({ @o.push: "m$_"; $_ }) -> $x, $y { @o.push: "b$x$y"; LAST { @o.push: "L" } }; say @o;
+=== last-phaser-destructure
+my @o; my @a = 0, 1, 2, 3; for @a.map({ @o.push: "m$_"; [$_, $_] }) -> ($x, $y) { @o.push: "b$x"; LAST { @o.push: "L" } }; say @o;
+=== last-phaser-lines
+my @o; my @a = 0, 1, 2, 3; "t.txt".IO.spurt("a\nb\nc\n"); for "t.txt".IO.lines { @o.push: "b$_"; LAST { @o.push: "L$_" } }; say @o;
+=== grep-head-n-loop-writes
+my @o; my @a = 0, 1, 2, 3; for @a.grep({ @o.push: "g$_"; $_ > 0 }).head(2) { @o.push: "b$_"; $_ = 7 }; say @o, " ", @a;
+=== grep-first-assigned
+my @o; my @a = 0, 1, 2, 3; @a.grep({ @o.push: "g$_"; $_ > 0 }).first = 4; say @o, " ", @a; CATCH { default { say "died {.^name}" } }

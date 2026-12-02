@@ -407,9 +407,7 @@ map-result-readers/method-pop
 map-result-readers/method-push-1
 map-result-readers/seq-consumed
 map-result-readers/slice-assign
-map-runs-as-it-is-read/for-grep
 map-runs-as-it-is-read/for-map-sub
-map-runs-as-it-is-read/statement-for-grep
 adverb-on-a-term/a-block
 adverb-on-a-term/a-complex
 adverb-on-a-term/a-postfix
@@ -523,3 +521,5 @@ require-imports/import-meets-own-sub-before-use
 require-imports/import-meets-own-sub-in-block
 require-imports/import-meets-use-in-block-leaks
 require-imports/import-meets-use-missing-tag-alone
+loop-reads-as-it-goes/grep-first-assigned
+loop-reads-as-it-goes/grep-head-n-loop-writes

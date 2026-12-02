@@ -1279,6 +1279,18 @@ void collectPubAttrs(ClassInfo* c, std::vector<const ClassAttr*>& out);
 // `target` is the routine frame the `return` LEXICALLY belongs to (0 = the
 // nearest one): a block passed down into other subs returns from the routine
 // that wrote it, not from whichever sub happens to call it.
+// The positions of an array a reader walks: `@a[^2]`'s and `@a.head(2)`'s,
+// found at once, or grep's, found as the reader asks for the next one, so the
+// matcher runs on an element when the walk reaches it, as Rakudo's lazy grep
+// does (`for @a.grep({…}) { last }` runs it once). first: the array; second:
+// the positions found so far; more: finds one more, empty once all are found.
+struct ArrayView {
+    PRef<ValueList> first;
+    std::vector<size_t> second;
+    std::function<bool(ArrayView&)> more;
+    bool has(size_t k) { while (k >= second.size() && more) if (!more(*this)) more = nullptr; return k < second.size(); }
+    std::vector<size_t>& all() { while (more) if (!more(*this)) more = nullptr; return second; }
+};
 struct ReturnEx { Value v; uint64_t target = 0; };
 // `exit` unwinds without running any block's LEAVE, as Rakudo's does (it runs
 // the END phasers and ends): the flag is raised by the exception and dropped
@@ -3220,9 +3232,9 @@ public:
     PRef<ValueList> derefArrayAlias(Expr* listExpr);
     PRef<ValueList> reverseArrayAlias(Expr* listExpr); // `for @a.reverse`'s storage
     // `@a.grep(PRED)`: @a's storage and the positions grep keeps (its containers)
-    std::shared_ptr<std::pair<PRef<ValueList>, std::vector<size_t>>> grepArrayView(Expr* e);
-    std::shared_ptr<std::pair<PRef<ValueList>, std::vector<size_t>>> sliceArrayView(Expr* e);   // `for @a[^2]`
-    std::shared_ptr<std::pair<PRef<ValueList>, std::vector<size_t>>> endsArrayView(Expr* e);    // `@a.head(2)`, `.first`
+    std::shared_ptr<ArrayView> grepArrayView(Expr* e);
+    std::shared_ptr<ArrayView> sliceArrayView(Expr* e);   // `for @a[^2]`
+    std::shared_ptr<ArrayView> endsArrayView(Expr* e);    // `@a.head(2)`, `.first`
     // The array behind `for @a.values` / `for @a.list` — the array twin of
     // valuesAliasSource; likewise.
     PRef<ValueList> valuesArrayAlias(Expr* listExpr);

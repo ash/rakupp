@@ -1827,7 +1827,7 @@ static bool pureSubscript(const Expr* e) {
 // own storage, as for `@a.grep(…)` (the same view shape). Only a plain array
 // and a subscript of plain Ints inside it: a negative, a WhateverCode or a
 // position past the end takes the copying path, as before.
-std::shared_ptr<std::pair<PRef<ValueList>, std::vector<size_t>>>
+std::shared_ptr<ArrayView>
 Interpreter::sliceArrayView(Expr* e) {
     if (!e || e->kind != NK::Index) return nullptr;
     auto* ix = static_cast<Index*>(e);
@@ -1841,7 +1841,7 @@ Interpreter::sliceArrayView(Expr* e) {
     if (!av || av->t != VT::Array || !av->arr() || av->isList || av->ext() || av->shape()) return nullptr;
     Value keys = eval(ix->index.get());
     if (keys.t == VT::Range && (keys.rNum() || keys.ext() || keys.big() || keys.ofType() == "Str")) return nullptr;
-    auto view = std::make_shared<std::pair<PRef<ValueList>, std::vector<size_t>>>();
+    auto view = std::make_shared<ArrayView>();
     view->first = av->arrS();
     if (keys.t == VT::Range && keys.rTo() >= 9223372036854775807LL) {   // `@a[1..*]`: to the end
         for (long long k = keys.rFrom() + (keys.rExFrom() ? 1 : 0); k >= 0 && (size_t)k < view->first->size(); k++)
@@ -1855,7 +1855,7 @@ Interpreter::sliceArrayView(Expr* e) {
     return view;
 }
 
-std::shared_ptr<std::pair<PRef<ValueList>, std::vector<size_t>>>
+std::shared_ptr<ArrayView>
 Interpreter::grepArrayView(Expr* e) {
     Expr* pred = nullptr;
     Expr* src = peelGrepFilter(e, pred);
@@ -1864,11 +1864,18 @@ Interpreter::grepArrayView(Expr* e) {
     if (sv->name.size() < 2 || sv->name[0] != '@' || sv->declare) return nullptr;
     Value* av = tctx().cur->find(sv->name);
     if (!av || av->t != VT::Array || !av->arr() || av->isList || av->ext()) return nullptr;
-    auto view = std::make_shared<std::pair<PRef<ValueList>, std::vector<size_t>>>();
+    auto view = std::make_shared<ArrayView>();
     view->first = av->arrS();
-    Value pv = eval(pred);
-    for (size_t i = 0; i < view->first->size(); i++)
-        if (matcherAccepts(*this, (*view->first)[i], pv)) view->second.push_back(i);
+    // the matcher is evaluated once; it runs on an element when the reader
+    // asks for the next kept position, and the walk reads the array's size
+    // as it goes (a push in the loop's body is walked too, as in Rakudo)
+    view->more = [this, pv = eval(pred), at = (size_t)0](ArrayView& v) mutable {
+        while (at < v.first->size()) {
+            const size_t i = at++;
+            if (matcherAccepts(*this, (*v.first)[i], pv)) { v.second.push_back(i); return true; }
+        }
+        return false;
+    };
     return view;
 }
 
@@ -1902,9 +1909,9 @@ bool endsElementCall(const Expr* rv) {
 // take a count safe to evaluate again, `first` a matcher (called per element,
 // as grep's is) and `:end`. Any other adverb answers something new; no element
 // at all leaves it to the copying path, as does everything else.
-std::shared_ptr<std::pair<PRef<ValueList>, std::vector<size_t>>>
+std::shared_ptr<ArrayView>
 Interpreter::endsArrayView(Expr* e) {
-    using View = std::pair<PRef<ValueList>, std::vector<size_t>>;
+    using View = ArrayView;
     if (!e || e->kind != NK::MethodCall) return nullptr;
     auto* mc = static_cast<MethodCall*>(e);
     const std::string& m = mc->method;
@@ -1922,6 +1929,8 @@ Interpreter::endsArrayView(Expr* e) {
     }
     else src = grepArrayView(mc->inv.get());
     if (!src) return nullptr;
+    // (grep's positions are found as asked: `.head(2)` and `.first` stop at
+    // what they take, `.tail` and `.first(:end)` read them all)
     const std::vector<size_t>& pos = src->second;
     auto view = std::make_shared<View>();
     view->first = src->first;
@@ -1931,9 +1940,11 @@ Interpreter::endsArrayView(Expr* e) {
             if (mc->args.size() != 1 || !pureSubscript(mc->args[0].get())) return nullptr;
             Value nv = eval(mc->args[0].get());
             if (nv.t != VT::Int || nv.big() || nv.i < 0) return nullptr;
+            if (m != "head") src->all();
+            else if (nv.i > 0) src->has((size_t)nv.i - 1);
             n = std::min((size_t)nv.i, pos.size());
         }
-        else if (pos.empty()) return nullptr;
+        else if (m == "head" ? !src->has(0) : src->all().empty()) return nullptr;
         else n = 1;
         if (m == "head") view->second.assign(pos.begin(), pos.begin() + n);
         else view->second.assign(pos.end() - n, pos.end());
@@ -1952,7 +1963,8 @@ Interpreter::endsArrayView(Expr* e) {
         }
         else pred = eval(ae.get());
     }
-    for (size_t k = 0; k < pos.size(); k++) {
+    if (fromEnd) src->all();
+    for (size_t k = 0; fromEnd ? k < pos.size() : src->has(k); k++) {
         size_t i = pos[fromEnd ? pos.size() - 1 - k : k];
         if (pred.t == VT::Any || matcherAccepts(*this, (*view->first)[i], pred)) {
             view->second.push_back(i);

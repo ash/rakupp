@@ -24,8 +24,9 @@ block's variable and a map's readers, `start` and `return`, a scalar read
 as a list, a CStruct, adverbs, a call's arguments, return types, lazy
 keys, a type's name and a qualified `&` name, what `use fatal` throws, a
 proto, a store into a held container, a Pair's value and a scalar of any
-kind as a list, and an import that meets the program agree or are refused
-(3 probes differ under `--exe` and under `-O`, from 497, all listed); the rest
+kind as a list, an import that meets the program, and a loop that reads its
+source as it goes agree or are refused (2 probes differ under `--exe` and
+under `-O`, from 497, all listed); the rest
 of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -2198,6 +2199,58 @@ Still differing, found here:
   redeclaration.
 - **A module that builds its own `EXPORT`** has no tags the scan can read,
   so a missing tag passes in every tier, as before.
+
+### Phase 5, a loop reads its source as it goes — built 2026-12-02
+
+The eleventh part, from the last two listed tier probes (`for-grep`,
+`statement-for-grep`). They were the interpreter's: the binary interleaved
+the grep and the body as Rakudo does, and the interpreter ran the grep over
+the whole array first. The class is a loop, or a reader, that runs its
+source ahead of what it reads, and it had two causes.
+
+- **grep's view of an Array.** `for @a.grep({…}) { $_ = … }` writes the
+  array's own elements, and finds them through `grepArrayView`, which ran
+  the matcher over every element before the first iteration. So did every
+  reader of the view: `last` and `next` in the body, an `is rw` or `<->`
+  parameter, a `LAST`, a `push` in the body (not walked), `my \x =
+  @a.grep({…}).first` (the matcher ran to the end), and `for
+  @a.grep({…}).first { … }`, which ran it twice. The view (`ArrayView`,
+  Interpreter.h) now finds a position when the reader asks for the next
+  one; `.head(n)` and `.first` stop at what they take, and a `.first`
+  source is read once, as the view (both loop forms).
+- **A `LAST` phaser over a live source.** A loop learns a live source's
+  end by asking for one more element, and it asked before the body, so
+  the source's block ran ahead whenever the body had a `LAST`: `for
+  (^3).map({…}) { …; LAST {…} }` was `m0 m1 b0 m2 b1 b2`, over a map, a
+  gather, a file's lines, with one parameter or several or a
+  sub-signature. The loop now asks after the body, where it would pull
+  anyway, and runs `LAST` there (`lastAfter`, and the array walk's
+  `pulls`).
+
+A new family, `loop-reads-as-it-goes` (32 probes): 26 differed before, 30
+agree now, and 2 are listed (below).
+
+Cost: a loop over a grep of a 2,000,000-element Array retires 0.6% more
+instructions (3.744 G to 3.765 G summing, 5.207 G to 5.237 G writing: the
+view asks for each position through a call), and a map loop with a LAST
+0.6% fewer (9.670 G to 9.616 G); wall clock within noise (0.146 to 0.151 s,
+0.396 to 0.390 s).
+
+After: 2 probes differ under `--exe` and 2 under `-O` (3 before), all
+listed: the documented LTM gap and `@a.grep(…)»++`, which a binary
+answers with "Undefined routine" (older than this part; the new family
+found it). The for-grep pair agrees and is pruned.
+
+Still differing, found here:
+
+- **`for @a.grep({…}).head(2) { $_ = 7 }`** writes nothing back: a
+  `.head(n)` over the view is a lazy Seq, and the loop reads copies.
+  Rakudo writes the array. Older than this part (listed).
+- **`@a.grep({…}).first = 4`** is X::Assignment::RO; Rakudo assigns the
+  element. Older than this part (listed).
+- **A `.first` that finds nothing** in a `for` that writes `$_` runs its
+  matcher twice: the view answers nothing, and the loop evaluates the
+  source again.
 
 ## Phase 6 — the backlog
 
