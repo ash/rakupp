@@ -4793,6 +4793,61 @@ bool isEnumTypeObject(const Value& v) {
     return it != g_revInterp->enumPairs_.end() && it->second.arr() == v.arr();
 }
 
+// A CORE enum's type object — Bool, Order, Endian, PromiseStatus, Signal… — is
+// a plain type object here, where a declared enum's is its tagged pair list.
+// Enumeration's methods on it are answered from the same kind of list
+// (coreEnumTable), by the arms a declared enum's reaches: `Bool.keys` was `()`,
+// `Order.enums` no method at all, and `Endian.pick(*)` the one type object.
+// Empty when `inv` is no core enum or the method is not one of these.
+std::optional<Value> Interpreter::coreEnumMethod(const Value& inv, const std::string& m, ValueList& args,
+                                                 const std::vector<ExprPtr>* rwArgs) {
+    static const std::set<std::string, std::less<>> kTable = {
+        "keys", "values", "pairs", "kv", "antipairs", "invert", "enums", "pick", "roll",
+        "^enum_values", "enum_values", "^enum_value_list", "enum_value_list", "^enum_from_value", "enum_from_value"};
+    if (!kTable.count(m)) return std::nullopt;
+    if (inv.t == VT::Bool && m != "enums") return std::nullopt;   // (a Bool's own `.pick`, `.keys`… are a value's)
+    const std::string_view type = inv.t == VT::Bool ? std::string_view("Bool") : inv.s.str();
+    const Value* tbl = coreEnumTable(type);
+    if (!tbl || classes_.count(std::string(type))) return std::nullopt;   // (`my class Order` is that class)
+    const std::vector<const Value*>& members = *coreEnumList(type);
+    const std::string_view bare = m[0] == '^' ? std::string_view(m).substr(1) : std::string_view(m);
+    if (bare == "enum_from_value") {   // the member that has this value, or Mu
+        if (args.empty()) return std::nullopt;
+        const long long want = args[0].toInt();
+        for (const Value* v : members) if ((v->t == VT::Bool ? (long long)v->b : v->toInt()) == want) return *v;
+        return Value::typeObj("Mu");
+    }
+    if (bare == "enum_value_list" || bare == "pick" || bare == "roll") {
+        Value vals = Value::array(); vals.isList = true;
+        for (const Value* v : members) vals.arr()->push_back(*v);
+        return bare == "enum_value_list" ? vals : methodCall(vals, m, std::move(args));
+    }
+    return methodCall(*tbl, std::string(bare), args, rwArgs);
+}
+
+// The table of the enum a MEMBER belongs to — its declared enum's, found from
+// here or by name, or a core enum's — for `.enums`, `.succ` and `.pred`. A
+// program's own `enum Endian` beside CORE's: the table that has the member.
+const Value* Interpreter::enumTableOf(const Value& member) {
+    const std::string type(member.enumType().str());
+    auto has = [&](const Value* t) {
+        if (t && t->arr()) for (auto& e : *t->arr()) if (e.t == VT::Pair && e.s.str() == member.enumName().str()) return true;
+        return false;
+    };
+    const Value* own = tctx().cur ? tctx().cur->find(type) : nullptr;
+    if (!own || own->t != VT::Array) {
+        auto ep = enumPairs_.find(type);
+        own = ep != enumPairs_.end() && ep->second.t == VT::Array ? &ep->second : nullptr;
+    }
+    const Value* core = coreEnumTable(type);
+    return own && (!core || has(own)) ? own : core && has(core) ? core : own;
+}
+// …and the member of that enum with this key
+const Value* Interpreter::enumMemberNamed(const std::string& type, const std::string& key) {
+    if (Value* mv = tctx().cur ? tctx().cur->find(type + "::" + key) : nullptr) return mv;
+    return coreEnumValueRef(type + "::" + key);
+}
+
 // A method on an enum's TYPE OBJECT that is not Enumeration's own (`.keys`,
 // `.pairs`, `.pick`… read the members, in MethodCallPart2.cpp): it is Any's
 // on a type object, as in Rakudo. Empty when the method is not one of these.

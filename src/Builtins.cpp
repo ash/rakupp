@@ -9747,49 +9747,12 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         addedFallbacks_[std::string(inv.s.c_str())].emplace_back(args[0], args[1]);
         return Value::nil();
     }
-    // `.^enum_value_list` / `.^enum_values` of a CORE enum, its members in
-    // declaration order (IO-Socket-INET.t picks an Int no ProtocolFamily
-    // member has with `(0...*).first(ProtocolFamily.^enum_value_list.none)`)
+    // A CORE enum's type object answers Enumeration's methods from its table —
+    // `Bool.keys`, `Order.enums`, `ProtocolFamily.^enum_value_list` (which
+    // IO-Socket-INET.t reads), `Signal.pairs` — and so does `True.enums`
     // (reached with the `^` already stripped on some routes, so both spellings)
-    if (inv.t == VT::Type && (m == "^enum_value_list" || m == "^enum_values" ||
-                              m == "enum_value_list" || m == "enum_values")) {
-        static const std::map<std::string, std::vector<const char*>> kCoreEnums = {
-            {"Bool", {"False", "True"}},
-            {"Order", {"Less", "Same", "More"}},
-            {"PromiseStatus", {"Planned", "Kept", "Broken"}},
-            {"Endian", {"NativeEndian", "LittleEndian", "BigEndian"}},
-            {"SeekType", {"SeekFromBeginning", "SeekFromCurrent", "SeekFromEnd"}},
-            {"FileChangeEvent", {"FileChanged", "FileRenamed"}},
-            {"ProtocolType", {"PROTO_TCP", "PROTO_UDP"}},
-            {"ProtocolFamily", {"PF_UNSPEC", "PF_INET", "PF_INET6", "PF_LOCAL", "PF_UNIX", "PF_MAX"}},
-        };
-        auto ce = kCoreEnums.find(std::string(inv.s.c_str()));
-        if (ce != kCoreEnums.end()) {
-            Value out = Value::array(); out.isList = true;
-            Value mp = Value::makeHash();   // (a Hash, as Rakudo's `.^enum_values`; `.enums` is the Map)
-            for (const char* nm : ce->second) {
-                Value ev;
-                if (!coreEnumValue(nm, ev)) continue;
-                out.arr()->push_back(ev);
-                (*mp.hash())[nm] = Value::integer(ev.t == VT::Bool ? (ev.b ? 1 : 0) : ev.toInt());
-            }
-            return (m == "^enum_values" || m == "enum_values") ? mp : out;
-        }
-    }
-    // `Bool.enums` — the built-in enum's Map
-    if (((inv.t == VT::Type && inv.s == "Bool") || inv.t == VT::Bool) && m == "enums") {   // `True.enums` too
-        Value mp = Value::makeHash(); mp.hashKind = "Map";
-        (*mp.hash())["False"] = Value::integer(0);
-        (*mp.hash())["True"] = Value::integer(1);
-        return mp;
-    }
-    // `Signal.enums` — this platform's signals by name — and `Signal(2)`,
-    // the coercion from a number to the enum value
-    if (inv.t == VT::Type && inv.s == "Signal" && m == "enums") {
-        Value mp = Value::makeHash(); mp.hashKind = "Map";
-        for (auto& kv : signalNameMapFwd()) (*mp.hash())[kv.first] = Value::integer(kv.second);
-        return mp;
-    }
+    if (inv.t == VT::Type || inv.t == VT::Bool)
+        if (auto r = coreEnumMethod(inv, m, args, rwArgs)) return std::move(*r);
     if (m == "Signal" && (inv.t == VT::Int || (inv.t == VT::Str && inv.isAllomorph())))
         return makeSignalEnumValueFwd((int)inv.toInt());
     // `Blob.encoding` — a plain Blob/Buf type object carries none

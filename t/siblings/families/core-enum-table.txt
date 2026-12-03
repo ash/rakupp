@@ -1,0 +1,83 @@
+# A CORE enumeration (Bool, Order, Endian, PromiseStatus, Signal, SeekType,
+# FileChangeEvent, ProtocolType, ProtocolFamily) answers Enumeration's methods
+# from its table as a declared `enum E <a b c>` does: the type object's
+# `.keys .values .pairs .kv .antipairs .invert .enums`, a member's `.enums`,
+# `.succ` and `.pred` through the members in declaration order, and the meta
+# methods `.^enum_values`, `.^enum_value_list`, `.^enum_from_value`.
+# `Bool.keys` was `()` and `Order.enums` no method at all; `Less.succ` was 0.
+# (Rakudo answers the table in hash order, so the probes sort.)
+=== bool-table
+say Bool.keys.sort.raku; say Bool.values.sort.raku; say Bool.pairs.sort.raku; say Bool.kv.elems;
+say Bool.antipairs.sort.raku; say Bool.invert.sort.raku; say Bool.enums.sort.raku; say Bool.enums.^name;
+=== order-table
+say Order.keys.sort.raku; say Order.values.sort.raku; say Order.pairs.sort.raku; say Order.kv.elems;
+say Order.antipairs.sort.raku; say Order.invert.sort.raku; say Order.enums.sort.raku; say Order.enums.^name;
+=== endian-table
+say Endian.keys.sort.raku; say Endian.values.sort.raku; say Endian.pairs.sort.raku; say Endian.enums.sort.raku; say Endian.invert.sort.raku;
+=== promise-status-table
+say PromiseStatus.keys.sort.raku; say PromiseStatus.values.sort.raku; say PromiseStatus.enums.sort.raku; say PromiseStatus.antipairs.sort.raku;
+=== seek-type-table
+say SeekType.keys.sort.raku; say SeekType.enums.sort.raku; say SeekType.pairs.sort.raku;
+=== file-change-event-table
+say FileChangeEvent.keys.sort.raku; say FileChangeEvent.enums.sort.raku;
+=== protocol-type-table
+say ProtocolType.keys.sort.raku; say ProtocolType.enums.sort.raku; say ProtocolType.values.sort.raku;
+=== protocol-family-table
+say ProtocolFamily.keys.sort.raku; say ProtocolFamily.enums<PF_INET PF_UNSPEC>.raku; say ProtocolFamily.enums.elems > 3;
+=== signal-table
+say Signal.keys.elems > 5; say Signal.enums<SIGINT>; say Signal.enums.elems == Signal.keys.elems; say so Signal.keys.grep("SIGTERM");
+say Signal.pairs.first(*.key eq "SIGINT").raku; say Signal.values.grep(2).elems;
+=== member-enums
+say True.enums.sort.raku; say False.enums.sort.raku; say Less.enums.sort.raku; say More.enums.^name;
+say LittleEndian.enums.sort.raku; say Kept.enums.sort.raku; say SeekFromEnd.enums.sort.raku; say SIGINT.enums.elems > 5;
+=== enums-in-variable
+my $t = Order; say $t.keys.sort.raku; say $t.enums.sort.raku;
+my $b = Bool; say $b.keys.sort.raku; say $b.pairs.sort.raku;
+my $m = More; say $m.enums.sort.raku;
+=== order-succ-pred
+say Less.succ.raku; say Same.succ.raku; say More.succ.raku; say More.pred.raku; say Same.pred.raku; say Less.pred.raku;
+say Less.succ.^name; say Less.succ.succ.raku;
+=== order-increment
+my $o = Less; $o++; say $o.raku; $o++; say $o.raku; $o++; say $o.raku; $o--; say $o.raku; $o--; $o--; say $o.raku;
+=== bool-succ-pred
+say True.succ.raku; say False.succ.raku; say True.pred.raku; say False.pred.raku;
+my $b = False; $b++; say $b.raku; $b++; say $b.raku; $b--; say $b.raku; $b--; say $b.raku;
+=== endian-succ-pred
+say NativeEndian.succ.raku; say BigEndian.succ.raku; say BigEndian.pred.raku; say NativeEndian.pred.raku;
+=== promise-status-succ-pred
+say Planned.succ.raku; say Broken.succ.raku; say Kept.pred.raku; say Planned.pred.raku;
+=== seek-type-succ-pred
+say SeekFromBeginning.succ.raku; say SeekFromEnd.succ.raku; say SeekFromEnd.pred.raku;
+=== enum-values-meta
+say Bool.^enum_values.sort.raku; say Order.^enum_values.sort.raku; say Endian.^enum_values.sort.raku; say Order.^enum_values.^name;
+=== enum-value-list-meta
+say Bool.^enum_value_list.raku; say Order.^enum_value_list.raku; say Endian.^enum_value_list.raku; say PromiseStatus.^enum_value_list.raku;
+say Signal.^enum_value_list.elems > 5;
+=== enum-from-value-meta
+say Order.^enum_from_value(-1).raku; say Order.^enum_from_value(1).raku; say Bool.^enum_from_value(1).raku; say Bool.^enum_from_value(0).raku;
+say Endian.^enum_from_value(2).raku; say PromiseStatus.^enum_from_value(1).raku; say Signal.^enum_from_value(2).raku;
+=== type-called-with-value
+say Order(-1).raku; say Order(0).raku; say Order(1).raku; say Bool(1).raku; say Bool(0).raku; say Endian(1).raku; say PromiseStatus(2).raku; say SeekType(1).raku;
+=== pick-and-roll
+say Bool.pick.^name; say Order.pick.^name; say Bool.roll(3).elems; say Bool.pick(*).sort.raku; say Order.pick(*).sort.raku;
+say Order.roll(4).map(*.^name).unique.raku; say Endian.pick(*).elems; say Endian.pick.^name;
+=== member-key-value-pair
+say True.key; say True.value; say Less.key; say Less.value; say Less.kv.raku; say More.pair.raku; say BigEndian.pair.raku; say Kept.kv.raku;
+=== table-in-hash-and-loop
+my %h = Order.enums; say %h.sort.raku; say %h<More>;
+for Order.keys.sort { print $_, ";" }; say "";
+say Order.pairs.sort(*.value).map(*.key).raku; say Bool.pairs.sort(*.value).map(*.key).raku;
+=== user-enum-unchanged
+enum E <a b c>;
+say E.keys.sort.raku; say E.values.sort.raku; say E.enums.sort.raku; say a.succ.raku; say c.succ.raku; say c.pred.raku; say b.enums.sort.raku;
+say E.^enum_value_list.raku; say E.^enum_from_value(1).raku;
+=== user-type-named-like-a-core-enum
+my enum Endian <Little Big Middle>;
+say Endian.keys.sort.raku; say Endian.enums.sort.raku; say Big.succ.raku; say Big.enums.elems;
+=== class-named-like-a-core-enum
+my class Order { method keys { "mine" } }
+say Order.keys; say Order.new.keys;
+=== not-an-enum-type
+say Int.keys.raku; say Str.values.raku; say (try Int.enums) // "no enums on Int";
+=== order-of-a-comparison
+say (1 <=> 2).enums.sort.raku; say (1 <=> 2).succ.raku; say (2 cmp 1).pred.raku; say ("a" leg "b").succ.succ.raku;

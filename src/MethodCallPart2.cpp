@@ -10148,21 +10148,13 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return o;
         }
         // TYPE-level queries reach the enum type object — the tagged pair-list the
-        // declaration built. `.enums` was implemented only there, so `Mass.enums`
-        // worked and `g.enums` fell off the ladder. The VT::Array guard matters:
-        // the type object carries enumType too, and forwarding from it recurses.
-        if ((m == "enums" || m == "elems" || m == "pick" || m == "roll") && !inv.enumType().empty()) {
-            if (Value* et = tctx().cur->find(inv.enumType()))
-                if (et->t == VT::Array) return methodCall(*et, m, args, rwArgs);
-            // …and when the declaration is not in scope here at all. A role's
-            // `::EnumBits` capture hands the type object to the role BODY, whose
-            // lexical chain never saw the consumer's `my enum MyBits`, so
-            // `EnumBits.enums` — the line every BitEnum consumer runs — answered
-            // "No such method 'enums'".
-            auto ep = enumPairs_.find(inv.enumType().str());
-            if (ep != enumPairs_.end() && ep->second.t == VT::Array)
-                return methodCall(ep->second, m, args, rwArgs);
-        }
+        // declaration built, found from here or by name (a role's `::EnumBits`
+        // capture hands the type to a BODY whose lexical chain never saw the
+        // consumer's `my enum MyBits`), or a core enum's table for `.enums`.
+        // The VT::Array guard matters: the type object carries enumType too.
+        if ((m == "enums" || m == "elems" || m == "pick" || m == "roll") && !inv.enumType().empty())
+            if (const Value* et = enumTableOf(inv); et && (m == "enums" || isEnumTypeObject(*et)))
+                return methodCall(*et, m, args, rwArgs);
     }
     // `.new` on an enum — its type or a member, Bool included — makes nothing
     if (m == "new" && ((!inv.enumType().empty() && (inv.t == VT::Array || inv.t == VT::Type || defined(inv))) ||
@@ -10746,11 +10738,6 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     // protocol; Getopt::Long converts "--order 0" through it). Works on the
     // pair-list form and on a plain type NAME that resolves to one.
     if (m == "^enum_from_value" || m == "enum_from_value") {
-        // the built-in comparison enum first
-        if (inv.t == VT::Type && inv.s == "Order" && !args.empty()) {
-            long long want = args[0].toInt();
-            return want >= -1 && want <= 1 ? Value::orderVal(want) : Value::typeObj("Mu");
-        }
         const Value* elist = nullptr;
         Value resolved;
         if (inv.t == VT::Array && !inv.enumType().empty() && inv.enumName().empty()) elist = &inv;

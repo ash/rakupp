@@ -100,6 +100,11 @@ bool coreEnumValue(const std::string& n, Value& out);
 // (null for a name that is none), for a NameTerm to keep (see coreVal)
 const Value* coreEnumValueRef(const std::string& n);
 const Value* coreEnumMemberByValue(std::string_view type, long long value, bool& known);   // `Order(1)`
+// A core enum's table, as a declared enum's type object holds it — the tagged
+// list of `key => Int` pairs — and its members, both in declaration order.
+// Null for any other type.
+const Value* coreEnumTable(std::string_view type);
+const std::vector<const Value*>* coreEnumList(std::string_view type);
 bool isCoreEnumMemberName(const std::string& n);   // …is there one by this name (cheaply)
 // What an array composer's rule asks of the way an item is WRITTEN (Interpreter::
 // composeArrayItem): its node kind, a variable's sigil, a hyper method call, and
@@ -3181,6 +3186,10 @@ public:
     std::string enumBaseType(const std::string& enumType);   // Int for `enum <a b>`, Str for `(a => "x")`
     Value enumCoerce(const Value& enumTypeObj, const Value& v);   // `Color(1)`, `$t(1)`: the member, or a Failure
     std::optional<Value> enumTypeObjectMethod(const Value& inv, const std::string& m, ValueList& args);   // Any's methods on it
+    std::optional<Value> coreEnumMethod(const Value& inv, const std::string& m, ValueList& args,
+                                        const std::vector<ExprPtr>* rwArgs);   // Enumeration's, on a CORE enum's type object
+    const Value* enumTableOf(const Value& member);   // the pair list of a member's enum, declared or core
+    const Value* enumMemberNamed(const std::string& type, const std::string& key);
     bool coerceThroughType(const Value& v, const std::string& target, const std::string& coercion, Value& out);  // COERCE, then new
     void coerceElems(Value& v, const std::string& ct, char sigil); // `my Int() @a`: the ELEMENTS coerce
     Value coerceViaSubset(const Value& v, const std::string& type); // `subset CC of Str()` param
