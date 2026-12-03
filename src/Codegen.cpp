@@ -18,6 +18,7 @@
 #include <utility>   // std::exchange
 
 namespace rakupp {
+bool isCoreEnumMemberName(const std::string& n);   // Interpreter.cpp: a core enum member, by name (`multi f(Less)`)
 bool reverseWordOp(const std::string& op); // InterpreterCalls.cpp: `Rcmp`, `RR-` — a reverse metaop?
 
 std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); // InterpreterCalls.cpp
@@ -7829,10 +7830,10 @@ struct Codegen {
     // keeps the boxed path, whose bindParams refuses it as the plain build does
     // (the direct body checked neither). A plain `@x` / `%h` qualifies too: the
     // direct body binds and checks it as bindParams does (rtSigilArg); through
-    // a ValueList it cost ~12 ns a call more than `$x`.
+    // a ValueList it cost ~12 ns a call more than `$x`. A literal, or an unnamed typed one (`sub f(a)` may name an enum member), is bindParams's too.
     static bool simpleSig(const std::vector<Param>& ps) {
         for (const Param& p : ps)
-            if (p.named || p.slurpy || p.invocant || p.defaultVal || p.subSig || p.isRw ||
+            if (p.named || p.slurpy || p.invocant || p.defaultVal || p.subSig || p.isRw || p.litVal || (p.name.size() < 2 && !p.type.empty()) ||
                 (p.sigil != '$' && p.sigil != '@' && p.sigil != '%') || p.whereExpr || p.defConstraint)
                 return false;
         return true;
@@ -9505,6 +9506,7 @@ struct Codegen {
             // (a literal one is checked by a multi's dispatcher alone; elsewhere neither
             // the binder nor the signature (`-> 'greet', $name`, Cro's routes) knew it)
             if (p.litVal && !litBound_) unsupported("a literal parameter outside a multi candidate");
+            if (enumKeys.count(p.type.substr(p.type.rfind(':') + 1)) || isCoreEnumMemberName(p.type)) unsupported("an enum member as a parameter");   // (a literal the interpreter binds: memberParam)
         }
         // (only a top-level sub's direct call copies an `is rw` slot back: subDef)
         const bool rwBack = std::exchange(rwDirect_, false);

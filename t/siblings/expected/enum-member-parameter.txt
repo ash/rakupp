@@ -194,3 +194,11 @@
 | a1
 | died: X::TypeCheck::Binding::Parameter
 [exit 0]
+=== literal-in-a-plain-sub
+| x
+| died: X::TypeCheck::Binding::Parameter
+| y
+| died: X::TypeCheck::Binding::Parameter
+[exit 0]
+=== unnamed-typed-parameter
+[exit 1 X::Comp::Group]

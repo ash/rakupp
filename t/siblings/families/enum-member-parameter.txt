@@ -161,3 +161,9 @@ say nm(a, :x(1)); say nm(a); say nm(b, :x(1));
 enum E <a b c>;
 sub oa(a, $y = 7) { "a$y" }
 say oa(a); say oa(a, 1); say (try oa(b)) // "died: {$!.^name}";
+=== literal-in-a-plain-sub
+sub lit(1) { "x" }; sub word("w") { "y" }
+say lit(1); say (try lit(2)) // "died: {$!.^name}"; say word("w"); say (try word("v")) // "died: {$!.^name}";
+=== unnamed-typed-parameter
+sub typed(Int) { "int" }; sub two(Str, Int $n) { "s$n" }
+say typed(3); say (try typed("s")) // "died: {$!.^name}"; say two("a", 1); say (try two(1, 1)) // "died: {$!.^name}";
