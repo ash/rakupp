@@ -1,0 +1,86 @@
+# An in-place hyper (`»++`, `»--`, `++«`, `--«`) steps the containers its
+# operand hands back, as a `for` loop's topic writes them: an Array or a
+# Hash, and a view of one (`.grep`, a slice, `.reverse`, `.values`, `[*]`,
+# `.head`/`.tail`/`.skip`/`.first`, `%h.values`, `%h{*}`, `%h<a b>`). What
+# a view answers is a List of the old (postfix) or new (prefix) values. A
+# binary refuses a hyper postfix, as it refuses `++«`, and runs it as the
+# interpreter does (it was "Undefined routine 'hyper-postfix:<++>'").
+# GENERALISE-PLAN phase 5, its thirteenth part (2026-12-03).
+=== array-postfix-inc
+my @a = 0, 1, 2; @a»++; say @a;
+=== array-postfix-dec
+my @a = 0, 1, 2; @a»--; say @a;
+=== array-postfix-ascii
+my @a = 0, 1, 2; @a>>++; say @a;
+=== array-postfix-dotted
+my @a = 0, 1, 2; @a».++; say @a;
+=== array-postfix-result
+my @a = 0, 1, 2; say @a»++; say @a;
+=== array-postfix-assigned
+my @a = 0, 1, 2; my @r = @a»++; say @r, " ", @a;
+=== array-postfix-nested
+my @a = [0, 1], [2]; @a»++; say @a;
+=== hash-postfix
+my %h = a => 1, b => 2; %h»++; say %h.sort;
+=== hash-postfix-nested
+my %h = a => [1, 2]; %h»++; say %h;
+=== array-postfix-in-sub
+sub f(@x) { @x»++ }; my @a = 0, 1, 2; f(@a); say @a;
+=== array-postfix-in-loop
+my @a = 0, 1, 2; for ^3 { @a»++ }; say @a;
+=== grep-postfix
+my @a = 0, 1, 2; @a.grep(* > 0)»++; say @a;
+=== grep-postfix-matcher-once
+my @o; my @a = 0, 1, 2, 3; @a.grep({ @o.push: "g$_"; $_ > 1 })»++; say @o, " ", @a;
+=== grep-postfix-result
+my @a = 0, 1, 2; say @a.grep(* > 0)»++;
+=== slice-postfix
+my @a = 0, 1, 2; @a[1, 2]»++; say @a;
+=== slice-to-end-postfix
+my @a = 0, 1, 2; @a[1..*]»--; say @a;
+=== whole-slice-postfix
+my @a = 0, 1, 2; @a[*]»++; say @a;
+=== reverse-postfix
+my @a = 0, 1, 2; @a.reverse»++; say @a;
+=== reverse-postfix-result
+my @a = 0, 1, 2; say @a.reverse»++;
+=== values-postfix
+my @a = 0, 1, 2; @a.values»++; say @a;
+=== head-postfix
+my @a = 0, 1, 2; @a.head(2)»++; say @a;
+=== tail-postfix
+my @a = 0, 1, 2; @a.tail(2)»++; say @a;
+=== skip-postfix
+my @a = 0, 1, 2; @a.skip(1)»++; say @a;
+=== skip-postfix-bare
+my @a = 0, 1, 2; say @a.skip»--; say @a;
+=== hash-values-postfix
+my %h = a => 1, b => 2; %h.values»++; say %h.sort;
+=== hash-values-postfix-dotted
+my %h = a => 1, b => 2; %h.values».--; say %h.sort;
+=== hash-whatever-postfix
+my %h = a => 1, b => 2; %h{*}»++; say %h.sort;
+=== hash-slice-postfix
+my %h = a => 1, b => 2, c => 3; %h<a b>»++; say %h.sort;
+=== scalars-postfix
+my ($x, $y) = 1, 2; ($x, $y)»++; say $x, $y;
+=== operand-once
+my %h = a => 1; my $n = 0; (do { $n++; %h }).values»++; say $n;
+=== prefix-array
+my @a = 0, 1, 2; say ++«@a; say @a;
+=== prefix-grep
+my @a = 0, 1, 2; say ++«@a.grep(* > 0); say @a;
+=== prefix-reverse
+my @a = 0, 1, 2; say ++«@a.reverse; say @a;
+=== prefix-slice
+my @a = 0, 1, 2; say --«@a[0, 2]; say @a;
+=== prefix-hash-values
+my %h = a => 1, b => 2; say (++«%h.values).sort; say %h.sort;
+=== prefix-negate-reads
+my @a = 0, 1, 2; say -«@a.reverse; say @a;
+=== for-skip
+my @a = 0, 1, 2; for @a.skip(1) { $_++ }; say @a;
+=== for-hash-whatever
+my %h = a => 1, b => 2; for %h{*} { $_ *= 10 }; say %h.sort;
+=== skip-binds-no-element
+my @a = 0, 1; my \x = @a.skip; say x.WHAT; say x;

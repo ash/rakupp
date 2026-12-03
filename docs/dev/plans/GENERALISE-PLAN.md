@@ -25,8 +25,8 @@ as a list, a CStruct, adverbs, a call's arguments, return types, lazy
 keys, a type's name and a qualified `&` name, what `use fatal` throws, a
 proto, a store into a held container, a Pair's value and a scalar of any
 kind as a list, an import that meets the program, and a loop that reads its
-source as it goes agree or are refused (2 probes differ under `--exe` and
-under `-O`, from 497, all listed); the gate runs `--jit` and `--cnp` too,
+source as it goes, and an in-place hyper, agree or are refused (1 probe
+differs under `--exe` and under `-O`, from 497, listed); the gate runs `--jit` and `--cnp` too,
 and with their shortcuts asking what the interpreter asks, every probe
 agrees under both; the rest of the list is left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
@@ -2317,6 +2317,71 @@ Still differing, found here:
   are lowered by neither tier: the interpreter's own loop kernels take
   them first, so the tiers' gate reaches loops with a call, a method or a
   boxed value in them.
+
+### Phase 5, an in-place hyper steps the containers it is handed — built 2026-12-03
+
+The thirteenth part, from the last listed `--exe` probe of the eleventh
+(`loop-reads-as-it-goes/grep-hyper-postfix`): `@a.grep({…})»++` was
+"Undefined routine 'hyper-postfix:<++>'" in a binary. It was not the grep:
+every hyper postfix was, `@a»++` too. The parser spells `»++` as a call to
+`hyper-postfix:<++>`, an arm of the interpreter's evalCall, and codegen sent
+the name to the built-in table, which has no such routine. The hyper prefix
+(`++«@a`, a Unary) was refused already, so the binary bundled it.
+
+The class around it was the interpreter's, and wider:
+
+- **A binary and a hyper postfix.** Codegen refuses a `hyper-` call name as
+  it refuses `++«` (`builtinCall`, one arm with `hyper-with:`), and the
+  program bundles. The parser's other names for the interpreter's own arms
+  (`__sym-lookup`, `__qx__`, `__radix`, `atomic-fetch`, `cas` …) were
+  probed in a binary and agree.
+- **Which containers an in-place hyper steps.** A `for` loop finds the
+  containers behind its source with eight helpers (`derefArrayAlias`,
+  `valuesArrayAlias`, `reverseArrayAlias`, the grep, slice and ends views,
+  `valuesAliasSource`, `scalarListAlias`). `»++` asked three of them, and
+  `++«` none, so `@a.reverse»++`, `@a.values»++`, `@a[*]»++`,
+  `%h.values»++`, `%h<a b>»++`, `($x, $y)»++`, `++«@a.grep(…)` and
+  `--«@a[0, 2]` stepped copies. One member now asks them all in turn
+  (`containerSlots`, InterpreterCalls.cpp), and both hypers go through it
+  (`hyperInPlace`). What a view answers is a List, as in Rakudo (`say
+  @a.reverse»++` was `[2 1 0]`, the grep arm's too).
+- **Two sources the loop missed.** `.skip(n)` hands back containers as
+  `.head`/`.tail` do (`endsArrayView`; a binding `my \x = @a.skip` takes
+  the Seq, not an element), and `%h{*}` is `%h.values`
+  (`valuesAliasSource`): `for @a.skip(1) { $_++ }` and `for %h{*} { … }`
+  wrote nothing.
+
+A new family, `hyper-steps-containers` (39 probes): 17 differed from Rakudo
+before and 30 differed under `--exe`; all agree now.
+
+Cost: `for @a.skip(1) { $s += $_ }` (a 1,000-element array, 2,000 times)
+retires 15% more instructions (3.391 G to 3.906 G), 0.137 to 0.156 s: it
+walks the array's own containers now, not a copy, which is what `for @a`
+(3.62 G), `for @a.head(999)` (3.92 G) and `for @a[1..*]` (3.97 G) cost
+already. `++«@a` (10 elements, 200,000 times) retires 0.9% more (2.002 G to
+2.019 G; a plain variable goes straight to the old path: asking the eight
+helpers cost it 2.9%), and `@a.grep(* > 500)»++` 1.1% more (3.454
+G to 3.492 G), 0.138 to 0.144 s. `%h.values»++` over 1,000 keys costs what
+the writes it used to drop cost (1.691 G to 2.144 G).
+
+After: `loop-reads-as-it-goes/grep-hyper-postfix` comes off
+`known-exe.txt` and `known-exe-O.txt`, which leaves one probe on each (the
+LTM gap, `ltm-nested/multi-token-candidates-documented-gap`); `--jit` and
+`--cnp` agree on every probe (4,001 run).
+
+Still differing, found here:
+
+- **`.map` over the same sources** writes nothing: `@a.reverse.map({ $_++
+  })`, `@a[*].map(…)`, `%h<a b>.map(…)`, `@a.skip(1).map(…)`,
+  `@a.grep(…).map(…)` (Rakudo steps the elements). `%h.values.map` does
+  (mapHashValues). A reader of its own; the next part's.
+- **A view of anything but a variable** (`(do { %h }).values»++`) steps
+  copies: the helpers take a named Array or Hash only.
+- **`$x»++` and `%h<a>»++`** step a copy and answer the old value; Rakudo
+  dies ("Cannot resolve caller postfix:<++>(Int:D)"), and so does its `say
+  @a[1, 2]»++` (a slice in a non-sink hyper), where the sink form steps.
+- **The JS target** (`Js.cpp`) has no arm for `hyper-postfix:<…>` either;
+  untested.
 
 ## Phase 6 — the backlog
 

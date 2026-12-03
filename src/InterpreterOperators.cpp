@@ -557,6 +557,26 @@ Value Interpreter::hyperPostfixApply(const std::string& op, Value v) {
     return res;
 }
 
+// `@a.grep(…)»++`, `++«%h.values`, `@a.reverse»--`: a hyper over a view of an
+// Array's or a Hash's own storage steps the containers the view hands back, as
+// Rakudo's does; containerSlots says which, the questions a `for` loop asks of
+// its source. A prefix other than `++`/`--` writes nothing and reads the value;
+// so does a hyper over anything else (`@a»++` steps @a's shared storage).
+// `got` is the operand's value when the caller has evaluated it already.
+Value Interpreter::hyperInPlace(const std::string& op, Expr* operand, bool prefix, const Value* got) {
+    std::vector<Value*> slots;
+    if (operand->kind != NK::VarExpr && (!prefix || op == "++" || op == "--") && containerSlots(operand, slots)) {
+        Value tmp = Value::array();
+        tmp.isList = true;   // (what a view answers is a List: `say @a.reverse»++` is `(2 1 0)`)
+        for (Value* s : slots) tmp.arr()->push_back(*s);
+        Value r = prefix ? hyperUnary(op, tmp) : hyperPostfixApply(op, tmp);
+        for (size_t j = 0; j < slots.size() && j < tmp.arr()->size(); j++) *slots[j] = (*tmp.arr())[j];
+        return r;
+    }
+    Value v = got ? *got : eval(operand);
+    return prefix ? hyperUnary(op, v) : hyperPostfixApply(op, v);
+}
+
 // Prefix `+` and prefix `-` on a value, whole. This lived only inside
 // evalUnary, and the WhateverCode that `+*` / `-*` curries into carried its own,
 // much thinner copy — which had drifted badly. That copy numified through

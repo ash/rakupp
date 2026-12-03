@@ -3345,6 +3345,8 @@ public:
     Value hyperQuantWeights(const Value& inv, const std::function<Value(const Value&)>& f);
     Value hyperUnary(const std::string& op, Value v);       // -«(…), --«%h — deep prefix
     Value hyperPostfixApply(const std::string& op, Value v); // @a»++, %h»!, (2,3)»i — deep postfix
+    Value hyperInPlace(const std::string& op, Expr* operand, bool prefix, const Value* got = nullptr);   // …over its containers
+    bool containerSlots(Expr* e, std::vector<Value*>& slots);   // the containers a view hands back (InterpreterCalls.cpp)
     void rwWriteThrough(Expr* target);
     Value evalAssignInner(Assign* a, bool sink);
     bool anyRwLinks_ = false; // sticky: some frame created an rw link (guards the per-assignment hook)

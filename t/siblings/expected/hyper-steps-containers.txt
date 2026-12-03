@@ -1,0 +1,126 @@
+=== array-postfix-inc
+| [1 2 3]
+[exit 0]
+=== array-postfix-dec
+| [-1 0 1]
+[exit 0]
+=== array-postfix-ascii
+| [1 2 3]
+[exit 0]
+=== array-postfix-dotted
+| [1 2 3]
+[exit 0]
+=== array-postfix-result
+| [0 1 2]
+| [1 2 3]
+[exit 0]
+=== array-postfix-assigned
+| [0 1 2] [1 2 3]
+[exit 0]
+=== array-postfix-nested
+| [[1 2] [3]]
+[exit 0]
+=== hash-postfix
+| (a => 2 b => 3)
+[exit 0]
+=== hash-postfix-nested
+| {a => [2 3]}
+[exit 0]
+=== array-postfix-in-sub
+| [1 2 3]
+[exit 0]
+=== array-postfix-in-loop
+| [3 4 5]
+[exit 0]
+=== grep-postfix
+| [0 2 3]
+[exit 0]
+=== grep-postfix-matcher-once
+| [g0 g1 g2 g3] [0 1 3 4]
+[exit 0]
+=== grep-postfix-result
+| (1 2)
+[exit 0]
+=== slice-postfix
+| [0 2 3]
+[exit 0]
+=== slice-to-end-postfix
+| [0 0 1]
+[exit 0]
+=== whole-slice-postfix
+| [1 2 3]
+[exit 0]
+=== reverse-postfix
+| [1 2 3]
+[exit 0]
+=== reverse-postfix-result
+| (2 1 0)
+[exit 0]
+=== values-postfix
+| [1 2 3]
+[exit 0]
+=== head-postfix
+| [1 2 2]
+[exit 0]
+=== tail-postfix
+| [0 2 3]
+[exit 0]
+=== skip-postfix
+| [0 2 3]
+[exit 0]
+=== skip-postfix-bare
+| (1 2)
+| [0 0 1]
+[exit 0]
+=== hash-values-postfix
+| (a => 2 b => 3)
+[exit 0]
+=== hash-values-postfix-dotted
+| (a => 0 b => 1)
+[exit 0]
+=== hash-whatever-postfix
+| (a => 2 b => 3)
+[exit 0]
+=== hash-slice-postfix
+| (a => 2 b => 3 c => 3)
+[exit 0]
+=== scalars-postfix
+| 23
+[exit 0]
+=== operand-once
+| 1
+[exit 0]
+=== prefix-array
+| [1 2 3]
+| [1 2 3]
+[exit 0]
+=== prefix-grep
+| (2 3)
+| [0 2 3]
+[exit 0]
+=== prefix-reverse
+| (3 2 1)
+| [1 2 3]
+[exit 0]
+=== prefix-slice
+| (-1 1)
+| [-1 1 1]
+[exit 0]
+=== prefix-hash-values
+| (2 3)
+| (a => 2 b => 3)
+[exit 0]
+=== prefix-negate-reads
+| (-2 -1 0)
+| [0 1 2]
+[exit 0]
+=== for-skip
+| [0 2 3]
+[exit 0]
+=== for-hash-whatever
+| (a => 10 b => 20)
+[exit 0]
+=== skip-binds-no-element
+| (Seq)
+| (1)
+[exit 0]

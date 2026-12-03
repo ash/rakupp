@@ -1356,8 +1356,8 @@ struct Codegen {
         if (const char* why = builtinRefusal(name, !topics.empty() && !evalCut_)) throw CodegenError{why, /*routineWide=*/true};
         // (no built-in: "Undefined routine"; nor delegable, its undo is the routine's exit)
         if (name == "temp" || name == "let") throw CodegenError{"`" + name + "`", /*routineWide=*/true};
-        // `@a >>[&op]<< @b`: evalCall's own arm (shape rules, writes through the operands)
-        if (name.rfind("hyper-with:", 0) == 0) unsupported("a hyper over a bracketed operator");
+        // `@a >>[&op]<< @b`, `@a.grep(…)»++`: evalCall's own arms (shapes, the containers it steps; as `++«`)
+        if (name.rfind("hyper-", 0) == 0) unsupported(name[6] == 'w' ? "a hyper over a bracketed operator" : "a hyper postfix");
         if (!moduleMode_ && hiddenRoutines_.count(name) && !moduleExports_.count(name))
             unsupported("a call to `" + name + "`, declared where this site cannot reach it");
         // (the `&name` key is built once per call site, not on every call)

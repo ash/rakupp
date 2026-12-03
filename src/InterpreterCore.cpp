@@ -16276,7 +16276,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         // elements (endsArrayView), whose container Rakudo's methods hand back
         if (bindsSlot && slotTarget && a->value->kind == NK::MethodCall) {
             auto* mc = static_cast<MethodCall*>(a->value.get());
-            if (mc->method == "first" || mc->args.empty())
+            if ((mc->method == "first" || mc->args.empty()) && mc->method != "skip")   // (a Seq, not an element)
                 if (auto view = endsArrayView(mc); view && view->second.size() == 1) {
                     Expr* arrE = mc->inv.get();
                     if (arrE->kind == NK::MethodCall) arrE = static_cast<MethodCall*>(arrE)->inv.get();   // (grep's)
@@ -24787,8 +24787,8 @@ Value Interpreter::evalUnary(Unary* u) {
     // hyper prefix `-«(…)` / `--«%h`: apply the op per element, descending into
     // nested arrays and hash values (keys kept); ++/-- mutate the elements in
     // place through the shared containers and yield the new values (prefix).
-    if (u->op.rfind("hyper:", 0) == 0)
-        return hyperUnary(u->op.substr(6), eval(u->operand.get()));
+    if (u->op.rfind("hyper:", 0) == 0)   // (`++«@a.grep(…)` steps the elements grep hands back)
+        return hyperInPlace(u->op.substr(6), u->operand.get(), /*prefix=*/true);
     // control-flow in expression position: return/last/next/redo
     if (opEq(u->op, "return") || opEq(u->op, "return-rw")) {
         // expression-position `return-rw` in lvalue mode: surface the container
@@ -26801,18 +26801,10 @@ Value Interpreter::evalCall(Call* c) {
     // place (through the shared containers) and yield the OLD values (postfix).
     if (c->name.rfind("hyper-postfix:<", 0) == 0 && c->name.back() == '>' && !args.empty()) {
         // `@a.grep(* %% 2).>>++` — grep hands back @a's own CONTAINERS, so the
-        // postfix lands in @a: apply it to the kept elements and write each back
-        // into its slot (S32-list/grep.t)
-        if (c->args.size() == 1)   // …and so does a slice (`@a[^2]».++`)
-            if (auto kept = grepArrayView(c->args[0].get());
-                kept || (kept = sliceArrayView(c->args[0].get())) || (kept = endsArrayView(c->args[0].get()))) {
-                Value tmp = Value::array();
-                for (size_t k : kept->all()) tmp.arr()->push_back((*kept->first)[k]);
-                Value r = hyperPostfixApply(c->name.substr(15, c->name.size() - 16), tmp);
-                for (size_t j = 0; j < kept->second.size() && j < tmp.arr()->size(); j++)
-                    if (kept->second[j] < kept->first->size()) (*kept->first)[kept->second[j]] = (*tmp.arr())[j];
-                return r;
-            }
+        // postfix lands in @a (S32-list/grep.t); so do a slice, `.reverse`,
+        // `%h.values` and the rest of a `for` loop's sources (hyperInPlace)
+        if (c->args.size() == 1)
+            return hyperInPlace(c->name.substr(15, c->name.size() - 16), c->args[0].get(), /*prefix=*/false, &args[0]);
         return hyperPostfixApply(c->name.substr(15, c->name.size() - 16), args[0]);
     }
     // `$a >>[&op]<< $b` (parser-desugared, markers in the name): apply a callable

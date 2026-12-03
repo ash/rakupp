@@ -1396,6 +1396,13 @@ PRef<ValueMap> Interpreter::valuesAliasSource(Expr* listExpr) {
         if (mc->method == "values" && mc->args.empty() && !mc->meta && !mc->hyper)
             hashArg = mc->inv.get();
     }
+    else if (listExpr->kind == NK::Index) {   // `%h{*}`: every value, as `%h.values`
+        auto* ix = static_cast<Index*>(listExpr);
+        if (ix->isHash && !ix->multiDim && ix->adverb.empty() && ix->index && ix->index->kind == NK::Whatever &&
+            !static_cast<WhateverExpr*>(ix->index.get())->hyper && ix->base && ix->base->kind == NK::VarExpr &&
+            static_cast<VarExpr*>(ix->base.get())->name[0] == '%')
+            hashArg = ix->base.get();
+    }
     if (!hashArg || hashArg->kind != NK::VarExpr) return nullptr;
     auto* ve = static_cast<VarExpr*>(hashArg);
     // `%h.values` — and equally `.values` on a $-scalar (usually the topic) that
@@ -1903,10 +1910,10 @@ bool endsElementCall(const Expr* rv) {
            static_cast<const VarExpr*>(src)->name[0] == '@';
 }
 
-// `.head`, `.tail` and `.first` over a real Array hand back the elements'
+// `.head`, `.tail`, `.skip` and `.first` over a real Array hand back the elements'
 // CONTAINERS, as Rakudo's do: the positions they name, for a `for` that aliases
-// them and a binding that does (`my \x = @a.first`). The array is an
-// `@`-variable or grep's view of one (`@a.grep(* > 1).first`); `head`/`tail`
+// them and a binding that does (`my \x = @a.first`, not `.skip`). The array is an
+// `@`-variable or grep's view of one (`@a.grep(* > 1).first`); `head`/`tail`/`skip`
 // take a count safe to evaluate again, `first` a matcher (called per element,
 // as grep's is) and `:end`. Any other adverb answers something new; no element
 // at all leaves it to the copying path, as does everything else.
@@ -1916,7 +1923,8 @@ Interpreter::endsArrayView(Expr* e) {
     if (!e || e->kind != NK::MethodCall) return nullptr;
     auto* mc = static_cast<MethodCall*>(e);
     const std::string& m = mc->method;
-    if ((m != "head" && m != "tail" && m != "first") || mc->hyper || mc->meta || mc->methodExpr || !mc->inv)
+    if ((m != "head" && m != "tail" && m != "skip" && m != "first") || mc->hyper || mc->meta || mc->methodExpr ||
+        !mc->inv)
         return nullptr;
     std::shared_ptr<View> src;
     if (mc->inv->kind == NK::VarExpr) {
@@ -1947,7 +1955,11 @@ Interpreter::endsArrayView(Expr* e) {
         }
         else if (m == "head" ? !src->has(0) : src->all().empty()) return nullptr;
         else n = 1;
-        if (m == "head") view->second.assign(pos.begin(), pos.begin() + n);
+        if (m == "skip") {   // (all but the first n: `.skip` is `.skip(1)`)
+            if (n >= pos.size()) return nullptr;
+            view->second.assign(pos.begin() + n, pos.end());
+        }
+        else if (m == "head") view->second.assign(pos.begin(), pos.begin() + n);
         else view->second.assign(pos.end() - n, pos.end());
         return view;
     }
@@ -2087,6 +2099,33 @@ bool Interpreter::topicWriteThroughObject(Expr* topic, const Value& v) {
     try { k = eval(ix->index.get()); } catch (...) { return false; }
     try { methodCall(base, meth, ValueList{k, v}); } catch (...) { return false; }
     return true;
+}
+
+// The containers an expression hands back when it is a view of an Array's or a
+// Hash's own storage: the questions a `for` loop asks of its source, asked in
+// one place, for a reader that is not a loop (`@a.grep(…)»++`, `++«%h.values`).
+// `@a[*]`, `|@a`, `$r<>`, `@a.values`, `@a.reverse` (last first), `@a.grep(…)`,
+// a slice, `.head`/`.tail`/`.skip`/`.first`, `%h.values`, `%h{*}`, `%h<a b>`,
+// `$a, $b`. False for anything else: a copy, or nothing to write to.
+bool Interpreter::containerSlots(Expr* e, std::vector<Value*>& slots) {
+    bool rev = false;
+    PRef<ValueList> arr = derefArrayAlias(e);
+    if (!arr) arr = valuesArrayAlias(e);
+    if (!arr && (arr = reverseArrayAlias(e))) rev = true;
+    if (arr) {
+        for (size_t k = 0; k < arr->size(); k++) slots.push_back(&(*arr)[rev ? arr->size() - 1 - k : k]);
+        return true;
+    }
+    std::shared_ptr<ArrayView> v = grepArrayView(e);
+    if (v || (v = sliceArrayView(e)) || (v = endsArrayView(e))) {
+        for (size_t k : v->all()) if (k < v->first->size()) slots.push_back(&(*v->first)[k]);
+        return true;
+    }
+    if (auto m = valuesAliasSource(e)) {
+        for (auto& kv : *m) slots.push_back(&kv.second);
+        return true;
+    }
+    return scalarListAlias(e, slots);
 }
 
 bool Interpreter::scalarListAlias(Expr* listExpr, std::vector<Value*>& slots, std::vector<Value>* guards) {
