@@ -8516,6 +8516,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
     }
     if (!m.empty() && m[0] == '^') {
         std::string mm = m.substr(1);
+        if (auto r = enumMetaMethod(inv, mm, args)) return std::move(*r);   // an enum's own answers
         // `.^get_attribute_for_usage('$!lazy')` — an attribute of a role MIXED INTO
         // this Attribute: AttrX::Mooish sets every option of its trait through
         // `self.^get_attribute_for_usage('$!' ~ $name).get_value(self) = $value`
@@ -8755,17 +8756,6 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         // plain value too: `42.^mro` is `(Int, Cool, Any, Mu)` and `Nil.^mro` is
         // `(Nil, Cool, Any, Mu)`. They used to be "no such method" on anything
         // that was not already a type object (Nil-Any sheet NA-02).
-        // an ENUM — its type object or a member — linearises as the enum, then
-        // its value type's own MRO: `Color.^mro` is (Color Int Cool Any Mu)
-        if ((mm == "mro" || mm == "parents") && !inv.enumType().empty() && inv.t != VT::Bool &&
-            (isEnumTypeObject(inv) || !inv.enumName().empty())) {
-            const std::string et = inv.enumType().str();
-            Value base = methodCall(Value::typeObj(enumBaseType(et)), "^mro", ValueList{});
-            Value out = Value::array(); out.isList = true;
-            if (mm == "mro") out.arr()->push_back(Value::typeObj(et));
-            if (base.arr()) for (auto& b : *base.arr()) out.arr()->push_back(b);
-            return out;
-        }
         if ((mm == "mro" || mm == "parents") && inv.t != VT::Type && inv.t != VT::Object)
             return methodCall(Value::typeObj(inv.typeName()), m, std::move(args), rwArgs);
         // `.^roles` of a CORE type: the roles over its whole MRO, and with

@@ -3188,6 +3188,8 @@ public:
     std::optional<Value> enumTypeObjectMethod(const Value& inv, const std::string& m, ValueList& args);   // Any's methods on it
     std::optional<Value> coreEnumMethod(const Value& inv, const std::string& m, ValueList& args,
                                         const std::vector<ExprPtr>* rwArgs);   // Enumeration's, on a CORE enum's type object
+    std::string enumNameOf(const Value& v);   // the enum a type object or a member is of; "" for any other value
+    std::optional<Value> enumMetaMethod(const Value& inv, const std::string& mm, ValueList& args);   // `.^elems`, `.^isa`…
     const Value* enumTableOf(const Value& member);   // the pair list of a member's enum, declared or core
     const Value* enumMemberNamed(const std::string& type, const std::string& key);
     bool coerceThroughType(const Value& v, const std::string& target, const std::string& coercion, Value& out);  // COERCE, then new

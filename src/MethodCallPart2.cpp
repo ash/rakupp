@@ -10774,14 +10774,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // an ENUM type object answers an EnumHOW, as Rakudo does — modules
         // pick their enum handling by `$type.HOW ~~ Metamodel::EnumHOW`
         // (Getopt::Long's enum-converter branch)
-        if (inv.t == VT::Array && !inv.enumType().empty() && inv.enumName().empty())
-            return Value::typeObj("Metamodel::EnumHOW");
+        // (its type object, a member of it, a core enum)
+        if (!enumNameOf(inv).empty()) return Value::typeObj("Metamodel::EnumHOW");
         // …including when the enum arrives as a plain TYPE NAME (a Parameter's
-        // `.type` is typeObj("Order")) — resolve the name to see what it is.
-        // Order/Endian/Bool are the built-in enums.
+        // `.type` is typeObj("E")) — resolve the name to see what it is
         if (inv.t == VT::Type) {
-            if (inv.s == "Order" || inv.s == "Endian" || inv.s == "Bool")
-                return Value::typeObj("Metamodel::EnumHOW");
             Value* ev = tctx().cur ? tctx().cur->find(inv.s.copyText()) : nullptr;
             if (!ev && global_) ev = global_->find(inv.s.copyText());
             if (ev && ev->t == VT::Array && !ev->enumType().empty() && ev->enumName().empty())
@@ -11045,6 +11042,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return Value::boolean(false);
         std::string rn = args[0].t == VT::Type ? args[0].s.copyText() : args[0].typeName();
         if (rn == "Any" || rn == "Mu") return Value::boolean(true);
+        if (rn == "Enumeration" && !howInv)   // an enum does, its type and its members (Bool is stored natively)
+            if (const std::string en = enumNameOf(inv); !en.empty()) return Value::boolean(en != "Bool");
         if (rn.find('\x01') != std::string::npos) return Value::boolean(typeOrSubsetMatches(inv, rn));   // a pun, as `~~`
         // a SUBSET answers by its constraint: `1.does(PosReal)` is True
         if (args[0].t == VT::Type && subsets_.count(rn))
