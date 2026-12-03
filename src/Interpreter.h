@@ -2828,7 +2828,13 @@ public:
     // in no Env, so the MAIN command-line reader cannot find them by name the
     // way it does under the interpreter. The generated startup hands them over
     // here instead, and mainArgEnum reads this after the Env and before CORE.
-    void registerEnumMember(const std::string& name, const Value& v) { compiledEnums_[name] = v; }
+    // The declaration behind the `enum` statement, and behind a natively
+    // compiled program's startup, which declares its enums through the second.
+    struct EnumSpec { std::string name, ofType; bool isMy = false, isExport = false; };
+    Value declareEnum(const EnumSpec& spec, const ValueList& items, Value* typeObj = nullptr);
+    void declareCompiledEnum(const std::string& name, const std::vector<std::string>& keys,
+                             const std::vector<Value*>& members, const std::string& pod = std::string(),
+                             const std::string& podTrail = std::string());
     int runCompiledMain(Value (*fn)(ValueList&));
     // --exe: a program with no MAIN of its own still runs one a module
     // exported into it (#112). A usage exit's status; -1 when there is none or it ran.
@@ -5145,7 +5151,6 @@ public:
     std::mutex dynRxMutex_;
     std::vector<std::string> argv_;
     std::shared_ptr<Program> mainSigProg_; // --exe: owns the Params &MAIN's metadata borrows (registerCompiledMain)
-    std::unordered_map<std::string, Value> compiledEnums_; // --exe: enum members by name (registerEnumMember)
     static thread_local ReactStack reactStack_; // active `react {}` event loops
     RAKUPP_CONSTINIT static thread_local int threadDepth_; // >0 while running inside a Thread.start/Promise worker block (is-initial-thread)
 public:

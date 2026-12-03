@@ -1,0 +1,253 @@
+=== type-keys
+| ("a", "b", "c").Seq
+| 3
+| Seq
+[exit 0]
+=== type-values
+| (0, 1, 2).Seq
+| 3
+[exit 0]
+=== type-pairs
+| (:a(0), :b(1), :c(2)).Seq
+| 3
+[exit 0]
+=== type-kv
+| 6
+| (0, 1, 2).Seq
+[exit 0]
+=== type-antipairs
+| (0 => "a", 1 => "b", 2 => "c").Seq
+[exit 0]
+=== type-invert
+| (0 => "a", 1 => "b", 2 => "c").Seq
+[exit 0]
+=== type-enums
+| (:a(0), :b(1), :c(2)).Seq
+| Map
+| 3
+| 1
+[exit 0]
+=== type-pick-roll
+| E
+| 4
+| (E::a, E::b, E::c).Seq
+| 2
+[exit 0]
+=== type-in-a-loop
+| a b c 
+| 3
+[exit 0]
+=== type-in-a-string
+| keys: a b c
+| n: 3
+[exit 0]
+=== type-held-in-a-variable
+| ("a", "b", "c").Seq
+| 3
+| (0, 1, 2).Seq
+[exit 0]
+=== type-passed-to-a-sub
+| ("a", "b", "c")
+| 3
+[exit 0]
+=== type-inside-a-sub
+| ("a", "b", "c")
+| 2
+[exit 0]
+=== type-inside-a-method
+| ("a", "b", "c")
+| 3
+[exit 0]
+=== type-identity
+| E
+| (E)
+| E
+| E
+| False
+| True
+| True
+[exit 0]
+=== type-smartmatch
+| True
+| False
+| False
+| True
+| True
+| True
+[exit 0]
+=== coercer-by-value
+| E::b
+| c
+| True
+| False
+[exit 0]
+=== coercer-by-member
+| E::b
+| 2
+[exit 0]
+=== member-enums
+| (:a(0), :b(1), :c(2)).Seq
+| 3
+| 0
+[exit 0]
+=== member-key-value-pair
+| b
+| 1
+| :b(1)
+| ("b", 1)
+| E::b
+| b
+| b
+| 1
+| 1
+| b
+[exit 0]
+=== member-succ-pred
+| E::b
+| E::b
+| E::c
+| E::a
+| 1
+[exit 0]
+=== member-type
+| E
+| E
+| True
+| True
+| True
+| False
+| True
+| True
+[exit 0]
+=== member-arithmetic-and-compare
+| 2
+| 3
+| True
+| True
+| (E::a, E::b, E::c).Seq
+| E::c
+| Less
+[exit 0]
+=== typed-variable-and-parameter
+| E::b
+| E
+| c
+| E
+| False
+[exit 0]
+=== typed-mismatch-dies
+[exit 1 ?]
+=== multi-on-members
+| first
+| other b
+[exit 0]
+=== when-members
+| A
+| B
+| other
+[exit 0]
+=== qualified-members
+| E::b
+| E::c
+| True
+[exit 0]
+=== explicit-values
+| ("a", "b", "c").Seq
+| (1, 5, 6).Seq
+| 6
+| E::b
+| (:a(1), :b(5), :c(6)).Seq
+| (1 => "a", 5 => "b", 6 => "c").Seq
+[exit 0]
+=== str-values
+| ("a", "b").Seq
+| ("x", "y").Seq
+| y
+| E::b
+| (:a("x"), :b("y")).Seq
+| y
+| x
+[exit 0]
+=== list-spellings
+| ("p1", "p2").Seq
+| (0, 1).Seq
+| (:t1(3), :t2(4)).Seq
+| 1
+| 4
+[exit 0]
+=== one-member
+| ("only",).Seq
+| Map.new((:only(0)))
+| 0
+| E::only
+[exit 0]
+=== two-enums
+| ("a", "b").Seq
+| ("c", "d", "e").Seq
+| 5
+| True
+| False
+| F::c
+[exit 0]
+=== anonymous-enum
+| (:x(0), :y(1), :z(2)).Seq
+| 1
+|
+[exit 0]
+=== anonymous-enum-bare
+| 1
+| z
+| 2
+[exit 0]
+=== my-enum-in-a-block
+| ("a", "b", "c").Seq
+| 3
+| 1
+[exit 0]
+=== enum-in-a-sub
+| ("a", "b", "c")
+[exit 0]
+=== enum-in-a-class
+| ("a", "b", "c")
+| 1
+| 3
+| E::b
+[exit 0]
+=== enum-in-a-module
+| ("a", "b", "c")
+| 3
+| 1
+[exit 0]
+=== enum-with-pod
+| the kinds
+| ("a", "b", "c").Seq
+[exit 0]
+=== enum-declaration-value
+| (:a(0), :b(1), :c(2)).Seq
+| Map
+| 2
+[exit 0]
+=== enum-in-main
+| ("a", "b", "c").Seq
+| 3
+| E::c
+[exit 0]
+=== enum-meta
+| (:a(0), :b(1), :c(2)).Seq
+| (E::a, E::b, E::c)
+| Perl6::Metamodel::EnumHOW
+| 3
+[exit 0]
+=== enum-as-a-role-of-a-value
+| E::b
+[exit 1 X::Method::NotFound]
+=== enum-keys-of-a-hash
+| ("a", "b", "c").Seq
+| (:a(1), :b(2)).Seq
+[exit 0]
+=== bool-and-order-stay
+| ("False", "True").Seq
+| (:Less(-1), :More(1), :Same(0)).Seq
+| Bool
+| 3
+[exit 0]

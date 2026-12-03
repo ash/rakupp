@@ -6487,111 +6487,9 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 }
                 else items = ev0.flatten();
             }
-            long long counter = 0;
-            Value pairs = Value::array();
-            Value lastVal;             // the previous member's value (a bare key succeeds it)
-            // an ANONYMOUS enum is still a type its members belong to — `.pred`,
-            // `.succ` and `.enums` walk it — under a hidden name that every
-            // rendering shows as Rakudo shows the empty one: `.^name` is "",
-            // `.raku` is `::B` (Value::typeName, enumTypeShown)
-            std::string enumTypeName = ed->name;
-            if (enumTypeName.empty()) {
-                static std::atomic<unsigned> anonEnums{0};
-                enumTypeName = std::string(kAnonEnumPrefix) + std::to_string(++anonEnums);
-            }
-            std::string enumBaseType;  // the type every value must share
-            const bool ourEnumName = global_ && !ed->isMy && enumNameIsGlobal(ed->name, loadingModuleDepth_ > 0, tctx().pkgPrefix);
-            const bool ourMembers = global_ && !ed->isMy && loadingModuleDepth_ > 0 && tctx().pkgPrefix.empty();
-            for (auto& it : items) {
-                std::string key; Value val;
-                if (it.t == VT::Pair) { key = it.s; val = it.pairVal() ? *it.pairVal() : Value::integer(counter); if (val.t == VT::Int && !val.big()) counter = val.toInt() + 1; }
-                // after a NON-Int member, a bare key takes the next value by `.succ`:
-                // `enum E (a => 'x', 'b')` makes b 'y'
-                else if (lastVal.t != VT::Nil && lastVal.t != VT::Int && lastVal.t != VT::Any) {
-                    key = it.toStr(); val = methodCall(lastVal, "succ", {});
-                }
-                else { key = it.toStr(); val = Value::integer(counter++); }
-                lastVal = val;
-                // one enum, one value type: the declared one, else the first member's
-                {
-                    const std::string vt = val.t == VT::Int ? "Int" : val.typeName();
-                    if (!ed->ofType.empty()) {
-                        if (!typeOrSubsetMatches(val, ed->ofType))
-                            throwTypedV("X::TypeCheck", {{"got", val}, {"expected", Value::typeObj(ed->ofType)}},
-                                        "Type check failed in enum " + ed->name + "::" + key + " definition; expected " +
-                                        ed->ofType + " but got " + val.typeName());
-                    }
-                    else if (enumBaseType.empty()) enumBaseType = vt;
-                    else if (vt != enumBaseType && !(enumBaseType == "Int" && val.t == VT::Int))
-                        throwTypedV("X::TypeCheck", {{"got", val}, {"expected", Value::typeObj(enumBaseType)}},
-                                    "Type check failed in enum " + ed->name + "::" + key + " definition; expected " +
-                                    enumBaseType + " but got " + val.typeName() + " (" + val.gist() + ")");
-                }
-                Value ev;
-                // An Int beyond int64 (`CBOR_Max_UInt_8Byte => 18446744073709551615`)
-                // IS the member's value, not an ordinal to clamp: `toInt()` saturated
-                // it to 2^63-1, so every range test CBOR::Simple wrote against the
-                // constant sent a legal uint64 down the bignum-tag path. Keep the
-                // BigInt payload and tag it with the member name like any other.
-                if (val.t == VT::Int && val.big()) { ev = val; ev.setEnumName(key); }
-                else ev = Value::enumVal(key, val.t == VT::Int ? val.toInt() : counter++);
-                // a NON-Int enum value (`enum Blerp (One => "Eins")`) keeps its real
-                // value beside the ordinal; `.value` and `.pair` answer with it
-                if (val.t != VT::Int) ev.setPairVal(makePayload<Value>(val));
-                ev.setEnumType(enumTypeName); // carry the enum's type identity (for .^name, ~~, .WHAT)
-                // a short name ANOTHER enum of this scope already claimed is
-                // poisoned: neither can have it (`S1::b` / `S2::b` still work)
-                {
-                    Value* prior = tctx().cur->local(key);
-                    if (prior && !ed->name.empty() &&
-                        ((!prior->enumType().empty() && prior->enumType().str() != ed->name) ||
-                         (prior->t == VT::Hash && prior->hashKind == "PoisonedAlias"))) {
-                        Value pz = Value::makeHash(); pz.hashKind = "PoisonedAlias";
-                        (*pz.hash())["alias"] = Value::str(key);
-                        (*pz.hash())["package-name"] = Value::str(ed->name);
-                        tctx().cur->define(key, pz);
-                    }
-                    else tctx().cur->define(key, ev);
-                    if (ourMembers) global_->define(key, *tctx().cur->local(key));   // poisoned stays poisoned
-                }
-                tctx().cur->define(enumTypeName + "::" + key, ev);   // (`.succ` finds a member by it)
-                // …and under the PACKAGE-QUALIFIED names, so another compilation
-                // unit can write `URI::Query::Mixed`. Without them the qualified
-                // form fell through to a bare type object carrying that name, and
-                // `when Mixed` inside the module never matched it — split-query
-                // ignored its :hash-format and always returned the raw pair list.
-                if (!tctx().pkgPrefix.empty()) {
-                    global_->define(tctx().pkgPrefix + key, ev);
-                    if (!ed->name.empty())
-                        global_->define(tctx().pkgPrefix + ed->name + "::" + key, ev);
-                }
-                if (ourEnumName) global_->define(ed->name + "::" + key, ev);
-                // `enum EType is export (…)` outside any module load: the
-                // members are global, as they always were. A module's
-                // importer takes them by tag from what the module exported
-                // (recordPackageExports, then the load's publish) — Date::Event's
-                // test files use the bare key names of an enum in a `unit class`.
-                if (ed->isExport && global_ && loadingModuleDepth_ == 0) {
-                    global_->define(key, ev);
-                    if (!ed->name.empty()) global_->define(ed->name + "::" + key, ev);
-                }
-                pairs.arr()->push_back(Value::pair(key, val));
-            }
-            pairs.setEnumType(enumTypeName); pairs.itemized = true;   // the type object is the tagged pair-list, and ONE item (isEnumTypeObject)
-            enumPairs_[enumTypeName] = pairs; enumLangRev_[enumTypeName] = langRev_;  // reachable from any scope
-            if (!ed->name.empty()) {
-                tctx().cur->define(ed->name, pairs);
-                if (!tctx().pkgPrefix.empty()) global_->define(tctx().pkgPrefix + ed->name, pairs);
-                if (ourEnumName) global_->define(ed->name, pairs);
-                if (ed->isExport && global_ && loadingModuleDepth_ == 0) global_->define(ed->name, pairs);
-            }
+            Value pairs;
+            Value m = declareEnum({ed->name, ed->ofType, ed->isMy, ed->isExport}, items, &pairs);
             for (auto& tr : ed->traits) offerTypeTrait(pairs, tr.name, tr.arg.get());   // `enum E is tag<x> <a b>`
-            // an enum declaration is valued as the Map of its members, named or
-            // not: `my %e = enum :: <foo bar>` is `{foo => 0, bar => 1}`, and so
-            // is `my $e = enum Ea <foo bar>`
-            Value m = Value::makeHash();
-            for (auto& p : *pairs.arr()) (*m.hash())[p.s] = p.pairVal() ? *p.pairVal() : Value::any();
-            m.hashKind = "Map";
             return m;
         }
         case NK::ClassDecl: {
@@ -10024,6 +9922,145 @@ int Interpreter::testRunEnd(int code, bool exited) {
     }
     else if (failCount_ > 0 && code == 0 && !exited) code = 1;
     return code;
+}
+
+// An enum comes into being here: its members, under their short and their
+// qualified names, and its type object, the tagged list of its pairs, in the
+// current scope and wherever else the declaration publishes them. `items` is
+// what the declaration's list evaluated to, keys or pairs. The statement
+// `enum E <a b>` ends here, and so does a natively compiled program's startup
+// (declareCompiledEnum), which runs no statement. Answers what the declaration
+// is valued as, the Map of its members; `typeObj` receives the type object.
+Value Interpreter::declareEnum(const EnumSpec& spec, const ValueList& items, Value* typeObj) {
+    long long counter = 0;
+    Value pairs = Value::array();
+    Value lastVal;             // the previous member's value (a bare key succeeds it)
+    // an ANONYMOUS enum is still a type its members belong to — `.pred`,
+    // `.succ` and `.enums` walk it — under a hidden name that every
+    // rendering shows as Rakudo shows the empty one: `.^name` is "",
+    // `.raku` is `::B` (Value::typeName, enumTypeShown)
+    std::string enumTypeName = spec.name;
+    if (enumTypeName.empty()) {
+        static std::atomic<unsigned> anonEnums{0};
+        enumTypeName = std::string(kAnonEnumPrefix) + std::to_string(++anonEnums);
+    }
+    std::string enumBaseType;  // the type every value must share
+    const bool ourEnumName = global_ && !spec.isMy && enumNameIsGlobal(spec.name, loadingModuleDepth_ > 0, tctx().pkgPrefix);
+    const bool ourMembers = global_ && !spec.isMy && loadingModuleDepth_ > 0 && tctx().pkgPrefix.empty();
+    for (auto& it : items) {
+        std::string key; Value val;
+        if (it.t == VT::Pair) { key = it.s; val = it.pairVal() ? *it.pairVal() : Value::integer(counter); if (val.t == VT::Int && !val.big()) counter = val.toInt() + 1; }
+        // after a NON-Int member, a bare key takes the next value by `.succ`:
+        // `enum E (a => 'x', 'b')` makes b 'y'
+        else if (lastVal.t != VT::Nil && lastVal.t != VT::Int && lastVal.t != VT::Any) {
+            key = it.toStr(); val = methodCall(lastVal, "succ", {});
+        }
+        else { key = it.toStr(); val = Value::integer(counter++); }
+        lastVal = val;
+        // one enum, one value type: the declared one, else the first member's
+        {
+            const std::string vt = val.t == VT::Int ? "Int" : val.typeName();
+            if (!spec.ofType.empty()) {
+                if (!typeOrSubsetMatches(val, spec.ofType))
+                    throwTypedV("X::TypeCheck", {{"got", val}, {"expected", Value::typeObj(spec.ofType)}},
+                                "Type check failed in enum " + spec.name + "::" + key + " definition; expected " +
+                                spec.ofType + " but got " + val.typeName());
+            }
+            else if (enumBaseType.empty()) enumBaseType = vt;
+            else if (vt != enumBaseType && !(enumBaseType == "Int" && val.t == VT::Int))
+                throwTypedV("X::TypeCheck", {{"got", val}, {"expected", Value::typeObj(enumBaseType)}},
+                            "Type check failed in enum " + spec.name + "::" + key + " definition; expected " +
+                            enumBaseType + " but got " + val.typeName() + " (" + val.gist() + ")");
+        }
+        Value ev;
+        // An Int beyond int64 (`CBOR_Max_UInt_8Byte => 18446744073709551615`)
+        // IS the member's value, not an ordinal to clamp: `toInt()` saturated
+        // it to 2^63-1, so every range test CBOR::Simple wrote against the
+        // constant sent a legal uint64 down the bignum-tag path. Keep the
+        // BigInt payload and tag it with the member name like any other.
+        if (val.t == VT::Int && val.big()) { ev = val; ev.setEnumName(key); }
+        else ev = Value::enumVal(key, val.t == VT::Int ? val.toInt() : counter++);
+        // a NON-Int enum value (`enum Blerp (One => "Eins")`) keeps its real
+        // value beside the ordinal; `.value` and `.pair` answer with it
+        if (val.t != VT::Int) ev.setPairVal(makePayload<Value>(val));
+        ev.setEnumType(enumTypeName); // carry the enum's type identity (for .^name, ~~, .WHAT)
+        // a short name ANOTHER enum of this scope already claimed is
+        // poisoned: neither can have it (`S1::b` / `S2::b` still work)
+        {
+            Value* prior = tctx().cur->local(key);
+            if (prior && !spec.name.empty() &&
+                ((!prior->enumType().empty() && prior->enumType().str() != spec.name) ||
+                 (prior->t == VT::Hash && prior->hashKind == "PoisonedAlias"))) {
+                Value pz = Value::makeHash(); pz.hashKind = "PoisonedAlias";
+                (*pz.hash())["alias"] = Value::str(key);
+                (*pz.hash())["package-name"] = Value::str(spec.name);
+                tctx().cur->define(key, pz);
+            }
+            else tctx().cur->define(key, ev);
+            if (ourMembers) global_->define(key, *tctx().cur->local(key));   // poisoned stays poisoned
+        }
+        tctx().cur->define(enumTypeName + "::" + key, ev);   // (`.succ` finds a member by it)
+        // …and under the PACKAGE-QUALIFIED names, so another compilation
+        // unit can write `URI::Query::Mixed`. Without them the qualified
+        // form fell through to a bare type object carrying that name, and
+        // `when Mixed` inside the module never matched it — split-query
+        // ignored its :hash-format and always returned the raw pair list.
+        if (!tctx().pkgPrefix.empty()) {
+            global_->define(tctx().pkgPrefix + key, ev);
+            if (!spec.name.empty())
+                global_->define(tctx().pkgPrefix + spec.name + "::" + key, ev);
+        }
+        if (ourEnumName) global_->define(spec.name + "::" + key, ev);
+        // `enum EType is export (…)` outside any module load: the
+        // members are global, as they always were. A module's
+        // importer takes them by tag from what the module exported
+        // (recordPackageExports, then the load's publish) — Date::Event's
+        // test files use the bare key names of an enum in a `unit class`.
+        if (spec.isExport && global_ && loadingModuleDepth_ == 0) {
+            global_->define(key, ev);
+            if (!spec.name.empty()) global_->define(spec.name + "::" + key, ev);
+        }
+        pairs.arr()->push_back(Value::pair(key, val));
+    }
+    pairs.setEnumType(enumTypeName); pairs.itemized = true;   // the type object is the tagged pair-list, and ONE item (isEnumTypeObject)
+    enumPairs_[enumTypeName] = pairs; enumLangRev_[enumTypeName] = langRev_;  // reachable from any scope
+    if (!spec.name.empty()) {
+        tctx().cur->define(spec.name, pairs);
+        if (!tctx().pkgPrefix.empty()) global_->define(tctx().pkgPrefix + spec.name, pairs);
+        if (ourEnumName) global_->define(spec.name, pairs);
+        if (spec.isExport && global_ && loadingModuleDepth_ == 0) global_->define(spec.name, pairs);
+    }
+    if (typeObj) *typeObj = pairs;
+    // an enum declaration is valued as the Map of its members, named or
+    // not: `my %e = enum :: <foo bar>` is `{foo => 0, bar => 1}`, and so
+    // is `my $e = enum Ea <foo bar>`
+    Value m = Value::makeHash();
+    for (auto& p : *pairs.arr()) (*m.hash())[p.s] = p.pairVal() ? *p.pairVal() : Value::any();
+    m.hashKind = "Map";
+    return m;
+}
+
+// A natively compiled program's enum. Its members are C++ statics and no
+// statement declares it, so the generated startup declares it here, in the
+// global scope, as the interpreter's `enum` statement would have: the type
+// object then answers `.keys`, `.enums`, `E(1)` and a type check from the same
+// table. Each static takes the member the declaration made.
+void Interpreter::declareCompiledEnum(const std::string& name, const std::vector<std::string>& keys,
+                                      const std::vector<Value*>& members, const std::string& pod,
+                                      const std::string& podTrail) {
+    if (!pod.empty() && !name.empty()) { pkgPod_[name] = pod; pkgPodTrail_[name] = podTrail; }
+    ValueList items;
+    for (auto& k : keys) items.push_back(Value::str(k));
+    struct InGlobal {   // the program's top level is the global scope
+        Interpreter& I; std::shared_ptr<Env> saved;
+        explicit InGlobal(Interpreter& i) : I(i), saved(i.tctx().cur) { if (I.global_) I.tctx().cur = I.global_; }
+        ~InGlobal() { I.tctx().cur = saved; }
+    } scope(*this);
+    Value pairs;
+    declareEnum({name, std::string(), false, false}, items, &pairs);
+    const std::string type = pairs.enumType().str();
+    for (size_t i = 0; i < keys.size() && i < members.size(); i++)
+        if (Value* m = tctx().cur->local(type + "::" + keys[i])) *members[i] = *m;
 }
 
 } // namespace rakupp

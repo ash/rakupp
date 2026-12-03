@@ -2228,13 +2228,8 @@ bool Interpreter::mainArgEnum(const std::string& n, Value& out) {
             (p->t == VT::Int && (!p->enumType().empty() || !p->enumName().empty()))) { out = *p; return true; }
         return false;   // the name is taken, and not by an enum value
     }
-    // A natively compiled program's own enums live in no Env — they are C++
-    // statics the generated startup hands to registerEnumMember — so a compiled
-    // binary reads the same argument line as the interpreter does.
-    if (!compiledEnums_.empty()) {
-        auto it = compiledEnums_.find(n);
-        if (it != compiledEnums_.end()) { out = it->second; return true; }
-    }
+    // (a natively compiled program's own enums are in the global scope too:
+    // its startup declares them, declareCompiledEnum)
     return coreEnumValue(n, out);
 }
 
