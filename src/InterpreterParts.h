@@ -1090,6 +1090,13 @@ int paramNatSpec(const Param& p);
 // `src` unset; `at(i)` an index into `src`), as a view a write through reaches
 // the array by (ElemView; MethodCallTail.cpp)
 void attachElemView(Value& out, const Value& src, ElemView order);
+// …and what a write through `$_` asks of one: the Array's slot behind element
+// i (null: no view, or the Array has moved), the list's copy made that slot's
+// value again, a typed array's guard, the positions as a `for` loop's walk
+Value* viewElemSlot(const Value& list, size_t i);
+void viewElemSync(const Value& list, size_t i);
+Value viewElemGuard(Interpreter& I, const Value& list);
+std::shared_ptr<ArrayView> viewArrayView(const Value& list);
 // `@a = …` refills `src` in place: a kept `@a.head(n)` keeps its elements (keepEndsContainers)
 extern std::atomic<bool> g_keptEndsLive;
 void keptEndsRefillSlow(const ValueList* src);

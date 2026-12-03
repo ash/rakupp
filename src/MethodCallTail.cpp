@@ -133,6 +133,48 @@ void attachElemView(Value& out, const Value& src, ElemView order) {
 static ElemView orderOf(ElemView::Kind k, size_t a = 0, size_t b = 0) {
     ElemView v; v.kind = k; v.a = a; v.b = b; return v;
 }
+// `.head(n)`, `.tail(n)`, `.skip(n)`, `.values` of an Array (or of a list of
+// one's elements): the run from `start`, read from `n` items, is its elements
+static void endsView(Value& out, const Value& inv, size_t n, size_t start) {
+    if (inv.t == VT::Array && inv.arr() && inv.arr()->size() == n && out.arr() && !out.arr()->empty())
+        attachElemView(out, inv, orderOf(ElemView::Contig, start));
+}
+
+// The container element i of such a list stands for: the Array's own slot,
+// while the Array has the size it had when the list was made (after that its
+// elements may have moved, and the list is values). Null for any other list.
+// What writes through `$_` — map, grep, first, a `for` loop, an in-place
+// hyper — asks it, as an assignment through `$r[i]` does, so `$r.map({ $_++ })`
+// steps the array; viewElemSync then leaves the list holding what it wrote.
+// (viewSlotOf: the same from a view a reader copied out of the list once, so
+// a step per element asks only the Array's size; the reader checks i)
+static inline Value* viewSlotOf(const ElemView& vw, size_t i) {
+    if (!vw.src || vw.src->size() != vw.srcSize) return nullptr;
+    const size_t k = vw.at(i);
+    return k < vw.srcSize ? &(*vw.src)[k] : nullptr;
+}
+Value* viewElemSlot(const Value& list, size_t i) {
+    const ElemView* vw = list.isList && !list.holdsContainers() ? list.elemView() : nullptr;
+    return vw && list.arr() && i < list.arr()->size() ? viewSlotOf(*vw, i) : nullptr;
+}
+void viewElemSync(const Value& list, size_t i) {
+    if (Value* s = viewElemSlot(list, i)) (*list.arr())[i] = *s;
+}
+// …a typed array's guard on such a write (elemAliasGuard), Any for an untyped one
+Value viewElemGuard(Interpreter& I, const Value& list) {
+    const ElemView* vw = list.elemView();
+    if (!vw || !vw->src || vw->elemType.empty()) return Value::any();
+    Value c = Value::array(); c.setArr(vw->src); c.ofTypeM() = vw->elemType;
+    return I.elemAliasGuard(c, false, "");
+}
+// …and the whole list as the positions a `for` loop walks (null: not a view)
+std::shared_ptr<ArrayView> viewArrayView(const Value& list) {
+    if (!viewElemSlot(list, 0)) return nullptr;
+    auto v = std::make_shared<ArrayView>();
+    v->first = list.elemView()->src;
+    for (size_t i = 0; i < list.arr()->size(); i++) v->second.push_back(list.elemView()->at(i));
+    return v;
+}
 
 // BagHash.add(items): ONE onto each item's count (a new key at 1), an
 // Iterable argument iterated one level, answering Nil. The counts come from
@@ -691,13 +733,26 @@ struct ChainStep {
     size_t ar = 1, required = 1, i = 0;
     bool aliasable = false, loopPh = false, holesRead = false, rwParam = false, flat = false, elemItems = false;
     bool live = false;    // a plain Array: its own elements, read where they are when asked for
+    bool viewed = false;  // a list of an Array's elements (ElemView): `$_` is the Array's slot (viewElemSlot)
     bool lean = false;    // …one at a time by a block that asks for nothing more: the short loops below
     char adv = 'v';       // grep's shape: v values, k indices, K :kv, p pairs
     Value wbGuard;
     FlatInner inner;      // flatmap: an answer still being produced, spread as it is read
-    Value* slotAt(size_t at) const { return inv.arr() && at < inv.arr()->size() ? &(*inv.arr())[at] : nullptr; }
+    ElemView view;        // (viewed: the list's view, copied once)
+    Value* viewSlot(size_t at) const { return viewed && at < inv.arr()->size() ? viewSlotOf(view, at) : nullptr; }
+    Value* slotAt(size_t at) const {
+        if (Value* s = viewSlot(at)) return s;
+        return inv.arr() && at < inv.arr()->size() ? &(*inv.arr())[at] : nullptr;
+    }
+    // (after the block, the view's own copy holds what it wrote)
+    struct Sync { const ChainStep& c; size_t at; ~Sync() { if (Value* s = c.viewSlot(at)) (*c.inv.arr())[at] = *s; } };
+    void viewSetup(Interpreter& in) {
+        viewed = aliasable && ar == 1 && viewElemSlot(inv, 0);   // (an `is rw` pair binds slots side by side: not a view's)
+        if (viewed) { view = *inv.elemView(); wbGuard = viewElemGuard(in, inv); }
+    }
     size_t size() const { return live ? inv.arr()->size() : items.size(); }
     Value elem(size_t at) const {   // what the block is handed (an Array's element is an item)
+        if (const Value* s = viewSlot(at)) return *s;   // (what the Array holds now)
         if (!live) return items[at];
         Value e = (*inv.arr())[at];
         if (elemItems) itemizeScalar(e);
@@ -714,6 +769,7 @@ struct ChainStep {
         ar = std::max<size_t>(1, codeArity(fn));
         aliasable = ar == 1 && ownElems;
         if (aliasable) wbGuard = in.elemAliasGuard(inv, false, "");   // (aliasTopic)
+        viewSetup(in);
         // Does the block carry loop phasers (FIRST/NEXT/LAST)? One scan;
         // if so, hand callCallableRaw per-iteration control so they fire
         // with loop semantics in the block's own env (Base64's encoder
@@ -743,6 +799,7 @@ struct ChainStep {
     void grepSetup(Interpreter& in, bool ownElems, char shape) {
         aliasable = ownElems;
         if (aliasable) wbGuard = in.elemAliasGuard(inv, false, "");   // (aliasTopic)
+        viewSetup(in);
         adv = shape;
         ar = fn.t == VT::Code ? std::max<size_t>(1, codeArity(fn)) : 1;   // arity-N blocks test N at a time
         lean = live && ar == 1 && adv == 'v' && fn.t == VT::Code && wbGuard.t != VT::Array;
@@ -808,6 +865,7 @@ struct ChainStep {
                 aliasTopic(t, slot, wbGuard);   // $_ mutations alias the element (a hole stays one)
             if (loopPh) t.loopPhaserCtl = (at == 0 ? 1 : 0) | (at + ar >= n ? 2 : 0) | 4;
             Value r;
+            Sync sync{*this, at};
             RwSlotScope rws(t, rwParam ? slot : nullptr, ca.size());   // an `is rw`, raw or `\x` parameter is the element
             try { r = I->callCallable(fn, ca); }
             // 6.e: `next $v` / `last $v` supply the value for the iteration
@@ -878,6 +936,7 @@ struct ChainStep {
             for (size_t k = 1; k < ar && at + k < n; k++) ca.push_back(elem(at + k));
             Value* slot = aliasable && ar == 1 ? slotAt(at) : nullptr;
             if (slot && !(inv.elemDefault() && slot->isHole())) aliasTopic(t, slot, wbGuard);
+            Sync sync{*this, at};
             bool match;
             try { match = predAnswerTruthy(*I, I->callCallable(fn, ca), v); }
             catch (LastEx& le) { t.topicWriteback = nullptr; if (!le.label.empty()) throw; i = SIZE_MAX; return false; }
@@ -1113,13 +1172,19 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg, char sha
 // keeps what it wrote for the answer.
 static size_t firstMatchIndex(Interpreter& I, const Value& inv, ValueList& items, const Value* pred, bool fromEnd) {
     const bool aliasable = pred && pred->t == VT::Code && inv.t == VT::Array && inv.arr() && items.size() == inv.arr()->size();
-    const Value wbGuard = aliasable ? I.elemAliasGuard(inv, false, "") : Value::any();
+    const bool viewed = aliasable && viewElemSlot(inv, 0);   // (a list of an Array's elements: the Array's slots)
+    const ElemView view = viewed ? *inv.elemView() : ElemView{};
+    const Value wbGuard = viewed ? viewElemGuard(I, inv) : aliasable ? I.elemAliasGuard(inv, false, "") : Value::any();
     const std::string natT = aliasable ? I.nativeElemTypeOf(inv) : std::string();   // (a native's answer stays one)
     auto match = [&](size_t i) {
         if (!pred) return true;
-        if (aliasable) aliasTopic(Interpreter::tctx(), &(*inv.arr())[i], wbGuard);
+        Value* slot = viewed && i < inv.arr()->size() ? viewSlotOf(view, i) : nullptr;
+        if (slot) items[i] = *slot;   // (what the Array holds now)
+        if (aliasable) aliasTopic(Interpreter::tctx(), slot ? slot : &(*inv.arr())[i], wbGuard);
         const bool ok = matcherAccepts(I, items[i], *pred);
-        if (aliasable) { items[i] = (*inv.arr())[i]; if (!natT.empty()) I.nativeElemTag(natT, items[i]); }
+        // (the list keeps what the block wrote; the answer is only the hit's)
+        if (slot) if (Value* s = viewSlotOf(view, i)) (*inv.arr())[i] = *s;
+        if (aliasable && (ok || !slot)) { items[i] = (*inv.arr())[i]; if (!natT.empty()) I.nativeElemTag(natT, items[i]); }
         return ok;
     };
     if (fromEnd) { for (size_t i = items.size(); i-- > 0; ) if (match(i)) return i; }
@@ -3186,7 +3251,9 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             Value out = Value::array();
             if (inv.t == VT::Hash) { for (auto& kv : *inv.hash()) out.arr()->push_back(kv.second); }
             else out.setArr(makePayload<ValueList>(items));
-            out.isList = true; return out;
+            out.isList = true;
+            endsView(out, inv, items.size(), 0);   // (an Array's `.values` is its elements, as `.Seq`)
+            return out;
         }
         // `.pairup` reads the list PAIRWISE — but a Pair element already is one,
         // so it stands alone and does not consume its neighbour.
@@ -4226,6 +4293,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             if (n < 0) n = 0;
             Value o = Value::array(); o.isList = true;
             for (long long k = 0; k < n && k < (long long)items.size(); k++) o.arr()->push_back(items[k]);
+            endsView(o, inv, items.size(), 0);
             return o;
         }
         if (m == "tail") {
@@ -4241,6 +4309,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             Value o = Value::array(); o.isList = true;
             long long start = std::max(0LL, (long long)items.size() - n);
             for (long long k = start; k < (long long)items.size(); k++) o.arr()->push_back(items[k]);
+            endsView(o, inv, items.size(), (size_t)start);
             return o;
         }
         if (m == "skip") { // drop the first n elements (default 1)
@@ -4280,6 +4349,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             if (n < 0) n = 0;
             Value o = Value::array(); o.isList = true;
             for (long long k = n; k < (long long)items.size(); k++) o.arr()->push_back(items[k]);
+            endsView(o, inv, items.size(), (size_t)n);
             return o;
         }
         if (m == "first") {

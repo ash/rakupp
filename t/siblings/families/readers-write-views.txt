@@ -1,0 +1,109 @@
+# A block reader — `.map`, `.grep`, `.first`, a `for` loop, an in-place
+# hyper — over a list of an Array's elements (`.reverse`, `.rotate`, `.sort`,
+# `.Seq`, `.values`, a slice, `.head`/`.tail`/`.skip`, kept or not) writes
+# through `$_` to the Array, as Rakudo's list of the Array's containers does;
+# a block that reads only leaves it alone. A write to `$_` stays however the
+# block is left: `next`, `last` or `die`.
+# GENERALISE-PLAN phase 5, its fourteenth part (2026-12-03).
+=== map-reverse
+my @a = 0, 1, 2; @a.reverse.map({ $_++ }).sink; say @a;
+=== map-values
+my @a = 0, 1, 2; @a.values.map({ $_++ }).sink; say @a;
+=== map-whole-slice
+my @a = 0, 1, 2; @a[*].map({ $_++ }).sink; say @a;
+=== map-slice
+my @a = 0, 1, 2; @a[1, 2].map({ $_++ }).sink; say @a;
+=== map-slice-to-end
+my @a = 0, 1, 2; @a[1..*].map({ $_++ }).sink; say @a;
+=== map-head
+my @a = 0, 1, 2; @a.head(2).map({ $_++ }).sink; say @a;
+=== map-tail
+my @a = 0, 1, 2; @a.tail(2).map({ $_++ }).sink; say @a;
+=== map-skip
+my @a = 0, 1, 2; @a.skip(1).map({ $_++ }).sink; say @a;
+=== map-sort
+my @a = 0, 1, 2; @a.sort({ $^b <=> $^a }).map({ $_ *= 10 }).sink; say @a;
+=== map-rotate
+my @a = 0, 1, 2; @a.rotate.map({ $_ += 5 }).sink; say @a;
+=== map-reverse-reverse
+my @a = 0, 1, 2; @a.reverse.reverse.map({ $_++ }).sink; say @a;
+=== map-reverse-head
+my @a = 0, 1, 2; @a.reverse.head(2).map({ $_++ }).sink; say @a;
+=== map-seq
+my @a = 0, 1, 2; @a.Seq.map({ $_++ }).sink; say @a;
+=== map-str-elements
+my @a = 'a', 'b'; @a.reverse.map({ $_ ~= "!" }).sink; say @a;
+=== map-nested-elements
+my @a = [1, 2], [3]; @a.reverse.map({ $_ = 0 }).sink; say @a;
+=== map-result
+my @a = 0, 1, 2; say @a.reverse.map({ $_++ }); say @a;
+=== map-unsunk
+my @a = 0, 1, 2; @a.reverse.map({ $_++ }); say @a;
+=== map-rw-param
+my @a = 0, 1, 2; @a.reverse.map(-> $v is rw { $v = 9 }).sink; say @a;
+=== map-whatever
+my @a = 0, 1, 2; @a.reverse.map(*++).sink; say @a;
+=== map-reads-only
+my @a = 0, 1, 2; say @a.reverse.map({ $_ * 2 }); say @a;
+=== map-param-reads-only
+my @a = 0, 1, 2; @a.reverse.map(-> $v { $v }).sink; say @a;
+=== map-copied-out
+my @a = 0, 1, 2; my @b = @a.reverse.map({ $_ + 1 }); @b[0] = 99; say @a, @b;
+=== map-interleaves
+my @a = 0, 1, 2; for @a.reverse.map({ $_++ }) { print $_, " ", @a, "; " }; say "";
+=== map-typed-fits
+my Int @a = 0, 1, 2; @a.reverse.map({ $_ = 7 }).sink; say @a;
+=== map-typed-refuses
+my Int @a = 0, 1, 2; try @a.reverse.map({ $_ = "x" }).sink; say $! ~~ X::TypeCheck; say @a;
+=== grep-reverse
+my @a = 0, 1, 2; say @a.reverse.grep({ $_ += 10; $_ > 10 }); say @a;
+=== grep-slice
+my @a = 0, 1, 2; @a[1, 2].grep({ $_ *= 10; True }).sink; say @a;
+=== grep-values
+my @a = 0, 1, 2; @a.values.grep({ $_ = 4; False }).sink; say @a;
+=== grep-skip
+my @a = 0, 1, 2; @a.skip(1).grep({ $_--; True }).sink; say @a;
+=== first-reverse
+my @a = 0, 1, 2; say @a.reverse.first({ $_ *= 2; $_ > 1 }); say @a;
+=== first-reverse-end
+my @a = 0, 1, 2; say @a.reverse.first({ $_ *= 2; $_ > 1 }, :end); say @a;
+=== first-whole-slice
+my @a = 0, 1, 2; @a[*].first({ $_ = 5; True }); say @a;
+=== first-head
+my @a = 0, 1, 2; @a.head(2).first({ $_ = 9; True }); say @a;
+=== kept-map
+my @a = 0, 1, 2; my $r = @a.reverse; $r.map({ $_++ }).sink; say @a;
+=== kept-grep
+my @a = 0, 1, 2; my $r = @a.reverse; $r.grep({ $_++; 1 }).sink; say @a;
+=== kept-first
+my @a = 0, 1, 2; my $r = @a.reverse; $r.first({ $_++; 0 }); say @a;
+=== kept-for-list
+my @a = 0, 1, 2; my $r = @a.reverse; for $r.list { $_++ }; say @a;
+=== kept-for-decont
+my @a = 0, 1, 2; my $r = @a.reverse; $_++ for $r<>; say @a;
+=== kept-hyper
+my @a = 0, 1, 2; my $r = @a.reverse; $r»++; say @a;
+=== kept-reads-current
+my @a = 0, 1, 2; my $r = @a.reverse; @a[0] = 5; $r.map({ .say }).sink;
+=== bound-map
+my @a = 0, 1, 2; my \r = @a.reverse; r.map({ $_++ }).sink; say @a;
+=== bound-for
+my @a = 0, 1, 2; my \r = @a.reverse; for r { $_ *= 3 }; say @a;
+=== passed-map
+my @a = 0, 1, 2; sub f(\l) { l.map({ $_++ }).sink }; f(@a.reverse); say @a;
+=== kept-values-writes
+my @a = 0, 1, 2; my $r = @a.values; $r[0] = 9; say @a;
+=== kept-skip-writes
+my @a = 0, 1, 2; my $r = @a.skip(1); $r[0] = 9; say @a;
+=== map-next-keeps-write
+my @a = 0, 1, 2; @a.map({ $_++; next if $_ == 2; $_ }).sink; say @a;
+=== map-last-keeps-write
+my @a = 0, 1, 2; @a.reverse.map({ $_++; last if $_ == 2; $_ }).sink; say @a;
+=== grep-next-keeps-write
+my @a = 0, 1, 2; @a.grep({ $_ *= 10; next if $_ == 10; True }).sink; say @a;
+=== map-die-keeps-write
+my @a = 0, 1, 2; try @a.map({ $_ = 5; die "x" }).sink; say @a;
+=== map-typed-next-refuses
+my Int @a = 0, 1, 2; try @a.map({ $_ = "s"; next }).sink; say @a;
+=== for-over-map-next
+my @a = 0, 1, 2; for @a.map({ $_++; next if $_ == 2; $_ }) { .print }; say @a;

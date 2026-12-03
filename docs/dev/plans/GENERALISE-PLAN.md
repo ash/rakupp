@@ -24,8 +24,9 @@ block's variable and a map's readers, `start` and `return`, a scalar read
 as a list, a CStruct, adverbs, a call's arguments, return types, lazy
 keys, a type's name and a qualified `&` name, what `use fatal` throws, a
 proto, a store into a held container, a Pair's value and a scalar of any
-kind as a list, an import that meets the program, and a loop that reads its
-source as it goes, and an in-place hyper, agree or are refused (1 probe
+kind as a list, an import that meets the program, a loop that reads its
+source as it goes, an in-place hyper, and a reader that writes through a
+list of an Array's elements, agree or are refused (1 probe
 differs under `--exe` and under `-O`, from 497, listed); the gate runs `--jit` and `--cnp` too,
 and with their shortcuts asking what the interpreter asks, every probe
 agrees under both; the rest of the list is left. Phase 6 not started. One decision is open, and one was taken as recommended without
@@ -2382,6 +2383,75 @@ Still differing, found here:
   @a[1, 2]»++` (a slice in a non-sink hyper), where the sink form steps.
 - **The JS target** (`Js.cpp`) has no arm for `hyper-postfix:<…>` either;
   untested.
+
+### Phase 5, a reader writes through a list of an Array's elements — built 2026-12-03
+
+The fourteenth part, from the thirteenth's first left item: `.map` over the
+sources an in-place hyper now steps (`@a.reverse.map({ $_++ })`, `@a[*]`,
+`@a[1, 2]`, `.head`, `.skip`) wrote nothing, where Rakudo steps the
+elements. Probing it turned up the class at the value, not the syntax: in
+Rakudo `@a.reverse` is a list of `@a`'s containers wherever it goes, so
+`my $r = @a.reverse; $r.map({ $_++ })`, `f(@a.reverse)` with `sub f(\l) {
+l.map(…) }` and `for $r.list { $_++ }` step `@a` too. Rakupp keeps that
+list as well (`ElemView`: element i is the Array's element `at(i)`), but
+only an assignment through it (`$r[0] = 9`) asked it.
+
+- **The readers ask the view.** One routine answers the Array's slot
+  behind element i while the Array has its size (`viewElemSlot`,
+  MethodCallTail.cpp), with the list's copy made that slot's value again
+  after a write (`viewElemSync`), a typed array's guard (`viewElemGuard`)
+  and the positions as a `for` loop's walk (`viewArrayView`). `.map` and
+  `.grep` (ChainStep's `slotAt` and `elem`), `.first`
+  (`firstMatchIndex`), both `for` forms (the view as their `pick`) and an
+  in-place hyper over a value (`hyperInPlace`: `$r»++`) go through it, and
+  the block reads what the Array holds now.
+- **Four sources made no view.** An Array's `.values`, `.head(n)`,
+  `.tail(n)` and `.skip(n)` are its elements, as `.Seq` and a slice were
+  (`endsView`); a kept `.head`/`.tail`, whose list holds the containers
+  themselves (`keepEndsContainers`), drops the view.
+- **A write to `$_` before `next`, `last` or `die`** was dropped:
+  callCallableRaw copied a block's `$_` back to the element only on a
+  normal return. `@a.map({ $_++; next if $_ == 2; $_ })` was `[1 1 3]`, as
+  Rakudo's `[1 2 3]` now. It copies back however the block is left
+  (`topicLeft`; softly, as a CATCH's leaving does).
+
+A new family, `readers-write-views` (51 probes): 47 differed from Rakudo
+before (the 4 that agreed only read, or refuse a typed write); all agree
+now. Under `--exe` its 6 run probes agree and 45 are bundled, as before.
+
+Cost: a reader over a view finds the Array's slot for each element and
+leaves the list's copy holding what the block wrote. `@a.reverse.map({ $s
++= $_ })` and `@a.head(999).map(…)` retire 2.8% more instructions (1–4%
+more time), `@a.reverse.first(* < 5)` 5.7% (5.4%); a plain Array's `.map`,
+a `next`-heavy one and `.skip(1).elems` move 0.1–0.4%. The first cut asked
+the list for the slot twice an element (12.9% on `.first`); a reader now
+copies the view once (`viewSlotOf`), and `.first` keeps only its hit's
+value.
+
+After: the sibling gate's other 92 families and the four tiers are as
+they were (0 new; 1 differs under `--exe` and under `-O`, listed).
+
+Still differing, found here:
+
+- **grep's Seq is no view**: `@a.grep(…).map({ $_++ })`, `for
+  @a.grep(…).head(1) { $_ = 7 }` and `@a.grep(…).grep({ $_++ })` write
+  nothing; the grep is lazy, and its view would grow as it is read.
+- **A Hash's views** (`%h{*}.map`, `%h<a b>.grep`) step copies: an
+  ElemView is an Array's. Only `%h.values.map`/`.grep` writes
+  (`mapHashValues`, by its syntax).
+- **A list that holds containers** (`($x, $y).map({ $_++ })`, a kept `my
+  $l = ($x, $y)` read by `.map`, `for @$l`, `$l»++`) is read as values
+  through a `$` name, by design (`listOfContainersRead`); Rakudo writes
+  `$x`. A decision of its own: the readers would have to take the
+  containers where every other read takes the values.
+- **`@$r`, `@($r)` and `$r.flat`** over a view answer a list without one,
+  and a view whose Array has changed size since (a `push`) is values;
+  Rakudo's list still holds the containers.
+- **`.map({ $_ })` answers values**: `.++ for @a.reverse.map({ $_ })`
+  steps nothing; Rakudo's map hands back the container.
+- **`last` in `.first`'s block** is "last without loop construct"; Rakudo
+  ends the search (`@a.first({ $_++; last })`).
+- **`my \r = @a[1, 2]; r»++`** reads `r` as a call.
 
 ## Phase 6 — the backlog
 

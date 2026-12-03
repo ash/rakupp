@@ -3052,6 +3052,7 @@ void Interpreter::keepEndsContainers(const MethodCall* mc, const Value& inv, Val
     if (k == 0 || k > n) return;
     seq.setArr(keptElems(*this, inv, mc->inv.get(), mc->method == "head" ? 0 : n - k, k, nullptr));
     seq.markHoldsContainers();
+    if (seq.elemView()) seq.xw().view = ElemView{};   // (its elements are the containers now: no mirror)
 }
 
 // `my \x = @a[0, 2]`, `$z := @a[1..*]`: a SLICE binds the List of those

@@ -2778,6 +2778,18 @@ static bool rangeCarriesBigInt(const Value& v) {
     return re && ((re->from.t == VT::Int && re->from.big()) || (re->to.t == VT::Int && re->to.big()));
 }
 
+// A `for` loop over a list of an Array's elements, kept (`my $r =
+// @a.reverse; for $r.list { $_++ }`, `.++ for $r<>`), walks the Array's
+// own slots (viewArrayView, as its `pick`); on the way out each of the
+// list's copies is made its slot's value again (viewElemSync), so the list
+// holds what the loop wrote, as Rakudo's list of the containers does.
+namespace {
+struct ForViewResync {
+    Value l;
+    ~ForViewResync() { if (l.arr()) for (size_t i = 0; i < l.arr()->size(); i++) viewElemSync(l, i); }
+};
+}
+
 // exec's `for` arm, in a frame of its own. A switch's frame is the largest
 // over its arms, and this arm is two-thirds of exec: every statement of
 // every program paid for its locals — over a page, so a stack probe — on
@@ -3133,6 +3145,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 gv || (gv = sliceArrayView(fs->list.get())) || (gv = endsView ? endsView : endsArrayView(fs->list.get()))) {
                 derefArr = gv->first; pick = gv;
             }
+        ForViewResync viewResync; if (!rw && !derefArr) if (auto vv = viewArrayView(lv)) { derefArr = vv->first; pick = vv; viewResync.l = lv; }
         if (derefArr) { lv.setArr(derefArr); rw = true; }
         std::vector<Value*> aliasSlots;
         // the block's tail variable, when what it yielded is one item
@@ -3887,6 +3900,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             // `for @a.grep(PRED) { $_ = … }` — the positions grep keeps,
             // walked in the real storage (grep hands out the containers)
             std::shared_ptr<ArrayView> pick;
+            ForViewResync viewResync;
             if (!rw && aliasVars) {
                 if (auto d = derefArrayAlias(fs->list.get())) { arr = d; rw = true; }
                 // `@a.values` / `@a.list` — the view IS the array, so walk
@@ -3899,6 +3913,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 gv || (gv = sliceArrayView(fs->list.get())) || (gv = endsView ? endsView : endsArrayView(fs->list.get()))) {
                     arr = gv->first; rw = true; pick = gv;
                 }
+                else if (auto vv = viewArrayView(listv)) { arr = vv->first; rw = true; pick = vv; viewResync.l = listv; }
             }
             // An ENDLESS lazy source (`1 xx *`, an infinite `...` seq, a
             // .map view over one) grows JUST-IN-TIME: one more element when
@@ -9192,6 +9207,9 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         if (topicWB && implicitTopic_local) topicWriteBack(*this, topicWB, topicWBG, *env, /*soft=*/true);
         tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
     };
+    // …and so does one written before a `next`, a `last` or a `die` left the
+    // block: Rakudo's `$_` is the element, written when it is assigned
+    auto topicLeft = [&] { if (topicWB && implicitTopic_local) topicWriteBack(*this, topicWB, topicWBG, *env, /*soft=*/true); };
     // cooperative-return frame bookkeeping: every callable bumps frameTop;
     // a ROUTINE (not a bare block) is a return boundary
     ++tcx.frameTop;
@@ -9500,6 +9518,7 @@ resumeBody:
             runLeavePhasers(*c.ci().body, /*ok=*/false);
         }
         runLetRestoresOf(tcx.cur); // unsuccessful exit
+        topicLeft();
         tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
         throw;
     } catch (LeaveEx& le) {
@@ -9524,12 +9543,14 @@ resumeBody:
         if (lpc && c.ci().body) { try { runLastPhasers(*c.ci().body); } catch (...) { phaserErr = std::current_exception(); } }
         if (c.ci().body) runLeavePhasers(*c.ci().body, /*ok=*/false);
         runLetRestoresOf(tcx.cur);
+        topicLeft();
         tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
         if (phaserErr) std::rethrow_exception(phaserErr);
         throw;
     } catch (...) {
         if (c.ci().body) runLeavePhasers(*c.ci().body, /*ok=*/false);
         runLetRestoresOf(tcx.cur); // unsuccessful exit
+        topicLeft();
         tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
         throw;
     }

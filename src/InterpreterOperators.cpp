@@ -561,20 +561,27 @@ Value Interpreter::hyperPostfixApply(const std::string& op, Value v) {
 // Array's or a Hash's own storage steps the containers the view hands back, as
 // Rakudo's does; containerSlots says which, the questions a `for` loop asks of
 // its source. A prefix other than `++`/`--` writes nothing and reads the value;
-// so does a hyper over anything else (`@a»++` steps @a's shared storage).
-// `got` is the operand's value when the caller has evaluated it already.
+// So does a list of an Array's elements, kept (`my $r = @a.reverse; $r»++`:
+// viewElemSlot). So does a hyper over anything else (`@a»++` steps @a's
+// shared storage). `got` is the operand's value when the caller has it already.
 Value Interpreter::hyperInPlace(const std::string& op, Expr* operand, bool prefix, const Value* got) {
     std::vector<Value*> slots;
-    if (operand->kind != NK::VarExpr && (!prefix || op == "++" || op == "--") && containerSlots(operand, slots)) {
-        Value tmp = Value::array();
-        tmp.isList = true;   // (what a view answers is a List: `say @a.reverse»++` is `(2 1 0)`)
-        for (Value* s : slots) tmp.arr()->push_back(*s);
-        Value r = prefix ? hyperUnary(op, tmp) : hyperPostfixApply(op, tmp);
-        for (size_t j = 0; j < slots.size() && j < tmp.arr()->size(); j++) *slots[j] = (*tmp.arr())[j];
-        return r;
+    const bool steps = !prefix || op == "++" || op == "--";
+    Value v;
+    if (!(steps && operand->kind != NK::VarExpr && containerSlots(operand, slots))) {
+        v = got ? *got : eval(operand);
+        if (steps && viewElemSlot(v, 0))
+            for (size_t i = 0; i < v.arr()->size(); i++)
+                if (Value* s = viewElemSlot(v, i)) slots.push_back(s); else { slots.clear(); break; }
+        if (slots.empty()) return prefix ? hyperUnary(op, v) : hyperPostfixApply(op, v);
     }
-    Value v = got ? *got : eval(operand);
-    return prefix ? hyperUnary(op, v) : hyperPostfixApply(op, v);
+    Value tmp = Value::array();
+    tmp.isList = true;   // (what a view answers is a List: `say @a.reverse»++` is `(2 1 0)`)
+    for (Value* s : slots) tmp.arr()->push_back(*s);
+    Value r = prefix ? hyperUnary(op, tmp) : hyperPostfixApply(op, tmp);
+    for (size_t j = 0; j < slots.size() && j < tmp.arr()->size(); j++) *slots[j] = (*tmp.arr())[j];
+    if (v.arr()) for (size_t j = 0; j < slots.size(); j++) viewElemSync(v, j);
+    return r;
 }
 
 // Prefix `+` and prefix `-` on a value, whole. This lived only inside
