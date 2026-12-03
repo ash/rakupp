@@ -24058,11 +24058,7 @@ Value Interpreter::evalBinary(Binary* b) {
             args.push_back(src);
             if (!c->name.empty()) {
                 if (Value* f = tctx().cur->find(callAmpName(c))) return callCallable(*f, std::move(args));
-                if (!builtinRefs_.empty()) {
-                    auto rit = builtinRefs_.find(c->name);
-                    if (rit != builtinRefs_.end() && rit->second.code() && !rit->second.code()->cold().wrappers.empty())
-                        return callCallable(rit->second, std::move(args));
-                }
+                if (builtinWrapped(c->name)) return callCallable(builtinRefs_.at(c->name), std::move(args));
                 auto it = builtins_.find(c->name);
                 if (it != builtins_.end() && builtinVisible(c->name)) return it->second(*this, args);
             }
@@ -26782,11 +26778,7 @@ Value Interpreter::evalCall(Call* c) {
                 for (auto& a : args)
                     if (a.t == VT::Array) { if (a.ext()) drainIfFiniteLazy(a); a.seqTouch(); }
             // a WRAPPED builtin goes the long way so its wrapper stack runs
-            if (!builtinRefs_.empty()) {
-                auto rit = builtinRefs_.find(c->name);
-                if (rit != builtinRefs_.end() && rit->second.code() && !rit->second.code()->cold().wrappers.empty())
-                    return callCallable(rit->second, std::move(args));
-            }
+            if (builtinWrapped(c->name)) return callCallable(builtinRefs_.at(c->name), std::move(args));
             // `abs($u)` / `floor($u)` of an undefined value: 0, with the numeric
             // warning — abs binds the container raw and names it, floor does not
             if (RAKUPP_UNLIKELY(args.size() == 1 && args[0].t == VT::Any) &&

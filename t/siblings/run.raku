@@ -16,6 +16,8 @@
 #                                                 # (re)write expected/ from Rakudo
 #   rakupp t/siblings/run.raku --tier=exe         # the probes compiled with --exe, against the interpreter
 #   rakupp t/siblings/run.raku --tier=exe-O       # …and with --exe -O
+#   rakupp t/siblings/run.raku --tier=jit         # the interpreter tiering loops up with --jit
+#   rakupp t/siblings/run.raku --tier=cnp         # …and with --cnp
 #
 # A family file:
 #
@@ -59,6 +61,12 @@
 # it compiles it has to get right. known-NAME.txt is the tier's own list, and
 # --prune and --accept work on it (a listed probe the tier now refuses is
 # pruned too: the binary runs the interpreter).
+#
+# --tier=jit and --tier=cnp build nothing: the same interpreter runs the probe
+# again with its loops tiering up to native code, on their first iteration and
+# before they go on (the lanes of t/jit/run.raku: `--jit=sync,threshold=0,nocache`
+# and `--cnp=threshold=0`). A loop the tier cannot lower stays interpreted, so a
+# probe with no such loop agrees by running as it did.
 
 my $HERE     = $*PROGRAM.parent;
 my $FAMILIES = $HERE.add('families');
@@ -71,7 +79,9 @@ my $rakudo;
 my $prune = False;
 my $accept = False;
 my $tier;
-my %tier-flags = 'exe' => ('--exe',), 'exe-O' => ('--exe', '-O');
+my %tier-flags = 'exe' => ('--exe',), 'exe-O' => ('--exe', '-O'),
+                 'jit' => ('--jit=sync,threshold=0,nocache',), 'cnp' => ('--cnp=threshold=0',);
+my %run-tier = 'jit' => True, 'cnp' => True;   # (run by the interpreter, not built)
 my @only;
 for @*ARGS {
     if /^ '-j=' (\d+) $/               { $jobs = +$0 }
@@ -223,6 +233,8 @@ sub run-tier-probe(@flags, $family, $name, $program, @args) {
     }
     my %interp = record(|bounded(30, $rakupp, |@args, 'p.raku', :cwd($w)));
     return %( built => 'skipped', why => 'the interpreter did not finish' ) if %interp<skip>;
+    return %( built => 'native', interp => %interp, bin => record(|bounded(60, $rakupp, |@args, |@flags, 'p.raku', :cwd($w))) )
+        if @flags.head.starts-with('--jit' | '--cnp');
     my ($brc, $, $berr) = bounded(180, $rakupp, |@args, |@flags, 'p.raku', '-o', 'p.bin', :cwd($w));
     unless ($brc // -1) == 0 && $w.add('p.bin').e {
         # (a program that does not compile interpreted either is refused by both)
@@ -388,9 +400,9 @@ say "no reference, run --reference=/path/to/rakudo: $_" for @noref;
 
 say "";
 say "families     {+@families}";
-say "tier         $tier   (a binary against the interpreter)" if $tier.defined;
+say "tier         $tier   ({%run-tier{$tier // ''} ?? 'the interpreter tiering up' !! 'a binary'} against the interpreter)" if $tier.defined;
 say "agree        {%n<agree> // 0}";
 say "differ       {%n<differ> // 0}   ({%n<known> // 0} listed in {$KNOWN.basename}, {+@new} new)";
-say "bundled      {%n<bundled> // 0}   (the tier fell back to the interpreter: not run)" if $tier.defined;
+say "bundled      {%n<bundled> // 0}   (the tier fell back to the interpreter: not run)" if $tier.defined && !%run-tier{$tier};
 say "skipped      {%n<skip> // 0}   (no stable answer from Rakudo{$tier.defined ?? ', a -c probe, or the interpreter did not finish' !! ''})";
 exit (@new || @fixed || @gone || @noref) ?? 1 !! 0;

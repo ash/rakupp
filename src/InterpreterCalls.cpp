@@ -305,6 +305,7 @@ Value Interpreter::wrapBuiltinMethod(const std::string& type, const std::string&
         slot = code;
     }
     slot.code()->coldM().wrappers.push_back(wrapper);
+    g_anyWrap.store(true, std::memory_order_relaxed);
     noteSymbolMutation("routine .wrap of a built-in method");
     Value h = Value::makeHash(); h.hashKind = "WrapHandle";
     (*h.hash())["routine"] = slot;     // what .unwrap / .restore take it off again

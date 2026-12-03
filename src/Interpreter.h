@@ -924,6 +924,7 @@ inline bool typeNameBoundPossible(const std::string& n) {
     return m && !n.empty() && ((m >> lexShadowSlot(n.data(), n.size())) & 1) && boundTypeArmed(n.data(), n.size());
 }
 extern std::atomic<uint64_t> g_symbolGen;   // (Interpreter.cpp)
+inline std::atomic<bool> g_anyWrap{false};   // a .wrap has run (builtinWrapped)
 inline bool nameTypeMemoHit(const NameTerm* nt) {
     const uint64_t m = nt->typeMemo;
     return m && m == g_symbolGen.load(std::memory_order_relaxed) + 1 && !typeNameBoundPossible(nt->name);
@@ -2701,6 +2702,15 @@ public:
     // value and this wraps the consumer block with it. See the definition.
     Value wrapSupplyChain(const Value& supply, Value consumer);
     Value callBuiltin(const std::string& name, ValueList args); // invoke a named builtin (used by codegen)
+    // Whether the built-in `name` is wrapped (`&abs.wrap({…})`): a call that goes
+    // straight to the built-in's function must ask, and go through the wrapper
+    // stack when it is. One test, for every route that skips the general call.
+    // Until a program wraps something (g_anyWrap, the two .wrap sites) it is a load.
+    bool builtinWrapped(const std::string& name) const {
+        if (!g_anyWrap.load(std::memory_order_relaxed) || builtinRefs_.empty()) return false;
+        auto rit = builtinRefs_.find(name);
+        return rit != builtinRefs_.end() && rit->second.code() && !rit->second.code()->cold().wrappers.empty();
+    }
     // The ONE stable Callable for a builtin, minted on demand. Both
     // `&::('rakupp-md5')` and the `&md5` that `use Data::Native <digest>`
     // exports hand out this object, so comparing against it is how a primitive
@@ -5709,6 +5719,10 @@ inline bool rtNumPair(const Value& l, const Value& r, double& a, double& b) {
 // A store additionally requires no enum identity (writing .i under an enumName
 // would leave the stale name as the value's stringification).
 inline bool rtIntBox(const Value& v)  { return v.t == VT::Int && !v.big(); }
+// …and may its int64 be handed on as the whole value (`$t = $x`, a copy): its
+// number is all it is. An allomorph (`<5>`, IntStr) and an enum (`b`) are an
+// Int with a tag, which a copy keeps and arithmetic drops.
+inline bool rtIntCopy(const Value& v) { return rtIntBox(v) && v.hashKind.empty() && v.enumName().empty(); }
 // --exe `is rw` params: bind a reference into the (caller-visible) ValueList slot.
 inline Value& rtPosRef(ValueList& a, size_t i) { if (a.size() <= i) a.resize(i + 1); return a[i]; }
 bool rtNativeIntOp(const std::string& op, long long a, long long b, long long& out);   // see nativeIntArith

@@ -1,0 +1,5 @@
+# Probes whose run with `--jit=sync,threshold=0,nocache` answers something else than the
+# interpreter does today, `family/probe` a line (t/siblings/run.raku --tier=jit).
+# The gate passes these and fails on any other divergence. A probe that starts
+# to agree must come off this list (--tier=jit --prune). The list only shrinks,
+# except in the commit that adds the probes (--tier=jit --accept FAMILY).

@@ -1,0 +1,66 @@
+=== wrap-abs-loop
+| 42
+[exit 0]
+=== wrap-sqrt-loop
+| 7
+[exit 0]
+=== wrap-chr-loop
+| www
+[exit 0]
+=== wrap-callsame-loop
+| 6
+[exit 0]
+=== wrap-in-the-loop
+| [2 2 9 9]
+[exit 0]
+=== unwrapped-abs-loop
+| 3
+[exit 0]
+=== duration-plus-assign
+| Duration 4
+[exit 0]
+=== duration-minus
+| Duration 3
+[exit 0]
+=== duration-negate
+| Duration -5
+[exit 0]
+=== duration-times
+| Num 3
+[exit 0]
+=== duration-mod
+| Duration 3
+[exit 0]
+=== duration-compare
+| 1 Duration
+[exit 0]
+=== zero-minus-duration
+| Num -1.5
+[exit 0]
+=== instant-plus
+| Instant 15
+[exit 0]
+=== instant-minus-instant
+| Duration 6
+[exit 0]
+=== plus-prefix-duration
+| Duration 3
+[exit 0]
+=== allomorph-plus-assign
+| Int 7
+[exit 0]
+=== allomorph-read
+| IntStr 5
+[exit 0]
+=== allomorph-num
+| NumStr 2.5e0
+[exit 0]
+=== enum-plus-assign
+| 3 Int
+[exit 0]
+=== enum-read
+| b E
+[exit 0]
+=== bool-enum-read
+| True Bool
+[exit 0]

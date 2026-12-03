@@ -210,6 +210,9 @@ static Value argValue(RkCnpFrame* f, const rakupp::cnp::KernelCall& cs, size_t k
 //   * `enumName` is the value's identity — `Less` prints as "Less", and a
 //     register that kept only its .i would print as -1 the moment it was copied
 //     into another container;
+//   * so is `hashKind`, on a tagged number: a Duration or an Instant is a Num,
+//     an allomorph an Int or a Num, and a register that kept only the number
+//     answered a Rat for `$d += 1` (rtIntSlot and rtNumSlot exclude them too);
 //   * everything else is a Str, a Rat, an object … and stays a Value.
 // `natBits`/`natFloat` are deliberately NOT excluded: they describe what
 // happens when something is STORED into that container, and the harness already
@@ -217,13 +220,14 @@ static Value argValue(RkCnpFrame* f, const rakupp::cnp::KernelCall& cs, size_t k
 void setReg(RkCnpFrame* f, uint64_t k, const Value& v) {
     Value* boxes = static_cast<Value*>(f->boxes);
     uint8_t was = f->t[k];
-    if (v.enumName().empty() && v.t == VT::Int && !v.big()) { f->r[k] = v.i; f->t[k] = RK_T_INT; }
-    else if (v.enumName().empty() && v.t == VT::Num)        { f->r[k] = d2bits(v.n); f->t[k] = RK_T_NUM; }
-    else if (v.enumName().empty() && v.t == VT::Bool)       { f->r[k] = v.b ? 1 : 0; f->t[k] = RK_T_BOOL; }
+    const bool untagged = v.enumName().empty() && v.hashKind.empty();
+    if (untagged && v.t == VT::Int && !v.big()) { f->r[k] = v.i; f->t[k] = RK_T_INT; }
+    else if (untagged && v.t == VT::Num)        { f->r[k] = d2bits(v.n); f->t[k] = RK_T_NUM; }
+    else if (untagged && v.t == VT::Bool)       { f->r[k] = v.b ? 1 : 0; f->t[k] = RK_T_BOOL; }
     // a Rat whose parts fit an int64 rides the Rat lane (a zero denominator,
     // `1/0`, stays boxed: only applyArith knows what it means)
     // (a FatRat stays boxed: the lane's answers would be Rats)
-    else if (v.enumName().empty() && v.t == VT::Rat && v.hashKind.empty() && !v.fatRat() && v.ratN() && v.ratD() &&
+    else if (untagged && v.t == VT::Rat && !v.fatRat() && v.ratN() && v.ratD() &&
              v.ratN()->fitsLL() && v.ratD()->fitsLL() && !v.ratD()->isZero()) {
         f->r[k] = v.ratN()->toLL(); f->den[k] = v.ratD()->toLL(); f->t[k] = RK_T_RAT;
     }
@@ -357,8 +361,10 @@ int rk_cnp_binop(RkCnpFrame* f, uint64_t op, uint64_t d, uint64_t a, uint64_t b)
                 default: break;
             }
         }
+        // (applyArithLit, the general case every compiled operator reaches: an
+        // Instant or Duration operand keeps its type, `$d += 1` a Duration)
         Value va = regValue(f, a), vb = regValue(f, b);
-        setReg(f, d, applyArith(std::string(kOpNames[op]), va, vb));
+        setReg(f, d, applyArithLit(kOpNames[op], va, vb));
         return 0;
     } catch (...) { stash(f); return 1; }
 }
@@ -421,7 +427,8 @@ int rk_cnp_call(RkCnpFrame* f, uint64_t site, uint64_t dst) {
             cs.builtin = cs.synth ? I.builtinPtr(cs.synth->name) : nullptr;
             cs.builtinChecked = true;
         }
-        if (cs.builtin && cs.synth && !saved->find("&" + cs.synth->name)) {
+        // (…nor wrapped it: `&abs.wrap(…)` runs the wrapper, builtinWrapped)
+        if (cs.builtin && cs.synth && !saved->find("&" + cs.synth->name) && !I.builtinWrapped(cs.synth->name)) {
             ValueList args;
             args.reserve(cs.argRegs.size());
             for (size_t k = 0; k < cs.argRegs.size(); k++) args.push_back(argValue(f, cs, k));
@@ -502,7 +509,9 @@ int rk_cnp_chain(RkCnpFrame* f, uint64_t op, uint64_t d, uint64_t a, uint64_t b)
 
 int rk_cnp_alen(RkCnpFrame* f, uint64_t base, uint64_t dst) {
     try {
-        if (f->t[base] == RK_T_BOX) {
+        // (an `augment`ed Array may answer `.elems` itself, and the race
+        // detector wants the read: then it is the method call below)
+        if (f->t[base] == RK_T_BOX && pristine()) {
             const Value& b = static_cast<Value*>(f->boxes)[base];
             if (b.t == VT::Array && b.packedLive() && b.hashKind.empty() && b.enumName().empty()) {   // (its words)
                 setReg(f, dst, Value::integer((long long)b.packed()->w.size()));
@@ -608,11 +617,12 @@ int rk_cnp_unop(RkCnpFrame* f, uint64_t op, uint64_t d, uint64_t a) {
             }
         }
         Value v = regValue(f, a);
-        // Verbatim from what Codegen emits for the same operators, so that a
-        // kernel and a compiled program cannot disagree about them.
+        // The routines Codegen emits for the same operators, so that a kernel
+        // and a compiled program cannot disagree about them: not `0 - $x`,
+        // which made `-$d` a Num where the interpreter's is a Duration
         switch (op) {
-            case RK_OP_NEG:  setReg(f, d, applyArith(std::string("-"), Value::integer(0), v)); break;
-            case RK_OP_PLUS: setReg(f, d, applyArith(std::string("+"), Value::integer(0), v)); break;
+            case RK_OP_NEG:  setReg(f, d, rtNegSlow(interpOf(f), v)); break;
+            case RK_OP_PLUS: setReg(f, d, rtPlus(interpOf(f), v)); break;
             case RK_OP_NOT:  setReg(f, d, Value::boolean(!interpOf(f).boolify(v))); break;
             case RK_OP_SO:   setReg(f, d, Value::boolean(interpOf(f).boolify(v))); break;
             case RK_OP_STR:  setReg(f, d, Value::str(v.toStr())); break;
@@ -628,7 +638,7 @@ int rk_cnp_unop(RkCnpFrame* f, uint64_t op, uint64_t d, uint64_t a) {
 int rk_cnp_cmp(RkCnpFrame* f, uint64_t op, uint64_t a, uint64_t b) {
     try {
         Value va = regValue(f, a), vb = regValue(f, b);
-        return interpOf(f).boolify(applyArith(std::string(kOpNames[op]), va, vb)) ? 1 : 0;
+        return interpOf(f).boolify(applyArithLit(kOpNames[op], va, vb)) ? 1 : 0;
     } catch (...) { stash(f); return -1; }
 }
 

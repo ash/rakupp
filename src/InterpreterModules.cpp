@@ -3907,9 +3907,7 @@ void Interpreter::markHandlerError(RakuError& e, uint64_t serial) {
 // A call of the BUILT-IN `die`: the program has no `&die` of its own in scope,
 // and the built-in is not wrapped — evalCall's own test
 bool Interpreter::plainDieCall(Call* c) {
-    if (c->callee || c->name != "die" || tctx().cur->find(callAmpName(c))) return false;
-    auto rit = builtinRefs_.find(c->name);
-    return rit == builtinRefs_.end() || !rit->second.code() || rit->second.code()->cold().wrappers.empty();
+    return !c->callee && c->name == "die" && !tctx().cur->find(callAmpName(c)) && !builtinWrapped(c->name);
 }
 
 // A call of the built-in `die` (evalCall's first test): its error is made and

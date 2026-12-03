@@ -1,0 +1,53 @@
+# A tier's shortcut gives the answer the general code gives: a loop that
+# tiers up (`--cnp`, `--jit`) or is compiled (`-O`) asks what the
+# interpreter's own call and operator ask. A built-in the program wrapped
+# runs its wrapper (builtinWrapped); a number with a tag keeps it where the
+# value is handed on (a Duration's `+=`, an Instant's `+`, `-$d`, a copy of
+# an allomorph or an enum), and drops it where arithmetic makes a new one.
+# Each probe is a loop of a few iterations, which the tiers enter at once
+# (t/siblings/run.raku --tier=cnp, --tier=jit, --tier=exe-O).
+# GENERALISE-PLAN phase 5, its twelfth part (2026-12-03).
+=== wrap-abs-loop
+&abs.wrap(-> $x { 42 }); my $i = 0; my $t; my $x = -3; while $i < 300 { $t = abs($x); $i++ }; say $t;
+=== wrap-sqrt-loop
+&sqrt.wrap(-> $x { 7 }); my $i = 0; my $t; while $i < 300 { $t = sqrt(16); $i++ }; say $t;
+=== wrap-chr-loop
+&chr.wrap(-> $x { "w" }); my $i = 0; my $t = ""; while $i < 3 { $t ~= chr(65 + $i); $i++ }; say $t;
+=== wrap-callsame-loop
+&abs.wrap(-> $x { 1 + callsame }); my $i = 0; my $t; while $i < 300 { $t = abs(-5); $i++ }; say $t;
+=== wrap-in-the-loop
+my $i = 0; my @t; while $i < 4 { @t.push: abs(-2); &abs.wrap(-> $x { 9 }) if $i == 1; $i++ }; say @t;
+=== unwrapped-abs-loop
+my $i = 0; my $t; my $x = -3; while $i < 300 { $t = abs($x); $i++ }; say $t;
+=== duration-plus-assign
+my $d = Duration.new(2); my $j = 0; while $j < 2 { $d += 1; $j++ }; say $d.^name, " ", $d;
+=== duration-minus
+my $d = Duration.new(5); my $j = 0; while $j < 2 { $d = $d - 1; $j++ }; say $d.^name, " ", $d;
+=== duration-negate
+my $d = Duration.new(5); my $t; my $j = 0; while $j < 2 { $t = -$d; $j++ }; say $t.^name, " ", $t;
+=== duration-times
+my $d = Duration.new(1.5); my $t; my $j = 0; while $j < 2 { $t = $d * 2; $j++ }; say $t.^name, " ", $t;
+=== duration-mod
+my $d = Duration.new(7); my $t; my $j = 0; while $j < 2 { $t = $d % 4; $j++ }; say $t.^name, " ", $t;
+=== duration-compare
+my $d = Duration.new(2); my $j = 0; my $n = 0; while $j < 3 { $n++ if $d < 3; $d += 1; $j++ }; say $n, " ", $d.^name;
+=== zero-minus-duration
+my $d = Duration.new(1.5); my $t; my $j = 0; while $j < 2 { $t = 0 - $d; $j++ }; say $t.^name, " ", $t;
+=== instant-plus
+my $t0 = Instant.from-posix(10); my $t; my $j = 0; while $j < 2 { $t = $t0 + 5; $j++ }; say $t.^name, " ", $t.to-posix[0];
+=== instant-minus-instant
+my $a = Instant.from-posix(10); my $b = Instant.from-posix(4); my $t; my $j = 0; while $j < 2 { $t = $a - $b; $j++ }; say $t.^name, " ", $t;
+=== plus-prefix-duration
+my $d = Duration.new(3); my $t; my $j = 0; while $j < 2 { $t = +$d; $j++ }; say $t.^name, " ", $t;
+=== allomorph-plus-assign
+my $x = <5>; my $j = 0; while $j < 2 { $x += 1; $j++ }; say $x.^name, " ", $x;
+=== allomorph-read
+my $x = <5>; my $t; my $j = 0; while $j < 2 { $t = $x; $j++ }; say $t.^name, " ", $t;
+=== allomorph-num
+my $x = <2.5e0>; my $t; my $j = 0; while $j < 2 { $t = $x; $j++ }; say $t.^name, " ", $t;
+=== enum-plus-assign
+enum E <a b c>; my $e = b; my $m = 0; while $m < 2 { $e += 1; $m++ }; say $e, " ", $e.^name;
+=== enum-read
+enum E <a b c>; my $e = b; my $t; my $m = 0; while $m < 2 { $t = $e; $m++ }; say $t, " ", $t.^name;
+=== bool-enum-read
+my $e = True; my $t; my $m = 0; while $m < 2 { $t = $e; $m++ }; say $t, " ", $t.^name;

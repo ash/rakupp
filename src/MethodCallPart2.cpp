@@ -8981,7 +8981,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     isCoreTypeName(owner) && !inv.code()->ci().name.empty())
                     return wrapBuiltinMethod(owner, inv.code()->ci().name, args[0]);
             }
-            inv.code()->coldM().wrappers.push_back(args[0]);
+            inv.code()->coldM().wrappers.push_back(args[0]); g_anyWrap.store(true, std::memory_order_relaxed);
             noteSymbolMutation("routine .wrap");
             Value h = Value::makeHash(); h.hashKind = "WrapHandle";
             (*h.hash())["routine"] = inv;               // keep the Callable alive

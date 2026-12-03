@@ -3371,11 +3371,7 @@ Value Interpreter::callBuiltin(const std::string& name, ValueList args) {
     // A WRAPPED builtin (`&dir.wrap({…})`) routes through callCallable so the
     // wrapper stack runs; unwrapped builtins never pay for the lookup because
     // the map is empty until someone takes a `&builtin` reference.
-    if (!builtinRefs_.empty()) {
-        auto rit = builtinRefs_.find(name);
-        if (rit != builtinRefs_.end() && rit->second.code() && !rit->second.code()->cold().wrappers.empty())
-            return callCallable(rit->second, std::move(args));
-    }
+    if (builtinWrapped(name)) return callCallable(builtinRefs_.at(name), std::move(args));
     auto it = builtins_.find(name);
     if (it != builtins_.end() && !builtinVisible(name)) it = builtins_.end(); // 6.e-only, and this is not 6.e
     if (it == builtins_.end()) {

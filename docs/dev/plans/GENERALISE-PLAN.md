@@ -26,8 +26,9 @@ keys, a type's name and a qualified `&` name, what `use fatal` throws, a
 proto, a store into a held container, a Pair's value and a scalar of any
 kind as a list, an import that meets the program, and a loop that reads its
 source as it goes agree or are refused (2 probes differ under `--exe` and
-under `-O`, from 497, all listed); the rest
-of the list, cnp and jit are left. Phase 6 not started. One decision is open, and one was taken as recommended without
+under `-O`, from 497, all listed); the gate runs `--jit` and `--cnp` too,
+and with their shortcuts asking what the interpreter asks, every probe
+agrees under both; the rest of the list is left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
 **The number a stranger can re-measure:**
@@ -2251,6 +2252,71 @@ Still differing, found here:
 - **A `.first` that finds nothing** in a `for` that writes `$_` runs its
   matcher twice: the view answers nothing, and the loop evaluates the
   source again.
+
+### Phase 5, `--cnp` and `--jit` in the gate, and what their shortcuts ask — built 2026-12-03
+
+The twelfth part: the last two tiers the phase names. `t/siblings/run.raku
+--tier=jit` and `--tier=cnp` run each probe again in the same interpreter
+with its loops tiering up on their first iteration, the lanes of
+`t/jit/run.raku` (`--jit=sync,threshold=0,nocache`, `--cnp=threshold=0`),
+and compare the two runs. Nothing is built, so nothing bundles: a probe
+whose loops the tier cannot lower agrees by running as it did. Each tier
+has its list, `known-jit.txt` and `known-cnp.txt`, and both start empty.
+
+The first run: `--jit` agreed on every probe, and `--cnp` differed on the
+three `tiers-agree` probes the first part left to it (a wrapped `&abs`
+and an augmented `.elems` in a hot loop, and a Duration in a loop). Each
+was a shortcut of the kernel's that asked less than the interpreter's own
+path, and the class, probed in a new family (`tier-shortcuts-ask`, 22
+probes, all entered by cnp and most by the JIT), was wider and reached
+`-O` and the JIT too:
+
+- **A wrapped built-in.** cnp calls a built-in the program did not shadow
+  straight through its function, and a `wrap` is no shadow: `&abs.wrap(…)`,
+  `&sqrt`, `&chr`, a wrapper that calls `callsame`, all ran the bare
+  built-in. The interpreter had four hand-written copies of the question;
+  it is one member now (`builtinWrapped`), and the kernel's route asks it;
+  until a program wraps something (`g_anyWrap`) it is a load.
+  (`-O` refuses `.wrap`, part one.)
+- **An augmented `.elems`.** The kernel's array length (`rk_cnp_alen`)
+  answered the built-in under `augment class Array`; it asks `pristine()`
+  first, as the interpreter's shortcuts do.
+- **A number with a tag.** cnp unboxed a value with an enum tag but not
+  with a `hashKind`, so a Duration, an Instant or an allomorph rode a lane
+  as a bare number (`$d += 1` a Rat, `<2.5e0>` a Num); and its operators
+  called `applyArith` by a `std::string`, the overload that does not tag
+  an Instant or Duration result, where every compiled operator reaches
+  `applyArithLit`; and its prefix `-` and `+` were `0 - $x` (`-$d` a Num).
+  The lanes exclude a tagged value (as `rtIntSlot` does), and the kernel
+  calls `applyArithLit`, `rtNegSlow` and `rtPlus`, what Codegen emits.
+- **A copy of a tagged Int under `-O`, and so under `--jit`**, which emits
+  its kernels through Codegen: the statement lane `$t = $x` read `$x`'s
+  int64 under `rtIntBox`, which an allomorph and an enum pass, and stored
+  a bare Int (`IntStr 5` became `Int 5`, `b` became `1`). Arithmetic drops
+  the tag, a copy keeps it: a copy asks `rtIntCopy`.
+
+Cost: a cnp loop that calls `abs` 3,000,000 times retires 1.6% more
+instructions (4.265 G to 4.332 G: the lanes' tag test; the wrap question
+cost 5.5% before `g_anyWrap` made it a load), wall clock 0.162 to 0.163 s;
+a `-O` loop that copies an Int 20,000,000 times retires 3.3% more (3.674 G
+to 3.794 G: the copy's guard asks two tags), 0.116 to 0.120 s. A cnp
+`.elems` loop and a Rat loop are unchanged (425.8 M, 2.017 G).
+
+After: every probe of the gate (4,046) agrees under `--jit` and under
+`--cnp`, and both lists are empty; `--exe` and `-O` differ on the 2
+listed, as before. `t/jit/run.raku --cnp` enters a kernel in 41 of its 41
+tier-up cases.
+
+Still differing, found here:
+
+- **`augment class Array { method elems … }`** cannot be referenced:
+  Rakudo's own compile dies on it, and `augment class Int { method abs … }`
+  is refused ("already has a method"), where rakupp replaces the method.
+  The probes stay in `tiers-agree`, listed against Rakudo.
+- **Simple numeric loops** (`while $i < N { $s += $i; $i++ }`, `for ^N`)
+  are lowered by neither tier: the interpreter's own loop kernels take
+  them first, so the tiers' gate reaches loops with a call, a method or a
+  boxed value in them.
 
 ## Phase 6 — the backlog
 

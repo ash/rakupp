@@ -7986,9 +7986,9 @@ struct Codegen {
         if (!plain && op != "+=" && op != "-=" && op != "*=" && op != "%=") return false;
         if (!plain && opShadows("infix:<" + op.substr(0, op.size() - 1) + ">")) return false;
         Lane L;
-        std::string r = laneInt(a->value.get(), L);
+        std::string r = laneInt(a->value.get(), L), store;
         if (r.empty()) return false;
-        std::string store;
+        if (plain && a->value->kind == NK::VarExpr) L.guards.back() = "rtIntCopy(" + r.substr(0, r.size() - 2) + ")";   // (a copy keeps a tag)
         // A declaration that checks the Int (`my Num $g`, a subset, UInt) gets
         // it through that check, as the boxed `=` does: `$g = $one` stored 1
         const bool open = storeOpen(tv, false);
