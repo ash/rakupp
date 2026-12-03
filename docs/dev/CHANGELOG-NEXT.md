@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4, cf86aa05, f488639c, 3a20d6e1, 4298156d, 9961a34b, b039e069, e371047f, 93c8d519, 9229ccc1, 5b8209d6.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4, cf86aa05, f488639c, 3a20d6e1, 4298156d, 9961a34b, b039e069, e371047f, 93c8d519, 9229ccc1, 5b8209d6, ff444ed7.*
 
 ---
 
@@ -156,6 +156,18 @@ here.*
   t/regression/loop-kernel-return.raku.
 
 ### Fixed: silent wrong answers
+
+- **`.tail` answers the element, not a Seq of it** (ff444ed7): `(1, (5,)).tail`
+  and `((5,), 1).head` answered `(5,).Seq`, so `$l.tail ~~ List` was False.
+  The mark that makes `.sort`, `.keys` or `.head(2)` a Seq went by the
+  method's name alone. It now leaves alone an element handed back whole and
+  whatever a user's own method of such a name returns
+  (`class C { method keys { (1, 2) } }` answered `(1, 2).Seq`), on an
+  object, a type object, a subclass of a built-in or an augmented type.
+  `.values` on a subclass or mixin of a List or Hash is a Seq, as on the
+  collection. 51 sibling probes (one-element-is-not-a-seq), 11 → 50
+  agreeing; no measurable cost on built-in calls (+0.05% instructions).
+  t/regression/head-tail-answer-the-element.raku.
 
 - **`.flat(1)` opens one level** (5b8209d6): a level count on `.flat` was
   read only beside `:hammer`; `((1, (2, (3,))), (4,)).flat(1)` answered
