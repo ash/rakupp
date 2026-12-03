@@ -528,8 +528,8 @@ flat-levels/scalar-invocant
 flat-levels/sub-form-has-no-level
 flat-levels/type-object-invocant
 one-element-is-not-a-seq/colon-form-no-arguments
-enum-table-compiled/anonymous-enum
 enum-meta/archetypes
 enum-meta/attributes
 enum-meta/numeric-and-stringy-enumeration
 enum-meta/typecheck-meta
+anonymous-enum/anon-declarator

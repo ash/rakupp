@@ -792,6 +792,15 @@ struct Checker {
         declareVar(p.name, a);
     }
 
+    void declareEnumInPlace(const EnumDecl* d) {
+        bool words = d->ofType.empty() && d->values && d->values->kind == NK::ArrayLit;
+        if (words)
+            for (auto& x : static_cast<const ArrayLit*>(d->values.get())->items)
+                if (!x || x->kind != NK::StrLit) words = false;
+        if (!d->name.empty()) T.opaque(d->name);
+        if (!words) { opaqueNames = true; return; }   // (its values are terms this pass cannot name)
+        collectStmt(d);
+    }
     void collectExpr(const Expr* e) {
         if (!e) return;
         switch (e->kind) {
@@ -842,6 +851,11 @@ struct Checker {
             case NK::BlockExpr: {   // a NAMED sub term declares its name where it stands: `my &up = sub k($c) {…}; k(49)`
                 auto* be = static_cast<const BlockExpr*>(e);
                 if (be->isSub && !be->isMethodTerm && !be->anonTerm && !be->termName.empty()) cur().terms.insert(be->termName);
+                // …and so does an ENUM declared where a value is wanted, which is
+                // parsed as a block of that one statement: `my %h = enum :: <a b>`
+                // declares a and b for the code after it, as the statement does
+                if (!be->isSub && be->body.size() == 1 && be->body[0] && be->body[0]->kind == NK::EnumDecl)
+                    declareEnumInPlace(static_cast<const EnumDecl*>(be->body[0].get()));
                 return;
             }
             default: return;

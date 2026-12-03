@@ -1,0 +1,55 @@
+# An enum declared where a value is wanted — `my %h = enum :: <x y z>`,
+# `my $m = enum <a b>`, `(enum F <m n>).elems` — declares its members for the
+# code that follows as a statement-level one does, and its value is the Map of
+# them. The members were unknown to the name check ("Undeclared routines").
+=== anonymous-double-colon
+my %h = enum :: <x1 x2 x3>;
+say %h.sort.raku; say x2.value; say x1.^name; say x3.raku;
+=== anonymous-no-name
+my %h = enum <p1 p2>;
+say %h.sort.raku; say p2.value; say p1.raku;
+=== anonymous-in-scalar
+my $m = enum :: <u1 u2>;
+say $m.^name; say $m.sort.raku; say u2.value;
+=== named-as-a-value
+my %h = enum F <m1 m2>;
+say %h.sort.raku; say m2.raku; say F.^name; say F.keys.sort.raku;
+=== parenthesized
+say (enum :: <i1 i2>).elems; say i2.value; say (enum G <g1 g2 g3>).keys.sort.raku; say g3.raku;
+=== in-array
+my @a = enum :: <k1 k2>;
+say @a.sort.raku; say k2.raku;
+=== pairs-list
+my %h = enum :: (one1 => 1, two2 => 2, three3 => 4);
+say %h.sort.raku; say three3.value; say two2 + three3;
+=== colon-pair-words
+my %h = enum :: « :w1(3) w2 w3 »;
+say %h.sort.raku; say w3.value;
+=== statement-anonymous
+enum :: <st1 st2 st3>;
+say st2.value; say st1.raku; say st3.^name;
+=== statement-anonymous-no-colons
+enum <na1 na2>;
+say na2.value; say na1.raku;
+=== anon-declarator
+anon enum AE <ae1 ae2>;
+say ae2.value; say ae1.raku;
+=== as-an-argument
+sub show(%m) { %m.sort.raku }
+say show(enum :: <arg1 arg2>); say arg2.value;
+=== method-on-declaration
+say (enum :: <mc1 mc2 mc3>).keys.sort.raku; say enum(<mx1 mx2>).^name; say mc3.value;
+=== in-a-block
+{
+    my %h = enum :: <blk1 blk2>;
+    say %h.elems; say blk2.value;
+}
+=== my-anonymous
+my enum :: <my1 my2>;
+say my2.value; say my1.raku;
+=== members-are-enum-values
+my %h = enum :: <ev1 ev2 ev3>;
+say ev2 ~~ Int; say ev2.key; say ev2.pair.raku; say ev1.succ.raku; say ev3.pred.raku; say ev2.enums.sort.raku; say ev2 ~~ Enumeration;
+=== named-statement-unchanged
+enum N <n1 n2 n3>;
+say N.keys.sort.raku; say n2.value; say n2.raku; say N.enums.sort.raku;
