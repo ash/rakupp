@@ -12312,6 +12312,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 if (kv0.t == VT::Code && kv0.code() && kv0.code()->ci().isWhateverCode)
                     kv0 = callCallable(kv0, ValueList{Value::integer((long long)base->arr()->size())});
                 const long long li = kv0.toInt();
+                if (base->ext() && li >= 0) materializeLazy(*base, (size_t)li + 1);   // (grep's, read as far as asked)
                 const ElemView& vw = *base->elemView();
                 const size_t si = li >= 0 ? vw.at((size_t)li) : (size_t)-1;
                 if (li >= 0 && li < (long long)base->arr()->size() && vw.src &&

@@ -167,12 +167,52 @@ Value viewElemGuard(Interpreter& I, const Value& list) {
     Value c = Value::array(); c.setArr(vw->src); c.ofTypeM() = vw->elemType;
     return I.elemAliasGuard(c, false, "");
 }
-// …and the whole list as the positions a `for` loop walks (null: not a view)
+// A lazy Seq that is such a list (grep's answer over an Array, a `.skip` of
+// one) is read by the lazy arms an element a pull: each asks the slot as it
+// reads, and the Seq's copy is made what the block wrote when the element is
+// done, however the block was left (ViewSyncAt). One that drops what it has
+// read (dropsRead) is never given a view: its positions move.
+static bool lazyViewed(const Value& src) {
+    return src.isList && !src.holdsContainers() && src.elemView() && src.ext() &&
+           !std::static_pointer_cast<LazySeqState>(src.ext())->dropsRead;
+}
+// (the view is copied out once: a lazy list's is set when it is made, and the
+// indices of one still growing are shared, so a step asks only the Array's size)
+// (the test inline, the work not: most lists a reader reads are no view)
+struct ViewSyncAt {
+    const ElemView* vw; const Value& l; size_t i;
+    ~ViewSyncAt() { if (vw) sync(); }
+    void sync() const;
+};
+void ViewSyncAt::sync() const {
+    auto* a = l.arr();
+    if (i < a->size()) if (Value* s = viewSlotOf(*vw, i)) (*a)[i] = *s;
+}
+// …and the whole list as the positions a `for` loop walks (null: not a view).
+// A lazy one's grow as the loop asks (`more`): one pull of the Seq, and its
+// position, while the Array keeps its size.
 std::shared_ptr<ArrayView> viewArrayView(const Value& list) {
-    if (!viewElemSlot(list, 0)) return nullptr;
+    const bool lazy = lazyViewed(list) && std::static_pointer_cast<LazySeqState>(list.ext())->walkedLive();
+    if (!lazy && !viewElemSlot(list, 0)) return nullptr;
     auto v = std::make_shared<ArrayView>();
-    v->first = list.elemView()->src;
-    for (size_t i = 0; i < list.arr()->size(); i++) v->second.push_back(list.elemView()->at(i));
+    const ElemView vw = *list.elemView();
+    v->first = vw.src;
+    for (size_t i = 0; i < list.arr()->size(); i++) {
+        const size_t k = vw.at(i);
+        if (k >= vw.srcSize) return nullptr;
+        v->second.push_back(k);
+    }
+    if (lazy)
+        v->more = [l = list, vw](ArrayView& av) {
+            auto st = std::static_pointer_cast<LazySeqState>(l.ext());
+            const size_t n = av.second.size();
+            while (l.arr()->size() <= n)
+                if (st->exhausted || !st->appendNext || !st->appendNext(*l.arr())) { st->exhausted = true; return false; }
+            const size_t k = vw.at(n);
+            if (k >= vw.srcSize || vw.src->size() != vw.srcSize) return false;
+            av.second.push_back(k);
+            return true;
+        };
     return v;
 }
 
@@ -812,6 +852,29 @@ struct ChainStep {
         lz.extM() = st;
         return lz;
     }
+    // grep's answer is its matching elements, a list of the Array's own
+    // (ElemView, Explicit) whose indices grow as the matcher keeps one, so a
+    // reader of it writes through `$_` (`@a.grep(…).map({ $_++ })`), as
+    // Rakudo's grep hands out the containers. Values only, one at a test; a
+    // typed, defaulted or native Array as attachElemView rules.
+    std::shared_ptr<std::vector<uint32_t>> picks;
+    void picked(size_t at) { if (picks) picks->push_back((uint32_t)(viewed ? view.at(at) : at)); }
+    static Value grepOver(const std::shared_ptr<ChainStep>& step) {
+        Value lz = seqOver([step](ValueList& o) { return step->grepStep(o); });
+        const Value& a = step->inv;
+        if (!step->aliasable || step->ar != 1 || step->adv != 'v' || a.arr()->size() > 0xFFFFFFFFull) return lz;
+        ElemView v; v.kind = ElemView::Explicit;
+        if (step->viewed) { v.src = step->view.src; v.srcSize = step->view.srcSize; v.elemType = step->view.elemType; }
+        else if (!a.isList && !a.ext() && !a.elemDefault() && !a.holdsContainers() &&
+                 (a.ofType().empty() || !isNativeTypeName(a.ofType()))) {
+            v.src = a.arrS(); v.srcSize = a.arr()->size(); v.elemType = a.ofType();
+        }
+        if (!v.src) return lz;
+        step->picks = std::make_shared<std::vector<uint32_t>>();
+        v.idx = step->picks;
+        lz.xw().view = std::move(v);
+        return lz;
+    }
     bool mapStep(ValueList& out) {
         ExecContext& t = Interpreter::tctx();
         if (lean) {   // the general loop below, for one element and a plain block
@@ -915,7 +978,7 @@ struct ChainStep {
                 catch (RedoEx&) { t.topicWriteback = nullptr; i = at; continue; }
                 if (!match) continue;
                 if (at < src.size()) { v = src[at]; if (elemItems) itemizeScalar(v); }   // (what the block wrote to `$_` is what is kept)
-                out.push_back(std::move(v));
+                out.push_back(std::move(v)); picked(at);
                 return true;
             }
             return false;
@@ -930,7 +993,7 @@ struct ChainStep {
             Value v = elem(at);
             if (fn.t != VT::Code) {   // `.grep(/re/)`, `.grep(Int)`, a junction, a value
                 if (!matcherAccepts(*I, v, fn)) continue;
-                emit(at, v); return true;
+                emit(at, v); picked(at); return true;
             }
             ValueList ca{v};
             for (size_t k = 1; k < ar && at + k < n; k++) ca.push_back(elem(at + k));
@@ -957,6 +1020,7 @@ struct ChainStep {
                 out.push_back(grp);
             }
             else for (size_t k = 0; k < ar && at + k < size(); k++) emit(at + k, k == 0 ? v : elem(at + k));
+            picked(at);   // (picks is null unless one element a test)
             return true;
         }
         return false;
@@ -1064,7 +1128,11 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg, bool flat) 
         std::weak_ptr<LazySeqState> stw = st;   // weak: st owns the closure
         const size_t ar = std::max<size_t>(1, codeArity(fn));   // a block of arity N takes N elements a call (a short last chunk is its signature's to judge)
         auto inner = std::make_shared<FlatInner>();
-        st->appendNext = [self, src, fn, spos, ended, stw, ar, flat, inner](ValueList& cache) -> bool {
+        // (over a list of an Array's elements, `$_` is the Array's slot: lazyViewed)
+        const bool viewed = ar == 1 && lazyViewed(src);
+        const Value vguard = viewed ? viewElemGuard(*this, src) : Value::any();
+        const ElemView mv = viewed ? *src.elemView() : ElemView{};
+        st->appendNext = [self, src, fn, spos, ended, stw, ar, flat, inner, viewed, vguard, mv](ValueList& cache) -> bool {
             for (;;) {
                 if (flat && inner->pull(*self, false, cache)) return true;
                 if (*ended) return false;
@@ -1074,6 +1142,9 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg, bool flat) 
                 ValueList one;
                 for (size_t k = si; k < si + ar && k < src.arr()->size(); k++) one.push_back((*src.arr())[k]);
                 *spos += one.size();
+                Value* vs = viewed ? viewSlotOf(mv, si) : nullptr;
+                if (vs) { one[0] = *vs; aliasTopic(Interpreter::tctx(), vs, vguard); }
+                ViewSyncAt vsync{vs ? &mv : nullptr, src, si};
                 // `last` ends the map and `next` skips the element, as in the
                 // eager loop: `(^Inf).map({ last if $_ > 2; $_ })` is (0 1 2)
                 // a Slip the block answers joins as its elements, as in the
@@ -1097,6 +1168,7 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg, bool flat) 
                     cache.push_back(std::move(r)); return true;
                 }
                 catch (LastEx& le) {
+                    if (vs) Interpreter::tctx().topicWriteback = nullptr;
                     if (!le.label.empty()) throw;
                     if (auto s = stw.lock()) s->infinite = false;
                     *ended = true;   // nothing more, whatever the source still holds
@@ -1104,6 +1176,7 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg, bool flat) 
                     return false;
                 }
                 catch (NextEx& ne) {
+                    if (vs) Interpreter::tctx().topicWriteback = nullptr;
                     if (!ne.label.empty()) throw;
                     if (ne.hasVal) { pushLoopPayload(cache, ne.val); return true; }
                 }
@@ -1132,7 +1205,20 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg, char sha
         std::weak_ptr<LazySeqState> stw = st; // weak: st owns the closure
         auto ended = std::make_shared<bool>(false);   // a `last` in the block: nothing more, whoever asks again
         auto seen = std::make_shared<size_t>(0);      // how many elements it has tested: the next one's index
-        st->appendNext = [self, src, pred, spos, stw, ended, seen, shape](ValueList& cache) -> bool {
+        // Over a list of an Array's elements (lazyViewed), `$_` is the Array's
+        // slot, and what it keeps is a list of them too, its indices growing
+        // as it keeps one (as ChainStep::grepOver's).
+        const bool viewed = lazyViewed(src);
+        const Value vguard = viewed ? viewElemGuard(*this, src) : Value::any();
+        const ElemView sv = viewed ? *src.elemView() : ElemView{};
+        std::shared_ptr<std::vector<uint32_t>> picks;
+        if (viewed && shape == 'v') {
+            picks = std::make_shared<std::vector<uint32_t>>();
+            ElemView v; v.kind = ElemView::Explicit; v.src = sv.src; v.srcSize = sv.srcSize; v.elemType = sv.elemType; v.idx = picks;
+            out.xw().view = std::move(v);
+            st->dropsRead = false;   // (its positions are the view's)
+        }
+        st->appendNext = [self, src, pred, spos, stw, ended, seen, shape, vguard, sv, picks](ValueList& cache) -> bool {
             if (*ended) return false;
             for (;;) {   // to the next match, however far that is (a million tries were the limit over an endless source)
                 dropViewRead(src, *spos); self->materializeLazy(src, *spos + 1);
@@ -1144,18 +1230,26 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg, char sha
                     if (isEndlessLazy(src)) if (auto s = stw.lock()) s->infinite = true;
                     return false;
                 }
+                const size_t si = *spos;
                 Value v = (*src.arr())[(*spos)++];
                 const size_t at = (*seen)++;
+                Value* vs = sv.src ? viewSlotOf(sv, si) : nullptr;
+                if (vs) v = *vs;   // (what the Array holds now)
                 bool match;
                 if (pred.t == VT::Code) {
-                    self->tctx().topicWriteback = &(*src.arr())[*spos - 1]; // $_ mutations alias the element
-                    try { match = predAnswerTruthy(*self, self->callCallable(pred, {v}), v); }
-                    catch (LastEx&) { self->tctx().topicWriteback = nullptr; *ended = true; return false; } // `last` ends the grep
-                    catch (NextEx&) { self->tctx().topicWriteback = nullptr; continue; }     // `next` skips
-                    catch (RedoEx&) { self->tctx().topicWriteback = nullptr; (*spos)--; continue; } // `redo` retries
-                    v = (*src.arr())[*spos - 1]; // keep the (possibly mutated) value
+                    {
+                        ViewSyncAt vsync{vs ? &sv : nullptr, src, si};
+                        if (vs) aliasTopic(Interpreter::tctx(), vs, vguard);
+                        else self->tctx().topicWriteback = &(*src.arr())[si]; // $_ mutations alias the element
+                        try { match = predAnswerTruthy(*self, self->callCallable(pred, {v}), v); }
+                        catch (LastEx&) { self->tctx().topicWriteback = nullptr; *ended = true; return false; } // `last` ends the grep
+                        catch (NextEx&) { self->tctx().topicWriteback = nullptr; continue; }     // `next` skips
+                        catch (RedoEx&) { self->tctx().topicWriteback = nullptr; (*spos)--; continue; } // `redo` retries
+                    }
+                    v = (*src.arr())[si]; // keep the (possibly mutated) value
                     } else match = self->boolify(self->smartmatchValue("~~", v, pred));   // a Regex, a type, a value
                 if (!match) continue;
+                if (picks) picks->push_back((uint32_t)sv.at(si));
                 if (shape == 'k' || shape == 'K') cache.push_back(Value::integer((long long)at));
                 if (shape == 'p') { Value p = Value::pair(std::to_string(at), v); p.setPairKey(Value::integer((long long)at)); cache.push_back(std::move(p)); }
                 else if (shape != 'k') cache.push_back(v);
@@ -2057,7 +2151,17 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         // Seqs made of it are views, read as they are read themselves.
         const bool live = infinite || lst->walkedLive();
         const bool asItGoes = readsAsItGoes(m.s, args);
-        if (live) { Value view; if (seqViewMethod(inv, nullptr, m.s, args, view)) return view; }
+        if (live) {
+            Value view;
+            if (seqViewMethod(inv, nullptr, m.s, args, view)) {
+                // `.head` of a list of an Array's elements: element i is its source's i
+                if (m == "head" && lazyViewed(inv) && view.ext()) {
+                    view.xw().view = *inv.elemView();
+                    std::static_pointer_cast<LazySeqState>(view.ext())->dropsRead = false;   // (its positions are the view's)
+                }
+                return view;
+            }
+        }
         // `.lazy` of one that ends: the routine's declared view of it
         if (live && !infinite && m == "lazy" && args.empty() && !lst->gatherSeq && !lst->declaredLazy)
             return callBuiltin("lazy", ValueList{inv});
@@ -2183,15 +2287,26 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 if (a.t == VT::Pair && a.s == "end" && (!a.pairVal() || a.pairVal()->truthy()) && infinite)
                     throwTyped("X::Cannot::Lazy", {{"action", "first"}},
                                "Cannot first a lazy list");
+            // (over a list of an Array's elements, `$_` is the Array's slot: lazyViewed)
+            const bool viewed = havePred && pred.t == VT::Code && lazyViewed(inv);
+            const Value vguard = viewed ? viewElemGuard(*this, inv) : Value::any();
+            const ElemView fv = viewed ? *inv.elemView() : ElemView{};
             for (size_t si = 0; ; si++) {   // to the first match, however far that is
                 materializeLazy(inv, si + 1);
                 if (si >= inv.arr()->size()) break;
-                Value v = (*inv.arr())[si];
-                bool match = !havePred ? true
-                           : pred.t == VT::Regex ? regexMatch(v.toStr(), pred.s).truthy()
-                           : pred.t == VT::Code ? predAnswerTruthy(*this, callCallable(pred, {v}), v)
-                                                : boolify(smartmatchValue("~~", v, pred));
+                Value* vs = viewed ? viewSlotOf(fv, si) : nullptr;
+                Value v = vs ? *vs : (*inv.arr())[si];
+                if (vs) aliasTopic(tctx(), vs, vguard);
+                bool match;
+                {
+                    ViewSyncAt vsync{vs ? &fv : nullptr, inv, si};
+                    match = !havePred ? true
+                          : pred.t == VT::Regex ? regexMatch(v.toStr(), pred.s).truthy()
+                          : pred.t == VT::Code ? predAnswerTruthy(*this, callCallable(pred, {v}), v)
+                                               : boolify(smartmatchValue("~~", v, pred));
+                }
                 if (match) {
+                    if (vs) v = (*inv.arr())[si];
                     if (wantK) return Value::integer((long long)si);
                     if (wantP) return Value::pair(std::to_string(si), v);
                     if (wantKv) { Value o = Value::array(); o.isList = true;
@@ -2218,6 +2333,12 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 return true;
             };
             out.extM() = st;
+            // …of a list of an Array's elements: the same, n further along
+            if (lazyViewed(inv) && inv.elemView()->kind == ElemView::Explicit) {
+                ElemView v = *inv.elemView(); v.a += (size_t)n;
+                out.xw().view = std::move(v);
+                st->dropsRead = false;   // (its positions are the view's)
+            }
             return out;
         }
         if (m == "head" && asItGoes) {
@@ -2226,6 +2347,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             Value out = Value::array(); out.isList = true;
             if (args.empty()) return inv.arr()->empty() ? Value::nil() : (*inv.arr())[0]; // scalar .head
             for (size_t i = 0; i < n && i < inv.arr()->size(); i++) out.arr()->push_back((*inv.arr())[i]);
+            if (lazyViewed(inv)) attachElemView(out, inv, orderOf(ElemView::Contig));   // (its elements are the Array's)
             return out;
         }
         // ---- ENDLESS-source views (issue #30 follow-up). Each stays LAZY, so
@@ -3104,7 +3226,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             step->elemItems = !inv.isList && inv.hashKind.empty() && inv.enumName().empty();
             if (isMap) { step->mapSetup(*this, true); return ChainStep::seqOver([step](ValueList& o) { return step->mapStep(o); }); }
             step->grepSetup(*this, true, 'v');
-            return ChainStep::seqOver([step](ValueList& o) { return step->grepStep(o); });
+            return ChainStep::grepOver(step);
         }
         if (inv.t == VT::Range)
             if (Value lz = lazyChainSource(inv, m, args); lz.ext()) return isMap ? lazyMapOver(lz, args[0]) : lazyGrepOver(lz, args[0]);
@@ -5116,7 +5238,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             step->I = this; step->inv = inv; step->fn = mt; step->items = std::move(items);
             step->elemItems = elemItems;
             step->grepSetup(*this, inv.t == VT::Array && inv.arr() && step->items.size() == inv.arr()->size(), adv == "kv" ? 'K' : adv[0]);
-            return ChainStep::seqOver([step](ValueList& o) { return step->grepStep(o); });
+            return ChainStep::grepOver(step);
         }
         // a Setty/Baggy .hash is a PLAIN Hash copy (values: Bool for Set, counts for Bag/Mix)
         if ((m == "hash" || m == "Hash") && inv.t == VT::Hash &&

@@ -1,0 +1,112 @@
+# grep's answer over an Array is a list of the Array's elements, as Rakudo's
+# grep hands out the containers: a reader of it — `.map`, `.grep`, `.first`,
+# a `for` loop, an in-place hyper, `[i] =` — writes through `$_` to the
+# Array, read as it goes or kept, bound, passed, after `.head`, `.skip`,
+# `.list`, `.reverse` or `.sort`. A reader that only reads leaves it alone.
+# GENERALISE-PLAN phase 5, its fifteenth part (2026-12-03).
+=== grep-map
+my @a = 0, 1, 2, 3; @a.grep(* %% 2).map({ $_++ }).sink; say @a;
+=== grep-grep
+my @a = 0, 1, 2, 3; @a.grep(* > 0).grep({ $_ *= 10; True }).sink; say @a;
+=== grep-first
+my @a = 0, 1, 2, 3; @a.grep(* > 0).first({ $_ = 9; True }); say @a;
+=== grep-for
+my @a = 0, 1, 2, 3; for @a.grep(* > 0) { $_++ }; say @a;
+=== grep-for-head
+my @a = 0, 1, 2, 3; for @a.grep(* > 0).head(1) { $_ = 7 }; say @a;
+=== grep-for-skip
+my @a = 0, 1, 2, 3; for @a.grep(* > 0).skip(1) { $_ = 7 }; say @a;
+=== grep-hyper
+my @a = 0, 1, 2, 3; @a.grep(* > 0)»++; say @a;
+=== grep-head-map
+my @a = 0, 1, 2, 3; @a.grep(* > 0).head(2).map({ $_++ }).sink; say @a;
+=== grep-reverse-map
+my @a = 0, 1, 2, 3; @a.grep(* > 0).reverse.map({ $_ *= 10 }).sink; say @a;
+=== grep-list-map
+my @a = 0, 1, 2, 3; @a.grep(* > 0).list.map({ $_++ }).sink; say @a;
+=== grep-sort-map
+my @a = 3, 1, 2; @a.grep(* > 1).sort.map({ $_ *= 10 }).sink; say @a;
+=== reverse-grep-map
+my @a = 0, 1, 2, 3; @a.reverse.grep(* > 1).map({ $_++ }).sink; say @a;
+=== slice-grep-map
+my @a = 0, 1, 2, 3; @a[1..3].grep(* > 1).map({ $_++ }).sink; say @a;
+=== grep-index-assign
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); $g[0] = 9; say @a;
+=== grep-kept-map
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); $g.map({ $_++ }).sink; say @a;
+=== grep-kept-for
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); for $g.list { $_ *= 2 }; say @a;
+=== grep-bound-map
+my @a = 0, 1, 2, 3; my \g = @a.grep(* > 0); g.map({ $_++ }).sink; say @a;
+=== grep-passed-map
+my @a = 0, 1, 2, 3; sub f(\l) { l.map({ $_++ }).sink }; f(@a.grep(* > 0)); say @a;
+=== grep-reads-only
+my @a = 0, 1, 2, 3; say @a.grep(* > 0).map({ $_ * 2 }); say @a;
+=== grep-result
+my @a = 0, 1, 2, 3; say @a.grep(* > 0).map({ $_++ }); say @a;
+=== grep-copied-out
+my @a = 0, 1, 2, 3; my @b = @a.grep(* > 0); @b[0] = 99; say @a, @b;
+=== grep-typed-refuses
+my Int @a = 0, 1, 2; try @a.grep(* > 0).map({ $_ = "x" }).sink; say $! ~~ X::TypeCheck; say @a;
+=== grep-typed-fits
+my Int @a = 0, 1, 2; @a.grep(* > 0).map({ $_ = 7 }).sink; say @a;
+=== grep-elems-then-map
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); say $g.elems; $g.map({ $_++ }).sink; say @a;
+=== grep-holes
+my @a; @a[2] = 5; @a.grep({ True }).map({ $_ = 1 }).sink; say @a;
+=== grep-regex-map
+my @a = <ab cd ae>; @a.grep(/a/).map({ $_ ~= "!" }).sink; say @a;
+=== grep-v-map
+my @a = 0, 1, 2; @a.grep(* > 0, :v).map({ $_++ }).sink; say @a;
+=== grep-first-map
+my @a = 0, 1, 2, 3; @a.grep(* > 0).map({ $_ + 0 }).first({ True }); say @a;
+=== grep-interleaves
+my @a = 0, 1, 2; for @a.grep(* > 0).map({ $_++ }) { print @a, "; " }; say "";
+=== grep-map-next
+my @a = 0, 1, 2, 3; @a.grep(* > 0).map({ $_++; next if $_ == 2; $_ }).sink; say @a;
+=== grep-grep-map
+my @a = 0, 1, 2, 3; @a.grep(* > 0).grep(* > 1).map({ $_++ }).sink; say @a;
+=== grep-skip-map
+my @a = 0, 1, 2, 3; @a.grep(* > 0).skip(1).map({ $_++ }).sink; say @a;
+=== grep-skip-first
+my @a = 0, 1, 2, 3; @a.grep(* > 0).skip(1).first({ $_ = 8; True }); say @a;
+=== grep-first-end
+my @a = 0, 1, 2, 3; @a.grep(* > 0).first({ $_ = 9; True }, :end); say @a;
+=== grep-map-last
+my @a = 0, 1, 2, 3; @a.grep(* > 0).map({ $_++; last if $_ == 3; $_ }).sink; say @a;
+=== grep-map-die
+my @a = 0, 1, 2, 3; try @a.grep(* > 0).map({ $_ = 5; die "x" }).sink; say @a;
+=== grep-kept-reads-current
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); @a[1] = 50; $g.map({ .say }).sink;
+=== grep-kept-hyper
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); $g»++; say @a;
+=== grep-kept-for-decont
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); $_ *= 2 for $g<>; say @a;
+=== grep-kept-for-modifier
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); $_ *= 2 for $g.list; say @a;
+=== grep-bound-for
+my @a = 0, 1, 2, 3; my \g = @a.grep(* > 0); for g { $_ *= 3 }; say @a;
+=== grep-skip-for-modifier
+my @a = 0, 1, 2, 3; $_ = 7 for @a.grep(* > 0).skip(1); say @a;
+=== grep-kept-index-twice
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); $g[2] = 5; $g[0] = 9; say @a, $g;
+=== grep-kept-index-out
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); try { $g[5] = 1 }; say @a;
+=== grep-type-matcher-map
+my @a = 1, 'x', 2; @a.grep(Int).map({ $_ *= 10 }).sink; say @a;
+=== grep-kept-first
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); $g.first({ $_ = 4; True }); say @a;
+=== grep-kept-grep
+my @a = 0, 1, 2, 3; my $g = @a.grep(* > 0); $g.grep({ $_ += 10; True }).sink; say @a;
+=== grep-map-result-is-values
+my @a = 0, 1, 2, 3; my @r = @a.grep(* > 0).map({ $_ + 1 }); @r[0] = 99; say @a;
+=== grep-typed-next-refuses
+my Int @a = 0, 1, 2; try @a.grep(* > 0).map({ $_ = "s"; next }).sink; say @a;
+=== grep-kept-index-step
+my @a = 0, 1, 2; my $g = @a.grep(* > 0); $g[1]++; say @a;
+=== grep-kept-index-opassign
+my @a = 0, 1, 2; my $g = @a.grep(* > 0); $g[0] += 5; say @a;
+=== lazy-array-store
+my @l = lazy 1..5; @l[1] = 9; say @l[^3];
+=== lazy-array-step
+my @l = lazy 1..5; @l[2]++; say @l[^4];

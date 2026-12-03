@@ -570,6 +570,7 @@ Value Interpreter::hyperInPlace(const std::string& op, Expr* operand, bool prefi
     Value v;
     if (!(steps && operand->kind != NK::VarExpr && containerSlots(operand, slots))) {
         v = got ? *got : eval(operand);
+        if (steps && v.ext() && v.elemView()) materializeLazy(v, kDrainAll);   // (grep's, read whole: the hyper steps all of it)
         if (steps && viewElemSlot(v, 0))
             for (size_t i = 0; i < v.arr()->size(); i++)
                 if (Value* s = viewElemSlot(v, i)) slots.push_back(s); else { slots.clear(); break; }

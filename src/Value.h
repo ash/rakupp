@@ -1120,7 +1120,7 @@ struct ElemView {
     PRef<ValueList> src;                        // null: no view
     size_t srcSize = 0;
     Kind kind = Contig;
-    size_t a = 0, b = 0;                        // Contig: start; Reverse: last; Rotate: shift, size
+    size_t a = 0, b = 0;                        // Contig: start; Reverse: last; Rotate: shift, size; Explicit: idx offset
     std::shared_ptr<const std::vector<uint32_t>> idx;   // Explicit
     std::string elemType;                       // the array's element type, checked on a write ("" none)
     size_t at(size_t i) const {
@@ -1128,7 +1128,7 @@ struct ElemView {
             case Contig:  return a + i;
             case Reverse: return a - i;
             case Rotate:  return (i + a) % b;
-            default:      return idx && i < idx->size() ? (*idx)[i] : (size_t)-1;
+            default:      return idx && i + a < idx->size() ? (*idx)[i + a] : (size_t)-1;   // (a: a lazy .skip of a growing one)
         }
     }
 };

@@ -7148,6 +7148,10 @@ Value& rtIndexRef(Value& base, const Value& key, bool isHash, const char* stepOp
     }
     if (base.t != VT::Array || !base.arr()) { base = Value::array(); base.itemized = true; }
     long long i = writeIndexInt(key);
+    // A lazy list (a Seq, a gather, `lazy 1..5`) is read up to element i first,
+    // as rtIndexGet and the interpreter's lvalue read it: growing its unread
+    // buffer put the write ahead of everything its producer appends next
+    if (base.ext() && i >= 0 && g_cbInterp) g_cbInterp->materializeLazy(base, (size_t)i + 1);
     if (i < 0) negIndexThrow(i);
     if (i >= (1LL << 20)) growToIndexCheck(i);   // (an index past the machine's memory)
     if (i >= (long long)base.arr()->size())

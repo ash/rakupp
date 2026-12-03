@@ -25,8 +25,8 @@ as a list, a CStruct, adverbs, a call's arguments, return types, lazy
 keys, a type's name and a qualified `&` name, what `use fatal` throws, a
 proto, a store into a held container, a Pair's value and a scalar of any
 kind as a list, an import that meets the program, a loop that reads its
-source as it goes, an in-place hyper, and a reader that writes through a
-list of an Array's elements, agree or are refused (1 probe
+source as it goes, an in-place hyper, a reader that writes through a list
+of an Array's elements, and grep's answer as such a list, agree or are refused (1 probe
 differs under `--exe` and under `-O`, from 497, listed); the gate runs `--jit` and `--cnp` too,
 and with their shortcuts asking what the interpreter asks, every probe
 agrees under both; the rest of the list is left. Phase 6 not started. One decision is open, and one was taken as recommended without
@@ -2452,6 +2452,74 @@ Still differing, found here:
 - **`last` in `.first`'s block** is "last without loop construct"; Rakudo
   ends the search (`@a.first({ $_++; last })`).
 - **`my \r = @a[1, 2]; r»++`** reads `r` as a call.
+
+### Phase 5, grep's answer is a list of the Array's elements — built 2026-12-03
+
+The fifteenth part, from the fourteenth's first left item: a reader over
+grep's answer (`@a.grep(…).map({ $_++ })`, `.grep`, `.first`, `for
+@a.grep(…).head(1) { … }`, `$g[0] = 9` after `my $g = @a.grep(…)`) wrote
+nothing, where Rakudo's grep hands out the Array's containers. The
+fourteenth part's readers ask a list of an Array's elements for the slot
+behind element i (`viewElemSlot`), but grep's answer is a lazy Seq, read
+as it is asked for, and carried no such list.
+
+- **grep's Seq carries its picks.** The view gains an offset for its
+  explicit indices (`ElemView::at`), and grep over an Array or over such a
+  list attaches one whose indices grow as the matcher keeps an element
+  (`ChainStep::grepOver`, `picked`; `lazyGrepOver` for a grep of a lazy
+  one): values only, one element a test, by attachElemView's rules.
+- **The lazy readers ask it.** A Seq that is such a list and keeps what it
+  has read (`lazyViewed`) is read by the lazy arms an element a pull:
+  `lazyMapOver`, `lazyGrepOver` and a lazy `.first` alias `$_` to the
+  Array's slot and leave the Seq's copy holding what the block wrote,
+  however it was left (`ViewSyncAt`). A lazy `.skip(n)` is the same list n
+  further on, `.head(n)` (SeqViews' view, or the eager one) the same list,
+  `.list` was already the same Seq, and `.sort` and `.reverse`, which read
+  it whole, compose it as before. A `for` loop walks it as it grows
+  (`viewArrayView`'s `more`), an in-place hyper reads it whole first, and
+  `$g[i] = v` reads it as far as i.
+- **A compiled store into a lazy list** (`$g[1] = 9` after `my $g =
+  (1,2,3).map(…)`, a gather, `my @l = lazy 1..5; @l[1] = 9`) grew the
+  unread buffer: a binary printed `((Any) 9 1 2 3)` where the interpreter
+  prints `(1 9 3)`. `rtIndexRef` reads it up to element i first, as
+  `rtIndexGet` and the interpreter do; `$g[1]++` and `$g[0] += 5` through
+  grep's list reach the Array in a binary too.
+
+A new family, `readers-write-grep` (53 probes): 41 differed (the 12 that
+only read agreed); all agree now, and under `--exe` and `-O` its 12 run
+probes agree (41 bundled), where 3 differed: the two stores into a lazy
+Array and a kept grep's `$g[2] = 5; $g[0] = 9`.
+
+Cost: a reader over grep's answer now aliases `$_` to the Array's slot,
+which takes the call off the lean path, as the eager readers over an
+Array already are: 2,000 `@a.grep(* %% 2).map({ $s += $_ }).sink` over
+1,000 elements +5.3% instructions, time even; 4,000 `@a.grep(* >
+5).first(* > 990)` +5.0%, +2% time. A grep read for its count +1.1%
+instructions, time even; a map over a lazy map, which is no view, +0.9%
+(two curried maps +1.4%). A store into an Array is even interpreted, and
++2.9% instructions in a binary (rtIndexRef's lazy test), time even. The
+first cut asked the list for the slot twice an element and left
+`ViewSyncAt`'s destructor out of line for every list (`.first` +11%, two
+lazy maps +2.7%); a reader now copies the view once and tests it inline.
+
+After: the other families and the tiers are as they were (0 new; 1
+differs under `--exe` and under `-O`, listed).
+
+Still differing, found here:
+
+- **A write to what is no container** (`@a.grep(…, :k).map({ $_++ })`, an
+  arity-2 grep's groups, an element of a map's or a gather's Seq: `$g[1] =
+  9`) changes a copy; Rakudo refuses (X::Assignment::RO, "Cannot resolve
+  caller postfix:<++>"). Not refused yet: Rakudo's `.map({ $_ })` hands
+  back the containers, which rakupp's map does not know it holds.
+- **The other views of grep's answer** (`.unique`, `.squish`, `.rotor`,
+  `.batch`: SeqViews) are values: `@a.grep(…).unique.map({ $_ *= 10 })`
+  steps nothing.
+- **A grep whose Array grew before it was read** (`my $g = @a.grep(…);
+  @a.push(9); $g.map({ $_++ })`) is values, as a view whose Array changed
+  size is.
+- **A Hash's views** (`%h.values.grep(…).map(…)`), as the fourteenth part
+  left them.
 
 ## Phase 6 — the backlog
 
