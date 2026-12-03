@@ -529,7 +529,6 @@ flat-levels/sub-form-has-no-level
 flat-levels/type-object-invocant
 one-element-is-not-a-seq/colon-form-no-arguments
 enum-table-compiled/anonymous-enum
-enum-table-compiled/enum-as-a-role-of-a-value
 enum-meta/archetypes
 enum-meta/attributes
 enum-meta/numeric-and-stringy-enumeration

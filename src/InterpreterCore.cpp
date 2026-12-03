@@ -24019,8 +24019,17 @@ Value Interpreter::evalBinary(Binary* b) {
         }
         // (`True but [1, 2]` is ONE value — an Array, giving `.Array` — where
         // the literal list `True but (1, "x")` mixes in each element)
+        // `X but E(b)`, `X does E(1)` — the enum, called, is the ROLE mixed in
+        // (with the member it is given); a bare member is a value like any other
+        bool enumRole = false;
+        if (b->rhs->kind == NK::Call && !rhs.enumName().empty() && !rhs.enumType().empty()) {
+            auto* rc = static_cast<Call*>(b->rhs.get());
+            const std::string_view et = rhs.enumType().str(), cn = rc->name;
+            enumRole = !rc->callee && (cn == et || (cn.size() > et.size() + 2 && cn.substr(cn.size() - et.size()) == et &&
+                                                    cn.substr(cn.size() - et.size() - 2, 2) == "::"));
+        }
         Value res = mixinValue(std::move(base), rhs, opEq(op, "but"),
-                               b->rhs->kind == NK::ListExpr || opEq(op, "does"));
+                               b->rhs->kind == NK::ListExpr || opEq(op, "does"), nullptr, enumRole);
         // `does` mutates the container in place; for a boxed non-object base the
         // mixed value is a fresh object, so write it back to the LHS lvalue.
         if (opEq(op, "does") && !baseIsObject && res.t == VT::Object && res.obj() && res.obj()->hasBoxed) {

@@ -35,7 +35,7 @@ static Value mixinAttrDefault(const ClassAttr& a) {
 }
 
 Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsIsLiteralList,
-                              const std::vector<std::pair<std::string, Value>>* presets) {
+                              const std::vector<std::pair<std::string, Value>>* presets, bool enumAsRole) {
     // Collect the role(s) and attribute Pair(s) from the RHS (a single role type,
     // a list of them, or a `:name(value)` Pair mixing one attribute).
     std::vector<ClassInfo*> roleInfos;
@@ -59,8 +59,11 @@ Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsI
             // The role it composes is anonymous but NOT nameless — Rakudo calls
             // it `<anon|N>`, so `1 but 2` is an `Int+{<anon|1>}`. Without a name
             // the mixin rendered as the bare `Int+{}`.
+            // …unless it is an enum mixed in AS A ROLE, `X but E(b)`: `Str+{E}`
             valueMixins.push_back(v);
-            roleNames.push_back("<anon|" + std::to_string(++anonMixinSeq_) + ">");
+            roleNames.push_back(enumAsRole && !v.enumName().empty() && !v.enumType().empty()
+                                    ? std::string(v.enumType().str())
+                                    : "<anon|" + std::to_string(++anonMixinSeq_) + ">");
         }
     };
     collect(rhs);
@@ -353,7 +356,10 @@ Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsI
         };
         for (ClassInfo* role : roleInfos) if (role) composeChain(role);
     }
-    for (auto& rn : roleNames) nc->doneRoles.insert(rn);
+    // (the enum of `X but E(b)` names the mixin and is not among its roles:
+    // `.does(E)` is False in Rakudo, rakudo#1296, and stays False here)
+    for (auto& rn : roleNames)
+        if (!(enumAsRole && (enumPairs_.count(rn) || coreEnumTable(rn)))) nc->doneRoles.insert(rn);
     // `True but (1, 1)` — two generated roles both supplying `.Int` conflict
     {
         std::set<std::string> seenT;
@@ -370,10 +376,11 @@ Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsI
         Value method = Value::closure([vm](ValueList&) { return vm; });
         method.code()->ciM().isMethod = true;
         nc->methods[vm.typeName()] = method;
-        // …and an ENUM value mixes in its enum as a role: a method per
-        // member, True for the one mixed in (`$x but Maybe(Yes)` answers
-        // `.Yes` True and `.No` False)
-        if (!vm.enumName().empty() && !vm.enumType().empty()) {
+        // …and an enum mixed in AS A ROLE, `$x but Maybe(Yes)`, brings a method
+        // per member, True for the one given: `.Yes` True and `.No` False. A
+        // member mixed in as a value, `$x but Yes`, brings `.Maybe` alone, as
+        // any value brings the method of its type.
+        if (enumAsRole && !vm.enumName().empty() && !vm.enumType().empty()) {
             Value en;
             try {   // the enum TYPE as its name resolves (not a bare type object)
                 NameTerm tn(std::string(vm.enumType().c_str()));

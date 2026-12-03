@@ -5582,7 +5582,8 @@ private:
     // `presets`: the attribute values `but R(value)` / `but R(:a(1))` supplies,
     // set on a mixed-into object BEFORE the role's BUILD and TWEAK run
     Value mixinValue(Value base, const Value& rhs, bool copy, bool rhsIsLiteralList = true,
-                     const std::vector<std::pair<std::string, Value>>* presets = nullptr);
+                     const std::vector<std::pair<std::string, Value>>* presets = nullptr,
+                     bool enumAsRole = false);
     Value evalUnary(Unary* u);
     Value postfixI(Value v); // postfix:<i> — multiply by the imaginary unit
 public:

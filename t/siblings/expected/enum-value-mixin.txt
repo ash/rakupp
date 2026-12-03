@@ -1,0 +1,128 @@
+=== int-but-member
+| E::b
+| 6
+| Int+{<anon|N>}
+| no b
+| no a
+| no c
+[exit 0]
+=== str-but-member
+| E::a
+| s
+| no a
+| no b
+[exit 0]
+=== object-but-member
+| E::c
+| no c
+| no a
+| True
+[exit 0]
+=== qualified-member
+| E::c
+| no c
+| no a
+[exit 0]
+=== rat-and-num-but-member
+| E::b
+| no b
+| E::a
+| no a
+[exit 0]
+=== member-in-variable
+| E::b
+| no b
+[exit 0]
+=== str-valued-member
+| S::s2
+| no s2
+| no s1
+[exit 0]
+=== core-member
+| Order::Less
+| no Less
+| Endian::BigEndian
+| no BigEndian
+[exit 0]
+=== bool-member
+| True
+| True
+| False
+| False
+| no True
+[exit 0]
+=== role-with-value-but
+| E::b
+| False
+| True
+| False
+| Str+{E}
+[exit 0]
+=== role-with-value-does
+| E::c
+| False
+| False
+| True
+| Bar+{E}
+[exit 0]
+=== role-with-value-on-object-but
+| E::a
+| True
+| False
+| False
+| Bar+{E}
+[exit 0]
+=== role-with-number
+| E::b
+| False
+| True
+[exit 0]
+=== role-with-qualified-member
+| E::c
+| True
+| False
+[exit 0]
+=== role-with-pairs-enum
+| day::Tue
+| True
+| False
+| True
+| True
+| day::Tue
+[exit 0]
+=== class-does-enum
+| True
+| False
+| False
+| Maybe::No
+[exit 0]
+=== smartmatch-mixed
+| False
+| False
+| True
+| True
+| True
+[exit 0]
+=== two-enums-mixed-as-values
+| E::b
+| F::q1
+| no b
+[exit 0]
+=== member-and-plain-value
+| E::b
+| five
+| no b
+[exit 0]
+=== other-value-mixins-unchanged
+| five
+| 6
+| 7
+| True
+| Int+{<anon|N>}
+[exit 0]
+=== type-name-shown
+| Int+{<anon|N>}
+| Str+{E}
+| Bar+{E}
+| Bar+{<anon|N>}
+[exit 0]
