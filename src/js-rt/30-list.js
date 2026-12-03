@@ -416,27 +416,38 @@ function newMap(src) { const h = newHash(src); h.ty = T.Map; return h; }
 // scalar containers, so they are pushed as they are (`flat [[1,2],[3,4]]` is two
 // items, `flat ((1,2),(3,4))` four); a List's elements descend unless they are items.
 // What `.flat` makes of one value, read as it is asked for; `:hammer` (6.e)
-// flattens the containers too, an itemized list, hash or Array element
-function* flatWalk(x, slot, hammer) {
-    if (hammer) {
-        if (x instanceof RList) { for (const y of x.arr()) yield* flatWalk(y, false, true); }
-        else if (x instanceof RSeq || x instanceof RRange || x instanceof RSlip) for (const y of iter(x)) yield* flatWalk(y, false, true);
+// flattens the containers too, an itemized list, hash or Array element.
+// `levels` is how many levels may still open, x itself being the first: at 0
+// x stays whole whatever it is, a negative count never runs out.
+function* flatWalk(x, slot, hammer, levels = -1) {
+    const below = levels < 0 ? -1 : levels - 1;
+    if (levels === 0) yield slot ? item(x) : x;
+    else if (hammer) {
+        if (x instanceof RList) { const isArr = x.ty === T.Array; for (const y of x.arr()) yield* flatWalk(y, isArr, true, below); }
+        else if (x instanceof RSeq || x instanceof RRange || x instanceof RSlip) for (const y of iter(x)) yield* flatWalk(y, false, true, below);
         else if (x instanceof RHash) yield* x.pairs();
         else yield x;
     }
     else if (slot) yield item(x);   // an Array slot is a container: its list or hash stays an item
     else if (x !== null && typeof x === 'object' && x.item === true) yield x;
-    else if (x instanceof RList) { const isArr = x.ty === T.Array; for (const y of x.arr()) yield* flatWalk(y, isArr); }
-    else if (x instanceof RSeq || x instanceof RRange || x instanceof RSlip) for (const y of iter(x)) yield* flatWalk(y, false);
+    else if (x instanceof RList) { const isArr = x.ty === T.Array; for (const y of x.arr()) yield* flatWalk(y, isArr, false, below); }
+    else if (x instanceof RSeq || x instanceof RRange || x instanceof RSlip) for (const y of iter(x)) yield* flatWalk(y, false, false, below);
     else if (x instanceof RHash) yield* iter(x);   // a Hash in a list spreads into its pairs
     else yield x;
 }
-function flat(v, hammer) {
+// `levels` counts from the invocant's ELEMENTS (`.flat(1)` opens them and
+// nothing inside), so the walk over the invocant itself gets one more.
+function flat(v, hammer, levels = -1) {
     if (!hammer && v !== null && typeof v === 'object' && v.item === true) return mkSeq([v]);
-    if (v instanceof RList || v instanceof RSeq || v instanceof RRange || v instanceof RSlip) return mkSeq([...flatWalk(v, false, hammer)]);
+    if (v instanceof RList || v instanceof RSeq || v instanceof RRange || v instanceof RSlip) return mkSeq([...flatWalk(v, false, hammer, levels < 0 ? -1 : levels + 1)]);
     const out = [];
-    for (const x of iter(v)) out.push(...flatWalk(x, false, hammer));   // a Hash's pairs, an object's own iterator
+    for (const x of iter(v)) out.push(...flatWalk(x, false, hammer, levels));   // a Hash's pairs, an object's own iterator
     return mkSeq(out);
+}
+// `.flat`'s level count among its arguments: none, `*`, Inf or a negative one is every level (-1)
+function flatLevels(a) {
+    const l = a.length && !(a[0] instanceof RNamed) ? limOf(a[0]) : Infinity;
+    return l === Infinity || l < 0 ? -1 : l;
 }
 function slip(v) { return new RSlip(itemsOf(decont(v)).slice()); }      // |$x slips the container's contents
 function spreadArgs(v) { if (v instanceof RCapture) return v.named.size ? v.pos.concat([new RNamed(new Map(v.named))]) : v.pos.slice(); return itemsOf(decont(v)); }      // f(|@a), f(|c)

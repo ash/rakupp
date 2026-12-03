@@ -1,0 +1,139 @@
+# `.flat`'s level count says how deep it opens: `.flat(1)` opens the invocant's
+# elements and nothing inside them, `.flat(0)` nothing at all. That holds for
+# every invocant (List, Array, Seq, a source still being read), every Iterable
+# element (List, Array, Seq, Range, Hash, Map; an item only under `:hammer`),
+# every spelling of the count (a literal, a variable, `*`, Inf, a Rat, a Str),
+# and with `:hammer` or without. What the count leaves whole is not read.
+# Found by ML::SparseMatrixRecommender, whose long-form rows are
+# `.map({ … .map({ %(…) }) }).flat(1)`: each Hash came back as its pairs.
+=== list-levels
+my $l = ((1, (2, (3, (4,)))), (5, (6,)));
+say $l.flat(0).raku; say $l.flat(1).raku; say $l.flat(2).raku; say $l.flat(3).raku; say $l.flat(4).raku; say $l.flat.raku;
+=== list-colon-form
+say ((1, (2, (3,))), (4,)).flat: 1;
+=== level-in-variable
+my $n = 1; my Int $m = 2; my int $k = 1;
+my $l = ((1, (2, (3,))), (4,));
+say $l.flat($n).raku; say $l.flat($m).raku; say $l.flat($k).raku;
+=== level-whatever
+my $l = ((1, (2, (3,))), (4,));
+say $l.flat(*).raku; say $l.flat(Whatever).raku; say $l.flat(Inf).raku;
+=== level-coerced
+my $l = ((1, (2, (3, (4,)))), (5,));
+say $l.flat(2.7).raku; say $l.flat("2").raku; say $l.flat(1e0).raku; say $l.flat(True).raku; say $l.flat(4/2).raku;
+=== level-negative
+say ((1, (2, (3,))), (4,)).flat(-1).raku;
+=== level-large
+say ((1, (2, (3,))), (4,)).flat(1000).raku;
+=== hash-elements-stay
+my @long = <x y>.map(-> $t { (1, 2).map({ %( id => $_, v => $t ) }) }).flat(1);
+say @long.elems; say @long.map(*.^name).unique; say @long[0]<id v>;
+=== hash-elements-open
+say (({a => 1},), ({b => 2},)).flat(2).raku; say (({a => 1},), ({b => 2},)).flat.raku;
+=== hash-element-top
+say ({a => 1}, {b => 2}).flat(1).raku; say ({a => 1}, {b => 2}).flat(0).raku;
+=== range-elements
+say ((1..2, (3..4,)), 5..6).flat(1).raku; say ((1..2, (3..4,)), 5..6).flat(2).raku; say (1..2, 3..4).flat(0).raku;
+=== seq-elements
+say (1, 2).map({ ($_, ($_ * 10, ($_ * 100,))) }).flat(1).raku;
+say (1, 2).map({ (1..$_).map({ ($_, ($_,)) }) }).flat(1).raku;
+say (1, 2).map({ (1..$_).map({ ($_, ($_,)) }) }).flat(2).raku;
+=== seq-invocant
+say ((1, (2, (3,))), (4,)).Seq.flat(1).raku; say ((1, (2, (3,))), (4,)).Seq.flat(0).raku;
+=== slip-invocant
+say (|(1, (2, (3,))), 4).flat(1).raku; say slip((1, (2,)), 3).flat(1).raku;
+=== itemized-elements
+say ($(1, (2,)), (3, $(4, (5,)), (6, (7,)))).flat(1).raku;
+say ($(1, (2,)), (3, $(4, (5,)), (6, (7,)))).flat(2).raku;
+say ($(1, (2,)), (3, $(4, (5,)), (6, (7,)))).flat(3).raku;
+=== itemized-invocant
+my $l = ((1, (2, (3,))), (4,)); say $l.flat(1).raku; say $($l).flat(1).raku; say $l.item.flat(1).raku;
+=== array-invocant
+my @a = (1, (2, (3,))), (4, (5,));
+say @a.flat(1).raku; say @a.flat(2).raku; say @a.flat(0).raku; say @a.flat.raku;
+say [(1, (2,)), 3].flat(1).raku;
+=== array-elements
+say ([1, [2, [3]]], [4, [5]]).flat(1).raku; say ([1, [2, [3]]], [4, [5]]).flat(2).raku;
+say ([1, (2, (3,))], [4, (5,)]).flat(1).raku; say ([1, (2, (3,))], [4, (5,)]).flat(2).raku;
+=== array-in-list-in-list
+say (([1, 2], (3, [4, (5,)])), 6).flat(1).raku; say (([1, 2], (3, [4, (5,)])), 6).flat(2).raku; say (([1, 2], (3, [4, (5,)])), 6).flat(3).raku;
+=== hammer-levels-arrays
+my $l = ([1, [2, [3, [4]]]], [5, [6]]);
+say $l.flat(0, :hammer).raku; say $l.flat(1, :hammer).raku; say $l.flat(2, :hammer).raku; say $l.flat(3, :hammer).raku; say $l.flat(:hammer).raku;
+=== hammer-levels-array-invocant
+my @a = [1, [2, [3]]], [4, [5]];
+say @a.flat(0, :hammer).raku; say @a.flat(1, :hammer).raku; say @a.flat(2, :hammer).raku; say @a.flat(:hammer).raku;
+=== hammer-levels-lists
+my $l = ((1, (2, (3,))), $(4, (5,)));
+say $l.flat(1, :hammer).raku; say $l.flat(2, :hammer).raku; say $l.flat(:hammer).raku;
+=== hammer-levels-hash
+say ([1, {a => 1}], [2, [{b => 2},]]).flat(1, :hammer).raku;
+say ([1, {a => 1}], [2, [{b => 2},]]).flat(2, :hammer).raku;
+say ([1, {a => 1}], [2, [{b => 2},]]).flat(3, :hammer).raku;
+=== hammer-levels-range
+say ([1..2, [3..4,]],).flat(1, :hammer).raku; say ([1..2, [3..4,]],).flat(2, :hammer).raku; say ([1..2, [3..4,]],).flat(3, :hammer).raku;
+=== hammer-levels-seq
+say (1, 2).map({ [$_, [$_ * 10, [$_ * 100]]] }).flat(1, :hammer).raku;
+say (1, 2).map({ [$_, [$_ * 10, [$_ * 100]]] }).flat(2, :hammer).raku;
+=== hammer-false
+say ([1, [2]], (3, (4,))).flat(1, :!hammer).raku; say ([1, [2]], (3, (4,))).flat(1, :hammer(False)).raku; say ([1, [2]], (3, (4,))).flat(1, hammer => 0).raku;
+=== hammer-whatever-level
+say ([1, [2, [3]]],).flat(*, :hammer).raku; say ([1, [2, [3]]],).flat(Inf, :hammer).raku;
+=== lazy-source
+say (1..*).map({ ($_, ($_ * 10, ($_ * 100,))) }).flat(1)[^6].raku;
+say (1..*).map({ ($_, ($_ * 10, ($_ * 100,))) }).flat(2)[^6].raku;
+say (1..*).map({ ($_, ($_ * 10, ($_ * 100,))) }).flat(0)[^2].raku;
+=== lazy-source-hammer
+say (1..*).map({ [$_, [$_ * 10, [$_ * 100]]] }).flat(1, :hammer)[^4].raku;
+say (1..*).map({ [$_, [$_ * 10, [$_ * 100]]] }).flat(2, :hammer)[^6].raku;
+=== lazy-gather-invocant
+my $g = gather { take (1, (2, (3,))); take (4, (5,)) };
+say $g.flat(1).raku;
+=== lazy-inner-gather
+say (1, 2).map({ gather { take ($_, ($_,)) for 1..* } }).flat(1)[^3].raku;
+say (1, 2).map({ gather { take ($_, ($_,)) for 1..* } }).flat(2)[^4].raku;
+=== lazy-inner-not-opened
+my $ran = 0;
+my $s = (1, 2).map({ (gather { $ran++; take 1; take 2 }, 3) }).flat(1);
+say $s.elems; say $ran;
+=== is-lazy-kept
+say (1..*).map({ ($_, ($_,)) }).flat(1).is-lazy; say (1, (2,)).flat(1).is-lazy;
+=== result-type
+say ((1, (2,)),).flat(1).^name; say [[1, [2]],].flat(1, :hammer).^name; say ((1, (2,)),).flat(0).^name;
+=== elems-and-index
+my $l = ((1, (2, (3,))), (4, (5,)));
+say $l.flat(1).elems; say $l.flat(1)[1].raku; say $l.flat(1)[*-1].raku; say +$l.flat(2);
+=== assign-to-array
+my @a = ((1, (2, (3,))), (4, (5,))).flat(1); say @a.raku; say @a.elems;
+=== in-for
+for ((1, (2, 3)), (4, (5,))).flat(1) { print .raku, ";" }; say "";
+=== chained
+say ((1, (2, (3, (4,)))),).flat(1).flat(1).raku; say ((1, (2, (3, (4,)))),).flat(1).List.flat(1).raku;
+=== hyper-call
+say (((1, (2,)), 3), ((4, (5,)), 6))».flat(1).raku;
+=== empty-and-single
+say ().flat(1).raku; say ((),).flat(1).raku; say (((),),).flat(1).raku; say (5,).flat(1).raku;
+=== set-and-pair-elements
+say ((set(1), (a => (1, 2))), 3).flat(2).raku;
+=== native-array-element
+my int @n = 1, 2; say ((@n, (3, (4,))),).flat(1).raku; say ((@n, (3, (4,))),).flat(2).raku;
+=== hash-invocant
+say {a => (1, (2,))}.flat(1).raku; say {a => (1, (2,))}.flat(0).raku;
+=== type-object-invocant
+say List.flat(1).raku; say Array.flat(1).raku;
+=== too-many-positionals
+say ((1, (2,)),).flat(1, 2).raku;
+=== scalar-invocant
+say 5.flat(1).raku;
+=== range-invocant
+say (1..3).flat(1).raku;
+=== sub-form-has-no-level
+say flat(1, ((2, (3,)),)).raku; say flat(((2, (3,)),), :hammer).raku;
+=== map-elements
+say (Map.new((a => 1)), 2).flat.raku; say (Map.new((a => 1)), 2).flat(0).raku; say ((Map.new((a => 1)),), 2).flat(1).raku; say ((Map.new((a => 1)),), 2).flat(2).raku;
+my %m is Map = a => 1; say (%m, 2).flat.raku; say ($%m, 2).flat.raku;
+=== map-elements-hammer
+say [Map.new((a => 1)), 2].flat.raku; say [Map.new((a => 1)), 2].flat(:hammer).raku; say [[Map.new((a => 1)),], 2].flat(1, :hammer).raku; say [[Map.new((a => 1)),], 2].flat(2, :hammer).raku;
+=== non-iterable-elements
+class C { has $.x }
+say (set(1), bag(2), C.new(x => 1), (a => (1, 2)), 3).flat.raku; say [set(1), [bag(2), 3]].flat(:hammer).raku; say [set(1), [bag(2), 3]].flat(1, :hammer).raku;
