@@ -4600,6 +4600,16 @@ static std::string paramTypeName(const Param& p, const Callable* c) {
 }
 // …and how a signature's TEXT names it, as its `.raku` does: NativeCall's Pointer
 // is `NativeCall::Types::Pointer` (#220's follow-up), a program's own `class Pointer` itself
+// An enum member written as a parameter (`sub f(a)`, Interpreter::memberParam),
+// as a signature shows it — `E::a`, `Bool::True` — or "" for any other parameter
+static std::string memberParamShown(const Param& p, const Callable* c, Value* member = nullptr) {
+    Interpreter* li = Interpreter::liveTarget();
+    Value mv;
+    if (!li || !c || !li->memberParam(p, li->declScopeOf(*c), mv)) return std::string();
+    if (member) *member = mv;
+    return mv.t == VT::Bool ? std::string(mv.b ? "Bool::True" : "Bool::False")
+                            : std::string(mv.enumType().str()) + "::" + std::string(mv.enumName().str());
+}
 static std::string sigTypeShown(const std::string& t) {
     Interpreter* li = Interpreter::liveTarget();
     return li && li->classes_.count(t) ? t : ncQualifiedName(t);
@@ -4703,8 +4713,11 @@ Value makeSignature(const Callable* c) {
         first = false;
         prevPastSemi = p.pastDoubleSemi;
         const std::string pt = sigTypeShown(paramTypeName(p, c));
+        if (std::string ml = memberParamShown(p, c); !ml.empty()) { sig += ml; rsig += ml; }   // `:(E::a)`
+        else {
         sig += renderParam(p, /*inSignature=*/true, &pt);
         rsig += renderParam(p, false, &pt);
+        }
         // `*%opts` slurps NAMED arguments and takes no positional at all, so it
         // does not make the count Inf — only *@ / **@ / +@ do. Every method
         // carries an implicit one, which is how this reached signatures that never
@@ -4806,8 +4819,12 @@ Value makeSignature(const Callable* c) {
         Value pv = Value::makeHash(); pv.hashKind = "Parameter";
         // how the parameter renders on its own — Value::gist reads this, so a
         // `say $sig.params[0]` shows `Int $one` rather than the attribute dump
-        const std::string pt = paramTypeName(p, c), shown = sigTypeShown(pt);
-        (*pv.hash())["str"] = Value::str(renderParam(p, false, &shown));
+        // (an enum MEMBER as a parameter is a literal: typed by its enum, shown as itself)
+        Value member;
+        const std::string memberShown = memberParamShown(p, c, &member);
+        const std::string pt = !memberShown.empty() ? memberShown.substr(0, memberShown.rfind("::")) : paramTypeName(p, c),
+                          shown = sigTypeShown(pt);
+        (*pv.hash())["str"] = Value::str(!memberShown.empty() ? memberShown : renderParam(p, false, &shown));
         // an ANONYMOUS parameter has an empty .name, not its bare sigil
         // (a sigilless `\x` or capture `|c` carries no sigil: its name is it)
         const bool sigilless = p.sigil == '|' || p.sigil == '\\';
@@ -4958,6 +4975,7 @@ Value makeSignature(const Callable* c) {
             // a subset type is a constraint of its own, ahead of any `where`
             if (!p.type.empty() && !p.coerce && g_subsetNominal && !g_subsetNominal(p.type).empty())
                 cj.arr()->push_back(Value::typeObj(p.type));
+            if (!memberShown.empty()) cj.arr()->push_back(member);
             if (p.litVal) {
                 Expr* le = p.litVal.get();
                 std::string ls;

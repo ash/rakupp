@@ -8971,6 +8971,12 @@ bool Interpreter::literalParamAccepts(const Param& p, const Value& v) {
     return literalAccepts(eval(p.litVal.get()), v);
 }
 bool Interpreter::literalAccepts(Value lv, const Value& v) {
+    // an enum MEMBER takes itself — not its value, and not another member that
+    // shares it. Bool's two are matched against, as Rakudo has it: True takes
+    // either Bool and False neither.
+    if (lv.t == VT::Bool) return v.t == VT::Bool && lv.b;
+    if (!lv.enumName().empty() && !lv.enumType().empty() && lv.t != VT::Array)
+        return v.t == lv.t && v.enumType() == lv.enumType() && v.enumName() == lv.enumName();
     // the usual pair, answered before the type's name is built and looked up:
     // a plain Int against an Int literal, a plain Str against a Str one
     if (lv.t == v.t && lv.hashKind.empty() && v.hashKind.empty() && v.enumName().empty()) {

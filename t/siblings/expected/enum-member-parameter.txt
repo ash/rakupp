@@ -1,0 +1,196 @@
+=== multi-member-before-type
+| first
+| other b
+| other c
+[exit 0]
+=== multi-member-after-type
+| late literal
+| plain
+[exit 0]
+=== multi-members-and-any
+| b
+| c
+| any a
+| any 1
+| any 2
+[exit 0]
+=== multi-member-and-int
+| lit
+| int
+| int
+| int
+[exit 0]
+=== multi-qualified-member
+| qualified
+| plain
+| qualified
+[exit 0]
+=== multi-every-member
+| RGB
+[exit 0]
+=== multi-no-match
+| a
+| no match: X::Multi::NoMatch
+[exit 0]
+=== sub-member
+| ok
+| died: X::TypeCheck::Binding::Parameter
+| died: X::TypeCheck::Binding::Parameter
+[exit 0]
+=== pointy-block-member
+| blk b
+| died: X::TypeCheck::Binding::Parameter
+[exit 0]
+=== method-member
+| ma
+| me
+| oc
+| died: X::TypeCheck::Binding::Parameter
+[exit 0]
+=== member-with-other-parameters
+| a1
+| e2
+| xb
+[exit 0]
+=== core-order-member
+| less
+| order
+| order
+[exit 0]
+=== core-order-every-member
+| <
+| =
+| >
+[exit 0]
+=== core-endian-member
+| big
+| other
+[exit 0]
+=== core-qualified-member
+| more
+| else
+| else
+[exit 0]
+=== bool-members
+| t
+| t
+[exit 0]
+=== bool-member-and-type
+| lit
+| lit
+| any
+[exit 0]
+=== sub-bool-member
+| y
+| y
+| died: X::TypeCheck::Binding::Parameter
+[exit 0]
+=== member-is-not-its-value
+| member
+| int
+[exit 1 ?]
+=== members-sharing-a-value
+| t1
+| T
+| T
+[exit 0]
+=== str-valued-member
+| first
+| S
+| str
+[exit 0]
+=== member-of-my-enum
+| one
+| L
+[exit 0]
+=== member-of-package-enum
+| p1
+| else
+[exit 0]
+=== member-declared-in-a-block
+| two
+| B
+[exit 0]
+=== signature-raku
+| :(E::a)
+| :(E::a)
+| :(E $e)
+[exit 0]
+=== signature-gist
+| (E::a)
+| (E::b, Int $n)
+[exit 0]
+=== parameter-introspection
+| E
+| all(E::a)
+| ""
+| $
+| True
+| False
+[exit 0]
+=== parameter-introspection-core
+| Order
+| all(Order::Less)
+| :(Order::Less)
+[exit 0]
+=== arity-and-count
+| 1
+| 1
+| 2
+[exit 0]
+=== signature-accepts-capture
+| True
+| False
+| False
+[exit 0]
+=== where-member-unchanged
+| wa
+| e
+[exit 0]
+=== typed-by-enum-unchanged
+| b
+| died: X::TypeCheck::Binding::Parameter
+| b
+[exit 0]
+=== type-parameter-unchanged
+| thing
+| thing
+| small
+| int
+| any
+[exit 0]
+=== literal-parameters-unchanged
+| one
+| int
+| x
+[exit 0]
+=== class-beside-an-enum
+| class
+| class
+| member
+| else
+[exit 0]
+=== member-from-a-module-like-scope
+| two
+| ME
+[exit 0]
+=== repeated-calls
+| AEAEAAE
+| AAA
+[exit 0]
+=== proto-and-member
+| b
+| E
+| rest
+| rest
+[exit 0]
+=== member-with-named
+| a x=1
+| a x=none
+| E
+[exit 0]
+=== optional-after-member
+| a7
+| a1
+| died: X::TypeCheck::Binding::Parameter
+[exit 0]

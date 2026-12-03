@@ -4632,19 +4632,15 @@ void Interpreter::typeCheckBindImpl(const Param& p, const Value& v, bool blockPa
             // then segfaulted the process (S17-promise/start.t, a test that exists
             // to do exactly that). Down here the ordinary bind never reaches it and
             // the hot path is untouched.
-            // `sub f(True)` — a core enum VALUE: the argument must be of the
-            // enum's type (`f(False)` binds, since False ~~ True; `f(1)` does not)
-            {
-                Value ev;
-                if (!p.typeCapture && coreEnumValue(p.type, ev)) {
-                    std::string et = ev.t == VT::Bool ? std::string("Bool")
-                                   : !ev.enumType().empty() ? ev.enumType().str() : std::string();
-                    if (!et.empty() && !typeOrSubsetMatches(v, et))
-                        throw RakuError{Value::typeObj("X::TypeCheck::Binding::Parameter"),
-                            "Type check failed in binding to parameter '<anon>'; expected " + et +
-                            " but got " + v.typeName() + " (" + typeCheckRepr(v) + ")"};
-                    return;
-                }
+            // `sub f(a)`, `sub g(True)` — an enum MEMBER, which is a literal:
+            // the argument must be that member (memberParam)
+            if (Value mv; memberParam(p, sigEnv, mv)) {
+                if (!whereVerified && !literalAccepts(mv, v))
+                    throwTypedV("X::TypeCheck::Binding::Parameter",
+                        {{"got", v}, {"expected", mv}, {"symbol", Value::str("<anon>")}},
+                        "Constraint type check failed in binding to parameter '<anon>'; expected " +
+                        methodCall(mv, "raku", {}).toStr() + " but got " + methodCall(v, "raku", {}).toStr());
+                return;
             }
             // `Array[Int] $a` — a built-in container parameterized over types
             // that resolve takes exactly what `~~` says it does: an Array of
@@ -6819,6 +6815,13 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             score += 16; // a literal match is the narrowest thing there is
             continue;
         }
+        // …and so is an enum member written as one (`multi f(a)`)
+        if (!p->type.empty() && p->memberLit != 0)
+            if (Value mv; memberParam(*p, cand.code()->closure.get(), mv)) {
+                if (!literalAccepts(mv, pos[i])) return -1;
+                score += 16;
+                continue;
+            }
         // destructuring param `[$a,$b]`: the arg must be a list/array whose element
         // count matches the sub-signature's positional arity (so `foo([1,2])` picks
         // the two-element candidate over the one-element one).
