@@ -5918,6 +5918,22 @@ bool Interpreter::methodTakesJunction(const Value& inv, const std::string& m, si
     return false;
 }
 
+// Whether a method the USER wrote answers `inv.m` where `inv` is no object of
+// a user class (methodCallOwn answers those): a user class's type object, or a
+// built-in type the method was `augment`-ed onto. Asked only on the way out of
+// methodCall, about a List a sequence-named method answered.
+static bool userMethodOnBuiltin(Interpreter& I, const Value& inv, const std::string& m) {
+    if (inv.t == VT::Object) return false;
+    if (inv.t == VT::Type) {
+        auto it = I.classes_.find(inv.s);
+        if (it != I.classes_.end() && it->second && !it->second->isRole) {
+            Value* um = it->second->findMethodForCall(MName(m), false, nullptr);
+            if (um && !(um->t == VT::Code && um->code() && um->code()->ci().isStub)) return true;
+        }
+    }
+    return I.builtinExtMethod(inv, m) != nullptr;
+}
+
 // `.kv`/`.keys`/`.values`/`.pairs`/`.antipairs` answer a Seq on EVERY container in
 // Rakudo — Hash, Array, List, Pair, Match alike. Marking them at the one dispatch
 // point keeps that uniform instead of tagging a dozen construction sites.
@@ -6626,6 +6642,14 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
         for (auto& av : args)
             if (av.t == VT::Pair && av.namedArg && av.s == "k")
                 sortK = !av.pairVal() || av.pairVal()->truthy();
+    // `.head` and `.tail` with no count answer ONE element, as it is, where
+    // `.head(1)` answers a Seq of it: `(1, (5,)).tail` is the List `(5,)`.
+    bool oneElement = false;
+    if (opEq(m, "head") || opEq(m, "tail")) {
+        oneElement = true;
+        for (auto& av : args)
+            if (!(av.t == VT::Pair && av.namedArg)) { oneElement = false; break; }
+    }
     // `Empty` short-circuits the list methods that keep their invocant's type:
     // `Empty.map({…})` is Empty, not `().Seq` (sheet LA-06). Measured against
     // Rakudo 2026.08 — map/grep/sort/list/unique answer Empty, while
@@ -6650,6 +6674,7 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     // (…and `!Pkg::name` on a class's type object, which has no methodCallOwn)
     else if (RAKUPP_UNLIKELY(inv.t == VT::Type && m.size() > 1 && m[0] == '!' && m.find("::") != std::string::npos))
         own = privateCallFirst(*this, inv, m, args, rwArgs);
+    const bool ownAnswered = own.has_value();   // a user object's own method answered
     Value r = own ? std::move(*own) : methodCallInner(inv, m, std::move(args), rwArgs, skipOwn, tryOwn);
     if (RAKUPP_UNLIKELY(!r.hashKind.empty())) {   // (an error tagged to be raised here: kNoMethodTag, kThrowTag)
         if (isNoMethod(r)) {
@@ -6658,18 +6683,31 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
         }
         if (r.t == VT::Pair && r.hashKind == kThrowTag) throwMarked(std::move(r));
     }
-    if (r.t == VT::Array && r.isList && r.s.empty() && !sortK &&
+    // The methods below answer a Seq whatever built the list, so it is marked
+    // here, once. That holds for the BUILT-IN method only: what a user's own
+    // method of the name returns is the user's (`method keys { (1, 2) }` is a
+    // List), and so is an element handed back whole.
+    // (a subclass or a mixin of a List, a Hash or a Pair is that collection to
+    // `.values`: `class L is List { }; L.new(1, 2).values` is a Seq)
+    auto answersList = [&]() {
+        if (!kvFamilyAnswersList(inv, m)) return false;
+        return !(inv.t == VT::Object && opEq(m, "values") &&
+                 (typeOrSubsetMatches(inv, "List") || typeOrSubsetMatches(inv, "Map") ||
+                  typeOrSubsetMatches(inv, "Pair")));
+    };
+    auto userAnswered = [&]() { return ownAnswered || userMethodOnBuiltin(*this, inv, m); };
+    if (r.t == VT::Array && r.isList && r.s.empty() && !sortK && !oneElement &&
         (opEq(m, "kv") || opEq(m, "keys") || opEq(m, "values") || opEq(m, "pairs") ||
          opEq(m, "antipairs") || opEq(m, "invert") ||
          opEq(m, "reverse") || opEq(m, "rotate") || opEq(m, "sort") || opEq(m, "unique") || opEq(m, "squish") ||
          opEq(m, "head") || opEq(m, "tail") || opEq(m, "skip") || opEq(m, "rotor") || opEq(m, "batch") ||
          opEq(m, "toggle") || opEq(m, "collate") || opEq(m, "repeated")) &&
-        !kvFamilyAnswersList(inv, m))
+        !answersList() && !userAnswered())
         r.s = "Seq";
     // …and when the answer is a List, say so even if an inner delegation
     // already marked it: `42.values` reaches List.values, which IS a Seq, but
     // the answer to `42.values` is the one-element List (Nil-Any sheet NA-18).
-    else if (r.t == VT::Array && r.isList && r.s == "Seq" && kvFamilyAnswersList(inv, m))
+    else if (r.t == VT::Array && r.isList && r.s == "Seq" && answersList() && !userAnswered())
         r.s.clear();
     return r;
 }
