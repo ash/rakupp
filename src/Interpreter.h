@@ -100,6 +100,11 @@ bool coreEnumValue(const std::string& n, Value& out);
 // (null for a name that is none), for a NameTerm to keep (see coreVal)
 const Value* coreEnumValueRef(const std::string& n);
 const Value* coreEnumMemberByValue(std::string_view type, long long value, bool& known);   // `Order(1)`
+// A core enum's table, as a declared enum's type object holds it — the tagged
+// list of `key => Int` pairs — and its members, both in declaration order.
+// Null for any other type.
+const Value* coreEnumTable(std::string_view type);
+const std::vector<const Value*>* coreEnumList(std::string_view type);
 bool isCoreEnumMemberName(const std::string& n);   // …is there one by this name (cheaply)
 // What an array composer's rule asks of the way an item is WRITTEN (Interpreter::
 // composeArrayItem): its node kind, a variable's sigil, a hyper method call, and
@@ -2828,7 +2833,13 @@ public:
     // in no Env, so the MAIN command-line reader cannot find them by name the
     // way it does under the interpreter. The generated startup hands them over
     // here instead, and mainArgEnum reads this after the Env and before CORE.
-    void registerEnumMember(const std::string& name, const Value& v) { compiledEnums_[name] = v; }
+    // The declaration behind the `enum` statement, and behind a natively
+    // compiled program's startup, which declares its enums through the second.
+    struct EnumSpec { std::string name, ofType; bool isMy = false, isExport = false; };
+    Value declareEnum(const EnumSpec& spec, const ValueList& items, Value* typeObj = nullptr);
+    void declareCompiledEnum(const std::string& name, const std::vector<std::string>& keys,
+                             const std::vector<Value*>& members, const std::string& pod = std::string(),
+                             const std::string& podTrail = std::string());
     int runCompiledMain(Value (*fn)(ValueList&));
     // --exe: a program with no MAIN of its own still runs one a module
     // exported into it (#112). A usage exit's status; -1 when there is none or it ran.
@@ -3175,6 +3186,12 @@ public:
     std::string enumBaseType(const std::string& enumType);   // Int for `enum <a b>`, Str for `(a => "x")`
     Value enumCoerce(const Value& enumTypeObj, const Value& v);   // `Color(1)`, `$t(1)`: the member, or a Failure
     std::optional<Value> enumTypeObjectMethod(const Value& inv, const std::string& m, ValueList& args);   // Any's methods on it
+    std::optional<Value> coreEnumMethod(const Value& inv, const std::string& m, ValueList& args,
+                                        const std::vector<ExprPtr>* rwArgs);   // Enumeration's, on a CORE enum's type object
+    std::string enumNameOf(const Value& v);   // the enum a type object or a member is of; "" for any other value
+    std::optional<Value> enumMetaMethod(const Value& inv, const std::string& mm, ValueList& args);   // `.^elems`, `.^isa`…
+    const Value* enumTableOf(const Value& member);   // the pair list of a member's enum, declared or core
+    const Value* enumMemberNamed(const std::string& type, const std::string& key);
     bool coerceThroughType(const Value& v, const std::string& target, const std::string& coercion, Value& out);  // COERCE, then new
     void coerceElems(Value& v, const std::string& ct, char sigil); // `my Int() @a`: the ELEMENTS coerce
     Value coerceViaSubset(const Value& v, const std::string& type); // `subset CC of Str()` param
@@ -3756,6 +3773,7 @@ public:
     // read ONLY on the path where `p.type` does not name a real type — the rare
     // one — so an ordinary bind pays nothing for it.
     bool literalParamAccepts(const Param& p, const Value& v);   // `sub f("a")`: v is that literal
+    bool memberParam(const Param& p, Env* from, Value& member);   // `sub f(a)`: a bare enum member as a parameter
     bool literalAccepts(Value lit, const Value& v);   // …given the literal's value (--exe multi guards)
     void typeCheckBind(const Param& p, const Value& v, bool blockParam = false,
                        bool whereVerified = false, Env* sigEnv = nullptr);
@@ -5145,7 +5163,6 @@ public:
     std::mutex dynRxMutex_;
     std::vector<std::string> argv_;
     std::shared_ptr<Program> mainSigProg_; // --exe: owns the Params &MAIN's metadata borrows (registerCompiledMain)
-    std::unordered_map<std::string, Value> compiledEnums_; // --exe: enum members by name (registerEnumMember)
     static thread_local ReactStack reactStack_; // active `react {}` event loops
     RAKUPP_CONSTINIT static thread_local int threadDepth_; // >0 while running inside a Thread.start/Promise worker block (is-initial-thread)
 public:
@@ -5565,7 +5582,8 @@ private:
     // `presets`: the attribute values `but R(value)` / `but R(:a(1))` supplies,
     // set on a mixed-into object BEFORE the role's BUILD and TWEAK run
     Value mixinValue(Value base, const Value& rhs, bool copy, bool rhsIsLiteralList = true,
-                     const std::vector<std::pair<std::string, Value>>* presets = nullptr);
+                     const std::vector<std::pair<std::string, Value>>* presets = nullptr,
+                     bool enumAsRole = false);
     Value evalUnary(Unary* u);
     Value postfixI(Value v); // postfix:<i> — multiply by the imaginary unit
 public:

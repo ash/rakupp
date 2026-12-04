@@ -1,0 +1,212 @@
+=== bool-table
+| ("False", "True").Seq
+| (0, 1).Seq
+| (:False(0), :True(1)).Seq
+| 4
+| (0 => "False", 1 => "True").Seq
+| (0 => "False", 1 => "True").Seq
+| (:False(0), :True(1)).Seq
+| Map
+[exit 0]
+=== order-table
+| ("Less", "More", "Same").Seq
+| (-1, 0, 1).Seq
+| (:Less(-1), :More(1), :Same(0)).Seq
+| 6
+| (-1 => "Less", 0 => "Same", 1 => "More").Seq
+| (-1 => "Less", 0 => "Same", 1 => "More").Seq
+| (:Less(-1), :More(1), :Same(0)).Seq
+| Map
+[exit 0]
+=== endian-table
+| ("BigEndian", "LittleEndian", "NativeEndian").Seq
+| (0, 1, 2).Seq
+| (:BigEndian(2), :LittleEndian(1), :NativeEndian(0)).Seq
+| (:BigEndian(2), :LittleEndian(1), :NativeEndian(0)).Seq
+| (0 => "NativeEndian", 1 => "LittleEndian", 2 => "BigEndian").Seq
+[exit 0]
+=== promise-status-table
+| ("Broken", "Kept", "Planned").Seq
+| (0, 1, 2).Seq
+| (:Broken(2), :Kept(1), :Planned(0)).Seq
+| (0 => "Planned", 1 => "Kept", 2 => "Broken").Seq
+[exit 0]
+=== seek-type-table
+| ("SeekFromBeginning", "SeekFromCurrent", "SeekFromEnd").Seq
+| (:SeekFromBeginning(0), :SeekFromCurrent(1), :SeekFromEnd(2)).Seq
+| (:SeekFromBeginning(0), :SeekFromCurrent(1), :SeekFromEnd(2)).Seq
+[exit 0]
+=== file-change-event-table
+| ("FileChanged", "FileRenamed").Seq
+| (:FileChanged(1), :FileRenamed(2)).Seq
+[exit 0]
+=== protocol-type-table
+| ("PROTO_TCP", "PROTO_UDP").Seq
+| (:PROTO_TCP(6), :PROTO_UDP(17)).Seq
+| (6, 17).Seq
+[exit 0]
+=== protocol-family-table
+| ("PF_INET", "PF_INET6", "PF_LOCAL", "PF_MAX", "PF_UNIX", "PF_UNSPEC").Seq
+| (1, 0)
+| True
+[exit 0]
+=== signal-table
+| True
+| 2
+| True
+| True
+| :SIGINT(2)
+| 1
+[exit 0]
+=== member-enums
+| (:False(0), :True(1)).Seq
+| (:False(0), :True(1)).Seq
+| (:Less(-1), :More(1), :Same(0)).Seq
+| Map
+| (:BigEndian(2), :LittleEndian(1), :NativeEndian(0)).Seq
+| (:Broken(2), :Kept(1), :Planned(0)).Seq
+| (:SeekFromBeginning(0), :SeekFromCurrent(1), :SeekFromEnd(2)).Seq
+| True
+[exit 0]
+=== enums-in-variable
+| ("Less", "More", "Same").Seq
+| (:Less(-1), :More(1), :Same(0)).Seq
+| ("False", "True").Seq
+| (:False(0), :True(1)).Seq
+| (:Less(-1), :More(1), :Same(0)).Seq
+[exit 0]
+=== order-succ-pred
+| Order::Same
+| Order::More
+| Order::More
+| Order::Same
+| Order::Less
+| Order::Less
+| Order
+| Order::More
+[exit 0]
+=== order-increment
+| 0
+| 1
+| 2
+| 1
+| -1
+[exit 0]
+=== bool-succ-pred
+| Bool::True
+| Bool::True
+| Bool::False
+| Bool::False
+| Bool::True
+| Bool::True
+| Bool::False
+| Bool::False
+[exit 0]
+=== endian-succ-pred
+| Endian::LittleEndian
+| Endian::BigEndian
+| Endian::LittleEndian
+| Endian::NativeEndian
+[exit 0]
+=== promise-status-succ-pred
+| PromiseStatus::Kept
+| PromiseStatus::Broken
+| PromiseStatus::Planned
+| PromiseStatus::Planned
+[exit 0]
+=== seek-type-succ-pred
+| SeekType::SeekFromCurrent
+| SeekType::SeekFromEnd
+| SeekType::SeekFromCurrent
+[exit 0]
+=== enum-values-meta
+| (:False(0), :True(1)).Seq
+| (:Less(-1), :More(1), :Same(0)).Seq
+| (:BigEndian(2), :LittleEndian(1), :NativeEndian(0)).Seq
+| Hash
+[exit 0]
+=== enum-value-list-meta
+| (Bool::False, Bool::True)
+| (Order::Less, Order::Same, Order::More)
+| (Endian::NativeEndian, Endian::LittleEndian, Endian::BigEndian)
+| (PromiseStatus::Planned, PromiseStatus::Kept, PromiseStatus::Broken)
+| True
+[exit 0]
+=== enum-from-value-meta
+| Order::Less
+| Order::More
+| Bool::True
+| Bool::False
+| Endian::BigEndian
+| PromiseStatus::Kept
+| Signal::SIGINT
+[exit 0]
+=== type-called-with-value
+| Order::Less
+| Order::Same
+| Order::More
+| Bool::True
+| Bool::False
+| Endian::LittleEndian
+| PromiseStatus::Broken
+| SeekType::SeekFromCurrent
+[exit 0]
+=== pick-and-roll
+| Bool
+| Order
+| 3
+| (Bool::False, Bool::True).Seq
+| (Order::Less, Order::Same, Order::More).Seq
+| ("Order",).Seq
+| 3
+| Endian
+[exit 0]
+=== member-key-value-pair
+| True
+| 1
+| Less
+| -1
+| ("Less", -1)
+| :More(1)
+| :BigEndian(2)
+| ("Kept", 1)
+[exit 0]
+=== table-in-hash-and-loop
+| (:Less(-1), :More(1), :Same(0)).Seq
+| 1
+| Less;More;Same;
+| ("Less", "Same", "More").Seq
+| ("False", "True").Seq
+[exit 0]
+=== user-enum-unchanged
+| ("a", "b", "c").Seq
+| (0, 1, 2).Seq
+| (:a(0), :b(1), :c(2)).Seq
+| E::b
+| E::c
+| E::b
+| (:a(0), :b(1), :c(2)).Seq
+| (E::a, E::b, E::c)
+| E::b
+[exit 0]
+=== user-type-named-like-a-core-enum
+| ("Big", "Little", "Middle").Seq
+| (:Big(1), :Little(0), :Middle(2)).Seq
+| Endian::Middle
+| 3
+[exit 0]
+=== class-named-like-a-core-enum
+| mine
+| mine
+[exit 0]
+=== not-an-enum-type
+| ()
+| ()
+| no enums on Int
+[exit 0]
+=== order-of-a-comparison
+| (:Less(-1), :More(1), :Same(0)).Seq
+| Order::Same
+| Order::Same
+| Order::More
+[exit 0]

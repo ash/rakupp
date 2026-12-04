@@ -10148,21 +10148,13 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return o;
         }
         // TYPE-level queries reach the enum type object — the tagged pair-list the
-        // declaration built. `.enums` was implemented only there, so `Mass.enums`
-        // worked and `g.enums` fell off the ladder. The VT::Array guard matters:
-        // the type object carries enumType too, and forwarding from it recurses.
-        if ((m == "enums" || m == "elems" || m == "pick" || m == "roll") && !inv.enumType().empty()) {
-            if (Value* et = tctx().cur->find(inv.enumType()))
-                if (et->t == VT::Array) return methodCall(*et, m, args, rwArgs);
-            // …and when the declaration is not in scope here at all. A role's
-            // `::EnumBits` capture hands the type object to the role BODY, whose
-            // lexical chain never saw the consumer's `my enum MyBits`, so
-            // `EnumBits.enums` — the line every BitEnum consumer runs — answered
-            // "No such method 'enums'".
-            auto ep = enumPairs_.find(inv.enumType().str());
-            if (ep != enumPairs_.end() && ep->second.t == VT::Array)
-                return methodCall(ep->second, m, args, rwArgs);
-        }
+        // declaration built, found from here or by name (a role's `::EnumBits`
+        // capture hands the type to a BODY whose lexical chain never saw the
+        // consumer's `my enum MyBits`), or a core enum's table for `.enums`.
+        // The VT::Array guard matters: the type object carries enumType too.
+        if ((m == "enums" || m == "elems" || m == "pick" || m == "roll") && !inv.enumType().empty())
+            if (const Value* et = enumTableOf(inv); et && (m == "enums" || isEnumTypeObject(*et)))
+                return methodCall(*et, m, args, rwArgs);
     }
     // `.new` on an enum — its type or a member, Bool included — makes nothing
     if (m == "new" && ((!inv.enumType().empty() && (inv.t == VT::Array || inv.t == VT::Type || defined(inv))) ||
@@ -10746,11 +10738,6 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     // protocol; Getopt::Long converts "--order 0" through it). Works on the
     // pair-list form and on a plain type NAME that resolves to one.
     if (m == "^enum_from_value" || m == "enum_from_value") {
-        // the built-in comparison enum first
-        if (inv.t == VT::Type && inv.s == "Order" && !args.empty()) {
-            long long want = args[0].toInt();
-            return want >= -1 && want <= 1 ? Value::orderVal(want) : Value::typeObj("Mu");
-        }
         const Value* elist = nullptr;
         Value resolved;
         if (inv.t == VT::Array && !inv.enumType().empty() && inv.enumName().empty()) elist = &inv;
@@ -10787,14 +10774,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // an ENUM type object answers an EnumHOW, as Rakudo does — modules
         // pick their enum handling by `$type.HOW ~~ Metamodel::EnumHOW`
         // (Getopt::Long's enum-converter branch)
-        if (inv.t == VT::Array && !inv.enumType().empty() && inv.enumName().empty())
-            return Value::typeObj("Metamodel::EnumHOW");
+        // (its type object, a member of it, a core enum)
+        if (!enumNameOf(inv).empty()) return Value::typeObj("Metamodel::EnumHOW");
         // …including when the enum arrives as a plain TYPE NAME (a Parameter's
-        // `.type` is typeObj("Order")) — resolve the name to see what it is.
-        // Order/Endian/Bool are the built-in enums.
+        // `.type` is typeObj("E")) — resolve the name to see what it is
         if (inv.t == VT::Type) {
-            if (inv.s == "Order" || inv.s == "Endian" || inv.s == "Bool")
-                return Value::typeObj("Metamodel::EnumHOW");
             Value* ev = tctx().cur ? tctx().cur->find(inv.s.copyText()) : nullptr;
             if (!ev && global_) ev = global_->find(inv.s.copyText());
             if (ev && ev->t == VT::Array && !ev->enumType().empty() && ev->enumName().empty())
@@ -11058,6 +11042,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return Value::boolean(false);
         std::string rn = args[0].t == VT::Type ? args[0].s.copyText() : args[0].typeName();
         if (rn == "Any" || rn == "Mu") return Value::boolean(true);
+        if (rn == "Enumeration" && !howInv)   // an enum does, its type and its members (Bool is stored natively)
+            if (const std::string en = enumNameOf(inv); !en.empty()) return Value::boolean(en != "Bool");
         if (rn.find('\x01') != std::string::npos) return Value::boolean(typeOrSubsetMatches(inv, rn));   // a pun, as `~~`
         // a SUBSET answers by its constraint: `1.does(PosReal)` is True
         if (args[0].t == VT::Type && subsets_.count(rn))

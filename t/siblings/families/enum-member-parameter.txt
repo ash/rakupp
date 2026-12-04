@@ -1,0 +1,169 @@
+# A parameter written as a bare enum MEMBER — `multi f(a)`, `sub g(E::b)`,
+# `-> Less { }` — is a literal: it takes that member and nothing else, it is
+# typed by the member's enum (so it is narrower than `E $e` and than `Int $n`
+# wherever it is declared), and the signature shows it as the member. It was
+# read as a type name: `sub one(a)` took b, and `multi f(a)` lost to `f(E $e)`.
+=== multi-member-before-type
+enum E <a b c>;
+multi f(a) { "first" }; multi f(E $e) { "other {$e.key}" }
+say f(a); say f(b); say f(c);
+=== multi-member-after-type
+enum E <a b c>;
+multi n(E $) { "plain" }; multi n(c) { "late literal" }
+say n(c); say n(a);
+=== multi-members-and-any
+enum E <a b c>;
+multi g(b) { "b" }; multi g(c) { "c" }; multi g($x) { "any $x" }
+say g(b); say g(c); say g(a); say g(1); say g(2);
+=== multi-member-and-int
+enum E <a b c>;
+multi o(Int $) { "int" }; multi o(b) { "lit" }
+say o(b); say o(1); say o(7); say o(a);
+=== multi-qualified-member
+enum E <a b c>;
+multi m(E::c) { "qualified" }; multi m(E $) { "plain" }
+say m(c); say m(a); say m(E::c);
+=== multi-every-member
+enum Colour <red green blue>;
+multi name(red) { "R" }; multi name(green) { "G" }; multi name(blue) { "B" }
+say Colour.^enum_value_list.map(&name).join;
+=== multi-no-match
+enum E <a b c>;
+multi only-a(a) { "a" }
+say only-a(a); say (try only-a(b)) // "no match: {$!.^name}";
+=== sub-member
+enum E <a b c>;
+sub one(a) { "ok" }
+say one(a); say (try one(b)) // "died: {$!.^name}"; say (try one(0)) // "died: {$!.^name}";
+=== pointy-block-member
+enum E <a b c>;
+my &blk = -> b { "blk b" };
+say blk(b); say (try blk(a)) // "died: {$!.^name}";
+=== method-member
+enum E <a b c>;
+class C { multi method m(a) { "ma" }; multi method m(E $) { "me" }; method one(c) { "oc" } }
+say C.m(a); say C.m(b); say C.one(c); say (try C.one(a)) // "died: {$!.^name}";
+=== member-with-other-parameters
+enum E <a b c>;
+multi two(a, Int $n) { "a$n" }; multi two(E $e, Int $n) { "e$n" }; multi two($x, b) { "xb" }
+say two(a, 1); say two(c, 2); say two("s", b);
+=== core-order-member
+multi k(Less) { "less" }; multi k(Order $o) { "order" }
+say k(Less); say k(More); say k(Same);
+=== core-order-every-member
+multi w(Less) { "<" }; multi w(Same) { "=" }; multi w(More) { ">" }
+say w(1 <=> 2); say w(2 <=> 2); say w(3 <=> 2);
+=== core-endian-member
+multi e(BigEndian) { "big" }; multi e(Endian $) { "other" }
+say e(BigEndian); say e(LittleEndian);
+=== core-qualified-member
+multi q1(Order::More) { "more" }; multi q1($) { "else" }
+say q1(More); say q1(Less); say q1(1);
+=== bool-members
+multi h(True) { "t" }; multi h(False) { "f" }
+say h(True); say h(False);
+=== bool-member-and-type
+multi bt(True) { "lit" }; multi bt(Bool $) { "bool" }; multi bt($) { "any" }
+say bt(True); say bt(False); say bt(1);
+=== sub-bool-member
+sub yes(True) { "y" }
+say yes(True); say yes(False); say (try yes(1)) // "died: {$!.^name}";
+=== member-is-not-its-value
+enum E <a b c>;
+multi v(b) { "member" }; multi v(Int $) { "int" }
+say v(b); say v(1); say v(1.0); say v("1");
+=== members-sharing-a-value
+enum T (t1 => 1, t2 => 1, t3 => 2);
+multi sv(t1) { "t1" }; multi sv(T $) { "T" }
+say sv(t1); say sv(t2); say sv(t3);
+=== str-valued-member
+enum S (s1 => "one", s2 => "two");
+multi sm(s1) { "first" }; multi sm(S $) { "S" }; multi sm(Str $) { "str" }
+say sm(s1); say sm(s2); say sm("one");
+=== member-of-my-enum
+my enum L <l1 l2>;
+multi lm(l1) { "one" }; multi lm(L $) { "L" }
+say lm(l1); say lm(l2);
+=== member-of-package-enum
+package P { our enum PE <p1 p2>; }
+multi pm(P::PE::p1) { "p1" }; multi pm($) { "else" }
+say pm(P::p1); say pm(P::p2);
+=== member-declared-in-a-block
+{
+    my enum B <b1 b2>;
+    my multi bm(b2) { "two" }; my multi bm(B $) { "B" }
+    say bm(b2); say bm(b1);
+}
+=== signature-raku
+enum E <a b c>;
+sub one(a) { }; multi f(a) { }; multi f(E $e) { }
+say &one.signature.raku; say &f.candidates[0].signature.raku; say &f.candidates[1].signature.raku;
+=== signature-gist
+enum E <a b c>;
+sub one(a) { }; sub two(E::b, Int $n) { }
+say &one.signature.gist; say &two.signature.gist;
+=== parameter-introspection
+enum E <a b c>;
+sub one(a) { }
+my $p = &one.signature.params[0];
+say $p.type.raku; say $p.constraints.raku; say $p.name.raku; say $p.sigil; say $p.positional; say $p.optional;
+=== parameter-introspection-core
+sub ord(Less) { }
+my $p = &ord.signature.params[0];
+say $p.type.raku; say $p.constraints.raku; say &ord.signature.raku;
+=== arity-and-count
+enum E <a b c>;
+sub one(a) { }; sub two(a, b) { }
+say &one.arity; say &one.count; say &two.arity;
+=== signature-accepts-capture
+enum E <a b c>;
+sub one(a) { }
+say \(a) ~~ &one.signature; say \(b) ~~ &one.signature; say \(0) ~~ &one.signature;
+=== where-member-unchanged
+enum E <a b c>;
+multi q(E $ where a) { "wa" }; multi q(E $) { "e" }
+say q(a); say q(b);
+=== typed-by-enum-unchanged
+enum E <a b c>;
+sub t(E $e) { $e.key }; sub i(Int $n) { $n }
+say t(b); say (try t(1)) // "died: {$!.^name}"; say i(b);
+=== type-parameter-unchanged
+class Thing { }; subset Small of Int where * < 10;
+multi ty(Thing) { "thing" }; multi ty(Small) { "small" }; multi ty(Int) { "int" }; multi ty(Any) { "any" }
+say ty(Thing); say ty(Thing.new); say ty(3); say ty(30); say ty("s");
+=== literal-parameters-unchanged
+multi p(1) { "one" }; multi p(Int $) { "int" }; multi p("x") { "x" }
+say p(1); say p(2); say p("x");
+=== class-beside-an-enum
+enum E <a b c>;
+class Cc { }
+multi sh(Cc) { "class" }; multi sh(c) { "member" }; multi sh($) { "else" }
+say sh(Cc); say sh(Cc.new); say sh(c); say sh(a);
+=== member-from-a-module-like-scope
+module M { enum ME is export <me1 me2>; }
+import M;
+multi mm(me2) { "two" }; multi mm(ME $) { "ME" }
+say mm(me2); say mm(me1);
+=== repeated-calls
+enum E <a b c>;
+multi r(a) { "A" }; multi r(E $e) { "E" }
+say (a, b, a, c, a, a, b).map(&r).join; say (r(a) for ^3).join;
+=== proto-and-member
+enum E <a b c>;
+proto pr(|) {*}
+multi pr(b) { "b" }; multi pr(E $) { "E" }; multi pr(|) { "rest" }
+say pr(b); say pr(a); say pr(1); say pr();
+=== member-with-named
+enum E <a b c>;
+multi nm(a, :$x) { "a x={$x // 'none'}" }; multi nm(E $, :$x) { "E" }
+say nm(a, :x(1)); say nm(a); say nm(b, :x(1));
+=== optional-after-member
+enum E <a b c>;
+sub oa(a, $y = 7) { "a$y" }
+say oa(a); say oa(a, 1); say (try oa(b)) // "died: {$!.^name}";
+=== literal-in-a-plain-sub
+sub lit(1) { "x" }; sub word("w") { "y" }
+say lit(1); say (try lit(2)) // "died: {$!.^name}"; say word("w"); say (try word("v")) // "died: {$!.^name}";
+=== unnamed-typed-parameter
+sub typed(Int) { "int" }; sub two(Str, Int $n) { "s$n" }
+say typed(3); say (try typed("s")) // "died: {$!.^name}"; say two("a", 1); say (try two(1, 1)) // "died: {$!.^name}";

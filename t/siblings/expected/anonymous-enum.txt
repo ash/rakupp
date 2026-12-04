@@ -1,0 +1,83 @@
+=== anonymous-double-colon
+| (:x1(0), :x2(1), :x3(2)).Seq
+| 1
+|
+| ::x3
+[exit 0]
+=== anonymous-no-name
+| (:p1(0), :p2(1)).Seq
+| 1
+| ::p1
+[exit 0]
+=== anonymous-in-scalar
+| Map
+| (:u1(0), :u2(1)).Seq
+| 1
+[exit 0]
+=== named-as-a-value
+| (:m1(0), :m2(1)).Seq
+| F::m2
+| F
+| ("m1", "m2").Seq
+[exit 0]
+=== parenthesized
+| 2
+| 1
+| ("g1", "g2", "g3").Seq
+| G::g3
+[exit 0]
+=== in-array
+| (:k1(0), :k2(1)).Seq
+| ::k2
+[exit 0]
+=== pairs-list
+| (:one1(1), :three3(4), :two2(2)).Seq
+| 4
+| 6
+[exit 0]
+=== colon-pair-words
+| (:w1(3), :w2(4), :w3(5)).Seq
+| 5
+[exit 0]
+=== statement-anonymous
+| 1
+| ::st1
+|
+[exit 0]
+=== statement-anonymous-no-colons
+| 1
+| ::na1
+[exit 0]
+=== anon-declarator
+| 1
+| AE::ae1
+[exit 0]
+=== as-an-argument
+| (:arg1(0), :arg2(1)).Seq
+| 1
+[exit 0]
+=== method-on-declaration
+[exit 1 X::Undeclared::Symbols]
+=== in-a-block
+| 2
+| 1
+[exit 0]
+=== my-anonymous
+| 1
+| ::my1
+[exit 0]
+=== members-are-enum-values
+| True
+| ev2
+| :ev2(1)
+| ::ev2
+| ::ev2
+| (:ev1(0), :ev2(1), :ev3(2)).Seq
+| True
+[exit 0]
+=== named-statement-unchanged
+| ("n1", "n2", "n3").Seq
+| 1
+| N::n2
+| (:n1(0), :n2(1), :n3(2)).Seq
+[exit 0]

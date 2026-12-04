@@ -2108,27 +2108,38 @@ function newMap(src) { const h = newHash(src); h.ty = T.Map; return h; }
 // scalar containers, so they are pushed as they are (`flat [[1,2],[3,4]]` is two
 // items, `flat ((1,2),(3,4))` four); a List's elements descend unless they are items.
 // What `.flat` makes of one value, read as it is asked for; `:hammer` (6.e)
-// flattens the containers too, an itemized list, hash or Array element
-function* flatWalk(x, slot, hammer) {
-    if (hammer) {
-        if (x instanceof RList) { for (const y of x.arr()) yield* flatWalk(y, false, true); }
-        else if (x instanceof RSeq || x instanceof RRange || x instanceof RSlip) for (const y of iter(x)) yield* flatWalk(y, false, true);
+// flattens the containers too, an itemized list, hash or Array element.
+// `levels` is how many levels may still open, x itself being the first: at 0
+// x stays whole whatever it is, a negative count never runs out.
+function* flatWalk(x, slot, hammer, levels = -1) {
+    const below = levels < 0 ? -1 : levels - 1;
+    if (levels === 0) yield slot ? item(x) : x;
+    else if (hammer) {
+        if (x instanceof RList) { const isArr = x.ty === T.Array; for (const y of x.arr()) yield* flatWalk(y, isArr, true, below); }
+        else if (x instanceof RSeq || x instanceof RRange || x instanceof RSlip) for (const y of iter(x)) yield* flatWalk(y, false, true, below);
         else if (x instanceof RHash) yield* x.pairs();
         else yield x;
     }
     else if (slot) yield item(x);   // an Array slot is a container: its list or hash stays an item
     else if (x !== null && typeof x === 'object' && x.item === true) yield x;
-    else if (x instanceof RList) { const isArr = x.ty === T.Array; for (const y of x.arr()) yield* flatWalk(y, isArr); }
-    else if (x instanceof RSeq || x instanceof RRange || x instanceof RSlip) for (const y of iter(x)) yield* flatWalk(y, false);
+    else if (x instanceof RList) { const isArr = x.ty === T.Array; for (const y of x.arr()) yield* flatWalk(y, isArr, false, below); }
+    else if (x instanceof RSeq || x instanceof RRange || x instanceof RSlip) for (const y of iter(x)) yield* flatWalk(y, false, false, below);
     else if (x instanceof RHash) yield* iter(x);   // a Hash in a list spreads into its pairs
     else yield x;
 }
-function flat(v, hammer) {
+// `levels` counts from the invocant's ELEMENTS (`.flat(1)` opens them and
+// nothing inside), so the walk over the invocant itself gets one more.
+function flat(v, hammer, levels = -1) {
     if (!hammer && v !== null && typeof v === 'object' && v.item === true) return mkSeq([v]);
-    if (v instanceof RList || v instanceof RSeq || v instanceof RRange || v instanceof RSlip) return mkSeq([...flatWalk(v, false, hammer)]);
+    if (v instanceof RList || v instanceof RSeq || v instanceof RRange || v instanceof RSlip) return mkSeq([...flatWalk(v, false, hammer, levels < 0 ? -1 : levels + 1)]);
     const out = [];
-    for (const x of iter(v)) out.push(...flatWalk(x, false, hammer));   // a Hash's pairs, an object's own iterator
+    for (const x of iter(v)) out.push(...flatWalk(x, false, hammer, levels));   // a Hash's pairs, an object's own iterator
     return mkSeq(out);
+}
+// `.flat`'s level count among its arguments: none, `*`, Inf or a negative one is every level (-1)
+function flatLevels(a) {
+    const l = a.length && !(a[0] instanceof RNamed) ? limOf(a[0]) : Infinity;
+    return l === Infinity || l < 0 ? -1 : l;
 }
 function slip(v) { return new RSlip(itemsOf(decont(v)).slice()); }      // |$x slips the container's contents
 function spreadArgs(v) { if (v instanceof RCapture) return v.named.size ? v.pos.concat([new RNamed(new Map(v.named))]) : v.pos.slice(); return itemsOf(decont(v)); }      // f(|@a), f(|c)
@@ -2253,7 +2264,8 @@ function firstOf(v, f, named) {
     for (const x of items) { i += end ? -1 : 1; if (test(x)) return wantK ? i : wantKv ? mkList([i, x]) : wantP ? pair(i, x) : x; }
     return Nil;
 }
-function joinList(v, sep) { const out = []; for (const x of iter(v)) out.push(str(x)); return out.join(sep === undefined ? '' : str(sep)); }
+)RKJS",
+R"RKJS(function joinList(v, sep) { const out = []; for (const x of iter(v)) out.push(str(x)); return out.join(sep === undefined ? '' : str(sep)); }
 function reverseList(v) { return mkSeq(arr(v).slice().reverse()); }
 function sumList(v) { let s = 0; for (const x of iter(v)) s = (x instanceof RJunction) ? junctionOp(j => add(s, j), x, null) : (s instanceof RJunction) ? junctionOp(j => add(j, x), s, null) : add(s, x); return s; }   // a junction element autothreads
 function orderNum(r) {
@@ -2266,8 +2278,7 @@ function orderNum(r) {
 function sortList(v, f) {
     const items = arr(v).slice();
     if (f === undefined || f === null) return mkSeq(items.sort(cmpNum));
-)RKJS",
-R"RKJS(    const arity = f.arity !== undefined ? f.arity : f.length;
+    const arity = f.arity !== undefined ? f.arity : f.length;
     if (arity >= 2) return mkSeq(items.sort((a, b) => orderNum(f(a, b))));
     const keyed = items.map(x => [f(x), x]);
     keyed.sort((a, b) => cmpNum(a[0], b[0]));
@@ -2478,7 +2489,8 @@ function rollFrom(v, n) {
     for (let i = 0; i < k; i++) out.push(a[Math.floor(rand() * a.length)]);
     return mkSeq(out);
 }
-function classifyList(v, f, as) { const h = new RHash(); for (const x of iter(v)) { const k = hashKey(f(x)); let b = h.m.get(k); if (!b) { b = mkArray([]); h.m.set(k, b); } b.a.push(as ? as(x) : x); } return h; }
+)RKJS",
+R"RKJS(function classifyList(v, f, as) { const h = new RHash(); for (const x of iter(v)) { const k = hashKey(f(x)); let b = h.m.get(k); if (!b) { b = mkArray([]); h.m.set(k, b); } b.a.push(as ? as(x) : x); } return h; }
 function categorizeList(v, f, as) { const h = new RHash(); for (const x of iter(v)) for (const key of itemsOf(f(x))) { const k = hashKey(key); let b = h.m.get(k); if (!b) { b = mkArray([]); h.m.set(k, b); } b.a.push(as ? as(x) : x); } return h; }
 function repeatedList(v, f) { const seen = new Set(), out = []; for (const x of iter(v)) { const k = whichKey(f ? f(x) : x); if (seen.has(k)) out.push(x); else seen.add(k); } return mkSeq(out); }
 function combinations(v, n) {
@@ -2487,8 +2499,7 @@ function combinations(v, n) {
     const out = [];
     for (const k of sizes) {
         if (k > a.length || k < 0) continue;
-)RKJS",
-R"RKJS(        const idx = Array.from({ length: k }, (_, i) => i);
+        const idx = Array.from({ length: k }, (_, i) => i);
         if (k === 0) { out.push(mkList([])); continue; }
         for (;;) {
             out.push(mkList(idx.map(i => a[i])));
@@ -2719,7 +2730,8 @@ function defClass(name, spec) {
         for (const a of r.attrs) if (!ty.attrs.some(x => x.name === a.name)) ty.attrs.push(a);
         for (const k of Object.keys(r.methods)) if (!(k in ty.methods)) ty.methods[k] = r.methods[k];
     }
-    if (spec.methods) for (const k of Object.keys(spec.methods)) ty.methods[k] = spec.methods[k];
+)RKJS",
+R"RKJS(    if (spec.methods) for (const k of Object.keys(spec.methods)) ty.methods[k] = spec.methods[k];
     // accessors for public attributes (a user method of the same name wins)
     for (const a of ty.attrs) {
         if (a.pub && !ty.methods[a.name]) {
@@ -2736,8 +2748,7 @@ function defClass(name, spec) {
     ty.allAttrs = function () {         // derived class first, as the interpreter renders them
         const out = [];
         for (const t of this.mro) if (t.attrs) for (const a of t.attrs) if (!out.some(x => x.name === a.name)) out.push(a);
-)RKJS",
-R"RKJS(        return out;
+        return out;
     };
     if (name) T[name] = ty;
     return ty;
@@ -2931,7 +2942,8 @@ class RSetty {
         if (this.isSet()) return this.ty.name + '.new(' + ents.map(e => raku(e.v)).join(',') + ')';
         return '(' + ents.map(e => raku(e.v) + '=>' + raku(e.n)).join(',') + ').' + this.ty.name;
     }
-    eqv(o) { if (this.ty !== o.ty || this.m.size !== o.m.size) return false; for (const [k, e] of this.m) { const f = o.m.get(k); if (!f || !eqv(e.n, f.n)) return false; } return true; }
+)RKJS",
+R"RKJS(    eqv(o) { if (this.ty !== o.ty || this.m.size !== o.m.size) return false; for (const [k, e] of this.m) { const f = o.m.get(k); if (!f || !eqv(e.n, f.n)) return false; } return true; }
     clone() { const c = new RSetty(this.ty); for (const [k, e] of this.m) c.m.set(k, { v: e.v, n: e.n }); return c; }
 }
 function mkSetty(ty, src) {
@@ -2947,8 +2959,7 @@ function mkSetty(ty, src) {
 }
 function toSetty(v, ty) {
     if (v instanceof RSetty) { if (v.ty === ty) return v; const s = new RSetty(ty); for (const e of v.m.values()) s.add(e.v, e.n); return s; }
-)RKJS",
-R"RKJS(    if (v instanceof RHash) { const s = new RSetty(ty); for (const [k, x] of v.m) { if (ty === T.Set || ty === T.SetHash) { if (truthy(x)) s.add(k); } else s.add(k, x); } return s; }
+    if (v instanceof RHash) { const s = new RSetty(ty); for (const [k, x] of v.m) { if (ty === T.Set || ty === T.SetHash) { if (truthy(x)) s.add(k); } else s.add(k, x); } return s; }
     return mkSetty(ty, [v]);
 }
 function setOp(op, a, b) {
@@ -3126,7 +3137,8 @@ function millerRabin(n) {
         if (a >= n) break;
         let x = modpow(a, d, n); if (x === 1n || x === n - 1n) continue;
         let comp = true;
-        for (let i = 1n; i < r; i++) { x = x * x % n; if (x === n - 1n) { comp = false; break; } }
+)RKJS",
+R"RKJS(        for (let i = 1n; i < r; i++) { x = x * x % n; if (x === n - 1n) { comp = false; break; } }
         if (comp) return false;
     }
     return true;
@@ -3146,8 +3158,7 @@ function expmod(b, e, m) {
         if (r0 !== 1n) throw new RakuError('expmod: ' + big(b) + ' has no inverse modulo ' + mod);
         base = md(s0); ex = -ex;
     }
-)RKJS",
-R"RKJS(    while (ex > 0n) { if (ex & 1n) res = res * base % mod; base = base * base % mod; ex >>= 1n; }
+    while (ex > 0n) { if (ex & 1n) res = res * base % mod; base = base * base % mod; ex >>= 1n; }
     return normBig(res);
 }
 // Rat.base-repeating: (the digits up to the cycle, the cycle), as the
@@ -3321,7 +3332,8 @@ const OPS = {
 // A ONE-argument call of an infix is its reduction form, as the interpreter's
 // Interpreter::infixOneArgForm: a chaining comparison is True, + - * / numify,
 // ~ stringifies, a set operator coerces (to a Bag for (+)), anything else is
-// the argument. opRef is `&infix:<OP>` as a value, which may be called so;
+)RKJS",
+R"RKJS(// the argument. opRef is `&infix:<OP>` as a value, which may be called so;
 // opFn stays the bare two-argument function the reductions call.
 const SET_ONE = { '(|)': 'Set', '∪': 'Set', '(&)': 'Set', '∩': 'Set', '(-)': 'Set', '∖': 'Set', '(^)': 'Set', '⊖': 'Set', '(+)': 'Bag', '⊎': 'Bag' };
 function infixOneArg(op, a) {
@@ -3339,8 +3351,7 @@ function opRef(op) {
     return g;
 }
 function strBitOp(a, b, f) { const x = str(a), y = str(b); const n = Math.max(x.length, y.length); let o = ''; for (let i = 0; i < n; i++) o += String.fromCharCode(f(x.charCodeAt(i) || 0, y.charCodeAt(i) || 0)); return o; }
-)RKJS",
-R"RKJS(const OP_IDENTITY = { '+': 0, '-': 0, '*': 1, '~': '', '&&': true, '||': false, 'and': true, 'or': false, 'min': Infinity, 'max': -Infinity, '+|': 0, '+&': -1, '+^': 0, 'gcd': 0, 'lcm': 1, '?|': false, '?&': true, '?^': false, 'xor': false, '**': 1, '(|)': undefined };
+const OP_IDENTITY = { '+': 0, '-': 0, '*': 1, '~': '', '&&': true, '||': false, 'and': true, 'or': false, 'min': Infinity, 'max': -Infinity, '+|': 0, '+&': -1, '+^': 0, 'gcd': 0, 'lcm': 1, '?|': false, '?&': true, '?^': false, 'xor': false, '**': 1, '(|)': undefined };
 function opFn(op) { let f = OPS[op]; if (!f && op[0] === '!' && OPS[op.slice(1)]) { const g = OPS[op.slice(1)]; f = (a, b) => !truthy(g(a, b)); }   // [!after]: the negated operator
     if (!f && op[0] === 'R' && OPS[op.slice(1)]) { const g = OPS[op.slice(1)]; f = (a, b) => g(b, a); }   // [R//]: the reversed operator
     if (!f) throw new RakuError(`operator ${op} is not in the JS core yet`); f.opName = op; f.rightAssoc = RIGHT_OPS.has(op); return f; }
@@ -3492,12 +3503,12 @@ M(T.Mu, {
     item: (s) => item(s), self: (s) => s, sink: (s) => Nil, return: (s) => s,
     ACCEPTS: (s, v) => smartmatch(v, s), 'ACCEPTS': (s, v) => smartmatch(v, s),
     elems: (s) => elemsOf(s), end: (s) => elemsOf(s) - 1, list: (s) => s instanceof RList && s.ty !== T.Seq ? s : mkList(itemsOf(s).slice()), List: (s) => mkList(itemsOf(s).slice()),
-    Array: (s) => newArray(s), Seq: (s) => mkSeq(itemsOf(s).slice()), Slip: (s) => mkSlip(itemsOf(s).slice()), flat: (s, ...a) => flat(s, truthy(nm(a).get('hammer'))), eager: (s) => eagerOf(s), lazy: (s) => lazyOf(s), cache: (s) => cacheOf(s),
-    'is-lazy': (s) => s instanceof RSeq && s.lazy, iterator: (s) => iter(s)[Symbol.iterator](), hash: (s) => newHash(s), Hash: (s) => newHash(s), Map: (s) => newMap(s),
+    Array: (s) => newArray(s), Seq: (s) => mkSeq(itemsOf(s).slice()), Slip: (s) => mkSlip(itemsOf(s).slice()), flat: (s, ...a) => flat(s, truthy(nm(a).get('hammer')), flatLevels(a)), eager: (s) => eagerOf(s), lazy: (s) => lazyOf(s), cache: (s) => cacheOf(s),
+)RKJS",
+R"RKJS(    'is-lazy': (s) => s instanceof RSeq && s.lazy, iterator: (s) => iter(s)[Symbol.iterator](), hash: (s) => newHash(s), Hash: (s) => newHash(s), Map: (s) => newMap(s),
     map: (s, f) => mapList(s, f), flatmap: (s, f) => flatmapList(s, f), grep: (s, f) => grepList(s, f), first: (s, ...a) => firstOf(s, posArgs(a)[0], nm(a)), join: (s, sep) => joinList(s, sep), sort: (s, f) => sortList(s, f), reverse: (s) => reverseList(s),
     sum: (s) => sumList(s), min: (s, ...a) => nm(a).size ? minMaxAdv(s, posArgs(a)[0], false, nm(a)) : minOf(s, posArgs(a)[0]), max: (s, ...a) => nm(a).size ? minMaxAdv(s, posArgs(a)[0], true, nm(a)) : maxOf(s, posArgs(a)[0]), minmax: (s, ...a) => { const f = posArgs(a)[0] ?? nm(a).get('by'); return f ? range(minOf(s, f), maxOf(s, f)) : minmax(s); }, unique: (s, ...a) => uniqueList(s, nm(a).get('as') || nm(a).get('with')), squish: (s) => squishList(s),
-)RKJS",
-R"RKJS(    head: (s, n) => headOf(s, n), tail: (s, n) => tailOf(s, n), keys: (s) => keysOf(s), values: (s) => valuesOf(s), kv: (s) => kvOf(s), pairs: (s) => pairsOf(s), antipairs: (s) => antipairsOf(s), invert: (s) => invertOf(s),
+    head: (s, n) => headOf(s, n), tail: (s, n) => tailOf(s, n), keys: (s) => keysOf(s), values: (s) => valuesOf(s), kv: (s) => kvOf(s), pairs: (s) => pairsOf(s), antipairs: (s) => antipairsOf(s), invert: (s) => invertOf(s),
     pick: (s, n) => pickFrom(s, n), roll: (s, n) => rollFrom(s, n), reduce: (s, f) => reduceList(f, s), produce: (s, f) => produceList(f, s), classify: (s, ...a) => classifyList(s, posArgs(a)[0], nm(a).get('as')), categorize: (s, ...a) => categorizeList(s, posArgs(a)[0], nm(a).get('as')), repeated: (s, ...a) => repeatedList(s, nm(a).get('as') || nm(a).get('with')),
     combinations: (s, n) => combinations(s, n), permutations: (s) => permutations(s), rotate: (s, n) => rotateList(s, n), rotor: (s, ...sp) => rotorList(s, ...sp), batch: (s, n) => batchList(s, n),
     any: (s) => junction('any', s), all: (s) => junction('all', s), none: (s) => junction('none', s), one: (s) => junction('one', s),
@@ -3566,12 +3577,12 @@ M(T.Num, { Int: (s) => toInt(s), Str: (s) => str(s), Rat: (s) => floatToRat(toFl
 // Only a Rat has .nude, .numerator and .denominator (Rakudo) — they answered
 // every value, `Any.nude` (0 1) — and a Rat type object has no parts to look up.
 function ratParts(s) { if (s instanceof RType) throw new RakuError('Cannot look up attributes in a ' + s.name + ' type object', 'X::AdHoc'); return s; }
-M(T.Rat, { Int: (s) => s.d === 0n ? failure(new RakuError('Attempt to divide by zero when coercing Rational to Int', 'X::Numeric::DivideByZero')) : toInt(s), Str: (s) => str(s), Num: (s) => mkNum(ratToFloat(s)), 'Rat': (s) => s, 'FatRat': (s) => s, 'Bool': (s) => truthy(s), 'nude': (s) => mkList([normBig(ratParts(s).n), normBig(s.d)]), 'numerator': (s) => normBig(ratParts(s).n), 'denominator': (s) => normBig(ratParts(s).d), 'isNaN': (s) => false, 'floor': (s) => floor(s), 'round': (s, n) => round(s, n) });
+)RKJS",
+R"RKJS(M(T.Rat, { Int: (s) => s.d === 0n ? failure(new RakuError('Attempt to divide by zero when coercing Rational to Int', 'X::Numeric::DivideByZero')) : toInt(s), Str: (s) => str(s), Num: (s) => mkNum(ratToFloat(s)), 'Rat': (s) => s, 'FatRat': (s) => s, 'Bool': (s) => truthy(s), 'nude': (s) => mkList([normBig(ratParts(s).n), normBig(s.d)]), 'numerator': (s) => normBig(ratParts(s).n), 'denominator': (s) => normBig(ratParts(s).d), 'isNaN': (s) => false, 'floor': (s) => floor(s), 'round': (s, n) => round(s, n) });
 M(T.List, {
     elems: (s) => s.a.length, end: (s) => s.a.length - 1, Str: (s) => str(s), gist: (s) => s.gist(), raku: (s) => s.raku(), Bool: (s) => s.a.length > 0, Int: (s) => s.a.length, Numeric: (s) => s.a.length, list: (s) => s, List: (s) => s.ty === T.List ? s : mkList(s.a.slice()),
     Array: (s) => s.ty === T.Array ? s : mkArray(s.a.slice()), 'is-lazy': (s) => false, 'push': (s, ...i) => pushTo(s, ...i), 'append': (s, ...i) => appendTo(s, ...i), 'pop': (s) => popFrom(s), 'shift': (s) => shiftFrom(s), 'unshift': (s, ...i) => unshiftTo(s, ...i), 'prepend': (s, ...i) => prependTo(s, ...i), 'splice': (s, ...a) => spliceArr(s, ...a),
-)RKJS",
-R"RKJS(    'AT-POS': (s, i) => aget(s, i), 'ASSIGN-POS': (s, i, v) => aset(s, i, v), 'EXISTS-POS': (s, i) => aexists(s, i), 'DELETE-POS': (s, i) => adelete(s, i), 'Slip': (s) => mkSlip(s.a.slice()), 'Seq': (s) => mkSeq(s.a.slice()), 'flat': (s, ...a) => flat(s, truthy(nm(a).get('hammer'))), 'eager': (s) => s, 'sort': (s, f) => sortList(s, f), 'join': (s, sep) => joinList(s, sep),
+    'AT-POS': (s, i) => aget(s, i), 'ASSIGN-POS': (s, i, v) => aset(s, i, v), 'EXISTS-POS': (s, i) => aexists(s, i), 'DELETE-POS': (s, i) => adelete(s, i), 'Slip': (s) => mkSlip(s.a.slice()), 'Seq': (s) => mkSeq(s.a.slice()), 'flat': (s, ...a) => flat(s, truthy(nm(a).get('hammer')), flatLevels(a)), 'eager': (s) => s, 'sort': (s, f) => sortList(s, f), 'join': (s, sep) => joinList(s, sep),
     'Hash': (s) => newHash(s), 'hash': (s) => newHash(s), 'Bag': (s) => toSetty(s, T.Bag), 'Set': (s) => toSetty(s, T.Set), 'Mix': (s) => toSetty(s, T.Mix), 'BagHash': (s) => toSetty(s, T.BagHash), 'SetHash': (s) => toSetty(s, T.SetHash), 'MixHash': (s) => toSetty(s, T.MixHash),
     'clone': (s) => new RList(s.a.slice(), s.ty), 'iterator': (s) => s.a[Symbol.iterator](), 'of': (s) => s.of || T.Mu, 'default': (s) => s.dflt === undefined ? Any : s.dflt, 'is-lazy': (s) => !!s.src, 'Capture': (s) => new RCapture(s.a.slice()), 'shape': (s) => mkList([s.a.length]), 'keys': (s) => keysOf(s), 'sum': (s) => sumList(s), 'map': (s, f) => mapList(s, f),
 });

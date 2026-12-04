@@ -18,6 +18,7 @@
 #include <utility>   // std::exchange
 
 namespace rakupp {
+bool isCoreEnumMemberName(const std::string& n);   // Interpreter.cpp: a core enum member, by name (`multi f(Less)`)
 bool reverseWordOp(const std::string& op); // InterpreterCalls.cpp: `Rcmp`, `RR-` — a reverse metaop?
 
 std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); // InterpreterCalls.cpp
@@ -628,6 +629,7 @@ struct Codegen {
         if (n[0] == '$' || ascii::isalpha((unsigned char)n[0]) || n[0] == '_') via();
     }
     std::set<std::string> enumKeys;      // enum value names (bound as globals)
+    std::set<std::string> enumTypes;     // the program's enum type names: `E(1)` is the enum's CALL-ME
     std::set<std::string> classNames;    // user class/role names (resolve as type objects)
     std::set<std::string> labelNames;    // statement labels (Program::labelNames): a bare `L` is the Label
     std::map<std::string, ClassDecl*> classDecls_; // name → declaration, for ancestry questions
@@ -3357,6 +3359,11 @@ struct Codegen {
                            ", _r, _m, " + cesc(vn) + ", _o)) throw RakuError{Value::typeObj(\"X::AdHoc\"), " +
                            cesc("Undefined routine '" + c->name + "'") + "}; return _o; }())");
                 }
+                // `E(1)` on the program's own enum: the member with that value, by
+                // the interpreter's own routine for a call on an enum's type object
+                if (!c->callee && enumTypes.count(c->name) && !userSubs.count(c->name) && !multiNames.count(c->name) &&
+                    !codeVars.count(c->name) && !envSubs.count(c->name) && !callEnvNames_.count(c->name))
+                    return "RT.enumCall(RT.rtNameTerm(" + cesc(c->name) + "), " + argsVL(c->args) + ")";
                 // `Int($x)`, `Str($x)`, `MyClass($x)` — a TYPE called as a routine is
                 // the coercion protocol (the argument's own method, COERCE, CALL-ME,
                 // .new), which the interpreter's call evaluation carries and the
@@ -7823,10 +7830,10 @@ struct Codegen {
     // keeps the boxed path, whose bindParams refuses it as the plain build does
     // (the direct body checked neither). A plain `@x` / `%h` qualifies too: the
     // direct body binds and checks it as bindParams does (rtSigilArg); through
-    // a ValueList it cost ~12 ns a call more than `$x`.
+    // a ValueList it cost ~12 ns a call more than `$x`. A literal, or an unnamed typed one (`sub f(a)` may name an enum member), is bindParams's too.
     static bool simpleSig(const std::vector<Param>& ps) {
         for (const Param& p : ps)
-            if (p.named || p.slurpy || p.invocant || p.defaultVal || p.subSig || p.isRw ||
+            if (p.named || p.slurpy || p.invocant || p.defaultVal || p.subSig || p.isRw || p.litVal || (p.name.size() < 2 && !p.type.empty()) ||
                 (p.sigil != '$' && p.sigil != '@' && p.sigil != '%') || p.whereExpr || p.defConstraint)
                 return false;
         return true;
@@ -9499,6 +9506,7 @@ struct Codegen {
             // (a literal one is checked by a multi's dispatcher alone; elsewhere neither
             // the binder nor the signature (`-> 'greet', $name`, Cro's routes) knew it)
             if (p.litVal && !litBound_) unsupported("a literal parameter outside a multi candidate");
+            if (enumKeys.count(p.type.substr(p.type.rfind(':') + 1)) || isCoreEnumMemberName(p.type)) unsupported("an enum member as a parameter");   // (a literal the interpreter binds: memberParam)
         }
         // (only a top-level sub's direct call copies an `is rw` slot back: subDef)
         const bool rwBack = std::exchange(rwDirect_, false);
@@ -10154,7 +10162,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
     std::map<std::string, std::vector<SubDecl*>> multiCands;
     struct EnumConst { std::string key; long long ord; std::string type; }; // type: "" for an anonymous enum
     std::vector<EnumConst> enumConsts;
-    std::vector<const EnumDecl*> enumPods;   // enums with a `#|` / `#=`: their .WHY
+    std::string enumReg;   // the startup's enum declarations, in program order
     // Walk a statement's `my` declarations, handing each (name, declared type)
     // to `fn`. Used for BOTH the top level and class bodies (see the ClassDecl
     // branch below), so the two cannot drift.
@@ -10261,18 +10269,21 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
         } else if (s->kind == NK::EnumDecl) {
             auto* ed = static_cast<EnumDecl*>(s);
             g.topDecls_.insert(ed);
-            if (!ed->pod.empty() && !ed->name.empty()) enumPods.push_back(ed);
             Expr* v = ed->values.get();
             std::vector<ExprPtr>* items = v && v->kind == NK::ArrayLit ? &static_cast<ArrayLit*>(v)->items
                                         : v && v->kind == NK::ListExpr ? &static_cast<ListExpr*>(v)->items : nullptr;
             if (!items) throw CodegenError{"a non-literal enum"};
             long long idx = 0;
+            std::string keys, slots;   // the startup declares it to the runtime: its type object answers from the table
+            if (!ed->name.empty()) g.enumTypes.insert(ed->name);
             for (auto& it : *items) {
                 if (it->kind != NK::StrLit) throw CodegenError{"a non-literal enum value"};
                 std::string key = static_cast<StrLit*>(it.get())->v;
                 enumConsts.push_back({key, idx++, ed->name});
                 g.enumKeys.insert(key);
+                keys += cesc(key) + ", "; slots += "&" + mangleVar(key) + ", ";
             }
+            enumReg += "    RT.declareCompiledEnum(" + cesc(ed->name) + ", {" + keys + "}, {" + slots + "}, " + cesc(ed->pod) + ", " + cesc(ed->podTrail) + ");\n";
         }
     }
 
@@ -10425,22 +10436,10 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
     g.out << "static void __rakupp_register() {\n";
     for (size_t i = 0; i < bfNames.size(); i++)
         g.out << "    __bfp" << i << " = RT.builtinPtr(" << cesc(*bfNames[i]) << ");\n";
-    // an enum's declarator pod: `Color.WHY` reads it where the interpreter's
-    // EnumDecl puts it (the members are C++ statics, the type has no Env)
-    for (const EnumDecl* ed : enumPods)
-        g.out << "    RT.pkgPod_[" << cesc(ed->name) << "] = " << cesc(ed->pod) << "; RT.pkgPodTrail_["
-              << cesc(ed->name) << "] = " << cesc(ed->podTrail) << ";\n";
+    g.out << enumReg;   // each enum, as the interpreter's `enum` statement declares it (declareCompiledEnum)
     // early, so $*USAGE inside the program body already answers with the real text
     if (hasMainProg && !mainSig.empty())
         g.out << "    RT.registerCompiledMain(__rakupp_main_sig, sizeof __rakupp_main_sig, &__rakupp_main_entry);\n";
-    // The program's own enum MEMBERS, for the same reason and by the same route:
-    // the MAIN command-line reader turns an argument that names an enum value
-    // into that value, and a compiled program's members are C++ statics that no
-    // Env holds. Without this a compiled binary read `prog Red` as the string
-    // where the interpreter read it as `Color::Red`.
-    if (hasMainProg)
-        for (auto& e : enumConsts)
-            g.out << "    RT.registerEnumMember(" << cesc(e.key) << ", " << mangleVar(e.key) << ");\n";
     // a user &USAGE takes over the failed-dispatch text (mainProtocol looks it
     // up in the runtime env, where top-level compiled subs otherwise never go)
     if (hasMainProg)

@@ -2497,15 +2497,14 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     // saturating at either end (`C.pred` is B even when B and C share a value)
     if ((m == "succ" || m == "pred") && args.empty() && inv.t != VT::Bool &&
         !inv.enumType().empty() && !inv.enumName().empty()) {
-        auto ep = enumPairs_.find(inv.enumType().str());
-        if (ep != enumPairs_.end() && ep->second.arr() && !ep->second.arr()->empty()) {
-            const ValueList& ps = *ep->second.arr();
+        if (const Value* tbl = enumTableOf(inv); tbl && tbl->arr() && !tbl->arr()->empty()) {
+            const ValueList& ps = *tbl->arr();
             long long idx = -1;
             for (size_t k = 0; k < ps.size(); k++) if (ps[k].s == inv.enumName().str()) { idx = (long long)k; break; }
             if (idx >= 0) {
                 long long j = m == "succ" ? std::min<long long>(idx + 1, (long long)ps.size() - 1)
                                           : std::max<long long>(idx - 1, 0);
-                if (Value* mv = tctx().cur->find(inv.enumType().str() + "::" + ps[(size_t)j].s)) return *mv;
+                if (const Value* mv = enumMemberNamed(std::string(inv.enumType().str()), std::string(ps[(size_t)j].s.str()))) return *mv;
             }
         }
     }

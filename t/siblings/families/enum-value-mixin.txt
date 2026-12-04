@@ -1,0 +1,86 @@
+# `$x but b` — an enum MEMBER mixed in as a value — gives the one method a
+# mixed-in value gives, named after its type: `.E` is b. The method per member
+# (`.a`, `.b`, `.c`, True for the one mixed in) belongs to the enum mixed in AS
+# A ROLE: `$x but E(b)`, `$x does E(b)`, `class C does E`. `5 but b` answered
+# `.b` True where Rakudo has no such method.
+=== int-but-member
+enum E <a b c>;
+my $x = 5 but b;
+say $x.E.raku; say $x + 1; say $x.^name.subst(/\d+/, "N"); say (try $x.b) // "no b"; say (try $x.a) // "no a"; say (try $x.c) // "no c";
+=== str-but-member
+enum E <a b c>;
+my $y = "s" but a;
+say $y.E.raku; say $y; say (try $y.a) // "no a"; say (try $y.b) // "no b";
+=== object-but-member
+enum E <a b c>; class Bar { }
+my $o = Bar.new but c;
+say $o.E.raku; say (try $o.c) // "no c"; say (try $o.a) // "no a"; say $o ~~ Bar;
+=== qualified-member
+enum E <a b c>;
+my $w = 0 but E::c;
+say $w.E.raku; say (try $w.c) // "no c"; say (try $w.a) // "no a";
+=== rat-and-num-but-member
+enum E <a b c>;
+my $r = 1.5 but b; my $n = 1e0 but a;
+say $r.E.raku; say (try $r.b) // "no b"; say $n.E.raku; say (try $n.a) // "no a";
+=== member-in-variable
+enum E <a b c>;
+my $m = b; my $x = 5 but $m;
+say $x.E.raku; say (try $x.b) // "no b";
+=== str-valued-member
+enum S (s1 => "one", s2 => "two");
+my $x = 5 but s2;
+say $x.S.raku; say (try $x.s2) // "no s2"; say (try $x.s1) // "no s1";
+=== core-member
+my $x = 5 but Less; my $y = "s" but BigEndian;
+say $x.Order.raku; say (try $x.Less) // "no Less"; say $y.Endian.raku; say (try $y.BigEndian) // "no BigEndian";
+=== bool-member
+my $z = 5 but True; my $f = 5 but False;
+say $z.Bool; say ?$z; say $f.Bool; say ?$f; say (try $z.True) // "no True";
+=== role-with-value-but
+enum E <a b c>;
+my $x = "T" but E(b);
+say $x.E.raku; say $x.a; say $x.b; say $x.c; say $x.^name;
+=== role-with-value-does
+enum E <a b c>; class Bar { }
+my $y = Bar.new does E(c);
+say $y.E.raku; say $y.a; say $y.b; say $y.c; say $y.^name;
+=== role-with-value-on-object-but
+enum E <a b c>; class Bar { }
+my $z = Bar.new but E(a);
+say $z.E.raku; say $z.a; say $z.b; say $z.c; say $z.^name;
+=== role-with-number
+enum E <a b c>;
+my $x = "T" but E(1);
+say $x.E.raku; say $x.a; say $x.b;
+=== role-with-qualified-member
+enum E <a b c>;
+my $x = "T" but E(E::c);
+say $x.E.raku; say $x.c; say $x.a;
+=== role-with-pairs-enum
+enum day (:Sun(1), 'Mon', 'Tue', 'Wed');
+my $x = 'Today' but day(Tue); my $t = 'Today' but day(3);
+say $x.day.raku; say $x.Tue; say $x.Wed; say $t.Tue; say $x eq $t; say day($x).raku;
+=== class-does-enum
+enum Maybe <No Yes Dunno>;
+class Foo does Maybe { }
+my $x = Foo.new(Maybe => No);
+say $x.No; say $x.Yes; say $x.Dunno; say $x.Maybe.raku;
+=== smartmatch-mixed
+enum E <a b c>;
+my $x = "T" but E(b); my $y = 5 but b;
+say $x ~~ E; say $x.does(E); say $y ~~ Int; say $y == 5; say $y.E === b;
+=== two-enums-mixed-as-values
+enum E <a b c>; enum F <p q1 r>;
+my $x = 5 but (b, q1);
+say $x.E.raku; say $x.F.raku; say (try $x.b) // "no b";
+=== member-and-plain-value
+enum E <a b c>;
+my $x = 5 but (b, "five");
+say $x.E.raku; say $x.Str; say (try $x.b) // "no b";
+=== other-value-mixins-unchanged
+my $x = 5 but "five"; my $y = "s" but 7; my $z = 0 but True;
+say $x.Str; say $x + 1; say $y.Int; say ?$z; say $z.^name.subst(/\d+/, "N");
+=== type-name-shown
+enum E <a b c>; class Bar { }
+say (5 but b).^name.subst(/\d+/, "N"); say ("T" but E(b)).^name; say (Bar.new but E(b)).^name; say (Bar.new but b).^name.subst(/\d+/, "N");

@@ -1002,6 +1002,10 @@ struct Param {
     //              undecided.
     mutable DecidedOnce<signed char> natKind{-1};
     mutable DecidedOnce<signed char> typeKnown{0};
+    // `sub f(a)`, `multi g(Less)`: `type` names an enum MEMBER, so the parameter
+    // is a literal — that member and no other (Interpreter::memberParam decides,
+    // once: -1 not asked yet, 0 a type, 1 a member).
+    mutable DecidedOnce<signed char> memberLit{-1};
     //   leanType — the core type callPlainSub binds this parameter by itself
     //              (a LeanType in InterpreterCore.cpp), set with the routine's
     //              plainShape.

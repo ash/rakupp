@@ -1,0 +1,100 @@
+# A compiled program's enum is the enum the interpreter declares: its type
+# object answers `.keys`, `.values`, `.pairs`, `.kv`, `.antipairs`, `.invert`
+# and `.enums` from the table of its members. Under `--exe` the members were
+# C++ statics and the type a bare type object with no table, so `E.keys` was
+# empty and `E.enums` no method.
+# The class: whatever a program asks of an enum's type object or of a member
+# is answered from the same table, compiled or interpreted.
+=== type-keys
+enum E <a b c>; say E.keys.sort.raku; say E.keys.elems; say E.keys.^name;
+=== type-values
+enum E <a b c>; say E.values.sort.raku; say E.values.elems;
+=== type-pairs
+enum E <a b c>; say E.pairs.sort.raku; say E.pairs.elems;
+=== type-kv
+enum E <a b c>; say E.kv.elems; say E.kv.grep(Int).sort.raku;
+=== type-antipairs
+enum E <a b c>; say E.antipairs.sort.raku;
+=== type-invert
+enum E <a b c>; say E.invert.sort.raku;
+=== type-enums
+enum E <a b c>; say E.enums.sort.raku; say E.enums.^name; say E.enums.elems; say E.enums<b>;
+=== type-pick-roll
+enum E <a b c>; say E.pick.^name; say E.roll(4).elems; say E.pick(*).sort.raku; say E.pick(2).elems;
+=== type-in-a-loop
+enum E <a b c>; for E.keys.sort { print "$_ " }; say ""; my $n = 0; $n += $_ for E.values; say $n;
+=== type-in-a-string
+enum E <a b c>; say "keys: {E.keys.sort}"; say "n: {E.enums.elems}";
+=== type-held-in-a-variable
+enum E <a b c>; my $t = E; say $t.keys.sort.raku; say $t.enums.elems; my \T = E; say T.values.sort.raku;
+=== type-passed-to-a-sub
+enum E <a b c>; sub names($t) { $t.keys.sort.List }; say names(E).raku; sub count(Mu \t) { t.enums.elems }; say count(E);
+=== type-inside-a-sub
+enum E <a b c>; sub names { E.keys.sort.List }; say names().raku; sub m { E.enums<c> }; say m();
+=== type-inside-a-method
+enum E <a b c>; class C { method names { E.keys.sort.List }; method n { E.enums.elems } }; say C.new.names.raku; say C.n;
+=== type-identity
+enum E <a b c>; say E.^name; say E.gist; say E.raku; say E.WHAT.raku; say E.defined; say E === E; say E ~~ E;
+=== type-smartmatch
+enum E <a b c>; say a ~~ E; say 1 ~~ E; say "a" ~~ E; say E ~~ Int; say a ~~ Int; say E ~~ Enumeration;
+=== coercer-by-value
+enum E <a b c>; say E(1).raku; say E(2).key; say E(0) === a; say E(7).defined;
+=== coercer-by-member
+enum E <a b c>; say E(b).raku; say E(c).value;
+=== member-enums
+enum E <a b c>; say a.enums.sort.raku; say b.enums.elems; say c.enums<a>;
+=== member-key-value-pair
+enum E <a b c>; say b.key; say b.value; say b.pair.raku; say b.kv.raku; say b.raku; say b.gist; say ~b; say +b; say b.Int; say b.Str;
+=== member-succ-pred
+enum E <a b c>; say a.succ.raku; say c.pred.raku; say c.succ.raku; say a.pred.raku; my $x = a; $x++; say $x.raku;
+=== member-type
+enum E <a b c>; say b.WHAT.raku; say b.^name; say b ~~ E; say b.defined; say b === b; say a === b; say b == 1; say b eqv b;
+=== member-arithmetic-and-compare
+enum E <a b c>; say a + c; say b * 3; say a < b; say c > b; say (c, a, b).sort.raku; say (a, b, c).max.raku; say a cmp b;
+=== typed-variable-and-parameter
+enum E <a b c>; my E $x = b; say $x.raku; say $x.WHAT.raku; sub f(E $e) { $e.key }; say f(c); my E $u; say $u.raku; say $u.defined;
+=== typed-mismatch-dies
+enum E <a b c>; my E $x = 1; say $x.raku;
+=== multi-on-members
+enum E <a b c>; multi f(a) { "first" }; multi f(E $e) { "other {$e.key}" }; say f(a); say f(b);
+=== when-members
+enum E <a b c>; for a, b, c { when a { say "A" }; when b { say "B" }; default { say "other" } }
+=== qualified-members
+enum E <a b c>; say E::b.raku; say E::<c>.raku; say E::a === a;
+=== explicit-values
+enum E (a => 1, b => 5, 'c'); say E.keys.sort.raku; say E.values.sort.raku; say c.value; say E(5).raku; say E.enums.sort.raku; say E.invert.sort.raku;
+=== str-values
+enum E (a => "x", b => "y"); say E.keys.sort.raku; say E.values.sort.raku; say b.value; say E("y").raku; say E.enums.sort.raku; say b.Str; say ~a;
+=== list-spellings
+enum A ('p1', 'p2'); enum B «r1 r2»; enum D (:t1(3), :t2(4)); say A.keys.sort.raku; say B.values.sort.raku; say D.enums.sort.raku; say p2.value; say t2.value;
+=== one-member
+enum E <only>; say E.keys.raku; say E.enums.raku; say only.value; say E.pick.raku;
+=== two-enums
+enum E <a b>; enum F <c d e>; say E.keys.sort.raku; say F.keys.sort.raku; say E.enums.elems + F.enums.elems; say d ~~ F; say d ~~ E; say F(0).raku;
+=== anonymous-enum
+my %h = enum :: <x y z>; say %h.sort.raku; say y.value; say x.^name;
+=== anonymous-enum-bare
+enum <x y z>; say y.value; say z.key; say x + z;
+=== my-enum-in-a-block
+{ my enum E <a b c>; say E.keys.sort.raku; say E.enums.elems; say b.value; }
+=== enum-in-a-sub
+sub f { my enum E <a b c>; E.keys.sort.List }; say f().raku;
+=== enum-in-a-class
+class C { enum E <a b c>; method k { E.keys.sort.List }; method v { b.value } }; say C.new.k.raku; say C.v; say C::E.enums.elems; say C::b.raku;
+=== enum-in-a-module
+module M { enum E is export <a b c>; our sub k { E.keys.sort.List } }; say M::k().raku; say M::E.enums.elems; say M::b.value;
+=== enum-with-pod
+#| the kinds
+enum E <a b c>; say E.WHY; say E.keys.sort.raku;
+=== enum-declaration-value
+my %m = enum E <a b c>; say %m.sort.raku; my $v = enum F <d e>; say $v.^name; say $v.elems;
+=== enum-in-main
+enum E <a b c>; sub MAIN() { say E.keys.sort.raku; say E.enums.elems; say b.succ.raku }
+=== enum-meta
+enum E <a b c>; say E.^enum_values.sort.raku; say E.^enum_value_list.raku; say E.HOW.^name; say E.^elems;
+=== enum-as-a-role-of-a-value
+enum E <a b c>; my $x = 5 but b; say $x.E.raku; say $x.b; say $x + 1;
+=== enum-keys-of-a-hash
+enum E <a b c>; my %h = E.enums; say %h.keys.sort.raku; my %c; %c{$_}++ for a, b, b; say %c.sort.raku;
+=== bool-and-order-stay
+say Bool.keys.sort.raku; say Order.enums.sort.raku; say Bool.pick.^name; say Order.keys.elems;

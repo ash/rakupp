@@ -1,0 +1,87 @@
+# An enum's meta-object is asked what any type's is: `.^elems` counts its
+# members (it was 1), `.^isa(Int)` and `.^does(Enumeration)` hold as its `.^mro`
+# and `.^roles` say, `.^methods` lists Enumeration's, and a core enum (Bool,
+# Order) answers alike. Found beside `E.keys` in a compiled program.
+=== elems
+enum E <a b c>;
+say E.^elems; say E.elems; say a.elems;
+=== elems-of-pairs-enum
+enum P (x1 => 5, x2 => 7); enum S (s1 => "one", s2 => "two", s3 => "three", s4 => "four");
+say P.^elems; say S.^elems;
+=== elems-core
+say Bool.^elems; say Order.^elems; say Endian.^elems; say PromiseStatus.^elems;
+=== elems-in-variable
+enum E <a b c d>;
+my $t = E; say $t.^elems; say a.^elems; say a.WHAT.^elems;
+=== type-by-name
+enum E <a b c d>;
+say a.WHAT.^elems; say so a.WHAT.^isa(Int); say a.WHAT.^does(Enumeration); say a.WHAT.HOW.^name; say a.WHAT.keys.sort.raku; say a.WHAT.enums.sort.raku;
+sub typed(E $e) { }; say &typed.signature.params[0].type.^elems; say &typed.signature.params[0].type.keys.sort.raku;
+=== isa
+enum E <a b c>; enum S (s1 => "one", s2 => "two");
+say so E.^isa(Int); say so E.^isa(Cool); say so E.^isa(Any); say so E.^isa(Str); say so S.^isa(Str); say so S.^isa(Int); say so a.^isa(Int); say so E.^isa(E); say so a.^isa(E); say so E.^isa(S);
+=== isa-core
+say so Bool.^isa(Int); say so Order.^isa(Int); say so Order.^isa(Str); say so Less.^isa(Int); say so Endian.^isa(Int); say so Order.^isa(Order); say so Order.^isa(Cool);
+=== does
+enum E <a b c>; enum S (s1 => "one", s2 => "two");
+say E.^does(Enumeration); say S.^does(Enumeration); say a.^does(Enumeration); say E.^does(Positional); say E.^does(Real); say E.^does(Numeric); say S.^does(Stringy);
+=== does-core
+say Bool.^does(Enumeration); say Order.^does(Enumeration); say Less.^does(Enumeration); say Endian.^does(Enumeration); say Order.^does(Real);
+=== does-method
+enum E <a b c>;
+say E.does(Enumeration); say a.does(Enumeration); say Less.does(Enumeration); say Order.does(Enumeration); say True.does(Enumeration); say a.does(Positional); say a.does(Real); say 5.does(Enumeration); say "s".does(Enumeration);
+=== smartmatch-role
+enum E <a b c>;
+say a ~~ Enumeration; say E ~~ Enumeration; say Less ~~ Enumeration; say a ~~ Int; say E ~~ Int; say a ~~ Str; say 5 ~~ Enumeration;
+=== numeric-and-stringy-enumeration
+enum E <a b c>; enum S (s1 => "one", s2 => "two");
+say a ~~ NumericEnumeration; say s1 ~~ StringyEnumeration; say E.^does(NumericEnumeration); say S.^does(StringyEnumeration); say S.^does(NumericEnumeration); say a.does(NumericEnumeration);
+=== roles
+enum E <a b c>; enum S (s1 => "one", s2 => "two");
+say E.^roles.map(*.^name).sort.raku; say S.^roles.map(*.^name).sort.raku; say a.^roles.map(*.^name).sort.raku;
+=== roles-core
+say Order.^roles.map(*.^name).sort.raku; say Endian.^roles.map(*.^name).sort.raku;
+=== mro
+enum E <a b c>; enum S (s1 => "one", s2 => "two");
+say E.^mro.map(*.^name).raku; say S.^mro.map(*.^name).raku; say a.^mro.map(*.^name).raku;
+=== mro-core
+say Order.^mro.map(*.^name).raku; say Bool.^mro.map(*.^name).raku; say Endian.^mro.map(*.^name).raku;
+=== parents
+enum E <a b c>; enum S (s1 => "one", s2 => "two");
+say E.^parents.map(*.^name).raku; say S.^parents.map(*.^name).raku; say Order.^parents.map(*.^name).raku; say a.^parents.map(*.^name).raku;
+say E.^parents(:all).map(*.^name).raku; say S.^parents(:all).map(*.^name).raku; say Bool.^parents.map(*.^name).raku;
+=== methods
+enum E <a b c>;
+say E.^methods.elems > 3; say so E.^methods.map(*.name).grep("key"); say so E.^methods.map(*.name).grep("value"); say so E.^methods.map(*.name).grep("pair");
+say so E.^methods.map(*.name).grep("succ"); say so E.^methods.map(*.name).grep("enums"); say so E.^methods.map(*.name).grep("abs"); say so a.^methods.map(*.name).grep("key");
+say E.^methods(:local).map(*.name).sort.raku; say E.^methods.first(*.name eq "key")(b);
+=== methods-core
+say so Order.^methods.map(*.name).grep("key"); say Order.^methods.elems > 3; say so Bool.^methods.map(*.name).grep("succ");
+=== can
+enum E <a b c>;
+say so E.^can("key"); say so E.^can("enums"); say so a.^can("succ"); say so E.^can("nosuch"); say so Order.^can("key"); say so Less.^can("pred");
+=== lookup-and-find-method
+enum E <a b c>;
+say E.^find_method("key").defined; say E.^lookup("value").defined; say E.^find_method("nosuch").defined;
+=== how
+enum E <a b c>;
+say E.HOW.^name; say a.HOW.^name; say Order.HOW.^name; say Bool.HOW.^name; say Endian.HOW.^name; say E.HOW ~~ Metamodel::EnumHOW;
+=== name-and-shortname
+enum E <a b c>; my enum Inner::Deep <i1 i2>;
+say E.^name; say E.^shortname; say a.^name; say Order.^name; say Bool.^shortname; say Inner::Deep.^name; say Inner::Deep.^shortname;
+=== enum-values-and-list
+enum E <a b c>;
+say E.^enum_values.sort.raku; say E.^enum_value_list.raku; say E.^enum_from_value(1).raku; say E.^enum_from_value(7).raku; say E.^enum_values.^name;
+=== attributes
+enum E <a b c>;
+say E.^attributes.elems;
+=== archetypes
+enum E <a b c>;
+say so E.^archetypes.nominal; say so E.^archetypes.composalizable; say so E.^archetypes.augmentable; say so Order.^archetypes.nominal;
+=== typecheck-meta
+enum E <a b c>;
+say so E.^type_check(E); say so E.^type_check(Int); say so E.^type_check(Str); say so Int.^type_check(E);
+=== class-meta-unchanged
+class C { has $.x; method m {} }
+say C.^methods.map(*.name).grep(* ne "POPULATE").sort.raku; say so C.^isa(Any); say C.^does(Enumeration); say C.^roles.raku;
+say so Int.^isa(Cool); say Int.^parents.raku; say Int.^roles.map(*.^name).raku; say 5.does(Enumeration);

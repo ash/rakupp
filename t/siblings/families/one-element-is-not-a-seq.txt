@@ -1,0 +1,128 @@
+# `.head` and `.tail` with no count answer ONE element, as it is: a List
+# element came back a Seq (`(1, (5,)).tail` was `(5,).Seq`), because the
+# dispatch point that marks what `.head(2)`, `.sort`, `.keys` … answer as a
+# Seq went by the method's name alone.
+# The class: a List a method call answers is marked a Seq only when a built-in
+# method that answers a sequence produced it — not an element handed back
+# whole, and not what a user's method of the same name returns.
+=== tail-of-list
+say (1, (5,)).tail.raku; say (1, (5,)).tail.^name; say (1, (5, 6)).tail.raku; say (1, ((5,),)).tail.raku;
+=== head-of-list
+say ((5,), 1).head.raku; say ((5,), 1).head.^name; say ((5, 6), 1).head.elems;
+=== parens-and-colon
+say (1, (5,)).tail().raku; say ((5,), 1).head().raku;
+=== colon-form-no-arguments
+say ((1, (5,)).tail: ).raku;
+=== list-in-variable
+my $l = (1, (5,)); say $l.tail.raku; say $l.head.raku; my @a = (5,), (6,); say @a.tail.raku; say @a.head.raku;
+=== bound-and-assigned
+my $l = ((5,), (6,)); my $t = $l.tail; my \h = $l.head; my ($x) = $l.tail; say $t.raku; say h.raku; say $x.raku; say $t.^name;
+=== seq-invocant
+say (1, (5,)).Seq.tail.raku; say ((5,), 1).Seq.head.raku; say (1, 2).map({ ($_, $_) }).tail.raku; say (1, 2).map({ ($_, $_) }).head.raku;
+=== grep-sort-reverse-invocant
+say (1, (5,)).reverse.head.raku; say ((5,), (6,)).grep(*.elems).tail.raku; say ((5,), (4,)).sort.tail.raku; say ((5,), (4,)).List.tail.raku;
+=== chained-ends
+say (1, (5,)).head(2).tail.raku; say ((5,), 1).tail(2).head.raku; say ((5,), 1).skip(0).head.raku;
+=== with-a-count-is-a-seq
+say (1, (5,)).tail(1).raku; say ((5,), 1).head(1).raku; say (1, (5,)).tail(1).^name; say (1, 2, 3).head(2).^name; say (1, 2, 3).tail(*-1).raku;
+=== count-in-variable
+my $n = 1; say (1, (5,)).tail($n).raku; say ((5,), 1).head($n).raku;
+=== element-kinds
+say (1, (5,).Seq).tail.raku; say (1, [5]).tail.raku; say (1, {a => 1}).tail.raku; say (1, 3..4).tail.raku; say (1, "x").tail.raku; say (1, $(5,)).tail.raku;
+=== element-kinds-head
+say ((5,).Seq, 1).head.raku; say ([5], 1).head.raku; say (3..4, 1).head.raku; say ($(5,), 1).head.raku; say (slip(5, 6), 1).head.raku;
+=== element-is-used-as-a-list
+my $t = (1, (5, 6, 7)).tail; say $t[1]; say $t.elems; say $t.reverse.raku; say $t ~~ List; say $t ~~ Seq; say $t.WHAT.raku;
+=== element-twice
+my $t = (1, (5, 6)).tail; say $t.raku; say $t.raku; for $t<> { print $_ }; for $t<> { print $_ }; say "";
+=== nested-ends
+say ((1, (2, (3,))),).tail.tail.raku; say ((((3,), 2), 1),).head.head.raku; say ((1, (2, (3,))),).tail.tail.tail.raku;
+=== empty-and-single
+say ().tail.raku; say ().head.raku; say ((5,),).tail.raku; say ((),).tail.raku; say ((),).head.raku;
+=== hash-values-end
+my %h = a => (1, 2); say %h.values.head.raku; say %h.values.tail.raku; say %h<a>.tail.raku;
+=== other-one-element-methods
+my $l = ((5,), (6,)); say $l.first.raku; say $l[0].raku; say $l[*-1].raku; say $l.first(:end).raku; say ((5,),).pick.raku; say ((5,),).roll.raku;
+=== pop-and-shift
+my @a = (5,), (6,); say @a.pop.raku; say @a.shift.raku;
+=== dynamic-and-safe-call
+my $m = "tail"; say (1, (5,))."$m"().raku; say (1, (5,)).?tail.raku; say (1, (5,)).&{ .tail }.raku;
+=== hyper-ends
+say (((5,), 1), ((6,), 2))».head.raku; say ((1, (5,)), (2, (6,)))».tail.raku;
+=== in-a-sub
+sub last-of(@l) { @l.tail }; sub first-of($l) { $l.head }; say last-of((1, (5,))).raku; say first-of(((5,), 1)).raku;
+=== user-method-head-tail
+class C { method head { (1, 2) }; method tail { (3, 4) }; method skip { (5,) } }
+say C.new.head.raku; say C.new.tail.raku; say C.new.skip.raku; say C.new.head.^name;
+=== user-method-key-family
+class C { method keys { (1, 2) }; method values { (3, 4) }; method kv { (5, 6) }; method pairs { (7,) }; method antipairs { (8,) }; method invert { (9,) } }
+say C.new.keys.raku; say C.new.values.raku; say C.new.kv.raku; say C.new.pairs.raku; say C.new.antipairs.raku; say C.new.invert.raku;
+=== user-method-order-family
+class C { method sort { (1, 2) }; method reverse { (3, 4) }; method rotate { (5, 6) }; method unique { (7,) }; method squish { (8,) }; method repeated { (9,) } }
+say C.new.sort.raku; say C.new.reverse.raku; say C.new.rotate.raku; say C.new.unique.raku; say C.new.squish.raku; say C.new.repeated.raku;
+=== user-method-batch-family
+class C { method rotor { (1, 2) }; method batch { (3, 4) }; method toggle { (5,) }; method collate { (6,) } }
+say C.new.rotor.raku; say C.new.batch.raku; say C.new.toggle.raku; say C.new.collate.raku;
+=== user-method-with-args
+class C { method head($n) { (1, 2).head($n) }; method tail($n) { (1, 2, 3) } }
+say C.new.head(1).raku; say C.new.tail(2).raku;
+=== user-method-on-type-object
+class C { method head { (1, 2) }; method keys { (3,) } }
+say C.head.raku; say C.keys.raku;
+=== user-method-in-role
+role R { method tail { (1, 2) } }; class C does R { }; say C.new.tail.raku;
+=== user-method-inherited
+class B { method sort { (1, 2) } }; class C is B { }; say C.new.sort.raku;
+=== user-subclass-of-list
+class L is List { method tail { (7, 8) } }; say L.new(1, 2).tail.raku; say L.new(1, (2,)).head.raku;
+=== user-method-returns-seq
+class C { method head { (1, 2).Seq }; method keys { (3, 4).map({ $_ }) } }
+say C.new.head.raku; say C.new.keys.raku;
+=== user-method-returns-seq-key-family
+class C { method values { (1, 2).Seq }; method keys { (3, 4).Seq }; method kv { (5, 6).map({ $_ }) }; method pairs { (7,).Seq } }
+say C.new.values.raku; say C.keys.raku; say C.kv.raku; say C.pairs.raku; say C.new.keys.raku; say C.values.raku;
+use MONKEY-TYPING; augment class Int { method frobs { 1 } }; augment class Rat { method values { (8, 9).Seq } }; say 1.5.values.raku; say 5.values.raku;
+=== user-method-private-and-delegated
+class C { has @.items handles <tail head>; }
+say C.new(items => [(5,), (6,)]).tail.raku; say C.new(items => [(5,), (6,)]).head.raku;
+=== builtin-families-stay-seqs
+say (3, 1, 2).sort.^name; say (1, 2).reverse.^name; say (1, 2).keys.^name; say (1, 2).values.^name; say (1, 2).kv.^name; say (1, 2, 3).skip.^name; say (1, 1).unique.^name; say (1, 2).rotor(1).^name; say (1, 2).batch(1).^name;
+=== rotate-names
+say (1, 2, 3).rotate.raku; say [1, 2, 3].rotate.raku; say (1, 2, 3).Seq.rotate.raku;
+=== scalar-ends
+say 42.head.raku; say 42.tail.raku; say "ab".tail.raku; say (5,).item.tail.raku;
+=== range-ends
+say (1..3).tail.raku; say (1..3).head.raku; say ((1, 2)..(1, 3)).head.raku;
+=== user-method-type-object-sequence-names
+class C { method sort { (1, 2) }; method keys { (3,) }; method skip { (4,) }; method reverse { (5,) } }
+say C.sort.raku; say C.keys.raku; say C.skip.raku; say C.reverse.raku;
+=== user-subclass-of-list-sequence-names
+class L is List { method sort { (7, 8) }; method keys { (9,) }; method head($n) { (6,) } }
+say L.new(2, 1).sort.raku; say L.new(2, 1).keys.raku; say L.new(2, 1).head(1).raku; say L.new(2, 1).reverse.raku;
+=== user-subclass-of-array-and-hash
+class A is Array { method keys { (1, 2) }; method tail($n) { (3,) } }; class H is Hash { method keys { (4, 5) }; method values { (6,) } }
+say A.new(1, 2).keys.raku; say A.new(1, 2).tail(1).raku; say H.new.keys.raku; say H.new.values.raku; say A.new(2, 1).sort.raku; say A.new(2, 1).reverse.raku;
+=== mixin-on-a-list
+my $x = (1, 2) but role { method keys { (7, 8) }; method sort { (9,) } }; say $x.keys.raku; say $x.sort.raku; say $x.reverse.raku; say $x.skip.raku;
+=== inherited-values-on-a-subclass
+my $x = (1, 2) but role { method keys { (7, 8) } }; class A is Array { }; class L is List { }
+say $x.values.raku; say A.new(1, 2).values.raku; say L.new(2, 1).values.raku;
+=== mixin-on-a-scalar
+my $x = 5 but role { method keys { (7, 8) }; method tail($n) { (9,) } }; say $x.keys.raku; say $x.tail(1).raku;
+=== augmented-builtin
+use MONKEY-TYPING; augment class Int { method sort { (1, 2) }; method rotor { (3,) } }; augment class Str { method kv { (4, 5) } }
+say 5.sort.raku; say 5.rotor.raku; say "a".kv.raku;
+=== add-method-and-anonymous-class
+class C { }; C.^add_method('keys', method { (1, 2) }); C.^compose; say C.new.keys.raku;
+my $o = class { method sort { (3, 4) } }.new; say $o.sort.raku;
+=== delegated-sequence-methods
+class C { has @.items handles <sort keys reverse skip> }
+my $c = C.new(items => [2, 1]); say $c.sort.raku; say $c.keys.raku; say $c.reverse.raku; say $c.skip.raku;
+=== user-method-calls-the-builtin
+class C { has @.i = 2, 1; method sort { @!i.sort }; method keys { @!i.keys.List }; method head($n) { @!i.head($n).List } }
+say C.new.sort.raku; say C.new.keys.raku; say C.new.head(1).raku;
+=== fallback-and-callsame
+class B { method sort { (1, 2) } }; class C is B { method sort { callsame } }; say C.new.sort.raku;
+class F { method FALLBACK($name, |c) { (1, 2) } }; say F.new.frob.raku;
+=== enum-and-pair-builtins-stay
+enum E <a b>; say E.keys.sort.^name; say (a => 1).keys.^name; say (a => 1).values.^name;

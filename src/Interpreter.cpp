@@ -2228,13 +2228,8 @@ bool Interpreter::mainArgEnum(const std::string& n, Value& out) {
             (p->t == VT::Int && (!p->enumType().empty() || !p->enumName().empty()))) { out = *p; return true; }
         return false;   // the name is taken, and not by an enum value
     }
-    // A natively compiled program's own enums live in no Env — they are C++
-    // statics the generated startup hands to registerEnumMember — so a compiled
-    // binary reads the same argument line as the interpreter does.
-    if (!compiledEnums_.empty()) {
-        auto it = compiledEnums_.find(n);
-        if (it != compiledEnums_.end()) { out = it->second; return true; }
-    }
+    // (a natively compiled program's own enums are in the global scope too:
+    // its startup declares them, declareCompiledEnum)
     return coreEnumValue(n, out);
 }
 
@@ -3588,13 +3583,26 @@ bool nameTermConstant(const std::string& n, Value& out, bool sixE) {
 // quarter of its call. The map is never freed — not even at exit, where a
 // worker still evaluating would read a destroyed member — so a pointer into it
 // (coreEnumValueRef, NameTerm::coreVal) stays good for the program's life.
-static const std::unordered_map<std::string, Value, VarNameHash, VarNameEq>& coreEnumMembers() {
-    static const auto* members = [] {
-        auto* m = new std::unordered_map<std::string, Value, VarNameHash, VarNameEq>;
+//
+// Beside it, each enum's TABLE in declaration order: the members themselves
+// (`.^enum_value_list`, `.pick`, `.succ`) and the tagged pair list a declared
+// enum's type object is, which is what answers `.keys`, `.pairs`, `.enums`…
+// for a core enum too (coreEnumTable).
+struct CoreEnums {
+    std::unordered_map<std::string, Value, VarNameHash, VarNameEq> members;
+    std::map<std::string, std::vector<const Value*>, std::less<>> lists;
+    std::map<std::string, Value, std::less<>> tables;
+};
+static const CoreEnums& coreEnums() {
+    static const auto* all = [] {
+        auto* ce = new CoreEnums;
+        auto* m = &ce->members;
+        std::vector<std::pair<std::string, std::string>> declared;   // (type, key), as written below
         // a member under its bare name and qualified by its enum's
         auto both = [&](const std::string& type, const std::string& key, const Value& v) {
             (*m)[key] = v;
             (*m)[type + "::" + key] = v;
+            declared.emplace_back(type, key);
         };
         auto member = [&](const char* type, const char* key, long long ord) {
             Value v = Value::enumVal(key, ord);
@@ -3602,8 +3610,8 @@ static const std::unordered_map<std::string, Value, VarNameHash, VarNameEq>& cor
             both(type, key, v);
         };
         // Bool's two, which are an enum in Raku however natively they are stored here
-        both("Bool", "True", Value::boolean(true));
         both("Bool", "False", Value::boolean(false));
+        both("Bool", "True", Value::boolean(true));
         both("Order", "Less", Value::orderVal(-1));
         both("Order", "Same", Value::orderVal(0));
         both("Order", "More", Value::orderVal(1));
@@ -3631,8 +3639,9 @@ static const std::unordered_map<std::string, Value, VarNameHash, VarNameEq>& cor
         member("SeekType", "SeekFromEnd", 2);
         // enum FileChangeEvent <FileChanged FileRenamed> — the kind of an
         // IO::Notification::Change, which `IO::Path.watch` emits
-        member("FileChangeEvent", "FileChanged", 0);
-        member("FileChangeEvent", "FileRenamed", 1);
+        // (numbered from 1, as Rakudo's are)
+        member("FileChangeEvent", "FileChanged", 1);
+        member("FileChangeEvent", "FileRenamed", 2);
         // enum ProtocolType <PROTO_TCP PROTO_UDP> — CORE's IO::Socket
         // protocol selector, carrying the IPPROTO numbers. Cro::TCP::NoDelay
         // passes PROTO_TCP straight into setsockopt(2); without the enum the
@@ -3647,9 +3656,27 @@ static const std::unordered_map<std::string, Value, VarNameHash, VarNameEq>& cor
         member("ProtocolFamily", "PF_LOCAL", 3);
         member("ProtocolFamily", "PF_UNIX", 3);
         member("ProtocolFamily", "PF_MAX", 4);
-        return m;
+        for (auto& [type, key] : declared) {
+            const Value& v = (*m)[type + "::" + key];   // (a node of the map: it stays where it is)
+            ce->lists[type].push_back(&v);
+            Value& tbl = ce->tables[type];
+            if (tbl.t != VT::Array) { tbl = Value::array(); tbl.isList = true; tbl.setEnumType(type); tbl.itemized = true; }
+            tbl.arr()->push_back(Value::pair(key, Value::integer(v.t == VT::Bool ? (v.b ? 1 : 0) : v.toInt())));
+        }
+        return ce;
     }();
-    return *members;
+    return *all;
+}
+static const std::unordered_map<std::string, Value, VarNameHash, VarNameEq>& coreEnumMembers() { return coreEnums().members; }
+const Value* coreEnumTable(std::string_view type) {
+    auto& t = coreEnums().tables;
+    auto it = t.find(type);
+    return it == t.end() ? nullptr : &it->second;
+}
+const std::vector<const Value*>* coreEnumList(std::string_view type) {
+    auto& l = coreEnums().lists;
+    auto it = l.find(type);
+    return it == l.end() ? nullptr : &it->second;
 }
 bool coreEnumValue(const std::string& n, Value& out) {
     const auto& m = coreEnumMembers();
@@ -3662,16 +3689,11 @@ bool coreEnumValue(const std::string& n, Value& out) {
 // that has it. `known` says whether `type` is one of them at all; Bool is not
 // asked (its call is the coercion to a truth value).
 const Value* coreEnumMemberByValue(std::string_view type, long long value, bool& known) {
-    // (asked for every type that is called: the names first, one probe)
-    static const auto* names = [] {
-        auto* n = new std::set<std::string, std::less<>>;
-        for (auto& kv : coreEnumMembers()) if (kv.second.enumType().str() != "Bool") n->insert(std::string(kv.second.enumType().str()));
-        return n;
-    }();
-    known = names->count(type) > 0;
+    // (asked for every type that is called: one probe of the tables)
+    const std::vector<const Value*>* members = type == "Bool" ? nullptr : coreEnumList(type);
+    known = members != nullptr;
     if (!known) return nullptr;
-    for (auto& kv : coreEnumMembers())
-        if (kv.second.enumType().str() == type && kv.second.toInt() == value) return &kv.second;
+    for (const Value* v : *members) if (v->toInt() == value) return v;   // (the first declared of two that share a value)
     return nullptr;
 }
 const Value* coreEnumValueRef(const std::string& n) {

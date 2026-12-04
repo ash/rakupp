@@ -362,4 +362,32 @@ Value Interpreter::coerceToType(const Value& v, const std::string& type, const s
     return Value::any();
 }
 
+// A parameter written as a bare enum MEMBER — `multi f(a)`, `sub g(E::b)`,
+// `-> Less { }` — is a literal too: it takes that member. The parser cannot
+// know (`sub f(Int)` reads the same, and the enum may come from a module), so
+// the name is looked up where the signature was written, once per parameter.
+// It was read as a type name nothing resolved: `sub one(a)` took b, and
+// `multi f(a)` lost to `multi f(E $e)`.
+bool Interpreter::memberParam(const Param& p, Env* from, Value& member) {
+    if (p.type.empty() || p.memberLit == 0) return false;
+    if (p.memberLit < 0 &&
+        (p.litVal || p.typeCapture || p.typeFromCapture || p.coerce || p.name.size() > 1 || p.sigil != '$' ||
+         p.slurpy || p.named || p.defConstraint || p.subSig || p.codeSig || classes_.count(p.type) ||
+         subsets_.count(p.type) || isKnownTypeName(p.type) || isNativeTypeName(p.type))) {
+        p.memberLit = 0;
+        return false;
+    }
+    const Value* v = from ? from->find(p.type) : nullptr;
+    if (!v && tctx().cur) v = tctx().cur->find(p.type);
+    const Value* core = v ? nullptr : coreEnumValueRef(p.type);
+    if (!v) v = core;
+    const bool is = v && (v->t == VT::Bool ? core != nullptr
+                                           : v->t != VT::Array && !v->enumName().empty() && !v->enumType().empty());
+    // (a name that resolves to something else is a type for good; one that does
+    // not resolve at all may be a member seen from elsewhere, and is asked again)
+    if (is || v) p.memberLit = is ? 1 : 0;
+    if (is) member = *v;
+    return is;
+}
+
 }   // namespace rakupp

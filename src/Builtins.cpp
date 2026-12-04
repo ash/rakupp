@@ -4600,6 +4600,16 @@ static std::string paramTypeName(const Param& p, const Callable* c) {
 }
 // …and how a signature's TEXT names it, as its `.raku` does: NativeCall's Pointer
 // is `NativeCall::Types::Pointer` (#220's follow-up), a program's own `class Pointer` itself
+// An enum member written as a parameter (`sub f(a)`, Interpreter::memberParam),
+// as a signature shows it — `E::a`, `Bool::True` — or "" for any other parameter
+static std::string memberParamShown(const Param& p, const Callable* c, Value* member = nullptr) {
+    Interpreter* li = Interpreter::liveTarget();
+    Value mv;
+    if (!li || !c || !li->memberParam(p, li->declScopeOf(*c), mv)) return std::string();
+    if (member) *member = mv;
+    return mv.t == VT::Bool ? std::string(mv.b ? "Bool::True" : "Bool::False")
+                            : std::string(mv.enumType().str()) + "::" + std::string(mv.enumName().str());
+}
 static std::string sigTypeShown(const std::string& t) {
     Interpreter* li = Interpreter::liveTarget();
     return li && li->classes_.count(t) ? t : ncQualifiedName(t);
@@ -4703,8 +4713,11 @@ Value makeSignature(const Callable* c) {
         first = false;
         prevPastSemi = p.pastDoubleSemi;
         const std::string pt = sigTypeShown(paramTypeName(p, c));
+        if (std::string ml = memberParamShown(p, c); !ml.empty()) { sig += ml; rsig += ml; }   // `:(E::a)`
+        else {
         sig += renderParam(p, /*inSignature=*/true, &pt);
         rsig += renderParam(p, false, &pt);
+        }
         // `*%opts` slurps NAMED arguments and takes no positional at all, so it
         // does not make the count Inf — only *@ / **@ / +@ do. Every method
         // carries an implicit one, which is how this reached signatures that never
@@ -4806,8 +4819,12 @@ Value makeSignature(const Callable* c) {
         Value pv = Value::makeHash(); pv.hashKind = "Parameter";
         // how the parameter renders on its own — Value::gist reads this, so a
         // `say $sig.params[0]` shows `Int $one` rather than the attribute dump
-        const std::string pt = paramTypeName(p, c), shown = sigTypeShown(pt);
-        (*pv.hash())["str"] = Value::str(renderParam(p, false, &shown));
+        // (an enum MEMBER as a parameter is a literal: typed by its enum, shown as itself)
+        Value member;
+        const std::string memberShown = memberParamShown(p, c, &member);
+        const std::string pt = !memberShown.empty() ? memberShown.substr(0, memberShown.rfind("::")) : paramTypeName(p, c),
+                          shown = sigTypeShown(pt);
+        (*pv.hash())["str"] = Value::str(!memberShown.empty() ? memberShown : renderParam(p, false, &shown));
         // an ANONYMOUS parameter has an empty .name, not its bare sigil
         // (a sigilless `\x` or capture `|c` carries no sigil: its name is it)
         const bool sigilless = p.sigil == '|' || p.sigil == '\\';
@@ -4958,6 +4975,7 @@ Value makeSignature(const Callable* c) {
             // a subset type is a constraint of its own, ahead of any `where`
             if (!p.type.empty() && !p.coerce && g_subsetNominal && !g_subsetNominal(p.type).empty())
                 cj.arr()->push_back(Value::typeObj(p.type));
+            if (!memberShown.empty()) cj.arr()->push_back(member);
             if (p.litVal) {
                 Expr* le = p.litVal.get();
                 std::string ls;
@@ -5918,6 +5936,22 @@ bool Interpreter::methodTakesJunction(const Value& inv, const std::string& m, si
     return false;
 }
 
+// Whether a method the USER wrote answers `inv.m` where `inv` is no object of
+// a user class (methodCallOwn answers those): a user class's type object, or a
+// built-in type the method was `augment`-ed onto. Asked only on the way out of
+// methodCall, about a List a sequence-named method answered.
+static bool userMethodOnBuiltin(Interpreter& I, const Value& inv, const std::string& m) {
+    if (inv.t == VT::Object) return false;
+    if (inv.t == VT::Type) {
+        auto it = I.classes_.find(inv.s);
+        if (it != I.classes_.end() && it->second && !it->second->isRole) {
+            Value* um = it->second->findMethodForCall(MName(m), false, nullptr);
+            if (um && !(um->t == VT::Code && um->code() && um->code()->ci().isStub)) return true;
+        }
+    }
+    return I.builtinExtMethod(inv, m) != nullptr;
+}
+
 // `.kv`/`.keys`/`.values`/`.pairs`/`.antipairs` answer a Seq on EVERY container in
 // Rakudo — Hash, Array, List, Pair, Match alike. Marking them at the one dispatch
 // point keeps that uniform instead of tagging a dozen construction sites.
@@ -6626,6 +6660,14 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
         for (auto& av : args)
             if (av.t == VT::Pair && av.namedArg && av.s == "k")
                 sortK = !av.pairVal() || av.pairVal()->truthy();
+    // `.head` and `.tail` with no count answer ONE element, as it is, where
+    // `.head(1)` answers a Seq of it: `(1, (5,)).tail` is the List `(5,)`.
+    bool oneElement = false;
+    if (opEq(m, "head") || opEq(m, "tail")) {
+        oneElement = true;
+        for (auto& av : args)
+            if (!(av.t == VT::Pair && av.namedArg)) { oneElement = false; break; }
+    }
     // `Empty` short-circuits the list methods that keep their invocant's type:
     // `Empty.map({…})` is Empty, not `().Seq` (sheet LA-06). Measured against
     // Rakudo 2026.08 — map/grep/sort/list/unique answer Empty, while
@@ -6650,6 +6692,7 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     // (…and `!Pkg::name` on a class's type object, which has no methodCallOwn)
     else if (RAKUPP_UNLIKELY(inv.t == VT::Type && m.size() > 1 && m[0] == '!' && m.find("::") != std::string::npos))
         own = privateCallFirst(*this, inv, m, args, rwArgs);
+    const bool ownAnswered = own.has_value();   // a user object's own method answered
     Value r = own ? std::move(*own) : methodCallInner(inv, m, std::move(args), rwArgs, skipOwn, tryOwn);
     if (RAKUPP_UNLIKELY(!r.hashKind.empty())) {   // (an error tagged to be raised here: kNoMethodTag, kThrowTag)
         if (isNoMethod(r)) {
@@ -6658,18 +6701,31 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
         }
         if (r.t == VT::Pair && r.hashKind == kThrowTag) throwMarked(std::move(r));
     }
-    if (r.t == VT::Array && r.isList && r.s.empty() && !sortK &&
+    // The methods below answer a Seq whatever built the list, so it is marked
+    // here, once. That holds for the BUILT-IN method only: what a user's own
+    // method of the name returns is the user's (`method keys { (1, 2) }` is a
+    // List), and so is an element handed back whole.
+    // (a subclass or a mixin of a List, a Hash or a Pair is that collection to
+    // `.values`: `class L is List { }; L.new(1, 2).values` is a Seq)
+    auto answersList = [&]() {
+        if (!kvFamilyAnswersList(inv, m)) return false;
+        return !(inv.t == VT::Object && opEq(m, "values") &&
+                 (typeOrSubsetMatches(inv, "List") || typeOrSubsetMatches(inv, "Map") ||
+                  typeOrSubsetMatches(inv, "Pair")));
+    };
+    auto userAnswered = [&]() { return ownAnswered || userMethodOnBuiltin(*this, inv, m); };
+    if (r.t == VT::Array && r.isList && r.s.empty() && !sortK && !oneElement &&
         (opEq(m, "kv") || opEq(m, "keys") || opEq(m, "values") || opEq(m, "pairs") ||
          opEq(m, "antipairs") || opEq(m, "invert") ||
          opEq(m, "reverse") || opEq(m, "rotate") || opEq(m, "sort") || opEq(m, "unique") || opEq(m, "squish") ||
          opEq(m, "head") || opEq(m, "tail") || opEq(m, "skip") || opEq(m, "rotor") || opEq(m, "batch") ||
          opEq(m, "toggle") || opEq(m, "collate") || opEq(m, "repeated")) &&
-        !kvFamilyAnswersList(inv, m))
+        !answersList() && !userAnswered())
         r.s = "Seq";
     // …and when the answer is a List, say so even if an inner delegation
     // already marked it: `42.values` reaches List.values, which IS a Seq, but
     // the answer to `42.values` is the one-element List (Nil-Any sheet NA-18).
-    else if (r.t == VT::Array && r.isList && r.s == "Seq" && kvFamilyAnswersList(inv, m))
+    else if (r.t == VT::Array && r.isList && r.s == "Seq" && answersList() && !userAnswered())
         r.s.clear();
     return r;
 }
@@ -8478,6 +8534,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
     }
     if (!m.empty() && m[0] == '^') {
         std::string mm = m.substr(1);
+        if (auto r = enumMetaMethod(inv, mm, args)) return std::move(*r);   // an enum's own answers
         // `.^get_attribute_for_usage('$!lazy')` — an attribute of a role MIXED INTO
         // this Attribute: AttrX::Mooish sets every option of its trait through
         // `self.^get_attribute_for_usage('$!' ~ $name).get_value(self) = $value`
@@ -8717,17 +8774,6 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         // plain value too: `42.^mro` is `(Int, Cool, Any, Mu)` and `Nil.^mro` is
         // `(Nil, Cool, Any, Mu)`. They used to be "no such method" on anything
         // that was not already a type object (Nil-Any sheet NA-02).
-        // an ENUM — its type object or a member — linearises as the enum, then
-        // its value type's own MRO: `Color.^mro` is (Color Int Cool Any Mu)
-        if ((mm == "mro" || mm == "parents") && !inv.enumType().empty() && inv.t != VT::Bool &&
-            (isEnumTypeObject(inv) || !inv.enumName().empty())) {
-            const std::string et = inv.enumType().str();
-            Value base = methodCall(Value::typeObj(enumBaseType(et)), "^mro", ValueList{});
-            Value out = Value::array(); out.isList = true;
-            if (mm == "mro") out.arr()->push_back(Value::typeObj(et));
-            if (base.arr()) for (auto& b : *base.arr()) out.arr()->push_back(b);
-            return out;
-        }
         if ((mm == "mro" || mm == "parents") && inv.t != VT::Type && inv.t != VT::Object)
             return methodCall(Value::typeObj(inv.typeName()), m, std::move(args), rwArgs);
         // `.^roles` of a CORE type: the roles over its whole MRO, and with
@@ -9709,49 +9755,12 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         addedFallbacks_[std::string(inv.s.c_str())].emplace_back(args[0], args[1]);
         return Value::nil();
     }
-    // `.^enum_value_list` / `.^enum_values` of a CORE enum, its members in
-    // declaration order (IO-Socket-INET.t picks an Int no ProtocolFamily
-    // member has with `(0...*).first(ProtocolFamily.^enum_value_list.none)`)
+    // A CORE enum's type object answers Enumeration's methods from its table —
+    // `Bool.keys`, `Order.enums`, `ProtocolFamily.^enum_value_list` (which
+    // IO-Socket-INET.t reads), `Signal.pairs` — and so does `True.enums`
     // (reached with the `^` already stripped on some routes, so both spellings)
-    if (inv.t == VT::Type && (m == "^enum_value_list" || m == "^enum_values" ||
-                              m == "enum_value_list" || m == "enum_values")) {
-        static const std::map<std::string, std::vector<const char*>> kCoreEnums = {
-            {"Bool", {"False", "True"}},
-            {"Order", {"Less", "Same", "More"}},
-            {"PromiseStatus", {"Planned", "Kept", "Broken"}},
-            {"Endian", {"NativeEndian", "LittleEndian", "BigEndian"}},
-            {"SeekType", {"SeekFromBeginning", "SeekFromCurrent", "SeekFromEnd"}},
-            {"FileChangeEvent", {"FileChanged", "FileRenamed"}},
-            {"ProtocolType", {"PROTO_TCP", "PROTO_UDP"}},
-            {"ProtocolFamily", {"PF_UNSPEC", "PF_INET", "PF_INET6", "PF_LOCAL", "PF_UNIX", "PF_MAX"}},
-        };
-        auto ce = kCoreEnums.find(std::string(inv.s.c_str()));
-        if (ce != kCoreEnums.end()) {
-            Value out = Value::array(); out.isList = true;
-            Value mp = Value::makeHash();   // (a Hash, as Rakudo's `.^enum_values`; `.enums` is the Map)
-            for (const char* nm : ce->second) {
-                Value ev;
-                if (!coreEnumValue(nm, ev)) continue;
-                out.arr()->push_back(ev);
-                (*mp.hash())[nm] = Value::integer(ev.t == VT::Bool ? (ev.b ? 1 : 0) : ev.toInt());
-            }
-            return (m == "^enum_values" || m == "enum_values") ? mp : out;
-        }
-    }
-    // `Bool.enums` — the built-in enum's Map
-    if (((inv.t == VT::Type && inv.s == "Bool") || inv.t == VT::Bool) && m == "enums") {   // `True.enums` too
-        Value mp = Value::makeHash(); mp.hashKind = "Map";
-        (*mp.hash())["False"] = Value::integer(0);
-        (*mp.hash())["True"] = Value::integer(1);
-        return mp;
-    }
-    // `Signal.enums` — this platform's signals by name — and `Signal(2)`,
-    // the coercion from a number to the enum value
-    if (inv.t == VT::Type && inv.s == "Signal" && m == "enums") {
-        Value mp = Value::makeHash(); mp.hashKind = "Map";
-        for (auto& kv : signalNameMapFwd()) (*mp.hash())[kv.first] = Value::integer(kv.second);
-        return mp;
-    }
+    if (inv.t == VT::Type || inv.t == VT::Bool)
+        if (auto r = coreEnumMethod(inv, m, args, rwArgs)) return std::move(*r);
     if (m == "Signal" && (inv.t == VT::Int || (inv.t == VT::Str && inv.isAllomorph())))
         return makeSignalEnumValueFwd((int)inv.toInt());
     // `Blob.encoding` — a plain Blob/Buf type object carries none

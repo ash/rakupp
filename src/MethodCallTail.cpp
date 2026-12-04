@@ -283,50 +283,73 @@ static Value lazyArrayCopy(const Value& inv) {
 // a List, while `((1,2),(3,4)).flat` is four. `.item` opts out either way —
 // a Hash's too: `($%h, 1).flat` keeps it whole, where `(%h, 1).flat` spreads
 // its pairs — and `:hammer` (6.e) flattens containers regardless.
-static void flatOneInto(const Value& x, bool ofArray, bool hammer, ValueList& out) {
-    forceLazy(x);   // an unpulled gather flattens into its ELEMENTS
-    if (hammer) {
-        if (x.t == VT::Array && x.arr()) { for (auto& e : *x.arr()) flatOneInto(e, false, true, out); return; }
-        if (x.t == VT::Hash && x.hash() && x.hashKind.empty()) {
+// `levels` is how many levels may still open below this element's own list:
+// 0 keeps `x` whole whatever it is, a negative count never runs out. An
+// element kept whole is not read at all (a gather inside stays unpulled).
+static void flatOneInto(const Value& x, bool ofArray, bool hammer, ValueList& out, long long levels = -1) {
+    if (levels != 0 && (hammer || (!ofArray && !x.itemized))) {
+        const long long below = levels < 0 ? -1 : levels - 1;
+        if (x.t == VT::Array && x.arr()) {
+            forceLazy(x);   // an unpulled gather flattens into its ELEMENTS
+            for (auto& e : *x.arr()) flatOneInto(e, !x.isList, hammer, out, below);
+            return;
+        }
+        // a Hash or a Map is Iterable and opens into its pairs; a Set, a Bag
+        // and every object kept in a hash are not, and stay whole
+        if (x.t == VT::Hash && x.hash() && (x.hashKind.empty() || x.hashKind == "Map" || x.hashKind == "Hash")) {
             for (auto& kv : *x.hash()) out.push_back(hashEntryPair(x, kv.first, kv.second));
             return;
         }
         if (x.t == VT::Range) { for (auto& e : x.flatten()) out.push_back(e); return; }
-        out.push_back(x);
-        return;
     }
-    if (x.t == VT::Array && x.arr() && !x.itemized && !ofArray)
-        for (auto& e : *x.arr()) flatOneInto(e, !x.isList, false, out);
-    else if (!ofArray && x.t == VT::Hash && x.hash() && x.hashKind.empty() && !x.itemized)
-        for (auto& kv : *x.hash()) out.push_back(hashEntryPair(x, kv.first, kv.second));
-    else if (!ofArray && x.t == VT::Range && !x.itemized)
-        for (auto& e : x.flatten()) out.push_back(e);
-    else {
-        // What stays whole stays whole BECAUSE it is in a container, and
-        // `.raku` says so: `[1, (2, 3)].flat` is `(1, $(2, 3))` (sheet LA-34).
-        Value keep = x;
-        if (ofArray && (keep.t == VT::Array || keep.t == VT::Hash)) keep.itemized = true;
-        out.push_back(std::move(keep));
+    // What stays whole in an Array stays whole BECAUSE it is in a container,
+    // and `.raku` says so: `[1, (2, 3)].flat` is `(1, $(2, 3))` (sheet LA-34),
+    // `([1, [2]],).flat(1, :hammer)` is `(1, $[2])`.
+    Value keep = x;
+    if (ofArray && (keep.t == VT::Array || keep.t == VT::Hash)) keep.itemized = true;
+    out.push_back(std::move(keep));
+}
+// `.flat`'s arguments: `:hammer`, and the level count. No count, `*`,
+// `Whatever`, Inf and a negative count (Rakudo's wraps as unsigned) all mean
+// every level, which is -1 here; any other value counts as its `.Int`.
+struct FlatSpec { bool hammer = false; long long levels = -1; };
+static FlatSpec flatSpec(const ValueList& args) {
+    FlatSpec f; size_t npos = 0;
+    for (auto& a : args) {
+        if (a.t == VT::Pair) {
+            if (a.s == "hammer") f.hammer = !a.pairVal() || a.pairVal()->truthy();
+            continue;
+        }
+        if (++npos > 1)
+            throw RakuError{Value::typeObj("X::AdHoc"),
+                            "Too many positionals passed; expected 1 or 2 arguments but got " + std::to_string(npos + 1)};
+        if (a.t == VT::Whatever || (a.t == VT::Type && a.s == "Whatever")) continue;
+        const double n = a.toNum();
+        if (std::isinf(n) || std::isnan(n)) continue;
+        f.levels = a.t == VT::Int ? a.toInt() : (long long)n;
+        if (f.levels < 0) f.levels = -1;
     }
+    return f;
 }
 // A `.flat` or `flatmap` element that is itself a list still being produced
 // (a gather, an endless one): its elements come one a pull, as the result is
 // read. flatOneInto reads an element whole, and this one may never end:
 // `(1, 2).flatmap({ gather { take $_ for 1..* } })[^3]`.
+// `below` is the level count its elements are flattened with.
 struct FlatInner {
-    Value cur; size_t at = 0;
-    static bool takes(const Value& x) {
-        if (!(x.t == VT::Array && x.ext() && x.arr() && !x.itemized)) return false;
+    Value cur; size_t at = 0; long long below = -1;
+    static bool takes(const Value& x, bool hammer = false) {
+        if (!(x.t == VT::Array && x.ext() && x.arr() && (hammer || !x.itemized))) return false;
         auto* st = static_cast<LazySeqState*>(x.ext().get());
         return st->infinite || st->walkedLive();
     }
-    void take(Value x) { cur = std::move(x); at = 0; }
+    void take(Value x, long long levels = -1) { cur = std::move(x); at = 0; below = levels; }
     bool pull(Interpreter& I, bool hammer, ValueList& out) {   // one more of it; false when it has ended (or there is none)
         while (cur.t == VT::Array) {
             const size_t off = lazyViewSource(I, cur, at, 1);
             if (at - off >= cur.arr()->size()) { cur = Value::nil(); return false; }
             const size_t had = out.size();
-            flatOneInto((*cur.arr())[at++ - off], !cur.isList, hammer, out);
+            flatOneInto((*cur.arr())[at++ - off], !cur.isList, hammer, out, below);
             if (out.size() > had) return true;
         }
         return false;
@@ -2422,24 +2445,25 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             return out;
         }
         if (live && m == "flat") {
-            bool hammer = false;
-            for (auto& a : args)
-                if (a.t == VT::Pair && a.s == "hammer")
-                    hammer = !a.pairVal() || a.pairVal()->truthy();
+            const FlatSpec f = flatSpec(args);
+            const bool hammer = f.hammer;
+            // the source's own elements are level one: `.flat(0)` opens none of
+            // them, `.flat(1)` opens them and nothing inside
+            const long long levels = f.levels, below = levels < 0 ? -1 : levels - 1;
             Value src = inv; Interpreter* self = this;
             Value out = Value::array(); out.isList = true; out.s = "Seq";
             auto st = std::make_shared<LazySeqState>(); st->viewOf(lst.get(), 'e');
             auto spos = std::make_shared<size_t>(0); // next source element to spread
             auto inner = std::make_shared<FlatInner>();
-            st->appendNext = [self, src, hammer, spos, inner](ValueList& cache) -> bool {
+            st->appendNext = [self, src, hammer, levels, below, spos, inner](ValueList& cache) -> bool {
                 if (inner->pull(*self, hammer, cache)) return true;
                 const size_t off = lazyViewSource(*self, src, *spos, 1);
                 if (*spos - off >= src.arr()->size()) return false;
                 // a Seq's element spreads by the LIST rule (ofArray = false); may
                 // add ZERO elements (an empty sublist) — callers simply re-pull
                 const Value& e = (*src.arr())[(*spos)++ - off];
-                if (FlatInner::takes(e)) inner->take(e);
-                else flatOneInto(e, false, hammer, cache);
+                if (levels != 0 && FlatInner::takes(e, hammer)) inner->take(e, below);
+                else flatOneInto(e, false, hammer, cache, levels);
                 return true;
             };
             out.extM() = st;
@@ -3415,25 +3439,12 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             // `:hammer` (6.e) hammers the containers flat: itemisation stops
             // mattering, so `[[1,2],[3]].flat(:hammer)` is (1,2,3) where plain
             // .flat keeps the two itemised Arrays whole.
-            bool hammer = false;
-            for (auto& a : args)
-                if (a.t == VT::Pair && a.s == "hammer")
-                    hammer = !a.pairVal() || a.pairVal()->truthy();
+            // `.flat(2)` opens two levels and keeps what lies deeper whole, with
+            // `:hammer` or without; the invocant's own elements are level one.
+            const FlatSpec f = flatSpec(args);
             Value out = Value::array(); out.isList = true; out.s = "Seq";
             bool topOfArray = inv.t == VT::Array && !inv.isList;
-            // `.flat(2, :hammer)` — hammer only that many levels deep
-            long long depth = -1;
-            for (auto& a : args)
-                if (a.t == VT::Int && !(a.t == VT::Pair)) depth = a.toInt();
-            if (hammer && depth >= 0) {
-                std::function<void(const Value&, long long)> hd = [&](const Value& x, long long d) {
-                    if (d > 0 && x.t == VT::Array && x.arr()) { for (auto& e : *x.arr()) hd(e, d - 1); return; }
-                    out.arr()->push_back(x);
-                };
-                for (auto& x : items) hd(x, depth);
-                return out;
-            }
-            for (auto& x : items) flatOneInto(x, topOfArray, hammer, *out.arr());
+            for (auto& x : items) flatOneInto(x, topOfArray, f.hammer, *out.arr(), f.levels);
             return out;
         }
         // `.eager` on a concrete Array is the identity — it keeps the same
