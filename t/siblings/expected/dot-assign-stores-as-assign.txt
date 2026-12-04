@@ -1,0 +1,238 @@
+=== accessor-array
+| [1, 2]
+| (2, 3).Seq
+| (3, 4).Seq
+[exit 0]
+=== accessor-array-from-self
+| [1, 2]
+| Array
+[exit 0]
+=== accessor-array-from-a-role
+| [1, 2, 1]
+| (2, 3, 2).Seq
+| (3, 4, 3).Seq
+[exit 0]
+=== accessor-array-from-a-parent
+| [3, 2, 1]
+[exit 0]
+=== accessor-array-is-rw
+| [1, 2]
+[exit 0]
+=== accessor-hash
+| {:b(2)}
+| Hash
+[exit 0]
+=== accessor-hash-from-self
+| {:a(2)}
+[exit 0]
+=== accessor-scalar-is-rw
+| $((1, 2).Seq)
+| Seq
+[exit 0]
+=== accessor-scalar-read-only
+| [1, 2]
+[exit 0]
+=== accessor-chain
+| [1, 2]
+[exit 0]
+=== accessor-through-an-attribute
+| [2, 3]
+[exit 0]
+=== accessor-named-at-run-time
+| [1, 2]
+[exit 0]
+=== accessor-at-sigil-form
+| [1, 2]
+[exit 0]
+=== attribute-itself
+| [1, 2]
+| {:b(2)}
+[exit 0]
+=== written-method-returns-the-array
+| [1, 2]
+[exit 0]
+=== written-rw-method-returns-the-array
+| [1, 2]
+[exit 0]
+=== private-method-returns-the-array
+| [1, 2]
+[exit 0]
+=== sub-returns-the-array
+| [1, 2]
+[exit 0]
+=== sub-returns-the-hash
+| {:b(2)}
+[exit 0]
+=== sigilless-array
+| [1, 2]
+| Array
+[exit 0]
+=== sigilless-hash
+| {:b(2)}
+| Hash
+[exit 0]
+=== scalar-holding-an-array
+| $((1, 2).Seq)
+| [1, 2, 3]
+[exit 0]
+=== decontainerized-scalar
+| $[1, 2]
+| $[2]
+| ${:b(2)}
+[exit 0]
+=== at-contextualizer
+| $[1, 2]
+| $[2]
+| ${:b(2)}
+[exit 0]
+=== array-element
+| [(1, 2, 3).Seq, [5, 4]]
+| Seq
+[exit 0]
+=== hash-element
+| {:a($((1, 2, 3).Seq))}
+[exit 0]
+=== element-of-an-accessor
+| [(1, 2, 3).Seq,]
+[exit 0]
+=== the-container-is-kept
+| $[1, 2]
+| [1, 2]
+| [2]
+[exit 0]
+=== the-answer-is-the-container
+| $[1, 2]
+| Array
+| $[1, 2, 9]
+[exit 0]
+=== methods-that-answer-a-seq
+| [1, 2, 3, 3]
+| [1, 2, 3]
+| [2, 4, 6]
+| [4, 6]
+| [6, 4]
+| [(6,), (4,)]
+[exit 0]
+=== methods-that-answer-a-list-or-an-item
+| [1, 2, 3]
+| [1, 2, 3]
+| [2, 3, 1]
+| [3]
+| ["3"]
+[exit 0]
+=== mutator-that-answers-the-array
+| [1, 2, 3, 4]
+| [1, 2, 3, 4]
+[exit 0]
+=== typed-array-attribute
+| Array[Int].new(2, 3, 4)
+[exit 1 ?]
+=== spelled-without-spaces-and-with-a-colon
+| [1, 2, 3]
+| [1, 2]
+| [1]
+[exit 0]
+=== sub-as-the-method
+| [1, 2]
+| [1, 2]
+[exit 0]
+=== hyper
+| [2, 3, 4]
+| Array
+[exit 0]
+=== topic-is-the-accessor-array
+| [1, 2]
+| [2, 1]
+[exit 0]
+=== the-plain-assignment
+| [1, 2]
+| (2, 3).Seq
+| (3, 4).Seq
+| {:b(2)}
+[exit 0]
+=== the-other-assignment-operators
+[skip timeout]
+=== reversed-comma-assignment
+| 2
+| Array
+[exit 0]
+=== a-variable-as-before
+| [1, 2]
+| {:b(2)}
+| A
+[exit 0]
+=== variable-container-is-kept
+| $[1, 2]
+| [1, 2]
+| ${:b(2)}
+[exit 0]
+=== variable-of-a-routine
+| [3, 2, 1]
+| {:b(2)}
+[exit 0]
+=== variable-keeps-its-type
+| Array[Int].new(2, 3, 4)
+| (my Int % = :a(2))
+[exit 1 ?]
+=== variable-hash-keeps-its-type
+[exit 1 ?]
+=== variable-keeps-its-default-and-nativeness
+| 9
+| array[int].new(3, 2, 1)
+| array[num].new(2e0, 1e0)
+[exit 0]
+=== variable-shaped
+| Array.new(:shape(2, 2), [5, 6], [7, 8])
+| (2 2)
+[exit 0]
+=== variable-shaped-takes-flat-data
+[exit 1 X::Assignment::ToShaped]
+=== self-of-a-scalar-variable
+[exit 1 X::Assignment::RO]
+=== pair-value
+| :a([1, 2, 3])
+| [1, 2, 3]
+[exit 0]
+=== variable-holding-a-list
+[exit 1 X::Assignment::RO]
+=== element-reached-by-a-method
+| [(1, 2, 3).Seq, [5, 4]]
+| [(1, 2, 3).Seq, (4, 5).Seq]
+| {:a($((1, 2, 3).Seq))}
+| $((4, 5).Seq)
+[exit 0]
+=== routine-answers-a-scalar
+| $((1, 2).Seq)
+[exit 1 X::AdHoc]
+=== method-answers-a-scalar-attribute
+| $((1, 2).Seq)
+[exit 1 X::AdHoc]
+=== invocant-runs-once
+| [1, 2] 1
+| 1
+[exit 0]
+=== array-of-nums-and-odd-answers
+| [1e0, 2e0]
+| 1
+| Junction
+| [1]
+[exit 0]
+=== immutable-answers
+[exit 1 X::Assignment::RO]
+=== immutable-literal
+[exit 1 X::Assignment::RO]
+=== immutable-seq-and-value
+| X::Assignment::RO
+| X::Assignment::RO
+| [1, 2, 3]
+[exit 0]
+=== topic-hash
+| {:b(2)}
+| {:b(2)}
+[exit 0]
+=== topic-is-an-element
+| [(2, 1).Seq, (4, 3).Seq]
+| [(1, 2).Seq, (4, 3).Seq]
+| [2 1]
+| [4 3]
+[exit 0]

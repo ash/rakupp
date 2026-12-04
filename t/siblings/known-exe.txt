@@ -7,3 +7,7 @@ ltm-nested/multi-token-candidates-documented-gap
 readers-over-bare-values/bound-plus-assign
 readers-over-bare-values/given-plus-assign
 readers-over-bare-values/sort-placeholder-assign
+dot-assign-stores-as-assign/topic-hash
+dot-assign-stores-as-assign/topic-is-the-accessor-array
+dot-assign-stores-as-assign/variable-shaped
+dot-assign-stores-as-assign/variable-shaped-takes-flat-data

@@ -547,8 +547,9 @@ std::vector<PrecompEntry> precompCacheList();
 std::pair<size_t, unsigned long long> precompCacheClear();
 
 struct EnvExtras {
-    // `given @a` / `with @a`: `$_` IS the Array, not a Scalar holding it, so
-    // assigning the topic list-assigns @a (`with @a { .=uc }`, inplace.t)
+    // `given @a` / `with @a`: `$_` IS the Array (or the Hash, `given %h`), not
+    // a Scalar holding it, so a store to the topic fills it (`with @a { .=uc }`,
+    // inplace.t)
     bool topicBindsArray = false;
     // A ROUTINE scope's own routine, when a block made in it mentions
     // `&?ROUTINE` or `samewith` and may run after it returns or on another
@@ -3038,6 +3039,8 @@ public:
     // what `@a = …` stores into an `@` container (evalAssign's, and compiled
     // code's for a native array: rtNativeArrayNew, rtArrayAssignTo)
     void arrayStore(Value& lv, Value& rhs, bool isAssign, bool dollarSource, const std::string& tname);
+    void hashStore(Value& lv, Value& rhs, bool isAssign, const std::string& tname);   // …and `%h = …` into a `%` one
+    static char selfContainer(const Value& v);   // '@' / '%': an Array / a Hash itself, which a store fills (`.=`, a topic)
     void bindPositional(Value& lv, Value& rhs, bool dollarSource, const std::string& tname);   // `@a := v` (Interpreter.cpp)
     void refuseLazyNative(const Value& lv, const Value& rhs);   // …before it: a native array takes no lazy list
     // Run the innermost CONTROL handler for a `warn` (CX::Warn). True = the

@@ -1,0 +1,130 @@
+# `self.components .= head(2)` on a `has @.components` attribute bound the
+# attribute to the Seq `.head` answered: the next two `.map` over it died
+# with "The iterator of this Seq is already in use/consumed" (the Cartesian
+# rule of Math::NIntegrate 0.0.14). `.=` chose a list store only when its
+# target was written as an `@` or `%` variable.
+# Class: `X .= m` stores what `X = X.m` stores. An Array or a Hash that X
+# names takes a list assignment into itself, whatever expression X is; a
+# scalar container takes the answer as one item.
+=== accessor-array
+class A { has @.c }; my $o = A.new(c => (1, 2, 3)); $o.c .= head(2); say $o.c.raku; say $o.c.map(* + 1).raku; say $o.c.map(* + 2).raku;
+=== accessor-array-from-self
+class A { has @.c; method go { self.c .= head(2); self } }; my $o = A.new(c => (1, 2, 3)).go; say $o.c.raku; say $o.c.WHAT.raku;
+=== accessor-array-from-a-role
+role R { has @.c }; class A does R { method go { self.c = flat self.c xx 2; self.c .= head(3); self } }; my $o = A.new(c => (1, 2)).go; say $o.c.raku; say $o.c.map(* + 1).raku; say $o.c.map(* + 2).raku;
+=== accessor-array-from-a-parent
+class P { has @.c }; class A is P { method go { self.c .= reverse; self } }; say A.new(c => (1, 2, 3)).go.c.raku;
+=== accessor-array-is-rw
+class A { has @.c is rw }; my $o = A.new(c => (1, 2, 3)); $o.c .= head(2); say $o.c.raku;
+=== accessor-hash
+class A { has %.h }; my $o = A.new(h => { a => 1, b => 2 }); $o.h .= grep(*.value > 1); say $o.h.raku; say $o.h.WHAT.raku;
+=== accessor-hash-from-self
+class A { has %.h; method go { self.h .= map({ .key => .value * 2 }); self } }; say A.new(h => { a => 1 }).go.h.raku;
+=== accessor-scalar-is-rw
+class A { has $.c is rw }; my $o = A.new(c => [1, 2, 3]); $o.c .= head(2); say $o.c.raku; say $o.c.WHAT.raku;
+=== accessor-scalar-read-only
+class A { has $.c }; my $o = A.new(c => [1, 2, 3]); $o.c .= head(2); say $o.c.raku;
+=== accessor-chain
+class I { has @.c }; class A { has $.i }; my $o = A.new(i => I.new(c => (1, 2, 3))); $o.i.c .= head(2); say $o.i.c.raku;
+=== accessor-through-an-attribute
+class I { has @.c }; class A { has $.i; method go { $!i.c .= tail(2); self } }; say A.new(i => I.new(c => (1, 2, 3))).go.i.c.raku;
+=== accessor-named-at-run-time
+class A { has @.c }; my $o = A.new(c => (1, 2, 3)); my $n = 'c'; $o."$n"() .= head(2); say $o.c.raku;
+=== accessor-at-sigil-form
+class A { has @.c; method go { @.c .= head(2); self } }; say A.new(c => (1, 2, 3)).go.c.raku;
+=== attribute-itself
+class A { has @.c; has %.h; method go { @!c .= head(2); %!h .= grep(*.value > 1); self } }; my $o = A.new(c => (1, 2, 3), h => { a => 1, b => 2 }); $o.go; say $o.c.raku; say $o.h.raku;
+=== written-method-returns-the-array
+class A { has @!c = 1, 2, 3; method c { @!c }; method show { @!c.raku } }; my $o = A.new; $o.c .= head(2); say $o.show;
+=== written-rw-method-returns-the-array
+class A { has @!c = 1, 2, 3; method c is rw { @!c }; method show { @!c.raku } }; my $o = A.new; $o.c .= head(2); say $o.show;
+=== private-method-returns-the-array
+class A { has @!c = 1, 2, 3; method !c { @!c }; method go { self!c .= head(2); @!c.raku } }; say A.new.go;
+=== sub-returns-the-array
+my @a = 1, 2, 3; sub f { @a }; f() .= head(2); say @a.raku;
+=== sub-returns-the-hash
+my %h = a => 1, b => 2; sub f { %h }; f() .= grep(*.value > 1); say %h.raku;
+=== sigilless-array
+my \a = [1, 2, 3]; a .= head(2); say a.raku; say a.WHAT.raku;
+=== sigilless-hash
+my \h = { a => 1, b => 2 }; h .= grep(*.value > 1); say h.raku; say h.WHAT.raku;
+=== scalar-holding-an-array
+my $a = [1, 2, 3]; $a .= head(2); say $a.raku; my @b = 1, 2, 3; my $r = @b; $r .= head(2); say @b.raku;
+=== decontainerized-scalar
+my $a = [1, 2, 3]; $a<> .= head(2); say $a.raku; $a.self .= tail(1); say $a.raku; my $h = { a => 1, b => 2 }; $h<> .= grep(*.value > 1); say $h.raku;
+=== at-contextualizer
+my $b = [1, 2, 3]; @$b .= head(2); say $b.raku; @($b) .= tail(1); say $b.raku; my $h = { a => 1, b => 2 }; %$h .= grep(*.value > 1); say $h.raku;
+=== array-element
+my @a = [3, 1, 2], [5, 4]; @a[0] .= sort; say @a.raku; say @a[0].WHAT.raku;
+=== hash-element
+my %h = a => [3, 1, 2]; %h<a> .= sort; say %h.raku;
+=== element-of-an-accessor
+class A { has @.c }; my $o = A.new(c => ([3, 1, 2],)); $o.c[0] .= sort; say $o.c.raku;
+=== the-container-is-kept
+class A { has @.c }; my $o = A.new(c => (1, 2, 3)); my $held = $o.c; my @m := $o.c; $o.c .= head(2); say $held.raku; say @m.raku; @m .= tail(1); say $o.c.raku;
+=== the-answer-is-the-container
+class A { has @.c }; my $o = A.new(c => (1, 2, 3)); my $r = ($o.c .= head(2)); say $r.raku; say $r.WHAT.raku; $o.c.push(9); say $r.raku;
+=== methods-that-answer-a-seq
+class A { has @.c }; my $o = A.new(c => (3, 1, 2, 3)); $o.c .= sort; say $o.c.raku; $o.c .= unique; say $o.c.raku; $o.c .= map(* * 2); say $o.c.raku; $o.c .= grep(* > 2); say $o.c.raku; $o.c .= reverse; say $o.c.raku; $o.c .= rotor(1); say $o.c.raku;
+=== methods-that-answer-a-list-or-an-item
+class A { has @.c }; my $o = A.new(c => (1, 2, 3)); $o.c .= List; say $o.c.raku; $o.c .= Array; say $o.c.raku; $o.c .= rotate; say $o.c.raku; $o.c .= elems; say $o.c.raku; $o.c .= join('-'); say $o.c.raku;
+=== mutator-that-answers-the-array
+class A { has @.c }; my $o = A.new(c => (1, 2, 3)); $o.c .= push(4); say $o.c.raku; $o.c .= self; say $o.c.raku;
+=== typed-array-attribute
+class A { has Int @.c }; my $o = A.new(c => (1, 2, 3)); $o.c .= map(* + 1); say $o.c.raku; $o.c .= map(*.Str); say $o.c.raku;
+=== spelled-without-spaces-and-with-a-colon
+class A { has @.c }; my $o = A.new(c => (1, 2, 3, 4)); $o.c.=head(3); say $o.c.raku; $o.c .= head: 2; say $o.c.raku; $o.c .= "head"(1); say $o.c.raku;
+=== sub-as-the-method
+class A { has @.c }; my $o = A.new(c => (1, 2, 3)); sub two(@x) { @x.head(2) }; $o.c .= &two; say $o.c.raku; my @v = 1, 2, 3; @v .= &two; say @v.raku;
+=== hyper
+class A { has @.c }; my $o = A.new(c => (1, 2, 3)); $o.c>>.=succ; say $o.c.raku; say $o.c.WHAT.raku;
+=== topic-is-the-accessor-array
+class A { has @.c }; my $o = A.new(c => (1, 2, 3)); given $o.c { .=head(2) }; say $o.c.raku; with $o.c { .=reverse }; say $o.c.raku;
+=== the-plain-assignment
+class A { has @.c; has %.h }; my $o = A.new(c => (1, 2, 3)); $o.c = $o.c.head(2); say $o.c.raku; say $o.c.map(* + 1).raku; say $o.c.map(* + 2).raku; $o.h = (a => 1, b => 2).grep(*.value > 1); say $o.h.raku;
+=== the-other-assignment-operators
+class A { has @.c }; my $o = A.new(c => (1, 2)); $o.c xx= 2; say $o.c.elems; say $o.c.WHAT.raku; $o.c »+=» 1; say $o.c.WHAT.raku;
+=== reversed-comma-assignment
+class A { has @.c }; my $o = A.new(c => (1, 2)); $o.c [R,]= 0; say $o.c.elems; say $o.c.WHAT.raku;
+=== a-variable-as-before
+my @a = 1, 2, 3; @a .= head(2); say @a.raku; my %h = a => 1, b => 2; %h .= grep(*.value > 1); say %h.raku; my $s = 'a'; $s .= uc; say $s;
+=== variable-container-is-kept
+my @a = 1, 2, 3; my $r = @a; my @z := @a; @a .= head(2); say $r.raku; say @z.raku; my %h = a => 1, b => 2; my $q = %h; %h .= grep(*.value > 1); say $q.raku;
+=== variable-of-a-routine
+sub f(@p) { @p .= reverse }; my @c = 1, 2, 3; f(@c); say @c.raku; sub g(%p) { %p .= grep(*.value > 1) }; my %c = a => 1, b => 2; g(%c); say %c.raku;
+=== variable-keeps-its-type
+my Int @t = 1, 2, 3; @t .= map(* + 1); say @t.raku; my Int %ht = a => 1; %ht .= map({ .key => .value + 1 }); say %ht.raku; @t .= map(*.Str); say @t.raku;
+=== variable-hash-keeps-its-type
+my Int %ht = a => 1; %ht .= map({ .key => 'x' }); say %ht.raku;
+=== variable-keeps-its-default-and-nativeness
+my @d is default(9) = 1, 2, 3; @d .= head(2); say @d[5]; my int @n = 1, 2, 3; @n .= reverse; say @n.raku; my num @f = 1e0, 2e0; @f .= reverse; say @f.raku;
+=== variable-shaped
+my @c[2;2] .= new(:shape(2, 2), (5, 6), (7, 8)); say @c.raku; say @c.shape;
+=== variable-shaped-takes-flat-data
+my @s[2;2] = (1, 2), (3, 4); @s .= map(* + 1); say @s.raku;
+=== self-of-a-scalar-variable
+my $x = 'a'; $x.self .= uc; say $x;
+=== pair-value
+my $p = a => [3, 1, 2]; $p.value .= sort; say $p.raku; my @a = 3, 1, 2; my $q = a => @a; $q.value .= sort; say @a.raku;
+=== variable-holding-a-list
+my @l := (1, 2, 3); @l .= reverse; say @l.raku;
+=== element-reached-by-a-method
+my @e = [3, 1, 2], [5, 4]; @e.AT-POS(0) .= sort; say @e.raku; @e.tail .= sort; say @e.raku; my %h = a => [3, 1, 2]; %h.AT-KEY('a') .= sort; say %h.raku; say @e.AT-POS(1).raku;
+=== routine-answers-a-scalar
+my $s = [1, 2, 3]; sub f { $s }; sub frw is rw { $s }; frw() .= head(2); say $s.raku; $s = [1, 2, 3]; f() .= head(2); say $s.raku;
+=== method-answers-a-scalar-attribute
+class A { has $!p = [1, 2, 3]; method m { $!p }; method mrw is rw { $!p }; method show { $!p.raku } }; my $o = A.new; $o.mrw .= head(2); say $o.show; my $q = A.new; $q.m .= head(2); say $q.show;
+=== invocant-runs-once
+my @a = 1, 2, 3; my $n = 0; sub f { $n++; @a }; f() .= head(2); say @a.raku, " $n"; class A { has @!c = 1, 2, 3; has $.k = 0; method c { $!k++; @!c } }; my $o = A.new; $o.c .= head(2); say $o.k;
+=== array-of-nums-and-odd-answers
+my @a = 1e0, 2e0, 3e0; sub f { @a }; f() .= head(2); say @a.raku; f() .= any; say @a.elems; say @a[0].WHAT.raku; f() .= elems; say @a.raku;
+=== immutable-answers
+my @l = 1, 2, 3; @l.List .= reverse; say @l.raku;
+=== immutable-literal
+(1, 2, 3) .= reverse;
+=== immutable-seq-and-value
+my @z = 1, 2, 3; sub g { @z.map(* + 1) }; sub h { 42 }; try { g() .= head(1) }; say $!.^name; try { h() .= succ }; say $!.^name; say @z.raku;
+=== topic-hash
+my %h = a => 1, b => 2; given %h { .=grep(*.value > 1) }; say %h.raku; class A { has %.h }; my $o = A.new(h => { a => 1, b => 2 }); given $o.h { .=grep(*.value > 1) }; say $o.h.raku;
+=== topic-is-an-element
+my @aoa = [1, 2], [3, 4]; for @aoa { .=reverse }; say @aoa.raku; given @aoa[0] { .=reverse }; say @aoa.raku; for [1, 2], [3, 4] { .=reverse; .say };

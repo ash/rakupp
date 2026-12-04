@@ -6467,6 +6467,7 @@ bool Interpreter::packedCopy(const Value& rhs, const std::string& keepType, Valu
 }
 
 void coerceElemValue(Interpreter& I, const std::string& want, Value& v, char how = 'o');   // InterpreterBinding.cpp
+void checkObjHashKey(const Value& base, Value& k);   // InterpreterCore.cpp
 Value nilElemDefault(const Value& v, const Value& container);   // InterpreterCore.cpp
 
 // A NATIVE array stores every element there and then, so it cannot take a
@@ -6719,6 +6720,245 @@ void Interpreter::arrayStore(Value& lvRef, Value& rhs, bool isAssign, bool dolla
     }
     if (!keepType.empty() && lv->ofType().empty()) lv->ofTypeM() = keepType;
     if (keepDefault && !lv->elemDefault()) lv->elemDefaultM() = keepDefault;
+}
+
+// What `%h = …` stores into the `%` container `lvRef` (evalAssign's, and
+// `.=`'s into a Hash: assignChecked), and a bind the evalAssign arms before
+// it leave: a Map refuses, a Set/Bag/Mix variable takes its one fill, and a
+// Hash is refilled where it is, so whatever else holds it sees the new
+// contents, keeping its value type, key type, element default and the user
+// class it is. `tname`: the container's name, for messages.
+void Interpreter::hashStore(Value& lvRef, Value& rhs, bool isAssign, const std::string& tname) {
+    Value* lv = &lvRef;
+    // A name BOUND to a Map names an immutable container, so assigning a
+    // new list of pairs to it is refused outright (sheet HM-14) — it
+    // used to replace the Map with a plain Hash and lose the type.
+    if (isAssign && lv->t == VT::Hash && lv->hashKind == "Map") throwImmutable(*lv);
+    static const std::set<std::string> setty = {
+        "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
+    std::string keepType = lv->ofType(); // typed container: `my Int %h` keeps Int
+    auto keepDefault = lv->elemDefault();    // …and its `is default(…)` element default
+    // …and a USER container class keeps its TYPE. `my %h is MyHash = …`
+    // declares the variable to BE a MyHash; the assignment replaces the
+    // CONTENTS, not the container. Losing it made `%h.^name` answer Hash
+    // and `%h ~~ MyHash` False the moment the declaration carried an
+    // initialiser — AccountableBagHash's first assertion, with EERPG
+    // behind it. (A class with its own STORE never reaches here.)
+    std::string keepKind = lv->t == VT::Hash && !lv->hashKind.empty() &&
+                           classes_.count(lv->hashKind.str())
+                         ? lv->hashKind.str() : std::string();
+    if (lv->t == VT::Hash && setty.count(lv->hashKind)) { // my %h is Set = 1,2,3
+        // Set/Bag/Mix are immutable — only the initial (empty) fill assigns
+        if (lv->hash() && !lv->hash()->empty() &&
+            (lv->hashKind == "Set" || lv->hashKind == "Bag" || lv->hashKind == "Mix"))
+            throwImmutable(*lv);
+        std::string keyT = lv->ofType();
+        Value nh = makeBaggy(rhs.flatten(), lv->hashKind);
+        if (!keyT.empty() && nh.hash()) // parameterized: keys must match `is Bag[Int]`
+            for (auto& kv : *nh.hash()) {
+                Value orig = kv.second.elemKey() ? *kv.second.elemKey() : Value::str(kv.first);
+                if (!typeOrSubsetMatches(orig, keyT))
+                    throw RakuError{Value::typeObj("X::TypeCheck::Binding::Parameter"),
+                        "Type check failed for " + lv->hashKind + " key; expected " +
+                        keyT + " but got " + orig.gist()};
+            }
+        raceW(lv) = nh;
+        lv->ofTypeM() = keyT;
+    }
+    else {
+        // `=` STORES (a Set's pairs land in a plain Hash); `:=` BINDS the
+        // right-hand side itself, so `my %s := set <a b>` stays a Set
+        bool keepObjKeyed = lv->t == VT::Hash && lv->objKeyed;
+        Value nv = coerceHash(rhs, /*store=*/isAssign, keepObjKeyed);
+        // a typed hash (`my Int %h = a => "x"`) checks every value in
+        if (std::string want = elemTypeOfSpec(keepType); !want.empty() && nv.hash())
+            for (auto& kv : *nv.hash()) {
+                coerceElemValue(*this, want, kv.second);
+                checkElemType(want, kv.second, tname);
+                checkElemSmiley(tname, want, kv.second);   // `my Int:D %h = a => Nil`
+            }
+        if (lv->t == VT::Hash && lv->hash() && nv.hash() && lv->hash() != nv.hash()) { raceKeys(lv->hash(), RaceAcc::Write);
+            *lv->hash() = *nv.hash(); // refill in place, keep container identity
+            nv.setHash(lv->hashS());
+        }
+        raceW(lv) = nv;
+        if (keepObjKeyed) lv->objKeyed = true; // the shape survives refills
+        // a COERCION key type (`my %h{Int(Str)} = "10" => 42`): every key
+        // is coerced on the way in, as a single-key store does
+        if (keepObjKeyed && lv->hash()) {
+            Value probe = *lv; if (probe.ofType().empty()) probe.ofTypeM() = keepType;
+            const std::string kt = objHashKeyType(probe);
+            if (!kt.empty() && kt.back() == ')' && kt.find('(') != std::string::npos) {
+                std::vector<std::pair<Value, Value>> ents;
+                for (auto& kv : *lv->hash())
+                    ents.push_back({hashEntryKey(*lv, kv.first, kv.second), kv.second});
+                lv->hash()->clear();
+                for (auto& e : ents) {
+                    Value k = e.first;
+                    checkObjHashKey(probe, k);
+                    const std::string key = hashSubKey(k, &probe);
+                    Value stored = k; stored.itemized = false;
+                    lv->hash()->setObjKey(key, stored);
+                    Value sv = e.second;
+                    if (sv.hasPairKey()) sv.setPairKey(stored);
+                    (*lv->hash())[key] = sv;
+                }
+            }
+        }
+    }
+    if (!keepType.empty() && lv->ofType().empty()) lv->ofTypeM() = keepType;
+    if (keepDefault && !lv->elemDefault()) lv->elemDefaultM() = keepDefault;
+    if (!keepKind.empty() && lv->t == VT::Hash) lv->hashKind = keepKind;
+}
+
+// '@' or '%' when `v` is an Array or a Hash ITSELF, the container a store
+// fills: no item (a Scalar holding one), no List, Seq, Junction or Map.
+char Interpreter::selfContainer(const Value& v) {
+    if (v.itemized || !v.hashKind.empty()) return 0;
+    if (v.t == VT::Array && v.arr() && !v.isList && !isJunction(v)) return '@';
+    return v.t == VT::Hash && v.hash() ? '%' : 0;
+}
+
+// What `X .= m` stores into X: `v` is what the method answered, `invVal` what
+// X evaluated to. (evalMethodCall's `.=`, and a hyper `»op=»` into a variable.)
+Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
+    // `(Foo.new) .= meth`: an invocant with no container behind it is an
+    // OBJECT, and assigning to an object is its STORE (Rakudo's assign to a
+    // non-container) — the invocant is already evaluated, so it is not re-run
+    // (…parenthesized too: `(my class Foo {…}.new).=foo`)
+    std::function<bool(Expr*)> freshObj = [&](Expr* t) -> bool {
+        if (t->kind == NK::ListExpr && static_cast<ListExpr*>(t)->items.size() == 1)
+            return freshObj(static_cast<ListExpr*>(t)->items[0].get());
+        if (t->kind == NK::Call || t->kind == NK::Unary) return true;   // (a `do`/declaration term too)
+        if (t->kind != NK::MethodCall) return false;
+        const std::string& mn = static_cast<MethodCall*>(t)->method;
+        return mn == "new" || mn == "bless" || mn == "clone" || mn == "CREATE";
+    };
+    // …and the answer is the OBJECT the value was stored into, as an
+    // assignment answers its target
+    if (invVal && target && freshObj(target) &&
+        invVal->t == VT::Object && invVal->obj() && invVal->obj()->cls &&
+        invVal->obj()->cls->findMethod("STORE")) {
+        methodCall(*invVal, "STORE", ValueList{v});
+        return *invVal;
+    }
+    // `(@a.self) .= lc` — `.self` answers its invocant, container and all, so
+    // the store is `@a .= lc`'s (inplace.t). (Of a `$` variable it answers the
+    // value: `$x.self .= uc` has no container to write.)
+    {
+        Expr* it = target;
+        if (it && it->kind == NK::ListExpr && static_cast<ListExpr*>(it)->items.size() == 1)
+            it = static_cast<ListExpr*>(it)->items[0].get();
+        if (it && it->kind == NK::MethodCall) {
+            auto* sm = static_cast<MethodCall*>(it);
+            if (sm->method == "self" && sm->args.empty() && !sm->meta && !sm->hyper && !sm->methodExpr &&
+                sm->inv && sm->inv->kind == NK::VarExpr &&
+                std::strchr("@%", static_cast<VarExpr*>(sm->inv.get())->name.c_str()[0]))
+                target = sm->inv.get();
+        }
+    }
+    // A parenthesised list target distributes: `($a, $b) .= reverse` is the
+    // mutating form of `($a, $b) = ($a, $b).reverse`, and lvalue() has nothing
+    // to hand back for the list itself.
+    if (target && target->kind == NK::ListExpr) {
+        assignListTarget(static_cast<ListExpr*>(target), v);
+        return v;
+    }
+    // `X .= m` stores what `X = X.m` stores. An `@` or `%` variable is filled
+    // where it is, by the routine `=` fills it with (arrayStore, hashStore):
+    // whatever else holds the container sees the new contents, and its element
+    // type, default and nativeness check what goes in. `@a .= repeated` stores
+    // an Array, not the Seq the method answered, and `%h .= Hash` a Hash.
+    // (t/siblings/families/dot-assign-stores-as-assign)
+    char fill = 0;          // '@' / '%': the target names an Array / a Hash itself
+    Value* lv = nullptr;
+    Value held;             // …one that nothing here names (`f() .= head(2)`): the invocant's value is it
+    if (target && target->kind == NK::VarExpr) {
+        const std::string& nm = static_cast<VarExpr*>(target)->name;
+        // (a SHAPED array is already the Array it will be — coercing it would
+        // flatten its rows: `my @c[2;2] .= new(:shape(2,2), …)`)
+        if (!nm.empty() && nm[0] == '@' && !(v.t == VT::Array && v.shape())) fill = '@';
+        else if (!nm.empty() && nm[0] == '%') fill = '%';
+        // …and a `$` ITEMIZES it, as `=` does: `$x .= split(',')` is `$(…)` (rakudo#3621)
+        else if (!nm.empty() && nm[0] == '$' && (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range)) v.itemized = true;
+    }
+    // Any other target is judged by what it EVALUATED to, not by how it is
+    // written: an accessor of an `@`/`%` attribute, a method or a sub that
+    // answers the Array, a sigilless name, `$x.self`. An Array or a Hash that
+    // is no item takes the store into itself (selfContainer), through the
+    // value: it shares the container's storage, and nothing runs a second
+    // time to find a slot. An element (an Index) is a scalar container
+    // whatever it holds. So is a `$` attribute, which holds an Array without
+    // the item flag: a method call asks lvalue() whether it named one.
+    else if (target && invVal && target->kind != NK::Index && (fill = selfContainer(*invVal))) {
+        if (target->kind == NK::MethodCall) {
+            tctx().lastLvalueAttr = nullptr;
+            try { lv = lvalue(target); } catch (RakuError&) { lv = nullptr; }   // (a read-only route to it is still the Array)
+            if (lv && tctx().lastLvalueAttr) fill = 0;
+            // …and the slot is used when it is that very Array's (a typed or a packed attribute's own)
+            else if (lv && (lv->itemized || lv->t != invVal->t ||
+                            (fill == '@' ? lv->arr() != invVal->arr() : lv->hash() != invVal->hash()))) lv = nullptr;
+            tctx().lastLvalueAttr = nullptr;
+        }
+        if (fill && !lv) { held = *invVal; lv = &held; }
+    }
+    // What is left stores into a scalar container, which holds a list as ONE
+    // item: `$o.x .= grep(…)` on a `has $.x is rw`, `rw-sub() .= sort`.
+    if (!fill && target && target->kind != NK::VarExpr && target->kind != NK::Index && target->kind != NK::ListExpr &&
+        (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range)) v.itemized = true;
+    if (fill) {
+        if (!lv) lv = lvalue(target);
+        if (lv != &held && lv->readonly) throwNotWritable(*lv);
+        v.readonly = v.immutableBind = false;                 // the flag marks the container, not the value
+        // (the method answered the container itself: `@a .= push(4)`, `.= self`)
+        const bool same = lv->t == v.t && !v.isList && !v.itemized &&
+                          (fill == '@' ? v.arr() && lv->arr() == v.arr() : v.hash() && lv->hash() == v.hash());
+        if (same) return *lv;
+        v.itemized = false;
+        if (fill == '%') hashStore(*lv, v, true, containerNameOf(target, '%'));
+        else if (lv->shape() && !lv->shape()->empty()) rtShapedStore(*lv, coerceArray(v), lv->ofType());   // (read before the rows are reset)
+        else { refuseLazyNative(*lv, v); arrayStore(*lv, v, true, false, containerNameOf(target, '@')); }
+        // (a store that replaced the held copy's storage, a Junction's or a Blob's, fills the Array from it)
+        if (lv == &held && fill == '@' && held.arr() && invVal->arr() && held.arr() != invVal->arr()) *invVal->arr() = *held.arr();
+        if (lv == &held && fill == '%' && held.hash() && invVal->hash() && held.hash() != invVal->hash()) *invVal->hash() = *held.hash();
+        return *lv;
+    }
+    if (target && target->kind == NK::Index) tctx().lastLvalueElemType.clear();
+    else if (target && target->kind == NK::NameTerm && invVal && invVal->t == VT::Type) refuseTypeMutate(*invVal);   // `C .= new`: a type object is no container
+    if (!lv) lv = lvalue(target);
+    if (lv) {
+        if (lv->readonly) throwNotWritable(*lv);
+        v.readonly = v.immutableBind = false;                 // the flag marks the container, not the value
+        // a native converts or refuses what it is given, as `=` into it does:
+        // `$i .= Str` and `@ints[0] .= Str` die
+        const int nb = lv->natBits(); const bool ns = lv->natSigned, nf = lv->natFloat;
+        if (nb) { nativeUndefCheck(v, nullptr, lv); nativeAssignCheck(v, nb, nf, containerNameOf(target, '$'), ns); }
+        if (target && target->kind == NK::Index)
+            if (std::string t = std::exchange(tctx().lastLvalueElemType, {}); !t.empty() && !typeNameLead(t[0]) && isNativeTypeName(t))
+                nativeElemStore(t, v, 'o', tctx().lastLvalueElemIdx);
+        // a Proxy (a `take-rw` element as the topic) STOREs, as `=` does
+        if (lv->t == VT::Hash && lv->hashKind == "Proxy" && lv->hash() && lv->hash()->count("STORE")) {
+            Value stored = *lv;
+            proxyStore(stored, v);
+            return deproxy(stored);
+        }
+        // `with @a { .=uc }` — the topic IS @a (or the Hash): the store fills it
+        if (target && target->kind == NK::VarExpr && static_cast<VarExpr*>(target)->name == "$_" && tctx().cur)
+            if (const char topicFill = selfContainer(*lv)) {
+                Env* own = nullptr;
+                tctx().cur->findRaw("$_", &own);
+                if (own && own->ex && own->ex->topicBindsArray) {
+                    v.itemized = false;                       // (the `$_` itemizing above is a scalar's)
+                    if (topicFill == '%') hashStore(*lv, v, true, "$_");
+                    else arrayStore(*lv, v, true, false, "$_");
+                    return *lv;
+                }
+            }
+        raceW(lv) = std::move(v);
+        if (nb) wrapNative(*lv, nb, ns, nf);
+        return *lv;
+    }
+    return v;
 }
 
 // The packed-store lane (simpleSlot 7): `@a[$i] = EXPR` writes the word when

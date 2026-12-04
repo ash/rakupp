@@ -98,7 +98,7 @@ static void warnUninitKey(const Value& k) {
         " in string context.\nMethods .^name, .raku, .gist, or .say can be used to stringify it to something meaningful.";
     g_revInterp->warnUninit(msg);
 }
-static void checkObjHashKey(const Value& base, Value& k) {
+void checkObjHashKey(const Value& base, Value& k) {   // (hashStore asks too: InterpreterCalls.cpp)
     if (!base.objKeyed || base.t != VT::Hash) return;
     const std::string kt = objHashKeyType(base);
     // an `Any`-keyed hash still refuses what is not an Any (`%h{Mu.new}`)
@@ -2672,7 +2672,13 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
         }
         else if (tn.size() > 1 && tn[0] == '@' && topic.t == VT::Array && topic.arr())
             scope->x().topicBindsArray = true;
+        else if (tn.size() > 1 && tn[0] == '%' && selfContainer(topic) == '%')
+            scope->x().topicBindsArray = true;
     }
+    // …and so does any other expression that answers the Array or the Hash
+    // itself (`given $o.items { .=sort }`), an element apart: that is a Scalar
+    else if (!skip && !mainPointy && g->topic && g->topic->kind != NK::Index && selfContainer(topic))
+        scope->x().topicBindsArray = true;
     // (only when the block will RUN: `with Hash -> % (:$times!)` on an
     // undefined topic skips — binding it first died on the missing
     // named, which is Red's Mock driver on every unexpected query)
@@ -16907,91 +16913,13 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             if (opEq(a->op, ":=") && rhs.t == VT::Object && rhs.obj() && rhs.obj()->cls &&
                 typeOrSubsetMatches(rhs, "Associative"))
                 { *lv = rhs; return slotOut(lv, sink); }
-            // A name BOUND to a Map names an immutable container, so assigning a
-            // new list of pairs to it is refused outright (sheet HM-14) — it
-            // used to replace the Map with a plain Hash and lose the type.
-            if (opEq(a->op, "=") && lv->t == VT::Hash && lv->hashKind == "Map") throwImmutable(*lv);
-            static const std::set<std::string> setty = {
-                "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
-            std::string keepType = lv->ofType(); // typed container: `my Int %h` keeps Int
-            auto keepDefault = lv->elemDefault();    // …and its `is default(…)` element default
-            // …and a USER container class keeps its TYPE. `my %h is MyHash = …`
-            // declares the variable to BE a MyHash; the assignment replaces the
-            // CONTENTS, not the container. Losing it made `%h.^name` answer Hash
-            // and `%h ~~ MyHash` False the moment the declaration carried an
-            // initialiser — AccountableBagHash's first assertion, with EERPG
-            // behind it. (A class with its own STORE never reaches here.)
-            std::string keepKind = lv->t == VT::Hash && !lv->hashKind.empty() &&
-                                   classes_.count(lv->hashKind.str())
-                                 ? lv->hashKind.str() : std::string();
-            if (lv->t == VT::Hash && setty.count(lv->hashKind)) { // my %h is Set = 1,2,3
-                // Set/Bag/Mix are immutable — only the initial (empty) fill assigns
-                if (lv->hash() && !lv->hash()->empty() &&
-                    (lv->hashKind == "Set" || lv->hashKind == "Bag" || lv->hashKind == "Mix"))
-                    throwImmutable(*lv);
-                std::string keyT = lv->ofType();
-                Value nh = makeBaggy(rhs.flatten(), lv->hashKind);
-                if (!keyT.empty() && nh.hash()) // parameterized: keys must match `is Bag[Int]`
-                    for (auto& kv : *nh.hash()) {
-                        Value orig = kv.second.elemKey() ? *kv.second.elemKey() : Value::str(kv.first);
-                        if (!typeOrSubsetMatches(orig, keyT))
-                            throw RakuError{Value::typeObj("X::TypeCheck::Binding::Parameter"),
-                                "Type check failed for " + lv->hashKind + " key; expected " +
-                                keyT + " but got " + orig.gist()};
-                    }
-                raceW(lv) = nh;
-                lv->ofTypeM() = keyT;
+            hashStore(*lv, rhs, opEq(a->op, "="), targetName('%'));   // (InterpreterCalls.cpp, beside arrayStore)
+            // `my %h is Map = …` — the initialiser is the only fill a Map
+            // takes; from here on it is immutable (a re-assignment dies)
+            if (opEq(a->op, "=") && a->target->kind == NK::VarExpr && lv->t == VT::Hash) {
+                auto* tv = static_cast<VarExpr*>(a->target.get());
+                if (tv->declare && tv->d().containerIs == "Map") lv->hashKind = "Map";
             }
-            else {
-                // `=` STORES (a Set's pairs land in a plain Hash); `:=` BINDS the
-                // right-hand side itself, so `my %s := set <a b>` stays a Set
-                bool keepObjKeyed = lv->t == VT::Hash && lv->objKeyed;
-                Value nv = coerceHash(rhs, /*store=*/opEq(a->op, "="), keepObjKeyed);
-                // a typed hash (`my Int %h = a => "x"`) checks every value in
-                if (std::string want = elemTypeOfSpec(keepType); !want.empty() && nv.hash())
-                    for (auto& kv : *nv.hash()) {
-                        coerceElemValue(*this, want, kv.second);
-                        checkElemType(want, kv.second, targetName('%'));
-                        checkElemSmiley(targetName('%'), want, kv.second);   // `my Int:D %h = a => Nil`
-                    }
-                if (lv->t == VT::Hash && lv->hash() && nv.hash() && lv->hash() != nv.hash()) { raceKeys(lv->hash(), RaceAcc::Write);
-                    *lv->hash() = *nv.hash(); // refill in place, keep container identity
-                    nv.setHash(lv->hashS());
-                }
-                raceW(lv) = nv;
-                if (keepObjKeyed) lv->objKeyed = true; // the shape survives refills
-                // `my %h is Map = …` — the initialiser is the only fill a Map
-                // takes; from here on it is immutable (a re-assignment dies)
-                if (opEq(a->op, "=") && a->target->kind == NK::VarExpr && lv->t == VT::Hash) {
-                    auto* tv = static_cast<VarExpr*>(a->target.get());
-                    if (tv->declare && tv->d().containerIs == "Map") lv->hashKind = "Map";
-                }
-                // a COERCION key type (`my %h{Int(Str)} = "10" => 42`): every key
-                // is coerced on the way in, as a single-key store does
-                if (keepObjKeyed && lv->hash()) {
-                    Value probe = *lv; if (probe.ofType().empty()) probe.ofTypeM() = keepType;
-                    const std::string kt = objHashKeyType(probe);
-                    if (!kt.empty() && kt.back() == ')' && kt.find('(') != std::string::npos) {
-                        std::vector<std::pair<Value, Value>> ents;
-                        for (auto& kv : *lv->hash())
-                            ents.push_back({hashEntryKey(*lv, kv.first, kv.second), kv.second});
-                        lv->hash()->clear();
-                        for (auto& e : ents) {
-                            Value k = e.first;
-                            checkObjHashKey(probe, k);
-                            const std::string key = hashSubKey(k, &probe);
-                            Value stored = k; stored.itemized = false;
-                            lv->hash()->setObjKey(key, stored);
-                            Value sv = e.second;
-                            if (sv.hasPairKey()) sv.setPairKey(stored);
-                            (*lv->hash())[key] = sv;
-                        }
-                    }
-                }
-            }
-            if (!keepType.empty() && lv->ofType().empty()) lv->ofTypeM() = keepType;
-            if (keepDefault && !lv->elemDefault()) lv->elemDefaultM() = keepDefault;
-            if (!keepKind.empty() && lv->t == VT::Hash) lv->hashKind = keepKind;
         }
         else if (rhs.t == VT::Nil && opEq(a->op, "=") && a->target->kind == NK::Index) {
             // Storing Nil into an ELEMENT restores that element's default, the
@@ -32112,7 +32040,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
             // `.=` still mutates through an INDIRECT call: `$auth .= &url-decode`
             // is `$auth = url-decode($auth)` (HTTP::Tiny decodes the userinfo
             // this way), and the plain-method path below never sees it.
-            if (mc->mutate) return assignChecked(mc->inv.get(), cres); // `.=` is its STORED value
+            if (mc->mutate) return assignChecked(mc->inv.get(), cres, &inv); // `.=` is its STORED value
             return cres;
         }
         mc->method = mv.toStr(); // resolved here so write- routing below sees it
@@ -32857,7 +32785,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
                 throwNoMethod(std::move(res));
             }
             seqMint(res, inv);
-            if (mc->mutate) return assignChecked(mc->inv.get(), res); // `.=` is its STORED value
+            if (mc->mutate) return assignChecked(mc->inv.get(), res, &inv); // `.=` is its STORED value
             return res;
         }
         catch (RakuError& err) {

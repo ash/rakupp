@@ -47,6 +47,7 @@ bool isP5Pattern(std::string_view pat);   // InterpreterRegex.cpp: a `:P5`/`:Per
 std::string sameCase(const std::string& s, const std::string& pat);   // Builtins.cpp: `.samecase`, by grapheme
 std::shared_ptr<const Regex> compileRegexCached(const std::string& pat, const std::string& flags);   // InterpreterCore.cpp
 void growToIndexCheck(long long i);   // InterpreterCore.cpp: an index past the machine's memory is refused
+Value itemizeElem(const Value& v, bool fromList);   // InterpreterCore.cpp: an element as a subscript hands it out
 // A pattern for one `.contains` / `.comb` / `.split` call: the per-thread
 // cache's compiled form (these compiled it afresh on every call, half of a
 // `.split(/\s+/)` loop's time), or, when a `<?{…}>` needs this call's hooks on
@@ -2094,7 +2095,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 if (leaf) {
                     Value& slot = (*cur->arr())[(size_t)ix];
                     if (m == "EXISTS-POS") return Value::boolean(rtSlotExists(slot));
-                    if (m == "AT-POS") return slot.isHole() ? Value::any() : slot;
+                    if (m == "AT-POS") return slot.isHole() ? Value::any() : itemizeElem(slot, cur->isList);   // (as `@a[i]` reads it)
                     if (writes) {
                         // a slot BOUND to a plain value has no container to assign into
                         if (m == "ASSIGN-POS" && slot.readonly)
@@ -2135,7 +2136,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         bool in = i < (long long)inv.arr()->size();
         if (m == "EXISTS-POS") return Value::boolean(in && rtSlotExists((*inv.arr())[i]));
         // (past the end a List has no element default: `(1, 2, 3).AT-POS(5)` is Nil)
-        if (m == "AT-POS") return in && !(*inv.arr())[i].isHole() ? (*inv.arr())[i] : inv.isList ? Value::nil() : Value::any();
+        if (m == "AT-POS") return in && !(*inv.arr())[i].isHole() ? itemizeElem((*inv.arr())[i], inv.isList) : inv.isList ? Value::nil() : Value::any();
         if (m == "ASSIGN-POS") {
             Value v = args.size() > 1 ? args[1] : Value::any();
             if (i >= (1LL << 20)) growToIndexCheck(i);   // (an index past the machine's memory)
