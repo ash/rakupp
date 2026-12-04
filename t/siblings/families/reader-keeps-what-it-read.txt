@@ -1,0 +1,88 @@
+# URI 0.3.8's t/query.rakutest failed once `.=` stored as `=` does: its
+# DELETE-KEY keeps `@!query-form.grep({…}).map({…}).List`, then refills the
+# attribute, then returns the kept list. Read after the refill, the grep wrote
+# each old element back through `$_` into the refilled Array.
+# Class: a map or grep over an Array reads the elements the Array had when it
+# was last filled. Refilling the Array (`=`, `.=`, STORE) leaves a reader that
+# is still pending those elements, and what it writes goes to them, not to the
+# Array. A push, a pop or an element write is no refill: the reader sees it.
+=== grep-then-refill
+my @a = 1, 2, 3, 4; my $r = @a.grep(* < 3); @a = @a.grep(* > 2); say $r.raku, ' ', @a.raku;
+=== map-then-refill
+my @a = 1, 2, 3, 4; my $r = @a.map(* + 0); @a = 7, 8; say $r.raku, ' ', @a.raku;
+=== refill-clears
+my @a = 1, 2, 3, 4; my $r = @a.grep(* < 9); @a = (); say $r.raku; my @b = 1, 2; my $s = @b.map(* * 2); @b = Empty; say $s.raku, ' ', @b.raku;
+=== refill-longer-and-same-size
+my @a = 1, 2, 3, 4; my $r = @a.grep(* < 9); @a = 5, 6, 7, 8, 9, 10; say $r.raku; my @b = 1, 2; my $s = @b.map(* + 0); @b = 8, 9; say $s.raku;
+=== dot-assign
+my @a = 1, 2, 3, 4; my $r = @a.map(* + 1); @a .= reverse; say $r.raku, ' ', @a.raku; my $g = @a.grep(* > 2); @a .= grep(* < 3); say $g.raku, ' ', @a.raku;
+=== chained-assignment
+my @a = 1, 2, 3, 4; my $r = @a.grep(* < 3); my @ps = @a = @a.grep(* > 2); say $r.raku, ' ', @a.raku, ' ', @ps.raku;
+=== list-of-a-reader
+my @a = 1, 2, 3, 4; my $r = @a.grep(* < 3).List; @a = 9; say $r.raku; my $m = @a.map(* + 1).List; @a = 5, 6; say $m.raku;
+=== reader-chain
+my @a = 1, 2, 3, 4; my $r = @a.grep(* %% 2).map(* * 10).List; @a = @a.grep(* > 2); say $r.raku; my $c = @a.map(* + 0).grep(* > 1).head(2); @a = 7, 8; say $c.raku;
+=== through-an-alias
+my @a = 1, 2, 3, 4; my $r = @a.grep(* < 9); my @b := @a; @b = 8, 7; say $r.raku, ' ', @a.raku; my $h = @a; my $s = @a.map(* + 0); @$h = 1, 2; say $s.raku, ' ', @a.raku;
+=== through-store
+my @a = 1, 2, 3; my $r = @a.map(* + 0); @a.STORE((7, 8)); say $r.raku, ' ', @a.raku;
+=== midway
+my @a = 1, 2, 3, 4; my $i = @a.map(* + 1).iterator; say $i.pull-one; @a = 9, 9, 9, 9; say $i.pull-one, ' ', $i.pull-one, ' ', $i.pull-one, ' ', $i.pull-one =:= IterationEnd;
+=== refilled-twice
+my @a = 1, 2; my $r = @a.map(* + 0); @a = 3, 4; my $s = @a.map(* + 0); @a = 5, 6; say $r.raku, ' ', $s.raku, ' ', @a.raku;
+=== two-readers
+my @a = 1, 2, 3; my $r = @a.map(* + 0); my $s = @a.grep(* > 1); @a = 7; say $r.raku, ' ', $s.raku;
+=== writes-go-to-what-it-read
+my @a = 1, 2, 3; my $r = @a.map({ $_++ }); @a = 7, 8, 9; say $r.raku, ' ', @a.raku; my @b = 1, 2, 3; my $g = @b.grep({ $_ *= 2; True }); @b = 4, 5, 6; say $g.raku, ' ', @b.raku;
+=== attribute-typed
+class Q { has Pair @!q; submethod BUILD(:@q) { @!q = @q }; method vf($k) { @!q.grep({ .key eq $k }).map({ .value }).List }; method del($k) { my $r = self.vf($k); my @ps = @!q .= grep({ .key ne $k }); $r }; method show { @!q.gist } }; my $q = Q.new(q => (foo => 1, bar => 2, foo => 3, baz => True)); say $q.del('foo').raku; say $q.show;
+=== attribute-untyped
+class Q { has @.q; method vf($k) { @!q.grep({ .key eq $k }).map({ .value }).List }; method del($k) { my $r = self.vf($k); @!q = @!q.grep({ .key ne $k }); $r } }; my $q = Q.new(q => (a => 1, b => 2, a => 3)); say $q.del('a').raku; say $q.q.raku;
+=== typed-and-default
+my Int @t = 1, 2, 3; my $r = @t.map(* + 0); my $g = @t.grep(* > 1); @t = 7, 8; say $r.raku, ' ', $g.raku; my @d is default(5) = 1, 2; my $s = @d.map(* + 0); @d = 9; say $s.raku;
+=== native
+my int @n = 1, 2, 3; my $r = @n.map(* + 0); my $g = @n.grep(* > 1); @n = 7, 8; say $r.raku, ' ', $g.raku;
+=== grep-adverbs-and-matchers
+my @a = 1, 2, 3; my $k = @a.grep(* > 1, :k); my $p = @a.grep(* > 1, :p); my $kv = @a.grep(* > 1, :kv); my $t = @a.grep(Int); my $re = @a.grep(/2/); @a = 'x', 'y'; say $k.raku, ' ', $p.raku, ' ', $kv.raku, ' ', $t.raku, ' ', $re.raku;
+=== two-at-a-time
+my @a = 1, 2, 3, 4; my $r = @a.map(-> $x, $y { $x + $y }); my $g = @a.grep({ $^a + $^b > 3 }); @a = 9; say $r.raku, ' ', $g.raku;
+=== flatmap-and-sub-forms
+my @a = 1, 2; my $f = @a.flatmap({ $_, $_ }); my $m = map { $_ + 1 }, @a; my $g = grep { $_ > 1 }, @a; @a = 7, 8, 9; say $f.raku, ' ', $m.raku, ' ', $g.raku;
+=== for-over-a-reader
+my @a = 1, 2, 3; my @seen; for @a.map(* + 0) { @seen.push($_); @a = 7, 8, 9 if $_ == 1 }; say @seen.raku, ' ', @a.raku;
+=== for-over-the-array
+my @a = 1, 2, 3; my @seen; for @a { @seen.push($_); @a = 7, 8, 9 if $_ == 1 }; say @seen.raku, ' ', @a.raku;
+=== for-writes-after-a-refill
+my @a = 1, 2, 3; for @a { @a = 7, 8, 9 if $_ == 1; $_ = 0 }; say @a.raku;
+=== push-is-seen
+my @a = 1, 2, 3; my $r = @a.grep(* < 9); @a.push(4); say $r.raku; my $m = @a.map(* + 0); @a.unshift(0); say $m.raku;
+=== element-write-is-seen
+my @a = 1, 2, 3; my $r = @a.grep(* < 9); @a[0] = 7; say $r.raku; my $m = @a.map(* + 0); @a[1]++; say $m.raku;
+=== pop-and-splice-are-seen
+my @a = 1, 2, 3, 4; my $r = @a.grep(* < 9); @a.pop; say $r.raku; my $m = @a.map(* + 0); @a.splice(0, 2); say $m.raku;
+=== the-other-readers
+my @a = 1, 2, 3, 4; my @r = @a.reverse, @a.sort, @a.kv, @a.pairs, @a.keys, @a.values, @a.Seq, @a.List, @a.skip(1), @a.unique, @a.rotor(2), @a.head(2), @a.tail(2); @a = 7, 8; say .List.raku for @r;
+=== reader-of-a-view
+my @a = 1, 2, 3; my $r = @a.reverse.map(* + 0); my $s = @a.grep(* > 1).map(* + 0); @a = 7, 8, 9; say $r.raku, ' ', $s.raku;
+=== zip-and-cross
+my @a = 1, 2; my $z = (@a Z 5, 6); my $x = (@a X~ <a b>); my $h = @a »+» 1; @a = 7, 8; say $z.raku, ' ', $x.raku, ' ', $h.raku;
+=== hash-readers
+my %h = a => 1, b => 2; my $g = %h.grep(*.value > 0); my $m = %h.map(*.key); my $k = %h.keys; my $v = %h.values; %h = c => 3; say $g.sort.raku, ' ', $m.sort.raku, ' ', $k.sort.raku, ' ', $v.sort.raku;
+=== hash-dot-assign
+my %h = a => 1, b => 2; my $g = %h.grep(*.value > 1); %h .= grep(*.value < 2); say $g.raku, ' ', %h.raku;
+=== a-routine-refills-its-argument
+sub refill(@p) { @p = 7, 8 }; my @a = 1, 2, 3; my $r = @a.map(* + 0); refill(@a); say $r.raku, ' ', @a.raku;
+=== returned-from-a-routine
+sub rd(@p) { @p.grep(* > 1) }; my @a = 1, 2, 3; my $r = rd(@a); @a = 9, 9; say $r.raku; my $b = [1, 2, 3]; my $s = $b.map(* + 0); @$b = 7; say $s.raku;
+=== kept-in-a-container
+my @a = 1, 2, 3; my @keep; @keep.push: @a.map(* + 0); my %k = r => @a.grep(* > 1); @a = 9; say @keep.raku, ' ', %k.raku;
+=== through-a-contextualizer
+my $b = [1, 2, 3]; my $r = $b.map(* + 0); @$b = 7; say $r.raku, ' ', $b.raku; my @c = 1, 2, 3; my $t = @c.grep(* > 1); @(@c) = 7; say $t.raku; my Int @i = 1, 2; my $ri = @i; @$ri = 3, 4; say @i.raku; @$ri = 'x';
+=== for-over-views-of-the-array
+my @a = 1, 2, 3; my @s; for @a.reverse { @s.push($_); @a = 7, 8, 9 if $_ == 3 }; for @a.values { @s.push($_); @a = 4, 5, 6 if $_ == 7 }; my $b = [1, 2]; for @$b { @s.push($_); @$b = 0, 0 }; say @s.raku;
+=== for-two-at-a-time
+my @a = 1, 2, 3, 4; my @s; for @a -> $x, $y { @s.push($x + $y); @a = 9, 9, 9, 9 }; say @s.raku; my @b = 1, 2, 3; for @b -> $x is rw { @b = 7, 8, 9 if $x == 1; $x = 0 }; say @b.raku;
+=== for-over-a-large-array
+my @a = 1 .. 20; my $n = 0; for @a { $n += $_; @a = 100 xx 20 if $_ == 5 }; say $n, ' ', @a.sum; my @f = 1e0, 2e0, 3e0, 4e0, 5e0, 6e0, 7e0, 8e0, 9e0; my $m = 0; for @f { $m += $_; @f = 0e0 xx 9 if $_ == 2e0; $_ = 5e0 }; say $m, ' ', @f.raku;
+=== nested-loops
+my @a = 1, 2; my @s; for @a -> $x { for @a -> $y { @s.push("$x$y"); @a = 8, 9 if $x == 1 && $y == 1 } }; say @s.raku;

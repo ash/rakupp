@@ -802,6 +802,7 @@ struct ChainStep {
     Value wbGuard;
     FlatInner inner;      // flatmap: an answer still being produced, spread as it is read
     ElemView view;        // (viewed: the list's view, copied once)
+    ArrayReader rd;       // (after `inv` and `view`, which hold the storage it names)
     Value* viewSlot(size_t at) const { return viewed && at < inv.arr()->size() ? viewSlotOf(view, at) : nullptr; }
     Value* slotAt(size_t at) const {
         if (Value* s = viewSlot(at)) return s;
@@ -813,6 +814,25 @@ struct ChainStep {
         viewed = aliasable && ar == 1 && viewElemSlot(inv, 0);   // (an `is rw` pair binds slots side by side: not a view's)
         if (viewed) { view = *inv.elemView(); wbGuard = viewElemGuard(in, inv); }
     }
+    // The Array whose slots this reads (its own, or the one its list is a
+    // view of) may be refilled before this has read to its end: it then reads
+    // on over what the Array held (ArrayReader). A native array has no
+    // containers to keep, and a List is never refilled.
+    bool left = false;    // …and has: its slots are the Array's no longer
+    void reads() {
+        if (viewed) rd.reading(view.src.get());
+        else if ((live || aliasable || rwParam) && inv.t == VT::Array && !inv.isList && inv.arr() &&
+                 !isNativeTypeName(inv.ofType()))
+            rd.reading(inv.arr());
+    }
+    void leave() {
+        PRef<ValueList> held = rd.take();
+        left = true;
+        if (viewed) viewed = false;   // (its list holds what it read)
+        else inv.setArr(std::move(held));
+        if (picks) for (uint32_t& k : *picks) k = UINT32_MAX;   // (grep's answer writes through no more)
+    }
+    bool ended() { rd.done(); return false; }
     size_t size() const { return live ? inv.arr()->size() : items.size(); }
     Value elem(size_t at) const {   // what the block is handed (an Array's element is an item)
         if (const Value* s = viewSlot(at)) return *s;   // (what the Array holds now)
@@ -881,9 +901,10 @@ struct ChainStep {
     // Rakudo's grep hands out the containers. Values only, one at a test; a
     // typed, defaulted or native Array as attachElemView rules.
     std::shared_ptr<std::vector<uint32_t>> picks;
-    void picked(size_t at) { if (picks) picks->push_back((uint32_t)(viewed ? view.at(at) : at)); }
+    void picked(size_t at) { if (picks) picks->push_back(left ? UINT32_MAX : (uint32_t)(viewed ? view.at(at) : at)); }
     static Value grepOver(const std::shared_ptr<ChainStep>& step) {
-        Value lz = seqOver([step](ValueList& o) { return step->grepStep(o); });
+        step->reads();
+        Value lz = seqOver([step](ValueList& o) { return step->grepStep(o) || step->ended(); });
         const Value& a = step->inv;
         if (!step->aliasable || step->ar != 1 || step->adv != 'v' || a.arr()->size() > 0xFFFFFFFFull) return lz;
         ElemView v; v.kind = ElemView::Explicit;
@@ -900,9 +921,11 @@ struct ChainStep {
     }
     bool mapStep(ValueList& out) {
         ExecContext& t = Interpreter::tctx();
+        if (rd.refilled()) leave();
         if (lean) {   // the general loop below, for one element and a plain block
             ValueList& src = *inv.arr();
             while (i < src.size()) {
+                if (rd.refilled()) return leave(), mapStep(out);   // (its own block refilled the Array)
                 const size_t at = i++;
                 ValueList one{src[at]};
                 if (elemItems) itemizeScalar(one[0]);
@@ -934,6 +957,7 @@ struct ChainStep {
         }
         if (flat && inner.pull(*I, false, out)) return true;
         while (i < size()) {
+            if (rd.refilled()) leave();
             const size_t at = i, n = size(); i += ar;
             ValueList ca;
             for (size_t k = 0; k < ar && at + k < n; k++) {
@@ -987,9 +1011,11 @@ struct ChainStep {
     }
     bool grepStep(ValueList& out) {
         ExecContext& t = Interpreter::tctx();
+        if (rd.refilled()) leave();
         if (lean) {   // the general loop below, for one element, a block and plain values
             ValueList& src = *inv.arr();
             while (i < src.size()) {
+                if (rd.refilled()) return leave(), grepStep(out);   // (its own block refilled the Array)
                 const size_t at = i++;
                 Value v = src[at];
                 if (elemItems) itemizeScalar(v);
@@ -1012,6 +1038,7 @@ struct ChainStep {
             else if (adv != 'k') out.push_back(v);
         };
         while (i < size()) {
+            if (rd.refilled()) leave();
             const size_t at = i, n = size(); i += ar;
             Value v = elem(at);
             if (fn.t != VT::Code) {   // `.grep(/re/)`, `.grep(Int)`, a junction, a value
@@ -3248,7 +3275,10 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             auto step = std::make_shared<ChainStep>();
             step->I = this; step->inv = inv; step->fn = args[0]; step->live = true;
             step->elemItems = !inv.isList && inv.hashKind.empty() && inv.enumName().empty();
-            if (isMap) { step->mapSetup(*this, true); return ChainStep::seqOver([step](ValueList& o) { return step->mapStep(o); }); }
+            if (isMap) {
+                step->mapSetup(*this, true); step->reads();
+                return ChainStep::seqOver([step](ValueList& o) { return step->mapStep(o) || step->ended(); });
+            }
             step->grepSetup(*this, true, 'v');
             return ChainStep::grepOver(step);
         }
@@ -5198,7 +5228,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             step->I = this; step->inv = inv; step->fn = args[0]; step->items = std::move(items);
             step->flat = m == "flatmap";
             step->mapSetup(*this, inv.t == VT::Array && inv.arr() && step->items.size() == inv.arr()->size());
-            return ChainStep::seqOver([step](ValueList& out) { return step->mapStep(out); });
+            step->reads();
+            return ChainStep::seqOver([step](ValueList& out) { return step->mapStep(out) || step->ended(); });
         }
         if (m == "grep") {
             Value out = Value::array(); out.isList = true; out.s = "Seq"; // Rakudo: .grep is lazy

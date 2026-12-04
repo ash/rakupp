@@ -401,6 +401,8 @@ StrLit::~StrLit() {
 // or Num — under one lock, since two threads may ask at once, and from then on
 // the shared body answers with that list.
 static std::mutex g_packedMu;
+extern std::atomic<uint32_t> g_arrayReaders;   // InterpreterCalls.cpp (ArrayReader)
+void arrayReadersUnpacked(const void* packed, const ValueList* list);
 static bool packedUnpackBody(PackedArr* p) {   // true: this call unpacked it
     if (p->unpacked.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::mutex> lk(g_packedMu);
@@ -416,6 +418,7 @@ static bool packedUnpackBody(PackedArr* p) {   // true: this call unpacked it
             for (size_t i = 0; i < k; i++) ::new (static_cast<void*>(first + i)) Value(Value::integer(w[i]));
     });
     p->boxed = l;
+    if (g_arrayReaders.load(std::memory_order_relaxed) != 0) arrayReadersUnpacked(p, l.get());   // (a `for` over its words)
     // The words stay: a reader on another thread may be past its packedLive()
     // test and reading them (parallel mode is the default), and they cost 8
     // bytes an element beside the 80 just built.

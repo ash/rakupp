@@ -2952,6 +2952,93 @@ void keptEndsRefillSlow(const ValueList* src) {
     if (r.bySrc.empty()) g_keptEndsLive.store(false, std::memory_order_relaxed);
 }
 
+// ---- the readers of an Array's storage (ArrayReader, InterpreterParts.h) ----
+// By the storage, in an open-addressed table behind a spinlock: a map or grep
+// over a three-element Array pays for a place in it and for leaving it, so
+// neither may allocate. A reader that left leaves a mark (kReaderGone) the
+// probes walk past; the table is rebuilt when marks and readers fill half.
+std::atomic<uint32_t> g_arrayReaders{0};
+namespace {
+ArrayReader* const kReaderGone = reinterpret_cast<ArrayReader*>(uintptr_t(1));
+struct ReaderTab {
+    std::atomic_flag lock = ATOMIC_FLAG_INIT;
+    std::vector<ArrayReader*> slots = std::vector<ArrayReader*>(64, nullptr);
+    size_t used = 0, gone = 0;
+    size_t home(const void* s) const {
+        return (size_t)(((uintptr_t)s >> 4) * 0x9E3779B97F4A7C15ull >> 20) & (slots.size() - 1);
+    }
+    void put(ArrayReader* r) {
+        size_t i = home(r->src);
+        while (slots[i] && slots[i] != kReaderGone) i = (i + 1) & (slots.size() - 1);
+        if (slots[i] == kReaderGone) gone--;
+        slots[i] = r; r->slot = (uint32_t)i; used++;
+    }
+    void add(ArrayReader* r) {
+        if ((used + gone + 1) * 2 > slots.size()) {
+            size_t n = 64;
+            while (n < (used + 1) * 4) n <<= 1;
+            std::vector<ArrayReader*> was(n, nullptr);
+            was.swap(slots);
+            used = gone = 0;
+            for (ArrayReader* o : was) if (o && o != kReaderGone) put(o);
+        }
+        put(r);
+        g_arrayReaders.fetch_add(1, std::memory_order_relaxed);
+    }
+    void drop(ArrayReader* r) {
+        slots[r->slot] = kReaderGone; used--; gone++;
+        g_arrayReaders.fetch_sub(1, std::memory_order_relaxed);
+    }
+    template <class F> void each(const void* s, F&& f) {   // (f may drop the reader it is handed)
+        for (size_t i = home(s); slots[i]; i = (i + 1) & (slots.size() - 1))
+            if (slots[i] != kReaderGone && slots[i]->src == s) f(slots[i]);
+    }
+};
+ReaderTab& readerTab() { static auto* t = new ReaderTab; return *t; }
+struct ReaderLock {
+    std::atomic_flag& f;
+    explicit ReaderLock(std::atomic_flag& fl) : f(fl) { while (f.test_and_set(std::memory_order_acquire)) {} }
+    ~ReaderLock() { f.clear(std::memory_order_release); }
+};
+}   // namespace
+void ArrayReader::reading(const void* storage) {
+    if (!storage || state.load(std::memory_order_relaxed) != 0) return;
+    src = storage;
+    ReaderTab& t = readerTab();
+    ReaderLock g(t.lock);
+    t.add(this);
+    state.store(1, std::memory_order_release);
+}
+void ArrayReader::doneSlow() {
+    {
+        ReaderTab& t = readerTab();
+        ReaderLock g(t.lock);
+        if (state.load(std::memory_order_relaxed) == 1) { t.drop(this); state.store(0, std::memory_order_release); return; }
+    }
+    old = nullptr;   // (refilled, and never read again)
+    state.store(0, std::memory_order_release);
+}
+void arrayReadersRefillSlow(const ValueList* src) {
+    ReaderTab& t = readerTab();
+    bool any = false;
+    { ReaderLock g(t.lock); t.each(src, [&](ArrayReader*) { any = true; }); }
+    if (!any) return;
+    // One list for all of them, as they shared the Array's containers: what one
+    // writes through `$_` the other reads. (Copied outside the lock.)
+    PRef<ValueList> held = makePayload<ValueList>(*src);
+    ReaderLock g(t.lock);
+    t.each(src, [&](ArrayReader* r) { r->old = held; t.drop(r); r->state.store(2, std::memory_order_release); });
+}
+// …and an Array that packed itself has unpacked into `list`: who read its
+// words reads that list from here on, and a refill of it finds them there
+void arrayReadersUnpacked(const void* packed, const ValueList* list) {
+    ReaderTab& t = readerTab();
+    ReaderLock g(t.lock);
+    std::vector<ArrayReader*> moved;
+    t.each(packed, [&](ArrayReader* r) { t.drop(r); moved.push_back(r); });
+    for (ArrayReader* r : moved) { r->src = list; t.add(r); }
+}
+
 static Value keptRead(Interpreter& I, const Value& proxy) {
     const Value *av, *bv;
     if (!keptParts(proxy, av, bv)) return Value::any();

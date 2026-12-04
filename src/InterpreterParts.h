@@ -1100,8 +1100,37 @@ std::shared_ptr<ArrayView> viewArrayView(const Value& list);
 // `@a = …` refills `src` in place: a kept `@a.head(n)` keeps its elements (keepEndsContainers)
 extern std::atomic<bool> g_keptEndsLive;
 void keptEndsRefillSlow(const ValueList* src);
+// A reader of an Array's elements with some still to read (a map or grep
+// nobody has read to its end, a `for` loop in its body) reads the elements the
+// Array had when it was last FILLED: Rakudo's STORE gives the Array new
+// containers, and an iterator made before it keeps the old ones. Here `=`
+// refills the same storage, so such a reader says what it reads (reading), and
+// a refill leaves every reader of that storage ONE list of what it held
+// (arrayReadersRefillSlow), which each takes for its own at its next read
+// (refilled, take). A push, a pop or an element write is no refill: the reader
+// sees those. (t/siblings/families/reader-keeps-what-it-read)
+struct ArrayReader {
+    std::atomic<uint8_t> state{0};   // 0 not reading; 1 reading `src`; 2 refilled, `old` is what it held
+    uint32_t slot = 0;               // (its place in the readers' table)
+    // the storage, which the reader's owner holds; of an Array that packed
+    // itself, its body until that unpacks (arrayReadersUnpacked: Value.cpp)
+    const void* src = nullptr;
+    PRef<ValueList> old;
+    ArrayReader() = default;
+    ArrayReader(const ArrayReader&) = delete;
+    ArrayReader& operator=(const ArrayReader&) = delete;
+    ~ArrayReader() { done(); }
+    void reading(const void* storage);
+    bool refilled() const { return RAKUPP_UNLIKELY(state.load(std::memory_order_acquire) == 2); }
+    PRef<ValueList> take() { PRef<ValueList> o = std::move(old); old = nullptr; state.store(0, std::memory_order_release); return o; }
+    void done() { if (state.load(std::memory_order_acquire) != 0) doneSlow(); }   // read to its end, or gone
+    void doneSlow();
+};
+extern std::atomic<uint32_t> g_arrayReaders;   // the readers reading now
+void arrayReadersRefillSlow(const ValueList* src);
 inline void keptEndsRefill(const ValueList* src) {
     if (RAKUPP_UNLIKELY(g_keptEndsLive.load(std::memory_order_relaxed)) && src) keptEndsRefillSlow(src);
+    if (RAKUPP_UNLIKELY(g_arrayReaders.load(std::memory_order_relaxed) != 0) && src) arrayReadersRefillSlow(src);
 }
 // isNativeTypeName(p.type), memoised per parameter (see Param::nativeName)
 inline bool paramIsNative(const Param& p) {

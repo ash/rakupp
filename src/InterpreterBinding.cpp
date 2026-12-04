@@ -9480,7 +9480,9 @@ Value rtArrayAssignTo(Interpreter& I, Value& lv, Value rhs, const char* name, bo
     if (lv.t != VT::Array || lv.ofType().empty() || lv.shape()) {   // (…and one another name holds too — `my $r = @a`, a
         Value nv = rtArrayVal(rtNilToAny(std::move(rhs)));            // routine's `@p`, `my @x := $o.a` — is refilled where it is)
         if (lv.t != VT::Array || lv.payloadUnique() || lv.shape() || nv.t != VT::Array || !nv.arr() || lv.arr() == nv.arr()) return nv;
-        ValueList c = nv.payloadUnique() ? std::move(*nv.arr()) : *nv.arr(); *lv.arr() = std::move(c); return lv;
+        ValueList c = nv.payloadUnique() ? std::move(*nv.arr()) : *nv.arr();
+        keptEndsRefill(lv.arr());   // (what is reading it keeps what it read)
+        *lv.arr() = std::move(c); return lv;
     }
     I.refuseLazyNative(lv, rhs);
     I.arrayStore(lv, rhs, true, dollarSource, name);

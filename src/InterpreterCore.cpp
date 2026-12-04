@@ -1837,6 +1837,24 @@ struct LoopStateFrame {
 // scope/idx each iteration via at(); take-rw reads the innermost match to
 // build a Proxy over the element slot itself (the loop's own aliasing is
 // copy-in/copy-out, and the copy-out at iteration end would sever the link).
+// A `for` over an Array's own elements whose body refills the Array reads on,
+// and writes, in the list the Array held (ArrayReader), as Rakudo's iterator
+// keeps the containers it was made over. A List is never refilled, a lazy list
+// is its own, and a native array has no containers to keep.
+struct ForWalk {
+    ArrayReader rd;
+    PRef<ValueList> held;
+    ForWalk(const Value& listv, const PRef<ValueList>& arr, bool lazy) {
+        if (!lazy && (arr != listv.arrS() || (listv.t == VT::Array && !listv.isList && !isNativeTypeName(listv.ofType()))))
+            rd.reading(arr.get());
+    }
+    // …over the words of an untyped Array that packed itself (its body, until it unpacks)
+    ForWalk(const Value& listv, PackedArr* pa) {
+        if (pa->selfPacked) rd.reading(listv.packedLive() ? static_cast<const void*>(pa) : pa->boxed.get());
+    }
+    bool left() { if (rd.refilled()) held = rd.take(); return (bool)held; }
+    void sync(PRef<ValueList>& arr) { if (rd.refilled()) arr = rd.take(); }
+};
 struct TopicAliasFrame {
     std::vector<ExecContext::TopicAlias>* v = nullptr;
     TopicAliasFrame(ExecContext& tc, bool enable, const std::string& var,
@@ -3813,16 +3831,13 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             static_cast<VarExpr*>(fs->list.get())->name[0] == '@') {
             PackedArr* pa = listv.packed();
             const bool rw = aliasVars;
+            ForWalk walk(listv, pa);
             auto elemAt = [&](size_t k, Value& out) -> bool {   // false past the end
-                if (listv.packedLive()) {
-                    if (k >= pa->w.size()) return false;
-                    out = pa->at(k);
-                    return true;
-                }
+                if (walk.left()) { if (k < walk.held->size()) out = (*walk.held)[k]; return k < walk.held->size(); }
+                if (listv.packedLive()) { if (k < pa->w.size()) out = pa->at(k); return k < pa->w.size(); }
                 ParStripe es(*this, pa->boxed.get());
-                if (k >= pa->boxed->size()) return false;
-                out = (*pa->boxed)[k];
-                return true;
+                if (k < pa->boxed->size()) out = (*pa->boxed)[k];
+                return k < pa->boxed->size();
             };
             Value* topic = nullptr;
             size_t i = 0;
@@ -3866,7 +3881,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     if (it != scope->vars.end()) {
                         Value& nv = *it->second.deref();   // (the topic: rebound next time round)
                         natBack(nv, i);
-                        if (listv.packedLive() && i < pa->w.size() && plainWordValue(nv, pa->isNum)) {
+                        if (walk.left()) { if (i < walk.held->size()) (*walk.held)[i] = nv; }
+                        else if (listv.packedLive() && i < pa->w.size() && plainWordValue(nv, pa->isNum)) {
                             if (pa->isNum) std::memcpy(&pa->w[i], &nv.n, 8);
                             else pa->w[i] = nv.i;
                         } else {
@@ -4010,6 +4026,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     }) : HyperBind(), col);
                 return forResult();
             }
+            ForWalk walk(listv, arr, (bool)lzst);
             TopicAliasFrame taf(tctx(), rw, var, arr); // take-rw's view of the aliasing
             // --cnp: `for @a` over a plain `@` lexical tiers up from here, as
             // the Int-Range path's `for` does (jit::synthArrayLoop): its kernel
@@ -4031,7 +4048,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             const Value* holeDflt = arr == listv.arrS() && listv.elemDefault() ? listv.elemDefault().get()
                                   : typedHole.t == VT::Type ? &typedHole : nullptr;
             bool wasHole = false;
-            for (i = 0; pick ? pick->has(i) : reversed ? i < n0 : growTo(i); i++) {
+            for (i = 0; walk.sync(arr), pick ? pick->has(i) : reversed ? i < n0 : growTo(i); i++) {
                 if (__jg.site && jit::isReady(__jg.site)) {
                     if (!kframe) { kframe = makeSlabShared<Env>(); kframe->parent = tctx().cur; }
                     kframe->define(jit::arrayForIndexSlot(), Value::integer((long long)i));
@@ -4056,7 +4073,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 taf.at(scope.get(), pi);
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, !pulls && (pick ? i + 1 ==
                                         pick->second.size() : reversed ? i + 1 == n0 : atEnd(i + 1)), col, rb);
-                if (rw) {
+                if (walk.sync(arr), rw) {   // (a body that refilled the Array: the write goes to what the walk reads)
                     auto it = scope->vars.find(var);
                     if (it != scope->vars.end() && !(wasHole && sameBoundValue(*it->second.deref(), *holeDflt))) {
                         Value& nv = *it->second.deref();   // (the topic: rebound next time round)
@@ -13692,6 +13709,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                     Value arr = coerceArray(rhs, isNativeScalarName(lv->ofType()));
                     if (lv->t == VT::Array && lv->arr() && arr.t == VT::Array && arr.arr() && lv->arr() != arr.arr()) {
                         ValueList contents = *arr.arr();
+                        keptEndsRefill(lv->arr());
                         *lv->arr() = std::move(contents); raceLen(lv->arr(), RaceAcc::Write);
                     }
                     else *lv = std::move(arr);
@@ -14560,10 +14578,30 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             try { lv = lvalue(cu->operand.get()); } catch (RakuError&) {}
             if (lv) {
                 Value rhs = eval(a->value.get());
-                if (opEq(cu->op, "ctx@")) {
+                // An Array or a Hash held there is filled by the routine `@a = …`
+                // and `%h = …` fill theirs with (arrayStore, hashStore), through
+                // a copy that shares its storage: its element type and default
+                // apply, and what was reading it keeps what it read. The slot
+                // keeps its own Value, an item.
+                const bool at = opEq(cu->op, "ctx@");
+                if (Value held = *lv; at ? selfContainer((held.itemized = false, held)) == '@' && !held.shape()
+                                         : selfContainer((held.itemized = false, held)) == '%') {
+                    if (at) {
+                        const bool dollarSrc = a->value->kind == NK::VarExpr && !static_cast<VarExpr*>(a->value.get())->name.empty() &&
+                                               static_cast<VarExpr*>(a->value.get())->name[0] == '$';
+                        refuseLazyNative(held, rhs);
+                        arrayStore(held, rhs, true, dollarSrc, "");
+                        if (held.arr() && lv->arr() && held.arr() != lv->arr()) *lv->arr() = *held.arr();
+                    }
+                    else {
+                        hashStore(held, rhs, true, "");
+                        if (held.hash() && lv->hash() && held.hash() != lv->hash()) *lv->hash() = *held.hash();
+                    }
+                }
+                else if (at) {
                     Value arr = coerceArray(rhs);
                     // keep the container the operand already holds, if it holds one
-                    if (lv->t == VT::Array && lv->arr()) { *lv->arr() = *arr.arr(); }
+                    if (lv->t == VT::Array && lv->arr()) { keptEndsRefill(lv->arr()); *lv->arr() = *arr.arr(); }
                     else *lv = arr;
                 } else {
                     Value h = coerceHash(rhs, /*store=*/true);

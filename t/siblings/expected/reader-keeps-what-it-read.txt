@@ -1,0 +1,151 @@
+=== grep-then-refill
+| $((1, 2).Seq) [3, 4]
+[exit 0]
+=== map-then-refill
+| $((1, 2, 3, 4).Seq) [7, 8]
+[exit 0]
+=== refill-clears
+| $((1, 2, 3, 4).Seq)
+| $((2, 4).Seq) []
+[exit 0]
+=== refill-longer-and-same-size
+| $((1, 2, 3, 4).Seq)
+| $((1, 2).Seq)
+[exit 0]
+=== dot-assign
+| $((2, 3, 4, 5).Seq) [4, 3, 2, 1]
+| $((4, 3).Seq) [2, 1]
+[exit 0]
+=== chained-assignment
+| $((1, 2).Seq) [3, 4] [3, 4]
+[exit 0]
+=== list-of-a-reader
+| $(1, 2)
+| $(10,)
+[exit 0]
+=== reader-chain
+| $(20, 40)
+| $((3, 4).Seq)
+[exit 0]
+=== through-an-alias
+| $((1, 2, 3, 4).Seq) [8, 7]
+| $((8, 7).Seq) [1]
+[exit 0]
+=== through-store
+| $((1, 2, 3).Seq) [7, 8]
+[exit 0]
+=== midway
+| 2
+| 3 4 5 True
+[exit 0]
+=== refilled-twice
+| $((1, 2).Seq) $((3, 4).Seq) [5, 6]
+[exit 0]
+=== two-readers
+| $((1, 2, 3).Seq) $((2, 3).Seq)
+[exit 0]
+=== writes-go-to-what-it-read
+| $((1, 2, 3).Seq) [7, 8, 9]
+| $((2, 4, 6).Seq) [4, 5, 6]
+[exit 0]
+=== attribute-typed
+| $(1, 3)
+| [bar => 2 baz => True]
+[exit 0]
+=== attribute-untyped
+| $(1, 3)
+| [:b(2)]
+[exit 0]
+=== typed-and-default
+| $((1, 2, 3).Seq) $((2, 3).Seq)
+| $((1, 2).Seq)
+[exit 0]
+=== native
+| $((7, 8).Seq) $((7, 8).Seq)
+[exit 0]
+=== grep-adverbs-and-matchers
+| $((1, 2).Seq) $((1 => 2, 2 => 3).Seq) $((1, 2, 2, 3).Seq) $((1, 2, 3).Seq) $((2,).Seq)
+[exit 0]
+=== two-at-a-time
+| $((3, 7).Seq) $(((3, 4),).Seq)
+[exit 0]
+=== flatmap-and-sub-forms
+| $((1, 1, 2, 2).Seq) $((2, 3).Seq) $((2,).Seq)
+[exit 0]
+=== for-over-a-reader
+| [1, 2, 3] [7, 8, 9]
+[exit 0]
+=== for-over-the-array
+| [1, 2, 3] [7, 8, 9]
+[exit 0]
+=== for-writes-after-a-refill
+| [7, 8, 9]
+[exit 0]
+=== push-is-seen
+| $((1, 2, 3, 4).Seq)
+| $((0, 1, 2, 3, 4).Seq)
+[exit 0]
+=== element-write-is-seen
+| $((7, 2, 3).Seq)
+| $((7, 3, 3).Seq)
+[exit 0]
+=== pop-and-splice-are-seen
+| $((1, 2, 3).Seq)
+| $((3,).Seq)
+[exit 0]
+=== the-other-readers
+| (4, 3, 2, 1)
+| (1, 2, 3, 4)
+| (0, 1, 1, 2, 2, 3, 3, 4)
+| (0 => 1, 1 => 2, 2 => 3, 3 => 4)
+| (0, 1, 2, 3)
+| (1, 2, 3, 4)
+| (1, 2, 3, 4)
+| (1, 2, 3, 4)
+| (2, 3, 4)
+| (1, 2, 3, 4)
+| ((1, 2), (3, 4))
+| (1, 2)
+| (3, 4)
+[exit 0]
+=== reader-of-a-view
+| $((3, 2, 1).Seq) $((2, 3).Seq)
+[exit 0]
+=== zip-and-cross
+| $(((1, 5), (2, 6)).Seq) $(("1a", "1b", "2a", "2b").Seq) $[2, 3]
+[exit 0]
+=== hash-readers
+| (:a(1), :b(2)).Seq ("a", "b").Seq ("a", "b").Seq (1, 2).Seq
+[exit 0]
+=== hash-dot-assign
+| $((:b(2),).Seq) {:a(1)}
+[exit 0]
+=== a-routine-refills-its-argument
+| $((1, 2, 3).Seq) [7, 8]
+[exit 0]
+=== returned-from-a-routine
+| $((2, 3).Seq)
+| $((1, 2, 3).Seq)
+[exit 0]
+=== kept-in-a-container
+| [(1, 2, 3).Seq,] {:r($((2, 3).Seq))}
+[exit 0]
+=== through-a-contextualizer
+| $((1, 2, 3).Seq) $[7]
+| $((2, 3).Seq)
+| Array[Int].new(3)
+[exit 1 ?]
+=== for-over-views-of-the-array
+| [3, 2, 1, 7, 8, 9, 1, 2]
+[exit 0]
+=== for-two-at-a-time
+| [3, 7]
+| [7, 8, 9]
+[exit 0]
+=== for-over-a-large-array
+| 210 2000
+| 45 [0e0, 0e0, 0e0, 0e0, 0e0, 0e0, 0e0, 0e0, 0e0]
+[exit 0]
+=== nested-loops
+| ["11", "12", "28", "29"]
+[exit 0]

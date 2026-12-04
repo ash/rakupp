@@ -542,3 +542,4 @@ dot-assign-stores-as-assign/variable-holding-a-list
 contextualizer-is-the-container/array-subclass-keeps-its-type
 contextualizer-is-the-container/native
 contextualizer-is-the-container/stacked-contextualizers
+reader-keeps-what-it-read/native
