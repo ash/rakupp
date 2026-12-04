@@ -112,6 +112,8 @@ A first argument that is one of these words is a command, not a program file.
 | `uninstall` | remove distributions this installer put there |
 | `reinstall` | uninstall and install fresh |
 | `test` | run a module's test suite against the store, installing nothing but its dependencies |
+| `info` | describe a distribution: the installed one, else the index's newest release |
+| `deps` | draw a module's dependency tree, or with `--reverse` what installed depends on it |
 | `doc` | look a builtin, method or operator up in the language reference, offline |
 | `upgrade` | replace this binary with a newer release |
 
