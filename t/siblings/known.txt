@@ -533,10 +533,12 @@ enum-meta/attributes
 enum-meta/numeric-and-stringy-enumeration
 enum-meta/typecheck-meta
 anonymous-enum/anon-declarator
-dot-assign-stores-as-assign/at-contextualizer
 dot-assign-stores-as-assign/immutable-literal
 dot-assign-stores-as-assign/method-answers-a-scalar-attribute
 dot-assign-stores-as-assign/reversed-comma-assignment
 dot-assign-stores-as-assign/routine-answers-a-scalar
 dot-assign-stores-as-assign/topic-is-an-element
 dot-assign-stores-as-assign/variable-holding-a-list
+contextualizer-is-the-container/array-subclass-keeps-its-type
+contextualizer-is-the-container/native
+contextualizer-is-the-container/stacked-contextualizers

@@ -24735,7 +24735,8 @@ Value Interpreter::listContext(Value v) {
     if (v.t == VT::Object && v.obj() && v.obj()->hasBoxed && v.obj()->boxed().t == VT::Array &&
         v.obj()->boxed().arr() && v.obj()->cls && !v.obj()->cls->findMethod("list") &&
         !v.obj()->cls->findMethod("iterator")) {
-        Value a = Value::array(*v.obj()->boxed().arr());
+        Value a = v.obj()->boxed();   // (that Array, as below: `@$v.push(3)` reaches the object)
+        a.itemized = false;
         return a;
     }
     // one-level list context: an array yields its top-level elements (nested
@@ -24745,15 +24746,16 @@ Value Interpreter::listContext(Value v) {
     // itemisation is stripped. A List stays a List.
     // A LAZY list keeps its source: copying the elements read so far
     // made `@$gather-list` the empty list nothing had pulled yet.
-    if (v.t == VT::Array && v.arr() && v.ext()) { Value a = v; a.itemized = false; return a; }
+    // …and it is that very Array, not a copy of it: `@$b.push(4)`, `@$b =
+    // …`, `my @x := @$b` and `f(@$b)` write `$b`'s Array, as `%$h` writes
+    // the Hash (t/siblings/families/contextualizer-is-the-container).
+    // (A Seq lists as the List of its values, read or still to come.)
     if (v.t == VT::Array && v.arr()) {
-        Value a = Value::array(*v.arr());
-        a.isList = v.isList;
-        if (!v.ofType().empty()) a.ofTypeM() = v.ofType();   // (a plain copy stays plain: no words to carry)
-        if (v.shape()) a.shapeM() = v.shape();
-        return a;
+        v.itemized = false;
+        if (v.isList && v.s == "Seq") v.s = std::string();
+        return v;
     }
-    if (v.t == VT::Range) return Value::array(v.flatten());
+    if (v.t == VT::Range) { Value a = Value::array(v.flatten()); a.isList = true; return a; }   // (a List, as `.list` of it is)
     // `@$blob` lists a Blob/Buf's elements (`flat @$msg, 0x80, …` in Digest)
     if (v.t == VT::Str && (v.hashKind == "Blob" || v.hashKind == "Buf")) {
         Value a = Value::array(v.blobList()); a.isList = true; return a;

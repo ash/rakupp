@@ -1,0 +1,60 @@
+# `my $b = [1, 2, 3]; @$b.push(4)` left `$b` at three elements: the list
+# contextualizer handed out a copy of the Array (listContext), so a push, a
+# `.=`, an assignment or a bind through `@$b` wrote the copy.
+# Class: `@(…)` and `%(…)` of an Array or a Hash answer that container itself,
+# without its item wrapper, wherever the value came from. What is written
+# through them is written to it.
+=== push-through-a-variable
+my $b = [1, 2, 3]; @$b.push(4); say $b.raku; @($b).push(5); say $b.raku; $b.list.push(6); say $b.raku; $b<>.push(7); say $b.raku; $b[].push(8); say $b.raku;
+=== push-as-a-sub
+my $b = [1, 2]; push @$b, 3; say $b.raku; append @($b), 4, 5; say $b.raku; unshift @$b, 0; say $b.raku;
+=== the-other-mutators
+my $b = [3, 1, 2]; @$b.append(4, 5); @$b.unshift(0); @$b.prepend(9); say $b.raku; say @$b.pop, ' ', @$b.shift; say $b.raku; @$b.splice(1, 2); say $b.raku;
+=== dot-assign
+my $b = [1, 2, 3]; @$b .= head(2); say $b.raku; @($b) .= tail(1); say $b.raku; my $h = { a => 1, b => 2 }; %$h .= grep(*.value > 1); say $h.raku;
+=== assignment
+my $b = [1, 2, 3]; @$b = 7, 8; say $b.raku; my $held = $b; @($b) = 9; say $held.raku; my $h = { a => 1 }; %$h = b => 2; say $h.raku;
+=== elements
+my $b = [1, 2, 3]; @$b[0] = 9; @($b)[1]++; say $b.raku; @$b[5] = 1; say $b.elems; @$b[2]:delete; say $b.raku;
+=== bind
+my $b = [1, 2]; my @x := @$b; @x.push(3); say $b.raku; my \y = @$b; y.push(4); say $b.raku; my $c = @$b; $c.push(5); say $b.raku;
+=== passed-to-a-routine
+my $b = [1, 2]; sub f(@p) { @p.push(3) }; f(@$b); say $b.raku; sub g(*@s) { @s.push(9); @s.elems }; say g(@$b); say $b.raku; sub h(\r) { r.push(4) }; h(@$b); say $b.raku;
+=== loops-and-readers
+my $b = [1, 2, 3]; for @$b { $_++ }; say $b.raku; @$b.map({ $_ *= 2 }).sink; say $b.raku; $_-- for @($b); say $b.raku; @$b»++; say $b.raku;
+=== identity
+my $b = [1, 2]; say @$b =:= $b<>; say @$b.WHICH eq $b.WHICH; say @$b.raku, ' ', $b.raku, ' ', @$b.WHAT.raku; say (@$b).VAR.WHAT.raku;
+=== assigned-is-a-copy
+my $b = [1, 2]; my @c = @$b; @c.push(3); say $b.raku; my $d = [|@$b]; $d.push(4); say $b.raku; my @e = flat @$b, 5; say $b.raku, ' ', @e.raku;
+=== from-an-attribute
+class A { has $.b = [1, 2]; has $!p = [1]; method go { @$!b.push(3); @($!p).push(2); @$.b.push(4); $!p.elems } }; my $o = A.new; say $o.go; say $o.b.raku; @($o.b).push(5); say $o.b.raku;
+=== from-an-element
+my %h = k => [1, 2]; @(%h<k>).push(3); say %h.raku; my @a = [1], [2]; @(@a[0]).push(9); say @a.raku; push @(%h<new>), 1; say %h<new>.raku;
+=== from-a-call-and-the-topic
+my $s = [1, 2]; sub f { $s }; @(f()).push(3); say $s.raku; given $s { @$_.push(4) }; say $s.raku; for $s, { @$_.push(5) }; say $s.raku; my $code = { @$^a.push(6) }; $code($s); say $s.raku;
+=== parameter
+sub f($p) { @$p.push(3); @$p .= reverse }; my $b = [1, 2]; f($b); say $b.raku; my @a = 1, 2; f(@a); say @a.raku;
+=== declarators
+our $o = [1]; @$o.push(2); say $o.raku; sub st { state $s = [1]; @$s.push(2); $s.elems }; st(); say st(); my ($x, $y) = [1], [2]; @$x.push(@$y.pop); say $x.raku, ' ', $y.raku;
+=== a-list-stays-immutable
+my $l = (1, 2, 3); say @$l.raku, ' ', @$l.WHAT.raku; @$l.push(4);
+=== typed
+my Int @t = 1, 2; my $r = @t; @$r.push(3); say @t.raku; say @$r.of.raku; @$r.push('x');
+=== native
+my int @n = 1, 2; my $q = @n; say @$q.elems; @$q[0] = 9; say @n.raku; @$q.push(3); say @n.raku;
+=== shaped-and-lazy
+my @s[2] = 1, 2; my $r = @s; say @$r.shape, ' ', @$r.raku; @$r[0] = 9; say @s.raku; my @l = 1 .. *; my $lr = @l; say @$lr[^3]; say @$lr.is-lazy;
+=== a-seq
+my $z = (1, 2, 3).map(* + 1); say @$z.raku; say @$z.raku; my $y = (1, 2, 3).grep(* > 1); say $y.elems; say @$y.raku, ' ', @$y.WHAT.raku; my $g = gather { take 1; take 2 }; say @$g.raku; say @$g[1];
+=== array-of-another-kind
+class V is Array { }; my $v = V.new(1, 2); @$v.push(3); say $v.elems; say @$v.elems; my $buf = Buf.new(1, 2); say @$buf.raku; my $r = 1 .. 3; say @$r.raku; my $u; say @$u.raku;
+=== array-subclass-keeps-its-type
+class V is Array { }; my $v = V.new(1, 2); say @$v.WHAT.raku;
+=== hash-contextualizer
+my $h = { a => 1 }; %$h<b> = 2; say $h.keys.sort; %($h)<a>:delete; say $h.raku; my %x := %$h; %x<c> = 3; say $h.keys.sort; $h.hash<d> = 4; $h{}<e> = 5; say $h.keys.sort; say %$h =:= $h<>;
+=== hash-through-the-list-contextualizer
+my $h = { a => 1 }; say @$h.raku; my @a = 1, 2; say %(@a).raku; my $p = (a => 1); say %$p.raku, ' ', @$p.raku;
+=== stacked-contextualizers
+my $h = { a => 1 }; say @%$h.raku; my $b = [1, 2]; say $@$b.raku;
+=== item-contextualizer
+my @a = 1, 2; $(@a).push(3); say @a.raku; my $i = $(@a); $i.push(4); say @a.raku; say $(@a).raku; @a.item.push(5); say @a.raku;
