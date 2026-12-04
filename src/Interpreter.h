@@ -3268,6 +3268,9 @@ public:
     // True when the loop source yields bare values, so a write to the topic has
     // nowhere to land and Rakudo refuses it — see the definition.
     static bool immutableLoopSource(const Expr* listExpr);
+    // …and the readers that walk such a source with a block (`(1, 2).map({ … })`)
+    static bool bareReaderShape(const MethodCall* mc);
+    static void bareReaderBlocks(ValueList& args);
     void refuseRwOverBareValues(const ForStmt* fs);   // `for 1..3 <-> $x` (X::Parameter::RW)
     bool infixOneArgForm(const std::string& op, const Value& a, Value& out);   // `&infix:<->(10)` is 10
     bool atomicOn(const std::string& op, Value& lv, const ValueList& more,   // `cas` and `$n⚛++` and kin

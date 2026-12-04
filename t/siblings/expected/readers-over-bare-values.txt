@@ -1,0 +1,122 @@
+=== map-literal-assign
+[exit 1 X::AdHoc]
+=== map-range-assign
+[exit 1 X::AdHoc]
+=== map-caret-range-assign
+[exit 1 X::AdHoc]
+=== map-words-concat
+[exit 1 X::AdHoc]
+=== map-reverse-literal-assign
+[exit 1 X::AdHoc]
+=== map-kv-of-array-assign
+[exit 1 X::AdHoc]
+=== map-pairs-of-array-assign
+[exit 1 X::AdHoc]
+=== map-List-of-array-assign
+[exit 1 X::AdHoc]
+=== map-list-call-assign
+[exit 1 X::AdHoc]
+=== flatmap-literal-assign
+[exit 1 X::AdHoc]
+=== grep-literal-assign
+[exit 1 X::AdHoc]
+=== grep-words-assign
+[exit 1 X::AdHoc]
+=== first-literal-assign
+[exit 1 X::AdHoc]
+=== first-range-assign
+[exit 1 X::AdHoc]
+=== sort-literal-assign
+[exit 1 X::AdHoc]
+=== sort-placeholder-assign
+[exit 1 X::AdHoc]
+=== min-literal-assign
+[exit 1 X::AdHoc]
+=== max-literal-assign
+[exit 1 X::AdHoc]
+=== classify-literal-assign
+[exit 1 X::AdHoc]
+=== categorize-literal-assign
+[exit 1 X::AdHoc]
+=== deepmap-literal-assign
+[exit 1 X::AdHoc]
+=== nodemap-literal-assign
+[exit 1 X::AdHoc]
+=== map-rw-param
+[exit 1 X::Parameter::RW]
+=== grep-rw-param
+[exit 1 X::Parameter::RW]
+=== first-rw-param
+[exit 1 X::Parameter::RW]
+=== map-raw-param
+[exit 1 X::Assignment::RO]
+=== map-plus-assign
+[exit 1 X::AdHoc]
+=== for-plus-assign
+[exit 1 X::AdHoc]
+=== for-concat-assign
+[exit 1 X::AdHoc]
+=== for-range-mul-assign
+[exit 1 X::AdHoc]
+=== for-topic-raw-plus
+[exit 1 X::AdHoc]
+=== given-plus-assign
+[exit 1 X::AdHoc]
+=== bound-plus-assign
+[exit 1 X::Assignment::RO]
+=== pointy-raw-plus
+[exit 1 X::Assignment::RO]
+=== hyper-assign-literal
+[exit 1 X::Assignment::RO]
+=== hyper-assign-range
+[exit 1 X::Assignment::RO]
+=== hyper-assign-words
+[exit 1 X::Assignment::RO]
+=== map-array-writes
+| [2 3]
+[exit 0]
+=== first-array-writes
+| [7 2]
+[exit 0]
+=== map-array-rw-param
+| [0 0]
+[exit 0]
+=== map-array-literal-writes
+| [2 4]
+[exit 0]
+=== map-call-writes
+| [2 3]
+[exit 0]
+=== hyper-assign-array
+| [2 3]
+[exit 0]
+=== map-read
+| (2 4 6)(2 3)(a b)
+[exit 0]
+=== map-pointy-read
+| (2 3)
+[exit 0]
+=== map-copy-param
+| (2 3)
+[exit 0]
+=== map-copy-var
+| (2 3)
+[exit 0]
+=== map-result-stored
+| [9 2]
+[exit 0]
+=== map-result-pushed
+| [9 2]
+[exit 0]
+=== grep-result-appended
+| [9 3]
+[exit 0]
+=== first-result-in-scalar
+| 9
+[exit 0]
+=== classify-result-stored
+| [9]
+[exit 0]
+=== gather-take-topic
+| [9 2]
+[exit 0]

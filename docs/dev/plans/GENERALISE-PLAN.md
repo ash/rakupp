@@ -26,8 +26,8 @@ keys, a type's name and a qualified `&` name, what `use fatal` throws, a
 proto, a store into a held container, a Pair's value and a scalar of any
 kind as a list, an import that meets the program, a loop that reads its
 source as it goes, an in-place hyper, a reader that writes through a list
-of an Array's elements, and grep's answer as such a list, agree or are refused (1 probe
-differs under `--exe` and under `-O`, from 497, listed); the gate runs `--jit` and `--cnp` too,
+of an Array's elements, grep's answer as such a list, and a reader over bare values,
+agree or are refused (4 probes differ under `--exe` and under `-O`, from 1,832 run, listed); the gate runs `--jit` and `--cnp` too,
 and with their shortcuts asking what the interpreter asks, every probe
 agrees under both; the rest of the list is left. Phase 6 not started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
@@ -2520,6 +2520,74 @@ Still differing, found here:
   size is.
 - **A Hash's views** (`%h.values.grep(…).map(…)`), as the fourteenth part
   left them.
+
+### Phase 5, a reader over bare values refuses a write — built 2026-12-04
+
+The sixteenth part, from the fifteenth's first left item: a write through
+a reader's `$_` where there is no container behind it. `for 1, 2, 3 { $_ =
+0 }` was refused, as in Rakudo ("Cannot assign to an immutable value"), by
+a test of the loop's source (`immutableLoopSource`: a literal list, a word
+list, a Range, `.kv`/`.pairs`/`.List`, `list(@a, @b)`). The readers that
+walk the same source with a block asked nothing: `(1, 2, 3).map({ $_ = 5
+})`, `(^3).grep({ $_ = 0; True })`, `(1..5).first(…)`, `.sort({ $^a = 0;
+… })`, `.min`, `.classify`, `.deepmap` wrote a copy, an `is rw` parameter
+bound one, and `(1, 2) »+=» 1` stepped one.
+
+- **The readers ask the loop's test.** A method call to a reader (`map`,
+  `flatmap`, `grep`, `first`, `sort`, `min`, `max`, `minmax`, `classify`,
+  `categorize`, `deepmap`, `nodemap`, `toggle`, `reduce`, `produce`,
+  `snip`) whose invocant `immutableLoopSource` calls bare is decided once
+  from the syntax (`bareReaderShape`); its blocks are handed on as a copy
+  that marks what it binds as values (`bareReaderBlocks`, the Callable's
+  `bareArgs`). The copy reaches every arm, the lazy ones too, unchanged.
+  `callCallableRaw` marks such a block's arguments immutable, drops the
+  slot a reader offers `$_` (`topicWriteback`), and refuses an `is rw`
+  parameter (X::Parameter::RW); `$_ = …` and a `\x` write are refused by
+  the assignment as they are for the loop. Such a call leaves the lean
+  method path for `evalMethodCallExpr`, where the step is.
+- **An op-assign to `$_` bound to a value** (`for 1, 2 { $_ += 1 }`,
+  `(1, 2).map({ $_ ~= "x" })`) said X::Assignment::RO, "Cannot modify an
+  immutable Int"; Rakudo, and our `given`, say "Cannot assign to an
+  immutable value" for `$_`, and the typed one for another name (`\x += 1`,
+  `my $a := 42; $a += 10`). `topicTarget` tells them apart.
+- **An in-place hyper over such a source** (`(1, 2, 3)»++`, `++«(1, 2)`,
+  `(1, 2, 3) »+=» 1`, `(1..3) »*=» 2`, `<a b> »~=» "x"`) is refused as the
+  loop is: `hyperInPlace` and the hyper compound assignment ask the same
+  test. `(1..3) »*=» 2` was X::NYI.
+
+What a reader hands back is a value as before: stored, pushed, appended or
+taken, it is writable (`my @r; @r.push(|(1, 2).map({ $_ })); @r[0] = 9`).
+
+A new family, `readers-over-bare-values` (53 probes): 34 differed (the 19
+that read, write an Array or were refused already agreed); all agree now.
+Under `--exe` and `-O` 11 run and agree, 39 bundle, and 3 differ, listed:
+a binary writes a copy for `(3, 1, 2).sort({ $^a = 0; … })`, whose block
+it compiles (the readers' other writes bundle already), and for `my $a :=
+42; $a += 10` and `given 3 { $_ += 1 }`, which differed before this part.
+
+Cost: a reader over a bare source is decided once and leaves the lean
+method path: 4,000 `(^3).first(…)` +5.3% instructions (0.159s to
+0.169s), `<b a c>.sort` +3.4%, `(1..3).map(* + 1)` +0.5%; a map over a
+literal list -0.6%, a map over an Array +0.6%, a plain loop even. The
+first cut kept the flag on the block's CodeInfo, whose copy cost every
+call about 2,300 instructions (`.first` +15%); it lives on the Callable.
+
+After: the other families and the tiers are as they were (0 new; 4
+differ under `--exe` and under `-O`, listed: this part's 3 and the one
+before).
+
+Still differing, found here:
+
+- **A kept list, Seq or map's answer** (`my $l = (1, 2, 3); for @$l { $_
+  = 5 }`, `$l.map(…)`, `$l»++`, `my $g = (1, 2).map(* * 2); $g[1] = 9`,
+  `for (1, 2).map({ $_ }) { $_ = 9 }`, a gather's element, `.grep(…, :k)`
+  and an arity-2 grep's groups) is read through a name, not a syntax the
+  test sees: values are refused only by the source's spelling. A value
+  test is the container/binding refactor `literalOnlySource` names.
+- **A named block** (`.unique(:as({ … }))`, `.squish(:as(…))`) is not
+  marked.
+- **Compiled**: the three listed above.
+- **`(1..3).max({ … })`** runs; Rakudo's Range.max takes no block.
 
 ## Phase 6 — the backlog
 

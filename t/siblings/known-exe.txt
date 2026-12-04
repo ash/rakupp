@@ -4,3 +4,6 @@
 # to agree must come off this list (--tier=exe --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe --accept FAMILY).
 ltm-nested/multi-token-candidates-documented-gap
+readers-over-bare-values/bound-plus-assign
+readers-over-bare-values/given-plus-assign
+readers-over-bare-values/sort-placeholder-assign

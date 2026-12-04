@@ -9493,7 +9493,7 @@ static bool leanCallShape(const MethodCall* mc) {
         "map", "grep", "name", "dynamic", "make", "freeze", "splice", "subst-mutate", "DEFINITE", "VAR",
         "WHAT", "WHO", "HOW", "WHERE", "BIND-POS", "BIND-KEY", "ASSIGN-POS", "ASSIGN-KEY",
         "push", "append", "unshift", "prepend"};
-    return !special.count(m);
+    return !special.count(m) && !Interpreter::bareReaderShape(mc);   // (…or a reader over bare values: its blocks)
 }
 
 // …and the call itself: the steps evalMethodCallExpr takes for one, in its

@@ -1495,6 +1495,31 @@ bool Interpreter::immutableLoopSource(const Expr* e) {
     return false;
 }
 
+// The same source walked by a reader with a block: `(1, 2, 3).map({ $_ = 0 })`,
+// `(^3).grep({ $_++ })`, `<a b>.first({ $_ ~= "x" })` hand the block bare
+// values, as `for 1, 2, 3 { $_ = 0 }` does, and Rakudo refuses the write
+// ("Cannot assign to an immutable value"), an `is rw` parameter
+// (X::Parameter::RW) and a write to a `\x` one. Ours handed the block a copy
+// to write. Decided once from the syntax: the reader's name and the `for`
+// loop's own test of its invocant (immutableLoopSource).
+bool Interpreter::bareReaderShape(const MethodCall* mc) {
+    if (!mc->inv || mc->args.empty() || mc->meta || mc->hyper || mc->maybe || mc->methodExpr || mc->mutate) return false;
+    static const std::set<std::string> kReaders = {
+        "map", "flatmap", "grep", "first", "sort", "deepmap", "nodemap", "classify", "categorize",
+        "min", "max", "minmax", "toggle", "reduce", "produce", "snip"};
+    return kReaders.count(mc->method) && immutableLoopSource(mc->inv.get());
+}
+// …and the blocks it was handed, a copy each that marks what it binds as values
+// (callCallableRaw): the copy reaches every arm, the lazy ones too, unchanged.
+// A built-in (a WhateverCode's curry) binds nothing.
+void Interpreter::bareReaderBlocks(ValueList& args) {
+    for (auto& a : args) {
+        if (a.t != VT::Code || !a.code() || a.code()->ci().builtin || a.code()->bareArgs) continue;
+        a.setCode(makePayload<Callable>(*a.code()));
+        a.code()->bareArgs = true;
+    }
+}
+
 // `<->` and `is rw` want a CONTAINER, and a source of bare values
 // (immutableLoopSource) has none to give: `for 1..3 <-> $x` is
 // X::Parameter::RW at its first binding, as in Rakudo, where this used to

@@ -7806,6 +7806,12 @@ bool Interpreter::boolify(const Value& v) {
 // the metaop reads the value and then modifies it in place, which is what
 // Rakudo refuses as "Cannot modify an immutable Int (42)". A readonly
 // parameter keeps the plain message, as for `=`.
+// (…but `$_` bound to a value keeps the plain one, whatever bound it — `for 1, 2
+// { $_ += 1 }`, `given 3 { … }`, `(1, 2).map({ $_ ~= "x" })`: Rakudo's "Cannot assign to
+// an immutable value", where `\x += 1` is the typed one)
+static bool topicTarget(const Expr* t) {
+    return t && t->kind == NK::VarExpr && static_cast<const VarExpr*>(t)->name == "$_";
+}
 [[noreturn]] static void throwNotWritableOp(Interpreter& I, const Value& v) {
     if (!v.immutableBind) throwNotWritable(v);
     if (v.t == VT::Type || v.t == VT::Any) {   // `my $s := Str; $s ~= "a"`
@@ -8300,6 +8306,25 @@ Value Interpreter::callNonCode(const Value& codeVal, ValueList args, const std::
 
 Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const std::vector<ExprPtr>* rwArgs, bool ownFrame, bool arityCheck, bool whereVerified) {
     ExecContext& tcx = tctx();   // one thread-local resolution — see execBlock
+    // (a block a reader over bare values was handed binds values: bareReaderBlocks)
+    // (…and no slot: a reader that aliases `$_` to a list's element offers one)
+    if (RAKUPP_UNLIKELY(codeVal.t == VT::Code && codeVal.code() && codeVal.code()->bareArgs)) {
+        for (auto& a : args) a.readonly = a.immutableBind = true;
+        tcx.topicWriteback = nullptr; tcx.topicWritebackGuard = {}; tcx.pendingRwSlots = nullptr;
+        // (an `is rw` parameter wants a container, which a value is not: Rakudo's X::Parameter::RW)
+        if (const auto* ps = codeVal.code()->ci().params) {
+            size_t k = 0;
+            for (auto& p : *ps) {
+                if (p.named || p.invocant) continue;
+                if (p.slurpy || k >= args.size()) break;
+                if (p.isRw)
+                    throw RakuError{Value::typeObj("X::Parameter::RW"),
+                                    "Parameter '" + p.name + "' expects a writable container (variable) as an argument,\n"
+                                    "but got '" + args[k].toStr() + "' (" + args[k].typeName() + ") as a value without a container."};
+                k++;
+            }
+        }
+    }
     // the name the call site used (the arity check's), consumed before anything
     // nested runs: what a builtin calls in turn was not the call written
     const std::string* writtenName = tcx.arityCallName;
@@ -11844,6 +11869,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             Value other = eval(rOp ? a->target.get() : a->value.get());
             if (slot->readonly) {
                 if (bop.empty()) throwNotWritable(*slot);   // `R=` is a plain assignment
+                if (topicTarget(rOp ? a->value.get() : a->target.get())) throwNotWritable(*slot);
                 throwNotWritableOp(*this, *slot);
             }
             other.readonly = other.immutableBind = false;
@@ -17444,7 +17470,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                    "Cannot modify an immutable " + ty + (gi.empty() ? "" : " (" + gi + ")"));
     }
     if (lv->readonly)
-        throwNotWritableOp(*this, *lv);
+        { if (topicTarget(a->target.get())) throwNotWritable(*lv); throwNotWritableOp(*this, *lv); }
     Value rhs = eval(a->value.get());
     if (Value* p = opElemHome.now(lv); p != lv) { lv = p; mirrorG2.lv = p; if (opViewMirror.lv) opViewMirror.lv = p; }
     rhs.readonly = rhs.immutableBind = false;                  // the flag marks the container, not the value
@@ -23487,6 +23513,14 @@ Value Interpreter::evalBinary(Binary* b) {
                     }
                 }
                 return assignChecked(b->lhs.get(), std::move(out));
+            }
+            // (…and a source of bare values has no element to write: `(1, 2) »+=» 1`,
+            // `(1..3) »*=» 2` are refused as `for 1, 2 { $_ += 1 }` is — immutableLoopSource)
+            if (inner.size() >= 2 && isHyperCompoundAssign(inner, Value::array()) && immutableLoopSource(b->lhs.get())) {
+                const ValueList els = l.flatten();
+                const Value e0 = els.empty() ? Value::any() : els[0];
+                throwTypedV("X::Assignment::RO", {{"typename", Value::str(e0.typeName())}, {"value", e0}},
+                            "Cannot modify an immutable " + e0.typeName() + " (" + e0.gist() + ")");
             }
             // hyper compound assignment — the shared implementation; this call
             // site has the AST, so a parenthesised LHS gets its write-back
@@ -32610,6 +32644,8 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
         }
     }
     ValueList args = evalArgs(mc->args);
+    if (mc->bareReader < 0) mc->bareReader = bareReaderShape(mc) ? 1 : 0;
+    if (RAKUPP_UNLIKELY(mc->bareReader == 1)) bareReaderBlocks(args);
     // `@path.BIND-POS($i, $node)` binds a CONTAINER into the slot, so its
     // second argument is taken raw rather than read. BinaryHeap's
     // sift-down builds a path of aliases into the heap this way and then

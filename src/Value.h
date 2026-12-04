@@ -991,6 +991,10 @@ struct Callable {
     } info;
     const CodeInfo& ci() const { return *info.p; }
     CodeInfo& ciM() { return info.mut(); }
+    // a reader over bare values made this copy of its block: what it binds are
+    // values, not containers (bareReaderBlocks). On the Callable, not its
+    // CodeInfo, so the copy shares that.
+    bool bareArgs = false;
     // whether this Callable is the CodeInfo's only holder (the cycle collector
     // can count what the code holds as this routine's own edges only then)
     bool codeExclusive() const { return info.own && info.p->refs_.load(std::memory_order_acquire) == 1; }

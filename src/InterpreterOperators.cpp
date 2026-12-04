@@ -572,6 +572,15 @@ Value Interpreter::hyperPostfixApply(const std::string& op, Value v) {
 // viewElemSlot). So does a hyper over anything else (`@a»++` steps @a's
 // shared storage). `got` is the operand's value when the caller has it already.
 Value Interpreter::hyperInPlace(const std::string& op, Expr* operand, bool prefix, const Value* got) {
+    // a source of bare values has no element to step: `(1, 2, 3)»++` is refused as
+    // `for 1, 2, 3 { $_++ }` is (immutableLoopSource), in Rakudo's words
+    if ((op == "++" || op == "--") && immutableLoopSource(operand)) {
+        const ValueList els = (got ? *got : eval(operand)).flatten();
+        const Value e0 = els.empty() ? Value::any() : els[0];
+        throw RakuError{Value::typeObj("X::Multi::NoMatch"),
+            "Cannot resolve caller " + std::string(prefix ? "prefix" : "postfix") + ":<" + op + ">(" + e0.typeName() +
+            ":D); the following candidates match the type but require mutable arguments"};
+    }
     std::vector<Value*> slots;
     const bool steps = !prefix || op == "++" || op == "--";
     Value v;
