@@ -1,0 +1,65 @@
+# A protoregex call answers with ONE candidate: the first, in longest-token
+# order, that matches at all. When what follows the call fails, the match goes
+# back INTO that candidate (a `regex` candidate gives its next answer) and
+# never on to another candidate. Here every candidate was a branch point: after
+# `ab` from the longest one failed to continue, the next candidate's `a` was
+# tried, so `<p> 'bc'` matched `abc` where Rakudo answers Nil. In a grammar
+# whose rules are `regex` and whose protos carry an inherited candidate beside
+# the language's own (Lingua::NumericWordForms), each proto call doubled the
+# search: a twelve-digit number in words took minutes, and the action of a
+# candidate Rakudo never reaches ran (and warned).
+# Class: which candidates of a proto a backtrack may reach, whatever declares
+# the proto, its candidates or the caller, however the call is spelled, and
+# whichever ranking (the prefix NFA or the probe) ordered the candidates.
+=== longest-then-no-other
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abc').defined; say G.parse('abbc').defined;
+=== back-into-the-chosen-candidate
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<x> { 'a' 'b'? }; regex p:sym<y> { 'q' } }; say G.parse('abc').Str; say G.parse('abbc').Str;
+=== first-fails-second-answers
+grammar G { regex TOP { ^ <p> 'c' $ }; proto regex p {*}; regex p:sym<x> { 'ab' <!before 'c'> }; regex p:sym<y> { 'a' 'b' } }; say G.parse('abc')<p>.Str;
+=== tie-in-length
+grammar G { regex TOP { ^ <p> 'c' $ }; proto regex p {*}; regex p:sym<one> { 'a' 'b'? }; regex p:sym<two> { 'a' } }; my @c; class A { method p:sym<one>($/) { @c.push: "one:$/" }; method p:sym<two>($/) { @c.push: "two:$/" } }; say G.parse('ac', actions => A).defined, ' ', @c;
+=== actions-of-the-candidates-reached
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; my @c; class A { method p:sym<long>($/) { @c.push: 'long' }; method p:sym<short>($/) { @c.push: 'short' } }; say G.parse('abc', actions => A).defined, ' ', @c;
+=== proto-token-regex-candidates
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto token p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abc').defined; grammar H { regex TOP { ^ <p> 'bc' $ }; proto token p {*}; regex p:sym<x> { 'a' 'b'? } }; say H.parse('abc').defined;
+=== proto-rule
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto rule p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abc').defined;
+=== token-candidates
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto token p {*}; token p:sym<long> { 'ab' }; token p:sym<short> { 'a' } }; say G.parse('abc').defined; say G.parse('abbc').defined;
+=== caller-is-a-token
+grammar G { token TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abc').defined; grammar H { token TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<x> { 'a' 'b'? } }; say H.parse('abc').defined;
+=== caller-is-a-rule
+grammar G { rule TOP { ^<p>'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abc').defined;
+=== call-not-captured
+grammar G { regex TOP { ^ <.p> 'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abc').defined; say G.parse('abbc').defined;
+=== call-aliased
+grammar G { regex TOP { ^ <x=p> 'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abc').defined; grammar H { regex TOP { ^ <x=.p> 'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say H.parse('abc').defined; say H.parse('abbc').keys.sort;
+=== call-quantified
+grammar G { regex TOP { ^ <p>+ 'b' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abab').defined; say G.parse('ababb')<p>.elems; grammar H { regex TOP { ^ <p>? 'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say H.parse('abc').defined; say H.parse('bc').defined;
+=== call-in-a-lookahead
+grammar G { regex TOP { ^ <?p> 'a' <p> 'c' $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'b' } }; say G.parse('abc').defined; say G.parse('ababc').defined;
+=== call-in-a-group-with-an-alternative
+grammar G { regex TOP { ^ [ <p> 'bc' | 'abc' 'd' ] $ }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abc').defined; say G.parse('abcd').defined;
+=== candidate-with-a-code-block
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' {} }; regex p:sym<short> { 'a' {} } }; say G.parse('abc').defined; say G.parse('abbc').defined;
+=== candidate-calls-its-own-proto
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<paren> { '(' <p> ')' }; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('abc').defined; say G.parse('(ab)bc').defined; say G.parse('(a)bc').Str;
+=== sym-candidates
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<ab> { <sym> }; regex p:sym<a> { <sym> } }; say G.parse('abc').defined; say G.parse('abbc')<p>.Str;
+=== candidate-from-a-role
+role R { regex p:sym<short> { 'a' } }; grammar B { regex TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<long> { 'ab' } }; grammar G is B does R { }; say G.parse('abc').defined; say G.parse('abbc').defined;
+=== candidate-from-a-parent
+grammar B { regex TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<short> { 'a' } }; grammar G is B { regex p:sym<long> { 'ab' } }; say G.parse('abc').defined; say B.parse('abc').defined;
+=== inherited-candidate-beside-the-own
+role Base { proto token n {*}; regex n:sym<General> { <one> \h+ <hundred> | <hundred> }; proto token one {*}; token one:sym<General> { '1' }; proto token hundred {*}; token hundred:sym<General> { 'hundred' } }; role Lang does Base { regex n:sym<Lang> { <one> '-' <hundred> | <hundred> }; token one:sym<Lang> { 'one' }; token hundred:sym<Lang> { 'cent' } }; grammar G does Lang { regex TOP { ^ <n> $ } }; my @c; class A { method n:sym<General>($/) { @c.push: 'General' }; method n:sym<Lang>($/) { @c.push: 'Lang' } }; for 'cent', 'one-cent', '1 hundred', 'one hundred' { @c = (); say G.parse($_, actions => A).defined, ' ', @c }
+=== nested-protos
+grammar G { regex TOP { ^ <p> 'bc' $ }; proto regex p {*}; regex p:sym<x> { <q> }; regex p:sym<y> { 'a' }; proto regex q {*}; regex q:sym<long> { 'ab' }; regex q:sym<short> { 'a' } }; say G.parse('abc').defined; say G.parse('abbc').defined;
+=== proto-as-the-entry-rule
+grammar G { proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.parse('a', :rule<p>).defined; say G.parse('ab', :rule<p>).Str; say G.subparse('abc', :rule<p>).Str;
+=== subparse-and-smartmatch
+grammar G { regex TOP { <p> 'bc' }; proto regex p {*}; regex p:sym<long> { 'ab' }; regex p:sym<short> { 'a' } }; say G.subparse('abc').defined; say so 'abc' ~~ / <G::TOP> /; say so 'xabbc' ~~ / <G::TOP> /;
+=== alternation-still-backtracks
+grammar G { regex TOP { ^ <p> 'bc' $ }; regex p { 'ab' | 'a' } }; say G.parse('abc').defined; grammar H { regex TOP { ^ <p> 'bc' $ }; token p { 'ab' | 'a' } }; say H.parse('abc').defined;
+=== search-is-linear-in-the-groups
+role Base { proto token sep {*}; regex sep:sym<General> { \h+ 'and' \h+ | \h+ }; proto token w {*}; regex w:sym<General> { <d> [ <.sep>? <d> ]? || <d> }; proto token d {*}; token d:sym<General> { \d }; regex g1 { [ <w> <.sep> ]? 'k' }; regex u1 { <g1> [ <.sep>? <w> ]? || <w> }; regex g2 { [ <u1> <.sep> ]? 'm' }; regex u2 { <g2> [ <.sep>? <u1> ]? || <u1> }; regex g3 { [ <u2> <.sep> ]? 'b' }; regex u3 { <g3> [ <.sep>? <u2> ]? || <u2> }; regex g4 { [ <u3> <.sep> ]? 't' }; regex u4 { <g4> [ <.sep>? <u3> ]? || <u3> } }; role Lang does Base { regex sep:sym<Lang> { \h* | '-' | \h* '-'? 'et' '-'? \h* }; regex w:sym<Lang> { <d> [ <.sep> <d> ]? || <d> }; token d:sym<Lang> { <[a..j]> } }; grammar G does Lang { regex TOP { ^ <u4> $ } }; say G.parse('a-b t c-d b e-f m g-h k i-j').defined; say G.parse('a-b t c-d b e-f m g-h k i-j x').defined;

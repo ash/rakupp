@@ -5481,8 +5481,12 @@ function subrule(n, st, pos, k) {
             const roots = cands.map(c => c.rule.mk ? { k: 'Code' } : c.rule.rx.root);   // a parameterized candidate has no static prefix
             for (const i of ltmRank(roots, st, pos, cands.map(c => c.sym))) {
                 const c = cands[i];
-                const ok = callRule(c.rule, c.name, n, st, pos, (sub, q) => { sub.rule = c.name; sub.actualRule = c.name; return record(sub, q); }, c.sym);
+                // the proto answers with the first candidate that matches: what follows may
+                // re-enter that candidate, never move on to the next one (as in Regex.cpp)
+                let matched = false;
+                const ok = callRule(c.rule, c.name, n, st, pos, (sub, q) => { matched = true; sub.rule = c.name; sub.actualRule = c.name; return record(sub, q); }, c.sym);
                 if (ok) return true;
+                if (matched) return false;
             }
             return false;
         }

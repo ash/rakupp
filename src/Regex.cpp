@@ -5641,6 +5641,18 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
     // protoregex: `<element>` dispatches to its `element:<sym>` candidates, longest wins (LTM)
     if (meta.proto) {
         const auto& cands = *meta.proto;
+        // A proto answers with the FIRST candidate, in LTM order, that matches
+        // at all. What follows may send the match back INTO that candidate (a
+        // `regex` one gives its next answer); it never moves on to the next
+        // candidate, as Rakudo's proto hands its caller the one cursor. Must
+        // stay true for both rankings below, the NFA's and the probe's.
+        // 1: matched and `k` took it. 0: no match here, the next candidate may
+        // try. -1: matched, `k` refused every answer it had: the proto fails.
+        auto answerWith = [&](const std::string& cand) -> int {
+            bool matched = false;
+            if (matchSub(cand, args, capKey, st, pos, [&](long e) { matched = true; return k(e); })) return 1;
+            return matched ? -1 : 0;
+        };
         // RAKUPP_LTM=1: rank candidates with the union NFA over their
         // declarative prefixes — one linear scan, no probe descents, no user
         // code. <sym> inlines as each candidate's literal. Any model gap in
@@ -5664,7 +5676,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
             if (meta.protoNfa) {
                 auto ranked = meta.protoNfa->rank(st.s, pos);
                 for (auto& r : ranked)
-                    if (matchSub(cands[r.branch], args, capKey, st, pos, k)) return true;
+                    if (int a = answerWith(cands[r.branch])) return a > 0;
                 return false;
             }
         }
@@ -5692,7 +5704,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
             return a.litPrefix > b.litPrefix;
         });
         for (auto& r : ranked)
-            if (matchSub(*r.cand, args, capKey, st, pos, k)) return true;
+            if (int a = answerWith(*r.cand)) return a > 0;
         return false;
     }
     // An ordinary METHOD of the grammar (issue #64): call it with the cursor as
