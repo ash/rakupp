@@ -1,0 +1,28 @@
+# A `/` after a user postfix (`9! / 8 / 7`) opened a regex: the lexer took the
+# declared postfix for an operator still waiting for its term.
+# The class: a declared postfix tight behind a term ends that term, however the
+# term is spelled and however many postfixes stack.
+=== literal
+sub postfix:<!>($n) { [*] 1..$n }; say 9! / 8 / 7 / 6;
+=== tight
+sub postfix:<!>($n) { [*] 1..$n }; say 6!/ 2 /3;
+=== variable
+sub postfix:<!>($n) { [*] 1..$n }; my $x = 4; say $x! / 4 / 2;
+=== parens
+sub postfix:<!>($n) { [*] 1..$n }; say (2+1)! / 3 / 2;
+=== subscript
+sub postfix:<!>($n) { [*] 1..$n }; my @a = 1, 2, 3; say @a[2]! / 2 / 3;
+=== stacked
+sub postfix:<!>($n) { [*] 1..$n }; say 3!! / 10 / 2;
+=== superscript-name
+sub postfix:<²>($n) { $n * $n }; say 3² / 3 / 3;
+=== word-postfix
+sub postfix:<pct>($n) { $n / 100 }; say 50pct / 5 / 2;
+=== eval
+sub postfix:<!>($n) { [*] 1..$n }; say EVAL '7! / 6 / 5';
+=== prefix-bang-regex
+sub postfix:<!>($n) { [*] 1..$n }; say 'a' ~~ !/b/;
+=== spaced-prefix-bang
+sub postfix:<!>($n) { [*] 1..$n }; say so !/a/;
+=== in-array
+sub postfix:<!>($n) { [*] 1..$n }; say [9! / 8 / 7 / 6 + 5**4 + 321, 2**11 - 22];

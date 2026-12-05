@@ -69,6 +69,11 @@ public:
     // End token carrying the error (flag set, ival = its index) instead of
     // throwing, so the parser can reach the `use` first. Parser::error rethrows.
     bool tolerant_ = false;
+    // Every POSTFIX spelling in force (`sub postfix:<!>`): declared in this
+    // file, imported, or the caller's under EVAL. Tight behind a term, one ends
+    // the term, so a `/` after `9!` divides instead of opening a regex.
+    std::set<std::string> userPostfixOps_;
+    bool postfixRun(const std::string& t) const;
     // Where a quote keyword is shadowed by a SUB of the same name — `sub tr`,
     // `sub q`, `sub s`. A declared routine beats the quote construct, as it does
     // on Rakudo, so `tr { td 'a' }` is a call and not a transliteration.
