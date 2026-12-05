@@ -1,0 +1,144 @@
+# A name bound to a VALUE has no container behind it, and a write through it
+# is refused, as it is for a read-only parameter: a placeholder parameter
+# (`{ $^a = 0 }(3)`), a scalar bound with `:=` to a literal, an operator's or
+# a prefix operator's answer (`my $a := -1`), each `$` of a declared list
+# bound with `:=` (`my ($a, $b) := (1, 2)`, a variable's value too), and the
+# topic of `given`/`with` over such a value. A name bound to a container, a
+# `given` over a variable, a read, and `is copy` are as they were.
+# GENERALISE-PLAN phase 5, its seventeenth part (2026-12-05).
+=== placeholder-block-assign
+{ $^a = 0 }(3); say "ok";
+=== placeholder-sub-assign
+sub g { $^a = 0 }; g(3); say "ok";
+=== placeholder-plus-assign
+{ $^a += 1 }(3); say "ok";
+=== placeholder-concat-assign
+{ $^s ~= "x" }("a"); say "ok";
+=== placeholder-named-assign
+{ $:a = 0 }(:a(3)); say "ok";
+=== placeholder-variable-arg
+my $v = 3; { $^a = 0 }($v); say $v;
+=== placeholder-bare-name-assign
+{ $^a; $a = 0 }(3); say "ok";
+=== placeholder-map-over-array
+my @a = 3, 1; @a.map({ $^a = 0 }).sink; say @a;
+=== placeholder-for-literal
+for 1, 2 { $^a = 0 }; say "ok";
+=== placeholder-for-array
+my @a = 1, 2; for @a { $^a = 0 }; say @a;
+=== placeholder-sort-assign
+(3, 1, 2).sort({ $^a = 0; $^a <=> $^b }); say "ok";
+=== placeholder-code-var
+my &f = { $^a = 0 }; f(3); say "ok";
+=== placeholder-reads
+say { $^a + $^b }(1, 2);
+=== placeholder-sort-reads
+say (3, 1, 2).sort({ $^b <=> $^a });
+=== placeholder-array-push
+{ @^a.push(1); say @^a }([1]);
+=== placeholder-copy-then-write
+{ my $t = $^a; $t += 1; say $t }(3);
+=== bind-literal-assign
+my $a := 42; $a = 5; say "ok";
+=== bind-literal-plus-assign
+my $a := 42; $a += 10; say "ok";
+=== bind-str-concat
+my $a := "s"; $a ~= "x"; say "ok";
+=== bind-interp-str-assign
+my $y = 2; my $a := "x$y"; $a = 5; say "ok";
+=== bind-sum-assign
+my $b = 2; my $a := $b + 0; $a = 5; say "ok";
+=== bind-negated-literal-assign
+my $a := -1; $a = 5; say "ok";
+=== bind-negated-variable-assign
+my $b = 2; my $a := -$b; $a = 5; say $b;
+=== bind-stringified-assign
+my $a := ~5; $a = 5; say "ok";
+=== bind-not-assign
+my $a := !0; $a = 5; say "ok";
+=== bind-upto-assign
+my $a := ^3; $a = 5; say "ok";
+=== bind-preincrement-assign
+my $x = 1; my $a := ++$x; $a = 5; say $x;
+=== bind-postincrement-assign
+my $x = 1; my $a := $x++; $a = 5; say $x;
+=== bind-type-assign
+my $a := Int; $a = 5; say "ok";
+=== bind-rebind-to-literal
+my $a = 1; $a := 42; $a = 5; say "ok";
+=== bind-literal-in-block
+my $a := 42; { $a = 5 }; say "ok";
+=== bind-literal-in-sub
+my $a := 42; sub f { $a = 5 }; f(); say "ok";
+=== bind-literal-reads
+my $a := 42; say $a + 1;
+=== bind-literal-rebind
+my $a := 42; $a := 7; say $a;
+=== bind-variable-writes-through
+my $x = 2; my $a := $x; $a = 5; say $x;
+=== bind-element-writes-through
+my @b = 1, 2; my $a := @b[0]; $a = 5; say @b;
+=== bind-hash-element-writes-through
+my %h = a => 1; my $a := %h<a>; $a = 5; say %h;
+=== list-bind-literals-assign
+my ($a, $b) := (1, 2); $a = 5; say "ok";
+=== list-bind-variable-assign
+my $x = 1; my ($a, $b) := ($x, 2); $a = 5; say $x;
+=== list-bind-variable-is-a-value
+my $x = 1; my ($a, $b) := ($x, 2); $x = 7; say $a, $x;
+=== list-bind-element-is-a-value
+my @x = 1, 2; my ($a, $b) := (@x[0], 2); @x[0] = 9; say $a, @x;
+=== list-bind-reads
+my ($a, $b) := (1 + 1, "x"); say $a, $b;
+=== list-bind-capture-assign
+my ($a) := \(3); $a = 5; say "ok";
+=== list-bind-hash-writable
+my ($a, %h) := (1, {x => 1}); %h<y> = 2; say %h;
+=== given-literal-assign
+given 3 { $_ = 4 }; say "ok";
+=== given-literal-plus-assign
+given 3 { $_ += 1 }; say "ok";
+=== given-str-concat
+given "s" { $_ ~= "x" }; say "ok";
+=== given-sum-assign
+given 1 + 2 { $_ = 4 }; say "ok";
+=== given-negated-assign
+given -3 { $_ = 4 }; say "ok";
+=== given-variable-sum-assign
+my $x = 3; given $x + 1 { $_ = 4 }; say "ok";
+=== given-concat-subst
+my $s = "ab"; given $s ~ "c" { s/a/X/; .say };
+=== given-new-object-assign
+class P { }; given P.new { $_ = 4 }; say "ok";
+=== with-literal-assign
+with 3 { $_ = 4 }; say "ok";
+=== with-sum-assign
+with 1 + 2 { $_ = 4 }; say "ok";
+=== given-variable-assign-writes-through
+my $x = 3; given $x { $_ = 4 }; say $x;
+=== given-variable-subst-writes-through
+my $s = "abc"; given $s { s/a/X/ }; say $s;
+=== given-variable-mutating-call
+my $s = "abc"; given $s { .=uc }; say $s;
+=== given-variable-concat-writes-through
+my $s = "abc"; given $s { $_ ~= "!" }; say $s;
+=== with-variable-assign-writes-through
+my $s = "abc"; with $s { $_ = "z" }; say $s;
+=== given-array-push
+my @a = 1, 2; given @a { .push(3) }; say @a;
+=== given-literal-reads
+given 3 { say $_ + 1 };
+=== given-sum-reads
+given 1 + 2 { say $_ * 2 }
+=== given-when
+given 5 { when 5 { say "five" } }
+=== given-pointy-reads
+my $x = 2; given $x -> $y { say $y * 2 }
+=== given-copy-then-write
+given "a" ~ "b" { .say; my $t = $_; $t ~= "!"; say $t }
+=== given-literal-subst
+given "ab" { s/a/X/ }; say "ok";
+=== for-literal-subst
+for "ab", "cd" { s/a/X/ }; say "ok";
+=== given-variable-subst-reads
+my $s = "ab"; given $s { say S/a/X/ }; say $s;

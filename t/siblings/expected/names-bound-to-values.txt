@@ -1,0 +1,163 @@
+=== placeholder-block-assign
+[exit 1 X::AdHoc]
+=== placeholder-sub-assign
+[exit 1 X::AdHoc]
+=== placeholder-plus-assign
+[exit 1 X::AdHoc]
+=== placeholder-concat-assign
+[exit 1 X::AdHoc]
+=== placeholder-named-assign
+[exit 1 X::AdHoc]
+=== placeholder-variable-arg
+[exit 1 X::AdHoc]
+=== placeholder-bare-name-assign
+[exit 1 X::AdHoc]
+=== placeholder-map-over-array
+[exit 1 X::AdHoc]
+=== placeholder-for-literal
+[exit 1 X::AdHoc]
+=== placeholder-for-array
+[exit 1 X::AdHoc]
+=== placeholder-sort-assign
+[exit 1 X::AdHoc]
+=== placeholder-code-var
+[exit 1 X::AdHoc]
+=== placeholder-reads
+| 3
+[exit 0]
+=== placeholder-sort-reads
+| (3 2 1)
+[exit 0]
+=== placeholder-array-push
+| [1 1]
+[exit 0]
+=== placeholder-copy-then-write
+| 4
+[exit 0]
+=== bind-literal-assign
+[exit 1 X::AdHoc]
+=== bind-literal-plus-assign
+[exit 1 X::Assignment::RO]
+=== bind-str-concat
+[exit 1 X::Assignment::RO]
+=== bind-interp-str-assign
+[exit 1 X::AdHoc]
+=== bind-sum-assign
+[exit 1 X::AdHoc]
+=== bind-negated-literal-assign
+[exit 1 X::AdHoc]
+=== bind-negated-variable-assign
+[exit 1 X::AdHoc]
+=== bind-stringified-assign
+[exit 1 X::AdHoc]
+=== bind-not-assign
+[exit 1 X::AdHoc]
+=== bind-upto-assign
+[exit 1 X::AdHoc]
+=== bind-preincrement-assign
+[exit 1 X::AdHoc]
+=== bind-postincrement-assign
+[exit 1 X::AdHoc]
+=== bind-type-assign
+[exit 1 X::AdHoc]
+=== bind-rebind-to-literal
+[exit 1 X::AdHoc]
+=== bind-literal-in-block
+[exit 1 X::AdHoc]
+=== bind-literal-in-sub
+[exit 1 X::AdHoc]
+=== bind-literal-reads
+| 43
+[exit 0]
+=== bind-literal-rebind
+| 7
+[exit 0]
+=== bind-variable-writes-through
+| 5
+[exit 0]
+=== bind-element-writes-through
+| [5 2]
+[exit 0]
+=== bind-hash-element-writes-through
+| {a => 5}
+[exit 0]
+=== list-bind-literals-assign
+[exit 1 X::AdHoc]
+=== list-bind-variable-assign
+[exit 1 X::AdHoc]
+=== list-bind-variable-is-a-value
+| 17
+[exit 0]
+=== list-bind-element-is-a-value
+| 1[9 2]
+[exit 0]
+=== list-bind-reads
+| 2x
+[exit 0]
+=== list-bind-capture-assign
+[exit 1 X::AdHoc]
+=== list-bind-hash-writable
+| {x => 1, y => 2}
+[exit 0]
+=== given-literal-assign
+[exit 1 X::AdHoc]
+=== given-literal-plus-assign
+[exit 1 X::AdHoc]
+=== given-str-concat
+[exit 1 X::AdHoc]
+=== given-sum-assign
+[exit 1 X::AdHoc]
+=== given-negated-assign
+[exit 1 X::AdHoc]
+=== given-variable-sum-assign
+[exit 1 X::AdHoc]
+=== given-concat-subst
+[exit 1 X::AdHoc]
+=== given-new-object-assign
+[exit 1 X::AdHoc]
+=== with-literal-assign
+[exit 1 X::AdHoc]
+=== with-sum-assign
+[exit 1 X::AdHoc]
+=== given-variable-assign-writes-through
+| 4
+[exit 0]
+=== given-variable-subst-writes-through
+| Xbc
+[exit 0]
+=== given-variable-mutating-call
+| ABC
+[exit 0]
+=== given-variable-concat-writes-through
+| abc!
+[exit 0]
+=== with-variable-assign-writes-through
+| z
+[exit 0]
+=== given-array-push
+| [1 2 3]
+[exit 0]
+=== given-literal-reads
+| 4
+[exit 0]
+=== given-sum-reads
+| 6
+[exit 0]
+=== given-when
+| five
+[exit 0]
+=== given-pointy-reads
+| 4
+[exit 0]
+=== given-copy-then-write
+| ab
+| ab!
+[exit 0]
+=== given-literal-subst
+[exit 1 X::AdHoc]
+=== for-literal-subst
+[exit 1 X::AdHoc]
+=== given-variable-subst-reads
+| Xb
+| ab
+[exit 0]

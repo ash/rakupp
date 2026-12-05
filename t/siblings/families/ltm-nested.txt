@@ -63,3 +63,15 @@ grammar G { token TOP { [ <c> | 'ab' ] }; regex c { 'a' {} 'bcd' } }; say G.subp
 my $r = / 'a' {} 'bcd' /; say ('abcd' ~~ / [ <$r> | 'ab' ] /).Str; say ('abcd' ~~ / [ $r | 'ab' ] /).Str;
 === nested-proto-from-a-lexical-regex-into-grammar
 grammar G { proto token b {*}; token b:sym<1> { 'a' {} 'bcd' } }; say ('abcd' ~~ / [ <G::b> | 'ab' ] /).Str;
+=== multi-token-call-plain-candidate
+grammar G { token TOP { [ <f(0)> | 'ab' ] }; multi token f(0) { 'abcd' }; multi token f(1) { 'zz' } }; say G.subparse('abcd').Str;
+=== multi-token-call-other-candidate
+grammar G { token TOP { [ <f(1)> | 'ab' ] }; multi token f(0) { 'abcd' }; multi token f(1) { 'zz' } }; say G.subparse('abcd').Str;
+=== multi-token-call-generic-candidate
+grammar G { token TOP { [ <f(0)> | 'ab' ] }; multi token f(0) { 'abc' }; multi token f($n) { 'q' } }; say G.subparse('abcd').Str;
+=== multi-token-call-shorter-than-sibling
+grammar G { token TOP { [ <f(0)> | 'abc' ] }; multi token f(0) { 'ab' }; multi token f($n) { 'q' } }; say G.subparse('abcd').Str;
+=== multi-token-call-after-literal
+grammar G { token TOP { [ 'x' <f(0)> | 'xa' ] }; multi token f(0) { 'abc' }; multi token f(1) { 'q' } }; say G.subparse('xabc').Str;
+=== multi-token-recursive
+grammar G { token TOP { <e(2)> }; multi token e(0) { 'x' }; multi token e($n) { '(' <e($n - 1)> ')' } }; say G.parse('((x))').Str;

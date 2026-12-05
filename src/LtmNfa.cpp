@@ -349,8 +349,9 @@ int LtmNfa::buildNode(const void* nv, int from, int branch, int litDepth, int de
             if (buildCtx_->grammar) {
                 const void* reOut = nullptr; char flag = 0;
                 int how = buildCtx_->grammar(n->ruleName, reOut, flag);
-                if (!n->ruleArgs.empty() && how != 1 && how != 5) return acceptGap(from);
+                if (!n->ruleArgs.empty() && how != 1 && how != 5 && how != 6) return acceptGap(from);
                 switch (how) {
+                    case 6: return accept(from);   // a multi rule's call: the prefix ends at it
                     case 1: {
                         auto* callee = static_cast<const Regex*>(reOut);
                         expandStack_.push_back(n->ruleName);

@@ -16,7 +16,7 @@ built, with the classes they turned up (holes, stored Nils, a pointy
 block's variable, a modifier loop written as a `map`, a type's name read as
 a routine). Its opt-out list is done too: all four items (Seq streaming and
 the drain cap; handle readers; `Type(args)`; trait arguments) are built.
-Phase 5 is started: the sibling probes run compiled (`--tier=exe`,
+Phase 5: the sibling probes run compiled (`--tier=exe`,
 `--tier=exe-O`) with a baseline each, what `--exe` cannot honour it
 refuses, and compiled code calls the interpreter's array composer, array
 store and contextualizers, and the operators and smartmatch, a pointy
@@ -26,10 +26,13 @@ keys, a type's name and a qualified `&` name, what `use fatal` throws, a
 proto, a store into a held container, a Pair's value and a scalar of any
 kind as a list, an import that meets the program, a loop that reads its
 source as it goes, an in-place hyper, a reader that writes through a list
-of an Array's elements, grep's answer as such a list, and a reader over bare values,
-agree or are refused (4 probes differ under `--exe` and under `-O`, from 1,832 run, listed); the gate runs `--jit` and `--cnp` too,
-and with their shortcuts asking what the interpreter asks, every probe
-agrees under both; the rest of the list is left. Phase 6 not started. One decision is open, and one was taken as recommended without
+of an Array's elements, grep's answer as such a list, a reader over bare values,
+a name bound to a value, a store into a shaped array and a multi rule's
+candidates agree or are refused; the gate runs `--jit` and `--cnp` too,
+with their shortcuts asking what the interpreter asks. Phase 5 is done
+(2026-12-05): no probe differs under any tier (1,957 run compiled, 4,720
+under `--jit` and `--cnp`), and every tier's known list is empty. Phase 6
+is started. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
 **The number a stranger can re-measure:**
@@ -2588,6 +2591,105 @@ Still differing, found here:
   marked.
 - **Compiled**: the three listed above.
 - **`(1..3).max({ … })`** runs; Rakudo's Range.max takes no block.
+
+### Phase 5, a name bound to a value refuses a write, and the lists are empty — built 2026-12-05
+
+The seventeenth part takes the last probes off `known-exe.txt` and
+`known-exe-O.txt`. Three were the sixteenth's (`my $a := 42; $a += 10`,
+`given 3 { $_ += 1 }`, a `$^a` write in a sort block), four the `.=`
+part's (845da0b3: a `given` topic written by `.=`, a shaped array's
+`.=`), and one the LTM gap. Each was a class.
+
+- **A name bound to a value.** Rakudo refuses a write to a name with no
+  container behind it. The interpreter missed some: a placeholder parameter
+  (`{ $^a = 0 }(3)`, `sub g { $^a = 0 }`, `$:a`, `$^a` in a map or a `for`)
+  was writable, where Rakudo binds it read-only as a declared `$a`; `my $a
+  := -1` (a prefix operator's answer) and `my ($a, $b) := (1, 2)` (each `$`
+  of a declared list, a variable's value too: `my ($a) := ($x,); $x = 7`
+  leaves `$a` 1) were writable; `given 1 + 2`, `given -3`, `given P.new`
+  bound `$_` writable. The binder now marks a placeholder read-only and
+  takes its value (as a declared `$a`), `bindsBareValue` counts a prefix
+  operator's answer (`-`, `~`, `!`, `^`, `++`, …), a declared list's `$`
+  are bound read-only, and `given`/`with` ask `bindsBareValue` for the
+  topic as `:=` does, where they knew five literal kinds. A bare `s///` on
+  a read-only topic said X::Assignment::RO where `$x ~~ s///` and Rakudo
+  say X::AdHoc; both throw the same now (`throwNotWritable`).
+- **…compiled.** A binary bound such a name into a C++ local, which a write
+  then changed: `my $a := 42; $a += 10` ran. A program or a routine that
+  binds a `$` name to a value (`:=` to anything but a variable or an
+  element, a declared list) and writes that name is the interpreter's
+  (`valueBindRefusal`); a block's placeholders join the read-only names a
+  write to which is refused (`readonlyVars_`), as a `sub`'s did.
+- **`given`/`with` over a variable.** A binary held the topic in a C++ local
+  of its own: `given $s { s/a/X/ }`, `.=uc`, `$_ ~= "!"` and `with $s { $_
+  = "z" }` left `$s` as it was, and `given 3 { $_ = 4 }` ran. A
+  `given`/`with` whose body writes the topic is the interpreter's
+  (`givenRefusal`, with the emitter's own `writesTopicS`).
+- **A store into a whole shaped array** after its declaration (`my @s[2];
+  @s = 3, 4`, `@s .= map(…)`, `@s = ()`, `my @c[2;2] .= new(…)`) stored a
+  plain Array in a binary: `[3, 4]`, `[]`. Such a program or routine is the
+  interpreter's (`shapedStoreRefusal`); the declaration's `=` and element
+  stores are compiled as before. Interpreted, a lazy right side (a map, a
+  gather) left every element of a two-dimensional one empty, `@s =
+  @s.map(* + 1)` included, where Rakudo fills it or refuses it as
+  unstructured: `rtShapedStore` reads it first. An element past a
+  dimension's end said X::OutOfRange ("Cannot assign 3 elements…") or
+  X::Assignment::ArrayShapeMismatch; it is Rakudo's X::AdHoc "Index 2 for
+  dimension 1 out of range (must be 0..1)".
+- **A call to a multi rule ends the declarative prefix.** `[ <f(0)> | 'ab'
+  ]` with `multi token f(0) { … }` on "abcd": the LTM builder took the call
+  for a gap and sent the alternation to the full-match probe, which took
+  the longest full match, "abcd". Rakudo ends the prefix at the call
+  (which candidate runs depends on the arguments), so `'ab'` ranks first
+  and the answer is "ab" whatever f(0) matches. `ltmResolve` answers 6 for
+  such a rule, and the NFA ends the prefix there. The binary already
+  answered "ab"; the interpreter was the tier that was wrong.
+- **A multi rule's literal candidates, compiled.** A binary registered
+  each `multi token e(…)` under the bare name, so the candidate declared
+  last answered every call: `multi token e(0) { 'x' }; multi token e($n) {
+  … }` ran `e($n)` for `<e(0)>`, and a recursive grammar never reached its
+  base case. The probe of the multi call above found it. The interpreter's
+  `installRule` is now `ClassInfo::installRule`, which a binary's class
+  registration calls too; a `token t:sym(EXPR)` name, which the interpreter
+  evaluates when it installs the grammar, is the interpreter's. A call no
+  literal candidate takes, with no generic one (`<e(2)>` with `e(0)` and
+  `e(1)`), failed the subrule; it dies with X::Multi::NoMatch, as in Rakudo.
+
+Three new families, `names-bound-to-values` (68 probes),
+`shaped-array-stores` (27) and `multi-rule-candidates` (23), and six probes
+in `ltm-nested`: on the parent build 37 of the first 101 differed, and of
+`multi-rule-candidates` 3 differed interpreted and 15 compiled. All agree
+now but two, listed below. Under `--exe` and `-O` 78 of the four families'
+probes run and agree and 77 bundle.
+
+Cost, instructions retired against the parent, warm: a block called with
+placeholders 600,000 times +1.5%, `given` in a loop +1.6% and +1.2%, a
+`map` with a placeholder +0.8%, a sort with placeholders and a grammar
+parse even.
+
+After: every tier's known list is empty. 4,794 probes run interpreted
+(542 differ from Rakudo, all listed in `known.txt`); 1,957 run compiled
+under `--exe` and 1,958 under `-O`, 4,720 under `--jit` and `--cnp`, and
+none differs from the interpreter. Phase 5 is done.
+
+Still differing, found here:
+
+- **A value reached through a call or a method** (`my $a := f()`, `my $a
+  := @b.elems`, `my $a := (1, 2)`, `:= [1, 2]`, `given f() { $_ = 4 }`) is
+  writable interpreted; Rakudo refuses. `bindsBareValue` is a syntax test,
+  and a routine's answer carries no mark of having been decontainerized: the
+  container/binding refactor `literalOnlySource` names.
+- **`given my $x = 3 { $_ = 4; say $x }`** prints 3; Rakudo writes `$x`.
+- **`($a, $b) := (1, 2)`** without `my` binds; Rakudo refuses it at compile
+  time.
+- **A `for` over placeholders that writes one** (`for 1, 2 { $^a = 0 }`)
+  makes C++ that does not compile; the program bundles, so the answer is
+  right, but the emitter should refuse it.
+- **A multi rule's typed or `where` candidates** (`multi token e(Int $n)`
+  and `e(Str $s)`; `e(Int $n where * > 0)` and `e($n)`): the interpreter
+  keeps one generic candidate, the last declared, where Rakudo dispatches
+  on the signatures. Listed in `known.txt`; it needs the parser to keep each
+  candidate's signature.
 
 ## Phase 6 — the backlog
 

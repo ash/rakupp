@@ -2642,6 +2642,28 @@ struct ClassInfo {
         for (auto& p : extraParents) if (p) if (auto* r = p->findRuleParams(n)) return r;
         return nullptr;
     }
+    // Install one declared grammar rule, as the interpreter and a binary's class
+    // registration both do. A `multi token NAME(0)` candidate goes under a mangled
+    // key (NAME \x1f lit \x1e lit …, a name the parser never makes) listed against
+    // NAME in declaration order; the plain name must resolve to SOMETHING, or
+    // `<e(3)>` is an unknown subrule before dispatch ever runs, so the first
+    // candidate's body stands in, reached only when no generic one is declared.
+    void installRule(const std::string& name, const std::string& pattern, const std::string& kind,
+                     const std::vector<std::string>& params, const std::vector<std::string>& lits) {
+        if (!lits.empty()) {
+            std::string key = name; key += '\x1f';
+            for (size_t i = 0; i < lits.size(); i++) { if (i) key += '\x1e'; key += lits[i]; }
+            rules[key] = pattern; ruleKind[key] = kind; ruleLitArgs[key] = lits;
+            auto& cands = ruleLitCands[name];
+            if (std::find(cands.begin(), cands.end(), key) == cands.end()) cands.push_back(key);
+            if (!rules.count(name)) { rules[name] = pattern; ruleKind[name] = kind; ruleOrder.push_back(name); ruleLitOnly.insert(name); }
+            return;
+        }
+        rules[name] = pattern; ruleKind[name] = kind;
+        ruleLitOnly.erase(name);   // a generic candidate: the group has a fallback body
+        if (!params.empty()) ruleParams[name] = params; else ruleParams.erase(name);
+        if (std::find(ruleOrder.begin(), ruleOrder.end(), name) == ruleOrder.end()) ruleOrder.push_back(name);
+    }
     const std::vector<std::string>* findRuleLitCands(const std::string& n) const {
         auto it = ruleLitCands.find(n);
         if (it != ruleLitCands.end()) return &it->second;

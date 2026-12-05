@@ -1,0 +1,75 @@
+=== declared-then-assigned
+| Array.new(:shape(2,), [3, 4])
+[exit 0]
+=== declared-then-assigned-2d
+| Array.new(:shape(2, 2), [2, 3], [4, 5])
+[exit 0]
+=== assigned-empty
+| Array.new(:shape(2,), [Any, Any])
+[exit 0]
+=== mutating-map
+| Array.new(:shape(2,), [2, 3])
+[exit 0]
+=== mutating-reverse
+| Array.new(:shape(3,), [3, 2, 1])
+[exit 0]
+=== assigned-own-map
+| Array.new(:shape(2,), [2, 3])
+[exit 0]
+=== assigned-own-reverse
+| Array.new(:shape(2,), [2, 1])
+[exit 0]
+=== assigned-own-map-2d-flat
+[exit 1 X::Assignment::ToShaped]
+=== assigned-flat-2d
+[exit 1 X::Assignment::ToShaped]
+=== assigned-gather-2d
+| Array.new(:shape(2, 2), [9, 8], [7, 6])
+[exit 0]
+=== declared-with-gather-2d
+| Array.new(:shape(2, 2), [9, 8], [7, 6])
+[exit 0]
+=== assigned-map-2d
+| Array.new(:shape(2, 2), [1, 2], [3, 4])
+[exit 0]
+=== declared-mutating-new
+| Array.new(:shape(2, 2), [5, 6], [7, 8])
+| (2 2)
+[exit 0]
+=== in-sub
+| Array.new(:shape(2,), [7, 8])
+[exit 0]
+=== in-sub-mutating-map
+| Array.new(:shape(2,), [2, 3])
+[exit 0]
+=== in-loop
+| Array.new(:shape(3,), [2, 2, 2])
+[exit 0]
+=== too-many
+[exit 1 X::AdHoc]
+=== element-store
+| Array.new(:shape(3,), [1, 9, 3])
+[exit 0]
+=== element-store-2d
+| Array.new(:shape(2, 2), [1, 2], [9, 4])
+[exit 0]
+=== push-refused
+[exit 1 X::IllegalOnFixedDimensionArray]
+=== shape-and-elems
+| 2(2)
+[exit 0]
+=== copy-is-plain
+| [1 2 3]
+[exit 0]
+=== plain-array-assigned
+| [3 4]
+[exit 0]
+=== plain-array-mutating-map
+| [2 3]
+[exit 0]
+=== declared-too-many
+[exit 1 X::AdHoc]
+=== row-too-long-2d
+[exit 1 X::AdHoc]
+=== too-many-rows-2d
+[exit 1 X::AdHoc]

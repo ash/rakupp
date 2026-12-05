@@ -4024,9 +4024,15 @@ Value rtShapedArray(const ValueList& dims, const std::string& declType) {
 // from the interpreter's assignment arm so the native backend can call the very
 // same code: a shaped store is one of the places where two implementations
 // would be two behaviours.
+// An element past a dimension's end, as Rakudo's fill says it (dimensions count from 1)
+[[noreturn]] static void throwShapedIndex(long long i, size_t d, long long n) {
+    throw RakuError{Value::typeObj("X::AdHoc"), "Index " + std::to_string(i) + " for dimension " + std::to_string(d + 1) +
+                                                " out of range (must be 0.." + std::to_string(n - 1) + ")"};
+}
 void rtShapedStore(Value& lv, const Value& rhs, const std::string& keepType) {
     auto shp = lv.shape();
     if (!shp || shp->empty()) return;
+    forceLazy(rhs);   // (a map or a gather nobody read yet: the nested fill reads its elements)
     if (shp->size() == 1) { // 1-dim: flat row fill, reject overflow
         long long cap = (*shp)[0];
         ValueList flat; for (auto& x : rhs.flatten()) flat.push_back(x);
@@ -4045,10 +4051,7 @@ void rtShapedStore(Value& lv, const Value& rhs, const std::string& keepType) {
                         "This type cannot unbox to a native string: P6opaque, " + x.typeName()};
             }
         }
-        if ((long long)flat.size() > cap)
-            throw RakuError{Value::typeObj("X::OutOfRange"),
-                "Cannot assign " + std::to_string(flat.size()) +
-                " elements to a shaped array of " + std::to_string(cap)};
+        if ((long long)flat.size() > cap) throwShapedIndex(cap, 0, cap);
         lv = makeShapedContainer(*shp, keepType, &flat);
         return;
     }
@@ -4077,9 +4080,7 @@ void rtShapedStore(Value& lv, const Value& rhs, const std::string& keepType) {
                     throw RakuError{Value::typeObj("X::Assignment::ToShaped"),
                         "Assignment to array with shape " + sh + " must provide structured data"};
                 }
-        if ((long long)src.arr()->size() > (*shp)[d])
-            throw RakuError{Value::typeObj("X::Assignment::ArrayShapeMismatch"),
-                "Too many elements for dimension " + std::to_string(d)};
+        if ((long long)src.arr()->size() > (*shp)[d]) throwShapedIndex((*shp)[d], d, (*shp)[d]);
         for (size_t i = 0; i < src.arr()->size(); i++)
             overlay((*dst.arr())[i], (*src.arr())[i], d + 1);
     };

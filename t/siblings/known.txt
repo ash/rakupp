@@ -129,7 +129,6 @@ lowercase-types/shadowing-nativecall-ish-names-2
 ltm-nested/lexical-regex-call-r-and-my-regex
 ltm-nested/lexical-token-code-assertion-bare-call
 ltm-nested/lexical-via-variable-interpolation
-ltm-nested/multi-token-candidates-documented-gap
 main-hooks/args-to-capture-calling-default-via-callsame-like-args-t
 main-hooks/dynamic-args-to-capture-assignment
 main-hooks/generate-usage-delegating-to-default
@@ -543,3 +542,5 @@ contextualizer-is-the-container/array-subclass-keeps-its-type
 contextualizer-is-the-container/native
 contextualizer-is-the-container/stacked-contextualizers
 reader-keeps-what-it-read/native
+multi-rule-candidates/typed-candidates
+multi-rule-candidates/where-candidate

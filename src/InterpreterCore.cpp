@@ -2549,17 +2549,15 @@ Value Interpreter::exec(Stmt* s, bool sink) {
     }
 }
 
+static bool bindsBareValue(Interpreter& I, const Expr* e);   // (below)
 // exec's `given` arm, in a frame of its own for the reason execForStmt is.
 Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     auto* g = static_cast<GivenStmt*>(s);
     Value topic = eval(g->topic.get());
-    // `with 'literal' { tr/// }` must die: a LITERAL topic is not a container
-    // (`given my $x = …`, expression topics, and `-> $_ is copy` stay writable)
-    if (g->topic && g->var.empty() &&
-        (g->topic->kind == NK::StrLit || g->topic->kind == NK::InterpStr ||
-         g->topic->kind == NK::IntLit || g->topic->kind == NK::NumLit ||
-         g->topic->kind == NK::BoolLit))
-        topic.readonly = true;
+    // `with 'literal' { tr/// }` must die: a topic that is a VALUE (a literal, an
+    // operator's answer: bindsBareValue, as `:=` asks) is not a container
+    // (`given my $x = …` and `-> $_ is copy` stay writable)
+    if (g->topic && g->var.empty() && bindsBareValue(*this, g->topic.get())) topic.readonly = true;
     // `given` BINDS $_, so the topic keeps its source's container-ness
     // rather than taking one from $_'s sigil: `given @a { … for $_ }`
     // iterates @a's elements, while `given $x { … for $_ }` is one
@@ -9137,7 +9135,8 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
             // both spellings made two diverging copies (Digest::MD5's padding
             // block pushes via $^b and reads via $b). Lookups of the caret/colon
             // spelling translate to the bare name at resolve time.
-            if (pn[0] == '$') { if (v.natBits()) dropNativeTags(v); itemizeScalar(v); }   // `$^a` is a boxed `$` parameter
+            // `$^a` is a boxed `$` parameter, read-only as a declared `$a` is: it takes the value
+            if (pn[0] == '$') { if (v.natBits()) dropNativeTags(v); paramTakesValue(*this, v); v.readonly = true; itemizeScalar(v); }
             env->define(pn.size() > 2 && (pn[1] == '^' || pn[1] == ':') ? std::string(1, pn[0]) + pn.substr(2) : pn, v);
         }
         if (c.ci().implicitArgs & 3) {
@@ -9945,6 +9944,9 @@ static bool bindsBareValue(Interpreter& I, const Expr* e) {
     if (e->kind == NK::Unary) {
         auto* u = static_cast<const Unary*>(e);
         if (opEq(u->op, "once")) return true;
+        // …and a prefix operator's answer (`my $a := -1`)
+        static const std::set<std::string> kPrefix = {"-", "+", "~", "!", "?", "+^", "~^", "?^", "^", "so", "not", "++", "--"};
+        if (kPrefix.count(u->op)) return true;
         // `my \d = BEGIN DateTime.new: now` is what the expression is
         if ((opEq(u->op, "BEGIN") || opEq(u->op, "CHECK") || opEq(u->op, "INIT")) && u->operand &&
             u->operand->kind != NK::BlockExpr)
@@ -11049,7 +11051,7 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
                 std::string key = pn.substr(2);
                 for (auto& a : args) if (a.t == VT::Pair && a.s == key && a.pairVal()) { v = *a.pairVal(); break; }
             } else if (posK < args.size()) v = args[posK++];
-            if (pn[0] == '$') { if (v.natBits()) dropNativeTags(v); itemizeScalar(v); }   // (boxed, as above)
+            if (pn[0] == '$') { if (v.natBits()) dropNativeTags(v); paramTakesValue(*this, v); v.readonly = true; itemizeScalar(v); }   // (boxed and read-only, as above)
             // one slot under the bare name — see the main binder
             if (pn.size() > 2 && (pn[1] == '^' || pn[1] == ':'))
                 env->define(std::string(1, pn[0]) + pn.substr(2), v);
@@ -14919,25 +14921,27 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         assignListTarget(tl, rhs, opEq(a->op, ":="));
         // `my ($a) := \(3)` — a scalar bound to a LITERAL part of a literal
         // capture holds the value itself: no container to assign or step
-        // (S02-names-vars/signature.t)
-        if (opEq(a->op, ":=") && a->value->kind == NK::Unary &&
-            static_cast<Unary*>(a->value.get())->op == "capture") {
-            Expr* op = static_cast<Unary*>(a->value.get())->operand.get();
+        // (S02-names-vars/signature.t), as is one bound to such a part of a list
+        // (`my ($a, $b) := (1, 2)`)
+        const bool capt = a->value->kind == NK::Unary && static_cast<Unary*>(a->value.get())->op == "capture";
+        if (opEq(a->op, ":=") && (capt || a->value->kind == NK::ListExpr)) {
+            Expr* op = capt ? static_cast<Unary*>(a->value.get())->operand.get() : a->value.get();
             std::vector<Expr*> parts;
-            if (op && op->kind == NK::ListExpr && !static_cast<ListExpr*>(op)->parenned)
+            if (op && op->kind == NK::ListExpr && (!capt || !static_cast<ListExpr*>(op)->parenned))
                 for (auto& it : static_cast<ListExpr*>(op)->items) parts.push_back(it.get());
             else if (op) parts.push_back(op);
             for (size_t k = 0; k < tl->items.size() && k < parts.size(); k++) {
                 Expr* t = tl->items[k].get();
-                const NK pk = parts[k]->kind;
                 if (!t || t->kind != NK::VarExpr || static_cast<VarExpr*>(t)->name.size() < 2 ||
                     static_cast<VarExpr*>(t)->name[0] != '$') continue;
-                if (pk != NK::IntLit && pk != NK::NumLit && pk != NK::StrLit) continue;
+                // (a signature binds every `$` of a declared list read-only, a variable's too)
+                const bool sig = !capt && static_cast<VarExpr*>(t)->declare;
+                if (!sig && !bindsBareValue(*this, parts[k])) continue;
                 auto* tv = static_cast<VarExpr*>(t);
                 const bool wasDecl = tv->declare;
                 tv->declare = false;
                 struct Re { VarExpr* v; bool d; ~Re() { v->declare = d; } } re{tv, wasDecl};
-                if (Value* lv = lvalue(t)) lv->readonly = lv->immutableBind = true;
+                if (Value* lv = lvalue(t)) { lv->readonly = true; lv->immutableBind = !sig; }
             }
         }
         if (sink) return Value::any();
@@ -29208,8 +29212,7 @@ struct RatLitParts {
             bool topicUndef = topic.t == VT::Nil || topic.t == VT::Any || topic.t == VT::Type;
             std::string out = substSelect(topicUndef ? std::string() : topic.toStr(), sl->pattern, nullptr, noArgs, nsub, false, &sl->repl, &mres);
             if (sl->nonMut) return Value::str(out);        // S/// : return new string, leave $_ intact
-            if (topic.readonly)                             // s/// on a readonly-bound $_ (a plain param) dies
-                throw RakuError{Value::typeObj("X::Assignment::RO"), "Cannot modify a readonly value"};
+            if (topic.readonly) throwNotWritable(topic);   // s/// on a readonly-bound $_ dies, as `$x ~~ s///` does
             if (Value* p = tctx().cur->find("$_")) *p = Value::str(out);
             return mres;                                    // s/// returns the Match / List of matches
         }

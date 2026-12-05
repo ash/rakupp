@@ -5295,8 +5295,13 @@ Regex* GrammarMatcher::compiledFor(const Rule& rule, const std::string& name, co
                     lc.kind == "rule" ? "sr" : lc.kind == "regex" ? "" : "r")).first;
             return cit2->second.get();
         }
-        // no candidate matched: a group with no generic body has nothing to run
-        if (rule.litOnly) return nullptr;
+        // no candidate matched and the group has no generic body: Rakudo's multi dispatch
+        // dies (`<e(2)>` with only `e(0)` and `e(1)`), it does not fail the subrule
+        if (rule.litOnly) {
+            std::string sig;
+            for (auto& a : av) sig += (sig.empty() ? "" : ", ") + rxArgStr(a);
+            throw RakuError{Value::typeObj("X::Multi::NoMatch"), "Cannot resolve caller " + name + "(" + sig + "); none of these signatures matches"};
+        }
     }
     std::string key = name;
     // (a body that reads `%_` gets the call's named arguments no parameter took)
@@ -5530,7 +5535,11 @@ int GrammarMatcher::ltmResolve(const std::string& name, const void*& regexOut, c
     // the probe, which ran by-pos's `|| <.panic>` on `:$m` — #116.)
     if (m.rule) {
         auto* rl = static_cast<const Rule*>(m.rule);
-        if (!rl->lits.empty()) return 0; // `multi rule f(0)`: the body depends on the values
+        // `multi rule f(0)`: which candidate runs is decided by the arguments,
+        // so the call ends the prefix where it stands, as in Rakudo (`[ <f(0)>
+        // | 'ab' ]` on "abcd" is "ab", whatever f(0) matches). As a gap it sent
+        // the alternation to the full-match probe, which took "abcd".
+        if (!rl->lits.empty()) return 6;
         Regex* body = m.noArg;
         if (!body && !rl->params.empty()) {
             // A parameterized rule's prefix is its body with the parameters

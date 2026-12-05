@@ -1,0 +1,53 @@
+# A multi token, rule or regex picks its candidate by the call's arguments:
+# a literal candidate (`multi token e(0)`) before the generic one, whatever
+# the declaration order, in the grammar itself, a parent grammar or a role.
+# A binary registered each candidate under the bare name, so the last one
+# declared answered every call, and it dropped a `token t:sym(EXPR)` name.
+# A call no candidate takes dies with X::Multi::NoMatch; it failed the subrule.
+# GENERALISE-PLAN phase 5, its seventeenth part (2026-12-05).
+=== literal-before-generic
+grammar G { token TOP { <e(0)> }; multi token e(0) { 'x' }; multi token e($n) { 'y' } }; say G.parse('x').Str; say G.parse('y').defined;
+=== literal-after-generic
+grammar G { token TOP { <e(0)> }; multi token e($n) { 'y' }; multi token e(0) { 'x' } }; say G.parse('x').Str; say G.parse('y').defined;
+=== generic-takes-other-values
+grammar G { token TOP { <e(5)> }; multi token e(0) { 'x' }; multi token e($n) { 'y' } }; say G.parse('y').Str;
+=== recursive-base-case
+grammar G { token TOP { <e(2)> }; multi token e(0) { 'x' }; multi token e($n) { '(' <e($n - 1)> ')' } }; say G.parse('((x))').Str;
+=== recursive-depth-from-argument
+grammar G { token TOP { <e(3)> }; multi token e(0) { 'x' }; multi token e($n) { '[' <e($n - 1)> ']' } }; say G.parse('[[[x]]]').Str; say G.parse('[[x]]').defined;
+=== string-literal
+grammar G { token TOP { <e('a')> }; multi token e('a') { 'x' }; multi token e($s) { 'y' } }; say G.parse('x').Str;
+=== string-literal-generic
+grammar G { token TOP { <e('b')> }; multi token e('a') { 'x' }; multi token e($s) { 'y' } }; say G.parse('y').Str;
+=== literal-only
+grammar G { token TOP { <e(0)> <e(1)> }; multi token e(0) { 'x' }; multi token e(1) { 'y' } }; say G.parse('xy').Str;
+=== literal-only-no-candidate
+grammar G { token TOP { <e(2)> }; multi token e(0) { 'x' }; multi token e(1) { 'y' } }; try G.parse('x'); say $!.^name;
+=== negative-literal
+grammar G { token TOP { <e(-1)> }; multi token e(-1) { 'n' }; multi token e($n) { 'p' } }; say G.parse('n').Str;
+=== bool-literal
+grammar G { token TOP { <e(True)> }; multi token e(True) { 't' }; multi token e($b) { 'f' } }; say G.parse('t').Str;
+=== two-arguments
+grammar G { token TOP { <e(0, 1)> }; multi token e(0, 1) { 'x' }; multi token e($a, $b) { 'y' } }; say G.parse('x').Str;
+=== multi-rule
+grammar G { rule TOP { <e(0)> }; multi rule e(0) { 'x' 'y' }; multi rule e($n) { 'z' } }; say G.parse('x y').Str;
+=== multi-regex
+grammar G { regex TOP { <e(0)> }; multi regex e(0) { 'x'+ }; multi regex e($n) { 'z' } }; say G.parse('xxx').Str;
+=== in-parent-grammar
+grammar B { multi token e(0) { 'x' }; multi token e($n) { 'y' } }; grammar G is B { token TOP { <e(0)> } }; say G.parse('x').Str;
+=== in-role
+role R { multi token e(0) { 'x' }; multi token e($n) { 'y' } }; grammar G does R { token TOP { <e(0)> } }; say G.parse('x').Str;
+=== named-capture
+grammar G { token TOP { <e(0)> }; multi token e(0) { $<d>=\d }; multi token e($n) { 'y' } }; say G.parse('7')<e><d>.Str;
+=== action-runs
+grammar G { token TOP { <e(0)> }; multi token e(0) { 'x' }; multi token e($n) { 'y' } }; class A { method e($/) { make 'E' }; method TOP($/) { make $<e>.made } }; say G.parse('x', actions => A).made;
+=== sym-expression
+constant M = '+'; grammar G { token TOP { <tok> }; proto token tok {*}; token tok:sym(M) { <sym> } }; say G.parse('+').Str;
+=== sym-expression-two
+constant P = '+'; constant Q = '-'; grammar G { token TOP { <tok>+ }; proto token tok {*}; token tok:sym(P) { <sym> }; token tok:sym(Q) { <sym> } }; say G.parse('+-+').Str;
+=== plain-token-argument
+grammar G { token TOP { <e(2)> }; token e($n) { 'x' ** {$n} } }; say G.parse('xx').Str;
+=== typed-candidates
+grammar G { token TOP { <e(1)> }; multi token e(Int $n) { 'i' }; multi token e(Str $s) { 's' } }; say G.parse('i').Str;
+=== where-candidate
+grammar G { token TOP { <e(1)> }; multi token e(Int $n where * > 0) { 'p' }; multi token e($n) { 'q' } }; say G.parse('p').Str;

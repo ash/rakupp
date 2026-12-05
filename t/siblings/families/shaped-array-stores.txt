@@ -1,0 +1,62 @@
+# A store into a whole shaped array after its declaration (`my @s[2]; @s =
+# 3, 4`, `@s .= map(…)`, `@s = ()`, `my @c[2;2] .= new(…)`) fills it in
+# place and keeps its shape, structured data checked; a binary stored a plain
+# Array (`[3, 4]`), in the mainline and in a routine. A lazy right side (a
+# map, a gather) fills a shaped array of two dimensions as a list does; it
+# left every element empty. The declaration's own `=`, element stores and
+# `push` are as they were.
+# GENERALISE-PLAN phase 5, its seventeenth part (2026-12-05).
+=== declared-then-assigned
+my @s[2]; @s = 3, 4; say @s.raku;
+=== declared-then-assigned-2d
+my @s[2;2]; @s = (2, 3), (4, 5); say @s.raku;
+=== assigned-empty
+my @s[2] = 1, 2; @s = (); say @s.raku;
+=== mutating-map
+my @s[2] = 1, 2; @s .= map(* + 1); say @s.raku;
+=== mutating-reverse
+my @s[3] = 1, 2, 3; @s .= reverse; say @s.raku;
+=== assigned-own-map
+my @s[2] = 1, 2; @s = @s.map(* + 1); say @s.raku;
+=== assigned-own-reverse
+my @s[2] = 1, 2; @s = @s.reverse; say @s.raku;
+=== assigned-own-map-2d-flat
+my @s[2;2] = (1, 2), (3, 4); @s = @s.map(* + 1); say @s.raku;
+=== assigned-flat-2d
+my @s[2;2] = (1, 2), (3, 4); @s = (5, 6, 7, 8); say @s.raku;
+=== assigned-gather-2d
+my @s[2;2] = (1, 2), (3, 4); @s = gather { take [9, 8]; take [7, 6] }; say @s.raku;
+=== declared-with-gather-2d
+my @s[2;2] = gather { take [9, 8]; take [7, 6] }; say @s.raku;
+=== assigned-map-2d
+my @s[2;2]; @s = ((1, 2), (3, 4)).map({ [$_.list] }); say @s.raku;
+=== declared-mutating-new
+my @c[2;2] .= new(:shape(2, 2), (5, 6), (7, 8)); say @c.raku; say @c.shape;
+=== in-sub
+sub f { my @s[2]; @s = 7, 8; say @s.raku }; f();
+=== in-sub-mutating-map
+sub f($x) { my @s[2] = 1, 2; @s .= map(* + $x); say @s.raku }; f(1);
+=== in-loop
+my @s[3] = 1, 2, 3; for ^3 { @s = $_, $_, $_ }; say @s.raku;
+=== too-many
+my @s[2] = 1, 2; @s = 1, 2, 3; say @s.raku;
+=== element-store
+my @s[3] = 1, 2, 3; @s[1] = 9; say @s.raku;
+=== element-store-2d
+my @s[2;2] = (1, 2), (3, 4); @s[1;0] = 9; say @s.raku;
+=== push-refused
+my @s[2] = 1, 2; @s.push(3); say @s.raku;
+=== shape-and-elems
+my @s[2] = 1, 2; say @s.elems, @s.shape;
+=== copy-is-plain
+my @s[2] = 1, 2; my @t = @s; @t.push(3); say @t;
+=== plain-array-assigned
+my @a = 1, 2; @a = 3, 4; say @a;
+=== plain-array-mutating-map
+my @a = 1, 2; @a .= map(* + 1); say @a;
+=== declared-too-many
+my @s[2] = 1, 2, 3; say @s.raku;
+=== row-too-long-2d
+my @s[2;2] = (1, 2, 3), (4, 5); say @s.raku;
+=== too-many-rows-2d
+my @s[2;2] = (1, 2), (3, 4), (5, 6); say @s.raku;

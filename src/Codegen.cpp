@@ -43,7 +43,7 @@ bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set
 std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
 
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
-const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*);   // codegen/Refusals.cpp
+const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
 bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
@@ -2442,6 +2442,7 @@ struct Codegen {
                 for (auto& ph : phs) if (ph.size() > 2 && ph[1] == ':') anyNamed = true;
                 size_t k = 0;
                 for (auto& ph : phs) {
+                    if (ph[0] == '$') { readonlyVars_.insert(ph); readonlyVars_.insert(placeholderBare(ph)); }   // (read-only, as `$a` is)
                     const std::string v = "Value " + mangleVar(ph) + " = ";
                     if (ph.size() > 2 && ph[1] == ':')
                         line(0, v + bindAs(ph[0], "rtNamed(__a, " + cesc(ph.substr(2)) + ")") + ";");
@@ -6089,8 +6090,7 @@ struct Codegen {
     }
     void givenValue(GivenStmt* g, int ind, const std::string& dst) {
         ReadonlyScope ro(this);   // (pointyVar)
-        if (!g->params.empty() || !g->elseParams.empty())
-            unsupported("given/with EXPR -> ($a, $b) destructuring binder");
+        if (const char* why = givenRefusal(g, [&](Stmt* s) { return writesTopicS(s); })) unsupported(why);   // (Refusals.cpp)
         if (g->defGuard != 0) { // with / without in value position
             std::string topic = gensym("v__w");
             line(ind, "{");
@@ -6146,8 +6146,7 @@ struct Codegen {
 
     void givenStmt(GivenStmt* g, int ind) { SigillessScope __ss{this};
         ReadonlyScope ro(this);   // (pointyVar)
-        if (!g->params.empty() || !g->elseParams.empty())
-            unsupported("given/with EXPR -> ($a, $b) destructuring binder");
+        if (const char* why = givenRefusal(g, [&](Stmt* s) { return writesTopicS(s); })) unsupported(why);   // (Refusals.cpp)
         if (g->defGuard != 0) {
             // with / without EXPR { body } [else { elseBody }]: run guarded on (un)definedness
             std::string topic = gensym("v__w");
@@ -9823,16 +9822,13 @@ struct Codegen {
             // same implicit ancestor the interpreter gives a parentless grammar
             if (cd->parent.empty())
                 line(1, "  if (!" + ci + "->parent && " + ci + "->nativeParent.empty()) " + ci + "->nativeParent = \"Grammar\";");
+            auto strs = [&](const std::vector<std::string>& v) { std::string l = "std::vector<std::string>{"; for (size_t k = 0; k < v.size(); k++) l += (k ? ", " : "") + cesc(v[k]); return l + "}"; };
             for (auto& r : cd->rules) {
                 requireRuleSeesNoNativeVar(r.pattern, "a grammar rule (" + cd->name + "." + r.name + ")");
-                std::string reg = "  " + ci + "->rules[" + cesc(r.name) + "] = " + cesc(r.pattern) + "; "
-                                + ci + "->ruleKind[" + cesc(r.name) + "] = " + cesc(r.kind) + ";";
-                if (!r.params.empty()) {
-                    reg += " " + ci + "->ruleParams[" + cesc(r.name) + "] = {";
-                    for (size_t k = 0; k < r.params.size(); k++) reg += (k ? ", " : "") + cesc(r.params[k]);
-                    reg += "};";
-                }
-                line(1, reg);
+                // `token t:sym(EXPR)`: the interpreter evaluates the name when it installs the grammar
+                if (r.name.find(":sym<\x02") != std::string::npos) unsupported("a grammar rule named by :sym(EXPR)");
+                // (as the interpreter installs it: a `multi token e(0)`'s literal candidates too)
+                line(1, "  " + ci + "->installRule(" + cesc(r.name) + ", " + cesc(r.pattern) + ", " + cesc(r.kind) + ", " + strs(r.params) + ", " + strs(r.lits) + ");");
             }
         }
         line(1, "  RT.classes_[" + cesc(cd->name) + "] = " + ci + "; }");
@@ -10215,7 +10211,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
         for (auto& nm : otherInit) g.topNumInit_.erase(nm);
     }
     // class-body `my` names, checked for collisions once the whole file is seen
-    if (const char* why = sigillessSlurpyRefusal(prog); why || (why = pairCellRefusal(prog))) throw CodegenError{why};
+    if (const char* why = sigillessSlurpyRefusal(prog); why || (why = pairCellRefusal(prog)) || (why = valueBindRefusal(prog.stmts)) || (why = shapedStoreRefusal(prog.stmts))) throw CodegenError{why};
     { std::function<void(Node*)> w = [&](Node* n) {   // (tailResets_: a block whose value is a container's)
           if (!n || g.tailResets_) return;
           if (n->kind == NK::BlockExpr && !static_cast<BlockExpr*>(n)->isSub && !static_cast<BlockExpr*>(n)->body.empty() &&
@@ -10541,6 +10537,7 @@ std::string emitAotPass(SubDecl* d, const std::string& fn, const AotNames& names
         copied.push_back(p.name);
     }
     for (auto& n : frameNames) copied.push_back(n);
+    if (const char* why = valueBindRefusal(d->body); why || (why = shapedStoreRefusal(d->body))) throw CodegenError{why, true};   // (as the program's)
     std::string inner = g.capture([&]() {
         Codegen::BodyScope bs{&g, /*closure=*/false};
         std::set<std::string> own(copied.begin(), copied.end());

@@ -829,7 +829,8 @@ public:
     const NameMeta& nameMeta(const std::string& name);      // cached per-name metadata (see GrammarRuleMeta)
     // The LTM expansion route for this grammar's rules (see LtmExpand::grammar):
     // 0 refuse, 1 = regexOut is the rule's compiled no-arg body, 2 = <ws>,
-    // 3 = a single-char builtin class in flagOut, 5 = a proto (LtmExpand::proto).
+    // 3 = a single-char builtin class in flagOut, 5 = a proto (LtmExpand::proto),
+    // 6 = a call that ends the prefix where it stands (a multi rule's).
     int ltmResolve(const std::string& name, const void*& regexOut, char& flagOut);
     void ltmExpand(LtmExpand& e); // fills e.grammar and e.proto from this grammar
     bool ltmProtoCands(const std::vector<std::string>& cands,

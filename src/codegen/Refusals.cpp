@@ -338,6 +338,87 @@ const char* pairCellRefusal(const Program& prog) {
     return cell && writes ? "a write to a Pair's `.value` where a Pair may hold a variable's container" : nullptr;
 }
 
+// A `$` name bound to a VALUE (`my $a := 42`, `$a := f()`, `my ($a, $b) :=
+// (1, 2)`) has no container behind it: Rakudo and the interpreter refuse a
+// later write ("Cannot assign to an immutable value"). Native code binds the
+// value into a C++ local as `=` would, which a write then changes: `my $a :=
+// 42; $a += 10` ran. A program that binds a name so and writes that name
+// anywhere (`=`, an op-assign, `++`, `.=`, `s///`) is the interpreter's.
+const char* valueBindRefusal(const std::vector<StmtPtr>& stmts) {
+    std::set<std::string> bound, written;
+    auto scalar = [](const Expr* e) -> const std::string* {
+        if (!e || e->kind != NK::VarExpr) return nullptr;
+        const std::string& n = static_cast<const VarExpr*>(e)->name;
+        return n.size() > 1 && n[0] == '$' && !std::strchr("*!.?", n[1]) ? &n : nullptr;
+    };
+    auto write = [&](const Expr* e) { if (auto* n = scalar(e); n && !static_cast<const VarExpr*>(e)->declare) written.insert(*n); };
+    std::function<void(Node*)> walk = [&](Node* n) {
+        if (!n) return;
+        if (n->kind == NK::Assign) {
+            auto* a = static_cast<Assign*>(n);
+            const Expr* v = a->value.get();
+            if (a->op != ":=") write(a->target.get());
+            else if (auto* t = scalar(a->target.get()); t && v && v->kind != NK::VarExpr && v->kind != NK::Index) bound.insert(*t);
+            else if (a->target && a->target->kind == NK::ListExpr)   // (a signature binds each `$` read-only)
+                for (auto& it : static_cast<ListExpr*>(a->target.get())->items) if (auto* t2 = scalar(it.get())) bound.insert(*t2);
+        }
+        if (n->kind == NK::Unary && (static_cast<Unary*>(n)->op == "++" || static_cast<Unary*>(n)->op == "--"))
+            write(static_cast<Unary*>(n)->operand.get());
+        if (n->kind == NK::MethodCall && static_cast<MethodCall*>(n)->mutate) write(static_cast<MethodCall*>(n)->inv.get());
+        if (n->kind == NK::Binary && static_cast<Binary*>(n)->op == "~~" && static_cast<Binary*>(n)->rhs &&
+            static_cast<Binary*>(n)->rhs->kind == NK::SubstLit)
+            write(static_cast<Binary*>(n)->lhs.get());
+        forEachAstChild(n, walk);
+    };
+    for (auto& st : stmts) walk(st.get());
+    for (auto& n : bound) if (written.count(n)) return "a write to a name bound (:=) to a value";
+    return nullptr;
+}
+
+// An `@` name declared with a shape (`my @s[2;2]`) and stored into whole
+// after its declaration (`@s = …`, `@s .= map(…)`, `my @c[2;2] .= new(…)`):
+// the store fills the shaped array in place, structured data checked, as
+// the interpreter's assignment does. Native code stored a plain Array: `my
+// @s[2]; @s = 3, 4` lost its shape, `@s = ()` left no element. The
+// declaration's own `=` (shapedInit) and element stores are compiled.
+const char* shapedStoreRefusal(const std::vector<StmtPtr>& stmts) {
+    std::set<std::string> shaped, stored;
+    auto name = [](const Expr* e) -> const VarExpr* {
+        return e && e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name.size() > 1 &&
+               static_cast<const VarExpr*>(e)->name[0] == '@' ? static_cast<const VarExpr*>(e) : nullptr;
+    };
+    std::function<void(Node*)> walk = [&](Node* n) {
+        if (!n) return;
+        if (auto* v = n->kind == NK::VarExpr ? name(static_cast<Expr*>(n)) : nullptr; v && v->declare && v->d().declShape)
+            shaped.insert(v->name);
+        if (n->kind == NK::Assign && static_cast<Assign*>(n)->op != ":=")
+            if (auto* v = name(static_cast<Assign*>(n)->target.get()); v && !v->declare) stored.insert(v->name);
+        if (n->kind == NK::MethodCall && static_cast<MethodCall*>(n)->mutate)
+            if (auto* v = name(static_cast<MethodCall*>(n)->inv.get())) stored.insert(v->name);
+        forEachAstChild(n, walk);
+    };
+    for (auto& st : stmts) walk(st.get());
+    for (auto& n : shaped) if (stored.count(n)) return "a store into a shaped array after its declaration";
+    return nullptr;
+}
+
+// `given X { … }` / `with X { … }`: a destructuring binder, and a body that
+// writes the topic. Native code holds the topic in a C++ local of its own, so
+// a write changed that copy: `given $s { s/a/X/ }` left $s as it was, and
+// `given 3 { $_ = 4 }` ran, where the interpreter aliases the variable and
+// refuses a value. `writesTopic` is Codegen::writesTopicS.
+const char* givenRefusal(const GivenStmt* g, const std::function<bool(Stmt*)>& writesTopic) {
+    if (!g->params.empty() || !g->elseParams.empty()) return "given/with EXPR -> ($a, $b) destructuring binder";
+    auto writes = [&](const Block* b) {
+        if (b) for (auto& s : b->stmts) if (writesTopic(s.get())) return true;
+        return false;
+    };
+    if (((g->var.empty() || g->var == "$_") && writes(g->body.get())) ||
+        (g->hasElse && (g->elseVar.empty() || g->elseVar == "$_") && writes(g->elseBody.get())))
+        return "a write to the topic of `given` or `with`";
+    return nullptr;
+}
+
 // A routine of the program's own named like one a module it embeds exports
 // (`use Foo; sub foo …`, a `multi infix:<+++>` beside the module's): the
 // interpreter refuses the clash (X::Redeclaration), merges a multi into the

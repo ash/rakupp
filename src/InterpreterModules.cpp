@@ -5303,43 +5303,11 @@ void Interpreter::installRuleResolved(ClassInfo* ci, const GrammarRuleDecl& r) {
     installRule(ci, rr);
 }
 
-// A `multi rule NAME(0)` candidate is stored under a mangled key, because every
-// candidate of the group shares NAME. The key is NAME \x1f lit \x1e lit …, so it
-// can never collide with a rule name the parser could produce.
-static std::string ruleLitKey(const std::string& name, const std::vector<std::string>& lits) {
-    std::string k = name; k += '\x1f';
-    for (size_t i = 0; i < lits.size(); i++) { if (i) k += '\x1e'; k += lits[i]; }
-    return k;
-}
-// Install one declared rule into a class, routing a literal-value candidate to
-// its mangled key and listing it against the plain name in declaration order.
+// Install one declared rule into a class (ClassInfo::installRule: a literal-value
+// candidate goes to its mangled key, as a binary's class registration does too)
 static void installRule(ClassInfo* ci, const GrammarRuleDecl& r) {
-    if (!r.lits.empty()) {
-        std::string key = ruleLitKey(r.name, r.lits);
-        ci->rules[key] = r.pattern;
-        ci->ruleKind[key] = r.kind;
-        ci->ruleLitArgs[key] = r.lits;
-        auto& cands = ci->ruleLitCands[r.name];
-        if (std::find(cands.begin(), cands.end(), key) == cands.end()) cands.push_back(key);
-        // the plain name must resolve to SOMETHING, or `<expr(3)>` is an unknown
-        // subrule before dispatch ever runs; the first candidate's body stands in
-        // and is only reached when no candidate's literals match.
-        if (!ci->rules.count(r.name)) {
-            ci->rules[r.name] = r.pattern;
-            ci->ruleKind[r.name] = r.kind;
-            ci->ruleOrder.push_back(r.name);
-            ci->ruleLitOnly.insert(r.name);
-        }
-        return;
-    }
-    ci->rules[r.name] = r.pattern;
-    ci->ruleKind[r.name] = r.kind;
-    if (!r.pod.empty()) ci->rulePod[r.name] = {r.pod, r.podTrail, r.declLine};
-    ci->ruleLitOnly.erase(r.name); // a generic candidate: the group has a fallback body
-    if (!r.params.empty()) ci->ruleParams[r.name] = r.params;
-    else ci->ruleParams.erase(r.name);
-    if (std::find(ci->ruleOrder.begin(), ci->ruleOrder.end(), r.name) == ci->ruleOrder.end())
-        ci->ruleOrder.push_back(r.name);
+    ci->installRule(r.name, r.pattern, r.kind, r.params, r.lits);
+    if (r.lits.empty() && !r.pod.empty()) ci->rulePod[r.name] = {r.pod, r.podTrail, r.declLine};
 }
 
 // A proto that finds its scope's group `disp` already started WITHOUT it: a
