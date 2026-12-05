@@ -1,0 +1,51 @@
+# src/IntKernel.cpp: an element of a container of Bools read inside a loop kernel as 0 or 1 (CBGet, GBGet).
+# The class: a loop kernel reads a Bool element of a flat array, a hash or a grid as it reads an Int one, checked at every read, and hands anything else (a hole, an Int among the Bools, a short row) back to the generic path; a loop that stores into the container is not compiled.
+# From the blog post ruivieira.dev/blog/2026-12-04 (AoC 2026 day 3): `@is[$br][$bc]` over rows of `$cell eq '#'` kept the loop interpreted.
+=== grid-of-eq
+my @g = <#.#. .##. ##.#>.map({ .comb.map(* eq '#').Array }); my $n = 0; for ^300 -> $i { $n++ if @g[$i % 3][$i % 4] }; say $n;
+=== grid-pushed-rows
+my @is; for <#.# .#. ##.> -> $row { my @line; for $row.comb -> $c { @line.push($c eq '#') }; @is.push(@line) }; my $n = 0; for ^300 -> $i { next unless @is[$i % 3][$i % 3] && @is[($i + 1) % 3][$i % 3]; $n++ }; say $n;
+=== list-of-bools
+my @b = (^20).map(* %% 3); my $n = 0; for ^300 -> $i { $n++ if @b[$i % 20] }; say $n;
+=== bool-in-arithmetic
+my @b = (^20).map(* %% 3); my $s = 0; for ^300 -> $i { $s += @b[$i % 20] }; say $s;
+=== bool-in-a-comparison
+my @b = (^20).map(* %% 3); my $n = 0; for ^300 -> $i { $n++ if @b[$i % 20] == 1 }; say $n;
+=== bool-negated
+my @b = (^20).map(* %% 3); my $n = 0; for ^300 -> $i { $n++ unless @b[$i % 20] }; say $n; my $m = 0; for ^300 -> $i { $m++ if !@b[$i % 20] }; say $m;
+=== bool-element-kept-in-a-variable
+my @b = True, False, True; my $s = ''; for ^9 -> $i { my $x = @b[$i % 3]; $s ~= $x ~ ' ' }; say $s;
+=== bool-element-stringified
+my @b = True, False; my $s = ''; for ^6 -> $i { $s ~= @b[$i % 2] }; say $s;
+=== bool-element-in-a-ternary
+my @b = True, False, False; my $s = 0; for ^300 -> $i { $s += @b[$i % 3] ?? 10 !! 1 }; say $s;
+=== prefix-so-and-question
+my @b = (^10).map({ ?($_ % 2) }); my $n = 0; for ^300 -> $i { $n++ if @b[$i % 10] }; say $n; my @c = (^10).map({ so $_ > 4 }); my $m = 0; for ^300 -> $i { $m++ if @c[$i % 10] }; say $m;
+=== literal-true-false
+my @b = True, False, True, True; my $n = 0; for ^300 -> $i { $n++ if @b[$i % 4] }; say $n;
+=== hash-of-bools
+my %h = a => True, b => False, c => True; my @k = <a b c>; my $n = 0; for ^300 -> $i { $n++ if %h{@k[$i % 3]} }; say $n;
+=== bool-then-int
+my @b = True, False, 5, 0; my $s = 0; for ^300 -> $i { $s += @b[$i % 4] }; say $s;
+=== int-then-bool
+my @b = 1, True, 0, False; my $s = 0; for ^300 -> $i { $s += @b[$i % 4] }; say $s;
+=== bool-list-with-a-hole
+my @b; @b[0] = True; @b[2] = False; my $n = 0; for ^30 -> $i { $n++ if @b[$i % 3] // True }; say $n;
+=== short-bool-row
+my @g = [True, False, True], [False]; my $n = 0; for ^30 -> $i { $n++ if @g[$i % 2][$i % 3] // True }; say $n;
+=== grid-bool-then-int-row
+my @g = [True, False], [1, 0]; my $s = 0; for ^300 -> $i { $s += @g[$i % 2][$i % 2] }; say $s;
+=== store-into-a-bool-list
+my @b = True, False, True; for ^31 -> $i { @b[$i % 3] = !@b[$i % 3] }; say @b;
+=== step-a-bool-element
+my @b = False, False; for ^3 -> $i { @b[$i % 2]++ }; say @b;
+=== push-onto-a-bool-list
+my @b = True; for ^4 -> $i { @b.push($i %% 2) }; say @b;
+=== add-to-a-bool-element
+my @b = True, False; for ^4 -> $i { @b[$i % 2] += 1 }; say @b;
+=== typed-bool-array
+my Bool @b = True, False, True; my $n = 0; for ^300 -> $i { $n++ if @b[$i % 3] }; say $n;
+=== bool-enum-value
+my @b = Bool::True, Bool::False; my $n = 0; for ^300 -> $i { $n++ if @b[$i % 2] }; say $n;
+=== bool-element-min-max
+my @b = True, False; my $s = 0; for ^30 -> $i { $s += @b[$i % 2] max 0 }; say $s;

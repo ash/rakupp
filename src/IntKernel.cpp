@@ -145,6 +145,7 @@ enum class KOp : uint8_t {
     // first, so a bail can put the container back (KRun::undo).
     CGet, SCGet,          // @a[i] / %h{k} as an Int / a Str (`slot`: a string temporary)
     GGet,                 // @g[a][b] as an Int: row a of grid `lit`, its element b
+    CBGet, GBGet,         // the same two reads of a container of Bools, as 0 or 1 (read only)
     PNGet, PNSet,         // @a[i] of a packed Num array, its word; … = b (plainPackedWords)
     CElems,               // @a.elems / %h.elems
     CSet, SCSet,          // … = b
@@ -1615,6 +1616,7 @@ int Compiler::cont(const std::string& name, bool hash, std::string& why) {
     if (first) {
         if (plainIntValue(*first)) elem = KT::Int;
         else if (plainStrValue(*first)) elem = KT::Str;
+        else if (plainBoolValue(*first)) elem = KT::Bool;   // (read only: every store refuses)
         else if (!hash && first->t == VT::Object) objs = true;   // (pushed onto; an element read refuses)
         else { why = "container " + name + " holds neither a plain Int nor a plain Str"; return -1; }
     }
@@ -1649,11 +1651,13 @@ int Compiler::gridCont(const std::string& name, std::string& why) {
     const Value* row = cv.arr()->empty() ? nullptr : (*cv.arr())[0].deref();
     if (!row || row->t != VT::Array) { why = "container " + name + " holds neither a plain Int nor a plain Str yet"; return -1; }
     const bool words = plainPackedWords(*row, false);
-    if (!words && !(plainContainer(*row, false, true) && !row->arr()->empty() && plainIntValue((*row->arr())[0]))) {
+    const Value* first = !words && plainContainer(*row, false, true) && !row->arr()->empty() ? &(*row->arr())[0] : nullptr;
+    const bool bools = first && plainBoolValue(*first);
+    if (!words && !bools && !(first && plainIntValue(*first))) {
         why = "container " + name + " holds neither a plain Int nor a plain Str (rows of Ints)";
         return -1;
     }
-    L->conts.push_back({name, false, KT::Int, false});
+    L->conts.push_back({name, false, bools ? KT::Bool : KT::Int, false});
     L->conts.back().grid = true;
     return (int)L->conts.size() - 1;
 }
@@ -1679,8 +1683,9 @@ KNode* Compiler::gridRef(IKernel& k, const Callable* c, Index* ix, KT& t) {
     KNode* cj = expr(k, c, ix->index.get(), false, ct);
     if (!cj) return nullptr;
     if (rt != KT::Int || ct != KT::Int) return refuse("a grid subscript that is not an Int");
-    KNode* n = k.node(KOp::GGet); n->lit = ci; n->a = ri; n->b = cj;
-    t = KT::Int;
+    const bool bools = L->conts[ci].elem == KT::Bool;
+    KNode* n = k.node(bools ? KOp::GBGet : KOp::GGet); n->lit = ci; n->a = ri; n->b = cj;
+    t = bools ? KT::Bool : KT::Int;
     return n;
 }
 
@@ -1909,6 +1914,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (et == KT::Void)
                 return refuse("container " + L->conts[n->lit].name + " holds neither a plain Int nor a plain Str yet");
             if (et == KT::Str) { n->op = KOp::SCGet; n->slot = L->nstr++; }
+            if (et == KT::Bool) n->op = KOp::CBGet;
             if (L->conts[n->lit].packed) n->op = KOp::PNGet;
             t = et;
             return n;
@@ -1924,7 +1930,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 KNode* n = contRef(k, c, static_cast<Index*>(u->operand.get()), KOp::CPreInc, et);
                 if (!n) return nullptr;
                 LCont& ct = L->conts[n->lit];
-                if (et == KT::Str || ct.packed) return refuse("++/-- on a Str or a packed element");
+                if (et == KT::Str || et == KT::Bool || ct.packed) return refuse("++/-- on a Str, a Bool or a packed element");
                 ct.elem = KT::Int; ct.written = true;
                 n->op = u->postfix ? (u->op == "++" ? KOp::CPostInc : KOp::CPostDec)
                                    : (u->op == "++" ? KOp::CPreInc : KOp::CPreDec);
@@ -2001,6 +2007,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 KNode* v = expr(k, c, a->value.get(), false, vt);
                 if (!v) return nullptr;
                 LCont& ct = L->conts[ci];
+                if (ct.elem == KT::Bool) return refuse("a store into a container of Bools");
                 KOp op;
                 if (ct.packed) {   // a packed Num array takes a Num as its word, and nothing else
                     if (a->op != "=" || vt != KT::Num) return refuse("a store into a packed array of this form");
@@ -2307,6 +2314,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                         if (!v) return nullptr;
                         LCont& ct = L->conts[ci];
                         if (ct.objs) return refuse(".push of an Int or a Str onto a container of objects");
+                        if (ct.elem == KT::Bool) return refuse(".push onto a container of Bools");
                         if (ct.packed) return refuse(".push onto a packed Num array");
                         if (vt != KT::Int && vt != KT::Str) return refuse(".push of this type");
                         if (ct.elem != KT::Void && ct.elem != vt) return refuse("a push that would change a container's element type");
@@ -4001,6 +4009,32 @@ int64_t cgetFn(const KNode* n, int64_t* fr, KRun& R) {
     if (!el || !plainIntValue(*el)) { R.bail = true; return 0; }
     return el->i;
 }
+// an element of a container of Bools: a plain Bool, as 0 or 1 (a hole, an
+// Int or anything else bails, as CGet bails on what is not an Int)
+int64_t cbgetFn(const KNode* n, int64_t* fr, KRun& R) {
+    if (R.cc->conts[n->lit]->pk_ == PK::Packed) { R.bail = true; return 0; }
+    const Value* el = contSlot(n, fr, R, false);
+    if (!el || !plainBoolValue(*el)) { R.bail = true; return 0; }
+    return el->b ? 1 : 0;
+}
+// a grid's element, Bool rows' kind: the row checked as GGet checks it, the
+// element a plain Bool
+int64_t gbgetFn(const KNode* n, int64_t* fr, KRun& R) {
+    const ValueList& g = *R.cc->conts[n->lit]->arr();
+    const int64_t i = krun(n->a, fr, R);
+    if (R.bail) return 0;
+    const int64_t j = krun(n->b, fr, R);
+    if (R.bail) return 0;
+    if ((uint64_t)i >= g.size()) { R.bail = true; return 0; }
+    const Value* row = g[(size_t)i].deref();
+    if (!row || row->t != VT::Array || row->pk_ == PK::Packed || !plainContainer(*row, false, true)) {
+        R.bail = true;
+        return 0;
+    }
+    const ValueList& a = *row->arr();
+    if ((uint64_t)j >= a.size() || !plainBoolValue(a[(size_t)j])) { R.bail = true; return 0; }
+    return a[(size_t)j].b ? 1 : 0;
+}
 // a grid's element: its row checked at every read (a plain Array, or Int
 // words), the element a plain Int; a row or an element that is not there bails
 int64_t ggetFn(const KNode* n, int64_t* fr, KRun& R) {
@@ -4297,6 +4331,8 @@ void link(KNode* n) {
         case KOp::Substr: n->sfn = substrFn; break;
         case KOp::CGet: n->fn = cgetFn; break;
         case KOp::GGet: n->fn = ggetFn; break;
+        case KOp::CBGet: n->fn = cbgetFn; break;
+        case KOp::GBGet: n->fn = gbgetFn; break;
         case KOp::PNGet: n->fn = pngetFn; break;
         case KOp::PNSet: n->fn = pnsetFn; break;
         case KOp::SCGet: n->sfn = scgetFn; break;
