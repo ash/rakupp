@@ -94,7 +94,9 @@ struct GrammarFast {
         int firstState = 0;   // 0 not worked out, 1 being worked out, 2 in `firstSet`
         First firstSet;
     };
-    struct Ent { const std::string* key; ParseNode pn; };
+    // A capture of the frame being matched. key = the name it is filed under;
+    // key null = a positional capture's flat slot `ci` (only from/to are used).
+    struct Ent { const std::string* key; ParseNode pn; int ci = -1; bool listCap = false; bool synth = false; };
     struct Fire { ParseNode fp; uint64_t key; long end; bool memoable; bool memoised; };
     struct Mark { size_t stk, fire; };
 
@@ -186,12 +188,8 @@ struct GrammarFast {
                 break;
             }
             case K::Group: {
-                if (n->capIndex >= 0 || n->nestNames || !n->scopeCaps.empty()) fastDecline("positional capture");
                 if (n->kids.empty()) fastDecline("empty group");
-                if (n->capName.empty()) {
-                    if (!n->scopeKey.empty()) fastDecline("positional capture");
-                    f.k = FK::Group;
-                }
+                if (n->capName.empty() && n->scopeKey.empty() && n->capIndex < 0) f.k = FK::Group;
                 else {
                     f.k = FK::NGroup;
                     const Node* bc = n->kids[0].get();
@@ -208,6 +206,8 @@ struct GrammarFast {
                 if (n->inlineRx || !n->dynCode.empty()) fastDecline("interpolated subrule");
                 if (!n->ruleArgs.empty()) fastDecline("subrule arguments");
                 f.k = FK::Sub;
+                // a `regex` rule can be asked for another answer
+                if (n->ruleName != "sym") { f.meta = &gm.nameMeta(n->ruleName); f.det = n->noBack || !backtracks(*f.meta); }
                 if (n->ruleCapture) f.capKey = n->ruleAlias.empty() ? n->ruleName : n->ruleAlias;
                 f.alsoBare = n->ruleCapture && !n->ruleAlias.empty() && !n->aliasDotted;
                 break;
@@ -223,15 +223,17 @@ struct GrammarFast {
         return f;
     }
 
+    static bool backtracks(const NameMeta& m) {
+        return m.rule && !m.proto && !m.ratchet && !m.isMethod && !m.viaHow && !m.isWs;
+    }
     FRule& ruleFor(const NameMeta& meta, const std::string& name) {
         auto it = rules.find(&meta);
         if (it != rules.end()) return *it->second;
-        if (!meta.ratchet) fastDecline("a `regex` rule");
         if (meta.scoped || meta.dynDep) fastDecline("dynamic variables in a rule");
         if (!meta.noArg) fastDecline("a rule with parameters");
         const Regex* re = meta.noArg;
         if (!re->ok() || !re->root()) fastDecline("a rule that did not compile");
-        if (re->p5_ || re->ncaps() != 0) fastDecline("positional capture");
+        if (re->p5_) fastDecline("a Perl 5 regex");
         auto fr = std::make_unique<FRule>();
         fr->re = re; fr->name = name; fr->meta = &meta;
         fr->fire = canFire && meta.hasAct;
@@ -393,16 +395,30 @@ struct GrammarFast {
     }
     // The frame from `base` up is complete: its captures become the frozen
     // child map and the named spans of the node that stands for it.
-    void freeze(size_t base, ParseNode& pn) {
+    using RepMap = std::map<int, std::vector<std::pair<long, long>>>;
+    void freeze(size_t base, ParseNode& pn, RepMap* reps = nullptr) {
         if (stk.size() == base) return;
-        auto kids = std::make_shared<ChildMap>();
+        std::shared_ptr<ChildMap> kids;
         for (size_t i = base; i < stk.size(); i++) {
             Ent& e = stk[i];
-            pn.named[*e.key] = {e.pn.from, e.pn.to};
+            if (!e.key) {   // a positional capture: the last one standing has the slot
+                if (e.ci >= 0 && (size_t)e.ci < pn.caps.size()) pn.caps[(size_t)e.ci] = {e.pn.from, e.pn.to};
+                if (e.listCap && reps) (*reps)[e.ci].push_back({e.pn.from, e.pn.to});
+                continue;
+            }
+            // (a capture group's synthetic key stands for a number: no named span)
+            if (!e.synth) pn.named[*e.key] = {e.pn.from, e.pn.to};
+            if (!kids) kids = std::make_shared<ChildMap>();
             (*kids)[*e.key].push_back(std::move(e.pn));
         }
         stk.erase(stk.begin() + (long)base, stk.end());
-        pn.kids = std::move(kids);
+        if (kids) pn.kids = std::move(kids);
+    }
+    // The frame's flat slot `g` as it stands, and every occurrence under a quantifier.
+    bool frameCap(int g, std::pair<long, long>& out) const {
+        for (size_t i = stk.size(); i-- > frameBase; )
+            if (!stk[i].key && stk[i].ci == g) { out = {stk[i].pn.from, stk[i].pn.to}; return true; }
+        return false;
     }
     void logLeaf(const std::string& name, long from, long to) {
         ParseNode fp; fp.name = name; fp.from = from; fp.to = to;
@@ -454,6 +470,10 @@ struct GrammarFast {
             if (meta.hasAct && canFire) logLeaf(name, pos, scNp);
             return scNp;
         }
+        if (!meta.ratchet) {   // a `regex`, where only its first answer is wanted
+            long r = -1;
+            return callRegex(meta, name, capKey, alsoRule, pos, slot, [&](long e) { r = e; return true; }) ? r : -1;
+        }
         FRule& fr = (slot && *slot) ? **slot : ruleFor(meta, name);
         if (slot) *slot = &fr;
         const uint64_t mkey = memoKey(meta.id, pos);
@@ -479,10 +499,15 @@ struct GrammarFast {
         }
         ParseNode pn; pn.name = name; pn.from = pos; pn.to = end;
         pn.caps.assign((size_t)fr.re->ncaps(), {-1, -1});
-        freeze(base, pn);
+        RepMap frameReps;
+        freeze(base, pn, &frameReps);
         pn.listNames = fr.re->listNamesPtr();
         pn.listCaps = fr.re->listCapsPtr();
-        { CapRepsPtr reps; localizeFrame(fr.re, pn.caps, pn.listCaps, reps); pn.capReps = std::move(reps); }
+        {
+            CapRepsPtr reps;
+            if (!frameReps.empty()) reps = std::make_shared<const RepMap>(std::move(frameReps));
+            localizeFrame(fr.re, pn.caps, pn.listCaps, reps); pn.capReps = std::move(reps);
+        }
         if (fr.fire) {
             fires.push_back({pn, mkey, end, true, false});
             // nothing moved: asked again right here it is the same completion
@@ -490,6 +515,45 @@ struct GrammarFast {
         }
         if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
         return end;
+    }
+
+    // matchSubMeta's non-ratchet path: the callee stays live while the caller
+    // goes on, completes again if the caller comes back, and fires each time.
+    bool callRegex(const NameMeta& meta, const std::string& name, const std::string& capKey,
+                   bool alsoRule, long pos, FRule** slot, const FnRef& k) {
+        FRule& fr = (slot && *slot) ? **slot : ruleFor(meta, name);
+        if (slot) *slot = &fr;
+        const size_t base = stk.size();
+        const size_t fb0 = frameBase; const std::string* sym0 = curSym; const Regex* re0 = curRe;
+        const FRule* rule0 = curRule;
+        const std::string* symIn = fr.hasSym ? &fr.sym : curSym;
+        frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn;
+        const bool ok = mk(fr.root, pos, [&](long end) {
+            // this completion's node, from a copy: the frame itself goes aside
+            // while the caller runs and comes back if the caller says no
+            std::vector<Ent> live(stk.begin() + (long)base, stk.end());
+            ParseNode pn; pn.name = name; pn.from = pos; pn.to = end;
+            pn.caps.assign((size_t)fr.re->ncaps(), {-1, -1});
+            RepMap frameReps;
+            freeze(base, pn, &frameReps);
+            pn.listNames = fr.re->listNamesPtr();
+            pn.listCaps = fr.re->listCapsPtr();
+            {
+                CapRepsPtr reps;
+                if (!frameReps.empty()) reps = std::make_shared<const RepMap>(std::move(frameReps));
+                localizeFrame(fr.re, pn.caps, pn.listCaps, reps); pn.capReps = std::move(reps);
+            }
+            if (fr.fire) fires.push_back({pn, 0, end, false, false});
+            if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
+            frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0;
+            if (k(end)) return true;
+            frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn;
+            stk.erase(stk.begin() + (long)base, stk.end());
+            for (auto& e : live) stk.push_back(std::move(e));
+            return false;
+        });
+        frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0;
+        return ok;
     }
 
     void buildProtoNfa(const NameMeta& meta) {
@@ -520,6 +584,7 @@ struct GrammarFast {
             std::vector<First> firsts;
             for (auto& c : cands) {
                 pi.cands.push_back({&gm.nameMeta(c), nullptr});
+                if (backtracks(*pi.cands.back().meta)) fastDecline("a proto with a `regex` candidate");
                 // a candidate's own `<sym>` is its own literal
                 First fs; bool known = false;
                 try {
@@ -623,34 +688,79 @@ struct GrammarFast {
         cut(m);
     }
 
-    // `$<x>=[ … ]` matched pos..np: record it (matchNode's K::Group, named, not scoping).
-    void pushNamed(const FNode& f, long pos, long np) {
+    // A capturing group matched pos..np: record it (matchNode's K::Group).
+    // g0 = where the stack stood when the group was entered: what a
+    // capture-scoping group takes out of the enclosing match starts there.
+    void pushGroup(const FNode& f, long pos, long np, size_t g0) {
         const Node* n = f.n;
-        ParseNode leafPn; leafPn.from = pos; leafPn.to = np;
-        leafPn.capLocal = n->capLocal;
-        if (!f.bracketAlias) {
-            // a named group around a SUBRULE keeps that subrule's tree: the
-            // frame's capture over exactly this span, first name in key order
-            const Ent* pick = nullptr;
-            for (size_t i = frameBase; i < stk.size(); i++) {
-                const Ent& e = stk[i];
-                if (*e.key == n->capName) continue;
-                bool last = true;
-                for (size_t j = i + 1; j < stk.size() && last; j++) if (*stk[j].key == *e.key) last = false;
-                if (!last) continue;
-                if (e.pn.from != pos || e.pn.to != np) continue;
-                if (!e.pn.kids && e.pn.named.empty() && e.pn.caps.empty()) continue;
-                if (!pick || *e.key < *pick->key) pick = &e;
+        const int ci = n->capIndex;
+        const std::string& cn = n->capName.empty() ? n->scopeKey : n->capName;
+        if (!cn.empty()) {
+            ParseNode leafPn; leafPn.from = pos; leafPn.to = np;
+            leafPn.capLocal = n->capLocal;
+            // its own positional children, in its own numbering
+            if (!n->scopeCaps.empty()) {
+                leafPn.caps.assign(n->scopeCaps.size(), {-1, -1});
+                std::set<int> lcaps; RepMap lreps;
+                for (size_t i = 0; i < n->scopeCaps.size(); i++) {
+                    const int g = n->scopeCaps[i];
+                    if (g < 0 || g >= curRe->ncaps()) continue;
+                    frameCap(g, leafPn.caps[i]);
+                    if (!curRe->listCaps_.count(g)) continue;
+                    lcaps.insert((int)i);
+                    for (size_t j = frameBase; j < stk.size(); j++)
+                        if (!stk[j].key && stk[j].ci == g && stk[j].listCap)
+                            lreps[(int)i].push_back({stk[j].pn.from, stk[j].pn.to});
+                }
+                if (!lcaps.empty()) {
+                    leafPn.listCaps = std::make_shared<const std::set<int>>(std::move(lcaps));
+                    leafPn.capReps = std::make_shared<const RepMap>(std::move(lreps));
+                }
             }
-            if (pick) {
-                leafPn.name = n->capName;
-                leafPn.kids = pick->pn.kids;
-                leafPn.named = pick->pn.named;
-                leafPn.caps = pick->pn.caps;
-                leafPn.listNames = pick->pn.listNames;
+            if (n->nestNames) {
+                // the names matched inside it hang off the capture, not the enclosing match
+                std::shared_ptr<ChildMap> kids;
+                size_t w = g0;
+                for (size_t i = g0; i < stk.size(); i++) {
+                    Ent& e = stk[i];
+                    if (!e.key || *e.key == cn) { if (w != i) stk[w] = std::move(e); w++; continue; }
+                    if (!kids) kids = std::make_shared<ChildMap>();
+                    leafPn.named[*e.key] = {e.pn.from, e.pn.to};
+                    (*kids)[*e.key].push_back(std::move(e.pn));
+                }
+                stk.erase(stk.begin() + (long)w, stk.end());
+                if (kids) { leafPn.kids = kids; leafPn.listNames = curRe->listNamesPtr(); }
             }
+            else if (!f.bracketAlias) {
+                // a named group around a SUBRULE keeps that subrule's tree: the
+                // frame's capture over exactly this span, first name in key order
+                const Ent* pick = nullptr;
+                for (size_t i = frameBase; i < stk.size(); i++) {
+                    const Ent& e = stk[i];
+                    if (!e.key || *e.key == cn) continue;
+                    bool last = true;
+                    for (size_t j = i + 1; j < stk.size() && last; j++) if (stk[j].key && *stk[j].key == *e.key) last = false;
+                    if (!last) continue;
+                    if (e.pn.from != pos || e.pn.to != np) continue;
+                    if (!e.pn.kids && e.pn.named.empty() && e.pn.caps.empty()) continue;
+                    if (!pick || *e.key < *pick->key) pick = &e;
+                }
+                if (pick) {
+                    leafPn.name = cn;
+                    leafPn.kids = pick->pn.kids;
+                    leafPn.named = pick->pn.named;
+                    leafPn.caps = pick->pn.caps;
+                    leafPn.listNames = pick->pn.listNames;
+                }
+            }
+            stk.push_back({&cn, std::move(leafPn)});
+            stk.back().synth = n->capName.empty();
         }
-        stk.push_back({&n->capName, std::move(leafPn)});
+        if (ci >= 0) {
+            Ent e{nullptr, ParseNode{}, ci, n->listCap};
+            e.pn.from = pos; e.pn.to = np;
+            stk.push_back(std::move(e));
+        }
     }
 
     // ---- matching ----------------------------------------------------------
@@ -705,8 +815,9 @@ struct GrammarFast {
             }
             case FK::Group: return first(f.kids[0], pos);
             case FK::NGroup: {
+                const size_t g0 = stk.size();
                 long e = first(f.kids[0], pos);
-                if (e >= 0) pushNamed(f, pos, e);
+                if (e >= 0) pushGroup(f, pos, e, g0);
                 return e;
             }
             case FK::Sub: {
@@ -878,9 +989,32 @@ struct GrammarFast {
                 }
                 return k(q);
             }
+            case FK::Sub: {
+                const Node* n = f.n;
+                const NameMeta& meta = *f.meta;
+                // (the one-character shortcut answers first, as in callName)
+                const long sc = meta.singleChar ? meta.singleChar->trySingleChar(s, pos) : -3;
+                if (sc != -3 && sc != -2) break;
+                regexStackCheck();
+                const bool alsoRule = f.alsoBare && !f.capKey.empty() && f.capKey != n->ruleName && f.capKey[0] != '\x01';
+                return callRegex(meta, n->ruleName, f.capKey, alsoRule, pos, &f.target, k);
+            }
             case FK::Group: return mk(f.kids[0], pos, k);
-            case FK::NGroup:
-                return mk(f.kids[0], pos, [&](long np) { pushNamed(f, pos, np); return k(np); });
+            case FK::NGroup: {
+                const size_t g0 = stk.size();
+                if (!f.n->nestNames)
+                    return mk(f.kids[0], pos, [&](long np) { pushGroup(f, pos, np, g0); return k(np); });
+                // a scoping group rearranges what is below the top of the
+                // stack: put it back as it was before the child tries again
+                return mk(f.kids[0], pos, [&](long np) {
+                    std::vector<Ent> was(stk.begin() + (long)g0, stk.end());
+                    pushGroup(f, pos, np, g0);
+                    if (k(np)) return true;
+                    stk.erase(stk.begin() + (long)g0, stk.end());
+                    for (auto& e : was) stk.push_back(std::move(e));
+                    return false;
+                });
+            }
             default: break;
         }
         long e = first(f, pos);
@@ -917,8 +1051,8 @@ struct GrammarFast {
         }
         if (!gm.rules.count(top)) return false;
         const NameMeta& tm = gm.nameMeta(top);
-        // (parse() takes the entry rule's body as it is: a `regex` TOP is matched
-        // like any other, which this matcher does not do)
+        // (parse() takes the entry rule's body as it is, with the end of the
+        // text as its continuation: a `regex` TOP gives back until it fits)
         FRule& fr = ruleFor(tm, top);
         curRe = fr.re; curSym = nullptr; frameBase = 0; curRule = &fr;
         long endPos = -1;
@@ -930,11 +1064,11 @@ struct GrammarFast {
         if (!ok) return false;
         out.name = top; out.from = startPos; out.to = endPos;
         out.caps.assign((size_t)fr.re->ncaps(), {-1, -1});
-        freeze(0, out);
+        std::map<int, std::vector<std::pair<long, long>>> lr;
+        freeze(0, out, &lr);
         out.listNames = fr.re->listNamesPtr();
         {
             std::set<int> lc = fr.re->listCapsPtr() ? *fr.re->listCapsPtr() : std::set<int>();
-            std::map<int, std::vector<std::pair<long, long>>> lr;
             fr.re->localizeCaps(out.caps, lc, lr);
             if (!lc.empty()) out.listCaps = std::make_shared<const std::set<int>>(std::move(lc));
             if (!lr.empty())

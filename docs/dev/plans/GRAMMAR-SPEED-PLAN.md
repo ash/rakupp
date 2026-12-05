@@ -346,8 +346,9 @@ quantifier a rule's space follows); `|` (ranked by the same automaton) and
 `||`; `[ ]`, `$<x>=[ ]`; `<name>`, `<.name>`, `<a=name>`, `<a=.name>`,
 built-in rules, `<ws>`, `<sym>`, protos; lookaheads.
 
-**Declined:** code of any kind (`{ }`, `<?{ }>`, `:my`, `$var`), `regex`
-rules, positional captures `( )`, subrule arguments and parameters, dynamic
+**Declined:** code of any kind (`{ }`, `<?{ }>`, `:my`, `$var`), (at first:
+`regex` rules and positional captures `( )` — taken since, see below),
+subrule arguments and parameters, dynamic
 variables, lookbehind, frugal quantifiers, `&`, `<( )>`, grammar methods, a
 `find_method` metaclass, `RAKUPP_LTM=0`, an alternation or proto the LTM
 automaton does not cover.
@@ -395,7 +396,7 @@ rule's `Regex` and the automata again. Next, in this order:
 2. Build `Match` values lazily from the tree, or from a capture tape instead
    of `ParseNode`s — the raw parse's remaining three quarters.
 3. Positional captures, then `regex` rules: the two commonest reasons a
-   plain grammar is declined.
+   plain grammar is declined. (Done, below.)
 4. `--exe`: emit the lowered tree as C++ instead of walking it.
 5. Flip the default once `check` is silent over the module ecosystem run,
    keeping `RAKUPP_GRAMMAR_FAST=0` for bisecting.
@@ -465,6 +466,46 @@ action method. Steps 3 to 5 above stand.
 Known difference, on purpose: a left-recursive rule ends in X::Recursion
 from the compiled matcher directly (after firing what `parse()` would have
 fired), instead of running the guarded descent a second time.
+
+### Positional captures and `regex` rules (2026-12-05)
+
+Step 3 of the list: the two commonest reasons a plain grammar was declined.
+
+**Positional captures.** A `( )` goes on the capture stack the named ones
+use, as an entry that carries its flat slot instead of a name
+(`GrammarFast::Ent::ci`). Cutting the stack back is then the whole undo, where
+`matchNode` saves and restores `st.caps` and `st.capReps`; a frame's `$0 $1 …`
+and the occurrences of a quantified capture are read off its entries when it
+completes (`freeze`), the last one standing having the slot. A capture with
+captures of its own (`( (a) <w> )`, `$<x>=( … )`) takes the entries pushed
+since it was entered out of the enclosing frame and hangs them off itself
+(`pushGroup`); in the continuation-passing path it puts them back if what
+follows fails. matchNode's quirks come along because the same slots are read
+at the same moments — `( $<in>=[x+] (y)? )+` shows the first round's `y` in
+the second round on both.
+
+**`regex` rules.** A call from a regex threads the caller's continuation
+into the callee (`callRegex`, matchSubMeta's non-ratchet path): the callee's
+frame is copied into this completion's node and set aside while the caller
+goes on, and comes back if the caller says no; the action fires at every
+completion, with no memo. A call written under `:ratchet` (`Node::noBack`, so
+any call in a `token` or `rule`) takes the callee's first answer, as
+`matchSubCommitted` does. A `regex` entry rule needed nothing: the entry
+body always ran with the end of the text as its continuation.
+
+Still declined here: a quantifier in a `regex` over something with more than
+one answer (an alternation, a call to another `regex`), and a proto with a
+`regex` candidate.
+
+**Checked.** Two more probes under `t/regression/grammar-fast.raku`:
+`grammar-fast-captures.raku` (20 capture shapes, 180 parses taken) and
+`grammar-fast-regex.raku` (25 rules, 140 taken), flag off / on / check. Check
+mode caught the committed call on the first run — `token t { [ <any> ',' ]+ }`
+with `regex any { .* }` fails in `parse()`. The 276-file differential: no
+`MISMATCH`; 92 files now have a parse taken (84 before). The reasons left, by
+file: code in a rule 27, dynamic variables 14, subrule arguments 12, a
+variable in a rule 6, frugal quantifier 5, rule parameters 5, a giving-back
+quantifier over an alternation 5, a grammar method 4.
 
 ## Gates
 

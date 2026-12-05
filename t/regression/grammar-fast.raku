@@ -13,11 +13,11 @@
 my $probe = $?FILE.IO.parent.parent.add('fixtures/grammar-fast-probe.raku').Str;
 my @fail;
 
-sub probe-run(*%vars) {
+sub probe-run(*%vars, :$file = $probe) {
     my %e = %*ENV;
     %e<RAKUPP_GRAMMAR_FAST RAKUPP_GRAMMAR_FAST_TRACE>:delete;
     %e{.key} = .value for %vars;
-    my $p = run($*EXECUTABLE, $probe, :out, :err, :env(%e));
+    my $p = run($*EXECUTABLE, $file, :out, :err, :env(%e));
     my $out = $p.out.slurp(:close);
     my $err = $p.err.slurp(:close);
     @fail.push("exit {$p.exitcode} with {%vars.raku}") if $p.exitcode != 0;
@@ -63,6 +63,26 @@ my $compiled = +$on-err.lines.grep(*.contains(': compiled'));
 # …and declined none of these grammars for a reason other than "no match"
 for $on-err.lines.grep({ .starts-with('[grammar-fast]') && !.contains(': compiled') && !.contains('no match') && !.contains('parse():') }).unique.head(5) {
     @fail.push("declined: $_");
+}
+
+# Positional captures and `regex` rules, the same three ways. Each probe has
+# a few rules the matcher still declines, named here so a new reason shows.
+for 'grammar-fast-captures.raku' => (150, /'p10: unsupported regex node'/),
+    'grammar-fast-regex.raku'    => (120, /'proto with a `regex` candidate' | 'r18: a quantifier that gives back'/) -> $t {
+    my $file = $?FILE.IO.parent.parent.add('fixtures/' ~ $t.key).Str;
+    my ($min, $known) = $t.value;
+    my ($o0, $) = probe-run(:$file);
+    my ($o1, $e1) = probe-run(:$file, RAKUPP_GRAMMAR_FAST => '1', RAKUPP_GRAMMAR_FAST_TRACE => '1');
+    my ($o2, $e2) = probe-run(:$file, RAKUPP_GRAMMAR_FAST => 'check');
+    @fail.push("{$t.key} printed too little") if $o0.lines.elems < 200;
+    @fail.push("{$t.key}: flag on changed the output") if $o1 ne $o0;
+    @fail.push("{$t.key}: check mode changed the output") if $o2 ne $o0;
+    @fail.push("{$t.key} check mode: $_") for $e2.lines.grep(*.contains('MISMATCH')).head(5);
+    my $took = +$e1.lines.grep(*.contains(': compiled'));
+    @fail.push("{$t.key}: only $took parses went through the compiled matcher") if $took < $min;
+    for $e1.lines.grep({ .starts-with('[grammar-fast]') && !.contains(': compiled') && !.contains('no match') && !.contains('parse():') && $_ !~~ $known }).unique.head(5) {
+        @fail.push("{$t.key} declined: $_");
+    }
 }
 
 .note for @fail;
