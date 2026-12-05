@@ -1606,7 +1606,7 @@ ecosystem index, as `zef info` does: its newest release (or the one a `:ver<>`
 picks) is described from its META6, marked `(not installed)`, with the
 archive `install` would fetch. That index is the one `install` reads, cached
 for 24 hours, so an installed name never touches the network. A name in
-neither fails (exit 1), naming a well-used near miss if there is one. With
+neither fails (exit 1), with a `did you mean` if a known name is near. With
 `-q` only the identity lines print.
 
 ```console
@@ -1736,6 +1736,30 @@ generates its `resources/libraries.json` in one) gets it run before its
 tests, with `build-depends` and `test-depends` installed like runtime deps.
 Test and build children see the target store as `-I inst#<prefix>`, so the
 suite imports exactly what the plan installed, wherever `--to` pointed.
+
+A name nothing answers is usually a name mistyped, so every command that
+reports one names the nearest names it knows:
+
+```console
+$ rakupp install JSON::Fsat
+cannot resolve: JSON::Fsat (not in the ecosystem index — did you mean JSON::Fast?)
+$ rakupp deps Cro::HTTP::Clinet
+Cro::HTTP::Clinet: not installed, and not in the ecosystem index — did you mean Cro::HTTP::Client?
+$ rakupp uninstall Cro::HTPP
+not installed: Cro::HTPP — did you mean Cro::HTTP?
+```
+
+`install`, `test`, `reinstall`, `deps`, `info` and `--auto` look in the
+ecosystem index they have already read, so the suggestion costs no fetch;
+`uninstall` and `deps --reverse` look among what is installed. Names compare
+without regard to case or to how the separators are spelled (`json-fast` is
+`JSON::Fast`). Beyond that a name is near when it is one slip away — a letter
+wrong, missing or extra, or two swapped — or two slips for a name of five
+characters or more, or when what was typed is the end of a longer name with its
+namespace left off (`UserAgent` for `HTTP::UserAgent`). Only the nearest are offered, three at most, the one more
+distributions depend on first. The suggestion is only ever printed: the command
+still fails, and nothing is installed, removed or drawn under a name that was
+not typed.
 
 Resolution is zef-index-first with the community's REA archive
 (github.com/Raku/REA) as the fallback, the same order zef itself uses —

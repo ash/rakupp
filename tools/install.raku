@@ -798,9 +798,13 @@ sub resolve-one(@index, %want, @installed --> Hash) {
         # is satisfied when no dist is published under its name (issue
         # #272). Declaring it is honest: zef on Rakudo stops early on it.
         return %(engine => True) if engine-answers(%want<name>, %want<ver>);
-        return %(miss => $floor
-            ?? "nothing at {%want<ver>} in the index, the archive or the store"
-            !! 'not in the ecosystem index' ~ namespace-hint(@index, %want<name>));
+        # A near name explains a miss better than the namespace does: `Cro::
+        # HTTP::Clinet` is a typo of a module Cro::HTTP has, not one a newer
+        # Cro::HTTP may gain.
+        my $guess = did-you-mean-index(@index, %want<name>);
+        return %(miss => ($floor ?? "nothing at {%want<ver>} in the index, the archive or the store"
+                                 !! 'not in the ecosystem index')
+                       ~ ($guess ne '' ?? " — $guess" !! $floor ?? '' !! namespace-hint(@index, %want<name>)));
     }
     %(entry => @c[0])
 }
@@ -2331,7 +2335,8 @@ sub do-uninstall(@names, Str $prefix, Bool :$force, Bool :$for-reinstall, Bool :
                 progress("not installed: $want-str — installing fresh");
                 next;
             }
-            note "not installed: $want-str";
+            my $guess = did-you-mean(%want<name>, entry-names(%dists.values));
+            note "not installed: $want-str" ~ ($guess ne '' ?? " — $guess" !! '');
             trace("uninstall refused: $want-str is not installed");
             $rc = 1;
             next;
@@ -2439,7 +2444,7 @@ sub list-installed(Str $prefix) {
 # META6, marked not installed. The index is the one install reads — the 24h
 # cache, fetched only when it is stale or absent, RAKUPP_INSTALL_INDEX
 # overriding it — so a store hit never touches the network. Found in neither:
-# exit 1, with the index's nearest well-used name if one is close.
+# exit 1, with the index's nearest names if any is close (did-you-mean).
 sub info-installed(@names, Str $prefix --> Int) {
     my $p = $prefix.IO;
     my %dists;
@@ -2488,8 +2493,8 @@ sub info-from-index(Str $want-str, %want, Bool $first --> Bool) {
     my @c = candidates($INFO-INDEX.list, %want);
     unless @c {
         note "not installed, and not in the ecosystem index: $want-str";
-        if $INFO-INDEX.list && (my $near = typo-neighbour($INFO-INDEX.list, %want)) {
-            note "  (did you mean $near?)";
+        if $INFO-INDEX.list && (my $guess = did-you-mean-index($INFO-INDEX.list, %want<name>)) {
+            note "  ($guess)";
         }
         return False;
     }
@@ -2718,9 +2723,11 @@ sub do-deps(@args, Str $prefix, Bool :$runtime, Bool :$reverse, Bool :$dot --> I
             }
             my $key = want-node($name);
             if %node{$key}<kind> ne 'installed' {
+                my $guess = did-you-mean(parse-identity($name)<name>, entry-names(@store));
                 note %node{$key}<kind> eq 'core'
                     ?? "$name is part of rakupp: no installed distribution has to declare it"
-                    !! "not installed, so nothing installed depends on it: $name";
+                    !! "not installed, so nothing installed depends on it: $name"
+                       ~ ($guess ne '' ?? " — $guess" !! '');
                 $rc = 1;
                 next;
             }
@@ -2746,9 +2753,6 @@ sub do-deps(@args, Str $prefix, Bool :$runtime, Bool :$reverse, Bool :$dot --> I
                 my $key = want-node($a);
                 if %node{$key}<kind> eq 'miss' {
                     note "$a: {%node{$key}<mark>.starts-with('not installed') ?? '' !! 'not installed, and '}{%node{$key}<mark>}";
-                    if !$index-failed && $index && (my $near = typo-neighbour($index.list, parse-identity($a))) {
-                        note "  (did you mean $near?)";
-                    }
                     $rc = 1;
                     next;
                 }
@@ -2978,23 +2982,110 @@ sub dependents(@index --> Hash) {
     %voters.map({ .key => .value.elems }).Hash
 }
 
-# Edit distance, giving up once it exceeds $max.
-sub near(Str $a, Str $b, Int $max --> Bool) {
-    return False if abs($a.chars - $b.chars) > $max;
+# Edit distance, giving up once it exceeds $max: the answer is then $max + 1.
+# With :swaps, two neighbouring letters exchanged count as ONE edit, which is
+# what a slip of the fingers is (`Fsat` for `Fast`). The typo guard counts
+# without it, as it always has; `did you mean` counts with it.
+sub edit-distance(Str $a, Str $b, Int $max, Bool :$swaps --> Int) {
+    return $max + 1 if abs($a.chars - $b.chars) > $max;
     my @p = 0 .. $b.chars;
+    my @pp;                       # the row before @p, which a swap reaches back to
+    my $before = 0;               # …and its smallest entry
     for 1 .. $a.chars -> $i {
         my @c = $i;
         my $best = $i;
         my $ca = $a.substr($i - 1, 1);
         for 1 .. $b.chars -> $j {
-            @c[$j] = min(@p[$j] + 1, @c[$j - 1] + 1,
-                         @p[$j - 1] + ($ca eq $b.substr($j - 1, 1) ?? 0 !! 1));
-            $best = @c[$j] if @c[$j] < $best;
+            my $cb = $b.substr($j - 1, 1);
+            my $d = min(@p[$j] + 1, @c[$j - 1] + 1, @p[$j - 1] + ($ca eq $cb ?? 0 !! 1));
+            $d = min($d, @pp[$j - 2] + 1)
+                if $swaps && $i > 1 && $j > 1 && $ca eq $b.substr($j - 2, 1) && $a.substr($i - 2, 1) eq $cb;
+            @c[$j] = $d;
+            $best = $d if $d < $best;
         }
-        return False if $best > $max;
+        # a later row is built from this one — and, by a swap, from the one
+        # before — so both must be past $max before the answer is known
+        return $max + 1 if $best > $max && (!$swaps || $before > $max);
+        $before = $best;
+        @pp = @p;
         @p = @c;
     }
-    @p[*-1] <= $max
+    @p[*-1]
+}
+
+sub near(Str $a, Str $b, Int $max --> Bool) {
+    edit-distance($a, $b, $max) <= $max
+}
+
+# ---- did you mean ------------------------------------------------------------
+# A name nothing answers is, more often than not, a name somebody mistyped. Every
+# command that reports one — install, test, reinstall, deps and info against the
+# ecosystem index, uninstall and `deps --reverse` against the store — names the
+# nearest ones it does know. It only ever SAYS so: nothing is installed, removed
+# or drawn under a name that was not typed.
+#
+# How a name is compared: case set aside, and the spelling of its separators,
+# so that `json-fast`, `JSON:Fast` and `Json::Fast` are all JSON::Fast.
+sub loose-name(Str $n --> Str) {
+    $n.lc.subst(/<[-_:]>+/, ':', :g)
+}
+
+# Every name a list of entries answers to — index entries or store records,
+# which agree on `name` and `provides`.
+sub entry-names(@entries --> List) {
+    my %n;
+    for @entries -> %e {
+        %n{%e<name>} = True if %e<name>;
+        %n{$_} = True for (%e<provides> // {}).keys;
+    }
+    %n.keys.grep({ .chars >= 2 && !builtin-module($_) }).List
+}
+
+# The names in @pool nearest to $name, best first, three at most; none at all
+# when $name is itself in the pool, because then it was not mistyped.
+#
+#   - 0: the same name but for case or separators (HTTP::Useragent, json-fast);
+#   - 1: one slip — a letter wrong, missing, extra, or two swapped (JSON::Fsat,
+#        LLM::Function for LLM::Functions) — or the END of a longer name, its
+#        namespace left off (UserAgent for HTTP::UserAgent);
+#   - 2: two slips, for a name of five characters or more.
+#
+# Only the nearest distance found is offered: beside JSON::Fast at 0, JSON::Mask
+# at 2 is noise. Among equals $weight (a name's dependents, when the caller has
+# them) decides, then the shorter name.
+sub nearest-names(Str $name, @pool, $weight = Nil --> List) {
+    my $k = loose-name($name);
+    return () if $k.chars < 2;
+    my $max = $k.chars < 5 ?? 1 !! 2;
+    my %score;
+    for @pool -> $n {
+        return () if $n eq $name;
+        my $nk = loose-name($n);
+        my $d = $nk.ends-with(':' ~ $k) ?? 1 !! edit-distance($k, $nk, $max, :swaps);
+        %score{$n} = $d if $d <= $max;
+    }
+    return () unless %score;
+    my $least = %score.values.min;
+    my @best = %score.grep(*.value == $least).map(*.key);
+    return @best.List if @best == 1;
+    my %w;
+    %w{$_} = $weight.defined ?? $weight($_) !! 0 for @best;
+    @best.sort(-> $a, $b { %w{$b} <=> %w{$a} || $a.chars <=> $b.chars || $a cmp $b }).head(3).List
+}
+
+# …as the sentence a message ends with, or '' when nothing is near.
+sub did-you-mean(Str $name, @pool, $weight = Nil --> Str) {
+    my @n = nearest-names($name, @pool, $weight);
+    return '' unless @n;
+    'did you mean ' ~ (@n == 1 ?? @n[0] !! @n[0 ..^ @n.end].join(', ') ~ ' or ' ~ @n.tail) ~ '?'
+}
+
+# Against the ecosystem index, where how many distributions depend on a name
+# says which of two equally near ones was more likely meant. Counted only if
+# there is a tie to break.
+sub did-you-mean-index(@index, Str $name --> Str) {
+    my $dependents;
+    did-you-mean($name, entry-names(@index), -> $n { ($dependents //= dependents(@index)){$n} // 0 })
 }
 
 # The typo guard: a module name a far more depended-on one is a typo away
@@ -3088,6 +3179,9 @@ sub auto-install(@missed, Str $for, Str $to --> Int) {
         if !candidates(@index, %w) {
             trace("auto: $id is not in the index");
             note "(not in the ecosystem index either)";
+            with did-you-mean-index(@index, %w<name>) -> $guess {
+                note $guess if $guess ne '';
+            }
             $status ||= $AUTO-NOT-FOUND;
             next;
         }

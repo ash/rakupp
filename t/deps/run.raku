@@ -242,6 +242,14 @@ check %none<err>.lines[0] eq 'Could not find Deps::Nowhere in:',
       'D1: …line 1 is byte for byte the old message';
 check %none<err>.contains('(not in the ecosystem index either)'),
       'D1: …with one line saying the index was asked';
+# …and a name in no index that is one slip from a name in it gets the name it
+# was probably meant as — said, never fetched
+my %slip = rk('--auto', '-e', 'use Deps::Helol; print hello()', :home($hn));
+check %slip<exit> != 0 && !store-has($hn, 'Deps::Hello'),
+      'D1: a misspelled name in no index stays fatal, and its neighbour is not fetched';
+check %slip<err>.contains('(not in the ecosystem index either)') && %slip<err>.contains('did you mean Deps::Hello?'),
+      'D1: …and the neighbour is named';
+check !%none<err>.contains('did you mean'), 'D1: a name near nothing gets no suggestion';
 my %nonetype = rk('--auto', '-e', 'try EVAL q[use Deps::Nowhere]; print $!.^name', :home($hn));
 check %nonetype<out> eq 'X::CompUnit::UnsatisfiedDependency',
       'D1: …and the exception is still X::CompUnit::UnsatisfiedDependency';
