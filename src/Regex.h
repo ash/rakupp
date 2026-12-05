@@ -868,6 +868,7 @@ private:
     std::map<std::string, std::unique_ptr<Regex>> cache_;   // name(+arg values) → compiled
     std::vector<std::map<std::string, std::string>> scope_; // parameterised-rule param bindings
     std::vector<int> homes_; // Rule::home of each scope_ frame
+    friend struct GrammarFast; // (the compiled matcher keeps homes_ in step around a rule's code)
     mutable std::map<std::string, std::string> mergedParams_; // currentParams() scratch: outer dynamic-var params merged in
     mutable std::map<std::string, std::string> litVal_;     // literal-candidate arg text → its evaluated value (constants: evaluated once)
     Regex* compiled(const std::string& name, const std::string& argstr, std::map<std::string, std::string>& boundOut);

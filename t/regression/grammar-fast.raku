@@ -68,13 +68,14 @@ for $on-err.lines.grep({ .starts-with('[grammar-fast]') && !.contains(': compile
 # Positional captures and `regex` rules, the same three ways. Each probe has
 # a few rules the matcher still declines, named here so a new reason shows.
 for 'grammar-fast-captures.raku' => (150, /'p10: unsupported regex node'/),
-    'grammar-fast-regex.raku'    => (120, /'proto with a `regex` candidate' | 'r18: a quantifier that gives back'/) -> $t {
+    'grammar-fast-regex.raku'    => (120, /'proto with a `regex` candidate' | 'r18: a quantifier that gives back'/),
+    'grammar-fast-code.raku'     => (60, /'never'/, 140) -> $t {
     my $file = $?FILE.IO.parent.parent.add('fixtures/' ~ $t.key).Str;
-    my ($min, $known) = $t.value;
+    my ($min, $known, $lines) = $t.value;
     my ($o0, $) = probe-run(:$file);
     my ($o1, $e1) = probe-run(:$file, RAKUPP_GRAMMAR_FAST => '1', RAKUPP_GRAMMAR_FAST_TRACE => '1');
     my ($o2, $e2) = probe-run(:$file, RAKUPP_GRAMMAR_FAST => 'check');
-    @fail.push("{$t.key} printed too little") if $o0.lines.elems < 200;
+    @fail.push("{$t.key} printed too little") if $o0.lines.elems < ($lines // 200);
     @fail.push("{$t.key}: flag on changed the output") if $o1 ne $o0;
     @fail.push("{$t.key}: check mode changed the output") if $o2 ne $o0;
     @fail.push("{$t.key} check mode: $_") for $e2.lines.grep(*.contains('MISMATCH')).head(5);

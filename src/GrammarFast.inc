@@ -49,7 +49,7 @@ struct GrammarFast {
     using K = Regex::K;
     using NameMeta = GrammarRuleMeta;
 
-    enum class FK : uint8_t { Lit, Class, Any, Leaf, Seq, Alt, Rep, Group, NGroup, Sub, Look };
+    enum class FK : uint8_t { Lit, Class, Any, Leaf, Seq, Alt, Rep, Group, NGroup, Sub, Look, Code };
     struct FRule;
     // The ASCII bytes a node's match can START with, and whether it can match
     // nothing. Always a superset: it is only ever used to rule a branch OUT.
@@ -82,6 +82,7 @@ struct GrammarFast {
         mutable const NameMeta* meta = nullptr;   // Sub: resolved on first call
         mutable FRule* target = nullptr;          // …and the rule's lowered body
         mutable std::unique_ptr<Dispatch> disp;   // Alt: which branch a first byte allows (null = not worked out)
+        mutable int8_t fx = -1;                   // Alt: can a branch run code? (-1 = not worked out)
     };
     struct FRule {
         const Regex* re = nullptr;
@@ -91,6 +92,7 @@ struct GrammarFast {
         std::string sym;      // `name:sym<…>`: what `<sym>` matches in the body
         bool hasSym = false;
         bool fire = false;    // the actions class acts on it
+        bool effects = false; // code runs somewhere under it: every answer is memoised, as parse() does
         int firstState = 0;   // 0 not worked out, 1 being worked out, 2 in `firstSet`
         First firstSet;
     };
@@ -117,22 +119,38 @@ struct GrammarFast {
     size_t memLo = 0, memHi = 0;     // fires[memLo..memHi) are all in the memo already
     // a proto's candidates, resolved once: their metas and lowered bodies
     struct Cand { const NameMeta* meta; FRule* rule; };
-    struct ProtoInfo { std::vector<Cand> cands; Dispatch disp; };
+    struct ProtoInfo { std::vector<Cand> cands; Dispatch disp; bool fx = false; };
     const FRule* curRule = nullptr;  // the rule whose body is being matched
     // What lowering produced, kept with the matcher's image between parses.
     struct State {
         std::unordered_map<const NameMeta*, std::unique_ptr<FRule>> rules;
         std::unordered_map<const NameMeta*, ProtoInfo> protoInfo;
         bool canFire = false;
+        // entry rules whose whole reach was lowered ahead of the match (see prepareTop)
+        std::unordered_map<std::string, bool> tops;
     };
+    // ---- code in a rule ------------------------------------------------------
+    // A block or an assertion is the program's own code: it runs once where
+    // parse() runs it, and nothing can be taken back afterwards. So a grammar
+    // with code is lowered WHOLE before the match (no decline can come later),
+    // the actions logged so far fire before each block, and every rule that
+    // can reach code is memoised in full, as matchSubMeta memoises it.
+    bool prepared = false;           // this entry rule is in State::tops as true
+    bool preparing = false;
+    int lowerLook = 0;               // lowering inside a lookahead
+    bool& effectsDone;               // code has run: there is no way back to parse()
+    size_t& flushed;                 // fires[0..flushed) have been fired already
+    long frameStart = 0;             // where the current rule was called
+    struct FullMemo { bool matched = false; long end = -1; ParseNode pn; };
+    std::unordered_map<uint64_t, FullMemo> memoFull;
     std::shared_ptr<State> state;
     std::unordered_map<const NameMeta*, std::unique_ptr<FRule>>& rules;
     std::unordered_map<const NameMeta*, ProtoInfo>& protoInfo;
     Regex::MState leafSt;
 
-    GrammarFast(GrammarMatcher& g, const std::string& input, std::vector<Fire>& log)
+    GrammarFast(GrammarMatcher& g, const std::string& input, std::vector<Fire>& log, bool& fxDone, size_t& fl)
         : gm(g), s(input), len((long)input.size()), hooks(&g.hooks),
-          canFire((bool)g.hooks.onRule), fires(log),
+          canFire((bool)g.hooks.onRule), fires(log), effectsDone(fxDone), flushed(fl),
           state(stateOf(g, (bool)g.hooks.onRule)), rules(state->rules), protoInfo(state->protoInfo),
           leafSt{input, {}, {}, {}, nullptr, nullptr} {}
     static std::shared_ptr<State> stateOf(GrammarMatcher& g, bool canFire) {
@@ -214,7 +232,17 @@ struct GrammarFast {
             case K::Look:
                 if (n->behind) fastDecline("lookbehind");
                 f.k = FK::Look;
-                if (!n->kids.empty()) f.kids.push_back(lower(re, n->kids[0].get()));
+                lowerLook++;
+                try { if (!n->kids.empty()) f.kids.push_back(lower(re, n->kids[0].get())); }
+                catch (...) { lowerLook--; throw; }
+                lowerLook--;
+                break;
+            case K::Code:
+                // an EMPTY `{}` only ends the declarative prefix
+                if (n->runOnly && n->lit.find_first_not_of(" \t\n\r") == std::string::npos) { f.k = FK::Leaf; f.n = nopNode(); break; }
+                if (lowerLook) fastDecline("code in a lookahead");
+                if (!preparing) fastDecline("code in a rule");
+                f.k = FK::Code;
                 break;
             default:
                 fastDecline(n->k == K::Code ? "code in a rule" : n->k == K::VarMatch ? "variable in a rule"
@@ -223,6 +251,7 @@ struct GrammarFast {
         return f;
     }
 
+    static const Node* nopNode() { static Node* n = [] { Node* x = new Node; x->k = K::Nop; return x; }(); return n; }
     static bool backtracks(const NameMeta& m) {
         return m.rule && !m.proto && !m.ratchet && !m.isMethod && !m.viaHow && !m.isWs;
     }
@@ -332,6 +361,7 @@ struct GrammarFast {
             // ruled out by the byte.
             case FK::Sub: r = firstOfName(f.n->ruleName, owner, depth + 1); if (r.nullable) r.all(); break;
             case FK::Look: r.all(); r.nullable = true; break;
+            case FK::Code: r.nullable = true; break;
         }
         return r;
     }
@@ -359,6 +389,7 @@ struct GrammarFast {
     // the branch's declarative prefix is not here it never entered the branch:
     // then nothing in it fired.
     void forget(const Mark& m) {
+        if (m.fire < flushed) { cut(m); return; }   // (fired already: see altFx)
         for (size_t i = m.fire; i < fires.size(); i++) {
             if (!fires[i].memoable) continue;
             auto it = memo.find(fires[i].key);
@@ -441,6 +472,7 @@ struct GrammarFast {
                     return np;
                 }
             }
+            noteFail(pos, name);
             return -1;
         }
         if (meta.proto) return callProto(meta, capKey, pos);
@@ -452,7 +484,7 @@ struct GrammarFast {
         }
         if (!meta.rule) {
             long pend = builtinRuleMatch(name, s, pos, len);
-            if (pend < 0) return -1;
+            if (pend < 0) { if (pend != -2) noteFail(pos, name); return -1; }
             if (!capKey.empty()) {
                 ParseNode pn; pn.name = name; pn.from = pos; pn.to = pend;
                 push(capKey, nullptr, std::move(pn));
@@ -462,7 +494,7 @@ struct GrammarFast {
         const bool alsoRule = alsoBare && !capKey.empty() && capKey != name && capKey[0] != '\x01';
         const long scNp = meta.singleChar ? meta.singleChar->trySingleChar(s, pos) : -3;
         if (scNp != -3 && scNp != -2) {
-            if (scNp < 0) return -1;
+            if (scNp < 0) { noteFail(pos, name); return -1; }
             if (!capKey.empty()) {
                 ParseNode pn; pn.name = name; pn.from = pos; pn.to = scNp;
                 push(capKey, alsoRule ? &name : nullptr, std::move(pn));
@@ -477,6 +509,14 @@ struct GrammarFast {
         FRule& fr = (slot && *slot) ? **slot : ruleFor(meta, name);
         if (slot) *slot = &fr;
         const uint64_t mkey = memoKey(meta.id, pos);
+        if (fr.effects) {
+            auto fit = memoFull.find(mkey);
+            if (fit != memoFull.end()) {
+                if (!fit->second.matched) return -1;
+                if (!capKey.empty()) { ParseNode pn = fit->second.pn; push(capKey, alsoRule ? &name : nullptr, std::move(pn)); }
+                return fit->second.end;
+            }
+        }
         if (fr.fire && !memo.empty()) {
             auto mit = memo.find(mkey);
             if (mit != memo.end()) {
@@ -487,13 +527,13 @@ struct GrammarFast {
         }
         const size_t base = stk.size();
         const size_t fb0 = frameBase; const std::string* sym0 = curSym; const Regex* re0 = curRe;
-        const FRule* rule0 = curRule;
-        frameBase = base; curRe = fr.re; curRule = &fr;
+        const FRule* rule0 = curRule; const long fs0 = frameStart;
+        frameBase = base; curRe = fr.re; curRule = &fr; frameStart = pos;
         if (fr.hasSym) curSym = &fr.sym;
         const long end = first(fr.root, pos);
-        frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0;
-        if (end < 0) return -1;
-        if (capKey.empty() && !fr.fire) {
+        frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
+        if (end < 0) { if (fr.effects) memoFull[mkey]; noteFail(pos, name); return -1; }
+        if (capKey.empty() && !fr.fire && !fr.effects) {
             if (stk.size() > base) stk.erase(stk.begin() + (long)base, stk.end());
             return end;
         }
@@ -513,6 +553,7 @@ struct GrammarFast {
             // nothing moved: asked again right here it is the same completion
             if (end == pos) { fires.back().memoised = true; memo.emplace(mkey, fires.size() - 1); }
         }
+        if (fr.effects) { FullMemo& fm = memoFull[mkey]; fm.matched = true; fm.end = end; fm.pn = pn; }
         if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
         return end;
     }
@@ -525,10 +566,12 @@ struct GrammarFast {
         if (slot) *slot = &fr;
         const size_t base = stk.size();
         const size_t fb0 = frameBase; const std::string* sym0 = curSym; const Regex* re0 = curRe;
-        const FRule* rule0 = curRule;
+        const FRule* rule0 = curRule; const long fs0 = frameStart;
         const std::string* symIn = fr.hasSym ? &fr.sym : curSym;
-        frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn;
+        frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn; frameStart = pos;
+        bool completed = false;
         const bool ok = mk(fr.root, pos, [&](long end) {
+            completed = true;
             // this completion's node, from a copy: the frame itself goes aside
             // while the caller runs and comes back if the caller says no
             std::vector<Ent> live(stk.begin() + (long)base, stk.end());
@@ -545,14 +588,15 @@ struct GrammarFast {
             }
             if (fr.fire) fires.push_back({pn, 0, end, false, false});
             if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
-            frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0;
+            frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
             if (k(end)) return true;
-            frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn;
+            frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn; frameStart = pos;
             stk.erase(stk.begin() + (long)base, stk.end());
             for (auto& e : live) stk.push_back(std::move(e));
             return false;
         });
-        frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0;
+        frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
+        if (!completed) noteFail(pos, name);
         return ok;
     }
 
@@ -573,7 +617,7 @@ struct GrammarFast {
         if (!meta.protoNfa) fastDecline("a proto the LTM automaton does not cover");
     }
 
-    long callProto(const NameMeta& meta, const std::string& capKey, long pos) {
+    ProtoInfo& protoInfoFor(const NameMeta& meta) {
         const auto& cands = *meta.proto;
         auto pit = protoInfo.find(&meta);
         if (pit == protoInfo.end()) {
@@ -596,9 +640,15 @@ struct GrammarFast {
             }
             fillDispatch(pi.disp, firsts);
         }
-        ProtoInfo& pi = pit->second;
-        const uint8_t d = dispatchAt(pi.disp, pos);
+        return pit->second;
+    }
+    long callProto(const NameMeta& meta, const std::string& capKey, long pos) {
+        const auto& cands = *meta.proto;
+        ProtoInfo& pi = protoInfoFor(meta);
+        uint8_t d = dispatchAt(pi.disp, pos);
         if (d == Dispatch::NONE) return -1;
+        // a candidate that can run code is entered only where the automaton says so
+        if (pi.fx) d = Dispatch::MANY;
         if (d != Dispatch::MANY) {
             Cand& cd = pi.cands[d];
             const Mark m = mark();
@@ -665,19 +715,150 @@ struct GrammarFast {
             for (size_t i = 0; i < f.kids.size(); i++) order.push_back((int)i);
             return;
         }
-        if (!f.disp) {
-            altNfa(f);   // (an alternation the automaton does not cover is not taken at all)
-            auto d = std::make_unique<Dispatch>();
-            std::vector<First> firsts;
-            for (auto& kd : f.kids) firsts.push_back(firstOf(kd, curRule, 0));
-            fillDispatch(*d, firsts);
-            f.disp = std::move(d);
-        }
+        altDisp(f);
         const uint8_t d = dispatchAt(*f.disp, pos);
         if (d == Dispatch::NONE) { single = true; return; }
-        if (d != Dispatch::MANY) { single = true; order.push_back((int)d); return; }
+        if (d != Dispatch::MANY && !altFx(f)) { single = true; order.push_back((int)d); return; }
         for (auto& r : altNfa(f)->rank(s, pos)) order.push_back(r.branch);
     }
+    void altDisp(const FNode& f) {
+        if (f.disp) return;
+        altNfa(f);   // (an alternation the automaton does not cover is not taken at all)
+        auto d = std::make_unique<Dispatch>();
+        std::vector<First> firsts;
+        for (auto& kd : f.kids) firsts.push_back(firstOf(kd, curRule, 0));
+        fillDispatch(*d, firsts);
+        f.disp = std::move(d);
+    }
+    // Can code run under `f`? (Settled by prepareTop; false where nothing was prepared.)
+    bool subtreeFx(const FNode& f) {
+        if (f.k == FK::Code) return true;
+        if (f.k == FK::Sub && f.meta) {
+            if (f.meta->proto) {
+                auto pit = protoInfo.find(f.meta);
+                if (pit != protoInfo.end())
+                    for (auto& c : pit->second.cands) {
+                        auto rit = rules.find(c.meta);
+                        if (rit != rules.end() && rit->second->effects) return true;
+                    }
+            }
+            else {
+                auto rit = rules.find(f.meta);
+                if (rit != rules.end() && rit->second->effects) return true;
+            }
+        }
+        for (auto& kd : f.kids) if (subtreeFx(kd)) return true;
+        return false;
+    }
+    bool altFx(const FNode& f) {
+        if (!prepared) return false;
+        if (f.fx < 0) f.fx = subtreeFx(f) ? 1 : 0;
+        return f.fx == 1;
+    }
+    // Lower everything `top` can reach, build every automaton and dispatch
+    // table, and work out which rules can reach code. True = done, and a
+    // parse from `top` may run code; false = something is declined somewhere,
+    // and then no code of this grammar is run by this matcher at all.
+    void prepWalk(FRule& fr, const FNode& f, std::unordered_set<const NameMeta*>& seen) {
+        if (f.k == FK::Alt && !f.n->firstMatch) altDisp(f);
+        if (f.k == FK::Sub && f.n->ruleName != "sym") prepName(f.n->ruleName, seen);
+        for (auto& kd : f.kids) prepWalk(fr, kd, seen);
+    }
+    void prepRule(const NameMeta& meta, const std::string& name, std::unordered_set<const NameMeta*>& seen) {
+        if (meta.isMethod || meta.viaHow) fastDecline("a grammar method");
+        if (meta.isWs || !meta.rule) return;
+        if (!seen.insert(&meta).second) return;
+        FRule& fr = ruleFor(meta, name);
+        const Regex* re0 = curRe; const FRule* rule0 = curRule;
+        curRe = fr.re; curRule = &fr;
+        try { prepWalk(fr, fr.root, seen); } catch (...) { curRe = re0; curRule = rule0; throw; }
+        curRe = re0; curRule = rule0;
+    }
+    void prepName(const std::string& name, std::unordered_set<const NameMeta*>& seen) {
+        const NameMeta& meta = gm.nameMeta(name);
+        if (!meta.proto) { prepRule(meta, name, seen); return; }
+        if (!seen.insert(&meta).second) return;
+        ProtoInfo& pi = protoInfoFor(meta);
+        for (size_t i = 0; i < pi.cands.size(); i++) prepRule(*pi.cands[i].meta, (*meta.proto)[i], seen);
+    }
+    bool prepareTop(const std::string& top) {
+        auto it = state->tops.find(top);
+        if (it != state->tops.end()) return it->second;
+        // (a grammar with no `{` anywhere has no code: nothing to do ahead)
+        bool any = false;
+        for (auto& r : gm.rules) if (r.second.pattern.find('{') != std::string::npos) { any = true; break; }
+        bool ok = false;
+        if (any && grammarFastMode() == 1) {
+            std::unordered_set<const NameMeta*> seen;
+            preparing = true;
+            try { prepName(top, seen); ok = true; } catch (const FastDecline&) {}
+            preparing = false;
+            if (ok) {
+                for (bool changed = true; changed; ) {
+                    changed = false;
+                    for (auto& kv : rules)
+                        if (!kv.second->effects && subtreeFx(kv.second->root)) { kv.second->effects = true; changed = true; }
+                }
+                for (auto& kv : protoInfo)
+                    for (auto& c : kv.second.cands) {
+                        auto rit = rules.find(c.meta);
+                        if (rit != rules.end() && rit->second->effects) kv.second.fx = true;
+                    }
+            }
+        }
+        state->tops[top] = ok;
+        return ok;
+    }
+    // parse()'s highwater, for the diagnosis of a parse that fails after code
+    // ran (any other failed parse is parse()'s own, and it keeps its own)
+    void noteFail(long pos, const std::string& name) { if (prepared) gm.noteFail(pos, name); }
+    void flushFires() {
+        if (!hooks->onRule) { flushed = fires.size(); return; }
+        while (flushed < fires.size()) { ParseNode fp = fires[flushed].fp; flushed++; hooks->onRule(std::move(fp)); }
+    }
+    // matchNode's K::Code: a block runs and passes, an assertion decides.
+    long code(const FNode& f, long pos) {
+        const Node* n = f.n;
+        if (!prepared) fastDecline("code in a rule");
+        flushFires();
+        effectsDone = true;
+        GrammarHooks::NamedMap named;
+        std::vector<std::pair<long, long>> caps((size_t)curRe->ncaps(), {-1, -1});
+        ChildMap children; RepMap reps;
+        for (size_t i = frameBase; i < stk.size(); i++) {
+            const Ent& e = stk[i];
+            if (!e.key) {
+                if (e.ci >= 0 && (size_t)e.ci < caps.size()) caps[(size_t)e.ci] = {e.pn.from, e.pn.to};
+                if (e.listCap) reps[e.ci].push_back({e.pn.from, e.pn.to});
+                continue;
+            }
+            if (!e.synth) named[*e.key] = {e.pn.from, e.pn.to};
+            children[*e.key].push_back(e.pn);
+        }
+        const auto& params = gm.currentParams();
+        // the code runs where its rule was written (GrammarMatcher::currentHome)
+        struct Home {
+            std::vector<int>& h;
+            Home(std::vector<int>& v, int home) : h(v) { h.push_back(home); }
+            ~Home() { h.pop_back(); }
+        } home(gm.homes_, curRule && curRule->meta && curRule->meta->rule
+                              ? static_cast<const GrammarMatcher::Rule*>(curRule->meta->rule)->home : 0);
+        RxCursorCaps cc;
+        cc.children = &children; cc.capReps = &reps;
+        cc.listCaps = curRe->listCapsPtr(); cc.listNames = curRe->listNamesPtr();
+        if (n->runOnly) {
+            if (hooks->runCursor) hooks->runCursor(n->lit, frameStart, pos, named, caps, cc, params);
+            else if (hooks->runCaps) hooks->runCaps(n->lit, frameStart, pos, named, caps, params);
+            else if (hooks->run) hooks->run(n->lit, frameStart, pos, named, params);
+            return pos;
+        }
+        bool ok = hooks->assertPassCursor ? hooks->assertPassCursor(n->lit, frameStart, pos, named, caps, cc, params)
+                : hooks->assertPassCaps   ? hooks->assertPassCaps(n->lit, frameStart, pos, named, caps, params)
+                : hooks->assertPass       ? hooks->assertPass(n->lit, frameStart, pos, named, params) : true;
+        if (n->negate) ok = !ok;
+        return ok ? pos : -1;
+    }
+
     // forget() or cut(), for a branch the byte chose and that then failed
     void leaveSingle(const FNode& f, int b, long pos, const Mark& m) {
         if (fires.size() > m.fire) {
@@ -825,6 +1006,7 @@ struct GrammarFast {
                 if (!f.meta) f.meta = &gm.nameMeta(n->ruleName);
                 return callName(*f.meta, n->ruleName, f.capKey, f.alsoBare, pos, &f.target);
             }
+            case FK::Code: return code(f, pos);
             case FK::Look: {
                 if (f.kids.empty()) return pos;
                 // an isolated frame: nothing it captures is kept, `<sym>` is not its caller's
@@ -1039,6 +1221,8 @@ struct GrammarFast {
     // ---- the parse: GrammarMatcher::parse, for this subset -------------------
     bool run(const std::string& top, bool subparse, ParseNode& out, long& endOut, long startPos) {
         if (gm.hooks.viaHow) fastDecline("a metaclass that overrides find_method");
+        prepared = prepareTop(top);
+        frameStart = startPos;
         if (gm.protos.count(top)) {
             static const std::string key = "\x01proto";
             long e = callName(gm.nameMeta(top), top, key, false, startPos);
@@ -1085,34 +1269,51 @@ bool GrammarMatcher::fastParse(const std::string& input, const std::string& top,
     std::vector<GrammarFast::Fire> fires;
     const char* why = nullptr;
     bool ok = false;
+    bool effectsDone = false;   // a block of the grammar has run: this parse is the only one there will be
+    size_t flushed = 0;
     const auto t0 = std::chrono::steady_clock::now();
     try {
-        GrammarFast gf(*this, input, fires);
+        GrammarFast gf(*this, input, fires, effectsDone, flushed);
         ok = gf.run(top, subparse, out, endOut, startPos);
         if (!ok) why = "no match";
     }
-    catch (const FastDecline& d) { why = d.why; }
+    catch (const FastDecline& d) {
+        why = d.why;
+        if (effectsDone)
+            throw RakuError{Value::typeObj("X::AdHoc"), std::string("the compiled grammar matcher gave up after running code (")
+                            + d.why + "); run with RAKUPP_GRAMMAR_FAST=0 and please report it"};
+    }
     // The stack guard: a rule that calls itself before it matches anything, or
     // a text nested too deep. parse() would only walk the same descent to the
     // same end, which takes seconds — so this one is the answer: what completed
     // on the way has its actions fired, as it would have had, and the error
     // goes on.
     catch (const RakuError& e) {
-        if (e.message.rfind("Too many levels of recursion in a regex", 0) != 0) { ok = false; why = "an exception"; }
+        if (e.message.rfind("Too many levels of recursion in a regex", 0) != 0) {
+            if (effectsDone) throw;   // the program's own code threw, or code ran before this: it is the parse's error
+            ok = false; why = "an exception";
+        }
         else {
             if (trace) std::cerr << "[grammar-fast] " << top << ": X::Recursion\n";
-            if (hooks.onRule) for (auto& f : fires) hooks.onRule(std::move(f.fp));
+            if (hooks.onRule) for (size_t i = flushed; i < fires.size(); i++) hooks.onRule(std::move(fires[i].fp));
             throw;
         }
     }
     // anything else it ran into, parse() runs into as well, and says so itself
-    catch (...) { ok = false; why = "an exception"; }
+    catch (...) { if (effectsDone) throw; ok = false; why = "an exception"; }
     if (trace)
         std::cerr << "[grammar-fast] " << top << ": " << (ok ? "compiled" : why) << " ("
                   << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() << " ms)\n";
+    // No match after code ran: parse() must not run it again. The caller is
+    // told the parse was taken and failed (endOut < 0).
+    if (!ok && effectsDone) {
+        if (hooks.onRule) for (size_t i = flushed; i < fires.size(); i++) hooks.onRule(std::move(fires[i].fp));
+        out = ParseNode(); endOut = -1;
+        return true;
+    }
     if (!ok) { out = ParseNode(); return false; }
-    fireLog.reserve(fires.size());
-    for (auto& f : fires) fireLog.push_back(std::move(f.fp));
+    fireLog.reserve(fires.size() - flushed);
+    for (size_t i = flushed; i < fires.size(); i++) fireLog.push_back(std::move(fires[i].fp));
     return true;
 }
 

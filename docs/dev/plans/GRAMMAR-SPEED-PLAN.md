@@ -507,6 +507,57 @@ file: code in a rule 27, dynamic variables 14, subrule arguments 12, a
 variable in a rule 6, frugal quantifier 5, rule parameters 5, a giving-back
 quantifier over an alternation 5, a grammar method 4.
 
+### Code in a rule (2026-12-05)
+
+`{ … }` blocks, `<?{ … }>` and `<!{ … }>` are taken, through the hooks
+`matchNode` calls (`runCursor`, `assertPassCursor` and their fallbacks), with
+the frame's captures read off the stack as the cursor they expect. Three
+things had to change, because a block is the program's own code: it runs once,
+where `parse()` runs it, and cannot be taken back.
+
+1. **No decline after the first block.** A grammar whose text has a `{` is
+   lowered whole before the match (`prepareTop`): every rule the entry rule
+   can reach, every alternation's automaton and dispatch table, every proto.
+   Anything declined there declines the parse before it starts; a Code node
+   is lowered only then, and runs only in a parse so prepared. A text that
+   does not match after a block has run is reported as the failed parse it
+   is (`fastParse` answers true with end -1) and `parse()` is not run; the
+   failure highwater (`noteFail`) is kept in such a parse for the diagnosis.
+2. **Order.** Actions are still logged, but the log is fired before each
+   block (`flushFires`), so what blocks and actions push interleaves as it
+   does in `parse()`, and `<?{ $<x>.made … }>` finds the value made.
+3. **How often.** `matchSubMeta` memoises every ratchet rule at (rule, pos),
+   failures too, so a body with a block runs once per position. Rules that
+   can reach code (`FRule::effects`, a fixpoint over the prepared grammar)
+   get that full memo here (`memoFull`); the others keep the light one. An
+   alternation or proto with such a branch is not decided by the first byte
+   alone — the automaton is asked, as `parse()` asks it — since a branch
+   entered by mistake could not be forgotten.
+
+The code runs in the scope its rule was written in (`homes_`, pushed around
+the hook call). An exception from the program's code is the parse's.
+
+Still declined: code inside a lookahead, `:my` and dynamic variables (a rule
+whose text has `:my`, `$*`, `@*`, `%*`), `** { }`, variables and
+backreferences in the pattern. Check mode cannot run a program twice, so it
+declines code, and this part is checked by output alone.
+
+**Checked.** `t/fixtures/grammar-fast-code.raku` (22 rules; blocks,
+assertions, `make`, a counter, a log shared with the actions class; 144
+lines the same flag off and on, 76 parses taken). The differential now
+compares stdout, stderr and the exit code without tracing — tracing had been
+hiding a real difference behind child-process noise, a block in a role's
+token run outside the role's scope. 276 files: 274 the same in all three, the
+other two print a timing and run no grammar. 103 files have a parse taken
+(92 before), 24,663 parses (910 before; some 23,800 of them are two
+regression tests that parse a short text in a loop — one of those,
+`lookbehind-one-char-window.raku`, runs in 0.70 s against 1.24).
+
+The reasons left, by file: dynamic variables 14, subrule arguments 12, a
+variable in a rule 6, an unsupported node 6, frugal quantifier 5, rule
+parameters 5, a giving-back quantifier over an alternation 5, code in a
+lookahead or an unprepared grammar 4, a grammar method 4.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the

@@ -3593,7 +3593,12 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
                 ParseNode ftree; long fend = -1;
                 std::vector<ParseNode> ffires;
                 if (gm.fastParse(input, startRule, subparse, ftree, fend, startPos, ffires)) {
-                    if (fastMode == 1) {
+                    if (fastMode == 1 && fend < 0) {
+                        // the grammar's own code ran and the text did not
+                        // match: that was the parse, it is not run again
+                        matched = false; fastDone = true;
+                    }
+                    else if (fastMode == 1) {
                         for (auto& f : ffires) gm.hooks.onRule(std::move(f));
                         tree = std::move(ftree); endPos = fend; matched = true;
                         fastDone = true;
