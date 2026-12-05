@@ -1,0 +1,99 @@
+# A `return` written outside every routine (the mainline, a phaser, a block
+# made there) has nothing to return from: Rakudo throws X::ControlFlow::Return
+# where it runs, so a `try` or a CATCH around it catches it like any error.
+# The interpreter carried it to the top as an unwind nothing could catch.
+# A BEGIN or CHECK inside a routine that dies, of that or any error, is
+# X::Comp::BeginTime; a CHECK's was the bare error.
+# (A BEGIN probe keeps its answer in a variable: a binary's BEGIN runs
+# when it is built, docs/guide/CLI.md.)
+# GENERALISE-PLAN phase 6, its first part (2026-12-05).
+=== try-block
+try { return 5 }; say $!.^name; say "after";
+=== try-statement
+try return 5; say $!.^name;
+=== try-value
+my $x = try { return 5 }; say $x.raku;
+=== message
+try { return 5 }; say $!.message;
+=== catch-in-block
+{ return 5; CATCH { default { say "caught ", .^name } } }; say "after";
+=== catch-when-type
+{ return; CATCH { when X::ControlFlow::Return { say "ret" } } }; say "after";
+=== catch-in-mainline
+say "a"; return 1; say "b"; CATCH { default { say "caught ", .^name } }
+=== uncaught
+say "before"; return 5; say "after";
+=== uncaught-in-block
+say "before"; { return 5 }; say "after";
+=== in-do
+my $x = try do { return 5 }; say $!.^name; say $x.raku;
+=== in-for
+try { for 1, 2 { return $_ } }; say $!.^name;
+=== in-while
+my $i = 0; try { while $i < 3 { $i++; return 5 } }; say $!.^name, " ", $i;
+=== in-loop
+try { loop { return 5 } }; say $!.^name;
+=== in-if
+try { if True { return 5 } }; say $!.^name;
+=== in-given
+try { given 3 { return 5 } }; say $!.^name;
+=== in-when
+try { given 3 { when 3 { return 5 } } }; say $!.^name;
+=== nested-blocks
+try { { { return 5 } } }; say $!.^name;
+=== pointy-called
+my &b = -> { return 5 }; try b(); say $!.^name;
+=== block-called
+my $b = { return 5 }; try $b(); say $!.^name;
+=== block-called-from-sub
+my $b = { return 5 }; sub f { $b(); "no" }; try f(); say $!.^name;
+=== block-passed-to-sub
+sub f(&c) { c(); "no" }; try f({ return 5 }); say $!.^name;
+=== begin
+my $r; BEGIN { try { return 5 }; $r = $!.^name }; say "begin: ", $r;
+=== init
+INIT { try { return 5 }; say "init: ", $!.^name }
+=== end
+END { try { return 5 }; say "end: ", $!.^name }
+=== leave
+{ LEAVE { try { return 5 }; say "leave: ", $!.^name }; say "body" }
+=== enter
+{ ENTER { try { return 5 }; say "enter: ", $!.^name }; say "body" }
+=== loop-first
+for 1 { FIRST { try { return 5 }; say "first: ", $!.^name } }
+=== loop-last-phaser
+for 1, 2 { LAST { try { return 5 }; say "last: ", $!.^name } }
+=== loop-next-phaser
+for 1 { NEXT { try { return 5 }; say "next: ", $!.^name } }
+=== in-eval
+try EVAL 'return 5'; say $!.^name;
+=== start
+my $p = start { return 5 }; try await $p; say $p.status;
+=== resumed-is-not
+{ return 5; CATCH { default { .resume } } }; say "after";
+=== sub-return-ok
+sub f { try { return 5 }; 6 }; say f();
+=== sub-block-return-ok
+sub f { for 1, 2 { return $_ * 10 } }; say f();
+=== method-return-ok
+class C { method m { try { return 5 }; 6 } }; say C.m;
+=== pointy-in-sub-ok
+sub f { my &b = -> { return 7 }; b(); 8 }; say f();
+=== sub-then-mainline
+sub f { return 5 }; say f(); try { return 6 }; say $!.^name;
+=== try-then-continues
+for 1, 2 { try { return $_ }; say "loop ", $_ }; say "done";
+=== exit-code
+{ return 5; CATCH { default { say "caught" } } }; say "next"; exit 3;
+=== check-in-sub
+try EVAL q[sub { CHECK return }]; say $!.^name; say $!.exception.^name;
+=== begin-in-sub
+try EVAL q[sub { BEGIN return }]; say $!.^name;
+=== init-in-sub
+try EVAL q[sub { INIT return }]; say $!.^name;
+=== check-die-in-sub
+try EVAL q[sub { CHECK die "x" }]; say $!.^name; say $!.exception.^name;
+=== begin-die-in-sub
+try EVAL q[sub { BEGIN die "x" }]; say $!.^name; say $!.exception.^name;
+=== init-die-in-sub
+try EVAL q[sub { INIT die "x" }]; say $!.^name;

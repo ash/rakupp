@@ -103,7 +103,6 @@ found-on-the-way/x-rakuast-stash
 found-on-the-way/x-range-div0
 found-on-the-way/x-ro-incr
 found-on-the-way/x-start-next
-found-on-the-way/x-try-return
 handle-reads/s-bom-getc-tell
 handle-reads/s-bom-tell
 handle-reads/s-nl-in-multi
@@ -292,19 +291,10 @@ smartmatch-meta/enc-ws
 smartmatch-meta/grep-zeroarity
 smartmatch-meta/h10
 smartmatch-meta/ra-stash-pragma
-start-return/begin-return
-start-return/catch-return-mainline
-start-return/end-try-return
-start-return/init-return
-start-return/leave-return
 start-return/mainline-last-blockvar
 start-return/mainline-next
 start-return/mainline-proceed
-start-return/ml-bare-block
 start-return/ml-default-attr
-start-return/ml-do
-start-return/ml-end
-start-return/ml-for
 start-return/ml-grep
 start-return/ml-lazy
 start-return/ml-map
@@ -318,8 +308,6 @@ start-return/st-succeed
 start-return/start-last
 start-return/start-next
 start-return/sub-next
-start-return/try-return-mainline
-start-return/try-return-stmt
 subset-imported/anonymous-subset
 subset-imported/my-our-anonymous-subset-declarators
 subset-imported/parametric-names-with-imported-short-name

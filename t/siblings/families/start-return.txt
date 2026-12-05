@@ -128,7 +128,7 @@ END { say "in end"; return 5; say "not reached" }
 === end-try-return
 END { try { return 5 }; say "end: ", $!.^name.subst(/'+{' .* $/, '') }
 === begin-return
-BEGIN { try { return 5 }; say "begin: ", $!.^name.subst(/'+{' .* $/, '') }
+my $r; BEGIN { try { return 5 }; $r = $!.^name.subst(/'+{' .* $/, '') }; say "begin: ", $r;
 === init-return
 INIT { try { return 5 }; say "init: ", $!.^name.subst(/'+{' .* $/, '') }
 === leave-return

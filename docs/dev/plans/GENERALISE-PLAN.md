@@ -31,8 +31,9 @@ a name bound to a value, a store into a shaped array and a multi rule's
 candidates agree or are refused; the gate runs `--jit` and `--cnp` too,
 with their shortcuts asking what the interpreter asks. Phase 5 is done
 (2026-12-05): no probe differs under any tier (1,957 run compiled, 4,720
-under `--jit` and `--cnp`), and every tier's known list is empty. Phase 6
-is started. One decision is open, and one was taken as recommended without
+under `--jit` and `--cnp`), and every tier's known list is empty. Phase 6,
+the backlog, is under way: a `return` outside every routine is an error a
+`try` catches (2026-12-05). One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
 **The number a stranger can re-measure:**
@@ -2697,6 +2698,48 @@ The neighbours of the 34 local fixes and the 45 unrelated divergences. They
 enter `t/siblings/` in phase 0 as baseline entries, so each one is a line that
 can be removed. Phases 1–4 remove many without being aimed at them. What is
 left is ordinary issue work, done under the phase 0 rule.
+
+### Phase 6, a `return` outside every routine is an error a `try` catches — built 2026-12-05
+
+The first part takes the largest family in `known.txt`, `start-return`
+(28 entries), at its biggest class.
+
+- **A `return` with no routine around it.** `return` is lexotic: it
+  returns from the routine it is written in, wherever it is called. One
+  written in the mainline, a phaser or a block made there has none, and
+  Rakudo throws X::ControlFlow::Return ("Attempt to return outside of any
+  Routine") where it runs. The interpreter carried it as an unwind to the
+  top, where nothing could catch it: `try { return 5 }; say $!.^name` died
+  instead of printing the name, a CATCH in the block never ran, and `my $x
+  = try { return 5 }` ended the program. `ReturnStmt` and the `return`
+  operator now throw the error at the site when `lexicalRoutineFrame()`
+  finds no routine, so `try`, CATCH and `$!` see it as any other error;
+  a `return` in a routine, a block called from one or a pointy block made
+  in one is unchanged.
+- **A BEGIN or CHECK in a routine that dies.** Roast's `return.t` found
+  this through the first: `sub { CHECK return }` is X::Comp::BeginTime in
+  Rakudo, and the phaser runner wrapped only the bare unwind. It now wraps
+  every error a BEGIN or CHECK there dies with, so `sub { CHECK die "x" }`
+  is X::Comp::BeginTime too, where it was X::AdHoc. An INIT's error is its
+  own, as in Rakudo.
+
+A new family, `return-outside-routine` (45 probes: `try`, CATCH, every
+statement form and phaser, a block called from a sub, EVAL, `start`, and the
+routine cases that must not change): the parent build differs on 27, this
+one on none, interpreted, compiled and under `--jit`. Twelve entries come
+off `known.txt`: eleven of `start-return` and `found-on-the-way/x-try-return`.
+The `start-return` probe of a BEGIN keeps its answer in a variable, since a
+binary runs BEGIN when it is built (docs/guide/CLI.md).
+
+Cost, instructions retired against the parent: a loop of 800,000 calls
+that return, from the routine and from a `for` in it, even.
+
+Still in `start-return` (17): six are `next`, `last`, `proceed` and
+`succeed` inside a `start` with no loop or `when` around them, which
+Rakudo turns into X::ControlFlow at the thread; four are the same in the
+mainline or a sub, which needs to know whether any loop is running; seven
+are Rakudo's own answers to leave listed (`map`, `grep`, a hyper and a
+race over a `return`, a reduction, an attribute default, a lazy list).
 
 ## What this plan does not do
 

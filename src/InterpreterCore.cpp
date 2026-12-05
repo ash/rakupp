@@ -2187,10 +2187,12 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             checkReturnInDynamicScope(lf);
             if (lf && lf < tctx().curRoutineFrame)
                 throw ReturnEx{v, lf};
-            // …and one written OUTSIDE every routine (a block made at the
-            // mainline) returns from nothing, wherever it is called: `return` is
-            // lexotic, never dynamic
-            if (!lf && tctx().curRoutineFrame != 0)
+            // …and one written OUTSIDE every routine (the mainline, a phaser, a
+            // block made there) returns from nothing, wherever it is called:
+            // `return` is lexotic, never dynamic. The error is thrown HERE, as
+            // in Rakudo, so a `try` or a CATCH around it catches it; as an
+            // unwind it reached the top, where nothing could
+            if (!lf)
                 throwTypedV("X::ControlFlow::Return", {{"out-of-dynamic-scope", Value::boolean(false)}},
                             "Attempt to return outside of any Routine");
             // cooperative return when no callable boundary sits between here and
@@ -24853,7 +24855,7 @@ Value Interpreter::evalUnary(Unary* u) {
         checkReturnInDynamicScope(lf);
         if (lf && lf < tctx().curRoutineFrame)
             throw ReturnEx{v, lf};   // written in an outer routine — see ReturnStmt
-        if (!lf && tctx().curRoutineFrame != 0)   // …or in none at all (lexotic — see ReturnStmt)
+        if (!lf)   // …or in none at all: thrown here, where a `try` sees it (see ReturnStmt)
             throwTypedV("X::ControlFlow::Return", {{"out-of-dynamic-scope", Value::boolean(false)}},
                         "Attempt to return outside of any Routine");
         if (tctx().curRoutineFrame != 0 && tctx().frameTop == tctx().curRoutineFrame && ctlOnStmtPath(tctx(), u)) {
