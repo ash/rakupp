@@ -2692,8 +2692,10 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
                 if (n.size() > 1 && n[0] == '&' && lt != std::string::npos && n.back() == '>') {
                     std::string kind = n.substr(1, lt - 1);
                     std::string opn = n.substr(lt + 2, n.size() - lt - 3);
-                    if (kind == "infix" || kind == "prefix" || kind == "postfix")
+                    if (kind == "infix" || kind == "prefix" || kind == "postfix") {
                         lexer.noteUserOp(opn, false);
+                        if (kind == "postfix") lexer.userPostfixOps_.insert(opn);
+                    }
                     else if ((kind == "circumfix" || kind == "postcircumfix") && opn.find(' ') != std::string::npos) {
                         lexer.noteUserOp(opn.substr(0, opn.find(' ')), false);
                         lexer.noteUserOp(opn.substr(opn.find(' ') + 1), false);
