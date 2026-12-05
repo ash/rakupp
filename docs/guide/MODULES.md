@@ -65,6 +65,9 @@ Nothing is fetched unless you ask for it with `--auto`. What it does:
   a far more widely used module is refused with a "did you mean". If you
   really mean that name, add its `:auth<…>` to the `use`; the message gives
   the exact spelling.
+- **It says what a misspelled name was near.** A `use` of a name in no index
+  fails as it always did, and when a known name is a slip away the error adds
+  "did you mean JSON::Fast?". Nothing is fetched under the guessed name.
 - **It never fetches for `require`.** `try require Foo` is how code asks
   whether an optional module is there, so it gets an honest no. Such modules
   are not in the list of missing ones either.
