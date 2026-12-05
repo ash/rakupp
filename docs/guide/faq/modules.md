@@ -30,6 +30,8 @@ rakupp install Foo:ver<1.2.3>   # a specific version (installs are additive)
 rakupp install --dry-run Foo    # print the plan, write nothing
 rakupp install --list           # what is installed: identity, installer,
                                 # module files, bin wrappers (-q: identities)
+rakupp deps Foo                 # the dependency tree under Foo (--reverse:
+                                # what installed depends on it)
 rakupp uninstall Foo            # remove what THIS installer put there
 ```
 

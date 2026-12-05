@@ -693,7 +693,8 @@ sub candidates(@index, %want) {
 
 # The store as index-shaped entries, so candidates() can be asked "does
 # anything already installed satisfy this?" with the same matcher the index
-# gets. Only the fields that matcher reads — there is no archive behind these.
+# gets. The fields that matcher reads, and the three dependency fields `rakupp
+# deps` walks — there is no archive behind these.
 sub installed-entries(Str $prefix) {
     my @e;
     my $d = $prefix.IO.add('dist');
@@ -701,11 +702,15 @@ sub installed-entries(Str $prefix) {
     for $d.dir.grep(*.f) -> $f {
         my %m = (try json-decode($f.slurp)) // {};   # (a hash store of Nil dies, as on Rakudo)
         next unless %m && %m<name>;
-        @e.push: { name     => %m<name>,
-                   version  => (%m<version> // %m<ver> // ''),
-                   auth     => (%m<auth> // ''),
-                   api      => (%m<api> // ''),
-                   provides => (%m<provides> // {}) };
+        my %e = name     => %m<name>,
+                version  => (%m<version> // %m<ver> // ''),
+                auth     => (%m<auth> // ''),
+                api      => (%m<api> // ''),
+                provides => (%m<provides> // {});
+        for <depends build-depends test-depends> -> $k {
+            %e{$k} = %m{$k} if %m{$k}:exists;
+        }
+        @e.push: %e;
     }
     @e
 }
@@ -729,6 +734,77 @@ sub namespace-hint(@index, Str $name --> Str) {
     ''
 }
 
+# What answers ONE want, in the order install trusts: the zef index, the REA
+# archive, the store, and only then a loosened pin. The answer is a hash with
+# one key: `entry`, the release to fetch; `installed`, the store's entry when
+# only the store has it; `engine`, for a module the engine answers itself; or
+# `miss`, with why nothing does. resolve() plans with it and `rakupp deps`
+# draws with it, so the tree names the releases a plan would.
+sub resolve-one(@index, %want, @installed --> Hash) {
+    my @c = candidates(@index, %want);
+    # The archive keeps EXACT identities the live index has dropped —
+    # consult it before loosening any pin (the zef-then-REA order zef
+    # itself uses). Real case: JSON::Fast:ver<0.19>:auth<cpan:TIMOTIMO>
+    # predates the author's cpan→zef migration and exists only in REA.
+    if !@c {
+        @c = candidates(rea-index(), %want);
+        progress("note: {%want<name>} — not in the zef index, resolved from the REA archive")
+            if @c;
+    }
+    my $pin = %want<name>
+        ~ (%want<ver>  ne '' ?? ":ver<{%want<ver>}>"   !! '')
+        ~ (%want<auth> ne '' ?? ":auth<{%want<auth>}>" !! '');
+    # Neither index has it — but the STORE might, and a dist installed
+    # from a checkout (`rakupp install .`) is in no index at all. That is
+    # exactly what a `ver<X+>` floor on an unreleased version describes.
+    # Satisfied is satisfied: nothing to fetch, and nothing below runs —
+    # the loosening under it would answer "at least X" with an older
+    # release and downgrade the dependency out from under whoever asked.
+    if !@c && @installed {
+        my @have = candidates(@installed, %want);
+        if @have {
+            my %h = @have[0];
+            progress("note: $pin — not in the index; the installed "
+                   ~ "{%h<name>}:ver<{%h<version>}>:auth<{%h<auth>}> satisfies it");
+            return %(installed => %h);
+        }
+    }
+    # A pin that matches nothing ANYWHERE loosens, loudly. :auth goes
+    # first — the cpan→zef migrations are why this exists — and the
+    # VERSION only when the pin is not a floor: `X+` is a requirement,
+    # and the one answer it cannot take is a release older than X.
+    my $floor = %want<ver>.ends-with('+');
+    if !@c && %want<auth> ne '' {
+        my %no-auth = name => %want<name>, ver => %want<ver>, auth => '', from => %want<from>;
+        @c = candidates(@index, %no-auth);
+        @c = candidates(rea-index(), %no-auth) unless @c;
+        progress("note: $pin is not in the index — using {@c[0]<dist> // @c[0]<name>} (the pin may predate an ecosystem migration)")
+            if @c;
+    }
+    if !@c && %want<ver> ne '' && !$floor {
+        my %bare = name => %want<name>, ver => '', auth => '', from => %want<from>;
+        @c = candidates(@index, %bare);
+        if @c {
+            progress("note: $pin is not in the index — using {@c[0]<dist> // @c[0]<name>} (the pin may predate an ecosystem migration)");
+        }
+        else {
+            @c = candidates(rea-index(), %bare);
+            progress("note: $pin matches nothing — using {@c[0]<dist> // @c[0]<name>} from the REA archive")
+                if @c;
+        }
+    }
+    if !@c {
+        # A module the engine answers itself — Data::Native and its kin —
+        # is satisfied when no dist is published under its name (issue
+        # #272). Declaring it is honest: zef on Rakudo stops early on it.
+        return %(engine => True) if engine-answers(%want<name>, %want<ver>);
+        return %(miss => $floor
+            ?? "nothing at {%want<ver>} in the index, the archive or the store"
+            !! 'not in the ecosystem index' ~ namespace-hint(@index, %want<name>));
+    }
+    %(entry => @c[0])
+}
+
 # The dependency-first install plan for the requested identities. Each plan
 # entry is the index entry hash; %notes collects what was skipped and why.
 sub resolve(@index, @wants, %notes, Str :$prefix = '') {
@@ -740,73 +816,20 @@ sub resolve(@index, @wants, %notes, Str :$prefix = '') {
         my %want = @work.shift;
         next if %want<from> eq 'native' | 'bin';
         next if %want<name> eq any(@CORE-NAMES);   # the engine ships these
-        my @c = candidates(@index, %want);
-        # The archive keeps EXACT identities the live index has dropped —
-        # consult it before loosening any pin (the zef-then-REA order zef
-        # itself uses). Real case: JSON::Fast:ver<0.19>:auth<cpan:TIMOTIMO>
-        # predates the author's cpan→zef migration and exists only in REA.
-        if !@c {
-            @c = candidates(rea-index(), %want);
-            progress("note: {%want<name>} — not in the zef index, resolved from the REA archive")
-                if @c;
-        }
-        my $pin = %want<name>
-            ~ (%want<ver>  ne '' ?? ":ver<{%want<ver>}>"   !! '')
-            ~ (%want<auth> ne '' ?? ":auth<{%want<auth>}>" !! '');
-        # Neither index has it — but the STORE might, and a dist installed
-        # from a checkout (`rakupp install .`) is in no index at all. That is
-        # exactly what a `ver<X+>` floor on an unreleased version describes.
-        # Satisfied is satisfied: nothing to plan, and nothing below runs —
-        # the loosening under it would answer "at least X" with an older
-        # release and downgrade the dependency out from under whoever asked.
-        if !@c && @installed {
-            my @have = candidates(@installed, %want);
-            if @have {
-                my %h = @have[0];
-                progress("note: $pin — not in the index; the installed "
-                       ~ "{%h<name>}:ver<{%h<version>}>:auth<{%h<auth>}> satisfies it");
-                %planned{%h<name>} = True;
-                %planned{$_} = True for (%h<provides> // {}).keys;
-                next;
-            }
-        }
-        # A pin that matches nothing ANYWHERE loosens, loudly. :auth goes
-        # first — the cpan→zef migrations are why this exists — and the
-        # VERSION only when the pin is not a floor: `X+` is a requirement,
-        # and the one answer it cannot take is a release older than X.
-        my $floor = %want<ver>.ends-with('+');
-        if !@c && %want<auth> ne '' {
-            my %no-auth = name => %want<name>, ver => %want<ver>, auth => '', from => %want<from>;
-            @c = candidates(@index, %no-auth);
-            @c = candidates(rea-index(), %no-auth) unless @c;
-            progress("note: $pin is not in the index — using {@c[0]<dist> // @c[0]<name>} (the pin may predate an ecosystem migration)")
-                if @c;
-        }
-        if !@c && %want<ver> ne '' && !$floor {
-            my %bare = name => %want<name>, ver => '', auth => '', from => %want<from>;
-            @c = candidates(@index, %bare);
-            if @c {
-                progress("note: $pin is not in the index — using {@c[0]<dist> // @c[0]<name>} (the pin may predate an ecosystem migration)");
-            }
-            else {
-                @c = candidates(rea-index(), %bare);
-                progress("note: $pin matches nothing — using {@c[0]<dist> // @c[0]<name>} from the REA archive")
-                    if @c;
-            }
-        }
-        if !@c {
-            # A module the engine answers itself — Data::Native and its kin —
-            # is satisfied when no dist is published under its name (issue
-            # #272). Declaring it is honest: zef on Rakudo stops early on it.
-            next if engine-answers(%want<name>, %want<ver>);
-            unless %planned{%want<name>} {   # a planned dist also PROVIDES names
-                %notes{%want<name>} = $floor
-                    ?? "nothing at {%want<ver>} in the index, the archive or the store"
-                    !! 'not in the ecosystem index' ~ namespace-hint(@index, %want<name>);
-            }
+        my %got = resolve-one(@index, %want, @installed);
+        if %got<installed> {
+            my %h = %got<installed>;
+            %planned{%h<name>} = True;
+            %planned{$_} = True for (%h<provides> // {}).keys;
             next;
         }
-        my %e = @c[0];
+        next if %got<engine>;
+        if %got<miss> {
+            # a planned dist also PROVIDES names
+            %notes{%want<name>} = %got<miss> unless %planned{%want<name>};
+            next;
+        }
+        my %e = %got<entry>;
         my $identity = %e<dist> // "%e<name>:ver<{%e<version> // ''}>";
         next if %planned{$identity};
         %planned{$identity} = True;
@@ -2477,12 +2500,37 @@ sub info-from-index(Str $want-str, %want, Bool $first --> Bool) {
     True
 }
 
+# A distribution's identity as every report here spells it: name, version,
+# auth, and the api when it is not the default.
+sub dist-identity(%m --> Str) {
+    "{%m<name>}:ver<{%m<version> || '?'}>:auth<{%m<auth> // ''}>"
+        ~ ((%m<api> // '0') ne '0' && (%m<api> // '') ne '' ?? ":api<{%m<api>}>" !! '')
+}
+
+# A dist's dependencies by phase. `depends` may be a list (runtime) or a hash
+# of phases; build-depends and test-depends are the older top-level spellings
+# of two of those phases. An alternation nothing here chooses between comes
+# back as the `any(…)` text dep-unresolved() gives it.
+sub dep-phases(%m --> Hash) {
+    my %phase = runtime => [], build => [], test => [];
+    my $d = %m<depends>;
+    if $d ~~ Associative && !($d<name>:exists) && !($d<any>:exists) {
+        for <runtime build test> -> $ph {
+            %phase{$ph}.append: |dep-identities($d{$ph}), |dep-unresolved($d{$ph});
+        }
+    }
+    else {
+        %phase<runtime>.append: |dep-identities($d), |dep-unresolved($d);
+    }
+    %phase<build>.append: |dep-identities(%m<build-depends>);
+    %phase<test>.append:  |dep-identities(%m<test-depends>);
+    %phase
+}
+
 # One dist record (or, with no $p, one index entry) in `info`'s layout.
 sub show-dist-info(Str $id, %m, %dists, Bool $ours, IO::Path $p, Str :$want-str, Int :$releases) {
     my $indexed = !$p.defined;
-    say "{%m<name>}:ver<{%m<version> // '?'}>:auth<{%m<auth> // ''}>"
-        ~ ((%m<api> // '0') ne '0' && (%m<api> // '') ne '' ?? ":api<{%m<api>}>" !! '')
-        ~ ($indexed ?? '  (not installed)' !! '');
+    say dist-identity(%m) ~ ($indexed ?? '  (not installed)' !! '');
     return if $QUIET;
     my @authors = (%m<authors> // %m<author> // ()).list.map(~*);
     my $source  = %m<source-url> // ((%m<support> // {}) ~~ Associative ?? %m<support><source> !! Nil);
@@ -2500,20 +2548,7 @@ sub show-dist-info(Str $id, %m, %dists, Bool $ours, IO::Path $p, Str :$want-str,
               record         => $p.add('dist').add($id).absolute)),
     ).grep({ .value.defined && ~.value ne '' });
 
-    # depends may be a list (runtime) or a hash of phases; build-depends and
-    # test-depends are the older top-level spellings of two of those phases
-    my %phase = runtime => [], build => [], test => [];
-    my $d = %m<depends>;
-    if $d ~~ Associative && !($d<name>:exists) && !($d<any>:exists) {
-        for <runtime build test> -> $ph {
-            %phase{$ph}.append: |dep-identities($d{$ph}), |dep-unresolved($d{$ph});
-        }
-    }
-    else {
-        %phase<runtime>.append: |dep-identities($d), |dep-unresolved($d);
-    }
-    %phase<build>.append: |dep-identities(%m<build-depends>);
-    %phase<test>.append:  |dep-identities(%m<test-depends>);
+    my %phase = dep-phases(%m);
 
     my @needed-by = %dists.grep({ .key ne $id }).grep(-> $kv {
         my %o = $kv.value;
@@ -2553,6 +2588,240 @@ sub show-dist-info(Str $id, %m, %dists, Bool $ours, IO::Path $p, Str :$want-str,
         say "        {.key}{' ' x ($w - .key.chars + 2)}{.value}" for $sec.value.list;
     }
     items('required by', @needed-by, '(nothing installed)') unless $indexed;
+}
+
+# `rakupp deps Foo` — the dependency graph `info` shows one level of, drawn
+# as a tree. Each line is the distribution that ANSWERS a dependency: the
+# installed one when the store has one that satisfies it, and otherwise the
+# release `install` would fetch, marked `(not installed)` — resolve-one()
+# picks it, so the tree and a plan name the same releases. A fully installed
+# module is therefore drawn from the store alone, and the index is read (the
+# 24h cache `install` and `info` use) only for the first name the store lacks.
+#
+#   Top:ver<0.2.0>:auth<zef:me>
+#   ├── Middle:ver<1.1>:auth<zef:me>
+#   │   └── Base:ver<0.1.0>:auth<zef:me>
+#   ├── Base:ver<0.1.0>:auth<zef:me>
+#   ├── ssl:from<native>  (a system library)
+#   └── Checker:ver<3>:auth<zef:me>  (test; not installed)
+#
+# Every phase `install` fetches is drawn — a build or test dependency says so
+# on its line — and --runtime keeps `depends` alone, which is what a program
+# needs to LOAD the module. A distribution drawn once is not expanded again:
+# `(*)` marks the repeat, as `cargo tree` does, and is also where a cycle
+# stops. What the engine ships (Test, NativeCall) is not drawn at all.
+#
+# A path is the distribution in that directory, with the dependencies its own
+# META6.json declares; a program is the modules it uses.
+#
+# --reverse turns the question round — which INSTALLED distributions need this
+# one, and what needs those — and reads the store only. --dot prints either
+# graph for Graphviz instead of drawing it.
+sub do-deps(@args, Str $prefix, Bool :$runtime, Bool :$reverse, Bool :$dot --> Int) {
+    my @store = installed-entries($prefix);
+    my $index;                  # loaded for the first name the store lacks
+    my $index-failed = False;
+    my sub the-index() {
+        $index //= do {
+            my $i = try load-index(False);
+            unless $i.defined {
+                note "rakupp deps: the ecosystem index could not be read: {$!.Str.lines[0] // 'unknown error'}";
+                trace("deps: index unreadable: {$! // ''}");
+                $index-failed = True;
+            }
+            ($i // []).list
+        };
+        $index
+    }
+
+    # key -> { label, mark, kind, entry, kids }. A kid is [key, phase]; only a
+    # node with an entry (a distribution, a directory, a program) has any.
+    my %node;
+    my sub add-node(Str $key, Str $label, Str $mark, Str $kind, $entry --> Str) {
+        %node{$key} //= %(:$label, :$mark, :$kind, :$entry, kids => [], done => False);
+        $key
+    }
+    my sub leaf(Str $label, Str $mark, Str $kind = 'other' --> Str) {
+        add-node("leaf\0$label", $label, $mark, $kind, Nil)
+    }
+    my sub dist-node(%e, Bool $installed --> Str) {
+        my $shadow = shadowed-by-rakulib(%e);
+        add-node(identity-key(%e<name>, %e<version>, %e<auth>, %e<api>), dist-identity(%e),
+                 $shadow ?? 'provided by rakupp' !! $installed ?? '' !! 'not installed',
+                 $installed ?? 'installed' !! $shadow ?? 'shadow' !! 'absent', %e)
+    }
+
+    # One dependency, or one name on the command line, to the node that
+    # answers it. Asked once per spelling, so a note is printed once too.
+    my %answer;
+    my sub answer(Str $id --> Str) {
+        my %w = parse-identity($id);
+        return leaf($id, 'alternatives; install chooses none') if $id.starts-with('any(');
+        return leaf($id, 'a system library')                   if %w<from> eq 'native';
+        return leaf($id, 'a system command')                   if %w<from> eq 'bin';
+        return leaf($id, 'part of rakupp', 'core')             if %w<name> eq any(@CORE-NAMES);
+        my @have = candidates(@store, %w);
+        return dist-node(@have[0], True)                       if @have;
+        return leaf($id, 'not installed', 'miss')              if $reverse;   # the store is all it reads
+        my $idx = the-index();
+        return leaf($id, 'not installed; the ecosystem index could not be read', 'miss') if $index-failed;
+        my $got = try resolve-one($idx, %w, ());
+        return leaf($id, 'not installed; the archive index could not be read', 'miss') without $got;
+        return dist-node($got<entry>, False)                   if $got<entry>;
+        return leaf(%w<name>, 'provided by rakupp')            if $got<engine>;
+        leaf($id, $got<miss>, 'miss')
+    }
+    my sub want-node(Str $id --> Str) {
+        %answer{$id} //= answer($id)
+    }
+
+    # A node's dependencies, once. One that the node itself provides is not a
+    # dependency, and a dist asked for in two phases is drawn under the first.
+    my sub expand(Str $key) {
+        return if %node{$key}<done>;
+        %node{$key}<done> = True;
+        my %e = %node{$key}<entry>;
+        my %phase = dep-phases(%e);
+        for <runtime build test> -> $phase {
+            next if $runtime && $phase ne 'runtime';
+            for %phase{$phase}.list -> $id {
+                my $name = parse-identity(~$id)<name>;
+                next if $name eq (%e<name> // '') || ((%e<provides> // {}){$name}:exists);
+                my $kid = want-node(~$id);
+                next if $kid eq $key || %node{$kid}<kind> eq 'core';
+                next if $reverse && %node{$kid}<kind> eq 'miss';
+                next if %node{$key}<kids>.first({ .[0] eq $kid });
+                %node{$key}<kids>.push: [$kid, $phase];
+                expand($kid) if %node{$kid}<entry>.defined;
+            }
+        }
+    }
+
+    my @roots;
+    my $rc = 0;
+    if $reverse {
+        # the whole store's graph, then every edge turned round
+        expand(dist-node($_, True)) for @store;
+        my %needed-by;
+        for %node.keys -> $k {
+            %needed-by{.[0]}.push: [$k, .[1]] for %node{$k}<kids>.list;
+        }
+        for %node.keys -> $k {
+            %node{$k}<kids> = (%needed-by{$k} // []).sort({ %node{.[0]}<label> }).Array;
+        }
+        for @args -> $a {
+            my $name = $a;
+            if is-path-arg($a) {
+                my $e = try local-dist-entry($a);
+                without $e { note $!.Str.lines[0] // "$a: cannot be read"; $rc = 1; next }
+                $name = $e<name>;
+            }
+            my $key = want-node($name);
+            if %node{$key}<kind> ne 'installed' {
+                note %node{$key}<kind> eq 'core'
+                    ?? "$name is part of rakupp: no installed distribution has to declare it"
+                    !! "not installed, so nothing installed depends on it: $name";
+                $rc = 1;
+                next;
+            }
+            @roots.push: $key;
+        }
+    }
+    else {
+        for @args -> $a {
+            if is-path-arg($a) && program-arg($a) {
+                my $uses = try program-wants($a);
+                without $uses { note $!.Str.lines[0] // "$a: cannot be read"; $rc = 1; next }
+                @roots.push: add-node("program\0$a", $a, 'a program', 'program', %(depends => $uses.List));
+            }
+            elsif is-path-arg($a) {
+                my $e = try local-dist-entry($a);
+                without $e { note $!.Str.lines[0] // "$a: cannot be read"; $rc = 1; next }
+                for @($e<scan-notes> // []) -> $n {
+                    $n.starts-with('warning:') ?? note($n) !! progress($n);
+                }
+                @roots.push: add-node("path\0{$e<local-root>}", dist-identity($e), "in $a", 'path', $e);
+            }
+            else {
+                my $key = want-node($a);
+                if %node{$key}<kind> eq 'miss' {
+                    note "$a: {%node{$key}<mark>.starts-with('not installed') ?? '' !! 'not installed, and '}{%node{$key}<mark>}";
+                    if !$index-failed && $index && (my $near = typo-neighbour($index.list, parse-identity($a))) {
+                        note "  (did you mean $near?)";
+                    }
+                    $rc = 1;
+                    next;
+                }
+                @roots.push: $key;
+            }
+            expand(@roots.tail) if %node{@roots.tail}<entry>.defined;
+        }
+    }
+    trace("deps: {@args.join(' ')} — {%node.elems} nodes"
+        ~ ($reverse ?? ', reversed' !! '') ~ ($runtime ?? ', runtime only' !! ''));
+
+    if $dot {
+        # one graph for every name asked about; an arrow always points at the
+        # dependency, whichever way the graph was walked
+        my sub esc(Str $t) { $t.subst('\\', '\\\\', :g).subst('"', '\\"', :g) }
+        my sub name(Str $key) { '"' ~ esc(%node{$key}<label>) ~ '"' }
+        my (@lines, %drawn);
+        my sub emit(Str $key) {
+            return if %drawn{$key}++;
+            my %n = %node{$key};
+            my @attr;
+            # (\n is Graphviz's own line break, so it goes out as two characters)
+            @attr.push: 'label="' ~ esc(%n<label>) ~ '\n(' ~ esc(%n<mark>) ~ ')"' if %n<mark> ne '';
+            @attr.push: 'style=dashed' unless %n<kind> eq 'installed' | 'path' | 'program';
+            @attr.push: 'shape=ellipse' unless %n<entry>.defined;
+            @lines.push: "    {name($key)}" ~ (@attr ?? " [{@attr.join(', ')}]" !! '') ~ ';';
+            for %n<kids>.list -> $kid {
+                emit($kid[0]);
+                my ($from, $to) = $reverse ?? ($kid[0], $key) !! ($key, $kid[0]);
+                @lines.push: "    {name($from)} -> {name($to)}"
+                           ~ ($kid[1] eq 'runtime' ?? '' !! " [style=dashed, label=\"{$kid[1]}\"]") ~ ';';
+            }
+        }
+        emit($_) for @roots;
+        say 'digraph deps {';
+        say '    rankdir=LR;';
+        say '    node [shape=box];';
+        .say for @lines;
+        say '}';
+        return $rc;
+    }
+
+    my $first = True;
+    for @roots -> $root {
+        say '' unless $first;
+        $first = False;
+        my %shown;
+        my sub draw(Str $key, Str $phase, Str $lead, Str $branch) {
+            my %n = %node{$key};
+            my @kids = %n<kids>.list;
+            my $again = ?(%shown{$key} && @kids);
+            my @tags;
+            @tags.push: $phase   if $phase ne 'runtime';
+            @tags.push: %n<mark> if %n<mark> ne '';
+            say $lead ~ $branch ~ %n<label> ~ (@tags ?? "  ({@tags.join('; ')})" !! '') ~ ($again ?? '  (*)' !! '');
+            return if $again;
+            %shown{$key} = True;
+            my $below = $lead ~ ($branch eq '' ?? '' !! $branch.starts-with('└') ?? '    ' !! '│   ');
+            for @kids.kv -> $i, $kid {
+                draw($kid[0], $kid[1], $below, $i == @kids.end ?? '└── ' !! '├── ');
+            }
+        }
+        draw($root, 'runtime', '', '');
+        # the count under the tree is narration; the tree is the product
+        my @below = %shown.keys.grep({ $_ ne $root && %node{$_}<entry>.defined });
+        my $absent = +@below.grep({ %node{$_}<kind> eq 'absent' });
+        my $n = +@below;
+        inform($reverse
+            ?? ($n ?? "needed by $n installed distribution{$n == 1 ?? '' !! 's'}" !! 'nothing installed depends on it')
+            !! !$n ?? 'no dependencies'
+            !! "$n distribution{$n == 1 ?? '' !! 's'}" ~ ($absent ?? ", $absent not installed" !! ', all installed'));
+    }
+    $rc
 }
 
 # The identity key the store and the index agree on: name, version, auth,
@@ -2898,6 +3167,10 @@ sub MAIN(
     Bool :$uninstall,          #= remove distributions (rakupp uninstall Foo)
     Bool :$reinstall,          #= uninstall then install fresh (rakupp reinstall Foo)
     Bool :$info,               #= describe distributions (rakupp info Foo): the store's, else the index's
+    Bool :$deps,               #= draw the dependency tree (rakupp deps Foo)
+    Bool :$runtime,            #= (with deps) only what loading the module needs: no build or test dependencies
+    Bool :$reverse,            #= (with deps) the installed distributions that depend on it
+    Bool :$dot,                #= (with deps) print the graph for Graphviz
     Bool :$no-test,            #= skip the per-distribution test suites
     Bool :$test-only,          #= build + run the named dists' suites; install only their deps (rakupp test)
     Bool :$force,              #= reinstall / uninstall despite refusals
@@ -2937,6 +3210,15 @@ sub MAIN(
            ~ "and no uninstall/reinstall/test";
         exit 2;
     }
+    if $deps && ($uninstall || $reinstall || $test-only || $list || $check || $gc || $info) {
+        note "rakupp deps only reads — it takes no --list/--check/--gc "
+           ~ "and no uninstall/reinstall/test/info";
+        exit 2;
+    }
+    if !$deps && ($runtime || $reverse || $dot) {
+        note "--{$runtime ?? 'runtime' !! $reverse ?? 'reverse' !! 'dot'} belongs to `rakupp deps`";
+        exit 2;
+    }
     if 1 < ($list, $check, $gc).grep(?*).elems {
         note "rakupp install: --list, --check and --gc each answer on their own — pick one";
         exit 2;
@@ -2972,6 +3254,23 @@ sub MAIN(
         exit info-installed(@modules.map(-> $a {
             is-path-arg($a) && !program-arg($a) ?? ((try local-dist-entry($a))<name> // $a) !! $a
         }).List, $to);
+    }
+    if $deps {
+        unless @modules {
+            note "usage: rakupp deps [--runtime] [--reverse] [--dot] Module|Path ...";
+            exit 2;
+        }
+        with @modules.first({ url-arg($_) }) -> $u {
+            note "rakupp deps: $u";
+            note "  a URL would have to be downloaded to be read. Give a name or a path:";
+            note "  rakupp deps Foo::Bar";
+            exit 2;
+        }
+        with ($reverse ?? @modules.first({ is-path-arg($_) && program-arg($_) }) !! Nil) -> $p {
+            note "rakupp deps --reverse: $p is a program, and nothing depends on a program";
+            exit 2;
+        }
+        exit do-deps(@modules, $to, :runtime(?$runtime), :reverse(?$reverse), :dot(?$dot));
     }
     if $check {
         exit store-check($to);
@@ -3048,6 +3347,9 @@ sub MAIN(
                    rakupp install https://github.com/OWNER/REPO[/tree/REF[/SUBDIR]]
                    rakupp install https://host/Foo-1.0.tar.gz
                    rakupp install --list | --check | --gc | --refresh
+                   rakupp info Module|Path ... one dist: META6 fields, dependencies, files
+                   rakupp deps [--runtime] [--reverse] [--dot] Module|Path ...
+                                               the dependency tree, or what depends on it
                    rakupp test Module|Path ... run the dists' own suites; installs only their deps
                    rakupp uninstall [--dry-run] [--force] Module|Path ...
                    rakupp reinstall [--dry-run] [--no-test] [--force] Module|Path ...

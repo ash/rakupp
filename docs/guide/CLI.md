@@ -187,6 +187,7 @@ always did.
 | Mode | What `-q` drops |
 |---|---|
 | `install`, `reinstall`, `uninstall`, `test` | the plan, progress, `already installed:`, `provided by rakupp:`, `done:`, and the per-dist detail under `--list`'s identity lines — not warnings, refusals, failures, the identity lines themselves, or the `--check` and `--dry-run` reports |
+| `deps` | the count under the tree, and the notes about where a name was resolved — not the tree |
 | `-c` | `Syntax OK` (the exit code is the verdict) |
 | `--lint` | the summary line; findings stay |
 | `--exe`, `--aot`, `--bundle` | `Compiled …`, the embedded-module list and `--exe`'s count of natively compiled module routines; a module that could *not* be embedded is still reported |
@@ -1547,6 +1548,9 @@ rakupp reinstall Foo             # uninstall + install fresh, one command
 rakupp info Foo                  # what the store holds for Foo: META6 fields,
                                  # deps, files, bin, what depends on it; or,
                                  # not installed, the index's newest release
+rakupp deps Foo                  # the dependency tree under Foo: what answers
+                                 # each dependency, installed or not
+                                 # (--runtime, --reverse, --dot)
 rakupp install --list            # what is installed: identity, installer,
                                  # module files, bin wrappers (-q: identities)
 rakupp install --check           # store integrity report; fixes nothing
@@ -1622,6 +1626,62 @@ Cro::TLS:ver<0.8.10>:auth<zef:cro>
     required by:   Cro::HTTP:ver<0.8.13>
 ```
 
+`rakupp deps Foo` draws what `info` shows one level of: the whole dependency
+graph under a module, as a tree. Each line is the distribution that answers a
+dependency — the installed one when the store has one that satisfies it,
+otherwise the release `install` would fetch, marked `(not installed)`. So a
+fully installed module is drawn from the store alone, and the index (the same
+24-hour cache) is read only when the store lacks a name:
+
+```console
+$ rakupp deps Cro::TLS
+Cro::TLS:ver<0.8.10>:auth<zef:cro>
+├── Cro::Core:ver<0.8.10>:auth<zef:cro>
+└── IO::Socket::Async::SSL:ver<0.8.2>:auth<zef:raku-community-modules>
+    └── OpenSSL:ver<0.2.10>:auth<zef:raku-community-modules>
+        ├── File::Directory::Tree:ver<0.2>:auth<zef:raku-community-modules>  (build)
+        └── JSON::Fast:ver<0.21.0>:auth<zef:timo>  (build)
+5 distributions, all installed
+```
+
+Every phase `install` fetches is in the tree, and a build or test dependency
+says so on its line; `--runtime` keeps `depends` alone, which is what a
+program needs to load the module. A distribution already drawn is not expanded
+a second time: `(*)` marks the repeat, and is also where a cycle stops. A
+system library or command (`ssl:from<native>`) is named and marked, an
+alternation is shown as written because `install` chooses none of them, and
+what the engine ships (`Test`, `NativeCall`) is left out. Under the tree is a
+count, which `-q` drops.
+
+The argument is whatever `install` takes except a URL: `rakupp deps .` is the
+distribution in this directory, with the dependencies its own `META6.json`
+declares, and `rakupp deps app.raku` is the modules a program uses. A name
+with several installed versions draws the newest; `:ver<…>` picks another.
+
+`--reverse` asks the opposite question — which installed distributions need
+this one, and what needs those — and reads the store only:
+
+```console
+$ rakupp deps --reverse Cro::TLS
+Cro::TLS:ver<0.8.10>:auth<zef:cro>
+└── Cro::HTTP:ver<0.8.13>:auth<zef:cro>
+    ├── Cro::HTTP::Test:ver<0.8.1>:auth<>
+    │   └── Cro::RPC::JSON:ver<0.1.6>:auth<zef:vrurg>:api<2>  (test)
+    ├── Cro::RPC::JSON:ver<0.1.6>:auth<zef:vrurg>:api<2>
+    └── Cro::WebSocket:ver<0.8.10>:auth<zef:cro>
+        ├── Cro::RPC::JSON:ver<0.1.6>:auth<zef:vrurg>:api<2>
+        └── cro:ver<0.8.10>:auth<zef:cro>
+needed by 5 installed distributions
+```
+
+`--dot` prints either graph for Graphviz instead of drawing it — one `digraph`
+for every name given, an arrow from each distribution to what it depends on,
+build and test edges dashed and labelled, anything not installed dashed:
+
+```console
+$ rakupp deps --dot Cro::HTTP | dot -Tsvg > cro-http.svg
+```
+
 `--check` reports a blob that is present but no longer holds what it should,
 too. The store is content-addressed — a blob's file name is the SHA-1 of its
 content — so a truncated or overwritten copy is provable, and it is the damage
@@ -1655,7 +1715,9 @@ how a collector would eat an installation.
 `--list`, `--check` and `--gc` each answer on their own: a run that asks for
 two is refused rather than silently answering as one of them, and all three
 belong to `rakupp install` — asking `uninstall`, `reinstall` or `test` for one
-is refused the same way, naming where it belongs. `rakupp info` takes none of them either.
+is refused the same way, naming where it belongs. `rakupp info` and `rakupp
+deps` take none of them either, and `--runtime`, `--reverse` and `--dot` belong
+to `deps` alone.
 
 A distribution that ships commands in `bin/` gets a named, executable
 wrapper per script — `~/.raku/bin/s6` for Sparrow6's `s6` — the same
