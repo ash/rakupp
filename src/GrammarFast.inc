@@ -1,0 +1,1084 @@
+// GrammarFast.inc — the compiled grammar matcher (RAKUPP_GRAMMAR_FAST).
+// Included at the end of Regex.cpp: it calls that file's static helpers.
+//
+// A second matcher for the grammars that need no interpreter while they match:
+// tokens and rules made of literals, classes, quantifiers, alternations, named
+// captures, lookaheads and calls to other such rules. Each rule body is lowered
+// once per parse to a small tree (FNode) and matched in DIRECT style: a node
+// that can answer only one way returns where it ended, and a continuation is
+// threaded only through the nodes that can answer more than once (an
+// alternation with something after it, `%%`, a quantifier that gives back).
+//
+// The contract is "the same answer as GrammarMatcher::parse, or none":
+//   - the ParseNode tree it fills is the one parse() would have filled, node
+//     for node, so the interpreter's Match building is untouched;
+//   - action firings are LOGGED in completion order instead of run, and the
+//     caller replays the log through hooks.onRule once the match is in — the
+//     grammars taken here run no code while matching, so nothing can tell
+//     "during" from "right after";
+//   - anything outside the subset throws FastDecline, at lowering time or in
+//     the middle of a match. Nothing has run by then, so the caller simply
+//     starts over with parse(). A match that FAILS declines too: parse() then
+//     fires what a failed parse fires and notes the highwater.
+//
+// Semantics are taken from matchNode/matchSubMeta, not from Raku: where the
+// two differ (an alternation inside a token is re-entered when what follows it
+// fails) this matcher does what matchNode does. RAKUPP_GRAMMAR_FAST=check runs
+// both and compares the trees and the firing logs.
+
+namespace rakupp {
+
+int grammarFastMode() {
+    static const int mode = [] {
+        const char* e = std::getenv("RAKUPP_GRAMMAR_FAST");
+        if (!e || !*e) return 0;
+        std::string v(e);
+        if (v == "check") return 2;
+        return v == "0" ? 0 : 1;
+    }();
+    return mode;
+}
+
+namespace {
+struct FastDecline { const char* why; };
+[[noreturn]] void fastDecline(const char* why) { throw FastDecline{why}; }
+}
+
+struct GrammarFast {
+    using Node = Regex::Node;
+    using K = Regex::K;
+    using NameMeta = GrammarRuleMeta;
+
+    enum class FK : uint8_t { Lit, Class, Any, Leaf, Seq, Alt, Rep, Group, NGroup, Sub, Look };
+    struct FRule;
+    // The ASCII bytes a node's match can START with, and whether it can match
+    // nothing. Always a superset: it is only ever used to rule a branch OUT.
+    struct First {
+        uint64_t b[2] = {0, 0};
+        bool nullable = false;
+        void all() { b[0] = b[1] = ~(uint64_t)0; }
+        void add(const First& o) { b[0] |= o.b[0]; b[1] |= o.b[1]; }
+        bool has(unsigned char c) const { return (b[c >> 6] >> (c & 63)) & 1; }
+    };
+    // by[c]: the one branch that can start with the byte c, NONE, or MANY.
+    // usable = no branch can match nothing, so a byte really does decide.
+    struct Dispatch {
+        enum : uint8_t { NONE = 0xFE, MANY = 0xFF };
+        bool usable = false;
+        uint8_t by[128];
+    };
+    struct FNode {
+        FK k = FK::Leaf;
+        bool det = true;            // answers one way only: first() is the whole story
+        bool fastClass = false;     // Class: `tbl` decides a one-byte character
+        bool possessive = false;    // Rep: grab and never give back
+        bool hasSep = false;        // Rep: kids[1] is the separator
+        bool bracketAlias = false;  // NGroup: `$<x>=[ … ]` — always a plain span
+        bool alsoBare = false;      // Sub: `<a=rule>` records under `rule` too
+        const Node* n = nullptr;
+        std::vector<FNode> kids;
+        uint64_t tbl[2] = {0, 0};
+        std::string capKey;         // Sub: where the call records ("" = `<.name>`)
+        mutable const NameMeta* meta = nullptr;   // Sub: resolved on first call
+        mutable FRule* target = nullptr;          // …and the rule's lowered body
+        mutable std::unique_ptr<Dispatch> disp;   // Alt: which branch a first byte allows (null = not worked out)
+    };
+    struct FRule {
+        const Regex* re = nullptr;
+        std::string name;
+        const NameMeta* meta = nullptr;
+        FNode root;
+        std::string sym;      // `name:sym<…>`: what `<sym>` matches in the body
+        bool hasSym = false;
+        bool fire = false;    // the actions class acts on it
+        int firstState = 0;   // 0 not worked out, 1 being worked out, 2 in `firstSet`
+        First firstSet;
+    };
+    struct Ent { const std::string* key; ParseNode pn; };
+    struct Fire { ParseNode fp; uint64_t key; long end; bool memoable; bool memoised; };
+    struct Mark { size_t stk, fire; };
+
+    GrammarMatcher& gm;
+    const std::string& s;
+    const long len;
+    const GrammarHooks* hooks;
+    const bool canFire;
+    std::vector<Ent> stk;            // captures of the frames being matched, in order
+    size_t frameBase = 0;            // where the current rule's own captures start
+    const std::string* curSym = nullptr;
+    const Regex* curRe = nullptr;    // the regex whose nodes are being matched
+    std::vector<Fire>& fires;
+    // A completion that was fired and then left behind (its branch failed, or
+    // it sat in a lookahead) answers for the same rule at the same place if it
+    // is asked again: the packrat memo of matchSubMeta, kept only for these.
+    std::unordered_map<uint64_t, size_t> memo;
+    size_t memLo = 0, memHi = 0;     // fires[memLo..memHi) are all in the memo already
+    // a proto's candidates, resolved once: their metas and lowered bodies
+    struct Cand { const NameMeta* meta; FRule* rule; };
+    struct ProtoInfo { std::vector<Cand> cands; Dispatch disp; };
+    const FRule* curRule = nullptr;  // the rule whose body is being matched
+    // What lowering produced, kept with the matcher's image between parses.
+    struct State {
+        std::unordered_map<const NameMeta*, std::unique_ptr<FRule>> rules;
+        std::unordered_map<const NameMeta*, ProtoInfo> protoInfo;
+        bool canFire = false;
+    };
+    std::shared_ptr<State> state;
+    std::unordered_map<const NameMeta*, std::unique_ptr<FRule>>& rules;
+    std::unordered_map<const NameMeta*, ProtoInfo>& protoInfo;
+    Regex::MState leafSt;
+
+    GrammarFast(GrammarMatcher& g, const std::string& input, std::vector<Fire>& log)
+        : gm(g), s(input), len((long)input.size()), hooks(&g.hooks),
+          canFire((bool)g.hooks.onRule), fires(log),
+          state(stateOf(g, (bool)g.hooks.onRule)), rules(state->rules), protoInfo(state->protoInfo),
+          leafSt{input, {}, {}, {}, nullptr, nullptr} {}
+    static std::shared_ptr<State> stateOf(GrammarMatcher& g, bool canFire) {
+        auto st = std::static_pointer_cast<State>(g.fastState_);
+        if (!st || st->canFire != canFire) {
+            st = std::make_shared<State>();
+            st->canFire = canFire;
+            g.fastState_ = st;
+        }
+        return st;
+    }
+
+    // ---- lowering ----------------------------------------------------------
+    FNode lower(const Regex* re, const Node* n) {
+        FNode f; f.n = n;
+        switch (n->k) {
+            case K::Lit:
+                f.k = (n->icase || n->imark) ? FK::Leaf : FK::Lit;
+                break;
+            case K::Any: f.k = FK::Any; break;
+            case K::Class:
+                f.k = FK::Class;
+                // (the condition of matchNode's own one-class run)
+                f.fastClass = !n->imark && n->uprop.empty() && n->cpRanges.empty() && n->clusterMembers.empty() &&
+                              !(n->negate && n->ranges.empty() && n->classFlags.empty() && n->negClassFlags.empty());
+                if (f.fastClass)
+                    for (int c = 0; c < 128; c++)
+                        if (re->classMatch(n, (char)c)) f.tbl[c >> 6] |= (uint64_t)1 << (c & 63);
+                break;
+            case K::AnchorStart: case K::AnchorEnd: case K::WBLeft: case K::WBRight: case K::Nop:
+                f.k = FK::Leaf;
+                break;
+            case K::Seq:
+                f.k = FK::Seq;
+                for (auto& kd : n->kids) { f.kids.push_back(lower(re, kd.get())); f.det = f.det && f.kids.back().det; }
+                break;
+            case K::Alt:
+                f.k = FK::Alt;
+                for (auto& kd : n->kids) f.kids.push_back(lower(re, kd.get()));
+                f.det = false;
+                break;
+            case K::Rep: {
+                if (!n->repCode.empty()) fastDecline("** { code }");
+                if (!n->greedy) fastDecline("frugal quantifier");
+                if (n->kids.empty()) fastDecline("empty quantifier");
+                f.k = FK::Rep;
+                f.kids.push_back(lower(re, n->kids[0].get()));
+                if (n->sep) { f.kids.push_back(lower(re, n->sep.get())); f.hasSep = true; }
+                f.possessive = !n->forceBack && (re->ratchet_ || n->possessive);
+                if (!f.possessive && !(f.kids[0].det && (!f.hasSep || f.kids[1].det)))
+                    fastDecline("a quantifier that gives back over an alternation");
+                f.det = f.possessive && !(f.hasSep && n->sepTrail);
+                break;
+            }
+            case K::Group: {
+                if (n->capIndex >= 0 || n->nestNames || !n->scopeCaps.empty()) fastDecline("positional capture");
+                if (n->kids.empty()) fastDecline("empty group");
+                if (n->capName.empty()) {
+                    if (!n->scopeKey.empty()) fastDecline("positional capture");
+                    f.k = FK::Group;
+                }
+                else {
+                    f.k = FK::NGroup;
+                    const Node* bc = n->kids[0].get();
+                    while (bc && (bc->k == K::Rep || bc->k == K::Seq) && bc->kids.size() == 1 &&
+                           (bc->k == K::Seq || (bc->min == 1 && bc->max == 1))) bc = bc->kids[0].get();
+                    f.bracketAlias = bc && bc->k == K::Group && bc->capIndex < 0 && bc->capName.empty();
+                }
+                f.kids.push_back(lower(re, n->kids[0].get()));
+                f.det = f.kids[0].det;
+                break;
+            }
+            case K::Subrule:
+                if (!n->aliasMore.empty()) fastDecline("<a=b=rule>");
+                if (n->inlineRx || !n->dynCode.empty()) fastDecline("interpolated subrule");
+                if (!n->ruleArgs.empty()) fastDecline("subrule arguments");
+                f.k = FK::Sub;
+                if (n->ruleCapture) f.capKey = n->ruleAlias.empty() ? n->ruleName : n->ruleAlias;
+                f.alsoBare = n->ruleCapture && !n->ruleAlias.empty() && !n->aliasDotted;
+                break;
+            case K::Look:
+                if (n->behind) fastDecline("lookbehind");
+                f.k = FK::Look;
+                if (!n->kids.empty()) f.kids.push_back(lower(re, n->kids[0].get()));
+                break;
+            default:
+                fastDecline(n->k == K::Code ? "code in a rule" : n->k == K::VarMatch ? "variable in a rule"
+                          : n->k == K::Conj ? "conjunction" : "unsupported regex node");
+        }
+        return f;
+    }
+
+    FRule& ruleFor(const NameMeta& meta, const std::string& name) {
+        auto it = rules.find(&meta);
+        if (it != rules.end()) return *it->second;
+        if (!meta.ratchet) fastDecline("a `regex` rule");
+        if (meta.scoped || meta.dynDep) fastDecline("dynamic variables in a rule");
+        if (!meta.noArg) fastDecline("a rule with parameters");
+        const Regex* re = meta.noArg;
+        if (!re->ok() || !re->root()) fastDecline("a rule that did not compile");
+        if (re->p5_ || re->ncaps() != 0) fastDecline("positional capture");
+        auto fr = std::make_unique<FRule>();
+        fr->re = re; fr->name = name; fr->meta = &meta;
+        fr->fire = canFire && meta.hasAct;
+        {
+            auto sp = name.find(":sym<");
+            if (sp != std::string::npos) {
+                auto e = name.find('>', sp + 5);
+                if (e != std::string::npos) { fr->sym = name.substr(sp + 5, e - (sp + 5)); fr->hasSym = true; }
+            }
+            else {
+                sp = name.find(":sym\xC2\xAB");
+                if (sp != std::string::npos) {
+                    auto e = name.find("\xC2\xBB", sp + 6);
+                    if (e != std::string::npos) { fr->sym = name.substr(sp + 6, e - (sp + 6)); fr->hasSym = true; }
+                }
+            }
+        }
+        fr->root = lower(re, re->root());
+        return *rules.emplace(&meta, std::move(fr)).first->second;
+    }
+
+    // ---- first bytes -------------------------------------------------------
+    First firstOfName(const std::string& name, const FRule* owner, int depth) {
+        First r;
+        auto unknown = [&] { r.all(); r.nullable = true; return r; };
+        if (depth > 48) return unknown();
+        if (name == "sym") {
+            if (!owner || !owner->hasSym || owner->sym.empty()) return unknown();
+            const unsigned char c = (unsigned char)owner->sym[0];
+            if (c < 0x80) r.b[c >> 6] |= (uint64_t)1 << (c & 63);
+            return r;
+        }
+        const NameMeta* meta = nullptr;
+        try { meta = &gm.nameMeta(name); } catch (...) { return unknown(); }
+        if (meta->proto) {
+            for (auto& c : *meta->proto) { First k = firstOfName(c, owner, depth + 1); r.add(k); r.nullable = r.nullable || k.nullable; }
+            return r;
+        }
+        if (meta->isMethod || meta->viaHow || meta->isWs) return unknown();
+        if (!meta->rule) {
+            if (meta->builtinClass.empty()) return unknown();
+            r.all();   // one character of a built-in class
+            return r;
+        }
+        FRule* fr = nullptr;
+        try { fr = &ruleFor(*meta, name); } catch (...) { return unknown(); }
+        if (fr->firstState == 2) return fr->firstSet;
+        if (fr->firstState == 1) return unknown();   // a rule that begins with itself
+        fr->firstState = 1;
+        First got = firstOf(fr->root, fr, depth + 1);
+        fr->firstSet = got; fr->firstState = 2;
+        return got;
+    }
+    First firstOf(const FNode& f, const FRule* owner, int depth) {
+        First r;
+        switch (f.k) {
+            case FK::Lit:
+                if (f.n->lit.empty()) r.nullable = true;
+                else {
+                    const unsigned char c = (unsigned char)f.n->lit[0];
+                    if (c < 0x80) r.b[c >> 6] |= (uint64_t)1 << (c & 63);
+                }
+                break;
+            case FK::Class:
+                if (f.fastClass) { r.b[0] = f.tbl[0]; r.b[1] = f.tbl[1]; }
+                else r.all();
+                break;
+            case FK::Any: r.all(); break;
+            case FK::Leaf:
+                // anchors and boundaries take nothing; a literal or class kept as a leaf may take anything
+                if (f.n->k == K::Lit) { r.all(); r.nullable = f.n->lit.empty(); }
+                else if (f.n->k == K::Class) r.all();
+                else r.nullable = true;
+                break;
+            case FK::Seq:
+                r.nullable = true;
+                for (auto& kd : f.kids) {
+                    First k = firstOf(kd, owner, depth + 1);
+                    r.add(k);
+                    if (!k.nullable) { r.nullable = false; break; }
+                }
+                break;
+            case FK::Alt:
+                for (auto& kd : f.kids) { First k = firstOf(kd, owner, depth + 1); r.add(k); r.nullable = r.nullable || k.nullable; }
+                break;
+            case FK::Rep: {
+                First k = firstOf(f.kids[0], owner, depth + 1);
+                r = k;
+                if (k.nullable && f.hasSep) { First sp = firstOf(f.kids[1], owner, depth + 1); r.add(sp); }
+                if (f.n->min == 0) r.nullable = true;
+                break;
+            }
+            case FK::Group: case FK::NGroup: r = firstOf(f.kids[0], owner, depth + 1); break;
+            // A call that can complete without moving, and a lookahead, may fire an
+            // action whatever byte is next: a branch that begins with one is never
+            // ruled out by the byte.
+            case FK::Sub: r = firstOfName(f.n->ruleName, owner, depth + 1); if (r.nullable) r.all(); break;
+            case FK::Look: r.all(); r.nullable = true; break;
+        }
+        return r;
+    }
+    static void fillDispatch(Dispatch& d, const std::vector<First>& firsts) {
+        d.usable = firsts.size() < Dispatch::NONE;
+        for (auto& fs : firsts) if (fs.nullable) d.usable = false;
+        if (!d.usable) return;
+        for (int c = 0; c < 128; c++) {
+            uint8_t pick = Dispatch::NONE;
+            for (size_t i = 0; i < firsts.size(); i++)
+                if (firsts[i].has((unsigned char)c)) pick = pick == Dispatch::NONE ? (uint8_t)i : (uint8_t)Dispatch::MANY;
+            d.by[c] = pick;
+        }
+    }
+    // What the next byte says about a choice: a branch number, NONE (no branch
+    // can match here), or MANY (ask the automaton).
+    uint8_t dispatchAt(const Dispatch& d, long pos) const {
+        if (!d.usable) return Dispatch::MANY;
+        if (pos >= len) return Dispatch::NONE;
+        if (!oneByteAt(pos)) return Dispatch::MANY;
+        return d.by[(unsigned char)s[(size_t)pos]];
+    }
+    // The one branch a byte allowed has failed, having fired something on the
+    // way. parse() would have asked the automaton first, and where that says
+    // the branch's declarative prefix is not here it never entered the branch:
+    // then nothing in it fired.
+    void forget(const Mark& m) {
+        for (size_t i = m.fire; i < fires.size(); i++) {
+            if (!fires[i].memoable) continue;
+            auto it = memo.find(fires[i].key);
+            if (it != memo.end() && it->second == i) memo.erase(it);
+        }
+        fires.erase(fires.begin() + (long)m.fire, fires.end());
+        if (memHi > m.fire) memHi = m.fire;
+        if (memLo > memHi) memLo = memHi;
+        if (stk.size() > m.stk) stk.erase(stk.begin() + (long)m.stk, stk.end());
+    }
+
+    // ---- captures ----------------------------------------------------------
+    Mark mark() const { return {stk.size(), fires.size()}; }
+    static uint64_t memoKey(int id, long pos) { return (uint64_t)id * 1099511628211ULL + (uint64_t)pos * 131ULL; }
+    // Leave a path: what it captured goes, what it fired stays fired — and is
+    // remembered, so the same rule at the same place is not completed twice.
+    void cut(const Mark& m) {
+        for (size_t i = m.fire; i < fires.size(); i++) {
+            // (memLo..memHi went this way before: step over it in one go)
+            if (i >= memLo && i < memHi) { i = memHi - 1; continue; }
+            Fire& f = fires[i];
+            if (f.memoised) continue;
+            f.memoised = true;
+            if (f.memoable) memo.emplace(f.key, i);
+        }
+        if (m.fire > memHi || memLo == memHi) memLo = m.fire;
+        else if (m.fire < memLo) memLo = m.fire;
+        memHi = fires.size();
+        if (stk.size() > m.stk) stk.erase(stk.begin() + (long)m.stk, stk.end());
+    }
+    void push(const std::string& capKey, const std::string* alsoKey, ParseNode&& pn) {
+        if (alsoKey) { pn.aliasId = newAliasId(); stk.push_back({alsoKey, pn}); }
+        stk.push_back({&capKey, std::move(pn)});
+    }
+    // The frame from `base` up is complete: its captures become the frozen
+    // child map and the named spans of the node that stands for it.
+    void freeze(size_t base, ParseNode& pn) {
+        if (stk.size() == base) return;
+        auto kids = std::make_shared<ChildMap>();
+        for (size_t i = base; i < stk.size(); i++) {
+            Ent& e = stk[i];
+            pn.named[*e.key] = {e.pn.from, e.pn.to};
+            (*kids)[*e.key].push_back(std::move(e.pn));
+        }
+        stk.erase(stk.begin() + (long)base, stk.end());
+        pn.kids = std::move(kids);
+    }
+    void logLeaf(const std::string& name, long from, long to) {
+        ParseNode fp; fp.name = name; fp.from = from; fp.to = to;
+        fires.push_back({std::move(fp), 0, to, false, false});
+    }
+
+    // ---- subrule calls: matchSubMeta, case by case ---------------------------
+    long callName(const NameMeta& meta, const std::string& name, const std::string& capKey,
+                  bool alsoBare, long pos, FRule** slot = nullptr) {
+        regexStackCheck();
+        if (name == "sym") {
+            if (curSym && !curSym->empty()) {
+                const std::string& sv = *curSym;
+                if (pos + (long)sv.size() <= len && s.compare((size_t)pos, sv.size(), sv) == 0) {
+                    long np = pos + (long)sv.size();
+                    if (!capKey.empty()) {
+                        ParseNode pn; pn.name = name; pn.from = pos; pn.to = np;
+                        push(capKey, nullptr, std::move(pn));
+                    }
+                    return np;
+                }
+            }
+            return -1;
+        }
+        if (meta.proto) return callProto(meta, capKey, pos);
+        if (meta.isMethod || meta.viaHow) fastDecline("a grammar method");
+        if (meta.isWs) {
+            long p = builtinRuleMatch("ws", s, pos, len);
+            if (p >= 0 && meta.hasAct && canFire) logLeaf("ws", pos, p);
+            return p < 0 ? -1 : p;
+        }
+        if (!meta.rule) {
+            long pend = builtinRuleMatch(name, s, pos, len);
+            if (pend < 0) return -1;
+            if (!capKey.empty()) {
+                ParseNode pn; pn.name = name; pn.from = pos; pn.to = pend;
+                push(capKey, nullptr, std::move(pn));
+            }
+            return pend;
+        }
+        const bool alsoRule = alsoBare && !capKey.empty() && capKey != name && capKey[0] != '\x01';
+        const long scNp = meta.singleChar ? meta.singleChar->trySingleChar(s, pos) : -3;
+        if (scNp != -3 && scNp != -2) {
+            if (scNp < 0) return -1;
+            if (!capKey.empty()) {
+                ParseNode pn; pn.name = name; pn.from = pos; pn.to = scNp;
+                push(capKey, alsoRule ? &name : nullptr, std::move(pn));
+            }
+            if (meta.hasAct && canFire) logLeaf(name, pos, scNp);
+            return scNp;
+        }
+        FRule& fr = (slot && *slot) ? **slot : ruleFor(meta, name);
+        if (slot) *slot = &fr;
+        const uint64_t mkey = memoKey(meta.id, pos);
+        if (fr.fire && !memo.empty()) {
+            auto mit = memo.find(mkey);
+            if (mit != memo.end()) {
+                const Fire& f = fires[mit->second];
+                if (!capKey.empty()) { ParseNode pn = f.fp; push(capKey, alsoRule ? &name : nullptr, std::move(pn)); }
+                return f.end;
+            }
+        }
+        const size_t base = stk.size();
+        const size_t fb0 = frameBase; const std::string* sym0 = curSym; const Regex* re0 = curRe;
+        const FRule* rule0 = curRule;
+        frameBase = base; curRe = fr.re; curRule = &fr;
+        if (fr.hasSym) curSym = &fr.sym;
+        const long end = first(fr.root, pos);
+        frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0;
+        if (end < 0) return -1;
+        if (capKey.empty() && !fr.fire) {
+            if (stk.size() > base) stk.erase(stk.begin() + (long)base, stk.end());
+            return end;
+        }
+        ParseNode pn; pn.name = name; pn.from = pos; pn.to = end;
+        pn.caps.assign((size_t)fr.re->ncaps(), {-1, -1});
+        freeze(base, pn);
+        pn.listNames = fr.re->listNamesPtr();
+        pn.listCaps = fr.re->listCapsPtr();
+        { CapRepsPtr reps; localizeFrame(fr.re, pn.caps, pn.listCaps, reps); pn.capReps = std::move(reps); }
+        if (fr.fire) {
+            fires.push_back({pn, mkey, end, true, false});
+            // nothing moved: asked again right here it is the same completion
+            if (end == pos) { fires.back().memoised = true; memo.emplace(mkey, fires.size() - 1); }
+        }
+        if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
+        return end;
+    }
+
+    void buildProtoNfa(const NameMeta& meta) {
+        if (!rakupp::ltmModeOn()) fastDecline("RAKUPP_LTM=0");
+        if (!meta.protoNfaTried) {
+            meta.protoNfaTried = true;
+            std::vector<const void*> bodies;
+            std::vector<std::string> syms;
+            if (gm.ltmProtoCands(*meta.proto, bodies, syms)) {
+                LtmExpand ectx;
+                ectx.hooks = hooks;
+                gm.ltmExpand(ectx);
+                auto built = LtmNfa::buildForBranches(bodies, syms, &ectx);
+                if (built && !built->anyModelGap()) meta.protoNfa = std::move(built);
+            }
+        }
+        if (!meta.protoNfa) fastDecline("a proto the LTM automaton does not cover");
+    }
+
+    long callProto(const NameMeta& meta, const std::string& capKey, long pos) {
+        const auto& cands = *meta.proto;
+        auto pit = protoInfo.find(&meta);
+        if (pit == protoInfo.end()) {
+            // (the automaton first: a proto it does not cover is not taken at all)
+            buildProtoNfa(meta);
+            pit = protoInfo.emplace(&meta, ProtoInfo{}).first;
+            ProtoInfo& pi = pit->second;
+            std::vector<First> firsts;
+            for (auto& c : cands) {
+                pi.cands.push_back({&gm.nameMeta(c), nullptr});
+                // a candidate's own `<sym>` is its own literal
+                First fs; bool known = false;
+                try {
+                    const NameMeta& cm = *pi.cands.back().meta;
+                    if (cm.rule && !cm.proto) { FRule& fr = ruleFor(cm, c); fs = firstOfName(c, &fr, 0); known = true; }
+                } catch (...) {}
+                if (!known) { fs.all(); fs.nullable = true; }
+                firsts.push_back(fs);
+            }
+            fillDispatch(pi.disp, firsts);
+        }
+        ProtoInfo& pi = pit->second;
+        const uint8_t d = dispatchAt(pi.disp, pos);
+        if (d == Dispatch::NONE) return -1;
+        if (d != Dispatch::MANY) {
+            Cand& cd = pi.cands[d];
+            const Mark m = mark();
+            long e = callName(*cd.meta, cands[d], capKey, false, pos, &cd.rule);
+            if (e >= 0) return e;
+            if (fires.size() > m.fire) {
+                bool ranked = false;
+                for (auto& r : meta.protoNfa->rank(s, pos)) if (r.branch == (int)d) ranked = true;
+                if (!ranked) { forget(m); return -1; }
+            }
+            cut(m);
+            return -1;
+        }
+        auto ranked = meta.protoNfa->rank(s, pos);
+        for (auto& r : ranked) {
+            const std::string& cand = cands[(size_t)r.branch];
+            Cand& cd = pi.cands[(size_t)r.branch];
+            const Mark m = mark();
+            long e = callName(*cd.meta, cand, capKey, false, pos, &cd.rule);
+            if (e >= 0) return e;   // the first candidate that matches is the proto's one answer
+            cut(m);
+        }
+        return -1;
+    }
+
+    // ---- leaves ------------------------------------------------------------
+    long leaf(const Node* n, long pos) {
+        long e = -1;
+        leafSt.steps = 0;
+        curRe->matchNode(n, leafSt, pos, [&](long x) { e = x; return true; });
+        return e;
+    }
+    bool oneByteAt(long q) const {   // a character that is one ASCII byte, decided by the byte alone
+        const unsigned char c = (unsigned char)s[(size_t)q];
+        return c < 0x80 && c != '\r' && (q + 1 >= len || (unsigned char)s[(size_t)q + 1] < 0x80);
+    }
+    static bool inTbl(const FNode& f, unsigned char c) { return (f.tbl[c >> 6] >> (c & 63)) & 1; }
+
+    LtmNfa* altNfa(const FNode& f) {
+        const Node* n = f.n;
+        if (!rakupp::ltmModeOn()) fastDecline("RAKUPP_LTM=0");
+        LtmNfa* nfa = nullptr;
+        {
+            std::lock_guard<std::mutex> lk(ltmBuildMutex());
+            if (n->ltmNfa && !n->ltmNfa->stillValid(hooks)) n->ltmNfa.reset();
+            if (!n->ltmNfa) {
+                LtmExpand ectx;
+                ectx.hooks = hooks;
+                gm.ltmExpand(ectx);
+                n->ltmNfa = LtmNfa::buildForAlt(*curRe, n, &ectx);
+            }
+            nfa = n->ltmNfa.get();
+        }
+        if (!nfa || nfa->anyModelGap()) fastDecline("an alternation the LTM automaton does not cover");
+        return nfa;
+    }
+    // The order an alternation tries its branches in at `pos`. `single` comes
+    // back true when the next byte alone left one branch (or none) standing:
+    // that branch was not confirmed by the automaton (see forget()).
+    void altOrder(const FNode& f, long pos, std::vector<int>& order, bool& single) {
+        const Node* n = f.n;
+        single = false;
+        if (n->firstMatch) {
+            for (size_t i = 0; i < f.kids.size(); i++) order.push_back((int)i);
+            return;
+        }
+        if (!f.disp) {
+            altNfa(f);   // (an alternation the automaton does not cover is not taken at all)
+            auto d = std::make_unique<Dispatch>();
+            std::vector<First> firsts;
+            for (auto& kd : f.kids) firsts.push_back(firstOf(kd, curRule, 0));
+            fillDispatch(*d, firsts);
+            f.disp = std::move(d);
+        }
+        const uint8_t d = dispatchAt(*f.disp, pos);
+        if (d == Dispatch::NONE) { single = true; return; }
+        if (d != Dispatch::MANY) { single = true; order.push_back((int)d); return; }
+        for (auto& r : altNfa(f)->rank(s, pos)) order.push_back(r.branch);
+    }
+    // forget() or cut(), for a branch the byte chose and that then failed
+    void leaveSingle(const FNode& f, int b, long pos, const Mark& m) {
+        if (fires.size() > m.fire) {
+            bool ranked = false;
+            for (auto& r : altNfa(f)->rank(s, pos)) if (r.branch == b) ranked = true;
+            if (!ranked) { forget(m); return; }
+        }
+        cut(m);
+    }
+
+    // `$<x>=[ … ]` matched pos..np: record it (matchNode's K::Group, named, not scoping).
+    void pushNamed(const FNode& f, long pos, long np) {
+        const Node* n = f.n;
+        ParseNode leafPn; leafPn.from = pos; leafPn.to = np;
+        leafPn.capLocal = n->capLocal;
+        if (!f.bracketAlias) {
+            // a named group around a SUBRULE keeps that subrule's tree: the
+            // frame's capture over exactly this span, first name in key order
+            const Ent* pick = nullptr;
+            for (size_t i = frameBase; i < stk.size(); i++) {
+                const Ent& e = stk[i];
+                if (*e.key == n->capName) continue;
+                bool last = true;
+                for (size_t j = i + 1; j < stk.size() && last; j++) if (*stk[j].key == *e.key) last = false;
+                if (!last) continue;
+                if (e.pn.from != pos || e.pn.to != np) continue;
+                if (!e.pn.kids && e.pn.named.empty() && e.pn.caps.empty()) continue;
+                if (!pick || *e.key < *pick->key) pick = &e;
+            }
+            if (pick) {
+                leafPn.name = n->capName;
+                leafPn.kids = pick->pn.kids;
+                leafPn.named = pick->pn.named;
+                leafPn.caps = pick->pn.caps;
+                leafPn.listNames = pick->pn.listNames;
+            }
+        }
+        stk.push_back({&n->capName, std::move(leafPn)});
+    }
+
+    // ---- matching ----------------------------------------------------------
+    // Where `f` ends when matched at `pos`, taking its first answer; -1 = no.
+    // A failure may leave captures behind: whoever tries something else cuts.
+    long first(const FNode& f, long pos) {
+        switch (f.k) {
+            case FK::Lit: {
+                const std::string& l = f.n->lit;
+                const long m = (long)l.size();
+                if (pos + m > len) return -1;
+                if (m && std::memcmp(s.data() + pos, l.data(), (size_t)m) != 0) return -1;
+                const long e = pos + m;
+                if (e < len && ((unsigned char)s[(size_t)e] >= 0x80 || s[(size_t)e] == '\n') && !endsGrapheme(s, e, len)) return -1;
+                return e;
+            }
+            case FK::Class:
+                if (pos >= len) return -1;
+                if (f.fastClass && oneByteAt(pos)) return inTbl(f, (unsigned char)s[(size_t)pos]) ? pos + 1 : -1;
+                return leaf(f.n, pos);
+            case FK::Any:
+                if (pos >= len) return -1;
+                if (oneByteAt(pos)) return pos + 1;
+                return leaf(f.n, pos);
+            case FK::Leaf: return leaf(f.n, pos);
+            case FK::Seq: return firstSeq(f, 0, pos);
+            case FK::Alt: {
+                std::vector<int> order; bool single;
+                altOrder(f, pos, order, single);
+                for (int b : order) {
+                    const Mark m = mark();
+                    long e = first(f.kids[(size_t)b], pos);
+                    if (e >= 0) return e;
+                    if (single) leaveSingle(f, b, pos, m); else cut(m);
+                }
+                return -1;
+            }
+            case FK::Rep: {
+                if (!f.possessive) {
+                    long e = -1;
+                    return repBack(f, pos, [&](long x) { e = x; return true; }) ? e : -1;
+                }
+                long q = pos, cnt = 0;
+                if (!repGrab(f, pos, q, cnt)) return -1;
+                if (f.hasSep && f.n->sepTrail && cnt > 0) {
+                    const Mark m = mark();
+                    long sp = first(f.kids[1], q);
+                    if (sp >= 0) return sp;
+                    cut(m);
+                }
+                return q;
+            }
+            case FK::Group: return first(f.kids[0], pos);
+            case FK::NGroup: {
+                long e = first(f.kids[0], pos);
+                if (e >= 0) pushNamed(f, pos, e);
+                return e;
+            }
+            case FK::Sub: {
+                const Node* n = f.n;
+                if (!f.meta) f.meta = &gm.nameMeta(n->ruleName);
+                return callName(*f.meta, n->ruleName, f.capKey, f.alsoBare, pos, &f.target);
+            }
+            case FK::Look: {
+                if (f.kids.empty()) return pos;
+                // an isolated frame: nothing it captures is kept, `<sym>` is not its caller's
+                const Mark m = mark();
+                const size_t fb0 = frameBase; const std::string* sym0 = curSym;
+                frameBase = stk.size(); curSym = nullptr;
+                const long e = first(f.kids[0], pos);
+                frameBase = fb0; curSym = sym0;
+                cut(m);
+                return ((e >= 0) != f.n->negate) ? pos : -1;
+            }
+        }
+        return -1;
+    }
+
+    long firstSeq(const FNode& f, size_t i, long pos) {
+        long p = pos;
+        const size_t nk = f.kids.size();
+        for (; i < nk; i++) {
+            const FNode& kid = f.kids[i];
+            if (kid.det || i + 1 == nk) {
+                p = first(kid, p);
+                if (p < 0) return -1;
+                continue;
+            }
+            // the rest of the sequence decides which answer of this one stands
+            long e = -1;
+            bool ok = mk(kid, p, [&](long np) {
+                long r = firstSeq(f, i + 1, np);
+                if (r < 0) return false;
+                e = r;
+                return true;
+            });
+            return ok ? e : -1;
+        }
+        return p;
+    }
+
+    // The possessive grab of matchNode's K::Rep: as many items as will go, each
+    // at its first answer. False when fewer than `min` went.
+    bool repGrab(const FNode& f, long pos, long& q, long& cnt) {
+        const Node* n = f.n;
+        const long mn = n->min, mx = n->max;
+        const FNode& child = f.kids[0];
+        if (!f.hasSep && child.k == FK::Class && child.fastClass) {
+            long run = 0; bool decided = true;
+            for (long p = pos; mx < 0 || run < mx; p++) {
+                if (p >= len) break;
+                if (!oneByteAt(p)) { decided = false; break; }
+                if (!inTbl(child, (unsigned char)s[(size_t)p])) break;
+                run++;
+            }
+            if (decided) {
+                if (run < mn) return false;
+                q = pos + run; cnt = run;
+                return true;
+            }
+        }
+        q = pos; cnt = 0;
+        while (mx < 0 || cnt < mx) {
+            const Mark im = mark();
+            long np = -1;
+            if (cnt > 0 && f.hasSep) {
+                long sp = first(f.kids[1], q);
+                if (sp >= 0) np = first(child, sp);
+            }
+            else np = first(child, q);
+            if (np < 0) { cut(im); break; }
+            if (np == q && mx >= 0) { cnt++; continue; }
+            if (np == q) { if (!f.hasSep && cnt < mn) cnt = mn; break; }
+            q = np; cnt++;
+        }
+        return cnt >= mn;
+    }
+
+    // A greedy quantifier that gives back (`!`, or the one a `rule`'s space
+    // follows): the longest run first, then one item fewer, and so on.
+    bool repBack(const FNode& f, long pos, const FnRef& k) {
+        const Node* n = f.n;
+        const long mn = n->min, mx = n->max;
+        const FNode& child = f.kids[0];
+        if (!f.hasSep && child.k == FK::Class && child.fastClass) {
+            long run = 0; bool decided = true;
+            for (long p = pos; mx < 0 || run < mx; p++) {
+                if (p >= len) break;
+                if (!oneByteAt(p)) { decided = false; break; }
+                if (!inTbl(child, (unsigned char)s[(size_t)p])) break;
+                run++;
+            }
+            if (decided) {
+                if (run < mn) return false;
+                const Mark m = mark();
+                for (long i = run; i >= mn; i--) {
+                    if (k(pos + i)) return true;
+                    cut(m);
+                }
+                return false;
+            }
+        }
+        const K ck = child.n->k;
+        const bool atomRun = !f.hasSep && (ck == K::Lit || ck == K::Any || ck == K::Class);
+        // stops[i]: where i items end, and the capture state before the i-th went on
+        std::vector<std::pair<long, Mark>> stops;
+        stops.push_back({pos, mark()});
+        long p = pos, c = 0;
+        while (mx < 0 || c < mx) {
+            const Mark im = mark();
+            long np = -1;
+            if (c > 0 && f.hasSep) {
+                long sp = first(f.kids[1], p);
+                if (sp >= 0) np = first(child, sp);
+            }
+            else np = first(child, p);
+            // (a run of one atom stops at an empty item whatever the bound, as matchNode's does)
+            if (np < 0 || (np == p && (mx < 0 || atomRun))) { cut(im); break; }
+            stops.push_back({np, im});
+            p = np; c++;
+        }
+        for (long i = (long)stops.size() - 1; i >= 0; i--) {
+            const long at = stops[(size_t)i].first;
+            if (i >= mn) {
+                const Mark fm = mark();
+                if (f.hasSep && n->sepTrail && i > 0) {
+                    if (mk(f.kids[1], at, k)) return true;
+                    cut(fm);
+                }
+                if (k(at)) return true;
+                cut(fm);
+            }
+            cut(stops[(size_t)i].second);   // give the i-th item back
+        }
+        return false;
+    }
+
+    // Match `f` at `pos` and hand each answer to `k` until one is taken.
+    bool mk(const FNode& f, long pos, const FnRef& k) {
+        if (f.det) {
+            long e = first(f, pos);
+            return e >= 0 && k(e);
+        }
+        switch (f.k) {
+            case FK::Seq: return mkSeq(f, 0, pos, k);
+            case FK::Alt: {
+                std::vector<int> order; bool single;
+                altOrder(f, pos, order, single);
+                for (int b : order) {
+                    const Mark m = mark();
+                    bool reached = false;   // the branch matched, whatever `k` then said
+                    if (mk(f.kids[(size_t)b], pos, [&](long e) { reached = true; return k(e); })) return true;
+                    if (single && !reached) leaveSingle(f, b, pos, m); else cut(m);
+                }
+                return false;
+            }
+            case FK::Rep: {
+                if (!f.possessive) return repBack(f, pos, k);
+                long q = pos, cnt = 0;
+                if (!repGrab(f, pos, q, cnt)) return false;
+                if (f.hasSep && f.n->sepTrail && cnt > 0) {
+                    const Mark m = mark();
+                    if (mk(f.kids[1], q, k)) return true;
+                    cut(m);
+                }
+                return k(q);
+            }
+            case FK::Group: return mk(f.kids[0], pos, k);
+            case FK::NGroup:
+                return mk(f.kids[0], pos, [&](long np) { pushNamed(f, pos, np); return k(np); });
+            default: break;
+        }
+        long e = first(f, pos);
+        return e >= 0 && k(e);
+    }
+
+    bool mkSeq(const FNode& f, size_t i, long pos, const FnRef& k) {
+        long p = pos;
+        const size_t nk = f.kids.size();
+        for (; i < nk; i++) {
+            const FNode& kid = f.kids[i];
+            if (kid.det) {
+                p = first(kid, p);
+                if (p < 0) return false;
+                continue;
+            }
+            return mk(kid, p, [&](long np) { return mkSeq(f, i + 1, np, k); });
+        }
+        return k(p);
+    }
+
+    // ---- the parse: GrammarMatcher::parse, for this subset -------------------
+    bool run(const std::string& top, bool subparse, ParseNode& out, long& endOut, long startPos) {
+        if (gm.hooks.viaHow) fastDecline("a metaclass that overrides find_method");
+        if (gm.protos.count(top)) {
+            static const std::string key = "\x01proto";
+            long e = callName(gm.nameMeta(top), top, key, false, startPos);
+            if (e < 0 || (!subparse && e != len) || stk.empty()) return false;
+            out = std::move(stk.back().pn);
+            out.actualRule = out.name;
+            out.name = top;
+            endOut = e;
+            return true;
+        }
+        if (!gm.rules.count(top)) return false;
+        const NameMeta& tm = gm.nameMeta(top);
+        // (parse() takes the entry rule's body as it is: a `regex` TOP is matched
+        // like any other, which this matcher does not do)
+        FRule& fr = ruleFor(tm, top);
+        curRe = fr.re; curSym = nullptr; frameBase = 0; curRule = &fr;
+        long endPos = -1;
+        bool ok = mk(fr.root, startPos, [&](long e) {
+            if (!subparse && e != len) return false;
+            endPos = e;
+            return true;
+        });
+        if (!ok) return false;
+        out.name = top; out.from = startPos; out.to = endPos;
+        out.caps.assign((size_t)fr.re->ncaps(), {-1, -1});
+        freeze(0, out);
+        out.listNames = fr.re->listNamesPtr();
+        {
+            std::set<int> lc = fr.re->listCapsPtr() ? *fr.re->listCapsPtr() : std::set<int>();
+            std::map<int, std::vector<std::pair<long, long>>> lr;
+            fr.re->localizeCaps(out.caps, lc, lr);
+            if (!lc.empty()) out.listCaps = std::make_shared<const std::set<int>>(std::move(lc));
+            if (!lr.empty())
+                out.capReps = std::make_shared<const std::map<int, std::vector<std::pair<long, long>>>>(std::move(lr));
+        }
+        endOut = endPos;
+        return true;
+    }
+};
+
+bool GrammarMatcher::fastParse(const std::string& input, const std::string& top, bool subparse,
+                               ParseNode& out, long& endOut, long startPos, std::vector<ParseNode>& fireLog) {
+    static const bool trace = std::getenv("RAKUPP_GRAMMAR_FAST_TRACE") != nullptr;
+    std::vector<GrammarFast::Fire> fires;
+    const char* why = nullptr;
+    bool ok = false;
+    const auto t0 = std::chrono::steady_clock::now();
+    try {
+        GrammarFast gf(*this, input, fires);
+        ok = gf.run(top, subparse, out, endOut, startPos);
+        if (!ok) why = "no match";
+    }
+    catch (const FastDecline& d) { why = d.why; }
+    // The stack guard: a rule that calls itself before it matches anything, or
+    // a text nested too deep. parse() would only walk the same descent to the
+    // same end, which takes seconds — so this one is the answer: what completed
+    // on the way has its actions fired, as it would have had, and the error
+    // goes on.
+    catch (const RakuError& e) {
+        if (e.message.rfind("Too many levels of recursion in a regex", 0) != 0) { ok = false; why = "an exception"; }
+        else {
+            if (trace) std::cerr << "[grammar-fast] " << top << ": X::Recursion\n";
+            if (hooks.onRule) for (auto& f : fires) hooks.onRule(std::move(f.fp));
+            throw;
+        }
+    }
+    // anything else it ran into, parse() runs into as well, and says so itself
+    catch (...) { ok = false; why = "an exception"; }
+    if (trace)
+        std::cerr << "[grammar-fast] " << top << ": " << (ok ? "compiled" : why) << " ("
+                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() << " ms)\n";
+    if (!ok) { out = ParseNode(); return false; }
+    fireLog.reserve(fires.size());
+    for (auto& f : fires) fireLog.push_back(std::move(f.fp));
+    return true;
+}
+
+// RAKUPP_GRAMMAR_FAST=check: are two parse trees the same tree?
+bool parseNodeSame(const ParseNode& a, const ParseNode& b, std::string& why) {
+    auto fail = [&](const char* what) {
+        why = std::string(what) + " at " + (a.name.empty() ? "(capture)" : a.name) + " " +
+              std::to_string(a.from) + ".." + std::to_string(a.to) + " / " +
+              (b.name.empty() ? "(capture)" : b.name) + " " + std::to_string(b.from) + ".." + std::to_string(b.to);
+        return false;
+    };
+    if (a.name != b.name || a.actualRule != b.actualRule) return fail("name");
+    if (a.from != b.from || a.to != b.to) return fail("span");
+    if (a.capLocal != b.capLocal) return fail("capLocal");
+    if ((a.aliasId != 0) != (b.aliasId != 0)) return fail("alias");
+    if (a.caps != b.caps) return fail("caps");
+    if (a.named.size() != b.named.size()) return fail("named count");
+    for (auto ia = a.named.begin(), ib = b.named.begin(); ia != a.named.end(); ++ia, ++ib)
+        if (ia->first != ib->first || ia->second != ib->second) return fail("named");
+    auto setSame = [](const auto& x, const auto& y) {
+        const bool ex = !x || x->empty(), ey = !y || y->empty();
+        if (ex || ey) return ex == ey;
+        return *x == *y;
+    };
+    if (!setSame(a.listNames, b.listNames)) return fail("listNames");
+    if (!setSame(a.listCaps, b.listCaps)) return fail("listCaps");
+    if (!setSame(a.capReps, b.capReps)) return fail("capReps");
+    if ((a.dynScope != nullptr) != (b.dynScope != nullptr)) return fail("dynScope");
+    const bool ka = a.kids && !a.kids->empty(), kb = b.kids && !b.kids->empty();
+    if (ka != kb) return fail("kids");
+    if ((a.kids != nullptr) != (b.kids != nullptr)) return fail("kids pointer");
+    if (!ka) return true;
+    if (a.kids->size() != b.kids->size()) return fail("kid keys");
+    for (auto ia = a.kids->begin(), ib = b.kids->begin(); ia != a.kids->end(); ++ia, ++ib) {
+        if (ia->first != ib->first) return fail("kid key");
+        if (ia->second.size() != ib->second.size()) return fail("kid count");
+        for (size_t i = 0; i < ia->second.size(); i++)
+            if (!parseNodeSame(ia->second[i], ib->second[i], why)) return false;
+    }
+    return true;
+}
+
+// ---- the image: what a grammar compiled to, kept between parses ---------------
+// Every parse builds a GrammarMatcher, and with it every rule's Regex, the
+// name table, the automata and the lowered trees: 60 µs for a small grammar,
+// which is the whole cost of parsing a short line. With RAKUPP_GRAMMAR_FAST on
+// a matcher hands these to a per-thread store when its parse is over, under
+// the grammar's full text (every rule's name, kind, parameters and pattern),
+// and the next matcher for the same text takes them back. What the name table
+// learned from the interpreter (is there an action, is it a method) is asked
+// again on the way in; any change, and the image is dropped.
+namespace {
+struct GrammarImage {
+    std::string print;
+    std::map<std::string, std::unique_ptr<Regex>> cache;
+    std::unordered_map<std::string, GrammarRuleMeta> metas;
+    std::shared_ptr<void> fast;
+};
+std::vector<GrammarImage>& grammarImages() { static thread_local std::vector<GrammarImage> v; return v; }
+}
+
+bool GrammarMatcher::adoptImage(const std::string& print) {
+    auto& imgs = grammarImages();
+    size_t at = imgs.size();
+    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i].print == print) { at = i; break; }
+    if (at == imgs.size()) return false;
+    GrammarImage img = std::move(imgs[at]);
+    imgs.erase(imgs.begin() + (long)at);   // in use: a nested parse of the same grammar builds its own
+    for (auto& kv : img.metas) {
+        NameMeta& m = kv.second;
+        auto rit = rules.find(kv.first);
+        const Rule* rule = rit != rules.end() ? &rit->second : nullptr;
+        auto pit = protos.find(kv.first);
+        const bool isMethod = !rule && pit == protos.end() && hooks.hasMethod && hooks.hasMethod(kv.first);
+        const bool hasAct = hooks.hasAction && hooks.hasAction(kv.first);
+        if ((rule != nullptr) != (m.rule != nullptr) || (pit != protos.end()) != (m.proto != nullptr) ||
+            isMethod != m.isMethod || hasAct != m.hasAct || (hooks.viaHow && rule) != m.viaHow)
+            return false;
+        if (m.protoNfa && !m.protoNfa->stillValid(&hooks)) return false;
+        m.rule = rule;
+        m.proto = pit != protos.end() ? &pit->second : nullptr;
+    }
+    cache_ = std::move(img.cache);
+    nameMeta_ = std::move(img.metas);
+    fastState_ = std::move(img.fast);
+    return true;
+}
+
+void GrammarMatcher::stashImage(std::string print) {
+    if (cache_.size() > 1024 || nameMeta_.empty()) return;   // (rules with arguments compile once per value)
+    auto& imgs = grammarImages();
+    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i].print == print) { imgs.erase(imgs.begin() + (long)i); break; }
+    if (imgs.size() >= 8) imgs.erase(imgs.begin());
+    GrammarImage img;
+    img.print = std::move(print);
+    img.cache = std::move(cache_);
+    img.metas = std::move(nameMeta_);
+    img.fast = std::move(fastState_);
+    cache_.clear(); nameMeta_.clear(); fastState_.reset();
+    imgs.push_back(std::move(img));
+}
+
+} // namespace rakupp

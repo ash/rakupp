@@ -17,6 +17,7 @@ bool rakupp::ltmModeOn() {
 }
 #include <iostream>
 #include <mutex>
+#include <chrono>
 #include <map>
 #include <cstdint>
 #include <memory>
@@ -60,6 +61,9 @@ static int32_t namedCp(const std::string& nm); // \c[NAME] resolver (defined bel
 // node can outlive the matcher that first resolved it — a `<{ code }>` pattern
 // is compiled once and kept for the interpreter's life, and the next parse's
 // matcher is another — so the cache says whose it is (GrammarMatcher::serial).
+// One lock for building an alternation's LTM automaton, whichever matcher asks.
+static std::mutex& ltmBuildMutex() { static std::mutex m; return m; }
+
 template <class N> static inline void nodeMeta(const N* n, GrammarMatcher& g) {
     if (n->metaOwner != g.serial) { n->metaCache = &g.nameMeta(n->ruleName); n->metaOwner = g.serial; }
 }
@@ -4414,13 +4418,12 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
             // tried, per S05.
             static const bool ltmMode = ltmModeOn();
             if (ltmMode) {
-                static std::mutex ltmBuildM2;
                 LtmNfa* nfa = nullptr;
                 LtmExpand ectx;
                 ectx.hooks = st.hooks;
                 if (st.grammar) st.grammar->ltmExpand(ectx);
                 {
-                    std::lock_guard<std::mutex> lk(ltmBuildM2);
+                    std::lock_guard<std::mutex> lk(ltmBuildMutex());
                     if (n->ltmNfa && !n->ltmNfa->stillValid(st.hooks))
                         n->ltmNfa.reset(); // a named rule was re-declared: rebuild
                     if (!n->ltmNfa) n->ltmNfa = LtmNfa::buildForAlt(*this, n, &ectx);
@@ -6263,3 +6266,5 @@ std::string Regex::toJsTree(const std::function<std::string(const std::string&, 
     return o + "}";
 }
 } // namespace rakupp
+
+#include "GrammarFast.inc"

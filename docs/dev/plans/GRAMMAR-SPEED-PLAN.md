@@ -303,6 +303,169 @@ targets below are worth multiples.
 4. **Grammar-side tuning LAST**, and only idiomatic changes (e.g. `<.ws>`
    discipline, ratchet correctness) — the workload must stay honest.
 
+## The compiled matcher, behind `RAKUPP_GRAMMAR_FAST` (2026-12-05)
+
+A second matcher, `src/GrammarFast.inc`, for the grammars that need no
+interpreter while they match. Off by default.
+
+    RAKUPP_GRAMMAR_FAST=1      take every parse it can; the rest go to parse()
+    RAKUPP_GRAMMAR_FAST=check  run both on every parse, compare, keep parse()'s answer
+    RAKUPP_GRAMMAR_FAST_TRACE=1  one line a parse on stderr: taken, or why not, and the time
+
+**What it is.** Each rule body (the `Regex::Node` tree the engine already
+has) is lowered once per parse to a small tree and matched in direct style:
+a node that can answer one way only returns where it ended, and a
+continuation is threaded only through the nodes that can answer more than
+once — an alternation with something after it, `%%`, a quantifier that gives
+back. No per-rule `MState`, no packrat memo, no `FnRef` per atom. A class is
+a 128-bit table, and an alternation or a proto whose branches cannot start
+with the same byte is decided by that byte, without the LTM automaton.
+
+**The contract is "parse()'s answer, or none".** It fills the same
+`ParseNode` tree, so Match building and everything after it is untouched.
+Actions are not run while it matches: each firing is logged, in completion
+order, and `grammarParse` replays the log through `hooks.onRule` — the
+grammars it takes run no code while matching, so nothing can tell "during"
+from "right after". A completion that is fired and then left behind (its
+branch failed, it sat in a lookahead) is remembered, as the packrat memo
+remembers it, so it is not completed and fired a second time. Whatever is
+outside the subset throws a decline, at lowering time or mid-match; nothing
+has run by then, and `parse()` starts from the beginning. A text that does
+not match declines too: `parse()` then fires what a failed parse fires and
+notes the highwater for the diagnosis.
+
+Its semantics are `matchNode`'s, not Raku's. Where the two differ — an
+alternation inside a `token` is re-entered when what follows it fails — it
+does what `matchNode` does. Leaves it does not decide itself (`:i`, `:m`,
+anchors, a class with codepoints, any character that is not one ASCII byte)
+are handed to `matchNode`, node by node.
+
+**Taken:** `token` and `rule`; literals, classes, `.`, anchors, boundaries;
+`? * + **` with `%` and `%%`, possessive or giving back (`!`, and the
+quantifier a rule's space follows); `|` (ranked by the same automaton) and
+`||`; `[ ]`, `$<x>=[ ]`; `<name>`, `<.name>`, `<a=name>`, `<a=.name>`,
+built-in rules, `<ws>`, `<sym>`, protos; lookaheads.
+
+**Declined:** code of any kind (`{ }`, `<?{ }>`, `:my`, `$var`), `regex`
+rules, positional captures `( )`, subrule arguments and parameters, dynamic
+variables, lookbehind, frugal quantifiers, `&`, `<( )>`, grammar methods, a
+`find_method` metaclass, `RAKUPP_LTM=0`, an alternation or proto the LTM
+automaton does not cover.
+
+**Checked.** `check` mode compares the two trees node for node (names,
+spans, named spans, child maps, list names, alias marks) and the two firing
+logs. Zero mismatches on: `jg.raku check` and `canon` of the four corpus
+files (160,000 firings); `t/fixtures/grammar-fast-probe.raku` (18 rules, 80
+texts, three actions classes, 477 lines); every file under `t/`, `examples/`
+and `showcase/` that declares a grammar or loads a module (some 480 files,
+of which 106 run a grammar and 66 have at least one parse taken); the 63
+Roast files that use grammars (693 parses taken). Output with the flag on is
+the same in all of them. `t/regression/grammar-fast.raku` keeps the probe.
+
+Why the others declined, by file: code in a rule 18, positional capture 17,
+a `regex` rule 11, subrule arguments 10, dynamic variables 10.
+
+**Measured** (`--scale=2` corpus, best of 5, a busy machine — the ratios
+hold, the milliseconds wander by a third):
+
+| file | | matcher | raw parse | with actions |
+|---|---|---:|---:|---:|
+| api.json | parse() | 313 | 355 | 899 |
+| | compiled | 30 | 78 | 361 |
+| deep.json | parse() | 401 | 366 | 1023 |
+| | compiled | 35 | 91 | 652 |
+| strings.json | parse() | 415 | 485 | 710 |
+| | compiled | 52 | 92 | 268 |
+| numbers.json | parse() | 232 | 246 | 520 |
+| | compiled | 12 | 18 | 236 |
+
+The first version, which asked the automaton at every alternation as
+`parse()` does, took 170 ms where `parse()` took 260: the matcher was never
+the cost, `LtmNfa::rank` was (1,170 of 2,700 samples). The byte dispatch is
+what the table shows.
+
+**What it leaves.** With the flag on the profile is malloc, `Match`
+building and the action calls — targets 1 and 2 above, now alone. And a
+parse of a short text is not faster at all (20,000 lines of 20 bytes: 60 µs
+a parse either way): every parse builds a `GrammarMatcher`, compiles every
+rule's `Regex` and the automata again. Next, in this order:
+
+1. Keep the lowered grammar across parses (per grammar class, dropped when a
+   rule is redeclared) — the short-text cost.
+2. Build `Match` values lazily from the tree, or from a capture tape instead
+   of `ParseNode`s — the raw parse's remaining three quarters.
+3. Positional captures, then `regex` rules: the two commonest reasons a
+   plain grammar is declined.
+4. `--exe`: emit the lowered tree as C++ instead of walking it.
+5. Flip the default once `check` is silent over the module ecosystem run,
+   keeping `RAKUPP_GRAMMAR_FAST=0` for bisecting.
+
+Known difference, on purpose: `matchNode` gives up a rule body after
+8,000,000 + 16 × bytes steps; this matcher counts no steps, so a text that
+ran `parse()` into that limit matches here.
+
+### Kept across parses, and a Match built when it is read (2026-12-05)
+
+Steps 1 and 2 of the list above, both only under `RAKUPP_GRAMMAR_FAST`.
+
+**The grammar's image.** A parse used to compile every rule's `Regex`, the
+automata and the lowered tree, and throw them away. Now `grammarParse` prints
+the grammar (every rule's name, kind, pattern, parameters and literals) and
+keeps, per thread, the last eight images under that print: the rule cache,
+the rule metas and the lowered tree with its dispatch tables
+(`GrammarMatcher::adoptImage` / `stashImage`, end of `src/GrammarFast.inc`).
+An image is adopted only if the print is the same text and every rule still
+answers `hasAction` / `hasMethod` as it did and every proto automaton is
+`stillValid`; otherwise it is dropped and the parse compiles as before. A
+parse that throws stashes nothing.
+
+**A lazy Match.** A parse with no actions and no `{ make }` does nothing at
+a node but file its captures, so the result is ONE Match that keeps the tree
+and the subject; `matchForce` (`src/InterpreterRegex.cpp`) files one level of
+captures the first time `pos` or `named` is asked for, the children being
+lazy in turn. `MatchData` has the flag (`pending`), and the seven places that
+hand out `pos` / `named` (`Value::arr`, `hash`, `arrS`, `hashS`, `setArr`,
+`setHash`, `mdW`) force first. The filing code is the one `build()` runs,
+moved into `fillMatchLevel`, so there is one copy. A level is filled under a
+mutex, the flag is atomic: several threads may read one unread Match.
+`stampMatchGrammar` stops at a pending Match, which hands its grammar to its
+captures when it files them. With actions nothing changes: every node an
+action sees is built when the action fires, as before.
+
+What it costs: a Match kept from a parse keeps that parse's tree alive (the
+subject it kept already), until it has been read.
+
+**Checked.** `t/fixtures/grammar-lazy-probe.raku` reads a Match 32 ways
+(keys, `.caps`, `.chunks`, `.raku`, a child kept after its parent, `make` on
+an unread Match, `$/`, eight threads on one Match) — the same 78 lines flag
+off and on, and `t/regression/grammar-fast.raku` runs it. The three-way
+differential again, now through the image and the lazy Match: 276 files
+(those under `t/`, `examples/`, `showcase/` that run a grammar or load a
+module, and the 63 Roast grammar files), 948 parses taken in 84 of them, no
+`MISMATCH`, output the same but for one line that prints a timing.
+
+**Measured** (same corpus, best of 5, ms; "old" is the flag off):
+
+| file | raw parse, old | raw, flag on | with actions, old | actions, flag on |
+|---|---:|---:|---:|---:|
+| api.json | 322 | 28 | 624 | 280 |
+| deep.json | 302 | 28 | 797 | 413 |
+| strings.json | 367 | 46 | 511 | 196 |
+| numbers.json | 176 | 10 | 392 | 176 |
+
+A raw parse is now the matcher's time and nothing else. Read in full
+afterwards (a walk over all 91,859 nodes of api.json in Raku) it is 397 ms
+against 687: the filing is paid at the read instead, and not twice. 20,000
+parses of a 20-byte line: 563 → 189 ms raw, 1043 → 655 ms with actions.
+
+**What is left** is the action path: of api.json's 280 ms the matcher is
+some 30, the rest is building the Match each action receives and calling the
+action method. Steps 3 to 5 above stand.
+
+Known difference, on purpose: a left-recursive rule ends in X::Recursion
+from the compiled matcher directly (after firing what `parse()` would have
+fired), instead of running the guarded descent a second time.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the
