@@ -3697,6 +3697,7 @@ public:
     void seedStaticScope(const void* key, Env* env);
     std::string subsetTypeOfVar(const std::string& nm); // the SUBSET a `my Even $x` was declared with, or ""
     Value* compoundCheckSlot(struct Assign* a, bool& sameTypeOk); // `$e /= 2` on a constrained $e: its slot, else null
+    void rereadAssigned(Expr* e, Value& v); // `($n += 2) * …`: the assigned container's value now (InterpreterCore.cpp)
     void subsetMutationCheck(const Expr* target, const Value& nv); // `$x++` / `$x += 1` on a subset-typed $x
     void coerceParam(const struct Param& p, Value& v, const std::string* typeOverride = nullptr,   // bind a `T(F) $x` parameter
                      const std::string* fromOverride = nullptr, int defOverride = -1);

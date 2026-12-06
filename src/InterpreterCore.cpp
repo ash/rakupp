@@ -23053,6 +23053,67 @@ Value Interpreter::typedTreeHandler(Interpreter& I, Expr* e) {
     return I.evalBinary(b);
 }
 
+// An assignment ANSWERS ITS CONTAINER: `$n = …`, `$n op= …` and `$n .= m`
+// give back `$n` itself, and whatever uses that operand reads the container
+// when it uses it — after the operands to its right have run. So from
+// `my $n = 1`, `($n += 2) * ($n += 2)` is 5 * 5 and `(($n += 1), ($n += 1))`
+// is (3 3). The interpreter has no value standing for a container, so an
+// operation whose later operands run after an assignment operand calls this
+// once they have, and the operand is read again through its target. Right only
+// for a target whose reading runs no code and lands on the same container: a
+// variable, or one subscripted by a literal or a variable. Anything else keeps
+// the value the assignment answered. A native (`my int $n`) has no container,
+// and its value goes out marked native, so it keeps its value too.
+static Expr* rereadTarget(Expr* e) {
+    Expr* t;
+    if (e->kind == NK::Assign) {
+        auto* a = static_cast<Assign*>(e);
+        if (a->op == ":=" || a->op == "::=" || a->userOp) return nullptr;
+        t = a->target.get();
+    }
+    else if (e->kind == NK::MethodCall && static_cast<MethodCall*>(e)->mutate) t = static_cast<MethodCall*>(e)->inv.get();
+    else return nullptr;
+    auto plainVar = [](const Expr* x, bool scalarOnly) {
+        if (!x || x->kind != NK::VarExpr) return false;
+        auto* v = static_cast<const VarExpr*>(x);
+        if (v->name.size() < 2) return false;
+        if (v->nativeIntRead || v->nativeNumRead || v->nativeStrRead) return false;   // no container
+        if (scalarOnly && v->name[0] != '$') return false;
+        return v->name[1] != '.' && v->name[1] != '^';   // `$.x` is a method call
+    };
+    if (t && t->kind == NK::VarExpr) return plainVar(t, true) ? t : nullptr;
+    if (t && t->kind == NK::Index) {
+        auto* ix = static_cast<Index*>(t);
+        if (ix->multiDim || ix->zen || ix->semicolonSub || !ix->adverb.empty()) return nullptr;
+        auto undeclared = [](const Expr* x) { return !x || x->kind != NK::VarExpr || !static_cast<const VarExpr*>(x)->declare; };
+        if (!plainVar(ix->base.get(), false) || !undeclared(ix->base.get())) return nullptr;
+        const Expr* k = ix->index.get();
+        bool lit = k && (k->kind == NK::IntLit || k->kind == NK::StrLit);
+        return lit || (plainVar(k, true) && undeclared(k)) ? t : nullptr;
+    }
+    return nullptr;
+}
+
+void Interpreter::rereadAssigned(Expr* e, Value& v) {
+    if (e->kind != NK::Assign && e->kind != NK::MethodCall) return;
+    if (v.natBits()) return;
+    Expr* t = rereadTarget(e);
+    if (!t) return;
+    // `(my $n = 2) * …`: the declaration ran once; its variable is read by name
+    if (t->kind == NK::VarExpr && static_cast<VarExpr*>(t)->declare) {
+        if (Value* p = tctx().cur ? tctx().cur->find(static_cast<VarExpr*>(t)->name) : nullptr) v = *p;
+        return;
+    }
+    Value w = eval(t);
+    // an element of a native array has no container either: `(@uint[0] = -1)`
+    // passes the -1 on through, not the element it wrapped to
+    if (t->kind == NK::Index && (w.t == VT::Int || w.t == VT::Num)) {
+        nativeIndexTag(static_cast<Index*>(t), w);
+        if (w.natBits()) return;
+    }
+    v = std::move(w);
+}
+
 Value Interpreter::evalBinary(Binary* b) {
     const std::string& op = b->op;
     // A special-cased operator goes straight to its own arm (binaryArm): every
@@ -23296,6 +23357,7 @@ Value Interpreter::evalBinary(Binary* b) {
             return typedTreeHandler(*this, b);
         Value l = eval(b->lhs.get());
         Value r = eval(b->rhs.get());
+        rereadAssigned(b->lhs.get(), l);
         if (shadowMaybe) {
             if (Value* f = lexShadowedInfix(name, l, r)) return callCallable(*f, ValueList{l, r});
             // a user multi over core operands, against the built-in it meets
@@ -23779,6 +23841,7 @@ Value Interpreter::evalBinary(Binary* b) {
     if (opEq(op, "~")) {
         // string concat coerces via .Str; honour a user-defined `method Str`/`gist`
         Value l = eval(b->lhs.get()), r = eval(b->rhs.get());
+        rereadAssigned(b->lhs.get(), l);
         if (l.hashKind == "Proxy") l = deproxy(l);
         if (r.hashKind == "Proxy") r = deproxy(r);
         // A user `multi infix:<~>` over core operands meets the built-in here,
@@ -24540,6 +24603,7 @@ Value Interpreter::evalBinary(Binary* b) {
   generic:
     Value l = eval(b->lhs.get());
     Value r = eval(b->rhs.get());
+    rereadAssigned(b->lhs.get(), l);
     if (opEq(op, "**") && l.natBits() && !l.natFloat && nativeIntPowNegative(l, r, b->rhs.get()))
         return Value::integer(0);
     if (l.natBits() || r.natBits()) {
@@ -25085,11 +25149,14 @@ Value Interpreter::evalUnary(Unary* u) {
         auto isSlipV = [](const Value& v) { return v.t == VT::Array && v.arr() && v.s == "Slip"; };
         if (u->operand->kind == NK::ListExpr && static_cast<ListExpr*>(u->operand.get())->items.size() != 1) {
             auto* le = static_cast<ListExpr*>(u->operand.get());
+            std::vector<std::pair<size_t, Expr*>> assigned;   // (operand, expression) of an assignment
             for (auto& ie : le->items) {
                 Value v = eval(ie.get());
                 if (isSlipV(v)) { for (auto& x : *v.arr()) items.push_back(x); continue; }
+                if (ie->kind == NK::Assign || ie->kind == NK::MethodCall) assigned.emplace_back(items.size(), ie.get());
                 items.push_back(std::move(v));
             }
+            for (auto [k, e] : assigned) rereadAssigned(e, items[k]);   // read once the rest has run
         }
         else {
             Value v = u->operand->kind == NK::ListExpr
@@ -26291,6 +26358,7 @@ ValueList Interpreter::evalArgs(const std::vector<ExprPtr>& exprs) {
     // one allocation for the common case (a slip may still grow it): growing
     // from empty went 1 → 2 → 4, two allocations for every two-argument call
     args.reserve(exprs.size());
+    std::vector<std::pair<size_t, Expr*>> assigned;   // (argument, expression) of an assignment (rereadAssigned)
     for (auto& a : exprs) {
         if (a->kind == NK::RegexLit && !static_cast<RegexLit*>(a.get())->isM) {
             // a regex literal passed as an argument is a Regex object, not a match
@@ -26349,9 +26417,13 @@ ValueList Interpreter::evalArgs(const std::vector<ExprPtr>& exprs) {
                 static_cast<NameTerm*>(static_cast<MethodCall*>(a.get())->inv.get())->name == "Proxy";
             if (v.t == VT::Hash && v.hashKind == "Proxy" && v.hash() && !freshProxy) v = deproxy(v);
             if (v.t == VT::Pair && syntacticNamedArg(a.get(), v)) v.namedArg = true;
+            // an assignment answers its container, read once the rest has run
+            if (&a != &exprs.back() && (a->kind == NK::Assign || a->kind == NK::MethodCall))
+                assigned.emplace_back(args.size(), a.get());
             args.push_back(std::move(v));
         }
     }
+    for (auto [k, e] : assigned) rereadAssigned(e, args[k]);
     return args;
 }
 
@@ -29893,6 +29965,7 @@ struct RatLitParts {
             auto* r = static_cast<RangeExpr*>(e);
             Value from = eval(r->from.get());
             Value to = eval(r->to.get());
+            rereadAssigned(r->from.get(), from);   // `($n += 1) .. …`: read once the end has run
             // a WhateverCODE endpoint curries the whole range: `1..*-1` is a
             // WhateverCode (bare `1..*` stays an infinite Range). Currying is
             // SYNTAX: a WhateverCode a variable, a call or a subscript hands
@@ -29973,6 +30046,7 @@ struct RatLitParts {
                 // not an infix, and stays a Pair — that is the `p->key` branch
                 // below, which never gets here.
                 Value vv0 = pairValueOf(p->value.get());
+                rereadAssigned(p->keyExpr.get(), kv);   // `($n += 1) => …`: the key is read once the value has run
                 // currying is SYNTACTIC: a `*` written there, not a Whatever a
                 // variable happens to hold (`my $k = *; $k => 1` is a Pair)
                 auto fromVar = [](const Expr* x) { return x && x->kind == NK::VarExpr; };
@@ -30391,6 +30465,7 @@ Value Interpreter::eval(Expr* e) {
             // pulled as far as it is read.
             auto endlessTail = [](const Value& src) { return isEndlessTailSource(src); };
             auto lazyTailList = [&](const Value& src) { return lazyTailOver(items, src); };
+            std::vector<std::pair<size_t, size_t>> assigned;   // (value, item) of an assignment item (rereadAssigned)
             for (size_t li = 0; li < l->items.size(); li++) {
                 auto& it = l->items[li];
                 const bool lastItem = li + 1 == l->items.size();
@@ -30466,9 +30541,12 @@ Value Interpreter::eval(Expr* e) {
                         static_cast<VarExpr*>(it.get())->name[0] == '$')
                         v.itemized = true;
                     if (it->kind == NK::Index && (v.t == VT::Int || v.t == VT::Num)) nativeIndexTag(static_cast<Index*>(it.get()), v);   // (a List keeps a native)
+                    // an assignment answers its container, read once the rest has run
+                    if (!lastItem && (it->kind == NK::Assign || it->kind == NK::MethodCall)) assigned.emplace_back(items.size(), li);
                     items.push_back(std::move(v));
                 }
             }
+            for (auto [k, li] : assigned) rereadAssigned(l->items[li].get(), items[k]);
             Value lout = listToArray(items);
             lout.isList = true; // a comma list — parenned or bare — is a List, .WHAT (List)
             if (keepIt) keepListContainers(l, lout);
@@ -30479,6 +30557,8 @@ Value Interpreter::eval(Expr* e) {
             Value a = Value::array();
             a.isList = l->isList; // word-lists are Lists (flatten in list context)
             const bool lone = l->items.size() == 1;
+            struct Held { Value v; ComposerItem shape; bool slipTail; Expr* e; };
+            std::vector<Held> held;   // the items from the first assignment on (rereadAssigned)
             for (auto& it : l->items) {
                 // what the composer's rule asks of the way an item is written (composeArrayItem)
                 ComposerItem shape{it->kind, 0, false, 0};
@@ -30493,8 +30573,18 @@ Value Interpreter::eval(Expr* e) {
                 // an element is a VALUE: a bare `/pat/` in `["a", /b+/, 4]` is the
                 // Regex itself, not an immediate match against $_
                 Value v = slipTail ? eval(static_cast<Unary*>(it.get())->operand.get()) : evalValueOf(it.get());
+                // an assignment answers its container, read once the rest has run:
+                // from there on every item is evaluated first and composed after
+                if (!held.empty() || (&it != &l->items.back() && (it->kind == NK::Assign || it->kind == NK::MethodCall) &&
+                                      rereadTarget(it.get()))) {
+                    held.push_back({std::move(v), shape, slipTail, it.get()});
+                    continue;
+                }
                 if (composeArrayItem(a, std::move(v), shape, lone, l->fromCommaList, slipTail)) return a;
             }
+            for (auto& h : held) rereadAssigned(h.e, h.v);
+            for (auto& h : held)
+                if (composeArrayItem(a, std::move(h.v), h.shape, lone, l->fromCommaList, h.slipTail)) return a;
             return a;
         }
         case NK::HashLit: {
