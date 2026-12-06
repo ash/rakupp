@@ -63,6 +63,7 @@
   header h1 { font-size: 16px; margin: 0; font-weight: 650; }
   header .tag { color: var(--muted); font-size: 12px; }
   header a { color: var(--accent2); text-decoration: none; }
+  header a.dom-link { font-size: 13px; }
   .spacer { flex: 1; }
   /* Theme switcher — an icon button that opens a System/Light/Dark menu
      (same mechanism as the Raku course). */
@@ -207,6 +208,7 @@
 <header>
   <h1>Raku<span style="color:var(--accent)">.js</span> Playground</h1>
   <span class="tag" id="ver">loading WebAssembly…</span>
+  <a href="dom.html" class="dom-link" title="HTML, Raku and the page they make, side by side (use js)">DOM playground →</a>
   <div class="spacer"></div>
   <span class="theme-switch">
     <button class="theme-btn" aria-label="Theme" aria-haspopup="true" aria-expanded="false">◐</button>
