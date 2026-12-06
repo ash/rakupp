@@ -76,6 +76,7 @@ struct GrammarFast {
         bool bracketAlias = false;  // NGroup: `$<x>=[ … ]` — always a plain span
         bool alsoBare = false;      // Sub: `<a=rule>` records under `rule` too
         bool argCall = false;       // Sub: arguments, or a rule with parameters (callArgs)
+        bool method = false;        // Sub: an ordinary method of the grammar (callMethod)
         bool backref = false;       // Var: `$<name>` / `$0`, read off the frame (no interpreter)
         const Node* n = nullptr;
         std::vector<FNode> kids;
@@ -140,6 +141,10 @@ struct GrammarFast {
         bool usesParams = false;   // some rule has parameters: scope_ / homes_ are kept in step
         // alternations ranked by probing; none may reach code (prepareTop)
         std::vector<const FNode*> gaps;
+        // a rule calls a method of the grammar: a parse must be prepared to
+        // take it (needPrep), and then every rule is prepared (hasMethods)
+        bool needPrep = false, hasMethods = false;
+        std::unordered_set<std::string> retried;
     };
     // ---- code in a rule ------------------------------------------------------
     // A block or an assertion is the program's own code: it runs once where
@@ -245,11 +250,19 @@ struct GrammarFast {
                 // a `regex` rule can be asked for another answer
                 if (n->ruleName != "sym") { f.meta = &gm.nameMeta(n->ruleName); f.det = n->noBack || !backtracks(*f.meta); }
                 if (f.meta && f.meta->rule && !f.meta->proto && !f.meta->noArg) f.argCall = true;
-                if (!n->ruleArgs.empty() && !f.argCall) fastDecline("arguments to a rule without parameters");
+                if (f.meta && f.meta->isMethod) {
+                    // the program's code, as a block is: the grammar is lowered
+                    // whole first, and every rule of it, since the method's own
+                    // `self.rule` may call any of them
+                    if (!preparing) { state->needPrep = true; fastDecline("a grammar method"); }
+                    state->hasMethods = true;
+                    f.method = true; f.det = true;
+                }
+                else if (!n->ruleArgs.empty() && !f.argCall) fastDecline("arguments to a rule without parameters");
                 if (f.argCall) {
                     // (the arguments are the program's code: see prepareTop)
                     if (!preparing) fastDecline("subrule arguments");
-                    if (f.meta->isMethod || f.meta->viaHow) fastDecline("a grammar method");
+                    if (f.meta->viaHow) fastDecline("a metaclass that overrides find_method");
                 }
                 if (n->ruleCapture) f.capKey = n->ruleAlias.empty() ? n->ruleName : n->ruleAlias;
                 f.alsoBare = n->ruleCapture && !n->ruleAlias.empty() && !n->aliasDotted;
@@ -754,15 +767,15 @@ struct GrammarFast {
     // in), compiledFor hands back the body for those values, and that body is
     // matched like any other rule's. k null = the first answer is wanted.
     long callArgs(const FNode& f, long pos, const FnRef* k) {
+        return callArgs(*f.meta, f.n->ruleName, f.n->ruleArgs, f.capKey, f.alsoBare, pos, k);
+    }
+    long callArgs(const NameMeta& meta, const std::string& name, const std::string& args,
+                  const std::string& capKey, bool alsoBare, long pos, const FnRef* k) {
         if (!prepared) fastDecline("subrule arguments");
         regexStackCheck();
         flushFires();
         effectsDone = true;
-        const Node* n = f.n;
-        const NameMeta& meta = *f.meta;
-        const std::string& name = n->ruleName;
-        const std::string& args = n->ruleArgs;
-        const bool alsoRule = f.alsoBare && !f.capKey.empty() && f.capKey != name && f.capKey[0] != '\x01';
+        const bool alsoRule = alsoBare && !capKey.empty() && capKey != name && capKey[0] != '\x01';
         const auto& rule = *static_cast<const GrammarMatcher::Rule*>(meta.rule);
         const bool memoise = meta.ratchet && !meta.dynDep;
         uint64_t mkey = memoKey(meta.id, pos);
@@ -772,10 +785,10 @@ struct GrammarFast {
             auto fit = memoFull.find(mkey);
             if (fit != memoFull.end()) {
                 if (!fit->second.matched) return -1;
-                if (!f.capKey.empty()) {
+                if (!capKey.empty()) {
                     ParseNode pn = fit->second.pn;
                     pn.dynScope = gm.dynScopeDepth_ && hooks->captureDyn ? hooks->captureDyn() : nullptr;
-                    push(f.capKey, alsoRule ? &name : nullptr, std::move(pn));
+                    push(capKey, alsoRule ? &name : nullptr, std::move(pn));
                 }
                 if (k) return (*k)(fit->second.end) ? fit->second.end : -1;
                 return fit->second.end;
@@ -786,14 +799,63 @@ struct GrammarFast {
         if (!re || !re->ok()) { if (memoise) memoFull[mkey]; return -1; }
         FRule& fr = ruleForRe(meta, name, re);
         if (meta.ratchet) {
-            const long e = callBody(meta, name, f.capKey, alsoRule, pos, fr, mkey, &bound);
+            const long e = callBody(meta, name, capKey, alsoRule, pos, fr, mkey, &bound);
             if (e < 0 || !k) return e;
             return (*k)(e) ? e : -1;
         }
         long r = -1;
-        if (k) return callRegex(meta, name, f.capKey, alsoRule, pos, nullptr, *k, &fr, &bound) ? 0 : -1;
-        return callRegex(meta, name, f.capKey, alsoRule, pos, nullptr, [&](long e) { r = e; return true; }, &fr, &bound) ? r : -1;
+        if (k) return callRegex(meta, name, capKey, alsoRule, pos, nullptr, *k, &fr, &bound) ? 0 : -1;
+        return callRegex(meta, name, capKey, alsoRule, pos, nullptr, [&](long e) { r = e; return true; }, &fr, &bound) ? r : -1;
     }
+
+    // ---- a method of the grammar called as a subrule (matchSubMeta's isMethod) --
+    // The method runs with a cursor as `self`; what it answers is where the
+    // parse goes on, and a capturing call records the Match it handed back.
+    std::set<std::string> methodKeys;   // (the names such Matches go by, kept for the stack)
+    long callMethod(const FNode& f, long pos) {
+        const Node* n = f.n;
+        const std::string& name = n->ruleName;
+        aboutToRun("a grammar method");
+        if (!hooks->callMethod) { noteFail(pos, name); return -1; }
+        regexStackCheck();
+        GrammarHooks::NamedMap named;
+        std::vector<std::pair<long, long>> caps((size_t)curRe->ncaps(), {-1, -1});
+        for (size_t i = frameBase; i < stk.size(); i++) {
+            const Ent& e = stk[i];
+            if (!e.key) { if (e.ci >= 0 && (size_t)e.ci < caps.size()) caps[(size_t)e.ci] = {e.pn.from, e.pn.to}; }
+            else if (!e.synth) named[*e.key] = {e.pn.from, e.pn.to};
+        }
+        const auto& params = gm.currentParams();
+        Home home(*this);
+        RxCursorCall cursor{&gm, nullptr, this};
+        long end = -1; ParseNode pn;
+        const int r = hooks->callMethod(name, n->ruleArgs, pos, named, caps, params, cursor, end, pn);
+        if (r <= 0 || end < pos) { noteFail(pos, name); return -1; }
+        if (f.capKey.empty()) return end;
+        if (pn.name.empty()) pn.name = name;
+        const bool alsoRule = f.alsoBare && f.capKey != name && f.capKey[0] != '\x01';
+        const std::string* also = alsoRule ? &*methodKeys.insert(pn.name).first : nullptr;
+        push(f.capKey, also, std::move(pn));
+        return end;
+    }
+    // The method's own `self.rule(…)`: that rule, here and now, for its first
+    // answer (RxCursorCall::callRule). Its action fires before the method goes on.
+    bool cursorRule(const std::string& name, const std::string& args, long pos, ParseNode& out) {
+        static const std::string key = "\x01cursor";
+        const NameMeta& meta = gm.nameMeta(name);
+        if (meta.viaHow) fastDecline("a metaclass that overrides find_method");
+        const size_t base = stk.size();
+        long e;
+        if (meta.rule && !meta.proto && (!meta.noArg || !args.empty()))
+            e = callArgs(meta, name, args, key, false, pos, nullptr);
+        else e = callName(meta, name, key, false, pos);
+        const bool ok = e >= 0 && stk.size() > base;
+        if (ok) out = std::move(stk.back().pn);
+        if (stk.size() > base) stk.erase(stk.begin() + (long)base, stk.end());
+        flushFires();
+        return ok;
+    }
+    long cursorBuiltin(const std::string& name, long pos) const { return builtinRuleMatch(name, s, pos, len); }
 
     void buildProtoNfa(const NameMeta& meta) {
         if (!rakupp::ltmModeOn()) fastDecline("RAKUPP_LTM=0");
@@ -953,7 +1015,7 @@ struct GrammarFast {
     }
     // Can code run under `f`? (Settled by prepareTop; false where nothing was prepared.)
     bool subtreeFx(const FNode& f) {
-        if (f.k == FK::Code || f.argCall || (f.k == FK::Var && !f.backref) || (f.k == FK::Rep && !f.n->repCode.empty())) return true;
+        if (f.k == FK::Code || f.argCall || f.method || (f.k == FK::Var && !f.backref) || (f.k == FK::Rep && !f.n->repCode.empty())) return true;
         if (f.k == FK::Sub && f.meta) {
             if (f.meta->proto) {
                 auto pit = protoInfo.find(f.meta);
@@ -986,8 +1048,8 @@ struct GrammarFast {
         for (auto& kd : f.kids) prepWalk(fr, kd, seen);
     }
     void prepRule(const NameMeta& meta, const std::string& name, std::unordered_set<const NameMeta*>& seen) {
-        if (meta.isMethod || meta.viaHow) fastDecline("a grammar method");
-        if (meta.isWs || !meta.rule) return;
+        if (meta.viaHow) fastDecline("a metaclass that overrides find_method");
+        if (meta.isMethod || meta.isWs || !meta.rule) return;
         if (!seen.insert(&meta).second) return;
         if (!meta.noArg) { trialRule(meta, name, seen); return; }
         FRule& fr = ruleFor(meta, name);
@@ -1039,14 +1101,21 @@ struct GrammarFast {
         auto it = state->tops.find(top);
         if (it != state->tops.end()) return it->second;
         // (a grammar with no `{` anywhere has no code: nothing to do ahead)
-        bool any = false;
-        for (auto& r : gm.rules)
+        bool any = state->needPrep;
+        if (!any) for (auto& r : gm.rules)
             if (r.second.pattern.find_first_of("{$") != std::string::npos || !r.second.params.empty() || !r.second.lits.empty()) { any = true; break; }
         bool ok = false;
         if (any && grammarFastMode() == 1) {
             std::unordered_set<const NameMeta*> seen;
             preparing = true;
-            try { prepName(top, seen); ok = true; }
+            try {
+                prepName(top, seen);
+                if (state->hasMethods) {
+                    for (auto& r : gm.rules) prepName(r.first, seen);
+                    for (auto& pr : gm.protos) prepName(pr.first, seen);
+                }
+                ok = true;
+            }
             catch (const FastDecline& d) {
                 static const bool trace = std::getenv("RAKUPP_GRAMMAR_FAST_TRACE") != nullptr;
                 if (trace) std::cerr << "[grammar-fast] " << top << ": not prepared: " << d.why << "\n";
@@ -1353,6 +1422,7 @@ struct GrammarFast {
             case FK::Sub: {
                 const Node* n = f.n;
                 if (!f.meta) f.meta = &gm.nameMeta(n->ruleName);
+                if (f.method) return callMethod(f, pos);
                 if (f.argCall) return callArgs(f, pos, nullptr);
                 return callName(*f.meta, n->ruleName, f.capKey, f.alsoBare, pos, &f.target);
             }
@@ -1681,8 +1751,20 @@ bool GrammarMatcher::fastParse(const std::string& input, const std::string& top,
     size_t flushed = 0;
     const auto t0 = std::chrono::steady_clock::now();
     try {
-        GrammarFast gf(*this, input, fires, effectsDone, flushed);
-        ok = gf.run(top, subparse, out, endOut, startPos);
+        try {
+            GrammarFast gf(*this, input, fires, effectsDone, flushed);
+            ok = gf.run(top, subparse, out, endOut, startPos);
+        }
+        catch (const FastDecline&) {
+            // A method of the grammar was met by a parse that had prepared
+            // nothing: nothing has run, so prepare the grammar and go again.
+            auto st = std::static_pointer_cast<GrammarFast::State>(fastState_);
+            if (effectsDone || !st || !st->needPrep || !st->retried.insert(top).second) throw;
+            st->tops.erase(top);
+            fires.clear(); flushed = 0; out = ParseNode();
+            GrammarFast gf(*this, input, fires, effectsDone, flushed);
+            ok = gf.run(top, subparse, out, endOut, startPos);
+        }
         if (!ok) why = "no match";
     }
     catch (const FastDecline& d) {
@@ -1724,6 +1806,11 @@ bool GrammarMatcher::fastParse(const std::string& input, const std::string& top,
     for (size_t i = flushed; i < fires.size(); i++) fireLog.push_back(std::move(fires[i].fp));
     return true;
 }
+
+bool fastCursorRule(GrammarFast* gf, const std::string& name, const std::string& args, long pos, ParseNode& out) {
+    return gf->cursorRule(name, args, pos, out);
+}
+long fastCursorBuiltin(GrammarFast* gf, const std::string& name, long pos) { return gf->cursorBuiltin(name, pos); }
 
 // RAKUPP_GRAMMAR_FAST=check: are two parse trees the same tree?
 bool parseNodeSame(const ParseNode& a, const ParseNode& b, std::string& why) {

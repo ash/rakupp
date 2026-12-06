@@ -699,6 +699,59 @@ rule with parameters, a proto with a `regex` candidate and a metaclass that
 overrides `find_method`. Conjunction (`&`) and the conditional have their
 own reason now and no file in the list uses them.
 
+### A method of the grammar called as a subrule (2026-12-06)
+
+`<.panic("…")>`, `<probe>`: a name that is no rule and no proto but an
+ordinary method of the grammar. `matchSubMeta` calls it through
+`hooks.callMethod` with a cursor as `self`; the Match it hands back is where
+the parse goes on, and the cursor's own `self.rule(…)` comes back into the
+same parse through `RxCursorCall`.
+
+Here the call is the program's code, as a block is (`FNode::method`,
+`callMethod`): the grammar is prepared whole, the actions logged so far fire
+first, and every rule that can reach the call is memoised in full. Two
+things are particular to it.
+
+- **Every rule is prepared, not only what the entry rule reaches**, since
+  the method may call any of them by name (`State::hasMethods`).
+- **A grammar with a method and no `{` is not prepared by the first look**
+  (`prepareTop` goes by the rule texts). The lazy lowering meets the method,
+  sets `State::needPrep` and declines; nothing has run, so `fastParse`
+  prepares the grammar and goes again, once per entry rule.
+
+`RxCursorCall` has a `fast` pointer next to `gm` / `st`: with it set,
+`callRule` is `GrammarFast::cursorRule` — the rule at the cursor's place for
+its first answer, by `callName` or, with arguments or parameters, by
+`callArgs` (now callable without an `FNode`) — and its actions fire before
+the method goes on, as they have in parse() by then. `callBuiltin` (where
+`callsame` in a `method ws` lands) reads the same text.
+
+A method INSIDE a declarative prefix is a gap in the automaton
+(`ltmResolve` answers 0), and parse() ranks such an alternation by a probe
+with rules of its own for a method met on the way. That stays declined, with
+code under an uncovered alternation. A method after the prefix has ended
+(after `||` or a `{}`, where the error idiom `[ … || <.panic(…)> ]` has it) is taken.
+
+**Checked.** `grammar-fast-method.raku` (11 grammars, 105 lines: a method
+that dies with arguments, one that hands on to a rule — capturing,
+non-capturing, aliased —, a zero-width pass and a refusal, a rule with
+parameters called from the method, a rule that calls a method in turn, under
+`|`, in a quantifier, in a proto's candidate, inherited, after a `regex`
+that comes back to it, `callsame` to the built-in `ws`, a dynamic variable,
+a method that calls a method, one that answers no Match) under
+`t/regression/grammar-fast.raku`: the same output flag off, on and in check
+mode, 25 parses taken and none declined. The differential: 274 of 276 files
+the same; the two others print a timing and memory sizes, and differ from
+run to run with the flag off too. The five files that declined on a method
+have 30 parses taken where they had 19.
+
+The reasons left, by file: code in a grammar that could not be prepared
+whole 4, an interpolated subrule 3, code or a method under an uncovered
+alternation 3, an uncovered alternation in a rule with parameters 3, and one
+file each for arguments to a rule without parameters, lookbehind, a top rule
+with parameters, a proto with a `regex` candidate and a metaclass that
+overrides `find_method`.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the

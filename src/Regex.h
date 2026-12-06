@@ -886,6 +886,7 @@ private:
 struct RxCursorCall {
     GrammarMatcher* gm;
     Regex::MState* st;
+    GrammarFast* fast = nullptr;   // the compiled matcher is the one running (then st is null)
     bool hasRule(const std::string& name) const;
     // Match rule `name` at `pos` (args as `<rule(…)>` call text). On success fill
     // `out` (name = the rule, span, captures, subtree) and return true.

@@ -5501,7 +5501,11 @@ bool RxCursorCall::hasRule(const std::string& name) const {
     return gm->rules.count(name) || gm->protos.count(name);
 }
 
+bool fastCursorRule(GrammarFast* gf, const std::string& name, const std::string& args, long pos, ParseNode& out);
+long fastCursorBuiltin(GrammarFast* gf, const std::string& name, long pos);
+
 long RxCursorCall::callBuiltin(const std::string& name, long pos) const {
+    if (fast) return fastCursorBuiltin(fast, name, pos);
     return builtinRuleMatch(name, st->s, pos, (long)st->s.size());
 }
 
@@ -5511,6 +5515,7 @@ bool RxCursorCall::callRule(const std::string& name, const std::string& args, lo
     // the caller's frame again — the continuation answered true, so nothing
     // rolled it back for us. The rule's own action fired on completion, its
     // memo entry stands, and its highwater note is in: all as a `<name>` would.
+    if (fast) return fastCursorRule(fast, name, args, pos, out);
     static const std::string key = "\x01cursor";
     // the metaclass's find_method answer is calling THIS rule: run its body
     // rather than route the call back through the metaclass (GrammarHooks::viaHow)
