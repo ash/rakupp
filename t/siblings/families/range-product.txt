@@ -1,0 +1,52 @@
+# `[*]` over a plain Int Range answered from its endpoints by a product tree
+# (BigInt::rangeProduct), and `.reduce(&[OP])` / `reduce &[OP], RANGE` reaching
+# the same endpoint answer as the `[OP]` metaop. Class: a reduce of an Int Range
+# by a built-in operator is a question about its endpoints, whichever spelling
+# asks it.
+=== metaop-factorial
+say [*] 1..30;
+say ([*] 1..25).WHAT;
+=== metaop-variable-end
+my $n = 22; say [*] 1..$n;
+=== metaop-parens
+say [*](1..22); say [*] (1..22);
+=== metaop-times-sign
+say [×] 1..22;
+=== metaop-excluded-ends
+say [*] 1..^30; say [*] 1^..30; say [*] 1^..^5;
+=== metaop-holds-zero
+say [*] ^10; say [*] -3..3;
+=== metaop-empty
+say [*] 5..1; say [*] 1..^1;
+=== metaop-negatives
+say [*] -5..-1; say [*] -4..-1; say [*] -30..-1;
+=== metaop-not-from-one
+say [*] 17..60;
+=== metaop-several-operands
+say [*] 1..5, 2;
+=== metaop-scan
+say [\*] 1..6;
+=== metaop-rat-range
+say [*] 1.5..4;
+=== metaop-user-infix
+sub infix:<*>($, $) { 'mine' }; say [*] 1..4;
+=== method-reduce
+say (1..30).reduce(&[*]); say (1..30).reduce(&infix:<*>);
+=== method-reduce-family
+say (1..10).reduce(&[+]); say (1..10).reduce(&[min]); say (1..10).reduce(&[max]);
+=== method-reduce-big-sum
+say (1..10**12).reduce(&[+]);
+=== method-reduce-empty
+say (5..1).reduce(&[*]); say (5..1).reduce(&[+]);
+=== method-reduce-user-infix-by-name
+my &f = do { sub infix:<*>($, $) { 7 }; &infix:<*> }; say (1..4).reduce(&f);
+=== method-reduce-block
+say (1..6).reduce({ $^a * $^b });
+=== sub-reduce
+say reduce &[*], 1..30; say reduce &[+], 1..10**12;
+=== sub-produce
+say produce &[*], 1..6;
+=== sub-reduce-several
+say reduce &[*], 1..5, 6;
+=== postfix-factorial
+sub postfix:<!>(UInt:D $n) { [*] 1 .. $n }; say 30!; say 0!;
