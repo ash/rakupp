@@ -442,10 +442,158 @@ void karatsubaLimbs(uint32_t* r, const uint32_t* a, const uint32_t* b, std::size
     rippleLimbs(r + h + len, 2 * n - h - len, addLimbs(r + h, mid, len));
 }
 
+// ---------------------------------------------------------------------------
+// Multiplication by number-theoretic transform, for operands too long for
+// Karatsuba to be the fast way. The limbs are the coefficients of two
+// polynomials in x = 1e9; their product's coefficients are a convolution,
+// which a transform turns into a pointwise product. Each coefficient of the
+// convolution is under nb * 1e18, so it is computed modulo three primes whose
+// product (7.9e25) is larger, and put back together by the Chinese remainder
+// theorem straight into base-1e9 limbs and their carry. Everything is 32-bit
+// residues and 64-bit products: no 128-bit type, so it builds everywhere.
+//
+// The cost grows as n log n where Karatsuba's grows as n^1.58: over a few
+// thousand limbs the transform wins, and by a hundred thousand limbs (900,000
+// digits) it is many times faster.
+// ---------------------------------------------------------------------------
+
+// Arithmetic modulo a prime P < 2^30 in Montgomery form (x·2^32 mod P), the
+// prime a template argument so every reduction is by a constant.
+template <uint32_t P, uint32_t G>
+struct NttPrime {
+    static constexpr uint32_t mod = P;
+    static constexpr uint32_t ninv() {   // -P^-1 mod 2^32, by Newton's iteration
+        uint32_t x = P;
+        for (int i = 0; i < 5; i++) x *= 2u - P * x;
+        return 0u - x;
+    }
+    static constexpr uint32_t NINV = ninv();
+    static constexpr uint32_t R2 = (uint32_t)((((uint64_t)1 << 32) % P) * (((uint64_t)1 << 32) % P) % P);
+    static uint32_t reduce(uint64_t x) {   // x < P·2^32 → x·2^-32 mod P
+        const uint32_t m = (uint32_t)x * NINV;
+        const uint32_t t = (uint32_t)((x + (uint64_t)m * P) >> 32);
+        return t >= P ? t - P : t;
+    }
+    static uint32_t mul(uint32_t a, uint32_t b) { return reduce((uint64_t)a * b); }
+    static uint32_t add(uint32_t a, uint32_t b) { const uint32_t s = a + b; return s >= P ? s - P : s; }
+    static uint32_t sub(uint32_t a, uint32_t b) { return a >= b ? a - b : a + P - b; }
+    static uint32_t to(uint32_t a) { return mul(a, R2); }
+    static uint32_t from(uint32_t a) { return reduce(a); }
+    static uint32_t pow(uint32_t b, uint64_t e) {   // b in Montgomery form
+        uint32_t r = to(1);
+        for (; e; e >>= 1, b = mul(b, b)) if (e & 1) r = mul(r, b);
+        return r;
+    }
+    // w[len + j] = (the 2len-th root of unity)^j for every power-of-two len < n,
+    // forward or inverse
+    static std::vector<uint32_t> roots(std::size_t n, bool inverse) {
+        std::vector<uint32_t> w(std::max<std::size_t>(n, 2));
+        for (std::size_t len = 1; len < n; len <<= 1) {
+            uint32_t z = pow(to(G), (P - 1) / (2 * len));
+            if (inverse) z = pow(z, P - 2);
+            uint32_t c = to(1);
+            for (std::size_t j = 0; j < len; j++) { w[len + j] = c; c = mul(c, z); }
+        }
+        return w;
+    }
+    // decimation in frequency: natural order in, bit-reversed order out
+    static void forward(uint32_t* a, std::size_t n, const uint32_t* w) {
+        for (std::size_t len = n >> 1; len >= 1; len >>= 1)
+            for (std::size_t i = 0; i < n; i += 2 * len)
+                for (std::size_t j = 0; j < len; j++) {
+                    const uint32_t u = a[i + j], v = a[i + j + len];
+                    a[i + j] = add(u, v);
+                    a[i + j + len] = mul(sub(u, v), w[len + j]);
+                }
+    }
+    // decimation in time with the inverse roots: bit-reversed in, natural out
+    // (times n, which the caller divides out)
+    static void inverse(uint32_t* a, std::size_t n, const uint32_t* w) {
+        for (std::size_t len = 1; len < n; len <<= 1)
+            for (std::size_t i = 0; i < n; i += 2 * len)
+                for (std::size_t j = 0; j < len; j++) {
+                    const uint32_t u = a[i + j], v = mul(a[i + j + len], w[len + j]);
+                    a[i + j] = add(u, v);
+                    a[i + j + len] = sub(u, v);
+                }
+    }
+    // the cyclic convolution of a and b (both n long, n a power of two) mod P,
+    // as plain residues
+    static std::vector<uint32_t> convolve(const uint32_t* a, std::size_t na, const uint32_t* b, std::size_t nb,
+                                          std::size_t n) {
+        // (a limb is under 1e9 < 2^32, which `to` takes as it is: no `% P`)
+        std::vector<uint32_t> fa(n, 0), fb(n, 0);
+        for (std::size_t i = 0; i < na; i++) fa[i] = to(a[i]);
+        for (std::size_t i = 0; i < nb; i++) fb[i] = to(b[i]);
+        // The tables depend only on each len, not on n, so one table serves
+        // every shorter transform: kept per thread and grown when a longer
+        // product comes along (a product tree asks for every size many times)
+        thread_local std::vector<uint32_t> w, wi;
+        if (w.size() < n) { w = roots(n, false); wi = roots(n, true); }
+        forward(fa.data(), n, w.data());
+        forward(fb.data(), n, w.data());
+        for (std::size_t i = 0; i < n; i++) fa[i] = mul(fa[i], fb[i]);
+        inverse(fa.data(), n, wi.data());
+        const uint32_t ninvN = pow(to((uint32_t)(n % P)), P - 2);
+        for (std::size_t i = 0; i < n; i++) fa[i] = from(mul(fa[i], ninvN));
+        return fa;
+    }
+};
+using NttP1 = NttPrime<998244353u, 3u>;   // 119·2^23 + 1
+using NttP2 = NttPrime<167772161u, 3u>;   //   5·2^25 + 1
+using NttP3 = NttPrime<469762049u, 3u>;   //   7·2^26 + 1
+
+// From here the transform is the faster multiply; NTT_LIMBS_MAX is the longest
+// product the first prime's roots of unity reach (2^23 limbs, 75M digits).
+const std::size_t NTT_LIMBS_MIN = 1500;
+const std::size_t NTT_LIMBS_MAX = (std::size_t)1 << 23;
+
+uint64_t mulModSmall(uint64_t a, uint64_t b, uint64_t m) { return a * b % m; }   // a, b < m < 2^30
+uint64_t powModSmall(uint64_t b, uint64_t e, uint64_t m) {
+    uint64_t r = 1;
+    for (b %= m; e; e >>= 1, b = b * b % m) if (e & 1) r = r * b % m;
+    return r;
+}
+
+// r[0, na + nb) = a·b by transform; na + nb <= NTT_LIMBS_MAX
+void nttMulMag(uint32_t* r, const uint32_t* a, std::size_t na, const uint32_t* b, std::size_t nb) {
+    std::size_t n = 1;
+    while (n < na + nb - 1) n <<= 1;
+    if (unsigned long long* const budget = g_bigIntBudget) {   // the work, in the leaf kernel's units
+        unsigned long long lg = 0;
+        for (std::size_t k = n; k > 1; k >>= 1) lg++;
+        const unsigned long long cost = 9ull * n * (lg + 1);
+        if (*budget < cost) throw BigIntBudgetExceeded{};
+        *budget -= cost;
+    }
+    const std::vector<uint32_t> c1 = NttP1::convolve(a, na, b, nb, n);
+    const std::vector<uint32_t> c2 = NttP2::convolve(a, na, b, nb, n);
+    const std::vector<uint32_t> c3 = NttP3::convolve(a, na, b, nb, n);
+    const uint64_t p1 = NttP1::mod, p2 = NttP2::mod, p3 = NttP3::mod;
+    const uint64_t p1inv2 = powModSmall(p1, p2 - 2, p2);              // p1^-1 mod p2
+    const uint64_t p12 = p1 * p2;                                      // 1.7e17
+    const uint64_t p12inv3 = powModSmall(p12 % p3, p3 - 2, p3);       // (p1·p2)^-1 mod p3
+    const uint64_t p12hi = p12 / LBASE, p12lo = p12 % LBASE;
+    uint64_t carry = 0;
+    const std::size_t len = na + nb;
+    for (std::size_t k = 0; k < len; k++) {
+        uint64_t x1 = 0, x2 = 0, x3 = 0;
+        if (k < n) { x1 = c1[k]; x2 = c2[k]; x3 = c3[k]; }
+        // Garner: x = x1 + p1·u + p1·p2·v with u < p2, v < p3
+        const uint64_t u = mulModSmall((x2 + p2 - x1 % p2) % p2, p1inv2, p2);
+        const uint64_t t = x1 + p1 * u;                                // < p1·p2
+        const uint64_t v = mulModSmall((x3 + p3 - t % p3) % p3, p12inv3, p3);
+        // x + carry = t + v·p12 + carry, split at 1e9: v·p12lo and v·p12hi each fit
+        const uint64_t s = t + v * p12lo + carry;                       // < 1e18
+        r[k] = (uint32_t)(s % LBASE);
+        carry = s / LBASE + v * p12hi;
+    }
+}
+
 // r[0, na + nb) = a·b for na, nb >= 1: below the Karatsuba size the shorter
-// operand in rows of the schoolbook kernel; above it, the longer operand in
-// slices the length of the shorter, each a balanced Karatsuba product added
-// in at its offset
+// operand in rows of the schoolbook kernel; from NTT_LIMBS_MIN, by transform;
+// between, the longer operand in slices the length of the shorter, each a
+// balanced Karatsuba product added in at its offset
 void mulMag(uint32_t* r, const uint32_t* a, std::size_t na, const uint32_t* b, std::size_t nb) {
     if (na < nb) { std::swap(a, b); std::swap(na, nb); }
     if (nb < KARATSUBA_LIMBS_MIN) {
@@ -455,6 +603,7 @@ void mulMag(uint32_t* r, const uint32_t* a, std::size_t na, const uint32_t* b, s
         mulSchoolLimbs(r, b, nb, a, na, acc.data());
         return;
     }
+    if (nb >= NTT_LIMBS_MIN && na + nb <= NTT_LIMBS_MAX) { nttMulMag(r, a, na, b, nb); return; }
     std::fill(r, r + na + nb, 0u);
     Limbs scratch(karatsubaLimbsScratch(nb)), prod(2 * nb), slice(nb);
     for (std::size_t at = 0; at < na; at += nb) {
