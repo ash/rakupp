@@ -23064,7 +23064,7 @@ Value Interpreter::typedTreeHandler(Interpreter& I, Expr* e) {
 // variable, or one subscripted by a literal or a variable. Anything else keeps
 // the value the assignment answered. A native (`my int $n`) has no container,
 // and its value goes out marked native, so it keeps its value too.
-static Expr* rereadTarget(Expr* e) {
+Expr* assignRereadTarget(Expr* e) {   // (compiled code asks too: codegen/Reread.cpp)
     Expr* t;
     if (e->kind == NK::Assign) {
         auto* a = static_cast<Assign*>(e);
@@ -23097,7 +23097,7 @@ static Expr* rereadTarget(Expr* e) {
 void Interpreter::rereadAssigned(Expr* e, Value& v) {
     if (e->kind != NK::Assign && e->kind != NK::MethodCall) return;
     if (v.natBits()) return;
-    Expr* t = rereadTarget(e);
+    Expr* t = assignRereadTarget(e);
     if (!t) return;
     // `(my $n = 2) * …`: the declaration ran once; its variable is read by name
     if (t->kind == NK::VarExpr && static_cast<VarExpr*>(t)->declare) {
@@ -30576,7 +30576,7 @@ Value Interpreter::eval(Expr* e) {
                 // an assignment answers its container, read once the rest has run:
                 // from there on every item is evaluated first and composed after
                 if (!held.empty() || (&it != &l->items.back() && (it->kind == NK::Assign || it->kind == NK::MethodCall) &&
-                                      rereadTarget(it.get()))) {
+                                      assignRereadTarget(it.get()))) {
                     held.push_back({std::move(v), shape, slipTail, it.get()});
                     continue;
                 }

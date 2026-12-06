@@ -39,6 +39,17 @@ struct OperatorDecl {
 };
 std::vector<OperatorDecl> declaredOperators(Program& prog);
 std::set<std::string> declaredOperatorNames(Program& prog);
+// An assignment operand answers its container, read when it is used
+// (codegen/Reread.cpp): the infix that reads one again after its right side,
+// and the two shapes that do it — two operands, or a list's items in order.
+bool assignOperand(const Expr* e);
+bool rereadInfix(const std::string& op, const Expr* lhs);
+std::string rereadOperands(Expr* lhs, const std::string& lc, const std::string& rc,
+                           const std::function<std::string(Expr*)>& read, const std::string& applied);
+std::string rereadItems(const std::vector<ExprPtr>& items, const std::string& code, bool vl,
+                        const std::function<std::string(Expr*)>& read);
+std::string rereadHold(const std::vector<ExprPtr>& items, size_t i, const std::string& code, std::string& pre,
+                       const std::function<std::string(Expr*)>& read);
 // Why a transpiler cannot call the user's routine where the operator is
 // written, or "" when it can: an operator it evaluates itself (a thunk, a list
 // infix, `++`), a name the lexer meets only as its ASCII twin (`×`), one

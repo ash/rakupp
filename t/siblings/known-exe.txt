@@ -4,11 +4,3 @@
 # to agree must come off this list (--tier=exe --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe --accept FAMILY).
 range-product/method-reduce-user-infix-by-name
-assignment-answers-the-container/array-composer
-assignment-answers-the-container/element-and-attribute
-assignment-answers-the-container/infix-string-ops
-assignment-answers-the-container/list-items
-assignment-answers-the-container/method-arguments
-assignment-answers-the-container/native-keeps-its-value
-assignment-answers-the-container/reduce
-assignment-answers-the-container/sub-arguments

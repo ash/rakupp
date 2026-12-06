@@ -1571,7 +1571,7 @@ struct Codegen {
         if (!anySlip) {
             std::string s;
             for (size_t i = 0; i < args.size(); i++) { if (i) s += ", "; s += emitArg(args[i].get()); }
-            return "ValueList{" + s + "}";
+            return rereadItems(args, "ValueList{" + s + "}", true, [&](Expr* t) { return natElemArg(t, ex(t)); });
         }
         std::string o = "([&]()->ValueList{ ValueList __as;";
         for (auto& a : args) {
@@ -3082,6 +3082,9 @@ struct Codegen {
             }
             case NK::Binary: {
                 auto* b = static_cast<Binary*>(e);
+                if (rereadInfix(b->op, b->lhs.get()) && preKeyNode_ != b->lhs.get()) {   // `($n += 2) * …` (codegen/Reread.cpp)
+                    std::string lc = ex(b->lhs.get()), rc = ex(b->rhs.get()), ap; auto k = std::exchange(preKeyNode_, b->lhs.get()); auto kc = std::exchange(preKeyCode_, std::string("__rl")); auto v = std::exchange(preEvalNode_, b->rhs.get()); auto vc = std::exchange(preEvalCode_, std::string("__rr"));
+                    ap = ex(b); preKeyNode_ = k; preKeyCode_ = kc; preEvalNode_ = v; preEvalCode_ = vc; return rereadOperands(b->lhs.get(), lc, rc, [&](Expr* t) { return natElemArg(t, ex(t)); }, ap); }
                 // `$obj does Role`, `$x but Role`: a mixin, which the interpreter's
                 // own arm performs (the runtime operator table has no entry — compiled,
                 // it died "Unsupported operator 'does'")
@@ -3690,7 +3693,7 @@ struct Codegen {
             }
             case NK::ListExpr: {
                 auto* le = static_cast<ListExpr*>(e);
-                std::string built = "listToArray({" + argList(le->items, true) + "})";
+                std::string built = rereadItems(le->items, "listToArray({" + argList(le->items, true) + "})", false, [&](Expr* t) { return natElemArg(t, ex(t)); });
                 // a comma list — parenned or bare — is a List, as the interpreter's
                 // eval has it: `method rgbd { $a, $b, $c }` answers (…), not […]
                 return "([&]()->Value{ Value _l = " + built + "; _l.isList = true; return _l; }())";
@@ -3703,7 +3706,7 @@ struct Codegen {
                 // had fallen behind it: `[f()]`, `[do @g]` and `[%h.clone]` were one
                 // element where interpreted they are the elements, `[Nil]` kept Nil.
                 auto* l = static_cast<ArrayLit*>(e);
-                const bool lone = l->items.size() == 1;
+                const bool lone = l->items.size() == 1; std::string pre;   // (pre: the items held, rereadHold)
                 std::string s = "([&]()->Value{ Value _a = Value::array();";
                 if (l->isList) s += " _a.isList = true;";
                 for (size_t i = 0; i < l->items.size(); i++) {
@@ -3718,16 +3721,16 @@ struct Codegen {
                     }
                     // (a `|` written last of several hands over its operand, which may never end)
                     const bool slipTail = i + 1 == l->items.size() && !lone && !l->isList && unary == '|';
-                    const std::string val = slipTail ? exArg(static_cast<Unary*>(it)->operand.get())
+                    const std::string val = rereadHold(l->items, i, slipTail ? exArg(static_cast<Unary*>(it)->operand.get())
                                           : isSlip(it) ? "rtSlipShallow(" + ex(static_cast<Unary*>(it)->operand.get()) + ")"
-                                          : exArg(it);
+                                          : exArg(it), pre, [&](Expr* t) { return natElemArg(t, ex(t)); });
                     s += " if (RT.composeArrayItem(_a, " + val + ", ComposerItem{static_cast<NK>(" +
                          std::to_string(static_cast<int>(it->kind)) + "), " + (sigil ? "'" + std::string(1, sigil) + "'" : std::string("0")) +
                          ", " + (hyper ? "true" : "false") + ", " + (unary ? "'" + std::string(1, unary) + "'" : std::string("0")) + "}, " +
                          (lone ? "true" : "false") + ", " + (l->fromCommaList ? "true" : "false") + ", " +
                          (slipTail ? "true" : "false") + ")) return _a;";
                 }
-                return s + " return _a; }())";
+                return s.insert(std::string("([&]()->Value{").size(), pre) + " return _a; }())";
             }
             default: unsupported(nkName(e->kind));
         }
@@ -7841,7 +7844,7 @@ struct Codegen {
     // (no `:name(…)` pairs, no `|@slurp`).
     static bool simpleArgs(const std::vector<ExprPtr>& args) {
         for (const ExprPtr& a : args) {
-            if (a->kind == NK::Pair) return false;
+            if (a->kind == NK::Pair || (&a != &args.back() && assignOperand(a.get()))) return false;   // (an assignment is read again: rereadItems)
             if (a->kind == NK::Unary && static_cast<Unary*>(a.get())->op == "|") return false;
         }
         return true;
