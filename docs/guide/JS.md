@@ -345,6 +345,11 @@ say JS.JSON.stringify({ a => 1, b => [1, 2] });
 say EVAL '[1,2,3].map(x => x * 2)', :lang<JavaScript>;   # [2 4 6]
 ```
 
+To try `use js` against a page without a build step, the
+[DOM playground](../../rakujs/PLAYGROUND.md#the-dom-playground)
+(`rakujs/playground/dom.html`) has an HTML editor, a Raku editor and the
+result side by side; it compiles the program in the browser.
+
 `use js` is a PRAGMA, not a module: it is lowercase because it is compiler
 territory, like `strict` and `nqp`, and there is no distribution named `js` to
 find or to claim. It declares what the program targets, so the interpreter
