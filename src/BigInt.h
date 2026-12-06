@@ -122,6 +122,8 @@ struct BigInt {
     // of it the same order as the multiply. Sign is left alone: the caller owns
     // it, because it also owns the multiplier's.
     void mulLimbInPlace(uint32_t m);
+    // lo * (lo+1) * … * hi, 1 <= lo <= hi, by a balanced product tree: `[*] 1..n`
+    static BigInt rangeProduct(unsigned long long lo, unsigned long long hi);
     // truncated division (toward zero) + remainder with sign of dividend
     static void divmod(const BigInt& a, const BigInt& b, BigInt& q, BigInt& r);
 

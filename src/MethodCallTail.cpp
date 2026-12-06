@@ -2964,6 +2964,15 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             Value r; endlessReduce(op, inv, r); return r; // throws when there is no answer
         }
     }
+    // `(1..n).reduce(&[*])` asks what `[*] 1..n` asks, and gets the same answer
+    // from the endpoints (intRangeReduce): only for the engine's own operator,
+    // not a user's `infix:<*>` that happens to have its name, nor a wrapped one.
+    if (inv.t == VT::Range && m == "reduce" && args.size() == 1 && args[0].t == VT::Code && args[0].code() &&
+        args[0].code()->ci().engineInfix && args[0].code()->cold().wrappers.empty()) {
+        const std::string& n = args[0].code()->ci().name;
+        if (n == "infix:<+>" || n == "infix:<*>" || n == "infix:<×>" || n == "infix:<min>" || n == "infix:<max>")
+            if (Value r; intRangeReduce(n.substr(7, n.size() - 8), inv, r)) return r;
+    }
     // …but a range whose top is a BIGINT only LOOKS endless: `i` saturated at the
     // same sentinel. Answer the three questions that are about the endpoint from
     // the carried objects before falling into the endless arm. (Iterating such a

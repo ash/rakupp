@@ -25097,8 +25097,8 @@ Value Interpreter::evalUnary(Unary* u) {
                           : eval(u->operand.get());
             if (!listInfix && !scanForm && endlessReduce(op, v, endless)) return endless;
             // a plain Int RANGE answers `[+]`/`[min]`/`[max]` from its endpoints:
-            // `[+] 1..10**12` is Gauss, never a walk
-            if (!listInfix && !scanForm && (opEq(op, "+") || opEq(op, "min") || opEq(op, "max")))
+            // `[+] 1..10**12` is Gauss, never a walk; `[*]` is a product tree
+            if (!listInfix && !scanForm && (opEq(op, "+") || opEq(op, "*") || opEq(op, "×") || opEq(op, "min") || opEq(op, "max")))
                 if (Value fast; intRangeReduce(op, v, fast)) return fast;
             // a TRIANGLE reduce over an endless source is itself endless and
             // lazy: `([\*] 1..*)[^10]` computes ten running products
@@ -30806,6 +30806,7 @@ Value Interpreter::infixCallable(const std::string& bare) {
     op = normHyperMarkers(op, true); // &infix:<»+«> — hyper spelling
     Value code; code.t = VT::Code; code.setCode(makePayload<Callable>()); code.code()->ciM().name = bare;
     code.code()->ciM().whateverArity = 2; // an infix takes two operands (so sort treats it as a comparator)
+    code.code()->ciM().engineInfix = true;
     code.code()->ciM().builtin = [op](Interpreter& I, ValueList& a) -> Value {
         if (isSetOpStr(op) && a.size() < 2 && !isSetPredicateStr(op)) {
             if (a.empty()) return setWrap({}, setOpMinTier(op));
