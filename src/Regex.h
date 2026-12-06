@@ -335,6 +335,11 @@ struct GrammarRuleMeta {
 class Regex {
 public:
     explicit Regex(const std::string& pattern, const std::string& flags = "");
+    // A pattern a `<{ … }>` block answered: kept for the interpreter's life
+    // and called from any grammar whose block answers the same text. What an
+    // alternation of it ranks by is that grammar's rules, so its automaton is
+    // the calling matcher's (GrammarMatcher::guestNfa_), not the node's.
+    bool guest_ = false;
     bool ok() const { return ok_; }
     const std::string& obsolete() const { return obsolete_; } // non-empty: retired P5 metachar
     const std::string& badEscape() const { return badEscape_; } // non-empty: unknown backslash sequence
@@ -850,6 +855,7 @@ public:
     // checked against (nodeMeta, Regex.cpp). An address would not do — the
     // next parse's matcher is a local at the same one.
     const uint64_t serial = nextSerial();
+    std::unordered_map<const void*, std::shared_ptr<LtmNfa>> guestNfa_;
     static uint64_t nextSerial() { static std::atomic<uint64_t> n{0}; return ++n; }
     const NameMeta& nameMeta(const std::string& name);      // cached per-name metadata (see GrammarRuleMeta)
     // The LTM expansion route for this grammar's rules (see LtmExpand::grammar):

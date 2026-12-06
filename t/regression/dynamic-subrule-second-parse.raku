@@ -24,4 +24,39 @@ ck H.parse("a"), Nil, '…which the other does not match';
 grammar L { token TOP { <x>+ }; token x { <{ q[<y>] }> }; token y { \d } }
 ck ~L.parse("123"), '123', "a dynamic subrule under a quantifier, parse $_" for ^3;
 
+# The same store had a second tenant: the automaton that ranks a `|` in such
+# a pattern was built over the first matcher's rules and kept on the node,
+# so from the second parse on the alternation matched nothing. It is the
+# calling matcher's now.
+grammar A { token TOP { <item>+ % ',' }; token item { <{ q[<num> | <word>] }> }; token num { \d+ }; token word { <[a..z]>+ } }
+ck ~A.parse("12,ab,7"), '12,ab,7', "an alternation in a dynamic pattern, parse $_" for ^3;
+grammar B { token TOP { <{ q[<num> | <word>] }> }; token num { <[a..z]>+ }; token word { \d+ } }
+ck ~B.parse("ab"), 'ab', "the same alternation in another grammar ranks by that grammar's rules";
+ck ~A.parse("ab"), 'ab', '…and the first by its own';
+
+# An action of a rule such a pattern calls fires once, in its place: under an
+# alternation that is ranked by trying its branches it fired while the branch
+# was only being measured, ahead of the rules before it.
+my @fired;
+grammar P {
+    token TOP { [ <.m> <pair> | <lone> ]+ % ',' }
+    method m { self.nothing }
+    token nothing { <?> }
+    token pair { <key> '=' <{ '<val>' }> }
+    token lone { <{ '<key>' }> }
+    token key { <[a..z]>+ }
+    token val { \d+ }
+}
+class PA { method key($/) { @fired.push: "key $/" }; method val($/) { @fired.push: "val $/" }; method pair($/) { @fired.push: "pair $/" } }
+P.parse("a=1,b", :actions(PA));
+# (Rakudo fires `key b` for the branch that then fails as well: squished)
+ck @fired.squish.join('; '), 'key a; val 1; pair a=1; key b', 'actions under a dynamic pattern fire in order';
+
+# In a `token` the call commits to the pattern's first match, as a call of a
+# named rule does; in a `regex` it can be asked for another.
+grammar T { token TOP { <{ '\d+' }> \d } }
+ck T.parse("123"), Nil, 'a token does not give back into a dynamic pattern';
+grammar R { regex TOP { <{ '\d+' }> \d } }
+ck ~R.parse("123"), '123', '…a regex does';
+
 say 'PASS';

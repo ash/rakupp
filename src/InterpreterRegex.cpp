@@ -769,7 +769,10 @@ const Regex* Interpreter::dynRegexFor(const Value& v, const std::string& flags) 
     std::string key = f + '\x01' + src;
     std::lock_guard<std::mutex> lock(dynRxMutex_);
     auto it = dynRxCache_.find(key);
-    if (it == dynRxCache_.end()) it = dynRxCache_.emplace(key, std::make_shared<Regex>(src, f)).first;
+    if (it == dynRxCache_.end()) {
+        it = dynRxCache_.emplace(key, std::make_shared<Regex>(src, f)).first;
+        it->second->guest_ = true;
+    }
     const Regex* re = it->second.get();
     return re->ok() && re->root() ? re : nullptr;
 }

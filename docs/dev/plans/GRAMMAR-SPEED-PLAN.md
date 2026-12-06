@@ -846,6 +846,74 @@ The reasons left, by file: an interpolated subrule 3, and one file each for
 arguments to a rule without parameters, a top rule with parameters, a proto
 with a `regex` candidate and a metaclass that overrides `find_method`.
 
+### Interpolated subrules (2026-12-06)
+
+`<{ code }>`, an `@var` in a rule (which reaches the engine as a
+`<{ … }>`), and `<$var>`: a pattern known only when it is called.
+`FK::Sub` with `inl`, matched by `callInline`, which is matchInlineSub:
+
+- the block runs through `hooks->dynRule` with the frame's captures (it is
+  the program's code: `aboutToRun`), and answers a `Regex` the interpreter
+  keeps for its life (`dynRxCache_`);
+- that pattern is lowered when first met, per calling rule (`State::inl`),
+  and matched by `callRegex` in a frame of its own: it can be asked for
+  another answer, an aliased call records the frame as one node, it has no
+  action and no memo, and code in it runs as the calling rule's (its home
+  and its parameters);
+- it may call any rule, so a grammar with one is prepared whole, every rule
+  of it, as for a method (`needPrep`, `hasMethods`);
+- a pattern with something this matcher does not lower (a conjunction, a
+  Perl 5 regex) and nothing of the grammar in it is matched by matchNode in
+  a state of its own. One that has both is still an error after code ran.
+
+**Three faults of parse() itself, found by the fixture and by running it
+under Rakudo, and fixed in both engines.**
+
+- *An alternation inside a `<{ … }>` pattern failed from the second parse
+  on.* The pattern's `Regex` outlives every matcher, and the automaton of
+  its `|` was cached on the node, built over the rules of whichever matcher
+  met it first — whose rule bodies were gone by the next parse. Such a
+  pattern is marked (`Regex::guest_`) and its automata are kept by the
+  calling matcher (`GrammarMatcher::guestNfa_`; `State::guestNfa` here, with
+  the image).
+- *Actions of the rules such a pattern calls fired during a probe.*
+  matchInlineSub gave the callee's frame `probing` but not `probeAbove`, so
+  under an uncovered alternation `val` in `<key> '=' <{ '<val>' }>` fired
+  while the branch was only being measured, ahead of `key`. It is told now;
+  and since what the callee matched is in nobody's tree (unless aliased), a
+  memo entry could never fire it later, so the rule that made the call is
+  not memoised from a probe (`probeMethodHits_`) and is matched again for
+  real: `key`, `val`, `pair`, as Rakudo fires them.
+
+- *A `token` gave back into the pattern.* `token TOP { <{ '\d+' }> \d }`
+  matched "123": matchInlineSub threaded the caller's continuation through
+  the callee whatever the caller was. Written under `:ratchet` (the node's
+  `noBack`) the call takes the callee's first answer now, as a call of a
+  named rule does and as Rakudo has it; in a `regex` it still gives back.
+
+`t/regression/dynamic-subrule-second-parse.raku` has the three, and passes
+on both engines and on Rakudo 2026.11.
+
+**Checked.** `grammar-fast-interp.raku` (10 groups, 62 lines) under
+`t/regression/grammar-fast.raku`: the same output flag off, on and in check
+mode, 19 parses taken, none declined. The differential: 275 of 276 files the
+same, the other printing a timing. 128 files have a compiled parse.
+
+Against Rakudo the fixture differs in two ways that are not this step's:
+
+- `<$var>` in a grammar rule, with `$var` a Regex of the program, does not
+  match on either engine (`/ <$var> /` outside a grammar does);
+- Rakudo fires the action of a rule that completed in a branch which then
+  failed; parse() and this matcher fire it once (the memo).
+
+And one seen on the way, in matchNode and nothing to do with grammars: the
+first answer of `[\w+ & a .*]` on "abc!" is "abc!" where Rakudo's is "abc"
+(the first term should bound the conjunction).
+
+The reasons left, one file each: arguments to a rule without parameters, a
+top rule with parameters, a proto with a `regex` candidate and a metaclass
+that overrides `find_method`.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the

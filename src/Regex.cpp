@@ -4424,10 +4424,18 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                 if (st.grammar) st.grammar->ltmExpand(ectx);
                 {
                     std::lock_guard<std::mutex> lk(ltmBuildMutex());
+                    if (guest_ && st.grammar) {
+                        // (this matcher's rules, not those of whichever met the pattern first)
+                        auto& slot = st.grammar->guestNfa_[n];
+                        if (!slot) slot = LtmNfa::buildForAlt(*this, n, &ectx);
+                        nfa = slot.get();
+                    }
+                    else {
                     if (n->ltmNfa && !n->ltmNfa->stillValid(st.hooks))
                         n->ltmNfa.reset(); // a named rule was re-declared: rebuild
                     if (!n->ltmNfa) n->ltmNfa = LtmNfa::buildForAlt(*this, n, &ectx);
                     nfa = n->ltmNfa.get();
+                    }
                 }
                 if (nfa && !nfa->anyModelGap()) {
                     auto ranked = nfa->rank(st.s, pos);
@@ -4948,9 +4956,15 @@ bool Regex::matchInlineSub(const Node* n, const Regex* re, MState& st, long pos,
     regexStackCheck();
     MState sub{st.s, std::vector<std::pair<long, long>>(re->ncaps(), {-1, -1}), {}, {}, st.resolver, st.grammar};
     sub.hooks = st.hooks; sub.lexNames = st.lexNames; sub.curSym = st.curSym;
-    sub.startPos = pos; sub.probing = st.probing; sub.steps = st.steps;
+    sub.startPos = pos; sub.probing = st.probing; sub.probeAbove = st.probeAbove; sub.steps = st.steps;
+    // Under a probe the rules the callee calls fire nothing, as anywhere else
+    // (the frame is the caller's own level, so it is told about the probe
+    // above too). And what they matched is not in the caller's tree unless
+    // the call is aliased, so nothing could fire them later from a memo: the
+    // rule that made this call is matched again when it is called for real.
+    if ((st.probing || st.probeAbove) && st.grammar) st.grammar->probeMethodHits_++;
     const std::string& capKey = capKeyOverride ? *capKeyOverride : n->ruleName;
-    bool ok = re->matchNode(re->root(), sub, pos, [&](long end) -> bool {
+    auto done = [&](long end) -> bool {
         if (!n->ruleCapture || capKey.empty()) return k(end);
         // a `<( … )>` inside the callee trims what the SUB-MATCH reports
         long cf = sub.capFrom >= 0 ? sub.capFrom : pos, ct = sub.capTo >= 0 ? sub.capTo : end;
@@ -4976,7 +4990,16 @@ bool Regex::matchInlineSub(const Node* n, const Regex* re, MState& st, long pos,
             if (had2) st.named[*alsoName] = saved2; else st.named.erase(*alsoName);
         }
         return false;
-    });
+    };
+    // Written under :ratchet (a `token`, a `rule`), the call commits to the
+    // callee's first match, as a call of a named rule does: `<{ '\d+' }> \d`
+    // in a token does not match "123".
+    bool ok;
+    if (n->noBack) {
+        long first = -1;
+        ok = re->matchNode(re->root(), sub, pos, [&](long end) -> bool { first = end; return true; }) && done(first);
+    }
+    else ok = re->matchNode(re->root(), sub, pos, done);
     // the step budget is the whole match's, not this frame's — and the caller's
     // continuation ran INSIDE the callee's match, so take whichever counted further
     st.steps = std::max(st.steps, sub.steps);

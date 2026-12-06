@@ -77,6 +77,7 @@ struct GrammarFast {
         bool alsoBare = false;      // Sub: `<a=rule>` records under `rule` too
         bool argCall = false;       // Sub: arguments, or a rule with parameters (callArgs)
         bool method = false;        // Sub: an ordinary method of the grammar (callMethod)
+        bool inl = false;           // Sub: `<$var>` / `<{ code }>`, a pattern that is called (callInline)
         bool backref = false;       // Var: `$<name>` / `$0`, read off the frame (no interpreter)
         const Node* n = nullptr;
         std::vector<FNode> kids;
@@ -98,6 +99,7 @@ struct GrammarFast {
         bool fire = false;    // the actions class acts on it
         bool trims = false;   // `<(` / `)>` in the body: the node's span is not where the rule began and ended
         bool effects = false; // code runs somewhere under it: every answer is memoised, as parse() does
+        bool inl = false;     // an interpolated pattern's body, not a rule of the grammar
         int firstState = 0;   // 0 not worked out, 1 being worked out, 2 in `firstSet`
         First firstSet;
     };
@@ -138,6 +140,10 @@ struct GrammarFast {
         std::unordered_map<std::string, bool> tops;
         // a rule body compiled for one call's argument values (GrammarMatcher::compiledFor)
         std::unordered_map<const Regex*, std::unique_ptr<FRule>> byRe;
+        // an interpolated pattern's body, for the rule that calls it (null =
+        // it has something this matcher does not lower: matchNode matches it)
+        std::map<std::pair<const Regex*, const NameMeta*>, std::unique_ptr<FRule>> inl;
+        std::unordered_map<const void*, std::shared_ptr<LtmNfa>> guestNfa;
         bool usesParams = false;   // some rule has parameters: scope_ / homes_ are kept in step
         // a rule calls a method of the grammar: a parse must be prepared to
         // take it (needPrep), and then every rule is prepared (hasMethods)
@@ -255,8 +261,17 @@ struct GrammarFast {
             }
             case K::Subrule:
                 if (!n->aliasMore.empty()) fastDecline("<a=b=rule>");
-                if (n->inlineRx || !n->dynCode.empty()) fastDecline("interpolated subrule");
                 f.k = FK::Sub;
+                if (n->inlineRx || !n->dynCode.empty()) {
+                    // A pattern known only when it is called, and it may call
+                    // any rule: the grammar is lowered whole first, as for a
+                    // method, and the pattern itself when it is met (callInline).
+                    if (!preparing) { state->needPrep = true; fastDecline("interpolated subrule"); }
+                    state->hasMethods = true;
+                    f.inl = true; f.det = n->noBack;   // (under :ratchet the first answer is the answer)
+                    if (n->ruleCapture) f.capKey = n->ruleName;
+                    break;
+                }
                 // a `regex` rule can be asked for another answer
                 if (n->ruleName != "sym") { f.meta = &gm.nameMeta(n->ruleName); f.det = n->noBack || !backtracks(*f.meta); }
                 if (f.meta && f.meta->rule && !f.meta->proto && !f.meta->noArg) f.argCall = true;
@@ -446,7 +461,9 @@ struct GrammarFast {
             // A call that can complete without moving, and a lookahead, may fire an
             // action whatever byte is next: a branch that begins with one is never
             // ruled out by the byte.
-            case FK::Sub: r = firstOfName(f.n->ruleName, owner, depth + 1); if (r.nullable) r.all(); break;
+            case FK::Sub:
+                if (f.inl) { r.all(); r.nullable = true; break; }
+                r = firstOfName(f.n->ruleName, owner, depth + 1); if (r.nullable) r.all(); break;
             case FK::Look: r.all(); r.nullable = true; break;
             case FK::Code: case FK::Trim: r.nullable = true; break;
             case FK::Var: r.all(); r.nullable = true; break;
@@ -787,8 +804,112 @@ struct GrammarFast {
         if (!ok) scopeOut();   // (a taken answer left it out already)
         frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
         probeHere = ph0;
-        if (!completed) noteFail(pos, name);
+        if (!completed && !fr.inl) noteFail(pos, name);
         return ok;
+    }
+
+    // ---- `<$var>` and `<{ code }>`: a pattern that is called (matchInlineSub) --
+    // The callee has a frame of its own and stays live while the caller goes
+    // on; an aliased call records that frame as one node. It is no rule: no
+    // action, no memo, and the code in it runs as the calling rule's.
+    static bool inlPure(const Node* n) {
+        if (!n) return true;
+        if (n->k == K::Subrule || n->k == K::Code || n->k == K::VarMatch || n->k == K::CondRef || !n->repCode.empty()) return false;
+        for (auto& kd : n->kids) if (!inlPure(kd.get())) return false;
+        return inlPure(n->sep.get());
+    }
+    FRule* inlineRule(const Regex* re, const NameMeta& meta, const std::string& name) {
+        const auto key = std::make_pair(re, &meta);
+        auto it = state->inl.find(key);
+        if (it != state->inl.end()) return it->second.get();
+        const bool p0 = preparing; const Regex* re0 = curRe; const FRule* rule0 = curRule;
+        const bool lt0 = lowTrims; const int ll0 = lowerLook;
+        preparing = true;
+        std::unique_ptr<FRule> fr;
+        trialDepth++;
+        try {
+            fr = makeRule(meta, name, re);
+            fr->fire = false; fr->effects = true; fr->inl = true;
+            fr->hasSym = false;
+            curRe = re; curRule = fr.get();
+            std::unordered_set<const NameMeta*> seen;
+            for (auto& kv : rules) seen.insert(kv.first);
+            for (auto& kv : protoInfo) seen.insert(kv.first);
+            prepWalk(*fr, fr->root, seen);
+        }
+        catch (const FastDecline&) {
+            trialDepth--; curRe = re0; curRule = rule0; preparing = p0; lowTrims = lt0; lowerLook = ll0;
+            // nothing of the grammar in it: matchNode can match it by itself
+            if (!inlPure(re->root())) throw;
+            state->inl.emplace(key, nullptr);
+            return nullptr;
+        }
+        catch (...) { trialDepth--; curRe = re0; curRule = rule0; preparing = p0; throw; }
+        trialDepth--; curRe = re0; curRule = rule0; preparing = p0;
+        return state->inl.emplace(key, std::move(fr)).first->second.get();
+    }
+    bool callInline(const FNode& f, long pos, const FnRef& k) {
+        const Node* n = f.n;
+        const Regex* re = n->inlineRx;
+        if (!re) {
+            // the block decides the pattern now, with the match so far beside it
+            aboutToRun("interpolated subrule");
+            if (!hooks->dynRule) return false;
+            GrammarHooks::NamedMap named;
+            std::vector<std::pair<long, long>> caps((size_t)curRe->ncaps(), {-1, -1});
+            for (size_t i = frameBase; i < stk.size(); i++) {
+                const Ent& e = stk[i];
+                if (!e.key) { if (e.ci >= 0 && (size_t)e.ci < caps.size()) caps[(size_t)e.ci] = {e.pn.from, e.pn.to}; }
+                else if (!e.synth) named[*e.key] = {e.pn.from, e.pn.to};
+            }
+            std::string flags;
+            if (n->icase) flags += 'i';
+            if (n->imark) flags += 'm';
+            Home home(*this);
+            re = hooks->dynRule(n->dynCode, frameStart, pos, named, caps, gm.currentParams(), flags);
+            if (!re) return false;
+        }
+        else if (!prepared) fastDecline("interpolated subrule");
+        if (!re->ok() || !re->root()) return false;
+        regexStackCheck();
+        // (what the callee's rules matched under a probe is in no tree: the
+        // rule that calls it is matched again for real — matchInlineSub)
+        if (probeDepth) gm.probeMethodHits_++;
+        static const NameMeta none;
+        const NameMeta& meta = curRule && curRule->meta ? *curRule->meta : none;
+        FRule* fr = inlineRule(re, meta, n->ruleName);
+        if (fr) {
+            // (the caller's parameters are still the ones in sight)
+            std::map<std::string, std::string> bound;
+            if (state->usesParams && !gm.scope_.empty()) bound = gm.scope_.back();
+            NameMeta plain; plain.rule = meta.rule;
+            if (!n->noBack) return callRegex(plain, n->ruleName, f.capKey, false, pos, nullptr, k, fr, &bound);
+            long e = -1;
+            const size_t m = stk.size();
+            if (!callRegex(plain, n->ruleName, f.capKey, false, pos, nullptr, [&](long x) { e = x; return true; }, fr, &bound)) return false;
+            if (k(e)) return true;
+            stk.erase(stk.begin() + (long)m, stk.end());
+            return false;
+        }
+        Regex::MState sub{s, std::vector<std::pair<long, long>>((size_t)re->ncaps(), {-1, -1}), {}, {}, nullptr, nullptr};
+        sub.hooks = hooks; sub.curSym = curSym; sub.startPos = pos;
+        auto done = [&](long end) -> bool {
+            if (f.capKey.empty()) return k(end);
+            const long cf = sub.capFrom >= 0 ? sub.capFrom : pos, ct = sub.capTo >= 0 ? sub.capTo : end;
+            ParseNode pn; pn.name = n->ruleName; pn.from = cf; pn.to = ct;
+            pn.named = sub.named;
+            if (!sub.children.empty()) pn.kids = std::make_shared<const ChildMap>(sub.children);
+            pn.listNames = re->listNamesPtr();
+            localizeNode(re, pn, sub.caps, sub.capReps);
+            const size_t m = stk.size();
+            push(f.capKey, nullptr, std::move(pn));
+            if (k(end)) return true;
+            stk.erase(stk.begin() + (long)m, stk.end());
+            return false;
+        };
+        if (!n->noBack) return re->matchNode(re->root(), sub, pos, done);
+        long e = -1;
+        return re->matchNode(re->root(), sub, pos, [&](long end) -> bool { e = end; return true; }) && done(e);
     }
 
     // `<name(args)>`, or a call of a rule with parameters: matchSubMeta with
@@ -980,6 +1101,18 @@ struct GrammarFast {
         LtmNfa* nfa = nullptr;
         {
             std::lock_guard<std::mutex> lk(ltmBuildMutex());
+            if (curRe->guest_) {
+                // a `<{ … }>` pattern is shared with other grammars: the
+                // automaton over this one's rules is kept with this one's image
+                auto& slot = state->guestNfa[n];
+                if (!slot) {
+                    LtmExpand ectx;
+                    ectx.hooks = hooks;
+                    gm.ltmExpand(ectx);
+                    slot = LtmNfa::buildForAlt(*curRe, n, &ectx);
+                }
+                return slot && !slot->anyModelGap() ? slot.get() : nullptr;
+            }
             if (n->ltmNfa && !n->ltmNfa->stillValid(hooks)) n->ltmNfa.reset();
             if (!n->ltmNfa) {
                 LtmExpand ectx;
@@ -1054,7 +1187,7 @@ struct GrammarFast {
     }
     // Can code run under `f`? (Settled by prepareTop; false where nothing was prepared.)
     bool subtreeFx(const FNode& f) {
-        if (f.k == FK::Code || f.argCall || f.method || (f.k == FK::Var && !f.backref) || (f.k == FK::Rep && !f.n->repCode.empty())) return true;
+        if (f.k == FK::Code || f.argCall || f.method || f.inl || (f.k == FK::Var && !f.backref) || (f.k == FK::Rep && !f.n->repCode.empty())) return true;
         if (f.k == FK::Sub && f.meta) {
             if (f.meta->proto) {
                 auto pit = protoInfo.find(f.meta);
@@ -1083,7 +1216,7 @@ struct GrammarFast {
     // and then no code of this grammar is run by this matcher at all.
     void prepWalk(FRule& fr, const FNode& f, std::unordered_set<const NameMeta*>& seen) {
         if (f.k == FK::Alt && !f.n->firstMatch) altDisp(f);
-        if (f.k == FK::Sub && f.n->ruleName != "sym") prepName(f.n->ruleName, seen);
+        if (f.k == FK::Sub && !f.inl && f.n->ruleName != "sym") prepName(f.n->ruleName, seen);
         for (auto& kd : f.kids) prepWalk(fr, kd, seen);
     }
     void prepRule(const NameMeta& meta, const std::string& name, std::unordered_set<const NameMeta*>& seen) {
@@ -1460,6 +1593,10 @@ struct GrammarFast {
             }
             case FK::Sub: {
                 const Node* n = f.n;
+                if (f.inl) {
+                    long r = -1;
+                    return callInline(f, pos, [&](long e) { r = e; return true; }) ? r : -1;
+                }
                 if (!f.meta) f.meta = &gm.nameMeta(n->ruleName);
                 if (f.method) return callMethod(f, pos);
                 if (f.argCall) return callArgs(f, pos, nullptr);
@@ -1708,6 +1845,7 @@ struct GrammarFast {
             }
             case FK::Sub: {
                 const Node* n = f.n;
+                if (f.inl) return callInline(f, pos, k);
                 const NameMeta& meta = *f.meta;
                 if (f.argCall) return callArgs(f, pos, &k) >= 0;
                 // (the one-character shortcut answers first, as in callName)
