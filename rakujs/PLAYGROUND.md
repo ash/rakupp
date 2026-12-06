@@ -180,6 +180,11 @@ in the user's own page:
 - The examples go from the simplest up: setting one element's text, an
   event handler, a table built from Raku data, page code calling Raku, and
   `data-*` attributes.
+- **💻 Run locally** gives one shell command that builds the same page on
+  your machine: it writes the editors into `raku-dom/` (`page.raku` and
+  `index.html`, the page loading `raku.js` where this page would put the
+  program), runs `rakupp --target=js --standalone page.raku -o raku.js`, and
+  opens `index.html`, which works from disk.
 - **🔗 Share** puts both editors in the link (`#html=…&raku=…`, each
   deflate-compressed as `#code=` is).
 
