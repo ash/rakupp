@@ -2169,6 +2169,9 @@ struct LazySeqState {
     // costs one switch, not one per element. appendNext resets it.
     size_t pullHint = 0;
     bool forceProbed = false;   // forceLazy has already asked once whether it ends
+    // a gather that grows by re-running its block (no coroutines: Raku.js) —
+    // the gather itself, not a view of one, which copies gatherSeq
+    bool reruns = false;
     // `42 xx 2**62`: a repeat whose length is KNOWN but far too large to build.
     // It generates on demand like an endless source (and is flagged `infinite`
     // so nothing tries to materialise it), but the iterator protocol can still

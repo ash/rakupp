@@ -25654,7 +25654,7 @@ Value Interpreter::evalUnary(Unary* u) {
             // then does the replay state start to matter
             Value arr = Value::array(); arr.isList = true; arr.s = "Seq"; arr.b = true;
             auto st = std::make_shared<LazySeqState>();
-            st->gatherSeq = true;
+            st->gatherSeq = st->reruns = true;
             st->declaredLazy = true;
             LazySeqState* stp = st.get();
             auto ran = std::make_shared<bool>(false);
@@ -25711,7 +25711,7 @@ Value Interpreter::evalUnary(Unary* u) {
         // a consumer that has asked for elements is owed them.
         Value arr = Value::array(prefix); arr.isList = true; arr.s = "Seq";
         auto st = std::make_shared<LazySeqState>();
-        st->gatherSeq = true;
+        st->gatherSeq = st->reruns = true;
         LazySeqState* stp = st.get();
         st->appendNext = [this, runGather, stp, snap](ValueList& out) -> bool {
             ValueList grown;
