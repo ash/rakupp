@@ -948,6 +948,86 @@ parse.
 The one reason left: a metaclass that overrides `find_method`
 (`advent2011-day07.t`), where finding the rule is itself the program's code.
 
+### Flag on against flag off (2026-12-06, at 26452c0f)
+
+Best of five, ms, one machine at load 2–3. The `jg` rows are the parse
+alone, timed inside the program; the others are the whole process.
+
+| workload | off | on | |
+|---|---:|---:|---:|
+| jg api.json (203 KB) | 302 | 150 | 2.0× |
+| jg deep.json (161 KB) | 350 | 206 | 1.7× |
+| jg strings.json (243 KB) | 257 | 99 | 2.6× |
+| jg numbers.json (146 KB) | 208 | 92 | 2.3× |
+| YAMLish, 1,800 lines (7,203 parses) | 757 | 427 | 1.8× |
+| showcase/json on api.json | 346 | 287 | 1.2× |
+| showcase/python `--ast`, 13 KB | 291 | 231 | 1.3× |
+| showcase/perl `--ast`, 20 KB | 218 | 204 | 1.07× |
+| showcase/js `--ast`, 58 KB | 851 | 819 | 1.04× |
+| showcase/raku-grammar on js.raku | 474 | 414 | declined |
+
+The same output both ways everywhere. Three things to take from it:
+
+- a grammar of tokens and protos with actions is about twice as fast;
+- the JS and Perl grammars are taken whole and gain almost nothing: the JS
+  parse is 543 ms of the 819. Sampled (`sample`, 1 ms, on the 58 KB input
+  and on one six times as long): 81% of the parse is under `flushFires`,
+  the grammar's action methods running in the interpreter (71% under
+  `invokeMethod`, spread over frames, array stores, method dispatch and
+  the cycle collector, with no one hot spot), and the matcher is the other
+  19%. The share is the same at both sizes. So there is nothing for the
+  matcher to win here: the cost is the actions' own Raku code;
+- the same run grows faster than its input with the flag off and on alike
+  (0.82 s at 58 KB, 11 s at 346 KB), half of it outside the parse: the
+  interpreter's matter, not the grammar's;
+- the largest grammar here, showcase/raku-grammar, is declined: "a proto
+  the LTM automaton does not cover", a reason no file of the 276 has.
+
+### A property class and a grammar's own `ws` end the prefix (2026-12-06)
+
+What kept showcase/raku-grammar out was the automaton, not this matcher:
+its identifiers are `<[A..Za..z_]> | <:L>`, a Unicode property class was a
+model gap, and so every proto and alternation that can reach a name was
+ranked by matching each candidate in full. Two changes to `LtmNfa`, both
+read off Rakudo 2026.11 and both for parse() as much as for this matcher:
+
+- **`<:L>` ends the prefix** (`accept`, a fair ranking point). Rakudo:
+  `<:L> {} <:L>+ | <[a..z]> <[a..z]>` on "abc" is "ab", and with the classes
+  exchanged "abc". (A first attempt made it a predicate that goes on
+  through the prefix; that is not what Rakudo's automaton does.)
+- **A call of `ws` ends the prefix whoever wrote the rule.** It did for the
+  built-in one; a grammar's own `token ws { … }` was read into the prefix
+  like any rule, and a branch grew by the whitespace after it. Rakudo:
+  `'ab' | 'a' <.ws> 'b '` on "ab " is "ab" with `token ws { ' '* }`, and
+  "ab " when the same rule has another name.
+
+With true longest-token ranking the showcase grammar itself was wrong in
+three places, each a candidate whose prefix is a bare name outranking a
+keyword (`while` read as a type name, `default { … }` as a routine
+declaration, a list operator's name as a bare name). An empty `{}` now ends
+the prefix of `statement:sym<expr>`, of `term:sym<name>` and, after its
+optional keywords, of `declaration:sym<routine>`. Its trees for js.raku
+(23,947 lines) and perl.raku (19,654) are what they were before, flag off
+and on, and every examples/ file parses again (59 of 59).
+
+`t/regression/ltm-property-class-and-user-ws.raku` (nine checks) passes on
+both engines and on Rakudo. The suite passes with the flag on and off
+(2,493 checks each); the differential is the same but for three files that
+print a timing or a memory size and have no grammar parse.
+
+Best of five, the parse alone, ms:
+
+| showcase/raku-grammar on | before | off | on |
+|---|---:|---:|---:|
+| js.raku (2,173 lines) | 488 | 263 | 159 |
+| perl.raku | — | 211 | 130 |
+
+"Before" is parse() ranking by full match. The JSON rows above are as they
+were (api.json 316 / 156, strings.json 267 / 100).
+
+Seen and left: `<id> [ <.sp> '+' ]*` against `'while' <!before \w> …` on
+"while x" — Rakudo takes the keyword, both engines here the name.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the

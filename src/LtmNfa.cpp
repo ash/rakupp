@@ -162,6 +162,15 @@ int LtmNfa::buildNode(const void* nv, int from, int branch, int litDepth, int de
             return cur;
         }
         case K::Any: case K::Class: {
+            // A property class (`<:L>`) ENDS the prefix, as it does in Rakudo's
+            // automaton: a fair ranking point, not a model gap. Rakudo 2026.11:
+            // `<:L> {} <:L>+ | <[a..z]> <[a..z]>` on "abc" is "ab" (the second
+            // branch has the longer prefix, two against none), and with the
+            // classes exchanged it is "abc". As a gap it sent every alternation
+            // and proto that could reach an identifier written with `<:L>` to
+            // the full-match probe.
+            if (n->k == K::Class && !n->uprop.empty() && n->clusterMembers.empty() && !n->imark)
+                return accept(from);
             if (n->k == K::Class &&
                 (!n->uprop.empty() || !n->clusterMembers.empty() || n->imark))
                 return acceptGap(from); // needs machinery phase 1 does not model
@@ -350,6 +359,12 @@ int LtmNfa::buildNode(const void* nv, int from, int branch, int litDepth, int de
                 const void* reOut = nullptr; char flag = 0;
                 int how = buildCtx_->grammar(n->ruleName, reOut, flag);
                 if (!n->ruleArgs.empty() && how != 1 && how != 5 && how != 6) return acceptGap(from);
+                // A call of `ws` ends the prefix whoever wrote the rule: the
+                // grammar's own `token ws { … }` as much as the built-in one.
+                // Rakudo 2026.11: `'ab' | 'a' <.ws> 'b '` on "ab " is "ab"
+                // with `token ws { ' '* }` declared, and "ab " when the same
+                // rule is called by any other name.
+                if (how == 1 && n->ruleName == "ws") return accept(from);
                 switch (how) {
                     case 6: return accept(from);   // a multi rule's call: the prefix ends at it
                     case 1: {
