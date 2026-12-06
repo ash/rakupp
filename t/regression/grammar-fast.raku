@@ -67,9 +67,11 @@ for $on-err.lines.grep({ .starts-with('[grammar-fast]') && !.contains(': compile
 
 # Positional captures and `regex` rules, the same three ways. Each probe has
 # a few rules the matcher still declines, named here so a new reason shows.
-for 'grammar-fast-captures.raku' => (150, /'p10: unsupported regex node'/),
-    'grammar-fast-regex.raku'    => (120, /'proto with a `regex` candidate' | 'r18: a quantifier that gives back'/),
-    'grammar-fast-code.raku'     => (60, /'never'/, 140) -> $t {
+for 'grammar-fast-captures.raku' => (150, /'p10:' .* 'unsupported regex node'/),
+    'grammar-fast-regex.raku'    => (120, /'proto with a `regex` candidate' | 'r18:' .* 'a quantifier that gives back'/),
+    'grammar-fast-code.raku'     => (60, /'never'/, 140),
+    'grammar-fast-dynamic.raku'  => (40, /'never'/, 70),
+    'grammar-fast-args.raku'     => (60, /'never'/, 140) -> $t {
     my $file = $?FILE.IO.parent.parent.add('fixtures/' ~ $t.key).Str;
     my ($min, $known, $lines) = $t.value;
     my ($o0, $) = probe-run(:$file);

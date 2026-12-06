@@ -537,10 +537,10 @@ where `parse()` runs it, and cannot be taken back.
 The code runs in the scope its rule was written in (`homes_`, pushed around
 the hook call). An exception from the program's code is the parse's.
 
-Still declined: code inside a lookahead, `:my` and dynamic variables (a rule
-whose text has `:my`, `$*`, `@*`, `%*`), `** { }`, variables and
-backreferences in the pattern. Check mode cannot run a program twice, so it
-declines code, and this part is checked by output alone.
+Declined at first, and taken since (next section): code inside a lookahead,
+`:my` and dynamic variables, `** { }`, variables and backreferences in the
+pattern. Check mode cannot run a program twice, so it declines code, and this
+part is checked by output alone.
 
 **Checked.** `t/fixtures/grammar-fast-code.raku` (22 rules; blocks,
 assertions, `make`, a counter, a log shared with the actions class; 144
@@ -557,6 +557,56 @@ The reasons left, by file: dynamic variables 14, subrule arguments 12, a
 variable in a rule 6, an unsupported node 6, frugal quantifier 5, rule
 parameters 5, a giving-back quantifier over an alternation 5, code in a
 lookahead or an unprepared grammar 4, a grammar method 4.
+
+### Dynamic variables, arguments, variables in the pattern (2026-12-06)
+
+All of it is the program's code in the sense of the section above: taken only
+in a prepared parse, and `prepareTop` now runs for a grammar whose text has a
+`{` or a `$`, or any rule with parameters.
+
+**`:my` and `$*x`.** A rule whose text touches a dynamic variable is not
+memoised, here as in `matchSubMeta` (`NameMeta::dynDep`). A `:my` rule
+(`scoped`) saves the interpreter's scope before its body and restores it
+after (`saveState` / `restoreState`), counting `dynScopeDepth_`; while that
+is non-zero every node recorded, and every firing logged, carries the
+dynamics live then (`captureDyn`), taken before the restore on the ratchet
+path. One place differs from `parse()` by construction: an inlined
+one-character rule fires on the spot there, inside the open scope, and here
+its firing is logged — so the logged firing takes the snapshot with it.
+
+**Arguments and parameters.** `<name(args)>`, and any call of a rule with
+parameters, goes through `callArgs`: the argument values are folded into the
+memo key (`evalArg`), `GrammarMatcher::compiledFor` hands back the body
+compiled for those values — the same cache `parse()` uses, `multi`
+candidates on literal values included — and that body is lowered when first
+met (`ruleForRe`, kept in `State::byRe`) and matched like any rule's.
+`scope_` and `homes_` get a frame per rule body, as `matchSubMeta` keeps
+them, so code and arguments see the right parameters; a `regex` callee's
+frame is off while its caller's continuation runs. Since a body for new
+values is lowered mid-match, `prepareTop` lowers a stand-in first
+(`trialBody`: every `$param` a literal `x`, and every `multi` candidate):
+what would be declined is declined before the parse starts.
+
+**In the pattern.** `$<name>` and `$0` backreferences are read off the frame.
+Any other variable (`$param` where the text substitution does not reach,
+`$*x`, a `:my` variable) asks the interpreter for its text (`hooks.str`).
+`** { … }` asks for its bounds when the quantifier is entered
+(`hooks.range`). Code in a lookahead runs in the lookahead's own frame, as
+`matchNode` gives it a fresh state there.
+
+**Checked.** `grammar-fast-dynamic.raku` (16 rules, 72 lines) and
+`grammar-fast-args.raku` (33 rules, 144 lines) under
+`t/regression/grammar-fast.raku`: the same output flag off and on, and every
+parse of the second is taken. The differential: 273 of 276 files the same in
+stdout, stderr and exit code; the other three print a timing or a memory
+size and run no grammar. It found the inlined-rule case above
+(`t/regression/grammar-action-my-dynamic.raku`). 115 files have a parse
+taken (103 before).
+
+The reasons left, by file: an unsupported node 6 (not broken down), an
+alternation the LTM automaton does not cover 6, a giving-back quantifier over
+an alternation 6, frugal quantifier 5, a grammar method 4, an interpolated
+subrule 3, code in a grammar that could not be prepared whole 3.
 
 ## Gates
 
