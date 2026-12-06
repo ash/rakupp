@@ -668,6 +668,37 @@ method 5, code in a grammar that could not be prepared whole 4, an
 interpolated subrule 3, an uncovered alternation in a rule with parameters 3,
 arguments to a rule without parameters 2.
 
+### `<(` and `)>` (2026-12-06)
+
+"An unsupported regex node" was one thing in all seven files: the two marks
+that trim what a rule reports. In `matchNode` they set the frame's
+`capFrom` / `capTo`, taken back when the path is backtracked over; the rule
+still ends where its body ended, and only the node's span (and so the
+action's `$/`, the caller's capture and the top-level Match) is trimmed.
+
+Here a mark is an entry on the capture stack (`FK::Trim`, slot `TRIM_FROM` /
+`TRIM_TO`), so leaving a path takes it back with everything else the path
+captured, and `freeze` reads the last one standing into the node's
+`from` / `to`. The memo and the continuation keep the real end. A rule with
+a mark is not answered from the probe memo, whose stand-in node has the
+untrimmed span.
+
+**Checked.** `grammar-fast-trim.raku` (14 grammars, 136 lines: marks in a
+quantified group, on a branch that fails, in a lookahead, in a `regex`,
+across two rules, under a probe-ranked alternation, read by an assertion and
+by a backreference) under `t/regression/grammar-fast.raku`: the same output
+flag off, on and in check mode, every parse taken. The differential: 275 of
+276 files the same; the other prints a timing. 126 files have a parse taken
+(121 before).
+
+The reasons left, by file: a grammar method 5, code in a grammar that could
+not be prepared whole 4, an interpolated subrule 3, an uncovered alternation
+in a rule with parameters 3, arguments to a rule without parameters 2, and
+one file each for lookbehind, code under an uncovered alternation, a top
+rule with parameters, a proto with a `regex` candidate and a metaclass that
+overrides `find_method`. Conjunction (`&`) and the conditional have their
+own reason now and no file in the list uses them.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the

@@ -49,7 +49,7 @@ struct GrammarFast {
     using K = Regex::K;
     using NameMeta = GrammarRuleMeta;
 
-    enum class FK : uint8_t { Lit, Class, Any, Leaf, Seq, Alt, Rep, Group, NGroup, Sub, Look, Code, Var };
+    enum class FK : uint8_t { Lit, Class, Any, Leaf, Seq, Alt, Rep, Group, NGroup, Sub, Look, Code, Var, Trim };
     struct FRule;
     // The ASCII bytes a node's match can START with, and whether it can match
     // nothing. Always a superset: it is only ever used to rule a branch OUT.
@@ -95,12 +95,16 @@ struct GrammarFast {
         std::string sym;      // `name:sym<…>`: what `<sym>` matches in the body
         bool hasSym = false;
         bool fire = false;    // the actions class acts on it
+        bool trims = false;   // `<(` / `)>` in the body: the node's span is not where the rule began and ended
         bool effects = false; // code runs somewhere under it: every answer is memoised, as parse() does
         int firstState = 0;   // 0 not worked out, 1 being worked out, 2 in `firstSet`
         First firstSet;
     };
     // A capture of the frame being matched. key = the name it is filed under;
-    // key null = a positional capture's flat slot `ci` (only from/to are used).
+    // key null = a positional capture's flat slot `ci` (only from/to are used);
+    // ci TRIM_FROM / TRIM_TO = a `<(` / `)>` mark at pn.from. A mark is a
+    // capture like any other here, so leaving a path takes it back.
+    enum : int { TRIM_FROM = -2, TRIM_TO = -3 };
     struct Ent { const std::string* key; ParseNode pn; int ci = -1; bool listCap = false; bool synth = false; };
     struct Fire { ParseNode fp; uint64_t key; long end; bool memoable; bool memoised; };
     struct Mark { size_t stk, fire; };
@@ -146,6 +150,7 @@ struct GrammarFast {
     bool prepared = false;           // this entry rule is in State::tops as true
     bool preparing = false;
     int lowerLook = 0;               // lowering inside a lookahead
+    bool lowTrims = false;           // the body being lowered has a `<(` or a `)>`
     int trialDepth = 0;              // walking a body the State does not own (a stand-in, or one made mid-match)
     // ---- ranking by probing ----------------------------------------------------
     // Where the automaton has a gap, matchNode ranks an alternation by matching
@@ -263,6 +268,10 @@ struct GrammarFast {
                 if (!preparing) fastDecline("code in a rule");
                 f.k = FK::Code;
                 break;
+            case K::CapStart: case K::CapEnd:
+                f.k = FK::Trim;
+                lowTrims = true;
+                break;
             case K::VarMatch: {
                 const std::string& v = n->lit;
                 f.k = FK::Var;
@@ -273,7 +282,8 @@ struct GrammarFast {
             }
             default:
                 fastDecline(n->k == K::Code ? "code in a rule" : n->k == K::VarMatch ? "variable in a rule"
-                          : n->k == K::Conj ? "conjunction" : "unsupported regex node");
+                          : n->k == K::Conj ? "conjunction"
+                          : n->k == K::CondRef ? "conditional" : "unsupported regex node");
         }
         return f;
     }
@@ -308,7 +318,11 @@ struct GrammarFast {
                 }
             }
         }
-        fr->root = lower(re, re->root());
+        const bool t0 = lowTrims;
+        lowTrims = false;
+        try { fr->root = lower(re, re->root()); } catch (...) { lowTrims = t0; throw; }
+        fr->trims = lowTrims;
+        lowTrims = t0;
         return fr;
     }
     // The body `compiledFor` made for one call's argument values. It is
@@ -412,7 +426,7 @@ struct GrammarFast {
             // ruled out by the byte.
             case FK::Sub: r = firstOfName(f.n->ruleName, owner, depth + 1); if (r.nullable) r.all(); break;
             case FK::Look: r.all(); r.nullable = true; break;
-            case FK::Code: r.nullable = true; break;
+            case FK::Code: case FK::Trim: r.nullable = true; break;
             case FK::Var: r.all(); r.nullable = true; break;
         }
         return r;
@@ -488,6 +502,8 @@ struct GrammarFast {
         for (size_t i = base; i < stk.size(); i++) {
             Ent& e = stk[i];
             if (!e.key) {   // a positional capture: the last one standing has the slot
+                if (e.ci == TRIM_FROM) pn.from = e.pn.from;
+                else if (e.ci == TRIM_TO) pn.to = e.pn.from;
                 if (e.ci >= 0 && (size_t)e.ci < pn.caps.size()) pn.caps[(size_t)e.ci] = {e.pn.from, e.pn.to};
                 if (e.listCap && reps) (*reps)[e.ci].push_back({e.pn.from, e.pn.to});
                 continue;
@@ -611,7 +627,7 @@ struct GrammarFast {
                 return f.end;
             }
         }
-        const bool measuring = probeDepth > 0 && memoise && !fr.effects && !bound;
+        const bool measuring = probeDepth > 0 && memoise && !fr.effects && !fr.trims && !bound;
         if (measuring) {
             auto pit = probeMemo.find(mkey);
             if (pit != probeMemo.end()) {
@@ -1342,6 +1358,12 @@ struct GrammarFast {
             }
             case FK::Code: return code(f, pos);
             case FK::Var: return var(f, pos);
+            case FK::Trim: {
+                Ent e{nullptr, ParseNode{}, f.n->k == K::CapStart ? (int)TRIM_FROM : (int)TRIM_TO};
+                e.pn.from = e.pn.to = pos;
+                stk.push_back(std::move(e));
+                return pos;
+            }
             case FK::Look: {
                 if (f.kids.empty()) return pos;
                 // an isolated frame: nothing it captures is kept, `<sym>` is not its caller's
