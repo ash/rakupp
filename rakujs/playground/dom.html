@@ -608,7 +608,10 @@ $('localBtn').onclick = async e => {
   $('localCmd').value = cmd;
   try { await navigator.clipboard.writeText(cmd); $('localTitle').textContent = 'Command copied to clipboard ✓'; }
   catch (_) { $('localTitle').textContent = 'Copy this command'; }
+  pop.style.right = '';
   pop.hidden = false;
+  const left = pop.getBoundingClientRect().left;   // pinned to the button's right edge: keep it on screen
+  if (left < 14) pop.style.right = (14 - left) * -1 + 'px';
   $('localCmd').select();
 };
 document.addEventListener('click', e => { if (!e.target.closest('.dropdown')) { $('sharePop').hidden = true; $('localPop').hidden = true; } });
