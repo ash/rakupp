@@ -81,9 +81,13 @@
   .gutter-v { cursor: col-resize; background: var(--border); }
   .gutter-h { cursor: row-resize; background: var(--border); }
   .gutter-v:hover, .gutter-h:hover { background: var(--accent2); }
+  /* Narrow: one column that scrolls, each panel a usable height. */
   @media (max-width: 800px) {
-    main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    body { height: auto; }
+    main { grid-template-columns: 1fr; grid-template-rows: auto auto; }
     main > .gutter-v { display: none; }
+    #left  { grid-template-rows: 260px 5px 300px; }
+    #right { grid-template-rows: 340px 5px 220px; }
   }
   .pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   .label { display: flex; align-items: center; gap: 16px; padding: 0 14px; min-height: 30px;
@@ -201,52 +205,17 @@
 
 const EXAMPLES = [
   {
-    name: 'Attributes: jump to a line',
+    name: 'Hello, DOM',
     html: `<!DOCTYPE html>
 <html>
-<head>
-<style>
-  body { font: 14px system-ui; margin: 12px; }
-  #lines { height: 180px; overflow: auto; border: 1px solid #ccc; }
-  #lines div { padding: 6px 10px; border-bottom: 1px solid #eee; }
-  #lines .hit { background: #ffe08a; }
-</style>
-</head>
-<body>
-  <p>Line: <input id="line" type="number" value="12" min="1" style="width:5em">
-     <button id="go">Jump</button></p>
-  <div id="lines"></div>
+<body style="font: 16px system-ui; margin: 16px">
+  <h1 id="title">…</h1>
 </body>
 </html>`,
     raku: `use js;
 my $doc = JS.document;
-
-# fill the box: one div per line, its number in a data-* attribute
-for 1..40 -> $n {
-    my $div = $doc.createElement('div');
-    $div<data-fileline> = $n * 3;        # a hyphenated key is the attribute
-    $div<id>            = "row$n";       # any other key is a property
-    $div<textContent>   = "row $n starts at line {$n * 3}";
-    $doc.getElementById('lines').appendChild($div);
-}
-
-sub jump-to($line) is export {
-    my $tag;
-    for $doc.querySelectorAll('[data-fileline]').list -> $elem {
-        $elem.classList.remove('hit');
-        last unless $elem<data-fileline> <= $line;
-        $tag = $elem;
-    }
-    with $tag {
-        .classList.add('hit');
-        .scrollIntoView;
-        note "line $line is in {.<id>}";
-    }
-    else { note "line $line is before the first row" }
-}
-
-$doc.getElementById('go').addEventListener('click',
-    -> $ { jump-to(+$doc.getElementById('line')<value>) });
+$doc.getElementById('title')<textContent> = 'Hello from Raku!';
+say 'the title is set';
 `,
   },
   {
@@ -330,6 +299,55 @@ say "{$doc.querySelectorAll('tr[data-prime]').elems} primes";
 sub greet($who) is export { "Hello, {$who.tc}, from Raku!" }
 sub add-all(*@n) is export { [+] @n }
 say 'the program has run; its subs are globals now';
+`,
+  },
+  {
+    name: 'Attributes: jump to a line',
+    html: `<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { font: 14px system-ui; margin: 12px; }
+  #lines { height: 180px; overflow: auto; border: 1px solid #ccc; }
+  #lines div { padding: 6px 10px; border-bottom: 1px solid #eee; }
+  #lines .hit { background: #ffe08a; }
+</style>
+</head>
+<body>
+  <p>Line: <input id="line" type="number" value="12" min="1" style="width:5em">
+     <button id="go">Jump</button></p>
+  <div id="lines"></div>
+</body>
+</html>`,
+    raku: `use js;
+my $doc = JS.document;
+
+# fill the box: one div per line, its number in a data-* attribute
+for 1..40 -> $n {
+    my $div = $doc.createElement('div');
+    $div<data-fileline> = $n * 3;        # a hyphenated key is the attribute
+    $div<id>            = "row$n";       # any other key is a property
+    $div<textContent>   = "row $n starts at line {$n * 3}";
+    $doc.getElementById('lines').appendChild($div);
+}
+
+sub jump-to($line) is export {
+    my $tag;
+    for $doc.querySelectorAll('[data-fileline]').list -> $elem {
+        $elem.classList.remove('hit');
+        last unless $elem<data-fileline> <= $line;
+        $tag = $elem;
+    }
+    with $tag {
+        .classList.add('hit');
+        .scrollIntoView;
+        note "line $line is in {.<id>}";
+    }
+    else { note "line $line is before the first row" }
+}
+
+$doc.getElementById('go').addEventListener('click',
+    -> $ { jump-to(+$doc.getElementById('line')<value>) });
 `,
   },
 ];

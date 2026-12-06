@@ -177,6 +177,9 @@ in the user's own page:
   the runtime below it.
 - A program that `use`s a module of its own cannot be compiled here: there is
   no `-I` and no files to find it in.
+- The examples go from the simplest up: setting one element's text, an
+  event handler, a table built from Raku data, page code calling Raku, and
+  `data-*` attributes.
 - **🔗 Share** puts both editors in the link (`#html=…&raku=…`, each
   deflate-compressed as `#code=` is).
 
