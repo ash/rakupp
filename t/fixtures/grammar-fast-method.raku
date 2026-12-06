@@ -47,8 +47,8 @@ grammar M4 {
     method body { @log.push: "body/{self.pos}"; my $i = self.inner; $i ?? $i.rep('!') !! $i }
     method seen { @log.push: "seen/{self.pos}"; self }
 }
-# under `|`: ranking runs no method, the longer branch wins. (A method INSIDE the
-# declarative prefix is a gap in the automaton, and parse() has that one.)
+# under `|`: ranking runs no method, the longer branch wins. (The method comes after
+# the declarative prefix here; inside it, see grammar-fast-probe-code.raku.)
 grammar M5 {
     token TOP { [ <a> | <b> | <c> ]+ }
     token a { 'x' {} <.loud('a')> 'q' }

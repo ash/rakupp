@@ -164,11 +164,20 @@ struct GrammarFast {
     // parse()'s memo remembers it, so a nest of such alternations is measured
     // once and not once per level.
     int probeDepth = 0;
+    // …and, as in matchNode, the program's code is treated three ways under a
+    // probe: a block written in the very rule whose alternation is being
+    // ranked (probeHere, MState::probing) is passed over; a method, and an
+    // assertion that reads `.made` / `.ast`, is a stand-in that passes and is
+    // counted (GrammarMatcher::probeMethodHits_); anything else runs. No
+    // action fires meanwhile: what was logged before the probe fires first,
+    // and no further (flushCap).
+    int probeHere = 0;
+    size_t flushCap = (size_t)-1;
     std::unordered_map<uint64_t, long> probeMemo;
     bool& effectsDone;               // code has run: there is no way back to parse()
     size_t& flushed;                 // fires[0..flushed) have been fired already
     long frameStart = 0;             // where the current rule was called
-    struct FullMemo { bool matched = false; long end = -1; ParseNode pn; };
+    struct FullMemo { bool matched = false; bool fired = true; long end = -1; ParseNode pn; };
     std::unordered_map<uint64_t, FullMemo> memoFull;
     std::shared_ptr<State> state;
     std::unordered_map<const NameMeta*, std::unique_ptr<FRule>>& rules;
@@ -608,6 +617,21 @@ struct GrammarFast {
         if (!state->usesParams) return;
         gm.scope_.pop_back(); gm.homes_.pop_back();
     }
+    // A rule that can reach code, answered from the memo. An entry a probe
+    // left has fired nothing: its action fires the first time it is asked for
+    // real (MemoEntry::fired), and the code under it does not run again.
+    long replayFull(FullMemo& fm, const NameMeta& meta, const std::string& name, const std::string& capKey,
+                    bool alsoRule, uint64_t mkey) {
+        if (!fm.matched) return -1;
+        const bool fireNow = !fm.fired && !probeDepth;
+        if (fireNow) fm.fired = true;
+        if (capKey.empty() && !(fireNow && meta.hasAct && canFire)) return fm.end;
+        ParseNode pn = fm.pn;
+        pn.dynScope = gm.dynScopeDepth_ && hooks->captureDyn ? hooks->captureDyn() : nullptr;
+        if (fireNow && meta.hasAct && canFire) fires.push_back({pn, mkey, fm.end, true, false});
+        if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
+        return fm.end;
+    }
     // A ratchet rule's body at `pos`: memo, frame, dynamic scope, node, firing.
     long callBody(const NameMeta& meta, const std::string& name, const std::string& capKey, bool alsoRule,
                   long pos, FRule& fr, const uint64_t mkey, const std::map<std::string, std::string>* bound) {
@@ -620,14 +644,7 @@ struct GrammarFast {
         };
         if (fr.effects && memoise) {
             auto fit = memoFull.find(mkey);
-            if (fit != memoFull.end()) {
-                if (!fit->second.matched) return -1;
-                if (!capKey.empty()) {
-                    ParseNode pn = fit->second.pn; pn.dynScope = dynNow();
-                    push(capKey, alsoRule ? &name : nullptr, std::move(pn));
-                }
-                return fit->second.end;
-            }
+            if (fit != memoFull.end()) return replayFull(fit->second, meta, name, capKey, alsoRule, mkey);
         }
         if (fr.fire && memoise && !memo.empty()) {
             auto mit = memo.find(mkey);
@@ -670,6 +687,8 @@ struct GrammarFast {
         const size_t fb0 = frameBase; const std::string* sym0 = curSym; const Regex* re0 = curRe;
         const FRule* rule0 = curRule; const long fs0 = frameStart;
         frameBase = base; curRe = fr.re; curRule = &fr; frameStart = pos;
+        const int ph0 = probeHere; probeHere = 0;
+        const long hits0 = gm.probeMethodHits_;
         if (fr.hasSym) curSym = &fr.sym;
         // a `:my` rule has a dynamic scope of its own, rolled back when it exits
         std::shared_ptr<void> savedScope = (meta.scoped && hooks->saveState) ? hooks->saveState() : nullptr;
@@ -681,10 +700,13 @@ struct GrammarFast {
         if (savedScope) { hooks->restoreState(savedScope); gm.dynScopeDepth_--; }
         scopeOut();
         frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
+        probeHere = ph0;
+        // (a probe that passed a stand-in measured that, not the rule: no memo)
+        const bool keep = fr.effects && memoise && gm.probeMethodHits_ == hits0;
         if (measuring) probeMemo[mkey] = end;
         if (replayed) dropFires(fire0);
-        if (end < 0) { if (fr.effects && memoise) memoFull[mkey]; noteFail(pos, name); return -1; }
-        if (capKey.empty() && !fr.fire && !(fr.effects && memoise)) {
+        if (end < 0) { if (keep) memoFull[mkey]; noteFail(pos, name); return -1; }
+        if (capKey.empty() && !fr.fire && !keep) {
             if (stk.size() > base) stk.erase(stk.begin() + (long)base, stk.end());
             return end;
         }
@@ -705,7 +727,7 @@ struct GrammarFast {
             // nothing moved: asked again right here it is the same completion
             if (end == pos && memoise) { fires.back().memoised = true; memo.emplace(mkey, fires.size() - 1); }
         }
-        if (fr.effects && memoise) { FullMemo& fm = memoFull[mkey]; fm.matched = true; fm.end = end; fm.pn = pn; }
+        if (keep) { FullMemo& fm = memoFull[mkey]; fm.matched = true; fm.fired = !probeDepth; fm.end = end; fm.pn = pn; }
         if (!dynAtExit) pn.dynScope = dynNow();
         if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
         return end;
@@ -723,6 +745,7 @@ struct GrammarFast {
         const FRule* rule0 = curRule; const long fs0 = frameStart;
         const std::string* symIn = fr.hasSym ? &fr.sym : curSym;
         frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn; frameStart = pos;
+        const int ph0 = probeHere; probeHere = 0;
         bool completed = false;
         std::shared_ptr<void> savedScope = (meta.scoped && hooks->saveState) ? hooks->saveState() : nullptr;
         if (savedScope) gm.dynScopeDepth_++;
@@ -747,10 +770,12 @@ struct GrammarFast {
             if (fr.fire) fires.push_back({pn, 0, end, false, false});
             if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
             frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
+            probeHere = ph0;
             scopeOut();   // the continuation is the caller's
             if (k(end)) return true;
             scopeIn(meta, bound);
             frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn; frameStart = pos;
+            probeHere = 0;
             stk.erase(stk.begin() + (long)base, stk.end());
             for (auto& e : live) stk.push_back(std::move(e));
             return false;
@@ -758,6 +783,7 @@ struct GrammarFast {
         if (savedScope) { hooks->restoreState(savedScope); gm.dynScopeDepth_--; }
         if (!ok) scopeOut();   // (a taken answer left it out already)
         frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
+        probeHere = ph0;
         if (!completed) noteFail(pos, name);
         return ok;
     }
@@ -784,14 +810,9 @@ struct GrammarFast {
                 for (auto& a : gm.splitArgs(args)) { for (char c : gm.evalArg(a)) mkey = mkey * 131 + (unsigned char)c; mkey = mkey * 131 + 1; }
             auto fit = memoFull.find(mkey);
             if (fit != memoFull.end()) {
-                if (!fit->second.matched) return -1;
-                if (!capKey.empty()) {
-                    ParseNode pn = fit->second.pn;
-                    pn.dynScope = gm.dynScopeDepth_ && hooks->captureDyn ? hooks->captureDyn() : nullptr;
-                    push(capKey, alsoRule ? &name : nullptr, std::move(pn));
-                }
-                if (k) return (*k)(fit->second.end) ? fit->second.end : -1;
-                return fit->second.end;
+                const long e = replayFull(fit->second, meta, name, capKey, alsoRule, mkey);
+                if (e < 0 || !k) return e;
+                return (*k)(e) ? e : -1;
             }
         }
         std::map<std::string, std::string> bound;
@@ -815,6 +836,11 @@ struct GrammarFast {
     long callMethod(const FNode& f, long pos) {
         const Node* n = f.n;
         const std::string& name = n->ruleName;
+        if (probeDepth) {   // a probe measures without it
+            gm.probeMethodHits_++;
+            if (pos > gm.probeMethodPos_) gm.probeMethodPos_ = pos;
+            return pos;
+        }
         aboutToRun("a grammar method");
         if (!hooks->callMethod) { noteFail(pos, name); return -1; }
         regexStackCheck();
@@ -967,14 +993,27 @@ struct GrammarFast {
     // then the longest first, ties in the order written.
     void probeOrder(const FNode& f, long pos, std::vector<int>& order) {
         std::vector<std::pair<long, int>> got;
-        struct Depth { int& d; Depth(int& x) : d(x) { d++; } ~Depth() { d--; } } depth(probeDepth);
+        // (what the code under it does to the interpreter's dynamics is taken back)
+        std::shared_ptr<void> snap = (altFx(f) && hooks->saveState) ? hooks->saveState() : nullptr;
+        struct Depth { int& d; Depth(int& x) : d(x) { d++; } ~Depth() { d--; } } depth(probeDepth), here(probeHere);
+        struct Cap { size_t& c; size_t was; Cap(size_t& x, size_t v) : c(x), was(x) { if (v < c) c = v; } ~Cap() { c = was; } }
+            cap(flushCap, fires.size());
+        // a branch that failed after a stand-in ranks by where it met it; the
+        // probe around this one, if any, sees the furthest such place
+        long furthest = gm.probeMethodPos_;
         for (size_t i = 0; i < f.kids.size(); i++) {
             const Mark m = mark();
             long e0 = -1;
+            const long hits0 = gm.probeMethodHits_;
+            gm.probeMethodPos_ = -1;
             mk(f.kids[i], pos, [&](long e) { e0 = e; return true; });
             forget(m);
             if (e0 >= 0) got.push_back({e0, (int)i});
+            else if (gm.probeMethodHits_ != hits0 && gm.probeMethodPos_ >= pos) got.push_back({gm.probeMethodPos_, (int)i});
+            if (gm.probeMethodPos_ > furthest) furthest = gm.probeMethodPos_;
         }
+        gm.probeMethodPos_ = furthest;
+        if (snap && hooks->restoreState) hooks->restoreState(snap);
         std::stable_sort(got.begin(), got.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         for (auto& g : got) order.push_back(g.second);
     }
@@ -1132,15 +1171,6 @@ struct GrammarFast {
                         auto rit = rules.find(c.meta);
                         if (rit != rules.end() && rit->second->effects) kv.second.fx = true;
                     }
-                // A probe measures without running the program, and parse() has
-                // its own rules for what a block or an assertion does under one.
-                for (const FNode* g : state->gaps)
-                    if (subtreeFx(*g)) {
-                        ok = false;
-                        static const bool trace = std::getenv("RAKUPP_GRAMMAR_FAST_TRACE") != nullptr;
-                        if (trace) std::cerr << "[grammar-fast] " << top << ": not prepared: code under an alternation the LTM automaton does not cover\n";
-                        break;
-                    }
             }
         }
         state->tops[top] = ok;
@@ -1150,8 +1180,9 @@ struct GrammarFast {
     // ran (any other failed parse is parse()'s own, and it keeps its own)
     void noteFail(long pos, const std::string& name) { if (prepared) gm.noteFail(pos, name); }
     void flushFires() {
-        if (!hooks->onRule) { flushed = fires.size(); return; }
-        while (flushed < fires.size()) { ParseNode fp = fires[flushed].fp; flushed++; hooks->onRule(std::move(fp)); }
+        const size_t upto = std::min(fires.size(), flushCap);
+        if (!hooks->onRule) { if (flushed < upto) flushed = upto; return; }
+        while (flushed < upto) { ParseNode fp = fires[flushed].fp; flushed++; hooks->onRule(std::move(fp)); }
     }
     // matchNode's K::Code: a block runs and passes, an assertion decides.
     // the code runs where its rule was written (GrammarMatcher::currentHome)
@@ -1244,6 +1275,14 @@ struct GrammarFast {
     }
     long code(const FNode& f, long pos) {
         const Node* n = f.n;
+        if (probeDepth) {
+            if (n->runOnly) { if (probeHere) return pos; }
+            else if (n->lit.find(".made") != std::string::npos || n->lit.find(".ast") != std::string::npos) {
+                gm.probeMethodHits_++;
+                if (pos > gm.probeMethodPos_) gm.probeMethodPos_ = pos;
+                return pos;
+            }
+        }
         aboutToRun("code in a rule");
         GrammarHooks::NamedMap named;
         std::vector<std::pair<long, long>> caps((size_t)curRe->ncaps(), {-1, -1});

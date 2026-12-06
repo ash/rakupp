@@ -728,8 +728,8 @@ the method goes on, as they have in parse() by then. `callBuiltin` (where
 
 A method INSIDE a declarative prefix is a gap in the automaton
 (`ltmResolve` answers 0), and parse() ranks such an alternation by a probe
-with rules of its own for a method met on the way. That stays declined, with
-code under an uncovered alternation. A method after the prefix has ended
+with rules of its own for a method met on the way. That stayed declined with
+this step, with code under an uncovered alternation (see the next section). A method after the prefix has ended
 (after `||` or a `{}`, where the error idiom `[ … || <.panic(…)> ]` has it) is taken.
 
 **Checked.** `grammar-fast-method.raku` (11 grammars, 105 lines: a method
@@ -751,6 +751,58 @@ alternation 3, an uncovered alternation in a rule with parameters 3, and one
 file each for arguments to a rule without parameters, lookbehind, a top rule
 with parameters, a proto with a `regex` candidate and a metaclass that
 overrides `find_method`.
+
+### Code and methods under a probe (2026-12-06)
+
+An alternation the automaton does not cover is ranked by matching each
+branch once for its end (`probeOrder`). Until now such an alternation with
+code anywhere under it kept the whole grammar out. `matchNode` has three
+rules for the program's code under a probe, and they are mirrored here.
+
+- **A block written in the very rule whose alternation is being ranked is
+  passed over** (`MState::probing`; here `probeHere`, a count kept per rule
+  frame). A block in a rule called from a branch runs.
+- **A method, and an assertion that reads `.made` or `.ast`, is a stand-in**:
+  it passes without running and is counted
+  (`GrammarMatcher::probeMethodHits_` / `probeMethodPos_`, the same two
+  fields parse() uses). A branch that fails after one still ranks, by where
+  it met it; a rule under which one was passed is not memoised on the
+  probe's word.
+- **Anything else runs** — an assertion, a variable in the pattern, the
+  arguments of a call, `** { … }` — and what it did to the interpreter's
+  dynamics is taken back when the ranking is done (`saveState` /
+  `restoreState`, asked only where code is reachable).
+
+No action fires under a probe. What was logged before it fires ahead of the
+first code that runs, and no further (`flushCap`); what completes under the
+probe is logged and forgotten with the branch, as before. A rule that can
+reach code is memoised in full under the probe as anywhere, with
+`FullMemo::fired` false: the first time it is asked for real its own action
+fires and its code does not run again, which is `MemoEntry::fired`
+(`replayFull`, shared by `callBody` and `callArgs`). What completed inside it
+fires when the node is built.
+
+The check in `prepareTop` that kept such grammars out is gone. An uncovered
+alternation in a rule with parameters is still declined: its body is made
+per call.
+
+**Checked.** `grammar-fast-probe-code.raku` (10 grammars, 116 lines: a method
+in the declarative prefix, a branch that is only a method, a block in the
+ranked rule and one below it, an assertion under the probe, one that reads
+`.made`, a branch that fails after a method, nested uncovered alternations,
+a dynamic variable changed under the probe, a `regex` that gives back across
+a method, a proto's candidate) under `t/regression/grammar-fast.raku`: the
+same output flag off, on and in check mode, 34 parses taken and none
+declined. The differential: 274 of 276 files the same; the two others print
+a timing and memory sizes and differ from run to run with the flag off.
+`roast/6.c/S05-grammar/methods.t` and
+`issue-64-grammar-method-subrule.raku` are taken whole now.
+
+The reasons left, by file: code in a grammar that could not be prepared
+whole 3, an interpolated subrule 3, an uncovered alternation in a rule with
+parameters 3, and one file each for arguments to a rule without parameters,
+lookbehind, a top rule with parameters, a proto with a `regex` candidate and
+a metaclass that overrides `find_method`.
 
 ## Gates
 
