@@ -783,8 +783,8 @@ fires and its code does not run again, which is `MemoEntry::fired`
 fires when the node is built.
 
 The check in `prepareTop` that kept such grammars out is gone. An uncovered
-alternation in a rule with parameters is still declined: its body is made
-per call.
+alternation in a rule with parameters was still declined by this step (see
+the next section).
 
 **Checked.** `grammar-fast-probe-code.raku` (10 grammars, 116 lines: a method
 in the declarative prefix, a branch that is only a method, a block in the
@@ -803,6 +803,48 @@ whole 3, an interpolated subrule 3, an uncovered alternation in a rule with
 parameters 3, and one file each for arguments to a rule without parameters,
 lookbehind, a top rule with parameters, a proto with a `regex` candidate and
 a metaclass that overrides `find_method`.
+
+### Lookbehind, parameterised rules under a probe, and YAMLish (2026-12-06)
+
+"Code in a grammar that could not be prepared whole" was three files, all
+YAMLish, and two reasons one behind the other.
+
+- **An uncovered alternation in a rule with parameters.** It was declined
+  because such a body is not owned by the State and could not be checked for
+  code afterwards; the last step made that check unnecessary, so the decline
+  and `State::gaps` are gone.
+- **Lookbehind** (`FK::Look` with `behind`): matchNode's scan. The inner
+  pattern's width bounds the window (`Regex::nodeWidth`, cached on the node
+  as matchNode caches it, with a state that knows the grammar so a subrule
+  has its width); from each place in it, nearest first, the pattern is
+  matched in a frame of its own for an answer that ends exactly here (`mk`
+  with that continuation, so a quantifier inside gives back to fit).
+
+**A bug of the last step, found by YAMLish.** A rule measured twice at one
+place under a probe answered the second time from `probeMemo` with a node
+that had only its span — fine while everything a probe captured was thrown
+away. But a rule that can reach code is now memoised whole under a probe,
+and it kept that empty node: `key` under `map-entry` came back with no
+children, and every mapping key was `""`. The probe memo keeps the node now
+where one was built (`probeNodes`), and a rule measured where nobody asked
+for its node is matched again when somebody does.
+
+**Checked.** `grammar-fast-lookbehind.raku` (10 grammars, 126 lines:
+lookbehind over a literal, a class, a subrule, an alternation of two widths,
+a multibyte character, a capture, a rule with an action, inside a `regex`
+that gives back; an indentation grammar whose parameterised rule has an
+uncovered alternation; the kept-node case) under
+`t/regression/grammar-fast.raku`: the same output flag off, on and in check
+mode, 31 parses taken and none declined. The differential: 275 of 276 files
+the same; the other prints a timing. `yamlish-issue-100.raku`,
+`grammar-alias-built-once.raku` and `lookbehind-one-char-window.raku` are
+taken whole. YAMLish on a 1,800-line document (300 nested entries), best of
+three, with the suite running beside it: 454 ms with the flag off, 235 ms
+with it on.
+
+The reasons left, by file: an interpolated subrule 3, and one file each for
+arguments to a rule without parameters, a top rule with parameters, a proto
+with a `regex` candidate and a metaclass that overrides `find_method`.
 
 ## Gates
 

@@ -139,8 +139,6 @@ struct GrammarFast {
         // a rule body compiled for one call's argument values (GrammarMatcher::compiledFor)
         std::unordered_map<const Regex*, std::unique_ptr<FRule>> byRe;
         bool usesParams = false;   // some rule has parameters: scope_ / homes_ are kept in step
-        // alternations ranked by probing; none may reach code (prepareTop)
-        std::vector<const FNode*> gaps;
         // a rule calls a method of the grammar: a parse must be prepared to
         // take it (needPrep), and then every rule is prepared (hasMethods)
         bool needPrep = false, hasMethods = false;
@@ -174,6 +172,9 @@ struct GrammarFast {
     int probeHere = 0;
     size_t flushCap = (size_t)-1;
     std::unordered_map<uint64_t, long> probeMemo;
+    // …with the node it built, where it built one: a rule that can reach code
+    // is memoised whole under a probe, and what it captured must be the real thing
+    std::unordered_map<uint64_t, ParseNode> probeNodes;
     bool& effectsDone;               // code has run: there is no way back to parse()
     size_t& flushed;                 // fires[0..flushed) have been fired already
     long frameStart = 0;             // where the current rule was called
@@ -277,7 +278,6 @@ struct GrammarFast {
                 f.alsoBare = n->ruleCapture && !n->ruleAlias.empty() && !n->aliasDotted;
                 break;
             case K::Look:
-                if (n->behind) fastDecline("lookbehind");
                 f.k = FK::Look;
                 lowerLook++;
                 try { if (!n->kids.empty()) f.kids.push_back(lower(re, n->kids[0].get())); }
@@ -662,12 +662,14 @@ struct GrammarFast {
             auto pit = probeMemo.find(mkey);
             if (pit != probeMemo.end()) {
                 if (pit->second < 0) return -1;
-                if (!capKey.empty()) {
-                    // (only its span can be read before the probe's captures go)
-                    ParseNode pn; pn.name = name; pn.from = pos; pn.to = pit->second;
+                if (capKey.empty()) return pit->second;
+                auto nit = probeNodes.find(mkey);
+                if (nit != probeNodes.end()) {
+                    ParseNode pn = nit->second; pn.dynScope = dynNow();
                     push(capKey, alsoRule ? &name : nullptr, std::move(pn));
+                    return pit->second;
                 }
-                return pit->second;
+                // (measured where nothing asked for its node: matched again for it)
             }
         }
         // A rule a probe measured here answers from parse()'s memo when it is
@@ -728,6 +730,7 @@ struct GrammarFast {
             if (end == pos && memoise) { fires.back().memoised = true; memo.emplace(mkey, fires.size() - 1); }
         }
         if (keep) { FullMemo& fm = memoFull[mkey]; fm.matched = true; fm.fired = !probeDepth; fm.end = end; fm.pn = pn; }
+        if (measuring) probeNodes[mkey] = pn;
         if (!dynAtExit) pn.dynScope = dynNow();
         if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
         return end;
@@ -1040,10 +1043,7 @@ struct GrammarFast {
         if (f.disp) return;
         auto d = std::make_unique<Dispatch>();
         if (!altNfa(f)) {
-            // (a body the State does not own cannot be checked for code later)
-            if (trialDepth) fastDecline("an alternation the LTM automaton does not cover, in a rule with parameters");
             f.gap = true;
-            state->gaps.push_back(&f);
             f.disp = std::move(d);
             return;
         }
@@ -1478,6 +1478,30 @@ struct GrammarFast {
                 // an isolated frame: nothing it captures is kept, `<sym>` is not its caller's
                 const Mark m = mark();
                 const size_t fb0 = frameBase; const std::string* sym0 = curSym; const long fs0 = frameStart;
+                if (f.n->behind) {
+                    // matchNode's lookbehind: the inner pattern from each place
+                    // within its own width of `pos`, nearest first, for a match
+                    // that ends exactly here
+                    const Node* n = f.n;
+                    long lookMin = n->lookMin, lookMax = n->lookMax, lookChars = n->lookChars;
+                    if (!n->lookWidthReady) {
+                        tlWidthUsedLex = false;
+                        Regex::MState wst{s, {}, {}, {}, nullptr, &gm};
+                        auto w = curRe->nodeWidth(n->kids[0].get(), wst);
+                        lookMin = w.lo; lookMax = w.hi; lookChars = w.chars;
+                        if (!tlWidthUsedLex) { n->lookMin = w.lo; n->lookMax = w.hi; n->lookChars = w.chars; n->lookWidthReady = true; }
+                    }
+                    long lo = lookMax >= 0 ? pos - lookMax : lookChars >= 0 ? charsBack(s, pos, lookChars) : 0;
+                    if (lo < 0) lo = 0;
+                    bool hit = false;
+                    for (long j = pos - lookMin; j >= lo && !hit; j--) {
+                        frameBase = stk.size(); curSym = nullptr; frameStart = j;
+                        hit = mk(f.kids[0], j, [&](long e) { return e == pos; });
+                        frameBase = fb0; curSym = sym0; frameStart = fs0;
+                        cut(m);
+                    }
+                    return (hit != n->negate) ? pos : -1;
+                }
                 frameBase = stk.size(); curSym = nullptr; frameStart = pos;
                 const long e = first(f.kids[0], pos);
                 frameBase = fb0; curSym = sym0; frameStart = fs0;
