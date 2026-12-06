@@ -13,7 +13,7 @@ whole playground: one editor, one output pane, a menu of example programs.
 > site shell) and is maintained in the
 > [raku.online](https://github.com/ash/raku.online) repository. It runs the
 > `rakujs.{js,wasm}` built here. The page in this directory is the reference
-> one: five files, no site around it, drops anywhere.
+> one: six files, no site around it, drops anywhere.
 
 ## Run it
 
@@ -37,10 +37,10 @@ streams as it is produced, so ANSI redraw programs animate live; try `life`
 
 ## Deploy it
 
-Five self-contained, same-directory files (~7 MB, dominated by the `.wasm`):
+Six self-contained, same-directory files (~7 MB, dominated by the `.wasm`):
 
 ```
-index.html   worker.js   rakujs.js   rakujs.wasm   examples.js
+index.html   dom.html   worker.js   rakujs.js   rakujs.wasm   examples.js
 ```
 
 All links are relative, so any path works — `/playground/`, `/raku/`, the site
@@ -48,13 +48,13 @@ root. Build them and copy:
 
 ```sh
 rakujs/build.sh
-cp rakujs/playground/{index.html,worker.js,rakujs.js,rakujs.wasm,examples.js} \
+cp rakujs/playground/{index.html,dom.html,worker.js,rakujs.js,rakujs.wasm,examples.js} \
    /path/to/your-site/playground/
 ```
 
 Or take a built copy without installing Emscripten: every
 [release](https://github.com/ash/rakupp/releases) attaches `rakujs-<tag>.zip`
-with exactly those five files, built by that release's CI (see
+with exactly those six files, built by that release's CI (see
 [`.github/workflows/release.yml`](../.github/workflows/release.yml)).
 
 ```sh
@@ -151,6 +151,40 @@ worker's stack, so in Safari they overflow the worker and run again on the
 page's main thread — the status line then ends in "main thread", and the page
 does not respond until the run is over
 ([INTERNALS.md](INTERNALS.md#known-limitations-single-threaded-browser-build)).
+
+## The DOM playground
+
+[`dom.html`](playground/dom.html), beside the console playground, is for
+programs that work on a web page: the HTML in one editor, the Raku in
+another, and the page they make together on the right. Press **▶ Run** (or
+⌘/Ctrl-Enter).
+
+The interpreter cannot touch a page's DOM, and `use js` is refused there by
+design, so this page does not run the interpreter. The worker compiles the
+program to JavaScript with `rakupp_to_js()` — what `rakupp --target=js
+--standalone` writes — and the page loads the HTML with that program in it
+into a sandboxed iframe. The program then runs against a real DOM, as it would
+in the user's own page:
+
+- The program goes where the HTML says `<script src="raku.js"></script>`, so
+  a page whose scripts call its `is export` subs can load it first, as a
+  real page would load the compiled file. Without that tag it goes at the end
+  of `<body>`, after the elements it looks for.
+- **Console** shows what the page logs: `say` and `note`, `console.log` from
+  the HTML's own scripts, uncaught errors and their stacks, and a compile
+  error — a parse error, or the construct outside the JavaScript core — when
+  there is one. **JavaScript** shows the program the Raku compiled to, without
+  the runtime below it.
+- A program that `use`s a module of its own cannot be compiled here: there is
+  no `-I` and no files to find it in.
+- The examples go from the simplest up: setting one element's text, an
+  event handler, a table built from Raku data, page code calling Raku, and
+  `data-*` attributes.
+- **🔗 Share** puts both editors in the link (`#html=…&raku=…`, each
+  deflate-compressed as `#code=` is).
+
+The frame is sandboxed without `allow-same-origin`, so a shared link's code
+cannot read the playground's storage; the console comes out by `postMessage`.
 
 ## Files
 

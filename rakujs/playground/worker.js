@@ -38,6 +38,7 @@ let ready = makeModule()
 
 self.onmessage = async (e) => {
   if (e.data.type === 'docs') return docLinks(e.data.src);
+  if (e.data.type === 'tojs') return toJs(e.data.src, e.data.id);
   if (e.data.type !== 'run') return;
   try { await ready; } catch (_) { /* loaderror already posted */ }
   if (!Module) { post('loaderror', { message: 'module not loaded' }); return; }
@@ -79,4 +80,17 @@ async function docLinks(src) {
   try { json = Module.ccall('rakupp_doc_links', 'string', ['string'], [src]); }
   catch (err) { post('docs', { src, error: String(err) }); return; }
   post('docs', { src, json });
+}
+
+// The DOM playground (dom.html): the program transpiled to JavaScript, as
+// `rakupp --target=js --standalone` writes it. The page runs it in an iframe
+// beside its HTML, where `use js` reaches the real DOM. `id` pairs the answer
+// with its request. rakupp_to_js prefixes 'J' to a program, 'E' to an error.
+async function toJs(src, id) {
+  try { await ready; } catch (_) { return; }
+  if (!Module) { post('tojs', { id, error: 'module not loaded' }); return; }
+  let r;
+  try { r = Module.ccall('rakupp_to_js', 'string', ['string'], [src]); }
+  catch (err) { Module = null; ready = makeModule(); post('tojs', { id, error: String(err) }); return; }
+  post('tojs', r[0] === 'J' ? { id, js: r.slice(1) } : { id, error: r.slice(1) });
 }

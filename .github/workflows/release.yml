@@ -1163,7 +1163,7 @@ jobs:
           # 1) reusable Raku.js build + playground (drop into a site's /playground/)
           ( cd rakujs/playground &&
             zip -q -X "$GITHUB_WORKSPACE/rakujs-$tag.zip" \
-                index.html worker.js rakujs.js rakujs.wasm examples.js )
+                index.html dom.html worker.js rakujs.js rakujs.wasm examples.js )
           # 2) ready-to-open showcase apps: wasm already embedded in web/lib/
           zip -q -X -r "rakujs-showcase-web-$tag.zip" showcase/web \
               -x 'showcase/web/.gitignore' '*.DS_Store'

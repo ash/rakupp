@@ -324,6 +324,12 @@ On a `JS::Object` (and on `JS` itself):
   and reads it when the name is upper-case, which is how constructors and
   namespaces are spelled (`JS.Math.PI`, `JS.Array.from(…)`, `JS.Date.new`).
 - `$o<name>` reads a property and `$o<name> = v` writes one; `$o[i]` indexes.
+  On a DOM element a hyphenated key that is not a property is an HTML
+  attribute, since no JavaScript property can have that name:
+  `$el<data-line>` is `$el.getAttribute('data-line')`, `$el<aria-label> = v`
+  sets one, and `:exists` and `:delete` check and remove one. Any other key is
+  a property, so `$el<id>` reads `el.id` and `$el<class>` reads nothing (the
+  property is `className`); `getAttribute` reaches the rest.
 - `.new(args)` constructs; `.Hash`, `.list`, `.keys`, `.elems` copy the
   object's own view into Raku.
 - `EVAL 'code', :lang<JavaScript>` inlines a *literal* string verbatim.
@@ -338,6 +344,11 @@ $doc.body.appendChild($div);
 say JS.JSON.stringify({ a => 1, b => [1, 2] });
 say EVAL '[1,2,3].map(x => x * 2)', :lang<JavaScript>;   # [2 4 6]
 ```
+
+To try `use js` against a page without a build step, the
+[DOM playground](../../rakujs/PLAYGROUND.md#the-dom-playground)
+(`rakujs/playground/dom.html`) has an HTML editor, a Raku editor and the
+result side by side; it compiles the program in the browser.
 
 `use js` is a PRAGMA, not a module: it is lowercase because it is compiler
 territory, like `strict` and `nqp`, and there is no distribution named `js` to
