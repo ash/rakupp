@@ -914,6 +914,40 @@ The reasons left, one file each: arguments to a rule without parameters, a
 top rule with parameters, a proto with a `regex` candidate and a metaclass
 that overrides `find_method`.
 
+### Three kinds of call (2026-12-06)
+
+Three of those four, each a small extension of what was there.
+
+- **Arguments to a rule that declares no parameters** (`<part(:adverb)>`).
+  They are evaluated all the same, and the rule's `%_` holds the named ones
+  (`compiledFor` binds it). The call is an `argCall` like any other with
+  arguments; a State with one keeps `scope_` / `homes_` in step
+  (`usesParams`), which only a rule with parameters used to ask for.
+- **An entry rule with parameters** (`.parse(:rule<plain>)` with
+  `token plain($p = "ok")`). `run` binds the defaults through `compiledFor`,
+  matches the body compiled for them (`ruleForRe`) and gives the entry frame
+  what was bound, as parse() does. It is the program's code, so the grammar
+  is prepared first.
+- **A proto with a `regex` candidate.** The first-answer path needed nothing
+  but the decline removed: `callName` already takes a `regex` candidate's
+  first answer. A call that can be asked again (`callProtoK`: from a
+  `regex`, or as the entry rule) is matchSubMeta's: the first candidate in
+  the automaton's order that matches at all is the proto's answer, what
+  follows may send the match back into it, and it never moves on to the
+  next candidate. A call of such a proto is deterministic only under
+  `:ratchet` (`protoBacktracks`).
+
+**Checked.** `grammar-fast-calls.raku` (4 groups, 48 lines) under
+`t/regression/grammar-fast.raku`: the same output flag off, on and in check
+mode, 15 parses taken, none declined; under Rakudo 2026.11 it differs only
+in an action fired for an entry rule whose parse then failed. The
+differential: every file with a compiled parse the same (129 of them); the
+three that differ print a timing or a memory size and have no grammar
+parse.
+
+The one reason left: a metaclass that overrides `find_method`
+(`advent2011-day07.t`), where finding the rule is itself the program's code.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the

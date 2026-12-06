@@ -273,8 +273,9 @@ struct GrammarFast {
                     break;
                 }
                 // a `regex` rule can be asked for another answer
-                if (n->ruleName != "sym") { f.meta = &gm.nameMeta(n->ruleName); f.det = n->noBack || !backtracks(*f.meta); }
-                if (f.meta && f.meta->rule && !f.meta->proto && !f.meta->noArg) f.argCall = true;
+                if (n->ruleName != "sym") { f.meta = &gm.nameMeta(n->ruleName); f.det = n->noBack || !(backtracks(*f.meta) || protoBacktracks(*f.meta)); }
+                // (arguments to a rule that declares none are still evaluated, and its `%_` has them)
+                if (f.meta && f.meta->rule && !f.meta->proto && (!f.meta->noArg || !n->ruleArgs.empty())) f.argCall = true;
                 if (f.meta && f.meta->isMethod) {
                     // the program's code, as a block is: the grammar is lowered
                     // whole first, and every rule of it, since the method's own
@@ -287,6 +288,7 @@ struct GrammarFast {
                 if (f.argCall) {
                     // (the arguments are the program's code: see prepareTop)
                     if (!preparing) fastDecline("subrule arguments");
+                    state->usesParams = true;   // (the callee's frame has what was bound, `%_` too)
                     if (f.meta->viaHow) fastDecline("a metaclass that overrides find_method");
                 }
                 if (n->ruleCapture) f.capKey = n->ruleAlias.empty() ? n->ruleName : n->ruleAlias;
@@ -328,6 +330,12 @@ struct GrammarFast {
     static const Node* nopNode() { static Node* n = [] { Node* x = new Node; x->k = K::Nop; return x; }(); return n; }
     static bool backtracks(const NameMeta& m) {
         return m.rule && !m.proto && !m.ratchet && !m.isMethod && !m.viaHow && !m.isWs;
+    }
+    // a proto one of whose candidates is a `regex`: the answer it gave can be asked for another
+    bool protoBacktracks(const NameMeta& m) {
+        if (!m.proto) return false;
+        for (auto& c : *m.proto) if (backtracks(gm.nameMeta(c))) return true;
+        return false;
     }
     FRule& ruleFor(const NameMeta& meta, const std::string& name) {
         auto it = rules.find(&meta);
@@ -1035,7 +1043,6 @@ struct GrammarFast {
             std::vector<First> firsts;
             for (auto& c : cands) {
                 pi.cands.push_back({&gm.nameMeta(c), nullptr});
-                if (backtracks(*pi.cands.back().meta)) fastDecline("a proto with a `regex` candidate");
                 // a candidate's own `<sym>` is its own literal
                 First fs; bool known = false;
                 try {
@@ -1080,6 +1087,34 @@ struct GrammarFast {
             cut(m);
         }
         return -1;
+    }
+
+    // …and matchSubMeta's own way with a proto: the first candidate, in the
+    // automaton's order, that matches at all is the proto's answer. What
+    // follows may send the match back into it (a `regex` candidate gives its
+    // next answer); it never moves on to the next candidate.
+    bool callProtoK(const NameMeta& meta, const std::string& capKey, long pos, const FnRef& k) {
+        const auto& cands = *meta.proto;
+        ProtoInfo& pi = protoInfoFor(meta);
+        for (auto& r : meta.protoNfa->rank(s, pos)) {
+            const std::string& cand = cands[(size_t)r.branch];
+            Cand& cd = pi.cands[(size_t)r.branch];
+            const NameMeta& cm = *cd.meta;
+            const Mark m = mark();
+            const long sc = cm.singleChar ? cm.singleChar->trySingleChar(s, pos) : -3;
+            if (backtracks(cm) && (sc == -3 || sc == -2)) {
+                regexStackCheck();
+                bool matched = false;
+                if (callRegex(cm, cand, capKey, false, pos, &cd.rule, [&](long e) { matched = true; return k(e); })) return true;
+                if (matched) return false;
+            }
+            else {
+                const long e = callName(cm, cand, capKey, false, pos, &cd.rule);
+                if (e >= 0) return k(e);
+            }
+            cut(m);
+        }
+        return false;
     }
 
     // ---- leaves ------------------------------------------------------------
@@ -1848,6 +1883,7 @@ struct GrammarFast {
                 if (f.inl) return callInline(f, pos, k);
                 const NameMeta& meta = *f.meta;
                 if (f.argCall) return callArgs(f, pos, &k) >= 0;
+                if (meta.proto) return callProtoK(meta, f.capKey, pos, k);
                 // (the one-character shortcut answers first, as in callName)
                 const long sc = meta.singleChar ? meta.singleChar->trySingleChar(s, pos) : -3;
                 if (sc != -3 && sc != -2) break;
@@ -1904,7 +1940,11 @@ struct GrammarFast {
         }
         if (gm.protos.count(top)) {
             static const std::string key = "\x01proto";
-            long e = callName(gm.nameMeta(top), top, key, false, startPos);
+            const NameMeta& pm = gm.nameMeta(top);
+            long e = -1;
+            // (a `regex` candidate gives back until the whole text fits, as an entry rule's body does)
+            if (protoBacktracks(pm)) { if (!callProtoK(pm, key, startPos, [&](long x) { if (!subparse && x != len) return false; e = x; return true; })) e = -1; }
+            else e = callName(pm, top, key, false, startPos);
             if (e < 0 || (!subparse && e != len) || stk.empty()) return false;
             out = std::move(stk.back().pn);
             out.actualRule = out.name;
@@ -1916,7 +1956,20 @@ struct GrammarFast {
         const NameMeta& tm = gm.nameMeta(top);
         // (parse() takes the entry rule's body as it is, with the end of the
         // text as its continuation: a `regex` TOP gives back until it fits)
-        FRule& fr = ruleFor(tm, top);
+        // An entry rule with parameters: its defaults are bound (the
+        // program's code), and the body compiled for them is the one matched.
+        FRule* top0 = nullptr;
+        if (tm.rule && !tm.noArg) {
+            if (!prepared) fastDecline("a rule with parameters");
+            flushFires();
+            effectsDone = true;
+            std::map<std::string, std::string> bound;
+            const Regex* re = gm.compiledFor(*static_cast<const GrammarMatcher::Rule*>(tm.rule), top, "", bound);
+            if (!re || !re->ok()) return false;
+            top0 = &ruleForRe(tm, top, re);
+            if (state->usesParams) gm.scope_.back() = std::move(bound);
+        }
+        FRule& fr = top0 ? *top0 : ruleFor(tm, top);
         curRe = fr.re; curSym = nullptr; frameBase = 0; curRule = &fr;
         long endPos = -1;
         bool ok = mk(fr.root, startPos, [&](long e) {
