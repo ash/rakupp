@@ -85,6 +85,7 @@ struct GrammarFast {
         mutable FRule* target = nullptr;          // …and the rule's lowered body
         mutable std::unique_ptr<Dispatch> disp;   // Alt: which branch a first byte allows (null = not worked out)
         mutable int8_t fx = -1;                   // Alt: can a branch run code? (-1 = not worked out)
+        mutable bool gap = false;                 // Alt: the automaton does not cover it: ranked by probing (probeOrder)
     };
     struct FRule {
         const Regex* re = nullptr;
@@ -133,6 +134,8 @@ struct GrammarFast {
         // a rule body compiled for one call's argument values (GrammarMatcher::compiledFor)
         std::unordered_map<const Regex*, std::unique_ptr<FRule>> byRe;
         bool usesParams = false;   // some rule has parameters: scope_ / homes_ are kept in step
+        // alternations ranked by probing; none may reach code (prepareTop)
+        std::vector<const FNode*> gaps;
     };
     // ---- code in a rule ------------------------------------------------------
     // A block or an assertion is the program's own code: it runs once where
@@ -143,6 +146,15 @@ struct GrammarFast {
     bool prepared = false;           // this entry rule is in State::tops as true
     bool preparing = false;
     int lowerLook = 0;               // lowering inside a lookahead
+    int trialDepth = 0;              // walking a body the State does not own (a stand-in, or one made mid-match)
+    // ---- ranking by probing ----------------------------------------------------
+    // Where the automaton has a gap, matchNode ranks an alternation by matching
+    // each branch once for its end, firing nothing. While that goes on here
+    // (probeDepth > 0) a ratchet rule's end at a place is remembered, as
+    // parse()'s memo remembers it, so a nest of such alternations is measured
+    // once and not once per level.
+    int probeDepth = 0;
+    std::unordered_map<uint64_t, long> probeMemo;
     bool& effectsDone;               // code has run: there is no way back to parse()
     size_t& flushed;                 // fires[0..flushed) have been fired already
     long frameStart = 0;             // where the current rule was called
@@ -199,14 +211,11 @@ struct GrammarFast {
                 break;
             case K::Rep: {
                 if (!n->repCode.empty() && !preparing) fastDecline("** { code }");
-                if (!n->greedy) fastDecline("frugal quantifier");
                 if (n->kids.empty()) fastDecline("empty quantifier");
                 f.k = FK::Rep;
                 f.kids.push_back(lower(re, n->kids[0].get()));
                 if (n->sep) { f.kids.push_back(lower(re, n->sep.get())); f.hasSep = true; }
-                f.possessive = !n->forceBack && (re->ratchet_ || n->possessive);
-                if (!f.possessive && !(f.kids[0].det && (!f.hasSep || f.kids[1].det)))
-                    fastDecline("a quantifier that gives back over an alternation");
+                f.possessive = n->greedy && !n->forceBack && (re->ratchet_ || n->possessive);
                 f.det = f.possessive && !(f.hasSep && n->sepTrail);
                 break;
             }
@@ -319,7 +328,9 @@ struct GrammarFast {
         std::unordered_set<const NameMeta*> seen;
         for (auto& kv : rules) seen.insert(kv.first);
         for (auto& kv : protoInfo) seen.insert(kv.first);
-        try { prepWalk(ref, ref.root, seen); } catch (...) { curRe = re0; curRule = rule0; preparing = p0; throw; }
+        trialDepth++;
+        try { prepWalk(ref, ref.root, seen); } catch (...) { trialDepth--; curRe = re0; curRule = rule0; preparing = p0; throw; }
+        trialDepth--;
         curRe = re0; curRule = rule0; preparing = p0;
         return ref;
     }
@@ -431,15 +442,18 @@ struct GrammarFast {
     // then nothing in it fired.
     void forget(const Mark& m) {
         if (m.fire < flushed) { cut(m); return; }   // (fired already: see altFx)
-        for (size_t i = m.fire; i < fires.size(); i++) {
+        dropFires(m.fire);
+        if (stk.size() > m.stk) stk.erase(stk.begin() + (long)m.stk, stk.end());
+    }
+    void dropFires(size_t from) {
+        for (size_t i = from; i < fires.size(); i++) {
             if (!fires[i].memoable) continue;
             auto it = memo.find(fires[i].key);
             if (it != memo.end() && it->second == i) memo.erase(it);
         }
-        fires.erase(fires.begin() + (long)m.fire, fires.end());
-        if (memHi > m.fire) memHi = m.fire;
+        fires.erase(fires.begin() + (long)from, fires.end());
+        if (memHi > from) memHi = from;
         if (memLo > memHi) memLo = memHi;
-        if (stk.size() > m.stk) stk.erase(stk.begin() + (long)m.stk, stk.end());
     }
 
     // ---- captures ----------------------------------------------------------
@@ -597,6 +611,32 @@ struct GrammarFast {
                 return f.end;
             }
         }
+        const bool measuring = probeDepth > 0 && memoise && !fr.effects && !bound;
+        if (measuring) {
+            auto pit = probeMemo.find(mkey);
+            if (pit != probeMemo.end()) {
+                if (pit->second < 0) return -1;
+                if (!capKey.empty()) {
+                    // (only its span can be read before the probe's captures go)
+                    ParseNode pn; pn.name = name; pn.from = pos; pn.to = pit->second;
+                    push(capKey, alsoRule ? &name : nullptr, std::move(pn));
+                }
+                return pit->second;
+            }
+        }
+        // A rule a probe measured here answers from parse()'s memo when it is
+        // called for real: no again for a failure, and for a match its own
+        // action alone fires — what completed inside it fired nothing under the
+        // probe and fires only when the node is built.
+        bool replayed = false;
+        if (!probeDepth && !probeMemo.empty() && memoise && !fr.effects && !bound) {
+            auto pit = probeMemo.find(mkey);
+            if (pit != probeMemo.end()) {
+                if (pit->second < 0) return -1;
+                replayed = true;
+            }
+        }
+        const size_t fire0 = fires.size();
         const size_t base = stk.size();
         const size_t fb0 = frameBase; const std::string* sym0 = curSym; const Regex* re0 = curRe;
         const FRule* rule0 = curRule; const long fs0 = frameStart;
@@ -612,6 +652,8 @@ struct GrammarFast {
         if (savedScope) { hooks->restoreState(savedScope); gm.dynScopeDepth_--; }
         scopeOut();
         frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
+        if (measuring) probeMemo[mkey] = end;
+        if (replayed) dropFires(fire0);
         if (end < 0) { if (fr.effects && memoise) memoFull[mkey]; noteFail(pos, name); return -1; }
         if (capKey.empty() && !fr.fire && !(fr.effects && memoise)) {
             if (stk.size() > base) stk.erase(stk.begin() + (long)base, stk.end());
@@ -760,8 +802,8 @@ struct GrammarFast {
         if (pit == protoInfo.end()) {
             // (the automaton first: a proto it does not cover is not taken at all)
             buildProtoNfa(meta);
-            pit = protoInfo.emplace(&meta, ProtoInfo{}).first;
-            ProtoInfo& pi = pit->second;
+            // (built aside: a decline part-way leaves nothing half-made behind)
+            ProtoInfo pi;
             std::vector<First> firsts;
             for (auto& c : cands) {
                 pi.cands.push_back({&gm.nameMeta(c), nullptr});
@@ -776,6 +818,7 @@ struct GrammarFast {
                 firsts.push_back(fs);
             }
             fillDispatch(pi.disp, firsts);
+            pit = protoInfo.emplace(&meta, std::move(pi)).first;
         }
         return pit->second;
     }
@@ -839,8 +882,23 @@ struct GrammarFast {
             }
             nfa = n->ltmNfa.get();
         }
-        if (!nfa || nfa->anyModelGap()) fastDecline("an alternation the LTM automaton does not cover");
-        return nfa;
+        return nfa && !nfa->anyModelGap() ? nfa : nullptr;
+    }
+    // matchNode's probe, for an alternation the automaton does not cover: each
+    // branch matched once for where it ends, nothing fired and nothing kept,
+    // then the longest first, ties in the order written.
+    void probeOrder(const FNode& f, long pos, std::vector<int>& order) {
+        std::vector<std::pair<long, int>> got;
+        struct Depth { int& d; Depth(int& x) : d(x) { d++; } ~Depth() { d--; } } depth(probeDepth);
+        for (size_t i = 0; i < f.kids.size(); i++) {
+            const Mark m = mark();
+            long e0 = -1;
+            mk(f.kids[i], pos, [&](long e) { e0 = e; return true; });
+            forget(m);
+            if (e0 >= 0) got.push_back({e0, (int)i});
+        }
+        std::stable_sort(got.begin(), got.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (auto& g : got) order.push_back(g.second);
     }
     // The order an alternation tries its branches in at `pos`. `single` comes
     // back true when the next byte alone left one branch (or none) standing:
@@ -853,15 +911,25 @@ struct GrammarFast {
             return;
         }
         altDisp(f);
+        if (f.gap) { probeOrder(f, pos, order); return; }
         const uint8_t d = dispatchAt(*f.disp, pos);
         if (d == Dispatch::NONE) { single = true; return; }
         if (d != Dispatch::MANY && !altFx(f)) { single = true; order.push_back((int)d); return; }
-        for (auto& r : altNfa(f)->rank(s, pos)) order.push_back(r.branch);
+        LtmNfa* nfa = altNfa(f);
+        if (!nfa) fastDecline("an alternation whose automaton changed");
+        for (auto& r : nfa->rank(s, pos)) order.push_back(r.branch);
     }
     void altDisp(const FNode& f) {
         if (f.disp) return;
-        altNfa(f);   // (an alternation the automaton does not cover is not taken at all)
         auto d = std::make_unique<Dispatch>();
+        if (!altNfa(f)) {
+            // (a body the State does not own cannot be checked for code later)
+            if (trialDepth) fastDecline("an alternation the LTM automaton does not cover, in a rule with parameters");
+            f.gap = true;
+            state->gaps.push_back(&f);
+            f.disp = std::move(d);
+            return;
+        }
         std::vector<First> firsts;
         for (auto& kd : f.kids) firsts.push_back(firstOf(kd, curRule, 0));
         fillDispatch(*d, firsts);
@@ -926,7 +994,9 @@ struct GrammarFast {
         dummy.root = lower(&tmp, tmp.root());
         const Regex* re0 = curRe; const FRule* rule0 = curRule;
         curRe = &tmp; curRule = &dummy;
-        try { prepWalk(dummy, dummy.root, seen); } catch (...) { curRe = re0; curRule = rule0; throw; }
+        trialDepth++;
+        try { prepWalk(dummy, dummy.root, seen); } catch (...) { trialDepth--; curRe = re0; curRule = rule0; throw; }
+        trialDepth--;
         curRe = re0; curRule = rule0;
     }
     void trialRule(const NameMeta& meta, const std::string& name, std::unordered_set<const NameMeta*>& seen) {
@@ -976,6 +1046,15 @@ struct GrammarFast {
                     for (auto& c : kv.second.cands) {
                         auto rit = rules.find(c.meta);
                         if (rit != rules.end() && rit->second->effects) kv.second.fx = true;
+                    }
+                // A probe measures without running the program, and parse() has
+                // its own rules for what a block or an assertion does under one.
+                for (const FNode* g : state->gaps)
+                    if (subtreeFx(*g)) {
+                        ok = false;
+                        static const bool trace = std::getenv("RAKUPP_GRAMMAR_FAST_TRACE") != nullptr;
+                        if (trace) std::cerr << "[grammar-fast] " << top << ": not prepared: code under an alternation the LTM automaton does not cover\n";
+                        break;
                     }
             }
         }
@@ -1116,7 +1195,8 @@ struct GrammarFast {
     void leaveSingle(const FNode& f, int b, long pos, const Mark& m) {
         if (fires.size() > m.fire) {
             bool ranked = false;
-            for (auto& r : altNfa(f)->rank(s, pos)) if (r.branch == b) ranked = true;
+            if (LtmNfa* nfa = altNfa(f))
+                for (auto& r : nfa->rank(s, pos)) if (r.branch == b) ranked = true;
             if (!ranked) { forget(m); return; }
         }
         cut(m);
@@ -1345,6 +1425,7 @@ struct GrammarFast {
         long mn = n->min, mx = n->max;
         if (!n->repCode.empty()) { auto r = repRange(f); mn = r.first; mx = r.second; }
         const FNode& child = f.kids[0];
+        if (!n->greedy || !(child.det && (!f.hasSep || f.kids[1].det))) return repCps(f, pos, mn, mx, k);
         if (!f.hasSep && child.k == FK::Class && child.fastClass) {
             long run = 0; bool decided = true;
             for (long p = pos; mx < 0 || run < mx; p++) {
@@ -1396,6 +1477,48 @@ struct GrammarFast {
             cut(stops[(size_t)i].second);   // give the i-th item back
         }
         return false;
+    }
+
+    // matchNode's own recursion, for a frugal quantifier and for one whose item
+    // (or separator) has more than one answer: an item is asked again before
+    // the run gets shorter. Greedy = one more item first, then what follows;
+    // frugal = what follows first.
+    bool repCps(const FNode& f, long pos, long mn, long mx, const FnRef& k) {
+        const Node* n = f.n;
+        const FNode& child = f.kids[0];
+        auto finish = [&](long q, long cnt) -> bool {
+            if (f.hasSep && n->sepTrail && cnt > 0) {
+                const Mark m = mark();
+                if (mk(f.kids[1], q, k)) return true;
+                cut(m);
+            }
+            return k(q);
+        };
+        auto rep = [&](auto&& self, long count, long p) -> bool {
+            regexStackCheck();
+            // (an empty item ends an unbounded run; a bounded one counts it)
+            auto more = [&](long np) -> bool { return (np != p || mx >= 0) && self(self, count + 1, np); };
+            auto one = [&]() -> bool {
+                const Mark m = mark();
+                const bool ok = (count > 0 && f.hasSep)
+                              ? mk(f.kids[1], p, [&](long sp) { return mk(child, sp, more); })
+                              : mk(child, p, more);
+                if (!ok) cut(m);
+                return ok;
+            };
+            const bool can = mx < 0 || count < mx;
+            if (n->greedy) {
+                if (can && one()) return true;
+                return count >= mn && finish(p, count);
+            }
+            if (count >= mn) {
+                const Mark m = mark();
+                if (finish(p, count)) return true;
+                cut(m);
+            }
+            return can && one();
+        };
+        return rep(rep, 0, pos);
     }
 
     // Match `f` at `pos` and hand each answer to `k` until one is taken.

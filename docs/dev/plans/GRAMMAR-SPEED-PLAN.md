@@ -608,6 +608,66 @@ alternation the LTM automaton does not cover 6, a giving-back quantifier over
 an alternation 6, frugal quantifier 5, a grammar method 4, an interpolated
 subrule 3, code in a grammar that could not be prepared whole 3.
 
+### Alternations ranked by probing, quantifiers that give back, frugal ones (2026-12-06)
+
+**An alternation the automaton does not cover.** Where `LtmNfa` reports a
+model gap (`<:Lu>`, a class with a property, `&`, a lexical call with
+arguments…) `matchNode` does not rank by declarative prefix: it matches each
+branch once for where it ends, firing nothing, sorts longest first (ties in
+the order written) and then commits in that order. `probeOrder` is that
+probe: each branch through `mk` with a continuation that takes the first
+answer, then `forget` — captures and logged actions both go.
+
+What `parse()` keeps from a probe is its memo, and two things follow from it
+that had to be mirrored exactly:
+
+- *Cost.* A nest of such alternations (a parenthesised term in an expression
+  grammar) is measured once, not once per level. While `probeDepth > 0` a
+  ratchet rule's end at a place goes into `probeMemo` and answers from there;
+  60 levels of parentheses parse in 1 ms.
+- *What fires.* A rule a probe measured answers from the memo when it is
+  called for real: a failure fails again without running, and a match fires
+  its OWN action only. What completed inside it fired nothing under the probe
+  and is fired when the node is built, in the build's order (by name), not in
+  completion order. So a real call of a rule in `probeMemo` runs the body for
+  its captures and then drops what the body logged (`dropFires`). Without
+  that the actions ran in a different order than under `parse()`.
+
+A probe measures without running the program, and `parse()` has rules of its
+own for a block, an assertion on `.made` and a method under one. None of that
+is mirrored: `prepareTop` refuses a grammar where code is reachable from such
+an alternation (`State::gaps`, checked after the effects fixpoint), and one
+inside a rule with parameters, whose body the State does not own.
+
+**A quantifier that gives back over an item with more than one answer**
+(`[ a | ab ]+ b` in a `regex`, `<p>+` over a `regex p`, a `rule`'s
+quantifier before its space) and **a frugal one** (`.*?`, `+?`, `** 1..3?`)
+go through `repCps`, `matchNode`'s own recursion: greedy tries one more item
+and then what follows, frugal what follows first; an item is asked for its
+next answer before the run gets shorter; an empty item ends an unbounded run
+and counts in a bounded one. The iterative form stays for a greedy quantifier
+over items with one answer. `matchNode` cuts its recursion at 256 iterations
+with a loop; `repCps` does not, so a very long run of such a group can reach
+the recursion limit where `parse()` does not.
+
+**A bug in what was already committed.** `protoInfoFor` put its entry in the
+map before filling it, so a decline part-way (a `regex` candidate) left a
+half-made entry that the same parse then used: a crash in
+`t/regression/token-commits-to-regex-subrule.raku`, hidden until now because
+the frugal quantifier in that grammar declined first. The entry is built
+aside and stored when whole.
+
+**Checked.** `grammar-fast-alternation.raku` (22 grammars, 163 lines, with
+and without actions) under `t/regression/grammar-fast.raku`: the same output
+flag off, on and in check mode, which does cover this step. The differential:
+275 of 276 files the same in stdout, stderr and exit code; the other prints a
+timing. 121 files have a parse taken (115 before).
+
+The reasons left, by file: an unsupported node 7 (not broken down), a grammar
+method 5, code in a grammar that could not be prepared whole 4, an
+interpolated subrule 3, an uncovered alternation in a rule with parameters 3,
+arguments to a rule without parameters 2.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the
