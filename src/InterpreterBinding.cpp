@@ -3606,7 +3606,9 @@ static void forceLazyImpl(const Value& v) {
     // one would otherwise pay a whole re-run of its block every time a value
     // that holds it is printed. (A gather running as a coroutine resumes where
     // it stopped instead, so there is nothing to re-run: it is drained below.)
-    if (st->gatherSeq && !st->exhausted) {
+    // The gather ITSELF: a view of one (`.head(4)`, `.map`) copies gatherSeq,
+    // and its growth step is one element, not a re-run's batch.
+    if (st->reruns && !st->exhausted) {
         if (st->forceProbed) return;
         st->forceProbed = true;
         g_cbInterp->materializeLazy(v, v.arr()->size() + 1);  // one growth step
