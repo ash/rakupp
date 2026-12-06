@@ -1,14 +1,15 @@
 # Blog posts
 
 Posts about Raku and Raku++ on [andrewshitov.com](https://andrewshitov.com),
-from the announcement on. The posts about the language itself are also
-published on dev.to as the series
+from the announcement on, and the ones written for elsewhere, such as the
+[Raku Advent Calendar](https://raku-advent.blog). The posts about the language
+itself are also published on dev.to as the series
 [What you can do with Raku and Raku++](https://dev.to/andrewshitov/series/42194).
 
 What other people write about Raku++ is a different file:
 [MENTIONS.md](MENTIONS.md).
 
-## On andrewshitov.com
+## Posts
 
 | Date | Post | About |
 |---|---|---|
@@ -36,6 +37,7 @@ What other people write about Raku++ is a different file:
 | 23 October 2026 | [Raku as a foreign language and more: learn.raku.online](https://andrewshitov.com/2026/10/23/raku-as-a-foreign-language/) | [learn.raku.online](https://learn.raku.online), the learner-facing pages that came out of building Raku++: Raku as a foreign language, A Tour of Raku, Raku Drills, Raku by example, the Cookbook and Raku behind the Docs. |
 | 24 October 2026 | [Raku Course updates](https://andrewshitov.com/2026/10/24/raku-course-update/) | The [course](https://course.raku.org) now covers all three Raku compilers; the Learn Raku app for iOS and Android, with Raku++ built in as its playground; a Run button on every course page. |
 | 5 November 2026 | [Raku on Arduino](https://andrewshitov.com/2026/11/05/raku-on-arduino/) | Raku programs for Arduino boards: the `Arduino` and `Arduino::LEDMatrix` modules, built into Raku++, and `--target=arduino`, which turns a program into a sketch for the Arduino IDE; blink, PWM and the UNO R4's LED matrix. |
+| 6 December 2026 | [Day 6 — Raku beyond Roast: what is enough?](https://raku-advent.blog/2026/12/06/day-6-raku-beyond-roast-what-is-enough/) | On the Raku Advent Calendar. Rakudo, Raku++ and mutsu all pass 100% of Roast, and that is not the whole language: what Raku++ tests beyond it — the Raku Corpus, Weekly Challenge solutions, ecosystem modules, the docs and Rakudo's issue tracker. |
 
 ## On dev.to
 
