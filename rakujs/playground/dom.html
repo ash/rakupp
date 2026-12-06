@@ -69,6 +69,12 @@
   .popover input { width: 100%; font: 12px/1.4 var(--font-mono); padding: 6px 8px; color: var(--ink);
                    background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; }
   .popover .pop-note { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
+  .popover .pop-note code { font-family: var(--font-mono); font-size: .95em; }
+  .popover .pop-note a { color: var(--accent2); text-decoration: none; }
+  .popover.wide { width: min(620px, calc(100vw - 28px)); }
+  .popover textarea { width: 100%; font: 12px/1.45 var(--font-mono); padding: 6px 8px; color: var(--ink);
+                      background: var(--panel2); border: 1px solid var(--border); border-radius: 6px;
+                      resize: vertical; white-space: pre; overflow: auto; }
   [hidden] { display: none !important; }
 
   /* Three panels: HTML over Raku on the left, the page and its console on
@@ -156,6 +162,18 @@
       <input type="text" id="shareUrl" readonly>
       <div class="pop-note">The HTML and the program travel inside the link itself;
         nothing is stored on a server.</div>
+    </div>
+  </span>
+  <span class="dropdown">
+    <button id="localBtn" title="A shell command that builds this page on your machine with rakupp">💻 Run locally</button>
+    <div class="popover wide" id="localPop" hidden>
+      <div class="pop-title" id="localTitle">Command copied to clipboard ✓</div>
+      <textarea id="localCmd" readonly spellcheck="false" rows="12"></textarea>
+      <div class="pop-note">Paste it into a terminal (macOS, Linux). It writes the two editors into
+        <code>raku-dom/</code>, compiles the Raku with <code>rakupp --target=js</code> into
+        <code>raku.js</code> beside the page, and opens the page in your browser; <code>say</code>
+        goes to the browser's developer console. Needs <code>rakupp</code>:
+        <a href="https://raku.online/install/" target="_blank" rel="noopener">install it</a>.</div>
     </div>
   </span>
   <button class="run" id="runBtn" disabled>▶ Run</button>
@@ -551,6 +569,7 @@ $('shareBtn').onclick = async e => {
   e.stopPropagation();
   const pop = $('sharePop');
   if (!pop.hidden) { pop.hidden = true; return; }
+  $('localPop').hidden = true;
   const url = location.href.replace(/#.*$/, '') + '#html=' + await pack(htmlEl.value) + '&raku=' + await pack(rakuEl.value);
   history.replaceState(null, '', url);
   $('shareUrl').value = url;
@@ -559,7 +578,40 @@ $('shareBtn').onclick = async e => {
   pop.hidden = false;
   $('shareUrl').select();
 };
-document.addEventListener('click', e => { if (!e.target.closest('.dropdown')) $('sharePop').hidden = true; });
+
+// ---- run locally: one shell command that builds the same page with rakupp ----
+// Each editor becomes a file by a quoted heredoc (nothing in it is expanded),
+// the page gets <script src="raku.js"> where this page would put the program,
+// and the standalone output is a plain script, so the page opens from disk.
+function heredoc(name, text) {
+  let tag = 'EOF_' + name.replace(/\W/g, '_').toUpperCase();
+  while (text.split('\n').includes(tag)) tag += '_';
+  return `cat > ${name} <<'${tag}'\n${text.replace(/\n?$/, '\n')}${tag}\n`;
+}
+function localCommand(html, raku) {
+  let page = html;
+  if (!PLACEHOLDER.test(page)) {
+    const tag = '<script src="raku.js"><\/script>';
+    page = /<\/body\s*>/i.test(page)
+      ? page.replace(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i, m => tag + '\n' + m)
+      : page.replace(/\n?$/, '\n') + tag + '\n';
+  }
+  return 'mkdir -p raku-dom && cd raku-dom\n' + heredoc('page.raku', raku) + heredoc('index.html', page)
+    + 'rakupp --target=js --standalone -q page.raku -o raku.js && { open index.html 2>/dev/null || xdg-open index.html; }\n';
+}
+$('localBtn').onclick = async e => {
+  e.stopPropagation();
+  const pop = $('localPop');
+  if (!pop.hidden) { pop.hidden = true; return; }
+  $('sharePop').hidden = true;
+  const cmd = localCommand(htmlEl.value, rakuEl.value);
+  $('localCmd').value = cmd;
+  try { await navigator.clipboard.writeText(cmd); $('localTitle').textContent = 'Command copied to clipboard ✓'; }
+  catch (_) { $('localTitle').textContent = 'Copy this command'; }
+  pop.hidden = false;
+  $('localCmd').select();
+};
+document.addEventListener('click', e => { if (!e.target.closest('.dropdown')) { $('sharePop').hidden = true; $('localPop').hidden = true; } });
 
 (async () => {
   const h = new URLSearchParams(location.hash.replace(/^#/, ''));
