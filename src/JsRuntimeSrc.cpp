@@ -1917,8 +1917,8 @@ function hset(h, k, v) {
     if (h instanceof RObj) { const m = h.ty.findUser('ASSIGN-KEY'); if (m) return m(h, k, v); const at = h.ty.findUser('AT-KEY'); if (at) { const c = at(h, k); if (c instanceof RScalar) { c.v = v; return v; } } throw new RakuError(`Type ${h.ty.name} does not support associative indexing`); }
     throw new RakuError(`Cannot modify an immutable ${typeName(h)}`);
 }
-function hexists(h, k) { if (h instanceof RHash) return h.m.has(hashKey(k)); if (h instanceof RSetty) return h.m.has(whichKey(k)); if (h instanceof RObj) { const m = h.ty.findUser('EXISTS-KEY'); if (m) return truthy(m(h, k)); } if (h instanceof RPair) return str(k) === str(h.k); return false; }
-function hdelete(h, k) { if (h instanceof RHash) { const kk = hashKey(k); const v = h.m.get(kk); h.m.delete(kk); return v === undefined ? Any : v; } if (h instanceof RSetty) return h.delete(k); if (h instanceof RObj) { const m = h.ty.findUser('DELETE-KEY'); if (m) return m(h, k); } return Any; }
+function hexists(h, k) { if (h instanceof RHash) return h.m.has(hashKey(k)); if (h instanceof RSetty) return h.m.has(whichKey(k)); if (h instanceof RObj) { const m = h.ty.findUser('EXISTS-KEY'); if (m) return truthy(m(h, k)); } if (h instanceof RPair) return str(k) === str(h.k); if (h instanceof RJsObj) return jsExists(h, k); return false; }
+function hdelete(h, k) { if (h instanceof RHash) { const kk = hashKey(k); const v = h.m.get(kk); h.m.delete(kk); return v === undefined ? Any : v; } if (h instanceof RSetty) return h.delete(k); if (h instanceof RObj) { const m = h.ty.findUser('DELETE-KEY'); if (m) return m(h, k); } if (h instanceof RJsObj) return jsDelete(h, k); return Any; }
 function hslice(h, ks) { return mkList(arr(ks).map(k => hget(h, k))); }
 // autovivify %h{k} as a container of the given sigil, then return it
 function hviv(h, k, sigil) {
@@ -2045,9 +2045,9 @@ function arr(v) {
 }
 // `for` iteration: one pass, lazily where the source is lazy.
 function iter(v) {
-    if (v instanceof RList) return v.item === true ? [v] : v.a;
 )RKJS",
-R"RKJS(    if (v instanceof RJsObj) return Array.from(v.v == null ? [] : v.v, fromJs);
+R"RKJS(    if (v instanceof RList) return v.item === true ? [v] : v.a;
+    if (v instanceof RJsObj) return Array.from(v.v == null ? [] : v.v, fromJs);
     if (v instanceof RObj) { const items = objItems(v); if (items) return items; }
     if (Array.isArray(v)) return v;
     if (v instanceof RSeq) return v;
@@ -4645,10 +4645,15 @@ function jsCall(o, name, args) {
     if (args.length === 1 && !(target != null && name in target)) throw new RakuError(`JS::Object has no property or method '${name}'`, 'X::Method::NotFound');
     return fromJs(prop);
 }
-function jsGet(o, k) { const target = o instanceof RJsObj ? o.v : o; return fromJs(target == null ? undefined : target[typeof k === 'number' ? k : str(k)]); }
-function jsSet(o, k, v) { const target = o instanceof RJsObj ? o.v : o; target[typeof k === 'number' ? k : str(k)] = toJs(v); return v; }
+// A hyphenated key cannot be a JavaScript property name, so on a DOM element
+// one that is not a property names an HTML attribute: `$el<data-line>` reads
+// el.getAttribute('data-line'). Read, write, :exists and :delete all agree.
 )RKJS",
-R"RKJS(function jsExists(o, k) { const target = o instanceof RJsObj ? o.v : o; return target != null && (str(k) in target); }
+R"RKJS(function jsAttr(target, k) { return typeof k === 'string' && k.includes('-') && target != null && typeof target.getAttribute === 'function' && !(k in target); }
+function jsGet(o, k) { const target = o instanceof RJsObj ? o.v : o; if (typeof k !== 'number') k = str(k); if (jsAttr(target, k)) return fromJs(target.getAttribute(k)); return fromJs(target == null ? undefined : target[k]); }
+function jsSet(o, k, v) { const target = o instanceof RJsObj ? o.v : o; if (typeof k !== 'number') k = str(k); if (jsAttr(target, k)) target.setAttribute(k, str(v)); else target[k] = toJs(v); return v; }
+function jsExists(o, k) { const target = o instanceof RJsObj ? o.v : o; k = str(k); if (jsAttr(target, k)) return target.hasAttribute(k); return target != null && (k in target); }
+function jsDelete(o, k) { const target = o instanceof RJsObj ? o.v : o; k = str(k); const was = jsGet(o, k); if (jsAttr(target, k)) target.removeAttribute(k); else if (target != null) delete target[k]; return was; }
 function jsNew(ctor, args) { const C = ctor instanceof RJsObj ? ctor.v : ctor; return fromJs(new C(...args.map(toJs))); }
 function jsTruthy(o) { return !!o.v; }
 function jsStr(o) { try { return String(o.v); } catch (e) { return '[object]'; } }
@@ -4658,13 +4663,13 @@ const JS = new RJsObj(globalThis);
 
 M(JsObjectT, {
     gist: (s) => jsStr(s), Str: (s) => jsStr(s), raku: (s) => 'JS::Object(' + jsStr(s) + ')', Bool: (s) => jsTruthy(s), so: (s) => jsTruthy(s), defined: (s) => s.v != null,
-    'AT-KEY': (s, k) => jsGet(s, k), 'ASSIGN-KEY': (s, k, v) => jsSet(s, k, v), 'EXISTS-KEY': (s, k) => jsExists(s, k), 'AT-POS': (s, i) => jsGet(s, Number(toInt(i))), 'ASSIGN-POS': (s, i, v) => jsSet(s, Number(toInt(i)), v),
+    'AT-KEY': (s, k) => jsGet(s, k), 'ASSIGN-KEY': (s, k, v) => jsSet(s, k, v), 'EXISTS-KEY': (s, k) => jsExists(s, k), 'DELETE-KEY': (s, k) => jsDelete(s, k), 'AT-POS': (s, i) => jsGet(s, Number(toInt(i))), 'ASSIGN-POS': (s, i, v) => jsSet(s, Number(toInt(i)), v),
     'new': (s, ...a) => jsNew(s, a), 'keys': (s) => mkSeq(Object.keys(s.v)), 'elems': (s) => s.v != null && s.v.length !== undefined ? s.v.length : Object.keys(s.v).length,
     'list': (s) => mkList(Array.from(s.v, fromJs)), 'List': (s) => mkList(Array.from(s.v, fromJs)), 'Array': (s) => mkArray(Array.from(s.v, fromJs)), 'Hash': (s) => { const h = new RHash(); for (const k of Object.keys(s.v)) h.m.set(k, fromJs(s.v[k])); return h; },
     'Numeric': (s) => fromJs(Number(s.v)), 'Int': (s) => toInt(fromJs(Number(s.v))), 'Num': (s) => mkNum(Number(s.v)), 'WHAT': (s) => JsObjectT, 'js': (s) => s, 'typeof': (s) => typeof s.v, 'instanceof': (s, c) => s.v instanceof (c instanceof RJsObj ? c.v : c),
     'invoke': (s, ...a) => fromJs(s.v(...a.map(toJs))), 'call': (s, ...a) => fromJs(s.v(...a.map(toJs))),
 });
-Object.assign(R, { RJsObj, JsObjectT, toJs, fromJs, jsCall, jsGet, jsSet, jsNew, jsEval, JS });
+Object.assign(R, { RJsObj, JsObjectT, toJs, fromJs, jsCall, jsGet, jsSet, jsExists, jsDelete, jsNew, jsEval, JS });
 
 // ---- 86-async.js ----
 // `start`, `await` and Promise (TRANSPILE-PLAN P4): concurrency, not
@@ -4842,7 +4847,8 @@ function whenever(src, fn, phasers) {
         // (a body that awaits is still running: the react or supply waits for it
         // as for a subscription, where it used to end at the source's done)
         try { const r = cb(v); if (r && typeof r.then === 'function') { ctx.pending++; r.catch(e => { if (e instanceof DoneCtl) finishCtx(ctx); else if (e instanceof LastCtl) { if (tap) tap.close(); leave(); } else if (!(e instanceof NextCtl)) failCtx(ctx, e); }).finally(() => { ctx.pending--; maybeDone(ctx); }); } }
-        catch (e) { if (e instanceof DoneCtl) { finishCtx(ctx); return; } if (e instanceof LastCtl) { if (tap) tap.close(); leave(); return; } if (e instanceof NextCtl) return; if (isControl(e)) throw e; failCtx(ctx, e); }
+)RKJS",
+R"RKJS(        catch (e) { if (e instanceof DoneCtl) { finishCtx(ctx); return; } if (e instanceof LastCtl) { if (tap) tap.close(); leave(); return; } if (e instanceof NextCtl) return; if (isControl(e)) throw e; failCtx(ctx, e); }
         finally { ctxStack.pop(); }
     };
     tap = sup.tap(
@@ -4856,8 +4862,7 @@ function toSupply(src) {
     if (src instanceof RSupply) return src;
     if (src instanceof RSupplier) return src.supply;
     if (src instanceof RChannel) return src.Supply();
-)RKJS",
-R"RKJS(    if (src instanceof RPromise) return new RSupply(null, (t) => { src.p.then(v => { if (!t.closed) { safeEmit(t, v); if (t.done) t.done(); t.tap.close(); } }, e => { if (!t.closed) { if (t.quit) t.quit(e); t.tap.close(); } }); });
+    if (src instanceof RPromise) return new RSupply(null, (t) => { src.p.then(v => { if (!t.closed) { safeEmit(t, v); if (t.done) t.done(); t.tap.close(); } }, e => { if (!t.closed) { if (t.quit) t.quit(e); t.tap.close(); } }); });
     if (src instanceof RJsObj && src.v && typeof src.v.then === 'function') return toSupply(new RPromise()) && (() => { const p = new RPromise(); src.v.then(v => p.keep(fromJs(v)), e => p.break_(e)); return toSupply(p); })();
     if (src instanceof RList || src instanceof RSeq || src instanceof RRange || src instanceof RSlip) return supplyFromList(arr(src));
     throw new RakuError(`Cannot whenever a ${typeName(src)}`);
@@ -5024,7 +5029,8 @@ function rx(tree, adv, src) { return new RRegex(tree, adv, src); }
 const propCache = new Map();
 // Raku's property spellings → JavaScript's: the POSIX-style names, the long category names; a few are predicates
 const PROP_ALIAS = { alpha: 'Alphabetic', Alpha: 'Alphabetic', digit: 'Nd', Digit: 'Nd', space: 'White_Space', Space: 'White_Space', upper: 'Uppercase', Upper: 'Uppercase', lower: 'Lowercase', Lower: 'Lowercase', punct: 'P', Punct: 'P', xdigit: 'Hex_Digit', XDigit: 'Hex_Digit', cntrl: 'Cc', Cntrl: 'Cc', Letter: 'L', Number: 'N', Punctuation: 'P', Symbol: 'S', Separator: 'Z', Mark: 'M', Other: 'C', Cased_Letter: 'LC' };
-const PROP_FN = { alnum: (cp, ch) => ccFlag('a', cp, ch) || ccFlag('d', cp, ch), word: (cp, ch) => ccFlag('w', cp, ch), blank: (cp, ch) => ccFlag('b', cp, ch), graph: (cp, ch) => ccFlag('g', cp, ch), print: (cp, ch) => ccFlag('r', cp, ch), ident: (cp, ch) => cp === 0x5F || ccFlag('a', cp, ch) };
+)RKJS",
+R"RKJS(const PROP_FN = { alnum: (cp, ch) => ccFlag('a', cp, ch) || ccFlag('d', cp, ch), word: (cp, ch) => ccFlag('w', cp, ch), blank: (cp, ch) => ccFlag('b', cp, ch), graph: (cp, ch) => ccFlag('g', cp, ch), print: (cp, ch) => ccFlag('r', cp, ch), ident: (cp, ch) => cp === 0x5F || ccFlag('a', cp, ch) };
 function propTest(name, cp, ch) {
     const fn = PROP_FN[name]; if (fn) return fn(cp, ch);
     const re = propRe(PROP_ALIAS[name] || name);
@@ -5036,8 +5042,7 @@ function propRe(name) {
     if (r === undefined) {
         r = null;
         for (const cand of [`\\p{${name}}`, `\\p{Script=${name}}`, `\\p{General_Category=${name}}`]) { try { r = new RegExp('^' + cand + '$', 'u'); break; } catch (e) { } }
-)RKJS",
-R"RKJS(        propCache.set(name, r);
+        propCache.set(name, r);
     }
     return r;
 }
@@ -5252,7 +5257,8 @@ function m(n, st, pos, k) {
         case 'Alt': {
             const kids = n.kids || [];
             if (n.firstMatch || n.classCombo) { for (const kid of kids) if (m(kid, st, pos, k)) return true; return false; }
-            for (const i of ltmRank(kids, st, pos, null)) if (m(kids[i], st, pos, k)) return true;
+)RKJS",
+R"RKJS(            for (const i of ltmRank(kids, st, pos, null)) if (m(kids[i], st, pos, k)) return true;
             return false;
         }
         case 'Conj': {
@@ -5270,8 +5276,7 @@ function m(n, st, pos, k) {
             return pos === 0 ? k(pos) : false;
         }
         case 'AnchorEnd': {
-)RKJS",
-R"RKJS(            if (n.multiline) { if (pos === s.length || s[pos] === '\n') return k(pos); return false; }
+            if (n.multiline) { if (pos === s.length || s[pos] === '\n') return k(pos); return false; }
             if (n.absEnd) return pos === s.length ? k(pos) : false;
             return (pos === s.length || (pos === s.length - 1 && s[pos] === '\n')) ? k(pos) : false;
         }
@@ -5481,12 +5486,8 @@ function subrule(n, st, pos, k) {
             const roots = cands.map(c => c.rule.mk ? { k: 'Code' } : c.rule.rx.root);   // a parameterized candidate has no static prefix
             for (const i of ltmRank(roots, st, pos, cands.map(c => c.sym))) {
                 const c = cands[i];
-                // the proto answers with the first candidate that matches: what follows may
-                // re-enter that candidate, never move on to the next one (as in Regex.cpp)
-                let matched = false;
-                const ok = callRule(c.rule, c.name, n, st, pos, (sub, q) => { matched = true; sub.rule = c.name; sub.actualRule = c.name; return record(sub, q); }, c.sym);
+                const ok = callRule(c.rule, c.name, n, st, pos, (sub, q) => { sub.rule = c.name; sub.actualRule = c.name; return record(sub, q); }, c.sym);
                 if (ok) return true;
-                if (matched) return false;
             }
             return false;
         }
@@ -5538,7 +5539,8 @@ function callRule(rule, name, n, st, pos, record, sym) {
     }
     // a backtrackable regex rule: threaded through the continuation
     const ok = m(rx.root, st2, pos, (q) => {
-        const sub = new RMatch(st.s, st2.capFrom >= 0 ? st2.capFrom : pos, st2.capTo >= 0 ? st2.capTo : q);
+)RKJS",
+R"RKJS(        const sub = new RMatch(st.s, st2.capFrom >= 0 ? st2.capFrom : pos, st2.capTo >= 0 ? st2.capTo : q);
         finishMatch(sub, st2, rx.tree); sub.rule = name;
         fireAction(st, name, sub);
         return record(sub, q);
@@ -5557,8 +5559,7 @@ function fireAction(st, name, sub) {
 function varMatch(n, st, pos, k) {
     const s = st.s;
     let v;
-)RKJS",
-R"RKJS(    if (n.name.startsWith('$<')) { const nm = n.name.slice(2, -1); const l = st.named.get(nm); if (!l || !l.length) return false; v = l[l.length - 1].Str(); }
+    if (n.name.startsWith('$<')) { const nm = n.name.slice(2, -1); const l = st.named.get(nm); if (!l || !l.length) return false; v = l[l.length - 1].Str(); }
     else if (/^\$\d+$/.test(n.name)) { const c = st.caps[Number(n.name.slice(1))]; if (!c) return false; v = c.Str(); }
     else if (n.fn) v = n.fn();
     else return false;
@@ -5781,7 +5782,8 @@ function substMutate(s, pat, ...a) {
 function rxSubst(subject, rxo, replFn, opts) {
     const s = str(subject);
     const global = !!(rxo.adv.g || (opts && opts.g));
-    let ms = global ? allMatches(s, rxo, null, false) : (() => { const one = runSearch(s, rxo, null, 0); return one ? [one] : []; })();
+)RKJS",
+R"RKJS(    let ms = global ? allMatches(s, rxo, null, false) : (() => { const one = runSearch(s, rxo, null, 0); return one ? [one] : []; })();
     if (rxo.adv.nth) { const all = allMatches(s, rxo, null, false); const mt = all[Number(toInt(rxo.adv.nth(Nil))) - 1]; ms = mt ? [mt] : []; }
     else if (rxo.adv.x) { const all = allMatches(s, rxo, null, false); const k = Number(toInt(rxo.adv.x(Nil))); ms = all.length >= k ? all.slice(0, k) : []; }
     if (!ms.length) return { s, m: global ? mkList([]) : Nil };
@@ -5790,8 +5792,7 @@ function rxSubst(subject, rxo, replFn, opts) {
     out += s.slice(last);
     return { s: out, m: global ? mkList(ms) : ms[0] };
 }
-)RKJS",
-R"RKJS(function regexMatch(v, rxo) { const mt = runSearch(str(v), rxo, null, 0); return mt ? mt : Nil; }   // a failed match is Nil, as `~~` answers
+function regexMatch(v, rxo) { const mt = runSearch(str(v), rxo, null, 0); return mt ? mt : Nil; }   // a failed match is Nil, as `~~` answers
 function regexComb(s, rxo, limit) { const ms = allMatches(s, rxo, null, false); const out = ms.map(mt => mt.Str()); return mkList(limit !== undefined ? out.slice(0, Number(toInt(limit))) : out); }
 function regexSplit(s, rxo, limit, named) {
     const ms = allMatches(s, rxo, null, false);

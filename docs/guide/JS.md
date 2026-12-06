@@ -324,9 +324,12 @@ On a `JS::Object` (and on `JS` itself):
   and reads it when the name is upper-case, which is how constructors and
   namespaces are spelled (`JS.Math.PI`, `JS.Array.from(…)`, `JS.Date.new`).
 - `$o<name>` reads a property and `$o<name> = v` writes one; `$o[i]` indexes.
-  A property is not an HTML attribute: `$el<data-line>` is `Nil`, as
-  `el['data-line']` is `undefined` in JavaScript. Read attributes the DOM's
-  way, `$el.getAttribute('data-line')` or `$el<dataset><line>`.
+  On a DOM element a hyphenated key that is not a property is an HTML
+  attribute, since no JavaScript property can have that name:
+  `$el<data-line>` is `$el.getAttribute('data-line')`, `$el<aria-label> = v`
+  sets one, and `:exists` and `:delete` check and remove one. Any other key is
+  a property, so `$el<id>` reads `el.id` and `$el<class>` reads nothing (the
+  property is `className`); `getAttribute` reaches the rest.
 - `.new(args)` constructs; `.Hash`, `.list`, `.keys`, `.elems` copy the
   object's own view into Raku.
 - `EVAL 'code', :lang<JavaScript>` inlines a *literal* string verbatim.
