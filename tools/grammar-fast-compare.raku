@@ -4,10 +4,10 @@
 # One line per program: verdict, best time of each, and how many parses the
 # compiled matcher took or declined.
 #
-#   rakupp tools/bench/grammar-fast-compare.raku                 # the showcases
-#   rakupp tools/bench/grammar-fast-compare.raku --corpus        # + every grammar file under t/
-#   rakupp tools/bench/grammar-fast-compare.raku --reps=5 js     # only programs whose line mentions "js"
-#   rakupp tools/bench/grammar-fast-compare.raku --rakupp=build/rakupp --dir=~/roast/S05-grammar
+#   rakupp tools/grammar-fast-compare.raku                 # the showcases
+#   rakupp tools/grammar-fast-compare.raku --corpus        # + every grammar file under t/
+#   rakupp tools/grammar-fast-compare.raku --reps=5 js     # only programs whose line mentions "js"
+#   rakupp tools/grammar-fast-compare.raku --rakupp=build/rakupp --dir=~/roast/S05-grammar
 #
 # Run from the repository root. Exits 1 if any program differs.
 #
