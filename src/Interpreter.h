@@ -2169,6 +2169,9 @@ struct LazySeqState {
     // costs one switch, not one per element. appendNext resets it.
     size_t pullHint = 0;
     bool forceProbed = false;   // forceLazy has already asked once whether it ends
+    // a gather that grows by re-running its block (no coroutines: Raku.js) —
+    // the gather itself, not a view of one, which copies gatherSeq
+    bool reruns = false;
     // `42 xx 2**62`: a repeat whose length is KNOWN but far too large to build.
     // It generates on demand like an endless source (and is flagged `infinite`
     // so nothing tries to materialise it), but the iterator protocol can still
@@ -3694,6 +3697,7 @@ public:
     void seedStaticScope(const void* key, Env* env);
     std::string subsetTypeOfVar(const std::string& nm); // the SUBSET a `my Even $x` was declared with, or ""
     Value* compoundCheckSlot(struct Assign* a, bool& sameTypeOk); // `$e /= 2` on a constrained $e: its slot, else null
+    void rereadAssigned(Expr* e, Value& v); // `($n += 2) * …`: the assigned container's value now (InterpreterCore.cpp)
     void subsetMutationCheck(const Expr* target, const Value& nv); // `$x++` / `$x += 1` on a subset-typed $x
     void coerceParam(const struct Param& p, Value& v, const std::string* typeOverride = nullptr,   // bind a `T(F) $x` parameter
                      const std::string* fromOverride = nullptr, int defOverride = -1);
@@ -5181,6 +5185,10 @@ public:
     std::string finishData_;          // $=finish data block of the module being run
     std::string podData_;             // rendered =pod content (printed at end in --doc mode)
     ValueList podDom_;       // $=pod structured DOM (Pod::Block values)
+    // The $=pod a running EVAL sees is its own unit's, on its own thread: race
+    // workers EVAL at once, and swapping podDom_ itself freed it twice.
+    static thread_local ValueList* t_evalPod;
+    ValueList& podDomNow() { return t_evalPod ? *t_evalPod : podDom_; }
     bool docMode_ = false;            // --doc: run DOC phasers and print the rendered POD
     // A test builtin that RUNS user code before reporting (lives-ok/dies-ok/
     // throws-like/…) must name its own CALL SITE, not wherever the block ended up:

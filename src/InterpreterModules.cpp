@@ -2544,6 +2544,7 @@ bool fetchProgramUrl(const std::string& url, std::string& src, std::string& why)
 thread_local std::vector<std::shared_ptr<Env>> g_evalUnits;
 // the classes whose BODY is running right now, innermost last
 thread_local std::vector<std::string> g_classBodies;
+thread_local ValueList* Interpreter::t_evalPod = nullptr;
 // A name counts when the unit (or the one running it) declares it, when it is
 // a core type — an X:: one only if Rakudo has it, since isKnownTypeName takes
 // any X:: name — or when a class, subset, package, alias or lexical answers to
@@ -2658,15 +2659,16 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
     } lineRestore{this, curLine_};
     // `$=pod` inside the EVAL is the EVAL's own compilation unit's pod, as in
     // Rakudo — Pod::Load's whole method is `EVAL "module M { $source }\n$=pod"`.
-    // The main program's DOM is put back on every exit path.
+    // The caller's DOM is put back on every exit path; podDom_ itself is
+    // never touched, as other threads may be reading it or EVALing too.
     struct PodSwap {
-        ValueList& slot; ValueList saved;
-        PodSwap(ValueList& s, ValueList mine) : slot(s), saved(std::move(s)) { slot = std::move(mine); }
-        ~PodSwap() { slot = std::move(saved); }
+        ValueList mine; ValueList* saved;
+        PodSwap(ValueList m) : mine(std::move(m)), saved(t_evalPod) { t_evalPod = &mine; }
+        ~PodSwap() { t_evalPod = saved; }
     // A pod directive may be INDENTED — the block's margin is its delimiter's
     // own indent — so looking only for a `=` at column 0 missed every indented
     // block and left $=pod empty inside the EVAL.
-    } podSwap(podDom_, [&] {
+    } podSwap([&] {
         for (size_t i = 0; i <= src.size();) {
             size_t j = i;
             while (j < src.size() && (src[j] == ' ' || src[j] == '\t')) j++;
@@ -2692,8 +2694,10 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
                 if (n.size() > 1 && n[0] == '&' && lt != std::string::npos && n.back() == '>') {
                     std::string kind = n.substr(1, lt - 1);
                     std::string opn = n.substr(lt + 2, n.size() - lt - 3);
-                    if (kind == "infix" || kind == "prefix" || kind == "postfix")
+                    if (kind == "infix" || kind == "prefix" || kind == "postfix") {
                         lexer.noteUserOp(opn, false);
+                        if (kind == "postfix") lexer.userPostfixOps_.insert(opn);
+                    }
                     else if ((kind == "circumfix" || kind == "postcircumfix") && opn.find(' ') != std::string::npos) {
                         lexer.noteUserOp(opn.substr(0, opn.find(' ')), false);
                         lexer.noteUserOp(opn.substr(opn.find(' ') + 1), false);

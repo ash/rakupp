@@ -1011,6 +1011,7 @@ void Lexer::scanUserOps() {
                 !name.empty() && rakuIdentStart(name[0]) &&
                 std::all_of(name.begin(), name.end(), [](char c) { return rakuIdentCont(c); }))
                 userWordInfix_.insert(name);
+            if (cat[0] == 'p' && cat[1] == 'o') userPostfixOps_.insert(name);
             noteUserOp(name, term);
         }
     }
@@ -4134,9 +4135,39 @@ bool Lexer::isTermName(const std::string& n) const {
     return false;
 }
 
+// Is `t` one declared postfix or several in a row? The lexer reads `!!` whole
+// where the parser splits it back into two `!` (splitPostfixRun).
+bool Lexer::postfixRun(const std::string& t) const {
+    if (t.empty()) return false;
+    for (const std::string& pf : userPostfixOps_)
+        if (!pf.empty() && t.compare(0, pf.size(), pf) == 0 &&
+            (pf.size() == t.size() || postfixRun(t.substr(pf.size()))))
+            return true;
+    return false;
+}
+
 bool Lexer::regexContext(const std::vector<Token>& out) {
     if (out.empty()) return true;
     const Token& pv = out.back();
+    // a declared postfix tight behind a term ends that term: `9! / 8 / 7` and
+    // `50pct / 5` divide. Postfixes chain (`3!! / 2` with only `!` declared).
+    if ((pv.kind == Tok::Op || pv.kind == Tok::Ident) && !userPostfixOps_.empty() && postfixRun(pv.text)) {
+        for (size_t i = out.size() - 1; i > 0; i--) {
+            const Token& t = out[i];
+            const Token& b = out[i - 1];
+            if (b.off + t.text.size() != t.off) break;   // not tight: a prefix
+            if (b.kind == Tok::Op) {
+                if (b.text == "++" || b.text == "--" || postfixRun(b.text)) continue;
+                break;
+            }
+            if (b.kind == Tok::IntLit || b.kind == Tok::NumLit || b.kind == Tok::StrLit ||
+                b.kind == Tok::StrInterp || b.kind == Tok::Var || b.kind == Tok::Ident ||
+                b.kind == Tok::RParen || b.kind == Tok::RBracket || b.kind == Tok::RBrace ||
+                b.kind == Tok::QwList)
+                return false;
+            break;
+        }
+    }
     switch (pv.kind) {
         case Tok::Op:
             // postfix ++/-- and subscript/comparison closers => division follows, not a regex.

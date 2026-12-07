@@ -17799,6 +17799,7 @@ void Parser::relexForImports(bool slangHere) {
     for (auto& n : quoteWordSubs_) lx.notQuoteWords_[n].push_back({0, SIZE_MAX});
     for (auto& kv : userInfix_) lx.noteUserOp(kv.first, false);   // noteUserOp keeps what it must
     for (auto* set : {&userPrefix_, &userPostfix_}) for (auto& n : *set) lx.noteUserOp(n, false);
+    lx.userPostfixOps_.insert(userPostfix_.begin(), userPostfix_.end());
     for (auto* map : {&userCircumfix_, &userPostcircumfix_})
         for (auto& kv : *map) { lx.noteUserOp(kv.first, false); lx.noteUserOp(kv.second, false); }
     for (auto& n : termSubs_) lx.noteUserOp(n, true);

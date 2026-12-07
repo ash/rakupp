@@ -161,7 +161,8 @@ set(RAKUPP_CODEGEN "${CMAKE_CURRENT_SOURCE_DIR}/src/Codegen.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/NestedClass.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/RoutineScan.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/TypeConsts.cpp"
-                   "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/Whatever.cpp")
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/Whatever.cpp"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/Reread.cpp")
 list(REMOVE_ITEM RAKUPP_SOURCES ${RAKUPP_CODEGEN})
 # `--doc-links` and the docs.raku.org index it resolves against (~300 KB of
 # rows) belong to the CLI as well: no `--exe` binary links a program to its

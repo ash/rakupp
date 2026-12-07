@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raku.js DOM Playground</title>
+<script>
+/* Theme: the same switcher and localStorage key as index.html, so the two
+   pages follow one choice. Runs in <head> so there is no flash. */
+(function () {
+  var KEY = 'raku-theme';
+  var mql = window.matchMedia('(prefers-color-scheme: dark)');
+  var ICON = { system: '◐', light: '☀', dark: '☾' };
+  function stored() { try { return localStorage.getItem(KEY) || 'system'; } catch (e) { return 'system'; } }
+  function effective(s) { return (s === 'dark' || (s === 'system' && mql.matches)) ? 'dark' : 'light'; }
+  function apply(s) {
+    var d = document.documentElement;
+    d.setAttribute('data-theme', s);
+    d.setAttribute('data-theme-active', effective(s));
+    var btn = document.querySelector('.theme-btn');
+    if (btn) btn.textContent = ICON[s] || ICON.system;
+  }
+  apply(stored());
+  mql.addEventListener('change', function () { if (stored() === 'system') apply('system'); });
+  document.addEventListener('DOMContentLoaded', function () {
+    apply(stored());
+    var btn = document.querySelector('.theme-btn');
+    btn.addEventListener('click', function () {
+      var order = ['system', 'light', 'dark'], next = order[(order.indexOf(stored()) + 1) % 3];
+      try { localStorage.setItem(KEY, next); } catch (e) {}
+      apply(next);
+    });
+  });
+})();
+</script>
+<style>
+  :root {
+    --bg:#f6f7f9; --panel:#fff; --panel2:#eef0f3; --ink:#1b1d23;
+    --muted:#5b616e; --accent:#d33682; --accent2:#268bd2; --warn:#b58900;
+    --border:#dcdfe5; --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  html[data-theme-active="dark"] {
+    --bg:#1b1d23; --panel:#24262e; --panel2:#2b2e37; --ink:#e6e6e6;
+    --muted:#9aa0ab; --border:#363a45;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+           padding: 12px 18px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  header .tag { color: var(--muted); font-size: 12px; }
+  header a { color: var(--accent2); text-decoration: none; font-size: 13px; }
+  .spacer { flex: 1; }
+  select, button { font: inherit; color: var(--ink); background: var(--panel2);
+                   border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px; }
+  button { cursor: pointer; }
+  .theme-btn { width: 30px; height: 30px; padding: 0; font-size: 15px; color: var(--muted); }
+  button.run { background: var(--accent); color: #fff; border-color: transparent;
+               font-weight: 600; padding: 6px 16px; min-width: 98px; }
+  button.run:disabled { opacity: .5; cursor: default; }
+  .dropdown { position: relative; display: inline-flex; }
+  .popover { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20;
+             width: min(360px, calc(100vw - 28px)); padding: 12px;
+             background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+             box-shadow: 0 8px 30px rgba(0,0,0,.28); }
+  .popover .pop-title { font-weight: 600; font-size: 13px; margin-bottom: 8px; }
+  .popover input { width: 100%; font: 12px/1.4 var(--font-mono); padding: 6px 8px; color: var(--ink);
+                   background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; }
+  .popover .pop-note { color: var(--muted); font-size: 11.5px; margin-top: 8px; }
+  .popover .pop-note code { font-family: var(--font-mono); font-size: .95em; }
+  .popover .pop-note a { color: var(--accent2); text-decoration: none; }
+  .popover.wide { width: min(620px, calc(100vw - 28px)); }
+  .popover textarea { width: 100%; font: 12px/1.45 var(--font-mono); padding: 6px 8px; color: var(--ink);
+                      background: var(--panel2); border: 1px solid var(--border); border-radius: 6px;
+                      resize: vertical; white-space: pre; overflow: auto; }
+  [hidden] { display: none !important; }
+
+  /* Three panels: HTML over Raku on the left, the page and its console on
+     the right. The rows and the columns can be dragged. */
+  main { flex: 1; min-height: 0; display: grid; gap: 0;
+         grid-template-columns: var(--colL, 1fr) 5px 1fr; background: var(--border); }
+  .col { display: grid; min-height: 0; min-width: 0; background: var(--border); }
+  #left  { grid-template-rows: var(--rowL, 1fr) 5px 1.4fr; }
+  #right { grid-template-rows: var(--rowR, 1.8fr) 5px 1fr; }
+  .gutter-v { cursor: col-resize; background: var(--border); }
+  .gutter-h { cursor: row-resize; background: var(--border); }
+  .gutter-v:hover, .gutter-h:hover { background: var(--accent2); }
+  /* Narrow: one column that scrolls, each panel a usable height. */
+  @media (max-width: 800px) {
+    body { height: auto; }
+    main { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+    main > .gutter-v { display: none; }
+    #left  { grid-template-rows: 260px 5px 300px; }
+    #right { grid-template-rows: 340px 5px 220px; }
+  }
+  .pane { background: var(--bg); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .label { display: flex; align-items: center; gap: 16px; padding: 0 14px; min-height: 30px;
+           font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+           color: var(--muted); border-bottom: 1px solid var(--border); background: var(--panel); }
+  .label .hint { text-transform: none; letter-spacing: normal; }
+  .label .hint code { font-family: var(--font-mono); }
+  .label .spacer { flex: 1; }
+  .label button.small { padding: 1px 8px; font-size: 11px; letter-spacing: normal; text-transform: none; }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+                 padding: 6px 0 4px; font: inherit; letter-spacing: inherit; text-transform: inherit;
+                 color: var(--muted); }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+
+  /* Editors: a transparent textarea over a coloured <pre>, as in index.html. */
+  .editor { position: relative; flex: 1; min-height: 0; }
+  .editor pre, .editor textarea {
+    position: absolute; inset: 0; margin: 0; padding: 12px 14px; border: 0;
+    font-family: var(--font-mono); font-size: 13px; line-height: 1.55;
+    letter-spacing: normal; tab-size: 4; white-space: pre; overflow: auto; }
+  .editor pre { color: var(--ink); pointer-events: none; overflow: hidden; }
+  .editor textarea { resize: none; outline: 0; background: transparent;
+                     color: transparent; caret-color: var(--ink); }
+  .editor textarea::selection { background: rgba(120,140,170,.35); }
+  .t-k { color: #0000ff; } .t-nb { color: #267f99; } .t-v { color: #001080; }
+  .t-s { color: #a31515; } .t-m { color: #098658; } .t-c { color: #008000; }
+  .t-tag { color: #800000; } .t-at { color: #e50000; }
+  html[data-theme-active="dark"] .t-k  { color: #569cd6; }
+  html[data-theme-active="dark"] .t-nb { color: #4ec9b0; }
+  html[data-theme-active="dark"] .t-v  { color: #9cdcfe; }
+  html[data-theme-active="dark"] .t-s  { color: #ce9178; }
+  html[data-theme-active="dark"] .t-m  { color: #b5cea8; }
+  html[data-theme-active="dark"] .t-c  { color: #6a9955; }
+  html[data-theme-active="dark"] .t-tag { color: #569cd6; }
+  html[data-theme-active="dark"] .t-at  { color: #9cdcfe; }
+
+  /* The result: the page in a sandboxed iframe, always on white, as a page is. */
+  #frameWrap { flex: 1; min-height: 0; background: #fff; }
+  #frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+  #console, #jsOut { flex: 1; min-height: 0; margin: 0; padding: 8px 0; overflow: auto;
+                     font-family: var(--font-mono); font-size: 12.5px; }
+  #console .line { padding: 1px 14px; white-space: pre-wrap; word-break: break-word;
+                   border-bottom: 1px solid transparent; }
+  #console .error { color: var(--accent); background: rgba(211,54,130,.07); }
+  #console .stderr { color: var(--accent); }
+  #console .warn  { color: var(--warn); }
+  #console .meta  { color: var(--muted); }
+  #jsOut { padding: 10px 14px; white-space: pre; }
+  .status { padding: 3px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border);
+            background: var(--panel); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Raku<span style="color:var(--accent)">.js</span> DOM Playground</h1>
+  <span class="tag" id="ver">loading WebAssembly…</span>
+  <a href="index.html" title="The console playground: one editor, one output pane">← console playground</a>
+  <div class="spacer"></div>
+  <button class="theme-btn" aria-label="Theme">◐</button>
+  <label class="tag" for="examples">example:</label>
+  <select id="examples"></select>
+  <span class="dropdown">
+    <button id="shareBtn" title="Copy a link that opens this page with this HTML and code">🔗 Share</button>
+    <div class="popover" id="sharePop" hidden>
+      <div class="pop-title" id="shareTitle">Link copied to clipboard ✓</div>
+      <input type="text" id="shareUrl" readonly>
+      <div class="pop-note">The HTML and the program travel inside the link itself;
+        nothing is stored on a server.</div>
+    </div>
+  </span>
+  <span class="dropdown">
+    <button id="localBtn" title="A shell command that builds this page on your machine with rakupp">💻 Run locally</button>
+    <div class="popover wide" id="localPop" hidden>
+      <div class="pop-title" id="localTitle">Command copied to clipboard ✓</div>
+      <textarea id="localCmd" readonly spellcheck="false" rows="12"></textarea>
+      <div class="pop-note">Paste it into a terminal (macOS, Linux). It writes the two editors into
+        <code>raku-dom/</code>, compiles the Raku with <code>rakupp --target=js</code> into
+        <code>raku.js</code> beside the page, and opens the page in your browser; <code>say</code>
+        goes to the browser's developer console. Needs <code>rakupp</code>:
+        <a href="https://raku.online/install/" target="_blank" rel="noopener">install it</a>.</div>
+    </div>
+  </span>
+  <button class="run" id="runBtn" disabled>▶ Run</button>
+</header>
+<main>
+  <div class="col" id="left">
+    <section class="pane">
+      <div class="label">HTML <span class="hint">— <code>&lt;script src="raku.js"&gt;</code> is where the program goes; without one, it runs at the end of <code>&lt;body&gt;</code></span></div>
+      <div class="editor"><pre id="htmlHl" aria-hidden="true"></pre>
+        <textarea id="html" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea></div>
+    </section>
+    <div class="gutter-h" data-var="--rowL" data-col="left"></div>
+    <section class="pane">
+      <div class="label">Raku <span class="hint">— <code>use js;</code> gives <code>JS</code>, the page's <code>globalThis</code></span></div>
+      <div class="editor"><pre id="rakuHl" aria-hidden="true"></pre>
+        <textarea id="raku" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea></div>
+    </section>
+  </div>
+  <div class="gutter-v"></div>
+  <div class="col" id="right">
+    <section class="pane">
+      <div class="label">Result</div>
+      <div id="frameWrap"><iframe id="frame" title="Result" sandbox="allow-scripts allow-modals allow-forms allow-popups"></iframe></div>
+    </section>
+    <div class="gutter-h" data-var="--rowR" data-col="right"></div>
+    <section class="pane">
+      <div class="label tabs" role="tablist">
+        <button role="tab" id="tabConsole" aria-selected="true">Console</button>
+        <button role="tab" id="tabJs" aria-selected="false" title="The JavaScript the program compiled to, without the runtime below it">JavaScript</button>
+        <span class="spacer"></span>
+        <button class="small" id="clearBtn">Clear</button>
+      </div>
+      <div id="console" role="tabpanel"></div>
+      <pre id="jsOut" role="tabpanel" hidden></pre>
+      <div class="status" id="status"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+// How it runs: the worker (worker.js) compiles the Raku program to JavaScript
+// with rakupp_to_js — what `rakupp --target=js --standalone` writes — and the
+// page puts that program into the HTML and loads the lot into a sandboxed
+// iframe. So the program runs against a real DOM, which the interpreter
+// (index.html) cannot reach. Console output and errors inside the frame come
+// back here by postMessage.
+
+const EXAMPLES = [
+  {
+    name: 'Hello, DOM',
+    html: `<!DOCTYPE html>
+<html>
+<body style="font: 16px system-ui; margin: 16px">
+  <h1 id="title">…</h1>
+</body>
+</html>`,
+    raku: `use js;
+my $doc = JS.document;
+$doc.getElementById('title')<textContent> = 'Hello from Raku!';
+say 'the title is set';
+`,
+  },
+  {
+    name: 'Events: a counter',
+    html: `<!DOCTYPE html>
+<html>
+<body style="font: 16px system-ui; margin: 16px">
+  <button id="minus">−</button>
+  <span id="count" style="display:inline-block; min-width:3em; text-align:center">0</span>
+  <button id="plus">+</button>
+  <p id="note" style="color:#888"></p>
+</body>
+</html>`,
+    raku: `use js;
+my $doc = JS.document;
+my $count = 0;
+
+sub show {
+    $doc.getElementById('count')<textContent> = $count;
+    $doc.getElementById('note')<textContent> =
+        $count %% 2 ?? 'even' !! 'odd';
+}
+
+$doc.getElementById('plus') .addEventListener('click', -> $ev { $count++; show; say "+ ({$ev<type>})" });
+$doc.getElementById('minus').addEventListener('click', -> $ev { $count--; show; say "− ({$ev<type>})" });
+show;
+`,
+  },
+  {
+    name: 'Build a table from Raku data',
+    html: `<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { font: 14px system-ui; margin: 16px; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #ccc; padding: 4px 10px; text-align: right; }
+  th { background: #f3f3f3; }
+</style>
+</head>
+<body>
+  <table id="t"><tr><th>n</th><th>n²</th><th>prime?</th></tr></table>
+</body>
+</html>`,
+    raku: `use js;
+my $doc = JS.document;
+my $table = $doc.getElementById('t');
+
+for 1..12 -> $n {
+    my $tr = $doc.createElement('tr');
+    for $n, $n², ($n.is-prime ?? 'yes' !! '') -> $v {
+        my $td = $doc.createElement('td');
+        $td<textContent> = $v;
+        $tr.appendChild($td);
+    }
+    $tr<data-prime> = 'yes' if $n.is-prime;
+    $table.appendChild($tr);
+}
+say "{$doc.querySelectorAll('tr[data-prime]').elems} primes";
+`,
+  },
+  {
+    name: 'Call Raku from the page',
+    html: `<!DOCTYPE html>
+<html>
+<head>
+  <\!-- the Raku program loads here: its \`is export\` subs become globals -->
+  <script src="raku.js"><\/script>
+  <script>
+    window.addEventListener('load', function () {
+      document.getElementById('out').textContent = greet('world');
+      console.log('from JavaScript:', globalThis['add-all'](1, 2, 3));
+    });
+  <\/script>
+</head>
+<body style="font: 16px system-ui; margin: 16px">
+  <p id="out"></p>
+</body>
+</html>`,
+    raku: `use js;
+sub greet($who) is export { "Hello, {$who.tc}, from Raku!" }
+sub add-all(*@n) is export { [+] @n }
+say 'the program has run; its subs are globals now';
+`,
+  },
+  {
+    name: 'Attributes: jump to a line',
+    html: `<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { font: 14px system-ui; margin: 12px; }
+  #lines { height: 180px; overflow: auto; border: 1px solid #ccc; }
+  #lines div { padding: 6px 10px; border-bottom: 1px solid #eee; }
+  #lines .hit { background: #ffe08a; }
+</style>
+</head>
+<body>
+  <p>Line: <input id="line" type="number" value="12" min="1" style="width:5em">
+     <button id="go">Jump</button></p>
+  <div id="lines"></div>
+</body>
+</html>`,
+    raku: `use js;
+my $doc = JS.document;
+
+# fill the box: one div per line, its number in a data-* attribute
+for 1..40 -> $n {
+    my $div = $doc.createElement('div');
+    $div<data-fileline> = $n * 3;        # a hyphenated key is the attribute
+    $div<id>            = "row$n";       # any other key is a property
+    $div<textContent>   = "row $n starts at line {$n * 3}";
+    $doc.getElementById('lines').appendChild($div);
+}
+
+sub jump-to($line) is export {
+    my $tag;
+    for $doc.querySelectorAll('[data-fileline]').list -> $elem {
+        $elem.classList.remove('hit');
+        last unless $elem<data-fileline> <= $line;
+        $tag = $elem;
+    }
+    with $tag {
+        .classList.add('hit');
+        .scrollIntoView;
+        note "line $line is in {.<id>}";
+    }
+    else { note "line $line is before the first row" }
+}
+
+$doc.getElementById('go').addEventListener('click',
+    -> $ { jump-to(+$doc.getElementById('line')<value>) });
+`,
+  },
+];
+
+const $ = id => document.getElementById(id);
+const htmlEl = $('html'), rakuEl = $('raku'), htmlHl = $('htmlHl'), rakuHl = $('rakuHl');
+const frame = $('frame'), consoleEl = $('console'), jsOut = $('jsOut'), statusEl = $('status');
+const runBtn = $('runBtn'), sel = $('examples');
+const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+// ---- highlighting: a light regex tokenizer for each language ----
+const RAKU_KEYWORDS = new Set('my our has state constant sub method multi proto if elsif else unless with without orwith while until for loop given when default repeat return gather take do class role grammar enum subset use is where start react whenever supply emit done last next redo try and or not so self'.split(' '));
+const RAKU_BUILTINS = new Set('Int Str Num Rat Bool Array Hash List Seq Pair Range Any Mu Nil JS say print put note printf sprintf die map grep sort join split first elems keys values push pop shift unshift sum min max abs chars lc uc tc substr comb match subst defined True False'.split(' '));
+const RAKU_RE = new RegExp([
+  /(#[^\n]*)/.source,
+  /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/.source,
+  /(\b0[xob][0-9a-fA-F_]+|\b\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)/.source,
+  /([$@%&][.!^*?=:~<]?(?:[A-Za-z_][\w'-]*|\d+|[/!_]))/.source,
+  /([A-Za-z_][\w'-]*)/.source,
+].join('|'), 'g');
+function rakuHighlight(code) {
+  let out = '', last = 0, m; RAKU_RE.lastIndex = 0;
+  while ((m = RAKU_RE.exec(code))) {
+    out += esc(code.slice(last, m.index));
+    const t = m[0];
+    const cls = m[1] !== undefined ? 'c' : m[2] !== undefined ? 's' : m[3] !== undefined ? 'm'
+              : m[4] !== undefined ? 'v' : RAKU_KEYWORDS.has(t) ? 'k' : RAKU_BUILTINS.has(t) ? 'nb' : '';
+    out += cls ? `<span class="t-${cls}">${esc(t)}</span>` : esc(t);
+    last = m.index + t.length;
+  }
+  return out + esc(code.slice(last));
+}
+// HTML: comments, tags with their attributes; the text between is left plain
+function htmlHighlight(code) {
+  return code.replace(/<\!--[\s\S]*?(?:-->|$)|<\/?[A-Za-z!][^>]*>?|[^<]+|</g, tok => {
+    if (tok.startsWith('<\!--')) return `<span class="t-c">${esc(tok)}</span>`;
+    if (tok[0] !== '<' || tok.length === 1) return esc(tok);
+    return tok.replace(/^(<\/?[\w!-]+)([\s\S]*?)(\/?>)?$/, (_, open, attrs, close) =>
+      `<span class="t-tag">${esc(open)}</span>` +
+      attrs.replace(/([^\s=]+)(\s*=\s*)?("[^"]*"?|'[^']*'?|[^\s>]+)?|\s+/g, (a, name, eq, val) =>
+        name ? `<span class="t-at">${esc(name)}</span>${eq ? esc(eq) : ''}${val ? `<span class="t-s">${esc(val)}</span>` : ''}` : a) +
+      (close ? `<span class="t-tag">${esc(close)}</span>` : ''));
+  });
+}
+function wireEditor(ta, pre, paint) {
+  const sync = () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; };
+  const repaint = () => { pre.innerHTML = paint(ta.value) + '\n'; sync(); };
+  ta.addEventListener('input', repaint);
+  ta.addEventListener('scroll', sync);
+  ta.addEventListener('keydown', e => {   // Tab indents instead of leaving the editor
+    if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      document.execCommand('insertText', false, '    ');
+    }
+  });
+  return repaint;
+}
+const paintHtml = wireEditor(htmlEl, htmlHl, htmlHighlight);
+const paintRaku = wireEditor(rakuEl, rakuHl, rakuHighlight);
+
+// ---- the console: what the frame logs, and what the compiler says ----
+function log(kind, text) {
+  const d = document.createElement('div');
+  d.className = 'line ' + kind;
+  d.textContent = text;
+  consoleEl.appendChild(d);
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+$('clearBtn').onclick = () => { consoleEl.textContent = ''; };
+function showTab(js) {
+  $('tabConsole').setAttribute('aria-selected', String(!js));
+  $('tabJs').setAttribute('aria-selected', String(js));
+  consoleEl.hidden = js; jsOut.hidden = !js;
+}
+$('tabConsole').onclick = () => showTab(false);
+$('tabJs').onclick = () => showTab(true);
+
+// ---- the frame's document ----
+// Runs first in the frame: forwards console output and uncaught errors here.
+// The frame is sandboxed without allow-same-origin, so postMessage is its only
+// way out; `runId` lets the page drop messages from a run it has replaced.
+function hookScript(runId) {
+  return `<script>(function () {
+  var send = function (kind, args) {
+    var text = Array.prototype.map.call(args, function (v) {
+      if (typeof v === 'string') return v;
+      if (v instanceof Element) return '<' + v.tagName.toLowerCase() + (v.id ? '#' + v.id : '') + '>';
+      try { return JSON.stringify(v); } catch (e) { return String(v); }
+    }).join(' ');
+    parent.postMessage({ rakuDom: ${runId}, kind: kind, text: text }, '*');
+  };
+  ['log', 'info', 'warn', 'error', 'debug'].forEach(function (k) {
+    var orig = console[k];
+    console[k] = function () { send(k, arguments); return orig.apply(console, arguments); };
+  });
+  addEventListener('error', function (e) { send('uncaught', [e.error && e.error.stack ? e.error.stack : e.message]); });
+  addEventListener('unhandledrejection', function (e) { send('uncaught', ['Unhandled rejection: ' + (e.reason && e.reason.stack || e.reason)]); });
+})();<\/script>`;
+}
+// The program goes where the HTML loads `raku.js`; without that tag, at the
+// end of <body>, after the elements it looks for. `<\/script` inside the
+// program (in a string or a regex) is escaped so it cannot end the tag.
+const PLACEHOLDER = /<script\b[^>]*\bsrc\s*=\s*["']?(?:\.\/)?raku\.js["']?[^>]*>\s*<\/script\s*>/i;
+function buildDocument(html, js, runId) {
+  const prog = '<script>\n' + js.replace(/<\/(script)/gi, '<\\/$1') + '\n<\/script>';
+  if (PLACEHOLDER.test(html)) html = html.replace(PLACEHOLDER, () => prog);
+  else if (/<\/body\s*>/i.test(html)) html = html.replace(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i, m => prog + m);
+  else html += prog;
+  const hook = hookScript(runId);
+  for (const re of [/<head\b[^>]*>/i, /<html\b[^>]*>/i, /<!doctype[^>]*>/i]) {
+    if (re.test(html)) return html.replace(re, m => m + hook);
+  }
+  return hook + html;
+}
+
+let runId = 0;
+window.addEventListener('message', e => {
+  if (e.source !== frame.contentWindow || !e.data || e.data.rakuDom !== runId) return;
+  const k = e.data.kind;
+  log(k === 'uncaught' ? 'error' : k === 'error' ? 'stderr' : k === 'warn' ? 'warn' : '', e.data.text);
+});
+
+// ---- the worker: compiling ----
+const worker = new Worker('worker.js');
+let pending = null;   // { id, html, t0 }
+worker.onmessage = e => {
+  const m = e.data;
+  if (m.type === 'ready') {
+    $('ver').textContent = 'rakupp ' + m.version;
+    runBtn.disabled = false;
+    run();
+  } else if (m.type === 'loaderror') {
+    $('ver').textContent = 'failed to load';
+    log('error', 'Could not load the WebAssembly module: ' + m.message);
+  } else if (m.type === 'tojs') {
+    if (!pending || m.id !== pending.id) return;   // an older Run's answer
+    const { html, t0 } = pending; pending = null;
+    runBtn.disabled = false;
+    const ms = Math.round(performance.now() - t0);
+    if (m.error) {
+      log('error', m.error);
+      statusEl.textContent = 'not compiled';
+      jsOut.textContent = '';
+      return;
+    }
+    const cut = m.js.indexOf('// ---- rakupp-rt.js');
+    jsOut.textContent = (cut > 0 ? m.js.slice(0, cut) + '// … the runtime follows (' + Math.round((m.js.length - cut) / 1024) + ' KB)\n' : m.js);
+    runId++;
+    frame.srcdoc = buildDocument(html, m.js, runId);
+    statusEl.textContent = `compiled to JavaScript in ${ms} ms`;
+  }
+};
+
+let reqId = 0;
+function run() {
+  consoleEl.textContent = '';
+  statusEl.textContent = 'compiling…';
+  runBtn.disabled = true;
+  pending = { id: ++reqId, html: htmlEl.value, t0: performance.now() };
+  worker.postMessage({ type: 'tojs', src: rakuEl.value, id: reqId });
+}
+runBtn.onclick = run;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !runBtn.disabled) { e.preventDefault(); run(); }
+});
+
+// ---- examples ----
+EXAMPLES.forEach((ex, i) => {
+  const o = document.createElement('option');
+  o.value = i; o.textContent = ex.name;
+  sel.appendChild(o);
+});
+function load(html, raku) {
+  htmlEl.value = html; rakuEl.value = raku;
+  paintHtml(); paintRaku();
+}
+sel.onchange = () => { const ex = EXAMPLES[+sel.value]; load(ex.html, ex.raku); if (!runBtn.disabled) run(); };
+
+// ---- shareable links: #html=…&raku=…, each deflate-raw + base64url ----
+const b64u = {
+  enc(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+  dec(str) {
+    const s = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+    const b = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+    return b;
+  },
+};
+async function deflate(bytes, Ctor) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new Ctor('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+const pack = async t => b64u.enc(await deflate(new TextEncoder().encode(t), CompressionStream));
+const unpack = async s => new TextDecoder().decode(await deflate(b64u.dec(s), DecompressionStream));
+
+$('shareBtn').onclick = async e => {
+  e.stopPropagation();
+  const pop = $('sharePop');
+  if (!pop.hidden) { pop.hidden = true; return; }
+  $('localPop').hidden = true;
+  const url = location.href.replace(/#.*$/, '') + '#html=' + await pack(htmlEl.value) + '&raku=' + await pack(rakuEl.value);
+  history.replaceState(null, '', url);
+  $('shareUrl').value = url;
+  try { await navigator.clipboard.writeText(url); $('shareTitle').textContent = 'Link copied to clipboard ✓'; }
+  catch (_) { $('shareTitle').textContent = 'Copy this link'; }
+  pop.hidden = false;
+  $('shareUrl').select();
+};
+
+// ---- run locally: one shell command that builds the same page with rakupp ----
+// Each editor becomes a file by a quoted heredoc (nothing in it is expanded),
+// the page gets <script src="raku.js"> where this page would put the program,
+// and the standalone output is a plain script, so the page opens from disk.
+function heredoc(name, text) {
+  let tag = 'EOF_' + name.replace(/\W/g, '_').toUpperCase();
+  while (text.split('\n').includes(tag)) tag += '_';
+  return `cat > ${name} <<'${tag}'\n${text.replace(/\n?$/, '\n')}${tag}\n`;
+}
+function localCommand(html, raku) {
+  let page = html;
+  if (!PLACEHOLDER.test(page)) {
+    const tag = '<script src="raku.js"><\/script>';
+    page = /<\/body\s*>/i.test(page)
+      ? page.replace(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i, m => tag + '\n' + m)
+      : page.replace(/\n?$/, '\n') + tag + '\n';
+  }
+  return 'mkdir -p raku-dom && cd raku-dom\n' + heredoc('page.raku', raku) + heredoc('index.html', page)
+    + 'rakupp --target=js --standalone -q page.raku -o raku.js && { open index.html 2>/dev/null || xdg-open index.html; }\n';
+}
+$('localBtn').onclick = async e => {
+  e.stopPropagation();
+  const pop = $('localPop');
+  if (!pop.hidden) { pop.hidden = true; return; }
+  $('sharePop').hidden = true;
+  const cmd = localCommand(htmlEl.value, rakuEl.value);
+  $('localCmd').value = cmd;
+  try { await navigator.clipboard.writeText(cmd); $('localTitle').textContent = 'Command copied to clipboard ✓'; }
+  catch (_) { $('localTitle').textContent = 'Copy this command'; }
+  pop.style.right = '';
+  pop.hidden = false;
+  const left = pop.getBoundingClientRect().left;   // pinned to the button's right edge: keep it on screen
+  if (left < 14) pop.style.right = (14 - left) * -1 + 'px';
+  $('localCmd').select();
+};
+document.addEventListener('click', e => { if (!e.target.closest('.dropdown')) { $('sharePop').hidden = true; $('localPop').hidden = true; } });
+
+(async () => {
+  const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (h.has('html') || h.has('raku')) {
+    try {
+      load(h.has('html') ? await unpack(h.get('html')) : '', h.has('raku') ? await unpack(h.get('raku')) : '');
+      sel.value = '';
+      return;
+    } catch (err) { log('error', 'The link could not be read: ' + err.message); }
+  }
+  load(EXAMPLES[0].html, EXAMPLES[0].raku);
+})();
+
+// ---- draggable gutters ----
+document.querySelector('.gutter-v').addEventListener('pointerdown', e => {
+  const main = document.querySelector('main');
+  const move = ev => {
+    const r = main.getBoundingClientRect();
+    const x = Math.min(Math.max(ev.clientX - r.left, 200), r.width - 200);
+    main.style.setProperty('--colL', x + 'px');
+  };
+  drag(e, move);
+});
+document.querySelectorAll('.gutter-h').forEach(g => g.addEventListener('pointerdown', e => {
+  const col = $(g.dataset.col);
+  const move = ev => {
+    const r = col.getBoundingClientRect();
+    const y = Math.min(Math.max(ev.clientY - r.top, 60), r.height - 60);
+    col.style.setProperty(g.dataset.var, y + 'px');
+  };
+  drag(e, move);
+}));
+function drag(e, move) {
+  e.preventDefault();
+  frame.style.pointerEvents = 'none';   // the iframe would swallow the pointer
+  const up = () => { frame.style.pointerEvents = ''; removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+}
+</script>
+</body>
+</html>

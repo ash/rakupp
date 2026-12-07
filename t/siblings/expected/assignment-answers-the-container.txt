@@ -1,0 +1,104 @@
+=== infix-compound
+| 25
+| 0
+| 18
+[exit 0]
+=== infix-plain-assign
+| 9
+| 5
+| bb
+[exit 0]
+=== infix-string-ops
+| abcabc
+| aa
+| xxxxxxxx
+[exit 0]
+=== infix-meta-assign
+| 14
+| 20
+| 25
+[exit 0]
+=== infix-comparisons
+| True
+| False
+| True
+| Same
+[exit 0]
+=== infix-other-operators
+| 27
+| 1
+| 0
+| 3
+[exit 0]
+=== chained-operators
+| 175
+| 10
+[exit 0]
+=== element-and-attribute
+| 9
+| 9
+| 49
+[exit 0]
+=== attribute
+| 9
+[exit 0]
+=== list-items
+| (3 3)
+| [3 3]
+| 3 3
+[exit 0]
+=== array-composer
+| [3 3]
+| [3 3 0]
+[exit 0]
+=== reduce
+| 9
+| 12
+| 33
+[exit 0]
+=== sub-arguments
+| 3 3
+| 2 0
+| 3
+[exit 0]
+=== method-arguments
+| 3 3
+| 23
+[exit 0]
+=== a-later-read-sees-it
+| 5
+| -1
+[exit 0]
+=== the-value-is-kept-elsewhere
+| 2
+| 2 3
+| 12
+[exit 0]
+=== native-keeps-its-value
+| 15
+| 6
+| ababc
+[exit 0]
+=== typed-scalar
+| 25
+| abcabc
+[exit 0]
+=== declaration-in-an-operand
+| 9
+[exit 0]
+=== pair-and-range
+| 3 => 3
+| 3..3
+[exit 0]
+=== zip-and-cross
+| (6)
+| (33)
+[exit 0]
+=== container-identity
+| True
+| True
+[exit 0]
+=== ternary-and-logic
+| 9
+| 12
+[exit 0]

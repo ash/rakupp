@@ -1,0 +1,149 @@
+=== try-block
+| X::ControlFlow::Return
+| after
+[exit 0]
+=== try-statement
+| X::ControlFlow::Return
+[exit 0]
+=== try-value
+| Any
+[exit 0]
+=== message
+| Attempt to return outside of any Routine
+[exit 0]
+=== catch-in-block
+| caught X::ControlFlow::Return
+| after
+[exit 0]
+=== catch-when-type
+| ret
+| after
+[exit 0]
+=== catch-in-mainline
+| a
+| caught X::ControlFlow::Return
+[exit 0]
+=== uncaught
+| before
+[exit 1 X::ControlFlow::Return]
+=== uncaught-in-block
+| before
+[exit 1 X::ControlFlow::Return]
+=== in-do
+| X::ControlFlow::Return
+| Any
+[exit 0]
+=== in-for
+| X::ControlFlow::Return
+[exit 0]
+=== in-while
+| X::ControlFlow::Return 1
+[exit 0]
+=== in-loop
+| X::ControlFlow::Return
+[exit 0]
+=== in-if
+| X::ControlFlow::Return
+[exit 0]
+=== in-given
+| X::ControlFlow::Return
+[exit 0]
+=== in-when
+| X::ControlFlow::Return
+[exit 0]
+=== nested-blocks
+| X::ControlFlow::Return
+[exit 0]
+=== pointy-called
+| X::ControlFlow::Return
+[exit 0]
+=== block-called
+| X::ControlFlow::Return
+[exit 0]
+=== block-called-from-sub
+| X::ControlFlow::Return
+[exit 0]
+=== block-passed-to-sub
+| X::ControlFlow::Return
+[exit 0]
+=== begin
+| begin: X::ControlFlow::Return
+[exit 0]
+=== init
+| init: X::ControlFlow::Return
+[exit 0]
+=== end
+| end: X::ControlFlow::Return
+[exit 0]
+=== leave
+| body
+| leave: X::ControlFlow::Return
+[exit 0]
+=== enter
+| enter: X::ControlFlow::Return
+| body
+[exit 0]
+=== loop-first
+| first: X::ControlFlow::Return
+[exit 0]
+=== loop-last-phaser
+| last: X::ControlFlow::Return
+[exit 0]
+=== loop-next-phaser
+| next: X::ControlFlow::Return
+[exit 0]
+=== in-eval
+| X::ControlFlow::Return
+[exit 0]
+=== start
+| Broken
+[exit 0]
+=== resumed-is-not
+| after
+[exit 0]
+=== sub-return-ok
+| 5
+[exit 0]
+=== sub-block-return-ok
+| 10
+[exit 0]
+=== method-return-ok
+| 5
+[exit 0]
+=== pointy-in-sub-ok
+| 7
+[exit 0]
+=== sub-then-mainline
+| 5
+| X::ControlFlow::Return
+[exit 0]
+=== try-then-continues
+| loop 1
+| loop 2
+| done
+[exit 0]
+=== exit-code
+| caught
+| next
+[exit 3 ?]
+=== check-in-sub
+| X::Comp::BeginTime
+| X::ControlFlow::Return
+[exit 0]
+=== begin-in-sub
+| X::Comp::BeginTime
+[exit 0]
+=== init-in-sub
+| X::ControlFlow::Return
+[exit 0]
+=== check-die-in-sub
+| X::Comp::BeginTime
+| X::AdHoc
+[exit 0]
+=== begin-die-in-sub
+| X::Comp::BeginTime
+| X::AdHoc+{X::Comp}
+[exit 0]
+=== init-die-in-sub
+| X::AdHoc
+[exit 0]

@@ -25,3 +25,14 @@ $div.dispatchEvent(JS.Event.new('click'));
 $div.dispatchEvent(JS.Event.new('click'));
 say "clicks: $clicks";
 say $doc<title>;
+# a hyphenated key that is no property is an HTML attribute
+my $row = $doc.createElement('div');
+$row.setAttribute('data-fileline', '7');
+say $row<data-fileline>;
+say $row<data-fileline> <= 10;
+$row<aria-label> = 'row seven';
+say $row.getAttribute('aria-label');
+say $row<aria-label>:exists, ' ', $row<data-missing>:exists;
+say $row<data-missing>.raku;
+say $row<data-fileline>:delete;
+say $row<data-fileline>:exists;

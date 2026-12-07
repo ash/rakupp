@@ -226,8 +226,8 @@ function hset(h, k, v) {
     if (h instanceof RObj) { const m = h.ty.findUser('ASSIGN-KEY'); if (m) return m(h, k, v); const at = h.ty.findUser('AT-KEY'); if (at) { const c = at(h, k); if (c instanceof RScalar) { c.v = v; return v; } } throw new RakuError(`Type ${h.ty.name} does not support associative indexing`); }
     throw new RakuError(`Cannot modify an immutable ${typeName(h)}`);
 }
-function hexists(h, k) { if (h instanceof RHash) return h.m.has(hashKey(k)); if (h instanceof RSetty) return h.m.has(whichKey(k)); if (h instanceof RObj) { const m = h.ty.findUser('EXISTS-KEY'); if (m) return truthy(m(h, k)); } if (h instanceof RPair) return str(k) === str(h.k); return false; }
-function hdelete(h, k) { if (h instanceof RHash) { const kk = hashKey(k); const v = h.m.get(kk); h.m.delete(kk); return v === undefined ? Any : v; } if (h instanceof RSetty) return h.delete(k); if (h instanceof RObj) { const m = h.ty.findUser('DELETE-KEY'); if (m) return m(h, k); } return Any; }
+function hexists(h, k) { if (h instanceof RHash) return h.m.has(hashKey(k)); if (h instanceof RSetty) return h.m.has(whichKey(k)); if (h instanceof RObj) { const m = h.ty.findUser('EXISTS-KEY'); if (m) return truthy(m(h, k)); } if (h instanceof RPair) return str(k) === str(h.k); if (h instanceof RJsObj) return jsExists(h, k); return false; }
+function hdelete(h, k) { if (h instanceof RHash) { const kk = hashKey(k); const v = h.m.get(kk); h.m.delete(kk); return v === undefined ? Any : v; } if (h instanceof RSetty) return h.delete(k); if (h instanceof RObj) { const m = h.ty.findUser('DELETE-KEY'); if (m) return m(h, k); } if (h instanceof RJsObj) return jsDelete(h, k); return Any; }
 function hslice(h, ks) { return mkList(arr(ks).map(k => hget(h, k))); }
 // autovivify %h{k} as a container of the given sigil, then return it
 function hviv(h, k, sigil) {

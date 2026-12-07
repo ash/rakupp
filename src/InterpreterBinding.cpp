@@ -3606,7 +3606,9 @@ static void forceLazyImpl(const Value& v) {
     // one would otherwise pay a whole re-run of its block every time a value
     // that holds it is printed. (A gather running as a coroutine resumes where
     // it stopped instead, so there is nothing to re-run: it is drained below.)
-    if (st->gatherSeq && !st->exhausted) {
+    // The gather ITSELF: a view of one (`.head(4)`, `.map`) copies gatherSeq,
+    // and its growth step is one element, not a re-run's batch.
+    if (st->reruns && !st->exhausted) {
         if (st->forceProbed) return;
         st->forceProbed = true;
         g_cbInterp->materializeLazy(v, v.arr()->size() + 1);  // one growth step
@@ -6500,7 +6502,7 @@ Value rtReduce(Interpreter& I, const std::string& op, const Value& list, bool op
     if (!op.empty() && op[0] != '\\' && !operands && !reduceKeepsOperands(op)) {
         Value r;
         if (endlessReduce(op, list, r)) return r;
-        if ((op == "+" || op == "min" || op == "max") && I.intRangeReduce(op, list, r)) return r;
+        if ((op == "+" || op == "*" || op == "×" || op == "min" || op == "max") && I.intRangeReduce(op, list, r)) return r;
         if (list.t == VT::Array && list.arr() && !list.itemized)
             for (auto& v : *list.arr()) if (endlessReduce(op, v, r)) return r;
     }
@@ -9845,7 +9847,9 @@ Value Interpreter::evalAttrDefaultIn(const Expr* dflt, ClassInfo* cls) {
 }
 
 // `[+]` / `[min]` / `[max]` over a plain Int Range, from its endpoints (an
-// excluded end steps in by one; an empty range is 0 / Inf / -Inf).
+// excluded end steps in by one; an empty range is 0 / Inf / -Inf). `[*]` is
+// the product tree of BigInt::rangeProduct rather than a walk: 1 when empty, 0
+// when the range holds 0, negative when it holds an odd count of negatives.
 bool Interpreter::intRangeReduce(const std::string& op, const Value& v, Value& out) {
     if (v.t != VT::Range || v.itemized || v.rNum() || v.ofType() == "Str" || rangeEnds(v) || v.big()) return false;
     // (an operator DECLARED in scope folds with itself)
@@ -9853,6 +9857,16 @@ bool Interpreter::intRangeReduce(const std::string& op, const Value& v, Value& o
     const long long lo = v.rFrom() + (v.rExFrom() && v.rFrom() != LLONG_MAX ? 1 : 0), hi = v.rTo() - (v.rExTo() && v.rTo() != LLONG_MIN ? 1 : 0);
     if (v.rTo() == 9223372036854775807LL) return false;   // endless: endlessReduce's
     if (op == "+") { out = methodCall(v, "sum", ValueList{}); return true; }
+    if (op == "*" || op == "×") {
+        if (lo > hi || (v.rExTo() && v.rTo() == LLONG_MIN)) { out = Value::integer(1); return true; }
+        if (lo <= 0 && hi >= 0) { out = Value::integer(0); return true; }
+        auto mag = [](long long x) { return x < 0 ? (unsigned long long)(-(x + 1)) + 1ull : (unsigned long long)x; };
+        const unsigned long long a = hi < 0 ? mag(hi) : mag(lo), b = hi < 0 ? mag(lo) : mag(hi);
+        BigInt r = BigInt::rangeProduct(a, b);
+        if (hi < 0 && (b - a) % 2 == 0) r = -r;   // b - a + 1 negative factors, an odd count
+        out = Value::bigint(std::move(r));
+        return true;
+    }
     // (…and one that excludes the int64 minimum as its end is empty too: `hi` above wrapped to the maximum)
     if (lo > hi || (v.rExTo() && v.rTo() == LLONG_MIN)) { out = Value::number(op == "min" ? INFINITY : -INFINITY); return true; }
     out = Value::integer(op == "min" ? lo : hi);

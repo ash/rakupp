@@ -7,6 +7,8 @@ class Element {
     appendChild(c) { this.children.push(c); c.parentNode = this; return c; }
     setAttribute(k, v) { this.attributes[k] = String(v); if (k === 'id') this.id = String(v); }
     getAttribute(k) { return k in this.attributes ? this.attributes[k] : null; }
+    hasAttribute(k) { return k in this.attributes; }
+    removeAttribute(k) { delete this.attributes[k]; }
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
     dispatchEvent(ev) { for (const f of this.listeners[ev.type] || []) f(ev); return true; }
     querySelector(sel) { return findOne(this, sel); }

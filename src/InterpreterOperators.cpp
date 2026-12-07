@@ -1288,6 +1288,13 @@ void Interpreter::runStaticPhasers(const std::vector<StmtPtr>& stmts, const std:
             RakuError re{Value::typeObj("X::ControlFlow::Return"), "Attempt to return outside of any Routine"};
             if (r.kind == "INIT") throw re;
             throwBeginTime(re, r.kind);
+        } catch (RakuError& e) {
+            // …and so is every error a BEGIN or CHECK dies with, as in Rakudo: `sub {
+            // CHECK die "x" }` and the X::ControlFlow::Return a `return` there now
+            // throws where it runs are X::Comp::BeginTime; an INIT's is its own
+            tctx().cur = saved;
+            if (r.kind == "INIT") throw;
+            throwBeginTime(e, r.kind);
         } catch (...) { tctx().cur = saved; throw; }
         tctx().cur = saved;
         staticPhaserVal_[key] = v;

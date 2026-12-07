@@ -1,0 +1,54 @@
+# `my $n = 1; say ($n += 2) * ($n += 2)` said 15 where Rakudo says 25. An
+# assignment answers the CONTAINER it assigned to, and the operation reading
+# that operand reads it when it applies, after the operands to its right have
+# run: 5 * 5. The interpreter took the value at the moment of the assignment.
+# Class: `$x = …`, `$x op= …` and `$x .= m` answer the container, read
+# when the operation that holds them uses it — an infix, a list, a reduce, an
+# argument list — whichever assignment spelling and whichever container
+# (variable, element, attribute). A native has no container and keeps its value.
+=== infix-compound
+my $n = 1; say ($n += 2) * ($n += 2); $n = 1; say ($n -= 2) - ($n -= 2); $n = 1; say ($n *= 3) + ($n *= 3);
+=== infix-plain-assign
+my $n; say ($n = 2) * ($n = 3); say ($n = 2) + $n++; say ($n = 'a') ~ ($n = 'b');
+=== infix-string-ops
+my $s = 'a'; say ($s ~= 'b') ~ ($s ~= 'c'); $s = 'a'; say ($s .= uc) ~ ($s .= lc); $s = 'x'; say ($s x= 2) ~ ($s x= 2);
+=== infix-meta-assign
+my $n = 1; say ($n max= 5) + ($n max= 7); my $m; say ($m //= 3) + ($m = 10); my $k = 0; say ($k ||= 4) * ($k += 1);
+=== infix-comparisons
+my $n = 1; say ($n += 1) == ($n += 1); $n = 1; say ($n += 1) < ($n += 1); my $s = 'a'; say ($s ~= 'b') eq ($s ~= 'c'); $n = 1; say ($n += 1) cmp ($n += 1);
+=== infix-other-operators
+my $n = 1; say ($n += 1) ** ($n += 1); $n = 1; say ($n += 1) div ($n += 1); $n = 10; say ($n -= 1) % ($n -= 3); $n = 1; say ($n += 1) max ($n += 1);
+=== chained-operators
+my $n = 1; say ($n += 2) * ($n += 2) * ($n += 2); $n = 1; say ($n += 1) + ($n += 1) + ($n += 1);
+=== element-and-attribute
+my @a = 1; say (@a[0] += 1) * (@a[0] += 1); my %h = a => 1; say (%h<a> += 1) * (%h<a> += 1); my $i = 0; my @b = 5; say (@b[$i] += 1) * (@b[$i] += 1);
+=== attribute
+class C { has $.x = 1; method m { ($!x += 1) * ($!x += 1) } }; say C.new.m;
+=== list-items
+my $n = 1; say (($n += 1), ($n += 1)); $n = 1; my @l = ($n += 1), ($n += 1); say @l; $n = 1; my ($p, $q) = ($n += 1), ($n += 1); say "$p $q";
+=== array-composer
+my $n = 1; say [($n += 1), ($n += 1)]; $n = 1; my $a = [($n += 1), ($n += 1), 0]; say $a;
+=== reduce
+my $n = 1; say [*] ($n += 1), ($n += 1); $n = 1; say [+] ($n += 1), ($n += 1), ($n += 1); $n = 1; say [~] ($n += 1), ($n += 1);
+=== sub-arguments
+my $n = 1; sub f($a, $b) { "$a $b" }; say f($n += 1, $n += 1); $n = 1; say f(($n += 1), 0); $n = 1; say max($n += 1, $n += 1);
+=== method-arguments
+class K { method m($a, $b) { "$a $b" } }; my $n = 1; say K.m($n += 1, $n += 1); $n = 1; say ($n += 1).Str ~ ($n += 1);
+=== a-later-read-sees-it
+my $n = 1; say ($n += 1) + $n++; $n = 1; say ($n += 1) - $n--;
+=== the-value-is-kept-elsewhere
+my $n = 1; my $r = ($n += 1); $n = 100; say $r; $n = 1; say "{$n += 1} {$n += 1}"; $n = 1; say (($n += 1) += 10);
+=== native-keeps-its-value
+my int $n = 1; say ($n += 2) * ($n += 2); my num $f = 1e0; say ($f += 1e0) * ($f += 1e0); my str $s = 'a'; say ($s ~= 'b') ~ ($s ~= 'c');
+=== typed-scalar
+my Int $n = 1; say ($n += 2) * ($n += 2); my Str $s = 'a'; say ($s ~= 'b') ~ ($s ~= 'c');
+=== declaration-in-an-operand
+say (my $n = 2) * ($n = 3);
+=== pair-and-range
+my $n = 1; say (($n += 1) => ($n += 1)); $n = 1; say (($n += 1) .. ($n += 1));
+=== zip-and-cross
+my $n = 1; say ($n += 1) X+ ($n += 1); $n = 1; say ($n += 1) Z~ ($n += 1);
+=== container-identity
+my $a; say ($a = 1) =:= $a; my $b = 0; say ($b += 1) =:= $b;
+=== ternary-and-logic
+my $n = 1; say (($n += 1) && ($n += 1)) * $n; $n = 0; say ($n ||= 5) + ($n += 1);

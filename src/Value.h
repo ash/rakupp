@@ -870,6 +870,10 @@ struct CodeInfo : RefCounted {
     // A method `--exe` compiled: its body is a builtin, but it is a user's, so
     // a list's .gist asks it as it asks an interpreted one (objMethodStrHook).
     bool compiledMethod = false;
+    // Made by Interpreter::infixCallable: the engine's own `&[op]`, so a reduce
+    // may answer it as `[op]` would — unlike a user's sub of the same name,
+    // which under --exe is a builtin too.
+    bool engineInfix = false;
     BuiltinFn builtin;                             // set => builtin
     // Code the program wrote: interpreted, or compiled by --exe, whose body is a
     // builtin carrying the signature rtSig gave it, a block's flag or

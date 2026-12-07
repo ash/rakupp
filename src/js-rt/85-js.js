@@ -82,9 +82,14 @@ function jsCall(o, name, args) {
     if (args.length === 1 && !(target != null && name in target)) throw new RakuError(`JS::Object has no property or method '${name}'`, 'X::Method::NotFound');
     return fromJs(prop);
 }
-function jsGet(o, k) { const target = o instanceof RJsObj ? o.v : o; return fromJs(target == null ? undefined : target[typeof k === 'number' ? k : str(k)]); }
-function jsSet(o, k, v) { const target = o instanceof RJsObj ? o.v : o; target[typeof k === 'number' ? k : str(k)] = toJs(v); return v; }
-function jsExists(o, k) { const target = o instanceof RJsObj ? o.v : o; return target != null && (str(k) in target); }
+// A hyphenated key cannot be a JavaScript property name, so on a DOM element
+// one that is not a property names an HTML attribute: `$el<data-line>` reads
+// el.getAttribute('data-line'). Read, write, :exists and :delete all agree.
+function jsAttr(target, k) { return typeof k === 'string' && k.includes('-') && target != null && typeof target.getAttribute === 'function' && !(k in target); }
+function jsGet(o, k) { const target = o instanceof RJsObj ? o.v : o; if (typeof k !== 'number') k = str(k); if (jsAttr(target, k)) return fromJs(target.getAttribute(k)); return fromJs(target == null ? undefined : target[k]); }
+function jsSet(o, k, v) { const target = o instanceof RJsObj ? o.v : o; if (typeof k !== 'number') k = str(k); if (jsAttr(target, k)) target.setAttribute(k, str(v)); else target[k] = toJs(v); return v; }
+function jsExists(o, k) { const target = o instanceof RJsObj ? o.v : o; k = str(k); if (jsAttr(target, k)) return target.hasAttribute(k); return target != null && (k in target); }
+function jsDelete(o, k) { const target = o instanceof RJsObj ? o.v : o; k = str(k); const was = jsGet(o, k); if (jsAttr(target, k)) target.removeAttribute(k); else if (target != null) delete target[k]; return was; }
 function jsNew(ctor, args) { const C = ctor instanceof RJsObj ? ctor.v : ctor; return fromJs(new C(...args.map(toJs))); }
 function jsTruthy(o) { return !!o.v; }
 function jsStr(o) { try { return String(o.v); } catch (e) { return '[object]'; } }
@@ -94,10 +99,10 @@ const JS = new RJsObj(globalThis);
 
 M(JsObjectT, {
     gist: (s) => jsStr(s), Str: (s) => jsStr(s), raku: (s) => 'JS::Object(' + jsStr(s) + ')', Bool: (s) => jsTruthy(s), so: (s) => jsTruthy(s), defined: (s) => s.v != null,
-    'AT-KEY': (s, k) => jsGet(s, k), 'ASSIGN-KEY': (s, k, v) => jsSet(s, k, v), 'EXISTS-KEY': (s, k) => jsExists(s, k), 'AT-POS': (s, i) => jsGet(s, Number(toInt(i))), 'ASSIGN-POS': (s, i, v) => jsSet(s, Number(toInt(i)), v),
+    'AT-KEY': (s, k) => jsGet(s, k), 'ASSIGN-KEY': (s, k, v) => jsSet(s, k, v), 'EXISTS-KEY': (s, k) => jsExists(s, k), 'DELETE-KEY': (s, k) => jsDelete(s, k), 'AT-POS': (s, i) => jsGet(s, Number(toInt(i))), 'ASSIGN-POS': (s, i, v) => jsSet(s, Number(toInt(i)), v),
     'new': (s, ...a) => jsNew(s, a), 'keys': (s) => mkSeq(Object.keys(s.v)), 'elems': (s) => s.v != null && s.v.length !== undefined ? s.v.length : Object.keys(s.v).length,
     'list': (s) => mkList(Array.from(s.v, fromJs)), 'List': (s) => mkList(Array.from(s.v, fromJs)), 'Array': (s) => mkArray(Array.from(s.v, fromJs)), 'Hash': (s) => { const h = new RHash(); for (const k of Object.keys(s.v)) h.m.set(k, fromJs(s.v[k])); return h; },
     'Numeric': (s) => fromJs(Number(s.v)), 'Int': (s) => toInt(fromJs(Number(s.v))), 'Num': (s) => mkNum(Number(s.v)), 'WHAT': (s) => JsObjectT, 'js': (s) => s, 'typeof': (s) => typeof s.v, 'instanceof': (s, c) => s.v instanceof (c instanceof RJsObj ? c.v : c),
     'invoke': (s, ...a) => fromJs(s.v(...a.map(toJs))), 'call': (s, ...a) => fromJs(s.v(...a.map(toJs))),
 });
-Object.assign(R, { RJsObj, JsObjectT, toJs, fromJs, jsCall, jsGet, jsSet, jsNew, jsEval, JS });
+Object.assign(R, { RJsObj, JsObjectT, toJs, fromJs, jsCall, jsGet, jsSet, jsExists, jsDelete, jsNew, jsEval, JS });

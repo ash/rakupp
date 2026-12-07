@@ -155,6 +155,16 @@ if (IS_NODE && nodeRequire) {
 } else {
     host.name = typeof importScripts === 'function' ? 'worker' : typeof document !== 'undefined' ? 'browser' : 'unknown';
     if (typeof console !== 'undefined') { host.writeOut = s => console.log(s.replace(/\n$/, '')); host.writeErr = s => console.error(s.replace(/\n$/, '')); }
+    // A page lives on after the mainline: a `say` in an event handler would
+    // wait in outBuf for the next flush, which may never come. So the buffer
+    // flushes when the task that wrote it ends — one console.log per handler
+    // or per mainline, as before, never a line held back.
+    let flushQueued = false;
+    host.stdout = function (s) {
+        this.outBuf += s;
+        if (this.outBuf.length > 65536) this.flush();
+        else if (!flushQueued) { flushQueued = true; queueMicrotask(() => { flushQueued = false; this.flush(); }); }
+    };
 }
 // $*VM / $*KERNEL / $*DISTRO. The fields live in a Hash, as they do in the
 // interpreter; `sysKind` is what lets a METHOD call on one resolve (mc in

@@ -26,6 +26,9 @@
 #include "DocLinks.h"
 #include "Highlight.h"
 #include "Lsp.h"
+#include "Lexer.h"
+#include "Parser.h"
+#include "codegen/Js.h"
 #include <rakupp/rakupp.h>
 
 #include <emscripten/emscripten.h>
@@ -116,6 +119,42 @@ const char* rakupp_doc_links(const char* src) {
     static std::string out;
     const std::string source = src ? src : "";
     out = rakupp::doclinks::renderJson(rakupp::doclinks::analyze(source), "playground");
+    return out.c_str();
+}
+
+// Transpile a program to JavaScript, as `rakupp --target=js --standalone`
+// does, for the DOM playground (playground/dom.html): the result runs in the
+// page's own iframe, where `use js` reaches the real DOM — the interpreter
+// cannot, by design. The first character says which it is: 'J' and the
+// program, or 'E' and the message the CLI would print (a parse error, or the
+// construct outside the JavaScript core). No `-I`: a program here `use`s no
+// modules of its own. Same static-string lifetime as rakupp_highlight.
+EMSCRIPTEN_KEEPALIVE
+const char* rakupp_to_js(const char* src) {
+    static std::string out;
+    const std::string source = src ? src : "";
+    try {
+        rakupp::Lexer lexer(source);
+        lexer.tolerant_ = true;
+        rakupp::Parser parser(lexer.tokenize());
+        parser.declPod_ = lexer.declPod_;
+        parser.leadPod_ = lexer.leadPod_;
+        parser.src_ = &source;
+        parser.srcFile_ = "playground.raku";
+        rakupp::Program prog = parser.parseProgram();
+        rakupp::JsOptions jo;
+        jo.srcPath = "playground.raku";
+        jo.srcText = source;
+        jo.version = rk_version();
+        jo.standalone = true;
+        out = "J" + rakupp::transpileToJs(prog, jo);
+    } catch (const rakupp::ParseError& e) {
+        out = "E===SORRY!=== Parse error at line " + std::to_string(e.line) + ": " + e.what();
+    } catch (const rakupp::CodegenError& e) {
+        out = "E" + e.msg + " — outside the JavaScript core";
+    } catch (const std::exception& e) {
+        out = std::string("E") + e.what();
+    }
     return out.c_str();
 }
 

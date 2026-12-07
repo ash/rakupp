@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4, cf86aa05, f488639c, 3a20d6e1, 4298156d, 9961a34b, b039e069, e371047f, 93c8d519, 9229ccc1, a4621aa2, 5b8209d6, ff444ed7, 948e2c6d, 32aa2f05, 474210ea, 9d534e94, 2194387e, 23739c51, cf7a670e, ad7535c8, 845da0b3, 301808cd, 96b4f490, be660581, 11337794, b267ac7b, b438e4c6.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4, cf86aa05, f488639c, 3a20d6e1, 4298156d, 9961a34b, b039e069, e371047f, 93c8d519, 9229ccc1, a4621aa2, 5b8209d6, ff444ed7, 948e2c6d, 32aa2f05, 474210ea, 9d534e94, 2194387e, 23739c51, cf7a670e, ad7535c8, 845da0b3, 301808cd, 96b4f490, be660581, 11337794, b267ac7b, b438e4c6, 0a3b8612, 761937f1, 1eedf350, d2dc1371, bab862aa, 26f60b8f, 472dd991.*
 
 ---
 
@@ -90,6 +90,23 @@ here.*
   is the program the three differ on: `3.1415926535897936` as written,
   `3.141592653589794` with Nums, every digit asked for when exact. Its
   benchmark row is kept exact by `run-bench.raku`'s new `:rat<fat>`.
+
+- **`$el<data-line>` reads the attribute under `use js`** (1eedf350): on a
+  DOM element a hyphenated key that is not a property names the HTML
+  attribute, as no JavaScript property can have that name, so
+  `$el<data-fileline>` is `getAttribute('data-fileline')` where it was Nil,
+  and assigning, `:exists` and `:delete` set, test and remove it. Any other
+  key is still the property (`$el<value>` is what was typed). `:exists` and
+  `:delete` on any `JS::Object` reach it now; they answered False and Any.
+  t/js/interop/dom-basics.raku.
+
+- **A DOM playground** (bab862aa): `rakujs/playground/dom.html` puts an
+  HTML editor, a Raku editor and the page they make side by side, with a
+  console under it. The program is compiled to JavaScript in the browser by a
+  new `rakupp_to_js()` export (what `--target=js --standalone` writes) and
+  runs in a sandboxed iframe with the HTML, so `use js` reaches a real DOM.
+  `<script src="raku.js">` marks where the program loads; Share carries both
+  editors in the link. Four examples; the release zip carries the page.
 
 ### Faster
 
@@ -180,6 +197,17 @@ here.*
 
 ### Fixed: silent wrong answers
 
+- **Raku.js: a view of a lazy gather reads past its first element**
+  (472dd991): in the WebAssembly build, `.head(4)`, `.kv`, `.map` or
+  `.unique` of an endless or `lazy` gather, read whole, showed one element
+  (`gather { loop { take $n++ ** 2 } }.head(4).List` was `(0)`). A
+  regression from fb6cb38c in builds without coroutines only; koans.app's
+  Raku koans caught it.
+- **`say` in a browser event handler is printed** (d2dc1371): a compiled
+  program's stdout waited in a buffer flushed when the mainline ended, so a
+  `say` from a click handler never reached the console on a quiet page. Under
+  a browser or worker host the buffer now flushes when the task that wrote it
+  ends.
 - **`--exe -O` checks a literal parameter** (cf7a670e): `sub f(1) { "x" }; f(2)`
   answered "x" in an optimized binary, where a plain positional signature
   takes a direct-call form that skips the binder. A literal or an unnamed
@@ -324,6 +352,19 @@ here.*
   t/regression/bool-of-type-object-inside-role-method.raku.
 
 ### Behaves like Rakudo
+
+- **A `return` outside every routine is an error a `try` catches**
+  (0a3b8612): `try { return 5 }; say $!.^name` says
+  X::ControlFlow::Return, where the program died with "Attempt to return
+  outside of any Routine"; a CATCH in the block sees it too. A BEGIN or
+  CHECK inside a routine that dies is X::Comp::BeginTime whatever it died
+  of (`sub { CHECK die "x" }` was X::AdHoc). 45 new sibling probes; the
+  previous build differed from Rakudo on 27 of them, this one on none.
+
+- **A slash after a user postfix divides** (761937f1): with `sub postfix:<!>`
+  declared, `9! / 8 / 7 / 6` was a parse error, the `/ 8 /` read as a regex.
+  A declared postfix tight behind a term ends it, stacked (`3!! / 10`),
+  word-spelled (`50pct / 5`) or non-ASCII (`3² / 3`), and under EVAL.
 
 - **A name bound to a value refuses a write** (b438e4c6): `{ $^a = 0 }(3)`,
   `my $a := -1; $a = 5`, `my ($a, $b) := (1, 2); $a = 5` and `given 1 + 2
