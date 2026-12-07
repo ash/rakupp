@@ -152,15 +152,20 @@ const unsigned char* rk_blob_get(RkCtx c, RkValue v, size_t* len) {
     return reinterpret_cast<const unsigned char*>(borrow(C(c), x->toStr(), len));
 }
 
+// A map or grep result, and a gather nobody pulled, is a list whose buffer
+// fills as it is read: a host reading the buffer itself saw an empty list
+// (`(2 ..^ 30).grep(*.is-prime).List` came back as []). Both readers fill it
+// first; forceLazy leaves an endless one as it is.
 size_t rk_elems(RkCtx, RkValue v) {
     Value* x = V(v);
     if (!x) return 0;
-    if (x->t == VT::Array) return x->arr() ? x->arr()->size() : 0;
+    if (x->t == VT::Array) { forceLazy(*x); return x->arr() ? x->arr()->size() : 0; }
     if (x->t == VT::Hash)  return x->hash() ? x->hash()->size() : 0;
     return 0;
 }
 RkValue rk_at_pos(RkCtx c, RkValue a, size_t i) {
     Value* x = V(a);
+    if (x) forceLazy(*x);
     if (!x || !x->arr() || i >= x->arr()->size()) return nullptr;
     // An arena copy, not the element's own address: rk_push may grow the
     // array (and rk_set or rk_call mutate a hash) while the handle is still
