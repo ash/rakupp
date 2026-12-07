@@ -13,6 +13,10 @@
 //   Array/List/Seq: RList over a JS array; Hash: RHash over a Map
 'use strict';
 const R = {};
+// queueMicrotask is the host's, not the language's: a page's sandbox (a vm
+// context, a bare worklet) may have none. A resolved Promise's `then` is the
+// same microtask, and Promise is everywhere JavaScript runs.
+const microtask = typeof queueMicrotask === 'function' ? queueMicrotask : (f) => { Promise.resolve().then(f); };
 
 // ---------------------------------------------------------------- types ----
 // A type object. `mro` is the method-resolution order (itself first), `methods`

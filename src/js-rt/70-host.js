@@ -163,7 +163,7 @@ if (IS_NODE && nodeRequire) {
     host.stdout = function (s) {
         this.outBuf += s;
         if (this.outBuf.length > 65536) this.flush();
-        else if (!flushQueued) { flushQueued = true; queueMicrotask(() => { flushQueued = false; this.flush(); }); }
+        else if (!flushQueued) { flushQueued = true; microtask(() => { flushQueued = false; this.flush(); }); }
     };
 }
 // $*VM / $*KERNEL / $*DISTRO. The fields live in a Hash, as they do in the

@@ -89,7 +89,7 @@ const cc = currentCtx;
 function rs(ctx, v) {
     if (ctx && currentCtx() !== ctx) {
         ctxStack.push(ctx);
-        queueMicrotask(() => { const i = ctxStack.lastIndexOf(ctx); if (i >= 0) ctxStack.splice(i, 1); });
+        microtask(() => { const i = ctxStack.lastIndexOf(ctx); if (i >= 0) ctxStack.splice(i, 1); });
     }
     return v;
 }
