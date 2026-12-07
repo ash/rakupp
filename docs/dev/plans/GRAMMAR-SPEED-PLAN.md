@@ -1028,6 +1028,79 @@ were (api.json 316 / 156, strings.json 267 / 100).
 Seen and left: `<id> [ <.sp> '+' ]*` against `'while' <!before \w> …` on
 "while x" — Rakudo takes the keyword, both engines here the name.
 
+### `--exe`: what is there already, and where its time goes (2026-12-06, at 78dddf6e)
+
+Nothing had to be built for a compiled binary to use this matcher: the
+runtime library has it, and `RAKUPP_GRAMMAR_FAST=1` in the environment of
+an `--exe` binary turns it on. Measured before deciding what "a whole
+compiled grammar" should mean there.
+
+- **It works.** All 13 `grammar-fast-*` fixtures compiled with `--exe` give
+  the same output with the flag off and on, every parse taken (1,081) and
+  none declined. (Three of them differ from the interpreter's output with
+  the flag off as well — a label, a file path in a backtrace, `callsame`
+  in a method — which is `--exe`'s own business.)
+- **jg, api.json, `--exe`:** 252 ms a parse with the flag off, 105 ms on.
+  Of the 105, the matcher is 25 (the trace's own figure).
+- **Sampled** (the binary has few symbols, so the split is coarse): the
+  matcher 19%, the action methods 30%, `setMatchVar` 10%, and the remaining
+  ~40% is grammarParse's own work around the actions — building each Match
+  (`fillMatchLevel` is 18% of the same parse in the interpreter, where it
+  can be named) and tearing the tree down.
+- **The first parse** pays 2.2 ms once for lowering and the automata (a
+  later parse of a 30-byte document is 0.02 ms, against 0.11 ms flag off);
+  a process that parses one tiny document takes 9.9 ms against 9.4.
+
+So in a compiled binary the matcher is already the small part. Generating
+C++ for each grammar could at best halve a fifth of the parse; doing the
+lowering at build time saves 2 ms a process. The larger piece is the Match
+building around each action.
+
+### Around the actions: what the profile had, and what it did not (2026-12-07)
+
+The interpreter binary has symbols, so the same parse (jg, api.json, flag
+on) was sampled there and split three ways: the action methods 56%, the
+matcher 15%, and grammarParse's own work around them 30%.
+
+**That 30% has no fat line in it.** It is one Match per node (four pool
+allocations and the text), one hash insert per capture, the table of nodes
+already built and fired, and freeing the parse tree at the end (8% on its
+own). Each is a few percent, and each is what the present design of a Match
+and a ParseNode costs. One thing was plainly wasteful and is gone: a node's
+rule name was hashed three times (ask the table, file the node, intern the
+name) — now once, and the interned name is looked up before it is copied.
+
+**The action methods had two.** Neither is about grammars:
+
+- Reading `$/` — which every `$<name>` in an action does — walked seventy
+  `name == "literal"` compares for the special variables (`$*OUT`,
+  `$?LINE`, …) before being looked up. Every one of those names is a single
+  character or has `=`, `?` or `*` second; `$/` and `$_` are neither, and
+  now skip the chain. 6% of the parse.
+- `+"3.25"` ran three `std::regex_match` calls before reading the number.
+  The radix and Rat patterns are now asked only of a string that could
+  match them, and the float pattern is read by hand. 4% of the parse, and
+  much more of a document that is mostly numbers.
+
+jg, ms a parse, best of 7, flag on (flag off in brackets):
+
+| | before | after |
+|---|---|---|
+| api.json | 150 (302) | 137 (283) |
+| deep.json | 206 (350) | 190 (317) |
+| strings.json | 99 (257) | 98 (255) |
+| numbers.json | 92 (208) | 69 (178) |
+| api.json, `--exe` | 94 (235) | 85 (231) |
+
+Differential over the 276 grammar files: same with the flag off, on and in
+check mode (three files differ only in a timing or a memory figure they
+print). Suite: 2,493 checks pass with the flag on and off.
+
+What is left around the actions is structural: a Match that allocates its
+capture list and map only when it has captures, and a parse tree freed in
+one piece rather than node by node. Both reach well outside the grammar
+code.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the

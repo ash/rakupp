@@ -733,7 +733,6 @@ Value numifyStr(std::string_view in) {
     // `0b1.1` is 1.5 (Str sheet ST-06). parseRadix already reads a dot; the
     // pattern that reaches it did not admit one.
     static const std::regex reRadix(R"(^[+-]?0[xobd][0-9a-fA-F_.]+$)");
-    static const std::regex reFloat(R"(^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$)");
     static const std::regex reRat(R"(^[+-]?\d+/\d+$)");
     // convert a single radix digit (0-9, a-z / A-Z) → value, or -1 if not a digit
     auto digitVal = [](char c) -> int {
@@ -837,13 +836,32 @@ Value numifyStr(std::string_view in) {
                 return Value::any();
             }
         }
-        if (std::regex_match(s, reRadix)) {
+        // (each pattern is asked only of a string that could match it: a
+        // std::regex_match costs more than the rest of a `+"3.25"` put together)
+        const size_t sg = !s.empty() && (s[0] == '+' || s[0] == '-') ? 1 : 0;
+        const bool radixLike = sg + 1 < s.size() && s[sg] == '0' &&
+            (s[sg + 1] == 'x' || s[sg + 1] == 'o' || s[sg + 1] == 'b' || s[sg + 1] == 'd');
+        const bool hasSlash = s.find('/') != std::string::npos;
+        // `^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$`, read by hand
+        const bool floatLike = [&] {
+            size_t k = sg, n = s.size();
+            auto digits = [&] { size_t b = k; while (k < n && s[k] >= '0' && s[k] <= '9') k++; return k > b; };
+            if (digits()) { if (k < n && s[k] == '.') { k++; if (!digits()) return false; } }
+            else if (k < n && s[k] == '.') { k++; if (!digits()) return false; }
+            else return false;
+            if (k < n && (s[k] == 'e' || s[k] == 'E')) {
+                k++; if (k < n && (s[k] == '+' || s[k] == '-')) k++;
+                if (!digits()) return false;
+            }
+            return k == n;
+        }();
+        if (radixLike && std::regex_match(s, reRadix)) {
             bool neg = s[0] == '-'; size_t off = (s[0] == '+' || s[0] == '-') ? 1 : 0;
             char pc = s[off + 1];
             int base = pc == 'x' ? 16 : pc == 'o' ? 8 : pc == 'd' ? 10 : 2;
             return parseRadix(s.substr(off + 2), base, neg);
         }
-        if (std::regex_match(s, reRat)) {
+        if (hasSlash && std::regex_match(s, reRat)) {
             size_t sl = s.find('/');
             return Value::rat(BigInt::fromString(s.substr(0, sl)), BigInt::fromString(s.substr(sl + 1)));
         }
@@ -885,7 +903,7 @@ Value numifyStr(std::string_view in) {
                 return Value::any();
             }
         }
-        if (std::regex_match(s, reFloat)) {
+        if (floatLike) {
             // a plain decimal ("3.14") numifies to a Rat, like the literal would;
             // an exponent ("1.23E4") makes it a Num
             if (s.find('e') == std::string::npos && s.find('E') == std::string::npos) {

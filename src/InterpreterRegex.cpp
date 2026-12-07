@@ -2928,6 +2928,17 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         h ^= (size_t)(uintptr_t)n.kids.get() + (h << 6) + (h >> 2);
         return h;
     };
+    // (the hash is handed in by a caller that has it: build() asks, then files
+    // the node under the same one — a rule name hashed once per node, not three times)
+    auto firedFind = [fired, firedName](const ParseNode& n, size_t h) -> const Value* {
+        auto [it, end] = fired->equal_range(h);
+        for (; it != end; ++it) {
+            const FiredNode& f = it->second;
+            if (f.from == n.from && f.to == n.to && f.hold.get() == (const void*)n.kids.get() &&
+                *f.name == firedName(n) && f.caps == n.caps) return &f.v;
+        }
+        return nullptr;
+    };
     auto firedLookup = std::make_shared<std::function<const Value*(const ParseNode&)>>(
         [fired, firedName, firedHash](const ParseNode& n) -> const Value* {
             if (fired->empty() || n.name.empty()) return nullptr;
@@ -3313,8 +3324,9 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     const bool fireDuring = haveActions && actCls;   // (see `fired` above)
     std::function<Value(const ParseNode&)> build = [&](const ParseNode& pn) -> Value {
         // built (and fired) already, when it completed
-        if (fireDuring && !pn.name.empty())
-            if (const Value* done = (*firedLookup)(pn)) return *done;
+        const size_t pnHash = fireDuring && !pn.name.empty() ? firedHash(pn) : 0;
+        if (fireDuring && !pn.name.empty() && !fired->empty())
+            if (const Value* done = firedFind(pn, pnHash)) return *done;
         // Put this node's dynamic scope back for the whole subtree. It has to
         // go on BEFORE the children are built, not just around this node's own
         // make and action: the rule that DECLARES `:my %*FOO` is an ancestor of
@@ -3445,9 +3457,15 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // firing elsewhere.
         const bool acted = !pn.actualRule.empty() && pn.actualRule != pn.name
                          ? runAction(pn.actualRule, mv) : runAction(pn.name, mv);
-        if (acted && fireDuring && parsing)
-            fired->emplace(firedHash(pn), FiredNode{&*firedNames->insert(firedName(pn)).first,
-                                                    pn.from, pn.to, pn.kids, pn.caps, mv});
+        if (acted && fireDuring && parsing) {
+            // (the interned name: asked for before it is added, so the usual
+            // case — a name seen already — copies no string)
+            const std::string& fn = firedName(pn);
+            auto ni = firedNames->find(fn);
+            if (ni == firedNames->end()) ni = firedNames->insert(fn).first;
+            fired->emplace(pn.name.empty() ? firedHash(pn) : pnHash,
+                           FiredNode{&*ni, pn.from, pn.to, pn.kids, pn.caps, mv});
+        }
         return mv;
     };
 
