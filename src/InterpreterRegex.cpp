@@ -2685,6 +2685,12 @@ Value lazyMatch(const std::shared_ptr<MatchLazyCtx>& cx, const std::string& gram
 void matchForce(MatchData& m) {
     std::lock_guard<std::mutex> lk(matchForceMutex());
     if (!m.pending.v.load(std::memory_order_acquire)) return;
+    if (!m.lazyNode) {   // a bare span (grammarParse's subMatch): nothing to build, only to have
+        m.pos = makePayload<ValueList>();
+        m.named = makePayload<ValueMap>();
+        m.pending.v.store(false, std::memory_order_release);
+        return;
+    }
     auto cx = std::static_pointer_cast<MatchLazyCtx>(m.lazyCtx);
     const ParseNode& pn = *static_cast<const ParseNode*>(m.lazyNode);
     const std::string grammar = m.grammar;   // as stamped by now, or not at all
@@ -2885,10 +2891,17 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     // action computing a line number from `$/.orig.substr(0, $/.from)` got
     // it relative to the enclosing match).
     auto targetStr = std::make_shared<std::string>(input);
+    // Its capture list and map are made when first asked for (matchForce): most
+    // nodes of a parse are leaves — a string's characters, a number — and two
+    // allocations each, never read, were a good part of what a Match cost.
     auto subMatch = [&input, targetStr](long f, long t) {
-        Value m = Value::matchVal(input.substr(f, t - f), f, t);
-        m.extM() = targetStr;
-        return m;
+        Value v; v.t = VT::Match; v.s = input.substr(f, t - f);
+        ValueExt& x = v.xw(); x.rFrom = f; x.rTo = t;
+        auto m = makePayload<MatchData>();
+        m->pending.v.store(true, std::memory_order_release);
+        v.setMatch(std::move(m));
+        v.extM() = targetStr;
+        return v;
     };
     // Inline `{ make … }` blocks in a token run during matching; their made value is
     // recorded here by span and applied to the node in build().

@@ -8314,7 +8314,7 @@ Value Interpreter::callNonCode(const Value& codeVal, ValueList args, const std::
                 ? Value::matchVal(m.s.copyText(), start + m.rFrom(), start + m.rTo())
                 : Value::matchVal("", start, -3);   // -3: MoarVM's "matched nothing" pos (Rakudo-verified)
             cur.extM() = std::make_shared<std::string>(orig);
-            if (cur.md() && cur.md()->named) (*cur.md()->named)["\x01rx"] = codeVal;
+            if (cur.md() && cur.hash()) (*cur.hash())["\x01rx"] = codeVal;
             return cur;
         }
         return regexMatch(rxSubject(a0), codeVal.s, &codeVal);

@@ -1101,6 +1101,29 @@ capture list and map only when it has captures, and a parse tree freed in
 one piece rather than node by node. Both reach well outside the grammar
 code.
 
+### A Match that makes its capture containers when asked (2026-12-07)
+
+Tried first of the two structural pieces, because the mechanism was there:
+a lazy Match already builds its captures on first use (`matchForce`).
+grammarParse's `subMatch` now makes every Match of a parse with actions
+that way — `pending`, with no node to build from, so forcing only creates
+the empty list and map. A leaf (a string's characters, a number) never
+does. One direct reader of `md()->named` in InterpreterCore.cpp was moved
+to `hash()`, which forces.
+
+**It bought 1–2%** (jg flag on: api 137 → 135, deep 190 → 188, strings
+98 → 97, numbers 69 → 67). The pool allocations were not the cost they
+looked in the profile: most nodes that have an action have captures, and
+their containers are made anyway.
+
+**The parse tree was looked at and left.** Freeing it is 9% of the parse,
+node by node: a ParseNode is two strings, a vector, a map and five shared
+pointers, and it is copied into the fire log, the memo and the parent's
+record. Making it cheap means a different ParseNode — interned names, one
+shared body — and it is used throughout Regex.cpp, the interpreter's
+matcher and this one. That is a change of its own, with the old matcher
+in its path, and not one to make as a side step here.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the
