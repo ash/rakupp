@@ -3,7 +3,7 @@
 # catchable, named X::Feature::NotBuilt instead of crashing or quietly
 # misbehaving, that the grammar's conflicts are loud errors naming the
 # alternatives, that the embedded manifest round-trips through --exe-info,
-# that the size budgets hold (-all ≤ 13.5 MB, bare --slim ≤ 13.75 MB on hello) —
+# that the size budgets hold (-all ≤ 14.0 MB, bare --slim ≤ 14.25 MB on hello) —
 # and, since P4, that the SCAN decides right: cuts what a program provably
 # does not use, keeps what it does (uniname calls, script assertions), keeps
 # EVERYTHING when a force-full trigger fires (and says so), and that max
@@ -229,6 +229,17 @@ my $hello = probe('hello.raku', q{say 'Hello';});
 # the slim binary, and `.prec` is a method any program may call. 13.5 MB clears
 # this box by 449,560 bytes. The x86_64 slice, derived at the 7.8% spread, is
 # ≈14,775,000; CI measures arm64 only.
+#
+# Re-pinned 2026-12-07, to 14.0 MB and 14.25 MB: macos-universal went red on
+# 7bfd6481 with hello-all 2,920 bytes past 13.5 MB (14,158,696 on this box's
+# arm64 build/, the same figure CI's leg trips on). The step that crossed it
+# is the compiled grammar matcher (GrammarFast.inc, f139416b): 89,924 bytes of
+# its code ride in a slim hello. It is reachable, not leaked: it answers
+# whenever RAKUPP_GRAMMAR_FAST is set, which any binary's environment may do,
+# and nm still finds no Codegen, JS, MCP or Jupyter symbol. Cutting it would
+# be a new --slim feature, not a table moved. 14.0 MB clears this box by
+# 521,368 bytes; the x86_64 slice, derived at the 7.8% spread, is
+# ≈15,263,000; CI measures arm64 only.
 my $full-size;
 my $all-size;
 
@@ -305,8 +316,8 @@ my $catch = probe('catch.raku', q:to/END/);
     my ($xc, $out, $) = run-bin($bin);
     check $xc == 0 && $out.trim eq 'Hello', '--slim=-all hello runs', $out;
     $all-size = $bin.IO.s;
-    check $*KERNEL.name ne 'darwin' || $all-size <= 13.5 * 1024 * 1024,
-          "--slim=-all hello is within the 13.5 MB darwin budget ($all-size bytes; darwin-only gate)";
+    check $*KERNEL.name ne 'darwin' || $all-size <= 14.0 * 1024 * 1024,
+          "--slim=-all hello is within the 14.0 MB darwin budget ($all-size bytes; darwin-only gate)";
     my $info = run $*EXECUTABLE, '--exe-info', $bin, :out, :err;
     my $line = $info.out.slurp(:close);
     $info.err.slurp(:close);
@@ -368,8 +379,8 @@ my $catch = probe('catch.raku', q:to/END/);
     check $rc == 0, 'bare --slim (= auto) compiles', $log;
     my ($xc, $out, $) = run-bin($bin);
     check $xc == 0 && $out.trim eq 'Hello', '--slim hello runs', $out;
-    check $*KERNEL.name ne 'darwin' || $bin.IO.s <= 13.75 * 1024 * 1024,
-          "--slim hello is within the 13.75 MB darwin budget ({$bin.IO.s} bytes; darwin-only gate)";
+    check $*KERNEL.name ne 'darwin' || $bin.IO.s <= 14.25 * 1024 * 1024,
+          "--slim hello is within the 14.25 MB darwin budget ({$bin.IO.s} bytes; darwin-only gate)";
     check $full-size - $bin.IO.s >= 2 * 1024 * 1024,
           "bare --slim removes >= 2 MB from hello on this platform "
           ~ "(delta {$full-size - $bin.IO.s})";
