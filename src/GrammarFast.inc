@@ -2121,15 +2121,18 @@ struct GrammarImage {
     std::unordered_map<std::string, GrammarRuleMeta> metas;
     std::shared_ptr<void> fast;
 };
-std::vector<GrammarImage>& grammarImages() { static thread_local std::vector<GrammarImage> v; return v; }
+// Held by pointer: a vector moves its elements when it grows only if their
+// move is noexcept, and MSVC's std::map move is not, so it would copy them,
+// and a map of unique_ptr cannot be copied (C2280 on the MSVC leg).
+std::vector<std::unique_ptr<GrammarImage>>& grammarImages() { static thread_local std::vector<std::unique_ptr<GrammarImage>> v; return v; }
 }
 
 bool GrammarMatcher::adoptImage(const std::string& print) {
     auto& imgs = grammarImages();
     size_t at = imgs.size();
-    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i].print == print) { at = i; break; }
+    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i]->print == print) { at = i; break; }
     if (at == imgs.size()) return false;
-    GrammarImage img = std::move(imgs[at]);
+    GrammarImage img = std::move(*imgs[at]);
     imgs.erase(imgs.begin() + (long)at);   // in use: a nested parse of the same grammar builds its own
     for (auto& kv : img.metas) {
         NameMeta& m = kv.second;
@@ -2154,13 +2157,13 @@ bool GrammarMatcher::adoptImage(const std::string& print) {
 void GrammarMatcher::stashImage(std::string print) {
     if (cache_.size() > 1024 || nameMeta_.empty()) return;   // (rules with arguments compile once per value)
     auto& imgs = grammarImages();
-    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i].print == print) { imgs.erase(imgs.begin() + (long)i); break; }
+    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i]->print == print) { imgs.erase(imgs.begin() + (long)i); break; }
     if (imgs.size() >= 8) imgs.erase(imgs.begin());
-    GrammarImage img;
-    img.print = std::move(print);
-    img.cache = std::move(cache_);
-    img.metas = std::move(nameMeta_);
-    img.fast = std::move(fastState_);
+    auto img = std::make_unique<GrammarImage>();
+    img->print = std::move(print);
+    img->cache = std::move(cache_);
+    img->metas = std::move(nameMeta_);
+    img->fast = std::move(fastState_);
     cache_.clear(); nameMeta_.clear(); fastState_.reset();
     imgs.push_back(std::move(img));
 }
