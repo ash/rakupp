@@ -31320,7 +31320,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
         if (dynFound) builtinDefault = false;
     }
     if (builtinDefault) {
-    if (ve->name == "$=pod" || ve->name == "@=pod") { Value a = Value::array(); *a.arr() = podDom_; return a; }
+    if (ve->name == "$=pod" || ve->name == "@=pod") { Value a = Value::array(); *a.arr() = podDomNow(); return a; }
     if (ve->name == "$*CWD") { Value p = Value::str(cwdName()); p.hashKind = "IO"; return p; }
     if (ve->name == "$*RAKU" || ve->name == "$*PERL" || ve->name == "$?RAKU" || ve->name == "$?PERL")
         return rakuIntrospection(false);

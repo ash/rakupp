@@ -7949,7 +7949,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             if (!trail.empty()) (*d.hash())["trailing"] = Value::str(trail);
             (*d.hash())["WHEREFORE"] = inv;
             bool linked = false;
-            for (auto& e : podDom_)
+            for (auto& e : podDomNow())
                 if (e.t == VT::Hash && e.hashKind == "Pod" && e.hash() && e.hash()->count("declLine")) {
                     long long dl = (*e.hash())["declLine"].toInt();
                     bool tr = e.hash()->count("trailingPod");
@@ -7957,7 +7957,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 }
             // no line to go by (a package's doc): the first unlinked entry with this text
             if (!linked)
-                for (auto& e : podDom_)
+                for (auto& e : podDomNow())
                     if (e.t == VT::Hash && e.hashKind == "Pod" && e.hash() && e.hash()->count("declLine") &&
                         !e.hash()->count("WHEREFORE") && e.toStr() == pod) {
                         (*e.hash())["WHEREFORE"] = inv; break;

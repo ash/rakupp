@@ -5185,6 +5185,10 @@ public:
     std::string finishData_;          // $=finish data block of the module being run
     std::string podData_;             // rendered =pod content (printed at end in --doc mode)
     ValueList podDom_;       // $=pod structured DOM (Pod::Block values)
+    // The $=pod a running EVAL sees is its own unit's, on its own thread: race
+    // workers EVAL at once, and swapping podDom_ itself freed it twice.
+    static thread_local ValueList* t_evalPod;
+    ValueList& podDomNow() { return t_evalPod ? *t_evalPod : podDom_; }
     bool docMode_ = false;            // --doc: run DOC phasers and print the rendered POD
     // A test builtin that RUNS user code before reporting (lives-ok/dies-ok/
     // throws-like/…) must name its own CALL SITE, not wherever the block ended up:
