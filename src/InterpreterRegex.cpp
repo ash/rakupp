@@ -4,6 +4,7 @@
 #include "InterpreterParts.h"
 #include "IntOps.h"           // add_ovf & co.: the hyper kernels' Int arithmetic
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 
 namespace rakupp {
@@ -19,6 +20,8 @@ void stampMatchGrammar(const Value& m, const std::string& g) {
     // in place: the matches of a parse just finished are its own, and every
     // view of one of them is the same object of the grammar
     const_cast<MatchData*>(m.md())->grammar = g;
+    // a lazy match hands its grammar to its captures when it builds them
+    if (m.md()->pending.v.load(std::memory_order_acquire)) return;
     if (m.md()->pos) for (auto& e : *m.md()->pos) stampMatchGrammar(e, g);
     if (m.md()->named) for (auto& kv : *m.md()->named) stampMatchGrammar(kv.second, g);
 }
@@ -766,7 +769,10 @@ const Regex* Interpreter::dynRegexFor(const Value& v, const std::string& flags) 
     std::string key = f + '\x01' + src;
     std::lock_guard<std::mutex> lock(dynRxMutex_);
     auto it = dynRxCache_.find(key);
-    if (it == dynRxCache_.end()) it = dynRxCache_.emplace(key, std::make_shared<Regex>(src, f)).first;
+    if (it == dynRxCache_.end()) {
+        it = dynRxCache_.emplace(key, std::make_shared<Regex>(src, f)).first;
+        it->second->guest_ = true;
+    }
     const Regex* re = it->second.get();
     return re->ok() && re->root() ? re : nullptr;
 }
@@ -2531,6 +2537,173 @@ Value Interpreter::grammarParseConfused(const std::string& input) {
     return f;
 }
 
+// One level of a grammar Match: the positional and named captures of `pn`
+// filed into `mv`, each child made by `build` (a rule's node) or `subMatch`
+// (a bare span). grammarParse's build() fills every level as it goes; a lazy
+// Match (matchForce, below) fills its own level when first asked.
+template <class Sub, class Build>
+static void fillMatchLevel(Value& mv, const ParseNode& pn, Sub&& subMatch, Build&& build) {
+    // `<v=rule>` is ONE capture filed under two keys (ParseNode::aliasId):
+    // build it once, fire its action once, and hand both keys the same Match.
+    std::unordered_map<uint64_t, Value> aliasBuilt;
+    auto buildRule = [&](const ParseNode& child) -> Value {
+        if (!child.aliasId) return build(child);
+        auto hit = aliasBuilt.find(child.aliasId);
+        if (hit != aliasBuilt.end()) return hit->second;
+        return aliasBuilt.emplace(child.aliasId, build(child)).first->second;
+    };
+    // Names captured INSIDE a positional group belong to that group's Match,
+    // not to this one: `rule array { '{' ( <element> ','?)* '}' }` gives
+    // `$0[i]<element>`, and `$/<element>` does not exist (Rakudo scopes a
+    // capture to the group that encloses it). Publishing them here too put
+    // an extra key in `.hash`, so `.values` answered one entry per element
+    // PLUS a hoisted one — which is what DBDish::Pg walks to rebuild a
+    // Postgres array literal, and it read every array as a single element.
+    std::map<std::string, size_t> consumedByGroup;
+    // A capture that captured something ITSELF was recorded as a child node,
+    // and that record is what `$n` answers — nesting, rather than the span
+    // alone, so `$0[0]` and `$0<name>` reach inside the group.
+    std::map<int, const std::vector<ParseNode>*> capKids;
+    if (pn.kids) for (auto& ck : *pn.kids)
+        if (isPositionalKey(ck.first) && !ck.second.empty() && ck.second[0].capLocal >= 0)
+            capKids[ck.second[0].capLocal] = &ck.second;
+    for (size_t ci = 0; ci < pn.caps.size(); ci++) {
+        auto kit = capKids.find((int)ci);
+        if (kit != capKids.end()) {
+            const std::vector<ParseNode>& occ = *kit->second;
+            if (occ.size() > 1 || (pn.listCaps && pn.listCaps->count((int)ci))) {
+                Value lst = Value::array(); lst.isList = true;
+                for (auto& o : occ) lst.arr()->push_back(build(o));
+                mv.arrRef().push_back(std::move(lst));
+            } else mv.arrRef().push_back(build(occ[0]));
+            continue;
+        }
+        // a positional capture under a repetition quantifier is an ARRAY of
+        // every occurrence (`(...)+` → @$0), as in Rakudo — Cro::Uri's pchars
+        // action concatenates `@$0` chunks to rebuild a path segment
+        if (pn.listCaps && pn.listCaps->count((int)ci)) {
+            Value lst = Value::array(); lst.isList = true;
+            if (pn.capReps) {
+                auto it = pn.capReps->find((int)ci);
+                if (it != pn.capReps->end())
+                    for (auto& o : it->second) {
+                        Value om = subMatch(o.first, o.second);
+                        // each occurrence carries the SUBRULE children whose
+                        // spans nest inside it — Cro::Uri's query action reads
+                        // `$_<pchars>` per occurrence of `( <pchars> | … )*`
+                        if (pn.kids) for (auto& kv : *pn.kids) {
+                            if (!kv.first.empty() && kv.first[0] == '\x01') continue; // internal keys
+                            Value hits = Value::array(); hits.isList = true;
+                            for (auto& child : kv.second)
+                                // (an EMPTY capture where the occurrence ends came
+                                // after it: `("XX")+ %% $<d>=<[a..z]>*`)
+                                if (child.from >= o.first && child.to <= o.second &&
+                                    !(child.from == child.to && child.from == o.second && o.second > o.first)) {
+                                    consumedByGroup[kv.first]++;
+                                    hits.arr()->push_back(child.name.empty()
+                                        ? subMatch(child.from, child.to)
+                                        : buildRule(child));
+                                }
+                            if (hits.arr()->size() == 1) om.hashRef()[kv.first] = (*hits.arr())[0];
+                            else if (!hits.arr()->empty()) om.hashRef()[kv.first] = hits;
+                        }
+                        lst.arr()->push_back(std::move(om));
+                    }
+            }
+            mv.arrRef().push_back(std::move(lst));
+            continue;
+        }
+        auto& c = pn.caps[ci];
+        if (c.first < 0) mv.arrRef().push_back(Value::nil());
+        else mv.arrRef().push_back(subMatch(c.first, c.second));
+    }
+    for (auto& kv : pn.named)
+        if (!pn.kids || !pn.kids->count(kv.first))
+            mv.hashRef()[kv.first] = subMatch(kv.second.first, kv.second.second);
+    // a leaf with no rule name is a plain $<x>=[…] capture: just its span, no actions
+    auto buildChild = [&](const ParseNode& child) -> Value {
+        if (child.name.empty())
+            return subMatch(child.from, child.to);
+        return buildRule(child);
+    };
+    if (pn.kids) for (auto& kv : *pn.kids) {
+        if (isPositionalKey(kv.first)) continue;   // a NUMBER — presented above
+        {   // wholly inside a positional group: it is the GROUP's capture, not ours
+            auto cg = consumedByGroup.find(kv.first);
+            if (cg != consumedByGroup.end() && cg->second >= kv.second.size()) continue;
+        }
+        // a name captured more than once ($<num> ... $<num>) collates into a list —
+        // and a name under a quantifier (<item>+) is a list even with one occurrence
+        bool asList = kv.second.size() > 1
+                   || (pn.listNames && pn.listNames->count(kv.first));
+        if (!asList) mv.hashRef()[kv.first] = buildChild(kv.second[0]);
+        else {
+            Value arr = Value::array();   // a quantified NAMED capture is an Array, as in Rakudo
+            for (auto& child : kv.second) arr.arr()->push_back(buildChild(child));
+            mv.hashRef()[kv.first] = arr;
+        }
+    }
+    // a quantified capture that matched zero times is an empty list, not absent
+    if (pn.listNames) for (auto& nm : *pn.listNames)
+        if ((!pn.kids || !pn.kids->count(nm)) && !mv.hashRef().count(nm) &&
+            !consumedByGroup.count(nm)) {
+            Value arr = Value::array();   // a quantified NAMED capture is an Array, as in Rakudo
+            mv.hashRef()[nm] = arr;
+        }
+}
+
+// A lazy Match's parse: the finished tree and the subject, kept by every
+// match of it that has not built its captures yet.
+namespace {
+struct MatchLazyCtx {
+    ParseNode tree;
+    std::shared_ptr<std::string> target;
+};
+std::mutex& matchForceMutex() { static std::mutex m; return m; }
+Value lazySpan(const std::shared_ptr<MatchLazyCtx>& cx, const std::string& grammar, long f, long t) {
+    Value m = Value::matchVal(cx->target->substr(f, t - f), f, t);
+    m.extM() = cx->target;
+    const_cast<MatchData*>(m.md())->grammar = grammar;
+    return m;
+}
+Value lazyMatch(const std::shared_ptr<MatchLazyCtx>& cx, const std::string& grammar, const ParseNode& pn) {
+    // nothing to put off: no captures of any kind
+    if ((!pn.kids || pn.kids->empty()) && pn.caps.empty() && pn.named.empty() &&
+        (!pn.listNames || pn.listNames->empty()))
+        return lazySpan(cx, grammar, pn.from, pn.to);
+    Value v; v.t = VT::Match; v.s = cx->target->substr(pn.from, pn.to - pn.from);
+    ValueExt& x = v.xw(); x.rFrom = pn.from; x.rTo = pn.to;
+    auto m = makePayload<MatchData>();
+    m->grammar = grammar;
+    m->lazyCtx = cx; m->lazyNode = &pn;
+    m->pending.v.store(true, std::memory_order_release);
+    v.setMatch(std::move(m));
+    v.extM() = cx->target;
+    return v;
+}
+}
+void matchForce(MatchData& m) {
+    std::lock_guard<std::mutex> lk(matchForceMutex());
+    if (!m.pending.v.load(std::memory_order_acquire)) return;
+    if (!m.lazyNode) {   // a bare span (grammarParse's subMatch): nothing to build, only to have
+        m.pos = makePayload<ValueList>();
+        m.named = makePayload<ValueMap>();
+        m.pending.v.store(false, std::memory_order_release);
+        return;
+    }
+    auto cx = std::static_pointer_cast<MatchLazyCtx>(m.lazyCtx);
+    const ParseNode& pn = *static_cast<const ParseNode*>(m.lazyNode);
+    const std::string grammar = m.grammar;   // as stamped by now, or not at all
+    Value mv = Value::matchVal("", pn.from, pn.to);
+    fillMatchLevel(mv, pn,
+        [&](long f, long t) { return lazySpan(cx, grammar, f, t); },
+        [&](const ParseNode& child) { return lazyMatch(cx, grammar, child); });
+    m.pos = mv.md()->pos;
+    m.named = mv.md()->named;
+    m.pending.v.store(false, std::memory_order_release);
+    m.lazyCtx.reset(); m.lazyNode = nullptr;
+}
+
 Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool subparse,
                                 const std::string& startRule, Value actions,
                                 const ValueList* ruleArgs, long startPos, long* consumedEnd) {
@@ -2718,10 +2891,17 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     // action computing a line number from `$/.orig.substr(0, $/.from)` got
     // it relative to the enclosing match).
     auto targetStr = std::make_shared<std::string>(input);
+    // Its capture list and map are made when first asked for (matchForce): most
+    // nodes of a parse are leaves — a string's characters, a number — and two
+    // allocations each, never read, were a good part of what a Match cost.
     auto subMatch = [&input, targetStr](long f, long t) {
-        Value m = Value::matchVal(input.substr(f, t - f), f, t);
-        m.extM() = targetStr;
-        return m;
+        Value v; v.t = VT::Match; v.s = input.substr(f, t - f);
+        ValueExt& x = v.xw(); x.rFrom = f; x.rTo = t;
+        auto m = makePayload<MatchData>();
+        m->pending.v.store(true, std::memory_order_release);
+        v.setMatch(std::move(m));
+        v.extM() = targetStr;
+        return v;
     };
     // Inline `{ make … }` blocks in a token run during matching; their made value is
     // recorded here by span and applied to the node in build().
@@ -2760,6 +2940,17 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         h ^= (size_t)n.to * 0xC2B2AE3D27D4EB4Full + (h << 6) + (h >> 2);
         h ^= (size_t)(uintptr_t)n.kids.get() + (h << 6) + (h >> 2);
         return h;
+    };
+    // (the hash is handed in by a caller that has it: build() asks, then files
+    // the node under the same one — a rule name hashed once per node, not three times)
+    auto firedFind = [fired, firedName](const ParseNode& n, size_t h) -> const Value* {
+        auto [it, end] = fired->equal_range(h);
+        for (; it != end; ++it) {
+            const FiredNode& f = it->second;
+            if (f.from == n.from && f.to == n.to && f.hold.get() == (const void*)n.kids.get() &&
+                *f.name == firedName(n) && f.caps == n.caps) return &f.v;
+        }
+        return nullptr;
     };
     auto firedLookup = std::make_shared<std::function<const Value*(const ParseNode&)>>(
         [fired, firedName, firedHash](const ParseNode& n) -> const Value* {
@@ -3146,8 +3337,9 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     const bool fireDuring = haveActions && actCls;   // (see `fired` above)
     std::function<Value(const ParseNode&)> build = [&](const ParseNode& pn) -> Value {
         // built (and fired) already, when it completed
-        if (fireDuring && !pn.name.empty())
-            if (const Value* done = (*firedLookup)(pn)) return *done;
+        const size_t pnHash = fireDuring && !pn.name.empty() ? firedHash(pn) : 0;
+        if (fireDuring && !pn.name.empty() && !fired->empty())
+            if (const Value* done = firedFind(pn, pnHash)) return *done;
         // Put this node's dynamic scope back for the whole subtree. It has to
         // go on BEFORE the children are built, not just around this node's own
         // make and action: the rule that DECLARES `:my %*FOO` is an ancestor of
@@ -3176,113 +3368,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
             }
         }
         Value mv = subMatch(pn.from, pn.to);
-        // `<v=rule>` is ONE capture filed under two keys (ParseNode::aliasId):
-        // build it once, fire its action once, and hand both keys the same Match.
-        std::unordered_map<uint64_t, Value> aliasBuilt;
-        auto buildRule = [&](const ParseNode& child) -> Value {
-            if (!child.aliasId) return build(child);
-            auto hit = aliasBuilt.find(child.aliasId);
-            if (hit != aliasBuilt.end()) return hit->second;
-            return aliasBuilt.emplace(child.aliasId, build(child)).first->second;
-        };
-        // Names captured INSIDE a positional group belong to that group's Match,
-        // not to this one: `rule array { '{' ( <element> ','?)* '}' }` gives
-        // `$0[i]<element>`, and `$/<element>` does not exist (Rakudo scopes a
-        // capture to the group that encloses it). Publishing them here too put
-        // an extra key in `.hash`, so `.values` answered one entry per element
-        // PLUS a hoisted one — which is what DBDish::Pg walks to rebuild a
-        // Postgres array literal, and it read every array as a single element.
-        std::map<std::string, size_t> consumedByGroup;
-        // A capture that captured something ITSELF was recorded as a child node,
-        // and that record is what `$n` answers — nesting, rather than the span
-        // alone, so `$0[0]` and `$0<name>` reach inside the group.
-        std::map<int, const std::vector<ParseNode>*> capKids;
-        if (pn.kids) for (auto& ck : *pn.kids)
-            if (isPositionalKey(ck.first) && !ck.second.empty() && ck.second[0].capLocal >= 0)
-                capKids[ck.second[0].capLocal] = &ck.second;
-        for (size_t ci = 0; ci < pn.caps.size(); ci++) {
-            auto kit = capKids.find((int)ci);
-            if (kit != capKids.end()) {
-                const std::vector<ParseNode>& occ = *kit->second;
-                if (occ.size() > 1 || (pn.listCaps && pn.listCaps->count((int)ci))) {
-                    Value lst = Value::array(); lst.isList = true;
-                    for (auto& o : occ) lst.arr()->push_back(build(o));
-                    mv.arrRef().push_back(std::move(lst));
-                } else mv.arrRef().push_back(build(occ[0]));
-                continue;
-            }
-            // a positional capture under a repetition quantifier is an ARRAY of
-            // every occurrence (`(...)+` → @$0), as in Rakudo — Cro::Uri's pchars
-            // action concatenates `@$0` chunks to rebuild a path segment
-            if (pn.listCaps && pn.listCaps->count((int)ci)) {
-                Value lst = Value::array(); lst.isList = true;
-                if (pn.capReps) {
-                    auto it = pn.capReps->find((int)ci);
-                    if (it != pn.capReps->end())
-                        for (auto& o : it->second) {
-                            Value om = subMatch(o.first, o.second);
-                            // each occurrence carries the SUBRULE children whose
-                            // spans nest inside it — Cro::Uri's query action reads
-                            // `$_<pchars>` per occurrence of `( <pchars> | … )*`
-                            if (pn.kids) for (auto& kv : *pn.kids) {
-                                if (!kv.first.empty() && kv.first[0] == '\x01') continue; // internal keys
-                                Value hits = Value::array(); hits.isList = true;
-                                for (auto& child : kv.second)
-                                    // (an EMPTY capture where the occurrence ends came
-                                    // after it: `("XX")+ %% $<d>=<[a..z]>*`)
-                                    if (child.from >= o.first && child.to <= o.second &&
-                                        !(child.from == child.to && child.from == o.second && o.second > o.first)) {
-                                        consumedByGroup[kv.first]++;
-                                        hits.arr()->push_back(child.name.empty()
-                                            ? subMatch(child.from, child.to)
-                                            : buildRule(child));
-                                    }
-                                if (hits.arr()->size() == 1) om.hashRef()[kv.first] = (*hits.arr())[0];
-                                else if (!hits.arr()->empty()) om.hashRef()[kv.first] = hits;
-                            }
-                            lst.arr()->push_back(std::move(om));
-                        }
-                }
-                mv.arrRef().push_back(std::move(lst));
-                continue;
-            }
-            auto& c = pn.caps[ci];
-            if (c.first < 0) mv.arrRef().push_back(Value::nil());
-            else mv.arrRef().push_back(subMatch(c.first, c.second));
-        }
-        for (auto& kv : pn.named)
-            if (!pn.kids || !pn.kids->count(kv.first))
-                mv.hashRef()[kv.first] = subMatch(kv.second.first, kv.second.second);
-        // a leaf with no rule name is a plain $<x>=[…] capture: just its span, no actions
-        auto buildChild = [&](const ParseNode& child) -> Value {
-            if (child.name.empty())
-                return subMatch(child.from, child.to);
-            return buildRule(child);
-        };
-        if (pn.kids) for (auto& kv : *pn.kids) {
-            if (isPositionalKey(kv.first)) continue;   // a NUMBER — presented above
-            {   // wholly inside a positional group: it is the GROUP's capture, not ours
-                auto cg = consumedByGroup.find(kv.first);
-                if (cg != consumedByGroup.end() && cg->second >= kv.second.size()) continue;
-            }
-            // a name captured more than once ($<num> ... $<num>) collates into a list —
-            // and a name under a quantifier (<item>+) is a list even with one occurrence
-            bool asList = kv.second.size() > 1
-                       || (pn.listNames && pn.listNames->count(kv.first));
-            if (!asList) mv.hashRef()[kv.first] = buildChild(kv.second[0]);
-            else {
-                Value arr = Value::array();   // a quantified NAMED capture is an Array, as in Rakudo
-                for (auto& child : kv.second) arr.arr()->push_back(buildChild(child));
-                mv.hashRef()[kv.first] = arr;
-            }
-        }
-        // a quantified capture that matched zero times is an empty list, not absent
-        if (pn.listNames) for (auto& nm : *pn.listNames)
-            if ((!pn.kids || !pn.kids->count(nm)) && !mv.hashRef().count(nm) &&
-                !consumedByGroup.count(nm)) {
-                Value arr = Value::array();   // a quantified NAMED capture is an Array, as in Rakudo
-                mv.hashRef()[nm] = arr;
-            }
+        fillMatchLevel(mv, pn, subMatch, build);
         // a deferred inline `{ make … }` runs now, with $/ = this fully-built match
         // (so it can read `$/.values[0].ast` etc.) and this node as the make target.
         // Pop the innermost queued make for this span — but only when THIS rule's
@@ -3384,9 +3470,15 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // firing elsewhere.
         const bool acted = !pn.actualRule.empty() && pn.actualRule != pn.name
                          ? runAction(pn.actualRule, mv) : runAction(pn.name, mv);
-        if (acted && fireDuring && parsing)
-            fired->emplace(firedHash(pn), FiredNode{&*firedNames->insert(firedName(pn)).first,
-                                                    pn.from, pn.to, pn.kids, pn.caps, mv});
+        if (acted && fireDuring && parsing) {
+            // (the interned name: asked for before it is added, so the usual
+            // case — a name seen already — copies no string)
+            const std::string& fn = firedName(pn);
+            auto ni = firedNames->find(fn);
+            if (ni == firedNames->end()) ni = firedNames->insert(fn).first;
+            fired->emplace(pn.name.empty() ? firedHash(pn) : pnHash,
+                           FiredNode{&*ni, pn.from, pn.to, pn.kids, pn.caps, mv});
+        }
         return mv;
     };
 
@@ -3407,6 +3499,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     // not the whole enclosing scope (which for a module-level parse holds every sub/var).
     ParseNode tree; long endPos = -1;
     bool matched;
+    bool lazyBuild = false;   // RAKUPP_GRAMMAR_FAST=1: see where the tree is built
     {
         auto matchScope = makeSlabShared<Env>();
         matchScope->parent = tctx().cur;
@@ -3499,7 +3592,88 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // a grammar method may `die` mid-parse (issue #64): the exception is the
         // caller's, the match scope is not
         parsing = true;
-        try { matched = gm.parse(input, startRule, subparse, tree, endPos, startPos); }
+        try {
+            // RAKUPP_GRAMMAR_FAST: a grammar that runs no code while it matches
+            // goes through the compiled matcher (GrammarFast.inc), which hands
+            // back the same tree and the actions to fire, in order. It declines
+            // everything else, and a text that does not match, having done
+            // nothing; then this is the parse it always was.
+            const int fastMode = (ruleArgs && !ruleArgs->empty()) ? 0 : grammarFastMode();
+            bool fastDone = false;
+            // the grammar's whole text: what its compiled image is kept under
+            std::string imagePrint;
+            lazyBuild = fastMode == 1;
+            if (fastMode) {
+                for (auto& r : gm.rules) {
+                    imagePrint += r.first; imagePrint += '\x1f';
+                    imagePrint += r.second.kind; imagePrint += '\x1f';
+                    imagePrint += r.second.pattern; imagePrint += '\x1f';
+                    for (auto& pm : r.second.params) { imagePrint += pm; imagePrint += '\x1d'; }
+                    for (auto& lc : r.second.lits) {
+                        imagePrint += '\x1c';
+                        for (auto& la : lc.args) { imagePrint += la; imagePrint += '\x1d'; }
+                        imagePrint += lc.kind; imagePrint += '\x1d'; imagePrint += lc.pattern;
+                    }
+                    imagePrint += r.second.litOnly ? "\x1e!" : "\x1e";
+                }
+                imagePrint += gm.hooks.viaHow ? 'H' : 'h';
+                gm.adoptImage(imagePrint);
+            }
+            struct ImageKeep {
+                GrammarMatcher& gm; std::string& print;
+                ~ImageKeep() { if (!print.empty() && !std::uncaught_exceptions()) gm.stashImage(std::move(print)); }
+            } imageKeep{gm, imagePrint};
+            if (fastMode) {
+                ParseNode ftree; long fend = -1;
+                std::vector<ParseNode> ffires;
+                if (gm.fastParse(input, startRule, subparse, ftree, fend, startPos, ffires)) {
+                    if (fastMode == 1 && fend < 0) {
+                        // the grammar's own code ran and the text did not
+                        // match: that was the parse, it is not run again
+                        matched = false; fastDone = true;
+                    }
+                    else if (fastMode == 1) {
+                        for (auto& f : ffires) gm.hooks.onRule(std::move(f));
+                        tree = std::move(ftree); endPos = fend; matched = true;
+                        fastDone = true;
+                    }
+                    else {
+                        // check: the old matcher decides; say where the two differ
+                        std::vector<ParseNode> sfires;
+                        auto origOnRule = gm.hooks.onRule;
+                        if (origOnRule)
+                            gm.hooks.onRule = [&sfires, origOnRule](ParseNode pn) { sfires.push_back(pn); origOnRule(std::move(pn)); };
+                        matched = gm.parse(input, startRule, subparse, tree, endPos, startPos);
+                        gm.hooks.onRule = origOnRule;
+                        fastDone = true;
+                        std::string why;
+                        if (!matched) why = "the compiled matcher matched and parse() did not";
+                        else if (fend != endPos) why = "end " + std::to_string(fend) + " / " + std::to_string(endPos);
+                        else if (!parseNodeSame(ftree, tree, why)) {}
+                        else if (ffires.size() != sfires.size())
+                            why = "fired " + std::to_string(ffires.size()) + " / " + std::to_string(sfires.size());
+                        else
+                            for (size_t i = 0; i < ffires.size() && why.empty(); i++)
+                                if (!parseNodeSame(ffires[i], sfires[i], why)) why = "firing " + std::to_string(i) + ": " + why;
+                        static std::atomic<long> checked{0};
+                        ++checked;
+                        if (!why.empty())
+                            std::cerr << "[grammar-fast] MISMATCH " << (g ? g->name : std::string("?")) << "." << startRule
+                                      << " on " << input.size() << " bytes: " << why << "\n";
+                        else if (std::getenv("RAKUPP_GRAMMAR_FAST_TRACE"))
+                            std::cerr << "[grammar-fast] same (" << ffires.size() << " fired)\n";
+                    }
+                }
+            }
+            if (!fastDone) {
+                static const bool fastTrace = std::getenv("RAKUPP_GRAMMAR_FAST_TRACE") != nullptr;
+                const auto t0 = std::chrono::steady_clock::now();
+                matched = gm.parse(input, startRule, subparse, tree, endPos, startPos);
+                if (fastTrace)
+                    std::cerr << "[grammar-fast] parse(): "
+                              << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() << " ms\n";
+            }
+        }
         catch (...) { parsing = false; tctx().cur = savedScope; throw; }
         parsing = false;
         if (consumedEnd) *consumedEnd = matched ? endPos : -1;
@@ -3529,6 +3703,14 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // build with the match scope still current: a deferred `{ make … }`
         // may read the rule's `:my` vars (Cro's route matcher makes `$cap`)
         Value mv;
+        // Without actions, nothing happens at a node but the filing of its
+        // captures, so that can wait until somebody reads them.
+        if (lazyBuild && !haveActions && pendingMakes->empty() && pendingMakeCode->empty()) {
+            auto cx = std::make_shared<MatchLazyCtx>();
+            cx->tree = std::move(tree); cx->target = targetStr;
+            mv = lazyMatch(cx, std::string(), cx->tree);
+        }
+        else
         try { mv = build(tree); }
         catch (...) { tctx().cur = savedScope; throw; }
         tctx().cur = savedScope;

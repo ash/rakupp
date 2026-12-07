@@ -266,6 +266,12 @@ struct RxMatch {
 // collation/backtracking already written for names serves positional captures
 // too. The prefix cannot collide with a capture NAME: no Raku identifier holds a
 // control character. Presentation reads `ParseNode::capLocal`, not the key.
+// RAKUPP_GRAMMAR_FAST: 0 = off, 1 = grammars that can be are matched by the
+// compiled matcher, 2 ("check") = both matchers run and their trees and
+// action logs are compared, the old one's answer standing.
+int grammarFastMode();
+bool parseNodeSame(const ParseNode& a, const ParseNode& b, std::string& why);
+
 inline bool isPositionalKey(const std::string& k) { return !k.empty() && k[0] == '\x01'; }
 
 // A fresh ParseNode::aliasId. Ids only have to differ between the siblings of
@@ -295,6 +301,7 @@ struct LexRegexScope {
 // reuse on every call (via a pointer cached on the compiled AST node), so the
 // hot path never re-resolves the name through string-keyed maps.
 class Regex;
+struct GrammarFast;
 struct GrammarRuleMeta {
     bool ratchet = false; int id = 0;
     Regex* singleChar = nullptr;   // !=null: body is one char matcher (inlined at call sites)
@@ -328,6 +335,11 @@ struct GrammarRuleMeta {
 class Regex {
 public:
     explicit Regex(const std::string& pattern, const std::string& flags = "");
+    // A pattern a `<{ … }>` block answered: kept for the interpreter's life
+    // and called from any grammar whose block answers the same text. What an
+    // alternation of it ranks by is that grammar's rules, so its automaton is
+    // the calling matcher's (GrammarMatcher::guestNfa_), not the node's.
+    bool guest_ = false;
     bool ok() const { return ok_; }
     const std::string& obsolete() const { return obsolete_; } // non-empty: retired P5 metachar
     const std::string& badEscape() const { return badEscape_; } // non-empty: unknown backslash sequence
@@ -357,6 +369,7 @@ public:
 
 private:
     friend class LtmNfa; // the declarative-prefix ranking NFA reads Node directly
+    friend struct GrammarFast; // …and so does the compiled grammar matcher (GrammarFast.inc)
     enum class K { Lit, Any, Class, Seq, Alt, Conj, Rep, Group, AnchorStart, AnchorEnd, WBLeft, WBRight, Nop, Subrule, Look, Code, VarMatch, CapStart, CapEnd, CondRef };
     struct Node {
         K k;
@@ -731,6 +744,23 @@ public:
     bool parse(const std::string& input, const std::string& top, bool subparse, ParseNode& out, long& endOut,
                long startPos = 0); // startPos: match from this byte offset (a slang seam runs a token mid-source)
 
+    // The same parse by the compiled matcher (GrammarFast.inc), for a grammar
+    // that runs no code while it matches. True: `out` and `endOut` are what
+    // parse() would have given, and `fireLog` holds the nodes whose actions
+    // parse() would have fired, in that order, for the caller to hand to
+    // hooks.onRule. False: it declined (or the text does not match) and has
+    // done nothing; call parse().
+    bool fastParse(const std::string& input, const std::string& top, bool subparse, ParseNode& out,
+                   long& endOut, long startPos, std::vector<ParseNode>& fireLog);
+
+    // With RAKUPP_GRAMMAR_FAST: take back what an earlier matcher for the same
+    // grammar text compiled (adoptImage, before the parse, once rules, protos
+    // and hooks are set), and hand it on afterwards (stashImage, which leaves
+    // this matcher fit only for destruction). See GrammarFast.inc.
+    bool adoptImage(const std::string& print);
+    void stashImage(std::string print);
+    std::shared_ptr<void> fastState_;   // the compiled matcher's lowered rules
+
     // Called by Regex::matchNode for a `<name(args)>` subrule; threads `k` through
     // the callee. `capKey` (empty for <.name>) is the parent-frame capture key.
     bool matchSub(const std::string& name, const std::string& args, const std::string& capKey,
@@ -825,6 +855,7 @@ public:
     // checked against (nodeMeta, Regex.cpp). An address would not do — the
     // next parse's matcher is a local at the same one.
     const uint64_t serial = nextSerial();
+    std::unordered_map<const void*, std::shared_ptr<LtmNfa>> guestNfa_;
     static uint64_t nextSerial() { static std::atomic<uint64_t> n{0}; return ++n; }
     const NameMeta& nameMeta(const std::string& name);      // cached per-name metadata (see GrammarRuleMeta)
     // The LTM expansion route for this grammar's rules (see LtmExpand::grammar):
@@ -843,6 +874,7 @@ private:
     std::map<std::string, std::unique_ptr<Regex>> cache_;   // name(+arg values) → compiled
     std::vector<std::map<std::string, std::string>> scope_; // parameterised-rule param bindings
     std::vector<int> homes_; // Rule::home of each scope_ frame
+    friend struct GrammarFast; // (the compiled matcher keeps homes_ in step around a rule's code)
     mutable std::map<std::string, std::string> mergedParams_; // currentParams() scratch: outer dynamic-var params merged in
     mutable std::map<std::string, std::string> litVal_;     // literal-candidate arg text → its evaluated value (constants: evaluated once)
     Regex* compiled(const std::string& name, const std::string& argstr, std::map<std::string, std::string>& boundOut);
@@ -860,6 +892,7 @@ private:
 struct RxCursorCall {
     GrammarMatcher* gm;
     Regex::MState* st;
+    GrammarFast* fast = nullptr;   // the compiled matcher is the one running (then st is null)
     bool hasRule(const std::string& name) const;
     // Match rule `name` at `pos` (args as `<rule(…)>` call text). On success fill
     // `out` (name = the rule, span, captures, subtree) and return true.

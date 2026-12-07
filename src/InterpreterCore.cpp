@@ -8316,7 +8316,7 @@ Value Interpreter::callNonCode(const Value& codeVal, ValueList args, const std::
                 ? Value::matchVal(m.s.copyText(), start + m.rFrom(), start + m.rTo())
                 : Value::matchVal("", start, -3);   // -3: MoarVM's "matched nothing" pos (Rakudo-verified)
             cur.extM() = std::make_shared<std::string>(orig);
-            if (cur.md() && cur.md()->named) (*cur.md()->named)["\x01rx"] = codeVal;
+            if (cur.md() && cur.hash()) (*cur.hash())["\x01rx"] = codeVal;
             return cur;
         }
         return regexMatch(rxSubject(a0), codeVal.s, &codeVal);
@@ -31283,6 +31283,13 @@ Value Interpreter::evalVarExpr(Expr* e) {
     // A bare `%` / `@` term is an ANONYMOUS empty Hash / Array — `% .classify-list:
     // …` builds its result in one. (A bare `$` is the anonymous state scalar and
     // is handled by the parser.)
+    // Every special name tested from here to the end of the built-in defaults
+    // is one character long or has `=`, `?` or `*` second. `$/` and `$_` are
+    // neither, and they walked all seventy compares on every read — the top
+    // line under an action method's `$<name>`.
+    const bool specialName = ve->name.size() == 1 ||
+        (ve->name.size() > 1 && (ve->name[1] == '=' || ve->name[1] == '?' || ve->name[1] == '*'));
+    if (specialName) {
     if (!ve->declare && ve->name == "%" && !tctx().cur->find("%")) return Value::makeHash();
     if (!ve->declare && ve->name == "@" && !tctx().cur->find("@")) { Value a = Value::array(); return a; }
     if (ve->name == "$=finish") return Value::str(finishData_); // =finish data block
@@ -31306,11 +31313,12 @@ Value Interpreter::evalVarExpr(Expr* e) {
         if (Value* p = tctx().cur->find("$?PACKAGE")) return *p;
         return Value::typeObj("GLOBAL");
     }
+    }
     // Built-in magic dynamic vars ($*OUT, $*CWD, …). A user binding
     // (`my $*OUT = …`) or a fresh declaration takes precedence, so only
     // fall back to the built-in default when the name is neither being
     // declared nor already bound in this scope / the caller chain.
-    bool builtinDefault = !ve->declare;
+    bool builtinDefault = !ve->declare && specialName;
     // (the answer is kept for the dynamic read below: walking the caller
     // chain twice per `$*x` read doubled its cost, #156)
     bool dynLooked = false; Value* dynFound = nullptr;

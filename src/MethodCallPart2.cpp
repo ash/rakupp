@@ -10427,7 +10427,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     // match of the same regex after this one; an empty match steps one on
     if (inv.t == VT::Match && m == "CURSOR_MORE") {
         Value rx;
-        if (inv.md() && inv.md()->named) {
+        if (inv.md() && inv.hash()) {
             auto it = inv.md()->named->find("\x01rx");
             if (it != inv.md()->named->end()) rx = it->second;
         }

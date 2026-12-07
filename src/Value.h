@@ -1203,7 +1203,25 @@ struct MatchData {
     // A FAILED match, as a failed `.subparse` answers (rakudo#1243): false, and
     // `#<failed match>` as its gist. Rakudo's has a pos (`.to`) of -3, before its `.from`.
     bool failed = false;
+    // A LAZY match (a grammar parse without actions, under RAKUPP_GRAMMAR_FAST):
+    // pos and named are not built yet, and matchForce builds this one level
+    // of them when either is first asked for. Every reader goes through
+    // Value::arr()/hash() and their siblings, which force. `pending` is the
+    // only part read outside matchForce's lock.
+    struct LazyFlag {
+        std::atomic<bool> v{false};
+        LazyFlag() = default;
+        LazyFlag(const LazyFlag& o) : v(o.v.load(std::memory_order_acquire)) {}
+        LazyFlag& operator=(const LazyFlag& o) { v.store(o.v.load(std::memory_order_acquire), std::memory_order_release); return *this; }
+    } pending;
+    std::shared_ptr<void> lazyCtx;   // the parse's tree and subject
+    const void* lazyNode = nullptr;  // this match's node in that tree
 };
+void matchForce(MatchData& m);       // InterpreterRegex.cpp
+inline MatchData* matchForced(MatchData* m) {
+    if (m->pending.v.load(std::memory_order_acquire)) [[unlikely]] matchForce(*m);
+    return m;
+}
 
 // What the payload slot holds. Distinct from VT on purpose — see MatchData.
 // Cell: the slot is a SHARED CONTAINER (ROAST-TRACKS-PLAN track A). A variable
@@ -1406,7 +1424,7 @@ struct Value {
     MatchData* md() const { return pk_ == PK::Match ? pv<MatchData>() : nullptr; }
     ValueList* arr() const {
         if (pk_ == PK::List) return pv<ValueList>();
-        if (pk_ == PK::Match) return pv<MatchData>()->pos.get();
+        if (pk_ == PK::Match) return matchForced(pv<MatchData>())->pos.get();
         if (pk_ == PK::Packed) return packedUnpack();
         return nullptr;
     }
@@ -1429,7 +1447,7 @@ struct Value {
     void packedSettle();
     ValueMap* hash() const {
         if (pk_ == PK::Hash) return pv<ValueMap>();
-        if (pk_ == PK::Match) return pv<MatchData>()->named.get();
+        if (pk_ == PK::Match) return matchForced(pv<MatchData>())->named.get();
         return nullptr;
     }
     Callable* code() const { return pk_ == PK::Code ? pv<Callable>() : nullptr; }
@@ -1444,13 +1462,13 @@ struct Value {
     // sharing semantics are identical to the old separate members.
     PRef<ValueList> arrS() const {
         if (pk_ == PK::List) return PRef<ValueList>::fromSlot(p_);
-        if (pk_ == PK::Match) return pv<MatchData>()->pos;
+        if (pk_ == PK::Match) return matchForced(pv<MatchData>())->pos;
         if (pk_ == PK::Packed) return packedUnpackS();
         return nullptr;
     }
     PRef<ValueMap> hashS() const {
         if (pk_ == PK::Hash) return PRef<ValueMap>::fromSlot(p_);
-        if (pk_ == PK::Match) return pv<MatchData>()->named;
+        if (pk_ == PK::Match) return matchForced(pv<MatchData>())->named;
         return nullptr;
     }
     PRef<Callable> codeS() const {
@@ -1471,15 +1489,15 @@ struct Value {
     // clone when the body is shared — replacing one copy's pointer never
     // touched another copy's before, and must not now.
     MatchData& mdW() {
-        if (p_.use_count() > 1) p_ = makePayload<MatchData>(*pv<MatchData>()).slot();
+        if (p_.use_count() > 1) p_ = makePayload<MatchData>(*matchForced(pv<MatchData>())).slot();
         return *pv<MatchData>();
     }
     void setArr(PRef<ValueList> x) {
-        if (pk_ == PK::Match) { mdW().pos = std::move(x); return; }
+        if (pk_ == PK::Match) { matchForced(pv<MatchData>()); mdW().pos = std::move(x); return; }
         p_ = x.slot(); pk_ = p_ ? PK::List : PK::None;
     }
     void setHash(PRef<ValueMap> x) {
-        if (pk_ == PK::Match) { mdW().named = std::move(x); return; }
+        if (pk_ == PK::Match) { matchForced(pv<MatchData>()); mdW().named = std::move(x); return; }
         p_ = x.slot(); pk_ = p_ ? PK::Hash : PK::None;
     }
     void setCode(const PRef<Callable>& x) { p_ = x.slot(); pk_ = p_ ? PK::Code : PK::None; }

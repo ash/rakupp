@@ -60,7 +60,12 @@ grammar RakuGrammar {
     token statement:sym<control> { <statement-control> }
     token statement:sym<use>     { <use-decl> }
     token statement:sym<decl>    { <declaration> }
-    token statement:sym<expr>    { <EXPR> [ <.ws> <.statement-mod> ]* }
+    # The `{}` ends this candidate's declarative prefix before it begins, so it
+    # ranks last: a statement that opens with a keyword is that keyword's. An
+    # expression's own prefix runs on through a name and the whitespace after
+    # it (`ws` is declarative here), and would outrank `while`, whose prefix
+    # stops at its `<!before>` — longest-token matching, as Rakudo does it.
+    token statement:sym<expr>    { {} <EXPR> [ <.ws> <.statement-mod> ]* }
 
     token label { <.identifier> ':' <!before ':'> }
 
@@ -164,6 +169,7 @@ grammar RakuGrammar {
         [ <scope> <.ws> ]?
         [ <routine-mod> <.ws> ]*
         [ <routine-kw> <!before <.identchar>> <.ws> ]?
+        {}   # (the prefix ends here: every part is optional, and a bare name would outrank `default`, `CATCH`)
         [ <routine-name> <.ws> ]?
         [ <signature-paren> <.ws> ]?
         <.trait>*
@@ -502,7 +508,9 @@ grammar RakuGrammar {
     token term:sym<listop>   { <listop-name> <?before \h> <.ws>
                                <!before <.infix-only>> <!before '{'>
                                <listinfix-expr> }
-    token term:sym<name>     { <type-name> }
+    # (`{}`: ranked last, as statement:sym<expr> is — a list operator's name
+    # is behind lookaheads and would lose to the bare name every time)
+    token term:sym<name>     { {} <type-name> }
 
     token reduce-inner { [ <.symbolic-op> | <.infix-word> ] }
 
