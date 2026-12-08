@@ -4770,8 +4770,9 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         auto mk = [&](long long y, long long mo, long long d, long long h, long long mi, Value sec, long long posix, long long tz) {
             // reject out-of-range fields (Rakudo dies): month 1..12, day 1..days-in-month,
             // and for DateTime hour 0..23, minute 0..59 (seconds are leap-checked separately);
-            // `.got` the Int, `.range` its Str, `.comment` unset, as Rakudo's
-            {
+            // `.got` the Int, `.range` its Str, `.comment` unset, as Rakudo's —
+            // in `new` only: `bless` stores the parts as given (a calendar subclass's 1431-02-29)
+            if (m != "bless") {
                 auto oor = [&](const char* what, long long got, const std::string& range) {
                     throwTypedV("X::Temporal::OutOfRange", {{"what", Value::str(what)}, {"got", Value::integer(got)},
                         {"range", Value::str(range)}, {"comment", Value::any()}},
@@ -4857,7 +4858,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                       : Value::number((double)lt->tm_sec + (double)(us % 1000000) / 1e6);
             return mk(lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday, lt->tm_hour, lt->tm_min, sec, (long long)t, tzOff);
         }
-        if (m == "new") {
+        if (m == "new" || m == "bless") {
             if (args.empty()) // `DateTime.new()` / `Date.new()` — must provide arguments
                 throw RakuError{Value::typeObj("X::Temporal"),
                     "Cannot call " + inv.s + ".new with no arguments"};
@@ -8005,7 +8006,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         // as in Rakudo's BUILDPLAN), then the ONE attribute walk —
                         // the stripped copy here had no `self` in scope and no
                         // provided-args-during-walk, so `has $.b = $!a * 2` died
-                        od->boxed() = methodCall(Value::typeObj(nb), "new", builtinArgs);
+                        od->boxed() = methodCall(Value::typeObj(nb), m == "bless" ? "bless" : "new", builtinArgs);
                         runAttrDefaults(od, ci, args);
                         Value self = Value::object(od);
                         runBuildChain(ci.get(), self, args);

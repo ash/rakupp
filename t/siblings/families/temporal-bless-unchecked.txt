@@ -1,0 +1,24 @@
+# Date::Calendars blesses an Islamic 1431-02-29 into its Date subclass: rakupp ran new's range checks.
+# The class: bless on Date / DateTime (direct or a subclass's) stores the parts as given; only new range-checks.
+=== sub-date-bless
+class D is Date { }; my $d = D.bless(year=>1431, month=>2, day=>29); say $d.day, " ", $d.month;
+=== sub-date-bless-month
+class D is Date { }; say D.bless(year=>2010, month=>13, day=>40).month;
+=== sub-date-new-checks
+class D is Date { }; say D.new(year=>2010, month=>2, day=>29).day; CATCH { default { say .^name } }
+=== date-bless
+say Date.bless(year=>2010, month=>2, day=>30).day;
+=== date-new-checks
+say Date.new(2010,2,30); CATCH { default { say .^name } }
+=== sub-date-attr
+class D is Date { has $.x }; my $d = D.bless(year=>2010, month=>2, day=>3, x=>5); say $d.x, $d.day;
+=== sub-datetime-bless
+class E is DateTime { }; say E.bless(year=>2010, month=>2, day=>30, hour=>0, minute=>0, second=>0).day;
+=== datetime-bless-hour
+say DateTime.bless(year=>2010, month=>2, day=>3, hour=>25).hour;
+=== sub-date-str
+class D is Date { }; say D.bless(year=>2010, month=>2, day=>3).Str;
+=== sub-date-what
+class D is Date { }; say D.bless(year=>2010, month=>2, day=>3).WHAT;
+=== self-bless-in-new
+class D is Date { method new(:$y) { self.bless(year => $y, month => 2, day => 30) } }; say D.new(y => 2001).day;
