@@ -43,7 +43,7 @@ bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set
 std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
 
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
-const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&);   // codegen/Refusals.cpp
+const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
 bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
@@ -3133,14 +3133,10 @@ struct Codegen {
                          + (sub->nonMut ? "true" : "false") + ")";
                 }
                 if (b->op == "xx") {
-                    // `EXPR xx *` is an endless LAZY sequence whose thunk must
-                    // outlive this function's locals — no native arm; fall back
-                    // to bundling, where the interpreter's lazy path is correct.
-                    if (b->rhs->kind == NK::Whatever ||
-                        (b->rhs->kind == NK::NameTerm &&
-                         (static_cast<NameTerm*>(b->rhs.get())->name == "Inf" ||
-                          static_cast<NameTerm*>(b->rhs.get())->name == "\xe2\x88\x9e")))
-                        unsupported("an endless `xx *` repetition");
+                    // an endless `xx`, or a thunk that a count past the build
+                    // cap would have to run as it is read: bundled (xxRefusal).
+                    // A plain value past the cap is generated on demand.
+                    if (const char* why = xxRefusal(b, litConsts_)) unsupported(why);
                     // list repetition thunks its left side (re-evaluate per copy);
                     // rtXxAppend splices a Slip's elements (`|(1,2) xx 2` is 4 elems).
                     // A regex literal there is the Regex (`/x/ xx 2`, exVal)
@@ -3149,7 +3145,7 @@ struct Codegen {
                     // the same refusal the interpreter gives, so the two engines
                     // agree on S03-operators/repeat.t's throws-like block.
                     return "([&]()->Value{ Value _c=(" + R + "); rtXxCountCheck(_c); long long _n=rtXxCount(_c); "
-                           "Value _o=Value::array(); _o.isList=true; _o.s=\"Seq\"; "
+                           "if (rtXxBuildsOnDemand(_c, _n)) return rtXxOnDemand(" + L + ", _c, false); Value _o=Value::array(); _o.isList=true; _o.s=\"Seq\"; "
                            "for(long long _i=0;_i<_n;_i++) rtXxAppend(*_o.arr(), " + L + "); return _o; }())";
                 }
                 if (b->op == "^..." || b->op == "^...^")

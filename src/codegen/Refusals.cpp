@@ -9,6 +9,7 @@
 #include "../Codegen.h"
 #include <cstring>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 
@@ -31,6 +32,33 @@ const char* builtinRefusal(const std::string& name, bool inTopic) {
     // mainline's, not the routine's own native one
     if ((name == "EVAL" || name == "EVALFILE") && inTopic) return "an EVAL in a routine";
     return nullptr;
+}
+
+// A `xx` that native code cannot build as the interpreter does; nullptr when it
+// can. Endless (`EXPR xx *`, `xx Inf`): a lazy sequence whose thunk outlives the
+// function's locals. A left side that is not a plain value is a THUNK, run once
+// per element; a count past the build cap (kXxEagerMax) generates the elements
+// as they are read, after the function has returned, so only a literal count
+// within the cap keeps such a `xx` native. A plain value (a literal, a
+// variable) is handed to rtXxOnDemand at run time instead. `consts`: the
+// top-level `constant W = 30`s (Codegen's litConsts_), a count known as well.
+const char* xxRefusal(const Binary* b, const std::map<std::string, const Expr*>& consts) {
+    const Expr* r = b->rhs.get();
+    if (r->kind == NK::Whatever || (r->kind == NK::NameTerm &&
+            (static_cast<const NameTerm*>(r)->name == "Inf" ||
+             static_cast<const NameTerm*>(r)->name == "\xe2\x88\x9e")))
+        return "an endless `xx *` repetition";
+    const NK l = b->lhs->kind;
+    if (l == NK::IntLit || l == NK::NumLit || l == NK::StrLit || l == NK::BoolLit || l == NK::VarExpr) return nullptr;
+    if (r->kind == NK::NameTerm && static_cast<const NameTerm*>(r)->ofType.empty() &&
+        !static_cast<const NameTerm*>(r)->defConstraint) {
+        auto it = consts.find(static_cast<const NameTerm*>(r)->name);
+        if (it != consts.end() && it->second->kind == NK::Unary) return nullptr;   // `= -5`: no elements
+        if (it != consts.end()) r = it->second;
+    }
+    if (r->kind == NK::IntLit && static_cast<const IntLit*>(r)->big.empty() &&
+        static_cast<const IntLit*>(r)->v <= 10000000) return nullptr;   // kXxEagerMax (InterpreterParts.h)
+    return "a `xx` whose count may pass the build cap";
 }
 
 // A subscript written on a `*` whose own index has a `*` in it: `*.[*-1]`,

@@ -5162,6 +5162,37 @@ void rtXxCountCheck(const Value& v) {
                         "Cannot convert " + v.toStr() + " to Int"};
 }
 long long rtXxCount(const Value& v) { return strictInt(v); }
+bool rtXxBuildsOnDemand(const Value& count, long long n) { return count.big() || n > kXxEagerMax; }
+// A `xx` of a VALUE whose count is past the build cap, generated as it is
+// read with its length recorded. `callable` calls the value once per element
+// (Rakudo's `(&x, $n)` candidate); otherwise the value itself repeats. The
+// interpreter's value path and compiled code (whose left side is then a plain
+// value: Codegen.cpp) both come here, so the two answer alike.
+Value rtXxOnDemand(const Value& src, const Value& count, bool callable) {
+    const bool big = count.big() != nullptr;
+    const long long n = big ? -1 : rtXxCount(count);
+    auto one = [callable](const Value& v) {
+        return callable && g_cbInterp ? g_cbInterp->callCallable(v, ValueList{}) : v;
+    };
+    Value a = Value::seq();
+    auto st = std::make_shared<LazySeqState>();
+    st->dropsRead = true;   // never keep what was read (#263)
+    xxCountLaziness(*st, big, n);
+    st->hasCount = true; st->countVal = big ? count : Value::integer(n);
+    auto left = std::make_shared<long long>(n);   // -1: effectively unbounded
+    st->appendNext = [src, one, left](ValueList& cache) -> bool {
+        if (*left == 0) return false;
+        if (*left > 0) --*left;
+        size_t before = cache.size();
+        rtXxAppend(cache, one(src));
+        if (cache.size() == before) cache.push_back(Value::nil()); // empty slip: one Nil per repetition
+        return true;
+    };
+    if (n != 0) { if (*left > 0) --*left; rtXxAppend(*a.arr(), one(src));
+                  if (a.arr()->empty()) a.arr()->push_back(Value::nil()); }
+    a.extM() = st;
+    return a;
+}
 // Is `op` the reverse metaop over a WORD base — `Rcmp`, `Rdiv`, `Rmin`? The
 // symbolic forms are recognised by the non-alphanumeric character after the R,
 // but a word base is alphanumeric and would make every identifier starting with

@@ -4971,7 +4971,8 @@ Value Interpreter::xxRepeat(Expr* item, Expr* count) {
     if (rv.big() || n > kXxEagerMax) {
         Value a = Value::seq();
         auto st = std::make_shared<LazySeqState>();
-        st->infinite = st->dropsRead = true;   // never materialise the whole of it (nor keep it: #263)
+        st->dropsRead = true;   // never keep what was read (#263)
+        xxCountLaziness(*st, rv.big() != nullptr, n);
         st->hasCount = true; st->countVal = rv.big() ? rv : Value::integer(n);
         Expr* le = item;
         auto env = tctx().cur;

@@ -9104,7 +9104,8 @@ void Interpreter::sinkValue(const Value& r) {
     // reads nothing: `(gather { … }).cache;` runs none of the block.
     if (r.t == VT::Array && r.ext() && r.arr() && !r.itemized &&
         ((std::static_pointer_cast<LazySeqState>(r.ext())->finiteSource &&
-          !std::static_pointer_cast<LazySeqState>(r.ext())->listView) ||
+          !std::static_pointer_cast<LazySeqState>(r.ext())->listView &&
+          !std::static_pointer_cast<LazySeqState>(r.ext())->xxRepeat) ||   // `42 xx 2**30;` reads nothing
          std::static_pointer_cast<LazySeqState>(r.ext())->diedProbe ||
          // …and a lazy `.map`: `(^Inf).map({ last if …; … });` runs until its `last`
          std::static_pointer_cast<LazySeqState>(r.ext())->mapView ||

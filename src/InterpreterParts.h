@@ -1722,6 +1722,17 @@ static inline long long strictInt(const Value& v) { return strictNum(v).toInt();
 // (`2**62`, `2**99999`) could never be built at all.
 static constexpr long long kXxEagerMax = 10000000;
 
+// How a `xx` repeat generated on demand answers for its laziness. Rakudo's
+// OneValueTimes is lazy only when the count does not fit in 32 bits
+// (`nqp::isbig_I`); below that it is a finite Seq that list assignment reads
+// whole, however it is generated here. Sinking either kind reads nothing
+// (`xxRepeat`), as Rakudo's `sink-all` just zeroes the count.
+static inline void xxCountLaziness(LazySeqState& st, bool big, long long n) {
+    st.xxRepeat = true;
+    if (big || n > 2147483647LL) st.infinite = true;
+    else st.finiteSource = true;
+}
+
 // Is `op` the reverse metaop over a WORD base — `Rcmp`, `Rdiv`, `Rmin`? The
 // symbolic forms are recognised by the non-alphanumeric character after the R,
 // but a word base is alphanumeric and would make every identifier starting with

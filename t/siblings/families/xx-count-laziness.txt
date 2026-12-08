@@ -1,0 +1,43 @@
+# A finite `xx` count past the build cap (10 M) made a lazy Seq: `my @a = … xx 100_000_000` kept it lazy and `.elems` died.
+# The class: an `xx` repeat is lazy only when its count does not fit in 32 bits (Rakudo's OneValueTimes: isbig_I),
+# for the value and the thunk forms, however the count is spelled; one built on demand still sinks cheaply.
+=== value-above-cap
+say (42 xx 10_000_001).is-lazy;
+=== value-below-cap
+say (42 xx 10).is-lazy;
+=== count-in-variable
+my $n = 10_000_001; say (42 xx $n).is-lazy;
+=== sub-form
+say infix:<xx>(42, 10_000_001).is-lazy;
+=== thunk-above-cap
+my $x = 1; say ($x + 1 xx 10_000_001).is-lazy;
+=== block-above-cap
+say ({ 42 } xx 10_000_001).is-lazy;
+=== int32-max
+say (42 xx 2**31 - 1).is-lazy;
+=== int32-past
+say (42 xx 2**31).is-lazy;
+=== big-count
+say (42 xx 2**62).is-lazy; say (42 xx 2**99).is-lazy;
+=== inf-count
+say (42 xx Inf).is-lazy; say (42 xx *).is-lazy;
+=== elems-above-cap
+say (42 xx 10_000_001).elems;
+=== assign-above-cap
+my @a = 42 xx 10_000_001; say @a.is-lazy; say @a.elems; say @a[*-1];
+=== assign-thunk-above-cap
+my $x = 'a'; my @a = $x xx 10_000_001; say @a.is-lazy; say @a.elems;
+=== unique-after-assign
+my @a = 'a' xx 10_000_001; @a = @a.unique; say @a.elems;
+=== unique-direct
+say ('a' xx 10_000_001).unique.elems;
+=== head-tail
+my \s = 42 xx 10_000_001; say s.head(2); say (42 xx 10_000_001).tail;
+=== for-last
+my $c = 0; for 42 xx 10_000_001 { last if ++$c == 3 }; say $c;
+=== sink-cheap-finite
+42 xx 2_000_000_000; say "sunk";
+=== sink-cheap-big
+42 xx 2**62; say "sunk";
+=== seq-name
+say (42 xx 10_000_001).^name;

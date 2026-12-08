@@ -2113,6 +2113,8 @@ struct LazySeqState {
     // `.lines`. A `for` still walks it live (so `last` leaves the rest on the
     // handle), but an eager context — list assignment, sinking — reads it all.
     bool finiteSource = false;
+    // a `xx` repeat generated on demand: sinking it reads nothing, finite or not
+    bool xxRepeat = false;
     // A `gather` block, which is not run until something pulls from it. Its
     // finiteness is therefore UNKNOWN until then, and `.is-lazy` — the one
     // question that inspects a sequence without consuming it — forces that
@@ -6654,6 +6656,8 @@ Value  rtSlipShallow(const Value& v); // |x in value position (one-level splice 
 void   rtXxAppend(ValueList& out, Value one); // one `xx` replication: a Slip contributes its elements
 void   rtXxCountCheck(const Value& count);   // `xx NaN` / `xx -Inf` name no count: X::Numeric::CannotConvert
 long long rtXxCount(const Value& count);     // …and as xxRepeat reads it: `xx "b"` is X::Str::Numeric
+bool   rtXxBuildsOnDemand(const Value& count, long long n); // past the build cap, or a big Int: generated as read
+Value  rtXxOnDemand(const Value& src, const Value& count, bool callable); // …and so built
 Value  rtHashLit(const ValueList& items); // { k => v, … } hash constructor
 Value  rtNamedPair(const std::string& k, Value v); // k => v as a NAMED call argument
 size_t rtPosCount(const ValueList& a, size_t from = 0); // positional-arg count (named pairs excluded)

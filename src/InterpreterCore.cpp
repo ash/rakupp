@@ -19591,27 +19591,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
             return a;
         }
         long long n = strictInt(r);
-        if (r.big() || n > kXxEagerMax) {   // too large to build — generate on demand
-            Value a = Value::seq();
-            auto st = std::make_shared<LazySeqState>();
-            st->infinite = st->dropsRead = true;
-            st->hasCount = true; st->countVal = r.big() ? r : Value::integer(n);
-            Value src = l;
-            auto left = std::make_shared<long long>(r.big() ? -1 : n);
-            st->appendNext = [src, callable, left](ValueList& cache) -> bool {
-                if (*left == 0) return false;
-                if (*left > 0) --*left;
-                size_t before = cache.size();
-                rtXxAppend(cache, callable && g_cbInterp
-                                  ? g_cbInterp->callCallable(src, ValueList{}) : src);
-                if (cache.size() == before) cache.push_back(Value::nil());
-                return true;
-            };
-            if (n != 0) { --*left; rtXxAppend(*a.arr(), one(l));
-                          if (a.arr()->empty()) a.arr()->push_back(Value::nil()); }
-            a.extM() = st;
-            return a;
-        }
+        if (rtXxBuildsOnDemand(r, n)) return rtXxOnDemand(l, r, callable);   // too large to build
         Value a = Value::array();
         for (long long k = 0; k < n; k++) rtXxAppend(*a.arr(), one(l));
         a.isList = true; // `1 xx 5` is a flattening list, so `[1 xx 5]` spreads to 5 elems
