@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4, cf86aa05, f488639c, 3a20d6e1, 4298156d, 9961a34b, b039e069, e371047f, 93c8d519, 9229ccc1, a4621aa2, 5b8209d6, ff444ed7, 948e2c6d, 32aa2f05, 474210ea, 9d534e94, 2194387e, 23739c51, cf7a670e, ad7535c8, 845da0b3, 301808cd, 96b4f490, be660581, 11337794, b267ac7b, b438e4c6, 0a3b8612, 761937f1, 1eedf350, d2dc1371, bab862aa, 26f60b8f, 472dd991, 475b7c5c, 8c700c7a, 3bbe8e3c, 7c87b432, 9bc3c9c0, 0f01a60a, 37bc10fd, 3428f0ef, 802c7ac8.*
+*Covered so far: 5aa572bf, 6d2ee659, 606e98fe, e3b16b7e, 79314f20, 43558c4f, 82f6aba0, b084275a, a10df015, e46aa838, f54b0673, 23366987, 78bb0a72, fe5df52a, c78578b9, 72e3db13, cd3c0205, c0876601, 8e5485ec, 6ce6ba24, fdf40adb, 43afaabe, 10fdfef3, 28fc129a, 04a1722e, 92c4004b, d435fc87, 591c50cd, d1ea5d8f, 32fcd90a, a6124a27, e2a4dd59, 2db47ea5, 2889ad4a, 10a7dd49, 7249d816, 632d445c, f9f31192, 38c09ed9, 89ae59a3, 2b37fac0, fb6cb38c, 4bbe5af5, ada0ee08, 74a142c7, 38f99ac6, bdb5c4e7, 2453b71c, 3ccd1bca, 1f5dc0d6, 0991a484, 9feca80d, 76cb5dc6, 48056b36, ed429f27, 662b1d56, 74a32ef2, e0e27a4a, e7244865, b2736add, 729dac45, 473c4cd2, c58391ff, 69d0eaa7, d4302f30, ed6f0987, a1439e11, c82fe1b4, cf86aa05, f488639c, 3a20d6e1, 4298156d, 9961a34b, b039e069, e371047f, 93c8d519, 9229ccc1, a4621aa2, 5b8209d6, ff444ed7, 948e2c6d, 32aa2f05, 474210ea, 9d534e94, 2194387e, 23739c51, cf7a670e, ad7535c8, 845da0b3, 301808cd, 96b4f490, be660581, 11337794, b267ac7b, b438e4c6, 0a3b8612, 761937f1, 1eedf350, d2dc1371, bab862aa, 26f60b8f, 472dd991, 475b7c5c, 8c700c7a, 3bbe8e3c, 7c87b432, 9bc3c9c0, 0f01a60a, 37bc10fd, 3428f0ef, 802c7ac8, 9f19a888.*
 
 ---
 
@@ -352,6 +352,14 @@ here.*
   t/regression/bool-of-type-object-inside-role-method.raku.
 
 ### Behaves like Rakudo
+
+- **A statement prefix glued to a paren is a call** (9f19a888, #304):
+  `eager(1..3)` calls a routine named `eager`; only `eager (1..3)` is the
+  prefix. rakupp ran both as the prefix, so an undeclared `eager(...)`
+  worked; it is now X::Undeclared::Symbols, and a routine of that name,
+  even declared below, is called. The same for lazy, hyper, race, sink,
+  quietly, once, do, try, gather, start, react and supply. `eager 5` is a
+  one-element List.
 
 - **Under `-Ilib` every file in resources/ is a resource** (802c7ac8, #299):
   when the -I prefix holds no META6.json, Rakudo lists a dist from the
