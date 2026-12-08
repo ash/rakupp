@@ -235,6 +235,45 @@ function splitArgs(args) {
     return [args, EMPTY_MAP];
 }
 const EMPTY_MAP = new Map();
+// A Junction argument autothreads the call, as the interpreter's callCallable
+// does: `fn` runs once per eigenstate and the answers make a junction of the
+// same kind. `mask` has a '1' for each positional parameter that does not take
+// a junction whole (null: every one, for a multi's dispatcher once no
+// candidate took the junction), `keys` the named parameters that thread. An
+// all/none threads before an any/one, wherever it stands (Rakudo's rule), and
+// each call threads again, so further and nested junctions reach their
+// leaves. Answers undefined when no argument needs it.
+function autothread(fn, args, off, mask, keys) {
+    let n = args.length, nm = null;
+    if (n > off && args[n - 1] instanceof RNamed) { nm = args[n - 1].m; n--; }
+    for (let pass = 0; pass < 2; pass++)
+        for (let i = off; i < n; i++) {
+            const j = args[i];
+            if (!(j instanceof RJunction) || (mask !== null && mask[i - off] !== '1')) continue;
+            if ((pass === 0) !== (j.kind === 'all' || j.kind === 'none')) continue;
+            return threadOver(j, x => { const a = args.slice(); a[i] = x; return fn(...a); });
+        }
+    if (nm && keys) for (const k of keys) {
+        const j = nm.get(k);
+        if (j instanceof RJunction) return threadOver(j, x => { const a = args.slice(); a[n] = new RNamed(new Map(nm).set(k, x)); return fn(...a); });
+    }
+    return undefined;
+}
+function anyJunction(args) {
+    for (const a of args) if (a instanceof RJunction || (a instanceof RNamed && [...a.m.values()].some(v => v instanceof RJunction))) return true;
+    return false;
+}
+function threadOver(j, call) {
+    const rs = j.items.map(call);
+    return rs.some(r => r instanceof Promise) ? Promise.all(rs).then(v => new RJunction(j.kind, v)) : new RJunction(j.kind, rs);
+}
+// a code value (anonymous sub, typed pointy block) that autothreads: the
+// wrapper is what callers see, so it keeps the closure's arity
+function atWrap(f, mask, keys) {
+    const w = function (...a) { const r = anyJunction(a) ? autothread(w, a, 0, mask, keys) : undefined; return r !== undefined ? r : f(...a); };
+    Object.defineProperty(w, 'length', { value: f.length });
+    return w;
+}
 function namedArg(m, keys, dflt) {
     for (const k of keys) if (m.has(k)) return m.get(k);
     return dflt;
@@ -429,7 +468,7 @@ class RIOHandle { constructor(kind, path) { this.kind = kind; this.path = path; 
 
 Object.assign(R, {
     RScalar, die, failure, fail, sink, exc, isControl, excMessage, excType, excPayload, mkExType, rethrow, warn, TakeCtl, take, gather, gatherEager,
-    defClass, construct, buildObj, cloneObj, enumType, enumFromKeys, enumFromValue, attrGet, attrSet, named, splitArgs, namedArg, namedHash, checkNamed,
+    defClass, construct, buildObj, cloneObj, enumType, enumFromKeys, enumFromValue, attrGet, attrSet, named, splitArgs, autothread, anyJunction, atWrap, namedArg, namedHash, checkNamed,
     tooMany, tooFew, arityError, notAny, typeCheck, typeMatches, noMatch, RCapture, capture, RSetty, mkSetty, toSetty, setOp, setRel, elem,
     RVersion, RDate, dateNew, RIOPath, RIOHandle, EMPTY_MAP,
 });

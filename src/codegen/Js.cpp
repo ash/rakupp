@@ -27,6 +27,7 @@
 
 namespace rakupp {
 std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); // InterpreterCore.cpp
+bool takesJunctionWhole(const Param& p, bool block);                                // codegen/Autothread.cpp
 
 namespace {
 using std::string;
@@ -1905,6 +1906,8 @@ struct JsGen {
         genFnDepth = savedGen;
         bool isAsync = stmtsAwait(be->body);
         string f = string(isAsync ? "async " : "") + (isRoutine ? "function (" : "(") + paramList + (isRoutine ? ") {\n" : ") => {\n") + body + "    }";
+        // an anonymous sub or a typed pointy block autothreads a Junction argument
+        if (string spec = autothreadSpec(params, !isRoutine, isRoutine ? placeholders.size() : 0); !spec.empty()) f = "R.atWrap(" + f + ", " + spec + ")";
         int arity = implicitTopic ? 1 : (int)(placeholders.size() ? placeholders.size() : params.size());
         if (implicitTopic || (!params.empty() && !simpleSig(params))) {
             int count = 0; for (auto& p : params) if (!p.named && !p.slurpy) count++;
@@ -2615,6 +2618,33 @@ struct JsGen {
     std::vector<MainCand> mainCands;
     std::set<string> emittedMulti;
 
+    // What R.autothread needs to know of a signature: a '1' for each positional
+    // that does not take a Junction whole, then the named keys that do not.
+    // "" when every parameter takes one whole: such a routine has no prologue.
+    // A routine's placeholders are untyped (Any) positionals; a block's are Mu.
+    string autothreadSpec(const std::vector<Param>& ps, bool block, size_t placeholders = 0) {
+        string mask = block ? "" : string(placeholders, '1'), keys;
+        bool posDone = false;
+        for (auto& p : ps) {
+            if (p.invocant) continue;
+            const bool thr = !takesJunctionWhole(p, block);
+            if (p.named) {
+                if (!thr) continue;
+                std::vector<string> ks;
+                if (!p.namedKey.empty()) ks.push_back(p.namedKey); else if (p.name.size() > 1) ks.push_back(p.name.substr(1));
+                if (p.aliasBoth && p.name.size() > 1) ks.push_back(p.name.substr(1));
+                for (auto& k : p.aliasKeys) ks.push_back(k);
+                for (auto& k : ks) keys += (keys.empty() ? "" : ", ") + jsStr(k);
+                continue;
+            }
+            if (p.slurpy || p.sigil == '|') posDone = true;   // the rest, a capture: taken whole
+            if (!posDone) mask += thr ? '1' : '0';
+        }
+        if (mask.find('1') == string::npos && keys.empty()) return "";
+        return jsStr(mask) + ", " + (keys.empty() ? "null" : "[" + keys + "]");
+    }
+    bool atCandidate = false;   // emitting a multi's candidate: its dispatcher autothreads
+
     // Bind a general signature from `_args` (positionals + a trailing R.named).
     void bindParams(const std::vector<Param>& ps, int ind, const string& who, bool isMethod) {
         declareSigillessParams(ps);
@@ -2768,6 +2798,16 @@ struct JsGen {
             for (auto& p : d->params) fn().params.insert(p.name);
             for (auto& p : d->params) if (p.name == "$/") fn().slashParam = true;
             struct ScopePop { std::vector<Scope>& v; ~ScopePop() { v.pop_back(); } } scopePop{ scopes };
+            // A Junction argument autothreads the routine before anything binds
+            // (a multi's candidates are reached through its dispatcher, which does)
+            if (string spec = atCandidate ? "" : autothreadSpec(d->params, false, placeholders.size()); !spec.empty()) {
+                // guarded by a test that allocates nothing, so a call with no junction pays two compares
+                string all = simple ? (isMethod ? "self" : "") : (isMethod ? "self, ..._args" : "..._args"), guard;
+                if (simple) for (auto& n : pnames) all += (all.empty() ? "" : ", ") + n;
+                if (simple) { for (auto& n : pnames) guard += (guard.empty() ? "" : " || ") + n + " instanceof R.RJunction"; }
+                else guard = "R.anyJunction(_args)";
+                line(2, "if (" + guard + ") { const _at = R.autothread(" + jsName + ", [" + all + "], " + (isMethod ? "1" : "0") + ", " + spec + "); if (_at !== undefined) return _at; }");
+            }
             if (usesArgs) line(2, "let " + mangleVar("@_") + " = R.mkArray(R.atUnderArgs(R.splitArgs(_args)[0]));");
             else if (!placeholders.empty()) {
                 line(2, "const [_pos, _named] = R.splitArgs(_args);");
@@ -2851,7 +2891,10 @@ struct JsGen {
             SubDecl* d = info.cands[k];
             if (d->isProto) continue;
             string jsName = base + "__" + std::to_string(k);
-            emitFnText(routineFn(jsName, d, isMethod, name), ind);
+            atCandidate = true;
+            string text = routineFn(jsName, d, isMethod, name);
+            atCandidate = false;
+            emitFnText(text, ind);
             if (name == "MAIN" && !isMethod) { hasMain = true; mainCands.push_back({ jsName, &d->params, d->pod }); }
         }
         bool anyAsync = false; for (auto* d : info.cands) if (stmtsAwait(d->body)) anyAsync = true;
@@ -2911,6 +2954,8 @@ struct JsGen {
             disp += "        if (R.OPS[" + op + "] && _pos.length === 2) return R.OPS[" + op + "](_pos[0], _pos[1]);\n";
             disp += "        if (R.OPS[" + op + "] && _pos.length === 1) return R.infixOneArg(" + op + ", _pos[0]);\n";
         }
+        // no candidate takes a Junction argument itself: autothread over it
+        disp += "        if (R.anyJunction(_args)) { const _at = R.autothread(" + base + ", [" + (isMethod ? "self, " : "") + "..._args], " + (isMethod ? "1" : "0") + ", null, null); if (_at !== undefined) return _at; }\n";
         disp += "        R.noMatch(" + jsStr(name) + ", _args);\n    }";
         emitFnText(disp, ind);
     }

@@ -703,6 +703,32 @@ section('--target=js (JavaScript backend)');
             ok($p.exitcode == 0, "--target=js --verify: $k agrees with the interpreter");
             diag($p.err.slurp(:close)) if $p.exitcode != 0;
         }
+        # a Junction argument autothreads every routine a call reaches, as in the
+        # interpreter; a Mu parameter takes it whole (JS printed "all(Past, …)")
+        my $jsrc = $*TMPDIR.add("rakupp-suite-js-junction-$*PID.raku");
+        $jsrc.spurt(q:to/END/);
+            sub live(Str $time) { say "I will live in the $time." }
+            live 'Past' & 'Present' & 'Future';
+            sub f(Int $x) { say $x * 2 }
+            f 1 | 2;
+            sub tp($a, $b) { "$a$b" }
+            say tp('a' | 'b', 'x' & 'y'), ' ', so tp('a' | 'b', 'x') eq 'bx';
+            sub whole(Mu $x) { $x.^name }
+            say whole(1 | 2);
+            class C { method m(Int $x) { $x + 1 } }
+            say C.new.m(5 | 6);
+            multi g(Int $x) { "int $x" }
+            multi g(Str $x) { "str $x" }
+            say g(1 | 'a');
+            sub n(:$n) { $n * 10 }
+            say n(n => 1 | 2);
+            my &anon = sub (Int $x) { $x + 100 };
+            say anon(1 ^ 2);
+            END
+        my $jp = run($*EXECUTABLE, '--target=js', '--standalone', '--verify', '-q', $jsrc.Str, '-o', $js.Str, :out, :err);
+        ok($jp.exitcode == 0, '--target=js --verify: a junction argument autothreads subs, methods and multis');
+        diag($jp.err.slurp(:close)) if $jp.exitcode != 0;
+        $jsrc.unlink;
         my $r = run($*EXECUTABLE, '--target=js', '-e', 'say EVAL "1 + 1"', :out, :err);
         my $err = $r.err.slurp(:close);
         ok($r.exitcode == 5 && $err.starts-with('note: EVAL'), 'a program outside the JS core is refused with exit 5');

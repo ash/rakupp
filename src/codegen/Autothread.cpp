@@ -19,6 +19,14 @@ namespace rakupp {
 
 bool isNativeTypeName(const std::string& n);
 
+// Does this parameter take a Junction argument whole (no autothreading)?
+// The --target=js backend asks the same question of every parameter, named
+// ones included (Js.cpp, its autothread prologue).
+bool takesJunctionWhole(const Param& p, bool block) {
+    return p.slurpy || p.type == "Mu" || p.type == "Junction" || isNativeTypeName(p.type) ||
+           (p.type.empty() && block);
+}
+
 // "" when no parameter autothreads, else the bit mask of the positional
 // parameters that do, as a C++ literal
 std::string autothreadMask(const std::vector<Param>& ps, bool block) {
@@ -27,9 +35,7 @@ std::string autothreadMask(const std::vector<Param>& ps, bool block) {
     for (const Param& p : ps) {
         if (p.named || p.invocant) continue;
         if (p.slurpy || pos >= 64) break;
-        const bool whole = p.type == "Mu" || p.type == "Junction" || isNativeTypeName(p.type) ||
-                           (p.type.empty() && block);
-        if (!whole) mask |= uint64_t(1) << pos;
+        if (!takesJunctionWhole(p, block)) mask |= uint64_t(1) << pos;
         pos++;
     }
     return mask ? std::to_string(mask) + "ULL" : std::string();

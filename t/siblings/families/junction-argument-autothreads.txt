@@ -1,0 +1,100 @@
+# A Junction handed to a routine's parameter that does not take it whole
+# runs the routine once per eigenstate and answers a junction of the results.
+# The --target=js backend passed the junction itself to every sub, method and
+# multi (`sub live(Str $t)` printed "all(Past, Present, Future)"). Class: a
+# junction argument autothreads whatever routine the call reaches, unless the
+# parameter is Mu, Junction, a slurpy, or a block's untyped one. The probes run
+# through the interpreter here; the JS answers are checked beside them by hand
+# (see the commit) and in t/run.raku's --target=js section.
+=== typed-str
+sub live(Str $time) { say "I will live in the $time." }
+live 'Past' & 'Present' & 'Future';
+=== typed-int-any
+sub f(Int $x) { say $x * 2 }
+f 1 | 2;
+=== untyped
+sub f($x) { say "got $x" }
+f 1 ^ 2;
+=== none-junction
+sub f($x) { say "n $x" }
+f none(3, 4);
+=== result-is-a-junction
+sub dbl($x) { $x * 2 }
+say dbl(1 | 2);
+say dbl(1 & 2 & 3);
+say so dbl(1 | 2) == 4;
+say so dbl(1 & 2) == 4;
+=== two-junction-arguments
+sub tp($a, $b) { "$a$b" }
+say tp('a' | 'b', 'x' & 'y');
+=== junction-and-plain
+sub add(Int $a, Int $b) { $a + $b }
+say add(10, 1 | 2);
+=== mu-takes-it-whole
+sub f(Mu $x) { say $x.^name }
+f 1 | 2;
+=== junction-type-takes-it-whole
+sub f(Junction $x) { say $x }
+f 1 & 2;
+=== slurpy-takes-it-whole
+sub f(*@a) { say @a.elems }
+f 1 | 2, 3;
+=== method-parameter
+class C { method m(Int $x) { say "m $x"; $x + 1 } }
+say C.new.m(5 | 6);
+=== multi-sub
+multi g(Int $x) { "int $x" }
+multi g(Str $x) { "str $x" }
+say g(1 | 'a');
+=== multi-sub-mu-candidate
+multi h(Mu $x) { "whole" }
+multi h(Int $x) { "int" }
+say h(1 | 2);
+=== named-argument
+sub f(:$n) { $n * 10 }
+say f(n => 1 | 2);
+=== anonymous-sub
+my &f = sub (Int $x) { $x + 100 };
+say f(1 | 2);
+=== typed-pointy-block
+my &f = -> Int $x { $x * 3 };
+say f(1 | 2);
+=== untyped-block-takes-it-whole
+my &f = -> $x { $x.^name };
+say f(1 | 2);
+=== where-sees-each
+sub f($x where * > 1) { "ok $x" }
+say f(2 | 3);
+=== default-value
+sub f($x, $y = 5) { $x + $y }
+say f(1 | 2);
+=== recursive
+sub fact(Int $n) { $n <= 1 ?? 1 !! $n * fact($n - 1) }
+say fact(3 | 4);
+=== user-infix
+sub infix:<plus>(Int $a, Int $b) { $a + $b }
+say 1 plus (2 | 3);
+=== sigilless-parameter
+sub f(\x) { x + 1 }
+say f(1 | 2);
+=== lexical-sub
+{ my sub f(Int $x) { $x - 1 }; say f(5 & 6) }
+=== return-type
+sub f(Int $x --> Int) { $x * 10 }
+say f(1 | 2);
+=== nested-junction
+sub f(Int $x) { $x + 1 }
+say f(any(1, all(2, 3)));
+=== placeholder-sub
+sub f { $^a ~ '!' }
+say f('a' | 'b');
+=== private-method
+class C { method !p(Int $x) { $x * 2 }; method go($j) { self!p($j) } }
+say C.new.go(1 | 2);
+=== sub-in-a-variable
+sub f(Int $x) { $x + 1 }
+my &g = &f;
+say g(1 | 2);
+=== in-a-map
+sub f(Int $x) { $x + 1 }
+say (1, 2 | 3).map(&f);

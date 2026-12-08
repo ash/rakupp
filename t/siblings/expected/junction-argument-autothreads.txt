@@ -1,0 +1,97 @@
+=== typed-str
+| I will live in the Past.
+| I will live in the Present.
+| I will live in the Future.
+[exit 0]
+=== typed-int-any
+| 2
+| 4
+[exit 0]
+=== untyped
+| got 1
+| got 2
+[exit 0]
+=== none-junction
+| n 3
+| n 4
+[exit 0]
+=== result-is-a-junction
+| any(2, 4)
+| all(2, 4, 6)
+| True
+| False
+[exit 0]
+=== two-junction-arguments
+| all(any(ax, bx), any(ay, by))
+[exit 0]
+=== junction-and-plain
+| any(11, 12)
+[exit 0]
+=== mu-takes-it-whole
+| Junction
+[exit 0]
+=== junction-type-takes-it-whole
+| all(1, 2)
+[exit 0]
+=== slurpy-takes-it-whole
+| 2
+[exit 0]
+=== method-parameter
+| m 5
+| m 6
+| any(6, 7)
+[exit 0]
+=== multi-sub
+| any(int 1, str a)
+[exit 0]
+=== multi-sub-mu-candidate
+| whole
+[exit 0]
+=== named-argument
+| any(10, 20)
+[exit 0]
+=== anonymous-sub
+| any(101, 102)
+[exit 0]
+=== typed-pointy-block
+| any(3, 6)
+[exit 0]
+=== untyped-block-takes-it-whole
+| Junction
+[exit 0]
+=== where-sees-each
+| any(ok 2, ok 3)
+[exit 0]
+=== default-value
+| any(6, 7)
+[exit 0]
+=== recursive
+| any(6, 24)
+[exit 0]
+=== user-infix
+| any(3, 4)
+[exit 0]
+=== sigilless-parameter
+| any(2, 3)
+[exit 0]
+=== lexical-sub
+| all(4, 5)
+[exit 0]
+=== return-type
+| any(10, 20)
+[exit 0]
+=== nested-junction
+| any(2, all(3, 4))
+[exit 0]
+=== placeholder-sub
+| any(a!, b!)
+[exit 0]
+=== private-method
+| any(2, 4)
+[exit 0]
+=== sub-in-a-variable
+| any(2, 3)
+[exit 0]
+=== in-a-map
+| (2 any(3, 4))
+[exit 0]
