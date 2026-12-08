@@ -2855,6 +2855,7 @@ struct Codegen {
                 // which compiled code does not carry, and rtNameTerm would mint a
                 // type object named L — so the program is bundled instead
                 if (labelNames.count(n)) unsupported("the statement label '" + n + "' used as a term");
+                if (const char* why = builtinRefusal(n, false)) throw CodegenError{why, true};   // a bare `proceed`
                 // a core type name nothing can rebind: resolved once per site
                 if (stableNameTerm(n))
                     return "([&]() -> Value { static Value __v; static const bool __ok = RT.rtStableNameTerm(" +

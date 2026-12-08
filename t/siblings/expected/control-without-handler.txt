@@ -1,0 +1,143 @@
+=== start-next
+| Broken
+| X::ControlFlow
+| next without loop construct
+[exit 0]
+=== start-last
+| X::ControlFlow
+| last without loop construct
+[exit 0]
+=== start-redo
+| X::ControlFlow
+| redo without loop construct
+[exit 0]
+=== start-proceed
+| X::ControlFlow
+| proceed without when clause
+[exit 0]
+=== start-illegal
+| next
+| loop construct
+[exit 0]
+=== start-next-in-sub
+| Broken
+| next without loop construct
+[exit 0]
+=== start-next-in-loop
+| 8
+[exit 0]
+=== start-last-in-loop
+| 3
+[exit 0]
+=== start-in-loop
+| Broken
+| Broken
+| done
+[exit 0]
+=== promise-start
+| Broken
+| last without loop construct
+[exit 0]
+=== then-next
+| Broken
+| next without loop construct
+[exit 0]
+=== then-after-start
+| last without loop construct
+[exit 0]
+=== uncaught-await
+[exit 1 X::ControlFlow+{X::Await::Died}]
+=== catch-await
+| X::ControlFlow
+| last without loop construct
+[exit 0]
+=== race-map-next
+| (1 3 5)
+[exit 0]
+=== hyper-map-last
+| (0 1)
+[exit 0]
+=== proceed-try
+| X::ControlFlow
+| proceed without when clause
+[exit 0]
+=== proceed-try-statement
+| X::ControlFlow
+[exit 0]
+=== proceed-catch
+| caught X::ControlFlow
+| after
+[exit 0]
+=== proceed-catch-when
+| cf proceed
+[exit 0]
+=== proceed-in-sub
+| X::ControlFlow
+[exit 0]
+=== proceed-before-when
+| X::ControlFlow
+[exit 0]
+=== proceed-in-if-before-when
+| X::ControlFlow
+[exit 0]
+=== proceed-in-for
+| X::ControlFlow
+[exit 0]
+=== proceed-uncaught
+| a
+[exit 1 X::ControlFlow]
+=== proceed-in-when
+| a
+| b
+[exit 0]
+=== proceed-in-default
+| d
+| after
+[exit 0]
+=== proceed-to-default
+| int
+| default
+[exit 0]
+=== proceed-from-sub-in-when
+| after
+[exit 0]
+=== proceed-from-block-in-when
+| after
+[exit 0]
+=== proceed-in-for-when
+| one
+| rest 1
+| rest 2
+[exit 0]
+=== proceed-control
+| CX::Proceed
+| after
+[exit 0]
+=== proceed-in-catch-when
+| c
+| d
+| after
+[exit 0]
+=== proceed-start-in-when
+| proceed without when clause
+[exit 0]
+=== proceed-eval
+| X::ControlFlow
+[exit 0]
+=== proceed-message-uncaught
+[exit 1 X::ControlFlow]
+=== nested-await-next
+| X::ControlFlow+{X::Await::Died}
+[exit 0]
+=== nested-await-die
+| X::AdHoc+{X::Await::Died}
+| x
+[exit 0]
+=== await-twice
+| X::AdHoc+{X::Await::Died}
+| X::AdHoc+{X::Await::Died}
+[exit 0]
+=== nested-await-then
+| X::ControlFlow+{X::Await::Died}
+| last without loop construct
+[exit 0]

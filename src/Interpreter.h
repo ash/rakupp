@@ -1475,6 +1475,10 @@ struct LoopPoll {
     // up and down every iteration: as a separate non-constinit thread_local
     // each touch was a call to its TLS wrapper.
     int loopNest = 0;
+    // How many matched `when`/`default` bodies are running on this thread:
+    // `proceed` is theirs, and with none (and no CONTROL) it is the
+    // X::ControlFlow Rakudo throws where it runs, which a `try` catches
+    int whenNest = 0;
     // The body a loop is running, whose FIRST the loop drives itself, so its
     // execBlock must not run it again. Only THAT body: a block nested in it,
     // or one it calls, is not the loop's and keeps its own FIRST. Set and
@@ -4898,6 +4902,13 @@ public:
     // a PromiseState. awaitPromise blocks the caller until `ps` completes, dropping
     // the GIL so the worker can run. drainWorkers joins everything at program end.
     Value spawnPromise(Value code, Value threadVal = Value());
+    // In a catch (...): the `next`, `last`, `redo`, `proceed` or `succeed` that
+    // left a thread's code with nothing to handle it, as the X::ControlFlow
+    // Rakudo breaks the promise with (false: some other exception)
+    bool escapedControlFlow(Value& cause, std::string& msg);
+    // `proceed`: to the `when` it is in, or with none to take it, the
+    // X::ControlFlow Rakudo throws where it runs (InterpreterCore.cpp)
+    [[noreturn]] void throwProceed();
     // A promise's continuation: `code` runs as spawnPromise runs it, with no
     // Promise of its own, on an idle pooled worker if there is one (runPooled).
     void spawnContinuation(Value code);

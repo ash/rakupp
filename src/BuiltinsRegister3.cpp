@@ -1131,7 +1131,10 @@ void Interpreter::registerBuiltinsPart5() {
                         err.payload = own;
                     }
                     Value ex = I.exceptionFor(err);
-                    if (ex.t == VT::Object && ex.obj()) {
+                    // (once: an `await` of a promise broken by an inner `await`'s
+                    // error passes it on as it is, as Rakudo does)
+                    if (ex.t == VT::Object && ex.obj() &&
+                        !(ex.obj()->cls && ex.obj()->cls->doesRole("X::Await::Died"))) {
                         Value mixed = I.mixinValue(ex, Value::typeObj("X::Await::Died"), true);
                         if (mixed.t == VT::Object && mixed.obj()) {
                             if (awaitBt && !awaitBt->frames.empty()) {

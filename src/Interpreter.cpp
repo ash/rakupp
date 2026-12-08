@@ -7190,6 +7190,26 @@ static std::shared_ptr<Env> workerOwnScope(const std::shared_ptr<Env>& spawnScop
 // Spawn a real worker thread that runs `code` and keeps/breaks a Promise backed
 // by a PromiseState. The worker blocks on the GIL until the main thread yields
 // (inside awaitPromise) or the program drains, so nothing runs truly in parallel.
+// A thread's code starts with no loop and no `when` around it, so a control
+// word that leaves it had nothing to handle it: Rakudo breaks the promise with
+// X::ControlFlow ("next without loop construct"). It was broken with no cause,
+// and `$!` after the `await` was Any. (`succeed` arrives here only where no
+// block on the way took it as its value; see callFunction.)
+bool Interpreter::escapedControlFlow(Value& cause, std::string& msg) {
+    const char* word = nullptr;
+    const char* where = "loop construct";
+    try { throw; }
+    catch (const NextEx&) { word = "next"; }
+    catch (const LastEx&) { word = "last"; }
+    catch (const RedoEx&) { word = "redo"; }
+    catch (const ProceedEx&) { word = "proceed"; where = "when clause"; }
+    catch (const BreakGivenEx&) { word = "succeed"; where = "when clause"; }
+    catch (...) { return false; }
+    msg = std::string(word) + " without " + where;
+    cause = makeTypedEx("X::ControlFlow", {{"illegal", Value::str(word)}, {"enclosing", Value::str(where)}}, msg);
+    return true;
+}
+
 Value Interpreter::spawnPromise(Value code, Value threadVal) {
     engageGil();
     everSpawned_.store(true, std::memory_order_relaxed);
@@ -7245,7 +7265,7 @@ Value Interpreter::spawnPromise(Value code, Value threadVal) {
                 // thread's own stack says nothing about where this died
                 ps->causeBt = e.bt;
             }
-            catch (...) { broke = true; }
+            catch (...) { broke = true; self->escapedControlFlow(cause, ps->causeMsg); }
             std::vector<std::function<void()>> fire;
             bool bodyGone = false;
             {
@@ -7287,7 +7307,7 @@ Value Interpreter::spawnPromise(Value code, Value threadVal) {
             r = code.t == VT::Code ? self->callCallable(code, noargs) : code;
         }
         catch (const RakuError& e) { broke = true; cause = e.payload; ps->causeMsg = e.message; }
-        catch (...) { broke = true; }
+        catch (...) { broke = true; self->escapedControlFlow(cause, ps->causeMsg); }
         self->saveCtx(wctx);               // pull worker registers back out
         std::vector<std::function<void()>> fire;
         {

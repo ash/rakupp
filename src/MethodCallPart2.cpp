@@ -4348,7 +4348,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 Value res; bool broke = false; Value cause; std::string cmsg;
                 try { if (cb.t == VT::Code) { ValueList one{ parent }; res = self->callCallable(cb, one); } }
                 catch (const RakuError& e) { broke = true; cause = e.payload; cmsg = e.message; }
-                catch (...) { broke = true; }
+                catch (...) { broke = true; self->escapedControlFlow(cause, cmsg); }
                 std::vector<std::function<void()>> chain;
                 { std::lock_guard<std::mutex> lk(childPs->m);
                   if (broke) { childPs->broken = true; childPs->cause = cause; childPs->causeMsg = cmsg; }

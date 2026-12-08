@@ -1,0 +1,88 @@
+# A `next`, `last`, `redo`, `proceed` or `succeed` that leaves a thread's code
+# with nothing to handle it: Rakudo breaks the promise with X::ControlFlow
+# ("next without loop construct"); the promise was broken with no cause, so
+# `$!` after the `await` was Any. A `proceed` belongs to a matched `when` or
+# `default` running around it, however far down the calls, or to a CONTROL
+# block; with neither it is X::ControlFlow where it runs, which a `try` or a
+# CATCH catches, where it went to the top uncaught.
+# GENERALISE-PLAN phase 6, its second part (2026-12-08).
+=== start-next
+my $p = start { next; 5 }; try await $p; say $p.status; say $!.^name.subst(/'+{' .* $/, ''); say $!.message;
+=== start-last
+my $p = start { last }; try await $p; say $!.^name.subst(/'+{' .* $/, ''); say $!.message;
+=== start-redo
+my $p = start { redo }; try await $p; say $!.^name.subst(/'+{' .* $/, ''); say $!.message;
+=== start-proceed
+my $p = start { proceed }; try await $p; say $!.^name.subst(/'+{' .* $/, ''); say $!.message;
+=== start-illegal
+my $p = start { next }; try await $p; say $!.illegal; say $!.enclosing;
+=== start-next-in-sub
+sub f { next }; my $p = start { f(); 5 }; try await $p; say $p.status; say $!.message;
+=== start-next-in-loop
+say await start { my $s = 0; for 1..4 { next if $_ == 2; $s += $_ }; $s };
+=== start-last-in-loop
+say await start { my $s = 0; for 1..4 { last if $_ == 3; $s += $_ }; $s };
+=== start-in-loop
+for 1, 2 { my $p = start { next }; try await $p; say $p.status }; say "done";
+=== promise-start
+my $p = Promise.start({ last }); try await $p; say $p.status; say $!.message;
+=== then-next
+my $p = Promise.kept(1).then({ next }); try await $p; say $p.status; say $!.message;
+=== then-after-start
+my $p = start { 1 }; my $q = $p.then({ last }); try await $q; say $!.message;
+=== uncaught-await
+my $p = start { next }; await $p; say "no";
+=== catch-await
+await start { last }; CATCH { default { say .^name.subst(/'+{' .* $/, ''); say .message } }
+=== race-map-next
+say (^6).race(:batch(1)).map({ next if $_ %% 2; $_ }).sort;
+=== hyper-map-last
+say (^4).hyper.map({ last if $_ == 2; $_ }).sort;
+=== proceed-try
+try { proceed }; say $!.^name; say $!.message;
+=== proceed-try-statement
+try proceed; say $!.^name;
+=== proceed-catch
+{ proceed; CATCH { default { say "caught ", .^name } } }; say "after";
+=== proceed-catch-when
+{ proceed; CATCH { when X::ControlFlow { say "cf ", .illegal } } };
+=== proceed-in-sub
+sub f { proceed }; try f(); say $!.^name;
+=== proceed-before-when
+try { given 1 { proceed; when 1 { say "w" } } }; say $!.^name;
+=== proceed-in-if-before-when
+try { given 1 { if True { proceed }; when 1 { say "w" } } }; say $!.^name;
+=== proceed-in-for
+try { for 1 { proceed } }; say $!.^name;
+=== proceed-uncaught
+say "a"; proceed; say "b";
+=== proceed-in-when
+given 1 { when 1 { say "a"; proceed }; when 1 { say "b" } };
+=== proceed-in-default
+given 1 { default { say "d"; proceed } }; say "after";
+=== proceed-to-default
+given 1 { when Int { say "int"; proceed }; default { say "default" } };
+=== proceed-from-sub-in-when
+sub f { proceed }; given 1 { when 1 { f(); say "no" }; say "after" };
+=== proceed-from-block-in-when
+given 1 { when 1 { { proceed }; say "no" }; say "after" };
+=== proceed-in-for-when
+for 1, 2 { when 1 { say "one"; proceed }; say "rest ", $_ };
+=== proceed-control
+{ proceed; CONTROL { default { say .^name } } }; say "after";
+=== proceed-in-catch-when
+{ die "x"; CATCH { when X::AdHoc { say "c"; proceed }; default { say "d" } } }; say "after";
+=== proceed-start-in-when
+given 1 { when 1 { my $p = start { proceed }; try await $p; say $!.message } };
+=== proceed-eval
+try EVAL 'proceed'; say $!.^name;
+=== proceed-message-uncaught
+proceed;
+=== nested-await-next
+await start { await start { next } }; CATCH { default { say .^name } }
+=== nested-await-die
+await start { await start { die "x" } }; CATCH { default { say .^name; say .message } }
+=== await-twice
+my $p = start { die "y" }; for 1, 2 { try await $p; say $!.^name }
+=== nested-await-then
+my $p = start { await Promise.kept(1).then({ last }) }; try await $p; say $!.^name; say $!.message;

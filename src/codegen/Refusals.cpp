@@ -28,6 +28,10 @@ const char* builtinRefusal(const std::string& name, bool inTopic) {
     // a `react` records the frames it stands in, for the X::React::Died of an
     // error that leaves it: the routine around it has to have one
     if (name == "react") return "react";
+    // `proceed` goes back to the matched `when` around it, which the
+    // interpreter counts and native code's `when` neither counts nor takes it
+    // back from: it was "proceed without when clause" there, at the top
+    if (name == "proceed") return "proceed";
     // an EVAL'd string sees the interpreter's lexicals: its `$_` was the
     // mainline's, not the routine's own native one
     if ((name == "EVAL" || name == "EVALFILE") && inTopic) return "an EVAL in a routine";

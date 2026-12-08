@@ -1547,6 +1547,16 @@ static const Expr* forBodyTailVar(const Block* body) {
     return e;
 }
 
+// `proceed` belongs to the matched `when` or `default` running around it,
+// however far down the calls; a CONTROL block takes it too (CX::Proceed). With
+// neither on this thread it is the X::ControlFlow Rakudo throws where it runs,
+// so a `try` or a CATCH sees it, where it went to the top uncaught.
+void Interpreter::throwProceed() {
+    if (t_hot.poll.whenNest || !tctx().controlHandlers.empty()) throw ProceedEx{};
+    throwTypedV("X::ControlFlow", {{"illegal", Value::str("proceed")}, {"enclosing", Value::str("when clause")}},
+                "proceed without when clause");
+}
+
 // (`scope` by reference: every caller holds the frame in a local it does not
 // reassign during the call, and the copy execBlock takes is the one it needs —
 // by value it was two refcount writes more per iteration)
@@ -2449,7 +2459,10 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             if (match) {
                 auto scope = makeSlabShared<Env>(); scope->parent = tctx().cur;
                 Value bv;
-                try { bv = execBlock(w->body.get(), scope); }
+                try {
+                    struct WhenNest { WhenNest() { t_hot.poll.whenNest++; } ~WhenNest() { t_hot.poll.whenNest--; } } wn;
+                    bv = execBlock(w->body.get(), scope);
+                }
                 catch (ProceedEx&) { return Value::any(); } // `proceed`: try the next when
                 // Same callable frame as the consuming given/loop body → set the
                 // cooperative flag instead of throwing (the throw walks macOS
@@ -29714,7 +29727,7 @@ struct RatLitParts {
                 if (opEq(n, "last")) throw LastEx{};
                 throw RedoEx{};
             }
-            if (opEq(n, "proceed")) throw ProceedEx{};   // leave when, keep matching
+            if (opEq(n, "proceed")) throwProceed();   // leave when, keep matching
             if (opEq(n, "succeed")) { // exit the enclosing given
                 if (tctx().frameTop == tctx().curGivenFrame) {
                     tctx().givenCtl = 1; tctx().givenV = Value::any(); return Value::any(); // cooperative

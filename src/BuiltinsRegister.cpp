@@ -2442,7 +2442,7 @@ void Interpreter::registerBuiltinsPart2() {
         Value v = a.empty() ? Value::any() : (a.size() == 1 ? a[0] : Value::array(a));
         throw BreakGivenEx{v, !a.empty()};
     };
-    B["proceed"] = [](Interpreter&, ValueList&) -> Value { throw ProceedEx{}; };
+    B["proceed"] = [](Interpreter& I, ValueList&) -> Value { I.throwProceed(); };
     // `sub dir(Cool $path = '.', Mu :$test)` — the path is the first POSITIONAL
     // and defaults to `.`. Issue #62: this took a[0] blindly, so a named-only
     // call `dir(test => /csv$/)` stringified the Pair, opendir failed on

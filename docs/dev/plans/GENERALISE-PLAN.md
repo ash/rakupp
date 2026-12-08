@@ -33,7 +33,8 @@ with their shortcuts asking what the interpreter asks. Phase 5 is done
 (2026-12-05): no probe differs under any tier (1,957 run compiled, 4,720
 under `--jit` and `--cnp`), and every tier's known list is empty. Phase 6,
 the backlog, is under way: a `return` outside every routine is an error a
-`try` catches (2026-12-05). One decision is open, and one was taken as recommended without
+`try` catches (2026-12-05), and a control word that leaves a thread's code,
+or a `proceed` with no `when`, is X::ControlFlow (2026-12-08). One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
 **The number a stranger can re-measure:**
@@ -2740,6 +2741,58 @@ Rakudo turns into X::ControlFlow at the thread; four are the same in the
 mainline or a sub, which needs to know whether any loop is running; seven
 are Rakudo's own answers to leave listed (`map`, `grep`, a hyper and a
 race over a `return`, a reduction, an attribute default, a lazy list).
+
+### Phase 6, control flow with nothing to handle it — built 2026-12-08
+
+The second part takes the class behind most of what the first left in
+`start-return`: a control word that finds no handler. In Rakudo that is
+X::ControlFlow ("next without loop construct"), thrown where it runs.
+
+- **Leaving a thread's code.** A `start` block, a `Promise.start` and a
+  `.then` block begin with no loop and no `when` around them, so a `next`,
+  `last`, `redo`, `proceed` or `succeed` that leaves one had nothing to
+  handle it. The promise was Broken with no cause: `try await start { next
+  }; say $!.^name` said Any. The three places a thread's code ends now ask
+  `escapedControlFlow`, which names the word and what should have enclosed
+  it, and the promise is broken with that X::ControlFlow.
+- **An `await` of an `await`.** `await start { await start { die "x" } }`
+  mixed X::Await::Died in a second time (`X::AdHoc+{X::Await::Died}+{X::Await::Died}`);
+  an error that does it already passes as it is.
+- **`proceed` with no `when`.** `proceed` belongs to the matched `when` or
+  `default` running around it, however far down the calls (`sub f {
+  proceed }` called in a `when` goes on to the next `when`), or to a CONTROL
+  block. There is one place a matched `when` runs its body, so a count of
+  them on the thread (`t_hot.poll.whenNest`) is complete: with none, and no
+  CONTROL block, `throwProceed` throws X::ControlFlow where `proceed` runs,
+  and `try { proceed }` catches it, where it went to the top. A binary's
+  `when` neither counts nor takes a `proceed` back, and a `proceed` in one
+  reached the top as an error: the emitter refuses `proceed`, and such a
+  routine or program is the interpreter's.
+
+A new family, `control-without-handler` (40 probes: each word leaving a
+`start`, a `Promise.start` and a `.then`, from a sub and from a loop inside
+them, a nested `await`, and `proceed` under `try`, CATCH, CONTROL, from a
+sub or block inside a `when`, in a `default`, a `for`, a CATCH's `when`):
+the parent build differs on 20, this one on none, interpreted, compiled
+and under `--jit` and `--cnp`. Six entries come off `known.txt` from
+`start-return`.
+
+Still differing, found here:
+
+- **`succeed` is any block's.** Rakudo's `succeed` (and a matched `when`)
+  is taken by the block that has the `when` among its statements; with
+  none running, it is X::ControlFlow. The interpreter lets a `given`, a
+  loop, a routine or any called block take it as its value: `{ succeed 5
+  }()` is 5, `given 1 { succeed 5 }` runs on, and `start { succeed 5 }` is
+  Kept, where Rakudo says "succeed without when clause". The same rule
+  the other way: `given 1 { if True { when 1 { say "a" } }; say "b" }`
+  never prints "b", since the `if` block does not take its own `when`'s
+  succeed. The next part.
+- **`next` or `last` with no loop running, on the main thread** (`try {
+  next }`, `sub f { next }; try f()`): it needs to know whether any loop
+  or `map` on the thread would take it, and the places that take one are
+  over a hundred, in the interpreter, the Supply code and compiled code.
+  `t_hot.poll.loopNest` counts only the interpreter's statement loops.
 
 ## What this plan does not do
 
