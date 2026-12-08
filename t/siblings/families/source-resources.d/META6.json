@@ -1,0 +1,2 @@
+{ "name": "SrcRes", "version": "0.0.1", "auth": "zef:test", "provides": { "SrcRes": "lib/SrcRes.rakumod" },
+  "resources": [ "*.txt", "listed.md", "libraries/foo" ] }

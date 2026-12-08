@@ -112,6 +112,29 @@ for $['-Ilib'], $['-Ilib/'], $[] -> @inc {
     run 'cp', '-R', $FIX.add('resdist').Str, $resdist.Str;
 }
 
+# Under `-Ilib` the prefix has no META6.json, so Rakudo lists the dist from the
+# files around it: a file under resources/ that META6 does not name is a resource
+# too, and the binary carries it. With the dist root as the prefix only the
+# listed ones are (issue #299: a META6 glob matched nothing, but -Ilib served the
+# files).
+$resdist.add('resources/extra.txt').spurt("unlisted-marker-okapi-7731\n");
+{
+    my $cl = run $EXE, '--exe', '-Ilib', $FIX.add('uses-resources.raku').Str, '-o', $tmp.add('rel-extra').Str,
+                 :cwd($resdist.Str), :out, :err;
+    $cl.out.slurp(:close);
+    my $lerr = $cl.err.slurp(:close);
+    check $lerr.contains('embedded 3 resource files') && $lerr.contains('extra.txt'),
+          'B3: -Ilib embeds every file under resources/, listed or not';
+    my $cr = run $EXE, '--exe', '-I', $resdist.Str, $FIX.add('uses-resources.raku').Str, '-o', $tmp.add('root-extra').Str,
+                 :out, :err;
+    $cr.out.slurp(:close);
+    my $rerr = $cr.err.slurp(:close);
+    check $rerr.contains('embedded 2 resource files') && !$rerr.contains('extra.txt'),
+          'B3: the dist root as the prefix embeds only what META6 lists';
+}
+run 'rm', '-rf', $resdist.Str;
+run 'cp', '-R', $FIX.add('resdist').Str, $resdist.Str;
+
 # …and the copy it carries is its OWN: editing the dist after the build must not
 # change what the binary says. This is what separates "embedded" from "happened
 # to still find it on disk", and it is the check that would have caught the bug.

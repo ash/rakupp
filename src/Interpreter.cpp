@@ -8544,58 +8544,13 @@ Value Interpreter::buildInstalledDistribution(const std::string& repo, const std
     return d;
 }
 
-Value Interpreter::buildSourceResourceMap(const std::string& distRoot) {
+static std::vector<std::pair<std::string, std::string>> sourceResourceEntries(const std::string& root, bool listAll);
+Value Interpreter::buildSourceResourceMap(const std::string& distRoot, bool listAll) {
     Value h = Value::makeHash(); h.hashKind = "";
-    std::ifstream meta(distRoot + "/META6.json");
-    if (!meta) return h;
-    std::ostringstream ss; ss << meta.rdbuf();
-    const std::string j = ss.str();
-    size_t rp = j.find("\"resources\"");
-    if (rp == std::string::npos) return h;
-    size_t lb = j.find('[', rp);
-    if (lb == std::string::npos) return h;
-    size_t rb = j.find(']', lb);
-    if (rb == std::string::npos) return h;
-    // each bare string between [ and ] is a resource name (the `{file,libname}`
-    // native-lib form isn't used by the dists we target, so a string scan suffices)
-    size_t p = lb + 1;
-    while (p < rb) {
-        size_t vs = j.find('"', p);
-        if (vs == std::string::npos || vs >= rb) break;
-        size_t vend = j.find('"', vs + 1);
-        if (vend == std::string::npos || vend > rb) break;
-        std::string nm = j.substr(vs + 1, vend - vs - 1);
-        // A `libraries/<name>` resource resolves to the PLATFORM library file
-        // (Rakudo: $*VM.platform-library-name) — the file on disk is
-        // resources/libraries/libsha1.dylib, never the literal "sha1"
-        // (Digest::SHA1::Native, issue #13). Probe the decorated candidates and
-        // take the first that exists; with nothing built yet, use the platform-
-        // canonical name so an error message names the file that SHOULD exist.
-        std::string rel = nm;
-        if (nm.rfind("libraries/", 0) == 0) {
-            std::string dir = "libraries/", base = nm.substr(10);
-            size_t sl = base.rfind('/');
-            if (sl != std::string::npos) { dir += base.substr(0, sl + 1); base = base.substr(sl + 1); }
-            std::vector<std::string> cands;
-#if defined(_WIN32)
-            cands = {base + ".dll", "lib" + base + ".dll"};
-#elif defined(__APPLE__)
-            cands = {"lib" + base + ".dylib", "lib" + base + ".so"};
-#else
-            cands = {"lib" + base + ".so", "lib" + base + ".dylib"};
-#endif
-            cands.push_back(base); // a literal file, if the dist ships one
-            rel.clear();
-            for (auto& cnd : cands) {
-                std::ifstream f(distRoot + "/resources/" + dir + cnd);
-                if (f) { rel = dir + cnd; break; }
-            }
-            if (rel.empty()) rel = dir + cands[0];
-        }
+    for (auto& [key, rel] : sourceResourceEntries(distRoot, listAll)) {
         Value path = Value::str(distRoot + "/resources/" + rel);
         path.hashKind = "IO"; // IO::Path — supports .IO/.slurp/.Str/.e
-        (*h.hash())[nm] = path;
-        p = vend + 1;
+        (*h.hash())[key] = path;
     }
     return h;
 }
@@ -9677,6 +9632,52 @@ static std::string libraryResourceRel(const std::string& key, const std::string&
     return dir + cands[0];
 }
 
+// A source checkout's resources, as (key, file under resources/) pairs — the
+// ONE list both %?RESOURCES and a --exe binary's embedded copy are built from.
+// The META6 `resources` array names them; with `listAll`, so does every file
+// under <root>/resources. That is Rakudo's FileSystem repository when the -I
+// prefix holds no META6.json (`-Ilib`): it lists the dist from the files
+// around it, so `resources/img/p.png` is a resource whatever the META says
+// (issue #299 — a glob there matched nothing, yet -Ilib found the files). A
+// `libraries/libfoo.dylib` file answers to `libraries/foo`, as Rakudo keys it.
+static std::string slurpFileBytes(const std::string& path, bool& ok);
+static std::vector<std::pair<std::string, std::string>> sourceResourceEntries(const std::string& root, bool listAll) {
+    std::vector<std::pair<std::string, std::string>> out;
+    std::set<std::string> keys;
+    bool ok = false;
+    const std::string j = slurpFileBytes(root + "/META6.json", ok);
+    size_t rp = ok ? j.find("\"resources\"") : std::string::npos;
+    size_t lb = rp == std::string::npos ? rp : j.find('[', rp);
+    size_t rb = lb == std::string::npos ? lb : j.find(']', lb);
+    // each bare string between [ and ] is a resource name (the `{file,libname}`
+    // native-lib form isn't used by the dists we target, so a string scan suffices)
+    for (size_t p = lb + 1; rb != std::string::npos && p < rb; ) {
+        size_t vs = j.find('"', p);
+        if (vs == std::string::npos || vs >= rb) break;
+        size_t ve = j.find('"', vs + 1);
+        if (ve == std::string::npos || ve > rb) break;
+        std::string key = j.substr(vs + 1, ve - vs - 1);
+        if (keys.insert(key).second) out.push_back({key, libraryResourceRel(key, root)});
+        p = ve + 1;
+    }
+    if (listAll) {
+        std::vector<std::string> files;
+        walkFiles(root + "/resources", "", files);
+        for (auto& f : files) {
+            std::string key = f;
+            if (f.rfind("libraries/", 0) == 0) {   // Rakudo: basename less `lib` and every extension
+                size_t sl = f.rfind('/');
+                std::string base = f.substr(sl + 1);
+                if (base.rfind("lib", 0) == 0) base = base.substr(3);
+                base = base.substr(0, base.find('.'));
+                key = f.substr(0, sl + 1) + base;
+            }
+            if (keys.insert(key).second) out.push_back({key, f});
+        }
+    }
+    return out;
+}
+
 static std::string slurpFileBytes(const std::string& path, bool& ok) {
     std::ifstream f(path, std::ios::binary);
     if (!f) { ok = false; return {}; }
@@ -9699,7 +9700,7 @@ static std::string slurpFileBytes(const std::string& path, bool& ok) {
 // modules has no META6, so there is nothing to carry and nothing is claimed.
 static bool embeddedDistContext(const std::string& modPath, const std::string& modName,
                                 std::string& keyOut, std::string& metaOut,
-                                std::vector<BundledResource>& resOut) {
+                                std::vector<BundledResource>& resOut, const std::string& lsRoot) {
     // --- the installed store ------------------------------------------------
     size_t sp = modPath.rfind("/sources/");
     if (sp != std::string::npos) {
@@ -9733,42 +9734,61 @@ static bool embeddedDistContext(const std::string& modPath, const std::string& m
         return false;
     }
     // --- a source checkout --------------------------------------------------
+    // Found under a -I prefix with no META6.json (`-Ilib`): the dist is the
+    // directory around it and every file under its resources/ travels, as
+    // %?RESOURCES reads them (sourceResourceEntries). Otherwise walk up to
+    // the META6.json the module belongs to.
     std::error_code ec;
-    // from the ABSOLUTE path: `lib/Foo.rakumod` (a bare -Ilib, or the implicit lib/)
-    // walks up to `lib` and then to "", never reaching the `.` that holds META6.json
-    std::filesystem::path abs = std::filesystem::absolute(modPath, ec);
-    std::filesystem::path dir = (ec ? std::filesystem::path(modPath) : abs.lexically_normal()).parent_path();
-    std::string distRoot;
-    for (int up = 0; up < 8 && !dir.empty(); up++) {
-        if (std::filesystem::exists(dir / "META6.json", ec)) { distRoot = dir.string(); break; }
-        auto parent = dir.parent_path();
-        if (parent == dir) break;
-        dir = parent;
+    std::string distRoot = lsRoot;
+    if (distRoot.empty()) {
+        // from the ABSOLUTE path: `lib/Foo.rakumod` (a bare -Ilib, or the implicit lib/)
+        // walks up to `lib` and then to "", never reaching the `.` that holds META6.json
+        std::filesystem::path abs = std::filesystem::absolute(modPath, ec);
+        std::filesystem::path dir = (ec ? std::filesystem::path(modPath) : abs.lexically_normal()).parent_path();
+        for (int up = 0; up < 8 && !dir.empty(); up++) {
+            if (std::filesystem::exists(dir / "META6.json", ec)) { distRoot = dir.string(); break; }
+            auto parent = dir.parent_path();
+            if (parent == dir) break;
+            dir = parent;
+        }
+        if (distRoot.empty()) return false;
     }
-    if (distRoot.empty()) return false;
     bool ok = false;
     const std::string j = slurpFileBytes(distRoot + "/META6.json", ok);
-    if (!ok) return false;
+    if (!ok && lsRoot.empty()) return false;
     keyOut = "src:" + distRoot;
-    metaOut = j;
-    // the `resources` array holds bare strings, as buildSourceResourceMap reads it
-    size_t rp = j.find("\"resources\"");
-    if (rp == std::string::npos) return true;          // a dist, simply without resources
-    size_t lb = j.find('[', rp), rb = lb == std::string::npos ? lb : j.find(']', lb);
-    if (lb == std::string::npos || rb == std::string::npos) return true;
-    for (size_t p = lb + 1; p < rb; ) {
-        size_t vs = j.find('"', p);
-        if (vs == std::string::npos || vs >= rb) break;
-        size_t ve = j.find('"', vs + 1);
-        if (ve == std::string::npos || ve > rb) break;
-        const std::string key = j.substr(vs + 1, ve - vs - 1);
-        const std::string rel = libraryResourceRel(key, distRoot);
+    metaOut = ok ? j : std::string();
+    for (auto& [key, rel] : sourceResourceEntries(distRoot, !lsRoot.empty())) {
         bool rok = false;
         std::string bytes = slurpFileBytes(distRoot + "/resources/" + rel, rok);
         if (rok) resOut.push_back({key, rel, std::move(bytes)});
-        p = ve + 1;
     }
     return true;
+}
+
+// The root whose resources/ a source module's dist lists in full: the module
+// was found under a -I prefix that holds no META6.json (Rakudo's
+// FileSystem repository then lists the dist from the files around it), and
+// the root is that prefix less a trailing `lib` — the rule the interpreter's
+// loader applies. "" when the prefix has a META6.json, or no prefix matches.
+static std::string sourceListAllRoot(const std::string& modPath, const std::vector<std::string>& searchPath) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path mod = fs::absolute(modPath, ec).lexically_normal();
+    if (ec) return "";
+    for (const std::string& entry : searchPath) {
+        if (entry.rfind("inst#", 0) == 0) continue;
+        const std::string base = repoSpecDir(entry);
+        for (const std::string& dir : {base, base + "/lib"}) {
+            const fs::path d = fs::absolute(dir, ec).lexically_normal();
+            if (ec) continue;
+            const std::string ds = d.string() + "/";
+            if (mod.string().compare(0, ds.size(), ds) != 0) continue;
+            if (fs::exists(fs::path(base) / "META6.json", ec)) return "";
+            return d.filename() == "lib" ? d.parent_path().string() : d.string();
+        }
+    }
+    return "";
 }
 
 std::vector<BundledModule> collectModuleGraph(const Program& prog,
@@ -9898,7 +9918,7 @@ std::vector<BundledModule> collectModuleGraph(const Program& prog,
         bm.interpretOnly = fallbackMods.count(name) && !namedMods.count(name);
         std::string distKey, distMeta;
         std::vector<BundledResource> res;
-        if (embeddedDistContext(path, name, distKey, distMeta, res)) {
+        if (embeddedDistContext(path, name, distKey, distMeta, res, sourceListAllRoot(path, searchPath))) {
             bm.distKey = distKey;
             if (distsSeen.insert(distKey).second) {
                 bm.distMeta = std::move(distMeta);

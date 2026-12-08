@@ -1,0 +1,12 @@
+# #299: a META6 `resources` glob ("*.txt") matched nothing, yet Rakudo with -Ilib found the files.
+# The class: Rakudo's FileSystem repository lists a dist from the files around it when the -I
+# prefix holds no META6.json (-Ilib): every file under <prefix>/../resources is a resource. With
+# the META6.json at the prefix (-I.), only the listed names are, taken literally (no globs).
+=== lib-prefix-serves-every-file
+use lib '../lib'; use SrcRes; my %r := res(); for <01.txt 02.txt sub/x.txt sub/deep/y.txt listed.md> { say "$_: ", %r{$_}.slurp.chomp }
+=== lib-prefix-library-key
+use lib '../lib'; use SrcRes; say res()<libraries/foo>.slurp.chomp;
+=== lib-prefix-keys-exist
+use lib '../lib'; use SrcRes; my %r := res(); say <01.txt sub/deep/y.txt listed.md>.map({ %r{$_}.IO.e }).join(' ');
+=== dist-root-prefix-lists-only
+use lib '..'; use SrcRes; my %r := res(); say %r<listed.md>.slurp.chomp; say (try %r<01.txt>.slurp) // 'not a resource';

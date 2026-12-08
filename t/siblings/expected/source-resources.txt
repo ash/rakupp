@@ -1,0 +1,17 @@
+=== lib-prefix-serves-every-file
+| 01.txt: one
+| 02.txt: two
+| sub/x.txt: nested
+| sub/deep/y.txt: deep
+| listed.md: listed
+[exit 0]
+=== lib-prefix-library-key
+| native
+[exit 0]
+=== lib-prefix-keys-exist
+| True True True
+[exit 0]
+=== dist-root-prefix-lists-only
+| listed
+| not a resource
+[exit 0]

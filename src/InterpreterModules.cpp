@@ -2249,7 +2249,8 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                         if (traceLoad)
                             std::cerr << "[Load] " << name << " <- META6 provides " << full << "\n";
                         std::ostringstream ms; ms << mv.rdbuf();
-                        resourceStack_.push_back(buildSourceResourceMap(dr));
+                        // a prefix with no META6.json (`-Ilib`) serves every file under resources/, as Rakudo's does
+                        resourceStack_.push_back(buildSourceResourceMap(dr, !std::ifstream(base + "/META6.json").good()));
                         distStack_.push_back(buildDistribution(dr));
                         struct RG { ValueList& s; ~RG() { s.pop_back(); } } rg2{resourceStack_};
                         struct DG { ValueList& s; ~DG() { s.pop_back(); } } dg2{distStack_};
@@ -2290,7 +2291,7 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                 if (distRoot == "lib") distRoot = ".";
                 else if (distRoot.size() > 4 && distRoot.compare(distRoot.size() - 4, 4, "/lib") == 0)
                     distRoot = distRoot.substr(0, distRoot.size() - 4);
-                resourceStack_.push_back(buildSourceResourceMap(distRoot));
+                resourceStack_.push_back(buildSourceResourceMap(distRoot, !std::ifstream(base + "/META6.json").good()));
                 distStack_.push_back(buildDistribution(distRoot));
                 struct RGuard { ValueList& s; ~RGuard() { s.pop_back(); } } rg{resourceStack_};
                 struct DGuard { ValueList& s; ~DGuard() { s.pop_back(); } } dg{distStack_};

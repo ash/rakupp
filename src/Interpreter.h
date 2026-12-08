@@ -5299,7 +5299,7 @@ public:
     struct PkgMeta { std::string ver, auth, api; };
     std::map<std::string, PkgMeta> pkgMeta_;
     Value buildResourceMap(const std::string& repo, const std::string& distId); // dist files → resource Hash
-    Value buildSourceResourceMap(const std::string& distRoot); // source checkout META6 `resources` → resource Hash
+    Value buildSourceResourceMap(const std::string& distRoot, bool listAll = false); // source checkout META6 `resources` → resource Hash
     Value buildDistribution(const std::string& distRoot);      // source checkout META6 → $?DISTRIBUTION
     // Distribution::Path / ::Hash / a repository's own: {meta, prefix} with its
     // type name; `fabricateFiles` fills meta<files> from bin/ and resources
