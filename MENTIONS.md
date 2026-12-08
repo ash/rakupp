@@ -46,6 +46,7 @@ say something worth quoting.
 | 23 November 2026 | [Raku Weekly 2026.47](https://rakuweekly.blog/2026/11/23/2026-47-foundation-models/) | Elizabeth Mattijsen | the slides of the London Perl & Raku Workshop talk |
 | 29 November 2026 | [YAPC::Tokyo 2026](https://64p.org/talks/20261129-yapc-tokyo-mutsu/index.html), a talk | tokuhirom | the mutsu talk: a section on Raku++, mutsu's bench CI measuring against it, and its integer kernels as the idea behind mutsu's native kernels |
 | 2 December 2026 | [Raku Advent Calendar, Day 2](https://raku-advent.blog/2026/12/02/day-2-ringing-in-the-greetings/) | Richard Hainsworth | Raku++ compiling the docs site's greeting selector to JavaScript; Raku++ and mutsu as the year's gifts |
+| 8 December 2026 | [Raku Advent Calendar, Day 8](https://raku-advent.blog/2026/12/08/2027-is-prime-year/) | Anton Antonov | a brute-force search for expressions equal to 2027, run on Raku++; its speed against Rakudo and mutsu |
 
 ## Raku Weekly News
 
@@ -337,6 +338,32 @@ but that work came before WASM, and Rakudo's multi-threaded run-time does not
 fit the browser's single thread.
 
 There is no criticism of Raku++ in it.
+
+## Anton Antonov's Advent post, December 2026
+
+[*2027 is Prime Year!*](https://raku-advent.blog/2026/12/08/2027-is-prime-year/)
+(8 December 2026) is Anton Antonov's Raku Advent Calendar post on the number
+2027: its primality next to 2025 and 2026, its Phi-system and Zeckendorf
+expansions, a sum of polygonal numbers, chord diagrams, OEIS membership and
+the squaring graph modulo 2027. Raku++ is not the subject; it is the tool
+behind one section.
+
+That section, *Ways to compute 2027*, lists eleven Raku expressions that
+evaluate to 2027 — the digits in order with `+`, `-`, `*`, `/`, `**`, a
+postfix `!` defined in the post, and parentheses, such as
+`1 * 2! * 3 / 4! * 5! * 67 + 8 + 9` — found by a brute-force search
+([the script](https://github.com/antononcube/RakuForPrediction-blog/blob/main/Raku/Brute-force-expressions-search-by-result-value.raku)).
+A remark under it says the results would have been "impossible" to find
+without Raku++, linked to [raku.online](https://raku.online), that the search
+took about three hours of Raku++ on a laptop about four years old, and that
+Raku++ is currently about 15 times faster than Rakudo and about 6.5 times
+faster than mutsu. The figures are the author's own, with no method or link;
+they sit inside the per-kernel ranges of [BENCHMARKS.md](docs/status/BENCHMARKS.md)
+rather than coming from it. The references cite our Day 6 post.
+
+It is the first entry in this file where somebody ran a long computation of
+their own on Raku++ and published the result. There is no criticism of
+Raku++ in it.
 
 ## Adding an entry
 
