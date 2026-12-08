@@ -38,8 +38,9 @@ const char* builtinRefusal(const std::string& name, bool inTopic) {
     // `eager @a` under a `sub eager` is the CORE prefix, which a binary cannot
     // reach: its own subs ARE the builtins of that name (Parser, #304)
     if (name == "CORE::eager" || name == "CORE::lazy" || name == "CORE::hyper" || name == "CORE::race" ||
-        name == "CORE::sink" || name == "CORE::react" || name == "CORE::supply" || name == "CORE::start")
-        return "a statement prefix shadowed by a routine of its name";
+        name == "CORE::sink" || name == "CORE::react" || name == "CORE::supply" || name == "CORE::start" ||
+        name == "CORE::so" || name == "CORE::not")   // `so 0` under a `sub so`
+        return "a prefix shadowed by a routine of its name";
     return nullptr;
 }
 

@@ -1,0 +1,78 @@
+=== glued-paren-calls-sub
+| sub 3
+[exit 0]
+=== space-is-prefix
+| prefix 3
+[exit 0]
+=== space-before-paren-is-prefix
+| prefix 3
+[exit 0]
+=== sub-declared-first
+| sub 3
+| prefix 3
+[exit 0]
+=== call-then-infix
+| sub 3!
+[exit 0]
+=== call-then-method
+| SUB 3
+[exit 0]
+=== call-in-list
+| (sub 5 1)
+[exit 0]
+=== call-in-array
+| [sub 3]
+[exit 0]
+=== call-assigned
+| sub 7
+[exit 0]
+=== call-several-args
+| s1 2
+| p12
+[exit 0]
+=== ampersand-call
+| sub 4
+[exit 0]
+=== multi-sub
+| int 3
+| str a
+[exit 0]
+=== nested-calls
+| sub sub 1
+| prefix prefix 1
+[exit 0]
+=== prefix-on-call
+| prefix prefix 1
+[exit 0]
+=== inner-scope-sub
+| sub 3
+| prefix 3
+[exit 0]
+=== only-prefix-glued-is-undeclared
+[exit 1 X::Undeclared::Symbols]
+=== only-prefix-space-is-prefix
+| prefix 3
+[exit 0]
+=== exported-pair
+| sub 2
+| prefix 2
+[exit 0]
+=== builtin-word-so
+| mine
+| False
+[exit 0]
+=== builtin-word-not
+| mine
+| True
+[exit 0]
+=== my-scoped-pair
+| sub 8
+| prefix 8
+[exit 0]
+=== glued-after-symbolic-prefix
+| -6
+| -29
+[exit 0]
+=== glued-after-word-prefix
+| 12
+[exit 0]

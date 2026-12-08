@@ -359,6 +359,7 @@ private:
     void applyInfixTrait(const std::string& op, const std::string& trait, const std::string& arg, bool multi);
     std::set<std::string> userPrefix_, userPostfix_; // user-declared operators (sub prefix:<…> / postfix:<…>)
     std::map<std::string, int> userPrefixBp_; // a user prefix declared `is looser(…)`: its operand's binding power
+    bool prefixOperand_ = false; // the next parsePrefix reads a prefix operator's operand (#304)
     // a user POSTFIX declared `is looser(&prefix:<p>)`: p's operand stops before it, so
     // `p 3 q` is q(p(3)) — and the prefixes whose operand is being parsed right now
     std::map<std::string, std::set<std::string>> postfixLooserThanPrefix_;
@@ -745,6 +746,7 @@ private:
     ExprPtr curryCompoundAssign(std::unique_ptr<Assign> a); // `$n max= *.elems` is a closure
     ExprPtr keyBeforeValue(std::unique_ptr<Assign> a);      // `%h{~$i} = $i++` reads the key first
     ExprPtr parsePrefix(bool tight = false);
+    ExprPtr operandOfPrefix(bool tight) { prefixOperand_ = true; return parsePrefix(tight); }
     ExprPtr parsePostfix(ExprPtr base, bool stopAtSpaceDot = false);
     ExprPtr parsePostfixOps(ExprPtr base, bool stopAtSpaceDot);   // parsePostfix's loop
     ExprPtr parsePrimary();

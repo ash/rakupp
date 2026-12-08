@@ -3736,6 +3736,8 @@ ExprPtr Parser::parseExpr(int minbp) {
 }
 
 ExprPtr Parser::parsePrefix(bool tight) {
+    const bool afterPrefix = prefixOperand_;   // `double double(1)`: the inner word is a prefix too
+    prefixOperand_ = false;
     // `anon` is a SCOPE declarator, like `my` — it says the declaration goes
     // into no namespace at all, and the value it evaluates to is the whole
     // point. Everything after it parses as the term it already was; only the
@@ -3790,14 +3792,14 @@ ExprPtr Parser::parsePrefix(bool tight) {
             advance(); advance(); // op marker
             auto u = std::make_unique<Unary>();
             u->op = "hyper:" + o;
-            u->operand = parsePrefix(true);
+            u->operand = operandOfPrefix(true);
             return parsePostfix(std::move(u), tight);
         }
         if (o == "\xE2\x9A\x9B") { // prefix ⚛ — atomic read: ⚛$x → atomic-fetch($x)
             advance();
             auto call = std::make_unique<Call>();
             call->name = "atomic-fetch";
-            call->args.push_back(parsePrefix(true));
+            call->args.push_back(operandOfPrefix(true));
             return parsePostfix(std::move(call), tight);
         }
         if (o == "!" || o == "-" || o == "+" || o == "~" || o == "?" ||
@@ -3809,7 +3811,7 @@ ExprPtr Parser::parsePrefix(bool tight) {
                 advance();
                 auto call = std::make_unique<Call>();
                 call->name = o == "++" ? "atomic-inc-fetch" : "atomic-dec-fetch";
-                call->args.push_back(parsePrefix(true));
+                call->args.push_back(operandOfPrefix(true));
                 return parsePostfix(std::move(call), tight);
             }
             auto u = std::make_unique<Unary>();
@@ -3828,7 +3830,7 @@ ExprPtr Parser::parsePrefix(bool tight) {
                 // (`-@a.elems :foo`), not its method call's — see parsePostfix
                 struct MinbpScope { int& r; int s; ~MinbpScope() { r = s; } } scope{exprMinbp_, exprMinbp_};
                 exprMinbp_ = BP_PREFIX;
-                u->operand = parsePrefix(!(cur().kind == Tok::Op && cur().text == "."));
+                u->operand = operandOfPrefix(!(cur().kind == Tok::Op && cur().text == "."));
             }
             if (o == "?" || o == "!") markFatalExempt(u->operand.get());
             // `++$x++` — the prefix and postfix autoincrements do not associate
@@ -3975,7 +3977,7 @@ ExprPtr Parser::parsePrefix(bool tight) {
             else if (cur().kind == Tok::Op && (cur().text == "$" || cur().text == "@" || cur().text == "%") &&
                      peek().kind == Tok::LParen && !peek().spaceBefore && !userCircumfix_.count(cur().text)) {
                 ctxOperandBare_ = true;
-                u->operand = parsePrefix(tight);
+                u->operand = operandOfPrefix(tight);
                 ctxOperandBare_ = false;
             }
             // …but a LEADING DOT right after the operator opens the OPERAND's own
@@ -3985,7 +3987,7 @@ ExprPtr Parser::parsePrefix(bool tight) {
             // PDF::IO::Serializer decides indirectness with
             // `%!ref-count{$_} > 1 || ? .obj-num`.
             else
-                u->operand = parsePrefix(!(cur().kind == Tok::Op && cur().text == "."));
+                u->operand = operandOfPrefix(!(cur().kind == Tok::Op && cur().text == "."));
             return parsePostfix(std::move(u), tight);
         }
     }
@@ -3994,8 +3996,12 @@ ExprPtr Parser::parsePrefix(bool tight) {
     // precedence: Red's `multi prefix:<so>(Red::AST $a)` does not make
     // `so $str ~~ /…/` read as `(so $str) ~~ /…/`. `so`/`not` are loose (the
     // identifier path below parses them), not tight like a symbolic prefix.
+    // A word with a `(` glued on that STARTS a term is a CALL of the routine:
+    // `double(3)` calls &double, `double 3` and `double (3)` the prefix, and so
+    // does a glued one right after a prefix, as in Rakudo: `-double(1)` (#304).
     if ((cur().kind == Tok::Op || cur().kind == Tok::Ident) && userPrefix_.count(cur().text) &&
-        !(cur().kind == Tok::Ident && (cur().text == "so" || cur().text == "not"))) {
+        !(cur().kind == Tok::Ident && (cur().text == "so" || cur().text == "not")) &&
+        !(!afterPrefix && cur().kind == Tok::Ident && peek().kind == Tok::LParen && !peek().spaceBefore)) {
         auto u = std::make_unique<Unary>();
         u->op = advance().text;
         auto lb = userPrefixBp_.find(u->op);
@@ -4009,10 +4015,10 @@ ExprPtr Parser::parsePrefix(bool tight) {
         if (lp != postfixLooserThanPrefix_.end()) {
             auto savedStop = stopPostfix_;
             stopPostfix_.insert(lp->second.begin(), lp->second.end());
-            try { u->operand = parsePrefix(true); } catch (...) { stopPostfix_ = savedStop; throw; }
+            try { u->operand = operandOfPrefix(true); } catch (...) { stopPostfix_ = savedStop; throw; }
             stopPostfix_ = savedStop;
         }
-        else u->operand = parsePrefix(true);
+        else u->operand = operandOfPrefix(true);
         return parsePostfix(std::move(u), tight);
     }
     return parsePostfix(parsePrimary(), tight);
@@ -10327,6 +10333,8 @@ ExprPtr Parser::parsePrimary() {
             if (listopOk && (name == "so" || name == "not")) {
                 auto c = std::make_unique<Call>();
                 c->name = name;
+                // spaced, it is the PREFIX even beside a user `sub so` (#304)
+                if (declaredSubNames_.count(name)) c->name = "CORE::" + name;
                 c->args.push_back(parseExpr(BP_COMMA + 1));
                 markFatalExempt(c->args.back().get());
                 // A trailing `:adverb` belongs to whatever the operand was

@@ -1,0 +1,52 @@
+# #304 (part a): with both `sub prefix:<double>` and `sub double` declared, `double(3)` called the
+# prefix. The class: a word with a `(` glued on that starts a term is a CALL of the routine of that
+# name, not the prefix operator, whatever follows the call (a method, an infix, a list); `double 3` and
+# `double (3)` stay the prefix. With no such routine `double(3)` is "Undeclared routine". Right
+# after another prefix (`-double(3)`, `double double(3)`) a glued word is the prefix again, as in
+# Rakudo. A spaced `so 0` / `not 0` is the built-in prefix even when the unit declares `sub so`.
+=== glued-paren-calls-sub
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say double(3)
+=== space-is-prefix
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say double 3
+=== space-before-paren-is-prefix
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say double (3)
+=== sub-declared-first
+sub double($x) { "sub $x" }; sub prefix:<double>($x) { "prefix $x" }; say double(3); say double 3
+=== call-then-infix
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say double(3) ~ "!"
+=== call-then-method
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say double(3).uc
+=== call-in-list
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say (double(5), 1)
+=== call-in-array
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say [double(3)]
+=== call-assigned
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; my $f = double(7); say $f
+=== call-several-args
+sub prefix:<twice>(*@x) { "p@x[]" }; sub twice(*@x) { "s@x[]" }; say twice(1, 2); say twice 1, 2
+=== ampersand-call
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say &double(4)
+=== multi-sub
+sub prefix:<double>($x) { "prefix $x" }; multi double(Int $x) { "int $x" }; multi double(Str $x) { "str $x" }; say double(3); say double("a")
+=== nested-calls
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say double(double(1)); say double double 1
+=== prefix-on-call
+sub prefix:<double>($x) { "prefix $x" }; sub double($x) { "sub $x" }; say double double(1)
+=== inner-scope-sub
+sub prefix:<double>($x) { "prefix $x" }; { sub double($x) { "sub $x" }; say double(3); say double 3 }
+=== only-prefix-glued-is-undeclared
+sub prefix:<double>($x) { "prefix $x" }; say double(3)
+=== only-prefix-space-is-prefix
+sub prefix:<double>($x) { "prefix $x" }; say double (3)
+=== exported-pair
+use lib '../lib'; use DoubleOps; say dbl(2); say dbl 2
+=== builtin-word-so
+sub so($x) { "mine" }; say so(0); say so 0
+=== builtin-word-not
+sub not($x) { "mine" }; say not(0); say not 0
+=== my-scoped-pair
+my sub prefix:<half>($x) { "prefix $x" }; my sub half($x) { "sub $x" }; say half(8); say half 8
+=== glued-after-symbolic-prefix
+sub prefix:<double>($x) { 2 * $x }; sub double($x) { 10 * $x }; say -double(3); say 1 - double(3)
+=== glued-after-word-prefix
+sub prefix:<double>($x) { 2 * $x }; sub double($x) { 10 * $x }; say double double(3)
