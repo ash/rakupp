@@ -71,4 +71,16 @@ is-it(([*] 1..60000) * [*](60001..150000), [*](1..150000), '60000! times 60001..
 is-it(([*] -100002..-1), $big * [*](100001..100002), 'an even count of negatives');
 is-it(([*] -100001..-1), -($big * 100001), 'an odd count of negatives');
 
+# From 2000 on, 1..n is a factorial and goes by prime swing; 2..n is the same
+# product by the range tree, so the two check each other across the boundary
+# and at powers of two, where the swing's halving lands exactly
+for 1999, 2000, 2001, 4095, 4096, 4097, 65537 -> $n {
+    is-it(([*] 1..$n), [*](2..$n), "$n! by prime swing matches the tree");
+}
+is-it(([*] 1..1000002) % 1000003, 1000002, "Wilson's theorem at 1000003");
+# A square is one transform where a product of two numbers is two
+my $sq = [*] 1..300000;
+is-it($sq * $sq, ($sq + 1) * ($sq - 1) + 1, 'a large square, by the difference of squares');
+is-it((3 ** 2_000_000) % 1000000007, expmod(3, 2_000_000, 1000000007), '3 ** 2000000 by repeated squaring');
+
 if @fail { .say for @fail; say 'FAIL' } else { say 'PASS' }

@@ -323,6 +323,9 @@ void BigInt::mulLimbInPlace(uint32_t m) {
 // block of products runs: every limb product any multiplication makes is made
 // there, at the Karatsuba leaves too, so it counts the work actually done.
 // ---------------------------------------------------------------------------
+static std::atomic<int>& rangeProductFree();   // the spare threads, below
+static bool rangeProductTakeThread();
+
 namespace {
 
 typedef std::vector<uint32_t> Limbs;
@@ -528,17 +531,22 @@ struct NttPrime {
     static std::vector<uint32_t> convolve(const uint32_t* a, std::size_t na, const uint32_t* b, std::size_t nb,
                                           std::size_t n) {
         // (a limb is under 1e9 < 2^32, which `to` takes as it is: no `% P`)
-        std::vector<uint32_t> fa(n, 0), fb(n, 0);
+        // A square transforms its one operand once: two transforms, not three
+        const bool square = a == b && na == nb;
+        std::vector<uint32_t> fa(n, 0), fb(square ? 0 : n, 0);
         for (std::size_t i = 0; i < na; i++) fa[i] = to(a[i]);
-        for (std::size_t i = 0; i < nb; i++) fb[i] = to(b[i]);
+        if (!square) for (std::size_t i = 0; i < nb; i++) fb[i] = to(b[i]);
         // The tables depend only on each len, not on n, so one table serves
         // every shorter transform: kept per thread and grown when a longer
         // product comes along (a product tree asks for every size many times)
         thread_local std::vector<uint32_t> w, wi;
         if (w.size() < n) { w = roots(n, false); wi = roots(n, true); }
         forward(fa.data(), n, w.data());
-        forward(fb.data(), n, w.data());
-        for (std::size_t i = 0; i < n; i++) fa[i] = mul(fa[i], fb[i]);
+        if (square) for (std::size_t i = 0; i < n; i++) fa[i] = mul(fa[i], fa[i]);
+        else {
+            forward(fb.data(), n, w.data());
+            for (std::size_t i = 0; i < n; i++) fa[i] = mul(fa[i], fb[i]);
+        }
         inverse(fa.data(), n, wi.data());
         const uint32_t ninvN = pow(to((uint32_t)(n % P)), P - 2);
         for (std::size_t i = 0; i < n; i++) fa[i] = from(mul(fa[i], ninvN));
@@ -572,9 +580,22 @@ void nttMulMag(uint32_t* r, const uint32_t* a, std::size_t na, const uint32_t* b
         if (*budget < cost) throw BigIntBudgetExceeded{};
         *budget -= cost;
     }
+    // The three primes' transforms share nothing: a large product runs the
+    // second and third on spare threads when there are any
+    auto spare = [&](auto conv) -> std::future<std::vector<uint32_t>> {
+        if (n < ((std::size_t)1 << 15) || g_bigIntBudget || !rangeProductTakeThread()) return {};
+        try {
+            return std::async(std::launch::async, [=] {
+                struct Give { ~Give() { rangeProductFree().fetch_add(1, std::memory_order_release); } } give;
+                return conv(a, na, b, nb, n);
+            });
+        }
+        catch (const std::system_error&) { rangeProductFree().fetch_add(1, std::memory_order_release); return {}; }
+    };
+    std::future<std::vector<uint32_t>> f2 = spare(&NttP2::convolve), f3 = spare(&NttP3::convolve);
     const std::vector<uint32_t> c1 = NttP1::convolve(a, na, b, nb, n);
-    const std::vector<uint32_t> c2 = NttP2::convolve(a, na, b, nb, n);
-    const std::vector<uint32_t> c3 = NttP3::convolve(a, na, b, nb, n);
+    const std::vector<uint32_t> c2 = f2.valid() ? f2.get() : NttP2::convolve(a, na, b, nb, n);
+    const std::vector<uint32_t> c3 = f3.valid() ? f3.get() : NttP3::convolve(a, na, b, nb, n);
     const uint64_t p1 = NttP1::mod, p2 = NttP2::mod, p3 = NttP3::mod;
     const uint64_t p1inv2 = powModSmall(p1, p2 - 2, p2);              // p1^-1 mod p2
     const uint64_t p12 = p1 * p2;                                      // 1.7e17
@@ -688,8 +709,9 @@ static BigInt rangeProductSerial(unsigned long long lo, unsigned long long hi) {
 // several cores: each split hands its left half to a new thread while the
 // calling thread takes the right, as long as a spare thread is free and the
 // halves are big enough to repay one. Below that, each thread is the serial
-// tree. The node's own multiply still runs on one core, and at the root that
-// is a large part of the time, so the gain is well under the core count.
+// tree. A node's own multiply, once it is large, spreads its three transforms
+// over spare threads too (nttMulMag), but no further, so at the root the gain
+// is well under the core count.
 //
 // The spare threads are counted for the whole process, not per call: one fewer
 // than the cores, at most seven. Ten Raku threads each computing a big
@@ -744,8 +766,86 @@ static BigInt rangeProductPar(unsigned long long lo, unsigned long long hi) {
     return left.get() * right;
 }
 
+// n! by prime swing (Luschny): n! = ((n/2)!)² · swing(n), where swing(n) =
+// n!/((n/2)!)² holds each prime p <= n to the power sum over k of
+// floor(n/p^k) mod 2 — a prime past n/2 once, one in (n/3, n/2] not at all —
+// and every such prime power is at most n. So the large multiplications are
+// squares of numbers half the size, which the transform does with two
+// passes in place of three, and the products of the swing's primes are
+// trees over n/ln n inputs where the range tree has n.
+static BigInt listProduct(const uint64_t* v, std::size_t n) {
+    if (n < 24) {
+        BigInt r(1);
+        unsigned long long p = 1;
+        for (std::size_t i = 0; i < n; i++) {
+            if (p > ~0ull / v[i]) { r = r * BigInt::fromU64(p); p = 1; }
+            p *= v[i];
+        }
+        return r * BigInt::fromU64(p);
+    }
+    const std::size_t h = n / 2;
+    return listProduct(v, h) * listProduct(v + h, n - h);
+}
+
+static BigInt swingOf(unsigned long long n, const std::vector<uint32_t>& primes) {
+    std::vector<uint64_t> f;
+    for (const uint32_t p : primes) {
+        if (p > n) break;
+        if (p > n / 2) { f.push_back(p); continue; }
+        if (p > n / 3) continue;
+        unsigned long long pe = 1;
+        for (unsigned long long q = n / p; q; q /= p)
+            if (q & 1) pe *= p;
+        if (pe > 1) f.push_back(pe);
+    }
+    return listProduct(f.data(), f.size());
+}
+
+// The swings of n, n/2, n/4… share nothing, so they are all computed first,
+// on spare threads where there are any; the squarings that join them follow,
+// from the smallest
+static BigInt swingFactorial(unsigned long long n, const std::vector<uint32_t>& primes) {
+    std::vector<unsigned long long> levels;
+    for (unsigned long long m = n; m >= 64; m /= 2) levels.push_back(m);
+    std::vector<BigInt> sw(levels.size());
+    std::vector<std::future<void>> pending;
+    for (std::size_t i = 0; i < levels.size(); i++) {
+        if (rangeProductTakeThread()) {
+            try {
+                pending.push_back(std::async(std::launch::async, [&sw, &levels, &primes, i] {
+                    struct Give { ~Give() { rangeProductFree().fetch_add(1, std::memory_order_release); } } give;
+                    sw[i] = swingOf(levels[i], primes);
+                }));
+                continue;
+            }
+            catch (const std::system_error&) { rangeProductFree().fetch_add(1, std::memory_order_release); }
+        }
+        sw[i] = swingOf(levels[i], primes);
+    }
+    for (auto& f : pending) f.get();
+    BigInt r = rangeProductSerial(1, levels.empty() ? std::max(n, 1ull) : levels.back() / 2);
+    for (std::size_t i = levels.size(); i-- > 0;) r = r * r * sw[i];
+    return r;
+}
+
+static BigInt primeSwingFactorial(unsigned long long n) {
+    std::vector<uint8_t> comp(n / 2 + 1, 0);   // comp[i]: 2i+1 is composite
+    std::vector<uint32_t> primes{2};
+    for (unsigned long long i = 1; 2 * i + 1 <= n; i++) {
+        if (comp[i]) continue;
+        const unsigned long long p = 2 * i + 1;
+        primes.push_back((uint32_t)p);
+        for (unsigned long long m = p * p; m <= n; m += 2 * p) comp[m / 2] = 1;
+    }
+    return swingFactorial(n, primes);
+}
+
+// `[*] 1..n` is a factorial and goes by prime swing, from the size where that
+// wins up to where its sieve (a byte per odd number) would pass 32 MB; any
+// other range, and a factorial outside those bounds, is the range tree.
 BigInt BigInt::rangeProduct(unsigned long long lo, unsigned long long hi) {
     if (g_bigIntBudget) return rangeProductSerial(lo, hi);
+    if (lo == 1 && hi >= 2000 && hi <= (1ull << 26)) return primeSwingFactorial(hi);
     return rangeProductPar(lo, hi);
 }
 
