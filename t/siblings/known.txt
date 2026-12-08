@@ -102,7 +102,6 @@ found-on-the-way/x-hash2
 found-on-the-way/x-rakuast-stash
 found-on-the-way/x-range-div0
 found-on-the-way/x-ro-incr
-found-on-the-way/x-start-next
 handle-reads/s-bom-getc-tell
 handle-reads/s-bom-tell
 handle-reads/s-nl-in-multi
@@ -190,7 +189,6 @@ rakuast-names/ra-experimental-pack
 rakuast-names/ra-other-experimental-macros
 rakuast-names/ra-our-scope
 rakuast-names/ra-pkg-who
-rakuast-names/start-last-cause
 readonly-errors/grab-typeobj
 readonly-errors/range-div0
 readonly-errors/range-excl-div0
