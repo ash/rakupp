@@ -5847,10 +5847,18 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
         advance();
         auto list = std::make_unique<ListExpr>();
         list->fromSignature = sigLiteral;
+        // Items part on `,` — or on `;` / `;;`, which a signature allows too:
+        // Date::Calendars' megatest writes `Int() $akan-stem;` mid-list
+        auto itemSep = [&] {
+            if (matchKind(Tok::Comma)) return true;
+            if (!matchKind(Tok::Semicolon)) return false;
+            matchKind(Tok::Semicolon);
+            return true;
+        };
         while (!isKind(Tok::RParen) && !isKind(Tok::End)) {
             if (isKind(Tok::LParen)) { // nested destructure:  my (\a, (\b, \c)) = …
                 list->items.push_back(parseDeclarator(scope));
-                if (!matchKind(Tok::Comma)) break;
+                if (!itemSep()) break;
                 continue;
             }
             // …and a sigilless item may carry a TYPE: PDF::IO::Writer unpacks an
@@ -5870,7 +5878,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
                 auto ve = std::make_unique<VarExpr>(nm);
                 ve->declare = true; ve->dm().declScope = scope;
                 list->items.push_back(std::move(ve));
-                if (!matchKind(Tok::Comma)) break;
+                if (!itemSep()) break;
                 continue;
             }
             if (matchOp("\\")) { // sigilless item:  my (\x, $y) = …
@@ -5887,7 +5895,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
                     ve->dm().declWhereExpr = ve->d().declWhereOwn.get();
                 }
                 list->items.push_back(std::move(ve));
-                if (!matchKind(Tok::Comma)) break;
+                if (!itemSep()) break;
                 continue;
             }
             // named slurpy `my ($key, *@path) = $s.split('::')` — in a
@@ -5905,7 +5913,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
                 auto ve = std::make_unique<VarExpr>("");
                 ve->declare = true; ve->dm().declScope = scope;
                 list->items.push_back(std::move(ve));
-                if (!matchKind(Tok::Comma)) break;
+                if (!itemSep()) break;
                 continue;
             }
             std::string t2, coerce2;
@@ -5952,7 +5960,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
                 auto ve = std::make_unique<VarExpr>(advance().text);
                 ve->declare = true; ve->dm().declScope = scope; ve->dm().namedBind = true;
                 list->items.push_back(std::move(ve));
-                if (!matchKind(Tok::Comma)) break;
+                if (!itemSep()) break;
                 continue;
             }
             // a bare TYPE in a destructuring declaration (`my ($q1, Any, $q2)`)
@@ -5961,12 +5969,12 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
             // so. A type NAMING a variable was handled above, so what is left
             // here is an identifier standing on its own.
             if (isKind(Tok::Ident) &&
-                (peek().kind == Tok::Comma || peek().kind == Tok::RParen)) {
+                (peek().kind == Tok::Comma || peek().kind == Tok::Semicolon || peek().kind == Tok::RParen)) {
                 advance();
                 auto anon = std::make_unique<VarExpr>(std::string("$") + kAnonSlot);
                 anon->declare = true; anon->dm().declScope = scope;
                 list->items.push_back(std::move(anon));
-                if (!matchKind(Tok::Comma)) break;
+                if (!itemSep()) break;
                 continue;
             }
             // a literal element in a destructuring declaration (`my ($a, "foo")`)
@@ -5980,7 +5988,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
                 anon->dm().declWhereOwn = std::shared_ptr<Expr>(litE.release());
                 anon->dm().declWhereExpr = anon->d().declWhereOwn.get();
                 list->items.push_back(std::move(anon));
-                if (!matchKind(Tok::Comma)) break;
+                if (!itemSep()) break;
                 continue;
             }
             if (!isKind(Tok::Var)) error("expected variable in declaration");
@@ -6045,7 +6053,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
                 list->items.push_back(std::move(as));
             }
             else list->items.push_back(std::move(ve));
-            if (!matchKind(Tok::Comma)) break;
+            if (!itemSep()) break;
         }
         expectKind(Tok::RParen, ")");
         // `my (\a)` — a sigilless name has no container to leave empty

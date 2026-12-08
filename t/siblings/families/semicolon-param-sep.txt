@@ -1,0 +1,40 @@
+# A declaration list `my ( … ; … )` refused `;` between items ("expected )").
+# The class: `;` and `;;` separate parameters in every signature-shaped list — declarator lists, subsignatures, routines, pointies, signature literals.
+=== my-semi
+my ($a; $b) = 1, 2; say $a, $b;
+=== my-dsemi
+my ($a;; $b) = 1, 2; say $a, $b;
+=== my-mixed
+my ($a, $b; $c) = 1, 2, 3; say $a + $b + $c;
+=== my-coerce
+my (Int() $a; Int() $b) = "4", "5"; say $a + $b;
+=== my-typed
+my (Int $a; Str $b) = 1, "x"; say $a, $b;
+=== my-sigilless
+my (\a; \b) = 1, 2; say a + b;
+=== my-anon-type
+my ($a; Any; $c) = 1, 2, 3; say $a, $c;
+=== my-nested
+my (($a; $b); $c) = (1, 2), 3; say $a, $b, $c;
+=== my-slurpy
+my ($a; @r) = 1, 2, 3; say $a; say @r;
+=== my-bind
+my ($a; $b) := (1, 2); say $a, $b;
+=== our-semi
+our ($oa; $ob) = 1, 2; say $oa, $ob;
+=== state-semi
+for ^2 { state ($a; $b) = 1, 2; say $a + $b }
+=== has-semi
+class C { has ($.a; $.b) }; say C.new(a => 1, b => 2).b;
+=== sub-semi
+sub f($x; $y) { $x + $y }; say f(3, 4);
+=== method-semi
+class D { method m($x; $y) { $x * $y } }; say D.m(3, 4);
+=== pointy-semi
+-> $m; $n { say $m + $n }(7, 8);
+=== sig-literal
+say :($p; $q).arity;
+=== subsig-semi
+sub g(($x; $y)) { $x + $y }; say g((1, 2));
+=== sub-dsemi
+sub h($x;; $y) { $x - $y }; say h(5, 6);
