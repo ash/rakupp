@@ -1,0 +1,37 @@
+# #300: `unit module Sample; role Sample { … }` died "Redeclaration of symbol 'Sample'". The class:
+# `unit module M;` encloses every statement after it, so a role, class, grammar, subset, enum or
+# module named M declared there is M::M, inside it, not a second M beside it — as with a block
+# `module M { class M {} }`, `unit class` and `unit package`. Two such inner declarations still
+# redeclare each other.
+=== role-in-file
+unit module Sample; role Sample { method x { 1 } }; say (class :: does Sample {}).x; say Sample.^name
+=== class-in-file
+unit module Sample; class Sample { method x { 1 } }; say Sample.x; say Sample::Sample.^name
+=== grammar-in-file
+unit module Sample; grammar Sample { token TOP { a } }; say Sample.parse("a")
+=== subset-in-file
+unit module Sample; subset Sample of Int where * > 0; say 1 ~~ Sample; say -1 ~~ Sample
+=== enum-in-file
+unit module Sample; enum Sample <a b>; say Sample::b; say b.value
+=== module-in-file
+unit module Sample; module Sample { our sub f { 7 } }; say Sample::f()
+=== twice-redeclares
+unit module Sample; class Sample { }; class Sample { }
+=== role-then-class-redeclares
+unit module Sample; role Sample { }; class Sample { }
+=== unit-package-role
+unit package Sample; role Sample { }; say Sample::Sample.^name
+=== unit-class-inner-class
+unit class Sample; class Sample { }; say "ok"
+=== block-module
+module M { class M { method x { 42 } } }; say M::M.new.x; say M::M.^name
+=== role-module-used
+use lib '../lib'; need URole; say URole::make().hi; class C does URole::URole {}; say C.new.hi
+=== class-module-used
+use lib '../lib'; need UClass; say UClass::make().n; say UClass::UClass.^name
+=== grammar-module-used
+use lib '../lib'; need UGram; say UGram::UGram.parse("42")
+=== subset-module-used
+use lib '../lib'; need USub; say USub::ok(3); say USub::ok(-3)
+=== enum-module-used
+use lib '../lib'; need UEnum; say UEnum::UEnum::ub.value

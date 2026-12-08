@@ -17352,6 +17352,9 @@ void Parser::checkRedeclarations(const std::vector<StmtPtr>& stmts, bool unitSco
             // don't let it trip the redeclaration check for the real type below
             // — but after a module or a class it is one, as a second `module`
             // is, which Rakudo refuses in either order with a class
+            // `unit module M;` encloses the statements after it: a `role M` there
+            // is M::M, inside it, not a second M beside it (#300)
+            if (cd->isPackage && !cd->bracedBody) continue;
             if (cd->isPackage && !cd->isModuleDecl) {
                 if (types.count(cd->name))
                     throw ParseError("Redeclaration of symbol '" + cd->name + "'", cd->line,
