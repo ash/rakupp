@@ -47,6 +47,7 @@ say something worth quoting.
 | 29 November 2026 | [YAPC::Tokyo 2026](https://64p.org/talks/20261129-yapc-tokyo-mutsu/index.html), a talk | tokuhirom | the mutsu talk: a section on Raku++, mutsu's bench CI measuring against it, and its integer kernels as the idea behind mutsu's native kernels |
 | 2 December 2026 | [Raku Advent Calendar, Day 2](https://raku-advent.blog/2026/12/02/day-2-ringing-in-the-greetings/) | Richard Hainsworth | Raku++ compiling the docs site's greeting selector to JavaScript; Raku++ and mutsu as the year's gifts |
 | 8 December 2026 | [Raku Advent Calendar, Day 8](https://raku-advent.blog/2026/12/08/2027-is-prime-year/) | Anton Antonov | a brute-force search for expressions equal to 2027, run on Raku++; its speed against Rakudo and mutsu |
+| 8 December 2026 | [Raku Weekly 2026.49](https://rakuweekly.blog/2026/12/08/2026-49-first-advents/) | Elizabeth Mattijsen | a new standing section, *Raku++ Developments*, beside *Rakudo Core Developments*; Math::Factorial |
 
 ## Raku Weekly News
 
@@ -169,6 +170,15 @@ After that it has been steady, roughly a mention per release or per post:
 [2026.48 First Mutsu](https://rakuweekly.blog/2026/11/30/2026-48-first-mutsu/)
 (30 November 2026) opens on mutsu's 1.0.0 and links tokuhirom's YAPC::Tokyo
 slides (below), but does not name Raku++ itself, so it has no row.
+
+- [**2026.49 First Advents**](https://rakuweekly.blog/2026/12/08/2026-49-first-advents/)
+  (8 December 2026) — the first issue with a section headed *Raku++
+  Developments*, next to *Rakudo Core Developments*. It carries the week's
+  report from [news/](news/): faster factorials, the compiled grammar
+  matcher, `rakupp deps`, "did you mean", and a *Rakudo parity* list. The
+  Day 6 Advent post is in the calendar list,
+  [Math::Factorial](https://raku.land/zef:ash/Math::Factorial) among the new
+  modules and Webraku among the updated ones.
 
 ## perlancar, August 2026
 
