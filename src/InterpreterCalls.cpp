@@ -1822,10 +1822,10 @@ PRef<ValueList> Interpreter::reverseArrayAlias(Expr* listExpr) {
 // evaluated the slice once for its values: literals, plain variables, and
 // ranges and lists of them. A call, an operator or anything else may have a
 // side effect, and is left to the copying path.
-static bool pureSubscript(const Expr* e) {
+bool pureSliceSubscript(const Expr* e) {   // (also hyperInPlace's: Interpreter.h)
     if (!e) return false;
     switch (e->kind) {
-        case NK::IntLit: case NK::StrLit: return true;
+        case NK::IntLit: case NK::StrLit: case NK::NumLit: return true;
         case NK::VarExpr: {
             auto* v = static_cast<const VarExpr*>(e);
             return !v->declare && v->name.size() > 1 && (v->name[0] == '$' || v->name[0] == '@') &&
@@ -1833,23 +1833,23 @@ static bool pureSubscript(const Expr* e) {
         }
         case NK::Range: {   // (`1..*` too: the end is the array's)
             auto* r = static_cast<const RangeExpr*>(e);
-            return pureSubscript(r->from.get()) &&
-                   (pureSubscript(r->to.get()) || (r->to && r->to->kind == NK::Whatever));
+            return pureSliceSubscript(r->from.get()) &&
+                   (pureSliceSubscript(r->to.get()) || (r->to && r->to->kind == NK::Whatever));
         }
         case NK::Unary: {
             auto* u = static_cast<const Unary*>(e);
-            return u->op == "^" && !u->postfix && pureSubscript(u->operand.get());
+            return u->op == "^" && !u->postfix && pureSliceSubscript(u->operand.get());
         }
         case NK::Binary: {   // `@doors[0, $_ ... 100]` (Rosetta's "100 doors"), `@a[$i + 1]`
             auto* b = static_cast<const Binary*>(e);
             static const std::set<std::string> kPure = {"...", "...^", "+", "-", "*"};
-            return kPure.count(b->op) && pureSubscript(b->lhs.get()) && pureSubscript(b->rhs.get());
+            return kPure.count(b->op) && pureSliceSubscript(b->lhs.get()) && pureSliceSubscript(b->rhs.get());
         }
         case NK::ListExpr:
-            for (auto& it : static_cast<const ListExpr*>(e)->items) if (!pureSubscript(it.get())) return false;
+            for (auto& it : static_cast<const ListExpr*>(e)->items) if (!pureSliceSubscript(it.get())) return false;
             return true;
         case NK::ArrayLit:
-            for (auto& it : static_cast<const ArrayLit*>(e)->items) if (!pureSubscript(it.get())) return false;
+            for (auto& it : static_cast<const ArrayLit*>(e)->items) if (!pureSliceSubscript(it.get())) return false;
             return true;
         default: return false;
     }
@@ -1865,7 +1865,7 @@ Interpreter::sliceArrayView(Expr* e) {
     if (!e || e->kind != NK::Index) return nullptr;
     auto* ix = static_cast<Index*>(e);
     if (ix->isHash || ix->multiDim || !ix->adverb.empty() || !ix->base || ix->base->kind != NK::VarExpr ||
-        !pureSubscript(ix->index.get()) || ix->index->kind == NK::IntLit ||
+        !pureSliceSubscript(ix->index.get()) || ix->index->kind == NK::IntLit ||
         (ix->index->kind == NK::VarExpr && static_cast<VarExpr*>(ix->index.get())->name[0] == '$'))
         return nullptr;   // (one element is one item, not a slice)
     auto* sv = static_cast<VarExpr*>(ix->base.get());
@@ -1971,7 +1971,7 @@ Interpreter::endsArrayView(Expr* e) {
     if (m != "first") {
         size_t n = 1;
         if (!mc->args.empty()) {
-            if (mc->args.size() != 1 || !pureSubscript(mc->args[0].get())) return nullptr;
+            if (mc->args.size() != 1 || !pureSliceSubscript(mc->args[0].get())) return nullptr;
             Value nv = eval(mc->args[0].get());
             if (nv.t != VT::Int || nv.big() || nv.i < 0) return nullptr;
             if (m != "head") src->all();
@@ -2023,7 +2023,7 @@ Interpreter::endsArrayView(Expr* e) {
 // wrote @a[1]. On top of pureSubscript's: `*-1`, `"k$i"`, `$!attr`, `$i % 10`
 // and the like, over the same leaves. Anything else leaves the topic unaliased.
 static bool repeatableSubscript(const Expr* e) {
-    if (!e || pureSubscript(e)) return e != nullptr;
+    if (!e || pureSliceSubscript(e)) return e != nullptr;
     switch (e->kind) {
         case NK::NumLit: case NK::BoolLit: case NK::Whatever: return true;
         case NK::VarExpr: {   // (not `$.x`: that is a method call)
@@ -2179,7 +2179,7 @@ bool Interpreter::scalarListAlias(Expr* listExpr, std::vector<Value*>& slots, st
     if (listExpr && listExpr->kind == NK::Index) {
         auto* ix = static_cast<Index*>(listExpr);
         if (!ix->isHash || ix->multiDim || !ix->adverb.empty() || !ix->base ||
-            ix->base->kind != NK::VarExpr || !pureSubscript(ix->index.get()) ||
+            ix->base->kind != NK::VarExpr || !pureSliceSubscript(ix->index.get()) ||
             !(ix->index->kind == NK::ArrayLit || ix->index->kind == NK::ListExpr ||
               (ix->index->kind == NK::VarExpr && static_cast<VarExpr*>(ix->index.get())->name[0] == '@')))
             return false;

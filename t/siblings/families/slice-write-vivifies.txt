@@ -1,0 +1,77 @@
+# #305: `@a[0,1]»++` on an empty array, `%h<a b>»++` and `$sethash<a b>»++` changed nothing: the
+# hyper operator stepped copies of a slice's elements whenever one was missing. The class: a write
+# through a slice writes every element, making a missing one as `@a[0,1] = …` would, whatever
+# writes it — a hyper postfix or prefix, or a zip or cross of an assignment (`Z=`, `X+=`), which
+# is a list infix and so takes the whole comma list whatever its target.
+# Each element steps as the scalar `++` / `--` would: .succ / .pred, so a Str steps as a string,
+# `False--` stays False, and the postfix answers 0 for an undefined element.
+=== postfix-array-empty
+my @a; @a[0,1]»++; say @a
+=== postfix-array-gap
+my @p = 1; @p[0, 3]»++; say @p
+=== postfix-array-existing
+my @b = 1, 2, 3; @b[0,1]»++; say @b
+=== postfix-hash-empty
+my %h; %h<a b>»++; say %h.sort
+=== postfix-hash-mixed
+my %m = a => 1; %m{'a', 'z'}»++; say %m.sort
+=== postfix-hash-existing
+my %g = a => 1, b => 2; %g<a b>»++; say %g.sort
+=== postfix-sethash
+my $s = SetHash.new; $s<a b>»++; say $s.keys.sort
+=== postfix-baghash
+my $b = BagHash.new(<a>); $b<a b>»++; say $b.sort
+=== postfix-decrement-sethash-removes
+my $s = SetHash.new(<a b>); $s<a c>»--; say $s.keys.sort
+=== postfix-decrement-array
+my @k = 1, 2, 3; @k[1..2]»--; say @k
+=== method-form-postfix
+my @d; @d[0,1]».++; say @d
+=== prefix-hash-empty
+my %n; ++«%n<a b>; say %n.sort
+=== prefix-array-empty
+my @n; --«@n[0, 2]; say @n
+=== postfix-result
+my @a = 5; say (@a[0, 1]»++).raku
+=== hyper-assign-op-still-works
+my %q; %q<a b> »+=» 5; say %q.sort
+=== zip-assign-slice
+my @g = 1, 2, 3; @g[0, 1] Z= 7, 8; say @g
+=== zip-assign-slice-parens
+my @g = 1, 2, 3; @g[0, 1] Z= (7, 8); say @g
+=== zip-assign-empty
+my @z; @z[0,1] Z= 7, 8; say @z
+=== zip-assign-shorter-rhs
+my @z = 1, 2, 3; @z[0, 1, 2] Z= 9; say @z
+=== zip-assign-hash
+my %h; %h<a b> Z= 1, 2; say %h.sort
+=== zip-plus-assign-hash
+my %h = a => 1; %h<a b> Z+= 10, 20; say %h.sort
+=== cross-plus-assign
+my @b = 1, 2; @b[0,1] X+= 10, 20; say @b
+=== zip-assign-endless-rhs
+my @c; @c[1,2] Z= 1..*; say @c
+=== zip-assign-scalar
+my $x; $x Z= 1, 2; say $x
+=== cross-assign-scalar
+my $y; $y X= 1, 2; say $y
+=== zip-plus-assign-scalar
+my $x = 1; $x Z+= 3, 4; say $x
+=== zip-assign-one-element
+my @a = 1, 2, 3; @a[0] Z= 5, 6; say @a
+=== zip-assign-list-of-scalars
+my ($p, $q); ($p, $q) Z= 1, 2; say $p, $q
+=== zip-assign-sethash
+my $s = SetHash.new; $s<a b c> Z= True, False, True; say $s.keys.sort
+=== loop-write-existing
+my @a = 1, 2, 3; $_++ for @a[0, 1]; say @a
+=== read-does-not-vivify
+my %r; my @x = %r<a b>; say %r.elems; my @r; my @y = @r[0, 1]; say @r.elems
+=== step-bool-saturates
+my @f = False, True; @f»--; say @f; my @g = False, True; ++«@g; say @g
+=== step-str-succ
+my @s = "a", "z", "a9"; @s»++; say @s; my @t = "b", "ab"; --«@t; say @t
+=== step-undefined-answers-zero
+my @u = Any, Any; say (@u»++).raku; say @u
+=== step-rat
+my @n = 1.5, 2; @n»++; say @n

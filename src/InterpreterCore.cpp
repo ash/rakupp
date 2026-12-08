@@ -17417,6 +17417,14 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             }
         }
     }
+    // `@a[0, 1] Z= 7, 8`, `%h<a b> X+= 1`: a zip or cross of an assignment over a
+    // SLICE writes each element (made when absent), as `»++` does (sliceRewrite,
+    // #305); and over a LIST of containers, `($p, $q) Z= 1, 2`, each container
+    if (a->op.size() >= 2 && (a->op[0] == 'Z' || a->op[0] == 'X') && a->op.back() == '=' &&
+        (a->target->kind == NK::Index || a->target->kind == NK::ListExpr)) {
+        Value zx;
+        if (zipCrossAssignEach(a, zx)) return sink ? Value::any() : zx;
+    }
     g_lvAttrSigil = 0;
     const bool opElemTarget = a->target->kind == NK::Index;
     if (opElemTarget) { tctx().viewMirrorArr.reset(); tctx().lastLvalueElemType.clear(); }
@@ -17544,7 +17552,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             if (binop == "Z") for (size_t i = 0; i < es.size() && i < rs.size(); i++) es[i] = rs[i];
             else              for (auto& e : es) e = rs.back();
         }
-        else if (!rs.empty()) slotStore(lv, rs.back());
+        else if (!rs.empty()) slotStore(lv, binop == "Z" ? rs.front() : rs.back());   // (one container: Z pairs it with the first)
         return opDone();
     }
     // `$a Z+= 2` / `@a Z~= <x y>` — the zip of an ASSIGNMENT operator applies

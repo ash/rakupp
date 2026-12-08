@@ -2930,6 +2930,12 @@ public:
     // `@a[KEYS] = …` on the resolved container (InterpreterCore.cpp)
     Value sliceStore(Value& base, const Value& keys, ValueList ks, const Value& rv, bool isHash, bool wholeSlice,
                      const std::string& containerName);
+    // A write through every element of a SLICE (`@a[0, 1]»++`, `%h<a b> Z= 1, 2`): `f` maps
+    // what they hold to what to store, which sliceStore then stores (InterpreterOperators.cpp)
+    bool sliceRewrite(Index* ix, const std::function<ValueList(const ValueList&)>& f, Value& out);
+    // `@a[0, 1] Z= 7, 8`, `%h<a b> X+= 1`, `($p, $q) Z= 1, 2`: a zip or cross of an
+    // assignment over each element or container (InterpreterOperators.cpp)
+    bool zipCrossAssignEach(struct Assign* a, Value& out);
     // `-> (:$key, :$value)`: the arguments a value binds as against a sub-signature
     // with these named keys (a compiled loop's too), and the keys a signature names
     ValueList subSigCapture(const Value& v, const std::vector<std::string>& keys, bool* list = nullptr);

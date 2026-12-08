@@ -1,0 +1,109 @@
+=== postfix-array-empty
+| [1 1]
+[exit 0]
+=== postfix-array-gap
+| [2 (Any) (Any) 1]
+[exit 0]
+=== postfix-array-existing
+| [2 3 3]
+[exit 0]
+=== postfix-hash-empty
+| (a => 1 b => 1)
+[exit 0]
+=== postfix-hash-mixed
+| (a => 2 z => 1)
+[exit 0]
+=== postfix-hash-existing
+| (a => 2 b => 3)
+[exit 0]
+=== postfix-sethash
+| (a b)
+[exit 0]
+=== postfix-baghash
+| (a => 2 b => 1)
+[exit 0]
+=== postfix-decrement-sethash-removes
+| (b)
+[exit 0]
+=== postfix-decrement-array
+| [1 1 2]
+[exit 0]
+=== method-form-postfix
+| [1 1]
+[exit 0]
+=== prefix-hash-empty
+| (a => 1 b => 1)
+[exit 0]
+=== prefix-array-empty
+| [-1 (Any) -1]
+[exit 0]
+=== postfix-result
+| (5, 0)
+[exit 0]
+=== hyper-assign-op-still-works
+| (a => 5 b => 5)
+[exit 0]
+=== zip-assign-slice
+| [7 8 3]
+[exit 0]
+=== zip-assign-slice-parens
+| [7 8 3]
+[exit 0]
+=== zip-assign-empty
+| [7 8]
+[exit 0]
+=== zip-assign-shorter-rhs
+| [9 2 3]
+[exit 0]
+=== zip-assign-hash
+| (a => 1 b => 2)
+[exit 0]
+=== zip-plus-assign-hash
+| (a => 11 b => 20)
+[exit 0]
+=== cross-plus-assign
+| [31 32]
+[exit 0]
+=== zip-assign-endless-rhs
+| [(Any) 1 2]
+[exit 0]
+=== zip-assign-scalar
+| 1
+[exit 0]
+=== cross-assign-scalar
+| 2
+[exit 0]
+=== zip-plus-assign-scalar
+| 4
+[exit 0]
+=== zip-assign-one-element
+| [5 2 3]
+[exit 0]
+=== zip-assign-list-of-scalars
+| 12
+[exit 0]
+=== zip-assign-sethash
+| (a c)
+[exit 0]
+=== loop-write-existing
+| [2 3 3]
+[exit 0]
+=== read-does-not-vivify
+| 0
+| 0
+[exit 0]
+=== step-bool-saturates
+| [False False]
+| [True True]
+[exit 0]
+=== step-str-succ
+| [b aa b0]
+| [a aa]
+[exit 0]
+=== step-undefined-answers-zero
+| [0, 0]
+| [1 1]
+[exit 0]
+=== step-rat
+| [2.5 3]
+[exit 0]

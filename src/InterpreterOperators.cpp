@@ -511,8 +511,8 @@ Value Interpreter::hyperUnary(const std::string& op, Value v) {
                 if (!isMultiNoMatch(e)) throw;
             }
         }
-        if (op == "++" || op == "--") {
-            Value nv = applyBinOp(op == "++" ? "+" : "-", x, Value::integer(1));
+        if (op == "++" || op == "--") {   // each element steps as `++$x` does: .succ / .pred
+            Value nv = stepValue(x, op == "++");
             x = nv;
             return nv;
         }
@@ -536,9 +536,10 @@ Value Interpreter::hyperPostfixApply(const std::string& op, Value v) {
     Value res = hyperWalk(v, [&](Value& x) -> Value {
         if (op == "++" || op == "--") {
             Value old = x;
-            x = applyBinOp(op == "++" ? "+" : "-", x, Value::integer(1));
+            x = stepValue(x, op == "++");      // as `$x++` steps: .succ / .pred (`False--` stays False)
             x.pairKeyRawM() = old.pairKeyShared();
-            return old;                       // postfix yields the OLD value
+            // postfix yields the OLD value — 0 for an undefined one, as `$x++` does
+            return isDefined(old) || old.t == VT::Bool ? old : Value::integer(0);
         }
         if (userPost) return callCallable(*userPost, ValueList{x});
         if (op == "i") return postfixI(x);
@@ -580,6 +581,20 @@ Value Interpreter::hyperInPlace(const std::string& op, Expr* operand, bool prefi
         throw RakuError{Value::typeObj("X::Multi::NoMatch"),
             "Cannot resolve caller " + std::string(prefix ? "prefix" : "postfix") + ":<" + op + ">(" + e0.typeName() +
             ":D); the following candidates match the type but require mutable arguments"};
+    }
+    // a SLICE's elements are written whether they exist or not: `@a[0, 1]»++` on an
+    // empty @a makes both, and `$set<a b>»++` adds the keys (sliceRewrite, #305)
+    if ((op == "++" || op == "--") && operand->kind == NK::Index &&
+        (!got || pureSliceSubscript(static_cast<Index*>(operand)->index.get()))) {
+        Value r, out;
+        auto step = [&](const ValueList& olds) {
+            Value tmp = Value::array();
+            tmp.isList = true;
+            *tmp.arr() = olds;
+            r = prefix ? hyperUnary(op, tmp) : hyperPostfixApply(op, tmp);
+            return *tmp.arr();
+        };
+        if (sliceRewrite(static_cast<Index*>(operand), step, out)) return r;
     }
     std::vector<Value*> slots;
     const bool steps = !prefix || op == "++" || op == "--";
@@ -4158,6 +4173,102 @@ Value rtParameterizeType(const Value& type, const Value& param) {
     Value ty = Value::typeObj(type.s);
     ty.ofTypeM() = type.ofType().empty() ? param.s.copyText() : type.ofType() + "," + param.s;
     return ty;
+}
+
+
+// A write through every element of a SLICE — `@a[0, 1]»++`, `$set<a b>»++`,
+// `%h<a b> Z= 1, 2`. What each element holds now (read as `@a[…]` reads it,
+// vivifying nothing) goes to `f`, and the values it answers go back through
+// sliceStore, exactly as `@a[0, 1] = …` would store them: a missing element is
+// MADE by the write, as Rakudo's slice containers are, and a QuantHash or a
+// typed container applies its own rule (#305). `f` may answer fewer values
+// than there are elements; only that many are written. False, and nothing
+// stored, when `ix` is not a slice of a container this can store into (a
+// subscript it had to evaluate to learn that is parked for the caller).
+bool Interpreter::sliceRewrite(Index* ix, const std::function<ValueList(const ValueList&)>& f, Value& out) {
+    if (!ix->index || ix->multiDim || !ix->adverb.empty() || !ix->base || ix->base->kind == NK::Call) return false;
+    const NK k = ix->index->kind;
+    if (!(k == NK::ListExpr || k == NK::ArrayLit || k == NK::Range ||
+          (k == NK::VarExpr && static_cast<VarExpr*>(ix->index.get())->name[0] == '@')))
+        return false;
+    Value keys = subscriptKey(ix->index.get());
+    if (!((keys.t == VT::Array || keys.t == VT::Range) && !keys.itemized) || keys.ext()) {
+        parkSubscript(ix->index.get(), keys);
+        return false;
+    }
+    Value* bp = lvalue(ix->base.get(), /*asInvocant=*/true);
+    if (!bp) { parkSubscript(ix->index.get(), keys); return false; }
+    // (a Range resolves against the container: the read and the store agree on it)
+    ValueList ks = keys.t == VT::Range ? ValueList() : keys.flatten();
+    parkSubscript(ix->index.get(), keys);
+    const ValueList olds = eval(ix).flatten();
+    ValueList news = f(olds);
+    if (news.size() < olds.size()) {
+        if (!ks.empty()) ks.resize(news.size());
+        else for (size_t i = news.size(); i < olds.size(); i++) news.push_back(olds[i]);   // (a Range's: as it was)
+    }
+    Value rv = Value::array();
+    rv.isList = true;
+    *rv.arr() = std::move(news);
+    out = sliceStore(*bp, keys, std::move(ks), rv, ix->isHash, false, containerNameOf(ix->base.get(), ix->isHash ? '%' : '@'));
+    rwWriteThrough(ix->base.get());
+    return true;
+}
+
+// The metaop over an assignment, applied to each element of a SLICE or each
+// container of a LIST: `@a[0, 1] Z= 7, 8`, `%h<a b> Z+= 1, 2`, `($p, $q) Z= 1, 2`.
+// Z pairs element i with value i, as many as the shorter side has; X applies
+// every value to each element in turn (`@b[0, 1] X+= 10, 20` adds 30 to both).
+// A missing element is made by the write (sliceRewrite, #305). False when the
+// target is neither, which leaves it to the whole-container path.
+bool Interpreter::zipCrossAssignEach(Assign* a, Value& out) {
+    const bool zip = a->op[0] == 'Z';
+    const std::string inner = a->op.substr(1, a->op.size() - 2);   // "" for `Z=` and `X=`
+    auto combine = [&](Value cur, const Value& r) -> Value {
+        if (inner.empty()) return r;
+        if (cur.t == VT::Any || cur.t == VT::Nil || cur.t == VT::Type) {   // (as `$x Z+= 2` starts)
+            if (inner == "+" || inner == "-") cur = Value::integer(0);
+            else if (inner == "*" || inner == "**") cur = Value::integer(1);
+            else if (inner == "~") cur = Value::str("");
+        }
+        return applyBinOp(inner, cur, r);
+    };
+    auto valuesOf = [&](size_t want) -> ValueList {
+        Value rhs = eval(a->value.get());
+        if ((rhs.t == VT::Range && isEndlessRange(rhs)) || (rhs.t == VT::Array && rhs.ext()))
+            rhs = methodCall(rhs, "head", ValueList{Value::integer((long long)want)});
+        if (rhs.t == VT::Range) return rhs.flatten();
+        if (rhs.t == VT::Array && rhs.arr() && !rhs.itemized) return rhs.flatten();
+        return ValueList{rhs};
+    };
+    auto apply = [&](const ValueList& olds) {
+        const ValueList rs = valuesOf(olds.size());
+        ValueList news;
+        if (zip) for (size_t i = 0; i < olds.size() && i < rs.size(); i++) news.push_back(combine(olds[i], rs[i]));
+        else if (!rs.empty())
+            for (const Value& o : olds) {
+                Value v = o;
+                for (const Value& r : rs) v = combine(v, r);
+                news.push_back(v);
+            }
+        return news;
+    };
+    if (a->target->kind == NK::Index) return sliceRewrite(static_cast<Index*>(a->target.get()), apply, out);
+    // a list of scalar containers, each assigned as `$p = …` would be
+    auto* le = static_cast<ListExpr*>(a->target.get());
+    if (le->items.empty()) return false;
+    for (auto& it : le->items) {
+        if (!it || it->kind != NK::VarExpr) return false;
+        auto* v = static_cast<VarExpr*>(it.get());
+        if (v->declare || v->name.size() < 2 || v->name[0] != '$') return false;
+    }
+    ValueList olds;
+    for (auto& it : le->items) olds.push_back(eval(it.get()));
+    const ValueList news = apply(olds);
+    out = Value::array();
+    out.isList = true;
+    for (size_t i = 0; i < news.size(); i++) out.arr()->push_back(assignChecked(le->items[i].get(), news[i]));
+    return true;
 }
 
 } // namespace rakupp

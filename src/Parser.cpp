@@ -3438,12 +3438,10 @@ ExprPtr Parser::parseExpr(int minbp) {
                 for (int k = 0; k < metaToks; k++) advance();
                 auto as = std::make_unique<Assign>();
                 as->op = in.op + meta;            // "X*=" — evalAssign folds off the `=`
-                // an ARRAY target takes the whole comma list (`@a Z+= 3, 2, 1`)
-                bool listTgt = lhs->kind == NK::ListExpr ||
-                    (lhs->kind == NK::VarExpr && !static_cast<VarExpr*>(lhs.get())->name.empty() &&
-                     (static_cast<VarExpr*>(lhs.get())->name[0] == '@' || static_cast<VarExpr*>(lhs.get())->name[0] == '%'));
+                // a list infix: whatever the target, it takes the whole comma list
+                // (`@a Z+= 3, 2, 1`, and `@a[0, 1] Z= 7, 8` and `$x Z+= 3, 4` too: #305)
                 as->target = std::move(lhs);
-                as->value = parseExpr(listTgt ? BP_ZIP : BP_ASSIGN);
+                as->value = parseExpr(BP_ZIP);
                 lhs = std::move(as);
                 continue;
             }

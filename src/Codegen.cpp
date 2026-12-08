@@ -36,7 +36,7 @@ std::string introspectionRefusal(const Program&, bool evalCut); bool introspecti
 const char* routineIntrospectionRefusal(const Program&);
 bool exprMayUseTopic(const Expr* e);   // Interpreter.cpp: may `e` read or write `$_`?
 std::string shadowRefusal(Program& prog); std::string importClashRefusal(const Program&, const std::set<std::string>&);
-const char* builtinRefusal(const std::string& name, bool inTopic); const char* curriedSubscriptRefusal(const Expr* e);   // codegen/Refusals.cpp, as are:
+const char* builtinRefusal(const std::string& name, bool inTopic); const char* curriedSubscriptRefusal(const Expr* e); const char* zipAssignRefusal(const Assign* a);   // codegen/Refusals.cpp, as are:
 const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
 bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
@@ -5432,8 +5432,8 @@ struct Codegen {
         const std::string ubinop = a->written().substr(0, a->written().size() - 1);   // `×=`: `infix:<×>`
         // A user `infix:<op>` in reach goes ahead of every lane below, each of
         // which computes the built-in itself
-        if (metaOverDeclared(binop))
-            unsupported("the metaoperator assignment `" + a->op + "` over the program's own infix");
+        if (metaOverDeclared(binop)) unsupported("the metaoperator assignment `" + a->op + "` over the program's own infix");
+        if (const char* why = zipAssignRefusal(a)) unsupported(why);   // (Refusals.cpp)
         if (std::string ua = userOpAssign(tgt, ubinop, binop, rhs); !ua.empty()) return ua;
         knownOp(binop);
         // `@a[$y; $x] += 1` — a multi-dim slot is not a reference into a buffer, so

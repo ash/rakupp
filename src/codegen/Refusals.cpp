@@ -486,4 +486,17 @@ std::string importClashRefusal(const Program& prog, const std::set<std::string>&
     return why;
 }
 
+
+// A zip or cross of an assignment (`@a[0, 1] Z= 7, 8`, `$x Z+= 3, 4`, `@b X+= 10,
+// 20`) writes each element or container of its target in turn, Z pairing them
+// with the values and X applying every value to each, a missing element made
+// by the write (#305). Native code read it as `A = A Z B`, which built a list
+// of pairs: `my $x; $x Z= 1, 2` held ((Any) 1). The interpreter's.
+const char* zipAssignRefusal(const Assign* a) {
+    const std::string& op = a->op;
+    if (op.size() >= 2 && (op[0] == 'Z' || op[0] == 'X') && op.back() == '=')
+        return "a zip or cross metaoperator over an assignment";
+    return nullptr;
+}
+
 }  // namespace rakupp
