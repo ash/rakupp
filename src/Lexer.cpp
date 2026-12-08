@@ -890,6 +890,9 @@ std::vector<std::string> precTraitsOfTokens(const std::vector<Token>& t, size_t 
 }
 
 void Lexer::scanUserOps() {
+    // Only a declaration written as CODE declares: `"our sub term:<$x>"` in a
+    // string, or `sub prefix:</>` in pod or a comment, is text (#314)
+    const std::vector<bool> code = codeBytes(src_);
     for (size_t p = src_.find("infix:<"); p != std::string::npos; p = src_.find("infix:<", p + 1)) {
         size_t b = p + 7, e = b;
         while (e < src_.size() && (ascii::isalnum((unsigned char)src_[e]) || src_[e] == '_' || src_[e] == '-')) e++;
@@ -898,6 +901,7 @@ void Lexer::scanUserOps() {
     // `sub circumfix:<w ">` — a closer that is a double quote. In TERM position
     // `"` still opens a string; right after a term it can only be the closer.
     for (size_t p = src_.find("circumfix:<"); p != std::string::npos; p = src_.find("circumfix:<", p + 1)) {
+        if (!code[p]) continue;
         size_t close = src_.find('>', p + 11);
         if (close == std::string::npos) continue;
         std::string in = src_.substr(p + 11, close - p - 11);
@@ -907,6 +911,7 @@ void Lexer::scanUserOps() {
     }
     // `circumfix:<<$x>>` / `<< {sym} >>` — the parts live in a constant
     for (size_t p = src_.find("circumfix:<<"); p != std::string::npos; p = src_.find("circumfix:<<", p + 1)) {
+        if (!code[p]) continue;
         size_t close = src_.find(">>", p + 12);
         if (close == std::string::npos) continue;
         std::string in = src_.substr(p + 12, close - p - 12);
@@ -929,6 +934,7 @@ void Lexer::scanUserOps() {
     // `circumfix:["@", "@"]` — quoted parts; a SIGIL among them is an operator
     // where no variable can start (see userSigilOps_)
     for (size_t p = src_.find("circumfix:["); p != std::string::npos; p = src_.find("circumfix:[", p + 1)) {
+        if (!code[p]) continue;
         size_t close = src_.find(']', p + 11);
         if (close == std::string::npos) continue;
         std::string in = src_.substr(p + 11, close - p - 11);
@@ -959,15 +965,10 @@ void Lexer::scanUserOps() {
                 if (b >= kl && src_.compare(b - kl, kl, kw) == 0 &&
                     (b == kl || !ascii::isalnum((unsigned char)src_[b - kl - 1]))) { decl = true; break; }
             }
-            if (!decl) continue;
-            // …and not inside a LINE COMMENT. This scan runs over raw source, so a
-            // declaration quoted in a comment ("`sub prefix:</>` takes the slash")
-            // otherwise disables `/…/` for everything below it.
-            {
-                size_t ls = src_.rfind('\n', p);
-                ls = (ls == std::string::npos) ? 0 : ls + 1;
-                if (std::memchr(src_.data() + ls, '#', p - ls)) continue;
-            }
+            // …and the declaration is code: not text in a comment ("`sub prefix:</>`
+            // takes the slash" otherwise disables `/…/` for everything below it), pod,
+            // a string or a heredoc
+            if (!decl || !code[p]) continue;
             size_t o = p + cl;
             std::string name;
             size_t close = std::string::npos;
@@ -2230,27 +2231,111 @@ bool Lexer::isQuoteKeyword(const std::string& w) {
     return kQuoteWords.count(w) > 0;
 }
 
-// Every `sub NAME` DECLARATION in `src`, reported to `cb`. Textual, because it
-// runs before anything has been lexed, so it is deliberately narrow: a line
-// comment is skipped, and the name must be followed by what a declaration puts
-// there — a signature, a body, or a trait. Prose in a comment ("declare sub tr
-// to see it") therefore does not count, and neither does `subset` or `&sub`.
-void Lexer::scanDeclaredSubNames(
-    const std::string& src,
-    const std::function<void(const std::string& name, size_t at, size_t scopeEnd)>& cb) {
-    // Declarations are buffered per BLOCK, because a block's end is not known
-    // until its `}` is reached. `open` is a stack of brace depths; level 0 is the
-    // unit itself and closes at end of source.
-    struct Pending { std::string name; size_t at; };
-    std::vector<std::vector<Pending>> open(1);
+bool Lexer::keywordStartsAt(const std::string& src, size_t p) {
+    if (p == 0) return true;
+    const char b = src[p - 1];
+    return !rakuIdentCont(b) && (b == 0 || !std::strchr("-'.!$@%&:^<", b));
+}
+
+// Whether `p` is the first non-blank byte of its line (where pod can start)
+static bool atLineStart(const std::string& src, size_t p) {
+    while (p > 0 && (src[p - 1] == ' ' || src[p - 1] == '\t')) p--;
+    return p == 0 || src[p - 1] == '\n';
+}
+
+// Past the span a bracket at `pos` opens — `(…)`, `[[…]]`, `«…»`, nesting —
+// or npos when no bracket opens there.
+static size_t bracketedEnd(const std::string& src, size_t pos) {
+    static const char* const kPairs[][2] = {
+        {"(", ")"}, {"[", "]"}, {"{", "}"}, {"<", ">"}, {"\xC2\xAB", "\xC2\xBB"}};
+    for (auto& pr : kPairs) {
+        const size_t ol = std::strlen(pr[0]);
+        if (src.compare(pos, ol, pr[0]) != 0) continue;
+        std::string o, c;                       // `#`((…))`: the opener repeats
+        while (src.compare(pos + o.size(), ol, pr[0]) == 0) { o += pr[0]; c += pr[1]; }
+        int depth = 0;
+        for (size_t i = pos; i < src.size();) {
+            if (src.compare(i, o.size(), o) == 0) { depth++; i += o.size(); }
+            else if (src.compare(i, c.size(), c) == 0) { i += c.size(); if (--depth == 0) return i; }
+            else i++;
+        }
+        return src.size();
+    }
+    return std::string::npos;
+}
+
+// Where code resumes after the pod directive at `pos` (an `=` first on its
+// line, a letter after it): `=begin NAME` runs to its `=end NAME` line,
+// `=finish` to the end of the source, and an abbreviated or paragraph block
+// (`=for`, `=head1`, `=item`, `=comment`, …) to the first blank line.
+static size_t podBlockEnd(const std::string& src, size_t pos) {
+    auto lineEnd = [&](size_t p) { size_t e = src.find('\n', p); return e == std::string::npos ? src.size() : e; };
+    size_t we = pos + 1;
+    while (we < src.size() && (rakuIdentCont(src[we]) || src[we] == '-')) we++;
+    const std::string word = src.substr(pos + 1, we - pos - 1);
+    if (word == "finish") return src.size();
+    if (word == "begin") {
+        size_t nb = std::min(src.find_first_not_of(" \t", we), src.size()), ne = nb;
+        while (ne < src.size() && (rakuIdentCont(src[ne]) || src[ne] == '-' || src[ne] == ':')) ne++;
+        const std::string name = src.substr(nb, ne - nb);
+        for (size_t l = lineEnd(pos); l < src.size(); l = lineEnd(l + 1)) {
+            const size_t a = src.find_first_not_of(" \t", l + 1);
+            if (a == std::string::npos) break;
+            if (src.compare(a, 4, "=end") != 0 || (a + 4 < src.size() && rakuIdentCont(src[a + 4]))) continue;
+            const size_t b = std::min(src.find_first_not_of(" \t", a + 4), src.size());
+            if (src.compare(b, name.size(), name) == 0 &&
+                (b + name.size() >= src.size() || !rakuIdentCont(src[b + name.size()])))
+                return lineEnd(a);
+        }
+        return src.size();
+    }
+    for (size_t l = lineEnd(pos); l < src.size(); l = lineEnd(l + 1)) {
+        const size_t a = src.find_first_not_of(" \t\r", l + 1);
+        if (a == std::string::npos || src[a] == '\n') return l + 1;   // a blank line
+    }
+    return src.size();
+}
+
+// Whether the `<` at `pos` opens a WORD LIST (`set <a b>`, `(<x y>)`), not
+// less-than: it starts a line or follows an opener, a comma, `=`, `;` or a bare
+// word (a listop), with blank space between. Glued to a term it subscripts.
+static bool angleOpensWords(const std::string& src, size_t pos) {
+    size_t b = pos;
+    while (b > 0 && (src[b - 1] == ' ' || src[b - 1] == '\t')) b--;
+    if (b == 0 || (src[b - 1] && std::strchr("([{,=;\n", src[b - 1]))) return true;
+    if (b == pos) return false;
+    size_t w = b;
+    while (w > 0 && (rakuIdentCont(src[w - 1]) || src[w - 1] == '-')) w--;
+    return w < b && !ascii::isdigit((unsigned char)src[w]) && Lexer::keywordStartsAt(src, w);
+}
+
+// Past a quote word's span at `pos` — `q{…}`, `qq[…]`, `Q(…)`, `qw<…>`, `q/…/` —
+// or npos. (`q:to/END/` is a heredoc, and `Q｢…｣` the ｢…｣ rule's.)
+static size_t quoteWordSpanEnd(const std::string& src, size_t pos) {
+    size_t w = pos;
+    while (w < src.size() && std::strchr("qQwx", src[w]) && src[w]) w++;
+    static const std::set<std::string> kWords = {"q", "qq", "Q", "qw", "qqw", "qww", "qqww", "qx", "qqx", "Qw"};
+    if (w == pos || !kWords.count(src.substr(pos, w - pos)) || w >= src.size()) return std::string::npos;
+    if (src[w] == '/') {
+        size_t e = w + 1;
+        while (e < src.size() && src[e] != '/') e += (src[e] == '\\' && e + 1 < src.size()) ? 2 : 1;
+        return std::min(e + 1, src.size());
+    }
+    return bracketedEnd(src, w);
+}
+
+std::vector<bool> Lexer::codeBytes(const std::string& src) {
+    std::vector<bool> code(src.size(), true);
+    auto text = [&](size_t a, size_t b) { for (b = std::min(b, src.size()); a < b; a++) code[a] = false; };
     std::vector<std::string> heredocs;   // the terminators of heredocs opened on this line
     size_t pos = 0;
     while (pos < src.size()) {
-        // A heredoc's body is text too, from the line after its `:to/END/` to the
-        // line that is END: a test that carries a program as a heredoc read that
+        const char c = src[pos];
+        // A heredoc's body, from the line after its `:to/END/` to the line that
+        // is END: a test that carries a program as a heredoc read that
         // program's `sub q(…)` as this file's, and its later `q[…]` was a call.
-        if (src[pos] == '\n' && !heredocs.empty()) {
-            pos++;
+        if (c == '\n' && !heredocs.empty()) {
+            const size_t from = ++pos;
             for (const std::string& t : heredocs)
                 while (pos < src.size()) {
                     size_t e = src.find('\n', pos);
@@ -2262,25 +2347,98 @@ void Lexer::scanDeclaredSubNames(
                     if (last) break;
                 }
             heredocs.clear();
+            text(from, pos);
             continue;
         }
-        if (src[pos] == ':' && (src.compare(pos, 3, ":to") == 0 || src.compare(pos, 8, ":heredoc") == 0) &&
+        if (c == ':' && (src.compare(pos, 3, ":to") == 0 || src.compare(pos, 8, ":heredoc") == 0) &&
             pos > 0 && rakuIdentCont(src[pos - 1])) {   // (`q:to`, `qq:to`, `Q:heredoc`)
             size_t d = pos + (src[pos + 1] == 't' ? 3 : 8);
             const char o = d < src.size() ? src[d] : 0;
-            const char c = o == '<' ? '>' : o == '[' ? ']' : o == '{' ? '}' : o;
+            const char cl = o == '<' ? '>' : o == '[' ? ']' : o == '{' ? '}' : o;
             if (o == '/' || o == '<' || o == '[' || o == '{' || o == '\'' || o == '"') {
-                const size_t e = src.find(c, d + 1);
+                const size_t e = src.find(cl, d + 1);
                 if (e != std::string::npos && e > d + 1 && src.find('\n', d) > e) {
                     heredocs.push_back(src.substr(d + 1, e - d - 1));
+                    text(pos, e + 1);
                     pos = e + 1;
                     continue;
                 }
             }
         }
-        // Brace tracking rides along with the same skipping the scan already does
-        // for comments and quoted text. It can still be fooled by a brace inside a
-        // construct this textual pass does not understand (a regex, a heredoc); an
+        // a comment: to the end of the line, or a bracketed one (`#`( … )`, and
+        // the declarator forms `#|{ … }` / `#=[ … ]`)
+        if (c == '#' && !(pos && src[pos - 1] == '\\')) {
+            size_t e = std::string::npos;
+            if (pos + 2 < src.size() && (src[pos + 1] == '`' || src[pos + 1] == '|' || src[pos + 1] == '='))
+                e = bracketedEnd(src, pos + 2);
+            if (e == std::string::npos) e = std::min(src.find('\n', pos), src.size());
+            text(pos, e);
+            pos = e;
+            continue;
+        }
+        if (c == '=' && pos + 1 < src.size() && ascii::isalpha((unsigned char)src[pos + 1]) && atLineStart(src, pos)) {
+            const size_t e = podBlockEnd(src, pos);
+            text(pos, e);
+            pos = e;
+            continue;
+        }
+        // A word list is text, and a quote in it is a word: `set <T* ' ">` opens no string
+        if (c == '<' && pos + 1 < src.size() && !std::strchr("<=-~", src[pos + 1]) && angleOpensWords(src, pos)) {
+            const size_t e = src.find('>', pos + 1);
+            if (e != std::string::npos && e < src.find('\n', pos)) { text(pos, e + 1); pos = e + 1; continue; }
+        }
+        // Quoted text. A regression test carries the program `'sub q($x) { … }'`
+        // as a STRING to be EVAL'd. A `'` that continues an identifier (`don't`)
+        // is not a quote; skipping from one of those only loses a declaration,
+        // which is the safe way to be wrong here.
+        if ((c == '\'' || c == '"') && !(pos && rakuIdentCont(src[pos - 1]) && c == '\'')) {
+            size_t e = pos + 1;
+            while (e < src.size() && src[e] != c) e += (src[e] == '\\' && e + 1 < src.size()) ? 2 : 1;
+            text(pos, e + 1);
+            pos = e + 1;
+            continue;
+        }
+        // …and a ｢…｣ span, whichever quote word opens it (the brackets nest):
+        // `Q｢class Q { … }｣` is text
+        if (src.compare(pos, 3, "\xEF\xBD\xA2") == 0) {
+            const size_t from = pos;
+            int depth = 0;
+            while (pos < src.size()) {
+                if (src.compare(pos, 3, "\xEF\xBD\xA2") == 0) { depth++; pos += 3; }
+                else if (src.compare(pos, 3, "\xEF\xBD\xA3") == 0) { pos += 3; if (--depth == 0) break; }
+                else pos++;
+            }
+            text(from, pos);
+            continue;
+        }
+        if ((c == 'q' || c == 'Q') && keywordStartsAt(src, pos)) {
+            const size_t e = quoteWordSpanEnd(src, pos);
+            if (e != std::string::npos) { text(pos, e); pos = e; continue; }
+        }
+        pos++;
+    }
+    return code;
+}
+
+// Every `sub NAME` DECLARATION in `src`, reported to `cb`. Textual, because it
+// runs before anything has been lexed, so it is deliberately narrow: only code
+// counts (codeBytes: not comments, pod, strings or heredocs), and the name must be followed by what a declaration puts
+// there — a signature, a body, or a trait. Prose in a comment ("declare sub tr
+// to see it") therefore does not count, and neither does `subset` or `&sub`.
+void Lexer::scanDeclaredSubNames(
+    const std::string& src,
+    const std::function<void(const std::string& name, size_t at, size_t scopeEnd)>& cb) {
+    // Declarations are buffered per BLOCK, because a block's end is not known
+    // until its `}` is reached. `open` is a stack of brace depths; level 0 is the
+    // unit itself and closes at end of source.
+    struct Pending { std::string name; size_t at; };
+    std::vector<std::vector<Pending>> open(1);
+    const std::vector<bool> code = codeBytes(src);
+    size_t pos = 0;
+    while (pos < src.size()) {
+        if (!code[pos]) { pos++; continue; }   // comments, pod, quoted text, heredocs
+        // Brace tracking counts code braces only. It can still be fooled by a brace
+        // inside a construct this textual pass does not understand (a regex); an
         // underflow therefore falls back to unit level rather than guessing, and a
         // scope that comes out too NARROW merely leaves the quote reading in place,
         // which is where this wants to be wrong.
@@ -2293,32 +2451,6 @@ void Lexer::scanDeclaredSubNames(
             pos++;
             continue;
         }
-        if (src[pos] == '#') { pos = src.find('\n', pos); if (pos == std::string::npos) return; continue; }
-        // Quoted text is not code. A regression test carries the program
-        // `'sub q($x) { … }'` as a STRING to be EVAL'd, and reading that as this
-        // file's own declaration turned its `q:to/END/` heredoc into a call.
-        // A `'` that continues an identifier (`don't`) is not a quote; skipping
-        // from one of those only loses a declaration, which is the safe way to
-        // be wrong here.
-        if ((src[pos] == '\'' || src[pos] == '"') &&
-            !(pos && (rakuIdentCont(src[pos - 1]) && src[pos] == '\''))) {
-            char q = src[pos++];
-            while (pos < src.size() && src[pos] != q) pos += (src[pos] == '\\' && pos + 1 < src.size()) ? 2 : 1;
-            pos++;
-            continue;
-        }
-        // …and so is a ｢…｣ span, whichever quote word opens it (the brackets
-        // nest). `Q｢class Q { … }｣` is text, and read as a declaration it made
-        // every later `Q｢` in the file a call to a routine named Q.
-        if (src.compare(pos, 3, "\xEF\xBD\xA2") == 0) {
-            int depth = 0;
-            while (pos < src.size()) {
-                if (src.compare(pos, 3, "\xEF\xBD\xA2") == 0) { depth++; pos += 3; }
-                else if (src.compare(pos, 3, "\xEF\xBD\xA3") == 0) { pos += 3; if (--depth == 0) break; }
-                else pos++;
-            }
-            continue;
-        }
         // A TYPE of a quote keyword's name declares it too: `my role Q[&f] {}`
         // makes `Q[{ 1 }]` a parameterization, not a Q[…] quote (Rakudo).
         // (only where one of those words can start: this runs at every byte)
@@ -2327,8 +2459,7 @@ void Lexer::scanDeclaredSubNames(
                 const size_t kl = std::strlen(kw);
                 if (src.compare(pos, kl, kw) != 0 || pos + kl >= src.size() ||
                     !ascii::isspace((unsigned char)src[pos + kl]) ||
-                    (pos && (ascii::isalnum((unsigned char)src[pos - 1]) || src[pos - 1] == '_' ||
-                             src[pos - 1] == '-')))
+                    !keywordStartsAt(src, pos))   // not `$.class is rw` (#302)
                     continue;
                 size_t i = pos + kl;
                 while (i < src.size() && ascii::isspace((unsigned char)src[i])) i++;
@@ -2342,8 +2473,7 @@ void Lexer::scanDeclaredSubNames(
             }
         }
         if (src.compare(pos, 3, "sub") != 0) { pos++; continue; }
-        if (pos && (ascii::isalnum((unsigned char)src[pos - 1]) || src[pos - 1] == '_' ||
-                    src[pos - 1] == '-' || src[pos - 1] == '&')) { pos += 3; continue; }  // `subst`, `my-sub`, `&sub`
+        if (!keywordStartsAt(src, pos)) { pos += 3; continue; }   // `subst`, `my-sub`, `&sub`, `.sub`
         size_t i = pos + 3;
         if (i >= src.size() || !ascii::isspace((unsigned char)src[i])) { pos += 3; continue; } // `subset`, `submethod`
         while (i < src.size() && ascii::isspace((unsigned char)src[i])) i++;

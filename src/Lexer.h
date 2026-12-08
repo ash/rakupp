@@ -106,11 +106,17 @@ public:
     static void scanQuoteWordSubNames(const std::string& src, std::set<std::string>& into);
     // Report every `sub NAME` declaration in `src` to `cb`, with the offset it is
     // written at and the end of the block that declares it. Used before a lex, so
-    // it is textual; comments and quoted text are skipped and the name must be
+    // it is textual; only code counts (codeBytes) and the name must be
     // followed by a signature, a body or a trait.
     static void scanDeclaredSubNames(
         const std::string& src,
         const std::function<void(const std::string& name, size_t at, size_t scopeEnd)>& cb);
+    // Which bytes of `src` are CODE: false inside comments, pod, quoted text and
+    // heredoc bodies. For the scans that read raw source before it is lexed, so
+    // that a declaration's text in a string or in pod declares nothing (#302, #314).
+    static std::vector<bool> codeBytes(const std::string& src);
+    // Whether a declarator keyword at `p` starts a word: not `$.class`, `my-role`
+    static bool keywordStartsAt(const std::string& src, size_t p);
 
 private:
     std::string src_;

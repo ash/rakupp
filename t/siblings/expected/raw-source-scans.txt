@@ -1,0 +1,92 @@
+=== dq-string-term-decl
+| our sub term:<1>
+| 2
+[exit 0]
+=== sq-string-term-decl
+| our sub term:<$kebab-case-name>
+| 2
+[exit 0]
+=== q-brace-term-decl
+| our sub term:<$kebab-case-name>
+| 2
+[exit 0]
+=== corner-quote-infix-decl
+| sub infix:<plus>
+| 3
+[exit 0]
+=== dq-string-infix-decl
+| sub infix:<plus> ($a, $b)
+| 3
+[exit 0]
+=== dq-string-prefix-slash
+| sub prefix:</>
+| True
+[exit 0]
+=== heredoc-term-decl
+| 2
+| True
+[exit 0]
+=== pod-block-term-decl
+| 2
+[exit 0]
+=== pod-block-prefix-slash
+| True
+[exit 0]
+=== pod-para-infix-decl
+| 3
+[exit 0]
+=== pod-head-quote-sub
+[exit 0]
+=== pod-block-quote-sub
+| hi
+[exit 0]
+=== embedded-comment-term-decl
+| 2
+[exit 0]
+=== embedded-comment-quote-sub
+| hi
+[exit 0]
+=== declarator-comment-quote-sub
+| hi
+[exit 0]
+=== code-term-decl-still-works
+| 43
+[exit 0]
+=== code-infix-decl-still-works
+| 3
+[exit 0]
+=== attr-class-in-used-module
+| ok 1 - three args
+| 1..1
+[exit 0]
+=== attr-sigils-in-used-module
+| ok 1 - three args
+| 1..1
+[exit 0]
+=== pod-in-used-module
+| T3: (1, 2)
+[exit 0]
+=== pod-quote-sub-in-used-module
+| hi
+[exit 0]
+=== strings-in-used-module
+| 3
+| T3: (1, 2)
+| True
+[exit 0]
+=== attr-class-same-file
+| ok 1 - three args
+| 1..1
+[exit 0]
+=== word-list-quote-is-a-word
+| 3
+| 3
+| 3
+| True
+[exit 0]
+=== less-than-stays-code
+| True
+| <
+| 3
+| True
+[exit 0]

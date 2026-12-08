@@ -990,6 +990,8 @@ void Parser::registerOperatorVarName(const std::string& vname) {
 }
 
 void Parser::scanDeclaratorsIn(const std::string& src) {
+    // only an EXPORTHOW written as code: not one in pod, a comment or a string
+    const std::vector<bool> code = src.find("EXPORTHOW") == std::string::npos ? std::vector<bool>() : Lexer::codeBytes(src);
     auto ident = [&](size_t& i) {
         size_t b = i;
         while (i < src.size() && (ascii::isalnum((unsigned char)src[i]) || src[i] == '_' ||
@@ -1006,6 +1008,7 @@ void Parser::scanDeclaratorsIn(const std::string& src) {
     // declarator (never an existing one), SUPERSEDE replaces the HOW an existing
     // declarator uses, anything else is no directive at all.
     for (size_t pos = src.find("EXPORTHOW"); pos != std::string::npos; pos = src.find("EXPORTHOW", pos + 9)) {
+        if (!code[pos]) continue;
         size_t pk = src.rfind("package", pos);
         if (pk == std::string::npos || src.find_first_not_of(" \t", pk + 7) != pos) continue;
         size_t open = src.find('{', pos);
@@ -1071,6 +1074,7 @@ void Parser::scanDeclaratorsIn(const std::string& src) {
     }
     for (size_t pos = src.find("EXPORTHOW"); pos != std::string::npos;
          pos = src.find("EXPORTHOW", pos + 9)) {
+        if (!code[pos]) continue;
         // `EXPORTHOW::DECLARE::<name>` / `EXPORTHOW::DECLARE::{'name'}` — the
         // stash-slot spelling. The HOW is whatever the assignment names.
         size_t i = pos + 9;
@@ -1357,8 +1361,10 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
     // `SPACE ~ $word` is a concatenation, and without this it parsed as a call to
     // `SPACE` taking `~ $word` — "Undefined routine 'SPACE'" the moment the
     // importer ran (Text::Utils imports SPACE/EMPTY from Text::Utils::Vars).
+    const std::vector<bool> code = Lexer::codeBytes(src);   // (not `constant X` in pod or a string)
     for (size_t pos = src.find("constant"); pos != std::string::npos;
          pos = src.find("constant", pos + 8)) {
+        if (!code[pos]) continue;
         if (pos && (ascii::isalnum((unsigned char)src[pos - 1]) || src[pos - 1] == '-' ||
                     src[pos - 1] == '_')) continue;                       // part of a longer word
         size_t i = pos + 8;

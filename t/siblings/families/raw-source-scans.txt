@@ -1,0 +1,75 @@
+# #314 + #302: the scans that run over raw source before the lexer read strings, pod, heredocs
+# and comments as code, and took `class` after `.` or `!` for the declarator. The class: a byte
+# of source counts for those scans only when it is code, and a declarator keyword only where a
+# word can start. Each probe puts a declaration's TEXT somewhere that is not code and then uses
+# the name it would have declared.
+=== dq-string-term-decl
+my $kebab-case-name = 1; say "our sub term:<$kebab-case-name>"; say $kebab-case-name + 1;
+=== sq-string-term-decl
+my $kebab-case-name = 1; say 'our sub term:<$kebab-case-name>'; say $kebab-case-name + 1;
+=== q-brace-term-decl
+my $kebab-case-name = 1; say q{our sub term:<$kebab-case-name>}; say $kebab-case-name + 1;
+=== corner-quote-infix-decl
+say ｢sub infix:<plus>｣; sub plus(*@a) { [+] @a }; say plus 1, 2;
+=== dq-string-infix-decl
+say "sub infix:<plus> (\$a, \$b)"; sub plus(*@a) { [+] @a }; say plus 1, 2;
+=== dq-string-prefix-slash
+say "sub prefix:</>"; say so "abc" ~~ /b/;
+=== heredoc-term-decl
+my $kebab-case-name = 1;
+my $t = q:to/END/;
+    our sub term:<$kebab-case-name> { 42 }
+    END
+say $kebab-case-name + 1; say $t.chars > 0;
+=== pod-block-term-decl
+my $kebab-case-name = 1;
+=begin pod
+our sub term:<$kebab-case-name> { 42 }
+=end pod
+say $kebab-case-name + 1;
+=== pod-block-prefix-slash
+=begin pod
+sub prefix:</>($x) { }
+=end pod
+say so "abc" ~~ /b/;
+=== pod-para-infix-decl
+=for comment
+sub infix:<plus>($a, $b) { }
+
+sub plus(*@a) { [+] @a }; say plus 1, 2;
+=== pod-head-quote-sub
+=head1 sub q($x) { }
+say q{hi};
+=== pod-block-quote-sub
+=begin pod
+sub q($x) { 'call' }
+=end pod
+say q{hi};
+=== embedded-comment-term-decl
+my $kebab-case-name = 1; #`( our sub term:<$kebab-case-name> ) say $kebab-case-name + 1;
+=== embedded-comment-quote-sub
+#`[ sub q($x) { } ] say q{hi};
+=== declarator-comment-quote-sub
+#|{ sub q($x) { } }
+sub f { }; say q{hi};
+=== code-term-decl-still-works
+our sub term:<forty-two> { 42 }; say forty-two + 1;
+=== code-infix-decl-still-works
+sub infix:<plus>($a, $b) { $a + $b }; say 1 plus 2;
+=== attr-class-in-used-module
+use lib '../lib'; use Test; use RClass (); sub value() { 'got' }; is value(), 'got', 'three args'; done-testing;
+=== attr-sigils-in-used-module
+use lib '../lib'; use Test; use RAttr (); sub value() { 'got' }; is value(), 'got', 'three args'; done-testing;
+=== pod-in-used-module
+use lib '../lib'; use RExp; use RPod (); say t3 1, 2;
+=== pod-quote-sub-in-used-module
+use lib '../lib'; use RPod; say q{hi};
+=== strings-in-used-module
+use lib '../lib'; use RExp; use RStr; my $kebab-name = 2; say $kebab-name + 1; say t3 1, 2; say so "abc" ~~ /b/;
+=== attr-class-same-file
+class C { has $.class is rw }; use Test; sub value() { 'got' }; is value(), 'got', 'three args'; done-testing;
+=== word-list-quote-is-a-word
+say (set <a ' b>).elems; say <x " y>.elems;
+sub infix:<plus>($a, $b) { $a + $b }; say 1 plus 2; say so "abc" ~~ /b/;
+=== less-than-stays-code
+my $n = 2; say $n < 3; say "<"; sub infix:<plus>($a, $b) { $a + $b }; say 1 plus 2; say $n > 1;
