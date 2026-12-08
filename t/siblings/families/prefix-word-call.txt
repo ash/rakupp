@@ -1,0 +1,49 @@
+# #304 (part b): `say eager(1..3)` ran the statement prefix. The class: a statement prefix's
+# name glued to `(` is a routine CALL in Rakudo, and the setting has no such routine, so it is
+# X::Undeclared::Symbols unless the unit declares one (above or below). Spaced, the word is the
+# prefix even when the unit declares a routine of that name. `eager` of one item is a List.
+=== tight-eager
+try EVAL 'say eager(1)'; say $!.^name;
+=== tight-lazy
+try EVAL 'say lazy(1)'; say $!.^name;
+=== tight-hyper
+try EVAL 'say hyper(1)'; say $!.^name;
+=== tight-race
+try EVAL 'say race(1)'; say $!.^name;
+=== tight-sink
+try EVAL 'say sink(1)'; say $!.^name;
+=== tight-quietly
+try EVAL 'say quietly(1)'; say $!.^name;
+=== tight-once
+try EVAL 'say once(1)'; say $!.^name;
+=== tight-do
+try EVAL 'say do(1)'; say $!.^name;
+=== tight-try
+try EVAL 'say try(1)'; say $!.^name;
+=== tight-gather
+try EVAL 'say gather(1)'; say $!.^name;
+=== tight-start
+try EVAL 'say start(1)'; say $!.^name;
+=== tight-react
+try EVAL 'say react(1)'; say $!.^name;
+=== tight-supply
+try EVAL 'say supply(1)'; say $!.^name;
+=== tight-in-expression
+try EVAL 'my @a = eager(1..3)'; say $!.^name; try EVAL 'say lazy(1..3).is-lazy'; say $!.^name;
+=== declared-above
+sub eager($x) { "mine $x" }; say eager(5); sub try($x) { "t$x" }; say try(1);
+=== declared-below
+say eager(5); say sink(2); sub eager($x) { "post $x" }; sub sink($x) { "s$x" }
+=== lexical-code-var
+my &lazy = -> $x { $x * 2 }; say lazy(4);
+=== spaced-is-the-prefix
+say eager (1..3); say lazy (1..3); say sink (1..3); say eager 1..3;
+=== spaced-with-routine-declared
+sub eager($x) { "mine $x" }; my @a = 1, 2; say eager @a; say eager(1);
+sub lazy($x) { "m" }; say lazy 1..2; sub sink($x) { "m" }; say sink 1;
+=== block-forms
+say do { 1 }; say try { die "x" } // "caught"; say gather { take 1 }; say do 1; say await start { 2 };
+=== methods-and-traits
+class C { method start($x) { "m$x" }; method sink() { } }; say C.start(1); say (1..3).eager; say (1..3).lazy.is-lazy;
+=== eager-one-item
+say eager 5; say (eager "a").raku; say (eager 1..3).^name; say eager (^10+5)/2;

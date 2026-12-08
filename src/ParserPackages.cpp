@@ -116,12 +116,15 @@ ExprPtr Parser::parsePkgNameLookup() {
     return sr;
 }
 
-// `FIRST($_ * 10)`, `ENTER(1)`: a phaser's name with a TIGHT paren is a CALL,
-// as in Rakudo, of a routine nothing declares (cur() is the name). It ran the
-// phaser over the parenthesized expression.
+// `FIRST($_ * 10)`, `ENTER(1)`, `eager(1..3)`: a phaser's or a statement
+// prefix's name with a TIGHT paren is a CALL, as in Rakudo, of a routine
+// nothing declares (cur() is the name) — the setting has no `&eager` or `&try`.
+// It ran the phaser or the prefix over the parenthesized expression (#304).
 void Parser::refusePhaserCall(const std::string& name) {
     static const std::set<std::string> kPhasers = {"INIT", "BEGIN", "CHECK", "ENTER", "FIRST", "END", "LEAVE",
-        "NEXT", "LAST", "KEEP", "UNDO", "PRE", "POST", "CATCH", "CONTROL", "QUIT", "CLOSE"};
+        "NEXT", "LAST", "KEEP", "UNDO", "PRE", "POST", "CATCH", "CONTROL", "QUIT", "CLOSE",
+        "eager", "lazy", "hyper", "race", "sink", "quietly", "once", "do", "try", "gather", "start",
+        "react", "supply"};
     if (!kPhasers.count(name) || peek().kind != Tok::LParen || peek().spaceBefore || kwCallHere(name) ||
         declaredSubNames_.count(name) || importsModules_) return;
     throw ParseError("Undeclared routine:\n    " + name + " used at line " + std::to_string(cur().line), cur().line,

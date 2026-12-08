@@ -634,6 +634,10 @@ void Interpreter::registerBuiltinsPart5() {
             if (a[0].t == VT::Array && a[0].s == "Seq" && !a[0].itemized) {
                 Value l = a[0]; l.s.clear(); l.isList = true; return l;
             }
+            // …and one item is a one-element List: `eager 5` is (5), as Rakudo's is
+            if (a[0].t != VT::Array && a[0].t != VT::Hash) {
+                Value out = Value::array(); out.isList = true; out.arr()->push_back(a[0]); return out;
+            }
             return a[0];
         }
         Value out = Value::array(); out.isList = true; for (auto& v : a) out.arr()->push_back(v); return out;

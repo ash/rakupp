@@ -189,6 +189,9 @@ static const std::unordered_set<std::string> kNeedsEndKeyword = {
     "sub",
     // …and the block prefixes: `sub start($x) {…}; start(5)` calls it with 5, not a Block
     "start", "do", "try", "gather", "quietly", "once", "react", "supply",
+    // …and the list prefixes, so a `sub eager` declared further down is seen
+    // before an `eager(…)` above it is refused as undeclared (#304)
+    "eager", "lazy", "hyper", "race", "sink",
 };
 
 // every keyword that can follow a statement as a modifier — `with` and `without`
@@ -10336,6 +10339,11 @@ ExprPtr Parser::parsePrimary() {
             if (listopOk) {
                 auto c = std::make_unique<Call>();
                 c->name = name;
+                // `eager @a` is the statement prefix even when the unit declares a
+                // `sub eager`: only a TIGHT paren calls that (#304), as `react` does
+                if (kwNamedSubs_.count(name) && (name == "eager" || name == "lazy" || name == "hyper" ||
+                                                 name == "race" || name == "sink") && !kwCallHere(name))
+                    c->name = "CORE::" + name;
                 // a condition's listop that took a block, named once its arguments end, so the
                 // innermost one is (Rakudo's $*BORG<name>): `if bar { foo { 1 } }` blames foo
                 struct BorgNote { std::string& into; const std::string& n; bool on; ~BorgNote() { if (on && into.empty()) into = n; } }

@@ -35,6 +35,11 @@ const char* builtinRefusal(const std::string& name, bool inTopic) {
     // an EVAL'd string sees the interpreter's lexicals: its `$_` was the
     // mainline's, not the routine's own native one
     if ((name == "EVAL" || name == "EVALFILE") && inTopic) return "an EVAL in a routine";
+    // `eager @a` under a `sub eager` is the CORE prefix, which a binary cannot
+    // reach: its own subs ARE the builtins of that name (Parser, #304)
+    if (name == "CORE::eager" || name == "CORE::lazy" || name == "CORE::hyper" || name == "CORE::race" ||
+        name == "CORE::sink" || name == "CORE::react" || name == "CORE::supply" || name == "CORE::start")
+        return "a statement prefix shadowed by a routine of its name";
     return nullptr;
 }
 

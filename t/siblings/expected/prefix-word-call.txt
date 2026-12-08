@@ -1,0 +1,84 @@
+=== tight-eager
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-lazy
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-hyper
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-race
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-sink
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-quietly
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-once
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-do
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-try
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-gather
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-start
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-react
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-supply
+| X::Undeclared::Symbols
+[exit 0]
+=== tight-in-expression
+| X::Undeclared::Symbols
+| X::Undeclared::Symbols
+[exit 0]
+=== declared-above
+| mine 5
+| t1
+[exit 0]
+=== declared-below
+| post 5
+| s2
+[exit 0]
+=== lexical-code-var
+| 8
+[exit 0]
+=== spaced-is-the-prefix
+| (1 2 3)
+| (...)
+| Nil
+| (1 2 3)
+[exit 0]
+=== spaced-with-routine-declared
+| [1 2]
+| mine 1
+| (...)
+| Nil
+[exit 0]
+=== block-forms
+| 1
+| caught
+| (1)
+| 1
+| 2
+[exit 0]
+=== methods-and-traits
+| m1
+| (1 2 3)
+| True
+[exit 0]
+=== eager-one-item
+| (5)
+| ("a",)
+| List
+| (2.5 3.5 4.5 5.5 6.5)
+[exit 0]
