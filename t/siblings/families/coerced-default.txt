@@ -1,0 +1,44 @@
+# #296: `sub MAIN(IO() $f where *.f = 'x')` printed its usage when called with no argument.
+# The class: a parameter's DEFAULT is coerced by its coercion type, as an argument is, before
+# its `where` runs and in every place that reads it — binding, multi dispatch, MAIN.
+=== main-where-default
+sub MAIN(IO() $d where *.d = '/') { say $d.^name, ' ', $d.d }
+=== main-named-where-default
+sub MAIN(IO() :$d where *.d = '/') { say $d.^name }
+=== main-coerced-default
+sub MAIN(IO() $d = '/') { say $d.^name }
+=== sub-positional
+sub a(IO() $f = '/') { $f.^name }; sub b(Int() $n = '7') { $n.^name }; sub c(Str() $s = 42) { $s.^name }; sub g(Numeric() $n = "2.5") { $n.^name }
+say a(), ' ', b(), ' ', c(), ' ', g();
+=== sub-named
+sub d(IO() :$f = '/') { $f.^name }; sub e(Int() :$n = '3') { $n.^name }; say d(), ' ', e();
+=== method-and-pointy
+class C { method m(IO() $f = '/') { $f.^name } }; my &h = -> Int() $n = '9' { $n.^name }; say C.m, ' ', h();
+=== is-copy
+sub j(Int() $n is copy = '5') { $n++; "$n " ~ $n.^name }; say j();
+=== where-after-coercion
+sub f(IO() $d where *.d = '/') { $d.^name }; say f();
+sub k(Int() $n where * > 2 = '3') { $n }; say k();
+=== where-refuses-coerced
+sub k(Int() $n where * > 2 = '1') { $n }; try k(); say $!.^name;
+=== multi-where-default
+multi m(IO() $d where *.d = '/') { "dir " ~ $d.^name }; multi m(Int $n) { "int" }; say m(); say m(5);
+=== multi-named-where-default
+multi n(IO() :$d where *.d = '/') { "dir " ~ $d.^name }; say n();
+=== multi-named-where-passed
+multi n(IO() :$d where *.d) { "dir " ~ $d.^name }; multi n(:$d) { "other" }; say n(:d</>); say n(:d<nope-nope>);
+=== source-type-checked
+sub c(Int(Str) $n = 4.5) { $n.^name }; try c(); say $!.^name;
+=== failing-coercion
+sub b(Int() $n = 'abc') { $n }; try b(); say $!.^name;
+sub f(Int() :$n = 'abc') { $n }; try f(); say $!.^name;
+=== nil-default
+sub g(Str() $s = Nil) { $s.^name }; say g();
+=== definite-coercion
+sub d(Int:D() $n = '5') { $n.^name }; say d();
+=== type-object-default
+sub a(Int() $n = Int) { $n.^name }; say a(); sub e(Int() :$n = Int) { $n.^name }; say e();
+=== dependent-default
+sub h(Int() $n = '3', Int() $m = $n * 2) { "$n $m " ~ $m.^name }; say h();
+=== rat-from-int
+sub i(Rat() $r = 1) { $r.^name }; say i();

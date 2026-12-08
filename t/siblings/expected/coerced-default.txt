@@ -1,0 +1,62 @@
+=== main-where-default
+| IO::Path True
+[exit 0]
+=== main-named-where-default
+| IO::Path
+[exit 0]
+=== main-coerced-default
+| IO::Path
+[exit 0]
+=== sub-positional
+| IO::Path Int Str Rat
+[exit 0]
+=== sub-named
+| IO::Path Int
+[exit 0]
+=== method-and-pointy
+| IO::Path Int
+[exit 0]
+=== is-copy
+| 6 Int
+[exit 0]
+=== where-after-coercion
+| IO::Path
+| 3
+[exit 0]
+=== where-refuses-coerced
+| X::TypeCheck::Binding::Parameter
+[exit 0]
+=== multi-where-default
+| dir IO::Path
+| int
+[exit 0]
+=== multi-named-where-default
+| dir IO::Path
+[exit 0]
+=== multi-named-where-passed
+| dir IO::Path
+| other
+[exit 0]
+=== source-type-checked
+| X::TypeCheck::Binding::Parameter
+[exit 0]
+=== failing-coercion
+| X::Str::Numeric
+| X::Str::Numeric
+[exit 0]
+=== nil-default
+| Str
+[exit 0]
+=== definite-coercion
+| Int
+[exit 0]
+=== type-object-default
+| Int
+| Int
+[exit 0]
+=== dependent-default
+| 3 6 Int
+[exit 0]
+=== rat-from-int
+| Rat
+[exit 0]

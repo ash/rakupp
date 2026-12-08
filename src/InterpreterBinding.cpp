@@ -8983,6 +8983,10 @@ bool Interpreter::omittedWherePasses(const Value& cand, const Param& p, size_t i
         try { v = eval(p.defaultVal.get()); }
         catch (...) { tctx().cur = dsaved; return false; }
         tctx().cur = dsaved;
+        // the default is coerced before its `where`, as an argument is (`IO() $f where *.f = 'x'`)
+        if (p.coerce && !p.type.empty() && v.typeName() != p.type) {
+            try { v = coerceToType(v, p.type); } catch (...) { return false; }
+        }
     }
     return paramWherePasses(cand, p, v, i, pos, selfForWhere);
 }

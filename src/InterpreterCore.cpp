@@ -5391,8 +5391,8 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             else if (p.defaultVal) {
                 Value dv = evalDefault(p.defaultVal.get(), &p);
                 if (!p.coerce && !p.type.empty()) dv = coerceViaSubset(dv, p.type);
-                if (p.coerce && !p.type.empty() && dv.typeName() != p.type)
-                    dv = coerceToType(dv, p.type); // `IO:D() :$cwd = $*CWD` coerces the DEFAULT too
+                if (p.coerce && !p.type.empty())
+                    coerceParam(p, dv); // `IO:D() :$cwd = $*CWD` coerces the DEFAULT too, as an argument is
                 env->define(slotName(p, pidx), dv);
                 if (!p.captureName.empty())
                     env->define(p.captureName, dv.t == VT::Type ? dv : Value::typeObj(dv.typeName()));
@@ -5560,6 +5560,9 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             // (`Response ::RESPONSE = Net::HTTP::Response`)
             if (!p.captureName.empty())
                 env->define(p.captureName, dv.t == VT::Type ? dv : Value::typeObj(dv.typeName()));
+            // …and a coercion type coerces it as it would an argument (`IO() $f = 'x'`
+            // is an IO::Path, so a `where *.f` sees one); coerceParam checks the source type
+            if (p.coerce && !p.type.empty() && p.sigil == '$') coerceParam(p, dv);
             env->define(slotName(p, pidx), std::move(dv));
         } else {
             refuseUnpassedDefinite(p);
@@ -7427,6 +7430,10 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
                     env->define(q.name, a.pairVal() ? *a.pairVal() : Value::boolean(true));
                     break;
                 }
+            }
+            // a named's `where` sees the coerced value too, passed or default, as the positional arm's does
+            if (p.coerce && !p.type.empty() && p.sigil == '$' && isDefined(v) && v.typeName() != p.type) {
+                try { v = coerceToType(v, p.type); } catch (...) { return -1; }
             }
             if (!p.name.empty()) env->define(p.name, v);
             env->define("$_", v);
