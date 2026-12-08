@@ -61,4 +61,14 @@ my $big = [*] 1..100000;
 is-it($big.chars, 456574, '100000! has 456574 digits');
 @fail.push("100000! took {now - $t} s") if now - $t > 1.5;
 
+# Ranges this long run their top halves on several threads. A walk would take
+# seconds here, so the answers are checked by theorems instead. Wilson: for a
+# prime p, (p-1)! leaves p-1 modulo p.
+is-it(([*] 1..100002) % 100003, 100002, "Wilson's theorem at 100003");
+is-it(([*] 1..200002) % 200003, 200002, "Wilson's theorem at 200003");
+# a slice of the factorial, split at different points than the whole
+is-it(([*] 1..60000) * [*](60001..150000), [*](1..150000), '60000! times 60001..150000 is 150000!');
+is-it(([*] -100002..-1), $big * [*](100001..100002), 'an even count of negatives');
+is-it(([*] -100001..-1), -($big * 100001), 'an odd count of negatives');
+
 if @fail { .say for @fail; say 'FAIL' } else { say 'PASS' }

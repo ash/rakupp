@@ -4,7 +4,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdlib>
+#include <future>
+#include <string>
+#include <system_error>
+#include <thread>
 
 namespace rakupp {
 
@@ -663,19 +669,84 @@ BigInt BigInt::operator*(const BigInt& o) const {
 //
 // The recursion splits by count, so it is log2(n) deep and holds no more than
 // one partial product per level.
-BigInt BigInt::rangeProduct(unsigned long long lo, unsigned long long hi) {
+static BigInt rangeProductSerial(unsigned long long lo, unsigned long long hi) {
     if (hi - lo < 24) {
         BigInt r(1);
         unsigned long long p = 1;
         for (unsigned long long k = lo;; k++) {
-            if (p > ~0ull / k) { r = r * fromU64(p); p = 1; }
+            if (p > ~0ull / k) { r = r * BigInt::fromU64(p); p = 1; }
             p *= k;
             if (k == hi) break;
         }
-        return r * fromU64(p);
+        return r * BigInt::fromU64(p);
     }
     const unsigned long long mid = lo + (hi - lo) / 2;
-    return rangeProduct(lo, mid) * rangeProduct(mid + 1, hi);
+    return rangeProductSerial(lo, mid) * rangeProductSerial(mid + 1, hi);
+}
+
+// The two halves of a node share nothing, so the top of the tree runs on
+// several cores: each split hands its left half to a new thread while the
+// calling thread takes the right, as long as a spare thread is free and the
+// halves are big enough to repay one. Below that, each thread is the serial
+// tree. The node's own multiply still runs on one core, and at the root that
+// is a large part of the time, so the gain is well under the core count.
+//
+// The spare threads are counted for the whole process, not per call: one fewer
+// than the cores, at most seven. Ten Raku threads each computing a big
+// factorial share those seven instead of starting seventy, and a split that
+// finds none free runs on its own thread and asks again one level down, where
+// a thread another call has finished with may be waiting.
+//
+// Serial when RAKUPP_GIL=1 or RAKUPP_PARALLEL=0 (the switches the hyper pool
+// reads), in a WebAssembly build without threads, and under the `**` work
+// budget, whose counter is the calling thread's alone. A thread that will not
+// start leaves that half to the caller.
+static std::atomic<int>& rangeProductFree() {
+    static std::atomic<int> spare{[] {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+        return 0;
+#else
+        const char* g = std::getenv("RAKUPP_GIL");
+        const char* p = std::getenv("RAKUPP_PARALLEL");
+        if ((g && *g && std::string(g) != "0") || (p && std::string(p) == "0")) return 0;
+        const unsigned hc = std::thread::hardware_concurrency();
+        return hc > 1 ? (int)std::min(hc, 8u) - 1 : 0;
+#endif
+    }()};
+    return spare;
+}
+
+static bool rangeProductTakeThread() {
+    std::atomic<int>& f = rangeProductFree();
+    int n = f.load(std::memory_order_relaxed);
+    while (n > 0)
+        if (f.compare_exchange_weak(n, n - 1, std::memory_order_acquire)) return true;
+    return false;
+}
+
+static BigInt rangeProductPar(unsigned long long lo, unsigned long long hi) {
+    static constexpr unsigned long long kMinHalf = 20000;   // numbers per half worth a thread
+    if (hi - lo < 2 * kMinHalf) return rangeProductSerial(lo, hi);
+    const unsigned long long mid = lo + (hi - lo) / 2;
+    if (!rangeProductTakeThread()) return rangeProductPar(lo, mid) * rangeProductPar(mid + 1, hi);
+    std::future<BigInt> left;
+    try {
+        left = std::async(std::launch::async, [lo, mid] {
+            struct Give { ~Give() { rangeProductFree().fetch_add(1, std::memory_order_release); } } give;
+            return rangeProductPar(lo, mid);
+        });
+    }
+    catch (const std::system_error&) {
+        rangeProductFree().fetch_add(1, std::memory_order_release);
+        return rangeProductSerial(lo, hi);
+    }
+    BigInt right = rangeProductPar(mid + 1, hi);
+    return left.get() * right;
+}
+
+BigInt BigInt::rangeProduct(unsigned long long lo, unsigned long long hi) {
+    if (g_bigIntBudget) return rangeProductSerial(lo, hi);
+    return rangeProductPar(lo, hi);
 }
 
 // truncated division: q = trunc(a/b), r = a - q*b (sign of a)
