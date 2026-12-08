@@ -15392,16 +15392,15 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                             "No such method 'subbuf-rw' for invocant of type '" + tn + "'");
             }
             if (bp && bp->t == VT::Str && bp->hashKind == "Buf") {
-                long long n = (long long)bp->s.size();
+                long long n = bp->blobElems();
                 long long from = sbArgs->size() > argOfs ? eval((*sbArgs)[argOfs].get()).toInt() : 0;
                 long long len  = sbArgs->size() > argOfs + 1 ? eval((*sbArgs)[argOfs + 1].get()).toInt() : n - from;
                 if (from < 0) negIndexThrow(from); // Rakudo: X::OutOfRange, no from-the-end wrap
                 if (from > n) from = n;
                 if (len < 0) len = 0; if (from + len > n) len = n - from;
                 Value rhs = eval(a->value.get());
-                std::string repl = rhs.t == VT::Str ? rhs.s.copyText() : std::string();
-                if (rhs.t != VT::Str) for (auto& b : rhs.flatten()) repl += (char)(unsigned char)b.toInt();
-                bp->s = bp->s.substr(0, (size_t)from) + repl + bp->s.substr((size_t)(from + len));
+                ValueList sp{Value::integer(from), Value::integer(len), rhs};   // = .splice(from, len, rhs), in elements
+                bufSplice(*bp, sp);
                 return sink ? Value::any() : rhs;
             }
             if (bp && bp->t == VT::Array && bp->arr()) {
@@ -32354,7 +32353,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
          opEq(mc->method, "reallocate"))) {
         if (opEq(mc->method, "reallocate")) { // grow (zero-fill) or truncate in place
             ValueList wargs = evalArgs(mc->args);
-            size_t n = wargs.empty() ? 0 : (size_t)wargs[0].toInt();
+            size_t n = wargs.empty() ? 0 : (size_t)wargs[0].toInt() * (size_t)inv.blobElemSize(); // elements, not bytes
             Value* lvr = nullptr;   // a temporary invocant has no slot: reallocate the copy
             try { lvr = lvalue(mc->inv.get()); } catch (RakuError&) {}
             if (Value* lv = lvr) {

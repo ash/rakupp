@@ -5211,8 +5211,10 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         return methodCall(Value::typeObj(m), "new", els);
     }
     if ((m == "subbuf" || m == "subbuf-rw") && inv.t == VT::Str && (inv.hashKind == "Buf" || inv.hashKind == "Blob")) {
-        // rvalue subbuf-rw reads like subbuf (the writable form is an assignment target)
-        long long n = (long long)inv.s.size(), from, len;
+        // rvalue subbuf-rw reads like subbuf (the writable form is an assignment target).
+        // Offsets count ELEMENTS: a blob16's element is w = 2 bytes.
+        const int w = inv.blobElemSize();
+        long long n = inv.blobElems(), from, len;
         Value a0v = args.empty() ? Value::integer(0) : args[0];
         if (a0v.t == VT::Code && a0v.code()) a0v = callCallable(a0v, ValueList{Value::integer(n)});
         if (a0v.t == VT::Range) { from = a0v.rFrom() + (a0v.rExFrom() ? 1 : 0);
@@ -5250,10 +5252,10 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         if (from < 0) from += n;
         if (from < 0) from = 0; if (from > n) from = n;
         if (len < 0) len = 0; if (from + len > n) len = n - from;
-        Value b = Value::str(inv.s.substr((size_t)from, (size_t)len)); b.hashKind = inv.hashKind;
+        Value b = Value::str(inv.s.substr((size_t)(from * w), (size_t)(len * w))); b.hashKind = inv.hashKind;
         // …of the same type: `buf8.new(…).subbuf(…)` is a Buf[uint8]
         if (b.hashKind == "Blob") b.setEnumName(inv.enumName());
-        else if (!inv.ofType().empty()) b.ofTypeM() = inv.ofType();
+        if (!inv.ofType().empty()) b.ofTypeM() = inv.ofType();   // the element width (blob16) goes along
         if (b.hashKind == "Buf") identify(b); // a subbuf is a NEW Buf, not a view
         return b;
     }

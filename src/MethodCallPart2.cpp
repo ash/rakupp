@@ -10007,8 +10007,14 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return out;
         }
         if (m == "elems") return Value::integer(bn);
-        if (m == "head") return bn == 0 ? Value::any() : inv.blobElemAt(0);
-        if (m == "tail") return bn == 0 ? Value::any() : inv.blobElemAt(bn - 1);
+        if (m == "head" && args.empty()) return bn == 0 ? Value::any() : inv.blobElemAt(0);
+        if (m == "tail" && args.empty()) return bn == 0 ? Value::any() : inv.blobElemAt(bn - 1);
+        // Any's list methods read a Blob's ELEMENTS (two bytes each in a blob16), as
+        // Rakudo's go through .list; Blob's own (reverse, subbuf, splice…) are not here
+        static const std::set<std::string> kViaList = {"head", "tail", "min", "max", "minmax",
+            "sum", "join", "unique", "squish", "repeated", "rotor", "batch", "produce", "classify",
+            "categorize", "combinations", "permutations", "pick", "roll", "skip", "snip", "toggle", "end"};
+        if (kViaList.count(m)) { Value l = Value::array(); l.isList = true; *l.arr() = inv.blobList(); return methodCall(l, m, args); }
         if (m == "AT-POS" && !args.empty()) {
             long long i = args[0].toInt();
             if (i < 0) i += bn;

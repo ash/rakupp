@@ -3969,17 +3969,20 @@ bool deepEq(const Value& a, const Value& b) {
 // elements are — so unlike Array.splice it cannot mutate through a copy. Same
 // reason bufBitOp lives out here.
 Value Interpreter::bufSplice(Value& buf, ValueList& args) {
-    long long n = (long long)buf.s.size();
+    // offsets and counts are ELEMENTS; an element of a buf16/32/64 is w bytes, little-endian
+    const int w = buf.blobElemSize();
+    long long n = buf.blobElems();
     long long from = args.size() > 0 && args[0].t != VT::Pair ? args[0].toInt() : 0;
     if (from < 0) from += n;
     if (from < 0) from = 0; if (from > n) from = n;
     long long len = args.size() > 1 && args[1].t != VT::Pair ? args[1].toInt() : n - from;
     if (len < 0) len = 0; if (from + len > n) len = n - from;
     std::string repl; // the replacement flattens: .splice(0, 3, <3 2 1>)
+    auto put = [&](const Value& e) { long long v = e.toInt(); for (int b = 0; b < w; b++) repl += (char)(unsigned char)((v >> (8 * b)) & 0xFF); };
     for (size_t k = 2; k < args.size(); k++) {
         if (args[k].t == VT::Pair) continue;
         if (args[k].t == VT::Array || args[k].t == VT::Range)
-            for (auto& e : args[k].flatten()) repl += (char)(unsigned char)(e.toInt() & 0xFF);
+            for (auto& e : args[k].flatten()) put(e);
         // A Blob/Buf replacement is Positional over its BYTES, and splicing one
         // buffer into another is the ordinary way to build a binary message.
         // It is a VT::Str internally, so it fell to the scalar arm below and
@@ -3987,14 +3990,14 @@ Value Interpreter::bufSplice(Value& buf, ValueList& args) {
         // `5` where "hello" belonged.
         else if (args[k].t == VT::Str &&
                  (args[k].hashKind == "Buf" || args[k].hashKind == "Blob"))
-            for (auto& e : args[k].blobList()) repl += (char)(unsigned char)(e.toInt() & 0xFF);
-        else repl += (char)(unsigned char)(args[k].toInt() & 0xFF);
+            for (auto& e : args[k].blobList()) put(e);
+        else put(args[k]);
     }
-    Value removed = Value::str(buf.s.substr((size_t)from, (size_t)len));
+    Value removed = Value::str(buf.s.substr((size_t)(from * w), (size_t)(len * w)));
     removed.hashKind = buf.hashKind;
     removed.ofTypeM() = buf.ofType();   // the removed bytes are the same Buf[uint8]
     if (removed.hashKind == "Buf") identify(removed); // a fresh Buf, not the spliced one
-    buf.s.replace((size_t)from, (size_t)len, repl);
+    buf.s.replace((size_t)(from * w), (size_t)(len * w), repl);
     return removed;
 }
 
@@ -8054,11 +8057,12 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         if (m == "chars" && inv.enumName().empty())
             throwTyped("X::Buf::AsStr", {{"method", "chars"}},
                        "Cannot use a Buf as a string, but you called the chars method on it");
-        if (m == "reverse") {   // a Blob of the same type, back to front
-            std::string r(inv.s.str().rbegin(), inv.s.str().rend());
-            if (inv.blobElems() == (long long)inv.s.size()) {
-                Value o = inv; o.s = IStr(r); o.s.promote(); return o;
-            }
+        if (m == "reverse") {   // a Blob of the same type, its ELEMENTS back to front
+            const std::string_view in = inv.s.str();
+            const size_t w = (size_t)inv.blobElemSize(), n = in.size() / w;
+            std::string r; r.reserve(n * w);
+            for (size_t i = n; i-- > 0;) r.append(in.substr(i * w, w));   // each element keeps its byte order
+            Value o = inv; o.s = IStr(r); o.s.promote(); return o;
         }
     }
     // a binary buffer has no string semantics: .Str is an error (use .decode)

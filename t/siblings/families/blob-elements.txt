@@ -1,0 +1,47 @@
+# #298: a sized Blob (blob16/32/64, Blob[int32], utf16) is Positional over its ELEMENTS.
+# The class: every Blob method that takes or answers positions counts elements, not bytes
+# (subbuf, subbuf-rw, splice, reallocate, reverse), and Any's list methods read .list.
+=== subbuf
+my $b = blob16.new(1, 2, 300, 4); say $b.subbuf(1, 2); say $b.subbuf(1); say $b.subbuf(1..2); say $b.subbuf(*-2); say $b.subbuf(1, *-1);
+=== subbuf-64
+say blob64.new(^10).subbuf(0, 3); say buf32.new(^5).subbuf(3);
+=== subbuf-range-check
+my $b = blob32.new(1, 2, 3); say $b.subbuf(3).elems; try $b.subbuf(4); say $!.^name;
+=== subbuf-rw-read
+my $b = buf16.new(1, 2, 300); say $b.subbuf-rw(1, 2);
+=== subbuf-rw-write
+my $b = buf16.new(1, 2, 300); $b.subbuf-rw(1, 1) = buf16.new(9, 9); say $b;
+=== reverse
+say blob16.new(1, 2, 300).reverse; say buf64.new(1, 2).reverse;
+=== head-tail
+my $b = blob16.new(1, 2, 300); say $b.head(2); say $b.tail(2); say $b.head; say $b.tail;
+=== skip
+say blob32.new(1, 2, 3).skip(1);
+=== splice
+my $b = buf16.new(1, 2, 300, 4); say $b.splice(1, 2); say $b; $b.splice(1, 0, buf16.new(7, 8)); say $b;
+=== push-pop
+my $b = buf16.new(1, 2); $b.push(300); say $b; say $b.pop; $b.unshift(5); say $b; say $b.shift; $b.prepend(6, 7); $b.append(8); say $b;
+=== reallocate
+my $b = buf16.new(1, 2, 3); $b.reallocate(5); say $b; $b.reallocate(2); say $b;
+=== allocate
+say buf32.allocate(3); say buf16.allocate(2, 7); say buf16.allocate(3, (1, 2));
+=== slice
+my $b = blob16.new(1, 2, 300, 4); say $b[1..2]; say $b[*-1]; say $b[^2].sum;
+=== listy
+my $b = blob16.new(3, 1, 300); say $b.sort; say $b.max; say $b.first(* > 2); say $b.grep(* > 1); say $b.pairs; say $b.keys; say $b.Array;
+=== concat-eq
+say blob16.new(1, 2) ~ blob16.new(300); say blob16.new(1, 2) eq blob16.new(1, 2); say blob16.new(1, 2) cmp blob16.new(1, 3);
+=== raku
+say blob16.new(1, 300).raku; say buf64.new(5).raku;
+=== bytes-elems
+my $b = blob64.new(1, 2); say $b.bytes, " ", $b.elems; say $b.subbuf(1).bytes;
+=== signed
+say blob16.new(-1, 2).subbuf(0, 1); say Blob[int32].new(-5, 6).reverse; say Buf[int64].new(-1, 2).head(1);
+=== utf16
+my $b = "héllo".encode("utf16"); say $b.subbuf(1, 2).elems; say $b.subbuf(1, 2).decode("utf16");
+=== plain-blob
+say Blob.new(1, 2, 3).subbuf(1, 1); say Buf.new(1, 2, 3).reverse; say Blob.new(1, 2, 3).head(2);
+=== list-methods
+my $b = blob16.new(3, 1, 300); say $b.max; say $b.min; say $b.minmax; say $b.sum; say $b.join(","); say $b.head(*-1); say $b.tail(*-1); say $b.end; say $b.unique;
+=== list-methods-plain
+my $p = Blob.new(5, 9, 2); say $p.max; say $p.min; say $p.minmax; say $p.sum; say $p.join; say $p.head(2); say $p.tail(2);
