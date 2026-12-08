@@ -9734,7 +9734,10 @@ static bool embeddedDistContext(const std::string& modPath, const std::string& m
     }
     // --- a source checkout --------------------------------------------------
     std::error_code ec;
-    std::filesystem::path dir = std::filesystem::path(modPath).parent_path();
+    // from the ABSOLUTE path: `lib/Foo.rakumod` (a bare -Ilib, or the implicit lib/)
+    // walks up to `lib` and then to "", never reaching the `.` that holds META6.json
+    std::filesystem::path abs = std::filesystem::absolute(modPath, ec);
+    std::filesystem::path dir = (ec ? std::filesystem::path(modPath) : abs.lexically_normal()).parent_path();
     std::string distRoot;
     for (int up = 0; up < 8 && !dir.empty(); up++) {
         if (std::filesystem::exists(dir / "META6.json", ec)) { distRoot = dir.string(); break; }

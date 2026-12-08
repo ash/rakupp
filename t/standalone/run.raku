@@ -95,6 +95,23 @@ for <exe aot bundle> -> $mode {
     run 'cp', '-R', $FIX.add('resdist').Str, $resdist.Str;   # for the next mode
 }
 
+# …and from the dist's OWN root, with its lib reached by a RELATIVE path: a bare
+# `-Ilib`, `-Ilib/`, or no -I at all (the implicit lib/). The walk up for
+# META6.json started from `lib/Foo.rakumod`, went to `lib`, then to "", and
+# never reached `.`, so these binaries carried no resources (issue #308). App::Rak
+# built from its checkout died on `%?RESOURCES<help.txt>.slurp`.
+for $['-Ilib'], $['-Ilib/'], $[] -> @inc {
+    my $rbin = $tmp.add("uses-resources-rel-{+@inc ?? @inc[0].subst('/', 'slash') !! 'implicit'}");
+    my $cb = run $EXE, '--exe', |@inc, $FIX.add('uses-resources.raku').Str, '-o', $rbin.Str,
+                 :cwd($resdist.Str), :out, :err;
+    $cb.out.slurp(:close); $cb.err.slurp(:close);
+    run 'rm', '-rf', $resdist.Str;
+    my $rr = run 'env', "HOME={$emptyhome}", 'RAKULIB=', $rbin.Str, :out, :err;
+    check $rr.exitcode == 0 && $rr.out.slurp(:close) eq $expected,
+          "B3: --exe from the dist root with {+@inc ?? @inc[0] !! 'the implicit lib/'} embeds the resources";
+    run 'cp', '-R', $FIX.add('resdist').Str, $resdist.Str;
+}
+
 # …and the copy it carries is its OWN: editing the dist after the build must not
 # change what the binary says. This is what separates "embedded" from "happened
 # to still find it on disk", and it is the check that would have caught the bug.
