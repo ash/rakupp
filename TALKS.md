@@ -13,7 +13,9 @@ built. The deck lives in [presentation/](presentation/): the interactive
 - **When:** 30–31 January 2027 (a weekend).
 - **Where:** ULB Solbosch campus, Brussels, Belgium.
 - **Site:** <https://fosdem.org/2027/>
-- **Status:** talk proposed — the proposal is submitted.
+- **Status:** talk proposed —
+  [Raku++ — A New Raku Compiler](https://pretalx.fosdem.org/fosdem-2027/talk/review/SSER8LDHWKHLWYBHSHD8VVBKZKK3DGHL)
+  (the submitted proposal).
 
 ### 29. Deutscher Perl/Raku-Workshop 2027
 
