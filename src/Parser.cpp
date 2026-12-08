@@ -2907,9 +2907,13 @@ ExprPtr Parser::parseExpr(int minbp) {
                 // …and the boolean infixes, which are as iffy as an operator gets:
                 // `True !&& False` is True (S03-metaops/not.t)
                 "&&", "||", "^^", "and", "or", "xor",
+                // …and the junction constructors: `1 !& 2` is `!(1 & 2)`
+                "&", "|", "^",
             };
             InfixInfo negIn = classifyInfix(peek());
-            if (negIn.valid && negatable.count(negIn.op) && negIn.lbp >= minbp) {
+            // Any infix at comparison precedence answers a Bool, so `!` takes it
+            // (Rakudo: "iffy"): `!∈`, `!⊆`, `!(<)`, `!≡`, not only the ASCII words
+            if (negIn.valid && (negatable.count(negIn.op) || negIn.lbp == BP_COMPARE) && negIn.lbp >= minbp) {
                 advance(); advance(); // ! and the op
                 // A negated COMPARISON chains like its base does: `3 !> 3 !> 1` is
                 // `3 !> 3 && 3 !> 1`, and left-association made it `True !> 1`.
@@ -2920,7 +2924,7 @@ ExprPtr Parser::parseExpr(int minbp) {
                 while (negIn.lbp == BP_COMPARE) {
                     if (cur().kind == Tok::Op && cur().text == "!" && !peek().spaceBefore) {
                         InfixInfo n2 = classifyInfix(peek());
-                        if (!n2.valid || !negatable.count(n2.op) || n2.lbp != BP_COMPARE) break;
+                        if (!n2.valid || n2.lbp != BP_COMPARE) break;   // every negated comparison chains
                         advance(); advance();
                         chain->ops.push_back("!" + n2.op);
                         chain->operands.push_back(parseExpr(n2.lbp + 1));
@@ -2953,20 +2957,27 @@ ExprPtr Parser::parseExpr(int minbp) {
                 throw ParseError("Cannot negate . because dotty operators are not iffy enough",
                                  cur().line, "X::Syntax::CannotMeta", {});
             }
-            // `!` on an operator that does not answer a Bool has nothing to
-            // negate, and Rakudo names the reason rather than reporting a
-            // confused parse: `9 !% 0` is X::Syntax::CannotMeta.
-            if (negIn.valid && negIn.lbp >= minbp && peek().kind == Tok::Op) {
-                static const std::map<std::string, std::string> kFamily = {
-                    {"%", "multiplicative"}, {"*", "multiplicative"}, {"/", "multiplicative"},
-                    {"div", "multiplicative"}, {"mod", "multiplicative"}, {"x", "multiplicative"},
-                    {"+", "additive"}, {"-", "additive"}, {"~", "concatenation"},
-                };
-                auto fam = kFamily.find(negIn.op);
-                if (fam != kFamily.end())
-                    throw ParseError("Cannot negate " + negIn.op + " because " + fam->second +
-                                     " operators are not iffy enough", cur().line,
-                                     "X::Syntax::CannotMeta", {});
+            // `!` on any other infix has no Bool to negate, and Rakudo names the
+            // reason by the operator's precedence family rather than reporting a
+            // confused parse: `9 !% 0`, `1 !∪ 2`, `2 !** 3`, `1 !cmp 2` are all
+            // X::Syntax::CannotMeta. (The iffy ones were taken above.)
+            if (negIn.valid && negIn.lbp >= minbp && !negIn.isTernary &&
+                (peek().kind == Tok::Op || peek().kind == Tok::Ident)) {
+                const std::string& o = negIn.op;
+                // the set operators sit at additive/multiplicative precedence here; Rakudo files them as junctive
+                static const std::set<std::string> kSetAnd = {"(&)", "\xE2\x88\xA9", "(.)", "\xE2\x8A\x8D"};
+                static const std::set<std::string> kSetOr = {"(|)", "\xE2\x88\xAA", "(-)", "\xE2\x88\x96",
+                                                             "(^)", "\xE2\x8A\x96", "(+)", "\xE2\x8A\x8E"};
+                const char* fam = kSetAnd.count(o) ? "junctive-and" : kSetOr.count(o) ? "junctive-or"
+                    : negIn.lbp == BP_MUL ? "multiplicative" : negIn.lbp == BP_ADD ? "additive"
+                    : negIn.lbp == BP_REPLICATE ? "replication" : negIn.lbp == BP_CONCAT ? "concatenation"
+                    : negIn.lbp == BP_JUNC_AND ? "junctive-and" : negIn.lbp == BP_JUNC_OR ? "junctive-or"
+                    : negIn.lbp == BP_RANGE ? "structural" : negIn.lbp == BP_POW ? "exponentiation"
+                    : negIn.lbp == BP_OROR ? (o == "min" || o == "max" ? "tight-minmax" : "tight-defor")
+                    : negIn.lbp == BP_ASSIGN ? "item-assignment" : negIn.lbp == BP_COMMA ? "comma"
+                    : negIn.lbp == BP_ZIP ? "list-infix" : "these";
+                throw ParseError("Cannot negate " + o + " because " + fam + " operators are not iffy enough",
+                                 cur().line, "X::Syntax::CannotMeta", {});
             }
         }
         // `1 Z?? 2 !! 3` — the conditional operator takes no meta

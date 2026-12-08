@@ -1,0 +1,69 @@
+# #294: `1 !∈ (^4)` was a parse error. The class: `!` negates every iffy infix (any comparison,
+# && || ^^, the junction constructors), whatever its spelling, and refuses every other infix
+# with X::Syntax::CannotMeta.
+=== neg-e28888
+say 1 !∈ (^4); say 5 !∈ (^4); say (1 !∈ (^4)).^name;
+=== neg-e28889
+say 1 !∉ (^4); say 5 !∉ (^4); say (1 !∉ (^4)).^name;
+=== neg-e28a82
+say 1 !⊂ (^4); say 5 !⊂ (^4); say (1 !⊂ (^4)).^name;
+=== neg-e28a86
+say 1 !⊆ (^4); say 5 !⊆ (^4); say (1 !⊆ (^4)).^name;
+=== neg-e28a83
+say 1 !⊃ (^4); say 5 !⊃ (^4); say (1 !⊃ (^4)).^name;
+=== neg-e28a87
+say 1 !⊇ (^4); say 5 !⊇ (^4); say (1 !⊇ (^4)).^name;
+=== neg-e28a84
+say 1 !⊄ (^4); say 5 !⊄ (^4); say (1 !⊄ (^4)).^name;
+=== neg-e28a88
+say 1 !⊈ (^4); say 5 !⊈ (^4); say (1 !⊈ (^4)).^name;
+=== neg-e28a85
+say 1 !⊅ (^4); say 5 !⊅ (^4); say (1 !⊅ (^4)).^name;
+=== neg-e28a89
+say 1 !⊉ (^4); say 5 !⊉ (^4); say (1 !⊉ (^4)).^name;
+=== neg-e289a1
+say 1 !≡ (^4); say 5 !≡ (^4); say (1 !≡ (^4)).^name;
+=== neg-e289a2
+say 1 !≢ (^4); say 5 !≢ (^4); say (1 !≢ (^4)).^name;
+=== neg-e289a0
+say 1 !≠ (^4); say 5 !≠ (^4); say (1 !≠ (^4)).^name;
+=== neg-e289a4
+say 1 !≤ (^4); say 5 !≤ (^4); say (1 !≤ (^4)).^name;
+=== neg-e289a5
+say 1 !≥ (^4); say 5 !≥ (^4); say (1 !≥ (^4)).^name;
+=== neg-28656c656d29
+say 1 !(elem) (^4); say 5 !(elem) (^4); say (1 !(elem) (^4)).^name;
+=== neg-283c29
+say 1 !(<) (^4); say 5 !(<) (^4); say (1 !(<) (^4)).^name;
+=== neg-283c3d29
+say 1 !(<=) (^4); say 5 !(<=) (^4); say (1 !(<=) (^4)).^name;
+=== neg-283e29
+say 1 !(>) (^4); say 5 !(>) (^4); say (1 !(>) (^4)).^name;
+=== neg-283e3d29
+say 1 !(>=) (^4); say 5 !(>=) (^4); say (1 !(>=) (^4)).^name;
+=== neg-283d3d29
+say 1 !(==) (^4); say 5 !(==) (^4); say (1 !(==) (^4)).^name;
+=== neg-cont-e2888b
+say (^4) !∋ 1; say (^4) !∋ 5;
+=== neg-cont-e2888c
+say (^4) !∌ 1; say (^4) !∌ 5;
+=== neg-cont-28636f6e7429
+say (^4) !(cont) 1; say (^4) !(cont) 5;
+=== neg-chain
+say 5 !∈ (^4) !∈ (^3); say 1 !⊆ (1, 2) !⊆ (3,);
+=== neg-in-condition
+my @seen = 1, 2; for 1..4 -> $n { next if $n !∈ @seen; say $n }
+=== neg-ascii-words
+say 1 !eq 1; say 1 !lt 2; say 1 !before 2; say 4 !%% 2; say 1 !== 1; say 1 !eqv 1; say 3 !=~= 3;
+=== neg-junction-ctor
+say so 1 !& 2; say so 1 !| 0; say so 1 !^ 1;
+=== neg-bool-infix
+say True !&& False; say 0 !|| 0; say 1 !^^ 1;
+=== refuse-set-combine
+for '1 !∪ 2', '1 !(|) 2', '1 !∩ 2', '1 !(&) 2', '1 !(-) 2', '1 !⊖ 2', '1 !(+) 2', '1 !(.) 2' { try EVAL $_; say $!.^name }
+=== refuse-arith
+for '9 !% 2', '1 !+ 2', '2 !* 3', '2 !** 3', '1 !+& 2', '4 !gcd 6', '1 !~ 2', '1 !x 2', '1 !xx 2' { try EVAL $_; say $!.^name }
+=== refuse-structural
+for '1 !.. 2', '1 !cmp 2', '1 !<=> 2', '1 !leg 2', '1 !does Int', '1 !but 2' { try EVAL $_; say $!.^name }
+=== refuse-loose
+for '2 !max 3', '2 !min 3', '1 !// 2', '1 !minmax 2', '(1,2) !Z (3,4)' { try EVAL $_; say $!.^name }

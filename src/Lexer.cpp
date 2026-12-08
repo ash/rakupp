@@ -5163,7 +5163,7 @@ void Lexer::tokenizeImpl(std::vector<Token>& out) {
             // parser reads), not prefix-not on a term. Template6 writes
             // `* !(elem) $raw-words`.
             if (!spaced && !out.empty() && out.back().kind == Tok::Op && out.back().text == "!" &&
-                t.text.size() > 1 && t.text[1] != '!') {
+                (t.text == "(elem)" || t.text == "(cont)")) {   // others: the parser's `!` on any comparison
                 t.text = "(!" + t.text.substr(1);
                 t.spaceBefore = out.back().spaceBefore;
                 out.pop_back();
