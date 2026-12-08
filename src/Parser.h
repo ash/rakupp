@@ -692,6 +692,7 @@ private:
     std::vector<std::map<std::string, size_t>> lexUsed_ = std::vector<std::map<std::string, size_t>>(1);
     std::vector<std::set<std::string>> lexDecl_ = std::vector<std::set<std::string>>(1);
     std::vector<std::string> pendingParamNames_;   // the last signature's names, for its body block
+    std::set<std::string> pendingParamDyn_;   // …and the `$*x` it read (a default, a `where`): the BODY's reads
     // …and whether each `$` one is a native int, for nativeIntDecl_
     std::vector<std::pair<std::string, char>> pendingParamNative_;   // 0 boxed, 'i' int, 'n' num
     // Per block: each `$` name the block declares (parameters included), and

@@ -1,0 +1,42 @@
+# #312: a parameter default that read a dynamic variable did not see the caller's: the default
+# was evaluated before the caller's frame joined the dynamic chain, which happened only once the
+# body started. The class: everything a signature evaluates while it binds — defaults, `where`
+# clauses, sub-signatures — sees the caller's dynamics, as the body does.
+=== named-default
+sub f(:$a = ($*X // 'unset')) { $a }; { my $*X = 'set'; say f() }
+=== positional-default
+sub f($a = ($*X // 'unset')) { $a }; { my $*X = 'set'; say f() }
+=== array-default
+sub f(:@a = (@*X // ())) { @a.elems }; { my @*X = 1, 2, 3; say f() }
+=== hash-default
+sub f(:%h = %*H) { %h.keys.sort.join(',') }; { my %*H = a => 1, b => 2; say f() }
+=== where-block
+sub f($v where { $v eq $*X }) { 'ok' }; { my $*X = 'set'; say f('set'); say (try f('no')) // 'refused' }
+=== where-whatever
+sub f($v where * > $*N) { 'ok' }; { my $*N = 5; say f(6); say (try f(4)) // 'refused' }
+=== through-amp-var
+sub f(:$a = $*X) { $a }; my &h = &f; { my $*X = 'set'; say h() }
+=== method-default
+class C { method m(:$a = $*X) { $a } }; { my $*X = 'set'; say C.m }
+=== multi-default
+multi f(Int $i, :$a = $*X) { "int $a" }; multi f(Str $s, :$a = $*X) { "str $a" }; { my $*X = 'set'; say f(1); say f('x') }
+=== multi-where
+multi f($v where $*X) { 'yes' }; multi f($v) { 'no' }; { my $*X = True; say f(1) }; { my $*X = False; say f(1) }
+=== pointy-default
+my &p = -> $a = $*X { $a }; { my $*X = 'set'; say p() }
+=== attribute-default
+class D { has $.a = $*X }; { my $*X = 'set'; say D.new.a }
+=== two-callers-deep
+sub f(:$a = $*X) { $a }; sub g { f() }; { my $*X = 'deep'; say g() }
+=== nearer-caller-wins
+sub f(:$a = $*X) { $a }; sub g { my $*X = 'near'; f() }; { my $*X = 'far'; say g() }
+=== default-reads-earlier-param
+sub f($x, $y = $x ~ ($*S // '?')) { $y }; { my $*S = '!'; say f('a') }
+=== callee-declares-same-dynamic
+sub f($a = ($*X // 'none')) { my $*X = 'inner'; $a }; { my $*X = 'outer'; say f() }
+=== not-found-is-failure
+sub f(:$a = $*NOPE) { $a.^name }; say f()
+=== outer-declares-after-signature-read
+sub f(:$a = ($*X // 'none')) { $a }; my $*X = 'later'; say f()
+=== body-declares-after-where-read
+sub f($v where { $v eq ($*X // 'x') }) { my $*X = 1; 'ok' }; say f('x')

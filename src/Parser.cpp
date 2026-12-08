@@ -11021,7 +11021,8 @@ std::unique_ptr<Block> Parser::parseBlock() {
     pendingParamType_.clear();
     bareParamDecl_.emplace_back(pendingParamBare_.begin(), pendingParamBare_.end());
     pendingParamBare_.clear();
-    dynUsed_.emplace_back();
+    dynUsed_.emplace_back(pendingParamDyn_.begin(), pendingParamDyn_.end());
+    pendingParamDyn_.clear();
     lexUsed_.emplace_back(); lexDecl_.emplace_back();
     for (auto& pn : pendingParamNames_) lexDecl_.back().insert(pn);
     pendingParamNames_.clear();
@@ -11417,6 +11418,12 @@ bool Parser::braceLooksHash(bool emptyIsHash) {
 
 std::vector<Param> Parser::parseSignature(Tok closeTok) {
     std::vector<Param> params;
+    // a `$*x` a default or a `where` reads is the body's read, not the enclosing
+    // block's: `sub f($a = $*X) { my $*X = 1 }` is X::Dynamic::Postdeclaration,
+    // and a `my $*X` beside `sub f(:$a = $*X)` is not (see the handoff below)
+    const std::set<std::string> dynBefore = dynUsed_.empty() ? std::set<std::string>() : dynUsed_.back();
+    std::set<std::string> dynOuterPending = std::move(pendingParamDyn_);   // (a sub-signature's, so far)
+    pendingParamDyn_.clear();
     std::vector<std::pair<size_t, int>> podClaims; // (param index, `#=` line) — resolved at close
     // the `#=` that documents the parameter just parsed: on the line the parse
     // has reached, on its last token's line, or alone on a line in between
@@ -12523,6 +12530,11 @@ std::vector<Param> Parser::parseSignature(Tok closeTok) {
     pendingParamNames_.clear();
     pendingParamNative_.clear();
     pendingParamType_.clear();
+    pendingParamDyn_.insert(dynOuterPending.begin(), dynOuterPending.end());
+    if (!dynUsed_.empty())
+        for (auto it = dynUsed_.back().begin(); it != dynUsed_.back().end();)
+            if (!dynBefore.count(*it)) { pendingParamDyn_.insert(*it); it = dynUsed_.back().erase(it); }
+            else ++it;
     pendingParamBare_.clear();
     std::function<void(const std::vector<Param>&)> addNames = [&](const std::vector<Param>& ps) {
         for (auto& p : ps) {

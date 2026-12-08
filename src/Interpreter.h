@@ -2094,6 +2094,17 @@ struct ExecContext {
     Value heldCall;
 };
 
+// While a signature or an attribute default evaluates for a call (a default, a
+// `where`, as it binds or while a multi candidate is scored, or `has $.a = $*X`
+// at construction) the CALLER's frame is on the dynamic chain, as it is for the
+// body: `sub f(:$a = $*X)` reads the caller's `$*X` (#312). The call itself
+// pushes that frame only once the bind is done.
+struct CallerOnDynChain {
+    ExecContext& t; size_t n;
+    CallerOnDynChain(ExecContext& tc, Env* caller) : t(tc), n(tc.dynStack.size()) { t.dynStack.push_back(caller); }
+    ~CallerOnDynChain() { if (t.dynStack.size() > n) t.dynStack.resize(n); }
+};
+
 // Backs a lazy list (an infinite `… … *` sequence, or `.map` over one). The Value
 // holds the materialised prefix in its `arr`; `appendNext` computes one more element
 // on demand (returns false when exhausted). Reached via Value::ext.

@@ -1032,6 +1032,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
     Value selfEarly;
     bool selfEarlyMade = false;
     auto savedDenv = tctx().cur;
+    std::optional<CallerOnDynChain> callerDyn;   // a default reads the caller's `$*x` (#312): see ensureEnv
     struct EnvRestore {
         Interpreter& I; std::shared_ptr<Env> e;
         ~EnvRestore() { I.tctx().cur = e; }
@@ -1168,6 +1169,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
         std::shared_ptr<Env> denv;
         auto ensureEnv = [&] {
             if (denv) return;
+            if (!callerDyn) callerDyn.emplace(tctx(), savedDenv ? savedDenv.get() : global_.get());
             denv = makeSlabShared<Env>();
             denv->parent = lvl->declEnv ? lvl->declEnv : savedDenv;
             if (!selfEarlyMade) { selfEarly = Value::object(od); selfEarlyMade = true; }

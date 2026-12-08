@@ -4403,6 +4403,8 @@ void Interpreter::bindRoutineParams(const Callable& c, ValueList& args, std::sha
     bool ownTopic = !blockParams && bodyMayUseTopic(c);
     if (ownTopic) for (auto& p : *c.ci().params) if (p.name == "$_") { ownTopic = false; break; }
     if (ownTopic) env->define("$_", Value::any());
+    ExecContext& t = tctx();
+    CallerOnDynChain callerDyn{t, t.cur ? t.cur.get() : global_.get()};   // (#312)
     bindParams(*c.ci().params, args, env, methodCtx, blockParams, whereVerified);
 }
 void Interpreter::refuseUnpassedDefinite(const Param& p) {
@@ -6554,6 +6556,7 @@ bool Interpreter::paramWherePasses(const Value& cand, const Param& p, const Valu
         if (const int q = whereQuick(p, wv); q >= 0) return q != 0;   // `where * > 0` of an Int (InterpreterCalls.cpp)
         try { return boolify(callCallable(*wc, ValueList{wv})); } catch (...) { return false; }
     }
+    CallerOnDynChain callerDyn{tctx(), tctx().cur ? tctx().cur.get() : global_.get()};   // (#312)
     auto env = makeSlabShared<Env>(); env->parent = whereScope;
     // A method's `where` may read the INVOCANT's own state:
     // `multi method tie($lval where $lval ~~ $!type)` is how PDF::COS::Tie
@@ -6609,6 +6612,9 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
                                 WhereAssume* assume) {
     if (cand.t != VT::Code || !cand.code() || !cand.code()->ci().params) return 0; // no signature: lowest specificity
     const auto& params = *cand.code()->ci().params;
+    // (pushed at the first `where` or default this scoring evaluates: CallerOnDynChain)
+    std::optional<CallerOnDynChain> callerDyn;
+    Env* const scoreCaller = tctx().cur ? tctx().cur.get() : global_.get();
     // A `where` is evaluated in the candidate's OWN declaration scope — the names
     // it reads are the ones visible where the signature was written, not the ones
     // at the call. A `my`/`our constant` in a class body is exactly that:
@@ -6723,6 +6729,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         auto env = makeSlabShared<Env>(); env->parent = whereScope;
         if (!slurpyParam->name.empty()) env->define(slurpyParam->name, lst);
         env->define("$_", lst);
+        if (!callerDyn) callerDyn.emplace(tctx(), scoreCaller);   // a `where` reads the caller's $*x (#312)
         auto saved = tctx().cur; tctx().cur = env;
         bool ok = false;
         try {
@@ -6757,6 +6764,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         auto env = makeSlabShared<Env>(); env->parent = whereScope;
         if (!p.name.empty()) env->define(p.name, h);
         env->define("$_", h);
+        if (!callerDyn) callerDyn.emplace(tctx(), scoreCaller);   // a `where` reads the caller's $*x (#312)
         auto saved = tctx().cur; tctx().cur = env;
         bool ok = false;
         try {
@@ -7372,6 +7380,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
                 for (size_t j = 0; j < positional.size() && j < pos.size(); j++)
                     if (!positional[j]->name.empty() && !positional[j]->subSig)
                         denv->define(positional[j]->name, pos[j]);
+                if (!callerDyn) callerDyn.emplace(tctx(), scoreCaller);
                 auto dsaved = tctx().cur; tctx().cur = denv;
                 try {
                     for (auto& q : params) {
@@ -7437,6 +7446,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             }
             if (!p.name.empty()) env->define(p.name, v);
             env->define("$_", v);
+            if (!callerDyn) callerDyn.emplace(tctx(), scoreCaller);   // a `where` reads the caller's $*x (#312)
             auto saved = tctx().cur; tctx().cur = env;
             bool ok = false;
             try {
