@@ -1794,6 +1794,10 @@ bool Parser::startsListopArg(const Token& t, const std::string& lhsName) const {
             // constant begin a declaration expression that is a valid list-op argument (`ok my $x = 5, "d"`)
             if (typeWordAsTerm(t)) return true;
             return !kBlockKeywords.count(t.text) ||
+                   // the loop controls and `return` are ROUTINES in Raku: `say next`
+                   // calls next (no output), and a `sub next` the user declared is
+                   // called with what follows — `say next 1, { … }`
+                   t.text == "next" || t.text == "last" || t.text == "redo" || t.text == "return" ||
                    t.text == "sub" || t.text == "method" || t.text == "do" || t.text == "start" ||
                    t.text == "my" || t.text == "our" || t.text == "state" || t.text == "has" || t.text == "constant" ||
                    t.text == "not" || // `say not 0` — the loose prefix, see startsTermToken
@@ -10947,6 +10951,24 @@ void Parser::resolveConstWords(std::vector<std::string>& w) {
     if (!parts.empty()) w = parts;
 }
 
+// `next`, `last`, `redo` and `return` are routines in Rakudo, not keywords, so
+// a sub of that name declared in a block is what the name calls there —
+// `next 1, { … }` and `next(…)` both — from the block's top, as a sub is
+// visible before its declaration. Scans the tokens from here to the close of
+// the current block, at its own depth only.
+void Parser::noteKwSubsAhead() {
+    int depth = 0;
+    for (size_t i = pos_; i + 1 < toks_.size(); i++) {
+        const Token& t = toks_[i];
+        if (t.kind == Tok::LBrace) depth++;
+        else if (t.kind == Tok::RBrace) { if (--depth < 0) break; }
+        else if (depth == 0 && t.kind == Tok::Ident &&
+                 (t.text == "sub" || t.text == "multi" || t.text == "proto" || t.text == "only") &&
+                 toks_[i + 1].kind == Tok::Ident && (i == 0 || toks_[i - 1].kind != Tok::Op || toks_[i - 1].text != "."))
+            noteKwShadow(toks_[i + 1].text);
+    }
+}
+
 std::unique_ptr<Block> Parser::parseBlock() {
     // `if 1; 2` — a statement where its block belongs
     if (!isKind(Tok::LBrace) && !isKind(Tok::End) && isKind(Tok::Semicolon) &&
@@ -10960,6 +10982,9 @@ std::unique_ptr<Block> Parser::parseBlock() {
                          "if not a setting, or rename file with .setting extension?)", cur().line,
                          "X::Syntax::Reserved", {{"reserved", "use of {YOU_ARE_HERE} outside of a setting"}});
     expectKind(Tok::LBrace, "{");
+    struct KwShadowMark { std::vector<std::string>& v; size_t n; ~KwShadowMark() { v.resize(n); } }
+        kwShadowMark{kwShadow_, kwShadow_.size()};
+    noteKwSubsAhead();   // `{ sub next($x) {…}; next 1 }` — the block's own routine
     size_t opMark = opUndo_.size(); // user operators are lexically scoped
     monkeyScopes_.push_back(0);
     scalarDeclTypes_.emplace_back();
@@ -16813,7 +16838,7 @@ StmtPtr Parser::parseStatementImpl() {
             return applyModifiers(std::move(r));
         }
         if ((kw == "last" || kw == "next" || kw == "redo") &&
-            peek().kind != Tok::LParen) {
+            peek().kind != Tok::LParen && !kwShadowed(kw)) {
             // `next()` (call form) falls through to EXPRESSION parsing instead:
             // it composes into a larger expression whose modifiers must gate it —
             // zef's `next() R, DEBUG(...) if COND` was swallowing everything after
@@ -17355,6 +17380,7 @@ Program Parser::parseProgram() {
         if (!nm.empty() && nm != "sub" && kNeedsEndKeyword.count(nm)) kwNamedSubs_.insert(nm);
         if (!nm.empty() && ascii::isupper((unsigned char)nm[0])) capSubNames_.insert(nm); // `Foo { … }` (#198)
     }
+    noteKwSubsAhead();
     try {
         while (!isKind(Tok::End)) {
             if (matchKind(Tok::Semicolon)) continue;

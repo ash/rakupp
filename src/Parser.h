@@ -416,6 +416,7 @@ private:
         if (n == "return" || n == "return-rw" || n == "last" || n == "next" || n == "redo")
             kwShadow_.push_back(n);
     }
+    void noteKwSubsAhead();   // `sub next` declared in the block being entered
     bool kwShadowed(const std::string& n) const {
         for (auto& k : kwShadow_) if (k == n) return true;
         return false;

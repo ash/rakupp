@@ -1,0 +1,36 @@
+# `sub next($x, &c)` in Date::Calendars: `next(…)` and `next x, {…}` still meant the loop control.
+# The class: next/last/redo/return are routines — a sub (or &var) of that name in scope is what the name calls, in every call form; and as a listop's argument the control is called.
+=== next-paren
+sub next($a, &c) { $a + 1 }; say next(1, {True});
+=== next-listop
+sub next($a, &c) { $a + 1 }; say next 1, {True};
+=== next-one
+sub next($a) { $a + 1 }; say next 1;
+=== next-empty
+sub next() { 42 }; say next();
+=== last-later
+say last 5; sub last($a) { $a * 2 }
+=== redo-paren
+sub redo($a) { $a * 2 }; say redo(5);
+=== return-listop
+sub return($a) { $a * 2 }; say return 5;
+=== next-codevar
+my &next = -> $a { $a + 1 }; say next 1;
+=== next-in-loop
+for ^2 { sub next($a) { $a + 1 }; say next 1 }
+=== next-in-sub
+sub f { sub next($a) { $a + 1 }; next 1 }; say f;
+=== next-block-scoped
+{ sub next($a) { $a + 1 } }; for ^3 { next if $_ == 1; .say }
+=== next-stmt-assign
+sub next($a) { $a + 1 }; my $x = 0; for ^3 { $x = next $x }; say $x;
+=== multi-last
+multi sub last($a) { $a * 3 }; say last 2;
+=== say-next
+for ^2 { say next }; say "x";
+=== say-last
+for ^2 { say last }; say "x";
+=== say-return
+sub f { say return 5 }; say f;
+=== and-next
+for ^3 { .say; say "a" and next; }
