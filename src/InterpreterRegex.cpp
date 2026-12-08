@@ -1893,6 +1893,30 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
                     std::string nm = realPat.substr(j, e - j);
                     j = e;
                     if (Value* v = tctx().cur->find("$" + nm)) {
+                        // `<$x>` / `<alias=$x>` CALLS the value as a regex, as `~~`
+                        // does (interpRegexPattern). Splicing `[ … ]` after the `<`
+                        // made `<[ \d+ ]>`, a class that matched ONE character, so
+                        // `s/<$rx>/X/` on "a 12" gave "a X2" (issue #303).
+                        size_t cut = std::string::npos;
+                        std::string alias;
+                        if (!p5 && !inDq && j < realPat.size() && realPat[j] == '>' && !ip.empty()) {
+                            if (ip.back() == '<') cut = ip.size() - 1;
+                            else if (ip.back() == '=') {
+                                size_t e = ip.size() - 1;
+                                while (e > 0 && (ascii::isalnum((unsigned char)ip[e - 1]) || ip[e - 1] == '_' || ip[e - 1] == '-')) e--;
+                                if (e > 0 && e < ip.size() - 1 && ip[e - 1] == '<') { alias = ip.substr(e, ip.size() - 1 - e); cut = e - 1; }
+                            }
+                        }
+                        if (cut != std::string::npos) {
+                            bool vp5 = false;
+                            const bool closed = v->t == VT::Regex && v->ext();
+                            std::string vsrc = closed ? closedRegexSource(*v) : rxSourceOf(*v, vp5);
+                            if (closed && (vp5 = isP5Pattern(vsrc))) vsrc = vsrc.substr(vsrc.find(' ') + 1);
+                            if (v->t == VT::Str && !vp5 && rxRestricted()) rxRestrictedCheck(vsrc);
+                            ip.erase(cut);
+                            ip += Regex::subSpliceOf(alias, vsrc, vp5);
+                            i = j; continue;        // past the '>'
+                        }
                         // A variable holding a REGEX is a sub-pattern, not text to
                         // quote: `s/^($token) \: //` (HTTP::Tinyish) matched the
                         // LITERAL "regex Regex" and so found no header name at all.

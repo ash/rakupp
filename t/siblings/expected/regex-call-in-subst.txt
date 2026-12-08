@@ -1,0 +1,69 @@
+=== subst-regex
+| a X b 345
+[exit 0]
+=== subst-global
+| a X b X
+[exit 0]
+=== subst-str-value
+| a X b 345
+[exit 0]
+=== subst-alias
+| a [12] b 345
+[exit 0]
+=== subst-in-capture
+| a [12] b 345
+[exit 0]
+=== subst-anchored-after
+| a E
+[exit 0]
+=== subst-sequence
+| a 12 Y
+[exit 0]
+=== subst-callee-captures-stay-inside
+| aX 0
+[exit 0]
+=== subst-alias-callee-captures
+| aX 3 0
+[exit 0]
+=== non-destructive-S
+| q X
+[exit 0]
+=== assignment-form
+| q N 8
+[exit 0]
+=== assignment-form-global
+| q N N
+[exit 0]
+=== method-subst
+| xZy
+[exit 0]
+=== method-subst-global
+| xZyZ
+[exit 0]
+=== match-form
+| 12
+[exit 0]
+=== match-global
+| (12 345)
+[exit 0]
+=== comb
+| (12 345)
+[exit 0]
+=== split
+| (a b c)
+[exit 0]
+=== bare-var-still-subpattern
+| a X b
+[exit 0]
+=== bare-str-still-literal
+| a X 12
+[exit 0]
+=== in-double-quotes-is-text
+| x Q y
+[exit 0]
+=== regex-with-alternation
+| x Q y
+[exit 0]
+=== closure-regex-reads-own-scope
+| z-z
+[exit 0]

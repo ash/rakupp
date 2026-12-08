@@ -1,0 +1,52 @@
+# #303: `$t ~~ s/<$rx>/X/` on "a 12" gave "a X2": the substitution pattern spliced a Regex value
+# as `[ … ]` right after the `<`, making `<[ \d+ ]>`, a character class that matches one
+# character. The class: `<$x>` and `<alias=$x>` CALL the value as a regex wherever a pattern is
+# written — `~~ m//`, `s///`, `S///`, `s[…] = …`, `.subst`, `.comb`, `.split` — and a Str value
+# compiles as a pattern there too. The callee keeps its own captures; a bare `$x` (no angles) is
+# still the sub-pattern or literal text it always was.
+=== subst-regex
+my $rx = rx/\d+/; my $t = "a 12 b 345"; $t ~~ s/<$rx>/X/; say $t
+=== subst-global
+my $rx = rx/\d+/; my $t = "a 12 b 345"; $t ~~ s:g/<$rx>/X/; say $t
+=== subst-str-value
+my $s = '\d+'; my $t = "a 12 b 345"; $t ~~ s/<$s>/X/; say $t
+=== subst-alias
+my $rx = rx/\d+/; my $t = "a 12 b 345"; $t ~~ s/<n=$rx>/[$<n>]/; say $t
+=== subst-in-capture
+my $rx = rx/\d+/; my $t = "a 12 b 345"; $t ~~ s/(<$rx>)/[$0]/; say $t
+=== subst-anchored-after
+my $rx = rx/\d+/; my $t = "a 12"; $t ~~ s/<$rx> $/E/; say $t
+=== subst-sequence
+my $rx = rx/\d+/; my $t = "a 12 b 345"; $t ~~ s/b ' ' <$rx>/Y/; say $t
+=== subst-callee-captures-stay-inside
+my $w = rx/(\w)(\d)/; my $t = "ab3"; $t ~~ s/<$w>/X/; say $t, " ", $/.list.elems
+=== subst-alias-callee-captures
+my $w = rx/(\w)(\d)/; my $t = "ab3"; $t ~~ s/<p=$w>/X/; say $t, " ", ~$/<p>[1], " ", $/.list.elems
+=== non-destructive-S
+my $rx = rx/\d+/; say S/<$rx>/X/ given "q 77"
+=== assignment-form
+my $rx = rx/\d+/; my $t = "q 77 8"; $t ~~ s[<$rx>] = 'N'; say $t
+=== assignment-form-global
+my $rx = rx/\d+/; my $t = "q 77 8"; $t ~~ s:g[<$rx>] = 'N'; say $t
+=== method-subst
+my $rx = rx/\d+/; say "x91y".subst(/<$rx>/, "Z")
+=== method-subst-global
+my $rx = rx/\d+/; say "x91y2".subst(/<$rx>/, "Z", :g)
+=== match-form
+my $rx = rx/\d+/; say ~("a 12" ~~ /<$rx>/)
+=== match-global
+my $rx = rx/\d+/; say ("a 12 b 345" ~~ m:g/<$rx>/).map(~*)
+=== comb
+my $rx = rx/\d+/; say "a 12 b 345".comb(/<$rx>/)
+=== split
+my $rx = rx/\d+/; say "a12b345c".split(/<$rx>/)
+=== bare-var-still-subpattern
+my $rx = rx/\d+/; my $t = "a 12 b"; $t ~~ s/$rx/X/; say $t
+=== bare-str-still-literal
+my $s = '\d+'; my $t = 'a \d+ 12'; $t ~~ s/$s/X/; say $t
+=== in-double-quotes-is-text
+my $k = 'ab'; my $t = "x <ab> y"; $t ~~ s/"<$k>"/Q/; say $t
+=== regex-with-alternation
+my $rx = rx/foo | ba+r/; my $t = "x baar y"; $t ~~ s/<$rx>/Q/; say $t
+=== closure-regex-reads-own-scope
+sub g { my $x = 'abc'; rx/$x/ }; my $r = g(); my $t = "zabcz"; $t ~~ s/<$r>/-/; say $t
