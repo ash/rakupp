@@ -13,83 +13,23 @@ WebAssembly, no server required. It is not a fork of Rakudo and shares no code
 with it; it targets the *language*, measured against
 [**Roast**](https://github.com/Raku/roast), the official Raku test suite.
 
-**Status:** current release **v5.11.0** (2026-11-23) — **100.00% of Roast.**
-Of the tests Roast expects an implementation to pass, **all 219,395** pass, and
-**all 1,425 files** in Roast's `spectest.data` pass completely (Roast
-`cf28a323c`, which carries Unicode 18.0's tests). On Roast `1f521d798`, which
-v5.0.0 was measured against and whose todo for one TTY test does not name
-macOS 27, v5.1.0 passed 1,423 files; Rakudo 2026.08, measured the same way on
-the same machine, passes 1,414 of them ([ROAST.md](docs/status/ROAST.md)).
-v5.6.0 writes a Raku program as an Arduino sketch (`--target=arduino`),
-reports data races between threads (`--detect-races`), runs a program from a
-URL, and compiles native-typed code at the untyped code's speed; against
-v5.5.0, perf-guard's `exprnext` is 99% faster and `strscan` 94%, and no
-kernel is more than 5% slower. Like v5.5.0, it was measured on an Apple M4
-standing in for the machine of record; the benchmark tables are still
-v5.5.0's ([BENCHMARKS.md](docs/status/BENCHMARKS.md)). v5.6.2 is v5.6.0 with
-two fixes and the Raku.js archives v5.6.0 lacked: the release v5.6.1 was
-meant to be, whose binaries call themselves 5.6.0. v5.6.3 writes Arduino
-sketches the Arduino IDE compiles, which v5.6.0 through v5.6.2's do not, and
-its objects, hashes and Rats take less memory. v5.7.0 halves a value
-again, to 32 bytes, keeps an untyped array of Ints or Nums as machine words,
-links every construct of a program to its documentation (`--doc-links`), and
-puts an Uno R4 WiFi on a network; its benchmarks were not re-run. v5.8.0 gives
-under `--exe` the interpreter's answer on all 1,573 programs of the examples
-and regression tests, and fixes twenty-two reported issues. v5.9.0 ran the code from 2,017 of
-Rakudo's own issues under both engines and fixed what Raku++ got wrong,
-puts a Raku program on a BBC micro:bit (`--target=microbit`), and reads and
-writes JSON Lines. v5.10.0 runs a loop that makes and changes objects of a
-plain class in the loop kernel, its attributes in frame slots, and brings
-objects and `where` multis at steady state to Rakudo's time or under. v5.11.0
-compiles nested classes and allomorph literals under `--exe` and makes a
-program's `is export` names JavaScript globals. Every release is
-written up in the [CHANGELOG](CHANGELOG.md), and what each major set out to do is in
-[VERSIONS.md](docs/dev/plans/VERSIONS.md).
+**Status:** the current release is **v5.12.0** (2026-12-09).
 
-**Next:** v6 is about speed ([V6-PLAN.md](docs/dev/plans/V6-PLAN.md)). Beside
-it, the ecosystem: **1,182 of 2,584** distributions pass their own test suites,
-measured by a fresh sweep on v5.9.0. Rakudo, run on the same machine through the
-same harness (2026-09-16, 2,529 dists), passes 1,791; the other 738 cannot pass
-there under any engine, for want of libgsl, fontconfig or a network. Every distribution, with how it ran, is at
-[raku.online/modules/ecosystem](https://raku.online/modules/ecosystem/).
+| | v5.12.0 | Measured on |
+|---|---:|---|
+| Roast files fully passing, of 1,425* | **1,425** | v5.12.0 |
+| Roast tests, skip and todo left out* | **219,395 of 219,395** | v5.12.0 |
+| Local regression suite | **2,518** | v5.12.0 |
+| Official documentation examples byte-identical on both engines | **1,006** | v5.0.0 |
+| Module battery, each against its own suite | **44 of 59** | v5.3.0 |
+| [Ecosystem](https://raku.online/modules/ecosystem/) distributions passing their own tests | **1,182 of 2,584** | v5.9.0 |
 
-| | v5.11.0 | at v4.0.0 | at v3.0.0 |
-|---|---:|---:|---:|
-| Roast tests, skip and todo left out‡ | **219,395 of 219,395 (100.00%)** | — | — |
-| Roast tests, every declared test‡ | **221,034 of 221,034 (100.00%)** | 200,843 of 219,610 (91%) | 197,191 of 218,772 (90%) |
-| Roast files fully passing, of 1,425 | **1,425** | 656 | — |
-| Official documentation examples byte-identical on both engines | **1,006**¶ | 957 | 945 |
-| Modules — the 59-dist battery, each against its own suite | **44 / 59** | 49 / 59† | 47 / 59 |
-| Modules — the whole [ecosystem](https://raku.online/modules/ecosystem/) | **1,182 of 2,584**§ | 1,006 of 2,529 | — |
-| Local regression suite | **2,393** | 1,020 | 398 |
-
-Dashes mean the measurement did not exist yet. The Roast figures are v5.11.0's, one
-run, on the 1,425 files `spectest.data` lists at Roast `cf28a323c`:
-the same files v5.6.0 passed at `da425eb92`, and one declared test more,
-which Roast skips. v5.10.0 and v5.7.0 measured the same figures in one run, and v5.9.0 in three alike. The list is one file longer than v5.2.1's
-(`S15-nfg/GraphemeBreakTest-4.t`, new with Unicode 18.0). Since v5.6.0 the
-figures count
-188 tests more than v5.5.0's, all `S32-str/indices.t`'s, a file v5.5.0 died
-in and the harness of the time passed, so v5.5.0's 1,425 files were 1,424
-([ROAST.md](docs/status/ROAST.md)). The older
-columns were measured on the whole checkout (1,464 files at v4.0.0, 1,462 at
-v3.0.0), and 656 is how many of the 1,424 files listed at Roast `1f749e338`
-v4.0.0 passed.
-
-¶ Measured for v5.0.0; v5.1.0 through v5.11.0 did not re-run that sweep.
-
-The battery figure is v5.3.0's; v5.4.0 through v5.11.0 did not re-run it. It was
-48 / 59 at v5.0.1. Color, Encode and Trap broke between v5.0.1 and v5.2.1, and
-YAMLish no longer counts because Rakudo now fails its suite
+\* At Roast `cf28a323c`. Four files fail tests added to Roast since
 ([CHANGELOG](CHANGELOG.md)).
 
-§ A fresh sweep of every distribution in the index on the v5.9.0 release commit, 2026-11-18 ([ECOSWEEP](docs/dev/findings/ECOSWEEP-2026-08.md)); v4.0.0's figure was a warm-store board.
-
-† v4.0.1, re-measured against Rakudo on 2026-09-29. v4.0.0 published 50 / 59,
-but its runner's reference engine was Raku++ itself (see the v5.0.0
-[CHANGELOG](CHANGELOG.md) entry).
-
-‡ How these are counted and gated — [COUNTING.md](docs/status/COUNTING.md).
+See also [how the tests are counted](docs/status/COUNTING.md) and the
+[performance charts](https://raku.online/spec/dashboard/). Next is v6, which is
+about speed ([plan](docs/dev/plans/V6-PLAN.md)).
 
 ## Install
 
