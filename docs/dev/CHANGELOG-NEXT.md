@@ -197,6 +197,13 @@ here.*
 
 ### Fixed: silent wrong answers
 
+- **A Buf passed to a sub stays writable in the caller** (cc735789, #313):
+  after `sub g($b) { $b.append(5) }; g($x)`, the store `$x = Buf.new(2)`
+  died with "Cannot assign to a readonly variable or a value". Under
+  `--exe`, a natively compiled module routine that returned its Buf
+  parameter also handed an interpreted caller an empty Buf. A named Buf
+  parameter (`g(:b($x))`) now hands its changes back too.
+
 - **`--exe`/`--bundle`: a `require` in an embedded module waits until it
   runs** (c696b5d3, #310): a module stored inside a binary lost the flag
   that makes a `require` a `require`, so `sub maybe() { require Loud }`
@@ -371,6 +378,11 @@ here.*
   t/regression/bool-of-type-object-inside-role-method.raku.
 
 ### Behaves like Rakudo
+
+- **`--bundle`: a slang module loads without a `$*LANG` warning**
+  (66446a96, #311): a bundled program using Text::CSV printed "Module
+  Slang::Tuxic EXPORT failed: Dynamic variable $*LANG not found" twice on
+  every run.
 
 - **A built-in role named first in `does` is composed, not a parent** (5f7b4bd1,
   #293): `class C does Associative { method new(*%a) { nextwith(h => %a) } }` died
