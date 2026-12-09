@@ -522,3 +522,13 @@ reader-keeps-what-it-read/native
 multi-rule-candidates/typed-candidates
 multi-rule-candidates/where-candidate
 junction-argument-autothreads/slurpy-takes-it-whole
+react-bodies-in-turn/beside-channel-supplier
+react-bodies-in-turn/beside-channel-supply-block
+react-bodies-in-turn/beside-interval-supplier
+react-bodies-in-turn/beside-interval-supply-block
+react-bodies-in-turn/beside-kept-promise-supplier
+react-bodies-in-turn/beside-kept-promise-supply-block
+react-bodies-in-turn/beside-promise-supplier
+react-bodies-in-turn/beside-promise-supply-block
+react-bodies-in-turn/beside-timer-supplier
+react-bodies-in-turn/beside-timer-supply-block

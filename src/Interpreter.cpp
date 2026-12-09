@@ -7055,13 +7055,15 @@ void Interpreter::gilUnpark(bool wasParked) {
     loadCtx(g_gilParkCtx);
 }
 
-// Rakudo runs a react's bodies one at a time, so a `whenever $promise` body
-// fired after the promise settled waits until no other body of the react runs:
-// it ran beside the one that kept the promise, and could finish first. It runs
-// on a worker of its own, holding nothing another body could wait for, and the
-// GIL, when there is one, is released while it waits. The check and the push
-// are one step under turnM, so two such bodies take turns too; a react that
-// closes, or a shutdown, ends the wait.
+// Rakudo runs a react's bodies one at a time, and none once the react is done.
+// A source with a worker of its own (a promise, a timer, an interval, a
+// channel) waits here until no other body of the react runs: such a worker
+// holds nothing another body could wait for, and the GIL, when there is one, is
+// released meanwhile. The check and the push are one step under turnM, so two
+// such bodies take turns too. A react that closes, or a shutdown, ends the wait
+// WITHOUT a turn: the caller looks at `closed` after this and runs no body then.
+// (A Supplier's emit delivers on the emitting thread, which may hold anything:
+// it does not wait.)
 void Interpreter::reactPushInTurn(const std::shared_ptr<ReactCtx>& c) {
     for (;;) {
         {
@@ -7071,6 +7073,9 @@ void Interpreter::reactPushInTurn(const std::shared_ptr<ReactCtx>& c) {
                 return;
             }
         }
+        // (a timer's worker holds gil_ in parallel mode too, where gilPark keeps it)
+        const bool yielded = parallelMode_ && t_holdsGil;
+        if (yielded) gilYieldNotify();
         bool parked = gilPark();
         {
             std::unique_lock<std::mutex> lk(c->turnM);
@@ -7081,6 +7086,7 @@ void Interpreter::reactPushInTurn(const std::shared_ptr<ReactCtx>& c) {
             c->turnWaiters--;
         }
         gilUnpark(parked);
+        if (yielded) gilLock();
     }
 }
 
@@ -7763,7 +7769,10 @@ void Interpreter::runReactLoop(const std::shared_ptr<ReactCtx>& ctx) {
     while (ctx->liveSources > 0 && !ctx->closed) {
         if (!gilHeld_) break; // no async emitter can exist → don't hang the loop
         if (parallelMode_) {  // no GIL: wait for an emitter thread to close/drain
+            const bool yielded = t_holdsGil;   // a react inside a timer's body: its own timers need gil_
+            if (yielded) gilYieldNotify();
             ctx->cv.wait(lk, pred);
+            if (yielded) { lk.unlock(); gilLock(); lk.lock(); }
             if (t_hot.poll.isWorker && ctx->aborted && !sourcesDone()) throw WorkerAbortEx{};
             break;
         }

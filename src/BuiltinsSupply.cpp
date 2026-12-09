@@ -1175,7 +1175,7 @@ Value Interpreter::spawnTimerWhenever(double secs, Value blk, std::shared_ptr<Re
         ExecContext wctx; self->loadCtx(wctx);
         tctx().cur = spawnScope;
         tctx().dynStack.push_back(spawnScope.get());
-        if (ctx) self->reactStack_.push_back(ctx);
+        if (ctx) self->reactPushInTurn(ctx);
         if (!stopped && !(ctx && ctx->closed)) {
             // S-60: a timer Promise is kept with True, and the whenever body
             // receives that result — it used to be called with no argument, so
@@ -1241,12 +1241,17 @@ Value Interpreter::spawnIntervalWhenever(double interval, double delay, Value bl
         sleepChunked(delay);
         long long tick = 0;
         bool lastEx = false;
+        double owed = 0;   // time spent waiting for a turn: the ticks due meanwhile follow at once
         while (!closedNow() && !lastEx) {
             self->gilLock();
             ExecContext wctx; self->loadCtx(wctx);
             tctx().cur = spawnScope;
             tctx().dynStack.push_back(spawnScope.get());
-            if (ctx) self->reactStack_.push_back(ctx);
+            if (ctx) {
+                auto asked = std::chrono::steady_clock::now();
+                self->reactPushInTurn(ctx);
+                owed += std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count();
+            }
             if (!closedNow()) {
                 ValueList one{Value::integer(tick++)};
                 // the tick is passed as an ARGUMENT, and a block that takes none
@@ -1282,7 +1287,9 @@ Value Interpreter::spawnIntervalWhenever(double interval, double delay, Value bl
             if (ctx) self->reactStack_.pop_back();
             self->gilYieldNotify();
             if (closedNow() || lastEx) break;
-            sleepChunked(interval);
+            const double paid = std::min(owed, interval);
+            owed -= paid;
+            sleepChunked(interval - paid);
         }
         // S-17: a ticker never completes on its own — but a chain on top of it
         // does (`interval(…).head(3)` is over after three), and that is what
@@ -1346,13 +1353,16 @@ Value Interpreter::spawnChannelWhenever(Value chan, Value blk, std::shared_ptr<R
             // worker break early or miss a value, wedging every construct
             // downstream of the whenever (S17-supply/syntax.t's two-channel
             // react — the last isolation livelock of the P5 wall).
+            // A value is only SEEN here. It is taken below, once this reader has
+            // its turn and the react is still open: until then it belongs to the
+            // channel, and to whoever reads it next.
             Value v, failCause; bool got = false, fin = false, failed = false;
             ThensAfter closedThens;   // (declared before the stripe: they run once it is let go)
             {   std::lock_guard<std::recursive_mutex> lk(Interpreter::atomicStripe(chan.hash()));
                 auto qi = chan.hash() ? chan.hash()->find("queue") : ValueMap::iterator{};
                 ValueList* q = chan.hash() && qi != chan.hash()->end() && qi->second.arr() ? qi->second.arr() : nullptr;
                 if (!q) fin = true;
-                else if (!q->empty()) { v = q->front(); q->erase(q->begin()); got = true; raceChanTake(chan.hash(), q->size()); }
+                else if (!q->empty()) got = true;
                 else {
                     auto ci = chan.hash()->find("closed");
                     fin = ci != chan.hash()->end() && ci->second.truthy();
@@ -1372,6 +1382,7 @@ Value Interpreter::spawnChannelWhenever(Value chan, Value blk, std::shared_ptr<R
                 scanSupplyPhasers(blk, nullptr, &quitP, nullptr);
                 if (!quitP.empty()) {
                     Held held{self}; held.take(ctx);
+                    if (ctx && ctx->closed) break;
                     for (auto& q : quitP) { ValueList one{ex}; try { self->callCallable(q, one); } catch (...) {} }
                 }
                 else if (ctx) {
@@ -1389,8 +1400,15 @@ Value Interpreter::spawnChannelWhenever(Value chan, Value blk, std::shared_ptr<R
                 else self->yieldToWorkerFor(0.02);
                 continue;
             }
-            ValueList one{v};
             Held held{self}; held.take(ctx);
+            if (ctx && ctx->closed) break;
+            {   std::lock_guard<std::recursive_mutex> lk(Interpreter::atomicStripe(chan.hash()));
+                auto qi = chan.hash()->find("queue");
+                ValueList* q = qi != chan.hash()->end() ? qi->second.arr() : nullptr;
+                if (!q || q->empty()) continue;   // another reader had it meanwhile
+                v = q->front(); q->erase(q->begin()); raceChanTake(chan.hash(), q->size());
+            }
+            ValueList one{v};
             try { self->sinkDiscarded(self->callCallable(blk, one)); }
             catch (NextEx&) {} catch (LastEx&) { break; } catch (DoneEx&) { break; }
             catch (RakuError& e) {

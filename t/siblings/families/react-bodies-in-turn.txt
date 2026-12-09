@@ -1,0 +1,80 @@
+# CI on 9560a444 lost a count in react-channel-closed-and-turns.raku: a channel's
+# reader, waiting its turn, ran its body after `done` had ended the react. The
+# class: the bodies of a react run one at a time, whatever their sources, and
+# none runs once the react is done. Listed: a Supplier's emit runs the body on
+# the emitting thread, which may hold what the running body waits for, so it
+# does not wait for a turn.
+=== beside-channel-channel
+my $ca = Channel.new; $ca.send(1); my $cb = Channel.new; $cb.send(1); my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $ca { body }; whenever $cb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-channel-promise
+my $ca = Channel.new; $ca.send(1); my $pb = Promise.new; start { sleep 0.05; $pb.keep(1) }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $ca { body }; whenever $pb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-channel-timer
+my $ca = Channel.new; $ca.send(1); my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $ca { body }; whenever Promise.in(0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-channel-interval
+my $ca = Channel.new; $ca.send(1); my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $ca { body }; whenever Supply.interval(0.1, 0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-channel-supplier
+my $ca = Channel.new; $ca.send(1); my $sb = Supplier.new; start { sleep 0.2; for ^20 { sleep 0.05; $sb.emit(1) } }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $ca { body }; whenever $sb.Supply { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-channel-supply-block
+my $ca = Channel.new; $ca.send(1); my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $ca { body }; whenever supply { whenever Supply.interval(0.1, 0.25) { emit $_ } } { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-promise-channel
+my $pa = Promise.new; start { sleep 0.05; $pa.keep(1) }; my $cb = Channel.new; $cb.send(1); my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $pa { body }; whenever $cb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-promise-promise
+my $pa = Promise.new; start { sleep 0.05; $pa.keep(1) }; my $pb = Promise.new; start { sleep 0.05; $pb.keep(1) }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $pa { body }; whenever $pb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-promise-timer
+my $pa = Promise.new; start { sleep 0.05; $pa.keep(1) }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $pa { body }; whenever Promise.in(0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-promise-interval
+my $pa = Promise.new; start { sleep 0.05; $pa.keep(1) }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $pa { body }; whenever Supply.interval(0.1, 0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-promise-supplier
+my $pa = Promise.new; start { sleep 0.05; $pa.keep(1) }; my $sb = Supplier.new; start { sleep 0.2; for ^20 { sleep 0.05; $sb.emit(1) } }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $pa { body }; whenever $sb.Supply { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-promise-supply-block
+my $pa = Promise.new; start { sleep 0.05; $pa.keep(1) }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever $pa { body }; whenever supply { whenever Supply.interval(0.1, 0.25) { emit $_ } } { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-kept-promise-channel
+my $cb = Channel.new; $cb.send(1); my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.kept(1) { body }; whenever $cb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-kept-promise-promise
+my $pb = Promise.new; start { sleep 0.05; $pb.keep(1) }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.kept(1) { body }; whenever $pb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-kept-promise-timer
+my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.kept(1) { body }; whenever Promise.in(0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-kept-promise-interval
+my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.kept(1) { body }; whenever Supply.interval(0.1, 0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-kept-promise-supplier
+my $sb = Supplier.new; start { sleep 0.2; for ^20 { sleep 0.05; $sb.emit(1) } }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.kept(1) { body }; whenever $sb.Supply { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-kept-promise-supply-block
+my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.kept(1) { body }; whenever supply { whenever Supply.interval(0.1, 0.25) { emit $_ } } { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-timer-channel
+my $cb = Channel.new; $cb.send(1); my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.in(0.05) { body }; whenever $cb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-timer-promise
+my $pb = Promise.new; start { sleep 0.05; $pb.keep(1) }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.in(0.05) { body }; whenever $pb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-timer-timer
+my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.in(0.05) { body }; whenever Promise.in(0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-timer-interval
+my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.in(0.05) { body }; whenever Supply.interval(0.1, 0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-timer-supplier
+my $sb = Supplier.new; start { sleep 0.2; for ^20 { sleep 0.05; $sb.emit(1) } }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.in(0.05) { body }; whenever $sb.Supply { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-timer-supply-block
+my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Promise.in(0.05) { body }; whenever supply { whenever Supply.interval(0.1, 0.25) { emit $_ } } { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-interval-channel
+my $cb = Channel.new; $cb.send(1); my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Supply.interval(0.1, 0.05) { body }; whenever $cb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-interval-promise
+my $pb = Promise.new; start { sleep 0.05; $pb.keep(1) }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Supply.interval(0.1, 0.05) { body }; whenever $pb { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-interval-timer
+my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Supply.interval(0.1, 0.05) { body }; whenever Promise.in(0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-interval-interval
+my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Supply.interval(0.1, 0.05) { body }; whenever Supply.interval(0.1, 0.05) { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-interval-supplier
+my $sb = Supplier.new; start { sleep 0.2; for ^20 { sleep 0.05; $sb.emit(1) } }; my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Supply.interval(0.1, 0.05) { body }; whenever $sb.Supply { body }; whenever Promise.in(3) { done } }; say $beside
+=== beside-interval-supply-block
+my $in = 0; my $beside = False; my $first = True; my $over = False; sub body { $beside = True if $in; if $first { $first = False; $in = 1; my $t = now; sleep 0.01 until $beside || now - $t > 0.6; $in = 0; $over = True } elsif $over { done } }; react { whenever Supply.interval(0.1, 0.05) { body }; whenever supply { whenever Supply.interval(0.1, 0.25) { emit $_ } } { body }; whenever Promise.in(3) { done } }; say $beside
+=== none-after-done-channel
+my $c = Channel.new; $c.send(1); my $cb = Channel.new; $cb.send(1); my $n = 0; my $late = 0; my $ended = False; react { whenever $c { $n++; sleep 0.3; $ended = True; done }; whenever $cb { if $ended { $late++ } elsif !$n { $n++; sleep 0.3; $ended = True; done } } }; sleep 0.3; say $late
+=== none-after-done-promise
+my $c = Channel.new; $c.send(1); my $pb = Promise.new; start { sleep 0.05; $pb.keep(1) }; my $n = 0; my $late = 0; my $ended = False; react { whenever $c { $n++; sleep 0.3; $ended = True; done }; whenever $pb { if $ended { $late++ } elsif !$n { $n++; sleep 0.3; $ended = True; done } } }; sleep 0.3; say $late
+=== none-after-done-timer
+my $c = Channel.new; $c.send(1); my $n = 0; my $late = 0; my $ended = False; react { whenever $c { $n++; sleep 0.3; $ended = True; done }; whenever Promise.in(0.05) { if $ended { $late++ } elsif !$n { $n++; sleep 0.3; $ended = True; done } } }; sleep 0.3; say $late
+=== none-after-done-interval
+my $c = Channel.new; $c.send(1); my $n = 0; my $late = 0; my $ended = False; react { whenever $c { $n++; sleep 0.3; $ended = True; done }; whenever Supply.interval(0.1, 0.05) { if $ended { $late++ } elsif !$n { $n++; sleep 0.3; $ended = True; done } } }; sleep 0.3; say $late
+=== done-in-a-timer-beside-a-channel
+my $c = Channel.new; my $l = 0; my $p = start { sleep 0.2; $c.send(1) }; react { whenever Promise.in(0.1) { sleep 0.3; done }; whenever $c { $l++ } }; await $p; sleep 0.2; say $l
+=== nested-react-in-a-body
+my @l; react { whenever Promise.in(0.02) { react { whenever Promise.in(0.02) { @l.push("inner"); done } }; @l.push("outer") } }; say @l
+=== ticks-in-order-beside-a-slow-body
+my @t; react { whenever Supply.interval(0.05) { @t.push($_); done if $_ == 8 }; whenever Promise.in(0.12) { sleep 0.2 } }; say @t

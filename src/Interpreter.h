@@ -2239,7 +2239,7 @@ struct ReactCtx {
     std::mutex m;
     RaceCv cv;             // a condition_variable; under --race a notify releases (runReactLoop acquires)
     // Its bodies running now, on any thread (each holds the react on its
-    // reactStack_), and the `whenever $promise` bodies waiting until none is
+    // reactStack_), and the bodies on workers of their own waiting until none is
     // (reactPushInTurn), on a mutex of their own: a pop never takes m
     std::atomic<int> running{0};
     std::atomic<int> turnWaiters{0};
