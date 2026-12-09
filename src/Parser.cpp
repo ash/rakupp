@@ -1386,6 +1386,31 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
             between.find("is ") == std::string::npos) continue;
         sigilless_.insert(name);
     }
+    // …and so is a member of an ENUM it exports (#297): `use Chess; for a1, e1 { … }`
+    // read `e1 { … }` as a call gobbling the block. The declaration is parsed on
+    // its own, so a computed value list is evaluated as it is in the module.
+    for (size_t pos = src.find("enum"); pos != std::string::npos; pos = src.find("enum", pos + 4)) {
+        if (!code[pos] || pos + 4 >= src.size() || !ascii::isspace((unsigned char)src[pos + 4])) continue;
+        if (pos && (ascii::isalnum((unsigned char)src[pos - 1]) || src[pos - 1] == '-' || src[pos - 1] == '_')) continue;
+        size_t e = pos;
+        for (int nest = 0; e < src.size(); e++) {   // to the `;` that ends it
+            if (!code[e]) continue;
+            const char c = src[e];
+            if (c == '(' || c == '[' || c == '{') nest++;
+            else if (c == ')' || c == ']' || c == '}') { if (!nest) break; nest--; }
+            else if (c == ';' && !nest) break;
+        }
+        const std::string decl = src.substr(pos, e - pos) + ";";
+        if (decl.find("is export") == std::string::npos) continue;
+        try {
+            Lexer lx(decl);
+            Parser one(lx.tokenize());
+            one.src_ = &decl;
+            one.parseProgram();
+            sigilless_.insert(one.sigilless_.begin(), one.sigilless_.end());
+            declTypeNames_.insert(one.declTypeNames_.begin(), one.declTypeNames_.end());
+        } catch (...) {}
+    }
     return relex;
 }
 
@@ -13517,6 +13542,10 @@ StmtPtr Parser::parseEnum() {
             if (wasIs && !exp) ed->traits.push_back(std::move(st));
         }
     }
+    const size_t valStart = pos_;
+    // the value list is bracketed: `enum E :a(3)` is no list, and Rakudo says so
+    if (!isKind(Tok::LParen) && !(isKind(Tok::Op) && (cur().text == "<" || cur().text == "<<" || cur().text == "\xC2\xAB")))
+        throw ParseError("An enum must supply an expression using <>, \xC2\xAB\xC2\xBB, or ()", cur().line);
     if (!isKind(Tok::Semicolon) && !isKind(Tok::End) && !isKind(Tok::RBrace))
         // TIGHTER than an ordinary expression: the value list is one TERM, and a
         // trait may follow it. `enum Level <Off Fatal Error> does role { … }`
@@ -13525,6 +13554,7 @@ StmtPtr Parser::parseEnum() {
         // "Off Fatal Error" and every use of `Error` was an undeclared name.
         // Lumberjack declares its levels exactly that way.
         ed->values = parseExpr(BP_MUL + 1);
+    const size_t valEnd = pos_;
     // …and the traits that follow the value list. `does role { … }` composes a
     // role into the enum's values in Rakudo; the members are what matters here,
     // and the role is consumed rather than composed (noted as a gap).
@@ -13562,6 +13592,60 @@ StmtPtr Parser::parseEnum() {
         declTypeNames_.insert(m); sigilless_.insert(m);
         if (!ed->name.empty()) sigilless_.insert(ed->name + "::" + m);
     };
+    // A COMPUTED list is evaluated now, as Rakudo does at compile time (#297):
+    // `enum E (<x y>.map: { $_ => $++ }); if x { … }` read `x { … }` as a call
+    // gobbling the block. Only pure words may compute it — nothing that prints,
+    // reads or declares — and a list that does anything else stays opaque.
+    auto foldComputed = [&]() {
+        static const std::set<std::string> pure = {
+            "map", "grep", "first", "kv", "pairs", "keys", "values", "antipairs", "uc", "lc", "tc",
+            "fc", "flip", "chars", "words", "comb", "split", "list", "flat", "join", "Str", "Int",
+            "sort", "reverse", "unique", "squish", "rotor", "head", "tail", "skip", "substr", "succ",
+            "pred", "key", "value", "elems", "ord", "chr", "ords", "chrs", "sprintf", "fmt", "trim",
+            "subst", "trans", "item", "cache", "lines", "x", "xx", "Z", "X", "zip", "cross", "Pair",
+            "repeat", "index", "end", "min", "max", "abs", "R",
+        };
+        if (!src_ || valEnd <= valStart || valStart == 0) return false;
+        auto text = [&](size_t b, size_t e) { return src_->substr(toks_[b - 1].off, toks_[e - 1].off - toks_[b - 1].off); };
+        // …and an earlier `constant K = …` the list names has its value then too:
+        // it goes ahead of the list in the scratch unit, when it is pure itself
+        std::string prelude;
+        std::set<std::string> given;
+        std::function<bool(size_t, size_t, int)> pureRange = [&](size_t b, size_t e, int depth) {
+            bool words = false;   // inside `<lo hi>` / `«…»` the identifiers are words
+            for (size_t k = b; k < e; k++) {
+                const Token& tk = toks_[k];
+                if (tk.kind == Tok::Op && (tk.text == "<" || tk.text == "<<" || tk.text == "\xC2\xAB")) words = true;
+                if (tk.kind == Tok::Op && (tk.text == ">" || tk.text == ">>" || tk.text == "\xC2\xBB")) words = false;
+                if (tk.kind != Tok::LBrace && tk.text.find('{') != std::string::npos) return false;   // code in a string
+                if (tk.kind != Tok::Ident || words || pure.count(tk.text)) continue;
+                if (depth > 3 || !sigilless_.count(tk.text) || toks_[k - 1].text == ".") return false;
+                if (given.count(tk.text)) continue;
+                size_t d = b;   // the nearest `constant NAME =` above
+                while (d >= 1 && !(toks_[d - 1].kind == Tok::Ident && toks_[d - 1].text == "constant" &&
+                                   toks_[d].kind == Tok::Ident && toks_[d].text == tk.text)) d--;
+                if (d == 0 || !(toks_[d + 1].kind == Tok::Op && (toks_[d + 1].text == "=" || toks_[d + 1].text == ":=")))
+                    return false;
+                size_t ve = d + 2;
+                for (int nest = 0; ve < toks_.size() && toks_[ve].kind != Tok::End; ve++) {
+                    const Tok kk = toks_[ve].kind;
+                    if (kk == Tok::LParen || kk == Tok::LBracket || kk == Tok::LBrace) nest++;
+                    else if (kk == Tok::RParen || kk == Tok::RBracket || kk == Tok::RBrace) { if (!nest) break; nest--; }
+                    else if (kk == Tok::Semicolon && !nest) break;
+                }
+                if (ve <= d + 2 || ve > b || !pureRange(d + 2, ve, depth + 1)) return false;
+                given.insert(tk.text);
+                prelude += "constant " + tk.text + " = " + text(d + 2, ve) + ";\n";
+            }
+            return true;
+        };
+        if (!pureRange(valStart, valEnd, 0)) return false;
+        if (toks_[valEnd - 1].off > src_->size()) return false;
+        std::vector<std::string> keys;
+        if (!rakuppFoldEnumKeys(prelude, text(valStart, valEnd), keys)) return false;
+        for (auto& k : keys) member(k);
+        return true;
+    };
     if (ed->values && ed->values->kind == NK::ArrayLit) {
         for (auto& it : static_cast<ArrayLit*>(ed->values.get())->items) {
             if (it->kind == NK::StrLit)
@@ -13569,7 +13653,7 @@ StmtPtr Parser::parseEnum() {
             // a colonpair word sets a member's value: `<< :one(1) two three >>`
             else if (it->kind == NK::Pair && !static_cast<PairExpr*>(it.get())->keyExpr)
                 member(static_cast<PairExpr*>(it.get())->key);
-            else { declTypesOpaque_ = true; break; }
+            else { if (!foldComputed()) declTypesOpaque_ = true; break; }
         }
     }
     // `enum E (A => 1, 'B', C)`: quoted and pair keys are declared; a BARE
@@ -13585,11 +13669,15 @@ StmtPtr Parser::parseEnum() {
                 member(text);
             else if (it->kind == NK::Pair && !static_cast<PairExpr*>(it.get())->keyExpr)
                 member(static_cast<PairExpr*>(it.get())->key);
-            else if (it->kind == NK::NameTerm) continue;
-            else { declTypesOpaque_ = true; break; }
+            // (…unless it names a constant: `enum E (K)` takes K's list)
+            else if (it->kind == NK::NameTerm) {
+                if (sigilless_.count(static_cast<NameTerm*>(it.get())->name) && foldComputed()) break;
+                continue;
+            }
+            else { if (!foldComputed()) declTypesOpaque_ = true; break; }
         }
     }
-    else if (ed->values)
+    else if (ed->values && !foldComputed())
         declTypesOpaque_ = true;
     ed->podTrail = trailingPodAt(enumTok);
     if (!ed->podTrail.empty()) ed->pod = ed->pod.empty() ? ed->podTrail : ed->pod + "\n" + ed->podTrail;

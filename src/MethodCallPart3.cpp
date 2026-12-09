@@ -8203,4 +8203,31 @@ std::shared_ptr<SlangSeams> rakuppActivateSlang(const std::string& module,
     return seams;
 }
 
+// #297: `enum E (<x y>.map: { $_ => $++ })` — Rakudo evaluates an enum's value
+// list at compile time, so its members are terms from the declaration on. The
+// parser hands over the list's source when it can only compute pure values
+// (Parser::parseEnum checks the words); a scratch Interpreter, thrown away
+// after, answers the member names, a Pair's key or the value itself.
+bool rakuppFoldEnumKeys(const std::string& prelude, const std::string& expr, std::vector<std::string>& keys) {
+    SlangTctxGuard tctx;
+    static thread_local int depth = 0;
+    if (depth > 0) return false;
+    struct Depth { Depth() { depth++; } ~Depth() { depth--; } } guard;
+    auto host = std::make_shared<Interpreter>();   // the guard hands the process statics back
+    try {
+        Value v = host->evalString(prelude + "((" + expr + ")).map({ $_ ~~ Pair ?? ~.key !! ~$_ }).join(\"\\n\")");
+        keys.clear();
+        const std::string s = v.toStr();
+        for (size_t b = 0; b <= s.size();) {
+            size_t e = s.find('\n', b);
+            if (e == std::string::npos) e = s.size();
+            if (e == b) return false;               // an empty name is no member
+            keys.push_back(s.substr(b, e - b));
+            b = e + 1;
+        }
+        return !keys.empty();
+    }
+    catch (...) { return false; }
+}
+
 } // namespace rakupp

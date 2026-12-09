@@ -82,12 +82,9 @@ coercer-calls/subclass-and-subset-coercer
 coercer-calls/two-args
 coercer-calls/type-object-argument
 enum-arguments/colonpair-value-forms
-enum-arguments/computed-list
-enum-arguments/computed-list-map
 enum-arguments/constant-list
 enum-arguments/member-as-listop-like-before-other-tokens
 enum-arguments/paren-list-bare-colonpair-flags
-enum-arguments/qw-qqw
 enum-arguments/unit-scoped-enum-of-str-type
 exe-nested/chained-smartmatch-topic-minimal
 exe-nested/own-str-in-aggregates

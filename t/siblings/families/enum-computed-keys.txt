@@ -1,0 +1,51 @@
+# #297: `enum Square (1..8 X[R~] "a".."h"); for a1, e1 { .say }` died "Function 'e1' needs parens
+# to avoid gobbling block": the parser learns enum members only from a literal list, and a lowercase
+# unknown word reads as a listop call. The class: Rakudo evaluates an enum's value list at compile
+# time, so its members are TERMS from the declaration on, whatever computes them — a metaop, a .map,
+# a range, a constant it names — in every place a term stands before a block or an infix.
+=== issue-chess-for
+enum Square (1..8 X[R~] "a".."h"); for a1, e1 { .say }
+=== chess-value
+enum Square (1..8 X[R~] "a".."h"); say h8.value; say Square::c2
+=== map-pairs-if
+enum E (<lo hi>.map: { $_ => $++ }); if hi { say "t" }; say lo.value
+=== map-whatever-for
+enum E (<alpha beta>.map: * => 1); for alpha { .say }
+=== map-paren-unless
+enum E (<x y>.map(*.uc)); unless X { say "zero" }; say Y.value
+=== range-map-given
+enum E ((1..3).map: { "k$_" }); given k2 { when k2 { say "g" } }
+=== with-block
+enum E (<lo hi>.map: { $_ => $++ }); with hi { say $_ }
+=== while-block
+enum E (<lo hi>.map: { $_ => $++ }); while lo { last }; say "w"
+=== infix-tilde
+enum E (<lo hi>.map: { $_ => $++ }); say hi ~ "x"
+=== infix-compare
+enum E (<lo hi>.map: { $_ => $++ }); say lo < hi; say hi <= 1
+=== ternary
+enum E (<lo hi>.map: { $_ => $++ }); say hi ?? "a" !! "b"
+=== zip-pairs
+enum E (<pa pb pc> Z=> 10, 20, 30); if pb { say pb.value }
+=== constant-named
+constant K = <m n>; enum E (K); if n { say n.value }
+=== constant-method
+constant K = <m n>; enum E (K.map(*.uc)); for N { .say }
+=== constant-of-constant
+constant F = "a".."c"; constant G = F.map(*.uc); enum E (G); for B { .say }
+=== my-enum-in-block
+{ my enum E (<u v>.map: { $_ => $++ }); if v { say "v" } }
+=== literal-still-fine
+enum E <alpha beta>; for alpha { .say }
+=== runtime-array-is-unknown
+my @k = <p q>; enum E (@k); say "ok"
+=== exported-from-module
+use lib '../lib'; use ChessSq; for a1, e1 { .say }; say h8 ~ "!"
+=== exported-literal-from-module
+use lib '../lib'; use LitSq; for la1, le1 { .say }
+=== exported-map-from-module
+use lib '../lib'; use MapSq; if mb { say mb.value }; say ma ~ "?"
+=== unbracketed-list-refused
+enum E "a"; say a
+=== colonpair-list-refused
+enum E :a(3); say a

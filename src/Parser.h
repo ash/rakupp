@@ -95,6 +95,11 @@ std::shared_ptr<SlangSeams> rakuppActivateSlang(const std::string& module,
                                                 const std::vector<std::string>& libPaths,
                                                 std::string& err);
 
+// #297: the member names of a computed enum value list, `expr` evaluated in a
+// scratch Interpreter after `prelude` (the constants it names; MethodCallPart3.cpp);
+// false when it does not evaluate.
+bool rakuppFoldEnumKeys(const std::string& prelude, const std::string& expr, std::vector<std::string>& keys);
+
 // The language revision a version pragma names (`use v6.c`, `use v6d`,
 // `use v6.e.PREVIEW`, `use v6e.PREVIEW`): 0 = 6.c, 1 = 6.d, 2 = 6.e and later.
 // The dot is optional, as in Rakudo. A BARE `use v6` asks for "some Raku 6",

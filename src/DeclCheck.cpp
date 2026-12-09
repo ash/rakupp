@@ -713,6 +713,13 @@ bool importsMaySupplyName(const std::set<std::string>& imports, const std::vecto
         std::string path, src;
         if (!rakuppFindModuleSource(mod, searchPath, path, src, sixE)) return true;
         if (src.find("sub EXPORT") != std::string::npos || wordAt(src, name)) return true;
+        // an exported enum's COMPUTED members are named nowhere in its text (#297):
+        // `enum Square is export (1..8 X[R~] "a".."h")` supplies `e1`
+        for (size_t at = src.find("enum"); at != std::string::npos; at = src.find("enum", at + 4)) {
+            const size_t end = src.find(';', at);
+            const std::string decl = src.substr(at, end == std::string::npos ? std::string::npos : end - at);
+            if (decl.find("is export") != std::string::npos && decl.find('(') != std::string::npos) return true;
+        }
     }
     return false;
 }
