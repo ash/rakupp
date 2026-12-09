@@ -197,6 +197,13 @@ here.*
 
 ### Fixed: silent wrong answers
 
+- **`--exe`: a module's closure can call a sub imported through `sub
+  EXPORT`** (6f8adb19, #307): a closure handed out by a natively compiled
+  module routine died with "Undefined routine" or X::Undeclared::Symbols,
+  and under `try` it quietly produced nothing. App::Rak's `--json-per-line`
+  printed no output because of it. An import named like a built-in (`flip`,
+  `uc`) now wins over the built-in in such a module, as in Rakudo.
+
 - **A Buf passed to a sub stays writable in the caller** (cc735789, #313):
   after `sub g($b) { $b.append(5) }; g($x)`, the store `$x = Buf.new(2)`
   died with "Cannot assign to a readonly variable or a value". Under
