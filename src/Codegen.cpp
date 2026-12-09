@@ -4545,7 +4545,8 @@ struct Codegen {
                     if (mc->mutate && !mc->hyper && mc->inv->kind == NK::VarExpr &&
                         static_cast<VarExpr*>(mc->inv.get())->declare) {
                         auto* v = static_cast<VarExpr*>(mc->inv.get());
-                        refuseDeclTraits(v);
+                        refuseDeclTraits(v);   // (`my CArray[uint8] $b .= new`: a type named by its text is no parameterization, #306)
+                        if (v->d().declType.find('[') != std::string::npos) unsupported("`.=` on a variable of a parameterized type");
                         std::string init = v->d().declType.empty() ? "Value::any()"
                                          : "Value::typeObj(" + cesc(v->d().declType) + ")";
                         std::string name = mc->meta ? "^" + mc->method : mc->method;

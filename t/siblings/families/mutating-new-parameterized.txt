@@ -1,0 +1,28 @@
+# Issue #306: `my CArray[uint8] $b .= new` under --exe built its invocant
+# from the type's text, a different CArray than `CArray[uint8]` names, and a
+# NativeCall argument got its element count. `.=` on a variable whose
+# declared type is parameterized starts from that type.
+=== carray-to-pointer-param
+use NativeCall; sub memcpy(CArray[uint8], Blob, size_t) returns Pointer is native { * }; sub go { my CArray[uint8] $d .= new; $d[9] = 0; memcpy($d, "hi".encode, 2); say $d[0], " ", $d[1] }; go()
+=== carray-mainline
+use NativeCall; sub memcpy(CArray[uint8], Blob, size_t) returns Pointer is native { * }; my CArray[uint8] $d .= new; $d[9] = 0; memcpy($d, "hi".encode, 2); say $d[0]
+=== carray-type-identity
+use NativeCall; sub go { my CArray[uint8] $d .= new; say $d.WHAT === CArray[uint8]; say $d.^name }; go()
+=== carray-new-with-values
+use NativeCall; sub go { my CArray[int32] $d .= new(1, 2, 3); say $d.elems, " ", $d[2] }; go()
+=== array-of-int
+sub go { my Array[Int] $a .= new(1, 2); say $a.^name; say $a.of; $a.push(3); say $a }; go()
+=== array-of-int-rejects-str
+sub go { my Array[Int] $a .= new; $a.push("x"); CATCH { default { say .^name } } }; go()
+=== hash-of-int
+sub go { my Hash[Int] $h .= new; $h<a> = 1; say $h.^name; say $h.of }; go()
+=== buf-of-uint8
+sub go { my Buf[uint8] $b .= new(1, 2); say $b.^name; say $b.elems }; go()
+=== blob-of-uint16
+sub go { my Blob[uint16] $b .= new(65535); say $b.^name; say $b[0] }; go()
+=== plain-class-unaffected
+class P { has $.v = 3 }; sub go { my P $p .= new; say $p.v }; go()
+=== user-parametric-role
+role R[::T] { method t { T.^name } }; class K does R[Int] { }; sub go { my K $k .= new; say $k.t }; go()
+=== set-of-str
+sub go { my SetHash $s .= new; $s<a>++; say $s.keys }; go()

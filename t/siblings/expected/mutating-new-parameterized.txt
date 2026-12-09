@@ -1,0 +1,42 @@
+=== carray-to-pointer-param
+| 104 105
+[exit 0]
+=== carray-mainline
+| 104
+[exit 0]
+=== carray-type-identity
+| True
+| NativeCall::Types::CArray[uint8]
+[exit 0]
+=== carray-new-with-values
+| 3 3
+[exit 0]
+=== array-of-int
+| Array[Int]
+| (Int)
+| [1 2 3]
+[exit 0]
+=== array-of-int-rejects-str
+| X::TypeCheck::Assignment
+[exit 0]
+=== hash-of-int
+| Hash[Int]
+| (Int)
+[exit 0]
+=== buf-of-uint8
+| Buf[uint8]
+| 2
+[exit 0]
+=== blob-of-uint16
+| Blob[uint16]
+| 65535
+[exit 0]
+=== plain-class-unaffected
+| 3
+[exit 0]
+=== user-parametric-role
+| Int
+[exit 0]
+=== set-of-str
+| (a)
+[exit 0]
