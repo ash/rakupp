@@ -1,0 +1,81 @@
+=== associative-nextwith-new
+| {a => 1}
+[exit 0]
+=== associative-mro
+| ((C) (Any) (Mu))
+| ((Associative))
+| ()
+[exit 0]
+=== positional-mro
+| ((D) (Any) (Mu))
+| True
+[exit 0]
+=== iterable-positional-roles
+| ((D) (Any) (Mu))
+| ((Iterable) (Positional))
+[exit 0]
+=== callable-mro
+| ((F) (Any) (Mu))
+| 7
+[exit 0]
+=== two-builtin-roles
+| ((G) (Any) (Mu))
+| TrueTrue
+[exit 0]
+=== user-role-then-builtin
+| ((H) (Any) (Mu))
+| ((Iterable) (R))
+[exit 0]
+=== builtin-then-user-role
+| ((H) (Any) (Mu))
+| r
+[exit 0]
+=== builtin-role-then-is
+| ((K) (P) (Any) (Mu))
+| p
+[exit 0]
+=== isa-builtin-role
+| False
+| True
+[exit 0]
+=== callsame-new-through-role
+| C
+[exit 0]
+=== nextsame-method
+| True
+| True
+[exit 0]
+=== real-role
+| ((M) (Any) (Mu))
+| 3
+[exit 0]
+=== stringy-role
+| ((S) (Any) (Mu))
+| True
+[exit 0]
+=== numeric-role
+| ((N) (Any) (Mu))
+| ((Numeric))
+[exit 0]
+=== associative-method-resolution
+| (Str)
+| ((C) (Any) (Mu))
+[exit 0]
+=== role-inherits-builtin
+| ((Z) (Any) (Mu))
+| True
+[exit 0]
+=== bind-to-hash-sigil
+| kx
+[exit 0]
+=== bind-to-array-sigil
+| 10
+[exit 0]
+=== subclass-of-role-composer
+| ((C2) (C) (Any) (Mu))
+[exit 0]
+=== own-role-named-like-builtin
+| mine
+| ((C) (Any) (Mu))
+| True
+[exit 0]

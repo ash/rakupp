@@ -1,0 +1,45 @@
+# Issue #293: a built-in role named in a class's first `does` is composed,
+# not made the class's parent. Rakudo: it is in .^roles, not in .^mro, and
+# `nextwith` in `method new` goes on to Any's new.
+=== associative-nextwith-new
+class C does Associative { has %.h; method new(*%a) { nextwith(h => %a) } }; say C.new(a => 1).h
+=== associative-mro
+class C does Associative { }; say C.^mro; say C.^roles; say C.^parents
+=== positional-mro
+class D does Positional { }; say D.^mro; say D ~~ Positional
+=== iterable-positional-roles
+class D does Positional does Iterable { }; say D.^mro; say D.^roles
+=== callable-mro
+class F does Callable { method CALL-ME { 7 } }; say F.^mro; say F.new()()
+=== two-builtin-roles
+class G does Associative does Iterable { }; say G.^mro; say G.does(Iterable), G.does(Associative)
+=== user-role-then-builtin
+role R { }; class H does R does Iterable { }; say H.^mro; say H.^roles
+=== builtin-then-user-role
+role R { method r { "r" } }; class H does Iterable does R { }; say H.^mro; say H.new.r
+=== builtin-role-then-is
+class P { method p { "p" } }; class K does Positional is P { }; say K.^mro; say K.new.p
+=== isa-builtin-role
+class C does Associative { }; say C.isa(Associative); say C.new ~~ Associative
+=== callsame-new-through-role
+class C does Positional { method new { callsame } }; say C.new.^name
+=== nextsame-method
+class C does Iterable { method iterator { nextsame } }; my $o = C.new; say $o.iterator.pull-one === $o; say $o.iterator ~~ Iterator
+=== real-role
+class M does Real { has $.v; method Bridge { $!v.Num } }; say M.^mro; say M.new(v => 2) + 1
+=== stringy-role
+class S does Stringy { }; say S.^mro; say S ~~ Stringy
+=== numeric-role
+class N does Numeric { }; say N.^mro; say N.^roles
+=== associative-method-resolution
+class C does Associative { method of { Str } }; say C.of; say C.^mro
+=== role-inherits-builtin
+role Q does Positional { }; class Z does Q { }; say Z.^mro; say Z ~~ Positional
+=== bind-to-hash-sigil
+class C does Associative { method AT-KEY($k) { "k$k" } }; my %h := C.new; say %h<x>
+=== bind-to-array-sigil
+class D does Positional { method AT-POS($i) { $i * 2 } }; my @a := D.new; say @a[5]
+=== subclass-of-role-composer
+class C does Associative { }; class C2 is C { }; say C2.^mro
+=== own-role-named-like-builtin
+role Positional { method p { "mine" } }; class C does Positional { }; say C.new.p; say C.^mro; say C.new ~~ Positional

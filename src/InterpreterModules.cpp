@@ -6571,7 +6571,10 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                     Value et = eval(&tn);
                     isEnum = et.t == VT::Array && !et.enumType().empty() && et.enumName().empty();
                 } catch (...) {}
-                if (isEnum) {
+                // …and so is a built-in role (`class C does Associative`, #293): it
+                // was the class's parent, in .^mro, and `nextwith` in `new` went to it
+                if (isEnum || (isBuiltinRole(cd->parent) && !isExceptionRole(cd->parent) &&
+                               !classes_.count(resolveClassAlias(cd->parent)) && !tctx().cur->find(cd->parent))) {   // (not a role of the program's own named so)
                     cd->roles.insert(cd->roles.begin(), cd->parent);
                     cd->parent.clear();
                     cd->parentIsDoes = false;

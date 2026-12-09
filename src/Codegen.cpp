@@ -10305,7 +10305,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
     for (ClassDecl* cd : classes) {
         std::vector<std::string> ps(cd->extraParents.begin(), cd->extraParents.end());
         const std::string& cp = cd->parent;   // (the core parents tested: a role such as Iterable needs a role's composition)
-        if (!cp.empty() && !(cp == "Exception" || cp == "Cool" || cp == "Numeric" || cp == "Real" || cp == "Stringy" || cp.rfind("X::", 0) == 0))
+        if (!cp.empty() && (cd->parentIsDoes || !(cp == "Exception" || cp == "Cool" || cp == "Numeric" || cp == "Real" || cp == "Stringy" || cp.rfind("X::", 0) == 0)))   // (a `does` is a role's composition: #293)
             ps.push_back(cp);
         for (auto& pn : ps)
             if (!g.classDecls_.count(pn) && !ascii::islower((unsigned char)pn[0]))
