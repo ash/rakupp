@@ -533,3 +533,6 @@ react-bodies-in-turn/beside-promise-supply-block
 react-bodies-in-turn/beside-timer-supplier
 react-bodies-in-turn/beside-timer-supply-block
 grammar-self-is-the-cursor/name
+substr-range/bound-past-the-end
+substr-range/range-backwards
+substr-range/range-end-below-minus-one

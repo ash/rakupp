@@ -1,0 +1,303 @@
+# #317: `'abc'.substr(^0)` was a Failure, for the -1 its range ends at. The class: a Range argument of
+# `substr` and `substr-rw` is a start and a length. The start is held to 0..chars as an Int start is,
+# no length is "", and a write through `substr-rw` is held to the same bounds as a read.
+=== ascii-1-method
+say "[" ~ 'abc'.substr(^0) ~ "]"
+=== ascii-1-sub
+say "[" ~ substr('abc', ^0) ~ "]"
+=== ascii-1-store
+my $x = 'abc'; $x.substr-rw(^0) = 'Z'; say $x
+=== ascii-2-method
+say "[" ~ 'abc'.substr(^2) ~ "]"
+=== ascii-2-sub
+say "[" ~ substr('abc', ^2) ~ "]"
+=== ascii-2-store
+my $x = 'abc'; $x.substr-rw(^2) = 'Z'; say $x
+=== ascii-3-method
+say "[" ~ 'abc'.substr(0..^0) ~ "]"
+=== ascii-3-sub
+say "[" ~ substr('abc', 0..^0) ~ "]"
+=== ascii-3-store
+my $x = 'abc'; $x.substr-rw(0..^0) = 'Z'; say $x
+=== ascii-4-method
+say "[" ~ 'abc'.substr(0..-1) ~ "]"
+=== ascii-4-sub
+say "[" ~ substr('abc', 0..-1) ~ "]"
+=== ascii-4-store
+my $x = 'abc'; $x.substr-rw(0..-1) = 'Z'; say $x
+=== ascii-5-method
+say "[" ~ 'abc'.substr(-1..2) ~ "]"
+=== ascii-5-sub
+say "[" ~ substr('abc', -1..2) ~ "]"
+=== ascii-5-store
+my $x = 'abc'; $x.substr-rw(-1..2) = 'Z'; say $x
+=== ascii-6-method
+say "[" ~ 'abc'.substr(-2..-1) ~ "]"
+=== ascii-6-sub
+say "[" ~ substr('abc', -2..-1) ~ "]"
+=== ascii-6-store
+my $x = 'abc'; $x.substr-rw(-2..-1) = 'Z'; say $x
+=== ascii-7-method
+say "[" ~ 'abc'.substr(-1^..1) ~ "]"
+=== ascii-7-sub
+say "[" ~ substr('abc', -1^..1) ~ "]"
+=== ascii-7-store
+my $x = 'abc'; $x.substr-rw(-1^..1) = 'Z'; say $x
+=== ascii-8-method
+say "[" ~ 'abc'.substr(-1^..^0) ~ "]"
+=== ascii-8-sub
+say "[" ~ substr('abc', -1^..^0) ~ "]"
+=== ascii-8-store
+my $x = 'abc'; $x.substr-rw(-1^..^0) = 'Z'; say $x
+=== ascii-9-method
+say "[" ~ 'abc'.substr(3..5) ~ "]"
+=== ascii-9-sub
+say "[" ~ substr('abc', 3..5) ~ "]"
+=== ascii-9-store
+my $x = 'abc'; $x.substr-rw(3..5) = 'Z'; say $x
+=== ascii-10-method
+say "[" ~ 'abc'.substr(4..5) ~ "]"
+=== ascii-10-sub
+say "[" ~ substr('abc', 4..5) ~ "]"
+=== ascii-10-store
+my $x = 'abc'; $x.substr-rw(4..5) = 'Z'; say $x
+=== ascii-11-method
+say "[" ~ 'abc'.substr(4..2) ~ "]"
+=== ascii-11-sub
+say "[" ~ substr('abc', 4..2) ~ "]"
+=== ascii-11-store
+my $x = 'abc'; $x.substr-rw(4..2) = 'Z'; say $x
+=== ascii-12-method
+say "[" ~ 'abc'.substr(5..0) ~ "]"
+=== ascii-12-sub
+say "[" ~ substr('abc', 5..0) ~ "]"
+=== ascii-12-store
+my $x = 'abc'; $x.substr-rw(5..0) = 'Z'; say $x
+=== ascii-13-method
+say "[" ~ 'abc'.substr(1..0) ~ "]"
+=== ascii-13-sub
+say "[" ~ substr('abc', 1..0) ~ "]"
+=== ascii-13-store
+my $x = 'abc'; $x.substr-rw(1..0) = 'Z'; say $x
+=== ascii-14-method
+say "[" ~ 'abc'.substr(1..9) ~ "]"
+=== ascii-14-sub
+say "[" ~ substr('abc', 1..9) ~ "]"
+=== ascii-14-store
+my $x = 'abc'; $x.substr-rw(1..9) = 'Z'; say $x
+=== ascii-15-method
+say "[" ~ 'abc'.substr(1..*) ~ "]"
+=== ascii-15-sub
+say "[" ~ substr('abc', 1..*) ~ "]"
+=== ascii-15-store
+my $x = 'abc'; $x.substr-rw(1..*) = 'Z'; say $x
+=== ascii-16-method
+say "[" ~ 'abc'.substr(^Inf) ~ "]"
+=== ascii-16-sub
+say "[" ~ substr('abc', ^Inf) ~ "]"
+=== ascii-16-store
+my $x = 'abc'; $x.substr-rw(^Inf) = 'Z'; say $x
+=== ascii-17-method
+say "[" ~ 'abc'.substr(0..1.7) ~ "]"
+=== ascii-17-sub
+say "[" ~ substr('abc', 0..1.7) ~ "]"
+=== ascii-17-store
+my $x = 'abc'; $x.substr-rw(0..1.7) = 'Z'; say $x
+=== wide-1-method
+say "[" ~ 'б é'.substr(^0) ~ "]"
+=== wide-1-store
+my $x = 'б é'; $x.substr-rw(^0) = 'Z'; say $x
+=== wide-2-method
+say "[" ~ 'б é'.substr(^2) ~ "]"
+=== wide-2-store
+my $x = 'б é'; $x.substr-rw(^2) = 'Z'; say $x
+=== wide-3-method
+say "[" ~ 'б é'.substr(0..^0) ~ "]"
+=== wide-3-store
+my $x = 'б é'; $x.substr-rw(0..^0) = 'Z'; say $x
+=== wide-4-method
+say "[" ~ 'б é'.substr(0..-1) ~ "]"
+=== wide-4-store
+my $x = 'б é'; $x.substr-rw(0..-1) = 'Z'; say $x
+=== wide-5-method
+say "[" ~ 'б é'.substr(-1..2) ~ "]"
+=== wide-5-store
+my $x = 'б é'; $x.substr-rw(-1..2) = 'Z'; say $x
+=== wide-6-method
+say "[" ~ 'б é'.substr(-2..-1) ~ "]"
+=== wide-6-store
+my $x = 'б é'; $x.substr-rw(-2..-1) = 'Z'; say $x
+=== wide-7-method
+say "[" ~ 'б é'.substr(-1^..1) ~ "]"
+=== wide-7-store
+my $x = 'б é'; $x.substr-rw(-1^..1) = 'Z'; say $x
+=== wide-8-method
+say "[" ~ 'б é'.substr(-1^..^0) ~ "]"
+=== wide-8-store
+my $x = 'б é'; $x.substr-rw(-1^..^0) = 'Z'; say $x
+=== wide-9-method
+say "[" ~ 'б é'.substr(3..5) ~ "]"
+=== wide-9-store
+my $x = 'б é'; $x.substr-rw(3..5) = 'Z'; say $x
+=== wide-10-method
+say "[" ~ 'б é'.substr(4..5) ~ "]"
+=== wide-10-store
+my $x = 'б é'; $x.substr-rw(4..5) = 'Z'; say $x
+=== wide-11-method
+say "[" ~ 'б é'.substr(4..2) ~ "]"
+=== wide-11-store
+my $x = 'б é'; $x.substr-rw(4..2) = 'Z'; say $x
+=== wide-12-method
+say "[" ~ 'б é'.substr(5..0) ~ "]"
+=== wide-12-store
+my $x = 'б é'; $x.substr-rw(5..0) = 'Z'; say $x
+=== wide-13-method
+say "[" ~ 'б é'.substr(1..0) ~ "]"
+=== wide-13-store
+my $x = 'б é'; $x.substr-rw(1..0) = 'Z'; say $x
+=== wide-14-method
+say "[" ~ 'б é'.substr(1..9) ~ "]"
+=== wide-14-store
+my $x = 'б é'; $x.substr-rw(1..9) = 'Z'; say $x
+=== wide-15-method
+say "[" ~ 'б é'.substr(1..*) ~ "]"
+=== wide-15-store
+my $x = 'б é'; $x.substr-rw(1..*) = 'Z'; say $x
+=== wide-16-method
+say "[" ~ 'б é'.substr(^Inf) ~ "]"
+=== wide-16-store
+my $x = 'б é'; $x.substr-rw(^Inf) = 'Z'; say $x
+=== wide-17-method
+say "[" ~ 'б é'.substr(0..1.7) ~ "]"
+=== wide-17-store
+my $x = 'б é'; $x.substr-rw(0..1.7) = 'Z'; say $x
+=== empty-1-method
+say "[" ~ ''.substr(^0) ~ "]"
+=== empty-1-sub
+say "[" ~ substr('', ^0) ~ "]"
+=== empty-1-store
+my $x = ''; $x.substr-rw(^0) = 'Z'; say $x
+=== empty-2-method
+say "[" ~ ''.substr(^2) ~ "]"
+=== empty-2-sub
+say "[" ~ substr('', ^2) ~ "]"
+=== empty-2-store
+my $x = ''; $x.substr-rw(^2) = 'Z'; say $x
+=== empty-3-method
+say "[" ~ ''.substr(0..^0) ~ "]"
+=== empty-3-sub
+say "[" ~ substr('', 0..^0) ~ "]"
+=== empty-3-store
+my $x = ''; $x.substr-rw(0..^0) = 'Z'; say $x
+=== empty-4-method
+say "[" ~ ''.substr(0..-1) ~ "]"
+=== empty-4-sub
+say "[" ~ substr('', 0..-1) ~ "]"
+=== empty-4-store
+my $x = ''; $x.substr-rw(0..-1) = 'Z'; say $x
+=== empty-5-method
+say "[" ~ ''.substr(-1..2) ~ "]"
+=== empty-5-sub
+say "[" ~ substr('', -1..2) ~ "]"
+=== empty-5-store
+my $x = ''; $x.substr-rw(-1..2) = 'Z'; say $x
+=== empty-6-method
+say "[" ~ ''.substr(-2..-1) ~ "]"
+=== empty-6-sub
+say "[" ~ substr('', -2..-1) ~ "]"
+=== empty-6-store
+my $x = ''; $x.substr-rw(-2..-1) = 'Z'; say $x
+=== empty-7-method
+say "[" ~ ''.substr(-1^..1) ~ "]"
+=== empty-7-sub
+say "[" ~ substr('', -1^..1) ~ "]"
+=== empty-7-store
+my $x = ''; $x.substr-rw(-1^..1) = 'Z'; say $x
+=== empty-8-method
+say "[" ~ ''.substr(-1^..^0) ~ "]"
+=== empty-8-sub
+say "[" ~ substr('', -1^..^0) ~ "]"
+=== empty-8-store
+my $x = ''; $x.substr-rw(-1^..^0) = 'Z'; say $x
+=== empty-9-method
+say "[" ~ ''.substr(3..5) ~ "]"
+=== empty-9-sub
+say "[" ~ substr('', 3..5) ~ "]"
+=== empty-9-store
+my $x = ''; $x.substr-rw(3..5) = 'Z'; say $x
+=== empty-10-method
+say "[" ~ ''.substr(4..5) ~ "]"
+=== empty-10-sub
+say "[" ~ substr('', 4..5) ~ "]"
+=== empty-10-store
+my $x = ''; $x.substr-rw(4..5) = 'Z'; say $x
+=== empty-11-method
+say "[" ~ ''.substr(4..2) ~ "]"
+=== empty-11-sub
+say "[" ~ substr('', 4..2) ~ "]"
+=== empty-11-store
+my $x = ''; $x.substr-rw(4..2) = 'Z'; say $x
+=== empty-12-method
+say "[" ~ ''.substr(5..0) ~ "]"
+=== empty-12-sub
+say "[" ~ substr('', 5..0) ~ "]"
+=== empty-12-store
+my $x = ''; $x.substr-rw(5..0) = 'Z'; say $x
+=== empty-13-method
+say "[" ~ ''.substr(1..0) ~ "]"
+=== empty-13-sub
+say "[" ~ substr('', 1..0) ~ "]"
+=== empty-13-store
+my $x = ''; $x.substr-rw(1..0) = 'Z'; say $x
+=== empty-14-method
+say "[" ~ ''.substr(1..9) ~ "]"
+=== empty-14-sub
+say "[" ~ substr('', 1..9) ~ "]"
+=== empty-14-store
+my $x = ''; $x.substr-rw(1..9) = 'Z'; say $x
+=== empty-15-method
+say "[" ~ ''.substr(1..*) ~ "]"
+=== empty-15-sub
+say "[" ~ substr('', 1..*) ~ "]"
+=== empty-15-store
+my $x = ''; $x.substr-rw(1..*) = 'Z'; say $x
+=== empty-16-method
+say "[" ~ ''.substr(^Inf) ~ "]"
+=== empty-16-sub
+say "[" ~ substr('', ^Inf) ~ "]"
+=== empty-16-store
+my $x = ''; $x.substr-rw(^Inf) = 'Z'; say $x
+=== empty-17-method
+say "[" ~ ''.substr(0..1.7) ~ "]"
+=== empty-17-sub
+say "[" ~ substr('', 0..1.7) ~ "]"
+=== empty-17-store
+my $x = ''; $x.substr-rw(0..1.7) = 'Z'; say $x
+=== range-in-a-variable
+my $r = ^0; say 'abc'.substr($r).raku; say 12345.substr($r).raku
+=== in-a-loop
+say "[" ~ (|('abc'.substr(^$_), 'abc'.substr($_)) for 0 .. 3) ~ "]"
+=== bound-empty
+my $x = 'abc'; my $y := $x.substr-rw(^0); $y = 'Z'; say $x
+=== bound-range
+my $x = 'abc'; my $y := $x.substr-rw(1..1); $y = 'ZZ'; say $x
+=== bound-to-the-end
+my $x = 'abc'; my $y := $x.substr-rw(1..*); $y = 'Z'; say $x
+=== store-sub-form
+my $x = 'abc'; substr-rw($x, ^0) = 'Z'; say $x; substr-rw($x, 9..10) = 'Z'; say $x
+=== store-int-at-the-end
+my $x = 'abc'; $x.substr-rw(3, 1) = 'Z'; say $x
+=== store-int-past-the-end
+my $x = 'abc'; $x.substr-rw(5, 1) = 'Z'; say $x
+=== store-int-alone-past-the-end
+my $x = 'abc'; $x.substr-rw(5) = 'Z'; say $x
+=== store-negative-length
+my $x = 'abc'; $x.substr-rw(1, -1) = 'Z'; say $x
+=== store-range-backwards
+my $x = 'abc'; $x.substr-rw(2..0) = 'Z'; say $x
+=== range-end-below-minus-one
+say "[" ~ 'abc'.substr(0..-2) ~ "]"
+=== range-backwards
+say "[" ~ 'abc'.substr(2..0) ~ "]"
+=== bound-past-the-end
+my $x = 'abc'; my $y := $x.substr-rw(4..5); $y = 'Z'; say $x

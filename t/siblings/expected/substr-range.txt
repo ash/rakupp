@@ -1,0 +1,394 @@
+=== ascii-1-method
+| []
+[exit 0]
+=== ascii-1-sub
+| []
+[exit 0]
+=== ascii-1-store
+| Zabc
+[exit 0]
+=== ascii-2-method
+| [ab]
+[exit 0]
+=== ascii-2-sub
+| [ab]
+[exit 0]
+=== ascii-2-store
+| Zc
+[exit 0]
+=== ascii-3-method
+| []
+[exit 0]
+=== ascii-3-sub
+| []
+[exit 0]
+=== ascii-3-store
+| Zabc
+[exit 0]
+=== ascii-4-method
+| []
+[exit 0]
+=== ascii-4-sub
+| []
+[exit 0]
+=== ascii-4-store
+| Zabc
+[exit 0]
+=== ascii-5-method
+[exit 1 X::OutOfRange]
+=== ascii-5-sub
+[exit 1 X::OutOfRange]
+=== ascii-5-store
+[exit 1 X::OutOfRange]
+=== ascii-6-method
+[exit 1 X::OutOfRange]
+=== ascii-6-sub
+[exit 1 X::OutOfRange]
+=== ascii-6-store
+[exit 1 X::OutOfRange]
+=== ascii-7-method
+| [ab]
+[exit 0]
+=== ascii-7-sub
+| [ab]
+[exit 0]
+=== ascii-7-store
+| Zc
+[exit 0]
+=== ascii-8-method
+| []
+[exit 0]
+=== ascii-8-sub
+| []
+[exit 0]
+=== ascii-8-store
+| Zabc
+[exit 0]
+=== ascii-9-method
+| []
+[exit 0]
+=== ascii-9-sub
+| []
+[exit 0]
+=== ascii-9-store
+| abcZ
+[exit 0]
+=== ascii-10-method
+[exit 1 X::OutOfRange]
+=== ascii-10-sub
+[exit 1 X::OutOfRange]
+=== ascii-10-store
+[exit 1 X::OutOfRange]
+=== ascii-11-method
+[exit 1 X::OutOfRange]
+=== ascii-11-sub
+[exit 1 X::OutOfRange]
+=== ascii-11-store
+[exit 1 X::OutOfRange]
+=== ascii-12-method
+[exit 1 X::OutOfRange]
+=== ascii-12-sub
+[exit 1 X::OutOfRange]
+=== ascii-12-store
+[exit 1 X::OutOfRange]
+=== ascii-13-method
+| []
+[exit 0]
+=== ascii-13-sub
+| []
+[exit 0]
+=== ascii-13-store
+| aZbc
+[exit 0]
+=== ascii-14-method
+| [bc]
+[exit 0]
+=== ascii-14-sub
+| [bc]
+[exit 0]
+=== ascii-14-store
+| aZ
+[exit 0]
+=== ascii-15-method
+| [bc]
+[exit 0]
+=== ascii-15-sub
+| [bc]
+[exit 0]
+=== ascii-15-store
+| aZ
+[exit 0]
+=== ascii-16-method
+| [abc]
+[exit 0]
+=== ascii-16-sub
+| [abc]
+[exit 0]
+=== ascii-16-store
+| Z
+[exit 0]
+=== ascii-17-method
+| [ab]
+[exit 0]
+=== ascii-17-sub
+| [ab]
+[exit 0]
+=== ascii-17-store
+| Zc
+[exit 0]
+=== wide-1-method
+| []
+[exit 0]
+=== wide-1-store
+| Zб é
+[exit 0]
+=== wide-2-method
+| [б ]
+[exit 0]
+=== wide-2-store
+| Zé
+[exit 0]
+=== wide-3-method
+| []
+[exit 0]
+=== wide-3-store
+| Zб é
+[exit 0]
+=== wide-4-method
+| []
+[exit 0]
+=== wide-4-store
+| Zб é
+[exit 0]
+=== wide-5-method
+[exit 1 X::OutOfRange]
+=== wide-5-store
+[exit 1 X::OutOfRange]
+=== wide-6-method
+[exit 1 X::OutOfRange]
+=== wide-6-store
+[exit 1 X::OutOfRange]
+=== wide-7-method
+| [б ]
+[exit 0]
+=== wide-7-store
+| Zé
+[exit 0]
+=== wide-8-method
+| []
+[exit 0]
+=== wide-8-store
+| Zб é
+[exit 0]
+=== wide-9-method
+| []
+[exit 0]
+=== wide-9-store
+| б éZ
+[exit 0]
+=== wide-10-method
+[exit 1 X::OutOfRange]
+=== wide-10-store
+[exit 1 X::OutOfRange]
+=== wide-11-method
+[exit 1 X::OutOfRange]
+=== wide-11-store
+[exit 1 X::OutOfRange]
+=== wide-12-method
+[exit 1 X::OutOfRange]
+=== wide-12-store
+[exit 1 X::OutOfRange]
+=== wide-13-method
+| []
+[exit 0]
+=== wide-13-store
+| бZ é
+[exit 0]
+=== wide-14-method
+| [ é]
+[exit 0]
+=== wide-14-store
+| бZ
+[exit 0]
+=== wide-15-method
+| [ é]
+[exit 0]
+=== wide-15-store
+| бZ
+[exit 0]
+=== wide-16-method
+| [б é]
+[exit 0]
+=== wide-16-store
+| Z
+[exit 0]
+=== wide-17-method
+| [б ]
+[exit 0]
+=== wide-17-store
+| Zé
+[exit 0]
+=== empty-1-method
+| []
+[exit 0]
+=== empty-1-sub
+| []
+[exit 0]
+=== empty-1-store
+| Z
+[exit 0]
+=== empty-2-method
+| []
+[exit 0]
+=== empty-2-sub
+| []
+[exit 0]
+=== empty-2-store
+| Z
+[exit 0]
+=== empty-3-method
+| []
+[exit 0]
+=== empty-3-sub
+| []
+[exit 0]
+=== empty-3-store
+| Z
+[exit 0]
+=== empty-4-method
+| []
+[exit 0]
+=== empty-4-sub
+| []
+[exit 0]
+=== empty-4-store
+| Z
+[exit 0]
+=== empty-5-method
+[exit 1 X::OutOfRange]
+=== empty-5-sub
+[exit 1 X::OutOfRange]
+=== empty-5-store
+[exit 1 X::OutOfRange]
+=== empty-6-method
+[exit 1 X::OutOfRange]
+=== empty-6-sub
+[exit 1 X::OutOfRange]
+=== empty-6-store
+[exit 1 X::OutOfRange]
+=== empty-7-method
+| []
+[exit 0]
+=== empty-7-sub
+| []
+[exit 0]
+=== empty-7-store
+| Z
+[exit 0]
+=== empty-8-method
+| []
+[exit 0]
+=== empty-8-sub
+| []
+[exit 0]
+=== empty-8-store
+| Z
+[exit 0]
+=== empty-9-method
+[exit 1 X::OutOfRange]
+=== empty-9-sub
+[exit 1 X::OutOfRange]
+=== empty-9-store
+[exit 1 X::OutOfRange]
+=== empty-10-method
+[exit 1 X::OutOfRange]
+=== empty-10-sub
+[exit 1 X::OutOfRange]
+=== empty-10-store
+[exit 1 X::OutOfRange]
+=== empty-11-method
+[exit 1 X::OutOfRange]
+=== empty-11-sub
+[exit 1 X::OutOfRange]
+=== empty-11-store
+[exit 1 X::OutOfRange]
+=== empty-12-method
+[exit 1 X::OutOfRange]
+=== empty-12-sub
+[exit 1 X::OutOfRange]
+=== empty-12-store
+[exit 1 X::OutOfRange]
+=== empty-13-method
+[exit 1 X::OutOfRange]
+=== empty-13-sub
+[exit 1 X::OutOfRange]
+=== empty-13-store
+[exit 1 X::OutOfRange]
+=== empty-14-method
+[exit 1 X::OutOfRange]
+=== empty-14-sub
+[exit 1 X::OutOfRange]
+=== empty-14-store
+[exit 1 X::OutOfRange]
+=== empty-15-method
+[exit 1 X::OutOfRange]
+=== empty-15-sub
+[exit 1 X::OutOfRange]
+=== empty-15-store
+[exit 1 X::OutOfRange]
+=== empty-16-method
+| []
+[exit 0]
+=== empty-16-sub
+| []
+[exit 0]
+=== empty-16-store
+| Z
+[exit 0]
+=== empty-17-method
+| []
+[exit 0]
+=== empty-17-sub
+| []
+[exit 0]
+=== empty-17-store
+| Z
+[exit 0]
+=== range-in-a-variable
+| ""
+| ""
+[exit 0]
+=== in-a-loop
+| [ abc a bc ab c abc ]
+[exit 0]
+=== bound-empty
+| Zabc
+[exit 0]
+=== bound-range
+| aZZc
+[exit 0]
+=== bound-to-the-end
+| aZ
+[exit 0]
+=== store-sub-form
+| Zabc
+[exit 1 X::OutOfRange]
+=== store-int-at-the-end
+| abcZ
+[exit 0]
+=== store-int-past-the-end
+[exit 1 X::OutOfRange]
+=== store-int-alone-past-the-end
+[exit 1 X::OutOfRange]
+=== store-negative-length
+[exit 1 X::OutOfRange]
+=== store-range-backwards
+[exit 1 X::OutOfRange]
+=== range-end-below-minus-one
+| [abc]
+[exit 0]
+=== range-backwards
+| [c]
+[exit 0]
+=== bound-past-the-end
+[exit 1 X::AdHoc]

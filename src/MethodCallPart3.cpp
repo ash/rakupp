@@ -6263,15 +6263,22 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             }
             return Value::str(sliceText(lo, hi));
         };
-        // a RANGE gives both ends at once: `substr("Long string", 3..6)`
+        // A start PAST the end is out of range too, not a silent "" — `0..chars`
+        // is the range, and `chars` itself is in it (Str sheet ST-35).
+        auto startRefused = [&](long long at) {
+            return armedFailure("X::OutOfRange", "Start argument to substr out of range. Is: " +
+                std::to_string(at) + ", should be in 0.." + std::to_string(n) + "; " + (-at > n ? "" :
+                "use *-" + std::to_string(at < 0 ? -at : at) + " if you want to index relative to the end"));   // (Rakudo's)
+        };
+        // a RANGE gives both ends at once: `substr("Long string", 3..6)`. It is a
+        // start, held to the same bounds, and a length, so an empty one (`^0`,
+        // whose last position is -1) is "". An end further back than that is refused.
         if (!args.empty() && args[0].t == VT::Range) {
             const Value& rg = args[0];
             long long lo = rg.rFrom() + (rg.rExFrom() ? 1 : 0);
             long long hi = rg.rTo() - (rg.rExTo() ? 1 : 0);
-            if (lo < 0 || hi < 0) // Rakudo: X::OutOfRange, with the *-N hint (this wrapped from the end)
-                return armedFailure("X::OutOfRange", "Start argument to substr out of range. Is: " +
-                    std::to_string(lo < 0 ? lo : hi) + ", should be in 0.." + std::to_string(n) +
-                    "; use *" + std::to_string(lo < 0 ? lo : hi) + " if you want to index relative to the end");
+            if (lo < 0 || lo > n) return startRefused(lo);
+            if (hi < 0 && hi < lo - 1) return startRefused(hi);
             if (hi >= n) hi = n - 1;
             return slice(lo, hi + 1); // the Range end is INCLUSIVE
         }
@@ -6282,12 +6289,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             ValueList wa{Value::integer(n)}; start = callCallable(args[0], wa).toInt();
         }
         else start = a0().toInt();
-        // A start PAST the end is out of range too, not a silent "" — `0..chars`
-        // is the range, and `chars` itself is in it (Str sheet ST-35).
-        if (start < 0 || start > n)
-            return armedFailure("X::OutOfRange", "Start argument to substr out of range. Is: " +
-                std::to_string(start) + ", should be in 0.." + std::to_string(n) + "; " + (-start > n ? "" :
-                "use *-" + std::to_string(start < 0 ? -start : start) + " if you want to index relative to the end"));   // (Rakudo's)
+        if (start < 0 || start > n) return startRefused(start);
         // The length may be a Whatever/WhateverCode: `*` means "to the end" and
         // `*-1` etc. is called with the max available length (n - start).
         long long len;

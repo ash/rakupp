@@ -3495,6 +3495,14 @@ bool Interpreter::substrRwProxyOf(Expr* e, Value& out) {
     ValueList pos;
     for (size_t k = argOfs; k < srArgs->size(); k++) pos.push_back(eval((*srArgs)[k].get()));
     if (pos.empty() || pos.size() > 2) return false;
+    // a Range is a start and a length (an empty one, `^0`, inserts)
+    if (pos.size() == 1 && pos[0].t == VT::Range) {
+        const long long lo = pos[0].rFrom() + (pos[0].rExFrom() ? 1 : 0);
+        const long long hi = pos[0].rTo() - (pos[0].rExTo() ? 1 : 0);
+        if (lo < 0 || hi < lo - 1) return false;
+        out = substrRwProxy(owner, vname, lo, hi > INT32_MAX ? -1 : hi - lo + 1);
+        return true;
+    }
     for (auto& pv : pos) if (pv.t != VT::Int) return false;
     out = substrRwProxy(owner, vname, pos[0].toInt(), pos.size() > 1 ? pos[1].toInt() : -1);
     return true;

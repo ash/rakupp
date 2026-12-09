@@ -15334,10 +15334,18 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     else if (lv.t == VT::Code) len = callCallable(lv, ValueList{Value::integer(nch - from)}).toInt();
                     else len = lv.toInt();
                 }
-                if (len == -1 && fv.t != VT::Range) len = nch - from;
+                else if (fv.t != VT::Range) len = nch - from;
                 if (from < 0) negIndexThrow(from); // Rakudo: X::OutOfRange, no from-the-end wrap
-                if (from > nch) from = nch;
-                if (len < 0) len = 0; if (from + len > nch) len = nch - from;
+                if (from > nch || len < 0) {       // …nor past the end, nor a length below none
+                    const char* what = from > nch ? "Start" : "Number of characters";
+                    const std::string in = from > nch ? "0.." + std::to_string(nch) : std::string("0..^Inf");
+                    throwTypedV("X::OutOfRange",
+                        {{"what", Value::str(std::string(what) + " argument to substr-rw")},
+                         {"got", Value::integer(from > nch ? from : len)}, {"range", Value::str(in)}},
+                        std::string(what) + " argument to substr-rw out of range. Is: " +
+                            std::to_string(from > nch ? from : len) + ", should be in " + in);
+                }
+                if (len > nch - from) len = nch - from;
                 Value rhs = eval(a->value.get());
                 size_t b0 = byteAt(from), b1 = byteAt(from + len);
                 bp->s = bp->s.substr(0, b0) + rhs.toStr() + bp->s.substr(b1);
