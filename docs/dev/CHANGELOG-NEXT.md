@@ -370,6 +370,12 @@ here.*
 
 ### Fixed: crashes
 
+- **`--exe`: a compile that activates a slang no longer crashes later**
+  (00df53b7): building a program whose modules use a slang (App::Rak, via
+  Text::CSV and Slang::Tuxic) could segfault the compiler with no message.
+  The slang's scratch interpreter left process-wide pointers to its freed
+  memory behind.
+
 - **`--exe`: a CArray made with `.=` reaches C as a pointer** (f9b469c3, #306):
   in a routine compiled natively, `my CArray[uint8] $d .= new` made a CArray of
   another kind, and NativeCall passed C its element count for the buffer: memcpy
