@@ -4937,7 +4937,20 @@ void Interpreter::adoptProcessStatics() {
 
 std::set<std::string>& envSyncedNames();   // InterpreterBinding.cpp
 
-Interpreter::~Interpreter() { endPool(); cycleDetach(this); }
+Interpreter::~Interpreter() {
+    // The process-wide statics point at the newest Interpreter. A scratch slang
+    // host built while a compile parses, when no Interpreter holds them, has
+    // nobody to hand them back to: they pointed into freed memory, and the
+    // native codegen that read them next (programDeclaresType) crashed. Give
+    // them back to nobody, the state they were in before.
+    if (g_revInterp == this) {
+        g_cbInterp = nullptr; g_revInterp = nullptr; g_matchClasses = nullptr; g_classAliases = nullptr;
+        rtSetAliasView(nullptr, nullptr);
+        g_objListItems = {}; g_deproxy = {}; g_userStr = {}; g_userWhich = {};
+        g_lexInfixLookup = {}; g_subsetCheck = {};
+    }
+    endPool(); cycleDetach(this);
+}
 
 // The rakulib/ beside the running rakupp, or under its libexec/, where one
 // exists: the interpreter's search path ends with it (the ctor), and a
