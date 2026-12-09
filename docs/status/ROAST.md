@@ -12,7 +12,7 @@ two ever disagree.
 
 **Headline: 100.00% of Roast's tests pass** — 219,395 of 219,395 with the tests Roast marks skip or todo left out, and all declared tests (221,034 / 221,034) with those counted as passes, as TAP counts them. **Every one of the 1,425 files passes.**
 
-Measured 2026-12-09 for v5.12.0, on `ff431446` (the tag less the release's
+Measured 2026-12-09 for v5.12.0, on `6a1dd90f` (the tag less the release's
 own documents), on an Apple M4, against Roast `cf28a323c` (2026-10-13) and
 the 1,425 files its `spectest.data` lists: one run, with the same file list as
 v5.11.0's.

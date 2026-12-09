@@ -5,7 +5,7 @@ methodology for all Roast figures is in [docs/status/COUNTING.md](docs/status/CO
 
 ## v5.12.0 (2026-12-09) — dependency trees, exact or fast Rats, big factorials, and lists read as they go
 
-Everything on `main` since v5.11.0: 316 commits in sixteen days, with work on
+Everything on `main` since v5.11.0: 317 commits in sixteen days, with work on
 39 reported issues. `rakupp deps` and `rakupp info` describe a module before
 or after it is installed. `--rat` runs a numeric program on Nums or keeps it
 exact. `[*] 1..1_000_000` takes 0.12 s. `map`, `grep` and the views over them
@@ -14,13 +14,13 @@ under names that carry the version.
 
 Roast: **all 1,425 files** of `spectest.data`, **221,034 of 221,034**
 declared tests and **219,395 of 219,395** with skip and todo left out, in one
-run on ff431446 at Roast `cf28a323c`, the revision v5.11.0 was measured on,
+run on 6a1dd90f at Roast `cf28a323c`, the revision v5.11.0 was measured on,
 with the same file list (docs/status/roast-lists/v5.12.0.list). On Roast
 `f0516eb8a` (2026-11-27) 1,421 files pass. The other four, 6 tests in all,
 fail on tests added since, and v5.11.0 fails them too:
 `S06-operator-overloading/infix.t`, `S09-multidim/XX-POS-on-undimensioned.t`,
 `S12-attributes/clone.t` and `S32-io/io-path-unix.t`. The local suite: **all
-2,518 checks** on ff431446.
+2,519 checks** on 6a1dd90f.
 
 **Not run** for this release: the performance gate, the module battery, the
 conformance and ecosystem sweeps, the compiler and slim differentials beyond
@@ -231,6 +231,15 @@ what CI and t/run.raku run, t/exe/parity.raku, ASan and a second toolchain.
   t/regression/loop-kernel-return.raku.
 
 ### Fixed: silent wrong answers
+
+- **No `whenever` body runs once its react is done** (6a1dd90f): with two
+  channels in one react, a reader waiting its turn ran its body after the
+  other's `done`, beside the next react's bodies. `@r[$_]++` there lost a
+  count about once in 100 runs, and a heavier loop sometimes crashed; v5.11.0
+  does both. A value no body saw now stays in its channel. The bodies of
+  `Promise.in` and `Supply.interval` also wait their turn, as in Rakudo, and a
+  react inside a timer's body, which hung, ends. Still open: a body fed by a
+  Supplier or a supply block can run beside another.
 
 - **An assignment answers its container** (069b126c, 1b659767):
   `my $n = 1; say ($n += 2) * ($n += 2)` said 15 and says 25, as in Rakudo;
