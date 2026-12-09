@@ -7685,6 +7685,20 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                                !ci->extraParents.empty();
             if (ci->isGrammar && !classParent && ci->nativeParent.empty())
                 ci->nativeParent = "Grammar";
+            // A class that composes Setty, Baggy or Mixy, itself or through a role,
+            // is built from positionals and holds them: the role is its native
+            // storage (`.new` boxes a Set, Bag or Mix), never an ancestor (.^mro)
+            if (!cd->isRole && ci->nativeParent.empty()) {
+                std::function<bool(const ClassInfo*, const char*)> composes = [&](const ClassInfo* c, const char* r) {
+                    if (c->doneRoles.count(r)) return true;
+                    if (c->parent && c->parent->isRole && composes(c->parent.get(), r)) return true;
+                    for (auto& x : c->extraParents) if (x && x->isRole && composes(x.get(), r)) return true;
+                    for (auto& x : c->composedRoles) if (x && composes(x.get(), r)) return true;
+                    return false;
+                };
+                for (const char* r : {"Mixy", "Baggy", "Setty"})   // (Mixy first: it is Baggy too)
+                    if (!classes_.count(r) && composes(ci.get(), r)) { ci->nativeParent = r; break; }
+            }
             ci->isRole = cd->isRole;
             ci->repr = cd->repr;
             ci->ver = cd->ver; ci->auth = cd->auth; ci->api = cd->api;

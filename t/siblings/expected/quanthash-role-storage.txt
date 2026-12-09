@@ -1,0 +1,91 @@
+=== baggy-new
+| C
+| 2
+| (a b)
+[exit 0]
+=== setty-new
+| C
+| 2
+| (a b)
+[exit 0]
+=== mixy-new
+| C
+| 2
+| (a b)
+[exit 0]
+=== my-class
+| 2
+[exit 0]
+=== baggy-empty
+| 0
+[exit 0]
+=== baggy-mro
+| ((C) (Any) (Mu))
+| ()
+[exit 0]
+=== setty-mro
+| ((C) (Any) (Mu))
+| ()
+[exit 0]
+=== mixy-mro
+| ((C) (Any) (Mu))
+| ((Any) (Mu))
+[exit 0]
+=== mro-unhidden
+| ((C) (Any) (Mu))
+[exit 0]
+=== baggy-does
+| True
+| True
+| False
+| True
+[exit 0]
+=== baggy-second
+| 2
+| ((C) (Any) (Mu))
+[exit 0]
+=== baggy-after-user-role
+| 2
+| r
+[exit 0]
+=== baggy-before-user-role
+| 2
+| r
+[exit 0]
+=== through-a-role
+| 2
+| ((C) (Any) (Mu))
+[exit 0]
+=== also-does
+| 2
+[exit 0]
+=== subclass
+| 2
+| ((D) (C) (Any) (Mu))
+[exit 0]
+=== own-method
+| hi 2
+[exit 0]
+=== invert
+| (1 => b 2 => a)
+[exit 0]
+=== to-sethash
+| True
+[exit 0]
+=== marker-role-still-refuses
+[exit 1 X::Constructor::Positional]
+=== through-two-roles
+| 2
+| ((C) (Any) (Mu))
+[exit 0]
+=== through-a-second-role
+| 2
+[exit 0]
+=== through-a-parametric-role
+| 2
+| ((D) (Any) (Mu))
+[exit 0]
+=== own-role-named-baggy
+| 1
+| ((E) (Any) (Mu))
+[exit 0]

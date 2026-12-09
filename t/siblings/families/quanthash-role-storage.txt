@@ -1,0 +1,52 @@
+# 5f7b4bd1 (#293) composed a built-in role named first in `does` and lost the
+# storage Setty, Baggy and Mixy bring: S02-types/baggy.t died. The class: a
+# class that composes one of them, by any route, is built from positionals and
+# holds them, and the role is in .^roles, not in .^mro or .^parents.
+=== baggy-new
+class C does Baggy { }; my $c = C.new(<a a b>); say $c.^name; say $c.elems; say $c.keys.sort
+=== setty-new
+class C does Setty { }; my $c = C.new(<a a b>); say $c.^name; say $c.elems; say $c.keys.sort
+=== mixy-new
+class C does Mixy { }; my $c = C.new(<a a b>); say $c.^name; say $c.elems; say $c.keys.sort
+=== my-class
+my class C does Baggy { }; say C.new(<a a b>).elems
+=== baggy-empty
+class C does Baggy { }; say C.new.elems
+=== baggy-mro
+class C does Baggy { }; say C.^mro; say C.^parents
+=== setty-mro
+class C does Setty { }; say C.^mro; say C.^parents
+=== mixy-mro
+class C does Mixy { }; say C.^mro; say C.^parents(:all)
+=== mro-unhidden
+class C does Baggy { }; say C.^mro_unhidden
+=== baggy-does
+class C does Baggy { }; say C ~~ Baggy; say C.does(Baggy); say C.isa(Baggy); say C.new(<a b>) ~~ Baggy
+=== baggy-second
+class C does Iterable does Baggy { }; say C.new(<a a b>).elems; say C.^mro
+=== baggy-after-user-role
+role R { method r { "r" } }; class C does R does Baggy { }; my $c = C.new(<a a b>); say $c.elems; say $c.r
+=== baggy-before-user-role
+role R { method r { "r" } }; class C does Baggy does R { }; my $c = C.new(<a a b>); say $c.elems; say $c.r
+=== through-a-role
+role R does Baggy { }; class C does R { }; say C.new(<a a b>).elems; say C.^mro
+=== also-does
+class C { also does Baggy; }; say C.new(<a a b>).elems
+=== subclass
+class C does Baggy { }; class D is C { }; say D.new(<a a b>).elems; say D.^mro
+=== own-method
+class C does Baggy { method hi { "hi " ~ self.elems } }; say C.new(<a a b>).hi
+=== invert
+class C does Baggy { }; say C.new(<a a b>).invert.sort(*.key).list
+=== to-sethash
+class C does Baggy { }; say C.new(<a a b>).SetHash eqv SetHash.new(<a b>)
+=== marker-role-still-refuses
+class C does Associative { }; C.new(1)
+=== through-two-roles
+role A does Baggy { }; role B does A { }; class C does B { }; say C.new(<a a b>).elems; say C.^mro
+=== through-a-second-role
+role X { }; role A does Baggy { }; class C does X does A { }; say C.new(<a a b>).elems
+=== through-a-parametric-role
+role P[::T] does Setty { }; class D does P[Int] { }; say D.new(<a a b>).elems; say D.^mro
+=== own-role-named-baggy
+my role Baggy { method x { 1 } }; class E does Baggy { }; say E.new.x; say E.^mro

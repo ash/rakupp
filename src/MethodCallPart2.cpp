@@ -67,6 +67,8 @@ static long long supplyByArity(const rakupp::Value& c) {
 }
 
 namespace rakupp {
+// a role a class composes for its storage: its nativeParent, and no ancestor
+static bool isStorageRole(const std::string& n) { return n == "Setty" || n == "Baggy" || n == "Mixy"; }
 const std::vector<std::string>* builtinExAttrOrder(const std::string& t);   // a built-in exception's attribute order (InterpreterOperators.cpp)
 const std::map<std::string, int>& signalNameMapFwd();
 Value makeSignalEnumValueFwd(int sig);
@@ -7404,7 +7406,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                             if (nativeP.empty()) nativeP = lin[i]->nativeParent;
                         }
                     }
-                    if (!nativeP.empty()) {
+                    if (!nativeP.empty() && !isStorageRole(nativeP)) {
                         // a type the C3 walk already listed is not listed twice:
                         // `also is Exception` puts Exception there AND names it
                         // as the built-in parent
@@ -7432,7 +7434,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 // a built-in parent answers with its ancestry minus the hidden/
                 // universal tail, matching Rakudo: G.^parents is (Grammar Match
                 // Capture) — no Cool (hidden), no Any/Mu
-                if (out.arr()->empty() && !ci->nativeParent.empty()) {
+                if (out.arr()->empty() && !ci->nativeParent.empty() && !isStorageRole(ci->nativeParent)) {
                     const auto& anc = typeAncestry(ci->nativeParent);
                     if (anc.empty() || anc[0] != ci->nativeParent)
                         out.arr()->push_back(Value::typeObj(ci->nativeParent));
@@ -7530,7 +7532,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         if (e.kind != 2) classNames.insert(e.c->name);
                     }
                     for (ClassInfo* c = ci.get(); c; c = c->parent.get())
-                        if (!c->nativeParent.empty()) {
+                        if (!c->nativeParent.empty() && !isStorageRole(c->nativeParent)) {
                             const auto& anc = typeAncestry(c->nativeParent);
                             if (anc.empty() || anc[0] != c->nativeParent) {
                                 if (classNames.insert(c->nativeParent).second)
@@ -7584,7 +7586,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 // its class-only ancestry: G,Grammar,Match,Capture,Cool,Any,Mu
                 // for a grammar, F,DateTime,Any,Mu for `class F is DateTime`
                 for (ClassInfo* c = ci.get(); c; c = c->parent.get())
-                    if (!c->nativeParent.empty()) {
+                    if (!c->nativeParent.empty() && !isStorageRole(c->nativeParent)) {
                         const auto& anc = typeAncestry(c->nativeParent);
                         if (anc.empty() || anc[0] != c->nativeParent) // no table entry: the parent alone
                             out.arr()->push_back(Value::typeObj(c->nativeParent));
