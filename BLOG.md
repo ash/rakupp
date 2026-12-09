@@ -38,6 +38,7 @@ What other people write about Raku++ is a different file:
 | 24 October 2026 | [Raku Course updates](https://andrewshitov.com/2026/10/24/raku-course-update/) | The [course](https://course.raku.org) now covers all three Raku compilers; the Learn Raku app for iOS and Android, with Raku++ built in as its playground; a Run button on every course page. |
 | 5 November 2026 | [Raku on Arduino](https://andrewshitov.com/2026/11/05/raku-on-arduino/) | Raku programs for Arduino boards: the `Arduino` and `Arduino::LEDMatrix` modules, built into Raku++, and `--target=arduino`, which turns a program into a sketch for the Arduino IDE; blink, PWM and the UNO R4's LED matrix. |
 | 6 December 2026 | [Day 6 — Raku beyond Roast: what is enough?](https://raku-advent.blog/2026/12/06/day-6-raku-beyond-roast-what-is-enough/) | On the Raku Advent Calendar. Rakudo, Raku++ and mutsu all pass 100% of Roast, and that is not the whole language: what Raku++ tests beyond it — the Raku Corpus, Weekly Challenge solutions, ecosystem modules, the docs and Rakudo's issue tracker. |
+| 9 December 2026 | [Day 9 — Raku++ 101: What, Why and How](https://raku-advent.blog/2026/12/09/day-9-raku-101-what-why-and-how/) | On the Raku Advent Calendar. An introduction to Raku++: the history of Raku engines, the goals, the architecture, Rakudo as the reference compiler, and the ways to run a program — interpreter, `--exe`, `--aot`, `--bundle`, the REPL, `--target=cpp` and `--target=js`. |
 
 ## On dev.to
 
