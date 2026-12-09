@@ -1,0 +1,38 @@
+=== never-called
+| hi
+[exit 0]
+=== called-later
+| hi
+| ReqLoud loaded
+| x
+[exit 0]
+=== called-twice
+| ReqLoud loaded
+| x
+| x
+[exit 0]
+=== require-with-import
+| before
+| ReqLoud loaded
+| ex
+[exit 0]
+=== require-by-string
+| before
+| ReqLoud loaded
+| x
+[exit 0]
+=== import-in-module
+| inner
+[exit 0]
+=== main-require-lazy
+| main
+| ReqLoud loaded
+| x
+[exit 0]
+=== main-require-never
+| main only
+[exit 0]
+=== use-in-module-still-loads
+| ReqLoud loaded
+| ex
+[exit 0]

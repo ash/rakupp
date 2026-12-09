@@ -1,0 +1,22 @@
+# Issue #310: `require` inside a sub of a module that --exe/--bundle embed
+# ran when the program started: the module's stored AST lost the flag that
+# makes a UseStmt a `require`, and read back as `use`. It loads when the
+# sub runs, as interpreted.
+=== never-called
+use lib '../lib'; use ReqUser; say hi()
+=== called-later
+use lib '../lib'; use ReqUser; say hi(); say later()
+=== called-twice
+use lib '../lib'; use ReqUser; say later(); say later()
+=== require-with-import
+use lib '../lib'; use ReqUser; say "before"; say later-import()
+=== require-by-string
+use lib '../lib'; use ReqUser; say "before"; say by-string()
+=== import-in-module
+use lib '../lib'; use ReqImport; say use-import()
+=== main-require-lazy
+use lib '../lib'; sub f { require ReqLoud; ReqLoud::x() }; say "main"; say f()
+=== main-require-never
+use lib '../lib'; sub f { require ReqLoud }; say "main only"
+=== use-in-module-still-loads
+use lib '../lib'; use ReqLoud; say ex()

@@ -572,7 +572,8 @@ template <class IO> void visit(IO& io, UseStmt& n)  { F(io, n.module); F(io, n.a
                                                       F(io, n.verReq);   // dropping the :ver<…> constraint from the
                                                                          // cache made run 2 load ANY version
                                                       F(io, n.authReq);
-                                                      ioExpr(io, n.ifCond); } // :if(EXPR) — same lesson
+                                                      ioExpr(io, n.ifCond);   // :if(EXPR) — same lesson
+                                                      F(io, n.isRequire); F(io, n.isImport); }   // (dropped, a `require` came back a `use`: #310)
 template <class IO> void visit(IO&, EmptyStmt&)     {}
 template <class IO> void visit(IO& io, SubsetDecl& n) {
     F(io, n.name); F(io, n.baseType); F(io, n.defConstraint); F(io, n.coerceBase); ioExpr(io, n.where); F(io, n.isMy); F(io, n.isExport); ioVec(io, n.exportTags);
