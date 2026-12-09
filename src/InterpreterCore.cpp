@@ -12242,6 +12242,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 if (idx->base->kind == NK::VarExpr && scalarSlotExpr(idx->base.get())) base->itemized = true;
             }
             Value subKey = subscriptKey(idx->index.get());                      // key eval BEFORE the stripe (user code)
+            if (isStarKey(subKey)) throwStarKeyStore();
             checkObjHashKey(*base, subKey);
             // a coercive QuantHash key type (`SetHash[Int()]`): the element
             // STORED is the coerced key, so `.keys` answers 666, not "666"
@@ -15955,8 +15956,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             auto* dims = static_cast<ListExpr*>(ix->index.get());
             ValueList keys; bool anyMulti = false;
             for (auto& de : dims->items) {
-                if (de->kind == NK::Whatever) { anyMulti = true; keys.push_back(Value::whatever()); continue; }
-                Value k = eval(de.get());
+                Value k = dimKey(de.get());
                 if (k.t == VT::Array || k.t == VT::Range || k.t == VT::Whatever || isSliceBlock(k)) anyMulti = true;
                 keys.push_back(k);
             }
@@ -16359,10 +16359,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                                       : elemAliasGuard(hv, true, containerNameOf(ix->base.get(), '%'));
                     // a SLICE binds the List of those entries' containers, as `my @s
                     // := %h<a b>` does: one key made of them all was made instead
-                    if (kv.t == VT::Whatever || (kv.t == VT::Range && !isEndlessRange(kv)) ||
+                    if (isStarKey(kv) || (kv.t == VT::Range && !isEndlessRange(kv)) ||
                         (kv.t == VT::Array && kv.arr() && !kv.itemized)) {
                         Value lst = Value::array(); lst.isList = true;
-                        for (auto& k : (kv.t == VT::Whatever ? methodCall(hv, "keys", ValueList{}) : kv).flatten()) {
+                        for (auto& k : (isStarKey(kv) ? methodCall(hv, "keys", ValueList{}) : kv).flatten()) {
                             checkObjHashKey(hv, k);
                             lst.arr()->push_back(makeHashSlotProxy(h, hashSubKey(k, &hv), &guard));
                         }
@@ -21756,8 +21756,7 @@ Value Interpreter::sliceStore(Value& base, const Value& keys, ValueList ks, cons
         // …but a HASH has no order to distribute across, so
         // Rakudo refuses `%h{*} = …` outright
         if (isHash)
-            throw RakuError{Value::typeObj("X::AdHoc"),
-                "Cannot assign to *, as the order of keys is non-deterministic"};
+            throwStarKeyStore();
         if (bp->t == VT::Array && bp->arr())
             for (size_t k = 0; k < bp->arr()->size(); k++)
                 ks.push_back(Value::integer((long long)k));
@@ -27571,8 +27570,7 @@ Value Interpreter::evalIndex(Index* idx) {
                 baseV.obj()->cls->findMethod("AT-POS")) {
                 ValueList keys; bool scalarKeys = true;
                 for (auto& de : dims->items) {
-                    if (de->kind == NK::Whatever) { scalarKeys = false; break; }
-                    Value k = eval(de.get());
+                    Value k = dimKey(de.get());
                     if (k.t == VT::Whatever || k.t == VT::Range || k.t == VT::Code || k.t == VT::Array) { scalarKeys = false; break; }
                     keys.push_back(k);
                 }
@@ -27584,10 +27582,10 @@ Value Interpreter::evalIndex(Index* idx) {
             std::function<void(const Value&, size_t)> walk = [&](const Value& node, size_t d) {
                 if (d == dims->items.size()) { out.arr()->push_back(node); return; }
                 Expr* de = dims->items[d].get();
-                // a star dim — literal, or a $var holding * — walks every element;
+                // a star dim (dimKey) walks every element;
                 // a Match's are its named captures under {}, positional ones under []
                 bool isM = node.t == VT::Match, mH = isM && idx->isHash;
-                Value dv = de->kind == NK::Whatever ? Value::whatever() : eval(de);
+                Value dv = dimKey(de);
                 if (dv.t == VT::Whatever) {
                     anyMulti = true;
                     if (node.t == VT::Array || (isM && !mH)) { if (node.arr()) for (auto& el : *node.arr()) walk(el, d + 1); }
@@ -27957,6 +27955,7 @@ Value Interpreter::evalIndex(Index* idx) {
             if (!idx->isHash && k.t == VT::Code && k.code() && k.code()->ci().isWhateverCode &&
                 covers(base.obj()->cls.get(), "elems"))
                 k = callCallable(k, ValueList{Value::integer(methodCall(base, "elems", {}).toInt())});
+            if (idx->isHash && isStarKey(k)) k = Value::array(methodCall(base, "keys", {}).flatten());   // every key it lists
             if (k.t == VT::Array || k.t == VT::Range) {
                 Value out = Value::array(); out.isList = true;
                 for (auto& kk : k.flatten()) out.arr()->push_back(methodCall(base, method, ValueList{kk}));
@@ -28117,7 +28116,7 @@ Value Interpreter::evalIndex(Index* idx) {
         if (idx->isHash) {
             Value kv = subscriptKey(idx->index.get());
             // `$<w1 w2 w3>` / `$/{'x','y'}` — a SLICE of the named captures; `$/{*}` all of them
-            if (kv.t == VT::Whatever) { Value out = Value::array(); out.isList = true; if (base.hash()) for (auto& e : *base.hash()) out.arr()->push_back(e.second); return out; }
+            if (isStarKey(kv)) { Value out = Value::array(); out.isList = true; if (base.hash()) for (auto& e : *base.hash()) out.arr()->push_back(e.second); return out; }
             if (kv.t == VT::Array && kv.arr() && !kv.ext()) {
                 Value out = Value::array(); out.isList = true;
                 for (auto& k : kv.flatten()) {
@@ -28317,8 +28316,7 @@ Value Interpreter::evalIndex(Index* idx) {
             auto* dims = static_cast<ListExpr*>(idx->index.get());
             ValueList keys; bool anyMulti = false;
             for (auto& de : dims->items) {
-                if (de->kind == NK::Whatever) { anyMulti = true; keys.push_back(Value::whatever()); continue; }
-                Value k = eval(de.get());
+                Value k = dimKey(de.get());
                 if (k.t == VT::Array || k.t == VT::Range || k.t == VT::Whatever || isSliceBlock(k)) anyMulti = true;
                 keys.push_back(k);
             }
@@ -28478,7 +28476,7 @@ Value Interpreter::evalIndex(Index* idx) {
         }
         // `@a[*]` / `%h{*}` — and the zen slice `@a[]`, which parses to `[*]` —
         // with an adverb select EVERY element.
-        bool allElems = iv.t == VT::Whatever;
+        bool allElems = iv.t == VT::Whatever || (idx->isHash && isStarKey(iv));
         // (an ITEMIZED list is one index, its count: `@a[$(7,8,9)]:exists`
         // asks about @a[3], as the plain read and write already do)
         bool slice = allElems || (idx->isHash ? keySubscriptIsSlice(idx->index.get(), iv)
@@ -28820,6 +28818,7 @@ Value Interpreter::evalIndex(Index* idx) {
             return Value::nil(); // Capture without that named part (Capture.AT-KEY: Nil)
         }
         Value iv = subscriptKey(idx->index.get());
+        if (isStarKey(iv)) return whateverKeySlice(base);   // (a `*` written there was taken above)
         auto lookup1 = [&](const std::string& key) -> Value {
             // a Pair is associative on its own key; any OTHER key is Nil (not the
             // Any a Hash answers — a Pair has no element type to default to)
@@ -29011,10 +29010,7 @@ Value Interpreter::evalIndex(Index* idx) {
                 // A TYPE OBJECT is not an index — there is nothing to index BY.
                 // It numified to 0 here and quietly answered element 0
                 // (sheet LA-15).
-                if (iv.t == VT::Type || iv.t == VT::Any)
-                    throw RakuError{Value::typeObj("X::AdHoc"),
-                        "Unable to call postcircumfix [ (" + iv.typeName() +
-                        ") ] with a type object\nIndexing requires a defined object"};
+                if (iv.t == VT::Type || iv.t == VT::Any) throwTypeObjIndex(iv);
                 long long i = iv.toInt();
                 if (base.t == VT::Str) {
                     if (base.hashKind == "Blob" || base.hashKind == "Buf") { // element view

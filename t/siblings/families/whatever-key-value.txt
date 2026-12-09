@@ -1,0 +1,101 @@
+# `%h{$country; $state; $city}` with `$state = Whatever` found nothing (DSL::Entity::Geographics).
+# The class: a Whatever subscript takes every key, the `*` and the type object alike, whatever
+# expression it came from: in `{ }`, under an adverb, and in each dimension of `{;}` and `[;]`.
+=== read-type
+my %h = a => 1, b => 2; say %h{Whatever}.sort; my $k = Whatever; say %h{$k}.sort;
+=== read-star-var
+my %h = a => 1, b => 2; my $k = *; say %h{$k}.sort; say %h{$k}.elems;
+=== read-call
+my %h = a => 1, b => 2; sub k { Whatever }; say %h{k()}.sort; say %h{(True ?? Whatever !! 'a')}.sort;
+=== read-param
+sub f(%h, $k = Whatever) { %h{$k}.sort }; say f({a => 1, b => 2}); say f({a => 1, b => 2}, *);
+=== read-attr
+class C { has $.k = Whatever; has %.h }; my $o = C.new(h => {a => 1, b => 2}); say $o.h{$o.k}.sort;
+=== read-arg
+sub f($x) { $x.sort }; my %h = a => 1, b => 2; my $k = *; my $t = Whatever; say f(%h{$k}); say f(%h{$t}); say %h.keys.sort;
+=== read-for
+my %h = a => 1, b => 2; my $t = Whatever; my @r; for %h{$t} { @r.push($_) }; say @r.sort; say %h.elems;
+=== read-scalar-hash
+my $h = {a => 1, b => 2}; my $k = Whatever; say $h{$k}.sort;
+=== read-nested
+my %h = x => {a => 1, b => 2}; my $k = Whatever; say %h<x>{$k}.sort; say %h{$k}.elems;
+=== read-empty
+my %h; my $k = Whatever; say %h{$k}.elems; my $s = *; say %h{$s}.elems;
+=== read-undefined
+my $u; my $k = Whatever; say $u{$k}.elems; say $u.defined;
+=== read-map
+my $m = Map.new('a', 1, 'b', 2); my $k = Whatever; my $s = *; say $m{$k}.sort; say $m{$s}.sort;
+=== read-set
+my $k = Whatever; my $s = *; say set(<a b>){$k}; say set(<a b>){$s};
+=== read-bag
+my $k = Whatever; my $s = *; say bag(<a a b>){$k}.sort; say bag(<a a b>){$s}.sort;
+=== read-typed
+my Int %h = a => 1, b => 2; my $k = Whatever; say %h{$k}.sort;
+=== read-object-hash
+my %h{Any}; %h{1} = 2; %h<x> = 3; my $k = Whatever; my $s = *; say %h{$k}.sort; say %h{$s}.sort;
+=== read-match
+'ab' ~~ /$<x>=a $<y>=b/; my $k = Whatever; say $/{$k}.map(~*).sort;
+=== read-pair
+my $p = a => 1; my $k = Whatever; my $s = *; say $p{$k}; say $p{$s};
+=== read-at-key
+class C { method keys { <a b> }; method AT-KEY($k) { "<$k>" } }; my $k = Whatever; my $s = *; say C.new{$k}; say C.new{$s};
+=== read-one-of-several
+my %h = a => 1, b => 2; my $k = Whatever; say (quietly %h{$k, 'a'}).raku;
+=== adverb-k
+my %h = a => 1, b => 2; my $k = Whatever; my $s = *; say (%h{$k}:k).sort; say (%h{$s}:k).sort;
+=== adverb-v
+my %h = a => 1, b => 2; my $k = Whatever; my $s = *; say (%h{$k}:v).sort; say (%h{$s}:v).sort;
+=== adverb-kv
+my %h = a => 1; my $k = Whatever; my $s = *; say %h{$k}:kv; say %h{$s}:kv;
+=== adverb-p
+my %h = a => 1; my $k = Whatever; my $s = *; say %h{$k}:p; say %h{$s}:p;
+=== adverb-exists
+my %h = a => 1, b => 2; my $k = Whatever; my $s = *; say %h{$k}:exists; say %h{$s}:exists;
+=== adverb-delete
+my %h = a => 1, b => 2; my $k = Whatever; say (%h{$k}:delete).sort; say %h.elems;
+=== write-type
+my %h = a => 1, b => 2; my $k = Whatever; try { %h{$k} = 7, 8 }; say $!.^name; say %h.sort;
+=== write-star-var
+my %h = a => 1, b => 2; my $k = *; try { %h{$k} = 7, 8 }; say $!.^name; say %h.sort;
+=== write-literal
+my %h = a => 1, b => 2; try { %h{*} = 7, 8 }; say $!.^name; say %h.sort;
+=== dims-middle
+my %h = US => {IL => {Chicago => 5}, FL => {Miami => 3}}; my $s = Whatever; say %h{'US'; $s; 'Chicago'}.grep(*.defined);
+=== dims-middle-star-var
+my %h = US => {IL => {Chicago => 5}, FL => {Miami => 3}}; my $s = *; say %h{'US'; $s; 'Chicago'}.grep(*.defined);
+=== dims-first-last
+my %h = US => {IL => {Chicago => 5}}; my $s = Whatever; say %h{$s; 'IL'; 'Chicago'}; say %h{'US'; 'IL'; $s};
+=== dims-all
+my %h = US => {IL => {Chicago => 5}, FL => {Miami => 3}}; my $s = Whatever; say %h{$s; $s; $s}.sort;
+=== dims-write
+my %h = US => {IL => {}, FL => {}}; my $s = Whatever; %h{'US'; $s; 'n'} = 1, 2; say %h<US>.keys.sort; say %h<US>.values.map(*<n>).sort;
+=== dims-exists
+my %h = US => {IL => {a => 5}, FL => {b => 3}}; my $s = Whatever; say %h{'US'; $s; 'a'}:exists;
+=== dims-array
+my @a = [1, 2], [3, 4]; my $s = Whatever; my $w = *; say @a[$s; 0]; say @a[0; $s]; say @a[$w; 0]; say @a[$s; $s];
+=== dims-array-write
+my @a = [1, 2], [3, 4]; my $s = Whatever; @a[$s; 0] = 8, 9; say @a;
+=== array-type-dies
+my @a = 1, 2, 3; my $s = Whatever; say @a[$s];
+=== array-star-var
+my @a = 1, 2, 3; my $s = *; say @a[$s];
+=== other-type-object
+my %h = a => 1; my $k = Int; say (quietly %h{$k}).raku; say (quietly %h{$k}:exists);
+=== write-object-hash
+my %h{Any}; %h{1} = 2; my $k = Whatever; try { %h{$k} = 7 }; say $!.^name; say %h.elems;
+=== read-method-arg
+my %h = a => [1], b => [2]; my $k = *; my @r; @r.append(%h{$k}.map(*.head)); say @r.sort; say %h{$k}.map({ .elems }).sum; say %h.elems;
+=== read-rw-arg
+sub f($x is raw) { $x.elems }; my %h = a => 1, b => 2; my $k = Whatever; say f(%h{$k}); say %h.elems;
+=== read-bind
+my %h = a => 1, b => 2; my $k = Whatever; my \x = %h{$k}; say x.sort; my $y := %h{$k}; say $y.elems; say %h.elems;
+=== read-list-assign
+my %h = a => 1, b => 2; my $k = Whatever; my @v = %h{$k}; say @v.sort; say [+] %h{$k}; say %h{$k}.sum;
+=== match-adverb
+'ab' ~~ /$<x>=a $<y>=b/; my $k = Whatever; say ($/{$k}:k).sort; say ($/{*}:k).sort;
+=== dims-at-pos
+class C { method AT-POS(*@i) { @i.join('-') } }; say C.new[1; 2];
+=== dims-array-list-var
+my @a = [1, 2], [3, 4]; my @i = 0, 1; my $r = 0..1; say @a[@i; 0]; say @a[$r; 1]; say @a[1; 0]; @a[@i; 1] = 7, 8; say @a;
+=== dims-hash-plain
+my %h = US => {IL => 5}; my $k = 'IL'; say %h{'US'; $k}; %h{'US'; 'GA'} = 6; say %h<US>.sort;

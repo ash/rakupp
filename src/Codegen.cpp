@@ -2053,11 +2053,11 @@ struct Codegen {
     std::string multiDimArgs(Index* ix) {
         if (!ix->index || ix->index->kind != NK::ListExpr)
             unsupported("this multi-dimensional subscript");
+        if (ix->isHash) unsupported("a multi-dimensional hash subscript");   // (AT-POS knows no keys)
         auto* dims = static_cast<ListExpr*>(ix->index.get());
         for (auto& d : dims->items) {
             if (hasWhatever(d.get())) unsupported("a Whatever in a multi-dimensional index");
-            // `@a[0..*; 0]` is a slice too; handed to AT-POS it answered the
-            // first element alone
+            // `@a[0..*; 0]` is a slice too (one in a variable: dimsGet, dimsSet)
             if (d->kind == NK::Range) unsupported("a Range in a multi-dimensional index");
         }
         return argList(dims->items);
@@ -2790,7 +2790,7 @@ struct Codegen {
                 // dimension, `@a[1; *]`, is refused in shapedDims below rather than
                 // answered wrongly.)
                 if (ix->multiDim)
-                    return "RT.methodCall(" + ex(ix->base.get()) + ", \"AT-POS\", ValueList{"
+                    return "RT.dimsGet(" + ex(ix->base.get()) + ", ValueList{"
                          + multiDimArgs(ix) + "})";
                 std::string fn = hasWhatever(ix->index.get()) ? "RT.idxW" : "rtIndexGet"; // @a[*-1] / @a[*]
                 // (an array declared native: its word while it is packed)
@@ -5337,8 +5337,8 @@ struct Codegen {
         // leaf, which is what the interpreter does with the same node.
         if (a->op == "=" && tgt->kind == NK::Index && static_cast<Index*>(tgt)->multiDim) {
             auto* ix = static_cast<Index*>(tgt);
-            return "RT.methodCall(" + lvalueExpr(ix->base.get()) + ", \"ASSIGN-POS\", ValueList{"
-                 + multiDimArgs(ix) + ", " + rhs + "})";
+            return "RT.dimsSet(" + lvalueExpr(ix->base.get()) + ", ValueList{"
+                 + multiDimArgs(ix) + "}, " + rhs + ")";
         }
         // `$s = $s ~ X` is `$s ~= X` for a Str in $s: the same text, appended in
         // place instead of copying all of $s first (issue #130: 40,000 of them

@@ -537,3 +537,6 @@ substr-range/bound-past-the-end
 substr-range/range-backwards
 substr-range/range-end-below-minus-one
 composer-topic-in-subscript/pair-key
+whatever-key-value/dims-array-list-var
+whatever-key-value/dims-exists
+whatever-key-value/match-adverb

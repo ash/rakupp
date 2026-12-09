@@ -18,6 +18,12 @@ here.*
 
 ### Fixed: silent wrong answers
 
+- **A `Whatever` subscript takes every key, wherever it came from**: `%h{$k}`
+  with `$k = *` or `$k = Whatever` looked one key up and found nothing, and so
+  did `$k = Whatever` under an adverb and in `%h{'US'; $k; 'Chicago'}` and
+  `@a[$k; 0]`. Assigning through one dies, as `%h{*} = …` does; it stored under
+  the key `""` or `"*"`. Compiled, `%h{a; b}` answered the whole hash for any
+  keys, and `@a[@i; 0]` one element; both are right now.
 - **`{ x => %h{$_} }` is a block**: the topic inside a subscript's braces was
   taken for a nested block's, so `.map({ "{$c}.{.uc}" => %h{$_} })` composed a
   Hash. With the item above, DSL::Entity::Geographics answers "Chicago United

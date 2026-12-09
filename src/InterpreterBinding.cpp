@@ -3828,7 +3828,7 @@ Value Interpreter::idxW(const Value& base, Value key, bool isHash) {
                 : rtIsBuf(base) ? base.blobElems() : rtScalarAsListBase(base) ? 1 : 0;   // (`$b[*-1]`: a Buf's elements; `5[*-1]` one)
     if (key.t == VT::Code && key.code() && key.code()->ci().isWhateverCode)
         key = callCallable(key, ValueList{Value::integer(n)});
-    if (key.t == VT::Whatever) { // @a[*] — the whole list / %h{*} — all values
+    if (key.t == VT::Whatever || (isHash && isStarKey(key))) { // @a[*] — the whole list / %h{*} — all values
         if (isHash) return whateverKeySlice(base);
         Value o = Value::array(); o.isList = true;
         if (base.t == VT::Array && base.arr()) *o.arr() = *base.arr();
@@ -5327,6 +5327,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     // a Failure indexed is the Failure, as evalIndex has it (`@a[-1][0]`)
     if (RAKUPP_UNLIKELY(base.t == VT::Hash && !base.hashKind.empty()) && base.hashKind == "Failure") return base;
     if (base.t == VT::Type && key.t == VT::Type && !isHash) return rtParameterizeType(base, key);   // `CArray[$T]` (#261)
+    if (RAKUPP_UNLIKELY(key.t == VT::Type) && !isHash && base.t == VT::Array) throwTypeObjIndex(key);
     // a packed array's element from its word, a self-packed one's too (rtIndexGetP's test): arr() below would unpack it for good
     if (!isHash && base.pk_ == PK::Packed && key.t == VT::Int && base.t == VT::Array && base.packedLive() &&
         !key.big() && key.hashKind.empty() && key.enumName().empty() && base.hashKind.empty() && !base.elemDefault()) {
@@ -5337,7 +5338,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     // subscript however it arrived. Native codegen picks idxW when it can SEE
     // the star written in the subscript; when the star came through a variable
     // (`my $i = *-1; @a[$i]`) only the KEY knows, and this read element one.
-    if (key.t == VT::Whatever || (key.t == VT::Code && key.code() && key.code()->ci().isWhateverCode))
+    if (key.t == VT::Whatever || (isHash && isStarKey(key)) || (key.t == VT::Code && key.code() && key.code()->ci().isWhateverCode))
         if (g_cbInterp) return g_cbInterp->idxW(base, key, isHash);
     // a slice of a NATIVE array is a native array of the same type, as the
     // interpreter's is (`@ints[^2]` is `array[int].new(1, 2)`), not a List
@@ -5370,7 +5371,9 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         if (!isHash && g_cbInterp && rtScalarAsListBase(base)) return g_cbInterp->scalarAsListIndex(base, key, "", false);
         Value out = Value::array(); out.isList = true;
         const ValueList ks = key.flatten(); const long long lazyEnd = key.b && !isHash && base.t == VT::Array && base.arr() ? (long long)base.arr()->size() : -1;
-        for (auto& k : ks) { if (lazyEnd >= 0 && k.t == VT::Int && !k.big() && k.i >= lazyEnd) break; out.arr()->push_back(rtIndexGet(base, k, isHash)); }
+        for (auto& k : ks) { if (lazyEnd >= 0 && k.t == VT::Int && !k.big() && k.i >= lazyEnd) break;
+                             // (a star among several keys is one key, as evalIndex's slice has it)
+                             out.arr()->push_back(rtIndexGet(base, isHash && isStarKey(k) ? Value::str(hashSubKey(k, &base)) : k, isHash)); }
         if (nativeSlice(out)) return out;
         // a slice of an Array's elements, every index one it has, writes
         // through to the array (ElemView), as the interpreter's slice does
@@ -7038,10 +7041,18 @@ Value& rtKeptAssign(Interpreter& I, Value& ref, Value v) {
     ref = k.cell == &ref ? I.keptTypedStore(*k.proxy, std::move(v)) : std::move(v);
     return ref;
 }
+void throwTypeObjIndex(const Value& key) {
+    throw RakuError{Value::typeObj("X::AdHoc"), "Unable to call postcircumfix [ (" + key.typeName() +
+                    ") ] with a type object\nIndexing requires a defined object"};
+}
+void throwStarKeyStore() {
+    throw RakuError{Value::typeObj("X::AdHoc"), "Cannot assign to *, as the order of keys is non-deterministic"};
+}
 // stepOp: the `postfix:<++>` / `prefix:<-->` a step site resolves the place for
 Value& rtIndexRef(Value& base, const Value& key, bool isHash, const char* stepOp) {
     detonateFailureKeyAt(key);
     if (isHash) {
+        if (isStarKey(key)) throwStarKeyStore();
         // A Pair is Associative but immutable: `$p<a> = 9` is X::Assignment::RO,
         // as the interpreter's lvalue refuses it. Vivifying below REPLACED the
         // Pair with a Hash and accepted the write. (`my $r := $p<a>` binds

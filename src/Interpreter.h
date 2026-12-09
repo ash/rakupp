@@ -2296,6 +2296,8 @@ public:
     Value eval(Expr* e);
     // `base[key]` / `base{key}` over two VALUES, adverbs included; a null key is the zen slice (SubscriptCurry.cpp)
     Value subscriptOn(const Value& base, const Value* key, bool hash, const std::string& adverb, bool asParameter = false);
+    Value dimsGet(const Value& base, ValueList keys);              // compiled `@a[$i; $j]`
+    Value dimsSet(Value& base, ValueList keys, const Value& rhs);  // …and `@a[$i; $j] = …`
     // the read a VarExpr of that name is, in the running scope (compiled `&Foo::bar`, `&CORE::say`);
     // `marks`: 1 pkgSymbol, 2 viaPseudoPkg, 4 processScoped, and the node's pseudoPkg
     Value varNamed(const std::string& name, unsigned marks = 0, const std::string& pseudoPkg = "");
@@ -5565,6 +5567,7 @@ private:
     static constexpr long long kPackedGrowGap = 1 << 20;   // how far past its end a store may grow one
     bool packedComputedRead(Index* ix, const Value& base, std::optional<Value>& key, Value& out);   // `@a[$i + 1]` from the words
     Value subscriptKey(Expr* e);   // a subscript's key, evaluated; a Failure throws (detonateFailureKey)
+    Value dimKey(Expr* e);         // one dimension of `[;]` / `{;}`: a Whatever of either kind is `*`
     Value curriedSubscript(Index* idx, const Value& inner);   // `*.[2]`: SubscriptCurry.cpp
     Value zenSlice(Value v, bool star);                       // `$x[]`, and `*.[]` when `star`
     bool packedCopy(const Value& rhs, const std::string& keepType, Value& out);   // `my num @c = @b`: the words
@@ -6640,6 +6643,13 @@ std::string doSprintf(const std::string& fmt, const ValueList& args, int langRev
 // indexing helpers used by native codegen (value-level, with autovivification on write)
 Value  rtIndexGet(const Value& base, const Value& key, bool isHash);
 void   detonateFailureKey(const Value& key);   // a Failure used as a subscript throws (rtIndexGet)
+// A subscript that takes every key: `*`, or the type object Whatever, wherever
+// it came from. (`**` is another subscript, and an Array's `[Whatever]` dies.)
+inline bool isStarKey(const Value& k) {
+    return (k.t == VT::Whatever && !k.b) || (k.t == VT::Type && k.s == "Whatever");
+}
+[[noreturn]] void throwStarKeyStore();   // `%h{*} = …`
+[[noreturn]] void throwTypeObjIndex(const Value& key);   // `@a[Int]`
 Value  rtParameterizeType(const Value& type, const Value& param);   // `Type[$T]` at run time: Type[param]
 // `$l ~~ $r` / `$l !~~ $r` once BOTH sides are values. A Callable matcher is
 // INVOKED with the topic — the arm that lives in evalBinary, which emitted code

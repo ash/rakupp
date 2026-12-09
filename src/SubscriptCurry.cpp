@@ -57,6 +57,36 @@ Value Interpreter::subscriptOn(const Value& b, const Value* key, bool hash, cons
     return eval(&ix);
 }
 
+// Compiled `@a[$i; $j]`, read and written. One position per dimension is
+// AT-POS's and ASSIGN-POS's own job; a dimension that turns out to hold a `*`,
+// a list or a Range makes it a slice, over the positions the interpreter's
+// multi-dimensional subscript takes (expandDimTuples).
+static bool dimsSlice(const Value& base, ValueList& keys) {
+    if (base.t != VT::Array) return false;
+    bool slice = false;
+    for (auto& k : keys) {
+        if (isStarKey(k)) k = Value::whatever();
+        if (k.t == VT::Whatever || k.t == VT::Array || k.t == VT::Range) slice = true;
+    }
+    return slice;
+}
+Value Interpreter::dimsGet(const Value& base, ValueList keys) {
+    if (!dimsSlice(base, keys)) return methodCall(base, "AT-POS", std::move(keys));
+    Value out = Value::array(); out.isList = true;
+    for (auto& at : expandDimTuples(base, keys)) out.arr()->push_back(methodCall(base, "AT-POS", at));
+    return out;
+}
+Value Interpreter::dimsSet(Value& base, ValueList keys, const Value& rhs) {
+    if (!dimsSlice(base, keys)) { keys.push_back(rhs); return methodCall(base, "ASSIGN-POS", std::move(keys)); }
+    const ValueList vs = rhs.t == VT::Array || rhs.t == VT::Range ? rhs.flatten() : ValueList{rhs};
+    size_t n = 0;
+    for (auto& at : expandDimTuples(base, keys)) {
+        at.push_back(n < vs.size() ? vs[n] : Value::any()); n++;
+        methodCall(base, "ASSIGN-POS", at);
+    }
+    return rhs;
+}
+
 // The WhateverCode a subscript on a Whatever is. `inner` is the Whatever, or
 // the WhateverCode the subscript continues (`*.list.[2]`: `*.list`, then this).
 // Nothing of the subscript is decided here: its key is its own expression,

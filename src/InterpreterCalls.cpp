@@ -759,8 +759,7 @@ bool Interpreter::assignMultiDimSlice(Expr* target, const Value& rhs) {
     auto* dims = static_cast<ListExpr*>(ix->index.get());
     ValueList keys; bool anyMulti = false;
     for (auto& de : dims->items) {
-        if (de->kind == NK::Whatever) { anyMulti = true; keys.push_back(Value::whatever()); continue; }
-        Value k = eval(de.get());
+        Value k = dimKey(de.get());
         if (k.t == VT::Array || k.t == VT::Range || k.t == VT::Whatever || isSliceBlock(k)) anyMulti = true;
         keys.push_back(k);
     }
@@ -6552,6 +6551,12 @@ Value Interpreter::subscriptKey(Expr* e) {
     Value k = eval(e);
     detonateFailureKey(k);
     return k;
+}
+
+Value Interpreter::dimKey(Expr* e) {
+    if (e->kind == NK::Whatever) return Value::whatever();
+    Value k = eval(e);
+    return isStarKey(k) ? Value::whatever() : k;
 }
 
 // evalIndex's array arm for a packed `int` / `num` array read with a
