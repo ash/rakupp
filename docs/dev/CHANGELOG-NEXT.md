@@ -18,6 +18,11 @@ here.*
 
 ### Fixed: silent wrong answers
 
+- **`{ x => %h{$_} }` is a block**: the topic inside a subscript's braces was
+  taken for a nested block's, so `.map({ "{$c}.{.uc}" => %h{$_} })` composed a
+  Hash. With the item above, DSL::Entity::Geographics answers "Chicago United
+  States" as under Rakudo.
+
 ### Fixed: crashes
 
 ### Behaves like Rakudo

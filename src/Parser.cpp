@@ -11231,7 +11231,8 @@ void Parser::recordParamTrait(Param& p, const std::string& name) {
 //
 // An embedded `{ … }` code block owns its own topic, so it is skipped whole
 // rather than descended into: `{ "a{ @y.map({ $_ }) }" => 1 }` really is a
-// Hash on Rakudo. Both halves measured against Rakudo v2026.08.
+// Hash on Rakudo. Both halves measured against Rakudo v2026.08. The braces of
+// a SUBSCRIPT (`"%h{$_}"`) are no such block, and are read like the rest.
 static bool strInterpUsesTopic(const std::string& s) {
     size_t i = 0;
     // a `\x02feats\x02` prefix records the quote's adverbs — not string body
@@ -11240,10 +11241,12 @@ static bool strInterpUsesTopic(const std::string& s) {
         i = (e == std::string::npos) ? s.size() : e + 1;
     }
     auto identChar = [](unsigned char c) { return std::isalnum(c) || c == '_'; };
+    size_t varEnd = 0;   // just past an interpolated variable, or its `{ }` subscript
     for (; i < s.size(); i++) {
         const char c = s[i];
         if (c == '\\') { i++; continue; }   // `"\$_"` interpolates nothing
-        if (c == '{') {                     // embedded code: its own topic
+        if (c == '}') { varEnd = i + 1; continue; }
+        if (c == '{' && i != varEnd) {      // embedded code: its own topic
             int d = 1;
             while (++i < s.size() && d) {
                 if (s[i] == '\\') { i++; continue; }
@@ -11264,6 +11267,10 @@ static bool strInterpUsesTopic(const std::string& s) {
         if (i + 1 < s.size() && s[i + 1] == '_' &&
             !(i + 2 < s.size() && identChar((unsigned char)s[i + 2])))
             return true;
+        size_t e = i + 1;
+        while (e < s.size() && (identChar((unsigned char)s[e]) || (unsigned char)s[e] >= 0x80 ||
+                                (s[e] == '-' && e + 1 < s.size() && std::isalpha((unsigned char)s[e + 1])))) e++;
+        if (e > i + 1) { varEnd = e; i = e - 1; }
     }
     return false;
 }
@@ -11380,11 +11387,37 @@ bool Parser::braceLooksHash(bool emptyIsHash) {
     // the topic (a `.` in TERM position) can only be code.
     if (isHash) {
         size_t li = pos_;
-        int depth = 0;
+        int depth = 0;              // the braces that are blocks or composers
+        // The brackets open now: 'b' such a brace, 's' a subscript's, 'c' a
+        // call's parentheses, 'o' any other. A SUBSCRIPT's braces are no scope:
+        // `{ a => %h{$_} }` reads this block's topic.
+        std::string open;
+        size_t termEnd = 0;         // the last bracket that closed a subscript or a call
+        auto glued = [&](size_t k) {   // the bracket at k continues the term before it
+            if (k <= li || toks_[k].spaceBefore) return false;
+            const Token& pv = toks_[k - 1];
+            return pv.kind == Tok::Var || termEnd == k - 1 || (pv.kind == Tok::Op && (pv.text == "." || pv.text == ">")) ||
+                   // (`$o.h{…}`; the word of `:out{ … }` is a pair's key)
+                   (pv.kind == Tok::Ident && k >= li + 2 && toks_[k - 2].kind == Tok::Op && toks_[k - 2].text == ".");
+        };
         for (size_t k = li; k < toks_.size(); k++) {
             const Token& tk = toks_[k];
-            if (tk.kind == Tok::LBrace) { depth++; continue; }
-            if (tk.kind == Tok::RBrace) { if (--depth == 0) break; continue; }
+            if (tk.kind == Tok::LBrace) {
+                const bool sub = glued(k);
+                open += sub ? 's' : 'b';
+                if (!sub) depth++;
+                continue;
+            }
+            if (tk.kind == Tok::LParen)
+                open += glued(k) || (k > li && !tk.spaceBefore && toks_[k - 1].kind == Tok::Ident) ? 'c' : 'o';
+            else if (tk.kind == Tok::LBracket) open += 's';
+            else if (tk.kind == Tok::RBrace || tk.kind == Tok::RParen || tk.kind == Tok::RBracket) {
+                const char was = open.empty() ? 'b' : open.back();
+                if (!open.empty()) open.pop_back();
+                if (was == 's' || was == 'c') termEnd = k;
+                if (was == 'b' && --depth == 0) break;
+                continue;
+            }
             if (tk.kind == Tok::End) break;
             // only THIS composer's own level: a nested block owns its topic,
             // so `{ :out{ .contains: … } }` is still a Hash of one Block
@@ -11392,7 +11425,8 @@ bool Parser::braceLooksHash(bool emptyIsHash) {
             // A `;` with something other than the closing brace after it is a
             // second STATEMENT, and statements are code: Rakudo composes a Hash
             // from `{ :a(1), :b(2); }` and a Block from `{ :a(1); :b(2) }`.
-            if (tk.kind == Tok::Semicolon) {
+            // (In a subscript it parts two dimensions.)
+            if (tk.kind == Tok::Semicolon && open.back() != 's') {
                 size_t n = k + 1;
                 while (n < toks_.size() && toks_[n].kind == Tok::Semicolon) n++;
                 if (n < toks_.size() && toks_[n].kind != Tok::RBrace) { isHash = false; break; }

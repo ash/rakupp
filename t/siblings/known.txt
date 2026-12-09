@@ -536,3 +536,4 @@ grammar-self-is-the-cursor/name
 substr-range/bound-past-the-end
 substr-range/range-backwards
 substr-range/range-end-below-minus-one
+composer-topic-in-subscript/pair-key

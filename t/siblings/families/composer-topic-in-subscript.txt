@@ -1,0 +1,45 @@
+# `@k.map({ "{$c}.{$_.uc}" => %h{$c; $_} })` was a Hash, not a Block (DSL::Entity::Geographics).
+# The class: `{ … => … }` is a block when it reads the topic or a placeholder itself, and the
+# braces of a subscript are part of it: only a nested block has a topic of its own.
+=== brace
+my %h = a => 1; $_ = 'a'; say { "x" => %h{$_} }.^name; say { x => %h{$_} }.^name; say { 'x' => %h{$_} }.^name;
+=== brace-var-key
+my %h = a => 1; my $c = 'x'; $_ = 'a'; say { $c => %h{$_} }.^name; say { "{ $c }" => %h{$_} }.^name;
+=== brace-dims
+my %h = a => {b => 1}; $_ = 'a'; say { x => %h{$_; 'b'} }.^name; say { x => %h{'a'; $_} }.^name; say { x => %h{'a'; 'b'} }.^name;
+=== bracket-dims
+my @a = [1, 2], [3, 4]; $_ = 1; say { x => @a[0; 1] }.^name; say { x => @a[0; $_] }.^name; say { x => @a[0; 1], y => 2 }.^name;
+=== chained
+my %h = a => {b => 1}; $_ = 'a'; say { x => %h<a>{$_} }.^name; say { x => %h{'a'}{$_} }.^name; say { x => %h{$_}<b> }.^name;
+=== dot-brace
+my %h = a => 1; my $h = %h; $_ = 'a'; say { x => %h.{$_} }.^name; say { x => $h{$_} }.^name; say { x => %h.{'a'} }.^name;
+=== on-method
+class C { has %.h }; my $o = C.new(h => {a => 1}); $_ = 'a'; say { x => $o.h{$_} }.^name; say { x => $o.h{'a'} }.^name;
+=== on-call
+sub f($x) { {a => 1} }; $_ = 'a'; say { x => f(1){$_} }.^name; say { x => f(1){'a'} }.^name;
+=== on-element
+my @a = {a => 1},; $_ = 'a'; say { x => @a[0]{$_} }.^name; say { x => @a[0]{'a'} }.^name;
+=== topic-method
+my %h = A => 1; $_ = 'a'; say { x => %h{.uc} }.^name; say { x => %h{'A'; .uc} }.^name;
+=== placeholder
+my %h = a => 1; say { x => %h{$^k} }.^name; say { x => %h{$^k} }.arity;
+=== in-string
+my %h = a => 1; $_ = 'a'; say { x => "%h{$_}" }.^name; say { x => %h{"$_"} }.^name;
+=== nested-composer
+my %h = a => 1; $_ = 'a'; say { x => {y => %h{$_}} }.^name; say { x => {y => 1} }.^name;
+=== block-value
+my %h = a => 1; $_ = 'a'; say { x => { .uc } }.^name; say { :out{ .uc } }.^name; say { x => do { $_ } }.^name; say { x => -> $y { $_ } }.^name;
+=== block-in-subscript
+my %h = a => 1; $_ = 'a'; say { x => %h{ do { $_ } } }.^name;
+=== sub-value
+$_ = 'a'; say { x => sub ($y) { $_ } }.^name; say { x => sub ($y){ $_ } }.^name; say { x => (1, 2).map({ $_ }) }.^name;
+=== pair-key
+my %h = a => 'b'; $_ = 'a'; say { %h{$_} => 1 }.^name; say { %h{'a'} => 1 }.^name;
+=== statements
+say { :a(1); :b(2) }.^name; say { :a(1), :b(2); }.^name;
+=== mapped
+my %h = US => {IL => {c => 5}, GA => {c => 1}}; my $c = 'US'; say <IL GA>.map({ "{ $c }.{ $_.lc }" => %h{$c ; $_ ; 'c'}.head });
+=== mapped-plain
+my %h = a => 1, b => 2; say <a b>.map({ "k$_" => %h{$_} }); say <a b>.map({ $_.uc => %h{$_} }); my %r = <a b>.map({ "{ .uc }" => %h{$_} }); say %r.sort;
+=== hash-kept
+my %h = a => 1; my $v = { x => %h{'a'}, y => %h<a> }; say $v.sort; say $v.^name;
