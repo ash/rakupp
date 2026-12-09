@@ -1405,11 +1405,12 @@ inline bool isMultiNoMatch(const RakuError& e) {
     return (e.payload.t == VT::Type ? e.payload.s.copyText() : e.payload.typeName()) == "X::Multi::NoMatch";
 }
 
-// The `self` of a grammar method reached through a `<.method>` subrule call
-// (issue #64): a Match positioned at the call — `.pos`, `.target`, `.orig` —
-// that also answers the grammar's rules and methods as method calls. `call`
-// is the engine's re-entry point and lives only as long as the call it was
-// made for; afterwards the cursor is a plain Match that can no longer parse.
+// The `self` of a rule's code, and of a grammar method reached through a
+// `<.method>` subrule call (#64, #317): a Match positioned where the rule or
+// the method was called — `.pos`, `.target`, `.orig` — that also answers the
+// grammar's rules and methods as method calls. `call` is the engine's re-entry
+// point and lives only as long as the code it was made for; afterwards a rule
+// called on the cursor is a subparse of its own at that position.
 struct GrammarCursor {
     ClassInfo* grammar = nullptr;
     // The re-entry point sits in a slot SHARED by every Match this cursor

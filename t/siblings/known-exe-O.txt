@@ -9,3 +9,4 @@ param-copy-back/chain-of-calls
 param-copy-back/method-param
 param-copy-back/named-param
 param-copy-back/return-the-param
+grammar-self-is-the-cursor/cond-ws

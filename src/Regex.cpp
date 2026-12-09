@@ -3810,6 +3810,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                 if (n->icase) flags += 'i';
                 if (n->imark) flags += 'm';
                 const auto& params = st.grammar ? st.grammar->currentParams() : kNoParams;
+                if (st.grammar) st.grammar->codeFrame = {&st, nullptr, st.startPos};
                 const Regex* re = st.hooks->dynRule(n->dynCode, st.startPos, pos, st.named, st.caps, params, flags);
                 return re ? matchInlineSub(n, re, st, pos, k) : false;
             }
@@ -4290,6 +4291,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                 // spans, so a repeated name reads inside `{…}` with the same shape
                 // it will have when the match finishes rather than collapsing to
                 // its last occurrence.
+                if (st.grammar) st.grammar->codeFrame = {&st, nullptr, st.startPos};
                 if (st.hooks && st.hooks->runCursor) {
                     RxCursorCaps cc;
                     cc.children = &st.children;
@@ -4314,6 +4316,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                 return k(pos);
             }
             bool ok;
+            if (st.grammar) st.grammar->codeFrame = {&st, nullptr, st.startPos};
             if (st.hooks && st.hooks->assertPassCursor) {
                 RxCursorCaps cc;
                 cc.children = &st.children;
@@ -4382,6 +4385,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
             }
             if (!st.hooks || !st.hooks->str) return false;
             const auto& params = st.grammar ? st.grammar->currentParams() : kNoParams;
+            if (st.grammar) st.grammar->codeFrame = {&st, nullptr, st.startPos};
             std::string v = st.hooks->str(n->lit, st.named, params);
             // `:i $x` / `:m "{…}"` — the value matches as a literal written there
             // would, through the same fold-aware matcher (ß against SS). A
@@ -4544,6 +4548,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
             long mn = n->min, mx = n->max; bool greedy = n->greedy;
             if (!n->repCode.empty() && st.hooks && st.hooks->range) { // `** { … }` runtime bounds
                 const auto& params = st.grammar ? st.grammar->currentParams() : kNoParams;
+                if (st.grammar) st.grammar->codeFrame = {&st, nullptr, st.startPos};
                 auto rng = st.hooks->range(n->repCode, st.named, params); mn = rng.first; mx = rng.second;
             }
             // FAST PATH: a run of one plain character class (`\w+`, `<[a..z]>**5`,
@@ -5769,6 +5774,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
         }
         if (!st.hooks || !st.hooks->callMethod) { noteFail(pos, name); return false; }
         RxCursorCall cursor{this, &st};
+        codeFrame = {&st, nullptr, st.startPos};
         long end = -1; ParseNode pn;
         int r = st.hooks->callMethod(name, args, pos, st.named, st.caps, currentParams(), cursor, end, pn);
         if (r <= 0 || end < pos) { noteFail(pos, name); return false; }
@@ -5964,6 +5970,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
         // ($*IND, …) not in the key, and any `:my` side effects are rolled back on exit.
         bool memoise = !meta.dynDep;
         uint64_t mkey = (uint64_t)meta.id * 1099511628211ULL + (uint64_t)pos * 131ULL;
+        codeFrame = {&st, nullptr, st.startPos};   // (the arguments are the caller's code)
         if (memoise) {
             if (!args.empty()) // fold param VALUES (not text) into the key — they vary by caller scope
                 for (auto& a : splitArgs(args)) { for (char c : evalArg(a)) mkey = mkey * 131 + (unsigned char)c; mkey = mkey * 131 + 1; }
@@ -6043,6 +6050,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
 
     // non-ratchet `regex`: thread `k` through so the caller can backtrack into the callee
     std::map<std::string, std::string> bound;
+    codeFrame = {&st, nullptr, st.startPos};
     Regex* re = (args.empty() && meta.noArg) ? meta.noArg
               : compiledFor(*static_cast<const Rule*>(meta.rule), name, args, bound);
     if (!re || !re->ok()) return false;

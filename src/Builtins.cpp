@@ -6947,24 +6947,6 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
     // `self.expr($x)`: matched in the running parse, at the cursor's position),
     // then the grammar's own methods (`self.panic(…)`), and is otherwise the
     // Match it is: `.pos`, `.target`, `.orig` fall through to the Match arms.
-    // …and with the grammar's own methods stepped over — `method ws { …;
-    // callsame }` (DSL::Shared's error handling) — the BUILT-IN rule answers
-    if (inv.t == VT::Match && inv.md() && inv.md()->cursor && m.skipOwn && args.empty()) {
-        auto cur = std::static_pointer_cast<GrammarCursor>(inv.md()->cursor);
-        if (RxCursorCall* call = cur->call(); call && !call->hasRule(m)) {
-            long e = call->callBuiltin(m, (long)inv.rTo());
-            if (e != -2) {
-                if (e < 0) return Value::nil();
-                Value r = Value::matchVal(cur->input->substr((size_t)inv.rTo(), (size_t)(e - inv.rTo())),
-                                          inv.rTo(), e);
-                r.extM() = cur->input;
-                auto next = std::make_shared<GrammarCursor>(*cur);
-                next->rule = m;
-                r.mdW().cursor = next;
-                return r;
-            }
-        }
-    }
     if (inv.t == VT::Match && inv.md() && inv.md()->cursor && !m.skipOwn) {
         auto cur = std::static_pointer_cast<GrammarCursor>(inv.md()->cursor);
         RxCursorCall* call = cur->call();
@@ -6982,19 +6964,44 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             ParseNode node;
             if (!call->callRule(m, argText, (long)inv.rTo(), node)) return Value::nil();
             Value r = matchFromNode(node, *cur->input, cur->input);
+            if (cur->grammar) stampMatchGrammar(r, cur->grammar->name);
             auto next = std::make_shared<GrammarCursor>(*cur); // shares `live`
             next->rule = m;
             r.mdW().cursor = next;
             return r;
         }
-        if (call && cur->grammar) {
+        // …and one whose parse is over matches the rule afresh, where it stands
+        if (!call && cur->grammar && cur->grammar->findRule(m)) {
+            Value* slash = matchVarSlot(); const Value saved = slash ? *slash : Value::nil();
+            Value r = grammarParse(cur->grammar, *cur->input, /*subparse=*/true, m, Value(), &args, (long)inv.rTo());
+            if (Value* s2 = matchVarSlot()) *s2 = saved;
+            if (r.t == VT::Match) stampMatchGrammar(r, cur->grammar->name);
+            return r;
+        }
+        if (cur->grammar) {
             ClassInfo* owner = nullptr;
             if (Value* um = cur->grammar->findMethodForCall(m, langRev_ < 2, &owner))
                 return invokeMethodChain(m, cur->grammar, inv, std::move(args), rwArgs, um, owner);
         }
-        else if (!call && cur->grammar && (cur->grammar->findRule(m) || cur->grammar->findMethodForCall(m)))
-            throw RakuError{Value::typeObj("X::AdHoc"),
-                "Cannot call '" + std::string(m) + "' on a grammar cursor outside the parse it belongs to"};
+    }
+    // …and where the grammar has none of that name (`self.alpha`), or its own is
+    // stepped over (`method ws { …; callsame }`), the BUILT-IN rule answers
+    if (inv.t == VT::Match && inv.md() && inv.md()->cursor && args.empty()) {
+        auto cur = std::static_pointer_cast<GrammarCursor>(inv.md()->cursor);
+        if (RxCursorCall* call = cur->call(); call && !call->hasRule(m)) {
+            long e = call->callBuiltin(m, (long)inv.rTo());
+            if (e != -2) {
+                if (e < 0) return Value::nil();
+                Value r = Value::matchVal(cur->input->substr((size_t)inv.rTo(), (size_t)(e - inv.rTo())),
+                                          inv.rTo(), e);
+                r.extM() = cur->input;
+                if (cur->grammar) stampMatchGrammar(r, cur->grammar->name);
+                auto next = std::make_shared<GrammarCursor>(*cur);
+                next->rule = m;
+                r.mdW().cursor = next;
+                return r;
+            }
+        }
     }
     // The result of `G.parse` is a G: a method G declares answers on it, ahead
     // of Match's own, as it would on any subclass (#153).

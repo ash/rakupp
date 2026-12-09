@@ -781,6 +781,13 @@ public:
     // …and the home (Rule::home) of that rule: kept in step with the param
     // frames, so a caller's continuation sees the caller's.
     int currentHome() const { return homes_.empty() ? 0 : homes_.back(); }
+    // The frame of the rule whose code is about to run: `start` is where that
+    // rule was called, and `st` (or `fast`, under the compiled matcher) is what
+    // its `self.rule` matches through. Every site that calls a code hook sets
+    // it first. The hook reads it on entry and puts it back when it leaves, for
+    // the code may match rules of its own; it means nothing at any other time.
+    struct CodeFrame { Regex::MState* st = nullptr; struct GrammarFast* fast = nullptr; long start = 0; };
+    CodeFrame codeFrame;
 
     // Packrat memo of a ratchet (token/rule) subrule's deterministic match at a given
     // (rule, params, pos): tokens don't backtrack, so their first complete match is THE

@@ -933,6 +933,7 @@ struct GrammarFast {
         regexStackCheck();
         flushFires();
         effectsDone = true;
+        gm.codeFrame = {nullptr, this, frameStart};   // (the arguments are the caller's code)
         const bool alsoRule = alsoBare && !capKey.empty() && capKey != name && capKey[0] != '\x01';
         const auto& rule = *static_cast<const GrammarMatcher::Rule*>(meta.rule);
         const bool memoise = meta.ratchet && !meta.dynDep;
@@ -1359,6 +1360,7 @@ struct GrammarFast {
         Home(GrammarFast& g) : h(g.gm.homes_) {
             h.push_back(g.curRule && g.curRule->meta && g.curRule->meta->rule
                             ? static_cast<const GrammarMatcher::Rule*>(g.curRule->meta->rule)->home : 0);
+            g.gm.codeFrame = {nullptr, &g, g.frameStart};
         }
         ~Home() { h.pop_back(); }
     };

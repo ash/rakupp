@@ -1,0 +1,173 @@
+# #317: `<?{ self.get-resources.known-name(…) }>` in a grammar died with "No such method
+# 'get-resources' for invocant of type 'Match'". The class: `self` in a rule's code is a cursor of
+# the grammar, wherever the code stands (an assertion, a block, `:my`, `make`, `** { }`, `<{ }>`, a
+# subrule's argument or default) and whoever called `.parse`. It answers the grammar's methods, its
+# rules and the built-in rules, and it passes for the grammar in a type check, as a finished match does.
+=== assert
+grammar G { method ok($x) { $x eq 'abc' }; token TOP { (\w+) <?{ self.ok($0.Str) }> } }
+say so G.parse('abc'); say so G.parse('abd');
+=== negassert
+grammar G { method ok($x) { $x eq 'abc' }; token TOP { (\w+) <!{ self.ok($0.Str) }> } }
+say so G.parse('abc'); say so G.parse('abd');
+=== block
+grammar G { method note-it($x) { say "got $x" }; token TOP { <w> { self.note-it($<w>.Str) } }; token w { \w+ } }
+say so G.parse('abc');
+=== my
+grammar G { method lim { 2 }; token TOP { :my $n = self.lim; \w+ <?{ $/.chars == $n }> } }
+say so G.parse('ab'); say so G.parse('abc');
+=== make
+grammar G { method twice($x) { $x x 2 }; token TOP { <w> { make self.twice($<w>.Str) } }; token w { \w+ } }
+say G.parse('abc').made;
+=== quant
+grammar G { method n { 3 }; token TOP { a ** { self.n } } }
+say so G.parse('aaa'); say so G.parse('aa');
+=== dynrule
+grammar G { method pat { 'b+' }; token TOP { a <{ self.pat }> } }
+say so G.parse('abbb'); say so G.parse('a');
+=== arg
+grammar G { method n { 5 }; token TOP { <d(self.n)> }; token d($x) { \d <?{ $/.Int == $x }> } }
+say so G.parse('5'); say so G.parse('4');
+=== name
+grammar G { token TOP { a <w> }; token w { b { say self.^name; say self ~~ G; say self.pos; say self.from; say self.orig; say self.target } } }
+say so G.parse('ab');
+=== inherit
+grammar A { method ok($x) { 'A' }; token TOP { (\w+) { say self.ok($0); say self.^name } } }
+grammar B is A { method ok($x) { 'B' } }
+A.parse('x'); B.parse('x');
+=== role
+role R { token w { (\w+) <?{ self.ok($0.Str) }> } }
+grammar G does R { method ok($x) { $x eq 'abc' }; token TOP { <w> } }
+say so G.parse('abc'); say so G.parse('abd');
+=== proto
+role R { proto regex e {*}; regex e:sym<A> { (\w+) <?{ self.ok('A', $0.Str) }> }; regex e:sym<B> { (\w+) <?{ self.ok('B', $0.Str) }> } }
+grammar G does R { method ok($k, $x) { $k eq 'B' && $x eq 'abc' }; token TOP { <e> } }
+say so G.parse('abc'); say so G.parse('abd');
+=== in-method
+grammar G { method ok($x) { $x eq 'abc' }; token TOP { (\w+) <?{ self.ok($0.Str) }> } }
+class C { method ok($x) { 'wrong' }; method go($s) { so G.parse($s) } }
+say C.new.go('abc'); say C.new.go('abd');
+=== in-method-pos
+grammar G { token TOP { a <w> }; token w { b { say self.^name, self.pos } } }
+class C { method go($s) { so G.parse($s) } }
+say C.new.go('ab');
+=== own-parse
+grammar G { method ok($x) { $x eq 'abc' }; method parse($t, |c) { my $*H = 1; callsame }; token TOP { (\w+) <?{ self.ok($0.Str) }> } }
+say so G.parse('abc'); say so G.parse('abd');
+=== rulecall
+grammar G { token num { \d+ }; token TOP { \w+ <?{ self.num }> } }
+say so G.parse('12a'); say so G.parse('a12');
+=== rulecall-str
+grammar G { token num { \d+ }; token TOP { x <t> }; token t { { say self.num.Str; say self.num.^name } \w+ } }
+say so G.parse('x12a');
+=== subparse
+grammar G { method ok($x) { $x eq 'abc' }; token TOP { (\w+) <?{ self.ok($0.Str) }> } }
+say so G.subparse('abc!'); say so G.subparse('abd!');
+=== rule-adverb
+grammar G { method ok($x) { $x eq 'abc' }; rule other { (\w+) <?{ self.ok($0.Str) }> } }
+say so G.parse('abc', :rule<other>); say so G.parse('abd', :rule<other>);
+=== actions
+grammar G { method ok($x) { $x eq 'abc' }; token TOP { <w> }; token w { (\w+) <?{ self.ok($0.Str) }> } }
+class A { method w($/) { make $/.uc }; method TOP($/) { make $<w>.made } }
+say G.parse('abc', :actions(A)).made; say G.parse('abc', :actions(A.new)).made;
+=== missing
+grammar G { token TOP { (\w+) <?{ self.nosuch }> } }
+say so G.parse('abc');
+=== private
+grammar G { method !ok($x) { $x eq 'abc' }; token TOP { (\w+) <?{ self!ok($0.Str) }> } }
+say so G.parse('abc'); say so G.parse('abd');
+=== cascade
+grammar G { method a { self.b }; method b { self.pos }; token TOP { x <w> }; token w { y { say self.a } } }
+say so G.parse('xy');
+=== alt
+grammar G { method ok($x) { $x eq 'abc' }; regex TOP { <p> | <q> }; regex p { (\w+) <?{ self.ok($0.Str) }> }; regex q { (\w+) '!' <?{ self.ok($0.Str) }> } }
+say G.parse('abc').hash.keys; say G.parse('abc!').hash.keys; say so G.parse('x');
+=== lexvar
+grammar G { my $r; method set($x) { $r = $x }; method get { $r }; token TOP { (\w+) <?{ self.get eq $0.Str }> } }
+G.set('abc'); say so G.parse('abc'); say so G.parse('abd');
+=== closure
+grammar G { method ok($x) { $x eq 'abc' }; token TOP { (\w+) <?{ ('zz', $0.Str).first({ self.ok($_) }) }> } }
+say so G.parse('abc'); say so G.parse('abd');
+=== multi
+grammar G { multi method ok(Int $) { 'int' }; multi method ok(Str $) { 'str' }; token TOP { (\w+) { say self.ok(1); say self.ok('a') } } }
+say so G.parse('abc');
+=== regex-in-class
+class C { has $.k = 'abc'; method ok($x) { $x eq $.k }; method m($s) { so $s ~~ /^ (\w+) $ <?{ self.ok($0.Str) }>/ } }
+say C.new.m('abc'); say C.new.m('abd');
+=== attr-dollar
+grammar G { method lim { 'abc' }; token TOP { (\w+) <?{ $0.Str eq $.lim }> } }
+say so G.parse('abc'); say so G.parse('abd');
+=== make-in-method
+grammar G { method twice($x) { $x x 2 }; token TOP { <w> { make self.twice($<w>.Str) } }; token w { \w+ } }
+class C { method go { G.parse('abc').made } }
+say C.go;
+=== nested-parse
+grammar I { method ok { 'inner' }; token TOP { \w+ { say self.ok } } }
+grammar G { method ok { 'outer' }; token TOP { (\w+) { say self.ok; I.parse($0.Str); say self.ok } } }
+say so G.parse('abc');
+=== methodarg
+grammar G { method n { 'why' }; method panic($m) { die $m }; token TOP { a [ b || <.panic(self.n)> ] } }
+say so G.parse('ab'); try G.parse('ac'); say $!.message;
+=== self-in-method-called-rule
+grammar G { method ok { 'yes' }; method m { self.w }; token TOP { <m> }; token w { \w+ { say self.ok } } }
+say so G.parse('ab');
+=== kept
+my $k; grammar G { method ok { 'yes' }; token TOP { \w+ { $k = self } } }
+G.parse('ab'); say $k.^name; say $k.ok; say $k.pos;
+=== cond-ws
+grammar G { method ok { True }; method ws { callsame }; rule TOP { <w> <w> }; token w { \w+ <?{ self.ok }> } }
+say so G.parse('ab cd');
+=== sub-method-name
+grammar G { method m { say self.^name; say self ~~ G; self }; token TOP { a <.m> b } }
+say so G.parse('ab');
+=== rulecall-my
+grammar G { token num { :my $n = 5; \d+ { $n++ } }; token TOP { :my $k = 1; \w+ <?{ self.num; $k == 1 && self.num.Str eq '12' && self.pos == 0 }> } }
+say so G.parse('12a'); say so G.parse('a12');
+=== rule-arg-default
+grammar G { method n { 5 }; token TOP { <d> }; token d($x = self.n) { \d <?{ $/.Int == $x }> } }
+say so G.parse('5'); say so G.parse('4');
+=== two-args
+grammar G { token num { \d+ }; method n { self.num.Int }; token TOP { <d(self.n, self.n)> }; token d($x, $y) { \d+ <?{ $x == $y == 12 }> } }
+say so G.parse('12');
+=== make-rule
+grammar G { token num { \d+ }; token TOP { \w+ { make self.num.Int + 1 } } }
+say G.parse('12a').made;
+=== qualified
+grammar G { method ok($x) { $x eq 'abc' }; token w { (\w+) <?{ self.ok($0.Str) }> } }
+say so 'abc' ~~ /^ <G::w> $/; say so 'abd' ~~ /^ <G::w> $/;
+=== self-restored
+grammar G { token TOP { \w+ { self.pos } } }
+class C { has $.n = 7; method go { G.parse('ab'); self.n } }
+say C.new.go;
+=== method-self-restored
+grammar G { method m { my $p = self.pos; self.w; say self.pos == $p; self.w }; token TOP { a <m> }; token w { \w { self.pos } } }
+say so G.parse('ab');
+=== own-parse-pos
+grammar G { method parse($t, |c) { callsame }; token TOP { a <w> }; token w { b { say self.pos; say self.defined } } }
+say so G.parse('ab');
+=== die-in-method
+grammar G { method bad { die 'oops' }; token TOP { a { self.bad } } }
+try G.parse('a'); say $!.message; say so G.subparse('b');
+=== role-mixin
+role R { method ok { 'mixed' } }
+grammar G { method ok { 'plain' }; token TOP { a { say self.ok } } }
+G.parse('a'); (G but R).parse('a');
+=== method-typed
+grammar G { my Int $r = 3; method get(--> Int) { $r }; method f(G:D: $x) { $x + self.get }; token TOP { \d <?{ self.f(1) == 4 }> } }
+say so G.parse('1');
+=== var-atom
+grammar G { method s { 'xy' }; token TOP { :my $s = self.s; $s } }
+say so G.parse('xy'); say so G.parse('xz');
+=== proto-call
+grammar G { proto token k {*}; token k:sym<a> { 'a' }; token k:sym<b> { 'b' }; token TOP { \w+ <?{ self.k }> } }
+say so G.parse('bz'); say so G.parse('zb');
+=== builtin-rule
+grammar G { token TOP { \w+ <?{ self.alpha }> } }
+say so G.parse('bz'); say so G.parse('1b');
+=== lookahead
+grammar G { method ok { True }; token TOP { <?before <w>> \w+ }; token w { \w <?{ self.ok }> } }
+say so G.parse('bz');
+=== g-param
+role R { }; grammar A { }; grammar G is A does R { token TOP { \w+ } }; grammar H { token TOP { \w+ } }
+multi f(H $) { 'H' }; multi f(G:D $) { 'G' }; multi f(Match $) { 'M' }
+say f(G.parse('ab')); say f(H.parse('a')); say f('a' ~~ /a/);
+sub a(A $) { 'a' }; sub r(R $) { 'r' }; say a(G.parse('a')); say r(G.parse('a')); say (try a(H.parse('a'))) // 'refused';

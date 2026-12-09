@@ -5930,6 +5930,9 @@ bool typeMatchesArg(const Value& arg, const std::string& type) {
         const bool sixE = it != arg.obj()->attrs.end() && it->second.toInt() >= 2;
         return type[8] == 'e' ? sixE : !sixE;
     }
+    // a match of grammar G is a G, and whatever G is or does
+    if (arg.t == VT::Match && arg.md() && !arg.md()->grammar.empty() &&
+        typeMatchesArg(Value::typeObj(arg.md()->grammar), type)) return true;
     // a flavored path (IO::Path::Win32 …) is an IO::Path, and IO, and Cool
     if (arg.t == VT::Str && arg.hashKind == "IO" && !arg.enumName().empty() &&
         (type == "IO::Path" || type == "IO" || type == "Cool" || type == "IO::Path::" + arg.enumName().str()))

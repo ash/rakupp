@@ -2995,7 +2995,36 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     auto blockMemo = std::make_shared<MatchMemo>();
     // the objects rule arguments carry (rxArgEncode's V tag), for this parse
     auto argTab = std::make_shared<RxArgTable>();
-    auto runCode = [this, &input, &gm, homes, argTab, parseCode, pendingMakes, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
+    // `self` in a grammar's code, and in a method called as a subrule: a cursor
+    // of the grammar at `pos`. It answers the grammar's methods and rules, then
+    // Match's own (`.pos`, `.orig`). `call` is the matcher its rules run in,
+    // null when none is running.
+    auto cursorAt = [g, targetStr](long pos, RxCursorCall* call) -> Value {
+        auto cur = std::make_shared<GrammarCursor>();
+        cur->grammar = g; cur->input = targetStr;
+        cur->live = std::make_shared<RxCursorCall*>(call);
+        Value self = Value::matchVal("", pos, pos);
+        self.extM() = targetStr;
+        MatchData& md = self.mdW();
+        md.cursor = cur;
+        if (g) md.grammar = g->name;
+        return self;
+    };
+    // Binds `self` to a cursor for one block's run, whatever `self` the scope
+    // had: a rule is a method of the grammar, so the caller's `self` is never
+    // its own. By pointer, not by name: a rule the block calls may put the
+    // scope's variables back (restoreState) while the block still runs.
+    struct CursorSelf {
+        Value self; Env* e; Value* prev;
+        CursorSelf(Value s, Env* env) : self(std::move(s)), e(env), prev(env->selfSlot) { e->selfSlot = &self; }
+        ~CursorSelf() {
+            e->selfSlot = prev;
+            *std::static_pointer_cast<GrammarCursor>(self.md()->cursor)->live = nullptr;
+        }
+        CursorSelf(const CursorSelf&) = delete;
+        CursorSelf& operator=(const CursorSelf&) = delete;
+    };
+    auto runCode = [this, &input, &gm, cursorAt, homes, argTab, parseCode, pendingMakes, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
                                              const NamedMap& named, const ParamMap& params,
                                              const std::vector<std::pair<long, long>>* caps = nullptr,
                                              const RxCursorCaps* cc = nullptr) -> Value {
@@ -3058,18 +3087,14 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // the block's `$/` (so its `$0`) is the cursor, a `$/` parameter's too
         Value* slash = matchVarSlot(); Value savedSlash = slash ? *slash : Value::nil();
         setMatchVar(m, true);
-        // `self` in a rule's code is the cursor the rule was called with — it
-        // answers `.orig`, and `.pos`/`.from` where the rule began (`:my $o =
-        // self.orig;`, issue #109). Only where nothing else is `self`; gone
-        // again on the way out.
-        struct SelfGuard {
-            Env* e = nullptr;
-            ~SelfGuard() { if (e) { e->undefine("self"); e->selfSlot = nullptr; } }
-        } selfGuard;
-        if (!tctx().cur->findSelf()) {
-            tctx().cur->define("self", subMatch(from, from));
-            selfGuard.e = tctx().cur.get();
-        }
+        // `self` is the cursor the rule was called with: its `.pos` is where
+        // the rule began, not where the block stands
+        struct FrameKeep {
+            GrammarMatcher& gm; const GrammarMatcher::CodeFrame f;
+            ~FrameKeep() { gm.codeFrame = f; }
+        } frame{gm, gm.codeFrame};
+        RxCursorCall call{&gm, frame.f.st, frame.f.fast};
+        CursorSelf cursorSelf(cursorAt(frame.f.start, frame.f.st || frame.f.fast ? &call : nullptr), tctx().cur.get());
         for (auto& p : params) {
             // A rule parameter with NO textual value (the entry rule's, when the
             // caller passed `args => (…)` instead of a `<rule($x)>` argument
@@ -3269,7 +3294,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         for (ClassInfo* c = g->howObj.obj()->cls.get(); c && !howFind; c = c->parent.get())
             howFind = c->methods.count("find_method") > 0;
     gm.hooks.viaHow = howFind;
-    gm.hooks.callMethod = [this, g, runCode, targetStr, qualGrammar, howFind](
+    gm.hooks.callMethod = [this, g, runCode, cursorAt, targetStr, qualGrammar, howFind](
             const std::string& name, const std::string& args, long pos,
             const NamedMap& named, const std::vector<std::pair<long, long>>& caps,
             const ParamMap& params, RxCursorCall& call, long& endOut, ParseNode& nodeOut) -> int {
@@ -3311,12 +3336,8 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
             if (lst.t == VT::Array && lst.arr()) for (auto& e : *lst.arr()) av.push_back(e);
             else if (lst.t != VT::Any) av.push_back(lst);
         }
-        auto cur = std::make_shared<GrammarCursor>();
-        cur->grammar = g; cur->input = targetStr;
-        cur->live = std::make_shared<RxCursorCall*>(&call);
-        Value self = Value::matchVal("", pos, pos);
-        self.extM() = targetStr;
-        self.mdW().cursor = cur;
+        Value self = cursorAt(pos, &call);
+        auto cur = std::static_pointer_cast<GrammarCursor>(self.md()->cursor);
         Value r;
         try {
             if (howCode.t == VT::Code) {
@@ -3465,6 +3486,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
             if (auto prog = parseCode(code)) {
                 Value* slot = matchVarSlot(); Value saved = slot ? *slot : Value::nil();
                 setMatchVar(mv);
+                CursorSelf cursorSelf(cursorAt(pn.from, nullptr), tctx().cur.get());
                 tctx().makeTargets.push_back(&mv);
                 try { for (auto& s : prog->stmts) exec(s.get()); }
                 catch (const RakuError& e) {
