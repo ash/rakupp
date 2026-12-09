@@ -37,4 +37,11 @@ here.*
 
 ### Tools
 
+- **Three grammar kernels in `tools/run-bench.raku`**: `grammar-raw` (JSON, no
+  actions), `grammar-actions` (JSON into data) and `grammar-lines` (5,000 short
+  parses). No row ran a grammar before. `RAKUPP_GRAMMAR_FAST=1` in the
+  environment times the compiled matcher, and the TSV header records it.
+  Interpreted, default matcher against compiled: 115.8 → 18.6 ms,
+  108.4 → 62.8 ms, 131.5 → 49.6 ms.
+
 ### Left open

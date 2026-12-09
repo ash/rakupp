@@ -130,6 +130,9 @@ require-native(%PICK, :tool<run-bench>,
 my $RAKUPP = %PICK<path>;
 note provenance-line('run-bench', %PICK);
 note "run-bench: interp, native and cnp are run with {@with.join(' ')}" if @with;
+# Inherited by every lane we spawn, so a figure has to say it was set.
+my $grammar-fast = %*ENV<RAKUPP_GRAMMAR_FAST> // '';
+note "run-bench: RAKUPP_GRAMMAR_FAST=$grammar-fast is set for interp, native and cnp" if $grammar-fast;
 
 # A release before the JIT has no `--cnp` (rakupp-bench-sweep.sh runs this
 # harness over every old tag): the lane is left out, as with --no-cnp, rather
@@ -148,6 +151,16 @@ my @benches =
     %( :name<sortnums>, :file("sortnums.raku"), :note('sort 50_000 integers') ),
     %( :name<sortby>,   :file("sortby.raku"),   :note('sort 30_000 strings by a 1-ary key extractor') ),
     %( :name<regex>,    :file("regex.raku"),    :note('50_000 regex matches') ),
+    # grammar-* (2026-12-09): the three costs of a grammar, one a row — matching,
+    # the Match and the call an action needs, and what a parse costs before it
+    # matches. They time the default matcher; RAKUPP_GRAMMAR_FAST=1 in the
+    # environment reaches interp, native and cnp, and times the compiled one.
+    %( :name<grammar-raw>,     :file("grammar-raw.raku"),
+       :note('62 KB of JSON parsed 3 times, no actions') ),
+    %( :name<grammar-actions>, :file("grammar-actions.raku"),
+       :note('JSON parsed into data twice: proto tokens and an actions class') ),
+    %( :name<grammar-lines>,   :file("grammar-lines.raku"),
+       :note('5_000 log lines, one .parse each, one in ten failing') ),
     %( :name<hash>,     :file("hash.raku"),     :note('100_000 hash increments') ),
     %( :name<hashfill>, :file("hashfill.raku"), :perl("hashfill.pl"),
        :note('200k-key hash fill + values sweep + 50k-append string build') ),
@@ -362,6 +375,7 @@ if $tfh {
     $tfh.say: "# cpu=$cpu";
     $tfh.say: "# cxx=$cxx";
     $tfh.say: "# with={@with.join(' ')}" if @with;
+    $tfh.say: "# grammar_fast=$grammar-fast" if $grammar-fast;
     $tfh.say: "# suite=mutsu benchmarks @ $suite-commit" if $suite;
     $tfh.say: ('kernel',
                'interp_min_ms', 'interp_med_ms', 'native_min_ms', 'native_med_ms',
