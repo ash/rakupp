@@ -109,6 +109,9 @@ struct AotNames {
     std::set<std::string> nativeArrays;   // the module's `@` names declared native, any width (nativeArrayNames)
     std::set<std::string> whereScalars;   // …and its `$` names declared with a `where` (whereScalarNames)
     std::map<std::string, const SubsetDecl*> subsets;   // …and the subsets a store checks inline (inlineSubsets)
+    // the module imports from one whose `sub EXPORT` decides its names at run
+    // time: any by-name call may be one of them, a builtin's name included (#307)
+    bool dynImports = false;
 };
 // The `@` names a program declares with a native element type, in any scope
 // (`my int @a`, `my int8 @b`, `my str @c`): its routines compiled in module

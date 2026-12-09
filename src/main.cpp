@@ -1273,6 +1273,12 @@ static ModuleAot buildModuleAot(const std::vector<BundledModule>& mods,
         names.nativeArrays = nativeArrayNames(prog);
         names.whereScalars = whereScalarNames(prog);
         names.subsets = inlineSubsets(prog);
+        // (#307) a `use` of an embedded module that exports through `sub EXPORT`
+        for (auto& st : prog.stmts)
+            if (st && st->kind == NK::UseStmt)
+                for (auto& m : mods)
+                    if (m.name == static_cast<UseStmt*>(st.get())->module && m.src.find("sub EXPORT") != std::string::npos)
+                        names.dynImports = true;
         for (SubDecl* sd : routines) if (!sd->isMethod && !sd->name.empty()) names.callEnv.insert(sd->name);
         for (size_t k = 0; k < routines.size(); k++) {
             const std::string fn = "__aot" + std::to_string(mi) + "_" + std::to_string(k);

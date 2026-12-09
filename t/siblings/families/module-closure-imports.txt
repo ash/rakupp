@@ -1,0 +1,37 @@
+# Issue #307: under --exe, a closure made by a natively compiled module
+# routine could not call a sub the module imported through a `sub EXPORT`
+# (X::Undeclared::Symbols), or called a built-in of the same name instead.
+# The closure runs after its routine has returned, where the module's
+# imports are out of sight; it now takes the name from the routine's scope.
+=== pointy-block
+use lib '../lib'; use ClosureUser; say pointy()('x')
+=== block-in-map
+use lib '../lib'; use ClosureUser; say in-map()
+=== block-in-grep
+use lib '../lib'; use ClosureUser; say in-grep()
+=== sort-comparator
+use lib '../lib'; use ClosureUser; say in-sort()
+=== nested-closure
+use lib '../lib'; use ClosureUser; say nested()('y')()
+=== anonymous-sub
+use lib '../lib'; use ClosureUser; say anon-sub()('z')
+=== name-of-an-operator
+use lib '../lib'; use ClosureUser; say colliding()('abc')
+=== call-without-parens
+use lib '../lib'; use ClosureUser; say no-parens()('w')
+=== is-export-import
+use lib '../lib'; use ClosureUser; say static-import()('LOUD')
+=== lexical-sub-of-the-routine
+use lib '../lib'; use ClosureUser; say own-sub()('q')
+=== ampersand-reference
+use lib '../lib'; use ClosureUser; say amp-ref()('r')
+=== closure-from-a-method
+use lib '../lib'; use ClosureUser; say Holder.make()('m')
+=== builtin-in-a-closure
+use lib '../lib'; use ClosureUser; say builtin-still()('abc')
+=== import-shadows-a-builtin
+use lib '../lib'; use UcUser; say uc-closure()('s'); say uc-plain('t')
+=== re-exported-sub
+use lib '../lib'; use ReUser; say re-closure()('re')
+=== closure-called-twice
+use lib '../lib'; use ClosureUser; my &c = pointy(); say c('a'); say c('b')

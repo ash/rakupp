@@ -3430,6 +3430,10 @@ Value Interpreter::callAmpAt(Value* slot, const std::string& ampName, ValueList 
     if (Value* p = slot ? slot->deref() : nullptr) return callCallable(*p, std::move(args));
     return callEnvFirstAmp(ampName, std::move(args));
 }
+Value Interpreter::callAmpOrB(Value* slot, const BuiltinFn* f, const char* name, ValueList args) {
+    if (Value* p = slot ? slot->deref() : nullptr) return callCallable(*p, std::move(args));
+    return rtCallB(*this, f, name, std::move(args));
+}
 Value Interpreter::rtNameTermAt(Value* slot, Value* amp, const std::string& n) {
     if (Value* p = slot ? slot->deref() : nullptr)
         return (p->t == VT::Hash && p->hashKind == "Proxy" && p->hash()) ? deproxy(*p) : *p;

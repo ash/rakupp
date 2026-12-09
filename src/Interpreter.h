@@ -2758,6 +2758,8 @@ public:
     Value envAmpOrAt(Value* slot, const std::string& ampName, const Value& fallback);
     Value callAmpAt(Value* slot, const std::string& ampName, ValueList args);
     Value rtNameTermAt(Value* slot, Value* amp, const std::string& n);
+    // a module closure's by-name call: the routine its scope bound, else the builtin (#307)
+    Value callAmpOrB(Value* slot, const BuiltinFn* f, const char* name, ValueList args);
     // Resolve a builtin's function once (at compiled-program startup) so call
     // sites can go through the pointer directly, skipping callBuiltin's
     // per-call name hash + map lookup. Null when the name is not a registered

@@ -1343,7 +1343,7 @@ struct Codegen {
     // built-in, because the cached pointer meant the env lookup never happened.
     // Calls to these names go through callEnvFirst instead (and skip -O's direct
     // named-builtin calls, which bypass even the pointer).
-    std::set<std::string> moduleExports_;
+    std::set<std::string> moduleExports_; bool dynImports_ = false;   // (AotNames::dynImports)
     // Every routine name the program declares anywhere — a sub in a block or a
     // class body, a `my rule`, a `&f` parameter. A call this backend resolves
     // to none of its own (userSubs, envSubs, codeVars…) goes to the built-in
@@ -1374,8 +1374,9 @@ struct Codegen {
             if (curStmtLine_ <= 0 || !testExports().count(name)) return call;
             return "(RT.restoreTestLine(" + std::to_string(curStmtLine_) + "), " + call + ")";
         };
-        if (moduleMode_)   // no startup hook to resolve a shared pointer table from: resolve in place, once
-            return atLine("rtCallB(RT, ([&]() -> const BuiltinFn* { static const BuiltinFn* const __p = RT.builtinPtr(" +
+        // resolved in place, once; a closure (run where its routine's imports are out of sight) takes its lexical `&name` first (#307)
+        if (moduleMode_)
+            return atLine((inClosure() || dynImports_ ? "RT.callAmpOrB(" + aotSlot("&" + name) + ", " : std::string("rtCallB(RT, ")) + "([&]() -> const BuiltinFn* { static const BuiltinFn* const __p = RT.builtinPtr(" +
                           cesc(name) + "); return __p; }()), " + cesc(name) + ", " + vl + ")");
         auto it = usedBuiltins_.emplace(name, (int)usedBuiltins_.size()).first;
         return atLine("rtCallB(RT, __bfp" + std::to_string(it->second) + ", " + cesc(name) + ", " + vl + ")");
@@ -3489,7 +3490,7 @@ struct Codegen {
                 // lambda; the hot path of rtBAbs inlines at the call site).
                 // Only for a plain single positional arg; anything else takes
                 // the generic cached-pointer path below.
-                if (optimize_ && c->args.size() == 1 && simpleArgs(c->args) &&
+                if (optimize_ && c->args.size() == 1 && simpleArgs(c->args) && !dynImports_ &&
                     !moduleExports_.count(c->name) &&   // a module export owns this name
                     !callEnvNames_.count(c->name)) {    // …and so does a module routine's own sub
                     static const std::map<std::string, const char*> fastB = {
@@ -10518,7 +10519,7 @@ std::string emitAotPass(SubDecl* d, const std::string& fn, const AotNames& names
                         const std::set<std::string>& locals, std::set<std::string>* refsOut,
                         std::vector<int>* delegatedOut, bool optimize) {
     Codegen g;
-    g.moduleMode_ = true;
+    g.moduleMode_ = true; g.dynImports_ = names.dynImports;
     g.optimize_ = optimize;
     g.callEnvNames_ = names.callEnv;
     g.rwSubNames_ = names.rwSubs;
