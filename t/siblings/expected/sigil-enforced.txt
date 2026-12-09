@@ -1,0 +1,75 @@
+=== scalar-twigil-on-code-attr
+[exit 1 X::Attribute::Undeclared]
+=== scalar-twigil-on-array-attr
+[exit 1 X::Attribute::Undeclared]
+=== array-twigil-on-scalar-attr
+[exit 1 X::Attribute::Undeclared]
+=== hash-twigil-on-array-attr
+[exit 1 X::Attribute::Undeclared]
+=== code-twigil-on-scalar-attr
+[exit 1 X::Attribute::Undeclared]
+=== right-sigils-fine
+| 113
+[exit 0]
+=== role-attr-right-sigil
+| [3]
+[exit 0]
+=== scalar-holding-array
+| 2
+| [1 2]
+[exit 0]
+=== my-code-int
+[exit 1 ?]
+=== later-store
+[exit 1 ?]
+=== failed-store-keeps-old
+| 1
+[exit 0]
+=== nil-resets
+| Callable
+[exit 0]
+=== declared-nil
+| (Callable)
+[exit 0]
+=== unassigned
+| (Callable)
+| Callable
+[exit 0]
+=== our-code
+[exit 1 ?]
+=== bind-int
+[exit 1 X::TypeCheck::Binding]
+=== call-me-without-role
+[exit 1 ?]
+=== does-callable
+| 5
+[exit 0]
+=== type-object-int
+[exit 1 ?]
+=== type-object-sub
+| Sub
+[exit 0]
+=== whatever-code
+| 3
+[exit 0]
+=== regex
+| ｢a｣
+[exit 0]
+=== builtin-ref
+| 3
+[exit 0]
+=== list-item
+[exit 1 ?]
+=== list-item-callable
+| 7
+[exit 0]
+=== attr-store-int
+[exit 1 ?]
+=== attr-store-block
+| 3
+[exit 0]
+=== error-class
+| X::TypeCheck::Assignment
+[exit 0]
+=== hash-value
+[exit 1 ?]

@@ -1,0 +1,63 @@
+# #301: sigils were not enforced. `has &.cb` answered to `$!cb`, and `my &f = 42` was accepted.
+# The class: the sigil is part of a name, so `$!x`, `@!x`, `%!x` and `&!x` are four different
+# attributes and naming one that is not declared is a compile-time error; and an `&` container
+# holds a Callable, so assigning or binding anything else to it — a declaration, a later store, a
+# list item, an `&!` attribute — fails the type check, while Nil resets it to (Callable).
+=== scalar-twigil-on-code-attr
+class A { has &.cb; method go { $!cb() } }; say A.new(cb => { 42 }).go
+=== scalar-twigil-on-array-attr
+class B { has @.x; method m { say $!x } }; B.new(x => [1,2]).m
+=== array-twigil-on-scalar-attr
+class E { has $.s; method m { say @!s } }; E.new(s => 1).m
+=== hash-twigil-on-array-attr
+class H { has @.h; method m { say %!h } }; H.new.m
+=== code-twigil-on-scalar-attr
+class K { has $.k; method m { &!k() } }; K.new.m
+=== right-sigils-fine
+class G { has @.a; has %.h; has &.c; method m { say @!a.elems, %!h.elems, &!c() } }; G.new(a => [1], h => {x => 1}, c => { 3 }).m
+=== role-attr-right-sigil
+role R { has @.r }; class F does R { method m { say @!r } }; F.new(r => [3]).m
+=== scalar-holding-array
+class P { has $!p = [1,2]; method m { say $!p[1]; say @$!p } }; P.new.m
+=== my-code-int
+my &f = 42; say "ok"
+=== later-store
+my &f; &f = 42; say "ok"
+=== failed-store-keeps-old
+my &f = -> { 1 }; try { &f = 42 }; say f()
+=== nil-resets
+my &f = -> { 1 }; &f = Nil; say &f.raku
+=== declared-nil
+my &f = Nil; say &f
+=== unassigned
+my &f; say &f; say &f.^name
+=== our-code
+our &f = 42
+=== bind-int
+my &f := 42; say "bound"
+=== call-me-without-role
+class Co { method CALL-ME { 5 } }; my &f = Co.new; say f()
+=== does-callable
+class Cd does Callable { method CALL-ME { 5 } }; my &f = Cd.new; say f()
+=== type-object-int
+my &f = Int; say "typeobj"
+=== type-object-sub
+my &t = Sub; say &t.^name
+=== whatever-code
+my &g = *+1; say g(2)
+=== regex
+my &r = /a/; say "ab" ~~ &r
+=== builtin-ref
+my &f = &say; f(3)
+=== list-item
+my ($a, &b) = 1, 2; say "ok"
+=== list-item-callable
+my ($a, &b) = 1, { 7 }; say b()
+=== attr-store-int
+class A { has &.cb; method s { &!cb = 42 } }; A.new.s; say "set"
+=== attr-store-block
+class A { has &!h; method m { &!h = -> { 3 }; &!h() } }; say A.new.m
+=== error-class
+my &f = 42; CATCH { default { say .^name } }
+=== hash-value
+my %h = a => 1; my &k = %h; say "ok"

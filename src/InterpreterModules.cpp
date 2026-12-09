@@ -48,12 +48,14 @@ struct StageLoadTimer {
 // direction that produces non-portable source), and it meant any mistyped `$!x`
 // in a subclass bound quietly to an ancestor's attribute of that name instead
 // of being reported.
-static bool declaresAttrHere(const ClassInfo* c, const std::string& bare) {
+// The SIGIL is part of the name (#301): `has &.cb` declares `&!cb`, and a
+// `$!cb` beside it names nothing — Rakudo refuses it at compile time.
+static bool declaresAttrHere(const ClassInfo* c, const std::string& bare, char sigil) {
     if (!c) return false;
-    for (auto& at : c->attrs) if (at.name == bare) return true;
-    if (c->parent && c->parent->isRole && declaresAttrHere(c->parent.get(), bare)) return true;
+    for (auto& at : c->attrs) if (at.name == bare && at.sigil == sigil) return true;
+    if (c->parent && c->parent->isRole && declaresAttrHere(c->parent.get(), bare, sigil)) return true;
     for (auto& p : c->extraParents)
-        if (p && p->isRole && declaresAttrHere(p.get(), bare)) return true;
+        if (p && p->isRole && declaresAttrHere(p.get(), bare, sigil)) return true;
     return false;
 }
 
@@ -7985,7 +7987,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                             refs.push_back(p.name);
                     for (auto& ar : refs) {
                         std::string bare = ar.substr(2);
-                        if (!declaresAttrHere(ci.get(), bare))
+                        if (!declaresAttrHere(ci.get(), bare, ar[0]))
                             // filename+line mark it a compile-time (X::Comp) error —
                             // the top-level printer adds the ===SORRY!=== banner
                             throwTyped("X::Attribute::Undeclared",

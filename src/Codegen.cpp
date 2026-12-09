@@ -5123,6 +5123,7 @@ struct Codegen {
                 if (v->declare && v->d().declScope == "constant") return "rtConstPositional(RT, " + rhs + ")";   // (a List stays one)
                 return std::string(v->declare && v->d().declType.empty() ? "rtSelfPack(" : "(") + "rtArrayVal(rtNilToAny(" + rhs + ")))";
             }
+            if (!n.empty() && n[0] == '&' && !(v->declare && v->d().declScope == "constant")) return "rtCodeStore(" + rhs + ", " + cesc(n) + ")";   // (#301)
             if (!n.empty() && n[0] == '%') return !v->declare && !moduleMode_ ? "rtHashAssignTo(" + lvalueExpr(tgt) + ", rtCoerceHash(" + rhs + "))" : "rtCoerceHash(" + rhs + ")"; // my %h = a=>1,…
             // A store into a NATIVE scalar converts, checks and wraps as the
             // interpreter's does, and the value comes back carrying the width,

@@ -140,6 +140,7 @@ const char* methodRefusal(const MethodCall* m, bool& routineWide) {
 // class Int` was "No such method", `5 ~~ Int` under a user `class Int` True.
 // Empty when the program is neither.
 bool settingTypeName(std::string_view n);   // MethodCallEntry.cpp: a type Rakudo's setting declares
+std::vector<std::string> collectAttrRefs(const std::vector<StmtPtr>& body);   // Interpreter.cpp
 std::string shadowRefusal(Program& prog) {
     auto core = [](const std::string& n) { return settingTypeName(n) || n == "Nil"; };
     for (auto& n : prog.declaredTypeNames)
@@ -158,6 +159,22 @@ std::string shadowRefusal(Program& prog) {
         if (n->kind == NK::ClassDecl && static_cast<ClassDecl*>(n)->isAugment) {
             why = "`augment` (" + static_cast<ClassDecl*>(n)->name + ")";
             return;
+        }
+        // an attribute the class does not declare BY THAT SIGIL (`$!cb` beside `has &.cb`,
+        // #301) is the interpreter's compile-time error to report; a role may declare it
+        if (n->kind == NK::ClassDecl && static_cast<ClassDecl*>(n)->roles.empty() &&
+            !static_cast<ClassDecl*>(n)->parentIsDoes) {
+            auto* cd = static_cast<ClassDecl*>(n);
+            for (auto& md : cd->methods) {
+                std::vector<std::string> refs = collectAttrRefs(md->body);
+                for (auto& p : md->params)
+                    if (p.name.size() > 2 && p.name[1] == '!') refs.push_back(p.name);
+                for (auto& r : refs) {
+                    bool have = false;
+                    for (auto& at : cd->attrs) have = have || (at.name == r.substr(2) && at.sigil == r[0]);
+                    if (!have) { why = "an attribute `" + r + "` the class does not declare"; return; }
+                }
+            }
         }
         forEachAstChild(n, walk);
     };

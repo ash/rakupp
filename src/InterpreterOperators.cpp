@@ -4272,3 +4272,49 @@ bool Interpreter::zipCrossAssignEach(Assign* a, Value& out) {
 }
 
 } // namespace rakupp
+
+namespace rakupp {
+
+// `&f = …` / `&f := …` (#301): an `&` container holds a Callable. The store runs
+// as any other (evalAssign re-enters for THIS node without the check), and what
+// landed is judged: Nil resets it to (Callable), and anything that is no Callable
+// puts the old value back and is refused, as Rakudo refuses `my &f = 42`.
+Value Interpreter::ampCheckedAssign(Assign* a, bool sink) {
+    auto* tv = static_cast<VarExpr*>(a->target.get());
+    if (tv->declare && tv->d().declScope == "constant") return evalAssign(a, sink);
+    Value* before = tv->declare || !tctx().cur ? nullptr : tctx().cur->find(tv->name);
+    const bool had = before != nullptr;
+    Value old = had ? *before : Value();
+    Value r = evalAssign(a, sink);
+    Value* now = tctx().cur ? tctx().cur->find(tv->name) : nullptr;
+    Value attr;   // `&!cb = …` lives in the object: read it back there
+    if (!now && tv->name.size() > 2 && tv->name[1] == '!') { attr = eval(tv); now = &attr; }
+    if (!now) return r;
+    if (now != &attr && (now->t == VT::Nil || now->t == VT::Any)) { *now = Value::typeObj("Callable"); return sink ? r : *now; }
+    if (now->t == VT::Code || now->t == VT::Nil || now->t == VT::Any || typeOrSubsetMatches(*now, "Callable")) return r;
+    const Value got = *now;
+    if (had && now != &attr) *now = old;
+    const bool bind = opEq(a->op, ":=");
+    const std::string seen = plainTypeName(got.typeName()) + " (" + (isDefined(got) ? typeCheckRepr(got) : got.typeName()) + ")";
+    if (bind)
+        throwTypedV("X::TypeCheck::Binding", {{"got", got}, {"expected", Value::typeObj("Callable")}},
+                    "Type check failed in binding; expected Callable but got " + seen);
+    throwTypedV("X::TypeCheck::Assignment",
+                {{"got", got}, {"expected", Value::typeObj("Callable")}, {"symbol", Value::str(tv->name)}},
+                "Type check failed in assignment to " + tv->name + "; expected Callable but got " + seen);
+}
+
+
+// A compiled `my &f = …` / `&f = …` (Codegen coerceFor): as ampCheckedAssign
+// judges the interpreter's store, before it lands.
+Value rtCodeStore(const Value& v, const char* name) {
+    if (v.t == VT::Nil || v.t == VT::Any) return Value::typeObj("Callable");
+    Interpreter* in = Interpreter::liveTarget();
+    if (v.t == VT::Code || !in || in->typeOrSubsetMatches(v, "Callable")) return v;
+    in->throwTypedV("X::TypeCheck::Assignment",
+                    {{"got", v}, {"expected", Value::typeObj("Callable")}, {"symbol", Value::str(name)}},
+                    std::string("Type check failed in assignment to ") + name + "; expected Callable but got " +
+                    plainTypeName(v.typeName()) + " (" + (isDefined(v) ? typeCheckRepr(v) : v.typeName()) + ")");
+}
+
+} // namespace rakupp

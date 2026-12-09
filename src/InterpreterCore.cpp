@@ -13380,6 +13380,15 @@ static bool keptEndsCall(const MethodCall* m) {
 
 Value Interpreter::evalAssign(Assign* a, bool sink) {
     if (RAKUPP_UNLIKELY(ratnum::recording) && ratnum::enter(a)) return ratnum::store(*this, a, sink);   // --rat=check
+    // an `&` container holds a Callable (#301): checked where it lands
+    static thread_local const Assign* ampInside = nullptr;
+    if (a != ampInside && a->target && a->target->kind == NK::VarExpr && (opEq(a->op, "=") || opEq(a->op, ":=")) &&
+        static_cast<VarExpr*>(a->target.get())->name.size() > 1 && static_cast<VarExpr*>(a->target.get())->name[0] == '&') {
+        const Assign* const outer = ampInside;
+        struct Back { const Assign*& p; const Assign* v; ~Back() { p = v; } } back{ampInside, outer};
+        ampInside = a;
+        return ampCheckedAssign(a, sink);
+    }
     // `my $m = ($c, 2)` / `$l := (…)` / `my \l = (…)` keep the List, which holds
     // its items' containers (keepListContainers), and `my $h = @a.head(2)` /
     // `my \t = @a.tail(2)` the Seq, which holds the array's (keepEndsContainers)
@@ -14951,6 +14960,13 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             }
         }
         assignListTarget(tl, rhs, opEq(a->op, ":="));
+        for (auto& it : tl->items)   // (an `&` item holds a Callable, as `my &f = …` does: #301)
+            if (it && it->kind == NK::VarExpr && static_cast<VarExpr*>(it.get())->name[0] == '&')
+                if (Value* v = tctx().cur->find(static_cast<VarExpr*>(it.get())->name);
+                    v && v->t != VT::Code && isDefined(*v) && !typeOrSubsetMatches(*v, "Callable"))
+                    throwTypedV("X::TypeCheck::Assignment", {{"got", *v}, {"expected", Value::typeObj("Callable")}},
+                                "Type check failed in assignment to " + static_cast<VarExpr*>(it.get())->name +
+                                "; expected Callable but got " + v->typeName() + " (" + typeCheckRepr(*v) + ")");
         // `my ($a) := \(3)` — a scalar bound to a LITERAL part of a literal
         // capture holds the value itself: no container to assign or step
         // (S02-names-vars/signature.t), as is one bound to such a part of a list

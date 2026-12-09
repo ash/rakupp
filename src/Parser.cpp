@@ -6262,6 +6262,10 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
         }
         auto ve = std::make_unique<VarExpr>(vname);
         ve->declare = true; ve->dm().declScope = scope; ve->dm().declType = type; ve->dm().declCoerce = coerceTo;
+        // an `&` container holds a Callable (#301): `my &f = 42` is a type check
+        // failure, and `Nil` resets it to (Callable)
+        if (type.empty() && typeExpr == nullptr && vname.size() > 1 && vname[0] == '&' && scope != "has")
+            ve->dm().declType = "Callable";
         ve->dm().declStubType = stubType;
         ve->dm().declCoerceFrom = coerceFrom;
         ve->dm().declTypeExpr = std::move(typeExpr);
