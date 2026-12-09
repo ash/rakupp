@@ -6752,7 +6752,7 @@ Value  rtSlurpyPos(const ValueList& a, size_t from, bool boxed = false);   // po
 Value  rtSlurpyPos(Interpreter& I, const ValueList& a, size_t from, bool boxed, char kind);   // …as a `*@`/`+@`/`**@` binds them
 Value  rtSlurpyNamed(const ValueList& a);                      // all named args as a Hash
 Value  rtCoerceHash(const Value& v);                           // pair/kv list → Hash (`my %h = a=>1,…`)
-Value  rtCodeStore(const Value& v, const char* name);         // `my &f = …`: a Callable, Nil → (Callable) (#301)
+Value  rtCodeStore(const Value& v, const char* name, bool routineRef);         // `my &f = …`: a Callable, Nil → (Callable) (#301)
 Value  rtObjHash(const Value& v);                              // `:{ … }` → object hash (keys keep their type)
 // A compiled routine's signature (RtSigParam, Ast.h): attaches the parameter
 // list (built once per `ps` table, program lifetime), the routine's name and

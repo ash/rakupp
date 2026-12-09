@@ -289,6 +289,11 @@ inline const VarDeclInfo kNoDeclInfo{};
 // `$¢` (U+00A2, C2 A2), a special like `$/`. `_` is the caller's to decide,
 // with or without `$_` itself. `ascii::isalpha` here took `$ч := …` for a
 // special: it copied where it should have bound.
+// A routine named as a value: `&return`, `&foo`, `infix:<o>`. Some of these the
+// engine answers with an undefined Any it calls as a coercion (an identity), so
+// a store into an `&` container keeps that as it was (#301) rather than taking
+// it for a Nil, which resets the container to (Callable).
+inline bool routineRefExpr(const Expr* e);
 inline bool nameLetterAt(const std::string& n, size_t i) {
     const unsigned char c = (unsigned char)n[i];
     if (c < 0x80) return ascii::isalpha(c);
@@ -1814,4 +1819,12 @@ inline bool bareProto(const SubDecl* d) {
            static_cast<const ExprStmt*>(d->body[0].get())->e->kind == NK::Whatever;
 }
 
+inline bool routineRefExpr(const Expr* e) {
+    if (!e) return false;
+    if (e->kind == NK::VarExpr) { const std::string& n = static_cast<const VarExpr*>(e)->name; return n.size() > 1 && n[0] == '&'; }
+    if (e->kind == NK::NameTerm) return static_cast<const NameTerm*>(e)->name.find(":<") != std::string::npos;
+    if (e->kind == NK::Call)
+        return static_cast<const Call*>(e)->args.empty() && static_cast<const Call*>(e)->name.find(":<") != std::string::npos;
+    return false;
+}
 } // namespace rakupp

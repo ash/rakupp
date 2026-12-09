@@ -4290,7 +4290,7 @@ Value Interpreter::ampCheckedAssign(Assign* a, bool sink) {
     Value attr;   // `&!cb = …` lives in the object: read it back there
     if (!now && tv->name.size() > 2 && tv->name[1] == '!') { attr = eval(tv); now = &attr; }
     if (!now) return r;
-    if (now != &attr && (now->t == VT::Nil || now->t == VT::Any)) { *now = Value::typeObj("Callable"); return sink ? r : *now; }
+    if (now != &attr && (now->t == VT::Nil || now->t == VT::Any) && !routineRefExpr(a->value.get())) { *now = Value::typeObj("Callable"); return sink ? r : *now; }
     if (now->t == VT::Code || now->t == VT::Nil || now->t == VT::Any || typeOrSubsetMatches(*now, "Callable")) return r;
     const Value got = *now;
     if (had && now != &attr) *now = old;
@@ -4307,8 +4307,8 @@ Value Interpreter::ampCheckedAssign(Assign* a, bool sink) {
 
 // A compiled `my &f = …` / `&f = …` (Codegen coerceFor): as ampCheckedAssign
 // judges the interpreter's store, before it lands.
-Value rtCodeStore(const Value& v, const char* name) {
-    if (v.t == VT::Nil || v.t == VT::Any) return Value::typeObj("Callable");
+Value rtCodeStore(const Value& v, const char* name, bool routineRef) {
+    if (v.t == VT::Nil || v.t == VT::Any) return routineRef ? v : Value::typeObj("Callable");
     Interpreter* in = Interpreter::liveTarget();
     if (v.t == VT::Code || !in || in->typeOrSubsetMatches(v, "Callable")) return v;
     in->throwTypedV("X::TypeCheck::Assignment",
