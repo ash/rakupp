@@ -1,0 +1,78 @@
+=== append-then-assign
+| Buf:0x<01 05>
+| Buf:0x<02>
+[exit 0]
+=== write-uint8-then-assign
+| Buf:0x<03>
+| Buf:0x<04>
+[exit 0]
+=== element-store-then-assign
+| Buf:0x<01 07>
+| Buf:0x<03>
+[exit 0]
+=== typed-param
+| Buf:0x<02>
+[exit 0]
+=== typed-caller-variable
+| Buf:0x<02>
+[exit 0]
+=== return-the-param
+| Buf:0x<01 05>
+| Buf:0x<01 05>
+| Buf:0x<02>
+[exit 0]
+=== in-a-sub
+| Buf:0x<02>
+[exit 0]
+=== chain-of-calls
+| Buf:0x<01 05>
+| Buf:0x<02>
+[exit 0]
+=== method-param
+| Buf:0x<01 05>
+| Buf:0x<02>
+[exit 0]
+=== multi-param
+| Buf:0x<02>
+[exit 0]
+=== named-param
+| Buf:0x<01 05>
+| Buf:0x<02>
+[exit 0]
+=== s-op-on-param-still-refused
+| X::AdHoc
+| c
+[exit 0]
+=== readonly-param-assign-still-refused
+| X::AdHoc
+| Buf:0x<02>
+[exit 0]
+=== caller-is-readonly-param
+| X::AdHoc
+| Buf:0x<01 05>
+[exit 0]
+=== array-param
+| [1 5]
+| [2]
+[exit 0]
+=== blob-param
+| Blob:0x<02>
+[exit 0]
+=== module-ident-from-interpreted-caller
+| Buf:0x<01 02 03>
+| Buf:0x<01 02 03>
+| Buf:0x<04>
+[exit 0]
+=== module-ident-last-from-interpreted-caller
+| Buf:0x<01 02>
+| Buf:0x<05>
+[exit 0]
+=== module-poke-from-interpreted-caller
+| Buf:0x<07 02>
+| Buf:0x<06>
+[exit 0]
+=== module-grow-from-interpreted-caller
+| Buf:0x<01 09>
+| Buf:0x<01 09>
+| Buf:0x<08>
+[exit 0]

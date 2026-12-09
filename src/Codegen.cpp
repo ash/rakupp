@@ -2134,7 +2134,7 @@ struct Codegen {
         if (sigil == '@' || sigil == '%') return !copy ? "unitemized(" + init + ")" : sigil == '@' ? "rtSelfPack(rtArrayVal(unitemized(" + init + ")))" : "rtCoerceHash(unitemized(" + init + "))";
         return init;
     }
-    std::string declVar(const std::string& rakuName, const std::string& init) {
+    std::string declVar(const std::string& rakuName, const std::string& init, bool byRef = false) {
         if (declRecord_) declRecord_->insert(rakuName);   // (emitSeq: what a LEAVE may not read early)
         if (mainline_ && !atTopLevel_ && topVars_.count(rakuName)) shadowedTop_.insert(rakuName);   // (topNameHere)
         if (rakuName.size() > 1 && rakuName[1] == '*') return dynDecl(rakuName) + " = " + init;
@@ -2155,7 +2155,7 @@ struct Codegen {
                 cellsLive_.push_back(rakuName);
             return "auto __c" + v + " = std::make_shared<Value>(" + init + "); Value& " + v + " = *__c" + v;
         }
-        return "Value " + v + " = " + init;
+        return byRef ? "Value __s" + v + " = " + init + "; Value& " + v + " = __s" + v : "Value " + v + " = " + init;
     }
     // Re-alias every live cell at the top of a closure body, so [=] captures the
     // shared_ptr (not the outer alias) and mutation is shared. Shadowing makes
@@ -10551,12 +10551,13 @@ std::string emitAotPass(SubDecl* d, const std::string& fn, const AotNames& names
         for (auto& n : copied) {
             const std::string k = g.gensym("__pk"), c = g.gensym("__pc");
             g.line(2, "static const std::string " + k + " = " + cesc(n) + "; static std::atomic<uint64_t> " + c + "{0};");
-            g.line(2, g.declVar(n, "rtAotParamAt(__env, " + k + ", " + c + ")") + "; (void)" + mangleVar(n) + ";");
-            // a `$` parameter the caller gets back when it changes (a Buf):
-            // the body works on the copy above, so it goes back to the frame
-            // on the way out, however the body is left (rtAotParamBack)
-            if (n[0] == '$' && n.size() > 1 && n != "$_" && n != "$/" && n != "$!")
-                g.line(2, "AotParamBack " + g.gensym("__pb") + "{__env, " + k + ", " + mangleVar(n) + "};");
+            // a `$` parameter the caller gets back when it changes (a Buf): the body works on
+            // a copy, which goes back to the frame on the way out, however the body is left
+            // (rtAotParamBack). Named through a reference, so `return $b` copies it: a moved-from
+            // local went back, and the caller's Buf came out empty (#313)
+            const bool back = n[0] == '$' && n.size() > 1 && n != "$_" && n != "$/" && n != "$!";
+            g.line(2, g.declVar(n, "rtAotParamAt(__env, " + k + ", " + c + ")", back) + "; (void)" + mangleVar(n) + ";");
+            if (back) g.line(2, "AotParamBack " + g.gensym("__pb") + "{__env, " + k + ", " + mangleVar(n) + "};");
             if (n == "$/" || n == "$!") g.boundSpecials.insert(n);
             if (n[0] == '&') g.codeVars.insert(n.substr(1));
         }

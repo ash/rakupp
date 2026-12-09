@@ -2341,7 +2341,11 @@ void Interpreter::copyOutRw(const std::vector<Param>* params, std::shared_ptr<En
     // frame's — each lock alone, never two at once.
     Env* const fe = env.get();
     auto paramValue = [&](Value* pv) { ParStripe rs(*this, pv); return *pv; };
-    auto storeInto = [&](Value* lv, const Value& v) { ParStripe ws(*this, lv); raceW(lv) = v; };
+    // (the value, not the parameter's binding: its readonly mark stays behind,
+    // or `sub f($b) { $b.append(1) }; f($x); $x = …` refused the store, #313)
+    auto storeInto = [&](Value* lv, const Value& v) {
+        ParStripe ws(*this, lv); const bool ro = lv->readonly, ib = lv->immutableBind;
+        raceW(lv) = v; lv->readonly = ro; lv->immutableBind = ib; };
     auto syncedUnchanged = [&](const std::string& n, const Value& cur) {
         Value syv;
         {   ParStripe ss(*this, fe);
@@ -2372,7 +2376,7 @@ void Interpreter::copyOutRw(const std::vector<Param>* params, std::shared_ptr<En
         if (p.named) {
             // backstop for a named `is rw` / `is raw` linked in linkNamedRw
             // (a cell-bound one shares the caller's container and needs none)
-            if ((p.isRw || p.isRaw) && !p.name.empty() && !env->xr().rwCelled.count(p.name)) {
+            if ((p.isRw || p.isRaw || hasSynced(p.name)) && !p.name.empty() && !env->xr().rwCelled.count(p.name)) {
                 auto li = env->xr().rwLinks.find(p.name);
                 Value* pv = env->local(p.name);
                 if (li != env->xr().rwLinks.end() && pv) {

@@ -10054,9 +10054,8 @@ static bool noScalarContainer(const Expr* x) {
 // the binder takes the last), linked exactly as a positional's is. A pair
 // flattened in from a hash (`|%args`) has no expression here: FlatRw::bindNamed
 // binds that one to the hash entry, as Rakudo does.
-void Interpreter::linkNamedRw(const Param& p, std::shared_ptr<Env>& env,
-                              const std::vector<ExprPtr>& rwArgs, bool soleCandidate) {
-    if (p.name.size() < 2 || p.name[1] == '!' || p.name[1] == '.') return;
+static Expr* namedArgExpr(const Param& p, const std::vector<ExprPtr>& rwArgs) {
+    if (p.name.size() < 2 || p.name[1] == '!' || p.name[1] == '.') return nullptr;
     const std::string key = !p.namedKey.empty() ? p.namedKey : p.name.substr(1);
     Expr* ae = nullptr;
     for (auto& a : rwArgs) {
@@ -10066,6 +10065,11 @@ void Interpreter::linkNamedRw(const Param& p, std::shared_ptr<Env>& env,
             std::find(p.aliasKeys.begin(), p.aliasKeys.end(), pe->key) != p.aliasKeys.end())
             ae = pe->value.get();
     }
+    return ae;
+}
+void Interpreter::linkNamedRw(const Param& p, std::shared_ptr<Env>& env,
+                              const std::vector<ExprPtr>& rwArgs, bool soleCandidate) {
+    Expr* ae = namedArgExpr(p, rwArgs);
     if (!ae) return;
     if (soleCandidate && p.isRw && (argIsNeverContainer(ae) || noScalarContainer(ae)))
         throw RakuError{Value::typeObj("X::Parameter::RW"),
@@ -10092,6 +10096,15 @@ void Interpreter::setupRwLinks(const std::vector<Param>* params, std::shared_ptr
         if (p.named) {
             if (rwArgs && (p.isRw || p.isRaw) && p.sigil == '$' && !p.slurpy && !flat.bindNamed(p, env))
                 linkNamedRw(p, env, *rwArgs, soleCandidate);
+            // a named Buf goes back to its argument as a positional one does
+            // (below): `sub g(:$b) { $b.append(5) }; g(:b($x))` changes $x (#313)
+            else if (rwArgs && p.sigil == '$' && !p.isCopy && !p.slurpy)
+                if (Value* pv = env->local(p.name); pv && pv->t == VT::Str && !pv->hashKind.empty() && pv->hashKind == "Buf")
+                    if (Expr* ae = namedArgExpr(p, *rwArgs); ae && !argIsNeverContainer(ae)) {
+                        escapeRefs(ae, tctx().cur.get());
+                        env->x().rwLinks[p.name] = { ae, tctx().cur };
+                        env->x().rwSynced[p.name] = *pv;
+                    }
             continue;
         }
         if (p.invocant) {

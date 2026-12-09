@@ -1,0 +1,45 @@
+# Issue #313: a parameter whose value the callee changed (a Buf, which the
+# binder copies back) handed the caller its readonly mark along with the
+# value, and the caller's next store into its own variable died. Under --exe
+# a native body that returned the parameter also gave the caller an emptied
+# Buf. The caller's variable keeps its own container; only the value returns.
+=== append-then-assign
+sub g($b) { $b.append(5); 1 }; my $x = Buf.new(1); g($x); say $x; $x = Buf.new(2); say $x
+=== write-uint8-then-assign
+sub h($b) { $b.write-uint8(0, 3); 1 }; my $y = Buf.new(1); h($y); say $y; $y = Buf.new(4); say $y
+=== element-store-then-assign
+sub e($b) { $b[1] = 7; 1 }; my $x = Buf.new(1, 2); e($x); say $x; $x = Buf.new(3); say $x
+=== typed-param
+sub g(Buf $b) { $b.append(5); 1 }; my $x = Buf.new(1); g($x); $x = Buf.new(2); say $x
+=== typed-caller-variable
+sub g($b) { $b.append(5); 1 }; my Buf $x = Buf.new(1); g($x); $x = Buf.new(2); say $x
+=== return-the-param
+sub g($b) { $b.append(5); $b }; my $x = Buf.new(1); my $r = g($x); say $x; say $r; $x = Buf.new(2); say $x
+=== in-a-sub
+sub g($b) { $b.append(5); 1 }; sub go { my $x = Buf.new(1); g($x); $x = Buf.new(2); say $x }; go()
+=== chain-of-calls
+sub inner($b) { $b.append(5); 1 }; sub outer($c) { inner($c); 1 }; my $x = Buf.new(1); outer($x); say $x; $x = Buf.new(2); say $x
+=== method-param
+class C { method m($b) { $b.append(5); 1 } }; my $x = Buf.new(1); C.m($x); say $x; $x = Buf.new(2); say $x
+=== multi-param
+multi g($b) { $b.append(5); 1 }; my $x = Buf.new(1); g($x); $x = Buf.new(2); say $x
+=== named-param
+sub g(:$b) { $b.append(5); 1 }; my $x = Buf.new(1); g(:b($x)); say $x; $x = Buf.new(2); say $x
+=== s-op-on-param-still-refused
+sub g($s) { $s ~~ s/a/b/; 1 }; my $x = "a"; try g($x); say $!.^name; $x = "c"; say $x
+=== readonly-param-assign-still-refused
+sub g($b) { $b = Buf.new(9); 1 }; my $x = Buf.new(1); try g($x); say $!.^name; $x = Buf.new(2); say $x
+=== caller-is-readonly-param
+sub g($b) { $b.append(5); 1 }; sub f($p) { g($p); try { $p = 1 }; say $!.^name; say $p }; f(Buf.new(1))
+=== array-param
+sub g(@a) { @a.push(5); 1 }; my @x = 1; g(@x); say @x; @x = 2; say @x
+=== blob-param
+sub g($b) { $b.elems }; my $x = Blob.new(1); g($x); $x = Blob.new(2); say $x
+=== module-ident-from-interpreted-caller
+use lib '../lib'; use CopyBackLib; via-ident()
+=== module-ident-last-from-interpreted-caller
+use lib '../lib'; use CopyBackLib; via-ident-last()
+=== module-poke-from-interpreted-caller
+use lib '../lib'; use CopyBackLib; via-poke()
+=== module-grow-from-interpreted-caller
+use lib '../lib'; use CopyBackLib; via-grow()
