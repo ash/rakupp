@@ -422,6 +422,8 @@ void rakuppRegisterModuleDist(const std::string& module, const std::string& dist
 // An embedded module's export tags, as scanExportTags read them from its source
 // at compile time (the binary carries no source): X::Import::NoSuchTag needs them.
 void rakuppRegisterModuleTags(const std::string& module, const std::string& spaceSeparated);
+// …and that it is a slang (rakuppIsSlangSource), which the binary cannot read without the source either
+void rakuppRegisterSlangModule(const std::string& module);
 std::optional<std::set<std::string>> scanExportTags(const std::string& src);   // (InterpreterModules.cpp)
 void rakuppRegisterDistResource(const std::string& distKey, const std::string& key,
                                 const std::string& rel, const char* bytes, size_t len);

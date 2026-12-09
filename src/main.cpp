@@ -1579,6 +1579,7 @@ static int compileToExe(const std::string& src, const std::string& srcName, std:
                 "                  void rakuppRegisterModuleSource(const std::string&, const char*, std::size_t);\n"
                 "                  void rakuppRegisterModuleDist(const std::string&, const std::string&);\n"
                 "                  void rakuppRegisterModuleTags(const std::string&, const std::string&);\n"
+                "                  void rakuppRegisterSlangModule(const std::string&);\n"
                 "                  void rakuppRegisterDistResource(const std::string&, const std::string&,"
                 " const std::string&, const char*, std::size_t);\n"
                 "                  void rakuppRegisterDistMeta(const std::string&, const char*, std::size_t); }\n";

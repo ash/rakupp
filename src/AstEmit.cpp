@@ -18,6 +18,7 @@
 #include "Ast.h"
 #include "AstSerial.h"
 #include "Interpreter.h"
+#include "Slang.h"
 #include <ostream>
 #include <sstream>
 #include <vector>
@@ -69,6 +70,9 @@ void emitModuleTable(const std::vector<BundledModule>& mods, std::ostream& decls
             for (auto& t : *tags) list += (list.empty() ? "" : " ") + t;
             calls << "  rakupp::rakuppRegisterModuleTags(" << S(mods[i].name) << ", " << S(list) << ");\n";
         }
+        // whether it registers a slang, as the disk loader judges from the source (#311)
+        if (mods[i].name != "Slangify" && mods[i].name != "if" && rakuppIsSlangSource(mods[i].src))
+            calls << "  rakupp::rakuppRegisterSlangModule(" << S(mods[i].name) << ");\n";
         // --bundle parses the MAIN program at run time, and that parse scans each
         // `use`d module for the operators it declares. Carry the source for it.
         if (withSources) {

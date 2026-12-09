@@ -908,6 +908,8 @@ static std::map<std::string, std::set<std::string>>& embeddedModuleTags() {
     static std::map<std::string, std::set<std::string>> m;
     return m;
 }
+static std::set<std::string>& embeddedSlangModules() { static std::set<std::string> s; return s; }
+void rakuppRegisterSlangModule(const std::string& module) { embeddedSlangModules().insert(module); }
 void rakuppRegisterModuleTags(const std::string& module, const std::string& spaceSeparated) {
     auto& tags = embeddedModuleTags()[module];
     std::istringstream in(spaceSeparated);
@@ -2111,6 +2113,10 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
         if (okEmbedded) {
             if (traceLoad) fprintf(stderr, "[Load] %s <- embedded in this binary\n", name.c_str());
             if (auto t = embeddedModuleTags().find(name); t != embeddedModuleTags().end()) srcExportTags = t->second;
+            // a slang, as the disk path below marks one: its EXPORT is the host's
+            // to run, and its missing `$*LANG` here is no news (#311). The build
+            // says which embedded modules are slangs (emitModuleTable).
+            if (embeddedSlangModules().count(name)) slangModules_.insert(name);
             // Its distribution travelled with it (MODULES-PLAN B3): bind
             // %?RESOURCES and $?DISTRIBUTION exactly as the two disk paths below
             // do, or a module that reads a resource sees an empty hash and dies
