@@ -5195,7 +5195,7 @@ public:
     // from the role body, where the consumer's `my enum MyBits` never was.
     std::unordered_map<std::string, Value> enumPairs_;
     std::unordered_map<std::string, int> enumLangRev_;   // enum name → the revision it was declared under
-    std::map<std::string, std::string> namedRegex_, namedRegexKind_; // lexical `my regex NAME {…}` -> pattern/kind
+    StampedMap<std::string> namedRegex_, namedRegexKind_; // lexical `my regex NAME {…}` -> pattern/kind
     // …and the same source, reachable from the ROUTINE a named regex also
     // defines (`&NAME`). An EXPORTED token reaches its importer only as that
     // routine — the map above holds what the importing unit declared, not what

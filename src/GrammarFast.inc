@@ -2118,7 +2118,11 @@ bool parseNodeSame(const ParseNode& a, const ParseNode& b, std::string& why) {
 // again on the way in; any change, and the image is dropped.
 namespace {
 struct GrammarImage {
-    std::string print;
+    std::shared_ptr<const std::string> print;   // GrammarTable::print
+    bool viaHow = false;
+    bool isFor(const GrammarMatcher& gm) const {
+        return viaHow == (bool)gm.hooks.viaHow && (print == gm.table->print || *print == *gm.table->print);
+    }
     std::map<std::string, std::unique_ptr<Regex>> cache;
     std::unordered_map<std::string, GrammarRuleMeta> metas;
     std::shared_ptr<void> fast;
@@ -2129,10 +2133,10 @@ struct GrammarImage {
 std::vector<std::unique_ptr<GrammarImage>>& grammarImages() { static thread_local std::vector<std::unique_ptr<GrammarImage>> v; return v; }
 }
 
-bool GrammarMatcher::adoptImage(const std::string& print) {
+bool GrammarMatcher::adoptImage() {
     auto& imgs = grammarImages();
     size_t at = imgs.size();
-    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i]->print == print) { at = i; break; }
+    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i]->isFor(*this)) { at = i; break; }
     if (at == imgs.size()) return false;
     GrammarImage img = std::move(*imgs[at]);
     imgs.erase(imgs.begin() + (long)at);   // in use: a nested parse of the same grammar builds its own
@@ -2156,13 +2160,14 @@ bool GrammarMatcher::adoptImage(const std::string& print) {
     return true;
 }
 
-void GrammarMatcher::stashImage(std::string print) {
+void GrammarMatcher::stashImage() {
     if (cache_.size() > 1024 || nameMeta_.empty()) return;   // (rules with arguments compile once per value)
     auto& imgs = grammarImages();
-    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i]->print == print) { imgs.erase(imgs.begin() + (long)i); break; }
+    for (size_t i = 0; i < imgs.size(); i++) if (imgs[i]->isFor(*this)) { imgs.erase(imgs.begin() + (long)i); break; }
     if (imgs.size() >= 8) imgs.erase(imgs.begin());
     auto img = std::make_unique<GrammarImage>();
-    img->print = std::move(print);
+    img->print = table->print;
+    img->viaHow = (bool)hooks.viaHow;
     img->cache = std::move(cache_);
     img->metas = std::move(nameMeta_);
     img->fast = std::move(fastState_);

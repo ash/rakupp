@@ -718,25 +718,50 @@ private:
 // continuation threaded THROUGH subrule calls, so `<a> <b>` can backtrack into
 // <a> when <b> fails. Supports parameterised rules `<r($x)>`, per-rule capture
 // frames, and records a ParseNode tree the interpreter turns into Match values.
+struct GrammarRule {
+    std::string pattern, kind; std::vector<std::string> params;
+    // `multi rule expr(0)` — candidates constrained to LITERAL argument
+    // values, in declaration order. A call evaluates its arguments once and
+    // takes the first candidate whose literals all match; none matching
+    // falls through to this rule's own body (the generic `multi rule
+    // expr($p)`), or fails outright when `litOnly` says there is no generic.
+    struct Lit { std::vector<std::string> args; std::string pattern, kind; };
+    std::vector<Lit> lits;
+    bool litOnly = false;
+    // Where the rule was written, as an index the interpreter hands out
+    // (0 = the parse's own scope): a token composed in from a role runs its
+    // code in the role's scope. See currentHome().
+    int home = 0;
+};
+
+// What a grammar's rules come to, through its parents and roles: everything a
+// parse reads about the grammar that is the same for every parse. It is built
+// once and shared, by parses on other threads too, so nothing in it may change
+// after grammarTableFor hands it out; whatever a parse finds out or keeps is
+// the GrammarMatcher's, which lives for one parse.
+struct Env;
+struct GrammarTable {
+    std::map<std::string, GrammarRule> rules;
+    std::map<std::string, std::vector<std::string>> protos; // proto name -> candidate rule names (`x:<sym>`)
+    // Each rule's HOME, the scope it was written in (GrammarRule::home indexes
+    // these; 0 = none). Held, so that an address in `key` cannot come to mean
+    // another scope.
+    std::vector<std::shared_ptr<Env>> homes{nullptr};
+    // the rules as one text, which a compiled image is kept under (adoptImage);
+    // null when the compiled matcher is off
+    std::shared_ptr<const std::string> print;
+    // What it was built from (GrammarTable.cpp, tableKey).
+    std::vector<uint64_t> key;
+};
+
 class GrammarMatcher {
 public:
-    struct Rule {
-        std::string pattern, kind; std::vector<std::string> params;
-        // `multi rule expr(0)` — candidates constrained to LITERAL argument
-        // values, in declaration order. A call evaluates its arguments once and
-        // takes the first candidate whose literals all match; none matching
-        // falls through to this rule's own body (the generic `multi rule
-        // expr($p)`), or fails outright when `litOnly` says there is no generic.
-        struct Lit { std::vector<std::string> args; std::string pattern, kind; };
-        std::vector<Lit> lits;
-        bool litOnly = false;
-        // Where the rule was written, as an index the interpreter hands out
-        // (0 = the parse's own scope): a token composed in from a role runs its
-        // code in the role's scope. See currentHome().
-        int home = 0;
-    };
-    std::map<std::string, Rule> rules;
-    std::map<std::string, std::vector<std::string>> protos; // proto name -> candidate rule names (`x:<sym>`)
+    using Rule = GrammarRule;
+    explicit GrammarMatcher(std::shared_ptr<const GrammarTable> t)
+        : table(std::move(t)), rules(table->rules), protos(table->protos) {}
+    const std::shared_ptr<const GrammarTable> table;
+    const std::map<std::string, Rule>& rules;
+    const std::map<std::string, std::vector<std::string>>& protos;
     GrammarHooks hooks; // interpreter callbacks for match-time evaluation (set by grammarParse)
 
     // Parse `input` from rule `top`. On success fills `out` (the tree) and returns
@@ -754,11 +779,11 @@ public:
                    long& endOut, long startPos, std::vector<ParseNode>& fireLog);
 
     // With RAKUPP_GRAMMAR_FAST: take back what an earlier matcher for the same
-    // grammar text compiled (adoptImage, before the parse, once rules, protos
-    // and hooks are set), and hand it on afterwards (stashImage, which leaves
+    // grammar text compiled (adoptImage, before the parse, once the hooks are
+    // set), and hand it on afterwards (stashImage, which leaves
     // this matcher fit only for destruction). See GrammarFast.inc.
-    bool adoptImage(const std::string& print);
-    void stashImage(std::string print);
+    bool adoptImage();
+    void stashImage();
     std::shared_ptr<void> fastState_;   // the compiled matcher's lowered rules
 
     // Called by Regex::matchNode for a `<name(args)>` subrule; threads `k` through

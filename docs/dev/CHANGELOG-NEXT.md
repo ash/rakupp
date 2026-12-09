@@ -16,6 +16,14 @@ here.*
 
 ### Faster
 
+- **A grammar's rule table is kept between parses**: every `.parse` collected
+  the grammar's rules again, through all its parents and roles, which for a
+  large grammar and a short text was most of the work. The 15 names of a
+  DSL::Entity::Geographics script take 5.1 ms a pass instead of 13.4. The table
+  is read-only and checked on every parse against what it was built from, so a
+  rule added later is seen. `RAKUPP_GRAMMAR_TABLE_CHECK=FILE` compares it with
+  a new one at each use.
+
 ### Fixed: silent wrong answers
 
 - **A `Whatever` subscript takes every key, wherever it came from**: `%h{$k}`

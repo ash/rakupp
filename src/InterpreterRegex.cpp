@@ -1,6 +1,7 @@
 // InterpreterRegex.cpp — regexes, substitution, grammars and hyperoperators
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
+#include "GrammarTable.h"
 #include "InterpreterParts.h"
 #include "IntOps.h"           // add_ovf & co.: the hyper kernels' Int arithmetic
 #include <atomic>
@@ -191,7 +192,7 @@ static size_t rxDeclEnd(const std::string& p, size_t i) {
 // is compiled once per grammar, so the atom becomes a `<{ … }>` block marked
 // "\x01L" (rxLiteralAlternatives reads the mark), and the value is looked up
 // at match time like any other code in the rule.
-static std::string grammarArrayAtoms(const std::string& pat) {
+std::string grammarArrayAtoms(const std::string& pat) {
     if (pat.find('@') == std::string::npos) return pat;
     std::string out;
     out.reserve(pat.size() + 16);
@@ -1215,7 +1216,7 @@ LexRegexLookup Interpreter::lexRegexLookup() {
         // a body that reads a variable or an array is only known when it runs
         if (it == namedRegex_.end() || rxNeedsScalarPass(it->second) || it->second.find('@') != std::string::npos)
             return nullptr;
-        const std::string& kind = namedRegexKind_[name];
+        const std::string& kind = namedRegexKind_.value(name);
         return compileRegexCached(it->second, kind == "rule" ? "sr" : kind == "token" ? "r" : "");
     };
 }
@@ -1289,7 +1290,7 @@ void Interpreter::lexSubResolver(SubResolver& resolver, std::set<std::string>& l
                 struct CurRestore { std::shared_ptr<Env>& cur; std::shared_ptr<Env> saved;
                     ~CurRestore() { cur = saved; } } curRestore{tctx().cur, tctx().cur};
                 tctx().cur = env;
-                const std::string& kind = namedRegexKind_[sig];
+                const std::string& kind = namedRegexKind_.value(sig);
                 std::string flags = kind == "rule" ? "sr" : kind == "token" ? "r" : "";
                 auto sub = compileRegexCached(rxInterpArrays(interpRegexPattern(sit->second)), flags);
                 return sub->matchAt(subj, pos, out, resolver, &lexNames, useHooks);
@@ -1338,7 +1339,7 @@ void Interpreter::lexSubResolver(SubResolver& resolver, std::set<std::string>& l
                                 "No such method '" + name + "' for invocant of type 'Match'"};
             out.from = pos; out.to = pos; out.matched = true; return true;
         }
-        const std::string& kind = namedRegexKind_[name];
+        const std::string& kind = namedRegexKind_.value(name);
         std::string flags = kind == "rule" ? "sr"       // rule:  sigspace + ratchet
                           : kind == "token" ? "r"        // token: ratchet (no backtracking)
                           : "";                          // regex: backtracking, no sigspace
@@ -2776,118 +2777,22 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
 
     // Gather every rule (walking the inheritance chain; child overrides parent)
     // into a backtrackable GrammarMatcher.
-    GrammarMatcher gm;
-    // Rule names in DECLARATION order (base grammar first, then derived), so proto
-    // candidates keep source order — the final LTM tie-break (S05: earliest-declared
-    // wins on an equal-length, equal-specificity match). A std::map would give
-    // alphabetical order and silently mis-rank ties.
-    std::vector<std::string> declOrder;
-    std::set<std::string> declSeen;
-    // Each rule's HOME — the scope it was written in (Rule::home indexes
-    // homes->envs; 0 = none). A token composed in from a role has the role's:
-    // `<?{ is-fuzzy-match(…) }>` names a sub the role's FILE imported, which the
-    // grammar's file may never have seen (DSL::Shared's roles). `eff` is what
-    // the match scope hangs off while such a rule's code runs, filled in once
-    // the parse's own home is known; null where nothing has to change.
+    // The rules are the grammar's, shared with its other parses and const;
+    // everything below this line belongs to this parse alone.
+    const std::shared_ptr<const GrammarTable> table = grammarTableFor(g, namedRegex_, namedRegexKind_);
+    GrammarMatcher gm(table);
+    // A token composed in from a role runs its code in the role's scope
+    // (GrammarTable::homes): `<?{ is-fuzzy-match(…) }>` names a sub the role's
+    // FILE imported, which the grammar's file may never have seen (DSL::Shared's
+    // roles). `eff` is what the match scope hangs off while such a rule's code
+    // runs, filled in once the parse's own home is known; null where nothing
+    // has to change.
     struct RuleHomes {
-        std::vector<std::shared_ptr<Env>> envs{nullptr};
         std::vector<std::shared_ptr<Env>> eff;
         Env* matchScope = nullptr;
         bool any = false; // some rule needs a swap
     };
     auto homes = std::make_shared<RuleHomes>();
-    std::map<Env*, int> homeIdx;
-    auto homeOf = [&](const std::shared_ptr<Env>& e) -> int {
-        if (!e) return 0;
-        auto it = homeIdx.find(e.get());
-        if (it != homeIdx.end()) return it->second;
-        homes->envs.push_back(e);
-        return homeIdx[e.get()] = (int)homes->envs.size() - 1;
-    };
-    // MOST DERIVED FIRST. Within one grammar the earliest declaration wins an LTM
-    // tie; ACROSS inheritance (and role composition, which puts the composed role
-    // in the parent slot) the derived declaration wins, exactly as method
-    // resolution does. Walking the base first made a base candidate outrank the
-    // derived one on every tie — `token h100:sym<General>` beat
-    // `token h100:sym<Spanish>` on the same text, so the General ACTION ran and
-    // Lingua::NumericWordForms read "ciento sesenta y tres" as 63.
-    std::function<void(ClassInfo*)> collect = [&](ClassInfo* c) {
-        if (!c) return;
-        for (auto& r : c->rules) {
-            if (gm.rules.count(r.first)) continue; // a more-derived declaration already won
-            GrammarMatcher::Rule rule;
-            rule.pattern = grammarArrayAtoms(r.second);
-            rule.kind = c->ruleKind.count(r.first) ? c->ruleKind.at(r.first) : "token";
-            auto hit = c->ruleHome.find(r.first);
-            rule.home = homeOf(hit != c->ruleHome.end() ? hit->second : c->declEnv);
-            auto pit = c->ruleParams.find(r.first);
-            if (pit != c->ruleParams.end()) rule.params = pit->second;
-            // `multi rule expr(0)`: attach the literal-value candidates of this
-            // name, in declaration order, so a call can dispatch on its argument
-            // values before binding the generic candidate's parameters.
-            if (const std::vector<std::string>* lc = c->findRuleLitCands(r.first)) {
-                for (auto& key : *lc) {
-                    auto pt = c->findRule(key);
-                    auto ar = c->ruleLitArgs.find(key);
-                    if (!pt || ar == c->ruleLitArgs.end()) continue;
-                    GrammarMatcher::Rule::Lit lit;
-                    lit.args = ar->second;
-                    lit.pattern = grammarArrayAtoms(*pt);
-                    auto ki = c->ruleKind.find(key);
-                    lit.kind = ki != c->ruleKind.end() ? ki->second : rule.kind;
-                    rule.lits.push_back(std::move(lit));
-                }
-                rule.litOnly = c->ruleLitOnly.count(r.first) > 0;
-            }
-            gm.rules[r.first] = std::move(rule);
-        }
-        for (auto& nm : c->ruleOrder) if (declSeen.insert(nm).second) declOrder.push_back(nm);
-        collect(c->parent.get());
-        // `class G does A does B` puts A in the parent slot and B (and every
-        // further role) in extraParents — which nothing here ever walked, so a
-        // SECOND sibling role's rules simply did not exist in the grammar.
-        // DSL::Shared composes three roles into every grammar and lost two.
-        for (auto& p : c->extraParents) collect(p.get());
-    };
-    collect(g);
-    // `<name>` where the grammar chain declares no such rule but a LEXICAL
-    // `my regex/token/rule name {…}` is in scope: Rakudo resolves the subrule
-    // to the lexical routine. Getopt::Long keeps its shared `rule name`
-    // OUTSIDE the grammar and parses every option spec through it — without
-    // this the subrule matched nothing and no spec ever parsed. Grammar rules
-    // win on a name clash (checked first), same shadowing as the plain-regex
-    // resolver's.
-    for (auto& kv : namedRegex_) {
-        if (gm.rules.count(kv.first)) continue;
-        GrammarMatcher::Rule rule;
-        rule.pattern = grammarArrayAtoms(kv.second);
-        auto kit = namedRegexKind_.find(kv.first);
-        rule.kind = (kit != namedRegexKind_.end() && !kit->second.empty()) ? kit->second : "regex";
-        gm.rules[kv.first] = std::move(rule);
-    }
-    // Safety net: any rule not seen via ruleOrder still gets ranked (append in map order).
-    for (auto& r : gm.rules) if (declSeen.insert(r.first).second) declOrder.push_back(r.first);
-
-    // Register protoregex candidates: `element:<null>` / `element:sym<x>` is a
-    // candidate of proto `element`; matching `<element>` tries them all (LTM).
-    for (auto& nm : declOrder) {
-        size_t c = nm.find(":sym<");
-        if (c == std::string::npos) c = nm.find(":sym\xC2\xAB"); // :sym«…»
-        if (c == std::string::npos) c = nm.find(":<");
-        // a PLAIN adverb candidate — `token match:character-class { … }` — is a
-        // proto member too (IO::Glob's whole matcher is built from these); any
-        // `name:key` where key is a bare identifier counts, parens excluded
-        // (`:foo('x')` carries an argument, not a candidate tag)
-        if (c == std::string::npos) {
-            size_t p2 = nm.find(':');
-            if (p2 != std::string::npos && p2 > 0 && p2 + 1 < nm.size() &&
-                (ascii::isalpha((unsigned char)nm[p2 + 1]) || nm[p2 + 1] == '_') &&
-                nm.find('(', p2) == std::string::npos &&
-                nm.find('<', p2) == std::string::npos)
-                c = p2;
-        }
-        if (c != std::string::npos && c > 0) gm.protos[nm.substr(0, c)].push_back(nm);
-    }
 
     // Wire the match-time interpreter hooks. Embedded Raku (`<?{…}>` assertions,
     // `:my`/`{…}` side-effects, `$var` atoms, `** {…}` bounds) is parsed once (cached)
@@ -3588,16 +3493,16 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // code runs. A home already on the caller's chain needs nothing when
         // the match scope hangs off the caller.
         homes->matchScope = matchScope.get();
-        homes->eff.assign(homes->envs.size(), nullptr);
-        for (size_t i = 1; i < homes->envs.size(); i++) {
-            Env* e = homes->envs[i].get();
+        homes->eff.assign(table->homes.size(), nullptr);
+        for (size_t i = 1; i < table->homes.size(); i++) {
+            Env* e = table->homes[i].get();
             if (e == matchScope->parent.get()) continue;
             if (!callerDyn) {
                 bool on = false;
                 for (Env* w = matchScope->parent.get(); w && !on; w = w->parent.get()) on = (w == e);
                 if (on) continue;
             }
-            homes->eff[i] = homes->envs[i];
+            homes->eff[i] = table->homes[i];
             homes->any = true;
         }
         struct CallerDynG {
@@ -3646,29 +3551,12 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
             // nothing; then this is the parse it always was.
             const int fastMode = (ruleArgs && !ruleArgs->empty()) ? 0 : grammarFastMode();
             bool fastDone = false;
-            // the grammar's whole text: what its compiled image is kept under
-            std::string imagePrint;
             lazyBuild = fastMode == 1;
-            if (fastMode) {
-                for (auto& r : gm.rules) {
-                    imagePrint += r.first; imagePrint += '\x1f';
-                    imagePrint += r.second.kind; imagePrint += '\x1f';
-                    imagePrint += r.second.pattern; imagePrint += '\x1f';
-                    for (auto& pm : r.second.params) { imagePrint += pm; imagePrint += '\x1d'; }
-                    for (auto& lc : r.second.lits) {
-                        imagePrint += '\x1c';
-                        for (auto& la : lc.args) { imagePrint += la; imagePrint += '\x1d'; }
-                        imagePrint += lc.kind; imagePrint += '\x1d'; imagePrint += lc.pattern;
-                    }
-                    imagePrint += r.second.litOnly ? "\x1e!" : "\x1e";
-                }
-                imagePrint += gm.hooks.viaHow ? 'H' : 'h';
-                gm.adoptImage(imagePrint);
-            }
+            if (fastMode) gm.adoptImage();
             struct ImageKeep {
-                GrammarMatcher& gm; std::string& print;
-                ~ImageKeep() { if (!print.empty() && !std::uncaught_exceptions()) gm.stashImage(std::move(print)); }
-            } imageKeep{gm, imagePrint};
+                GrammarMatcher& gm; bool on;
+                ~ImageKeep() { if (on && !std::uncaught_exceptions()) gm.stashImage(); }
+            } imageKeep{gm, fastMode != 0};
             if (fastMode) {
                 ParseNode ftree; long fend = -1;
                 std::vector<ParseNode> ffires;

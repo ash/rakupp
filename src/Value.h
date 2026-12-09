@@ -19,6 +19,7 @@
 
 #include "IStr.h"
 #include "SlabPool.h"
+#include "Stamped.h"
 #include "Ref.h"
 
 namespace rakupp {
@@ -2435,22 +2436,36 @@ struct ClassInfo {
     std::shared_ptr<const AttrLayout> attrLayout;
     ValueMap methods; // Code values (closures)
     std::set<std::string> exportedMethods; // `method m is export` — `import Class` gives a sub form
-    std::map<std::string, std::string> rules; // grammar token/rule/regex -> pattern
+    // The rules a type declares. Stamped: a grammar's rule table is kept between
+    // parses (grammarTableFor), and what it is built from is these, declEnv and
+    // the parents. A new field it reads goes into ruleStamp() too.
+    StampedMap<std::string> rules; // grammar token/rule/regex -> pattern
     // …and, for a rule COPIED in from a composed role, the scope it was written
     // in (the role's declEnv): its `<?{ f() }>` sees the role file's imports,
     // not the grammar's. Absent for the type's own rules, whose home is declEnv.
-    std::map<std::string, std::shared_ptr<Env>> ruleHome;
-    std::vector<std::string> ruleOrder; // rule names in DECLARATION order (proto LTM tie-break)
-    std::map<std::string, std::string> ruleKind; // name -> "token"/"rule"/"regex"
+    StampedMap<std::shared_ptr<Env>> ruleHome;
+    StampedNames ruleOrder; // rule names in DECLARATION order (proto LTM tie-break)
+    StampedMap<std::string> ruleKind; // name -> "token"/"rule"/"regex"
     std::map<std::string, std::tuple<std::string, std::string, int>> rulePod; // name -> (pod, trailing part, line)
-    std::map<std::string, std::vector<std::string>> ruleParams; // name -> positional param var names ($indent…)
+    StampedMap<std::vector<std::string>> ruleParams; // name -> positional param var names ($indent…)
     // `multi rule expr(0)` / `multi token pred(3)`: candidates constrained to
     // LITERAL argument values. They share a name, so each is stored in `rules`
     // under a mangled key (name \x1f lit \x1e lit …) and listed here against the
     // plain name, in declaration order. Empty for every grammar that has none.
-    std::map<std::string, std::vector<std::string>> ruleLitCands; // name -> mangled candidate keys
-    std::map<std::string, std::vector<std::string>> ruleLitArgs;  // mangled key -> its literal values
-    std::set<std::string> ruleLitOnly; // names whose candidates are ALL literal (no generic body to fall back on)
+    StampedMap<std::vector<std::string>> ruleLitCands; // name -> mangled candidate keys
+    StampedMap<std::vector<std::string>> ruleLitArgs;  // mangled key -> its literal values
+    StampedMap<bool> ruleLitOnly; // names whose candidates are ALL literal (no generic body to fall back on)
+    // The last change to any of the above. Stamps only grow, so the latest one
+    // stands for all of them.
+    uint64_t ruleStamp() const {
+        uint64_t s = 0;
+        for (uint64_t x : {rules.stamp(), ruleHome.stamp(), ruleOrder.stamp(), ruleKind.stamp(), ruleParams.stamp(),
+                           ruleLitCands.stamp(), ruleLitArgs.stamp(), ruleLitOnly.stamp()})
+            if (x > s) s = x;
+        return s;
+    }
+    // the table its last parse used (grammarTableFor); read and replaced atomically
+    std::shared_ptr<const struct GrammarTable> grammarTable;
     bool isGrammar = false;
     bool isRole = false;
     signed char langRev = -1; // the language revision it was declared under (`.^language-revision`)
@@ -2676,9 +2691,9 @@ struct ClassInfo {
             std::string key = name; key += '\x1f';
             for (size_t i = 0; i < lits.size(); i++) { if (i) key += '\x1e'; key += lits[i]; }
             rules[key] = pattern; ruleKind[key] = kind; ruleLitArgs[key] = lits;
-            auto& cands = ruleLitCands[name];
-            if (std::find(cands.begin(), cands.end(), key) == cands.end()) cands.push_back(key);
-            if (!rules.count(name)) { rules[name] = pattern; ruleKind[name] = kind; ruleOrder.push_back(name); ruleLitOnly.insert(name); }
+            std::vector<std::string> cands = ruleLitCands.value(name);
+            if (std::find(cands.begin(), cands.end(), key) == cands.end()) { cands.push_back(key); ruleLitCands[name] = cands; }
+            if (!rules.count(name)) { rules[name] = pattern; ruleKind[name] = kind; ruleOrder.push_back(name); ruleLitOnly[name] = true; }
             return;
         }
         rules[name] = pattern; ruleKind[name] = kind;

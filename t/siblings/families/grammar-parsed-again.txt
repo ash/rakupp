@@ -1,0 +1,116 @@
+# A grammar's rule table is kept between parses (GrammarTable.cpp). The class: a later parse
+# answers as the first one would have, had it come second. Nothing a parse did is left for the
+# next, and a rule added, replaced or composed in between is seen.
+=== same-text
+grammar G { token TOP { <w>+ % ',' }; token w { \w+ } }
+say G.parse('a,b').raku eq G.parse('a,b').raku; say G.parse('a,b')<w>.elems; say G.parse('a,b,c')<w>.elems; say G.parse('a')<w>.elems;
+=== fail-between
+grammar G { token TOP { <w> ';' }; token w { \w+ } }
+say ~G.parse('ab;'); say so G.parse('ab'); say ~G.parse('cd;'); say so G.parse(''); say ~G.parse('ef;')<w>;
+=== add-method-new
+grammar G { token TOP { <w> } ; token w { \w+ } }
+say so G.parse('a'); G.^add_method('num', token { \d+ }); G.^compose; say ~G.parse('12', :rule<num>); say so G.parse('a');
+=== augment
+use MONKEY-TYPING; grammar G { token TOP { \w+ } }
+say so G.parse('a'); augment class Int { method zz { 1 } }; say so G.parse('a'); say 1.zz;
+=== derived-after
+grammar A { token TOP { <w> }; token w { \d+ } }
+say so A.parse('12'); say so A.parse('ab');
+grammar B is A { token w { <[a..z]>+ } }
+say so B.parse('ab'); say so B.parse('12'); say so A.parse('12'); say so A.parse('ab');
+=== two-derived
+grammar A { token TOP { <w> }; token w { x } }; grammar B is A { token w { b } }; grammar C is A { token w { c } }
+for ^2 { say (A, B, C).map({ my \g = $_; <x b c>.map({ so g.parse($_) }).join(' ') }).join('|') }
+=== roles
+role R { token w { r+ } }; role S { token v { s+ } }; grammar G does R does S { token TOP { <w> <v> } }; grammar H does S { token TOP { <v> } }
+for ^2 { say so G.parse('rrs'); say so H.parse('ss'); say so H.parse('rs') }
+=== role-mixin
+role R { token w { z } }; grammar G { token TOP { <w> }; token w { a } }
+say so G.parse('a'); my $g = G.new but R; say so $g.parse('z'); say so G.parse('a'); say so G.parse('z');
+=== param-role
+role R[$c] { token w { $c } }; grammar G does R['a'] { token TOP { <w> } }; grammar H does R['b'] { token TOP { <w> } }
+for ^2 { say so G.parse('a'); say so G.parse('b'); say so H.parse('b'); say so H.parse('a') }
+=== anon-loop
+for 'a', 'b' -> $c { my $g = grammar { token TOP { <w> }; token w { $c } }; say so $g.parse('a'); say so $g.parse('b') }
+=== closure-sub
+sub t($c, $s) { my grammar G { token TOP { <w> }; token w { (\w) <?{ $0.Str eq $c }> } }; so G.parse($s) }
+say t('a', 'a'); say t('b', 'a'); say t('b', 'b'); say t('a', 'b');
+=== outer-var
+my $c = 'a'; grammar G { token TOP { <w> }; token w { $c } }
+say so G.parse('a'); $c = 'b'; say so G.parse('a'); say so G.parse('b');
+=== outer-array
+my @c = <a b>; grammar G { token TOP { @c } }
+say so G.parse('a'); say so G.parse('z'); @c.push('z'); say so G.parse('z'); @c = 'q',; say so G.parse('a');
+=== dynamic-var
+grammar G { token TOP { <w> }; token w { \w <?{ $/.Str eq $*C }> } }
+sub t($s, $*C) { so G.parse($s) }
+say t('a', 'a'); say t('a', 'b'); say t('b', 'b');
+=== my-state
+grammar G { token TOP { :my $n = 0; [ a { $n++ } ]+ { say $n } } }
+G.parse('aaa'); G.parse('a'); G.parse('aa');
+=== star-my
+grammar G { token TOP { :my @*S; <w>+ { say @*S } }; token w { (\w) { @*S.push(~$0) } } }
+G.parse('abc'); G.parse('d'); G.parse('ef');
+=== lexical-regex
+my token w { a }; grammar G { token TOP { <w> } }
+say so G.parse('a'); say so G.parse('b'); { my token v { b }; grammar H { token TOP { <v> } }; say so H.parse('b') }; say so G.parse('a');
+=== lexical-regex-later
+grammar G { token TOP { <x> }; token x { 1 } }
+say so G.parse('1'); { my token x { 2 }; say so '2' ~~ /<x>/; say so G.parse('1'); say so G.parse('2') }
+=== proto
+grammar G { token TOP { <e> }; proto token e {*}; token e:sym<a> { <sym> }; token e:sym<b> { <sym> } }
+say so G.parse('a'); say so G.parse('c'); grammar H is G { token e:sym<c> { <sym> } }
+say so H.parse('c'); say so H.parse('a'); say so G.parse('c'); say so G.parse('b');
+=== proto-tie
+grammar G { token TOP { <e> }; proto token e {*}; token e:sym<z> { \w+ }; token e:sym<a> { \w+ } }
+class A { method e:sym<z>($/) { say 'z' }; method e:sym<a>($/) { say 'a' } }
+G.parse('q', actions => A); grammar H is G { token e:sym<m> { \w+ } }; H.parse('q', actions => class { method e:sym<z>($/) { say 'z' }; method e:sym<m>($/) { say 'm' } }); G.parse('q', actions => A);
+=== actions-change
+grammar G { token TOP { <w> }; token w { \w+ } }
+class A { method w($/) { make 1 }; method TOP($/) { make $<w>.made } }; class B { method w($/) { make 2 }; method TOP($/) { make $<w>.made } }
+say G.parse('a', actions => A).made; say G.parse('a').made; say G.parse('a', actions => B).made; say G.parse('a', actions => A.new).made;
+=== actions-state
+grammar G { token TOP { <w>+ }; token w { \w } }; class A { has $.n = 0; method w($/) { $!n++ } }
+my $a = A.new; G.parse('abc', actions => $a); say $a.n; G.parse('ab', actions => $a); say $a.n; my $b = A.new; G.parse('a', actions => $b); say $b.n;
+=== kept-match
+grammar G { token TOP { <w>+ % ' ' }; token w { \w+ } }
+my $m = G.parse('one two'); my $n = G.parse('three'); say $m<w>.map(~*); say $n<w>.map(~*); say $m.orig; say $m<w>[1].from;
+=== nested-same
+grammar G { token TOP { <w> { say so G.parse('b', :rule<v>) } <v> }; token w { a }; token v { b } }
+say so G.parse('ab'); say so G.parse('ab'); say so G.parse('aa');
+=== nested-in-action
+grammar G { token TOP { <w> }; token w { \w+ } }
+my @l; class A { method w($m) { @l.push(~$m); G.parse($m.Str.substr(1), actions => A) if $m.chars > 1; @l.push($m.chars) } }
+say ~G.parse('abc', actions => A)<w>; say @l; @l = (); say ~G.parse('xy', actions => A)<w>; say @l;
+=== param-role-method
+role R[$c] { method c { $c }; token w { (\w) <?{ $0.Str eq self.c }> } }; grammar G does R['a'] { token TOP { <w> } }; grammar H does R['b'] { token TOP { <w> } }
+for ^2 { say so G.parse('a'); say so G.parse('b'); say so H.parse('b'); say so H.parse('a') }
+=== replace-rule
+grammar G { token TOP { <w> }; token w { a } }
+say so G.parse('a'); G.^method_table.elems; my \H = G.^name; grammar I is G { token TOP { <w> ** 2 } }; say so I.parse('aa'); say so I.parse('a'); say so G.parse('a'); say so G.parse('aa');
+=== dies-between
+grammar G { token TOP { <w> }; token w { (\w) { die 'no' if $0 eq 'x' } } }
+say so G.parse('a'); try G.parse('x'); say $!.message; say so G.parse('a'); say so G.parse('b');
+=== rule-args
+grammar G { token TOP($n) { <d($n)> }; token d($n) { a ** {$n} } }
+say so G.parse('aa', args => (2,)); say so G.parse('aa', args => (3,)); say so G.parse('aaa', args => (3,));
+=== literal-multi
+grammar G { token TOP { <e(0)> <e(1)> }; multi token e(0) { a }; multi token e(1) { b } }
+say so G.parse('ab'); say so G.parse('ba'); say so G.parse('ab');
+=== start-rule
+grammar G { token TOP { a }; token b { b }; regex c { c+ } }
+say so G.parse('b', :rule<b>); say so G.parse('a'); say so G.parse('b'); say so G.parse('cc', :rule<c>); say ~G.subparse('aZ'); say so G.parse('aZ');
+=== backtrack
+grammar G { regex TOP { <a> <b> }; regex a { x+ }; regex b { x y } }
+say ~G.parse('xxxy')<a>; say ~G.parse('xxy')<a>; say so G.parse('xy'); say ~G.parse('xxxxy')<a>;
+=== ws-override
+grammar A { rule TOP { a b } }; grammar B is A { token ws { '-'* } }
+for ^2 { say so A.parse('a b'); say so A.parse('a-b'); say so B.parse('a-b'); say so B.parse('a b') }
+=== eval-redeclare
+for 1, 2 -> $n { say EVAL "my grammar G \{ token TOP \{ '$n' } }; (so G.parse('1')) ~ ' ' ~ (so G.parse('2'))" }
+=== threads
+grammar G { token TOP { <w>+ % ',' }; token w { \w+ } }
+say await (^8).map(-> $i { start { (^20).map({ G.parse(join ',', 'a' xx $i + 1)<w>.elems }).unique.join } });
+=== add-method-twice
+my $g := Metamodel::GrammarHOW.new_type(name => 'N'); $g.^add_method('TOP', token { <x> }); $g.^add_method('x', token { a }); $g.^compose;
+say so $g.parse('a'); say so $g.parse('b'); $g.^add_method('y', token { b }); $g.^compose; say so $g.parse('b', :rule<y>); say so $g.parse('a');

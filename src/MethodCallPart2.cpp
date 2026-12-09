@@ -6712,7 +6712,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     auto rit = c->rules.find(mn);
                     if (rit == c->rules.end()) continue;
                     std::string pat = rit->second;
-                    std::string kind = c->ruleKind.count(mn) ? c->ruleKind[mn] : "regex";
+                    std::string kind = c->ruleKind.count(mn) ? c->ruleKind.at(mn) : "regex";
                     Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
                     code.code()->ciM().name = mn;
                     code.code()->ciM().isMethod = true;
@@ -6830,7 +6830,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     // this way, from `Metamodel::GrammarHOW.new_type`).
                     if (add.t == VT::Regex && ci->isGrammar) {
                         const std::string rn = args[0].toStr();
-                        ci->rules[rn] = add.s;
+                        ci->rules[rn] = add.s.copyText();
                         ci->ruleKind[rn] = add.hashKind.empty() ? std::string("regex") : add.hashKind.str();
                         ci->ruleLitOnly.erase(rn);
                         if (std::find(ci->ruleOrder.begin(), ci->ruleOrder.end(), rn) == ci->ruleOrder.end())
