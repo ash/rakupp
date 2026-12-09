@@ -50,3 +50,7 @@ my sub prefix:<half>($x) { "prefix $x" }; my sub half($x) { "sub $x" }; say half
 sub prefix:<double>($x) { 2 * $x }; sub double($x) { 10 * $x }; say -double(3); say 1 - double(3)
 === glued-after-word-prefix
 sub prefix:<double>($x) { 2 * $x }; sub double($x) { 10 * $x }; say double double(3)
+=== symbol-prefix-glued-paren
+sub prefix:<👨>($n) { "man $n" }; say 👨("J")
+=== unicode-word-glued-calls-sub
+sub prefix:<ñame>($n) { "p $n" }; sub ñame($n) { "s $n" }; say ñame(1); say ñame 1

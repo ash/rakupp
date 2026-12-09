@@ -76,3 +76,10 @@
 === glued-after-word-prefix
 | 12
 [exit 0]
+=== symbol-prefix-glued-paren
+| man J
+[exit 0]
+=== unicode-word-glued-calls-sub
+| s 1
+| p 1
+[exit 0]

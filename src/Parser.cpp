@@ -4026,7 +4026,8 @@ ExprPtr Parser::parsePrefix(bool tight) {
     // does a glued one right after a prefix, as in Rakudo: `-double(1)` (#304).
     if ((cur().kind == Tok::Op || cur().kind == Tok::Ident) && userPrefix_.count(cur().text) &&
         !(cur().kind == Tok::Ident && (cur().text == "so" || cur().text == "not")) &&
-        !(!afterPrefix && cur().kind == Tok::Ident && peek().kind == Tok::LParen && !peek().spaceBefore)) {
+        !(!afterPrefix && cur().kind == Tok::Ident && uniIdentCharAt(cur().text, 0, true) &&   // (a WORD: `👨(…)` stays the prefix)
+          peek().kind == Tok::LParen && !peek().spaceBefore)) {
         auto u = std::make_unique<Unary>();
         u->op = advance().text;
         auto lb = userPrefixBp_.find(u->op);
