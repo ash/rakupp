@@ -958,6 +958,12 @@ jobs:
             rakulang-*.whl
           if-no-files-found: error
 
+      # Versioned copies beside the stable names: tools/ci-versioned-assets.sh.
+      - name: Versioned copies of the release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: sh tools/ci-versioned-assets.sh "$GITHUB_REF_NAME" rakupp-${{ matrix.name }}.* rakupp-setup-windows-x64.*
+
       - name: Attach to Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
@@ -967,6 +973,7 @@ jobs:
             rakupp-${{ matrix.name }}.*
             rakupp-setup-windows-x64.*
             rakulang-*.whl
+            versioned/*
 
   # The container image, ghcr.io/ash/rakupp, for linux/amd64 and linux/arm64.
   # The Dockerfile builds nothing: it downloads the tag's rakupp-linux-<arch>
@@ -1331,12 +1338,20 @@ jobs:
           path: rakupp-openbsd-x86_64.tar.gz*
           if-no-files-found: error
 
+      # Versioned copies beside the stable names: tools/ci-versioned-assets.sh.
+      - name: Versioned copies of the release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: sh tools/ci-versioned-assets.sh "$GITHUB_REF_NAME" rakupp-openbsd-x86_64.tar.gz*
+
       - name: Attach to Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           make_latest: ${{ needs.release-meta.outputs.latest }}
-          files: rakupp-openbsd-x86_64.tar.gz*
+          files: |
+            rakupp-openbsd-x86_64.tar.gz*
+            versioned/*
 
   # Linux on RISC-V (riscv64), cross-compiled. GitHub has no RISC-V runner,
   # and building for one does not need one: Clang on this x86-64 runner targets
@@ -1461,12 +1476,20 @@ jobs:
           path: rakupp-linux-riscv64.tar.gz*
           if-no-files-found: error
 
+      # Versioned copies beside the stable names: tools/ci-versioned-assets.sh.
+      - name: Versioned copies of the release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: sh tools/ci-versioned-assets.sh "$GITHUB_REF_NAME" rakupp-linux-riscv64.tar.gz*
+
       - name: Attach to Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           make_latest: ${{ needs.release-meta.outputs.latest }}
-          files: rakupp-linux-riscv64.tar.gz*
+          files: |
+            rakupp-linux-riscv64.tar.gz*
+            versioned/*
 
   # Alpine, and every other Linux whose libc is musl. The linux-* archives the
   # build job makes are glibc builds, and on a musl system they do not start
@@ -1606,12 +1629,20 @@ jobs:
           path: rakupp-${{ matrix.name }}.tar.gz*
           if-no-files-found: error
 
+      # Versioned copies beside the stable names: tools/ci-versioned-assets.sh.
+      - name: Versioned copies of the release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: sh tools/ci-versioned-assets.sh "$GITHUB_REF_NAME" rakupp-${{ matrix.name }}.tar.gz*
+
       - name: Attach to Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           make_latest: ${{ needs.release-meta.outputs.latest }}
-          files: rakupp-${{ matrix.name }}.tar.gz*
+          files: |
+            rakupp-${{ matrix.name }}.tar.gz*
+            versioned/*
 
   # `curl -fsSL https://raku.online/install.sh | sh` is the headline install
   # command in the README, in docs/guide/INSTALL.md and on the front page — and

@@ -446,6 +446,12 @@ targets — except RISC-V, which is cross-compiled and tested under emulation:
 | Windows, x64 | `rakupp-windows-x64.zip` — MSVC, static CRT, no redistributable |
 | Windows, x64 (MinGW) | `rakupp-windows-x64-mingw.zip` — for a MinGW-w64 / MSYS2 toolchain |
 
+Each archive is also attached under a name that carries the version,
+`rakupp-<version>-<platform>`: `rakupp-6.1.0-linux-x86_64.tar.gz` is the same
+file as that release's `rakupp-linux-x86_64.tar.gz`. Use the versioned name
+when a tool reads the version from the file name, and the plain one for a link
+that always means the newest release (`releases/latest/download/…`).
+
 Every installer on this page is this section done for you — download, checksum,
 unpack, `PATH`. To do it by hand, unpack keeping the `bin/ lib/ include/`
 layout together (that's what `--exe` uses) and put `bin/` on your `PATH`. A
