@@ -1,0 +1,112 @@
+# grammar-self-is-the-cursor/rulecall-my answered False since the compiled grammar matcher became
+# the default (ee455fbe): `self.num` in an assertion calls a rule that no rule names as `<num>`,
+# so it was not made ready before the parse, and when it holds code of its own (`:my`, a block)
+# the matcher gave up in the middle of the caller's block, silently: the block ended there.
+# The class: a rule that only the program's code calls (`self.rule` in a block, an assertion,
+# `:my`, an argument, a method the code calls) is matched like one a rule names, whatever is
+# in it: a block, an assertion, `:my`, parameters, a proto, a rule of a parent or a role.
+=== callee-plain
+grammar G { token num { \d+ }; token TOP { \w+ { say self.num.Str } } }
+say so G.parse('12a');
+=== callee-block
+grammar G { token num { \d+ { say 'in num' } }; token TOP { \w+ { say self.num.Str } } }
+say so G.parse('12a');
+=== callee-my
+grammar G { token num { :my $n = 5; \d+ { say $n } }; token TOP { \w+ { say self.num.Str } } }
+say so G.parse('12a');
+=== callee-assertion
+grammar G { token num { \d+ <?{ $/.Str.chars == 2 }> }; token TOP { \w+ { say self.num.Str; say self.pos } } }
+say so G.parse('12a'); say so G.parse('123');
+=== callee-fails
+grammar G { token num { \d+ { say 'tried' } }; token TOP { \w+ { say self.num.defined; say self.num.^name } } }
+say so G.parse('ab');
+=== callee-with-parameter
+grammar G { token rep($n) { \d ** {$n} }; token TOP { \w+ { say self.rep(2).Str; say self.rep(1).Str } } }
+say so G.parse('12a');
+=== callee-proto
+grammar G { proto token val {*}; token val:sym<n> { \d+ { say 'n' } }; token val:sym<w> { <[a..z]>+ { say 'w' } }; token TOP { \w+ { say self.val.Str } } }
+say so G.parse('12a'); say so G.parse('ab1');
+=== callee-calls-subrule
+grammar G { token d { \d { say 'd' } }; token num { <d>+ }; token TOP { \w+ { my $m = self.num; say $m.Str; say $m<d>.elems } } }
+say so G.parse('12a');
+=== callee-inherited
+grammar B { token num { \d+ { say 'B num' } } }; grammar G is B { token TOP { \w+ { say self.num.Str } } }
+say so G.parse('12a');
+=== callee-from-role
+role R { token num { \d+ { say 'R num' } } }; grammar G does R { token TOP { \w+ { say self.num.Str } } }
+say so G.parse('12a');
+=== callee-dynamic-variable
+grammar G { token num { :my $*seen = 'yes'; \d+ <tail> }; token tail { { say $*seen } }; token TOP { \w+ { say self.num.Str } } }
+say so G.parse('12a');
+=== callee-regex-kind
+grammar G { regex num { \d+ { say 'rx' } }; rule sp { \d+ { say 'rule' } }; token TOP { \w+ { say self.num.Str; say self.sp.Str } } }
+say so G.parse('12a');
+=== nested
+grammar G { token inner { \d { say 'inner' } }; token num { \d+ { say self.inner.Str } }; token TOP { \w+ { say self.num.Str } } }
+say so G.parse('12a');
+=== from-assertion
+grammar G { token num { :my $n = 5; \d+ { $n++ } }; token TOP { :my $k = 1; \w+ <?{ self.num; $k == 1 && self.num.Str eq '12' && self.pos == 0 }> } }
+say so G.parse('12a'); say so G.parse('a12');
+=== from-negated-assertion
+grammar G { token num { \d+ { 1 } }; token TOP { \w+ <!{ self.num }> } }
+say so G.parse('12a'); say so G.parse('a12');
+=== from-my
+grammar G { token num { \d+ { 1 } }; token TOP { :my $r = self.num; \w+ { say $r.Str } } }
+say so G.parse('12a');
+=== from-argument
+grammar G { token num { \d+ { 1 } }; token show($s) { { say "got $s" } }; token TOP { \w+ <show(self.num.Str)> } }
+say so G.parse('12a');
+=== from-quantifier
+grammar G { token num { \d { 1 } }; token TOP { x ** { self.num.Str.Int } \d+ } }
+say so G.parse('2xx'); say so G.parse('2x');
+=== from-method
+grammar G { token num { \d+ { 1 } }; method helper { self.num }; token TOP { \w+ { say self.helper.Str } } }
+say so G.parse('12a');
+=== from-method-as-subrule
+grammar G { token num { \d+ { say 'num' } }; method helper { self.num }; token TOP { <helper> \w* } }
+say G.parse('12a').Str;
+=== from-inner-rule
+grammar G { token num { \d+ { 1 } }; token t { { say self.num.Str } \w+ }; token TOP { <t> } }
+say so G.parse('12a');
+=== from-alternation-branch
+grammar G { token num { \d+ { 1 } }; token TOP { [ x | \w+ { say self.num.Str } ] } }
+say so G.parse('12a'); say so G.parse('x');
+=== from-quantified-group
+grammar G { token num { \d { 1 } }; token TOP { [ \w { say self.num.defined } ]+ } }
+say so G.parse('1a');
+=== by-string-name
+grammar G { token num { \d+ { 1 } }; token TOP { \w+ { my $n = 'num'; say self."$n"().Str } } }
+say so G.parse('12a');
+=== cursor-handed-on
+grammar G { token num { \d+ { 1 } }; token TOP { :my $c; { $c = self } \w+ <t($c)> }; token t($c) { { say $c.num.Str } } }
+say so G.parse('12a');
+=== cursor-in-dynamic-variable
+grammar G { token num { \d+ { 1 } }; token TOP { :my $*c; { $*c = self } \w+ <t> }; token t { { say $*c.num.Str } } }
+say so G.parse('12a');
+=== cursor-to-sub
+sub ask($c) { $c.num.Str }; grammar G { token num { \d+ { 1 } }; token TOP { \w+ { say ask(self) } } }
+say so G.parse('12a');
+=== result-is-a-match
+grammar G { token num { \d+ { 1 } }; token TOP { \w+ { my $m = self.num; say $m.^name; say $m.from, ' ', $m.to, ' ', $m.pos; say $m.Str } } }
+say so G.parse('12a');
+=== caller-variables-kept
+grammar G { token num { :my $k = 9; \d+ { $k++ } }; token TOP { :my $k = 1; \w+ { self.num; say $k } } }
+say so G.parse('12a');
+=== caller-captures-kept
+grammar G { token num { (\d) { 1 } }; token TOP { (\w)(\w) { self.num; say $0.Str, $1.Str } \w* } }
+say so G.parse('12a');
+=== action-fires
+class A { method num($/) { say "action num $/" }; method TOP($/) { say "action TOP $/" } }; grammar G { token num { \d+ { 1 } }; token TOP { \w+ { self.num } } }
+say so G.parse('12a', actions => A);
+=== make-in-callee
+grammar G { token num { \d+ { make 42 } }; token TOP { \w+ { say self.num.made } } }
+say so G.parse('12a');
+=== twice-in-one-parse
+grammar G { token num { \d+ { say 'num' } }; token TOP { \w+ { self.num; self.num } } }
+say so G.parse('12a');
+=== subparse-and-other-entry
+grammar G { token num { \d+ { say 'num' } }; token TOP { \w+ { say self.num.Str } }; token alt { \w { say self.num.Str } } }
+say so G.subparse('12a b'); say so G.parse('1', rule => 'alt');
+=== callee-dies
+grammar G { token num { \d+ { die 'in num' } }; token TOP { \w+ { self.num } } }
+say (try G.parse('12a')) // "died: $!";

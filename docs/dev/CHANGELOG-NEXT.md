@@ -26,7 +26,10 @@ here.*
   differs on purpose: the interpreter's matcher gives up a rule after
   8,000,000 + 16 × bytes steps and the compiled one counts none, so a text
   that hit that limit now matches. Not run before the change: `check` mode
-  over the module battery.
+  over the module battery. A rule that only the program's code calls
+  (`self.num` in a block or an assertion) is prepared with the rest; as the
+  default first landed, such a block ended at the call when the rule had code
+  of its own (`grammar-code-calls-rule`).
 
 - **A grammar's rule table is kept between parses**: every `.parse` collected
   the grammar's rules again, through all its parents and roles, which for a
