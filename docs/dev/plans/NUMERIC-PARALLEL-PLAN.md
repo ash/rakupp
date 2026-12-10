@@ -4,7 +4,9 @@
 Its twin is [TEXT-PLAN.md](TEXT-PLAN.md), whose T6 is the bridge between the
 two: fields cut from text become native arrays here.
 [PARALLEL-PLAN.md](PARALLEL-PLAN.md) made threads the default and safe;
-[PARALLEL-SCALING-PLAN.md](PARALLEL-SCALING-PLAN.md) made `start` scale. This
+[PARALLEL-SCALING-PLAN.md](PARALLEL-SCALING-PLAN.md) made `start` scale. The
+built-ins that are not numeric (`.sort`, `.grep(*.is-prime)`) and the thread
+budget they would share with this plan are PARALLEL-PLAN's P6. This
 plan is about data parallelism over numbers. Raku already has the forms for it:
 the hyper operators, `[op]` and `[\op]`, `.hyper`/`.race`, `hyper for`/`race
 for`, and native `int`/`num` arrays. Their semantics leave the order open, so the

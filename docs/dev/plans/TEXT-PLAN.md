@@ -1,6 +1,6 @@
 # Plan: text Raku — Perl's job at Perl's speed, with Raku's correctness
 
-*Written 2026-10-15, before any code, as the second v7 pillar
+*Written 2026-10-15, before any code, as a v7 pillar
 ([VERSIONS.md](VERSIONS.md)), the twin of
 [NUMERIC-PARALLEL-PLAN.md](NUMERIC-PARALLEL-PLAN.md).*
 

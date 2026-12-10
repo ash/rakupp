@@ -484,14 +484,30 @@ Beside them, one feature: `use` in the web editions (issue #83). The plan is
   `--target=js`, and the raku.online module collection lists only
   distributions whose tests pass on Raku.js.
 
-## v7.0.0 — forming (2026-10-15)
+## v7.0.0 — many cores by default (headline chosen 2026-12-10, forming since 2026-10-15)
 
-Not yet a settled campaign. It starts after v6. Two pillars are decided and
-written, and the rest of the list is open. Together they are one idea: **one
-engine with two strong directions, numbers and text**. The text pillar's T6
-is the bridge between them, from fields into native arrays.
+**Raku's own operations use all the machine's cores without a line of the
+program changing, and give the same answers.** The user's own loops and blocks
+still run in order unless they ask for `.hyper`, `.race` or `start`. It starts
+after v6. Three pillars are decided and written, and
+the rest of the list is open.
 
-1. **Parallel numeric Raku**
+The first two are the headline: built-ins that spread their own work, and
+numeric code at the hardware's speed. Text is a pillar of its own, because most
+of its gap to Perl is single-core work. Its T6 is the bridge to the numbers,
+from fields into native arrays.
+
+1. **Built-ins that use every core**
+   ([PARALLEL-PLAN.md](PARALLEL-PLAN.md), P6).
+   - **What:** built-ins that run none of the user's code use the spare cores
+     without being asked, and give the same answers.
+   - **Where it starts:** the hyper operators, factorials and big multiplies
+     already do. `.sort`, and `.grep` and `.map` with a built-in method, run on
+     one core.
+   - **The number:** with no change to the program,
+     `(1..2_000_000).grep(*.is-prime)` at least 3× faster than on one core, and
+     a 10⁶-Int `.sort` at least 2×.
+2. **Parallel numeric Raku**
    ([NUMERIC-PARALLEL-PLAN.md](NUMERIC-PARALLEL-PLAN.md)).
    - **What:** the forms Raku already has for data parallelism run near the
      hardware's speed over native arrays, with no new syntax. The forms are
@@ -504,7 +520,7 @@ is the bridge between them, from fields into native arrays.
    - **The number:** `[+] (@a »*« @b)` over two 10⁷-element `num` arrays within
      2× of a C loop on the same threads. Today it is 62× a single C thread
      (317 ms against 5.1 ms).
-2. **Text Raku** ([TEXT-PLAN.md](TEXT-PLAN.md)).
+3. **Text Raku** ([TEXT-PLAN.md](TEXT-PLAN.md)).
    - **What:** Perl's job at Perl's speed, keeping Raku's grapheme strings,
      grammars and Unicode by default.
    - **Where it starts:** line input is eager, output unbuffered, `.trans` is

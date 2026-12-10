@@ -27,6 +27,9 @@ the v3.0.0 CHANGELOG gives the reasons. Scaling continues in
 [PARALLEL-SCALING-PLAN.md](PARALLEL-SCALING-PLAN.md), and
 [RACE-DETECTOR-PLAN.md](RACE-DETECTOR-PLAN.md) adds `--detect-races`.
 
+**P6 is new (2026-12-10) and not started:** built-ins that use the spare cores
+without being asked. It is the headline of v7 ([VERSIONS.md](VERSIONS.md)).
+
 Open:
 - TSan is not clean in parallel mode: `promise-chain` is skipped,
   `atomic-counter` and `cas-containers` are tolerated, and so are 12
@@ -391,6 +394,91 @@ every run and accepted with the flip: `S17-promise/nonblocking-await.t`
 EIGHT GIL-TIME files the flip recovers (every.t to full PASS; at.t,
 in.t, unique.t, lock.t, misc.t now run). Both are open items for the
 first v3.x minor.
+
+### P6 — built-ins use the spare cores by default (v7's headline, not started)
+
+P0–P5 let a program that asks for threads use every core. P6 is for programs
+that do not ask: `@a.sort` or `(1..2_000_000).grep(*.is-prime)` uses the spare
+cores and gives the same answer as before.
+
+**The rule:** only work that runs none of the user's code, and whose answer does
+not depend on the order it is done in. A `for` loop, and a `.map` or `.grep`
+with the user's own block, stay on one core: the block may print, change a
+variable or rely on order. `.hyper` and `.race` are how a program opts in.
+
+**Already done this way:**
+- `»op«` and `».method` over plain Ints and Nums (`HyperPool`).
+- `[*]` over a big Int range (b12f0275), then factorials by prime swing and the
+  large multiply (0a281f53). 1,000,000! went from 0.56 s to 0.12 s, part of it
+  from the better algorithm.
+
+**Measured** 2026-12-09 on an Apple M4 (4 performance + 6 efficiency cores),
+with `5.12.0-5-gacfc6d1c-modified`. The load average was 4 to 6 and the `.hyper`
+rows are single runs, so these are rough. Step 1 measures them again.
+
+| Candidate | One core | Several cores |
+|---|---:|---:|
+| `(1..2_000_000).grep(*.is-prime)` | 716 ms | 173 ms, with `.hyper` |
+| `.map(*.chars)`, 10⁶ Strs | 88 ms | 37 ms, with `.hyper` |
+| `.sort`, 10⁶ Ints | 88 ms | not built; see below |
+| `.sort`, 10⁶ Strs | 888 ms | not built; see below |
+
+A C++ prototype of the sort step alone (a parallel merge sort, 8 threads) took
+the Int keys from 56 to 16 ms, and the Strs sorted through an index from 262 to
+157 ms. The Strs gain less, probably because each comparison jumps around
+memory.
+
+**Steps, in order:**
+
+1. **Benches and one thread budget.** Put the table above in
+   `tools/bench/parallel/`, on a quiet machine. The BigInt code and `HyperPool`
+   each count their own threads, and `.hyper` starts new ones on every run. One
+   process-wide budget stops them competing. A call that finds no spare thread
+   carries on alone, as the BigInt code does now.
+2. **`.grep` and `.map` with a built-in method** (`*.is-prime`, `*.chars`,
+   `*.uc`).
+   - A fixed list of methods known to be pure, over plain built-in values.
+   - Only when every result is needed. A lazy `.grep(…).head(3)` must not
+     compute the rest.
+   - Not when a user's class, role or `augment` may answer the method.
+   - An element that dies must give the same exception as the serial run, not
+     `X::HyperRace::Died`.
+3. **`.sort`** of plain Ints, Nums and Strs with no block, or with one the sort
+   already reads as `<=>`, `cmp` or `leg`. It must stay stable. For Strs, try
+   keys that hold the first bytes before adding threads.
+4. **`rakupp test` and `rakupp install`:** a `--jobs=N` option to run a suite's
+   test files side by side. They run one at a time today. It stays off by
+   default, because some suites share files or ports. Not measured.
+5. **Parsing modules in parallel: probe first.** Loading
+   `DSL::Entity::Geographics` took 186 ms. A module can change how the text
+   after its `use` is parsed, so only modules shown not to do that could be
+   parsed ahead. The gain is not measured.
+
+Integer reductions, `[max]` and `Z+` belong to
+[NUMERIC-PARALLEL-PLAN.md](NUMERIC-PARALLEL-PLAN.md) (P1, P3, P8), with the
+decision about floating-point sums.
+
+**A better algorithm first, threads later.** These are slow because of the
+method used, so more cores are the wrong first fix:
+
+| Operation | Time | Note |
+|---|---:|---|
+| `(3**40_000).base(2)`, 19,000 digits | 3.5 s | quadratic: half the digits took 0.86 s |
+| `div`, 190,000 digits by 85,000 | 1.0 s | long division; it could use the fast multiply, which does 1.9M × 1.9M digits in 16 ms |
+| `expmod`, 1,900-digit modulus | 3.4 s | |
+| `.is-prime`, 1,000 digits | 4.6 s | |
+
+**Done when:**
+- With no change to the program, `.grep(*.is-prime)` above is at least 3×
+  faster than on one core, and a 10⁶-Int `.sort` at least 2×. The prototype's
+  sort step alone would give about 1.8× (88 → 48 ms), so reading the keys or
+  building the result has to get faster too.
+- The answers are identical on 1 to 10 threads, under `RAKUPP_GIL=1` and under
+  `RAKUPP_PARALLEL=0`.
+- Short lists are no slower: each operation has a measured size below which it
+  stays on one core.
+- The gates below hold, and the WebAssembly build without threads still runs
+  everything serially.
 
 ## Gates (all must hold, both modes)
 
