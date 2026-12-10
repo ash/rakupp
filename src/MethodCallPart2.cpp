@@ -7707,10 +7707,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 // Punning a role composes it into a class, and a class cannot
                 // keep a stub: `role Basic { method auth { ... } }; Basic.new`
                 // dies there, as Rakudo's composition does — not later, when the
-                // stub is called
+                // stub is called (a PUBLIC stub: a private one is no requirement)
                 if (ci->isRole && m == "new")
                     for (auto& mk : ci->methods)
-                        if (mk.second.t == VT::Code && mk.second.code() && mk.second.code()->ci().isStub)
+                        if (mk.first[0] != '!' && mk.second.t == VT::Code && mk.second.code() && mk.second.code()->ci().isStub)
                             throw RakuError{Value::typeObj("X::AdHoc"),
                                 "Method '" + mk.first + "' must be implemented by " + ci->name +
                                 " because it is required by roles: " + ci->name + "."};

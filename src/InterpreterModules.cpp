@@ -8130,14 +8130,15 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 auto& rm = ci->requiredMethods;
                 if (std::find(rm.begin(), rm.end(), rq) == rm.end()) rm.push_back(rq);
             };
+            // Only a PUBLIC stub is a requirement. A private one composes as any
+            // private method does: the class's own, or another role's real one,
+            // takes its place (the merge above), and where nothing does the stub
+            // stays, to die X::StubCode when it is called and not before.
             if (cd->isRole)
                 for (auto& md : cd->methods)
-                    if (stmtIsStub(md->body)) {
-                        // private stubs are keyed `!name` to match how they're stored
-                        // and dispatched, so a private impl (also `!name`) satisfies them
-                        std::string rqKey = md->isPrivate ? "!" + md->name : md->name;
-                        addReq(rqKey);
-                        if (md->isMulti) ci->requiredMultiSigs[rqKey].push_back(sigKeyParams(&md->params));
+                    if (stmtIsStub(md->body) && !md->isPrivate) {
+                        addReq(md->name);
+                        if (md->isMulti) ci->requiredMultiSigs[md->name].push_back(sigKeyParams(&md->params));
                     }
             for (auto rit = composedRoles.rbegin(); rit != composedRoles.rend(); ++rit) {
                 ClassInfo* role = *rit;
@@ -8217,9 +8218,26 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 }
                 // requirements verified: drop role-composed stubs so calls reach a
                 // parent implementation / accessor instead of executing the stub
-                // (a stub the class itself declares stays callable-and-dies)
+                // (a stub the class itself declares stays callable-and-dies, and so
+                // does a PRIVATE one from a role, which was no requirement: it
+                // goes only when another ROLE of the class has the real method —
+                // the first `does` sits in the parent slot and is not copied. A
+                // parent CLASS's private method is not this class's, and no
+                // accessor answers a private call.)
+                std::function<bool(ClassInfo*, const std::string&)> roleHasReal =
+                    [&](ClassInfo* c, const std::string& n) -> bool {
+                    auto in = [&](ClassInfo* r) {
+                        if (!r || !r->isRole) return false;
+                        auto m = r->methods.find(n);
+                        return (m != r->methods.end() && m->second.t == VT::Code && !codeIsStub(m->second)) || roleHasReal(r, n);
+                    };
+                    if (in(c->parent.get())) return true;
+                    for (auto& p : c->extraParents) if (in(p.get())) return true;
+                    return false;
+                };
                 for (auto mit = ci->methods.begin(); mit != ci->methods.end(); ) {
                     Value& mv = mit->second; bool drop = false;
+                    if (mit->first[0] == '!' && !roleHasReal(ci.get(), mit->first)) { ++mit; continue; }
                     if (mv.t == VT::Code && mv.code()) {
                         if (mv.code()->ci().isMultiDispatcher) {
                             auto& cs = mv.code()->coldM().candidates;

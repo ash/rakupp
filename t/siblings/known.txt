@@ -552,3 +552,4 @@ buf-param-grown/placeholder-sub
 defer-to-core/accepts
 defer-to-core/implicit-Bool
 undefined-code-var/attribute
+private-stub-in-role/find-private-method

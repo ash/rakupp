@@ -1,0 +1,153 @@
+# #320: `class Math::Matrix does Math::Matrix::Util` died "Method '!clone-rows' must be
+# implemented", for a private method the role only stubs and nothing calls.
+# The class: a role's stubbed PRIVATE method is not a requirement. It composes as any private
+# method does, the class's own or another role's real one wins over it, and calling the stub
+# is what dies. Only a public stub must be implemented. Every way a role reaches a type:
+# `does` on a class, `also does`, a role that does the role, a pun, `but`, `does` on an object.
+#?args -I ../lib
+=== class-does
+role R { method !priv { ... }; method pub { 'pub' }; method call { self!priv } }
+class A does R { }
+say A.new.pub;
+try { A.new.call; CATCH { default { say .^name } } }
+=== class-implements
+role R { method !priv { ... }; method call { self!priv } }
+class A does R { method !priv { 'mine' } }
+say A.new.call;
+=== some-implemented-some-not
+role R { method !a { ... }; method !b { ... }; method ca { self!a }; method cb { self!b } }
+class A does R { method !a { 'a' } }
+say A.new.ca;
+try { A.new.cb; CATCH { default { say .^name } } }
+=== stub-bang
+role R { method !priv { !!! }; method call { self!priv } }
+class A does R { }
+say 'composed';
+try { A.new.call; CATCH { default { say .^name } } }
+=== stub-question
+role R { method !priv { ??? }; method call { self!priv; 'after' } }
+class A does R { }
+say 'composed';
+say (quietly A.new.call);
+=== stub-with-signature
+role R { method !priv($x, :$y) { ... }; method call { self!priv(1) } }
+class A does R { }
+say 'composed';
+try { A.new.call; CATCH { default { say .^name } } }
+=== implemented-other-signature
+role R { method !priv($x) { ... }; method call { self!priv } }
+class A does R { method !priv { 'no args' } }
+say A.new.call;
+=== submethod-stub
+role R { submethod !priv { ... }; method call { self!priv } }
+class A does R { }
+say 'composed';
+try { A.new.call; CATCH { default { say .^name } } }
+=== also-does
+role R { method !priv { ... }; method call { self!priv } }
+class A { also does R; method hi { 'hi' } }
+say A.new.hi;
+try { A.new.call; CATCH { default { say .^name } } }
+=== role-does-role
+role R { method !priv { ... }; method call { self!priv } }
+role S does R { method s { 's' } }
+class A does S { }
+say A.new.s;
+try { A.new.call; CATCH { default { say .^name } } }
+=== role-does-role-implements
+role R { method !priv { ... }; method call { self!priv } }
+role S does R { method !priv { 'from S' } }
+class A does S { }
+say A.new.call;
+=== impl-role-then-stub-role
+role P { method !foo { 'p' } }
+role Q { method !foo { ... } }
+class A does P does Q { method bar { self!foo } }
+say A.new.bar;
+=== stub-role-then-impl-role
+role P { method !foo { 'p' } }
+role Q { method !foo { ... }; method bar { self!foo } }
+class A does Q does P { }
+say A.new.bar;
+=== two-stub-roles
+role P { method !foo { ... } }
+role Q { method !foo { ... } }
+class A does P does Q { method bar { self!foo } }
+say 'composed';
+try { A.new.bar; CATCH { default { say .^name } } }
+=== two-real-roles
+role P { method !foo { 'p' } }
+role Q { method !foo { 'q' } }
+class A does P does Q { method bar { self!foo } }
+say A.new.bar;
+=== parent-has-the-private
+role R { method !priv { ... }; method call { self!priv } }
+class Base { method !priv { 'base' } }
+class A is Base does R { }
+say 'composed';
+try { say A.new.call; CATCH { default { say .^name } } }
+=== pun
+role R { method !priv { ... }; method pub { 'pub' }; method call { self!priv } }
+my $o = R.new;
+say $o.pub;
+try { $o.call; CATCH { default { say .^name } } }
+=== pun-type-object
+role R { method !priv { ... }; method pub { 'pub' } }
+say R.pub;
+=== but
+role R { method !priv { ... }; method pub { 'pub' }; method call { self!priv } }
+my $m = 42 but R;
+say $m.pub;
+try { $m.call; CATCH { default { say .^name } } }
+=== does-on-object
+role R { method !priv { ... }; method pub { 'pub' }; method call { self!priv } }
+class B { }
+my $b = B.new;
+$b does R;
+say $b.pub;
+try { $b.call; CATCH { default { say .^name } } }
+=== does-on-object-with-private
+role R { method !priv { ... }; method call { self!priv } }
+class B { method !priv { 'b' } }
+my $b = B.new;
+$b does R;
+try { say $b.call; CATCH { default { say .^name } } }
+=== parametric-role
+role R[::T] { method !priv { ... }; method t { T.^name }; method call { self!priv } }
+class A does R[Int] { }
+say A.new.t;
+try { A.new.call; CATCH { default { say .^name } } }
+=== grammar-does
+role R { method !priv { ... }; token word { \w+ } }
+grammar G does R { token TOP { <word> } }
+say G.parse('abc').Str;
+=== public-stub-still-required
+role R { method !priv { ... }; method pub { ... } }
+class A does R { }
+say 'not reached';
+=== public-and-private-same-name
+role R { method foo { ... }; method !foo { ... } }
+class A does R { method foo { 'public' } }
+say A.new.foo;
+=== private-does-not-cover-public
+role R { method foo { ... } }
+class A does R { method !foo { 'private' } }
+say 'not reached';
+=== public-attribute-and-private-stub
+role R { method !x { ... }; method x { ... } }
+class A does R { has $.x = 7 }
+say A.new.x;
+=== find-private-method
+role R { method !priv { ... } }
+class A does R { }
+say A.^find_private_method('priv').defined;
+say A.^private_method_table.keys.sort;
+=== stub-in-class-itself
+class A { method !priv { ... }; method call { self!priv } }
+say 'declared';
+try { A.new.call; CATCH { default { say .^name } } }
+=== from-a-module
+use PS::Matrix;
+my $m = PS::Matrix.new(rows => [1, 2, 3]);
+say $m.count;
+try { $m.copy; CATCH { default { say .^name } } }
