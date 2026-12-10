@@ -466,6 +466,80 @@ jobs:
         if: runner.os != 'Windows'
         run: build/rakupp t/run.raku
 
+      # --cnp, the tier-up (CNP-PLAN.md P5c). Its machine-code snippets are built
+      # into the binary, and a build that cannot make the table says so in its
+      # log and ships without one: five of the six downloads did, unnoticed,
+      # because the suite's two kernel checks skip where there is no table. So
+      # here a missing table is a red build. (RAKUPP_CNP_X86=1 only matters on
+      # linux-x86_64, where a table is carried and refused at startup until
+      # the gate below has passed there; it asks -V about the table itself.)
+      - name: --cnp carries a stencil table (POSIX)
+        if: runner.os != 'Windows'
+        env:
+          RAKUPP_CNP_X86: 1
+        run: |
+          build/rakupp -V | grep '^Cnp'
+          build/rakupp -V | grep -q '^Cnp .*copy-and-patch stencils for'
+          if [ "$RUNNER_OS" = macOS ] && arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 build/rakupp -V | grep '^Cnp'
+            arch -x86_64 build/rakupp -V | grep -q '^Cnp .*copy-and-patch stencils for x86_64'
+          fi
+
+      # The tier-up's own cases, each run plainly and with every eligible loop
+      # compiled on its first iteration, compared byte for byte, and each
+      # required to have entered a kernel. A few dozen small programs.
+      - name: --cnp gate, the tier-up cases (macOS, linux-aarch64)
+        if: runner.os != 'Windows' && matrix.name != 'linux-x86_64'
+        timeout-minutes: 10
+        run: build/rakupp t/jit/run.raku --quick
+
+      # The universal binary's other half. A process started under Rosetta
+      # starts its children there too, so both lanes are the x86_64 slice.
+      - name: --cnp gate, the x86_64 slice under Rosetta (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: |
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 build/rakupp t/jit/run.raku --quick
+          else
+            echo "::warning::no Rosetta on this runner: the x86_64 slice's kernels were not run"
+          fi
+
+      # ELF x86-64 is the one table that is carried and not yet used: the
+      # patcher's fix (P1) was verified on Mach-O and has never run here. This
+      # step is that run. It does not fail the build, because the backend is
+      # refused by default on this platform whatever it says; a warning on the
+      # run's summary is the signal. When it has passed, the refusal in
+      # checkTable() (src/cnp/CnpEmit.cpp) goes and this step joins the one
+      # above.
+      - name: --cnp gate on ELF x86-64, refused by default (linux-x86_64)
+        if: matrix.name == 'linux-x86_64'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          RAKUPP_CNP_X86: 1
+        run: |
+          build/rakupp t/jit/run.raku --quick || {
+            echo "::warning::--cnp on ELF x86-64 disagrees with the interpreter or entered no kernel: keep the refusal (CNP-PLAN.md P1)"
+            exit 1
+          }
+
+      # The same comparison over t/regression and examples, about 1,800
+      # programs. It reports and does not fail the build: a program whose
+      # output is not a function of its source reads as a difference, and the
+      # list of those was drawn up on one machine.
+      - name: --cnp gate, the whole corpus (POSIX, reported only)
+        if: runner.os != 'Windows'
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          RAKUPP_CNP_X86: 1
+        run: |
+          build/rakupp t/jit/run.raku || {
+            echo "::warning::--cnp differs from the interpreter somewhere in the corpus (${{ matrix.name }}); see this step's log"
+            exit 1
+          }
+
       # The concurrency stress matrix, native build: BOTH modes enforced with
       # the known-bad ratchet (the TSan leg lives in the linux-tsan job).
       - name: Concurrency stress matrix (POSIX)

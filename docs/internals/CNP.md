@@ -39,6 +39,8 @@ one.
 BUILD TIME (once, on the machine building rakupp)
 
   src/cnp/stencils.c  --cc-->  cnp_stencils.o  --cnp-extract-->  CnpStencils.cpp
+  (a universal macOS build does this once per architecture: cnp_stencils.ARCH.o,
+   CnpStencils.ARCH.cpp, each under its architecture's #if)
   53 C functions               one object file                   53 byte arrays
   with undefined                                                 + their holes
   _JIT_* symbols                                                 (.rodata, 5,324 B)

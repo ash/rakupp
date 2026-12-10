@@ -283,15 +283,15 @@ reports the instruction set the snippets were built for, or says there are none
 and why. A binary with no snippets says so once under `--cnp` and runs
 interpreted, so the flag is safe everywhere. It just does nothing there.
 
-The snippets are compiled for one instruction set when rakupp itself is built,
-so whether a binary has them depends on how it was built:
+The snippets are compiled when rakupp itself is built, for the instruction set
+it is built for, so whether a binary has them depends on how it was built:
 
 | | `--cnp` |
 |---|---|
 | macOS, built from source (arm64 or x86-64) | runs |
-| macOS release download | no snippets: it is a universal binary, and the snippets are built for one instruction set |
+| macOS release download | runs: the universal binary carries one set of snippets for each of its two architectures |
 | Linux aarch64, release download or built from source with Clang | runs |
-| Linux x86-64 | no snippets |
+| Linux x86-64, release download or built from source with Clang | carries snippets, and refuses to use them until the gate has passed on Linux; `RAKUPP_CNP_X86=1` uses them anyway |
 | Linux, built with GCC before 15 | no snippets: they need `musttail` (Clang, or GCC 15 and later) |
 | riscv64 | no snippets |
 | Windows (MSVC and MinGW) | no snippets |

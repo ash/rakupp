@@ -17,9 +17,11 @@ The sections below are the design as it landed; where they say "53 stencils"
 or "nothing else", read them as of 2026-09-19. What is open is the phase table
 at the end: x86-64 (P1) first.
 
-**Platforms (2026-10-08):** of the six release downloads, only linux-aarch64
-carries a stencil table; the other five run `--cnp` interpreted. The matrix and
-the work for each platform are [P5](#p5-the-platform-matrix-2026-10-08).
+**Platforms (2026-12-10):** of the six release downloads, linux-aarch64 and
+macOS (universal, one table per architecture) carry a stencil table and use
+it; linux-x86_64 carries one and refuses it until the gate has passed there
+in CI; Windows (two) and OpenBSD run `--cnp` interpreted. The matrix and the
+work for each platform are [P5](#p5-the-platform-matrix-2026-10-08).
 
 **The flag is provisional, and the intended end state is that it does not
 survive as a flag**: `--cnp` becomes the default — see P4 below for what has
@@ -542,7 +544,7 @@ One binary, no compiler and no rakupp on the machine running it.
 | **P3** | widen the lowering toward the whitelist's edges (`ListExpr`, `min=`/`max=`), then past it — every step reopening the no-calls question | **in part**: element reads and stores, calls, methods, inlined small subs, the Rat lane (2026-09-29); `for @array` (2026-10-01, see below). Next: `.kv`, the statement modifier, `.map` — and the bodies, which are now the limit |
 | | *and*: re-read read-only slots per iteration instead of refusing a threaded program outright, if the measured cost of one inline reload turns out to be worth the generality | |
 | **P4** | make it the default and retire `--jit` | **in part**: `--jit` retired 2026-12-10; the default waits on P5 |
-| **P5** | a stencil table in every release download: one table per architecture in a universal build, an object with nothing but text on ELF x86-64, the differential gate in CI, then OpenBSD, RISC-V and Windows | open (2026-10-08); [below](#p5-the-platform-matrix-2026-10-08) |
+| **P5** | a stencil table in every release download: one table per architecture in a universal build, an object with nothing but text on ELF x86-64, the differential gate in CI, then OpenBSD, RISC-V and Windows | **in part**: P5a, P5b and P5c landed 2026-12-10, CI not yet run on them; P5d–P5g open. [below](#p5-the-platform-matrix-2026-10-08) |
 
 ### `for @array`, 2026-10-01
 
@@ -604,15 +606,15 @@ does not build:
 |---|---|---|
 | macOS arm64, from source | arm64; kernels run | — |
 | macOS x86-64, from source | x86_64; kernels run | — (P1, verified under Rosetta) |
-| **macOS release** (universal) | none | a universal build has no single instruction set to extract for |
+| **macOS release** (universal) | arm64 and x86_64, one per slice; kernels run in both (2026-12-10, P5a) | — |
 | **Linux aarch64 release** (Clang 21) | arm64, 63 stencils; the suite enters a kernel | — |
-| **Linux x86-64 release** (Clang 21) | none | the stencil object holds `.rodata`; with a table, the P1 startup refusal |
-| Linux x86-64, Clang 18 (the TSan job) | none | `.rodata.cst16` and `.rodata` |
+| **Linux x86-64 release** (Clang 21) | x86_64 since P5b (2026-12-10), by a local cross-compile; not yet seen in CI | the P1 startup refusal, until CI's gate has passed |
+| Linux x86-64, Clang 18 (the TSan job) | expected since P5b; not seen | the P1 startup refusal |
 | Linux, GCC 13 (the GCC job), or any GCC before 15 | none | no `musttail`, so the configure probe fails |
 | riscv64 Linux (`riscv64.yml`) | none | an ELF machine the extractor does not know, and no patcher |
 | **Windows release, MSVC** | none | the MSVC driver cannot compile `stencils.c` |
 | **Windows release, MinGW** | none | the stencils compile; the extractor does not read COFF |
-| **OpenBSD release** (Clang 19) | none | `.note.gnu.property` and `.rodata.cst16`; with a table, the P1 refusal (it is ELF x86-64) |
+| **OpenBSD release** (Clang 19) | none | `.note.gnu.property` (`.rodata.cst16` went with P5b); with a table, the P1 refusal (it is ELF x86-64) |
 | the JS and WASM backends | — | no machine code to patch; not a goal |
 
 `stencils.c` is written once and compiled for each target, so none of the
@@ -630,6 +632,22 @@ itself. `-V` then names the architecture of the slice that is running. The check
 the macOS job's two kernel-entry checks stop skipping, and the x86_64 slice runs
 the gate under Rosetta (`arch -x86_64`) on the arm64 runner.
 
+*Landed 2026-12-10*, with one difference: the two tables are not joined. Each
+is a source file of its own (`generated/CnpStencils.arm64.cpp`,
+`CnpStencils.x86_64.cpp`), wrapped whole in its architecture's preprocessor
+test by `cnp-extract --guard=ARCH`, and both are compiled in each slice, where
+one of them is empty. A custom target (`rakupp_cnp_table`) owns the files:
+`rakupp_rt` and `rakupp_shared` both list them, and without it each ran the
+compile and the extraction itself, at the same time in a parallel build.
+Checked on an arm64 Mac with the release job's configure line: `lipo -archs`
+names both, `-V` reads `copy-and-patch stencils for arm64` and, under
+`arch -x86_64`, `for x86_64`; the gate on the arm64 slice, 1,828 programs
+agree and none differ, 42 of 42 cases enter a kernel; on the x86_64 slice
+under Rosetta, the 46 case programs agree and 42 of 42 enter, and over the
+corpus 1,823 agree and 5 differ, none of them the tier-up's (four build an
+arm64 library with `cc` and cannot load it in either lane, the message
+carrying a process id; one prints a measured MiB figure, skipped since).
+
 **P5b — ELF x86-64: an object with nothing but text.** A local compile for
 `x86_64-unknown-linux-gnu` (Apple clang and clang 22) puts a 60-byte `.rodata`
 beside the code: the lookup tables clang builds from a `switch`, referenced from
@@ -641,6 +659,19 @@ and rewrite it so it needs no constant. If constants keep coming back as the
 stencils grow, the general fix is to carry a stencil's read-only data into the
 mapping beside the GOT slots and make a reference to it one more hole kind.
 Until then, refusing the object is what keeps the "no constants" rule honest.
+
+*Landed 2026-12-10.* `-fno-jump-tables` is in `RAKUPP_CNP_CFLAGS`: an Apple
+clang 21 compile for `x86_64-unknown-linux-gnu` extracts 65 stencils and 441
+holes, the Mach-O x86-64 count and the same patch kinds (248 `Call`, 193
+`GotRel32`). The arm64 tables, Mach-O and ELF, are byte for byte what they
+were; the Mach-O x86-64 table changed, its jump tables having sat in
+`__text`, and was run again under Rosetta (P5a). The 16-byte constant was
+`rk_st_neg`'s: clang 9, the one older compiler on the machine, puts a sign
+mask for `-x` on a double in `.rodata.cst16` and references it from that
+stencil alone. The stencil flips the sign bit of the bit pattern instead,
+and the clang 9 object has no such section for Linux or for OpenBSD
+(`t/cnp/cases/num-negation.raku`). Not seen: Clang 18 and OpenBSD's Clang 19
+themselves, and any of it in CI.
 
 **P5c — the differential gate in CI.** No workflow runs `t/jit/run.raku --cnp`.
 CI has only `t/run.raku`'s two kernel-entry checks, and they skip where there is
@@ -654,6 +685,30 @@ how five of the six release downloads came to have none. Two steps:
 On linux-x86_64, once P5b is in, run the gate with `RAKUPP_CNP_X86=1`. When it
 agrees, delete the `#if !defined(__APPLE__)` refusal in `checkTable()`
 (`src/cnp/CnpEmit.cpp`), which closes P1.
+
+*Landed 2026-12-10, and not yet run*: the steps are in `release.yml`'s build
+job and no CI run has executed them.
+
+- A missing table fails macOS, linux-aarch64 and linux-x86_64 (`-V` asked
+  with `RAKUPP_CNP_X86=1`, which is about the table and not the refusal), and
+  on macOS the x86_64 slice is asked too.
+- `t/jit/run.raku --quick`, the tier-up's own cases, fails the build on
+  macOS (both slices, the second under Rosetta) and on linux-aarch64.
+- On linux-x86_64 the same runs with `RAKUPP_CNP_X86=1` and does NOT fail the
+  build, the backend being refused there by default whatever it finds; a
+  failure is a warning on the run. That run is what P1 waits for.
+- The whole corpus runs everywhere there is a table and reports only. The
+  gate used to end in seven to nine differences that were never the
+  tier-up's, so its exit status said nothing; those programs are in its skip
+  list now, each with its reason (five check what `--exe -O` emits, which
+  the lane's `RAKUPP_NO_KERNELS=1` changes; five print a figure they
+  measured), and on this machine it ends with none. Whether that list is
+  complete on a CI runner is what the reporting step finds out; when it has
+  been quiet for a while it can fail the build.
+
+`t/jit/run.raku` takes no `--cnp` lane argument any more (`--jit` went the
+same day), and exits 0 with a message where the backend is not live, so the
+steps that must not skip check `-V` first.
 
 **P5d — GCC before 15.** Nothing breaks: the configure probe turns this into an
 empty table. There are two choices. The first is to state "Clang, or GCC 15 and

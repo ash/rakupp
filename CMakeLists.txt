@@ -284,19 +284,30 @@ list(REMOVE_ITEM RAKUPP_SOURCES ${RAKUPP_UCD_NAMES_SOURCES} ${RAKUPP_UCD_COLL_SO
 # time the emitter copies and patches those bytes, so a user running a Raku
 # program needs no C compiler at all.
 #
-# Nothing here can fail the build. A platform the extractor cannot read, a
-# cross-compile, or a universal build (which has no single instruction set to
-# extract for) all produce an EMPTY table; `--cnp` then reports that it has no
+# Nothing here can fail the build. A platform the extractor cannot read or a
+# cross-compile produces an EMPTY table; `--cnp` then reports that it has no
 # stencils and the program runs interpreted, exactly as it does today.
+#
+# A universal macOS build gets one table per architecture (P5a). It compiles
+# every source once per architecture, so the stencils are compiled and
+# extracted once for each, into a file of its own whose contents sit under
+# that architecture's preprocessor test (cnp-extract --guard): each slice
+# compiles both files and finds its own table in one of them.
 set(RAKUPP_CNP_GEN "${CMAKE_CURRENT_BINARY_DIR}/generated/CnpStencils.cpp")
 list(LENGTH CMAKE_OSX_ARCHITECTURES RAKUPP_CNP_NARCH)
 set(RAKUPP_CNP_ON ON)
+set(RAKUPP_CNP_ARCHS "native")
 if(CMAKE_CROSSCOMPILING)
   set(RAKUPP_CNP_ON OFF)
   set(RAKUPP_CNP_WHY "a cross-compile cannot run the extractor")
 elseif(RAKUPP_CNP_NARCH GREATER 1)
-  set(RAKUPP_CNP_ON OFF)
-  set(RAKUPP_CNP_WHY "a universal build has no single instruction set to extract for")
+  set(RAKUPP_CNP_ARCHS ${CMAKE_OSX_ARCHITECTURES})
+  foreach(RAKUPP_CNP_A IN LISTS RAKUPP_CNP_ARCHS)
+    if(NOT RAKUPP_CNP_A MATCHES "^(arm64|x86_64)$")
+      set(RAKUPP_CNP_ON OFF)
+      set(RAKUPP_CNP_WHY "no stencil table for the ${RAKUPP_CNP_A} slice of a universal build")
+    endif()
+  endforeach()
 endif()
 
 # MSVC's driver takes none of the flags below and its object format is not one
@@ -317,18 +328,29 @@ endif()
 #   -fno-stack-protector   a guard would be one more global to relocate
 #   -fPIC                  makes every reference to a hole go through the GOT
 #                          form the patcher knows how to rewrite
+#   -fno-jump-tables       a `switch` compiled to a table puts the table in
+#                          .rodata on ELF x86-64, and a code buffer holds
+#                          nothing but code (P5b)
 if(RAKUPP_CNP_ON)
   set(RAKUPP_CNP_CFLAGS -O2 -std=c11 -fno-asynchronous-unwind-tables -fno-unwind-tables
-                        -fomit-frame-pointer -fno-stack-protector -fPIC)
-  if(APPLE)
-    if(CMAKE_OSX_ARCHITECTURES)
-      list(APPEND RAKUPP_CNP_CFLAGS -arch ${CMAKE_OSX_ARCHITECTURES})
-    endif()
-    if(CMAKE_OSX_SYSROOT)
-      list(APPEND RAKUPP_CNP_CFLAGS -isysroot ${CMAKE_OSX_SYSROOT})
-    endif()
+                        -fomit-frame-pointer -fno-stack-protector -fno-jump-tables -fPIC)
+  if(APPLE AND CMAKE_OSX_SYSROOT)
+    list(APPEND RAKUPP_CNP_CFLAGS -isysroot ${CMAKE_OSX_SYSROOT})
   endif()
 endif()
+# What picks the instruction set, for one entry of RAKUPP_CNP_ARCHS: nothing
+# for the host's own, `-arch` for a named one.
+function(rakupp_cnp_arch_flags arch out)
+  if(arch STREQUAL "native")
+    if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+      set(${out} -arch ${CMAKE_OSX_ARCHITECTURES} PARENT_SCOPE)
+    else()
+      set(${out} "" PARENT_SCOPE)
+    endif()
+  else()
+    set(${out} -arch ${arch} PARENT_SCOPE)
+  endif()
+endfunction()
 
 # A GCC- or Clang-style driver is necessary but not sufficient: every stencil
 # ends in a `musttail` call, and a compiler without that attribute rejects the
@@ -342,46 +364,62 @@ endif()
 # Anything that says no takes the empty-table path, like any other platform
 # that cannot carry stencils.
 if(RAKUPP_CNP_ON)
-  execute_process(
-    COMMAND "${CMAKE_CXX_COMPILER}" -x c ${RAKUPP_CNP_CFLAGS} -c
-            -o "${CMAKE_CURRENT_BINARY_DIR}/generated/cnp-probe.o"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/cnp/stencils.c"
-    RESULT_VARIABLE RAKUPP_CNP_PROBE_RC
-    ERROR_VARIABLE  RAKUPP_CNP_PROBE_ERR
-    OUTPUT_QUIET)
-  file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/generated/cnp-probe.o")
-  if(NOT RAKUPP_CNP_PROBE_RC EQUAL 0)
-    set(RAKUPP_CNP_ON OFF)
-    set(RAKUPP_CNP_WHY "this compiler will not compile the stencils")
-    string(REGEX MATCH "[^\n]*error[^\n]*" RAKUPP_CNP_PROBE_FIRST "${RAKUPP_CNP_PROBE_ERR}")
-    if(RAKUPP_CNP_PROBE_FIRST)
-      message(STATUS "rakupp: the stencils did not compile: ${RAKUPP_CNP_PROBE_FIRST}")
+  foreach(RAKUPP_CNP_A IN LISTS RAKUPP_CNP_ARCHS)
+    rakupp_cnp_arch_flags(${RAKUPP_CNP_A} RAKUPP_CNP_AF)
+    execute_process(
+      COMMAND "${CMAKE_CXX_COMPILER}" -x c ${RAKUPP_CNP_CFLAGS} ${RAKUPP_CNP_AF} -c
+              -o "${CMAKE_CURRENT_BINARY_DIR}/generated/cnp-probe.o"
+              "${CMAKE_CURRENT_SOURCE_DIR}/src/cnp/stencils.c"
+      RESULT_VARIABLE RAKUPP_CNP_PROBE_RC
+      ERROR_VARIABLE  RAKUPP_CNP_PROBE_ERR
+      OUTPUT_QUIET)
+    file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/generated/cnp-probe.o")
+    if(NOT RAKUPP_CNP_PROBE_RC EQUAL 0)
+      set(RAKUPP_CNP_ON OFF)
+      set(RAKUPP_CNP_WHY "this compiler will not compile the stencils")
+      string(REGEX MATCH "[^\n]*error[^\n]*" RAKUPP_CNP_PROBE_FIRST "${RAKUPP_CNP_PROBE_ERR}")
+      if(RAKUPP_CNP_PROBE_FIRST)
+        message(STATUS "rakupp: the stencils did not compile: ${RAKUPP_CNP_PROBE_FIRST}")
+      endif()
     endif()
-  endif()
+  endforeach()
 endif()
 
+set(RAKUPP_CNP_GENS "")
 if(RAKUPP_CNP_ON)
   add_executable(cnp_extract "${CMAKE_CURRENT_SOURCE_DIR}/tools/cnp-extract.cpp")
   target_include_directories(cnp_extract PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-  set(RAKUPP_CNP_OBJ "${CMAKE_CURRENT_BINARY_DIR}/generated/cnp_stencils.o")
-  # Compiled by the C++ driver with `-x c`, not by CMAKE_C_COMPILER: the project
-  # declares only CXX, and making it need a second toolchain to build one object
-  # file would be a new way for a configure to fail on a machine that was fine
-  # before.
-  add_custom_command(
-    OUTPUT "${RAKUPP_CNP_OBJ}"
-    COMMAND "${CMAKE_CXX_COMPILER}" -x c ${RAKUPP_CNP_CFLAGS} -c
-            -o "${RAKUPP_CNP_OBJ}" "${CMAKE_CURRENT_SOURCE_DIR}/src/cnp/stencils.c"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cnp/stencils.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/cnp/CnpAbi.h"
-    COMMENT "Compiling the copy-and-patch stencils"
-    VERBATIM)
-  add_custom_command(
-    OUTPUT "${RAKUPP_CNP_GEN}"
-    COMMAND cnp_extract "${RAKUPP_CNP_OBJ}" "${RAKUPP_CNP_GEN}"
-    DEPENDS "${RAKUPP_CNP_OBJ}" cnp_extract
-    COMMENT "Extracting the stencil table"
-    VERBATIM)
+  foreach(RAKUPP_CNP_A IN LISTS RAKUPP_CNP_ARCHS)
+    rakupp_cnp_arch_flags(${RAKUPP_CNP_A} RAKUPP_CNP_AF)
+    if(RAKUPP_CNP_A STREQUAL "native")
+      set(RAKUPP_CNP_OBJ "${CMAKE_CURRENT_BINARY_DIR}/generated/cnp_stencils.o")
+      set(RAKUPP_CNP_OUT "${RAKUPP_CNP_GEN}")
+      set(RAKUPP_CNP_GUARD "")
+    else()
+      set(RAKUPP_CNP_OBJ "${CMAKE_CURRENT_BINARY_DIR}/generated/cnp_stencils.${RAKUPP_CNP_A}.o")
+      set(RAKUPP_CNP_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/CnpStencils.${RAKUPP_CNP_A}.cpp")
+      set(RAKUPP_CNP_GUARD "--guard=${RAKUPP_CNP_A}")
+    endif()
+    # Compiled by the C++ driver with `-x c`, not by CMAKE_C_COMPILER: the project
+    # declares only CXX, and making it need a second toolchain to build one object
+    # file would be a new way for a configure to fail on a machine that was fine
+    # before.
+    add_custom_command(
+      OUTPUT "${RAKUPP_CNP_OBJ}"
+      COMMAND "${CMAKE_CXX_COMPILER}" -x c ${RAKUPP_CNP_CFLAGS} ${RAKUPP_CNP_AF} -c
+              -o "${RAKUPP_CNP_OBJ}" "${CMAKE_CURRENT_SOURCE_DIR}/src/cnp/stencils.c"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cnp/stencils.c"
+              "${CMAKE_CURRENT_SOURCE_DIR}/src/cnp/CnpAbi.h"
+      COMMENT "Compiling the copy-and-patch stencils (${RAKUPP_CNP_A})"
+      VERBATIM)
+    add_custom_command(
+      OUTPUT "${RAKUPP_CNP_OUT}"
+      COMMAND cnp_extract "${RAKUPP_CNP_OBJ}" "${RAKUPP_CNP_OUT}" ${RAKUPP_CNP_GUARD}
+      DEPENDS "${RAKUPP_CNP_OBJ}" cnp_extract
+      COMMENT "Extracting the stencil table (${RAKUPP_CNP_A})"
+      VERBATIM)
+    list(APPEND RAKUPP_CNP_GENS "${RAKUPP_CNP_OUT}")
+  endforeach()
 else()
   message(STATUS "rakupp: --cnp has no stencils (${RAKUPP_CNP_WHY})")
   file(WRITE "${RAKUPP_CNP_GEN}"
@@ -399,13 +437,26 @@ else()
 "const char* const kArch           = \"none\";\n"
 "} }\n")
 endif()
-set_source_files_properties("${RAKUPP_CNP_GEN}" PROPERTIES GENERATED TRUE)
-list(APPEND RAKUPP_SOURCES "${RAKUPP_CNP_GEN}")
-list(APPEND RAKUPP_ALL_SOURCES "${RAKUPP_CNP_GEN}")
+if(NOT RAKUPP_CNP_ON)
+  set(RAKUPP_CNP_GENS "${RAKUPP_CNP_GEN}")
+endif()
+set_source_files_properties(${RAKUPP_CNP_GENS} PROPERTIES GENERATED TRUE)
+list(APPEND RAKUPP_SOURCES ${RAKUPP_CNP_GENS})
+list(APPEND RAKUPP_ALL_SOURCES ${RAKUPP_CNP_GENS})
+# The table is a source of rakupp_rt AND of rakupp_shared, and a custom command
+# whose output two targets list is run by each of them: in a parallel build the
+# two wrote the same object and the same table at once. One target owns the
+# files and both libraries wait for it, so each finds them made.
+if(RAKUPP_CNP_ON)
+  add_custom_target(rakupp_cnp_table DEPENDS ${RAKUPP_CNP_GENS})
+endif()
 
 add_library(rakupp_rt STATIC ${RAKUPP_SOURCES})
 # BuildInfo.cpp reads the stamped header, so the stamp has to run first.
 add_dependencies(rakupp_rt rakupp_build_info)
+if(TARGET rakupp_cnp_table)
+  add_dependencies(rakupp_rt rakupp_cnp_table)
+endif()
 # Both spellings of the public headers resolve, because both exist after an
 # install: an embedder gets <rakupp/rakupp.h> off include/, while `--exe`
 # compiles generated code against the flat include/rakupp/ the install
@@ -496,6 +547,9 @@ if(RAKUPP_BUILD_SHARED OR RAKUPP_LINK_SHARED)
   # (SLIM-PLAN, "librakupp pins `eval`": rk_eval/rk_run ARE the parser).
   add_library(rakupp_shared SHARED ${RAKUPP_ALL_SOURCES})
   add_dependencies(rakupp_shared rakupp_build_info)   # same stamp as rakupp_rt
+  if(TARGET rakupp_cnp_table)
+    add_dependencies(rakupp_shared rakupp_cnp_table)
+  endif()
   target_include_directories(rakupp_shared PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
                                                   "${CMAKE_CURRENT_SOURCE_DIR}/include"
                                                   "${CMAKE_CURRENT_SOURCE_DIR}/include/rakupp")

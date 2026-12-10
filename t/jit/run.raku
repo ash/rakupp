@@ -36,8 +36,8 @@ my $LANE  = '--cnp';
 
 # The lane needs a binary that HAS the backend, and three
 # supported configurations do not have it: a build with no stencil table (a
-# cross-compile, or the universal macOS build, which has no single instruction
-# set to extract for), an instruction set with no patcher, and x86-64 on
+# cross-compile, or a compiler that will not build the stencils), an
+# instruction set with no patcher, and x86-64 on
 # Linux, whose patcher is gated off until it has been verified on ELF
 # (CNP-PLAN.md P1). Each prints ONE line to stderr and runs interpreted, so
 # every case in the corpus would be reported as a stderr disagreement and the
@@ -69,6 +69,21 @@ my %skip =
     # on and varies between consecutive runs of the same binary. Measured: the
     # line appears in one plain interpreter run out of five.
     'rakupp-upgrade.raku' => 'a filesystem-dependent skip line, nondeterministic run to run',
+    # These five check what `--cpp -O` emits, and RAKUPP_NO_KERNELS=1, which the
+    # second lane sets, changes that: a plain run with the variable set differs
+    # from a plain run without it in the same lines, with no --cnp anywhere.
+    'exe-native-elem-store.raku' => 'checks --exe -O emission, which RAKUPP_NO_KERNELS=1 changes',
+    'exe-native-elements.raku'   => 'checks --exe -O emission, which RAKUPP_NO_KERNELS=1 changes',
+    'exe-native-loop-facts.raku' => 'checks --exe -O emission, which RAKUPP_NO_KERNELS=1 changes',
+    'exe-native-mainline.raku'   => 'checks --exe -O emission, which RAKUPP_NO_KERNELS=1 changes',
+    'exe-native-routines.raku'   => 'checks --exe -O emission, which RAKUPP_NO_KERNELS=1 changes',
+    # These five PRINT a figure they measured (a timing ratio, a growth in KB
+    # or MiB), and two plain runs print different ones.
+    'handle-text-window.raku'                 => 'prints a measured memory growth',
+    'lex-shadow-filter-exact.raku'            => 'prints a measured timing ratio',
+    'lookbehind-lexical-token-window.raku'    => 'prints measured times',
+    'closed-write-handle-registry.raku'       => 'prints a measured memory growth',
+    'io-readers-stream.raku'                  => 'prints a measured memory growth',
     ;
 
 # The cases written for `--jit`, which lowered the same whitelist, and the ones

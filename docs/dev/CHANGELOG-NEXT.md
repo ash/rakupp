@@ -98,6 +98,34 @@ here.*
 
 ### Platforms and packaging
 
+- **The macOS download compiles loops under `--cnp`**: it is a universal
+  binary, and the build made no snippet table for one, so `--cnp` ran
+  interpreted there. It carries a table for each architecture now, and `-V`
+  names the one in use (`Cnp     copy-and-patch stencils for arm64`, or
+  `for x86_64` on an Intel Mac or under Rosetta). Checked on a universal
+  build made with the release job's configure line: `t/jit/run.raku` on the
+  arm64 slice, 1,828 programs agree with the interpreter and none differ,
+  42 of 42 tier-up cases enter a kernel; on the x86_64 slice under Rosetta,
+  the 46 case programs agree and 42 of 42 enter.
+
+- **The Linux x86-64 build carries a snippet table**, which it could not
+  make: the compiled snippets held a jump table in `.rodata`, and with older
+  Clangs a 16-byte constant for a Num's negation. `-fno-jump-tables` and a
+  negation done on the bit pattern leave an object of code alone. The table
+  is still refused at startup, as before, until the gate has passed on Linux
+  x86-64 in CI; `RAKUPP_CNP_X86=1` uses it. Checked by cross-compiling the
+  snippets here (65 snippets, the Mach-O x86-64 count); not built or run on
+  Linux.
+
+- **CI checks the tier-up**: the release job fails on macOS and both Linux
+  architectures when the binary has no snippet table, and runs the tier-up's
+  cases against the interpreter (`t/jit/run.raku --quick`), on macOS for
+  both slices. The whole corpus runs too and reports without failing the
+  build. On Linux x86-64 the cases run with `RAKUPP_CNP_X86=1` and report
+  only; that run is what lifting the refusal waits for. The gate's ten
+  known differences, none of them the tier-up's, are named skips, so it
+  exits 0 when the tier-up agrees. No CI run has executed these steps yet.
+
 ### Removed
 
 - **`--jit` is gone**, with `--jit-info` and `--jit-clean`: the tier-up
@@ -121,7 +149,7 @@ here.*
   kernel resolved against; the `rk_*` extension ABI is still exported.
   `--sandbox` takes `--cnp`, where it refused `--jit` for writing files.
   `t/jit/run.raku` has one lane, `--cnp=threshold=0`. On a build with no
-  stencil table (macOS universal, Linux x86-64, Windows and OpenBSD releases
+  stencil table in use (Linux x86-64, Windows and OpenBSD releases
   today) `--cnp` runs interpreted, and there is no tier-up there until
   CNP-PLAN's P5.
 

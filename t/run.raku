@@ -968,8 +968,8 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
 # ---- is `--cnp` live in THIS binary? ------------------------------------
 # The copy-and-patch backend, which is the tier-up, is not available
 # everywhere yet, and three SUPPORTED configurations carry none of it: a build
-# with no stencil table (a cross-compile, or the universal macOS build, which
-# has no single instruction set to extract for), an instruction set with no
+# with no stencil table (a cross-compile, or a compiler that will not build
+# the stencils), an instruction set with no
 # patcher, and x86-64 on Linux, whose patcher is gated off until it has been
 # verified on ELF (CNP-PLAN.md P1). All three say so on stderr and run the loop
 # interpreted — the same answer by a slower road — so a check that requires a
@@ -977,9 +977,8 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
 # further down are asked everywhere, because the flag exists everywhere.
 #
 # `-V` answers it for the binary in front of us, which is the right question to
-# ask: the universal build runs on the very arm64 machine whose stencils it
-# declined to carry, so the ARCHITECTURE does not decide this and the binary
-# does.
+# ask: a GCC 13 build runs on the very machine a Clang build has stencils
+# for, so the ARCHITECTURE does not decide this and the binary does.
 my $CNP-V   = run($*EXECUTABLE, '-V', :out).out.slurp(:close).lines.first(*.starts-with('Cnp')) // '';
 my $CNP     = so $CNP-V.contains('copy-and-patch stencils for');
 my $CNP-WHY = $CNP-V.contains('—') ?? $CNP-V.split('—', 2)[1].trim !! 'no copy-and-patch backend';
@@ -2412,8 +2411,7 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         my ($o1, $e1, $x1) = cnp-run('--cnp=threshold=0,stats', '-e', $prog);
         ok($x1 == 0 && $o1 eq $o0, '--cnp: a tiered loop answers what the interpreter answered');
         # A build MAY carry no stencils, and that is a supported configuration,
-        # not a failure: CMakeLists turns the table off for a cross-compile, for
-        # a universal build (no single instruction set to extract for) and for
+        # not a failure: CMakeLists turns the table off for a cross-compile and for
         # any toolchain that will not compile them. Such a build says so on
         # stderr and runs interpreted — which is the same answer by a different
         # road, and is what the check above already pinned. So the kernel is

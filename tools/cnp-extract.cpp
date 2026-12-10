@@ -463,12 +463,29 @@ void emit(FILE* out, const Obj& o) {
 
 }  // namespace
 
+// `--guard=ARCH` wraps the whole output in the preprocessor test for that
+// instruction set. A universal macOS build compiles every source once per
+// architecture, so it is given one table per architecture, each in its own
+// file and each empty in the other's compile (CNP-PLAN.md P5a). The guard is
+// asked for by name and not read from the object, so that an object this tool
+// refuses still leaves that architecture its empty table.
+const char* guardTest(const std::string& arch) {
+    if (arch == "arm64")  return "defined(__aarch64__) || defined(_M_ARM64)";
+    if (arch == "x86_64") return "defined(__x86_64__) || defined(_M_X64)";
+    return nullptr;
+}
+
 int main(int argc, char** argv) {
-    if (argc != 3) { std::fprintf(stderr, "usage: cnp-extract IN.o OUT.cpp\n"); return 2; }
+    std::string guard;
+    if (argc == 4 && std::string(argv[3]).rfind("--guard=", 0) == 0) guard = argv[3] + 8;
+    else if (argc != 3) { std::fprintf(stderr, "usage: cnp-extract IN.o OUT.cpp [--guard=arm64|x86_64]\n"); return 2; }
+    if (!guard.empty() && !guardTest(guard)) die("--guard knows arm64 and x86_64, not " + guard);
     std::vector<uint8_t> b = slurp(argv[1]);
     Obj o;
     if (!readMachO(b, o) && !readElf(b, o))
         o.err = "not a Mach-O or ELF object file this tool reads";
+    if (o.err.empty() && !guard.empty() && o.arch != guard)
+        o.err = "the object is for " + o.arch + ", and the table was asked for " + guard;
 
     if (o.err.empty()) {
         // Stencils are sliced by symbol: each runs to the start of the next.
@@ -505,7 +522,9 @@ int main(int argc, char** argv) {
 
     FILE* out = std::fopen(argv[2], "w");
     if (!out) die(std::string("cannot write ") + argv[2]);
+    if (!guard.empty()) std::fprintf(out, "#if %s\n", guardTest(guard));
     emit(out, o);
+    if (!guard.empty()) std::fprintf(out, "#endif\n");
     std::fclose(out);
     if (!o.err.empty())
         std::fprintf(stderr, "cnp-extract: no stencil table — %s\n", o.err.c_str());

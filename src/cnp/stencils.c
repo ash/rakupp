@@ -225,7 +225,10 @@ int rk_st_neg(F* f, int64_t* r, uint8_t* t) {     // r[d] = -r[a]
         if (__builtin_sub_overflow((int64_t)0, r[a], &z)) SLOW;
         r[d] = z; t[d] = RK_T_INT; NEXT;
     }
-    if (ta == RK_T_NUM) { r[d] = rk_q(-rk_d(r[a])); t[d] = RK_T_NUM; NEXT; }
+    // (a Num's negation is its sign bit flipped, done on the bit pattern: `-x`
+    // on a double is an XOR with a 16-byte constant on x86-64, which older
+    // Clangs put in .rodata.cst16, and a code buffer holds no constants)
+    if (ta == RK_T_NUM) { r[d] = (int64_t)((uint64_t)r[a] ^ 0x8000000000000000ull); t[d] = RK_T_NUM; NEXT; }
     if (ta == RK_T_RAT) {
         if (r[a] == INT64_MIN) SLOW;
         f->den[d] = f->den[a]; r[d] = -r[a]; t[d] = RK_T_RAT; NEXT;
