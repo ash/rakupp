@@ -11,3 +11,6 @@ param-copy-back/named-param
 param-copy-back/return-the-param
 grammar-self-is-the-cursor/cond-ws
 grammar-parsed-again/dynamic-var
+module-scanned-again/eval-again
+module-scanned-again/eval-only
+module-scanned-again/quote-sub

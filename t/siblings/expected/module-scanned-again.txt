@@ -1,0 +1,96 @@
+=== one
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc
+[exit 0]
+=== two
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc 20 0 my div b
+[exit 0]
+=== direct-and-through
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc 20 0 my div b
+| 14
+| 48
+| <<1>>
+| aleph
+| _1
+| my tr m
+| my div m
+[exit 0]
+=== through-and-direct
+| 14
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc 20 0 my div b
+| a&bc
+[exit 0]
+=== not-through
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc
+| xbc
+| 3
+[exit 0]
+=== plain-after
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc 20 0 my div b
+| xbc 3 a b c
+[exit 0]
+=== plain-before
+| xbc 3 a b c
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc 20 0 my div b
+[exit 0]
+=== plain-between
+| xbc 3 a b c
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc
+| my tr x
+[exit 0]
+=== own-ops-after
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc
+| (3:7)
+| (3:7)
+[exit 0]
+=== own-prec
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc
+| (2:12)
+| 20
+[exit 0]
+=== own-prec-first
+| (2:12)
+| 20
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc
+[exit 0]
+=== unexported
+| no such operator
+| 7
+[exit 0]
+=== re-export
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc
+| 14
+| my tr x
+[exit 0]
+=== quote-sub
+| my q z
+| xbc 3 a b c
+| still a quote
+[exit 0]
+=== quote-sub-direct
+| my q z
+| my q mine
+| a-c
+[exit 0]
+=== types
+| thing
+| thing
+| rook
+| pawn
+[exit 0]
+=== block-scope
+| 5
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc
+| 14
+[exit 0]
+=== eval-again
+| 14
+| 14 8 3 <<5>> aleph _x 1 my tr a a&bc 20 0 my div b
+| 14
+[exit 0]
+=== eval-only
+| 14
+| my tr e
+| xbc
+[exit 0]
+=== require
+[exit 1 X::Method::NotFound]

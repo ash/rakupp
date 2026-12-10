@@ -1147,17 +1147,21 @@ void Parser::scanDeclaratorsIn(const std::string& src) {
     }
 }
 
-bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
-    opScanned_.push_back({srcPath, src});
+// What a module's text declares that a file using it must know while it is
+// parsed: the answer to every question that is about the text alone. What an
+// importing file makes of it (its operator table, what it has noted already,
+// whether it must be lexed again) is scanOpsIn's, and is worked out per file.
+std::shared_ptr<const ModuleScan> Parser::readModuleText(const std::string& src) {
+    auto m = std::make_shared<ModuleScan>();
     // A module that declares `sub div` / `sub min` exports a name this file will
     // otherwise read as the OPERATOR at term position, and `div "txt"` then binds
     // to nothing. The name has to be known while this file is parsed, the same
     // reason the operators just below are read off the source; a declaration is
     // `sub NAME` with NAME word-infix-shaped, optionally behind multi/proto/only.
     Lexer::scanDeclaredSubNames(src, [&](const std::string& n, size_t at, size_t) {
-        if (isWordInfixName(n)) wordInfixSubs_.insert(n);
+        if (isWordInfixName(n)) m->wordInfixSubs.push_back(n);
         // `Foo { … }` (#198) — a `sub`, not the `class Generic` the scan reports too
-        if (!n.empty() && ascii::isupper((unsigned char)n[0]) && src.compare(at, 3, "sub") == 0) capSubNames_.insert(n);
+        if (!n.empty() && ascii::isupper((unsigned char)n[0]) && src.compare(at, 3, "sub") == 0) m->capSubs.push_back(n);
         // …and that class, role or grammar is a TYPE here, by its whole name:
         // `for Cro::Iri -> $p { … }` read Cro::Iri as a routine claiming the block
         if (src.compare(at, 3, "sub") != 0) {
@@ -1166,26 +1170,10 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
             while (b < src.size() && ascii::isspace((unsigned char)src[b])) b++;
             for (e = b + n.size(); src.compare(e, 2, "::") == 0 && e + 2 < src.size() && ascii::isalpha((unsigned char)src[e + 2]); )
                 for (e += 2; e < src.size() && (ascii::isalnum((unsigned char)src[e]) || src[e] == '_' || src[e] == '-'); e++) {}
-            usedTypeNames_.insert(src.substr(b, e - b));
+            m->types.push_back(src.substr(b, e - b));
         }
     });
-    // …and the ones that collide with a QUOTE form (`sub tr`, `sub q`). Those are
-    // decided in the lexer, which ran before this file's `use` was reached, so the
-    // rest of the unit is re-lexed with them vetoed — the path a slang takes.
-    // An IMPORTED name is in scope for the whole importing unit, so only the
-    // names matter here — where the module happened to declare them says
-    // nothing about where they are visible in THIS file.
-    const size_t quoteWordsBefore = quoteWordSubs_.size();
-    Lexer::scanQuoteWordSubNames(src, quoteWordSubs_);
-    // An operator spelling the built-in rules would split needs the same re-lex
-    // (`(<&)` was `(` and a word list, `⨁⨁` two `⨁`s). The answer goes back to
-    // the `use`, which re-lexes once.
-    bool relex = quoteWordSubs_.size() != quoteWordsBefore;
-    // A module that RE-EXPORTS another one's names — `use Monarch::HTML;` plus an
-    // `EXPORT` sub — passes on its operators and its `sub tr`/`sub div` too, so
-    // the scan has to follow the `use`. Without this, `use Monarch` left `tr { … }`
-    // reading as a transliteration: the block ran, built nothing, and the table
-    // came out empty with no error anywhere. `scannedMods_` stops the recursion.
+    Lexer::scanQuoteWordSubNames(src, m->quoteWords);
     for (size_t pos = 0; pos < src.size(); ) {
         size_t eol = src.find('\n', pos);
         std::string line = src.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
@@ -1201,27 +1189,8 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
         std::string mod = line.substr(b, i - b);
         if (mod.empty() || !ascii::isalpha((unsigned char)mod[0])) continue;
         if (mod == "lib" || mod == "strict" || mod == "v6" || mod == "nqp" || mod == "js" || mod == "JS" || mod == "Test") continue;
-        bool wasSlang = lastScanSlang_;
-        relex |= scanModuleOps(mod);
-        lastScanSlang_ = wasSlang;   // only the module the USER named may arm a slang
+        m->uses.push_back(mod);
     }
-    // an operator spelled only in ASCII operator characters is almost certainly a
-    // REDECLARATION of a built-in (`multi infix:<*>(Color, Real)`); registering it
-    // as a user op would give it the default precedence and silently reshape every
-    // expression in the importing file
-    // `gcd` / `div` / `eq` — an operator spelled as a bare identifier, which is
-    // what the classifier recognises as a WORD infix.
-    auto identShapedOpName = [](const std::string& n) {
-        if (n.empty() || !(ascii::isalpha((unsigned char)n[0]) || n[0] == '_')) return false;
-        for (unsigned char c : n) if (!ascii::isalnum(c) && c != '_') return false;
-        return true;
-    };
-    auto asciiOnlyOp = [](const std::string& n) {
-        if (n.empty()) return true;
-        for (unsigned char c : n)
-            if (c > 127 || ascii::isalnum(c)) return false;
-        return true;
-    };
     // `sub term:<name>` is harvested the same way the operators are: a term is
     // syntax, so the file that `use`s the module has to know the name while it
     // is still being PARSED. Lingua::EN::Numbers queries its flag with the term
@@ -1243,10 +1212,7 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
             size_t close = src.find('>', pos + needle.size());
             if (close == std::string::npos) continue;
             const std::string name = src.substr(pos + needle.size(), close - pos - needle.size());
-            if (!name.empty() && name.find(' ') == std::string::npos) {
-                sigilless_.insert(name);
-                relex |= termSubs_.insert(name).second && lexesSplitUnlessNoted(name, true);   // `ℵ₀ℵ₀`
-            }
+            if (!name.empty() && name.find(' ') == std::string::npos) m->terms.push_back(name);
         }
     }
     for (const char* cat : {"infix", "prefix", "postfix", "circumfix", "postcircumfix"}) {
@@ -1306,57 +1272,9 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
                     if (decl.find("is export") == std::string::npos) continue;
                 }
             }
-            std::string c1 = cat;
-            if (c1 == "circumfix" || c1 == "postcircumfix") {
-                size_t sp = name.find(' ');
-                if (sp == std::string::npos) continue;
-                if (c1 == "circumfix") regMap('c', userCircumfix_, name.substr(0, sp), name.substr(sp + 1));
-                else regMap('C', userPostcircumfix_, name.substr(0, sp), name.substr(sp + 1));
-                relex |= lexesSplitUnlessNoted(name.substr(0, sp), false) || lexesSplitUnlessNoted(name.substr(sp + 1), false);
-                continue;
-            }
-            if (c1 == "infix") {
-                // An ASCII-only spelling is USUALLY a redeclaration of a built-in
-                // (`multi infix:<*>(Color, Real)`), and registering that as a user
-                // op would give it the default precedence and reshape every
-                // expression in the file. One that is NOT a built-in, though, is a
-                // genuinely new operator (`sub infix:<%%%>`) and has to be known.
-                Token t; t.text = name; t.kind = Tok::Op;
-                bool builtin = classifyInfix(t).valid;
-                Token ti; ti.text = name; ti.kind = Tok::Ident;
-                InfixInfo word = classifyInfix(ti);
-                if (!builtin) builtin = word.valid;
-                if (!builtin && !userInfix_.count(name)) { regInfix(name, BP_ADD); relex |= lexesSplitUnlessNoted(name, false); }
-                // A WORD operator the module redeclares (`multi infix:<gcd>(Complex,
-                // Complex)` in Math::NumberTheory) still has to reach the user's
-                // candidates: the built-in `gcd` coerces its operands to Int, so it
-                // answers 25 for `(10 + 15i) gcd 25` instead of deferring. Register it
-                // at the BUILT-IN's own precedence — the file's expressions must not
-                // reshape — and let the runtime fall back to the built-in when no
-                // candidate takes the operands. Word-shaped only: routing every `==`
-                // through a user dispatcher is what the ASCII rule above avoids.
-                else if (word.valid && identShapedOpName(name) && !userInfix_.count(name))
-                    regInfix(name, word.lbp);
-                // …and its traits, as the file's own declaration has them (parseSub): an
-                // imported `⨂ is equiv(&infix:<&&>) is assoc<right>` binds as `&&`
-                // does and nests to the right, where it took the default additive
-                // precedence, left-associative. A `sub` giving a BUILT-IN spelling
-                // traits is an operator of its own (FunctionalParsers' `(&)`).
-                auto traits = infixTraitsIn(decl);
-                if (builtin && !word.valid && !multi && !traits.empty() && !userInfix_.count(name)) regInfix(name, BP_ADD);
-                if (userInfix_.count(name))
-                    for (auto& tr : traits) applyInfixTrait(name, tr.first, tr.second, multi);
-            }
-            else if (asciiOnlyOp(name)) continue;
-            else {
-                if (c1 == "prefix") regSet('p', userPrefix_, name);
-                else regSet('P', userPostfix_, name);
-                relex |= lexesSplitUnlessNoted(name, false);   // `√√`, `‼‼`
-            }
+            m->ops.push_back({cat, name, decl, multi});
         }
     }
-    scanDeclaratorsIn(src);
-
     // A SIGILLESS `constant` the module exports is a TERM here, not a listop:
     // `SPACE ~ $word` is a concatenation, and without this it parsed as a call to
     // `SPACE` taking `~ $word` — "Undefined routine 'SPACE'" the moment the
@@ -1384,7 +1302,7 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
         std::string between = src.substr(i, eq - i);
         if (between.find_first_not_of(" \t") != std::string::npos &&
             between.find("is ") == std::string::npos) continue;
-        sigilless_.insert(name);
+        m->sigilless.push_back(name);
     }
     // …and so is a member of an ENUM it exports (#297): `use Chess; for a1, e1 { … }`
     // read `e1 { … }` as a call gobbling the block. The declaration is parsed on
@@ -1407,10 +1325,115 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
             Parser one(lx.tokenize());
             one.src_ = &decl;
             one.parseProgram();
-            sigilless_.insert(one.sigilless_.begin(), one.sigilless_.end());
-            declTypeNames_.insert(one.declTypeNames_.begin(), one.declTypeNames_.end());
+            m->sigilless.insert(m->sigilless.end(), one.sigilless_.begin(), one.sigilless_.end());
+            m->declTypes.insert(m->declTypes.end(), one.declTypeNames_.begin(), one.declTypeNames_.end());
         } catch (...) {}
     }
+    return m;
+}
+
+bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
+    opScanned_.push_back({srcPath, src});
+    const std::shared_ptr<const ModuleScan> m = moduleScanOf(src, &Parser::readModuleText);
+    wordInfixSubs_.insert(m->wordInfixSubs.begin(), m->wordInfixSubs.end());
+    capSubNames_.insert(m->capSubs.begin(), m->capSubs.end());
+    usedTypeNames_.insert(m->types.begin(), m->types.end());
+    // …and the ones that collide with a QUOTE form (`sub tr`, `sub q`). Those are
+    // decided in the lexer, which ran before this file's `use` was reached, so the
+    // rest of the unit is re-lexed with them vetoed — the path a slang takes.
+    // An IMPORTED name is in scope for the whole importing unit, so only the
+    // names matter here — where the module happened to declare them says
+    // nothing about where they are visible in THIS file.
+    const size_t quoteWordsBefore = quoteWordSubs_.size();
+    quoteWordSubs_.insert(m->quoteWords.begin(), m->quoteWords.end());
+    // An operator spelling the built-in rules would split needs the same re-lex
+    // (`(<&)` was `(` and a word list, `⨁⨁` two `⨁`s). The answer goes back to
+    // the `use`, which re-lexes once.
+    bool relex = quoteWordSubs_.size() != quoteWordsBefore;
+    // A module that RE-EXPORTS another one's names — `use Monarch::HTML;` plus an
+    // `EXPORT` sub — passes on its operators and its `sub tr`/`sub div` too, so
+    // the scan has to follow the `use`. Without this, `use Monarch` left `tr { … }`
+    // reading as a transliteration: the block ran, built nothing, and the table
+    // came out empty with no error anywhere. `scannedMods_` stops the recursion.
+    for (const std::string& mod : m->uses) {
+        bool wasSlang = lastScanSlang_;
+        relex |= scanModuleOps(mod);
+        lastScanSlang_ = wasSlang;   // only the module the USER named may arm a slang
+    }
+    // an operator spelled only in ASCII operator characters is almost certainly a
+    // REDECLARATION of a built-in (`multi infix:<*>(Color, Real)`); registering it
+    // as a user op would give it the default precedence and silently reshape every
+    // expression in the importing file
+    // `gcd` / `div` / `eq` — an operator spelled as a bare identifier, which is
+    // what the classifier recognises as a WORD infix.
+    auto identShapedOpName = [](const std::string& n) {
+        if (n.empty() || !(ascii::isalpha((unsigned char)n[0]) || n[0] == '_')) return false;
+        for (unsigned char c : n) if (!ascii::isalnum(c) && c != '_') return false;
+        return true;
+    };
+    auto asciiOnlyOp = [](const std::string& n) {
+        if (n.empty()) return true;
+        for (unsigned char c : n)
+            if (c > 127 || ascii::isalnum(c)) return false;
+        return true;
+    };
+    for (const std::string& name : m->terms) {
+        sigilless_.insert(name);
+        relex |= termSubs_.insert(name).second && lexesSplitUnlessNoted(name, true);   // `ℵ₀ℵ₀`
+    }
+    for (const ModuleScan::Op& op : m->ops) {
+        const std::string &name = op.name, &decl = op.decl, &c1 = op.cat;
+        const bool multi = op.multi;
+        if (c1 == "circumfix" || c1 == "postcircumfix") {
+            size_t sp = name.find(' ');
+            if (sp == std::string::npos) continue;
+            if (c1 == "circumfix") regMap('c', userCircumfix_, name.substr(0, sp), name.substr(sp + 1));
+            else regMap('C', userPostcircumfix_, name.substr(0, sp), name.substr(sp + 1));
+            relex |= lexesSplitUnlessNoted(name.substr(0, sp), false) || lexesSplitUnlessNoted(name.substr(sp + 1), false);
+            continue;
+        }
+        if (c1 == "infix") {
+            // An ASCII-only spelling is USUALLY a redeclaration of a built-in
+            // (`multi infix:<*>(Color, Real)`), and registering that as a user
+            // op would give it the default precedence and reshape every
+            // expression in the file. One that is NOT a built-in, though, is a
+            // genuinely new operator (`sub infix:<%%%>`) and has to be known.
+            Token t; t.text = name; t.kind = Tok::Op;
+            bool builtin = classifyInfix(t).valid;
+            Token ti; ti.text = name; ti.kind = Tok::Ident;
+            InfixInfo word = classifyInfix(ti);
+            if (!builtin) builtin = word.valid;
+            if (!builtin && !userInfix_.count(name)) { regInfix(name, BP_ADD); relex |= lexesSplitUnlessNoted(name, false); }
+            // A WORD operator the module redeclares (`multi infix:<gcd>(Complex,
+            // Complex)` in Math::NumberTheory) still has to reach the user's
+            // candidates: the built-in `gcd` coerces its operands to Int, so it
+            // answers 25 for `(10 + 15i) gcd 25` instead of deferring. Register it
+            // at the BUILT-IN's own precedence — the file's expressions must not
+            // reshape — and let the runtime fall back to the built-in when no
+            // candidate takes the operands. Word-shaped only: routing every `==`
+            // through a user dispatcher is what the ASCII rule above avoids.
+            else if (word.valid && identShapedOpName(name) && !userInfix_.count(name))
+                regInfix(name, word.lbp);
+            // …and its traits, as the file's own declaration has them (parseSub): an
+            // imported `⨂ is equiv(&infix:<&&>) is assoc<right>` binds as `&&`
+            // does and nests to the right, where it took the default additive
+            // precedence, left-associative. A `sub` giving a BUILT-IN spelling
+            // traits is an operator of its own (FunctionalParsers' `(&)`).
+            auto traits = infixTraitsIn(decl);
+            if (builtin && !word.valid && !multi && !traits.empty() && !userInfix_.count(name)) regInfix(name, BP_ADD);
+            if (userInfix_.count(name))
+                for (auto& tr : traits) applyInfixTrait(name, tr.first, tr.second, multi);
+        }
+        else if (asciiOnlyOp(name)) continue;
+        else {
+            if (c1 == "prefix") regSet('p', userPrefix_, name);
+            else regSet('P', userPostfix_, name);
+            relex |= lexesSplitUnlessNoted(name, false);   // `√√`, `‼‼`
+        }
+    }
+    scanDeclaratorsIn(src);
+    sigilless_.insert(m->sigilless.begin(), m->sigilless.end());
+    declTypeNames_.insert(m->declTypes.begin(), m->declTypes.end());
     return relex;
 }
 

@@ -1,0 +1,45 @@
+# What a module's source declares is read once per process and shared by every file that uses the
+# module (ModuleScan.cpp). The class: each importing file parses as if it alone had read the
+# module. It knows the operators, terms, constants, enum values and quote-named subs it imports, at
+# their precedence, and none of what another file imported; and a module that changed is read again.
+#?args -I ../lib
+=== one
+use OneUser; say one();
+=== two
+use TwoUser; say two();
+=== direct-and-through
+use TwoUser; use Ops; say two(); say 2 * 3 ⊞ 4; say 6‼; say ⟦1⟧; say ℵ₀; say SPACE ~ 1; say tr('m'); say div('m');
+=== through-and-direct
+use Ops; use TwoUser; say 2 * 3 ⊞ 4; say two(); say 'a' joins 'b' ~ 'c';
+=== not-through
+use OneUser; say one(); my $s = 'abc'; $s ~~ tr/a/x/; say $s; say 7 div 2;
+=== plain-after
+use TwoUser; use Plain; say two(); say plain();
+=== plain-before
+use Plain; use TwoUser; say plain(); say two();
+=== plain-between
+use Ops; use Plain; use OneUser; say plain(); say one(); say tr('x');
+=== own-ops-after
+use OneUser; use OwnOps; say one(); say own(); say 1 + 2 ⊞ 3 + 4;
+=== own-prec
+use OneUser; use OwnPrec; say one(); say prec(); use Ops; say 1 * 2 ⊞ 3 * 4;
+=== own-prec-first
+use OwnPrec; use Ops; use OneUser; say prec(); say 1 * 2 ⊞ 3 * 4; say one();
+=== unexported
+use Ops; say (try EVAL '3 hidden 4') // 'no such operator'; say 3 ⊞ 4;
+=== re-export
+use ReExport; use OneUser; say one(); say 2 * 3 ⊞ 4; say tr('x');
+=== quote-sub
+use QuoteUser; use Plain; say qu(); say plain(); say q{still a quote};
+=== quote-sub-direct
+use QuoteUser; use QuoteSub; say qu(); say q('mine'); my $x = 'abc'; $x ~~ s/b/-/; say $x;
+=== types
+use TwoUser; use Ops; for Thing -> $t { say $t.t }; say Thing.new.t; for rook, pawn { say .key };
+=== block-scope
+{ use Ops; say 2 ⊞ 3 }; { use OneUser; say one() }; { use Ops; say 2 * 3 ⊞ 4 }
+=== eval-again
+use Ops; say EVAL 'use Ops; 2 * 3 ⊞ 4'; say EVAL 'use TwoUser; two()'; say EVAL '2 * 3 ⊞ 4';
+=== eval-only
+say EVAL 'use Ops; 2 * 3 ⊞ 4'; say EVAL 'use Ops; tr("e")'; say EVAL 'my $s = "abc"; $s ~~ tr/a/x/; $s';
+=== require
+say (require Plain '&plain')(); use OneUser; say one();

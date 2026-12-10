@@ -541,3 +541,7 @@ whatever-key-value/dims-array-list-var
 whatever-key-value/dims-exists
 whatever-key-value/match-adverb
 grammar-parsed-again/param-role
+module-scanned-again/block-scope
+module-scanned-again/eval-again
+module-scanned-again/not-through
+module-scanned-again/quote-sub

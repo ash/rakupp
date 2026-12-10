@@ -23,6 +23,12 @@ here.*
   is read-only and checked on every parse against what it was built from, so a
   rule added later is seen. `RAKUPP_GRAMMAR_TABLE_CHECK=FILE` compares it with
   a new one at each use.
+- **A module's source is read once for what it declares**: every file that
+  used a module, directly or through another, read its source again for the
+  operators, terms and subs it exports. Loading DSL::Entity::Geographics read 37
+  sources 398 times, and takes 134 ms instead of 195 now. The answers are kept
+  under the module's whole text, so an edited module is read again.
+  `RAKUPP_MODULE_SCAN_CHECK=FILE` compares each with a new reading.
 
 ### Fixed: silent wrong answers
 
