@@ -15,3 +15,5 @@ junction-argument-autothreads/untyped
 reduce-named-arguments/slipped-hash
 reduce-named-arguments/slipped-pair
 object-list-view/for-loop
+routine-then-spaced-prefix/imported-qualified
+routine-then-spaced-prefix/type-stays-term

@@ -12,6 +12,7 @@ namespace rakupp {
 struct ModuleScan {
     std::vector<std::string> wordInfixSubs;   // `sub div`: a routine named like a word infix
     std::vector<std::string> capSubs;         // `sub Foo`
+    std::vector<std::string> subs;            // every `sub name`: a routine wants a term, so `name - 1` gives it -1
     std::vector<std::string> types;           // classes, roles and grammars, by whole name
     std::set<std::string> quoteWords;         // `sub tr … is export`
     std::vector<std::string> uses;            // the modules it uses, in order

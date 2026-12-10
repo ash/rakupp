@@ -335,6 +335,7 @@ private:
     // routine's listop call — `Foo { … }` passes the block, as Rakudo reads it —
     // where any other capitalized name is a type with a block after it (#198).
     std::set<std::string> capSubNames_;
+    std::set<std::string> usedSubNames_;   // the routines a `use`d module declares (takeModule): `twice - 3` is `twice(-3)`
     bool ctxOperandBare_ = false; // parsing `%(…)` as the operand of `@%(…)`: no postfixes
     // The end_keyword question in one place: is the identifier `n` a keyword
     // this unit declares a routine for, written TIGHT against the paren that

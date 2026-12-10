@@ -3350,6 +3350,31 @@ static bool termConstantName(const std::string& n) {
     };
     return terms.count(n) != 0;
 }
+// Is `name` a ROUTINE of the setting — `abs`, `elems`, Test's `ok`? The parser
+// asks, to read `abs - $x` as the routine given `-$x`: a routine wants a term,
+// so what follows its name is a prefix. A term of the setting (`pi`, `rand`,
+// `now`) is not one: `rand - 1` subtracts. The names are Rakudo's core
+// routines and the registry's (Test's are there), the same in every tier: a
+// compiler parses with no interpreter alive, and reads the registry's names
+// off one built for the purpose, once.
+bool Interpreter::coreRoutineName(const std::string& name) {
+    if (termConstantName(name) || name == "rand" || name == "now" || name == "time" || name == "nano") return false;
+    static const std::unordered_set<std::string> core = [] {
+        std::unordered_set<std::string> out;
+        for (auto& n : coreRoutineNames()) out.insert(n.substr(1));   // (listed as `&name`)
+        return out;
+    }();
+    if (core.count(name)) return true;
+    if (g_revInterp) return g_revInterp->builtins_.count(name) != 0;
+    static const std::unordered_set<std::string> registry = [] {
+        Interpreter scratch;
+        std::unordered_set<std::string> out;
+        for (auto& kv : scratch.builtins_) out.insert(kv.first);
+        return out;
+    }();
+    return registry.count(name) != 0;
+}
+bool coreRoutineName(const std::string& n) { return Interpreter::coreRoutineName(n); }   // (the parser's spelling: it does not see the class)
 // `begin 42` — a phaser spelled in lower case: Rakudo suggests the phaser.
 // The phaser it means, or "".
 static std::string lowerCasePhaser(const std::string& name) {
