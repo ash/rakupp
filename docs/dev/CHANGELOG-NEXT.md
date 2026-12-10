@@ -42,8 +42,18 @@ here.*
   taken for a nested block's, so `.map({ "{$c}.{.uc}" => %h{$_} })` composed a
   Hash. With the item above, DSL::Entity::Geographics answers "Chicago United
   States" as under Rakudo.
+- **Compiled programs that answered differently**: `do { sub infix:<+>($, $) {
+  9 }; 1 + 2 }` was 3, a Buf that a routine grew with `.append` did not change
+  in the caller, and an operator imported by `EVAL 'use M; …'` lost its
+  precedence. `my &f` with nothing in it read as a stub routine. These agree
+  with the interpreter now.
 
 ### Fixed: crashes
+
+- **Compiled programs that died**: `callsame` in a method that overrides a
+  built-in one (`.gist`, `.new`, a grammar's `ws`), `callsame` without
+  parentheses in a multi, a `$*C` parameter under `--exe -O`, and `EVAL 'use
+  M'` where the running machine does not have M: the binary carries it.
 
 ### Behaves like Rakudo
 
