@@ -26,6 +26,7 @@ thread_local bool g_rxReservedHash = false;   // set by checkNullRegex (ParserRe
 namespace rakupp {
 
 bool isCoreEnumMemberName(const std::string& n);   // Interpreter.cpp: `Less`, `Order::More`, `SIGINT`, …
+bool coreRoutineName(const std::string& n);        // InterpreterBinding.cpp: a routine of the setting (`abs`, Test's `ok`)
 bool uniTypeLikeName(const std::string& n);   // Unicode.cpp: `Foo`, `Éx`, `万` read as types, `ч` not
 size_t readOpNameInAngles(const std::string& src, size_t open, std::string& name);   // Lexer.cpp: `<(\<&)>` is `(<&)`
 bool lexesSplitUnlessNoted(const std::string& name, bool term);   // Lexer.cpp: `(<&)` and `⨁⨁` are, `⨁` is not
@@ -1174,6 +1175,7 @@ std::shared_ptr<const ModuleScan> Parser::readModuleText(const std::string& src)
         if (isWordInfixName(n)) m->wordInfixSubs.push_back(n);
         // `Foo { … }` (#198) — a `sub`, not the `class Generic` the scan reports too
         if (!n.empty() && ascii::isupper((unsigned char)n[0]) && src.compare(at, 3, "sub") == 0) m->capSubs.push_back(n);
+        if (src.compare(at, 3, "sub") == 0) m->subs.push_back(n);
         // …and that class, role or grammar is a TYPE here, by its whole name:
         // `for Cro::Iri -> $p { … }` read Cro::Iri as a routine claiming the block
         if (src.compare(at, 3, "sub") != 0) {
@@ -1385,6 +1387,7 @@ bool Parser::takeModule(SeenModule& s, const std::vector<const ModuleScan*>& via
     };
     for (auto& n : m->wordInfixSubs) if (sub(n)) wordInfixSubs_.insert(n);
     for (auto& n : m->capSubs) if (sub(n)) capSubNames_.insert(n);
+    for (auto& n : m->subs) if (sub(n)) usedSubNames_.insert(n);
     // …and the ones that collide with a QUOTE form (`sub tr`, `sub q`). Those are
     // decided in the lexer, which ran before this file's `use` was reached, so the
     // rest of the unit is re-lexed with them vetoed — the path a slang takes.
@@ -7196,10 +7199,14 @@ ExprPtr Parser::subsetTerm() {
 
 // A sub declared LATER in the file is a routine too: `say f - 5; sub f($x)
 // {…}` is f(-5). Asked of the tokens only for that shape (parsePrimary).
+// …or the file names it as a routine anywhere: `my &f`, a `&cb` parameter
 static bool subDeclaredLater(const std::vector<Token>& toks, size_t from, const std::string& nm) {
     for (size_t k = from; k + 1 < toks.size(); k++)
         if (toks[k].kind == Tok::Ident && toks[k].text == "sub" &&
             toks[k + 1].kind == Tok::Ident && toks[k + 1].text == nm)
+            return true;
+    for (auto& t : toks)
+        if (t.kind == Tok::Var && t.text.size() == nm.size() + 1 && t.text[0] == '&' && !t.text.compare(1, nm.size(), nm))
             return true;
     return false;
 }
@@ -10377,17 +10384,18 @@ ExprPtr Parser::parsePrimary() {
                 };
                 if (whateverListops.count(name)) listopOk = true;
             }
-            // A ROUTINE wants a term, so Rakudo reads `say + (…)` and `f - 5`
-            // (f a declared sub) as a prefix on the argument. An unknown name
-            // keeps the infix reading: it may be a constant or a term a module
-            // exports, which the parser cannot see.
-            // (…and so is a sub declared LATER in the file: subDeclaredLater)
-            static const std::set<std::string> kIoListops = {"say", "put", "print", "note", "dd"};
+            // A ROUTINE wants a term, so Rakudo reads `say + (…)`, `abs - $x`,
+            // Test's `ok - $m ~~ …` and `f - 5` (f a declared sub) as a prefix on
+            // the argument: any routine of the setting, not a chosen few. An
+            // unknown name keeps the infix reading: it may be a constant or a
+            // term a module exports, which the parser cannot see.
+            // (…and so is a sub declared LATER in the file, a `&name` it holds, and
+            // a sub of a module it uses: subDeclaredLater, usedSubNames_)
             if (listopOk && cur().kind == Tok::Op &&
                 (cur().text == "+" || cur().text == "-" || cur().text == "?" || cur().text == "|") &&
                 peek(1).spaceBefore &&
-                (cur().text == "|" || !(kIoListops.count(name) || declaredSubNames_.count(name) ||
-                                        subDeclaredLater(toks_, pos_, name))))
+                (cur().text == "|" || !(declaredSubNames_.count(name) || usedSubNames_.count(name) || subDeclaredLater(toks_, pos_, name) ||
+                                        coreRoutineName(name))))
                 listopOk = false; // `f -5` => f(-5) but `f - 5` => f() - 5; likewise `run |@x` slip
             // `1 ?? Nil !! Any` — a spaced `!!` is the ternary's else-marker, not
             // `Nil(!!Any)`, but only while a `??` at this bracket depth is still

@@ -2774,6 +2774,7 @@ public:
     // builtin (e.g. a module-loaded routine) — the call site then falls back
     // to the full callBuiltin path. Pointers into builtins_ stay valid: the
     // map is populated once in the constructor and never erased.
+    static bool coreRoutineName(const std::string& name);   // a routine of the setting (`abs`, `ok`), not a term of it (`pi`, `rand`): the parser's question
     const BuiltinFn* builtinPtr(const std::string& name) const {
         auto it = builtins_.find(name);
         return it == builtins_.end() ? nullptr : &it->second;

@@ -1,0 +1,105 @@
+# #320: `self.bless(trace => [+] (@diag.flat), is-zero => False, …)` in Math::Matrix died
+# "Cannot resolve caller Numeric(Pair:D: )": the reduce took the pairs after it as operands.
+# The class: a reduce is a list operator, and what follows it is a call's argument list. A
+# named argument there (`k => v`, `:k`, `:k(v)`, `|%h`) is no operand, for every operator and
+# every form of the metaop; a Pair that a call takes positionally (`'k' => v`, `(k => v)`, one
+# in a variable) is an operand.
+=== plus-fat-arrow
+say ([+] 1, 2, a => 5).raku;
+=== plus-colonpair
+say ([+] 1, 2, :a).raku;
+say ([+] 1, 2, :a(5)).raku;
+say ([+] 1, 2, :!a).raku;
+=== named-first-and-middle
+say ([+] :a, 1, 2).raku;
+say ([~] "x", :y, "z").raku;
+=== only-named
+say ([+] :a).raku;
+say ([+] :a, :b).raku;
+say ([*] a => 5).raku;
+=== quoted-key-is-an-operand
+say ([+] 1, 2, 'a' => 5).raku;
+=== parenthesised-pair-is-an-operand
+say ([,] 1, 2, (a => 5)).raku;
+=== pair-in-a-variable-is-an-operand
+my $p = a => 5; say ([,] 1, 2, $p).raku;
+=== slipped-hash
+say ([+] 1, 2, |%(a => 5)).raku;
+=== slipped-pair
+say ([+] 1, 2, |(a => 5)).raku;
+=== slipped-list-still-spreads
+say ([+] 1, |(2, 3), :a).raku;
+=== times
+say ([*] 2, 3, x => 1).raku;
+=== concat
+say ([~] <a b>, c => 5).raku;
+=== max-min
+say ([max] 2, 3, x => 9).raku;
+say ([min] 2, 3, x => 1).raku;
+=== comma
+say ([,] 1, 2, x => 9).raku;
+=== fat-arrow-op
+say ([=>] 1, 2, :x).raku;
+=== chained-comparison
+say ([==] 1, 1, x => 0).raku;
+say ([<] 1, 2, x => 0).raku;
+=== short-circuit
+say ([&&] 1, 2, :x).raku;
+say ([||] 0, 2, :x).raku;
+say ([//] Any, 2, :x).raku;
+say ([and] 1, 2, :x).raku;
+say ([^^] 0, 2, :x).raku;
+say ([xor] 0, 2, :x).raku;
+=== short-circuit-scan
+say [\&&] 1, 2, :x;
+say [\||] 0, 2, :x;
+=== triangle
+say ([\+] 1, 2, x => 9).raku;
+=== reversed
+say ([R-] 1, 2, x => 0).raku;
+=== zip
+say ([Z+] (1,2), (3,4), x => 0).raku;
+=== cross
+say ([X~] <a b>, <c d>, x => 0).raku;
+=== bracketed
+say ([[+]] 1, 2, a => 5).raku;
+=== user-operator
+sub infix:<foo>($a, $b) { "$a-$b" }
+say ([foo] 1, 2, x => 0).raku;
+=== call-form
+say ([+](1, 2, a => 5)).raku;
+=== several-lists-and-a-named
+say ([+] (1,2), (3,4), :a).raku;
+say ([,] (1,2), (3,4), :a).raku;
+=== one-list-and-a-named-plus
+my @d = 4,5,6;
+say ([+] @d, a => 5).raku;
+say ([*] @d, a => 5).raku;
+say ([~] @d, :a).raku;
+say ([,] @d, :a).raku;
+=== one-list-and-a-named-max
+my @d = 4,5,6;
+say ([max] @d, :a).raku;
+say ([min] @d, :a).raku;
+=== one-range-and-a-named
+say ([+] 1..4, :a).raku;
+=== one-list-and-a-named-triangle
+my @d = 4,5,6;
+say ([\+] @d, :a).raku;
+=== in-a-pair-value
+my %h = trace => [+] 1, 2, z => 3;
+say %h.raku;
+=== in-named-arguments
+sub f(*%h) { say %h.sort.raku }
+my @d = 1,2,3;
+f(x => 1, trace => [+] (@d.flat), z => False, w => True);
+=== named-value-is-evaluated
+my $n = 0;
+say ([+] 1, 2, a => $n++).raku;
+say $n;
+=== without-named-unchanged
+my @d = 4,5,6;
+say ([+] @d).raku;
+say ([+] @d, @d).raku;
+say ([+] 1, 2, 3).raku;
+say ([max] @d).raku;

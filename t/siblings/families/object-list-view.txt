@@ -1,0 +1,321 @@
+# #320: `|$matrix == (1,2,3,4)` and `%$matrix` in Math::Matrix's tests took the object for one
+# item, though the class writes `method list`.
+# The class: an object's list view is its own `.list`. Rakudo's Any writes its list methods
+# over `self.list`, and the contextualizers call them (`@$x` is `.cache`, `|$x` is `.Slip`,
+# `%$x` is `.hash`), so a class that writes `list` has said what all of them answer; one that
+# writes `cache`, `Slip` or `hash` itself is asked that. Every Any method of the kind, the
+# three contextualizers, and each place a slip is spread: a list, an array composer, an
+# argument list, an assignment, a loop.
+=== method-elems
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.elems.raku;
+=== method-end
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.end.raku;
+=== method-List
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.List.raku;
+=== method-Array
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.Array.raku;
+=== method-Slip
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.Slip.raku;
+=== method-Seq
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.Seq.raku;
+=== method-cache
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.cache.raku;
+=== method-flat
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.flat.raku;
+=== method-eager
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.eager.raku;
+=== method-hash
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.hash.raku;
+=== method-Hash
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.Hash.raku;
+=== method-keys
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.keys.raku;
+=== method-values
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.values.raku;
+=== method-kv
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.kv.raku;
+=== method-pairs
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.pairs.raku;
+=== method-antipairs
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.antipairs.raku;
+=== method-sum
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.sum.raku;
+=== method-min
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.min.raku;
+=== method-max
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.max.raku;
+=== method-minmax
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.minmax.raku;
+=== method-reverse
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.reverse.raku;
+=== method-head
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.head.raku;
+=== method-tail
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.tail.raku;
+=== method-unique
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.unique.raku;
+=== method-squish
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.squish.raku;
+=== method-repeated
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.repeated.raku;
+=== method-sort
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.sort.raku;
+=== method-collate
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.collate.raku;
+=== method-are
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.are.raku;
+=== method-join
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.join('-');
+=== method-skip
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.skip(1).raku;
+=== method-first
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.first.raku;
+say $l.first(* > 2).raku;
+=== method-map
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.map(* * 2).raku;
+say $l.flatmap(* * 2).raku;
+=== method-grep
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.grep(* > 2).raku;
+=== method-rotor-batch
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.rotor(2).raku;
+say $l.batch(3).raku;
+=== method-combinations
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.combinations(2).elems;
+say $l.permutations.elems;
+=== method-classify
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.classify(* %% 2).sort.map({ .key ~ ':' ~ .value.join(',') }).join(' ');
+say $l.categorize(* %% 2).sort.map({ .key ~ ':' ~ .value.join(',') }).join(' ');
+=== method-pick-roll
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.pick.^name;
+say $l.roll.^name;
+say $l.pick(*).sort.raku;
+=== method-pairup-invert
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.pairup.raku;
+say $l.pairs.invert.raku;
+=== method-deepmap
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.deepmap(* + 1).raku;
+say $l.duckmap(* + 1).raku;
+say $l.nodemap(* + 1).raku;
+=== method-iterator
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.iterator.pull-one;
+=== method-supply
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+my @got; $l.Supply.tap({ @got.push: $_ }); say @got.raku;
+=== method-setty
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.Set.keys.sort.raku;
+say $l.Bag.keys.sort.raku;
+say $l.Mix.keys.sort.raku;
+say $l.SetHash.keys.sort.raku;
+say $l.BagHash.keys.sort.raku;
+say $l.MixHash.keys.sort.raku;
+=== not-list-methods
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say $l.Bool;
+say $l.defined;
+say $l.item.^name;
+say $l.Capture.raku;
+say $l.tree.^name;
+say $l.Str.substr(0, 2);
+=== at-context
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say (@$l).raku;
+say (@($l)).raku;
+say +@$l;
+=== slip-context
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say (|$l).raku;
+say (|$l == 4);
+=== hash-context
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say (%$l).raku;
+say (%($l)).raku;
+=== slip-in-list
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say (0, |$l, 5).raku;
+say (|$l, 5).raku;
+say (0, |$l).raku;
+=== at-in-list
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say (0, @$l, 5).elems;
+say (0, $l, 5).elems;
+=== slip-in-array-composer
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say [|$l].raku;
+say [0, |$l].raku;
+say [@$l].raku;
+=== slip-in-arguments
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+sub f(*@a) { @a.elems }
+say f(|$l), ' ', f(@$l), ' ', f($l);
+sub g(|c) { c.raku }
+say g(|$l);
+=== slip-in-method-arguments
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+class T { method m(*@a) { @a.raku } }
+say T.m(|$l);
+say T.m(0, |$l);
+=== assigned
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+my @x = @$l; say @x.raku;
+my @y = |$l; say @y.raku;
+my @z = $l.list; say @z.raku;
+=== assigned-as-one-item
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+my @w = $l; say @w.elems;
+my @v = $l, $l; say @v.elems;
+my @t; @t.push($l); say @t.elems;
+say [$l].elems;
+=== destructured
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+my ($a, $b) = |$l; say $a, $b;
+my ($c, $d) = @$l; say $c, $d;
+=== for-loop
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+for @$l { print $_ }; say '';
+for |$l { print $_ }; say '';
+for $l.list { print $_ }; say '';
+for $l { print .^name }; say '';
+=== own-cache
+class C { method cache { (9, 9) } }; my $c = C.new;
+say (@$c).raku;
+say $c.cache.raku;
+say $c.elems;
+=== own-slip
+class S { method Slip { slip(5, 6) } }; my $s = S.new;
+say (|$s).raku;
+say (0, |$s).raku;
+say (@$s).elems;
+=== own-hash
+class H { method hash { %(a => 1) } }; my $h = H.new;
+say (%$h).raku;
+say (%($h)).raku;
+say $h.Hash.raku;
+my %g = %$h; say %g.raku;
+=== own-Hash-only
+class H { method Hash { %(b => 2) } }; my $h = H.new;
+say (%$h).raku;
+=== own-Array-only
+class A { method Array { [7, 8] } }; my $a = A.new;
+say (@$a).elems;
+say $a.elems;
+=== own-iterator-only
+class I { method iterator { (10, 11).iterator } }; my $i = I.new;
+say (@$i).elems;
+say (|$i).elems;
+say $i.list.elems;
+=== own-elems-wins
+class E { method list { (1, 2, 3) }; method elems { 99 } }; my $e = E.new;
+say $e.elems;
+say $e.List.elems;
+=== plain-object
+class P { }; my $p = P.new;
+say (@$p).elems;
+say (|$p).elems;
+say $p.elems;
+say $p.List.elems;
+say (0, |$p).elems;
+=== list-answers-self
+class O { method list { (self,) } }; my $o = O.new;
+say $o.elems;
+say (@$o).elems;
+say (|$o).elems;
+=== list-from-role
+role R { method list { (1, 2) } }; class C does R { }; my $c = C.new;
+say $c.elems;
+say (|$c).raku;
+=== list-inherited
+class B { method list { (1, 2) } }; class C is B { }; my $c = C.new;
+say $c.elems;
+say (@$c).raku;
+=== list-with-attributes
+class M { has @.rows; method list { @!rows.map({ .flat }).flat.list } }; my $m = M.new(rows => [[1, 2], [3, 4]]);
+say $m.elems;
+say (|$m).raku;
+say (%$m).raku;
+say $m.sum;
+=== is-array-keeps-its-own
+class V is Array { method list { (7, 7, 7, 7, 7) } }; my $v = V.new(1, 2);
+say $v.elems;
+say $v.List.elems;
+say (@$v).elems;
+say $v.cache.elems;
+=== is-array-slip
+class V is Array { method list { (7, 7, 7, 7, 7) } }; my $v = V.new(1, 2);
+say (|$v).elems;
+say $v.Slip.elems;
+=== is-hash-own-hash
+class W is Hash { method list { (7, 7) }; method hash { %(z => 1) } }; my $w = W.new; $w<a> = 1;
+say (%$w).keys;
+say (@$w).elems;
+say $w.elems;
+=== delegated-elems
+class D { has @.a handles <elems>; method list { (1, 2, 3) } }; my $d = D.new(a => [1]);
+say $d.elems;
+=== type-object
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say L.elems;
+=== mixin-list
+my $x = 42 but role { method list { (1, 2) } };
+say $x.elems;
+say (|$x).raku;
+=== sub-forms
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say elems($l);
+say join('-', $l);
+say sum($l);
+say reverse($l).raku;
+=== operators
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say ($l Z $l).elems;
+say (2 ∈ $l);
+say ($l X 1).elems;
+say ($l eqv $l);
+=== smartmatch-list
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say ($l ~~ (1, 2, 3, 4));
+=== numeric-and-string
+class L { method list { (1, 2, 3, 4) } }; my $l = L.new;
+say (+@$l);
+say (~@$l);

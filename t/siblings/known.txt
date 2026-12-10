@@ -552,3 +552,15 @@ buf-param-grown/placeholder-sub
 defer-to-core/accepts
 defer-to-core/implicit-Bool
 undefined-code-var/attribute
+private-stub-in-role/find-private-method
+reduce-named-arguments/one-list-and-a-named-max
+reduce-named-arguments/one-range-and-a-named
+object-list-view/assigned-as-one-item
+object-list-view/is-array-slip
+object-list-view/is-hash-own-hash
+object-list-view/mixin-list
+object-list-view/operators
+object-list-view/sub-forms
+range-bound-to-array-name/signature-bind
+routine-then-spaced-prefix/eval-sees-outer-term
+routine-then-spaced-prefix/imported-qualified

@@ -6226,6 +6226,8 @@ Value* mixinAttrSlot(const Value& attrMeta, Value& obj) {
 }
 std::optional<Value> privateCallFirst(Interpreter& I, const Value& inv, const std::string& m, ValueList& args,
                                       const std::vector<ExprPtr>* rwArgs);   // MethodCallEntry.cpp
+std::optional<Value> methodViaOwnList(Interpreter& I, const Value& inv, const std::string& m, ValueList& args,
+                                      const std::vector<ExprPtr>* rwArgs);   // MethodCallEntry.cpp
 Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList args, const std::vector<ExprPtr>* rwArgs,
                               bool skipOwn, bool noMethodBack) {
     // A PLAIN class's default constructor (plainNewClass): straight to the
@@ -6695,6 +6697,7 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     // (…and `!Pkg::name` on a class's type object, which has no methodCallOwn)
     else if (RAKUPP_UNLIKELY(inv.t == VT::Type && m.size() > 1 && m[0] == '!' && m.find("::") != std::string::npos))
         own = privateCallFirst(*this, inv, m, args, rwArgs);
+    if (tryOwn && !own) own = methodViaOwnList(*this, inv, m, args, rwArgs);   // (`.elems` is `.list.elems`)
     const bool ownAnswered = own.has_value();   // a user object's own method answered
     Value r = own ? std::move(*own) : methodCallInner(inv, m, std::move(args), rwArgs, skipOwn, tryOwn);
     if (RAKUPP_UNLIKELY(!r.hashKind.empty())) {   // (an error tagged to be raised here: kNoMethodTag, kThrowTag)

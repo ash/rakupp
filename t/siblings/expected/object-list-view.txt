@@ -1,0 +1,309 @@
+=== method-elems
+| 4
+[exit 0]
+=== method-end
+| 3
+[exit 0]
+=== method-List
+| (1, 2, 3, 4)
+[exit 0]
+=== method-Array
+| [1, 2, 3, 4]
+[exit 0]
+=== method-Slip
+| slip(1, 2, 3, 4)
+[exit 0]
+=== method-Seq
+| (1, 2, 3, 4).Seq
+[exit 0]
+=== method-cache
+| (1, 2, 3, 4)
+[exit 0]
+=== method-flat
+| (1, 2, 3, 4).Seq
+[exit 0]
+=== method-eager
+| (1, 2, 3, 4)
+[exit 0]
+=== method-hash
+| {"1" => 2, "3" => 4}
+[exit 0]
+=== method-Hash
+| {"1" => 2, "3" => 4}
+[exit 0]
+=== method-keys
+| (0, 1, 2, 3).Seq
+[exit 0]
+=== method-values
+| (1, 2, 3, 4)
+[exit 0]
+=== method-kv
+| (0, 1, 1, 2, 2, 3, 3, 4).Seq
+[exit 0]
+=== method-pairs
+| (0 => 1, 1 => 2, 2 => 3, 3 => 4).Seq
+[exit 0]
+=== method-antipairs
+| (1 => 0, 2 => 1, 3 => 2, 4 => 3).Seq
+[exit 0]
+=== method-sum
+| 10
+[exit 0]
+=== method-min
+| 1
+[exit 0]
+=== method-max
+| 4
+[exit 0]
+=== method-minmax
+| 1..4
+[exit 0]
+=== method-reverse
+| (4, 3, 2, 1).Seq
+[exit 0]
+=== method-head
+| 1
+[exit 0]
+=== method-tail
+| 4
+[exit 0]
+=== method-unique
+| (1, 2, 3, 4).Seq
+[exit 0]
+=== method-squish
+| (1, 2, 3, 4).Seq
+[exit 0]
+=== method-repeated
+| ().Seq
+[exit 0]
+=== method-sort
+| (1, 2, 3, 4).Seq
+[exit 0]
+=== method-collate
+| (1, 2, 3, 4).Seq
+[exit 0]
+=== method-are
+| Int
+[exit 0]
+=== method-join
+| 1-2-3-4
+[exit 0]
+=== method-skip
+| (2, 3, 4).Seq
+[exit 0]
+=== method-first
+| 1
+| 3
+[exit 0]
+=== method-map
+| (2, 4, 6, 8).Seq
+| (2, 4, 6, 8).Seq
+[exit 0]
+=== method-grep
+| (3, 4).Seq
+[exit 0]
+=== method-rotor-batch
+| ((1, 2), (3, 4)).Seq
+| ((1, 2, 3), (4,)).Seq
+[exit 0]
+=== method-combinations
+| 6
+| 24
+[exit 0]
+=== method-classify
+| False:1,3 True:2,4
+| False:1,3 True:2,4
+[exit 0]
+=== method-pick-roll
+| Int
+| Int
+| (1, 2, 3, 4).Seq
+[exit 0]
+=== method-pairup-invert
+| (1 => 2, 3 => 4).Seq
+| (1 => 0, 2 => 1, 3 => 2, 4 => 3).Seq
+[exit 0]
+=== method-deepmap
+| (2, 3, 4, 5)
+| (2, 3, 4, 5)
+| (2, 3, 4, 5)
+[exit 0]
+=== method-iterator
+| 1
+[exit 0]
+=== method-supply
+| [1, 2, 3, 4]
+[exit 0]
+=== method-setty
+| (1, 2, 3, 4).Seq
+| (1, 2, 3, 4).Seq
+| (1, 2, 3, 4).Seq
+| (1, 2, 3, 4).Seq
+| (1, 2, 3, 4).Seq
+| (1, 2, 3, 4).Seq
+[exit 0]
+=== not-list-methods
+| True
+| True
+| L
+| \()
+| L
+| L<
+[exit 0]
+=== at-context
+| (1, 2, 3, 4)
+| (1, 2, 3, 4)
+| 4
+[exit 0]
+=== slip-context
+| slip(1, 2, 3, 4)
+| True
+[exit 0]
+=== hash-context
+| {"1" => 2, "3" => 4}
+| {"1" => 2, "3" => 4}
+[exit 0]
+=== slip-in-list
+| (0, 1, 2, 3, 4, 5)
+| (1, 2, 3, 4, 5)
+| (0, 1, 2, 3, 4)
+[exit 0]
+=== at-in-list
+| 3
+| 3
+[exit 0]
+=== slip-in-array-composer
+| [1, 2, 3, 4]
+| [0, 1, 2, 3, 4]
+| [1, 2, 3, 4]
+[exit 0]
+=== slip-in-arguments
+| 4 4 1
+| \(1, 2, 3, 4)
+[exit 0]
+=== slip-in-method-arguments
+| [1, 2, 3, 4]
+| [0, 1, 2, 3, 4]
+[exit 0]
+=== assigned
+| [1, 2, 3, 4]
+| [1, 2, 3, 4]
+| [1, 2, 3, 4]
+[exit 0]
+=== assigned-as-one-item
+| 1
+| 2
+| 1
+| 1
+[exit 0]
+=== destructured
+| 12
+| 12
+[exit 0]
+=== for-loop
+| 1234
+| 1234
+| 1234
+| L
+[exit 0]
+=== own-cache
+| (9, 9)
+| (9, 9)
+| 1
+[exit 0]
+=== own-slip
+| slip(5, 6)
+| (0, 5, 6)
+| 1
+[exit 0]
+=== own-hash
+| {:a(1)}
+| {:a(1)}
+| {:a(1)}
+| {:a(1)}
+[exit 0]
+=== own-Hash-only
+[exit 1 X::Hash::Store::OddNumber]
+=== own-Array-only
+| 1
+| 1
+[exit 0]
+=== own-iterator-only
+| 1
+| 1
+| 1
+[exit 0]
+=== own-elems-wins
+| 99
+| 3
+[exit 0]
+=== plain-object
+| 1
+| 1
+| 1
+| 1
+| 2
+[exit 0]
+=== list-answers-self
+| 1
+| 1
+| 1
+[exit 0]
+=== list-from-role
+| 2
+| slip(1, 2)
+[exit 0]
+=== list-inherited
+| 2
+| (1, 2)
+[exit 0]
+=== list-with-attributes
+| 4
+| slip(1, 2, 3, 4)
+| {"1" => 2, "3" => 4}
+| 10
+[exit 0]
+=== is-array-keeps-its-own
+| 2
+| 2
+| 5
+| 5
+[exit 0]
+=== is-array-slip
+| 2
+| 2
+[exit 0]
+=== is-hash-own-hash
+| (z)
+| 2
+| 1
+[exit 0]
+=== delegated-elems
+| 1
+[exit 0]
+=== type-object
+| 1
+[exit 0]
+=== mixin-list
+| 2
+| slip(1, 2)
+[exit 0]
+=== sub-forms
+| 4
+| L<ADDR>
+| 10
+| (L.new,).Seq
+[exit 0]
+=== operators
+| 1
+| True
+| 1
+| True
+[exit 0]
+=== smartmatch-list
+| False
+[exit 0]
+=== numeric-and-string
+| 4
+| 1 2 3 4
+[exit 0]

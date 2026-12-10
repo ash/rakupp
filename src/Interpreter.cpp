@@ -3387,6 +3387,7 @@ void Interpreter::bindPositional(Value& lv, Value& rhs, bool dollarSource, const
         if (positional) raceW(&lv) = rhs;
         else lv = coerceArray(rhs);
     }
+    else if (rhs.t == VT::Range && lv.ofType().empty()) { raceW(&lv) = rhs; lv.itemized = false; }   // `my @r := 1..*` BINDS the Range, as an `@` parameter given one holds it (a typed `my Int @r` still stores)
     // `my @a := 1` — a bind gives the NAME the value itself, and an
     // @-name takes only a Positional: a scalar, a Str, a Hash, an
     // undefined value or a Failure is refused (Rakudo: X::TypeCheck::Binding)

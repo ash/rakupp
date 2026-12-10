@@ -1,0 +1,108 @@
+# #320: Math::Matrix's tests say `ok - $matrix ~~ Math::Matrix.new(…), 'negation'`, and the
+# `ok` was called with nothing and the rest subtracted from its answer: only a sub declared
+# in the same file (and say, put, print, note, dd) took a spaced prefix as its argument's.
+# The class: a ROUTINE wants a term, so a `+`, `-` or `?` after its name is a prefix on the
+# argument however it is spaced: a core routine, Test's, a sub of a used module, a `&name`
+# the file holds. A TERM takes the infix: a term of the setting (`pi`, `rand`, `now`), and a
+# constant, an enum member, a sigilless name or a `term:<>` that is named like a routine.
+#?args -I ../lib
+=== core-minus
+my $v = 5; say abs - $v; say (sqrt - -16); say (floor - 2.5); say (chars - 12345);
+=== core-plus
+my $s = '16'; say sqrt + $s; say (abs + '-3'); say (chr + '65');
+=== core-question
+say (so ? 5); say (not ? 0); say (chars ? 5); say (defined ? Int);
+=== core-boolish
+my $v = 5; say (not - $v); say (so - $v); say (so + 0); say (not + 0);
+=== core-list-routines
+my @a = 1, 2, 3; say elems - @a; say (max - 1, 2); say (min + '4', 5); say (sum - 1, - 2); say (join + 3, 4, 5);
+=== core-trig
+say sin - 0; say (cos + 0); say (exp - 0); say (log + 1); say (sign - 7);
+=== core-string-routines
+say uc - 5; say (lc + 5); say (flip - 12); say (chars - 100); say (ord + 5);
+=== core-in-expression
+my $v = 3; say 10 * abs - $v; say (1 + abs - $v); say ([max] 1, abs - 5); say (abs - $v) ** 2;
+=== core-nested
+my $v = 4; say sqrt abs - $v * 4; say (abs - abs - $v); say (so not - $v);
+=== core-as-statement-argument
+my $v = 5; my @r = (abs - $v), (abs + $v); say @r; my %h = a => abs - $v; say %h; say [(abs - $v), 1];
+=== core-tight-and-spaced
+my $v = 5; say abs -$v; say abs - $v; say abs(-$v); say abs(- $v); say (abs($v) - $v); say abs($v) - 1;
+=== test-ok
+use Test; plan 3; my $v = 5; ok - $v ~~ -5, 'negated'; ok + '1', 'numified'; ok ? 1, 'boolified';
+=== test-is
+use Test; plan 3; my $v = 5; is - $v, -5, 'is'; is + '7', 7, 'plus'; isnt - $v, 5, 'isnt';
+=== test-others
+use Test; plan 4; my $v = 5; nok - 0, 'nok'; is-deeply - $v, -5, 'deeply'; cmp-ok - $v, '<', 0, 'cmp'; is-approx - 0.5, -0.5, 'approx';
+=== test-smartmatch-object
+use Test; plan 2; class M { has $.v; method ACCEPTS(M:D: $o) { $o.v == $!v } }; sub prefix:<->(M $m) { M.new(v => -$m.v) }; my $m = M.new(v => 3); ok - $m ~~ M.new(v => -3), 'negation'; ok -$m ~~ M.new(v => -3), 'tight';
+=== declared-sub
+sub one($x) { "one($x)" }; my $v = 5; say one - $v; say (one + $v); say (one ? $v);
+=== declared-later
+my $v = 5; say later - $v; say (later + $v); sub later($x) { "later($x)" }
+=== declared-multi
+multi m(Int $x) { "int $x" }; multi m(Str $x) { "str $x" }; say m - 5; say (m + '5');
+=== declared-in-class
+class C { method m { helper - 3 }; sub helper($x) { $x * 2 } }; say C.m;
+=== code-variable
+my &f = { $_ * 2 }; say f - 3; say (f + 3); say (f ? 3);
+=== code-variable-pointy
+my &f = -> $x { "f($x)" }; my $v = 5; say f - $v; say f -$v;
+=== code-parameter
+sub g(&cb) { cb - 3 }; say g { $_ * 2 }; sub h(&cb) { cb + '4' }; say h { $_ ~ '!' };
+=== code-variable-later
+say f - 3; my &f; BEGIN &f = { $_ * 2 };
+=== imported-sub
+use RP::Subs; say twice - 3; say (twice + 3); say (twice ? 3);
+=== imported-multi
+use RP::Subs; say thrice - 3; say (thrice + 3);
+=== imported-tagged
+use RP::Subs :extra; say quad - 3; say (quad + 3);
+=== imported-qualified
+use RP::Subs; say RP::Subs::quad - 3; say RP::Subs::quad(- 3);
+=== imported-tight
+use RP::Subs; say twice -3; say twice(-3); say twice(3) - 3;
+=== term-pi
+say (pi - 3) < 1; say (e - 2) < 1; say (tau - 6) < 1; say pi + 1 > 4;
+=== term-rand
+say (rand - 5) < 0; say (rand + 5) > 5;
+=== term-now-time
+say (now - now) < 1; say time - time; say (now + 5) > now;
+=== term-self
+class C { has $.x = 5; method m { self.x - 1 }; method n { $.x - 1 } }; say C.new.m; say C.new.n;
+=== own-constant
+constant max = 5; say max - 1; say max + 1; my constant sum = 3; say sum - 1;
+=== own-enum
+enum S <ok fail first>; say first - 1; say fail - 1; say ok + 1;
+=== own-sigilless
+my \abs = 7; say abs - 1; say abs + 1; sub t(\elems) { elems - 1 }; say t 5;
+=== own-term
+sub term:<elems> { 3 }; say elems - 1; say elems + 1;
+=== imported-enum
+use RP::Terms; say first - 1; say closed - 1; say open + 1;
+=== imported-constant
+use RP::Terms; say sum - 1; say sum + 1;
+=== imported-term
+use RP::Terms; say elems - 1; say elems + 1;
+=== handed-on-by-export-sub
+use RP::Handed; say abs - 1;
+=== eval-sees-outer-term
+my \abs = 7; say EVAL 'abs - 1';
+=== eval-core
+my $v = 5; say EVAL 'abs - $v'; say EVAL 'sqrt + 16';
+=== method-is-not-routine
+my @a = 1, 2, 3; say @a.elems - 1; say 5.abs - 1; say @a.max - 1;
+=== infix-word-stays-infix
+say 5 min - 1; say 5 max - 9; say (3 x - 1).raku;
+=== type-stays-term
+say (Int - 1).^name; say Inf - 1; say (NaN + 1);
+=== undeclared-name
+say (try { EVAL 'nosuch - 1' } // $!.^name);
+=== return-and-control
+sub f { return - 5 }; say f; sub g { return + '7' }; say g;
+=== say-family
+say - 5; put + '6'; print ? 1; print "\n"; note - 1;
+=== slip-prefix-spaced
+my @x = 1, 2; say (abs |(-3,)); sub one($x) { "one($x)" }; say one |(5,);
+=== in-string-interpolation
+my $v = 5; say "{abs - $v} {sqrt + 16}";

@@ -75,6 +75,24 @@ here.*
 
 ### Behaves like Rakudo
 
+- **Math::Matrix and Chemistry::Stoichiometry install** (#320): Math::Matrix did
+  not load, and seven of its eleven test files failed once it did. Five things
+  were behind it, each fixed for its whole family (`t/siblings/families/`):
+  - a private method stubbed in a role (`method !clone-rows {…}`) is no
+    requirement on the class, which another role may satisfy
+    (`private-stub-in-role`);
+  - a named argument after a reduce is not an operand:
+    `[+] (@d.flat), is-zero => False` (`reduce-named-arguments`);
+  - an object that has its own `.list` is seen through it: `|$m`, `@$m`,
+    `%$m`, `for @$m`, and the list methods of Any (`$m.elems`, `.map`, `.sum`,
+    `.join`), as Rakudo writes them over `self.list` (`object-list-view`);
+  - a Range bound to an `@` name stays that Range: a named `:@rows` given
+    `1..*`, `my @r := 1..*`, a Range held in a `$`
+    (`range-bound-to-array-name`);
+  - a routine's name takes a spaced prefix as its argument's:
+    `ok - $matrix ~~ …`, `abs - $v`, `sqrt + '16'`, for the setting's routines,
+    Test's, a used module's subs and a `&name` (`routine-then-spaced-prefix`).
+
 ### Platforms and packaging
 
 ### Tools

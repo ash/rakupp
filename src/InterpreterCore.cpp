@@ -5348,32 +5348,11 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 // a fresh one (HTTP::Tiny's `:%headers is copy` mutates its copy;
                 // sharing leaked host/user-agent back into the caller's hash)
                 Value bv = it->second;
-                if (p.sigil == '@') {
-                    // a CArray binds AS ITSELF here too (see the positional arm)
-                    if (isCArrayValue(bv)) { bv.itemized = false; }
-                    // …and the same refusal: `sub f(:@a)` given 42, a Str or Nil
-                    // is a binding failure, not a one-element array
-                    else if (notPositionalArg(bv)) refuseNotPositional(p, bv);
-                    // …and the same List-vs-Array rule as the positional arm below:
-                    // binding never itemises, so `sub f(:@c)` called with a List
-                    // keeps a List, whose slots are bare and therefore spread under
-                    // `.flat`. This arm was found by asking where else the
-                    // positional bug could live, after it shipped wrong RIPEMD
-                    // hashes in v3.21.0 — it is the same defect, one path over.
-                    else if (bv.t == VT::Array && bv.itemized) {
-                        Value u = bv; u.itemized = false;
-                        if (u.isList && u.s == "Seq") { u.seqTouch(); u.s.clear(); }   // a Seq in a `$`
-                        bv = u.isList ? u : coerceArray(u);
-                    }
-                    else if (bv.t == VT::Array && !p.isCopy && listInHand(bv)) {
-                        if (bv.s == "Seq") bv.s.clear();   // a reified Seq binds as a List
-                    }
-                    else {
-                        bv = coerceArray(bv);
-                        // …and so does a lazy one, still lazy
-                        if (!p.isCopy && bv.t == VT::Array && bv.s == "Seq") bv.s.clear();
-                    }
-                }
+                // (an `@` one through the positional's own routine: this arm had a
+                // copy of its rules, each added after it was found missing here,
+                // and still coerced a Range the positional arm holds — `sub f(:@a)`
+                // given `1..*` could not answer `@a.max`)
+                if (p.sigil == '@') bindAtParam(p, bv, false);
                 else if (p.sigil == '%') bindAssocArg(p, bv, false);
                 else if (p.sigil == '&' && p.type.empty() && notCallableArg(bv)) refuseNotCallable(p, bv);
                 // coercion type on a NAMED param (`IO:D() :$cwd`) — the positional
@@ -6494,8 +6473,10 @@ void Interpreter::bindAtParam(const Param& p, Value& v, bool lax) {
     // with `1..3` holds the Range (`@x.^name` is Range in Rakudo)
     // rather than a copy of its elements. (A typed `Int @x` still
     // coerces below and judges the Array, as before.)
-    else if (v.t == VT::Range && !p.isCopy && !v.itemized &&
+    // …one held in a `$` too, as an itemized List binds as the List it is.
+    else if (v.t == VT::Range && !p.isCopy &&
              (p.type.empty() || p.type == "Any" || p.type == "Mu")) {
+        v.itemized = false;
     }
     // a definite scalar is no Positional: `sub f(@a) {}; f(1)` is a
     // binding failure, not a one-element array — and nor is Nil, Any
@@ -24696,8 +24677,12 @@ Value Interpreter::evalBinary(Binary* b) {
 // prefix:<|> — the value AS A SLIP. Two callers build one: the eager `|$x`
 // below and the `|*` curry above it, so it lives in one place and the curried
 // form cannot drift from the direct one.
+std::optional<Value> objectInContext(Interpreter& I, const Value& v, const char* how);   // MethodCallEntry.cpp
 static Value slipOf(const Value& v) {
     forceLazy(v);   // a finite lazy Seq (a handle's `.lines`) slips all it has
+    // an object that says how it lists slips that: `|$obj` is `$obj.Slip`
+    if (v.t == VT::Object)
+        if (auto own = objectInContext(*Interpreter::liveTarget(), v, "Slip"); own && own->t != VT::Object) return slipOf(*own);
     if (v.t == VT::Array && v.arr()) {
         Value out = Value::array();
         *out.arr() = isMultiDimShaped(v) ? shapedLeaves(v) : *v.arr(); // a shaped array slips its LEAVES
@@ -24870,6 +24855,9 @@ Value Interpreter::hashContext(Value v) {
     // not a dropped tail (sheet HM-01)
     // (the `%` context DEcontainerizes: `my @a = %$h` is the hash's pairs)
     if (v.t == VT::Hash) { v.itemized = false; return v; }
+    // an object that says how it lists, or what its hash is: `%$obj` is `$obj.hash`
+    if (v.t == VT::Object)
+        if (auto own = objectInContext(*this, v, "hash"); own && own->t == VT::Hash) { own->itemized = false; return *own; }
     // (an undefined one is `.hash`'s empty Hash, not a store's item)
     return coerceHash(v.t == VT::Nil || v.t == VT::Any || v.t == VT::Type ? Value::array() : v, true);
 }
@@ -24894,6 +24882,9 @@ Value Interpreter::listContext(Value v) {
     // an undefined item is ONE item, as any scalar is: `my $x; @$x` and a missed
     // `@(%h<k>)` are `(Any,)`, a missing capture's `@<x>` is `(Nil,)` (#266)
     if (v.t == VT::Any || v.t == VT::Nil) { Value a = Value::array(); a.isList = true; a.arr()->push_back(v); return a; }
+    // an object that says how it lists: `@$obj` is `$obj.cache`
+    if (v.t == VT::Object)
+        if (auto own = objectInContext(*this, v, "cache"); own && own->t != VT::Object) return listContext(std::move(*own));
     // an object that IS an array (`class Vector is Array`): its elements,
     // unless its class says how it lists
     if (v.t == VT::Object && v.obj() && v.obj()->hasBoxed && v.obj()->boxed().t == VT::Array &&
@@ -25137,6 +25128,8 @@ Value Interpreter::evalUnary(Unary* u) {
                     return true;
                 };
                 for (auto& ie : le->items) {
+                    // (a named argument is no operand, here as below: `[&&] 1, 2, :x`)
+                    if (syntacticNamedPair(ie.get())) { if (!stopped) (void)eval(ie.get()); continue; }
                     if (stopped) { // frozen: push the settled partial, skip the thunk
                         sawTail = true;
                         if (scScan && !emptyTail) out.arr()->push_back(acc);
@@ -25204,15 +25197,22 @@ Value Interpreter::evalUnary(Unary* u) {
         // into them; ONE iterable operand is its elements, one level deep.
         auto isSlipV = [](const Value& v) { return v.t == VT::Array && v.arr() && v.s == "Slip"; };
         if (u->operand->kind == NK::ListExpr && static_cast<ListExpr*>(u->operand.get())->items.size() != 1) {
+            // They are a call's arguments, read as a call reads them (evalArgs):
+            // a NAMED one (`[+] 1, 2, :a`, `[*] @d, name => 1`, `|%h`) is no
+            // operand, and the reduce has no use for it — it is evaluated and
+            // dropped. A Pair that is positional in a call (`'a' => 1`, a
+            // parenthesised one, one in a variable) is an operand.
             auto* le = static_cast<ListExpr*>(u->operand.get());
-            std::vector<std::pair<size_t, Expr*>> assigned;   // (operand, expression) of an assignment
-            for (auto& ie : le->items) {
-                Value v = eval(ie.get());
+            for (auto& v : evalArgs(le->items)) {
+                if (v.namedArg) continue;
                 if (isSlipV(v)) { for (auto& x : *v.arr()) items.push_back(x); continue; }
-                if (ie->kind == NK::Assign || ie->kind == NK::MethodCall) assigned.emplace_back(items.size(), ie.get());
                 items.push_back(std::move(v));
             }
-            for (auto [k, e] : assigned) rereadAssigned(e, items[k]);   // read once the rest has run
+        }
+        else if (Expr* only = u->operand->kind == NK::ListExpr
+                                        ? static_cast<ListExpr*>(u->operand.get())->items[0].get() : u->operand.get();
+                 syntacticNamedPair(only)) {
+            (void)eval(only);   // `[+] :a` — a named argument alone: nothing to reduce
         }
         else {
             Value v = u->operand->kind == NK::ListExpr
@@ -26400,6 +26400,9 @@ static void spreadSlipArg(Interpreter& I, ValueList& args, const Value& v) {
             args.push_back(std::move(p));
         }
     }
+    // an object that says how it lists hands a call that list: `f(|$obj)`
+    else if (std::optional<Value> own; v.t == VT::Object && (own = objectInContext(I, v, "Slip")) && own->t == VT::Array)
+        spreadSlipArg(I, args, *own);
     // `|` on a PAIR passes it as a NAMED argument (`f(1, |(:tee<OUT>))`,
     // and the conditional form `|(:tee<OUT> if $on)` Test::Output uses).
     // A pair inside a slipped LIST stays positional — that is Rakudo's
@@ -30562,6 +30565,9 @@ Value Interpreter::eval(Expr* e) {
                     // flatten instead — five elements where Rakudo gives three, and
                     // the reason Digest::SHA2 saw its 16-word block arrive as
                     // sixteen separate arguments.
+                    // (an object that says how it lists slips that: slipOf)
+                    if (v.t == VT::Object)
+                        if (auto own = objectInContext(*this, v, "Slip"); own && own->t != VT::Object) v = std::move(*own);
                     forceLazy(v);   // a finite lazy Seq (`|$fh.lines`) slips all of itself
                     if (v.t == VT::Array && v.arr()) {
                         for (auto& x : *v.arr()) items.push_back(x); continue;
