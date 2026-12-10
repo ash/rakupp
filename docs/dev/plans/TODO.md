@@ -1,6 +1,6 @@
 # What is open
 
-*Started 2026-10-03. Last updated 2026-11-12.*
+*Started 2026-10-03. Last updated 2026-12-10.*
 
 This is the one list of work that has been started and is not finished, across
 every plan in this directory. Each line gives the plan that owns the details
@@ -684,6 +684,32 @@ The same items grouped by theme, with a complexity estimate for each:
     reads the postfix `++` first (`1++ + 2`: "Cannot resolve caller
     postfix:<++>(Int:D)").
 
+- [ ] **The backlog of the generalising round**
+  ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-10). Phases 0–5
+  are built. `t/siblings/known.txt` lists the probes that differ from Rakudo,
+  549 of them, one class at a time under [FIXING.md](../FIXING.md). The
+  largest families: `type-call-is-one-rule`, `require-imports` and
+  `adverb-and-infix` (23 each), `shadow-class` and `check-unexported` (20
+  each). Next, in this order:
+  - **`succeed` belongs to the block that has the `when`.** Any `given`, loop,
+    routine or called block takes it here: `{ succeed 5 }()` is 5 where Rakudo
+    says "succeed without when clause", and `given 1 { if True { when 1 { say
+    "a" } }; say "b" }` never prints "b".
+  - **A Buf is a value here and an object in Rakudo.** After `my $r = $q;
+    $r.append(2)`, `$q` has the new byte there and not here. The copy-back
+    after a call covers a named parameter only: not `$^b`, a `for` loop's
+    variable, a slurpy's element or an attribute read through its accessor.
+    Sharing the bytes would also remove the copy-back, and the refusal that
+    stands in for it under `--exe` (bufParamRefusal).
+  - **`callsame` in `ACCEPTS` recurses until the stack ends**, and in a `Bool`
+    called by `?$x` it finds no dispatcher (`defer-to-core/accepts`,
+    `implicit-Bool`).
+  - **`has &.cb` left unset is (Any)**, Rakudo's (Callable)
+    (`undefined-code-var/attribute`).
+  - **`next` or `last` with no loop, on the main thread** (`try { next }`),
+    goes to the top instead of being an X::ControlFlow the `try` catches. It
+    needs to know whether any of over a hundred places would take it.
+
 ## 3. Compiled backends
 
 The `--exe` items of this section and of sections 1 and 2, in the order to
@@ -707,6 +733,16 @@ take them: [COMPILER-TODO.md](COMPILER-TODO.md).
   gate's ten programs and the eight examples, and every one builds with
   CODAL into a `MICROBIT.hex` (`t/microbit/run.raku --codal=DIR`). Next: a
   run on a board, then the radio and `react` / `whenever` (M2).
+- [ ] **What the compiled sibling tiers leave** (GENERALISE-PLAN.md, "the
+  compiled lists", 2026-12-10):
+  - a Buf that comes from a module, in a program whose own text names none, is
+    still not given back when a routine grows it: bufParamRefusal reads the
+    program's text (`use M; sub g($b) { $b.append(5) }; my $x = m(); g($x)`);
+  - `--tier=exe` does not run a probe that bundles, so nothing compares a
+    bundled binary with the interpreter there (t/exe/parity.raku does, for its
+    own programs);
+  - refused, and could compile: a sub declared in a `do`, `try` or `gather`
+    block, a method that defers to a built-in one, a `$*C` parameter.
 - [ ] **`--exe -O` and `--cnp` answer regressions wrongly** (the t/exe and
   `t/jit/run.raku --cnp` gates, 2026-10-15, the same on 5549bf83):
   - `-O`: t/regression/nfc-join-window.raku's "e + acute" join counts 2
@@ -1065,6 +1101,11 @@ with its tag, after the release run is green.
 Nothing open (2026-11-01).
 
 ## Decisions waiting on the maintainer
+
+- The generalising round (GENERALISE-PLAN.md): whether the sibling gate runs
+  in CI (no workflow runs it); whether `augment` and a computed `.wrap` stay
+  refused under `--exe`, as built; and whether the rule in FIXING.md is also in
+  the standing instructions for coding sessions, or in the dev index only.
 
 - The overflow.t trade-off (partial-file sweep).
 - The precomp key (V6 P4).
