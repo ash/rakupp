@@ -2,7 +2,7 @@
 # Roast test harness, self-hosted in Raku and run by rakupp itself.
 #
 # Usage:
-#   build/rakupp tools/run-roast.raku [-j=N] [--workers=N] [--cpu=N] [--list=FILE] [--times=FILE] [--failed[=FILE]] [--fudge=IMPL|none] [--all] [--skip-marker=WORD[,WORD]] [PATTERN ...]
+#   build/rakupp tools/run-roast.raku [-j=N] [--workers=N] [--cpu=N] [--list=FILE] [--times=FILE] [--failed[=FILE]] [--live=table|line|none] [--fudge=IMPL|none] [--all] [--skip-marker=WORD[,WORD]] [PATTERN ...]
 #   build/rakupp tools/run-roast.raku --help   # every option with its default, and the environment
 #
 # With no PATTERN, runs every file Roast's own spectest.data lists — Rakudo's
@@ -49,6 +49,14 @@
 # diagnostics on the child's stderr. --failed=FILE writes the bare paths to FILE
 # instead, one per line, sorted: the complement of --list, ready to feed back
 # in as PATTERNs (`build/rakupp tools/run-roast.raku $(cat FILE)`).
+#
+# --live=table|line|none picks what stderr shows WHILE the files run, and only
+# when stderr is a terminal: `table` is the by-synopsis table in a compact
+# form, redrawn in place as files finish; `line` is one line of totals; `none`
+# is nothing. The default is the table where the terminal is big enough for it
+# and the line where it is not. Nothing on stdout changes — the per-file lines,
+# the summary and the paste-ready table at the end are the same bytes either
+# way. The note above the live table has the details.
 #
 # --fudge=IMPL names the implementation Roast's own `fudge` rewrites the files
 # for when the engine under test is NOT rakupp — default rakudo.moar, the set of
@@ -162,6 +170,13 @@ if @*ARGS.grep({ $_ eq '--help' || $_ eq '-h' }) {
                            tests
       --failed=FILE        write those paths to FILE instead, one per line,
                            ready to pass back as PATTERNs
+      --live=table|line|none
+                           what stderr shows while the files run, when it is
+                           a terminal: the by-synopsis table filling in as
+                           files finish, one line of totals, or nothing
+                           (default: the table if the terminal is big enough
+                           for it, else the line). Stdout is the same bytes
+                           either way
       -h, --help           print this and exit
 
     Foreign engines
@@ -602,6 +617,7 @@ my $FUDGE-IMPL  = 'rakudo.moar';                  # --fudge=IMPL: whom Roast's f
 my $FUDGE-GIVEN = False;
 my $ALL         = False;                          # --all: every .t under $ROOT, spectest.data ignored
 my %SKIP-MARKER;                                  # --skip-marker=WORD: keep out the files spectest.data marks WORD
+my $LIVE        = 'auto';                         # --live=table|line|none: what stderr shows during the run
 my @patterns;
 for @*ARGS -> $a {
     if $a ~~ /^ '--workers=' (\d+) $/ { $WORKERS = (+$0) max 1 }
@@ -613,6 +629,13 @@ for @*ARGS -> $a {
     elsif $a eq '--failed'            { $FAILED = True }
     elsif $a ~~ /^ '--failed=' (.+) $/ { $FAILED = True; $FAILEDFILE = ~$0 }
     elsif $a eq '--all'               { $ALL = True }
+    elsif $a ~~ /^ '--live=' (.+) $/  {
+        $LIVE = ~$0;
+        unless $LIVE eq 'table' || $LIVE eq 'line' || $LIVE eq 'none' {
+            note "run-roast: --live=$LIVE is not one of table, line, none";
+            exit 2;
+        }
+    }
     elsif $a.starts-with('--suite=')  { }   # read before anything else, at the top
     elsif $a ~~ /^ '--skip-marker=' (.+) $/ { %SKIP-MARKER{$_} = True for (~$0).split(',').map(*.trim).grep(* ne '') }
     elsif $a.starts-with('-') {
@@ -1109,6 +1132,149 @@ sub progress() {
                         $d, @files.elems, $r, $tp, $ts, (now - $T0).Num));
 }
 sub wipe-progress() { $*ERR.print("\r" ~ (' ' x 80) ~ "\r") }
+
+# --- the live by-synopsis table ----------------------------------------------
+# The table at the end of the run, filling in while the files run (--live).
+#
+# Its counts cannot come from tally(). That runs in FILE ORDER, behind the
+# flush, and the first file in that order starts late: the %sec-* hashes stay
+# empty for most of a run. So each section has a second row of counts here,
+# added to in COMPLETION order by the worker that ran the file (live-count),
+# the way $live-pass is. They are for the screen only — the table printed at
+# the end is still built from tally()'s, and the two are compared there.
+#
+# A row is [files, done, full, partial, timed out, no-TAP, passed, seen].
+# "Seen" is $live-seen's denominator — a file's plan where it printed one, else
+# what ran — so a section's percentage is over the files finished so far and
+# moves as they come in; done-of-files is the column that says how far along a
+# section is. tally() also recovers a plan from the source of a file that died
+# before printing one; that reads the file, and is left to the final table.
+#
+# The paste-ready table is 14 columns and some 170 characters wide. A table
+# redrawn in place must not wrap and must not be taller than the window — the
+# cursor is moved up by the number of lines drawn, and a wrapped or scrolled
+# line makes that number wrong — so the live one is a 68-character form of it,
+# drawn only where it fits: one column of sections in a tall window, two side
+# by side in a wide one, and the one-line progress above where neither does.
+# The window is measured once, before the first file starts (`stty size`); one
+# made smaller during the run garbles the drawing, never the results.
+#
+# With stdout on the same terminal the per-file lines would scroll through the
+# table, so they are HELD while it is up and printed when the run ends, in the
+# same order with the same text (file-line). Redirected, stdout is written as
+# the files flush, exactly as it is without the table.
+my @sec-of    = @files.map({ seckey($_.substr($ROOT.chars + 1)) });
+my @live-secs = @sec-of.unique.sort({ sec-order($^a) <=> sec-order($^b) });
+my %live-row;
+%live-row{$_} = [0 xx 8] for @live-secs;
+for @sec-of -> $s { my $row = %live-row{$s}; $row[0] += 1 }
+
+# The column of a live row a result lands in: tally()'s verdict without its
+# bookkeeping. -1 is a file whose run threw, which tally() hands to lose().
+sub live-col($r) {
+    return -1 if ($r[9] // Nil).defined;
+    return 4  if $r[0];                                # timed out
+    return 2  if $r[1] == 0 && $r[4] == 0 && $r[5];    # `plan skip-all`
+    return 5  if $r[2] == 0;                           # no TAP
+    return $r[4] == 0 && $r[1] == $r[2] ?? 2 !! 3;     # full, else partial
+}
+# Count file $k's result. Called by the worker that ran it, under $lock.
+sub live-count($k, $r) {
+    my $row = %live-row{@sec-of[$k]};
+    my $c   = live-col($r);
+    $row[1]  += 1;
+    $row[$c] += 1 if $c >= 0;
+    $row[6]  += $r[3];
+    $row[7]  += $r[1] >= 0 ?? $r[1] !! $r[2];
+}
+
+my $LIVE-MODE  = 'none';   # what stderr shows during this run: 'table', 'line' or 'none'
+my $LIVE-COLS  = 1;        # sections side by side in the table
+my $LIVE-W     = 68;       # characters in one section's row (live-cell)
+my $LIVE-COLOR = !(%*ENV<NO_COLOR> // '');
+if $*ERR.t && $LIVE ne 'none' {
+    $LIVE-MODE = 'line';
+    if $LIVE ne 'line' {
+        my ($rows, $cols) = 0, 0;
+        my $p = try shell('stty size < /dev/tty', :out, :err);
+        if $p.defined {
+            my @w = $p.out.slurp(:close).words;
+            $p.err.slurp(:close);
+            ($rows, $cols) = +@w[0], +@w[1] if @w.elems == 2 && @w[0] ~~ /^ \d+ $/ && @w[1] ~~ /^ \d+ $/;
+        }
+        # Lines drawn: the header, the sections, Total and the progress line —
+        # and one more row for the cursor, which rests below them.
+        my $n    = @live-secs.elems;
+        my $half = ($n + 1) div 2;
+        if    $rows >= $n + 4    && $cols > $LIVE-W         { $LIVE-MODE = 'table' }
+        elsif $rows >= $half + 4 && $cols > 2 * $LIVE-W + 3 { $LIVE-MODE = 'table'; $LIVE-COLS = 2 }
+        elsif $LIVE eq 'table' {
+            note "run-roast: --live=table needs a terminal of {$n + 4} rows by {$LIVE-W + 1} columns, or "
+               ~ "{$half + 4} by {2 * $LIVE-W + 4}, for these $n sections"
+               ~ ($rows ?? " (this one is $rows by $cols)" !! " (this one's size could not be read)")
+               ~ " — showing the progress line instead.";
+        }
+    }
+}
+# Per-file lines go through here: straight to stdout, or kept until the table
+# comes down when they would be written across it.
+my $HOLD = $LIVE-MODE eq 'table' && $*OUT.t;
+my @held;
+sub file-line($s) { if $HOLD { @held.push($s) } else { say $s } }
+
+# One section's row, $LIVE-W characters: dim until one of its files has
+# finished, yellow once one of them has not fully passed.
+sub live-cell($name, @n) {
+    my $t = sprintf('%-11s %4d/%-4d %5d %4d %4d %6d %15s %7s', $name, @n[1], @n[0],
+                    @n[2], @n[3], @n[4], @n[5], @n[6] ~ '/' ~ @n[7], pct(@n[6], @n[7]));
+    return $t unless $LIVE-COLOR;
+    @n[1] == 0 ?? "\e[2m" ~ $t ~ "\e[0m" !! @n[3] + @n[4] + @n[5] > 0 ?? "\e[33m" ~ $t ~ "\e[0m" !! $t
+}
+my $live-drawn = 0;   # lines of the table on the screen now; the cursor is on the row below them
+# Draw the table over the last drawing of it. Only the sampler thread calls
+# this, so two drawings never interleave; the whole frame is one write.
+sub draw-live() {
+    my ($d, $r, $rows) = $lock.protect({
+        ($completed, $running, [ @live-secs.map({ [ %live-row{$_}.list ] }) ])
+    });
+    my @sum = 0 xx 8;
+    my @cells;
+    for ^@live-secs.elems -> $i {
+        my @n = $rows[$i].list;
+        @sum[$_] += @n[$_] for ^8;
+        @cells.push(live-cell(@live-secs[$i], @n));
+    }
+    my $hdr = sprintf('%-11s %4s/%-4s %5s %4s %4s %6s %15s %7s',
+                      'Section', 'Done', 'all', 'Full', 'Part', 'Time', 'No-TAP', 'Passed/seen', '%');
+    my @lines;
+    if $LIVE-COLS == 1 {
+        @lines.push($hdr);
+        @lines.push($_) for @cells;
+    }
+    else {
+        my $half = (@cells.elems + 1) div 2;
+        @lines.push($hdr ~ ' │ ' ~ $hdr);
+        for ^$half -> $i {
+            @lines.push(@cells[$i] ~ ($i + $half < @cells.elems ?? ' │ ' ~ @cells[$i + $half] !! ''));
+        }
+    }
+    @lines.push(live-cell('Total', @sum));
+    @lines.push(sprintf('%d/%d files done, %d running, %.0f s', $d, @files.elems, $r, (now - $T0).Num));
+    my $frame = $live-drawn ?? "\e[" ~ $live-drawn ~ 'A' !! '';
+    for @lines -> $l { $frame ~= "\r" ~ $l ~ "\e[K\n" }
+    $*ERR.print($frame);
+    $live-drawn = @lines.elems;
+}
+sub wipe-live() {
+    return unless $live-drawn;
+    $*ERR.print("\e[" ~ $live-drawn ~ "A\r\e[J");
+    $live-drawn = 0;
+}
+# What the sampler thread shows, four times a second.
+sub live-tick() {
+    if    $LIVE-MODE eq 'table' { draw-live() }
+    elsif $LIVE-MODE eq 'line'  { progress() }
+}
 my %cpu-sample;
 my $sampling = True;
 sub sample-children() {
@@ -1126,7 +1292,7 @@ my $sampler = start {
     my $tick = 0;
     while $sampling {
         sleep 0.25;
-        progress() if $*ERR.t;
+        live-tick();
         sample-children() if ++$tick %% 4;
     }
 };
@@ -1178,7 +1344,7 @@ my sub lose($k, $why) {
     %sec-decl{seckey($rel)} += $sp if $sp > 0;
     fudge-tally(fudge-directives(@files[$k], ''));
     @notpassing.push([$rel, 'LOST', '—']);
-    say sprintf('  [LOST]  %5s  %s', '—', $rel);
+    file-line(sprintf('  [LOST]  %5s  %s', '—', $rel));
 }
 
 # Tally and print file $k. Called in file order, under $lock.
@@ -1236,7 +1402,7 @@ my sub tally($k) {
             else       { $tot-plan += $ran; $timeout-unknown++; %sec-decl{$sec} += $ran }
         }
         @notpassing.push([$rel, 'TIME', "$passed/$of", $k]);
-        say sprintf('  [TIME]  %5s  %s', "$passed/$of", $rel);
+        file-line(sprintf('  [TIME]  %5s  %s', "$passed/$of", $rel));
         return;
     }
     $tot-ran  += $ran;
@@ -1292,7 +1458,7 @@ my sub tally($k) {
     else                  { @notpassing.push([$rel, 'noTAP', '—']) }
     # live per-file result (skip the no-TAP noise, like the Python harness)
     if $mark ne '----' {
-        say sprintf('  [%s]  %5s  %s', $mark, "$passed/$of", $rel);
+        file-line(sprintf('  [%s]  %5s  %s', $mark, "$passed/$of", $rel));
     }
 }
 
@@ -1363,7 +1529,8 @@ my sub worker() {
             $completed++;
             $live-pass += $r[3];
             $live-seen += $r[1] >= 0 ?? $r[1] !! $r[2];
-            wipe-progress() if $*ERR.t && @result[$flushed].defined;
+            live-count($k, $r);
+            wipe-progress() if $LIVE-MODE eq 'line' && @result[$flushed].defined;
             while $flushed < @files.elems && @result[$flushed].defined {
                 tally($flushed);
                 $flushed++;
@@ -1381,7 +1548,14 @@ else {
 }
 $sampling = False;
 await $sampler;
-wipe-progress() if $*ERR.t;
+wipe-progress() if $LIVE-MODE eq 'line';
+wipe-live();
+# The per-file lines the live table kept off the terminal, in file order as
+# they were tallied. Whatever the block below still tallies prints directly.
+if $HOLD {
+    $HOLD = False;
+    print @held.join("\n") ~ "\n" if @held;
+}
 
 # The workers' flush advances only over a CONTIGUOUS defined prefix of the file
 # list, because the per-file lines have to come out in file order. That is right
@@ -1636,6 +1810,17 @@ for @secs -> $s {
 note "run-roast: the by-synopsis Total ({@total[4]} passed of {@total[5]} declared, {@total[6]} skip/todo) is not "
    ~ "the summary's ($tot-pass of $declared, $fudged) — a count the table does not add up."
     unless @total[4] == $tot-pass && @total[5] == $declared && @total[6] == $fudged;
+# The live table sorts each finished file into a column with live-col, this
+# one with tally. They are two readings of the same result and have to agree,
+# section by section; a file with no result at all is in neither.
+for @live-secs -> $s {
+    my $l = %live-row{$s};
+    note "run-roast: the live table put {$l[2]} full, {$l[3]} partial, {$l[4]} timed out and {$l[5]} no-TAP in $s; "
+       ~ "this table has {%sec-full{$s} // 0}, {%sec-part{$s} // 0}, {%sec-time{$s} // 0} and {%sec-notap{$s} // 0} — "
+       ~ "live-col and tally disagree."
+        unless $l[2] == (%sec-full{$s} // 0) && $l[3] == (%sec-part{$s} // 0)
+            && $l[4] == (%sec-time{$s} // 0) && $l[5] == (%sec-notap{$s} // 0);
+}
 # Padded to column width: readable in a terminal, and still the same markdown
 # table once pasted — a padded cell and a longer dash rule are both fine there.
 my @w;
