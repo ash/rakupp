@@ -4,3 +4,11 @@
 # to agree must come off this list (--tier=exe-O --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe-O --accept FAMILY).
 chained-import/re-export-sub
+junction-argument-autothreads/multi-sub
+junction-argument-autothreads/none-junction
+junction-argument-autothreads/recursive
+junction-argument-autothreads/return-type
+junction-argument-autothreads/two-junction-arguments
+junction-argument-autothreads/typed-int-any
+junction-argument-autothreads/typed-str
+junction-argument-autothreads/untyped

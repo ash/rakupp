@@ -735,6 +735,16 @@ take them: [COMPILER-TODO.md](COMPILER-TODO.md).
   run on a board, then the radio and `react` / `whenever` (M2).
 - [ ] **What the compiled sibling tiers leave** (GENERALISE-PLAN.md, "the
   compiled lists", 2026-12-10):
+  - a junction argument does not always thread the call
+    (`junction-argument-autothreads`: one probe on known-exe.txt, eight on
+    known-exe-O.txt; the same on 78537ec2, which added them). A multi's
+    dispatcher never takes the junction apart, so `multi g(Int $x)` /
+    `multi g(Str $x)` with `g(1 | 'a')` dies with "Cannot resolve caller"
+    where the interpreter answers `any(int 1, str a)`. Under `-O`, a sub
+    called in its fixed-arity form (fastSubs) runs once with the junction in
+    its parameter: `sub f($x) { print "got $x\n" }; f 1 | 2` prints `got 12`,
+    not `got 1` and `got 2`. Next: give both the rtAutothread check the boxed
+    form has (autothreadMask), and measure what it costs a `-O` call;
   - a Buf that comes from a module, in a program whose own text names none, is
     still not given back when a routine grows it: bufParamRefusal reads the
     program's text (`use M; sub g($b) { $b.append(5) }; my $x = m(); g($x)`);
