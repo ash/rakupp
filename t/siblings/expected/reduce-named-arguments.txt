@@ -1,0 +1,123 @@
+=== plus-fat-arrow
+| 3
+[exit 0]
+=== plus-colonpair
+| 3
+| 3
+| 3
+[exit 0]
+=== named-first-and-middle
+| 3
+| "xz"
+[exit 0]
+=== only-named
+| 0
+| 0
+| 1
+[exit 0]
+=== quoted-key-is-an-operand
+[exit 1 ?]
+=== parenthesised-pair-is-an-operand
+| (1, 2, :a(5))
+[exit 0]
+=== pair-in-a-variable-is-an-operand
+| (1, 2, :a(5))
+[exit 0]
+=== slipped-hash
+| 3
+[exit 0]
+=== slipped-pair
+| 3
+[exit 0]
+=== slipped-list-still-spreads
+| 6
+[exit 0]
+=== times
+| 6
+[exit 0]
+=== concat
+| "ab"
+[exit 0]
+=== max-min
+| 3
+| 2
+[exit 0]
+=== comma
+| (1, 2)
+[exit 0]
+=== fat-arrow-op
+| 1 => 2
+[exit 0]
+=== chained-comparison
+| Bool::True
+| Bool::True
+[exit 0]
+=== short-circuit
+| 2
+| 2
+| 2
+| 2
+| 2
+| 2
+[exit 0]
+=== short-circuit-scan
+| (1 2)
+| (0 2)
+[exit 0]
+=== triangle
+| (1, 3).Seq
+[exit 0]
+=== reversed
+| 1
+[exit 0]
+=== zip
+| (4, 6).Seq
+[exit 0]
+=== cross
+| ("ac", "ad", "bc", "bd").Seq
+[exit 0]
+=== bracketed
+| 3
+[exit 0]
+=== user-operator
+| "1-2"
+[exit 0]
+=== call-form
+| 3
+[exit 0]
+=== several-lists-and-a-named
+| 4
+| ((1, 2), (3, 4))
+[exit 0]
+=== one-list-and-a-named-plus
+| 3
+| 3
+| "456"
+| ([4, 5, 6],)
+[exit 0]
+=== one-list-and-a-named-max
+| 6
+| 4
+[exit 0]
+=== one-range-and-a-named
+| 4
+[exit 0]
+=== one-list-and-a-named-triangle
+| ([4, 5, 6],).Seq
+[exit 0]
+=== in-a-pair-value
+| {:trace(3)}
+[exit 0]
+=== in-named-arguments
+| (:trace(3), :x(1)).Seq
+[exit 0]
+=== named-value-is-evaluated
+| 3
+| 1
+[exit 0]
+=== without-named-unchanged
+| 15
+| 6
+| 6
+| 6
+[exit 0]

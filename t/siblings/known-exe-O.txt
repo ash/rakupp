@@ -12,3 +12,5 @@ junction-argument-autothreads/two-junction-arguments
 junction-argument-autothreads/typed-int-any
 junction-argument-autothreads/typed-str
 junction-argument-autothreads/untyped
+reduce-named-arguments/slipped-hash
+reduce-named-arguments/slipped-pair

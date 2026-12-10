@@ -553,3 +553,5 @@ defer-to-core/accepts
 defer-to-core/implicit-Bool
 undefined-code-var/attribute
 private-stub-in-role/find-private-method
+reduce-named-arguments/one-list-and-a-named-max
+reduce-named-arguments/one-range-and-a-named

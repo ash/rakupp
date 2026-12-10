@@ -45,6 +45,20 @@ const char* builtinRefusal(const std::string& name, bool inTopic) {
     return nullptr;
 }
 
+// A reduce with a NAMED argument in its list (`[+] 1, 2, :a`); nullptr for any
+// other. The interpreter reads the list as a call's arguments and drops the
+// named ones; rtReduce is handed one list value, where the pair is an element
+// like the rest.
+const char* reduceRefusal(const Unary* u) {
+    const Expr* o = u->operand.get();
+    if (o && o->kind == NK::ListExpr) {
+        for (auto& ie : static_cast<const ListExpr*>(o)->items)
+            if (syntacticNamedPair(ie.get())) return "a reduction given a named argument";
+        return nullptr;
+    }
+    return syntacticNamedPair(o) ? "a reduction given a named argument" : nullptr;
+}
+
 // A `xx` that native code cannot build as the interpreter does; nullptr when it
 // can. Endless (`EXPR xx *`, `xx Inf`): a lazy sequence whose thunk outlives the
 // function's locals. A left side that is not a plain value is a THUNK, run once

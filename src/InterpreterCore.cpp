@@ -25137,6 +25137,8 @@ Value Interpreter::evalUnary(Unary* u) {
                     return true;
                 };
                 for (auto& ie : le->items) {
+                    // (a named argument is no operand, here as below: `[&&] 1, 2, :x`)
+                    if (syntacticNamedPair(ie.get())) { if (!stopped) (void)eval(ie.get()); continue; }
                     if (stopped) { // frozen: push the settled partial, skip the thunk
                         sawTail = true;
                         if (scScan && !emptyTail) out.arr()->push_back(acc);
@@ -25204,15 +25206,22 @@ Value Interpreter::evalUnary(Unary* u) {
         // into them; ONE iterable operand is its elements, one level deep.
         auto isSlipV = [](const Value& v) { return v.t == VT::Array && v.arr() && v.s == "Slip"; };
         if (u->operand->kind == NK::ListExpr && static_cast<ListExpr*>(u->operand.get())->items.size() != 1) {
+            // They are a call's arguments, read as a call reads them (evalArgs):
+            // a NAMED one (`[+] 1, 2, :a`, `[*] @d, name => 1`, `|%h`) is no
+            // operand, and the reduce has no use for it — it is evaluated and
+            // dropped. A Pair that is positional in a call (`'a' => 1`, a
+            // parenthesised one, one in a variable) is an operand.
             auto* le = static_cast<ListExpr*>(u->operand.get());
-            std::vector<std::pair<size_t, Expr*>> assigned;   // (operand, expression) of an assignment
-            for (auto& ie : le->items) {
-                Value v = eval(ie.get());
+            for (auto& v : evalArgs(le->items)) {
+                if (v.namedArg) continue;
                 if (isSlipV(v)) { for (auto& x : *v.arr()) items.push_back(x); continue; }
-                if (ie->kind == NK::Assign || ie->kind == NK::MethodCall) assigned.emplace_back(items.size(), ie.get());
                 items.push_back(std::move(v));
             }
-            for (auto [k, e] : assigned) rereadAssigned(e, items[k]);   // read once the rest has run
+        }
+        else if (Expr* only = u->operand->kind == NK::ListExpr
+                                        ? static_cast<ListExpr*>(u->operand.get())->items[0].get() : u->operand.get();
+                 syntacticNamedPair(only)) {
+            (void)eval(only);   // `[+] :a` — a named argument alone: nothing to reduce
         }
         else {
             Value v = u->operand->kind == NK::ListExpr
