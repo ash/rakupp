@@ -124,10 +124,10 @@ using ExprPtr = std::unique_ptr<Expr>;
 struct Stmt : Node {
     using Node::Node;
     std::string label;
-    // --jit only (docs/dev/plans/JIT-PLAN.md): the tier-up site for a loop
-    // statement, created on the loop's first execution and owned by the JIT
-    // manager, which never frees one. Null in every run without `--jit`, and
-    // only ever set on a WhileStmt or a LoopStmt. Not serialized — it is a
+    // --cnp only (src/Jit.h): the tier-up site for a loop statement, created
+    // on the loop's first execution and owned by the tier-up manager, which
+    // never frees one. Null in every run without `--cnp`, and only ever set
+    // on a WhileStmt, a LoopStmt or a ForStmt. Not serialized — it is a
     // property of one run, like Block::initHoisted.
     //
     // PublishedOnce, not DecidedOnce: the pointer is only half of it. A reader
@@ -1474,7 +1474,7 @@ struct ForStmt : Stmt {
 };
 
 // `for ^$n -> int $i`: the lone `int` / `int64` / `Int` parameter that the
-// counted-range path, the loop kernels and the --jit / --cnp site take as they
+// counted-range path, the loop kernels and the --cnp site take as they
 // take `-> $i`; null for any other signature (AstSerial.cpp says why)
 const Param* countedForParam(const ForStmt* fs);
 

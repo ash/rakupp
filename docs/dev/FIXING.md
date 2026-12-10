@@ -31,7 +31,7 @@ reached another way. Walk the axes; most fixes have siblings on three or four.
 | type | List, Array, Seq, Hash, Set, Buf, a native array; a type object and an instance; an undefined value |
 | argument shape | none, one, several; named and positional; a Junction; a type held in a variable |
 | quote kind | `'…'` and `"…"` are different nodes here; `‘…’`, `｢…｣` |
-| tier | `--exe`, `--exe -O`, `--cnp`, `--jit` |
+| tier | `--exe`, `--exe -O`, `--cnp` |
 
 Put the probes in a family file, `t/siblings/families/NAME.txt`. The header
 says what was fixed, the commit and the class. Then ask Rakudo:

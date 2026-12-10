@@ -180,7 +180,7 @@ void markCoopLoopControl(Stmt* loop) {
 // Range of machine integers binding changes no value — a full-width native's
 // wrap of an Int that fits is only its tags — so the counted-range path takes
 // it as it takes `-> $i`, asking the binder once for those tags, and so do the
-// loop kernels and the --jit / --cnp site (FORTRAN-LESSONS-2026-10-15, 1a).
+// loop kernels and the --cnp site (FORTRAN-LESSONS-2026-10-15, 1a).
 const Param* countedForParam(const ForStmt* fs) {
     if (fs->destructure || fs->rwVars || fs->params.size() != 1 || !fs->vars.empty()) return nullptr;
     const Param& p = fs->params[0];

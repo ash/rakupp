@@ -262,4 +262,4 @@ run did: a `hyper for` the engine runs on one thread has no race to report.
 Code that runs as a loop kernel has no hooks, so the detector switches the
 kernels off, and a program that relied on them runs slower than the
 detector alone accounts for. For the same reason it is refused with
-`--jit`, `--cnp` and the compilers.
+`--cnp` and the compilers.

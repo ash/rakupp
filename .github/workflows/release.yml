@@ -1500,8 +1500,8 @@ jobs:
   # asks of the machine is musl's own loader.
   #
   # Not -static, though musl makes that easy and the result would start on any
-  # Linux at all: a static musl executable has no dlopen, and NativeCall,
-  # compiled extensions and --jit all load code at run time. COMPILERS.md
+  # Linux at all: a static musl executable has no dlopen, and NativeCall
+  # and compiled extensions load code at run time. COMPILERS.md
   # ("What runs where") draws the same line for --static.
   #
   # Alpine 3.21 sets the floor: musl 1.2.5, and GCC 14's libstdc++ for what

@@ -10,7 +10,7 @@
 # end of the match — both counted by .chars, a separate path. Then the cost:
 # the same work at 200 and at 1,600 lines, best of three; linear takes about 8x
 # as long, quadratic about 64x. A case fails only past 24x AND 100 ms, so a
-# busy machine does not turn it red. No timings in the output: the --jit/--cnp
+# busy machine does not turn it red. No timings in the output: the --cnp
 # and --exe gates compare it byte for byte. Contract: exit 0 + last line PASS.
 
 my $fails = 0;

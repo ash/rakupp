@@ -157,7 +157,7 @@ embedding host loads; it always carries all four.
 | `BuiltinsParts.h` | what the `Builtins*.cpp` and `MethodCallPart1b/1c.cpp` files share |
 | `MethodCall*.cpp` | the rest of the method chain, and the answers given before it |
 | `IntKernel.cpp` | the kernels: subs over integers and loops over plain scalars, run on machine values instead of `Value`s |
-| `Jit.{h,cpp}`, `Cnp.{h,cpp}`, `cnp/` | the two tier-up back ends, `--jit` and `--cnp` |
+| `Jit.{h,cpp}`, `Cnp.{h,cpp}`, `cnp/` | the tier-up harness and its back end, `--cnp` |
 | `Coro.{h,cpp}` | stackful coroutines, which `gather` is built on |
 | `DeclCheck.{h,cpp}`, `CallCheck.{h,cpp}` | the two whole-unit checks run before a program starts |
 | `BuiltinsShared.h` | helpers the split forced out of file scope |

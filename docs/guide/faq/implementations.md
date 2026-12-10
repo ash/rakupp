@@ -57,7 +57,7 @@ growing the interpreter until it runs.
 | Written in | C++17 | Rust | Raku + NQP |
 | Front end | hand-written lexer + recursive descent / Pratt | hand-written parser | NQP grammar → QAST |
 | Execution | tree-walking interpreter | bytecode VM (~340 opcodes) | bytecode VM (MoarVM) |
-| Runtime optimiser | integer and loop kernels, default on; opt-in tier-up (`--jit`, `--cnp`) | Cranelift JIT, default on | `spesh` type specialisation + inlining, then JIT |
+| Runtime optimiser | integer and loop kernels, default on; opt-in tier-up (`--cnp`) | Cranelift JIT, default on | `spesh` type specialisation + inlining, then JIT |
 | Memory | intrusive reference counting + trial-deletion cycle collector | refcounting + Bacon–Rajan cycle collector | generational, precise, moving GC |
 | Value repr | one struct, cold fields behind a copy-on-write block | NaN-boxed (8-byte target) | MoarVM object model |
 | Third-party deps | none | ~25 crates (num-bigint, ICU, Cranelift, libffi, pcre2) | its own toolchain (NQP, MoarVM) |
@@ -109,10 +109,10 @@ Three different answers to the same question:
   default: a sub of closed integer arithmetic, or a loop that uses only plain
   Int and Str variables, runs on machine integers and strings, and anything
   else in it sends the whole sub or loop back to the tree-walker
-  ([BENCHMARKS.md](../../status/BENCHMARKS.md)). The two tier-up
-  flags — `--jit` and `--cnp` — do compile hot loops during the run, but they
-  are off unless you pass one, and they reach arithmetic-shaped loops with no
-  calls in them rather than the method dispatch `spesh` and Cranelift are aimed
+  ([BENCHMARKS.md](../../status/BENCHMARKS.md)). The tier-up
+  flag, `--cnp`, does compile hot loops during the run, but it
+  is off unless you pass it, and it reaches arithmetic-shaped loops
+  rather than the method dispatch `spesh` and Cranelift are aimed
   at ([JIT.md](../JIT.md)).
 
 ### Reclaiming memory

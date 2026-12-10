@@ -168,8 +168,8 @@ Value divZeroResult(const Value& lhs, const std::string& op) {
 // not stop `1 + 2` working. evalBinary makes that two decisions — gate on an
 // object/enum operand, and treat "no candidate took these" as a fall-through to
 // the built-in — and compiled code has to make the same two or it answers
-// differently from the interpreter, which is exactly what `--exe`, `--jit` and
-// `--cnp` all did until these existed. The emitted code calls the user's own
+// differently from the interpreter, which is exactly what `--exe` and
+// `--cnp` both did until these existed. The emitted code calls the user's own
 // dispatcher, so the candidate choice itself is the one Codegen already emits.
 //
 // The gate is why this costs nothing in general: two tag tests before any

@@ -21,13 +21,13 @@ at the end: x86-64 (P1) first.
 carries a stencil table; the other five run `--cnp` interpreted. The matrix and
 the work for each platform are [P5](#p5-the-platform-matrix-2026-10-08).
 
-**Both flags are provisional, and the intended end state is that neither
-survives as a flag.** `--jit` and `--cnp` are one feature with two backends,
-kept apart only so each can be measured against the interpreter on its own. The
-expectation is that **`--cnp` becomes the default and `--jit` is removed** — see
-P4 below for what has to be true first. Nothing outside the engine should grow a
-dependency on either spelling, and the documentation says so wherever the flags
-appear.
+**The flag is provisional, and the intended end state is that it does not
+survive as a flag**: `--cnp` becomes the default — see P4 below for what has
+to be true first. Nothing outside the engine should grow a dependency on the
+spelling, and the documentation says so wherever the flag appears. `--jit`,
+the C++ backend this one shared a harness with, was removed on 2026-12-10
+([JIT-PLAN.md](JIT-PLAN.md)); where the text below compares the two, it is
+comparing with what `--jit` was.
 
 **The number a stranger can re-measure:**
 
@@ -541,7 +541,7 @@ One binary, no compiler and no rakupp on the machine running it.
 | **P2** | arena allocation, so kernels share pages instead of taking one each | |
 | **P3** | widen the lowering toward the whitelist's edges (`ListExpr`, `min=`/`max=`), then past it — every step reopening the no-calls question | **in part**: element reads and stores, calls, methods, inlined small subs, the Rat lane (2026-09-29); `for @array` (2026-10-01, see below). Next: `.kv`, the statement modifier, `.map` — and the bodies, which are now the limit |
 | | *and*: re-read read-only slots per iteration instead of refusing a threaded program outright, if the measured cost of one inline reload turns out to be worth the generality | |
-| **P4** | make it the default and retire `--jit` | |
+| **P4** | make it the default and retire `--jit` | **in part**: `--jit` retired 2026-12-10; the default waits on P5 |
 | **P5** | a stencil table in every release download: one table per architecture in a universal build, an object with nothing but text on ELF x86-64, the differential gate in CI, then OpenBSD, RISC-V and Windows | open (2026-10-08); [below](#p5-the-platform-matrix-2026-10-08) |
 
 ### `for @array`, 2026-10-01
@@ -745,12 +745,14 @@ the only large one.
    flag, that is a documented limitation; as the default, it is a silent cliff
    in threaded programs, and it wants either the per-iteration reload in P3 or
    an explicit decision to live with it.
-3. **`--jit`'s removal costs nothing to measure.** It is already the case that
-   the harness is shared, so retiring `--jit` deletes the C++-emission lane, the
-   PCH, the on-disk cache, `--jit-info`/`--jit-clean` and their goldens — and
-   nothing else. That is the easy half, and it should happen only after (1),
-   because until then `--jit` is the fallback on every platform `--cnp` has not
-   been run on.
+3. **`--jit`'s removal** — *done 2026-12-10*. The harness was shared, so
+   retiring `--jit` deleted the C++-emission lane, the PCH, the on-disk
+   cache, `--jit-info`/`--jit-clean` and their checks, and nothing else. It
+   was meant to wait for (1), `--jit` being the fallback on every platform
+   `--cnp` has not been run on. It went first because it was an opt-in flag
+   that needed a C++ compiler and a warm cache to pay, and on those platforms
+   a loop that does not tier up runs on the interpreter and its loop kernels,
+   as it does by default.
 
 ### What a later phase inherits
 

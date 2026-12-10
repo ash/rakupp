@@ -613,7 +613,8 @@ In order of evidence per cost:
 
 ### P6 — tier-up and the other backends
 
-- **`--cnp` becomes the default and `--jit` goes** ([CNP-PLAN.md](CNP-PLAN.md)):
+- **`--cnp` becomes the default and `--jit` goes** ([CNP-PLAN.md](CNP-PLAN.md);
+  `--jit` went on 2026-12-10, the default is open):
   - stencils that call a runtime helper that cannot throw, covering index
     reads and writes, hash elements and calls — *landed 2026-09-29*
     (0fec0ac2, 2374b5c0, 2c85fb9c, 07508052)

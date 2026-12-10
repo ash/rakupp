@@ -791,7 +791,7 @@ rakupp: data race on the keys of %counts
 | `RAKUPP_RACE=1` | the same, as an environment variable, which child processes inherit |
 
 The detector watches what the interpreter runs, so it is refused with the
-compilers, `--target=js`, `--jit` and `--cnp`, and it turns the loop
+compilers, `--target=js` and `--cnp`, and it turns the loop
 kernels off. What it sees and what it misses is in
 [faq/threads.md](faq/threads.md), "How do I find a data race?".
 
@@ -1151,110 +1151,65 @@ name too, so the default install replaces that kernel and warns that it did;
 notebook's session. No ZeroMQ is needed: the binary speaks the wire protocol
 itself. The whole story is [JUPYTER.md](integrations/JUPYTER.md).
 
-## `--jit`: compiling while the program runs
+## `--cnp`: compiling while the program runs
 
-**Work in progress, and the spelling is provisional.** `--jit` and `--cnp`
-below are one feature with two backends, kept apart for now so each can be
-measured on its own; the expectation is that `--cnp` becomes the default and
-`--jit` is removed. Use them to experiment, not as something a script depends
-on. [JIT.md](JIT.md) has the whole story.
+**Work in progress, and the spelling is provisional.** The plan is for it to
+become the default, at which point tiering up stops being something you ask
+for. Use it to experiment, not as something a script depends on.
+[JIT.md](JIT.md) has the whole story.
 
-Off by default. `--jit` lets a running program compile its own hot loops to
+Off by default. `--cnp` lets a running program compile its own hot loops to
 native code and start using them mid-loop, without you asking for a build:
-
-```bash
-rakupp --jit prog.raku
-```
-
-A loop that has gone round enough times is handed to the same C++ code
-generator `--exe` uses, compiled in the background by the same C++ compiler, and
-loaded into the running process. The interpreter keeps going meanwhile and
-switches over at an iteration boundary once the kernel is ready — the loop's
-whole state lives in its variables, so entering partway through is entering at
-the top. The compiled kernel calls the *same* runtime the interpreter does, so
-it cannot disagree with it about what your program means.
-
-The first run of a program pays for the compile and usually finishes before it
-arrives; the kernel is cached under `~/.cache/rakupp/jit`, so it is the second
-and later runs that get faster. Nothing is written to your disk unless you pass
-the flag, and a kernel is about 50 KB. `rakupp --jit-info` says what is cached
-and `rakupp --jit-clean` empties it.
-
-`--jit=SPEC` takes a comma-separated list:
-
-| spec | |
-|---|---|
-| `off` | explicitly off — the default |
-| `sync` | compile before the loop continues, instead of in the background |
-| `verbose` | say what tiered up, and why a loop did not |
-| `stats` | one summary line at exit |
-| `nocache` | never read or write the kernel cache |
-| `pch` | a precompiled header: each compile 0.83 s → 0.55 s, at ~30 MB per build of rakupp |
-| `threshold=N` | iterations before a loop counts as hot (default 1000) |
-
-**What tiers up today is deliberately narrow.** A `while`, `until`, C-style
-`loop`, or a `for` over a Range of integers, whose body is arithmetic,
-comparisons, string operators, assignments, `if`, nested loops and unlabelled
-`last`/`next`. A body that calls anything — a sub, a method, a builtin — is left
-alone. A `for` over anything but an integer Range, and every `.map`, is not
-narrowed but *invisible*: those four forms are the only ones counted at all, so
-nothing else becomes a candidate and `--jit=verbose` will not mention it — on
-the 40 runnable programs in `examples/` and `tools/bench/`, 20 still have no
-countable loop at all, and
-[JIT.md](JIT.md#how-much-of-a-program-it-reaches) has that measurement. The
-topic form `for 1 .. N { … $_ … }` is taken by `--cnp` and refused here; JIT.md
-says why. `--jit=verbose` names the construct that refused each loop that
-*was* examined. Widening the list is ordinary work with a gate behind each
-step; the design and the measurements are in
-[JIT-PLAN.md](../dev/plans/JIT-PLAN.md).
-
-The flag is accepted by every mode, as `-q` is, but only a *run* acts on it:
-the compile modes and the source tools never tier-walk anything, so they take
-it and ignore it. A machine with no C++ compiler says so once and runs
-interpreted.
-
-## `--cnp`: the same thing without a compiler
-
-**Work in progress**, like `--jit` above, and the one of the two expected to
-survive: the plan is for it to become the default, at which point tiering up
-stops being something you ask for.
-
-Off by default. `--cnp` tiers up the same loops as `--jit`, through the same
-machinery, but it builds the native code a different way — by **copy and
-patch**. Snippets of machine code were compiled when rakupp itself was built and
-are carried inside the binary; to compile a loop, rakupp copies the snippets it
-needs and fills in the blanks. So:
 
 ```bash
 rakupp --cnp prog.raku
 ```
 
+It builds the native code by **copy and patch**. Snippets of machine code were
+compiled when rakupp itself was built and are carried inside the binary; to
+compile a loop that has gone round 100 times, rakupp copies the snippets it
+needs and fills in the blanks. The interpreter switches over at an iteration
+boundary — the loop's whole state lives in its variables, so entering partway
+through is entering at the top. So:
+
 - **No C++ compiler has to be installed.** Nothing is looked for on your
   machine, because the machine code is already in the binary you are running.
 - **Nothing is written to your disk.** There is no cache to warm, to clean, or
-  to invalidate, and no `--cnp-info` because there is nothing to report.
-- **The first run is the fast one.** A kernel takes microseconds to build rather
-  than half a second, so it is ready long before the loop finishes. That is also
-  why it waits only 100 iterations to decide a loop is hot, against `--jit`'s
-  1000.
+  to invalidate.
+- **The first run is the fast one.** A kernel takes microseconds to build, so
+  it is ready long before the loop finishes.
 
-`--cnp=SPEC` takes a comma-separated list: `off`, `on`, `verbose`, `stats`,
-`threshold=N`. There is no `sync` (there is no background compile to wait for)
-and no `nocache` (there is no cache).
+`--cnp=SPEC` takes a comma-separated list:
 
-**It is narrower than `--jit` in one direction and wider in another.** The two
-share one counter, so the `for` limit above applies to both, and one eligibility
-list but for a single line: the topic form of a counted `for` is taken here and
-refused there. Otherwise the copy-and-patch
-backend can only build what its snippets cover, and a loop it cannot build stays
-interpreted, which costs nothing. `--cnp=verbose` says which
-loops it took and which it turned down. One case it always turns down: a loop
-running **while another thread is live**, because it keeps the loop's variables
-in registers for the loop's duration and another thread's write would not be
-seen.
+| spec | |
+|---|---|
+| `off` | explicitly off — the default |
+| `verbose` | say what tiered up, and why a loop did not |
+| `stats` | one summary line at exit |
+| `threshold=N` | iterations before a loop counts as hot (default 100) |
 
-`rakupp -V` reports whether the binary in front of you carries any snippets, and
-for which instruction set. Which builds carry them is in
+**What tiers up is a list, and a loop outside it stays interpreted, which
+costs nothing.** A `while`, `until`, C-style `loop`, a `for` over a Range of
+integers or over an array, whose body is built from what the snippets cover.
+A `for` over anything else, and every `.map`, is not refused but *invisible*:
+those forms are the only ones counted at all, so nothing else becomes a
+candidate and `--cnp=verbose` will not mention it — on the 40 runnable
+programs in `examples/` and `tools/bench/`, 20 have no countable loop at all,
+and [JIT.md](JIT.md#how-much-of-a-program-it-reaches) has that measurement.
+`--cnp=verbose` names the construct that refused each loop that *was*
+examined. The interpreter's own loop kernels are asked first, so `--cnp` sees
+the loops they decline.
+
+A loop reached **while another thread is live** is entered only if no other
+thread can reach its variables, it indexes no array and it calls nothing: a
+kernel keeps the loop's variables in registers for the loop's duration, and
+another thread's write would not be seen.
+
+The flag is accepted by every mode, as `-q` is, but only a *run* acts on it:
+the compile modes and the source tools never tier-walk anything, so they take
+it and ignore it. `rakupp -V` reports whether the binary in front of you
+carries any snippets, and for which instruction set; a binary with none says
+so once and runs interpreted. Which builds carry them is in
 [JIT.md](JIT.md#which-snippets-your-binary-has). The design is in
 [CNP-PLAN.md](../dev/plans/CNP-PLAN.md).
 
@@ -1267,9 +1222,10 @@ built without it (`RAKUPP_CNP=0` turns it off again):
 rakupp --bundle --cnp prog.raku -o prog   # prog tiers up its own hot loops
 ```
 
-`--cnp` is the only backend a bundle can carry, because `--jit` would need a C++
-compiler on whatever machine runs it — which is the thing a single-file
-deliverable exists not to need.
+There was a second backend, `--jit`, which emitted the loop as C++, ran the
+machine's compiler and kept the result in a cache. It was removed before
+v6.0.0, with `--jit-info` and `--jit-clean`; each now says so and exits. What
+it left under `~/.cache/rakupp/jit` can be deleted.
 
 ## Choosing a backend
 

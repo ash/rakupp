@@ -12,7 +12,7 @@
 //   3. THE LOWERING: the whitelisted loop subtree into a linear register IR.
 //
 // The register file is the reason this is fast, and it is sound for exactly one
-// reason, which is the same rule `--jit` rests on: the eligibility whitelist
+// reason, the rule the harness began with: the eligibility whitelist
 // admits NO CALLS. With no call in the subtree, nothing running inside a kernel
 // can observe a loop variable except through the kernel's own registers, so
 // holding them unboxed from entry to exit is unobservable. Every widening of

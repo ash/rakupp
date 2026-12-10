@@ -1,6 +1,6 @@
 # A user-defined operator that overloads a BUILT-IN spelling, in every position
 # a compiled backend emits that operator from. Until this fixture existed, every
-# compiled backend — `--exe`, `--exe -O`, `--jit` and `--cnp` — answered
+# compiled backend — `--exe`, `--exe -O`, `--jit` (since removed) and `--cnp` — answered
 # differently from the interpreter here, because Codegen emitted the built-in
 # operator straight through and `applyArith` cannot see a user routine.
 #

@@ -319,21 +319,17 @@ static bool g_quiet = false;
 // another. Each mode substitutes it in the tree it compiles.
 static rakupp::CtTable g_ct;
 
-// --jit[=SPEC] and --cnp[=SPEC] — the two tier-up backends. BOTH ARE WORK IN
-// PROGRESS and both spellings are provisional: they are one feature kept behind
-// two flags only so that each backend can be measured against the interpreter on
-// its own, and the expectation is that --cnp becomes the default and --jit is
-// removed. Nothing outside this file should grow a dependency on either name.
-// (docs/dev/plans/JIT-PLAN.md, docs/dev/plans/CNP-PLAN.md). They share one
-// Options and one harness; the last of the two flags on the command line picks
-// the backend. Both OFF unless asked
-// for. Like -q it is ONE option accepted by every mode and position-
+// --cnp[=SPEC] — the tier-up: hot loops lowered to machine code by
+// copy-and-patch (docs/dev/plans/CNP-PLAN.md). WORK IN PROGRESS and OFF unless
+// asked for; the expectation is that it becomes the default, so nothing outside
+// this file should grow a dependency on the spelling.
+// Like -q it is ONE option accepted by every mode and position-
 // independently, but it is only ACTED on where a program is interpreted: the
 // compile modes and the source tools never tier-walk anything, so they parse it
-// and ignore it. `g_jitAsked` keeps "the user typed --jit" apart from "the spec
-// turned it on", so `--jit=off` is not mistaken for silence.
-static rakupp::jit::Options g_jitOpt;
-static bool g_jitAsked = false;
+// and ignore it. `g_cnpAsked` keeps "the user typed --cnp" apart from "the spec
+// turned it on", so `--cnp=off` is not mistaken for silence.
+static rakupp::jit::Options g_cnpOpt;
+static bool g_cnpAsked = false;
 // Whether stdout is a terminal rather than a pipe, a file or a CI log. A line
 // written only when this is true is addressed to the person reading it, and
 // cannot change what a script captures.
@@ -1605,7 +1601,7 @@ static int compileToExe(const std::string& src, const std::string& srcName, std:
              // compiler on the machine running the bundle. `rakupp --bundle
              // --cnp` bakes it in; RAKUPP_CNP steers a single run either way.
              << "  rakupp::rakuppCnpBundled("
-             << ((g_jitAsked && g_jitOpt.on && g_jitOpt.backend == rakupp::jit::Backend::Cnp)
+             << ((g_cnpAsked && g_cnpOpt.on)
                      ? "true" : "false")
              << ", exe);\n"
              << ctCall
@@ -2974,10 +2970,7 @@ static const FlagDoc kFlagDocs[] = {
     {"--quiet", 0, nullptr, "quiet, drop what a mode says about itself"},
     {"-o", 2, "FILE", "output file (compile modes, --target=js, --target=arduino, --target=microbit, --cpp)"},
     {"-O", 0, nullptr, "optimize (compile modes)"},
-    {"--jit", 1, "off on sync verbose stats nocache pch threshold=", "work in progress - compile hot loops while the program runs (off by default)"},
     {"--cnp", 1, "off on verbose stats threshold=", "work in progress - copy-and-patch hot loops, no compiler and no cache (off by default)"},
-    {"--jit-info", 0, nullptr, "what is in the JIT kernel cache"},
-    {"--jit-clean", 0, nullptr, "empty the JIT kernel cache"},
     {"-h", 0, nullptr, "help"},
     {"--help", 0, nullptr, "help"},
     {"-v", 0, nullptr, "version, build and platform, on one line"},
@@ -3290,15 +3283,11 @@ static std::vector<std::string> sandboxReadable(const std::string& fileName, boo
 
 // --sandbox, once the options are read: refuse the options that write or run
 // a compiler, then turn the checks on. False means exit 4, the reason said.
-static bool sandboxStart(bool optI, bool sawJitFlag, const std::string& profileDest, bool languageOnly,
+static bool sandboxStart(bool optI, const std::string& profileDest, bool languageOnly,
                          const std::string& fileName, bool haveSrc,
                          const std::vector<std::string>& libPaths, const std::string& exePath) {
     if (optI) {
         std::cerr << "-i writes the argument files, which --sandbox does not allow\n";
-        return false;
-    }
-    if (sawJitFlag) {
-        std::cerr << "--jit writes a cache and runs the C++ compiler, which --sandbox does not allow\n";
         return false;
     }
     if (!profileDest.empty() && profileDest != "-") {
@@ -3425,28 +3414,16 @@ static void printHelp() {
 "  --profile[=FILE]             Routine-level wall-time profile after the run\n"
 "                               (stderr by default; a .json FILE gets JSON).\n"
 "                               Builtins are attributed to their caller\n"
-"  --jit[=SPEC]                 WORK IN PROGRESS, and so is --cnp below: the two are\n"
-"                               one feature with two backends, and --cnp is expected\n"
-"                               to become the default while --jit is removed. Treat\n"
-"                               both spellings as provisional.\n"
+"  --cnp[=SPEC]                 WORK IN PROGRESS, and expected to become the\n"
+"                               default; treat the spelling as provisional.\n"
 "                               Compile hot loops to native code WHILE the program\n"
-"                               runs, and enter them mid-loop. Off by default; needs\n"
-"                               a C++ compiler, as --exe does. SPEC is a comma list:\n"
-"                               off, sync, verbose, stats, nocache, pch,\n"
-"                               threshold=N. Kernels cache under\n"
-"                               ~/.cache/rakupp/jit (~50 KB each), so it is the\n"
-"                               SECOND run of a program that starts fast\n"
-"  --jit-info / --jit-clean     What is in the JIT kernel cache / empty it\n"
-"  --cnp[=SPEC]                 WORK IN PROGRESS; see --jit above for what that means\n"
-"                               for both of them.\n"
-"                               The same tier-up, by copy-and-patch: hot loops are\n"
-"                               stitched from machine-code snippets compiled into\n"
-"                               rakupp itself, so NO C++ compiler is needed and\n"
-"                               nothing is written to disk. A kernel costs\n"
-"                               microseconds, so the FIRST run of a program is the\n"
-"                               one that gets faster. Narrower than --jit: a loop it\n"
-"                               cannot lower stays interpreted. SPEC is a comma\n"
-"                               list: off, verbose, stats, threshold=N\n"
+"                               runs, and enter them mid-loop, by copy-and-patch:\n"
+"                               a loop is stitched from machine-code snippets\n"
+"                               compiled into rakupp itself, so no C++ compiler is\n"
+"                               needed and nothing is written to disk. A loop it\n"
+"                               cannot lower stays interpreted. Off by default.\n"
+"                               SPEC is a comma list: off, verbose, stats,\n"
+"                               threshold=N\n"
 "  -q, --quiet                  Drop the lines a mode prints about itself: `Syntax\n"
 "                               OK`, the lint summary, `Compiled …`, the installer's\n"
 "                               progress and `already installed:`, the REPL banner.\n"
@@ -3802,7 +3779,7 @@ int main(int argc, char** argv) {
     // wherever they appear and validated once the mode is known, so
     // `-o out --exe src` is as good as `--exe src -o out`.
     enum class Mode { Run, Help, Version, VersionFull, FfiInfo, Highlight, Ast, RakuAst, AstRoundtrip,
-                      PrecompSetting, PrecompInfo, PrecompClean, JitInfo, JitClean, Check, Lint,
+                      PrecompSetting, PrecompInfo, PrecompClean, Check, Lint,
                       Cpp, Bundle, Aot, Exe, Mcp, Lsp, Jupyter, JupyterInstall, Js, Arduino, MicroBit, Fmt, DocLinks };
     Mode mode = Mode::Run;
     // --rakuast=tree drops the source column; =attrs adds the scalar
@@ -3830,7 +3807,6 @@ int main(int argc, char** argv) {
     bool optX = false;                    // -x: skip leading text up to the #! line (perl)
     bool sandboxFlag = false;             // --sandbox: run code you did not write (SANDBOX-PLAN.md)
     bool sandboxLanguageOnly = false;     // --sandbox=language: without the OS layer
-    bool sawJitFlag = false;              // --jit given (it writes a cache and runs a compiler)
     bool seedSet = false, seedAnnounce = false; // --seed[=N]: pin the RNG (bare: pick and say)
     long long seedVal = 0;
     size_t stackBytes = 0;                // --stack-size=N[K|M|G]: the program thread (0 = 1 GiB)
@@ -4108,8 +4084,6 @@ int main(int argc, char** argv) {
             }
             if (a == "--precomp-info")  { if (!setMode(Mode::PrecompInfo, a)) return 4; continue; }
             if (a == "--precomp-clean") { if (!setMode(Mode::PrecompClean, a)) return 4; continue; }
-            if (a == "--jit-info")  { if (!setMode(Mode::JitInfo, a)) return 4; continue; }
-            if (a == "--jit-clean") { if (!setMode(Mode::JitClean, a)) return 4; continue; }
             if (a == "-c")     { if (!setMode(Mode::Check, a)) return 4; continue; }
             if (a == "--lint") { if (!setMode(Mode::Lint, a)) return 4; continue; }
             if (a == "--cpp" || a == "--emit-cpp") { if (!setMode(Mode::Cpp, "--cpp")) return 4; continue; }
@@ -4158,15 +4132,17 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (a == "--quiet" || a == "-q") { quiet = g_quiet = true; continue; }
-            if (a == "--jit" || a.rfind("--jit=", 0) == 0) {
-                std::string err = rakupp::jit::parseSpec(a.size() > 5 ? a.substr(6) : "", g_jitOpt);
-                if (!err.empty()) { std::cerr << err << "\n"; return 4; }
-                g_jitAsked = sawJitFlag = true; continue;
+            // --jit, the C++ backend of the tier-up, went in v6 with its cache
+            // commands; say where the feature is now, not "unknown option"
+            if (a == "--jit" || a.rfind("--jit=", 0) == 0 || a == "--jit-info" || a == "--jit-clean") {
+                std::cerr << a.substr(0, a.find('=')) << " was removed: --cnp compiles hot loops, with no C++ compiler"
+                             " and no cache. What --jit kept under ~/.cache/rakupp/jit can be deleted\n";
+                return 4;
             }
             if (a == "--cnp" || a.rfind("--cnp=", 0) == 0) {
-                std::string err = rakupp::jit::parseCnpSpec(a.size() > 5 ? a.substr(6) : "", g_jitOpt);
+                std::string err = rakupp::jit::parseSpec(a.size() > 5 ? a.substr(6) : "", g_cnpOpt);
                 if (!err.empty()) { std::cerr << err << "\n"; return 4; }
-                g_jitAsked = true; continue;
+                g_cnpAsked = true; continue;
             }
             if (a == "-o") { if (i + 1 < argc) outPath = argv[++i]; continue; }
             if (a.rfind("-o", 0) == 0 && a.size() > 2) { outPath = a.substr(2); continue; }
@@ -4337,8 +4313,7 @@ int main(int argc, char** argv) {
         // source tools see the file exactly as written
         if (!preloadModules.empty() &&
             (mode == Mode::Highlight || mode == Mode::DocLinks || mode == Mode::Ast || mode == Mode::RakuAst || mode == Mode::AstRoundtrip ||
-             mode == Mode::PrecompSetting || mode == Mode::PrecompInfo || mode == Mode::PrecompClean ||
-             mode == Mode::JitInfo || mode == Mode::JitClean))
+             mode == Mode::PrecompSetting || mode == Mode::PrecompInfo || mode == Mode::PrecompClean))
             return illegalOpt("-M");
         if (haveF && mode != Mode::Run) return illegalOpt("-F");
         // --profile is for interpreted runs; a compiled binary has no
@@ -4354,7 +4329,7 @@ int main(int argc, char** argv) {
         if (stackBytes && !runsCode) return illegalOpt("--stack-size");
         // --detect-races watches what the interpreter runs: compiled code has no hooks
         if (detectRaces && !runsCode) return illegalOpt("--detect-races");
-        if (detectRaces && g_jitAsked) { std::cerr << "--detect-races cannot see inside the loops --jit and --cnp compile; drop one of them\n"; return 4; }
+        if (detectRaces && g_cnpAsked) { std::cerr << "--detect-races cannot see inside the loops --cnp compiles; drop one of them\n"; return 4; }
         if (jsonOut && mode != Mode::Check && mode != Mode::Lint && mode != Mode::DocLinks) return illegalOpt("--json");
         if (stageStats && mode != Mode::Run) return illegalOpt("--stagestats");
         if (traceStmts && mode != Mode::Run) return illegalOpt("--trace");
@@ -4430,7 +4405,7 @@ int main(int argc, char** argv) {
         std::cerr << "-0 (NUL records) does not combine with -i; use line mode or -0777\n";
         return 4;
     }
-    if (sandboxFlag && !sandboxStart(optI, sawJitFlag, profileDest, sandboxLanguageOnly,
+    if (sandboxFlag && !sandboxStart(optI, profileDest, sandboxLanguageOnly,
                                      fileName, haveSrc, libPaths, exePath))
         return 4;
     if (haveF) { // -F/RE/ is a Raku regex; anything else is a literal separator
@@ -4794,15 +4769,6 @@ int main(int argc, char** argv) {
                       << "   (saved in " << precompConfigPath() << ")\n";
         return 0;
     }
-    if (mode == Mode::JitInfo || mode == Mode::JitClean) {
-        if (mode == Mode::JitInfo) { rakupp::jit::info(); return 0; }
-        std::string dir = rakupp::jit::cacheDir();
-        auto [n, bytes] = rakupp::jit::clean();
-        if (!g_quiet)
-            std::cout << "removed " << n << " file" << (n == 1 ? "" : "s")
-                      << " (" << (bytes + 1023) / 1024 << " KB) from " << dir << "\n";
-        return 0;
-    }
     if (mode == Mode::PrecompInfo || mode == Mode::PrecompClean) {
         std::string dir = precompCacheDir();
         if (dir.empty()) {
@@ -5155,26 +5121,10 @@ int main(int argc, char** argv) {
         }
     }
     if (!usePrefix.empty()) { src = usePrefix + src; rakupp::g_preludeCols = (int)usePrefix.size(); } // -M: outside the -n/-p loop
-    // --jit: hand the JIT the same compiler and headers `--exe` uses. Only a
-    // RUN reaches here, which is the whole of where the flag means anything —
-    // the compile modes and the source tools returned long before this point.
-    if (g_jitAsked && g_jitOpt.on) {
-        // The CLI is what owns the Cxx backend: Codegen.cpp is linked HERE, not
-        // into rakupp_rt, so no `--exe` binary carries the 663 KB transpiler it
-        // could never call (Jit.h says why). Installing the pointer is what
-        // makes `--jit` work, and leaving it null is what makes a generated
-        // binary refuse the backend cleanly.
-        rakupp::jit::g_emitKernel = &rakupp::emitJitKernel;
-        if (g_jitOpt.backend == rakupp::jit::Backend::Cnp) {
-            // Nothing to find: the stencils are already in this binary.
-            rakupp::jit::configure(g_jitOpt, std::string(), std::string(), exePath);
-        } else {
-            std::string jlib, jinc;
-            if (!findRuntime(exePath, jlib, jinc)) jinc.clear();
-            rakupp::jit::configure(g_jitOpt, jinc.empty() ? std::string() : nativeCxx(jlib),
-                                   jinc, exePath);
-        }
-    }
+    // --cnp: turn the tier-up on. Only a RUN reaches here, which is the whole
+    // of where the flag means anything — the compile modes and the source
+    // tools returned long before this point.
+    if (g_cnpAsked && g_cnpOpt.on) rakupp::jit::configure(g_cnpOpt);
     if (replAfter) {
         // python -i: the program runs in the session's own interpreter, and the
         // prompt opens on whatever it left behind (see Repl.cpp)
@@ -5184,6 +5134,6 @@ int main(int argc, char** argv) {
     }
     int rc = rakuppRunBigStack(src, std::move(progArgs), fileName, exePath, libPaths);
     rakupp::prof::report(); // no-op unless --profile was given
-    rakupp::jit::report();  // no-op unless --jit=stats was given
+    rakupp::jit::report();  // no-op unless --cnp=stats was given
     return rc;
 }

@@ -67,7 +67,7 @@ runtime DLL appears in them.
 |---|---|
 | libc | files, processes, sockets, DNS (`getaddrinfo`), time, locale, `inotify` on Linux |
 | pthreads | `start`, `Promise`, `hyper`/`race`, `Supply` schedulers, `Lock` |
-| `dlopen` | NativeCall, native extensions, `--jit` kernels |
+| `dlopen` | NativeCall, native extensions |
 | libm | `Num` maths |
 | iconv | the gb2312, gb18030 and windows-932 encodings, and nothing else. iconv is not available on OpenBSD or Windows, so those three encodings are missing there and everything else works |
 | Winsock, `bcrypt` | sockets and the OS random-number generator on Windows |
@@ -105,7 +105,7 @@ else keeps working.
 | any other C library | whatever you name in `is native('foo')`. See [native-libraries.md](native-libraries.md) | the usual NativeCall error |
 | file watching on macOS | the **CoreServices** framework (FSEvents), loaded with `dlopen`. It ships with macOS | — |
 | `rakupp install` / `upgrade` | **curl** and **tar**, run as separate programs | the install fails with the command's own error |
-| `--exe`, `--bundle`, `--jit` | a **C++ compiler** on the machine running the command. See [compiling.md](compiling.md) | they fail. Running a script never needs a compiler |
+| `--exe`, `--bundle` | a **C++ compiler** on the machine running the command. See [compiling.md](compiling.md) | they fail. Running a script never needs a compiler |
 
 In short:
 

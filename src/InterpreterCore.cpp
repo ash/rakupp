@@ -2367,7 +2367,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             // a body of plain Int / Str arithmetic runs as a loop kernel
             // (IntKernel.cpp), as a `for` over a Range does
             if (!col && bareCond && tryLoopKernel(s, std::string(), 0, 0)) return Value::nil();
-            // --jit (JIT-PLAN.md). Everything below is unreachable without the
+            // --cnp (CNP-PLAN.md). Everything below is unreachable without the
             // flag: jit::on() is a plain bool that is false in every default
             // run, so the loop pays one never-taken branch per iteration.
             jit::LoopGuard __jg(jit::on() ? jit::siteFor(s) : nullptr);
@@ -2501,7 +2501,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 bool firstIter = true;
                 std::shared_ptr<Env> scope; // reused across iterations unless captured
                 const bool flatB = flatLoopBody(ls->body.get());
-                // --jit (JIT-PLAN.md) — as in WhileStmt, and unreachable without
+                // --cnp (CNP-PLAN.md) — as in WhileStmt, and unreachable without
                 // the flag. The kernel for a C-style loop carries `cond` and
                 // `incr` but NOT `init`: the init has just run above, and the
                 // variables it declared are bound as slots instead.
@@ -3656,7 +3656,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 if (topic) *topic = topicInt(k);
                 else scope->define(var, topicInt(k));
             };
-            // --jit / --cnp. THIS is the shape a `for` can tier up in:
+            // --cnp. THIS is the shape a `for` can tier up in:
             // `k` walks a machine integer from `lo` to `hi`, which is a
             // counted loop with its init already run, so the site is
             // asked for here and nowhere else in ForStmt. Everything

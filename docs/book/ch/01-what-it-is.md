@@ -128,7 +128,7 @@ implementation to pass: 219,395 of 219,395 at v5.6.0, in all 1,425 files of its
 `spectest.data`.
 
 It has no tracing garbage collector, and no JIT unless one is asked for: the
-two tier-up back ends, `--jit` and `--cnp`, are off by default and are
+tier-up back end, `--cnp`, is off by default and is
 Chapter 44. Lifetime is reference counting, which frees a value the moment its
 last reference goes away. Beside it runs a backup cycle collector that looks
 only for groups of objects that refer to each other, which counting alone

@@ -96,7 +96,7 @@ my $want = q:to/END/.trim;
 my $f = $dir.add("native.raku");
 $f.spurt($src);
 
-# (the kernels on, whatever this run was given: the --jit gate's lane has them off)
+# (the kernels on, whatever this run was given: the tier-up gate's lane has them off)
 my %env = %*ENV;
 %env<RAKUPP_NO_KERNELS>:delete;
 %env<RAKUPP_KERNEL_TRACE> = 1;

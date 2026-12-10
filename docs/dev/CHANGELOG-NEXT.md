@@ -98,6 +98,33 @@ here.*
 
 ### Platforms and packaging
 
+### Removed
+
+- **`--jit` is gone**, with `--jit-info` and `--jit-clean`: the tier-up
+  backend that emitted a hot loop as C++, ran the machine's compiler in the
+  background and kept the kernel in a cache. `--cnp` compiles the same loops
+  from snippets carried in the binary, with no compiler and no cache, and is
+  the one tier-up there is now. Both were opt-in and marked work in progress.
+
+  ```
+  $ rakupp --jit prog.raku
+  --jit was removed: --cnp compiles hot loops, with no C++ compiler and no
+  cache. What --jit kept under ~/.cache/rakupp/jit can be deleted
+  $ echo $?
+  4
+  ```
+
+  Gone with it: `RAKUPP_JIT_THRESHOLD`, `RAKUPP_JIT_VERBOSE` and
+  `RAKUPP_JIT_DIR` (`--cnp=threshold=N` and `--cnp=verbose` are the spec
+  words), the `--tier=jit` lane of `t/siblings/run.raku`, and on Linux the
+  export of the whole `rakupp` namespace from the executable, which a loaded
+  kernel resolved against; the `rk_*` extension ABI is still exported.
+  `--sandbox` takes `--cnp`, where it refused `--jit` for writing files.
+  `t/jit/run.raku` has one lane, `--cnp=threshold=0`. On a build with no
+  stencil table (macOS universal, Linux x86-64, Windows and OpenBSD releases
+  today) `--cnp` runs interpreted, and there is no tier-up there until
+  CNP-PLAN's P5.
+
 ### Tools
 
 - **Three grammar kernels in `tools/run-bench.raku`**: `grammar-raw` (JSON, no

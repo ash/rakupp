@@ -218,7 +218,8 @@ architecture a device needs.
 5.4.1 needs four small source changes on these targets:
 
 - **iOS:** `std::system` is unavailable. Guard `run` in `src/Jit.cpp`; the
-  `--jit` path it serves cannot run on a phone anyway.
+  `--jit` path it serves cannot run on a phone anyway. (`--jit` and that
+  function were removed after 5.12.0, and this change with them.)
 - **iOS:** `pthread_jit_write_protect_np` is unavailable, so the `MAP_JIT`
   fallback in `src/cnp/CnpEmit.cpp` has to go.
 - **iOS:** the SDK has no `getentropy`. `osRandom` in `src/DataRandom.cpp` can

@@ -966,7 +966,7 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
 }
 
 # ---- is `--cnp` live in THIS binary? ------------------------------------
-# The copy-and-patch backend is the one half of tier-up that is not available
+# The copy-and-patch backend, which is the tier-up, is not available
 # everywhere yet, and three SUPPORTED configurations carry none of it: a build
 # with no stencil table (a cross-compile, or the universal macOS build, which
 # has no single instruction set to extract for), an instruction set with no
@@ -985,16 +985,15 @@ my $CNP     = so $CNP-V.contains('copy-and-patch stencils for');
 my $CNP-WHY = $CNP-V.contains('—') ?? $CNP-V.split('—', 2)[1].trim !! 'no copy-and-patch backend';
 diag("--cnp is not live in this build, so its tier-up checks are skipped: $CNP-WHY") unless $CNP;
 
-# The two TIER-UP backends cannot emit the call — a kernel may not call
-# anything, which is what pins its slot pointers — so they refuse the loop
-# instead. The byte comparison that proves they agree is t/jit/run.raku's; what
+# The tier-up cannot emit the call to a user's operator — a kernel emits the
+# built-in in line — so it refuses the loop instead. The byte comparison that proves they agree is t/jit/run.raku's; what
 # is pinned here is that the refusal is what produced the agreement, rather than
 # the loop having failed to be eligible for some unrelated reason.
 {
     my $case = $ROOT.add('t/jit/cases/operator-overload.raku').Str;
-    for '--cnp=threshold=0,verbose', '--jit=sync,threshold=0,nocache,verbose' -> $lane {
+    for ('--cnp=threshold=0,verbose',) -> $lane {
         my $name = $lane.substr(0, 5);
-        if $name eq '--cnp' && !$CNP {
+        if !$CNP {
             skip("$name refuses a loop whose operator the program overloads");
             next;
         }
@@ -1019,9 +1018,9 @@ diag("--cnp is not live in this build, so its tier-up checks are skipped: $CNP-W
 # a gate that takes ten minutes, and it reads like a rounding error.
 {
     my $case = $ROOT.add('t/jit/cases/counted-for.raku').Str;
-    for '--cnp=threshold=0,stats', '--jit=sync,threshold=0,nocache,stats' -> $lane {
+    for ('--cnp=threshold=0,stats',) -> $lane {
         my $name = $lane.substr(0, 5);
-        if $name eq '--cnp' && !$CNP {
+        if !$CNP {
             skip("$name enters a kernel for a counted `for`");
             next;
         }
@@ -2225,7 +2224,7 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         is(run-rakupp('--sandbox', '-e', 'say %*ENV.elems')[0], "0\n", '--sandbox hides the environment');
         ok(run-rakupp-err('--lint', '--sandbox', '-e', '1')[1].contains('Illegal option --sandbox'),
            '--sandbox outside a run is illegal');
-        ok(run-rakupp-err('--sandbox', '--jit', '-e', '1')[2] == 4, '--sandbox refuses --jit');
+        is(run-rakupp('--sandbox', '--cnp', '-e', 'say 6 * 7')[0], "42\n", '--sandbox takes --cnp, which writes nothing and runs no compiler');
     }
 
     # --detect-races: the race detector by flag (t/race-detect/run.raku is its gate)
@@ -2241,7 +2240,7 @@ section('the CLI surface (goldens for the v3 parser refactor)');
            "--detect-races leaves the program's environment, and so its child processes, alone");
         ok(run-rakupp-err('--lint', '--detect-races', '-e', '1')[1].contains('Illegal option --detect-races'),
            '--detect-races outside a run is illegal');
-        ok(run-rakupp-err('--detect-races', '--jit', '-e', '1')[2] == 4, '--detect-races refuses --jit');
+        ok(run-rakupp-err('--detect-races', '--cnp', '-e', '1')[2] == 4, '--detect-races refuses --cnp');
         # (from RAKUPP_OPT the re-run must take the OS's argv: the merged one has no null at its end)
         my $p = run($*EXECUTABLE, '-e', 'my $n = 0; await (^2).map: { start { $n++ for ^2_000 } }',
                     :out, :err, :env(%(|%*ENV, RAKUPP_OPT => '--detect-races')));
@@ -2379,95 +2378,27 @@ section('the CLI surface (goldens for the v3 parser refactor)');
            '--json outside -c and --lint is illegal');
     }
 
-    # --jit: the flag surface. Whether a loop actually tiers up is t/jit/run.raku's
-    # job; what is pinned HERE is that the option parses the same way everywhere,
-    # that a bad spec word teaches the grammar rather than being ignored, and —
-    # the one that matters most — that the DEFAULT is off, so a plain run reaches
-    # none of it.
-    {
-        my $jdir = $work.add('jitcache');
-        my %e = %*ENV; %e<RAKUPP_JIT_DIR> = $jdir.Str;
-        # The interpreter's own loop kernels (IntKernel.cpp) run a loop this
-        # plain before a tier-up is ever asked for, so the JIT is left nothing
-        # to compile; t/jit/run.raku turns them off for its lanes too.
-        %e<RAKUPP_NO_KERNELS> = 1;
-        sub jit-run(*@a) {
-            my $p = run($*EXECUTABLE, |@a, :out, :err, :env(%e));
-            ($p.out.slurp(:close), $p.err.slurp(:close), $p.exitcode)
-        }
-        my $prog = 'my $s = 0; my $i = 0; while $i < 20000 { $s = $s + $i; $i = $i + 1 }; say $s';
-        my ($o0, $e0, $x0) = jit-run('-e', $prog);
-        ok($x0 == 0 && $o0 eq "199990000\n" && $e0 eq '',
-           '--jit: the default run says nothing about a JIT and is not one');
-        ok(!$jdir.e, 'and writes nothing to the cache directory unasked');
-
-        my ($o1, $e1, $x1) = jit-run('--jit=sync,threshold=0,stats', '-e', $prog);
-        ok($x1 == 0 && $o1 eq $o0, '--jit: a tiered loop answers what the interpreter answered');
-        ok($e1 ~~ / 'kernels entered ' <[1..9]> /, 'and --jit=stats says a kernel ran');
-
-        ok(jit-run('--jit=bogus', '-e', '1')[1].contains("unknown spec word 'bogus'"),
-           '--jit: an unknown spec word names the ones that exist');
-        ok(jit-run('--jit=threshold=x', '-e', '1')[1].contains('wants a number'),
-           '--jit: threshold= refuses a non-number');
-        ok(jit-run('--jit=off', '-e', $prog)[0] eq $o0, '--jit=off runs the program plainly');
-
-        # ONE option, every mode, either side of the command — the -q rule.
-        ok(jit-run('--jit', '-c', '-e', '1')[0].contains('Syntax OK'), '--jit before a mode is legal');
-        ok(jit-run('-c', '--jit', '-e', '1')[0].contains('Syntax OK'), '--jit after a mode is legal');
-        ok(jit-run('--jit', '--cpp', '-e', 'say 1')[0].contains('#include'),
-           '--jit is accepted, and ignored, by a mode that never runs the program');
-
-        # The cache is small by DEFAULT. The precompiled header halves every
-        # kernel compile and costs 31 MB per build of rakupp, which is the wrong
-        # trade for a program with one hot loop — so it is opt-in, and this is
-        # the check that keeps it that way.
-        my @f = $jdir.e ?? $jdir.dir(:!all).map({ .d ?? .dir.Slip !! $_ }).flat !! ();
-        ok(!@f.grep(*.extension eq 'pch'), '--jit writes no precompiled header unless asked');
-        jit-run('--jit=sync,pch,nocache,threshold=0', '-e', $prog);
-        my @g = $jdir.e ?? $jdir.dir(:!all).map({ .d ?? .dir.Slip !! $_ }).flat !! ();
-        # The lane is clang-only, and not by oversight: a .pch is what
-        # `-include-pch` takes, and GCC's own precompiled headers are a
-        # different mechanism under a different name. So a machine whose `c++`
-        # is GCC builds no header here however loudly it is asked, and the run
-        # says which lane it is on when asked with `verbose` — over a program
-        # with no loop in it, so the answer costs nothing and leaves nothing.
-        # Both sides are still pinned: a header where there is a lane to build
-        # it in, and NO header where there is not.
-        my $pch-lane = jit-run('--jit=verbose', '-e', '1')[1].contains('PCH lane on');
-        my $built    = ?@g.grep(*.extension eq 'pch');
-        ok($pch-lane ?? $built !! !$built,
-           $pch-lane ?? '--jit=pch builds one when it is'
-                     !! '--jit=pch builds no header where the compiler is not clang');
-
-        my ($io, $ie, $ix) = jit-run('--jit-info');
-        ok($ix == 0 && $io.contains('precompiled header'), '--jit-info reports what is cached');
-        my ($co, $ce, $cx) = jit-run('--jit-clean');
-        ok($cx == 0 && $co.contains('removed'), '--jit-clean empties it');
-        ok(!$jdir.dir(:!all).map({ .d ?? .dir.Slip !! $_ }).flat.elems, 'and leaves nothing behind');
-
-        # A kernel's TU is removed by the SHELL, not by a `remove()` after the
-        # compiler returns — a program that exits before its own compile finishes
-        # never reaches that line, which left one orphaned .cpp per run.
-        jit-run('--jit', '-e', $prog);
-        sleep 2;
-        my @left = $jdir.e ?? $jdir.dir(:!all).map({ .d ?? .dir.Slip !! $_ }).flat !! ();
-        ok(!@left.grep({ .extension eq 'cpp' | 'tmp' }),
-           '--jit leaves no intermediate files behind, even when the program outruns its compile');
+    # --jit, the C++ backend of the tier-up, was removed with its cache
+    # commands. Each spelling is refused, and says where the feature went.
+    for '--jit', '--jit=sync,threshold=0', '--jit-info', '--jit-clean' -> $flag {
+        my ($o, $e, $x) = run-rakupp-err($flag, '-e', 'say 1');
+        ok($x == 4 && $o eq '' && $e.contains('was removed') && $e.contains('--cnp'),
+           "$flag is refused, and names --cnp");
     }
 
-    # --cnp: the copy-and-patch backend's flag surface. What it shares with
-    # --jit is deliberate — one harness, one option grammar — so what is pinned
-    # here is the SAME set of questions plus the two things only this backend
-    # can answer: that it needs nothing on the machine, and that it writes
-    # nothing to it.
+    # --cnp: the tier-up's flag surface. Whether a loop actually tiers up is
+    # t/jit/run.raku's job; what is pinned HERE is that the option parses the
+    # same way everywhere, that a bad spec word teaches the grammar rather
+    # than being ignored, that the DEFAULT is off, so a plain run reaches none
+    # of it, and that it needs nothing on the machine.
     {
-        my $cdir = $work.add('cnpcache');
         my %e = %*ENV;
-        %e<RAKUPP_JIT_DIR> = $cdir.Str;
-        %e<RAKUPP_NO_KERNELS> = 1;   # (the interpreter's loop kernels would run it first; see --jit above)
-        # The copy-and-patch backend must not consult a C++ compiler at all. An
-        # impossible $CXX proves it: --jit would refuse the run, --cnp cannot
-        # notice.
+        # The interpreter's own loop kernels (IntKernel.cpp) run a loop this
+        # plain before a tier-up is ever asked for, so it is left nothing to
+        # compile; t/jit/run.raku turns them off for its lane too.
+        %e<RAKUPP_NO_KERNELS> = 1;
+        # It must not consult a C++ compiler at all. An impossible $CXX proves
+        # it: --cnp cannot notice.
         %e<CXX> = '/nonexistent/no-such-compiler';
         sub cnp-run(*@a) {
             my $p = run($*EXECUTABLE, |@a, :out, :err, :env(%e));
@@ -2492,13 +2423,12 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         ok($no-stencils || $e1 ~~ / 'kernels entered ' <[1..9]> /,
            $no-stencils ?? 'and --cnp says this build has no stencils, and ran interpreted'
                         !! 'and --cnp=stats says a kernel ran');
-        ok(!$cdir.e, '--cnp writes nothing to disk, with or without a cache directory');
 
         ok(cnp-run('--cnp=bogus', '-e', '1')[1].contains("unknown spec word 'bogus'"),
            '--cnp: an unknown spec word names the ones that exist');
-        # The words that only mean something to a compiler-and-cache backend are
-        # not quietly accepted here: there is no background compile to wait for
-        # and no cache to bypass, so offering them would be a lie.
+        # The words --jit took for its compiler and its cache are not quietly
+        # accepted: there is no background compile to wait for and no cache
+        # to bypass, so offering them would be a lie.
         ok(cnp-run('--cnp=sync', '-e', '1')[1].contains("unknown spec word 'sync'"),
            '--cnp: sync is not offered, because there is nothing to synchronise');
         ok(cnp-run('--cnp=nocache', '-e', '1')[1].contains("unknown spec word 'nocache'"),

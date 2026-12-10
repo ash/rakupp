@@ -1,23 +1,20 @@
 #pragma once
 // `--cnp` — the copy-and-patch backend. docs/dev/plans/CNP-PLAN.md.
 //
-// The same tier-up harness `--jit` built (Jit.cpp: the candidate walk, the
-// counter, the slot binding, the guards), with a different way of turning a hot
-// loop into machine code. `--jit` emits C++ and runs a compiler; this emits a
-// small register IR and stitches together machine-code snippets that were
-// compiled when rakupp itself was built. So:
+// The tier-up harness (Jit.cpp: the candidate walk, the counter, the slot
+// binding, the guards) hands a hot loop here, and this turns it into machine
+// code: a small register IR, then machine-code snippets that were compiled
+// when rakupp itself was built, copied and patched. So:
 //
 //   * no C++ compiler has to exist on the machine running the program;
 //   * nothing is written to disk, so there is no cache to warm, invalidate or
 //     clean up, and the FIRST run of a program is the one that gets faster;
-//   * a kernel costs microseconds to produce rather than half a second, which
-//     is why the threshold can be two orders of magnitude lower.
+//   * a kernel costs microseconds to produce, which is why the threshold is
+//     as low as 100 iterations.
 //
-// What it gives up is generality: `--jit`'s kernel is the `--exe -O` emission
-// and can in principle do whatever that backend does, while this one can only
-// do what the stencils in src/cnp/stencils.c cover. Where the lowering meets
-// something it has no stencil for it refuses the loop, which costs nothing —
-// the loop simply stays interpreted.
+// It can only do what the stencils in src/cnp/stencils.c cover. Where the
+// lowering meets something it has no stencil for it refuses the loop, which
+// costs nothing — the loop simply stays interpreted.
 #include <cstddef>
 #include <string>
 #include <map>

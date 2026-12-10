@@ -144,12 +144,9 @@ set(RAKUPP_ARDUINO "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/Arduino.cpp"
 list(REMOVE_ITEM RAKUPP_SOURCES ${RAKUPP_ARDUINO})
 # The C++ backend is CLI-only on the same reasoning, and it is the one that
 # costs the most: Codegen.cpp is the biggest object in the tree (663 KB), and no
-# `--exe` binary transpiles either. It was in the runtime because the tier-up
-# JIT called emitJitKernel BY NAME, which is a link edge whether or not the call
-# can ever run — and it cannot: `--jit` is parsed here in main.cpp, and the only
-# JIT a generated binary can switch on is copy-and-patch, which lowers from the
-# AST and emits no C++ at all (see rakuppCnpBundled). The call goes through
-# jit::g_emitKernel now, installed by main.cpp, so the edge is gone with it.
+# `--exe` binary transpiles either. (The tier-up a generated binary can switch
+# on is copy-and-patch, which lowers from the AST and emits no C++ at all: see
+# rakuppCnpBundled.)
 # (…with the pieces of it that live in files of their own)
 set(RAKUPP_CODEGEN "${CMAKE_CURRENT_SOURCE_DIR}/src/Codegen.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/Operators.cpp"
@@ -285,8 +282,7 @@ list(REMOVE_ITEM RAKUPP_SOURCES ${RAKUPP_UCD_NAMES_SOURCES} ${RAKUPP_UCD_COLL_SO
 # the machine building rakupp, and `tools/cnp-extract` turns the object file
 # into a C++ table of byte arrays and holes. That table is what ships: at run
 # time the emitter copies and patches those bytes, so a user running a Raku
-# program needs no C compiler at all — which is the whole difference between
-# this backend and `--jit`.
+# program needs no C compiler at all.
 #
 # Nothing here can fail the build. A platform the extractor cannot read, a
 # cross-compile, or a universal build (which has no single instruction set to
@@ -567,25 +563,10 @@ endif()
 # default; ELF ones do not — without the dynamic-list an extension's first rk_*
 # call dies with an "undefined symbol" error on Linux and the BSDs. The list
 # exports exactly the rk_* glob, where -rdynamic would export every C++ symbol.
-#
-# A second list next to it, for a different reader. A `--jit` kernel is a shared
-# object the running rakupp compiles and dlopens, and it resolves the runtime it
-# calls against THIS executable -- so on ELF it needs the same treatment, over a
-# far wider set of names than rk_*. Without it `--jit` cannot enter a kernel on
-# Linux at all, which is what it had been quietly doing since it landed: the
-# backend was developed on macOS, where Mach-O exports its globals and the
-# question never came up. The two lists are kept apart because they mean
-# different things -- rakupp_ext.dynlist is an ABI promise and
-# rakupp_jit.dynlist is not -- and each says so in its own header comment.
-# ld unions every --dynamic-list it is given.
 if(UNIX AND NOT APPLE)
-  set(RAKUPP_DYNLISTS
-      "${CMAKE_CURRENT_SOURCE_DIR}/include/rakupp/rakupp_ext.dynlist"
-      "${CMAKE_CURRENT_SOURCE_DIR}/include/rakupp/rakupp_jit.dynlist")
-  foreach(lst IN LISTS RAKUPP_DYNLISTS)
-    target_link_options(rakupp PRIVATE "-Wl,--dynamic-list=${lst}")
-  endforeach()
-  set_target_properties(rakupp PROPERTIES LINK_DEPENDS "${RAKUPP_DYNLISTS}")
+  set(RAKUPP_DYNLIST "${CMAKE_CURRENT_SOURCE_DIR}/include/rakupp/rakupp_ext.dynlist")
+  target_link_options(rakupp PRIVATE "-Wl,--dynamic-list=${RAKUPP_DYNLIST}")
+  set_target_properties(rakupp PROPERTIES LINK_DEPENDS "${RAKUPP_DYNLIST}")
 endif()
 # On Windows the RK_API dllexports (via rakupp_rt) put rk_* in rakupp.exe's
 # export table; ENABLE_EXPORTS makes CMake treat the generated import library

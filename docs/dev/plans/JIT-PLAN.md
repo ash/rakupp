@@ -6,15 +6,19 @@ something 100x faster than now", followed by "make it safe and only allow this
 mode with an explicit CLI switch, so that we can test it independently and no
 chance to break the interpreter and the `--exe` parts".*
 
-**Status: WORK IN PROGRESS, and expected to be REMOVED.** The copy-and-patch
-backend ([CNP-PLAN.md](CNP-PLAN.md)) landed behind the same harness the next day
-and needs neither a compiler nor a disk cache; the intent is that `--cnp`
-becomes the default and this flag goes, once `--cnp` has a platform matrix
-behind it. What survives from this file is the harness — the candidate walk, the
-whitelist, the counter, the outermost-loop attribution, the slot binding and its
-container guards — which is exactly the argument its last section made for not
-deleting it. Read the phases below as the history of how that harness was
-arrived at.
+**Status: REMOVED on 2026-12-10, before v6.0.0.** The copy-and-patch backend
+([CNP-PLAN.md](CNP-PLAN.md)) landed behind the same harness the next day and
+needs neither a compiler nor a disk cache. What went: `--jit[=SPEC]`,
+`--jit-info`, `--jit-clean`, `emitJitKernel`, the background compile, the PCH
+lane, the kernel cache under `~/.cache/rakupp/jit`, `RAKUPP_JIT_THRESHOLD`,
+`RAKUPP_JIT_VERBOSE`, `RAKUPP_JIT_DIR`, the `--tier=jit` lane of the sibling
+gate, and the namespace-wide ELF export list a `dlopen`ed kernel resolved
+against (`rakupp_jit.dynlist`). Each flag now says it was removed and exits 4.
+What survives is the harness — the candidate walk, the whitelist, the counter,
+the outermost-loop attribution, the slot binding and its container guards —
+in `src/Jit.cpp`, still under the names `jit::` and `jitSite`, and the gate
+`t/jit/run.raku` with its cases, which `--cnp` runs. Read everything below as
+the history of how that harness was arrived at; none of its commands run.
 
 **P0 and P1 landed 2026-09-19** — `--jit[=SPEC]`, the eligibility walk,
 `emitJitKernel`, the background compile, the PCH, the on-disk kernel cache, and

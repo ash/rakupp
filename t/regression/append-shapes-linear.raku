@@ -5,7 +5,7 @@
 # do by copying; they are linear since strings may be views of a shared buffer
 # (docs/dev/plans/APPEND-PLAN.md).
 #
-# The output carries no timings: the --jit/--cnp and --exe gates compare it
+# The output carries no timings: the --cnp and --exe gates compare it
 # byte for byte between lanes. Each case runs at 20k and at 160k steps, best of
 # three: eight times the work takes about eight times as long when the case is
 # linear and about sixty-four when it is quadratic. A case fails only when its

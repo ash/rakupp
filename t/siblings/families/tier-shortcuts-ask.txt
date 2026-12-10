@@ -1,11 +1,11 @@
 # A tier's shortcut gives the answer the general code gives: a loop that
-# tiers up (`--cnp`, `--jit`) or is compiled (`-O`) asks what the
+# tiers up (`--cnp`) or is compiled (`-O`) asks what the
 # interpreter's own call and operator ask. A built-in the program wrapped
 # runs its wrapper (builtinWrapped); a number with a tag keeps it where the
 # value is handed on (a Duration's `+=`, an Instant's `+`, `-$d`, a copy of
 # an allomorph or an enum), and drops it where arithmetic makes a new one.
 # Each probe is a loop of a few iterations, which the tiers enter at once
-# (t/siblings/run.raku --tier=cnp, --tier=jit, --tier=exe-O).
+# (t/siblings/run.raku --tier=cnp, --tier=exe-O).
 # GENERALISE-PLAN phase 5, its twelfth part (2026-12-03).
 === wrap-abs-loop
 &abs.wrap(-> $x { 42 }); my $i = 0; my $t; my $x = -3; while $i < 300 { $t = abs($x); $i++ }; say $t;

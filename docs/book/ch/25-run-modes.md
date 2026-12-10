@@ -43,8 +43,8 @@ block, `square($_)` looks the sub up in the environment chain and calls it,
 Nothing is compiled ahead of the run — the same AST nodes are re-interpreted on
 every iteration, with two exceptions that leave the tree in charge. A sub or a
 loop over plain Ints, Nums and Strs is run as a *kernel* on machine values
-(`src/IntKernel.cpp`; `RAKUPP_NO_KERNELS=1` turns that off), and `--jit` and
-`--cnp` compile a loop that proves hot while the program runs, which is
+(`src/IntKernel.cpp`; `RAKUPP_NO_KERNELS=1` turns that off), and
+`--cnp` compiles a loop that proves hot while the program runs, which is
 Chapter 44. Startup is 4.4 ms for a one-line `say` (the benchmark sitting of
 2026-10-21, v5.5.0, on an Apple M4). This is the only mode that runs every
 construct in the language, so it is the one the language is developed against.

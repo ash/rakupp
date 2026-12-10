@@ -1,35 +1,26 @@
 #!/usr/bin/env rakupp
-# The --jit differential gate (docs/dev/plans/JIT-PLAN.md, gate 1).
+# The tier-up differential gate (docs/dev/plans/CNP-PLAN.md, gate 1).
 #
 # Every program is run TWICE by the same binary — once plainly, once with the
-# JIT forced on — and the two runs are compared byte for byte: stdout, stderr
-# and exit status. The interpreter is the oracle, not a golden file, which is
-# the same rule the --target=js gate follows: a case cannot rot into agreeing
-# with a wrong expectation, and a new case needs no expected output written by
-# hand.
+# tier-up forced on — and the two runs are compared byte for byte: stdout,
+# stderr and exit status. The interpreter is the oracle, not a golden file,
+# which is the same rule the --target=js gate follows: a case cannot rot into
+# agreeing with a wrong expectation, and a new case needs no expected output
+# written by hand.
 #
-# The JIT lane runs `--jit=sync,threshold=0,nocache`:
+# The second lane runs `--cnp=threshold=0`: every eligible loop tiers up on its
+# first iteration, so a two-iteration loop in a test is exercised as hard as a
+# two-million-iteration one in a benchmark.
 #
-#   sync         the compile finishes before the loop continues, so a case
-#                cannot pass merely by being too short to tier up
-#   threshold=0  every eligible loop tiers up on its first iteration, so a
-#                two-iteration loop in a test is exercised as hard as a
-#                two-million-iteration one in a benchmark
-#   nocache      each run compiles what it needs, so the gate never reports on
-#                a kernel some earlier run left on disk
+# The directory is named for `--jit`, the backend this gate was written for:
+# it emitted C++ and ran a compiler, and was removed on 2026-12-10. Its cases
+# stayed, because copy-and-patch lowers the same loops.
 #
-# With `--cnp` the SECOND lane is the copy-and-patch backend instead
-# (docs/dev/plans/CNP-PLAN.md), run as `--cnp=threshold=0`. The two backends
-# share this harness, this corpus and this oracle, which is the point: they are
-# two ways of compiling the same loops and neither may disagree with the
-# interpreter. There is no `sync` or `nocache` in that lane because there is no
-# background compile and no cache to bypass.
-#
-#   rakupp t/jit/run.raku                    # t/jit/cases, then t/regression + examples
+#   rakupp t/jit/run.raku                    # the cases, then t/regression + examples
 #   rakupp t/jit/run.raku t/jit/cases        # one directory (or a list of files)
-#   rakupp t/jit/run.raku --quick            # the JIT's own cases only
-#   rakupp t/jit/run.raku --cnp              # the copy-and-patch backend
-#   rakupp t/jit/run.raku --cnp t/cnp/cases  # and its own cases
+#   rakupp t/jit/run.raku --quick            # the tier-up's own cases only
+#
+# `--cnp` is accepted and changes nothing: it used to pick this lane.
 #
 # Exit 1 on any disagreement.
 
@@ -38,13 +29,12 @@ my $rakupp = $*EXECUTABLE;
 
 my @args = @*ARGS;
 my $quick = so @args.grep('--quick');
-my $cnp   = so @args.grep('--cnp');
 @args = @args.grep({ $_ ne '--quick' && $_ ne '--cnp' });
 # What the second lane is, and what to call it in a message.
-my @lane  = $cnp ?? ('--cnp=threshold=0',) !! ('--jit=sync,threshold=0,nocache',);
-my $LANE  = $cnp ?? '--cnp' !! '--jit';
+my @lane  = ('--cnp=threshold=0',);
+my $LANE  = '--cnp';
 
-# The copy-and-patch lane needs a binary that HAS that backend, and three
+# The lane needs a binary that HAS the backend, and three
 # supported configurations do not have it: a build with no stencil table (a
 # cross-compile, or the universal macOS build, which has no single instruction
 # set to extract for), an instruction set with no patcher, and x86-64 on
@@ -53,7 +43,7 @@ my $LANE  = $cnp ?? '--cnp' !! '--jit';
 # every case in the corpus would be reported as a stderr disagreement and the
 # run would prove nothing about a backend that never ran. Nothing to compare is
 # not a failure and it is not a pass either, so say which it is and stop.
-if $cnp {
+{
     my $line = run($rakupp.Str, '-V', :out).out.slurp(:close).lines.first(*.starts-with('Cnp')) // '';
     unless $line.contains('copy-and-patch stencils for') {
         my $why = $line.contains('—') ?? $line.split('—', 2)[1].trim !! 'no copy-and-patch backend';
@@ -72,7 +62,7 @@ my %skip =
     'echo-server.raku'  => 'sockets',
     'rand.raku'         => 'random',
     # A CSPRNG test that PRINTS its measured statistics: two plain runs of it
-    # disagree with each other, so the comparison says nothing about the JIT.
+    # disagree with each other, so the comparison says nothing about the tier-up.
     'data-native-random.raku' => 'prints measured randomness statistics',
     # Hard-links a fixture into $TMPDIR and reports a SKIP line when the link
     # cannot be made — which depends on which filesystem $TMPDIR happens to be
@@ -81,10 +71,9 @@ my %skip =
     'rakupp-upgrade.raku' => 'a filesystem-dependent skip line, nondeterministic run to run',
     ;
 
-# The copy-and-patch backend runs the JIT's cases too — the two lower the same
-# whitelist — plus the cases that are about its own machinery.
-my @caseDirs = $cnp ?? ($ROOT.add('t/jit/cases'), $ROOT.add('t/cnp/cases'))
-                    !! ($ROOT.add('t/jit/cases'),);
+# The cases written for `--jit`, which lowered the same whitelist, and the ones
+# that are about copy-and-patch's own machinery.
+my @caseDirs = ($ROOT.add('t/jit/cases'), $ROOT.add('t/cnp/cases'));
 my @dirs = @args ?? @args.map(*.IO)
                  !! ($quick ?? @caseDirs
                             !! (|@caseDirs, $ROOT.add('t/regression'), $ROOT.add('examples')));

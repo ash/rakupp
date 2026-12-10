@@ -388,9 +388,9 @@ dot. Much of method dispatch is guarded on its type (Chapter 16).
 
 **JIT (just-in-time compilation)** — compiling parts of a program into machine
 code while it is already running, guided by what it is observed to do. MoarVM
-has one. Raku++ has two, both opt-in: `--jit` hands a hot loop to the C++
-compiler on the machine, and `--cnp` stitches it from machine-code snippets
-carried in the binary. With neither flag nothing is compiled during the run,
+has one. Raku++ has one, opt-in: `--cnp` stitches a hot loop from
+machine-code snippets carried in the binary. Without the flag nothing is
+compiled during the run,
 and `--exe` compiles ahead of time instead (Chapters 3 and 44).
 
 **Kernel** — two senses. In a benchmark, a small program that isolates one
@@ -713,8 +713,8 @@ epsilon transitions. Used here for the longest-token ranker and nothing else
 (Chapter 3).
 
 **Tier-up** — compiling a piece of a program that has been observed to be hot,
-while it runs, and entering the compiled version mid-flight. Raku++ has two
-tier-up back ends, both opt-in (Chapter 44). See *JIT* and *on-stack
+while it runs, and entering the compiled version mid-flight. Raku++ has one
+tier-up back end, opt-in (Chapter 44). See *JIT* and *on-stack
 replacement*.
 
 **Token** — one lexical unit: a number, an identifier, an operator, a string

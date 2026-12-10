@@ -1,9 +1,12 @@
 # `--cnp` from the inside — the stencils, and five worked examples
 
-> `--cnp` is **work in progress** and the spelling is provisional. It and
-> `--jit` are one feature with two backends; the expectation is that this one
-> becomes the default and `--jit` goes. See
+> `--cnp` is **work in progress** and the spelling is provisional. The
+> expectation is that it becomes the default. See
 > [guide/JIT.md](../guide/JIT.md) before depending on the flag name.
+>
+> It was the second of two backends behind one harness. The first, `--jit`,
+> emitted the loop as C++ through the `--exe` code generator, ran a compiler and
+> `dlopen`ed the result. It was removed on 2026-12-10, before v6.0.0.
 
 Three pages, three jobs:
 
@@ -13,9 +16,14 @@ Three pages, three jobs:
 | [dev/plans/CNP-PLAN.md](../dev/plans/CNP-PLAN.md) | why it is built this way, what the four hard parts cost, what is next |
 | **this page** | **what is in it**: every stencil, helper and operator index, and the path from Raku source to the bytes that run |
 
-Everything below was read out of this build rather than remembered:
-`v4.0.1-57-gd1316d5`, arm64-darwin, Release `-O3 -DNDEBUG`. The commands that
-produced each transcript are shown with it, so any of it can be re-taken.
+The lists and transcripts below were read out of one build rather than
+remembered: `v4.0.1-57-gd1316d5`, arm64-darwin, Release `-O3 -DNDEBUG`. The
+commands that produced each transcript are shown with it, so any of it can be
+re-taken. The backend has grown since. The counts, sizes and op listings are
+that build's, and `src/cnp/stencils.c`, `src/cnp/CnpAbi.h` and the generated
+`CnpStencils.cpp` are the current lists. Where the rules have changed — what a
+kernel may contain, and what happens when another thread is live — the text
+says what the source does now.
 
 ---
 
@@ -56,6 +64,17 @@ patch kind and which hole it wants — and at
 [`src/cnp/CnpAbi.h`](../../src/cnp/CnpAbi.h), the one header both the C
 stencils and the C++ emitter include, so the two cannot drift.
 
+Above the four sits the harness, [`src/Jit.cpp`](../../src/Jit.cpp): the
+iteration counters, the eligibility walk (`Scan`) and the guards at kernel
+entry. The file and its namespace, `jit::`, are named for the removed `--jit`
+backend, which the harness was first written for. There is one backend now and
+no switch between backends. `main.cpp` reads the flag with
+`jit::parseSpec(spec, out)` into a `jit::Options { on, verbose, stats,
+threshold }` and turns the tier-up on with `jit::configure(o)`, which leaves it
+off when the binary has no stencil table. The interpreter then calls
+`jit::siteFor`, `jit::tick` and `jit::runIfReady` at each counted loop, and the
+harness calls `cnp::compile` and `cnp::run`.
+
 The extractor runs on the machine that *builds* rakupp, so it only ever reads
 the host's own object format; there is no cross-format case. A table it could
 not produce is **empty**, not wrong, and `--cnp` then says so and runs
@@ -87,6 +106,7 @@ machine word lives in `boxes[k]` as a real `Value`.
 | `RK_T_NUM` | 1 | the bit pattern of a `double` |
 | `RK_T_BOOL` | 2 | 0 or 1 |
 | `RK_T_BOX` | 3 | nothing — the value is `boxes[k]` |
+| `RK_T_RAT` | 4 | a Rat's numerator; `den[k]` holds the positive denominator (added after the build above) |
 
 The order is load-bearing: `t <= RK_T_NUM` is the single compare every
 arithmetic stencil opens with, meaning "this is a machine number".
@@ -98,7 +118,7 @@ register (`setReg`, [src/Cnp.cpp](../../src/Cnp.cpp)):
 |---|---|
 | a bignum `Int` | cannot be an int64 at all |
 | anything with an `enumName` | the name is the value's identity: `Less` kept as `-1` would print as `-1` the moment it was copied into another container |
-| a `Str`, a `Rat`, a `Complex`, an object | stays a `Value` in `boxes[k]` |
+| a `Str`, a `FatRat`, a `Rat` whose numerator or denominator does not fit an int64, a `Complex`, an object | stays a `Value` in `boxes[k]` |
 
 `natBits`/`natFloat` are deliberately **not** excluded: they describe what
 happens when something is *stored* into that container, and the harness already
@@ -113,6 +133,10 @@ The frame every stencil is handed:
 | `consts` | the kernel's constant pool: every `Str`, `Rat`, `Complex` and bignum literal |
 | `interp` | the `Interpreter*` the helpers run against |
 | `err` | `std::exception_ptr*` — where a helper stashes a throw |
+
+The frame has gained fields since: `den` for the Rat lane, and `calls`,
+`slots`, `written`, `nslots`, `ctl` and `isites` for calls and element stores.
+`RkCnpFrame` in `CnpAbi.h` is the whole of it.
 
 The frame is not built per entry. `cnp::run` leases one from a free list kept
 per thread (a kernel that calls a routine whose own loop is a kernel holds
@@ -277,10 +301,10 @@ it.
 
 ### 3.5 What the lowering accepts
 
-The **eligibility** whitelist is `--jit`'s, unchanged (`Scan` in
-[src/Jit.cpp](../../src/Jit.cpp)); see
-[guide/JIT.md](../guide/JIT.md#what-tiers-up). The **lowering** is narrower
-still, and refuses rather than guesses:
+The **eligibility** walk is `Scan` in [src/Jit.cpp](../../src/Jit.cpp), and
+[guide/JIT.md](../guide/JIT.md#what-tiers-up) lists what it admits now. On the
+build this page was read from it was the list `--jit` had, and the **lowering**
+was narrower still, refusing rather than guessing:
 
 | | |
 |---|---|
@@ -293,6 +317,13 @@ still, and refuses rather than guesses:
 | the ternary | `?? !!` |
 | nothing else | and a `ListExpr` only in a C-style loop's header, where a comma is a sequence of side effects |
 
+Both have widened since (CNP-PLAN, P3). A kernel may now also call routines
+and methods with positional arguments, compile a small sub in place, read and
+store single elements of plain arrays and hashes, interpolate strings, chain
+comparisons, declare `my @x`, `my int $i` and `my num $x`, and nest a `for`
+over a numeric range; and a `for` over a Range of integers or over a plain
+`@array` is lowered as the C-style loop it amounts to.
+
 Two ceilings: 4,096 ops and 1,024 registers per kernel (`kMaxOps`, `kMaxRegs`).
 A loop past either is refused, which costs nothing.
 
@@ -303,11 +334,12 @@ lowering itself can say:
 an expression the lowering has no stencil for      a statement the lowering has no stencil for
 operator 'OP'                                      prefix operator 'OP'
 compound operator 'OP='                            a list in value position
-an interpolated string                             assignment to a non-variable
+an empty expression                                assignment to a non-variable
 ++/-- on a non-variable                            a compound assignment to a declaration
 a `last` outside the kernel's loops                a `next` outside the kernel's loops
+a nested `for` of this shape                       the assembler refused: …
 the loop lowers to more ops than a kernel holds    the loop needs more registers than a kernel holds
-too many variables                                 the assembler refused: …
+too many variables
 ```
 
 Two more — `variable $x has no register` and `more variables than the register
@@ -372,8 +404,8 @@ verbose line is the *mapping*: one 16 KB page, which is the minimum an `mmap`
 can be, and which also holds the veneers and any GOT slots. (A page per kernel
 is a real cost and pooling them is CNP-PLAN's P2.)
 
-**Entry and exit.** The interpreter reaches an iteration boundary, checks that
-no other Raku thread is live, binds the two containers, and calls the buffer.
+**Entry and exit.** The interpreter reaches an iteration boundary, applies the
+thread rule of §7(c), binds the two containers, and calls the buffer.
 `cnp::run` unboxes each slot into its register, runs the kernel, and writes the
 **written** slots back — on both exits, including the one where the loop died,
 because a `CATCH` outside is about to read them.
@@ -531,18 +563,24 @@ Being refused costs nothing: the loop stays interpreted and behaves as it always
 did. There are three different places it can happen, and `--cnp=verbose` names
 each.
 
-**(a) The whitelist, at the loop.** A call, a method, an index, a regex,
-`return`, `die`, a phaser, `state`, a closure — checked once and never asked
-again ([`t/jit/cases/ineligible.raku`](../../t/jit/cases/ineligible.raku)):
+**(a) The whitelist, at the loop.** A regex, a closure, `return`, a phaser,
+`state`, a slice, a call with a named argument — checked once and never asked
+again. A `while` whose body holds `$n = $n + 1 if $s ~~ /b/` says:
 
 ```
-[cnp] loop at line 7 not eligible: an expression the kernel whitelist does not cover
+[cnp] loop at line 2 not eligible: operator '~~'
 ```
+
+A node the walk has no case for is named by its kind: `an expression the kernel
+whitelist does not cover (KIND)`.
+([`t/jit/cases/ineligible.raku`](../../t/jit/cases/ineligible.raku) was this
+example. It holds a call, an index and a `for`, which `--jit` refused, and all
+of its loops are eligible now.)
 
 **(b) The container guards, at the moment of entry.** A slot the kernel would
 **write** is refused if its container has behaviour a direct assignment would
-skip — a native width, a readonly binding, a coercion, a default, an `is rw`
-write-through, `is dynamic`. A slot it only reads is exempt, which is what lets
+skip — a sized native, a readonly binding, a coercion, a default, a `where`
+clause, an `is rw` write-through, `is dynamic`. A slot it only reads is exempt, which is what lets
 a loop in a routine use its own parameters
 ([`t/jit/cases/typed-slot.raku`](../../t/jit/cases/typed-slot.raku), where
 `my int8 $n` must wrap at eight bits and a kernel would not):
@@ -558,8 +596,8 @@ a loop in a routine use its own parameters
 The kernel was built and then not entered — `compiled 1, kernels entered 0` is
 what that looks like in the stats line.
 
-**(c) Another Raku thread is live.** This is the one thing hoisting gives up,
-and it was found by the corpus gate rather than by reasoning
+**(c) Another Raku thread can reach a variable.** This is the one thing
+hoisting gives up, and it was found by the corpus gate rather than by reasoning
 ([`t/cnp/cases/shared-flag.raku`](../../t/cnp/cases/shared-flag.raku)):
 
 ```raku
@@ -570,20 +608,28 @@ $stop = True;
 ```
 
 ```
-[cnp] loop at line 13 not entered while another thread is live — its variables are shared
-[cnp] loop at line 17 not entered while another thread is live — its variables are shared
+[cnp] loop at line 13 not entered while another thread is live — $stop may be shared (mentioned by a block (line 13))
+[cnp] loop at line 17 not entered while another thread is live — $i may be shared (not a slot of its own frame)
 the worker saw the flag
 main ran 500 times
 ```
 
 The kernel would read `$stop` once into a register, and the write it is waiting
-for would land in the container it stopped looking at. So a kernel is not
-entered at all while `liveWorkers_` or `cuedLoads_` is above zero. The test
-comes **before** the slot binding, because the interpreter asks again on every
-iteration and a refusal has to cost one relaxed load; the site is not retired,
-so a program that joins its workers gets its kernel back. It is conservative in
-one direction — a loop inside a `start` block never runs a kernel, because that
-block's own thread is counted.
+for would land in the container it stopped looking at. The first rule was that
+a kernel is not entered at all while `liveWorkers_` or `cuedLoads_` is above
+zero. The rule is now per variable. While either counter is above zero, a
+kernel is entered only if it indexes no array, makes no call, and every slot
+passes `Interpreter::cellPrivate`, the test the interpreter's loop kernels use
+for a variable no other thread can reach. A loop inside a `start` block over
+its own `my` variables therefore runs its kernel. The first two conditions are
+tested **before** the slot binding, and a slot that failed is remembered on the
+site, because the interpreter asks again on every iteration and a refusal has
+to cost one relaxed load. The site is not retired, so a program that joins its
+workers gets its kernel back.
+
+A kernel that makes a call is held to the per-variable test even when no other
+thread is live, because the routine it calls may start one. That refusal does
+retire the site.
 
 There is a fourth, checked inside `cnp::run` because none of the harness's
 guards can see it: **two names bound to a single container** would be two
@@ -604,7 +650,10 @@ quiet-machine protocol.
 | [`examples/mandel.raku`](../../examples/mandel.raku) | 120 ms | 76 ms |
 
 These reproduce CNP-PLAN's 2026-09-19 figures (959 / 45 and 121 / 78) on a
-differently loaded machine.
+differently loaded machine. Both were taken before the interpreter had loop
+kernels of its own (`src/IntKernel.cpp`). Those are asked first on a default
+run and take the first row's loop, so `--cnp` no longer sees it unless
+`RAKUPP_NO_KERNELS=1` turns them off.
 
 The Mandelbrot row reads as 1.6× and that is honest, but it needs reading:
 `--exe -O` compiles the *whole* program ahead of time and the resulting binary
@@ -637,17 +686,22 @@ rakupp --cnp=threshold=0 prog.raku           # lower every eligible loop on its 
 rakupp --bundle --cnp prog.raku -o prog      # bake it into a single file; RAKUPP_CNP steers one run
 ```
 
-`--cnp=SPEC` takes `off`, `on`, `verbose`, `stats` and `threshold=N`. There is
-no `sync`, because there is no background compile to wait for, and no
-`nocache`, because there is nothing on disk.
+`--cnp=SPEC` takes `off`, `on`, `verbose`, `stats` and `threshold=N`
+(`jit::parseSpec`). Any other word is an error that lists these five. The
+threshold is 100 unless given.
 
 The gate, which runs every program in `t/jit/cases`, `t/cnp/cases`,
 `t/regression` and `examples` twice by the same binary — once plainly, once at
-`threshold=0` — and compares stdout, stderr and exit status byte for byte:
+`threshold=0` with `RAKUPP_NO_KERNELS=1`, so that the interpreter's loop
+kernels do not take the loops first — and compares stdout, stderr and exit
+status byte for byte:
 
 ```bash
-build/rakupp t/jit/run.raku --cnp
+build/rakupp t/jit/run.raku
 ```
+
+(The directory name is from `--jit`, which shared the gate. A `--cnp` argument
+is still accepted and changes nothing.)
 
 A case that agrees only because nothing compiled is not evidence, so every case
 whose first line is not `# JIT: refused` or `# CNP: refused` must also be shown
@@ -673,15 +727,16 @@ phases.
   agrees on macOS x86-64 (run under Rosetta). ELF x86-64 shares the fix but has
   not run since, so on Linux x86-64 the backend is still refused at startup;
   `RAKUPP_CNP_X86=1` lifts that for whoever runs the check there.
-- **It does not tier up threaded code**, for the reason in §7(c). That is a real
-  functional gap against `--jit`, which does not hoist.
+- **It does not tier up a loop over a variable another thread can reach**, nor,
+  while another thread is live, a loop that indexes an array or makes a call
+  (§7(c)).
 - **It reaches the most common loop shape, not the most common loop sources.**
   Only `while`, `until`, the C-style `loop`, a `for` over a Range of integers
   and a `for` over a plain `@array` are counted at all. A `for` over `.kv`, over
   a lazy sequence or an expression, or as a statement modifier is not refused —
   it is never examined — and neither is any `.map`.
-- **It is not more general than `--jit`.** The stencils (71 since the
-  2026-09-29 widening) are the ceiling.
+- **Its stencils are its ceiling** (71 since the 2026-09-29 widening). A loop
+  they do not cover is refused and stays interpreted.
 - **It is not a speculating JIT.** No type feedback and no deopt path: the tags
   are checked per operation, which is what lets a guard miss fall back *within*
   the kernel instead of leaving it.
@@ -689,9 +744,7 @@ phases.
 
 ## See also
 
-- [guide/JIT.md](../guide/JIT.md) — the user-facing view of both backends.
+- [guide/JIT.md](../guide/JIT.md) — the user-facing page for the flag.
 - [dev/plans/CNP-PLAN.md](../dev/plans/CNP-PLAN.md) — the design, the four costs
   it named, the gates and the phases.
-- [internals/OPTIMIZATION.md](OPTIMIZATION.md) — the `-O` passes `--jit`'s
-  kernels are emitted with.
 - [guide/CLI.md](../guide/CLI.md) — the flag among the rest of the command line.

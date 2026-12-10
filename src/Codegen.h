@@ -131,20 +131,4 @@ std::map<std::string, const SubsetDecl*> inlineSubsets(const Program& p);
 std::string transpileModuleRoutine(SubDecl* d, const std::string& fnName, const AotNames& names,
                                    std::vector<int>* delegatedLines = nullptr, bool optimize = false);
 
-// ---- the tier-up JIT's entry point (docs/dev/plans/JIT-PLAN.md) -------------
-//
-// Emit ONE loop statement as a standalone C++ translation unit holding a single
-// `extern "C"` function. This is the same emitter `--exe` uses, with `-O` on,
-// pointed at a subtree instead of a whole program: the kernel a running
-// interpreter compiles, dlopens and enters at an iteration boundary.
-//
-// `slots` are the Raku names the loop reads or writes but does not declare —
-// bound inside the kernel as `Value&` references into the live frame, in the
-// order given. The caller (src/Jit.cpp) computes them with a scope-aware walk
-// and has already refused anything outside the JIT whitelist; this function
-// still throws CodegenError on whatever the emitter itself cannot handle, which
-// is the second of the two independent gates on what may tier up.
-std::string emitJitKernel(Stmt* loop, const std::string& fnName,
-                          const std::vector<std::string>& slots);
-
 }

@@ -6,7 +6,7 @@
 # magnitudes are unsigned now.
 #
 # Expectations checked against Rakudo 2026.09. Green on both, and the same
-# with RAKUPP_NO_KERNELS=1, under --jit=sync,threshold=0 and in an --exe.
+# with RAKUPP_NO_KERNELS=1, under --cnp=threshold=0 and in an --exe.
 
 my $fails = 0;
 sub ck($got, $want, $desc) {

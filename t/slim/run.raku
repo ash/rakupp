@@ -136,7 +136,8 @@ my $hello = probe('hello.raku', q{say 'Hello';});
 # 12,384,712 -> 12,086,616, both 298 KB lighter. (Less than Codegen.cpp.o's
 # 663,096, because the linker was already dead-stripping about half of what
 # the object carried.) nm finds no emitJitKernel or transpileToCpp in a
-# compiled binary now, and 77 of them in the CLI.
+# compiled binary now, and 77 of them in the CLI. (emitJitKernel went with
+# --jit on 2026-12-10; Codegen.cpp stays outside rakupp_rt.)
 #
 # So the line comes back down, to 8.75 MB and 9.0 MB. It does not go back to
 # the 8.0 MB it was at before the JIT: 8.0 would clear this box's 8,254,168 by

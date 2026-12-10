@@ -4,7 +4,7 @@
 # Every program the native backend accepts is compiled BOTH ways — with `-O`
 # and without — and each binary's output is compared byte for byte with the
 # same binary INTERPRETING the same program: stdout and exit status. The
-# interpreter is the oracle, as it is for --target=js and --jit.
+# interpreter is the oracle, as it is for --target=js and --cnp.
 #
 # This exists because of what the optimizer does. `-O` is semantics-preserving
 # by intent, and every pass in it is a SECOND implementation of something the

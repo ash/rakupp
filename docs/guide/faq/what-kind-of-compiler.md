@@ -250,8 +250,7 @@ the entry point runs your program on a thread with a very large stack.
 | `--aot` | AST rebuilt at startup, still tree-walked |
 | `--exe` | Source-to-source compiler — a transpiler to C++ |
 | `--target=js` | Source-to-source compiler — a transpiler to JavaScript |
-| `--jit` | Tree-walking interpreter with a **tier-up compiler** behind it |
-| `--cnp` | The same, with the tier-up done by copy-and-patch instead of by a C++ compiler |
+| `--cnp` | Tree-walking interpreter with a **tier-up compiler** behind it, which works by copy-and-patch |
 
 ### Is there a VM?
 
@@ -261,49 +260,40 @@ MoarVM.
 
 ### Is there a JIT?
 
-**Since `--jit` and `--cnp`, yes — opt-in, and one of the two is not the usual
-kind.** Off by default, in which case nothing below happens and the answer
-stays "no".
+**Since `--cnp`, yes — opt-in.** Off by default, in which case nothing below
+happens and the answer stays "no".
 
-With the flag, a loop that has gone round enough times is handed to the *same*
-C++ code generator `--exe` uses, compiled by a C++ compiler in a background
-thread, `dlopen`ed into the running process, and entered at its next iteration
-boundary. The interpreter keeps walking the tree meanwhile and never waits.
+With the flag, a loop that has gone round enough times is lowered to a flat
+list of register ops and built by **copy and patch**: rakupp carries 53
+snippets of machine code compiled when it was itself built, copies the ones
+the loop needs into a page of memory and fills in the blanks. The loop is
+entered at its next iteration boundary. It needs no compiler on the machine
+and writes nothing to disk, and a kernel takes about 15 µs to build, so the
+*first* run is the fast one. It is also the one place the engine has an IR
+(above). The expectation is that it becomes the default.
 
 What makes that a JIT rather than a build step is that it happens during the
 run, on code chosen by how the program actually behaves, and takes over
-mid-loop. What makes `--jit` an unusual one is the back end: it has no
-instruction encoder and no executable-memory buffer, because the compiler on
-the machine is the assembler. The loop's state lives entirely in its variables,
-so "on-stack replacement" needs no machinery at all — entering at an iteration
-boundary *is* entering at the top.
+mid-loop. The loop's state lives entirely in its variables, so "on-stack
+replacement" needs no machinery at all — entering at an iteration boundary
+*is* entering at the top.
 
-It also means the compiled kernel calls the same runtime the interpreter calls:
-it is linked with its `rakupp::` references undefined and bound to the running
-executable when it loads, so an interpreted loop and a tiered one cannot
-disagree about semantics.
+A kernel reaches the same runtime the interpreter does, by calling the
+interpreter's own operators through thunks in the buffer, so an interpreted
+loop and a tiered one cannot disagree about semantics.
 
-**`--cnp` is the second backend behind the same harness, and it is the ordinary
-kind.** It carries 53 snippets of machine code compiled when rakupp itself was
-built, copies the ones a loop needs into a page of memory and fills in the
-blanks — so it does have an instruction encoder and an executable buffer, needs
-no compiler on the machine, writes nothing to disk, and makes the *first* run
-the fast one: about 15 µs to build a kernel against `--jit`'s 0.55–0.83 s. It
-is also the one place the engine has an IR (above). The expectation is that it
-becomes the default and `--jit` goes. Its kernels reach the same runtime as the
-paragraph above describes, by calling the interpreter's own operators — through
-thunks in the buffer rather than through the loader — so whichever backend took
-a loop, the semantics are the interpreter's.
+It is deliberately narrow — `while`, `until`, C-style `loop` and a counted
+`for`, with a body the snippets cover — and it is not faster than compiling
+the whole program ahead of time with `--exe -O`. What it is, is automatic.
+[JIT.md](../JIT.md) is the guide;
+[CNP-PLAN.md](../../dev/plans/CNP-PLAN.md) is the design and the
+measurements, including the ones that say what it is not worth, and
+[CNP.md](../../internals/CNP.md) is the backend in full.
 
-Both are deliberately narrow — arithmetic-shaped `while`, `until`, C-style
-`loop` and `for` over a Range of integers, with no calls in the body — and a
-`--jit` kernel is byte-for-byte today's `-O` emission, so it is not faster than
-compiling the whole program ahead of time. What it is, is automatic.
-[JIT.md](../JIT.md) is the guide to both;
-[JIT-PLAN.md](../../dev/plans/JIT-PLAN.md) and
-[CNP-PLAN.md](../../dev/plans/CNP-PLAN.md) are the designs and the
-measurements, including the ones that say what they are not worth, and
-[CNP.md](../../internals/CNP.md) is the copy-and-patch backend in full.
+There was an earlier backend, `--jit`, which handed the loop to the C++ code
+generator `--exe` uses, ran the machine's compiler in a background thread and
+`dlopen`ed the result. It was removed before v6.0.0
+([JIT-PLAN.md](../../dev/plans/JIT-PLAN.md) is its record).
 
 ### So what does `--exe` actually produce?
 

@@ -8,15 +8,16 @@ and the native back end stayed a translation made before the program ran.
 This chapter is the other kind of change. For one shape of code — a hot
 arithmetic loop — the interpreter stops walking the tree partway through and
 runs machine code instead, and it picks the loop because of what the program
-was *observed* to do rather than because anyone asked. Two back ends do it,
-landed a day apart, behind one harness. `--jit` hands the loop to the C++
-compiler on the machine; `--cnp` stitches it out of machine-code snippets
-carried inside rakupp itself.
+was *observed* to do rather than because anyone asked. Two back ends were
+built for it, landed a day apart, behind one harness. `--jit` handed the loop
+to the C++ compiler on the machine; `--cnp` stitches it out of machine-code
+snippets carried inside rakupp itself. `--jit` was removed on 10 December
+2026, before v6.0.0, because copy and patch needs no compiler and no cache and
+covers more loop shapes. Its part of this chapter is history and is written in
+the past tense.
 
-**Both are off by default, and both are work in progress.** They are one
-feature with two back ends, kept apart so each can be measured against the
-interpreter on its own, and the expectation is that `--cnp` becomes the default
-and `--jit` is removed. Treat the two spellings as scaffolding rather than as
+**`--cnp` is off by default, and it is work in progress.** The expectation is
+that it becomes the default. Treat the spelling as scaffolding rather than as
 interface; this chapter describes mechanisms, and `docs/guide/JIT.md` is the
 flag reference that moves with them.
 
@@ -25,26 +26,25 @@ of this kind, which is neither: the **loop kernels** of Chapter 13
 (`src/IntKernel.cpp`). They compile nothing. A loop whose body uses only plain
 scalar variables runs on a frame of machine values inside the interpreter, and
 they are on by default. A loop the loop kernels take is never counted by the
-harness below, so on a default run `--cnp` and `--jit` see only the loops the
-loop kernels turned down. `RAKUPP_NO_KERNELS=1` turns the loop kernels off,
+harness below, so on a default run `--cnp` sees only the loops the loop
+kernels turned down. `RAKUPP_NO_KERNELS=1` turns the loop kernels off,
 and the gates in this chapter run their tier-up lane that way.
 
 ## What tiering up is
 
-Five steps, of which only the last is unusual.
+Four steps, of which only the last is unusual.
 
-1. **Counting.** Every `while`, `until`, C-style `loop` and `for` over a Range
-   of integers counts its iterations, and under `--cnp` so does a `for` over a
-   plain `@array`. Nothing else does.
+1. **Counting.** Every `while`, `until`, C-style `loop`, `for` over a Range
+   of integers and `for` over a plain `@array` counts its iterations. Nothing
+   else does.
 2. **Checking.** A loop that goes hot is checked against a whitelist. One that
    fails is marked and never examined again.
-3. **Emitting.** The loop becomes a kernel — a small compiled function with the
+3. **Building.** The loop becomes a kernel — a piece of machine code with the
    variables it did not declare bound into the live frame.
-4. **Compiling.** By whichever back end is on.
-5. **Entering.** At the loop's next iteration boundary, control moves into the
+4. **Entering.** At the loop's next iteration boundary, control moves into the
    kernel and the rest of the loop runs natively.
 
-Step five is the one that usually needs machinery. Entering compiled code
+Step four is the one that usually needs machinery. Entering compiled code
 partway through a running loop is *on-stack replacement*, and in a bytecode VM
 it means reconstructing a native frame from an interpreter frame: which
 register held what, where the stack pointer should be, which values were
@@ -59,8 +59,8 @@ the interpreter simple is the one that makes this cheap.
 
 ## The harness, and the whitelist that makes it sound
 
-A candidate loop must be unlabelled and not in expression position, and its
-body may contain only:
+A candidate loop must be unlabelled and not in expression position. When the
+harness landed, its body could contain only:
 
 | | |
 |---|---|
@@ -70,12 +70,12 @@ body may contain only:
 | operators | arithmetic, comparison, string and logical, `++` and `--`, the ternary, assignment and its compound forms |
 | statements | `if` with `elsif` and `else`, bare blocks, nested loops, unlabelled `last` and `next` |
 
-Under `--jit` anything else refuses the loop: a call of any kind, a method, an
-index, a regex, an inner `for`, `return`, `die`, a phaser, `state`, a closure.
-`--cnp` has since been widened past this list, and the section after the next
-says how.
+Anything else refused the loop: a call of any kind, a method, an index, a
+regex, an inner `for`, `return`, `die`, a phaser, `state`, a closure. That list
+was all `--jit` ever compiled. `--cnp` has since been widened past it, and the
+section after the next says how.
 
-The list looks like a list of things not yet implemented. It is really **one
+The list looks like a list of things not yet implemented. It was really **one
 invariant, spelled out**: *nothing in the loop may call anything.* Everything
 that follows in this chapter — binding variables by pointer, holding them in
 machine registers for the whole loop, never checking a statement boundary —
@@ -94,10 +94,10 @@ bits), a readonly binding, a coercion, a default, a `where` clause, a type
 smiley, an `is rw` write-through, `is dynamic` (Chapter 12). A kernel assigns
 the container, so it would honour none of them. A slot the kernel only
 **reads** is exempt, which is what lets a loop inside a routine use its own
-parameters. Under `--cnp` a full-width `int` or `num` is not refused: it is a
-register of that kind, the lowering wraps and checks its stores as the
-interpreter does, and the write-back keeps the container's native tags. A
-sized native such as `int8` still refuses in both back ends.
+parameters. A full-width `int` or `num` is not refused: it is a register of
+that kind, the lowering wraps and checks its stores as the interpreter does,
+and the write-back keeps the container's native tags. A sized native such as
+`int8` still refuses.
 
 The wrapped answer is the proof the guard fired:
 
@@ -117,8 +117,8 @@ the counter and change the trip count.
 
 ### What `--cnp` admits beyond the whitelist
 
-The whitelist above is still the whole of what `--jit` compiles. A `--cnp`
-kernel may also:
+The whitelist above was the whole of what `--jit` compiled. A `--cnp` kernel
+may also:
 
 - call routines and methods with positional arguments, and compile a small sub
   in place instead of calling it;
@@ -143,31 +143,38 @@ loop's variable and not a scratch copy of it. Until that was fixed, a Buf's
 
 ## The first back end: hand the loop to the machine's compiler
 
-`--jit` emits the loop as a small C++ function — the same one the code
+`--jit` emitted the loop as a small C++ function — the same one the code
 generator would print for it with `-O` (Chapters 26 and 27), with the
-undeclared variables bound as references into the live frame — runs a C++
-compiler on it in a background thread, and `dlopen`s the result. The
-interpreter keeps iterating meanwhile and never waits.
+undeclared variables bound as references into the live frame — ran a C++
+compiler on it in a background thread, and `dlopen`ed the result. The
+interpreter kept iterating meanwhile and never waited.
 
-What makes it a JIT rather than a build step is that it happens during the run,
-on code chosen by how the program behaves, and takes over mid-loop. What makes
-it an unusual one is the back end: there is **no instruction encoder and no
-executable-memory buffer**, because the compiler on the machine is the
-assembler. The kernel is linked with its runtime references undefined and bound
-to the running rakupp when it loads, so a tiered loop and an interpreted one
-cannot disagree about semantics — they run the same machine code for everything
-but the loop's own control flow.
+What made it a JIT rather than a build step was that it happened during the
+run, on code chosen by how the program behaved, and took over mid-loop. What
+made it an unusual one was the back end: there was **no instruction encoder and
+no executable-memory buffer**, because the compiler on the machine was the
+assembler. The kernel was linked with its runtime references undefined and
+bound to the running rakupp when it loaded, so a tiered loop and an interpreted
+one could not disagree about semantics — they ran the same machine code for
+everything but the loop's own control flow.
 
-The price is in the numbers. A kernel takes about 0.83 s to compile, or 0.55 s
-with a precompiled header, and is about 50 KB on disk. That is why the
-threshold is 1000 iterations and why there is a cache, keyed on the kernel's
-source, this build of rakupp and the compiler that built it: a program that
-finishes in under a second gets nothing from its own first run, and the cache
-is what makes the *second* one fast.
+The price was in the numbers. A kernel took about 0.83 s to compile, or 0.55 s
+with a precompiled header, and was about 50 KB on disk. That is why its
+threshold was 1000 iterations and why it kept a cache, keyed on the kernel's
+source, the build of rakupp and the compiler that built it: a program that
+finished in under a second got nothing from its own first run, and the cache
+was what made the *second* one fast.
+
+It was removed on 10 December 2026, before v6.0.0. By then the second back end
+needed no compiler and no cache and covered more loop shapes, and the harness
+was shared, so the removal took the C++-emission lane, the precompiled header,
+the cache and the flags `--jit`, `--jit-info` and `--jit-clean`, and left the
+rest of this chapter standing. Each of the three flags now says it was removed,
+names `--cnp`, and exits.
 
 ## The second back end: copy and patch
 
-`--cnp` removes the compiler and the cache. A **stencil** is a snippet of
+`--cnp` needs neither the compiler nor the cache. A **stencil** is a snippet of
 machine code with holes in it, compiled when rakupp itself was built and
 carried in the binary as bytes. To compile a loop, the emitter copies the
 snippets it needs into a page of memory, one after another, and fills the holes
@@ -277,10 +284,10 @@ work on several threads (Chapter 38). `mprotect` has no such coupling.
 Measured rather than asserted: a program of 4,000 distinct one-iteration loops,
 lowered and patched at a threshold of zero, costs 63 ms more than running it
 plainly — about **15 µs per kernel**, and that figure includes entering each
-one. Against `--jit`'s 0.55–0.83 s that is four to five orders of magnitude,
-which is the whole reason this back end needs no cache: there is nothing worth
-storing. It also lets the threshold drop from 1000 iterations to 100, and it
-makes the **first** run of a program the fast one.
+one. Against the 0.55–0.83 s `--jit` took, that is four to five orders of
+magnitude, which is the whole reason this back end needs no cache: there is
+nothing worth storing. It also let the threshold drop from `--jit`'s 1000
+iterations to 100, and it makes the **first** run of a program the fast one.
 
 ## The register file, and the one IR in this engine
 
@@ -429,9 +436,9 @@ bound to a **single container** would be two registers here and one cell there,
 and the write-back would drop whichever went last. That is checked on the spot,
 with a pairwise scan over the handful of slots.
 
-`--jit` has none of these questions, because it does not hoist: its kernel binds
-a reference and re-reads the container on every use. This is the one place
-where the faster back end is the more restricted one. What is still open is
+`--jit` had none of these questions, because it did not hoist: its kernel bound
+a reference and re-read the container on every use. This was the one place
+where the faster back end was the more restricted one. What is still open is
 the shared variable itself — reloading read-only slots per iteration, if the
 measured cost of one inline load is worth the generality.
 
@@ -442,8 +449,8 @@ loop kernels existed. Minimum of seven, arm64 Release build, on a machine
 carrying a load average of 5–8, so these are factors rather than percentages
 and none of them belongs in a benchmark table until it is re-taken under
 Chapter 40's quiet-machine protocol.
-`--jit` is shown with a warm cache, which is its second and every later run;
-`--cnp` has no such distinction.
+`--jit` still existed then. It is shown with a warm cache, which was its second
+and every later run; `--cnp` has no such distinction.
 
 | | interp | `--cnp` | `--jit`, warm | `--exe -O` |
 |---|---:|---:|---:|---:|
@@ -462,8 +469,8 @@ costs falls from roughly 50 ms to roughly 7 ms.
 ineligible outer loop around a ten-iteration inner one enters a kernel 200,000
 times, and every entry binds slots, allocates a register file and boxes the
 results back. If entry were expensive the row would read *slower* than
-interpreting. It reads 5.6× faster. `--jit` is ahead of it here, and that gap
-*is* the entry cost: its kernel binds a reference and allocates nothing, which
+interpreting. It reads 5.6× faster. `--jit` was ahead of it here, and that gap
+*was* the entry cost: its kernel bound a reference and allocated nothing, which
 is the other side of the trade the register file makes. Entry has been made
 cheaper since the row was taken: the register file is leased from a small
 per-thread pool instead of allocated, and a slot is found in its pad by a
@@ -512,10 +519,9 @@ stdout, stderr and exit status are compared byte for byte. The interpreter is
 the oracle, as it is for the JavaScript back end (Chapter 31). The second run
 also sets `RAKUPP_NO_KERNELS=1`, so that the loop kernels do not take the loops
 the gate exists to compare. Forty-five cases are written for this
-specifically: twenty-four shared with `--jit` in `t/jit/cases` and twenty-one
-of `--cnp`'s own in `t/cnp/cases`, each pinning one thing a register file
-could get plausibly
-wrong — a Bool that must print as `True` and not `1`, an enum that must keep
+specifically: twenty-four in `t/jit/cases`, written when `--jit` ran them too,
+and twenty-one in `t/cnp/cases`, each pinning one thing a register file could
+get plausibly wrong — a Bool that must print as `True` and not `1`, an enum that must keep
 its name, a `Rat` that must stay a `Rat`, NaN at the edge of a comparison, a
 string appended sixty times, a kernel that dies half way.
 
@@ -557,8 +563,8 @@ entry, restarting the loop. The gate caught it as exactly one extra iteration,
 which is what a re-zeroed counter looks like from outside.
 
 **The topic form answered 211 where the interpreter answered 210.** `for 1 .. N
-{ … $_ … }` tiers up under `--cnp` and is refused under `--jit`, and the reason
-is in the C++ back end: the code generator does not resolve the topic to a
+{ … $_ … }` tiers up under `--cnp` and was refused under `--jit`, and the reason
+was in the C++ back end: the code generator did not resolve the topic to a
 lexical, so the slot bound under that name was written by the synthetic
 increment and read by nothing, while the body read the interpreter's live
 topic. Wrong, not failed — the outcome the whitelist exists to make impossible,
@@ -577,10 +583,10 @@ produced the two-piece stencil described above.
 
 ## What it does not claim
 
-- **Its stencils are its ceiling.** `--jit` can in principle compile whatever
-  `--exe -O` emits; this compiles what 65 stencils cover, refuses the rest and
-  leaves the loop interpreted, which costs nothing. In practice its
-  eligibility list is now the longer of the two.
+- **Its stencils are its ceiling.** `--jit` could in principle compile whatever
+  `--exe -O` emits; this compiles what its stencils cover, refuses the rest
+  and leaves the loop interpreted, which costs nothing. In practice its
+  eligibility list had become the longer of the two before `--jit` went.
 - **It is not a speculating JIT.** There is no type feedback and no deopt path.
   The register tags are checked per operation, which is what lets a guard miss
   fall back *within* the kernel instead of leaving it.
@@ -592,26 +598,29 @@ produced the two-piece stencil described above.
 - **A kernel costs a page.** Each mapping is at least one page, so forty
   kernels is about 640 KB of address space. Pooling them into an arena is
   obvious and not done.
-- **`--jit` helps nothing that is not a hot arithmetic loop.** Method
-  dispatch, object construction, hash and array work, regexes, and anything
-  that calls a routine are untouched — and so is the loop around them. A
-  `--cnp` kernel may contain a call or an element access, but the call itself
-  runs through the interpreter at the interpreter's speed.
+- **It does not speed up what a loop calls.** Method dispatch, object
+  construction and regexes are untouched. A kernel may contain a call or an
+  element access, but the call itself runs through the interpreter at the
+  interpreter's speed.
 
 ## Where it goes
 
 The end state is no flag at all: hot loops tier up because that is what the
-interpreter does. Three things stand between here and there. The x86-64 patcher
+interpreter does. Two things stand between here and there. The x86-64 patcher
 has to be shown correct on Linux too — on macOS it now agrees with the
 interpreter, after a fix to how it fills the GOT — because making a back end
 the default on a platform it has not run on would be making it the default on
 trust; and every release download has to carry a stencil table, which most do
 not yet. What is left of the threaded gap
 has to be closed or consciously accepted — as a flag it is a documented
-limitation, as a default it is a silent cliff in threaded programs. And then
-`--jit` can go, which deletes the C++-emission lane, the precompiled header,
-the on-disk cache and two flags, and nothing else, because the harness was
-shared from the start.
+limitation, as a default it is a silent cliff in threaded programs.
+
+The plan listed a third thing, and put it last: `--jit` going. It went first,
+on 10 December 2026, and took the C++-emission lane, the precompiled header,
+the on-disk cache and its flags, and nothing else, because the harness was
+shared from the start. The plan kept it until the end as the fallback on every
+platform `--cnp` had not run on. A build with no stencil table now has the
+interpreter and its loop kernels there.
 
 What this chapter adds to the campaign is a different kind of entry in the
 ledger. Chapters 41 and 43 made the same work cost less. This one skips the

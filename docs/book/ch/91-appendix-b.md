@@ -36,8 +36,6 @@ reference for the internals; the user-facing command line is documented in
 | `--ffi-info` | which FFI backend is live, or why none is |
 | `--fmt` | format Raku source to stdout (`--target=raku`); `--check` lists the files that would change, `--diff` shows what |
 | `--rakuast` | print the RakuAST *view* of the program beside the Raku each node renders back to (`--target=rakuast`); `=tree`, `=attrs`, `=compunit` vary it |
-| `--jit-info` | what is in the tier-up kernel cache (Chapter 44) |
-| `--jit-clean` | empty it |
 | `--precomp-info` | what the parse cache holds |
 | `--precomp-clean` | empty it |
 | `--precomp-modules=on\|off`, `--precomp-files=on\|off` | the two cache switches |
@@ -79,8 +77,7 @@ reference for the internals; the user-facing command line is documented in
 
 | Flag | Effect |
 |---|---|
-| `--jit[=SPEC]` | **work in progress**: compile hot loops with the machine's C++ compiler while the program runs, off by default. SPEC words: `off`, `on`, `sync`, `verbose`, `stats`, `nocache`, `pch`, `threshold=N` (Chapter 44) |
-| `--cnp[=SPEC]` | **work in progress**: the same by copy-and-patch — no compiler and no cache. SPEC words: `off`, `on`, `verbose`, `stats`, `threshold=N` (Chapter 44) |
+| `--cnp[=SPEC]` | **work in progress**: compile hot loops while the program runs, by copy-and-patch — no compiler and no cache, off by default. SPEC words: `off`, `on`, `verbose`, `stats`, `threshold=N` (Chapter 44) |
 | `--seed` | pin the random generator |
 | `--auto` | install the modules the program uses that are missing, then run it; with a compile mode, install and then embed them |
 | `--sandbox[=language]` | the program may compute, print and read standard input, and nothing else: no files, processes, sockets, native code or environment. Enforced by the interpreter and by the operating system under it; `=language` is the interpreter's checks alone |
@@ -146,9 +143,6 @@ A first argument that is one of these words is a command, not a program file.
 
 | Variable | Effect |
 |---|---|
-| `RAKUPP_JIT_THRESHOLD` | iterations before a loop counts as hot, for whichever back end is on |
-| `RAKUPP_JIT_VERBOSE` | narrate every tier-up decision to stderr |
-| `RAKUPP_JIT_DIR` | where `--jit` keeps compiled kernels |
 | `RAKUPP_CNP` | a bundled binary only, which has no option surface of its own: `0` or `off` turns the baked-in back end off for one run, `1` on, anything else is read as a `--cnp` spec |
 | `RAKUPP_CNP_X86=1` | run the x86-64 patcher on Linux, where it is refused at startup until it has been verified on ELF (it runs on macOS x86-64 without this) |
 

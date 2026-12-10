@@ -202,7 +202,7 @@ that had already got past them could make one.
   `/dev/random`), the entropy that crypto modules draw on.
 - **It confines code that runs.** It goes with a program, `-e`, the REPL and
   `--mcp`. The compilers and source tools run no code, and `--jupyter` is not
-  confined yet, so `--sandbox` there is an illegal option. `-i`, `--jit` and
+  confined yet, so `--sandbox` there is an illegal option. `-i` and
   `--profile=FILE` are refused alongside it, because each writes files
   (`--profile` alone prints to stderr and is fine). `--watch` reruns the
   program with `--sandbox` each time.

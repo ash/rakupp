@@ -4488,7 +4488,7 @@ bool Interpreter::tryIntKernel(Callable& c, ValueList& args, int callDepth, Valu
 // run. False: nothing ran and nothing changed — run the loop the ordinary way.
 bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo, long long hi) {
     const bool isFor = loop->kind == NK::ForStmt;
-    // (`--cnp` / `--jit` sites see only the loops a kernel declines: the kernel
+    // (`--cnp` sites see only the loops a kernel declines: the kernel
     // is asked first, and it caches a refusal)
     if (g_noKernels || g_traceStmts || ratnum::recording || (isFor && lo > hi)) return false;
     // The kernel holds the loop's variables in its frame until the loop is
