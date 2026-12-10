@@ -16,6 +16,18 @@ here.*
 
 ### Faster
 
+- **The compiled grammar matcher is the default**: it was behind
+  `RAKUPP_GRAMMAR_FAST=1` in v5.12.0. A grammar is matched by it where it can
+  be, and by the interpreter's matcher otherwise, with the same Match and the
+  same actions in the same order. Whole process, least of five:
+  `grammar-raw` 128 → 20 ms, `grammar-lines` 130 → 45 ms, `grammar-actions`
+  113 → 64 ms. `RAKUPP_GRAMMAR_FAST=0` is the interpreter's matcher alone;
+  `=check` runs both on every parse and reports a difference. One thing
+  differs on purpose: the interpreter's matcher gives up a rule after
+  8,000,000 + 16 × bytes steps and the compiled one counts none, so a text
+  that hit that limit now matches. Not run before the change: `check` mode
+  over the module battery.
+
 - **A grammar's rule table is kept between parses**: every `.parse` collected
   the grammar's rules again, through all its parents and roles, which for a
   large grammar and a short text was most of the work. The 15 names of a
@@ -69,8 +81,8 @@ here.*
 
 - **Three grammar kernels in `tools/run-bench.raku`**: `grammar-raw` (JSON, no
   actions), `grammar-actions` (JSON into data) and `grammar-lines` (5,000 short
-  parses). No row ran a grammar before. `RAKUPP_GRAMMAR_FAST=1` in the
-  environment times the compiled matcher, and the TSV header records it.
+  parses). No row ran a grammar before. `RAKUPP_GRAMMAR_FAST=0` in the
+  environment times the interpreter's matcher, and the TSV header records it.
   Interpreted, default matcher against compiled: 115.8 → 18.6 ms,
   108.4 → 62.8 ms, 131.5 → 49.6 ms.
 

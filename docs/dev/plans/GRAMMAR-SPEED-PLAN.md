@@ -306,9 +306,11 @@ targets below are worth multiples.
 ## The compiled matcher, behind `RAKUPP_GRAMMAR_FAST` (2026-12-05)
 
 A second matcher, `src/GrammarFast.inc`, for the grammars that need no
-interpreter while they match. Off by default.
+interpreter while they match. Off by default when it landed; **the default
+since 2026-12-10** ([below](#the-default-2026-12-10)).
 
-    RAKUPP_GRAMMAR_FAST=1      take every parse it can; the rest go to parse()
+    (nothing), or =1           take every parse it can; the rest go to parse()
+    RAKUPP_GRAMMAR_FAST=0      parse() alone, for bisecting
     RAKUPP_GRAMMAR_FAST=check  run both on every parse, compare, keep parse()'s answer
     RAKUPP_GRAMMAR_FAST_TRACE=1  one line a parse on stderr: taken, or why not, and the time
 
@@ -399,7 +401,8 @@ rule's `Regex` and the automata again. Next, in this order:
    plain grammar is declined. (Done, below.)
 4. `--exe`: emit the lowered tree as C++ instead of walking it.
 5. Flip the default once `check` is silent over the module ecosystem run,
-   keeping `RAKUPP_GRAMMAR_FAST=0` for bisecting.
+   keeping `RAKUPP_GRAMMAR_FAST=0` for bisecting. (Flipped 2026-12-10 with
+   that run still owed, below.)
 
 Known difference, on purpose: `matchNode` gives up a rule body after
 8,000,000 + 16 × bytes steps; this matcher counts no steps, so a text that
@@ -1123,6 +1126,29 @@ record. Making it cheap means a different ParseNode — interned names, one
 shared body — and it is used throughout Regex.cpp, the interpreter's
 matcher and this one. That is a change of its own, with the old matcher
 in its path, and not one to make as a side step here.
+
+### The default (2026-12-10)
+
+`grammarFastMode()` answers 1 with nothing in the environment. `=0` (or
+`off`) is the interpreter's matcher alone, and `check` is as it was. The same
+holds in an `--exe` binary, whose runtime library has the matcher.
+
+What was run on 8abfa3cf before the change, with the variable set, at load 5:
+
+- Roast gives the same file list with the matcher off and on: 1,420 pass,
+  the four files that fail on tests newer than the pinned revision, and
+  `S17-procasync/stress.t` out of time in both.
+- `tools/grammar-fast-compare.raku --corpus --dir=~/roast/S05-grammar`:
+  178 programs, all the same, no MISMATCH in check mode.
+- `tools/bench`, least of five, whole process: `grammar-raw` 128 → 20 ms,
+  `grammar-lines` 130 → 45 ms, `grammar-actions` 113 → 64 ms. The 19 kernels
+  with no grammar are within noise.
+
+Owed: `check` over the module battery, which step 5 above asked for first. It
+takes about an hour on a quiet machine and was not run.
+
+The difference in the step limit, above, is now what a user meets: a text
+that ran `parse()` into the limit matches.
 
 ## Gates
 

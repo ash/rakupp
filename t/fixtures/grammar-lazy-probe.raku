@@ -1,7 +1,8 @@
-# Read a Match from a parse WITHOUT actions in many orders. Under
-# RAKUPP_GRAMMAR_FAST=1 such a Match builds its captures when they are first
-# read (matchForce, src/InterpreterRegex.cpp), so every way in has to give what
-# the eager build gives. Run by t/regression/grammar-fast.raku, flag off and on.
+# Read a Match from a parse WITHOUT actions in many orders. From the compiled
+# matcher (the default; RAKUPP_GRAMMAR_FAST=0 is the other) such a Match builds
+# its captures when they are first read (matchForce,
+# src/InterpreterRegex.cpp), so every way in has to give what the eager build
+# gives. Run by t/regression/grammar-fast.raku with the matcher off and on.
 grammar KV {
     token TOP   { <pair>+ %% ';' }
     token pair  { <key> '=' <value> }

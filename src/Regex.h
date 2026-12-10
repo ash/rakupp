@@ -266,9 +266,9 @@ struct RxMatch {
 // collation/backtracking already written for names serves positional captures
 // too. The prefix cannot collide with a capture NAME: no Raku identifier holds a
 // control character. Presentation reads `ParseNode::capLocal`, not the key.
-// RAKUPP_GRAMMAR_FAST: 0 = off, 1 = grammars that can be are matched by the
-// compiled matcher, 2 ("check") = both matchers run and their trees and
-// action logs are compared, the old one's answer standing.
+// RAKUPP_GRAMMAR_FAST: 1 (the default) = grammars that can be are matched by
+// the compiled matcher, 0 = off, 2 ("check") = both matchers run and their
+// trees and action logs are compared, the old one's answer standing.
 int grammarFastMode();
 bool parseNodeSame(const ParseNode& a, const ParseNode& b, std::string& why);
 
@@ -778,7 +778,7 @@ public:
     bool fastParse(const std::string& input, const std::string& top, bool subparse, ParseNode& out,
                    long& endOut, long startPos, std::vector<ParseNode>& fireLog);
 
-    // With RAKUPP_GRAMMAR_FAST: take back what an earlier matcher for the same
+    // With the compiled matcher on: take back what an earlier matcher for the same
     // grammar text compiled (adoptImage, before the parse, once the hooks are
     // set), and hand it on afterwards (stashImage, which leaves
     // this matcher fit only for destruction). See GrammarFast.inc.

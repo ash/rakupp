@@ -1,6 +1,6 @@
 # Compare the two grammar matchers on every grammar we have: each program is
 # run with RAKUPP_GRAMMAR_FAST=0 (the interpreter's matcher, the reference) and
-# =1 (the compiled one), and the two runs must print the same and exit the same.
+# =1 (the compiled one, the default), and the two runs must print the same and exit the same.
 # One line per program: verdict, best time of each, and how many parses the
 # compiled matcher took or declined.
 #

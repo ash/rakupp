@@ -274,22 +274,22 @@ JSON three times with no actions;
 [`grammar-actions`](../../tools/bench/grammar-actions.raku) parses JSON into
 data twice, with proto tokens and an actions class;
 [`grammar-lines`](../../tools/bench/grammar-lines.raku) parses 5,000 log lines
-one `.parse` at a time, one in ten failing. Raku++ is timed with its default
-matcher and with the compiled one, which is off unless
-`RAKUPP_GRAMMAR_FAST=1` is set.
+one `.parse` at a time, one in ten failing. Raku++ is timed with the
+interpreter's matcher (`RAKUPP_GRAMMAR_FAST=0`, the default when this was
+measured) and with the compiled one, which is the default since 2026-12-10.
 
-| Benchmark | interp | `--exe` | interp, compiled matcher | `--exe`, compiled matcher | mutsu | Rakudo |
+| Benchmark | interp, `=0` | `--exe`, `=0` | interp, compiled matcher | `--exe`, compiled matcher | mutsu | Rakudo |
 |---|---:|---:|---:|---:|---:|---:|
 | grammar-raw | 115.8 ms | 116.5 ms | 18.6 ms | 17.5 ms | 24.8 ms | 289.6 ms |
 | grammar-actions | 108.4 ms | 92.6 ms | 62.8 ms | 49.5 ms | 106.8 ms | 366.3 ms |
 | grammar-lines | 131.5 ms | 124.3 ms | 49.6 ms | 43.5 ms | 87.1 ms | 312.5 ms |
 
-By default the interpreter takes less time than Rakudo on all three (2.4–3.4×)
+With its own matcher the interpreter takes less time than Rakudo on all three (2.4–3.4×)
 and more than mutsu: 4.7× on `grammar-raw`, 1.5× on `grammar-lines`, level on
 `grammar-actions`. With the compiled matcher it takes less than both on all
 three. Measured 2026-12-09 at `5.12.0-2-g1f2967c2` on the M4, against Rakudo
 2026.11 and mutsu 1.0.0: one pass per matcher, best of 6, startup included,
-1-minute load about 3. The mutsu and Rakudo columns are from the default pass;
+1-minute load about 3. The mutsu and Rakudo columns are from the `=0` pass;
 the other pass read 1–3% higher.
 
 ### Real-world: grammar parsing (YAMLish)

@@ -202,6 +202,9 @@ A first argument that is one of these words is a command, not a program file.
 | `RAKUPP_LTM=0` | rank longest-token alternatives with the legacy greedy probe. The NFA ranker is the default, where it is gap-free |
 | `RAKUPP_LTM_DEBUG=1` | rank both ways and print every disagreement — works without `RAKUPP_LTM` |
 | `RAKUPP_LTM_RANKDUMP=1` | print each decided alternation's ranking |
+| `RAKUPP_GRAMMAR_FAST=0` | parse grammars with the interpreter's matcher alone. The compiled matcher is the default: it takes the parses it can and hands the rest over |
+| `RAKUPP_GRAMMAR_FAST=check` | run both matchers on every parse and print a `MISMATCH` line where their trees or action logs differ |
+| `RAKUPP_GRAMMAR_FAST_TRACE=1` | one line a parse on stderr: compiled, or why not, and the time |
 
 ### Diagnostics
 

@@ -153,8 +153,9 @@ my @benches =
     %( :name<regex>,    :file("regex.raku"),    :note('50_000 regex matches') ),
     # grammar-* (2026-12-09): the three costs of a grammar, one a row — matching,
     # the Match and the call an action needs, and what a parse costs before it
-    # matches. They time the default matcher; RAKUPP_GRAMMAR_FAST=1 in the
-    # environment reaches interp, native and cnp, and times the compiled one.
+    # matches. They time the default matcher, the compiled one;
+    # RAKUPP_GRAMMAR_FAST=0 in the environment reaches interp, native and cnp,
+    # and times the interpreter's.
     %( :name<grammar-raw>,     :file("grammar-raw.raku"),
        :note('62 KB of JSON parsed 3 times, no actions') ),
     %( :name<grammar-actions>, :file("grammar-actions.raku"),

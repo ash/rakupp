@@ -1204,7 +1204,7 @@ struct MatchData {
     // A FAILED match, as a failed `.subparse` answers (rakudo#1243): false, and
     // `#<failed match>` as its gist. Rakudo's has a pos (`.to`) of -3, before its `.from`.
     bool failed = false;
-    // A LAZY match (a grammar parse without actions, under RAKUPP_GRAMMAR_FAST):
+    // A LAZY match (a grammar parse without actions, by the compiled matcher):
     // pos and named are not built yet, and matchForce builds this one level
     // of them when either is first asked for. Every reader goes through
     // Value::arr()/hash() and their siblings, which force. `pending` is the

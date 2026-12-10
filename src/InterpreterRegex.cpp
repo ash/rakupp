@@ -3450,7 +3450,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     // not the whole enclosing scope (which for a module-level parse holds every sub/var).
     ParseNode tree; long endPos = -1;
     bool matched;
-    bool lazyBuild = false;   // RAKUPP_GRAMMAR_FAST=1: see where the tree is built
+    bool lazyBuild = false;   // the compiled matcher took the parse: see where the tree is built
     {
         auto matchScope = makeSlabShared<Env>();
         matchScope->parent = tctx().cur;
@@ -3544,11 +3544,11 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // caller's, the match scope is not
         parsing = true;
         try {
-            // RAKUPP_GRAMMAR_FAST: a grammar that runs no code while it matches
-            // goes through the compiled matcher (GrammarFast.inc), which hands
-            // back the same tree and the actions to fire, in order. It declines
-            // everything else, and a text that does not match, having done
-            // nothing; then this is the parse it always was.
+            // A parse goes through the compiled matcher first (GrammarFast.inc;
+            // RAKUPP_GRAMMAR_FAST=0 turns it off), which hands back the same
+            // tree and the actions to fire, in order. What it cannot take it
+            // declines, and a text that does not match, having done nothing;
+            // then this is the parse it always was.
             const int fastMode = (ruleArgs && !ruleArgs->empty()) ? 0 : grammarFastMode();
             bool fastDone = false;
             lazyBuild = fastMode == 1;

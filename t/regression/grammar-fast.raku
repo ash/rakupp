@@ -1,21 +1,26 @@
-# The compiled grammar matcher (RAKUPP_GRAMMAR_FAST, src/GrammarFast.inc) gives
-# what GrammarMatcher::parse gives, or declines. t/fixtures/grammar-fast-probe.raku
+# The compiled grammar matcher (src/GrammarFast.inc; the default, and
+# RAKUPP_GRAMMAR_FAST=0 turns it off) gives what GrammarMatcher::parse gives,
+# or declines. t/fixtures/grammar-fast-probe.raku
 # prints every Match, every .made and the order the actions ran in, for 18 rules
 # on some 80 texts under three actions classes; here it runs with the matcher
 # off, on, and in check mode, where both matchers run on every parse and the
 # engine compares their trees and their firing logs itself.
 #
-# Three things must hold: the output is the same line for line; check mode
-# reports no MISMATCH; and the compiled matcher really took the parses (a
-# matcher that declines everything would pass the first two).
+# Four things must hold: the output is the same line for line; check mode
+# reports no MISMATCH; the compiled matcher really took the parses (a matcher
+# that declines everything would pass the first two); and a run with nothing
+# in the environment is the compiled matcher's.
 #
 # Contract: exit 0 + last line PASS.
 my $probe = $?FILE.IO.parent.parent.add('fixtures/grammar-fast-probe.raku').Str;
 my @fail;
 
-sub probe-run(*%vars, :$file = $probe) {
+# With no RAKUPP_GRAMMAR_FAST given the run is the interpreter's matcher alone,
+# the reference; :default leaves the variable out, as a user's run has it.
+sub probe-run(*%vars, :$file = $probe, :$default) {
     my %e = %*ENV;
     %e<RAKUPP_GRAMMAR_FAST RAKUPP_GRAMMAR_FAST_TRACE>:delete;
+    %e<RAKUPP_GRAMMAR_FAST> = '0' unless $default;
     %e{.key} = .value for %vars;
     my $p = run($*EXECUTABLE, $file, :out, :err, :env(%e));
     my $out = $p.out.slurp(:close);
@@ -27,15 +32,21 @@ sub probe-run(*%vars, :$file = $probe) {
 my ($off,   $off-err)   = probe-run();
 my ($on,    $on-err)    = probe-run(RAKUPP_GRAMMAR_FAST => '1', RAKUPP_GRAMMAR_FAST_TRACE => '1');
 my ($check, $check-err) = probe-run(RAKUPP_GRAMMAR_FAST => 'check');
+my ($dflt,  $dflt-err)  = probe-run(:default, RAKUPP_GRAMMAR_FAST_TRACE => '1');
 
 @fail.push('the probe printed too little: ' ~ $off.lines.elems) if $off.lines.elems < 400;
+@fail.push('a run with no RAKUPP_GRAMMAR_FAST differs from one with it off') if $dflt ne $off;
+@fail.push('a run with no RAKUPP_GRAMMAR_FAST is not the compiled matcher\'s: '
+           ~ +$dflt-err.lines.grep(*.contains(': compiled')) ~ ' parses compiled')
+    if $dflt-err.lines.grep(*.contains(': compiled')) < 200;
 
 # A parse without actions hands out a Match that builds its captures when they
 # are first read; t/fixtures/grammar-lazy-probe.raku reads one every way.
 {
     my $lazy = $?FILE.IO.parent.parent.add('fixtures/grammar-lazy-probe.raku').Str;
     my %e = %*ENV;
-    %e<RAKUPP_GRAMMAR_FAST RAKUPP_GRAMMAR_FAST_TRACE>:delete;
+    %e<RAKUPP_GRAMMAR_FAST_TRACE>:delete;
+    %e<RAKUPP_GRAMMAR_FAST> = '0';
     my $eager = run($*EXECUTABLE, $lazy, :out, :err, :env(%e));
     my $want = $eager.out.slurp(:close) ~ $eager.err.slurp(:close);
     %e<RAKUPP_GRAMMAR_FAST> = '1';

@@ -1,4 +1,5 @@
-// GrammarFast.inc — the compiled grammar matcher (RAKUPP_GRAMMAR_FAST).
+// GrammarFast.inc — the compiled grammar matcher. It takes every parse it can
+// unless RAKUPP_GRAMMAR_FAST=0 says not to (the default since 2026-12-10).
 // Included at the end of Regex.cpp: it calls that file's static helpers.
 //
 // A second matcher for the grammars that need no interpreter while they match:
@@ -30,11 +31,13 @@ namespace rakupp {
 
 int grammarFastMode() {
     static const int mode = [] {
+        // On unless asked otherwise: 0 (or off) is the way back to parse()
+        // alone, for bisecting; check runs both and compares.
         const char* e = std::getenv("RAKUPP_GRAMMAR_FAST");
-        if (!e || !*e) return 0;
+        if (!e || !*e) return 1;
         std::string v(e);
         if (v == "check") return 2;
-        return v == "0" ? 0 : 1;
+        return v == "0" || v == "off" ? 0 : 1;
     }();
     return mode;
 }
@@ -2110,7 +2113,7 @@ bool parseNodeSame(const ParseNode& a, const ParseNode& b, std::string& why) {
 // ---- the image: what a grammar compiled to, kept between parses ---------------
 // Every parse builds a GrammarMatcher, and with it every rule's Regex, the
 // name table, the automata and the lowered trees: 60 µs for a small grammar,
-// which is the whole cost of parsing a short line. With RAKUPP_GRAMMAR_FAST on
+// which is the whole cost of parsing a short line. With the compiled matcher on
 // a matcher hands these to a per-thread store when its parse is over, under
 // the grammar's full text (every rule's name, kind, parameters and pattern),
 // and the next matcher for the same text takes them back. What the name table
