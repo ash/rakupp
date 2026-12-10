@@ -29,7 +29,7 @@ std::shared_ptr<Param> signatureParamCopy(const Param& p); // Builtins.cpp
 const std::set<std::string>& testExports(); // CallCheck.cpp: the names `use Test` puts in scope
 bool arithOpKnown(const std::string& op);    // InterpreterOperators.cpp: applyArith knows `op`
 bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // codegen/Operators.cpp
-std::string classRefusal(const ClassDecl*, const std::set<std::string>&); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
+std::string classRefusal(const ClassDecl*, const std::set<std::string>&); std::string coreDeferRefusal(const ClassDecl*, const std::map<std::string, ClassDecl*>&); bool ancestorDeclares(const ClassDecl*, const std::string& m, const std::map<std::string, ClassDecl*>&, bool& unknown); const char* bufParamRefusal(const Program&, const std::string& src); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
 bool multiDefers(const std::vector<SubDecl*>& cands); bool protoNotCandidate(const SubDecl*); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
                               int (*)(const SubDecl*));   // codegen/MultiOrder.cpp
 std::string introspectionRefusal(const Program&, bool evalCut); bool introspectiveCallName(const std::string&); // codegen/Introspection.cpp
@@ -170,7 +170,7 @@ static std::string mangleBody(const std::string& s) {
 
 static std::string declInit(const std::string& type, char sigil) {
     if (type.empty())
-        return sigil == '@' ? "Value::array()" : sigil == '%' ? "Value::makeHash()" : "Value::any()";
+        return sigil == '@' ? "Value::array()" : sigil == '%' ? "Value::makeHash()" : sigil == '&' ? "Value::typeObj(\"Callable\")" : "Value::any()";
     return "rtTypedDefault(" + cesc(type) + ", '" + std::string(1, sigil) + "')";
 }
 
@@ -1685,6 +1685,7 @@ struct Codegen {
             if (st->kind != NK::SubDecl) return nullptr;
             auto* d = static_cast<SubDecl*>(st);
             if (d->name.empty() || d->isMethod) return nullptr;
+            topDecls_.insert(st);   // (installed: the SubDecl case of stmt())
             if (programTop && (userSubs.count(d->name) || multiNames.count(d->name))) return nullptr; // pre-pass hoisted
             return d;
         };
@@ -1709,7 +1710,7 @@ struct Codegen {
                     w(d, reads, false);
                     for (auto& r : reads) if (outer.count(r)) unsupported("a sub declared inside a routine, closing over its sigilless `" + r + "`");
                 }
-                envSubs.insert(d->name);
+                envSubs.insert(d->name); codeVars.erase(d->name);   // (it hides an outer `my &f`)
                 anyLexical = true;
             }
         // The closures below capture BY VALUE, where they are created — so a `my`
@@ -2137,6 +2138,7 @@ struct Codegen {
     }
     std::string declVar(const std::string& rakuName, const std::string& init, bool byRef = false) {
         if (declRecord_) declRecord_->insert(rakuName);   // (emitSeq: what a LEAVE may not read early)
+        if (rakuName.size() > 1 && rakuName[0] == '&') codeVars.insert(rakuName.substr(1));   // `f()` and `&f` are it, initialised or not
         if (mainline_ && !atTopLevel_ && topVars_.count(rakuName)) shadowedTop_.insert(rakuName);   // (topNameHere)
         if (rakuName.size() > 1 && rakuName[1] == '*') return dynDecl(rakuName) + " = " + init;
         // A sigilless name (`my \x`, `sub f(\x)`, a loop's `-> \k`) is read back
@@ -2630,9 +2632,9 @@ struct Codegen {
                     // (`&CORE::uc` under a `sub uc`: compiled subs are builtins by name)
                     if (v->d().pseudoPkg == "CORE" && hiddenRoutines_.count(nm))
                         unsupported("`&CORE::" + nm + "` in a program that declares its own `" + nm + "`");
-                    if (userSubs.count(nm))
+                    if (userSubs.count(nm) && !codeVars.count(nm))   // (a block's `my &f` hides it)
                         return subRefSig("Value::closure([](ValueList& __a)->Value{ return " + mangleSub(nm) + "(__a); })", nm);
-                    if (multiNames.count(nm)) {   // a dispatch group is documented by its proto
+                    if (multiNames.count(nm) && !codeVars.count(nm)) {   // a dispatch group is documented by its proto
                         auto pr = multiProtos_.find(nm);
                         return withPod("Value::closure([](ValueList& __a)->Value{ return " + mangleSub(nm) + "(ValueList(__a)); })",
                                        pr == multiProtos_.end() ? nullptr : pr->second);
@@ -3491,7 +3493,7 @@ struct Codegen {
                 // Only for a plain single positional arg; anything else takes
                 // the generic cached-pointer path below.
                 if (optimize_ && c->args.size() == 1 && simpleArgs(c->args) && !dynImports_ &&
-                    !moduleExports_.count(c->name) &&   // a module export owns this name
+                    !moduleExports_.count(c->name) && !hiddenRoutines_.count(c->name) &&   // a module export, or a sub out of reach, owns this name
                     !callEnvNames_.count(c->name)) {    // …and so does a module routine's own sub
                     static const std::map<std::string, const char*> fastB = {
                         {"abs", "rtBAbs"}, {"chr", "rtBChr"}, {"ord", "rtBOrd"},
@@ -4530,7 +4532,9 @@ struct Codegen {
                           (u->isRequire ? (tags.empty() ? ", {}" : tags) + ", true" : tags) + ");");
                 return;
             }
-            case NK::SubDecl: return; // registered by hoistLexicalSubs at block entry
+            case NK::SubDecl:   // registered by hoistLexicalSubs at block entry; a `do`, `try` or `gather` block has no such entry, and dropped it
+                if (!topDecls_.count(s) && !static_cast<SubDecl*>(s)->name.empty()) unsupported("a sub declared in a block used as a value");
+                return;
             case NK::EmptyStmt: return;
             case NK::EnumDecl: case NK::ClassDecl: // emitted separately — the top-level ones
                 // one inside a routine or block is in no table the pre-pass built:
@@ -7835,7 +7839,7 @@ struct Codegen {
     // a ValueList it cost ~12 ns a call more than `$x`. A literal, or an unnamed typed one (`sub f(a)` may name an enum member), is bindParams's too.
     static bool simpleSig(const std::vector<Param>& ps) {
         for (const Param& p : ps)
-            if (p.named || p.slurpy || p.invocant || p.defaultVal || p.subSig || p.isRw || p.litVal || (p.name.size() < 2 && !p.type.empty()) ||
+            if (p.named || p.slurpy || p.invocant || p.defaultVal || p.subSig || p.isRw || p.litVal || (p.name.size() < 2 && !p.type.empty()) || (p.name.size() > 1 && p.name[1] == '*') ||
                 (p.sigil != '$' && p.sigil != '@' && p.sigil != '%') || p.whereExpr || p.defConstraint)
                 return false;
         return true;
@@ -9596,7 +9600,7 @@ struct Codegen {
             if (p.defaultVal) bind(sigilled(typedInit("rtHasPos(__a, " + pos + ") ? rtPos(__a, " + pos + ") : (" + ex(p.defaultVal.get()) + ")"), "true"));
             else if (typed && p.optional)   // …and so does an unpassed typed optional one
                 bind("rtHasPos(__a, " + pos + ") ? " + typedInit("rtPos(__a, " + pos + ")") + " : Value::typeObj(" + cesc(p.type) + ")");
-            else if (p.optional && !sd.empty())   // (an unpassed `@a?` an empty container, as a named one's)
+            else if (p.optional && (!sd.empty() || p.sigil == '&'))   // (an unpassed `@a?` an empty container, as a named one's; `&c?` is (Callable))
                 bind("rtHasPos(__a, " + pos + ") ? " + sigilled("rtPos(__a, " + pos + ")", "true") + " : " + declInit(p.type, p.sigil));
             else bind(sigilled(typedInit("rtPos(__a, " + pos + ")"), "true"));
             attrParam(p.defaultVal || !p.optional ? "true" : "rtHasPos(__a, " + pos + ")");
@@ -9679,28 +9683,6 @@ struct Codegen {
         }
     }
 
-    // Does an ancestor of `cd` declare a method named `m`? `unknown` is set when
-    // the ancestry leaves the set of classes this program declares — a built-in
-    // parent, or one that came from a module — because there we cannot prove it
-    // does not. `seen` breaks a declaration cycle.
-    bool ancestorDeclares(ClassDecl* cd, const std::string& m, bool& unknown,
-                          std::set<ClassDecl*>& seen) {
-        if (!seen.insert(cd).second) return false;
-        std::vector<std::string> ps;
-        if (!cd->parent.empty()) ps.push_back(cd->parent);
-        for (auto& p : cd->extraParents) ps.push_back(p);
-        for (auto& pn : ps) {
-            auto it = classDecls_.find(pn);
-            if (it == classDecls_.end()) { unknown = true; continue; }
-            // a submethod is NOT inherited, so it is never the candidate a child's
-            // failed dispatch would fall through to
-            for (auto& mp : it->second->methods)
-                if (mp->name == m && !mp->isSubmethod) return true;
-            if (ancestorDeclares(it->second, m, unknown, seen)) return true;
-        }
-        return false;
-    }
-
     // The multi-method dispatcher emitted below guards on POSITIONAL arity and
     // nominal type, nothing else. Whatever it cannot decide must go to the
     // interpreter rather than be decided WRONGLY — the same call multiDef()
@@ -9721,14 +9703,13 @@ struct Codegen {
             }
         if (nativeWidthTie(cands)) return "natives of one family and two widths"; if (multiDefers(cands)) return "a candidate that defers (`callsame`, `nextsame`, …)";
         bool unknown = false;
-        std::set<ClassDecl*> seen;
-        if (ancestorDeclares(cd, mname, unknown, seen)) return "a candidate in a parent class";
+        if (ancestorDeclares(cd, mname, classDecls_, unknown)) return "a candidate in a parent class";
         if (unknown) return "a parent class this compilation cannot see";
         return nullptr;
     }
 
     void classRegister(ClassDecl* cd) {
-        if (std::string why = classRefusal(cd, classNames); !why.empty()) unsupported(why);
+        if (std::string why = classRefusal(cd, classNames); !why.empty() || !(why = coreDeferRefusal(cd, classDecls_)).empty()) unsupported(why);
         std::string ci = gensym("ci");
         line(1, "{ auto " + ci + " = std::make_shared<ClassInfo>(); " + ci + "->name = " + cesc(cd->name) + ";");
         if (!cd->repr.empty()) line(1, "  " + ci + "->repr = " + cesc(cd->repr) + ";");   // `is repr('CStruct')`, as the interpreter's
@@ -10214,7 +10195,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
         for (auto& nm : otherInit) g.topNumInit_.erase(nm);
     }
     // class-body `my` names, checked for collisions once the whole file is seen
-    if (const char* why = sigillessSlurpyRefusal(prog); why || (why = pairCellRefusal(prog)) || (why = valueBindRefusal(prog.stmts)) || (why = shapedStoreRefusal(prog.stmts))) throw CodegenError{why};
+    if (const char* why = sigillessSlurpyRefusal(prog); why || (why = pairCellRefusal(prog)) || (why = valueBindRefusal(prog.stmts)) || (why = shapedStoreRefusal(prog.stmts)) || (why = bufParamRefusal(prog, srcText))) throw CodegenError{why};
     { std::function<void(Node*)> w = [&](Node* n) {   // (tailResets_: a block whose value is a container's)
           if (!n || g.tailResets_) return;
           if (n->kind == NK::BlockExpr && !static_cast<BlockExpr*>(n)->isSub && !static_cast<BlockExpr*>(n)->body.empty() &&
@@ -10331,7 +10312,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
 
     // top-level `my` vars as globals (initialised in program order inside main)
     for (auto& nm : g.topVars_) {
-        char sg = nm[0];
+        char sg = nm[0]; if (sg == '&') g.codeVars.insert(nm.substr(1));   // (declVar does a local's)
         auto ty = g.topVarTypes_.find(nm);
         g.out << "static Value " << mangleVar(nm) << " = "
               << declInit(ty == g.topVarTypes_.end() ? "" : ty->second, sg) << ";\n";

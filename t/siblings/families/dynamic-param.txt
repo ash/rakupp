@@ -1,0 +1,25 @@
+# A parameter may be a dynamic variable (`sub t($*C)`), which what the routine
+# calls can read. Under --exe -O a sub with a plain signature took its arguments
+# as C++ parameters, where no callee looks.
+=== scalar
+sub g { $*C }; sub t($*C) { g() }; say t(1); say t(2)
+=== hides-outer
+my $*C = 1; sub g { $*C }; sub t($*C) { g() }; say t(9); say g()
+=== array
+sub g { @*A.elems }; sub t(@*A) { g() }; say t([1, 2])
+=== hash
+sub h { %*H<a> }; sub s(%*H) { h() }; say s({a => 3})
+=== named-default
+sub u(:$*D = 5) { $*D }; say u(); say u(:D(6))
+=== second-of-two
+sub g { $*C }; sub t($a, $*C) { $a ~ g() }; say t('x', 1)
+=== pointy
+sub g { $*C }; my &t = -> $*C { g() }; say t(3)
+=== method
+sub g { $*C }; class K { method m($*C) { g() } }; say K.m(4)
+=== recursive
+sub g { $*N }; sub t($*N) { $*N > 2 ?? g() !! t($*N + 1) ~ g() }; say t(1)
+=== regex-code
+grammar G { token TOP { \w <?{ $/.Str eq $*C }> } }; sub t($s, $*C) { so G.parse($s) }; say t('a', 'a'); say t('a', 'b')
+=== for-loop
+sub g { $*C }; for 1, 2 -> $*C { say g() }

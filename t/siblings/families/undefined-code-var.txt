@@ -1,0 +1,34 @@
+# `my &f` with nothing in it is the type object (Callable), and `f()` and `&f`
+# are that variable from its declaration on. Compiled, only an initialised one
+# was known by its name: an undefined `&f` read as a stub of an undeclared
+# routine.
+=== say
+my &f; say &f; say &f.^name; say &f.defined
+=== list
+my (&a, $b); say &a; say $b
+=== in-a-block
+{ my &g; say &g.raku }
+=== returned
+sub k { my &h; &h }; say k()
+=== called
+my &f; say (try f(1)) // 'dead'
+=== builtin-name
+my &uc; say &uc.^name; say &uc // 'undef'
+=== optional-param
+sub t(&c?) { &c }; say t(); say t({ 1 }).()
+=== named-param
+sub t(:&c) { &c }; say t().defined; say t(c => { 1 }).()
+=== read-from-a-sub
+my &u; sub w { &u.defined }; say w()
+=== called-from-a-sub
+my &f = { 5 }; sub k { f() }; say k(); sub j { &f() + 1 }; say j()
+=== assigned-later
+my &f; sub set { &f = { 'late' } }; set(); say f()
+=== block-sub-hides-it
+my &f = { 5 }; { sub f { 'inner' }; say f() }; say f()
+=== block-var-hides-it
+my &f = { 5 }; { my &f = { 6 }; say f() }; say f(); { my &f; say &f }; say f()
+=== block-var-hides-sub
+sub f { 1 }; { my &f = { 2 }; say f(); say &f() }; say f()
+=== attribute
+class C { has &.cb }; say C.new.cb

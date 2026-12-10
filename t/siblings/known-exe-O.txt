@@ -3,14 +3,4 @@
 # The gate passes these and fails on any other divergence. A probe that starts
 # to agree must come off this list (--tier=exe-O --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe-O --accept FAMILY).
-sigil-enforced/unassigned
-param-copy-back/append-then-assign
-param-copy-back/chain-of-calls
-param-copy-back/method-param
-param-copy-back/named-param
-param-copy-back/return-the-param
-grammar-self-is-the-cursor/cond-ws
-grammar-parsed-again/dynamic-var
-module-scanned-again/eval-again
-module-scanned-again/eval-only
 module-scanned-again/quote-sub

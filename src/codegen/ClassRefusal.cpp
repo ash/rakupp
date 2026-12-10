@@ -11,6 +11,7 @@
 // classes (`class G is Int`) was never found, so `G.new(7)` died. Those
 // classes refuse here, and the program bundles with the interpreter.
 #include "../Ast.h"
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -75,6 +76,49 @@ bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>& classes, c
         if (seen > 1) return true;
     }
     return false;
+}
+
+// Does an ancestor of `cd` declare a method named `m`? `unknown` is set when
+// the ancestry leaves the set of classes this program declares — a built-in
+// parent, or one that came from a module — because there we cannot prove it
+// does not.
+bool ancestorDeclares(const ClassDecl* cd, const std::string& m, const std::map<std::string, ClassDecl*>& classes,
+                      bool& unknown) {
+    std::set<const ClassDecl*> seen;   // (breaks a declaration cycle)
+    std::function<bool(const ClassDecl*)> up = [&](const ClassDecl* c) {
+        if (!seen.insert(c).second) return false;
+        std::vector<std::string> ps;
+        if (!c->parent.empty()) ps.push_back(c->parent);
+        for (auto& p : c->extraParents) ps.push_back(p);
+        for (auto& pn : ps) {
+            auto it = classes.find(pn);
+            if (it == classes.end() || !it->second) { unknown = true; continue; }
+            // a submethod is NOT inherited, so it is never the candidate a child's
+            // failed dispatch would fall through to
+            for (auto& mp : it->second->methods)
+                if (mp->name == m && !mp->isSubmethod) return true;
+            if (up(it->second)) return true;
+        }
+        return false;
+    };
+    return up(cd);
+}
+
+bool multiDefers(const std::vector<SubDecl*>& cands);   // MultiOrder.cpp
+
+// A method that defers (`callsame`, `nextsame`, …) where no class of the
+// program above it has the method: what comes next is the core's own (`.gist`,
+// `.new`, a grammar's `<ws>`). The interpreter finds that one from the frame of
+// the running method, and native code has none, so it died "callsame is not in
+// the dynamic scope of a dispatcher". With the method in a program class above,
+// the dispatch that chose this one is there to defer along.
+std::string coreDeferRefusal(const ClassDecl* cd, const std::map<std::string, ClassDecl*>& classes) {
+    for (auto& m : cd->methods) {
+        bool unknown = false;
+        if (m && multiDefers({m.get()}) && !ancestorDeclares(cd, m->name, classes, unknown))
+            return "the method `" + m->name + "`, which defers (`callsame`, `nextsame`, …) to a built-in one";
+    }
+    return "";
 }
 
 } // namespace rakupp

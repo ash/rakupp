@@ -1,0 +1,32 @@
+# A Buf a routine grows through its parameter is the caller's. Between two
+# compiled routines nothing copied the bytes back (param-copy-back has the
+# interpreter's half): such a program is left to the interpreter, its routines
+# still compiled.
+=== append
+sub g($b) { $b.append(5); 1 }; my $x = Buf.new(1); g($x); say $x
+=== push-pop-unshift
+sub p($b) { $b.push(8); $b.push(9); $b.pop; $b.unshift(0); 1 }; my $x = Buf.new(1); p($x); say $x
+=== prepend-splice
+sub p($b) { $b.prepend(8, 9); $b.splice(1, 1); 1 }; my $x = Buf.new(1); p($x); say $x
+=== reallocate
+sub p($b) { $b.reallocate(3); 1 }; my $x = Buf.new(1); p($x); say $x
+=== write-past-the-end
+sub p($b) { $b.write-uint16(1, 0x0102, BigEndian); 1 }; my $x = Buf.new(1); p($x); say $x
+=== method-name-at-run-time
+my $m = 'append'; sub h($b) { $b."$m"(7); 1 }; my $x = Buf.new(1); h($x); say $x
+=== placeholder-sub
+sub g { $^b.append(5); 1 }; my $x = Buf.new(1); g($x); say $x
+=== block
+my &c = -> $b { $b.append(6); 1 }; my $x = Buf.new(1); c($x); say $x
+=== block-placeholder
+my &c = { $^b.append(6) }; my $x = Buf.new(1); c($x); say $x
+=== element-argument
+sub g($b) { $b.append(5); 1 }; my %h = b => Buf.new(1); g(%h<b>); say %h<b>
+=== buf8
+sub g(buf8 $b) { $b.append(5); 1 }; my $x = buf8.new(1); g($x); say $x.list
+=== recursive
+sub g($b, $n) { $b.append($n); g($b, $n - 1) if $n > 1; 1 }; my $x = Buf.new; g($x, 3); say $x
+=== assigned-is-shared
+my $q = Buf.new(1); my $r = $q; $r.append(2); say $q
+=== array-param
+sub g($a) { $a.push(5); 1 }; my $x = [1]; g($x); say $x; say Buf.new(1)

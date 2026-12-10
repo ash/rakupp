@@ -34,7 +34,10 @@ with their shortcuts asking what the interpreter asks. Phase 5 is done
 under `--jit` and `--cnp`), and every tier's known list is empty. Phase 6,
 the backlog, is under way: a `return` outside every routine is an error a
 `try` catches (2026-12-05), and a control word that leaves a thread's code,
-or a `proceed` with no `when`, is X::ControlFlow (2026-12-08). One decision is open, and one was taken as recommended without
+or a `proceed` with no `when`, is X::ControlFlow (2026-12-08). The compiled
+lists had 12 entries again by 2026-12-10, from fixes made since, and 11 of
+them are gone. What is left, with its order, is in [TODO.md](TODO.md)
+sections 2 and 3. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
 **The number a stranger can re-measure:**
@@ -2793,6 +2796,48 @@ Still differing, found here:
   or `map` on the thread would take it, and the places that take one are
   over a hundred, in the interpreter, the Supply code and compiled code.
   `t_hot.poll.loopNest` counts only the interpreter's statement loops.
+
+### Phase 6, the compiled lists — built 2026-12-10
+
+Phase 5 left every tier's list empty. Fixes made in the days after it put 12
+probes on `known-exe.txt` and `known-exe-O.txt` between them. Each was one case
+of a class:
+
+- **A Buf grown through a parameter.** A Buf's bytes are the value here, so
+  `sub g($b) { $b.append(5) }; g($x)` needs the copy the interpreter's binder
+  makes after the call, and a call from native code to native code makes none.
+  A program whose text has something a Buf comes from, and a routine or block
+  that may grow a `$` parameter, is refused (`bufParamRefusal`). It bundles,
+  and its routines still compile, with the copy.
+- **A sub in a block used as a value.** `do { sub infix:<+>($, $) { 9 }; 1 + 2
+  }` was 3: a `do`, `try`, `gather` or `do given` block has no entry where its
+  subs are installed, and the declaration was dropped. A declaration nothing
+  installed is refused, whatever its name.
+- **A method that defers to a built-in one.** `method ws { callsame }` in a
+  grammar, `method gist { … callsame … }`, `method new { callwith() }`: the
+  interpreter finds the core's method from the running method's frame, and
+  native code has none. Refused when no class of the program above has the
+  method (`coreDeferRefusal`). A multi candidate that says `callsame` without
+  parentheses was missed by the test for one that defers.
+- **An `&` variable with nothing in it** is (Callable), and `f()` and `&f` are
+  that variable from its declaration on. A block's `sub f` hides an outer `my
+  &f`, and a block's `my &f` an outer `sub f`.
+- **A dynamic parameter under `-O`.** `sub t($*C)` took its argument as a C++
+  parameter, where nothing it calls looks.
+- **`use` in an EVAL.** The binary carries the modules a literal `EVAL 'use M'`
+  names, when they are found at build time (EvalUses.cpp), and the sources of
+  its modules when anything EVALs, so an imported operator keeps its
+  precedence in the string.
+
+Six new families have 89 probes; none differs compiled. Of the repository's
+2,014 example, benchmark, tool and regression programs, 856 compile natively
+against 857 before: three lost, two gained, all in t/regression. The twelfth
+probe, `module-scanned-again/quote-sub`, is the parser's and is not part of
+this.
+
+Still differing, found here, all in the interpreter too and on `known.txt`: a
+Buf assigned to a second variable is not shared, nor one grown through `$^b`;
+`callsame` in `ACCEPTS` and in an implicit `Bool`; an unset `has &.cb`.
 
 ## What this plan does not do
 

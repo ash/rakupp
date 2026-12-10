@@ -2417,7 +2417,7 @@ std::string Interpreter::depsMissingHint(const std::string& name) {
     if (!unitStack_.empty() && unitStack_.front()) {
         std::vector<ModuleSkip> skips;
         std::set<std::string> used;
-        try { collectModuleGraph(*unitStack_.front(), libPaths_, nullptr, &skips, nullptr, &used); }
+        try { collectModuleGraph(*unitStack_.front(), libPaths_, nullptr, &skips, nullptr, &used, nullptr, /*evalUses=*/false); }
         catch (...) {}
         for (auto& s : skips) {
             std::string bp, bs;

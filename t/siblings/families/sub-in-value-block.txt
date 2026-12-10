@@ -1,0 +1,40 @@
+# A sub declared in a block whose value is used (do, try, gather, do given) is
+# that block's, an operator too. Compiled, the block had no place to install it
+# and it was dropped: `do { sub infix:<+>($, $) { 9 }; 1 + 2 }` was 3. Such a
+# program is left to the interpreter.
+=== do-infix
+my $k = do { sub infix:<+>($, $) { 9 }; 1 + 2 }; say $k; say 1 + 2
+=== try-infix
+my $k = try { sub infix:<+>($, $) { 9 }; 1 + 2 }; say $k; say 1 + 2
+=== gather-infix
+my @a = gather { sub infix:<+>($, $) { 9 }; take 1 + 2 }; say @a
+=== do-given-infix
+my $k = do given 1 { sub infix:<+>($, $) { 9 }; 1 + 2 }; say $k
+=== do-if-infix
+my $k = do if 1 { sub infix:<+>($, $) { 9 }; 1 + 2 }; say $k
+=== infix-ref
+my &f = do { sub infix:<*>($, $) { 7 }; &[*] }; say f(1, 2); say (1..4).reduce(&[*])
+=== infix-sort
+my @a = 3, 1, 2; my $r = do { sub infix:<cmp>($a, $b) { $b <=> $a }; @a.sort(&infix:<cmp>) }; say $r
+=== prefix-ref
+my &f = do { sub prefix:<->($) { 7 }; &prefix:<-> }; say f(1); say -1
+=== do-builtin-name
+my $f = do { sub uc($) { 'mine' }; uc 'a' }; say $f; say uc 'a'
+=== try-builtin-name
+my $f = try { sub uc($) { 'mine' }; uc 'a' }; say $f; say uc 'a'
+=== gather-builtin-name
+my @a = gather { sub abs($) { 'mine' }; take abs -2 }; say @a; say abs -2
+=== do-hides-outer-sub
+sub foo { 1 }; my $k = do { sub foo { 2 }; foo() }; say $k; say foo()
+=== do-recursive
+my $t = do { sub f($n) { $n ?? $n * f($n - 1) !! 1 }; f(5) }; say $t
+=== do-ref
+my $g = do { sub uc($) { 'mine' }; &uc }; say $g('a')
+=== map-block
+my @r = (1..3).map({ sub sqrt($) { 'mine' }; sqrt 4 }); say @r
+=== plain-block
+{ sub infix:<+>($, $) { 9 }; say 1 + 2 }; say 1 + 2
+=== class-body-sub
+class C { sub uc($) { 'mine' }; method m { uc 'a' } }; say C.m; say uc 'a'
+=== routine-returns-infix
+sub mk { sub infix:<+>($a, $b) { $a ~ $b }; &infix:<+> }; say mk()(1, 2); say 1 + 2

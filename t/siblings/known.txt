@@ -545,3 +545,9 @@ module-scanned-again/block-scope
 module-scanned-again/eval-again
 module-scanned-again/not-through
 module-scanned-again/quote-sub
+buf-param-grown/assigned-is-shared
+buf-param-grown/block-placeholder
+buf-param-grown/placeholder-sub
+defer-to-core/accepts
+defer-to-core/implicit-Bool
+undefined-code-var/attribute

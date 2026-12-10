@@ -1866,7 +1866,7 @@ static int compileJs(const std::string& src, const std::string& srcName, std::st
         parser.srcFile_ = srcName;
         Program prog = parser.parseProgram();
         std::vector<ModuleSkip> skips; std::set<std::string> natives;
-        auto mods = collectModuleGraph(prog, parser.libPaths_, &jo.moduleExports, &skips, &natives);
+        auto mods = collectModuleGraph(prog, parser.libPaths_, &jo.moduleExports, &skips, &natives, nullptr, nullptr, /*evalUses=*/false);
         std::vector<JsModuleUnit> units = jsModuleUnits(prog, mods, effectiveSearchPath(libPaths));
         js = transpileToJs(prog, jo, &dts, &srcMap, &units);
     } catch (const ParseError& e) {
@@ -1890,7 +1890,7 @@ static int compileJs(const std::string& src, const std::string& srcName, std::st
             Lexer lexer(src); lexer.tolerant_ = true; Parser parser(lexer.tokenize()); parser.declPod_ = lexer.declPod_; parser.leadPod_ = lexer.leadPod_; parser.src_ = &src; parser.libPaths_ = effectiveSearchPath(libPaths); parser.srcFile_ = srcName;
             Program prog = parser.parseProgram();
             // its modules afresh too: the first pass renamed theirs in place
-            auto vmods = collectModuleGraph(prog, parser.libPaths_);
+            auto vmods = collectModuleGraph(prog, parser.libPaths_, nullptr, nullptr, nullptr, nullptr, nullptr, /*evalUses=*/false);
             std::vector<JsModuleUnit> vunits = jsModuleUnits(prog, vmods, effectiveSearchPath(libPaths));
             runnable = transpileToJs(prog, so, nullptr, nullptr, &vunits); }
         { std::ofstream f = openOut(vpath); if (!f) { std::cerr << "Cannot write " << vpath << "\n"; return 5; } f << runnable; }
@@ -2079,7 +2079,10 @@ static int compileNative(const std::string& src, const std::string& srcName, std
         cpp = transpileToCpp(prog, optimize, absPath(srcName), moduleExports, src, g_slim.cut[kSlimEval]);
         if (!mods.empty()) {
             std::ostringstream decls, calls;
-            emitModuleTable(mods, decls, calls);
+            // (an EVAL parses at run time, and reads a `use`d module's operators off its source)
+            bool evals = src.find("EVAL") != std::string::npos;
+            for (auto& m : mods) evals = evals || m.src.find("EVAL") != std::string::npos;
+            emitModuleTable(mods, decls, calls, /*withSources=*/evals && !g_slim.cut[kSlimEval]);
             aot = buildModuleAot(mods, moduleExports, optimize);
             modDecls = decls.str(); modCalls = calls.str(); cppProgram = cpp;
             std::string ad, ac;

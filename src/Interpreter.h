@@ -466,6 +466,9 @@ struct BundledModule {
 // them: a compiled call is resolved by name at compile time, so it has to know
 // which names a module is about to take over (see collectExportedSubNames).
 //
+// `evalUses`: the modules a literal `EVAL 'use M'` names travel too, when they
+// are found. Not for the JS backend, nor for a graph made only to list names.
+//
 // `engineAnsweredOut`, when given, collects the modules left to the ENGINE
 // (Data::Native and its siblings): neither embedded nor skipped, because the
 // binary answers them from its own builtins. The --slim scan reads it to tell
@@ -480,13 +483,15 @@ struct ModuleSkip {
     std::string reason;
 };
 
+void collectEvalUseNames(const Program&, const std::vector<std::string>& searchPath, std::vector<std::string>& out);   // EvalUses.cpp
 std::vector<BundledModule> collectModuleGraph(const Program& prog,
                                               const std::vector<std::string>& searchPath,
                                               std::set<std::string>* exportsOut = nullptr,
                                               std::vector<ModuleSkip>* skipsOut = nullptr,
                                               std::set<std::string>* nativeLibsOut = nullptr,
                                               std::set<std::string>* usedOut = nullptr,
-                                              std::set<std::string>* engineAnsweredOut = nullptr);
+                                              std::set<std::string>* engineAnsweredOut = nullptr,
+                                              bool evalUses = true);
 
 // The `is export` sub names declared by `stmts` (recursing into braced
 // module/package bodies). This is the scan that decides whether a module sub may

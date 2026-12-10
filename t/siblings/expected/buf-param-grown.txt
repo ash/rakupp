@@ -1,0 +1,43 @@
+=== append
+| Buf:0x<01 05>
+[exit 0]
+=== push-pop-unshift
+| Buf:0x<00 01 08>
+[exit 0]
+=== prepend-splice
+| Buf:0x<08 01>
+[exit 0]
+=== reallocate
+| Buf:0x<01 00 00>
+[exit 0]
+=== write-past-the-end
+| Buf:0x<01 01 02>
+[exit 0]
+=== method-name-at-run-time
+| Buf:0x<01 07>
+[exit 0]
+=== placeholder-sub
+| Buf:0x<01 05>
+[exit 0]
+=== block
+| Buf:0x<01 06>
+[exit 0]
+=== block-placeholder
+| Buf:0x<01 06>
+[exit 0]
+=== element-argument
+| Buf:0x<01 05>
+[exit 0]
+=== buf8
+| (1 5)
+[exit 0]
+=== recursive
+| Buf:0x<03 02 01>
+[exit 0]
+=== assigned-is-shared
+| Buf:0x<01 02>
+[exit 0]
+=== array-param
+| [1 5]
+| Buf:0x<01>
+[exit 0]

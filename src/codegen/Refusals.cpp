@@ -15,6 +15,7 @@
 
 namespace rakupp {
 bool exprNamesContainer(const Expr* e);   // Interpreter.cpp
+bool rtMutName(const std::string& n);     // Interpreter.cpp
 
 // A call to the built-in `name` that native code cannot do as the interpreter
 // does; nullptr for any other. `inTopic`: a native topic is in force (a routine
@@ -428,6 +429,47 @@ const char* valueBindRefusal(const std::vector<StmtPtr>& stmts) {
     for (auto& st : stmts) walk(st.get());
     for (auto& n : bound) if (written.count(n)) return "a write to a name bound (:=) to a value";
     return nullptr;
+}
+
+// A Buf's bytes are the value itself, so one the callee grows through its
+// parameter (`sub g($b) { $b.append(5) }; g($x)`) is the caller's only when the
+// call copies it back, which the interpreter's binder does (copyOutRw) and a
+// call from native code to native code does not: $x kept its old bytes. The
+// program bundles; its routines still compile, and give the Buf back
+// (AotParamBack). Only for a program whose text has something a Buf comes
+// from: elsewhere `$a.push` is an Array's, and an Array is shared as it is.
+const char* bufParamRefusal(const Program& prog, const std::string& src) {
+    bool bufs = false;
+    for (const char* w : {"Buf", "buf8", "buf16", "buf32", "buf64", ":bin", ".read", "recv"})
+        if (src.find(w) != std::string::npos) bufs = true;
+    if (!bufs) return nullptr;
+    const char* why = nullptr;
+    auto routine = [&](const std::vector<Param>& ps, const std::vector<StmtPtr>& body) {
+        static const std::set<std::string> never = {"Array", "List", "Hash", "Str", "Int", "Supplier", "Channel"};
+        std::set<std::string> names;
+        for (auto& p : ps)
+            if (p.sigil == '$' && p.name.size() > 1 && !p.isCopy && !p.slurpy && !p.invocant && !never.count(p.type)) names.insert(p.name);
+        std::function<void(Node*)> walk = [&](Node* n) {
+            if (!n || why) return;
+            if (n->kind == NK::MethodCall) {
+                auto* m = static_cast<MethodCall*>(n);
+                auto* v = m->inv && m->inv->kind == NK::VarExpr ? static_cast<VarExpr*>(m->inv.get()) : nullptr;
+                if (v && (m->methodExpr || rtMutName(m->method)) && (names.count(v->name) || v->name.rfind("$^", 0) == 0))
+                    why = "a routine that may grow a Buf it was passed";
+            }
+            forEachAstChild(n, walk);
+        };
+        for (auto& st : body) walk(st.get());
+    };
+    std::function<void(Node*)> walk = [&](Node* n) {
+        if (!n || why) return;
+        if (n->kind == NK::SubDecl) routine(static_cast<SubDecl*>(n)->params, static_cast<SubDecl*>(n)->body);
+        else if (n->kind == NK::BlockExpr) routine(static_cast<BlockExpr*>(n)->params, static_cast<BlockExpr*>(n)->body);
+        else if (n->kind == NK::ClassDecl) for (auto& m : static_cast<ClassDecl*>(n)->methods) if (m) routine(m->params, m->body);
+        forEachAstChild(n, walk);
+    };
+    for (auto& st : prog.stmts) walk(st.get());
+    return why;
 }
 
 // An `@` name declared with a shape (`my @s[2;2]`) and stored into whole

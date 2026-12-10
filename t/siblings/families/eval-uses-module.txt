@@ -1,0 +1,24 @@
+# `EVAL 'use M; …'` compiled: the binary carries the modules a literal EVAL
+# names, and the sources of the ones it has, so the string parses as it does
+# interpreted (an imported operator at its own precedence) and needs no disk.
+#?args -I ../lib
+=== only-in-eval
+say EVAL 'use EvOps; 2 * 3 ⊞ 4'
+=== double-quoted
+say EVAL "use EvOps; 2 * 3 ⊞ 4"
+=== method-form
+say 'use EvOps; 2 * 3 ⊞ 4'.EVAL
+=== used-and-in-eval
+use EvOps; say 2 * 3 ⊞ 4; say EVAL 'use EvOps; 2 * 3 ⊞ 4'
+=== through-another
+say EVAL 'use EvUser; evu()'
+=== in-a-sub
+sub f { EVAL 'use EvOps; 1 ⊞ 2' }; say f()
+=== need
+say EVAL 'need EvOps; EvOps::plain()'
+=== absent-module
+say (try EVAL 'use No::Such::Module::Here; 1') // 'absent'
+=== module-evals
+use EvInside; say inside()
+=== pragma
+say EVAL 'use v6.d; use strict; 5'

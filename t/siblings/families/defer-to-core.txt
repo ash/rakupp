@@ -1,0 +1,47 @@
+# A method that defers (callsame, nextsame, callwith, nextwith, nextcallee) with
+# no method of the program's own above it reaches the core's method of that
+# name. Compiled code has no frame to find that one from, and died "not in the
+# dynamic scope of a dispatcher": such a class is left to the interpreter. The
+# same for a multi candidate that defers by the bare word.
+=== gist
+class A { method gist { "g" ~ callsame.chars.Bool } }; say A.new
+=== str-sunk
+class A { method Str { callsame; "ok" } }; say A.new.Str
+=== raku-nextcallee
+class A { method raku { my &n = nextcallee; "x" ~ n(self).chars.Bool } }; say A.new.raku
+=== new-callwith
+class A { method new($x) { my $s = callwith(); $s } }; say A.new(1).^name
+=== clone
+class A { has $.v; method clone { callsame } }; say A.new(v => 3).clone.v
+=== nextwith-under-user-class
+class A { method m { "A" } }; class B is A { }; class C is B { method m { "C" ~ callsame }; method gist { nextwith() } }; say C.new.m; say C.new.gist.chars > 1
+=== in-a-block
+class A { method Str { [1, 2].map({ callsame }).elems.Str } }; say A.new.Str
+=== user-parent-callsame
+class A { method m { "A" } }; class B is A { method m { "B" ~ callsame } }; say B.new.m
+=== user-parent-callwith
+class A { method k($x) { "A$x" } }; class B is A { method k($x) { "B" ~ callwith($x + 1) } }; say B.new.k(1)
+=== user-parent-nextsame
+class A { method m { "A" } }; class B is A { method m { nextsame } }; say B.new.m
+=== grammar-ws-callsame
+grammar G { method ws { callsame }; rule TOP { \w+ \w+ } }; say so G.parse("ab cd")
+=== grammar-ws-nextsame
+grammar G { method ws { nextsame }; rule TOP { \w+ \w+ } }; say so G.parse("ab cd")
+=== grammar-alpha
+grammar G { method alpha { callsame }; token TOP { <alpha>+ } }; say so G.parse("abcd")
+=== grammar-parent-token
+grammar P { token w { \w } }; grammar G is P { method w { callsame }; token TOP { <w>+ } }; say so G.parse("abcd")
+=== multi-bare-callsame
+multi f(Int $x) { "i" ~ callsame }; multi f($x) { "a" }; say f(1)
+=== multi-bare-nextsame
+multi f(Int $x) { nextsame }; multi f($x) { "a" }; say f(1)
+=== multi-in-do
+multi g(Int $x) { my $r = do { callsame }; "i$r" }; multi g($x) { "b" }; say g(1)
+=== sub-has-no-dispatcher
+sub f { callsame }; say (try f()) // $!.^name
+=== implicit-Bool
+class B { method Bool { callsame } }; say ?B.new
+=== explicit-so
+class B { method so { callsame } }; say B.new.so
+=== accepts
+class B { method ACCEPTS($x) { callsame } }; my $b = B.new; say $b ~~ $b; say 1 ~~ $b

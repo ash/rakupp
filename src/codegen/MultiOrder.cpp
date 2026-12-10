@@ -126,7 +126,8 @@ bool multiDefers(const std::vector<SubDecl*>& cands) {
     std::function<void(Node*)> walk = [&](Node* n) {
         if (!n || found) return;
         if (n->kind == NK::SubDecl) return;
-        if (n->kind == NK::Call && defer.count(static_cast<Call*>(n)->name)) { found = true; return; }
+        if ((n->kind == NK::Call && defer.count(static_cast<Call*>(n)->name)) ||
+            (n->kind == NK::NameTerm && defer.count(static_cast<NameTerm*>(n)->name))) { found = true; return; }   // (`callsame` bare is a name)
         forEachAstChild(n, walk);
     };
     for (SubDecl* d : cands)

@@ -9819,7 +9819,7 @@ std::vector<BundledModule> collectModuleGraph(const Program& prog,
                                               std::vector<ModuleSkip>* skipsOut,
                                               std::set<std::string>* nativeLibsOut,
                                               std::set<std::string>* usedOut,
-                                              std::set<std::string>* engineAnsweredOut) {
+                                              std::set<std::string>* engineAnsweredOut, bool evalUses) {
     std::vector<BundledModule> out;
     std::set<std::string> seen;
     std::set<std::string> distsSeen;   // a dist's resources travel once, not once per module
@@ -9841,6 +9841,7 @@ std::vector<BundledModule> collectModuleGraph(const Program& prog,
     t_fallbackMods = &fallbackMods;
     t_namedMods = &namedMods;
     collectUseNames(prog.stmts, queue);
+    if (evalUses) collectEvalUseNames(prog, searchPath, queue);
     if (nativeLibsOut) collectNativeLibNames(prog.stmts, *nativeLibsOut);
     if (skipsOut) {
         bool dynReq = false;
@@ -9913,6 +9914,7 @@ std::vector<BundledModule> collectModuleGraph(const Program& prog,
             continue;
         }
         collectUseNames(mp.stmts, queue);                 // depth-first over its dependencies
+        if (evalUses) collectEvalUseNames(mp, searchPath, queue);
         if (nativeLibsOut) collectNativeLibNames(mp.stmts, *nativeLibsOut);
         if (skipsOut) {
             bool dynReq = false;
