@@ -7,3 +7,4 @@ chained-import/re-export-sub
 junction-argument-autothreads/multi-sub
 reduce-named-arguments/slipped-hash
 reduce-named-arguments/slipped-pair
+object-list-view/for-loop

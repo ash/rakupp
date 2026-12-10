@@ -24696,8 +24696,12 @@ Value Interpreter::evalBinary(Binary* b) {
 // prefix:<|> — the value AS A SLIP. Two callers build one: the eager `|$x`
 // below and the `|*` curry above it, so it lives in one place and the curried
 // form cannot drift from the direct one.
+std::optional<Value> objectInContext(Interpreter& I, const Value& v, const char* how);   // MethodCallEntry.cpp
 static Value slipOf(const Value& v) {
     forceLazy(v);   // a finite lazy Seq (a handle's `.lines`) slips all it has
+    // an object that says how it lists slips that: `|$obj` is `$obj.Slip`
+    if (v.t == VT::Object)
+        if (auto own = objectInContext(*Interpreter::liveTarget(), v, "Slip"); own && own->t != VT::Object) return slipOf(*own);
     if (v.t == VT::Array && v.arr()) {
         Value out = Value::array();
         *out.arr() = isMultiDimShaped(v) ? shapedLeaves(v) : *v.arr(); // a shaped array slips its LEAVES
@@ -24870,6 +24874,9 @@ Value Interpreter::hashContext(Value v) {
     // not a dropped tail (sheet HM-01)
     // (the `%` context DEcontainerizes: `my @a = %$h` is the hash's pairs)
     if (v.t == VT::Hash) { v.itemized = false; return v; }
+    // an object that says how it lists, or what its hash is: `%$obj` is `$obj.hash`
+    if (v.t == VT::Object)
+        if (auto own = objectInContext(*this, v, "hash"); own && own->t == VT::Hash) { own->itemized = false; return *own; }
     // (an undefined one is `.hash`'s empty Hash, not a store's item)
     return coerceHash(v.t == VT::Nil || v.t == VT::Any || v.t == VT::Type ? Value::array() : v, true);
 }
@@ -24894,6 +24901,9 @@ Value Interpreter::listContext(Value v) {
     // an undefined item is ONE item, as any scalar is: `my $x; @$x` and a missed
     // `@(%h<k>)` are `(Any,)`, a missing capture's `@<x>` is `(Nil,)` (#266)
     if (v.t == VT::Any || v.t == VT::Nil) { Value a = Value::array(); a.isList = true; a.arr()->push_back(v); return a; }
+    // an object that says how it lists: `@$obj` is `$obj.cache`
+    if (v.t == VT::Object)
+        if (auto own = objectInContext(*this, v, "cache"); own && own->t != VT::Object) return listContext(std::move(*own));
     // an object that IS an array (`class Vector is Array`): its elements,
     // unless its class says how it lists
     if (v.t == VT::Object && v.obj() && v.obj()->hasBoxed && v.obj()->boxed().t == VT::Array &&
@@ -26409,6 +26419,9 @@ static void spreadSlipArg(Interpreter& I, ValueList& args, const Value& v) {
             args.push_back(std::move(p));
         }
     }
+    // an object that says how it lists hands a call that list: `f(|$obj)`
+    else if (std::optional<Value> own; v.t == VT::Object && (own = objectInContext(I, v, "Slip")) && own->t == VT::Array)
+        spreadSlipArg(I, args, *own);
     // `|` on a PAIR passes it as a NAMED argument (`f(1, |(:tee<OUT>))`,
     // and the conditional form `|(:tee<OUT> if $on)` Test::Output uses).
     // A pair inside a slipped LIST stays positional — that is Rakudo's
@@ -30571,6 +30584,9 @@ Value Interpreter::eval(Expr* e) {
                     // flatten instead — five elements where Rakudo gives three, and
                     // the reason Digest::SHA2 saw its 16-word block arrive as
                     // sixteen separate arguments.
+                    // (an object that says how it lists slips that: slipOf)
+                    if (v.t == VT::Object)
+                        if (auto own = objectInContext(*this, v, "Slip"); own && own->t != VT::Object) v = std::move(*own);
                     forceLazy(v);   // a finite lazy Seq (`|$fh.lines`) slips all of itself
                     if (v.t == VT::Array && v.arr()) {
                         for (auto& x : *v.arr()) items.push_back(x); continue;

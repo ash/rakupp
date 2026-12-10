@@ -6,6 +6,7 @@
 // ask of one, kept per symbol generation. Each answer is the one the chain's
 // own arm gives; anything tagged, user-declared or extended goes the long way.
 #include "BuiltinsParts.h"
+#include <unordered_set>
 #include <array>
 #include <atomic>
 #include <string_view>
@@ -514,6 +515,79 @@ std::optional<Value> Interpreter::unicodeMethod(const Value& inv, const std::str
     return std::nullopt;
 }
 
+
+// An object's LIST VIEW is its own `.list`.
+//
+// Rakudo's Any writes its list methods over `self.list` — `.elems` is
+// `self.list.elems`, `.Slip` is `self.list.Slip`, `.hash` stores `self.list` —
+// and the contextualizers call those methods: `@$x` is `$x.cache`, `|$x` is
+// `$x.Slip`, `%$x` is `$x.hash`. A class that writes `method list` has
+// thereby said what each of them answers. Here every built-in arm took the
+// object for the one-element list a scalar is, so Math::Matrix's `|$matrix`
+// was one item and not its cells (#320).
+//
+// Holds for a defined object of a user class whose class writes a real `list`
+// and neither the method asked for nor a delegation of it. One that is a
+// built-in underneath (`class V is Array`) is that built-in to these methods —
+// its `.elems` is the Array's — except for `.cache`, which List writes over
+// `self.list` as Any does.
+
+static bool realMethod(ClassInfo* ci, const char* n) {
+    Value* um = ci->findMethod(n);
+    return um && um->t == VT::Code && um->code() && !um->code()->ci().isStub;
+}
+// The class of such an object, when Any's `m` would go through its `list`; else nullptr.
+static ClassInfo* listsItself(const Value& v, const std::string& m) {
+    if (v.t != VT::Object || !v.obj() || !v.obj()->cls) return nullptr;
+    if (v.obj()->hasBoxed && m != "cache") return nullptr;
+    ClassInfo* ci = v.obj()->cls.get();
+    return realMethod(ci, "list") ? ci : nullptr;
+}
+
+// Any's methods that Rakudo writes over `self.list`, each one checked against
+// it (t/siblings/families/object-list-view.txt). Not here, because they are
+// not: `.Str`, `.gist`, `.raku`, `.Bool`, `.Numeric`, `.Capture`, `.tree`,
+// `.item`, `.reduce`, `.produce`, `.toggle`.
+static bool anyListMethod(const std::string& m) {
+    static const std::unordered_set<std::string> k = {
+        "elems", "end", "List", "Array", "Slip", "Seq", "cache", "flat", "eager", "iterator",
+        "hash", "Hash", "keys", "values", "kv", "pairs", "antipairs", "invert", "pairup",
+        "sum", "min", "max", "minmax", "join", "reverse", "head", "tail", "skip", "first",
+        "map", "flatmap", "grep", "sort", "collate", "unique", "squish", "repeated",
+        "rotor", "batch", "combinations", "permutations", "classify", "categorize",
+        "pick", "roll", "are", "duckmap", "deepmap", "nodemap", "Supply",
+        "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
+    return k.count(m) != 0;
+}
+
+// `$obj.elems`, when the class has no `elems` of its own: `$obj.list.elems`.
+// (A `list` that answers the object itself has nothing more to say, and the
+// built-in arm takes it as before.)
+std::optional<Value> methodViaOwnList(Interpreter& I, const Value& inv, const std::string& m, ValueList& args,
+                                      const std::vector<ExprPtr>* rwArgs) {
+    if (!anyListMethod(m)) return std::nullopt;
+    // (`.Hash` is the Hash of `.hash`, which the class may write itself)
+    const bool viaHash = m == "Hash" && inv.t == VT::Object && inv.obj() && inv.obj()->cls &&
+                         !inv.obj()->hasBoxed && realMethod(inv.obj()->cls.get(), "hash");
+    ClassInfo* ci = viaHash ? inv.obj()->cls.get() : listsItself(inv, m);
+    if (!ci || ci->delegatedNames.count(m)) return std::nullopt;
+    Value l = I.methodCall(inv, viaHash ? "hash" : "list", ValueList{});
+    if (l.t == VT::Object) return std::nullopt;
+    if (m == "values" && l.t == VT::Array) return l;   // Any.values IS the list, not a Seq over it
+    return I.methodCall(l, m, std::move(args), rwArgs);
+}
+
+// `@$obj`, `|$obj`, `%$obj`: the object's `cache`, `Slip` or `hash` — its own
+// method of that name, or Any's over its `list` (above). nullopt for an object
+// that writes neither, which is what it always was: the one item, or the
+// built-in it is underneath.
+std::optional<Value> objectInContext(Interpreter& I, const Value& v, const char* how) {
+    if (v.t != VT::Object || !v.obj() || !v.obj()->cls) return std::nullopt;
+    if (!realMethod(v.obj()->cls.get(), how) && !listsItself(v, how)) return std::nullopt;
+    Value r = I.methodCall(v, how, ValueList{});
+    if (r.t == VT::Object && r.obj() == v.obj()) return std::nullopt;
+    return r;
+}
 
 // `self!name` is resolved in the package it is WRITTEN in, as Rakudo resolves
 // it: in a class's method, that class's own `!name`, even when the object is
