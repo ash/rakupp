@@ -45,6 +45,11 @@ int grammarFastMode() {
 namespace {
 struct FastDecline { const char* why; };
 [[noreturn]] void fastDecline(const char* why) { throw FastDecline{why}; }
+// A decline after the program's code has run: parse() cannot be asked instead.
+[[noreturn]] void gaveUpAfterCode(const char* why) {
+    throw RakuError{Value::typeObj("X::AdHoc"), std::string("the compiled grammar matcher gave up after running code (")
+                    + why + "); run with RAKUPP_GRAMMAR_FAST=0 and please report it"};
+}
 }
 
 struct GrammarFast {
@@ -149,7 +154,8 @@ struct GrammarFast {
         std::unordered_map<const void*, std::shared_ptr<LtmNfa>> guestNfa;
         bool usesParams = false;   // some rule has parameters: scope_ / homes_ are kept in step
         // a rule calls a method of the grammar: a parse must be prepared to
-        // take it (needPrep), and then every rule is prepared (hasMethods)
+        // take it (needPrep), and then every rule is prepared (hasMethods).
+        // So it is when a rule's code names the cursor (cursorNamed).
         bool needPrep = false, hasMethods = false;
         std::unordered_set<std::string> retried;
     };
@@ -1002,15 +1008,21 @@ struct GrammarFast {
     }
     // The method's own `self.rule(…)`: that rule, here and now, for its first
     // answer (RxCursorCall::callRule). Its action fires before the method goes on.
+    // (The caller is the program's code, mid-block: a decline here cannot be
+    // a decline of the parse any more, and the block's runner lets nothing but
+    // an error of the program's through. So it is said as one.)
     bool cursorRule(const std::string& name, const std::string& args, long pos, ParseNode& out) {
         static const std::string key = "\x01cursor";
         const NameMeta& meta = gm.nameMeta(name);
-        if (meta.viaHow) fastDecline("a metaclass that overrides find_method");
         const size_t base = stk.size();
         long e;
-        if (meta.rule && !meta.proto && (!meta.noArg || !args.empty()))
-            e = callArgs(meta, name, args, key, false, pos, nullptr);
-        else e = callName(meta, name, key, false, pos);
+        try {
+            if (meta.viaHow) fastDecline("a metaclass that overrides find_method");
+            if (meta.rule && !meta.proto && (!meta.noArg || !args.empty()))
+                e = callArgs(meta, name, args, key, false, pos, nullptr);
+            else e = callName(meta, name, key, false, pos);
+        }
+        catch (const FastDecline& d) { gaveUpAfterCode(d.why); }
         const bool ok = e >= 0 && stk.size() > base;
         if (ok) out = std::move(stk.back().pn);
         if (stk.size() > base) stk.erase(stk.begin() + (long)base, stk.end());
@@ -1258,8 +1270,24 @@ struct GrammarFast {
         if (f.k == FK::Sub && !f.inl && f.n->ruleName != "sym") prepName(f.n->ruleName, seen);
         for (auto& kd : f.kids) prepWalk(fr, kd, seen);
     }
+    // The program's code calls a rule by name through the cursor — `self.num`
+    // in a block, an assertion, `:my`, an argument or a default; `self."$n"()`;
+    // a `self` handed to a sub or kept in a variable — and no rule's text need
+    // name that rule as `<num>`. So a rule whose text names the cursor asks for
+    // what a method asks for: every rule of the grammar prepared, not only
+    // those the entry rule reaches. (A literal 'self' in a pattern asks too.)
+    void cursorNamed(const NameMeta& meta) {
+        if (state->hasMethods || !meta.rule) return;
+        const auto& rule = *static_cast<const GrammarMatcher::Rule*>(meta.rule);
+        auto names = [](const std::string& text) { return text.find("self") != std::string::npos; };
+        bool any = names(rule.pattern);
+        for (auto& p : rule.params) any = any || names(p);
+        for (auto& lc : rule.lits) any = any || names(lc.pattern);
+        if (any) state->hasMethods = true;
+    }
     void prepRule(const NameMeta& meta, const std::string& name, std::unordered_set<const NameMeta*>& seen) {
         if (meta.viaHow) fastDecline("a metaclass that overrides find_method");
+        cursorNamed(meta);
         if (meta.isMethod || meta.isWs || !meta.rule) return;
         if (!seen.insert(&meta).second) return;
         if (!meta.noArg) { trialRule(meta, name, seen); return; }
@@ -2028,9 +2056,7 @@ bool GrammarMatcher::fastParse(const std::string& input, const std::string& top,
     }
     catch (const FastDecline& d) {
         why = d.why;
-        if (effectsDone)
-            throw RakuError{Value::typeObj("X::AdHoc"), std::string("the compiled grammar matcher gave up after running code (")
-                            + d.why + "); run with RAKUPP_GRAMMAR_FAST=0 and please report it"};
+        if (effectsDone) gaveUpAfterCode(d.why);
     }
     // The stack guard: a rule that calls itself before it matches anything, or
     // a text nested too deep. parse() would only walk the same descent to the

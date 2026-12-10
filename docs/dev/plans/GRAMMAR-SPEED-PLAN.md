@@ -1150,6 +1150,46 @@ takes about an hour on a quiet machine and was not run.
 The difference in the step limit, above, is now what a user meets: a text
 that ran `parse()` into the limit matches.
 
+### A rule only the program's code calls (2026-12-10)
+
+`self.num` in a block, an assertion, `:my`, an argument or a quantifier's
+count is a rule call no rule's text shows as `<num>`. `prepareTop` lowered
+what the entry rule reaches by name, so `num` was lowered when the block
+called it, mid-match, and a `num` with code of its own declined there
+("code in a rule"): after code had run, inside the caller's block. The
+block's runner lets through only the program's own errors, so the decline
+vanished and the block simply ended at the call: nothing printed after it, an
+assertion decided by whatever came before. The sibling gate had one such
+probe (`grammar-self-is-the-cursor/rulecall-my`); of 35 written for the
+class, 31 differed from the interpreter's matcher.
+
+- **A rule whose text names the cursor asks for every rule** (`cursorNamed`,
+  from `prepRule`): the word `self` anywhere in its pattern, its parameters
+  or a `multi` candidate sets `State::hasMethods`, which is what a grammar
+  method sets, and for the same reason. The cursor may be used at once,
+  called by a name in a string, handed to a sub or kept in a variable for
+  another rule's block; all of them start from the word. A pattern that
+  matches the text `self` asks too, and costs only the lowering.
+- **A decline in `cursorRule` is an error** (`gaveUpAfterCode`, the message
+  `fastParse` already had for a decline after code): it cannot be the
+  parse's decline any more, and it must not be lost in the block's runner.
+  Nothing is known to reach it now.
+
+A grammar with such code and a rule this matcher declines anywhere is now
+declined whole, where before the rules the entry rule does not reach did not
+count. That is what a grammar with a method already had.
+
+**Checked.** `t/siblings/families/grammar-code-calls-rule.txt` (35 probes:
+31 agree with Rakudo flag off and on; the other four differ in both
+matchers and are listed) and `t/fixtures/grammar-fast-cursor.raku` under
+`t/regression/grammar-fast.raku` (16 grammars, 76 lines the same flag off,
+on and in check mode; 33 parses taken, none declined).
+
+Open in both matchers, from those four: the Match a failed `self.rule`
+answers (Nil here, a failed cursor in Rakudo), `.made` of what it answers,
+a second call at the same place (memoised here: its block and its action
+run once), and `$m<d>` after `<d>+` in the callee.
+
 ## Gates
 
 Every batch: jg.raku check on BOTH engines, canon byte-identical on the
