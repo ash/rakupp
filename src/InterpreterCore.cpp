@@ -5348,32 +5348,11 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 // a fresh one (HTTP::Tiny's `:%headers is copy` mutates its copy;
                 // sharing leaked host/user-agent back into the caller's hash)
                 Value bv = it->second;
-                if (p.sigil == '@') {
-                    // a CArray binds AS ITSELF here too (see the positional arm)
-                    if (isCArrayValue(bv)) { bv.itemized = false; }
-                    // …and the same refusal: `sub f(:@a)` given 42, a Str or Nil
-                    // is a binding failure, not a one-element array
-                    else if (notPositionalArg(bv)) refuseNotPositional(p, bv);
-                    // …and the same List-vs-Array rule as the positional arm below:
-                    // binding never itemises, so `sub f(:@c)` called with a List
-                    // keeps a List, whose slots are bare and therefore spread under
-                    // `.flat`. This arm was found by asking where else the
-                    // positional bug could live, after it shipped wrong RIPEMD
-                    // hashes in v3.21.0 — it is the same defect, one path over.
-                    else if (bv.t == VT::Array && bv.itemized) {
-                        Value u = bv; u.itemized = false;
-                        if (u.isList && u.s == "Seq") { u.seqTouch(); u.s.clear(); }   // a Seq in a `$`
-                        bv = u.isList ? u : coerceArray(u);
-                    }
-                    else if (bv.t == VT::Array && !p.isCopy && listInHand(bv)) {
-                        if (bv.s == "Seq") bv.s.clear();   // a reified Seq binds as a List
-                    }
-                    else {
-                        bv = coerceArray(bv);
-                        // …and so does a lazy one, still lazy
-                        if (!p.isCopy && bv.t == VT::Array && bv.s == "Seq") bv.s.clear();
-                    }
-                }
+                // (an `@` one through the positional's own routine: this arm had a
+                // copy of its rules, each added after it was found missing here,
+                // and still coerced a Range the positional arm holds — `sub f(:@a)`
+                // given `1..*` could not answer `@a.max`)
+                if (p.sigil == '@') bindAtParam(p, bv, false);
                 else if (p.sigil == '%') bindAssocArg(p, bv, false);
                 else if (p.sigil == '&' && p.type.empty() && notCallableArg(bv)) refuseNotCallable(p, bv);
                 // coercion type on a NAMED param (`IO:D() :$cwd`) — the positional
@@ -6494,8 +6473,10 @@ void Interpreter::bindAtParam(const Param& p, Value& v, bool lax) {
     // with `1..3` holds the Range (`@x.^name` is Range in Rakudo)
     // rather than a copy of its elements. (A typed `Int @x` still
     // coerces below and judges the Array, as before.)
-    else if (v.t == VT::Range && !p.isCopy && !v.itemized &&
+    // …one held in a `$` too, as an itemized List binds as the List it is.
+    else if (v.t == VT::Range && !p.isCopy &&
              (p.type.empty() || p.type == "Any" || p.type == "Mu")) {
+        v.itemized = false;
     }
     // a definite scalar is no Positional: `sub f(@a) {}; f(1)` is a
     // binding failure, not a one-element array — and nor is Nil, Any

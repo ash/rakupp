@@ -1,0 +1,96 @@
+# #320: Math::Matrix's `submatrix(:@rows = …)` asks `@rows.max == Inf` of `rows => 1..*`, and
+# died "Cannot max a lazy list": the named parameter had turned the Range into a lazy Array.
+# The class: a Range bound to an `@` name is that Range, however it is bound: a positional
+# parameter, a named one (required, with a default, on a method, a block), `:=`, and whether
+# it is written in place or held in a `$`. Copying (`is copy`, `=`, a slurpy) makes an Array.
+=== positional
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(@a) { show @a }; f(3..*); f(3..7);
+=== named
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a) { show @a }; f(a => 3..*); f(a => 3..7); f(:a(3..*));
+=== named-with-default
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a = (1, 2)) { show @a }; f(a => 3..*); f();
+=== named-required
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a!) { show @a }; f(a => 3..*);
+=== named-two
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a, :@b) { show @a; show @b }; f(a => 1..*, b => 2..5);
+=== optional
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(@a?) { show @a }; f(3..*);
+=== method-named
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+class C { method m(:@a) { show @a } }; C.m(a => 3..*); C.new.m(a => 3..7);
+=== method-positional
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+class C { method m(@a) { show @a } }; C.m(3..*);
+=== multi-named
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+multi f(Int $x) { 'int' }; multi f(:@a) { show @a }; f(a => 3..*);
+=== block-named
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+my $b = -> :@a { show @a }; $b(a => 3..*);
+=== block-positional
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+my $b = -> @a { show @a }; $b(3..*);
+=== held-in-scalar-positional
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(@a) { show @a }; my $r = 3..*; f($r); my $s = 3..7; f($s);
+=== held-in-scalar-named
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a) { show @a }; my $r = 3..*; f(a => $r);
+=== slipped-hash
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a) { show @a }; my %h = a => 3..*; f(|%h);
+=== parenthesised-and-Inf
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a) { show @a }; f(a => (3..*)); f(a => 3..Inf); f(a => 3..^Inf);
+=== string-range
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a) { show @a }; f(a => 'x'..'z'); sub g(@a) { show @a }; g('x'..'z');
+=== bind
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+my @b := 3..*; show @b; my @c := 3..7; show @c;
+=== bind-later
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+my @b; @b := 3..7; show @b; say @b[1]; say @b.elems;
+=== bind-used
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+my @b := 3..7; say @b.sum; say @b.map(* * 2); for @b { print $_ }; say '';
+=== signature-bind
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+my (:@a) := \(a => 3..*); show @a;
+=== is-copy
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(@a is copy) { say @a.^name; @a.push(9); say @a.elems }; f(3..5); sub g(:@a is copy) { say @a.^name }; g(a => 3..5);
+=== slurpy
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(*@a) { say @a.^name, ' ', @a.is-lazy }; f(3..*); sub g(+@a) { say @a.^name, ' ', @a.is-lazy }; g(3..*);
+=== assigned
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+my @a = 3..7; say @a.^name, ' ', @a.max;
+=== typed-parameter
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(Int @a) { 'ok' }; say (try f(1..3)) // 'refused'; sub g(Int :@a) { 'ok' }; say (try g(a => 1..3)) // 'refused';
+=== typed-named-untyped-array
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub g(Int :@a) { 'ok' }; say (try g(a => [1, 2])) // 'refused'; my Int @t = 1, 2; say g(a => @t);
+=== raw-and-scalar
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(\a) { show a }; f(3..*); sub g($a) { show $a }; g(3..*);
+=== the-reported-shape
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub sub-rows(:@rows = (^3).list) { @rows.max == Inf ?? "from {@rows.min}" !! @rows.list.raku }
+say sub-rows(rows => 1..*); say sub-rows(rows => (1, 2)); say sub-rows(rows => 1..2); say sub-rows();
+=== named-list-kinds-unchanged
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a) { say @a.^name, ' ', @a.elems }; f(a => (1, 2, 3)); f(a => [1, 2, 3]); my @x = 1, 2; f(a => @x); f(a => (1, 2).Seq); f(a => $[1, 2]); f(a => $(1, 2));
+=== named-refuses-a-scalar
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a) { 'ok' }; say (try f(a => 42)) // 'refused'; say (try f(a => 'x')) // 'refused';
+=== named-writes-through
+sub show(\v) { say v.^name, ' ', (try v.max) // 'died', ' ', (try v.min) // 'died', ' ', v.is-lazy }
+sub f(:@a) { @a.push(9) }; my @x = 1, 2; f(a => @x); say @x.raku;

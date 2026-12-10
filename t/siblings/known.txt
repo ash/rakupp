@@ -561,3 +561,4 @@ object-list-view/is-hash-own-hash
 object-list-view/mixin-list
 object-list-view/operators
 object-list-view/sub-forms
+range-bound-to-array-name/signature-bind
