@@ -20,6 +20,14 @@ struct ModuleScan {
     std::vector<Op> ops;                      // in the order they are registered
     std::vector<std::string> sigilless;       // constants, and the members of exported enums
     std::vector<std::string> declTypes;       // …and the enums
+    // What it hands on of the names it imports itself. Nothing, unless it has
+    // an export mechanism besides `is export`; Named: those its text mentions
+    // (`sub EXPORT { Map.new('&tr' => &tr) }`); All: it copies a stash
+    // (`Other::EXPORT::DEFAULT::.pairs`), and the text does not say what is in it.
+    enum class HandsOn { Nothing, Named, All } handsOn = HandsOn::Nothing;
+    std::string text;                         // Named: the source, to look a name up in
+    bool mentionsSub(const std::string& name) const;   // `&name`, as a whole word
+    bool mentions(const std::string& name) const { return text.find(name) != std::string::npos; }
 };
 
 // The scan of `src`, made by `read` the first time this text is met.

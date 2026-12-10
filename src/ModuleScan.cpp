@@ -45,6 +45,7 @@ const char* differs(const ModuleScan& a, const ModuleScan& b) {
     if (a.terms != b.terms) return "terms";
     if (a.sigilless != b.sigilless) return "sigilless names";
     if (a.declTypes != b.declTypes) return "enums";
+    if (a.handsOn != b.handsOn || a.text != b.text) return "what it hands on";
     if (a.ops.size() != b.ops.size()) return "operators";
     for (size_t i = 0; i < a.ops.size(); i++)
         if (a.ops[i].cat != b.ops[i].cat || a.ops[i].name != b.ops[i].name || a.ops[i].decl != b.ops[i].decl ||
@@ -56,6 +57,16 @@ const char* differs(const ModuleScan& a, const ModuleScan& b) {
 // using it again starts over now and then, rather than keeping every version.
 constexpr size_t kMaxKept = 1024;
 } // namespace
+
+bool ModuleScan::mentionsSub(const std::string& name) const {
+    const std::string n = "&" + name;
+    for (size_t p = text.find(n); p != std::string::npos; p = text.find(n, p + 1)) {
+        const unsigned char c = p + n.size() < text.size() ? (unsigned char)text[p + n.size()] : 0;
+        if (!(c >= 0x80 || c == '_' || c == '-' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+            return true;
+    }
+    return false;
+}
 
 std::shared_ptr<const ModuleScan> moduleScanOf(const std::string& src,
                                                std::shared_ptr<const ModuleScan> (*read)(const std::string&)) {

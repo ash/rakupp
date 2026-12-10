@@ -322,7 +322,7 @@ private:
     // `sub div(…)`, `sub min(…)`. At term position such a name is that sub's
     // call, not the operator — `say div "x"` is `say(div("x"))` — which is the
     // reading Rakudo gives once `&div` is in scope. Filled from this file's own
-    // declarations and from scanOpsIn's read of an imported module's source.
+    // declarations and from takeModule's read of an imported module's source.
     std::set<std::string> wordInfixSubs_;
     // Statement KEYWORDS this unit also declares as routines (`sub if {…}`).
     // Tight against `(`, such a name is that routine's CALL and not the keyword
@@ -331,7 +331,7 @@ private:
     // diagnostic, it always had. See kNeedsEndKeyword in Parser.cpp.
     std::set<std::string> kwNamedSubs_;
     // Capitalized names this unit declares a routine of, anywhere in it, or a
-    // module it uses does (scanOpsIn). Before a `{` such a name is that
+    // module it uses does (takeModule). Before a `{` such a name is that
     // routine's listop call — `Foo { … }` passes the block, as Rakudo reads it —
     // where any other capitalized name is a type with a block after it (#198).
     std::set<std::string> capSubNames_;
@@ -392,7 +392,7 @@ private:
     // recorded as parseClass/parseSubset/parseEnum see them, handed to the
     // Program at the end of parseProgram.
     std::set<std::string> declTypeNames_;
-    std::set<std::string> usedTypeNames_;      // …and those a `use`d module declares (scanOpsIn): parse-time only
+    std::set<std::string> usedTypeNames_;      // …and those a `use`d module declares (takeModule): parse-time only
     std::set<std::string> typeCaptureNames_;   // `::T` in a signature: a type VARIABLE, no class
     // a class declared `is T` where T is only a capture so far — checked once the
     // unit's own classes are all known (a real class of that name makes it fine)
@@ -568,10 +568,23 @@ private:
     int infixBpOf(const std::string& op) const;    // binding power of a named infix (builtin or user)
     // `use Foo` where Foo declares operators: find its source and register them,
     // so `$c ◐ 20` parses in the importing file. True: the LEXER must re-read it.
-    bool scanModuleOps(const std::string& module);
-    bool scanOpsIn(const std::string& src, const std::string& srcPath); // the scan itself, shared by the disk and embedded paths
+    // `names` is false for what loads the module and imports nothing (`need M`,
+    // `use M ()`): then only its types are known here.
+    bool scanModuleOps(const std::string& module, bool names = true);
+    struct SeenModule {
+        std::shared_ptr<const ModuleScan> scan;   // null: no source was found, or none is wanted
+        size_t at = 0;                            // its source, in opScanned_
+        bool slang = false;                       // it registers one
+        bool full = false;                        // this file uses it itself, and has all it gives
+        std::set<std::string> ways;               // …and the ways through other modules it was taken by
+    };
+    SeenModule& seeModule(const std::string& module);
+    // Take what module `s` gives this file. `via`: the modules it comes through
+    // that hand on only what they name; `names` false: one of them hands on
+    // nothing. True: the lexer must read this file again.
+    bool takeModule(SeenModule& s, const std::vector<const ModuleScan*>& via, bool names);
     static std::shared_ptr<const ModuleScan> readModuleText(const std::string& src);   // …and its part that is the module's alone
-    std::map<std::string, bool> scannedMods_;      // modules already scanned for operators → registers a slang
+    std::map<std::string, SeenModule> scannedMods_;
     bool lastScanSlang_ = false;                   // …and whether the one just scanned registers a slang
     void activateSlang(const std::string& module); // run it, arm its seams, re-lex the rest of the unit
     bool slangSpacedCall(const std::string& name) const; // Tuxic: `name (args)` is a call with those args

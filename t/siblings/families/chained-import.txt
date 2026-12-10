@@ -1,0 +1,69 @@
+# What a module imports is its own: a file that uses the module gets only what the module exports.
+# The parser reads a module's `use`s too, for one that passes names on (`sub EXPORT`, `package
+# EXPORT`), and took every name along any chain: with a `sub tr` two modules away, `tr/a/b/` here
+# was a call. The class: a name two modules away changes how this file is read only when the
+# module between hands it on. Every kind of name the parser learns: quote words, word infixes,
+# operators, terms, constants, enum members, types, capitalised subs.
+#?args -I ../lib
+=== tr
+use Uses; my $s = 'abc'; $s ~~ tr/a/x/; say $s; say uses();
+=== q
+use Uses; say q{a b}; say q[c]; say q/d/; say Q{e}; say qw<f g>;
+=== s-m
+use Uses; my $x = 'abc'; $x ~~ s/b/-/; say $x; say so $x ~~ m/c/; say $x.subst(/a/, 'z');
+=== word-infix
+use Uses; say 7 div 2; say 3 min 2; say [min] 4, 5; say min(8, 9);
+=== op-unknown
+use Uses; say (try EVAL '2 ⊞ 3') // 'none'; say (try EVAL '√9') // 'none'; say (try EVAL '4‼') // 'none';
+=== op-syntax
+use Uses; say 2 ⊞ 3;
+=== prefix-syntax
+use Uses; say √9;
+=== circumfix-syntax
+use Uses; say ⟦5⟧;
+=== own-op
+use Uses; sub infix:<⊞>($a, $b) is looser(&infix:<+>) { "($a:$b)" }; say 1 * 2 ⊞ 3 * 4; say uses();
+=== own-word-op
+use Uses; sub infix:<joins>($a, $b) is tighter(&infix:<*>) { $a + $b }; say 2 * 3 joins 4;
+=== own-term
+use Uses; sub ℵ($x) { "sub $x" }; say ℵ 5; constant ROOK = 3; say ROOK + 1;
+=== own-space-sub
+use Uses; sub SPACE(*@a) { "sub @a[]" }; say SPACE 'x', 'y'; sub rook($x) { "sub $x" }; say rook -1;
+=== own-cap
+use Uses; sub Cap(&b) { b() ~ '!' }; say Cap { 5 };
+=== own-tr
+use Uses; sub tr($x) { "own $x" }; say tr('a'); say uses();
+=== deep
+use UsesUses; say deep(); my $s = 'abc'; $s ~~ tr/b/y/; say $s; say q{z}; say 9 div 2;
+=== inner-use
+use Inner; say inner(); say outside(); my $s = 'abc'; $s ~~ tr/b/y/; say $s;
+=== direct
+use Base; say tr('a'); say q('b'); say div('c'); say 2 * 3 ⊞ 4; say √9; say 4‼; say ⟦5⟧; say ℵ₀; say SPACE ~ 1; for rook { say .value }
+=== direct-after-chain
+use Uses; use Base; say tr('a'); say q('b'); say div('c'); say 2 * 3 ⊞ 4; say √9; say 4‼; say ⟦5⟧; say ℵ₀; say SPACE ~ 1; for rook { say .value }; say uses();
+=== direct-before-chain
+use Base; use Uses; say tr('a'); say q('b'); say 2 * 3 ⊞ 4; say ℵ₀; say SPACE ~ 1; say uses();
+=== direct-after-deep
+use UsesUses; use Base; say deep(); say tr('a'); say q('b'); say 2 * 3 ⊞ 4; say ⟦5⟧;
+=== re-export-sub
+use ReSub; say tr('a'); say q('b'); say div('c'); say 2 * 3 ⊞ 4; say SPACE ~ 1; say ℵ₀;
+=== re-export-after-chain
+use Uses; use ReSub; say uses(); say tr('a'); say q('b'); say 2 * 3 ⊞ 4; say SPACE ~ 1;
+=== re-export-twice
+use ReSubUse; say tr('a'); say 2 * 3 ⊞ 4;
+=== re-export-package
+use RePkg; say tr('a'); say 2 * 3 ⊞ 4; say q('b');
+=== own-export-sub
+use OwnExport; say hello(); my $s = 'abc'; $s ~~ tr/a/x/; say $s; say q{b}; say 7 div 2;
+=== re-export-other
+use ReUses; say uses(); my $s = 'abc'; $s ~~ tr/a/x/; say $s; say q{b};
+=== block-use
+{ use Base; say tr('a'); say 2 * 3 ⊞ 4 }; { use Uses; say uses() }
+=== block-use-after
+{ use Uses; say uses() }; my $s = 'abc'; $s ~~ tr/a/x/; say $s; { use Base; say tr('b') }
+=== eval
+use Uses; say EVAL 'my $s = "abc"; $s ~~ tr/a/x/; $s'; say EVAL 'q{a b}'; say EVAL 'use Base; tr("e")';
+=== types
+use Uses; use Base; for BaseThing -> $t { say $t.t }; say BaseThing.new.t;
+=== need
+need Base; my $s = 'abc'; $s ~~ tr/a/x/; say $s; say q{b};

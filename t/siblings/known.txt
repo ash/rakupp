@@ -543,8 +543,9 @@ whatever-key-value/match-adverb
 grammar-parsed-again/param-role
 module-scanned-again/block-scope
 module-scanned-again/eval-again
-module-scanned-again/not-through
-module-scanned-again/quote-sub
+chained-import/inner-use
+chained-import/re-export-package
+chained-import/re-export-sub
 buf-param-grown/assigned-is-shared
 buf-param-grown/block-placeholder
 buf-param-grown/placeholder-sub

@@ -737,7 +737,7 @@ int Parser::infixBpOf(const std::string& op) const {
 
 // A precedence or associativity trait on a declared infix, kept in the tables
 // the expression parser reads — for the file's own `sub infix:<…>` (parseSub)
-// and for one a module exports (scanOpsIn), so the two cannot drift. `arg` is
+// and for one a module exports (takeModule), so the two cannot drift. `arg` is
 // what the trait names: an operator in any spelling (`&infix:<+>`, `&infix:«+»`,
 // `&[**]`, `*`), or the associativity's word. A `sub` (no multi candidate) that
 // gives a BUILT-IN spelling traits declares an operator of its own, as in
@@ -912,18 +912,30 @@ bool wordInfixIsRoutine(std::string_view n);
 bool Parser::isWordInfixName(const std::string& n) { return rakupp::isWordInfixName(n); }
 bool Parser::wordInfixIsRoutine(const std::string& n) { return rakupp::wordInfixIsRoutine(n); }
 
-bool Parser::scanModuleOps(const std::string& module) {
-    lastScanSlang_ = false;
-    if (module.empty() || module[0] == 'v') return false;
-    auto [seen, fresh] = scannedMods_.emplace(module, false);
-    // Scanned already — through a module that uses it, which arms nothing — but
-    // a `use` of it HERE is still a slang's (Text::CSV's tests `use Slang::Tuxic`
+bool Parser::scanModuleOps(const std::string& module, bool names) {
+    SeenModule& s = seeModule(module);
+    // Seen already through a module that uses it, which arms nothing, it is
+    // still a slang's when `use`d HERE (Text::CSV's tests `use Slang::Tuxic`
     // after `use Text::CSV`, which uses it too, and were read without it)
-    if (!fresh) { lastScanSlang_ = seen->second; return false; }
+    lastScanSlang_ = s.slang;
+    return takeModule(s, {}, names);
+}
+
+// The module by that name, its source found and read the first time.
+Parser::SeenModule& Parser::seeModule(const std::string& module) {
+    auto [it, fresh] = scannedMods_.emplace(module, SeenModule());
+    SeenModule& s = it->second;
+    if (!fresh || module.empty() || module[0] == 'v') return s;
+    auto found = [&](const std::string& src, const std::string& path) -> SeenModule& {
+        s.at = opScanned_.size();
+        opScanned_.push_back({path, src});
+        s.scan = moduleScanOf(src, &Parser::readModuleText);
+        return s;
+    };
     // A module compiled into this binary answers before the disk is consulted.
     if (const std::string* emb = rakuppEmbeddedModuleSource(module)) {
-        lastScanSlang_ = seen->second = module != "Slangify" && module != "if" && module.rfind("L10N::", 0) != 0 && rakuppIsSlangSource(*emb);
-        return scanOpsIn(*emb, "<embedded:" + module + ">");
+        s.slang = module != "Slangify" && module != "if" && module.rfind("L10N::", 0) != 0 && rakuppIsSlangSource(*emb);
+        return found(*emb, "<embedded:" + module + ">");
     }
     // A module the COMPILER answers is never loaded, so its operators can never
     // be imported and scanning it is work for nothing — 10.2 ms when the name is
@@ -932,7 +944,7 @@ bool Parser::scanModuleOps(const std::string& module) {
     // scanned normally; the check below is directory-only on purpose, since
     // consulting the store is the expense being skipped.
     if (rakuppCompilerAnswersModule(module) &&
-        !moduleFileOnPath(module, libPaths_, langRev_ >= 2)) return false;
+        !moduleFileOnPath(module, libPaths_, langRev_ >= 2)) return s;
     // The SAME resolution the loader performs: the lib search path first, then
     // the installed CompUnit repositories. Searching only lib paths here meant a
     // zef-INSTALLED module was never scanned, so the operators and the sigilless
@@ -940,14 +952,14 @@ bool Parser::scanModuleOps(const std::string& module) {
     // the normal case, not the exotic one. (`SPACE ~ $word` in an installed
     // Text::Utils parsed as a call to `SPACE`.)
     std::string src, srcPath;
-    if (!rakuppFindModuleSource(module, libPaths_, srcPath, src, langRev_ >= 2) || src.empty()) return false;
+    if (!rakuppFindModuleSource(module, libPaths_, srcPath, src, langRev_ >= 2) || src.empty()) return s;
     // Slangify is the interface, never a slang; an L10N dist registers one too,
     // but what it carries is a keyword table, applied by the token rewrite
     // (Interpreter::applyL10NSlang) before this parser ever ran
     // `if` is answered by the parser itself (the `:if(EXPR)` pair on a later
     // `use`), so its actions-only slang is never activated — see loadModule.
-    lastScanSlang_ = seen->second = module != "Slangify" && module != "if" && module.rfind("L10N::", 0) != 0 && rakuppIsSlangSource(src);
-    return scanOpsIn(src, srcPath);
+    s.slang = module != "Slangify" && module != "if" && module.rfind("L10N::", 0) != 0 && rakuppIsSlangSource(src);
+    return found(src, srcPath);
 }
 
 // A module can add a PACKAGE DECLARATOR — its own spelling of `class` — by
@@ -957,7 +969,7 @@ bool Parser::scanModuleOps(const std::string& module) {
 //
 // after which `model Foo { … }` declares a class whose metaobject is that HOW.
 // The keyword has to be known while the importing file is PARSED, so it is read
-// off the module's source the same way its operators are — see scanOpsIn, whose
+// off the module's source the same way its operators are — see takeModule, whose
 // `sub infix:<…>` scan this sits beside. The alternative spelling assigns the
 // stash slot directly (`EXPORTHOW::DECLARE::<model> = …`), and both are read.
 // `my &infix:<plus> = sub ($a, $b) {…}` and its siblings. The operator table is
@@ -1150,7 +1162,7 @@ void Parser::scanDeclaratorsIn(const std::string& src) {
 // What a module's text declares that a file using it must know while it is
 // parsed: the answer to every question that is about the text alone. What an
 // importing file makes of it (its operator table, what it has noted already,
-// whether it must be lexed again) is scanOpsIn's, and is worked out per file.
+// whether it must be lexed again) is takeModule's, and is worked out per file.
 std::shared_ptr<const ModuleScan> Parser::readModuleText(const std::string& src) {
     auto m = std::make_shared<ModuleScan>();
     // A module that declares `sub div` / `sub min` exports a name this file will
@@ -1329,15 +1341,50 @@ std::shared_ptr<const ModuleScan> Parser::readModuleText(const std::string& src)
             m->declTypes.insert(m->declTypes.end(), one.declTypeNames_.begin(), one.declTypeNames_.end());
         } catch (...) {}
     }
+    // Does it hand on names it imported? By `sub EXPORT` or `package EXPORT`
+    // (as code, not in pod), or by exporting a code variable (`our &tr is export
+    // = &Other::tr`). Where a stash is read, what it holds is not in the text.
+    auto wordAt = [&](size_t at, size_t len) {
+        auto part = [](unsigned char c) { return ascii::isalnum(c) || c == '_'; };
+        return (!at || !part(src[at - 1])) && (at + len >= src.size() || !part(src[at + len]));
+    };
+    bool exports = false;
+    for (size_t pos = src.find("EXPORT"); pos != std::string::npos && !exports; pos = src.find("EXPORT", pos + 6))
+        exports = code[pos] && wordAt(pos, 6);
+    for (size_t pos = src.find('&'); pos != std::string::npos && !exports; pos = src.find('&', pos + 1)) {
+        size_t i = pos + 1;
+        while (i < src.size() && (ascii::isalnum((unsigned char)src[i]) || src[i] == '_' || src[i] == '-')) i++;
+        exports = code[pos] && i > pos + 1 && src.compare(i, 10, " is export") == 0;
+    }
+    if (exports || src.find("re-export") != std::string::npos) {
+        m->handsOn = ModuleScan::HandsOn::Named;
+        for (const char* stash : {"EXPORT::", "UNIT::", "MY::", "LEXICAL::", "OUTER::", "CALLER", "::(", ".WHO", "re-export"})
+            if (src.find(stash) != std::string::npos) m->handsOn = ModuleScan::HandsOn::All;
+        if (m->handsOn == ModuleScan::HandsOn::Named) m->text = src;
+    }
     return m;
 }
 
-bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
-    opScanned_.push_back({srcPath, src});
-    const std::shared_ptr<const ModuleScan> m = moduleScanOf(src, &Parser::readModuleText);
-    wordInfixSubs_.insert(m->wordInfixSubs.begin(), m->wordInfixSubs.end());
-    capSubNames_.insert(m->capSubs.begin(), m->capSubs.end());
+bool Parser::takeModule(SeenModule& s, const std::vector<const ModuleScan*>& via, bool names) {
+    if (!s.scan || s.full) return false;
+    std::string way = names ? "n" : "t";
+    if (names) for (const ModuleScan* v : via) way += std::to_string((uintptr_t)v) + ",";
+    if (!s.ways.insert(way).second) return false;   // (modules may use each other)
+    s.full = names && via.empty();
+    const std::shared_ptr<const ModuleScan> m = s.scan;
+    // A type is a type wherever it was declared, and knowing one takes nothing
+    // from this file. Every other name changes how the file is read, so it
+    // counts only when each module on the way hands it on.
     usedTypeNames_.insert(m->types.begin(), m->types.end());
+    declTypeNames_.insert(m->declTypes.begin(), m->declTypes.end());
+    auto sub = [&](const std::string& n) {
+        return names && std::all_of(via.begin(), via.end(), [&](const ModuleScan* v) { return v->mentionsSub(n); });
+    };
+    auto given = [&](const std::string& n) {
+        return names && std::all_of(via.begin(), via.end(), [&](const ModuleScan* v) { return v->mentions(n); });
+    };
+    for (auto& n : m->wordInfixSubs) if (sub(n)) wordInfixSubs_.insert(n);
+    for (auto& n : m->capSubs) if (sub(n)) capSubNames_.insert(n);
     // …and the ones that collide with a QUOTE form (`sub tr`, `sub q`). Those are
     // decided in the lexer, which ran before this file's `use` was reached, so the
     // rest of the unit is re-lexed with them vetoed — the path a slang takes.
@@ -1345,7 +1392,7 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
     // names matter here — where the module happened to declare them says
     // nothing about where they are visible in THIS file.
     const size_t quoteWordsBefore = quoteWordSubs_.size();
-    quoteWordSubs_.insert(m->quoteWords.begin(), m->quoteWords.end());
+    for (auto& n : m->quoteWords) if (sub(n)) quoteWordSubs_.insert(n);
     // An operator spelling the built-in rules would split needs the same re-lex
     // (`(<&)` was `(` and a word list, `⨁⨁` two `⨁`s). The answer goes back to
     // the `use`, which re-lexes once.
@@ -1354,12 +1401,13 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
     // `EXPORT` sub — passes on its operators and its `sub tr`/`sub div` too, so
     // the scan has to follow the `use`. Without this, `use Monarch` left `tr { … }`
     // reading as a transliteration: the block ran, built nothing, and the table
-    // came out empty with no error anywhere. `scannedMods_` stops the recursion.
-    for (const std::string& mod : m->uses) {
-        bool wasSlang = lastScanSlang_;
-        relex |= scanModuleOps(mod);
-        lastScanSlang_ = wasSlang;   // only the module the USER named may arm a slang
-    }
+    // came out empty with no error anywhere. One that does not is the end of the
+    // way for names: its imports are its own, and a `sub tr` among them took
+    // `tr/a/b/` from every file that used it.
+    std::vector<const ModuleScan*> on = via;
+    if (m->handsOn == ModuleScan::HandsOn::Named && std::find(on.begin(), on.end(), m.get()) == on.end()) on.push_back(m.get());
+    for (const std::string& mod : m->uses)
+        relex |= takeModule(seeModule(mod), on, names && m->handsOn != ModuleScan::HandsOn::Nothing);
     // an operator spelled only in ASCII operator characters is almost certainly a
     // REDECLARATION of a built-in (`multi infix:<*>(Color, Real)`); registering it
     // as a user op would give it the default precedence and silently reshape every
@@ -1378,12 +1426,14 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
         return true;
     };
     for (const std::string& name : m->terms) {
+        if (!given(name)) continue;
         sigilless_.insert(name);
         relex |= termSubs_.insert(name).second && lexesSplitUnlessNoted(name, true);   // `ℵ₀ℵ₀`
     }
     for (const ModuleScan::Op& op : m->ops) {
         const std::string &name = op.name, &decl = op.decl, &c1 = op.cat;
         const bool multi = op.multi;
+        if (!given(name)) continue;
         if (c1 == "circumfix" || c1 == "postcircumfix") {
             size_t sp = name.find(' ');
             if (sp == std::string::npos) continue;
@@ -1431,9 +1481,8 @@ bool Parser::scanOpsIn(const std::string& src, const std::string& srcPath) {
             relex |= lexesSplitUnlessNoted(name, false);   // `√√`, `‼‼`
         }
     }
-    scanDeclaratorsIn(src);
-    sigilless_.insert(m->sigilless.begin(), m->sigilless.end());
-    declTypeNames_.insert(m->declTypes.begin(), m->declTypes.end());
+    if (given("EXPORTHOW")) scanDeclaratorsIn(std::string(opScanned_[s.at].second));   // (a copy: opScanned_ may grow)
+    for (auto& n : m->sigilless) if (given(n)) sigilless_.insert(n);
     return relex;
 }
 
@@ -16595,7 +16644,7 @@ StmtPtr Parser::parseStatementImpl() {
                 advance(); advance();
                 u->emptyImport = true;
             }
-            if (!u->isNo && u->fromLang.empty() && scanModuleOps(u->module)) relexForImports(); // its operators must parse HERE
+            if (!u->isNo && u->fromLang.empty() && scanModuleOps(u->module, !u->isNeed && !u->emptyImport)) relexForImports(); // its operators must parse HERE
             if (!u->isNo && u->module.compare(0, 6, "MONKEY") == 0)
                 monkeyScopes_.back() = 1; // use MONKEY-TYPING / use MONKEY (lexical)
             // `use lib` takes an expression unless it is the plain one-string form,

@@ -3,4 +3,4 @@
 # The gate passes these and fails on any other divergence. A probe that starts
 # to agree must come off this list (--tier=exe --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe --accept FAMILY).
-module-scanned-again/quote-sub
+chained-import/re-export-sub

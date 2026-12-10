@@ -42,6 +42,12 @@ here.*
   taken for a nested block's, so `.map({ "{$c}.{.uc}" => %h{$_} })` composed a
   Hash. With the item above, DSL::Entity::Geographics answers "Chicago United
   States" as under Rakudo.
+- **A module's imports are its own**: with `use A`, where A uses B and B exports
+  `sub tr`, `tr/a/b/` in your file was a parse error, and so were `q{…}`, `s///`
+  and `m//` after a `sub` of that name; B's constants and enum values hid your
+  own subs. A name reaches your file through A only when A hands it on, in a
+  `sub EXPORT` or a `package EXPORT`. `need B` and `use B ()` bring in no names
+  either.
 - **Compiled programs that answered differently**: `do { sub infix:<+>($, $) {
   9 }; 1 + 2 }` was 3, a Buf that a routine grew with `.append` did not change
   in the caller, and an operator imported by `EVAL 'use M; …'` lost its

@@ -1,0 +1,164 @@
+=== tr
+| xbc
+| my tr a my q b my div c 14 aleph _x
+[exit 0]
+=== q
+| a b
+| c
+| d
+| e
+| (f g)
+[exit 0]
+=== s-m
+| a-c
+| True
+| z-c
+[exit 0]
+=== word-infix
+| 3
+| 2
+| 4
+| 8
+[exit 0]
+=== op-unknown
+| none
+| none
+| none
+[exit 0]
+=== op-syntax
+[exit 1 X::Syntax::Confused]
+=== prefix-syntax
+[exit 1 X::Comp::Group]
+=== circumfix-syntax
+[exit 1 X::Comp::Group]
+=== own-op
+| (2:12)
+| my tr a my q b my div c 14 aleph _x
+[exit 0]
+=== own-word-op
+| 14
+[exit 0]
+=== own-term
+| sub 5
+| 4
+[exit 0]
+=== own-space-sub
+| sub x y
+| sub -1
+[exit 0]
+=== own-cap
+| 5!
+[exit 0]
+=== own-tr
+| own a
+| my tr a my q b my div c 14 aleph _x
+[exit 0]
+=== deep
+| my tr a my q b my div c 14 aleph _x xbc p q3
+| ayc
+| z
+| 4
+[exit 0]
+=== inner-use
+| my tr i
+| xbc
+| ayc
+[exit 0]
+=== direct
+| my tr a
+| my q b
+| my div c
+| 14
+| 3
+| 400
+| <<5>>
+| aleph
+| _1
+| 1
+[exit 0]
+=== direct-after-chain
+| my tr a
+| my q b
+| my div c
+| 14
+| 3
+| 400
+| <<5>>
+| aleph
+| _1
+| 1
+| my tr a my q b my div c 14 aleph _x
+[exit 0]
+=== direct-before-chain
+| my tr a
+| my q b
+| 14
+| aleph
+| _1
+| my tr a my q b my div c 14 aleph _x
+[exit 0]
+=== direct-after-deep
+| my tr a my q b my div c 14 aleph _x xbc p q3
+| my tr a
+| my q b
+| 14
+| <<5>>
+[exit 0]
+=== re-export-sub
+| my tr a
+| my q b
+| my div c
+| 14
+| _1
+| aleph
+[exit 0]
+=== re-export-after-chain
+| my tr a my q b my div c 14 aleph _x
+| my tr a
+| my q b
+| 14
+| _1
+[exit 0]
+=== re-export-twice
+| my tr a
+| 14
+[exit 0]
+=== re-export-package
+| my tr a
+| 14
+| my q b
+[exit 0]
+=== own-export-sub
+| hello my tr h
+| xbc
+| b
+| 3
+[exit 0]
+=== re-export-other
+| my tr a my q b my div c 14 aleph _x
+| xbc
+| b
+[exit 0]
+=== block-use
+| my tr a
+| 14
+| my tr a my q b my div c 14 aleph _x
+[exit 0]
+=== block-use-after
+| my tr a my q b my div c 14 aleph _x
+| xbc
+| my tr b
+[exit 0]
+=== eval
+| xbc
+| a b
+| my tr e
+[exit 0]
+=== types
+| thing
+| thing
+[exit 0]
+=== need
+| xbc
+| b
+[exit 0]

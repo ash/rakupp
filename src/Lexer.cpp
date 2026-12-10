@@ -811,7 +811,7 @@ std::string constantStringFor(const std::string& src, const std::string& var) {
 // and itself, so `infix:<(\<&)>` is `(<&)`, `infix:<\>\>>` is `>>` (an escaped
 // `>` does not close it) and `postfix:<\\>` is `\`, and any other backslash
 // stays (`infix:<\o/>` is `\o/`, roast's sub.t). Answers where the `>` is (npos
-// with none). Parser::scanOpsIn reads an imported module's operators with it.
+// with none). Parser::takeModule reads an imported module's operators with it.
 size_t readOpNameInAngles(const std::string& src, size_t open, std::string& name) {
     for (size_t k = open + 1; k < src.size(); k++) {
         if (src[k] == '\\' && k + 1 < src.size() && std::strchr("<>\\", src[k + 1])) { name += src[++k]; continue; }
@@ -823,7 +823,7 @@ size_t readOpNameInAngles(const std::string& src, size_t open, std::string& name
 
 // The precedence and associativity traits a declaration of `infix:<…>` writes
 // between its name and its body (`decl`), read off a module's raw source for
-// the file that imports it (Parser::scanOpsIn), as (trait, argument) pairs the
+// the file that imports it (Parser::takeModule), as (trait, argument) pairs the
 // way Parser::applyInfixTrait takes them: the operator a precedence trait names
 // as written (`&infix:<&&>`, `&[**]`, `*` from `is tighter<*>`), or the
 // associativity's word (`is assoc<right>`, `is assoc('non')`).
@@ -1022,7 +1022,7 @@ void Lexer::scanUserOps() {
 // only once noted? Not a word (the identifier rule reads that whole already),
 // not one codepoint unless it is a TERM (which lexes as a name), and not one of
 // the two set operators spelled with a word. noteUserOp keeps exactly these;
-// Parser::scanOpsIn asks it of a module's operators, to know whether the
+// Parser::takeModule asks it of a module's operators, to know whether the
 // importing unit has to be lexed again.
 bool lexesSplitUnlessNoted(const std::string& name, bool term) {
     auto wordish = [](const std::string& n) {
