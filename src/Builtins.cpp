@@ -7441,21 +7441,40 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 auto nx = at.find("next-repo");
                 return nx != at.end() && nx->second.t == VT::Object ? nx->second : Value::nil();
             }
-            if (!chain && (m == "candidates" || m == "resolve" || m == "need" || m == "files" || m == "uninstall")) {
-                if (m == "candidates") {
+            // A store answers what it holds, `.candidates` and `.files`, whether the
+            // program named it or it is home, site or vendor on the default chain:
+            // HTTP::Tiny asks the chain for IO::Socket::SSL before an https request.
+            // (`core` is on the chain too; the loader never searches it, so it holds nothing.)
+            const bool lists = m == "candidates" || m == "files";
+            if (lists || (!chain && (m == "resolve" || m == "need" || m == "uninstall"))) {
+                if (lists) {
                     Value e = Value::array(); e.isList = true; e.s = "Seq";
-                    if (!args.empty()) *e.arr() = curiCandidates(prefix, args[0]);
-                    return e;
-                }
-                if (m == "files") {
-                    Value e = Value::array(); e.isList = true; e.s = "Seq";
-                    if (args.empty()) return e;
+                    if (args.empty() || (chain && name == "core")) return e;
+                    // `$name, :ver, :auth, :api` is the specification spelled out,
+                    // and `.files` looks under `:name` when it is given one
+                    Value spec = args[0];
+                    if (spec.t != VT::Hash) {
+                        spec = Value::makeHash(); (*spec.hash())["short-name"] = args[0];
+                        for (auto& a : args) {
+                            if (a.t != VT::Pair || !a.pairVal()) continue;
+                            const char* k = a.s == "ver" ? "version-matcher" : a.s == "auth" ? "auth-matcher" : a.s == "api" ? "api-matcher"
+                                          : a.s == "name" && m == "files" && a.pairVal()->truthy() ? "short-name" : nullptr;
+                            if (k) (*spec.hash())[k] = *a.pairVal();
+                        }
+                    }
+                    ValueList cands = curiCandidates(prefix, spec);
+                    if (m == "candidates") { *e.arr() = std::move(cands); return e; }
+                    // (a file is answered by its dist's meta, with <source> where the file is)
                     const std::string want = args[0].toStr();
-                    for (auto& d : curiCandidates(prefix, args[0])) {
-                        Value files = methodCall(methodCall(d, "meta", ValueList{}), "AT-KEY", ValueList{Value::str("files")});
-                        if (files.t != VT::Hash || !files.hash() || !files.hash()->count(want)) continue;
+                    for (auto& d : cands) {
+                        Value meta = methodCall(d, "meta", ValueList{});
+                        Value files = methodCall(meta, "AT-KEY", ValueList{Value::str("files")});
+                        if (files.t != VT::Hash || !files.hash() || !files.hash()->count(want) || !meta.hash()) continue;
+                        Value src = Value::str(prefix + "/resources/" + files.hash()->at(want).toStr()); src.hashKind = "IO";
                         struct stat st;
-                        if (::stat((prefix + "/resources/" + files.hash()->at(want).toStr()).c_str(), &st) == 0) e.arr()->push_back(d);
+                        if (::stat(src.s.c_str(), &st) != 0) continue;
+                        (*meta.hash())["source"] = src;
+                        e.arr()->push_back(meta);
                     }
                     return e;
                 }
@@ -7674,11 +7693,6 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 if (e.arr()->empty()) e.arr()->push_back(inv);
                 return e;
             }
-            if (m == "candidates") {
-                // Phase 1: no dist enumeration yet — an empty candidate list is correct
-                // for 'core' (rakupp has no CORE dist) and keeps zef's ignore list empty.
-                Value e = Value::array(); e.isList = true; e.s = "Seq"; return e;
-            }
             // `$curi.installed` — the distributions written under this repo. Each
             // `dist/<id>` file is the dist's META as JSON (that is what .install
             // writes), so the listing is those, parsed, as Distribution objects.
@@ -7705,14 +7719,6 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                     closedir(dd);
                 }
                 return e;
-            }
-            // `.files($name, :$ver, :$auth, :$api)` looks up an INSTALLED file (a
-            // `bin/` script or a `resources/` entry) across the repo's distributions.
-            // rakupp does not enumerate dists yet — the same Phase-1 gap as
-            // `.candidates` — so the honest answer is the empty list every caller
-            // already handles with `// "Nada"`, not a missing method.
-            if (m == "files") {
-                Value e = Value::array(); e.isList = true; e.s = "Seq"; return e;
             }
             // `$*REPO.need($dep-spec)` — LOAD the named module, the way `use` does,
             // and answer a CompUnit for it (Nil if it will not load, so zef's

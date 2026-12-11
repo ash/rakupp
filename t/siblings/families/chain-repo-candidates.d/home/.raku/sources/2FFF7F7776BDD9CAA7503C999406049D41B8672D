@@ -1,0 +1,2 @@
+unit module Sib::Chain;
+sub chain-ver is export { "0.0.3" }

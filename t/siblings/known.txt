@@ -590,6 +590,9 @@ colonpair-run/p11
 colonpair-run/p14
 declarator-block-user-format/blank-lines-with-spaces
 declarator-block-user-format/doc-switch-anon
+chain-repo-candidates/can
+chain-repo-candidates/resolve
+chain-repo-candidates/resolve-ver
 subset-param-rank/coercion-subset
 subset-param-rank/literal-second
 subset-param-rank/smiley-where-second

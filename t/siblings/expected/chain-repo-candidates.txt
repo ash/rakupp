@@ -1,0 +1,92 @@
+=== by-name
+| (Sib::Chain|0.0.3|zef:sib|1 Sib::Chain|0.1.0|zef:sib|1)
+[exit 0]
+=== chain-by-name
+| (0.0.3 0.1.0)
+[exit 0]
+=== http-tiny
+| True
+| False
+[exit 0]
+=== ver
+| 0.0.2+: (0.0.3 0.1.0)
+| 0.1+: (0.1.0)
+| 0.0.3: (0.0.3)
+| 0.1.0: (0.1.0)
+| 9+: ()
+| *: (0.0.3 0.1.0)
+[exit 0]
+=== ver-version
+| (0.1.0)
+| (0.0.3)
+[exit 0]
+=== auth
+| 2
+| 0
+| 1
+[exit 0]
+=== api
+| 2
+| 0
+| 1
+[exit 0]
+=== all-three
+| (0.1.0)
+| 0
+[exit 0]
+=== spec
+| (0.1.0)
+| 0
+[exit 0]
+=== newest-first
+| (0.1.0 0.0.3)
+[exit 0]
+=== missing
+| 0
+| 0
+[exit 0]
+=== whatever
+| (Sib::Other)
+| 1
+[exit 0]
+=== dist-answers
+| Sib::Other
+| (Sib::Other)
+| Version
+| True
+[exit 0]
+=== files
+| 2
+| 0
+| 1
+[exit 0]
+=== files-name
+| 2
+| 0
+[exit 0]
+=== files-meta
+| (Sib::Chain|0.0.3 Sib::Chain|0.1.0)
+[exit 0]
+=== installed
+| (Sib::Chain|0.0.3 Sib::Chain|0.1.0 Sib::Other|2.0)
+[exit 0]
+=== resolve
+| True
+| False
+[exit 0]
+=== resolve-ver
+| True
+| False
+[exit 0]
+=== can
+| True
+| True
+| False
+[exit 0]
+=== use-it
+| 0.1.0
+| v0.1.0
+[exit 0]
+=== core
+| 0
+[exit 0]

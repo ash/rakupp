@@ -1,0 +1,1 @@
+{"api":"1","auth":"zef:sib","description":"a fixture for t/siblings","files":{"bin/sib-chain":"66EC9440C3846560EAB96765BBDC4CD7E900E0EE"},"name":"Sib::Chain","provides":{"Sib::Chain":{"lib/Sib/Chain.rakumod":{"file":"9F853B1845A52D09093567EBD801F6CABB7F91E4","time":null}}},"ver":"0.1.0","version":"0.1.0"}

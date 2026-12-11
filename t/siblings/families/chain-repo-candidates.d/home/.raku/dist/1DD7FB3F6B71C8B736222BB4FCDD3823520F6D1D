@@ -1,0 +1,1 @@
+{"api":"0","auth":"zef:other","description":"a fixture for t/siblings","files":{},"name":"Sib::Other","provides":{"Sib::Other":{"lib/Sib/Other.rakumod":{"file":"F316F877E61C71F36EB58998CFE1DDDC7D1CBBC0","time":null}}},"ver":"2.0","version":"2.0"}

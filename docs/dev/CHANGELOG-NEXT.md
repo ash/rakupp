@@ -92,6 +92,13 @@ here.*
   `given`. A binary built with `--exe` stopped with an uncaught C++
   exception at any `succeed` in a compiled `given`.
 
+- **The home, site and vendor repositories say what they hold**:
+  `$*REPO.repo-chain.map(*.candidates('IO::Socket::SSL'))` found nothing in a
+  store the program had not named itself, and `.files` likewise. HTTP::Tiny
+  asks exactly that before an https request, so every one came back as 599,
+  "IO::Socket::SSL:ver<0.0.2+> must be installed". `.candidates` takes a name
+  with `:ver`, `:auth` and `:api`, or a dependency specification.
+
 ### Fixed: crashes
 
 - **Compiled programs that died**: `callsame` in a method that overrides a

@@ -1,0 +1,53 @@
+# The repositories of the default chain answer what their stores hold. `$*REPO.repo-chain` listed
+# home, site and vendor, and each answered `.candidates` and `.files` with nothing, whatever was
+# installed: only a store the program named itself (`inst#…`, `.new(:prefix)`) looked. HTTP::Tiny
+# asks the chain for `IO::Socket::SSL:ver<0.0.2+>` before an https request, so every https request
+# was refused with the module installed. The class: a repository the loader searches answers the
+# questions about its distributions the same, however the program came by the object. The name
+# form with `:ver`, `:auth` and `:api`, the DependencySpecification form, `.?` and a WhateverCode,
+# `.files`, `.installed`, `.resolve` and `.can`.
+#?args -I ../lib
+=== by-name
+use Home; at-home q{say $*REPO.candidates('Sib::Chain').map({ .meta<name ver auth api>.join('|') }).sort};
+=== chain-by-name
+use Home; at-home q{say $*REPO.repo-chain.map({ .?candidates('Sib::Chain') }).flat.grep(*.defined).map({ ~.meta<ver> }).sort};
+=== http-tiny
+use Home; at-home q{say so $*REPO.repo-chain.map( *.?candidates: 'Sib::Chain', :ver<0.0.2+> ).flat.first( *.defined ); say so $*REPO.repo-chain.map( *.?candidates: 'Sib::Chain', :ver<7+> ).flat.first( *.defined )};
+=== ver
+use Home; at-home q{for '0.0.2+', '0.1+', '0.0.3', '0.1.0', '9+', '*' -> $v { say $v, ': ', $*REPO.candidates('Sib::Chain', :ver($v)).map({ ~.meta<ver> }).sort }};
+=== ver-version
+use Home; at-home q{say $*REPO.candidates('Sib::Chain', :ver(v0.1+)).map({ ~.meta<ver> }).sort; say $*REPO.candidates('Sib::Chain', :ver(v0.0.3)).map({ ~.meta<ver> }).sort};
+=== auth
+use Home; at-home q{say $*REPO.candidates('Sib::Chain', :auth<zef:sib>).elems; say $*REPO.candidates('Sib::Chain', :auth<zef:other>).elems; say $*REPO.candidates('Sib::Other', :auth<zef:other>).elems};
+=== api
+use Home; at-home q{say $*REPO.candidates('Sib::Chain', :api<1>).elems; say $*REPO.candidates('Sib::Chain', :api<2>).elems; say $*REPO.candidates('Sib::Other', :api<0>).elems};
+=== all-three
+use Home; at-home q{say $*REPO.candidates('Sib::Chain', :ver<0.1+>, :auth<zef:sib>, :api<1>).map({ ~.meta<ver> }); say $*REPO.candidates('Sib::Chain', :ver<0.1+>, :auth<zef:sib>, :api<3>).elems};
+=== spec
+use Home; at-home q{my $s = CompUnit::DependencySpecification.new(:short-name<Sib::Chain>, :version-matcher(v0.1+)); say $*REPO.candidates($s).map({ ~.meta<ver> }); my $t = CompUnit::DependencySpecification.new(:short-name<Sib::Chain>, :auth-matcher<zef:other>); say $*REPO.candidates($t).elems};
+=== newest-first
+use Home; at-home q{say $*REPO.candidates('Sib::Chain').map({ ~.meta<ver> })};
+=== missing
+use Home; at-home q{say $*REPO.candidates('Sib::Nothing').elems; say $*REPO.repo-chain.map({ .?candidates('Sib::Nothing') }).flat.grep(*.defined).elems};
+=== whatever
+use Home; at-home q{my &c = *.candidates('Sib::Other'); say c($*REPO).map({ .meta<name> }); my $m = 'candidates'; say $*REPO."$m"('Sib::Other').elems};
+=== dist-answers
+use Home; at-home q{my $d = $*REPO.candidates('Sib::Other').head; say $d.meta<name>; say $d.meta<provides>.keys; say $d.meta<ver>.^name; say $d.defined};
+=== files
+use Home; at-home q{say $*REPO.files('bin/sib-chain').elems; say $*REPO.files('bin/nothing').elems; say $*REPO.files('bin/sib-chain', :ver<0.1+>).elems};
+=== files-name
+use Home; at-home q{say $*REPO.files('bin/sib-chain', :name<Sib::Chain>).elems; say $*REPO.files('bin/sib-chain', :name<Sib::Other>).elems};
+=== files-meta
+use Home; at-home q{say $*REPO.files('bin/sib-chain').map({ .<name ver>.join('|') }).sort};
+=== installed
+use Home; at-home q{say $*REPO.installed.map({ .meta<name ver>.join('|') }).sort};
+=== resolve
+use Home; at-home q{say $*REPO.resolve(CompUnit::DependencySpecification.new(:short-name<Sib::Chain>)).defined; say $*REPO.resolve(CompUnit::DependencySpecification.new(:short-name<Sib::Nothing>)).defined};
+=== resolve-ver
+use Home; at-home q{say $*REPO.resolve(CompUnit::DependencySpecification.new(:short-name<Sib::Chain>, :version-matcher(v0.1+))).defined; say $*REPO.resolve(CompUnit::DependencySpecification.new(:short-name<Sib::Chain>, :version-matcher(v5+))).defined};
+=== can
+use Home; at-home q{say so $*REPO.can('candidates'); say so $*REPO.^can('files'); say so $*REPO.can('nothing-like-it')};
+=== use-it
+use Home; at-home q{use Sib::Chain; say chain-ver(); say $*REPO.candidates('Sib::Chain').head.meta<ver>};
+=== core
+use Home; at-home q{say CompUnit::RepositoryRegistry.repository-for-name('core').candidates('CORE').elems};
