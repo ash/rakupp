@@ -28,6 +28,7 @@ raku.online — those are ours and belong in
 | [**iz4**](https://github.com/nige123/cli.iz4.you) | Nigel Hamilton | ships a tool for keeping a project's invariants as Raku++-built files that update themselves |
 | [**xc**](https://github.com/hjxkyw/xc) | hjxkyw | compiles a business language to TL++, the language of the TOTVS Protheus platform, with a compiler written in Raku and run by rakupp |
 | [**Raku full-stack skills**](https://github.com/ealvar3z/dotfiles/tree/master/prompts/.codex/skills/raku-full-stack-dev) | e. alvarez | teaches a coding agent to build Raku applications for Raku++, web backends included |
+| [**raku-webview**](https://github.com/dontlaugh/raku-webview) | Coleman McFarland | calls Raku subs from the page of a desktop webview, through the C++ binding and a prebuilt `librakupp` |
 
 ## RakuppLink — the Wolfram binding as an official paclet
 
@@ -269,11 +270,49 @@ been run. The same repository has a script of their own on the engine,
 (`#!/usr/bin/env rakupp`), a to-do list that records which Codex session each
 item belongs to.
 
+## raku-webview — Raku subs behind a desktop window
+
+[**raku-webview**](https://github.com/dontlaugh/raku-webview) is Coleman
+McFarland's starting point for a desktop program whose logic is Raku: a
+[saucer](https://github.com/saucer/saucer) webview window, an HTML page, and
+`app/*.raku`. Every sub in those files can be called from the page —
+`sub word-count($text)` is `await raku.wordCount(text)` — with arguments and
+results crossing as JSON. A `die` rejects the promise with Raku's message, a
+sub whose name starts with `_` stays private, and `raku.$reload()` evaluates
+the files again without restarting the program.
+
+It is the first entry here compiled against the C++ binding. Its
+`CMakeLists.txt` downloads the release archive for the machine — v5.12.0,
+macOS universal or Linux x86-64 / aarch64, checked against a SHA-256 written
+into the file — and uses it as an SDK: `include/rakupp/raku.hpp` and the
+prebuilt `librakupp`, nothing built from source (`-DRAKUPP_ROOT` points it at
+an existing install instead). One native function does the work: JSON to
+`rakupp::Tree`, `rakupp::call(name, args)`, `Tree` back to JSON, behind a
+mutex because one thread may talk to the interpreter at a time. The
+repository appeared two days after the release it pins.
+
+Three things the binding does not offer, it does by hand:
+
+- **A fresh interpreter.** Reload has to forget subs that were deleted from
+  the files, and [raku.hpp](../include/rakupp/raku.hpp) has no reset. So it
+  calls `rk_free` on the session's interpreter and constructs
+  `rakupp::detail::Session` again in place. That works on 5.12.0 — replayed
+  here twenty times in a row and from a second thread — but it is `detail`,
+  and now somebody's build depends on its layout.
+- **The list of subs.** It asks `MY::` for the names that start with `&` and
+  their signatures, and subtracts what was there before the app's files were
+  loaded: the six `rk-*` subs of the grammar shim, which live in the same
+  mainline scope as the embedder's own.
+- **JSON.** `Tree` maps onto JSON one to one, but the binding converts in
+  neither direction; the repository has a writer of its own and a JSON
+  library for reading.
+
 ## What they have in common
 
 Nearly every one of these pins a snapshot. The playground vendors a July
 build, the Guix channel a v1.2.0 tag, the koans, `321` and `iz4` a v4.0.1
-release by checksum, `xc` a v5.2.1 release by checksum, and the
+release by checksum, `xc` a v5.2.1 release by checksum, raku-webview a v5.12.0 release by
+checksum, and the
 paclet carries its own copy of RakuLang.wl (v1.0.3's code is the file as
 fb9009bc left it), written against the C ABI in
 [include/rakupp/rakupp.h](../include/rakupp/rakupp.h), linking whatever
@@ -281,11 +320,12 @@ fb9009bc left it), written against the C ABI in
 them until their author re-vendors or re-pins — worth remembering before
 reading a report from one of them as a live bug, and worth remembering the
 other way round: that ABI is the one part of this project other people's
-builds are compiled against, so it is the part to keep still. The agent skills
+builds are compiled against, so it is the part to keep still. raku-webview is
+the first to be compiled against the C++ header as well, `detail` included. The agent skills
 are the exception: they pin nothing, and tell the agent to check whatever
 `rakupp` it finds.
 
 None of this is under our control. Rows can move or disappear without notice;
 the links are what they were on the date each was last checked —
-**2026-10-31** for RakuppLink, **2026-10-04** for xc and the agent skills, **2026-10-03** for 321 and iz4, **2026-09-28** for Raku Koans, **2026-08-28** for
+**2026-12-11** for raku-webview, **2026-10-31** for RakuppLink, **2026-10-04** for xc and the agent skills, **2026-10-03** for 321 and iz4, **2026-09-28** for Raku Koans, **2026-08-28** for
 the rest.
