@@ -2600,8 +2600,10 @@ public:
     // DATA-PLAN P6: `use Data::Native` and the `**::Native` names are answered
     // by the COMPILER, so a program on this engine loads nothing for them.
     // Returns true when it answered, false to let the module load normally.
+    // Under `requireForm` the list names symbols, and a bare one imports nothing.
     bool dataNativeUse(const std::string& name, const std::vector<std::string>& importArgs,
-                       bool doImport, const std::string& verReq);
+                       bool doImport, const std::string& verReq, bool requireForm = false);
+    Value evalRequire(Unary* u);   // `require` as an expression, or with a computed name
     std::string shadowLibDir_;                             // the binary-relative rakulib/, once found
     std::shared_ptr<ClassInfo> howRoleClsInfo_;            // Metamodel::ParametricRoleGroupHOW, shared by every role
     std::shared_ptr<ClassInfo> howParamRoleClsInfo_;       // Metamodel::ParametricRoleHOW: a role seen from its own body

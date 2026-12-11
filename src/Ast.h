@@ -881,6 +881,20 @@ struct PairExpr : Expr {
     PairExpr(): Expr(NK::Pair) {}
 };
 
+// A `require` in expression position is a Unary whose operand names the
+// module. With a `<&sym …>` list the operand is a Pair marked by this key:
+// the name, and the list's words in one string (Parser::requireTail). Not a
+// field of Unary: every prefix operator of a program would carry it.
+inline constexpr const char* kRequireListKey = "\x01require";
+inline Expr* requireOperand(const Unary* u, std::string* words = nullptr) {
+    Expr* e = u->operand.get();
+    if (!e || e->kind != NK::Pair) return e;
+    auto* p = static_cast<PairExpr*>(e);
+    if (p->key != kRequireListKey || !p->keyExpr || !p->value || p->value->kind != NK::StrLit) return e;
+    if (words) *words = static_cast<StrLit*>(p->value.get())->v;
+    return p->keyExpr.get();
+}
+
 // The SYNTACTIC half of "is this argument a NAMED one": a bare `k => v` /
 // `:k(v)` whose key is a plain identifier. A quoted key, parens around the pair,
 // a dynamic key (which leaves `key` empty) or a non-identifier key (`3 => 4`)

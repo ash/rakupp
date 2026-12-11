@@ -1,0 +1,114 @@
+# `require Data::Native` did not find the module `use Data::Native` is answered
+# for, `require Data::Native <&from-csv>` read the symbol as a tag, and
+# `require ::("Data::Native")` imported every name and then reported the module
+# missing. CSV::Native and JSON::Native loaded only where a copy was installed.
+# The class: a module the engine answers is a module wherever a program asks
+# for one at run time — `require` as a statement or an expression, with a
+# written or a computed name, bare or with a symbol list, in a block, a routine
+# or an EVAL — and each form binds what it binds for a module on disk that
+# exports the same names.
+#
+# RAKUDO'S ANSWERS ARE A STAND-IN'S. Data::Native is not published, so the
+# references are recorded with the pure-Raku modules in
+# engine-module-at-run-time.d/lib, which only Rakudo is given (`#?reference-args`):
+# with `-I` naming a copy, Raku++ would load that copy and the engine would
+# answer nothing. The stand-ins have Data::Native's names and tags, and the
+# shape a module needs for `require` to be of use on Rakudo: a package of the
+# module's name, every sub `is export` (a `require` list reads EXPORT::DEFAULT
+# and runs no `sub EXPORT`), and a file-scope `sub EXPORT(*@tags)` for
+# `use Data::Native <csv>`.
+#
+# Left on purpose: `need` asks for the distribution's compunit and the engine
+# has none to give (DATA-NATIVE.md, "When the module wins instead"), and the
+# repository chain does not list the engine's modules yet.
+#?reference-args -I ../lib
+=== use-baseline
+use Data::Native; say to-json(42); say from-csv("a,b\n1,2\n").raku; say sha1-hex("abc"); say crc32("abc".encode); say csv-backend();
+=== use-tags-baseline
+use Data::Native <csv>; print to-csv([[1,2],[3,4]]); say MY::<&to-json>:exists;
+=== use-declares-the-package
+use Data::Native; say Data::Native.^name; say ::("Data::Native").^name;
+=== bare-require-loads
+say (try { require Data::Native; "loaded" }) // "not loaded";
+=== bare-require-imports-nothing
+require Data::Native; say MY::<&from-csv>:exists; say MY::<&to-json>:exists; say (try &::("from-csv")).raku;
+=== bare-require-nothing-by-qualified-name
+require Data::Native; say (try ::("Data::Native::&from-csv")).raku; say (try ::("&Data::Native::from-csv")).raku;
+=== bare-require-answers-the-package
+my $m = (require Data::Native); say $m.^name; say ::("Data::Native").^name;
+=== symbols
+require Data::Native <&from-csv &to-csv>; say from-csv("a,b"); print to-csv([[1,2],]); say MY::<&to-json>:exists;
+=== symbols-of-two-tags
+require Data::Native <&to-json &sha1-hex &crc32>; say to-json(7); say sha1-hex("abc"); say crc32("abc".encode); say MY::<&from-csv>:exists;
+=== symbols-are-the-use-ones
+require Data::Native <&from-csv>; my &r = &from-csv; { use Data::Native <csv>; say &r === &from-csv; }
+=== symbols-reachable-by-name
+require Data::Native <&from-csv>; say &::("from-csv")("a,b"); say ::("&from-csv")("c"); say MY::<&from-csv>:exists;
+=== symbols-a-tag-is-not-a-symbol
+require Data::Native <csv>; say "alive"; CATCH { default { say "died {.^name}" } }
+=== symbols-missing
+require Data::Native <&nope &from-csv &gone>; say "alive"; CATCH { default { say "died {.^name}: {.missing}" } }
+=== symbols-missing-variable
+require Data::Native <$nope>; say "alive"; CATCH { default { say "died {.^name}" } }
+=== symbols-in-a-block
+{ require Data::Native <&from-csv>; say from-csv("a") }; say MY::<&from-csv>:exists;
+=== symbols-in-a-routine
+sub f { require Data::Native <&from-csv>; from-csv("q") }; say f(); say f();
+=== symbols-out-of-a-do
+my &fc = do { require Data::Native <&from-csv>; &from-csv }; say fc("z");
+=== symbols-then-own-sub
+require Data::Native; sub from-csv($x) { "mine" }; say from-csv(1);
+=== computed-name
+require ::("Data::Native"); say "ok"; say MY::<&from-csv>:exists;
+=== computed-name-in-a-variable
+my $n = "Data::Native"; say (require ::($n)).^name; say ::($n).^name;
+=== computed-name-symbols
+require ::("Data::Native") <&from-csv>; say from-csv("a,b"); say MY::<&to-csv>:exists;
+=== computed-name-symbols-missing
+my $x = (try require ::("Data::Native") <&nope>); say $x.raku; say $!.^name;
+=== expression-symbols
+my $m = (require Data::Native <&from-csv>); say $m.^name; say from-csv("a,b");
+=== expression-symbols-missing
+my $x = (try require Data::Native <&nope>); say $x.raku; say $!.^name;
+=== try-idiom
+say (try require Data::Native) !=== Nil; say (try require Nope::Missing) !=== Nil;
+=== try-idiom-computed
+say (try require ::("Data::Native")) !=== Nil; say (try require ::("Nope::Missing")) !=== Nil;
+=== try-idiom-symbols
+say (try require Data::Native <&from-csv>) !=== Nil; say from-csv("a,b");
+=== try-block-symbols
+my &f; try { require Data::Native <&from-csv>; &f = &from-csv; }; say f("a,b"); say MY::<&from-csv>:exists;
+=== catch-guarded
+my $have = False; { require Data::Native; $have = True; CATCH { default { } } }; say $have;
+=== name-adverb
+require Data::Native:auth<zef:someone> <&from-csv>; say from-csv("a,b");
+=== eval-use
+say EVAL "use Data::Native; from-csv(q[a,b])";
+=== eval-use-tags
+say (EVAL "use Data::Native <csv>; \&from-csv")("k"); say (try EVAL "use Data::Native <nope>; 1") // "died";
+=== eval-require
+say "require Data::Native <&from-csv>; from-csv(q[e])".EVAL; say MY::<&from-csv>:exists;
+=== twice
+require Data::Native <&from-csv>; require Data::Native <&to-csv>; require Data::Native; say from-csv("a"); print to-csv([[1],]);
+=== require-then-use
+require Data::Native <&from-csv>; { use Data::Native; say to-json(1), from-csv("a"); }
+=== csv-native
+require CSV::Native <&from-csv &to-csv>; say from-csv("a,b"); print to-csv([[1,2],]); say (try require ::("CSV::Native")) !=== Nil; say (require CSV::Native).^name;
+=== csv-native-bare
+say (try { require CSV::Native; "loaded" }) // "not loaded"; say MY::<&from-csv>:exists;
+=== json-native
+require JSON::Native <&to-json &from-json>; say to-json(42); say from-json("[1,2]").raku; say (try require ::("JSON::Native")) !=== Nil;
+=== json-native-bare
+say (try { require JSON::Native; "loaded" }) // "not loaded"; say MY::<&to-json>:exists;
+=== need
+need Data::Native; say MY::<&from-csv>:exists;
+=== repo-candidates
+say $*REPO.repo-chain.map(*.?candidates("Data::Native")).flat.grep(*.defined).elems;
+=== repo-resolve
+say $*REPO.resolve(CompUnit::DependencySpecification.new(:short-name<Data::Native>)).defined;
+=== other-engine-module-test
+require Test <&ok &is>; ok 1, "one"; say (try require ::("Test")) !=== Nil; say (require Test).^name;
+=== other-engine-module-nativecall
+say (try require NativeCall) !=== Nil; require NativeCall <&nativesizeof>; say nativesizeof(int32);
+=== other-engine-module-nativecall-computed
+say (try require ::("NativeCall")) !=== Nil;

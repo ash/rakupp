@@ -596,3 +596,8 @@ subset-param-rank/smiley-where-second
 when-against-a-literal/int-subclass
 when-against-a-literal/mixin-matcher
 when-against-a-literal/str-mixin
+engine-module-at-run-time/need
+engine-module-at-run-time/other-engine-module-nativecall
+engine-module-at-run-time/other-engine-module-nativecall-computed
+engine-module-at-run-time/repo-candidates
+require-imports/require-indirect-name

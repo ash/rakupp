@@ -816,6 +816,7 @@ private:
     // <...>/«...» word list (opening delim already consumed); with `pairs`, a
     // «…»/<<…>> list's colonpairs are parsed as code into it (takeWordPair)
     std::vector<std::string> readAngleWords(const std::string& close, std::vector<ExprPtr>* pairs = nullptr);
+    ExprPtr requireTail(ExprPtr name);   // the `<&sym …>` list and adverbs after a `require` name
     // The EXTENDED NAME suffix glued to a variable: `:foo`, `:foo<a b>`,
     // `:foo«a b»`, `:foo['a','b']`, `:foo('a','b')`. All of them name the SAME
     // symbol, so the answer is canonical — Rakudo's angle spelling.

@@ -22,6 +22,8 @@
 #
 #   # what was fixed, the commit, and the class the case belongs to
 #   #?args -I ../lib          (optional: arguments both engines get)
+#   #?reference-args -I ../lib   (optional: arguments only Rakudo gets, after
+#                              those: a stand-in for what Raku++ has built in)
 #   === probe-name
 #   the program, to the next `=== ` line
 #
@@ -110,14 +112,16 @@ my constant MAXLINES = 200;
 # a family: its arguments, and its probes in order as [name, program]
 sub read-family($file) {
     my @args;
+    my @ref-args;
     my @probes;
     my $cur;
     for $file.lines -> $l {
         if $l ~~ /^ '=== ' (\S+) \s* $/ { $cur = [~$0, '']; @probes.push: $cur }
         elsif $cur                      { $cur[1] ~= $l ~ "\n" }
         elsif $l ~~ /^ '#?args' \s+ (.+) $/ { @args = (~$0).words }
+        elsif $l ~~ /^ '#?reference-args' \s+ (.+) $/ { @ref-args = (~$0).words }
     }
-    (@args, @probes)
+    (@args, @probes, @ref-args)
 }
 
 # expected/NAME.txt: name => record. A record is a hash: `skip` (why), or
@@ -286,11 +290,13 @@ if @only {
     @families = @families.grep({ $_ (elem) @only });
 }
 my %args;     # family => its arguments
+my %ref-args; # family => what Rakudo gets: those, and the family's #?reference-args
 my %probes;   # family => its probes
 my @work;     # [family, name, program]
 for @families -> $f {
-    my ($a, $p) = read-family($FAMILIES.add("$f.txt"));
+    my ($a, $p, $ra) = read-family($FAMILIES.add("$f.txt"));
     %args{$f} = $a;
+    %ref-args{$f} = [|@$a, |@$ra];
     %probes{$f} = $p;
     my %seen;
     for @$p -> $probe {
@@ -305,10 +311,10 @@ if $rakudo.defined {
     $EXPECTED.mkdir;
     my @results = in-parallel(@work, -> $item {
         my ($f, $name, $program) = @$item;
-        my %a = run-probe($rakudo, 90, $f, $name, $program, @(%args{$f}));
+        my %a = run-probe($rakudo, 90, $f, $name, $program, @(%ref-args{$f}));
         my %rec = %a;
         unless %a<skip> {
-            my %b = run-probe($rakudo, 90, $f, $name, $program, @(%args{$f}));
+            my %b = run-probe($rakudo, 90, $f, $name, $program, @(%ref-args{$f}));
             %rec = %( skip => 'unstable' ) if %b<skip> || difference(%a, %b) ne '' || %a<type> ne %b<type>;
         }
         [$f, $name, %rec]
