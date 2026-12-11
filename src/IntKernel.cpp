@@ -291,6 +291,11 @@ struct LoopCx {
     int nint = 0, nstr = 0;                  // frame sizes, temporaries included
     int loops = 0;                           // loops enclosing the statement being compiled
     int givens = 0;                          // `given`s enclosing it, inside the innermost loop
+    // The statements being compiled, and the innermost `given`'s body: a `when`
+    // ends the block that has it among its own statements, so the kernel, whose
+    // match leaves the `given`, takes only one written in that body
+    const std::vector<StmtPtr>* stmtsNow = nullptr;
+    const std::vector<StmtPtr>* givenBody = nullptr;
     bool inModifier = false;                 // a statement-modifier body: no `my` (it would leak out)
     bool usesInc = false;                    // any `++` / `--`
     bool usesMethods = false;                // a built-in method (`.chars`), which `augment` could replace
@@ -2565,6 +2570,8 @@ KNode* Compiler::lbody(IKernel& k, Block* b, bool ownScope) {
 
 KNode* Compiler::lstmts(IKernel& k, const std::vector<StmtPtr>& ss) {
     if (ss.empty()) { KNode* n = k.node(KOp::Lit); n->lit = 0; return n; }
+    struct Now { const std::vector<StmtPtr>*& p; const std::vector<StmtPtr>* s; ~Now() { p = s; } } now{L->stmtsNow, L->stmtsNow};
+    L->stmtsNow = &ss;
     if (ss.size() > 255) return refuse("a body of more than 255 statements");
     KNode** kids = k.list(ss.size());
     for (size_t i = 0; i < ss.size(); i++) {
@@ -2670,7 +2677,10 @@ KNode* Compiler::lstmt(IKernel& k, Stmt* s) {
             const int slot = tt == KT::Str ? L->nstr++ : L->nint++;
             L->scopes.push_back({{"$_", tt, slot, true}});
             L->givens++;
+            const std::vector<StmtPtr>* sgb = L->givenBody;
+            L->givenBody = &g->body->stmts;
             KNode* body = lbody(k, g->body.get(), false);
+            L->givenBody = sgb;
             L->givens--;
             L->scopes.pop_back();
             if (!body) return nullptr;
@@ -2683,6 +2693,7 @@ KNode* Compiler::lstmt(IKernel& k, Stmt* s) {
             // `eq`, and a Bool (`when $_ > 5`) is the answer itself
             auto* w = static_cast<WhenStmt*>(s);
             if (L->givens == 0) return refuse("a `when` outside a `given`");
+            if (L->stmtsNow != L->givenBody) return refuse("a `when` in a block inside a `given`");
             KNode* cn;
             if (w->isDefault || !w->cond) { cn = k.node(KOp::Lit); cn->lit = 1; }
             else {

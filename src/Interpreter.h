@@ -1487,6 +1487,11 @@ struct LoopPoll {
     // `proceed` is theirs, and with none (and no CONTROL) it is the
     // X::ControlFlow Rakudo throws where it runs, which a `try` catches
     int whenNest = 0;
+    // How many blocks that take a `succeed` are running on this thread: a
+    // block with a `when` or `default` of its own, whatever kind of block it is
+    // (a `given`'s, a loop's, a routine's, an `if`'s, the mainline). With none,
+    // `succeed` is the X::ControlFlow Rakudo throws where it runs (throwSucceed).
+    int succeedNest = 0;
     // The body a loop is running, whose FIRST the loop drives itself, so its
     // execBlock must not run it again. Only THAT body: a block nested in it,
     // or one it calls, is not the loop's and keeps its own FIRST. Set and
@@ -1504,6 +1509,16 @@ struct ThreadHot {
     RaceThread* race = nullptr;   // the race detector's record of this thread (RaceDetector.cpp)
 };
 RAKUPP_CONSTINIT extern thread_local ThreadHot t_hot;
+// A block that a `succeed` ends (one with a `when` of its own) running, for as
+// long as this lives: a routine's body, or a compiled `given` (Codegen's
+// succeedHomeOpen). With none, `succeed` is X::ControlFlow (throwSucceed).
+struct SucceedHome {
+    bool on;
+    explicit SucceedHome(bool o) : on(o) { if (on) t_hot.poll.succeedNest++; }
+    ~SucceedHome() { if (on) t_hot.poll.succeedNest--; }
+    SucceedHome(const SucceedHome&) = delete;
+    SucceedHome& operator=(const SucceedHome&) = delete;
+};
 // Workers parked in a call nothing can wake (a native routine, a read of stdin):
 // workerAbort_ cannot reach them, so drainWorkers stops waiting once every live
 // worker is one, where it sat out its whole 2 s grace before abandoning them
@@ -2326,6 +2341,13 @@ public:
     // (no phaser, CATCH, named sub or hoisted `my` — every plain loop body)
     // runs its statements on the lean path, everything else on the full one.
     Value execPlainBlock(Block* b, std::shared_ptr<Env> scope, bool sink);
+    // execBlock without taking a `succeed`: a block whose OWN statements have a
+    // `when` is where one ends (execWhenHome), unless its runner — a loop's,
+    // which gives a when-match its own meaning — takes it itself
+    Value execBlockBare(Block* b, std::shared_ptr<Env> scope, bool sink = false,
+                        std::unique_ptr<HandedError>* handOff = nullptr);
+    [[gnu::noinline]] Value execWhenHome(Block* b, std::shared_ptr<Env> scope, bool sink,
+                                         std::unique_ptr<HandedError>* handOff);
     // exec's `for` arm, out of exec's frame (see the definition)
     [[gnu::noinline]] Value execForStmt(Stmt* s, bool sink);
     [[gnu::noinline]] Value execGivenStmt(Stmt* s, bool sink);   // …and its `given` arm
@@ -4943,6 +4965,9 @@ public:
     // `proceed`: to the `when` it is in, or with none to take it, the
     // X::ControlFlow Rakudo throws where it runs (InterpreterCore.cpp)
     [[noreturn]] void throwProceed();
+    // `succeed`: to the innermost running block with a `when` of its own, or
+    // X::ControlFlow where it runs when there is none
+    [[noreturn]] void throwSucceed(Value v, bool hasVal);
     // A promise's continuation: `code` runs as spawnPromise runs it, with no
     // Promise of its own, on an idle pooled worker if there is one (runPooled).
     void spawnContinuation(Value code);

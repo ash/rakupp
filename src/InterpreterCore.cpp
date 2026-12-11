@@ -824,6 +824,26 @@ int bodyEntryWork(Callable& c) {   // (CallLanes.h)
     return m;
 }
 
+// Where a `succeed` ends (and a matched `when`, which is one): Rakudo gives the
+// handler to a block that has a `when` or `default` among its OWN statements,
+// whatever kind of block it is. A `given`, a loop or a routine with none passes
+// it on, and with no such block running it is X::ControlFlow (throwSucceed).
+// A `when` statement modifier is an `if` (Parser), so it never counts.
+static bool ownsWhen(const std::vector<StmtPtr>& ss) {
+    for (auto& s : ss) if (s && s->kind == NK::WhenStmt) return true;
+    return false;
+}
+static bool whenHome(Block* b) {
+    signed char w = b->whenHome;
+    if (w < 0) { w = ownsWhen(b->stmts); b->whenHome = w; }
+    return w;
+}
+bool bodyWhenHome(const Callable& c) {   // (CallLanes.h) …the same, decided once for a routine's body
+    signed char w = c.ci().bodyWhen;
+    if (w < 0) { w = c.ci().body && ownsWhen(*c.ci().body); c.ci().bodyWhen = w; }
+    return w;
+}
+
 bool Interpreter::hoistSubs(const std::vector<StmtPtr>& stmts) {
     // Named subs are visible across their whole enclosing scope regardless of
     // textual position, so register them before executing the statements.
@@ -1101,6 +1121,11 @@ static inline void attachBlockPad(Block* b, Env* env) {
 }
 
 Value Interpreter::execBlock(Block* b, std::shared_ptr<Env> scope, bool sink, std::unique_ptr<HandedError>* handOff) {
+    if (whenHome(b)) return execWhenHome(b, std::move(scope), sink, handOff);
+    return execBlockBare(b, std::move(scope), sink, handOff);
+}
+
+Value Interpreter::execBlockBare(Block* b, std::shared_ptr<Env> scope, bool sink, std::unique_ptr<HandedError>* handOff) {
     // hoistNeed is -1 until the full path's first run has looked, so a block's
     // first entry always goes the full way
     if (!handOff && blockEntryWork(b) == 0 && b->hoistNeed == 0 && b->endsWithin.empty() &&
@@ -1640,13 +1665,18 @@ bool Interpreter::runLoopBody(Block* body, const std::shared_ptr<Env>& scope, co
     // this loop is now the innermost native loop for cooperative next/last/redo
     uint64_t savedLoopFrame = tc.curLoopFrame;
     tc.curLoopFrame = tc.frameTop;
+    // A body with a `when` of its own is where a `succeed` ends: the iteration
+    // ends, with the when's value as its own. One with none passes it on — a
+    // flag for an outer block in this frame ends the loop and stays set.
+    const bool home = whenHome(body);
     uint64_t savedGivenFrame = tc.curGivenFrame;
-    tc.curGivenFrame = tc.frameTop;
+    if (home) tc.curGivenFrame = tc.frameTop;
     struct LoopGuard {
-        ExecContext& t; uint64_t lf, gf;
-        // restore both frames; clear a when-flag an exception left unconsumed
-        ~LoopGuard() { t.curLoopFrame = lf; t.curGivenFrame = gf; }
-    } lguard{tc, savedLoopFrame, savedGivenFrame};
+        ExecContext& t; uint64_t lf, gf; bool home;
+        LoopGuard(ExecContext& tc, uint64_t l, uint64_t g, bool h) : t(tc), lf(l), gf(g), home(h) { if (home) t_hot.poll.succeedNest++; }
+        // restore both frames
+        ~LoopGuard() { t.curLoopFrame = lf; t.curGivenFrame = gf; if (home) t_hot.poll.succeedNest--; }
+    } lguard{tc, savedLoopFrame, savedGivenFrame, home};
     if (firstNext) {
         if (hasNext) {
             try { if (nextPhasersEndLoop()) { if (hasLast) runLoopLast(body, scope); t_hot.poll.firstBody = savedSF; return false; } }
@@ -1659,7 +1689,7 @@ bool Interpreter::runLoopBody(Block* body, const std::shared_ptr<Env>& scope, co
         runLast(); t_hot.poll.firstBody = savedSF; return true;
     }
     for (;;) {
-        try { Value v = execBlock(body, scope, /*sink=*/collect == nullptr && tc.unsunkBody != body);
+        try { Value v = execBlockBare(body, scope, /*sink=*/collect == nullptr && tc.unsunkBody != body);
               // cooperative return: stop looping. A `when … { return … }` in the
               // body raised the when-match flag too, and nobody past this loop
               // consumes it: left set, it rode out of the routine and cut the
@@ -1717,6 +1747,7 @@ bool Interpreter::runLoopBody(Block* body, const std::shared_ptr<Env>& scope, co
                   t_hot.poll.firstBody = savedSF; return false; // last
               }
               bool whenValue = false;
+              if (tc.givenCtl && !home) { t_hot.poll.firstBody = savedSF; return false; }   // (an outer block's succeed)
               if (tc.givenCtl) { // cooperative when-match in this loop's body: the
                   // iteration is done — like `next`, but the when block's value is
                   // the iteration's value and NEXT/LAST still run (Rakudo; `do for
@@ -1760,6 +1791,7 @@ bool Interpreter::runLoopBody(Block* body, const std::shared_ptr<Env>& scope, co
             runLast(); t_hot.poll.firstBody = savedSF; return true;
         }
         catch (BreakGivenEx& bg) { // a thrown when-match: the iteration is done — like `next`, carrying the when block's value
+            if (!home) { t_hot.poll.firstBody = savedSF; throw; }   // …when the body has the `when`
             if (collect) collect->push_back(bg.hasVal ? bg.v : Value::nil());
             else if (bg.hasVal) sinkDiscarded(bg.v);
             if (hasNext) {
@@ -2627,18 +2659,14 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
             if (hadTopic) env->vars["$_"] = savedTopic; else env->vars.erase("$_");
             return r;
         }
-        uint64_t savedGF = tctx().curGivenFrame; tctx().curGivenFrame = tctx().frameTop;
+        // (a `succeed` is the block's that has the `when`: execBlock's, for a body with one of its own)
         try {
             if (skip) { if (g->hasElse) r = execBlock(g->elseBody.get(), env, sink); }
             else r = execBlock(g->body.get(), env, sink);
-            if (tctx().givenCtl) { tctx().givenCtl = 0; r = std::move(tctx().givenV); if (sink) sinkDiscarded(r); } // cooperative when-match
-        } catch (BreakGivenEx& e) { r = e.hasVal ? e.v : Value::any(); if (sink) sinkDiscarded(r); }
-        catch (...) {
-            tctx().curGivenFrame = savedGF; tctx().givenCtl = 0;
+        } catch (...) {
             if (hadTopic) env->vars["$_"] = savedTopic; else env->vars.erase("$_");
             throw;
         }
-        tctx().curGivenFrame = savedGF;
         if (topicSlot && topicChanged(env->vars["$_"], topic)) {
             Value back = env->vars["$_"];
             try { if (!natT.empty()) nativeElemStore(natT, back, 'o');   // (a str's refusal)
@@ -2734,8 +2762,11 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
         if (ph.size() == 1) scope->define(ph[0], topic);
     }
     // `given`/`with` is an expression: it evaluates to the value of the matched
-    // `when`/`default` block (delivered via BreakGivenEx), or, if nothing matches,
-    // the value of the block's last statement.
+    // `when`/`default` block, or, if nothing matches, the value of the block's
+    // last statement. The match ends the BLOCK that has the `when` among its own
+    // statements (execBlock takes it there), which is the given's body only when
+    // the `when` is written in it: one in an `if` inside ends the `if`, and a
+    // body with none passes a `succeed` on, as Rakudo does.
     if (skip) {
         if (g->hasElse) {
             if (!g->elseParams.empty()) {
@@ -2768,33 +2799,17 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
                       if (Value* sl = topicAliasSlot(g->topic.get(), /*skip=*/false,
                                                      /*allowObject=*/true)) *sl = v;
                   }};
-            try { return execBlock(g->elseBody.get(), scope, sink); }
-            catch (BreakGivenEx& e) {
-                Value r = e.hasVal ? e.v : Value::any();
-                if (sink) sinkDiscarded(r);
-                return r;
-            }
+            return execBlock(g->elseBody.get(), scope, sink);
         }
         Value e = Value::array(); e.isList = true; e.s = "Slip"; return e; // Empty
     }
     {
-        uint64_t savedGF = tctx().curGivenFrame; tctx().curGivenFrame = tctx().frameTop;
-        struct GF { ExecContext& t; uint64_t f;
-                    // restore; clear a when-flag an exception left unconsumed
-                    ~GF() { t.curGivenFrame = f; t.givenCtl = 0; } } gf{tctx(), savedGF};
         // A sunk `given` sinks its value: the block's last statement as any
-        // sunk block's, and a matched `when`'s, which arrives here instead
+        // sunk block's, and a matched `when`'s, which execWhenHome sinks
         // (`given $x { when 1 { f() } }` runs the lazy Seq `f` returns)
-        try { Value r = execBlock(g->body.get(), scope, sink);
-              if (tctx().givenCtl) { tctx().givenCtl = 0; r = std::move(tctx().givenV); if (sink) sinkDiscarded(r); } // cooperative when-match
-              tback.flush();
-              return r; }
-        catch (BreakGivenEx& e) {
-            tback.flush();
-            Value r = e.hasVal ? e.v : Value::any();
-            if (sink) sinkDiscarded(r);
-            return r;
-        }
+        Value r = execBlock(g->body.get(), scope, sink);
+        tback.flush();
+        return r;
     }
 }
 
@@ -8119,6 +8134,8 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
     // what runLeavePhasers does for a body with no LEAVE, KEEP, UNDO or POST
     auto leaveNoPhasers = [&] { tcx.leaveReturned = false; drainTempRestores(tcx.cur.get(), 0); };
     auto failed = [](const Value& v) { return !isDefined(v) || (v.t == VT::Hash && v.hashKind == "Failure"); };
+    const bool whenBody = bodyWhenHome(c);   // a `succeed` ends this call only if its body has a `when`
+    SucceedHome succeedHome{whenBody};
     try {
         captureBodyEnds(c);
         const auto& body = *c.ci().body;
@@ -8160,6 +8177,7 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
         if (r.target && r.target != savedFrameTop && r.target < savedFrameTop) throw;
         return leanReturn(*this, c, std::move(r.v));
     } catch (BreakGivenEx& b) {
+        if (!whenBody) { leaveNoPhasers(); runLetRestoresOf(tcx.cur); restore(); throw; }   // (as any exception)
         leaveNoPhasers();
         restore();
         if (tcx.returning) { tcx.returning = false; return leanReturn(*this, c, std::move(tcx.returnV)); }
@@ -9366,6 +9384,8 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     // that died (try.t): the body loop is re-entered from there, its entry
     // phasers not run again
     size_t resumeAt = 0, runningStmt = 0;
+    const bool whenBody = bodyWhenHome(c);   // a `succeed` ends this call only if its body has a `when`
+    SucceedHome succeedHome{whenBody};
 resumeBody:
     try {
         // Loop-phaser control from an iterating driver (.map over a block with
@@ -9531,6 +9551,13 @@ resumeBody:
             r.v = eval(const_cast<Expr*>(c.ci().retLiteral));
         return c.cold().retType.empty() ? std::move(r.v) : checkRetType(c, std::move(r.v));
     } catch (BreakGivenEx& b) { // `when` matched in this block: its value is the block's result
+        if (!whenBody) {   // …which has none of its own: on, as any exception
+            if (c.ci().body) runLeavePhasers(*c.ci().body, /*ok=*/false);
+            runLetRestoresOf(tcx.cur);
+            topicLeft();
+            tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
+            throw;
+        }
         if (c.ci().body) runLeavePhasers(*c.ci().body);
         restore();
         copyOutRw(c.ci().params, env, rwArgs);
@@ -10528,6 +10555,8 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
     };
     auto leaveOk = [](const Value& v) { return isDefined(v) && !(v.t == VT::Hash && v.hashKind == "Failure"); };
     Value last = Value::nil();
+    const bool whenBody = bodyWhenHome(c);   // a `succeed` ends this call only if its body has a `when`
+    SucceedHome succeedHome{whenBody};
     try {
         const auto& body = *c.ci().body;
         const bool aotRan = runAotBody(*this, c, env.get(), last);   // a native body (AotModules.h) runs in place of the walk
@@ -10554,6 +10583,7 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
         if (r.target && r.target < savedFrameTop) { runLeaves(false, &r.v, 1); runLetRestoresOf(tcx.cur); tcx.cur = saved; throw; }
         runLeaves(leaveOk(r.v), &r.v); tcx.cur = saved; out = std::move(r.v); return true;
     } catch (BreakGivenEx& b) {   // a matched `when` in the body: the routine is its topicalizer
+        if (!whenBody) { runLeaves(false); runLetRestoresOf(tcx.cur); tcx.cur = saved; throw; }   // (none: on, as any exception)
         runLeaves(true); tcx.cur = saved;
         if (tcx.returning) { tcx.returning = false; out = std::move(tcx.returnV); return true; }
         out = b.hasVal ? std::move(b.v) : std::move(last); return true;
@@ -11289,6 +11319,8 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
                (hasPhasers || (tcx.cur && tcx.cur->ex && (tcx.cur->ex->tempRestores.size() > tempMark0 ||
                                                           !tcx.cur->ex->letRestores.empty())));
     };
+    const bool whenBody = bodyWhenHome(c);   // a `succeed` ends this call only if its body has a `when`
+    SucceedHome succeedHome{whenBody};
 resumeMethodBody:
     try {
         if (c.ci().body) {
@@ -11380,6 +11412,7 @@ resumeMethodBody:
     catch (BreakGivenEx& b) {
         // a matched `when` in the method body: the routine is its topicalizer,
         // so it exits the method with the when-block's value (mirrors callCallable)
+        if (!whenBody) { runLeaves(false); runLetRestoresOf(tcx.cur); tcx.cur = saved; throw; }   // (none: on, as any exception)
         runLeaves(true);
         tcx.cur = saved; copyOutRw(c.ci().params, env, rwArgs);
         if (selfBack) if (Value* sp = env->find("self")) *selfBack = *sp;
@@ -21428,8 +21461,21 @@ struct HyperOpName {
     explicit HyperOpName(const std::string& n) : prev(g_hyperOpName) { g_hyperOpName = &n; }
     ~HyperOpName() { g_hyperOpName = prev; }
 };
+// Two plain Ints, or two plain Strs: Int.ACCEPTS is `==` and Str.ACCEPTS is
+// `eq`, which is where the full path ends for them (applyArith's Int/Int arm,
+// valueEq) after some 300 lines of operator tests. A compiled `when 0` paid
+// ~1,100 instructions a match for that. Anything with a tag of its own (an
+// enum, a mixin, an allomorph, a big Int) goes the full way; a native Int is
+// its value (a uint64 past 2**63 is a big one). -1: not such a pair.
+static inline int plainLiteralMatch(const Value& l, const Value& r) {
+    if (l.t != r.t || l.x_ || r.x_ || !l.hashKind.empty() || !r.hashKind.empty()) return -1;
+    if (l.t == VT::Int && !l.big() && !r.big()) return l.i == r.i;
+    if (l.t == VT::Str) return l.s == r.s;
+    return -1;
+}
 Value rtSmartmatch(Interpreter& I, const char* op, const Value& l, const Value& r) {
     const bool neg = op[0] == '!';
+    if (int m = plainLiteralMatch(l, r); m >= 0) return Value::boolean((m == 1) != neg);
     if (r.t == VT::Code && r.code()) {
         Value rv = r;
         Value m = I.callCallable(rv, smartmatchCallArgs(r, l), nullptr, false, /*arityCheck=*/true);
@@ -21443,6 +21489,7 @@ Value rtSmartmatch(Interpreter& I, const char* op, const Value& l, const Value& 
     return I.smartmatchValue(op, l, r);
 }
 bool rtWhenMatch(Interpreter& I, const Value& topic, const Value& cond) {
+    if (int m = plainLiteralMatch(topic, cond); m >= 0) return m;   // (no Bool to make and read back)
     return rtSmartmatch(I, "~~", topic, cond).truthy();
 }
 
@@ -29840,11 +29887,11 @@ struct RatLitParts {
                 throw RedoEx{};
             }
             if (opEq(n, "proceed")) throwProceed();   // leave when, keep matching
-            if (opEq(n, "succeed")) { // exit the enclosing given
-                if (tctx().frameTop == tctx().curGivenFrame) {
+            if (opEq(n, "succeed")) { // ends the innermost running block with a `when` of its own
+                if (tctx().frameTop == tctx().curGivenFrame) {   // (only such a block sets it: execWhenHome)
                     tctx().givenCtl = 1; tctx().givenV = Value::any(); return Value::any(); // cooperative
                 }
-                throw BreakGivenEx{};
+                throwSucceed(Value::any(), false);
             }
             if (opEq(n, "Nil")) return Value::nil();
             if (opEq(n, "Inf")) return Value::number(INFINITY);

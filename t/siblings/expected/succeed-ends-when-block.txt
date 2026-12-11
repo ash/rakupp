@@ -1,0 +1,177 @@
+=== when-in-if-ends-the-if
+| a
+| b
+[exit 0]
+=== when-in-if-value
+| 6
+[exit 0]
+=== default-in-if
+| d
+| b
+[exit 0]
+=== succeed-in-if-with-when
+| b
+[exit 0]
+=== when-in-bare-block
+| a
+| b
+[exit 0]
+=== when-in-if-in-for
+| a
+| b1
+| b2
+[exit 0]
+=== when-in-while
+| 6
+| 4
+[exit 0]
+=== when-in-for-in-given
+| f
+| after for
+[exit 0]
+=== when-in-pointy-call
+| p
+| after pointy
+[exit 0]
+=== when-in-try
+| 6
+[exit 0]
+=== nested-when-in-when
+| inner
+[exit 0]
+=== succeed-in-when-body
+| 8
+[exit 0]
+=== called-block
+[exit 1 X::ControlFlow]
+=== called-block-said
+[exit 1 X::ControlFlow]
+=== given-without-when
+[exit 1 X::ControlFlow]
+=== given-without-when-value
+[exit 1 X::ControlFlow]
+=== given-with-when-value
+| 5
+[exit 0]
+=== given-when-in-if-only
+[exit 1 X::ControlFlow]
+=== given-when-two-deep
+[exit 1 X::ControlFlow]
+=== given-modifier-when-only
+[exit 1 X::ControlFlow]
+=== when-modifier-ends-nothing
+| 1
+| after
+[exit 0]
+=== for-without-when
+[exit 1 X::ControlFlow]
+=== for-with-when
+| done
+[exit 0]
+=== loop-with-when
+| i1
+[exit 0]
+=== for-in-given-without-when
+| 4
+[exit 0]
+=== do-for-values
+| [1 two 3]
+[exit 0]
+=== sub-without-when
+[exit 1 X::ControlFlow]
+=== sub-with-when
+| 4
+[exit 0]
+=== sub-when-only-in-if
+[exit 1 X::ControlFlow]
+=== sub-topicalizer
+| one
+| other
+[exit 0]
+=== sub-when-in-if-returns
+| onerest
+[exit 0]
+=== sub-inside-given
+[exit 1 X::ControlFlow]
+=== closure-to-given
+| 9
+[exit 0]
+=== method-to-given
+| 3
+[exit 0]
+=== method-topicalizer
+| oneother
+[exit 0]
+=== closure-with-when
+| 5
+[exit 0]
+=== do-with-when
+| 5
+[exit 0]
+=== do-without-when
+[exit 1 X::ControlFlow]
+=== do-given
+| 8
+[exit 0]
+=== gather-with-when
+| [1]
+[exit 0]
+=== gather-without-when
+[exit 1 X::ControlFlow]
+=== map-with-when
+| (1 s 3)
+[exit 0]
+=== map-without-when
+[exit 1 X::ControlFlow]
+=== map-given
+| (n1 two n3)
+[exit 0]
+=== grep-when
+| (2)
+[exit 0]
+=== try-catches-it
+| Nil
+[exit 0]
+=== try-names-it
+| xNil
+| X::ControlFlow
+| succeed without when clause
+[exit 0]
+=== try-passes-it-on
+| 5
+[exit 0]
+=== try-in-given-without-when
+| 6
+[exit 0]
+=== catch-sees-it
+| caught
+| Nil
+[exit 0]
+=== control-sees-it
+| ctl CX::Succeed
+| Nil
+[exit 0]
+=== start-with-when
+| 5
+[exit 0]
+=== start-without-when
+| X::ControlFlow
+[exit 0]
+=== mainline-with-when
+| a
+[exit 0]
+=== mainline-when-matches
+| top
+[exit 0]
+=== mainline-bare
+[exit 1 X::ControlFlow]
+=== default-ends-given
+| 3
+[exit 0]
+=== default-after-succeed
+| 5
+[exit 0]
+=== proceed-in-if
+| in
+| out
+[exit 0]

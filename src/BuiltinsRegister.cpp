@@ -2436,11 +2436,11 @@ void Interpreter::registerBuiltinsPart2() {
         ValueList one{proxy};
         return I.gatherTake(one, proxy);
     };
-    // `succeed EXPR` exits the enclosing `when`/`given`, making the given evaluate to EXPR;
+    // `succeed EXPR` ends the innermost running block with a `when` of its own, which evaluates to EXPR;
     // `proceed` leaves the current `when` but keeps testing later ones.
-    B["succeed"] = [](Interpreter&, ValueList& a) -> Value {
+    B["succeed"] = [](Interpreter& I, ValueList& a) -> Value {
         Value v = a.empty() ? Value::any() : (a.size() == 1 ? a[0] : Value::array(a));
-        throw BreakGivenEx{v, !a.empty()};
+        I.throwSucceed(std::move(v), !a.empty());
     };
     B["proceed"] = [](Interpreter& I, ValueList&) -> Value { I.throwProceed(); };
     // `sub dir(Cool $path = '.', Mu :$test)` — the path is the first POSITIONAL

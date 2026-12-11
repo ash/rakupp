@@ -1,0 +1,129 @@
+# `succeed`, and a matched `when` or `default`, which is one, ends the block
+# that has a `when` or `default` among its own statements: the innermost such
+# block running, however far down the calls the `succeed` is. Any kind of
+# block: a `given`'s, a loop body, a routine, an `if`, a closure, a `do`, the
+# mainline. A `given`, a loop or a routine with no `when` of its own passes it
+# on, and with no such block running it is X::ControlFlow ("succeed without
+# when clause") where it runs, which a `try` or a CATCH catches. Here any
+# `given`, loop, routine or called block took it: `{ succeed 5 }()` was 5, and
+# `given 1 { if True { when 1 { say "a" } }; say "b" }` never printed "b".
+# A `when` statement modifier is an `if`: it ends nothing.
+# GENERALISE-PLAN phase 6 (2026-12-11).
+=== when-in-if-ends-the-if
+given 1 { if True { when 1 { say "a" } }; say "b" }
+=== when-in-if-value
+say (given 1 { if True { when 1 { 5 } }; 6 })
+=== default-in-if
+given 1 { if True { default { say "d" } }; say "b" }
+=== succeed-in-if-with-when
+given 1 { if True { succeed 3; when 2 {} }; say "b" }
+=== when-in-bare-block
+given 1 { { when 1 { say "a" } }; say "b" }
+=== when-in-if-in-for
+for 1, 2 { if True { when 1 { say "a" } }; say "b$_" }
+=== when-in-while
+my $n = 0; say (given 1 { while $n++ < 3 { when 1 { 5 } }; 6 }); say $n
+=== when-in-for-in-given
+given 1 { for 1 { when 1 { say "f" } }; say "after for" }
+=== when-in-pointy-call
+given 1 { -> { when 1 { say "p" } }(); say "after pointy" }
+=== when-in-try
+say (given 1 { try { when 1 { 5 } }; 6 })
+=== nested-when-in-when
+given 1 { when 1 { when 1 { say "inner" }; say "after inner" }; say "x" }
+=== succeed-in-when-body
+say (given 1 { when 1 { if True { succeed 8 }; 9 } })
+=== called-block
+{ succeed 5 }()
+=== called-block-said
+say { succeed 5 }()
+=== given-without-when
+given 1 { succeed 5 }; say "after"
+=== given-without-when-value
+say (given 1 { succeed 5 })
+=== given-with-when-value
+say (given 1 { succeed 5; when 1 { 7 } })
+=== given-when-in-if-only
+say (given 1 { if True { when 2 {} }; succeed 5 })
+=== given-when-two-deep
+say (given 1 { { { when 2 {} } }; succeed 5 })
+=== given-modifier-when-only
+say (given 1 { say "x" when 2; succeed 5; 6 })
+=== when-modifier-ends-nothing
+given 1 { .say when 1; say "after" }
+=== for-without-when
+for 1, 2 { succeed; say "x" }; say "done"
+=== for-with-when
+for 1, 2 { succeed; when 5 {}; say "x" }; say "done"
+=== loop-with-when
+loop (my $i = 0; $i < 2; $i++) { succeed if $i == 0; when 7 {}; say "i$i" }
+=== for-in-given-without-when
+say (given 1 { for 1, 2 { succeed 4 if $_ == 1; say "x" }; when 9 {} })
+=== do-for-values
+my @r = do for 1..3 { when 2 { "two" }; $_ }; say @r
+=== sub-without-when
+sub f { succeed 4 }; say f
+=== sub-with-when
+sub f { succeed 4; when 1 {} }; say f
+=== sub-when-only-in-if
+sub f { if True { when 2 {} }; succeed 5 }; say f
+=== sub-topicalizer
+sub f($_) { when 1 { "one" }; "other" }; say f(1); say f(2)
+=== sub-when-in-if-returns
+sub f($_) { if $_ > 0 { when 1 { return "one" } }; "rest" }; say f(1), f(2)
+=== sub-inside-given
+sub f { given 1 { g() } }; sub g { succeed 9 }; say f
+=== closure-to-given
+say (given 1 { my $x = { succeed 9 }; $x(); when 2 {}; 3 })
+=== method-to-given
+class A { method m { succeed 3 } }; say (given 1 { A.m; when 2 {} })
+=== method-topicalizer
+class B { method m($_) { when 1 { "one" }; "other" } }; say B.m(1), B.m(2)
+=== closure-with-when
+my $c = { when 2 {}; succeed 5 }; say $c()
+=== do-with-when
+say (do { when 2 {}; succeed 5 })
+=== do-without-when
+say (do { succeed 5 })
+=== do-given
+say (do given 1 { when 1 { succeed 8 } })
+=== gather-with-when
+my @a = gather { take 1; when 2 {}; succeed 5; take 3 }; say @a
+=== gather-without-when
+my @a = gather { take 1; succeed 5; take 3 }; say @a
+=== map-with-when
+say (1, 2, 3).map({ succeed "s" if $_ == 2; when 9 {}; $_ })
+=== map-without-when
+say (1, 2, 3).map({ succeed "s" if $_ == 2; $_ })
+=== map-given
+say (1..3).map(-> $x { given $x { when 2 { "two" }; "n$x" } })
+=== grep-when
+say (1, 2).grep({ when 2 { True }; False })
+=== try-catches-it
+say (try { succeed 5 })
+=== try-names-it
+say "x" ~ (try { succeed 5 }).raku; say $!.^name; say $!.message
+=== try-passes-it-on
+say (given 1 { try { succeed 5 }; when 2 {}; 6 })
+=== try-in-given-without-when
+say (given 1 { try { succeed 5 }; 6 })
+=== catch-sees-it
+say (given 1 { succeed 5; CATCH { default { say "caught" } } })
+=== control-sees-it
+say (given 1 { CONTROL { default { say "ctl ", .^name } }; succeed 5 })
+=== start-with-when
+my $r = start { when 1 {}; succeed 5 }; say await $r
+=== start-without-when
+try { await start { succeed 5 } }; say $!.^name.subst(/'+{' .* $/, '')
+=== mainline-with-when
+when 1 {}; say "a"; succeed 5; say "after"
+=== mainline-when-matches
+$_ = 1; when 1 { say "top" }; say "after"
+=== mainline-bare
+succeed 5
+=== default-ends-given
+say (given 1 { default { 3 }; 4 })
+=== default-after-succeed
+say (given 1 { succeed 5; default { 3 } })
+=== proceed-in-if
+given 1 { if True { when 1 { proceed }; say "in" }; say "out" }

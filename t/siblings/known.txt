@@ -295,7 +295,6 @@ start-return/ml-map
 start-return/ml-reduce
 start-return/st-hyper
 start-return/st-map-race
-start-return/st-succeed
 start-return/sub-next
 subset-imported/anonymous-subset
 subset-imported/my-our-anonymous-subset-declarators
@@ -594,3 +593,6 @@ declarator-block-user-format/doc-switch-anon
 subset-param-rank/coercion-subset
 subset-param-rank/literal-second
 subset-param-rank/smiley-where-second
+when-against-a-literal/int-subclass
+when-against-a-literal/mixin-matcher
+when-against-a-literal/str-mixin

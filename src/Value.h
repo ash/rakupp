@@ -776,6 +776,9 @@ struct CodeInfo : RefCounted {
     // (-1 = not yet scanned): 0 lets a call skip every phaser, CATCH and
     // hoisting step (see bodyEntryWork in InterpreterCore.cpp).
     mutable DecidedOnce<signed char> bodyWork{-1};
+    // The body's own statements have a `when` or `default`: a `succeed` that
+    // reaches the call ends it (-1 = not yet scanned; see bodyWhenHome)
+    mutable DecidedOnce<signed char> bodyWhen{-1};
     // 1 = a plain sub: every step of a call that its shape rules out can be
     // left out (Interpreter::callPlainSub); 2 = one whose parameters or return
     // type name a core type the lean binder takes too (Param::leanType,

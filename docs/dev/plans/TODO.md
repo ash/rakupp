@@ -1,6 +1,6 @@
 # What is open
 
-*Started 2026-10-03. Last updated 2026-12-10.*
+*Started 2026-10-03. Last updated 2026-12-11.*
 
 This is the one list of work that has been started and is not finished, across
 every plan in this directory. Each line gives the plan that owns the details
@@ -685,16 +685,12 @@ The same items grouped by theme, with a complexity estimate for each:
     postfix:<++>(Int:D)").
 
 - [ ] **The backlog of the generalising round**
-  ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-10). Phases 0–5
+  ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-11). Phases 0–5
   are built. `t/siblings/known.txt` lists the probes that differ from Rakudo,
-  549 of them, one class at a time under [FIXING.md](../FIXING.md). The
+  594 of them, one class at a time under [FIXING.md](../FIXING.md). The
   largest families: `type-call-is-one-rule`, `require-imports` and
   `adverb-and-infix` (23 each), `shadow-class` and `check-unexported` (20
   each). Next, in this order:
-  - **`succeed` belongs to the block that has the `when`.** Any `given`, loop,
-    routine or called block takes it here: `{ succeed 5 }()` is 5 where Rakudo
-    says "succeed without when clause", and `given 1 { if True { when 1 { say
-    "a" } }; say "b" }` never prints "b".
   - **A Buf is a value here and an object in Rakudo.** After `my $r = $q;
     $r.append(2)`, `$q` has the new byte there and not here. The copy-back
     after a call covers a named parameter only: not `$^b`, a `for` loop's
@@ -706,6 +702,11 @@ The same items grouped by theme, with a complexity estimate for each:
     `implicit-Bool`).
   - **`has &.cb` left unset is (Any)**, Rakudo's (Callable)
     (`undefined-code-var/attribute`).
+  - **A matcher that is a built-in value in disguise** — a mixin (`when (1
+    but False)`, `when ("a" but 5)`) or a subclass (`when MyInt.new(3)`) — is
+    False to `~~` and `when`, where `.ACCEPTS` and Rakudo say True: the
+    operator path does not reach the built-in value's ACCEPTS
+    (`when-against-a-literal/int-subclass`, `mixin-matcher`, `str-mixin`).
   - **`next` or `last` with no loop, on the main thread** (`try { next }`),
     goes to the top instead of being an X::ControlFlow the `try` catches. It
     needs to know whether any of over a hundred places would take it.

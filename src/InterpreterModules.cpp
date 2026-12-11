@@ -9327,6 +9327,10 @@ void hideProgramOperator(const std::string& name) {
 
 int Interpreter::run(Program& prog) {
     int code = 0;
+    // A mainline with a `when` or `default` of its own is where a `succeed`
+    // ends: the program stops there, quietly (Rakudo's UNIT block takes it)
+    bool mainWhen = false;
+    for (auto& s : prog.stmts) if (s && s->kind == NK::WhenStmt) mainWhen = true;
     global_->programRoot = true;   // what the program defines from here on is its own
     bool exited = false; // the status is an `exit`'s, which Test's END does not override
     // The unit's revision is known from its text, so adopt it before a single
@@ -9690,6 +9694,7 @@ int Interpreter::run(Program& prog) {
         // …and its CATCH the outermost handler (see dispatchBeforeUnwind)
         CatchReg topCatchReg{tctx(), topCatch, &prog.stmts, tctx().cur};
         topCatchSerial = topCatchReg.serial;
+        SucceedHome mainWhenNest{mainWhen};
         for (auto* s : mainline) {
             tctx().endCurTopStmt = s;   // a `use` in it places the module's ENDs (see EndUnitScope)
             if (prog.mayHaveRoutineUse) preloadRoutineUses(s);
@@ -9877,8 +9882,10 @@ int Interpreter::run(Program& prog) {
         std::cerr << "next without loop construct\n"; code = 1;
     } catch (RedoEx&) {
         std::cerr << "redo without loop construct\n"; code = 1;
-    } catch (BreakGivenEx&) { // `succeed` with no `given`/`when` around it (it used to abort the process)
-        std::cerr << "succeed without when clause\n"; code = 1;
+    } catch (BreakGivenEx&) {
+        // a `succeed` or a matched `when` that ends a mainline with a `when` of
+        // its own; without one, only a `succeed` a CONTROL block let past
+        if (!mainWhen) { std::cerr << "succeed without when clause\n"; code = 1; }
     } catch (ProceedEx&) {
         std::cerr << "proceed without when clause\n"; code = 1;
     } catch (ControlHandledEx&) {
