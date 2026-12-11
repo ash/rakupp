@@ -2119,6 +2119,18 @@ ExprPtr Parser::termAdverbCall(const std::string& name, int line) {
     return c;
 }
 
+// `my $x = :a:b` — a scalar DECLARATION's initializer takes a whole run of
+// adjacent colonpairs, as the List of them: (:a, :b). (In a comma list the run
+// joins the list, parseExpr's colonpair arm; a plain `$x = :a:b` stores :a, as
+// Rakudo does.)
+void Parser::colonPairRun(ExprPtr& e) {
+    if (!e || e->kind != NK::Pair || !static_cast<PairExpr*>(e.get())->colonForm || !spacedAdverbAhead(true)) return;
+    auto list = std::make_unique<ListExpr>();
+    list->items.push_back(std::move(e));
+    while (spacedAdverbAhead(true)) list->items.push_back(parseColonPair());
+    e = std::move(list);
+}
+
 bool Parser::spacedAdverbAhead(bool allowTight) {
     return isOp(":") && (cur().spaceBefore || allowTight) && !peek().spaceBefore &&
            (peek().kind == Tok::Ident || peek().kind == Tok::IntLit || peek().kind == Tok::Var ||   // `:name`, `:3rd`, `:$var`
@@ -2977,10 +2989,10 @@ ExprPtr Parser::parseExpr(int minbp) {
         }
         // Space-separated colon-pairs form a list: `%( :a{1} :b{2} :c(3) )`.
         // Only continue when we're already building a pair/list (so an adverb like
-        // `f() :flag` is not mistaken for a new list element).
-        if (minbp <= BP_COMMA && cur().kind == Tok::Op && cur().text == ":" &&
-            (peek().kind == Tok::Ident || peek().kind == Tok::Var ||
-             (peek().kind == Tok::Op && peek().text == "!")) &&
+        // `f() :flag` is not mistaken for a new list element). Every form a
+        // colonpair takes continues it (`:a:!b:42c:$d`); a scalar declaration's
+        // initializer takes the whole run too (colonPairRun).
+        if (minbp <= BP_COMMA && spacedAdverbAhead(true) &&
             (lhs->kind == NK::Pair || lhs->kind == NK::ListExpr)) {
             std::unique_ptr<ListExpr> list;
             if (lhs->kind == NK::ListExpr && !static_cast<ListExpr*>(lhs.get())->parenned)
@@ -9824,6 +9836,7 @@ ExprPtr Parser::parsePrimary() {
                             throw ParseError("Malformed initializer", cur().line, "X::Syntax::Malformed",
                                              {{"what", "initializer"}});
                         as->value = parseExpr(listTarget ? BP_ZIP : BP_ASSIGN); // list decls include Z/X
+                        if (!listTarget) colonPairRun(as->value);
                         unmarkSigillessContainer(as.get());
                         refuseTraitAfterInit(false);   // `my $x = 5 is rw`
                         // `my $z = $z`: the variable is not there yet to read

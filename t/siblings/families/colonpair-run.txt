@@ -1,0 +1,38 @@
+# `my @a = :a:!b:42c` holds three pairs (Roast S02-literals/pairs.t, rakudo#5680). The class: a
+# run of adjacent colonpairs is a list of pairs, whatever form each one takes (`:a`, `:!b`,
+# `:42c`, `:d(1)`, `:$v`) and wherever the run stands — a list assignment, an item assignment
+# (which takes the whole run), parentheses, a composer, a comma list, an argument list.
+=== p01
+{ my @a = :a:!b:42c; say @a.raku; }
+=== p02
+{ my @b = :a :!b :42c; say @b.raku; }
+=== p03
+{ my %h = :a:!b:42c; say %h.raku; }
+=== p04
+{ my $x = :a:b; say $x.raku; }
+=== p05
+{ my @a = (:a:!b:42c); say @a.raku; my @b = [:a:!b]; say @b.raku }
+=== p06
+{ sub f(*%h) { %h.sort.raku }; say f(:a:!b:42c); say f :a:b; }
+=== p07
+{ my @a = :a, :b:c, :d; say @a.raku; }
+=== p08
+{ my @a = 1, 2; say @a:v; my %h = a => 1; say %h<a>:exists:!v; say (%h<a>:delete:exists) }
+=== p09
+{ my $p = :a:b; say $p.^name; my ($x, $y) = :a:b; say $x.raku, $y.raku; }
+=== p10
+{ say (:a:b).raku; say (:a:b,).raku; say [:a:b].raku; say {:a:b}.raku; say (:a :b).raku }
+=== p11
+{ my @a; @a.push: :a:b; say @a.raku; @a = (); @a.push(:a:b); say @a.raku; say (:a:b).elems }
+=== p12
+{ constant C = :a:b; say C.raku; my \s = :a:b; say s.raku; my @z = do { :a:b }; say @z.raku; say (if 1 { :a:b }).raku }
+=== p13
+{ my @a = :a:b:c:d:e; say +@a; my @b = :!a:!b; say @b.raku; my @c = :1a:2b; say @c.raku; }
+=== p14
+{ my @a = "x", :a:b, "y"; say @a.raku; my @b = (1, :a:b); say @b.raku; say (return-it(:a:b)); sub return-it(|c) { c.raku } }
+=== p15
+{ my $v = 5; my @a = :$v :a :!b; say @a.raku; my $x = :$v :42c; say $x.raku; my $y = :a; say $y.raku; my $z = :a, :b; say $z.raku }
+=== p16
+{ my ($p, $q); $p = :a:b; say $p.raku; $q = :1a:2b:3c; say $q.raku; my %h; %h<k> = :a:b; say %h.raku; my @l; @l[0] = :a:b; say @l.raku }
+=== p17
+{ say (:a:!b:42c).raku; say (:42c:a).raku; say [:1a:2b].raku; say %(:a:!b:42c).raku; say (1, :42c:a, 2).raku }

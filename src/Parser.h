@@ -366,6 +366,7 @@ private:
     void applyInfixTrait(const std::string& op, const std::string& trait, const std::string& arg, bool multi);
     void applyPrefixTrait(const std::string& op, const std::string& trait, const std::string& arg);
     void powIntoOperand(Unary& u);
+    void colonPairRun(ExprPtr& e);
     std::set<std::string> userPrefix_, userPostfix_; // user-declared operators (sub prefix:<…> / postfix:<…>)
     std::map<std::string, int> userPrefixBp_; // a user prefix a trait placed among the infixes: its operand's binding power
     bool prefixOperand_ = false; // the next parsePrefix reads a prefix operator's operand (#304)

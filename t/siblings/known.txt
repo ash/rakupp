@@ -586,3 +586,6 @@ sized-native-attribute/p26
 sized-native-attribute/p30
 sized-native-attribute/p34
 sized-native-attribute/p38
+colonpair-run/p06
+colonpair-run/p11
+colonpair-run/p14
