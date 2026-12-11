@@ -31,6 +31,33 @@
 // `return` inside a nested lambda still means what it always did. nullopt =
 // "not handled here".
 namespace rakupp {
+
+void wrapNative(Value& v, int bits, bool sign, bool isFloat);   // (InterpreterCore.cpp)
+// A SIZED native attribute (`has uint8 $.x`, `has num32 $.n`) holds its value
+// at its own width: given 666, a uint8 holds 154. The value keeps the width
+// tags, as a `my uint8`'s does, so the slot wraps every later store as well
+// (`$!x = 300`, `$!x++`, `$obj.x = 300`). Called wherever a `$` attribute's
+// slot is first filled or replaced whole: the seed, the default, a named
+// argument, a `$!x` parameter, `.clone`'s twiddle.
+void nativeAttrWidth(Value& v, const std::string& ty) {
+    if (v.t != VT::Int && v.t != VT::Num) return;
+    bool sg = true;
+    const bool isFloat = ty == "num32";
+    const int bits = isFloat ? 32 : Value::natWidthOfType(ty, sg);
+    if (bits && bits < 64 && isFloat == (v.t == VT::Num)) wrapNative(v, bits, sg, isFloat);
+}
+// …and a NATIVE array attribute holds its elements at its width, as `my uint8
+// @a = 666, 1` holds them: 154 and 1. A fresh array: the one given is the
+// caller's. Any other value is handed back as it is.
+Value nativeArrayAtWidth(Interpreter& I, Value v) {
+    const std::string nat = v.t == VT::Array && v.arr() ? I.nativeElemTypeOf(v) : std::string();
+    if (nat.empty() || nat == "str") return v;
+    Value nv = Value::array(); nv.ofTypeM() = v.ofType();
+    long long i = 0;
+    for (Value el : *v.arr()) { I.nativeElemStore(nat, el, '=', i++); nv.arr()->push_back(std::move(el)); }
+    return nv;
+}
+
 size_t topLevelComma(const std::string& s);   // InterpreterBinding.cpp: the first comma at bracket depth 0
 // `Hash[V, K]` carries both parameters, value type FIRST (Rakudo-checked:
 // Hash[Int, Str].of is Int, .keyof is Str). False for anything else — a

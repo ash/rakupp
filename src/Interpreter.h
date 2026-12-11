@@ -6531,6 +6531,8 @@ Value rtStarKey(const Value& base, const Value& key);
 Value rtMutMethod(Interpreter& I, Value& inv, const char* name, ValueList args);
 // `$obj.name = v` (native codegen): through the interpreter's own assignment (AotModules.cpp)
 Value rtAccessorAssign(Interpreter& I, Value& inv, const std::string& name, Value v);
+void nativeAttrWidth(Value& v, const std::string& ty);   // a sized native attribute's value, at its width (MethodCallPart3.cpp)
+Value nativeArrayAtWidth(Interpreter& I, Value v);       // …and a native array attribute's elements
 // What a `for` iterates (native codegen): an ITEMIZED list — `for $x` with an
 // array in $x — is ONE item, as the interpreter's `for` has it.
 Value rtArrayVal(const Value& v);

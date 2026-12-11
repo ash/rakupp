@@ -759,6 +759,7 @@ static void checkAttrStore(Interpreter& I, Value& v, const ClassAttr& at,
                           {{"got", v}, {"expected", Value::typeObj(boxT)}, {"symbol", Value::str("$!" + at.name)}},
                           std::string("This type cannot unbox to a native ") + kind + ": P6opaque, " +
                           v.typeName());
+        nativeAttrWidth(v, ty);
         return;
     }
     const char* smiley = at.defConstraint == 1 ? ":D" : at.defConstraint == 2 ? ":U" : "";
@@ -840,7 +841,7 @@ static Value typedAttrContainer(Interpreter& I, Value v, const ClassAttr& at, Cl
         if (v.t == VT::Array && v.arr()) for (auto& el : *v.arr()) I.checkElemType(want, el, sym);
         else if (v.hash()) for (auto& kv : *v.hash()) I.checkElemType(want, kv.second, sym);
     }
-    return v;
+    return nativeArrayAtWidth(I, std::move(v));   // (a native array's elements, at its width)
 }
 
 // A `$!x` parameter — BUILD's `:$!x`, `method set($!x)` — stores into the
@@ -1240,6 +1241,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
                 else if (at.type.rfind("num", 0) == 0) seed = Value::number(0);
                 else if (at.type == "str") seed = Value::str("");
                 else if (nominalDeclType(at.type)) seed = Value::typeObj(at.type);
+                nativeAttrWidth(seed, at.type);
             }
             bool userContainer = false;
             if (!at.containerIs.empty() && at.sigil == '%') {
@@ -1328,6 +1330,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
                     dv = Value(); dv.t = VT::Object; dv.setObj(mixed);
                 }
             }
+            if (at.sigil == '$' && !at.type.empty()) nativeAttrWidth(dv, at.type);
             od->attrs[slot] = dv;
         }
     }
@@ -8308,7 +8311,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 if (wasNil && at->defaultTrait && at->sigil == '$') v = eval(const_cast<Expr*>(at->defaultTrait));
                 std::string held;
                 checkAttrStore(*this, v, *at, roleTypeIn(ci.get(), at->type, held), wasNil, ci->declEnv.get());
-                ni->attrs[a.s] = coerceToSigil(std::move(v), at->sigil, at->objKeyed);
+                ni->attrs[a.s] = typedAttrContainer(*this, coerceToSigil(std::move(v), at->sigil, at->objKeyed), *at, ci.get());
             }
             nv.setObj(ni); return nv;
         }

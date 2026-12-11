@@ -582,3 +582,7 @@ item-is-its-own-element/p39
 item-is-its-own-element/p41
 item-is-its-own-element/p42
 item-is-its-own-element/p50
+sized-native-attribute/p26
+sized-native-attribute/p30
+sized-native-attribute/p34
+sized-native-attribute/p38

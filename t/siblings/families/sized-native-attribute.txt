@@ -1,0 +1,87 @@
+# `A.new.clone(:foo(666)).foo` on a `has uint8 $.foo` is 154 (Roast S12-attributes/clone.t, after
+# Rakudo's 9adc19cb0b). The class: a sized native attribute holds its value at its own width, as a
+# `my uint8` does, however the value gets there — a named argument, the default, `.clone`'s
+# twiddle, a `$!x` parameter, `$!x = v`, `$!x++`, the rw accessor — for every width and for
+# num32, and a native array attribute's elements likewise.
+=== p01
+{ my class A { has uint8 $.foo = 42 }; say A.new.clone(:foo(666)).foo }
+=== p02
+{ my class A { has uint8 $.foo = 42 }; say A.new(:foo(666)).foo }
+=== p03
+{ my class A { has int8 $.bar = 1 }; say A.new.clone(:bar(200)).bar; say A.new(:bar(200)).bar }
+=== p04
+{ my class A { has uint16 $.baz }; say A.new.clone(:baz(70000)).baz; say A.new(:baz(70000)).baz }
+=== p05
+{ my class A { has int16 $.baz }; say A.new.clone(:baz(40000)).baz; say A.new(:baz(40000)).baz }
+=== p06
+{ my class A { has uint32 $.baz }; say A.new.clone(:baz(2**32 + 5)).baz; say A.new(:baz(2**32+5)).baz }
+=== p07
+{ my class A { has int32 $.baz }; say A.new.clone(:baz(2**31)).baz; say A.new(:baz(2**31)).baz }
+=== p08
+{ my class A { has uint8 $.foo = 666 }; say A.new.foo }
+=== p09
+{ my class A { has uint8 $.foo is rw }; my $a = A.new; $a.foo = 666; say $a.foo }
+=== p10
+{ my class A { has uint8 $.foo; method set { $!foo = 300; $!foo } }; say A.new.set }
+=== p11
+{ my class A { has uint8 $.foo; method inc { $!foo = 255; $!foo++; $!foo } }; say A.new.inc }
+=== p12
+{ my class A { has uint8 $.foo; submethod BUILD(:$foo) { $!foo = $foo } }; say A.new(:foo(666)).foo }
+=== p13
+{ my class A { has uint8 $.foo; submethod TWEAK { $!foo = 666 } }; say A.new.foo }
+=== p14
+{ my class A { has uint8 $.foo = 1 }; say A.new.clone(:foo(-1)).foo; }
+=== p15
+{ my class A { has int $.foo = 1 }; say A.new.clone(:foo(7)).foo; }
+=== p16
+{ my class A { has uint $.foo = 1 }; say A.new.clone(:foo(-1)).foo; }
+=== p17
+{ my class A { has num32 $.foo = 1e0 }; say A.new.clone(:foo(0.1e0)).foo; say A.new(:foo(0.1e0)).foo }
+=== p18
+{ my class A { has byte $.foo = 1 }; say A.new.clone(:foo(257)).foo; }
+=== p19
+{ my uint8 $x = 666; say $x; $x = 300; say $x; $x += 250; say $x }
+=== p20
+{ my int8 $x = 200; say $x; }
+=== p21
+{ my uint8 @a = 666, 300; say @a; @a[0] = 257; say @a }
+=== p22
+{ sub f(uint8 $x) { $x }; say f(666) }
+=== p23
+{ my class A { has uint8 @.foo }; say A.new(:foo(666, 1)).foo; say A.new.clone(:foo(666, 1)).foo }
+=== p24
+{ my class A { has uint8 $.foo = 42; has Str $.s = "a" }; my $o = A.new.clone(:foo(666), :s<b>); say $o.foo, $o.s; say $o.raku }
+=== p25
+{ my class A { has uint8 @.foo }; my $a = A.new(:foo(666, 1)); say $a.foo.^name; $a.foo.push(300); say $a.foo; $a.foo[0] = 513; say $a.foo; }
+=== p26
+{ my class A { has uint8 @.foo = 666, 2 }; say A.new.foo; }
+=== p27
+{ my class A { has uint8 $.foo = 42 }; my $o = A.new; say $o.foo.^name; say $o.foo.WHAT; say $o.foo === 42; say $o.foo eqv 42; my $x = $o.foo; $x = 666; say $x; say $o.raku; say $o.foo + 250; my @a = $o.foo, $o.foo; @a[0] += 250; say @a; }
+=== p28
+{ my class A { has uint8 $.foo = 42 }; multi f(Int $x) { "Int" }; multi f(Str $x) { "Str" }; say f(A.new.foo); my %h = a => A.new.foo; %h<a> += 300; say %h; }
+=== p29
+{ my class A { has uint8 $.foo is rw = 42 }; my $o = A.new; $o.foo += 250; say $o.foo; $o.foo--; say $o.foo; $o.foo = 0; $o.foo--; say $o.foo; my $c = $o.clone; $c.foo++; say $c.foo, " ", $o.foo }
+=== p30
+{ my class A { has int16 $.foo is rw = 42 }; my $o = A.new(:foo(32767)); $o.foo++; say $o.foo; say (try { $o.foo = "x"; 1 }) // $!.^name; say (try { $o.foo = 1.5; 1 }) // $!.^name }
+=== p31
+{ my role R { has uint8 $.foo is rw = 300 }; my class A does R { }; say A.new.foo; say A.new(:foo(511)).foo }
+=== p32
+{ my class A { has uint8 $.foo = 300 }; my class B is A { method m { self.foo } }; say B.new.m; say B.new(:foo(258)).m }
+=== p33
+{ my class A { has uint8 $!foo = 300; method m { $!foo } ; method s($v) { $!foo = $v; self } }; say A.new.m; say A.new.s(1000).m }
+=== p34
+{ my class A { has uint8 $.foo is rw }; my $o = A.new; my $r := $o.foo; $r = 700; say $o.foo; for $o.foo -> $v is rw { $v = 999 }; say $o.foo }
+=== p35
+{ my class A { has uint8 $.foo is rw }; my $o = A.new; $o.foo = 0x1FF; say $o.foo; $o.foo +|= 0x100; say $o.foo; $o.foo = 255; $o.foo +<= 1; say $o.foo; }
+=== p36
+{ my class A { has int8 $.a; has uint16 $.b; has int32 $.c; has uint32 $.d; has int64 $.e; has uint64 $.f; has byte $.g; has num32 $.h; has num64 $.i }; say A.new(:a(128), :b(65536), :c(2**31), :d(-1), :e(5), :f(7), :g(256), :h(1.1e0), :i(1.1e0)) }
+=== p37
+{ my class A { has uint8 @.foo }; my @src = 666, 1; my $a = A.new(:foo(@src)); say $a.foo, @src; say $a.clone(:foo(300, 301)).foo; say $a.foo.^name; say $a.foo.elems }
+=== p38
+{ my class A { has int @.foo; has num @.n; has str @.s }; my $a = A.new(:foo(1, 2), :n(1e0, 2e0), :s<a b>); say $a.foo, $a.n, $a.s; say $a.foo.^name, $a.n.^name, $a.s.^name; say (try A.new(:foo(1.5, 2))) // $!.^name }
+=== p39
+{ my class A { has uint8 @.foo; submethod BUILD(:@!foo) { } }; say A.new(:foo(666, 1)).foo; }
+=== p40
+{ my class A { has Int @.foo; has Str %.h }; say (try A.new.clone(:foo("a", "b"))) // $!.^name; say (try A.new.clone(:h(a => 1))) // $!.^name; say A.new.clone(:foo(1, 2), :h(a => "x")).raku }
+=== p41
+{ my class A { has @.foo; has %.h }; my $o = A.new(:foo(1,2)); my $c = $o.clone(:foo(3, 4), :h(a => 1)); say $c.foo, $c.h, $o.foo; $c.foo.push(5); say $c.foo }
