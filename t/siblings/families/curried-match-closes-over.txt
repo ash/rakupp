@@ -1,0 +1,55 @@
+# `-> $r { * ~~ /<$r>/ }` answers a matcher that still knows $r (Roast S02-types/whatever.t,
+# old-issue-tracker#6296). The class: the regex in a curried smartmatch is a closure over the
+# scope it was written in, as it is in a block or as a value — for every way a regex reads a
+# variable (`<$r>`, `$r`, `@a`, `<{ … }>`, `:my`), `~~` and `!~~`, `m//` and `rx//`, and
+# wherever the WhateverCode is called from.
+=== p01
+{ my @rx = <foo fie>.map( -> $r { * ~~ /<$r>/ } ); say @rx[0]("foo").raku; say @rx[0]("fee").raku; say @rx[1]("xfiex").raku }
+=== p02
+{ my $r = "foo"; my $w = * ~~ /<$r>/; say $w("a foo b").raku; say $w("bar").raku; }
+=== p03
+{ my $r = "fo+"; say ("a foo b" ~~ /<$r>/).raku; my &b = { $_ ~~ /<$r>/ }; say b("a foo b").raku; my &p = -> $x { $x ~~ /<$r>/ }; say p("zfooo").raku }
+=== p04
+{ my $r = "foo"; my $w = *.match(/<$r>/); say $w("a foo b").raku; my $s = *.subst(/<$r>/, "X"); say $s("a foo b"); my $g = *.contains(/<$r>/); say $g("foo") }
+=== p05
+{ my $r = "o"; my $w = * ~~ m:g/<$r>/; say $w("foo").raku; my $n = * !~~ /<$r>/; say $n("foo"), $n("bar"); }
+=== p06
+{ my @match-rx = <foo fie>.map( -> $r { * ~~ /<$r>/ } ); my @matches = (for <fee foo fie fum> -> $f { @match-rx.grep({$_($f)}).map({~$/}).list } ); say @matches.raku }
+=== p07
+{ my $r = "foo"; my $w = * ~~ /<$r>/; $w("foo"); say $/.raku; my &b = { $_ ~~ /<$r>/ }; b("a foo"); say $/.raku; "zz" ~~ /z/; my $x = * ~~ /<$r>/; $x("foo"); say ~$/ }
+=== p08
+{ my $r = "f(o+)"; my $w = * ~~ /<$r>/; say $w("foo").raku; my $n = "oo"; my $q = * ~~ /<n=$n>/; say $q("foo").raku; my $l = "o"; my $t = * ~~ /<?before <$l>> o/; say $t("foo").raku }
+=== p09
+{ my %h = k => "foo"; my @a = "fo", "o"; my $w = * ~~ /<{ %h<k> }>/; say $w("foo").raku; my $z = * ~~ /<@a>/; say $z("xo").raku; my $y = * ~~ /@a/; say $y("xfo").raku }
+=== p10
+{ my $r = "foo"; my $u = * ~~ /<{ $r }>/; say $u("foo").raku; }
+=== p11
+{ my $r = "foo"; say ("foo" ~~ /<{ $r }>/).raku; }
+=== p12
+{ sub mk($r) { * ~~ /<$r>/ }; my $w = mk("foo"); say $w("foo").raku; say $w("bar").raku }
+=== p13
+{ sub mk($r) { * ~~ /$r/ }; my $w = mk("foo"); say $w("foo").raku; say $w("bar").raku }
+=== p14
+{ sub mk($r) { { $_ ~~ /<$r>/ } }; my $w = mk("foo"); say $w("foo").raku; say $w("bar").raku }
+=== p15
+{ sub mk($r) { -> $x { $x ~~ /<$r>/ } }; my $w = mk("foo"); say $w("foo").raku; say $w("bar").raku }
+=== p16
+{ sub mk($r) { * eq $r }; my $w = mk("foo"); say $w("foo").raku; say $w("bar").raku }
+=== p17
+{ sub mk($r) { *.match(/<$r>/) }; my $w = mk("foo"); say $w("foo").raku; say $w("bar").raku }
+=== p18
+{ sub mk($r) { * ~~ /<{ $r }>/ }; my $w = mk("foo"); say $w("foo").raku; say $w("bar").raku }
+=== p19
+{ sub mk($r) { /<$r>/ }; my $w = mk("foo"); say ("foo" ~~ $w).raku; say ("bar" ~~ $w).raku }
+=== p20
+{ sub mk($r) { * ~~ / :my $z = $r; <$z> / }; my $w = mk("foo"); say $w("foo").raku; }
+=== p21
+{ sub mk($r) { my $w = * ~~ /<$r>/; $w }; my $w = mk("foo"); say $w("foo").raku; say $w("bar").raku }
+=== p22
+{ sub mk($r) { * ~~ /^ <$r> $/ }; my @w = mk("a"), mk("b"); say @w.map({ $_("a").so }).raku }
+=== p23
+{ sub mk($r) { * !~~ /<$r>/ }; my $w = mk("foo"); say $w("foo"), $w("bar"); say <foo bar foobar>.grep(mk("foo")).raku }
+=== p24
+{ sub mk(@alts) { * ~~ /@alts/ }; my $w = mk(<ab cd>); say $w("xcd").raku; sub mk2(%h) { * ~~ /<{ %h<k> }>/ }; say mk2({k => "q"})("q").raku }
+=== p25
+{ sub mk($r) { * ~~ m/<$r>/ }; say mk("o")("foo").raku; sub mk3($r) { * ~~ rx/<$r>/ }; say mk3("o")("foo").raku; sub mk4($r) { * ~~ /:i <$r>/ }; say mk4("O")("foo").raku }

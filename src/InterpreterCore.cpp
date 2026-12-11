@@ -24305,12 +24305,18 @@ Value Interpreter::evalBinary(Binary* b) {
             std::string pat = static_cast<RegexLit*>(b->rhs.get())->pattern;
             // `* ~~ /rx/` / `* !~~ /rx/` curry into a matcher WhateverCode (the
             // `.grep: * !~~ /1/` idiom) instead of matching the Whatever eagerly.
+            // The regex is the closure it is as a value, over the scope it was
+            // WRITTEN in: `-> $r { * ~~ /<$r>/ }` answers a matcher that still
+            // knows $r when it is called from somewhere else.
             if (l.t == VT::Whatever || (l.t == VT::Code && l.code() && l.code()->ci().isWhateverCode)) {
                 bool neg = (opEq(op, "!~~"));
                 Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
                 code.code()->ciM().isWhateverCode = true; code.code()->ciM().whateverArity = 1;
-                code.code()->ciM().builtin = [pat, neg](Interpreter& I, ValueList& a) -> Value {
-                    Value m = I.regexMatch(I.rxSubject(a.empty() ? Value::any() : a[0]), pat);
+                const Value rx = regexLitValue(static_cast<RegexLit*>(b->rhs.get()));
+                code.code()->ciM().builtin = [rx, neg](Interpreter& I, ValueList& a) -> Value {
+                    const Value topic = a.empty() ? Value::any() : a[0];
+                    Value m = I.regexMatch(I.rxSubject(topic), rx.s, &rx);
+                    I.keepMatchOrig(m, topic);
                     if (neg) return Value::boolean(!m.truthy());
                     return m.truthy() ? m : Value::nil();
                 };

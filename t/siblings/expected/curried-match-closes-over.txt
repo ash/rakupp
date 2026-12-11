@@ -1,0 +1,102 @@
+=== p01
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Nil
+| Match.new(:orig("xfiex"), :from(1), :pos(4))
+[exit 0]
+=== p02
+| Match.new(:orig("a foo b"), :from(2), :pos(5))
+| Nil
+[exit 0]
+=== p03
+| Match.new(:orig("a foo b"), :from(2), :pos(5))
+| Match.new(:orig("a foo b"), :from(2), :pos(5))
+| Match.new(:orig("zfooo"), :from(1), :pos(5))
+[exit 0]
+=== p04
+| Match.new(:orig("a foo b"), :from(2), :pos(5))
+| a X b
+| True
+[exit 0]
+=== p05
+| (Match.new(:orig("foo"), :from(1), :pos(2)), Match.new(:orig("foo"), :from(2), :pos(3)))
+| FalseTrue
+[exit 0]
+=== p06
+| [(), ("foo",), ("fie",), ()]
+[exit 0]
+=== p07
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Match.new(:orig("a foo"), :from(2), :pos(5))
+| foo
+[exit 0]
+=== p08
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Match.new(:orig("foo"), :from(1), :pos(3), :hash(Map.new((:n(Match.new(:orig("foo"), :from(1), :pos(3)))))))
+| Match.new(:orig("foo"), :from(1), :pos(2))
+[exit 0]
+=== p09
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Match.new(:orig("xo"), :from(1), :pos(2))
+| Match.new(:orig("xfo"), :from(1), :pos(3))
+[exit 0]
+=== p10
+| Match.new(:orig("foo"), :from(0), :pos(3))
+[exit 0]
+=== p11
+| Match.new(:orig("foo"), :from(0), :pos(3))
+[exit 0]
+=== p12
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Nil
+[exit 0]
+=== p13
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Nil
+[exit 0]
+=== p14
+| "foo"
+| "bar"
+[exit 0]
+=== p15
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Nil
+[exit 0]
+=== p16
+| Bool::True
+| Bool::False
+[exit 0]
+=== p17
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Nil
+[exit 0]
+=== p18
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Nil
+[exit 0]
+=== p19
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Nil
+[exit 0]
+=== p20
+| Match.new(:orig("foo"), :from(0), :pos(3))
+[exit 0]
+=== p21
+| Match.new(:orig("foo"), :from(0), :pos(3))
+| Nil
+[exit 0]
+=== p22
+| (Bool::True, Bool::False).Seq
+[exit 0]
+=== p23
+| FalseTrue
+| ("bar",).Seq
+[exit 0]
+=== p24
+| Match.new(:orig("xcd"), :from(1), :pos(3))
+| Match.new(:orig("q"), :from(0), :pos(1))
+[exit 0]
+=== p25
+| Match.new(:orig("foo"), :from(1), :pos(2))
+| Match.new(:orig("foo"), :from(1), :pos(2))
+| Match.new(:orig("foo"), :from(1), :pos(2))
+[exit 0]
