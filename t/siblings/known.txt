@@ -600,10 +600,7 @@ when-against-a-literal/int-subclass
 when-against-a-literal/mixin-matcher
 when-against-a-literal/str-mixin
 struct-member-carray/attribute-under-hiding-method
-struct-member-carray/compound
-struct-member-carray/compound-held
 struct-member-carray/slice-held-range
-struct-member-carray/str-into-int-element
 struct-member-carray/subscript-then-value
 carray-element-is-a-container/local-for-rw
 carray-element-is-a-container/local-hyper-step

@@ -687,7 +687,7 @@ The same items grouped by theme, with a complexity estimate for each:
 - [ ] **The backlog of the generalising round**
   ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-11). Phases 0–5
   are built. `t/siblings/known.txt` lists the probes that differ from Rakudo,
-  610 of them, one class at a time under [FIXING.md](../FIXING.md). The
+  621 of them, one class at a time under [FIXING.md](../FIXING.md). The
   largest families: `type-call-is-one-rule`, `require-imports` and
   `adverb-and-infix` (23 each), `shadow-class` and `check-unexported` (20
   each). Next, in this order:

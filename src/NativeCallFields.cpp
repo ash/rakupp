@@ -50,13 +50,16 @@ bool Interpreter::ncMemberArray(Expr* base, long long& addr, std::string& of) {
 }
 
 // `$m.values[$i] = $v`: the store, in the order the general path keeps (the
-// member's pointer is read, then the subscript, then the value).
+// member's pointer is read, then the subscript, then the value). A subscript
+// that is not one Int is a slice, which the member's handle stores
+// (ncKeyedAssign): the accessor is a field read, free to ask for now.
 bool Interpreter::ncMemberElemAssign(Index* ix, Expr* value, Value& out) {
     long long addr; std::string of;
     if (ix->isHash || !ix->index || !ncMemberArray(ix->base.get(), addr, of)) return false;
-    const long long i = subscriptKey(ix->index.get()).toInt();
+    const Value kv = subscriptKey(ix->index.get());
     out = evalValueOf(value);
-    if (i >= 0) ncWriteElem(addr, of, i, out);
+    if (kv.t != VT::Int) { Value handle = eval(ix->base.get()); if (ncKeyedAssign(handle, kv, out)) return true; }
+    if (kv.toInt() >= 0) ncWriteElem(addr, of, kv.toInt(), out);
     return true;
 }
 

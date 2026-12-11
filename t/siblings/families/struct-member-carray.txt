@@ -29,6 +29,8 @@ use Csr; my $m = M.new; my $i = 1; $m.cols[$i] = ($i = 3); say $m.cols[1], " ", 
 use Csr; my $m = M.new; $m.cols[$_] = $_ * 10 for ^8; my $s = "2"; say $m.cols[$s]; my $f = 3.7; say $m.cols[$f]; my $r = 4e0; say $m.cols[$r]; my int $n = 5; say $m.cols[$n]; $m.cols[$s] = 21; $m.cols[$f] = 31; say $m.cols[2], " ", $m.cols[3];
 === slices
 use Csr; my $m = M.new; $m.cols[$_] = $_ * 10 for ^8; say $m.cols[^3]; say $m.cols[1, 2]; my @ix = 5, 7; say $m.cols[@ix]; say $m.cols[1 + 1];
+=== slice-store
+use Csr; my $m = M.new; $m.cols[1, 2] = 5, 6; say (^4).map({ $m.cols[$_] }).join(","); $m.cols[^2] = 7, 8; say (^4).map({ $m.cols[$_] }).join(","); my @ix = 3, 5; $m.values[@ix] = 1.5e0, 2.5e0; say $m.values[3], " ", $m.values[5], " ", $m.values[4];
 === slice-held-range
 use Csr; my $m = M.new; $m.cols[$_] = $_ * 10 for ^8; my $r = 2..4; say $m.cols[$r]; say $m.cols[$r.list];
 === compound
