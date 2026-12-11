@@ -2570,6 +2570,7 @@ public:
     static bool ncIsPointerElem(const std::string& ofType); // element is itself a pointer (Pointer/Str/CArray)
     static Value ncReadElem(long long addr, const std::string& ofType, long long index); // read one native element
     static void ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& val);
+    Value ncElemNumber(const Value& val, bool sgn, bool isFlt);   // the number a number element stores for val, or its refusal
     // A CArray[Str] slot holds a char*, so the ARRAY has to own the string it
     // points at. Answers the address of an owned copy, retained on the array
     // Value's `ext` (shared by every copy of it, so it lives as long as the

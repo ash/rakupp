@@ -7492,10 +7492,17 @@ Value Interpreter::ncReadElem(long long addr, const std::string& ofType, long lo
         return val ? Value::str((const char*)(intptr_t)val) : Value::typeObj("Str");
     return Value::integer(val);
 }
-// Write one native scalar `val` at addr[index] of type ofType.
-void Interpreter::ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& val) {
+// Write `val` at addr[index] of type ofType. A NUMBER slot takes a number:
+// what is not one of its kind already, ncElemNumber converts or refuses. Only
+// a POINTER slot (ncScalarWidth answers 0: `CArray[Str]`, an opaque field)
+// takes a Str's address; a CArray[int32] did too, and read "12" as 1073735688.
+void Interpreter::ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& v0) {
     if (!addr) return;
-    bool sgn, isFlt; int w = ncScalarWidth(ofType, sgn, isFlt); if (w == 0) w = (int)sizeof(void*);
+    bool sgn, isFlt; int w = ncScalarWidth(ofType, sgn, isFlt);
+    Value conv;
+    const Value& val = !w || (isFlt ? v0.t == VT::Num : v0.t == VT::Int && !v0.big()) ? v0
+                     : (conv = liveTarget()->ncElemNumber(v0, sgn, isFlt));
+    if (w == 0) w = (int)sizeof(void*);
     char* base = (char*)(intptr_t)addr + index * w;
     if (isFlt) {
         if (w == 4) { float x = (float)val.toNum(); std::memcpy(base, &x, 4); }
@@ -7670,7 +7677,13 @@ void Interpreter::ncStoreStructField(Value& inv, const std::string& field, const
         ncWriteElem(inv.obj()->attrs["__native_ptr"].toInt() + off, "Pointer", 0,
                     Value::integer((long long)(uintptr_t)kept.s.data()));
     }
-    else ncWriteElem(inv.obj()->attrs["__native_ptr"].toInt() + off, type, 0, rhs);
+    else {
+        // a native NUMBER field unboxes and does not coerce, as a native variable does
+        bool sgn, isFlt; const int w = ncScalarWidth(type, sgn, isFlt);
+        if (w && !isDefined(rhs)) throwNativeUnbox(rhs, isFlt ? NatKind::Num : sgn ? NatKind::Int : NatKind::UInt);
+        if (w) nativeAssignCheck(rhs, w * 8, isFlt, field, sgn);
+        ncWriteElem(inv.obj()->attrs["__native_ptr"].toInt() + off, type, 0, rhs);
+    }
 }
 
 // `has GType $.g-type` where `constant GType is export = uint64` (Gnome::N's

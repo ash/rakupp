@@ -596,3 +596,9 @@ subset-param-rank/smiley-where-second
 when-against-a-literal/int-subclass
 when-against-a-literal/mixin-matcher
 when-against-a-literal/str-mixin
+native-slot-number-store/local-at-pos-assign
+native-slot-number-store/local-num-str-rational
+native-slot-number-store/local-plus-assign
+native-slot-number-store/local-pointer-element-str
+native-slot-number-store/local-slice-assign
+native-slot-number-store/pointer-index-assign

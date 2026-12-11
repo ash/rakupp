@@ -8,6 +8,37 @@
 #include <tuple>
 
 namespace rakupp {
+
+// What a NUMBER element of a CArray stores for `val`, as Rakudo's ASSIGN-POS
+// candidates have it. A signed integer element takes an Int, and `.Int` of
+// anything else defined ("12" is 12, 2.7 is 2, an object answers its own
+// `.Int`); a num element a Num, and `.Num` of anything else. An unsigned
+// element only unboxes: an Int or a Bool, never a Str or a Rat. Refused, as an
+// X::AdHoc: a type object, a Str that is no number (its `.Int` is a Failure),
+// an Int no machine word holds. A value that IS native memory (a Pointer, a
+// CArray, a struct, a Buf) comes back as it is, and is stored as its address.
+Value Interpreter::ncElemNumber(const Value& val, bool sgn, bool isFlt) {
+    if (val.t == VT::Hash ? val.hashKind == "Pointer" || val.hashKind == "CArray"
+        : val.t == VT::Object ? val.obj() && val.obj()->attrs.count("__native_ptr")
+        : val.t == VT::Str && (val.hashKind == "CArray" || val.hashKind == "Buf" || val.hashKind == "Blob"))
+        return val;
+    const NatKind k = isFlt ? NatKind::Num : sgn ? NatKind::Int : NatKind::UInt;
+    // (a plain Rat or Num truncates into a signed element as `.Int` does, and
+    // any plain number is its own Num, so neither pays for a method call)
+    const bool asIs = k != NatKind::UInt && val.hashKind.empty() && val.isNumeric();
+    Value n = val;
+    if (!asIs && !nativeParamTakes(val, k)) {
+        if (k == NatKind::UInt || !isDefined(val) || isJunction(val)) throwNativeUnbox(val, k);
+        n = methodCall(val, isFlt ? "Num" : "Int", {});
+        if (!nativeParamTakes(n, k)) throwNativeUnbox(n, k);
+    }
+    if (!isFlt && n.t == VT::Int && n.big()) {   // the low 64 bits, not toInt's saturated value
+        if (sgn ? !n.big()->fitsLL() : n.big()->bitLength() > 64) throwNativeTooWide(n);
+        n = Value::integer((long long)n.big()->toU64Wrap());
+    }
+    return n;
+}
+
 bool argIsNeverContainer(const Expr* e) {
     if (!e) return false;
     switch (e->kind) {

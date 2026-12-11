@@ -173,9 +173,7 @@ std::optional<Value> Interpreter::methodCallPart1b(const Value& inv, const MName
                 items = args[0].blobList();
             else items = flattenArgs(args);
             for (auto& a : items) {
-                if (et == "num32") { float f = (float)a.toNum(); bytes.append((const char*)&f, 4); }
-                else if (et == "num64") { double d = a.toNum(); bytes.append((const char*)&d, 8); }
-                else if (et == "Str") { bytes.append((size_t)esz, '\0'); strArgs.push_back(a); }
+                if (et == "Str") { bytes.append((size_t)esz, '\0'); strArgs.push_back(a); }
                 else {
                     size_t at = bytes.size(); bytes.append((size_t)esz, '\0');
                     Interpreter::ncWriteElem((long long)(uintptr_t)(bytes.data() + at), et, 0, a);
