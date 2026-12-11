@@ -364,8 +364,10 @@ private:
     std::set<std::string> userInfixList_, userInfixChain_; // `is assoc<list>` / `is assoc<chain>`
     std::set<std::string> userInfixTraited_; // a BUILT-IN spelling a `sub` gave traits (`infix:<(&)> is equiv(…)`): the sub's
     void applyInfixTrait(const std::string& op, const std::string& trait, const std::string& arg, bool multi);
+    void applyPrefixTrait(const std::string& op, const std::string& trait, const std::string& arg);
+    void powIntoOperand(Unary& u);
     std::set<std::string> userPrefix_, userPostfix_; // user-declared operators (sub prefix:<…> / postfix:<…>)
-    std::map<std::string, int> userPrefixBp_; // a user prefix declared `is looser(…)`: its operand's binding power
+    std::map<std::string, int> userPrefixBp_; // a user prefix a trait placed among the infixes: its operand's binding power
     bool prefixOperand_ = false; // the next parsePrefix reads a prefix operator's operand (#304)
     // a user POSTFIX declared `is looser(&prefix:<p>)`: p's operand stops before it, so
     // `p 3 q` is q(p(3)) — and the prefixes whose operand is being parsed right now
@@ -513,6 +515,11 @@ private:
         opUndo_.push_back({'i', n, it != userInfix_.end(), it != userInfix_.end() ? it->second : 0, ""});
         userInfix_[n] = bp;
     }
+    void setPrefixBp(const std::string& n, int bp) {   // 0: none, the prefix is symbolic unary
+        auto it = userPrefixBp_.find(n);
+        opUndo_.push_back({'b', n, it != userPrefixBp_.end(), it != userPrefixBp_.end() ? it->second : 0, ""});
+        if (bp) userPrefixBp_[n] = bp; else userPrefixBp_.erase(n);
+    }
     void regSet(char t, std::set<std::string>& s, const std::string& n) {
         opUndo_.push_back({t, n, s.count(n) > 0, 0, ""});
         s.insert(n);
@@ -528,6 +535,7 @@ private:
             switch (u.table) {
                 case 'i': if (u.existed) userInfix_[u.name] = u.oldBp; else userInfix_.erase(u.name); break;
                 case 'p': if (!u.existed) userPrefix_.erase(u.name); break;
+                case 'b': if (u.existed) userPrefixBp_[u.name] = u.oldBp; else userPrefixBp_.erase(u.name); break;
                 case 'P': if (!u.existed) userPostfix_.erase(u.name); break;
                 case 'r': if (!u.existed) userInfixRight_.erase(u.name); break;
                 case 'c': if (u.existed) userCircumfix_[u.name] = u.oldClose; else userCircumfix_.erase(u.name); break;

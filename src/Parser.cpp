@@ -743,6 +743,7 @@ int Parser::infixBpOf(const std::string& op) const {
 // `&[**]`, `*`), or the associativity's word. A `sub` (no multi candidate) that
 // gives a BUILT-IN spelling traits declares an operator of its own, as in
 // Rakudo: `sub infix:<(&)> is equiv(&infix:<&&>)` binds as `&&` does.
+static std::string traitRefOp(std::string ref);
 void Parser::applyInfixTrait(const std::string& op, const std::string& trait, const std::string& arg, bool multi) {
     if (trait == "assoc") {
         if (arg == "right") regSet('r', userInfixRight_, op);
@@ -751,16 +752,35 @@ void Parser::applyInfixTrait(const std::string& op, const std::string& trait, co
         if (arg == "chain") userInfixChain_.insert(op);
         if (arg == "list") userInfixList_.insert(op);
     } else {
-        std::string ref = arg;
-        size_t lt = ref.find('<'), gt = ref.rfind('>'), open = 1;
-        if (lt == std::string::npos) { lt = ref.find("\xC2\xAB"); gt = ref.rfind("\xC2\xBB"); open = 2; }
-        if (ref.size() > 3 && ref.compare(0, 2, "&[") == 0 && ref.back() == ']') ref = ref.substr(2, ref.size() - 3);
-        else if (lt != std::string::npos && gt != std::string::npos && gt > lt) ref = ref.substr(lt + open, gt - lt - open);
-        const int refBp = infixBpOf(ref);
+        const int refBp = infixBpOf(traitRefOp(arg));
         regInfix(op, trait == "equiv" ? refBp : trait == "tighter" ? refBp + 5 : refBp - 5);
     }
     Token t; t.text = op; t.kind = Tok::Op;
     if (!multi && classifyInfix(t).valid) userInfixTraited_.insert(op);
+}
+
+// The operator a precedence trait names, out of any of its spellings.
+static std::string traitRefOp(std::string ref) {
+    size_t lt = ref.find('<'), gt = ref.rfind('>'), open = 1;
+    if (lt == std::string::npos) { lt = ref.find("\xC2\xAB"); gt = ref.rfind("\xC2\xBB"); open = 2; }
+    if (ref.size() > 3 && ref.compare(0, 2, "&[") == 0 && ref.back() == ']') return ref.substr(2, ref.size() - 3);
+    if (lt != std::string::npos && gt != std::string::npos && gt > lt) return ref.substr(lt + open, gt - lt - open);
+    return ref;
+}
+
+// A precedence trait on a declared PREFIX says how far its operand reaches:
+// through the infixes that bind tighter than the prefix now does. Untraited, a
+// prefix is symbolic unary — its operand takes `**` and nothing looser — and
+// one placed relative to another prefix or a postfix stays there.
+// `is looser(&infix:<+>)` takes `+` and what is tighter into the operand,
+// `is tighter(&infix:<+>)` only what is tighter, and `is equiv` takes the
+// named infix when that one is right-associative (`**`).
+void Parser::applyPrefixTrait(const std::string& op, const std::string& trait, const std::string& arg) {
+    if (arg.find("prefix:") != std::string::npos || arg.find("postfix:") != std::string::npos) return;
+    const std::string ref = traitRefOp(arg);
+    Token t; t.text = ref; t.kind = Tok::Op;
+    const bool right = userInfixRight_.count(ref) || (classifyInfix(t).valid && classifyInfix(t).rightAssoc);
+    setPrefixBp(op, infixBpOf(ref) + (trait == "looser" || (trait == "equiv" && right) ? 0 : 1));
 }
 
 // An operator declared in another file still has to be known HERE, at parse time,
@@ -1479,7 +1499,10 @@ bool Parser::takeModule(SeenModule& s, const std::vector<const ModuleScan*>& via
         }
         else if (asciiOnlyOp(name)) continue;
         else {
-            if (c1 == "prefix") regSet('p', userPrefix_, name);
+            if (c1 == "prefix") {
+                regSet('p', userPrefix_, name);
+                for (auto& tr : infixTraitsIn(decl)) if (tr.first != "assoc") applyPrefixTrait(name, tr.first, tr.second);
+            }
             else regSet('P', userPostfix_, name);
             relex |= lexesSplitUnlessNoted(name, false);   // `√√`, `‼‼`
         }
@@ -3902,9 +3925,11 @@ ExprPtr Parser::parsePrefix(bool tight) {
             call->args.push_back(operandOfPrefix(true));
             return parsePostfix(std::move(call), tight);
         }
-        if (o == "!" || o == "-" || o == "+" || o == "~" || o == "?" ||
-            o == "++" || o == "--" || o == "^" || o == "|" ||
-            o == "+^" || o == "?^" || o == "~^") { // prefix bitwise/boolean NOT
+        // (a `sub` that gave one of these spellings a precedence trait declared
+        // a prefix of its own, parsed below with the user's)
+        if ((o == "!" || o == "-" || o == "+" || o == "~" || o == "?" ||
+             o == "++" || o == "--" || o == "^" || o == "|" ||
+             o == "+^" || o == "?^" || o == "~^") && !userPrefixBp_.count(o)) { // prefix bitwise/boolean NOT
             advance();
             // ++⚛$x / --⚛$x — the atomic prefix forms return the NEW value
             if ((o == "++" || o == "--") && isOp("\xE2\x9A\x9B")) {
@@ -3955,14 +3980,7 @@ ExprPtr Parser::parsePrefix(bool tight) {
             }
             // `**` binds tighter than symbolic unary: -2**2 == -(2**2) and
             // ^2**64 == ^(2**64)  (++/-- keep their assignable-operand parse)
-            if (o != "++" && o != "--" && cur().kind == Tok::Op && cur().text == "**") {
-                advance();
-                auto pw = std::make_unique<Binary>();
-                pw->op = "**";
-                pw->lhs = std::move(u->operand);
-                pw->rhs = parseExpr(BP_POW); // right-assoc tier
-                u->operand = std::move(pw);
-            }
+            if (o != "++" && o != "--") powIntoOperand(*u);
             return parsePostfix(std::move(u), tight);
         }
         if (o == "!!") { // prefix double-negation == boolify
@@ -4106,11 +4124,13 @@ ExprPtr Parser::parsePrefix(bool tight) {
         auto u = std::make_unique<Unary>();
         u->op = advance().text;
         auto lb = userPrefixBp_.find(u->op);
-        if (lb != userPrefixBp_.end()) {
-            // declared `is looser(&infix:<op>)`: the operand reaches through op
+        if (lb != userPrefixBp_.end() && lb->second <= BP_POW) {
+            // placed among the infixes by a trait: the operand reaches through
+            // the ones that bind tighter (applyPrefixTrait)
             u->operand = parseExpr(lb->second);
             return u;
         }
+        const bool unary = lb == userPrefixBp_.end();   // symbolic unary: `**` binds tighter
         // a postfix declared looser than THIS prefix is left for the result
         auto lp = postfixLooserThanPrefix_.find(u->op);
         if (lp != postfixLooserThanPrefix_.end()) {
@@ -4120,9 +4140,22 @@ ExprPtr Parser::parsePrefix(bool tight) {
             stopPostfix_ = savedStop;
         }
         else u->operand = operandOfPrefix(true);
+        if (unary) powIntoOperand(*u);
         return parsePostfix(std::move(u), tight);
     }
     return parsePostfix(parsePrimary(), tight);
+}
+
+// `**` binds tighter than symbolic unary: -2**2 == -(2**2), ^2**64 == ^(2**64),
+// and the same for a user's prefix that no trait placed elsewhere.
+void Parser::powIntoOperand(Unary& u) {
+    if (!(cur().kind == Tok::Op && cur().text == "**")) return;
+    advance();
+    auto pw = std::make_unique<Binary>();
+    pw->op = "**";
+    pw->lhs = std::move(u.operand);
+    pw->rhs = parseExpr(BP_POW); // right-assoc tier
+    u.operand = std::move(pw);
 }
 
 std::vector<ExprPtr> Parser::parseCallArgs(ExprPtr* invocant) {
@@ -13030,7 +13063,7 @@ StmtPtr Parser::parseSub(bool isMulti, bool isProto, bool asMethod) {
         } else if (!opname.empty()) {
             s->name = cat + ":<" + opname + ">";
             if (cat == "infix") { regInfix(opname, BP_ADD); declInfix = opname; } // default precedence; traits may adjust
-            else if (cat == "prefix") { regSet('p', userPrefix_, opname); declPrefix = opname; userPrefixBp_.erase(opname); }
+            else if (cat == "prefix") { regSet('p', userPrefix_, opname); declPrefix = opname; if (!s->isMulti) setPrefixBp(opname, 0); }
             else if (cat == "postfix") { regSet('P', userPostfix_, opname); declPostfix = opname; }
         }
     }
@@ -13291,32 +13324,11 @@ StmtPtr Parser::parseSub(bool isMulti, bool isProto, bool asMethod) {
             }
             pos_ = save;
         }
-        // a user PREFIX declared looser than an infix takes that infix into its
-        // operand: `sub prefix:<foo>($x) is looser(&infix:<+>)` makes
-        // `foo 2 + 3` foo(5)
-        if (!declPrefix.empty() && isIdent("is") && peek().kind == Tok::Ident && peek().text == "looser" &&
-            peek(2).kind == Tok::LParen) {
-            size_t save = pos_;
-            advance(); advance(); advance(); // is looser (
-            std::string ref;
-            while (!isKind(Tok::RParen) && !isKind(Tok::End)) ref += advance().text;
-            if (isKind(Tok::RParen)) advance();
-            auto lt = ref.find('<'), gt = ref.rfind('>');
-            if (ref.rfind("&infix:", 0) == 0 && lt != std::string::npos && gt != std::string::npos && gt > lt) {
-                userPrefixBp_[declPrefix] = infixBpOf(ref.substr(lt + 1, gt - lt - 1));
-                continue;
-            }
-            // …and the short spelling of the same operator, `&[~]`
-            if (ref.size() > 3 && ref.rfind("&[", 0) == 0 && ref.back() == ']') {
-                userPrefixBp_[declPrefix] = infixBpOf(ref.substr(2, ref.size() - 3));
-                continue;
-            }
-            pos_ = save;
-        }
         // precedence/associativity traits on a custom infix: `is tighter(&infix:<+>)`,
-        // `is looser(&infix:<*>)`, `is equiv(&infix:<+>)`, `is assoc<left|right|non>`.
-        if (!declInfix.empty() && isIdent("is") && peek().kind == Tok::Ident) {
-            const std::string& trait = peek().text;
+        // `is looser(&infix:<*>)`, `is equiv(&infix:<+>)`, `is assoc<left|right|non>`
+        // — and the precedence ones on a custom prefix (applyPrefixTrait)
+        if ((!declInfix.empty() || !declPrefix.empty()) && isIdent("is") && peek().kind == Tok::Ident) {
+            const std::string trait = peek().text;
             if (trait == "tighter" || trait == "looser" || trait == "equiv") {
                 advance(); advance(); // `is` `trait`
                 std::string ref;
@@ -13331,10 +13343,11 @@ StmtPtr Parser::parseSub(bool isMulti, bool isProto, bool asMethod) {
                     if (!w.empty()) ref = "<" + w[0] + ">";
                 }
                 else if (isKind(Tok::QwList) && !cur().spaceBefore) ref = "<" + advance().text + ">";
-                applyInfixTrait(declInfix, trait, ref, s->isMulti);   // ref looks like `&infix:<+>`
+                if (declInfix.empty()) applyPrefixTrait(declPrefix, trait, ref);
+                else applyInfixTrait(declInfix, trait, ref, s->isMulti);   // ref looks like `&infix:<+>`
                 continue;
             }
-            if (trait == "assoc") {
+            if (trait == "assoc" && !declInfix.empty()) {
                 advance(); advance(); // `is` `assoc`
                 std::string kind;
                 if (isOp("<")) { advance(); auto w = readAngleWords(">"); if (!w.empty()) kind = w[0]; }

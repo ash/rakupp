@@ -1,0 +1,94 @@
+=== default
+| default 41 24 63 213 -19 31 18
+[exit 0]
+=== tighter-pow
+| t** 441 24 63 213 -19 31 18
+[exit 0]
+=== tighter-add
+| t+ 41 24 61 213 -19 31
+[exit 0]
+=== tighter-mul
+| t* 41 24 63 213 -19 31
+[exit 0]
+=== equiv-add
+| e+ 41 24 61 213 18
+[exit 0]
+=== equiv-mul
+| e* 41 24 63 213 18
+[exit 0]
+=== equiv-pow
+| e** 41 24 63 213 18
+[exit 0]
+=== looser-add
+| l+ 41 51 61 213 -9
+[exit 0]
+=== looser-pow
+| l** 41 24 63 213 18
+[exit 0]
+=== looser-concat
+| l~ 41 51 61 231 -9
+[exit 0]
+=== equiv-prefix
+| e! 41 24 63
+[exit 0]
+=== looser-prefix
+| l! 41 24 63
+[exit 0]
+=== tighter-prefix
+| t! 41 24 63
+[exit 0]
+=== builtin-bang-tighter
+| !t** 441 24
+[exit 0]
+=== builtin-minus-tighter
+| -t** 441 24
+[exit 0]
+=== word-tighter
+| foo t** 441 24
+[exit 0]
+=== word-default
+| foo 41 24
+[exit 0]
+=== builtin-minus-default
+| - 41 24
+[exit 0]
+=== short-ref-tighter-pow
+| t[**] 441 24
+[exit 0]
+=== short-ref-looser
+| l[+] 41 51
+[exit 0]
+=== short-ref-tighter-add
+| t[+] 41 24 61
+[exit 0]
+=== postfixes
+| post 11 2 31 31 22
+| 21
+[exit 0]
+=== postfixes-tighter-pow
+| post t** 11 2 31 31
+| 21
+[exit 0]
+=== tighter-postfix
+| post t++ Nil 1 31 31
+[exit 0]
+=== negated
+| neg -39 -41 False
+[exit 0]
+=== negated-default
+| neg2 -39 -41 False 1.004883
+[exit 0]
+=== sqrt
+| sqrt 4 13 -2
+[exit 0]
+=== multi
+| multi 441 s
+[exit 0]
+=== scoped
+| 441
+| False
+| True
+[exit 0]
+=== module-export
+| 4 3.9999999999999996 3.7797631496846193
+[exit 0]

@@ -1,0 +1,67 @@
+# A precedence trait on a user's prefix operator (Roast S06-traits/precedence.t, `!1**2`).
+# The class: a prefix has a precedence, and its operand reaches through the infixes
+# that bind tighter — whatever the trait (tighter, looser, equiv), the spelling of
+# the operator it names, and whether the prefix's own spelling is a built-in's.
+# Untraited it is symbolic unary: `**` goes into the operand.
+#?args -I ../lib
+=== default
+{ sub prefix:<§>($x) { 10 * $x + 1 }; say "default ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §-2, " ", § 2.succ, " ", §2 - 3; }
+=== tighter-pow
+{ sub prefix:<§>($x) is tighter(&infix:<**>) { 10 * $x + 1 }; say "t** ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §-2, " ", § 2.succ, " ", §2 - 3; }
+=== tighter-add
+{ sub prefix:<§>($x) is tighter(&infix:<+>) { 10 * $x + 1 }; say "t+ ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §-2, " ", § 2.succ }
+=== tighter-mul
+{ sub prefix:<§>($x) is tighter(&infix:<*>) { 10 * $x + 1 }; say "t* ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §-2, " ", § 2.succ }
+=== equiv-add
+{ sub prefix:<§>($x) is equiv(&infix:<+>) { 10 * $x + 1 };  say "e+ ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §2 - 3 }
+=== equiv-mul
+{ sub prefix:<§>($x) is equiv(&infix:<*>) { 10 * $x + 1 }; say "e* ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §2 - 3 }
+=== equiv-pow
+{ sub prefix:<§>($x) is equiv(&infix:<**>) { 10 * $x + 1 }; say "e** ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §2 - 3 }
+=== looser-add
+{ sub prefix:<§>($x) is looser(&infix:<+>) { 10 * $x + 1 }; say "l+ ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §2 - 3 }
+=== looser-pow
+{ sub prefix:<§>($x) is looser(&infix:<**>) { 10 * $x + 1 }; say "l** ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §2 - 3 }
+=== looser-concat
+{ sub prefix:<§>($x) is looser(&infix:<~>) { 10 * $x + 1 }; say "l~ ", §2**2, " ", §2+3, " ", §2*3, " ", §2 ~ 3, " ", §2 - 3 }
+=== equiv-prefix
+{ sub prefix:<§>($x) is equiv(&prefix:<!>) { 10 * $x + 1 }; say "e! ", §2**2, " ", §2+3, " ", §2*3;}
+=== looser-prefix
+{ sub prefix:<§>($x) is looser(&prefix:<!>) { 10 * $x + 1 }; say "l! ", §2**2, " ", §2+3, " ", §2*3;}
+=== tighter-prefix
+{ sub prefix:<§>($x) is tighter(&prefix:<!>) { 10 * $x + 1 }; say "t! ", §2**2, " ", §2+3, " ", §2*3;}
+=== builtin-bang-tighter
+{ sub prefix:<!>(Int $x) is tighter(&infix:<**>) { 10 * $x + 1 }; say "!t** ", !2**2, " ", !2+3 }
+=== builtin-minus-tighter
+{ sub prefix:<->(Int $x) is tighter(&infix:<**>) { 10 * $x + 1 }; say "-t** ", -2**2, " ", -2+3 }
+=== word-tighter
+{ sub prefix:<foo>($x) is tighter(&infix:<**>) { 10 * $x + 1 }; say "foo t** ", foo 2**2, " ", foo 2+3 }
+=== word-default
+{ sub prefix:<foo>($x) { 10 * $x + 1 }; say "foo ", foo 2**2, " ", foo 2+3 }
+=== builtin-minus-default
+{ sub prefix:<->(Int $x)  { 10 * $x + 1 }; say "- ", -2**2, " ", -2+3 }
+=== short-ref-tighter-pow
+{ sub prefix:<§>($x) is tighter(&[**]) { 10 * $x + 1 }; say "t[**] ", §2**2, " ", §2+3 }
+=== short-ref-looser
+{ sub prefix:<§>($x) is looser(&[+]) { 10 * $x + 1 }; say "l[+] ", §2**2, " ", §2+3 }
+=== short-ref-tighter-add
+{ sub prefix:<§>($x) is tighter(&[+]) { 10 * $x + 1 }; say "t[+] ", §2**2, " ", §2+3, " ", §2*3 }
+=== postfixes
+{ sub prefix:<§>($x) { 10 * $x + 1 }; my $i = 1; say "post ", §$i++, " ", $i, " ", §2.succ, " ", §(2).succ, " ", § 2 .succ; my @a = 1,2; say §@a[1]; }
+=== postfixes-tighter-pow
+{ sub prefix:<§>($x) is tighter(&infix:<**>) { 10 * $x + 1 }; my $i = 1; say "post t** ", §$i++, " ", $i, " ", §2.succ, " ", §(2).succ; my @a = 1,2; say §@a[1]; }
+=== tighter-postfix
+{ sub prefix:<§>($x) is tighter(&postfix:<++>) { 10 * $x + 1 }; my $i = 1; say "post t++ ", (try §$i++), " ", $i, " ", §2.succ, " ", §(2).succ; }
+=== negated
+{ sub prefix:<§>($x) is looser(&infix:<**>) { 10 * $x + 1 }; say "neg ", §-2**2, " ", -§2**2, " ", !§0 }
+=== negated-default
+{ sub prefix:<§>($x) { 10 * $x + 1 }; say "neg2 ", §-2**2, " ", -§2**2, " ", !§0, " ", §2**-§1 }
+=== sqrt
+{ sub prefix:<√>($x) is tighter(&infix:<**>) { sqrt $x }; say "sqrt ", √4**2, " ", √16 + 9, " ", -√4 }
+=== multi
+{ multi prefix:<§>(Int $x) is tighter(&infix:<**>) { 10 * $x + 1 };  multi prefix:<§>(Str $x) { "s" }; say "multi ", §2**2, " ", §"a" }
+=== scoped
+{ sub prefix:<!>(Int $x) is tighter(&infix:<**>) { 10 * $x + 1 }; say !2**2 }
+say !2**2; say !0;
+=== module-export
+use PrefixPrec; say √4**2, " ", ∛27 + 37, " ", ∛27 * 2;
