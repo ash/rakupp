@@ -250,6 +250,8 @@ check((gather { take [1, 2]; take [3] }).map({ $_ }).List, ([1, 2], [3]), 'an Ar
 # .resolve drops `.` segments, even past a directory that does not exist
 check(IO::Path.new('.', :CWD('/nope35/q')).resolve.Str, '/nope35/q', '`.` under a missing CWD resolves to the CWD');
 check('/nope35/a/./b'.IO.resolve.Str, '/nope35/a/b', 'a `.` mid-path goes');
-check('/nope35/a/../b'.IO.resolve.Str, '/nope35/a/../b', '`..` past a missing directory stays');
+# …and `..` takes the segment before it with it there as well, as Rakudo's
+# does (Roast S32-io/io-path-unix.t; t/siblings resolve-folds-dotdot)
+check('/nope35/a/../b'.IO.resolve.Str, '/nope35/b', '`..` past a missing directory folds');
 
 if @fail { .say for @fail; say 'FAIL' } else { say 'PASS' }

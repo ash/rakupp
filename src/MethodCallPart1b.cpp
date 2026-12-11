@@ -1467,6 +1467,7 @@ std::optional<Value> Interpreter::methodCallPart1b(const Value& inv, const MName
             rejectNulPath(path);
             Value p = Value::str(path); p.hashKind = "IO"; p.setEnumName(fl);
             p.ofTypeM() = cwdName();
+            for (auto& a : args) if (a.t == VT::Pair && a.s == "CWD" && a.pairVal()) p.ofTypeM() = a.pairVal()->toStr();   // (its own :CWD)
             return p;
         }
     }

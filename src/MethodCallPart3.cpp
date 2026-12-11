@@ -3264,7 +3264,9 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             // absolute / relative: the flavor's rel2abs / abs2rel against $*CWD
             // (or the base given)
             if (m == "absolute") {
-                std::string base = args.empty() || args[0].t == VT::Pair ? dynVar("$*CWD").toStr() : args[0].toStr();
+                // (the path's own CWD, the one it was made with, before the current one)
+                std::string base = !(args.empty() || args[0].t == VT::Pair) ? args[0].toStr()
+                                 : !inv.ofType().empty() ? std::string(inv.ofType()) : dynVar("$*CWD").toStr();
                 if (specCall("is-absolute", {Value::str(inv.s)}).truthy())
                     return Value::str(inv.s);
                 return Value::str(specCall("rel2abs", {Value::str(inv.s), Value::str(base)}).toStr());
@@ -3525,9 +3527,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             return asIO(std::string(lbuf, (size_t)n)); // an IO::Path, as in Rakudo
         }
         if (m == "resolve") {
-            // Rakudo's .resolve FOLLOWS symlinks: it realpaths the longest prefix
-            // that exists and appends whatever is left verbatim (so `..` past a
-            // missing directory stays literal, since it cannot be crossed).
+            // Rakudo's .resolve FOLLOWS symlinks, as far as the path exists, and
+            // folds `.` and `..` all the way (the walk below).
             // Merely absolutizing, as this used to, made `.resolve` a no-op on
             // macOS, where $*TMPDIR is /var/… and the kernel reports /private/var/….
             std::string s = inv.toStr();
@@ -3594,28 +3595,32 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 return rv;
             }
 #endif
-            std::string tail;
-            for (size_t take = segs.size() + 1; take-- > 0; ) {
-                std::string pre = "/";
-                for (size_t k = 0; k < take; k++) { if (k) pre += "/"; pre += segs[k]; }
-                char rbuf[4096];
-                if (realpath(pre.c_str(), rbuf)) {
-                    if (completely && tail.find('/') != std::string::npos) return resolveFailure();
-                    std::string out = rbuf;
-                    if (!tail.empty()) { if (out != "/") out += "/"; out += tail; }
-                    // a resolved path is absolute: its CWD is the root, the
-                    // flavor's dir-sep (Rakudo)
-                    Value rv = asIO(out);
-                    rv.setEnumName(inv.enumName());
-                    rv.ofTypeM() = inv.enumName() == "Win32" ? "\\" : "/";
-                    return rv;
-                }
-                if (take == 0) break;
-                tail = tail.empty() ? segs[take - 1] : segs[take - 1] + "/" + tail;
-            }
-            if (completely && s.find('/', 1) != std::string::npos) return resolveFailure();
+            // The walk Rakudo makes, a component at a time: one that exists is
+            // followed (a symlink to where it points); from the first one that
+            // does not, the rest is kept as written; and `..` drops the
+            // component before it either way — `/zip/loc/../../foo/bar` is
+            // `/foo/bar` with no /zip there.
+            // (A path that exists whole is the common case: one realpath.)
             {
-                Value rv = asIO(s);
+                char rbuf[4096];
+                std::string out = "/";
+                bool missing = false;   // a component did not exist: nothing after it is looked up
+                std::string whole = "/";
+                for (size_t k = 0; k < segs.size(); k++) { if (k) whole += "/"; whole += segs[k]; }
+                if (realpath(whole.c_str(), rbuf)) out = rbuf;
+                else for (const std::string& seg : segs) {
+                    if (completely && missing) return resolveFailure();
+                    if (seg == "..") {
+                        if (out.size() > 1) out.erase(out.find_last_of('/') ? out.find_last_of('/') : 1);
+                        continue;
+                    }
+                    const std::string next = (out == "/" ? "" : out) + "/" + seg;
+                    if (!missing && realpath(next.c_str(), rbuf)) out = rbuf;
+                    else { out = next; missing = true; }
+                }
+                // a resolved path is absolute: its CWD is the root, the
+                // flavor's dir-sep (Rakudo)
+                Value rv = asIO(out);
                 rv.setEnumName(inv.enumName());
                 rv.ofTypeM() = inv.enumName() == "Win32" ? "\\" : "/";
                 return rv;

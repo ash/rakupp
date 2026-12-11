@@ -1,0 +1,23 @@
+# `"/zip/loc/../../foo/bar".IO.resolve` is "/foo/bar" where /zip does not exist (Roast
+# S32-io/io-path-unix.t). The class: .resolve walks the path a component at a time — it
+# follows what exists, keeps what does not as written, and `..` drops the component before
+# it either way. Absolute and relative paths, the path's own CWD, :completely, the Unix
+# flavour's constructor.
+=== p01
+{ my $*CWD = "/zip/loc".IO; say "/foo/bar".IO.relative; say "/foo/bar".IO.relative.IO.absolute; say "/foo/bar".IO.relative.IO.absolute.IO.resolve; }
+=== p02
+{ say "/zip/loc/../../foo/bar".IO.resolve; say "/nonexistent-zz/../tmp".IO.resolve; say "/tmp/../nonexistent-zz/x/../y".IO.resolve; say "/a/b/c/../../d".IO.resolve }
+=== p03
+{ say "/usr/../usr/bin/../lib".IO.resolve; say "/usr/./bin//".IO.resolve; say "/..".IO.resolve; say "/../..".IO.resolve; say "/".IO.resolve }
+=== p04
+{ say (try "/nonexistent-zz/../tmp".IO.resolve(:completely)) // $!.^name; say (try "/nonexistent-zz/q".IO.resolve(:completely)) // $!.^name; say "/usr/bin/..".IO.resolve(:completely) }
+=== p05
+{ my $*CWD = "/usr".IO; say "bin/../lib".IO.resolve; say "nonexistent-zz/../lib".IO.resolve; say "../nonexistent-zz/../usr".IO.resolve; say "nope/a/b/../../c".IO.resolve }
+=== p06
+{ say "/nonexistent-zz/a/./b/../c/".IO.resolve; say "/nonexistent-zz/..".IO.resolve; say "/nonexistent-zz/../..".IO.resolve; say "/nonexistent-zz/a/../../../x".IO.resolve }
+=== p07
+{ say IO::Path::Unix.new("/zip/loc/../../foo/bar").resolve; say IO::Path::Unix.new("x/../y", :CWD</zip/loc>).resolve; say "/nonexistent-zz/../tmp".IO.resolve.^name }
+=== p08
+{ my $p = IO::Path::Unix.new("x/../y", :CWD</zip/loc>); say $p.absolute; say $p.CWD; say $p.resolve; say IO::Path.new("x/../y", :CWD</zip/loc>).resolve; say IO::Path::Unix.new("x", :CWD</zip/loc>).raku }
+=== p09
+{ my $d = $*TMPDIR.resolve; say "$*TMPDIR/../{$d.basename}/zz-none/../q".IO.resolve eq "$d/q"; say "$*TMPDIR/zz-none/..".IO.resolve eq $d; say "$d/.".IO.resolve eq $d; say $d.child("zz-none").resolve eq "$d/zz-none" }
