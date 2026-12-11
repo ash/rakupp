@@ -3003,6 +3003,7 @@ public:
     Value methodCall(const Value& inv, const std::string& method, ValueList args, const std::vector<ExprPtr>* rwArgs = nullptr,
                      bool skipOwn = false, bool noMethodBack = false);
     Value interpolate(ValueList& vals);   // evalInterp over evaluated parts (and a --cnp kernel's)
+    bool interpolateUser(const ValueList& vals, Value& out);   // …joined by the program's own infix:<~>
     bool chainLink(const std::string& op, const Value& prev, const Value& next);   // one link of `a < b < c`
     bool chainLinkUser(const std::string& op, const Value& l, const Value& r, Value& out);   // …the program's operator's
     // (ownTried: methodCall asked methodCallOwn already, and nothing answered)

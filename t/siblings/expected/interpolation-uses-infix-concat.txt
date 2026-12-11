@@ -1,0 +1,48 @@
+=== str-returns-self
+| B
+| B
+[exit 0]
+=== str-multi-right
+| A: str
+| str
+| str tail
+| x str y
+| x str y
+| x strstr
+| x @(str, str)
+| q str
+| x str
+[exit 0]
+=== str-multi-left
+| str tail
+| x str y
+| strstr
+[exit 0]
+=== other-spellings
+| B
+| B
+| (B B)
+| strx
+[exit 0]
+=== escapes-and-heredoc
+| a	str
+| 1str
+| pre-A.new
+| here str|
+[exit 0]
+=== only-sub
+| 6
+| 3
+| plain
+| 2
+| 4
+[exit 0]
+=== scoped
+| in: str
+| out: str
+[exit 0]
+=== containers
+| arr: str str
+| el: str
+| h: str
+[exit 0]

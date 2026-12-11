@@ -3306,6 +3306,9 @@ struct Codegen {
                     for (auto& p : s->parts) lit += static_cast<StrLit*>(p.get())->v;
                     return "Value::str(" + cesc(lit) + ")";
                 }
+                // the parts join with `~`, and the program's own `infix:<~>` is asked
+                // to join them (Interpreter::interpolateUser): this join is the built-in
+                if (s->parts.size() > 1 && opHere("infix:<~>")) unsupported("an interpolation under the program's own infix:<~>");
                 std::string o = "([&]()->Value{ std::string __is;";
                 for (auto& p : s->parts) {
                     if (p->kind == NK::StrLit) {

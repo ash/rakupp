@@ -968,6 +968,39 @@ void Interpreter::itemIndexOutOfRange(long long i) {
                 "Index out of range. Is: " + std::to_string(i) + ", should be in 0..0");
 }
 
+// Interpolation is concatenation with the `infix:<~>` in scope: each part is
+// asked for its `.Str`, and the parts are joined left to right by the program's
+// own operator where it answers for the two operands (chainLinkUser, the
+// question a written `$a ~ $b` asks), by the built-in where it does not. A part
+// whose `method Str` answers something that is no Str stays what it is, so a
+// `multi infix:<~>(Str() $a, A $b)` can take it (rakudo#6860). False, with
+// nothing kept, when no link was the program's: the built-in join does it all.
+bool Interpreter::interpolateUser(const ValueList& vals, Value& out) {
+    static const std::string kConcat("~");
+    // …but not in the body of an `infix:<~>` itself, where the join is the
+    // built-in: `sub infix:<~>($a, $b) { "[$a|$b]" }` is the natural way to
+    // write one, and asking the operator there calls it again for ever (which
+    // Rakudo does from 2026.11 on: a program that never ends is no reference).
+    if (const Value* r = lexicalRoutineVal(); r && r->t == VT::Code && r->code() && r->code()->ci().name == "infix:<~>")
+        return false;
+    ValueList parts;
+    parts.reserve(vals.size());
+    for (auto& v : vals)
+        parts.push_back(v.t == VT::Object && v.obj() && v.obj()->cls && v.obj()->cls->findMethod("Str")
+                            ? methodCall(v, "Str", ValueList{}) : Value::str(strInStrContext(v)));
+    bool user = false;
+    Value acc = parts[0];
+    for (size_t i = 1; i < parts.size(); i++) {
+        Value link;
+        if (chainLinkUser(kConcat, acc, parts[i], link)) { acc = std::move(link); user = true; continue; }
+        std::string joined = strInStrContext(acc);
+        nfcAppendPart(joined, strInStrContext(parts[i]), parts[i]);
+        acc = Value::str(std::move(joined));
+    }
+    if (user) out = std::move(acc);
+    return user;
+}
+
 // An interpolation over parts already evaluated — evalInterp's, and a --cnp
 // kernel's (rk_cnp_call), so the two cannot answer differently.
 // Evaluate the parts first: a JUNCTION part autothreads the WHOLE string —
@@ -975,6 +1008,11 @@ void Interpreter::itemIndexOutOfRange(long long i) {
 // Interpolation is concatenation, and infix ~ already autothreads; gluing the
 // eigenstates together instead silently produced text no engine would print.
 Value Interpreter::interpolate(ValueList& vals) {
+    static const std::string kConcat("~");
+    if (vals.size() > 1 && (lexShadowPossible(kConcat) || boundInfixPossible(kConcat))) {
+        Value out;
+        if (interpolateUser(vals, out)) return out;
+    }
     bool anyJ = false;
     for (size_t vi = 0; vi < vals.size(); vi++) {
         anyJ = anyJ || isJunction(vals[vi]);

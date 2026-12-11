@@ -1,0 +1,24 @@
+# `"A: $a"` with a `multi infix:<~>(Str() $a, A $b)` in scope calls it (Roast
+# S06-operator-overloading/infix.t, rakudo#6860). The class: interpolation is concatenation
+# with the `infix:<~>` in scope — every part is asked for its `.Str`, and the parts are joined
+# left to right by the program's operator where it answers for the two operands. Every quote
+# form that interpolates, a multi and an only-sub, a part first, last and in the middle.
+=== str-returns-self
+{ my class A { method Str { self } }; multi infix:<~>(Str() $a, A $b) { "B" }; my $a = A.new; say "A: $a"; say "A: " ~ $a; }
+=== str-multi-right
+{ my class A { method Str { "str" } }; multi infix:<~>(Str $a, A $b) { "B" }; my $a = A.new; say "A: $a"; say "$a"; say "$a tail"; say "x $a y"; say "x {$a} y"; say "x $a$a"; say "x @($a, $a)"; say qq{q $a}; say "x $a.Str()"; }
+=== str-multi-left
+{ my class A { method Str { "str" } }; multi infix:<~>(A $a, Str $b) { "L" }; my $a = A.new; say "$a tail"; say "x $a y"; say "$a$a"; }
+=== other-spellings
+{ my class A { method Str { "str" } }; multi infix:<~>(Str $a, A $b) { "B" }; my $a = A.new; my $s = "A: "; $s ~= $a; say $s; say [~] "x", $a; say ("x", "y") X~ $a; say "x" R~ $a; }
+=== escapes-and-heredoc
+{ my class A { method Str { "str" } }; multi infix:<~>(Str $a, A $b) { "B" }; my $a = A.new; say "a\t$a"; say "{1}$a"; say "pre-$a.gist()"; say qq:to/E/.trim ~ "|";
+  here $a
+  E
+}
+=== only-sub
+{ my class A { method Str { "str" } }; sub infix:<~>($a, $b) { "S(" ~~ Str ?? $a.Str.chars + $b.Str.chars !! 0 }; my $a = A.new; say "A: $a"; say "x $a y"; say "plain"; say "a" ~ "b"; say "n: {1+1}"; }
+=== scoped
+{ my class A { method Str { "str" } }; { multi infix:<~>(Str $a, A $b) { "B" }; say "in: {A.new}"; }; say "out: {A.new}"; }
+=== containers
+{ my class A { method Str { "str" } }; multi infix:<~>(Str $a, A $b) { "B" }; my @a = A.new, A.new; my %h = k => A.new; say "arr: @a[]"; say "el: @a[0]"; say "h: %h<k>"; }
