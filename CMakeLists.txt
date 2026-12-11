@@ -622,6 +622,16 @@ if(UNIX AND NOT APPLE)
   target_link_options(rakupp PRIVATE "-Wl,--dynamic-list=${RAKUPP_DYNLIST}")
   set_target_properties(rakupp PROPERTIES LINK_DEPENDS "${RAKUPP_DYNLIST}")
 endif()
+# Mach-O's default is the opposite problem: the executable exported every C++
+# global too (2,878 symbols, 2,809 of them mangled), which marks it as having
+# weak definitions, and dyld then resolves those on EVERY launch — 0.5 to 0.9 ms
+# of the 3.3 ms an empty program took, paid again by each child a test starts.
+# Hiding the mangled names leaves every C symbol exported (rk_*, extCall,
+# main), so extensions and NativeCall see what they saw before, and the
+# symbols stay in the symbol table for backtraces and `sample`.
+if(APPLE)
+  target_link_options(rakupp PRIVATE "-Wl,-unexported_symbol,__Z*")
+endif()
 # On Windows the RK_API dllexports (via rakupp_rt) put rk_* in rakupp.exe's
 # export table; ENABLE_EXPORTS makes CMake treat the generated import library
 # (rakupp.lib) as a real artifact, installed below, so an extension has
