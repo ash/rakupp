@@ -112,6 +112,33 @@ const Value& ncElemStore() {
     return k;
 }
 
+// The Proxy onto element `i` of `arr`. `owner` is what owns the memory when
+// the array itself does not (a struct, for a field of it): kept with the
+// Proxy, so a bound field outlives the variable the struct was in.
+Value ncProxyOnto(Value arr, long long i, const Value* owner) {
+    Value place = Value::makeHash(); place.hashKind = proxyKind();
+    ValueHash& h = *place.hash();
+    h.addFresh(kNcArr().s, kNcArr().h, std::move(arr));
+    h.addFresh(kNcIdx().s, kNcIdx().h, Value::integer(i));
+    h.addFresh(proxyKeyFetch().s, proxyKeyFetch().h, ncElemFetch());
+    h.addFresh(proxyKeyStore().s, proxyKeyStore().h, ncElemStore());
+    if (owner) { static const ProxyKey k("nc-owner"); h.addFresh(k.s, k.h, *owner); }
+    return place;
+}
+
+// A place is handed out in a one-element list that lastLvalueElemArr names.
+// A caller that runs code before it stores keeps the list (ElemHome), and the
+// next place then gets a list of its own; a list nobody kept is used again
+// where it is, so a pointer handed out earlier never dangles.
+Value* ncHeld(Interpreter& I, Value place) {
+    static thread_local Value hold;
+    if (hold.t != VT::Array || !hold.arr() || !hold.payloadUnique()) hold = Value::array();
+    if (hold.arr()->empty()) hold.arr()->push_back(std::move(place));
+    else (*hold.arr())[0] = std::move(place);
+    I.tctx().lastLvalueElemIdx = 0; I.tctx().lastLvalueElemArr = &*hold.arr();
+    return &(*hold.arr())[0];
+}
+
 } // namespace
 
 // Write `val` at addr[index] of type ofType. A NUMBER slot takes a number:
@@ -159,6 +186,11 @@ Value Interpreter::ncElemAt(const Value& arr, long long i) {
     return el;
 }
 
+bool Interpreter::ncIsPlace(const Value& v) {
+    Value* arr; long long i;
+    return v.t == VT::Hash && v.hashKind == proxyKind() && ncProxyParts(v, arr, i);
+}
+
 // `$c[$i] = v`, when `$c[$i]` was named through ncElemPlace (a base the `=`
 // arms of evalAssignInner do not take: `%h<c>[0] = v`, `$obj.a[0] = v`): the
 // subscript's own assignment is ASSIGN-POS, which coerces where a store
@@ -176,11 +208,6 @@ bool Interpreter::ncElemAssign(const Value& proxy, const Value& v) {
 // what lets a byte-backed array grow to the element, as `=` grows it.
 // `reach` is a caller on its way INTO the element (`$c[0].x = 1`): it gets
 // what the element holds, a struct or a pointer being its own place.
-//
-// The Proxy is handed out in a one-element list that lastLvalueElemArr names.
-// A caller that runs code before it stores keeps the list (ElemHome), and the
-// next element then gets a list of its own; a list nobody kept is used again
-// where it is, so a pointer handed out earlier never dangles.
 Value* Interpreter::ncElemPlace(Value* base, Expr* index, bool reach) {
     if (!base || !index) return nullptr;
     const bool local = base->t == VT::Str && base->hashKind == "CArray";
@@ -210,41 +237,54 @@ Value* Interpreter::ncElemPlace(Value* base, Expr* index, bool reach) {
         if (!ncScalarWidth(of, sgn, flt)) ncCArrayKeepInit(*slot);
         if (slot != &arr) arr = *slot;
     }
-    Value place;
-    if (reach) place = ncElemAt(arr, i);
-    else {
-        place = Value::makeHash(); place.hashKind = proxyKind();
-        ValueHash& h = *place.hash();
-        h.addFresh(kNcArr().s, kNcArr().h, std::move(arr));
-        h.addFresh(kNcIdx().s, kNcIdx().h, Value::integer(i));
-        h.addFresh(proxyKeyFetch().s, proxyKeyFetch().h, ncElemFetch());
-        h.addFresh(proxyKeyStore().s, proxyKeyStore().h, ncElemStore());
-    }
-    static thread_local Value hold;
-    if (hold.t != VT::Array || !hold.arr() || !hold.payloadUnique()) hold = Value::array();
-    if (hold.arr()->empty()) hold.arr()->push_back(std::move(place));
-    else (*hold.arr())[0] = std::move(place);
-    tctx().lastLvalueElemIdx = 0; tctx().lastLvalueElemArr = &*hold.arr();
-    return &(*hold.arr())[0];
+    return ncHeld(*this, reach ? ncElemAt(arr, i) : ncProxyOnto(std::move(arr), i, nullptr));
 }
 
-// A CStruct's CArray or Pointer member lives in the struct's native memory,
-// and the object's attribute table has no copy of it: a subscript reaching
-// into `$s.member` or `$!member` reads the member as its accessor does. Null
-// for any other object or attribute. (The hold is good until the next member
-// is asked for: ncElemPlace copies the handle out before it runs anything.)
-Value* Interpreter::ncMemberPlace(const Value& obj, const std::string& name) {
+// A CStruct's members live in the struct's native memory, and the object's
+// attribute table has no copy of them: lvalue() answered a slot of that table,
+// which nothing reads. What `$s.member` and `$!member` name instead:
+//
+// - `reach`, a caller on its way INTO the member (`$s.cols[1] += 2`,
+//   `$o.inner.x = 1`): what the accessor reads, for a CArray, a Pointer or a
+//   struct, embedded or pointed at. (The hold is good until the next member
+//   is asked for: ncElemPlace copies a handle out before it runs anything.)
+// - otherwise, for a NUMBER field: a Proxy onto the field, which is the
+//   element Proxy over the one number at the field's address. `.=`, an
+//   `is rw` parameter, a list assignment, `op=` and `++` all store through
+//   it, and unbox as they do for an element.
+//
+// Null for anything else, with nothing run: another object or attribute, and
+// a field a method of the class shadows. From outside the class (`priv` is
+// `$!x` and `$obj!x`) a field without `is rw` is a value, and is refused.
+Value* Interpreter::ncMemberPlace(const Value& obj, const std::string& name, bool reach, bool priv) {
     ClassInfo* ci = obj.obj()->cls.get();
-    if (!ci || ci->repr.empty() || (ci->repr != "CStruct" && ci->repr != "CPPStruct" && ci->repr != "CUnion") ||
-        !obj.obj()->attrs.count("__native_ptr"))
-        return nullptr;
+    if (!ci || ci->repr.empty() || (ci->repr != "CStruct" && ci->repr != "CPPStruct" && ci->repr != "CUnion")) return nullptr;
+    auto np = obj.obj()->attrs.find("__native_ptr");
     std::string type;
-    if (ncFieldOffset(ci, name, type) < 0 || (type.rfind("CArray", 0) != 0 && type.rfind("Pointer", 0) != 0))
-        return nullptr;
-    static thread_local Value hold;
-    Value self = obj;
-    hold = methodCall(self, name, {});
-    return &hold;
+    const long long off = np == obj.obj()->attrs.end() ? -1 : ncFieldOffset(ci, name, type);
+    if (off < 0) return nullptr;
+    bool sgn, flt;
+    const bool number = ncScalarWidth(type, sgn, flt) != 0;
+    if (reach) {
+        if (number || type == "Str") return nullptr;
+        static thread_local Value hold;
+        Value self = obj;
+        hold = methodCall(self, name, {});
+        return hold.t == VT::Object || hold.t == VT::Hash || hold.hashKind == "CArray" ? &hold : nullptr;
+    }
+    if (!number || (!priv && ci->findMethod(name))) return nullptr;
+    if (!priv) ncFieldWritable(obj, name);
+    Value field = Value::makeHash(); field.hashKind = "Pointer";
+    (*field.hash())["addr"] = Value::integer(np->second.toInt() + off);
+    (*field.hash())["of"] = Value::str(type);
+    return ncHeld(*this, ncProxyOnto(std::move(field), 0, &obj));
+}
+
+// `$s.x = v` from outside the class asks for `is rw`, as an accessor of any
+// class does: the arm of `=` that stores a field stored it regardless.
+void Interpreter::ncFieldWritable(const Value& obj, const std::string& name) {
+    for (auto& at : obj.obj()->cls->attrs)
+        if (at.name == name && !(at.pub && at.rw)) throwImmutable(methodCall(obj, name, {}));
 }
 
 } // namespace rakupp

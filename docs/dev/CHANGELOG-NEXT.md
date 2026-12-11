@@ -125,6 +125,17 @@ here.*
   3` and `$.cols[3] = 5` were lost too. A uint64 element past 2**63 reads as
   itself (it was 9223372036854775807), and `$c[1] = "7"` on an integer array
   stores 7, not the string's address.
+- **A number field of a `CStruct` or `CUnion` is a container**: `$s.x .=
+  succ`, an `is rw` parameter given `$s.x` or `$!x`, `my $r := $!x` and
+  `($s.x, $s.b) = 5, 6` changed nothing, and neither did `op=` or `++` once
+  the struct came out of an array, a hash, a call or another struct
+  (`@a[0].x++`, `%h<k>.x *= 5`, `$c[0].x += 1`, `$o.inner.x += 5`); plain
+  `f().x = 5` was lost too, and `$o.ptr.x = 7` on a struct a field points at
+  died "Target is not assignable". All of them store in the struct's memory
+  now, and unbox as `$s.x = v` does. A field
+  without `is rw` is refused from outside its class (X::Assignment::RO), where
+  `$s.q = 5`, `$s.q += 1` and `$s.q++` stored. `$s.x += ($s.x .= succ)` reads
+  the field after the right side has run.
 
 ### Fixed: crashes
 

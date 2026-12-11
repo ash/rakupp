@@ -11752,7 +11752,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             if (selfp && selfp->t == VT::Code && selfp->code() && selfp->code()->mixins.p)
                 return &selfp->code()->mixinsRW().attrs[ve->attrBare];
             if (selfp && selfp->t == VT::Object && selfp->obj()) {
-                if (asInvocant) if (Value* nm = ncMemberPlace(*selfp, ve->attrBare)) return nm;   // (a CStruct's CArray member)
+                if (Value* nm = ncMemberPlace(*selfp, ve->attrBare, asInvocant, ve->name[1] == '!')) return nm;   // (a CStruct's member: it lives in native memory)
                 // record the attr's declared type for the assignment check
                 // (`$.method = $m.uc` with `has RequestMethod $.method is rw`
                 // must throw on a value outside the subset — HTTP::Request)
@@ -12905,7 +12905,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             return &(*base->hash())[mcName];
         }
         if (base->t == VT::Object && base->obj()) {
-            if (asInvocant && mc->args.empty()) if (Value* nm = ncMemberPlace(*base, mcName)) return nm;   // (a CStruct's CArray member)
+            if (mc->args.empty() && !mc->meta && !mc->hyper) if (Value* nm = ncMemberPlace(*base, mcName, asInvocant, mc->bang)) return nm;   // (a CStruct's member: it lives in native memory)
             // `$obj.meth[i] = v` / `$obj.meth<k> = v` where `meth` is a plain
             // METHOD and not an attribute accessor — DBDish's
             // `method column-types { @!column-type }`, which its own test suite
@@ -14813,6 +14813,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 inv.obj()->attrs.count("__native_ptr") && !inv.obj()->cls->findMethod(mc->method)) {
                 std::string type; long long off = ncFieldOffset(inv.obj()->cls.get(), mc->method, type);
                 if (off >= 0) {
+                    if (!mc->bang) ncFieldWritable(inv, mc->method);
                     Value rhs = eval(a->value.get());
                     ncStoreStructField(inv, mc->method, type, off, rhs);
                     return sink ? Value::any() : rhs;
@@ -17374,7 +17375,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         *rv = uniOpAscii(base) ? applyBinOp(base, *rv, l) : applyArith(base, *rv, l);   // `R×=`
         return slotOut(rv, sink);
     }
-    if (Value nc; a->target->kind != NK::Index && ncFieldUpdate(a->target.get(), a->written(), a->value.get(), false, nc)) return sink ? Value::any() : nc;   // (a CStruct's number field)
+    if (Value nc; a->target->kind != NK::Index && ncFieldUpdate(a->target.get(), a->written(), a->value.get(), false, nc)) return sink ? Value::any() : nc;   // (a CStruct's number field, without the Proxy lvalue() would make)
     {   // short-circuit family: the RHS is thunked, and the target only needs to
         // be assignable when the assignment happens (`1 or= $x++` neither dies
         // nor runs $x++ — the truthy literal short-circuits first)

@@ -2344,6 +2344,7 @@ void Interpreter::copyOutRw(const std::vector<Param>* params, std::shared_ptr<En
     // (the value, not the parameter's binding: its readonly mark stays behind,
     // or `sub f($b) { $b.append(1) }; f($x); $x = …` refused the store, #313)
     auto storeInto = [&](Value* lv, const Value& v) {
+        if (ncIsPlace(*lv)) { Value p = *lv; proxyStore(p, v); return; }   // (a struct's field, a CArray's element)
         ParStripe ws(*this, lv); const bool ro = lv->readonly, ib = lv->immutableBind;
         raceW(lv) = v; lv->readonly = ro; lv->immutableBind = ib; };
     auto syncedUnchanged = [&](const std::string& n, const Value& cur) {

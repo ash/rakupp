@@ -87,7 +87,7 @@ bool nativeMemoryField(const std::map<std::string, ClassDecl*>& classes, const s
     for (auto& [cn, cd] : classes) {
         (void)cn;
         if (!cd || (cd->repr != "CStruct" && cd->repr != "CPPStruct" && cd->repr != "CUnion")) continue;
-        for (auto& a : cd->attrs) if (a.name == name) return true;
+        for (auto& a : cd->attrs) if (a.name == name || name.empty()) return true;   // (no name: one computed where it runs)
     }
     return false;
 }

@@ -1,0 +1,127 @@
+# `$s.x += 4` on a CStruct's `int32` field stored once the invocant was a plain variable
+# (native-memory-assignment-forms), and nothing else that takes a container from the field
+# reached it: `$s.x .= succ`, `bump($s.x)` with an `is rw` parameter, `my $r := $!x`,
+# `($s.x, $s.b) = 5, 6`, and `op=`, `++` or plain `=` once the struct came out of an array, a
+# hash, a call or another struct (`@a[0].x++`, `$o.p.x += 5`, `f().x = 5`). All of them
+# changed a slot of the attribute table that nothing reads (`$o.ptr.x = 7` died instead).
+# The class: a number field of a CStruct or CUnion is a container onto the struct's memory,
+# whatever takes a container from it and however the struct was reached. A store through it
+# unboxes, as `$s.x = v` does. A field without `is rw` is a value outside its class: `=`,
+# `op=` and `++` stored through one.
+# Left, each a class of its own that an accessor of ANY class shares: a `for` or `given`
+# topic (a copy, written back to a variable only), `my $r := $s.x` and `my \r = $s.x` (they
+# bind the value), `$o.x .= &{ … }` (stores nothing), `f().x .= succ` (runs f twice), an
+# `is rw` parameter given a read-only accessor's answer (not refused). And `.VAR.^name` of a
+# field, which is Rakudo's IntAttrRef.
+=== dot-assign
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); $s.x .= succ; say $s.x; say ($s.x .= succ);
+=== dot-assign-private
+use NativeCall; class S is repr('CStruct') { has int32 $.x; method up { $!x .= succ; $!x .= succ; self } }; say S.new(x => 1).up.x;
+=== dot-assign-self-accessor
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw; method up { self.x .= succ; $.x .= succ; self } }; say S.new(x => 1).up.x;
+=== dot-assign-block
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); $s.x .= &{ $_ * 3 + 1 }; say $s.x; $s.x.=succ; say $s.x;
+=== dot-assign-num
+use NativeCall; class S is repr('CStruct') { has num64 $.d is rw }; my $s = S.new(d => 3e0); $s.d += 1; $s.d .= sqrt; say $s.d;
+=== dot-assign-narrow
+use NativeCall; class S is repr('CStruct') { has uint8 $.b is rw }; my $s = S.new; $s.b .= pred; say $s.b; say ($s.b .= succ);
+=== dot-assign-refused
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); $s.x .= Str; say $s.x;
+=== rw-parameter
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); sub bump($v is rw) { $v += 10; $v++ }; bump($s.x); say $s.x;
+=== rw-parameter-private
+use NativeCall; class S is repr('CStruct') { has int64 $.q; method go { sub f($v is rw) { $v = 9; $v++ }; f($!q); self } }; say S.new.go.q;
+=== rw-parameter-num
+use NativeCall; class S is repr('CStruct') { has num64 $.d is rw }; my $s = S.new(d => 3e0); sub half($v is rw) { $v /= 2 }; half($s.d); say $s.d;
+=== rw-parameter-refused
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); sub bad($v is rw) { $v = 1.5 }; bad($s.x); say $s.x;
+=== rw-parameter-block
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my &b = -> $v is rw { $v = 44 }; b($s.x); say $s.x;
+=== rw-parameter-two-fields
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw; has uint8 $.b is rw }; my $s = S.new(x => 1, b => 2);
+sub swap($l is rw, $r is rw) { ($l, $r) = $r, $l }; swap($s.x, $s.b); say $s.x, " ", $s.b;
+=== bind-private
+use NativeCall; class S is repr('CStruct') { has int64 $.q; method go { my $r := $!q; $r = 9; $r++; self } }; say S.new.go.q;
+=== list-assign
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw; has uint8 $.b is rw }; my $s = S.new(x => 1); ($s.x, $s.b) = 5, 6; say $s.x, " ", $s.b;
+=== list-assign-mixed
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw; has num64 $.d is rw }; my $s = S.new(x => 1);
+($s.x, $s.d) = 5, 6e0; say $s.x, " ", $s.d; ($s.x, my $z) = 8, 9; say $s.x, $z;
+=== list-assign-private-swap
+use NativeCall; class S is repr('CStruct') { has int32 $.x; has int64 $.q; method swap { ($!x, $!q) = $!q, $!x; self } }; my $s = S.new(x => 1, q => 2).swap; say $s.x, " ", $s.q;
+=== list-assign-refused
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw; has uint8 $.b is rw }; my $s = S.new(x => 1); ($s.x, $s.b) = 5, "6"; say $s.x, " ", $s.b;
+=== through-carray-element
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my $c = CArray[S].new($s); $c[0].x += 1; $c[0].x++; say $s.x, " ", $c[0].x;
+=== through-array-element
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my @a = $s, ; @a[0].x += 2; @a[0].x++; say $s.x; say @a[0].x--; say $s.x;
+=== through-hash-value
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my %h = k => $s; %h<k>.x *= 5; %h<k>.x++; %h<k>.x .= succ; say $s.x;
+=== through-call
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); sub f { $s }; f().x += 2; f.x *= 3; say $s.x;
+=== through-embedded-struct
+use NativeCall; class P is repr('CStruct') { has int32 $.x is rw }; class O is repr('CStruct') { has int32 $.n is rw; HAS P $.p };
+my $o = O.new; $o.p.x += 5; $o.p.x++; say $o.p.x; $o.p.x .= succ; ($o.n, $o.p.x) = 3, $o.p.x + 1; say $o.n, " ", $o.p.x;
+=== through-pointer-member
+use NativeCall; class P is repr('CStruct') { has int32 $.x is rw }; class O is repr('CStruct') { has P $.ptr; method TWEAK { $!ptr := P.new(x => 50) } };
+my $o = O.new; $o.ptr.x += 1; say $o.ptr.x; $o.ptr.x .= succ; $o.ptr.x++; say $o.ptr.x;
+=== through-attribute-of-a-class
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; class K { has $.s = S.new(x => 1); method go { $!s.x += 2; $!s.x++; $.s.x .= succ; $!s.x } }; say K.new.go;
+=== through-quoted-name
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); $s."x"() += 2; say $s.x; my $m = "x"; $s."$m"()++; say $s.x;
+=== through-user-rw-method
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw; method px is rw { $!x } }; my $s = S.new(x => 1); $s.px += 4; $s.px++; say $s.x; $s.px = 20; say $s.x; $s.px .= succ; say $s.x;
+=== op-through-call-runs-once
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my $n = 0; sub f { $n++; $s }; f().x += 2; f().x = 9; f().x max= 3; say $s.x, " ", $n;
+=== dot-assign-through-call-runs-once
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my $n = 0; sub f { $n++; $s }; f().x .= succ; say $s.x, " ", $n;
+=== step-through-call-runs-once
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my $n = 0; sub f { $n++; $s }; f().x++; say $s.x, " ", $n;
+=== union-field
+use NativeCall; class U is repr('CUnion') { has int32 $.i is rw; has uint8 $.c is rw }; my $u = U.new; $u.i .= succ; sub g($v is rw) { $v = 513 }; g($u.i); say $u.i, " ", $u.c; ($u.c, my $z) = 7, 8; say $u.i;
+=== not-rw-op
+use NativeCall; class S is repr('CStruct') { has int64 $.q }; my $s = S.new; $s.q += 1; say $s.q;
+=== not-rw-step
+use NativeCall; class S is repr('CStruct') { has int64 $.q }; my $s = S.new; $s.q++; say $s.q;
+=== not-rw-dot-assign
+use NativeCall; class S is repr('CStruct') { has int64 $.q }; my $s = S.new; $s.q .= succ; say $s.q;
+=== not-rw-parameter
+use NativeCall; class S is repr('CStruct') { has int64 $.q }; my $s = S.new; sub bump($v is rw) { $v++ }; bump($s.q); say $s.q;
+=== not-rw-list-assign
+use NativeCall; class S is repr('CStruct') { has int64 $.q }; my $s = S.new; ($s.q, my $z) = 5, 6; say $s.q;
+=== not-rw-inside-the-class
+use NativeCall; class S is repr('CStruct') { has int64 $.q; method go { $!q += 3; $!q .= succ; self } }; say S.new.go.q;
+=== a-copy-is-a-value
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my $t = $s.x; $t++; my @l = $s.x; @l[0]++; my %h = a => $s.x; %h<a>++; say $s.x, " ", $t, " ", @l[0];
+=== value-parameter-is-a-value
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); sub v($v is copy) { $v++; $v }; say v($s.x), " ", $s.x;
+=== two-fields-one-statement
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw; has int32 $.y is rw }; my $s = S.new(x => 1, y => 10); $s.x += $s.y++; $s.y .= succ; say $s.x, " ", $s.y; $s.x += ($s.x .= succ); say $s.x;
+=== two-structs-one-statement
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my $t = S.new(x => 100); sub both($a is rw, $b is rw) { $a++; $b++ }; both($s.x, $t.x); ($s.x, $t.x) = $t.x, $s.x; say $s.x, " ", $t.x;
+=== topic-for
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw; has uint8 $.b is rw }; my $s = S.new(x => 1); for $s.x, $s.b { $_ = 9 }; $_++ for $s.x; say $s.x, $s.b;
+=== topic-given
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); given $s.x { $_ = 5 }; say $s.x; with $s.x -> $v is rw { $v = 44 }; say $s.x;
+=== bind-accessor
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my $r := $s.x; $r = 77; say $s.x; my \r = $s.x; r = 12; say $s.x;
+=== field-var-name
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw; has num64 $.d is rw }; my $s = S.new; say $s.x.VAR.^name; say $s.d.VAR.^name;
+=== ordinary-class-native-attribute
+class P { has int $.n is rw; has num $.d is rw; method go { $!n .= succ; sub f($v is rw) { $v++ }; f($!n); ($!n, $!d) = $!n + 1, 2e0 } }; my $p = P.new(n => 1); $p.go; $p.n .= succ; sub g($v is rw) { $v += 10 }; g($p.n); say $p.n, " ", $p.d;
+=== assign-through-call
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); sub f { $s }; f().x = 5; say $s.x; f.x = 6; say $s.x; (f).x = 7; say $s.x;
+=== assign-through-pointer-member
+use NativeCall; class P is repr('CStruct') { has int32 $.x is rw }; class O is repr('CStruct') { has P $.ptr; method TWEAK { $!ptr := P.new(x => 50) }; method in { $!ptr.x = 9; $!ptr.x } };
+my $o = O.new; $o.ptr.x = 7; say $o.ptr.x; say $o.in;
+=== assign-through-embedded-struct
+use NativeCall; class P is repr('CStruct') { has int32 $.x is rw }; class O is repr('CStruct') { has int32 $.n is rw; HAS P $.p; method in { $!p.x = 8; $!p.x += 1; $!p.x } };
+my $o = O.new; $o.p.x = 5; say $o.p.x; say $o.in; say $o.n;
+=== assign-through-hash-and-array
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); my %h = k => $s; my @a = $s, ; %h<k>.x = 5; say $s.x; @a[0].x = 6; say $s.x; %h<k>.x = @a[0].x + 1; say $s.x;
+=== assign-refused-through-call
+use NativeCall; class S is repr('CStruct') { has int32 $.x is rw }; my $s = S.new(x => 1); sub f { $s }; f().x = "7"; say $s.x;
+=== not-rw-assign
+use NativeCall; class S is repr('CStruct') { has int64 $.q }; my $s = S.new; $s.q = 5; say $s.q;
+=== not-rw-assign-through-call
+use NativeCall; class S is repr('CStruct') { has int64 $.q }; my $s = S.new; sub f { $s }; f().q = 5; say $s.q;

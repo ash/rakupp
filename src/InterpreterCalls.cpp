@@ -81,21 +81,26 @@ bool Interpreter::ncKeyedAssign(Value& arr, const Value& key, const Value& v) {
 }
 
 // `$s.n += 10`, `$!n++`, `$s.n max= 3` on a number field of a CStruct or
-// CUnion. The field lives in C memory, so there is no Value to hand back as an
-// lvalue: the generic path stepped a slot of the attribute table that nothing
-// reads, and the field kept its value. Read the field, apply, and store through
-// ncStoreStructField, so the result unboxes as `$s.n = v` does (`~=` and `/=`
-// are refused, as in Rakudo). `op` is the operator as written (`+=`); a null
-// `rhsE` steps by one. False, having run nothing with a side effect, when
-// `target` is no such field: a method of that name wins, as it does for `=`.
+// CUnion, for the two spellings a loop steps a field by: `$!n` and `$.n` in a
+// method, and the accessor on a variable or on `self`. lvalue() names such a
+// field for every target (ncMemberPlace: a Proxy onto the field), and this
+// answers what going through that Proxy answers, without building it: a third
+// of the time for `$s.n++`. The field is read AFTER the right side has run
+// (`$s.n += ($s.n .= succ)`), stored through ncStoreStructField, so the result
+// unboxes as `$s.n = v` does (`~=` and `/=` are refused, as in Rakudo), and
+// refused through an accessor that is not `is rw`. `op` is the operator as
+// written (`+=`); a null `rhsE` steps by one. False, having run nothing with a
+// side effect, when `target` is no such field: a method of that name wins, as
+// it does for `=`.
 bool Interpreter::ncFieldUpdate(const Expr* target, const std::string& op, const Expr* rhsE, bool postfix, Value& out) {
     Value obj; std::string name;
+    bool priv = false;
     if (target->kind == NK::VarExpr) {
         auto* ve = static_cast<const VarExpr*>(target);
         if (ve->name.size() < 3 || ve->name[0] != '$' || (ve->name[1] != '!' && ve->name[1] != '.')) return false;
         Value* self = tctx().cur->findSelf();
         if (!self) return false;
-        obj = *self; name = ve->attrBare;
+        obj = *self; name = ve->attrBare; priv = ve->name[1] == '!';
     }
     else if (target->kind == NK::MethodCall) {
         auto* mc = static_cast<const MethodCall*>(target);
@@ -108,19 +113,23 @@ bool Interpreter::ncFieldUpdate(const Expr* target, const std::string& op, const
     ClassInfo* ci = obj.obj()->cls.get();
     if (ci->repr.empty() || (ci->repr != "CStruct" && ci->repr != "CPPStruct" && ci->repr != "CUnion")) return false;
     auto np = obj.obj()->attrs.find("__native_ptr");
-    if (np == obj.obj()->attrs.end() || (target->kind == NK::MethodCall && ci->findMethod(name))) return false;
+    if (np == obj.obj()->attrs.end() || (!priv && ci->findMethod(name))) return false;
     if (op.size() < 2 || op == ".=" || op[0] == 'Z' || op[0] == 'X' || op[0] == 'R' || op[0] == '[') return false;
     std::string type; const long long off = ncFieldOffset(ci, name, type);
     bool sgn, isFlt;
     if (off < 0 || !ncScalarWidth(type, sgn, isFlt)) return false;
+    if (!priv) ncFieldWritable(obj, name);
     const long long at = np->second.toInt() + off;
     const std::string bop = op.substr(0, op.size() - 1);
-    const Value cur = ncReadElem(at, type, 0);
+    Value cur = ncReadElem(at, type, 0);
     // (a short-circuit form keeps its right side unevaluated; a number is always defined)
     const bool keep = bop == "//" || bop == "orelse" || ((bop == "||" || bop == "or") && cur.truthy()) ||
                       ((bop == "&&" || bop == "and") && !cur.truthy());
-    if (!keep) ncStoreStructField(obj, name, type, off, rhsE ? applyBinOp(bop, cur, eval(const_cast<Expr*>(rhsE)))
-                                                             : applyArith(bop, cur, Value::integer(1)));
+    if (!keep) {
+        const Value rhs = rhsE ? eval(const_cast<Expr*>(rhsE)) : Value::integer(1);
+        if (rhsE) cur = ncReadElem(at, type, 0);
+        ncStoreStructField(obj, name, type, off, rhsE ? applyBinOp(bop, cur, rhs) : applyArith(bop, cur, rhs));
+    }
     out = postfix ? cur : ncReadElem(at, type, 0);
     return true;
 }
@@ -967,16 +976,19 @@ void Interpreter::rwWriteThrough(Expr* target) {
         }
         if (src) { ParStripe ws(*this, src); raceW(src) = v; }
     }
+    Value place;   // a place in native memory (a CArray's element, a struct's field): its refusal is the caller's
     try {
         Expr* tgt = peelIncDec(it->second.first);
         if (!assignMultiDimSlice(tgt, v))
             if (Value* lv = lvalue(tgt)) {
                 ParStripe ws(*this, lv);
-                // an element that is a Proxy (a CArray's is: ncElemPlace) takes it through STORE
-                if (tgt->kind == NK::Index) storeThrough(*lv, v); else raceW(lv) = v;
+                // an element that is a Proxy takes it through STORE
+                if (ncIsPlace(*lv)) place = *lv;
+                else if (tgt->kind == NK::Index) storeThrough(*lv, v); else raceW(lv) = v;
             }
     } catch (...) {}
     tctx().cur = savedCur;
+    if (place.t == VT::Hash) proxyStore(place, v);
     // …and the ORIGINAL container behind the chain, when the hop above is not
     // it. While the frames are live the hop suffices — the intermediate frame
     // reads a fresh value, and its return-time copyOutRw carries the write on —
@@ -2925,6 +2937,7 @@ bool Interpreter::bindAttrAlias(Assign* a, bool sigilDeclBind) {
     tctx().lastLvalueAttrType.clear();
     tctx().lastLvalueAttrDefault = nullptr;
     PRef<Value> cell = srcSlot ? cellOfProxy(srcSlot) : nullptr;
+    if (!cell && srcSlot && ncIsPlace(*srcSlot)) { Value p = *srcSlot; *lvalue(tv) = p; return true; }   // (a CStruct's number field)
     if (!cell && srcSlot && !srcSlot->isCell() && !(srcSlot->t == VT::Hash && srcSlot->hashKind == "Proxy")) {
         cell = makePayload<Value>(*srcSlot);
         *srcSlot = makeSharedCellProxy(cell);

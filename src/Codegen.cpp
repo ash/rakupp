@@ -3470,6 +3470,7 @@ struct Codegen {
                                            || a->kind == NK::Index;
                                     // (an assignment's target is the container the callee writes: refused)
                                     if (a->kind == NK::Assign || (a->kind == NK::Unary && (static_cast<Unary*>(a)->op == "++" || static_cast<Unary*>(a)->op == "--"))) unsupported("an assignment or `++` as an `is rw` argument");
+                                    if (a->kind == NK::MethodCall) unsupported("a method's answer as an `is rw` argument");   // (its container: the write-back is the interpreter's)
                                     if (!lv) continue;
                                     checkWritable(a);   // Rakudo: "expected a writable container"
                                     refuseConstrainedWrite(a, "an `is rw` argument's write-back");
@@ -4932,7 +4933,7 @@ struct Codegen {
             // $attr.x = v`) — which accessorRef's direct attribute store does
             // not have. The statement goes to the interpreter instead.
             if (moduleMode_) unsupported("an assignment through a method call");
-            if (nativeMemoryField(classDecls_, mc->method)) unsupported("`op=` or `++` on a field of a native-memory class");
+            if (nativeMemoryField(classDecls_, mc->methodExpr ? std::string() : mc->method)) unsupported("`op=` or `++` on a field of a native-memory class");
             if (!mc->mutate && !mc->hyper && !mc->meta && mc->args.empty()) {
                 // An INDIRECT call as a target — `$obj."$name"() = v` — carries its
                 // name in methodExpr and leaves `method` EMPTY. Reading `method`

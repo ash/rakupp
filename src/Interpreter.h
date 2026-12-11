@@ -2596,12 +2596,14 @@ public:
     void ncLocalAssign(Value& arr, long long index, const Value& v);
     // NativeCallElems.cpp: `$c[i]` read for a CArray of either kind; the
     // container `base[index]` names (a Proxy onto the element; null for any
-    // other base), and `=` to that element; and a CStruct's CArray member, read
-    // from native memory. ncCArrayKeepInit: the array's `ext`, made before a copy.
+    // other base), and `=` to that element; and what a CStruct's member names
+    // (a Proxy onto a number field). ncCArrayKeepInit: the array's `ext`, made before a copy.
     Value ncElemAt(const Value& arr, long long index);
     Value* ncElemPlace(Value* base, Expr* index, bool reach);
     bool ncElemAssign(const Value& proxy, const Value& v);
-    Value* ncMemberPlace(const Value& obj, const std::string& name);
+    static bool ncIsPlace(const Value& v);   // is v the Proxy onto an element or a field
+    void ncFieldWritable(const Value& obj, const std::string& name);   // a field without `is rw` refuses a store from outside
+    Value* ncMemberPlace(const Value& obj, const std::string& name, bool reach, bool priv);
     static void ncCArrayKeepInit(Value& arr);
     static std::string ncResolveTypeAlias(ClassInfo* ci, const std::string& t); // `constant my_bool = int8` → "int8"
     void ncStoreStructField(Value& inv, const std::string& field, const std::string& type, long long off, const Value& rhs);
