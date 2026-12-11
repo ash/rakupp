@@ -91,6 +91,28 @@ here.*
   one in a closure called from a `given` that has a `when` reaches that
   `given`. A binary built with `--exe` stopped with an uncaught C++
   exception at any `succeed` in a compiled `given`.
+- **A number stored into C memory is stored as a number**: a `Str` assigned
+  to an element of a `CArray[int32]` went in as the address of the string's
+  bytes, so `$a[1] = "12"` read back as 1073735688, and a struct's
+  `has int32 $.n` took one the same way. An element of a signed integer
+  `CArray` now takes `.Int` of what it is given and a num element `.Num`, as
+  Rakudo's do ("12" is 12, 2.7 is 2, an object answers its own `.Int`); an
+  unsigned element takes an Int only. A `Str` that is no number, a type object
+  and an Int wider than 64 bits are refused, where they stored 0 or pointer
+  bits. A `CStruct` or `CUnion` number field unboxes and does not convert, as a
+  native variable does: `$s.n = "7"`, `$s.n = 7.9` and `S.new(x => 3)` for a
+  `num64` die as in Rakudo, where they stored garbage, 7 and 3. Only a pointer
+  slot (`CArray[Str]`, a `Str` or `Pointer` field) takes an address.
+- **A slice of a `CArray` and a struct's field take every assignment form**:
+  `$a[0, 1] = 5, 6` stored 2 at index 2 and left the rest, `$a[*-1]` read and
+  stored the first element, and `$s.n += 10`, `$!n++` and `$!n *= 3` on a
+  `CStruct` or `CUnion` number field changed nothing. Each value of a slice
+  now goes to its own element, `*-1` is the last element of an array built
+  here, and `op=`, `++` and `--` on a field read it from C memory and store it
+  there. What these forms store unboxes, as in Rakudo: `$a[0, 1] = "5", "6"`,
+  a list with too few values, `$s.n ~= "5"` and `$s.n /= 2` die. A binary
+  built with `--exe` hands `op=` and `++` on such a field to the interpreter;
+  it answered the old value too.
 
 - **`op=` and `++` on a NativeCall CArray's element store**: `$m.cols[2] += 4`
   on a CStruct's member and `$v[2] += 1` on a held live array changed nothing,

@@ -8,6 +8,123 @@
 #include <tuple>
 
 namespace rakupp {
+
+// What a NUMBER element of a CArray stores for `val`, as Rakudo's ASSIGN-POS
+// candidates have it. A signed integer element takes an Int, and `.Int` of
+// anything else defined ("12" is 12, 2.7 is 2, an object answers its own
+// `.Int`); a num element a Num, and `.Num` of anything else. An unsigned
+// element only unboxes: an Int or a Bool, never a Str or a Rat. Refused, as an
+// X::AdHoc: a type object, a Str that is no number (its `.Int` is a Failure),
+// an Int no machine word holds. A value that IS native memory (a Pointer, a
+// CArray, a struct, a Buf) comes back as it is, and is stored as its address.
+Value Interpreter::ncElemNumber(const Value& val, bool sgn, bool isFlt) {
+    if (val.t == VT::Hash ? val.hashKind == "Pointer" || val.hashKind == "CArray"
+        : val.t == VT::Object ? val.obj() && val.obj()->attrs.count("__native_ptr")
+        : val.t == VT::Str && (val.hashKind == "CArray" || val.hashKind == "Buf" || val.hashKind == "Blob"))
+        return val;
+    const NatKind k = isFlt ? NatKind::Num : sgn ? NatKind::Int : NatKind::UInt;
+    // (a plain Rat or Num truncates into a signed element as `.Int` does, and
+    // any plain number is its own Num, so neither pays for a method call)
+    const bool asIs = k != NatKind::UInt && val.hashKind.empty() && val.isNumeric();
+    Value n = val;
+    if (!asIs && !nativeParamTakes(val, k)) {
+        if (k == NatKind::UInt || !isDefined(val) || isJunction(val)) throwNativeUnbox(val, k);
+        n = methodCall(val, isFlt ? "Num" : "Int", {});
+        if (!nativeParamTakes(n, k)) throwNativeUnbox(n, k);
+    }
+    if (!isFlt && n.t == VT::Int && n.big()) {   // the low 64 bits, not toInt's saturated value
+        if (sgn ? !n.big()->fitsLL() : n.big()->bitLength() > 64) throwNativeTooWide(n);
+        n = Value::integer((long long)n.big()->toU64Wrap());
+    }
+    return n;
+}
+
+// A WhateverCode subscript of a CArray built here counts from its end, where
+// the array knows it: `$a[*-1]` numified the code, and read and stored element 0.
+long long Interpreter::ncLocalIndex(const Value& arr, const Value& key) {
+    if (!(key.t == VT::Code && key.code() && key.code()->ci().isWhateverCode)) return key.toInt();
+    const std::string et = arr.enumName().empty() ? std::string("int64") : arr.enumName().str();
+    return whateverPos(key, (long long)(arr.s.size() / (size_t)ncElemSize(et))).toInt();
+}
+
+// `$a[0, 1] = 5, 6`, `$a[^3] = @v`: a store by a LIST of indices puts each
+// value in its own element. Both `=` arms numified the two lists, and stored
+// how many values there were at the index that is how many keys there were.
+// Each element takes its value as a native variable does (in Rakudo a slice
+// assigns to the elements' own containers, which unbox): a Str, a Rat and a
+// value that is missing are refused. `arr` is a CArray of either kind. False,
+// with nothing stored: `key` is one index, or the elements are not numbers.
+bool Interpreter::ncKeyedAssign(Value& arr, const Value& key, const Value& v) {
+    if (key.t != VT::Range && !(key.t == VT::Array && key.arr())) return false;
+    const bool local = arr.t == VT::Str;
+    std::string of = local ? arr.enumName().str() : std::string();
+    long long addr = 0;
+    if (!local) {
+        auto ai = arr.hash()->find("addr"), oi = arr.hash()->find("of");
+        if (ai == arr.hash()->end() || !(addr = ai->second.toInt())) return false;
+        if (oi != arr.hash()->end()) of = oi->second.toStr();
+    }
+    if (of.empty()) of = "int64";
+    bool sgn, isFlt; const int w = ncScalarWidth(of, sgn, isFlt);
+    if (!w) return false;
+    const ValueList ks = key.flatten();
+    const ValueList vs = v.t == VT::Range ? v.flatten() : v.t == VT::Array && v.arr() ? *v.arr() : ValueList{v};
+    for (size_t k = 0; k < ks.size(); k++) {
+        const long long i = ks[k].toInt();
+        if (i < 0) negIndexThrow(i);
+        const Value el = k < vs.size() ? deproxy(vs[k]) : Value::nil();
+        if (!isDefined(el)) throwNativeUnbox(el, isFlt ? NatKind::Num : sgn ? NatKind::Int : NatKind::UInt);
+        nativeAssignCheck(el, w * 8, isFlt, "", sgn);
+        if (local) ncLocalAssign(arr, i, el); else ncWriteElem(addr, of, i, el);
+    }
+    return true;
+}
+
+// `$s.n += 10`, `$!n++`, `$s.n max= 3` on a number field of a CStruct or
+// CUnion. The field lives in C memory, so there is no Value to hand back as an
+// lvalue: the generic path stepped a slot of the attribute table that nothing
+// reads, and the field kept its value. Read the field, apply, and store through
+// ncStoreStructField, so the result unboxes as `$s.n = v` does (`~=` and `/=`
+// are refused, as in Rakudo). `op` is the operator as written (`+=`); a null
+// `rhsE` steps by one. False, having run nothing with a side effect, when
+// `target` is no such field: a method of that name wins, as it does for `=`.
+bool Interpreter::ncFieldUpdate(const Expr* target, const std::string& op, const Expr* rhsE, bool postfix, Value& out) {
+    Value obj; std::string name;
+    if (target->kind == NK::VarExpr) {
+        auto* ve = static_cast<const VarExpr*>(target);
+        if (ve->name.size() < 3 || ve->name[0] != '$' || (ve->name[1] != '!' && ve->name[1] != '.')) return false;
+        Value* self = tctx().cur->findSelf();
+        if (!self) return false;
+        obj = *self; name = ve->attrBare;
+    }
+    else if (target->kind == NK::MethodCall) {
+        auto* mc = static_cast<const MethodCall*>(target);
+        if (!mc->args.empty() || mc->meta || mc->hyper || mc->bang || mc->methodExpr ||
+            (mc->inv->kind != NK::VarExpr && mc->inv->kind != NK::SelfTerm)) return false;
+        obj = eval(mc->inv.get()); name = mc->method;
+    }
+    else return false;
+    if (obj.t != VT::Object || !obj.obj() || !obj.obj()->cls) return false;
+    ClassInfo* ci = obj.obj()->cls.get();
+    if (ci->repr.empty() || (ci->repr != "CStruct" && ci->repr != "CPPStruct" && ci->repr != "CUnion")) return false;
+    auto np = obj.obj()->attrs.find("__native_ptr");
+    if (np == obj.obj()->attrs.end() || (target->kind == NK::MethodCall && ci->findMethod(name))) return false;
+    if (op.size() < 2 || op == ".=" || op[0] == 'Z' || op[0] == 'X' || op[0] == 'R' || op[0] == '[') return false;
+    std::string type; const long long off = ncFieldOffset(ci, name, type);
+    bool sgn, isFlt;
+    if (off < 0 || !ncScalarWidth(type, sgn, isFlt)) return false;
+    const long long at = np->second.toInt() + off;
+    const std::string bop = op.substr(0, op.size() - 1);
+    const Value cur = ncReadElem(at, type, 0);
+    // (a short-circuit form keeps its right side unevaluated; a number is always defined)
+    const bool keep = bop == "//" || bop == "orelse" || ((bop == "||" || bop == "or") && cur.truthy()) ||
+                      ((bop == "&&" || bop == "and") && !cur.truthy());
+    if (!keep) ncStoreStructField(obj, name, type, off, rhsE ? applyBinOp(bop, cur, eval(const_cast<Expr*>(rhsE)))
+                                                             : applyArith(bop, cur, Value::integer(1)));
+    out = postfix ? cur : ncReadElem(at, type, 0);
+    return true;
+}
+
 bool argIsNeverContainer(const Expr* e) {
     if (!e) return false;
     switch (e->kind) {

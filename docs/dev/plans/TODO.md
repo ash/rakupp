@@ -687,18 +687,17 @@ The same items grouped by theme, with a complexity estimate for each:
 - [ ] **The backlog of the generalising round**
   ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-11). Phases 0–5
   are built. `t/siblings/known.txt` lists the probes that differ from Rakudo,
-  603 of them, one class at a time under [FIXING.md](../FIXING.md). The
+  606 of them, one class at a time under [FIXING.md](../FIXING.md). The
   largest families: `type-call-is-one-rule`, `require-imports` and
   `adverb-and-infix` (23 each), `shadow-class` and `check-unexported` (20
   each). Next, in this order:
   - **A CArray's elements, where `op=` and `++` on one now store**
-    (`carray-element-is-a-container`, 9 left): a slice is read as one index
-    by the `=` arm (`$c[0, 2] = 7, 8` stores the list's length at 2) and has
-    no containers for `$c[0, 1]»++`; a list of elements holds values (`$_++
-    for $c[0], $c[1]`, `for $c.list { $_++ }`); `++` past 64 bits dies where
-    Rakudo wraps; `f().cols[$i]++` calls f twice, as any `++` on a subscript
-    of a call does; and `op=` on a CStruct's own rw field is lost (`$s.x +=
-    4`, `$c[0].x++`: the accessor's place is the attribute table, not the
+    (`carray-element-is-a-container`, 7 left): a slice has no containers for
+    `$c[0, 1]»++`; a list of elements holds values (`$_++ for $c[0], $c[1]`,
+    `for $c.list { $_++ }`); `++` past 64 bits dies where Rakudo wraps;
+    `f().cols[$i]++` calls f twice, as any `++` on a subscript of a call
+    does; and `op=` on a field of a struct that is itself an element is lost
+    (`$c[0].x++`: the accessor's place is the attribute table, not the
     struct's memory). An array built here and grown through a parameter or a
     copy grows alone (`sub f($a) { $a[3] = 2 }`), as a Buf does. Also seen:
     `$c[0]:exists` answers the element.
@@ -718,6 +717,15 @@ The same items grouped by theme, with a complexity estimate for each:
     False to `~~` and `when`, where `.ACCEPTS` and Rakudo say True: the
     operator path does not reach the built-in value's ACCEPTS
     (`when-against-a-literal/int-subclass`, `mixin-matcher`, `str-mixin`).
+  - **Stores into C memory, what is left** (`native-slot-number-store`,
+    `native-memory-assignment-forms`): `$s.n .= succ` on a struct's number
+    field changes nothing (`field-dot-assign`), and `$s.n += 10` stores
+    through an accessor that is not `is rw`, as `$s.n = 5` does, where Rakudo
+    refuses both (`field-plus-not-rw`). A `CArray[Pointer]` element takes a
+    Str's address where Rakudo refuses it (`local-pointer-element-str`);
+    `$p[1] = 9` writes through a `Pointer[int32]` that is read-only in Rakudo
+    (`pointer-index-assign`); and `"1/4".Num` is 1, not 0.25
+    (`local-num-str-rational`).
   - **`next` or `last` with no loop, on the main thread** (`try { next }`),
     goes to the top instead of being an X::ControlFlow the `try` catches. It
     needs to know whether any of over a hundred places would take it.

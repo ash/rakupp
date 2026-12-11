@@ -596,12 +596,15 @@ subset-param-rank/smiley-where-second
 when-against-a-literal/int-subclass
 when-against-a-literal/mixin-matcher
 when-against-a-literal/str-mixin
-carray-element-is-a-container/live-slice-assign
 carray-element-is-a-container/local-for-rw
 carray-element-is-a-container/local-hyper-step
 carray-element-is-a-container/local-list-rw
-carray-element-is-a-container/local-slice-assign
 carray-element-is-a-container/member-step-base-once
 carray-element-is-a-container/step-wraps-at-64-bits
 carray-element-is-a-container/struct-element-field-op
 carray-element-is-a-container/grown-through-parameter
+native-slot-number-store/local-num-str-rational
+native-slot-number-store/local-pointer-element-str
+native-slot-number-store/pointer-index-assign
+native-memory-assignment-forms/field-dot-assign
+native-memory-assignment-forms/field-plus-not-rw

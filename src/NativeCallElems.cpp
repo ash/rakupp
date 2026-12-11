@@ -114,6 +114,40 @@ const Value& ncElemStore() {
 
 } // namespace
 
+// Write `val` at addr[index] of type ofType. A NUMBER slot takes a number:
+// what is not one of its kind already, ncElemNumber converts or refuses. Only
+// a POINTER slot (ncScalarWidth answers 0: `CArray[Str]`, an opaque field)
+// takes a Str's address; a CArray[int32] did too, and read "12" as 1073735688.
+void Interpreter::ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& v0) {
+    if (!addr) return;
+    bool sgn, isFlt; int w = ncScalarWidth(ofType, sgn, isFlt);
+    Value conv;
+    const Value& val = !w || (isFlt ? v0.t == VT::Num : v0.t == VT::Int && !v0.big()) ? v0
+                     : (conv = liveTarget()->ncElemNumber(v0, sgn, isFlt));
+    if (w == 0) w = (int)sizeof(void*);
+    char* base = (char*)(intptr_t)addr + index * w;
+    if (isFlt) {
+        if (w == 4) { float x = (float)val.toNum(); std::memcpy(base, &x, 4); }
+        else        { double x = val.toNum();       std::memcpy(base, &x, 8); }
+        return;
+    }
+    // a byte-backed CArray/Buf value stores the ADDRESS of its bytes — through
+    // ncRawAddr, which promotes and RETAINS the storage: `$out[0] =
+    // CArray[uint8].new(…)` inside an OpenSSL ALPN callback must outlive the
+    // statement that wrote it, since the library reads the protocol name after
+    // the callback returns
+    long long v = val.t == VT::Object || val.t == VT::Hash ? Interpreter::ncRawAddr(val)
+                : val.t == VT::Str && (val.hashKind == "CArray" || val.hashKind == "Buf" || val.hashKind == "Blob")
+                    ? Interpreter::ncRawAddr(val)
+                : val.t == VT::Str ? (long long)(uintptr_t)val.s.c_str() : val.toInt();
+    switch (w) {
+        case 1: { int8_t  x = (int8_t)v;  std::memcpy(base, &x, 1); break; }
+        case 2: { int16_t x = (int16_t)v; std::memcpy(base, &x, 2); break; }
+        case 4: { int32_t x = (int32_t)v; std::memcpy(base, &x, 4); break; }
+        default:{ std::memcpy(base, &v, 8); break; }
+    }
+}
+
 // `$c[$i]` read, for a CArray of either kind: evalIndex's answer.
 Value Interpreter::ncElemAt(const Value& arr, long long i) {
     if (arr.t == VT::Str) return ncLocalAt(arr, i);

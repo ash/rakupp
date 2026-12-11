@@ -7493,33 +7493,6 @@ Value Interpreter::ncReadElem(long long addr, const std::string& ofType, long lo
         return val ? Value::str((const char*)(intptr_t)val) : Value::typeObj("Str");
     return Value::integer(val);
 }
-// Write one native scalar `val` at addr[index] of type ofType.
-void Interpreter::ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& val) {
-    if (!addr) return;
-    bool sgn, isFlt; int w = ncScalarWidth(ofType, sgn, isFlt); const bool ptr = w == 0; if (ptr) w = (int)sizeof(void*);
-    char* base = (char*)(intptr_t)addr + index * w;
-    if (isFlt) {
-        if (w == 4) { float x = (float)val.toNum(); std::memcpy(base, &x, 4); }
-        else        { double x = val.toNum();       std::memcpy(base, &x, 8); }
-        return;
-    }
-    // a byte-backed CArray/Buf value stores the ADDRESS of its bytes — through
-    // ncRawAddr, which promotes and RETAINS the storage: `$out[0] =
-    // CArray[uint8].new(…)` inside an OpenSSL ALPN callback must outlive the
-    // statement that wrote it, since the library reads the protocol name after
-    // the callback returns
-    long long v = val.t == VT::Object || val.t == VT::Hash ? Interpreter::ncRawAddr(val)
-                : val.t == VT::Str && (val.hashKind == "CArray" || val.hashKind == "Buf" || val.hashKind == "Blob")
-                    ? Interpreter::ncRawAddr(val)
-                : val.t == VT::Str && ptr ? (long long)(uintptr_t)val.s.c_str()   // (a number's slot takes "7" as 7)
-                : val.t == VT::Int && val.big() ? (long long)val.big()->toU64Wrap() : val.toInt();
-    switch (w) {
-        case 1: { int8_t  x = (int8_t)v;  std::memcpy(base, &x, 1); break; }
-        case 2: { int16_t x = (int16_t)v; std::memcpy(base, &x, 2); break; }
-        case 4: { int32_t x = (int32_t)v; std::memcpy(base, &x, 4); break; }
-        default:{ std::memcpy(base, &v, 8); break; }
-    }
-}
 // C struct layout for a `repr('CStruct')` class: byte offset of `field` (with its
 // type), plus the total padded struct size. Natural alignment (align == size,
 // capped at 8); non-scalar fields (Str/Pointer/CArray/CStruct) are pointer-sized.
@@ -7673,7 +7646,13 @@ void Interpreter::ncStoreStructField(Value& inv, const std::string& field, const
         ncWriteElem(inv.obj()->attrs["__native_ptr"].toInt() + off, "Pointer", 0,
                     Value::integer((long long)(uintptr_t)kept.s.data()));
     }
-    else ncWriteElem(inv.obj()->attrs["__native_ptr"].toInt() + off, type, 0, rhs);
+    else {
+        // a native NUMBER field unboxes and does not coerce, as a native variable does
+        bool sgn, isFlt; const int w = ncScalarWidth(type, sgn, isFlt);
+        if (w && !isDefined(rhs)) throwNativeUnbox(rhs, isFlt ? NatKind::Num : sgn ? NatKind::Int : NatKind::UInt);
+        if (w) nativeAssignCheck(rhs, w * 8, isFlt, field, sgn);
+        ncWriteElem(inv.obj()->attrs["__native_ptr"].toInt() + off, type, 0, rhs);
+    }
 }
 
 // `has GType $.g-type` where `constant GType is export = uint64` (Gnome::N's

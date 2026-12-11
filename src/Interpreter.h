@@ -2570,6 +2570,7 @@ public:
     static bool ncIsPointerElem(const std::string& ofType); // element is itself a pointer (Pointer/Str/CArray)
     static Value ncReadElem(long long addr, const std::string& ofType, long long index); // read one native element
     static void ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& val);
+    Value ncElemNumber(const Value& val, bool sgn, bool isFlt);   // the number a number element stores for val, or its refusal
     // A CArray[Str] slot holds a char*, so the ARRAY has to own the string it
     // points at. Answers the address of an owned copy, retained on the array
     // Value's `ext` (shared by every copy of it, so it lives as long as the
@@ -2604,6 +2605,10 @@ public:
     static void ncCArrayKeepInit(Value& arr);
     static std::string ncResolveTypeAlias(ClassInfo* ci, const std::string& t); // `constant my_bool = int8` → "int8"
     void ncStoreStructField(Value& inv, const std::string& field, const std::string& type, long long off, const Value& rhs);
+    // InterpreterCalls.cpp: an index counted from a CArray's end, a store by a list of indices, `op=`/`++` on a struct's number field
+    long long ncLocalIndex(const Value& arr, const Value& key);
+    bool ncKeyedAssign(Value& arr, const Value& key, const Value& v);
+    bool ncFieldUpdate(const Expr* target, const std::string& op, const Expr* rhsE, bool postfix, Value& out);
     static std::string ncLibNameOf(const Value& r); // `is native(('cairo', v2))` → libcairo.2.dylib
     static bool isShadowedModule(const std::string& name); // rakulib/ names that beat an ecosystem copy
     // DATA-PLAN P6: `use Data::Native` and the `**::Native` names are answered
