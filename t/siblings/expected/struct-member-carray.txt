@@ -1,0 +1,119 @@
+=== write-read
+| 0 7.5 10.5
+| 100 95 93
+[exit 0]
+=== through-self
+| 105
+| 0.75 9
+| 3.75
+[exit 0]
+=== through-topic
+| 7 0.5
+| 8
+[exit 0]
+=== literal-index
+| 42 -1 0
+| 0
+[exit 0]
+=== widths
+| 200 7
+| 1099511627779 -5
+| 0.5 0.10000000149011612
+| -2147483648 2147483647
+[exit 0]
+=== neighbours
+| 10,11,12,255,14,15,16,17
+| 0,1,2,3,-9,5,6,7
+[exit 0]
+=== answers-the-value
+| 9
+| 11 11
+| 2.5 Num
+[exit 0]
+=== subscript-side-effect
+| 2 5 6
+| 5
+| 6
+| 2
+| 6 1
+[exit 0]
+=== subscript-then-value
+| 0 3 3
+| 0 1
+[exit 0]
+=== subscript-not-an-int
+| 20
+| 30
+| 40
+| 50
+| 21 31
+[exit 0]
+=== slices
+| (0 10 20)
+| (10 20)
+| (50 70)
+| 20
+[exit 0]
+=== slice-held-range
+| 30
+| (20 30 40)
+[exit 0]
+=== compound
+| 9
+| 10
+| 3
+[exit 0]
+=== compound-held
+| 9
+| 10
+| -2
+| 9
+[exit 0]
+=== loops
+| 0,1,4,9,16,25,36,49
+| 70
+[exit 0]
+=== member-kept
+| 25
+| 35
+| 4
+[exit 0]
+=== two-structs
+| 1 2
+| 3
+[exit 0]
+=== other-invocants
+| 4 4
+| 6 6
+| 8
+| 10 10
+[exit 0]
+=== null-member
+| False
+| 0
+| False
+| False
+[exit 0]
+=== method-hides-member
+| 8
+| 8
+| 0
+[exit 0]
+=== attribute-under-hiding-method
+| 0
+| 0
+[exit 0]
+=== scalar-member-beside
+| 5
+| 5 9
+| 5
+[exit 0]
+=== value-coerced
+| 3
+| 7
+| 1
+[exit 0]
+=== str-into-int-element
+| 12
+| 1.5
+[exit 0]

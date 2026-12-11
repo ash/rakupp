@@ -15406,6 +15406,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     if (opEq(a->op, "=") && a->target->kind == NK::Index) {
         auto* idx = static_cast<Index*>(a->target.get());
         if (!idx->isHash && !idx->multiDim && idx->adverb.empty()) {
+            // (a struct's own CArray member first: the probe below costs it as much as the store)
+            if (Value v; idx->base->kind == NK::MethodCall && ncMemberElemAssign(idx, a->value.get(), v)) return v;
             Value* bp = nullptr;
             try { bp = lvalue(idx->base.get(), /*asInvocant=*/true); } catch (...) { bp = nullptr; }
             if (bp && bp->t == VT::Str && (bp->hashKind == "Buf" || bp->hashKind == "Blob")) {
@@ -27774,6 +27776,7 @@ Value Interpreter::evalIndex(Index* idx) {
             }
         }
     }
+    if (Value el; idx->base->kind == NK::MethodCall && ncMemberElemRead(idx, el)) return el;
     Value base = eval(idx->base.get());
     // `$s[0]` keeps a Seq's values — unless it was read already; a ZEN slice
     // (`$s[]`) does neither (SeqToken)

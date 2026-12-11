@@ -2570,6 +2570,11 @@ public:
     static bool ncIsPointerElem(const std::string& ofType); // element is itself a pointer (Pointer/Str/CArray)
     static Value ncReadElem(long long addr, const std::string& ofType, long long index); // read one native element
     static void ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& val);
+    // An element of a struct's own `has CArray[T]` member, at the address the
+    // layout gives and without the handle `$m.values` makes (NativeCallFields.cpp)
+    bool ncMemberArray(Expr* base, long long& addr, std::string& of);
+    bool ncMemberElemAssign(Index* ix, Expr* value, Value& out);
+    bool ncMemberElemRead(Index* idx, Value& out);
     // A CArray[Str] slot holds a char*, so the ARRAY has to own the string it
     // points at. Answers the address of an owned copy, retained on the array
     // Value's `ext` (shared by every copy of it, so it lives as long as the

@@ -1,0 +1,57 @@
+# An element of a struct's own C-array member, `$m.values[$i]`, is read and written at the address
+# the struct's layout gives (NativeCallFields.cpp), where it used to go through a handle built for
+# every `.values`. Math::SparseMatrix::Native fills each matrix it makes an element at a time, so
+# the handle was most of a matrix's cost. The class: an element of a `has CArray[T]` member answers
+# as the member's handle answers it, through `self`, a variable or the topic; for each element
+# width; with a subscript that has a side effect, is not an Int, or slices; and a member the
+# direct path must leave alone (a NULL one, one a method of the same name hides, one reached
+# through a call, a subscript or another object's accessor) still goes the long way.
+#?args -I ../lib
+=== write-read
+use Csr; my $m = M.new; for ^8 -> $i { $m.values[$i] = $i * 1.5e0; $m.cols[$i] = 100 - $i }; say $m.values[0], " ", $m.values[5], " ", $m.values[7]; say $m.cols[0], " ", $m.cols[5], " ", $m.cols[7];
+=== through-self
+use Csr; my $m = M.new.fill; say $m.sum; say $m.values[3], " ", $m.cols[3]; say M.new(n => 3).fill.sum;
+=== through-topic
+use Csr; my $m = M.new; given $m { .cols[1] = 7; .values[1] = 0.5e0; say .cols[1], " ", .values[1] }; for $m { say .cols[1] + 1 }
+=== literal-index
+use Csr; my $m = M.new; $m.cols[3] = 42; $m.cols[0] = -1; say $m.cols[3], " ", $m.cols[0], " ", $m.cols[1]; say $m.values[2];
+=== widths
+use Csr; my $m = M.new; $m.bytes[0] = 200; $m.bytes[1] = 7; say $m.bytes[0], " ", $m.bytes[1]; $m.wide[0] = 2 ** 40 + 3; $m.wide[1] = -5; say $m.wide[0], " ", $m.wide[1]; $m.singles[0] = 0.5e0; $m.singles[1] = 0.1e0; say $m.singles[0], " ", $m.singles[1]; $m.cols[0] = -2147483648; $m.cols[1] = 2147483647; say $m.cols[0], " ", $m.cols[1];
+=== neighbours
+use Csr; my $m = M.new; $m.bytes[$_] = 10 + $_ for ^8; $m.bytes[3] = 255; say (^8).map({ $m.bytes[$_] }).join(","); $m.cols[$_] = $_ for ^8; $m.cols[4] = -9; say (^8).map({ $m.cols[$_] }).join(",");
+=== answers-the-value
+use Csr; my $m = M.new; say ($m.cols[2] = 9); my $x = $m.cols[3] = 11; say $x, " ", $m.cols[3]; my $y = ($m.values[1] = 2.5e0); say $y, " ", $y.^name;
+=== subscript-side-effect
+use Csr; my $m = M.new; my $i = 0; $m.cols[$i++] = 5; $m.cols[$i++] = 6; say $i, " ", $m.cols[0], " ", $m.cols[1]; my $j = 0; say $m.cols[$j++]; say $m.cols[$j++]; say $j; my $k = 0; say $m.cols[++$k], " ", $k;
+=== subscript-then-value
+use Csr; my $m = M.new; my $i = 1; $m.cols[$i] = ($i = 3); say $m.cols[1], " ", $m.cols[3], " ", $i; my $n = 0; $m.cols[$n] = ++$n; say $m.cols[0], " ", $m.cols[1];
+=== subscript-not-an-int
+use Csr; my $m = M.new; $m.cols[$_] = $_ * 10 for ^8; my $s = "2"; say $m.cols[$s]; my $f = 3.7; say $m.cols[$f]; my $r = 4e0; say $m.cols[$r]; my int $n = 5; say $m.cols[$n]; $m.cols[$s] = 21; $m.cols[$f] = 31; say $m.cols[2], " ", $m.cols[3];
+=== slices
+use Csr; my $m = M.new; $m.cols[$_] = $_ * 10 for ^8; say $m.cols[^3]; say $m.cols[1, 2]; my @ix = 5, 7; say $m.cols[@ix]; say $m.cols[1 + 1];
+=== slice-held-range
+use Csr; my $m = M.new; $m.cols[$_] = $_ * 10 for ^8; my $r = 2..4; say $m.cols[$r]; say $m.cols[$r.list];
+=== compound
+use Csr; my $m = M.new; $m.cols[2] = 5; $m.cols[2] += 4; say $m.cols[2]; $m.cols[2]++; say $m.cols[2]; $m.values[0] = 1.5e0; $m.values[0] *= 2; say $m.values[0];
+=== compound-held
+use Csr; my $m = M.new; my $v = $m.cols; $v[2] = 5; $v[2] += 4; say $m.cols[2]; $v[2]++; say $m.cols[2]; $m.cols[6] -= 2; say $m.cols[6]; $m.cols[5] max= 9; say $m.cols[5];
+=== loops
+use Csr; my $m = M.new; my $i = 0; while $i < 8 { $m.cols[$i] = $i * $i; $i++ }; loop (my int $j = 0; $j < 8; $j++) { $m.values[$j] = $m.cols[$j] / 2 }; say (^8).map({ $m.cols[$_] }).join(","); say [+] (^8).map({ $m.values[$_] });
+=== member-kept
+use Csr; my $m = M.new; my $v = $m.cols; $v[2] = 25; say $m.cols[2]; $m.cols[3] = 35; say $v[3]; my $w := $m.values; $w[1] = 4e0; say $m.values[1];
+=== two-structs
+use Csr; my $a = M.new; my $b = M.new; $a.cols[1] = 1; $b.cols[1] = 2; say $a.cols[1], " ", $b.cols[1]; my $c = $a; $c.cols[1] = 3; say $a.cols[1];
+=== other-invocants
+use Csr; my $m = M.new; sub f { $m }; f().cols[1] = 4; say $m.cols[1], " ", f().cols[1]; my %h = m => $m; %h<m>.cols[2] = 6; say $m.cols[2], " ", %h<m>.cols[2]; my @a = $m,; @a[0].cols[3] = 8; say @a[0].cols[3]; my $h = Holder.new(:$m); $h.m.cols[4] = 10; say $h.m.cols[4], " ", $m.cols[4];
+=== null-member
+use Csr; my $u = Unset.new; say $u.cols.defined; say $u.n; say (try $u.cols[0]).defined; try { $u.cols[0] = 1 }; say $u.cols.defined;
+=== method-hides-member
+use Csr; my $s = Shadow.new; say $s.cols[1]; $s.cols[1] = 50; say $s.cols[1]; say $s.n;
+=== attribute-under-hiding-method
+use Csr; my $s = Shadow.new; say $s.native-second; $s.cols[1] = 50; say $s.native-second;
+=== scalar-member-beside
+use Csr; my $m = M.new(n => 5); say $m.n; $m.cols[4] = 9; say $m.n, " ", $m.cols[4]; say $m.fill.n;
+=== value-coerced
+use Csr; my $m = M.new; $m.values[0] = 3; say $m.values[0]; $m.cols[0] = 7e0; say $m.cols[0]; $m.cols[2] = True; say $m.cols[2];
+=== str-into-int-element
+use Csr; my $m = M.new; $m.cols[1] = "12"; say $m.cols[1]; $m.values[1] = "1.5"; say $m.values[1];

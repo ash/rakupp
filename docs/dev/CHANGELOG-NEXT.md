@@ -53,6 +53,15 @@ here.*
   (1.76G → 1.44G for the first, with `RAKUPP_NO_KERNELS=1`). An enum, a mixin,
   an allomorph or a big Int still goes the full way.
 
+- **An element of a struct's C-array member**: `$m.values[$i]` on a CStruct
+  whose `values` is a `has CArray[num64]` goes to the address the struct's
+  layout gives, where every `.values` used to build a handle first. Per
+  element, in a loop of 50,000: a store 470 → 210 ns, a read 290 → 128 ns
+  (Rakudo 2026.11: 340 and 300). Math::SparseMatrix::Native fills each matrix
+  that way: a 4,062-entry `CSRStruct.new` 6.7 → 2.8 ms, and the 300
+  classifications of ML::SparseMatrixRecommender's mushroom example
+  3.4 → 2.55 s (Rakudo: 13.2 s).
+
 ### Fixed: silent wrong answers
 
 - **A `Whatever` subscript takes every key, wherever it came from**: `%h{$k}`
