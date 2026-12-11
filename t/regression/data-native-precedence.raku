@@ -144,6 +144,37 @@ install-version('0.2.0');
     is $rc, 0, '…and with something installed it loads it, even at a version the engine outranks';
 }
 
+# ---- `require` walks the same ladder -------------------------------------
+#
+# A `require` list names symbols, and Rakudo runs no `sub EXPORT` for it, so
+# the copies here mark their sub `is export`.
+
+{
+    my ($rc, $out) = run-with([], 'require Digest::Native <&md5-hex>; say md5-hex("abc")');
+    is $out, $ABC, 'a `require` list with nothing installed is answered by the ENGINE';
+    ($rc, $out) = run-with([], 'say (try require ::("Digest::Native")) !=== Nil');
+    is $out, 'True', '…and a bare one with a computed name finds the module';
+}
+$store.add('sources/FAKE002').spurt("unit module Digest::Native;\nsub md5-hex(\$x) is export \{ 'FAKE' }\n");
+sub install-exporting(Str $v) {
+    $store.add("short/$sha/fakedist001").spurt("$v\nzef:test\n1\nFAKE002\nfakedist001\n");
+}
+{
+    install-exporting('0.2.0');
+    my ($rc, $out) = run-with(["-Iinst#$store"], 'require Digest::Native <&md5-hex>; say md5-hex("abc")');
+    is $out, 'FAKE', 'a newer installed distribution answers a `require` list';
+    install-exporting('0.0.1');
+    ($rc, $out) = run-with(["-Iinst#$store"], 'require Digest::Native <&md5-hex>; say md5-hex("abc")');
+    is $out, $ABC, '…and one at the interface version does not';
+}
+{
+    $lib.add('Digest/Native.rakumod').spurt("unit module Digest::Native;\nsub md5-hex(\$x) is export \{ 'ONPATH' }\n");
+    my ($rc, $out) = run-with(["-I$lib"], 'require Digest::Native <&md5-hex>; say md5-hex("abc")');
+    is $out, 'ONPATH', 'a directory on the search path wins for `require` too';
+    ($rc, $out) = run-with(["-I$lib"], 'require ::("Digest::Native") <&md5-hex>; say md5-hex("abc")');
+    is $out, 'ONPATH', '…with a computed name as well';
+}
+
 # ---- the interface version is declared, and matches the distributions ----
 #
 # Not a behaviour test but a bookkeeping one: the table in Interpreter.cpp says

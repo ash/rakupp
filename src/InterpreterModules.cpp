@@ -272,7 +272,9 @@ bool rakuppAnsweredUseHandsOutJson(const std::string& module, const std::vector<
         if (!hasJson) return false;
         // JSON::Native's import list is JSON::Fast's options, not tags
         if (module == "JSON::Native" || importArgs.empty()) return true;
-        for (auto& w : importArgs) if (w == "json" || w == "all") return true;
+        // (a tag of a `use`, or a codec a `require` list names as a symbol)
+        for (auto& w : importArgs)
+            if (w == "json" || w == "all" || w == "&from-json" || w == "&to-json" || w == "&from-jsonl" || w == "&to-jsonl") return true;
         return false;
     }
     return false;
@@ -282,7 +284,7 @@ bool rakuppIsCompiledBinary();   // FeatureGate.cpp: this process is an --exe/--
 
 bool Interpreter::dataNativeUse(const std::string& name,
                                 const std::vector<std::string>& importArgs,
-                                bool doImport, const std::string& verReq) {
+                                bool doImport, const std::string& verReq, bool requireForm) {
     const DataNativeModule* mod = nullptr;
     for (const DataNativeModule* m = kDataNativeModules; m->module; m++)
         if (name == m->module) { mod = m; break; }
@@ -305,8 +307,7 @@ bool Interpreter::dataNativeUse(const std::string& name,
 
     // (2c) JSON_NATIVE_BACKEND naming another of JSON::Native's paths is a
     // request for the distribution, which is how its own suite tests them.
-    const bool jsonNative = name == "JSON::Native";
-    if (jsonNative && !compiled) {
+    if (name == "JSON::Native" && !compiled) {
         const char* b = std::getenv("JSON_NATIVE_BACKEND");
         if (b && *b && std::string(b) != "engine") return false;
     }
@@ -346,6 +347,83 @@ bool Interpreter::dataNativeUse(const std::string& name,
     }
     // (3) nothing here yet for this module — let it load
     if (answered.empty()) return false;
+
+    // The claim registry, so a **::Native module loading later stands aside
+    // rather than colliding — on Rakudo two modules exporting one name is a
+    // hard compile error, and the protocol has to hold on both engines.
+    // `PROCESS::<%DATA-NATIVE-CLAIMED>` — which the engine resolves as the
+    // dynamic `%*DATA-NATIVE-CLAIMED`, not as a plain global of that name.
+    // Created here if the program has not made it, since the compiler is
+    // usually the first to claim anything.
+    auto claim = [&](const char* tag) {
+        if (!global_) return;
+        auto it = global_->vars.find("%*DATA-NATIVE-CLAIMED");
+        if (it == global_->vars.end()) {
+            global_->define("%*DATA-NATIVE-CLAIMED", Value::makeHash());
+            it = global_->vars.find("%*DATA-NATIVE-CLAIMED");
+        }
+        if (it != global_->vars.end() && it->second.hash()) (*it->second.hash())[tag] = Value::boolean(true);
+    };
+    const bool jsonNative = name == "JSON::Native";
+    // One name of a tag, into the scope that asked. JSON::Fast's options
+    // (`jsonDefaults`) are a `use JSON::Native <…>` list's alone.
+    //
+    // Hand out the PRIMITIVE ITSELF, never a Raku wrapper around it:
+    // measured, an exported builtin costs 0.948 us a call and one Raku
+    // frame of indirection would add 33%. This is the same Callable shape
+    // `&::('rakupp-from-json')` yields, cached per builtin the same way, so
+    // the two spellings are the identical object.
+    auto handOut = [&](const DataNativeTag* d, const std::string& nm, const std::map<std::string, bool>& jsonDefaults) {
+        const std::string prim = "rakupp-" + nm;
+        if (!builtins_.count(prim) || !tctx().cur) return;
+        // the json tag's codecs: exact routines with the Raku fallback,
+        // not the bare primitives, which raise where they stop
+        if (std::string(d->tag) == "json" && nm != "json-backend") {
+            // each takes its own defaults: the from- pair :immutable, the
+            // to- pair the rest, as JSON::Fast's EXPORT hands them out —
+            // but not :pretty to to-jsonl, which has one layout
+            std::map<std::string, bool> mine;
+            for (auto& dflt : jsonDefaults)
+                if ((dflt.first == "immutable") == (nm[0] == 'f') && !(nm == "to-jsonl" && dflt.first == "pretty"))
+                    mine.insert(dflt);
+            tctx().cur->define("&" + nm, jsonExactRoutine(nm, mine));
+            return;
+        }
+        // JSON::Native names its paths: the engine's is 'engine', for
+        // parsing and for writing (Data::Native's tag says 'core')
+        if (jsonNative && nm == "json-backend") {
+            Value jb; jb.t = VT::Code; jb.setCode(makePayload<Callable>());
+            jb.code()->ciM().name = "json-backend";
+            jb.code()->ciM().builtin = [](Interpreter&, ValueList&) -> Value { return Value::str("engine"); };
+            tctx().cur->define("&json-backend", jb);
+            return;
+        }
+        if (const Value* ref = builtinRef(prim)) tctx().cur->define("&" + nm, *ref);
+    };
+    // The module is a PACKAGE of its name as well, as one on disk is: what
+    // `(require M)` answers and `::("M")` finds. Only where nothing has the name.
+    auto declarePackage = [&] {
+        if (tctx().cur && !classes_.count(name) && !tctx().cur->find(name)) tctx().cur->define(name, Value::typeObj(name));
+    };
+
+    // `require`, in every spelling (exec's UseStmt arm, evalRequire and a
+    // compiled program's rtUse all load with requireForm). Its list names SYMBOLS,
+    // as Rakudo's does — `<&from-csv &to-csv>`, never a tag — and a bare one
+    // imports nothing. A symbol this module does not export is left unbound
+    // for requireSymbolsImported to report: X::Import::MissingSymbols, the
+    // answer a module on disk gives. This must stay true: what a symbol binds
+    // to is exactly what a plain `use` hands out under that name.
+    if (requireForm) {
+        for (auto& sym : importArgs)
+            for (auto* d : answered)
+                for (const char* const* n = d->names; *n; n++)
+                    if (sym.size() > 1 && sym[0] == '&' && sym.compare(1, std::string::npos, *n) == 0) {
+                        claim(d->tag);
+                        handOut(d, *n, {});
+                    }
+        declarePackage();
+        return true;
+    }
 
     // `use Data::Native <json csv>` names tags; a bare `use` takes them all.
     // An unknown tag is an ERROR rather than a silent no-op: a typo'd <crytpo>
@@ -388,65 +466,15 @@ bool Interpreter::dataNativeUse(const std::string& name,
     // module's pure-Raku half usable as an independent oracle in the tests.
     if (!doImport) return false;
 
-    // The claim registry, so a **::Native module loading later stands aside
-    // rather than colliding — on Rakudo two modules exporting one name is a
-    // hard compile error, and the protocol has to hold on both engines.
-    // `PROCESS::<%DATA-NATIVE-CLAIMED>` — which the engine resolves as the
-    // dynamic `%*DATA-NATIVE-CLAIMED`, not as a plain global of that name.
-    // Created here if the program has not made it, since the compiler is
-    // usually the first to claim anything.
-    Value* claimed = nullptr;
-    if (global_) {
-        auto it = global_->vars.find("%*DATA-NATIVE-CLAIMED");
-        if (it == global_->vars.end()) {
-            global_->define("%*DATA-NATIVE-CLAIMED", Value::makeHash());
-            it = global_->vars.find("%*DATA-NATIVE-CLAIMED");
-        }
-        if (it != global_->vars.end()) claimed = &it->second;
-    }
     for (auto* d : answered) {
         bool wanted = all;
         for (auto& w : want) if (w == d->tag) wanted = true;
         if (!wanted) continue;
-        if (claimed && claimed->hash()) (*claimed->hash())[d->tag] = Value::boolean(true);
-        // Hand out the PRIMITIVE ITSELF, never a Raku wrapper around it:
-        // measured, an exported builtin costs 0.948 us a call and one Raku
-        // frame of indirection would add 33%. This is the same Callable shape
-        // `&::('rakupp-from-json')` yields, cached per builtin the same way, so
-        // the two spellings are the identical object.
-        for (const char* const* n = d->names; *n; n++) {
-            const std::string nm = *n;
-            if (jsonNative && !jsonNames.empty() && !jsonNames.count(nm)) continue;
-            std::string prim = std::string("rakupp-") + *n;
-            auto bit = builtins_.find(prim);
-            if (bit == builtins_.end() || !tctx().cur) continue;
-            // the json tag's codecs: exact routines with the Raku fallback,
-            // not the bare primitives, which raise where they stop
-            if (std::string(d->tag) == "json" && nm != "json-backend") {
-                // each takes its own defaults: the from- pair :immutable, the
-                // to- pair the rest, as JSON::Fast's EXPORT hands them out —
-                // but not :pretty to to-jsonl, which has one layout
-                std::map<std::string, bool> mine;
-                for (auto& dflt : jsonDefaults)
-                    if ((dflt.first == "immutable") == (nm[0] == 'f') && !(nm == "to-jsonl" && dflt.first == "pretty"))
-                        mine.insert(dflt);
-                tctx().cur->define("&" + nm, jsonExactRoutine(nm, mine));
-                continue;
-            }
-            // JSON::Native names its paths: the engine's is 'engine', for
-            // parsing and for writing (Data::Native's tag says 'core')
-            if (jsonNative && nm == "json-backend") {
-                Value jb; jb.t = VT::Code; jb.setCode(makePayload<Callable>());
-                jb.code()->ciM().name = "json-backend";
-                jb.code()->ciM().builtin = [](Interpreter&, ValueList&) -> Value { return Value::str("engine"); };
-                tctx().cur->define("&json-backend", jb);
-                continue;
-            }
-            const Value* ref = builtinRef(prim);
-            if (!ref) continue;
-            tctx().cur->define(std::string("&") + *n, *ref);
-        }
+        claim(d->tag);
+        for (const char* const* n = d->names; *n; n++)
+            if (!(jsonNative && !jsonNames.empty() && !jsonNames.count(*n))) handOut(d, *n, jsonDefaults);
     }
+    declarePackage();
     return true;
 }
 
@@ -554,6 +582,108 @@ void Interpreter::requireSymbolsImported(const std::string& from, const std::vec
     if (!joined.empty())
         throwTypedV("X::Import::MissingSymbols", {{"from", Value::str(from)}, {"missing", missing}},
                     "Module '" + from + "' does not export " + joined);
+}
+
+// `require` as an expression, or with a computed name: `(try require Foo
+// <&bar>)`, `require ::($name)`. The statement `require Foo …` is exec's
+// UseStmt arm; both load through loadModule's `requireForm`.
+Value Interpreter::evalRequire(Unary* u) {
+    // runtime module load with a computed name: `require ::($name)`.
+    // Yields the loaded module's type object; throws if nothing loadable was
+    // found (so zef's `(try require ::($m)) ~~ Nil` probe sees Nil on failure).
+    // `require ::($name)` NAMES a module to load. Resolving that symbolic
+    // ref as a symbol first can only fail — the module is not loaded yet,
+    // which is the whole point — and since unknown capitalized names stopped
+    // stubbing themselves into existence, the resulting Failure arrived here
+    // STRINGIFIED, so the error read "Could not find No such symbol '…'".
+    // Take the name it spells instead.
+    std::string name, words;
+    Expr* const nameE = requireOperand(u, &words);   // (the name, and the `<&sym …>` list if it has one)
+    if (nameE->kind == NK::SymbolicRef)
+        name = symRefName(static_cast<SymbolicRef*>(nameE));
+    else {
+        Value mv = eval(nameE);
+        name = mv.t == VT::Type ? mv.s.copyText() : mv.toStr();
+    }
+    if (name.empty())
+        throw RakuError{Value::typeObj("X::CompUnit::UnsatisfiedDependency"),
+                        "require: empty module name"};
+    // Test is BUILT IN, as `use Test` treats it: nothing on disk to load
+    if (name == "Test") { usedTest_ = true; return Value::typeObj("Test"); }
+    // `require "InnerModule.rakumod"` — a FILE, found on the search path
+    // like its module name, and the answer is the string itself
+    for (const char* ext : {".rakumod", ".pm6", ".pm", ".raku"}) {
+        size_t el = std::strlen(ext);
+        if (name.size() > el && name.compare(name.size() - el, el, ext) == 0 &&
+            nameE->kind != NK::SymbolicRef) {
+            std::string mod = name.substr(0, name.size() - el);
+            // `require "/abs/Build.pm6"`, `require "./Build.pm6"`: a path
+            // that spells no module name goes by its last segment
+            const bool pathOnly = mod.find("./") != std::string::npos || mod.find('\\') != std::string::npos ||
+                                  mod.find(':') != std::string::npos || (!mod.empty() && mod[0] == '/');
+            if (pathOnly) mod = mod.substr(mod.find_last_of("/\\") + 1);
+            for (size_t k; (k = mod.find('/')) != std::string::npos; ) mod.replace(k, 1, "::");
+            // …and the FILE it names is what loads, its `sub MAIN` with it.
+            // A path no search could turn into anything else is an error
+            // when the file is not there, as in Rakudo — it loaded nothing,
+            // silently, and zef's `require '/dist/Build.pm6'` then reported
+            // the missing class instead.
+            const std::string file = requireFilePath(name);
+            if (!file.empty()) pinnedFile_ = PinnedFile{mod, file};
+            else if (pathOnly) {
+                std::string where = "Could not find " + name + " in:";
+                for (auto& b : libPaths_) where += "\n    " + b;
+                for (auto& r : rakuRepoPrefixes()) where += "\n    " + r;
+                throwTyped("X::NotFoundInRepository", {{"file", name}}, where);   // (Rakudo's type)
+            }
+            std::unordered_set<std::string> before;
+            for (auto& kv : classes_) before.emplace(kv.first);
+            try { loadModule(mod, {}, /*doImport=*/true, /*quiet=*/true, "", /*requireForm=*/true); }
+            catch (ParseError& pe) { throw RakuError{Value::typeObj("X::AdHoc"), pe.what()}; }
+            // …and what the FILE declares is the requiring scope's alone: a
+            // `require "GlobalInner.rakumod"` inside a method leaves
+            // `::('GlobalInner')` a Failure outside it (S11-modules/require.t)
+            if (tctx().cur && tctx().cur.get() != global_.get())
+                for (auto& kv : classes_)
+                    if (!before.count(std::string(kv.first))) requireScoped_[std::string(kv.first)] = tctx().cur;
+            return Value::str(name);
+        }
+    }
+    // A module that will not PARSE is fatal to a `use`, which is a
+    // compile-time declaration — but `require` is a runtime call, and
+    // Rakudo raises a catchable exception for it. Loaders are built on
+    // exactly that: Implementation::Loader wraps `require ::($name)` in a
+    // `try` and files the module under "failed" when it throws, so a
+    // ParseError escaping as a compile-time abort killed the whole program
+    // over a module the caller had already said it could do without. The
+    // exception type matches what Rakudo throws here.
+    // (a runtime `require ::($name)` loads for everyone — a plugin loader
+    // requires in a routine and uses the class elsewhere — so it is not a
+    // block's `use`)
+    //
+    // Loaded as the statement `require Name <…>` loads (exec's UseStmt arm):
+    // the list names symbols, each of which must be exported; a bare one
+    // imports nothing; and a module nothing finds is the loader's own error,
+    // so one that loads has loaded whatever it declares — a module with no
+    // package of its name, or one the engine answers (dataNativeUse).
+    std::vector<std::string> syms;
+    { std::istringstream ws(words); for (std::string w; ws >> w; ) syms.push_back(w); }
+    try {
+        loadModule(name, syms, /*doImport=*/!syms.empty(), /*quiet=*/false, "", /*requireForm=*/true);
+    } catch (ParseError& pe) {
+        throw RakuError{Value::typeObj("X::AdHoc"), pe.what()};
+    }
+    requireSymbolsImported(name, syms);
+    if (classes_.count(name) || classes_.count(resolveClassAlias(name)))
+        return Value::typeObj(name);
+    // A `unit module Foo;` is not a class: its name is published as a TYPE
+    // OBJECT in the module's scope (and from there to global), never into
+    // classes_. Rakudo's `require` answers the package either way.
+    if (Value* t = tctx().cur->find(name))
+        if (t->t == VT::Type) return *t;
+    // No package of that name: Rakudo answers what looking the name up
+    // answers — a Failure for a computed name, the stub for a written one.
+    return nameE->kind == NK::SymbolicRef ? eval(nameE) : Value::typeObj(name);
 }
 
 // A `use` bringing `key` into a scope that DECLARES that routine itself is
@@ -1157,7 +1287,7 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
     StageLoadTimer stageTimer(name, !loadedModules_.count(name)); // --stagestats: a first load, timed
     // DATA-PLAN P6. Before anything is looked for on disk: this engine may be
     // able to answer the `use` itself, in which case nothing loads at all.
-    if (dataNativeUse(name, importArgs, doImport, verReq)) return;
+    if (dataNativeUse(name, importArgs, doImport, verReq, requireForm)) return;
     // `use if;` — the ecosystem dist whose whole job is the `:if(EXPR)`
     // colonpair on a later `use`. The parser reads that pair itself
     // (UseStmt::ifCond) and exec() skips the load when it is false, so the
@@ -9628,8 +9758,9 @@ int Interpreter::run(Program& prog) {
                 if (e->kind != NK::Unary) return;
                 auto* u = static_cast<const Unary*>(e);
                 if (!opEq(u->op, "require")) { seeReq(u->operand.get()); return; }
-                if (!u->operand || u->operand->kind != NK::StrLit) return;
-                const std::string& nm = static_cast<const StrLit*>(u->operand.get())->v;
+                const Expr* ne = requireOperand(u);
+                if (!ne || ne->kind != NK::StrLit) return;
+                const std::string& nm = static_cast<const StrLit*>(ne)->v;
                 if (!nm.empty() && ascii::isalpha((unsigned char)nm[0]) && !classes_.count(nm) &&
                     !pkgKind_.count(nm) && !isKnownTypeName(nm) && !global_->find(nm))
                     global_->define(nm, Value::typeObj(nm));

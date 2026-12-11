@@ -1970,8 +1970,11 @@ struct VisitedCands {
 // or `last` a flag either way, so both reach their routine or loop as they did.
 // Does `try EXPR`'s operand declare a name (`try my $x = f()`)? It declares
 // it in the scope around, so it is evaluated there rather than in a thunk's.
+// A `require` with a list does: `try require Foo <&bar>` binds &bar there.
 static bool tryOperandDeclares(const Expr* e) {
     if (!e) return false;
+    if (e->kind == NK::Unary && opEq(static_cast<const Unary*>(e)->op, "require"))
+        return requireOperand(static_cast<const Unary*>(e)) != static_cast<const Unary*>(e)->operand.get();
     if (e->kind == NK::Assign) e = static_cast<const Assign*>(e)->target.get();
     if (e && e->kind == NK::VarExpr) return static_cast<const VarExpr*>(e)->declare;
     return e && (e->kind == NK::ListExpr || e->kind == NK::SubDecl);
@@ -25619,100 +25622,7 @@ Value Interpreter::evalUnary(Unary* u) {
             return Value::nil();
         }
     }
-    if (opEq(u->op, "require")) {
-        // runtime module load with a computed name: `require ::($name)`.
-        // Yields the loaded module's type object; throws if nothing loadable was
-        // found (so zef's `(try require ::($m)) ~~ Nil` probe sees Nil on failure).
-        // `require ::($name)` NAMES a module to load. Resolving that symbolic
-        // ref as a symbol first can only fail — the module is not loaded yet,
-        // which is the whole point — and since unknown capitalized names stopped
-        // stubbing themselves into existence, the resulting Failure arrived here
-        // STRINGIFIED, so the error read "Could not find No such symbol '…'".
-        // Take the name it spells instead.
-        std::string name;
-        if (u->operand->kind == NK::SymbolicRef)
-            name = symRefName(static_cast<SymbolicRef*>(u->operand.get()));
-        else {
-            Value mv = eval(u->operand.get());
-            name = mv.t == VT::Type ? mv.s.copyText() : mv.toStr();
-        }
-        if (name.empty())
-            throw RakuError{Value::typeObj("X::CompUnit::UnsatisfiedDependency"),
-                            "require: empty module name"};
-        // Test is BUILT IN, as `use Test` treats it: nothing on disk to load
-        if (name == "Test") { usedTest_ = true; return Value::typeObj("Test"); }
-        // `require "InnerModule.rakumod"` — a FILE, found on the search path
-        // like its module name, and the answer is the string itself
-        for (const char* ext : {".rakumod", ".pm6", ".pm", ".raku"}) {
-            size_t el = std::strlen(ext);
-            if (name.size() > el && name.compare(name.size() - el, el, ext) == 0 &&
-                u->operand->kind != NK::SymbolicRef) {
-                std::string mod = name.substr(0, name.size() - el);
-                // `require "/abs/Build.pm6"`, `require "./Build.pm6"`: a path
-                // that spells no module name goes by its last segment
-                const bool pathOnly = mod.find("./") != std::string::npos || mod.find('\\') != std::string::npos ||
-                                      mod.find(':') != std::string::npos || (!mod.empty() && mod[0] == '/');
-                if (pathOnly) mod = mod.substr(mod.find_last_of("/\\") + 1);
-                for (size_t k; (k = mod.find('/')) != std::string::npos; ) mod.replace(k, 1, "::");
-                // …and the FILE it names is what loads, its `sub MAIN` with it.
-                // A path no search could turn into anything else is an error
-                // when the file is not there, as in Rakudo — it loaded nothing,
-                // silently, and zef's `require '/dist/Build.pm6'` then reported
-                // the missing class instead.
-                const std::string file = requireFilePath(name);
-                if (!file.empty()) pinnedFile_ = PinnedFile{mod, file};
-                else if (pathOnly) {
-                    std::string where = "Could not find " + name + " in:";
-                    for (auto& b : libPaths_) where += "\n    " + b;
-                    for (auto& r : rakuRepoPrefixes()) where += "\n    " + r;
-                    throwTyped("X::NotFoundInRepository", {{"file", name}}, where);   // (Rakudo's type)
-                }
-                std::unordered_set<std::string> before;
-                for (auto& kv : classes_) before.emplace(kv.first);
-                try { loadModule(mod, {}, /*doImport=*/true, /*quiet=*/true, "", /*requireForm=*/true); }
-                catch (ParseError& pe) { throw RakuError{Value::typeObj("X::AdHoc"), pe.what()}; }
-                // …and what the FILE declares is the requiring scope's alone: a
-                // `require "GlobalInner.rakumod"` inside a method leaves
-                // `::('GlobalInner')` a Failure outside it (S11-modules/require.t)
-                if (tctx().cur && tctx().cur.get() != global_.get())
-                    for (auto& kv : classes_)
-                        if (!before.count(std::string(kv.first))) requireScoped_[std::string(kv.first)] = tctx().cur;
-                return Value::str(name);
-            }
-        }
-        // A module that will not PARSE is fatal to a `use`, which is a
-        // compile-time declaration — but `require` is a runtime call, and
-        // Rakudo raises a catchable exception for it. Loaders are built on
-        // exactly that: Implementation::Loader wraps `require ::($name)` in a
-        // `try` and files the module under "failed" when it throws, so a
-        // ParseError escaping as a compile-time abort killed the whole program
-        // over a module the caller had already said it could do without. The
-        // exception type matches what Rakudo throws here.
-        // (a runtime `require ::($name)` loads for everyone — a plugin loader
-        // requires in a routine and uses the class elsewhere — so it is not a
-        // block's `use`)
-        try {
-            loadModule(name, {}, /*doImport=*/true, /*quiet=*/true, "", /*requireForm=*/true);
-        } catch (ParseError& pe) {
-            throw RakuError{Value::typeObj("X::AdHoc"), pe.what()};
-        }
-        // success = the name now resolves to a class/module type. (loadedModules_
-        // is registered unconditionally at loadModule entry, so it can't signal
-        // success; requiring the type covers zef's plugins and typical modules,
-        // which define a type of their own name.)
-        if (classes_.count(name) || classes_.count(resolveClassAlias(name)))
-            return Value::typeObj(name);
-        // A `unit module Foo;` is not a class: its name is published as a TYPE
-        // OBJECT in the module's scope (and from there to global), never into
-        // classes_. Rakudo's `require` answers the package either way, so a
-        // module-shaped compunit must count as loaded too — `require
-        // ::('JSON::Tiny')` reported "not in the module search path" for a
-        // module that had just loaded fine.
-        if (Value* t = tctx().cur->find(name))
-            if (t->t == VT::Type) return *t;
-        throw RakuError{Value::typeObj("X::CompUnit::UnsatisfiedDependency"),
-                        "Could not find " + name + " in the module search path"};
-    }
+    if (opEq(u->op, "require")) return evalRequire(u);   // (InterpreterModules.cpp)
     if (opEq(u->op, "once")) {
         // run once per enclosing-routine INSTANCE (a fresh closure clone
         // re-runs it); later hits return the cached first value

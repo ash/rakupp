@@ -64,6 +64,45 @@ Where the tag is a **superset**, it is additive and written down:
   sizes its draw to the bound — `Crypt::Random` draws four bytes and
   rejection-samples, so an upper bound above `2**32` never terminates there.
 
+## At run time: `require`
+
+A module that uses `Data::Native` only where it is available asks at run time.
+The engine answers that too, with the same built-ins a `use` hands out:
+
+```raku
+my $native = (try require Data::Native <&from-csv>) !=== Nil;
+say $native ?? from-csv("a,b\n1,2\n") !! 'no Data::Native here';
+```
+
+| the program writes | what happens |
+|---|---|
+| `require Data::Native` | It succeeds. Nothing is loaded and nothing is imported; the value is the package `Data::Native`. |
+| `require Data::Native <&from-csv &to-csv>` | Those names are bound in the scope the statement stands in. Each is the routine `use Data::Native` hands out under that name. |
+| `require ::($name)`, with or without a list | The same, with a computed name. `(try require ::("Data::Native")) !=== Nil` is `True`. |
+| `EVAL 'use Data::Native <csv>; …'` | A `use` like any other: the tags, and an error for an unknown one. |
+
+The list of a `require` names **symbols**, as it does in Rakudo, and never
+tags: `require Data::Native <csv>` is `X::Import::MissingSymbols`, and so is a
+name the module does not export. A bare `require` leaves `from-csv` undeclared,
+and `Data::Native::from-csv` names nothing: the subs are reached through a
+`use` or through the list.
+
+The four `<X>::Native` names behave the same way, and all of it holds whether
+or not a distribution of the name is installed. The compiler stands aside for
+a `require` as it does for a `use`: when `-I` or `use lib` names a copy, or an
+installed distribution is newer than the interface the engine implements.
+`need` is still a request for the distribution (see below), and the
+repository chain does not list the engine's modules: no repository's
+`.candidates('Data::Native')` has an entry for it.
+
+For the companion distribution this sets a requirement. Rakudo's `require`
+runs no `sub EXPORT`; its list reads the module's `EXPORT::DEFAULT`, and
+`require ::($name)` answers a `Failure` for a file that declares no package of
+its name. So the same lines work on Rakudo only with a distribution that
+declares `module Data::Native` and marks its subs `is export` beside its
+`sub EXPORT(*@tags)`. Rakudo's answers in `t/siblings` were recorded with a
+stand-in of that shape.
+
 ## Which implementation answered
 
 Every tag exports a `*-backend()` sub that says so, and it is the first thing
@@ -122,7 +161,9 @@ The compiler answers the plain case only. In order, it stands aside when:
 3. an **installed distribution is newer** than the interface version this
    engine implements — that is how the distributions ship on their own
    schedule, with no engine release;
-4. the statement is `need` rather than `use`, which asks for the compunit;
+4. the statement is `need` rather than `use` or `require`, which asks for
+   the distribution's compunit, to reach what only it has
+   (`CSV::Native::parse-raku`);
 5. the engine has no primitives for that tag.
 
 Otherwise the compiler answers and nothing loads. Installing the distributions
@@ -135,8 +176,9 @@ Each primitive is also registered under a mechanical `rakupp-<name>` spelling �
 `rakupp-to-json`, `rakupp-sha256-hex`, `rakupp-compress`. That is the adoption
 hook: it is how the `<X>::Native` distributions find the engine's
 implementation, and how another engine could offer the same contract. **The
-plain names are not visible without a `use`** — a bare `to-json(1)` is an
-undeclared routine, deliberately, and so is a runtime `&::("to-json")`.
+plain names are not visible without a `use` or a `require` list** — a bare
+`to-json(1)` is an undeclared routine, deliberately, and so is a runtime
+`&::("to-json")`.
 
 A primitive is adopted only if it *answers the contract*, not merely if the
 name exists: `rakupp-sha1-hex` returned uppercase hex for several releases,

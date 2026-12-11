@@ -621,3 +621,8 @@ struct-field-is-a-container/field-var-name
 struct-field-is-a-container/not-rw-parameter
 struct-field-is-a-container/topic-for
 struct-field-is-a-container/topic-given
+engine-module-at-run-time/need
+engine-module-at-run-time/other-engine-module-nativecall
+engine-module-at-run-time/other-engine-module-nativecall-computed
+engine-module-at-run-time/repo-candidates
+require-imports/require-indirect-name

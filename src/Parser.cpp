@@ -9721,18 +9721,8 @@ ExprPtr Parser::parsePrimary() {
                 // The optional IMPORT LIST, as the statement form takes it.
                 // `try require ::('Data::Dump::Tree') <&ddt>` is how a module
                 // makes a dependency optional, and `try` is what brings it
-                // here rather than to the statement arm — so the `<…>` had to
-                // be skipped in both places or neither (RakuDoc::Templates).
-                {
-                    int depth = 0;
-                    while (!isKind(Tok::End)) {
-                        if (depth == 0 && (isKind(Tok::Semicolon) || isKind(Tok::RBrace) ||
-                                           isKind(Tok::Comma) || isKind(Tok::RParen))) break;
-                        if (isKind(Tok::LParen) || isKind(Tok::LBracket)) depth++;
-                        else if (isKind(Tok::RParen) || isKind(Tok::RBracket)) depth--;
-                        advance();
-                    }
-                }
+                // here rather than to the statement arm (RakuDoc::Templates).
+                u->operand = requireTail(std::move(u->operand));
                 return u;
             }
             // …unless the file declared `start` as a sigilless TERM, in which case
@@ -15877,6 +15867,35 @@ StmtPtr Parser::applyModifiers(StmtPtr s) {
     return s;
 }
 
+// What follows the name of a `require` written as an expression or with a
+// computed name. A `<&sym …>` list right after the name is KEPT: the operand
+// becomes a Pair of the name and the list's words (requireOperand, Ast.h), so
+// the symbols bind and a missing one is reported as the statement form does.
+// The name adverbs (`:ver<…>`) are skipped, up to the end of the statement, a
+// block close, a comma or a closing paren.
+ExprPtr Parser::requireTail(ExprPtr name) {
+    std::string words;
+    if (isKind(Tok::Op) && cur().text == "<") {
+        advance();
+        for (auto& w : readAngleWords(">")) words += (words.empty() ? "" : " ") + w;
+    }
+    else if (isKind(Tok::QwList)) words = advance().text;
+    int depth = 0;
+    while (!isKind(Tok::End)) {
+        if (depth == 0 && (isKind(Tok::Semicolon) || isKind(Tok::RBrace) ||
+                           isKind(Tok::Comma) || isKind(Tok::RParen))) break;
+        if (isKind(Tok::LParen) || isKind(Tok::LBracket)) depth++;
+        else if (isKind(Tok::RParen) || isKind(Tok::RBracket)) depth--;
+        advance();
+    }
+    if (words.empty()) return name;
+    auto p = std::make_unique<PairExpr>();
+    p->key = kRequireListKey;
+    p->keyExpr = std::move(name);
+    p->value = std::make_unique<StrLit>(words);
+    return p;
+}
+
 // A statement that is ONLY the declaration of a `:D` variable leaves it with
 // nothing to hold — `my Int:D $a;` is X::Syntax::Variable::MissingInitializer
 // (an `is default(…)` supplies one).
@@ -16406,6 +16425,14 @@ StmtPtr Parser::parseStatementImpl() {
                 while (!isKind(Tok::End)) {
                     if (depth == 0 && (isKind(Tok::Semicolon) || isKind(Tok::RBrace) ||
                                        isKind(Tok::Comma) || isKind(Tok::RParen))) break;
+                    // (a name adverb's own `<…>` — `:ver<1.2+>`, `:auth<zef:x>` —
+                    // is not the import list)
+                    if (depth == 0 && isOp(":") && peek().kind == Tok::Ident) {
+                        advance(); advance();
+                        if (isKind(Tok::Op) && cur().text == "<" && !cur().spaceBefore) { advance(); readAngleWords(">"); }
+                        else if (isKind(Tok::QwList) && !cur().spaceBefore) advance();
+                        continue;
+                    }
                     // …but the `<&sym …>` import list is KEPT: each symbol it
                     // names must exist once the module is loaded (exec)
                     if (depth == 0 && isKind(Tok::Op) && cur().text == "<") {
@@ -16437,20 +16464,8 @@ StmtPtr Parser::parseStatementImpl() {
             u->operand = parseExpr(BP_COMPARE + 1);
             // …and the SAME optional import list the named form above accepts:
             // `try require ::('Data::Dump::Tree') <&ddt>` is how a module makes
-            // a dependency optional, and only the named form took it, so the
-            // symbolic one died on the `<…>` (RakuDoc::Templates).
-            // Syntactically accepted and ignored, exactly as above — loadModule
-            // publishes the module's subs globally either way.
-            {
-                int depth = 0;
-                while (!isKind(Tok::End)) {
-                    if (depth == 0 && (isKind(Tok::Semicolon) || isKind(Tok::RBrace) ||
-                                       isKind(Tok::Comma) || isKind(Tok::RParen))) break;
-                    if (isKind(Tok::LParen) || isKind(Tok::LBracket)) depth++;
-                    else if (isKind(Tok::RParen) || isKind(Tok::RBracket)) depth--;
-                    advance();
-                }
-            }
+            // a dependency optional (RakuDoc::Templates).
+            u->operand = requireTail(std::move(u->operand));
             auto es = std::make_unique<ExprStmt>();
             es->e = std::move(u);
             matchKind(Tok::Semicolon);

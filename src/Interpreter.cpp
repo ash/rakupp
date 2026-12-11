@@ -9458,9 +9458,9 @@ static void collectUseNames(const std::vector<StmtPtr>& stmts, std::vector<std::
 // optional module).
 static thread_local std::map<std::string, std::string>* t_usedNames = nullptr;
 // …and the modules the engine answers (Data::Native and its siblings) that
-// some statement loads in a form the engine does NOT answer: `need`, `require`,
-// `use M ()` or a version (dataNativeUse). Those load the distribution, so the
-// graph collects it like any other module.
+// some statement loads in a form the engine does NOT answer: `need`, `use M ()`
+// or a version (dataNativeUse). Those load the distribution, so the graph
+// collects it like any other module. (A `require` the engine answers.)
 static thread_local std::set<std::string>* t_engineDiskUses = nullptr;
 // …and which modules the graph holds only as a builtin's fallback, against
 // the ones some statement names (BundledModule::interpretOnly).
@@ -9479,12 +9479,12 @@ static void collectUseNamesStmt(const Stmt* st, std::vector<std::string>& out) {
             if (t_usedNames && !u->isNo && !u->isRequire && !u->module.empty() && u->fromLang.empty())
                 t_usedNames->emplace(u->module, u->authReq);
             if (!u->isNo && !u->isImport && u->fromLang.empty() && rakuppCompilerAnswersModule(u->module)) {
-                if (u->isNeed || u->isRequire || u->emptyImport || !u->verReq.empty()) {
+                if (u->isNeed || u->emptyImport || !u->verReq.empty()) {
                     if (t_engineDiskUses) t_engineDiskUses->insert(u->module);
                 }
                 // the json codecs' fallback travels with them (not a fetchable
-                // name, so it stays out of t_usedNames)
-                else if (rakuppAnsweredUseHandsOutJson(u->module, u->importArgs)) {
+                // name, so it stays out of t_usedNames): not for a bare `require`
+                else if (!(u->isRequire && u->importArgs.empty()) && rakuppAnsweredUseHandsOutJson(u->module, u->importArgs)) {
                     out.push_back("JSON::Native::Raku");
                     if (t_fallbackMods) t_fallbackMods->insert("JSON::Native::Raku");
                 }
