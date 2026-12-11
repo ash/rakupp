@@ -1,0 +1,67 @@
+=== require
+| inner 3
+| no
+[exit 0]
+=== require-indirect
+| inner 3
+| 4
+[exit 0]
+=== eval-use
+| inner 5
+| [5 10]
+[exit 0]
+=== eval-slang-itself
+| yes
+| 0
+| early
+[exit 0]
+=== use-at-compile-time
+| inner 3
+| [3 6]
+[exit 0]
+=== text-csv
+| True
+| False
+| True
+[exit 0]
+=== loop
+| [3 6]
+| 6
+[exit 0]
+=== given
+| 4
+| 3
+[exit 0]
+=== closure
+| Winked 3
+[exit 0]
+=== return
+| early
+| late
+[exit 0]
+=== topic
+| [9]
+[exit 0]
+=== own-class-after
+| 0
+| early
+| late
+| 0
+[exit 0]
+=== own-sub-after
+| early
+| late
+| [2]
+[exit 0]
+=== subs-before
+| 20
+| inner 3
+| [3 6]
+| early
+| 20
+[exit 0]
+=== twice
+| inner 3
+| early
+| False
+[exit 0]

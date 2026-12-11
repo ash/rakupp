@@ -1,0 +1,40 @@
+# A slang activated while the program runs leaves the program's scopes alone. `use Slang::X` runs
+# the slang module in an interpreter of its own, which borrowed the running thread's spare call
+# frames and handed them back as its methods left them: a routine's frame, `self` set. The next
+# branch or loop body of the program to take one read that `self` — `self!check_sanity` inside an
+# `if` of Text::CSV called a private method on the slang's `$*LANG` — and a `return` inside it left
+# only the block. At compile time there are no spare frames, so only a module loaded late did it:
+# `require`, an `EVAL` with a `use`, after the program had made some method calls. The class: a scope
+# entered after a slang was activated starts clean. `self`, `$!attr`, `return`, the topic; a
+# branch, a loop, `given`, a closure; `require`, `require ::()`, `EVAL`.
+#?args -I ../lib
+=== require
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); require Winked; my $w = ::('Winked').new; say $w.in-branch(1); say $w.in-branch(0);
+=== require-indirect
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); my $w = (require ::('Winked')).new; say $w.in-branch(1); say $w.in-given(1);
+=== eval-use
+use MONKEY-SEE-NO-EVAL; class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); my $w = EVAL 'use Winked; Winked.new(:n(5))'; say $w.in-branch(1); say $w.in-loop;
+=== eval-slang-itself
+use MONKEY-SEE-NO-EVAL; class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); say EVAL 'use Slang::Wink; sub yes?($x) { if $x { q[yes] } else { q[no] } }; yes?(1)'; say A.new.m(3); say A.new.r(1);
+=== use-at-compile-time
+use Winked; class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); my $w = Winked.new; say $w.in-branch(1); say $w.in-loop;
+=== text-csv
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); require Winked; my $w = ::('Winked').new; say $w.strict; say $w.set(%(:!strict)); say $w.strict(True);
+=== loop
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); require Winked; my $w = ::('Winked').new; say $w.in-loop; say $w.in-while;
+=== given
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); require Winked; my $w = ::('Winked').new; say $w.in-given(1); say $w.in-given(2);
+=== closure
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); require Winked; my $w = ::('Winked').new; say $w.in-block;
+=== return
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); require Winked; my $w = ::('Winked').new; say $w.early(1); say $w.early(0);
+=== topic
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); require Winked; my $w = ::('Winked').new; say $w.topic;
+=== own-class-after
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); require Winked; say A.new.m(1); say A.new.r(1); say A.new.r(0); say A.new.n(4);
+=== own-sub-after
+class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); sub r($x) { if $x { return 'early' }; 'late' }; sub t($x) { my @r; for 1, 2 { if $_ > $x { @r.push: $_ } }; @r }; require Winked; say r(1); say r(0); say t(1);
+=== subs-before
+sub down($n) { if $n { down($n - 1) + 1 } else { 0 } }; say down(20); require Winked; my $w = ::('Winked').new; say $w.in-branch(1); say $w.in-loop; say $w.early(1); say down(20);
+=== twice
+use MONKEY-SEE-NO-EVAL; class A { has $.v = 7; method m($x) { if $x { self.n($x - 1) } else { 0 } }; method n($x) { self.m($x) }; method r($x) { if $x { return 'early' }; 'late' } }; A.new.m(9); require Winked; require Winked; my $w = EVAL 'use Winked; Winked.new'; say $w.in-branch(1); say $w.early(1); say $w.set(%(:!strict));

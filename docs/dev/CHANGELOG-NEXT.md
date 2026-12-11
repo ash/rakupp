@@ -99,6 +99,13 @@ here.*
   "IO::Socket::SSL:ver<0.0.2+> must be installed". `.candidates` takes a name
   with `:ver`, `:auth` and `:api`, or a dependency specification.
 
+- **A slang loaded while the program runs leaves its methods alone**: after
+  `require` of a module written in a slang (or an `EVAL` with such a `use`), a
+  method called from inside an `if` or a loop could find the slang's `$*LANG`
+  as `self` ("No such method 'n' for invocant of type 'Raku::Lang'"), and a
+  `return` there left only the block. Data::Importers loads Text::CSV, which
+  uses Slang::Piersing, this way.
+
 ### Fixed: crashes
 
 - **Compiled programs that died**: `callsame` in a method that overrides a

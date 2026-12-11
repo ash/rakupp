@@ -8078,14 +8078,23 @@ bool slangHostProduction(const std::string& rule) {
 // would leave the caller's current scope pointing into the host — and an EVAL
 // that activates a slang at run time then lost every symbol of the program
 // around it. Save and restore around every use of the host.
+//
+// The thread's spare call frames stay with the context that runs. A copy of
+// the pool is a second owner of every frame in it, and a frame with two owners
+// is not cleaned when it is given back (FramePool::release): the host's
+// methods left theirs as they were, a routine's frame with `self` set, and the
+// copy put them back in the pool. The program's next branch or loop body took
+// one: `self` was the slang's `$*LANG`, and a `return` left only the block.
 struct SlangTctxGuard {
     ExecContext saved;
     Interpreter* prevLive;
     explicit SlangTctxGuard(Interpreter* host = nullptr) : saved(Interpreter::tctx()), prevLive(Interpreter::liveTarget()) {
+        saved.framePool.clear();
         if (host) host->adoptProcessStatics();   // the host's own classes answer its type matches while it runs
     }
     ~SlangTctxGuard() {
         if (prevLive) prevLive->adoptProcessStatics();
+        saved.framePool.swap(Interpreter::tctx().framePool);
         Interpreter::tctx() = std::move(saved);
     }
 };
