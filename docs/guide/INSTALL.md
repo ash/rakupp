@@ -550,7 +550,7 @@ nix run github:ash/rakupp -- -e 'say 42'
 ```
 
 ```sh
-nix profile install github:ash/rakupp
+nix --extra-experimental-features 'nix-command flakes' profile add --no-write-lock-file github:ash/rakupp
 ```
 
 From a checkout, `nix build` produces `./result/bin/rakupp`.
