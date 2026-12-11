@@ -187,6 +187,10 @@ here.*
     `ok - $matrix ~~ …`, `abs - $v`, `sqrt + '16'`, for the setting's routines,
     Test's, a used module's subs and a `&name` (`routine-then-spaced-prefix`).
 
+- **A CStruct with a `submethod BUILD` sets its own fields**: the named
+  arguments of `.new` go to BUILD and are no longer stored into the fields
+  first, as for any class. `S.new(n => 5)` with an empty BUILD leaves `n` at 0.
+
 ### Platforms and packaging
 
 - **The macOS download compiles loops under `--cnp`**: it is a universal

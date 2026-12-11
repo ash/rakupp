@@ -1,0 +1,28 @@
+# A CStruct with a `submethod BUILD` of its own sets its fields there: the named arguments of
+# `.new` go to BUILD and are not stored into the fields first, as for any class. The constructor
+# stored them regardless, which went unseen while a store took anything; once a number field
+# refused what is not a number, `CSRStruct.new(:nnz(Whatever), …)` of Math::SparseMatrix::Native
+# died before its BUILD could read the Whatever. The class: who initializes a native struct's
+# fields. With BUILD and without, with TWEAK alone, through a `new` of the class's own that
+# calls `bless`, a union, a field BUILD leaves alone, and a struct without BUILD given what its
+# field cannot hold.
+=== build-leaves-fields
+use NativeCall; class S is repr('CStruct') { has int32 $.n; has num64 $.x; submethod BUILD(:$n) { } }; my $s = S.new(n => 5, x => 1.5e0); say $s.n, " ", $s.x;
+=== build-reads-whatever
+use NativeCall; class T is repr('CStruct') { has int32 $.n; submethod BUILD(:$n = 0) { $!n = $n.isa(Whatever) ?? 7 !! $n + 1 } }; say T.new(n => Whatever).n, " ", T.new(n => 4).n, " ", T.new.n;
+=== build-sets-some
+use NativeCall; class S is repr('CStruct') { has int32 $.a; has int32 $.b; has num64 $.x; submethod BUILD(:$a, :$x) { $!a = $a * 2; $!x = $x.Num } }; my $s = S.new(a => 4, b => 9, x => 3); say $s.a, " ", $s.b, " ", $s.x;
+=== tweak-alone
+use NativeCall; class U is repr('CStruct') { has int32 $.n; has int32 $.m; submethod TWEAK { $!m = $!n * 2 } }; my $u = U.new(n => 5); say $u.n, " ", $u.m;
+=== build-and-tweak
+use NativeCall; class U is repr('CStruct') { has int32 $.n; has int32 $.m; submethod BUILD(:$n) { $!n = $n + 1 }; submethod TWEAK { $!m = $!n * 2 } }; my $u = U.new(n => 5); say $u.n, " ", $u.m;
+=== own-new-blesses
+use NativeCall; class V is repr('CStruct') { has int32 $.n; method new(:$n = Whatever) { self.bless(:$n) }; submethod BUILD(:$n) { $!n = $n ~~ Int ?? $n !! 9 } }; say V.new.n, " ", V.new(n => 3).n;
+=== build-binds-array
+use NativeCall; class M is repr('CStruct') { has CArray[int32] $.c; has int32 $.n; submethod BUILD(:$n = Whatever, :@values) { $!n = $n.isa(Whatever) ?? @values.elems !! $n; $!c := CArray[int32].new(@values) } }; my $m = M.new(values => [4, 5, 6]); say $m.n, " ", $m.c[2]; say M.new(n => 2, values => [1, 2]).n;
+=== no-build-stores
+use NativeCall; class W is repr('CStruct') { has int32 $.n; has num64 $.x }; my $w = W.new(n => 5, x => 1.5e0); say $w.n, " ", $w.x; say W.new.n;
+=== no-build-refuses
+use NativeCall; class W is repr('CStruct') { has int32 $.n }; say (try W.new(n => Whatever)).defined; say (try W.new(n => "abc")).defined;
+=== union-with-build
+use NativeCall; class Q is repr('CUnion') { has int32 $.i; has num64 $.d; submethod BUILD(:$i) { $!i = $i + 1 } }; say Q.new(i => 4).i; class P is repr('CUnion') { has int32 $.i; has num64 $.d }; say P.new(i => 4).i;

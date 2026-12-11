@@ -7768,8 +7768,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     else if (n == "X::IO::Directory") msg = "'" + a["path"] + "' is a directory, cannot do '." + a["trying"] + "' on a directory";
                     if (!haveMsg && !msg.empty()) args.push_back(Value::pair("message", Value::str(msg)));
                 }
-                // NativeCall CStruct: allocate zeroed native memory and set fields
-                // from named args, so the instance can be passed to / read from C.
+                // NativeCall CStruct: allocate zeroed native memory, for C to read, and set
+                // fields from named args, unless the class has a BUILD of its own, as in Rakudo.
                 // `repr` is empty on every ordinary class, and an empty std::string
                 // still costs three strlen'd comparisons here without the guard.
                 if (!ci->repr.empty() &&
@@ -7781,7 +7781,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     od->attrs["__native_ptr"] = Value::integer((long long)(uintptr_t)mem);
                     od->attrs["__cstruct_owned"] = Value::boolean(true);
                     Value self = Value::object(od);
-                    for (auto& arg : args) if (arg.t == VT::Pair && arg.pairVal()) {
+                    if (!ci->methods.count("BUILD")) for (auto& arg : args) if (arg.t == VT::Pair && arg.pairVal()) {
                         std::string type; long long off = Interpreter::ncFieldOffset(ci.get(), arg.s.copyText(), type);
                         if (off >= 0) ncStoreStructField(self, arg.s.copyText(), type, off, *arg.pairVal());
                     }
