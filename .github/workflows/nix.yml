@@ -10,6 +10,8 @@ name: nix
 # No flake.lock is committed, so each run resolves nixos-unstable afresh —
 # that is deliberate: the flake is a leaf package with a single input, and a
 # resolution failure here would mean nixpkgs itself broke cmake/stdenv.
+# It also means the remote commands in docs/guide/INSTALL.md need
+# --no-write-lock-file; the last three steps run those commands.
 
 on:
   push:
@@ -48,3 +50,36 @@ jobs:
           ./result/bin/rakupp --version
           ./result/bin/rakupp -e 'my %h = a => 1, b => 2; .say for %h.sort; say [+] %h.values'
           test -f ./result/lib/librakupp_rt.a   # the runtime --exe links against
+
+      # The steps above build from a checkout, where Nix writes flake.lock into
+      # the working tree. docs/guide/INSTALL.md tells users to name the flake
+      # on GitHub instead, and there Nix cannot write the lock file: without
+      # --no-write-lock-file it stops with "cannot write modified lock file".
+      # So run the documented commands the way a user does. The flake is
+      # pinned to the commit under test, which a pull request needs; its
+      # source differs from the checkout's by that flake.lock, so this is a
+      # second build of about the same length.
+      - name: Run the flake from GitHub, as the install guide does
+        env:
+          FLAKE: github:${{ github.repository }}/${{ github.sha }}
+        run: nix run --no-write-lock-file "$FLAKE" -- -e 'say 42'
+
+      - name: Install it into a profile, as the install guide does
+        env:
+          FLAKE: github:${{ github.repository }}/${{ github.sha }}
+        run: |
+          nix profile install --no-write-lock-file "$FLAKE"
+          nix profile list
+          rakupp --version
+          rakupp -e 'say 42'
+
+      # Nix will not upgrade a profile entry that was added from a pinned
+      # commit, so the upgrade line of the guide can only be tried against the
+      # branch head: on main, install again exactly as documented and upgrade.
+      - name: Upgrade it, as the install guide does
+        if: github.ref == 'refs/heads/main'
+        run: |
+          nix profile remove rakupp
+          nix profile install --no-write-lock-file github:${{ github.repository }}
+          nix profile upgrade --no-write-lock-file rakupp
+          rakupp --version
