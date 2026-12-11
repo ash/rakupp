@@ -940,6 +940,34 @@ Value Interpreter::evalInterp(InterpStr* s) {
     return interpolate(vals);
 }
 
+// A defined value that is neither a list nor a hash: Any's subscript protocol
+// makes it its own element 0 (`$a[0]`, `$a.AT-POS(0)`), whatever its type.
+bool Interpreter::isItemValue(const Value& v) {
+    return v.t != VT::Array && v.t != VT::Hash && v.t != VT::Type && v.t != VT::Any && v.t != VT::Nil && rtIsDefined(v);
+}
+
+// The type a scalar variable was declared with (`my Int $a`), "" for none.
+std::string Interpreter::scalarVarType(const std::string& nm) {
+    for (Env* en = tctx().cur.get(); en; en = en->parent.get()) {
+        if (en->ex) {
+            const auto& x = *en->ex;
+            if (auto di = x.varDefault.find(nm); di != x.varDefault.end()) {
+                auto ti = x.varDefaultType.find(nm);
+                const Value& ty = ti != x.varDefaultType.end() ? ti->second : di->second;
+                return ty.t == VT::Type && !x.varDefaultUntyped.count(nm) ? std::string(ty.s.str()) : std::string();
+            }
+        }
+        if (en->local(nm)) break;
+    }
+    return {};
+}
+
+// …and any other index of it is out of range
+void Interpreter::itemIndexOutOfRange(long long i) {
+    throwTypedV("X::OutOfRange", {{"what", Value::str("Index")}, {"got", Value::integer(i)}, {"range", Value::str("0..0")}},
+                "Index out of range. Is: " + std::to_string(i) + ", should be in 0..0");
+}
+
 // An interpolation over parts already evaluated — evalInterp's, and a --cnp
 // kernel's (rk_cnp_call), so the two cannot answer differently.
 // Evaluate the parts first: a JUNCTION part autothreads the WHOLE string —

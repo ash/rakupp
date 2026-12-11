@@ -1,0 +1,105 @@
+# `$a.AT-POS(0)` on a variable that holds an Int (Roast S09-multidim/XX-POS-on-undimensioned.t,
+# after Rakudo's cfb221c3e2). The class: Any's subscript protocol — a defined value that is no
+# list is its own element 0, and in a variable that element is the variable's container, so a
+# store through it is a store to the variable. Every spelling (`[0]`, AT-POS, EXISTS-POS, the
+# compound assignments), every type of value, typed and read-only variables.
+=== p01
+my $a = 42; say $a.AT-POS(0); say ($a.AT-POS(0) = 666); say $a;
+=== p02
+say "abc".AT-POS(0);
+=== p03
+say (try 42.AT-POS(1)) // $!.^name;
+=== p04
+{ my $a = 42; say $a.EXISTS-POS(0), $a.EXISTS-POS(1); }
+=== p05
+{ my $a = 42; $a.ASSIGN-POS(0, 7); say $a; }
+=== p06
+{ my $a = 42; say (try $a.ASSIGN-POS(1, 7)) // $!.^name; }
+=== p07
+{ my $a = 42; say (try $a.DELETE-POS(0)) // $!.^name; say $a.raku }
+=== p08
+{ my $a = 42; my $b = 5; say (try $a.BIND-POS(0, $b)) // $!.^name; say $a }
+=== p09
+{ my $a = 42; say $a[0]; $a[0] = 5; say $a; }
+=== p10
+{ my $a = "str"; say $a.AT-POS(0); $a.AT-POS(0) = "x"; say $a; }
+=== p11
+{ my $a = 4.5; say $a.AT-POS(0); say $a.EXISTS-POS(0) }
+=== p12
+{ my $a = :a(1); say $a.AT-POS(0); }
+=== p13
+{ my $a = Int; say $a.AT-POS(0).raku; say $a.EXISTS-POS(0); }
+=== p14
+{ my $a; say $a.AT-POS(0).raku; say $a.EXISTS-POS(0); $a.AT-POS(0) = 3; say $a.raku }
+=== p15
+{ class C {}; my $c = C.new; say $c.AT-POS(0) === $c; say $c.EXISTS-POS(0); say (try $c.AT-POS(2)) // $!.^name }
+=== p16
+{ say 42.AT-POS(0); say (try 42.AT-POS(0) = 1) // $!.^name; }
+=== p17
+{ my $a = 42; say $a.AT-POS(-1) // "undef"; }
+=== p18
+{ my $a = 42; say (try $a.AT-POS("x")) // $!.^name; say $a.AT-POS("0"); say $a.AT-POS(0.0) }
+=== p19
+{ my $a = 42; say (try $a.AT-KEY("x")) // $!.^name; say $a.EXISTS-KEY("x") }
+=== p20
+{ my %h = a => 1; say (try %h.AT-POS(0)).raku }
+=== p21
+{ my $a = 42; say $a.elems, $a.end, $a.list.raku }
+=== p22
+{ my $a = 42; say ($a.AT-POS(0) = 666); say $a; }
+=== p23
+{ my $a = 42; $a[0] = 5; say $a; }
+=== p24
+{ my $a = "str"; $a.AT-POS(0) = "x"; say $a; }
+=== p25
+{ my $a = 42; say (try { $a.AT-POS(1) = 5; 1 }) // $!.^name; say $a }
+=== p26
+{ my $a = 42; say (try { $a[1] = 5; 1 }) // $!.^name; say $a }
+=== p27
+{ sub f($x) { $x[0] = 1 }; say (try f(42)) // $!.^name }
+=== p28
+{ sub f($x) { $x.AT-POS(0) = 1 }; say (try f(42)) // $!.^name }
+=== p29
+{ sub f($x is rw) { $x[0] = 1 }; my $v = 4; f($v); say $v }
+=== p30
+{ sub f($x is copy) { $x[0] = 1; $x }; say f(4) }
+=== p31
+{ say (try { 42[0] = 1 }) // $!.^name }
+=== p32
+{ my Int $a = 42; say (try { $a[0] = "s"; 1 }) // $!.^name; say $a }
+=== p33
+{ my Int $a = 42; say (try { $a.AT-POS(0) = "s"; 1 }) // $!.^name; say $a }
+=== p34
+{ my $a = 42; $a[0]++; say $a; $a[0] += 10; say $a; $a.AT-POS(0) *= 2; say $a }
+=== p35
+{ my $a = 42; my $b := $a[0]; $b = 7; say $a }
+=== p36
+{ my $a = 42; my $b := $a.AT-POS(0); $b = 7; say $a }
+=== p37
+{ my $a = 42; $a[0][0] = 3; say $a; }
+=== p38
+{ my $a = 42; $a[*-1] = 3; say $a; }
+=== p39
+{ my $a = 42; $a[0,] = 3,; say $a.raku; }
+=== p40
+{ my %h = a => 1; %h<a>[0] = 9; say %h; my @a = 1, 2; @a[1][0] = 7; say @a; @a[1].AT-POS(0) = 8; say @a }
+=== p41
+{ class C { has $.x is rw = 4 }; my $c = C.new; $c.x[0] = 9; say $c.x; }
+=== p42
+{ my $a = 42; say $a.AT-POS("0"); say $a.AT-POS(0.0) }
+=== p43
+{ my $a = 42; say (try $a.AT-KEY("x")) // $!.^name; }
+=== p44
+{ my $a = 42; say (try { $a<x> = 1 }) // $!.^name; say $a }
+=== p45
+{ my $a = (1, 2); say (try { $a[0] = 5; 1 }) // $!.^name; }
+=== p46
+{ my $a = 1..3; say (try { $a[0] = 5; 1 }) // $!.^name; }
+=== p47
+{ my $a = :a(1); $a[0] = 5; say $a }
+=== p48
+{ my $a = True; $a[0] = False; say $a }
+=== p49
+{ my $a = { 1 }; $a[0] = 5; say $a }
+=== p50
+{ my $a = Date.new(2020,1,1); $a[0] = 5; say $a }

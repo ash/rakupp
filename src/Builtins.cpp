@@ -10458,7 +10458,11 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
             Value one = Value::array(); one.arr()->push_back(inv); one.isList = true;
             return methodCall(one, m, args);
         }
-        // …and its subscript protocol: position 0 is the object, a key is none, and nothing is deleted
+    }
+    // Any's subscript protocol, for every defined value that has none of its
+    // own (an Int as much as an object): position 0 is the value, a key is
+    // none, and nothing is deleted
+    if (inv.t != VT::Type && inv.t != VT::Any && inv.t != VT::Nil && rtIsDefined(inv)) {
         const auto at0 = [&] { return !args.empty() && args[0].t == VT::Int && args[0].i == 0; };
         if (m == "is-lazy" && args.empty()) return Value::boolean(false);
         if ((m == "ZEN-KEY" || m == "serial") && args.empty()) return inv;
@@ -10469,6 +10473,10 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
         if ((m == "DELETE-KEY" || m == "DELETE-POS") && args.size() == 1)
             throw RakuError{Value::typeObj("X::AdHoc"), std::string("Can not remove ") + (m == "DELETE-KEY" ? "values" : "elements") +
                                                         " from a " + inv.typeName()};
+        if (m == "AT-KEY" && args.size() == 1)
+            throw RakuError{Value::typeObj("X::AdHoc"), "Type " + inv.typeName() + " does not support associative indexing."};
+    }
+    if (inv.t == VT::Object || inv.t == VT::Code || inv.t == VT::Regex) {
         // …and Any's mutators and `.sum` (its `.Numeric`), whose candidates take no defined object, in Rakudo's words
         if (m == "push" || m == "append" || m == "unshift" || m == "prepend" || m == "splice" || (m == "sum" && args.empty())) {
             if (m == "sum" && inv.t == VT::Object && inv.obj()->cls->findMethod("Numeric")) return methodCall(inv, "Numeric", {});

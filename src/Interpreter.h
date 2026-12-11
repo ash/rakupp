@@ -3756,6 +3756,9 @@ public:
     // empty one, or Any/Mu, checks nothing. `symbol` names the container in
     // the message when the site knows it ("@a", "@!data").
     std::string elemTypeOf(const Value& container);
+    static bool isItemValue(const Value& v);
+    [[noreturn]] void itemIndexOutOfRange(long long i);
+    std::string scalarVarType(const std::string& nm);
     std::string elemTypeForStore(const Value& container, bool isHash);   // …or a native array's own (`int8`)
     std::string nativeElemTypeOf(const Value& container);   // `int8` of a `my int8 @a`, or ""
     void nativeElemStore(const std::string& t, Value& v, char how, long long idx = 0, const std::string& op = "", Value* handed = nullptr);

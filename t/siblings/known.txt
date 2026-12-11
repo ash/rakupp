@@ -569,3 +569,16 @@ grammar-code-calls-rule/callee-fails
 grammar-code-calls-rule/make-in-callee
 grammar-code-calls-rule/twice-in-one-parse
 prefix-precedence-traits/tighter-postfix
+item-is-its-own-element/p05
+item-is-its-own-element/p06
+item-is-its-own-element/p08
+item-is-its-own-element/p13
+item-is-its-own-element/p14
+item-is-its-own-element/p18
+item-is-its-own-element/p20
+item-is-its-own-element/p35
+item-is-its-own-element/p36
+item-is-its-own-element/p39
+item-is-its-own-element/p41
+item-is-its-own-element/p42
+item-is-its-own-element/p50

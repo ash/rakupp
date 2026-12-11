@@ -7085,6 +7085,12 @@ Value& rtIndexRef(Value& base, const Value& key, bool isHash, const char* stepOp
         if (base.t == VT::Pair) refuseImmutablePlace(base, rtIndexGet(base, key, true), "Pair", false, stepOp);
         // what a `$` scalar vivifies is ITEMIZED, as the interpreter's is:
         // `my $u; $u<k> = 3; say $u.raku` is `${:k(3)}`
+        // …and a defined number, string or Bool is no Hash in waiting: the
+        // interpreter's lvalue() dies there too, where this REPLACED the 42
+        if (base.t == VT::Int || base.t == VT::Num || base.t == VT::Rat ||
+            base.t == VT::Str || base.t == VT::Bool || base.t == VT::Complex)
+            throw RakuError{Value::typeObj("X::AdHoc"),
+                "Type " + base.typeName() + " does not support associative indexing."};
         if (base.t != VT::Hash || !base.hash()) { base = Value::makeHash(); base.itemized = true; }
         return elemWriteTarget((*base.hash())[key.toStr()], false);   // a cell: through it (below)
     }
@@ -7099,6 +7105,14 @@ Value& rtIndexRef(Value& base, const Value& key, bool isHash, const char* stepOp
         const bool inList = li >= 0 && li < (long long)base.arr()->size();
         if (!(inList && g_cbInterp && g_cbInterp->isContainerElem((*base.arr())[li])))
             refuseImmutablePlace(base, inList ? (*base.arr())[li] : Value::any(), "List", true, stepOp);
+    }
+    // A defined item is its own element 0 (Interpreter::isItemValue): the write
+    // goes to the container that holds it, and any other index is out of
+    // range — the interpreter's lvalue(), where this REPLACED the value with
+    // a one-element Array.
+    if (g_cbInterp && Interpreter::isItemValue(base)) {
+        if (const long long ki = key.toInt()) g_cbInterp->itemIndexOutOfRange(ki);
+        return base;
     }
     if (base.t != VT::Array || !base.arr()) { base = Value::array(); base.itemized = true; }
     long long i = writeIndexInt(key);

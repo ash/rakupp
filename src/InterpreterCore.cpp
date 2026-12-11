@@ -12437,21 +12437,21 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 return &listMiss;
             }
             // …and the same for a positional write: index 0 of a defined scalar is
-            // the value itself, which is read-only, and any other index is out of
-            // range. Replacing the value with an Array was the divergence the
-            // Nil-Any sheet closes with (NA-36).
-            if (base->t == VT::Int || base->t == VT::Num || base->t == VT::Rat ||
-                base->t == VT::Str || base->t == VT::Bool || base->t == VT::Complex) {
+            // the value itself — its variable's container (`$a[0] = 5` is `$a = 5`),
+            // read-only when no variable holds it — and any other index is out of
+            // range. Replacing the value with an Array was NA-36's divergence.
+            if (isItemValue(*base)) {
                 Value kx = subscriptKey(idx->index.get());
                 long long ki = (kx.t == VT::Code && kx.code() && kx.code()->ci().isWhateverCode)
                                  ? whateverPos(kx, 1).toInt() : kx.toInt();
+                if (ki == 0 && (idx->base->kind == NK::VarExpr || idx->base->kind == NK::Index)) {
+                    if (idx->base->kind == NK::VarExpr) tcx.lastLvalueElemType = scalarVarType(static_cast<VarExpr*>(idx->base.get())->name);
+                    return base;
+                }
                 if (ki == 0 || ki == -1)
                     throw RakuError{Value::typeObj("X::Assignment::RO"),
                         "Cannot modify an immutable " + base->typeName() + " (" + base->gist() + ")"};
-                throwTypedV("X::OutOfRange",
-                    {{"what", Value::str("Index")}, {"got", Value::integer(ki)},
-                     {"range", Value::str("0..0")}},
-                    "Index out of range. Is: " + std::to_string(ki) + ", should be in 0..0");
+                itemIndexOutOfRange(ki);
             }
             if (base->t != VT::Array) {
                 *base = Value::array();
@@ -12710,8 +12710,14 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             }
             Value* cur = base;
             for (auto& iv : idxs) {
-                if (cur->t != VT::Array) *cur = Value::array();
                 long long i = iv.toInt();
+                // an item is its own element 0, in its container: `$a.AT-POS(0) = 5` is `$a = 5`
+                if (isItemValue(*cur)) {
+                    if (i != 0) itemIndexOutOfRange(i);
+                    if (cur == base && mc->inv->kind == NK::VarExpr) tctx().lastLvalueElemType = scalarVarType(static_cast<VarExpr*>(mc->inv.get())->name);
+                    continue;
+                }
+                if (cur->t != VT::Array) *cur = Value::array();
                 if (i < 0) negIndexThrow(i);
                 if (i < 0) i = 0;
                 growToIndex(*this, *cur->arr(), i, [] { return Value::any(); });
