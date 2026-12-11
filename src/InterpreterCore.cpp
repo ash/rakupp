@@ -11752,6 +11752,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             if (selfp && selfp->t == VT::Code && selfp->code() && selfp->code()->mixins.p)
                 return &selfp->code()->mixinsRW().attrs[ve->attrBare];
             if (selfp && selfp->t == VT::Object && selfp->obj()) {
+                if (asInvocant) if (Value* nm = ncMemberPlace(*selfp, ve->attrBare)) return nm;   // (a CStruct's CArray member)
                 // record the attr's declared type for the assignment check
                 // (`$.method = $m.uc` with `has RequestMethod $.method is rw`
                 // must throw on a value outside the subset — HTTP::Request)
@@ -12126,7 +12127,6 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                         "Index " + std::to_string(kv.toInt()) + " for dimension " +
                         std::to_string(d + 1) + " out of range (must be 0.." +
                         std::to_string((*shape)[d] - 1) + ")"};
-                if (i < 0) i = 0;
                 growToIndex(*this, *node->arr(), i, [&] { return containerFill(*node); });
                 node = &(*node->arr())[i];
                 d++;
@@ -12329,6 +12329,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 return raceNoteEntry(&((*base->hash())[key] = *base->elemDefault()), base->hash(), key);
             return raceNoteEntry(&(*base->hash())[key], base->hash(), key);
         } else {
+            if (Value* nc = ncElemPlace(base, idx->multiDim || !idx->adverb.empty() ? nullptr : idx->index.get(), asInvocant)) return nc;   // (a CArray's element: a Proxy onto native memory)
             // `$obj[$i] = v` on an OBJECT whose class defines AT-POS: assign through
             // the container that returns (XML::Element hands back a Proxy). Same rule
             // as the AT-KEY branch above — without it the object was replaced by an
@@ -12519,7 +12520,6 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 keyV = callCallable(keyV, ValueList{Value::integer((long long)base->arr()->size())});
             long long i = writeIndexInt(keyV);
             if (i < 0) negIndexThrow(i);
-            if (i < 0) i = 0;
             // a ONE-dimensional shaped array is fixed too: an index outside the
             // shape dies rather than growing it (sheet LA-20)
             if (base->shape() && base->shape()->size() == 1 && i >= (*base->shape())[0])
@@ -12737,8 +12737,8 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         // `@a.AT-POS(i) = v`, and multidim `@a.AT-POS(i, j) = v`
         if ((mcName == "AT-KEY" || mcName == "AT-POS") && !mc->args.empty() && !mc->meta) {
             Value* base = lvalue(mc->inv.get());
-            // the element type of a typed container binds this store too
-            if (base) tctx().lastLvalueElemType = elemTypeOf(*base);
+            if (mcName == "AT-POS" && mc->args.size() == 1) if (Value* nc = ncElemPlace(base, mc->args[0].get(), asInvocant)) return nc;
+            if (base) tctx().lastLvalueElemType = elemTypeOf(*base);   // (a typed container's element type binds this store too)
             if (mcName == "AT-KEY") {
                 if (base->t != VT::Hash || !base->hash()) *base = Value::makeHash();
                 Value k = eval(mc->args[0].get());
@@ -12774,7 +12774,6 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 }
                 if (cur->t != VT::Array) *cur = Value::array();
                 if (i < 0) negIndexThrow(i);
-                if (i < 0) i = 0;
                 growToIndex(*this, *cur->arr(), i, [] { return Value::any(); });
                 cur = &(*cur->arr())[i];
             }
@@ -12906,6 +12905,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             return &(*base->hash())[mcName];
         }
         if (base->t == VT::Object && base->obj()) {
+            if (asInvocant && mc->args.empty()) if (Value* nm = ncMemberPlace(*base, mcName)) return nm;   // (a CStruct's CArray member)
             // `$obj.meth[i] = v` / `$obj.meth<k> = v` where `meth` is a plain
             // METHOD and not an attribute accessor — DBDish's
             // `method column-types { @!column-type }`, which its own test suite
@@ -16479,6 +16479,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                         return sink ? Value::any() : deproxy(proxy);
                     }
                 }
+                // …and a CArray's element is the Proxy onto its native memory
+                else if (Value* nc = ncElemPlace(base, ix->index.get(), false)) { Value p = *nc; *lvalue(a->target.get()) = p; return sink ? Value::any() : deproxy(p); }
             }
         }
         // …and so does their method spelling (`$x := @a.AT-POS(1)`, bindElemMethodAlias)
@@ -16806,7 +16808,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             // nobody reads it, and FETCH may have side effects, so it is not run.
             if (lv->hash()->count("STORE")) {
                 Value stored = *lv;               // lvalue() may invalidate lv
-                proxyStore(stored, rhs);
+                if (a->target->kind != NK::Index || !ncElemAssign(stored, rhs)) proxyStore(stored, rhs);   // (`$c[$i] = v` on a CArray coerces)
                 if (sink) return Value::any();
                 // …and a `$` container answers ONE item, as the plain path's
                 // itemise step makes it (`flat $::('Foo::b') = l(), l()`: the
@@ -17349,6 +17351,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     if (a->op.size() > 3 && a->op[0] == '[' && a->op.back() == '=') {
         std::string base = a->op.substr(1, a->op.find(']') - 1);
         Value* lv = lvalue(a->target.get());
+        if (lv->t == VT::Hash && lv->hashKind == proxyKind() && lv->hash()) { Value p = *lv, r = eval(a->value.get()); return proxyStoreHeld(p, applyBinOp(base, deproxy(p), r)); }
         Value r = eval(a->value.get());
         raceW(lv) = applyBinOp(base, *lv, r);
         return slotOut(lv, sink);
@@ -17584,7 +17587,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 nv = (bop == "^^" || bop == "xor")
                     ? (cur.truthy() ? (rhs.truthy() ? Value::nil() : cur) : rhs)
                     : applyBinOp(bop, cur, rhs);
-            proxyStore(*lv, nv);
+            nv = proxyStoreHeld(*lv, nv);
             return sink ? Value::any() : nv;
         }
     }
@@ -26114,7 +26117,7 @@ Value Interpreter::evalUnary(Unary* u) {
                 }
                 else if (oldp.t == VT::Bool) newp = Value::boolean(opEq(u->op, "++"));
                 else newp = applyArith(opEq(u->op, "++") ? "+" : "-", oldp, Value::integer(1));
-                proxyStore(*lv, newp);
+                newp = proxyStoreHeld(*lv, newp);
                 return u->postfix ? oldp : newp;
             }
         }

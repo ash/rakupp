@@ -92,6 +92,18 @@ here.*
   `given`. A binary built with `--exe` stopped with an uncaught C++
   exception at any `succeed` in a compiled `given`.
 
+- **`op=` and `++` on a NativeCall CArray's element store**: `$m.cols[2] += 4`
+  on a CStruct's member and `$v[2] += 1` on a held live array changed nothing,
+  and `$c[0] += 5` on a `CArray[int32].new(1, 2)` died "Cannot convert string
+  to number", having taken the whole array for the target. The element is a
+  container now, for every assigning operator, `++` and `--`, `.=`, `:=`, an
+  `is rw` parameter and a list assignment, at every element width. A store
+  through it unboxes as Rakudo's does: `$c[0] += 1.5` on an integer array
+  dies, where `$c[0] = 1.5` still stores 1. In a struct's method `$!cols[1] =
+  3` and `$.cols[3] = 5` were lost too. A uint64 element past 2**63 reads as
+  itself (it was 9223372036854775807), and `$c[1] = "7"` on an integer array
+  stores 7, not the string's address.
+
 ### Fixed: crashes
 
 - **Compiled programs that died**: `callsame` in a method that overrides a

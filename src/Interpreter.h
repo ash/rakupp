@@ -2593,6 +2593,15 @@ public:
     // store `$c[i] = v` and `.ASSIGN-POS(i, v)` make, growing the array.
     Value ncLocalAt(const Value& arr, long long index);
     void ncLocalAssign(Value& arr, long long index, const Value& v);
+    // NativeCallElems.cpp: `$c[i]` read for a CArray of either kind; the
+    // container `base[index]` names (a Proxy onto the element; null for any
+    // other base), and `=` to that element; and a CStruct's CArray member, read
+    // from native memory. ncCArrayKeepInit: the array's `ext`, made before a copy.
+    Value ncElemAt(const Value& arr, long long index);
+    Value* ncElemPlace(Value* base, Expr* index, bool reach);
+    bool ncElemAssign(const Value& proxy, const Value& v);
+    Value* ncMemberPlace(const Value& obj, const std::string& name);
+    static void ncCArrayKeepInit(Value& arr);
     static std::string ncResolveTypeAlias(ClassInfo* ci, const std::string& t); // `constant my_bool = int8` → "int8"
     void ncStoreStructField(Value& inv, const std::string& field, const std::string& type, long long off, const Value& rhs);
     static std::string ncLibNameOf(const Value& r); // `is native(('cairo', v2))` → libcairo.2.dylib
@@ -3263,6 +3272,7 @@ public:
     bool isCoercionSubset(const std::string& type) const;
     // Run a Proxy's STORE for `$proxy = v`. See the definition in InterpreterCalls.cpp.
     Value proxyStore(const Value& proxy, const Value& v);
+    Value proxyStoreHeld(const Value& proxy, const Value& v);   // …answering what the container holds after
     void storeThrough(Value& slot, const Value& v);   // a Proxy slot (a bound element) takes v through it
     // Proxies over the places a value can live — an Env variable slot (what
     // `$y := $x` binds), an array element, a hash entry, or a fresh anonymous

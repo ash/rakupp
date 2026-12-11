@@ -687,10 +687,21 @@ The same items grouped by theme, with a complexity estimate for each:
 - [ ] **The backlog of the generalising round**
   ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-11). Phases 0–5
   are built. `t/siblings/known.txt` lists the probes that differ from Rakudo,
-  594 of them, one class at a time under [FIXING.md](../FIXING.md). The
+  603 of them, one class at a time under [FIXING.md](../FIXING.md). The
   largest families: `type-call-is-one-rule`, `require-imports` and
   `adverb-and-infix` (23 each), `shadow-class` and `check-unexported` (20
   each). Next, in this order:
+  - **A CArray's elements, where `op=` and `++` on one now store**
+    (`carray-element-is-a-container`, 9 left): a slice is read as one index
+    by the `=` arm (`$c[0, 2] = 7, 8` stores the list's length at 2) and has
+    no containers for `$c[0, 1]»++`; a list of elements holds values (`$_++
+    for $c[0], $c[1]`, `for $c.list { $_++ }`); `++` past 64 bits dies where
+    Rakudo wraps; `f().cols[$i]++` calls f twice, as any `++` on a subscript
+    of a call does; and `op=` on a CStruct's own rw field is lost (`$s.x +=
+    4`, `$c[0].x++`: the accessor's place is the attribute table, not the
+    struct's memory). An array built here and grown through a parameter or a
+    copy grows alone (`sub f($a) { $a[3] = 2 }`), as a Buf does. Also seen:
+    `$c[0]:exists` answers the element.
   - **A Buf is a value here and an object in Rakudo.** After `my $r = $q;
     $r.append(2)`, `$q` has the new byte there and not here. The copy-back
     after a call covers a named parameter only: not `$^b`, a `for` loop's

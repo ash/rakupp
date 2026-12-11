@@ -2189,6 +2189,10 @@ struct Codegen {
               isKnownTypeName(static_cast<NameTerm*>(d->nativeLibExpr.get())->name)))
             unsupported("a NativeCall sub whose library name is an expression");
         if (d->isMulti)               unsupported("a multi NativeCall sub");
+        // a CArray it returns is a handle onto native memory: only the
+        // interpreter's subscript reads and writes there (a compiled `$v[1] = 7`
+        // made `$v` an Array, and `$v[2] += 4` then counted in that)
+        if (d->retType.rfind("CArray", 0) == 0) unsupported("a NativeCall sub that returns a CArray");
         for (auto& p : d->params) {
             if (p.isRw) unsupported("a NativeCall sub with an `is rw` out-parameter");
             const std::string& t = p.type;

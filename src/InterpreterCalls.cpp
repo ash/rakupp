@@ -853,7 +853,11 @@ void Interpreter::rwWriteThrough(Expr* target) {
     try {
         Expr* tgt = peelIncDec(it->second.first);
         if (!assignMultiDimSlice(tgt, v))
-            if (Value* lv = lvalue(tgt)) { ParStripe ws(*this, lv); raceW(lv) = v; }
+            if (Value* lv = lvalue(tgt)) {
+                ParStripe ws(*this, lv);
+                // an element that is a Proxy (a CArray's is: ncElemPlace) takes it through STORE
+                if (tgt->kind == NK::Index) storeThrough(*lv, v); else raceW(lv) = v;
+            }
     } catch (...) {}
     tctx().cur = savedCur;
     // …and the ORIGINAL container behind the chain, when the hop above is not
@@ -2503,6 +2507,18 @@ Value Interpreter::proxyStore(const Value& proxy, const Value& v) {
         return invokeMethod(it->second, proxy, { v });
     return codeArity(it->second) >= 2 ? callCallable(it->second, { proxy, v })
                                       : callCallable(it->second, { v });
+}
+
+// `$proxy op= v` and `++$proxy` answer what the container holds after the
+// store. An engine Proxy's STORE says (a shared cell's typed store coerced it,
+// a narrow CArray element kept the low bits: `$bytes[0] -= 5` is 252). A user's
+// STORE answers whatever its block ends on, and is not asked again: the value
+// that was stored stands for it.
+Value Interpreter::proxyStoreHeld(const Value& proxy, const Value& v) {
+    const Value* st = proxy.hash() ? proxy.hash()->findPre(proxyKeyStore().s, proxyKeyStore().h) : nullptr;
+    const bool engine = st && st->t == VT::Code && st->code() && st->code()->ci().builtin;
+    Value held = proxyStore(proxy, v);
+    return engine ? held : v;
 }
 
 // A store into a slot holding a Proxy (a bound container: `@b[1] := $c`, or a

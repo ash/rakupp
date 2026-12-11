@@ -7470,7 +7470,7 @@ Value Interpreter::ncReadElem(long long addr, const std::string& ofType, long lo
     bool sgn, isFlt; int w = ncScalarWidth(ofType, sgn, isFlt);
     // not a scalar: a machine pointer (Pointer[T], Str, opaque), unsigned — on
     // a 32-bit target an address above 2 GiB is not a negative number
-    if (w == 0) { w = (int)sizeof(void*); sgn = false; }
+    const bool ptr = w == 0; if (ptr) { w = (int)sizeof(void*); sgn = false; }
     const char* base = (const char*)(intptr_t)addr + index * w;
     if (isFlt) {
         if (w == 4) { float x; std::memcpy(&x, base, 4); return Value::number((double)x); }
@@ -7483,6 +7483,7 @@ Value Interpreter::ncReadElem(long long addr, const std::string& ofType, long lo
         case 4: { if (sgn) { int32_t x; std::memcpy(&x, base, 4); val = x; } else { uint32_t x; std::memcpy(&x, base, 4); val = x; } break; }
         default:{ std::memcpy(&val, base, 8); break; }
     }
+    if (val < 0 && !sgn && !ptr) return Value::bigint(BigInt::fromU64((unsigned long long)val));   // (a uint64 past 2**63)
     // A CArray[Str] slot is a char* — hand back the STRING it points at, not
     // the pointer bits. NULL is the undefined Str: that is the terminator
     // getgrnam-style name lists are walked by (`with $members[$_] … else
@@ -7495,7 +7496,7 @@ Value Interpreter::ncReadElem(long long addr, const std::string& ofType, long lo
 // Write one native scalar `val` at addr[index] of type ofType.
 void Interpreter::ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& val) {
     if (!addr) return;
-    bool sgn, isFlt; int w = ncScalarWidth(ofType, sgn, isFlt); if (w == 0) w = (int)sizeof(void*);
+    bool sgn, isFlt; int w = ncScalarWidth(ofType, sgn, isFlt); const bool ptr = w == 0; if (ptr) w = (int)sizeof(void*);
     char* base = (char*)(intptr_t)addr + index * w;
     if (isFlt) {
         if (w == 4) { float x = (float)val.toNum(); std::memcpy(base, &x, 4); }
@@ -7510,7 +7511,8 @@ void Interpreter::ncWriteElem(long long addr, const std::string& ofType, long lo
     long long v = val.t == VT::Object || val.t == VT::Hash ? Interpreter::ncRawAddr(val)
                 : val.t == VT::Str && (val.hashKind == "CArray" || val.hashKind == "Buf" || val.hashKind == "Blob")
                     ? Interpreter::ncRawAddr(val)
-                : val.t == VT::Str ? (long long)(uintptr_t)val.s.c_str() : val.toInt();
+                : val.t == VT::Str && ptr ? (long long)(uintptr_t)val.s.c_str()   // (a number's slot takes "7" as 7)
+                : val.t == VT::Int && val.big() ? (long long)val.big()->toU64Wrap() : val.toInt();
     switch (w) {
         case 1: { int8_t  x = (int8_t)v;  std::memcpy(base, &x, 1); break; }
         case 2: { int16_t x = (int16_t)v; std::memcpy(base, &x, 2); break; }
@@ -7544,6 +7546,7 @@ static NcCArrayKeep& ncCArrayKeep(Value& arr) {
     if (!k) { k = std::make_shared<NcCArrayKeep>(); arr.extM() = k; }
     return *k;
 }
+void Interpreter::ncCArrayKeepInit(Value& arr) { ncCArrayKeep(arr); }
 // See the header: a CArray[Str] element is a char* into memory the array owns.
 // Writing the SOURCE Value's own buffer (what ncWriteElem does for a bare Str)
 // left every slot pointing at a temporary that died with the statement, so the
