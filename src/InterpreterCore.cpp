@@ -26642,7 +26642,12 @@ Value Interpreter::evalCall(Call* c) {
     ValueList args = [&] { RaceQuiet rq(special && (c->name == "cas" || c->name.rfind("atomic-", 0) == 0)); return evalArgs(c->args); }();
     // Whatever-curry over USER-DEFINED infixes: `* quack 5` / `5 quack *` /
     // `* quack *` build a WhateverCode, exactly like built-in binaries
-    if (special && c->name.rfind("infix:<", 0) == 0 && args.size() == 2) {
+    // (…with an adverb as well, `* quack 5 :loud`: the named arguments ride along)
+    const auto namedFrom2 = [&] {
+        for (size_t i = 2; i < args.size(); i++) if (!(args[i].t == VT::Pair && args[i].namedArg)) return false;
+        return true;
+    };
+    if (special && c->name.rfind("infix:<", 0) == 0 && args.size() >= 2 && (args.size() == 2 || namedFrom2())) {
         auto isW = [](const Value& v) {
             return v.t == VT::Whatever || (v.t == VT::Code && v.code() && v.code()->ci().isWhateverCode);
         };
@@ -26652,7 +26657,7 @@ Value Interpreter::evalCall(Call* c) {
         // operator like any other value (Rakudo)
         auto curriesAt = [&](size_t i) {
             if (!isW(args[i])) return false;
-            if (c->args.size() != 2 || !c->args[i]) return true;
+            if (c->args.size() != args.size() || !c->args[i]) return true;
             return exprHasWhateverLit(c->args[i].get());
         };
         if (curriesAt(0) || curriesAt(1)) {
@@ -26669,7 +26674,8 @@ Value Interpreter::evalCall(Call* c) {
                 Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
                 code.code()->ciM().isWhateverCode = true;
                 code.code()->ciM().whateverArity = wArity(a0) + wArity(a1);
-                code.code()->ciM().builtin = [f, a0, a1](Interpreter& I, ValueList& as) -> Value {
+                const ValueList named(args.begin() + 2, args.end());
+                code.code()->ciM().builtin = [f, a0, a1, named](Interpreter& I, ValueList& as) -> Value {
                     size_t k = 0;
                     auto feed = [&](const Value& side) -> Value {
                         if (side.t == VT::Whatever) return k < as.size() ? as[k++] : Value::any();
@@ -26682,12 +26688,21 @@ Value Interpreter::evalCall(Call* c) {
                         return side;
                     };
                     Value x = feed(a0), y = feed(a1);
-                    return I.callCallable(f, ValueList{x, y});
+                    ValueList call{x, y};
+                    call.insert(call.end(), named.begin(), named.end());
+                    return I.callCallable(f, std::move(call));
                 };
                 return code;
             }
         }
     }
+    // …and a BUILT-IN operator that was given an adverb curries in its refusal
+    // (__adverb-nomatch) by the same syntax rule: an operand that merely holds
+    // a WhateverCode is refused with the rest, there and then
+    if (args.size() >= 3 && args[0].t == VT::Str && c->args.size() == args.size() && c->name == "__adverb-nomatch")
+        for (size_t i = 1; i < args.size(); i++)
+            if (args[i].t == VT::Code && args[i].code() && args[i].code()->ci().isWhateverCode && !exprHasWhateverLit(c->args[i].get()))
+                { args[0] = Value::str("!" + args[0].toStr()); break; }
     // …and over USER-DEFINED postfixes: `(1..10).map(*!)` is `{ $_! }`, and
     // `(* + 1)!` / `*.succ!` extend the curry their operand started. The same
     // syntax rule: a `*` written there, not a WhateverCode the operand merely

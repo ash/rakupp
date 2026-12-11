@@ -752,7 +752,39 @@ void Interpreter::registerBuiltinsPart3() {
     // skipped; the first caller from elsewhere (or the mainline) is the client
     // `1 + %h<k>:exists` — the adverb went to the built-in operator (see
     // Parser::adverbToOperator), and no candidate of it takes a named argument
+    // …but a `*` operand curries the operator all the same: `*+42:foo` is a
+    // WhateverCode, as `*+42` is, and the refusal is made when it is called
+    // with the operands in hand (a WhateverCode operand takes its own share
+    // of the arguments first). The range operators do not curry.
     B["__adverb-nomatch"] = [](Interpreter& I, ValueList& a) -> Value {
+        const auto starArity = [](const Value& v) -> size_t {
+            if (v.t == VT::Whatever) return v.b ? 0 : 1;
+            return v.t == VT::Code && v.code() && v.code()->ci().isWhateverCode ? (size_t)std::max<long long>(1, v.code()->ci().whateverArity) : 0;
+        };
+        size_t arity = 0;
+        const bool held = !a.empty() && a[0].t == VT::Str && a[0].s.str().rfind("!", 0) == 0;   // (no `*` was written: evalCall)
+        if (held) a[0] = Value::str(a[0].toStr().substr(1));
+        if (!held && !a.empty() && a[0].toStr().find("..") == std::string::npos)
+            for (size_t i = 1; i < a.size(); i++) arity += starArity(a[i]);
+        if (arity) {
+            Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
+            code.code()->ciM().isWhateverCode = true;
+            code.code()->ciM().whateverArity = (long long)arity;
+            ValueList held = a;
+            code.code()->ciM().builtin = [held, starArity](Interpreter& I, ValueList& xs) -> Value {
+                ValueList call;
+                size_t k = 0;
+                for (size_t i = 0; i < held.size(); i++) {
+                    const size_t n = i ? starArity(held[i]) : 0;
+                    if (!n) { call.push_back(held[i]); continue; }
+                    ValueList own;
+                    for (size_t j = 0; j < n; j++) own.push_back(k < xs.size() ? xs[k++] : Value::any());
+                    call.push_back(held[i].t == VT::Whatever ? own[0] : I.callCallable(held[i], own));
+                }
+                return I.callBuiltin("__adverb-nomatch", std::move(call));
+            };
+            return code;
+        }
         std::string sig;
         for (size_t i = 1; i < a.size(); i++) {
             if (!sig.empty()) sig += ", ";

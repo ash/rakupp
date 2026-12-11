@@ -1,0 +1,36 @@
+# `*+42:foo` is a WhateverCode (Roast APPENDICES/A02-some-day-maybe/misc.t, rakudo#1476). The
+# class: an adverb on an operator does not stop a `*` operand from currying it — for every
+# operator that curries, either operand, one star or two, any adverb form; the refusal (no
+# candidate of a built-in takes a named argument) is made when the WhateverCode is called.
+=== p01
+{ say (try ｢*+42:foo｣.EVAL).^name; say $!.^name; }
+=== p02
+{ say (try ｢1+42:foo｣.EVAL).raku; say $!.^name; }
+=== p03
+{ say (try ｢*+*:foo｣.EVAL).^name; say $!.^name }
+=== p04
+{ say (try ｢(*+42:foo)(1)｣.EVAL).raku; say $!.^name; }
+=== p05
+{ say (try ｢*-42:foo｣.EVAL).^name; say (try ｢* * 42 :foo｣.EVAL).^name;  say (try ｢42 + *:foo｣.EVAL).^name; say (try ｢* ~ "a":foo｣.EVAL).^name; }
+=== p06
+{ say (try ｢my $x = 5; $x + 42:foo｣.EVAL).raku; say $!.^name; }
+=== p07
+{ say (try ｢*.abs:foo｣.EVAL).^name; say $!.^name; }
+=== p08
+{ say (try ｢* == 42:foo｣.EVAL).^name; say $!.^name; }
+=== p09
+{ say (try ｢*+42:!foo｣.EVAL).^name; say (try ｢*+42:foo(1)｣.EVAL).^name; say (try ｢*+42:foo:bar｣.EVAL).^name; }
+=== p10
+{ say (try ｢my &f = *+42:foo; f(1)｣.EVAL).raku; say $!.^name; }
+=== p11
+{ say (try ｢42:foo｣.EVAL).raku; say $!.^name; }
+=== p12
+{ say (try ｢(*+*:foo)(1, 2)｣.EVAL).raku; say $!.^name; say ｢my $c = (*+*:foo); $c.arity｣.EVAL; say ｢my $c = (*+42:foo); $c.arity｣.EVAL; say ｢my $c = (*.abs + *:foo); $c.arity｣.EVAL }
+=== p13
+{ say (try ｢-*:foo｣.EVAL).^name; say (try ｢(1..*:foo)｣.EVAL).^name; say $!.^name; say (try ｢* x 3:foo｣.EVAL).^name; say (try ｢* div 3:foo｣.EVAL).^name }
+=== p14
+{ sub infix:<foo>($a, $b, :$bar) { "$a|$b|{$bar // "-"}" }; my $c = (* foo 2 :bar); say $c.^name; say $c(1); say (1 foo 2 :bar) }
+=== p15
+{ my $w = * + 1; say (try ｢my $w = * + 1; $w + 42:foo｣.EVAL).^name; say $!.^name; sub infix:<foo>($a, $b, :$bar) { $a.^name }; say ($w foo 2 :bar); say ($w foo 2) }
+=== p16
+{ sub infix:<foo>($a, $b, :$bar) { "$a|$b|{$bar // "-"}" }; my $u = (* foo * :bar); say $u.^name, " ", $u(3, 4), " ", $u.arity; my $v = (*.succ foo 2 :!bar); say $v(1); say (1 foo 2 :bar(7)) }
