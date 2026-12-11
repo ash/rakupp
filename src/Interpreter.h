@@ -2596,6 +2596,10 @@ public:
     void ncLocalAssign(Value& arr, long long index, const Value& v);
     static std::string ncResolveTypeAlias(ClassInfo* ci, const std::string& t); // `constant my_bool = int8` → "int8"
     void ncStoreStructField(Value& inv, const std::string& field, const std::string& type, long long off, const Value& rhs);
+    // InterpreterCalls.cpp: an index counted from a CArray's end, a store by a list of indices, `op=`/`++` on a struct's number field
+    long long ncLocalIndex(const Value& arr, const Value& key);
+    bool ncKeyedAssign(Value& arr, const Value& key, const Value& v);
+    bool ncFieldUpdate(const Expr* target, const std::string& op, const Expr* rhsE, bool postfix, Value& out);
     static std::string ncLibNameOf(const Value& r); // `is native(('cairo', v2))` → libcairo.2.dylib
     static bool isShadowedModule(const std::string& name); // rakulib/ names that beat an ecosystem copy
     // DATA-PLAN P6: `use Data::Native` and the `**::Native` names are answered

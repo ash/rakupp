@@ -687,7 +687,7 @@ The same items grouped by theme, with a complexity estimate for each:
 - [ ] **The backlog of the generalising round**
   ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-11). Phases 0–5
   are built. `t/siblings/known.txt` lists the probes that differ from Rakudo,
-  600 of them, one class at a time under [FIXING.md](../FIXING.md). The
+  601 of them, one class at a time under [FIXING.md](../FIXING.md). The
   largest families: `type-call-is-one-rule`, `require-imports` and
   `adverb-and-infix` (23 each), `shadow-class` and `check-unexported` (20
   each). Next, in this order:
@@ -707,11 +707,14 @@ The same items grouped by theme, with a complexity estimate for each:
     False to `~~` and `when`, where `.ACCEPTS` and Rakudo say True: the
     operator path does not reach the built-in value's ACCEPTS
     (`when-against-a-literal/int-subclass`, `mixin-matcher`, `str-mixin`).
-  - **A compound or slice store into C memory does not reach the store.**
+  - **`op=` and `++` on a CArray element do not reach the store.**
     `$a[1] += 5` on a `CArray[int32].new(1, 2)` is X::OutOfRange, and on one
-    cast over C memory it reads 0 for the old value; `$a[0, 1] = 5, 6` and a
-    struct's `$!n++`, `$!n += 2` and `$s.n += 10` change nothing
-    (`native-slot-number-store/local-plus-assign`, `local-slice-assign`).
+    cast over C memory it reads 0 for the old value
+    (`native-slot-number-store/local-plus-assign`). A slice, `*-1` and a
+    struct's number field are done (`native-memory-assignment-forms`); of
+    those, `$s.n .= succ` still changes nothing (`field-dot-assign`), and
+    `$s.n += 10` stores through an accessor that is not `is rw`, as
+    `$s.n = 5` does, where Rakudo refuses both (`field-plus-not-rw`).
     Beside them, left as they were: `$a.AT-POS(0) = "9"` stores 9 where
     Rakudo's native reference refuses a Str (`local-at-pos-assign`); a
     `CArray[Pointer]` element takes a Str's address where Rakudo refuses it

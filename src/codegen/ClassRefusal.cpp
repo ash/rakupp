@@ -78,6 +78,20 @@ bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>& classes, c
     return false;
 }
 
+// Is `name` a field of a native-memory class of this program? `$s.name = v`
+// is the interpreter's own store (rtAccessorAssign), but `$s.name += 1` and
+// `$s.name++` take a reference to the accessor's slot in the object's map,
+// which the field in C memory never sees: the binary answered the old value.
+// Such a target goes to the interpreter, which reads and stores the field.
+bool nativeMemoryField(const std::map<std::string, ClassDecl*>& classes, const std::string& name) {
+    for (auto& [cn, cd] : classes) {
+        (void)cn;
+        if (!cd || (cd->repr != "CStruct" && cd->repr != "CPPStruct" && cd->repr != "CUnion")) continue;
+        for (auto& a : cd->attrs) if (a.name == name) return true;
+    }
+    return false;
+}
+
 // Does an ancestor of `cd` declare a method named `m`? `unknown` is set when
 // the ancestry leaves the set of classes this program declares — a built-in
 // parent, or one that came from a module — because there we cannot prove it

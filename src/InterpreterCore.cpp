@@ -15635,9 +15635,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 Value* bp = nullptr;
                 try { bp = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) {}
                 if (bp && bp->t == VT::Str && bp->hashKind == "CArray") {
-                    long long i = subscriptKey(ix->index.get()).toInt();
-                    Value v = evalValueOf(a->value.get());
-                    ncLocalAssign(*bp, i, v);
+                    Value kv = subscriptKey(ix->index.get()), v = evalValueOf(a->value.get());
+                    if (kv.t == VT::Int || !ncKeyedAssign(*bp, kv, v)) ncLocalAssign(*bp, ncLocalIndex(*bp, kv), v);   // (one index, `*-1`, or a slice)
                     return v;
                 }
             }
@@ -15865,9 +15864,9 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     // and a pointer to a temporary would outlive it — so leave
                     // that case exactly as it was rather than store a dangler.
                     if (of != "Str") {
-                        long long i = subscriptKey(ix->index.get()).toInt();
-                        Value v = evalValueOf(a->value.get());
-                        if (i >= 0) ncWriteElem(liveAddr, of, i, v);
+                        Value kv = subscriptKey(ix->index.get()), v = evalValueOf(a->value.get());
+                        if (kv.t != VT::Int && ncKeyedAssign(*bp, kv, v)) return v;   // (a slice: each value to its element)
+                        if (kv.toInt() >= 0) ncWriteElem(liveAddr, of, kv.toInt(), v);
                         return v;
                     }
                 }
@@ -17372,6 +17371,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         *rv = uniOpAscii(base) ? applyBinOp(base, *rv, l) : applyArith(base, *rv, l);   // `R×=`
         return slotOut(rv, sink);
     }
+    if (Value nc; a->target->kind != NK::Index && ncFieldUpdate(a->target.get(), a->written(), a->value.get(), false, nc)) return sink ? Value::any() : nc;   // (a CStruct's number field)
     {   // short-circuit family: the RHS is thunked, and the target only needs to
         // be assignable when the assignment happens (`1 or= $x++` neither dies
         // nor runs $x++ — the truthy literal short-circuits first)
@@ -25959,6 +25959,7 @@ Value Interpreter::evalUnary(Unary* u) {
                 }
             }
         }
+        if (Value nc; u->operand->kind != NK::Index && ncFieldUpdate(u->operand.get(), opEq(u->op, "++") ? "+=" : "-=", nullptr, u->postfix, nc)) return nc;   // (`$!n++` on a CStruct's number field)
         // `$obj<k>++` on a class that implements the container protocol reads
         // through its AT-KEY and writes back through its ASSIGN-KEY, exactly as
         // `$obj<k> = v` does. Resolving an lvalue instead handed back whatever
@@ -27876,7 +27877,7 @@ Value Interpreter::evalIndex(Index* idx) {
                 }
                 return out;
             }
-            if (local) return ncLocalAt(base, kv.toInt());
+            if (local) return ncLocalAt(base, ncLocalIndex(base, kv));   // (`$a[*-1]` counts from the end)
             long long i = kv.toInt();
             Value el = ncReadElem(liveAddr, of, i);
             if (base.hashKind == "CArray") el = ncClassElem(std::move(el), nullptr, of, i);

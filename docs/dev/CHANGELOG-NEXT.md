@@ -103,6 +103,16 @@ here.*
   native variable does: `$s.n = "7"`, `$s.n = 7.9` and `S.new(x => 3)` for a
   `num64` die as in Rakudo, where they stored garbage, 7 and 3. Only a pointer
   slot (`CArray[Str]`, a `Str` or `Pointer` field) takes an address.
+- **A slice of a `CArray` and a struct's field take every assignment form**:
+  `$a[0, 1] = 5, 6` stored 2 at index 2 and left the rest, `$a[*-1]` read and
+  stored the first element, and `$s.n += 10`, `$!n++` and `$!n *= 3` on a
+  `CStruct` or `CUnion` number field changed nothing. Each value of a slice
+  now goes to its own element, `*-1` is the last element of an array built
+  here, and `op=`, `++` and `--` on a field read it from C memory and store it
+  there. What these forms store unboxes, as in Rakudo: `$a[0, 1] = "5", "6"`,
+  a list with too few values, `$s.n ~= "5"` and `$s.n /= 2` die. A binary
+  built with `--exe` hands `op=` and `++` on such a field to the interpreter;
+  it answered the old value too.
 
 ### Fixed: crashes
 

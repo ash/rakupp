@@ -600,5 +600,6 @@ native-slot-number-store/local-at-pos-assign
 native-slot-number-store/local-num-str-rational
 native-slot-number-store/local-plus-assign
 native-slot-number-store/local-pointer-element-str
-native-slot-number-store/local-slice-assign
 native-slot-number-store/pointer-index-assign
+native-memory-assignment-forms/field-dot-assign
+native-memory-assignment-forms/field-plus-not-rw
