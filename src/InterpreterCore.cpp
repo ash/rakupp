@@ -21439,8 +21439,21 @@ struct HyperOpName {
     explicit HyperOpName(const std::string& n) : prev(g_hyperOpName) { g_hyperOpName = &n; }
     ~HyperOpName() { g_hyperOpName = prev; }
 };
+// Two plain Ints, or two plain Strs: Int.ACCEPTS is `==` and Str.ACCEPTS is
+// `eq`, which is where the full path ends for them (applyArith's Int/Int arm,
+// valueEq) after some 300 lines of operator tests. A compiled `when 0` paid
+// ~1,100 instructions a match for that. Anything with a tag of its own (an
+// enum, a mixin, an allomorph, a big Int) goes the full way; a native Int is
+// its value (a uint64 past 2**63 is a big one). -1: not such a pair.
+static inline int plainLiteralMatch(const Value& l, const Value& r) {
+    if (l.t != r.t || l.x_ || r.x_ || !l.hashKind.empty() || !r.hashKind.empty()) return -1;
+    if (l.t == VT::Int && !l.big() && !r.big()) return l.i == r.i;
+    if (l.t == VT::Str) return l.s == r.s;
+    return -1;
+}
 Value rtSmartmatch(Interpreter& I, const char* op, const Value& l, const Value& r) {
     const bool neg = op[0] == '!';
+    if (int m = plainLiteralMatch(l, r); m >= 0) return Value::boolean((m == 1) != neg);
     if (r.t == VT::Code && r.code()) {
         Value rv = r;
         Value m = I.callCallable(rv, smartmatchCallArgs(r, l), nullptr, false, /*arityCheck=*/true);
@@ -21454,6 +21467,7 @@ Value rtSmartmatch(Interpreter& I, const char* op, const Value& l, const Value& 
     return I.smartmatchValue(op, l, r);
 }
 bool rtWhenMatch(Interpreter& I, const Value& topic, const Value& cond) {
+    if (int m = plainLiteralMatch(topic, cond); m >= 0) return m;   // (no Bool to make and read back)
     return rtSmartmatch(I, "~~", topic, cond).truthy();
 }
 

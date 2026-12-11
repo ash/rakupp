@@ -1,0 +1,61 @@
+# A `when` against a literal, and `~~` against one, ask the matcher's ACCEPTS:
+# an Int's is numeric `==`, a Str's is `eq`. Two plain Ints and two plain Strs
+# answer at once (rtSmartmatch); everything near them takes the full path and
+# must answer as before: an allomorph, an enum, a mixin, a big Int, a native,
+# an Int subclass, combining characters, a junction, a user ACCEPTS, and a
+# topic of the other kind. The match is one routine for the interpreter and
+# for compiled code, so the tiers alone cannot check it: Rakudo's answers do.
+# A compiled `when` took ~1,100 instructions a match (2026-12-11).
+=== int-against-int
+for 0, 1, -1, 3 { print (given $_ { when 1 { "y" }; default { "n" } }) }; say ""
+=== int-topics-of-other-kinds
+for 1.0, 1e0, "1", "01", " 1 ", <1>, True, False, Less, More, 1+0i { print (given $_ { when 1 { "y" }; default { "n" } }) }; say ""
+=== int-against-bool
+for 0, 1, 2 { print (given $_ { when True { "y" }; default { "n" } }) }; say ""
+=== big-int
+say (given 2**64 { when 2**64 { "y" }; default { "n" } }), (given 2**64 { when 0 { "y" }; default { "n" } }), (given 0 { when 2**64 { "y" }; default { "n" } })
+=== native-ints
+my int $i = 3; my uint8 $u = 255; my int8 $b = -1; my int $z = 0;
+say (given $i { when 3 { "y" }; default { "n" } }), (given $u { when 255 { "y" }; default { "n" } }), (given $b { when -1 { "y" }; default { "n" } }), (given $u { when -1 { "y" }; default { "n" } }), (given $z { when 0 { "y" }; default { "n" } })
+=== native-as-matcher
+my int $i = 4; say (given 4 { when $i { "y" }; default { "n" } }), (given 5 { when $i { "y" }; default { "n" } })
+=== mixin-topic
+say (given 0 but True { when 0 { "y" }; default { "n" } }), (given 1 but "x" { when 1 { "y" }; default { "n" } })
+=== mixin-matcher
+say (given 1 { when (1 but False) { "y" }; default { "n" } }), (given 0 { when (0 but True) { "y" }; default { "n" } })
+=== user-enum
+enum E <a b c>; say (given b { when 1 { "y" }; default { "n" } }), (given 1 { when b { "y" }; default { "n" } }), (given 2 { when b { "y" }; default { "n" } })
+=== int-subclass
+class MyInt is Int {}; say (given MyInt.new(3) { when 3 { "y" }; default { "n" } }), (given 3 { when MyInt.new(3) { "y" }; default { "n" } })
+=== str-against-str
+for "abc", "ABC", "", "abc ", "ab" { print (given $_ { when "abc" { "y" }; default { "n" } }) }; say ""
+=== str-empty-matcher
+for "", "a", 0 { print (given $_ { when "" { "y" }; default { "n" } }) }; say ""
+=== str-topics-of-other-kinds
+for 1, 1.0, <1>, True, Less, "1" { print (given $_ { when "1" { "y" }; default { "n" } }) }; say ""
+=== str-combining
+say (given "e\x[301]" { when "é" { "y" }; default { "n" } }), (given "é" { when "e\x[301]" { "y" }; default { "n" } }), ("e\x[301]" ~~ "é")
+=== str-allomorph-matcher
+say (given "1" { when <1> { "y" }; default { "n" } }), (given "1.0" { when <1> { "y" }; default { "n" } }), (given 1 { when <1> { "y" }; default { "n" } })
+=== str-mixin
+say (given "a" but 5 { when "a" { "y" }; default { "n" } }), (given "a" { when ("a" but 5) { "y" }; default { "n" } })
+=== str-subclass
+class MyStr is Str {}; say (given MyStr.new(value => "q") { when "q" { "y" }; default { "n" } })
+=== junction-matcher
+say (given 2 { when 1|2 { "y" }; default { "n" } }), (given 3 { when 1|2 { "y" }; default { "n" } }), (given "b" { when "a"|"b" { "y" }; default { "n" } })
+=== junction-topic
+say (given 1|5 { when 1 { "y" }; default { "n" } }), (given "a"&"b" { when "a" { "y" }; default { "n" } })
+=== user-accepts
+class M { method ACCEPTS($x) { $x == 7 } }; say (given 7 { when M.new { "y" }; default { "n" } }), (given 8 { when M.new { "y" }; default { "n" } })
+=== undefined-topics
+say (given Any { when 0 { "y" }; default { "n" } }), (given Int { when 0 { "y" }; default { "n" } }), (given Str { when "" { "y" }; default { "n" } }), (given Nil { when "" { "y" }; default { "n" } })
+=== smartmatch-written
+say 3 ~~ 3, 3 ~~ 4, 3 !~~ 3, 3 !~~ 4, "a" ~~ "a", "a" ~~ "b", "a" !~~ "a", "a" !~~ "b", 1 ~~ "1", "1" ~~ 1
+=== smartmatch-in-a-loop
+my $c = 0; my $d = 0; for ^30 { $c++ if $_ % 3 ~~ 0; $d++ if ~($_ % 2) ~~ "1" }; say "$c $d"
+=== when-in-a-loop
+my ($a, $b, $s) = 0, 0, ""; for ^30 { given $_ % 3 { when 0 { $a++ }; when 1 { $b++ }; default { } } }; for <x y x z> { given $_ { when "x" { $s ~= "1" }; when "y" { $s ~= "2" }; default { $s ~= "-" } } }; say "$a $b $s"
+=== when-value-of-given
+say (do given 4 { when 3 { "three" }; when 4 { "four" }; default { "other" } }), (do given "q" { when "p" { 1 }; when "q" { 2 } })
+=== int-against-str-in-loop
+my @r; for 1, "1", <1>, "x" { @r.push: (given $_ { when 1 { "i" }; when "x" { "s" }; default { "-" } }) }; say @r.join

@@ -590,3 +590,6 @@ colonpair-run/p11
 colonpair-run/p14
 declarator-block-user-format/blank-lines-with-spaces
 declarator-block-user-format/doc-switch-anon
+when-against-a-literal/int-subclass
+when-against-a-literal/mixin-matcher
+when-against-a-literal/str-mixin

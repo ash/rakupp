@@ -44,6 +44,14 @@ here.*
   sources 398 times, and takes 134 ms instead of 195 now. The answers are kept
   under the module's whole text, so an edited module is read again.
   `RAKUPP_MODULE_SCAN_CHECK=FILE` compares each with a new reading.
+- **A `when` or `~~` between two plain Ints or two plain Strs answers at
+  once**: Int.ACCEPTS is `==` and Str.ACCEPTS is `eq`, and the match went
+  through some 300 lines of operator tests to say so. In a binary built with
+  `--exe`, a loop of 400,000 `given $_ % 3 { when 0 { … } }` takes 186M
+  instructions instead of 494M, and with three `when`s 224M instead of 721M.
+  The interpreter takes the same route where the loop kernel does not run
+  (1.76G → 1.44G for the first, with `RAKUPP_NO_KERNELS=1`). An enum, a mixin,
+  an allomorph or a big Int still goes the full way.
 
 ### Fixed: silent wrong answers
 

@@ -2891,6 +2891,17 @@ iterations): a `given` with three `when`s the same, a sub call +0.1%, a method
 call +0.2%, a bare block +0.6% (`execBlock` asks whether the block owns a
 `when`). A binary's `given` with a `when` the same.
 
+Measuring that found a binary's `when 0` paying ~1,100 instructions a match,
+the full smartmatch for two plain Ints; two plain Ints or Strs now answer at
+once (`plainLiteralMatch`, shared by the interpreter and compiled code). Its
+family, `when-against-a-literal` (26 probes around the shortcut: allomorphs,
+enums, mixins, big and native Ints, combining characters, junctions, a user
+ACCEPTS), agrees with Rakudo but for three, which differed before it too:
+
+- **A matcher that is a built-in value in disguise**, a mixin (`when (1 but
+  False)`) or a subclass (`when MyInt.new(3)`), is False to `~~`, where its
+  `.ACCEPTS` and Rakudo say True.
+
 ## What this plan does not do
 
 - **It does not replace the method chain with a table.** A table keyed by
