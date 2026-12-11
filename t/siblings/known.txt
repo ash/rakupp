@@ -589,3 +589,5 @@ sized-native-attribute/p38
 colonpair-run/p06
 colonpair-run/p11
 colonpair-run/p14
+declarator-block-user-format/blank-lines-with-spaces
+declarator-block-user-format/doc-switch-anon

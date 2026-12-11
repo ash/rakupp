@@ -188,6 +188,7 @@ public:
                 // `#=` with code before it under -line); so must a doc on the
                 // line BELOW the declaration
                 if ((k > line) && declPod_.count(-k)) break;
+                if (it->second.empty()) continue;   // (a bare `#=` line adds nothing)
                 out = out.empty() ? it->second : out + " " + it->second;
             }
         }
@@ -239,7 +240,7 @@ public:
         std::string out = routine ? std::string() : trailingPodFor(line);
         for (auto it = declPod_.lower_bound(line); routine && it != declPod_.end(); ++it) {
             if (!last && it->first >= toks_[j].line) break;
-            if (claimedPodLines_.count(it->first)) continue;
+            if (claimedPodLines_.count(it->first) || it->second.empty()) continue;
             out = out.empty() ? it->second : out + " " + it->second;
         }
         if (out.empty()) return;
@@ -270,7 +271,7 @@ public:
             if (own != leadPodOwner_.end() && own->second != declTok) return out;
             leadPodOwner_[p] = declTok;
             if (!it->second.empty()) // (a bare `#|` line adds nothing)
-                out = out.empty() ? it->second : it->second + " " + out;
+                out = out.empty() ? it->second : it->second + (declPodUserFormat() ? "\n" : " ") + out;
             // code on the doc's own line is BEFORE it: `sub f( #| doc`
             for (; k > 0 && toks_[k - 1].line == p; k--)
                 if (takesLeadingDoc(k - 1)) return out;

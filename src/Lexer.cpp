@@ -1514,7 +1514,8 @@ void Lexer::skipWhitespaceAndComments() {
                     else if (ch == close && --d == 0) { advance(); break; }
                     txt += advance();
                 }
-                txt = foldDeclaratorDoc(txt);
+                // (a leading block is kept as written under declPodUserFormat)
+                if (!(lead && declPodUserFormat())) txt = foldDeclaratorDoc(txt);
                 if (lead) leadPod_[line_] = txt;
                 else declPod_[startLine] = txt;
                 continue;
@@ -1566,10 +1567,14 @@ void Lexer::skipWhitespaceAndComments() {
                                 pos_ + 2 >= src_.size();
             if (peek(1) == '|' && docGap) { // leading declarator pod `#| text` — record by line
                 advance(); advance(); // # |
-                while (peek() == ' ' || peek() == '\t') advance();
+                // RAKUDO_POD_DECL_BLOCK_USER_FORMAT keeps the line as the user
+                // spaced it, less the one blank after `#|` (declPodUserFormat)
+                const bool asWritten = declPodUserFormat();
+                if (asWritten) { if (peek() == ' ' || peek() == '\t') advance(); }
+                else while (peek() == ' ' || peek() == '\t') advance();
                 std::string txt;
                 while (!eof() && peek() != '\n') txt += advance();
-                while (!txt.empty() && (txt.back() == ' ' || txt.back() == '\t')) txt.pop_back();
+                while (!asWritten && !txt.empty() && (txt.back() == ' ' || txt.back() == '\t')) txt.pop_back();
                 leadPod_[line_] = txt;
                 continue;
             }

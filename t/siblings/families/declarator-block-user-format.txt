@@ -1,0 +1,181 @@
+# RAKUDO_POD_DECL_BLOCK_USER_FORMAT: a LEADING declarator block keeps its
+# author's layout — the lines apart, their spacing as written, less the one
+# blank after `#|` — in .WHY, in $=pod and under --doc alike. The class: every
+# reader of a leading block (the lexer's, for .WHY; the pod scanner's, for
+# $=pod and --doc) folds or keeps it by the same rule, for the line form, the
+# bracketed form and the two mixed. A trailing block is folded either way.
+# The variable is read when the source is compiled, so each probe compiles its
+# program twice, without it and with it.
+=== line-form
+'d.raku'.IO.spurt: q:to/SRC/;
+#|  line 1
+#| 
+#| line 2
+sub foo {}
+say &foo.WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== spacing-kept
+'d.raku'.IO.spurt: q:to/SRC/;
+#|   wide   apart  
+#| next
+sub foo {}
+say &foo.WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== trailing-still-folded
+'d.raku'.IO.spurt: q:to/SRC/;
+sub foo {}
+#=  line 3
+#= 
+#=   line   4
+say &foo.WHY.trailing.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== bracketed
+'d.raku'.IO.spurt: q:to/SRC/;
+#|( paren
+   block   here
+  )
+sub foo {}
+say &foo.WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== bracket-then-line
+'d.raku'.IO.spurt: q:to/SRC/;
+#|( one
+  two )
+#| three
+sub g {}
+say &g.WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== line-then-bracket
+'d.raku'.IO.spurt: q:to/SRC/;
+#| x
+#|{ curly
+   more }
+class C {}
+say C.WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== attribute
+'d.raku'.IO.spurt: q:to/SRC/;
+class C {
+    #| attr   doc
+    #|  more
+    has $.a;
+}
+say C.^attributes[0].WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== method
+'d.raku'.IO.spurt: q:to/SRC/;
+class C {
+    #|  meth
+    #|   doc
+    method m() {}
+}
+say C.^lookup('m').WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== parameter
+'d.raku'.IO.spurt: q:to/SRC/;
+sub f(
+    #|  param
+    #|   doc
+    $p
+) {}
+say &f.signature.params[0].WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== after-code
+'d.raku'.IO.spurt: q:to/SRC/;
+my $anon = #|  anon  doc
+    sub {};
+say $anon.WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== gist
+'d.raku'.IO.spurt: q:to/SRC/;
+#|  line 1
+#| line 2
+sub foo {}
+#= after
+say &foo.WHY.gist;
+say &foo.WHY.contents.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== pod-var
+'d.raku'.IO.spurt: q:to/SRC/;
+#|  line 1
+#| line 2
+sub foo {}
+#|( one
+  two )
+#| three
+sub g {}
+#| x
+#|{ curly
+   more }
+class C {}
+say $=pod.map(*.leading.raku).join("|");
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== pod-var-trailing
+'d.raku'.IO.spurt: q:to/SRC/;
+sub foo {}
+#=  line 3
+#=   line   4
+say $=pod.map(*.trailing.raku).join("|");
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== blank-lines-with-spaces
+'d.raku'.IO.spurt: q:to/SRC/;
+#|   
+#|  a  
+#|    
+#| b
+sub f {}
+say &f.WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== bare-marker-line
+'d.raku'.IO.spurt: q:to/SRC/;
+#| a
+#|
+#| b
+sub f {}
+say &f.WHY.leading.raku;
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== tab-after-marker
+'d.raku'.IO.spurt: "#|\ttabbed\ttext\nsub f \{\}\nsay \&f.WHY.leading.raku;\n";
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }
+=== doc-switch
+'d.raku'.IO.spurt: q:to/SRC/;
+#|  line 1
+#| 
+#| line 2
+sub foo {}
+#= line 3
+#= 
+#= line 4
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, '--doc', 'd.raku', :out).out.slurp(:close) }
+=== doc-switch-anon
+'d.raku'.IO.spurt: q:to/SRC/;
+#|  line 1
+#| line 2
+my $str = sub {}
+#= line 3
+SRC
+for '', '1' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, '--doc', 'd.raku', :out).out.slurp(:close) }
+=== value-zero-and-word
+'d.raku'.IO.spurt: q:to/SRC/;
+#|  line 1
+#| line 2
+sub foo {}
+say &foo.WHY.leading.raku;
+SRC
+for '0', 'no', ' ' { %*ENV<RAKUDO_POD_DECL_BLOCK_USER_FORMAT> = $_; print run($*EXECUTABLE, 'd.raku', :out).out.slurp(:close) }

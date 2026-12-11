@@ -1,0 +1,89 @@
+=== line-form
+| "line 1 line 2"
+| " line 1\nline 2"
+[exit 0]
+=== spacing-kept
+| "wide   apart next"
+| "  wide   apart  \nnext"
+[exit 0]
+=== trailing-still-folded
+| "line 3 line   4"
+| "line 3 line   4"
+[exit 0]
+=== bracketed
+| "paren block   here"
+| " paren\n   block   here\n  "
+[exit 0]
+=== bracket-then-line
+| "one two three"
+| " one\n  two \nthree"
+[exit 0]
+=== line-then-bracket
+| "x curly more"
+| "x\n curly\n   more "
+[exit 0]
+=== attribute
+| "attr   doc more"
+| "attr   doc\n more"
+[exit 0]
+=== method
+| "meth doc"
+| " meth\n  doc"
+[exit 0]
+=== parameter
+| "param doc"
+| " param\n  doc"
+[exit 0]
+=== after-code
+| "anon  doc"
+| " anon  doc"
+[exit 0]
+=== gist
+| line 1 line 2
+| after
+| ["line 1 line 2\nafter"]
+|  line 1
+| line 2
+| after
+| [" line 1\nline 2\nafter"]
+[exit 0]
+=== pod-var
+| "line 1 line 2"|"one two three"|"x curly more"
+| " line 1\nline 2"|" one\n  two \nthree"|"x\n curly\n   more "
+[exit 0]
+=== pod-var-trailing
+| "line 3 line   4"
+| "line 3 line   4"
+[exit 0]
+=== blank-lines-with-spaces
+| " a  b"
+| "  \n a  \n   \nb"
+[exit 0]
+=== bare-marker-line
+| "a b"
+| "a\nb"
+[exit 0]
+=== tab-after-marker
+| "tabbed\ttext"
+| "tabbed\ttext"
+[exit 0]
+=== doc-switch
+| sub foo()
+| line 1 line 2
+| line 3 line 4
+| sub foo()
+|  line 1
+| line 2
+| line 3 line 4
+[exit 0]
+=== doc-switch-anon
+| sub ()
+| line 3
+| sub ()
+| line 3
+[exit 0]
+=== value-zero-and-word
+| "line 1 line 2"
+| " line 1\nline 2"
+| " line 1\nline 2"
+[exit 0]

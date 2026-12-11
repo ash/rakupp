@@ -1279,6 +1279,19 @@ ValueList parsePod(const std::string& src, bool strict) {
         return e == std::string::npos ? w : w.substr(0, e);
     };
     std::string leading;
+    // RAKUDO_POD_DECL_BLOCK_USER_FORMAT (declPodUserFormat): a leading block's
+    // lines stay apart and keep their spacing, less the one blank after `#|`
+    const bool asWritten = declPodUserFormat();
+    const char leadJoin = asWritten ? '\n' : ' ';
+    // the text of line k's `#|`, which opens at `at` of the trimmed line
+    auto leadText = [&](size_t k, size_t at) {
+        const std::string& L = lines[k];
+        const size_t ind = L.find_first_not_of(" \t");
+        std::string r = L.substr((ind == std::string::npos ? 0 : ind) + at + 2);
+        if (!asWritten) return trim(r);
+        if (!r.empty() && (r[0] == ' ' || r[0] == '\t')) r.erase(0, 1);
+        return r;
+    };
     // the leading and the trailing part kept apart, as `.leading`, `.trailing`
     // and `.raku` answer them (the block's text joins the two)
     auto addPart = [](Value& d, const char* k, const std::string& s) {
@@ -1403,16 +1416,19 @@ ValueList parsePod(const std::string& src, bool strict) {
                 if (d == 0 || j + 1 >= lines.size()) break;
                 body += '\n'; cur = lines[++j]; pos = 0;
             }
-            body = foldDeclaratorDoc(body);
+            if (!(lead && asWritten)) body = foldDeclaratorDoc(body);
+            if (lead) {   // one block with the `#|` lines around it, as .WHY has it
+                if (leading == " ") leading.clear();
+                if (!body.empty()) { if (!leading.empty()) leading += leadJoin; leading += body; }
+                k = j;
+                continue;
+            }
             Value d2 = mkPod("Pod::Block::Declarator");
             Value pc = Value::array(); pc.arr()->push_back(Value::str(body));
             (*d2.hash())["contents"] = pc;
-            addPart(d2, lead ? "leading" : "trailing", body);
-            if (lead) (*d2.hash())["declLine"] = Value::integer((long long)j + 2);
-            else {
-                (*d2.hash())["declLine"] = Value::integer((long long)k + 1);
-                (*d2.hash())["trailingPod"] = Value::boolean(true);
-            }
+            addPart(d2, "trailing", body);
+            (*d2.hash())["declLine"] = Value::integer((long long)k + 1);
+            (*d2.hash())["trailingPod"] = Value::boolean(true);
             top.push_back(d2);
             k = j;
             continue;
@@ -1420,10 +1436,10 @@ ValueList parsePod(const std::string& src, bool strict) {
         // (a BLANK `#|` line adds nothing: the parts join with ONE space; and a
         // `#|nospace` is no doc at all — see isDocOpen)
         if (t.rfind("#|", 0) == 0 && isDocOpen(t, 0) == 1) {
-            std::string part = trim(t.substr(2));
+            std::string part = leadText(k, 0);
             if (!part.empty()) {
                 if (leading == " ") leading.clear();
-                if (!leading.empty()) leading += ' ';
+                if (!leading.empty()) leading += leadJoin;
                 leading += part;
             }
             else if (leading.empty()) leading = " ";   // keeps the block open; trimmed below
@@ -1459,8 +1475,8 @@ ValueList parsePod(const std::string& src, bool strict) {
                             body += '\n'; cur = lines[++j]; pos = 0;
                         }
                         const std::string rest = pos + 1 < cur.size() ? trim(cur.substr(pos + 1)) : std::string();
-                        body = foldDeclaratorDoc(body);
-                        if (!leading.empty()) { body = leading + " " + body; leading.clear(); }
+                        if (!asWritten) body = foldDeclaratorDoc(body);
+                        if (!leading.empty()) { body = leading + leadJoin + body; leading.clear(); }
                         Value d2 = mkPod("Pod::Block::Declarator");
                         Value pc = Value::array(); pc.arr()->push_back(Value::str(body));
                         (*d2.hash())["contents"] = pc;
@@ -1471,9 +1487,9 @@ ValueList parsePod(const std::string& src, bool strict) {
                         k = j;
                         continue;
                     }
-                    const std::string part = trim(t.substr(mh + 2));
+                    const std::string part = leadText(k, mh);
                     if (!part.empty()) {
-                        if (!leading.empty()) leading += ' ';
+                        if (!leading.empty()) leading += leadJoin;
                         leading += part;
                     }
                     else if (leading.empty()) leading = " ";

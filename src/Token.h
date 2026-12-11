@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <vector>
@@ -79,5 +80,16 @@ using TokenXform = std::function<void(std::vector<Token>&)>;
 // keyword, asked as Rakudo's deparser asks its `xsyn` method — a category
 // (`block`, `scope`, `core`, …) and the English word.
 using DeparseXsyn = std::function<std::string(const std::string& prefix, const std::string& key)>;
+
+// RAKUDO_POD_DECL_BLOCK_USER_FORMAT, set to a true string (anything but the
+// empty one and "0", as Rakudo's own test of it goes): a LEADING declarator
+// block (`#| …`, `#|( … )`) keeps the text as its author laid it out — the
+// lines apart, their spacing as written — where it is otherwise folded into
+// one line of single-spaced words. Read where the source is read, as Rakudo
+// reads it when it compiles. A trailing block is folded either way.
+inline bool declPodUserFormat() {
+    const char* e = std::getenv("RAKUDO_POD_DECL_BLOCK_USER_FORMAT");
+    return e && *e && !(e[0] == '0' && !e[1]);
+}
 
 } // namespace rakupp
