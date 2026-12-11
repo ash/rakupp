@@ -1,0 +1,82 @@
+# A parameter typed with a subset ranks as the type the subset refines, with a `where`. Multi
+# dispatch gave the built-in `UInt` the weight of any nominal type and no more, so `multi
+# f(Numeric)` declared above `multi f(UInt)` took `f(0)`, and with a `where` on it took it in
+# either order: Data::Reshapers' `take-drop(@data, 0)` went to its `Numeric $ratio where 0 ≤ $ratio
+# < 1` candidate, which calls take-drop with `round(0 * @data.elems)`, for ever. A subset the
+# program declares had a flat weight above every nominal type instead: `multi fib(Nat $n)` took 0
+# from the `multi fib(0)` declared before it, and a subset of Any beat `Int`. The class: a subset
+# parameter is as narrow as its base type and in one band with `Base $x where …`, whether the
+# subset is built in or declared. Each wider type, with and without a `where`, both declaration
+# orders, an argument the subset refuses, a method, a proto, a second positional, a smiley, a
+# literal beside it, a subset of the subset, of Any and of a class, and the kinds of Int an
+# argument can be.
+=== numeric
+multi f(Numeric $r) { "numeric" }; multi f(UInt $n) { "uint" }; say f(0); say f(7); say f(-1); say f(0.5);
+=== numeric-other-order
+multi f(UInt $n) { "uint" }; multi f(Numeric $r) { "numeric" }; say f(0); say f(7); say f(-1); say f(0.5);
+=== numeric-where
+multi f(Numeric $r where * < 1) { "ratio" }; multi f(UInt $n) { "uint" }; say f(0); say f(0.5); say f(3); say f(-2);
+=== numeric-where-other-order
+multi f(UInt $n) { "uint" }; multi f(Numeric $r where * < 1) { "ratio" }; say f(0); say f(0.5); say f(3); say f(-2);
+=== take-drop
+proto sub td(@data, |) {*}; multi td(@data, Numeric $ratio where 0 ≤ $ratio < 1) { "ratio" }; multi td(@data, UInt $n) { "uint" }; multi td(@data, @pos) { "pos" }; say td([], 0); say td([1, 2], 1); say td([1, 2], 0.5); say td([1, 2], [0]);
+=== cool-where
+multi f(Cool $r where * < 1) { "cool" }; multi f(UInt $n) { "uint" }; say f(0); say f("0"); say f(-3);
+=== real
+multi f(Real $r) { "real" }; multi f(UInt $n) { "uint" }; say f(0); say f(-1); say f(1e0);
+=== any-mu-untyped
+multi a(Any $r) { "any" }; multi a(UInt $n) { "uint" }; multi m(Mu $r) { "mu" }; multi m(UInt $n) { "uint" }; multi u($r) { "untyped" }; multi u(UInt $n) { "uint" }; say a(0); say a(-1); say m(0); say m(-1); say u(0); say u("x");
+=== int-same-base
+multi f(Int $r) { "int" }; multi f(UInt $n) { "uint" }; say f(0); say f(-1); multi g(UInt $n) { "uint" }; multi g(Int $r) { "int" }; say g(0); say g(-1);
+=== int-where-same-base
+multi f(Int $r where * < 5) { "int-where" }; multi f(UInt $n) { "uint" }; say f(0); say f(9); say f(-1); multi g(UInt $n) { "uint" }; multi g(Int $r where * < 5) { "int-where" }; say g(0); say g(9); say g(-1);
+=== declared-subset
+subset Nat of Int where * >= 0; multi f(Numeric $r) { "numeric" }; multi f(Nat $n) { "nat" }; say f(0); say f(-1); say f(0.5); multi g(Numeric $r where * < 1) { "ratio" }; multi g(Nat $n) { "nat" }; say g(0); say g(0.5); say g(3);
+=== declared-subset-cool-where
+subset Nat of Int where * >= 0; multi f(Cool $r where * < 1) { "cool" }; multi f(Nat $n) { "nat" }; say f(0); say f("0"); say f(-3);
+=== declared-subset-other-order
+subset Nat of Int where * >= 0; multi f(Nat $n) { "nat" }; multi f(Numeric $r where * < 1) { "ratio" }; say f(0); say f(0.5); say f(3); say f(-2);
+=== subset-of-uint
+subset Small of UInt where * < 10; multi f(Numeric $r where * < 1) { "ratio" }; multi f(Small $n) { "small" }; multi f(UInt $n) { "uint" }; say f(0); say f(5); say f(50); say f(0.5); say f(-1);
+=== uint-against-declared
+subset Nat of Int where * >= 0; multi f(Nat $n) { "nat" }; multi f(UInt $n) { "uint" }; say f(0); multi g(UInt $n) { "uint" }; multi g(Nat $n) { "nat" }; say g(0);
+=== smiley
+multi f(Numeric:D $r) { "numeric" }; multi f(UInt:D $n) { "uint" }; multi f(Numeric:U $r) { "type" }; say f(0); say f(-1); say f(Int); say f(UInt);
+=== method
+class C { multi method m(Numeric $r where * < 1) { "ratio" }; multi method m(UInt $n) { "uint" } }; say C.m(0); say C.new.m(0.5); say C.m(4);
+=== proto-capture
+proto sub p(|) {*}; multi p(Numeric $r where * < 1) { "ratio" }; multi p(UInt $n) { "uint" }; say p(0); say p(0.5); say p(2);
+=== two-positionals
+multi f(Numeric $a, Numeric $b) { "numeric" }; multi f(UInt $a, UInt $b) { "uint" }; say f(0, 0); say f(0, -1); say f(0.5, 1); multi g(UInt $a, Numeric $b) { "left" }; multi g(Numeric $a, UInt $b) { "right" }; say g(1, 0.5); say g(0.5, 1);
+=== kinds-of-int
+multi f(Numeric $r) { "numeric" }; multi f(UInt $n) { "uint" }; my int $i = 3; say f($i); say f(True); say f(10 ** 30); say f(-10 ** 30); say f(<3>); say f(3.0);
+=== optional
+multi f(Numeric $r where * < 1) { "ratio" }; multi f(UInt $n = 4) { "uint $n" }; say f(0); say f(); say f(0.5);
+=== str-beside
+multi f(Str $s) { "str" }; multi f(Numeric $r) { "numeric" }; multi f(UInt $n) { "uint" }; say f("a"); say f(0); say f(<7>); say f(-7);
+=== only-sub-binds
+sub f(UInt $n) { "uint $n" }; say f(0); say (try f(-1)) // "refused";
+=== infix
+multi infix:<⊕>(Numeric $a, Numeric $b) { "numeric" }; multi infix:<⊕>(UInt $a, UInt $b) { "uint" }; say 1 ⊕ 2; say 1 ⊕ -2; say 1.5 ⊕ 2;
+=== declared-subset-int-where
+subset Nat of Int where * >= 0; multi f(Int $r where * < 5) { "int-where" }; multi f(Nat $n) { "nat" }; say f(0); say f(9); say f(-1); multi g(Nat $n) { "nat" }; multi g(Int $r where * < 5) { "int-where" }; say g(0); say g(9); say g(-1);
+=== declared-subset-of-any
+subset Even of Any where { $_ ~~ Int && $_ %% 2 }; multi f(Even $x) { "even" }; multi f(Int $x) { "int" }; say f(4); say f(3); multi g(Int $x) { "int" }; multi g(Even $x) { "even" }; say g(4); say g(3);
+=== declared-subset-of-any-wider
+subset Even of Any where { $_ ~~ Int && $_ %% 2 }; multi f(Cool $x) { "cool" }; multi f(Even $x) { "even" }; say f(4); say f(3); say f("x");
+=== literal-first
+multi fib(0) { "zero" }; multi fib(UInt $n) { "uint" }; say fib(0); say fib(3); subset Nat of Int where * >= 0; multi h(0) { "zero" }; multi h(Nat $n) { "nat" }; say h(0); say h(3);
+=== literal-second
+multi g(UInt $n) { "uint" }; multi g(0) { "zero" }; say g(0); multi w(Int $x where * >= 0) { "where" }; multi w(0) { "zero" }; say w(0);
+=== smiley-where-first
+subset Nat of Int where * >= 0; multi k(Int:D $x where * < 5) { "intd-where" }; multi k(Nat $n) { "nat" }; say k(0); say k(7); multi u(Int:D $x where * < 5) { "intd-where" }; multi u(UInt $n) { "uint" }; say u(0); say u(7);
+=== smiley-where-second
+subset Nat of Int where * >= 0; multi j(Nat $n) { "nat" }; multi j(Int:D $x where * < 5) { "intd-where" }; say j(0); multi w(Int $x where * >= 0) { "where" }; multi w(Int:D $x where * < 5) { "intd-where" }; say w(0);
+=== subset-smiley
+subset Nat of Int where * >= 0; multi s(Nat:D $n) { "natd" }; multi s(Int:D $x where * < 5) { "intd-where" }; say s(0); multi t(Numeric:D $x where * < 5) { "numeric" }; multi t(UInt:D $n) { "uintd" }; multi t(UInt:U $n) { "uintu" }; say t(0); say t(UInt); say t(0.5);
+=== recursion
+multi fact(0) { 1 }; multi fact(UInt $n) { $n * fact($n - 1) }; say fact(5); subset Nat of Int where * >= 0; multi fa(0) { 1 }; multi fa(Nat $n) { $n * fa($n - 1) }; say fa(5);
+=== coercion-subset
+subset Txt of Str() where *.chars < 5; multi f(Txt $s) { "txt" }; multi f(Cool $c) { "cool" }; say f("ab"); say f(12); multi h(Str $s) { "str" }; multi h(Txt $t) { "txt" }; say h("ab");
+=== class-base
+class Animal { }; class Dog is Animal { }; subset Named of Dog where { True }; multi f(Animal $a) { "animal" }; multi f(Named $d) { "named" }; say f(Dog.new); say f(Animal.new); multi g(Named $d) { "named" }; multi g(Dog $d) { "dog" }; say g(Dog.new);

@@ -6966,9 +6966,24 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             score += 7 + nominal;
             continue;
         }
-        if (subsets_.count(p->type)) {
+        // A SUBSET parameter is the type it refines with a `where`, as Rakudo
+        // sorts it: `Nat $n` and `Int $x where …` are one band, where declaration
+        // order decides, and a subset of Any is no narrower than an untyped
+        // `$x where …`. A flat weight above every nominal type sent `fib(0)` to
+        // `multi fib(Nat $n)` past the `multi fib(0)` declared before it. The
+        // built-in `UInt` is one too (it has no entry in the table), and had only
+        // a nominal type's weight: `(Numeric $r where * < 1)` took 0 from `(UInt $n)`.
+        // (a coercion subset keeps the weight it had)
+        bool subsetParam = false;
+        if (subsets_.count(p->type) || (p->type == "UInt" && !classes_.count(p->type))) {
             if (!subsetMatches(p->type, pos[i])) return -1;
-            score += 12; // a satisfied subset is narrower than its base nominal
+            const std::string base = subsetNominal(p->type);
+            if (base.empty()) score += 12;
+            else {
+                subsetParam = true;
+                score += 4;
+                if (base != "Any" && base != "Mu") score += 8 + (base == pos[i].typeName() ? 2 : 0);
+            }
         }
         else if (p->sigil == '&') {
             // a `&task` param requires a Callable — a NON-Callable type object or
@@ -7131,7 +7146,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         else if (p->type == "Cool" && (pos[i].t == VT::Array || pos[i].t == VT::Hash)) {
             score += p->defConstraint ? 3 : 4;
         }
-        else if (!p->type.empty() && p->type != "Any" && p->type != "Mu") {
+        else if (!subsetParam && !p->type.empty() && p->type != "Any" && p->type != "Mu") {
             score += 8;                                // a NOMINAL type outranks a bare @/% sigil
                                                        // constraint (blob8 $x beats @lanes for a
                                                        // Buf — Digest::SHA3 dispatches on exactly
@@ -7563,8 +7578,10 @@ static bool betterCandidate(const std::vector<int>& candIn, int candScore,
 // is `Animal` or `Dog`, `Numeric` or `Real`, so the earlier declaration used
 // to keep the call: `multi f(Animal)` beat `multi f(Dog)` for a Puppy. Types
 // that do not conform either way (Positional and Iterable for an Array) stay
-// with declaration order — Rakudo calls those ambiguous — and a subset, a
-// coercion, a type capture or a parameterized type is not judged here.
+// with declaration order — Rakudo calls those ambiguous — and a coercion, a
+// type capture or a parameterized type is not judged here. A subset is judged
+// as the type it refines: `UInt` and `Nat` are Int, narrower than Numeric
+// whatever `where` that carries, and a subset of Any is wider than Int.
 static bool candidateNarrowerByType(Interpreter& I, const Value& cand, const Value& best) {
     const Callable* ca = cand.code();
     const Callable* cb = best.code();
@@ -7581,8 +7598,13 @@ static bool candidateNarrowerByType(Interpreter& I, const Value& cand, const Val
     // see scoreCandidate's native parameter)
     auto judgeable = [&](const Param& p) {
         return !p.coerce && !p.typeCapture && !p.subSig && !p.litVal && p.captureName.empty() &&
-               p.type.find('[') == std::string::npos && !I.subsets_.count(p.type) && p.type != "UInt" &&
-               !paramIsNative(p);
+               p.type.find('[') == std::string::npos && !paramIsNative(p);
+    };
+    // (the name a parameter's type is ranked by; "" for a coercion subset)
+    auto rankType = [&](const Param& p) {
+        std::string t = p.type.empty() ? std::string("Any") : p.aliasTarget ? *p.aliasTarget : p.type;
+        if (I.subsets_.count(t) || (t == "UInt" && !I.classes_.count(t))) t = I.subsetNominal(t);
+        return t;
     };
     auto isRole = [&](const std::string& t) {
         if (isBuiltinRole(t)) return true;
@@ -7601,13 +7623,13 @@ static bool candidateNarrowerByType(Interpreter& I, const Value& cand, const Val
     for (size_t i = 0; i < pa.size() && i < pb.size(); i++) {
         const Param& x = *pa[i];
         const Param& y = *pb[i];
-        const std::string xt = x.type.empty() ? std::string("Any") : x.aliasTarget ? *x.aliasTarget : x.type;
-        const std::string yt = y.type.empty() ? std::string("Any") : y.aliasTarget ? *y.aliasTarget : y.type;
+        const std::string xt = rankType(x), yt = rankType(y);
         // (an `@`, `%` or `|` parameter is ranked by its sigil, and `Int @a` names
         // the ELEMENT type: only two identical ones are judged, as equal)
         if (x.sigil != y.sigil) return false;
         if (x.sigil != '$' && x.sigil != '\\') { if (x.type == y.type) continue; return false; }
-        if (xt == yt) continue;
+        if (xt == yt && (!xt.empty() || x.type == y.type)) continue;
+        if (xt.empty() || yt.empty()) return false;
         if (!judgeable(x) || !judgeable(y)) return false;
         const bool down = conforms(xt, yt), up = conforms(yt, xt);
         if (down == up) return false;            // unrelated, or two names for one type
