@@ -259,7 +259,7 @@ overwriting it:
 | the one-liner, either platform | `rakupp upgrade`, or re-run the one-liner |
 | Homebrew | `brew upgrade rakupp` |
 | the `.deb` | the new release's `.deb`, through `sudo apt install ./…` again |
-| Nix | `nix profile upgrade rakupp` |
+| Nix | `nix profile upgrade --no-write-lock-file rakupp` |
 | Guix | `guix upgrade rakupp` |
 | a source checkout | `git pull && cmake --build build -j 4` |
 
@@ -546,11 +546,31 @@ interpreter — [issue #5](https://github.com/ash/rakupp/issues/5)), so build
 from source through the repository's flake:
 
 ```sh
-nix run github:ash/rakupp -- -e 'say 42'
+nix run --no-write-lock-file github:ash/rakupp -- -e 'say 42'
 ```
 
 ```sh
-nix --extra-experimental-features 'nix-command flakes' profile add --no-write-lock-file github:ash/rakupp
+nix profile install --no-write-lock-file github:ash/rakupp
 ```
+
+The repository commits no `flake.lock`, and Nix cannot write one into a flake
+it fetched from GitHub. Without `--no-write-lock-file` it stops with `cannot
+write modified lock file of flake 'github:ash/rakupp'`; with it, Nix resolves
+nixpkgs in memory and goes on.
+
+These commands use two Nix features, `nix-command` and `flakes`, that a stock
+Nix or NixOS install leaves off. If Nix answers that an experimental feature is
+disabled, put the option straight after `nix`:
+
+```sh
+nix --extra-experimental-features 'nix-command flakes' profile install --no-write-lock-file github:ash/rakupp
+```
+
+or turn them on for good with `experimental-features = nix-command flakes` in
+`~/.config/nix/nix.conf`.
+
+Nix 2.30 renamed `profile install` to `profile add`. The old name still works
+there, with a warning that it is a deprecated alias, and it is the only one
+that Nix 2.29 and earlier and Lix know.
 
 From a checkout, `nix build` produces `./result/bin/rakupp`.

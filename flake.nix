@@ -4,9 +4,14 @@
   # global ELF interpreter), so NixOS users build from source through this
   # flake instead:
   #
-  #   nix run github:ash/rakupp -- -e 'say 42'    # run without installing
-  #   nix profile install github:ash/rakupp       # put rakupp on PATH
-  #   nix build                                   # from a checkout → ./result/bin/rakupp
+  #   nix run --no-write-lock-file github:ash/rakupp -- -e 'say 42'    # run without installing
+  #   nix profile install --no-write-lock-file github:ash/rakupp       # put rakupp on PATH
+  #   nix build                                                        # from a checkout → ./result/bin/rakupp
+  #
+  # No flake.lock is committed (.github/workflows/nix.yml says why), and Nix
+  # cannot write one into a flake fetched from GitHub, so the two remote
+  # commands need --no-write-lock-file. In a checkout Nix writes the lock
+  # file into the working tree itself, so `nix build` needs no flag.
   #
   description = "Raku++ — a Raku language interpreter and compiler written from scratch in C++17";
 
