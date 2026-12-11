@@ -6135,6 +6135,7 @@ struct Codegen {
         const bool own = g->var.empty() || g->var == "$_";
         const std::string wt = own ? topic : curTopicExpr();
         if (own) topics.push_back(topic);
+        const bool home = succeedHomeOpen(g, ind + 1);
         for (size_t si = 0; si < g->body->stmts.size(); si++) {
             Stmt* st = g->body->stmts[si].get();
             if (st->kind == NK::WhenStmt) {
@@ -6151,8 +6152,24 @@ struct Codegen {
             }
         }
         if (own) topics.pop_back();
+        succeedHomeClose(home, ind + 1, dst);
         line(ind + 1, done + ": ;");
         line(ind, "}");
+    }
+    // A `given` with a `when` of its own is where a `succeed` ends, however far
+    // down the calls it runs, as the interpreter's execWhenHome is: counted while
+    // it runs (SucceedHome), and the value the `succeed` carries is the given's.
+    // (A `goto` to the given's end leaves the `try`; it never enters one.)
+    bool succeedHomeOpen(GivenStmt* g, int ind) {
+        bool home = false;
+        for (auto& st : g->body->stmts) home |= st->kind == NK::WhenStmt;
+        if (home) line(ind, "SucceedHome " + gensym("__sh") + "{true}; try {");
+        return home;
+    }
+    void succeedHomeClose(bool home, int ind, const std::string& dst) {
+        if (!home) return;
+        line(ind, "} catch (BreakGivenEx& __e) {" +
+                      (dst.empty() ? std::string() : " " + dst + " = __e.hasVal ? std::move(__e.v) : Value::any();") + " }");
     }
 
     void givenStmt(GivenStmt* g, int ind) { SigillessScope __ss{this};
@@ -6192,6 +6209,7 @@ struct Codegen {
         const bool own = g->var.empty() || g->var == "$_";   // (as the value form above)
         const std::string wt = own ? topic : curTopicExpr();
         if (own) topics.push_back(topic);
+        const bool home = succeedHomeOpen(g, ind + 1);
         for (auto& st : g->body->stmts) {
             if (st->kind == NK::WhenStmt) {
                 auto* w = static_cast<WhenStmt*>(st.get());
@@ -6205,6 +6223,7 @@ struct Codegen {
             }
         }
         if (own) topics.pop_back();
+        succeedHomeClose(home, ind + 1, "");
         line(ind + 1, done + ": ;");
         line(ind, "}");
     }

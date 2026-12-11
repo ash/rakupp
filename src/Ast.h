@@ -1362,6 +1362,10 @@ struct Block : Stmt {
     // runLoopBody skips the per-iteration statement scan — and every phaser
     // branch — for the common phaser-less body.
     DecidedOnce<signed char> loopPhasers{-1};
+    // 1 = one of this block's OWN statements is a `when` or `default` (not one
+    // in a block nested in it), so the block is where a `succeed` ends; 0 = not;
+    // -1 = not yet scanned. See whenHome in InterpreterCore.cpp.
+    DecidedOnce<signed char> whenHome{-1};
     bool isCatch = false;   // CATCH { } phaser
     std::string phaser;     // "BEGIN"/"CHECK"/"INIT"/"END"/... (empty = plain block)
     bool stmtForm = false;  // `PHASER statement;` (no braces): runs in the ENCLOSING

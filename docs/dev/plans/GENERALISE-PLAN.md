@@ -36,7 +36,8 @@ the backlog, is under way: a `return` outside every routine is an error a
 `try` catches (2026-12-05), and a control word that leaves a thread's code,
 or a `proceed` with no `when`, is X::ControlFlow (2026-12-08). The compiled
 lists had 12 entries again by 2026-12-10, from fixes made since, and 11 of
-them are gone. What is left, with its order, is in [TODO.md](TODO.md)
+them are gone. A `succeed` ends the block that has the `when`, as in Rakudo,
+and is X::ControlFlow with none (2026-12-11). What is left, with its order, is in [TODO.md](TODO.md)
 sections 2 and 3. One decision is open, and one was taken as recommended without
 being asked; see the last section.**
 
@@ -2838,6 +2839,57 @@ this.
 Still differing, found here, all in the interpreter too and on `known.txt`: a
 Buf assigned to a second variable is not shared, nor one grown through `$^b`;
 `callsame` in `ACCEPTS` and in an implicit `Bool`; an unset `has &.cb`.
+
+### Phase 6, `succeed` ends the block that has the `when` — built 2026-12-11
+
+The class the second part found and left: where a `succeed` ends. Rakudo's
+rule, from probes: a `succeed`, and a matched `when` or `default`, which is
+one, is taken by the innermost running block that has a `when` or `default`
+among its OWN statements, whatever kind of block it is (a `given`'s, a loop
+body, an `if`, a bare block, a closure, a `do`, a routine, a method, the
+mainline), however far down the calls the `succeed` is. A `given`, a loop or
+a routine with none passes it on; with no such block running it is
+X::ControlFlow ("succeed without when clause") where it runs, which `try` and
+CATCH see, and CONTROL sees CX::Succeed. A `when` statement modifier is an
+`if` (the parser makes it one) and ends nothing.
+
+- **The interpreter.** Every `given`, loop and routine took a `succeed`, and
+  no other block did: `{ succeed 5 }()` was 5, `sub f { succeed 3 }; say
+  f()` was 3, and `given 1 { if True { when 1 { say "a" } }; say "b" }`
+  ended the `given`, so "b" never printed. Whether a block, or a routine's
+  body, owns a `when` is now decided once and kept on it (`Block::whenHome`,
+  `CodeInfo::bodyWhen`). `execBlock` runs such a block through
+  `execWhenHome`, which takes the `succeed`; a loop body and the four routine
+  runners take one only when theirs owns a `when`, and pass it on otherwise;
+  the mainline takes one when it has a `when`. A count of such blocks
+  running (`t_hot.poll.succeedNest`, as `whenNest` is for `proceed`) tells
+  `throwSucceed` there is none, and it throws X::ControlFlow at the site. A
+  `try` or `do` block with a `when` no longer runs in place, so it is one.
+  The `given` itself lost its own handling: its body is a block like any
+  other.
+- **`--cnp`.** The tier-up kernel compiled a `when` anywhere inside a
+  `given`, with the `given` taking it. It now refuses one that is not among
+  the `given` body's own statements.
+- **`--exe`.** A compiled `given` with a `when` ended its matched `when` with a
+  `goto`, which is right, but nothing compiled took a `succeed`: `given 1 {
+  succeed 5; when 1 { 7 } }` ended the binary with an uncaught C++ exception.
+  Such a `given` now counts as a home while it runs (`SucceedHome`, in
+  Interpreter.h for both) and catches the `succeed`, whose value is the
+  given's. The emitter compiles a `when` nowhere else, so this is all of it.
+  `--target=js` already labelled each block that has a `when` and refuses
+  `succeed`.
+
+A new family, `succeed-ends-when-block` (59 probes: a `when` or `default` in an
+`if`, a bare block, a loop, a pointy block, a `try`; `succeed` from a sub, a
+method, a closure, a `do`, `gather`, `map`, `grep`, `start`; under `try`,
+CATCH, CONTROL; the mainline; the modifier form): the parent build differs on
+30, this one on none, interpreted, compiled (26 run native, under `-O` too) and
+under `--cnp`. `start-return/st-succeed` comes off `known.txt`.
+
+Cost, instructions retired against the parent (the least of four runs, 400,000
+iterations): a `given` with three `when`s the same, a sub call +0.1%, a method
+call +0.2%, a bare block +0.6% (`execBlock` asks whether the block owns a
+`when`). A binary's `given` with a `when` the same.
 
 ## What this plan does not do
 

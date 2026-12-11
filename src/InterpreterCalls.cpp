@@ -6340,8 +6340,11 @@ signed char Interpreter::decideStateFrame(Callable& c) {
 bool Interpreter::runsInPlace(BlockExpr* be) {
     signed char v = be->inPlace;
     if (v >= 0) return v == 1;
+    // (a body with a `when` of its own is where a `succeed` ends: the call takes it)
+    bool ownsWhen = false;
+    for (auto& s : be->body) if (s && s->kind == NK::WhenStmt) ownsWhen = true;
     const bool ok = be->params.empty() && !be->isSub && !be->isPointy && be->phaser.empty() &&
-                    !stmtsMayUseState<true>(be->body);
+                    !ownsWhen && !stmtsMayUseState<true>(be->body);
     // the layout the call would have attached (attachPads, same arguments, so
     // the same cached layout), resolved once here instead of on every run
     std::shared_ptr<const PadLayout> L;
@@ -8001,6 +8004,36 @@ Value rtHashAssignTo(Value& lv, Value h) {
     auto c = h.payloadUnique() ? std::move(*h.hash()) : *h.hash();   // (a fresh one is moved, not copied)
     *lv.hash() = std::move(c);
     return lv;
+}
+
+// A block with a `when` or `default` of its own runs here: a `succeed` that
+// reaches it — a matched `when`, or the word, from however deep in the calls —
+// ends it, and its value is the block's. In this frame a match sets givenCtl
+// rather than throwing (see ExecContext::givenCtl).
+Value Interpreter::execWhenHome(Block* b, std::shared_ptr<Env> scope, bool sink, std::unique_ptr<HandedError>* handOff) {
+    ExecContext& tcx = tctx();
+    struct Home {
+        ExecContext& t; uint64_t f;
+        explicit Home(ExecContext& tc) : t(tc), f(tc.curGivenFrame) { t.curGivenFrame = t.frameTop; t_hot.poll.succeedNest++; }
+        ~Home() { t.curGivenFrame = f; t.givenCtl = 0; t_hot.poll.succeedNest--; }   // (a flag an exception left is this block's)
+    } home{tcx};
+    Value r;
+    try { r = execBlockBare(b, std::move(scope), sink, handOff); }
+    catch (BreakGivenEx& e) {
+        r = e.hasVal ? std::move(e.v) : Value::any();
+        if (sink) sinkDiscarded(r);
+        return r;
+    }
+    if (tcx.givenCtl) { tcx.givenCtl = 0; r = std::move(tcx.givenV); if (sink) sinkDiscarded(r); }
+    return r;
+}
+
+// …and `succeed`, with no block that has a `when` running (a CONTROL block
+// sees it as CX::Succeed, as it does with one)
+void Interpreter::throwSucceed(Value v, bool hasVal) {
+    if (t_hot.poll.succeedNest || !tctx().controlHandlers.empty()) throw BreakGivenEx{std::move(v), hasVal};
+    throwTypedV("X::ControlFlow", {{"illegal", Value::str("succeed")}, {"enclosing", Value::str("when clause")}},
+                "succeed without when clause");
 }
 
 } // namespace rakupp

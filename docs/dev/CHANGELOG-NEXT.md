@@ -68,6 +68,21 @@ here.*
   in the caller, and an operator imported by `EVAL 'use M; …'` lost its
   precedence. `my &f` with nothing in it read as a stub routine. These agree
   with the interpreter now.
+- **`succeed` ends the block that has the `when`**: a matched `when` or
+  `default`, and `succeed`, end the innermost running block with a `when` of
+  its own, as in Rakudo. A `when` inside an `if` ended the whole `given`, so
+  this printed only "a":
+
+      given 1 { if True { when 1 { say "a" } }; say "b" }   # a, then b
+
+  and in a `for` body it skipped the rest of the iteration. The other way
+  round, a `given`, loop, routine or called block with no `when` took a
+  `succeed` as its value: `{ succeed 5 }()` was 5 and `given 1 { succeed 5 }`
+  ran on. With no such block running, `succeed` is X::ControlFlow
+  ("succeed without when clause") where it runs, which a `try` catches; and
+  one in a closure called from a `given` that has a `when` reaches that
+  `given`. A binary built with `--exe` stopped with an uncaught C++
+  exception at any `succeed` in a compiled `given`.
 
 ### Fixed: crashes
 

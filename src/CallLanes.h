@@ -108,6 +108,7 @@ inline void runLetRestoresOf(const std::shared_ptr<Env>& e) {
 // What a routine's body needs done on entry and exit (stmtsEntryWork's bits),
 // decided once on its Callable (InterpreterCore.cpp)
 int bodyEntryWork(Callable& c);
+bool bodyWhenHome(const Callable& c);   // InterpreterCore.cpp: the body has a `when` of its own
 // Whether a sub takes callCallableRaw's lean lane (PlainMethod.cpp)
 bool ownNameTaken(const std::string& name);   // a core type name some user class took (MethodCallEntry.cpp)
 signed char plainSubShape(Callable& c);
