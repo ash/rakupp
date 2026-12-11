@@ -7783,7 +7783,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     Value self = Value::object(od);
                     for (auto& arg : args) if (arg.t == VT::Pair && arg.pairVal()) {
                         std::string type; long long off = Interpreter::ncFieldOffset(ci.get(), arg.s.copyText(), type);
-                        if (off >= 0) Interpreter::ncWriteElem((long long)(uintptr_t)mem + off, type, 0, *arg.pairVal());
+                        if (off >= 0) ncStoreStructField(self, arg.s.copyText(), type, off, *arg.pairVal());
                     }
                     runBuildChain(ci.get(), self, args);
                     maybeRegisterDestroy(self);

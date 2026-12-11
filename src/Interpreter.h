@@ -2575,6 +2575,7 @@ public:
     bool ncMemberArray(Expr* base, long long& addr, std::string& of);
     bool ncMemberElemAssign(Index* ix, Expr* value, Value& out);
     bool ncMemberElemRead(Index* idx, Value& out);
+    Value ncElemNumber(const Value& val, bool sgn, bool isFlt);   // the number a number element stores for val, or its refusal
     // A CArray[Str] slot holds a char*, so the ARRAY has to own the string it
     // points at. Answers the address of an owned copy, retained on the array
     // Value's `ext` (shared by every copy of it, so it lives as long as the
@@ -2598,8 +2599,23 @@ public:
     // store `$c[i] = v` and `.ASSIGN-POS(i, v)` make, growing the array.
     Value ncLocalAt(const Value& arr, long long index);
     void ncLocalAssign(Value& arr, long long index, const Value& v);
+    // NativeCallElems.cpp: `$c[i]` read for a CArray of either kind; the
+    // container `base[index]` names (a Proxy onto the element; null for any
+    // other base), and `=` to that element; and what a CStruct's member names
+    // (a Proxy onto a number field). ncCArrayKeepInit: the array's `ext`, made before a copy.
+    Value ncElemAt(const Value& arr, long long index);
+    Value* ncElemPlace(Value* base, Expr* index, bool reach);
+    bool ncElemAssign(const Value& proxy, const Value& v);
+    static bool ncIsPlace(const Value& v);   // is v the Proxy onto an element or a field
+    void ncFieldWritable(const Value& obj, const std::string& name);   // a field without `is rw` refuses a store from outside
+    Value* ncMemberPlace(const Value& obj, const std::string& name, bool reach, bool priv);
+    static void ncCArrayKeepInit(Value& arr);
     static std::string ncResolveTypeAlias(ClassInfo* ci, const std::string& t); // `constant my_bool = int8` → "int8"
     void ncStoreStructField(Value& inv, const std::string& field, const std::string& type, long long off, const Value& rhs);
+    // InterpreterCalls.cpp: an index counted from a CArray's end, a store by a list of indices, `op=`/`++` on a struct's number field
+    long long ncLocalIndex(const Value& arr, const Value& key);
+    bool ncKeyedAssign(Value& arr, const Value& key, const Value& v);
+    bool ncFieldUpdate(const Expr* target, const std::string& op, const Expr* rhsE, bool postfix, Value& out);
     static std::string ncLibNameOf(const Value& r); // `is native(('cairo', v2))` → libcairo.2.dylib
     static bool isShadowedModule(const std::string& name); // rakulib/ names that beat an ecosystem copy
     // DATA-PLAN P6: `use Data::Native` and the `**::Native` names are answered
@@ -3268,6 +3284,7 @@ public:
     bool isCoercionSubset(const std::string& type) const;
     // Run a Proxy's STORE for `$proxy = v`. See the definition in InterpreterCalls.cpp.
     Value proxyStore(const Value& proxy, const Value& v);
+    Value proxyStoreHeld(const Value& proxy, const Value& v);   // …answering what the container holds after
     void storeThrough(Value& slot, const Value& v);   // a Proxy slot (a bound element) takes v through it
     // Proxies over the places a value can live — an Env variable slot (what
     // `$y := $x` binds), an array element, a hash entry, or a fresh anonymous

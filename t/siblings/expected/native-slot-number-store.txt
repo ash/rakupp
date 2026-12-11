@@ -1,0 +1,217 @@
+=== live-int-str
+| 12 13 14 0
+[exit 0]
+=== live-num-str
+| 1.5 3 1000 0
+[exit 0]
+=== live-int-str-forms
+| 31
+| 7
+| -5
+| 1000
+| 100
+| 3
+| 0
+| 1
+[exit 0]
+=== live-int-not-a-number
+[exit 1 X::AdHoc]
+=== live-num-not-a-number
+[exit 1 X::AdHoc]
+=== live-int-rat-num-bool
+| 1
+| 2
+| 1
+| -2
+[exit 0]
+=== live-uint-str
+[exit 1 X::AdHoc]
+=== live-uint-int
+| 65 44 255
+[exit 0]
+=== live-int-type-object
+[exit 1 X::AdHoc]
+=== live-in-a-loop
+| 12
+[exit 0]
+=== local-int-str
+| 12 13 3
+[exit 0]
+=== local-int-str-variable
+| 42 43 3
+[exit 0]
+=== local-num-str
+| 1.5 2
+[exit 0]
+=== local-num32-str
+| 0.5
+[exit 0]
+=== local-each-signed
+| 100 100 100 100 100 100 100 
+[exit 0]
+=== local-uint8-str
+[exit 1 X::AdHoc]
+=== local-uint32-str
+[exit 1 X::AdHoc]
+=== local-uint64-str
+[exit 1 X::AdHoc]
+=== local-size_t-str
+[exit 1 X::AdHoc]
+=== local-uint-rat
+[exit 1 X::AdHoc]
+=== local-uint-num
+[exit 1 X::AdHoc]
+=== local-uint-int-kinds
+| 1
+| 12
+| 7
+| 44
+| 255
+[exit 0]
+=== local-int-allomorph
+| 12 1 2
+[exit 0]
+=== local-int-rat-num-bool
+| 1
+| 2
+| 1
+| -2
+[exit 0]
+=== local-int-wraps
+| 2 3
+[exit 0]
+=== local-int-too-wide
+[exit 1 X::AdHoc]
+=== local-int-not-a-number
+[exit 1 X::AdHoc]
+=== local-num-not-a-number
+[exit 1 X::AdHoc]
+=== local-int-type-object
+[exit 1 X::AdHoc]
+=== local-int-any
+[exit 1 X::AdHoc]
+=== local-num-other-kinds
+| 3
+| 1.5
+| 1
+| 7
+[exit 0]
+=== local-num-str-forms
+| Inf
+| -0.01
+| 2.5
+| 0
+[exit 0]
+=== local-num-str-rational
+| 0.25
+[exit 0]
+=== local-user-int-method
+| 7 7.5
+[exit 0]
+=== local-new-str
+| 12 13 2
+[exit 0]
+=== local-new-num-str
+| 1.5 2
+[exit 0]
+=== local-new-uint-str
+[exit 1 X::AdHoc]
+=== local-new-not-a-number
+[exit 1 X::AdHoc]
+=== local-new-rat
+| 1 2 1
+[exit 0]
+=== local-new-list
+| 11
+[exit 0]
+=== local-assign-pos
+| 12
+[exit 0]
+=== local-assign-pos-uint
+[exit 1 X::AdHoc]
+=== local-at-pos-assign
+[exit 1 X::AdHoc]
+=== local-slice-assign
+[exit 1 X::AdHoc]
+=== local-plus-assign
+| 7
+[exit 0]
+=== local-allocate
+| 12 1.5 0
+[exit 0]
+=== local-str-element
+| 12 Str
+[exit 0]
+=== local-pointer-element-str
+[exit 1 X::AdHoc]
+=== member-int-str
+| 12
+| 1.5
+| 2
+[exit 0]
+=== member-allocated-str
+| 12
+| 1.5
+[exit 0]
+=== member-uint-str
+[exit 1 X::AdHoc]
+=== member-not-a-number
+[exit 1 X::AdHoc]
+=== field-int-str
+[exit 1 X::AdHoc]
+=== field-int-str-private
+[exit 1 X::AdHoc]
+=== field-int-str-new
+[exit 1 X::AdHoc]
+=== field-num-str
+[exit 1 X::AdHoc]
+=== field-num-str-new
+[exit 1 X::AdHoc]
+=== field-uint-str
+[exit 1 X::AdHoc]
+=== field-int-rat
+[exit 1 X::AdHoc]
+=== field-int-num
+[exit 1 X::AdHoc]
+=== field-int-kinds
+| 1
+| 7
+| 9
+| -56
+| 44
+[exit 0]
+=== field-num-int
+[exit 1 X::AdHoc]
+=== field-num-int-new
+[exit 1 X::AdHoc]
+=== field-num-kinds
+| 2.5
+| 1.5
+| 0.5
+| 4
+| 10
+[exit 0]
+=== field-int-type-object
+[exit 1 X::AdHoc]
+=== field-new-rat
+[exit 1 X::AdHoc]
+=== field-new-ints
+| 7 1.5 44
+[exit 0]
+=== field-str-bound
+| 12 Str 3
+[exit 0]
+=== union-int-str
+[exit 1 X::AdHoc]
+=== union-int-int
+| 7
+| 1.5
+[exit 0]
+=== pointer-deref-assign
+| X::Assignment::RO
+| 0
+[exit 0]
+=== pointer-index-assign
+| X::Assignment::RO
+| 6
+[exit 0]

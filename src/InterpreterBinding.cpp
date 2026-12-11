@@ -2344,6 +2344,7 @@ void Interpreter::copyOutRw(const std::vector<Param>* params, std::shared_ptr<En
     // (the value, not the parameter's binding: its readonly mark stays behind,
     // or `sub f($b) { $b.append(1) }; f($x); $x = …` refused the store, #313)
     auto storeInto = [&](Value* lv, const Value& v) {
+        if (ncIsPlace(*lv)) { Value p = *lv; proxyStore(p, v); return; }   // (a struct's field, a CArray's element)
         ParStripe ws(*this, lv); const bool ro = lv->readonly, ib = lv->immutableBind;
         raceW(lv) = v; lv->readonly = ro; lv->immutableBind = ib; };
     auto syncedUnchanged = [&](const std::string& n, const Value& cur) {
@@ -7470,7 +7471,7 @@ Value Interpreter::ncReadElem(long long addr, const std::string& ofType, long lo
     bool sgn, isFlt; int w = ncScalarWidth(ofType, sgn, isFlt);
     // not a scalar: a machine pointer (Pointer[T], Str, opaque), unsigned — on
     // a 32-bit target an address above 2 GiB is not a negative number
-    if (w == 0) { w = (int)sizeof(void*); sgn = false; }
+    const bool ptr = w == 0; if (ptr) { w = (int)sizeof(void*); sgn = false; }
     const char* base = (const char*)(intptr_t)addr + index * w;
     if (isFlt) {
         if (w == 4) { float x; std::memcpy(&x, base, 4); return Value::number((double)x); }
@@ -7483,6 +7484,7 @@ Value Interpreter::ncReadElem(long long addr, const std::string& ofType, long lo
         case 4: { if (sgn) { int32_t x; std::memcpy(&x, base, 4); val = x; } else { uint32_t x; std::memcpy(&x, base, 4); val = x; } break; }
         default:{ std::memcpy(&val, base, 8); break; }
     }
+    if (val < 0 && !sgn && !ptr) return Value::bigint(BigInt::fromU64((unsigned long long)val));   // (a uint64 past 2**63)
     // A CArray[Str] slot is a char* — hand back the STRING it points at, not
     // the pointer bits. NULL is the undefined Str: that is the terminator
     // getgrnam-style name lists are walked by (`with $members[$_] … else
@@ -7491,32 +7493,6 @@ Value Interpreter::ncReadElem(long long addr, const std::string& ofType, long lo
     if (ofType == "Str")
         return val ? Value::str((const char*)(intptr_t)val) : Value::typeObj("Str");
     return Value::integer(val);
-}
-// Write one native scalar `val` at addr[index] of type ofType.
-void Interpreter::ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& val) {
-    if (!addr) return;
-    bool sgn, isFlt; int w = ncScalarWidth(ofType, sgn, isFlt); if (w == 0) w = (int)sizeof(void*);
-    char* base = (char*)(intptr_t)addr + index * w;
-    if (isFlt) {
-        if (w == 4) { float x = (float)val.toNum(); std::memcpy(base, &x, 4); }
-        else        { double x = val.toNum();       std::memcpy(base, &x, 8); }
-        return;
-    }
-    // a byte-backed CArray/Buf value stores the ADDRESS of its bytes — through
-    // ncRawAddr, which promotes and RETAINS the storage: `$out[0] =
-    // CArray[uint8].new(…)` inside an OpenSSL ALPN callback must outlive the
-    // statement that wrote it, since the library reads the protocol name after
-    // the callback returns
-    long long v = val.t == VT::Object || val.t == VT::Hash ? Interpreter::ncRawAddr(val)
-                : val.t == VT::Str && (val.hashKind == "CArray" || val.hashKind == "Buf" || val.hashKind == "Blob")
-                    ? Interpreter::ncRawAddr(val)
-                : val.t == VT::Str ? (long long)(uintptr_t)val.s.c_str() : val.toInt();
-    switch (w) {
-        case 1: { int8_t  x = (int8_t)v;  std::memcpy(base, &x, 1); break; }
-        case 2: { int16_t x = (int16_t)v; std::memcpy(base, &x, 2); break; }
-        case 4: { int32_t x = (int32_t)v; std::memcpy(base, &x, 4); break; }
-        default:{ std::memcpy(base, &v, 8); break; }
-    }
 }
 // C struct layout for a `repr('CStruct')` class: byte offset of `field` (with its
 // type), plus the total padded struct size. Natural alignment (align == size,
@@ -7544,6 +7520,7 @@ static NcCArrayKeep& ncCArrayKeep(Value& arr) {
     if (!k) { k = std::make_shared<NcCArrayKeep>(); arr.extM() = k; }
     return *k;
 }
+void Interpreter::ncCArrayKeepInit(Value& arr) { ncCArrayKeep(arr); }
 // See the header: a CArray[Str] element is a char* into memory the array owns.
 // Writing the SOURCE Value's own buffer (what ncWriteElem does for a bare Str)
 // left every slot pointing at a temporary that died with the statement, so the
@@ -7670,7 +7647,13 @@ void Interpreter::ncStoreStructField(Value& inv, const std::string& field, const
         ncWriteElem(inv.obj()->attrs["__native_ptr"].toInt() + off, "Pointer", 0,
                     Value::integer((long long)(uintptr_t)kept.s.data()));
     }
-    else ncWriteElem(inv.obj()->attrs["__native_ptr"].toInt() + off, type, 0, rhs);
+    else {
+        // a native NUMBER field unboxes and does not coerce, as a native variable does
+        bool sgn, isFlt; const int w = ncScalarWidth(type, sgn, isFlt);
+        if (w && !isDefined(rhs)) throwNativeUnbox(rhs, isFlt ? NatKind::Num : sgn ? NatKind::Int : NatKind::UInt);
+        if (w) nativeAssignCheck(rhs, w * 8, isFlt, field, sgn);
+        ncWriteElem(inv.obj()->attrs["__native_ptr"].toInt() + off, type, 0, rhs);
+    }
 }
 
 // `has GType $.g-type` where `constant GType is export = uint64` (Gnome::N's

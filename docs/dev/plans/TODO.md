@@ -687,10 +687,29 @@ The same items grouped by theme, with a complexity estimate for each:
 - [ ] **The backlog of the generalising round**
   ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-11). Phases 0–5
   are built. `t/siblings/known.txt` lists the probes that differ from Rakudo,
-  594 of them, one class at a time under [FIXING.md](../FIXING.md). The
+  610 of them, one class at a time under [FIXING.md](../FIXING.md). The
   largest families: `type-call-is-one-rule`, `require-imports` and
   `adverb-and-infix` (23 each), `shadow-class` and `check-unexported` (20
   each). Next, in this order:
+  - **A CArray's elements, where `op=` and `++` on one now store**
+    (`carray-element-is-a-container`, 6 left): a slice has no containers for
+    `$c[0, 1]»++`; a list of elements holds values (`$_++ for $c[0], $c[1]`,
+    `for $c.list { $_++ }`); `++` past 64 bits dies where Rakudo wraps; and
+    `f().cols[$i]++` calls f twice, as any `++` on a subscript of a call
+    does. An array built here and grown through a parameter or a copy grows
+    alone (`sub f($a) { $a[3] = 2 }`), as a Buf does. Also seen:
+    `$c[0]:exists` answers the element.
+  - **A struct's number field, which is a container now**
+    (`struct-field-is-a-container`, 7 left), where an accessor of any class
+    falls short the same way: a `for` or `given` topic is a copy written back
+    to a variable only (`$_++ for $s.x`, `given $s.x { $_ = 5 }`); `my $r :=
+    $s.x` and `my \r = $s.x` bind the value (`my $r := $!x` in a method binds
+    the field); `$o.x .= &{ … }` stores nothing; `f().x .= succ` calls f
+    twice; an `is rw` parameter given a read-only accessor's answer is not
+    refused (X::Parameter::RW); and `$s.x.VAR.^name` is Int, not IntAttrRef.
+    `op=` and `++` through the field's Proxy cost three times the direct
+    store (`$c[$i]++` on a CArray, `@a[0].x++`): ncFieldUpdate keeps `$!n++`
+    and `$s.n++` direct, and an element has no such path yet.
   - **A Buf is a value here and an object in Rakudo.** After `my $r = $q;
     $r.append(2)`, `$q` has the new byte there and not here. The copy-back
     after a call covers a named parameter only: not `$^b`, a `for` loop's
@@ -707,6 +726,12 @@ The same items grouped by theme, with a complexity estimate for each:
     False to `~~` and `when`, where `.ACCEPTS` and Rakudo say True: the
     operator path does not reach the built-in value's ACCEPTS
     (`when-against-a-literal/int-subclass`, `mixin-matcher`, `str-mixin`).
+  - **Stores into C memory, what is left** (`native-slot-number-store`,
+    `native-memory-assignment-forms`): a `CArray[Pointer]` element takes a
+    Str's address where Rakudo refuses it (`local-pointer-element-str`);
+    `$p[1] = 9` writes through a `Pointer[int32]` that is read-only in Rakudo
+    (`pointer-index-assign`); and `"1/4".Num` is 1, not 0.25
+    (`local-num-str-rational`).
   - **`next` or `last` with no loop, on the main thread** (`try { next }`),
     goes to the top instead of being an X::ControlFlow the `try` catches. It
     needs to know whether any of over a hundred places would take it.

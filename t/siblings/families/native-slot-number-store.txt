@@ -1,0 +1,184 @@
+# `$m.cols[1] = "12"` on a CStruct's `CArray[int32]` member stored the address of the string's
+# bytes (1073735688) where Rakudo stores 12. The class: a value stored into a native NUMBER held
+# in C memory (a CArray element, a CStruct or CUnion field, however the store is spelled) goes
+# in as the number that slot's type makes of it, or is refused; only a pointer slot takes an
+# address. Rakudo's rules, as these probes record them: a signed integer element takes an Int,
+# and `.Int` of anything else defined; a num element a Num, and `.Num` of anything else; an
+# unsigned element and a struct field unbox and do not coerce, so they refuse a Str and a Rat.
+=== live-int-str
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[int32], calloc(8, 4));
+$a[1] = "12"; $a[2] = '13'; my $s = "14"; $a[3] = $s; say $a[1], " ", $a[2], " ", $a[3], " ", $a[4];
+=== live-num-str
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[num64], calloc(8, 8));
+$a[1] = "1.5"; $a[2] = '3'; my $s = "1e3"; $a[3] = $s; say $a[1], " ", $a[2], " ", $a[3], " ", $a[4];
+=== live-int-str-forms
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[int64], calloc(8, 8));
+$a[0] = "0x1F"; $a[1] = " 7 "; $a[2] = "-5"; $a[3] = "1_000"; $a[4] = "1e2"; $a[5] = "7/2"; $a[6] = ""; $a[7] = "1.5";
+say $a[$_] for ^8;
+=== live-int-not-a-number
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[int32], calloc(8, 4)); $a[1] = "abc"; say $a[1];
+=== live-num-not-a-number
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[num64], calloc(8, 8)); $a[1] = "abc"; say $a[1];
+=== live-int-rat-num-bool
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[int32], calloc(8, 4)); $a[1] = 1.5; $a[2] = 2.7e0; $a[3] = True; $a[4] = -2.5; say $a[$_] for 1..4;
+=== live-uint-str
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[uint32], calloc(8, 4)); $a[1] = "12"; say $a[1];
+=== live-uint-int
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[uint8], calloc(8, 1)); $a[0] = 65; $a[1] = 300; $a[2] = -1; say $a[0], " ", $a[1], " ", $a[2];
+=== live-int-type-object
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[int32], calloc(8, 4)); $a[1] = Int; say $a[1];
+=== live-in-a-loop
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $a = nativecast(CArray[int32], calloc(8, 4)); my @s = "3", "4", "5";
+for ^3 -> $i { $a[$i] = @s[$i] }; my $t = 0; for ^3 -> $i { $t += $a[$i] }; say $t;
+=== local-int-str
+use NativeCall; my $a = CArray[int32].new; $a[1] = "12"; $a[2] = '13'; say $a[1], " ", $a[2], " ", $a.elems;
+=== local-int-str-variable
+use NativeCall; my $a = CArray[int32].new(1, 2, 3); my $s = "42"; $a[0] = $s; my Str $t = '43'; $a[1] = $t; say $a[0], " ", $a[1], " ", $a[2];
+=== local-num-str
+use NativeCall; my $a = CArray[num64].new; $a[1] = "1.5"; $a[2] = '2'; say $a[1], " ", $a[2];
+=== local-num32-str
+use NativeCall; my $a = CArray[num32].new; $a[0] = "0.5"; say $a[0];
+=== local-each-signed
+use NativeCall; for int8, int16, int32, int64, long, longlong, ssize_t -> \T { my $a = CArray[T].new; $a[0] = "100"; print $a[0], " " }; say "";
+=== local-uint8-str
+use NativeCall; my $a = CArray[uint8].new; $a[0] = "65"; say $a[0];
+=== local-uint32-str
+use NativeCall; my $a = CArray[uint32].new; $a[0] = "65"; say $a[0];
+=== local-uint64-str
+use NativeCall; my $a = CArray[uint64].new; $a[0] = "65"; say $a[0];
+=== local-size_t-str
+use NativeCall; my $a = CArray[size_t].new; $a[0] = "65"; say $a[0];
+=== local-uint-rat
+use NativeCall; my $a = CArray[uint8].new; $a[0] = 1.5; say $a[0];
+=== local-uint-num
+use NativeCall; my $a = CArray[uint8].new; $a[0] = 2e0; say $a[0];
+=== local-uint-int-kinds
+use NativeCall; my $a = CArray[uint8].new; $a[0] = True; $a[1] = <12>; my int $n = 7; $a[2] = $n; $a[3] = 300; $a[4] = -1; say $a[$_] for ^5;
+=== local-int-allomorph
+use NativeCall; my $a = CArray[int32].new; $a[0] = <12>; $a[1] = <1.5>; $a[2] = <2e0>; say $a[0], " ", $a[1], " ", $a[2];
+=== local-int-rat-num-bool
+use NativeCall; my $a = CArray[int32].new; $a[0] = 1.5; $a[1] = 2e0; $a[2] = True; $a[3] = -2.5; say $a[$_] for ^4;
+=== local-int-wraps
+use NativeCall; my $a = CArray[int32].new; $a[0] = "4294967298"; $a[1] = 4294967299; say $a[0], " ", $a[1];
+=== local-int-too-wide
+use NativeCall; my $b = CArray[int64].new; $b[0] = "99999999999999999999"; say $b[0];
+=== local-int-not-a-number
+use NativeCall; my $a = CArray[int32].new; $a[1] = "abc"; say $a[1];
+=== local-num-not-a-number
+use NativeCall; my $a = CArray[num64].new; $a[1] = "abc"; say $a[1];
+=== local-int-type-object
+use NativeCall; my $a = CArray[int32].new; $a[0] = Int; say $a[0];
+=== local-int-any
+use NativeCall; my $a = CArray[int32].new; my $x; $a[0] = $x; say $a[0];
+=== local-num-other-kinds
+use NativeCall; my $a = CArray[num64].new; $a[0] = 3; $a[1] = 1.5; $a[2] = True; $a[3] = <7>; say $a[$_] for ^4;
+=== local-num-str-forms
+use NativeCall; my $a = CArray[num64].new; $a[0] = "Inf"; $a[1] = "-1e-2"; $a[2] = " 2.5 "; $a[3] = ""; say $a[$_] for ^4;
+=== local-num-str-rational
+use NativeCall; my $a = CArray[num64].new; $a[0] = "1/4"; say $a[0];
+=== local-user-int-method
+use NativeCall; class Seven { method Int { 7 }; method Num { 7.5e0 } }
+my $a = CArray[int32].new; $a[0] = Seven.new; my $b = CArray[num64].new; $b[0] = Seven.new; say $a[0], " ", $b[0];
+=== local-new-str
+use NativeCall; my $a = CArray[int32].new("12", '13'); say $a[0], " ", $a[1], " ", $a.elems;
+=== local-new-num-str
+use NativeCall; my $a = CArray[num64].new("1.5", '2'); say $a[0], " ", $a[1];
+=== local-new-uint-str
+use NativeCall; my $a = CArray[uint8].new("12", "13"); say $a[0], " ", $a[1];
+=== local-new-not-a-number
+use NativeCall; my $a = CArray[int32].new("abc"); say $a[0];
+=== local-new-rat
+use NativeCall; my $a = CArray[int32].new(1.5, 2e0, True); say $a[0], " ", $a[1], " ", $a[2];
+=== local-new-list
+use NativeCall; my @s = "5", "6"; my $a = CArray[int32].new(@s); say $a[0] + $a[1];
+=== local-assign-pos
+use NativeCall; my $a = CArray[int32].new; $a.ASSIGN-POS(1, "12"); say $a[1];
+=== local-assign-pos-uint
+use NativeCall; my $a = CArray[uint8].new; $a.ASSIGN-POS(0, "12"); say $a[0];
+=== local-at-pos-assign
+use NativeCall; my $a = CArray[int32].new(1, 2); $a.AT-POS(0) = "9"; say $a[0];
+=== local-slice-assign
+use NativeCall; my $a = CArray[int32].new(1, 2); $a[0, 1] = "5", "6"; say $a[0], $a[1];
+=== local-plus-assign
+use NativeCall; my $a = CArray[int32].new(1, 2); $a[1] += "5"; say $a[1];
+=== local-allocate
+use NativeCall; my $a = CArray[int32].allocate(4); $a[1] = "12"; my $n = CArray[num64].allocate(4); $n[1] = "1.5"; say $a[1], " ", $n[1], " ", $a[0];
+=== local-str-element
+use NativeCall; my $a = CArray[Str].new; $a[0] = "12"; say $a[0], " ", $a[0].^name;
+=== local-pointer-element-str
+use NativeCall; my $a = CArray[Pointer].new; $a[0] = "12"; say $a[0];
+=== member-int-str
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+class M is repr('CStruct') {
+    has CArray[int32] $.cols; has CArray[num64] $.values;
+    submethod BUILD { $!cols := nativecast(CArray[int32], calloc(8, 4)); $!values := nativecast(CArray[num64], calloc(8, 8)) }
+}
+my $m = M.new; $m.cols[1] = "12"; say $m.cols[1]; $m.values[1] = "1.5"; say $m.values[1]; $m.cols[2] = 2.7; say $m.cols[2];
+=== member-allocated-str
+use NativeCall;
+class M is repr('CStruct') {
+    has CArray[int32] $.cols; has CArray[num64] $.values;
+    submethod BUILD { $!cols := CArray[int32].allocate(8); $!values := CArray[num64].allocate(8) }
+}
+my $m = M.new; $m.cols[1] = '12'; say $m.cols[1]; $m.values[1] = '1.5'; say $m.values[1];
+=== member-uint-str
+use NativeCall;
+class M is repr('CStruct') { has CArray[uint8] $.b; submethod BUILD { $!b := CArray[uint8].allocate(8) } }
+my $m = M.new; $m.b[1] = "12"; say $m.b[1];
+=== member-not-a-number
+use NativeCall;
+class M is repr('CStruct') { has CArray[int32] $.c; submethod BUILD { $!c := CArray[int32].allocate(8) } }
+my $m = M.new; $m.c[1] = "abc"; say $m.c[1];
+=== field-int-str
+use NativeCall; class S is repr('CStruct') { has int32 $.n is rw }; my $s = S.new; $s.n = "7"; say $s.n;
+=== field-int-str-private
+use NativeCall; class S is repr('CStruct') { has int32 $.n; method set($v) { $!n = $v } }; my $s = S.new; $s.set('7'); say $s.n;
+=== field-int-str-new
+use NativeCall; class S is repr('CStruct') { has int32 $.n }; my $s = S.new(n => "7"); say $s.n;
+=== field-num-str
+use NativeCall; class S is repr('CStruct') { has num64 $.x is rw }; my $s = S.new; $s.x = "1.5"; say $s.x;
+=== field-num-str-new
+use NativeCall; class S is repr('CStruct') { has num64 $.x }; my $s = S.new(x => "1.5"); say $s.x;
+=== field-uint-str
+use NativeCall; class S is repr('CStruct') { has uint8 $.n is rw }; my $s = S.new; $s.n = "7"; say $s.n;
+=== field-int-rat
+use NativeCall; class S is repr('CStruct') { has int32 $.n is rw }; my $s = S.new; $s.n = 7.9; say $s.n;
+=== field-int-num
+use NativeCall; class S is repr('CStruct') { has int32 $.n is rw }; my $s = S.new; $s.n = 3e0; say $s.n;
+=== field-int-kinds
+use NativeCall; class S is repr('CStruct') { has int32 $.n is rw; has int8 $.b is rw; has uint8 $.u is rw };
+my $s = S.new; $s.n = True; say $s.n; $s.n = <7>; say $s.n; my int $i = 9; $s.n = $i; say $s.n; $s.b = 200; say $s.b; $s.u = 300; say $s.u;
+=== field-num-int
+use NativeCall; class S is repr('CStruct') { has num64 $.x is rw }; my $s = S.new; $s.x = 3; say $s.x;
+=== field-num-int-new
+use NativeCall; class S is repr('CStruct') { has num64 $.x }; my $s = S.new(x => 3); say $s.x;
+=== field-num-kinds
+use NativeCall; class S is repr('CStruct') { has num64 $.x is rw; has num32 $.f is rw };
+my $s = S.new(x => 2.5e0); say $s.x; $s.x = 1.5e0; say $s.x; $s.f = 0.5e0; say $s.f; my num $n = 4e0; $s.x = $n; say $s.x; $s.x = <1e1>; say $s.x;
+=== field-int-type-object
+use NativeCall; class S is repr('CStruct') { has int32 $.n is rw }; my $s = S.new; $s.n = Int; say $s.n;
+=== field-new-rat
+use NativeCall; class S is repr('CStruct') { has int32 $.n }; my $s = S.new(n => 7.9); say $s.n;
+=== field-new-ints
+use NativeCall; class S is repr('CStruct') { has int32 $.n; has num64 $.x; has uint8 $.u }; my $s = S.new(n => 7, x => 1.5e0, u => 300); say $s.n, " ", $s.x, " ", $s.u;
+=== field-str-bound
+use NativeCall; class S is repr('CStruct') { has Str $.s; has int32 $.n; submethod TWEAK { $!s := "12"; $!n = 3 } }; my $s = S.new; say $s.s, " ", $s.s.^name, " ", $s.n;
+=== union-int-str
+use NativeCall; class U is repr('CUnion') { has int32 $.i is rw; has num32 $.f is rw }; my $u = U.new; $u.i = "7"; say $u.i;
+=== union-int-int
+use NativeCall; class U is repr('CUnion') { has int32 $.i is rw; has num32 $.f is rw }; my $u = U.new; $u.i = 7; say $u.i; $u.f = 1.5e0; say $u.f;
+=== pointer-deref-assign
+use NativeCall; sub calloc(size_t, size_t --> Pointer) is native { * }
+my $p = nativecast(Pointer[int32], calloc(8, 4)); try { $p.deref = "12" }; say $!.^name; say $p.deref;
+=== pointer-index-assign
+use NativeCall; my $a = CArray[int32].new(5, 6); my $p = nativecast(Pointer[int32], $a); try { $p[1] = "9" }; say $!.^name; say $a[1];

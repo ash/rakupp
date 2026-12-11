@@ -29,7 +29,7 @@ std::shared_ptr<Param> signatureParamCopy(const Param& p); // Builtins.cpp
 const std::set<std::string>& testExports(); // CallCheck.cpp: the names `use Test` puts in scope
 bool arithOpKnown(const std::string& op);    // InterpreterOperators.cpp: applyArith knows `op`
 bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // codegen/Operators.cpp
-std::string classRefusal(const ClassDecl*, const std::set<std::string>&); std::string coreDeferRefusal(const ClassDecl*, const std::map<std::string, ClassDecl*>&); bool ancestorDeclares(const ClassDecl*, const std::string& m, const std::map<std::string, ClassDecl*>&, bool& unknown); const char* bufParamRefusal(const Program&, const std::string& src); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
+std::string classRefusal(const ClassDecl*, const std::set<std::string>&); std::string coreDeferRefusal(const ClassDecl*, const std::map<std::string, ClassDecl*>&); bool ancestorDeclares(const ClassDecl*, const std::string& m, const std::map<std::string, ClassDecl*>&, bool& unknown); const char* bufParamRefusal(const Program&, const std::string& src); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&); bool nativeMemoryField(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
 bool multiDefers(const std::vector<SubDecl*>& cands); bool protoNotCandidate(const SubDecl*); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
                               int (*)(const SubDecl*));   // codegen/MultiOrder.cpp
 std::string introspectionRefusal(const Program&, bool evalCut); bool introspectiveCallName(const std::string&); // codegen/Introspection.cpp
@@ -2189,6 +2189,10 @@ struct Codegen {
               isKnownTypeName(static_cast<NameTerm*>(d->nativeLibExpr.get())->name)))
             unsupported("a NativeCall sub whose library name is an expression");
         if (d->isMulti)               unsupported("a multi NativeCall sub");
+        // a CArray it returns is a handle onto native memory: only the
+        // interpreter's subscript reads and writes there (a compiled `$v[1] = 7`
+        // made `$v` an Array, and `$v[2] += 4` then counted in that)
+        if (d->retType.rfind("CArray", 0) == 0) unsupported("a NativeCall sub that returns a CArray");
         for (auto& p : d->params) {
             if (p.isRw) unsupported("a NativeCall sub with an `is rw` out-parameter");
             const std::string& t = p.type;
@@ -3466,6 +3470,7 @@ struct Codegen {
                                            || a->kind == NK::Index;
                                     // (an assignment's target is the container the callee writes: refused)
                                     if (a->kind == NK::Assign || (a->kind == NK::Unary && (static_cast<Unary*>(a)->op == "++" || static_cast<Unary*>(a)->op == "--"))) unsupported("an assignment or `++` as an `is rw` argument");
+                                    if (a->kind == NK::MethodCall) unsupported("a method's answer as an `is rw` argument");   // (its container: the write-back is the interpreter's)
                                     if (!lv) continue;
                                     checkWritable(a);   // Rakudo: "expected a writable container"
                                     refuseConstrainedWrite(a, "an `is rw` argument's write-back");
@@ -4928,6 +4933,7 @@ struct Codegen {
             // $attr.x = v`) — which accessorRef's direct attribute store does
             // not have. The statement goes to the interpreter instead.
             if (moduleMode_) unsupported("an assignment through a method call");
+            if (nativeMemoryField(classDecls_, mc->methodExpr ? std::string() : mc->method)) unsupported("`op=` or `++` on a field of a native-memory class");
             if (!mc->mutate && !mc->hyper && !mc->meta && mc->args.empty()) {
                 // An INDIRECT call as a target — `$obj."$name"() = v` — carries its
                 // name in methodExpr and leaves `method` EMPTY. Reading `method`

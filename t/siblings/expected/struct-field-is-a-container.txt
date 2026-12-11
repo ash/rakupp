@@ -1,0 +1,171 @@
+=== dot-assign
+| 2
+| 3
+[exit 0]
+=== dot-assign-private
+| 3
+[exit 0]
+=== dot-assign-self-accessor
+| 3
+[exit 0]
+=== dot-assign-block
+| 4
+| 5
+[exit 0]
+=== dot-assign-num
+| 2
+[exit 0]
+=== dot-assign-narrow
+| 255
+| 0
+[exit 0]
+=== dot-assign-refused
+[exit 1 X::AdHoc]
+=== rw-parameter
+| 12
+[exit 0]
+=== rw-parameter-private
+| 10
+[exit 0]
+=== rw-parameter-num
+| 1.5
+[exit 0]
+=== rw-parameter-refused
+[exit 1 X::AdHoc]
+=== rw-parameter-block
+| 44
+[exit 0]
+=== rw-parameter-two-fields
+| 2 1
+[exit 0]
+=== bind-private
+| 10
+[exit 0]
+=== list-assign
+| 5 6
+[exit 0]
+=== list-assign-mixed
+| 5 6
+| 89
+[exit 0]
+=== list-assign-private-swap
+| 2 1
+[exit 0]
+=== list-assign-refused
+[exit 1 X::AdHoc]
+=== through-carray-element
+| 3 3
+[exit 0]
+=== through-array-element
+| 4
+| 4
+| 3
+[exit 0]
+=== through-hash-value
+| 7
+[exit 0]
+=== through-call
+| 9
+[exit 0]
+=== through-embedded-struct
+| 6
+| 3 8
+[exit 0]
+=== through-pointer-member
+| 51
+| 53
+[exit 0]
+=== through-attribute-of-a-class
+| 5
+[exit 0]
+=== through-quoted-name
+| 3
+| 4
+[exit 0]
+=== through-user-rw-method
+| 6
+| 20
+| 21
+[exit 0]
+=== op-through-call-runs-once
+| 9 3
+[exit 0]
+=== dot-assign-through-call-runs-once
+| 2 1
+[exit 0]
+=== step-through-call-runs-once
+| 2 1
+[exit 0]
+=== union-field
+| 513 1
+| 519
+[exit 0]
+=== not-rw-op
+[exit 1 X::Assignment::RO]
+=== not-rw-step
+[exit 1 ?]
+=== not-rw-dot-assign
+[exit 1 X::Assignment::RO]
+=== not-rw-parameter
+[exit 1 X::Parameter::RW]
+=== not-rw-list-assign
+[exit 1 X::Assignment::RO]
+=== not-rw-inside-the-class
+| 4
+[exit 0]
+=== a-copy-is-a-value
+| 1 2 2
+[exit 0]
+=== value-parameter-is-a-value
+| 2 1
+[exit 0]
+=== two-fields-one-statement
+| 11 12
+| 24
+[exit 0]
+=== two-structs-one-statement
+| 101 2
+[exit 0]
+=== topic-for
+| 109
+[exit 0]
+=== topic-given
+| 5
+| 44
+[exit 0]
+=== bind-accessor
+| 77
+| 12
+[exit 0]
+=== field-var-name
+| IntAttrRef
+| NumAttrRef
+[exit 0]
+=== ordinary-class-native-attribute
+| 15 2
+[exit 0]
+=== assign-through-call
+| 5
+| 6
+| 7
+[exit 0]
+=== assign-through-pointer-member
+| 7
+| 9
+[exit 0]
+=== assign-through-embedded-struct
+| 5
+| 9
+| 0
+[exit 0]
+=== assign-through-hash-and-array
+| 5
+| 6
+| 7
+[exit 0]
+=== assign-refused-through-call
+[exit 1 X::AdHoc]
+=== not-rw-assign
+[exit 1 X::Assignment::RO]
+=== not-rw-assign-through-call
+[exit 1 X::Assignment::RO]
