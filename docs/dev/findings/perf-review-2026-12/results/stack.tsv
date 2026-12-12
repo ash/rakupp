@@ -1,0 +1,16 @@
+shape	lane	bytes_level	deepest	ms	rss_mib
+sub	interp	80	99000	7	17
+sub	walk	10358	99000	146	986
+sub	rakudo	1900	1000000	2427	1070
+sub-block	interp	446	99000	10	52
+sub-block	walk	11561	80000	114	892
+sub-block	rakudo	2041	1000000	2772	1208
+method	interp	22841	40000	112	882
+method	walk	22838	40000	111	882
+method	rakudo	1948	1000000	2485	1170
+multi	interp	16286	49000	105	768
+multi	walk	16285	49000	107	768
+multi	rakudo	2197	1000000	2560	1260
+closure	interp	12327	80000	100	950
+closure	walk	12330	80000	102	950
+closure	rakudo	1911	1000000	2227	1054

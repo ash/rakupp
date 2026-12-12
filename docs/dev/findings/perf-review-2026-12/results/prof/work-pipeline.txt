@@ -1,0 +1,87 @@
+total worker self samples: 3101
+ 16.7%    518  rakupp::Interpreter::callCallableRaw
+  9.0%    279  rakupp::applyArithGeneral
+  8.7%    271  rakupp::Interpreter::evalIndex
+  6.6%    205  rakupp::Interpreter::eval
+  5.6%    175  _platform_memcmp
+  4.2%    129  ???
+  3.1%     97  rakupp::Value::operator=
+  3.0%     94  rakupp::Interpreter::evalBinary
+  2.7%     85  rakupp::BigInt::fitsLL
+  2.7%     83  rakupp::hashSubKey
+  2.2%     69  rakupp::Value::toStr
+  2.0%     63  rakupp::RVec<rakupp::Value>::destroyAll
+  2.0%     63  rakupp::applyArith
+  2.0%     61  rakupp::RVec<rakupp::Value>::growAndBuild<rakupp::Value const&>
+  1.5%     47  _platform_memmove
+  1.4%     43  rakupp::Interpreter::methodCallTail
+  1.4%     42  rakupp::Interpreter::callCallable
+  1.2%     38  _tlv_get_addr
+  1.2%     38  rakupp::ValueHash::scanSmall
+  1.2%     37  rakupp::Env::define
+  1.1%     33  rakupp::Interpreter::exec
+  0.9%     27  rakupp::isSetOpStr
+  0.8%     25  rakupp::FramePool::acquire
+  0.8%     25  DYLD-STUB$$memcmp
+  0.8%     24  rakupp::smallRatLane
+  0.7%     23  rakupp::BigInt::toLL
+  0.7%     23  rakupp::FramePool::release
+  0.7%     23  rakupp::Interpreter::attachPads
+  0.7%     22  DYLD-STUB$$memmove
+  0.7%     21  rakupp::Interpreter::SlotStripe::SlotStripe
+  0.7%     21  rakupp::listOfContainersRead
+  0.6%     20  rakupp::Value::Value
+  0.6%     19  rakupp::strLitValue
+  0.6%     18  rakupp::paramTakesValue
+  0.5%     17  std::__murmur2_or_cityhash<unsigned long, 64ul>::operator
+  0.5%     17  rakupp::ValueHash::find
+  0.5%     16  rakupp::detonateFailureKey
+  0.5%     15  rakupp::Env::forEachLiveSlot<rakupp::Env::cycleNoteSlots
+  0.5%     15  rakupp::Interpreter::copyOutRw
+  0.5%     14  rakupp::RVec<rakupp::Value>::relocate
+  0.4%     13  rakupp::RVec<rakupp::Value>::alloc
+  0.4%     13  rakupp::DepthGuard::DepthGuard
+  0.4%     13  rakupp::Interpreter::keySubscriptIsSlice
+  0.4%     13  rakupp::Interpreter::padPtrIn
+  0.4%     13  rakupp::isStarKey
+  0.4%     13  rakupp::Value::toInt
+  0.4%     12  rakupp::cycleNoteSlow
+  0.4%     12  rakupp::DynStack::push_back
+  0.4%     11  rakupp::Value::hash
+  0.4%     11  rakupp::Value::orderVal
+  0.3%     10  rakupp::
+  0.3%     10  std::basic_string<char>::append
+  0.3%     10  rakupp::userClassTypeObj
+  0.3%     10  rakupp::Interpreter::uninitOperand
+  0.3%      9  rakupp::Interpreter::hoistExprDecls
+  0.2%      7  DYLD-STUB$$std::basic_string<char>::append
+  0.2%      6  rakupp::isPlatformHash
+  0.2%      5  DYLD-STUB$$memcpy
+  0.2%      5  rakupp::Interpreter::CatchReg::CatchReg
+  0.2%      5  rakupp::Interpreter::captureBodyEnds
+  0.1%      4  rakupp::Interpreter::whateverArrivedAsValue
+  0.1%      4  rakupp::RVec<rakupp::Value>::push_back
+  0.1%      3  rakupp::tagTemporal
+  0.1%      3  rakupp::RVec<rakupp::Value>::RVec
+  0.1%      3  rakupp::toList
+  0.1%      2  rakupp::hyperSmartmatchOverCode
+  0.1%      2  std::__stable_sort<std::_ClassicAlgPolicy, rakupp::Interpreter::methodCallTail
+  0.1%      2  rakupp::Interpreter::subscriptKey
+  0.1%      2  rakupp::Interpreter::rereadAssigned
+  0.1%      2  rakupp::Interpreter::applyBinOp
+  0.1%      2  rakupp::reduceArrayElems
+  0.1%      2  std::__hash_table<std::__hash_value_type<std::basic_string<char>, rakupp::Value>, rakupp::SlabAlloc<std::pair<std::basic_string<char> const, rakupp::V
+  0.0%      1  std::__stable_sort_move<std::_ClassicAlgPolicy, rakupp::Interpreter::methodCallTail
+  0.0%      1  std::__destroy_at[abi:nqe220106]<std::pair<std::basic_string<char> const, rakupp::Value>>
+  0.0%      1  _platform_memset
+  0.0%      1  rakupp::EnvVars::added
+  0.0%      1  rakupp::ChainStep::mapStep
+  0.0%      1  rakupp::endlessReduce
+  0.0%      1  std::__function::__func<rakupp::Interpreter::methodCallTail
+  0.0%      1  rakupp::BigInt::BigInt
+  0.0%      1  rakupp::Value::setRatParts
+  0.0%      1  std::__function::__func<rakupp::whateverInfixCurry
+  0.0%      1  rakupp::Interpreter::materializeLazy
+  0.0%      1  std::__hash_table<std::__hash_value_type<std::basic_string<char>, rakupp::Value>, rakupp::SlabAlloc<std::pair<std::basic_string<char> const, rakupp::V
+  0.0%      1  _platform_strlen
+  0.0%      1  rakupp::itemizeScalar

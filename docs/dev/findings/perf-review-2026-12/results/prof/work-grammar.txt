@@ -1,0 +1,204 @@
+total worker self samples: 2978
+ 14.6%    434  rakupp::fillMatchLevel<rakupp::Interpreter::grammarParse
+ 10.8%    323  std::__invoke_result_impl<void, rakupp::Interpreter::grammarParse
+  9.2%    275  rakupp::LtmNfa::rank
+  4.0%    120  ???
+  3.9%    116  std::__if_likely_else[abi:nqe220106]<rakupp::ParseNode& std::vector<rakupp::ParseNode>::emplace_back<rakupp::ParseNode>
+  3.6%    107  rakupp::LtmNfa::classMatch
+  2.8%     84  _xzm_xzone_malloc_tiny
+  2.7%     79  rakupp::BodyPool::refill
+  2.5%     75  rakupp::Interpreter::grammarParse
+  2.5%     73  _xzm_xzone_malloc_freelist_outlined
+  2.3%     68  _xzm_free
+  1.9%     58  std::__uninitialized_allocator_relocate[abi:nqe220106]<std::allocator<rakupp::GrammarFast::Fire>, rakupp::GrammarFast::Fire*>
+  1.6%     49  _platform_memcmp
+  1.6%     47  rakupp::Interpreter::methodCallPart2
+  1.3%     39  rakupp::CowStr::store
+  1.3%     38  <deduplicated_symbol>
+  1.0%     30  _xzm_xzone_malloc
+  1.0%     30  rakupp::Interpreter::methodCallInner
+  1.0%     29  rakupp::Interpreter::methodCallPart3
+  0.9%     27  _platform_memmove
+  0.9%     26  rakupp::GrammarFast::first
+  0.8%     25  rakupp::Interpreter::evalIndex
+  0.8%     25  rakupp::ParseNode::~ParseNode
+  0.8%     24  _free
+  0.7%     22  _platform_memset
+  0.6%     18  rakupp::Interpreter::methodCall
+  0.6%     17  rakupp::Regex::matchNode
+  0.5%     16  operator new
+  0.5%     16  rakupp::Value::toStr
+  0.5%     16  rakupp::gbProp
+  0.5%     15  rakupp::Interpreter::invokeMethod
+  0.5%     15  rakupp::charClassMatch
+  0.5%     14  rakupp::uniClusterEndUtf8
+  0.4%     13  _tlv_get_addr
+  0.4%     13  rakupp::Interpreter::eval
+  0.4%     13  rakupp::charClassCp
+  0.4%     13  rakupp::GrammarFast::repGrab
+  0.4%     13  std::__if_likely_else[abi:nqe220106]<rakupp::GrammarFast::Fire& std::vector<rakupp::GrammarFast::Fire>::emplace_back<rakupp::GrammarFast::Fire>
+  0.4%     13  std::vector<rakupp::ParseNode>::__swap_out_circular_buffer
+  0.4%     12  malloc_type_malloc
+  0.4%     12  rakupp::Interpreter::methodCallPart1c
+  0.4%     12  rakupp::RVec<rakupp::Value>::destroyAll
+  0.4%     11  std::__hash_table<std::__hash_value_type<std::basic_string<char>, rakupp::Value*>>::find<std::basic_string<char>>
+  0.4%     11  rakupp::ValueExt::cw
+  0.4%     11  rakupp::Interpreter::methodCallPart1b
+  0.4%     11  rakupp::Interpreter::evalUnary
+  0.4%     11  rakupp::Interpreter::evalCall
+  0.4%     11  std::__if_likely_else[abi:nqe220106]<rakupp::GrammarFast::Ent& std::vector<rakupp::GrammarFast::Ent>::emplace_back<rakupp::GrammarFast::Ent>
+  0.3%     10  rakupp::ChunkList<rakupp::ValueHash::Entry>::emplace_back<std::basic_string<char>, rakupp::Value, unsigned long long&>
+  0.3%     10  rakupp::Interpreter::evalRareExpr
+  0.3%      9  DYLD-STUB$$memcmp
+  0.3%      9  rakupp::Interpreter::methodCallTail
+  0.3%      9  mach_absolute_time
+  0.3%      9  rakupp::GrammarFast::callBody
+  0.3%      8  std::__murmur2_or_cityhash<unsigned long, 64ul>::operator
+  0.3%      8  rakupp::RVec<rakupp::Value>::alloc
+  0.2%      7  rakupp::Value::Value
+  0.2%      7  rakupp::ChainStep::mapStep
+  0.2%      7  rakupp::RVec<rakupp::Value>::growAndBuild<rakupp::Value const&>
+  0.2%      7  rakupp::Interpreter::evalMethodCallExpr
+  0.2%      7  rakupp::Interpreter::evalArgs
+  0.2%      7  DYLD-STUB$$free
+  0.2%      6  std::__function::__func<rakupp::Interpreter::grammarParse
+  0.2%      6  ___chkstk_darwin
+  0.2%      6  std::__hash_table<std::__hash_value_type<std::basic_string_view<char>, std::shared_ptr<rakupp::ClassInfo>>>::find<std::basic_string_view<char>>
+  0.2%      6  rakupp::Interpreter::evalVarExpr
+  0.2%      6  rakupp::stampMatchGrammar
+  0.2%      6  rakupp::GrammarFast::altOrder
+  0.2%      5  rakupp::Value::xw
+  0.2%      5  DYLD-STUB$$memcpy
+  0.2%      5  rakupp::DepthGuard::DepthGuard
+  0.2%      5  std::__optional_destruct_base<rakupp::Value, false>::~__optional_destruct_base[abi:nqe220106]
+  0.2%      5  DYLD-STUB$$operator delete
+  0.2%      5  DYLD-STUB$$memmove
+  0.2%      5  rakupp::MatchData::MatchData
+  0.2%      5  rakupp::Interpreter::exec
+  0.2%      5  rakupp::Interpreter::bindParams
+  0.2%      5  rakupp::GrammarFast::push
+  0.2%      5  std::vector<std::pair<std::basic_string<char>, std::vector<rakupp::ParseNode>>>::insert
+  0.2%      5  rakupp::GrammarFast::freeze
+  0.1%      4  rakupp::ValueHash::insertNew
+  0.1%      4  DYLD-STUB$$operator new
+  0.1%      4  std::__function::__func<rakupp::Interpreter::evalMethodCallExpr
+  0.1%      4  rakupp::Value::operator=
+  0.1%      4  rakupp::Interpreter::prefixStringify
+  0.1%      4  rakupp::DynStack::push_back
+  0.1%      4  rakupp::Env::define
+  0.1%      4  rakupp::
+  0.1%      4  std::vector<rakupp::ParseNode>::__emplace_back_slow_path<rakupp::ParseNode>
+  0.1%      3  _xzm_segment_group_find_and_allocate_chunk
+  0.1%      3  DYLD-STUB$$pthread_mutex_lock
+  0.1%      3  rakupp::matchForce
+  0.1%      3  rakupp::Interpreter::callCallableRaw
+  0.1%      3  rakupp::forceLazyImpl
+  0.1%      3  rakupp::ValueHash::scanSmall
+  0.1%      3  std::mutex::lock
+  0.1%      3  rakupp::Interpreter::typeLacksMethod
+  0.1%      3  rakupp::Interpreter::padPtrIn
+  0.1%      3  rakupp::Interpreter::matchSubscriptAdverb
+  0.1%      3  rakupp::pureSubscriptBase
+  0.1%      3  rakupp::Value::setPairVal
+  0.1%      3  rakupp::Value::mdW
+  0.1%      3  rakupp::builtinTakesListAsIs
+  0.1%      3  std::__hash_table<std::__hash_value_type<std::basic_string<char>, std::function<rakupp::Value 
+  0.1%      3  std::__hash_table<std::__hash_value_type<std::basic_string<char>, rakupp::Value>, rakupp::SlabAlloc<std::pair<std::basic_string<char> const, rakupp::V
+  0.1%      3  rakupp::Interpreter::stateFrameOf
+  0.1%      3  rakupp::Interpreter::checkRetType
+  0.1%      3  DYLD-STUB$$malloc_type_malloc
+  0.1%      3  std::__uninitialized_allocator_relocate[abi:nqe220106]<std::allocator<rakupp::GrammarFast::Ent>, rakupp::GrammarFast::Ent*>
+  0.1%      3  rakupp::FlatMap<std::vector<rakupp::ParseNode>>::operator[]
+  0.1%      3  DYLD-STUB$$memset
+  0.1%      2  std::mutex::unlock
+  0.1%      2  xzm_malloc_zone_malloc_type_malloc
+  0.1%      2  pthread_mutex_unlock
+  0.1%      2  rakupp::RVec<rakupp::Value>::relocate
+  0.1%      2  rakupp::RVec<rakupp::Value>::growAndBuild<rakupp::Value>
+  0.1%      2  rakupp::Interpreter::unicodeMethod
+  0.1%      2  rakupp::Interpreter::materializeLazy
+  0.1%      2  rakupp::coerceHash
+  0.1%      2  rakupp::ChainStep::seqOver
+  0.1%      2  rakupp::Interpreter::elemSmileyOf
+  0.1%      2  rakupp::operator==<5ul>
+  0.1%      2  rakupp::isJunction
+  0.1%      2  rakupp::Interpreter::builtinExtMethod
+  0.1%      2  rakupp::Interpreter::methodCallEntry
+  0.1%      2  rakupp::Interpreter::uninitMethodShape
+  0.1%      2  std::__shared_ptr_emplace<rakupp::SeqToken, rakupp::SlabAlloc<rakupp::SeqToken>>::__on_zero_shared_weak
+  0.1%      2  rakupp::Value::str
+  0.1%      2  rakupp::strLitValue
+  0.1%      2  rakupp::Interpreter::leanMethodCall
+  0.1%      2  rakupp::Ref<rakupp::StrBody const>::destroy
+  0.1%      2  rakupp::Interpreter::evalValueOf
+  0.1%      2  rakupp::detonateFailureKey
+  0.1%      2  rakupp::hashSubKey
+  0.1%      2  rakupp::Value::hash
+  0.1%      2  rakupp::Interpreter::strOf
+  0.1%      2  std::__function::__func<rakupp::Interpreter::registerBuiltinsPart2
+  0.1%      2  rakupp::isMuTypeObject
+  0.1%      2  rakupp::paramTakesValue
+  0.1%      2  rakupp::Interpreter::bodyMayUseTopic
+  0.1%      2  rakupp::Interpreter::bindRoutineParams
+  0.1%      2  std::__destroy_at[abi:nqe220106]<std::pair<std::basic_string<char> const, rakupp::Value>>
+  0.1%      2  rakupp::FramePool::acquire
+  0.1%      2  rakupp::EnvParent::operator=
+  0.1%      2  std::vector<rakupp::ExecContext::CallSite>::push_back[abi:nqe220106]
+  0.1%      2  rakupp::rtIsDefined
+  0.1%      2  rakupp::Body<rakupp::MatchData>::destroySelf
+  0.1%      2  rakupp::GrammarFast::cut
+  0.1%      2  rakupp::regexStackCheck
+  0.1%      2  std::vector<std::pair<std::basic_string<char>, std::pair<long, long>>>::insert
+  0.1%      2  rakupp::FlatMap<std::pair<long, long>>::operator[]
+  0.1%      2  rakupp::ParseNode::ParseNode
+  0.1%      2  rakupp::GrammarFast::callName
+  0.1%      2  std::basic_string<char>::operator=
+  0.1%      2  std::__split_buffer<std::pair<std::basic_string<char>, std::vector<rakupp::ParseNode>>>::emplace_back<std::pair<std::basic_string<char>, std::vector<r
+  0.0%      1  pthread_mutex_lock
+  0.0%      1  _xzm_xzone_find_and_malloc_from_freelist_chunk
+  0.0%      1  rakupp::ValueHash::operator[]
+  0.0%      1  rakupp::Value::hashRef
+  0.0%      1  DYLD-STUB$$std::mutex::lock
+  0.0%      1  __mprotect
+  0.0%      1  rakupp::Value::array
+  0.0%      1  rakupp::Interpreter::callCallable
+  0.0%      1  rakupp::Value::setHash
+  0.0%      1  rakupp::isEnumTypeObject
+  0.0%      1  rakupp::CowStr::takeView
+  0.0%      1  rakupp::decontCopied
+  0.0%      1  rakupp::Interpreter::hashContext
+  0.0%      1  rakupp::Interpreter::nativeElemTypeOf
+  0.0%      1  DYLD-STUB$$strlen
+  0.0%      1  rakupp::CowStr::empty
+  0.0%      1  rakupp::Callable::~Callable
+  0.0%      1  rakupp::payloadReleaseSlow
+  0.0%      1  std::__shared_ptr_emplace<rakupp::SeqToken, rakupp::SlabAlloc<rakupp::SeqToken>>::__on_zero_shared
+  0.0%      1  std::binary_search[abi:nqe220106]<std::__wrap_iter<unsigned long long const*>, unsigned long long>
+  0.0%      1  std::basic_string<char>::substr[abi:nqe220106]
+  0.0%      1  std::basic_string<char>::rfind[abi:nqe220106]
+  0.0%      1  _platform_strlen
+  0.0%      1  rakupp::StrBody::~StrBody
+  0.0%      1  rakupp::Interpreter::fatalCheckedMethodCall
+  0.0%      1  rakupp::ValueHash::find
+  0.0%      1  rakupp::isStarKey
+  0.0%      1  rakupp::listOfContainersRead
+  0.0%      1  rakupp::Value::pair
+  0.0%      1  rakupp::exprNamesContainer
+  0.0%      1  std::__hash_table<std::__hash_value_type<std::basic_string<char>, rakupp::Value>, rakupp::SlabAlloc<std::pair<std::basic_string<char> const, rakupp::V
+  0.0%      1  OUTLINED_FUNCTION_116
+  0.0%      1  OUTLINED_FUNCTION_287
+  0.0%      1  OUTLINED_FUNCTION_123
+  0.0%      1  rakupp::FramePool::release
+  0.0%      1  rakupp::PooledFrame::~PooledFrame
+  0.0%      1  std::shared_ptr<rakupp::Env>::~shared_ptr[abi:nqe220106]
+  0.0%      1  DYLD-STUB$$std::basic_string<char>::operator=
+  0.0%      1  std::__hash_table<std::basic_string<char>>::find<std::basic_string<char>>
+  0.0%      1  rakupp::MatchData::~MatchData
+  0.0%      1  rakupp::cycleForget
+  0.0%      1  DYLD-STUB$$_platform_bzero
+  0.0%      1  std::vector<std::pair<long, long>>::assign
+  0.0%      1  rakupp::GrammarFast::oneByteAt
+  0.0%      1  rakupp::Regex::listCapsPtr
+  0.0%      1  rakupp::GrammarFast::leaveSingle
+  0.0%      1  std::vector<std::pair<std::basic_string<char>, std::pair<long, long>>>::__init_with_size[abi:nqe220106]<std::pair<std::basic_string<char>, std::pair<l
+  0.0%      1  rakupp::GrammarMatcher::fastParse

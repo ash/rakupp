@@ -1,0 +1,26 @@
+Bytes of C++ stack one Raku call level holds on the tree walk, by function.
+From frames.zsh on build-g at 5.12.0-59-g630ec947, arm64 macOS, one level cut
+out of the listing. The totals agree with the RSS difference in stack.tsv.
+
+sub d($n) { $n == 0 ?? 0 !! 1 + d($n - 1) }             9,920 bytes a level
+
+   3344  rakupp::Interpreter::evalBinary        1 + d(...)
+   2160  rakupp::Interpreter::evalCall          d(...)
+   1520  rakupp::Interpreter::exec              the body's statement
+    944  rakupp::Interpreter::eval              the ?? !!
+    944  rakupp::Interpreter::eval              the call
+    592  rakupp::Interpreter::callPlainSub      (callCallableRaw tail-calls it)
+    416  rakupp::Interpreter::callCallable
+
+class C { method d($n) { $n == 0 ?? 0 !! 1 + self.d($n - 1) } }   22,336 bytes a level
+
+  11280  rakupp::Interpreter::methodCallInner
+   3344  rakupp::Interpreter::evalBinary
+   1744  rakupp::Interpreter::invokeMethod
+   1552  rakupp::Interpreter::methodCall
+   1520  rakupp::Interpreter::exec
+    944  rakupp::Interpreter::eval
+    832  rakupp::Interpreter::invokeMethodChain
+    624  rakupp::Interpreter::fatalCheckedMethodCall
+    272  rakupp::Interpreter::leanMethodCall
+    224  rakupp::Interpreter::methodCallOwnType

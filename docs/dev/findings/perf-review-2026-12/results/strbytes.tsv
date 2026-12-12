@@ -1,0 +1,44 @@
+method	ascii	uni
+(build: 'unit' x N)	-19.8	255.1
+.chars	0.1	0.0
+.codes	1.1	17.2
+.chop	473.0	449.5
+.chomp	14.4	14.0
+.substr(5, 3)	0.1	0.4
+.substr(*-3)	0.2	0.2
+.substr(K, 3)	-0.0	-0.2
+.ends-with("zz")	0.1	-0.2
+.starts-with("zz")	0.2	0.1
+.contains("zz")	0.2	0.5
+.index("zz")	0.4	0.3
+.rindex("zz")	7.1	7.1
+.uc	4.0	1410.5
+.lc	3.8	1336.0
+.tc	1.3	727.0
+.flip	158.4	152.6
+.trim	0.5	0.1
+.trim-trailing	0.4	0.5
+.comb.elems	667.1	632.1
+.words.elems	74.2	85.0
+.lines.elems	14.4	14.3
+.split(" ").elems	71.2	103.9
+.ords.elems	349.9	338.6
+.encode.elems	0.6	-0.2
+.NFC.elems	349.9	338.9
+.subst("zz", "y")	0.6	0.5
+.subst("zz", "y", :g)	0.7	0.7
+.subst(/zz/, "y")	1.5	1.2
+.trans("z" => "y")	213.7	240.2
+ ~~ /zz/	0.8	1.3
+ ~~ /^ \w+ $/	239.2	225.5
+.match(/\w+/, :g).elems	675.7	802.8
+.comb(/\w+/).elems	171.1	325.1
+ eq $t	0.6	0.4
+.Int	170.9	160.8
+.hash	0.4	0.5
+ ~ "x"	2.9	7.4
+.raku.chars	63.9	445.0
+.gist.chars	1.6	22.1
+.fmt("%s").chars	1.6	22.2
+.indent(2).chars	146.2	161.7
+.samecase("A").chars	383.2	385.7
