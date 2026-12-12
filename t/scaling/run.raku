@@ -330,16 +330,11 @@ work 'eval-small',       Q｢use MONKEY-SEE-NO-EVAL; my $s = 0; $s += EVAL('1') 
 # that fixes it ends by taking the mark off.
 work 'match-pos-walk',   Q｢my $s = 'ab 12 ' x @N@; my $p = 3; my $t = 0; while $p < $s.chars { $t += $s.match(/\d+/, :pos($p)).to; $p += 6 }｣, :n(2000);
 work 'match-continue-walk', Q｢my $s = 'ab 12 ' x @N@; my $p = 0; my $t = 0; while $s.match(/\d+/, :c($p)) -> $m { $t++; $p = $m.to }｣, :n(2000);
-work 'array-tail-peek',  Q｢my @a = ^@N@; my $t = 0; $t += @a.tail for ^@N@;｣, :n(500),
-     :known('S3: .tail copies the array to read its last element');
-work 'array-head-peek',  Q｢my @a = ^@N@; my $t = 0; $t += @a.head for ^@N@;｣, :n(500),
-     :known('S3: .head copies the array to read its first element');
-work 'array-first-hit',  Q｢my @a = ^@N@; my $t = 0; $t += @a.first(* >= 0) for ^@N@;｣, :n(500),
-     :known('S3: .first copies the array before it tests the first element');
-work 'range-elems',      Q｢my $r = 1 .. @N@; my $t = 0; $t += $r.elems for ^@N@;｣, :n(500),
-     :known('S4: .elems of a Range held in a variable builds the list to count it');
-work 'range-index',      Q｢my $r = 1 .. @N@; my $t = 0; $t += $r[5] for ^@N@;｣, :n(500),
-     :known('S4: an index into a Range held in a variable builds the list first');
+work 'array-tail-peek',  Q｢my @a = ^@N@; my $t = 0; $t += @a.tail for ^@N@;｣, :n(500);
+work 'array-head-peek',  Q｢my @a = ^@N@; my $t = 0; $t += @a.head for ^@N@;｣, :n(500);
+work 'array-first-hit',  Q｢my @a = ^@N@; my $t = 0; $t += @a.first(* >= 0) for ^@N@;｣, :n(500);
+work 'range-elems',      Q｢my $r = 1 .. @N@; my $t = 0; $t += $r.elems for ^@N@;｣, :n(500);
+work 'range-index',      Q｢my $r = 1 .. @N@; my $t = 0; $t += $r[5] for ^@N@;｣, :n(500);
 work 'str-chop-loop',    Q｢my $s = 'abcdef' x @N@; my $t = 0; while $s.chars { $t++; $s .= chop }｣, :n(250),
      :known('S7: .chop rebuilds the string a code point at a time, so a loop of them is quadratic with a large constant');
 work 'str-interpolate-growing', Q｢my $s = ''; $s = "$s,$_" for ^@N@;｣, :n(2000),

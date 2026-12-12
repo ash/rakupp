@@ -1,0 +1,59 @@
+# `@stack.tail`, `@queue.head` and `@a.first(…)` copied the array to hand
+# over one element, and `$r.elems`, `$r[5]` on a Range in a variable built
+# the list to answer (docs/dev/findings/PERF-REVIEW-2026-12-12.md, S3, S4).
+# Now a plain Array and an Int Range answer them from where the elements are.
+# The class: `.head`, `.tail`, `.first`, `.elems`, `.end` and an index give
+# the element, the count, the item-ness and the write-through the general
+# road gave — for an Array, a List, a typed, native, shaped, sparse, default
+# or lazy array, for every kind of Range, with no argument, a count, `*`, a
+# WhateverCode, a matcher or an adverb.
+=== head-and-tail-of-an-array
+my @a = 3, 1, 4, 1, 5; say @a.head, @a.tail; say @a.head(2), @a.tail(2); say @a.head(0), @a.tail(0); say @a.head(99), @a.tail(99); say @a.head(-1), @a.tail(-2); say @a.head(*-1), @a.tail(*-2); say @a.head(*), @a.tail(Inf);
+=== of-an-empty-one
+my @e; say @e.head.raku, @e.tail.raku, @e.first.raku; say @e.head(2).raku, @e.tail(2).raku; say ().head.raku, ().tail.raku; say @e.first(* > 1).raku; my Int @t; say @t.tail.raku;
+=== what-kind-of-thing-comes-back
+my @a = 1, 2, 3; say @a.head(2).^name, ' ', @a.tail(2).^name, ' ', @a.head.^name; say (1, 2, 3).head(2).^name; say @a.head(2).raku; say (1, 2, 3).tail(2).raku; say @a.tail(1).raku, @a.head(1).elems;
+=== an-element-that-is-an-array
+my @r = [1, 2], [3, 4], [5, 6]; say @r.head.raku, @r.tail.raku, @r.first.raku; my $n = 0; $n++ for @r.head; $n++ for @r.tail; say $n; say @r.head(2).raku; say @r.tail.elems; my @c = @r.tail; say @c.elems; say ([1, 2], [3, 4]).head.raku; $n = 0; $n++ for ([1, 2], [3, 4]).tail; say $n;
+=== an-element-that-is-a-hash
+my @r = { a => 1 }, { b => 2 }; say @r.head.raku, @r.tail.raku; my $n = 0; $n++ for @r.tail; say $n; say @r.first(*.<b>).raku; say @r.first({ .<a> }).raku;
+=== writing-through-what-came-back
+my @a = 1, 2, 3, 4; $_ *= 10 for @a.head(2); say @a; $_++ for @a.tail(1); say @a; @a.head = 7; say @a; @a.tail++; say @a; my @b = 1, 2, 3; @b.head(2).map({ $_ = 0 }); say @b;
+=== first-with-a-matcher
+my @a = 3, 1, 4, 1, 5, 9; say @a.first(* > 3); say @a.first({ $_ %% 2 }); say @a.first(1); say @a.first(Int); say @a.first(/9/); say @a.first(* > 99).raku; say @a.first(4 | 5); say @a.first(-> $x { $x == 5 }); say @a.first(Str).raku; say <a bb ccc>.first(*.chars > 1);
+=== first-with-adverbs
+my @a = 3, 1, 4, 1, 5, 9; say @a.first(* > 3, :k); say @a.first(* > 3, :p); say @a.first(* > 3, :kv); say @a.first(* < 4, :end); say @a.first(* < 4, :end, :k); say @a.first(:end); say @a.first(* > 3, :v); say @a.first(* > 3, :!k);
+=== first-whose-block-writes
+my @a = 1, 2, 3; say @a.first({ $_ *= 2; $_ > 3 }); say @a; my @b = [1], [2]; say @b.first({ .push(0); .elems > 1 }).raku; say @b.raku; my @c = 1, 2, 3; say @c.first({ $_ == 2 }).VAR.^name; my @d = 1, 2; say @d.first(-> $x is rw { $x++; False }).raku; say @d;
+=== first-whose-block-changes-the-array
+my @a = 1, 2, 3; my $n = 0; say @a.first({ $n++; @a.push(9) if $n == 1; $_ == 9 }); say @a.elems; my @b = 1, 2, 3, 4; say @b.first({ @b.pop if $_ == 1; $_ == 4 }).raku;
+=== first-and-control-flow
+my @a = 1, 2, 3; sub f { @a.first({ return 'out' if $_ == 2; False }); 'end' }; say f(); say (try @a.first({ die 'no' if $_ == 3; False })) // $!.message; say @a.first({ next if $_ == 1; $_ > 0 });
+=== typed-and-native-arrays
+my Int @t = 5, 6, 7; say @t.head, @t.tail, @t.first(* > 5); say @t.head(2).raku; my int @n = 5, 6, 7; say @n.head, @n.tail, @n.first(* > 5); say @n.tail(2); say @n.head.^name; my num @f = 1e0, 2e0; say @f.tail; my str @s = <a b>; say @s.head, @s.first(/b/);
+=== shaped-sparse-and-default
+my @s[3] = 1, 2, 3; say @s.head, @s.tail, @s.head(2); my @h; @h[3] = 1; say @h.head.raku, @h.tail.raku, @h.head(2).raku, @h.first.raku; say @h.first(*.defined); my @d is default(7); @d[2] = 1; say @d.head, @d.tail, @d.head(2), @d.first(* == 7);
+=== lazy-arrays-and-seqs
+my @l = lazy 1 .. 5; say @l.head, @l.head(2), @l.first(* > 2); say @l.tail; my $s = (1 .. 5).map(* * 2); say $s.head; say (1 .. 5).map(* * 2).tail(2); say (1 .. 5).grep(* %% 2).first; my @g = gather { take $_ for 1 .. 4 }; say @g.tail, @g.head, @g.first(* > 1);
+=== an-attribute-and-a-held-list
+class C { has @.a = 4, 5, 6; has $.l = (7, 8, 9); method t { @!a.tail + @!a.head + @!a.first(* > 4) } }; my $c = C.new; say $c.t; say $c.a.tail, $c.l.tail, $c.l.head(2), $c.l.first(* > 7); my $r = [1, [2, 3]]; say $r.tail.raku, $r.head, $r.tail.tail;
+=== a-stack-and-a-queue
+my @st; my $t = 0; for ^50 { @st.push($_); $t += @st.tail; @st.pop if $_ %% 3 }; say $t, ' ', @st.elems, ' ', @st.tail; my @q = ^20; my $h = 0; while @q { $h += @q.head; @q.shift }; say $h; say @q.head.raku;
+=== a-user-class-that-is-a-list
+class L is Array { method tail { 'mine' } }; my $l = L.new(1, 2, 3); say $l.tail, $l.head, $l.first(* > 1); my @a = 1, 2, 3; my $m = @a but role { method head { 'role' } }; say $m.head, $m.tail; use MONKEY-TYPING; augment class Array { method first-plus { self.first + 1 } }; say @a.first-plus;
+=== range-elems-and-end
+my $r = 1 .. 10; say $r.elems, ' ', $r.end; say (1 ^..^ 10).elems, (1 ^.. 10).end, (1 ..^ 10).elems; say (5 .. 1).elems, (5 .. 1).end; say (3 .. 3).elems; say (-3 .. 3).elems; say (1 .. 10 ** 12).elems; say (0 ..^ 0).elems; say ^7 .elems; say (1 .. 2 ** 62).elems;
+=== range-elems-of-other-kinds
+say ('a' .. 'e').elems; say (1.5 .. 4).elems; say (1 .. 4.5).elems; say (1 .. 10 ** 30).elems > 10 ** 29; say (try (1 .. *).elems) // $!.^name; say (1/2 .. 5/2).elems; say (1e0 .. 3e0).elems; say ('aa' .. 'ad').end;
+=== range-head-and-tail
+my $r = 3 .. 9; say $r.head, $r.tail; say $r.head(2), $r.tail(2); say $r.head(0), $r.tail(99); say $r.head(2).^name, ' ', $r.tail(2).raku; say (3 ^..^ 9).head, (3 ^..^ 9).tail; say (5 .. 1).head.raku, (5 .. 1).tail.raku, (5 .. 1).head(2).raku; say $r.tail(*-5), $r.head(*-5); say (1 .. 10 ** 6).tail, (1 .. 10 ** 6).tail(2); say $r.head.^name;
+=== range-head-of-other-kinds
+say ('a' .. 'e').head, ('a' .. 'e').tail, ('a' .. 'e').head(2); say (1.5 .. 4).head, (1.5 .. 4).tail, (1.5 .. 4).head(2); say (1 .. *).head, (1 .. *).head(3); say (1 .. 4.5).tail; say (1 .. 10 ** 30).head; say (1 .. 5).first(* > 2), (1 .. 5).first(* > 2, :k), (1 .. 5).first(* < 4, :end);
+=== range-first-without-a-matcher
+say (3 .. 9).first; say (1 .. 5).first(:end); say (5 .. 1).first.raku;
+=== range-indexed
+my $r = 3 .. 9; say $r[0], $r[5], $r[6]; say $r[7].raku; say $r[*-1], $r[*-2]; say $r[1, 2], $r[2 .. 4]; say (try $r[-1]) // $!.^name; say (3 ^..^ 9)[0], (3 ^..^ 9)[4], (3 ^..^ 9)[5].raku; say (1 .. 10 ** 12)[10 ** 11]; my $i = 2; say $r[$i], $r[$i + 1], $r[$i++], $i;
+=== range-indexed-of-other-kinds
+say ('a' .. 'e')[2], (1.5 .. 4)[1], (1 .. *)[5], (1 .. 4.5)[3]; my @a := 1 .. 5; say @a[2], @a.elems, @a.tail; my $r = 1 .. 5; say $r[2.7], $r['3'], $r[True]; say $r[2]:exists, $r[9]:exists; say (5 .. 1)[0].raku;
+=== a-range-walked-by-index
+my $r = 10 .. 500; my $t = 0; $t += $r[$_] for ^$r.elems; say $t; say $r.sum; my $e = 0; $e += $r.elems for ^100; say $e; say $r.end;

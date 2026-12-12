@@ -28885,6 +28885,17 @@ Value Interpreter::evalIndex(Index* idx) {
         // same loop over a lexical.
         // (a packed array's word for a computed key, before arr() unpacks it)
         if (Value w; !early && packedComputedRead(idx, base, early, w)) return w;
+        // An Int Range answers one index by arithmetic: `$r[5]` on a Range in
+        // a variable built the whole list for it (flatten, below). The key is
+        // evaluated once and handed on where it is not a plain index in range.
+        if (long long lo, hi; base.t == VT::Range && !idx->isHash && idx->index->kind != NK::Range &&
+                              !base.b && plainIntRange(base, lo, hi)) {
+            if (!early) early = subscriptKey(idx->index.get());
+            const Value& k = *early;
+            if (k.t == VT::Int && !k.big() && !k.isAllomorph() && k.enumName().empty() && hi >= lo && k.toInt() >= 0 &&
+                (unsigned long long)k.toInt() <= (unsigned long long)hi - (unsigned long long)lo)
+                return Value::integer(lo + k.toInt());
+        }
         ValueList built;
         if (!(base.t == VT::Array && base.arr())) built = base.flatten();
         const ValueList& src = (base.t == VT::Array && base.arr()) ? *base.arr() : built;

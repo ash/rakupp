@@ -1310,6 +1310,75 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg, char sha
         return out;
 }
 
+// `.head`, `.tail`, `.first` of a plain Array and of an Int Range, and a
+// Range's `.elems` and `.end`, answered from where the elements are. The list
+// arm of methodCallTail snapshots its invocant before it looks at the method:
+// `@stack.tail` copied the stack to hand over its last element, and
+// `$r.elems` built the range to count it (PERF-REVIEW-2026-12-12, S3 and S4).
+// The answers are the general arms' own, element for element. False leaves
+// the call to them, before anything ran.
+static bool readWhereItIs(Interpreter& I, const Value& inv, const MName& m, ValueList& args, Value& out) {
+    const bool head = m == "head", tail = m == "tail", first = m == "first";
+    // a count the general arms read as itself: a machine Int (not `*`, not `*-1`)
+    auto plainCount = [&](long long& k) {
+        if (args.size() != 1 || args[0].t != VT::Int || args[0].big() || args[0].isAllomorph() ||
+            !args[0].enumName().empty()) return false;
+        k = std::max(0LL, (long long)args[0].toInt());
+        return true;
+    };
+    if (inv.t == VT::Range) {
+        long long lo, hi, k;
+        if (!(head || tail || first || m == "elems" || m == "end") || inv.b || !plainIntRange(inv, lo, hi)) return false;
+        const unsigned long long un = hi >= lo ? (unsigned long long)hi - (unsigned long long)lo + 1 : 0;
+        if (un > (unsigned long long)LLONG_MAX) return false;
+        const long long n = (long long)un;
+        if (m == "elems" || m == "end") {
+            if (!args.empty()) return false;
+            out = Value::integer(m == "elems" ? n : n - 1);
+            return true;
+        }
+        if (args.empty()) { out = n ? Value::integer(tail ? hi : lo) : Value::nil(); return true; }
+        if (first || !plainCount(k)) return false;
+        if (k > n) k = n;
+        out = Value::array(); out.isList = true;
+        out.arr()->reserve((size_t)k);
+        for (long long j = 0, at = tail ? hi - k + 1 : lo; j < k; j++) out.arr()->push_back(Value::integer(at + j));
+        return true;
+    }
+    if (!(head || tail || first) || !ChainStep::ownElements(inv) || !inv.hashKind.empty() || !inv.enumName().empty())
+        return false;
+    // an Array's element is an item to whoever is handed it (a List's is bare)
+    const bool elemItems = !inv.isList;
+    auto elem = [&](size_t i) { Value e = (*inv.arr())[i]; if (elemItems) itemizeScalar(e); return e; };
+    const size_t n = inv.arr()->size();
+    if (args.empty()) { out = n ? elem(tail ? n - 1 : 0) : Value::nil(); return true; }
+    if (!first) {
+        long long k;
+        if (!plainCount(k)) return false;
+        const size_t cnt = (size_t)std::min<long long>(k, (long long)n), start = tail ? n - cnt : 0;
+        out = Value::array(); out.isList = true;
+        out.arr()->reserve(cnt);
+        for (size_t j = 0; j < cnt; j++) out.arr()->push_back(elem(start + j));
+        endsView(out, inv, n, start);
+        return true;
+    }
+    // `.first(matcher)` with no adverb: the elements in turn, until one is accepted
+    if (args.size() != 1 || args[0].t == VT::Pair || args[0].t == VT::Bool) return false;
+    const Value pred = args[0];
+    const bool aliasable = pred.t == VT::Code;   // (`$_` is the element itself: firstMatchIndex)
+    const Value guard = aliasable ? I.elemAliasGuard(inv, false, "") : Value::any();
+    for (size_t i = 0; i < inv.arr()->size(); i++) {
+        Value cur = elem(i);
+        if (aliasable) aliasTopic(Interpreter::tctx(), &(*inv.arr())[i], guard);
+        if (!matcherAccepts(I, cur, pred)) continue;
+        if (aliasable && i < inv.arr()->size()) cur = elem(i);   // (what the block left there, an item still)
+        out = cur;
+        return true;
+    }
+    out = Value::nil();
+    return true;
+}
+
 // `.first`'s search: the first (or, `fromEnd`, the last) position `pred` accepts,
 // items.size() for none. `$_` aliases the element, as `.map`'s does (through a
 // typed array's guard): `@a.first({ $_ = 9; True })` writes it, and `items`
@@ -3259,6 +3328,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         if (m == "end")   return Value::integer((long long)live.size() - 1);
         // (AT-POS/EXISTS-POS answered in methodCallPart3 before this runs)
     }
+    if (inv.t == VT::Array || inv.t == VT::Range)
+        if (Value w; readWhereItIs(*this, inv, m, args, w)) return w;
     // A MATCH is Positional over its captures, so the list methods work on it:
     // `$0.flatmap({…})` / `$m.map(…)` (URI::Escape unescapes that way). Route it
     // through the list arms as its capture list rather than duplicating them.
@@ -4581,6 +4652,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 return f;
             }
             const size_t hit = firstMatchIndex(*this, inv, items, havePred ? &pred : nullptr, wantEnd);
+            // (the hit was read back from the Array after the block ran: an item, as before it)
+            if (hit < items.size() && elemItems) itemizeScalar(items[hit]);
             return hit < items.size() ? answer(hit) : Value::nil(); // no match: Nil (like Rakudo)
         }
         if ((m == "pickpairs" || m == "grabpairs") && inv.t == VT::Hash && inv.hash() &&
