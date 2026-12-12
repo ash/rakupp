@@ -72,6 +72,29 @@ of the seven workloads:
 Nothing in this stage makes a program faster. It makes sure that what Stage 1
 fixes stays fixed, and it removes the one wrong answer.
 
+**Done 2026-12-13,** all five. What was built differs from the table in three
+places, and the table below keeps the plan as it was written:
+
+- 0.1 is two commits, `fdb303c7` (the operators) and `64fe98b0`: six readers
+  (`.kxxv`, `.minpairs`, `.maxpairs`, `.grab`, `.grabpairs`, `.pickpairs`)
+  and the `for` loop over a SetHash's `.kv` or `.pairs` lost the elements at
+  any size, and were fixed with it.
+- 0.3 is its own tool, `tools/walk-guard.raku` with
+  `tools/walk-baseline.txt`, not a group in `perf-guard`: that one judges
+  time on an idle machine, this one judges instructions and needs neither.
+  18 lines: the ten probes named below, six more (`base`, `sub-1`, `method`,
+  `accessor`, `str-concat`, `hash-read`) and the two programs.
+- 0.4 counts the tables (static sets and maps keyed by `std::string`), per
+  file, not the lookups in them: 455 in 49 files. A lookup count needs to
+  know which variable a `.count(` is called on, and a table that is there is
+  a table that is asked. `tools/source-helpers/textkeys.raku`, run by
+  `t/run.raku`.
+- 0.5 is `tools/kernel-report.raku`, which sums the trace as it is; nothing
+  in `IntKernel.cpp` changed. It showed one thing at once: a routine that is
+  declined gives no reason (`kernel: expr declined`), where a loop does.
+  Giving it one is the first step of the coverage question at the end of
+  this plan.
+
 | # | task | where | done when | size |
 |---|---|---|---|---|
 | 0.1 | **Fix the set operators' wrong answer** past 4,096 elements (review §6.1). The smallest fix is to scope the identity table to one operator evaluation, which is what its comment says it is. Under FIXING.md: sibling probes for `(\|) (&) (-) (^) (<=) (elem) (cont)` on Set, Bag, Mix, SetHash at 5,000 and 50,000 elements, and for mixed Int/Str keys. | `InterpreterCalls.cpp:4839-4845`; `t/siblings/` | the §6.1 one-liners answer `Bag(Int(5001))` and `Bag(Int(5000))`; sibling gate green | S |
