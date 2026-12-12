@@ -4311,7 +4311,11 @@ public:
     // sameX adverbs (:samecase/:samespace/:samemark). Sets nsub = # replacements.
     std::string substSelect(const std::string& subj, const std::string& pat,
                             Value* replArg, ValueList& args, long& nsub, bool literal = false,
-                            const std::string* tmplRepl = nullptr, Value* matchResult = nullptr);
+                            const std::string* tmplRepl = nullptr, Value* matchResult = nullptr,
+                            // the Str `subj` is the text of, when the caller has it: its
+                            // cached position tables answer :pos/:c, and its body is the
+                            // Matches' subject with no copy made
+                            const CowStr* subjCow = nullptr);
     // `target ~~ s/pat/repl/` (or tr///, or non-mutating S///) as one call — the
     // native-codegen entry point. Mutates *target unless nonMut; returns what the
     // interpreted form returns (Match/List for s///, count for tr///, Str for S///).

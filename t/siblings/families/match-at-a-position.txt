@@ -1,0 +1,80 @@
+# `$s.match(/\d+/, :pos($p))` at each token of a string found every later
+# match of the string before it answered, copied the string three times and
+# counted its characters from the start: a tokenizer written that way was
+# quadratic (docs/dev/findings/PERF-REVIEW-2026-12-12.md, S1). Now a match
+# that selects one occurrence stops at it, `:pos` asks the engine about that
+# one position, and the Match shares its subject with the string.
+# The class: a `.match` or `.subst` that selects ONE occurrence gives the
+# answer, the Match and the side effects it gave when it looked at them all
+# — for `:pos`, `:p`, `:c`, `:continue` and none of them, at any position,
+# on ASCII, accented, CR LF and long text, with anchors, look-behind and
+# captures, on a regex and on a literal needle — and the adverbs that select
+# more (`:g`, `:x`, `:nth`, `:ov`) still see every match.
+=== pos-walk
+my $s = 'ab 12 cd 345 e'; my $p = 0; my @t; while $p < $s.chars { my $m = $s.match(/\w+/, :pos($p)) // $s.match(/\s+/, :pos($p)); @t.push: "{$m.from}-{$m.to}:{$m.Str}"; $p = $m.to }; say @t;
+=== pos-where-nothing-starts
+my $s = 'ab 12 cd'; say $s.match(/\d+/, :pos(0)).raku; say $s.match(/\d+/, :pos(2)).raku; say $s.match(/\d+/, :pos(3)).Str; say $s.match(/\d+/, :p(4)).Str;
+=== pos-at-and-past-the-end
+my $s = 'abc'; say $s.match(/\w*/, :pos(3)).raku; say $s.match(/\w*/, :pos(4)).raku; say $s.match(/$/, :pos(3)).from; say $s.match(/\w/, :pos(3)).raku; say ''.match(/x*/, :pos(0)).raku; say ''.match(/x*/, :pos(1)).raku;
+=== continue-walk
+my $s = 'ab 12 cd 345 e'; my $p = 0; my @t; while $s.match(/\d+/, :c($p)) -> $m { @t.push: ~$m; $p = $m.to }; say @t; say $s.match(/\d+/, :continue(6)).Str; say $s.match(/\d+/, :c(12)).raku;
+=== continue-past-the-end
+say 'abc'.match(/\w*/, :c(3)).raku; say 'abc'.match(/\w/, :c(3)).raku; say 'abc'.match(/\w/, :c(9)).raku; say 'abc'.match(/x*/, :c(2)).from;
+=== anchors-at-a-position
+my $s = "ab\ncd ef"; say $s.match(/^ \w+/, :pos(3)).raku; say $s.match(/^^ \w+/, :pos(3)).Str; say $s.match(/\w+ $/, :pos(6)).Str; say $s.match(/\w+ $$/, :pos(0)).Str; say $s.match(/^ \w+/, :c(3)).raku; say $s.match(/^^ \w+/, :c(1)).Str;
+=== look-behind-at-a-position
+my $s = 'ab12cd'; say $s.match(/<?after b> \d+/, :pos(2)).Str; say $s.match(/<!after b> \d+/, :pos(2)).raku; say $s.match(/<?after \d> \w+/, :pos(4)).Str; say $s.match(/<< \w+/, :pos(1)).raku; say $s.match(/<|w> \w+/, :pos(0)).Str; say $s.match(/\w+ >>/, :pos(3)).Str;
+=== captures-at-a-position
+my $m = 'k1=v1;k2=v2'.match(/(\w+) '=' $<val>=[\w+]/, :pos(6)); say $m.Str; say $m[0].Str, ' ', $m[0].from, ' ', $m[0].to; say $m<val>.Str, ' ', $m<val>.from; say $m.prematch; say $m.postmatch; say $m.orig;
+=== the-match-it-hands-back
+my $s = 'one two three'; my $m = $s.match(/\w+/, :pos(4)); say $m.from, ' ', $m.to, ' ', $m.pos; say $m.orig; say $m.prematch, '|', $m.postmatch; say $m.orig === $s; say $m.^name; say $m.Bool;
+=== sets-the-match-variable
+my $s = 'ab 12'; $s.match(/\d+/, :pos(3)); say $/.Str; say $/.from; $s.match(/\d+/, :pos(0)); say $/.raku; $s.match(/\d+/, :c(0)); say ~$/;
+=== bare-pos-continues-from-the-last-match
+my $s = 'ab12cd34'; $s ~~ /\w\w/; my $m = $s.match(/\d+/, :pos); say $m.Str; $s ~~ /ab/; say $s.match(/\d+/, :c).Str; $s ~~ /ab1/; say $s.match(/\d+/, :p).Str;
+=== accented-text
+my $s = 'é1 çç22 ü333'; say $s.match(/\d+/, :pos(1)).Str; say $s.match(/\d+/, :pos(5)).Str; my $m = $s.match(/\d+/, :c(7)); say $m.Str, ' ', $m.from, ' ', $m.to; say $m.prematch; say $s.match(/\w+/, :pos(8)).Str; say $s.match(/\d/, :pos(99)).raku;
+=== combining-marks-and-crlf
+my $s = "e\x[301]1\r\nab\r\n22"; say $s.chars; say $s.match(/\d+/, :pos(1)).Str; my $m = $s.match(/\w+/, :pos(3)); say $m.Str, ' ', $m.from, ' ', $m.to; say $s.match(/\d+/, :c(4)).from; say $s.match(/\n/, :pos(2)).to;
+=== long-ascii-text
+my $s = 'ab 12 ' x 3000; my $p = 3; my $t = 0; my $n = 0; while $p < $s.chars { my $m = $s.match(/\d+/, :pos($p)); $t += $m.to; $n++; $p += 6 }; say $n, ' ', $t; say $s.match(/\d+/, :pos(17997)).from; say $s.match(/\d+/, :pos(17998)).raku; say $s.match(/\d+/, :c(17990)).from;
+=== long-accented-text
+my $s = 'éb 12 ' x 3000; my $p = 3; my $t = 0; while $p < $s.chars { $t += $s.match(/\d+/, :pos($p)).to; $p += 6 }; say $t; my $m = $s.match(/\d+/, :c(9000)); say $m.from, ' ', $m.to, ' ', $m.prematch.chars, ' ', $m.postmatch.chars;
+=== the-string-changes-after-the-match
+my $s = 'abc 123 ' x 20; my $m = $s.match(/\d+/, :pos(4)); $s ~= 'tail'; say $m.orig.chars; say $m.postmatch.chars; say $s.chars; my $m2 = $s.match(/tail/, :c(100)); say $m2.from; say $m.orig eq $m2.orig; $s = 'other'; say $m2.orig.chars; say $m.Str;
+=== matches-of-two-strings-interleaved
+my $a = 'aa 11 ' x 50; my $b = 'bbb 222 ' x 50; my @r; for 0, 6, 12 -> $p { my $x = $a.match(/\d+/, :c($p)); my $y = $b.match(/\d+/, :c($p)); @r.push: "{$x.from}/{$y.from}/{$x.orig.chars}/{$y.orig.chars}" }; say @r;
+=== a-match-kept-in-a-list
+my $s = 'x1 y22 z333 ' x 30; my @m; my $p = 0; while $s.match(/\d+/, :c($p)) -> $m { @m.push: $m; $p = $m.to }; say @m.elems; say @m[0].from, ' ', @m[*-1].to; say @m.map(*.orig.chars).unique; say @m[5].prematch.chars + @m[5].Str.chars + @m[5].postmatch.chars;
+=== on-threads
+my $s = 'ab 12 ' x 500; my @p = (^4).map: -> $k { start { my $p = $k; my $n = 0; while $s.match(/\d+/, :c($p)) -> $m { $n++; $p = $m.to }; $n } }; say await @p;
+=== a-substr-as-the-subject
+my $big = 'ab 12 cd 345 ' x 100; my $s = $big.substr(3); say $s.match(/\d+/, :pos(0)).Str; my $m = $s.match(/\d+/, :c(3)); say $m.Str, ' ', $m.from; say $m.orig.chars; say $m.orig eq $s;
+=== subjects-that-are-not-a-plain-str
+say 12345.match(/\d\d/, :pos(1)).Str; say <12ab>.match(/\w+/, :pos(2)).Str; class C { method Str { 'obj 42' } }; say C.new.match(/\d+/, :c(1)).Str; say (1.5).match(/\d/, :pos(2)).Str; say 'abc'.IO.match(/b/, :c(0)).from;
+=== a-literal-needle
+my $s = 'ab ab ab'; say $s.match('ab', :pos(3)).from; say $s.match('ab', :pos(1)).raku; say $s.match('ab', :c(1)).from; say $s.match('ab', :c(7)).raku; say $s.match('', :pos(2)).from; say $s.match('zz', :c(0)).raku;
+=== ignorecase-and-ignoremark
+my $s = 'ab AB áb'; say $s.match(/:i ab/, :pos(3)).Str; say $s.match(/:i ab/, :c(1)).from; say $s.match(/ab/, :m, :c(4)).Str; say $s.match(/ab/, :m, :pos(6)).Str; say $s.match(/ab/, :i, :pos(1)).raku;
+=== several-still-means-several
+my $s = 'a1 b22 c333 d4444'; say $s.match(/\d+/, :g).elems; say $s.match(/\d+/, :g, :c(4)).map(~*); say $s.match(/\d+/, :g, :pos(1)).map(~*); say $s.match(/\d+/, :g, :pos(0)).elems; say $s.match(/\d+/, :x(2)).map(~*); say $s.match(/\d+/, :nth(3)).Str; say $s.match(/\d+/, :3rd, :c(2)).Str; say $s.match(/\d/, :ov, :c(12)).elems; say $s.match(/\d+/, :nth(*)).Str;
+=== nth-and-x-with-a-position
+my $s = 'a1 b22 c333 d4444'; say $s.match(/\d+/, :nth(2), :pos(1)).Str; say $s.match(/\d+/, :x(2), :pos(1)).map(~*); say $s.match(/\d+/, :x(1..3), :c(5)).map(~*); say $s.match(/\d+/, :nth(1), :pos(0)).raku; say $s.match(/\d+/, :x(9)).elems;
+=== exhaustive-with-a-position
+say 'abcd'.match(/\w\w/, :ex).map(~*); say 'abcd'.match(/\w+/, :ex, :c(2)).map(~*);
+=== the-code-in-a-pattern-runs-as-often
+my $n = 0; 'a1 b2 c3 d4'.match(/\d { $n++ }/); say $n; $n = 0; 'a1 b2 c3 d4'.match(/\d { $n++ }/, :c(3)); say $n; $n = 0; 'a1 b2 c3 d4'.match(/\d { $n++ }/, :pos(4)); say $n; $n = 0; 'a1 b2 c3 d4'.match(/\d { $n++ }/, :g); say $n;
+=== subst-replaces-the-first-only
+say 'a1 b2 c3'.subst(/\d/, 'X'); say 'a1 b2 c3'.subst(/\d/, 'X', :g); say 'a1 b2 c3'.subst(/\d/, 'X', :nth(2)); say 'a1 b2 c3'.subst(/\d/, 'X', :x(2)); say 'a1 b2 c3'.subst(/\d/, 'X', :c(3)); say 'a1 b2 c3'.subst(/\d/, 'X', :p(1)); say 'a1 b2 c3'.subst(/\d/, 'X', :p(0)); say 'aaa'.subst('a', 'b'); say 'aaa'.subst('a', 'b', :2nd);
+=== subst-code-runs-once
+my $n = 0; say 'a1 b2 c3'.subst(/\d/, { $n++; 'X' }); say $n; $n = 0; say 'a1 b2 c3'.subst(/\d { $n++ }/, 'X'); say $n; $n = 0; my $s = 'a1 b2 c3'; $s ~~ s/\d/{ $n++; 'Y' }/; say $s, ' ', $n; $s ~~ s:2nd/\d/Z/; say $s;
+=== subst-keeps-the-rest-of-a-long-string
+my $s = 'ab 12 ' x 2000; my $r = $s.subst(/\d+/, 'X'); say $r.chars; say $r.substr(0, 12); say $r.substr(*-6); say $s.subst(/\d+/, 'X', :c(11990)).substr(*-8); say $s.subst(/zz/, 'X') eq $s; say $s.subst('12', '', :nth(2000)).chars;
+=== subst-mutate-and-the-match-it-leaves
+my $s = 'a1 b22'; my $m = $s.subst-mutate(/\d+/, 'X'); say $s; say $m.Str, ' ', $m.from; $s = 'a1 b22'; say $s.subst-mutate(/\d+/, 'X', :g).map(~*); say $s; $s = 'a1 b22'; say $s.subst-mutate(/\d+/, 'X', :c(2)).from; say $s;
+=== a-zero-width-match
+say 'abc'.match(/<?before b>/, :c(0)).from; say 'abc'.match(/<?before b>/, :pos(1)).from; say 'abc'.match(/<?before b>/, :pos(0)).raku; say 'abc'.subst(/<?before b>/, '-'); say 'abc'.match(/x*/, :pos(2)).from; say 'abc'.subst(/x*/, '-');
+=== a-named-regex-in-the-pattern
+my regex num { \d+ }; my $s = 'a1 b22 c333'; say $s.match(/<num>/, :pos(4)).Str; my $m = $s.match(/<num>/, :c(5)); say $m<num>.Str, ' ', $m<num>.from; say $s.match(/<num>/, :pos(0)).raku; say $s.subst(/<num>/, 'N', :c(3));
+=== a-variable-in-the-pattern
+my $w = 'b2'; my $s = 'a1 b2 b22'; say $s.match(/$w/, :pos(3)).from; say $s.match(/$w/, :c(4)).from; say $s.match(/$w \d/, :pos(3)).raku; my @alt = <a1 b22>; say $s.match(/@alt/, :c(1)).Str;

@@ -1710,7 +1710,8 @@ size_t graphemeToByte(const std::string& s, long long chars) {
 
 std::string Interpreter::substSelect(const std::string& subj, const std::string& pat,
                                      Value* replArg, ValueList& args, long& nsub, bool literal,
-                                     const std::string* tmplRepl, Value* matchResult) {
+                                     const std::string* tmplRepl, Value* matchResult,
+                                     const CowStr* subjCow) {
     nsub = 0;
     // Where the next search starts after a match. Normally past the match
     // (and at least one character on, so a zero-width match cannot spin);
@@ -1822,7 +1823,19 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     // started the search early after any non-ASCII text, so `:c(N)` could
     // answer with a match beginning before N — and a `:c($m.to)` scan found
     // the same match forever. A position past the end matches nothing.
-    if (haveStart) {
+    // (asked of the string's own tables where the caller gave the string: the
+    // walk from byte 0 made a `:pos` loop along a long string quadratic)
+    const std::vector<uint32_t>* gi = nullptr;
+    if (haveStart && subjCow && cowByteIsGraphemeIndex(*subjCow)) {
+        if (startPos < 0) startPos = 0;
+        if (startPos > (long)subj.size()) startPos = (long)subj.size() + 1;   // beyond the end: no match
+    }
+    else if (haveStart && subjCow && (gi = cowGraphemeIndex(*subjCow))) {
+        if (startPos < 0) startPos = 0;
+        const long chars = (long)gi->size() - 1;     // (the last entry is the end)
+        startPos = startPos > chars ? (long)subj.size() + 1 : (long)(*gi)[(size_t)startPos];
+    }
+    else if (haveStart) {
         if (startPos < 0) startPos = 0;
         const size_t b = graphemeToByte(subj, startPos);
         if (b >= subj.size() && startPos > 0 && graphemeToByte(subj, startPos - 1) >= subj.size())
@@ -1968,6 +1981,11 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     }
     const bool wantSsHooks = needRangeHook || needAssertHook;
     std::vector<RxMatch> matches;
+    // Only `:g`, `:x`, `:nth` (and `:ov`, which sets :g) select past the
+    // first match. Without them the search stops there: collecting every
+    // later match first made `.match(/…/, :pos($p))` cost the rest of the
+    // string at each call, and a tokenizer built on it quadratic.
+    const bool firstOnly = !global && !haveX && !haveNth;
     if (literal) {
         // plain string pattern: exact byte search (control chars, no regex metachars)
         std::string needle = realPat;
@@ -1982,7 +2000,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
             for (long p = pos; p <= n; ) {
                 RxMatch mm; mm.matched = true; mm.from = mm.to = p;
                 matches.push_back(mm);
-                if (p >= n) break;
+                if (p >= n || firstOnly) break;
                 const long e = (long)uniClusterEndUtf8(subj, (size_t)p, (size_t)n);
                 p = e > p ? e : p + 1;
             }
@@ -1992,6 +2010,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
             if (f == std::string::npos) break;
             RxMatch mm; mm.matched = true; mm.from = (long)f; mm.to = (long)f + (long)needle.size();
             matches.push_back(mm);
+            if (firstOnly) break;
             pos = advanceAfter(mm.from, mm.to);
         }
     } else if (ignoremark) {
@@ -2037,6 +2056,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         while (pos >= 0 && pos <= (long)folded.size() && re.search(folded, pos, mm, nullptr, nullptr, useHooks)) {
             RxMatch om; om.matched = true; om.from = toOrig(mm.from); om.to = toOrig(mm.to);
             matches.push_back(om);
+            if (firstOnly) break;
             pos = advanceAfter(mm.from, mm.to);
         }
     } else {
@@ -2057,9 +2077,19 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         const LexRegexLookup lexLookup = lexRegexLookup();
         LexRegexScope lexScope(lexNames.empty() ? nullptr : &lexLookup);
         long pos = haveStart ? startPos : 0; RxMatch mm;
+        // `:p(n)` alone asks one question, whether the regex matches AT n:
+        // a search would look for a match all the way to the end first, and
+        // throw it away for starting somewhere else
+        if (posAnchored && firstOnly) {
+            if (pos >= 0 && pos <= (long)subj.size() &&
+                re.matchAt(subj, pos, mm, resolver, lexNames.empty() ? nullptr : &lexNames, useHooks))
+                matches.push_back(mm);
+            pos = -1;
+        }
         while (pos >= 0 && pos <= (long)subj.size() &&
                re.search(subj, pos, mm, resolver, lexNames.empty() ? nullptr : &lexNames, useHooks)) {
             matches.push_back(mm);
+            if (firstOnly) break;
             pos = advanceAfter(mm.from, mm.to);
         }
     }
@@ -2131,7 +2161,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     // last one is correct by accident on ASCII and wrong on any string with a
     // multi-byte character, which is why it survived: `"— a — b — c".match(
     // /<[abc]>/, :g)` gives from = 4, 10, 16 where Rakudo gives 2, 6, 10.
-    auto origStr = std::make_shared<std::string>(subj);
+    auto origStr = subjCow ? sharedSubject(*subjCow) : std::make_shared<std::string>(subj);
     auto mkm = [&](long from, long to) {
         Value mv = Value::matchVal(subj.substr(from, to - from), from, to);
         mv.extM() = origStr;
@@ -2460,14 +2490,18 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     };
     std::string out; long last = 0, occ = 0;
     ValueList selMatches;
+    // A caller that asked for the Matches and gave no replacement wants no
+    // text back: `.match` was handed a copy of its subject and dropped it.
+    const bool wantOut = !matchResult || replArg || tmplRepl;
     for (auto& mm : matches) {
         occ++;
-        out += subj.substr(last, mm.from - last);
+        if (!wantOut) { if (sel.count(occ)) { nsub++; selMatches.push_back(build(mm)); } continue; }
+        out.append(subj, (size_t)last, (size_t)(mm.from - last));
         if (sel.count(occ)) { out += replFor(mm); nsub++; selMatches.push_back(build(mm)); }
-        else out += subj.substr(mm.from, mm.to - mm.from);
+        else out.append(subj, (size_t)mm.from, (size_t)(mm.to - mm.from));
         last = mm.to;
     }
-    out += subj.substr(last);
+    if (wantOut) out.append(subj, (size_t)last, std::string::npos);
     // $/ / the s/// return value: no match → falsey Nil; :g/:nth-list → a List of
     // Matches; a SINGLE ordinal (:2nd, :nth(2)) yields the one Match even with :g.
     // (`.Str` = matched text, `+` of the :g List = count.)

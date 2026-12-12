@@ -624,3 +624,8 @@ engine-module-at-run-time/other-engine-module-nativecall-computed
 engine-module-at-run-time/repo-candidates
 require-imports/require-indirect-name
 set-result-carries-elements/ints-and-strs-of-the-same-digits
+match-at-a-position/bare-pos-continues-from-the-last-match
+match-at-a-position/ignorecase-and-ignoremark
+match-at-a-position/nth-and-x-with-a-position
+match-at-a-position/subst-code-runs-once
+match-at-a-position/the-code-in-a-pattern-runs-as-often

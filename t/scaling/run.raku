@@ -328,10 +328,8 @@ work 'eval-small',       Q｢use MONKEY-SEE-NO-EVAL; my $s = 0; $s += EVAL('1') 
 # linearly (docs/dev/findings/PERF-REVIEW-2026-12-12.md, section 2.4). Each
 # `known` names its finding there; the task of docs/dev/plans/BOTTLENECK-PLAN.md
 # that fixes it ends by taking the mark off.
-work 'match-pos-walk',   Q｢my $s = 'ab 12 ' x @N@; my $p = 3; my $t = 0; while $p < $s.chars { $t += $s.match(/\d+/, :pos($p)).to; $p += 6 }｣, :n(2000),
-     :known('S1: .match with :pos finds every later match of the string before it answers the one asked for');
-work 'match-continue-walk', Q｢my $s = 'ab 12 ' x @N@; my $p = 0; my $t = 0; while $s.match(/\d+/, :c($p)) -> $m { $t++; $p = $m.to }｣, :n(2000),
-     :known('S1: .match with :c finds every later match of the string before it answers the first');
+work 'match-pos-walk',   Q｢my $s = 'ab 12 ' x @N@; my $p = 3; my $t = 0; while $p < $s.chars { $t += $s.match(/\d+/, :pos($p)).to; $p += 6 }｣, :n(2000);
+work 'match-continue-walk', Q｢my $s = 'ab 12 ' x @N@; my $p = 0; my $t = 0; while $s.match(/\d+/, :c($p)) -> $m { $t++; $p = $m.to }｣, :n(2000);
 work 'array-tail-peek',  Q｢my @a = ^@N@; my $t = 0; $t += @a.tail for ^@N@;｣, :n(500),
      :known('S3: .tail copies the array to read its last element');
 work 'array-head-peek',  Q｢my @a = ^@N@; my $t = 0; $t += @a.head for ^@N@;｣, :n(500),

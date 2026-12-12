@@ -297,6 +297,11 @@ size_t graphemeFind(std::string_view hay, std::string_view ndl, size_t from); //
 // Past a short prefix the subject's table is built once and kept per thread,
 // so reading .from on every node of a parse is not quadratic (#140).
 long long subjectGraphemeOffset(const std::shared_ptr<void>& subject, size_t b);
+// The subject a Match of `s` reports as its .orig, WITHOUT a copy of the text:
+// a long string's body is shared and immutable, so the Match holds the body.
+// One per thread is remembered, so every Match of one string shares a subject
+// (and subjectGraphemeOffset's table for it). Nobody writes through it.
+std::shared_ptr<std::string> sharedSubject(const CowStr& s);
 // The cached forms: same answers, memoized on a long string's immutable body.
 // The scanning ops call these once per character examined, so the difference
 // between memoized and not is the difference between a linear tokenizer and a

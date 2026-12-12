@@ -6657,7 +6657,14 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     }
     if ((m == "match" || m == "subst" || m == "comb" || m == "split" || m == "contains" || m == "subst-mutate")
         && rxIdx >= 0) {
-        std::string subj = rxSubject(inv);   // an object matches on its Str form
+        // An object matches on its Str form. A plain Str of any length matches
+        // on its own text, not on a copy of it: the copy was most of what a
+        // `.match(/…/, :pos($p))` at each token of a long string cost.
+        const Ref<const StrBody> subjBody = inv.t == VT::Str && inv.enumName().empty() && inv.hashKind.empty()
+                                            ? inv.s.bodyPtr() : nullptr;
+        const std::string subjOwn = subjBody ? std::string() : rxSubject(inv);
+        const std::string& subj = subjBody ? subjBody->str() : subjOwn;
+        const CowStr* const subjCow = subjBody ? &inv.s : nullptr;
         // `/@alpha/` — array elements as a longest-first literal alternation
         // (Base64 decodes via `$str.comb(/@alpha/)`); match/subst interpolate later
         // `$var` atoms in the pattern resolve here too — `.split(/$d+/)`,
@@ -6739,7 +6746,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 long nsub = 0; Value mres;
                 // no replacement template: the subject is DATA, and a template of the form `{ … }` runs as code
                 ValueList sargs = args;
-                substSelect(subj, pat, nullptr, sargs, nsub, false, nullptr, &mres);
+                substSelect(subj, pat, nullptr, sargs, nsub, false, nullptr, &mres, subjCow);
                 return mres;
             }
             return regexMatch(subj, pat);

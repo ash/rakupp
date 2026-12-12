@@ -3007,6 +3007,21 @@ struct SubjectGraphemes {
 };
 }
 
+// `.match(/…/, :pos($p))` along a string made a copy of the string for every
+// Match (and a fresh grapheme table for each copy, below): 160 KB a token.
+std::shared_ptr<std::string> sharedSubject(const CowStr& s) {
+    Ref<const StrBody> b = s.bodyPtr();
+    if (!b) return std::make_shared<std::string>(s.copyText());   // a short text, kept in the value itself
+    struct Last { const StrBody* body = nullptr; std::shared_ptr<std::string> text; };
+    thread_local Last last;
+    // (the same address is the same body: `last.text` keeps it alive)
+    if (last.body == b.get()) return last.text;
+    auto keep = std::make_shared<Ref<const StrBody>>(std::move(b));
+    last.body = keep->get();
+    last.text = std::shared_ptr<std::string>(keep, const_cast<std::string*>(&(*keep)->str()));
+    return last.text;
+}
+
 long long subjectGraphemeOffset(const std::shared_ptr<void>& subject, size_t b) {
     const std::string& s = *static_cast<const std::string*>(subject.get());
     b = std::min(b, s.size());
