@@ -1,0 +1,96 @@
+# `bag(1, 2, 2).kxxv` was ("1", "2", "2"), `.minpairs` and `.maxpairs` keyed
+# their pairs by Str, `.grab`, `.grabpairs` and `.pickpairs` handed out Strs,
+# and `for $sethash.kv -> $k, $v { }` or `for $baghash.pairs { }` left the
+# hash itself with Str keys for good: the loop writes each weight back, and
+# the new weight no longer carried its element. Found while fixing the set
+# operators (set-result-carries-elements).
+# The class: a Set, Bag or Mix stores each element under a key string and
+# keeps the element beside its weight. Whatever reads the collection hands
+# out the element, and whatever stores a new weight keeps it — for every
+# reader, for the immutable types and their Hash twins, for any kind of
+# element, and after the collection was read or changed in a loop.
+#
+# Left on purpose: `.kxxv` on a Mix dies in Rakudo with X::AdHoc and here
+# with X::Method::NotFound.
+=== kxxv
+say bag(1, 2, 2).kxxv.sort; say bag(1, 2, 2).kxxv.map(*.^name).unique; say BagHash.new(3, 3).kxxv.map(*.^name);
+=== kxxv-of-an-operator-result
+my $r = (^5000).Bag (+) (^5000).Bag; say $r.kxxv.elems; say $r.kxxv.map(*.^name).unique.sort; say $r.kxxv.sum;
+=== kxxv-kinds-of-element
+say bag(1.5, 1.5, 2e0, "a", 3).kxxv.map(*.^name).sort; class C { }; say bag(C.new, C).kxxv.map(*.^name).sort;
+=== minpairs-maxpairs
+my $b = bag(1, 2, 2, 3, 3); say $b.maxpairs.sort; say $b.minpairs; say $b.maxpairs.map(*.key.^name).unique; say $b.minpairs.map(*.key.^name);
+=== minpairs-maxpairs-mix
+my $m = (1 => 0.5, 2 => 2.5, 3 => 2.5).Mix; say $m.maxpairs.sort; say $m.minpairs; say $m.maxpairs.map(*.key.^name).unique; say $m.minpairs.map(*.key.^name);
+=== minpairs-maxpairs-set
+my $s = set(1, 2, 3); say $s.maxpairs.sort; say $s.minpairs.map(*.key.^name).unique; say SetHash.new(1.5).maxpairs.map(*.key.^name);
+=== minpairs-maxpairs-hash-twins
+my $b = BagHash.new(1, 2, 2); say $b.maxpairs; say $b.maxpairs.map(*.key.^name); my $m = MixHash.new(1, 2, 2); say $m.minpairs.map(*.key.^name);
+=== minpairs-of-a-plain-hash
+my %h = a => 1, b => 2, c => 2; say %h.maxpairs.sort; say %h.minpairs; say %h.maxpairs.map(*.key.^name).unique;
+=== minpairs-of-an-object-hash
+my %h{Int} = 1 => 5, 2 => 7, 3 => 7; say %h.maxpairs.sort; say %h.minpairs.map(*.key.^name); say %h.maxpairs.map(*.key.^name).unique;
+=== grab
+my $s = SetHash.new(7); my $x = $s.grab; say $x, ' ', $x.^name, ' ', $s.elems;
+=== grab-from-a-baghash
+my $b = BagHash.new(7, 7, 7); my $x = $b.grab; say $x, ' ', $x.^name; say $b; say $b.keys.map(*.^name); my @y = $b.grab(2); say @y.map(*.^name); say $b.elems;
+=== grab-all
+my $b = BagHash.new(1, 2, 2, 3); my @x = $b.grab(*); say @x.sort; say @x.map(*.^name).unique; say $b.elems;
+=== grab-kinds-of-element
+my $s = SetHash.new(1.5); say $s.grab.^name; class C { }; my $t = SetHash.new(C.new); say $t.grab.^name; my $u = BagHash.new("a", "a"); say $u.grab.^name; say $u.keys.map(*.^name);
+=== grabpairs
+my $s = SetHash.new(7); my $p = $s.grabpairs; say $p, ' ', $p.key.^name, ' ', $s.elems; my $b = BagHash.new(7, 7); my $q = $b.grabpairs; say $q, ' ', $q.key.^name, ' ', $b.elems;
+=== grabpairs-all
+my $b = BagHash.new(1, 2, 2, 3); my @p = $b.grabpairs(*); say @p.sort; say @p.map(*.key.^name).unique; say $b.elems;
+=== pickpairs
+say set(7).pickpairs.key.^name; say bag(7, 7).pickpairs; say bag(7, 7).pickpairs.key.^name; say (7 => 1.5).Mix.pickpairs.key.^name;
+=== pickpairs-all
+my @p = bag(1, 2, 2, 3).pickpairs(*); say @p.sort; say @p.map(*.key.^name).unique; my @q = SetHash.new(1, 2).pickpairs(2); say @q.map(*.key.^name).unique;
+=== pick-and-roll
+say set(7).pick.^name; say bag(7, 7).roll.^name; say bag(7, 7).pick(2).map(*.^name); say (7 => 1.5).Mix.roll(3).map(*.^name).unique; say SetHash.new(7).pick.^name;
+=== for-kv-leaves-a-sethash-alone
+my $s = SetHash.new(1, 2); my @n; for $s.kv -> $k, $v { @n.push: $k.^name }; say @n.unique; say $s.keys.map(*.^name).unique; say $s.keys.sum;
+=== for-pairs-leaves-a-sethash-alone
+my $s = SetHash.new(1, 2); my @n; for $s.pairs { @n.push: .key.^name }; say @n.unique; say $s.keys.map(*.^name).unique; say $s.pairs.map(*.key.^name).unique;
+=== for-pairs-named-variable
+my $s = SetHash.new(1, 2); my @n; for $s.pairs -> $p { @n.push: $p.key.^name }; say @n.unique; say $s.keys.map(*.^name).unique;
+=== for-values-leaves-a-sethash-alone
+my $s = SetHash.new(1, 2); my $c = 0; for $s.values { $c++ if $_ }; say $c; say $s.keys.map(*.^name).unique;
+=== for-kv-leaves-a-baghash-alone
+my $b = BagHash.new(1, 2, 2); my @n; for $b.kv -> $k, $v { @n.push: $k.^name ~ $v }; say @n.sort; say $b.keys.map(*.^name).unique; say $b.kxxv.sum;
+=== for-pairs-leaves-a-baghash-alone
+my $b = BagHash.new(1, 2, 2); for $b.pairs { }; say $b.keys.map(*.^name).unique; say $b.pairs.sort;
+=== for-kv-leaves-a-mixhash-alone
+my $m = MixHash.new(1, 2, 2); my @n; for $m.kv -> $k, $v { @n.push: $k.^name }; say @n.unique; say $m.keys.map(*.^name).unique; for $m.pairs { }; say $m.keys.map(*.^name).unique;
+=== for-over-a-percent-variable
+my %s is SetHash = 1, 2; my @n; for %s.kv -> $k, $v { @n.push: $k.^name }; say @n.unique; say %s.keys.map(*.^name).unique; for %s.pairs { }; say %s.keys.map(*.^name).unique;
+=== for-over-an-attribute
+class K { has $.s = SetHash.new(1, 2); method walk { my @n; for $!s.kv -> $k, $v { @n.push: $k.^name }; @n.unique } }; my $k = K.new; say $k.walk; say $k.s.keys.map(*.^name).unique;
+=== for-values-changes-a-weight
+my $b = BagHash.new(1, 2, 2); for $b.values { $_++ }; say $b.sort; say $b.keys.map(*.^name).unique;
+=== for-values-removes-an-element
+my $b = BagHash.new(1, 2, 2); for $b.values { $_-- }; say $b; say $b.keys.map(*.^name).unique;
+=== for-pairs-changes-a-weight
+my $b = BagHash.new(1, 2, 2); for $b.pairs { .value = 5 }; say $b.sort; say $b.keys.map(*.^name).unique;
+=== for-kv-changes-a-sethash
+my $s = SetHash.new(1, 2, 3); for $s.kv -> $k, $v is rw { $v = False if $k == 2 }; say $s.keys.sort; say $s.keys.map(*.^name).unique;
+=== for-values-changes-a-mixhash
+my $m = MixHash.new(1, 2); for $m.values { $_ = 2.5 }; say $m.sort; say $m.keys.map(*.^name).unique;
+=== for-kinds-of-element
+my $s = SetHash.new(1.5, "a", 2e0); for $s.kv -> $k, $v { }; say $s.keys.map(*.^name).sort; class C { }; my $t = SetHash.new(C.new); for $t.pairs { }; say $t.keys.map(*.^name);
+=== loop-then-operator
+my $s = SetHash.new(1, 2); for $s.kv -> $k, $v { }; my $r = $s (|) set(3); say $r.keys.map(*.^name).unique; say $r.keys.sum; say 2 (elem) $s;
+=== immutable-loops
+my $s = set(1, 2); my @n; for $s.kv -> $k, $v { @n.push: $k.^name }; for $s.pairs { @n.push: .key.^name }; say @n.unique; say $s.keys.map(*.^name).unique; my $b = bag(1, 2, 2); for $b.kv -> $k, $v { @n.push: $k.^name }; say @n.unique;
+=== decrement-keeps-the-element
+my $b = BagHash.new(1, 1, 2); $b{1}--; say $b.keys.map(*.^name).unique; $b{2}++; say $b.keys.map(*.^name).unique; $b{1} = 5; say $b.keys.map(*.^name).unique; say $b.sort;
+=== for-values-rw-changes-a-sethash
+my $s = SetHash.new(1, 2, 3); for $s.values -> $v is rw { $v = False }; say $s.elems; my $t = SetHash.new(1, 2, 3); for $t.values <-> $v { $v = False }; say $t.elems;
+=== for-kv-rw-changes-a-baghash
+my $b = BagHash.new(1, 2, 3); for $b.kv -> $k, $v is rw { $v = 0 if $k == 2; $v = 4 if $k == 3 }; say $b.sort; say $b.keys.map(*.^name).unique;
+=== for-pairs-rw-changes-a-mixhash
+my $m = MixHash.new(1, 2); for $m.pairs -> $p { $p.value = 2.5 if $p.key == 1 }; say $m.sort; say $m.keys.map(*.^name).unique;
+=== for-kv-rw-over-a-plain-hash
+my %h = a => 1, b => 2; for %h.kv -> $k, $v is rw { $v *= 10 }; say %h.sort; for %h.values <-> $v { $v++ }; say %h.sort;
+=== for-kv-rw-over-an-immutable-set
+my $s = set(1, 2); my $r = try { for $s.kv -> $k, $v is rw { $v = False }; 'ran' }; say $s.elems; say $s.keys.map(*.^name).unique;

@@ -9715,7 +9715,8 @@ Value Interpreter::minMaxPairsOf(const std::vector<std::pair<Value, Value>>& kvs
     for (auto& kv : kvs)
         if (applyArith("cmp", kv.second, best).toInt() == 0) {
             Value p = Value::pair(kv.first.toStr(), kv.second);
-            if (kv.first.t == VT::Int) p.setPairKey(kv.first);
+            // (the key as it is: an index, or a Set's Rat or object; a plain Str is the pair's own)
+            if (kv.first.t != VT::Str || kv.first.isAllomorph()) p.setPairKey(kv.first);
             out.arr()->push_back(p);
         }
     return out;

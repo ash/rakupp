@@ -1,0 +1,195 @@
+=== kxxv
+| (1 2 2)
+| (Int)
+| (Int Int)
+[exit 0]
+=== kxxv-of-an-operator-result
+| 10000
+| (Int)
+| 24995000
+[exit 0]
+=== kxxv-kinds-of-element
+| (Int Num Rat Rat Str)
+| (C C)
+[exit 0]
+=== minpairs-maxpairs
+| (2 => 2 3 => 2)
+| (1 => 1)
+| (Int)
+| (Int)
+[exit 0]
+=== minpairs-maxpairs-mix
+| (2 => 2.5 3 => 2.5)
+| (1 => 0.5)
+| (Int)
+| (Int)
+[exit 0]
+=== minpairs-maxpairs-set
+| (1 => True 2 => True 3 => True)
+| (Int)
+| (Rat)
+[exit 0]
+=== minpairs-maxpairs-hash-twins
+| (2 => 2)
+| (Int)
+| (Int)
+[exit 0]
+=== minpairs-of-a-plain-hash
+| (b => 2 c => 2)
+| (a => 1)
+| (Str)
+[exit 0]
+=== minpairs-of-an-object-hash
+| (2 => 7 3 => 7)
+| (Int)
+| (Int)
+[exit 0]
+=== grab
+| 7 Int 0
+[exit 0]
+=== grab-from-a-baghash
+| 7 Int
+| BagHash(7(2))
+| (Int)
+| (Int Int)
+| 0
+[exit 0]
+=== grab-all
+| (1 2 2 3)
+| (Int)
+| 0
+[exit 0]
+=== grab-kinds-of-element
+| Rat
+| C
+| Str
+| (Str)
+[exit 0]
+=== grabpairs
+| 7 => True Int 0
+| 7 => 2 Int 0
+[exit 0]
+=== grabpairs-all
+| (1 => 1 2 => 2 3 => 1)
+| (Int)
+| 0
+[exit 0]
+=== pickpairs
+| Int
+| 7 => 2
+| Int
+| Int
+[exit 0]
+=== pickpairs-all
+| (1 => 1 2 => 2 3 => 1)
+| (Int)
+| (Int)
+[exit 0]
+=== pick-and-roll
+| Int
+| Int
+| (Int Int)
+| (Int)
+| Int
+[exit 0]
+=== for-kv-leaves-a-sethash-alone
+| (Int)
+| (Int)
+| 3
+[exit 0]
+=== for-pairs-leaves-a-sethash-alone
+| (Int)
+| (Int)
+| (Int)
+[exit 0]
+=== for-pairs-named-variable
+| (Int)
+| (Int)
+[exit 0]
+=== for-values-leaves-a-sethash-alone
+| 2
+| (Int)
+[exit 0]
+=== for-kv-leaves-a-baghash-alone
+| (Int1 Int2)
+| (Int)
+| 5
+[exit 0]
+=== for-pairs-leaves-a-baghash-alone
+| (Int)
+| (1 => 1 2 => 2)
+[exit 0]
+=== for-kv-leaves-a-mixhash-alone
+| (Int)
+| (Int)
+| (Int)
+[exit 0]
+=== for-over-a-percent-variable
+| (Int)
+| (Int)
+| (Int)
+[exit 0]
+=== for-over-an-attribute
+| (Int)
+| (Int)
+[exit 0]
+=== for-values-changes-a-weight
+| (1 => 2 2 => 3)
+| (Int)
+[exit 0]
+=== for-values-removes-an-element
+| BagHash(2)
+| (Int)
+[exit 0]
+=== for-pairs-changes-a-weight
+| (1 => 5 2 => 5)
+| (Int)
+[exit 0]
+=== for-kv-changes-a-sethash
+| (1 3)
+| (Int)
+[exit 0]
+=== for-values-changes-a-mixhash
+| (1 => 2.5 2 => 2.5)
+| (Int)
+[exit 0]
+=== for-kinds-of-element
+| (Num Rat Str)
+| (C)
+[exit 0]
+=== loop-then-operator
+| (Int)
+| 6
+| True
+[exit 0]
+=== immutable-loops
+| (Int)
+| (Int)
+| (Int)
+[exit 0]
+=== decrement-keeps-the-element
+| (Int)
+| (Int)
+| (Int)
+| (1 => 5 2 => 2)
+[exit 0]
+=== for-values-rw-changes-a-sethash
+| 0
+| 0
+[exit 0]
+=== for-kv-rw-changes-a-baghash
+| (1 => 1 3 => 4)
+| (Int)
+[exit 0]
+=== for-pairs-rw-changes-a-mixhash
+| (1 => 2.5 2 => 1)
+| (Int)
+[exit 0]
+=== for-kv-rw-over-a-plain-hash
+| (a => 10 b => 20)
+| (a => 11 b => 21)
+[exit 0]
+=== for-kv-rw-over-an-immutable-set
+| 2
+| (Int)
+[exit 0]

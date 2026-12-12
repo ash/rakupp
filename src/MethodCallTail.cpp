@@ -1756,7 +1756,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         Value out = Value::array(); out.isList = true;
         for (auto& kv : *inv.hash()) {
             long long n = inv.hashKind[0] == 'S' ? 1 : kv.second.toInt();
-            for (long long k = 0; k < n; k++) out.arr()->push_back(Value::str(kv.first));
+            const Value el = hashEntryKey(inv, kv.first, kv.second);   // the element, not its key string
+            for (long long k = 0; k < n; k++) out.arr()->push_back(el);
         }
         return out;
     }
@@ -4606,7 +4607,9 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 size_t i = (size_t)(randDouble() * keys.size());
                 if (i >= keys.size()) i = keys.size() - 1;
                 std::string key = keys[i]; keys.erase(keys.begin() + i);
-                out.arr()->push_back(Value::pair(key, (*inv.hash())[key]));
+                const Value& w = (*inv.hash())[key];
+                out.arr()->push_back(Value::pair(key, w));
+                out.arr()->back().pairKeyRawM() = w.elemKey();   // its key is the element, not "3"
                 if (m == "grabpairs") inv.hash()->erase(key);
             }
             if (args.empty()) return out.arr()->empty() ? Value::nil() : (*out.arr())[0];
@@ -4652,12 +4655,14 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 }
                 if (key.empty() && !inv.hash()->empty()) key = inv.hash()->begin()->first;
                 if (key.empty()) break;
-                out.arr()->push_back(Value::str(key));
+                const auto elem = (*inv.hash())[key].elemKey();   // the element behind the key
+                out.arr()->push_back(elem ? *elem : Value::str(key));
                 if (inv.hashKind == "SetHash") inv.hash()->erase(key);
                 else {
                     // exact decrement — a count past long long must not saturate
                     Value c = rtSub((*inv.hash())[key], Value::integer(1));
                     bool pos = c.big() ? c.big()->sign > 0 : c.i > 0;
+                    c.pairKeyRawM() = elem;   // (the smaller count still stands for that element)
                     if (!pos) inv.hash()->erase(key); else (*inv.hash())[key] = std::move(c);
                 }
             }

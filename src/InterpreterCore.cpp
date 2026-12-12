@@ -2845,6 +2845,14 @@ struct ForViewResync {
 };
 }
 
+// A Set's, Bag's or Mix's weight carries the ELEMENT its key stands for (the Int
+// 3 behind "3"). A new weight for a key that is there takes the element over:
+// a loop that wrote the weights back left a hash of Strs behind without this.
+static void putWeight(ValueMap& h, const std::string& key, Value nw) {
+    auto old = h.find(key);
+    if (old != h.end()) nw.pairKeyRawM() = old->second.elemKey();
+    h[key] = std::move(nw);
+}
 // exec's `for` arm, in a frame of its own. A switch's frame is the largest
 // over its arms, and this arm is two-thirds of exec: every statement of
 // every program paid for its locals — over a page, so a stack probe — on
@@ -2889,8 +2897,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
     if (fs->rwVars && fs->list && !fs->destructure) refuseRwOverBareValues(fs);
     // for over .values/.kv/.pairs of a SetHash/BagHash/MixHash ALIASES the
     // weights: mutations through the loop variable write back into the
-    // container, and a weight of 0 (BagHash also <0) removes the element
-    if (!fs->asExpr && !fs->destructure && fs->params.empty() && !fs->rwVars &&
+    // container, and a weight of 0 (BagHash also <0) removes the element (`<-> $v` too)
+    if (!fs->asExpr && !fs->destructure && fs->params.empty() &&
         fs->list && fs->list->kind == NK::MethodCall) {
         auto* mc = static_cast<MethodCall*>(fs->list.get());
         int vmode = mc->method == "values" ? 1 : mc->method == "kv" ? 2
@@ -2920,15 +2928,15 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                         }
                     }
                     if (kind == "SetHash") {
-                        if (nv.truthy()) (*h)[key] = Value::boolean(true);
+                        if (nv.truthy()) putWeight(*h, key, Value::boolean(true));
                         else h->erase(key);
                     }
                     else if (kind == "BagHash") {
                         long long n = nv.toInt();
-                        if (n <= 0) h->erase(key); else (*h)[key] = Value::integer(n);
+                        if (n <= 0) h->erase(key); else putWeight(*h, key, Value::integer(n));
                     }
                     else { // MixHash: 0 removes, negative weights stay
-                        if (nv.toNum() == 0.0) h->erase(key); else (*h)[key] = nv;
+                        if (nv.toNum() == 0.0) h->erase(key); else putWeight(*h, key, nv);
                     }
                 };
                 std::vector<std::string> keys;
@@ -2943,10 +2951,10 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     Value pv; // pairs mode: shared pairVal carries mutations back
                     if (vmode == 1) scope->define(tvar, w);
                     else if (vmode == 2) {
-                        scope->define(fs->vars[0], Value::str(keys[i]));
+                        scope->define(fs->vars[0], hashEntryKey(*bagp, keys[i], w));
                         scope->define(fs->vars[1], w);
                     }
-                    else { pv = Value::pair(keys[i], w); scope->define(tvar, pv); }
+                    else { pv = Value::pair(keys[i], w); pv.pairKeyRawM() = w.elemKey(); scope->define(tvar, pv); }
                     bool cont = runLoopBody(fs->body.get(), scope, fs->label,
                                             i == 0, i + 1 == keys.size(), col);
                     if (vmode == 3) applyW(keys[i], pv.pairVal() ? *pv.pairVal() : w);

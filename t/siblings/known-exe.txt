@@ -14,6 +14,9 @@ item-is-its-own-element/p27
 item-is-its-own-element/p32
 sized-native-attribute/p29
 sized-native-attribute/p35
+quanthash-hands-out-elements/decrement-keeps-the-element
+quanthash-hands-out-elements/for-pairs-changes-a-weight
+quanthash-hands-out-elements/for-pairs-rw-changes-a-mixhash
 set-result-carries-elements/one-operand-bag-big
 set-result-carries-elements/one-operand-big
 set-result-carries-elements/sethash-left-big
