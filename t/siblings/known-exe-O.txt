@@ -27,3 +27,6 @@ quanthash-hands-out-elements/for-pairs-rw-changes-a-mixhash
 set-result-carries-elements/one-operand-bag-big
 set-result-carries-elements/one-operand-big
 set-result-carries-elements/sethash-left-big
+hash-keys-come-and-go/baghash-churn
+hash-keys-come-and-go/mixhash-and-grab
+hash-keys-come-and-go/sethash-churn

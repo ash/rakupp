@@ -1,0 +1,58 @@
+# A hash whose keys come and go keeps an entry for every key it ever held,
+# and its index was sized for the live ones: 200,000 keys through a hash of
+# ten filled the index with tombstones every few inserts, and each rehash
+# walked all the entries (docs/dev/findings/PERF-REVIEW-2026-12-12.md, S2).
+# Now the index is sized for the entries that are there. A first attempt gave
+# a deleted entry's place to the next new key, and `an-assignment-that-
+# deletes-on-the-way` is what stopped it: `%g<a> += do { %g<a>:delete;
+# %g<y> = 7; 10 }` wrote 17 into `y`.
+# The class: a hash that had keys deleted and others added holds exactly the
+# keys and values a hash built afresh would — whatever was deleted and added
+# in what order, for a plain Hash, a typed and an object-keyed one, a
+# SetHash, BagHash and MixHash, through `:delete`, a slice, `.grab` and an
+# assignment — and a Pair, a binding or a container taken before a key went
+# keeps what it had.
+=== churn-keeps-the-live-keys
+my %h; for ^5000 { %h{$_} = $_ * 2; %h{$_ - 10}:delete }; say %h.elems; say %h.keys.sort(+*); say %h.values.sum; say %h{4995}; say %h{4000}:exists;
+=== delete-then-add-the-same-key
+my %h = a => 1, b => 2, c => 3; %h<b>:delete; %h<b> = 20; say %h.sort; %h<a>:delete; %h<c>:delete; %h<a> = 10; say %h.sort; say %h.elems; say %h<c>:exists;
+=== delete-all-then-refill
+my %h = (^50).map: { "k$_" => $_ }; %h{$_}:delete for %h.keys; say %h.elems; say %h.keys.elems; %h{"n$_"} = $_ for ^20; say %h.elems; say %h.keys.sort.head(3); say %h.values.sum; say %h<k3>:exists;
+=== small-hash-churn
+my %h; for ^200 { %h{"a$_"} = $_; %h{"a{$_ - 2}"}:delete }; say %h.sort; say %h.elems; my %g = x => 1; %g<x>:delete; %g<y> = 2; %g<y>:delete; %g<z> = 3; say %g;
+=== grow-shrink-grow
+my %h; %h{$_} = 1 for ^3000; %h{$_}:delete for 10 ..^ 3000; say %h.elems; %h{"n$_"} = $_ for ^500; say %h.elems; say %h.keys.grep(*.starts-with('n')).elems; say %h{5}, %h<n499>; %h{$_}:delete for %h.keys; say %h.elems; say %h.keys;
+=== a-slice-delete
+my %h = (^20).map: { $_ => $_ ** 2 }; say (%h{3, 4, 5}:delete).sort; %h{100, 101} = 7, 8; say %h.elems; say %h{100}, %h{101}, %h{3}:exists; say %h.keys.sort(+*).tail(3);
+=== what-delete-hands-back
+my %h = a => [1, 2], b => 'x'; my $v = %h<a>:delete; %h<c> = 'new'; say $v; say %h.sort; my @w = %h<b c>:delete; %h<d> = 1; say @w; say %h;
+=== a-pair-taken-before-the-delete
+my %h = a => 1, b => 2; my $p = %h.pairs.sort.head; %h<a>:delete; %h<z> = 26; say $p; say %h.sort; $p.value = 99; say $p; say %h.sort;
+=== a-binding-taken-before-the-delete
+my %h = a => 1, b => 2; my $x := %h<a>; %h<a>:delete; %h<z> = 26; $x = 99; say $x; say %h.sort; say %h<a>:exists;
+=== a-container-passed-on-before-the-delete
+my %h = a => 1, b => 2; sub f($c is rw, %g) { %g<a>:delete; %g<z> = 26; $c = 99 }; f(%h<a>, %h); say %h.sort;
+=== an-assignment-that-deletes-on-the-way
+my %h = a => 1, b => 2; %h<a> = do { %h<a>:delete; %h<z> = 26; 5 }; say %h.sort; my %g = a => 1; %g<a> += do { %g<a>:delete; %g<y> = 7; 10 }; say %g.sort;
+=== values-read-while-keys-go
+my %h = (^10).map: { $_ => $_ }; my @v = %h.values; %h{$_}:delete for ^5; %h{"n$_"} = 100 + $_ for ^5; say @v.sort; say %h.values.sort;
+=== a-loop-that-deletes-and-adds
+my %h = (^6).map: { "k$_" => $_ }; for %h.keys.sort -> $k { my $v = %h{$k}:delete; %h{$k.uc} = $v + 1 }; say %h.sort; my %g = a => 1, b => 2, c => 3; for %g.kv -> $k, $v { %g{$k}:delete if $v == 2 }; %g<d> = 4; say %g.sort;
+=== copies-after-churn
+my %h; for ^100 { %h{$_} = $_; %h{$_ - 5}:delete }; my %c = %h; %h<new> = 1; %h{99}:delete; say %c.elems, ' ', %h.elems; say %c.keys.sort(+*); say %c eqv %(95 => 95, 96 => 96, 97 => 97, 98 => 98, 99 => 99); my $r = %h.clone; say $r.elems;
+=== typed-and-object-keyed
+my Int %t; for ^50 { %t{"k$_"} = $_; %t{"k{$_ - 3}"}:delete }; say %t.sort; say %t.of; my %o{Any}; for ^50 { %o{$_} = "v$_"; %o{$_ - 3}:delete }; say %o.keys.sort; say %o.keys.map(*.^name).unique; say %o{48};
+=== sethash-churn
+my $s = SetHash.new; for ^2000 { $s.set($_); $s.unset($_ - 5) }; say $s.elems; say $s.keys.sort; say $s.keys.map(*.^name).unique; $s{1996}:delete; $s{7}++; say $s.keys.sort;
+=== baghash-churn
+my $b = BagHash.new; for ^2000 { $b{$_} += 2; $b{$_ - 3}:delete }; say $b.elems, ' ', $b.total; say $b.pairs.sort; $b{1999}--; $b{1999}--; $b<x> = 4; say $b.pairs.sort(*.key.Str); say $b.keys.map(*.^name).sort;
+=== mixhash-and-grab
+my $m = MixHash.new; for ^300 { $m{$_} = 1.5; $m{$_ - 2} = 0 }; say $m.pairs.sort; my $b = BagHash.new(^6); my @g = $b.grab(4); $b{"n$_"}++ for ^3; say $b.elems; say (@g.sort, $b.keys.grep(Int).sort).flat.sort;
+=== nested-hashes-churn
+my %h; for ^300 { %h{$_ % 7}{$_} = 1; %h{$_ % 7}{$_ - 14}:delete; %h{($_ + 3) % 7}:delete if $_ %% 50 }; say %h.keys.sort; say %h.values.map(*.elems).sum; say %h.map({ .value.keys }).flat.sort(+*).tail(4);
+=== an-object-s-attribute-hash
+class C { has %.h; method churn { for ^500 { %!h{$_} = $_; %!h{$_ - 4}:delete }; self } }; my $c = C.new.churn; say $c.h.sort(+*.key); say $c.h.elems; my $d = C.new.churn.churn; say $d.h.elems;
+=== dynamic-and-env-hashes
+%*ENV<RAKUPP_T1> = 'a'; %*ENV<RAKUPP_T1>:delete; %*ENV<RAKUPP_T2> = 'b'; say %*ENV<RAKUPP_T1>:exists, ' ', %*ENV<RAKUPP_T2>; %*ENV<RAKUPP_T2>:delete; say %*ENV<RAKUPP_T2>:exists; say %*ENV<PATH>.defined;
+=== on-threads
+my @p = (^4).map: -> $k { start { my %h; for ^3000 { %h{$_} = $k; %h{$_ - 10}:delete }; (%h.elems, %h.values.sum) } }; say await @p;

@@ -32,6 +32,7 @@
 #include "IntOps.h"
 #include "SlabPool.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <deque>
@@ -343,7 +344,14 @@ private:
             return es.back().kv.second;
         }
         if (index_.empty() || (used_ + 1) * 4 > index_.size() * 3) {
-            rehash(live_ + 1);
+            // Sized for the entries that are THERE, dead ones included. A
+            // hash whose keys come and go keeps an entry for every key it
+            // held (they do not move: reference stability, above), and an
+            // index sized for the ten live ones filled with tombstones every
+            // few inserts, each rehash a walk of the whole list: 200,000
+            // keys through a hash of ten cost 23 Gi. This way a rehash is
+            // paid for by as many inserts as it has entries to walk.
+            rehash(std::max(live_ + 1, E().size() / 4));
             size_t s2;
             findSlot(key, h, &s2);
             slot = s2;

@@ -1,0 +1,120 @@
+=== churn-keeps-the-live-keys
+| 10
+| (4990 4991 4992 4993 4994 4995 4996 4997 4998 4999)
+| 99890
+| 9990
+| False
+[exit 0]
+=== delete-then-add-the-same-key
+| (a => 1 b => 20 c => 3)
+| (a => 10 b => 20)
+| 2
+| False
+[exit 0]
+=== delete-all-then-refill
+| 0
+| 0
+| 20
+| (n0 n1 n10)
+| 190
+| False
+[exit 0]
+=== small-hash-churn
+| (a198 => 198 a199 => 199)
+| 2
+| {z => 3}
+[exit 0]
+=== grow-shrink-grow
+| 10
+| 510
+| 500
+| 1499
+| 0
+| ()
+[exit 0]
+=== a-slice-delete
+| (9 16 25)
+| 19
+| 78False
+| (19 100 101)
+[exit 0]
+=== what-delete-hands-back
+| [1 2]
+| (b => x c => new)
+| [x new]
+| {d => 1}
+[exit 0]
+=== a-pair-taken-before-the-delete
+| a => 1
+| (b => 2 z => 26)
+| a => 99
+| (b => 2 z => 26)
+[exit 0]
+=== a-binding-taken-before-the-delete
+| 99
+| (b => 2 z => 26)
+| False
+[exit 0]
+=== a-container-passed-on-before-the-delete
+| (b => 2 z => 26)
+[exit 0]
+=== an-assignment-that-deletes-on-the-way
+| (a => 5 b => 2 z => 26)
+| (y => 7)
+[exit 0]
+=== values-read-while-keys-go
+| (0 1 2 3 4 5 6 7 8 9)
+| (5 6 7 8 9 100 101 102 103 104)
+[exit 0]
+=== a-loop-that-deletes-and-adds
+| (K0 => 1 K1 => 2 K2 => 3 K3 => 4 K4 => 5 K5 => 6)
+| (a => 1 c => 3 d => 4)
+[exit 0]
+=== copies-after-churn
+| 5 5
+| (95 96 97 98 99)
+| True
+| 5
+[exit 0]
+=== typed-and-object-keyed
+| (k47 => 47 k48 => 48 k49 => 49)
+| (Int)
+| (47 48 49)
+| (Int)
+| v48
+[exit 0]
+=== sethash-churn
+| 5
+| (1995 1996 1997 1998 1999)
+| (Int)
+| (7 1995 1997 1998 1999)
+[exit 0]
+=== baghash-churn
+| 3 6
+| (1997 => 2 1998 => 2 1999 => 2)
+| (1997 => 2 1998 => 2 x => 4)
+| (Int Int Str)
+[exit 0]
+=== mixhash-and-grab
+| (298 => 1.5 299 => 1.5)
+| 5
+| (0 1 2 3 4 5)
+[exit 0]
+=== nested-hashes-churn
+| (0 1 2 3 4 5 6)
+| 14
+| (296 297 298 299)
+[exit 0]
+=== an-object-s-attribute-hash
+| (496 => 496 497 => 497 498 => 498 499 => 499)
+| 4
+| 4
+[exit 0]
+=== dynamic-and-env-hashes
+| False b
+| False
+| True
+[exit 0]
+=== on-threads
+| ((10 0) (10 10) (10 20) (10 30))
+[exit 0]

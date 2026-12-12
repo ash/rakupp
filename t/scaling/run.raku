@@ -348,8 +348,7 @@ work 'str-substr-rest-loop', Q｢my $s = 'ab 12 ' x @N@; my $t = 0; my $rest = $
      :known('S8: $rest = $rest.substr(…) copies the rest of the string at every token');
 work 'comb-alternation-rare', Q｢my $c = ('ab ' x @N@).comb(/ 'zzz' | 'a' /).elems;｣, :n(5000),
      :known('S10: the required-literal prefilter searches the rest of the string again at every start');
-work 'hash-churn',       Q｢my %h; for ^@N@ { %h{$_} = 1; %h{$_ - 10}:delete }｣, :n(40_000),
-     :known('S2: a deleted key keeps its slot, so a hash whose keys come and go grows with every key it ever held');
+work 'hash-churn',       Q｢my %h; for ^@N@ { %h{$_} = 1; %h{$_ - 10}:delete }｣, :n(40_000);
 work 'hash-keys-head',   Q｢my %h = (^@N@).map: { "k$_" => 1 }; my $t = 0; $t += %h.keys.head.chars for ^@N@;｣, :n(500),
      :known('X6: %h.keys builds the whole key list to hand over its first element');
 

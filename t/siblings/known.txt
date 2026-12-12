@@ -629,3 +629,5 @@ match-at-a-position/ignorecase-and-ignoremark
 match-at-a-position/nth-and-x-with-a-position
 match-at-a-position/subst-code-runs-once
 match-at-a-position/the-code-in-a-pattern-runs-as-often
+hash-keys-come-and-go/a-binding-taken-before-the-delete
+hash-keys-come-and-go/a-container-passed-on-before-the-delete
