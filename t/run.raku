@@ -2717,6 +2717,19 @@ section('shortcut guards go through src/Pristine.h (tools/source-helpers/guards.
     diag($_) for $out.lines.grep(*.starts-with('finding:'));
 }
 
+section('text as a run-time key does not spread (tools/source-helpers/textkeys.raku)');
+# A static set or map keyed by std::string is a lookup by text at run time.
+# The count per source file has a ceiling that may only go down: a new table
+# is keyed by something resolved earlier, or recorded with its reason.
+{
+    my $p = run($*EXECUTABLE, $ROOT.add('tools/source-helpers/textkeys.raku').Str,
+                "--root={$ROOT}", :out, :err);
+    my $out = $p.out.slurp(:close);
+    $p.err.slurp(:close);
+    ok($p.exitcode == 0, 'no source file has more static sets or maps keyed by text than its ceiling');
+    diag($_) for $out.lines.grep(*.contains('over:'));
+}
+
 # ---- summary ----------------------------------------------------------
 note "";
 say "1..$count";

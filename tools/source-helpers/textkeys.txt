@@ -1,0 +1,54 @@
+# Static sets and maps keyed by text, per source file: a ceiling each.
+# tools/source-helpers/textkeys.raku checks it and --record rewrites it.
+# A count may go down at any time; one that goes up is explained in the
+# commit that records it.
+total 455
+AotModules.cpp 3
+Builtins.cpp 30
+BuiltinsNqp.cpp 4
+BuiltinsRegister.cpp 4
+BuiltinsSupply.cpp 3
+CallCheck.cpp 6
+Cnp.cpp 2
+Codegen.cpp 26
+CompileTime.cpp 2
+DocLinks.cpp 13
+Highlight.cpp 7
+HostResources.cpp 1
+IStr.h 1
+Interpreter.cpp 21
+Interpreter.h 3
+InterpreterBinding.cpp 28
+InterpreterCalls.cpp 16
+InterpreterCore.cpp 56
+InterpreterModules.cpp 13
+InterpreterOperators.cpp 12
+InterpreterParts.h 2
+InterpreterRegex.cpp 4
+Jit.cpp 6
+Lexer.cpp 18
+Lint.cpp 3
+MethodCallEntry.cpp 4
+MethodCallPart1b.cpp 6
+MethodCallPart1c.cpp 3
+MethodCallPart2.cpp 24
+MethodCallPart3.cpp 14
+MethodCallTail.cpp 15
+ModuleScan.cpp 1
+OperatorProps.cpp 1
+Parser.cpp 68
+Parser.h 2
+ParserPackages.cpp 1
+ParserRegexCheck.cpp 1
+ParserWordPairs.cpp 2
+Pod.cpp 1
+RakuAstDeparse.cpp 3
+Regex.cpp 2
+RetFast.cpp 1
+SiteCache.cpp 1
+SlimScan.cpp 3
+TypeCalls.cpp 3
+Unicode.cpp 7
+UserInfix.h 2
+Value.cpp 2
+main.cpp 4
