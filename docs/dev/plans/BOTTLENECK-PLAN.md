@@ -111,6 +111,33 @@ Each task is local to one routine. They are independent, so they can be done
 in any order and in parallel sessions as long as two sessions do not share a
 file. The order below is by gain over effort.
 
+**Done 2026-12-13:** 1.1 to 1.4. Seven of the thirteen shapes of task 0.2
+have lost their `known` mark.
+
+| task | commit | measured |
+|---|---|---|
+| 1.1 | `44fb6f86` | `work/tokenizer` 1.07 s → 0.06 s (Rakudo 0.42 s); `match-pos-walk`, `match-continue-walk` linear. More than the row asked: the Match also shares its subject with the string, and `:pos` asks about one position. |
+| 1.2 | `955176e0` | `cliffs/hash-churn` 23,384 Mi → 1,811 Mi; `hash-churn` linear. **The time only.** See 1.2b below. |
+| 1.3, 1.4 | `37265365` | `@a.tail` on 200,000 elements 10.2 Mi → 5,337 instructions a call; `$r.elems` 14.4 Mi → 4,522; `$r[5]` 14.8 Mi → 2,147; five shapes linear. `.join` (row 36) is not in it. |
+
+**1.2b, new: a churning hash gives its memory back.** 1.2 sizes the index
+for the entries that are there, which makes the time linear. The entries
+of deleted keys still stay until the hash is cleared: 75 MB after a
+million keys through a hash of ten, and `%h.keys` on the ten walks them
+all. The row's "compact the entry list, or reuse dead slots" is not safe
+as written. Reuse was built and taken out again: twelve constructs keep a
+raw pointer to a hash element while other code runs (`+=`, `~=`, `max=`,
+`given`, `with`, a `for` with `<->`, `temp`, `let`, and the same through
+an attribute, an array element and a BagHash), and when that code deletes
+the key and adds another, the write that follows lands in the new key.
+`t/siblings/families/hash-keys-come-and-go.txt` holds the case
+(`an-assignment-that-deletes-on-the-way`). What it takes: each such
+construct says while it holds an element (a count per thread that `erase`
+reads, so a key deleted during a hold is never reused), and an audit mode
+that reports a write to a dead entry, run over Roast and `t/`, to find the
+holders no probe names. **Size:** M. **Risk:** silent corruption of a
+user's hash if a holder is missed, which is why it is its own task.
+
 | # | finding | the change | where | probe: now → target | size |
 |---|---|---|---|---|---|
 | 1.1 | S1 | `substSelect` stops at the first match unless `:g`, `:nth`, `:x`, `:ov`, `:ex` ask for more; `.match(:pos/:c)` and non-global `.subst` use it | `InterpreterRegex.cpp:2055-2066`, `MethodCallPart3.cpp:6688-6745` | `scaling match-pos` 62.7 → ≤ 12; `work/tokenizer` 1,035 ms → ≤ 250 | S |
