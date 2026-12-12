@@ -1,0 +1,512 @@
+# Plan: the bottlenecks of ordinary programs
+
+*Written 2026-12-12 at 5.12.0-59-g630ec947, before any code. It follows from
+[PERF-REVIEW-2026-12-12.md](../findings/PERF-REVIEW-2026-12-12.md), whose
+finding numbers (S1–S21, Y1–Y8, X1–X7) it uses, and every figure in it was
+measured with the kit in
+[perf-review-2026-12/](../findings/perf-review-2026-12/). Instruction counts
+are per operation with the kernels off (`RAKUPP_NO_KERNELS=1`, "the walk")
+unless a unit is given, because that is the lane real programs run on.*
+
+## What the plan is for
+
+The review measured 186 common operations, 56 shapes that should be linear,
+and 48 whole programs against Rakudo 2026.11 without a JIT. This plan closes
+what it found, in three stages that match the review's three levels. "Done"
+for the plan as a whole is five numbers:
+
+| measure | now | target |
+|---|--:|--:|
+| probes slower than Rakudo, default lane (`ops.zsh`) | 60 of 186 | under 15 |
+| probes more than 2× slower than Rakudo | 36 | under 5 |
+| shapes of `scaling.zsh` that are not linear | 13 of 56 | 0 |
+| whole programs slower than Rakudo (41 kernels, 7 workloads) | 3 | 0 |
+| levels a plain recursion reaches (`stack.zsh`, five shapes, both lanes) | 40,000–99,000 | 1,000,000 |
+
+And one that says the walk itself got cheaper, since the kernels reach none
+of the seven workloads:
+
+| workload, Mi | now | Rakudo | target |
+|---|--:|--:|--:|
+| `records` | 7,997 | 18,666 | 5,500 |
+| `wordfreq` | 7,022 | 10,251 | 5,000 |
+| `pipeline` | 8,587 | 13,671 | 5,500 |
+| `nbody` | 12,810 | 12,722 | 8,000 |
+| `tokenizer` | 18,363 | 4,401 | 3,000 |
+
+## Rules of the work
+
+1. **A task starts with its number.** Run the task's probe before the change
+   and paste the row into the commit message; run it after and paste that
+   too. A change that does not move its probe is not finished, whatever the
+   profile said.
+2. **Instructions decide, time confirms.** A task's target is in
+   instructions retired. Wall time is checked for the opposite sign only
+   (see the memory note on layout against work).
+3. **No probe may get worse.** After each stage, `./ops.zsh -l interp,walk`
+   over the whole spec, compared with `results/ops.tsv`: no row more than 3%
+   up on either lane without a line in the commit saying why.
+4. **A behaviour change follows [FIXING.md](../FIXING.md).** Several tasks
+   replace a general routine with a lane for the common case. Each lane needs
+   sibling probes in `t/siblings` for the cases it must refuse (user classes
+   with their own method of the name, mixins, containers that run code on
+   access, non-ASCII, junction invocants).
+5. **The gates, in this order:** Roast (6 min), `t/run.raku` (20 min),
+   `t/scaling/run.raku`, `t/jit` (0 differing), `t/exe/parity.raku` after
+   anything Codegen reads. No header edit while `t/run.raku` runs.
+6. **Line budgets.** At the time of writing `MethodCallPart2.cpp` has 0 lines
+   of headroom, `Builtins.cpp` 18, `Parser.cpp` 60, `InterpreterCore.cpp` 97.
+   New lanes go in their own translation units (`ListReaders.cpp`,
+   `BindPlan.cpp`, `StrLanes.cpp`); a task that must add to a pinned file
+   takes out at least as much as it puts in.
+7. **Portability.** No `__builtin_*_overflow`; `std::to_chars` for doubles
+   needs a check on the Arduino and musl toolchains before task 1.22 uses
+   it.
+8. **One finding, one commit**, with a human-readable message and the
+   before/after row.
+
+---
+
+## Stage 0: the baseline becomes a gate
+
+Nothing in this stage makes a program faster. It makes sure that what Stage 1
+fixes stays fixed, and it removes the one wrong answer.
+
+| # | task | where | done when | size |
+|---|---|---|---|---|
+| 0.1 | **Fix the set operators' wrong answer** past 4,096 elements (review §6.1). The smallest fix is to scope the identity table to one operator evaluation, which is what its comment says it is. Under FIXING.md: sibling probes for `(\|) (&) (-) (^) (<=) (elem) (cont)` on Set, Bag, Mix, SetHash at 5,000 and 50,000 elements, and for mixed Int/Str keys. | `InterpreterCalls.cpp:4839-4845`; `t/siblings/` | the §6.1 one-liners answer `Bag(Int(5001))` and `Bag(Int(5000))`; sibling gate green | S |
+| 0.2 | **The 13 non-linear shapes go into `t/scaling/run.raku`** as `work … :known('…')` entries with the finding number in the reason, so each Stage 1 task ends by deleting a `:known`. | `t/scaling/run.raku` | 13 new shapes, all reported as known | S |
+| 0.3 | **`perf-guard` learns the walk.** A second group run with `RAKUPP_NO_KERNELS=1`, compared by instructions: `sub-named`, `sub-default`, `multi`, `closure`, `method-named`, `new-custom`, `type-user`, `try-die`, `str-contains`, `hash-keys-small`, and the workloads `records` and `pipeline`. Today's guard kernels are nearly all kernel-taken, so a regression on the walk is invisible to it. | `tools/perf-guard.raku` | `--check` fails on a 3% rise of any of them | S–M |
+| 0.4 | **The text-key lint** (Y1): a script that counts `.count(`/`.find(` on static string containers inside the hot translation units, with a recorded ceiling that may only go down. | `tools/source-helpers/` | recorded; wired next to the line budget | S |
+| 0.5 | **A trace of why a loop was refused, summed.** `RAKUPP_KERNEL_TRACE` prints one line per refusal; a `--kernel-report` style summary (reason, count, lines) makes X3's coverage measurable per program. | `IntKernel.cpp` | a table per run | S |
+
+---
+
+## Stage 1: simple
+
+Each task is local to one routine. They are independent, so they can be done
+in any order and in parallel sessions as long as two sessions do not share a
+file. The order below is by gain over effort.
+
+| # | finding | the change | where | probe: now → target | size |
+|---|---|---|---|---|---|
+| 1.1 | S1 | `substSelect` stops at the first match unless `:g`, `:nth`, `:x`, `:ov`, `:ex` ask for more; `.match(:pos/:c)` and non-global `.subst` use it | `InterpreterRegex.cpp:2055-2066`, `MethodCallPart3.cpp:6688-6745` | `scaling match-pos` 62.7 → ≤ 12; `work/tokenizer` 1,035 ms → ≤ 250 | S |
+| 1.2 | S2 | hash: compact the entry list (or reuse dead slots) when dead > live and nothing aliases it; size the index from the entries present | `ValueHash.h:267-279, 338-356, 540-556` | `scaling hash-churn` 20.5 → ≤ 12; `cliffs/hash-churn` 23,331 Mi → ≤ 2,500; RSS flat over 1M keys | S–M |
+| 1.3 | S3, Y8 | `.tail .head .first .is-lazy` answered from the array in place; then `.join` (row 36) | `MethodCallTail.cpp:3246-3342` (new `ListReaders.cpp`) | `scaling stack-peek`, `queue-head`, `array-first-hit` → ≤ 12; `arr-tail` 5,529 → ≤ 2,500 | S |
+| 1.4 | S4 | Int Range answers `.elems .end .head(k) .tail(k) [i] .min .max .sum` by arithmetic | `MethodCallTail.cpp:3297-3413`, `Value.cpp:1881-1891` | `scaling range-elems`, `range-index` → ≤ 12; `cliffs/range-elems` 14,079 Mi → ≤ 100 | S |
+| 1.5 | X2 | `Channel.receive`, `.list`, `.Seq` wait on `chanWaitFor` with the GIL released, in place of the 2 ms / 20 ms sleep | `MethodCallPart1c.cpp:684-698, 726-731, 787-804`; `BuiltinsSupply.cpp:26-41` | `cliffs/channel-pingpong` 978 ms → ≤ 100; `S17-channel/stress.t` 30 runs, none slower than today's median | S–M (risk high) |
+| 1.6 | S6 | the four string sets: `isSetOpStr` → a flag on the operator; `builtinTakesListAsIs` → a bit on the built-in's record; `kChecked` → a type id on the declaration; `kPathOnly` → tested after the type | `InterpreterCore.cpp:17777, 17257`; `Interpreter.h:6259`; `MethodCallPart3.cpp:1019, 2694, 1805`; `InterpreterCalls.cpp:6274` | `type-user` 5,326 → ≤ 4,600; `builtin-sub` 2,542 → ≤ 2,200; `arr-end-list` 4,715 → ≤ 4,300; `typed-store-str` (walk) 5,934 → ≤ 5,200 | S |
+| 1.7 | S7 | `.chop`, `.chomp`, `.flip`, `.comb` (no argument): an ASCII lane, then a byte-offset lane that finds grapheme boundaries from the end | `MethodCallTail.cpp:1695-1706`, `MethodCallPart3.cpp:7694-7725` (new `StrLanes.cpp`) | `strbytes .chop` 473 → ≤ 1; `.comb` 667 → ≤ 60; `.flip` 158 → ≤ 5; `str-comb` 158,244 → ≤ 15,000; `scaling str-chop-loop` → ≤ 12 | S–M |
+| 1.8 | S5 | set operators on the QuantHash representation, no `std::map`, no identity table | `InterpreterCalls.cpp:4766-5032` | `set-elem` 5,377 → ≤ 2,500; `cliffs/set-ops` 1,185 Mi → ≤ 600 | M |
+| 1.9 | S18 | a built-in sub's resolution cached on the call node, with an epoch bumped by any `&name` definition | `InterpreterCore.cpp:26867-26946` | `builtin-sub` → ≤ 1,800 (base 1,357) | S–M |
+| 1.10 | S13 | "has a Whatever" computed at parse time and kept on the `ChainExpr`; operands not copied | `InterpreterCore.cpp:30647-30747` | `chain-compare` 3,055 → ≤ 2,000, 0 mallocs | S |
+| 1.11 | S11, S10 | a leading `^` makes one attempt (and `^^` only line starts); the required-literal "absent from p on" is remembered for one global loop | `Regex.cpp:285-304, 5043-5098` | `strbytes ~~ /^ \w+ $/` 239 → ≤ 60; `cliffs/regex-anchored-miss` 482 Mi → ≤ 60; `scaling comb-alt-rare` 27.4 → ≤ 12 | S |
+| 1.12 | S12 | `.` on an ASCII byte followed by an ASCII byte is one byte; `Any` joins the run fast path | `Regex.cpp:4063-4068, 4563-4590` | `cliffs/regex-dot` 1,148 Mi → ≤ 200 | S |
+| 1.13 | S16 | literal `.subst(Str, Str, :g)` as a find/append loop | `MethodCallPart3.cpp:6953-6968` | `str-subst-lit` 26,472 → ≤ 6,000, ≤ 2 mallocs | S |
+| 1.14 | S14 | `eqv`: typed arms for Int, Num, Str, Bool ahead of the string compare | `Interpreter.cpp:566-664` | `eqv-int` 3,894 → ≤ 2,000; `cliffs/eqv-nums` 6,939 Mi → ≤ 1,500 | S |
+| 1.15 | S15 | `.unique`/`.repeated`: a value-keyed hash set for Int and Str | `SeqViews.cpp:189-204` | `unique-100` 112,020 → ≤ 40,000 | S |
+| 1.16 | S17 | `.reduce` with a built-in operator object runs the operator's loop | `MethodCallTail.cpp:3783-3830` | `reduce-op-100` 201,908 → ≤ 55,000 (`reduce-100`, the `[+]` form, is 50,444) | S |
+| 1.17 | S8 | `$s = "$s…"` and `$s = $s ~ …` append in place when the first piece is the target | the assignment lane, `InterpreterCore.cpp` `evalAssignInner` | `scaling interp-growing` 74.9 → ≤ 12 | S–M |
+| 1.18 | S9 | case mapping in bulk over ASCII runs; `x` on a non-ASCII string repeats bytes and multiplies the grapheme count | `Builtins.cpp:3135-3190` | `strbytes .uc` non-ASCII 1,410 → ≤ 40; build 255 → ≤ 1 | S–M |
+| 1.19 | S19 | the names a module can supply, computed once per compilation | `DeclCheck.cpp:704-726`, `CallCheck.cpp:1928-1966` | 200 distinct imported names 624 ms → ≤ 60 | S |
+| 1.20 | S21 | the small ones, each its own commit: private-method site cache; `~~` sets `$_` only for right sides that can read it; user-operator name cached on the node; `evalAssign`'s thread-local; interpolated-regex cache evicts one entry, not all; a failing parse keeps its high-water mark in the first pass; single-batch `.hyper` runs inline | see the review | `method-private` 6,631 → ≤ 4,500; `type-user` → ≤ 4,200; `user-infix` 13,873 → ≤ 9,000 | S each |
+| 1.21 | S20 | `isOp`/`isIdent`/`matchOp` take `std::string_view`; the lexer's two pre-passes run only when the source contains what they look for | `Parser.cpp:237-242`, `Lexer.cpp:2332-2426` | `-c` on `t/run.raku`: 190 Mi → ≤ 150 | S |
+| 1.22 | S21 | Num → Str through `std::to_chars` where the toolchain has it | `Value.cpp:929-964`, `CNumeric.h:66-83` | `num-to-str` 4,316 → ≤ 2,000 | S (portability check first) |
+| 1.23 | S21 | whole-file reads by size and one `read`; a module's source read once per load | `Interpreter.cpp:8943-8967, 9349-9367` | warm load of a 4.4 MB module 280 ms → ≤ 230 | S |
+
+Stage 1 exits when all 13 `:known` entries of task 0.2 are gone, `tokenizer`
+is faster than Rakudo, and the ops comparison of rule 3 is clean.
+
+Expected effect on the plan's four numbers: non-linear shapes 13 → 1
+(`hash-keys-head` is X6); probes over 2× from 36 to about 30; whole-program
+losses 3 → 2.
+
+---
+
+## Stage 2: systematic
+
+Each task here replaces a habit, so each begins with a short design note in
+its own section of this file (what is cached, on what, invalidated by what)
+before code. They are ordered by how much of the 36 they remove.
+
+### 2.1 A bind plan per signature (Y2) — the largest single item
+
+**Removes:** `sub-named`, `sub-default`, `method-named`, `sub-class-type`,
+`sub-str`, `sub-array-arg`, `closure`, `closure-capture`, `state-var`,
+`block-topic`, `whatever-code`, `class-method` (12 of the 36 and their
+neighbours), and `subcalln`, one of the three whole-program losses.
+
+**What:** when a signature is declared, build once what `bindParams` derives
+per call today: for each parameter its pad slot, its kind (positional, named,
+slurpy), its type test as an id or a `ClassInfo*`, whether it has a default
+and the default's node, `is copy`/`is rw`/`is raw`; a perfect-hash or sorted
+table of named parameters; whether `%_` is needed. The slow path executes
+the plan: arguments are moved, not copied, into slots; no `std::map`, no
+`std::set`, no `define` by name.
+
+**Steps:**
+1. The plan structure and its builder, with no caller. A debug switch dumps
+   it.
+2. `bindParams`' slow path reads the plan for positionals with defaults,
+   `is copy`, `Int:D`-style smileys, class-typed parameters. Gate:
+   `sub-default` 7,699 → ≤ 4,500; `sub-class-type` 5,369 → ≤ 4,200;
+   `sub-is-copy` (walk) 5,693 → ≤ 4,300; `sub-smiley` (walk) 5,435 → ≤ 4,200.
+3. Named arguments. Gate: `sub-named` 10,428 → ≤ 5,500, 0 mallocs;
+   `method-named` 9,094 → ≤ 5,000.
+4. Closures, pointy blocks and WhateverCode enter through the same lane as
+   subs. Gate: `closure` 5,081 → ≤ 3,800; `block-topic` 4,639 → ≤ 3,600.
+5. The lean lane's whitelist (`PlainMethod.cpp:26-99`, `CallLanes.h:77-100`)
+   is restated as "a plan with only untyped or checked positionals", so the
+   two lanes cannot drift. `setupRwLinks` runs only for a plan that has an
+   rw parameter (row 20).
+
+**Where:** `InterpreterCore.cpp:4924-5707` shrinks; the plan lives in a new
+`BindPlan.cpp`/`.h`. **Risk:** binding is where signatures' corner cases
+live (sub-signatures, `where`, coercion types, captures, `|c`). Step 2 keeps
+the old path for every parameter kind the plan does not describe yet, and a
+debug build runs both and compares. **Size:** L.
+
+### 2.2 Redispatch frames only where a body can redispatch (Y3)
+
+**Removes:** `multi`, `multi-method`, `multi-literal`, and the 1,800
+instructions an overriding method pays; `multiwhere-steady`, the second
+whole-program loss.
+
+1. At parse time mark a routine whose body (or a nested block's) names
+   `nextsame`, `callsame`, `nextwith`, `callwith`, `samewith`, `lastcall`,
+   `nextcallee`, or uses `EVAL`. Unmarked candidates are entered without a
+   `RedispatchCtx`. Gate: `multi` 7,206 → ≤ 4,400, 0 mallocs;
+   `method-override` (walk) 4,958 → ≤ 4,200.
+2. Marked ones use the one-pointer `RestartTo` record the method dispatcher
+   already has (`InterpreterCore.cpp:10759-10761`).
+3. Widen the multi cache key, one refused shape at a time, each with its
+   probe: a literal-parameter candidate (`multi fib(0)`); Bool and enum
+   arguments; `@`/`%` parameters with Array/Hash arguments; a call with
+   named arguments. Gate: `multi-literal` 9,898 → ≤ 5,000.
+
+**Where:** `InterpreterCore.cpp:8894-8921, 10347-10470`;
+`InterpreterCalls.cpp:5722-5855`. **Risk:** a `nextsame` reached through a
+string `EVAL` or a mixin that the marker did not see; the marker therefore
+errs toward "marked". **Size:** M.
+
+### 2.3 The class is a pointer (Y4)
+
+**Removes:** `obj-WHAT`, `obj-defined`, `type-name`, `type-user`, `obj-isa`,
+`new-custom`, `enum`, `pair`.
+
+1. A type object and an instance both reach their `ClassInfo*` without a
+   name lookup. `~~ Type`, `.isa`, `.WHAT ===`, `.defined`, `.^name`,
+   `.DEFINITE` on a user object get entry shortcuts that compare pointers
+   and read a memoized MRO membership bit. Gate: `type-user` 5,326 → ≤
+   2,500; `obj-defined` 6,094 → ≤ 2,200; `obj-WHAT` 9,652 → ≤ 3,000;
+   `obj-isa` 7,850 → ≤ 3,500.
+2. A construction plan per class: the attribute order, defaults, `BUILD`
+   and `TWEAK` presence, computed once; `self.bless(…)` from a user `new`
+   goes straight to it. Gate: `new-custom` 27,063 → ≤ 10,000; `new-typed`
+   10,609 → ≤ 7,500.
+3. Enum values and Pairs: `.value`/`.key` as entry shortcuts. Gate: `enum`
+   3,433 → ≤ 1,900; `pair` 7,780 → ≤ 4,000.
+
+**Where:** `InterpreterBinding.cpp:9656-9680`, `InterpreterCore.cpp:6208-6246`,
+`SiteCache.cpp:100-128`, `Builtins.cpp:6398-6946`. **Risk:** classes
+redefined or augmented at run time, mixins (`but`, `does`) that make a new
+type for one object; the memo is keyed on the class's version. **Size:** M–L.
+Continues DISPATCH-PERF-PLAN phase 4.
+
+### 2.4 No text key on a run-time path (Y1)
+
+The rule and its lint are task 0.4. The work is to bring the lint's count
+down in the files where the profiles put time, in this order: operator
+dispatch (`applyArithGeneral` and `evalBinary`'s string compares, which is
+row 19: operators as integers), then method-name ladders (row 6, task 2.5),
+then type names in typed stores (`InterpreterCore.cpp:17215-17295`), then
+the parser's tokens (S20's structural half: token ids in place of text).
+
+Gate: `_platform_memcmp` under 2% of each workload profile (5–7% now);
+`junction` 7,923 → ≤ 3,000; `int-sqrt` 5,460 → ≤ 3,000. **Size:** L, but
+incremental: every site is its own small commit.
+
+### 2.5 Built-in methods: the ones programs call (Y5, row 6)
+
+Row 6's design (a table keyed by type and interned name) is still owed, and
+this plan does not replace it. Until it lands, extend the entry shortcuts to
+the methods the workloads spend their ladder time in, each as a function in
+`StrLanes.cpp`/`ListReaders.cpp` that the entry calls after a type test:
+
+- Str: `contains`, `starts-with`, `ends-with`, `substr`, `index`, `trim`,
+  `lc`, `uc`, `split` with a Str, `words`, `lines`, `Int`, `Numeric`.
+- Array/List: `end`, `tail`, `head`, `join`, `push` with one argument,
+  `shift`, `pop`, `elems` (done), `sum`, `keys`.
+- Hash: `keys`, `values`, `kv`, `pairs`, `elems`, `EXISTS-KEY`,
+  `AT-KEY`.
+- Int/Num: `sqrt`, `abs`, `Int`, `Str`, `floor`, `ceiling`, `round`.
+
+Gate: `str-contains-s` 5,454 → ≤ 2,400; `str-starts` 5,108 → ≤ 2,200;
+`arr-end-list` 4,715 → ≤ 2,000; `arr-shift-push` 7,919 → ≤ 3,500;
+`hash-keys-small` 11,627 → ≤ 6,000; `records` method-dispatch bucket 20% →
+≤ 10%. **Size:** M.
+
+### 2.6 A prepared regex site and a lazy Match (Y6)
+
+1. A record on the `RegexLit` node: adverbs decoded, the cache key built
+   once, whether any hook is needed. Gate: `re-literal` 8,079 → ≤ 5,000.
+2. A boolean context (`if`, `while`, `&&`, `.grep`, `so`) asks for a yes or
+   no; `$/` is set to a Match that knows its bounds and builds captures on
+   first read. Gate: `re-literal` → ≤ 3,000, ≤ 1 malloc; `re-grep-100`
+   375,041 → ≤ 150,000, ≤ 100 mallocs.
+3. `.match(:g)`, `.subst(:g)`, `.comb(/re/)`, `.split(/re/)` build each
+   Match once (T3.5). Gate: `re-match-g` 105,021 → ≤ 60,000; `strbytes
+   .match(:g)` 676 → ≤ 300.
+
+**Where:** `InterpreterCore.cpp:20748-21664`, `InterpreterRegex.cpp`.
+**Risk:** code that reads `$/` after a later match, `$0` in a `where`,
+action methods. **Size:** L. Shared with TEXT-PLAN T3.4; do it there, with
+these gates.
+
+### 2.7 Code in a regex is parsed once (Y7)
+
+Parse `{ … }`, `<?{ … }>`, `<!{ … }>`, `<{ … }>` and `:my` declarations when
+the regex is compiled, keep the AST on the regex node, and run it against
+the match's scope. For other `evalString` callers, a small cache keyed on
+the source text and the shape of the declaring scope.
+
+Gate: `re-code-assert` 61,786 → ≤ 20,000 (the same match without the
+assertion is 10,900); `eval-str` 41,264 → ≤ 15,000 for a repeated string.
+**Where:** `InterpreterModules.cpp:2759-2880`, `InterpreterRegex.cpp:1553-1566`
+and the 20 other callers. **Risk:** a block that declares; variables that
+resolve differently per call site. **Size:** M.
+
+Stage 2 exits when no probe is more than 2× slower than Rakudo except those
+Stage 3 owns (`try-die`, `map-next-100`, `say-int`, `str-substr-uni`), and
+the workload targets at the top are met for `records`, `wordfreq` and
+`pipeline`.
+
+---
+
+## Stage 3: serious
+
+Each of these changes a design. Each gets its own plan file before code;
+this section fixes the goal, the gate, and the order.
+
+### 3.1 Exceptions (X1; row 55)
+
+**Goal:** an exception costs under 20,000 instructions per frame crossed
+(667,000 now; Rakudo 2,100), and loop control does not throw.
+
+1. **Loop control without a throw** (do this first; it is the part users
+   meet). The drivers of `.map`, `.grep`, `.first`, `.flatmap`, `.classify`,
+   `.categorize`, `.sort` blocks and `for` over a Seq set a one-shot
+   "accepts loop control" flag as `loopPhaserCtl` does; `next`, `last`,
+   `redo` with no label and no value return through it. Still thrown, until
+   each is taught: a labelled `next`, `next VALUE`, a block with
+   `NEXT`/`LAST`/`LEAVE` phasers, a `next` inside a nested routine. Gate: `map-next-100` 34.1 Mi →
+   ≤ 0.4 Mi; `cliffs/next-in-map` 6,827 Mi → ≤ 700. **Size:** M.
+2. **Short call-site tables.** Move the `try`/`catch` regions of `eval`,
+   `exec`, `callCallableRaw`, `methodCallInner` into small out-of-line
+   functions, so the big functions have no landing pads for the personality
+   routine to scan (row 55's analysis). Gate: `cliffs/die-depth` 13,391 Mi →
+   ≤ 1,000; `try-die` 267,628 → ≤ 80,000. **Size:** L; it touches the
+   hottest functions, so every step runs the whole ops comparison.
+3. **`fail` and `try` without C++ unwinding**, if step 2 leaves `try-die`
+   above Rakudo: a Failure returned up the walk as a status, thrown only at
+   a C++ boundary. Decide after step 2's numbers.
+
+### 3.2 The walk's call and its `$_` (X3; row 1, INTERP-SPEED-PLAN)
+
+INTERP-SPEED-PLAN owns the tree walk. This plan gives it targets taken from
+ordinary code, to be reached after tasks 2.1–2.5 have removed the binding
+and dispatch share:
+
+| probe (walk) | now | Rakudo | target |
+|---|--:|--:|--:|
+| `base` | 1,357 | 1,764 | 900 |
+| `sub-1` | 3,756 | 2,068 | 2,200 |
+| `method` | 4,029 | 1,471 | 2,200 |
+| `accessor` | 1,639 | 1,219 | 1,100 |
+| `closure` | 5,081 | 2,187 | 2,600 |
+| `hash-read` | 3,363 | 3,378 | 2,200 |
+| `str-concat` | 7,536 | 2,743 | 3,000 |
+
+The known tasks that move them: `$_` as a slot (task 7), the callee resolved
+on the node (B.6), the thread context passed down (row 5), `evalAssign`
+quickened (`evalAssignInner` is 14% of `nbody`).
+
+And one question for KERNEL-PLAN and OBJECT-KERNEL-PLAN, with task 0.5's
+report as its instrument: the kernels refuse all seven workloads. Either the
+kernel vocabulary grows toward them (an array of objects, a call to a
+non-kernel sub, `~~`), or the effort goes to the walk. The numbers in §2.1
+of the review argue for the walk first: it is what every program runs.
+
+### 3.3 Output (X4; TEXT-PLAN T1)
+
+1. The buffered branch appends to a byte buffer instead of rebuilding a Str
+   (`Builtins.cpp:5313`). Gate: `fh-say` 34,332 → ≤ 12,000.
+2. `say`/`put`/`print` to a handle format into the handle's buffer with no
+   intermediate Value. Gate: `say-int` 26,667 → ≤ 10,000.
+3. The maintainer's decision below on standard output to a regular file.
+
+### 3.4 Threads (X2's remainder; PARALLEL-PLAN P4)
+
+`start`, `.hyper`, `.race` and timers run on the pool that continuations
+already use; timers on one heap with one waiting thread. Gate: `start` 134k
+instructions a task → ≤ 40k; 1,000 pending `Promise.in` use one thread.
+
+### 3.5 Hash keys and key lists (X6; row 50)
+
+Keys held as shared Str bodies; `.keys`, `.kv`, `.pairs`, `for %h` as views
+that walk the table. Gate: `scaling hash-keys-head` → ≤ 12;
+`hash-keys-100` 180,003 → ≤ 60,000; `hash-kv-100` 329,197 → ≤ 120,000, ≤ 2
+mallocs. **Risk:** iteration while the hash is modified; today's snapshot
+makes that safe by accident. Needs its own plan.
+
+### 3.6 Object size (X7; OBJECT-SLOTS-PLAN)
+
+Gate: `mem.zsh object-2attr` 353 → ≤ 200 bytes, `object-5attr` 612 → ≤ 300.
+
+### 3.7 Grammar set-up and gather (X5)
+
+GRAMMAR-SPEED-PLAN: `.parse` fixed cost 34,000 → ≤ 10,000 instructions
+(pooled matcher state, hooks built once per grammar). `take`: `ExecContext`
+behind a pointer, 7,800 → ≤ 3,000. Both are headroom, not losses; last.
+
+### 3.8 Recursion to a million levels (review §6.2)
+
+**The target is 1,000,000 levels** of plain recursion, for a sub, a method, a
+multi and a closure, on the default lane and on the walk, with no flag.
+Rakudo runs a million of each in 2.2–2.8 s and 1.05–1.26 GB. Today
+(`./stack.zsh`, [results/stack.tsv](../findings/perf-review-2026-12/results/stack.tsv)):
+
+| shape | stack a level, walk | stops between | what stops it |
+|---|--:|--:|---|
+| `sub d($n) { $n == 0 ?? 0 !! 1 + d($n - 1) }` | 10,358 B | 99,000 and 100,000 | the counter |
+| the same sub on the default lane (a kernel) | 80 B | 99,000 and 100,000 | the counter |
+| a sub with a block body and a `my` | 11,561 B | 80,000 and 99,000 | the stack |
+| a closure in `&d` | 12,330 B | 80,000 and 99,000 | the stack |
+| a multi | 16,285 B | 49,000 and 60,000 | the counter: it counts two guarded frames a level |
+| a method | 22,838 B | 40,000 and 49,000 | the stack |
+
+Two things hold the depth, and they happen to meet at the same place:
+
+- **A constant**, `d > 100000`, at `InterpreterCore.cpp:7772`, repeated as
+  `depthLeft = 100000 - …` at `IntKernel.cpp:4479` and `:4910` and as
+  `depth = 100000` in the code `--exe` emits (`Codegen.cpp:6491`).
+- **The stack.** The program thread has 1 GiB (`Runtime.cpp:178`), the guard
+  keeps 2 MiB of it, and a level of the walk takes 10–23 KB of C++ stack. So
+  the stack alone ends a sub at about 103,000 levels and a method at 46,900.
+  A million levels in 1 GiB would need 1,070 bytes a level.
+
+Where a level's bytes are (`./frames.zsh`,
+[results/frames.txt](../findings/perf-review-2026-12/results/frames.txt)):
+
+| function | bytes | in a sub level | in a method level |
+|---|--:|:-:|:-:|
+| `methodCallInner` | 11,280 | | × |
+| `evalBinary` | 3,344 | × | × |
+| `evalCall` | 2,160 | × | |
+| `invokeMethod` | 1,744 | | × |
+| `methodCall` | 1,552 | | × |
+| `exec` | 1,520 | × | × |
+| `eval` | 944 | × twice | × |
+| the rest | | 1,008 | 1,952 |
+| **a level** | | **9,920** | **22,336** |
+
+A few very large functions keep every local of every case in one frame. That
+is the same shape task 3.1 step 2 works on from the other side (their
+call-site tables), so the two share their first move.
+
+Steps:
+
+1. **The constant stops being the limit.** The stack test becomes the guard;
+   the counter stays as a backstop far past the target, and counts so that a
+   multi level is not two (or sits at 4,000,000 guarded frames). The four
+   sites move together. This alone gives the kernel-taken recursion its
+   million (80 MB of stack). Gate: `stack.zsh` `sub`/`interp` reaches
+   1,000,000. **Size:** S.
+2. **Small frames on the recursive path.** The cold cases of `evalBinary`,
+   `evalCall`, `exec`, `methodCallInner`, `invokeMethod` and `methodCall` move
+   into out-of-line functions, so the part that recurses holds only what it
+   uses. Targets, which are estimates until the first function is done:
+   `methodCallInner` 11,280 → ≤ 600; `evalBinary` 3,344 → ≤ 500; `evalCall`
+   2,160 → ≤ 700; `exec` 1,520 → ≤ 500. Gate: `stack.zsh` bytes a level on
+   the walk, `sub` 10,358 → ≤ 3,000, `closure` 12,330 → ≤ 3,500, `multi`
+   16,285 → ≤ 4,000, `method` 22,838 → ≤ 4,000; no probe of `ops.zsh` rises
+   (a smaller frame should lower a few). With 1 GiB that is already 260,000
+   to 350,000 levels. **Size:** M–L, with 3.1 step 2.
+3. **Room for the rest.** At 3–4 KB a level a million levels are 3–4 GiB of
+   stack, and the walk will not get near Rakudo's 1.1 KB a level while it
+   recurses through `eval`. Two ways, the choice is the maintainer's
+   (decision 2 below):
+   - the program thread reserves 4 GiB on 64-bit hosts instead of 1. The
+     reservation is virtual and pages are committed as they are touched;
+     `--stack-size` and the fallback for a refused reservation exist. To
+     check first: Linux with strict overcommit or a `ulimit -v`, Windows'
+     reserve, and that nothing sizes a table from the stack size;
+   - or the walk continues on a fresh stack segment when the test fires.
+     The stack-swapping that continuations use is there
+     (`InterpreterOperators.cpp:1581-1622`). Depth is then bounded by memory
+     and not by one reservation, and a worker thread (256 MiB,
+     `Interpreter.h:4743`) and an embedded interpreter get the same depth.
+     Needs its own plan.
+   Gate: `stack.zsh` reaches 1,000,000 in all five shapes on both lanes, in
+   no more than Rakudo's time (the walk does 99,000 levels in 0.15 s today).
+   Peak RSS at a million levels is reported, not gated: ≤ 4 GB expected
+   against Rakudo's 1.1–1.3.
+4. **A runaway recursion still reports quickly.** `sub f { f() }; f()` is
+   the common deep recursion, and the guard is something we have over
+   Rakudo: we report after 2.5 s and 50 Gi, Rakudo runs the same program
+   for 20 s into a 74 GB footprint before it stops. Nearly all of our 2.5 s
+   is the exception unwinding 100,000 levels (X1), so ten times the depth
+   would be ten times the wait. Gate: the report within 3 s at the new
+   depth. This makes **3.1 step 2 a precondition of steps 2–3 here**. Step 1
+   may land alone: a runaway recursion in a kernel is handed to the walk,
+   which still ends where its stack ends today.
+5. A test in `t/` for a million levels of each shape, and the `:known`
+   entries of 0.2 extended with a depth shape.
+
+Not covered by the target: the small targets (wasm, Arduino) and a thread
+whose stack the host chose keep following the stack they are given, as the
+guard does now.
+
+---
+
+## The order
+
+If one session at a time works on this:
+
+1. Stage 0 whole (a day's work; 0.1 first).
+2. 1.1 (the tokenizer), 1.2 (hash churn), 1.3–1.4 (readers), 1.5 (Channel):
+   the five that are 4–13× behind Rakudo on a whole program.
+3. 3.1 step 1 (`next`/`last` in blocks): the 79×.
+4. 2.1 (bind plan): the most probes for one design.
+5. The rest of Stage 1, by the table.
+6. 2.2, 2.3, 2.5, then 2.4 as a steady background.
+7. 2.6, 2.7 with TEXT-PLAN.
+8. Stage 3's remainder, each behind its own plan. 3.8 step 1 (the recursion
+   constant) can go at any time; its steps 2–3 follow 3.1 step 2.
+
+Tasks that can run in parallel sessions without sharing a file: 1.1 with
+1.2 with 1.5 with 1.11–1.12 (`Regex.cpp`) with 1.19 with 1.21.
+
+## Decisions that are the maintainer's
+
+1. **Standard output to a regular file**: block-buffered again, or one
+   `write` per `say` as now (X4)? The pipe and the terminal are not in
+   question.
+2. **How the recursion target is paid for.** The target is decided
+   (2026-12-12): a million levels, task 3.8. Open is its step 3: a 4 GiB
+   reservation for the program thread, or stack segments.
+3. **Where the next kernel effort goes** (3.2): wider kernels or a cheaper
+   walk.
+4. **Module precompilation off by default** (row 22): the review measured a
+   warm load at half a cold one; unchanged by this plan.
+
+## Not in this plan
+
+- Native-typed numeric kernels and `--exe`: the 2026-11 review and its
+  plans.
+- Refcounting, the size of `Value` (VALUE32-PLAN; the 32-byte floor stands).
+- Read during the review and plausible, but not measured well enough to set
+  a target, so left for a later pass: `.trans` with many keys, the
+  string-keyed internals of Supply (5,600 instructions per emitted value),
+  the AST torn down node by node at exit (4.7% of `-c`), `META6.json`
+  re-read on every `use`.
