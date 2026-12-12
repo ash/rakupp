@@ -1,0 +1,26 @@
+# The walk guard's baseline: instructions retired on the tree walk.
+# `rakupp tools/walk-guard.raku --check` fails when a line rises by more than
+# the tolerance. Regenerate with --record, from a committed build, and say in
+# the commit what moved and why. The numbers belong to this architecture and
+# compiler; a check on another is INCONCLUSIVE.
+recorded	2026-12-13 (v5.12.0-64-gd347b203-modified)
+target	arm64-darwin, clang 21.0.0
+tolerance-pct	3
+base	1358	instr/iter
+sub-1	3763	instr/iter
+sub-default	7706	instr/iter
+sub-named	10360	instr/iter
+multi	7225	instr/iter
+closure	5081	instr/iter
+method	4033	instr/iter
+method-named	8955	instr/iter
+accessor	1638	instr/iter
+new-custom	27055	instr/iter
+type-user	5332	instr/iter
+try-die	267744	instr/iter
+str-concat	7542	instr/iter
+str-contains	5462	instr/iter
+hash-read	3363	instr/iter
+hash-keys-small	11625	instr/iter
+records	8017	Mi, whole
+pipeline	8603	Mi, whole
