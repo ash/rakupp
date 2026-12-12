@@ -17713,7 +17713,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             throw RakuError{Value::typeObj("X::NoZeroArgMeaning"),
                             "No zero-argument meaning for: infix:<" + binop + ">"};
         else if (binop == "+" || binop == "-") slotStore(lv, Value::integer(0));
-        else if (isSetOpStr(binop) && !isSetPredicateStr(binop)) slotStore(lv, setWrap({}, setOpMinTier(binop)));
+        else if (isSetOpStr(binop) && !isSetPredicateStr(binop)) slotStore(lv, setEmpty(setOpMinTier(binop)));
     }
     // `$s ~= $obj` honours a user-defined Str method, exactly like binary `~`
     // (XML::Document.Str appends its root element object this way)
@@ -17792,7 +17792,8 @@ static Value setCoerceOne(const std::string& op, const Value& v) {
     // operator against Rakudo; `(.)` really does answer BagHash from a SetHash.
     bool keepsFlavour = !(opEq(op, "(-)") || opEq(op, "\xE2\x88\x96") ||
                           opEq(op, "(+)") || opEq(op, "\xE2\x8A\x8E"));
-    return setWrap(setWeights(v, tier), tier, keepsFlavour && isMutableQuantHash(v));
+    SetReps reps; auto w = setWeights(v, tier, reps);
+    return setWrap(w, tier, keepsFlavour && isMutableQuantHash(v), reps);
 }
 bool isJunction(const Value& v) {
     return v.t == VT::Array && (v.enumName() == "any" || v.enumName() == "all" || v.enumName() == "one" || v.enumName() == "none");
@@ -27063,7 +27064,7 @@ Value Interpreter::evalCall(Call* c) {
         }
         if (isSetOpStr(op) && args.size() < 2 && !isSetPredicateStr(op)) {
             // set-op identities: `(|)()` is the empty Set/Bag, one arg COERCES
-            if (args.empty()) return setWrap({}, setOpMinTier(op));
+            if (args.empty()) return setEmpty(setOpMinTier(op));
             return setCoerceOne(op, args[0]);
         }
         // The list infixes are n-ary in their own right and take a `:with`
@@ -30941,7 +30942,7 @@ Value Interpreter::infixCallable(const std::string& bare) {
     code.code()->ciM().engineInfix = true;
     code.code()->ciM().builtin = [op](Interpreter& I, ValueList& a) -> Value {
         if (isSetOpStr(op) && a.size() < 2 && !isSetPredicateStr(op)) {
-            if (a.empty()) return setWrap({}, setOpMinTier(op));
+            if (a.empty()) return setEmpty(setOpMinTier(op));
             return setCoerceOne(op, a[0]); // one arg coerces
         }
         if (a.size() >= 2) { // n-ary: left-fold like the reduce metaop

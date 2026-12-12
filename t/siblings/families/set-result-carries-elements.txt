@@ -1,0 +1,117 @@
+# `((set ^5000) (|) set(5001)).keys` held 904 Ints and 4,097 Strs. A set
+# operator keys its operands by identity string and carries the element each
+# key stands for beside it, to give it back in the result. That table was one
+# per thread, shared by every operation, and emptied when it passed 4,096
+# entries, in the middle of the operation that was filling it: an element
+# seen before the wipe came back as the Str of its key. A program of small
+# operations met it too, at the operation that happened to cross the line
+# (performance review of 2026-12-12, section 6.1).
+# The class: the result of a set operator holds its operands' elements,
+# whatever their number and whatever the program computed before — for every
+# operator that builds a result, every spelling of it (word, Unicode, sub
+# form, reduction, assignment, one operand, three operands), every kind of
+# operand (Set, Bag, Mix, their Hash twins, a List, a Range), every kind of
+# element, and on any thread.
+#
+# Left on purpose: a Set cannot hold the Int 1 and the Str "1" as two
+# elements, at any size. Its storage keys are renderings, not identities
+# (the comment on hasElem in InterpreterCalls.cpp has the history). The
+# probe ints-and-strs-of-the-same-digits records that.
+=== union-big
+my $r = (set ^5000) (|) set(5001); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.max;
+=== union-big-unicode
+my $r = (set ^5000) ∪ set(5001); say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== union-big-on-the-right
+my $r = set(5001) (|) (set ^5000); say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== union-both-big
+my $r = (set ^5000) (|) (set 5000 ..^ 10000); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.sum;
+=== union-fifty-thousand
+my $r = (set ^50000) (|) set(50001); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.max;
+=== intersection-big
+my $r = (set ^5000) (&) (set 2500 ..^ 7500); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.min;
+=== difference-big
+my $r = (set ^6000) (-) (set ^500); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.min;
+=== symmetric-difference-big
+my $r = (set ^5000) (^) (set 2500 ..^ 7500); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.max;
+=== bag-addition-big
+my $r = (^5000).Bag (+) (2500 ..^ 7500).Bag; say $r.^name; say $r.elems; say $r.total; say $r.keys.map(*.^name).unique.sort; say $r{2500};
+=== bag-multiplication-big
+my $r = (^5000).Bag (.) (flat 2500 ..^ 7500, 2500 ..^ 7500).Bag; say $r.^name; say $r.elems; say $r.total; say $r.keys.map(*.^name).unique.sort;
+=== bag-union-big
+my $r = (flat ^5000, ^100).Bag (|) (4000 ..^ 6000).Bag; say $r.^name; say $r.elems; say $r.total; say $r.keys.map(*.^name).unique.sort;
+=== mix-union-big
+my $r = (^5000).Mix (|) (5001 => 1.5).Mix; say $r.^name; say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r{5001};
+=== mix-difference-keeps-negatives-big
+my $r = (^5000).Mix (-) (flat ^5000, ^10).Mix; say $r.^name; say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r{3};
+=== sethash-left-big
+my $r = SetHash.new(^5000) (|) set(5001); say $r.^name; say $r.elems; say $r.keys.map(*.^name).unique.sort; $r{7000} = True; say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== baghash-left-big
+my $r = BagHash.new(^5000) (+) bag(1, 1); say $r.^name; say $r.elems; say $r{1}; say $r.keys.map(*.^name).unique.sort;
+=== list-operands-big
+my $r = (^5000).list (|) (5001, 5002); say $r.^name; say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== range-operands-big
+my $r = (^5000) (|) (6000 .. 6002); say $r.^name; say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== array-operand-big
+my @a = ^5000; my $r = @a (-) (1, 2, 3); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.min;
+=== sub-form-big
+my $r = infix:<(|)>(set(^5000), set(5001)); say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== sub-form-unicode-big
+my $r = infix:<∩>(set(^5000), set(2500 ..^ 7500)); say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== reduction-big
+my $r = [(|)] (set ^3000), (set 3000 ..^ 6000), set(7000); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.max;
+=== reduction-of-a-list-of-sets
+my @s = (^6).map: { set ($_ * 1000) ..^ (($_ + 1) * 1000) }; my $r = [(|)] @s; say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== symmetric-difference-of-three-big
+my $r = [(^)] (set ^5000), (set 2500 ..^ 7500), (set 7000 ..^ 9000); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.max;
+=== mixed-tier-reduction-big
+my $r = [(-)] (set ^5000), (set 1, 2), (3 => 2).Mix; say $r.^name; say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r{3};
+=== one-operand-big
+my $r = [(|)] ((^5000).list,); say $r.^name; say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== one-operand-bag-big
+my $r = [(+)] ((flat ^5000, ^5000).list,); say $r.^name; say $r.elems; say $r.total; say $r.keys.map(*.^name).unique.sort;
+=== assignment-form-big
+my $s = set ^5000; $s (|)= 5001; say $s.elems; say $s.keys.map(*.^name).unique.sort; $s (-)= (set ^10); say $s.elems; say $s.keys.map(*.^name).unique.sort;
+=== reversed-form-big
+my $r = set(5001) R(-) (set ^5002); say $r.elems; say $r.keys.map(*.^name).unique.sort;
+=== chained-big
+my $r = ((set ^5000) (|) (set 5000 ..^ 9000)) (&) (set 4000 ..^ 20000); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.min;
+=== result-fed-to-the-next-big
+my $a = (set ^5000) (|) set(5001); my $b = $a (-) set(0); my $c = $b (&) (set ^9000); say $c.elems; say $c.keys.map(*.^name).unique.sort; say $c.keys.sum;
+=== ints-and-strs-of-the-same-digits
+my $r = (set ^5000) (|) set("1", "2"); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.grep(Str).sort;
+=== strs-big
+my $r = (set (^5000).map("k" ~ *)) (|) set("z"); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.max;
+=== rats-big
+my $r = (set (^5000).map(* / 7)) (|) set(1/3); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.max;
+=== nums-big
+my $r = (set (^5000).map(* * 1.5e0)) (&) (set (^5000).map(* * 3e0)); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.max;
+=== objects-big
+class C { has $.n }; my @o = (^5000).map: { C.new(n => $_) }; my $r = (set @o) (|) set(C.new(n => -1)); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.map(*.n).sum;
+=== objects-intersection-big
+class C { has $.n }; my @o = (^6000).map: { C.new(n => $_) }; my $r = (set @o[^5000]) (&) (set @o[2500 ..^ 6000]); say $r.elems; say $r.keys.map(*.^name).unique.sort; say $r.keys.map(*.n).min;
+=== pairs-and-kv-big
+my $r = (set ^5000) (|) set(5001); say $r.pairs.map(*.key.^name).unique.sort; say $r.kv.map(*.^name).unique.sort; say $r.list.map(*.key.^name).unique.sort;
+=== membership-in-the-result-big
+my $r = (set ^5000) (|) set(5001); say 17 ∈ $r; say "17" ∈ $r; say 5001 (elem) $r; say $r (cont) 4999; say $r{17};
+=== predicates-big
+say (set ^5000) (<=) (set ^6000); say (set ^5000) (==) (set (^5000).reverse); say (set ^5000) (<) (set ^5000); say (set ^6000) (>=) (set ^5000);
+=== result-compares-equal-big
+say ((set ^5000) (|) set(5001)) eqv (set flat ^5000, 5001); say ((set ^5000) (|) set(5001)) (==) (set flat ^5000, 5001);
+=== many-small-operations
+my $bad = 0; for ^3000 -> $i { my $r = set($i) (|) set($i + 10_000); $bad++ unless $r.keys.grep(Int).elems == 2 }; say $bad;
+=== many-small-operations-then-one
+my $t = 0; for ^3000 -> $i { $t += (set($i, $i + 1) (&) set($i + 1, $i + 2)).elems }; say $t; my $r = (set 1, 2) (|) set(3); say $r.keys.map(*.^name).unique.sort; say $r.keys.sum;
+=== many-small-bag-operations
+my $bad = 0; for ^3000 -> $i { my $r = bag($i, $i) (+) bag($i + 10_000); $bad++ unless $r.keys.grep(Int).elems == 2 && $r{$i} == 2 }; say $bad;
+=== many-small-list-operations
+my $bad = 0; for ^3000 -> $i { my $r = ($i, $i + 1) (-) ($i + 1,); $bad++ unless $r.keys.head ~~ Int }; say $bad;
+=== small-after-a-big-one
+my $x = (set ^5000) (&) (set ^10); my $r = (set 1, 2) (|) set("a"); say $r.elems; say $r.keys.map(*.^name).sort;
+=== on-threads-big
+my @p = (^4).map: -> $t { start { my $r = (set ^5000) (|) set(5001 + $t); $r.keys.grep(Int).elems } }; say await(@p);
+=== on-threads-many-small
+my @p = (^4).map: -> $t { start { my $bad = 0; for ^3000 -> $i { my $r = set($i) (|) set($i + 10_000); $bad++ unless $r.keys.grep(Int).elems == 2 }; $bad } }; say await(@p);
+=== type-objects-among-many
+my $r = (set flat ^5000, Int, Str) (|) set(Rat); say $r.elems; say $r.keys.grep(!*.defined).map(*.^name).sort; say $r.keys.grep(*.defined).map(*.^name).unique.sort;
+=== set-method-of-a-big-result
+my $r = ((set ^5000) (|) set(5001)).SetHash; say $r.^name; say $r.keys.map(*.^name).unique.sort; my $b = ((set ^5000) (|) set(5001)).Bag; say $b.^name; say $b.keys.map(*.^name).unique.sort;

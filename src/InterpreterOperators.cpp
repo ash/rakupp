@@ -3658,7 +3658,7 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
         if (op == "lcm") return Value::integer(1);
         if (op == "gcd" || op == "x" || op == "xx")
             return armedFailure("X::NoZeroArgMeaning", "No zero-arg meaning for infix:<" + op + ">");
-        if (isSetOpStr(op) && !isSetPredicateStr(op)) return setWrap({}, setOpMinTier(op)); // [∪] () is set(), [⊎] () bag()
+        if (isSetOpStr(op) && !isSetPredicateStr(op)) return setEmpty(setOpMinTier(op)); // [∪] () is set(), [⊎] () bag()
         // list-building ops over nothing build nothing: [Z] () / [Z~] () / [X] () are ()
         if (op == "," ) { Value o = Value::array(); o.isList = true; return o; }
         if (op == "Z" || op == "X" ||

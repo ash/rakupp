@@ -14,3 +14,6 @@ item-is-its-own-element/p27
 item-is-its-own-element/p32
 sized-native-attribute/p29
 sized-native-attribute/p35
+set-result-carries-elements/one-operand-bag-big
+set-result-carries-elements/one-operand-big
+set-result-carries-elements/sethash-left-big

@@ -4758,12 +4758,32 @@ static void setOpCheckFailure(const Value& v) {
         throw RakuError{Value::typeObj("X::AdHoc"), msg};
     }
 }
-static void setRep(const std::string& k, const Value& v); // defined with setWrap below
+// Note the element a key stands for, for setWrap to give back. An operand that
+// is a Set, Bag or Mix already holds each element in a shared cell, and the
+// result shares it; an element of a list gets a cell of its own, once.
+// (a plain Str keys on its own content and needs no carried element)
+static bool setRepNeeded(const Value& v) {
+    return !(v.t == VT::Str && v.hashKind.empty() && v.enumName().empty() && !v.isAllomorph());
+}
+static void setRep(SetReps& reps, const std::string& k, const std::shared_ptr<Value>& cell) {
+    if (setRepNeeded(*cell)) reps.add(k, cell);
+}
+static void setRep(SetReps& reps, const std::string& k, const Value& v) {
+    if (setRepNeeded(v)) reps.add(k, std::make_shared<Value>(v));
+}
+const std::shared_ptr<Value>* SetReps::find(const std::string& k) {
+    if (!sorted) {   // (two cells under one key hold the same element: either will do)
+        std::sort(cells.begin(), cells.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        sorted = true;
+    }
+    auto it = std::lower_bound(cells.begin(), cells.end(), k, [](const auto& a, const std::string& key) { return a.first < key; });
+    return it != cells.end() && it->first == k ? &it->second : nullptr;
+}
 // Coerce one operand to key => weight at the JOINT tier. A plain Hash coerces
 // per tier: truthy-filtered membership at Set tier, numeric counts at Bag/Mix
 // tier ({a => 42, b => 0} is set <a>, but bag (a => 42)). Mix tier keeps
 // negative and fractional weights; Set/Bag drop non-positive ones.
-std::map<std::string, double> setWeights(const Value& v, int tier) {
+std::map<std::string, double> setWeights(const Value& v, int tier, SetReps& reps) {
     std::map<std::string, double> m;
     // Only an ASSOCIATIVE hash contributes its entries. Plenty of objects are
     // hash-backed here without being one — an Attribute or Parameter
@@ -4792,7 +4812,8 @@ std::map<std::string, double> setWeights(const Value& v, int tier) {
             const Value* ok = kv.second.elemKey() ? kv.second.elemKey().get()
                             : (!countK && !isSetK) ? v.hash()->objKey(kv.first) : nullptr;
             const std::string ek = (!countK && !isSetK && ok) ? baggyKeyStr(*ok) : kv.first;
-            if (ok) setRep(ek, *ok);
+            if (kv.second.elemKey()) setRep(reps, ek, kv.second.elemKey());
+            else if (ok) setRep(reps, ek, *ok);
             m[ek] += w;
         }
     } else if (v.t == VT::Array || v.t == VT::Range) {
@@ -4813,35 +4834,26 @@ std::map<std::string, double> setWeights(const Value& v, int tier) {
             // `(1,2,2,3) (-) (2,)` is Set(1 3), and `(1,1,2) (==) (1,2)` is
             // True. Counting occurrences here made every duplicate-bearing
             // list behave like a Bag in a plain set operation.
-            else { std::string k = baggyKeyStr(x); setRep(k, x);
-                   if (tier == 0) m[k] = 1; else m[k] += 1; }
+            else { std::string k = baggyKeyStr(x);
+                   auto slot = m.try_emplace(k, 0.0);
+                   if (slot.second) setRep(reps, k, x);   // (a repeated element is noted once)
+                   if (tier == 0) slot.first->second = 1; else slot.first->second += 1; }
         }
     } else if (v.t == VT::Pair) {
         double w = v.pairVal() ? v.pairVal()->toNum() : 0;
         if (tier == 0) { if (v.pairVal() && v.pairVal()->truthy()) m[v.s.copyText()] = 1; }
         else if (!(tier == 2 ? w == 0 : w <= 0)) m[v.s.copyText()] = w;
     } else if (v.t == VT::Type || v.t == VT::Any) {
-        std::string k = baggyKeyStr(v); setRep(k, v);
+        std::string k = baggyKeyStr(v); setRep(reps, k, v);
         m[k] = 1; // (Set) (&) (Set) — the type object is a one-element set
     } else {
         // Nil is an ELEMENT too, like every other type object: `Nil (|) 1` is
         // Set(1 Nil) in Rakudo, not Set(1). Excluding it here also made the
         // scalar case disagree with the list case just above, which has always
         // kept a Nil inside a list.
-        std::string k = baggyKeyStr(v); setRep(k, v); m[k] = 1;
+        std::string k = baggyKeyStr(v); setRep(reps, k, v); m[k] = 1;
     }
     return m;
-}
-// The ELEMENT behind each key seen while coercing operands. Quanthash keys are
-// identity strings (`Int|42`), not renderings, so the original value has to travel
-// alongside or the result would be a set of identity strings. Scoped to one
-// operator evaluation: setWeights adds, setWrap reads.
-static thread_local std::map<std::string, Value> g_setReps;
-static void setRep(const std::string& k, const Value& v) {
-    // identity keys are deterministic, so a stale entry is never WRONG — but a
-    // long-running program would grow this forever, so cap it
-    if (g_setReps.size() > 4096) g_setReps.clear();
-    g_setReps.emplace(k, v);
 }
 // Is this operand a QuantHash at all, and is it the MUTABLE flavour? A set
 // operator answers the mutable type when its LEFT operand is mutable —
@@ -4852,8 +4864,10 @@ static bool isQuantHashVal(const Value& v) {
                                v.hashKind == "Bag" || v.hashKind == "BagHash" ||
                                v.hashKind == "Mix" || v.hashKind == "MixHash");
 }
-// wrap a weight map as the tier's type (Set / Bag / Mix, or their Hash twins)
-Value setWrap(const std::map<std::string, double>& res, int tier, bool mut) {
+// wrap a weight map as the tier's type (Set / Bag / Mix, or their Hash twins).
+// `reps` must be the table the operands of `res` were weighed into: a key it
+// does not hold comes out as a Str.
+Value setWrap(const std::map<std::string, double>& res, int tier, bool mut, SetReps& reps) {
     Value h = Value::makeHash();
     h.hashKind = tier == 2 ? (mut ? "MixHash" : "Mix")
                : tier == 1 ? (mut ? "BagHash" : "Bag")
@@ -4863,17 +4877,12 @@ Value setWrap(const std::map<std::string, double>& res, int tier, bool mut) {
         Value cnt = tier == 0 ? Value::boolean(true)
                   : kv.second == (double)(long long)kv.second ? Value::integer((long long)kv.second)
                                                               : Value::number(kv.second);
-        auto rp = g_setReps.find(kv.first);
-        if (rp != g_setReps.end()) {
-            // a plain Str keys on its own content and needs no carried element
-            const Value& e = rp->second;
-            if (!(e.t == VT::Str && e.hashKind.empty() && e.enumName().empty() && !e.isAllomorph()))
-                cnt.setPairKey(e);
-        }
+        if (auto* cell = reps.find(kv.first)) cnt.pairKeyRawM() = *cell;
         (*h.hash())[kv.first] = std::move(cnt);
     }
     return h;
 }
+Value setEmpty(int tier) { SetReps none; return setWrap({}, tier, false, none); }
 static int settyTierOperand(const std::string& op, const Value& v) {
     int t = settyTier(v);
     if (t == 0 && v.t == VT::Type && (op == "(+)" || op == "\xE2\x8A\x8E")) {
@@ -4988,7 +4997,8 @@ Value setOp(const std::string& op, const Value& l, const Value& r) {
                         "Cannot " + op + " a lazy list"};
     // joint tier: Mixy > Baggy > Setty; (+) and (.) are Baggy at minimum
     int tier = std::max({settyTierOperand(op, l), settyTierOperand(op, r), setOpMinTier(op)});
-    auto a = setWeights(l, tier), b = setWeights(r, tier);
+    SetReps reps;
+    auto a = setWeights(l, tier, reps), b = setWeights(r, tier, reps);
     auto at = [](std::map<std::string, double>& m, const std::string& k) { return m.count(k) ? m[k] : 0.0; };
     if (op == "(<=)" || op == "⊆" || op == "(<)" || op == "⊂" || op == "(>=)" || op == "⊇" ||
         op == "(>)" || op == "⊃" || op == "(==)" || op == "≡" ||
@@ -5037,7 +5047,7 @@ Value setOp(const std::string& op, const Value& l, const Value& r) {
     // candidates are typed on BOTH sides, so `SetHash (^) <a b>` is a plain Set.
     bool mut = isMutableQuantHash(l) &&
                (!(op == "(^)" || op == "\xE2\x8A\x96") || isQuantHashVal(r));
-    return setWrap(res, tier, mut);
+    return setWrap(res, tier, mut, reps);
 }
 // Multi-arg symmetric difference. Rakudo's (^)/⊖ is a genuine list operator, not
 // a left fold: for each key the result weight is (largest − second-largest) over
@@ -5055,7 +5065,8 @@ Value setSymDiffN(const ValueList& operands) {
     std::vector<std::map<std::string, double>> ws;
     ws.reserve(operands.size());
     std::set<std::string> keys;
-    for (auto& o : operands) { ws.push_back(setWeights(o, tier)); for (auto& kv : ws.back()) keys.insert(kv.first); }
+    SetReps reps;
+    for (auto& o : operands) { ws.push_back(setWeights(o, tier, reps)); for (auto& kv : ws.back()) keys.insert(kv.first); }
     std::map<std::string, double> res;
     const double NINF = -std::numeric_limits<double>::infinity();
     for (auto& k : keys) {
@@ -5076,7 +5087,7 @@ Value setSymDiffN(const ValueList& operands) {
     // asymmetry is Rakudo's candidate set, measured operator by operator.)
     bool mut = !operands.empty() && isMutableQuantHash(operands[0]);
     if (mut && tier == 0) for (auto& o : operands) if (!isQuantHashVal(o)) { mut = false; break; }
-    return setWrap(res, tier, mut);
+    return setWrap(res, tier, mut, reps);
 }
 // A set operator is N-ARY, and the tier of its answer is the JOINT tier of
 // EVERY operand — not of each adjacent pair a left fold happens to see. `(-)`
@@ -5106,7 +5117,10 @@ std::optional<Value> setOpFoldN(const std::string& op, const ValueList& items) {
     // weight instead tried to numify it.
     auto lift = [tier, &op](const Value& v) {
         int own = std::max(settyTier(v), setOpMinTier(op));
-        return own >= tier ? v : setWrap(setWeights(v, own), tier, isMutableQuantHash(v));
+        if (own >= tier) return v;
+        SetReps reps;
+        auto w = setWeights(v, own, reps);
+        return setWrap(w, tier, isMutableQuantHash(v), reps);
     };
     Value acc = lift(items[0]);
     for (size_t k = 1; k < items.size(); k++) acc = setOp(op, acc, lift(items[k]));

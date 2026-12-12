@@ -1670,13 +1670,34 @@ static inline bool lazySetOperand(const Value& v) {
 // per tier: truthy-filtered membership at Set tier, numeric counts at Bag/Mix
 // tier ({a => 42, b => 0} is set <a>, but bag (a => 42)). Mix tier keeps
 // negative and fractional weights; Set/Bag drop non-positive ones.
-std::map<std::string, double> setWeights(const Value& v, int tier);
+// `reps` receives the ELEMENT behind each key. A quanthash key is an identity
+// string (`Int|42`), not a rendering, so the element travels beside the weights
+// from the operands to the result, where setWrap puts it back. The table is the
+// caller's, one per operator evaluation and for all its operands. (It was one
+// per thread once, emptied when it passed 4,096 entries — in the middle of the
+// operation filling it, whose earlier elements then came back as Strs.)
+// Kept as a list in arrival order and sorted at the first lookup: every operand
+// is weighed before the result is built, and a few-element operation, which is
+// the common one, then costs one allocation and no hashing.
+struct SetReps {
+    std::vector<std::pair<std::string, std::shared_ptr<Value>>> cells;
+    bool sorted = false;
+    void add(const std::string& k, std::shared_ptr<Value> cell) {
+        if (cells.empty()) cells.reserve(16);
+        cells.emplace_back(k, std::move(cell)); sorted = false;
+    }
+    // a cell noted for `k`, or null
+    const std::shared_ptr<Value>* find(const std::string& k);
+};
+std::map<std::string, double> setWeights(const Value& v, int tier, SetReps& reps);
 static inline bool isMutableQuantHash(const Value& v) {
     return v.t == VT::Hash && (v.hashKind == "SetHash" || v.hashKind == "BagHash" ||
                                v.hashKind == "MixHash");
 }
 // wrap a weight map as the tier's type (Set / Bag / Mix, or their Hash twins)
-Value setWrap(const std::map<std::string, double>& res, int tier, bool mut = false);
+Value setWrap(const std::map<std::string, double>& res, int tier, bool mut, SetReps& reps);
+// the empty Set / Bag / Mix of a tier: what an operator answers for no operands
+Value setEmpty(int tier);
 static inline int setOpMinTier(const std::string& op) {
     return (op == "(+)" || op == "\xE2\x8A\x8E" || op == "(.)" || op == "\xE2\x8A\x8D") ? 1 : 0;
 }
