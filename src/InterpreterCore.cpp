@@ -8066,13 +8066,17 @@ static inline Value leanReturn(Interpreter& I, const Callable& c, Value v) {
 // in the same order, each one its shape rules out left out — so the frame,
 // the binding (bindParams' simple path, for untyped `$` parameters), the call
 // bookkeeping, the statement loop and the exits, and nothing else.
+// A pointy block takes it too (`block`), without what makes a routine one: it
+// is no boundary for `return`, `$_`, `$/`, `&?ROUTINE` or a redispatch, and
+// its last value stays as its last statement left it.
 Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& args, bool ownFrame) {
     ExecContext& tcx = tctx();
+    const bool block = c.ci().isBlock;
     struct FloorGuard {
         ExecContext& t; size_t saved;
         ~FloorGuard() { t.redispatchFloor = saved; }
     } floorG{tcx, tcx.redispatchFloor};
-    tcx.redispatchFloor = redispatchStack().size() - (ownFrame && !redispatchStack().empty() ? 1 : 0);
+    if (!block) tcx.redispatchFloor = redispatchStack().size() - (ownFrame && !redispatchStack().empty() ? 1 : 0);
     DepthGuard guard(tcx.callDepth);
     PooledFrame frame_{tcx};
     auto& env = frame_.env;
@@ -8085,7 +8089,7 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
     env->padLive.fetch_or(live, std::memory_order_release);
     // its own `$_`, as bindRoutineParams gives the slow lane (a plain sub has
     // no `$_` parameter): this lane takes over from the second call on
-    if (bodyMayUseTopic(c)) env->define("$_", Value::any());
+    if (!block && bodyMayUseTopic(c)) env->define("$_", Value::any());
     if (env->vars.walked() && c.ci().padLayout->holdsDynamic) bumpDynEpoch();
     auto saved = std::move(tcx.cur);
     Env* savedState = tcx.curStateEnv;
@@ -8110,15 +8114,18 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
         ExecContext& t; const Value* savedB; const Value* savedR;
         ~MagicalGuard() { t.curBlockVal = savedB; t.curRoutineVal = savedR; }
     } magicalGuard{tcx, tcx.curBlockVal, tcx.curRoutineVal};
-    tcx.curBlockVal = tcx.curRoutineVal = &codeVal;
+    tcx.curBlockVal = &codeVal;
+    if (!block) tcx.curRoutineVal = &codeVal;
     auto restore = [&] {
         tcx.cur = std::move(saved); tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
     };
     ++tcx.frameTop;
     const uint64_t savedFrameTop = tcx.frameTop, savedRoutineFrame = tcx.curRoutineFrame;
     Env* const savedRoutineEnv = tcx.curRoutineEnv;
-    tcx.curRoutineFrame = tcx.frameTop; env->routineFrame = true; env->routineFrameId = tcx.frameTop;
-    tcx.curRoutineEnv = env.get();
+    if (!block) {
+        tcx.curRoutineFrame = tcx.frameTop; env->routineFrame = true; env->routineFrameId = tcx.frameTop;
+        tcx.curRoutineEnv = env.get();
+    }
     // (…and the caller's statement, which the callee's own replaced: a
     // `f($i) or next` after the call is still that statement's — ctlOnStmtPath)
     struct FrameGuard {
@@ -8145,7 +8152,7 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
         bool explicitTailReturn = false;
         for (size_t i = 0; i < nst; i++) {
             auto* s = body[i].get();
-            if (i + 1 == nst && s->kind == NK::ReturnStmt) {
+            if (i + 1 == nst && s->kind == NK::ReturnStmt && !block) {   // (a block's `return` is its routine's: it throws)
                 auto* r = static_cast<ReturnStmt*>(s);
                 if (g_traceStmts) traceStmt(s);   // --trace: this return never reaches exec()
                 if (r->isRw && r->value && tcx.wantLvalue &&
@@ -8160,10 +8167,11 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
             }
             else last = exec(s, i + 1 != nst);
             if (tcx.returning) {
+                if (block) break;   // the flag is its routine's to read
                 tcx.returning = false; last = std::move(tcx.returnV); explicitTailReturn = true;
                 break;
             }
-            if (i + 1 == nst && !explicitTailReturn) tcx.valContained = false;
+            if (i + 1 == nst && !explicitTailReturn && !block) tcx.valContained = false;
         }
     } catch (ReturnEx& r) {
         {
@@ -8171,15 +8179,17 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
             tcx.leaveResult = &r.v;
             leaveNoPhasers();
         }
-        if (failed(r.v)) runLetRestoresOf(tcx.cur);
+        if (!block && failed(r.v)) runLetRestoresOf(tcx.cur);
         restore();
-        if (r.target && r.target != savedFrameTop && r.target < savedFrameTop) throw;
+        if (block && savedRoutineFrame == 0)
+            throw RakuError{Value::typeObj("X::ControlFlow::Return"), "Attempt to return outside of any Routine"};
+        if (block || (r.target && r.target != savedFrameTop && r.target < savedFrameTop)) throw;
         return leanReturn(*this, c, std::move(r.v));
     } catch (BreakGivenEx& b) {
         if (!whenBody) { leaveNoPhasers(); runLetRestoresOf(tcx.cur); restore(); throw; }   // (as any exception)
         leaveNoPhasers();
         restore();
-        if (tcx.returning) { tcx.returning = false; return leanReturn(*this, c, std::move(tcx.returnV)); }
+        if (!block && tcx.returning) { tcx.returning = false; return leanReturn(*this, c, std::move(tcx.returnV)); }
         return b.hasVal ? b.v : last;
     } catch (LeaveEx& le) {
         leaveNoPhasers();
@@ -8205,7 +8215,7 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
         tcx.leaveResult = &last;
         leaveNoPhasers();
     }
-    if (failed(last)) runLetRestoresOf(tcx.cur);
+    if (!block && failed(last)) runLetRestoresOf(tcx.cur);
     restore();
     return leanReturn(*this, c, std::move(last));
 }
@@ -8430,7 +8440,8 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         }
         if (const BindPlan* bp = plainSubShape(pc) ? pc.ci().bindPlan.get() : nullptr;
             bp && bp->sig == pc.ci().params && planTakes(*bp, args)) {
-            bool plainArgs = true;
+            // (a block some caller wants the last container of, or the last value sunk, is the general path's)
+            bool plainArgs = !bp->block || (!tcx.wantTailContainer && tcx.sinkTailCallable != &pc);
             // …and no `(…)` argument: its List keeps its variables' containers
             // (keepListContainers, after the general binder), so `f(($a, 2))`
             // writes $a. From a sub's second call on, when this path took it,

@@ -5,7 +5,8 @@
 // to be, what a parameter nobody passed holds. A BindPlan is that, decided once
 // and laid out in a row. The lean call lane reads it (callPlainSub), and a sub
 // has a plan exactly when its signature is one the plan describes, so the plan
-// is that lane's whitelist (plainSubShape, PlainMethod.cpp).
+// is that lane's whitelist (plainSubShape, PlainMethod.cpp). A pointy block
+// has one as a sub has, and a method by its own lane's fourth shape.
 //
 // Described so far (BOTTLENECK-PLAN 2.1, steps 2 and 3): `$` parameters,
 // positional or named, untyped or typed Int, Num, Str or by a class (a
@@ -56,6 +57,7 @@ struct BindPlan {
     size_t required = 0;                       // how many positionals a call must pass
     uint64_t requiredNamed = 0;                // …and which named ones, a bit each
     bool checks = false;                       // some parameter has a check
+    bool block = false;                        // a block's: a parameter nobody passed is Mu
     std::string describe() const;
     // The named parameter that answers to `name`, or -1
     int nameIndex(std::string_view name) const {
@@ -69,6 +71,6 @@ struct BindPlan {
 BindPlan* buildBindPlan(Interpreter* I, Callable& c);
 
 // A parameter the call did not pass, bound into `env`'s pad (BindPlan.cpp)
-void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env);
+void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env, bool block);
 
 }  // namespace rakupp

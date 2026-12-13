@@ -1,0 +1,72 @@
+# A pointy block called as a Callable (`$f(1)`, `.map(-> $x { … })`) takes the
+# lean call lane from its second call on, binding by its bind plan
+# (src/BindPlan.h), where every call went down the general path.
+# The class: what a call of a pointy block does is the same on the first call
+# and on every later one. A block is not a routine: `return` leaves the
+# routine around it, `$_`, `$/` and `&?ROUTINE` are that routine's, its last
+# value is not decontainerized, an untyped parameter takes Mu and a Junction
+# whole, and a parameter nobody passed is Mu.
+=== called-again-and-again
+my $f = -> $a { $a + 1 }; say $f(1), $f(2), $f(3), $f.(4), $f.(5); my &g = -> $a, $b { $a ~ $b }; say g(1, 2), g('a', 'b'), g(3, 4); my $n = -> { 'none' }; say $n(), $n(), $n();
+=== what-it-closes-over
+my $k = 3; my $f = -> $a { $a + $k }; say $f(1), $f(2); $k = 10; say $f(1), $f(2); my @fs = (1 .. 3).map: -> $j { -> $x { $x * $j } }; say @fs.map({ $_(10) }), @fs.map({ $_(10) }), @fs.map({ $_(1) }); sub mk($k) { -> $x { $x + $k } }; my $a5 = mk(5); my $a7 = mk(7); say $a5(1), $a7(1), $a5(2), $a7(2), $a5(3);
+=== writes-to-what-it-closes-over
+my $sum = 0; my $add = -> $x { $sum += $x }; $add($_) for 1 .. 5; say $sum; my @seen; my $push = -> $x { @seen.push($x); @seen.elems }; say $push(1), $push(2), $push(3), @seen;
+=== a-parameter-nobody-passed
+my $f = -> $a?, $b = 2 { ($a.raku, $b.raku).join(' ') }; say $f() for ^3; say $f(1), '|', $f(1, 5), '|', $f(); my $t = -> Int $a?, Str $s = 'd' { ($a.raku, $s).join(' ') }; say $t() for ^3; say $t(4), '|', $t(4, 'e');
+=== defaults-of-every-literal-kind
+my $f = -> $a = 1, $b = -2, $c = 1.5, $d = 'x', $e = "y", $g = True { ($a, $b, $c, $d, $e, $g).raku }; say $f() for ^3; say $f(9, 8) for ^2; my $n = -> $v = $f.arity { $v }; say $n(), $n(), $n(5);
+=== mu-and-junctions-are-taken-whole
+my $f = -> $a { $a.^name }; say $f(1) for ^3; say $f(Mu), $f(Mu), $f(1 | 2), $f(all(1, 2)), $f(Junction), $f(1); my $t = -> Any $a { $a.^name }; say $t(1) for ^3; for ^2 { $t(Mu); CATCH { default { say .^name } } }; say $t(1 | 2).raku;
+=== typed-parameters
+class P { has $.v = 1 }; class Q is P {}; my $f = -> Int $i, Str $s, P $p { "$i $s {$p.v}" }; say $f(1, 'a', P.new) for ^3; say $f(2, 'b', Q.new(v => 5)); for (1.5, 'a', P.new), (1, 2, P.new), (1, 'a', 3) -> @bad { $f(|@bad); CATCH { default { say .^name } } }; say $f(True, 'c', P.new); my $d = -> Int:D $n { $n }; say $d(1), $d(2), $d(3); for ^2 { $d(Int); CATCH { default { say .^name } } };
+=== the-wrong-number-of-arguments
+my $f = -> $a, $b = 2 { $a + $b }; say $f(1) for ^3; for ^2 { $f(); CATCH { default { say .^name, ': ', .message } } }; for ^2 { $f(1, 2, 3); CATCH { default { say .^name, ': ', .message } } }; for ^2 { $f(1, x => 2); CATCH { default { say .^name, ': ', .message } } }; say $f(5);
+=== named-parameters
+my $f = -> $x, :$n = 2, :$m { "$x $n {$m // '-'}" }; say $f(1) for ^3; say $f(1, n => 5), '|', $f(m => 7, 1), '|', $f(1, :m(8), :n(9)), '|', $f(1); my $r = -> :$a! { $a }; say $r(a => 1), $r(a => 2), $r(a => 3); for ^2 { $r(); CATCH { default { say .message } } };
+=== read-only-and-is-copy
+my $f = -> $a { $a = 5; CATCH { default { return-nothing() } }; $a }; sub return-nothing() { 'died' }; my $g = -> $a { try { $a = 5 }; $!.defined ?? 'died' !! $a }; say $g(1), $g(1), $g(1); my $c = -> $a is copy { $a++; $a }; say $c(1), $c(1), $c(5); my $v = 7; say $c($v), $c($v), $v;
+=== return-leaves-the-routine-around
+sub s($n) { my $b = -> $x { return $x * 2 if $x > 1; $x }; my @got; @got.push($b($_)) for 0, 1, 1; @got.push($b($n)); @got.push('after'); @got.join(',') }; say s(1), ' ', s(5), ' ', s(1), ' ', s(7);
+=== return-with-no-routine-around
+my $b = -> $x { return $x if $x > 2; $x }; say $b(1), $b(1), $b(1); for ^2 { $b(5); CATCH { default { say .^name } } }; say $b(2);
+=== fail-in-a-block
+sub s($n) { my $b = -> $x { fail 'no' if $x == $n; $x }; my @r; @r.push($b($_)) for 1 .. 5; @r.join(',') }; say s(9), ' ', (s(3) // 'failed'), ' ', s(9), ' ', (s(1) // 'failed'); say s(2).exception.message;
+=== next-and-last-in-a-called-block
+my $b = -> $x { next if $x %% 2; last if $x > 7; $x }; my @got; for 1 .. 10 { @got.push($b($_)) }; say @got; my @m = (1 .. 10).map(-> $x { next if $x %% 3; last if $x > 8; $x * 2 }); say @m; say (1 .. 10).grep(-> $x { next if $x == 2; $x %% 2 });
+=== the-topic-is-the-one-around
+$_ = 'outer'; my $f = -> $x { $_ ~ $x }; say $f(1), $f(2), $f(3); my $w = -> $x { $_ = "set$x"; $x }; $w(1); $w(2); $w(3); say $_; for 7, 8 { say $f('!') }; my $own = -> $_ { .succ }; say $own(1), $own(2), $own('a');
+=== the-match-is-the-routine-s
+sub s { my $b = -> $x { $x ~~ /\d+/; ~$/ }; my @r = $b('a1'), $b('b22'), $b('c333'); (@r, ~$/).join(',') }; say s(), ' ', s(); my $t = -> $x { $x ~~ /(\w)(\d)/ ?? "$1$0" !! 'no' }; say $t('a1'), $t('b2'), $t('--'), $t('c3');
+=== which-routine-and-which-block
+sub outer { my $b = -> $x { &?ROUTINE.name ~ $x }; $b(1) ~ $b(2) ~ $b(3) }; say outer(), outer(); my $fact = -> $n { $n <= 1 ?? 1 !! $n * &?BLOCK($n - 1) }; say $fact(5), ' ', $fact(10), ' ', $fact(1); my $same = -> $x { &?BLOCK === $same }; say $same(1), $same(2), $same(3);
+=== its-value-is-not-decontainerized
+my $x = 1; my $b = -> $a { $x }; $b(0) = 5; say $x; $b(0) = 6; $b(0) = 7; say $x; my @a = 1, 2, 3; my $e = -> $i { @a[$i] }; $e(0)++; $e(0)++; $e(1) = 9; $e(2) += 5; say @a; sub s { my $p = -> $a { $x }; $p(0) }; s() = 99; say $x;
+=== dynamic-variables
+my $*D = 1; my $f = -> $x { $*D + $x }; say $f(1), $f(2), $f(3); { my $*D = 10; say $f(1), $f(2) }; say $f(1); my $g = -> $x { my $*D = $x * 100; $f(1) }; say $g(1), $g(2), $g(3), $f(1);
+=== state-temp-and-let
+my $c = -> $x { state $n = 0; $n += $x }; say $c(1), $c(2), $c(3), $c(4); my $t = 1; my $tb = -> $x { temp $t = $x; $t * 2 }; say $tb(5), $tb(6), $tb(7), $t; my $l = 1; my $lb = -> $x { let $l = $x; $x > 1 }; say $lb(5), $l, $lb(0), $l, $lb(9), $l;
+=== phasers-and-catch
+my @log; my $p = -> $x { ENTER @log.push("e$x"); LEAVE @log.push("l$x"); $x * 2 }; say $p(1), $p(2), $p(3), @log; my $c = -> $x { die "bad$x" if $x > 1; CATCH { default { @log.push(.message) } }; $x }; say $c(1), $c(2).raku, $c(3).raku, $c(1), @log.tail(2);
+=== dying-in-a-block
+my $d = -> $x { die "at $x" if $x == 2; $x }; for 1, 2, 3, 2, 1 { say $d($_); CATCH { default { say 'caught ', .message } } }; say (try $d(2)) // $!.message; my $w = -> $x { warn "w$x"; $x }; { say $w(1), $w(2), $w(3); CONTROL { when CX::Warn { .resume } } };
+=== given-and-when
+my $g = -> $x { given $x { when 1 { 'one' }; when Str { 'str' }; default { 'other' } } }; say $g(1), $g('a'), $g(2), $g(1), $g('b'); my $w = -> $_ { when 1 { 'one' }; when 2 { 'two' }; 'more' }; say $w(1), $w(2), $w(3), $w(1), $w(2);
+=== take-and-emit-inside
+say gather { my $b = -> $x { take $x * 2; $x }; $b($_) for 1 .. 4 }; my $s = supply { my $b = -> $x { emit $x + 1 }; $b($_) for 1 .. 4 }; my @got; $s.tap({ @got.push($_) }); say @got;
+=== handed-to-list-methods
+say (1 .. 5).map(-> $x { $x * 2 }), (1 .. 5).grep(-> $x { $x %% 2 }), (1 .. 5).first(-> $x { $x > 3 }), (3, 1, 2).sort(-> $a, $b { $b <=> $a }), (1 .. 5).reduce(-> $a, $b { $a + $b }), (1 .. 6).map(-> $a, $b { $a * $b }), <a b c>.map(-> $s { $s.uc }).join; my %h = a => 1, b => 2; say %h.sort.map(-> $p { $p.key ~ $p.value }), %h.keys.sort.map(-> $k { %h{$k} });
+=== reduce-over-a-raw-accumulator
+my %h = a => { b => { c => 42 } }; say <a b c>.reduce(-> $h is raw, $k { $h{$k} }) for ^2; my %t; (%t, |<x y z>).reduce(-> $h is raw, $k { $h{$k} }) = 5; say %t; say (1 .. 4).reduce(-> $a, $b { $a * $b }), (1 .. 4).reduce(-> $a, $b { $a * $b });
+=== flattened-and-odd-arguments
+my $f = -> $a, $b { "$a|$b" }; my @two = 1, 2; my $cap = \(3, 4); say $f(|@two), $f(|@two), $f(|$cap), $f(|(5, 6)); my $p = -> $x { $x.raku }; say $p((1, 2)), $p([1, 2]), $p(a => 1) if False; say $p((1, 2)), $p([1, 2]), $p((a => 1)), $p(1 .. 3), $p(Nil), $p(Any), $p(Empty);
+=== containers-and-natives
+my $f = -> $x { $x.VAR.^name ~ ':' ~ $x.raku }; my $v = 5; my @a = 1, 2; my int $n = 7; say $f($v), $f(@a), $f(@a[0]), $f($n), $f(3), $f($v); my $m = -> $l { $l.push(9); $l.elems }; say $m(@a), $m(@a), @a;
+=== a-return-type
+my $f = -> $x --> Int { $x }; say $f(1), $f(2), $f(3); for ^2 { $f('a'); CATCH { default { say .^name } } }; my $g = -> $x --> Str { $x ~ '!' }; say $g('a'), $g('b'), $g('c');
+=== nested-and-returned-blocks
+my $outer = -> $a { my $inner = -> $b { $a * $b }; $inner(2) + $inner(3) }; say $outer(1), $outer(2), $outer(3); my $mk = -> $k { -> $x { -> $y { $k + $x + $y } } }; say $mk(1)(2)(3), $mk(1)(2)(3), $mk(10)(20)(30); my $twice = -> &f, $x { f(f($x)) }; say $twice(-> $n { $n * 3 }, 1), $twice(-> $n { $n + 1 }, 1), $twice(*.succ, 'a');
+=== anonymous-subs-beside
+my $s = sub ($a, $b = 2) { return $a + $b; 'no' }; say $s(1), $s(1), $s(1, 5); my $b = -> $a { $s($a) * 2 }; say $b(1), $b(2), $b(3); sub named($a) { my $blk = -> $x { $x + $a }; $blk(1) + $blk(2) }; say named(1), named(2), named(3);
+=== first-calls-on-many-threads
+my $k = 3; my $f = -> $x, $y = 1 { $x + $y + $k }; say (await (^16).map: { start { $f($_) + $f($_, 0) + $f($_) } }).sum; my $c = -> $x { state $n = 0; $x }; say (await (^8).map: { start { $c($_) + $c($_) + $c($_) } }).sum;

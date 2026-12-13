@@ -37,3 +37,6 @@ named-arguments-bind-the-same-on-every-call/mu-and-junctions
 named-arguments-bind-the-same-on-every-call/several-names-nobody-asked-for
 named-arguments-bind-the-same-on-every-call/the-same-name-twice
 named-arguments-bind-the-same-on-every-call/a-method-given-what-does-not-fit
+pointy-blocks-bind-the-same-on-every-call/a-parameter-nobody-passed
+pointy-blocks-bind-the-same-on-every-call/mu-and-junctions-are-taken-whole
+pointy-blocks-bind-the-same-on-every-call/named-parameters

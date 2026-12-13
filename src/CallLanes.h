@@ -187,9 +187,9 @@ RAKUPP_ALWAYS_INLINE uint64_t Interpreter::bindByPlan(const BindPlan& bp, ValueL
         e.pad[b->slot] = std::move(a);
         live |= (uint64_t)1 << b->slot;
     }
-    for (size_t i = npos; i < bp.pos.size(); i++) { bindUnpassed(*this, bp.pos[i], env); live |= (uint64_t)1 << bp.pos[i].slot; }
+    for (size_t i = npos; i < bp.pos.size(); i++) { bindUnpassed(*this, bp.pos[i], env, bp.block); live |= (uint64_t)1 << bp.pos[i].slot; }
     for (size_t k = 0; k < bp.named.size(); k++)
-        if (!(seen >> k & 1)) { bindUnpassed(*this, bp.named[k], env); live |= (uint64_t)1 << bp.named[k].slot; }
+        if (!(seen >> k & 1)) { bindUnpassed(*this, bp.named[k], env, bp.block); live |= (uint64_t)1 << bp.named[k].slot; }
     return live;
 }
 

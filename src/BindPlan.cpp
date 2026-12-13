@@ -78,6 +78,7 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
     if (!c.ci().params || !c.ci().padLayout) return nullptr;
     auto bp = std::make_unique<BindPlan>();
     bp->sig = c.ci().params;
+    bp->block = c.ci().isBlock;
     bool optionalSeen = false;
     for (auto& p : *c.ci().params) {
         if (p.sigil != '$' || p.slurpy || p.invocant || p.isRw || p.isRaw || p.subSig || p.litVal ||
@@ -144,7 +145,7 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
 
 std::string BindPlan::describe() const {
     static const char* const checkName[] = {"", "num", "int", "Num", "Int", "Str", "class"};
-    std::string out = " (" + std::to_string(required) + " of " + std::to_string(pos.size()) + " required)";
+    std::string out = std::string(block ? ", a block" : "") + " (" + std::to_string(required) + " of " + std::to_string(pos.size()) + " required)";
     auto one = [&](const BindParam& b, bool optional) {
         out += "\n  slot " + std::to_string(b.slot) + "  " + b.p->name;
         if (b.check) out += std::string("  is ") + checkName[(int)b.check] + (b.check == LeanCls ? " " + b.p->type : "") +
@@ -166,9 +167,9 @@ std::string BindPlan::describe() const {
 // A parameter the call did not pass, bound as bindParams' default and
 // unpassed arms bind it: a literal default is its value, an optional with
 // none its type object; read-only unless `is copy`.
-void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env) {
+void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env, bool block) {
     Value v;
-    if (!b.dflt) v = unpassedDefault(b.p->type, '$', false, env.get());
+    if (!b.dflt) v = unpassedDefault(b.p->type, '$', block, env.get());
     else if (!b.dfltScoped) v = I.eval(const_cast<Expr*>(b.dflt));
     else {   // in the scope being built, as any default is
         ExecContext& t = I.tctx();
