@@ -195,6 +195,18 @@ table of named parameters; whether `%_` is needed. The slow path executes
 the plan: arguments are moved, not copied, into slots; no `std::map`, no
 `std::set`, no `define` by name.
 
+**Done 2026-12-13 (`d8063789`), steps 1, 2 and, for subs, 5:** the plan is
+`src/BindPlan.h` and the lean lane `callPlainSub` binds by it;
+`RAKUPP_BIND_PLAN=1` dumps it. On the walk: `sub-default` 7,717 → 4,099,
+`sub-class-type` 5,393 → 3,570, `sub-smiley` 5,459 → 3,625, `sub-is-copy`
+5,718 → 4,351 (51 over its gate: what is left is the body). What was learnt:
+the cost was not in `bindParams` but in leaving the lean lane, which costs
+1,600 to 4,000 instructions a call; so each step below is "this shape takes
+the lane", and `bindParams` stays the lane's fallback and the one place that
+words a refusal. Open: step 3 (named), step 4 (blocks), methods
+(`callPlainMethod` reads `Param`, not the plan), defaults that are not
+literals, native optionals, roles and subsets as types.
+
 **Steps:**
 1. The plan structure and its builder, with no caller. A debug switch dumps
    it.
