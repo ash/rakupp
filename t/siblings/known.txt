@@ -645,3 +645,8 @@ named-arguments-bind-the-same-on-every-call/a-list-of-variables-by-name
 pointy-blocks-bind-the-same-on-every-call/its-value-is-not-decontainerized
 pointy-blocks-bind-the-same-on-every-call/state-temp-and-let
 pointy-blocks-bind-the-same-on-every-call/the-wrong-number-of-arguments
+bare-blocks-bind-the-same-on-every-call/a-write-to-the-topic-is-the-caller-s
+bare-blocks-bind-the-same-on-every-call/at-args-and-named-args
+bare-blocks-bind-the-same-on-every-call/its-value-is-not-decontainerized
+bare-blocks-bind-the-same-on-every-call/state-temp-and-let
+bare-blocks-bind-the-same-on-every-call/what-the-topic-s-container-is

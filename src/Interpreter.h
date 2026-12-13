@@ -2406,6 +2406,7 @@ public:
     uint64_t bindByPlan(const struct BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env);
     bool planTakesCall(const struct BindPlan& bp, const ValueList& args);   // the two, not inline: callPlainMethod's
     uint64_t bindByPlanCall(const struct BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env);
+    bool blockTakesAtArgs(Callable& c);             // does a called block get an `@_`?
     bool callPlainMethod(const Value& codeVal, const Value& self, ValueList& args, const std::vector<ExprPtr>* rwArgs,   // invokeMethod's lean lane
                          bool ownFrame, bool whereVerified, ExecContext::BuiltinFallback* fallback, ExecContext& tcx, Value& out);
     // IntKernel.cpp: run a plain sub as an integer kernel; false = nothing ran, take the call path
@@ -5707,7 +5708,6 @@ private:
     void checkCallArity(Callable& c, const ValueList& args, const std::vector<ExprPtr>* rwArgs,
                         const std::string* writtenName);    // a written call's positionals against the signature
     static void refuseUnknownNamed(const std::vector<Param>* params, const ValueList& as);   // "Unexpected named argument"
-    bool blockTakesAtArgs(Callable& c);             // does a called block get an `@_`?
     Value* plainIntStepTarget(Expr* e);             // …`@a[$i]++` / `%h{$k}++` / `$!n++`'s, or null
     // The Env a call's own frame hangs from: the callable's `state` frame, made
     // on its first call — or, for a body that can reach none (decideStateFrame,

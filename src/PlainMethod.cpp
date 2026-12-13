@@ -26,8 +26,8 @@ namespace rakupp {
 // keeps the full path. 2 when a type is named (callPlainSub's typed arms).
 // A POINTY BLOCK called as a Callable (`$f(1)`, `.map(-> $x { … })`) is plain
 // on the same terms, with no `-->` at all; callPlainSub leaves out for it what
-// makes a routine a routine (see there). A bare `{ … }` and a WhateverCode
-// have no signature, and bind their topic the general way.
+// makes a routine a routine (see there). So is a bare `{ … }`, whose plan is
+// its topic (BindPlan::topic). A WhateverCode is a builtin, and never here.
 // (A CodeInfo copied from a plain sub's has the flag and no plan: it decides again.)
 signed char plainSubShape(Callable& c) {
     signed char v = c.ci().plainShape;
@@ -35,16 +35,20 @@ signed char plainSubShape(Callable& c) {
     if (c.ci().padReady != 1 || c.ci().catchScan.get() < 0 || c.ci().controlScan.get() < 0 ||
         (signed char)c.ci().hoistNeed < 0 || (!c.ci().isBlock && c.ci().arityShape.get() < 0))
         return false;                                   // not settled yet
+    // a bare `{ … }` that reads no `@_` or `%_`: its one argument is its `$_`
+    const bool bare = c.ci().isBlock && !c.ci().hadSig && !c.ci().isSigLiteral && g_cbInterp &&
+                      (!c.ci().params || c.ci().params->empty()) && !g_cbInterp->blockTakesAtArgs(c);
     bool plain = !c.ci().isMethod && !c.ci().builtin && !c.cold().isNative && !c.ci().isMultiDispatcher &&
                  !c.ci().isMultiCandidate && !c.ci().isProto && !c.ci().isWhateverCode && !c.ci().isRegexRoutine &&
-                 !c.cold().deprecated && !c.ci().testAssertion && !c.ci().isCached && c.ci().hadSig && c.ci().params && c.ci().body &&
+                 !c.cold().deprecated && !c.ci().testAssertion && !c.ci().isCached && c.ci().body &&
+                 (c.ci().hadSig ? c.ci().params != nullptr : bare) &&
                  c.ci().placeholders.empty() && !c.ci().usesArgs && !c.ci().implicitArgs && !c.cold().hasPrimed &&
-                 !c.ci().retLiteral && !c.ci().retRw && c.ci().padLayout &&
+                 !c.ci().retLiteral && !c.ci().retRw && (bare || c.ci().padLayout) &&
                  bodyEntryWork(c) == 0 && c.ci().catchScan.get() == 0 && c.ci().controlScan.get() == 0 &&
                  (signed char)c.ci().hoistNeed == 0 &&
                  (c.ci().isBlock ? c.cold().retType.empty() : c.ci().arityShape.get() == 1 && !c.ci().arityUnbounded);
     // (a type name a user class took is no lean core type: the full path asks the scope)
-    if (plain && touched(Touch::CoreName)) { if (ownNameTaken(c.cold().retType)) plain = false; for (auto& p : *c.ci().params) if (ownNameTaken(p.type)) plain = false; }
+    if (plain && touched(Touch::CoreName)) { if (ownNameTaken(c.cold().retType)) plain = false; if (c.ci().params) for (auto& p : *c.ci().params) if (ownNameTaken(p.type)) plain = false; }
     const signed char ret = plain ? leanTypeOf(c.cold().retType, true) : 0;
     bool typed = ret > 0;
     if (ret < 0) plain = false;

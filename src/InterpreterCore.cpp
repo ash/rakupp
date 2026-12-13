@@ -8066,7 +8066,7 @@ static inline Value leanReturn(Interpreter& I, const Callable& c, Value v) {
 // in the same order, each one its shape rules out left out — so the frame,
 // the binding (bindParams' simple path, for untyped `$` parameters), the call
 // bookkeeping, the statement loop and the exits, and nothing else.
-// A pointy block takes it too (`block`), without what makes a routine one: it
+// A block takes it too, pointy or bare (`block`), without what makes a routine one: it
 // is no boundary for `return`, `$_`, `$/`, `&?ROUTINE` or a redispatch, and
 // its last value stays as its last statement left it.
 Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& args, bool ownFrame) {
@@ -8081,16 +8081,17 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
     PooledFrame frame_{tcx};
     auto& env = frame_.env;
     env->parent = stateFrameOf(c);
-    env->layout = c.ci().padLayout.get();
-    env->pad.resize(c.ci().padLayout->names.size());
+    const PadLayout* const layout = c.ci().padLayout.get();   // (none: a bare block that declares nothing)
+    if (layout) { env->layout = layout; env->pad.resize(layout->names.size()); }
     // by the routine's bind plan (BindPlan.h), which the caller found the
     // arguments to fit (callCallableRaw)
-    const uint64_t live = bindByPlan(*c.ci().bindPlan.get(), args, env);
-    env->padLive.fetch_or(live, std::memory_order_release);
+    const BindPlan& bp = *c.ci().bindPlan.get();
+    if (block && bp.topic) { if (!args.empty()) env->vars[g_topicName] = std::move(args[0]); }   // a bare block's `$_` (BindPlan.h)
+    else env->padLive.fetch_or(bindByPlan(bp, args, env), std::memory_order_release);
     // its own `$_`, as bindRoutineParams gives the slow lane (a plain sub has
     // no `$_` parameter): this lane takes over from the second call on
     if (!block && bodyMayUseTopic(c)) env->define("$_", Value::any());
-    if (env->vars.walked() && c.ci().padLayout->holdsDynamic) bumpDynEpoch();
+    if (env->vars.walked() && layout && layout->holdsDynamic) bumpDynEpoch();
     auto saved = std::move(tcx.cur);
     Env* savedState = tcx.curStateEnv;
     tcx.cur = env;
@@ -9227,9 +9228,9 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         // body reads `%_` (Rakudo: "Unexpected named argument"). The Pair is
         // not the topic: `{ $_ }(a => 1)` gave it. (On a call the program
         // writes, to a block blockTakesAtArgs knows reads neither `@_` nor `%_`.)
+        // …and a bare one no positional beyond its topic: `{ $_ }(1, 2)`
         if (arityCheck && c.ci().isBlock && !(c.ci().implicitArgs & 2) && !blockTakesAtArgs(c))
-            for (auto& a : args)
-                if (isNamedArg(a)) throw RakuError{Value::typeObj("X::AdHoc"), "Unexpected named argument '" + a.s + "' passed"};
+            refuseBlockArgs(args, !c.ci().hadSig);
         implicitTopic_local = true;
         // implicit $_ / @_ — NB: no implicit $a/$b (Perl-5 style sort vars are
         // invalid Raku; defining them here shadowed legitimate outer $a/$b in

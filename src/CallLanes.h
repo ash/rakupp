@@ -125,6 +125,7 @@ static inline bool isMuTypeObject(const Value& v) {
 }
 
 signed char plainSubShape(Callable& c);
+void refuseBlockArgs(const ValueList& args, bool bare);   // BindPlan.cpp: what a block refuses of a written call
 // Whether a method takes invokeMethod's lean lane, and under which test of the call (PlainMethod.cpp)
 signed char plainMethodShape(Callable& c);
 
@@ -136,6 +137,8 @@ signed char plainMethodShape(Callable& c);
 // it, once; none is a Junction (it would autothread), Mu (refused) or a
 // Buf/Blob (snapshotted for copy-back); each is already what its parameter's
 // type asks; and nothing required is missing. Anything else is bindParams'.
+// (A bare block's plan is one optional positional, so the same test serves:
+// nothing or one positional, no named argument. BindPlan::topic.)
 RAKUPP_ALWAYS_INLINE bool Interpreter::planTakes(const BindPlan& bp, const ValueList& args) {
     size_t npos = 0;
     uint64_t seen = 0;
@@ -161,7 +164,8 @@ RAKUPP_ALWAYS_INLINE bool Interpreter::planTakes(const BindPlan& bp, const Value
 
 // The arguments of a call planTakes took, bound into `env`'s pad as
 // bindParams' simple path binds them, and every parameter the call left out.
-// Answers the pad slots it filled.
+// Answers the pad slots it filled. (Not for a bare block's plan: callPlainSub
+// binds its topic.)
 RAKUPP_ALWAYS_INLINE uint64_t Interpreter::bindByPlan(const BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env) {
     uint64_t live = 0, seen = 0;
     size_t npos = 0;

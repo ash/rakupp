@@ -47,3 +47,6 @@ named-arguments-bind-the-same-on-every-call/a-method-given-what-does-not-fit
 pointy-blocks-bind-the-same-on-every-call/a-parameter-nobody-passed
 pointy-blocks-bind-the-same-on-every-call/mu-and-junctions-are-taken-whole
 pointy-blocks-bind-the-same-on-every-call/named-parameters
+bare-blocks-bind-the-same-on-every-call/no-argument-leaves-the-topic-around
+bare-blocks-bind-the-same-on-every-call/placeholders
+bare-blocks-bind-the-same-on-every-call/the-wrong-number-of-arguments

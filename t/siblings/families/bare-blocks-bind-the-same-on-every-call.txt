@@ -1,0 +1,76 @@
+# A bare block called as a Callable (`$f(1)`, `.map({ … })`, `b()` for a `&b`
+# parameter) takes the lean call lane from its second call on
+# (src/BindPlan.h: a plan with a topic and no parameter), where every call
+# went down the general path.
+# The class: what a call of a bare block does is the same on the first call
+# and on every later one. Its signature is `$_? is raw`: one argument is its
+# `$_` as it came (Mu, a Junction, a List, a container), no argument leaves
+# the `$_` around it, and two arguments or a named one are refused. Beyond
+# that it is a block as a pointy one is: `return` is the routine's around it,
+# as are `$/` and `&?ROUTINE`, and its last value is not decontainerized.
+=== called-again-and-again
+my $f = { $_ + 1 }; say $f(1), $f(2), $f(3), $f.(4), $f.(5); my &g = { $_ ~ '!' }; say g('a'), g('b'), g('c'); my $n = { 'none' }; say $n(), $n(), $n(); say { $_ * 2 }(4), { .uc }('a');
+=== no-argument-leaves-the-topic-around
+$_ = 10; my $f = { $_ + 1 }; say $f(), $f(), $f(5), $f(), $f(7), $f(); for 1, 2 { say $f() }; my $w = { $_ = 'w' }; $w(); $w(); $w(); say $_; my $m = { .uc }; given 'a' { say $m(), $m(), $m('b'), $m() };
+=== its-own-topic-does-not-leak
+$_ = 'outer'; my $f = { $_ ~ '!' }; say $f('a'), $f('b'), $f('c'), $_; my $nest = { my $in = { $_ ~ '?' }; $in() ~ $in('z') ~ $in() }; say $nest('p'), $nest('q'), $nest('r'), $_;
+=== what-it-closes-over
+my $k = 3; my $f = { $_ + $k }; say $f(1), $f(2); $k = 10; say $f(1), $f(2); my @fs = (1 .. 3).map: -> $j { my $b = { $_ * $j }; $b }; say @fs.map({ $_(10) }), @fs.map({ $_(10) }), @fs.map({ $_(1) }); sub mk($k) { my $b = { $_ + $k }; $b }; my $a5 = mk(5); my $a7 = mk(7); say $a5(1), $a7(1), $a5(2), $a7(2), $a5(3);
+=== writes-to-what-it-closes-over
+my $sum = 0; my $add = { $sum += $_ }; $add($_) for 1 .. 5; say $sum; my @seen; my $push = { @seen.push($_); @seen.elems }; say $push(1), $push(2), $push(3), @seen;
+=== anything-is-taken-whole
+my $h = { .^name }; say $h(1) for ^3; say $h(Mu), $h(Mu), $h(1 | 2), $h(all(1, 2)), $h(Junction), $h((1, 2)), $h([1, 2]), $h(Nil), $h(Any), $h(Empty), $h((a => 1)), $h(1 .. 3), $h(Buf.new(1)), $h({ 1 }), $h(1);
+=== the-argument-is-not-copied
+my $r = { .raku }; my @a = 1, 2; my %h = a => 1; my $s = [3, 4]; say $r(@a), $r(%h), $r($s), $r(@a), $r((1, 2)), $r($(1, 2)); my $p = { .push(9); .elems }; say $p(@a), $p(@a), $p(@a), @a; my $e = { .elems }; say $e(@a), $e($s), $e($(1, 2)), $e((1, 2));
+=== a-write-to-the-topic-is-the-caller-s
+my $x = 1; my $f = { $_ = 5 }; $f($x); say $x; $x = 1; $f($x); $f($x); say $x; my @a = 1, 2, 3; my $g = { $_++ }; $g(@a[0]); $g(@a[0]); $g(@a[1]); say @a; for ^2 { $f(3); CATCH { default { say .^name } } };
+=== what-the-topic-s-container-is
+my $h = { .VAR.^name }; my $x = 1; my @a = 1, 2; say $h($x), $h(@a), $h(@a[0]), $h(3), $h($x), $h(3);
+=== the-wrong-number-of-arguments
+my $f = { $_ // 'none' }; say $f(1) for ^3; for ^2 { $f(1, 2); CATCH { default { say .^name, ': ', .message } } }; for ^2 { $f(1, x => 2); CATCH { default { say .^name, ': ', .message } } }; for ^2 { $f(x => 2); CATCH { default { say .^name, ': ', .message } } }; say $f(5); say $f.arity, $f.count;
+=== at-args-and-named-args
+my $t = { @_.elems }; say $t(), $t(1), $t(1, 2), $t(1, 2, 3), $t(), $t(1); my $j = { @_.join('|') }; say $j(1, 2), $j(3), $j(4, 5, 6); my $h = { %_<a> // 'none' }; say $h(), $h(a => 1), $h(a => 2), $h();
+=== placeholders
+my $p = { $^a + $^b }; say $p(1, 2), $p(3, 4), $p(5, 6); my $o = { $^x * 2 }; say $o(1), $o(2), $o(3); my $n = { $:n // 'no' }; say $n(n => 1), $n(n => Nil), $n(n => 3); for ^2 { $n(); CATCH { default { say .message } } }; for ^2 { $p(1); CATCH { default { say .^name } } };
+=== whatever-code
+my $w = * + 1; say $w(1), $w(2), $w(3); my $w2 = * + *; say $w2(1, 2), $w2(3, 4), $w2(5, 6); for ^2 { $w(1, 2); CATCH { default { say .message } } }; for ^2 { $w(); CATCH { default { say .message } } }; my $v = 3; my $w3 = *++; $w3($v); $w3($v); say $v; say $w(1 | 2).raku, (*.^name)(Mu), (*.^name)(Mu);
+=== return-leaves-the-routine-around
+sub s($n) { my $b = { return $_ * 2 if $_ > 1; $_ }; my @got; @got.push($b($_)) for 0, 1, 1; @got.push($b($n)); @got.push('after'); @got.join(',') }; say s(1), ' ', s(5), ' ', s(1), ' ', s(7);
+=== return-with-no-routine-around
+my $b = { return $_ if $_ > 2; $_ }; say $b(1), $b(1), $b(1); for ^2 { $b(5); CATCH { default { say .^name } } }; say $b(2);
+=== fail-in-a-block
+sub s($n) { my $b = { fail 'no' if $_ == $n; $_ }; my @r; @r.push($b($_)) for 1 .. 5; @r.join(',') }; say s(9), ' ', (s(3) // 'failed'), ' ', s(9), ' ', (s(1) // 'failed'); say s(2).exception.message;
+=== next-and-last-in-a-called-block
+my $b = { next if $_ %% 2; last if $_ > 7; $_ }; my @got; for 1 .. 10 { @got.push($b($_)) }; say @got; my @m = (1 .. 10).map({ next if $_ %% 3; last if $_ > 8; $_ * 2 }); say @m; say (1 .. 10).grep({ next if $_ == 2; $_ %% 2 });
+=== the-match-is-the-routine-s
+sub s { my $b = { $_ ~~ /\d+/; ~$/ }; my @r = $b('a1'), $b('b22'), $b('c333'); (@r, ~$/).join(',') }; say s(), ' ', s(); my $t = { $_ ~~ /(\w)(\d)/ ?? "$1$0" !! 'no' }; say $t('a1'), $t('b2'), $t('--'), $t('c3');
+=== which-routine-and-which-block
+sub outer { my $b = { &?ROUTINE.name ~ $_ }; $b(1) ~ $b(2) ~ $b(3) }; say outer(), outer(); my $fact = { $_ <= 1 ?? 1 !! $_ * &?BLOCK($_ - 1) }; say $fact(5), ' ', $fact(10), ' ', $fact(1); my $same; $same = { &?BLOCK === $same }; say $same(1), $same(2), $same(3);
+=== its-value-is-not-decontainerized
+my $x = 1; my $b = { $x }; $b(0) = 5; say $x; $b(0) = 6; $b(0) = 7; say $x; my @a = 1, 2, 3; my $e = { @a[$_] }; $e(0)++; $e(0)++; $e(1) = 9; $e(2) += 5; say @a; my $own = { $_ }; my $y = 1; $own($y) = 3; $own($y) = 4; say $y;
+=== dynamic-variables
+my $*D = 1; my $f = { $*D + $_ }; say $f(1), $f(2), $f(3); { my $*D = 10; say $f(1), $f(2) }; say $f(1); my $g = { my $*D = $_ * 100; $f(1) }; say $g(1), $g(2), $g(3), $f(1);
+=== state-temp-and-let
+my $c = { state $n = 0; $n += $_ }; say $c(1), $c(2), $c(3), $c(4); my $t = 1; my $tb = { temp $t = $_; $t * 2 }; say $tb(5), $tb(6), $tb(7), $t; my $l = 1; my $lb = { let $l = $_; $_ > 1 }; say $lb(5), $l, $lb(0), $l, $lb(9), $l;
+=== phasers-and-catch
+my @log; my $p = { ENTER @log.push("e$_"); LEAVE @log.push("l$_"); $_ * 2 }; say $p(1), $p(2), $p(3), @log; my $c = { die "bad$_" if $_ > 1; CATCH { default { @log.push(.message) } }; $_ }; say $c(1), $c(2).raku, $c(3).raku, $c(1), @log.tail(2);
+=== dying-in-a-block
+my $d = { die "at $_" if $_ == 2; $_ }; for 1, 2, 3, 2, 1 { say $d($_); CATCH { default { say 'caught ', .message } } }; say (try $d(2)) // $!.message; my $w = { warn "w$_"; $_ }; { say $w(1), $w(2), $w(3); CONTROL { when CX::Warn { .resume } } };
+=== when-and-default-in-the-block
+my $w = { when 1 { 'one' }; when 2 { 'two' }; 'more' }; say $w(1), $w(2), $w(3), $w(1), $w(2); my $g = { given $_ { when Int { 'int' }; default { 'other' } } }; say $g(1), $g('a'), $g(2), $g('b'); my $d = { when Str { 's' }; default { 'd' } }; say $d('x'), $d(1), $d('y'), $d(2);
+=== take-and-emit-inside
+say gather { my $b = { take $_ * 2; $_ }; $b($_) for 1 .. 4 }; my $s = supply { my $b = { emit $_ + 1 }; $b($_) for 1 .. 4 }; my @got; $s.tap({ @got.push($_) }); say @got;
+=== handed-to-list-methods
+say (1 .. 5).map({ $_ * 2 }), (1 .. 5).grep({ $_ %% 2 }), (1 .. 5).first({ $_ > 3 }), (3, 1, 2).sort({ -$_ }), <a b c>.map({ .uc }).join, (1 .. 5).map({ $_ }).sum, <b a c>.sort({ .ord }), (1 .. 6).classify({ $_ %% 2 }).sort.map({ .key ~ .value.join }), (1, 2, 2, 3).unique(as => { $_ %% 2 }), (1, 2, 3, 4).max({ -$_ }); my %h = a => 1, b => 2; say %h.sort.map({ .key ~ .value }), %h.keys.sort.map({ %h{$_} });
+=== list-methods-write-the-element
+my @a = 1, 2, 3; @a.map({ $_++ }); say @a; $_ *= 2 for @a; say @a; @a.map({ $_ = 0 if $_ > 4 }); say @a; my @b = 1, 2, 3; .++ for @b; say @b; my @c = <a b>; @c.grep({ $_ ~= '!'; True }); say @c;
+=== handed-to-a-routine
+sub ap(&b, $x) { b($x) }; say ap({ $_ + 1 }, 1), ap({ $_ + 1 }, 2), ap({ .uc }, 'a'); sub twice(&b) { b() ~ b() }; $_ = 't'; say twice({ $_ ~ '.' }), twice({ 'x' }); sub each(&b, *@l) { my @o; @o.push(b($_)) for @l; @o }; say each({ $_ * $_ }, 1, 2, 3), each({ .succ }, 'a', 'b');
+=== blocks-control-words-take
+say do { 1 + 1 }, (try { die 'x'; 1 }) // 'tried', (gather { take $_ for 1 .. 3 }), (await start { 6 * 7 }); my @r; for 1 .. 3 { @r.push: do { $_ * 2 } }; say @r; say (1 .. 3).map({ try { die 'no' if $_ == 2; $_ } // 'died' }); say quietly { warn 'w'; 'q' };
+=== nested-and-returned-blocks
+my $outer = { my $inner = { $_ * 2 }; $inner($_) + $inner(3) }; say $outer(1), $outer(2), $outer(3); my $mk = { my $k = $_; my $in = { $_ + $k }; $in }; say $mk(1)(2), $mk(1)(2), $mk(10)(20); my $deep = { { { $_ ~ '!' }() }() }; say $deep('a'), $deep('b'), $deep('c');
+=== the-block-as-an-object
+my $f = { $_ + 1 }; say $f.arity, $f.count, $f.signature.raku, $f.^name; $f(1); $f(2); say $f.arity, $f.count, $f.signature.raku, $f.^name; my $g = $f.clone; say $g(1), $g(2), $g(3), $f(1); say ($f o $f)(1), ($f o $f)(2), ($f o { $_ * 10 })(1);
+=== first-calls-on-many-threads
+my $k = 3; my $f = { $_ + $k }; say (await (^16).map: { start { $f($_) + $f($_) + $f($_) } }).sum; my $c = { state $n = 0; $_ }; say (await (^8).map: { start { $c($_) + $c($_) + $c($_) } }).sum;

@@ -7,6 +7,9 @@
 // has a plan exactly when its signature is one the plan describes, so the plan
 // is that lane's whitelist (plainSubShape, PlainMethod.cpp). A pointy block
 // has one as a sub has, and a method by its own lane's fourth shape.
+// A bare `{ … }` has no signature to describe; its plan says so (`topic`):
+// a call's one argument is the block's `$_` as it came, and with no argument
+// the block reads the `$_` around it.
 //
 // Described so far (BOTTLENECK-PLAN 2.1, steps 2 and 3): `$` parameters,
 // positional or named, untyped or typed Int, Num, Str or by a class (a
@@ -58,6 +61,7 @@ struct BindPlan {
     uint64_t requiredNamed = 0;                // …and which named ones, a bit each
     bool checks = false;                       // some parameter has a check
     bool block = false;                        // a block's: a parameter nobody passed is Mu
+    bool topic = false;                        // a bare block's: `pos` is one optional entry that stands for its `$_`
     std::string describe() const;
     // The named parameter that answers to `name`, or -1
     int nameIndex(std::string_view name) const {
@@ -69,6 +73,11 @@ struct BindPlan {
 // The plan of `c`'s signature, or null when it has something a plan does not
 // describe. `c`'s pads are settled (padReady) when this is asked.
 BindPlan* buildBindPlan(Interpreter* I, Callable& c);
+
+// `$_`, the name a bare block's topic is bound under: its argument as it
+// came, in the frame's name map (a pad has no slot for the topic:
+// resolvePads). With no argument the block reads the `$_` around it.
+extern const std::string g_topicName;
 
 // A parameter the call did not pass, bound into `env`'s pad (BindPlan.cpp)
 void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env, bool block);

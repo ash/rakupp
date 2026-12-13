@@ -75,10 +75,23 @@ static bool literalDefault(const Expr* e, bool& scoped, const Expr*& lit) {
 }
 
 BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
-    if (!c.ci().params || !c.ci().padLayout) return nullptr;
     auto bp = std::make_unique<BindPlan>();
     bp->sig = c.ci().params;
     bp->block = c.ci().isBlock;
+    const auto dump = [&] {
+        if (const char* e = std::getenv("RAKUPP_BIND_PLAN"); e && *e && *e != '0')
+            std::fprintf(stderr, "bind plan: %s%s\n", c.ci().name.empty() ? "<anon>" : c.ci().name.c_str(),
+                         bp->describe().c_str());
+    };
+    // a bare block (plainSubShape asks for one that reads no `@_` or `%_`)
+    if (c.ci().isBlock && !c.ci().hadSig) {
+        if (c.ci().params && !c.ci().params->empty()) return nullptr;
+        bp->topic = true;
+        bp->pos.push_back(BindParam{nullptr, nullptr, -1, LeanNone, false, false, false});   // (planTakes reads no more of it)
+        dump();
+        return bp.release();
+    }
+    if (!c.ci().params || !c.ci().padLayout) return nullptr;
     bool optionalSeen = false;
     for (auto& p : *c.ci().params) {
         if (p.sigil != '$' || p.slurpy || p.invocant || p.isRw || p.isRaw || p.subSig || p.litVal ||
@@ -137,14 +150,13 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
         if (k != LeanNone) bp->checks = true;
         (p.named ? bp->named : bp->pos).push_back(b);
     }
-    if (const char* e = std::getenv("RAKUPP_BIND_PLAN"); e && *e && *e != '0')
-        std::fprintf(stderr, "bind plan: %s%s\n", c.ci().name.empty() ? "<anon>" : c.ci().name.c_str(),
-                     bp->describe().c_str());
+    dump();
     return bp.release();
 }
 
 std::string BindPlan::describe() const {
     static const char* const checkName[] = {"", "num", "int", "Num", "Int", "Str", "class"};
+    if (topic) return ", a bare block: its argument is `$_`";
     std::string out = std::string(block ? ", a block" : "") + " (" + std::to_string(required) + " of " + std::to_string(pos.size()) + " required)";
     auto one = [&](const BindParam& b, bool optional) {
         out += "\n  slot " + std::to_string(b.slot) + "  " + b.p->name;
@@ -184,6 +196,20 @@ void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env,
         if (b.copyTyped) env->x().varDefault[b.p->name] = Value::typeObj(b.p->type);
     }
     env->pad[b.slot] = std::move(v);
+}
+
+const std::string g_topicName("$_");
+
+// What a block refuses of a call the program writes, in Rakudo's words: a
+// named argument (it has no `%_`), and for a bare one a positional beyond its
+// topic. (Here and not where it is asked: callCallableRaw is every call's.)
+void refuseBlockArgs(const ValueList& args, bool bare) {
+    size_t npos = 0;
+    for (auto& a : args) npos += !isNamedArg(a);
+    if (bare && npos > 1)
+        throw RakuError{Value::typeObj("X::AdHoc"), "Too many positionals passed; expected 0 or 1 arguments but got " + std::to_string(npos)};
+    for (auto& a : args)
+        if (isNamedArg(a)) throw RakuError{Value::typeObj("X::AdHoc"), "Unexpected named argument '" + a.s + "' passed"};
 }
 
 // planTakes and bindByPlan (CallLanes.h) as calls, for the method lane: inline
