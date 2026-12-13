@@ -74,6 +74,7 @@ static bool literalDefault(const Expr* e, bool& scoped, const Expr*& lit) {
     }
 }
 
+static bool onlyReadsTopic(const std::vector<StmtPtr>& body);   // (below, with the topic's way back)
 BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
     auto bp = std::make_unique<BindPlan>();
     bp->sig = c.ci().params;
@@ -87,6 +88,7 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
     if (c.ci().isBlock && !c.ci().hadSig) {
         if (c.ci().params && !c.ci().params->empty()) return nullptr;
         bp->topic = true;
+        bp->topicWrites = !c.ci().body || !onlyReadsTopic(*c.ci().body);
         bp->pos.push_back(BindParam{nullptr, nullptr, -1, LeanNone, false, false, false});   // (planTakes reads no more of it)
         dump();
         return bp.release();
@@ -210,6 +212,201 @@ void refuseBlockArgs(const ValueList& args, bool bare) {
         throw RakuError{Value::typeObj("X::AdHoc"), "Too many positionals passed; expected 0 or 1 arguments but got " + std::to_string(npos)};
     for (auto& a : args)
         if (isNamedArg(a)) throw RakuError{Value::typeObj("X::AdHoc"), "Unexpected named argument '" + a.s + "' passed"};
+}
+
+// A bare block's signature is `$_ is raw`: its topic is the argument itself,
+// so `my $f = { $_ = 5 }; $f($x)` sets $x, and `$f(3)` has nothing to set.
+// Here the topic is a copy of the argument, and what the block left in it is
+// stored into the argument when the call ends, as a list method's block
+// writes its element (topicWriteBack). No link from the topic to the
+// variable: an rw link (setupRwLinks) costs every later assignment of the
+// program a look (anyRwLinks_), and nearly every block only reads its topic.
+
+// Most blocks only read their topic (`{ $_ + 1 }`, `{ .name eq 'a' }`), and a
+// call of one has nothing to put back. onlyReadsTopic says so from the body
+// alone, once per block (BindPlan::topicWrites): expression statements made
+// of variables read, literals, value operators, subscripts and method calls,
+// and of assignments and `++` to a variable that is not the topic
+// (`{ $sum += $_ }`, `{ my $n = $_; … }`). Anything else may write: `$_ = …`,
+// `$_++`, `.=`, `s///`, a binding, a sub call (its parameter may be `is rw`),
+// a nested block, a method that fills an undefined topic (`.push`).
+static bool otherVar(const Expr* e) {   // a variable that is not the topic, or an element of one
+    while (e && e->kind == NK::Index) e = static_cast<const Index*>(e)->base.get();
+    return e && e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name != g_topicName;
+}
+static bool readsOnly(const Expr* e) {
+    if (!e) return true;
+    static const std::unordered_set<std::string> valueOps{
+        "+", "-", "*", "/", "%", "%%", "**", "div", "mod", "~", "x", "==", "!=", "<", ">", "<=", ">=", "<=>",
+        "eq", "ne", "lt", "gt", "le", "ge", "leg", "cmp", "===", "eqv", "&&", "||", "//", "and", "or", "^^", "xor", "min", "max",
+        "!", "?", "so", "not"};   // (…and the prefixes, of which `+ - ~` are spelled as an infix is)
+    static const std::unordered_set<std::string> fills{
+        "push", "append", "unshift", "prepend", "splice", "subst-mutate", "STORE", "ASSIGN-POS", "ASSIGN-KEY",
+        "BIND-POS", "BIND-KEY", "AT-POS", "AT-KEY", "DELETE-POS", "DELETE-KEY", "VAR", "return-rw", "take-rw"};
+    auto all = [](const std::vector<ExprPtr>& v) { for (auto& x : v) if (!readsOnly(x.get())) return false; return true; };
+    switch (e->kind) {
+        case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit: return true;
+        case NK::VarExpr: return !static_cast<const VarExpr*>(e)->declare || static_cast<const VarExpr*>(e)->name != g_topicName;
+        case NK::Assign: {
+            auto* a = static_cast<const Assign*>(e);
+            return a->op != ":=" && a->op != "::=" && otherVar(a->target.get()) && readsOnly(a->target.get()) && readsOnly(a->value.get());
+        }
+        case NK::InterpStr: return all(static_cast<const InterpStr*>(e)->parts);
+        case NK::ListExpr: return all(static_cast<const ListExpr*>(e)->items);
+        case NK::Binary: {
+            auto* b = static_cast<const Binary*>(e);
+            return valueOps.count(b->op) && readsOnly(b->lhs.get()) && readsOnly(b->rhs.get());
+        }
+        case NK::Unary: {
+            auto* u = static_cast<const Unary*>(e);
+            if (u->op == "++" || u->op == "--") return otherVar(u->operand.get()) && readsOnly(u->operand.get());
+            return !u->postfix && valueOps.count(u->op) && readsOnly(u->operand.get());
+        }
+        case NK::Ternary: {
+            auto* t = static_cast<const Ternary*>(e);
+            return readsOnly(t->cond.get()) && readsOnly(t->then.get()) && readsOnly(t->els.get());
+        }
+        case NK::Index: {
+            auto* ix = static_cast<const Index*>(e);
+            return ix->adverb.empty() && !ix->zen && readsOnly(ix->base.get()) && readsOnly(ix->index.get());
+        }
+        case NK::MethodCall: {
+            auto* m = static_cast<const MethodCall*>(e);
+            return !m->mutate && !m->hyper && !m->methodExpr && !m->bang && !m->allMode && m->methodQual.empty() &&
+                   (otherVar(m->inv.get()) || !fills.count(m->method)) && readsOnly(m->inv.get()) && all(m->args);
+        }
+        default: return false;
+    }
+}
+static bool onlyReadsTopic(const std::vector<StmtPtr>& body) {
+    for (auto& s : body)
+        if (!s || s->kind != NK::ExprStmt || !readsOnly(static_cast<const ExprStmt*>(s.get())->e.get())) return false;
+    return true;
+}
+
+// An argument that can be stored into without running anything a second
+// time: a `$` variable, or elements of a variable named by variables and
+// literals (`@a[$i]`, `%h<k>[0]`). `keys` collects the subscripts that are
+// variables, outermost first (TopicKeys of them at most).
+enum { TopicKeys = 4 };
+static bool plainVar(const Expr* e) {
+    return e->kind == NK::VarExpr && !static_cast<const VarExpr*>(e)->declare && static_cast<const VarExpr*>(e)->name.size() > 1;
+}
+static bool storablePath(const Expr* e, const VarExpr** keys, int& nk) {
+    for (;;) {
+        if (e->kind == NK::VarExpr) return plainVar(e);
+        if (e->kind != NK::Index) return false;
+        auto* ix = static_cast<const Index*>(e);
+        if (!ix->base || !ix->index || !ix->adverb.empty() || ix->multiDim || ix->zen || ix->semicolonSub) return false;
+        const Expr* k = ix->index.get();
+        if (plainVar(k) && static_cast<const VarExpr*>(k)->name[0] == '$') {
+            if (nk == TopicKeys) return false;
+            keys[nk++] = static_cast<const VarExpr*>(k);
+        }
+        else if (k->kind != NK::StrLit && k->kind != NK::IntLit) return false;
+        e = ix->base.get();
+    }
+}
+
+// rawTopicArg, at bind time: the argument expression the topic goes back to,
+// or null. A value that has no container makes the topic read-only, and so
+// does an Array or a Hash variable: the topic is that Array, which takes a
+// `.push` or an element and refuses an assignment. Any other argument (a
+// call's result, a flattened one) leaves the topic a copy, as it was.
+//
+// An element is found again by its subscripts, and the block may have moved
+// them (`{ $_ = 9; $i++ }(@a[$i])` writes the element $i named when the call
+// began): each variable subscript is kept as it is now, under the block's
+// frame (ExecContext::topicKeys).
+Expr* Interpreter::rawTopicArg(const std::vector<ExprPtr>& argExprs, Value& topic, const Env& frame) {
+    if (argExprs.size() != 1 || !argExprs[0]) return nullptr;
+    Expr* ae = argExprs[0].get();
+    if (ae->kind == NK::VarExpr) {
+        auto* ve = static_cast<const VarExpr*>(ae);
+        if (ve->declare || ve->name.size() < 2) return nullptr;
+        const char sg = ve->name[0], c1 = ve->name[1];
+        if (sg == '$' && !(c1 >= '0' && c1 <= '9')) return ae;   // (`$0` is no container)
+        if (sg == '$' || ((sg == '@' || sg == '%') && selfContainer(topic))) topic.readonly = topic.immutableBind = true;
+        return nullptr;
+    }
+    if (ae->kind != NK::Index) {
+        if (argIsNeverContainer(ae) || (ae->kind == NK::Unary && static_cast<const Unary*>(ae)->op == "decont"))   // (`$x<>`)
+            topic.readonly = topic.immutableBind = true;
+        return nullptr;
+    }
+    if (!static_cast<const Index*>(ae)->adverb.empty()) { topic.readonly = topic.immutableBind = true; return nullptr; }   // (`@a[0]:v`)
+    const VarExpr* keys[TopicKeys];
+    int nk = 0;
+    if (!storablePath(ae, keys, nk)) return nullptr;
+    for (int i = 0; i < nk; i++) tctx().topicKeys.emplace_back(&frame, eval(const_cast<VarExpr*>(keys[i])));
+    return ae;
+}
+
+// …and when the call ends: the topic, if the block changed it, stored into
+// that argument by an assignment in the caller's scope, so a typed variable
+// checks it and a native one converts it. A read-only variable (a parameter
+// handed on) refuses in Rakudo's words. `soft`: on the way out of a `die`, a
+// `return` or a `next`, where a refusal is not raised.
+void Interpreter::rawTopicBack(Env& frame, Expr*& topicArg, const Value& was, const std::shared_ptr<Env>& caller, bool soft) {
+    Expr* ae = std::exchange(topicArg, nullptr);
+    // this frame's subscripts, and with them any a frame inside it left behind
+    auto& tk = tctx().topicKeys;
+    size_t first = 0, last = 0;
+    if (ae->kind == NK::Index && !tk.empty()) {
+        last = tk.size();
+        while (last > 0 && tk[last - 1].first != &frame) last--;
+        first = last;
+        while (first > 0 && tk[first - 1].first == &frame) first--;
+    }
+    auto it = frame.vars.find(g_topicName);
+    // (the same bytes are the same value, which is what an untouched topic holds; sameRep judges the rest)
+    if (it == frame.vars.end() || !std::memcmp((const void*)&it->second, (const void*)&was, sizeof(Value)) || it->second.sameRep(was)) {
+        if (last) tk.resize(first);
+        return;
+    }
+    std::vector<Value> keys;
+    for (size_t i = first; i < last; i++) keys.push_back(std::move(tk[i].second));
+    if (last) tk.resize(first);
+    storeTopicBack(it->second, ae, caller, soft, keys);
+}
+void Interpreter::storeTopicBack(const Value& topic, Expr* ae, const std::shared_ptr<Env>& caller, bool soft, std::vector<Value>& keys) {
+    static const std::string held("\x01topic");
+    ExecContext& t = tctx();
+    std::shared_ptr<Env> saved = t.cur;
+    // `ARG = <the topic>`, in a scope of its own under the caller's that holds the value
+    auto scope = makeSlabShared<Env>();
+    scope->parent = caller;
+    Value v = topic;
+    v.readonly = v.immutableBind = false;
+    Assign store;
+    store.op = "=";
+    // (an untyped topic that was assigned Nil holds Any, and Nil gives the variable its own default)
+    if (v.t == VT::Any) store.value = std::make_unique<NameTerm>("Nil");
+    else store.value = std::make_unique<VarExpr>(held);
+    scope->define(held, std::move(v));
+    store.target.reset(ae);   // (borrowed: released below, whatever happens)
+    // a subscript the block moved is put back for the length of the store
+    std::vector<std::pair<Value*, Value>> moved;
+    const VarExpr* kn[TopicKeys];
+    int nk = 0;
+    if (!keys.empty() && storablePath(ae, kn, nk) && (size_t)nk == keys.size())
+        for (int i = 0; i < nk; i++)
+            if (Value* cur = caller->find(kn[i]->name); cur && !cur->sameRep(keys[i])) {
+                moved.emplace_back(cur, *cur);
+                *cur = keys[i];
+            }
+    struct Lend {
+        Assign& a; ExecContext& t; std::shared_ptr<Env>& s; std::vector<std::pair<Value*, Value>>& m;
+        ~Lend() { (void)a.target.release(); t.cur = std::move(s); for (auto& p : m) *p.first = std::move(p.second); }
+    } lend{store, t, saved, moved};
+    t.cur = scope;
+    try {
+        if (ae->kind == NK::VarExpr)
+            if (const Value* cv = caller->find(static_cast<const VarExpr*>(ae)->name); cv && cv->readonly)
+                throw RakuError{Value::typeObj("X::AdHoc"), "Cannot assign to an immutable value"};
+        evalAssign(&store, true);
+    }
+    catch (...) { if (!soft) throw; }
 }
 
 // planTakes and bindByPlan (CallLanes.h) as calls, for the method lane: inline

@@ -2878,6 +2878,20 @@ static void putWeight(ValueMap& h, const std::string& key, Value nw) {
 // every program paid for its locals — over a page, so a stack probe — on
 // each exec. A `for` statement runs once per loop, not per iteration, so
 // the call it costs here is nothing.
+// `$_++ for $x`: one `$` variable that holds one item is that container, as
+// each of `$x, $y` is (scalarListAlias). A typed one keeps its copy: nothing
+// on that path checks what is stored.
+static bool soleScalarSlot(ExecContext& t, const Expr* list, const Value& got, std::vector<Value*>& slots) {
+    if (list->kind != NK::VarExpr || got.t == VT::Object ||
+        (!got.itemized && (got.t == VT::Array || got.t == VT::Hash || got.t == VT::Range))) return false;
+    auto* ve = static_cast<const VarExpr*>(list);
+    if (ve->declare || ve->name.size() < 2 || ve->name[0] != '$' || ve->name == "$_") return false;
+    Env* own = nullptr;
+    Value* sl = t.cur->findRaw(ve->name, &own);
+    if (!sl || sl->deref()->readonly || varMayBeTyped(own, ve->name)) return false;
+    slots.push_back(sl->deref());
+    return true;
+}
 Value Interpreter::execForStmt(Stmt* s, bool sink) {
     auto* fs = static_cast<ForStmt*>(s);
     LabelLoopScope lls{tctx(), fs->label};
@@ -3235,7 +3249,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         if (!rw && tailSlot && !(lvRaw.t == VT::Array && !lvRaw.itemized) && lvRaw.t != VT::Range &&
             !(lvRaw.t == VT::Hash && !lvRaw.itemized && lvRaw.hashKind.empty()))
             aliasSlots.push_back(tailSlot);
-        if (!rw && (!aliasSlots.empty() || scalarListAlias(fs->list.get(), aliasSlots))) {
+        if (!rw && (!aliasSlots.empty() || scalarListAlias(fs->list.get(), aliasSlots) || soleScalarSlot(tctx(), fs->list.get(), lvRaw, aliasSlots))) {
             for (size_t i = 0; i < aliasSlots.size(); i++) {
                 if (aliasSlots[i]) env->vars["$_"] = *aliasSlots[i];
                 bool cont = runLoopBody(fs->body.get(), env, fs->label, i == 0,
@@ -8069,7 +8083,7 @@ static inline Value leanReturn(Interpreter& I, const Callable& c, Value v) {
 // A block takes it too, pointy or bare (`block`), without what makes a routine one: it
 // is no boundary for `return`, `$_`, `$/`, `&?ROUTINE` or a redispatch, and
 // its last value stays as its last statement left it.
-Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& args, bool ownFrame) {
+Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& args, bool ownFrame, const std::vector<ExprPtr>* topicArgs) {
     ExecContext& tcx = tctx();
     const bool block = c.ci().isBlock;
     struct FloorGuard {
@@ -8086,7 +8100,12 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
     // by the routine's bind plan (BindPlan.h), which the caller found the
     // arguments to fit (callCallableRaw)
     const BindPlan& bp = *c.ci().bindPlan.get();
-    if (block && bp.topic) { if (!args.empty()) env->vars[g_topicName] = std::move(args[0]); }   // a bare block's `$_` (BindPlan.h)
+    Expr* topicArg = nullptr;   // a bare block's `$_` (BindPlan.h), and the argument it goes back to (rawTopicArg)
+    if (block && bp.topic) {
+        if (args.empty()) ;
+        else if (bp.topicWrites && topicArgs) topicArg = rawTopicArg(*topicArgs, env->vars[g_topicName] = args[0], *env);
+        else env->vars[g_topicName] = std::move(args[0]);
+    }
     else env->padLive.fetch_or(bindByPlan(bp, args, env), std::memory_order_release);
     // its own `$_`, as bindRoutineParams gives the slow lane (a plain sub has
     // no `$_` parameter): this lane takes over from the second call on
@@ -8181,20 +8200,20 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
             leaveNoPhasers();
         }
         if (!block && failed(r.v)) runLetRestoresOf(tcx.cur);
-        restore();
+        restore(); rawTopicLeft(*env, topicArg, args);
         if (block && savedRoutineFrame == 0)
             throw RakuError{Value::typeObj("X::ControlFlow::Return"), "Attempt to return outside of any Routine"};
         if (block || (r.target && r.target != savedFrameTop && r.target < savedFrameTop)) throw;
         return leanReturn(*this, c, std::move(r.v));
     } catch (BreakGivenEx& b) {
-        if (!whenBody) { leaveNoPhasers(); runLetRestoresOf(tcx.cur); restore(); throw; }   // (as any exception)
+        if (!whenBody) { leaveNoPhasers(); runLetRestoresOf(tcx.cur); restore(); rawTopicLeft(*env, topicArg, args); throw; }   // (as any exception)
         leaveNoPhasers();
-        restore();
+        restore(); rawTopicLeft(*env, topicArg, args);
         if (!block && tcx.returning) { tcx.returning = false; return leanReturn(*this, c, std::move(tcx.returnV)); }
         return b.hasVal ? b.v : last;
     } catch (LeaveEx& le) {
         leaveNoPhasers();
-        restore();
+        restore(); rawTopicLeft(*env, topicArg, args);
         return le.hasVal ? le.v : Value::nil();
     } catch (RakuError& e) {
         {
@@ -8203,12 +8222,12 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
             leaveNoPhasers();
         }
         runLetRestoresOf(tcx.cur);
-        restore();
+        restore(); rawTopicLeft(*env, topicArg, args);
         throw;
     } catch (...) {
         leaveNoPhasers();
         runLetRestoresOf(tcx.cur);
-        restore();
+        restore(); rawTopicLeft(*env, topicArg, args);
         throw;
     }
     {
@@ -8216,7 +8235,8 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
         tcx.leaveResult = &last;
         leaveNoPhasers();
     }
-    if (!block && failed(last)) runLetRestoresOf(tcx.cur);
+    if (!block) { if (failed(last)) runLetRestoresOf(tcx.cur); }
+    else if (topicArg) rawTopicBack(*env, topicArg, args[0], saved, /*soft=*/false);
     restore();
     return leanReturn(*this, c, std::move(last));
 }
@@ -8453,7 +8473,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
                         plainArgs = false;
                         break;
                     }
-            if (plainArgs) return callPlainSub(codeVal, pc, args, ownFrame);
+            if (plainArgs) return callPlainSub(codeVal, pc, args, ownFrame, rwArgs);
         }
     }
     // --profile: routine-level entry/exit (RAII — this function returns in many
@@ -8508,6 +8528,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     bool noAT = tcx.noAutothread; tcx.noAutothread = false; // one-shot too (Junction.THREAD)
     int lpc = tcx.loopPhaserCtl; tcx.loopPhaserCtl = 0; // one-shot: loop-phaser control from an iterating driver (map)
     bool implicitTopic_local = false;
+    Expr* topicArg = nullptr;   // a bare block's `$_` goes back to this argument (rawTopicArg)
     // A Format template (q:o/…/) is callable: it applies as sprintf over the args.
     if (codeVal.t == VT::Code && codeVal.code() && codeVal.code()->cold().isNative) return callNative(*codeVal.code(), args, rwArgs);
     if (codeVal.t == VT::Hash && codeVal.hashKind == "Format") {
@@ -9240,8 +9261,10 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         // reads AND writes fall through the closure chain to the outer $_ —
         // `for <a> { lives-ok { $_.foo } }` sees the loop topic inside the inner
         // block, at zero per-call cost. Routines still get a fresh $_.
-        if (!(args.empty() && c.ci().isBlock))
-            env->define("$_", args.empty() ? Value::any() : args[0]);
+        if (!(args.empty() && c.ci().isBlock)) {
+            Value& t = env->define("$_", args.empty() ? Value::any() : args[0]);
+            if (rwArgs && !topicWB && args.size() == 1 && c.ci().isBlock && !c.ci().hadSig) topicArg = rawTopicArg(*rwArgs, t, *env);
+        }
         // a bare block invoked with no args (a gather/do wrapper) leaves @_
         // unbound, so an inner for-body's @_ can synthesize from its own topic
         // …until 6.e, where every block has an @_ of its OWN: an inner block
@@ -9312,14 +9335,18 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         }
         ~MagicalGuard() { t.curBlockVal = savedB; t.curRoutineVal = savedR; if (rx) g_rxRoutine = savedRx; }
     } magicalGuard{tcx, &codeVal, !c.ci().isBlock};
+    // a mutated implicit $_ flows back to the caller's element (grep/map aliasing), or to the argument of a direct call
+    auto topicOut = [&](bool soft) {
+        if (topicWB && implicitTopic_local) topicWriteBack(*this, topicWB, topicWBG, *env, soft);
+        else if (topicArg) rawTopicBack(*env, topicArg, args[0], saved, soft);
+    };
     auto restore = [&] {
-        // a mutated implicit $_ flows back to the caller's element (grep/map aliasing)
-        if (topicWB && implicitTopic_local) topicWriteBack(*this, topicWB, topicWBG, *env, /*soft=*/true);
+        topicOut(true);
         tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
     };
     // …and so does one written before a `next`, a `last` or a `die` left the
     // block: Rakudo's `$_` is the element, written when it is assigned
-    auto topicLeft = [&] { if (topicWB && implicitTopic_local) topicWriteBack(*this, topicWB, topicWBG, *env, /*soft=*/true); };
+    auto topicLeft = [&] { topicOut(true); };
     // cooperative-return frame bookkeeping: every callable bumps frameTop;
     // a ROUTINE (not a bare block) is a return boundary
     ++tcx.frameTop;
@@ -9721,7 +9748,7 @@ resumeBody:
         runLetRestoresOf(tcx.cur);   // (an undefined result is an unsuccessful exit for `let`)
     tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
     // a mutated implicit $_ (only: a SHARED array was raced) flows back to the caller's element
-    if (topicWB && implicitTopic_local) topicWriteBack(*this, topicWB, topicWBG, *env, /*soft=*/leftByCtl);
+    topicOut(leftByCtl);
     copyOutRw(c.ci().params, env, rwArgs);
     return c.cold().retType.empty() ? std::move(last) : checkRetType(c, std::move(last));
 }

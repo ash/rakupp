@@ -62,6 +62,7 @@ struct BindPlan {
     bool checks = false;                       // some parameter has a check
     bool block = false;                        // a block's: a parameter nobody passed is Mu
     bool topic = false;                        // a bare block's: `pos` is one optional entry that stands for its `$_`
+    bool topicWrites = false;                  // …and its body may write `$_`, which then goes back to the argument (rawTopicArg)
     std::string describe() const;
     // The named parameter that answers to `name`, or -1
     int nameIndex(std::string_view name) const {

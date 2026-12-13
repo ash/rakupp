@@ -1,0 +1,198 @@
+=== a-scalar-variable
+| 5
+| 5
+| 9
+| a!!!
+[exit 0]
+=== every-way-to-write-it
+| 3
+| 15
+| 15
+| 9
+| ABC
+| AxC
+| 3
+| 2
+| ifmmp
+[exit 0]
+=== an-element
+| [3 3 3]
+| (a => 2 b => 2)
+| [3 3 4]
+| (a => 3 b => 2)
+| [[1 2] [4 4]]
+[exit 0]
+=== reading-an-element-does-not-make-it
+| nonenonenone
+| 00
+| {y => 1}[Any, Any, 1]
+[exit 0]
+=== a-value-has-nothing-to-write
+| X::AdHoc: Cannot assign to an immutable value
+| X::AdHoc: Cannot assign to an immutable value
+| X::AdHoc: Cannot assign to an immutable value
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| 1
+| X::Multi::NoMatch
+| X::Multi::NoMatch
+[exit 0]
+=== a-read-only-variable
+| X::AdHoc
+| X::AdHoc
+| 5
+| 55
+| 57
+| X::AdHoc
+| X::AdHoc
+[exit 0]
+=== the-caller-s-variable-at-once
+| 77
+| 23
+[exit 0]
+=== written-and-then-left-early
+| 9
+| 18
+| 31
+[exit 0]
+=== block-to-block
+| 5
+| 20
+| 4
+[exit 0]
+=== the-other-ways-to-call
+| 2
+| 12
+| 22
+| 122
+| 9
+| 0
+| 10
+[exit 0]
+=== for-given-and-with
+| 2
+| 3
+| 4
+| 1411
+| [2 4 6]
+| [3 5 7]
+| {a => 2}
+| {a => 3}
+[exit 0]
+=== a-list-method-s-block
+| [2 3 4]
+| [2 3 0]
+| [a! b!]
+| [9 3 0]
+| X::AdHoc
+| X::AdHoc
+| [2 3]
+| [7 7]
+[exit 0]
+=== the-loop-topic-passed-on
+| 55
+| [5 5 5]
+| X::AdHoc
+| X::AdHoc
+| [5 5]
+[exit 0]
+=== an-array-or-a-hash
+| 34[1 2 9 9]
+| [7 2 9 9]
+| (a => 1 b => 2)
+| $[7]
+| ${:b(2)}
+| [7 2]
+[exit 0]
+=== assigning-to-an-array-topic
+| X::AdHoc
+| X::AdHoc
+| [1, 2]
+| X::AdHoc
+| X::AdHoc
+| {:a(1)}
+| $(8, 9, 10)
+[exit 0]
+=== a-typed-variable
+| 5
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| 5
+| Str
+| 5
+| 6
+[exit 0]
+=== an-attribute
+| 5
+| 5999
+[exit 0]
+=== a-flattened-or-parenthesized-argument
+| [5]
+| 5
+| 5
+| X::AdHoc
+| X::AdHoc
+| 1
+[exit 0]
+=== pointy-twins
+| 5
+| 6
+| X::AdHoc
+| X::AdHoc
+| 6
+| 86
+| X::AdHoc
+| X::AdHoc
+[exit 0]
+=== what-VAR-says
+| ScalarArrayScalarIntHashScalarInt
+[exit 0]
+=== the-topic-handed-back
+| 3
+| 4
+| [1 2]
+| 22
+[exit 0]
+=== a-block-that-only-reads
+| 2221
+| 661
+| 7
+| 8
+| 9
+| 7
+| 8
+| 9
+| 111
+| oneone1
+[exit 0]
+=== a-topic-set-inside-stays-inside
+| done1
+| done1
+| [2 3][2 3]1
+[exit 0]
+=== writes-on-many-threads
+| 800
+| 200
+[exit 0]
+=== a-subscript-the-block-moves
+| [9 2 3]1
+| (7 2)b
+| [[1 0] [3 4]]10
+| [6 2 3]2
+| [8 2]1
+[exit 0]
+=== a-match-variable-is-no-container
+| X::AdHoc
+| X::AdHoc
+| b
+| B
+[exit 0]
+=== a-block-that-writes-something-else
+| 411[1]{1 => 1}
+| 412[1 1]{1 => 2}
+| 5
+| $[3]
+| 11[1 9]
+[exit 0]

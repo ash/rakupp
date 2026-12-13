@@ -2129,6 +2129,10 @@ struct ExecContext {
     // …and topicWriteback's slot with the element type a write to it answers
     // to (elemAliasGuard), honoured for that slot only. Last, as the two above.
     std::pair<const Value*, const Value*> topicWritebackGuard{};
+    // The subscripts a bare block's argument was read with (`$f(@a[$i])`: $i
+    // as the call began), by the block's frame, until its topic goes back to
+    // that element (rawTopicArg, BindPlan.cpp).
+    std::vector<std::pair<const Env*, Value>> topicKeys;
     // A declaration's call on its right side, already made (declCallLane) and
     // held for the full path, whose evaluation of that node takes it instead
     // of calling again (fatalCheckedMethodCall). Null but for that window.
@@ -2397,7 +2401,13 @@ public:
     [[gnu::noinline]] Value evalVarExpr(Expr* e);
     // callCallableRaw's lean half, for a plain sub called plainly (see
     // plainSubShape and the entry test in callCallableRaw)
-    Value callPlainSub(const Value& codeVal, Callable& c, ValueList& args, bool ownFrame);
+    Value callPlainSub(const Value& codeVal, Callable& c, ValueList& args, bool ownFrame, const std::vector<ExprPtr>* topicArgs = nullptr);
+    // (BindPlan.cpp) a bare block's `$_` is its argument: which one, and what the block left in it put back
+    Expr* rawTopicArg(const std::vector<ExprPtr>& argExprs, Value& topic, const Env& frame);
+    void rawTopicBack(Env& frame, Expr*& topicArg, const Value& was, const std::shared_ptr<Env>& caller, bool soft);
+    void storeTopicBack(const Value& topic, Expr* ae, const std::shared_ptr<Env>& caller, bool soft, std::vector<Value>& keys);
+    // (…left by a throw: not a lambda in callPlainSub, whose closure every call would then build)
+    void rawTopicLeft(Env& frame, Expr*& topicArg, ValueList& args) { if (topicArg) rawTopicBack(frame, topicArg, args[0], tctx().cur, /*soft=*/true); }
     // (BindPlan.cpp) a parameter typed by a class: which, and whether a value is one;
     // the parameters of a plan that a call did not pass
     unsigned paramObjKind(const Param& p);

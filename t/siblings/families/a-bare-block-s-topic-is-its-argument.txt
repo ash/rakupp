@@ -1,0 +1,62 @@
+# A bare block's signature is `$_ is raw`: the `$_` of a call is the argument
+# itself, so a block that writes its topic writes the caller's variable, and
+# one handed a value has nothing to write. Here a called block's `$_` was a
+# copy of the argument: `my $f = { $_ = 5 }; $f($x)` left $x alone, and
+# `$f(3)` did not die.
+# The class: every way a block is given its topic hands it the same thing.
+# A direct call (`$f($x)`, `$f.($x)`, `f($x)` for a `&f`, a `&b` parameter),
+# a list method's block over an array, `for`, `given` and `with`.
+=== a-scalar-variable
+my $x = 1; my $f = { $_ = 5 }; $f($x); say $x; $x = 1; $f($x); $f($x); say $x; my $inc = { $_++ }; $inc($x) for ^4; say $x; my $y = 'a'; my $cat = { $_ ~= '!' }; $cat($y); $cat($y); $cat($y); say $y;
+=== every-way-to-write-it
+my $x = 1; { $_ += 2 }($x); say $x; { $_ *= 5 }($x); say $x; { $_ //= 9 }($x); say $x; my $u; { $_ //= 9 }($u); say $u; my $s = 'abc'; { .=uc }($s); say $s; { s/B/x/ }($s); say $s; { $_ = .chars }($s); say $s; { $_-- }($s); say $s; my $t = 'hello'; { tr/a..y/b..z/ }($t); say $t;
+=== an-element
+my @a = 1, 2, 3; my $g = { $_++ }; $g(@a[0]); $g(@a[0]); $g(@a[1]); say @a; my %h = a => 1; $g(%h<a>); $g(%h<b>); $g(%h<b>); say %h.sort; my $i = 2; $g(@a[$i]); say @a; my $k = 'a'; $g(%h{$k}); say %h.sort; my @m = [1, 2], [3, 4]; $g(@m[1][0]); say @m;
+=== reading-an-element-does-not-make-it
+my %h; my @a; my $r = { $_ // 'none' }; say $r(%h<x>), $r(@a[3]), $r(%h<x>); say %h.elems, @a.elems; my $w = { $_ = 1 }; $w(%h<y>); $w(@a[2]); say %h, @a.raku;
+=== a-value-has-nothing-to-write
+my $f = { $_ = 5 }; for ^3 { $f(3); CATCH { default { say .^name, ': ', .message } } }; for ^2 { $f('a' ~ 'b'); CATCH { default { say .^name } } }; my $x = 1; for ^2 { $f($x + 1); CATCH { default { say .^name } } }; say $x; my $inc = { $_++ }; for ^2 { $inc(1); CATCH { default { say .^name } } };
+=== a-read-only-variable
+my $f = { $_ = 5 }; sub s($a) { $f($a) }; for ^2 { s(1); CATCH { default { say .^name } } }; my $z = 1; sub t($b is rw) { $f($b) }; t($z); say $z; sub c($d is copy) { $f($d); $d }; say c(1), c(2); my $v = 7; say c($v), $v; constant K = 3; for ^2 { $f(K); CATCH { default { say .^name } } };
+=== the-caller-s-variable-at-once
+my $x = 1; my $r = { $_ = 7; $x }; say $r($x), $x; my $two = { $_ = 2; my $seen = $x; $_ = 3; $seen }; say $two($x), $x;
+=== written-and-then-left-early
+my $y = 1; my $w = { $_ = 9; die 'x' }; try $w($y); say $y; sub s($n is rw) { my $b = { $_ = 8; return 1 }; $b($n); 2 }; my $z = 1; say s($z), $z; my $q = 1; for 1 .. 3 { my $b = { $_ += 10; next }; $b($q) }; say $q;
+=== block-to-block
+my $f = { $_ = 5 }; my $n = 1; my $nest = { $f($_) }; $nest($n); say $n; my $m = 1; my $deep = { { $_ += 1 }($_); { $_ *= 10 }($_) }; $deep($m); say $m; my $o = 1; my $inner = { { $_ = 4 }() }; $inner($o); say $o;
+=== the-other-ways-to-call
+my $x = 1; my $f = { $_ += 1 }; $f.($x); say $x; my &g = { $_ += 10 }; g($x); say $x; &g($x); say $x; sub ap(&b, $v is rw) { b($v) }; ap({ $_ += 100 }, $x); say $x; sub ap2(&b) { my $l = 1; b($l); b($l); $l }; say ap2({ $_ *= 3 }); $x.&{ $_ = 0 }; say $x; $x.&g; say $x;
+=== for-given-and-with
+my $x = 1; given $x { $_ = 2 }; say $x; with $x { $_ = 3 }; say $x; $_ = 4 for $x; say $x; my $y = 1; for $x, $y { $_ += 10 }; say $x, $y; my @a = 1, 2, 3; for @a { $_ *= 2 }; say @a; $_++ for @a; say @a; my %h = a => 1; for %h.values { $_++ }; say %h; .value++ for %h; say %h;
+=== a-list-method-s-block
+my @a = 1, 2, 3; @a.map({ $_++ }); say @a; @a.map({ $_ = 0 if $_ > 3 }); say @a; my @c = <a b>; @c.grep({ $_ ~= '!'; True }); say @c; @a.first({ $_ = 9; True }); say @a; for ^2 { (1, 2).map({ $_ = 5 }); CATCH { default { say .^name } } }; my @d = 1, 2; .++ for @d; say @d; @d».&{ $_ = 7 }; say @d;
+=== the-loop-topic-passed-on
+my $f = { $_ = 5 }; my ($p, $q) = 1, 2; $f($_) for $p, $q; say $p, $q; my @a = 1, 2, 3; for @a { $f($_) }; say @a; for ^2 { for 1, 2 { $f($_) }; CATCH { default { say .^name } } }; my @b = 1, 2; @b.map({ $f($_) }); say @b;
+=== an-array-or-a-hash
+my @a = 1, 2; my %h = a => 1; my $p = { .push(9); .elems }; say $p(@a), $p(@a), @a; my $e = { $_[0] = 7 }; $e(@a); say @a; my $k = { $_<b> = 2 }; $k(%h); say %h.sort; my $u; $e($u); say $u.raku; my $v; $k($v); say $v.raku; my $s = [1, 2]; $e($s); say $s;
+=== assigning-to-an-array-topic
+my @a = 1, 2; my $f = { $_ = (8, 9, 10) }; for ^2 { $f(@a); CATCH { default { say .^name } } }; say @a.raku; my %h = a => 1; my $g = { $_ = (b => 2) }; for ^2 { $g(%h); CATCH { default { say .^name } } }; say %h.raku; my $s = [1]; $f($s); say $s.raku;
+=== a-typed-variable
+my Int $t = 1; my $f = { $_ = 5 }; $f($t); say $t; my $bad = { $_ = 'a' }; for ^2 { $bad($t); CATCH { default { say .^name } } }; say $t; my Str $s = 'x'; my $u = { $_ = Nil }; $u($s); say $s.raku; my int $n = 1; { $_ = 5 }($n); say $n; { $_++ }($n); say $n;
+=== an-attribute
+class C { has $.v is rw = 1; has $!p = 1; method bump(&b) { b($!p); $!p }; method both(&b) { b($!v); $!v } }; my $o = C.new; my $f = { $_ += 4 }; $f($o.v); say $o.v; say $o.bump($f), $o.bump($f), $o.both($f), $o.v;
+=== a-flattened-or-parenthesized-argument
+my $f = { $_ = 5 }; my @a = 1; $f(|@a); say @a; my $x = 1; $f(($x)); say $x; $x = 1; my $c = \($x); $f(|$c); say $x; $x = 1; for ^2 { $f($x<>); CATCH { default { say .^name } } }; say $x;
+=== pointy-twins
+my $x = 1; my $raw = -> $_ is raw { $_ = 5 }; $raw($x); say $x; my $rw = -> $a is rw { $a = 6 }; $rw($x); say $x; my $ro = -> $_ { $_ = 7 }; for ^2 { $ro($x); CATCH { default { say .^name } } }; say $x; my $cp = -> $_ is copy { $_ = 8 }; say $cp($x), $x; for ^2 { $raw(3); CATCH { default { say .^name } } };
+=== what-VAR-says
+my $h = { .VAR.^name }; my $x = 1; my @a = 1, 2; my %m; say $h($x), $h(@a), $h(@a[0]), $h(3), $h(%m), $h($x), $h(3);
+=== the-topic-handed-back
+my $own = { $_ }; my $y = 1; $own($y) = 3; say $y; $own($y) = 4; say $y; my @got = (1, 2).map({ $_ }); say @got; my $z = 1; my $keep = { $_ = 2; $_ }; say $keep($z), $z;
+=== a-block-that-only-reads
+my $x = 1; my $f = { $_ + 1 }; say $f($x), $f($x), $f($x), $x; my $loops = { my $t = 0; $t += $_ for 1 .. 3; $t }; say $loops($x), $loops($x), $x; my $inner = { .say for 7, 8; given 9 { .say }; $_ }; say $inner($x), $inner($x), $x; my $w = { when 1 { 'one' }; 'other' }; say $w($x), $w($x), $x;
+=== a-topic-set-inside-stays-inside
+my $x = 1; my $f = { for 7, 8 { $_ }; given 9 { $_ }; $_ = 2 if False; with 5 { $_ }; .self for 3, 4; 'done' }; say $f($x), $x; say $f($x), $x; my $g = { my @l = 1, 2; $_++ for @l; @l }; say $g($x), $g($x), $x;
+=== writes-on-many-threads
+my @v = 0 xx 16; my $f = { $_ += 1 }; await (^16).map: -> $i { start { $f(@v[$i]) for ^50 } }; say @v.sum; my $y = 0; my $l = Lock.new; await (^8).map: { start { $l.protect: { $f($y) for ^25 } } }; say $y;
+=== a-subscript-the-block-moves
+my @a = 1, 2, 3; my $i = 0; { $_ = 9; $i++ }(@a[$i]); say @a, $i; my %h = a => 1, b => 2; my $k = 'a'; { $_ = 7; $k = 'b' }(%h{$k}); say %h<a b>, $k; my @m = [1, 2], [3, 4]; my ($r, $c) = 0, 1; { $_ = 0; $r = 1; $c = 0 }(@m[$r][$c]); say @m, $r, $c; my @n = 1, 2, 3; my $j = 0; { { $_ = 5; $j = 2 }(@n[$j]); $_ = 6 }(@n[$j]); say @n, $j; my @p = 1, 2; my $q = 0; try { { $_ = 8; $q = 1; die 'x' }(@p[$q]) }; say @p, $q;
+=== a-match-variable-is-no-container
+"abc" ~~ /(b)/; my $f = { $_ = 5 }; for ^2 { $f($0); CATCH { default { say .^name } } }; say ~$0; my $g = { .uc }; say $g($0);
+=== a-block-that-writes-something-else
+my $sum = 0; my @out; my %seen; my $f = { $sum += $_; @out.push($_); %seen{$_}++; my $n = $_; $n++; $n *= 2; $n }; my $x = 1; say $f($x), $x, $sum, @out, %seen; say $f($x), $x, $sum, @out, %seen; my $g = { my $q := $_; $q = 5; 1 }; $g($x); say $x; my $u; my $p = { .push(3); 1 }; $p($u); say $u.raku; my @t = 1, 2; my $e = { @t[$_] = 9; @out.pop }; my $i = 1; say $e($i), $i, @t;

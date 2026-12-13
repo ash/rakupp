@@ -43,3 +43,4 @@ pointy-blocks-bind-the-same-on-every-call/named-parameters
 bare-blocks-bind-the-same-on-every-call/no-argument-leaves-the-topic-around
 bare-blocks-bind-the-same-on-every-call/placeholders
 bare-blocks-bind-the-same-on-every-call/the-wrong-number-of-arguments
+a-bare-block-s-topic-is-its-argument/an-array-or-a-hash
