@@ -234,6 +234,18 @@ task 3.2's "`$_` as a slot". A sub call is 12 instructions dearer (3,816 →
 (`whatever-code` 3,673). A call that sets a topic write-back (a list
 method's block over containers) still takes the general path.
 
+**Done 2026-12-14 (`a1519b78`), the topic is the argument:** a bare block's
+`$_` is what the caller passed, as Rakudo's `$_ is raw` makes it
+(`my $f = { $_ = 5 }; $f($x)` sets `$x`; `$f(3)` refuses). The topic stays
+a copy and is stored back when the call ends. The plan knows once, from the
+body, whether the block can write `$_` (`BindPlan::topicWrites`); one that
+cannot pays nothing: `block-topic` 3,995 → 4,005, `sub-1` 3,828 → 3,833,
+`closure` 3,797 → 3,804. A body the check cannot clear (an `if`, a `for`, a
+sub call) pays about 270 a call, 300 with an element as the argument, 650
+when the element's subscript is a variable. Widening the check is the way
+to bring that down; a live alias (`$_` as a slot bound to the caller's
+container, task 3.2) would remove it.
+
 Open: a method called on a type object (`class-method`, 7,795:
 `callPlainMethod` takes instances only), defaults that are not literals,
 native optionals, roles and subsets as types, `@` and `%` parameters, and
