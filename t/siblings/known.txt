@@ -631,9 +631,9 @@ match-at-a-position/subst-code-runs-once
 match-at-a-position/the-code-in-a-pattern-runs-as-often
 hash-keys-come-and-go/a-binding-taken-before-the-delete
 hash-keys-come-and-go/a-container-passed-on-before-the-delete
-list-readers-in-place/first-and-control-flow
 list-readers-in-place/first-whose-block-writes
 list-readers-in-place/range-first-without-a-matcher
 list-readers-in-place/shaped-sparse-and-default
 list-readers-in-place/typed-and-native-arrays
 channel-readers-wait/a-whenever-and-a-slow-sender
+loop-control-in-a-called-block/where-rakudo-s-own-answer-is-odd

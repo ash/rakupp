@@ -1543,7 +1543,7 @@ static void swapExecContext(ExecContext& a, ExecContext& b) {
     swap(a.ctorCatchSkip, b.ctorCatchSkip); swap(a.ctorCatchDepth, b.ctorCatchDepth);
     swap(a.topicWriteback, b.topicWriteback); swap(a.topicWritebackGuard, b.topicWritebackGuard); swap(a.pendingRwSlots, b.pendingRwSlots);
     swap(a.pendingArgWriter, b.pendingArgWriter); swap(a.noAutothread, b.noAutothread);
-    swap(a.forceRoutineFrame, b.forceRoutineFrame); swap(a.loopPhaserCtl, b.loopPhaserCtl);
+    swap(a.forceRoutineFrame, b.forceRoutineFrame); swap(a.loopPhaserCtl, b.loopPhaserCtl); swap(a.blockLoopCtl, b.blockLoopCtl);
     swap(a.loopCtlLabel, b.loopCtlLabel); swap(a.labelLoops, b.labelLoops);
     swap(a.uninitName, b.uninitName); swap(a.bindingParams, b.bindingParams); swap(a.keepListOf, b.keepListOf); swap(a.lvalueListSlot, b.lvalueListSlot);
     swap(a.compiledTry, b.compiledTry); swap(a.evalRoutineFrame, b.evalRoutineFrame); swap(a.lastLvalueElemArr, b.lastLvalueElemArr);

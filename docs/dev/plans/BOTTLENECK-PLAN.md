@@ -345,7 +345,14 @@ this section fixes the goal, the gate, and the order.
 (667,000 now; Rakudo 2,100), and loop control does not throw.
 
 1. **Loop control without a throw** (do this first; it is the part users
-   meet). The drivers of `.map`, `.grep`, `.first`, `.flatmap`, `.classify`,
+   meet). **Done 2026-12-13 for `.map`, `.flatmap`, `.grep`, `.first` (eager,
+   lazy, sub forms) and `%h.values.map`:** `map-next-100` 34.1 Mi → 0.40 Mi,
+   `cliffs/next-in-map` 6,826 Mi → 109 Mi (Rakudo 1,312). The flag is on the
+   call (`ExecContext::blockLoopCtl`, `BlockLoopCtl` in Interpreter.h), set
+   only for a block that says `next` or `last` among its own statements.
+   Open: `.classify`, `.categorize`, `.sort` and the other callers of a
+   block; `redo` (thrown, and now handled by `.map`); the still-thrown forms
+   listed below. The drivers of `.map`, `.grep`, `.first`, `.flatmap`, `.classify`,
    `.categorize`, `.sort` blocks and `for` over a Seq set a one-shot
    "accepts loop control" flag as `loopPhaserCtl` does; `next`, `last`,
    `redo` with no label and no value return through it. Still thrown, until

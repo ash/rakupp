@@ -1807,6 +1807,8 @@ struct ExecContext {
     //   pendingArgWriter  a composed curry's argument writer, re-indexed
     //   noAutothread      do NOT autothread junction args (Junction.THREAD)
     //   loopPhaserCtl     FIRST/NEXT/LAST control from an iterating driver
+    //   blockLoopCtl      the block is a loop body to its `next` and `last`,
+    //                     which come back in loopCtl (see BlockLoopCtl)
     //   forceRoutineFrame a worker's starting block owns its `$/`, as a routine;
     //                     2: and is no routine to `return` from (a `start` made
     //                     outside every routine: `await start { return }`)
@@ -1815,6 +1817,7 @@ struct ExecContext {
     const CallArgWriter* pendingArgWriter = nullptr;
     bool noAutothread = false;
     char forceRoutineFrame = 0;
+    bool blockLoopCtl = false;
     int loopPhaserCtl = 0;
     int subSigBind = 0; // > 0 while a sub-signature destructures (bindParams' lax-overflow rule is off)
     // The invocant EXPRESSION of the method call currently being set up, for a
@@ -2131,6 +2134,27 @@ struct ExecContext {
     // of calling again (fatalCheckedMethodCall). Null but for that window.
     const Expr* heldCallOf = nullptr;
     Value heldCall;
+};
+// A list method that runs a block once an element (`.map`, `.grep`, `.first`)
+// takes the block's `next` and `last` as a flag, where they were C++
+// exceptions at 340,000 instructions each. The method decides once whether
+// the block is one that can (blockTakesLoopCtl), arms each call, and asks
+// after it what the block said. A `next` that could not be a flag — a
+// labelled one, one with a value, one in a block or routine the block calls —
+// is thrown as before, and the method's handlers stay for it.
+bool blockTakesLoopCtl(const Value& fn);   // (InterpreterCore.cpp)
+struct BlockLoopCtl {
+    bool takes = false;
+    BlockLoopCtl() = default;
+    explicit BlockLoopCtl(const Value& fn) : takes(blockTakesLoopCtl(fn)) {}
+    void arm(ExecContext& t) const { if (takes) t.blockLoopCtl = true; }
+    // after the call: 0 nothing, 1 `next`, 2 `last`, 3 `redo`
+    int said(ExecContext& t) const {
+        if (!takes || !t.loopCtl) return 0;
+        const int c = t.loopCtl;
+        t.loopCtl = 0; t.loopCtlLabel = nullptr; t.givenCtl = 0;   // (as a loop consumes them: a `when { next }` sets both)
+        return c;
+    }
 };
 
 // While a signature or an attribute default evaluates for a call (a default, a

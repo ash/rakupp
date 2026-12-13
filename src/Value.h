@@ -776,6 +776,9 @@ struct CodeInfo : RefCounted {
     // (-1 = not yet scanned): 0 lets a call skip every phaser, CATCH and
     // hoisting step (see bodyEntryWork in InterpreterCore.cpp).
     mutable DecidedOnce<signed char> bodyWork{-1};
+    // A block whose `next` and `last` a list method can take as a flag
+    // (-1 = not yet scanned; see blockTakesLoopCtl in InterpreterCore.cpp)
+    mutable DecidedOnce<signed char> loopCtlBody{-1};
     // The body's own statements have a `when` or `default`: a `succeed` that
     // reaches the call ends it (-1 = not yet scanned; see bodyWhenHome)
     mutable DecidedOnce<signed char> bodyWhen{-1};

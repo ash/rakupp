@@ -1,0 +1,85 @@
+# `next` and `last` in a block that `.map`, `.grep` or `.first` runs were C++
+# exceptions: 341,000 instructions an element that says `next`, 79 times
+# Rakudo's (docs/dev/findings/PERF-REVIEW-2026-12-12.md, X1). In a `for` body
+# they have long been a flag the loop reads. Now the block a list method runs
+# is such a body.
+# The class: `next` ends the iteration it is in and `last` the walk, of the
+# innermost loop or list method that is running — whichever method runs the
+# block, however deep in the block's own statements the word stands, whether
+# the walk is eager or lazy, and whatever is around it: another loop, another
+# method's block, a routine. What the block did before it (a write to `$_`, a
+# `temp`, a phaser) holds as it does when the block ends by itself.
+=== map-next-and-last
+say (^10).map({ next if $_ %% 2; $_ }); say (^10).map({ last if $_ == 4; $_ }); say (^10).map({ next if $_ < 3; last if $_ > 6; $_ * 2 }); say (^4).map({ next; $_ }); say (^4).map({ last; $_ });
+=== grep-next-and-last
+say (^10).grep({ next if $_ %% 2; True }); say (^10).grep({ last if $_ == 4; True }); say (^10).grep({ next if $_ < 3; last if $_ > 6; $_ %% 2 }); say (^10).grep({ next if $_ == 9; True }, :k); say (^6).grep({ next if $_ == 5; True }, :p);
+=== first-next-and-last
+say (^10).first({ next if $_ < 5; $_ > 2 }); say (^10).first({ last if $_ == 9; $_ > 5 }); say (^10).first({ next if $_ > 8; $_ > 4 }, :k); say (^10).first({ next if $_ > 6; True }, :end); my @a = 3, 4, 5; say @a.first({ next if $_ == 3; True });
+=== flatmap-next-and-last
+say (^6).flatmap({ next if $_ == 2; $_, $_ * 10 }); say (^6).flatmap({ last if $_ == 2; ($_, ($_, $_)) });
+=== the-sub-forms
+say map { next if $_ == 1; $_ * 2 }, ^5; say grep { last if $_ == 3; True }, ^5; say first { next if $_ < 2; True }, ^5; say (map { last if $_ == 2; $_ }, ^5).elems;
+=== deep-in-the-block-s-own-statements
+say (^8).map({ if $_ %% 2 { if $_ == 4 { last } else { next } }; $_ }); say (^6).map({ unless $_ == 1 { next if $_ == 3 }; $_ }); say (^6).map({ with $_ { next if $_ == 2 }; $_ }); say (^6).map({ { { next if $_ == 5 } }; $_ }); say (^5).map({ do { next if $_ == 0 }; $_ });
+=== in-a-when-and-a-given
+say (^6).map({ when 2 { next }; when 4 { 'four' }; $_ }); say (^6).map({ given $_ { when 1 { next }; when 3 { last } }; $_ }); say (^5).grep({ when 3 { next }; default { True } });
+=== as-an-expression
+say (^6).map({ $_ %% 2 and next; $_ }); say (^6).map({ $_ < 3 or last; $_ }); say (^6).map({ next unless $_; $_ }); say (^6).map({ $_ == 2 ?? (next) !! $_ }); say (^6).grep({ ($_ == 4 && last) || True });
+=== in-a-try-and-beside-a-catch
+say (^5).map({ try { next if $_ == 1 }; $_ }); say (^5).map({ next if $_ == 2; die 'x' if $_ == 3; $_; CATCH { default { } } }); say (^4).map({ try { die 'no' if $_ == 1 }; next if $!; $_ });
+=== a-loop-inside-the-block
+say (^3).map({ my @o; for ^4 -> $j { next if $j == 1; last if $j == 3; @o.push: $j }; "$_:@o[]" }); say (^4).map({ for ^3 { }; next if $_ == 1; $_ }); say (^3).map({ my $n = 0; while $n++ < 5 { last if $n == 2 }; next if $_ == 0; $n });
+=== the-block-inside-a-loop
+for ^3 -> $i { my @r = (^4).map({ next if $_ == $i; $_ }); print @r, '|' }; say ''; for ^4 -> $i { (^2).map({ next }).elems; next if $i == 1; print $i }; say ''; my $k = 0; while $k++ < 3 { my @g = (^5).grep({ last if $_ == 2; True }); print @g, '|' }; say $k;
+=== one-method-s-block-inside-another-s
+say (^3).map({ my $i = $_; (^3).map({ next if $_ == $i; $_ }).join }); say (^4).map({ my @in = (^3).map({ last if $_ == 1; $_ }); next if $_ == 2; "$_:@in[]" }); say (^4).grep({ (^3).first({ next if $_ == 0; True }) == 1 and $_ != 2 });
+=== a-block-called-from-the-block
+say (^5).map({ my &b = { next if $_ == 2 }; b($_); $_ }); say (^5).map({ { last if $_ == 3 }(); $_ }); sub skip($x) { next if $x == 1 }; say (^4).map({ skip($_); $_ }); sub stop($x) { last if $x == 2 }; say (^4).grep({ stop($_); True });
+=== the-same-block-run-two-ways
+my &b = { next if $_ == 1; $_ * 2 }; say (^4).map(&b); my @o; for ^4 { @o.push: b($_) }; say @o; say (^4).grep(&b); my &l = { last if $_ == 2; $_ }; my @p; for ^5 { @p.push: l($_) }; say @p; say (^5).map(&l);
+=== what-was-written-to-the-topic
+my @a = 1 .. 5; @a.map({ $_ *= 10; next if $_ > 30; $_ }).elems; say @a; my @b = 1 .. 5; say @b.grep({ $_ += 1; next if $_ == 3; last if $_ == 5; True }); say @b; my @c = 1, 2, 3; @c.first({ $_ = 9; next; True }); say @c;
+=== temp-and-let-around-it
+my $x = 1; say (^3).map({ temp $x = 5; next if $_ == 1; $x + $_ }); say $x; my $y = 1; say (^3).map({ let $y = 7; next if $_ == 1; $_ }); say $y; my %h = a => 1; (^2).map({ temp %h<a> = 2; next; 1 }).elems; say %h;
+=== a-state-variable-and-a-late-declaration
+say (^5).map({ state $n = 0; $n++; next if $_ == 2; $n }); say (^4).map({ next if $_ == 1; my $z = $_ * 2; $z }); say (^4).grep({ state @seen; @seen.push: $_; last if $_ == 2; @seen.elems });
+=== next-phasers-at-every-end
+(^4).map({ NEXT { print 'n' }; next if $_ == 1; print $_ }).elems; say ''; (^4).map({ NEXT { print 'n' }; LAST { print 'L' }; next if $_ == 3; print $_ }).elems; say ''; (^4).grep({ NEXT { print 'n' }; next if $_ %% 2; True }).elems; say ''; (^4).map({ NEXT { print 'n' }; last if $_ == 2; print $_ }).elems; say ''; for ^4 { NEXT { print 'n' }; next if $_ == 1; print $_ }; say '';
+=== phasers-in-the-block
+(^5).map({ NEXT { print 'n' }; LAST { print 'L' }; next if $_ == 2; print $_ }).elems; say ''; (^5).map({ FIRST { print 'F' }; LAST { print 'L' }; last if $_ == 2; print $_ }).elems; say ''; (^3).map({ LEAVE { print 'l' }; next if $_ == 1; print $_ }).elems; say ''; (^3).map({ ENTER { print 'e' }; next if $_ == 1; print $_ }).elems; say '';
+=== keep-and-undo
+(^3).map({ KEEP { print 'k' }; UNDO { print 'u' }; next if $_ == 1; print $_; 1 }).elems; say ''; (^3).grep({ KEEP { print 'k' }; UNDO { print 'u' }; last if $_ == 1; print $_; True }).elems; say '';
+=== pointy-blocks-and-many-parameters
+say (^10).map(-> $a, $b { next if $a == 4; $a + $b }); say (^10).map(-> $a, $b { last if $a == 6; "$a$b" }); say (^6).map(-> $x { next if $x == 0; $x }); say (^6).grep(-> $x { last if $x == 4; $x %% 2 }); say <a b c>.kv.map(-> $k, $v { next if $k == 1; "$k$v" });
+=== a-block-with-a-return-type
+say (^5).map(-> $x --> Int { next if $x == 1; $x }); say (^5).map(-> $x --> Str { last if $x == 2; "s$x" });
+=== a-lazy-walk
+my $s = (1 .. *).map({ next if $_ %% 2; $_ }); say $s.head(4); say (1 .. *).map({ last if $_ > 5; $_ }); say (1 .. *).grep({ next if $_ %% 3; last if $_ > 10; True }).head(20); say (1 .. *).map({ next if $_ < 4; $_ }).first; my @l = lazy (^10).map({ next if $_ == 3; $_ }); say @l[^5];
+=== a-for-over-the-walk
+for (^6).map({ next if $_ %% 2; $_ }) { .print }; say ''; for (1 .. *).map({ next if $_ %% 2; $_ }) { last if $_ > 7; .print }; say ''; for (^9).grep({ last if $_ == 6; $_ %% 2 }) -> $v { next if $v == 2; print $v }; say '';
+=== a-labelled-loop-outside
+OUTER: for ^3 -> $i { (^3).map({ next OUTER if $_ == 1; print "$i$_ " }).elems }; say ''; DONE: for ^3 -> $i { (^3).grep({ last DONE if $i == 1; print "$i$_ "; True }).elems }; say ''; my @r; A: for ^3 -> $i { @r.push: (^3).map({ next A if $i == 1 && $_ == 1; $_ }).elems }; say @r;
+=== next-and-last-with-a-value
+use v6.e.PREVIEW; say (^5).map({ next 42 if $_ == 2; $_ }); say (^5).map({ last 'end' if $_ == 3; $_ }); say (^5).map({ next if $_ == 1; next 7 if $_ == 2; $_ });
+=== redo
+my $n = 0; say (^3).grep({ $n++; redo if $n == 2; True }); say $n; my $k = 0; say (^4).map({ $k++; redo if $k == 2; $_ }); say $k; my $j = 0; say (1 .. *).map({ $j++; redo if $j == 2; last if $_ > 3; $_ }); say $j; my @e = 1, 2, 3; my $q = 0; say @e.map({ $q++; redo if $q == 1; $_ * 2 }); say $q;
+=== return-from-the-routine-around
+sub f { (^5).map({ return 99 if $_ == 3; $_ }).elems; 0 }; say f(); sub g { for (^5).map({ next if $_ == 1; $_ }) { return "r$_" if $_ == 2 }; 'none' }; say g(); sub h { my @k = (^5).grep({ next if $_ == 0; True }); return @k.elems }; say h();
+=== hashes-and-pairs
+my %h = a => 1, b => 2, c => 3; say %h.map({ next if .key eq 'b'; .value }).sort; say %h.grep({ next if .value == 1; True }).map(*.key).sort; say %h.sort.first({ next if .key eq 'a'; True }); say %h.keys.sort.map({ last if $_ eq 'c'; $_ }); say %h.values.sort.grep({ next if $_ == 2; True });
+=== the-values-of-a-hash
+my %h = a => 1, b => 2, c => 3; say %h.values.map({ next if $_ == 2; $_ }).sort; say %h.values.grep({ next if $_ == 1; True }).sort; %h.values.map({ $_ = 5; next }).elems; say %h.sort; my %g = a => 1, b => 1; %g.values.map({ $_ *= 10; last }).elems; say %g.values.sum; my %s is SetHash = <x y>; say %s.values.map({ next; 1 }).elems;
+=== every-kind-of-list
+my @a = 1 .. 5; say @a.map({ next if $_ == 2; $_ }); my Int @t = 1 .. 5; say @t.map({ next if $_ == 2; $_ }); my int @n = 1 .. 5; say @n.map({ next if $_ == 2; $_ }); say (1, 2, 3).map({ next if $_ == 2; $_ }); say (1 ... 5).map({ last if $_ == 3; $_ }); say 'a b c'.words.map({ next if $_ eq 'b'; $_ }); say "x\ny\nz".lines.grep({ last if $_ eq 'z'; True }); say (1, (2, 3)).map({ next if $_ ~~ Int; .elems });
+=== the-block-ends-on-it
+say (^4).map({ next }).elems; say (^4).map({ $_; next }).elems; say (^4).grep({ last }).elems; say (^4).map({ next if True }).elems; say (^4).map({ 1; last }).raku;
+=== a-gather-around
+say gather { (^5).map({ next if $_ == 2; take $_ }).elems }; say gather { for ^5 { next if $_ == 1; take $_ * 2 } }; say (^4).map({ gather { take $_; take $_ * 2 } }).map({ next if .[0] == 1; .sum });
+=== methods-that-take-no-loop-control
+say (^6).sort({ $^b <=> $^a }).map({ next if $_ == 3; $_ }); my %c = (^6).classify({ $_ %% 2 }); say %c.sort.map({ next unless .key; .value.elems }); say (^6).map({ next if $_ == 0; $_ }).sum; say (^6).map({ next if $_ == 0; $_ }).min; say (^6).grep({ next if $_ == 5; True }).max;
+=== the-value-of-the-walk-in-a-statement
+my @r = (^5).map({ next if $_ == 2; $_ }); say @r.elems; my $c = +(^9).grep({ last if $_ == 4; True }); say $c; say [+] (^9).map({ next unless $_ %% 3; $_ }); say (^9).map({ next if $_ > 2; $_ }).join('-'); say so (^5).first({ next; True });
+=== a-loop-after-the-walk-is-not-touched
+my @o; for ^5 -> $i { (^3).map({ last if $_ == 1; $_ }).elems; @o.push: $i }; say @o; my $t = 0; for ^4 { (^3).grep({ next; True }).elems; $t++ }; say $t; my @w; loop (my $j = 0; $j < 3; $j++) { (^2).first({ last; True }); @w.push: $j }; say @w;
+=== where-rakudo-s-own-answer-is-odd
+say (^10).first({ last if $_ == 3; $_ > 5 }).raku; say (^10).grep({ next if $_ == 3; True }, :k); say (^10).grep({ last if $_ == 3; True }, :k); say (^6).grep({ last if $_ == 3; True }, :p); say (^10).first({ next if $_ %% 2; $_ > 4 }, :k); my $m = 0; say (^3).first({ $m++; redo if $m == 1; $_ == 2 }); say $m;

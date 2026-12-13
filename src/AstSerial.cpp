@@ -174,6 +174,55 @@ void markCoopLoopControl(Stmt* loop) {
     if (body && !hasControlBlock(body)) for (auto& x : body->stmts) markCoop(x.get(), loop->label);
 }
 
+// ---- a block that says `next` or `last` (Ast.h stmtsSayLoopCtl) ------------
+// An unlabelled `next` or `last` among a block's statements, where it can be
+// the flag a loop reads: as a statement, or as the end of an expression
+// statement. The scan follows the statements markCoop follows, bar the loops,
+// whose `next` is their own.
+// (`$ok or next`, `$c ?? $v !! last`: down the steps ctlOnPath may take)
+static bool exprSaysLoopCtl(const Expr* e) {
+    for (int depth = 0; e && depth < 64; depth++) {
+        switch (e->kind) {
+            case NK::Unary: {
+                auto* u = static_cast<const Unary*>(e);
+                return !u->operand && (u->op == "next" || u->op == "last");
+            }
+            case NK::Binary: e = static_cast<const Binary*>(e)->rhs.get(); break;
+            case NK::Ternary: {
+                auto* t = static_cast<const Ternary*>(e);
+                if (exprSaysLoopCtl(t->then.get())) return true;
+                e = t->els.get();
+                break;
+            }
+            case NK::Assign: e = static_cast<const Assign*>(e)->value.get(); break;
+            default: return false;
+        }
+    }
+    return false;
+}
+static bool stmtSaysLoopCtl(const Stmt* s) {
+    if (!s) return false;
+    auto block = [](const Block* b) { return b && stmtsSayLoopCtl(b->stmts); };
+    switch (s->kind) {
+        case NK::LastStmt: return static_cast<const LastStmt*>(s)->target.empty();
+        case NK::NextStmt: return static_cast<const NextStmt*>(s)->target.empty();
+        case NK::ExprStmt: return exprSaysLoopCtl(static_cast<const ExprStmt*>(s)->e.get());
+        case NK::Block: { auto* b = static_cast<const Block*>(s); return !b->isCatch && b->phaser.empty() && block(b); }
+        case NK::IfStmt: {
+            auto* f = static_cast<const IfStmt*>(s);
+            for (auto& br : f->branches) if (block(br.second.get())) return true;
+            return block(f->elseBlock.get());
+        }
+        case NK::GivenStmt: { auto* g = static_cast<const GivenStmt*>(s); return block(g->body.get()) || block(g->elseBody.get()); }
+        case NK::WhenStmt: return block(static_cast<const WhenStmt*>(s)->body.get());
+        default: return false;   // (a loop's are its own; an expression's are thrown)
+    }
+}
+bool stmtsSayLoopCtl(const std::vector<StmtPtr>& ss) {
+    for (auto& s : ss) if (stmtSaysLoopCtl(s.get())) return true;
+    return false;
+}
+
 // A lone `for` parameter that binds a machine Int AS ITSELF: typed `int`,
 // `int64` or `Int`, with nothing else on it to check, convert or alias. Its
 // type sends it to `params` (Parser.cpp, pointyParamNeedsBinding), but over a

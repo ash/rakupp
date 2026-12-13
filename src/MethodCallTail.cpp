@@ -800,6 +800,7 @@ struct ChainStep {
     bool lean = false;    // …one at a time by a block that asks for nothing more: the short loops below
     char adv = 'v';       // grep's shape: v values, k indices, K :kv, p pairs
     Value wbGuard;
+    BlockLoopCtl ctl;     // the block's `next` and `last` come back as a flag
     FlatInner inner;      // flatmap: an answer still being produced, spread as it is read
     ElemView view;        // (viewed: the list's view, copied once)
     ArrayReader rd;       // (after `inv` and `view`, which hold the storage it names)
@@ -878,6 +879,7 @@ struct ChainStep {
         holesRead = inv.t == VT::Array && !inv.isList && (!inv.ofType().empty() || inv.elemDefault());
         rwParam = ownElems && takesRwParam(fn);
         lean = live && ar == 1 && !loopPh && !holesRead && !rwParam && !flat && wbGuard.t != VT::Array;
+        ctl = BlockLoopCtl(fn);
     }
     void grepSetup(Interpreter& in, bool ownElems, char shape) {
         aliasable = ownElems;
@@ -886,6 +888,7 @@ struct ChainStep {
         adv = shape;
         ar = fn.t == VT::Code ? std::max<size_t>(1, codeArity(fn)) : 1;   // arity-N blocks test N at a time
         lean = live && ar == 1 && adv == 'v' && fn.t == VT::Code && wbGuard.t != VT::Array;
+        ctl = BlockLoopCtl(fn);
     }
     static Value seqOver(std::function<bool(ValueList&)> next) {
         Value lz = Value::array(); lz.isList = true; lz.s = "Seq";
@@ -931,6 +934,7 @@ struct ChainStep {
                 if (elemItems) itemizeScalar(one[0]);
                 t.topicWriteback = &src[at];
                 Value r;
+                ctl.arm(t);
                 try { r = I->callCallable(fn, one); }
                 catch (LastEx& le) {
                     t.topicWriteback = nullptr;
@@ -943,6 +947,12 @@ struct ChainStep {
                     t.topicWriteback = nullptr;
                     if (!ne.label.empty()) throw;
                     if (ne.hasVal) { pushLoopPayload(out, ne.val); return true; }
+                    continue;
+                }
+                catch (RedoEx& re) { t.topicWriteback = nullptr; if (!re.label.empty()) throw; i = at; continue; }   // `redo` asks again
+                if (const int c = ctl.said(t)) {   // (the same three, as a flag)
+                    if (c == 2) { i = SIZE_MAX; return false; }
+                    if (c == 3) i = at;
                     continue;
                 }
                 if (r.t == VT::Array && r.isList && r.s == "Slip" && !isEndlessLazy(r)) {
@@ -977,6 +987,7 @@ struct ChainStep {
             Value r;
             Sync sync{*this, at};
             RwSlotScope rws(t, rwParam ? slot : nullptr, ca.size());   // an `is rw`, raw or `\x` parameter is the element
+            ctl.arm(t);
             try { r = I->callCallable(fn, ca); }
             // 6.e: `next $v` / `last $v` supply the value for the iteration
             // they end; a bare next/last still skips or stops
@@ -991,6 +1002,12 @@ struct ChainStep {
                 t.topicWriteback = nullptr;
                 if (!ne.label.empty()) throw;
                 if (ne.hasVal) { pushLoopPayload(out, ne.val); return true; }
+                continue;
+            }
+            catch (RedoEx& re) { t.topicWriteback = nullptr; if (!re.label.empty()) throw; i = at; continue; }   // `redo` asks again
+            if (const int c = ctl.said(t)) {   // (the same three, as a flag)
+                if (c == 2) { i = SIZE_MAX; return false; }
+                if (c == 3) i = at;
                 continue;
             }
             // map keeps each answer as ONE element; only a Slip spreads (an
@@ -1021,10 +1038,16 @@ struct ChainStep {
                 if (elemItems) itemizeScalar(v);
                 t.topicWriteback = &src[at];
                 bool match;
+                ctl.arm(t);
                 try { match = predAnswerTruthy(*I, I->callCallable(fn, {v}), v); }
                 catch (LastEx& le) { t.topicWriteback = nullptr; if (!le.label.empty()) throw; i = SIZE_MAX; return false; }
                 catch (NextEx& ne) { t.topicWriteback = nullptr; if (!ne.label.empty()) throw; continue; }
                 catch (RedoEx&) { t.topicWriteback = nullptr; i = at; continue; }
+                if (const int c = ctl.said(t)) {   // (the same three, as a flag)
+                    if (c == 2) { i = SIZE_MAX; return false; }
+                    if (c == 3) i = at;
+                    continue;
+                }
                 if (!match) continue;
                 if (at < src.size()) { v = src[at]; if (elemItems) itemizeScalar(v); }   // (what the block wrote to `$_` is what is kept)
                 out.push_back(std::move(v)); picked(at);
@@ -1051,10 +1074,16 @@ struct ChainStep {
             if (slot && !(inv.elemDefault() && slot->isHole())) aliasTopic(t, slot, wbGuard);
             Sync sync{*this, at};
             bool match;
+            ctl.arm(t);
             try { match = predAnswerTruthy(*I, I->callCallable(fn, ca), v); }
             catch (LastEx& le) { t.topicWriteback = nullptr; if (!le.label.empty()) throw; i = SIZE_MAX; return false; }
             catch (NextEx& ne) { t.topicWriteback = nullptr; if (!ne.label.empty()) throw; continue; }
             catch (RedoEx&) { t.topicWriteback = nullptr; i = at; continue; }   // `redo` retries it
+            if (const int c = ctl.said(t)) {   // (the same three, as a flag)
+                if (c == 2) { i = SIZE_MAX; return false; }
+                if (c == 3) i = at;
+                continue;
+            }
             // what the block wrote to `$_` is what is kept (a hole of an
             // `is default` array still reads as its default)
             if (slot && (slot = slotAt(at)) && !(inv.elemDefault() && slot->t == VT::Any)) {
@@ -1182,7 +1211,8 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg, bool flat) 
         const bool viewed = ar == 1 && lazyViewed(src);
         const Value vguard = viewed ? viewElemGuard(*this, src) : Value::any();
         const ElemView mv = viewed ? *src.elemView() : ElemView{};
-        st->appendNext = [self, src, fn, spos, ended, stw, ar, flat, inner, viewed, vguard, mv](ValueList& cache) -> bool {
+        const BlockLoopCtl ctl(fn);
+        st->appendNext = [self, src, fn, spos, ended, stw, ar, flat, inner, viewed, vguard, mv, ctl](ValueList& cache) -> bool {
             for (;;) {
                 if (flat && inner->pull(*self, false, cache)) return true;
                 if (*ended) return false;
@@ -1201,7 +1231,14 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg, bool flat) 
                 // eager map — `$plugin-groups.map(*.Slip)` is zef's flatten —
                 // and an EMPTY one adds nothing, so the next element is asked for
                 try {
+                    ctl.arm(Interpreter::tctx());
                     Value r = self->callCallable(fn, one);
+                    if (const int c = ctl.said(Interpreter::tctx())) {   // (what the handlers below do, as a flag)
+                        if (vs) Interpreter::tctx().topicWriteback = nullptr;
+                        if (c == 2) { if (auto s = stw.lock()) s->infinite = false; *ended = true; return false; }
+                        if (c == 3) *spos -= one.size();   // `redo` asks again
+                        continue;
+                    }
                     if (flat) {   // flatmap is map then `.flat`: what the block answers spreads, by .flat's rule
                         if (FlatInner::takes(r)) { inner->take(std::move(r)); continue; }
                         const size_t had = cache.size();
@@ -1229,6 +1266,11 @@ Value Interpreter::lazyMapOver(const Value& inv, const Value& fnArg, bool flat) 
                     if (vs) Interpreter::tctx().topicWriteback = nullptr;
                     if (!ne.label.empty()) throw;
                     if (ne.hasVal) { pushLoopPayload(cache, ne.val); return true; }
+                }
+                catch (RedoEx& re) {
+                    if (vs) Interpreter::tctx().topicWriteback = nullptr;
+                    if (!re.label.empty()) throw;
+                    *spos -= one.size();
                 }
             }
         };
@@ -1268,7 +1310,8 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg, char sha
             out.xw().view = std::move(v);
             st->dropsRead = false;   // (its positions are the view's)
         }
-        st->appendNext = [self, src, pred, spos, stw, ended, seen, shape, vguard, sv, picks](ValueList& cache) -> bool {
+        const BlockLoopCtl ctl(pred);
+        st->appendNext = [self, src, pred, spos, stw, ended, seen, shape, vguard, sv, picks, ctl](ValueList& cache) -> bool {
             if (*ended) return false;
             for (;;) {   // to the next match, however far that is (a million tries were the limit over an endless source)
                 dropViewRead(src, *spos); self->materializeLazy(src, *spos + 1);
@@ -1291,10 +1334,17 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg, char sha
                         ViewSyncAt vsync{vs ? &sv : nullptr, src, si};
                         if (vs) aliasTopic(Interpreter::tctx(), vs, vguard);
                         else self->tctx().topicWriteback = &(*src.arr())[si]; // $_ mutations alias the element
+                        ctl.arm(self->tctx());
                         try { match = predAnswerTruthy(*self, self->callCallable(pred, {v}), v); }
                         catch (LastEx&) { self->tctx().topicWriteback = nullptr; *ended = true; return false; } // `last` ends the grep
                         catch (NextEx&) { self->tctx().topicWriteback = nullptr; continue; }     // `next` skips
                         catch (RedoEx&) { self->tctx().topicWriteback = nullptr; (*spos)--; continue; } // `redo` retries
+                        if (const int c = ctl.said(self->tctx())) {   // (the same three, as a flag)
+                            self->tctx().topicWriteback = nullptr;
+                            if (c == 2) { *ended = true; return false; }
+                            if (c == 3) (*spos)--;
+                            continue;
+                        }
                     }
                     v = (*src.arr())[si]; // keep the (possibly mutated) value
                     } else match = self->boolify(self->smartmatchValue("~~", v, pred));   // a Regex, a type, a value
@@ -1317,6 +1367,25 @@ Value Interpreter::lazyGrepOver(const Value& inv, const Value& predArg, char sha
 // `$r.elems` built the range to count it (PERF-REVIEW-2026-12-12, S3 and S4).
 // The answers are the general arms' own, element for element. False leaves
 // the call to them, before anything ran.
+// What one element answers `.first`'s matcher: 1 it is accepted, 0 it is not
+// (or the block said `next`), 2 the block said `last` and the search is over,
+// 3 it said `redo` and the element is asked again. `.first` took none of the
+// three: a `next` in its block died for want of a loop, and a `last` ended
+// the loop around the call.
+static int firstAsks(Interpreter& I, const BlockLoopCtl& ctl, const Value& v, const Value& pred) {
+    if (pred.t != VT::Code) return matcherAccepts(I, v, pred) ? 1 : 0;
+    ExecContext& t = Interpreter::tctx();
+    ctl.arm(t);
+    try {
+        const bool ok = matcherAccepts(I, v, pred);
+        if (const int c = ctl.said(t)) { t.topicWriteback = nullptr; return c == 1 ? 0 : c; }
+        return ok ? 1 : 0;
+    }
+    catch (LastEx& e) { t.topicWriteback = nullptr; if (!e.label.empty()) throw; return 2; }
+    catch (NextEx& e) { t.topicWriteback = nullptr; if (!e.label.empty()) throw; return 0; }
+    catch (RedoEx& e) { t.topicWriteback = nullptr; if (!e.label.empty()) throw; return 3; }
+}
+
 static bool readWhereItIs(Interpreter& I, const Value& inv, const MName& m, ValueList& args, Value& out) {
     const bool head = m == "head", tail = m == "tail", first = m == "first";
     // a count the general arms read as itself: a machine Int (not `*`, not `*-1`)
@@ -1367,10 +1436,14 @@ static bool readWhereItIs(Interpreter& I, const Value& inv, const MName& m, Valu
     const Value pred = args[0];
     const bool aliasable = pred.t == VT::Code;   // (`$_` is the element itself: firstMatchIndex)
     const Value guard = aliasable ? I.elemAliasGuard(inv, false, "") : Value::any();
+    const BlockLoopCtl ctl(pred);
     for (size_t i = 0; i < inv.arr()->size(); i++) {
         Value cur = elem(i);
         if (aliasable) aliasTopic(Interpreter::tctx(), &(*inv.arr())[i], guard);
-        if (!matcherAccepts(I, cur, pred)) continue;
+        const int a = firstAsks(I, ctl, cur, pred);
+        if (a == 3) { i--; continue; }
+        if (a == 2) break;
+        if (a == 0) continue;
         if (aliasable && i < inv.arr()->size()) cur = elem(i);   // (what the block left there, an item still)
         out = cur;
         return true;
@@ -1389,19 +1462,22 @@ static size_t firstMatchIndex(Interpreter& I, const Value& inv, ValueList& items
     const ElemView view = viewed ? *inv.elemView() : ElemView{};
     const Value wbGuard = viewed ? viewElemGuard(I, inv) : aliasable ? I.elemAliasGuard(inv, false, "") : Value::any();
     const std::string natT = aliasable ? I.nativeElemTypeOf(inv) : std::string();   // (a native's answer stays one)
-    auto match = [&](size_t i) {
-        if (!pred) return true;
-        Value* slot = viewed && i < inv.arr()->size() ? viewSlotOf(view, i) : nullptr;
-        if (slot) items[i] = *slot;   // (what the Array holds now)
-        if (aliasable) aliasTopic(Interpreter::tctx(), slot ? slot : &(*inv.arr())[i], wbGuard);
-        const bool ok = matcherAccepts(I, items[i], *pred);
-        // (the list keeps what the block wrote; the answer is only the hit's)
-        if (slot) if (Value* s = viewSlotOf(view, i)) (*inv.arr())[i] = *s;
-        if (aliasable && (ok || !slot)) { items[i] = (*inv.arr())[i]; if (!natT.empty()) I.nativeElemTag(natT, items[i]); }
-        return ok;
+    const BlockLoopCtl ctl(pred ? *pred : Value());
+    auto match = [&](size_t i) -> int {   // (firstAsks' answer, a `redo` asked again)
+        if (!pred) return 1;
+        for (;;) {
+            Value* slot = viewed && i < inv.arr()->size() ? viewSlotOf(view, i) : nullptr;
+            if (slot) items[i] = *slot;   // (what the Array holds now)
+            if (aliasable) aliasTopic(Interpreter::tctx(), slot ? slot : &(*inv.arr())[i], wbGuard);
+            const int a = firstAsks(I, ctl, items[i], *pred);
+            // (the list keeps what the block wrote; the answer is only the hit's)
+            if (slot) if (Value* s = viewSlotOf(view, i)) (*inv.arr())[i] = *s;
+            if (aliasable && (a == 1 || !slot)) { items[i] = (*inv.arr())[i]; if (!natT.empty()) I.nativeElemTag(natT, items[i]); }
+            if (a != 3) return a;
+        }
     };
-    if (fromEnd) { for (size_t i = items.size(); i-- > 0; ) if (match(i)) return i; }
-    else for (size_t i = 0; i < items.size(); i++) if (match(i)) return i;
+    if (fromEnd) { for (size_t i = items.size(); i-- > 0; ) { const int a = match(i); if (a == 1) return i; if (a == 2) break; } }
+    else for (size_t i = 0; i < items.size(); i++) { const int a = match(i); if (a == 1) return i; if (a == 2) break; }
     return items.size();
 }
 
@@ -1435,6 +1511,7 @@ bool Interpreter::mapHashValues(MethodCall* mc, Value& out) {
                     out = Value::array(); out.isList = true; out.s = "Seq";
                     // (a typed hash's value refuses what its type does: #184)
                     const Value vGuard = hk.empty() ? elemAliasGuard(*hv, true, ve->name) : Value::any();
+                    const BlockLoopCtl ctl(fn);
                     for (auto& k : keys) {
                         auto it0 = h->find(k);
                         if (it0 == h->end()) continue;
@@ -1443,10 +1520,16 @@ bool Interpreter::mapHashValues(MethodCall* mc, Value& out) {
                         if (!rw) tctx().topicWriteback = &slot;
                         Value r;
                         RwSlotScope rws(tctx(), rw ? &slot : nullptr, 1);
+                        // (`next` and `last`, thrown or as a flag: what the block
+                        // wrote before either still goes back to the hash)
+                        int said = 0;
+                        ctl.arm(tctx());
                         try { r = callCallable(fn, ValueList{slot}); }
-                        catch (LastEx&) { tctx().topicWriteback = nullptr; break; }
-                        catch (NextEx&) { tctx().topicWriteback = nullptr; continue; }
+                        catch (LastEx&) { said = 2; }
+                        catch (NextEx&) { said = 1; }
                         tctx().topicWriteback = nullptr;
+                        if (!said) said = ctl.said(tctx());
+                        if (said == 3) throw RedoEx{};
                         if (!valueEqv(slot, before) && h->count(k)) {
                             if (hk.empty()) (*h)[k] = vGuard.t == VT::Array ? elemAliasStore(vGuard, slot) : slot;
                             else if (hk == "SetHash") { if (slot.truthy()) (*h)[k] = Value::boolean(true); else h->erase(k); }
@@ -1457,6 +1540,8 @@ bool Interpreter::mapHashValues(MethodCall* mc, Value& out) {
                             else if (slot.toNum() == 0.0) h->erase(k);
                             else (*h)[k] = slot;
                         }
+                        if (said == 2) break;
+                        if (said == 1) continue;
                         if (opEq(mc->method, "map")) {
                             if (r.t == VT::Array && r.isList && r.s == "Slip")
                                 for (auto& x : *r.arr()) out.arr()->push_back(x);

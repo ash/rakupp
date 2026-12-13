@@ -824,6 +824,25 @@ int bodyEntryWork(Callable& c) {   // (CallLanes.h)
     return m;
 }
 
+// A block whose `next` and `last` a list method can take as a flag
+// (BlockLoopCtl, Interpreter.h): a plain block that says one (stmtsSayLoopCtl,
+// AstSerial.cpp), with nothing a call would have to do on the way out of it —
+// no phaser, CATCH or CONTROL among its statements (they keep the exception,
+// which runs them). A block that says none is left alone, so a call of it is
+// what it was.
+bool blockTakesLoopCtl(const Value& fn) {
+    if (fn.t != VT::Code || !fn.code()) return false;
+    Callable& c = *fn.code();
+    signed char w = c.ci().loopCtlBody;
+    if (w < 0) {
+        w = c.ci().isBlock && c.ci().body && !c.ci().builtin && !c.ci().isCached && !c.ci().testAssertion &&
+            !(bodyEntryWork(c) & (1 | 2 | 4 | 32 | 64)) && stmtsSayLoopCtl(*c.ci().body);
+        c.ci().loopCtlBody = w;
+    }
+    // (what a call of it goes through first is not the block: callCallable)
+    return w == 1 && !c.mixins.p && c.cold().wrappers.empty();
+}
+
 // Where a `succeed` ends (and a matched `when`, which is one): Rakudo gives the
 // handler to a block that has a `when` or `default` among its OWN statements,
 // whatever kind of block it is. A `given`, a loop or a routine with none passes
@@ -8394,6 +8413,7 @@ Value Interpreter::callNonCode(const Value& codeVal, ValueList args, const std::
 
 Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const std::vector<ExprPtr>* rwArgs, bool ownFrame, bool arityCheck, bool whereVerified) {
     ExecContext& tcx = tctx();   // one thread-local resolution — see execBlock
+    const bool loopBody = tcx.blockLoopCtl; tcx.blockLoopCtl = false;   // one-shot, consumed before anything else runs (BlockLoopCtl)
     // (a block a reader over bare values was handed binds values: bareReaderBlocks)
     // (…and no slot: a reader that aliases `$_` to a list's element offers one)
     if (RAKUPP_UNLIKELY(codeVal.t == VT::Code && codeVal.code() && codeVal.code()->bareArgs)) {
@@ -8426,7 +8446,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     if (codeVal.t == VT::Code && codeVal.code() &&
         !rakupp::prof::on && !anyRevSwitch_ && !tcx.topicWriteback && !tcx.pendingRwSlots &&
         !tcx.pendingArgWriter && !tcx.noAutothread && !tcx.loopPhaserCtl && !tcx.forceRoutineFrame &&
-        !tcx.rwInvocantExpr && staticEnvs_.empty()) {
+        !tcx.rwInvocantExpr && !loopBody && staticEnvs_.empty()) {
         Callable& pc = *codeVal.code();
         // A body of closed integer arithmetic runs as an integer kernel
         // (IntKernel.cpp), from the first call: the kernel's own shape test
@@ -9342,10 +9362,17 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     if (isRoutine) { tcx.curRoutineFrame = tcx.frameTop; env->routineFrame = true; env->routineFrameId = noLexRoutine ? 0 : tcx.frameTop; tcx.curRoutineEnv = env.get(); } // $/ scopes here
     // (…and the caller's statement, which the callee's own replaced: a
     // `f($i) or next` after the call is still that statement's — ctlOnStmtPath)
+    // A block a list method runs as its loop body (BlockLoopCtl): this frame
+    // is the innermost loop's for as long as it runs, so a `next` or `last`
+    // among its statements is the flag a `for` body's is. Not under a CONTROL
+    // block further out, which is to see the exception.
+    const bool coopLoop = loopBody && !isRoutine && c.ci().loopCtlBody == 1 && c.cold().retType.empty() &&
+                          tcx.controlHandlers.empty();
     struct FrameGuard {
-        ExecContext& t; uint64_t ft, rf; Env* re; const Expr* se;
-        ~FrameGuard() { t.frameTop = ft - 1; t.curRoutineFrame = rf; t.curRoutineEnv = re; t.curStmtExpr = se; }
-    } fguard{tcx, savedFrameTop, savedRoutineFrame, savedRoutineEnv, tcx.curStmtExpr};
+        ExecContext& t; uint64_t ft, rf; Env* re; const Expr* se; uint64_t lf; bool loop;
+        ~FrameGuard() { t.frameTop = ft - 1; t.curRoutineFrame = rf; t.curRoutineEnv = re; t.curStmtExpr = se; if (loop) t.curLoopFrame = lf; }
+    } fguard{tcx, savedFrameTop, savedRoutineFrame, savedRoutineEnv, tcx.curStmtExpr, tcx.curLoopFrame, coopLoop};
+    if (coopLoop) tcx.curLoopFrame = tcx.frameTop;
     Value last = Value::nil();   // a body with no value is Nil — see execBlock's seed
     env->declStmts = c.ci().body;   // what it declares (see Env::declStmts; a pooled Env is reused, so always)
     env->callEnv = true;       // …and it is an activation: a backtrace walk for its blocks stops here
@@ -9512,6 +9539,7 @@ resumeBody:
                     }
                     break; // a bare block propagates the flag to its routine
                 }
+                if (coopLoop && tcx.loopCtl) break;   // its `next` or `last`: the method that runs it reads the flag
                 // A ROUTINE's implicit tail return decontainerizes; a bare
                 // block's does not. So `sub f { my $p = …; $p }; f();` sinks the
                 // Proc and `{ my $p = …; $p }()` does not — Rakudo draws exactly
@@ -9673,6 +9701,22 @@ resumeBody:
         tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
         if (phaserErr) std::rethrow_exception(phaserErr);
         throw;
+    } catch (NextEx&) {
+        // `next` in a block a driver runs as a loop ends the iteration, and an
+        // iteration that ends runs the block's NEXT phasers, and after the
+        // last one its LAST: `(^3).map({ NEXT print 'n'; next if $_ == 1 })`
+        // prints three, not two
+        std::exception_ptr phaserErr;
+        if (lpc && c.ci().body) {
+            try { if (lpc & 4) runNextPhasers(*c.ci().body, env); if (lpc & 2) runLastPhasers(*c.ci().body); }
+            catch (...) { phaserErr = std::current_exception(); }
+        }
+        if (c.ci().body) runLeavePhasers(*c.ci().body, /*ok=*/false);
+        runLetRestoresOf(tcx.cur);
+        topicLeft();
+        tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
+        if (phaserErr) std::rethrow_exception(phaserErr);
+        throw;
     } catch (...) {
         if (c.ci().body) runLeavePhasers(*c.ci().body, /*ok=*/false);
         runLetRestoresOf(tcx.cur); // unsuccessful exit
@@ -9697,11 +9741,14 @@ resumeBody:
             if (isRoutine) last = std::move(tcx.leaveReturnV);
         }
     }
-    if (isRoutine && (!isDefined(last) || (last.t == VT::Hash && last.hashKind == "Failure")))
+    // (a block left by a `next` or `last` that is a flag leaves as one left by
+    // the exception does: a `let` is put back, and the topic written softly)
+    const bool leftByCtl = coopLoop && tcx.loopCtl;
+    if (leftByCtl || (isRoutine && (!isDefined(last) || (last.t == VT::Hash && last.hashKind == "Failure"))))
         runLetRestoresOf(tcx.cur);   // (an undefined result is an unsuccessful exit for `let`)
     tcx.cur = saved; tcx.curStateEnv = savedState; tcx.dynStack.pop_back();
     // a mutated implicit $_ (only: a SHARED array was raced) flows back to the caller's element
-    if (topicWB && implicitTopic_local) topicWriteBack(*this, topicWB, topicWBG, *env, /*soft=*/false);
+    if (topicWB && implicitTopic_local) topicWriteBack(*this, topicWB, topicWBG, *env, /*soft=*/leftByCtl);
     copyOutRw(c.ci().params, env, rwArgs);
     return c.cold().retType.empty() ? std::move(last) : checkRetType(c, std::move(last));
 }

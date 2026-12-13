@@ -1670,6 +1670,7 @@ void dumpAst(const Program& prog, std::ostream& out);
 // that wears a label) that target it — see LastStmt. Run where a label is
 // attached: by the parser, and by the AST reader for a cached or embedded unit.
 void markCoopLoopControl(Stmt* loop);
+bool stmtsSayLoopCtl(const std::vector<StmtPtr>& ss);   // an unlabelled `next`/`last` a loop could read as a flag (AstSerial.cpp)
 
 // Real AOT: emit a self-contained C++ program that rebuilds this exact AST at
 // startup and interprets it (no lexing/parsing at run time). Throws AstEmitError
