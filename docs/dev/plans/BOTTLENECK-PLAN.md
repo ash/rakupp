@@ -222,9 +222,19 @@ decontainerized last value). On the walk: `closure` 5,104 → 3,782,
 `closure-capture` 5,468 → 4,146; a plain sub call is 21 instructions dearer
 (3,795 → 3,816).
 
-Open: a bare `{ … }` block and a WhateverCode (`block-topic` 4,671, target
-3,600: no signature, and a topic that may be written back to the caller's
-element), a method called on a type object (`class-method`, 7,795:
+**Done 2026-12-13 (`0aa59a9b`), step 4 for bare blocks:** a bare `{ … }`
+that reads no `@_` or `%_` has a plan that says so (`BindPlan::topic`): one
+positional is its `$_` as it came, none leaves the `$_` around it. On the
+walk: `block-topic` 4,671 → 3,995, which misses the 3,600 gate. What is left
+over a pointy block (`closure` 3,797) is the topic itself: no pad slot holds
+`$_`, so it goes into the frame's name map on every call and is found by
+name on every read (about 100 instructions dearer than a slot read). That is
+task 3.2's "`$_` as a slot". A sub call is 12 instructions dearer (3,816 →
+3,828). A WhateverCode is a builtin closure and never takes this lane
+(`whatever-code` 3,673). A call that sets a topic write-back (a list
+method's block over containers) still takes the general path.
+
+Open: a method called on a type object (`class-method`, 7,795:
 `callPlainMethod` takes instances only), defaults that are not literals,
 native optionals, roles and subsets as types, `@` and `%` parameters, and
 the Pair a named argument is passed in.
