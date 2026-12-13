@@ -23,3 +23,8 @@ set-result-carries-elements/sethash-left-big
 hash-keys-come-and-go/baghash-churn
 hash-keys-come-and-go/mixhash-and-grab
 hash-keys-come-and-go/sethash-churn
+positionals-bind-the-same-on-every-call/a-class-typed-parameter-refuses
+positionals-bind-the-same-on-every-call/a-class-with-several-parents
+positionals-bind-the-same-on-every-call/a-default-that-names-itself
+positionals-bind-the-same-on-every-call/a-named-argument-nobody-asked-for
+positionals-bind-the-same-on-every-call/mu-and-junctions

@@ -12,20 +12,22 @@
 // after a first call through the full path has settled what that path decides
 // (the pads, the CATCH and phaser scans, the hoisting, `@_`).
 #include "CallLanes.h"
+#include "BindPlan.h"
 
 namespace rakupp {
 
 // A PLAIN SUB: a named or anonymous routine (not a block, method, multi,
-// builtin or native) whose signature is plain `$x` positionals — no default,
-// no trait, no where, no type but a LeanType — and whose body has no phaser,
-// CATCH, CONTROL, nested named sub or hoisted `my`, and no `is rw` or `-->`
-// but a LeanType on the routine. Most of callCallableRaw exists for what such
+// builtin or native) whose signature has a bind plan (BindPlan.h: `$x`
+// positionals, with a literal default, `is copy`, a LeanType or a class) and
+// whose body has no phaser, CATCH, CONTROL, nested named sub or hoisted `my`,
+// and no `is rw` or `-->` but a LeanType on the routine. Most of callCallableRaw exists for what such
 // a sub does not have. Decided once, after the first call has settled what it
 // decides (pads, the CATCH scan, hoistNeed, the arity bounds); until then -1
 // keeps the full path. 2 when a type is named (callPlainSub's typed arms).
+// (A CodeInfo copied from a plain sub's has the flag and no plan: it decides again.)
 signed char plainSubShape(Callable& c) {
     signed char v = c.ci().plainShape;
-    if (v >= 0) return v;
+    if (v == 0 || (v > 0 && c.ci().bindPlan.get())) return v;
     if (c.ci().padReady != 1 || c.ci().catchScan.get() < 0 || c.ci().controlScan.get() < 0 ||
         (signed char)c.ci().hoistNeed < 0 || c.ci().arityShape.get() < 0)
         return false;                                   // not settled yet
@@ -41,18 +43,18 @@ signed char plainSubShape(Callable& c) {
     const signed char ret = plain ? leanTypeOf(c.cold().retType, true) : 0;
     bool typed = ret > 0;
     if (ret < 0) plain = false;
-    if (plain)
-        for (auto& p : *c.ci().params) {
-            const signed char k = leanTypeOf(p.type, false);
-            if (p.sigil != '$' || p.named || p.slurpy || p.optional || p.invocant || p.isCopy ||
-                p.isRw || p.isRaw || p.defaultVal || p.subSig || p.litVal || p.whereExpr ||
-                p.hadWhere || p.defConstraint || p.coerce || p.typeCapture || p.codeSig ||
-                !p.captureName.empty() || k < 0 || p.padSlot < 0 ||
-                (const void*)p.padOwner != (const void*)c.ci().padLayout.get() ||
-                (p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.'))) { plain = false; break; }
-            p.leanType = k;
-            if (k) typed = true;
+    // The plan is built before the flag that publishes it; of two threads
+    // making the sub's first calls at once, one plan stays.
+    const BindPlan* bp = plain ? buildBindPlan(g_cbInterp, c) : nullptr;
+    if (bp) {
+        const BindPlan* none = nullptr;
+        if (!c.ci().bindPlan.p.compare_exchange_strong(none, bp, std::memory_order_release, std::memory_order_acquire)) {
+            bindPlanFree(bp);
+            bp = none;
         }
+        if (bp->checks) typed = true;
+    }
+    else plain = false;
     c.ci().leanRet = ret > 0 ? ret : 0;
     c.ci().plainShape = !plain ? 0 : typed ? 2 : 1;
     return c.ci().plainShape;

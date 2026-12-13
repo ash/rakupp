@@ -710,6 +710,20 @@ struct KernelSlot {
     }
 };
 
+// A routine's bind plan (BindPlan.h): built once, with CodeInfo::plainShape,
+// and freed with the CodeInfo. A copy of the CodeInfo starts without one (its
+// first call builds its own: plainSubShape).
+struct BindPlan;
+void bindPlanFree(const BindPlan* p);
+struct BindPlanSlot {
+    std::atomic<const BindPlan*> p{nullptr};
+    BindPlanSlot() = default;
+    BindPlanSlot(const BindPlanSlot&) {}
+    BindPlanSlot& operator=(const BindPlanSlot& o) { if (this != &o) bindPlanFree(p.exchange(nullptr)); return *this; }
+    ~BindPlanSlot() { bindPlanFree(p.load(std::memory_order_relaxed)); }
+    const BindPlan* get() const { return p.load(std::memory_order_acquire); }
+};
+
 struct ClassInfo;   // (checkRetType's shortcut below names one)
 // A callable: either a user sub (params+body+closure) or a builtin.
 // The fields of a Callable that most routines never set — multi-dispatch
@@ -793,6 +807,7 @@ struct CodeInfo : RefCounted {
     // ThreadSanitizer named it from eight `start` blocks making a sub's first
     // calls at once (issue #193).
     mutable PublishedOnce<signed char> plainShape{-1};
+    mutable BindPlanSlot bindPlan;   // …and what its binder reads (set whenever plainShape is 1 or 2)
     mutable DecidedOnce<signed char> leanRet{0};   // (a LeanType, for plainShape 2)
     // …and a method's (plainMethodShape, PlainMethod.cpp): -1 undecided, 0 the full path, 1-3 callPlainMethod
     mutable PublishedOnce<signed char> plainMeth{-1};

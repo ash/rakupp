@@ -1,0 +1,102 @@
+# A sub's first call binds its arguments through the general binder; a plain
+# sub's later calls take a lean lane with a binder of its own. The lean lane
+# used to take only `$x` parameters with no default, no trait and no type but
+# Int, Num and Str; it now reads a bind plan (src/BindPlan.h) that also
+# describes a literal default, an optional parameter, `is copy`, `:D` and a
+# parameter typed by a class.
+# The class: what a `$` positional parameter holds, and what a call that does
+# not fit it says, is the same on the first call and on every later one:
+# passed or defaulted, typed or not, `is copy` or readonly, whatever the
+# argument is and however the sub is reached.
+=== default-taken-and-passed
+sub f($a, $b = 2) { $a + $b }; say f(1), f(1), f(1, 5), f(1), f(1, 5), f(10);
+=== a-default-of-every-literal-kind
+sub f($a = 1, $b = -2, $c = 1.5, $d = 'x', $e = "y", $f = True, $g = 1e0, $h = False) { ($a, $b, $c, $d, $e, $f, $g, $h).raku }; say f() for ^3; say f(9, 8, 7) for ^2; say f(|(1 .. 8)); say f(|(1 .. 7)) for ^2;
+=== what-a-default-is
+sub f($a = 2, $b = 'x', $c = 1.5) { ($a.WHAT, $b.WHAT, $c.WHAT, $a.VAR.^name, $a.defined).raku }; say f() for ^3; say f(1, 2, 3) for ^2;
+=== a-default-is-read-only
+sub f($a = 2) { $a = 5; CATCH { default { return .message } }; $a }; say f() for ^3; say f(1) for ^3;
+=== an-optional-with-nothing-passed
+sub f($a?) { $a.raku }; say f(), f(), f(), f(1), f(), f(Int); sub g($a, $b?) { ($a, $b).raku }; say g(1), g(1), g(1, 2), g(1);
+=== an-optional-is-read-only
+sub f($a?) { $a = 5; CATCH { default { return .message } }; $a }; say f() for ^3; say f(1) for ^3;
+=== a-typed-optional
+sub f(Int $a?, Str $b?) { ($a, $b).raku }; say f(), f(), f(), f(1), f(1, 'x'), f(); sub g(Int:D $a?) { $a }; for ^3 { g(); CATCH { default { say .^name } } }; say g(4), g(5);
+=== a-typed-default
+sub f(Int $a = 3, Str $b = 'd', Num $c = 1e0) { ($a, $b, $c).raku }; say f() for ^3; say f(1), f(1, 'x'), f(1, 'x', 2e0), f();
+=== a-typed-default-of-another-type
+sub f(Int $a = 'three') { $a }; for ^3 { f(); CATCH { default { say .^name } } }; say f(1), f(2); sub g(Str $a = 3) { $a }; for ^3 { g(); CATCH { default { say .^name } } };
+=== a-default-with-is-copy
+sub f($a is copy = 2) { $a++; $a }; say f(), f(), f(7), f(), f(7); sub g($a is copy = 'ab') { $a ~= 'c'; $a }; say g(), g(), g(), g('x'), g();
+=== is-copy-leaves-the-caller-alone
+sub f($a is copy) { $a ~= 'x'; $a }; my $v = 'a'; say f($v), f($v), f($v), $v; sub g($a is copy) { $a++; $a }; my $n = 1; say g($n), g($n), g($n), $n; say g(1), g(1), g(1);
+=== is-copy-of-a-constant-and-a-list
+constant K = 5; sub f($a is copy) { $a++; $a }; say f(K), f(K), f(K), K; sub g($a is copy) { $a.push(3); $a.elems }; my @l = 1, 2; say g(@l), g(@l), g(@l), @l.elems; sub h($a is copy) { $a = 7; $a }; say h((1, 2)), h((1, 2)), h([1, 2]);
+=== is-copy-of-a-type
+sub f(Int $a is copy) { $a++; $a = Nil; $a.raku }; say f(1) for ^3; sub g(Int $a is copy) { $a = 'x'; $a }; for ^3 { g(1); CATCH { default { say .^name } } }; sub h(Str $a is copy) { $a ~= '!'; $a }; say h('a'), h('b'), h('c');
+=== a-parameter-is-read-only
+sub f($a) { $a = 2; $a }; for ^3 { f(1); CATCH { default { say .^name, ': ', .message } } }; my $v = 1; for ^3 { f($v); CATCH { default { say .message } } }; say $v;
+=== a-definite-parameter
+sub f(Int:D $a) { $a + 1 }; say f(1), f(2), f(3); my $t = Int; for ^3 { f($t); CATCH { default { say .^name } } }; say f(4); my $s = 'x'; for ^2 { f($s); CATCH { default { say .^name } } };
+=== an-undefined-parameter
+sub f(Int:U $a) { $a.^name }; say f(Int), f(Int), f(Int); my $one = 1; for ^3 { f($one); CATCH { default { say .^name } } }; sub g(Int:_ $a) { $a.raku }; say g(1), g(Int), g(2), g(Int);
+=== definite-strings-and-nums
+sub f(Str:D $a, Num:D $b) { $a ~ $b }; say f('a', 1e0), f('b', 2e0), f('c', 3e0); my $t = Str; for ^3 { f($t, 1e0); CATCH { default { say .^name } } }; my $n = Num; for ^3 { f('a', $n); CATCH { default { say .^name } } };
+=== a-class-typed-parameter
+class P { has $.n }; class Q is P {}; sub f(P $a) { $a.^name ~ ($a.defined ?? $a.n !! '-') }; say f(P.new(n => 1)), f(P.new(n => 2)), f(Q.new(n => 3)), f(P), f(Q), f(P.new(n => 4));
+=== a-class-typed-parameter-refuses
+class P {}; class R {}; sub f(P $a) { 'in' }; say f(P.new) for ^3; for 3, 'x', R.new, R, Any, Nil, (1, 2) -> $bad { f($bad); CATCH { default { say .^name, ': ', .message } } }; say f(P.new);
+=== a-definite-class-typed-parameter
+class P {}; class Q is P {}; sub f(P:D $a) { 'in ' ~ $a.^name }; say f(P.new), f(Q.new), f(P.new); my $t = P; for ^3 { f($t); CATCH { default { say .^name } } }; my $u = Q; for ^2 { f($u); CATCH { default { say .^name } } }; say f(Q.new);
+=== a-class-that-says-it-is-not-defined
+class P { method defined { False } }; sub f(P:D $a) { 'in' }; say f(P.new) for ^3; sub g(P $a) { $a.defined }; say g(P.new) for ^3;
+=== a-role-typed-parameter
+role Ro {}; class P does Ro {}; class Q is P {}; class Z {}; sub f(Ro $a) { $a.^name }; say f(P.new), f(Q.new), f(P.new), f(P), f(Q.new); for ^2 { f(Z.new); CATCH { default { say .^name } } };
+=== a-class-with-several-parents
+class A {}; class B {}; class C is A is B {}; class D is C {}; sub fa(A $x) { 'a' }; sub fb(B $x) { 'b' }; say fa(C.new), fb(C.new), fa(D.new), fb(D.new), fa(C.new), fb(D.new); for ^2 { fb(A.new); CATCH { default { say .^name } } };
+=== an-optional-class-typed-parameter
+class P {}; sub f(P $a?) { $a.raku }; say f(), f(), f(), f(P), f(); sub g($x, P $a?) { $a.defined }; say g(1), g(1), g(1, P.new), g(1);
+=== core-types-given-what-fits
+sub f(Int $a, Str $b, Num $c) { ($a, $b, $c).raku }; say f(1, 'a', 1e0), f(2, 'b', 2e0), f(3, 'c', 3e0), f(2 ** 70, 'd', 4e0);
+=== core-types-given-near-misses
+sub f(Int $a) { $a.raku }; say f(1), f(2), f(3); say f(True), f(<5>), f(Int), f(Order::More); for 'x', 1.5, 1e0, Nil, Str -> $bad { f($bad); CATCH { default { say .^name } } }; my int $n = 7; say f($n), f($n);
+=== strings-given-near-misses
+sub f(Str $a) { $a.raku }; say f('a'), f('b'), f('c'); say f(<5>), f(Str), f('d'); for 1, Nil, Int, 1.5 -> $bad { f($bad); CATCH { default { say .^name } } }; my str $s = 'n'; say f($s), f($s);
+=== too-many-and-too-few
+sub f($a, $b = 2) { $a + $b }; say f(1), f(1), f(1); my @three = 1, 2, 3; my @none; for ^2 { f(|@three); CATCH { default { say .message } } }; for ^2 { f(|@none); CATCH { default { say .message } } }; say f(1, 1);
+=== a-named-argument-nobody-asked-for
+sub f($a, $b = 2) { $a + $b }; say f(1), f(1), f(1); my %n = x => 1; for ^2 { f(1, |%n); CATCH { default { say .message } } }; say f(1, 3); my $p = (b => 5); say f($p).raku;
+=== mu-and-junctions
+sub f($a, $b = 2) { $a.^name }; say f(1), f(1), f(1); my $mu = Mu; for ^2 { f($mu); CATCH { default { say .^name } } }; say f(1 | 2).raku; say f(1, 3 & 4).raku; sub g(Mu $a, $b = 2) { $a.^name }; say g(1), g(1), g($mu), g(1 | 2);
+=== a-proxy-argument
+my $reads = 0; my $p := Proxy.new(FETCH => -> $ { $reads++; 42 }, STORE => -> $, $v { }); sub f($a, $b = 2) { $a + $b }; say f($p), f($p), f($p); say $reads >= 3; sub g($a is copy) { $a++; $a }; say g($p), g($p), g($p);
+=== lists-are-one-item
+sub f($a, $b = 0) { $a.raku ~ ' ' ~ $a.elems }; say f((1, 2)), f((1, 2)), f([1, 2]), f((1, 2).Seq), f(1 .. 3), f({ a => 1 }); my @l = 1, 2; say f(@l), f(@l); sub g($a) { .say for $a }; g((1, 2)); g((1, 2));
+=== a-list-argument-keeps-its-containers
+sub f($a, $b = 0) { $a[0] = 9; CATCH { default { return .^name } }; 'wrote' }; my $x = 1; say f(($x, 2)), f(($x, 2)), f(($x, 2)), $x; my @l = 1, 2; say f(@l), f(@l), @l;
+=== native-arguments-into-boxed-parameters
+sub f($a, $b = 1) { $a + $b }; my int $n = 9223372036854775807; say f($n), f($n), f($n); sub g(Int $a) { $a + 1 }; say g($n), g($n), g($n); my num $d = 1.5e0; say f($d), f($d);
+=== defaults-that-are-not-literals
+my $v = 10; sub f($a, $b = $a * 2, $c = $b + $v) { "$a $b $c" }; say f(1), f(1), f(1, 5), f(1, 5, 6), f(2); sub g($a = $v++) { $a }; say g(), g(), g(0), g(), $v; my $*D = 'dyn'; sub h($a = $*D) { $a }; say h(), h(), h();
+=== a-default-that-names-itself
+sub f($x = $x) { $x.raku }; say f() for ^3; say f(1);
+=== a-default-and-a-return-type
+sub f(Int $a, Int $b = 2 --> Int) { $a + $b }; say f(1), f(1), f(1, 5), f(1); sub g($a = 2 --> Str) { $a }; for ^3 { g(); CATCH { default { say .^name } } }; say g('s'), g('t');
+=== recursion-through-defaults
+sub fact($n, $acc = 1) { $n <= 1 ?? $acc !! fact($n - 1, $acc * $n) }; say fact(10), ' ', fact(20), ' ', fact(1); sub down($n, $d is copy = 0) { $d++; $n ?? down($n - 1, $d) !! $d }; say down(5), down(0), down(50);
+=== reached-every-way
+sub f($a, $b = 2) { $a + $b }; my &g = &f; my $h = &f; my @a = 1,; my @b = 1, 5; say f(1), g(1), $h(1), f.(1), &f(1), f(|@a), f(|@b), g(|@b), $h.(1, 5), (1, 2).map(&f).join(','), (1, 2).map({ f($_, 1) }).join(',');
+=== an-anonymous-sub-and-a-closure
+my $s = sub ($a, $b = 2) { $a + $b }; say $s(1), $s(1), $s(1, 5), $s(1); my @subs = (1 .. 3).map: -> $k { sub ($a, $b = 10) { $a + $b + $k } }; say @subs.map({ $_(1) }), @subs.map({ $_(1) }), @subs.map({ $_(1, 0) });
+=== wrapped-after-the-lean-lane-took-it
+sub f($a, $b = 2) { $a + $b }; say f(1), f(1), f(1); my $w = &f.wrap(-> |c { callsame() * 10 }); say f(1), f(1, 5); &f.unwrap($w); say f(1), f(1, 5);
+=== primed
+sub f($a, $b = 2, $c = 3) { "$a $b $c" }; say f(1), f(1), f(1); my &g = &f.assuming(7); say g(), g(8), g(8, 9), g(); my &h = &f.assuming(7, 8); say h(), h(0);
+=== the-first-calls-on-many-threads
+sub f($a, $b = 2) { $a + $b }; say (await (^16).map: { start { f($_) + f($_, 1) } }).sum; class P {}; sub g(P $a, $c is copy = 1) { $c++; $c }; say (await (^16).map: { start { g(P.new) + g(P.new, 5) } }).sum;
+=== the-topic-and-the-routine
+sub f($a = 2) { $_ = 'mine'; $_ ~ $a }; $_ = 'outer'; say f(), f(), f(3), $_; sub g($a, $b = 2) { &?ROUTINE.name ~ $a ~ $b }; say g(1), g(1), g(1, 3);
+=== state-and-temp-beside-a-default
+sub f($a = 1) { state $n = 0; $n += $a; $n }; say f(), f(), f(5), f(); our $g = 'g'; sub t($a = 1) { temp $g = "t$a"; inner() }; sub inner { $g }; say t(), t(), t(2), $g;
+=== errors-name-the-parameter
+class P {}; sub f(P $thing, $other = 1) { 1 }; f(P.new) for ^3; my $bad = 42; for ^2 { f($bad); CATCH { default { say .message } } }; sub g(Int:D $count) { 1 }; g(1) for ^3; my $ty = Int; for ^2 { g($ty); CATCH { default { say .message } } };

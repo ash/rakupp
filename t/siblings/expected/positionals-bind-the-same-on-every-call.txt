@@ -1,0 +1,281 @@
+=== default-taken-and-passed
+| 3363612
+[exit 0]
+=== a-default-of-every-literal-kind
+| (1, -2, 1.5, "x", "y", Bool::True, 1e0, Bool::False)
+| (1, -2, 1.5, "x", "y", Bool::True, 1e0, Bool::False)
+| (1, -2, 1.5, "x", "y", Bool::True, 1e0, Bool::False)
+| (9, 8, 7, "x", "y", Bool::True, 1e0, Bool::False)
+| (9, 8, 7, "x", "y", Bool::True, 1e0, Bool::False)
+| (1, 2, 3, 4, 5, 6, 7, 8)
+| (1, 2, 3, 4, 5, 6, 7, Bool::False)
+| (1, 2, 3, 4, 5, 6, 7, Bool::False)
+[exit 0]
+=== what-a-default-is
+| (Int, Str, Rat, "Scalar", Bool::True)
+| (Int, Str, Rat, "Scalar", Bool::True)
+| (Int, Str, Rat, "Scalar", Bool::True)
+| (Int, Int, Int, "Scalar", Bool::True)
+| (Int, Int, Int, "Scalar", Bool::True)
+[exit 0]
+=== a-default-is-read-only
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+[exit 0]
+=== an-optional-with-nothing-passed
+| AnyAnyAny1AnyInt
+| (1, Any)(1, Any)(1, 2)(1, Any)
+[exit 0]
+=== an-optional-is-read-only
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+[exit 0]
+=== a-typed-optional
+| (Int, Str)(Int, Str)(Int, Str)(1, Str)(1, "x")(Int, Str)
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| 45
+[exit 0]
+=== a-typed-default
+| (3, "d", 1e0)
+| (3, "d", 1e0)
+| (3, "d", 1e0)
+| (1, "d", 1e0)(1, "x", 1e0)(1, "x", 2e0)(3, "d", 1e0)
+[exit 0]
+=== a-typed-default-of-another-type
+[exit 1 X::Comp::Group]
+=== a-default-with-is-copy
+| 33838
+| abcabcabcxcabc
+[exit 0]
+=== is-copy-leaves-the-caller-alone
+| axaxaxa
+| 2221
+| 222
+[exit 0]
+=== is-copy-of-a-constant-and-a-list
+| 6665
+| 3455
+| 777
+[exit 0]
+=== is-copy-of-a-type
+| Int
+| Int
+| Int
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| a!b!c!
+[exit 0]
+=== a-parameter-is-read-only
+| X::AdHoc: Cannot assign to a readonly variable or a value
+| X::AdHoc: Cannot assign to a readonly variable or a value
+| X::AdHoc: Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| 1
+[exit 0]
+=== a-definite-parameter
+| 234
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| 5
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+[exit 0]
+=== an-undefined-parameter
+| IntIntInt
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| 1Int2Int
+[exit 0]
+=== definite-strings-and-nums
+| a1b2c3
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+[exit 0]
+=== a-class-typed-parameter
+| P1P2Q3P-Q-P4
+[exit 0]
+=== a-class-typed-parameter-refuses
+| in
+| in
+| in
+| X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$a'; expected P but got Int (3)
+| X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$a'; expected P but got Str ("x")
+| X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$a'; expected P but got R (R.new)
+| X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$a'; expected P but got R (R)
+| X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$a'; expected P but got Any (Any)
+| X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$a'; expected P but got Nil (Nil)
+| X::TypeCheck::Binding::Parameter: Type check failed in binding to parameter '$a'; expected P but got List ((1, 2))
+| in
+[exit 0]
+=== a-definite-class-typed-parameter
+| in Pin Qin P
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| X::Parameter::InvalidConcreteness
+| in Q
+[exit 0]
+=== a-class-that-says-it-is-not-defined
+| in
+| in
+| in
+| False
+| False
+| False
+[exit 0]
+=== a-role-typed-parameter
+| PQPPQ
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+[exit 0]
+=== a-class-with-several-parents
+| ababab
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+[exit 0]
+=== an-optional-class-typed-parameter
+| PPPPP
+| FalseFalseTrueFalse
+[exit 0]
+=== core-types-given-what-fits
+| (1, "a", 1e0)(2, "b", 2e0)(3, "c", 3e0)(1180591620717411303424, "d", 4e0)
+[exit 0]
+=== core-types-given-near-misses
+| 123
+| Bool::TrueIntStr.new(5, "5")IntOrder::More
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| 77
+[exit 0]
+=== strings-given-near-misses
+| "a""b""c"
+| IntStr.new(5, "5")Str"d"
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| "n""n"
+[exit 0]
+=== too-many-and-too-few
+| 333
+| Too many positionals passed; expected 1 or 2 arguments but got 3
+| Too many positionals passed; expected 1 or 2 arguments but got 3
+| Too few positionals passed; expected 1 or 2 arguments but got 0
+| Too few positionals passed; expected 1 or 2 arguments but got 0
+| 2
+[exit 0]
+=== a-named-argument-nobody-asked-for
+| 333
+| Unexpected named argument 'x' passed
+| Unexpected named argument 'x' passed
+| 4
+[exit 1 ?]
+=== mu-and-junctions
+| IntIntInt
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| any("Int", "Int")
+| all("Int", "Int")
+| IntIntMuJunction
+[exit 0]
+=== a-proxy-argument
+| 444444
+| True
+| 434343
+[exit 0]
+=== lists-are-one-item
+| $(1, 2) 2$(1, 2) 2$[1, 2] 2$((1, 2).Seq) 21..3 3${:a(1)} 1
+| $[1, 2] 2$[1, 2] 2
+| (1 2)
+| (1 2)
+[exit 0]
+=== a-list-argument-keeps-its-containers
+| wrotewrotewrote9
+| wrotewrote[9 2]
+[exit 0]
+=== native-arguments-into-boxed-parameters
+| 922337203685477580892233720368547758089223372036854775808
+| 922337203685477580892233720368547758089223372036854775808
+| 2.52.5
+[exit 0]
+=== defaults-that-are-not-literals
+| 1 2 121 2 121 5 151 5 62 4 14
+| 101101213
+| dyndyndyn
+[exit 0]
+=== a-default-that-names-itself
+| Any
+| Any
+| Any
+| 1
+[exit 0]
+=== a-default-and-a-return-type
+| 3363
+| X::TypeCheck::Return
+| X::TypeCheck::Return
+| X::TypeCheck::Return
+| st
+[exit 0]
+=== recursion-through-defaults
+| 3628800 2432902008176640000 1
+| 6151
+[exit 0]
+=== reached-every-way
+[exit 1 X::TypeCheck::Argument]
+=== an-anonymous-sub-and-a-closure
+| 3363
+| (12 13 14)(12 13 14)(2 3 4)
+[exit 0]
+=== wrapped-after-the-lean-lane-took-it
+| 333
+| 3060
+| 36
+[exit 0]
+=== primed
+| 1 2 31 2 31 2 3
+| 7 2 37 8 37 8 97 2 3
+| 7 8 37 8 0
+[exit 0]
+=== the-first-calls-on-many-threads
+| 288
+| 128
+[exit 0]
+=== the-topic-and-the-routine
+| mine2mine2mine3outer
+| g12g12g13
+[exit 0]
+=== state-and-temp-beside-a-default
+| 1278
+| t1t1t2g
+[exit 0]
+=== errors-name-the-parameter
+| Type check failed in binding to parameter '$thing'; expected P but got Int (42)
+| Type check failed in binding to parameter '$thing'; expected P but got Int (42)
+| Parameter '$count' of routine 'g' must be an object instance of type
+| 'Int', not a type object of type 'Int'. Did you forget a '.new'?
+| Parameter '$count' of routine 'g' must be an object instance of type
+| 'Int', not a type object of type 'Int'. Did you forget a '.new'?
+[exit 0]

@@ -4,6 +4,7 @@
 #include "InterpreterParts.h"
 #include "AotModules.h"
 #include "CallLanes.h"
+#include "BindPlan.h"
 #include "RatNum.h"
 #include <array>   // kShape in the typed-store check; MSVC does not bring it in through the headers
 #if defined(__linux__)
@@ -4391,7 +4392,7 @@ static inline bool isMuTypeObject(const Value& v) {
 // default to Mu (Rakudo: `-> $x? { $x.^name }()` is Mu, `sub f($x?)` gives Any)
 // A type a `constant` names is that type, as the scope being bound sees it
 // (`constant Bl = Int; sub o(Bl $m?)` holds Int).
-static Value unpassedDefault(const std::string& type0, char sigil, bool blockParam, Env* scope) {
+Value unpassedDefault(const std::string& type0, char sigil, bool blockParam, Env* scope) {   // (BindPlan.cpp binds by it too)
     if (blockParam && type0.empty() && sigil == '$') return Value::typeObj("Mu");
     const std::string type = type0.empty() || !g_cbInterp || isKnownTypeName(type0) ? type0 : g_cbInterp->typeAliasIn(type0, scope);
     // (a SUBSET's is its nominal type, which refuseUnpassedDefinite has had the `where` check)
@@ -4485,42 +4486,12 @@ void Interpreter::typeCheckBindImpl(const Param& p, const Value& v, bool blockPa
     if (touched(Touch::CoreName) && !p.typeIsSetting) if (const std::string* own = ownNamesake(p.type, sigEnv)) if (v.t != VT::Nil && !typeOrSubsetMatches(v, *own))   // …and a value that is none of that type is refused before any core-name shortcut below
         throwTypedV("X::TypeCheck::Binding::Parameter", {{"got", v}, {"expected", Value::typeObj(*own)}, {"symbol", Value::str(p.name)}}, "Type check failed in binding to parameter '" + paramShownName(p) + "'; expected " + p.type + " but got " + plainTypeName(v.typeName()) + " (" + typeCheckRepr(v) + ")");
     // Fast-ACCEPT for a parameter typed by a user class (`HeapNode $left`) or Mu:
-    // the name resolved once per symbol generation (Param::objAcceptKey), then an
-    // instance of the class or a subclass binds with no further question — every
-    // check below passes such a value, the last one by walking the same chain by
-    // name. Anything else falls through to them and their exact errors.
-    if (!p.type.empty()) {
-        const uint64_t gen = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 2;
-        uint64_t k = p.objAcceptKey;
-        if ((k & ~uint64_t(3)) != gen) {
-            unsigned kind = 0;
-            const std::string& t = p.type;
-            if (!p.litVal && !p.codeSig && !p.typeCapture && !p.typeFromCapture && !p.coerce &&
-                p.defConstraint != 2 && typeNameLead(t[0]) &&
-                t.find_first_of("[(") == std::string::npos && !subsets_.count(t)) {
-                if (t == "Mu") kind = p.defConstraint ? 0 : 2;
-                else if (auto it = classes_.find(t); it != classes_.end() && it->second) {
-                    p.objAcceptCls = (const void*)it->second.get();
-                    kind = 1;
-                }
-            }
-            k = gen | kind;
-            p.objAcceptKey = k;
-        }
-        if ((k & 3) == 2) return;
-        if ((k & 3) == 1 && v.t == VT::Object && v.obj() && v.obj()->cls) {
-            if (const ClassInfo* want = (const ClassInfo*)(const void*)p.objAcceptCls) {
-                std::function<bool(const ClassInfo*)> isa = [&](const ClassInfo* x) -> bool {
-                    for (; x; x = x->parent.get()) {
-                        if (x == want) return true;
-                        for (auto& pp : x->extraParents) if (isa(pp.get())) return true;
-                    }
-                    return false;
-                };
-                if (isa(v.obj()->cls.get()) && (p.defConstraint != 1 || isDefined(v))) return;
-            }
-        }
-    }
+    // an instance of the class or of a subclass binds with no further question
+    // (paramObjKind, BindPlan.cpp) — every check below passes such a value, the
+    // last one by walking the same chain by name. Anything else falls through
+    // to them and their exact errors.
+    if (!p.type.empty())
+        if (const unsigned kind = paramObjKind(p); kind == 2 || (kind == 1 && paramObjAccepts(p, v))) return;
     // …and BINDING enforces it too: a plain `sub f("a")` called with "b" dies,
     // where it bound anything (dispatch had already checked a candidate's)
     if (p.litVal && !whereVerified && !literalParamAccepts(p, v)) {
@@ -8111,24 +8082,25 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
     env->parent = stateFrameOf(c);
     env->layout = c.ci().padLayout.get();
     env->pad.resize(c.ci().padLayout->names.size());
-    // bindParams' simple path, for a parameter with no trait, and no type but
-    // a LeanType the caller found the argument to be (callCallableRaw)
+    // bindParams' simple path, by the routine's bind plan (BindPlan.h): each
+    // argument the caller found to be what its parameter asks (callCallableRaw)
     uint64_t live = 0;
-    const auto& params = *c.ci().params;
-    const bool typed = c.ci().plainShape == 2;
-    for (size_t i = 0; i < params.size(); i++) {
+    const BindPlan& bp = *c.ci().bindPlan.get();
+    const size_t passed = args.size();
+    for (size_t i = 0; i < passed; i++) {
+        const BindParam& b = bp.pos[i];
         Value v = std::move(args[i]);
-        const signed char k = typed ? (signed char)params[i].leanType : LeanNone;
-        if (k == LeanNum) wrapNative(v, 64, true, /*isFloat=*/true);   // bindNativeParam's
-        else if (k == LeanInt) wrapNative(v, 64, true);
+        if (b.check == LeanNum) wrapNative(v, 64, true, /*isFloat=*/true);   // bindNativeParam's
+        else if (b.check == LeanInt) wrapNative(v, 64, true);
         else if (v.natBits()) dropNativeTags(v);   // a boxed parameter takes the VALUE
         paramTakesValue(*this, v);
-        v.readonly = true;
+        v.readonly = !b.copy;
+        if (b.copy) { v.immutableBind = false; if (b.copyTyped) env->x().varDefault[b.p->name] = Value::typeObj(b.p->type); }
         itemizeScalar(v);
-        const int ps = params[i].padSlot;
-        env->pad[ps] = std::move(v);
-        live |= (uint64_t)1 << ps;
+        env->pad[b.slot] = std::move(v);
+        live |= (uint64_t)1 << b.slot;
     }
+    if (passed < bp.pos.size()) live |= bindUnpassed(bp, passed, env);
     env->padLive.fetch_or(live, std::memory_order_release);
     // its own `$_`, as bindRoutineParams gives the slow lane (a plain sub has
     // no `$_` parameter): this lane takes over from the second call on
@@ -8455,10 +8427,10 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     tcx.arityCallName = nullptr;
     // A plain sub called plainly takes the lean path. The per-call half of the
     // test: no one-shot register set for this call, nothing that switches the
-    // language revision or profiles, and arguments the simple binder takes
-    // as they are — exactly as many as the parameters, none named, none a
-    // Junction (it would autothread), Mu (refused) or a Buf/Blob (snapshotted
-    // for copy-back).
+    // language revision or profiles, and arguments its bind plan takes as
+    // they are — as many as it has parameters, or as many as it requires,
+    // none named, none a Junction (it would autothread), Mu (refused) or a
+    // Buf/Blob (snapshotted for copy-back).
     if (codeVal.t == VT::Code && codeVal.code() &&
         !rakupp::prof::on && !anyRevSwitch_ && !tcx.topicWriteback && !tcx.pendingRwSlots &&
         !tcx.pendingArgWriter && !tcx.noAutothread && !tcx.loopPhaserCtl && !tcx.forceRoutineFrame &&
@@ -8477,15 +8449,18 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
                 return kv;
             }
         }
-        if (const signed char shape = plainSubShape(pc); shape && args.size() == pc.ci().params->size()) {
+        if (const BindPlan* bp = plainSubShape(pc) ? pc.ci().bindPlan.get() : nullptr;
+            bp && bp->sig == pc.ci().params && args.size() <= bp->pos.size() && args.size() >= bp->required) {
             bool plainArgs = true;
             for (auto& a : args)
                 if (isNamedArg(a) || (a.t == VT::Array && isJunction(a)) || isMuTypeObject(a) ||
                     (a.t == VT::Str && !a.hashKind.empty())) { plainArgs = false; break; }
             // …and each typed parameter's argument already of its type
-            if (plainArgs && shape == 2)
-                for (size_t i = 0; i < args.size(); i++)
-                    if (!leanArgFits(args[i], (*pc.ci().params)[i].leanType)) { plainArgs = false; break; }
+            if (plainArgs && bp->checks)
+                for (size_t i = 0; i < args.size() && plainArgs; i++)
+                    if (const BindParam& b = bp->pos[i]; b.check == LeanCls)
+                        plainArgs = paramObjKind(*b.p) == 1 && paramObjAccepts(*b.p, args[i]);
+                    else plainArgs = leanArgFits(args[i], b.check);
             // …and no `(…)` argument: its List keeps its variables' containers
             // (keepListContainers, after the general binder), so `f(($a, 2))`
             // writes $a. From a sub's second call on, when this path took it,

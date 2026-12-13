@@ -74,8 +74,10 @@ struct PooledFrame {
 // declines the lean path for the call, so the general binder answers it. A
 // return of a value of the type, native or boxed, is what the check passes, and
 // anything else goes to checkRetType (`--> int` refuses a Str, as Rakudo's unbox does).
+// (LeanCls: a parameter typed by a class, which only a bind plan names: its
+// argument fits by Interpreter::paramObjAccepts, not by leanArgFits)
 enum LeanType : signed char { LeanNone = 0, LeanNum = 1, LeanInt = 2, LeanBoxNum = 3, LeanBoxInt = 4,
-                              LeanStr = 5 };
+                              LeanStr = 5, LeanCls = 6 };
 inline signed char leanTypeOf(const std::string& t, bool ret) {
     if (t.empty()) return LeanNone;
     if (t == "num" || t == "num64") return LeanNum;
@@ -95,6 +97,7 @@ inline bool leanArgFits(const Value& v, signed char k) {
         case LeanInt:                  return v.t == VT::Int && !v.big();
         case LeanBoxInt:               return v.t == VT::Int;
         case LeanStr:                  return v.t == VT::Str;
+        case LeanCls:                  return false;
         default:                       return true;
     }
 }

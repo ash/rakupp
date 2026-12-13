@@ -1,0 +1,172 @@
+// BindPlan.cpp — building a signature's bind plan, and binding by it
+// (see BindPlan.h)
+#include "BindPlan.h"
+#include "CallLanes.h"
+
+namespace rakupp {
+
+Value unpassedDefault(const std::string& type0, char sigil, bool blockParam, Env* scope);   // (InterpreterCore.cpp)
+
+void bindPlanFree(const BindPlan* p) { delete p; }
+
+// A parameter typed by a user class, or Mu: what its type name means, resolved
+// once per symbol generation (Param::objAcceptKey). 0 neither, 1 a class
+// (Param::objAcceptCls), 2 Mu.
+unsigned Interpreter::paramObjKind(const Param& p) {
+    const uint64_t gen = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 2;
+    uint64_t k = p.objAcceptKey;
+    if ((k & ~uint64_t(3)) != gen) {
+        unsigned kind = 0;
+        const std::string& t = p.type;
+        if (!t.empty() && !p.litVal && !p.codeSig && !p.typeCapture && !p.typeFromCapture && !p.coerce &&
+            p.defConstraint != 2 && typeNameLead(t[0]) &&
+            t.find_first_of("[(") == std::string::npos && !subsets_.count(t)) {
+            if (t == "Mu") kind = p.defConstraint ? 0 : 2;
+            else if (auto it = classes_.find(t); it != classes_.end() && it->second) {
+                p.objAcceptCls = (const void*)it->second.get();
+                kind = 1;
+            }
+        }
+        k = gen | kind;
+        p.objAcceptKey = k;
+    }
+    return (unsigned)(k & 3);
+}
+
+static bool classIsa(const ClassInfo* x, const ClassInfo* want) {
+    for (; x; x = x->parent.get()) {
+        if (x == want) return true;
+        for (auto& pp : x->extraParents) if (classIsa(pp.get(), want)) return true;
+    }
+    return false;
+}
+
+// …and, for kind 1, whether `v` is an instance of that class or of one below
+// it (a defined one, under `:D`): a value every check of typeCheckBind passes.
+bool Interpreter::paramObjAccepts(const Param& p, const Value& v) {
+    if (v.t != VT::Object || !v.obj() || !v.obj()->cls) return false;
+    const ClassInfo* want = (const ClassInfo*)(const void*)p.objAcceptCls;
+    return want && classIsa(v.obj()->cls.get(), want) && (p.defConstraint != 1 || isDefined(v));
+}
+
+// A default the plan takes: a literal, which is the same value on every call
+// and reads nothing. `scoped`: evaluating it looks an operator up (`-1`).
+static bool literalDefault(const Expr* e, bool& scoped, const Expr*& lit) {
+    scoped = false; lit = e;
+    switch (e->kind) {
+        case NK::IntLit: case NK::StrLit: case NK::BoolLit: return true;
+        case NK::NumLit: return !static_cast<const NumLit*>(e)->imaginary;
+        case NK::InterpStr:   // "abc": a literal when nothing in it interpolates
+            for (auto& part : static_cast<const InterpStr*>(e)->parts)
+                if (!part || part->kind != NK::StrLit) return false;
+            scoped = true;
+            return true;
+        case NK::Unary: {
+            auto* u = static_cast<const Unary*>(e);
+            if (u->postfix || u->op != "-" || !u->operand) return false;
+            const NK k = u->operand->kind;
+            if (k != NK::IntLit && !(k == NK::NumLit && !static_cast<const NumLit*>(u->operand.get())->imaginary))
+                return false;
+            scoped = true; lit = u->operand.get();
+            return true;
+        }
+        default: return false;
+    }
+}
+
+BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
+    if (!c.ci().params || !c.ci().padLayout) return nullptr;
+    auto bp = std::make_unique<BindPlan>();
+    bp->sig = c.ci().params;
+    bool optionalSeen = false;
+    for (auto& p : *c.ci().params) {
+        if (p.sigil != '$' || p.named || p.slurpy || p.invocant || p.isRw || p.isRaw || p.subSig || p.litVal ||
+            p.whereExpr || p.hadWhere || p.defConstraint == 2 || p.coerce || p.typeCapture ||
+            p.typeFromCapture || p.codeSig || !p.captureName.empty() || p.padSlot < 0 ||
+            (const void*)p.padOwner != (const void*)c.ci().padLayout.get() ||
+            (p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.')))
+            return nullptr;
+        signed char k = leanTypeOf(p.type, false);
+        // a type that is no core LeanType: a class, as the scope of the whole
+        // program knows it (typeCheckBind's own shortcut); a role or a subset
+        // is checked by name, which is bindParams' to do
+        if (k < 0) {
+            if (!I || I->paramObjKind(p) != 1) return nullptr;   // (a class: coerceViaTypeVar has nothing to do)
+            if (((const ClassInfo*)(const void*)p.objAcceptCls)->isRole) return nullptr;
+            k = LeanCls;
+        }
+        if (p.defConstraint == 1 && k == LeanNone) return nullptr;
+        BindParam b{&p, nullptr, p.padSlot, k, p.isCopy, false, false};
+        b.copyTyped = p.isCopy && p.name.size() > 1 && !p.type.empty() && nominalDeclType(p.type);
+        if (p.optional || p.defaultVal) {
+            // (a native one wraps what it is given, a `:D` one refuses to go
+            // unpassed: both are the general binder's)
+            if (k == LeanNum || k == LeanInt) return nullptr;
+            if (p.defaultVal) {
+                const Expr* lit = nullptr;
+                if (!literalDefault(p.defaultVal.get(), b.dfltScoped, lit)) return nullptr;
+                // …and a default of another type than the parameter's is refused there
+                if (k != LeanNone) {
+                    if (k == LeanCls || !I) return nullptr;
+                    if (!leanArgFits(I->eval(const_cast<Expr*>(lit)), k)) return nullptr;
+                }
+                b.dflt = p.defaultVal.get();
+            }
+            else if (p.defConstraint == 1) return nullptr;
+            optionalSeen = true;
+        }
+        else if (optionalSeen) return nullptr;
+        else bp->required++;
+        if (k != LeanNone) bp->checks = true;
+        bp->pos.push_back(b);
+    }
+    if (const char* e = std::getenv("RAKUPP_BIND_PLAN"); e && *e && *e != '0')
+        std::fprintf(stderr, "bind plan: %s%s\n", c.ci().name.empty() ? "<anon>" : c.ci().name.c_str(),
+                     bp->describe().c_str());
+    return bp.release();
+}
+
+std::string BindPlan::describe() const {
+    static const char* const checkName[] = {"", "num", "int", "Num", "Int", "Str", "class"};
+    std::string out = " (" + std::to_string(required) + " of " + std::to_string(pos.size()) + " required)";
+    for (auto& b : pos) {
+        out += "\n  slot " + std::to_string(b.slot) + "  " + b.p->name;
+        if (b.check) out += std::string("  is ") + checkName[(int)b.check] + (b.check == LeanCls ? " " + b.p->type : "") +
+                            (b.p->defConstraint == 1 ? ":D" : "");
+        if (b.copy) out += b.copyTyped ? "  copy, typed" : "  copy";
+        if (b.dflt) out += b.dfltScoped ? "  default (scoped)" : "  default";
+        else if (&b - pos.data() >= (ptrdiff_t)required) out += "  optional";
+    }
+    return out;
+}
+
+// The parameters of `bp` from `from` on, which the call did not pass, bound as
+// bindParams' default and unpassed arms bind them: a literal default is its
+// value, an optional with none its type object; read-only unless `is copy`.
+// Answers the pad slots it filled.
+uint64_t Interpreter::bindUnpassed(const BindPlan& bp, size_t from, std::shared_ptr<Env>& env) {
+    uint64_t live = 0;
+    for (size_t i = from; i < bp.pos.size(); i++) {
+        const BindParam& b = bp.pos[i];
+        Value v;
+        if (!b.dflt) v = unpassedDefault(b.p->type, '$', false, env.get());
+        else if (!b.dfltScoped) v = eval(const_cast<Expr*>(b.dflt));
+        else {   // in the scope being built, as any default is
+            ExecContext& t = tctx();
+            auto saved = std::move(t.cur); t.cur = env;
+            try { v = eval(const_cast<Expr*>(b.dflt)); } catch (...) { t.cur = std::move(saved); throw; }
+            t.cur = std::move(saved);
+        }
+        itemizeScalar(v);
+        v.readonly = !b.copy;
+        if (b.copy) {
+            v.immutableBind = false;
+            if (b.copyTyped) env->x().varDefault[b.p->name] = Value::typeObj(b.p->type);
+        }
+        env->pad[b.slot] = std::move(v);
+        live |= (uint64_t)1 << b.slot;
+    }
+    return live;
+}
+
+}  // namespace rakupp

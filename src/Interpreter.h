@@ -2398,6 +2398,11 @@ public:
     // callCallableRaw's lean half, for a plain sub called plainly (see
     // plainSubShape and the entry test in callCallableRaw)
     Value callPlainSub(const Value& codeVal, Callable& c, ValueList& args, bool ownFrame);
+    // (BindPlan.cpp) a parameter typed by a class: which, and whether a value is one;
+    // the parameters of a plan that a call did not pass
+    unsigned paramObjKind(const Param& p);
+    bool paramObjAccepts(const Param& p, const Value& v);
+    uint64_t bindUnpassed(const struct BindPlan& bp, size_t from, std::shared_ptr<Env>& env);
     bool callPlainMethod(const Value& codeVal, const Value& self, ValueList& args, const std::vector<ExprPtr>* rwArgs,   // invokeMethod's lean lane
                          bool ownFrame, bool whereVerified, ExecContext::BuiltinFallback* fallback, ExecContext& tcx, Value& out);
     // IntKernel.cpp: run a plain sub as an integer kernel; false = nothing ran, take the call path
