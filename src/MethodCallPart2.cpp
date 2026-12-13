@@ -2101,7 +2101,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     ThensAfter after; std::lock_guard<std::recursive_mutex> lk(Interpreter::atomicStripe(ch.get()));   // (.closed's continuations run once this is let go)
                     raceChanClose(ch.get());
                     (*ch)["closed"] = Value::boolean(true);
-                    chanWake();
+                    chanWake(ch.get(), true);
                     if (failed) (*ch)["failCause"] = cause;
                     if ((*ch)["queue"].arr()->empty()) {
                         std::lock_guard<std::mutex> lk(ps->m);
@@ -2117,7 +2117,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 Value emitCb; emitCb.t = VT::Code; emitCb.setCode(makePayload<Callable>());
                 emitCb.code()->ciM().builtin = [ch](Interpreter&, ValueList& a) -> Value {
                     std::lock_guard<std::recursive_mutex> lk(Interpreter::atomicStripe(ch.get()));
-                    if (!a.empty()) { raceChanSend(ch.get()); (*ch)["queue"].arr()->push_back(a[0]); chanWake(); }
+                    if (!a.empty()) { raceChanSend(ch.get()); (*ch)["queue"].arr()->push_back(a[0]); chanWake(ch.get()); }
                     return Value::any();
                 };
                 Value doneCb; doneCb.t = VT::Code; doneCb.setCode(makePayload<Callable>());
@@ -2530,7 +2530,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // holding the channel here would close a supplier→tap→channel cycle)
             emitCb.code()->ciM().builtin = [qarr, key = (const void*)c.hash()](Interpreter&, ValueList& a) -> Value {
                 std::lock_guard<std::recursive_mutex> lk(Interpreter::atomicStripe(key));
-                if (!a.empty()) { raceChanSend(key); qarr->push_back(a[0]); chanWake(); }
+                if (!a.empty()) { raceChanSend(key); qarr->push_back(a[0]); chanWake(key); }
                 return Value::any();
             };
             (*tapRec.hash())["emit"] = emitCb;
@@ -2548,7 +2548,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 ThensAfter after; std::lock_guard<std::recursive_mutex> lk(Interpreter::atomicStripe(ch.get()));   // (.closed's continuations run once this is let go)
                 raceChanClose(ch.get());
                 (*ch)["closed"] = Value::boolean(true);
-                chanWake();
+                chanWake(ch.get(), true);
                 if (failed) (*ch)["failCause"] = cause;
                 if ((*ch)["queue"].arr()->empty()) {
                     std::lock_guard<std::mutex> plk(ps->m);

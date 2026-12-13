@@ -650,7 +650,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             std::lock_guard<std::recursive_mutex> lk(chm);
             if (isClosed()) throw RakuError{Value::typeObj("X::Channel::SendOnClosed"), "Cannot send a message on a closed channel"};
             raceChanSend(inv.hash());
-            q.push_back(v); chanWake(); return v;
+            q.push_back(v); chanWake(inv.hash()); return v;
         }
         if (m == "poll") {
             std::lock_guard<std::recursive_mutex> lk(chm);
@@ -678,12 +678,17 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                 // live this waits as long as Rakudo would (measured: a 2 s producer
                 // answers at 2005 ms here, 2006 ms there).
                 //
-                // A finer or backing-off quantum was tried and is WORSE — more GIL
-                // churn than the overshoot it saves: S17-channel/stress.t ran 12 s at
-                // 20 ms, 29-42 s at 0.5-2 ms. Leave it at 20 ms.
-                for (;;) {
+                // Under the GIL a finer or backing-off quantum was tried and is
+                // WORSE — more GIL churn than the overshoot it saves:
+                // S17-channel/stress.t ran 12 s at 20 ms, 29-42 s at 0.5-2 ms. Leave
+                // it at 20 ms. In parallel mode the wait is for the channel itself:
+                // a send or a close wakes it (chanWake), and the 2 ms that used to be
+                // the whole wait is what notices that nobody is left to send.
+                for (bool fresh = true;; fresh = false) {
+                    ChanWait wait(inv.hash());
                     { std::lock_guard<std::recursive_mutex> lk(chm);
-                      if (!q.empty() || isClosed()) break; }
+                      if (!q.empty() || isClosed()) break;
+                      if (parallelMode_) wait.arm(); }
                     // (a WORKER waits regardless: the main thread may still send —
                     // `start { await $c }` then `$c.send(…)` from the mainline)
                     if (!t_hot.poll.isWorker && liveWorkers_.load() <= 0 && cuedLoads_.load() <= 0) break; // nobody left to send
@@ -694,7 +699,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                     // lock every time and starved the senders (S17-channel/stress.t
                     // hung after `ok 1`, about 1 run in 13 of its bogosort alone).
                     if (gilHeld_ && !parallelMode_) yieldToWorkerFor(0.02);
-                    else std::this_thread::sleep_for(std::chrono::milliseconds(2)); // parallel mode: real wait
+                    else wait.park(2, fresh); // parallel mode: until a send or a close
                 }
             }
             std::lock_guard<std::recursive_mutex> lk(chm);
@@ -713,7 +718,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                   }
         }
         if (m == "close") {
-            { std::lock_guard<std::recursive_mutex> lk(chm); raceChanClose(inv.hash()); (*inv.hash())["closed"] = Value::boolean(true); keepClosedIfDrained(); } chanWake();
+            { std::lock_guard<std::recursive_mutex> lk(chm); raceChanClose(inv.hash()); (*inv.hash())["closed"] = Value::boolean(true); keepClosedIfDrained(); } chanWake(inv.hash(), true);
             // A `whenever $c` / `$c.Supply` reader gets to see everything sent
             // before the close returns: `$c.close; is-deeply @seen, …` right
             // after the last send (S17-channel/basic.t) found the reader still
@@ -725,9 +730,14 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             };
             if (!t_hot.poll.isWorker && readers() > 0) {
                 auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-                while (readers() > 0 && std::chrono::steady_clock::now() < until) {
+                while (std::chrono::steady_clock::now() < until) {
+                    ChanWait wait(chanReadersKey(inv.hash()));   // (woken by the last reader as it goes)
+                    {   std::lock_guard<std::recursive_mutex> lk(chm);
+                        auto it = inv.hash()->find("supplyReaders");
+                        if (it == inv.hash()->end() || it->second.toInt() <= 0) break;
+                        if (parallelMode_) wait.arm(); }
                     if (gilHeld_ && !parallelMode_) yieldToWorkerFor(0.02);
-                    else std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    else wait.park(2);
                 }
             }
             return Value::boolean(true);
@@ -746,7 +756,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             }
             raceChanClose(inv.hash());
             (*inv.hash())["closed"] = Value::boolean(true);
-            chanWake();
+            chanWake(inv.hash(), true);
             Value cause = args.empty() ? Value::str("Died") : args[0];
             if (cause.t != VT::Object) { // wrap a plain cause in X::AdHoc (like die/break)
                 auto xit = classes_.find("X::AdHoc");
@@ -784,11 +794,13 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                 std::recursive_mutex& cm = atomicStripe(chan.hash());
                 PRef<ValueList> cq;
                 { std::lock_guard<std::recursive_mutex> lk(cm); cq = (*chan.hash())["queue"].arrS(); }
-                for (;;) {
+                for (bool fresh = true;; fresh = false) {
                     bool nobody = false;
+                    ChanWait wait(chan.hash());   // (as `.receive` waits)
                     {   std::lock_guard<std::recursive_mutex> lk(cm);
                         if (!cq->empty()) { cache.push_back(cq->front()); cq->erase(cq->begin()); raceChanTake(chan.hash(), cq->size()); return true; }
                         if ((*chan.hash())["closed"].b) { raceChanSawClose(chan.hash()); break; }
+                        if (self->parallelMode_) wait.arm();
                         // nobody left to send: the last sender may have sent and
                         // closed between the look above and this check, so this
                         // decision is taken under the lock, after one more look
@@ -800,7 +812,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                         break;
                     }
                     if (self->gilHeld_ && !self->parallelMode_) self->yieldToWorkerFor(0.02);
-                    else std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    else wait.park(2, fresh);
                 }
                 self->methodCall(chan, "poll", ValueList{}); // keeps .closed once drained
                 std::lock_guard<std::recursive_mutex> lk(cm);

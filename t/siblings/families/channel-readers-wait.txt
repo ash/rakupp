@@ -1,0 +1,61 @@
+# A thread that waits for a Channel slept 2 ms between looks at its queue:
+# 300 round trips between two threads took 830 ms, nearly all of it sleep
+# (docs/dev/findings/PERF-REVIEW-2026-12-12.md, X2). Now a send wakes one
+# reader of that channel, and a close or a failure wakes them all.
+# The class: whoever reads a Channel, `.receive`, `.list`, `.Seq`, `await`
+# or a `whenever`, on the main thread or a worker, alone or with other
+# readers, gets each value that was sent once and in the order of its
+# sender, and learns of the close or the failure, however long it waited
+# and whichever of them was waiting first.
+=== receive-waits-for-a-later-send
+my $c = Channel.new; start { sleep 0.2; $c.send(42) }; say $c.receive; start { sleep 0.05; $c.send('again') }; say $c.receive;
+=== round-trips-between-two-threads
+my $a = Channel.new; my $b = Channel.new; my $p = start { for ^300 { $b.send($a.receive + 1) } }; my $s = 0; for ^300 { $a.send($_); $s += $b.receive }; await $p; say $s;
+=== a-close-while-receive-waits
+my $c = Channel.new; start { sleep 0.1; $c.close }; { $c.receive; CATCH { default { say .^name; say .message } } }; say 'after';
+=== a-failure-while-receive-waits
+my $c = Channel.new; start { sleep 0.1; $c.fail('boom') }; { $c.receive; CATCH { default { say .^name; say .message } } }; say 'after';
+=== list-waits-through-slow-sends
+my $c = Channel.new; start { for ^5 { sleep 0.02; $c.send($_) }; $c.close }; say $c.list; say $c.closed.status;
+=== seq-read-as-it-comes
+my $c = Channel.new; start { for <a b c d> { sleep 0.02; $c.send($_) }; $c.close }; for $c.Seq -> $v { print $v, ' ' }; say ''; say $c.Seq.elems;
+=== for-over-the-channel
+my $c = Channel.new; start { $c.send($_ * $_) for 1 .. 6; sleep 0.05; $c.send(100); $c.close }; my @got; for @$c { @got.push: $_ }; say @got;
+=== a-close-while-list-waits
+my $c = Channel.new; start { sleep 0.1; $c.close }; say $c.list.elems; my $d = Channel.new; start { $d.send(1); sleep 0.1; $d.close }; say $d.list;
+=== a-failure-while-list-waits
+my $c = Channel.new; start { $c.send(1); sleep 0.1; $c.fail('broke') }; my @got; { for @$c { @got.push: $_ }; CATCH { default { say .message } } }; say @got;
+=== many-receivers-on-one-channel
+my $c = Channel.new; my @w = (^8).map: { start { my $s = 0; my $n = 0; loop { my $v = try $c.receive; last without $v; $s += $v; $n++ }; ($s, $n) } }; $c.send($_) for 1 .. 2000; $c.close; my @r = await @w; say @r.map(*[0]).sum; say @r.map(*[1]).sum;
+=== many-senders-to-one-receiver
+my $c = Channel.new; my @p = (^8).map: -> $i { start { $c.send($i * 1000 + $_) for ^100 } }; my @got = (^800).map: { $c.receive }; await @p; say @got.elems; say @got.sum; say so all (^8).map: -> $i { [<] @got.grep(* div 1000 == $i) }; say $c.poll.raku;
+=== order-of-one-sender-is-kept
+my $c = Channel.new; my $p = start { my @g; for ^1000 { @g.push: $c.receive }; @g }; for ^1000 { $c.send($_) }; my @g = await $p; say @g.elems; say [<] @g; say @g.tail;
+=== a-worker-waits-for-the-main-thread
+my $c = Channel.new; my $p = start { $c.receive + $c.receive }; $c.send(1); sleep 0.05; $c.send(2); say await $p; my $q = start { $c.receive }; sleep 0.05; $c.send('late'); say await $q;
+=== a-pipeline-of-channels
+my @c = Channel.new xx 5; my @p = (^4).map: -> $i { start { loop { my $v = try @c[$i].receive; last without $v; @c[$i + 1].send($v + 1) }; @c[$i + 1].close } }; @c[0].send($_) for ^50; @c[0].close; say @c[4].list.sum; await @p; say 'done';
+=== a-pool-of-workers-and-a-result-channel
+my $jobs = Channel.new; my $out = Channel.new; my @w = (^4).map: { start { loop { my $j = try $jobs.receive; last without $j; $out.send($j * $j) } } }; $jobs.send($_) for 1 .. 200; my $s = 0; $s += $out.receive for ^200; $jobs.close; await @w; say $s; say $out.poll.raku;
+=== many-channels-at-once
+my @p = (^20).map: -> $k { start { my $a = Channel.new; my $b = Channel.new; my $q = start { for ^50 { $b.send($a.receive + $k) } }; my $s = 0; for ^50 { $a.send($_); $s += $b.receive }; await $q; $s } }; say await @p;
+=== poll-does-not-wait
+my $c = Channel.new; say $c.poll.raku; $c.send(1); say $c.poll; say $c.poll.raku; start { sleep 0.3; $c.send(2) }; say $c.poll.raku; say $c.receive; say $c.poll.raku;
+=== await-a-channel
+my $c = Channel.new; start { sleep 0.05; $c.send(7) }; say await $c; start { sleep 0.05; $c.send(8); $c.send(9) }; say await $c; say $c.receive;
+=== values-of-every-kind
+my $c = Channel.new; my $p = start { (^6).map({ $c.receive.raku }).join('|') }; $c.send([1, 2]); $c.send({ a => 1 }); $c.send(Int); $c.send((3, 4)); $c.send('s'); $c.send(1.5); say await $p;
+=== a-whenever-and-a-slow-sender
+my $c = Channel.new; start { for ^4 { sleep 0.02; $c.send($_) }; $c.close }; my @got; react { whenever $c { @got.push: $_; LAST { @got.push: 'last' } } }; say @got;
+=== a-whenever-beside-a-receive
+my $c = Channel.new; my $d = Channel.new; my $p = start { my $s = 0; $s += $d.receive for ^10; $s }; react { whenever $c { $d.send($_ * 2) } ; start { $c.send($_) for ^10; $c.close } }; say await $p;
+=== closed-is-kept-when-the-last-value-is-read
+my $c = Channel.new; $c.send(1); $c.close; say $c.closed.status; my $p = start { $c.receive }; say await $p; await $c.closed; say $c.closed.status; { $c.receive; CATCH { default { say .^name } } }
+=== a-supply-read-as-a-channel
+my $s = Supplier.new; my $c = $s.Supply.Channel; start { for ^5 { sleep 0.01; $s.emit($_) }; $s.done }; say $c.list; my $t = Supplier.new; my $d = $t.Supply.Channel; start { sleep 0.05; $t.emit('x') }; say $d.receive;
+=== a-reader-nobody-answers-does-not-hold-the-exit
+my $c = Channel.new; my $p = start { $c.receive }; await Promise.anyof($p, Promise.in(0.1)); say $p.status; say 'bye';
+=== a-reader-gets-what-was-sent-before-it-came
+my $c = Channel.new; $c.send($_) for ^3; my $p = start { ($c.receive, $c.receive, $c.receive) }; say await $p; $c.send('x'); $c.close; say $c.list; say $c.list.elems;
+=== a-send-on-a-closed-channel
+my $c = Channel.new; my $p = start { $c.list.elems }; $c.send(1); $c.close; { $c.send(2); CATCH { default { say .^name } } }; say await $p;

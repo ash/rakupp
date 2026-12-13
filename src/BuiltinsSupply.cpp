@@ -12,32 +12,93 @@
 
 
 namespace rakupp {
-// A channel's send and close wake the parallel-mode workers that read it
-// (spawnChannelWhenever and kin), which otherwise looked again only every
-// 5 ms: Cro::WebSocket keeps its close promise one Channel hop after it
-// answers the close frame, and a reader that slept through the hop lost the
-// race to the server's own shutdown (Cro::RPC::JSON's close-code tests). The
-// generation makes a wake between a reader's look and its wait count, and the
-// 5 ms cap stays as the backstop; a send with nobody waiting takes no lock.
-static std::mutex g_chanWakeM;
-static std::condition_variable g_chanWakeCv;
-static std::atomic<uint64_t> g_chanWakeGen{0};
-static std::atomic<int> g_chanWaiters{0};
-void chanWake() {
-    g_chanWakeGen.fetch_add(1, std::memory_order_acq_rel);
-    if (g_chanWaiters.load(std::memory_order_acquire) <= 0) return;
-    std::lock_guard<std::mutex> lk(g_chanWakeM);
-    g_chanWakeCv.notify_all();
+// A channel's send and close wake the parallel-mode threads that wait for it,
+// which otherwise looked again only every 2 or 5 ms: 300 round trips between
+// two threads were 830 ms of sleep, and Cro::WebSocket keeps its close promise
+// one Channel hop after it answers the close frame, where a reader that slept
+// through the hop lost the race to the server's own shutdown
+// (Cro::RPC::JSON's close-code tests).
+//
+// A reader is on a list (one of 64, by the channel's address) from the look
+// that found nothing until it is woken or gives up. It puts itself there
+// UNDER the channel's stripe, the lock a send pushes under, so no send falls
+// between its look and its wait; a close that sets its flag under the stripe
+// and wakes after it is covered the same way. A send takes one reader of its
+// own channel off the list and wakes it, a close all of them: a pool of
+// readers on one channel does not stampede, and a busy channel does not stir
+// the readers of another. The caller's cap stays as the backstop (a reader
+// that was woken and then did not take the value leaves it to the next look).
+// A send with nobody waiting takes no lock.
+//
+// A reader that has just come does not sleep at once: for 30 microseconds
+// it watches its own flag. Readers quicker than their sender would otherwise
+// sleep and be woken once a value, and the sender paid for each wake: 200,000
+// values to four idle readers took 410 ms, and take 300 with the watch (the
+// 2 ms poll, which let them pile up, took 170). The newest reader is the first
+// to be woken, so of a pool of idle readers one stays awake and the rest
+// sleep. The watch is of the flag, never of the channel, whose stripe a
+// spinning reader used to take from the senders (S17-channel/stress.t).
+// Watching a counter of wakes instead, on no list, was tried: every reader
+// then looked at every send, and it was slower (350 ms, and 150 ms against 70
+// for a pool that answers each job).
+namespace {
+struct ChanPark { std::mutex m; ChanWait* head = nullptr; std::atomic<int> waiting{0}; };
+ChanPark g_chanPark[64];
+ChanPark& chanParkOf(const void* p) {
+    uint64_t h = (uint64_t)(uintptr_t)p * 0x9E3779B97F4A7C15ull;
+    return g_chanPark[h >> 58];
 }
-uint64_t chanWakeGen() { return g_chanWakeGen.load(std::memory_order_acquire); }
-void chanWaitFor(uint64_t seen, int ms) {
-    g_chanWaiters.fetch_add(1, std::memory_order_acq_rel);
-    {
-        std::unique_lock<std::mutex> lk(g_chanWakeM);
-        g_chanWakeCv.wait_for(lk, std::chrono::milliseconds(ms),
-                              [&] { return g_chanWakeGen.load(std::memory_order_acquire) != seen; });
+void chanUnlink(ChanPark& pk, ChanWait* w) {   // under pk.m
+    for (ChanWait** pp = &pk.head; *pp; pp = &(*pp)->next)
+        if (*pp == w) { *pp = w->next; break; }
+    w->linked = false;
+    pk.waiting.fetch_sub(1, std::memory_order_acq_rel);
+}
+}
+void chanWake(const void* chan, bool all) {
+    ChanPark& pk = chanParkOf(chan);
+    if (pk.waiting.load(std::memory_order_acquire) <= 0) return;
+    std::lock_guard<std::mutex> lk(pk.m);
+    for (ChanWait** pp = &pk.head; *pp;) {
+        ChanWait* w = *pp;
+        if (w->chan != chan) { pp = &w->next; continue; }
+        *pp = w->next; w->linked = false; w->woken.store(true, std::memory_order_release);
+        pk.waiting.fetch_sub(1, std::memory_order_acq_rel);
+        w->cv.notify_one();
+        if (!all) break;
     }
-    g_chanWaiters.fetch_sub(1, std::memory_order_acq_rel);
+}
+void ChanWait::arm() {
+    if (armed) return;
+    ChanPark& pk = chanParkOf(chan);
+    std::lock_guard<std::mutex> lk(pk.m);
+    next = pk.head; pk.head = this; linked = true; armed = true;
+    pk.waiting.fetch_add(1, std::memory_order_acq_rel);
+}
+void ChanWait::park(int ms, bool spin) {
+    if (!armed) return;
+    if (spin) {
+        auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(30);
+        while (!woken.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < until)
+            std::this_thread::yield();
+    }
+    // (the lock is taken even when the wake has been seen: the waker is still
+    // inside it, about to signal this cv. Going on without it was tried, and
+    // gained nothing that could be measured.)
+    ChanPark& pk = chanParkOf(chan);
+    std::unique_lock<std::mutex> lk(pk.m);
+    if (linked) {
+        cv.wait_for(lk, std::chrono::milliseconds(ms), [&] { return woken.load(std::memory_order_relaxed); });
+        if (linked) chanUnlink(pk, this);
+    }
+    woken.store(false, std::memory_order_relaxed); armed = false;
+}
+void ChanWait::disarm() {
+    if (!armed) return;
+    ChanPark& pk = chanParkOf(chan);
+    std::lock_guard<std::mutex> lk(pk.m);
+    if (linked) chanUnlink(pk, this);
+    woken.store(false, std::memory_order_relaxed); armed = false;
 }
 
 // ---------------- real supply wiring (on-demand supplies, async sockets) ----
@@ -872,6 +933,7 @@ Value Interpreter::spawnSupplyChannel(Value chan, Value blk, std::shared_ptr<Sup
         std::lock_guard<std::recursive_mutex> lk(Interpreter::atomicStripe(c.hash()));
         auto& n = (*c.hash())["supplyReaders"];
         n = Value::integer((n.t == VT::Int ? n.toInt() : 0) + d);
+        if (d < 0) chanWake(chanReadersKey(c.hash()), true);   // (a `.close` may be waiting for this)
     };
     readerDelta(chan, 1);
     ctx->pending++;
@@ -918,7 +980,7 @@ Value Interpreter::spawnSupplyChannel(Value chan, Value blk, std::shared_ptr<Sup
         };
         for (;;) {
             if (stop()) break;
-            const uint64_t wakeSeen = chanWakeGen();   // (before the look: see chanWake)
+            ChanWait wait(chan.hash());   // (armed under the stripe, by the look that finds nothing: see chanWake)
             Value v; bool got = false, drained = false;
             ThensAfter closedThens;   // (declared before the stripe: they run once it is let go)
             {   std::lock_guard<std::recursive_mutex> lk(Interpreter::atomicStripe(chan.hash()));
@@ -931,11 +993,12 @@ Value Interpreter::spawnSupplyChannel(Value chan, Value blk, std::shared_ptr<Sup
                     auto ci = chan.hash()->find("closed");
                     drained = ci != chan.hash()->end() && ci->second.truthy();
                     if (drained) { raceChanSawClose(chan.hash()); keepDrainedChannelClosed(chan, closedThens); }
+                    else if (self->parallelMode_) wait.arm();
                 }
             }
             if (drained) break;
             if (!got) {
-                if (self->parallelMode_) chanWaitFor(wakeSeen, 5);
+                if (self->parallelMode_) wait.park(5);
                 else self->yieldToWorkerFor(0.02);
                 continue;
             }
@@ -1345,7 +1408,7 @@ Value Interpreter::spawnChannelWhenever(Value chan, Value blk, std::shared_ptr<R
             ~Held() { if (on) s->reactStack_.pop_back(); } };
         for (;;) {
             if (ctx && ctx->closed) break;
-            const uint64_t wakeSeen = chanWakeGen();   // (before the look: see chanWake)
+            ChanWait wait(chan.hash());   // (armed under the stripe, by the look that finds nothing: see chanWake)
             // Poll and POP under the channel's stripe — the same lock send and
             // receive use. The old loop read "closed"/"queue" and erased the
             // front element with NO lock, racing send's striped push_back and
@@ -1374,6 +1437,7 @@ Value Interpreter::spawnChannelWhenever(Value chan, Value blk, std::shared_ptr<R
                         auto fi = chan.hash()->find("failCause");
                         if (fi != chan.hash()->end()) { failCause = fi->second; failed = true; }
                     }
+                    else if (self->parallelMode_) wait.arm();
                 }
             }
             if (failed) {
@@ -1396,7 +1460,7 @@ Value Interpreter::spawnChannelWhenever(Value chan, Value blk, std::shared_ptr<R
             if (!got) {
                 // yieldToWorkerFor is a no-op in parallel mode (nothing to
                 // yield) — without the wait this loop was a hot spin
-                if (self->parallelMode_) chanWaitFor(wakeSeen, 5);
+                if (self->parallelMode_) wait.park(5);
                 else self->yieldToWorkerFor(0.02);
                 continue;
             }

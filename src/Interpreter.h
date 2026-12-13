@@ -128,10 +128,26 @@ inline bool settingNameTaken(std::string_view n) {
 }
 bool kernelTypeNameTaken();   // …one of those the integer kernel and the lean call read as the core type
 bool isSettingMetamodelName(std::string_view n); // `Metamodel::ClassHOW` and the rest of the setting's
-// a channel's send/close wakes its parallel-mode readers (BuiltinsSupply.cpp)
-void chanWake();
-uint64_t chanWakeGen();
-void chanWaitFor(uint64_t seen, int ms);
+// A channel's send wakes one parallel-mode reader waiting for it, its close
+// or failure all of them (BuiltinsSupply.cpp). A reader declares a ChanWait,
+// arms it under the channel's stripe when its look found nothing, and parks
+// once the stripe is let go.
+void chanWake(const void* chan, bool all = false);
+struct ChanWait {
+    const void* chan; ChanWait* next = nullptr;
+    bool armed = false, linked = false;   // (armed: the owner's own; linked: under the list's lock)
+    std::atomic<bool> woken{false};
+    std::condition_variable cv;
+    explicit ChanWait(const void* c) : chan(c) {}
+    ~ChanWait() { disarm(); }
+    void arm();
+    // returns at a wake, or after ms; a wait that was not armed returns at
+    // once. `spin` watches for the wake for a moment before it sleeps.
+    void park(int ms, bool spin = false);
+    void disarm();
+};
+// what a channel's `.close` waits on: its `.Supply` readers going away
+inline const void* chanReadersKey(const void* chan) { return (const char*)chan + 1; }
 const std::set<std::string>& coreTypeNames(); // …the set itself, for "Did you mean" ranking
 std::vector<std::string> suggestNames(const std::string& name, const std::vector<std::string>& cands);
 std::vector<std::string> variableSuggestions(const std::string& name, const std::vector<std::string>& cands);   // (DeclCheck.h too)
