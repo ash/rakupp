@@ -35,3 +35,12 @@ positionals-bind-the-same-on-every-call/a-class-with-several-parents
 positionals-bind-the-same-on-every-call/a-default-that-names-itself
 positionals-bind-the-same-on-every-call/a-named-argument-nobody-asked-for
 positionals-bind-the-same-on-every-call/mu-and-junctions
+named-arguments-bind-the-same-on-every-call/a-name-nobody-asked-for
+named-arguments-bind-the-same-on-every-call/a-slurpy-hash-beside
+named-arguments-bind-the-same-on-every-call/an-alias
+named-arguments-bind-the-same-on-every-call/both-names-of-an-alias-at-once
+named-arguments-bind-the-same-on-every-call/errors-say-the-same
+named-arguments-bind-the-same-on-every-call/mu-and-junctions
+named-arguments-bind-the-same-on-every-call/several-names-nobody-asked-for
+named-arguments-bind-the-same-on-every-call/the-same-name-twice
+named-arguments-bind-the-same-on-every-call/a-method-given-what-does-not-fit

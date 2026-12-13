@@ -1,0 +1,97 @@
+# The lean call lane's bind plan (src/BindPlan.h) describes named `$`
+# parameters too: a call that passes `name => value` to a plain sub no longer
+# leaves the lane for the general binder, which sorted the arguments into a
+# map and a set on every call.
+# The class: what a named `$` parameter holds, and what a call that does not
+# fit it says, is the same on the first call and on every later one: passed
+# under its name or an alias, in any order among the positionals, from a
+# flattened hash, defaulted or left out, typed or not, `is copy` or
+# read-only.
+=== passed-defaulted-and-left-out
+sub f(:$a, :$b = 2) { ($a, $b).raku }; say f(a => 1), f(a => 1), f(a => 1, b => 5), f(), f(b => 7), f(a => 1);
+=== every-way-to-write-a-named-argument
+sub f(:$a, :$b = 2) { ($a, $b).raku }; my $a = 'v'; my $b = 'w'; say f(:a), f(:!a), f(:a(5)), f(:$a), f(:$a, :$b), f(:a<x>), f(:a[1, 2]), f(a => 1), f('a' => 1) if False; say f(:a), f(:!a), f(:a(5)), f(:$a), f(:$a, :$b), f(:a<x>), f(:a[1, 2]), f(:5a);
+=== among-positionals-in-any-order
+sub f($x, $y = 'y', :$n = 0, :$m = 'm') { "$x $y $n $m" }; say f(1), f(1, n => 2), f(n => 2, 1), f(1, 2, m => 3), f(m => 3, 1, n => 4, 2), f(1, :n(5), :m(6)), f(:m(6), :n(5), 1), f(1);
+=== a-default-of-every-literal-kind
+sub f(:$a = 1, :$b = -2, :$c = 1.5, :$d = 'x', :$e = "y", :$f = True, :$g = 1e0, :$h = False) { ($a, $b, $c, $d, $e, $f, $g, $h).raku }; say f() for ^3; say f(h => 0, a => 9) for ^2; say f(:!f, :c<q>);
+=== what-a-named-parameter-is
+sub f(:$a = 2, :$b) { ($a.WHAT, $b.WHAT, $a.VAR.^name, $b.defined).raku }; say f() for ^3; say f(a => 'x', b => 1.5) for ^2;
+=== a-required-one
+sub f(:$a!, :$b = 2) { $a + $b }; say f(a => 1), f(a => 1), f(a => 1, b => 3); for ^3 { f(); CATCH { default { say .^name, ': ', .message } } }; for ^2 { f(b => 1); CATCH { default { say .message } } }; say f(a => 5);
+=== a-name-nobody-asked-for
+sub f(:$a, :$b = 2) { ($a, $b).raku }; say f(a => 1) for ^3; my %x = z => 1; for ^2 { f(|%x); CATCH { default { say .message } } }; my %y = a => 1, z => 2; for ^2 { f(|%y); CATCH { default { say .message } } }; say f(a => 2);
+=== from-a-flattened-hash
+sub f($x, :$a, :$b = 2) { "$x {$a // '-'} $b" }; my %o = a => 1; my %p = a => 1, b => 3; my %e; say f(0, |%o), f(0, |%o), f(0, |%p), f(0, |%e), f(|%p, 0), f(0, |%o, b => 9), f(0, |%e);
+=== a-pair-that-is-a-positional
+sub f($x, :$a = 'd') { $x.raku ~ ' ' ~ $a }; my $p = a => 1; say f($p), f($p), f((a => 1)), f('a' => 1), f($p, a => 2), f(:a(3), $p); sub g($x = 'none', :$a = 'd') { $x.raku ~ ' ' ~ $a }; say g(), g($p), g(|$p), g(a => 1), g();
+=== an-alias
+sub f(:n($m) = 0) { $m }; say f(), f(n => 1), f(n => 2), f(); my %m = m => 1; for ^2 { f(|%m); CATCH { default { say .message } } }; sub g(:a(:$b) = 0) { $b }; say g(), g(a => 1), g(b => 2), g(a => 3), g();
+=== both-names-of-an-alias-at-once
+sub g(:a(:$b) = 0) { $b }; say g(a => 1), g(b => 2), g(a => 1); say g(a => 1, b => 2), g(b => 2, a => 1), g(a => 1, b => 2); sub h(:x(:y(:$z)) = 0) { $z }; say h(x => 1), h(y => 2), h(z => 3), h(z => 3, x => 1), h(y => 2, x => 1), h();
+=== the-same-name-twice
+sub f(:$a = 0, :$b = 0) { "$a $b" }; say f(a => 1), f(a => 1), f(a => 1, a => 2), f(a => 1, b => 5, a => 3), f(a => 1, a => 2); my %h = a => 7; say f(|%h, a => 8), f(a => 8, |%h), f(|%h, a => 8);
+=== typed
+sub f(Int :$n = 1, Str :$s = 'd', Num :$x) { ($n, $s, $x).raku }; say f() for ^3; say f(n => 2, s => 'e', x => 1e0), f(x => 2e0), f(s => 'z'), f(n => 2 ** 70);
+=== typed-and-given-something-else
+sub f(Int :$n = 1, Str :$s = 'd') { ($n, $s).raku }; say f(n => 1) for ^3; for (n => 'x'), (s => 5), (n => 1.5), (n => Nil), (s => Int) -> $bad { f(|$bad); CATCH { default { say .^name } } }; say f(n => True), f(n => <5>), f(n => Int), f(s => Str), f(n => 3);
+=== a-definite-named
+sub f(Int:D :$n = 1) { $n + 1 }; say f(), f(n => 2), f(n => 3), f(); my $t = Int; for ^3 { f(n => $t); CATCH { default { say .^name } } }; sub g(Int:D :$n!) { $n }; say g(n => 1), g(n => 2), g(n => 3); for ^2 { g(n => $t); CATCH { default { say .^name } } };
+=== a-definite-named-nobody-passed
+sub f(Int:D :$n) { $n }; for ^3 { f(); CATCH { default { say .^name } } }; say f(n => 1), f(n => 2); sub g(Str:U :$s) { $s.^name }; say g(), g(s => Str), g(); for ^2 { g(s => 'x'); CATCH { default { say .^name } } };
+=== a-class-typed-named
+class P { has $.v = 1 }; class Q is P {}; class Z {}; sub f(P :$p, :$o = 0) { $p.defined ?? $p.v + $o !! 'none' }; say f(p => P.new), f(p => Q.new(v => 2)), f(p => P.new(v => 3), o => 1), f(), f(p => P), f(p => Q); for Z.new, 1, 'x', Z -> $bad { f(p => $bad); CATCH { default { say .^name } } }; say f(p => P.new);
+=== is-copy
+sub f(:$n is copy = 1) { $n++; $n }; say f(), f(), f(n => 5), f(); my $v = 7; say f(n => $v), f(n => $v), $v; sub g(Int :$n is copy) { $n = Nil; $n.raku }; say g(n => 1), g(n => 2), g(); sub h(:$s is copy = 'ab') { $s ~= 'c'; $s }; say h(), h(), h(s => 'x'), h();
+=== read-only
+sub f(:$n = 1) { $n = 5; CATCH { default { return 'died' } }; $n }; say f(), f(), f(n => 2), f(n => 2); sub g(:$n!) { $n++; CATCH { default { return 'died' } }; $n }; say g(n => 1), g(n => 1), g(n => 1); my $v = 1; g(n => $v); say $v;
+=== mu-and-junctions
+sub f(:$a = 0) { $a.^name }; say f(a => 1) for ^3; my $mu = Mu; for ^2 { f(a => $mu); CATCH { default { say .^name } } }; say f(a => 1 | 2).raku; say f(a => all(1, 'x')).raku; sub g(Mu :$a) { $a.^name }; say g(a => 1), g(a => $mu), g(a => 1 | 2), g(a => $mu);
+=== a-proxy-and-natives
+my $reads = 0; my $p := Proxy.new(FETCH => -> $ { $reads++; 42 }, STORE => -> $, $v { }); sub f(:$a = 0, :$b = 1) { $a + $b }; say f(a => $p), f(a => $p), f(a => $p, b => $p); say $reads >= 4; my int $n = 9223372036854775807; say f(a => $n), f(a => $n), f(b => $n, a => $n); my num $d = 1.5e0; say f(a => $d), f(a => $d);
+=== lists-and-containers
+sub f(:$a = 0) { $a.raku ~ ' ' ~ $a.elems }; say f(a => (1, 2)), f(a => (1, 2)), f(a => [1, 2]), f(a => 1 .. 3), f(:a{ k => 1 }); my @l = 1, 2; say f(a => @l), f(a => @l); sub g(:$a) { $a.push(3); $a.elems }; say g(a => @l), g(a => @l), @l;
+=== a-buf-goes-back
+sub g(:$b) { $b.append(5) }; my $x = Buf.new(1); g(:b($x)); g(:b($x)); g(:b($x)); say $x; sub h(:$b, :$n = 1) { $b.elems + $n }; say h(b => $x), h(b => $x), h(b => $x, n => 0);
+=== defaults-that-are-not-literals
+my $v = 10; sub f(:$a = 1, :$b = $a * 2, :$c = $b + $v) { "$a $b $c" }; say f(), f(), f(a => 5), f(b => 0), f(c => 1, a => 2); sub g(:$a = $v++) { $a }; say g(), g(), g(a => 0), g(), $v; my $*D = 'dyn'; sub h(:$a = $*D) { $a }; say h(), h(), h(a => 1);
+=== other-sigils-beside
+sub f(:$a = 1, :@l, :%h, :&c) { ($a, @l.elems, %h.elems, &c.defined).raku }; say f() for ^3; say f(a => 2, l => (1, 2), h => { k => 1 }, c => { 1 }) for ^2; sub g($x, *@rest, :$n = 0) { "$x {+@rest} $n" }; say g(1), g(1, 2, 3, n => 4), g(1, n => 4), g(1);
+=== a-slurpy-hash-beside
+sub f(:$a = 1, *%rest) { "$a " ~ %rest.sort.map({ .key ~ '=' ~ .value }).join(',') }; say f() for ^2; say f(a => 2, z => 3), f(z => 3, y => 4), f(a => 2), f(z => 1);
+=== a-return-type
+sub f(Int :$a = 1, Int :$b = 2 --> Int) { $a + $b }; say f(), f(a => 5), f(b => 5, a => 5), f(); sub g(:$a = 2 --> Str) { $a }; for ^3 { g(); CATCH { default { say .^name } } }; say g(a => 's'), g(a => 't');
+=== recursion
+sub fact($n, :$acc = 1) { $n <= 1 ?? $acc !! fact($n - 1, acc => $acc * $n) }; say fact(10), ' ', fact(20), ' ', fact(1); sub depth(:$n = 0, :$max!) { $n >= $max ?? $n !! depth(max => $max, n => $n + 1) }; say depth(max => 5), depth(max => 50), depth(max => 0);
+=== reached-every-way
+sub f($x, :$n = 2) { $x + $n }; my &g = &f; my $h = &f; my %o = n => 5; say f(1), g(1, n => 3), $h(1, :n(4)), f.(1, n => 5), &f(1, :n(6)), f(1, |%o), g(|%o, 1), (1, 2).map({ f($_, n => 10) }).join(','), (1, 2).map(&f).join(',');
+=== an-anonymous-sub-and-a-closure
+my $s = sub (:$a = 1, :$b = 2) { $a + $b }; say $s(), $s(a => 5), $s(b => 5), $s(); my @subs = (1 .. 3).map: -> $k { sub (:$a = 10) { $a + $k } }; say @subs.map({ $_() }), @subs.map({ $_(a => 0) }), @subs.map({ $_() });
+=== wrapped-and-primed
+sub f($x, :$n = 2) { $x + $n }; say f(1), f(1), f(1, n => 3); my $w = &f.wrap(-> |c { callsame() * 10 }); say f(1), f(1, n => 5); &f.unwrap($w); say f(1), f(1, n => 5); my &g = &f.assuming(n => 100); say g(1), g(1), g(1, n => 0); my &h = &f.assuming(7); say h(), h(n => 1);
+=== the-first-calls-on-many-threads
+sub f($x, :$n = 2) { $x + $n }; say (await (^16).map: { start { f($_) + f($_, n => 1) } }).sum; class P {}; sub g(P :$p!, :$c is copy = 1) { $c++; $c }; say (await (^16).map: { start { g(p => P.new) + g(p => P.new, c => 5) } }).sum;
+=== errors-say-the-same
+sub f(Int :$count = 1, :$name!) { 1 }; f(name => 'a') for ^3; for ^2 { f(name => 'a', count => 'x'); CATCH { default { say .message } } }; for ^2 { f(count => 1); CATCH { default { say .message } } }; for ^2 { f(name => 1, nmae => 2); CATCH { default { say .message } } };
+=== several-names-nobody-asked-for
+sub f(:$a = 0) { $a }; say f(a => 1) for ^3; for ^2 { f(y => 1, x => 2); CATCH { default { say .message } } }; for ^2 { f(c => 1, a => 2, b => 3); CATCH { default { say .message } } }; sub g($p) { $p }; for ^3 { g(1, z => 1, y => 2); CATCH { default { say .message } } };
+=== an-alias-beside-a-slurpy-hash
+sub h(:a(:$b), *%r) { ($b, %r).raku }; say h(a => 1), h(b => 2), h(a => 1, b => 2), h(b => 2, a => 1), h(a => 1, z => 3); class C { method m(:a(:$b)) { ($b, %_).raku } }; say C.m(a => 1), C.m(a => 1, b => 2), C.m(b => 2, a => 1), C.m(a => 1);
+=== a-list-of-variables-by-name
+sub g(:$l) { $l[0] = 9; CATCH { default { return 'died' } }; 'wrote' }; my $x = 1; say g(l => ($x, 2)), g(l => ($x, 2)), g(l => ($x, 2)), $x; sub h(:$l) { $l[0] = 9; $l.elems }; my @a = 1, 2; say h(l => @a), h(l => @a), h(l => [$x, 2]), h(l => [$x, 2]), @a, $x;
+=== a-method-s-named-parameters
+class P { has $.k = 10; method n(:$v, :$w = 2) { ($v // 0) + $w + $!k } }; my $p = P.new; say $p.n(:v), $p.n(:v), $p.n(v => 5), $p.n(), $p.n(w => 0, v => 1), $p.n(:5v), $p.n; say P.new(k => 1).n(v => 1), P.new(k => 1).n(v => 1);
+=== a-method-s-positionals-and-defaults
+class P { has $.k = 10; method m($a, $b = 2, :$c = 3) { "$a $b $c $!k" }; method cp($a is copy = 1) { $a++; $a }; method ty(P $o, Int:D $i = 1) { $o.k + $i } }; my $p = P.new; say $p.m(1), '|', $p.m(1), '|', $p.m(1, 5), '|', $p.m(1, c => 9), '|', $p.m(c => 9, 1, 7), '|', $p.m(1); say $p.cp, $p.cp, $p.cp(5), $p.cp; say $p.ty($p), $p.ty($p), $p.ty($p, 5), $p.ty(P.new(k => 0));
+=== a-method-given-what-does-not-fit
+class P { method m($a, :$c = 3) { "$a $c" }; method ty(P $o, Int :$i = 1) { 1 }; method rq(:$r!) { $r } }; my $p = P.new; say $p.m(1) for ^3; for ^2 { $p.m(); CATCH { default { say .^name } } }; for ^2 { $p.m(1, 2); CATCH { default { say .^name } } }; for ^2 { $p.ty(1); CATCH { default { say .^name } } }; for ^2 { $p.ty($p, i => 'x'); CATCH { default { say .^name } } }; say $p.rq(r => 1), $p.rq(r => 2); for ^2 { $p.rq(); CATCH { default { say .message } } }; say $p.m(2);
+=== a-name-a-method-did-not-ask-for
+class P { method m(:$a = 1) { ($a, %_.sort.map({ .key ~ '=' ~ .value }).join(',')).join(' ') }; method q(:$a = 1) { $a } }; my $p = P.new; say $p.m() for ^3; say $p.m(a => 2), '|', $p.m(z => 3), '|', $p.m(a => 2, z => 3, y => 4), '|', $p.m(), '|', $p.m(a => 5); say $p.q(), $p.q(z => 1), $p.q(a => 2, z => 1), $p.q(a => 3), $p.q();
+=== a-method-on-a-type-object-and-a-subclass
+class P { method n(:$v = 1, :$w = 2) { $v + $w + (self.defined ?? 100 !! 0) } }; class Q is P { method n(:$v = 1, :$w = 2) { callsame() + 1000 } }; say P.n(), P.n(v => 5), P.n(v => 5), P.new.n(v => 5), P.new.n(v => 5), Q.new.n(), Q.new.n(v => 5, w => 5), Q.new.n(v => 5), Q.n(w => 0);
+=== multi-methods-by-name
+class P { multi method m(:$a!) { "a$a" }; multi method m(:$b!) { "b$b" }; multi method m($x, :$c = 0) { "x$x c$c" }; multi method m() { 'none' } }; my $p = P.new; say $p.m(a => 1), $p.m(b => 2), $p.m(3), $p.m(3, c => 4), $p.m(), $p.m(a => 5), $p.m(b => 6), $p.m(7, :c(8)), $p.m(a => 1, b => 2);
+=== a-private-method-and-a-role-s
+role R { method rn(:$v = 1) { $v * 2 } }; class P does R { method !pv($a, :$n = 3) { $a + $n }; method go($x) { self!pv($x) + self!pv($x, n => 0) + self!pv($x, :n(1)) } }; my $p = P.new; say $p.go(1), $p.go(2), $p.go(3); say $p.rn, $p.rn(v => 5), $p.rn(v => 6), $p.rn;
+=== methods-first-called-on-many-threads
+class P { has $.k = 1; method n($x, :$v = 2) { $x + $v + $!k } }; my $p = P.new; say (await (^16).map: { start { $p.n($_) + $p.n($_, v => 0) + P.new(k => 0).n($_, :v(1)) } }).sum;

@@ -6,6 +6,7 @@
 // lane may bind, by these.
 #pragma once
 
+#include "BindPlan.h"
 #include "InterpreterParts.h"
 
 namespace rakupp {
@@ -114,8 +115,82 @@ int bodyEntryWork(Callable& c);
 bool bodyWhenHome(const Callable& c);   // InterpreterCore.cpp: the body has a `when` of its own
 // Whether a sub takes callCallableRaw's lean lane (PlainMethod.cpp)
 bool ownNameTaken(const std::string& name);   // a core type name some user class took (MethodCallEntry.cpp)
+// The one value an Any-constrained parameter refuses. Cheap enough to ask on
+// every bind: the first comparison is false for every ordinary value, so only
+// an actual type object ever reaches the string compare.
+static inline bool isMuTypeObject(const Value& v) {
+    // (the JUNCTION type object is no Any either: `sub foo($) {}; foo(Junction)`
+    // refuses it rather than autothreading over nothing)
+    return v.t == VT::Type && (v.s == "Mu" || v.s == "Junction") && v.ofType().empty();
+}
+
 signed char plainSubShape(Callable& c);
 // Whether a method takes invokeMethod's lean lane, and under which test of the call (PlainMethod.cpp)
 signed char plainMethodShape(Callable& c);
+
+// --- binding by a routine's bind plan (BindPlan.h): the lean lane's two
+// steps, here so that callCallableRaw and callPlainSub have them inline
+
+// Whether a call's arguments are ones the plan binds as they are: each
+// positional has a parameter and each named one a parameter that answers to
+// it, once; none is a Junction (it would autothread), Mu (refused) or a
+// Buf/Blob (snapshotted for copy-back); each is already what its parameter's
+// type asks; and nothing required is missing. Anything else is bindParams'.
+RAKUPP_ALWAYS_INLINE bool Interpreter::planTakes(const BindPlan& bp, const ValueList& args) {
+    size_t npos = 0;
+    uint64_t seen = 0;
+    for (auto& a : args) {
+        const Value* v = &a;
+        const BindParam* b;
+        if (isNamedArg(a)) {
+            const int k = bp.nameIndex(a.s.str());
+            if (k < 0 || (seen >> k & 1) || !(v = a.pairVal())) return false;
+            seen |= (uint64_t)1 << k;
+            b = &bp.named[k];
+        }
+        else if (npos < bp.pos.size()) b = &bp.pos[npos++];
+        else return false;
+        if ((v->t == VT::Array && isJunction(*v)) || isMuTypeObject(*v) || (v->t == VT::Str && !v->hashKind.empty()))
+            return false;
+        if (b->check && !(b->check == LeanCls ? paramObjKind(*b->p) == 1 && paramObjAccepts(*b->p, *v)
+                                              : leanArgFits(*v, b->check)))
+            return false;
+    }
+    return npos >= bp.required && (seen & bp.requiredNamed) == bp.requiredNamed;
+}
+
+// The arguments of a call planTakes took, bound into `env`'s pad as
+// bindParams' simple path binds them, and every parameter the call left out.
+// Answers the pad slots it filled.
+RAKUPP_ALWAYS_INLINE uint64_t Interpreter::bindByPlan(const BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env) {
+    uint64_t live = 0, seen = 0;
+    size_t npos = 0;
+    Env& e = *env;
+    const bool anyNamed = !bp.named.empty();
+    for (auto& a : args) {
+        const BindParam* b;
+        if (anyNamed && isNamedArg(a)) {
+            const int k = bp.nameIndex(a.s.str());
+            seen |= (uint64_t)1 << k;
+            b = &bp.named[k];
+            Value v = *a.pairVal();   // a copy: the Pair may be somebody's (`f(|%h)`)
+            a = std::move(v);
+        }
+        else b = &bp.pos[npos++];
+        if (b->check == LeanNum) wrapNative(a, 64, true, /*isFloat=*/true);   // bindNativeParam's
+        else if (b->check == LeanInt) wrapNative(a, 64, true);
+        else if (a.natBits()) dropNativeTags(a);   // a boxed parameter takes the VALUE
+        paramTakesValue(*this, a);
+        a.readonly = !b->copy;
+        if (b->copy) { a.immutableBind = false; if (b->copyTyped) e.x().varDefault[b->p->name] = Value::typeObj(b->p->type); }
+        itemizeScalar(a);
+        e.pad[b->slot] = std::move(a);
+        live |= (uint64_t)1 << b->slot;
+    }
+    for (size_t i = npos; i < bp.pos.size(); i++) { bindUnpassed(*this, bp.pos[i], env); live |= (uint64_t)1 << bp.pos[i].slot; }
+    for (size_t k = 0; k < bp.named.size(); k++)
+        if (!(seen >> k & 1)) { bindUnpassed(*this, bp.named[k], env); live |= (uint64_t)1 << bp.named[k].slot; }
+    return live;
+}
 
 }  // namespace rakupp

@@ -62,10 +62,12 @@ signed char plainSubShape(Callable& c) {
 
 // 0: the full path. 1: plain. 2: plain, and a parameter names a core type the
 // argument must already be (leanArgFits). 3: the same with a `where` on a
-// parameter, for a call whose dispatch has run it (whereVerified).
+// parameter, for a call whose dispatch has run it (whereVerified). 4: a
+// signature those three do not take and a bind plan describes (BindPlan.h: a
+// default, `is copy`, a class type, a named parameter); the lane binds by it.
 signed char plainMethodShape(Callable& c) {
     signed char v = c.ci().plainMeth;
-    if (v >= 0) return v;
+    if (v >= 0 && (v != 4 || c.ci().bindPlan.get())) return v;   // (a copy of a routine has the flag and no plan: it decides again)
     if (c.ci().padReady != 1 || c.ci().catchScan.get() < 0 || c.ci().controlScan.get() < 0 ||
         c.ci().phaserScan.get() < 0 || (signed char)c.ci().hoistNeed < 0)
         return 0;                                       // not settled yet
@@ -88,11 +90,18 @@ signed char plainMethodShape(Callable& c) {
                 p.isRaw || p.defaultVal || p.subSig || p.litVal || p.defConstraint || p.coerce ||
                 p.typeCapture || p.codeSig || !p.captureName.empty() || k < 0 || k == LeanNum || k == LeanInt ||
                 p.padSlot < 0 || (const void*)p.padOwner != (const void*)c.ci().padLayout.get() ||
-                (p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.'))) { plain = false; break; }
+                (p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.'))) { shape = 4; break; }
             p.leanType = k;
             if (k && shape < 2) shape = 2;
             if (p.whereExpr || p.hadWhere) shape = 3;
         }
+    if (plain && shape == 4) {   // (published as plainSubShape publishes a sub's)
+        const BindPlan* bp = buildBindPlan(g_cbInterp, c);
+        const BindPlan* none = nullptr;
+        if (bp && !c.ci().bindPlan.p.compare_exchange_strong(none, bp, std::memory_order_release, std::memory_order_acquire))
+            bindPlanFree(bp);
+        plain = bp != nullptr;
+    }
     c.ci().plainMeth = plain ? shape : 0;
     return c.ci().plainMeth;
 }

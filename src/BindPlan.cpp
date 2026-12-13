@@ -80,7 +80,7 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
     bp->sig = c.ci().params;
     bool optionalSeen = false;
     for (auto& p : *c.ci().params) {
-        if (p.sigil != '$' || p.named || p.slurpy || p.invocant || p.isRw || p.isRaw || p.subSig || p.litVal ||
+        if (p.sigil != '$' || p.slurpy || p.invocant || p.isRw || p.isRaw || p.subSig || p.litVal ||
             p.whereExpr || p.hadWhere || p.defConstraint == 2 || p.coerce || p.typeCapture ||
             p.typeFromCapture || p.codeSig || !p.captureName.empty() || p.padSlot < 0 ||
             (const void*)p.padOwner != (const void*)c.ci().padLayout.get() ||
@@ -98,7 +98,22 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
         if (p.defConstraint == 1 && k == LeanNone) return nullptr;
         BindParam b{&p, nullptr, p.padSlot, k, p.isCopy, false, false};
         b.copyTyped = p.isCopy && p.name.size() > 1 && !p.type.empty() && nominalDeclType(p.type);
-        if (p.optional || p.defaultVal) {
+        // a named one: the names it answers to, as bindParams looks them up
+        if (p.named) {
+            if (p.name.size() < 2 || bp->named.size() == 64 || k == LeanNum || k == LeanInt) return nullptr;
+            const unsigned char at = (unsigned char)bp->named.size();
+            bool own = true;   // (two parameters under one name are bindParams')
+            auto answers = [&](const std::string& n) {
+                if (const int had = bp->nameIndex(n); had < 0) bp->names.push_back({n, at});
+                else if (had != at) own = false;
+            };
+            answers(p.namedKey.empty() ? p.name.substr(1) : p.namedKey);
+            if (p.aliasBoth) answers(p.name.substr(1));
+            for (auto& ak : p.aliasKeys) answers(ak);
+            if (!own) return nullptr;
+            if (p.required) bp->requiredNamed |= (uint64_t)1 << at;
+        }
+        if (p.named ? !p.required : p.optional || p.defaultVal) {
             // (a native one wraps what it is given, a `:D` one refuses to go
             // unpassed: both are the general binder's)
             if (k == LeanNum || k == LeanInt) return nullptr;
@@ -113,12 +128,13 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
                 b.dflt = p.defaultVal.get();
             }
             else if (p.defConstraint == 1) return nullptr;
-            optionalSeen = true;
+            if (!p.named) optionalSeen = true;
         }
+        else if (p.named) { if (p.defaultVal) return nullptr; }
         else if (optionalSeen) return nullptr;
         else bp->required++;
         if (k != LeanNone) bp->checks = true;
-        bp->pos.push_back(b);
+        (p.named ? bp->named : bp->pos).push_back(b);
     }
     if (const char* e = std::getenv("RAKUPP_BIND_PLAN"); e && *e && *e != '0')
         std::fprintf(stderr, "bind plan: %s%s\n", c.ci().name.empty() ? "<anon>" : c.ci().name.c_str(),
@@ -129,44 +145,51 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
 std::string BindPlan::describe() const {
     static const char* const checkName[] = {"", "num", "int", "Num", "Int", "Str", "class"};
     std::string out = " (" + std::to_string(required) + " of " + std::to_string(pos.size()) + " required)";
-    for (auto& b : pos) {
+    auto one = [&](const BindParam& b, bool optional) {
         out += "\n  slot " + std::to_string(b.slot) + "  " + b.p->name;
         if (b.check) out += std::string("  is ") + checkName[(int)b.check] + (b.check == LeanCls ? " " + b.p->type : "") +
                             (b.p->defConstraint == 1 ? ":D" : "");
         if (b.copy) out += b.copyTyped ? "  copy, typed" : "  copy";
         if (b.dflt) out += b.dfltScoped ? "  default (scoped)" : "  default";
-        else if (&b - pos.data() >= (ptrdiff_t)required) out += "  optional";
+        else if (optional) out += "  optional";
+    };
+    for (auto& b : pos) one(b, &b - pos.data() >= (ptrdiff_t)required);
+    for (auto& b : named) {
+        const size_t at = &b - named.data();
+        one(b, !(requiredNamed >> at & 1));
+        out += "  named";
+        for (auto& n : names) if (n.param == at) out += " :" + n.name;
     }
     return out;
 }
 
-// The parameters of `bp` from `from` on, which the call did not pass, bound as
-// bindParams' default and unpassed arms bind them: a literal default is its
-// value, an optional with none its type object; read-only unless `is copy`.
-// Answers the pad slots it filled.
-uint64_t Interpreter::bindUnpassed(const BindPlan& bp, size_t from, std::shared_ptr<Env>& env) {
-    uint64_t live = 0;
-    for (size_t i = from; i < bp.pos.size(); i++) {
-        const BindParam& b = bp.pos[i];
-        Value v;
-        if (!b.dflt) v = unpassedDefault(b.p->type, '$', false, env.get());
-        else if (!b.dfltScoped) v = eval(const_cast<Expr*>(b.dflt));
-        else {   // in the scope being built, as any default is
-            ExecContext& t = tctx();
-            auto saved = std::move(t.cur); t.cur = env;
-            try { v = eval(const_cast<Expr*>(b.dflt)); } catch (...) { t.cur = std::move(saved); throw; }
-            t.cur = std::move(saved);
-        }
-        itemizeScalar(v);
-        v.readonly = !b.copy;
-        if (b.copy) {
-            v.immutableBind = false;
-            if (b.copyTyped) env->x().varDefault[b.p->name] = Value::typeObj(b.p->type);
-        }
-        env->pad[b.slot] = std::move(v);
-        live |= (uint64_t)1 << b.slot;
+// A parameter the call did not pass, bound as bindParams' default and
+// unpassed arms bind it: a literal default is its value, an optional with
+// none its type object; read-only unless `is copy`.
+void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env) {
+    Value v;
+    if (!b.dflt) v = unpassedDefault(b.p->type, '$', false, env.get());
+    else if (!b.dfltScoped) v = I.eval(const_cast<Expr*>(b.dflt));
+    else {   // in the scope being built, as any default is
+        ExecContext& t = I.tctx();
+        auto saved = std::move(t.cur); t.cur = env;
+        try { v = I.eval(const_cast<Expr*>(b.dflt)); } catch (...) { t.cur = std::move(saved); throw; }
+        t.cur = std::move(saved);
     }
-    return live;
+    itemizeScalar(v);
+    v.readonly = !b.copy;
+    if (b.copy) {
+        v.immutableBind = false;
+        if (b.copyTyped) env->x().varDefault[b.p->name] = Value::typeObj(b.p->type);
+    }
+    env->pad[b.slot] = std::move(v);
+}
+
+// planTakes and bindByPlan (CallLanes.h) as calls, for the method lane: inline
+// there, they cost every method call that has no plan a few instructions
+bool Interpreter::planTakesCall(const BindPlan& bp, const ValueList& args) { return planTakes(bp, args); }
+uint64_t Interpreter::bindByPlanCall(const BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env) {
+    return bindByPlan(bp, args, env);
 }
 
 }  // namespace rakupp

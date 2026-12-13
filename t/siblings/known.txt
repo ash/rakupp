@@ -641,3 +641,4 @@ proc-ready-is-a-promise/the-start-promise-of-a-program-that-is-not-there
 a-scalar-parameter-is-read-only/writes-of-another-kind
 positionals-bind-the-same-on-every-call/a-default-that-names-itself
 positionals-bind-the-same-on-every-call/errors-name-the-parameter
+named-arguments-bind-the-same-on-every-call/a-list-of-variables-by-name

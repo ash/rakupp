@@ -2402,7 +2402,10 @@ public:
     // the parameters of a plan that a call did not pass
     unsigned paramObjKind(const Param& p);
     bool paramObjAccepts(const Param& p, const Value& v);
-    uint64_t bindUnpassed(const struct BindPlan& bp, size_t from, std::shared_ptr<Env>& env);
+    bool planTakes(const struct BindPlan& bp, const ValueList& args);
+    uint64_t bindByPlan(const struct BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env);
+    bool planTakesCall(const struct BindPlan& bp, const ValueList& args);   // the two, not inline: callPlainMethod's
+    uint64_t bindByPlanCall(const struct BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env);
     bool callPlainMethod(const Value& codeVal, const Value& self, ValueList& args, const std::vector<ExprPtr>* rwArgs,   // invokeMethod's lean lane
                          bool ownFrame, bool whereVerified, ExecContext::BuiltinFallback* fallback, ExecContext& tcx, Value& out);
     // IntKernel.cpp: run a plain sub as an integer kernel; false = nothing ran, take the call path

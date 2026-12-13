@@ -7,16 +7,21 @@
 // has a plan exactly when its signature is one the plan describes, so the plan
 // is that lane's whitelist (plainSubShape, PlainMethod.cpp).
 //
-// Described so far (BOTTLENECK-PLAN 2.1, step 2): `$` positionals, untyped or
-// typed Int, Num, Str, int, num or by a class, `:D` included; `is copy`;
-// optional ones, with a literal default or none. A signature with anything
-// else has no plan, and a call whose arguments do not fit the plan declines
-// it: bindParams binds both, and words every refusal.
+// Described so far (BOTTLENECK-PLAN 2.1, steps 2 and 3): `$` parameters,
+// positional or named, untyped or typed Int, Num, Str or by a class (a
+// positional also int or num), `:D` included; `is copy`; optional ones, with
+// a literal default or none; a named one required (`:$a!`) or under several
+// names (`:a(:$b)`). A signature with anything else has no plan, and a call
+// whose arguments do not fit the plan declines it: bindParams binds both, and
+// words every refusal.
 //
 // RAKUPP_BIND_PLAN=1 prints each plan as it is built (stderr).
 #pragma once
 
+#include <cstdint>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rakupp {
@@ -24,6 +29,7 @@ namespace rakupp {
 struct Param;
 struct Expr;
 struct Callable;
+struct Env;
 class Interpreter;
 
 struct BindParam {
@@ -36,16 +42,33 @@ struct BindParam {
     bool dfltScoped;     // the default reads its scope (a `-1` asks for prefix:<->)
 };
 
+// A name a named parameter answers to (`:a(:$b)` has two)
+struct BindName {
+    std::string name;
+    unsigned char param;   // its index in BindPlan::named
+};
+
 struct BindPlan {
     const std::vector<Param>* sig = nullptr;   // the signature it was built from
     std::vector<BindParam> pos;                // the positionals, in order
-    size_t required = 0;                       // how many of them a call must pass
+    std::vector<BindParam> named;              // the named ones (at most 64)
+    std::vector<BindName> names;               // …and the names a call may pass
+    size_t required = 0;                       // how many positionals a call must pass
+    uint64_t requiredNamed = 0;                // …and which named ones, a bit each
     bool checks = false;                       // some parameter has a check
     std::string describe() const;
+    // The named parameter that answers to `name`, or -1
+    int nameIndex(std::string_view name) const {
+        for (auto& n : names) if (n.name == name) return n.param;
+        return -1;
+    }
 };
 
 // The plan of `c`'s signature, or null when it has something a plan does not
 // describe. `c`'s pads are settled (padReady) when this is asked.
 BindPlan* buildBindPlan(Interpreter* I, Callable& c);
+
+// A parameter the call did not pass, bound into `env`'s pad (BindPlan.cpp)
+void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env);
 
 }  // namespace rakupp

@@ -4378,14 +4378,6 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
     return forResult();
 }
 
-// The one value an Any-constrained parameter refuses. Cheap enough to ask on
-// every bind: the first comparison is false for every ordinary value, so only
-// an actual type object ever reaches the string compare.
-static inline bool isMuTypeObject(const Value& v) {
-    // (the JUNCTION type object is no Any either: `sub foo($) {}; foo(Junction)`
-    // refuses it rather than autothreading over nothing)
-    return v.t == VT::Type && (v.s == "Mu" || v.s == "Junction") && v.ofType().empty();
-}
 
 // What an optional parameter nobody passed holds: its type object — and for an
 // UNTYPED `$` parameter, Any in a routine but Mu in a block, whose parameters
@@ -5014,6 +5006,15 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             explicitNamed.insert(key);   // an anonymous `:$` answers the EMPTY name
         }
     }
+    // `:a(:$b)` given both names binds the innermost, and the others are
+    // nobody's: unexpected, or a slurpy hash's (Rakudo)
+    auto passedName = [&](const Param& p, const std::string& bare) {
+        auto it = p.aliasBoth && p.name.size() > 1 ? named.find(p.name.substr(1)) : named.end();
+        for (size_t k = p.aliasKeys.size(); k-- > 0;)
+            if (it == named.end()) it = named.find(p.aliasKeys[k]); else explicitNamed.erase(p.aliasKeys[k]);
+        if (it == named.end()) it = named.find(bare); else if (it->first != bare) explicitNamed.erase(bare);
+        return it;
+    };
     // A default value is evaluated in the param scope being built, so it can refer
     // to earlier parameters (`sub f($g, $a = $g/2)`).
     // The parameter's OWN name is already in scope there, still unbound: `sub
@@ -5350,11 +5351,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             }
         };
         if (p.named) {
-            auto it = named.find(bareName);
-            if (it == named.end() && p.aliasBoth && p.name.size() > 1)
-                it = named.find(p.name.substr(1)); // :a(:$b) also answers b => …
-            for (auto& ak : p.aliasKeys)          // :x(:y(:z($a))): y/z answer too
-                if (it == named.end()) it = named.find(ak);
+            auto it = passedName(p, bareName);   // :a(:$b) answers b too, :x(:y(:z($a))) y and z
             if (it != named.end()) {
                 if (p.sigil == '$' && !p.isRaw && !p.isRw) paramTakesValue(*this, it->second);
                 // a bare `:j` (Bool True) cannot bind a %- or @-sigil named param
@@ -5591,10 +5588,10 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
     // (…now for every routine and block: `sub a($x = 4)` refuses `a(g => 7)`
     // as Rakudo does. A sub-signature being destructured is not a call.)
     if (!hasNamedSlurpy && !methodCtx && (!explicitNamed.empty() || tctx().subSigBind == 0))
-        for (auto& kv : named)
-            if (!explicitNamed.count(kv.first))
+        for (auto& a : args)   // (the first one passed, not the first by name)
+            if (isNamedArg(a) && !explicitNamed.count(a.s.copyText()))
                 throw RakuError{Value::typeObj("X::AdHoc"),
-                    "Unexpected named argument '" + kv.first + "' passed"};
+                    "Unexpected named argument '" + a.s.copyText() + "' passed"};
 
     // A METHOD carries an implicit *%_ (Rakudo): nameds no explicit param
     // claimed land in %_ — `multi method new($l = "EN") { %_ ?? self.bless(|%_)
@@ -8082,25 +8079,9 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
     env->parent = stateFrameOf(c);
     env->layout = c.ci().padLayout.get();
     env->pad.resize(c.ci().padLayout->names.size());
-    // bindParams' simple path, by the routine's bind plan (BindPlan.h): each
-    // argument the caller found to be what its parameter asks (callCallableRaw)
-    uint64_t live = 0;
-    const BindPlan& bp = *c.ci().bindPlan.get();
-    const size_t passed = args.size();
-    for (size_t i = 0; i < passed; i++) {
-        const BindParam& b = bp.pos[i];
-        Value v = std::move(args[i]);
-        if (b.check == LeanNum) wrapNative(v, 64, true, /*isFloat=*/true);   // bindNativeParam's
-        else if (b.check == LeanInt) wrapNative(v, 64, true);
-        else if (v.natBits()) dropNativeTags(v);   // a boxed parameter takes the VALUE
-        paramTakesValue(*this, v);
-        v.readonly = !b.copy;
-        if (b.copy) { v.immutableBind = false; if (b.copyTyped) env->x().varDefault[b.p->name] = Value::typeObj(b.p->type); }
-        itemizeScalar(v);
-        env->pad[b.slot] = std::move(v);
-        live |= (uint64_t)1 << b.slot;
-    }
-    if (passed < bp.pos.size()) live |= bindUnpassed(bp, passed, env);
+    // by the routine's bind plan (BindPlan.h), which the caller found the
+    // arguments to fit (callCallableRaw)
+    const uint64_t live = bindByPlan(*c.ci().bindPlan.get(), args, env);
     env->padLive.fetch_or(live, std::memory_order_release);
     // its own `$_`, as bindRoutineParams gives the slow lane (a plain sub has
     // no `$_` parameter): this lane takes over from the second call on
@@ -8428,9 +8409,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     // A plain sub called plainly takes the lean path. The per-call half of the
     // test: no one-shot register set for this call, nothing that switches the
     // language revision or profiles, and arguments its bind plan takes as
-    // they are — as many as it has parameters, or as many as it requires,
-    // none named, none a Junction (it would autothread), Mu (refused) or a
-    // Buf/Blob (snapshotted for copy-back).
+    // they are (planTakes, BindPlan.cpp).
     if (codeVal.t == VT::Code && codeVal.code() &&
         !rakupp::prof::on && !anyRevSwitch_ && !tcx.topicWriteback && !tcx.pendingRwSlots &&
         !tcx.pendingArgWriter && !tcx.noAutothread && !tcx.loopPhaserCtl && !tcx.forceRoutineFrame &&
@@ -8450,17 +8429,8 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
             }
         }
         if (const BindPlan* bp = plainSubShape(pc) ? pc.ci().bindPlan.get() : nullptr;
-            bp && bp->sig == pc.ci().params && args.size() <= bp->pos.size() && args.size() >= bp->required) {
+            bp && bp->sig == pc.ci().params && planTakes(*bp, args)) {
             bool plainArgs = true;
-            for (auto& a : args)
-                if (isNamedArg(a) || (a.t == VT::Array && isJunction(a)) || isMuTypeObject(a) ||
-                    (a.t == VT::Str && !a.hashKind.empty())) { plainArgs = false; break; }
-            // …and each typed parameter's argument already of its type
-            if (plainArgs && bp->checks)
-                for (size_t i = 0; i < args.size() && plainArgs; i++)
-                    if (const BindParam& b = bp->pos[i]; b.check == LeanCls)
-                        plainArgs = paramObjKind(*b.p) == 1 && paramObjAccepts(*b.p, args[i]);
-                    else plainArgs = leanArgFits(args[i], b.check);
             // …and no `(…)` argument: its List keeps its variables' containers
             // (keepListContainers, after the general binder), so `f(($a, 2))`
             // writes $a. From a sub's second call on, when this path took it,
@@ -10528,15 +10498,18 @@ Value Interpreter::invokeMethodChain(const std::string& name, ClassInfo* startCl
 bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, ValueList& args, const std::vector<ExprPtr>* rwArgs,
                                   bool ownFrame, bool whereVerified, ExecContext::BuiltinFallback* fallback, ExecContext& tcx, Value& out) {
     Callable& c = *codeVal.code();
-    signed char shape = c.ci().plainMeth; if (shape < 0) shape = plainMethodShape(c);   // (decided once: PlainMethod.cpp)
+    signed char shape = c.ci().plainMeth;   // (decided once: PlainMethod.cpp)
+    if (shape < 0 || (shape == 4 && !c.ci().bindPlan.get())) shape = plainMethodShape(c);
     const size_t np = c.ci().params ? c.ci().params->size() : 0;
-    if (!shape || args.size() != np || self.t != VT::Object || !self.obj() ||
+    const BindPlan* bp = shape == 4 ? c.ci().bindPlan.get() : nullptr;
+    if (!shape || (shape == 4 ? !bp || bp->sig != c.ci().params : args.size() != np) || self.t != VT::Object || !self.obj() ||
         rakupp::prof::on || anyRevSwitch_ || tcx.topicWriteback || tcx.pendingRwSlots || tcx.pendingArgWriter || tcx.noAutothread ||
         tcx.loopPhaserCtl || tcx.forceRoutineFrame || !staticEnvs_.empty() || !c.cold().wrappers.empty())
         return false;
     for (ClassInfo* k = self.obj()->cls.get(); k; k = k->parent.get())
         if (k->isMonitor || !k->roleStateEnvs.empty() || !k->roleParamBindings.empty()) return false;
-    for (size_t i = 0; i < np; i++) {   // callCallableRaw's test of a plain sub's arguments
+    if (bp && !planTakesCall(*bp, args)) return false;
+    for (size_t i = 0; i < np && !bp; i++) {   // callCallableRaw's test of a plain sub's arguments
         const Value& a = args[i];
         if (isNamedArg(a) || (a.t == VT::Array && isJunction(a)) || isMuTypeObject(a) || (a.t == VT::Str && !a.hashKind.empty()) ||
             (shape >= 2 && !leanArgFits(a, (*c.ci().params)[i].leanType)) ||   // …and a `where` run by the dispatch, or one whereQuick passes
@@ -10554,8 +10527,8 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
     static const std::string kSelf = "self";
     env->define(kSelf, self);
     if (bodyMayUseTopic(c)) env->define("$_", Value::any());   // its own `$_` (bindRoutineParams)
-    uint64_t live = 0;
-    for (size_t i = 0; i < np; i++) {   // bindParams' simple path, as callPlainSub takes it
+    uint64_t live = bp ? bindByPlanCall(*bp, args, env) : 0;
+    for (size_t i = 0; i < np && !bp; i++) {   // bindParams' simple path, as callPlainSub takes it
         Value v = std::move(args[i]);
         if (v.natBits()) dropNativeTags(v);
         paramTakesValue(*this, v);
