@@ -111,7 +111,7 @@ Each task is local to one routine. They are independent, so they can be done
 in any order and in parallel sessions as long as two sessions do not share a
 file. The order below is by gain over effort.
 
-**Done 2026-12-13:** 1.1 to 1.4. Seven of the thirteen shapes of task 0.2
+**Done 2026-12-13:** 1.1 to 1.5. Seven of the thirteen shapes of task 0.2
 have lost their `known` mark.
 
 | task | commit | measured |
@@ -119,6 +119,7 @@ have lost their `known` mark.
 | 1.1 | `44fb6f86` | `work/tokenizer` 1.07 s → 0.06 s (Rakudo 0.42 s); `match-pos-walk`, `match-continue-walk` linear. More than the row asked: the Match also shares its subject with the string, and `:pos` asks about one position. |
 | 1.2 | `955176e0` | `cliffs/hash-churn` 23,384 Mi → 1,811 Mi; `hash-churn` linear. **The time only.** See 1.2b below. |
 | 1.3, 1.4 | `37265365` | `@a.tail` on 200,000 elements 10.2 Mi → 5,337 instructions a call; `$r.elems` 14.4 Mi → 4,522; `$r[5]` 14.8 Mi → 2,147; five shapes linear. `.join` (row 36) is not in it. |
+| 1.5 | `2f9d2a6d` | `cliffs/channel-pingpong` 827 ms → 4 ms (Rakudo 93); a pool of 4 workers answering 20,000 jobs 60 s → 65 ms; `S17-channel/stress.t` median 6.76 s → 6.01 s over 30 runs each. A wake per channel, not the global `chanWaitFor` the row names. One shape is slower: 200,000 values to four idle readers, 167 ms → 277 ms (Rakudo 231). |
 
 **1.2b, new: a churning hash gives its memory back.** 1.2 sizes the index
 for the entries that are there, which makes the time linear. The entries
