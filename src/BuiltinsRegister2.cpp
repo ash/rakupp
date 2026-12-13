@@ -2104,20 +2104,6 @@ void Interpreter::registerBuiltinsPart4() {
                 std::shared_ptr<ReactCtx> ctx = I.reactStack_.empty() ? nullptr : I.reactStack_.back();
                 return I.spawnTimerWhenever(timerRemainingSecs(s), blk, ctx);
             }
-            // whenever $proc.ready { … } — fires once with the PID if the process
-            // has already run, and does NOT start it (that is `.start`'s job).
-            if (s.t == VT::Hash && s.hashKind == "Promise" &&
-                s.hash()->count("kind") && (*s.hash())["kind"].toStr() == "proc-ready") {
-                Value pidv = Value::nil();
-                if (s.hash()->count("proc") && (*s.hash())["proc"].hash()) {
-                    auto& ph = *(*s.hash())["proc"].hash();
-                    Interpreter::ParStripe g(I, &ph);   // its worker writes the pid (runProcPromise)
-                    auto it = ph.find("pid"); if (it != ph.end()) pidv = it->second;
-                }
-                ValueList one{pidv};
-                try { I.callCallable(blk, one); } catch (NextEx&) {} catch (LastEx&) {} catch (DoneEx&) {}
-                Value t = Value::makeHash(); t.hashKind = "Tap"; return t;
-            }
             // whenever $proc.start { … } — a lazy Proc::Async promise: the process
             // runs when the promise is realized (await does the same); run it NOW,
             // then fire the block once with the finished proc (its .so/.exitcode

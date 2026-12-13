@@ -4225,15 +4225,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             throw RakuError{Value::typeObj("X::AdHoc"), "Too few positionals passed; expected 2 arguments but got 1"};
         if (m == "keep") {
             takeVow();
-            Value v = args.empty() ? Value::boolean(true) : args[0];
-            std::vector<std::function<void()>> fire;
-            // the hash is written under ps->m too: an `await Promise.anyof(…)`
-            // that sees this promise settled reflects it onto the same hash
-            // under that lock, and two unguarded writers can tear a Value
-            auto settle = [&] { (*inv.hash())["status"] = Value::str("Kept"); (*inv.hash())["result"] = v; };
-            if (ps) { std::lock_guard<std::mutex> lk(ps->m); if (!ps->done.v) { ps->result = v; ps->done = true; } settle(); fire.swap(ps->thens); ps->cv.notify_all(); }
-            else settle();
-            for (auto& f : fire) f(); // run `.then` continuations now that it's settled
+            settlePromise(inv, false, args.empty() ? Value::boolean(true) : args[0]);
             return inv;
         }
         if (m == "break") {
@@ -4250,11 +4242,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     c = ex;
                 }
             }
-            std::vector<std::function<void()>> fire;
-            auto settle = [&] { (*inv.hash())["status"] = Value::str("Broken"); (*inv.hash())["cause"] = c; };   // under ps->m, as keep
-            if (ps) { std::lock_guard<std::mutex> lk(ps->m); if (!ps->done.v) { ps->broken = true; ps->cause = c; ps->causeMsg = c.toStr(); ps->done = true; } settle(); fire.swap(ps->thens); ps->cv.notify_all(); }
-            else settle();
-            for (auto& f : fire) f();
+            settlePromise(inv, true, c);
             return inv;
         }
         if (m == "vow") { takeVow(); Value v = inv; v.hashKind = "Vow"; return v; }

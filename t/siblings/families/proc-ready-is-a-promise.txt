@@ -1,0 +1,65 @@
+# `$proc.ready` answered a thing that was a Promise in name only: an `await`
+# of it before the process had started returned Nil at once, so a thread
+# that waited for the process in order to kill it or to write to it went on
+# too early (Roast's S17-procasync/kill.t, test 7, failed whenever the
+# killing thread ran first).
+# The class: `.ready` of a Proc::Async is one Promise, Planned until the
+# process starts and kept with its PID when it does (broken when the program
+# is not there). Whoever reads it, `await`, `.result`, `.status`, `.then`,
+# a `whenever`, an `anyof` or an `allof`, on the thread that starts the
+# process or on another, before the start, after it or after the exit,
+# sees that one promise.
+=== await-ready-on-another-thread-before-the-start
+my $p = Proc::Async.new('sleep', '5'); my $k = start { my $pid = await $p.ready; say $pid ~~ Int; say $p.started; $p.kill; 'killed' }; sleep 0.3; say 'starting'; my $r = await $p.start; say $r.^name; say await $k;
+=== many-processes-killed-from-many-threads
+await ^4 .map: -> $n { start { with Proc::Async.new: 'sleep', '5' -> $p { start { await $p.ready; $n == 3 ?? $p.kill !! $p.kill: (SIGTERM, 'TERM', SIGTERM.value)[$n] }; await $p.start } } }; print 'All done!';
+=== the-same-twenty-times
+for ^20 { my $p = Proc::Async.new('sleep', '5'); my $k = start { await $p.ready; $p.kill(SIGTERM) }; my $r = await $p.start; await $k; print $r.signal, ' ' }; say 'done';
+=== status-before-and-after
+my $p = Proc::Async.new('sleep', '0.1'); my $r = $p.ready; say $r.^name; say $r.status; say ?$r; my $s = $p.start; say (await $r) ~~ Int; say $r.status; say ?$r; await $s; say $r.status; say $p.ready.status;
+=== it-is-one-promise
+my $p = Proc::Async.new('sleep', '0.1'); my $r = $p.ready; say $r === $p.ready; my $s = $p.start; say $r === $p.ready; await $s; say $r === $p.ready; say (await $r) == (await $p.ready);
+=== result-waits-for-the-start
+my $p = Proc::Async.new('sleep', '0.1'); my $s = start { sleep 0.2; await $p.start }; say $p.ready.result ~~ Int; say $p.started; await $s; say $p.ready.result ~~ Int;
+=== then-on-a-ready-not-yet-kept
+my $p = Proc::Async.new('sleep', '0.1'); my $t = $p.ready.then({ say 'then: ', .status, ' ', .result ~~ Int; 7 }); say $t.status; await $p.start; say await $t;
+=== then-on-a-ready-already-kept
+my $p = Proc::Async.new('sleep', '0.1'); await $p.start; my $t = $p.ready.then({ .result ~~ Int }); say await $t; say $t.status;
+=== whenever-ready-before-the-start
+my $p = Proc::Async.new('sleep', '0.1'); react { whenever $p.ready { say 'ready ', $_ ~~ Int }; whenever $p.start { say 'exit ', .exitcode; done } }; say 'after';
+=== whenever-ready-after-the-exit
+my $p = Proc::Async.new('sleep', '0.1'); await $p.start; react { whenever $p.ready { say 'ready ', $_ ~~ Int } }; say 'after';
+=== whenever-ready-with-a-later-start-on-a-thread
+my $p = Proc::Async.new('sleep', '0.1'); my $s = start { sleep 0.2; await $p.start }; react { whenever $p.ready { say 'ready ', $_ ~~ Int; say $p.started } }; say (await $s).exitcode;
+=== anyof-and-allof-over-readies
+my @p = (^3).map: { Proc::Async.new('sleep', '0.1') }; my $any = Promise.anyof(@p.map(*.ready)); my $all = Promise.allof(@p.map(*.ready)); say $any.status, ' ', $all.status; my @s = @p[0].start; await $any; say $any.status, ' ', $all.status; @s.append: @p[1, 2].map(*.start); await $all; say $all.status; say @p.map(*.ready.status); await @s;
+=== anyof-of-a-ready-and-a-timer
+my $p = Proc::Async.new('sleep', '0.1'); await Promise.anyof($p.ready, Promise.in(0.2)); say $p.ready.status; my $s = $p.start; await Promise.anyof($p.ready, Promise.in(5)); say $p.ready.status; await $s;
+=== several-threads-wait-for-one-ready
+my $p = Proc::Async.new('sleep', '0.1'); my @w = (^5).map: { start { await $p.ready } }; sleep 0.1; await $p.start; my @pid = await @w; say @pid.elems, ' ', @pid.unique.elems, ' ', @pid[0] ~~ Int;
+=== the-pid-is-the-process-s-own
+my $p = Proc::Async.new('sh', '-c', 'echo $$'); my $out = ''; $p.stdout.tap({ $out ~= $_ }); my $r = $p.ready; my $s = $p.start; my $pid = await $r; await $s; say $out.trim == $pid; say $pid > 0;
+=== a-program-that-is-not-there
+my $p = Proc::Async.new('no-such-program-of-ours'); my $r = $p.ready; say $r.status; my $s = $p.start; my $x = try await $s; my $y = try await $r; say $y.defined; say $r.status; say $r.cause ~~ Exception; say $r === $p.ready; { await $p.ready; CATCH { default { say 'died' } } };
+=== a-program-that-is-not-there-awaited-on-a-thread
+my $p = Proc::Async.new('no-such-program-of-ours'); my $w = start { (try await $p.ready) // 'no pid' }; sleep 0.1; my $x = try await $p.start; say await $w;
+=== a-program-that-is-not-there-and-a-then
+my $p = Proc::Async.new('no-such-program-of-ours'); my $t = $p.ready.then({ .status }); my $x = try await $p.start; say await $t; my $u = $p.ready.then({ .status }); say await $u;
+=== the-start-promise-of-a-program-that-is-not-there
+my $p = Proc::Async.new('no-such-program-of-ours'); my $s = $p.start; my $x = try await $s; say $s.status; say $x.defined;
+=== ready-is-not-ours-to-keep
+my $p = Proc::Async.new('sleep', '0.1'); { $p.ready.keep(1); CATCH { default { say .^name } } }; { $p.ready.break('no'); CATCH { default { say .^name } } }; say $p.ready.status; await $p.start; say $p.ready.status;
+=== two-processes-two-readies
+my $a = Proc::Async.new('sleep', '0.1'); my $b = Proc::Async.new('sleep', '0.1'); await $a.start; say $a.ready.status, ' ', $b.ready.status; say $a.ready === $b.ready; await $b.start; say $b.ready.status; say (await $a.ready) == (await $b.ready);
+=== write-to-a-process-once-it-is-ready
+my $p = Proc::Async.new('cat', :w); my $out = ''; $p.stdout.tap({ $out ~= $_ }); my $w = start { await $p.ready; await $p.print("hello\n"); $p.close-stdin; 'wrote' }; sleep 0.2; my $s = $p.start; say await $w; await $s; print $out;
+=== before-the-start-they-say-so
+my $p = Proc::Async.new('cat', :w); for <kill close-stdin> -> $m { $p."$m"(); CATCH { default { say .^name, ': ', .message } } }; { await $p.print('x'); CATCH { default { say .^name } } }; say $p.started; say $p.ready.status;
+=== kill-straight-after-the-start
+my $p = Proc::Async.new('sleep', '5'); my $s = $p.start; $p.kill(SIGTERM); my $r = await $s; say $r.signal; say $r.exitcode; say $p.ready.status;
+=== the-ready-of-a-finished-process
+my $p = Proc::Async.new('true'); my $r = await $p.start; say $r.exitcode; say (await $p.ready) ~~ Int; say $p.ready.status; say $p.ready.result == await $p.ready;
+=== ready-kept-in-a-variable-and-passed-on
+sub wait-for(Promise $r) { await $r }; my $p = Proc::Async.new('sleep', '0.1'); my %h = r => $p.ready; my @a = $p.ready, $p.ready; my $s = $p.start; say wait-for(%h<r>) ~~ Int; say @a.map(*.status); say @a[0] === %h<r>; await $s;
+=== what-a-ready-is
+my $p = Proc::Async.new('sleep', '0.1'); my $r = $p.ready; say $r ~~ Promise; say $r.WHAT; say $r.defined; my $s = $p.start; await $r; say $r.WHAT === Promise; say $p.pid === $r; say $p.pid.status; await $s;

@@ -6,6 +6,59 @@
 #include "Sandbox.h"
 
 namespace rakupp {
+
+// Keep or break promise `p` with `v`. The state its waiters sleep on and the
+// status its hash shows change under one lock (an `await Promise.anyof(…)`
+// that sees the promise settled reflects it onto the same hash under that
+// lock, and two unguarded writers can tear a Value); the `.then`
+// continuations run after it is released.
+void Interpreter::settlePromise(Value p, bool broken, const Value& v) {
+    auto ps = p.ext() ? std::static_pointer_cast<PromiseState>(p.ext()) : nullptr;
+    std::vector<std::function<void()>> fire;
+    auto show = [&] {
+        (*p.hash())["status"] = Value::str(broken ? "Broken" : "Kept");
+        (*p.hash())[broken ? "cause" : "result"] = v;
+    };
+    if (ps) {
+        std::lock_guard<std::mutex> lk(ps->m);
+        if (!ps->done.v) {
+            if (broken) { ps->broken = true; ps->cause = v; ps->causeMsg = v.toStr(); }
+            else ps->result = v;
+            ps->done = true;
+        }
+        show(); fire.swap(ps->thens); ps->cv.notify_all();
+    } else show();
+    for (auto& f : fire) f();
+}
+
+// The promise `.ready` of a Proc::Async gave out, settled once from what is
+// known of the process: nothing before `.start`; then broken with X::OS when
+// the program is not there, kept with the PID when there is one. A process
+// that is started and has neither yet is left Planned unless `final`.
+// Nothing to do when nobody asked for the promise. Call it WITHOUT the
+// process's lock: the waiters' continuations run from here.
+void Interpreter::procReadySettle(const Value& proc, bool final) {
+    Value p, with; bool broken = false;
+    {
+        ParStripe g(*this, proc.hash());
+        auto& h = *proc.hash();
+        auto it = h.find("ready-promise");
+        if (it == h.end() || h.count("ready-settled")) return;
+        auto pid = h.find("pid");
+        if (pid == h.end() && !h.count("started") && !h.count("spawn-token")) return;
+        std::string why = procSpawnMissing(proc);
+        if (why.empty() && pid == h.end()) {
+            if (!final) return;
+            why = "Failed to spawn process";
+        }
+        if (!why.empty()) { broken = true; with = makeTypedEx("X::OS", {{"os-error", Value::str(why)}}, why); }
+        else with = pid->second;
+        p = it->second;
+        h["ready-settled"] = Value::boolean(true);
+    }
+    settlePromise(p, broken, with);
+}
+
 static long long g_spawnedSeq = 0;
 // A Version's string as Rakudo spells it: the parts its `.comb(/:r '*' || \d+ ||
 // <.alpha>+/)` finds, joined by dots, and a trailing `+` or `-` kept. So any other
@@ -1593,19 +1646,6 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             return s;
         }
         if (m == "w") return Value::boolean(inv.hash()->count("w") != 0);   // opened for writing
-        // `.pid` — a Promise kept with the process id once it has started
-        if (m == "pid") {
-            auto pit = inv.hash()->find("pid");
-            if (pit != inv.hash()->end()) {
-                auto ps = std::make_shared<PromiseState>();
-                Value p = Value::makeHash(); p.hashKind = "Promise"; p.extM() = ps;
-                ps->done = true; ps->result = pit->second;
-                (*p.hash())["status"] = Value::str("Kept");
-                (*p.hash())["result"] = ps->result;
-                return p;
-            }
-            ValueList none; return methodCall(inv, "ready", none);
-        }
         // `.started` — has `.start` been called (the same marks the second-start check reads)
         if (m == "started")
             return Value::boolean(inv.hash()->count("pid") || inv.hash()->count("spawn-token") ||
@@ -1723,7 +1763,12 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             // move left `.status` Planned and the taps silent for as long as the
             // program did something else (`sleep 1; say $p.status`), and an
             // `anyof` that timed out took the process down with it.
-            if (inv.hash()->count("spawn-token")) {
+            const bool spawned = inv.hash()->count("spawn-token");
+            // whoever waits for `.ready` goes on from here, and a `.then` of it
+            // runs: outside the process's lock, which that code may want
+            releaseProc();
+            procReadySettle(inv);
+            if (spawned) {
                 Value lazyP = pr;
                 Value drive; drive.t = VT::Code; drive.setCode(makePayload<Callable>());
                 drive.code()->ciM().builtin = [lazyP](Interpreter& I2, ValueList&) mutable -> Value {
@@ -1732,7 +1777,6 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                     procv.hashKind = "Proc";
                     return procv;
                 };
-                releaseProc();
                 return spawnPromise(drive);
             }
             return pr;
@@ -1744,37 +1788,25 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             if (it != inv.hash()->end() && it->second.arr()) *out.arr() = *it->second.arrS();
             return out;
         }
-        // `.ready` is Rakudo's "the process has started" Promise, kept with the
-        // PID — real from `.start` on, now that the spawn is eager. One consulted
-        // BEFORE the start has no PID to give and answers Nil — which is also
-        // what Rakudo before 2018.04 did, and what Sparrow6's
-        // `whenever $proc.ready` (an empty body) expects either way.
-        if (m == "ready") {
-            // started already: kept with the PID
-            auto pit = inv.hash()->find("pid");
-            if (pit != inv.hash()->end()) {
-                auto ps = std::make_shared<PromiseState>();
-                Value p = Value::makeHash(); p.hashKind = "Promise"; p.extM() = ps;
-                ps->done = true; ps->result = pit->second;
-                (*p.hash())["status"] = Value::str("Kept");
-                (*p.hash())["result"] = ps->result;
-                return p;
+        // `.ready`, and `.pid`, which is the same thing: ONE Promise a process,
+        // Planned until the process starts and kept with its PID when it does
+        // (procReadySettle). It was a look at the process's state made at the
+        // moment of the `await`: one made before the start answered Nil at
+        // once, and a thread that waited for the process in order to kill it
+        // went on to kill what was not there yet.
+        if (m == "ready" || m == "pid") {
+            Value p;
+            auto it = inv.hash()->find("ready-promise");
+            if (it != inv.hash()->end()) p = it->second;
+            else {
+                p = Value::makeHash(); p.hashKind = "Promise"; p.extM() = std::make_shared<PromiseState>();
+                (*p.hash())["status"] = Value::str("Planned");
+                (*p.hash())["vowed"] = Value::boolean(true);   // not the program's to keep
+                (*inv.hash())["ready-promise"] = p;
             }
-            // a program that is not there: the promise is broken, with X::OS
-            if (std::string why = procSpawnMissing(inv); !why.empty()) {
-                auto ps = std::make_shared<PromiseState>();
-                Value p = Value::makeHash(); p.hashKind = "Promise"; p.extM() = ps;
-                ps->done = true; ps->broken = true;
-                ps->cause = makeTypedEx("X::OS", {{"os-error", Value::str(why)}}, why);
-                ps->causeMsg = why;
-                (*p.hash())["status"] = Value::str("Broken");
-                return p;
-            }
-            Value pr = Value::makeHash(); pr.hashKind = "Promise";
-            (*pr.hash())["kind"] = Value::str("proc-ready");
-            (*pr.hash())["proc"] = inv;
-            (*pr.hash())["status"] = Value::str("Planned");
-            return pr;
+            releaseProc();
+            procReadySettle(inv);   // started already: it is kept by now
+            return p;
         }
         // $cat.bind-stdin($echo.stdout) — one process's stream wired straight
         // into another's stdin, as a REAL pipe between the two children. Both

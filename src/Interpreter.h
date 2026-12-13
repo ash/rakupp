@@ -5105,6 +5105,12 @@ public:
     // or broken by hand), an anyof/allof combinator (folded from its members, a
     // nested combinator included), anything else by its stored status.
     static bool promiseSettled(const Value& p);
+    // Keep (or break) promise `p` with `v`: its waiters wake, its hash shows the
+    // status, its `.then` continuations run. (MethodCallPart1c.cpp)
+    void settlePromise(Value p, bool broken, const Value& v);
+    // Settle the promise a Proc::Async's `.ready` gave out from what is known
+    // of the process now; `final`: the spawn has been tried, no PID will come.
+    void procReadySettle(const Value& proc, bool final = false);
     // `.then` on an anyof/allof: run `fn` once the combinator settles, at once
     // if it already has (see the definition for how the members are watched).
     void thenCombinator(const Value& combo, std::function<void()> fn);

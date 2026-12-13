@@ -1,0 +1,140 @@
+=== await-ready-on-another-thread-before-the-start
+| starting
+| True
+| True
+| Proc
+| killed
+[exit 0]
+=== many-processes-killed-from-many-threads
+| All done!
+[exit 0]
+=== the-same-twenty-times
+| 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 done
+[exit 0]
+=== status-before-and-after
+| Promise
+| Planned
+| False
+| True
+| Kept
+| True
+| Kept
+| Kept
+[exit 0]
+=== it-is-one-promise
+| True
+| True
+| True
+| True
+[exit 0]
+=== result-waits-for-the-start
+| True
+| True
+| True
+[exit 0]
+=== then-on-a-ready-not-yet-kept
+| Planned
+| then: Kept True
+| 7
+[exit 0]
+=== then-on-a-ready-already-kept
+| True
+| Kept
+[exit 0]
+=== whenever-ready-before-the-start
+| ready True
+| exit 0
+| after
+[exit 0]
+=== whenever-ready-after-the-exit
+| ready True
+| after
+[exit 0]
+=== whenever-ready-with-a-later-start-on-a-thread
+| ready True
+| True
+| 0
+[exit 0]
+=== anyof-and-allof-over-readies
+| Planned Planned
+| Kept Planned
+| Kept
+| (Kept Kept Kept)
+[exit 0]
+=== anyof-of-a-ready-and-a-timer
+| Planned
+| Kept
+[exit 0]
+=== several-threads-wait-for-one-ready
+| 5 1 True
+[exit 0]
+=== the-pid-is-the-process-s-own
+| True
+| True
+[exit 0]
+=== a-program-that-is-not-there
+| Planned
+| False
+| Broken
+| True
+| True
+| died
+[exit 0]
+=== a-program-that-is-not-there-awaited-on-a-thread
+| no pid
+[exit 0]
+=== a-program-that-is-not-there-and-a-then
+| Broken
+| Broken
+[exit 0]
+=== the-start-promise-of-a-program-that-is-not-there
+| Broken
+| False
+[exit 0]
+=== ready-is-not-ours-to-keep
+| X::Promise::Vowed
+| X::Promise::Vowed
+| Planned
+| Kept
+[exit 0]
+=== two-processes-two-readies
+| Kept Planned
+| False
+| Kept
+| False
+[exit 0]
+=== write-to-a-process-once-it-is-ready
+| wrote
+| hello
+[exit 0]
+=== before-the-start-they-say-so
+| X::Proc::Async::MustBeStarted: Process must be started first before calling 'kill'
+| X::Proc::Async::MustBeStarted: Process must be started first before calling 'close-stdin'
+| X::Proc::Async::MustBeStarted
+| False
+| Planned
+[exit 0]
+=== kill-straight-after-the-start
+| 15
+| 0
+| Kept
+[exit 0]
+=== the-ready-of-a-finished-process
+| 0
+| True
+| Kept
+| True
+[exit 0]
+=== ready-kept-in-a-variable-and-passed-on
+| True
+| (Kept Kept)
+| True
+[exit 0]
+=== what-a-ready-is
+| True
+| (Promise)
+| True
+| True
+| True
+| Kept
+[exit 0]

@@ -1848,6 +1848,7 @@ void Interpreter::runProcPromise(Value& promise, double timeoutSec) {
         outTaps = viewTaps("taps");
         errTaps = viewTaps("taps-err");
     }
+    procReadySettle(proc, /*final=*/true);
     finishTaps("taps", outTaps);
     finishTaps("taps-err", errTaps);
     {

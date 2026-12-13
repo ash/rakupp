@@ -7623,13 +7623,6 @@ bool Interpreter::promiseSettled(const Value& p) {
     auto k = h.find("kind");
     const std::string kind = k != h.end() ? k->second.toStr() : std::string();
     if (kind == "timer") return timerRemainingSecs(p) <= 0;
-    // `$proc.ready` keeps no state of its own either: it is ready once its
-    // process has been started (the process itself runs lazily, see "proc")
-    if (kind == "proc-ready") {
-        auto pr = h.find("proc");
-        return pr != h.end() && pr->second.hash() &&
-               (pr->second.hash()->count("started") || pr->second.hash()->count("pid"));
-    }
     if (kind == "anyof" || kind == "allof") {
         // anyof: kept once one member has settled; allof: once every one has
         // (a broken member does not fail it); no members at all: kept

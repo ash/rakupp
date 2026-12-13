@@ -1238,14 +1238,6 @@ void Interpreter::registerBuiltinsPart5() {
                 Value pv = fin->second; pv.hashKind = "Proc";
                 return pv;
             }
-            if (kind == "proc-ready") {
-                if (p.hash()->count("proc") && (*p.hash())["proc"].hash()) {
-                    auto& ph = *(*p.hash())["proc"].hash();
-                    Interpreter::ParStripe g(I, &ph);   // its worker writes the pid (runProcPromise)
-                    auto it = ph.find("pid"); if (it != ph.end()) return it->second;
-                }
-                return Value::nil();
-            }
             auto it = p.hash()->find("result"); return it != p.hash()->end() ? it->second : p; // plain/old-style
         };
         if (a.size() == 1 && a[0].t == VT::Array) {
