@@ -215,10 +215,19 @@ in the sub lane (as calls they cost 90 instructions a call), and the named
 argument itself, the Pair the caller builds, is now most of what is left
 (about 900 instructions over the positional call).
 
-Open: step 4 (blocks), a method called on a type object (`class-method`,
-7,795: `callPlainMethod` takes instances only), defaults that are not
-literals, native optionals, roles and subsets as types, `@` and `%`
-parameters, and the Pair a named argument is passed in.
+**Done 2026-12-13 (`05350938`), step 4 for blocks with a signature:** a
+pointy block takes `callPlainSub` on a sub's terms, minus what makes a
+routine one (`return`, `$_`, `$/`, `&?ROUTINE`, the redispatch floor, the
+decontainerized last value). On the walk: `closure` 5,104 → 3,782,
+`closure-capture` 5,468 → 4,146; a plain sub call is 21 instructions dearer
+(3,795 → 3,816).
+
+Open: a bare `{ … }` block and a WhateverCode (`block-topic` 4,671, target
+3,600: no signature, and a topic that may be written back to the caller's
+element), a method called on a type object (`class-method`, 7,795:
+`callPlainMethod` takes instances only), defaults that are not literals,
+native optionals, roles and subsets as types, `@` and `%` parameters, and
+the Pair a named argument is passed in.
 
 **Steps:**
 1. The plan structure and its builder, with no caller. A debug switch dumps
