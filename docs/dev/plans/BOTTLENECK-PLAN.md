@@ -203,9 +203,22 @@ the plan: arguments are moved, not copied, into slots; no `std::map`, no
 the cost was not in `bindParams` but in leaving the lean lane, which costs
 1,600 to 4,000 instructions a call; so each step below is "this shape takes
 the lane", and `bindParams` stays the lane's fallback and the one place that
-words a refusal. Open: step 3 (named), step 4 (blocks), methods
-(`callPlainMethod` reads `Param`, not the plan), defaults that are not
-literals, native optionals, roles and subsets as types.
+words a refusal.
+
+**Done 2026-12-13 (`805583d6`), step 3:** the plan describes named `$`
+parameters (optional, literal default, required, typed, `is copy`, aliased),
+and `callPlainMethod` has a fourth shape that binds by the plan. On the walk:
+`sub-named` 10,449 → 4,992 with no allocation (it made six a call),
+`method-named` 9,026 → 4,576. A plain method call is 42 instructions dearer
+(4,030 → 4,072). What was learnt: `planTakes` and `bindByPlan` must be inline
+in the sub lane (as calls they cost 90 instructions a call), and the named
+argument itself, the Pair the caller builds, is now most of what is left
+(about 900 instructions over the positional call).
+
+Open: step 4 (blocks), a method called on a type object (`class-method`,
+7,795: `callPlainMethod` takes instances only), defaults that are not
+literals, native optionals, roles and subsets as types, `@` and `%`
+parameters, and the Pair a named argument is passed in.
 
 **Steps:**
 1. The plan structure and its builder, with no caller. A debug switch dumps
