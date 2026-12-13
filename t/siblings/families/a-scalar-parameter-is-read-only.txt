@@ -1,0 +1,50 @@
+# A `$` parameter was read-only only when its argument came by position:
+# `sub f(:$n) { $n = 5 }` wrote, and so did `sub f($a = 2) { $a = 5 }` and
+# `sub f($a?) { $a = 5 }`.
+# The class: a `$` parameter holds a value the body cannot assign to, however
+# the value came (by position, by name, through an alias, from a flattened
+# hash, from a default, or not at all) and whatever declares it (a sub, a
+# multi, a method, a pointy block), unless it is `is copy`, `is rw`, `is raw`
+# or an attribute (`:$!x`).
+=== a-named-argument
+sub f(:$n) { $n = 5; CATCH { default { return .message } }; $n }; say f(n => 1); say f(:n(2)); my $v = 3; say f(n => $v); say f(:$v) if False; say $v;
+=== a-named-argument-nobody-passed
+sub f(:$n) { $n = 5; CATCH { default { return 'died' } }; $n }; say f(); sub g(Int :$n) { $n = 5; CATCH { default { return 'died' } }; $n }; say g();
+=== a-named-default
+sub f(:$n = 3) { $n = 5; CATCH { default { return .message } }; $n }; say f(); say f(n => 1); sub g(:$n = 'a') { $n ~= 'b'; CATCH { default { return 'died' } }; $n }; say g(), g(n => 'x');
+=== a-required-named-and-an-alias
+sub f(:$n!) { $n = 5; CATCH { default { return .message } }; $n }; say f(n => 1); sub g(:n($m)) { $m = 5; CATCH { default { return .message } }; $m }; say g(n => 1); sub h(:a(:$b)) { $b = 5; CATCH { default { return 'died' } }; $b }; say h(a => 1), h(b => 1);
+=== a-named-from-a-flattened-hash
+sub f(:$n, :$m = 2) { $n = 5; CATCH { default { return .message } }; $n }; my %o = n => 1; say f(|%o); my %e; say f(|%e); sub g(:$n, :$m = 2) { $m = 5; CATCH { default { return 'died' } }; $m }; say g(|%o), g(|%e), g(m => 3);
+=== a-positional-default
+sub f($a = 2) { $a = 5; CATCH { default { return .message } }; $a }; say f(); say f(1); sub g($a, $b = 'x') { $b ~= 'y'; CATCH { default { return 'died' } }; $b }; say g(1), g(1, 'z');
+=== an-optional-positional
+sub f($a?) { $a = 5; CATCH { default { return .message } }; $a }; say f(); say f(1); sub g(Str $a?) { $a = 'x'; CATCH { default { return 'died' } }; $a }; say g(), g('s');
+=== increments-and-appends
+sub f(:$n = 1) { $n++; CATCH { default { return 'died' } }; $n }; say f(), f(n => 2); sub g($a = 1) { ++$a; CATCH { default { return 'died' } }; $a }; say g(), g(2); sub h(:$s = 'a') { $s ~= 'b'; CATCH { default { return 'died' } }; $s }; say h(), h(s => 'x'); sub k($a = 1) { $a += 2; CATCH { default { return 'died' } }; $a }; say k(), k(5);
+=== methods-on-what-it-holds-still-work
+sub f(:$n = [1, 2]) { $n.push(3); $n.elems }; say f(), f(n => [1]); sub g($h = {}) { $h<k> = 1; $h.keys.join }; say g(), g({ a => 1 }).chars; sub h(:$n) { $n.push(3); $n }; my @a = 1, 2; h(n => @a); say @a;
+=== is-copy-stays-writable
+sub f(:$n is copy) { $n = 5; $n }; say f(n => 1), f(); sub g(:$n is copy = 3) { $n++; $n }; say g(), g(n => 7); sub h($a is copy = 2) { $a = 5; $a }; say h(), h(1); sub k($a? is copy) { $a = 5; $a }; say k(), k(1); my $v = 1; f(n => $v); say $v;
+=== is-rw-and-is-raw-reach-the-caller
+sub f(:$n! is rw) { $n = 5 }; my $v = 1; f(n => $v); say $v; sub g($a is rw) { $a = 6 }; g($v); say $v; sub h(:$n is raw) { $n = 7 }; h(n => $v); say $v; sub k($a is raw) { $a = 8 }; k($v); say $v;
+=== attributes-bound-in-a-signature
+class A { has $.x; submethod BUILD(:$!x = 3) { $!x = $!x + 1 } }; say A.new.x, A.new(x => 10).x; class B { has $.x; submethod BUILD(:$!x) { $!x++ } }; say B.new(x => 4).x; class E { has $.x; method set($!x) { $!x ~= '!'; self } }; say E.new.set('a').x; class F { has $.x is rw; submethod BUILD(:$!x = 1) { } }; my $o = F.new; $o.x = 9; say $o.x;
+=== a-method-and-a-submethod
+class C { method m($a = 2) { $a = 5; CATCH { default { return 'died' } }; $a }; method n(:$a) { $a = 5; CATCH { default { return 'died' } }; $a }; method o($a?) { $a = 5; CATCH { default { return 'died' } }; $a } }; say C.m, C.m(1), C.n, C.n(a => 1), C.o, C.new.o(1), C.new.n(:a);
+=== a-pointy-block-and-an-anonymous-sub
+my $f = -> $a = 2 { $a = 5; CATCH { default { 'died' } }; }; say $f(), $f(1); my $g = -> $a? { $a = 5; CATCH { default { 'died' } }; }; say $g(), $g(1); my $h = -> :$n { $n = 5; CATCH { default { 'died' } }; }; say $h(), $h(n => 1); my $s = sub (:$n = 1) { $n = 5; CATCH { default { return 'died' } }; $n }; say $s(), $s(n => 2);
+=== a-multi
+multi f(:$n!) { $n = 5; CATCH { default { return 'died n' } }; $n }; multi f($a = 2) { $a = 5; CATCH { default { return 'died a' } }; $a }; say f(n => 1), f(), f(1); multi g(Int $a, :$o = 1) { $o = 2; CATCH { default { return 'died' } }; $o }; say g(1), g(1, o => 3);
+=== bound-on-and-then-written
+sub f(:$n) { my $m := $n; $m = 7; CATCH { default { return 'died' } }; $n }; say f(n => 1), f(); sub g($a = 2) { my $b := $a; $b = 7; CATCH { default { return 'died' } }; $a }; say g(), g(1);
+=== passed-on-to-an-is-rw-parameter
+sub w($b is rw) { $b = 9 }; sub f($a = 2) { w($a); CATCH { default { return 'died' } }; $a }; say f(), f(1); sub g(:$n) { w($n); CATCH { default { return 'died' } }; $n }; say g(), g(n => 1);
+=== the-caller-s-variable-is-untouched
+sub f(:$n, :$m = 0) { try { $n = 5 }; try { $m = 6 }; ($n, $m) }; my $v = 1; my $u = 2; say f(n => $v, m => $u); say $v, $u; sub g($a = 0, $b?) { try { $a = 5 }; try { $b = 6 }; ($a, $b) }; say g($v, $u); say $v, $u;
+=== the-same-on-every-call
+sub f($a, $b = 2, :$n = 3) { $b = 5; CATCH { default { return 'b' } }; 'wrote' }; say f(1) for ^3; sub g($a, $b = 2, :$n = 3) { $n = 5; CATCH { default { return 'n' } }; 'wrote' }; say g(1), g(1), g(1, 2, n => 4), g(1);
+=== a-sigilless-default
+sub f(\a = 2) { a = 5; CATCH { default { return .message } }; a }; say f(); sub g(\a) { a = 5; CATCH { default { return .message } }; a }; say g(2); my $v = 1; say g($v), $v;
+=== writes-of-another-kind
+sub f($a) { $a //= 5; CATCH { default { return 'died' } }; $a }; my $t = Int; say f($t); sub g($a) { $a ||= 5; CATCH { default { return 'died' } }; $a }; say g(0); sub h($a) { ($a, my $z) = 1, 2; CATCH { default { return 'died' } }; $a }; say h(0); sub k($a) { for $a { $_ = 9 }; CATCH { default { return 'died' } }; $a }; say k(2);

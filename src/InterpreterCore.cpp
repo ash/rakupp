@@ -5096,6 +5096,16 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
         slotBuf = pp.name; slotBuf += ' '; slotBuf += std::to_string(idx);
         return slotBuf;                               // no Raku identifier has a space
     };
+    // A `$` parameter is read-only however its value came: an argument passed by
+    // position (below) or by name, a default, or nothing at all. Only the first
+    // was: `sub f(:$n) { $n = 5 }`, `sub f($a = 2) { $a = 5 }` and
+    // `sub f($a?) { $a = 5 }` all wrote. (`is copy` is a fresh container, `is rw`
+    // and `is raw` the caller's; an attributive `:$!x` IS the attribute.)
+    auto valueOnly = [](const Param& p, Value& v, bool passed) {
+        if (p.isCopy || (p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.'))) return;
+        if (p.sigil == '$' && !(passed && (p.isRw || p.isRaw))) v.readonly = true;
+        else if (p.sigil == '\\' && !passed && !p.slurpy) v.readonly = v.immutableBind = true;   // `\a = 2`: the value itself
+    };
     size_t pi = 0;
     // `sub f(::T, T $a)` — a type capture names the type of whatever was bound, and
     // a LATER parameter spelled `T` is constrained by it. The name was bound into
@@ -5409,6 +5419,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                     bv = coerceToType(bv, p.type);
                 if (p.sigil == '$' && !p.isRaw) itemizeScalar(bv);   // as a positional `$` does
                 if (p.sigil == '$' && p.isCopy) bv.readonly = bv.immutableBind = false;   // …and its `is copy`
+                valueOnly(p, bv, true);
                 if (!p.name.empty() || !p.subSig) env->define(slotName(p, pidx), bv);
                 if (!p.captureName.empty())
                     env->define(p.captureName, bv.t == VT::Type ? bv : Value::typeObj(bv.typeName()));
@@ -5419,6 +5430,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 if (!p.coerce && !p.type.empty()) dv = coerceViaSubset(dv, p.type);
                 if (p.coerce && !p.type.empty())
                     coerceParam(p, dv); // `IO:D() :$cwd = $*CWD` coerces the DEFAULT too, as an argument is
+                valueOnly(p, dv, false);
                 env->define(slotName(p, pidx), dv);
                 if (!p.captureName.empty())
                     env->define(p.captureName, dv.t == VT::Type ? dv : Value::typeObj(dv.typeName()));
@@ -5431,6 +5443,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                                 "Required named parameter '" + bareName + "' not passed"};
             else { refuseUnpassedDefinite(p);
                    Value dv = unpassedDefault(p.type, p.sigil, blockParams, env.get());
+                   valueOnly(p, dv, false);
                    env->define(slotName(p, pidx), dv);
                    // `:$!t` with nothing passed still STORES its default in $!t, as
                    // Rakudo's binder does: Any, or the parameter's type, through the
@@ -5589,10 +5602,13 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             // …and a coercion type coerces it as it would an argument (`IO() $f = 'x'`
             // is an IO::Path, so a `where *.f` sees one); coerceParam checks the source type
             if (p.coerce && !p.type.empty() && p.sigil == '$') coerceParam(p, dv);
+            valueOnly(p, dv, false);
             env->define(slotName(p, pidx), std::move(dv));
         } else {
             refuseUnpassedDefinite(p);
-            env->define(slotName(p, pidx), unpassedDefault(p.type, p.sigil, blockParams, env.get()));
+            Value dv = unpassedDefault(p.type, p.sigil, blockParams, env.get());
+            valueOnly(p, dv, false);
+            env->define(slotName(p, pidx), std::move(dv));
         }
     }
 

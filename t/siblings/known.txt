@@ -638,3 +638,4 @@ list-readers-in-place/typed-and-native-arrays
 channel-readers-wait/a-whenever-and-a-slow-sender
 loop-control-in-a-called-block/where-rakudo-s-own-answer-is-odd
 proc-ready-is-a-promise/the-start-promise-of-a-program-that-is-not-there
+a-scalar-parameter-is-read-only/writes-of-another-kind

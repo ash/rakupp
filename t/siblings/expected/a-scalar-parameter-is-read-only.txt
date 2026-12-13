@@ -1,0 +1,109 @@
+=== a-named-argument
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| 3
+[exit 0]
+=== a-named-argument-nobody-passed
+| died
+| died
+[exit 0]
+=== a-named-default
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| dieddied
+[exit 0]
+=== a-required-named-and-an-alias
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| dieddied
+[exit 0]
+=== a-named-from-a-flattened-hash
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| dieddieddied
+[exit 0]
+=== a-positional-default
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| dieddied
+[exit 0]
+=== an-optional-positional
+| Cannot assign to a readonly variable or a value
+| Cannot assign to a readonly variable or a value
+| dieddied
+[exit 0]
+=== increments-and-appends
+| dieddied
+| dieddied
+| dieddied
+| dieddied
+[exit 0]
+=== methods-on-what-it-holds-still-work
+| 32
+| k2
+| [1 2 3]
+[exit 0]
+=== is-copy-stays-writable
+| 55
+| 48
+| 55
+| 55
+| 1
+[exit 0]
+=== is-rw-and-is-raw-reach-the-caller
+| 5
+| 6
+| 7
+| 8
+[exit 0]
+=== attributes-bound-in-a-signature
+| 411
+| 5
+| a!
+| 9
+[exit 0]
+=== a-method-and-a-submethod
+| dieddieddieddieddieddieddied
+[exit 0]
+=== a-pointy-block-and-an-anonymous-sub
+| NilNil
+| NilNil
+| NilNil
+| dieddied
+[exit 0]
+=== a-multi
+| died ndied adied a
+| dieddied
+[exit 0]
+=== bound-on-and-then-written
+| dieddied
+| dieddied
+[exit 0]
+=== passed-on-to-an-is-rw-parameter
+| dieddied
+| dieddied
+[exit 0]
+=== the-caller-s-variable-is-untouched
+| (1 2)
+| 12
+| (1 2)
+| 12
+[exit 0]
+=== the-same-on-every-call
+| b
+| b
+| b
+| nnnn
+[exit 0]
+=== a-sigilless-default
+| Cannot modify an immutable Int (2)
+| Cannot modify an immutable Int (2)
+| 55
+[exit 0]
+=== writes-of-another-kind
+| died
+| died
+| died
+| died
+[exit 0]
