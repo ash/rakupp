@@ -30,7 +30,7 @@ const std::set<std::string>& testExports(); // CallCheck.cpp: the names `use Tes
 bool arithOpKnown(const std::string& op);    // InterpreterOperators.cpp: applyArith knows `op`
 bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // codegen/Operators.cpp
 std::string classRefusal(const ClassDecl*, const std::set<std::string>&); std::string coreDeferRefusal(const ClassDecl*, const std::map<std::string, ClassDecl*>&); bool ancestorDeclares(const ClassDecl*, const std::string& m, const std::map<std::string, ClassDecl*>&, bool& unknown); const char* bufParamRefusal(const Program&, const std::string& src); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&); bool nativeMemoryField(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
-bool multiDefers(const std::vector<SubDecl*>& cands); bool protoNotCandidate(const SubDecl*); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
+bool multiDefers(const std::vector<SubDecl*>& cands); bool multiOptionalOverlap(const std::vector<SubDecl*>&); bool protoNotCandidate(const SubDecl*); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
                               int (*)(const SubDecl*));   // codegen/MultiOrder.cpp
 std::string introspectionRefusal(const Program&, bool evalCut); bool introspectiveCallName(const std::string&); // codegen/Introspection.cpp
 const char* routineIntrospectionRefusal(const Program&);
@@ -9736,6 +9736,7 @@ struct Codegen {
                 if (pp.named && !pp.slurpy)           return "a named parameter";
             }
         if (nativeWidthTie(cands)) return "natives of one family and two widths"; if (multiDefers(cands)) return "a candidate that defers (`callsame`, `nextsame`, …)";
+        if (multiOptionalOverlap(cands)) return "candidates an optional parameter lets take the same call";
         bool unknown = false;
         if (ancestorDeclares(cd, mname, classDecls_, unknown)) return "a candidate in a parent class";
         if (unknown) return "a parent class this compilation cannot see";

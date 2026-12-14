@@ -1,0 +1,193 @@
+# Candidates that tie on their types are settled by arity: the one that takes
+# exactly the positionals the call passes wins, whatever the declaration
+# order. `multi m($k, $p = W, *%o)` declared before `multi m($k, *%o)` kept
+# `m(12, :probs(…))`, and Math::Regressionizer's .quantile-regression then
+# forwarded both `:probabilities` and `:probs` to a sub that takes one of them.
+# The class: among tied candidates none of which needs a bind check, exactly
+# one of exact arity takes the call; with a bind check (a named parameter, a
+# `where`, a sub-signature) the earlier declaration does.
+=== sub-optional-first
+multi a($k, $p = 1) { 'opt' }
+multi a($k) { 'exact' }
+say a(1);
+say a(1, 2);
+=== sub-exact-first
+multi a($k) { 'exact' }
+multi a($k, $p = 1) { 'opt' }
+say a(1);
+say a(1, 2);
+=== sub-question-mark
+multi a($k, $p?) { 'opt' }
+multi a($k) { 'exact' }
+say a(1);
+=== sub-named-slurpy
+multi a($k, $p = 1, *%o) { 'opt' }
+multi a($k, *%o) { 'exact' }
+say a(1);
+say a(1, :x);
+say a(1, 2, :x);
+=== sub-no-arguments
+multi a($p?) { 'opt' }
+multi a() { 'exact' }
+say a();
+say a(1);
+=== sub-two-optionals
+multi a($k, $p = 1, $q = 2) { 'opt2' }
+multi a($k) { 'exact' }
+say a(1);
+say a(1, 2);
+=== sub-typed
+multi a(Int $k, Str $p = 'x') { 'opt' }
+multi a(Int $k) { 'exact' }
+say a(1);
+=== sub-array-param
+multi a(@k, $p = 1) { 'opt' }
+multi a(@k) { 'exact' }
+say a([1, 2]);
+=== sub-exact-is-the-longer
+multi a($k, $p = 1, $q = 2) { 'opt' }
+multi a($k, $p) { 'exact' }
+say a(1, 2);
+=== sub-narrower-type-still-wins
+multi a(Int $k, $p = 1) { 'Int opt' }
+multi a($k) { 'Any exact' }
+say a(1);
+say a('s');
+=== sub-three-candidates
+multi a($k, $p = 1) { 'opt1' }
+multi a($k, $p = 1, $q = 2) { 'opt2' }
+multi a($k) { 'exact' }
+say a(1);
+=== sub-neither-exact
+multi a($k, $p = 1, $q = 2) { 'opt2' }
+multi a($k, $p = 1) { 'opt1' }
+say a(1);
+=== sub-neither-exact-two-args
+multi a($k, $p = 1, $q = 2) { 'opt2' }
+multi a($k, $p = 1) { 'opt1' }
+say a(1, 2);
+=== sub-is-default
+multi a($k, $p = 1) is default { 'opt default' }
+multi a($k) { 'exact' }
+say a(1);
+=== sub-slurpy-against-optional
+multi a($k, *@r) { 'slurpy' }
+multi a($k, $p = 1) { 'opt' }
+say a(1);
+say a(1, 2);
+=== sub-named-on-both
+multi a($k, $p = 1, :$n) { 'opt' }
+multi a($k, :$m) { 'exact' }
+say a(1);
+=== sub-named-on-both-exact-first
+multi a($k, :$m) { 'exact' }
+multi a($k, $p = 1, :$n) { 'opt' }
+say a(1);
+=== sub-named-on-the-optional
+multi a($k, $p = 1, :$n) { 'opt' }
+multi a($k) { 'exact' }
+say a(1);
+=== sub-named-on-the-exact
+multi a($k, $p = 1) { 'opt' }
+multi a($k, :$n) { 'exact' }
+say a(1);
+=== sub-where-on-both
+multi a($k where * > 0, $p = 1) { 'opt' }
+multi a($k where * > 0) { 'exact' }
+say a(1);
+=== sub-where-on-the-optional
+multi a($k where * > 0, $p = 1) { 'opt' }
+multi a($k) { 'exact' }
+say a(1);
+say a(-1);
+=== sub-subsignature
+multi a(($x, $y), $p = 1) { 'opt' }
+multi a(($x, $y)) { 'exact' }
+say a((1, 2));
+=== sub-nextsame
+multi a($k, $p = 1) { 'opt' }
+multi a($k) { 'exact+' ~ (callsame() // 'none') }
+say a(1);
+=== sub-proto
+proto a(|) {*}
+multi a($k, $p = 1) { 'opt' }
+multi a($k) { 'exact' }
+say a(1);
+=== sub-flattened-arguments
+multi a($k, $p = 1, *%o) { 'opt' }
+multi a($k, *%o) { 'exact' }
+my @pos = 1,;
+my %named = x => 1;
+say a(|@pos, |%named);
+=== sub-in-a-loop
+multi a($k, $p = 1) { 'opt' }
+multi a($k) { 'exact' }
+my %seen;
+%seen{ a($_) }++ for ^500;
+%seen{ a($_, 2) }++ for ^500;
+say %seen.sort;
+=== method-optional-first
+class C {
+    multi method m($k, $p = 1) { 'opt' }
+    multi method m($k) { 'exact' }
+}
+say C.m(1);
+say C.new.m(1, 2);
+=== method-exact-first
+class C {
+    multi method m($k) { 'exact' }
+    multi method m($k, $p = 1) { 'opt' }
+}
+say C.m(1);
+=== method-named-slurpy-forwards
+class C {
+    proto method m(|) {*}
+    multi method m($k, $p = Whatever, *%o) { 'A:' ~ self.m(:$k, :$p, |%o) }
+    multi method m($k, *%o) { 'B:' ~ self.m(:$k, |%o) }
+    multi method m(:$k, :q(:$p) = Whatever, *%o) { "C p={$p.gist} o={%o.raku}" }
+}
+say C.m(12, q => [0.1, 0.9]);
+say C.m(12);
+say C.m(12, [0.5]);
+=== method-inherited
+class P { multi method m($k, $p = 1) { 'opt' } }
+class C is P { multi method m($k) { 'exact' } }
+class D is P { multi method m($k, $p = 1, $q = 2) { 'child opt' } }
+say C.m(1);
+say D.m(1);
+=== method-in-a-role
+role R {
+    multi method m($k, $p = 1) { 'opt' }
+    multi method m($k) { 'exact' }
+}
+class C does R { }
+say C.m(1);
+=== method-private-and-sub-inside
+class C {
+    multi sub h($k, $p = 1) { 'opt' }
+    multi sub h($k) { 'exact' }
+    method m { h(1) }
+}
+say C.m;
+=== multi-new
+class C {
+    has $.how;
+    multi method new($k, $p = 1) { self.bless(how => 'opt') }
+    multi method new($k) { self.bless(how => 'exact') }
+}
+say C.new(1).how;
+=== operator
+multi infix:<zz>($a, $b, $c = 1) { 'opt' }
+multi infix:<zz>($a, $b) { 'exact' }
+say 1 zz 2;
+=== postcircumfix-call
+class C {
+    multi method CALL-ME($k, $p = 1) { 'opt' }
+    multi method CALL-ME($k) { 'exact' }
+}
+say C.new.(1);
+=== cando-keeps-both
+multi a($k, $p = 1) { 'opt' }
+multi a($k) { 'exact' }
+say &a.cando(\(1)).elems;
+say &a.cando(\(1, 2)).elems;

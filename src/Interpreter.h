@@ -3838,7 +3838,11 @@ public:
     void checkAttrParamStore(Value& v, const Value& self, const std::string& bare, bool wasNil);
     // a short type name resolved where the routine was declared (InterpreterCore.cpp)
     bool typeMatchesInScope(const Value& v, const std::string& type, Env* scope);
-    bool multiTie(const Value& a, const Value& b);
+    // `npos`: how many positionals the call passes
+    bool multiTie(const Value& a, const Value& b, size_t npos);
+    // Does Rakudo bind this candidate to learn whether it takes a call (a named
+    // parameter, a `where`, a literal, a sub-signature, a type capture, a subset)?
+    bool multiNeedsBindCheck(const std::vector<Param>& params) const;
     // Does this method's implicit `*%_` take the call's unclaimed named arguments?
     // Every method's does — but one declared in an `is hidden` class has none (Rakudo)
     bool methodTakesAnyNamed(const Callable& c, const ValueList& args);

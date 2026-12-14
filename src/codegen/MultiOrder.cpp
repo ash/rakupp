@@ -135,6 +135,33 @@ bool multiDefers(const std::vector<SubDecl*>& cands) {
     return found;
 }
 
+// Could two candidates take the same number of positionals, one of them through
+// an optional parameter? The interpreter settles such a pair by type and then
+// by exact arity (`($k)` takes `m(1)` from `($k, $p = 1)` whatever the order);
+// the native method dispatcher takes the first declared, so the group is the
+// interpreter's. (multiOrderRefusal says the same of a multi sub's tie.)
+bool multiOptionalOverlap(const std::vector<SubDecl*>& cands) {
+    std::vector<Shape> shapes;
+    for (const SubDecl* d : cands) {
+        Shape s;
+        for (auto& p : d->params) {
+            if (p.invocant) continue;
+            if (p.slurpy) { if (p.sigil != '%') s.unbounded = true; continue; }
+            if (p.named) continue;
+            s.max++;
+            if (!p.defaultVal && !p.optional) s.req++;
+        }
+        shapes.push_back(s);
+    }
+    for (size_t i = 0; i < shapes.size(); i++)
+        for (size_t j = i + 1; j < shapes.size(); j++) {
+            const Shape& a = shapes[i]; const Shape& b = shapes[j];
+            if (a.req == a.max && b.req == b.max) continue;
+            if ((a.unbounded || b.req <= a.max) && (b.unbounded || a.req <= b.max)) return true;
+        }
+    return false;
+}
+
 std::string multiOrderRefusal(const std::vector<SubDecl*>& sorted, const std::vector<const Program*>& units,
                               int (*natCount)(const SubDecl*)) {
     if (multiDefers(sorted))

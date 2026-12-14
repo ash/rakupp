@@ -2589,24 +2589,45 @@ bool Interpreter::typeMatchesResolved(const Value& v, const std::string& type) {
     return typeMatchesArg(Value::typeObj(have), want);
 }
 
-bool Interpreter::multiTie(const Value& a, const Value& b) {
+bool Interpreter::multiNeedsBindCheck(const std::vector<Param>& params) const {
+    for (auto& p : params) {
+        if (p.invocant) continue;
+        if ((p.named && !p.slurpy) || p.whereExpr || p.hadWhere || p.litVal || p.subSig || p.typeCapture || p.codeSig ||
+            (!p.type.empty() && (p.type == "UInt" || subsets_.count(p.type)))) return true;
+    }
+    return false;
+}
+
+bool Interpreter::multiTie(const Value& a, const Value& b, size_t npos) {
     const Callable* ca = a.code();
     const Callable* cb = b.code();
     if (!ca || !cb || !ca->ci().params || !cb->ci().params) return false;
     if (ca->ci().isDefaultCand || cb->ci().isDefaultCand || ca->ci().pkg != cb->ci().pkg) return false;
-    auto positional = [](const Callable* c, std::vector<const Param*>& out) -> bool {
+    auto positional = [](const Callable* c, std::vector<const Param*>& out, size_t& req) -> bool {
         for (auto& p : *c->ci().params) {
             if (p.invocant) continue;
             if (p.named) return false;
             if (p.pastDoubleSemi) break;
-            if (p.slurpy || p.optional || p.defaultVal || p.whereExpr || p.hadWhere || p.litVal ||
+            if (p.slurpy || p.whereExpr || p.hadWhere || p.litVal ||
                 p.subSig || p.coerce || p.typeCapture || (p.sigil != '$' && p.sigil != '\\')) return false;   // (`\a` dispatches as `$a`)
             out.push_back(&p);
+            if (!p.optional && !p.defaultVal) req++;
         }
         return true;
     };
     std::vector<const Param*> pa, pb;
-    if (!positional(ca, pa) || !positional(cb, pb) || pa.size() != pb.size()) return false;
+    size_t ra = 0, rb = 0;
+    if (!positional(ca, pa, ra) || !positional(cb, pb, rb) || ra != rb) return false;
+    // With an optional positional on either side, the two tie over the
+    // parameters both declare, unless one takes exactly the call's positionals
+    // and wins by that (candidateBeats): `($k, $p = 1)` beside `($k, $p = 1,
+    // $q = 2)` is ambiguous for one argument and for two.
+    if (pa.size() != ra || pb.size() != rb) {
+        if ((pa.size() == ra && ra == npos) || (pb.size() == rb && rb == npos)) return false;
+        pa.resize(std::min(pa.size(), pb.size()));
+        pb.resize(pa.size());
+    }
+    if (pa.size() != pb.size()) return false;
     // nothing BEFORE a `;;` to tell them apart: `multi a(;; Any $b)` beside
     // `multi a(;; Int $a)` is as ambiguous as two identical signatures
     if (pa.empty()) {
@@ -2670,8 +2691,10 @@ bool Interpreter::multiTie(const Value& a, const Value& b) {
 void Interpreter::throwIfAmbiguous(const Callable& c, const Value* best, const Value* const* matched,
                                    int n, const ValueList& as) {
     std::vector<const Value*> tied;
+    size_t npos = 0;
+    for (auto& a : as) if (!isNamedArg(a)) npos++;
     for (int i = 0; i < n; i++)
-        if (matched[i] != best && multiTie(*best, *matched[i])) tied.push_back(matched[i]);
+        if (matched[i] != best && multiTie(*best, *matched[i], npos)) tied.push_back(matched[i]);
     if (tied.empty()) return;
     tied.insert(tied.begin(), best);
     std::string prof;

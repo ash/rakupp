@@ -6722,7 +6722,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
     // its arity is the placeholder count
     if (positional.empty() && !slurpy && !cand.code()->ci().placeholders.empty()) {
         if (pos.size() != cand.code()->placeholderPos()) return -1;
-        return 1;
+        return 3;
     }
     if (pos.size() < required) return -1;
     if (!slurpy && pos.size() > total) return -1;
@@ -6815,7 +6815,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         for (auto& a : args) if (isNamedArg(a)) rest.push_back(a);
         int s = scoreCandidate(tv, rest);
         if (s < 0) return -1;
-        score += 2 + s;
+        score += 2 + (s >> 1);
     }
     std::map<std::string, std::string> typeCaps; // `::T` → the captured type's name
     for (size_t i = 0; i < positional.size() && i < pos.size(); i++) {
@@ -7539,9 +7539,12 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
     // A slurpy candidate is the LEAST-specific tiebreaker: at equal specificity a
     // fixed-arity candidate wins (`multi f(){}` beats `multi f(*@a){}` on `f()`),
     // but a more-constrained slurpy still beats a plainer fixed one. Encode that as
-    // the low bit so it only decides otherwise-equal scores; matches stay >= 0.
+    // bit 1 so it only decides otherwise-equal scores; matches stay >= 0. Bit 0
+    // says the candidate takes EXACTLY the call's positionals and needs no bind
+    // check: candidateBeats reads it for two candidates nothing else separates.
     if (perParam) { perParam->push_back(kMeta); perParam->push_back(reqNamedOk); }
-    return score * 2 + (slurpy ? 0 : 1);
+    const bool exact = !slurpy && required == total && pos.size() == total && !multiNeedsBindCheck(params);
+    return score * 4 + (slurpy ? 0 : 2) + (exact ? 1 : 0);
 }
 
 // Rakudo compares candidates PER PARAMETER: one is preferred only when it is no
@@ -7717,11 +7720,17 @@ static bool candidateBeats(Interpreter& I, const Value& cand, const std::vector<
         if (candidateNarrowerByType(I, cand, *best)) return true;
         if (candidateNarrowerByType(I, *best, cand)) return false;
     }
-    if (betterCandidate(vec, s, bestVec, bestScore)) return true;
-    if (s == bestScore && vec == bestVec && candidateNarrowerByType(I, cand, *best)) return true;
-    const bool tieRule = (cand.code() && cand.code()->ci().isDefaultCand && best->code() && !best->code()->ci().isDefaultCand) ||
-                         (candRw && !bestRw);
-    return tieRule && !betterCandidate(bestVec, bestScore, vec, s) && !candidateNarrowerByType(I, *best, cand);
+    const int sc = s & ~1, sb = bestScore & ~1;   // (bit 0 is the exact-arity flag, read last)
+    if (betterCandidate(vec, sc, bestVec, sb)) return true;
+    if (sc == sb && vec == bestVec && candidateNarrowerByType(I, cand, *best)) return true;
+    if (betterCandidate(bestVec, sb, vec, sc) || candidateNarrowerByType(I, *best, cand)) return false;
+    const bool candDef = cand.code() && cand.code()->ci().isDefaultCand, bestDef = best->code() && best->code()->ci().isDefaultCand;
+    if ((candDef && !bestDef) || (candRw && !bestRw)) return true;
+    // A tie, then, and EXACT ARITY settles it whatever the declaration order:
+    // `($k)` takes `f(1)` from `($k, $p = 1)`. Not from an `is default`, and not
+    // when either needs a bind check: Rakudo tries those in declaration order.
+    return (s & 1) && !(bestScore & 1) && !bestDef && !(bestRw && !candRw) && best->code() &&
+           best->code()->ci().params && !I.multiNeedsBindCheck(*best->code()->ci().params);
 }
 static size_t currentThreadStackSize() {
 #if defined(_WIN32)
