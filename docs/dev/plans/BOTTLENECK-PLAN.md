@@ -488,11 +488,42 @@ a scope inside the frame or in the frame's name map over the slot.
 A bare block is now cheaper to call than a pointy one, which binds through
 its plan. t/siblings/families/a-bare-block-s-topic-is-the-one-in-force.txt.
 
+**The loop variable's slot, 2026-12-15.** What a plain `for` binds once an
+iteration, each `-> $x` and the `$_` of a loop that names no variable, has a
+slot in the body's own pad, next to the body's `my`s. The loop puts the pad
+on the iteration's scope before it binds, and a read in the body is an
+index. The topic keeps the slot when the body writes it: the way back to the
+element asks the scope with `local()`, which sees the map and the pad. Not
+slotted: a loop that binds by a signature, by reference, by unpacking, on a
+worker, or as a statement modifier.
+
+| per iteration (walk) | before | after |
+|---|--:|--:|
+| `for @a { $s += $_ }` | 1,882 | 1,806 |
+| `for @a -> $x { $s += $x }` | 1,716 | 1,593 |
+| `for 1..N { $s += $_ }` | 1,351 | 1,235 |
+| `for @a { my $y = $_ + 1; $s += $y }` | 3,560 | 3,149 |
+| `for @a -> $x { my $y = $x + 1; $s += $y }` | 3,385 | 2,926 |
+| `for @a.kv -> $i, $v { $s += $i + $v }` | 3,184 | 2,766 |
+| `for @a -> $x, $y { $s += $x + $y }` | 1,487 | 1,280 |
+
+A scope with a pad is asked for a name it does not hold at the cost of one
+more hash, which `~~` paid three times a match for `$_`; the layout records
+where its `$_` is (`PadLayout::topicAt`) and `type-user` is 5,294 where it
+was 5,341. t/siblings/families/a-loop-s-variable-is-this-iteration-s-element.txt.
+
+What the measuring showed beside it, none of it done: a statement costs
+about 550 instructions before it does anything (`$y = 3` in a loop body),
+a `my $y = 3` in a loop body about 900, and a `given` about 3,000 to enter,
+of which its read of `$_` is 100.
+
 What is left of this task, in the order the numbers give: a bare block
 that writes its topic keeps the name map and the general path, and so do a
-block that says `next` and a WhateverCode; the `$_` of a `for` or `given`
-body is still a name in the loop's scope (the node is reused, the read is a
-hash and a compare); `sub-1`, `closure` and `method`
+block that says `next` and a WhateverCode; the loop still binds through
+`Env::define`, one hash of the name an iteration in a body that declares
+(a store straight into the slot needs lines `execForStmt` does not have:
+it is one under its ceiling); the `$_` of a `given` body is still a name;
+`sub-1`, `closure` and `method`
 have not moved (3,839, 3,811 and 4,070 on the walk), and their profile is
 flat: `callPlainSub` 13%, `eval` 8%, `evalAssign` 6%, the thread-local read
 4%, no line above 3%. The walk lane also pays 65 instructions a call for a

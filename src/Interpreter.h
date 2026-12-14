@@ -883,6 +883,10 @@ struct PadLayout {
     // a `$*x` among the names: without one, a dynamic lookup passing this
     // frame need not probe its pad (dynInFrame)
     bool holdsDynamic = false;
+    // `$_`'s slot, or -1: a bare block's or a loop body's own topic. What
+    // binds a topic in a scope for a moment (`~~`) asks here, with no name to
+    // hash (Env::localTopic).
+    int topicAt = -1;
     void markShared(int s, const std::string& why) {
         if ((sharedMask >> s) & 1) return;
         sharedMask |= (uint64_t)1 << s;
@@ -904,6 +908,7 @@ struct PadLayout {
         byName.emplace(n, s);
         noteNameBound(n);   // (before the slot can ever be live: see g_coreEnumNameBound)
         if (n.size() > 1 && n[1] == '*') holdsDynamic = true;
+        if (n.size() == 2 && n[0] == '$' && n[1] == '_') topicAt = s;
         return s;
     }
 };
@@ -1237,6 +1242,29 @@ struct Env {
         if (name.size() == 4 && name[0] == 's' && name == "self") selfSlot = &slot;
         return slot;
     }
+    // local(), define() and undefine() for `$_`, which `~~` does around every
+    // match: the layout says where its slot is (PadLayout::topicAt), so a scope
+    // that has a pad for other names is not asked for `$_` by name three times.
+    Value* localTopic() {
+        if (!vars.empty()) { auto it = vars.find(kTopic()); if (it != vars.end()) return it->second.deref(); }
+        Value* p = layout ? padSlotIfLive(layout->topicAt) : nullptr;
+        return p ? p->deref() : nullptr;
+    }
+    void defineTopic(Value v) {
+        const int at = layout ? layout->topicAt : -1;
+        if (at < 0) { vars[kTopic()] = std::move(v); return; }
+        pad[at] = std::move(v);
+        padLive.fetch_or((uint64_t)1 << at, std::memory_order_release);
+        if (!vars.empty()) vars.erase(kTopic());
+    }
+    void undefineTopic() {
+        if (!vars.empty()) vars.erase(kTopic());
+        const int at = layout ? layout->topicAt : -1;
+        if (at < 0) return;
+        padLive.fetch_and(~((uint64_t)1 << at), std::memory_order_release);
+        pad[at] = Value();
+    }
+    static const std::string& kTopic() { static const std::string k = "$_"; return k; }
     // Iteration that sees BOTH stores — for the introspection walkers
     // (breakSelfClosures, replNames, the __stash__ dump).
     template <typename F>

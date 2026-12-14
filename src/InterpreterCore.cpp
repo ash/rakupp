@@ -237,9 +237,9 @@ struct TopicAlias {
     void flush() {
         if (!slot || !sc) return;
         Value* s = home.now(slot); slot = nullptr;
-        auto it = sc->vars.find("$_");
-        if (it == sc->vars.end() || !topicChanged(it->second, orig)) return;
-        Value v = it->second;
+        Value* tv = sc->localRaw("$_");   // (the name map, or the body's pad: a loop's topic has a slot there)
+        if (!tv || !topicChanged(*tv, orig)) return;
+        Value v = *tv;
         if (I && !natT.empty()) I->nativeElemStore(natT, v, 'o');
         if (I && guard.t == VT::Array) v = I->elemAliasStore(guard, std::move(v));
         *s = std::move(v);
@@ -2981,7 +2981,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     if (it0 == h->end()) continue; // removed by an earlier iteration
                     Value w = it0->second;
                     auto scope = makeSlabShared<Env>();
-                    scope->parent = tctx().cur;
+                    scope->parent = tctx().cur; attachBlockPad(fs->body.get(), scope.get());   // (see freshScope)
                     Value pv; // pairs mode: shared pairVal carries mutations back
                     if (vmode == 1) scope->define(tvar, w);
                     else if (vmode == 2) {
@@ -2993,8 +2993,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                                             i == 0, i + 1 == keys.size(), col);
                     if (vmode == 3) applyW(keys[i], pv.pairVal() ? *pv.pairVal() : w);
                     else {
-                        auto it = scope->vars.find(vmode == 2 ? fs->vars[1] : tvar);
-                        applyW(keys[i], it != scope->vars.end() ? *it->second.deref() : w);
+                        Value* tv = scope->local(vmode == 2 ? fs->vars[1] : tvar);
+                        applyW(keys[i], tv ? *tv : w);
                     }
                     if (!cont) break;
                 }
@@ -3679,6 +3679,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 if (scope) scope->cycleNoteKeptSlots();
                 scope = makeSlabShared<Env>();
                 scope->parent = tctx().cur;
+                // the body's own pad, BEFORE the loop binds: what a plain loop binds has a slot there (Pads.cpp,
+                // ForStmt), and what the loop reads back after the body is asked for with local(), which sees both
+                attachBlockPad(fs->body.get(), scope.get());
             } else {
                 // reuse buckets, drop last iteration's bindings — all but the
                 // topic's node, which the define that follows refills
@@ -3772,9 +3775,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     if (aliasSlots[i]) scope->define(var, *aliasSlots[i]);
                     bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0,
                                             i + 1 == aliasSlots.size(), col);
-                    auto it = scope->vars.find(var);
-                    if (aliasSlots[i] && it != scope->vars.end())
-                        listAliasWriteBack(*this, *aliasSlots[i], *it->second.deref(),
+                    Value* tv = scope->local(var);
+                    if (aliasSlots[i] && tv)
+                        listAliasWriteBack(*this, *aliasSlots[i], *tv,
                                            i < aliasGuards.size() ? aliasGuards[i] : Value::any());
                     if (!cont) break;
                 }
@@ -3876,9 +3879,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 freshScope();
                 scope->define(var, kv.second);
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, i + 1 == n, col);
-                auto it = scope->vars.find(var);
-                if (it != scope->vars.end()) {
-                    const Value& nv = *it->second.deref();
+                if (Value* tv = scope->local(var)) {
+                    const Value& nv = *tv;
                     kv.second = vGuard.t == VT::Array && !sameBoundValue(nv, kv.second) ? elemAliasStore(vGuard, nv) : nv;
                 }
                 i++;
@@ -3950,9 +3952,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 const bool last = !elemAt(i + 1, nx);
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, last, col, rb);
                 if (rw) {
-                    auto it = scope->vars.find(var);
-                    if (it != scope->vars.end()) {
-                        Value& nv = *it->second.deref();   // (the topic: rebound next time round)
+                    if (Value* tv = scope->local(var)) {
+                        Value& nv = *tv;   // (the topic: rebound next time round)
                         natBack(nv, i);
                         if (walk.left()) { if (i < walk.held->size()) (*walk.held)[i] = nv; }
                         else if (listv.packedLive() && i < pa->w.size() && plainWordValue(nv, pa->isNum)) {
@@ -4147,9 +4148,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, !pulls && (pick ? i + 1 ==
                                         pick->second.size() : reversed ? i + 1 == n0 : atEnd(i + 1)), col, rb);
                 if (walk.sync(arr), rw) {   // (a body that refilled the Array: the write goes to what the walk reads)
-                    auto it = scope->vars.find(var);
-                    if (it != scope->vars.end() && !(wasHole && sameBoundValue(*it->second.deref(), *holeDflt))) {
-                        Value& nv = *it->second.deref();   // (the topic: rebound next time round)
+                    Value* tv = scope->local(var);
+                    if (tv && !(wasHole && sameBoundValue(*tv, *holeDflt))) {
+                        Value& nv = *tv;   // (the topic: rebound next time round)
                         natBack(nv, pi);
                         if (elemGuard.t == VT::Array) {
                             bool changed;
@@ -4364,7 +4365,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
     for (size_t i = 0; haveItem(i) && dropRead(i); i += nvars) {
         if (!scope || scope.use_count() > 1) {
             if (scope) scope->cycleNoteKeptSlots();
-            scope = makeSlabShared<Env>(); scope->parent = tctx().cur;
+            scope = makeSlabShared<Env>(); scope->parent = tctx().cur; attachBlockPad(fs->body.get(), scope.get());   // (see freshScope)
         }
         else if (loopVars.empty()) { static const std::string kTopic = "$_"; scope->clearBindingsKeeping(&kTopic, 1); }
         else scope->clearBindingsKeeping(loopVars.data(), loopVars.size());
@@ -24510,15 +24511,15 @@ Value Interpreter::evalBinary(Binary* b) {
                                 static_cast<VarExpr*>(b->rhs.get())->name == "$_";
         Value outerTopic;
         if (rhsIsTopic) outerTopic = eval(b->rhs.get());
-        Value* topicSlot = tctx().cur->local("$_");
+        Value* topicSlot = tctx().cur->localTopic();
         bool hadLocalTopic = topicSlot != nullptr;
         Value savedTopic = hadLocalTopic ? *topicSlot : Value::any();
-        tctx().cur->define("$_", lTopic);
+        tctx().cur->defineTopic(lTopic);
         auto restoreTopic = [&] {
             // define() may have moved the name into the pad, so re-ask rather
             // than reusing the pointer from before it ran.
-            if (hadLocalTopic) { if (Value* s = tctx().cur->local("$_")) *s = savedTopic; }
-            else tctx().cur->undefine("$_");   // (the map entry, or a pad slot the define made live)
+            if (hadLocalTopic) { if (Value* s = tctx().cur->localTopic()) *s = savedTopic; }
+            else tctx().cur->undefineTopic();   // (the map entry, or a pad slot the define made live)
         };
         Value r;
         try { r = rhsIsTopic ? outerTopic : eval(b->rhs.get()); } catch (...) { restoreTopic(); throw; }

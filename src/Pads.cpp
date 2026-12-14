@@ -717,10 +717,17 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
     // variable, as with the map. A block whose `my`s overflow the mask keeps
     // the map.
     std::vector<std::pair<PadLayout*, int>> blockLayouts;   // (layout, line), for the sharing sweep
-    auto blockLayout = [&](Block* b) -> const PadLayout* {
+    // (`loopNames`: what the loop binds for this body, in its first slots)
+    auto blockLayout = [&](Block* b, const std::vector<std::string>* loopNames = nullptr) -> const PadLayout* {
         if (!b) return nullptr;
         auto L = std::make_shared<PadLayout>();
         L->inlineBlock = true;
+        if (loopNames)
+            for (auto& n : *loopNames) {
+                const int at = L->add(n);
+                // (`m/…/` and a `.method` in a `start` block reach it with no reference this pass counts)
+                if (n == g_topicName) L->markShared(at, "the topic, which is also read by name");
+            }
         collectDecls(*L, b->stmts);
         if (L->names.empty() || L->names.size() > 64) return nullptr;
         b->padLayout = L;
@@ -775,6 +782,9 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
     // = f()) == 2 { … }`) must stay declared when the expression ends.
     int topicOff = 0;
     struct TopicOff { int& n; bool on; TopicOff(int& n, bool on = true) : n(n), on(on) { n += on; } ~TopicOff() { n -= on; } };
+    // …and a loop whose `$_` has a slot of its own is a binder this pass DOES
+    // know: under its body the count starts again from none
+    struct TopicOn { int& n; int was; bool on; TopicOn(int& n, bool on) : n(n), was(n), on(on) { if (on) n = 0; } ~TopicOn() { if (on) n = was; } };
 
     // Unary operators whose operand runs immediately, in this frame. Anything
     // not listed (gather, start, lazy, supply, react, …) is not entered.
@@ -789,7 +799,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                 auto* v = const_cast<VarExpr*>(static_cast<const VarExpr*>(e));
                 if (!v->declare && !v->viaPseudoPkg && !v->pkgSymbol && !v->processScoped) {
                     auto it = active.find(v->name);
-                    if (it != active.end() && !(topicOff && it->second.slot == topicAt && it->second.L == layout.get())) {
+                    if (it != active.end() && !(topicOff && v->name == g_topicName)) {
                         v->padSlot = it->second.slot;
                         v->padOwner = (const void*)it->second.L;
                     }
@@ -937,11 +947,35 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                     }
                     if (f->body) {
                         size_t mark = undo.size();
-                        TopicOff off(topicOff);
+                        // What a plain loop binds once an iteration has a slot in
+                        // its body's pad, which execForStmt puts on the iteration's
+                        // scope before it binds: each `-> $x`, and `$_` when the
+                        // loop names no variable. Not what a loop binds some other
+                        // way: by a signature, by reference (`<->`, `is rw`, `is
+                        // raw`), unpacked, on a worker, or in the scope around a
+                        // statement modifier.
+                        // t/siblings/families/a-loop-s-variable-is-this-iteration-s-element.txt.
+                        std::vector<std::string> loopNames;
+                        bool plain = !f->modifier && !f->hyper && !f->destructure && !f->rwVars && !f->emptyPointy &&
+                                     f->params.empty();
+                        for (auto t : f->varTraits) if (t) plain = false;
+                        if (plain) {
+                            for (auto& n : f->vars) if (n[0] == '$' && slottable(n)) loopNames.push_back(n);
+                            if (f->vars.empty()) loopNames.push_back(g_topicName);
+                        }
+                        const PadLayout* L = f->modifier ? nullptr
+                                           : blockLayout(f->body.get(), loopNames.empty() ? nullptr : &loopNames);
+                        const bool topicIn = L && f->vars.empty() && L->byName.count(g_topicName);
+                        TopicOff off(topicOff, !topicIn);
+                        TopicOn on(topicOff, topicIn);
                         for (auto& n : f->vars) deactivate(n);
                         for (auto& p : f->params) deactivate(p.name);
-                        if (f->modifier) self(self, f->body->stmts, nullptr);
-                        else body(f->body.get());
+                        if (L)
+                            for (auto& n : loopNames) {
+                                auto it = L->byName.find(n);
+                                if (it != L->byName.end()) activate(n, it->second, L);
+                            }
+                        self(self, f->body->stmts, L);
                         popTo(mark);
                     }
                     break;
