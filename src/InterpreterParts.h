@@ -8,6 +8,7 @@
 //   InterpreterCalls.cpp       calls, method invocation, lvalues and the assignment helpers
 //   InterpreterRegex.cpp       regexes, substitution, grammars and hyperoperators
 //   InterpreterOperators.cpp   operators, mixins, phasers, gather, reductions and subscripts
+//   Pads.cpp                   the pad pass: slot layouts and the references annotated with them, which slots another thread may reach
 //   InterpreterCore.cpp        the hot paths: every function the perf-guard kernels spend time in, kept together so they inline into each other and reach tctx() directly
 #pragma once
 #include "CNumeric.h"

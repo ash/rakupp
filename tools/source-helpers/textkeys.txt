@@ -17,7 +17,7 @@ DocLinks.cpp 13
 Highlight.cpp 7
 HostResources.cpp 1
 IStr.h 1
-Interpreter.cpp 21
+Interpreter.cpp 20
 Interpreter.h 3
 InterpreterBinding.cpp 28
 InterpreterCalls.cpp 16
@@ -37,6 +37,7 @@ MethodCallPart3.cpp 14
 MethodCallTail.cpp 15
 ModuleScan.cpp 1
 OperatorProps.cpp 1
+Pads.cpp 1
 Parser.cpp 68
 Parser.h 2
 ParserPackages.cpp 1
