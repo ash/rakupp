@@ -2786,11 +2786,11 @@ struct Codegen {
                 auto codeEnd = [](Expr* x) { return x && x->kind != NK::Whatever && hasStarLit(x); };
                 if (codeEnd(r->from.get()) || codeEnd(r->to.get()))
                     unsupported("a range with a WhateverCode endpoint");
-                // integer literal endpoints keep the direct construction; anything else
-                // goes through rtRangeVal so string ranges ('a'..'z') materialise via succ
-                if (r->from->kind == NK::IntLit && r->to->kind == NK::IntLit &&
-                    static_cast<IntLit*>(r->from.get())->big.empty() &&
-                    static_cast<IntLit*>(r->to.get())->big.empty()) // a bigint endpoint must not truncate
+                // integer literal endpoints are built directly, but not a bigint, nor one at int64's edge (it reads as
+                // no end: kRangeRunaway); anything else goes through rtRangeVal ('a'..'z' materialises via succ)
+                auto plainInt = [](Expr* x) { const IntLit* l = x->kind == NK::IntLit ? static_cast<IntLit*>(x) : nullptr;
+                    return l && l->big.empty() && l->v > -9000000000000000000LL && l->v < 9000000000000000000LL; };
+                if (plainInt(r->from.get()) && plainInt(r->to.get()))
                     return "Value::range((" + ex(r->from.get()) + ").toInt(), (" + ex(r->to.get()) + ").toInt(), "
                          + (r->exFrom ? "true" : "false") + ", " + (r->exTo ? "true" : "false") + ")";
                 return "rtRangeVal(" + ex(r->from.get()) + ", " + ex(r->to.get()) + ", "

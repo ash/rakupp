@@ -792,6 +792,16 @@ Value Interpreter::prefixNumeric(const std::string& op, const Value& v) {
             if (op == "-") sp = -sp;
             return std::isfinite(sp) ? Value::integer((long long)sp) : Value::number(sp);
         }
+        // …and one whose Int ends are carried (a BigInt, or an Int at the edge
+        // of int64) is counted from them, as `.elems` counts it: its fields
+        // saturate and flatten() hands back a prefix, so `+(1..10**30)` was
+        // 1000000.
+        if (const RangeEnds* re = rangeEnds(v); re && re->from.t == VT::Int && re->to.t == VT::Int && g_applyArith) {
+            Value n = g_applyArith("+", g_applyArith("-", re->to, re->from),
+                                   Value::integer(1 - (v.rExFrom() ? 1 : 0) - (v.rExTo() ? 1 : 0)));
+            if (g_applyArith("<", n, Value::integer(0)).truthy()) n = Value::integer(0);
+            return op == "-" ? g_applyArith("-", Value::integer(0), n) : n;
+        }
     }
     // Numeric context of a list/array/hash/range is its element count —
     // except a Proc / Proc::Async, which numifies to its exit status (+$proc).
@@ -3285,6 +3295,16 @@ static Value endlessRangeEnd(const Value& v, bool high) {
 // does every endless LAZY list — its elements do not follow from its bounds.
 // A merely lazy operand is drained and folded in full, and refused only when it
 // will not drain.
+// The built-in operator a reducer stands for: "" for a block, a user's routine
+// or a wrapped operator, which no answer from the ends may speak for.
+std::string reducerOpName(const Value& code) {
+    if (code.t != VT::Code || !code.code()) return {};
+    const auto& ci = code.code()->ci();
+    if (!ci.engineInfix || !code.code()->cold().wrappers.empty()) return {};
+    const std::string& n = ci.name;
+    return n.rfind("infix:<", 0) == 0 && n.back() == '>' ? n.substr(7, n.size() - 8) : std::string();
+}
+
 bool endlessReduce(const std::string& op, const Value& v, Value& out) {
     bool range = isEndlessRange(v);
     if (range) {
@@ -3310,6 +3330,47 @@ bool endlessReduce(const std::string& op, const Value& v, Value& out) {
         if (v.arr()->size() < CAP && !isEndlessLazy(v)) return false; // every element is present
     }
     throw RakuError{Value::typeObj("X::Cannot::Lazy"), "Cannot reduce a lazy list"};
+}
+
+// A FINITE Int range can be too long to fold as well: one whose ends are
+// carried (a BigInt, or an Int at the edge of int64) and that holds more
+// elements than Value::flatten hands back. Folding that prefix is the endless
+// range's wrong answer over again — `[+] 1..10**30` was 500000500000, the sum
+// of its first million. Its ends decide `+` (Gauss), `-`, min and max exactly,
+// and `*` when it holds a zero. Any other product is too large to exist, and
+// any other reducer — another operator, a block, an operator the program
+// declares (`op` is "" for the last two, or found in scope) — would have to
+// visit every element, which Rakudo does without returning: those are refused.
+//
+// Only for a WHOLE operand: unlike Inf, this answer does not absorb the
+// operands beside it. It must stay true that every reduce of one operand asks
+// here before it folds, so that no fold is handed such a range's prefix.
+static bool rangeTooLongToWalk(const Value& v, Value& lo, Value& hi, Value& count) {
+    if (v.t != VT::Range || v.rNum() || v.ofType() == "Str" || !g_applyArith) return false;
+    const RangeEnds* re = rangeEnds(v);
+    if (!re || re->from.t != VT::Int || re->to.t != VT::Int) return false;
+    const Value one = Value::integer(1);
+    lo = v.rExFrom() ? g_applyArith("+", re->from, one) : re->from;
+    hi = v.rExTo() ? g_applyArith("-", re->to, one) : re->to;
+    count = g_applyArith("+", g_applyArith("-", hi, lo), one);
+    return g_applyArith(">", count, Value::integer((long long)kRangeWalkCap)).truthy();
+}
+
+bool Interpreter::longRangeReduce(const std::string& op, const Value& v, Value& out) {
+    Value lo, hi, count;
+    if (!rangeTooLongToWalk(v, lo, hi, count)) return false;
+    const bool times = op == "*" || op == "×";
+    const bool own = !op.empty() && !(tctx().cur && tctx().cur->find("&infix:<" + op + ">"));
+    const Value zero = Value::integer(0), two = Value::integer(2);
+    auto sum = [&] { return g_applyArith("div", g_applyArith("*", count, g_applyArith("+", lo, hi)), two); };
+    if (own && op == "+") out = sum();
+    else if (own && op == "-") out = g_applyArith("-", g_applyArith("*", two, lo), sum());   // lo - (the rest)
+    else if (own && op == "min") out = lo;
+    else if (own && op == "max") out = hi;
+    else if (own && times && g_applyArith("<=", lo, zero).truthy() && g_applyArith(">=", hi, zero).truthy()) out = zero;
+    else if (own && times) throw RakuError{Value::typeObj("X::Numeric::Overflow"), "Numeric overflow"};
+    else throw RakuError{Value::typeObj("X::Cannot::Lazy"), "Cannot reduce a range of " + count.toStr() + " elements"};
+    return true;
 }
 
 // `* OP x` as a WhateverCode (whateverInfixCurry in InterpreterParts.h):

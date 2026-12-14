@@ -18920,6 +18920,12 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         long long d = opEq(op, "+") ? r.toInt() : -r.toInt();
         // an ENDLESS top stays endless: `(1..*) + 5` is 6..Inf
         const bool endless = isEndlessRange(l);
+        // …and Int ends that are carried, or that the shift takes to the edge of
+        // int64, move as the objects they are: `(1..10**30) + 5` wrapped its top.
+        if (const RangeEnds* re = rangeEnds(l); !endless && !l.rNum() && l.ofType().empty() &&
+            (re ? re->from.t == VT::Int && re->to.t == VT::Int : rangeRunawayZone(l.rFrom() + d) || rangeRunawayZone(l.rTo() + d)))
+            return rtRangeVal(applyArith(op, re ? re->from : Value::integer(l.rFrom()), r),
+                              applyArith(op, re ? re->to : Value::integer(l.rTo()), r), l.rExFrom(), l.rExTo());
         Value out = Value::range(l.rFrom() + d, endless ? l.rTo() : l.rTo() + d, l.rExFrom(), l.rExTo());
         return out;
     }
@@ -18957,6 +18963,12 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
     }
     // Range * n / Range / n scale both endpoints (n * Range commutes);
     // a non-integer result becomes a fractional range
+    if (l.t == VT::Range && !l.rNum() && l.ofType().empty() && r.t == VT::Int && opEq(op, "*") && !isEndlessRange(l)) {
+        const RangeEnds* re = rangeEnds(l);   // exact when an end is carried or the product leaves int64
+        Value nlo = applyArith(op, re ? re->from : Value::integer(l.rFrom()), r), nhi = applyArith(op, re ? re->to : Value::integer(l.rTo()), r);
+        if (re ? re->from.t == VT::Int && re->to.t == VT::Int : nlo.big() || nhi.big() || rangeRunawayZone(nlo.i) || rangeRunawayZone(nhi.i))
+            return rtRangeVal(nlo, nhi, l.rExFrom(), l.rExTo());
+    }
     if (l.t == VT::Range && !l.rNum() && l.ofType().empty() &&
         (r.t == VT::Int || r.t == VT::Num || r.t == VT::Rat) &&
         (opEq(op, "*") || opEq(op, "/"))) {
@@ -18981,15 +18993,10 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
             return out;
         }
     }
-    if (r.t == VT::Range && !r.rNum() && r.ofType().empty() && l.t == VT::Int && opEq(op, "*")) {
-        long long f = l.toInt();
-        return Value::range(r.rFrom() * f, r.rTo() * f, r.rExFrom(), r.rExTo());
-    }
-    if (r.t == VT::Range && (l.t == VT::Int || l.t == VT::Bool) && opEq(op, "+")) {
-        long long d = l.toInt();
-        Value out = Value::range(r.rFrom() + d, isEndlessRange(r) ? r.rTo() : r.rTo() + d, r.rExFrom(), r.rExTo());
-        return out;
-    }
+    // `n * Range` and `n + Range` commute: they ARE the arms above, not copies of them
+    if (r.t == VT::Range && ((!r.rNum() && r.ofType().empty() && l.t == VT::Int && opEq(op, "*")) ||
+                             ((l.t == VT::Int || l.t == VT::Bool) && opEq(op, "+"))))
+        return applyArithGeneral(op, r, l);
 
     // ---- Complex arithmetic ----
     if (l.t == VT::Complex || r.t == VT::Complex) {
@@ -24957,6 +24964,7 @@ Value rtPrefixUpto(const Value& v) {
     }
     Value r = Value::range(0, strictInt(v), false, true);
     if (v.t == VT::Int && v.big()) r.bigM() = v.big(); // keep the big bound (pick/roll sample it)
+    setRangeEnds(r, Value::integer(0), v);   // …and a BigInt or edge-of-int64 end, as `0..^N` does
     return r;
 }
 
@@ -25340,7 +25348,7 @@ Value Interpreter::evalUnary(Unary* u) {
             Value v = u->operand->kind == NK::ListExpr
                           ? eval(static_cast<ListExpr*>(u->operand.get())->items[0].get())
                           : eval(u->operand.get());
-            if (!listInfix && !scanForm && endlessReduce(op, v, endless)) return endless;
+            if (!listInfix && !scanForm && (endlessReduce(op, v, endless) || longRangeReduce(op, v, endless))) return endless;
             // a plain Int RANGE answers `[+]`/`[min]`/`[max]` from its endpoints:
             // `[+] 1..10**12` is Gauss, never a walk; `[*]` is a product tree
             if (!listInfix && !scanForm && (opEq(op, "+") || opEq(op, "*") || opEq(op, "×") || opEq(op, "min") || opEq(op, "max")))
@@ -27236,7 +27244,8 @@ Value Interpreter::evalCall(Call* c) {
         ValueList items;
         for (auto& a : args) {
             Value r; // an endless operand is answered whole, not folded
-            if (op[0] != '\\' && endlessReduce(op, a, r)) return r;
+            if (op[0] != '\\' && (endlessReduce(op, a, r) || (args.size() == 1 && longRangeReduce(op, a, r)))) return r;
+            if (args.size() > 1) items.push_back(a); else   // one of several arguments is ONE operand, as `[+] 1..3, 5` has it
             for (auto& x : a.flatten()) items.push_back(x);
         }
         return applyReduce(op, items);
@@ -31863,7 +31872,8 @@ Value Interpreter::evalVarExpr(Expr* e) {
                 ValueList items;
                 for (auto& v : a) {
                     Value r; // an endless operand is answered whole, not folded
-                    if (op[0] != '\\' && endlessReduce(op, v, r)) return r;
+                    if (op[0] != '\\' && (endlessReduce(op, v, r) || (a.size() == 1 && I.longRangeReduce(op, v, r)))) return r;
+                    if (a.size() > 1) items.push_back(v); else   // one of several arguments is ONE operand
                     for (auto& x : v.flatten()) items.push_back(x);
                 }
                 return I.applyReduce(op, items);

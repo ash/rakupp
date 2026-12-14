@@ -1,0 +1,213 @@
+# A reduction over an Int Range whose end is at or past the edge of int64.
+# `[+] 1..10**30` answered 500000500000, the sum of the range's first million
+# elements, and `[+] 1..(2**63-1)` answered Inf, the end being read as the
+# mark of an endless range. Class: a Range of integers is the range that was
+# written, whatever the size of its ends — to a reduction, to the methods that
+# answer from the ends, and to a walk of its elements.
+=== metaop-sum-big-end
+say [+] 1..10**30;
+say [+] 1..10**19;
+say [+] 1..2**63;
+say [+] 1..2**64;
+=== metaop-sum-near-int64
+say [+] 1..(2**63-1);
+say [+] 1..(2**63-2);
+say [+] 1..9000000000000000000;
+say [+] 1..8999999999999999999;
+=== metaop-sum-excluded-ends
+say [+] 1..^10**30;
+say [+] 1^..10**30;
+say [+] 1..^2**63;
+say [+] 0^..^(2**63-1);
+say [+] 1..^(2**63-1);
+=== metaop-sum-variable-end
+my $n = 10**30; say [+] 1..$n;
+my $m = 2**63 - 1; say [+] 1..$m;
+=== itemized-range-is-one-operand
+my $r = 1..2**63 - 2; say [+] $r;
+my $s = 1..5; say [+] $s; say [max] $s;
+=== metaop-sum-parens
+say [+](1..10**30);
+say [+] (1..10**30);
+say ([+] 1..10**30).WHAT;
+say ([+] 1..(2**63-1)).WHAT;
+=== metaop-sum-big-start
+say [+] 10**30..10**30+2;
+say [+] (2**63-3)..(2**63-2);
+say [+] (2**63-2)..2**63;
+say [+] (2**63-1)..(2**63-1);
+=== metaop-sum-negative-ends
+say [+] -10**30..10**30;
+say [+] -10**30..5;
+say [+] (-2**63)..5;
+say [+] (-2**63+1)..5;
+say [+] -9000000000000000000..0;
+say [+] (-2**63)..(2**63-1);
+=== metaop-sum-empty
+say [+] 10**30..1;
+say [+] (2**63-1)..1;
+say [+] (2**63-1)^..^2**63;
+=== metaop-max-min
+say [max] 1..10**30;
+say [min] 1..10**30;
+say [max] 1..(2**63-1);
+say [max] 1..(2**63-2);
+say [min] (-2**63)..5;
+say [max] (-2**63)..5;
+=== metaop-max-min-excluded-ends
+say [max] 1..^10**30;
+say [min] 1^..10**30;
+say [max] 1..^(2**63-1);
+=== method-sum
+say (1..10**30).sum;
+say (1..(2**63-1)).sum;
+say (1..(2**63-2)).sum;
+say (1..9000000000000000000).sum;
+say ((-2**63)..5).sum;
+=== method-ends
+say (1..(2**63-1)).max;
+say (1..(2**63-1)).min;
+say (1..(2**63-1)).minmax;
+say (1..(2**63-2)).max;
+say (1..(2**63-1)).bounds;
+=== method-elems
+say (1..(2**63-1)).elems;
+say (1..(2**63-2)).elems;
+say (1..10**30).elems;
+say ((2**63-3)..(2**63-1)).elems;
+=== method-infinite
+say (1..(2**63-1)).infinite;
+say (1..(2**63-2)).infinite;
+say (1..10**30).infinite;
+say (1..Inf).infinite;
+say (1..*).infinite;
+=== low-edge-methods
+say ((-2**63)..5).min;
+say ((-2**63)..5).elems;
+say ((-2**63)..5).infinite;
+say (-10**30..5).min;
+say (-10**30..5).elems;
+=== method-reduce-short
+say (10**30..10**30+2).reduce(&[+]);
+say ((2**63-3)..(2**63-1)).reduce(&[+]);
+say ((2**63-3)..(2**63-1)).reduce(&[max]);
+say ((2**63-3)..(2**63-1)).reduce(* + *);
+say ((2**63-3)..(2**63-1)).reduce(&[*]);
+=== sub-reduce-short
+say reduce &[+], 10**30..10**30+2;
+say reduce &[+], (2**63-3)..(2**63-1);
+say reduce &[min], (2**63-3)..(2**63-1);
+say reduce { $^a + $^b }, (2**63-3)..(2**63-1);
+=== metaop-other-ops-short
+say [*] 10**30..10**30+2;
+say [*] (2**63-3)..(2**63-1);
+say [-] (2**63-3)..(2**63-1);
+say [~] (2**63-3)..(2**63-1);
+say [~] 10**30..10**30+2;
+say [<] (2**63-3)..(2**63-1);
+=== metaop-scan-short
+say [\+] (2**63-3)..(2**63-1);
+say [\max] 10**30..10**30+2;
+=== user-operator-short
+my \near = (2**63-3)..(2**63-1);
+my \far = 10**30..10**30+2;
+{
+    sub infix:<+>($a, $b) { $a max $b }
+    say [+] near;
+    say [+] far;
+}
+=== list-short
+say ((2**63-3)..(2**63-1)).list;
+say ((2**63-3)..^(2**63-1)).list;
+say ((2**63-2)..2**63).list;
+say (10**30..10**30+2).list;
+say ((-2**63)..(-2**63+2)).list;
+=== for-short
+.say for (2**63-3)..(2**63-1);
+.say for (2**63-2)..2**63;
+for (-2**63)..(-2**63+2) -> $x { say $x }
+=== head-of-long
+say (1..(2**63-1)).head(3);
+say (1..(2**63-2)).head(3);
+say (1..10**30).head(3);
+say (1..(2**63-1))[5];
+=== smartmatch
+say 5 ~~ 1..(2**63-1);
+say 2**63 ~~ 1..(2**63-1);
+say (2**63-1) ~~ 1..(2**63-1);
+say (2**63-1) ~~ 1..^(2**63-1);
+say 10**40 ~~ 1..(2**63-2);
+say (-2**63) ~~ (-2**63)..5;
+=== rendering
+say (1..(2**63-1)).raku;
+say (1..(2**63-1)).gist;
+say (1..(2**63-2)).raku;
+say ((-2**63)..5).raku;
+say (1..^(2**63-1)).raku;
+=== upto-prefix
+say [+] ^10**30;
+say [+] ^(2**63-1);
+say [max] ^10**30;
+say (^(2**63-1)).max;
+say (^10**30).elems;
+say (^(2**63-1)).infinite;
+=== range-new
+say [+] Range.new(1, 2**63-1);
+say [+] Range.new(1, 10**30);
+say [max] Range.new(1, 2**63-2);
+say Range.new(1, 2**63-1).sum;
+say Range.new(1, 2**63-1, :excludes-max).max;
+=== several-operands
+say [max] 1..10**30, 5;
+say [min] 1..(2**63-1), 0;
+=== range-arithmetic-at-the-edge
+say [+] 1..10**30, 5;
+say [+] ((1..10**30), 5);
+say (1..10**30) + 5;
+say (1..(2**63-1)) + 5;
+say (1..(2**63-1)) - 1;
+say 5 + (1..10**30);
+say (1..8999999999999999999) + 10;
+say (1..^10**30) + 1;
+say (1..(2**63-1)) * 1;
+say 2 * (1..(2**63-1));
+say 2 * (1..10**30);
+say (1..3) * 2**62;
+say (1..*) + 5;
+say (1..5) + 1, ' ', 2 * (1..5), ' ', (^9) + 1;
+=== reduce-callable
+say &prefix:<[+]>(1..10**30);
+say &prefix:<[max]>(1..(2**63-1));
+=== reduce-callable-several
+say &prefix:<[+]>(1..10**30, 5);
+say &prefix:<[+]>(1..3, 5);
+say &prefix:<[+]>((1, 2), 5);
+say &prefix:<[max]>(1..3, 9);
+say &prefix:<[~]>(1..3, 9);
+my &f = &prefix:<[+]>; say f(1..3, 5); say f(1..3); say f(1, 2, 3);
+=== numeric-context
+say +(1..(2**63-1));
+say +(1..(2**63-2));
+say +(1..10**30);
+say +(1..^10**30);
+say (1..(2**63-1)).Int;
+say (1..10**30).Numeric;
+say -(1..10**30);
+=== still-endless
+say [+] 1..Inf;
+say [+] 1..*;
+say [max] 1..*;
+say [min] 5..Inf;
+say (1..*).sum;
+say [+] -Inf..0;
+say (1..Inf).max;
+=== long-sum-method-reduce
+say (1..10**30).reduce(&[+]);
+=== long-sum-sub-reduce
+say reduce &[+], 1..10**30;
+=== long-max-method-reduce
+say (1..(2**63-1)).reduce(&[max]);
+=== long-product-holds-zero
+say [*] -3..10**30;
+=== long-difference
+say [-] 1..10**30;

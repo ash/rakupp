@@ -1873,11 +1873,11 @@ ValueList Value::flatten() const {
         // BIGINT endpoints do not fit the integer fields — `(2..4) + 2**65` keeps
         // them in the carried ends, and walking the fields instead gave an empty
         // (or saturated) range. Step exactly, by one, from the carried start.
-        if (const RangeEnds* re = rangeEnds(*this))
+        if (const RangeEnds* re = rangeEnds(*this)) {
             if ((re->from.t == VT::Int && re->from.big()) || (re->to.t == VT::Int && re->to.big())) {
                 Value cur = re->from;
                 if (rExFrom()) cur = g_applyArith ? g_applyArith("+", cur, Value::integer(1)) : cur;
-                for (size_t k = 0; k < 1000000; k++) {
+                for (size_t k = 0; k < kRangeWalkCap; k++) {
                     if (!g_applyArith) break;
                     Value cmp = g_applyArith(rExTo() ? "<" : "<=", cur, re->to);
                     if (!cmp.truthy()) break;
@@ -1886,6 +1886,20 @@ ValueList Value::flatten() const {
                 }
                 return out;
             }
+            // Two Int ends that fit the fields, one of them at the edge of
+            // int64 (setRangeEnds carries those): the fields ARE the range,
+            // so it is walked by them and not cut to the endless prefix below.
+            // The step is guarded, `hi` being as large as an int64 gets.
+            if (re->from.t == VT::Int && re->to.t == VT::Int) {
+                if ((rExFrom() && rFrom() == LLONG_MAX) || (rExTo() && rTo() == LLONG_MIN)) return out;
+                const long long lo = rFrom() + (rExFrom() ? 1 : 0), hi = rTo() - (rExTo() ? 1 : 0);
+                for (long long k = lo; k <= hi && out.size() < kRangeWalkCap; k++) {
+                    out.push_back(Value::integer(k));
+                    if (k == hi) break;
+                }
+                return out;
+            }
+        }
         long long lo = rFrom() + (rExFrom() ? 1 : 0);
         long long hi = rTo() - (rExTo() ? 1 : 0);
         // an infinite range (1..* / 1..Inf) yields a bounded prefix instead of

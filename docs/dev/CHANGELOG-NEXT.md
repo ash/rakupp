@@ -160,6 +160,28 @@ here.*
   `return` there left only the block. Data::Importers loads Text::CSV, which
   uses Slang::Piersing, this way.
 
+- **A Range of integers is the range that was written, whatever the size of
+  its ends**: a reduction over a range with a BigInt end folded its first
+  1,000,000 elements, so `[+] 1..10**30` was 500000500000 and
+  `[max] 1..10**30` was 1000000; and an Int end of 9,000,000,000,000,000,000
+  or more read as no end at all, so `[+] 1..(2**63-1)` was Inf, the range
+  printed as `1..Inf` and `2**63 ~~ 1..(2**63-1)` was True. Both are now the
+  range as written: `[+]`, `[-]`, `[min]`, `[max]`, `.sum`, `.elems`, `.min`,
+  `.max`, `.bounds`, `.infinite`, `+$range`, `~~` and `.raku` answer from the
+  ends (`[+] 1..10**30` is
+  500000000000000000000000000000500000000000000000000000000000), on both
+  sides of zero, and `Range + n`, `n + Range` and `Range * n` move the ends as
+  the Ints they are (`(1..10**30) + 5` came back as
+  `6..-9223372036854775804`). A reduction that would have to visit more than
+  1,000,000 elements of such a range is refused instead of answered from a
+  prefix: `[*] 1..10**30` is X::Numeric::Overflow, `[~]`, a block or an
+  operator the program declares is X::Cannot::Lazy. Rakudo starts walking and
+  does not return. `&prefix:<[+]>(1..3, 5)` takes each of several arguments as
+  one operand, as `[+] 1..3, 5` does (`6..8`, not 11). Left as it was:
+  `.list`, `.Array` and assignment to an array are still lazy for a short
+  range whose end is at the edge of int64 or beyond (`((2**63-3)..(2**63-1)).list`
+  prints `(...)`).
+
 ### Fixed: crashes
 
 - **Compiled programs that died**: `callsame` in a method that overrides a

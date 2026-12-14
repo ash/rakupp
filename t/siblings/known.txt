@@ -674,3 +674,5 @@ an-element-s-store-is-that-element-s-alone/hash-object-key
 mu-s-new-goes-through-the-class-s-bless/an-attribute-named-bless
 a-wrapper-stands-before-the-whole-dispatch/new-callsame-twice
 mu-s-new-goes-through-the-class-s-bless/buildall-of-a-built-object
+long-range-reduce/itemized-range-is-one-operand
+long-range-reduce/list-short

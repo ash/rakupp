@@ -2320,6 +2320,15 @@ inline bool isStrEndsRange(const Value& v) {
 inline void attachRangeEnds(Value& r, Value from, Value to) {
     r.extM() = std::make_shared<RangeEnds>(RangeEnds{std::move(from), std::move(to)});
 }
+// A Range's integer fields read an end at or past ±9e18 as "runs away": the
+// int64 extremes are how `1..*` and `1..Inf` are stored, and how an end too
+// big for the field saturates. An end WRITTEN in that zone — `1..(2**63-1)` —
+// is told from those only by the endpoint objects the range carries.
+constexpr long long kRangeRunaway = 9000000000000000000LL;
+inline bool rangeRunawayZone(long long x) { return x >= kRangeRunaway || x <= -kRangeRunaway; }
+// The most elements Value::flatten hands back for a range whose ends are
+// carried. A reduction asks rangeTooLongToWalk before it folds them.
+constexpr size_t kRangeWalkCap = 1000000;
 // `..` keeps a Real or undefined endpoint as the object it is, but NUMIFIES a
 // Str ("2" becomes 2) or a list (its element count) — so those must not be
 // carried. An Int renders identically either way; carrying it would just cost an
@@ -2332,6 +2341,11 @@ inline void setRangeEnds(Value& r, const Value& from, const Value& to) {
         // either way, so carrying one would just cost an allocation on the hot
         // `1..n` path — a bigint already has one.
         if (v.t == VT::Int && v.big()) return true;
+        // …and an Int at the edge of int64, which `i` holds but every reader
+        // of the range takes for the endless mark: `1..(2**63-1)` summed to
+        // Inf, rendered `1..Inf` and held 2**63. It must stay true that a
+        // range with such an end carries its ends.
+        if (v.t == VT::Int && rangeRunawayZone(v.i)) return true;
         return v.t == VT::Rat || v.t == VT::Num || v.t == VT::Bool ||
                v.t == VT::Nil || v.t == VT::Any || v.t == VT::Type; // `1 .. Any`
     };

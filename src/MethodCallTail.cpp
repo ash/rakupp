@@ -3128,6 +3128,10 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         if (n == "infix:<+>" || n == "infix:<*>" || n == "infix:<×>" || n == "infix:<min>" || n == "infix:<max>")
             if (Value r; intRangeReduce(n.substr(7, n.size() - 8), inv, r)) return r;
     }
+    // …and a range too long to walk is answered from its ends or refused, by
+    // any reducer: a block or a user's operator has no name to answer for
+    if (inv.t == VT::Range && m == "reduce" && !args.empty() && args[0].t == VT::Code && args[0].code())
+        if (Value r; longRangeReduce(reducerOpName(args[0]), inv, r)) return r;
     // …but a range whose top is a BIGINT only LOOKS endless: `i` saturated at the
     // same sentinel. Answer the three questions that are about the endpoint from
     // the carried objects before falling into the endless arm. (Iterating such a
@@ -3136,7 +3140,10 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
     // both ends in range) nor the endless arm (which keys on the TOP) claimed it,
     // so `.min` answered the raw LLONG_MIN and `.max` a number off by the
     // exclusive adjustment.
-    if (inv.t == VT::Range && inv.rFrom() <= -9000000000000000000LL &&
+    // (A carried Int start — `(-2**63)..5` — is a start: the arm below answers it.)
+    const bool carriedLow = inv.t == VT::Range && rangeRunawayZone(inv.rFrom()) && inv.rFrom() < 0 &&
+                            rangeEnds(inv) && rangeEnds(inv)->from.t == VT::Int;
+    if (inv.t == VT::Range && inv.rFrom() <= -9000000000000000000LL && !carriedLow &&
         inv.rTo() < 9000000000000000000LL) {
         if (m == "min")          return Value::number(-INFINITY);
         if (m == "max")          return Value::integer(inv.rTo());
@@ -3152,9 +3159,10 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             m == "Array" || m == "reverse" || m == "sort" || m == "join" || m == "iterator")
             throw RakuError{Value::typeObj("X::Cannot::Lazy"), "Cannot ." + std::string(m) + " a lazy list"};
     }
-    if (inv.t == VT::Range && inv.rTo() >= 9000000000000000000LL) {
+    if (inv.t == VT::Range && (inv.rTo() >= 9000000000000000000LL || carriedLow)) {
         if (const RangeEnds* bre = rangeEnds(inv)) {
             if (bre->to.t == VT::Int) {
+                if (m == "min" && carriedLow) return bre->from;
                 if (m == "max") return bre->to;
                 if (m == "is-int") return Value::boolean(bre->from.t == VT::Int);
                 if (m == "infinite") return Value::boolean(false);   // 1..2**70 only LOOKS endless

@@ -4203,6 +4203,7 @@ public:
     bool routineFromElsewhere(const Value& code);                         // an imported routine, not ours
     Value evalAttrDefaultIn(const Expr* dflt, ClassInfo* cls);             // `is default(T)` with role params bound
     bool intRangeReduce(const std::string& op, const Value& v, Value& out);   // `[+] 1..10**12` by its ends
+    bool longRangeReduce(const std::string& op, const Value& v, Value& out);  // `[+] 1..10**30`: by its ends, or refused
     bool typeObjectUserAccepts(const Value& l, const Value& r, Value& out);   // `42 ~~ C` with a user ACCEPTS                          // `has T $.x = Nil`
     // does a bare type-like name resolve to a type, package, constant or term
     // here — pure lookups, for the gobbled-block check of a unit about to run
@@ -7014,6 +7015,7 @@ Value endlessRangeSum(const Value& v);
 // that have one without the elements, and otherwise throws X::Cannot::Lazy.
 // Returns false when `v` is not endless at all (the caller folds as usual).
 bool endlessReduce(const std::string& op, const Value& v, Value& out);
+std::string reducerOpName(const Value& code);   // the engine operator a reducer is, or ""
 Value  rtNqpOp(NqpOpc op, ValueList& args);                 // eager `use nqp` leaf ops (interp + codegen)
 Value  rtAttrGet(const Value& self, const std::string& name);   // $!attr / $.attr read (codegen)
 Value& rtAttrRef(Value& self, const std::string& name);         // $!attr write (codegen)
