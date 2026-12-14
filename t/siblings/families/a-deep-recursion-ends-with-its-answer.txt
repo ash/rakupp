@@ -1,0 +1,31 @@
+# A recursion that ends is run to its end, however the routine is called and
+# on whichever stack: the program's, a worker's, a gather's. What refuses a
+# recursion is the stack running out, and a compiled routine tests for that on
+# entry (rtStackGuard) against the floor of the stack it is on; a floor kept
+# from another stack would refuse a recursion that has room, or miss one that
+# has none.
+# The class: every shape of routine that calls itself, on every stack. (A
+# recursion that never ends has no answer in Rakudo, which runs until memory
+# is gone: t/regression/exe-runaway-recursion.raku holds those.)
+=== a-sub
+sub d($n) { $n == 0 ?? 0e0 !! 1e0 + d($n - 1) }; say d(10000); say d(10000); say d(1), d(0)
+=== a-sub-of-integers
+sub d($n) { $n == 0 ?? 0 !! 1 + d($n - 1) }; say d(10000); sub e($n) { $n == 0 ?? 2 ** 70 !! 1 + e($n - 1) }; say e(10000); say d(100)
+=== a-native-sub
+sub g(num $x --> num) { $x <= 0e0 ?? 0e0 !! 1e0 + g($x - 1e0) }; say g(10000e0); sub h(int $n --> int) { $n == 0 ?? 0 !! 1 + h($n - 1) }; say h(10000); my num $s = 0e0; $s += g(10e0) for ^100; say $s
+=== a-multi
+multi m(0) { 0e0 }; multi m($n) { 1e0 + m($n - 1) }; say m(5000); multi w(Int $n) { $n == 0 ?? 'i' !! w(($n - 1).Str) }; multi w(Str $s) { $s eq '0' ?? 's' !! w($s.Int - 1) }; say w(2001)
+=== two-subs-that-call-each-other
+sub a($n) { $n == 0 ?? 0e0 !! 1e0 + b($n - 1) }; sub b($n) { $n == 0 ?? 0e0 !! 2e0 + a($n - 1) }; say a(10000); say b(9999)
+=== a-method
+class C { method m($n) { $n == 0 ?? 0e0 !! 1e0 + self.m($n - 1) }; method s($n) { $n == 0 ?? 0e0 !! 1e0 + t(self, $n - 1) } }; sub t($o, $n) { $n == 0 ?? 0e0 !! 1e0 + $o.s($n - 1) }; say C.m(5000); say C.s(5000)
+=== a-sub-declared-in-a-routine
+sub outer($k) { my $one = 1e0; sub inner($n) { $n == 0 ?? 0e0 !! $one + inner($n - 1) }; inner($k) }; say outer(5000); say outer(5000); sub pair($k) { sub p($n) { $n == 0 ?? 0e0 !! 1e0 + q($n - 1) }; sub q($n) { $n == 0 ?? 0e0 !! 1e0 + p($n - 1) }; p($k) }; say pair(5000)
+=== a-block-that-calls-itself
+my $h; $h = -> $n { $n == 0 ?? 0e0 !! 1e0 + $h($n - 1) }; say $h(5000); my &k = sub ($n) { $n == 0 ?? 0e0 !! 1e0 + &?ROUTINE($n - 1) }; say k(5000)
+=== in-a-gather-and-after-it
+sub d($n) { $n == 0 ?? 0e0 !! 1e0 + d($n - 1) }; my @a = gather { take d(2000); take d(2000) }; say @a; say d(10000); my $s = gather { take d(2000 + $_) for ^3 }; say $s[0]; say d(10000); say $s[1]; say d(10000); say $s[2]
+=== in-a-start-and-after-it
+sub d($n) { $n == 0 ?? 0e0 !! 1e0 + d($n - 1) }; say await start { d(2000) }; say d(10000); say await (^4).map({ start d(2000 + $_) }); say d(10000)
+=== a-gather-in-a-recursion
+sub d($n) { $n == 0 ?? 0e0 !! 1e0 + (gather { take d($n - 1) })[0] }; say d(60); sub e($n) { $n == 0 ?? 0e0 !! 1e0 + e($n - 1) }; sub g($n) { (gather { take e($n) })[0] + e($n) }; say g(2000)

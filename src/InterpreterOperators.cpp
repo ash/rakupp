@@ -1620,6 +1620,7 @@ static void gatherSwapStatics(const GatherTls& T, GatherRegs& r) {
     T.classBodies->swap(r.classBodies);
     std::swap(*T.stackTop, r.stackTop);
     std::swap(*T.stackLimit, r.stackLimit);
+    t_hot.stackFloor = UINTPTR_MAX;   // (another stack: a compiled routine's guard learns its floor anew)
     std::swap(*T.gatherDeadline, r.gatherDeadline);
     std::swap(*T.gatherTickCtr, r.gatherTickCtr);
     { int line = currentStmtLine(); setCurrentStmtLine(r.stmtLine); r.stmtLine = line; }
@@ -1671,6 +1672,7 @@ void GatherCoro::entry(void* p) {
     // fiber's top is not known yet, and the guard notes it at its first frame)
     t_stack.top = g->co.stackTop();
     t_stack.limit = g->co.stackUsable();
+    t_hot.stackFloor = UINTPTR_MAX;
     t.curGather = g;
     t.cur = g->env;
     t.pkgPrefix = g->pkgPrefix;

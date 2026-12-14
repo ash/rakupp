@@ -1523,6 +1523,10 @@ struct ThreadHot {
     LoopPoll poll;
     ExecContext* ctx = nullptr;   // see Interpreter::tctx()
     RaceThread* race = nullptr;   // the race detector's record of this thread (RaceDetector.cpp)
+    // where a compiled routine's frame is refused on the stack this thread is
+    // on (rtStackGuard): all ones until learned, and again after a switch to
+    // another stack (a gather's coroutine)
+    std::uintptr_t stackFloor = UINTPTR_MAX;
 };
 RAKUPP_CONSTINIT extern thread_local ThreadHot t_hot;
 // A block that a `succeed` ends (one with a `when` of its own) running, for as
@@ -6448,11 +6452,31 @@ inline Value rtMPush(Interpreter& I, const Value& inv, Value a) {
     }
     return I.methodCall(inv, "push", ValueList{std::move(a)});
 }
+// A compiled routine's frame is refused where a guarded frame of the
+// interpreter is: before the stack runs out (DepthGuard). One compare against
+// this thread's floor (t_hot.stackFloor), which rtStackSlow learns.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define RT_HERE() static_cast<char*>(_AddressOfReturnAddress())
+#else
+#define RT_HERE() static_cast<char*>(__builtin_frame_address(0))
+#endif
+void rtStackSlow(char* here);   // (throws X::Recursion below the floor)
+[[noreturn]] void rtStackOut();   // …which is this
+inline void rtStackGuard(char* here) { if (RAKUPP_UNLIKELY((std::uintptr_t)here <= t_hot.stackFloor)) rtStackSlow(here); }
+// A native routine is handed the floor by its caller (reading a thread_local is
+// a call on Darwin, a dozen instructions on every level of a recursion): the
+// last parameter, `__fl`, which outside a native routine names rtStackFloor.
+// That floor is this stack's, learned, so a frame at it is refused with no
+// second look: a refusal that cannot return keeps the routine's registers out
+// of its prologue (four more instructions on a level of fifteen).
+inline std::uintptr_t rtStackFloor(char* here) { if (RAKUPP_UNLIKELY(t_hot.stackFloor == UINTPTR_MAX)) rtStackSlow(here); return t_hot.stackFloor; }
+inline void rtStackGuard(char* here, std::uintptr_t floor) { if (RAKUPP_UNLIKELY((std::uintptr_t)here <= floor)) rtStackOut(); }
 // -O: a call of a lexical sub straight to its body (Codegen::lexDirect_) — what
 // callCallable runs for the Code object, without finding it by name first —
 // or, once the scope that held the body has gone, through the env as before
 inline Value rtLexCall(Interpreter& I, const std::weak_ptr<std::function<Value(ValueList&)>>& w, ValueList a,
                        const char* amp) {
+    rtStackGuard(RT_HERE());   // (callCallable's guard, which this call goes past)
     if (auto f = w.lock()) return (*f)(a);
     return I.callCallable(I.dynVar(amp), std::move(a));
 }

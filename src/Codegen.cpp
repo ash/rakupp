@@ -6490,9 +6490,8 @@ struct Codegen {
             "// integer subs; a bail leaves the answer to the Value function\n"
             "// (the limits a guarded frame has: the stack, and behind it kCallDepthBackstop, InterpreterParts.h)\n"
             "namespace rakupp { char* kernelStackFloor(char* here); }\n"
-            "#if defined(_MSC_VER) && !defined(__clang__)\n#define __K_HERE() static_cast<char*>(_AddressOfReturnAddress())\n"
-            "#else\n#define __K_HERE() static_cast<char*>(__builtin_frame_address(0))\n#endif\n"
-            "struct __KR { int depth = 4000000; bool bail = false; char* floor = rakupp::kernelStackFloor(__K_HERE()); };\n"
+            "struct __KR { int depth = 4000000; bool bail = false; char* floor = rakupp::kernelStackFloor(RT_HERE());\n"
+            "    void stop() { bail = true; floor = reinterpret_cast<char*>(UINTPTR_MAX); } };   // (no frame is entered after it)\n"
             "static inline bool __kInt(const Value& v) {\n"
             "    return v.t == VT::Int && !v.x_ && v.pk_ == PK::None && !v.natBits() && !v.natSigned &&\n"
             "           !v.natFloat && !v.b && !v.isList && !v.objKeyed && !v.namedArg && v.enumName().empty() &&\n"
@@ -6505,23 +6504,23 @@ struct Codegen {
             "           !v.b && !v.isList && !v.objKeyed && !v.namedArg && v.enumName().empty() &&\n"
             "           v.enumType().empty() && v.hashKind.empty() && v.s.empty();\n"
             "}\n"
-            "static inline int64_t __kAdd(int64_t a, int64_t b, __KR& r) { long long z = 0; if (rakupp::add_ovf(a, b, &z)) r.bail = true; return z; }\n"
-            "static inline int64_t __kSub(int64_t a, int64_t b, __KR& r) { long long z = 0; if (rakupp::sub_ovf(a, b, &z)) r.bail = true; return z; }\n"
-            "static inline int64_t __kMul(int64_t a, int64_t b, __KR& r) { long long z = 0; if (rakupp::mul_ovf(a, b, &z)) r.bail = true; return z; }\n"
+            "static inline int64_t __kAdd(int64_t a, int64_t b, __KR& r) { long long z = 0; if (rakupp::add_ovf(a, b, &z)) r.stop(); return z; }\n"
+            "static inline int64_t __kSub(int64_t a, int64_t b, __KR& r) { long long z = 0; if (rakupp::sub_ovf(a, b, &z)) r.stop(); return z; }\n"
+            "static inline int64_t __kMul(int64_t a, int64_t b, __KR& r) { long long z = 0; if (rakupp::mul_ovf(a, b, &z)) r.stop(); return z; }\n"
             "static inline int64_t __kDiv(int64_t a, int64_t b, __KR& r) {\n"
-            "    if (b == 0 || (b == -1 && a == INT64_MIN)) { r.bail = true; return 0; }\n"
+            "    if (b == 0 || (b == -1 && a == INT64_MIN)) { r.stop(); return 0; }\n"
             "    int64_t q = a / b; if ((a % b != 0) && ((a < 0) != (b < 0))) q--; return q;\n"
             "}\n"
             "static inline int64_t __kMod(int64_t a, int64_t b, __KR& r) {\n"
-            "    if (b == 0) { r.bail = true; return 0; }\n"
+            "    if (b == 0) { r.stop(); return 0; }\n"
             "    if (b == -1) return 0;\n"
             "    int64_t m = a % b; if (m && ((m < 0) != (b < 0))) m += b; return m;\n"
             "}\n"
             "static inline int64_t __kDivBy(int64_t a, int64_t b, __KR& r) {\n"
-            "    if (b == 0) { r.bail = true; return 0; }\n"
+            "    if (b == 0) { r.stop(); return 0; }\n"
             "    return b == -1 || a % b == 0;\n"
             "}\n"
-            "static inline int64_t __kNeg(int64_t a, __KR& r) { if (a == INT64_MIN) { r.bail = true; return 0; } return -a; }\n";
+            "static inline int64_t __kNeg(int64_t a, __KR& r) { if (a == INT64_MIN) { r.stop(); return 0; } return -a; }\n";
         auto sig = [&](const std::string& n, int ar) {
             std::string s = "static int64_t " + kName(n) + "(";
             for (int i = 0; i < ar; i++) s += "int64_t p" + std::to_string(i) + ", ";
@@ -6530,7 +6529,7 @@ struct Codegen {
         for (auto& k : kernelSubs_) t += sig(k.first, k.second) + ";\n";
         for (auto& k : kernelSubs_) {
             t += sig(k.first, k.second) + " {\n"
-                 "    if (__r.bail || --__r.depth < 0 || __K_HERE() <= __r.floor) { __r.bail = true; return 0; }\n"
+                 "    if (RT_HERE() <= __r.floor || --__r.depth < 0) { __r.stop(); return 0; }\n"
                  "    struct __D { __KR& r; ~__D() { ++r.depth; } } __d{__r};\n" +
                  bodies[k.first] + "    return 0;\n}\n";
         }
@@ -6634,6 +6633,7 @@ struct Codegen {
             if (t.k != s.pk[i]) return false;
             out += (i ? ", " : "") + t.c;
         }
+        out += out.empty() ? "__fl" : ", __fl";   // (the stack floor, handed on: rtStackFloor)
         return true;
     }
 
@@ -7600,7 +7600,7 @@ struct Codegen {
             nrScopes_.back()[ps[i].name] = {s.pk[i], c};
             sig += (i ? ", " : "") + std::string(s.pk[i] == 'i' ? "int64_t " : "double ") + c;
         }
-        sig += ")";
+        sig += std::string(ps.empty() ? "" : ", ") + "std::uintptr_t __fl)";
         nrMode_ = true; nrRk_ = s.rk;
         bool ok = false;
         FrameScope __fs{this};
@@ -7623,7 +7623,7 @@ struct Codegen {
         if (eol != std::string::npos && text.compare(0, decl.size(), decl) == 0 && text.find(topic, eol) == std::string::npos)
             text.erase(0, eol + 1);
         s.sig = sig;
-        nrBodies_[d->name] = "static " + sig + " {\n" + text + "}\n";
+        nrBodies_[d->name] = "static " + sig + " {\n    rtStackGuard(RT_HERE(), __fl);\n" + text + "}\n";
         return true;
     }
     // A loop of the mainline, as a native routine's loop is emitted, when it
@@ -7812,6 +7812,7 @@ struct Codegen {
             "static inline double __nCWN(const __nC& c, int64_t i) { double d; std::memcpy(&d, &c.d[i], 8); return d; }\n"
             "static inline void __nCSetWI(const __nC& c, int64_t i, int64_t x) { c.d[i] = x; }\n"
             "static inline void __nCSetWN(const __nC& c, int64_t i, double x) { std::memcpy(&c.d[i], &x, 8); }\n";
+        t += "static struct { operator std::uintptr_t() const { return rtStackFloor(RT_HERE()); } } __fl;\n";
         for (auto& kv : nrSubs_) t += "static " + kv.second.sig + ";\n";
         return t + "\n";
     }
@@ -7825,7 +7826,7 @@ struct Codegen {
         std::string call = nrName(name) + "(";
         for (size_t i = 0; i < ps.size(); i++)
             call += (i ? ", " : "") + std::string(s.pk[i] == 'i' ? "__nArgI(" : "__nArgN(") + mangleVar(ps[i].name) + ")";
-        call += ")";
+        call += std::string(ps.empty() ? "" : ", ") + "__fl)";
         if (s.rk == 'i') return "        return Value::integer((long long)" + call + ");\n";
         if (s.rk == 'n') return "        return Value::number(" + call + ");\n";
         return "        " + call + ";\n        return Value::nil();\n";
@@ -9925,6 +9926,7 @@ struct Codegen {
                 else fwd += "rtPos(__a, " + at + ")";
             }
             line(0, "static Value " + fnName + "(" + sig + ") {");
+            line(1, "rtStackGuard(RT_HERE());");   // (a runaway recursion is refused, as the interpreter refuses it)
             for (size_t i = 0; i < ps.size(); i++) {
                 std::string nm = anyCell ? "__p" + std::to_string(i) : mangleVar(ps[i].name);
                 if (checkedParam(ps[i]) && !ps[i].name.empty()) {
@@ -9978,6 +9980,7 @@ struct Codegen {
         bool hasRw = false;
         for (auto& p : ps) if (p.isRw && !p.named && !p.slurpy && !p.invocant) hasRw = true;
         line(0, "static Value " + fnName + "(ValueList" + (hasRw ? "&" : "") + " __a) {");
+        line(1, "rtStackGuard(RT_HERE());");
         if (!arityCheck_.empty()) line(1, arityCheck_);
         if (const std::string m = litBound_ ? std::string() : autothreadMask(ps, false); !m.empty())   // (a Junction argument threads)
             line(1, "if (rtJunctionArg(__a, " + m + ")) return rtAutothread(__a, " + m + ", [&](ValueList& __t) { return " + fnName + "(__t); });");

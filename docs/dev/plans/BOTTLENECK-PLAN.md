@@ -548,6 +548,9 @@ Steps:
    stopped them. `results/stack.tsv` holds the table after this step. Found
    on the way: a routine compiled by `--exe` has no recursion guard outside
    its kernel, and a runaway one ends in SIGBUS (so before this step too).
+   Fixed the same day: a compiled routine tests the stack on entry
+   (`rtStackGuard`), at 15 instructions a boxed call on Darwin, 2 a level
+   of a native routine, and one fewer than this step had left on a kernel's.
 2. **Small frames on the recursive path.** The cold cases of `evalBinary`,
    `evalCall`, `exec`, `methodCallInner`, `invokeMethod` and `methodCall` move
    into out-of-line functions, so the part that recurses holds only what it

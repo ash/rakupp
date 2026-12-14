@@ -7781,6 +7781,11 @@ char* kernelStackFloor(char* here) {
     if (t_stack.limit < reserve * 4) reserve = t_stack.limit / 4;
     return t_stack.top - (t_stack.limit - reserve) + 4096;
 }
+void rtStackOut() { throw RakuError{Value::typeObj("X::Recursion"), "Too many levels of recursion"}; }
+void rtStackSlow(char* here) {
+    t_hot.stackFloor = (std::uintptr_t)kernelStackFloor(here);
+    if ((std::uintptr_t)here <= t_hot.stackFloor) rtStackOut();
+}
 struct DepthGuard {
     int& d;
     explicit DepthGuard(int& dd) : d(dd) {
