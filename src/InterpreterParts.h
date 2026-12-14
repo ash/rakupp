@@ -1264,6 +1264,15 @@ RAKUPP_CONSTINIT extern thread_local bool t_fatalTry;
 struct StackBounds { char* top = nullptr; size_t limit = 0; };
 RAKUPP_CONSTINIT extern thread_local StackBounds t_stack;
 void ensureStackBounds(char* here);   // record t_stack from this frame if nothing has yet
+// What ends a recursion is the stack: that headroom test. The count of guarded
+// frames is only a backstop, far past the million levels a plain recursion is
+// to reach (BOTTLENECK-PLAN 3.8). It was the limit at 100,000: a kernel's
+// level takes 80 bytes, so the count stopped it with a hundredth of the stack
+// used, and a multi takes two guarded frames a level, so it got half.
+constexpr int kCallDepthBackstop = 4000000;
+// …and for a kernel, whose frames are its own: the address they must stay
+// above, where a guarded frame would be refused
+char* kernelStackFloor(char* here);
 
 
 // Does this expression contain a literal `*` (Whatever) term — walking only

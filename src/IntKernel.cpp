@@ -4470,13 +4470,9 @@ bool Interpreter::tryIntKernel(Callable& c, ValueList& args, int callDepth, Valu
     // and it will refuse with its own error. (Recorded here when no guarded
     // frame has run yet: a sub called from the mainline declined until one
     // had, so only a RECURSIVE sub ever got its kernel at the top level.)
-    ensureStackBounds(stackHere());
-    if (!t_stack.top) return false;
-    size_t reserve = size_t(2) << 20;
-    if (t_stack.limit < reserve * 4) reserve = t_stack.limit / 4;
     KRun R;
-    R.stackFloor = t_stack.top - (t_stack.limit - reserve) + 4096;
-    R.depthLeft = 100000 - callDepth - 1;
+    R.stackFloor = kernelStackFloor(stackHere());
+    R.depthLeft = kCallDepthBackstop - callDepth - 1;
     if (R.depthLeft <= 0) return false;
     const int64_t v = krun(k->body, a, R);
     if (R.bail) {
@@ -4902,12 +4898,8 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     R.stackFloor = nullptr;
     R.depthLeft = 0;
     if (!L->calls.empty()) {
-        ensureStackBounds(stackHere());
-        if (!t_stack.top) return false;
-        size_t reserve = size_t(2) << 20;
-        if (t_stack.limit < reserve * 4) reserve = t_stack.limit / 4;
-        R.stackFloor = t_stack.top - (t_stack.limit - reserve) + 4096;
-        R.depthLeft = 100000 - tctx().callDepth - 1;
+        R.stackFloor = kernelStackFloor(stackHere());
+        R.depthLeft = kCallDepthBackstop - tctx().callDepth - 1;
         if (R.depthLeft <= 0) return false;
     }
     R.sfr = strs;

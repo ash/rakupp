@@ -539,6 +539,15 @@ Steps:
    sites move together. This alone gives the kernel-taken recursion its
    million (80 MB of stack). Gate: `stack.zsh` `sub`/`interp` reaches
    1,000,000. **Size:** S.
+   **Done 2026-12-14:** the count is `kCallDepthBackstop`, 4,000,000
+   guarded frames, in the frame guard, the two kernel entries and the
+   kernels `--exe` emits (which had no stack test and now have the
+   interpreter's). On the default lane `sub` and `sub-block` reach
+   1,000,000 (23 ms and 86 MB; 70 ms and 437 MB); a multi goes from 49,000
+   to 60,000, where the stack ends; the rest are where the stack already
+   stopped them. `results/stack.tsv` holds the table after this step. Found
+   on the way: a routine compiled by `--exe` has no recursion guard outside
+   its kernel, and a runaway one ends in SIGBUS (so before this step too).
 2. **Small frames on the recursive path.** The cold cases of `evalBinary`,
    `evalCall`, `exec`, `methodCallInner`, `invokeMethod` and `methodCall` move
    into out-of-line functions, so the part that recurses holds only what it

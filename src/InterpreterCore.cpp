@@ -7775,6 +7775,12 @@ static size_t currentThreadStackSize() {
 void ensureStackBounds(char* here) {
     if (!t_stack.top) { t_stack.top = here; t_stack.limit = currentThreadStackSize(); }
 }
+char* kernelStackFloor(char* here) {
+    ensureStackBounds(here);
+    size_t reserve = size_t(2) << 20;   // (DepthGuard's, below)
+    if (t_stack.limit < reserve * 4) reserve = t_stack.limit / 4;
+    return t_stack.top - (t_stack.limit - reserve) + 4096;
+}
 struct DepthGuard {
     int& d;
     explicit DepthGuard(int& dd) : d(dd) {
@@ -7794,7 +7800,7 @@ struct DepthGuard {
         // stack so tiny threads still get useful depth before the throw.
         size_t reserve = size_t(2) << 20;
         if (t_stack.limit < reserve * 4) reserve = t_stack.limit / 4;
-        if (used + reserve >= t_stack.limit || d > 100000) { // hard frame backstop too
+        if (used + reserve >= t_stack.limit || d > kCallDepthBackstop) {   // (the count: a backstop, InterpreterParts.h)
             --d; throw RakuError{Value::typeObj("X::Recursion"), "Too many levels of recursion"};
         }
     }

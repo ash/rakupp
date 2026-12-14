@@ -6488,7 +6488,11 @@ struct Codegen {
         std::string t =
             "// integer kernels (see Codegen::planKernels): int64 twins of closed\n"
             "// integer subs; a bail leaves the answer to the Value function\n"
-            "struct __KR { int depth = 100000; bool bail = false; };\n"
+            "// (the limits a guarded frame has: the stack, and behind it kCallDepthBackstop, InterpreterParts.h)\n"
+            "namespace rakupp { char* kernelStackFloor(char* here); }\n"
+            "#if defined(_MSC_VER) && !defined(__clang__)\n#define __K_HERE() static_cast<char*>(_AddressOfReturnAddress())\n"
+            "#else\n#define __K_HERE() static_cast<char*>(__builtin_frame_address(0))\n#endif\n"
+            "struct __KR { int depth = 4000000; bool bail = false; char* floor = rakupp::kernelStackFloor(__K_HERE()); };\n"
             "static inline bool __kInt(const Value& v) {\n"
             "    return v.t == VT::Int && !v.x_ && v.pk_ == PK::None && !v.natBits() && !v.natSigned &&\n"
             "           !v.natFloat && !v.b && !v.isList && !v.objKeyed && !v.namedArg && v.enumName().empty() &&\n"
@@ -6526,7 +6530,7 @@ struct Codegen {
         for (auto& k : kernelSubs_) t += sig(k.first, k.second) + ";\n";
         for (auto& k : kernelSubs_) {
             t += sig(k.first, k.second) + " {\n"
-                 "    if (__r.bail || --__r.depth < 0) { __r.bail = true; return 0; }\n"
+                 "    if (__r.bail || --__r.depth < 0 || __K_HERE() <= __r.floor) { __r.bail = true; return 0; }\n"
                  "    struct __D { __KR& r; ~__D() { ++r.depth; } } __d{__r};\n" +
                  bodies[k.first] + "    return 0;\n}\n";
         }
