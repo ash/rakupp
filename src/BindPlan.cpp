@@ -74,7 +74,7 @@ static bool literalDefault(const Expr* e, bool& scoped, const Expr*& lit) {
     }
 }
 
-static bool onlyReadsTopic(const std::vector<StmtPtr>& body);   // (below, with the topic's way back)
+static bool onlyReadsTopic(Interpreter* I, Callable& block);   // (below, with the topic's way back)
 BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
     auto bp = std::make_unique<BindPlan>();
     bp->sig = c.ci().params;
@@ -88,7 +88,7 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
     if (c.ci().isBlock && !c.ci().hadSig) {
         if (c.ci().params && !c.ci().params->empty()) return nullptr;
         bp->topic = true;
-        bp->topicWrites = !c.ci().body || !onlyReadsTopic(*c.ci().body);
+        bp->topicWrites = !c.ci().body || !onlyReadsTopic(I, c);
         bp->pos.push_back(BindParam{nullptr, nullptr, -1, LeanNone, false, false, false});   // (planTakes reads no more of it)
         dump();
         return bp.release();
@@ -158,7 +158,7 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
 
 std::string BindPlan::describe() const {
     static const char* const checkName[] = {"", "num", "int", "Num", "Int", "Str", "class"};
-    if (topic) return ", a bare block: its argument is `$_`";
+    if (topic) return std::string(", a bare block: its argument is `$_`") + (topicWrites ? ", which it may write" : "");
     std::string out = std::string(block ? ", a block" : "") + " (" + std::to_string(required) + " of " + std::to_string(pos.size()) + " required)";
     auto one = [&](const BindParam& b, bool optional) {
         out += "\n  slot " + std::to_string(b.slot) + "  " + b.p->name;
@@ -224,65 +224,186 @@ void refuseBlockArgs(const ValueList& args, bool bare) {
 
 // Most blocks only read their topic (`{ $_ + 1 }`, `{ .name eq 'a' }`), and a
 // call of one has nothing to put back. onlyReadsTopic says so from the body
-// alone, once per block (BindPlan::topicWrites): expression statements made
-// of variables read, literals, value operators, subscripts and method calls,
-// and of assignments and `++` to a variable that is not the topic
-// (`{ $sum += $_ }`, `{ my $n = $_; … }`). Anything else may write: `$_ = …`,
-// `$_++`, `.=`, `s///`, a binding, a sub call (its parameter may be `is rw`),
-// a nested block, a method that fills an undefined topic (`.push`).
-static bool otherVar(const Expr* e) {   // a variable that is not the topic, or an element of one
-    while (e && e->kind == NK::Index) e = static_cast<const Index*>(e)->base.get();
-    return e && e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name != g_topicName;
+// alone, once per block (BindPlan::topicWrites). What it clears:
+//
+//   * variables read, literals, value operators, subscripts, method calls;
+//   * assignments and `++` to a variable that is not the topic
+//     (`{ $sum += $_ }`, `{ my $n = $_; … }`);
+//   * `if`, `unless`, `with`, `given`, `when`, `for`, `while`, `loop`,
+//     `repeat`, `return`, `next` and `last`, when what they hold is clear
+//     and they bind nothing by reference;
+//   * a block or a pointy block in it, on the same terms (`.map({ $_ * 2 })`;
+//     its own `$_` is written through to what it was given, so a write
+//     there counts as one here);
+//   * a call of a sub by name, when the sub takes no argument by reference
+//     (callKeepsArgs), and of a builtin that fills none.
+//
+// Anything else may write, and the block then takes the write-back path:
+// `$_ = …`, `$_++`, `.=`, `s///`, a binding, a call of a routine held in a
+// variable, a method that fills an undefined topic (`.push`). A method of a
+// user's class with an `is rw` parameter is not seen: a method is found at
+// the call, and such a block keeps the copy it had before.
+static const std::unordered_set<std::string> g_topicFills{
+    "push", "append", "unshift", "prepend", "splice", "subst-mutate", "STORE", "ASSIGN-POS", "ASSIGN-KEY",
+    "BIND-POS", "BIND-KEY", "AT-POS", "AT-KEY", "DELETE-POS", "DELETE-KEY", "VAR", "return-rw", "take-rw", "undefine"};
+
+// A call by name inside a bare block: can the routine write an argument?
+// The sub the block's scope holds under that name (a `my &f` that holds some
+// other routine is not judged), each candidate of a multi, or a builtin.
+bool Interpreter::callKeepsArgs(Callable& block, const Call* call) {
+    if (call->callee || call->dotAmp || callSpecialName(call) || nameEvalsCode(call->name) || g_topicFills.count(call->name))
+        return false;
+    const Value* v = stateFrameOf(block)->find(callAmpName(call));
+    Callable* cc = v ? v->code() : nullptr;
+    if (!cc) return !v && builtinPtr(call->name) != nullptr;
+    const auto keeps = [&](Callable& r) {
+        if (r.ci().builtin || r.ci().isBlock || !r.ci().hadSig || !r.ci().params || r.ci().name != call->name) return false;
+        for (auto& p : *r.ci().params)   // (a slurpy's elements and a capture are the arguments themselves)
+            if (p.isRw || p.isRaw || p.slurpy || p.subSig || !p.captureName.empty() ||
+                p.name.empty() || !std::strchr("$@%&", p.name[0]))
+                return false;
+        return true;
+    };
+    if (!cc->ci().isMultiDispatcher) return keeps(*cc);
+    for (auto& cand : cc->cold().candidates)
+        if (Callable* k = cand.code(); !k || !keeps(*k)) return false;
+    return !cc->cold().candidates.empty();
 }
-static bool readsOnly(const Expr* e) {
-    if (!e) return true;
-    static const std::unordered_set<std::string> valueOps{
-        "+", "-", "*", "/", "%", "%%", "**", "div", "mod", "~", "x", "==", "!=", "<", ">", "<=", ">=", "<=>",
-        "eq", "ne", "lt", "gt", "le", "ge", "leg", "cmp", "===", "eqv", "&&", "||", "//", "and", "or", "^^", "xor", "min", "max",
-        "!", "?", "so", "not"};   // (…and the prefixes, of which `+ - ~` are spelled as an infix is)
-    static const std::unordered_set<std::string> fills{
-        "push", "append", "unshift", "prepend", "splice", "subst-mutate", "STORE", "ASSIGN-POS", "ASSIGN-KEY",
-        "BIND-POS", "BIND-KEY", "AT-POS", "AT-KEY", "DELETE-POS", "DELETE-KEY", "VAR", "return-rw", "take-rw"};
-    auto all = [](const std::vector<ExprPtr>& v) { for (auto& x : v) if (!readsOnly(x.get())) return false; return true; };
-    switch (e->kind) {
-        case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit: return true;
-        case NK::VarExpr: return !static_cast<const VarExpr*>(e)->declare || static_cast<const VarExpr*>(e)->name != g_topicName;
-        case NK::Assign: {
-            auto* a = static_cast<const Assign*>(e);
-            return a->op != ":=" && a->op != "::=" && otherVar(a->target.get()) && readsOnly(a->target.get()) && readsOnly(a->value.get());
-        }
-        case NK::InterpStr: return all(static_cast<const InterpStr*>(e)->parts);
-        case NK::ListExpr: return all(static_cast<const ListExpr*>(e)->items);
-        case NK::Binary: {
-            auto* b = static_cast<const Binary*>(e);
-            return valueOps.count(b->op) && readsOnly(b->lhs.get()) && readsOnly(b->rhs.get());
-        }
-        case NK::Unary: {
-            auto* u = static_cast<const Unary*>(e);
-            if (u->op == "++" || u->op == "--") return otherVar(u->operand.get()) && readsOnly(u->operand.get());
-            return !u->postfix && valueOps.count(u->op) && readsOnly(u->operand.get());
-        }
-        case NK::Ternary: {
-            auto* t = static_cast<const Ternary*>(e);
-            return readsOnly(t->cond.get()) && readsOnly(t->then.get()) && readsOnly(t->els.get());
-        }
-        case NK::Index: {
-            auto* ix = static_cast<const Index*>(e);
-            return ix->adverb.empty() && !ix->zen && readsOnly(ix->base.get()) && readsOnly(ix->index.get());
-        }
-        case NK::MethodCall: {
-            auto* m = static_cast<const MethodCall*>(e);
-            return !m->mutate && !m->hyper && !m->methodExpr && !m->bang && !m->allMode && m->methodQual.empty() &&
-                   (otherVar(m->inv.get()) || !fills.count(m->method)) && readsOnly(m->inv.get()) && all(m->args);
-        }
-        default: return false;
+
+namespace {
+struct TopicReads {
+    Interpreter* I;
+    Callable& blk;
+    static bool otherVar(const Expr* e) {   // a variable that is not the topic, or an element of one
+        while (e && e->kind == NK::Index) e = static_cast<const Index*>(e)->base.get();
+        return e && e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name != g_topicName;
     }
+    // a name a construct binds: read-only, and no routine (callKeepsArgs looks a call up outside the block)
+    static bool binder(const std::string& n) { return n.empty() || n[0] != '&'; }
+    static bool binders(const std::vector<Param>& ps) {
+        for (auto& p : ps)
+            if (p.isRw || p.isRaw || p.slurpy || p.subSig || !p.captureName.empty() || p.name.empty() || !std::strchr("$@%", p.name[0]))
+                return false;
+        return true;
+    }
+    bool all(const std::vector<ExprPtr>& v) const { for (auto& x : v) if (!expr(x.get())) return false; return true; }
+    bool stmts(const std::vector<StmtPtr>& v) const { for (auto& x : v) if (!stmt(x.get())) return false; return true; }
+    bool body(const std::unique_ptr<Block>& b) const { return !b || stmts(b->stmts); }
+    bool expr(const Expr* e) const {
+        if (!e) return true;
+        static const std::unordered_set<std::string> valueOps{
+            "+", "-", "*", "/", "%", "%%", "**", "div", "mod", "~", "x", "xx", "==", "!=", "<", ">", "<=", ">=", "<=>",
+            "eq", "ne", "lt", "gt", "le", "ge", "leg", "cmp", "===", "eqv", "&&", "||", "//", "and", "or", "^^", "xor", "min", "max",
+            "~~", "!~~", "!==", "!eq", "!===", "!eqv", "=:=", "=~=", "before", "after", "andthen", "orelse", "notandthen",
+            "gcd", "lcm", "+&", "+|", "+^", "+<", "+>", "~&", "~|", "~^", "?&", "?|", "?^", "|", "&", "^",
+            "(elem)", "(cont)", "(|)", "(&)", "(-)", "(^)", "(<=)", "(>=)", "(<)", "(>)",
+            "!", "?", "so", "not"};   // (…and the prefixes, of which `+ - ~ | ^` are spelled as an infix is)
+        switch (e->kind) {
+            case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit: case NK::AllomorphLit:
+            case NK::NameTerm: case NK::Whatever: case NK::SelfTerm: case NK::RegexLit:
+                return true;
+            case NK::VarExpr: {   // (`my $_`, and a `my &f` a later call would not find)
+                auto* v = static_cast<const VarExpr*>(e);
+                return !v->declare || (v->name != g_topicName && binder(v->name));
+            }
+            case NK::InterpStr: return all(static_cast<const InterpStr*>(e)->parts);
+            case NK::ListExpr: return all(static_cast<const ListExpr*>(e)->items);
+            case NK::ArrayLit: return all(static_cast<const ArrayLit*>(e)->items);
+            case NK::HashLit: return all(static_cast<const HashLit*>(e)->items);
+            case NK::Range: return expr(static_cast<const RangeExpr*>(e)->from.get()) && expr(static_cast<const RangeExpr*>(e)->to.get());
+            case NK::Pair: return expr(static_cast<const PairExpr*>(e)->keyExpr.get()) && expr(static_cast<const PairExpr*>(e)->value.get());
+            case NK::ChainExpr: {
+                auto* c = static_cast<const ChainExpr*>(e);
+                for (auto& op : c->ops) if (!valueOps.count(op)) return false;
+                return all(c->operands);
+            }
+            case NK::Assign: {
+                auto* a = static_cast<const Assign*>(e);
+                return a->op != ":=" && a->op != "::=" && otherVar(a->target.get()) && expr(a->target.get()) && expr(a->value.get());
+            }
+            case NK::Binary: {
+                auto* b = static_cast<const Binary*>(e);
+                return valueOps.count(b->op) && expr(b->lhs.get()) && expr(b->rhs.get());
+            }
+            case NK::Unary: {
+                auto* u = static_cast<const Unary*>(e);
+                if (u->op == "++" || u->op == "--") return otherVar(u->operand.get()) && expr(u->operand.get());
+                return (u->op == "decont" || (!u->postfix && valueOps.count(u->op))) && expr(u->operand.get());
+            }
+            case NK::Ternary: {
+                auto* t = static_cast<const Ternary*>(e);
+                return expr(t->cond.get()) && expr(t->then.get()) && expr(t->els.get());
+            }
+            case NK::Index: {
+                auto* ix = static_cast<const Index*>(e);
+                return ix->adverb.find("delete") == std::string::npos && expr(ix->base.get()) && expr(ix->index.get());
+            }
+            case NK::MethodCall: {
+                auto* m = static_cast<const MethodCall*>(e);
+                return !m->mutate && !m->hyper && !m->methodExpr && !m->bang && !m->allMode && m->methodQual.empty() &&
+                       (otherVar(m->inv.get()) || !g_topicFills.count(m->method)) && expr(m->inv.get()) && all(m->args);
+            }
+            case NK::Call: {
+                auto* c = static_cast<const Call*>(e);
+                return I->callKeepsArgs(blk, c) && all(c->args);
+            }
+            case NK::BlockExpr: {
+                auto* b = static_cast<const BlockExpr*>(e);
+                return !b->isSub && !b->isMethodTerm && !b->isSubmethodTerm && b->phaser.empty() && b->userTraits.empty() &&
+                       binders(b->params) && stmts(b->body);
+            }
+            default: return false;
+        }
+    }
+    bool stmt(const Stmt* s) const {
+        if (!s) return true;
+        switch (s->kind) {
+            case NK::ExprStmt: return expr(static_cast<const ExprStmt*>(s)->e.get());
+            case NK::EmptyStmt: case NK::LastStmt: case NK::NextStmt: case NK::RedoStmt: return true;
+            case NK::ReturnStmt: return !static_cast<const ReturnStmt*>(s)->isRw && expr(static_cast<const ReturnStmt*>(s)->value.get());
+            case NK::Block: return stmts(static_cast<const Block*>(s)->stmts);
+            case NK::VarDecl: {
+                auto* d = static_cast<const VarDecl*>(s);
+                for (auto& n : d->names) if (n == g_topicName || !binder(n)) return false;
+                return d->op == "=" && expr(d->init.get());
+            }
+            case NK::IfStmt: {
+                auto* f = static_cast<const IfStmt*>(s);
+                for (auto& ps : f->branchParams) if (!ps.empty()) return false;
+                for (auto& n : f->branchVars) if (!binder(n)) return false;
+                for (auto& br : f->branches) if (!expr(br.first.get()) || !body(br.second)) return false;
+                return f->elseParams.empty() && binder(f->thenVar) && binder(f->elseVar) && body(f->elseBlock);
+            }
+            case NK::WhileStmt: {
+                auto* w = static_cast<const WhileStmt*>(s);
+                return w->params.empty() && binder(w->var) && expr(w->cond.get()) && body(w->body);
+            }
+            case NK::ForStmt: {
+                auto* f = static_cast<const ForStmt*>(s);
+                for (auto t : f->varTraits) if (t) return false;
+                for (auto& n : f->vars) if (!binder(n)) return false;
+                return !f->rwVars && !f->hyper && f->params.empty() && expr(f->list.get()) && body(f->body);
+            }
+            case NK::GivenStmt: {
+                auto* g = static_cast<const GivenStmt*>(s);
+                return g->params.empty() && g->elseParams.empty() && binder(g->var) && binder(g->elseVar) &&
+                       expr(g->topic.get()) && body(g->body) && body(g->elseBody);
+            }
+            case NK::WhenStmt: return expr(static_cast<const WhenStmt*>(s)->cond.get()) && body(static_cast<const WhenStmt*>(s)->body);
+            case NK::LoopStmt: {
+                auto* l = static_cast<const LoopStmt*>(s);
+                return expr(l->init.get()) && expr(l->cond.get()) && expr(l->incr.get()) && body(l->body);
+            }
+            case NK::RepeatStmt: {
+                auto* r = static_cast<const RepeatStmt*>(s);
+                return binder(r->var) && expr(r->cond.get()) && body(r->body);
+            }
+            default: return false;
+        }
+    }
+};
 }
-static bool onlyReadsTopic(const std::vector<StmtPtr>& body) {
-    for (auto& s : body)
-        if (!s || s->kind != NK::ExprStmt || !readsOnly(static_cast<const ExprStmt*>(s.get())->e.get())) return false;
-    return true;
-}
+static bool onlyReadsTopic(Interpreter* I, Callable& block) { return TopicReads{I, block}.stmts(*block.ci().body); }
 
 // An argument that can be stored into without running anything a second
 // time: a `$` variable, or elements of a variable named by variables and

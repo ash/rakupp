@@ -240,11 +240,14 @@ method's block over containers) still takes the general path.
 a copy and is stored back when the call ends. The plan knows once, from the
 body, whether the block can write `$_` (`BindPlan::topicWrites`); one that
 cannot pays nothing: `block-topic` 3,995 → 4,005, `sub-1` 3,828 → 3,833,
-`closure` 3,797 → 3,804. A body the check cannot clear (an `if`, a `for`, a
-sub call) pays about 270 a call, 300 with an element as the argument, 650
-when the element's subscript is a variable. Widening the check is the way
-to bring that down; a live alias (`$_` as a slot bound to the caller's
-container, task 3.2) would remove it.
+`closure` 3,797 → 3,804. A body the check cannot clear pays about 270 a
+call, 300 with an element as the argument, 650 when the element's subscript
+is a variable. The check was widened the same day: statements (`if`, the
+loops, `given`/`when`, `return`), blocks inside, and calls of a sub or a
+builtin that takes nothing by reference are cleared, so what still pays is
+a body that writes `$_`, calls a routine held in a variable, or uses `try`,
+`do` or `gather`. A live alias (`$_` as a slot bound to the caller's
+container, task 3.2) would remove the rest.
 
 Open: a method called on a type object (`class-method`, 7,795:
 `callPlainMethod` takes instances only), defaults that are not literals,

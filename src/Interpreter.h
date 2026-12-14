@@ -2404,6 +2404,7 @@ public:
     Value callPlainSub(const Value& codeVal, Callable& c, ValueList& args, bool ownFrame, const std::vector<ExprPtr>* topicArgs = nullptr);
     // (BindPlan.cpp) a bare block's `$_` is its argument: which one, and what the block left in it put back
     Expr* rawTopicArg(const std::vector<ExprPtr>& argExprs, Value& topic, const Env& frame);
+    bool callKeepsArgs(Callable& block, const struct Call* call);   // …a sub a bare block calls writes none of its arguments
     void rawTopicBack(Env& frame, Expr*& topicArg, const Value& was, const std::shared_ptr<Env>& caller, bool soft);
     void storeTopicBack(const Value& topic, Expr* ae, const std::shared_ptr<Env>& caller, bool soft, std::vector<Value>& keys);
     // (…left by a throw: not a lambda in callPlainSub, whose closure every call would then build)
