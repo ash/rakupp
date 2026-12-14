@@ -1,0 +1,42 @@
+=== in-a-branch
+| (e a)
+| (e u)
+| (e w3)
+| (e a)
+| (e x)
+| ()
+[exit 0]
+=== in-a-block
+| (2 3)
+| (2 3)
+| (3)
+| (2,)
+| (e 3)
+| (1)
+| (4 6)
+| Empty
+| (2,)
+[exit 0]
+=== in-a-given-or-a-when
+| (2 3)
+| (d d)
+| (3)
+| (w2 w3)
+| (d)
+[exit 0]
+=== at-the-tail-itself
+| (3)
+| (3)
+| (3)
+| (2,)
+| Empty
+| (0 2 3)
+| ()
+[exit 0]
+=== with-an-else
+| (e b a)
+| (Nil 2 3)
+| (none 2 3)
+| (e Nil Nil)
+| (Nil Nil)
+[exit 0]

@@ -1,0 +1,31 @@
+# A body that ends in a bare block answers with that block's value, whatever
+# the body is: a sub's, a method's, a pointy or a bare block's, `do`'s, `try`'s.
+# Compiled, only a named sub's did. The other four copies of a body's tail
+# knew `if` and `given` and ran a bare block as a plain statement, so
+# `@a.map(-> $x { { $x + 1 } })` was ((Any) (Any) (Any)) under --exe, and
+# `.grep`, `.sort` and `.first` with such a block chose by Any. The five
+# tails are one routine now (Codegen::tailStatement).
+# The class, on three axes: what the body belongs to, what the block inside
+# ends in, and who takes the value.
+=== a-pointy-block
+my @a = 1, 2, 3; say @a.map(-> $x { { $x + 1 } }); say @a.map(-> $x { my $y = 1; { $x + $y } }); say @a.map(-> $x { { { $x + 1 } } }); my $p = -> $x { { $x + 1 } }; say $p(1); my &r = -> { { 6 } }; say r(); say @a.map(-> $x, $y = 5 { { $x + $y } })
+=== a-bare-block
+my @a = 1, 2, 3; say @a.map({ { $_ + 1 } }); say @a.map({ { { $_ + 1 } } }); say @a.map({ my $x = 1; { $_ + $x } }); my $b = { { $_ * 2 } }; say $b(4); my $q = { { 5 } }; say $q(); say @a.map({ { .succ } }); say @a.map({ { "<$_>" } })
+=== a-sub
+sub s1($n) { { $n + 1 } }; say s1(1); sub s2($n) { { { $n + 1 } } }; say s2(1); my $a = sub ($x) { { $x + 1 } }; say $a(1); say (1, 2, 3).map(sub ($x) { { $x * 2 } }); sub s3 { { 3 } }; say s3(); my &s4 = sub { { 'four' } }; say s4(); sub s5($n) { my $m = $n; { $m + 1 } }; say s5(4)
+=== a-method
+my class C { has $.v = 10; method m($n) { { $n + 1 } }; method n { { $!v } }; method o { { { self.v + 1 } } }; submethod p { { 7 } }; method q { my $t = $!v; { $t * 2 } } }; my $c = C.new; say $c.m(1); say $c.n; say $c.o; say $c.p; say $c.q; say C.m(5)
+=== do-or-try
+my $v = do { { 8 } }; say $v; say do { { 9 } }; say (try { { 10 } }); my $w = try { { 'w' } }; say $w; say do { my $x = 2; { $x * 2 } }; say (do { { { 11 } } }); my @l = do { { 1, 2 } }; say @l; say (try { { die 'x' } }) // 'died'
+=== what-the-block-ends-in
+my @a = 1, 2, 3; say @a.map(-> $x { { my $z = $x; $z * 2 } }); say @a.map(-> $x { { 7 } }); say @a.map(-> $x { { "s" } }); say @a.map(-> $x { { $x } }); say @a.map(-> $x { { ($x, 1) } }); say @a.map(-> $x { { if $x > 1 { $x } else { -$x } } }); say @a.map(-> $x { { given $x { $_ * 3 } } }); say @a.map(-> $x { { $x > 1 ?? 'big' !! 'small' } }); say @a.map(-> $x { { [$x] } }); say @a.map(-> $x { { %( k => $x ) } }); say @a.map(-> $x { { with $x { $_ + 1 } } }); say @a.map(-> $x { { $x if $x > 1 } })
+=== ends-in-a-declaration
+my @a = 1, 2, 3; say @a.map(-> $x { { my $w = $x } }); say @a.map({ { my $w = $_ * 2 } }); sub d($n) { { my $m = $n + 1 } }; say d(1); say do { { my $v = 4 } }
+=== a-block-that-is-not-the-value
+my @a = 1, 2, 3; say @a.map(-> $x { { $x + 1 }; $x }); say @a.map(-> $x { my $r; { $r = $x * 2 }; $r }); say @a.map(-> $x { { $x + 1 }; }); say @a.map(-> $x { ; { $x + 1 } }); my $n = 0; { $n = 5 }; say $n; say @a.map(-> $x { loop { last }; { $x } }); say @a.map(-> $x { { $x }; { $x * 2 } })
+=== a-block-with-a-phaser-or-a-catch
+my @a = 1, 2, 3; say @a.map(-> $x { { CATCH { default { } }; $x } }); say @a.map(-> $x { { LEAVE { }; $x } }); sub f($x) { { CATCH { default { } }; $x + 1 } }; say f(1); say @a.map(-> $x { { CATCH { default { } }; die 'x' if $x == 2; $x } }); say @a.map(-> $x { { $x * 2; CATCH { default { } } } }); say @a.map(-> $x { if $x > 1 { CATCH { default { } }; $x * 3 } else { 0 } }); my $o = ''; say @a.map(-> $x { { LEAVE { $o ~= 'l' }; $x + 1 } }); say $o; say @a.map(-> $x { { ENTER { $o ~= 'e' }; $x + 2 } }); say $o; sub k($x) { { CATCH { default { } }; { $x * 4 } } }; say k(2); say do { { CATCH { default { } }; 12 } }; my class D { method m($x) { { CATCH { default { } }; $x + 5 } } }; say D.m(1); say @a.map({ { CATCH { default { } }; if $_ > 1 { "b$_" } else { "s$_" } } })
+=== who-takes-the-value
+my @a = 1, 2, 3; say @a.first(-> $x { { $x > 1 } }); say @a.sort(-> $x { { -$x } }); say @a.grep(-> $x { { $x > 1 } }); my @s = @a.map(-> $x { { $x * 10 } }); say @s; say @a.map({ { 1 } }).sum; say @a.map(-> $x { { $x + 1 } }).elems; say @a.grep({ { $_ > 1 } }); say @a.classify(-> $x { { $x %% 2 } }).sort; say @a.max(-> $x { { -$x } }); my %h = @a.map(-> $x { { $x => 1 } }); say %h.sort; say (@a.map(-> $x { { $x } }) Z+ @a); sub call(&f) { f(2) }; say call(-> $x { { $x * 5 } }); say call({ { $_ * 6 } })
+=== under-a-branch
+my @a = 1, 2, 3; say @a.map(-> $x { if $x > 1 { { $x } } else { { -$x } } }); say @a.map(-> $x { given $x { { $_ + 1 } } }); say @a.map(-> $x { with $x { { $_ + 1 } } }); say @a.map({ if True { { $_ + 1 } } }); sub g($n) { if $n { { $n + 1 } } }; say g(1); say @a.map(-> $x { unless $x > 1 { { 'u' } } }); say @a.map(-> $x { given $x { when 1 { { 'one' } }; default { { 'more' } } } })

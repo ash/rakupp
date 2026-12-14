@@ -1,0 +1,19 @@
+# An `if`, `unless` or `with` with no `else`, standing where a value is
+# taken, gives Empty when nothing fires, so `.map` skips the element.
+# Compiled, that held for a body's own last statement and not for one
+# further in: the branch of another `if`, a bare block, a `given` or a
+# `when` kept the Nil their body was seeded with, and
+# `@a.map(-> $x { if $x > 1 { if $x > 2 { 'a' } } else { 'e' } })` was
+# (e Nil a) under --exe. The conditional says so itself now (ifValue,
+# givenValue).
+# The class, on two axes: the conditional, and what it stands in.
+=== in-a-branch
+my @a = 1, 2, 3; say @a.map(-> $x { if $x > 1 { if $x > 2 { 'a' } } else { 'e' } }); say @a.map(-> $x { if $x > 1 { unless $x > 2 { 'u' } } else { 'e' } }); say @a.map(-> $x { if $x > 1 { with ($x > 2 ?? $x !! Nil) { "w$_" } } else { 'e' } }); say @a.map(-> $x { if $x > 1 { if $x > 2 { 'a' } elsif $x > 5 { 'b' } } else { 'e' } }); say @a.map(-> $x { if $x > 1 { 'x' if $x > 2 } else { 'e' } }); say @a.map(-> $x { unless $x > 1 { 'low' if $x > 5 } })
+=== in-a-block
+my @a = 1, 2, 3; say @a.map(-> $x { { $x if $x > 1 } }); say @a.map(-> $x { { if $x > 1 { $x } } }); say @a.map(-> $x { { { $x if $x > 2 } } }); sub f($x) { { $x if $x > 1 } }; say (f(1), f(2)).raku; say @a.map(-> $x { if $x > 1 { { $x if $x > 2 } } else { 'e' } }); say @a.map({ { $_ unless $_ > 1 } }); say @a.map({ { with ($_ > 1 ?? $_ !! Nil) { $_ * 2 } } }); say (do { { 5 if False } }).raku; my class C { method m($x) { { $x if $x > 1 } } }; say (C.m(1), C.m(2)).raku
+=== in-a-given-or-a-when
+my @a = 1, 2, 3; say @a.map(-> $x { given $x { if $_ > 1 { $_ } } }); say @a.map({ given $_ { when 1 { 'one' if False }; default { 'd' } } }); say @a.map(-> $x { given $x { $_ if $_ > 2 } }); say @a.map(-> $x { with $x { if $_ > 1 { "w$_" } } }); say @a.map({ given $_ { when 1 { if False { 'one' } }; when 2 { 'two' unless True }; default { 'd' } } })
+=== at-the-tail-itself
+my @a = 1, 2, 3; say @a.map({ $_ if $_ > 2 }); say @a.map(-> $x { if $x > 2 { $x } }); say @a.map({ with ($_ > 2 ?? $_ !! Nil) { $_ } }); sub g($x) { if $x > 1 { $x } }; say (g(1), g(2)).raku; say (do { if False { 1 } }).raku; say @a.map({ if $_ > 1 { $_ } else { 0 } }); say @a.map(-> $x { without $x { 'undef' } })
+=== with-an-else
+my @a = 1, 2, 3; say @a.map(-> $x { if $x > 1 { if $x > 2 { 'a' } else { 'b' } } else { 'e' } }); say @a.map(-> $x { { if $x > 1 { $x } else { Nil } } }); say @a.map(-> $x { { with ($x > 1 ?? $x !! Nil) { $_ } else { 'none' } } }); say @a.map({ { if $_ > 1 { } else { 'e' } } }); say @a.map({ { if $_ > 5 { 1 } elsif $_ > 1 { } } })

@@ -2260,12 +2260,7 @@ struct Codegen {
                 if (i + 1 == d->body.size() && st->kind == NK::ExprStmt)
                     line(0, "return " + retBoxed(static_cast<ExprStmt*>(st)->e.get(),
                                                  tailValue(static_cast<ExprStmt*>(st)->e.get())) + ";");
-                else if (i + 1 == d->body.size() && (st->kind == NK::IfStmt || st->kind == NK::GivenStmt)) {
-                    std::string rv = gensym("__rv");
-                    line(0, "Value " + rv + " = " + tailSeed(st) + ";");   // the seed IS the answer for an empty branch
-                    stmtValue(st, 0, rv);
-                    line(0, "return " + rv + ";");
-                }
+                else if (i + 1 == d->body.size() && tailStatement(st, 0)) ;
                 else stmt(st, 0);
             }
             line(0, std::string("return ") + tailFallback(d->body) + ";");
@@ -2485,14 +2480,9 @@ struct Codegen {
                 if (bodyLeave(be->body, i)) continue;   // (a block's LEAVE as a routine's: armed first)
                 if (i + 1 == be->body.size() && s->kind == NK::ExprStmt)
                     line(0, "return " + tailValue(static_cast<ExprStmt*>(s)->e.get()) + ";");
-                else if (i + 1 == be->body.size() && (s->kind == NK::IfStmt || s->kind == NK::GivenStmt)) {
-                    // a block-final if/elsif/else (or given) is the block's value,
-                    // exactly as in sub bodies
-                    std::string rv = gensym("__rv");
-                    line(0, "Value " + rv + " = " + tailSeed(s) + ";");   // the seed IS the answer for an empty branch
-                    stmtValue(s, 0, rv);
-                    line(0, "return " + rv + ";");
-                }
+                // a block-final if/elsif/else, given or bare block is the block's
+                // value, exactly as in sub bodies
+                else if (i + 1 == be->body.size() && tailStatement(s, 0)) ;
                 else stmt(s, 0);
             }
             line(0, std::string("return ") + tailFallback(be->body) + ";");
@@ -2968,13 +2958,7 @@ struct Codegen {
                                 // value was dropped on the floor, so `my $x = do {
                                 // if … { 'y' } else { 'n' } }` — and every `do
                                 // given` — came back Any.
-                                else if (i + 1 == be->body.size() &&
-                                         (s->kind == NK::IfStmt || s->kind == NK::GivenStmt)) {
-                                    std::string rv = gensym("__rv");
-                                    line(0, "Value " + rv + " = " + tailSeed(s) + ";"); // the seed IS the answer for an empty branch
-                                    stmtValue(s, 0, rv);
-                                    line(0, "return " + rv + ";");
-                                }
+                                else if (i + 1 == be->body.size() && tailStatement(s, 0)) ;
                                 else {
                                     // a value-context loop collects per-iteration values —
                                     // stmt() would discard them (`my @a = do for 1..3 {…}`)
@@ -3886,14 +3870,15 @@ struct Codegen {
     // The statements and phaser bodies are emitted first and placed after,
     // which is what lets the names declVar declared decide.
     void emitLeaveGuards(const std::vector<Stmt*>& regular, const std::vector<Block*>& leaves,
-                         const std::vector<size_t>& leaveAt, Block* catchBlk, int ind) {
+                         const std::vector<size_t>& leaveAt, Block* catchBlk, int ind, const std::string* dst = nullptr) {
         std::set<std::string> declared;
         std::vector<std::string> body(regular.size()), inner(leaves.size());
         {
             struct Rec { Codegen* g; std::set<std::string>* s; ~Rec() { g->declRecord_ = s; } } rec{this, declRecord_};
             declRecord_ = &declared;
             const int bi = catchBlk ? ind + 1 : ind;
-            for (size_t k = 0; k < regular.size(); k++) body[k] = capture([&] { stmt(regular[k], bi); });
+            for (size_t k = 0; k < regular.size(); k++)
+                body[k] = capture([&] { if (dst && k + 1 == regular.size()) stmtValue(regular[k], bi, *dst); else stmt(regular[k], bi); });
         }
         for (size_t i = 0; i < leaves.size(); i++) inner[i] = leaveInner(leaves[i], ind);
         bool early = true;
@@ -3965,7 +3950,9 @@ struct Codegen {
 
     // Emit a statement sequence, honouring phasers (entry first, exit reverse,
     // top-level END deferred) and an embedded CATCH block (wraps the body).
-    void emitSeq(const std::vector<StmtPtr>& stmts, int ind, bool topLevel = false) {
+    // (`dst`: the sequence is a block whose value is wanted, which is its last
+    // statement's that is no phaser: blockValue)
+    void emitSeq(const std::vector<StmtPtr>& stmts, int ind, bool topLevel = false, const std::string* dst = nullptr) {
         std::vector<Block*> pre, post;
         std::vector<size_t> postAt;   // where each exit phaser is written: before regular[postAt[i]]
         std::vector<Stmt*> regular;
@@ -4008,18 +3995,22 @@ struct Codegen {
         // unit's, they still run after the last statement, and only then.
         bool onlyLeave = !post.empty() && !topLevel;
         for (Block* b : post) if (b->phaser != "LEAVE") onlyLeave = false;
-        if (onlyLeave) { emitLeaveGuards(regular, post, postAt, catchBlk, ind); return; }
+        // (a block that ENDS in a phaser or a CATCH answers Nil: `{ 5; CATCH { … } }`)
+        Stmt* const valued = dst && !regular.empty() && stmts.back().get() == regular.back() ? regular.back() : nullptr;
+        if (dst && !valued) { line(ind, *dst + " = Value::nil();"); dst = nullptr; }
+        if (onlyLeave) { emitLeaveGuards(regular, post, postAt, catchBlk, ind, dst); return; }
         // A CATCH guards its enclosing block (the mainline is the UNIT block).
         if (catchBlk) {
             line(ind, "try {");
-            for (Stmt* s : regular) stmt(s, ind + 1);
+            for (Stmt* s : regular) if (s == valued) stmtValue(s, ind + 1, *dst); else stmt(s, ind + 1);
             line(ind, "} catch (const RakuError& __e) {");
             emitCatchHandler(catchBlk, ind + 1);
             line(ind, "}");
         } else {
             const bool nr = topLevel && post.empty() && topLevelEnds.empty();
             for (Stmt* s : regular)
-                if (!nr || !nrMainline(s, ind)) stmt(s, ind);
+                if (s == valued) stmtValue(s, ind, *dst);
+                else if (!nr || !nrMainline(s, ind)) stmt(s, ind);
         }
         for (auto it = post.rbegin(); it != post.rend(); ++it) emitPhaserBody(*it, ind);
     }
@@ -4095,7 +4086,7 @@ struct Codegen {
         explicit SigillessScope(Codegen* c) : g(c), saved(c->sigilless_) {}
         ~SigillessScope() { g->sigilless_ = std::move(saved); }
     };
-    void block(Block* b, int ind) { CellScope __cs{this}; DeclScope __ds{this}; SigillessScope __ss{this}; emitSeq(b->stmts, ind); }
+    void block(Block* b, int ind, const std::string* dst = nullptr) { CellScope __cs{this}; DeclScope __ds{this}; SigillessScope __ss{this}; emitSeq(b->stmts, ind, false, dst); }
 
     std::set<std::string> hoisted; // expression-position `my` names pre-declared in this body
     std::set<std::string> boundSpecials; // $/ or $! bound as a parameter in the current body (locals win over RT.dynVar)
@@ -6058,21 +6049,37 @@ struct Codegen {
         line(ind, "}");
     }
 
-    // A bare block runs where it stands, and as a routine's last statement its
-    // last statement's value is the routine's: `sub f { { 3 } }` is 3 (roast
-    // S02-types/anon_block.t). Run as a plain statement it was Any. One holding
-    // a phaser or a CATCH keeps that path (emitSeq orders them), as an empty one.
+    // A bare block runs where it stands, and as a body's last statement its
+    // last statement's value is the body's: `sub f { { 3 } }` is 3 (roast
+    // S02-types/anon_block.t). Run as a plain statement it was Any. An empty
+    // one keeps that path.
     static bool valueBlock(Stmt* s) {
         if (s->kind != NK::Block) return false;
         auto* b = static_cast<Block*>(s);
-        if (b->isCatch || !b->phaser.empty() || b->stmts.empty()) return false;
+        return !b->isCatch && b->phaser.empty() && !b->stmts.empty();
+    }
+    // …and one holding a phaser or a CATCH is emitSeq's, which orders them
+    static bool holdsPhaser(Block* b) {
         for (auto& x : b->stmts)
             if (x && x->kind == NK::Block &&
                 (static_cast<Block*>(x.get())->isCatch || !static_cast<Block*>(x.get())->phaser.empty()))
-                return false;
-        return true;
+                return true;
+        return false;
     }
 
+    // A body's last statement that is an `if`, a `given` or a bare block: the
+    // matched branch's value, or the block's, is the body's. Every body's tail
+    // asks: a sub's, a method's, a pointy or a bare block's, `do`'s and `try`'s
+    // (t/siblings/families/a-body-that-ends-in-a-bare-block.txt). False: not
+    // such a statement, and nothing emitted.
+    bool tailStatement(Stmt* s, int ind) {
+        if (s->kind != NK::IfStmt && s->kind != NK::GivenStmt && !valueBlock(s)) return false;
+        std::string rv = gensym("__rv");
+        line(ind, "Value " + rv + " = " + tailSeed(s) + ";");   // the seed IS the answer for an empty branch
+        stmtValue(s, ind, rv);
+        line(ind, "return " + rv + ";");
+        return true;
+    }
     // ---- value-position statements: a sub body ending in if/given returns the branch value ----
     void stmtValue(Stmt* s, int ind, const std::string& dst) {
         if (s->kind == NK::ExprStmt) {   // (a block's `if` branch reading a container keeps it unsunk too: tailValue)
@@ -6087,6 +6094,7 @@ struct Codegen {
     }
     void blockValue(Block* b, int ind, const std::string& dst) {
         if (b->stmts.empty()) { line(ind, dst + " = Value::nil();"); return; }   // taken and empty: Nil, not the seed
+        if (holdsPhaser(b)) { block(b, ind, &dst); return; }
         CellScope __cs{this};
         // (its lexical subs' C++ handles end with the braces around it)
         struct LexDirectScope { Codegen* g; std::map<std::string, LexDirect> saved;
@@ -6097,6 +6105,10 @@ struct Codegen {
     }
     void ifValue(IfStmt* f, int ind, const std::string& dst) {
         refuseIfAtArgs(f);
+        // (with no `else` and nothing firing it is Empty, wherever it stands:
+        // a branch of another `if`, a block, a `when`. tailSeed says so for a
+        // body's own tail, and this for one further in.)
+        if (!f->elseBlock) line(ind, dst + " = emptySlipSingleton();");
         if (!f->thenVar.empty()) { ifStmt(f, ind, &dst); return; } // `if EXPR -> $x` in value position
         for (size_t i = 0; i < f->branches.size(); i++) {
             std::string c = exBool(f->branches[i].first.get());
@@ -6112,6 +6124,7 @@ struct Codegen {
         if (const char* why = givenRefusal(g, [&](Stmt* s) { return writesTopicS(s); })) unsupported(why);   // (Refusals.cpp)
         if (g->defGuard != 0) { // with / without in value position
             std::string topic = gensym("v__w");
+            if (!g->hasElse) line(ind, dst + " = emptySlipSingleton();");   // (as ifValue)
             line(ind, "{");
             line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
             std::string def = "rtIsDefined(" + topic + ")"; // one definedness rule (Failure/enum-type aware), same as `//`
@@ -9700,12 +9713,7 @@ struct Codegen {
                     if (i + 1 == md->body.size() && s->kind == NK::ExprStmt)
                         line(1, "return " + retBoxed(static_cast<ExprStmt*>(s)->e.get(),
                                                      tailValue(static_cast<ExprStmt*>(s)->e.get())) + ";");
-                    else if (i + 1 == md->body.size() && (s->kind == NK::IfStmt || s->kind == NK::GivenStmt)) {
-                        std::string rv = gensym("__rv");
-                        line(1, "Value " + rv + " = " + tailSeed(s) + ";");   // as above
-                        stmtValue(s, 1, rv);
-                        line(1, "return " + rv + ";");
-                    }
+                    else if (i + 1 == md->body.size() && tailStatement(s, 1)) ;
                     else stmt(s, 1);
                 }
                 line(1, std::string("return ") + tailFallback(md->body) + ";");
@@ -9888,12 +9896,7 @@ struct Codegen {
             if (bodyLeave(body, i)) continue;
             if (i + 1 == body.size() && s->kind == NK::ExprStmt)
                 line(1, "return " + retBoxed(static_cast<ExprStmt*>(s)->e.get(), tailExpr(static_cast<ExprStmt*>(s))) + ";");
-            else if (i + 1 == body.size() && (s->kind == NK::IfStmt || s->kind == NK::GivenStmt || valueBlock(s))) {
-                std::string rv = gensym("__rv"); // trailing if/given/block: the matched branch's value
-                line(1, "Value " + rv + " = " + tailSeed(s) + ";");   // as above
-                stmtValue(s, 1, rv);
-                line(1, "return " + rv + ";");
-            }
+            else if (i + 1 == body.size() && tailStatement(s, 1)) ;
             else { if (i + 1 == body.size() && s->kind == NK::ForStmt && !static_cast<ForStmt*>(s)->asExpr && static_cast<ForStmt*>(s)->body && !static_cast<ForStmt*>(s)->body->stmts.empty()) unsunkStmt_ = static_cast<ForStmt*>(s)->body->stmts.back().get(); stmt(s, 1); }
         }
         line(1, std::string("return ") + tailFallback(body) + ";");
