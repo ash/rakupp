@@ -3239,7 +3239,9 @@ struct Codegen {
                 // is (True), where a term-position regex matched the topic and
                 // then asked whether that Match was a Callable.
                 if (b->op == "~~" || b->op == "!~~") {   // …and the right side sees the left as `$_`, as in evalBinary
-                    const bool tp = exprMayUseTopic(b->rhs.get()); std::string t = gensym("__smt"), L = matcher(b->lhs.get()); if (tp) topics.push_back(t);
+                    // (a BARE `$_` on the right is the topic OUTSIDE the match, read before the left side becomes it: `2 ~~ $_`)
+                    const bool tp = exprMayUseTopic(b->rhs.get()) && !(b->rhs->kind == NK::VarExpr && !b->rhs->inParens && static_cast<VarExpr*>(b->rhs.get())->name == "$_");
+                    std::string t = gensym("__smt"), L = matcher(b->lhs.get()); if (tp) topics.push_back(t);
                     std::string R = matcher(b->rhs.get()); if (!tp) return "rtSmartmatch(RT, " + cesc(b->op) + ", " + L + ", " + R + ")"; topics.pop_back();
                     return "[&](Value " + t + ") { return rtSmartmatch(RT, " + cesc(b->op) + ", " + t + ", " + R + "); }(" + L + ")";
                 }

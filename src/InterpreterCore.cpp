@@ -24505,8 +24505,8 @@ Value Interpreter::evalBinary(Binary* b) {
         // That is what made `sub handle(Pair:D $_, %_)` in Needle::Compile call
         // `.key` on a Str one line after a `~~`.
         // (a BARE `$_` on the right is the OUTER topic: `3 ~~ $_` with $_ = 5 is
-        // False — it is read before the left side becomes the topic)
-        const bool rhsIsTopic = b->rhs && b->rhs->kind == NK::VarExpr &&
+        // False — it is read before the left side becomes the topic; `3 ~~ ($_)` is an expression, and True)
+        const bool rhsIsTopic = b->rhs && b->rhs->kind == NK::VarExpr && !b->rhs->inParens &&
                                 static_cast<VarExpr*>(b->rhs.get())->name == "$_";
         Value outerTopic;
         if (rhsIsTopic) outerTopic = eval(b->rhs.get());

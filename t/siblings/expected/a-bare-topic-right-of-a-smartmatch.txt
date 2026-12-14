@@ -1,0 +1,91 @@
+=== in-a-loop
+| False True False 
+| False True False 
+| False True False 
+| True False True 
+| False True False 
+| False True False 
+| m2 
+[exit 0]
+=== in-a-given-or-a-with
+| True
+| False
+| True
+| False
+| False
+| True
+| False
+| True
+| False
+| True
+| False
+| True
+| True
+[exit 0]
+=== in-a-block
+| (False True False)
+| (False True False)
+| (2)
+| 2
+| (True False True)
+| (False True False)
+| (False True False)
+| TrueFalse
+| (False True False)
+| (n y n)
+| (n1 y2 n3)
+| ((False False) (True False) (False True))
+| (1 3 2)
+[exit 0]
+=== at-the-top-or-in-a-sub
+| False
+| True
+| False
+| True
+| True
+| TrueFalse
+| True
+| TrueFalse
+| (False False True)
+| 3
+[exit 0]
+=== what-is-on-the-left
+| False False False False False False False False False True
+| True True True True False True False False False True
+| False False False False False False True True False True
+[exit 0]
+=== a-right-side-that-is-not-bare
+| (True True True)
+| (False False False)
+| (True True True)
+| (True True True)
+| (True True True)
+| (True True True)
+| (True True True)
+| (False True False)
+| True True True 
+| False
+[exit 0]
+=== a-topic-in-parentheses
+| (True True True)
+| True True True 
+| True
+| (True True True)
+| ()
+| True
+| False
+| True
+[exit 0]
+=== the-other-topicalizers
+| (5 5 5)
+| (Int Int Int)
+| (Nil Nil Nil)
+| 7 7 7 
+| 4
+[exit 0]
+=== a-when-on-the-topic
+| w
+| True
+| self
+| w1 w2 
+[exit 0]
