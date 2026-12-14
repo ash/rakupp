@@ -3752,10 +3752,13 @@ void Interpreter::materializeLazy(const Value& v, size_t n) {
     if (!st->appendNext) return;
     const size_t CAP = 1000000;
     if (n == kDrainAll) n = st->mayNotEnd() ? CAP : kDrainAll;
+    const size_t had = v.arr()->size();
     while (v.arr()->size() < n) {
         st->pullHint = std::min(n - v.arr()->size(), CAP);   // one switch fills a gather's share
         if (!st->appendNext(*v.arr())) { st->exhausted = true; break; }
     }
+    // (what a lazy ARRAY reifies enters an element, as what any store puts there: elementItem)
+    if (!v.isList) for (size_t i = had; i < v.arr()->size(); i++) elementItem((*v.arr())[i]);
 }
 
 // A FINITE lazy sequence has to be drained before anything walks it, or the

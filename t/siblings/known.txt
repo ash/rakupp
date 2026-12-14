@@ -660,3 +660,5 @@ a-list-method-s-block-is-called-as-any-block/leaves-early
 a-list-method-s-block-is-called-as-any-block/what-the-block-is-handed
 a-list-method-s-block-is-called-as-any-block/writes-its-topic
 a-list-method-s-block-is-called-as-any-block/a-sub-that-does-not-fit
+an-array-s-element-is-an-item/reads-by-a-subscript
+an-array-s-element-is-an-item/stores-a-shaped-array

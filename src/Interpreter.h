@@ -3187,7 +3187,7 @@ public:
     Value failureException(const Value& failure);
     // what `@a = …` stores into an `@` container (evalAssign's, and compiled
     // code's for a native array: rtNativeArrayNew, rtArrayAssignTo)
-    void arrayStore(Value& lv, Value& rhs, bool isAssign, bool dollarSource, const std::string& tname);
+    void arrayStore(Value& lv, Value& rhs, bool isAssign, bool dollarSource, const std::string& tname, bool listTrait = false);
     void hashStore(Value& lv, Value& rhs, bool isAssign, const std::string& tname);   // …and `%h = …` into a `%` one
     static char selfContainer(const Value& v);   // '@' / '%': an Array / a Hash itself, which a store fills (`.=`, a topic)
     void bindPositional(Value& lv, Value& rhs, bool dollarSource, const std::string& tname);   // `@a := v` (Interpreter.cpp)
@@ -6410,6 +6410,8 @@ inline bool rtPushPlainTarget(const Value& inv) {
 inline bool rtPushPlainArg(const Value& a) {
     return !((a.t == VT::Array && (a.isList || !a.s.empty())) || a.t == VT::Nil || a.natBits());
 }
+// …and the push of one, on those two guards: as the item an element is (elementItem)
+inline void rtPushPlain(ValueList& to, Value a) { elementItem(a); to.push_back(std::move(a)); }
 // (`CORE::Int $x`: the setting's type whatever the scope made of the name — a scope that binds nothing)
 inline Env* const kSettingTypeScope = reinterpret_cast<Env*>(uintptr_t(1));
 // While a parameter is checked, a core type name a user class took (Interpreter::ownNamesake) is
@@ -6447,7 +6449,7 @@ inline Value rtMDefined(Interpreter& I, const Value& v) {
 inline Value rtMPush(Interpreter& I, const Value& inv, Value a) {
     if (rtPushPlainTarget(inv) && rtPushPlainArg(a) && pristineBut(Touch::PlainValue)) {
         Interpreter::ParStripe mutStripe(I, inv.arr());
-        inv.arr()->push_back(std::move(a));
+        rtPushPlain(*inv.arr(), std::move(a));
         return inv;
     }
     return I.methodCall(inv, "push", ValueList{std::move(a)});
@@ -6678,21 +6680,21 @@ void nativeAttrWidth(Value& v, const std::string& ty);   // a sized native attri
 Value nativeArrayAtWidth(Interpreter& I, Value v);       // …and a native array attribute's elements
 // What a `for` iterates (native codegen): an ITEMIZED list — `for $x` with an
 // array in $x — is ONE item, as the interpreter's `for` has it.
-Value rtArrayVal(const Value& v);
+Value rtListVal(const Value& v);   // (the copy that leaves the elements as the source has them)
 inline Value rtForList(const Value& v) {
     if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil)   // (`for Nil { }` runs once, as interpreted)
         { Value a = Value::array(); a.arr()->push_back(v); return a; }
     // A source the interpreter's `for` iterates LIVE (execForStmt's liveSt,
     // walkedLive) stays lazy here as well, and rtForHas grows it a turn at a
     // time: an endless one, a STREAMING one, an unfinished gather, a map or
-    // grep nobody has read. rtArrayVal reads a
+    // grep nobody has read. rtListVal reads a
     // handle's lines to the end first, so a compiled `for $*IN.lines` answered
     // nothing until stdin was closed, and a gather ran ahead of its loop body.
     if (v.t == VT::Array && v.arr() && v.ext() && !isMultiDimShaped(v)) {
         auto st = std::static_pointer_cast<LazySeqState>(v.ext());
         if (st->walkedLive()) return v;
     }
-    return rtArrayVal(v);
+    return rtListVal(v);
 }
 // Does element `i` of what a `for` iterates exist (native codegen)? A lazy
 // source is grown one element at a time as the loop reaches its end, as the
@@ -6824,6 +6826,7 @@ Value  rtTypedDefault(const char* type, char sigil); // `my Int @a` / `my %h{Int
 long long nowMicros();              // steady_clock microseconds (the gather probe budget)
 Value  rtArrayVal(const Value& v);  // list-assignment semantics for `@a = expr` (splice Lists, keep itemized rows)
 Value  rtArrayVal(Value&& v);       // rvalue overload: steal a uniquely-owned Slip-free List's buffer instead of copying it
+Value  rtListVal(const Value& v);   // …the same copy for a `for` to walk: the elements as the source has them
 Value  rtShapedArray(const ValueList& dims, const std::string& declType); // `my @a[3;2]`
 void   rtShapedStore(Value& lv, const Value& rhs, const std::string& keepType); // `@a[3;2] = …`
 void   rtSpreadArg(ValueList& as, const Value& v, bool argPos); // |x spread into an arg/list being built

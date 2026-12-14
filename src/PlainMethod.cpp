@@ -29,11 +29,9 @@ namespace rakupp {
 // makes a routine a routine (see there). So is a bare `{ … }`, whose plan is
 // its topic (BindPlan::topic). A WhateverCode is a builtin, and never here.
 // (A CodeInfo copied from a plain sub's has the flag and no plan: it decides again.)
-bool declinesLent(ExecContext& tcx, Callable& c, const ValueList& args) {
+bool declinesLent(ExecContext& tcx, Callable& c) {
     const BindPlan* bp = plainSubShape(c) ? c.ci().bindPlan.get() : nullptr;
-    if (!bp || bp->sig != c.ci().params) return false;
-    if (bp->topic && (bp->topicWrites || (tcx.topicWriteback && !(args.size() == 1 && args[0].sameRep(*tcx.topicWriteback)))))
-        return false;
+    if (!bp || bp->sig != c.ci().params || (bp->topic && bp->topicWrites)) return false;
     tcx.topicWriteback = nullptr; tcx.topicWritebackGuard = {};
     return true;
 }

@@ -786,6 +786,7 @@ static inline void decontCopiedElems(ValueList& l) {
 
 Value coerceArray(const Value& v, bool nativeTarget = false, bool storeNil = false);
 Value coerceArrayTake(Value& v, bool nativeTarget = false, bool storeNil = false);   // …taking a uniquely owned buffer
+Value coerceArrayBare(const Value& v, bool nativeTarget = false, bool storeNil = false);   // …for a List: no element is itemized
 Value coerceHash(const Value& v, bool store = false, bool objKeyed = false);
 extern Interpreter* g_cbInterp;
 

@@ -3605,7 +3605,7 @@ struct Codegen {
                     bool hashy = (name == "ASSIGN-KEY" || name == "BIND-KEY");
                     return "([&]()->Value{ Value& __s = " + lvalueExpr(m->inv.get()) + "; "
                            "if (__s.t == VT::Any || __s.t == VT::Nil || __s.t == VT::Type) __s = " +
-                           std::string(hashy ? "Value::makeHash()" : "Value::array()") + "; "
+                           std::string(hashy ? "itemizedScalar(Value::makeHash())" : "itemizedScalar(Value::array())") + "; "   // (in an element: its item)
                            "return RT.methodCall(__s, " + cesc(name) + ", " + argsVL(m->args) + "); }())";
                 }
                 // A Buf/Blob mutator changes the invocant's VARIABLE (rtMutMethod):
@@ -6017,7 +6017,7 @@ struct Codegen {
                           " ? 9223372036854775807LL : -1; }");
             line(ind + 1, "else if (" + isInt + ") { " + lo + " = " + rv + ".rFrom() + (" + rv + ".rExFrom() ? 1 : 0); "
                                                  + hi + " = " + rv + ".rTo() - (" + rv + ".rExTo() ? 1 : 0); }");
-            line(ind + 1, "else { " + lst + " = rtArrayVal(" + rv + "); " + lo + " = 0; "
+            line(ind + 1, "else { " + lst + " = rtListVal(" + rv + "); " + lo + " = 0; "
                                     + hi + " = (long long)" + lst + ".arr()->size() - 1; }");
             line(ind + 1, "for (long long " + i + " = " + lo + "; " + i + " <= " + hi + " && (" + big + " < 0 || " + i +
                           " == 0 || rtBigRangeStep(" + rv + ", " + bc + ", false) == 1); " + i + "++) {");

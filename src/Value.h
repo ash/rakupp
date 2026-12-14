@@ -2076,6 +2076,17 @@ inline void itemizeScalar(Value& v) {
         k == "Mix" || k == "MixHash")
         v.itemized = true;
 }
+// What goes INTO an Array's element, or a Hash's value, goes into that
+// element's Scalar: an Array or a Hash is held there as one thing, and
+// whatever hands the element out afterwards hands out an item (`$[1, 2]`).
+// Every route that stores an element asks this: assignment to the container,
+// an element and a slice, the `[…]` composer, push, append, unshift, prepend
+// and splice, `Array.new` and `.Array`, an attribute's initial value
+// (t/siblings/families/an-array-s-element-is-an-item.txt). A Proxy names a
+// container and is left as it is.
+inline void elementItem(Value& v) {
+    if ((v.t == VT::Array || v.t == VT::Hash) && !v.itemized && v.hashKind != "Proxy") v.itemized = true;
+}
 // …as expressions, for the code `--exe` emits: what a `$` parameter holds,
 // and what an `@` or `%` one does (the container itself, never an item of it)
 inline Value itemizedScalar(Value v) { itemizeScalar(v); return v; }

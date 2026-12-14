@@ -6372,7 +6372,7 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
             if (!rtPushPlainArg(a)) { plain = false; break; }
         if (plain) {
             Interpreter::ParStripe mutStripe(*this, inv.arr()); raceLen(inv.arr(), RaceAcc::Write);
-            for (auto& a : args) inv.arr()->push_back(a);
+            for (auto& a : args) rtPushPlain(*inv.arr(), a);
             return inv;
         }
     }

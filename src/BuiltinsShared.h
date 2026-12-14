@@ -273,8 +273,8 @@ inline void fillArrayHoles(const Value& arr, ValueList& items) {
 // push/unshift/append/prepend as methods and as subs, ASSIGN-POS, Array.new,
 // `.Array`, an attribute. (t/siblings/families/stored-nil-elements.txt.)
 Value nilElemDefault(const Value& v, const Value& container);
-inline void nilElemsToDefault(ValueList& items, const Value& container) {
-    for (auto& e : items) if (e.t == VT::Nil) e = nilElemDefault(e, container);
+inline void nilElemsToDefault(ValueList& items, const Value& container) {   // (…and an Array or a Hash is an item there: elementItem)
+    for (auto& e : items) { if (e.t == VT::Nil) e = nilElemDefault(e, container); else elementItem(e); }
 }
 // A negative (or int64-overflowing) START POSITION for a string search is out of
 // range: a returned X::OutOfRange Failure naming the method (Str sheet ST-27).
@@ -337,10 +337,7 @@ bool whichIsObjAt(const Value& v);   // .WHICH is an ObjAt (identity) rather tha
 // always done this, and the method spellings ASSIGN-POS / ASSIGN-KEY do too
 // (Hash::Ordered stores every value through them). A Proxy names a container
 // and is left as it is.
-inline Value rtElementItem(Value v) {
-    if ((v.t == VT::Array || v.t == VT::Hash) && v.hashKind != "Proxy") v.itemized = true;
-    return v;
-}
+inline Value rtElementItem(Value v) { elementItem(v); return v; }   // (Value.h: the one rule for a stored element)
 bool exprNamesContainer(const Expr* e); // does this expression name a container? (Pair value binding)
 std::string objHashIndex(const Value& k); // payload index for one key of an object hash
 bool predAnswerTruthy(Interpreter& I, const Value& res, const Value& elem);

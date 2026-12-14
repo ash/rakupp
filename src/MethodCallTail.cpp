@@ -5923,7 +5923,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 return v;
             };
             // a stored Nil resets to the element default, as assignment does
-            auto elemDef = [&](const Value& v) -> Value { return nilElemDefault(v, inv); };
+            auto elemDef = [&](const Value& v) -> Value { return rtElementItem(nilElemDefault(v, inv)); };   // (…and the item an element is)
             // push/unshift add each argument as one element; append/prepend flatten
             // A SLIP argument SLIPS: `@a.push(Empty)` adds nothing and
             // `@a.push(slip(7, 8))` adds two elements, where an ordinary list

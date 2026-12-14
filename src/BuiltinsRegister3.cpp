@@ -395,7 +395,7 @@ void Interpreter::registerBuiltinsPart5() {
                 for (size_t i = 1; i < a.size() && plain; i++) plain = rtPushPlainArg(a[i]);
                 if (plain) {
                     Interpreter::ParStripe ps(I, a[0].arr()); raceLen(a[0].arr(), RaceAcc::Write);
-                    for (size_t i = 1; i < a.size(); i++) a[0].arr()->push_back(a[i]);
+                    for (size_t i = 1; i < a.size(); i++) rtPushPlain(*a[0].arr(), a[i]);
                     return a[0];
                 }
             }

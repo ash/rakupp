@@ -53,4 +53,3 @@ bare-blocks-bind-the-same-on-every-call/the-wrong-number-of-arguments
 a-bare-block-s-topic-is-its-argument/an-array-or-a-hash
 a-bare-block-s-topic-is-its-argument/a-write-in-a-builtin-the-block-calls
 a-list-method-s-block-is-called-as-any-block/a-sub-that-does-not-fit
-a-list-method-s-block-is-called-as-any-block/an-array-of-arrays

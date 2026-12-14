@@ -6860,8 +6860,8 @@ void Interpreter::refuseLazyNative(const Value& lv, const Value& rhs) {
 // calls it for a native array (rtNativeArrayNew, rtArrayAssignTo), so the
 // two mean the same thing. `dollarSource`: the right side is a `$`
 // variable (which itemizes a Range); `tname`: the container's name, for
-// messages.
-void Interpreter::arrayStore(Value& lvRef, Value& rhs, bool isAssign, bool dollarSource, const std::string& tname) {
+// messages; `listTrait`: the container was declared `is List`.
+void Interpreter::arrayStore(Value& lvRef, Value& rhs, bool isAssign, bool dollarSource, const std::string& tname, bool listTrait) {
     Value* lv = &lvRef;
     const std::string keepType = lv->ofType();
     auto keepDefault = lv->elemDefault();
@@ -6924,7 +6924,8 @@ void Interpreter::arrayStore(Value& lvRef, Value& rhs, bool isAssign, bool dolla
         else if (noWorkers && isAssign && !keepDefault && lv->t == VT::Array && lv->payloadUnique() &&
                  !lv->elemDefault() && !lv->shape()) packedNow = packedCopy(rhs, keepType, nv);
         // (a fresh list hands its buffer over; only rhs.t is read below)
-        if (!packedNow) nv = coerceArrayTake(rhs);
+        // (`my @l is List = …` is no Array: its elements stay as the right side has them)
+        if (!packedNow) nv = listTrait ? coerceArrayBare(rhs) : coerceArrayTake(rhs);
         // what an `@` container is ASSIGNED is an Array, lazy or not:
         // `my @b = (1, 2 ... *)` reifies on demand but is no Seq (it was
         // the Seq itself, so `.^name` said Seq and `.join` showed none of

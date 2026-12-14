@@ -8455,9 +8455,9 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     // (…or what it was lent to write through it cannot use: lentDeclined)
     bool unlent = false;
     if (codeVal.t == VT::Code && codeVal.code() &&
-        !rakupp::prof::on && !anyRevSwitch_ && (!tcx.topicWriteback || (unlent = lentDeclined(tcx, codeVal, args))) && !tcx.pendingRwSlots &&
+        !rakupp::prof::on && !anyRevSwitch_ && (!tcx.topicWriteback || (unlent = lentDeclined(tcx, codeVal))) && !tcx.pendingRwSlots &&
         !tcx.pendingArgWriter && !tcx.noAutothread && !tcx.loopPhaserCtl && !tcx.forceRoutineFrame &&
-        (!tcx.rwInvocantExpr || unlent || lentDeclined(tcx, codeVal, args)) && !loopBody && staticEnvs_.empty()) {
+        (!tcx.rwInvocantExpr || unlent || lentDeclined(tcx, codeVal)) && !loopBody && staticEnvs_.empty()) {
         Callable& pc = *codeVal.code();
         // A body of closed integer arithmetic runs as an integer kernel
         // (IntKernel.cpp), from the first call: the kernel's own shape test
@@ -12183,12 +12183,12 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             size_t d = 0;
             for (auto& de : dims->items) {
                 if (hashy || node->t == VT::Hash) {
-                    if (node->t != VT::Hash || !node->hash()) *node = Value::makeHash();
+                    if (node->t != VT::Hash || !node->hash()) { *node = Value::makeHash(); node->itemized = node != base; }
                     std::string key = eval(de.get()).toStr();
                     node = &(*node->hash())[key];
                     continue;
                 }
-                if (node->t != VT::Array) *node = Value::array();
+                if (node->t != VT::Array) { *node = Value::array(); node->itemized = node != base; }   // (what an element vivifies is its item)
                 Value kv = eval(de.get());
                 if (kv.t == VT::Code && kv.code() && kv.code()->ci().isWhateverCode) // @a[*-1;…] = v
                     kv = whateverPos(kv, (long long)node->arr()->size());
@@ -12349,7 +12349,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             if (base->t != VT::Hash || !base->hash()) {
                 *base = Value::makeHash();
                 // (a `$` variable holds what it vivifies in its Scalar: `$h<k> = 1` is `${:k(1)}`)
-                if (idx->base->kind == NK::VarExpr && scalarSlotExpr(idx->base.get())) base->itemized = true;
+                if (scalarSlotExpr(idx->base.get())) base->itemized = true;   // (an element holds it so too)
             }
             Value subKey = subscriptKey(idx->index.get());                      // key eval BEFORE the stripe (user code)
             if (isStarKey(subKey)) throwStarKeyStore();
@@ -12585,7 +12585,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             }
             if (base->t != VT::Array) {
                 *base = Value::array();
-                if (idx->base->kind == NK::VarExpr && scalarSlotExpr(idx->base.get())) base->itemized = true;
+                if (scalarSlotExpr(idx->base.get())) base->itemized = true;   // (an element holds it so too)
             }
             // `@a[*-1] = v` / `@a[*-1]++`: a WhateverCode index resolves against the
             // current length (like the read path), not eagerly to 0.
@@ -17086,17 +17086,16 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             const bool dollarSrc = a->value && a->value->kind == NK::VarExpr &&
                                        !static_cast<VarExpr*>(a->value.get())->name.empty() &&
                                        static_cast<VarExpr*>(a->value.get())->name[0] == '$';
+            const bool listTrait = a->target->kind == NK::VarExpr && static_cast<VarExpr*>(a->target.get())->declare &&
+                                   static_cast<VarExpr*>(a->target.get())->d().containerIs == "List";
             if (opEq(a->op, ":=")) bindPositional(*lv, rhs, dollarSrc, targetName('@'));
-            else arrayStore(*lv, rhs, opEq(a->op, "="), dollarSrc, targetName('@'));
+            else arrayStore(*lv, rhs, opEq(a->op, "="), dollarSrc, targetName('@'), listTrait);
             if (!keepType.empty() && lv->ofType().empty()) lv->ofTypeM() = keepType;
             if (keepDefault && !lv->elemDefault()) lv->elemDefaultM() = keepDefault;
             // `my @list is List = …` — the declaration made a List (see the
             // container-trait initialiser); the refill above stores an Array's
             // flags, so put the trait back
-            if (opEq(a->op, "=") && a->target->kind == NK::VarExpr && lv->t == VT::Array) {
-                auto* tv = static_cast<VarExpr*>(a->target.get());
-                if (tv->declare && tv->d().containerIs == "List") lv->isList = true;
-            }
+            if (opEq(a->op, "=") && listTrait && lv->t == VT::Array) lv->isList = true;
         }
         else if (sigil == '%') {
             // `my %h is MyHash = …` where MyHash derives a BUILT-IN container and
@@ -21911,6 +21910,7 @@ Value Interpreter::sliceStore(Value& base, const Value& keys, ValueList ks, cons
     Value out = sliceStoreResult(*bp);   // (a List, or a native array's own kind)
     for (size_t i = 0; i < ks.size(); i++) {
         Value v = i < vs.size() ? nilElemDefault(vs[i], *bp) : Value::any();
+        if (!bp->isList) elementItem(v);
         // a typed container checks a SLICE assignment too (sliceElemStore)
         Value took = sliceElemStore(*bp, isHash, v, containerName);
         if (isHash && bp->t == VT::Hash && bp->hash()) {
@@ -30254,6 +30254,7 @@ bool Interpreter::composeArrayItem(Value& a, Value v, ComposerItem it, bool lone
     auto storeSlot = [&](Value x) {
         if (x.t == VT::Nil && !a.isList) x = Value::any();
         if (x.natBits() && !a.isList) dropNativeTags(x);   // an Array holds the boxed number
+        if (!a.isList) elementItem(x);                     // …and an Array or a Hash as the item its element is
         a.arr()->push_back(std::move(x));
     };
     // an ENDLESS source slipped in LAST (`[0, |(1...*)]`) makes the

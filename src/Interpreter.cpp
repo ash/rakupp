@@ -4197,18 +4197,21 @@ static void deproxyElems(Value& a) {
 // A Nil is no element here (`rtNilToAny` in front makes `@a = Nil` one).
 Value coerceArray(const Value& v, bool nativeTarget, bool storeNil);
 Value coerceArrayTake(Value& v, bool nativeTarget, bool storeNil);
+static Value coerceArrayAs(const Value& v, bool nativeTarget, bool storeNil, bool items);
 static bool holdsSlip(const Value& v) {
     if (v.t != VT::Array || !v.arr() || !v.isList || v.itemized || v.ext() || v.pk_ != PK::List) return false;
     for (auto& it : *v.arr()) if (it.t == VT::Array && it.arr() && it.s == "Slip") return true;
     return false;
 }
-Value rtArrayVal(const Value& v) {
+static Value arrayValAs(const Value& v, bool items) {
     if (v.t == VT::Nil) return Value::array();
     // a packed Num array's words, copied, where arr() would unpack the source (selfPackCopy)
     if (v.t == VT::Array && v.pk_ == PK::Packed) { Value r; if (selfPackCopy(v, r, false)) return r; }
-    if (holdsSlip(v)) { Value flat = listToArray(*v.arr()); flat.isList = true; return coerceArray(flat, false, /*storeNil=*/true); }
-    return coerceArray(v, false, /*storeNil=*/true);
+    if (holdsSlip(v)) { Value flat = listToArray(*v.arr()); flat.isList = true; return coerceArrayAs(flat, false, /*storeNil=*/true, items); }
+    return coerceArrayAs(v, false, /*storeNil=*/true, items);
 }
+Value rtArrayVal(const Value& v) { return arrayValAs(v, true); }
+Value rtListVal(const Value& v) { return arrayValAs(v, false); }   // (what a compiled `for` walks: no Array's elements, left as the source has them)
 
 // ---- DESTROY protocol ------------------------------------------------------
 // Registration end: the construction protocol calls this on every finished
@@ -4354,18 +4357,21 @@ bool isNativeScalarName(const std::string& t) {
 }
 // What a copied buffer's elements become, in ONE pass (it was three: the copy
 // of a 50-element array in a compiled loop paid for each): a container's state
-// stays behind (decontCopied), a boxed array holds boxed numbers, and, for a
+// stays behind (decontCopied), a boxed array holds boxed numbers, an Array or
+// a Hash is the item an Array's element is (elementItem; `items`), and, for a
 // caller that is the store of an untyped array (`storeNil`), a Nil is Any.
-static inline void finishCopied(ValueList& l, bool nativeTarget, bool storeNil) {
+static inline void finishCopied(ValueList& l, bool nativeTarget, bool storeNil, bool items) {
     for (auto& e : l) {
         // (one test for the element that needs none of it, which is nearly every one)
-        if (!RAKUPP_UNLIKELY(e.readonly | e.unset_ | (e.natBits() != 0) | (e.t == VT::Hash) | (e.t == VT::Nil))) continue;
+        if (!RAKUPP_UNLIKELY(e.readonly | e.unset_ | (e.natBits() != 0) | (e.t == VT::Hash) | (e.t == VT::Array) | (e.t == VT::Nil))) continue;
         decontCopied(e);
         if (!nativeTarget && e.natBits()) dropNativeTags(e);
-        if (storeNil && e.t == VT::Nil) e = Value::typeObj("Any");
+        if (storeNil && e.t == VT::Nil) e = Value::typeObj("Any"); else if (items) elementItem(e);
     }
 }
-Value coerceArray(const Value& v, bool nativeTarget, bool storeNil) {
+Value coerceArray(const Value& v, bool nativeTarget, bool storeNil) { return coerceArrayAs(v, nativeTarget, storeNil, true); }
+Value coerceArrayBare(const Value& v, bool nativeTarget, bool storeNil) { return coerceArrayAs(v, nativeTarget, storeNil, false); }   // (no Array: `is List`)
+static Value coerceArrayAs(const Value& v, bool nativeTarget, bool storeNil, bool items) {
     v.seqTouch();   // an Array made of a Seq has its values: the Seq is cached (SeqToken)
     // `@a = Nil` is ONE element reset to the container default ([Any] — and a
     // typed array's store turns it into the element type's type object), NOT
@@ -4399,7 +4405,7 @@ Value coerceArray(const Value& v, bool nativeTarget, bool storeNil) {
             // read whole (a map, a gather) is a copy like the plain one below.
             if (r.arrS() != v.arrS()) {
                 if (v.s == "Seq") deproxyElems(r);
-                finishCopied(*r.arr(), nativeTarget, storeNil);
+                finishCopied(*r.arr(), nativeTarget, storeNil, items);
             }
             return r;
         }
@@ -4416,7 +4422,7 @@ Value coerceArray(const Value& v, bool nativeTarget, bool storeNil) {
         // …as does an eager gather's take-rw; and a boxed array's elements are
         // boxed: a native's tags stay behind, or `@a[1] = 0.5` would truncate
         // and `@a[0] + 1` wrap (see dropNativeTags)
-        finishCopied(*r.arr(), nativeTarget, storeNil);
+        finishCopied(*r.arr(), nativeTarget, storeNil, items);
         return r;
     }
     if (v.t == VT::Range) {
@@ -4459,7 +4465,7 @@ Value coerceArrayTake(Value& v, bool nativeTarget, bool storeNil) {
     v.seqTouch();
     Value r = Value::array(std::move(*v.arr()));
     r.isList = false;
-    finishCopied(*r.arr(), nativeTarget, storeNil);
+    finishCopied(*r.arr(), nativeTarget, storeNil, true);
     return r;
 }
 

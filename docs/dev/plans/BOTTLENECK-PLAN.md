@@ -470,17 +470,19 @@ when the lane asks, where only a call the program writes used to:
 
 What is left of this task, in the order the numbers give: the `$_` slot,
 which now has its 200 instructions an element to save on the first row;
-an Array's elements stored as the items they are, so that the way back for
-`$_` stops being what itemizes them (a mapped bare block compares its topic
-with the element for that, 60 instructions, and `@rows.reverse.map(*.raku)`
-still answers `[1, 2]` on a fresh array); a bare block that writes its
-topic, a block that says `next` and a WhateverCode are still on the general
-path; `sub-1`, `closure` and `method`
+a bare block that writes its topic, a block that says `next` and a
+WhateverCode are still on the general path; `sub-1`, `closure` and `method`
 have not moved (3,839, 3,811 and 4,070 on the walk), and their profile is
 flat: `callPlainSub` 13%, `eval` 8%, `evalAssign` 6%, the thread-local read
 4%, no line above 3%. The walk lane also pays 65 instructions a call for a
 kernel trial that `RAKUPP_NO_KERNELS=1` makes fail (`closure` is 3,744
 without the switch), which the targets above should be read with.
+
+(The first cut compared a mapped bare block's topic with its element, 60
+instructions, because the way back for `$_` was also what itemized an Array
+held in an Array's slot. The same day the store took that over: what goes
+into an element is stored as the item it is, `elementItem`, and the compare
+is gone. t/siblings/families/an-array-s-element-is-an-item.txt.)
 
 And one question for KERNEL-PLAN and OBJECT-KERNEL-PLAN, with task 0.5's
 report as its instrument: the kernels refuse all seven workloads. Either the
