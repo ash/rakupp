@@ -8452,10 +8452,12 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     // test: no one-shot register set for this call, nothing that switches the
     // language revision or profiles, and arguments its bind plan takes as
     // they are (planTakes, BindPlan.cpp).
+    // (…or what it was lent to write through it cannot use: lentDeclined)
+    bool unlent = false;
     if (codeVal.t == VT::Code && codeVal.code() &&
-        !rakupp::prof::on && !anyRevSwitch_ && !tcx.topicWriteback && !tcx.pendingRwSlots &&
+        !rakupp::prof::on && !anyRevSwitch_ && (!tcx.topicWriteback || (unlent = lentDeclined(tcx, codeVal, args))) && !tcx.pendingRwSlots &&
         !tcx.pendingArgWriter && !tcx.noAutothread && !tcx.loopPhaserCtl && !tcx.forceRoutineFrame &&
-        !tcx.rwInvocantExpr && !loopBody && staticEnvs_.empty()) {
+        (!tcx.rwInvocantExpr || unlent || lentDeclined(tcx, codeVal, args)) && !loopBody && staticEnvs_.empty()) {
         Callable& pc = *codeVal.code();
         // A body of closed integer arithmetic runs as an integer kernel
         // (IntKernel.cpp), from the first call: the kernel's own shape test

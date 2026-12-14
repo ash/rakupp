@@ -125,6 +125,22 @@ static inline bool isMuTypeObject(const Value& v) {
 }
 
 signed char plainSubShape(Callable& c);
+void decideArityShape(Callable& c);   // (InterpreterCalls.cpp)
+// A call may be lent something to write through: the element a list method
+// offers as the way back for `$_` (ExecContext::topicWriteback), and the
+// invocant of the method call it runs in (rwInvocantExpr, which `@a.map(…)`
+// leaves in place for as long as it runs). Either kept the call off the lean
+// lane. True when `c`, which is no builtin, can use neither, with the offer of
+// the element taken back: a routine or block whose bind plan describes its signature
+// (which is then without `is rw`, a raw parameter or an invocant), other than
+// a bare block that may write its topic (BindPlan::topicWrites), or whose
+// topic is not what the element holds: the way back then leaves the element
+// as the topic has it, an Array in an Array's slot as the item `$_` is
+// (t/regression/array-elements-are-items-to-list-methods.raku).
+bool declinesLent(struct ExecContext& tcx, Callable& c, const ValueList& args);
+inline bool lentDeclined(ExecContext& tcx, const Value& code, const ValueList& args) {   // (a WhateverCode writes through what it is lent)
+    return !code.code()->ci().builtin && declinesLent(tcx, *code.code(), args);
+}
 void refuseBlockArgs(const ValueList& args, bool bare);   // BindPlan.cpp: what a block refuses of a written call
 // Whether a method takes invokeMethod's lean lane, and under which test of the call (PlainMethod.cpp)
 signed char plainMethodShape(Callable& c);

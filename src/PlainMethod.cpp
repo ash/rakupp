@@ -29,9 +29,21 @@ namespace rakupp {
 // makes a routine a routine (see there). So is a bare `{ … }`, whose plan is
 // its topic (BindPlan::topic). A WhateverCode is a builtin, and never here.
 // (A CodeInfo copied from a plain sub's has the flag and no plan: it decides again.)
+bool declinesLent(ExecContext& tcx, Callable& c, const ValueList& args) {
+    const BindPlan* bp = plainSubShape(c) ? c.ci().bindPlan.get() : nullptr;
+    if (!bp || bp->sig != c.ci().params) return false;
+    if (bp->topic && (bp->topicWrites || (tcx.topicWriteback && !(args.size() == 1 && args[0].sameRep(*tcx.topicWriteback)))))
+        return false;
+    tcx.topicWriteback = nullptr; tcx.topicWritebackGuard = {};
+    return true;
+}
+
 signed char plainSubShape(Callable& c) {
     signed char v = c.ci().plainShape;
     if (v == 0 || (v > 0 && c.ci().bindPlan.get())) return v;
+    // (only a call the program writes asked for the arity's shape: a sub that
+    // is handed to `.map` or `.sort` and never called by name was never settled)
+    if (!c.ci().isBlock && c.ci().arityShape.get() < 0) decideArityShape(c);
     if (c.ci().padReady != 1 || c.ci().catchScan.get() < 0 || c.ci().controlScan.get() < 0 ||
         (signed char)c.ci().hoistNeed < 0 || (!c.ci().isBlock && c.ci().arityShape.get() < 0))
         return false;                                   // not settled yet

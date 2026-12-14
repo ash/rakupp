@@ -1,0 +1,182 @@
+=== reads-its-topic
+| (2 4 6 8)
+| (2 4)
+| 3
+| 1!,2!,3!,4!
+| 0
+| [1 2 3 4]
+[exit 0]
+=== a-pointy-block
+| (2 4 6 8)
+| (2 4)
+| 3
+| (3 7)
+| (12 34)
+| (2 3 4 5)
+[exit 0]
+=== writes-its-topic
+| [2 3 4]
+| [4 6 8]
+| [0 0 0]
+| [2 3 4]
+| [x b]
+| [X B]
+[exit 0]
+=== writes-under-a-condition
+| [1 0 3 0]
+| [11 0 13 0]
+| [11 7 13 7]
+| [11 5 13 5]
+[exit 0]
+=== a-rw-parameter
+| [10 20 30]
+| [11 21 31]
+| [0 0 0]
+| [1 2]
+| X::AdHoc
+| X::AdHoc
+[exit 0]
+=== hands-its-element-back
+| [1 2 3][9 2 3]
+| [1 0 0]
+| [1 7 3]
+| [[1 0] [2 0]]
+[exit 0]
+=== leaves-early
+| (1 3 5)
+| (1 2 3)
+| (2 3 4)
+| 3
+| (10 12)
+| 3
+[exit 0]
+=== fails-to-bind
+| X::TypeCheck::Binding::Parameter
+| Type check failed in binding to parameter '$x'; expected Int but got Str ("x")
+| X::TypeCheck::Binding::Parameter
+| Type check failed in binding to parameter '$x'; expected Int but got Str ("x")
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| (1 3)
+| X::AdHoc
+| X::AdHoc
+[exit 0]
+=== dies-in-the-block
+| at 2
+| at 2
+| (1 caught 3)
+| 6
+| 3
+[exit 0]
+=== an-array-of-arrays
+| ($[1, 2] $[3, 4] $[5, 6])
+| (1 1 1)
+| (2 2 2)
+| $[3, 4]
+| ($[5, 6] $[3, 4] $[1, 2])
+| ($[1, 2] $[3, 4] $[5, 6])
+| ($[3, 4] $[5, 6])
+| ($[1, 2])
+| ($(1, 2) $(3, 4))
+| ($(1, 2) $(3, 4))
+[exit 0]
+=== calls-a-routine
+| (2 4 6)
+| (55 89 144)
+| (2 3)
+| (3 2 1)
+| (2 4 6)
+| (1 1 2)
+| [101 102 103]
+| X::AdHoc
+| X::AdHoc
+[exit 0]
+=== a-sub-never-called-by-name
+| (6 2 4 8)
+| (4 3 2 1)
+| (2 4)
+| 2
+| (4 6)
+| (4 6)
+| (1 1 1 1)
+| (0 1 2 0)
+| (4 2 3 5)
+| 4
+| 10
+| 41
+| (False => [3 1] True => [2 4])
+[exit 0]
+=== a-sub-that-does-not-fit
+| (6)
+| X::AdHoc
+| Too few positionals passed; expected 3 arguments but got 2
+| (6)
+| X::AdHoc
+| Too few positionals passed; expected 3 arguments but got 2
+| X::AdHoc
+| Too many positionals passed; expected 0 arguments but got 1
+| X::AdHoc
+| Too many positionals passed; expected 0 arguments but got 1
+| X::TypeCheck::Binding::Parameter
+| X::TypeCheck::Binding::Parameter
+| X::AdHoc
+| Too many positionals passed; expected 0 arguments but got 1
+| X::AdHoc
+| Too many positionals passed; expected 0 arguments but got 1
+| (i s)
+[exit 0]
+=== calls-a-method
+| (2 4 6)
+| (2 4 7)
+| 7
+| (2 4 6)
+[exit 1 X::Method::NotFound]
+=== closes-over-its-scope
+| (11 12 13)
+| (6 7 8)
+[exit 1 X::Method::NotFound]
+=== a-block-in-a-block
+| (6 14)
+| (1 1)
+| (2 6 12)
+| (2 4)
+| (2 3)
+| (4 5)
+[exit 0]
+=== the-other-list-methods
+| (1 2 3)
+| (3 2 1)
+| 31
+| (False => [3 1] True => [2])
+| (big => [3 2] small => [1])
+| (3 2)
+| 61(0 2)
+| 6
+| [6 2 4]
+| [4 2 3]
+| (4 2 3)
+[exit 0]
+=== what-the-block-is-handed
+| (a1 b2)
+| (b => 2)
+| (Int List)
+| (Int Int)
+| (Scalar Scalar)
+| (Scalar Scalar)
+| (Pair)
+| (Block Block)
+| (1 2 3)
+| (2 3)
+[exit 0]
+=== the-functions-of-those-names
+| (2 4 6)
+| (2 3)
+| 2
+| (2 3 4)
+| [2 3 4]
+| 2-3-4
+| [4 6 8]
+| (3 4 5)
+| (2 3 4)
+| (5 7 9)
+[exit 0]

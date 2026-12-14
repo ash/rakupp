@@ -3,6 +3,7 @@
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "InterpreterParts.h"
 #include "PlainValue.h"
+#include "CallLanes.h"
 #include <map>
 #include <mutex>
 #include <tuple>
@@ -6171,13 +6172,11 @@ Value Interpreter::hyperCodeCall(const Value& inv, const Value& mv, const ValueL
     return deep(inv);
 }
 
-// The arity a call's positionals must meet, Rakudo's errors when they do not
-// (callCallableRaw, for a call the program writes): a signature's bounds, a
-// pointy block's included (`-> { }(23)`, `-> $x { }()`), and a block or
-// routine compiled natively by the same rule.
-void Interpreter::checkCallArity(Callable& c, const ValueList& args, const std::vector<ExprPtr>* rwArgs,
-                                 const std::string* writtenName) {
-    if (c.ci().arityShape < 0) {
+// Whether the arity pre-check applies to a callable, and its bounds
+// (CallInfo::arityShape): decided once, by the first call the program writes
+// or the first time the lean lane asks (plainSubShape).
+void decideArityShape(Callable& c) {
+    {
         signed char applies = (c.ci().hadSig &&
             // a POINTY block has a real signature too: `-> { }(23)` and
             // `-> $x { }()` die when the caller invokes it directly
@@ -6206,6 +6205,15 @@ void Interpreter::checkCallArity(Callable& c, const ValueList& args, const std::
         }
         c.ci().arityShape = applies;
     }
+}
+
+// The arity a call's positionals must meet, Rakudo's errors when they do not
+// (callCallableRaw, for a call the program writes): a signature's bounds, a
+// pointy block's included (`-> { }(23)`, `-> $x { }()`), and a block or
+// routine compiled natively by the same rule.
+void Interpreter::checkCallArity(Callable& c, const ValueList& args, const std::vector<ExprPtr>* rwArgs,
+                                 const std::string* writtenName) {
+    if (c.ci().arityShape < 0) decideArityShape(c);
     if (c.ci().arityShape == 1) {
         const bool unbounded = c.ci().arityUnbounded;
         const int maxPos = c.ci().arityMaxPos, reqPos = c.ci().arityReqPos;

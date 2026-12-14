@@ -655,3 +655,8 @@ a-bare-block-s-topic-is-its-argument/an-attribute
 a-bare-block-s-topic-is-its-argument/the-caller-s-variable-at-once
 a-bare-block-s-topic-is-its-argument/the-topic-handed-back
 a-bare-block-s-topic-is-its-argument/what-VAR-says
+a-list-method-s-block-is-called-as-any-block/a-rw-parameter
+a-list-method-s-block-is-called-as-any-block/leaves-early
+a-list-method-s-block-is-called-as-any-block/what-the-block-is-handed
+a-list-method-s-block-is-called-as-any-block/writes-its-topic
+a-list-method-s-block-is-called-as-any-block/a-sub-that-does-not-fit

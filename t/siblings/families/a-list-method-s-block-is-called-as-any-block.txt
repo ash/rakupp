@@ -1,0 +1,48 @@
+# A block a list method runs once an element (`.map`, `.grep`, `.first` and
+# the rest) is called as the same block is anywhere else. The method offers
+# the element as the way back for a write to `$_`, and a call with that offer
+# pending took the general path, whatever the block: 3,250 instructions an
+# element for `@a.map({ $_ * 2 })` where a builtin closure takes 1,500. A block
+# whose bind plan shows it cannot use the offer (an explicit signature, which
+# a plan describes only without `is rw`; a bare block that only reads `$_`)
+# now declines it and takes the lean call.
+# The class: every block a list method can be handed, by what it does with its
+# element: reads it, writes it, hands it back, leaves early, fails to bind.
+=== reads-its-topic
+my @a = 1, 2, 3, 4; say @a.map({ $_ * 2 }); say @a.grep({ $_ %% 2 }); say @a.first({ $_ > 2 }); say @a.map({ .Str ~ '!' }).join(','); say @a.grep({ $_ > 9 }).elems; say @a
+=== a-pointy-block
+my @a = 1, 2, 3, 4; say @a.map(-> $x { $x * 2 }); say @a.grep(-> $x { $x %% 2 }); say @a.first(-> $x { $x > 2 }); say @a.map(-> $x, $y { $x + $y }); say @a.map(-> $x, $y = 9 { $x ~ $y }); say @a.map(-> Int $x { $x + 1 })
+=== writes-its-topic
+my @a = 1, 2, 3; @a.map({ $_++ }); say @a; @a.grep({ $_ *= 2; True }); say @a; @a.first({ $_ = 0; False }); say @a; my @b = 1, 2, 3; .++ for @b.map({ $_ }); say @b; my @c = 'a', 'b'; @c.map({ s/a/x/ }); say @c; @c.map({ .=uc }); say @c
+=== writes-under-a-condition
+my @a = 1, 2, 3, 4; @a.map({ $_ = 0 if $_ %% 2 }); say @a; @a.map({ if $_ { $_ += 10 } }); say @a; my $w = { $_ = 7 }; @a.map({ $w($_) if $_ == 0 }); say @a; sub z($n is rw) { $n = 5 }; @a.map({ z($_) if $_ == 7 }); say @a
+=== a-rw-parameter
+my @a = 1, 2, 3; @a.map(-> $x is rw { $x *= 10 }); say @a; @a.map(<-> $x { $x += 1 }); say @a; @a.grep(-> $x is rw { $x = 0; True }); say @a; my @b = 1, 2; @b.map(-> $x is copy { $x = 9 }); say @b; for ^2 { @b.map(-> $x { $x = 9 }); CATCH { default { say .^name } } }
+=== hands-its-element-back
+my @a = 1, 2, 3; my @b = @a.map({ $_ }); @b[0] = 9; say @a, @b; $_ = 0 for @a.grep({ $_ > 1 }); say @a; my @c = 1, 2, 3; my $r := @c.first({ $_ == 2 }); $r = 7; say @c; my @d = [1], [2]; @d.map({ .push(0) }); say @d
+=== leaves-early
+my @a = 1 .. 6; say @a.map({ next if $_ %% 2; $_ }); say @a.map({ last if $_ > 3; $_ }); say @a.grep({ next if $_ == 1; last if $_ == 5; True }); sub f(@x) { @x.map({ return $_ if $_ > 2 }); 0 }; say f(@a); say @a.map(-> $x { next if $x < 5; $x * 2 }); say @a.first({ last if $_ > 2; False }).raku
+=== fails-to-bind
+my @a = 1, 'x', 3; for ^2 { say @a.map(-> Int $x { $x + 1 }); CATCH { default { say .^name; say .message.lines[0] } } }; for ^2 { say @a.map(-> Str $x { $x }); CATCH { default { say .^name } } }; say @a.grep(-> $x { $x ~~ Int }); for ^2 { say (1, 2).map(-> $x, $y, $z { 1 }); CATCH { default { say .^name } } }
+=== dies-in-the-block
+my @a = 1, 2, 3; for ^2 { @a.map({ die "at $_" if $_ == 2; $_ }).eager; CATCH { default { say .message } } }; say @a.map({ try { die 'x' if $_ == 2; $_ } // 'caught' }); my $seen = 0; @a.map({ $seen += $_ }); say $seen; say @a.map({ fail 'no' if $_ > 5; $_ }).elems
+=== an-array-of-arrays
+my @r = [1, 2], [3, 4], [5, 6]; say @r.grep({ True }).map(*.raku); say @r.map({ my @y = $_; @y.elems }); say @r.map({ .elems }); say @r.first({ .[0] == 3 }).raku; say @r.sort({ -.[0] }).map(*.raku); say @r.map({ $_ }).map(*.raku); say @r.grep({ .[0] > 1 }).map({ .raku }); my %h = a => [1, 2]; say %h.map({ .value.raku }); my @l = (1, 2), (3, 4); say @l.grep({ True }).map(*.raku); say @l.map({ .raku })
+=== calls-a-routine
+my @a = 1, 2, 3; sub f($n) { $n * 2 }; sub g(Int $n --> Int) { $n < 2 ?? $n !! g($n - 1) + g($n - 2) }; say @a.map({ f($_) }); say @a.map(-> $x { g($x + 9) }); say @a.grep({ f($_) > 2 }); say @a.sort({ -f($_) }); say @a.map(&f); say @a.map(&g); sub w($n is rw) { $n += 100 }; @a.map(&w); say @a; my @b = 1, 2; sub k($n) { $n = 9 }; for ^2 { @b.map(&k); CATCH { default { say .^name } } }
+=== a-sub-never-called-by-name
+my @a = 3, 1, 2, 4; sub dbl($n) { $n * 2 }; sub neg($n) { -$n }; sub even($n) { $n %% 2 }; sub two($x, $y) { $x + $y }; sub opt($x, $y = 10) { $x + $y }; sub all(*@x) { @x.elems }; sub early($n) { return 0 if $n > 2; $n }; sub typed(Int $n --> Int) { $n + 1 }; say @a.map(&dbl); say @a.sort(&neg); say @a.grep(&even); say @a.first(&even); say @a.map(&two); say @a.map(&opt); say @a.map(&all); say @a.map(&early); say @a.map(&typed); say @a.sort(&two).elems; say @a.reduce(&two); say @a.min(&neg), @a.max(&neg); say @a.classify(&even).sort
+=== a-sub-that-does-not-fit
+my @a = 1, 2, 3; sub three($x, $y, $z) { $x + $y + $z }; sub none() { 1 }; sub str(Str $s) { $s }; sub named(:$k) { $k }; for ^2 { say @a.map(&three); say (1, 2).map(&three); CATCH { default { say .^name; say .message.lines[0] } } }; for ^2 { say @a.map(&none); CATCH { default { say .^name; say .message.lines[0] } } }; for ^2 { say @a.map(&str); CATCH { default { say .^name } } }; for ^2 { say @a.map(&named); CATCH { default { say .^name; say .message.lines[0] } } }; multi m(Int $n) { 'i' }; multi m(Str $n) { 's' }; say (1, 'a').map(&m)
+=== calls-a-method
+class C { has $.v is rw; method dbl($n) { $n * 2 }; method me(\SELF:) { SELF }; method set($s is rw: $n) { $s = $n } }; my $o = C.new(v => 1); my @a = 1, 2, 3; say @a.map({ $o.dbl($_) }); say @a.map({ $o.v += $_ }); say $o.v; my &m = C.^lookup('dbl'); say @a.map({ m($o, $_) }); my $p = C.new; @a.map({ $p.set($_) }); say $p; say @a; my @os = C.new(v => 1), C.new(v => 2); @os.map({ .v = 7 }); say @os.map(*.v); say @os.map({ .me.v })
+=== closes-over-its-scope
+my @a = 1, 2, 3; my $k = 10; say @a.map({ $_ + $k }); sub adder($n) { -> $x { $x + $n } }; say @a.map(adder(5)); my @fs = (1, 2).map(-> $m { { $_ * $m } }); say @fs.map({ $_(7) }); say @a.map({ my $t = $_ * 2; $t + 1 }); say @a.map({ state $c = 0; $c += $_ })
+=== a-block-in-a-block
+my @a = [1, 2], [3, 4]; say @a.map({ .map({ $_ * 2 }).sum }); say @a.map({ my $o = $_; $o.grep({ $_ > $o[0] }).elems }); say (1 .. 3).map({ (1 .. $_).map({ $_ * 2 }).sum }); say @a.map({ .first({ $_ %% 2 }) }); for @a { say .map({ $_ + 1 }) }
+=== the-other-list-methods
+my @a = 3, 1, 2; say @a.sort({ $_ }); say @a.sort({ -$_ }); say @a.min({ -$_ }), @a.max({ -$_ }); say @a.classify({ $_ %% 2 }).sort; say @a.categorize({ $_ > 1 ?? 'big' !! 'small' }).sort; say @a.unique(:as({ $_ % 2 })); say @a.map({ $_ }).sum, @a.first({ $_ < 3 }, :k), @a.grep({ $_ > 1 }, :k); say @a.reduce({ $^a + $^b }); say @a.duckmap({ $_ * 2 }); say @a.deepmap({ $_ + 1 }); say @a.nodemap({ $_ + 1 })
+=== what-the-block-is-handed
+my %h = a => 1, b => 2; say %h.map({ .key ~ .value }).sort; say %h.grep({ .value > 1 }); say (1, (2, 3)).map({ .WHAT.^name }); say (1, 2).map({ $_.VAR.^name }); my @a = 1, 2; say @a.map({ $_.VAR.^name }); say @a.map(-> $x { $x.VAR.^name }); say (a => 1).map({ .^name }); say @a.map({ &?BLOCK.^name }); say (1, 2, 3).map({ $_ => 1 }).Hash.keys.sort; my Int @t = 1, 2; say @t.map({ $_ + 1 })
+=== the-functions-of-those-names
+my @a = 1, 2, 3; say map { $_ * 2 }, @a; say grep { $_ > 1 }, @a; say first { $_ > 1 }, @a; say map -> $x { $x + 1 }, @a; map { $_++ }, @a; say @a; say (map { .Str }, @a).join('-'); say @a».&{ $_ * 2 }; say @a.map(* + 1); say @a.map(&abs); say (@a X* 2).map({ $_ + 1 })

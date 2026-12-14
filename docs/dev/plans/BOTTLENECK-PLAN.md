@@ -448,6 +448,40 @@ The known tasks that move them: `$_` as a slot (task 7), the callee resolved
 on the node (B.6), the thread context passed down (row 5), `evalAssign`
 quickened (`evalAssignInner` is 14% of `nbody`).
 
+**Started 2026-12-14, at the list methods.** Measured first: a pad slot for
+`$_` is worth 200 instructions on a bare block called directly (`block-topic`
+4,005 over `closure` 3,804) and was worth nothing on a mapped one, which cost
+the same with `$_` as with `-> $x`. The reason was the larger find. A list
+method offers its element as the way back for `$_`, and `@a.map(…)` leaves
+its invocant for a callee that binds one; a call with either pending took
+the general path, so no block that `.map`, `.grep`, `.first` or `.sort` runs,
+and no sub called from one, reached the lean lane of task 2.1. A callee
+whose bind plan shows it can use neither now declines them (`declinesLent`),
+and a sub that is only ever handed over (`.map(&f)`) has its arity decided
+when the lane asks, where only a call the program writes used to:
+
+| per element (default lane) | before | after |
+|---|--:|--:|
+| `@a.map({ $_ * 2 })` | 3,256 | 2,619 |
+| `@a.map(-> $x { $x * 2 })` | 3,270 | 2,364 |
+| `@a.map({ f($_) })` | 7,246 | 4,038 |
+| `@a.map(&f)` | 3,363 | 1,318 |
+| `@a.sort(&by)` | 3,227 | 1,310 |
+
+What is left of this task, in the order the numbers give: the `$_` slot,
+which now has its 200 instructions an element to save on the first row;
+an Array's elements stored as the items they are, so that the way back for
+`$_` stops being what itemizes them (a mapped bare block compares its topic
+with the element for that, 60 instructions, and `@rows.reverse.map(*.raku)`
+still answers `[1, 2]` on a fresh array); a bare block that writes its
+topic, a block that says `next` and a WhateverCode are still on the general
+path; `sub-1`, `closure` and `method`
+have not moved (3,839, 3,811 and 4,070 on the walk), and their profile is
+flat: `callPlainSub` 13%, `eval` 8%, `evalAssign` 6%, the thread-local read
+4%, no line above 3%. The walk lane also pays 65 instructions a call for a
+kernel trial that `RAKUPP_NO_KERNELS=1` makes fail (`closure` is 3,744
+without the switch), which the targets above should be read with.
+
 And one question for KERNEL-PLAN and OBJECT-KERNEL-PLAN, with task 0.5's
 report as its instrument: the kernels refuse all seven workloads. Either the
 kernel vocabulary grows toward them (an array of objects, a call to a
