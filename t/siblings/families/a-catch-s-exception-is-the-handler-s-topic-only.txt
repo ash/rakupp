@@ -1,0 +1,23 @@
+# A CATCH's exception is `$_` for the handler, and the block's own `$_` is
+# back when the handler is done. The handler ran in the block's scope and
+# left the exception there, so a `for` whose body caught one wrote it back
+# to the element: `for @a { CATCH { default { } }; die 'x' if $_ == 2 }` left
+# @a as [1 x 3], and a mapped block and a Hash's `.values` did the same.
+# runBlockCatch holds the topic now (TopicHold) and puts it back.
+# The class, on two axes: what binds the block's topic (a `for` over each
+# kind of source, `.map`, `given`, `with`), and how the handler ends
+# (handled, a `when` that matches, `.resume`, an error that goes on).
+=== in-a-for
+my @a = 1, 2, 3; my $s = ''; for @a { CATCH { default { $s ~= "c$_" } }; die 'x' if $_ == 2; $s ~= $_ }; say $s; say @a; for @a -> $x { CATCH { default { $s ~= "c$_" } }; die 'y' if $x == 2; $s ~= $x }; say $s; say @a; for @a { CATCH { when X::AdHoc { $s ~= .message } }; die 'A' if $_ == 1 }; say $s; say @a; for @a <-> $x { CATCH { default { } }; die 'B' }; say @a; for @a.kv -> $i, $v is rw { CATCH { default { } }; die 'C' }; say @a; for 1, 2 { CATCH { default { $s ~= .message } }; die "D$_" }; say $s
+=== over-other-sources
+my %h = a => 1, b => 2; for %h.values { CATCH { default { } }; die 'q' }; say %h.sort; for %h.kv -> $k, $v is rw { CATCH { default { } }; die 'q' }; say %h.sort; my int @n = 1, 2; for @n { CATCH { default { } }; die 'q' }; say @n; my Int @t = 1, 2; for @t { CATCH { default { } }; die 'q' }; say @t; my ($p, $q) = 1, 2; for $p, $q { CATCH { default { } }; die 'q' }; say $p, $q; my @aoa = [1], [2]; for @aoa { CATCH { default { } }; die 'q' }; say @aoa; my $l = [1, 2]; for @$l { CATCH { default { } }; die 'q' }; say $l
+=== in-a-called-block
+my @b = 1, 2; say @b.map({ CATCH { default { } }; die 'm' if $_ == 1; $_ * 2 }); say @b; say @b.grep({ CATCH { default { } }; die 'g' if $_ == 1; True }); say @b; my $f = { CATCH { default { } }; die 'f' }; my $v = 5; $f($v); say $v; my &r = -> $x is rw { CATCH { default { } }; die 'r' }; r($v); say $v; say @b.sort({ CATCH { default { } }; die 's' if $_ == 9; $_ }); say @b
+=== in-a-given-or-a-with
+my $s = ''; given 5 { CATCH { default { $s ~= "g$_" } }; die 'k' }; say $s; my $v = 7; given $v { CATCH { default { } }; die 'k' }; say $v; my $w = 7; with $w { CATCH { default { } }; die 'k' }; say $w; my @a = 1, 2; given @a[0] { CATCH { default { } }; die 'k' }; say @a; my %h = a => 1; with %h<a> { CATCH { default { } }; die 'k' }; say %h; for @a { given $_ { CATCH { default { } }; die 'k' } }; say @a
+=== after-a-resume
+my @a = 1, 2, 3; my $s = ''; for @a { CATCH { default { $s ~= 'r'; .resume } }; die 'z' if $_ == 2; $s ~= $_ }; say $s; say @a; given 4 { CATCH { default { .resume } }; die 'z'; $s ~= $_ }; say $s; { $_ = 'blk'; CATCH { default { .resume } }; die 'z'; $s ~= $_ }; say $s; sub f($_) { CATCH { default { .resume } }; die 'z'; $_ }; say f(8)
+=== a-handler-further-in-or-out
+my @a = 1, 2; my $s = ''; for @a { try { die 'T' }; $s ~= $_ }; say $s; say @a; for @a { { CATCH { default { } }; die 'N' }; $s ~= $_ }; say $s; say @a; for @a { CATCH { default { $s ~= 'o' } }; { die 'I' }; $s ~= $_ }; say $s; say @a; try { for @a { die 'out' if $_ == 2 } }; say @a; for @a { CATCH { default { $s ~= "[$_]" } }; die 'both' }; say $s; for @a { CONTROL { default { $s ~= 'w'; .resume } }; warn 'x'; $s ~= $_ }; say $s; say @a
+=== the-handler-s-own-topic
+my $s = ''; { CATCH { default { $s ~= .^name ~ ' ' ~ $_.message } }; die 'plain' }; say $s; sub f { CATCH { default { $s ~= " sub:$_" } }; die 'in sub' }; f(); say $s; { CATCH { default { for 1, 2 { $s ~= $_ }; $s ~= .message } }; die 'E' }; say $s; { CATCH { when /F/ { $s ~= 'matched' } }; die 'F' }; say $s; { CATCH { default { given 3 { $s ~= $_ }; $s ~= .message } }; die 'G' }; say $s; for 1, 2 { CATCH { default { $s ~= "{.message}" } }; die "H$_" }; say $s

@@ -3832,7 +3832,9 @@ void blockDeclNames(const std::vector<StmtPtr>& stmts, std::vector<std::string>&
 [[gnu::noinline]] int Interpreter::runBlockCatch(const std::vector<StmtPtr>& stmts, Block* catchBlk, RakuError& e) {
     ExecContext& tcx = tctx();
     declareSkippedLexicals(stmts, tcx.cur.get());
-    tcx.cur->define("$_", exceptionFor(e));
+    // (for the handler only: the block's own `$_` is a loop's topic, which goes
+    // back to its element, or what the statements after a `.resume` read)
+    TopicHold topic(*tcx.cur, exceptionFor(e));
     tcx.cur->define("$!", exceptionFor(e));
     bool matched = false;
     // A when/default here matches COOPERATIVELY: it sets givenCtl, and the

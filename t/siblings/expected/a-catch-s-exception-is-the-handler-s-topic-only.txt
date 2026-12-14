@@ -1,0 +1,65 @@
+=== in-a-for
+| 1cx3
+| [1 2 3]
+| 1cx31cy3
+| [1 2 3]
+| 1cx31cy3A
+| [1 2 3]
+| [1 2 3]
+| [1 2 3]
+| 1cx31cy3AD1D2
+[exit 0]
+=== over-other-sources
+| (a => 1 b => 2)
+| (a => 1 b => 2)
+| [1 2]
+| [1 2]
+| 12
+| [[1] [2]]
+| [1 2]
+[exit 0]
+=== in-a-called-block
+| (Nil 4)
+| [1 2]
+| (2)
+| [1 2]
+| 5
+| 5
+| (1 2)
+| [1 2]
+[exit 0]
+=== in-a-given-or-a-with
+| gk
+| 7
+| 7
+| [1 2]
+| {a => 1}
+| [1 2]
+[exit 0]
+=== after-a-resume
+| 1r23
+| [1 2 3]
+| 1r234
+| 1r234blk
+| 8
+[exit 0]
+=== a-handler-further-in-or-out
+| 12
+| [1 2]
+| 1212
+| [1 2]
+| 1212oo
+| [1 2]
+| [1 2]
+| 1212oo[both][both]
+| 1212oo[both][both]w1w2
+| [1 2]
+[exit 0]
+=== the-handler-s-own-topic
+| X::AdHoc plain
+| X::AdHoc plain sub:in sub
+| X::AdHoc plain sub:in sub12E
+| X::AdHoc plain sub:in sub12Ematched
+| X::AdHoc plain sub:in sub12Ematched3G
+| X::AdHoc plain sub:in sub12Ematched3GH1H2
+[exit 0]
