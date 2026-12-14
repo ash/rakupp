@@ -89,6 +89,11 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
         if (c.ci().params && !c.ci().params->empty()) return nullptr;
         bp->topic = true;
         bp->topicWrites = !c.ci().body || !onlyReadsTopic(I, c);
+        // (the layout was made at the first call, by the same test; where
+        // the two answers differ the block is taken to write, and the
+        // write-back finds the topic in either place: rawTopicBack)
+        if (const PadLayout* L = c.ci().padLayout.get(); L && !bp->topicWrites)
+            if (auto it = L->byName.find(g_topicName); it != L->byName.end()) bp->topicSlot = it->second;
         bp->pos.push_back(BindParam{nullptr, nullptr, -1, LeanNone, false, false, false});   // (planTakes reads no more of it)
         dump();
         return bp.release();
@@ -270,6 +275,19 @@ bool Interpreter::callKeepsArgs(Callable& block, const Call* call) {
     return !cc->cold().candidates.empty();
 }
 
+// The operators that compute a value from their operands and store nothing
+// (…and the prefixes, of which `+ - ~ | ^` are spelled as an infix is).
+static const std::unordered_set<std::string> valueOps{
+    "+", "-", "*", "/", "%", "%%", "**", "div", "mod", "~", "x", "xx", "==", "!=", "<", ">", "<=", ">=", "<=>",
+    "eq", "ne", "lt", "gt", "le", "ge", "leg", "cmp", "===", "eqv", "&&", "||", "//", "and", "or", "^^", "xor", "min", "max",
+    "~~", "!~~", "!==", "!eq", "!===", "!eqv", "=:=", "=~=", "before", "after", "andthen", "orelse", "notandthen",
+    "gcd", "lcm", "+&", "+|", "+^", "+<", "+>", "~&", "~|", "~^", "?&", "?|", "?^", "|", "&", "^",
+    "(elem)", "(cont)", "(|)", "(&)", "(-)", "(^)", "(<=)", "(>=)", "(<)", "(>)",
+    "!", "?", "so", "not"};
+bool topicPlainOp(const std::string& op) {
+    return valueOps.count(op) && op != "~~" && op != "!~~" && op != "andthen" && op != "orelse" && op != "notandthen";
+}
+
 namespace {
 struct TopicReads {
     Interpreter* I;
@@ -291,13 +309,6 @@ struct TopicReads {
     bool body(const std::unique_ptr<Block>& b) const { return !b || stmts(b->stmts); }
     bool expr(const Expr* e) const {
         if (!e) return true;
-        static const std::unordered_set<std::string> valueOps{
-            "+", "-", "*", "/", "%", "%%", "**", "div", "mod", "~", "x", "xx", "==", "!=", "<", ">", "<=", ">=", "<=>",
-            "eq", "ne", "lt", "gt", "le", "ge", "leg", "cmp", "===", "eqv", "&&", "||", "//", "and", "or", "^^", "xor", "min", "max",
-            "~~", "!~~", "!==", "!eq", "!===", "!eqv", "=:=", "=~=", "before", "after", "andthen", "orelse", "notandthen",
-            "gcd", "lcm", "+&", "+|", "+^", "+<", "+>", "~&", "~|", "~^", "?&", "?|", "?^", "|", "&", "^",
-            "(elem)", "(cont)", "(|)", "(&)", "(-)", "(^)", "(<=)", "(>=)", "(<)", "(>)",
-            "!", "?", "so", "not"};   // (…and the prefixes, of which `+ - ~ | ^` are spelled as an infix is)
         switch (e->kind) {
             case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit: case NK::AllomorphLit:
             case NK::NameTerm: case NK::Whatever: case NK::SelfTerm: case NK::RegexLit:
@@ -404,6 +415,10 @@ struct TopicReads {
 };
 }
 static bool onlyReadsTopic(Interpreter* I, Callable& block) { return TopicReads{I, block}.stmts(*block.ci().body); }
+bool topicReadOnly(Interpreter* I, Callable& c) {
+    return I && c.ci().isBlock && !c.ci().hadSig && !c.ci().isSigLiteral && c.ci().body && c.ci().placeholders.empty() &&
+           (!c.ci().params || c.ci().params->empty()) && !I->blockTakesAtArgs(c) && onlyReadsTopic(I, c);
+}
 
 // An argument that can be stored into without running anything a second
 // time: a `$` variable, or elements of a variable named by variables and
@@ -479,16 +494,16 @@ void Interpreter::rawTopicBack(Env& frame, Expr*& topicArg, const Value& was, co
         first = last;
         while (first > 0 && tk[first - 1].first == &frame) first--;
     }
-    auto it = frame.vars.find(g_topicName);
+    const Value* now = frame.localRaw(g_topicName);   // (the name map, or the pad slot)
     // (the same bytes are the same value, which is what an untouched topic holds; sameRep judges the rest)
-    if (it == frame.vars.end() || !std::memcmp((const void*)&it->second, (const void*)&was, sizeof(Value)) || it->second.sameRep(was)) {
+    if (!now || !std::memcmp((const void*)now, (const void*)&was, sizeof(Value)) || now->sameRep(was)) {
         if (last) tk.resize(first);
         return;
     }
     std::vector<Value> keys;
     for (size_t i = first; i < last; i++) keys.push_back(std::move(tk[i].second));
     if (last) tk.resize(first);
-    storeTopicBack(it->second, ae, caller, soft, keys);
+    storeTopicBack(*now, ae, caller, soft, keys);
 }
 void Interpreter::storeTopicBack(const Value& topic, Expr* ae, const std::shared_ptr<Env>& caller, bool soft, std::vector<Value>& keys) {
     static const std::string held("\x01topic");

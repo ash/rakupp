@@ -468,10 +468,31 @@ when the lane asks, where only a call the program writes used to:
 | `@a.map(&f)` | 3,363 | 1,318 |
 | `@a.sort(&by)` | 3,227 | 1,310 |
 
-What is left of this task, in the order the numbers give: the `$_` slot,
-which now has its 200 instructions an element to save on the first row;
-a bare block that writes its topic, a block that says `next` and a
-WhateverCode are still on the general path; `sub-1`, `closure` and `method`
+**The `$_` slot, 2026-12-14.** A bare block that only reads its topic
+(`BindPlan::topicWrites` clear, which is most of them) binds it in a pad
+slot, and a `$_` with no topic binder between it and the block is read from
+the slot. A binder is found lexically, and anything the pass does not know
+counts as one: a loop or `given` body, the right side of `~~` and
+`andthen`, a CATCH, a phaser, an operator outside a list of plain ones.
+Under those the read is by name, as before, and a binder's own `$_` sits in
+a scope inside the frame or in the frame's name map over the slot.
+
+| per element or call (walk) | before | after |
+|---|--:|--:|
+| `block-topic` (`$f($i)`, `{ $_ + 1 }`) | 4,012 | 3,728 |
+| `closure` (`-> $a { $a + 1 }`), for scale | 3,811 | 3,813 |
+| `@a.map({ $_ * 2 })` | 2,816 | 2,529 |
+| `@a.grep({ $_ %% 2 })` | 2,674 | 2,389 |
+| `@r.sort({ -$_ })` | 2,730 | 2,446 |
+
+A bare block is now cheaper to call than a pointy one, which binds through
+its plan. t/siblings/families/a-bare-block-s-topic-is-the-one-in-force.txt.
+
+What is left of this task, in the order the numbers give: a bare block
+that writes its topic keeps the name map and the general path, and so do a
+block that says `next` and a WhateverCode; the `$_` of a `for` or `given`
+body is still a name in the loop's scope (the node is reused, the read is a
+hash and a compare); `sub-1`, `closure` and `method`
 have not moved (3,839, 3,811 and 4,070 on the walk), and their profile is
 flat: `callPlainSub` 13%, `eval` 8%, `evalAssign` 6%, the thread-local read
 4%, no line above 3%. The walk lane also pays 65 instructions a call for a

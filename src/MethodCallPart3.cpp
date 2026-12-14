@@ -7180,19 +7180,9 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         // one replacement's text: a Code pin is called with $_ (and $/, $0…)
         auto pinText = [&](const Value& pin, const Value& topicV) -> std::string {
             if (pin.t != VT::Code) return pin.toStr();
-            bool hadLocalTopic = tctx().cur->vars.count("$_") > 0;
-            Value saved = hadLocalTopic ? tctx().cur->vars["$_"] : Value::any();
             if (topicV.t == VT::Match) setMatchVar(topicV);   // (and so `$0`: evalVarExpr)
-            tctx().cur->define("$_", topicV);
-            auto restoreTopic = [&] {
-                if (hadLocalTopic) tctx().cur->vars["$_"] = saved;
-                else tctx().cur->vars.erase("$_");
-            };
-            std::string r;
-            try { r = callCallable(pin, ValueList{}).toStr(); }
-            catch (...) { restoreTopic(); throw; }
-            restoreTopic();
-            return r;
+            TopicHold hold(*tctx().cur, topicV);
+            return callCallable(pin, ValueList{}).toStr();
         };
         // each regex key's next match at or after the scan position (byte offsets)
         struct RxNext { long from = -1, to = -1; Value m; bool none = false; };

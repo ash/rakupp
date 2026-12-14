@@ -697,10 +697,10 @@ struct VarNameEq {
 };
 // The nodes (120 bytes: the name and the Value) and the small bucket arrays
 // come from the thread's slab (SlabPool.h), not malloc: a name defined on
-// every call — a bare block's `$_`, which pads cannot hold because `for`,
-// `given` and the statement modifiers rebind the topic implicitly — took a
-// malloc and a free per call, a fifth of a `.map({ $_ * 2 })` element's time
-// (system free reads the clock).
+// every call — a bare block's `$_` when the block may write it, and every
+// block's before 2026-12-14 (one that only reads its topic has a pad slot for
+// it now: resolvePads) — took a malloc and a free per call, a fifth of a
+// `.map({ $_ * 2 })` element's time (system free reads the clock).
 using VarMap = std::unordered_map<std::string, Value, VarNameHash, VarNameEq,
                                   SlabAlloc<std::pair<const std::string, Value>>>;
 
@@ -1247,6 +1247,22 @@ struct Env {
             for (size_t i = 0; i < pad.size(); i++)
                 if ((live >> i) & 1) f(layout->names[i], *pad[i].deref());
         }
+    }
+};
+
+// `$_` held in a scope for one call made from it (a replacement block's,
+// a matcher's), and what the scope had put back after: its own `$_`, in its
+// name map or its pad slot, or none, so that the outer one shows again.
+struct TopicHold {
+    Env& sc; bool had; Value saved;
+    TopicHold(Env& sc, const Value& v) : sc(sc) {
+        Value* p = sc.local("$_");
+        if ((had = p != nullptr)) saved = *p;
+        sc.define("$_", v);
+    }
+    ~TopicHold() {
+        if (!had) sc.undefine("$_");
+        else if (Value* p = sc.local("$_")) *p = saved;
     }
 };
 
@@ -3587,7 +3603,8 @@ public:
                                                  const std::vector<Param>* params,
                                                  bool withSelf = false,
                                                  const char* who = nullptr,   // for RAKUPP_SLOT_TRACE
-                                                 const std::vector<std::string>* placeholders = nullptr);
+                                                 const std::vector<std::string>* placeholders = nullptr,
+                                                 bool topicSlot = false);     // a bare block's `$_` (topicReadOnly)
     // …and put a Callable's layout on a fresh call frame, resolving it at the
     // first call. Before any define: the params are the first slots to land.
     void attachPads(Callable& c, Env& env);

@@ -8051,7 +8051,7 @@ void Interpreter::attachPads(Callable& c, Env& env) {
         {
             auto L = resolvePads(*c.ci().body, c.ci().params, c.ci().isMethod && !c.ci().subAsMethod,
                                  c.ci().name.empty() ? nullptr : c.ci().name.c_str(),
-                                 c.ci().placeholders.empty() ? nullptr : &c.ci().placeholders);
+                                 c.ci().placeholders.empty() ? nullptr : &c.ci().placeholders, topicReadOnly(this, c));
             // the layout and the flag that publishes it, both under the lock: a
             // second builder (closures sharing one CodeInfo can make their first
             // calls on several threads at once) must find the flag set, not
@@ -8114,8 +8114,12 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
     Expr* topicArg = nullptr;   // a bare block's `$_` (BindPlan.h), and the argument it goes back to (rawTopicArg)
     if (block && bp.topic) {
         if (args.empty()) ;
-        else if (bp.topicWrites && topicArgs) topicArg = rawTopicArg(*topicArgs, env->vars[g_topicName] = args[0], *env);
-        else env->vars[g_topicName] = std::move(args[0]);
+        else if (bp.topicSlot >= 0) {   // a block that only reads its topic: the pad (resolvePads)
+            env->pad[bp.topicSlot] = std::move(args[0]);
+            env->padLive.fetch_or((uint64_t)1 << bp.topicSlot, std::memory_order_release);
+        }
+        else if (bp.topicWrites && topicArgs) topicArg = rawTopicArg(*topicArgs, env->define(g_topicName, args[0]), *env);
+        else env->define(g_topicName, std::move(args[0]));
     }
     else env->padLive.fetch_or(bindByPlan(bp, args, env), std::memory_order_release);
     // its own `$_`, as bindRoutineParams gives the slow lane (a plain sub has
@@ -8330,11 +8334,10 @@ static Value setCoerceOne(const std::string& op, const Value& v);   // (below)
 // elemAliasGuard: #184). A refusal dies on the normal exit, and stores
 // nothing on one an exception or a `return` takes (`soft`).
 static void topicWriteBack(Interpreter& I, Value* wb, const Value* guard, Env& env, bool soft) {
-    auto it = env.vars.find("$_");
-    if (it == env.vars.end()) return;
     // a native array's element (an untagged slot) takes the topic without the
     // native tags its read gave it (nativeElemTag); a native scalar keeps them
-    const Value* src = &it->second;
+    const Value* src = env.localRaw("$_");   // (the name map, or a pad slot: resolvePads)
+    if (!src) return;
     Value bare;
     if (src->natBits() && !wb->natBits()) { bare = *src; dropNativeTags(bare); src = &bare; }
     if (src->sameRep(*wb)) return;
@@ -24506,7 +24509,7 @@ Value Interpreter::evalBinary(Binary* b) {
             // define() may have moved the name into the pad, so re-ask rather
             // than reusing the pointer from before it ran.
             if (hadLocalTopic) { if (Value* s = tctx().cur->local("$_")) *s = savedTopic; }
-            else tctx().cur->vars.erase("$_");
+            else tctx().cur->undefine("$_");   // (the map entry, or a pad slot the define made live)
         };
         Value r;
         try { r = rhsIsTopic ? outerTopic : eval(b->rhs.get()); } catch (...) { restoreTopic(); throw; }

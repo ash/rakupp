@@ -2436,18 +2436,10 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         auto bindCaps = [&]() { setMatchVar(matchV); };   // (`$0` is `$/[0]`: evalVarExpr)
         if (replArg && replArg->t == VT::Code) {
             bindCaps();
-            // $_ may live in an OUTER scope: restore must ERASE our local shadow
+            // $_ may live in an OUTER scope: the restore ERASES our local shadow
             // rather than leave a stray `$_ = Any` (same rule as the `~~` path)
-            bool hadLocalTopic = tctx().cur->vars.count("$_") > 0;
-            Value saved = hadLocalTopic ? tctx().cur->vars["$_"] : Value::any();
-            tctx().cur->define("$_", matchV);
-            auto restoreTopic = [&] {
-                if (hadLocalTopic) tctx().cur->vars["$_"] = saved;
-                else tctx().cur->vars.erase("$_");
-            };
-            try { r = callCallable(*replArg, ValueList{matchV}).toStr(); }
-            catch (...) { restoreTopic(); throw; }
-            restoreTopic();
+            TopicHold hold(*tctx().cur, matchV);
+            r = callCallable(*replArg, ValueList{matchV}).toStr();
         } else if (tmplRepl) {
             // s/// replacement TEMPLATE: `{ code }` evaluated per match, else $N/$<name> interpolation
             std::string rt = *tmplRepl;

@@ -63,6 +63,7 @@ struct BindPlan {
     bool block = false;                        // a block's: a parameter nobody passed is Mu
     bool topic = false;                        // a bare block's: `pos` is one optional entry that stands for its `$_`
     bool topicWrites = false;                  // …and its body may write `$_`, which then goes back to the argument (rawTopicArg)
+    int topicSlot = -1;                        // …and the pad slot its `$_` is bound in (topicReadOnly), or -1: the name map
     std::string describe() const;
     // The named parameter that answers to `name`, or -1
     int nameIndex(std::string_view name) const {
@@ -76,9 +77,19 @@ struct BindPlan {
 BindPlan* buildBindPlan(Interpreter* I, Callable& c);
 
 // `$_`, the name a bare block's topic is bound under: its argument as it
-// came, in the frame's name map (a pad has no slot for the topic:
-// resolvePads). With no argument the block reads the `$_` around it.
+// came, in a pad slot when the block only reads it (topicReadOnly) and in
+// the frame's name map when not. With no argument the block reads the `$_`
+// around it.
 extern const std::string g_topicName;
+// A bare block, called with its one argument as `$_`, whose body only reads
+// that topic: resolvePads gives such a block's `$_` a pad slot. A block that
+// may write it keeps the name map, where the write-back looks.
+bool topicReadOnly(Interpreter* I, Callable& c);
+// An infix that evaluates both its operands under the topic it was reached
+// with. `~~`, `andthen`, `orelse` and `notandthen` bind the left side as
+// the right side's `$_`, and an operator this does not know may: a `$_`
+// under one of those is looked up by name (resolvePads).
+bool topicPlainOp(const std::string& op);
 
 // A parameter the call did not pass, bound into `env`'s pad (BindPlan.cpp)
 void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env, bool block);

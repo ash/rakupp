@@ -3,6 +3,7 @@
 // another thread may reach (ShareSweep, PARALLEL-SCALING-PLAN P1), and the
 // run-time escapes of a slot.
 #include "InterpreterParts.h"
+#include "BindPlan.h"
 
 namespace rakupp {
 
@@ -586,16 +587,19 @@ void Interpreter::privateSlotsOff(const char* why, int line) {
 std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<StmtPtr>& stmts,
                                                           const std::vector<Param>* params,
                                                           bool withSelf, const char* who,
-                                                          const std::vector<std::string>* placeholders) {
+                                                          const std::vector<std::string>* placeholders,
+                                                          bool topicSlot) {
     std::lock_guard<std::mutex> lk(padMu_);
     auto hit = padLayouts_.find(&stmts);
     if (hit != padLayouts_.end()) return hit->second;
     auto& cacheSlot = padLayouts_[&stmts]; // null until proven useful
 
-    // (`$_`, `@_` and `%_` themselves are NOT: the topic is rebound implicitly
-    // by `for`, `given`, `with`, `andthen` and the statement modifiers, which
-    // this pass does not see, so a slotted `$_` parameter answered for the
-    // loop's topic inside `for 16, 8 ... 0 { … $_ … }`. `$_x` is an ordinary name.)
+    // (`$_`, `@_` and `%_` themselves are NOT, as a declaration or a
+    // parameter: the topic is rebound implicitly by `for`, `given`, `with`,
+    // `andthen` and the statement modifiers, so a slotted `$_` parameter
+    // answered for the loop's topic inside `for 16, 8 ... 0 { … $_ … }`. A
+    // bare block's own `$_` has a slot of its own kind: `topicSlot`, below.
+    // `$_x` is an ordinary name.)
     auto slottable = [](const std::string& n) {
         return n.size() > 1 && (n[0] == '$' || n[0] == '@' || n[0] == '%') &&
                (nameLetterAt(n, 1) || (n[1] == '_' && n.size() > 2));
@@ -662,6 +666,18 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
     // A method's `self`: a slot no site is annotated with (reads go through
     // Env::selfSlot), so the per-call define lands in the pad, not the map.
     if (withSelf) layout->add("self");
+    // A bare block's `$_`, when its body only reads it (topicReadOnly): bound
+    // once a call, by the lean lane straight into the slot (callPlainSub) and
+    // by every other binder through Env::define. The slot holds what the
+    // FRAME's `$_` is. A read is annotated with it only where nothing between
+    // the read and the block binds a topic of its own (`topicOff`, below):
+    // such a binder puts its `$_` in a scope inside the frame, or in the
+    // frame's name map over the slot, and both are found by name.
+    // t/siblings/families/a-bare-block-s-topic-is-the-one-in-force.txt.
+    // Shared, always: `m/…/`, `.method` in a `start` block and the like
+    // reach the topic with no reference this pass could count.
+    const int topicAt = topicSlot ? layout->add(g_topicName) : -1;
+    if (topicAt >= 0) layout->markShared(topicAt, "the topic, which is also read by name");
     // The plain `my`s a statement list declares at its own level: the owner's
     // body, or an inline block's.
     auto collectDecls = [&](PadLayout& L, const std::vector<StmtPtr>& ss) {
@@ -751,6 +767,14 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
             active[pn] = Act{it->second, layout.get()};
             active[bareName(pn)] = Act{it->second, layout.get()};
         }
+    if (topicAt >= 0) active[g_topicName] = Act{topicAt, layout.get()};
+    // …and under anything that binds a topic, or may, `$_` is no slot's: a
+    // loop or `given` body, the right side of a topicalizing operator, a
+    // CATCH, a phaser. A count and not a deactivate(): what turns the topic
+    // off is often an expression, and a `my` declared inside one (`if (my $x
+    // = f()) == 2 { … }`) must stay declared when the expression ends.
+    int topicOff = 0;
+    struct TopicOff { int& n; bool on; TopicOff(int& n, bool on = true) : n(n), on(on) { n += on; } ~TopicOff() { n -= on; } };
 
     // Unary operators whose operand runs immediately, in this frame. Anything
     // not listed (gather, start, lazy, supply, react, …) is not entered.
@@ -765,7 +789,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                 auto* v = const_cast<VarExpr*>(static_cast<const VarExpr*>(e));
                 if (!v->declare && !v->viaPseudoPkg && !v->pkgSymbol && !v->processScoped) {
                     auto it = active.find(v->name);
-                    if (it != active.end()) {
+                    if (it != active.end() && !(topicOff && it->second.slot == topicAt && it->second.L == layout.get())) {
                         v->padSlot = it->second.slot;
                         v->padOwner = (const void*)it->second.L;
                     }
@@ -778,9 +802,28 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                 if (v->d().declDefault) self(self, v->d().declDefault.get());
                 break;
             }
-            case NK::Assign: { auto* a = static_cast<const Assign*>(e); self(self, a->value.get()); self(self, a->target.get()); break; }
-            case NK::Binary: { auto* b = static_cast<const Binary*>(e); self(self, b->lhs.get()); self(self, b->rhs.get()); break; }
-            case NK::ChainExpr: for (auto& o : static_cast<const ChainExpr*>(e)->operands) self(self, o.get()); break;
+            case NK::Assign: {
+                auto* a = static_cast<const Assign*>(e);
+                // (`$x andthen= …`, `$x ~~= …`: the operator inside decides)
+                TopicOff off(topicOff, a->op != "=" && !(a->op.size() > 1 && a->op.back() == '=' &&
+                                                         topicPlainOp(a->op.substr(0, a->op.size() - 1))));
+                self(self, a->value.get()); self(self, a->target.get());
+                break;
+            }
+            case NK::Binary: {
+                auto* b = static_cast<const Binary*>(e);
+                TopicOff off(topicOff, !topicPlainOp(b->op));
+                self(self, b->lhs.get()); self(self, b->rhs.get());
+                break;
+            }
+            case NK::ChainExpr: {
+                auto* c = static_cast<const ChainExpr*>(e);
+                bool plain = true;
+                for (auto& op : c->ops) plain = plain && topicPlainOp(op);
+                TopicOff off(topicOff, !plain);
+                for (auto& o : c->operands) self(self, o.get());
+                break;
+            }
             case NK::Unary: { auto* u = static_cast<const Unary*>(e);
                 if (kNowUnary.count(u->op)) self(self, u->operand.get());
                 break; }
@@ -841,6 +884,8 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                 case NK::Block: {
                     auto* b = static_cast<Block*>(s);
                     size_t mark = undo.size();
+                    // (the exception is a CATCH's topic, the result a POST's or a KEEP's)
+                    TopicOff off(topicOff, b->isCatch || !b->phaser.empty());
                     // a CATCH/CONTROL body runs in the scope that threw
                     if (b->isCatch) self(self, b->stmts, nullptr);
                     else body(b);
@@ -886,9 +931,13 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                 }
                 case NK::ForStmt: {
                     auto* f = static_cast<ForStmt*>(s);
-                    annE(annE, f->list.get());
+                    {   // (`for @a.grep(EXPR)` may run EXPR once an element, under it: peelGrepFilter)
+                        TopicOff off(topicOff, f->list && f->list->kind == NK::MethodCall);
+                        annE(annE, f->list.get());
+                    }
                     if (f->body) {
                         size_t mark = undo.size();
+                        TopicOff off(topicOff);
                         for (auto& n : f->vars) deactivate(n);
                         for (auto& p : f->params) deactivate(p.name);
                         if (f->modifier) self(self, f->body->stmts, nullptr);
@@ -914,6 +963,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                     annE(annE, g->topic.get());
                     if (g->body) {
                         size_t mark = undo.size();
+                        TopicOff off(topicOff);
                         deactivate(g->var);
                         for (auto& p : g->params) deactivate(p.name);
                         if (g->modifier) self(self, g->body->stmts, nullptr);
@@ -922,6 +972,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                     }
                     if (g->elseBody) {
                         size_t mark = undo.size();
+                        TopicOff off(topicOff);
                         deactivate(g->elseVar);
                         for (auto& p : g->elseParams) deactivate(p.name);
                         if (g->modifier) self(self, g->elseBody->stmts, nullptr);
@@ -932,6 +983,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                 }
                 case NK::WhenStmt: {
                     auto* w = static_cast<WhenStmt*>(s);
+                    TopicOff off(topicOff);   // (a `when` matches its condition against the topic: left to the name)
                     annE(annE, w->cond.get());
                     if (w->body) {
                         size_t mark = undo.size();

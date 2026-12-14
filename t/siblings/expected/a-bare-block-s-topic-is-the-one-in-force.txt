@@ -1,0 +1,322 @@
+=== reads-plainly
+| (2 4 6)
+| (2 4 6)
+| (<1> <2> <3>)
+| (2 3 4)
+| ((1 2) (2 4) (3 6))
+| (1 => 1 2 => 1 3 => 1)
+| ([1] [2] [3])
+| ({a => 1} {a => 2} {a => 3})
+| (n1 y2 y3)
+| (-1 -2 -3)
+| (3 2 1)
+| (2 4)
+| (3 7)
+| (a1)
+| ((1 1) (2 2) (3 3))
+| (1 2 3)
+[exit 0]
+=== reads-in-a-condition-or-a-loop
+| (1 4 6)
+| (u1)
+| (a b2 c3)
+| (z1 y2 x3)
+| (1 2 3)
+| (1 4 9)
+| (5 6 6)
+| (1 2 3)
+| (2 3 4)
+| (3 6 9)
+[exit 0]
+=== reads-around-a-for
+| (31 32 33)
+| (31 32 33)
+| (32 34 36)
+| (3 4 5)
+| (6 5 3)
+| (1-2:1 2-4:2 3-6:3)
+| (a1 a2 a3)
+| (1 5 6)
+| (31 32 33)
+| (3 6 9)
+[exit 0]
+=== reads-around-a-given
+| (11 21 31)
+| (6 7 8)
+| (7 8 9)
+| (one 1 other 2 other 3)
+| (g1 g2 g3)
+| (none1 x2 x3)
+| (4 6 8)
+| (not 1 two not 3)
+| (91 92 93)
+[exit 0]
+=== reads-around-a-with
+| (3 5 7)
+| (Nil1 Nil2 Nil3)
+| (Int1 Int2 Int3)
+| (7 8 9)
+| (o71 o72 o73)
+| (Str1 Str2 Str3)
+| (5 6 7)
+| (1 w2 w3)
+[exit 0]
+=== reads-around-a-smartmatch
+| (False True False)
+| (False True False)
+| (11 22 33)
+| (True True True)
+| (False False False)
+| (False False False)
+| (True True True)
+| (True True True)
+| (True False True)
+| (True1 True2 True3)
+| (f1 f2 f3)
+| (1 2 3)
+| (True True False)
+| (False False False)
+[exit 0]
+=== reads-around-an-andthen
+| (6 6 6)
+| (Nilx Nilx Nilx)
+| (8 9 10)
+| (2 4 6)
+| (7 8 9)
+| (9 10 11)
+| (1 2 3)
+| (-1 2 3)
+| (1 6 6)
+| (4 5 6)
+[exit 0]
+=== reads-around-a-block-inside
+| (23 26 29)
+| (1 2 3)
+| (31 32 33)
+| (2 4 6)
+| (2 4 6)
+| (8 9 10)
+| (1-2 2-4 3-6)
+| (False False False)
+| (2 3 4)
+| (5 7 9)
+| (5 7 9)
+| (2 3 4)
+| (1 3 6)
+| (1 1 1)
+[exit 0]
+=== reads-around-a-catch
+| (1 2 3)
+| (1 2 3)
+| (caught 1 e1 caught 2 e2 caught 3 e3)
+| (d11 d22 d33)
+| (2 4 6)
+| at 2
+| at 2
+| (1 3 4)
+[exit 0]
+=== reads-in-a-string-or-a-regex
+| (v=1 2 @([1]) 2 v=2 3 @([2]) 4 v=3 4 @([3]) 6)
+| (n1 m2 n3)
+| (x 2 3)
+| (11 22 33)
+| (11 22 33)
+| (a[1]b1 a[1]b2 a[1]b3)
+| (2 4 6)
+| (y1 y2 y3)
+| (in 1 out 1 in 2 out 2 in 3 out 3)
+| (True True False)
+| (111 222 333)
+[exit 0]
+=== reads-around-a-modifier
+| (2 3 4)
+| (4 5 6)
+| (5 6 7)
+| (2 3)
+| l1 l2 l3 (1 2 3)
+| (pq pq pq3)
+| (101 102 103)
+| (1 5 6)
+| (12 13 14)
+[exit 0]
+=== reads-around-a-metaoperator-or-an-assignment
+| (0 -1 -2)
+| ((2 3) (3 4) (4 5))
+| ((1a 1b) (2a 2b) (3a 3b))
+| (5 4 3)
+| (2 3 4)
+| ((2 2) (3 3) (4 4))
+| (1 2 2)
+| (2 2 3)
+| (Less Same More)
+| (Less Same More)
+| (1 4 9)
+| (0 1 1)
+| (1 0 1)
+| (11 22 33)
+| (11 22 33)
+| (1 0 1)
+| (True True False)
+| (2 8 18)
+| (2 3 4)
+| (Int1 Int2 Int3)
+| (1 2 2)
+| (a1 a2a2 a3a3a3)
+[exit 0]
+=== reads-around-a-callback
+| (1 2 3)
+| (y1 y2 y3)
+| (y1 y2 y3)
+| (a!1 a!2 a!3)
+| (a21 a22 a23)
+| (a21 a22 a23)
+| (11 22 33)
+| ((2 3 4) (2 3 4) (2 3 4))
+| (2 4 6)
+| (2 3 4)
+| (1 2 3)
+| ((1) (2) (3))
+| (4 5 6)
+| ((1) (2) (3))
+| (one other other)
+| (11 12 13)
+| (6 7)
+[exit 0]
+=== reads-with-a-phaser-or-a-state
+| (2 3 4)
+| (1 1 1)
+| (1 2 3)
+| (2 4 6)
+| (1 2 3)
+| (1 2 3)
+| k1k2k3
+| (1 2 3)
+| e1e2e3
+| (2 4 6)
+| l1l2l3
+[exit 0]
+=== reads-by-name-or-from-elsewhere
+| 23
+| (1 4 6)
+| (10 20 20)
+| (False False False)
+| (1 2 3)
+| (6 7 8)
+| (3 6 9)
+| (1 2 3)
+| (False False False)
+| (1 2 3)
+| (2 3 4)
+| (4 9 16)
+| 1
+| 3
+| Nil
+| (6 7 8)
+| (1 2 3)
+| (1 2 3)
+| (False False False)
+| ((1 2 1) (1 2 2) (1 2 3))
+| (2 3 4)
+| (2 3 4)
+[exit 0]
+=== a-declaration-under-a-binder-stays
+| (0 4 0)
+| (1 2 3)
+| (not1 two2 not3)
+| (10 10 10)
+| 13
+| 5
+| 3
+| 2
+| (11 22 23)
+| (True2 True3 True4)
+| 1
+| 1
+| 9
+[exit 0]
+=== a-topic-the-block-declares-or-writes
+| (6 7 8)
+| (3 5 7)
+| [2 4 6]
+| (5 9 13)
+| [3 5 7]
+| (A! B!)
+| [A B]
+| (3 5 0)
+| [3 5 0]
+| (3 5)
+[exit 0]
+=== called-directly
+| 8
+| 10
+| 0
+| 6
+| 2
+| 2
+| (2 4 6)
+| 120
+| 6
+| (1 20 1)
+| 6
+| 6
+| (4 6)
+| 12
+| 6
+[exit 0]
+=== called-by-other-methods
+| (3 2 1)
+| (3 2)
+| 1
+| 3
+| 1
+| (False => [3 1] True => [2])
+| (big => [3 2] small => [1])
+| (3 2)
+| 1
+| (0 3 2 2)
+| (1 2 3)
+| (b => 2)
+| (3)
+| (6 2 4)
+| (3 2)
+| (3 2 1)
+| 1
+| (4 3)
+| [6 2 4]
+| (s1 s2 s3)
+| 3..1
+| 6
+| [2 3]
+| (3 4 6)
+| (3 2 4)
+[exit 0]
+=== called-later-or-elsewhere
+| (2 4 6)
+| (12 14 16)
+| (6 4 2)
+| (2 4 6 8)
+| (2 3 4 5)
+| (2 4)
+| 6
+| (5 5)
+| (1 2)
+| (2 2)
+| 3
+| (2 4)
+[exit 0]
+=== run-in-place
+| 8
+| 5
+| 2
+| 4
+| 6
+| 6
+| 11
+| 4
+| 13
+| 4
+| 6
+| 4
+| 5
+| 5
+[exit 0]
