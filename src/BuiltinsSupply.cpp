@@ -801,8 +801,7 @@ Value Interpreter::spawnSupplyTimer(double secs, Value blk, std::shared_ptr<Supp
         }
         self->gilLock();
         ExecContext wctx; self->loadCtx(wctx);
-        self->tctx().cur = spawnScope;
-        self->tctx().dynStack.push_back(spawnScope.get());
+        self->enterWorkerScope(spawnScope);
         ValueList none; try { self->callCallable(fireW, none); } catch (...) {}
         { std::lock_guard<std::mutex> lk(ctx->timerM); ctx->timerOrder.erase(slot); }   // the next one's turn
         self->gilYieldNotify();
@@ -970,8 +969,7 @@ Value Interpreter::spawnSupplyChannel(Value chan, Value blk, std::shared_ptr<Sup
         // and never releasing made the first channel worker the accidental owner).
         if (!self->parallelMode_) self->gilLock();
         ExecContext wctx; self->loadCtx(wctx);
-        tctx().cur = spawnScope;
-        tctx().dynStack.push_back(spawnScope.get());
+        self->enterWorkerScope(spawnScope);
         auto stop = [&] {
             if (self->workerAbort_.load(std::memory_order_relaxed)) return true;
             if (ctx->done || ctx->doneFired) return true;
@@ -1074,8 +1072,7 @@ Value Interpreter::spawnSupplyInterval(double interval, double delay, Value blk,
         while (!stop()) {
             self->gilLock();
             ExecContext wctx; self->loadCtx(wctx);
-            self->tctx().cur = spawnScope;
-            self->tctx().dynStack.push_back(spawnScope.get());
+            self->enterWorkerScope(spawnScope);
             if (!stop()) { ValueList none; try { self->callCallable(fireW, none); } catch (...) {} }
             self->gilYieldNotify();
             if (stop()) break;
@@ -1083,8 +1080,7 @@ Value Interpreter::spawnSupplyInterval(double interval, double delay, Value blk,
         }
         self->gilLock(); // release the activation hold and let the supply finish
         ExecContext wctx2; self->loadCtx(wctx2);
-        self->tctx().cur = spawnScope;
-        self->tctx().dynStack.push_back(spawnScope.get());
+        self->enterWorkerScope(spawnScope);
         ctx->pending--;
         try { self->maybeFinishSupply(ctx); } catch (...) {}
         self->gilYieldNotify();
@@ -1105,8 +1101,7 @@ void Interpreter::spawnDelayedNative(double secs, std::function<void()> fn) {
         runPooled([self, fn, spawnScope]() {
             if (self->workerAbort_.load(std::memory_order_relaxed)) return;
             self->gilLock();
-            tctx().cur = spawnScope;
-            tctx().dynStack.push_back(spawnScope.get());
+            self->enterWorkerScope(spawnScope);
             try { fn(); } catch (...) {}
             self->gilYieldNotify();
         });
@@ -1130,8 +1125,7 @@ void Interpreter::spawnDelayedNative(double secs, std::function<void()> fn) {
         }
         self->gilLock();
         ExecContext wctx; self->loadCtx(wctx);
-        tctx().cur = spawnScope;
-        tctx().dynStack.push_back(spawnScope.get());
+        self->enterWorkerScope(spawnScope);
         if (!stopped) { try { fn(); } catch (...) {} }
         self->gilYieldNotify();
         self->workerFinished();
@@ -1200,8 +1194,7 @@ void Interpreter::startSocketWriter(std::shared_ptr<AsyncSockWriter> w) {
             if (fire.empty()) continue;
             self->gilLock();
             ExecContext wctx; self->loadCtx(wctx);
-            tctx().cur = spawnScope;
-            tctx().dynStack.push_back(spawnScope.get());
+            self->enterWorkerScope(spawnScope);
             for (auto& f : fire) { try { f(); } catch (...) {} }
             self->gilYieldNotify();
         }
@@ -1236,8 +1229,7 @@ Value Interpreter::spawnTimerWhenever(double secs, Value blk, std::shared_ptr<Re
         }
         self->gilLock();
         ExecContext wctx; self->loadCtx(wctx);
-        tctx().cur = spawnScope;
-        tctx().dynStack.push_back(spawnScope.get());
+        self->enterWorkerScope(spawnScope);
         if (ctx) self->reactPushInTurn(ctx);
         if (!stopped && !(ctx && ctx->closed)) {
             // S-60: a timer Promise is kept with True, and the whenever body
@@ -1308,8 +1300,7 @@ Value Interpreter::spawnIntervalWhenever(double interval, double delay, Value bl
         while (!closedNow() && !lastEx) {
             self->gilLock();
             ExecContext wctx; self->loadCtx(wctx);
-            tctx().cur = spawnScope;
-            tctx().dynStack.push_back(spawnScope.get());
+            self->enterWorkerScope(spawnScope);
             if (ctx) {
                 auto asked = std::chrono::steady_clock::now();
                 self->reactPushInTurn(ctx);
@@ -1361,8 +1352,7 @@ Value Interpreter::spawnIntervalWhenever(double interval, double delay, Value bl
         if (lastEx && doneCb.t == VT::Code) {
             self->gilLock();
             ExecContext dctx; self->loadCtx(dctx);
-            tctx().cur = spawnScope;
-            tctx().dynStack.push_back(spawnScope.get());
+            self->enterWorkerScope(spawnScope);
             { ValueList na; try { self->callCallable(doneCb, na); } catch (...) {} }
             self->gilYieldNotify();
         }
@@ -1397,8 +1387,7 @@ Value Interpreter::spawnChannelWhenever(Value chan, Value blk, std::shared_ptr<R
         // Under the GIL the lock is real and yieldToWorkerFor cycles it.
         if (!self->parallelMode_) self->gilLock();
         ExecContext wctx; self->loadCtx(wctx);
-        tctx().cur = spawnScope;
-        tctx().dynStack.push_back(spawnScope.get());
+        self->enterWorkerScope(spawnScope);
         // The react is held only while a body of this whenever runs, and taken
         // in turn with its other bodies. Held for the whole loop, an empty
         // channel kept the react busy forever, and a `whenever $promise` body
@@ -1541,8 +1530,7 @@ Value Interpreter::tapSignal(const std::vector<int>& sigs, Value emitCb, Value d
                 if (taps.empty()) continue;
                 self->gilLock();
                 ExecContext wctx; self->loadCtx(wctx);
-                tctx().cur = spawnScope;
-                tctx().dynStack.push_back(spawnScope.get());
+                self->enterWorkerScope(spawnScope);
                 for (auto& t : taps) {
                     if (t->handle && t->handle->closed) continue;
                     // push the react ctx so a `done` inside the block closes it
@@ -2714,8 +2702,7 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
                 RaceHold rh(handle.get(), RaceEdge::Supply);
                 self->gilLock();
                 ExecContext wctx; self->loadCtx(wctx);
-                tctx().cur = spawnScope;
-                tctx().dynStack.push_back(spawnScope.get());
+                self->enterWorkerScope(spawnScope);
                 if (!firstPass) spent->store(0);    // a new tick refills the bucket
                 while (!firstPass && spent->load() < elemsP->load() && !buf->empty()) {
                     Value v = buf->front(); buf->erase(buf->begin());
@@ -2849,8 +2836,7 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
             auto deliver = [&](int cfd) {
                 self->gilLock();
                 ExecContext wctx; self->loadCtx(wctx);           // fresh registers
-                tctx().cur = spawnScope;
-                tctx().dynStack.push_back(spawnScope.get());
+                self->enterWorkerScope(spawnScope);
                 Value sock = makeAsyncSocket(cfd);
                 if (!listenEnc.empty()) (*sock.hash())["enc"] = Value::str(listenEnc);   // `listen(…, :enc)`
                 if (unixPath) (*sock.hash())["socket-host"] = Value::str("");   // (Rakudo's names the server end no more than the client's)
@@ -2964,8 +2950,7 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
                 if (n <= 0) break;
                 self->gilLock();
                 ExecContext wctx; self->loadCtx(wctx);
-                tctx().cur = spawnScope;
-                tctx().dynStack.push_back(spawnScope.get());
+                self->enterWorkerScope(spawnScope);
                 Value chunk;
                 if (bin) { chunk = Value::str(std::string(buf.data(), (size_t)n)); chunk.hashKind = "Blob"; }
                 else if (!readEnc.empty()) chunk = Value::str(self->decodeTextEnc(std::string(buf.data(), (size_t)n), readEnc));
@@ -3014,8 +2999,7 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
             }
             self->gilLock();
             ExecContext wctx; self->loadCtx(wctx);
-            tctx().cur = spawnScope;
-            tctx().dynStack.push_back(spawnScope.get());
+            self->enterWorkerScope(spawnScope);
             // A tap that was merely CLOSED leaves the socket alone — it is still
             // open, may still be written to, and may be tapped again. Only a
             // real EOF or read error ends the connection, and then the worker
@@ -3158,8 +3142,7 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
                 }
                 self->gilLock();
                 ExecContext wctx; self->loadCtx(wctx);
-                tctx().cur = spawnScope;
-                tctx().dynStack.push_back(spawnScope.get());
+                self->enterWorkerScope(spawnScope);
                 const std::string bytes(buf.data(), (size_t)n);
                 bool quit = false;
                 Value payload;
@@ -3216,8 +3199,7 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
             if (sockClosed && !tapClosed && doneCb.t == VT::Code) {
                 self->gilLock();
                 ExecContext wctx; self->loadCtx(wctx);
-                tctx().cur = spawnScope;
-                tctx().dynStack.push_back(spawnScope.get());
+                self->enterWorkerScope(spawnScope);
                 ValueList na;
                 try { self->callCallable(doneCb, na); } catch (...) {}
                 self->gilYieldNotify();

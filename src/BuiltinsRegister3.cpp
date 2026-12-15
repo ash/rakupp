@@ -841,7 +841,7 @@ void Interpreter::registerBuiltinsPart5() {
             (*p.hash())["status"] = Value::str("Kept"); (*p.hash())["result"] = ps->result;
             return p;
         }
-        Value p = I.spawnPromise(code);
+        Value p = I.spawnPromise(code, Value(), /*fresh=*/true);
         if (p.ext()) std::static_pointer_cast<PromiseState>(p.ext())->fromStart = true;
         I.yieldToWorker();
         return p;

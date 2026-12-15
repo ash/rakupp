@@ -1550,6 +1550,7 @@ static void swapExecContext(ExecContext& a, ExecContext& b) {
     swap(a.heldCallOf, b.heldCallOf); swap(a.heldCall, b.heldCall); swap(a.topicKeys, b.topicKeys); swap(a.heldRhsFor, b.heldRhsFor); swap(a.heldRhs, b.heldRhs);
     // (framePool is not listed, deliberately: it is the OS thread's scratch —
     // a free list of unused frames — and either side may use it)
+    // (nor is threadTag, the OS thread's number)
 }
 #if defined(__APPLE__) && defined(__aarch64__) && defined(_LIBCPP_VERSION) && !defined(RAKUPP_IN_AUDIT) && !defined(RAKUPP_STR_CENSUS)
 static_assert(sizeof(ExecContext) == (RAKUPP_BODY_HANDLES ? 1496 : 1576),

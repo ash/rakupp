@@ -667,3 +667,4 @@ a-loop-s-variable-is-this-iteration-s-element/a-computed-element-is-no-container
 a-loop-s-variable-is-this-iteration-s-element/a-for-over-the-topic
 a-loop-s-variable-is-this-iteration-s-element/a-substitution-that-does-not-match
 a-typed-scalar-takes-its-type-and-nothing-else/a-class-that-inherits-the-type
+a-thread-s-match-and-error-are-its-own/the-routine-does-not-see-a-worker-s

@@ -895,7 +895,7 @@ section('--target=js (JavaScript backend)');
 for <next-return-in-expression-native leave-on-every-exit-native named-container-param-absent-native
      match-numifies-exact-native prefix-plus-failure-native attribute-array-assign-native
      list-constant-native exe-pair-subsignature-loop-native exe-buf-whatever-index-native
-     threads-own-match-var-native issue-209-threads-share-a-dir-walking-sub
+     threads-own-match-var-native threads-own-error-native issue-209-threads-share-a-dir-walking-sub
      exe-eval-literal-native exe-for-topic-parameter-native exe-allomorph-literal-native
      exe-nested-class-native exe-mechanical-native exe-enum-table-native> -> $name {
     my $bin = $*TMPDIR.add("rakupp-suite-native-$name-$*PID").Str;

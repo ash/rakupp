@@ -1428,6 +1428,7 @@ void Interpreter::applyContainerElemType(ClassAttr& a) {
 }
 
 Value Interpreter::declInitial(const VarExpr* ve, char sigil) {
+    if (ve->name == "$!" || ve->name == "$/") return Value::nil();   // no match, no error: what a `start` begins with
     // `my ::foo $x` with no `foo` anywhere: $x holds a BARE type of that name
     if (ve && !ve->d().declStubType.empty() && sigil == '$' && ve->d().declType.empty()) {
         const std::string& sn = ve->d().declStubType;
@@ -6219,11 +6220,25 @@ void Interpreter::workerYield() {
 // block twice, and the program died with SIGSEGV in an unrelated allocation
 // (`start { for ^10000 { 'a1' ~~ /\d/ } }` beside the same loop on the main
 // thread crashed every run, compiled).
-static std::shared_ptr<Env> workerOwnScope(const std::shared_ptr<Env>& spawnScope) {
+// (`$!` was the same slot again: `start { try { die 'x' }; $!.message }` on four
+// threads died one compiled run in three; and a tap's, a timer's and a cue's
+// workers had no scope of their own at all. Now every worker starts here.)
+// A `start` block begins with no match and no error (fresh), as its interpreted
+// body declares; any other block reads the routine's until it has its own.
+void Interpreter::enterWorkerScope(const std::shared_ptr<Env>& spawnScope, bool fresh) {
+    ExecContext& t = tctx();
     auto own = makeSlabShared<Env>();
     own->parent = spawnScope;
     own->routineFrame = true;
-    return own;
+    own->madeBy = t.threadTag;
+    if (fresh) { own->define("$/", Value::nil()); own->define("$!", Value::nil()); }
+    t.cur = std::move(own);
+    t.dynStack.push_back(spawnScope.get());   // dynamics visible at the spawn point
+}
+uint16_t threadTagHere() {
+    static std::atomic<uint32_t> next{0};
+    static thread_local const uint16_t tag = (uint16_t)(next.fetch_add(1, std::memory_order_relaxed) % 65535 + 1);
+    return tag;
 }
 
 // Spawn a real worker thread that runs `code` and keeps/breaks a Promise backed
@@ -6249,7 +6264,7 @@ bool Interpreter::escapedControlFlow(Value& cause, std::string& msg) {
     return true;
 }
 
-Value Interpreter::spawnPromise(Value code, Value threadVal) {
+Value Interpreter::spawnPromise(Value code, Value threadVal, bool fresh) {
     engageGil();
     everSpawned_.store(true, std::memory_order_relaxed);
     auto ps = std::make_shared<PromiseState>();
@@ -6272,11 +6287,10 @@ Value Interpreter::spawnPromise(Value code, Value threadVal) {
         const Value* lexRoutine = lexicalRoutineVal();
         const bool noRoutine = !lexRoutine || lexRoutine->t != VT::Code;
         throttleSpawn();
-        addWorker(BigStackThread([self, code, ps, fin, spawnScope, threadVal, noRoutine]() mutable {
+        addWorker(BigStackThread([self, code, ps, fin, spawnScope, threadVal, noRoutine, fresh]() mutable {
             t_hot.poll.isWorker = true;
             if (threadVal.t == VT::Hash) t_threadSelf = threadVal;
-            tctx().cur = workerOwnScope(spawnScope);   // anchor: dynamics visible at the spawn point
-            tctx().dynStack.push_back(spawnScope.get());
+            enterWorkerScope(spawnScope, fresh);   // anchor: dynamics visible at the spawn point
             Value r; bool broke = false; Value cause;
             try {
                 ValueList noargs;
@@ -6332,14 +6346,13 @@ Value Interpreter::spawnPromise(Value code, Value threadVal) {
     auto fin = std::make_shared<std::atomic<bool>>(false);
     auto spawnScope = tctx().cur ? tctx().cur : global_; // dynamics visible at the spawn point
     throttleSpawn();
-    addWorker(BigStackThread([self, code, ps, fin, spawnScope, threadVal]() mutable {
+    addWorker(BigStackThread([self, code, ps, fin, spawnScope, threadVal, fresh]() mutable {
         t_hot.poll.isWorker = true;
         if (threadVal.t == VT::Hash) t_threadSelf = threadVal;
         self->gil_.lock();                 // acquire the GIL (main must have yielded)
         ExecContext wctx;                  // fresh, empty registers for this worker
         self->loadCtx(wctx);
-        tctx().cur = workerOwnScope(spawnScope);   // anchor: `start {…}` sees the spawner's dynamics
-        tctx().dynStack.push_back(spawnScope.get());
+        enterWorkerScope(spawnScope, fresh);   // anchor: `start {…}` sees the spawner's dynamics
         Value r; bool broke = false; Value cause;
         try {
             ValueList noargs;
@@ -6374,8 +6387,7 @@ void Interpreter::spawnContinuation(Value code) {
     auto spawnScope = tctx().cur ? tctx().cur : global_;   // as spawnPromise's worker
     Interpreter* self = this;
     runPooled([self, code, spawnScope]() mutable {
-        tctx().cur = workerOwnScope(spawnScope);
-        tctx().dynStack.push_back(spawnScope.get());
+        enterWorkerScope(spawnScope);
         tctx().forceRoutineFrame = true;
         try { ValueList noargs; self->callCallable(code, noargs); } catch (...) {}
     });
@@ -6527,8 +6539,7 @@ Value Interpreter::cueJob(Value code, double delaySecs, double everySecs, long l
         self->gilLock();
         ExecContext wctx;
         self->loadCtx(wctx);
-        tctx().cur = spawnScope;
-        tctx().dynStack.push_back(spawnScope.get());
+        enterWorkerScope(spawnScope);
         long long ran = 0;
         for (;;) {
             if (interrupted) break; // shutdown or .cancel during a nap: never run
@@ -6730,8 +6741,7 @@ void Interpreter::thenCombinator(const Value& combo, std::function<void()> fn) {
             if (stop) break;
             self->gilLock();
             ExecContext wctx; self->loadCtx(wctx);
-            tctx().cur = spawnScope;
-            tctx().dynStack.push_back(spawnScope.get());
+            enterWorkerScope(spawnScope);
             try { refold(); } catch (...) {}
             self->gilYieldNotify();
         }

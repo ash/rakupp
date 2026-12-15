@@ -27,6 +27,72 @@ void stampMatchGrammar(const Value& m, const std::string& g) {
     if (m.md()->named) for (auto& kv : *m.md()->named) stampMatchGrammar(kv.second, g);
 }
 
+// Set `$/` after a match/substitution. If an enclosing scope already has a $/,
+// UPDATE that one — a match inside a desugared block (`(S/// with X)` becomes
+// `do { with X { … } }`) must be visible to the caller, like Rakudo's
+// per-routine $/ declaration.
+void Interpreter::setMatchVar(Value v, bool overParam) {
+    // a match made on the caller's behalf (junction collapse, .grep/.first
+    // matcher) publishes nothing — see matchVarSuppressed_ in the header
+    if (matchVarSuppressed_) return;
+    Env* const top = magicalTop();
+    for (Env* e = tctx().cur.get(); e; e = e->parent.get()) {
+        auto it = e->vars.find("$/");
+        if (it != e->vars.end()) {
+            // A READONLY `$/` is a routine PARAMETER — an action method's
+            // `method plain($/)`. Rakudo leaves it standing: a `~~`, `.subst` or
+            // `.match` in the body does not overwrite the match that was passed
+            // in. Clobbering it made YAMLish's `$value.=subst(…)` wipe `$/`, so
+            // the `$<properties>` read on the next line saw an empty Match.
+            // A regex's code block is the exception (overParam): its `$/` and
+            // `$0` are the cursor's, and its binder puts the parameter back.
+            if (it->second.readonly && !overParam) return;
+            it->second = std::move(v); return; // update the visible $/
+        }
+        if (e == top || e->routineFrame || !e->parent) { e->vars["$/"] = std::move(v); return; } // scope to the routine (or program top)
+    }
+}
+
+// The `$/` slot setMatchVar would update (nullptr: it would make one). A save
+// and restore around a match goes through this, not `find`, which walks on
+// past the routine into a scope other threads write (a module's, a class's).
+Value* Interpreter::matchVarSlot() {
+    Env* const top = magicalTop();
+    for (Env* e = tctx().cur.get(); e; e = e->parent.get()) {
+        auto it = e->vars.find("$/");
+        if (it != e->vars.end()) return &it->second;
+        if (e == top || e->routineFrame || !e->parent) return nullptr;
+    }
+    return nullptr;
+}
+
+// A thread's `$/` and `$!` are its own. A block's go to the routine it is
+// written in, and on the main thread that is the routine's frame or the
+// program's top. A worker may run a block written in a scope another thread is
+// using — a tap's, a cue's, one a `start` calls — and two threads assigning
+// one `$/` freed its value twice: `my &m = { 'a1' ~~ /\d/ }`, called in a
+// `start` beside a match on the main thread, died every run. So a worker's stop
+// at the outermost frame its own calls made; in compiled code, whose closures
+// make no frame, at the scope the worker began in (enterWorkerScope).
+Env* Interpreter::magicalTop() {
+    if (!t_hot.poll.isWorker) return nullptr;
+    ExecContext& t = tctx();
+    Env* at = nullptr;
+    for (Env* e = t.cur.get(); e; e = e->parent.get()) {
+        if (e->madeBy == t.threadTag && (e->callEnv || e->routineFrame)) at = e;
+        if (e->routineFrame) break;
+    }
+    return at ? at : t.cur.get();
+}
+Value& Interpreter::ownMagical(const std::string& name) {
+    Env* const top = magicalTop();
+    for (Env* e = tctx().cur.get(); e; e = e->parent.get()) {
+        if (Value* p = e->local(name)) return *p;
+        if (e == top) break;
+    }
+    return top->define(name, Value::nil());
+}
+
 // A code block or assertion in a regex sees the cursor as `$/` even when the
 // match itself publishes nothing. A `.grep` matcher or a junction's eigenstate
 // sets matchVarSuppressed_ for the whole match, and the block's `$/` stayed
@@ -42,9 +108,10 @@ bool liftMatchVarQuiet() {
 }
 void restoreMatchVarQuiet(bool quiet, bool hadSlash) {
     if (!quiet) return;
+    Env* const top = Interpreter::magicalTop();
     if (!hadSlash)   // (where setMatchVar made it: the first scope out that has one)
         for (Env* e = Interpreter::tctx().cur.get(); e; e = e->parent.get())
-            if (e->vars.erase("$/") || e->routineFrame || !e->parent) break;
+            if (e->vars.erase("$/") || e == top || e->routineFrame || !e->parent) break;
     Interpreter::matchVarSuppressed_ = true;
 }
 
@@ -2540,7 +2607,7 @@ struct RuleHomeSwap {
         hadSlash = ms->localRaw("$/") != nullptr;
         ms->parent = eff[h];
         if (!oldRF) {
-            ms->routineFrame = true;
+            ms->routineFrame = true; ms->madeBy = tc.threadTag;
             tc.dynStack.push_back(oldParent.get());
             ds = &tc.dynStack;
         }
@@ -3510,7 +3577,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
                 // …and the match is a ROUTINE frame (a rule is a method): a `$*`
                 // lookup stops here and goes on to the caller, instead of walking
                 // the declaration's chain out to the unit's own top level
-                matchScope->routineFrame = true;
+                matchScope->routineFrame = true; matchScope->madeBy = tctx().threadTag;
                 callerDyn = tctx().cur.get();
             }
         }

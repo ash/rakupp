@@ -990,6 +990,7 @@ inline bool boundInfixPossible(const std::string& op) {
 // asking for one when the other finds nothing: see uniOpWritten in Ast.h.)
 
 void hideProgramOperator(const std::string& name);   // (InterpreterModules.cpp)
+uint16_t threadTagHere();   // this OS thread's number, from 1 (Interpreter.cpp)
 struct Env {
     EnvVars vars;
     EnvParent parent;
@@ -1007,6 +1008,7 @@ struct Env {
     // printed frame of its own, "in block", as the closure it stands in for was.
     bool btCalled = false;
     bool btThunk = false;   // …and one that is a `try EXPR`'s thunk: Rakudo's `code`, not a block
+    uint16_t madeBy = 0;    // the thread whose call made this activation (threadTagHere; 0: not said). In the padding too
     int btLine = 0;
     uint64_t routineFrameId = 0; // …and its frame number, what a lexical `return` targets
     // A `strict` pragma ran HERE: 1 = `no strict` (undeclared variables
@@ -1867,6 +1869,7 @@ struct ExecContext {
     bool noAutothread = false;
     char forceRoutineFrame = 0;
     bool blockLoopCtl = false;
+    uint16_t threadTag = threadTagHere();   // what its calls write in Env::madeBy (the OS thread's: never swapped)
     int loopPhaserCtl = 0;
     int subSigBind = 0; // > 0 while a sub-signature destructures (bindParams' lax-overflow rule is off)
     // The invocant EXPRESSION of the method call currently being set up, for a
@@ -3609,6 +3612,8 @@ public:
     int tryCondBool(Expr* e);
     void setMatchVar(Value v, bool overParam = false); // set $/ (updates an enclosing scope's $/ if present; overParam: a `$/` parameter too)
     Value* matchVarSlot();     // …the slot it would update (nullptr: it would make one)
+    static Env* magicalTop();  // how far out this thread's `$/` and `$!` may go (nullptr: the main thread's go to the routine)
+    static Value& ownMagical(const std::string& name);   // a worker's own `$/` or `$!`, made where there is none
     // A match against a NON-Str topic (`12345 ~~ /2../`) keeps that topic as its
     // .orig — on the Match handed back and on the `$/` the match just set
     void keepMatchOrig(Value& m, const Value& topic);
@@ -5104,7 +5109,8 @@ public:
     // Spawn a worker running `code` (no args); returns a Promise Value backed by
     // a PromiseState. awaitPromise blocks the caller until `ps` completes, dropping
     // the GIL so the worker can run. drainWorkers joins everything at program end.
-    Value spawnPromise(Value code, Value threadVal = Value());
+    Value spawnPromise(Value code, Value threadVal = Value(), bool fresh = false);   // (fresh: a `start`, with a `$/` and `$!` that begin Nil)
+    static void enterWorkerScope(const std::shared_ptr<Env>& spawnScope, bool fresh = false);   // what every worker's body does first
     // In a catch (...): the `next`, `last`, `redo`, `proceed` or `succeed` that
     // left a thread's code with nothing to handle it, as the X::ControlFlow
     // Rakudo breaks the promise with (false: some other exception)

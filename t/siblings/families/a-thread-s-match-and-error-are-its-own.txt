@@ -1,0 +1,64 @@
+# Found 2026-12-15, writing the typed store's thread probe: a compiled `start`
+# block that read `$!` after a `try` died one run in three.
+#
+#     my @r = await (1..4).map: -> $k { start {
+#         my $l = 0; for 1..200 -> $x { $l = $x };
+#         try { die 'no' }; "$l $!.^name()" } };
+#
+# Compiled code kept `$!` in the program's outermost scope, so every worker
+# wrote one slot. `$/` had the same fault in both tiers wherever the block was
+# not the worker's own `start`: a tap's, a cue's, one a `start` calls.
+#
+# The class: what a thread matches (`$/`) and what it caught (`$!`) never land
+# in a scope another thread is using; and a `start` block begins with neither.
+#
+# Left, and listed: in Rakudo a block that is not a `start`'s writes the `$/`
+# and `$!` of the routine it is written in, from whatever thread runs it
+# (the-routine-does-not-see-a-worker-s). Here the thread keeps them.
+#
+# Listed for --exe, and no thread's fault: a compiled routine has no `$/` of
+# its own, so its match is its caller's afterwards (a-sub-called-in-a-start,
+# a-method-called-in-a-start).
+
+=== a-start-has-its-own-error
+try { die 'o' }; await start { say 'in: ', $!.raku }; say 'out: ', $!.message; await start { try { die 'i' }; say 'in: ', $!.message }; say 'out: ', $!.message
+=== a-start-leaves-no-error
+await start { try { die 'i' }; say 'in: ', $!.message }; say 'out: ', $!.raku
+=== a-start-has-its-own-match
+'z9' ~~ /\d/; await start { say 'in: ', $/.raku; 'a1' ~~ /\d/; say 'in: ', ~$/ }; say 'out: ', ~$/
+=== a-start-in-a-start
+my $s = start { try { die 'x' }; 'a1' ~~ /\d/; my $in = start { try { die 'y' }; 'b2' ~~ /\d/; $!.message ~ $/ }; (await $in) ~ $!.message ~ $/ }; say await $s
+=== a-try-inside-an-inner-block
+await start { if True { try { die 'x' } }; say $!.message; for 1..2 { try { die "f$_" } }; say $!.message; given 5 { try { die 'g' } }; say $!.message }
+=== a-match-inside-an-inner-block
+await start { if True { 'x3' ~~ /\d/ }; say ~$/; (1, 2).map({ "x$_" ~~ /\d/ }).eager; say ~$/ }
+=== a-sub-called-in-a-start
+sub f { try { die 'f' }; 'g4' ~~ /(\d)/; $!.message ~ $0 }; try { die 'o' }; 'b2' ~~ /(\d)/; say await start { f() ~ $!.raku ~ $/.raku }; say $!.message ~ $0
+=== a-method-called-in-a-start
+class C { method m { try { die 'm' }; 'h5' ~~ /\d/; $!.message ~ $/ } }; say await start { C.new.m ~ $!.raku ~ $/.raku }; say $!.raku
+=== each-start-reads-its-own
+say (await (1..4).map: -> $k { start { my $bad = 0; for ^200 { try { die "k$k" }; "x$k" ~~ /\d/; $bad++ if $!.message ne "k$k" || ~$/ ne ~$k }; $bad } }).List
+=== a-thread-s-block
+my @t = (1..4).map: -> $k { Thread.start({ for ^200 { try { die "k$k" }; my $x = $!.message; 'a1' ~~ /\d/; my $y = ~$/ } }) }; .finish for @t; say 'ok'
+=== a-thread-reads-the-routine-s-until-its-own
+try { die 'o' }; 'z9' ~~ /\d/; Thread.start({ say $!.message, $/; try { die 'i' }; 'a1' ~~ /\d/; say $!.message, $/ }).finish
+=== a-hyper-s-and-a-race-s-block
+say (1..200).hyper(:batch(1), :degree(4)).map({ try { die "n$_" }; $!.message.chars > 1 }).grep(!*).elems; say (1..200).race(:batch(1), :degree(4)).map({ 'a1b' ~~ /\d/; ~$/ }).unique.List
+=== a-then-s-block
+my @p = (1..4).map: -> $k { Promise.in(0.01).then({ for ^200 { try { die "k$k" }; 'a1' ~~ /\d/; my $x = $!.defined && ~$/ }; $k }) }; say (await @p).List
+=== a-tap-beside-the-main-thread
+my $p = Promise.new; my $t = Supply.interval(0.001).tap(-> $n { for ^50 { 'a1' ~~ /\d/; try { die 'a' } }; say ~$/, $!.message if $n == 5; $p.keep(1) if $n == 5 }); my $bad = 0; for ^3000 { 'b2' ~~ /\d/; my $x = ~$/; try { die 'b' }; my $y = $!.message }; await $p; $t.close; say 'ok'
+=== a-cue-beside-the-main-thread
+my @d = Promise.new xx 4; for ^4 -> $k { $*SCHEDULER.cue({ for ^200 { 'a1' ~~ /\d/; try { die 'a' }; my $x = ~$/ ~ $!.message }; @d[$k].keep(1) }) }; for ^3000 { 'b2' ~~ /\d/; my $y = ~$/ }; await @d; say 'ok'
+=== a-timer-in-a-react
+react { whenever Supply.interval(0.001) { for ^20 { 'a1' ~~ /\d/; try { die 'a' } }; if $_ == 10 { say ~$/, $!.message; done } }; whenever Supply.interval(0.001) { for ^20 { 'b2' ~~ /\d/ } } }; say 'ok'
+=== a-block-a-start-calls
+my &m = { for ^20 { 'a1' ~~ /\d/; try { die 'a' } }; 1 }; my $p = start { m() for ^200; 'ok' }; for ^5000 { 'b2' ~~ /\d/; my $x = ~$/ }; say await $p
+=== a-tap-a-start-emits-to
+my $sp = Supplier.new; $sp.Supply.tap({ for ^20 { 'a1' ~~ /\d/; try { die 'a' } } }); my $p = start { $sp.emit($_) for ^200; 'ok' }; for ^5000 { 'b2' ~~ /\d/; my $x = ~$/ }; say await $p
+=== a-substitution-and-a-comb
+say (await (1..4).map: -> $k { start { my $s; for ^100 { $s = "a$k"; $s ~~ s/(\d)/<$0>/; $s = $s.subst(/\w/, { $/.uc }, :g) }; $s } }).List
+=== a-failure-kept-by-a-try
+say (await (1..4).map: -> $k { start { my $l; for ^100 { try { "x$k".Int }; $l = $!.^name }; $l } }).List
+=== the-routine-does-not-see-a-worker-s
+Thread.start({ try { die 'i' }; 'a1' ~~ /\d/ }).finish; say $!.defined, $/.defined; my &m = { 'a1' ~~ /\d/ }; 'b2' ~~ /\d/; await start { m() }; say ~$/

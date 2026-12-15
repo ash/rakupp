@@ -606,43 +606,6 @@ static const std::string& aliasedClassName(const std::string& n) {
     return n;
 }
 
-// Set `$/` after a match/substitution. If an enclosing scope already has a $/,
-// UPDATE that one — a match inside a desugared block (`(S/// with X)` becomes
-// `do { with X { … } }`) must be visible to the caller, like Rakudo's
-// per-routine $/ declaration.
-void Interpreter::setMatchVar(Value v, bool overParam) {
-    // a match made on the caller's behalf (junction collapse, .grep/.first
-    // matcher) publishes nothing — see matchVarSuppressed_ in the header
-    if (matchVarSuppressed_) return;
-    for (Env* e = tctx().cur.get(); e; e = e->parent.get()) {
-        auto it = e->vars.find("$/");
-        if (it != e->vars.end()) {
-            // A READONLY `$/` is a routine PARAMETER — an action method's
-            // `method plain($/)`. Rakudo leaves it standing: a `~~`, `.subst` or
-            // `.match` in the body does not overwrite the match that was passed
-            // in. Clobbering it made YAMLish's `$value.=subst(…)` wipe `$/`, so
-            // the `$<properties>` read on the next line saw an empty Match.
-            // A regex's code block is the exception (overParam): its `$/` and
-            // `$0` are the cursor's, and its binder puts the parameter back.
-            if (it->second.readonly && !overParam) return;
-            it->second = std::move(v); return; // update the visible $/
-        }
-        if (e->routineFrame || !e->parent) { e->vars["$/"] = std::move(v); return; } // scope to the routine (or program top)
-    }
-}
-
-// The `$/` slot setMatchVar would update (nullptr: it would make one). A save
-// and restore around a match goes through this, not `find`, which walks on
-// past the routine into a scope other threads write (a module's, a class's).
-Value* Interpreter::matchVarSlot() {
-    for (Env* e = tctx().cur.get(); e; e = e->parent.get()) {
-        auto it = e->vars.find("$/");
-        if (it != e->vars.end()) return &it->second;
-        if (e->routineFrame || !e->parent) return nullptr;
-    }
-    return nullptr;
-}
-
 // Raku `my`/`state` declarations are visible throughout their enclosing block,
 // even when the declaration is textually inside one branch of a ternary/if/nqp
 // op and referenced from a sibling branch (JSON::Fast declares `my int $codepoint`
@@ -8179,7 +8142,7 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
     } fguard{tcx, savedFrameTop, savedRoutineFrame, savedRoutineEnv, tcx.curStmtExpr};
     Value last = Value::nil();
     env->declStmts = c.ci().body;
-    env->callEnv = true;
+    env->callEnv = true; env->madeBy = tcx.threadTag;
     if (t_fatalTry) env->fatalPragma = 1;   // a `try` block's own scope is under `use fatal`
     t_fatalTry = false;   // consumed
     // what runLeavePhasers does for a body with no LEAVE, KEEP, UNDO or POST
@@ -9401,7 +9364,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     if (coopLoop) tcx.curLoopFrame = tcx.frameTop;
     Value last = Value::nil();   // a body with no value is Nil — see execBlock's seed
     env->declStmts = c.ci().body;   // what it declares (see Env::declStmts; a pooled Env is reused, so always)
-    env->callEnv = true;       // …and it is an activation: a backtrace walk for its blocks stops here
+    env->callEnv = true; env->madeBy = tcx.threadTag;       // …and it is an activation: a backtrace walk for its blocks stops here
     // what the body asks of a call beyond its statements, decided once (see
     // bodyEntryWork): 0 for most routines, which then skip each step below
     const int bodyWork = bodyEntryWork(c);
@@ -10628,7 +10591,7 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
     tcx.curRoutineFrame = tcx.frameTop;
     if (fallback) { fallback->frame = tcx.curRoutineFrame; tcx.builtinFallback = *fallback; }
     else tcx.builtinFallback = ExecContext::BuiltinFallback{};
-    env->routineFrame = true;
+    env->routineFrame = true; env->madeBy = tcx.threadTag;
     env->routineFrameId = tcx.curRoutineFrame;
     tcx.curRoutineEnv = env.get();
     captureBodyEnds(c);
@@ -11309,7 +11272,7 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
     // `self.read-header-lines(…)` and got Nil, so every response came back
     // `success => False`. (The third thing invokeMethod was missing that
     // callCallable already had.)
-    tcx.cur->routineFrame = true;
+    tcx.cur->routineFrame = true; tcx.cur->madeBy = tcx.threadTag;
     tcx.cur->routineFrameId = tcx.curRoutineFrame;
     Env* const savedRoutineEnv = tcx.curRoutineEnv;
     tcx.curRoutineEnv = tcx.cur.get();
@@ -25639,11 +25602,11 @@ Value Interpreter::evalUnary(Unary* u) {
         // `$!` is the ROUTINE's (or the mainline's), not the block's: a `try`
         // in a bare block sets the one its routine reads afterwards. A scope
         // that already holds its own `$!` on the way up keeps getting it.
-        // (On a worker thread the block keeps it: the scopes further out may
-        // be the main thread's, and it must not insert into those.)
+        // (A worker's goes no further out than the frames its own thread made:
+        // see magicalTop.)
         auto setBang = [&](Value v) {
+            if (t_hot.poll.isWorker) { ownMagical("$!") = std::move(v); return; }
             Env* at = tctx().cur.get();
-            if (std::this_thread::get_id() == mainThreadId())
             for (Env* e = tctx().cur.get(); e; e = e->parent.get()) {
                 at = e;
                 if (e->local("$!") || e->routineFrame) break;

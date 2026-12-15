@@ -1,0 +1,79 @@
+=== a-start-has-its-own-error
+| in: Nil
+| out: o
+| in: i
+| out: o
+[exit 0]
+=== a-start-leaves-no-error
+| in: i
+| out: Nil
+[exit 0]
+=== a-start-has-its-own-match
+| in: Nil
+| in: 1
+| out: 9
+[exit 0]
+=== a-start-in-a-start
+| y2x1
+[exit 0]
+=== a-try-inside-an-inner-block
+| x
+| f2
+| g
+[exit 0]
+=== a-match-inside-an-inner-block
+| 3
+| 2
+[exit 0]
+=== a-sub-called-in-a-start
+| f4NilNil
+| o2
+[exit 0]
+=== a-method-called-in-a-start
+| m5NilNil
+| Nil
+[exit 0]
+=== each-start-reads-its-own
+| (0 0 0 0)
+[exit 0]
+=== a-thread-s-block
+| ok
+[exit 0]
+=== a-thread-reads-the-routine-s-until-its-own
+| o｢9｣
+| i｢1｣
+[exit 0]
+=== a-hyper-s-and-a-race-s-block
+| 0
+| (1)
+[exit 0]
+=== a-then-s-block
+| (1 2 3 4)
+[exit 0]
+=== a-tap-beside-the-main-thread
+| 1a
+| ok
+[exit 0]
+=== a-cue-beside-the-main-thread
+| ok
+[exit 0]
+=== a-timer-in-a-react
+| 1a
+| ok
+[exit 0]
+=== a-block-a-start-calls
+| ok
+[exit 0]
+=== a-tap-a-start-emits-to
+| ok
+[exit 0]
+=== a-substitution-and-a-comb
+| (A<1> A<2> A<3> A<4>)
+[exit 0]
+=== a-failure-kept-by-a-try
+| (X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Str::Numeric)
+[exit 0]
+=== the-routine-does-not-see-a-worker-s
+| TrueTrue
+| 1
+[exit 0]
