@@ -4421,6 +4421,7 @@ void Interpreter::bindRoutineParams(const Callable& c, ValueList& args, std::sha
     if (ownTopic) env->define("$_", Value::any());
     ExecContext& t = tctx();
     CallerOnDynChain callerDyn{t, t.cur ? t.cur.get() : global_.get()};   // (#312)
+    if (!c.ci().isBlock) env->holdMagic(t.threadTag);   // a match in a default or a `where` is this routine's
     bindParams(*c.ci().params, args, env, methodCtx, blockParams, whereVerified);
 }
 void Interpreter::refuseUnpassedDefinite(const Param& p) {
@@ -5657,9 +5658,9 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
         if (p.isCopy && p.sigil == '$' && p.name.size() > 1 && !p.type.empty() && !p.typeCapture &&
             !p.coerce && nominalDeclType(p.type))
             env->x().varDefault[p.name] = Value::typeObj(p.type);
-    if (whereVerified) return;
     for (size_t i = 0; i < params.size(); i++) {
         const Param& p = params[i];
+        if (whereVerified && !p.whereMatched) continue;   // (the dispatch ran it: see Param::whereMatched)
         // (a capture `|c where …` is slurpy too, but its where sees the Capture;
         // a slurpy `*@c where …` sees the whole collected array, as Rakudo's
         // does: `sub f(*@c where { @c.elems <= 2 })` refuses three)
@@ -6581,7 +6582,7 @@ bool Interpreter::paramWherePasses(const Value& cand, const Param& p, const Valu
         }
     }
     if (!p.name.empty()) env->define(p.name, wv);
-    env->define("$_", wv);
+    env->define("$_", wv); env->holdMagic(tctx().threadTag);
     auto saved = tctx().cur; tctx().cur = env;
     bool ok = false;
     try {
@@ -6594,7 +6595,7 @@ bool Interpreter::paramWherePasses(const Value& cand, const Param& p, const Valu
         if (cv.t == VT::Code && cv.code()) ok = boolify(callCallable(cv, ValueList{wv}));
         else ok = boolify(smartmatchValue("~~", wv, cv));
     } catch (...) { tctx().cur = saved; return false; }
-    tctx().cur = saved;
+    tctx().cur = saved; if (env->local("$/")) p.whereMatched = 1;
     return ok;
 }
 
@@ -6719,7 +6720,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             }
         auto env = makeSlabShared<Env>(); env->parent = whereScope;
         if (!slurpyParam->name.empty()) env->define(slurpyParam->name, lst);
-        env->define("$_", lst);
+        env->define("$_", lst); env->holdMagic(tctx().threadTag);
         if (!callerDyn) callerDyn.emplace(tctx(), scoreCaller);   // a `where` reads the caller's $*x (#312)
         auto saved = tctx().cur; tctx().cur = env;
         bool ok = false;
@@ -6730,7 +6731,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             if (cv.t == VT::Code && cv.code()) ok = boolify(callCallable(cv, ValueList{lst}));
             else ok = boolify(smartmatchValue("~~", lst, cv));
         } catch (...) { tctx().cur = saved; return -1; }
-        tctx().cur = saved;
+        tctx().cur = saved; if (env->local("$/")) slurpyParam->whereMatched = 1;
         if (!ok) return -1;
     }
     // …and a `where` on a *%named slurpy is checked against the HASH it would
@@ -6754,7 +6755,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         }
         auto env = makeSlabShared<Env>(); env->parent = whereScope;
         if (!p.name.empty()) env->define(p.name, h);
-        env->define("$_", h);
+        env->define("$_", h); env->holdMagic(tctx().threadTag);
         if (!callerDyn) callerDyn.emplace(tctx(), scoreCaller);   // a `where` reads the caller's $*x (#312)
         auto saved = tctx().cur; tctx().cur = env;
         bool ok = false;
@@ -6763,7 +6764,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             if (cv.t == VT::Code && cv.code()) ok = boolify(callCallable(cv, ValueList{h}));
             else ok = boolify(smartmatchValue("~~", h, cv));
         } catch (...) { tctx().cur = saved; return -1; }
-        tctx().cur = saved;
+        tctx().cur = saved; if (env->local("$/")) p.whereMatched = 1;
         if (!ok) return -1;
     }
     int score = 0;
@@ -7451,7 +7452,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
                 try { v = coerceToType(v, p.type); } catch (...) { return -1; }
             }
             if (!p.name.empty()) env->define(p.name, v);
-            env->define("$_", v);
+            env->define("$_", v); env->holdMagic(tctx().threadTag);
             if (!callerDyn) callerDyn.emplace(tctx(), scoreCaller);   // a `where` reads the caller's $*x (#312)
             auto saved = tctx().cur; tctx().cur = env;
             bool ok = false;
@@ -7462,7 +7463,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
                 if (cv.t == VT::Code && cv.code()) ok = boolify(callCallable(cv, ValueList{v}));
                 else ok = boolify(smartmatchValue("~~", v, cv));
             } catch (...) { tctx().cur = saved; return -1; }
-            tctx().cur = saved;
+            tctx().cur = saved; if (env->local("$/")) p.whereMatched = 1;
             if (!ok) return -1;
         }
     }
@@ -10541,7 +10542,7 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
         const Value& a = args[i];
         if (isNamedArg(a) || (a.t == VT::Array && isJunction(a)) || isMuTypeObject(a) || (a.t == VT::Str && !a.hashKind.empty()) ||
             (shape >= 2 && !leanArgFits(a, (*c.ci().params)[i].leanType)) ||   // …and a `where` run by the dispatch, or one whereQuick passes
-            (shape == 3 && !whereVerified && !plainWherePasses(c, (*c.ci().params)[i], a, tcx)))
+            (shape == 3 && (!whereVerified || (*c.ci().params)[i].whereMatched) && !plainWherePasses(c, (*c.ci().params)[i], a, tcx)))
             return false;
     }
     if (rwArgs) for (auto& ae : *rwArgs) if (ae && ae->kind == NK::ListExpr && static_cast<const ListExpr*>(ae.get())->parenned) return false;
@@ -20881,7 +20882,7 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
             }
             // (the matcher's `$/`, not one in the regex's home: see unwire)
             else if (Env* me = wired ? savedCurWired.get() : tctx().cur.get()) {
-                Value* mv = me->find("$/");
+                Value* mv = me->findMagical("$/");
                 // (rTo is a BYTE offset in that match's own subject: as a
                 // character, as `.to` answers it)
                 if (mv && mv->t == VT::Match)
@@ -25605,13 +25606,7 @@ Value Interpreter::evalUnary(Unary* u) {
         // (A worker's goes no further out than the frames its own thread made:
         // see magicalTop.)
         auto setBang = [&](Value v) {
-            if (t_hot.poll.isWorker) { ownMagical("$!") = std::move(v); return; }
-            Env* at = tctx().cur.get();
-            for (Env* e = tctx().cur.get(); e; e = e->parent.get()) {
-                at = e;
-                if (e->local("$!") || e->routineFrame) break;
-            }
-            at->define("$!", std::move(v));
+            ownMagical("$!") = std::move(v);
         };
         // An EXPLICIT CATCH in the try block REPLACES try's implicit swallow
         // (Rakudo): whatever leaves the block — an exception no when/default
@@ -31189,7 +31184,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
     // capture and prefixed every key.
     if (sigil == '$' && ve->name.size() >= 2 && !ve->declare &&
         ve->name.find_first_not_of("0123456789", 1) == std::string::npos)
-        if (Value* sl = tctx().cur->find("$/")) {
+        if (Value* sl = tctx().cur->findMagical("$/")) {
             // (a 19+-digit `$1111…` is past any capture list, not a stoul overflow)
             const size_t idx = ve->name.size() < 19 ? std::stoul(ve->name.substr(1)) : SIZE_MAX;
             if (sl->arr()) return idx < sl->arr()->size() ? (*sl->arr())[idx] : Value::nil();
@@ -31199,6 +31194,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
             ix.base = std::make_unique<VarExpr>("$/"); ix.index = std::make_unique<IntLit>((long long)idx);
             return evalIndex(&ix);
         }
+        else return Value::nil();
     // a placeholder's caret/colon spelling reads its BARE slot ($^b and a
     // later $b are one variable; the binder defines only the bare name)
     if (ve->name.size() > 2 && (ve->name[1] == '^' || ve->name[1] == ':'))
@@ -31730,7 +31726,9 @@ Value Interpreter::evalVarExpr(Expr* e) {
         if (!ve->declare && !isBuiltinDynamic(ve->name))
             return dynMiss(ve->name);   // (GLOBAL's, else the Failure)
     }
-    Value* p = tctx().cur->find(ve->name);
+    // `$/` and `$!` are the routine's own: Nil until it matches or catches something
+    const bool magical = isMagical(ve->name);
+    Value* p = magical ? tctx().cur->findMagical(ve->name) : tctx().cur->find(ve->name);
     if (p) {
         if (p->t == VT::Hash && p->hashKind == proxyKind() && p->hash()) {
             // an element alias or a shared cell reads directly; FETCH is a call
@@ -31740,7 +31738,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
         }
         return *p;
     }
-    if (ve->name == "$!") return Value::nil(); // no error yet: $! is Nil
+    if (magical) return Value::nil();
     // `&`-references that aren't user subs: built-in operators (&infix:<+>,
     // &prefix:<->) and named builtins (&say) → a Callable that applies them.
     if (ve->name.size() > 1 && ve->name[0] == '&') {
@@ -31866,7 +31864,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
         ascii::isdigit((unsigned char)ve->name[1])) {
         bool alldig = true;
         for (size_t k = 1; k < ve->name.size(); k++) if (!ascii::isdigit((unsigned char)ve->name[k])) alldig = false;
-        if (alldig) if (Value* sl = tctx().cur->find("$/")) if (sl->arr()) {
+        if (alldig) if (Value* sl = tctx().cur->findMagical("$/")) if (sl->arr()) {
             long idx = std::stol(ve->name.substr(1));
             Value out = Value::array(); out.isList = true;
             if (idx >= (long)sl->arr()->size()) { out.arr()->push_back(Value::nil()); return out; }  // @(Nil)

@@ -3964,6 +3964,7 @@ std::string Interpreter::cwdName() {
 }
 
 Value Interpreter::dynVar(const std::string& name) {
+    if (isMagical(name)) { Value* p = tctx().cur->findMagical(name); return p ? *p : Value::nil(); }   // (as evalVarExpr's read)
     if (name == "$*CWD") { Value p = Value::str(cwdName()); p.hashKind = "IO"; return p; }
     // IntStr allomorphs like Rakudo's: numeric face = uid/gid, string face =
     // the account/group name (falls back to the bare number when the id has
@@ -4116,7 +4117,7 @@ Value Interpreter::dynVar(const std::string& name) {
     }
     if (tctx().cur) if (Value* p = tctx().cur->find(name)) return *p;
     if (global_) { auto it = global_->vars.find(name); if (it != global_->vars.end()) return it->second; }
-    return name == "$!" ? Value::nil() : Value::any();   // (no error yet: Nil, as evalVarExpr's read)
+    return Value::any();
 }
 
 // ---------------------------------------------------------------------------
@@ -4998,10 +4999,9 @@ bool Interpreter::attrWhereOk(const void* whereExpr, const Value& v) {
 
 Value& Interpreter::dynVarRef(const std::string& name) {
     if (name.size() == 14 && name == "$*RAT-OVERFLOW") ratnum::overflowNamed = true;   // compiled code names it (RatNum.h)
-    // compiled code's `$!` (and an assignment to `$/`): a worker's own, not the program's
-    if (t_hot.poll.isWorker && (name == "$!" || name == "$/")) return ownMagical(name);
+    if (isMagical(name)) return ownMagical(name);   // compiled code's `$!`, and an assignment to `$/`
     if (Value* p = findDynamicLenient(name)) return *p;
-    return global_->define(name, name == "$!" || name == "$/" ? Value::nil() : Value::any());
+    return global_->define(name, Value::any());
 }
 // A compiled write to `$*X` (not its declaration): as the interpreter's
 // lvalue has it, a name nothing declares is GLOBAL's (`our $COUNT` at the top,

@@ -899,6 +899,49 @@ struct Codegen {
         frameUse_.back() = 1;
         return "rtFailFrom(RT, " + vl + ", __fid, __flive" + fatal;
     }
+    // A routine's `$/` and `$!` are its own, begin as Nil, and are what the
+    // blocks written in it set and read, wherever those are called from. While
+    // a body is emitted, `magicEnv_` is the C++ name of the scope that holds
+    // them ("nullptr": the mainline's), and `pro` is what the body opens with:
+    // nothing where it cannot touch either.
+    std::string magicEnv_ = "nullptr";
+    MagicFacts magicFacts_;
+    struct MagicScope {
+        Codegen* g; std::string saved, pro;
+        MagicScope(Codegen* c, const std::vector<StmtPtr>& body, const std::vector<Param>* ps) : g(c), saved(c->magicEnv_) {   // a routine's
+            if (g->touchesMagic(body, ps, false)) open("RtMagicScope __ms(RT);", "__ms");
+        }
+        MagicScope(Codegen* c, BlockExpr* be) : g(c), saved(c->magicEnv_) {   // …an anonymous one's, or a block's
+            if (be->isSub || startBody(be)) { if (g->touchesMagic(be->body, &be->params, false)) open("RtMagicScope __ms(RT);", "__ms"); }
+            else if (g->touchesMagic(be->body, &be->params, true)) open("RtMagicIn __ms(RT, " + saved + ");", "__ms");
+        }
+        MagicScope(Codegen* c, Node* e) : g(c), saved(c->magicEnv_) {   // …or an expression's that runs as a block
+            if (codegenTouchesMagic(e, g->magicFacts_, g->boundSpecials.count("$/") > 0, g->boundSpecials.count("$!") > 0))
+                open("RtMagicIn __ms(RT, " + saved + ");", "__ms");
+        }
+        ~MagicScope() { g->magicEnv_ = std::move(saved); }
+        void open(const std::string& decl, const char* var) {
+            pro = "    " + decl + " const std::shared_ptr<Env>& __menv = " + var + ".env; (void)__menv;\n";
+            g->magicEnv_ = "__menv";
+        }
+        // a `start`'s body declares its own two (the parser's), whatever scope it is written in
+        static bool startBody(const BlockExpr* be) {
+            auto own = [&](size_t i, const char* nm) {
+                if (i >= be->body.size() || be->body[i]->kind != NK::ExprStmt) return false;
+                const Expr* e = static_cast<const ExprStmt*>(be->body[i].get())->e.get();
+                return e && e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->declare && static_cast<const VarExpr*>(e)->name == nm;
+            };
+            return own(0, "$!") && own(1, "$/");
+        }
+    };
+    bool touchesMagic(const std::vector<StmtPtr>& body, const std::vector<Param>* ps, bool inherit) const {
+        bool m = inherit && boundSpecials.count("$/"), e = inherit && boundSpecials.count("$!");
+        if (ps) for (auto& p : *ps) { if (p.name == "$/") m = true; if (p.name == "$!") e = true; }
+        for (auto& s : body) if (codegenTouchesMagic(s.get(), magicFacts_, m, e)) return true;
+        if (ps) for (auto& p : *ps)
+            for (Expr* x : {p.defaultVal.get(), p.whereExpr.get()}) if (x && codegenTouchesMagic(x, magicFacts_, m, e)) return true;
+        return false;
+    }
     static std::string framePrologue() {
         return "RtRoutineFrame __rf(RT); const uint64_t __fid = __rf.id; "
                "const std::shared_ptr<bool> __flive = __rf.live;\n";
@@ -1082,6 +1125,8 @@ struct Codegen {
                (ask ? "if (rtNatArr(RT, __b)) { " + native + " }" + other : native) + " }())";
     }
     static void refuseDeclTraits(const VarExpr* v) {
+        // (a `start`'s own two are never emitted: its scope is made with them)
+        if (v->name == "$/" || v->name == "$!") unsupported("a `my " + v->name + "`");
         const std::string& n = v->name;
         // `state $n` (and the anonymous `$++`) keeps its value across runs of
         // its block; a C++ local is made afresh each time — `for ^2 { state $n;
@@ -1477,10 +1522,11 @@ struct Codegen {
         if (const char* why = curriedSubscriptRefusal(e)) throw CodegenError{why, /*routineWide=*/false};
         wcDepth++; wcArity.push_back(0);
         std::string an = "__w" + std::to_string(wcDepth);
+        MagicScope __ms{this, static_cast<Node*>(e)};
         std::string body = ex(e);
         int arity = wcArity.back();
         wcDepth--; wcArity.pop_back();
-        std::string mk = "Value::closure([=](ValueList& " + an + ")->Value{ return " + body + "; })";
+        std::string mk = "Value::closure([=](ValueList& " + an + ")->Value{ " + __ms.pro + "return " + body + "; })";
         // It is a WhateverCode, and saying so is not cosmetic: the flag is how a
         // subscript knows `*-1` counts from the end, how `.map`/`.sort` read the
         // arity, and what `~~ WhateverCode` and `.WHAT` answer. Only the
@@ -2246,7 +2292,7 @@ struct Codegen {
         BodyScope __bs{this, /*closure=*/false};
         cellsLive_ = outerCells;   // outer cells stay reachable (aliased below)
         analyzeCells(d->body, params);
-        FrameScope __fs{this};
+        FrameScope __fs{this}; MagicScope __ms{this, d->body, &d->params};
         std::string body = capture([&]() {
             emitCellAliases(0, params);
             bindParams(sigOf(d), 0, false);
@@ -2270,7 +2316,7 @@ struct Codegen {
         // frame — or clean out of main() as an uncaught-exception abort
         const bool framed = __fs.used();
         const std::string lam = "[=](ValueList& __a)->Value{\n" +
-               retWrap(d->retType, (framed ? framePrologue() : std::string()) +
+               retWrap(d->retType, __ms.pro + (framed ? framePrologue() : std::string()) +
                                    "try {\n" + body + "} " + routineCatch(framed) + "\n") + "}";
         const std::string m = autothreadMask(sigOf(d), false);   // (a Junction argument threads the call)
         return m.empty() ? lam : "rtThreaded(" + m + ", " + lam + ")";
@@ -2435,6 +2481,7 @@ struct Codegen {
         if (implicit & 2) own.insert("%_");
         checkClosureCapture(be->body, own);
         analyzeCells(be->body, own);
+        MagicScope __ms{this, be};
         std::string body = capture([&]() {
             emitCellAliases(0, own);
             if (!phs.empty()) { // $^a/$^b placeholders bind positionally, in sorted order
@@ -2475,7 +2522,7 @@ struct Codegen {
             if (implicit & 1) line(0, "Value " + mangleVar("@_") + " = rtSlurpyPos(RT, __a, " + std::to_string(npos) + ", true, 'f');");
             if (implicit & 2) line(0, "Value " + mangleVar("%_") + " = rtSlurpyNamed(__a);");
             hoistLexicalSubs(be->body, 0);
-            for (size_t i = 0; i < be->body.size(); i++) {
+            for (size_t i = MagicScope::startBody(be) ? 2 : 0; i < be->body.size(); i++) {
                 Stmt* s = be->body[i].get();
                 if (bodyLeave(be->body, i)) continue;   // (a block's LEAVE as a routine's: armed first)
                 if (i + 1 == be->body.size() && s->kind == NK::ExprStmt)
@@ -2485,7 +2532,7 @@ struct Codegen {
                 else if (i + 1 == be->body.size() && tailStatement(s, 0)) ;
                 else stmt(s, 0);
             }
-            line(0, std::string("return ") + tailFallback(be->body) + ";");
+            line(0, "return " + (MagicScope::startBody(be) && be->body.size() == 2 ? std::string("Value::nil()") : tailFallback(be->body)) + ";");
         });
         if (pushed) topics.pop_back();
         // an anonymous `sub {…}` term is a ReturnEx boundary like any routine;
@@ -2493,9 +2540,9 @@ struct Codegen {
         const bool framed = __fs && __fs->used();
         std::string mk = be->isSub
             ? "Value::closure([=](ValueList& __a)->Value{\n" +
-              retWrap(be->retType, (framed ? framePrologue() : std::string()) +
+              retWrap(be->retType, __ms.pro + (framed ? framePrologue() : std::string()) +
                                    "try {\n" + body + "} " + routineCatch(framed) + "\n") + "})"
-            : "Value::closure([=](ValueList& __a)->Value{\n" + retWrap(be->retType, body) + "})";   // (`-> $x --> Int`)
+            : "Value::closure([=](ValueList& __a)->Value{\n" + retWrap(be->retType, __ms.pro + body) + "})";   // (`-> $x --> Int`)
         if (const std::string m = autothreadMask(be->params, !be->isSub); !m.empty())   // (a Junction argument threads)
             mk = "Value::closure(rtThreaded(" + m + ", " + mk.substr(15, mk.size() - 16) + "))";
         // A written signature (pointy params, `sub (…)`) rides in as the Code's
@@ -2983,12 +3030,13 @@ struct Codegen {
                     Nest __nest{this, 'b'};   // lazy: the body may run after the routine has returned
                     LoopJumpBarrier __bar{this};   // …in a lambda of its own: no break/continue/goto out of it
                     gatherDepth_++;   // loops in here check the probe's budget per iteration
+                    MagicScope __ms{this, static_cast<Node*>(u->operand.get())};
                     if (u->operand->kind == NK::BlockExpr) {
                         auto* be = static_cast<BlockExpr*>(u->operand.get());
                         body = capture([&]() { for (auto& s : be->body) stmt(s.get(), 0); });
                     } else body = exArg(u->operand.get()) + ";\n";
                     gatherDepth_--;
-                    return "RT.rtGather(Value::closure([=](ValueList&)->Value{\n" + body + "return Value::any(); }))";
+                    return "RT.rtGather(Value::closure([=](ValueList&)->Value{\n" + __ms.pro + body + "return Value::any(); }))";
                 }
                 if (u->op == "next" || u->op == "last" || u->op == "redo") {
                     if (u->operand) unsupported("labelled/valued loop control in expression position");
@@ -9697,7 +9745,7 @@ struct Codegen {
             BodyScope __bs{this, /*closure=*/false};
             lexDirect_.clear();   // a C++ function of its own: no enclosing handle is in reach
             RoutineScope __rs{this, ""};   // (a routine: its `fail` returns from it)
-            FrameScope __fs{this};
+            FrameScope __fs{this}; MagicScope __ms{this, md->body, &md->params};
             std::string saved = self_; struct CurC { std::string& c; std::string s; ~CurC() { c = s; } } __cc{curClass_, std::exchange(curClass_, cd->isRole ? std::string() : cd->name)};
             std::string mbody = capture([&]() {
                 line(1, "Value __self = __a.size() > 0 ? __a[0] : Value::any();");
@@ -9721,7 +9769,7 @@ struct Codegen {
             self_ = saved;
             line(0, "static Value " + fname + "(ValueList& __a) {");
             // (a METHOD body is a ReturnEx boundary too: same rule as bodyDef)
-            out << retWrap(md->retType, bangGuard(md->body) + (__fs.used() ? "    " + framePrologue() : std::string()) +
+            out << retWrap(md->retType, __ms.pro + (__fs.used() ? "    " + framePrologue() : std::string()) +
                                         "    try {\n" + mbody + "    } " + routineCatch(__fs.used()) + "\n");
             line(0, "}");
         }
@@ -9968,7 +10016,7 @@ struct Codegen {
                 for (auto& p : ps) ka.push_back(mangleVar(p.name));
                 out << kernelEntry(kernelName, ka, /*boxed=*/false);
             }
-            FrameScope __fs{this};
+            FrameScope __fs{this}; MagicScope __ms{this, body, &ps};
             std::string text = capture([&]() {
                 if (anyCell)
                     for (size_t i = 0; i < ps.size(); i++)
@@ -9976,7 +10024,7 @@ struct Codegen {
                 if (!nrw.empty()) out << nrw;
                 else emitBody(body, &ps);
             });
-            out << retWrap(retType, bangGuard(body) + (__fs.used() ? "    " + framePrologue() : std::string()) +
+            out << retWrap(retType, __ms.pro + (__fs.used() ? "    " + framePrologue() : std::string()) +
                                     "    try {\n" + text + "    } " + routineCatch(__fs.used()) + "\n");
             line(0, "}");
             // boxed adapter so named/slurpy/multi call sites still resolve
@@ -9997,32 +10045,15 @@ struct Codegen {
         // main() and the binary died with "terminating due to uncaught exception of
         // type rakupp::ReturnEx", where the interpreter answered normally. The
         // interpreter states the same boundary in callCallableRaw (InterpreterCore.cpp).
-        FrameScope __fs{this};
+        FrameScope __fs{this}; MagicScope __ms{this, body, &ps};
         std::string text = capture([&]() {
             bindParams(ps, 2, false);
             if (!nrw.empty()) out << nrw;
             else emitBody(body, &ps);
         });
-        out << retWrap(retType, bangGuard(body) + (__fs.used() ? "    " + framePrologue() : std::string()) +
+        out << retWrap(retType, __ms.pro + (__fs.used() ? "    " + framePrologue() : std::string()) +
                                 "    try {\n" + text + "    } " + routineCatch(__fs.used()) + "\n");
         line(0, "}");
-    }
-    // Each routine has a `$!` of its own (Rakudo). The binary keeps one, so a
-    // `try` in a sub rewrote its caller's: one whose body can set it — a `try`,
-    // a CATCH, `$!` itself — gives the caller's back however it is left. (It
-    // starts as the caller's, as the interpreter's does; Rakudo's starts Nil.)
-    // Blocks share their routine's; a nested routine has its own.
-    static std::string bangGuard(const std::vector<StmtPtr>& body) {
-        bool sets = false;
-        std::function<void(Node*)> walk = [&](Node* n) {
-            if (!n || sets || n->kind == NK::SubDecl || n->kind == NK::ClassDecl) return;
-            if ((n->kind == NK::Unary && static_cast<Unary*>(n)->op == "try") || (n->kind == NK::Block && static_cast<Block*>(n)->isCatch) ||
-                (n->kind == NK::VarExpr && static_cast<VarExpr*>(n)->name == "$!")) { sets = true; return; }
-            forEachAstChild(n, walk);
-        };
-        for (auto& st : body) walk(st.get());
-        return !sets ? std::string() : "    struct __Bang { Value* p; Value s; __Bang() : p(&RT.dynVarRef(\"$!\")), s(*p) {} "   // one lookup: a VarMap slot is node-stable
-                                       "~__Bang() { *p = std::move(s); } } __bang;\n";
     }
     void subDef(SubDecl* d) {
         if (d->isNative) { nativeSubDef(d); return; }
@@ -10154,6 +10185,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
     g.labelNames = prog.labelNames;
     g.moduleExports_ = moduleExports;
     g.prog_ = &prog;
+    g.magicFacts_ = codegenMagicFacts(prog);
     g.srcText_ = srcText;
     { // every routine name the program declares, at any depth: see hiddenRoutines_
         auto params = [&](const std::vector<Param>& ps) {
@@ -10586,6 +10618,11 @@ std::string emitAotPass(SubDecl* d, const std::string& fn, const AotNames& names
             if (n[0] == '&') g.codeVars.insert(n.substr(1));
         }
         g.markParams(d->params);
+        // (its frame is the interpreter's, and holds its `$/` and `$!`: its blocks go back to that one)
+        if (g.touchesMagic(d->body, &d->params, false)) {
+            g.line(2, "const std::shared_ptr<Env> __menv = Interpreter::tctx().cur; (void)__menv;");
+            g.magicEnv_ = "__menv";
+        }
         g.line(2, "try {");
         g.emitBody(d->body, &d->params);
         g.line(2, "} catch (ReturnEx& __r) { if (__r.target && __r.target != __fid) throw; return __r.v; }");

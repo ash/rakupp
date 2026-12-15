@@ -6720,7 +6720,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 else if (k == "c" || k == "continue") {
                     exFrom = 0;
                     if (pv.t != VT::Bool) exFrom = pv.toInt();
-                    else if (Value* mv = tctx().cur ? tctx().cur->find("$/") : nullptr)
+                    else if (Value* mv = tctx().cur ? tctx().cur->findMagical("$/") : nullptr)
                         if (mv->t == VT::Match) exFrom = methodCall(*mv, "to", {}).toInt();
                 }
             }

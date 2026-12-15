@@ -5601,6 +5601,8 @@ static bool whereReadsStatic(const Expr* e, const std::vector<Param>& sig, bool 
             return n != "self" && !paramNamed(n) && n.rfind("::?", 0) != 0 && n.rfind("&?", 0) != 0;
         }
         case NK::Binary: { auto* b = static_cast<const Binary*>(e);
+            // (a variable may hold a regex: its match is the call's, not the kept Code's scope's)
+            if ((b->op == "~~" || b->op == "!~~") && b->rhs && b->rhs->kind == NK::VarExpr) return false;
             return whereReadsStatic(b->lhs.get(), sig, inBlock) && whereReadsStatic(b->rhs.get(), sig, inBlock); }
         case NK::Unary: {
             auto* u = static_cast<const Unary*>(e);
@@ -5624,6 +5626,7 @@ static bool whereReadsStatic(const Expr* e, const std::vector<Param>& sig, bool 
         case NK::Index: { auto* i = static_cast<const Index*>(e);
             return whereReadsStatic(i->base.get(), sig, inBlock) && whereReadsStatic(i->index.get(), sig, inBlock); }
         case NK::MethodCall: { auto* m = static_cast<const MethodCall*>(e);
+            for (const char* k : {"match", "subst", "parse", "subparse", "ACCEPTS"}) if (m->method == k) return false;   // (so is theirs)
             return !m->methodExpr && (inBlock || m->inv) && whereReadsStatic(m->inv.get(), sig, inBlock) &&
                    all(m->args); }
         case NK::Call: {

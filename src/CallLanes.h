@@ -45,7 +45,7 @@ struct FramePool {
         e->routineFrame = e->staticSeeded = e->unitFrame = e->packageFrame = false;
         e->evalFrame = e->stateFrame = e->loopFrame = false;
         e->btBlock = e->callEnv = e->btCalled = e->btThunk = false;
-        e->btLine = 0;
+        e->btLine = 0; e->ownMagic = false;
         e->routineFrameId = 0;
         e->strictPragma = e->fatalPragma = 0;
         e->declStmts = nullptr;

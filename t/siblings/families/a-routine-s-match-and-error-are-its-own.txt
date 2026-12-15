@@ -1,0 +1,156 @@
+# Found 2026-12-15, writing the thread family beside this one: a compiled sub's
+# match was its caller's afterwards.
+#
+#     sub g { "g4" ~~ /(\d)/; 1 }
+#     "b2" ~~ /(\d)/; g(); say ~$0, ~$/        # 22; compiled, 44
+#
+# Compiled code kept one `$/` for the whole program, and one `$!` that a named
+# sub or a method gave back and a lexical or an anonymous sub did not. In both
+# tiers a routine also began with the `$/` and `$!` of the code around it, and
+# a match in a parameter's default or `where` landed in the caller.
+#
+# The class: a routine's `$/` and `$!` are its own. They begin as Nil, the
+# blocks written in it set and read them wherever they are called from, and no
+# caller or callee sees them.
+#
+# Left, and listed: the interpreter's CATCH sets no `$!` for what follows its
+# block (a-catch-in-a-block), older than this; compiled it does.
+
+=== a-sub-s-match
+sub g { "g4" ~~ /(\d)/; 1 }; "b2" ~~ /(\d)/; g(); say ~$0, ~$/;
+=== a-lexical-sub-s-match
+sub nest { my sub in { "n7" ~~ /(\d)/; 1 }; "o8" ~~ /(\d)/; in(); ~$0 }; say nest();
+=== an-anonymous-sub-s-match
+my &p = sub { "p1" ~~ /\d/; 1 }; "b2" ~~ /\d/; p(); say ~$/;
+=== a-method-s-match
+class C { method m { "m9" ~~ /(\d)/; ~$0 }; method !p { "q8" ~~ /\d/; 1 }; method q { "r7" ~~ /\d/; self!p; ~$/ } }; "b2" ~~ /\d/; say C.new.m; say C.new.q; say ~$/;
+=== a-multi-s-match
+multi f(Int $x) { "i1" ~~ /\d/; 1 }; multi f(Str $x) { "s3" ~~ /\d/; f(1); ~$/ }; "b2" ~~ /\d/; say f("a"); say ~$/;
+=== a-submethod-s-match
+class A { has $.v; submethod BUILD(:$s) { $s ~~ /(\d+)/; $!v = +$0 }; submethod TWEAK { "t" ~~ /t/ } }; "b9" ~~ /\d/; say A.new(s => "q12").v; say ~$/;
+=== a-recursive-sub-s-match
+sub r($n) { "x$n" ~~ /(\d)/; r($n-1) if $n; ~$0 }; say r(4);
+=== a-sub-begins-with-no-match
+sub g { $/.defined }; "b2" ~~ /(\d)/; say g();
+=== a-sub-begins-with-no-captures
+sub g { $0.defined }; "b2" ~~ /(\d)/; say g();
+=== none-yet-is-nil
+say $0.raku, $/.raku, $!.raku; sub g { $0.raku ~ $/.raku ~ $!.raku }; say g();
+=== a-failed-match-in-a-sub
+sub g { "gg" ~~ /\d/; 1 }; "b2" ~~ /\d/; g(); say $/.defined;
+=== named-captures
+sub g { "k=v" ~~ /$<k>=\w "=" $<v>=\w/; "$<k>$<v>" }; "x=y" ~~ /$<k>=\w "=" $<v>=\w/; say g(); say "$<k>$<v>";
+=== a-block-sets-its-routine-s
+sub k { my $a = 3; my &b = { "k6" ~~ /(\d)/; $a }; b(); ~$0 }; "b2" ~~ /(\d)/; say k(); say ~$0;
+=== a-mainline-block-called-in-a-sub
+sub h(&c) { "h5" ~~ /(\d)/; c(); ~$0 }; say h({ "c3" ~~ /(\d)/; 1 }); say ~$0;
+=== a-mainline-block-in-a-variable
+my &b = { "k6" ~~ /(\d)/; 1 }; sub h(&c) { "h5" ~~ /\d/; c(); ~$/ }; say h(&b); say ~$0;
+=== a-block-handed-to-another-routine
+sub h(&c) { "h5" ~~ /(\d)/; c(); ~$0 }; sub k { my &b = { "k6" ~~ /(\d)/; 1 }; my $r = h(&b); $r ~ $0 }; "b2" ~~ /(\d)/; say k(); say ~$0;
+=== a-block-in-a-block
+sub g { my &o = { my &i = { "i7" ~~ /\d/; 1 }; i(); ~$/ }; "g4" ~~ /\d/; my $r = o(); $r ~ $/ }; "b2" ~~ /\d/; say g(); say ~$/;
+=== a-pointy-block-that-outlives-its-routine
+sub mk { my $n = 0; -> $s { $s ~~ /\d/; $n++; ~$/ } }; my &c = mk(); "b9" ~~ /\d/; say c("q7"); say ~$/;
+=== a-block-reads-the-match-of-a-routine-that-returned
+sub mk { "m5" ~~ /\d/; -> { ~$/ } }; "b2" ~~ /\d/; my $c = mk(); say $c(); say ~$/;
+=== a-map-s-block
+sub g { <a1 a2 a3>.map({ /(\d)/; ~$0 }).join }; "b9" ~~ /(\d)/; say g(); say ~$0;
+=== a-map-s-block-then-its-routine
+sub g { <a1 a2 a3>.map({ $_ ~~ /(\d)/; ~$0 }).eager.join ~ $0 }; "b9" ~~ /(\d)/; say g(); say ~$0;
+=== a-grep-s-block
+sub g { <a1 b c3>.grep({ $_ ~~ /(\d)/ }).join ~ $0 }; "b2" ~~ /(\d)/; say g(); say ~$0;
+=== a-whatevercode
+sub g { my &w = * ~~ /(\d)/; "o1" ~~ /(\d)/; w("w7"); ~$0 }; "b2" ~~ /(\d)/; say g(); say ~$0;
+=== a-gather-s-block
+sub g { gather { "g4" ~~ /(\d)/; take ~$0; take ~$0 } }; "b2" ~~ /(\d)/; my @a = g(); say @a; say ~$0;
+=== a-for-s-body
+sub g { for <a1 a2 a3> { $_ ~~ /(\d)/ }; ~$0 }; "b9" ~~ /(\d)/; say g(); say ~$0;
+=== a-leave-phaser
+sub g { LEAVE { "l3" ~~ /\d/ }; "g4" ~~ /\d/; ~$/ }; "b9" ~~ /\d/; say g(); say ~$/;
+=== a-sort-by-a-sub
+sub by($s) { $s ~~ /(\d+)/; +$0 }; "b99" ~~ /(\d+)/; say <a3 a1 a2>.sort(&by).join(","); say ~$0;
+=== a-sort-by-a-placeholder-block
+my @a = <c3 a1 b2>; sub g { @a.sort({ $^x ~~ /(\d)/; +$0 }).join }; "b9" ~~ /\d/; say g(); say ~$/;
+=== the-match-method
+sub g { "g4".match(/\d/); ~$/ }; "b2" ~~ /\d/; say g(); say ~$/;
+=== the-subst-method
+sub g { "g4".subst(/(\d)/, { "<$0>" }) }; "b2" ~~ /(\d)/; say g(); say ~$0;
+=== a-substitution
+sub g { my $s = "g4"; $s ~~ s/(\d)/<$0>/; $s }; "b2" ~~ /(\d)/; say g(); say ~$0;
+=== a-when
+sub g($x) { given $x { when /(\d)/ { ~$0 } } }; "b2" ~~ /(\d)/; say g("g4"); say ~$0;
+=== whens-of-several-kinds
+sub g($x) { given $x { when Int { "int" }; when /^(\w)/ { ~$0 }; default { "no" } } }; "b2" ~~ /(\d)/; say g(1), g("xyz"), g("-"); say ~$0;
+=== a-grammar-s-parse
+grammar G { token TOP { \d+ } }; sub g { G.parse("44"); ~$/ }; "b2" ~~ /\d/; say g(); say ~$/;
+=== an-action-method-s-parameter
+grammar G { token TOP { <n> }; token n { \d+ } }; class Act { method TOP($/) { make $<n>.made + 1 }; method n($/) { "q" ~~ /q/; make +$/ } }; "b9" ~~ /\d/; say G.parse("41", actions => Act.new).made; say ~$/;
+=== a-regex-in-a-variable
+my $rx = /\d/; sub g { "g4" ~~ $rx; 1 }; "b2" ~~ /\d/; g(); say ~$/;
+=== a-junction-of-regexes
+sub g($x) { so $x ~~ /a/ | /b/ }; "q" ~~ /q/; say g("b"); say ~$/;
+=== a-match-that-continues
+my $s = "a1b2c3"; sub nx { my @r; while $s ~~ m:c/(\d)/ { @r.push(~$0) }; @r.join }; $s ~~ /c/; say nx(); say ~$/;
+=== a-ternary
+sub g($x) { $x ~~ /(\d+)/ ?? $0 + 1 !! 0 }; "b2" ~~ /(\d)/; say g("a41"), $0;
+=== a-match-parameter
+sub g($/) { ~$/ }; "b9" ~~ /\d/; say g("zz" ~~ /z/); say ~$/;
+=== a-block-with-its-own
+sub g { { my $/; "i1" ~~ /\d/ }; $/.defined }; say g();
+=== left-by-a-die
+sub g { "g4" ~~ /\d/; die "x" }; "b9" ~~ /\d/; try g(); say ~$/;
+=== left-by-a-return-in-a-loop
+sub g { for <a1 a2> { if /\d/ { return ~$/ } } }; "b9" ~~ /\d/; say g(); say ~$/;
+=== beside-a-dynamic-variable
+my $*X = 5; sub g { "g4" ~~ /\d/; $*X ~ $/ }; "b2" ~~ /\d/; say g(); say ~$/;
+=== an-eval-in-a-sub
+sub g { "g4" ~~ /\d/; EVAL '~$/' }; "b2" ~~ /\d/; say g(); say ~$/;
+=== deep-recursion
+sub r($n) { return "d" unless $n; "x" ~~ /x/; r($n-1) ~ ($n == 1 ?? ~$/ !! "") }; say r(5000);
+=== a-parameter-s-default
+sub g($x, $y = ($x ~~ /(\d)/ ?? ~$0 !! "-")) { $y }; "b9" ~~ /(\d)/; say g("g4"); say ~$0;
+=== a-default-s-match-is-the-body-s
+sub g($x, $y = ($x ~~ /(\d)/ ?? 1 !! 0)) { $/.defined }; "b9" ~~ /(\d)/; say g("g4"); say ~$0;
+=== a-method-parameter-s-default
+class C { method g($x, $y = ($x ~~ /(\d)/ ?? ~$0 !! "-")) { "$y$/" } }; "b9" ~~ /(\d)/; say C.new.g("g4"); say ~$0;
+=== a-try-in-a-default
+sub g($y = (try die "in") // 1) { $!.defined }; try die "out"; say g(); say $!.message;
+=== a-where-s-match-is-the-body-s
+sub f($x where /(\d+)/) { ~$0 }; "b2" ~~ /\d/; say f("a41"); say ~$/;
+=== a-multi-s-where
+multi f($x where { $_ ~~ /(\d+)/ }) { $/.defined }; multi f($x) { "no" }; "b2" ~~ /\d/; say f("a41"), f("q"); say ~$/;
+=== a-lexical-sub-s-error
+sub o { my sub in { try die "in"; 1 }; try die "out"; in(); $!.message }; say o();
+=== an-anonymous-sub-s-error
+my &p = sub { try die "in"; 1 }; try die "out"; p(); say $!.message;
+=== a-method-s-error
+class C { method m { try die "in"; $!.message } }; try die "out"; say C.new.m; say $!.message;
+=== a-sub-begins-with-no-error
+try die "out"; sub g { $!.defined }; say g();
+=== a-block-s-error-is-its-routine-s
+sub h(&c) { try die "h"; c(); $!.message }; sub k { my &b = { try die "k"; 1 }; my $r = h(&b); $r ~ $!.message }; say k();
+=== a-map-s-block-s-error
+sub g { (1,2).map({ try die "e$_" }).eager; $!.message }; try die "out"; say g(); say $!.message;
+=== a-try-that-succeeds
+sub g { try 1; $!.defined }; try die "out"; say g(); say $!.message;
+=== a-catch-in-a-block
+sub g { { die "in"; CATCH { default { } } }; $!.message }; try die "out"; say g(); say $!.message;
+=== a-failure-kept-by-a-try
+sub g { fail "bad" }; sub h { my $r = try g(); $!.defined }; try die "o"; say h(); say $!.message;
+=== a-start-in-a-sub
+sub g { "g4" ~~ /\d/; my $r = await start { "s7" ~~ /\d/; ~$/ }; $r ~ $/ }; "b2" ~~ /\d/; say g(); say ~$/;
+=== a-start-in-a-sub-begins-with-none
+sub g { "g4" ~~ /\d/; await start { $/.defined } }; say g();
+=== a-hyper-in-a-sub
+sub g { my @r = <a1 a2 a3>.hyper.map({ $_ ~~ /\d/; ~$/ }); @r.join }; "b9" ~~ /\d/; say g(); say ~$/;
+=== an-empty-start
+say (await start {}).raku; say (await start { 5 }); my $p = start { my $z = 3; }; say await $p;
+=== a-where-s-match-in-each-kind-of-routine
+class C { method f($x where /(\d+)/) { ~$0 }; method n(:$k where /(\d)/) { ~$0 }; multi method m($x where /(\d)/) { ~$0 }; multi method m($x) { "no" } }; "b2" ~~ /\d/; say C.f("a41"), C.f("z5"), C.n(k => "k7"), C.m("m6"), C.m("q"), ~$/
+=== a-multi-s-where-with-a-regex-variable
+my $rx = /(\d)/; multi v($x where { $_ ~~ $rx }) { ~$0 }; multi v($x) { "no" }; "b2" ~~ /\d/; say v("v8"), v("q"), ~$/; for 1..3 { say v("w$_") }; say ~$/
+=== a-multi-s-named-where
+multi g(:$k! where /(\d)/) { ~$0 }; multi g($x) { "no" }; "b2" ~~ /\d/; say g(k => "k7"), g(1), ~$/
+=== a-multi-s-where-on-threads
+multi w($x where /(\d)/) { ~$0 }; multi w($x) { "no" }; say (await (1..4).map: -> $k { start { my $bad = 0; for ^100 { $bad++ if w("x$k") ne $k || w("x") ne "no" }; $bad } }).List

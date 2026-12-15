@@ -1,6 +1,7 @@
 // InterpreterRegex.cpp — regexes, substitution, grammars and hyperoperators
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
+#include "CallLanes.h"        // the frame pool
 #include "GrammarTable.h"
 #include "InterpreterParts.h"
 #include "IntOps.h"           // add_ovf & co.: the hyper kernels' Int arithmetic
@@ -49,7 +50,7 @@ void Interpreter::setMatchVar(Value v, bool overParam) {
             if (it->second.readonly && !overParam) return;
             it->second = std::move(v); return; // update the visible $/
         }
-        if (e == top || e->routineFrame || !e->parent) { e->vars["$/"] = std::move(v); return; } // scope to the routine (or program top)
+        if (e == top || e->routineFrame || e->ownMagic || !e->parent) { e->vars["$/"] = std::move(v); return; } // scope to the routine (or program top)
     }
 }
 
@@ -61,7 +62,7 @@ Value* Interpreter::matchVarSlot() {
     for (Env* e = tctx().cur.get(); e; e = e->parent.get()) {
         auto it = e->vars.find("$/");
         if (it != e->vars.end()) return &it->second;
-        if (e == top || e->routineFrame || !e->parent) return nullptr;
+        if (e == top || e->routineFrame || e->ownMagic || !e->parent) return nullptr;
     }
     return nullptr;
 }
@@ -79,18 +80,55 @@ Env* Interpreter::magicalTop() {
     ExecContext& t = tctx();
     Env* at = nullptr;
     for (Env* e = t.cur.get(); e; e = e->parent.get()) {
-        if (e->madeBy == t.threadTag && (e->callEnv || e->routineFrame)) at = e;
-        if (e->routineFrame) break;
+        if (e->madeBy == t.threadTag && (e->callEnv || e->routineFrame || e->ownMagic)) at = e;
+        if (e->routineFrame || e->ownMagic) break;
     }
     return at ? at : t.cur.get();
 }
 Value& Interpreter::ownMagical(const std::string& name) {
     Env* const top = magicalTop();
-    for (Env* e = tctx().cur.get(); e; e = e->parent.get()) {
+    for (Env* e = tctx().cur.get();; e = e->parent.get()) {
         if (Value* p = e->local(name)) return *p;
-        if (e == top) break;
+        if (e == top || e->routineFrame || e->ownMagic || !e->parent) return e->define(name, Value::nil());
     }
-    return top->define(name, Value::nil());
+}
+
+// Compiled code's frames for the two (see Interpreter.h). A compiled routine
+// makes no frame of the interpreter's, so its match and its error went to
+// whatever scope was current: the program's, which every routine shared. `sub g
+// { "g4" ~~ /\d/ }` left its caller's `$/` at 4, and a `try` in a lexical sub
+// left its caller's `$!` at its own error.
+// The parent is the first scope out that is no such frame: they are not nested
+// in one another, and a chain as deep as the recursion would be.
+RtMagicScope::RtMagicScope(Interpreter&) : t(Interpreter::tctx()), env(FramePool{t.framePool}.acquire()) {
+    env->routineFrame = env->ownMagic = true;
+    env->madeBy = t.threadTag;
+    const std::shared_ptr<Env>* out = &t.cur;
+    while (*out && (*out)->ownMagic && (*out)->routineFrame && !(*out)->routineFrameId) out = &(*out)->parent.sp();
+    env->parent = *out;
+    saved = std::move(t.cur);
+    t.cur = env;
+}
+RtMagicScope::~RtMagicScope() {
+    t.cur = std::move(saved);
+    FramePool{t.framePool}.release(std::move(env));
+}
+RtMagicIn::RtMagicIn(Interpreter& I, const std::shared_ptr<Env>& home) : t(Interpreter::tctx()) {
+    const std::shared_ptr<Env>& h = home ? home : I.global_;
+    if (t_hot.poll.isWorker && h->madeBy != t.threadTag) {
+        own = true;
+        env = FramePool{t.framePool}.acquire();
+        env->routineFrame = true;   // (no ownMagic: a read goes on to the routine's)
+        env->madeBy = t.threadTag;
+        env->parent = h;
+    }
+    else env = h;
+    saved = std::move(t.cur);
+    t.cur = env;
+}
+RtMagicIn::~RtMagicIn() {
+    t.cur = std::move(saved);
+    if (own) FramePool{t.framePool}.release(std::move(env));
 }
 
 // A code block or assertion in a regex sees the cursor as `$/` even when the
@@ -111,7 +149,7 @@ void restoreMatchVarQuiet(bool quiet, bool hadSlash) {
     Env* const top = Interpreter::magicalTop();
     if (!hadSlash)   // (where setMatchVar made it: the first scope out that has one)
         for (Env* e = Interpreter::tctx().cur.get(); e; e = e->parent.get())
-            if (e->vars.erase("$/") || e == top || e->routineFrame || !e->parent) break;
+            if (e->vars.erase("$/") || e == top || e->routineFrame || e->ownMagic || !e->parent) break;
     Interpreter::matchVarSuppressed_ = true;
 }
 
@@ -1821,7 +1859,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
             // a bare `:p` / `:c` starts where the `$/` in scope ended
             if (pv.t == VT::Bool) {
                 startPos = 0;
-                if (Value* mv = tctx().cur ? tctx().cur->find("$/") : nullptr)
+                if (Value* mv = tctx().cur ? tctx().cur->findMagical("$/") : nullptr)
                     if (mv->t == VT::Match) startPos = mv->rTo();
             }
             else startPos = pv.toInt();

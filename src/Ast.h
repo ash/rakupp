@@ -1033,6 +1033,10 @@ struct Param {
     //              (a LeanType in InterpreterCore.cpp), set with the routine's
     //              plainShape.
     mutable DecidedOnce<signed char> leanType{0};
+    //   whereMatched — the dispatch saw this `where` set a `$/`. That one is the
+    //              chosen routine's to read (`multi f($x where /(\d+)/) { $0 }`),
+    //              so the bind runs the `where` again, in the routine's scope.
+    mutable DecidedOnce<signed char> whereMatched{0};
     //   aliasTarget — typeAliasTarget(type), resolved ONCE. That call is a hashed
     //   std::string lookup and multi dispatch asks it per parameter per CANDIDATE,
     //   twice in the same pass; the pointer is into typeAliasCache_, which is only

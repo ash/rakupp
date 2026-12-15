@@ -61,6 +61,12 @@ std::string operatorDeclRefusal(const std::string& name, bool classBody);
 std::string coreTypedMultiRefusal(const std::vector<Program*>& units, const std::string& name,
                                   const std::vector<SubDecl*>& cands, int& line);
 
+// Whether a body can set or read its routine's `$/` or `$!` (codegen/MagicScope.cpp).
+// The facts default to a module routine's, whose program nobody has looked at.
+struct MagicFacts { bool anyRegex = true, regexValues = true; };
+MagicFacts codegenMagicFacts(const Program& prog);
+bool codegenTouchesMagic(Node* root, const MagicFacts& f, bool matchBound, bool errorBound);
+
 // Transpile a whole program into a self-contained C++ source string that
 // implements the program natively (calling the runtime for Value semantics).
 // Throws CodegenError on any unsupported construct.

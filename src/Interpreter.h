@@ -1010,6 +1010,8 @@ struct Env {
     bool btThunk = false;   // …and one that is a `try EXPR`'s thunk: Rakudo's `code`, not a block
     uint16_t madeBy = 0;    // the thread whose call made this activation (threadTagHere; 0: not said). In the padding too
     int btLine = 0;
+    bool ownMagic = false;  // a routine's `$/` and `$!` live here: a compiled one's scope (RtMagicScope), and an
+                            // interpreted one's while its parameters bind. In the padding after btLine
     uint64_t routineFrameId = 0; // …and its frame number, what a lexical `return` targets
     // A `strict` pragma ran HERE: 1 = `no strict` (undeclared variables
     // auto-vivify in this scope and the ones inside it), -1 = `use strict`
@@ -1181,6 +1183,18 @@ struct Env {
             if (e->selfSlot) return e->selfSlot;
         return nullptr;
     }
+    // `$/` or `$!` as a read sees it: the routine's own, out to its frame and
+    // no further (nullptr: it has none yet, so Nil). What goes on past a frame
+    // with no number is what is no routine: a worker's own scope, a regex's.
+    Value* findMagical(const std::string& name) {
+        for (Env* e = this; e; e = e->parent.get()) {
+            if (Value* p = e->local(name)) return p;
+            if (e->routineFrameId || e->ownMagic) break;
+        }
+        return nullptr;
+    }
+    // A scope a `where` is tried in, or a signature binds in: a match made here stays here
+    void holdMagic(uint16_t thread) { ownMagic = true; madeBy = thread; }
     Value* find(const std::string& name) {
         // Map FIRST: a slotted name never lives in the map (define redirects
         // and erases), so this order only costs the rare slow-path lookup of
@@ -3612,8 +3626,9 @@ public:
     int tryCondBool(Expr* e);
     void setMatchVar(Value v, bool overParam = false); // set $/ (updates an enclosing scope's $/ if present; overParam: a `$/` parameter too)
     Value* matchVarSlot();     // …the slot it would update (nullptr: it would make one)
+    static bool isMagical(const std::string& n) { return n.size() == 2 && n[0] == '$' && (n[1] == '/' || n[1] == '!'); }
     static Env* magicalTop();  // how far out this thread's `$/` and `$!` may go (nullptr: the main thread's go to the routine)
-    static Value& ownMagical(const std::string& name);   // a worker's own `$/` or `$!`, made where there is none
+    static Value& ownMagical(const std::string& name);   // the `$/` or `$!` a write here lands in, made where there is none
     // A match against a NON-Str topic (`12345 ~~ /2../`) keeps that topic as its
     // .orig — on the Match handed back and on the `$/` the match just set
     void keepMatchOrig(Value& m, const Value& topic);
@@ -7088,6 +7103,25 @@ struct RtRoutineFrame {
     ~RtRoutineFrame();
 };
 [[noreturn]] void rtReturnFrom(Value v, uint64_t id, const std::shared_ptr<bool>& live);
+// --exe: the scope that holds a compiled routine's `$/` and `$!` for one call,
+// in a routine whose body can touch either (codegen/MagicScope.cpp). `env` is
+// what its blocks go back to, whenever and from wherever they are called.
+struct RtMagicScope {
+    ExecContext& t;
+    std::shared_ptr<Env> env, saved;
+    explicit RtMagicScope(Interpreter& I);
+    ~RtMagicScope();
+};
+// …and one of those blocks running: in `home`, its routine's scope (nullptr:
+// the mainline's), unless another thread made that, whose `$/` is not this
+// one's to write (magicalTop): then in a scope of its own that reads through.
+struct RtMagicIn {
+    ExecContext& t;
+    std::shared_ptr<Env> env, saved;
+    bool own = false;
+    RtMagicIn(Interpreter& I, const std::shared_ptr<Env>& home);
+    ~RtMagicIn();
+};
 // --exe: a compiled `try` block's body is running (ExecContext::compiledTry)
 struct RtTryScope {
     ExecContext& t;

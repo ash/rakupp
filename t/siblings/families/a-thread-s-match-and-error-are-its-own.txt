@@ -15,10 +15,6 @@
 # Left, and listed: in Rakudo a block that is not a `start`'s writes the `$/`
 # and `$!` of the routine it is written in, from whatever thread runs it
 # (the-routine-does-not-see-a-worker-s). Here the thread keeps them.
-#
-# Listed for --exe, and no thread's fault: a compiled routine has no `$/` of
-# its own, so its match is its caller's afterwards (a-sub-called-in-a-start,
-# a-method-called-in-a-start).
 
 === a-start-has-its-own-error
 try { die 'o' }; await start { say 'in: ', $!.raku }; say 'out: ', $!.message; await start { try { die 'i' }; say 'in: ', $!.message }; say 'out: ', $!.message
