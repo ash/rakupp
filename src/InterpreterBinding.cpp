@@ -6770,7 +6770,7 @@ void Interpreter::enforceTypedValue(const std::string& nm, const std::string& wa
         std::string tn = rhs.t == VT::Type ? rhs.s.copyText() : rhs.typeName();
         if (tn == w) return true;
         if (isEnumTypeObject(rhs)) return rtTypeMatch(rhs, w);   // `my Int $v = Color`
-        if (w == "Int" && tn == "IntStr") return true;
+        if (w == "Int" && (tn == "IntStr" || tn == "Bool")) return true;   // (Bool is an enum of Ints)
         if (w == "Num" && tn == "NumStr") return true;
         if (w == "Rat" && (tn == "RatStr" || tn == "FatRat")) return true;
         if (w == "Str" && (tn == "IntStr" || tn == "NumStr" ||

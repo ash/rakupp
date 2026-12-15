@@ -1,0 +1,68 @@
+# A plain `=` to a scalar declared with a type stores a value of that type,
+# resets on Nil, and refuses anything else with the scalar left as it was.
+# The store of a value that is plainly of the declared core type (`my Int $t`
+# given an Int, `my Str $s` a Str, and Num, Rat, Bool the same) is made on
+# the assignment lane now, where only an Int sum of two Ints was before
+# (Interpreter::typedStore); every other value takes the full path's check
+# as it did, with the right side evaluated once.
+# The class, on four axes: the declared type, what stands on the right (a
+# literal, a variable, an element, a call, an expression), what it answers
+# (a value of the type, of a subtype, Nil, a type object, a wrong value, a
+# Failure), and where the scalar is (a loop body, a routine, a closure's
+# cell, an `is rw` parameter, a bound name, another thread).
+# Left as it was, and listed: an instance of a class that inherits from the
+# declared core type is refused (a-class-that-inherits-the-type).
+=== each-type-takes-its-own
+my Int $i = 0; my Str $s = ''; my Num $n = 0e0; my Rat $r = 0.0; my Bool $b = False; my Complex $c = 0i; for 1..3 { $i = $_; $s = "s$_"; $n = $_.Num; $r = $_ / 2; $b = $_ %% 2; $c = i * $_ }; say $i, ' ', $s, ' ', $n, ' ', $r, ' ', $b, ' ', $c; say $i.WHAT, $s.WHAT, $n.WHAT, $r.WHAT, $b.WHAT, $c.WHAT
+=== what-stands-on-the-right
+my Int $t = 0; my @a = 4, 5; my %h = k => 6; my $v = 7; sub f { 8 }; $t = 3; print $t; $t = $v; print $t; $t = @a[1]; print $t; $t = %h<k>; print $t; $t = f(); print $t; $t = @a.elems; print $t; $t = $v + 1; print $t; $t = $v > 3 ?? 1 !! 2; print $t; $t = do { 9 }; print $t; $t = $v++; print $t, $v; $t = ++$v; print $t, $v; $t = -$v; print $t; $t = "12".Int; print $t; $t = +"13"; say $t; my Str $s = ''; $s = 'a'; print $s; $s = "b$v"; print $s; $s = $s ~ 'c'; print $s; $s = @a.join('-'); print $s; $s = ~$v; print $s; $s = f().Str; print $s; $s = $v %% 3 ?? 'y' !! 'n'; say $s
+=== the-right-side-runs-once
+my Int $t = 0; my $n = 0; sub f { $n++; 5 }; sub g { $n++; 'x' }; sub h { $n++; Nil }; sub k { $n++; 2.5 }; $t = f(); say $n; try { $t = g() }; say $n; $t = h(); say $n; try { $t = k() }; say $n; my @q = 1, 2, 3, 4, 5, 6; try { $t = @q.shift ~ 'a' }; say @q; $t = @q.shift; say @q, $t; my Str $s = ''; try { $s = @q.pop }; say @q; my $c = 0; try { $s = $c++ }; say $c; try { $t = ($c++).Str }; say $c; try { $t = $c++ + 0.5 }; say $c; try { $t = $c++ ?? 'a' !! 'b' }; say $c; try { $t = do { $c++; 'd' } }; say $c; try { $t = f() ~ g() }; say $n; try { $s = f() + f() }; say $n; my class O { has $.n = 0; method m { $!n++; 'str' } }; my $o = O.new; try { $t = $o.m }; say $o.n; $s = $o.m; say $o.n
+=== a-subtype-or-an-allomorph
+my Int $t = 0; enum E <A B>; $t = True; say $t, ' ', $t.^name; $t = B; say $t, ' ', $t.^name; $t = <42>; say $t, ' ', $t.^name; $t = 2 ** 70; say $t, ' ', $t.^name; my Str $s = ''; $s = <7>; say $s, ' ', $s.^name; my Num $n = 0e0; $n = <1e2>; say $n.^name; $n = Inf; say $n; $n = NaN; say $n; my Rat $r = 0.0; $r = <1/3>; say $r, ' ', $r.^name; my Cool $c = 1; $c = 'a'; say $c; $c = 2.5; say $c.^name; my Any $a = 1; $a = 'x'; say $a; $a = [1, 2]; say $a.raku; my Mu $m = 1; $m = 1 | 2; say $m.^name
+=== a-class-that-inherits-the-type
+my class MyInt is Int { }; my Int $t = 0; $t = MyInt.new(5); say $t, ' ', $t.^name; my Int $u = MyInt.new(6); say $u, ' ', $u.^name; my class MyStr is Str { }; my Str $s = ''; $s = MyStr.new(value => 'v'); say $s.^name
+=== nil-resets-it
+my Int $t = 5; $t = Nil; say $t.raku; my Str $s = 'a'; $s = Nil; say $s.raku; my Num $n = 1e0; $n = Nil; say $n.raku; my Bool $b = True; $b = Nil; say $b.raku; my Rat $r = 0.5; $r = Nil; say $r.raku; sub nothing { Nil }; $t = 3; $t = nothing(); say $t.raku; $t = 3; my %h; say (try { $t = %h<no>; 1 }) // $!.^name; say $t.raku; my @e; $t = 3; say (try { $t = @e[5]; 1 }) // $!.^name; say $t.raku; $t = 4; try { $t = Empty }; say $!.^name, ' ', $t.raku
+=== a-type-object-on-the-right
+my sub r(&c) { (try { c(); 'ok' }) // $!.^name }; my Int $t = 5; $t = Int; say $t.raku; say r { $t = Any }; say r { $t = Str }; say r { $t = Mu }; say r { $t = Cool }; say r { $t = Numeric }; say $t.raku; $t = 5; say r { $t = Bool }; say $t.raku; my Str $s = 'a'; $s = Str; say $s.raku; say r { $s = Int }; say $s.raku; my Num $n = 1e0; $n = Num; say $n.raku; say r { $n = Int }; my Bool $b = True; $b = Bool; say $b.raku; say r { $b = Int }
+=== a-wrong-value-is-refused
+my ($i, $f, $e, $w) = 1, 2.5, 1e0, 'a'; my Int $t = 5; try { $t = $w }; say $!.^name, ' ', $t; try { $t = $f }; say $!.^name, ' ', $t; try { $t = $e }; say $t; try { $t = [1] }; say $t; try { $t = { a => 1 } }; say $t; try { $t = 1..3 }; say $t; try { $t = { 1 } }; say $t; my Str $s = 'a'; try { $s = $i }; say $!.^name, ' ', $s; try { $s = True }; say $s; try { $s = 'b'.comb }; say $s; my Num $n = 1e0; try { $n = $i }; say $!.^name, ' ', $n; try { $n = $f }; say $n; my Bool $b = True; try { $b = $i }; say $!.^name, ' ', $b; try { $b = $w }; say $b; my Rat $r = 0.5; try { $r = $i }; say $!.^name, ' ', $r; try { $r = $e }; say $r
+=== a-literal-of-another-type
+my Int $t = 5; $t = 2.5; say 'ran'
+=== the-refusal-in-its-own-words
+my Int $t = 5; try { $t = 'a' }; say $!.message; my $half = 2.5; try { $t = $half }; say $!.message; try { $t = Any }; say $!.message; try { $t = Str }; say $!.message; try { $t = [1, 2] }; say $!.message; say $!.got.raku, ' ', $!.expected.raku, ' ', $!.symbol; my Str $s; try { $s = 1 }; say $!.message; my Num $n; try { $n = $half }; say $!.message; my Bool $b; my $zero = 0; try { $b = $zero }; say $!.message; my $v = 'var'; try { $t = $v }; say $!.message; sub f { 'call' }; try { $t = f() }; say $!.message
+=== a-failure-on-the-right
+my Int $t = 5; sub bad { fail 'no' }; try { $t = bad() }; say $!.^name, ' ', $!.message, ' ', $t; try { $t = Failure.new('made') }; say $!.message, ' ', $t; try { $t = +'x' }; say $!.^name, ' ', $t; my Str $s = 'a'; try { $s = bad() }; say $!.message, ' ', $s; my $u = 1; $u = bad(); say $u.^name; $u.so
+=== a-junction-on-the-right
+my Int $t = 5; try { $t = 1 | 2 }; say $!.^name, ' ', $t; my Str $s = 'a'; try { $s = 'x' & 'y' }; say $!.^name, ' ', $s
+=== where-the-store-stands
+my Int $t = 0; for 1..3 -> $x { $t = $x }; say $t; for <a b> -> $x { try { $t = $x } }; say $t; sub f(Int $n) { my Int $l = 0; for 1..$n { $l = $_ * 2 }; $l }; say f(4); if True { $t = 4 }; say $t; { { $t = 5 } }; say $t; $t = 6 if $t; say $t; given 7 { $t = $_ }; say $t; my Int $u = $t = 8; say $t, $u; $t = $u = 9; say $t, $u; my $i = 0; while $i < 3 { $i++; $t = $i }; say $t; $t = $_ for 4, 5; say $t; sub rec(Int $d) { my Int $m = 0; $m = $d; $m = rec($d - 1) + $m if $d; $m }; say rec(4); my @l = (1..3).map: { my Int $m = 0; $m = $_ * $_; $m }; say @l
+=== a-closure-s-scalar
+my Int $t = 1; my &get = { $t }; my &set = -> $v { $t = $v }; set(5); say get(); try { set('a') }; say $!.^name, ' ', get(); my &c = { $t = $_ }; c(9); say $t; try { c('z') }; say $!.^name, ' ', $t; sub counter { my Int $n = 0; -> $by { $n = $n + $by; $n } }; my &k = counter(); k(2); say k(3); try { k(0.5) }; say $!.^name, ' ', k(0); my @subs = (1..2).map: -> $i { my Str $s = ''; -> { $s = $s ~ "v$i"; $s } }; say @subs.map: { $_() }; say @subs.map: { $_() }
+=== a-parameter-or-a-bound-name
+my Int $t = 1; sub bump(Int $x is rw) { $x = $x + 1 }; bump($t); say $t; sub brk($x is rw) { $x = 'a' }; try { brk($t) }; say $!.^name, ' ', $t; sub cp(Int $x is copy) { $x = 5; $x }; say cp(1); sub cpbad(Int $x is copy) { $x = 'a'; $x }; say (try { cpbad(1) }) // $!.^name; my Int $u := $t; $u = 7; say $t; try { $u = 'b' }; say $!.^name, ' ', $t; my $v := $t; try { $v = 'c' }; say $!.^name, ' ', $t; $v = 8; say $t; my ($p, $q) = 1, 2; my Int ($g, $h) = 3, 4; $g = 5; say $g; try { $h = 'x' }; say $!.^name, ' ', $h
+=== a-declaration-that-says-more
+my $neg = -1; my Int:D $d = 1; try { $d = Int }; say $!.^name, ' ', $d; $d = 2; say $d; my Int() $c = 1; $c = '7'; say $c, ' ', $c.^name; my Int $w where * > 0 = 1; try { $w = $neg }; say $!.^name, ' ', $w; $w = 3; say $w; my Int $f is default(42) = 1; $f = Nil; say $f; $f = 5; say $f; subset Odd of Int where * % 2; my Odd $o = 1; try { $o = 2 }; say $!.^name, ' ', $o; $o = 3; say $o; my int $n = 1; $n = 5; say $n; try { $n = 'a' }; say $!.^name; my class P { }; my P $p; $p = P.new; say $p.^name; try { $p = 1 }; say $!.^name; my UInt $u = 1; try { $u = $neg }; say $!.^name, ' ', $u; $u = 4; say $u; my Int:U $tu; my $one = 1; try { $tu = $one }; say $!.^name; my Str:D $sd = 'a'; $sd = 'b'; say $sd; try { $sd = Str }; say $!.^name, ' ', $sd
+=== a-name-declared-twice
+my Int $t = 1; { my Str $t = 'a'; $t = 'b'; say $t; try { $t = 1 }; say $!.^name }; $t = 2; say $t; try { $t = 'c' }; say $!.^name; for 1..2 { my Int $l = $_; $l = $_ + 1; print $l; try { $l = 'x' }; print $!.^name, ' ' }; say ''; sub f { my Str $t = 'in'; $t = 'f'; $t }; say f(), $t; { my $t = 1; $t = 'untyped'; say $t }; { my Num $t = 1e0; $t = 2e0; say $t; { $t = 3e0; my $three = 3; try { $t = $three }; say $!.^name, ' ', $t } }; say $t
+=== a-class-named-as-a-core-type
+{ my class Int { has $.v }; my Int $t; $t = Int.new(v => 1); say $t.v; try { $t = 3 }; say $!.^name; say $t.v }; my Int $u = 0; $u = 4; say $u; { my class Str { has $.w }; my Str $s; try { $s = 'plain' }; say $!.^name; $s = Str.new(w => 2); say $s.w }
+=== a-compound-or-a-step
+my Int $t = 1; $t += 2; say $t; $t *= 3; say $t; $t -= 1; say $t; $t++; say $t; try { $t += 0.5 }; say $!.^name, ' ', $t; try { $t /= 3 }; say $!.^name, ' ', $t; $t div= 2; say $t; my Str $s = 'a'; $s ~= 'b'; say $s; $s x= 2; say $s; try { $s += 1 }; say $!.^name, ' ', $s; my Num $n = 1e0; $n += 1; say $n; $n *= 2e0; say $n; try { $n = $n.Int }; say $!.^name, ' ', $n; $t = $t + 1; say $t; $t = $t * $t; say $t; $s = $s ~ $s; say $s; $s = $s.uc; say $s
+=== the-store-s-own-value
+my Int $t = 0; say ($t = 3); say ($t = 4) + 1; my $v = ($t = 5); say $v; ($t = 6)++; say $t; say ($t = Nil).raku; my Str $s = ''; say ($s = 'a') ~ 'b'; my @l = ($t = 1), ($t = 2); say @l, $t; say ($t = 7).^name, ' ', ($s = 'x').chars; my $ref = \($t = 8); say $t
+=== a-scalar-that-is-no-lexical
+sub f { state Int $n = 0; $n = $n + 1; $n }; f(); say f(); our Int $o = 1; $o = 2; say $o; try { $o = 'a' }; say $!.^name, ' ', $o; my class C { has Int $.a is rw; method s($v) { $!a = $v } }; my $c = C.new(a => 1); $c.s(5); say $c.a; try { $c.s('x') }; say $!.^name, ' ', $c.a; $c.a = 6; say $c.a; try { $c.a = 'y' }; say $!.^name, ' ', $c.a; sub g { state Str $s = 'a'; try { $s = 1 }; $!.^name ~ ' ' ~ $s }; say g(); my Int $*dyn = 1; $*dyn = 2; say $*dyn; try { $*dyn = 'z' }; say $!.^name, ' ', $*dyn
+=== on-other-threads
+my @r = await (1..4).map: -> $k { start { my Int $l = 0; my Str $s = ''; for 1..200 -> $x { $l = $x; $l = $l + $k; $s = "t$k" }; "$l $s" } }; .say for @r; my Int $sum = 0; my $lock = Lock.new; await (1..4).map: { start { for 1..50 { $lock.protect: { $sum = $sum + 1 } } } }; say $sum
+=== a-refusal-on-another-thread
+my @r = await (1..4).map: -> $k { start { my Int $l = 0; my $e = 'none'; for 1..50 -> $x { $l = $x; { $l = "no$x"; CATCH { default { $e = .^name } } } }; "$l $e" } }; .say for @r
+=== a-native-on-the-right
+my Int $t = 0; my int $n = 5; $t = $n; say $t, ' ', $t.^name; $t = $n + 1; say $t, ' ', $t.^name; my int8 $b = 100; $t = $b; say $t; $t = $t + 100; say $t, ' ', $t.^name; my Num $f = 0e0; my num $nn = 1.5e0; $f = $nn; say $f, ' ', $f.^name; $f = $nn * 2; say $f; my Str $s = ''; my str $ns = 'nat'; $s = $ns; say $s, ' ', $s.^name; $s = $ns ~ '!'; say $s; my $c = 0; sub side { $c++; 1 }; $t = $n + side(); say $t, ' ', $c; try { $t = $nn }; say $!.^name, ' ', $t; try { $s = $n }; say $!.^name, ' ', $s
+=== a-declaration-s-own-store
+my ($i, $f, $w) = 1, 2.5, 'a'; for 1..2 -> $x { my Int $a = $x; my Str $b = 'lit'; my Num $c = 1e0; my Rat $d = 1.5; my Bool $e = True; my Str $g = "v$x"; my Int $h = $x * 2 + 1; my Str $k = $w; my Num $m = $x.Num; my Bool $n = $x %% 2; my Rat $o = $x / 4; say "$a $b $c $d $e $g $h $k $m $n $o"; say $a.^name, $b.^name, $c.^name, $d.^name, $e.^name }; my Int $big = 2 ** 70; say $big; my Str $empty = ''; say $empty.raku; my Int $z = 0; my Bool $no = False; say $z, $no
+=== a-declaration-that-is-refused
+my ($i, $f, $w) = 1, 2.5, 'a'; my sub r(&c) { (try { c(); 'ok' }) // $!.message }; say r { my Int $t = $w }; say r { my Str $t = $i }; say r { my Num $t = $f }; say r { my Rat $t = $i }; say r { my Bool $t = $i }; say r { my Int $t = $w ~ 'b' }; say r { my Str $t = $i + 1 }; say r { my Int $t = Nil; $t.raku.say }; say r { my Str $t = Str; $t.raku.say }; say r { my Int $t = Any }; say r { my Int $t = True; say $t, ' ', $t.^name }; say r { my Str $t = <5>; say $t.^name }; for 1..2 { say r { my Int $t = $_ == 1 ?? 1 !! 'x'; print $t, ' ' } }
+=== a-declaration-and-what-follows-it
+for 1..2 -> $x { my Int $t = $x; $t = $t + 1; print $t; try { $t = 'a' }; print ' ', $!.^name, ' ', $t; $t = Nil; say ' ', $t.raku; my Str $s = 'a'; $s = $s ~ $x; print $s; try { $s = $x }; print ' ', $!.^name, ' ', $s; $s = Nil; say ' ', $s.raku; my Num $n = 1e0; try { $n = $x }; say $!.^name, ' ', $n; my Bool $b = True; $b = Nil; say $b.raku; my Rat $r = 0.5; try { $r = 'q' }; say $!.^name, ' ', $r }

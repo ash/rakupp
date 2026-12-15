@@ -13643,8 +13643,8 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
             else if (sv == 9) {
                 if (Value* slot = nativeDeclLane(a)) return sink ? Value::any() : *slot;
             }
-            else if (sv == 17) {
-                if (Value* slot = declLane(a, true)) return sink ? Value::any() : *slot;
+            else if (sv >= 17) {   // (17 `my Int $x = …`, 18 Str, 19 Num, 20 Rat, 21 Bool)
+                if (Value* slot = declLane(a, sv - 16)) return sink ? Value::any() : *slot;
             }
             else if (sv >= 1) {
                 auto* tv = static_cast<VarExpr*>(a->target.get());
@@ -13695,12 +13695,12 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                     auto laneName = [&] { return a->written().substr(0, a->written().size() - 1); };
                     const bool userOpMaybe = sv >= 2 && g_lexShadowMask.load(std::memory_order_relaxed) &&
                                              lexShadowPossible(a->uniSpelled ? laneName() : std::string(kLaneOp[sv]));
-                    // a `my Int $x` slot holding a plain Int (intTypedStore)
-                    if (!simple && !viaCell && sv <= 4 && !userOpMaybe && padOwnerLayout(tv)->intTyped[tv->padSlot] &&
-                        intTypedStore(a, slot, sv)) {
-                        if (anyRwLinks_) rwWriteThrough(a->target.get());
-                        return slotOut(slot, sink);
-                    }
+                    // a `my Int $x` slot, or one of another core type (typedStore: 2, the full path made the store, write-through and all)
+                    if (const int ty = !simple && !viaCell && sv <= 4 && !userOpMaybe ? padOwnerLayout(tv)->typed[tv->padSlot] : 0)
+                        if (const int k = sv == 1 ? typedStore(a, slot, ty, sink) : (int)(ty == 1 && intTypedStore(a, slot, sv))) {
+                            if (k == 1 && anyRwLinks_) rwWriteThrough(a->target.get());
+                            return slotOut(slot, sink);
+                        }
                     if (simple && !userOpMaybe &&
                         coldOk && !slot->readonly && slot->hashKind.empty() &&
                         slot->t != VT::Object) {
@@ -13886,7 +13886,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
             collectMentionedE(a->value.get(), mentioned);
             if (mentioned.count(ve->name)) {
                 (void)lvalue(ve);
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 struct Redeclare { VarExpr* v; ~Redeclare() { v->declare = true; } } redeclare{ve};
                 ve->declare = false;
                 Value* lv = lvalue(ve);
@@ -13924,7 +13924,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
         static_cast<Unary*>(a->target.get())->op == "siglit" &&
         static_cast<Unary*>(a->target.get())->operand->kind == NK::BlockExpr) {
         auto* be = static_cast<BlockExpr*>(static_cast<Unary*>(a->target.get())->operand.get());
-        Value rhs = eval(a->value.get());
+        Value rhs = rhsOf(a);
         ValueList args;
         if (rhs.t == VT::Array && rhs.arr()) {
             args = *rhs.arr();
@@ -13993,7 +13993,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                 try { blv = lvalue(a->target.get()); } catch (RakuError&) { blv = nullptr; }
                 if (blv) {
                     *blv = cell ? makeSharedCellProxy(cell) : makeEnvSlotProxy(owner, sv->name);
-                    return sink ? Value::any() : eval(a->value.get());
+                    return sink ? Value::any() : rhsOf(a);
                 }
             }
         }
@@ -14051,7 +14051,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                             try { dst = lvalue(&dv); } catch (RakuError&) { dst = nullptr; }
                             if (dst && cell) {
                                 *dst = makeSharedCellProxy(cell);
-                                return sink ? Value::any() : eval(a->value.get());
+                                return sink ? Value::any() : rhsOf(a);
                             }
                         }
                     }
@@ -14074,7 +14074,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                      static_cast<StrLit*>(c->args[0].get())->v == "SETTING")) {
                     std::string key = eval(ix->index.get()).toStr();
                     if (key.size() > 1 && std::strchr("$@%&", key[0])) {
-                        Value v = eval(a->value.get());
+                        Value v = rhsOf(a);
                         if (key[0] == '&') builtinRefs_[key.substr(1)] = v;
                         else coreVars_[key] = v;
                         return v;
@@ -14086,7 +14086,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
         if (a->target->kind == NK::VarExpr) {
             auto* tv = static_cast<VarExpr*>(a->target.get());
             if (tv->viaPseudoPkg && tv->d().pseudoPkg == "CORE" && !tv->declare && tv->name.size() > 1) {
-                Value v = eval(a->value.get());
+                Value v = rhsOf(a);
                 if (tv->name[0] == '&') builtinRefs_[tv->name.substr(1)] = v;
                 else coreVars_[tv->name] = v;
                 return v;
@@ -14465,7 +14465,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             if (bp && bp->t == VT::Array && bp->arr() && !bp->isList) {
                 const long long size0 = (long long)bp->arr()->size();
                 const bool bind = opEq(a->op, ":=");
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 ValueList vals;
                 std::shared_ptr<LazySeqState> st;
                 if (rhs.t == VT::Array && rhs.ext()) {
@@ -14638,7 +14638,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                        "Parameterization of constants is forbidden");
         if (cv->declare && cv->d().declScope == "constant" &&
             (sg == '@' || sg == '%' || sg == '$')) {
-            Value v = eval(a->value.get());
+            Value v = rhsOf(a);
             if (sg == '@') {
                 bool positional = (v.t == VT::Array && !v.itemized && v.s != "Seq") || v.t == VT::Range ||
                                   (v.t == VT::Object && typeOrSubsetMatches(v, "Positional"));
@@ -14748,7 +14748,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             Value* lv = nullptr; ElemHome home; tctx().lastLvalueElemArr = nullptr;
             try { lv = lvalue(tc->args[0].get()); home.take(tctx(), lv); } catch (RakuError&) {}
             if (lv) {
-                Value rhs = eval(a->value.get()); lv = home.now(lv);
+                Value rhs = rhsOf(a); lv = home.now(lv);
                 std::string bin = a->op.substr(0, a->op.size() - 1);   // "+=" -> "+"
                 raceW(lv) = opEq(a->op, "=") ? rhs : applyBinOp(bin, *lv, rhs);
                 return slotOut(lv, sink);
@@ -14766,7 +14766,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             Value* lv = nullptr;
             try { lv = lvalue(cu->operand.get()); } catch (RakuError&) {}
             if (lv) {
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 // An Array or a Hash held there is filled by the routine `@a = …`
                 // and `%h = …` fill theirs with (arrayStore, hashStore), through
                 // a copy that shares its storage: its element type and default
@@ -14833,7 +14833,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
              mc->inv->kind == NK::SelfTerm)) {
             Value inv = eval(mc->inv.get());  // read-only invocant: no side effect to double
             if (inv.t == VT::Hash && inv.hashKind == "FileHandle" && inv.hash()) {
-                Value n = fhSetOutBuffer(inv, eval(a->value.get()));
+                Value n = fhSetOutBuffer(inv, rhsOf(a));
                 return sink ? Value::any() : n;
             }
         }
@@ -14890,7 +14890,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             // normal "no such method" path rather than silently creating a key.
             if (inv.t == VT::Hash && inv.hashKind == "Attribute" && inv.hash() &&
                 inv.hash()->count(mc->method)) {
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 (*inv.hash())[mc->method] = rhs;
                 return sink ? Value::any() : rhs;
             }
@@ -14901,7 +14901,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 std::string type; long long off = ncFieldOffset(inv.obj()->cls.get(), mc->method, type);
                 if (off >= 0) {
                     if (!mc->bang) ncFieldWritable(inv, mc->method);
-                    Value rhs = eval(a->value.get());
+                    Value rhs = rhsOf(a);
                     ncStoreStructField(inv, mc->method, type, off, rhs);
                     return sink ? Value::any() : rhs;
                 }
@@ -14934,7 +14934,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 bool allCont = true;
                 for (auto& el : *slot->arr()) if (!isContainerElem(el)) { allCont = false; break; }
                 if (allCont) {
-                    Value rhs = eval(a->value.get());
+                    Value rhs = rhsOf(a);
                     ValueList vals = rhs.itemized ? ValueList{rhs} : rhs.flatten();
                     Value held = *slot;   // (the elements share storage; the list stays put)
                     for (size_t i = 0; i < held.arr()->size(); i++) {
@@ -14954,7 +14954,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 if (slot->hashKind == "Blob")
                     throw RakuError{Value::typeObj("X::Assignment::RO"),
                                     "Cannot modify an immutable " + slot->typeName()};
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 ValueList items = rhs.flatten();
                 Value tobj = methodCall(*slot, "WHAT", {});
                 *slot = methodCall(tobj, "new", items);
@@ -14962,7 +14962,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             }
         }
         if (tv->declare && !tv->name.empty() && tv->name[0] == '@' && blobTypes.count(ct)) {
-            Value rhs = eval(a->value.get());
+            Value rhs = rhsOf(a);
             ValueList items = rhs.flatten();
             Value b = methodCall(Value::typeObj(ct), "new", items);
             Env* de = tctx().cur.get();
@@ -14981,7 +14981,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 selfp->obj()->attrs.count("__native_ptr")) {
                 std::string type; long long off = ncFieldOffset(selfp->obj()->cls.get(), ve->attrBare, type);
                 if (off >= 0 && type.rfind("HAS ", 0) != 0) {
-                    Value rhs = eval(a->value.get());
+                    Value rhs = rhsOf(a);
                     Value self = *selfp;
                     ncStoreStructField(self, ve->attrBare, type, off, rhs);
                     return sink ? Value::any() : rhs;
@@ -14999,7 +14999,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         for (auto& it : lst0->items)
             if (it->kind == NK::VarExpr && static_cast<VarExpr*>(it.get())->d().namedBind) { anyNamed = true; break; }
         if (anyNamed) {
-            Value rhs = eval(a->value.get());
+            Value rhs = rhsOf(a);
             for (auto& it : lst0->items) {
                 if (it->kind != NK::VarExpr) continue;
                 auto* ve = static_cast<VarExpr*>(it.get());
@@ -15079,7 +15079,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         }
         struct Undeclare { std::vector<VarExpr*>& v; ~Undeclare() { for (auto* ve : v) ve->declare = true; } } undeclare{early};
         for (auto* ve : early) { (void)lvalue(ve); }
-        Value rhs = eval(a->value.get());
+        Value rhs = rhsOf(a);
         for (auto* ve : early) ve->declare = false;   // restored by Undeclare
         // `my :($a, $b) := (1, 2, 3)` binds a SIGNATURE, so the count must fit:
         // Rakudo's "Too many/few positionals" (an @ or % item soaks up the rest)
@@ -15383,7 +15383,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     if (k.t == VT::Code && k.code() && k.code()->ci().isWhateverCode) k = whateverPos(k, n);
                     idx.push_back(k.toInt());
                 }
-                Value rv = evalValueOf(a->value.get());
+                Value rv = rhsValueOf(a);
                 ValueList vs = rv.t == VT::Array && rv.arr() ? toList(rv) : ValueList{rv};
                 Value out = Value::array(); out.isList = true;
                 for (size_t i = 0; i < idx.size(); i++) {
@@ -15477,7 +15477,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                             std::to_string(from > nch ? from : len) + ", should be in " + in);
                 }
                 if (len > nch - from) len = nch - from;
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 size_t b0 = byteAt(from), b1 = byteAt(from + len);
                 bp->s = bp->s.substr(0, b0) + rhs.toStr() + bp->s.substr(b1);
                 if (mixinSlot) *mixinSlot = spliceStr(*mixinSlot, 0, -1, *bp);
@@ -15511,7 +15511,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 // numifying the Range wrote one element at the wrong spot
                 if (kv.t == VT::Range || (kv.t == VT::Array && kv.arr())) {
                     ValueList ks = kv.flatten();
-                    Value rv = evalValueOf(a->value.get());
+                    Value rv = rhsValueOf(a);
                     ValueList vs;
                     if (rv.t == VT::Range) vs = rv.flatten();
                     else if (rv.t == VT::Array && rv.arr()) vs = *rv.arr();
@@ -15534,7 +15534,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 }
                 long long i = writeIndexInt(kv);
                 if (i < 0) negIndexThrow(i);
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 // writing past the end grows with zeroed elements, as Rakudo does
                 size_t need = (size_t)(i + 1) * w;
                 if (bp->s.size() < need) bp->s.resize(need, '\0');
@@ -15588,7 +15588,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 if (from < 0) negIndexThrow(from); // Rakudo: X::OutOfRange, no from-the-end wrap
                 if (from > n) from = n;
                 if (len < 0) len = 0; if (from + len > n) len = n - from;
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 ValueList sp{Value::integer(from), Value::integer(len), rhs};   // = .splice(from, len, rhs), in elements
                 bufSplice(*bp, sp);
                 return sink ? Value::any() : rhs;
@@ -15600,7 +15600,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 if (from < 0) negIndexThrow(from); // Rakudo: X::OutOfRange, no from-the-end wrap
                 if (from > n) from = n;
                 if (len < 0) len = 0; if (from + len > n) len = n - from;
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 ValueList repl = (rhs.t == VT::Array && rhs.arr()) ? *rhs.arr() : rhs.flatten();
                 bp->arr()->erase(bp->arr()->begin() + from, bp->arr()->begin() + from + len);
                 bp->arr()->insert(bp->arr()->begin() + from, repl.begin(), repl.end());
@@ -15625,7 +15625,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             const std::string& bn = static_cast<NameTerm*>(ix->base.get())->name;
             if (bn == "OUR::" || bn == "OUR") {
                 std::string sym = tctx().pkgPrefix + subscriptKey(ix->index.get()).toStr();
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 global_->define(sym, rhs);
                 return sink ? Value::any() : rhs;
             }
@@ -15675,7 +15675,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 (a->value->kind == NK::IntLit || a->value->kind == NK::NumLit ||
                  a->value->kind == NK::StrLit || a->value->kind == NK::BoolLit ||
                  constStr(a->value.get()))) {
-                Value bv = eval(a->value.get());
+                Value bv = rhsOf(a);
                 if (!rtTypeMatch(bv, tv->d().declType))
                     throwTypedV("X::TypeCheck::Binding",
                         {{"got", bv}, {"expected", Value::typeObj(tv->d().declType)}},
@@ -15725,7 +15725,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 Value* bp = nullptr;
                 try { bp = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) {}
                 if (bp && bp->t == VT::Str && bp->hashKind == "CArray") {
-                    Value kv = subscriptKey(ix->index.get()), v = evalValueOf(a->value.get());
+                    Value kv = subscriptKey(ix->index.get()), v = rhsValueOf(a);
                     if (kv.t == VT::Int || !ncKeyedAssign(*bp, kv, v)) ncLocalAssign(*bp, ncLocalIndex(*bp, kv), v);   // (one index, `*-1`, or a slice)
                     return v;
                 }
@@ -15883,7 +15883,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                                 cell->typeName() + " (" + typeCheckRepr(*cell) + ")");
                     if (Value* el = lvalue(a->target.get())) {
                         *el = prox;
-                        return sink ? Value::any() : eval(a->value.get());
+                        return sink ? Value::any() : rhsOf(a);
                     }
                 }
             }
@@ -15896,7 +15896,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     const char* meth = ix->isHash ? "BIND-KEY" : "BIND-POS";
                     if (base.obj()->cls->findMethod(meth)) {
                         Value key = subscriptKey(ix->index.get());
-                        Value rhs = evalValueOf(a->value.get());
+                        Value rhs = rhsValueOf(a);
                         ValueList ba; ba.push_back(key); ba.push_back(rhs);
                         Value r = methodCall(base, meth, ba);
                         return sink ? Value::any() : r;
@@ -15954,7 +15954,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     // and a pointer to a temporary would outlive it — so leave
                     // that case exactly as it was rather than store a dangler.
                     if (of != "Str") {
-                        Value kv = subscriptKey(ix->index.get()), v = evalValueOf(a->value.get());
+                        Value kv = subscriptKey(ix->index.get()), v = rhsValueOf(a);
                         if (kv.t != VT::Int && ncKeyedAssign(*bp, kv, v)) return v;   // (a slice: each value to its element)
                         if (kv.toInt() >= 0) ncWriteElem(liveAddr, of, kv.toInt(), v);
                         return v;
@@ -15979,7 +15979,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     }
                     if (has) {
                         Value k = subscriptKey(ix->index.get());
-                        Value v = evalValueOf(a->value.get());
+                        Value v = rhsValueOf(a);
                         methodCall(*bp, meth, ValueList{k, v});
                         if (sink) return Value::any();
                         // The value of an assignment is what the CONTAINER now
@@ -16047,7 +16047,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                             kv.typeName() + " (" + typeCheckRepr(kv) + ")");
                 }
                 std::string key = hashSubKey(kv, bp);
-                Value rhs = evalValueOf(a->value.get());
+                Value rhs = rhsValueOf(a);
                 // a Bag/Mix weight is a NUMBER: a string that is not one refuses
                 // (X::Str::Numeric) instead of quietly deleting the element
                 if (bp->hashKind != "SetHash" && rhs.t == VT::Str && rhs.hashKind.empty() && !rhs.isAllomorph()) {
@@ -16098,7 +16098,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             if (anyMulti) {
                 Value* root = lvalue(ix->base.get(), /*asInvocant=*/true);
                 std::vector<ValueList> tuples = expandDimTuples(*root, keys);
-                Value rhs = eval(a->value.get());
+                Value rhs = rhsOf(a);
                 ValueList vs = (rhs.t == VT::Array || rhs.t == VT::Range) ? rhs.flatten() : ValueList{rhs};
                 size_t vi = 0;
                 for (auto& tup : tuples) {
@@ -16135,7 +16135,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 Value keys = subscriptKey(ix->index.get());
                 if (keys.t == VT::Array || keys.t == VT::Range) {
                     ValueList ks = keys.flatten();
-                    Value rv = evalValueOf(a->value.get());
+                    Value rv = rhsValueOf(a);
                     ValueList vs = rv.t == VT::Array && rv.arr() ? *rv.arr()
                                  : rv.t == VT::Range ? rv.flatten() : ValueList{rv};
                     for (size_t i = 0; i < ks.size(); i++) {
@@ -16185,7 +16185,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 if (many) {
                     ValueList ks;
                     if (keys.t != VT::Range) ks = keys.flatten(); // a Range waits for the target's size below
-                    Value rv = evalValueOf(a->value.get());
+                    Value rv = rhsValueOf(a);
                     Value* bp;
                     Value callHold; // `foo()[$b,] = …` — the result shares arr/hash with the container
                     if (ix->base->kind == NK::Call) { callHold = eval(ix->base.get()); bp = &callHold; }
@@ -16316,7 +16316,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                             ? (tv->name[1] == '*' ? dynRawSlot(tv->name, blv) : tctx().cur->findRaw(tv->name)) : nullptr;
                         if (traw && traw->deref() == blv) *traw = std::move(alias);
                         else *blv = alias.isCell() ? makeSharedCellProxy(cell) : std::move(alias);
-                        return sink ? Value::any() : eval(a->value.get());
+                        return sink ? Value::any() : rhsOf(a);
                     }
                     Value* srcSlot = owner->local(sv->name);
                     // …and when the source is an `is rw` PARAMETER, the container
@@ -16354,12 +16354,12 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     *blv = cell ? (keptTyped(*srcSlot) ? *srcSlot : makeSharedCellProxy(cell))
                                 : (throughRw ? makeSharedCellProxy(makePayload<Value>(*srcSlot))
                                              : makeEnvSlotProxy(owner, sv->name));
-                    return sink ? Value::any() : eval(a->value.get());
+                    return sink ? Value::any() : rhsOf(a);
                 }
             }
         }
         // `my $x := $!a` / `my \x = $!a`: the ATTRIBUTE's container (bindAttrAlias)
-        if (bindAttrAlias(a, sigilDeclBind)) return sink ? Value::any() : eval(a->value.get());
+        if (bindAttrAlias(a, sigilDeclBind)) return sink ? Value::any() : rhsOf(a);
         // `my \p = @a[i]` is a BIND in Raku, not an assignment — the term ALIASES
         // the element, which is how BinaryHeap reads a heap node
         // (`my \parent = @!array[$pos]`) and then shifts it down through the
@@ -16676,9 +16676,9 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 ~CoopStoreG() { t.coopAssign = sa; t.coopAssignFrame = sf; }
             } csg{tc, tc.coopAssign, tc.coopAssignFrame};
             tc.coopAssign = a; tc.coopAssignFrame = tc.frameTop;
-            return evalValueOf(a->value.get());
+            return rhsValueOf(a);
         };
-        Value rhs = cs == 1 ? guardedRhs() : evalValueOf(a->value.get()); // `$rx = /pat/` stores a Regex object
+        Value rhs = cs == 1 ? guardedRhs() : rhsValueOf(a); // `$rx = /pat/` stores a Regex object
         if (cs == 1 && (tctx().loopCtl || tctx().returning)) return Value::any();
         // A Proxy reaching `=` is READ, whatever handed it over: FETCH once, now, or
         // every later read of the copy ran it again (#281)
@@ -17279,7 +17279,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     // an enum's type object is one of its value type (`my Int $v = Color`)
                     if (isEnumTypeObject(rhs)) return rtTypeMatch(rhs, std::string(want));
                     if (want == "UInt" && (tn == "Int" || tn == "UInt" || tn == "IntStr")) return true;
-        if (want == "Int" && tn == "IntStr") return true;
+        if (want == "Int" && (tn == "IntStr" || tn == "Bool")) return true;   // (Bool is an enum of Ints)
                     if (want == "Num" && tn == "NumStr") return true;
                     if (want == "Rat" && (tn == "RatStr" || tn == "FatRat")) return true;
                     if (want == "Str" && (tn == "IntStr" || tn == "NumStr" ||
@@ -17439,8 +17439,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     if (a->op.size() > 3 && a->op[0] == '[' && a->op.back() == '=') {
         std::string base = a->op.substr(1, a->op.find(']') - 1);
         Value* lv = lvalue(a->target.get());
-        if (lv->t == VT::Hash && lv->hashKind == proxyKind() && lv->hash()) { Value p = *lv, r = eval(a->value.get()); return proxyStoreHeld(p, applyBinOp(base, deproxy(p), r)); }
-        Value r = eval(a->value.get());
+        if (lv->t == VT::Hash && lv->hashKind == proxyKind() && lv->hash()) { Value p = *lv, r = rhsOf(a); return proxyStoreHeld(p, applyBinOp(base, deproxy(p), r)); }
+        Value r = rhsOf(a);
         raceW(lv) = applyBinOp(base, *lv, r);
         return slotOut(lv, sink);
     }
@@ -17508,7 +17508,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 static_cast<VarExpr*>(a->target.get())->name[0] == '$';
             auto itemize = [&](Value v) { if (scalarTarget && (v.t == VT::Array || v.t == VT::Hash)) v.itemized = true; return v; };
             if (keep) return sink ? Value::any() : itemize(cur);
-            Value rhs = eval(a->value.get()); lv = scHome.now(lv);
+            Value rhs = rhsOf(a); lv = scHome.now(lv);
             if (!lv) {
                 if (scElem) tctx().lastLvalueElemType.clear();
                 try { lv = lvalue(a->target.get()); } catch (RakuError&) {}
@@ -17574,7 +17574,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             try { bp = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) {}
             if (bp && bp->t == VT::Str && (bp->hashKind == "Buf" || bp->hashKind == "Blob")) {
                 if (bp->hashKind == "Blob") throw RakuError{Value::typeObj("X::Assignment::RO"), "Cannot modify an immutable Blob"};   // (as `=` refuses it)
-                Value kv = subscriptKey(ix->index.get()), rhsB = eval(a->value.get());   // (`$b[*-1] op= v`: from the end)
+                Value kv = subscriptKey(ix->index.get()), rhsB = rhsOf(a);   // (`$b[*-1] op= v`: from the end)
                 long long i = (kv.t == VT::Code && kv.code() && kv.code()->ci().isWhateverCode ? whateverPos(kv, bp->blobElems()) : kv).toInt();
                 std::string binop = a->written().substr(0, a->written().size() - 1);   // `×=` applies `×`
                 int esz = bp->blobElemSize();
@@ -17654,7 +17654,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     }
     if (lv->readonly)
         { if (topicTarget(a->target.get())) throwNotWritable(*lv); throwNotWritableOp(*this, *lv); }
-    Value rhs = eval(a->value.get());
+    Value rhs = rhsOf(a);
     if (Value* p = opElemHome.now(lv); p != lv) { lv = p; mirrorG2.lv = p; if (opViewMirror.lv) opViewMirror.lv = p; }
     rhs.readonly = rhs.immutableBind = false;                  // the flag marks the container, not the value
     // a Proxy-bound target (`$a := $x`) routes OP= through FETCH/STORE so the
@@ -23021,7 +23021,7 @@ bool Interpreter::fusedTypedAssign(Binary* b, Value* slot) {
 // side is evaluated by declLaneRhs, which has no side effects, so a value it
 // cannot give (or a name already bound to a container) leaves the full path
 // to evaluate it again from the start.
-[[gnu::noinline]] Value* Interpreter::declLane(Assign* a, bool intTyped) {
+[[gnu::noinline]] Value* Interpreter::declLane(Assign* a, int typed) {
     // A Binary right side answers only once compiled to one of the two shapes
     // declLaneRhs reads. Decided as neither (`0.01 * $n`: a Rat literal), it
     // never will be, and the node leaves the lane for good.
@@ -23041,9 +23041,9 @@ bool Interpreter::fusedTypedAssign(Binary* b, Value* slot) {
     Value rv;
     if (!declLaneRhs(a->value.get(), rv)) return nullptr;
     rv.readonly = rv.immutableBind = false;
-    // `my Int $x` (17): an Int needs no check, and Nil resets to the type, as the full path records
-    if (intTyped && (rv.t != VT::Int || !rv.hashKind.empty() || !rv.enumType().empty())) return nullptr;
-    if (intTyped) de->x().varDefault[tv->name] = Value::typeObj("Int");
+    // `my Int $x` (17 and on): a plain value of the type needs no check, and Nil resets to the type, as the full path records
+    if (typed && (touched(Touch::CoreName) || (typed == 1 ? rv.t != VT::Int || !rv.hashKind.empty() || !rv.enumType().empty() : !plainOfType(rv, typed)))) return nullptr;
+    if (typed) de->x().varDefault[tv->name] = typed == 1 ? Value::typeObj("Int") : Value::typeObj(&"Int\0\0Str\0\0Num\0\0Rat\0\0Bool"[(typed - 1) * 5]);
     return &de->define(tv->name, std::move(rv));
 }
 

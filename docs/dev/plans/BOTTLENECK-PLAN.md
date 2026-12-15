@@ -566,10 +566,56 @@ What the table says:
   node.
 
 In the order of what a fix would return: the typed scalar store (4,300 of
-4,924), the element store (2,500 of 3,376), `%h<k> op= v` (1,700 of 2,900),
+4,924; done the same day, below), the element store (2,500 of 3,376), `%h<k> op= v` (1,700 of 2,900),
 the declaration by slot (200 of 743 and of 1,110), the scalar store's
 handler (110 of 559), the unread result (30 a statement). List assignment
 and `@y = …` are larger than any of these and were not looked into.
+
+**The typed scalar's store, 2026-12-15.** A plain `=` to a `my Int`, `my
+Str`, `my Num`, `my Rat` or `my Bool` scalar now stores on the assignment
+lane. The lane evaluates the right side once; a value that is plainly of
+the declared type (no mixin, no enum, no allomorph, no subclass) is stored
+there. Anything else is held (`ExecContext::heldRhs`) and the full path is
+entered with it, so the full path alone still decides what a typed scalar
+takes and what it says when it refuses: `rhsOf` hands the held value to
+whichever of its 46 evaluations of the right side comes first. The pad's
+layout carries the declared type as a code (`PadLayout::typed`), and the
+declaration's own lane (`my Str $y = 'a'`) reads the same code.
+`RAKUPP_TYPEDSTORE_CHECK=1` (or a file's path) reports a plain verdict the
+value's own type name contradicts, and a held value the full path never
+asked for; both logs are empty over the gates.
+
+Instructions an iteration of `for @a -> $x { … }` on the walk, the loop's
+827 included:
+
+| statement | before | after |
+|---|--:|--:|
+| `$y = 3`, `$y` untyped | 1,387 | 1,386 |
+| `my Int $y` … `$y = 3` | 5,820 | 1,478 |
+| `$y = $x` | 5,968 | 1,627 |
+| `$y = $x.abs` | 6,595 | 2,253 |
+| `$y = $x + 1` (the fused store, as before) | 1,507 | 1,514 |
+| `$y += 1` | 1,450 | 1,455 |
+| `$y = Nil` (held, then the full path) | 4,593 | 5,143 |
+| `my Str $y` … `$y = 'b'` | 5,754 | 1,490 |
+| `$y = "v$x"` | 7,325 | 3,062 |
+| `my Num $y` … `$y = 2e0` | 5,755 | 1,478 |
+| `my Bool $y` … `$y = $x %% 2` | 5,822 | 1,683 |
+| `my Rat $y` … `$y = $x / 3` | 6,879 | 2,615 |
+| `my Str $y = 'a'` | 7,607 | 2,180 |
+| `my Num $y = 1e0` | 7,601 | 2,144 |
+| `my Bool $y = $x > 2` | 7,641 | 2,412 |
+| `my Int $y = $x` (on its lane already) | 2,199 | 2,209 |
+
+A `my Str $s` that grows by `$s = $s ~ $x` appends in place as an untyped
+one does: 80,000 rounds over an array were 28.2 G instructions and are
+0.19 G (the full path copied the string each round).
+
+Not done: a value that is not plain pays the hold, 550 more than before
+(`$y = Nil`); a typed declaration whose right side is a call, an
+interpolation, or a Bool or Rat literal is still on the full path
+(`my Str $y = "v$x"` 9,179, `my Bool $y = True` 7,442, `my Rat $y = 1.5`
+7,671); a bare `my Int $y;` is 3,780 against 1,914 for `my $z;`.
 
 What is left of this task, in the order the numbers give: a bare block
 that writes its topic keeps the name map and the general path, and so do a

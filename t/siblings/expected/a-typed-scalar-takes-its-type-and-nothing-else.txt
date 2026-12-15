@@ -1,0 +1,308 @@
+=== each-type-takes-its-own
+| 3 s3 3 1.5 False 0+3i
+| (Int)(Str)(Num)(Rat)(Bool)(Complex)
+[exit 0]
+=== what-stands-on-the-right
+| 3756828197899-91213
+| ab9b9c4-598y
+[exit 0]
+=== the-right-side-runs-once
+| 1
+| 2
+| 3
+| 4
+| [2 3 4 5 6]
+| [3 4 5 6]2
+| [3 4 5]
+| 1
+| 2
+| 3
+| 4
+| 5
+| 6
+| 8
+| 1
+| 2
+[exit 0]
+=== a-subtype-or-an-allomorph
+| True Bool
+| B E
+| 42 IntStr
+| 1180591620717411303424 Int
+| 7 IntStr
+| NumStr
+| Inf
+| NaN
+| 0.333333 Rat
+| a
+| Rat
+| x
+| $[1, 2]
+| Junction
+[exit 0]
+=== a-class-that-inherits-the-type
+| 5 MyInt
+| 6 MyInt
+| MyStr
+[exit 0]
+=== nil-resets-it
+| Int
+| Str
+| Num
+| Bool
+| Rat
+| Int
+| X::TypeCheck::Assignment
+| 3
+| X::TypeCheck::Assignment
+| 3
+| X::TypeCheck::Assignment 4
+[exit 0]
+=== a-type-object-on-the-right
+| Int
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| Int
+| ok
+| Bool
+| Str
+| X::TypeCheck::Assignment
+| Str
+| Num
+| X::TypeCheck::Assignment
+| Bool
+| X::TypeCheck::Assignment
+[exit 0]
+=== a-wrong-value-is-refused
+| X::TypeCheck::Assignment 5
+| X::TypeCheck::Assignment 5
+| 5
+| 5
+| 5
+| 5
+| 5
+| X::TypeCheck::Assignment a
+| a
+| a
+| X::TypeCheck::Assignment 1
+| 1
+| X::TypeCheck::Assignment True
+| True
+| X::TypeCheck::Assignment 0.5
+| 0.5
+[exit 0]
+=== a-literal-of-another-type
+[exit 1 ?]
+=== the-refusal-in-its-own-words
+| Type check failed in assignment to $t; expected Int but got Str ("a")
+| Type check failed in assignment to $t; expected Int but got Rat (2.5)
+| Type check failed in assignment to $t; expected Int but got Any (Any)
+| Type check failed in assignment to $t; expected Int but got Str (Str)
+| Type check failed in assignment to $t; expected Int but got Array ([1, 2])
+| [1, 2] Int $t
+| Type check failed in assignment to $s; expected Str but got Int (1)
+| Type check failed in assignment to $n; expected Num but got Rat (2.5)
+| Type check failed in assignment to $b; expected Bool but got Int (0)
+| Type check failed in assignment to $t; expected Int but got Str ("var")
+| Type check failed in assignment to $t; expected Int but got Str ("call")
+[exit 0]
+=== a-failure-on-the-right
+| X::AdHoc no 5
+| made 5
+| X::Str::Numeric 5
+| no a
+| Failure
+[exit 0]
+=== a-junction-on-the-right
+| X::TypeCheck::Assignment 5
+| X::TypeCheck::Assignment a
+[exit 0]
+=== where-the-store-stands
+| 3
+| 3
+| 8
+| 4
+| 5
+| 6
+| 7
+| 88
+| 99
+| 3
+| 5
+| 10
+| [1 4 9]
+[exit 0]
+=== a-closure-s-scalar
+| 5
+| X::TypeCheck::Assignment 5
+| 9
+| X::TypeCheck::Assignment 9
+| 5
+| X::TypeCheck::Assignment 5
+| (v1 v2)
+| (v1v1 v2v2)
+[exit 0]
+=== a-parameter-or-a-bound-name
+| 2
+| X::TypeCheck::Assignment 2
+| 5
+| X::TypeCheck::Assignment
+| 7
+| X::TypeCheck::Assignment 7
+| X::TypeCheck::Assignment 7
+| 8
+| 5
+| X::TypeCheck::Assignment 4
+[exit 0]
+=== a-declaration-that-says-more
+| X::TypeCheck::Assignment 1
+| 2
+| 7 Int
+| X::TypeCheck::Assignment 1
+| 3
+| 42
+| 5
+| X::TypeCheck::Assignment 1
+| 3
+| 5
+| X::AdHoc
+| P
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment 1
+| 4
+| X::TypeCheck::Assignment
+| b
+| X::TypeCheck::Assignment b
+[exit 0]
+=== a-name-declared-twice
+| b
+| X::TypeCheck::Assignment
+| 2
+| X::TypeCheck::Assignment
+| 2X::TypeCheck::Assignment 3X::TypeCheck::Assignment 
+| f2
+| untyped
+| 2
+| X::TypeCheck::Assignment 3
+| 2
+[exit 0]
+=== a-class-named-as-a-core-type
+| 1
+| X::TypeCheck::Assignment
+| 1
+| 4
+| X::TypeCheck::Assignment
+| 2
+[exit 0]
+=== a-compound-or-a-step
+| 3
+| 9
+| 8
+| 9
+| X::TypeCheck::Assignment 9
+| X::TypeCheck::Assignment 9
+| 4
+| ab
+| abab
+| X::Str::Numeric abab
+| 2
+| 4
+| X::TypeCheck::Assignment 4
+| 5
+| 25
+| abababab
+| ABABABAB
+[exit 0]
+=== the-store-s-own-value
+| 3
+| 5
+| 5
+| 7
+| Int
+| ab
+| [2 2]2
+| Int 1
+| 8
+[exit 0]
+=== a-scalar-that-is-no-lexical
+| 2
+| 2
+| X::TypeCheck::Assignment 2
+| 5
+| X::TypeCheck::Assignment 5
+| 6
+| X::TypeCheck::Assignment 6
+| X::TypeCheck::Assignment a
+| 2
+| X::TypeCheck::Assignment 2
+[exit 0]
+=== on-other-threads
+| 201 t1
+| 202 t2
+| 203 t3
+| 204 t4
+| 200
+[exit 0]
+=== a-refusal-on-another-thread
+| 50 X::TypeCheck::Assignment
+| 50 X::TypeCheck::Assignment
+| 50 X::TypeCheck::Assignment
+| 50 X::TypeCheck::Assignment
+[exit 0]
+=== a-native-on-the-right
+| 5 Int
+| 6 Int
+| 100
+| 200 Int
+| 1.5 Num
+| 3
+| nat Str
+| nat!
+| 6 1
+| X::TypeCheck::Assignment 6
+| X::TypeCheck::Assignment nat!
+[exit 0]
+=== a-declaration-s-own-store
+| 1 lit 1 1.5 True v1 3 a 1 False 0.25
+| IntStrNumRatBool
+| 2 lit 1 1.5 True v2 5 a 2 True 0.5
+| IntStrNumRatBool
+| 1180591620717411303424
+| ""
+| 0False
+[exit 0]
+=== a-declaration-that-is-refused
+| Type check failed in assignment to $t; expected Int but got Str ("a")
+| Type check failed in assignment to $t; expected Str but got Int (1)
+| Type check failed in assignment to $t; expected Num but got Rat (2.5)
+| Type check failed in assignment to $t; expected Rat but got Int (1)
+| Type check failed in assignment to $t; expected Bool but got Int (1)
+| Type check failed in assignment to $t; expected Int but got Str ("ab")
+| Type check failed in assignment to $t; expected Str but got Int (2)
+| Int
+| ok
+| Str
+| ok
+| Type check failed in assignment to $t; expected Int but got Any (Any)
+| True Bool
+| ok
+| IntStr
+| ok
+| 1 ok
+| Type check failed in assignment to $t; expected Int but got Str ("x")
+[exit 0]
+=== a-declaration-and-what-follows-it
+| 2 X::TypeCheck::Assignment 2 Int
+| a1 X::TypeCheck::Assignment a1 Str
+| X::TypeCheck::Assignment 1
+| Bool
+| X::TypeCheck::Assignment 0.5
+| 3 X::TypeCheck::Assignment 3 Int
+| a2 X::TypeCheck::Assignment a2 Str
+| X::TypeCheck::Assignment 1
+| Bool
+| X::TypeCheck::Assignment 0.5
+[exit 0]

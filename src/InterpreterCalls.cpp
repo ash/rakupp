@@ -6566,18 +6566,23 @@ bool Interpreter::declLaneTernary(Ternary* t, Value& out) {
     return declLaneRhsShape(pick) && declLaneRhs(pick, out);
 }
 
-// (everything but the type: `typed` names the one a lane may take, `Int`)
-static bool plainDeclTraits(const VarExpr* v, bool typed) {
+// (everything but the type: untyped, or with `typed` one of the five a lane
+// may take, answered as its code — 1 Int, 2 Str, 3 Num, 4 Rat, 5 Bool)
+static int plainDeclTraits(const VarExpr* v, bool typed) {
     // (`$` and a letter or underscore: no twigil, no special variable)
-    return !(!v->declare || v->d().declScope != "my" || v->name.size() < 2 || v->name[0] != '$' ||
+    if (!v->declare || v->d().declScope != "my" || v->name.size() < 2 || v->name[0] != '$' ||
         !(nameLetterAt(v->name, 1) || v->name[1] == '_' || anonScalarSlot(v->name)) || v->name == "$_" || v->synthTopic || v->heredocOuter || v->d().stateInParens ||
-        !v->d().declStubType.empty() || (typed ? v->d().declType != "Int" : !v->d().declType.empty()) || !v->d().declCoerce.empty() ||
+        !v->d().declStubType.empty() || !v->d().declCoerce.empty() ||
         v->d().declDefault || v->d().declDynamic || v->d().declExport || v->d().declSmiley || v->d().declWhereExpr ||
         v->d().declHasWhere || v->d().declMyConstant || v->pkgSymbol || !v->d().containerIs.empty() ||
         v->d().declShape || v->d().declTypeExpr || v->d().namedBind || v->viaPseudoPkg || v->processScoped ||
-        v->nativeStrRead || v->nativeIntRead || v->nativeNumRead);
+        v->nativeStrRead || v->nativeIntRead || v->nativeNumRead)
+        return 0;
+    const std::string& ty = v->d().declType;
+    if (!typed) return ty.empty();
+    return ty == "Int" ? 1 : ty == "Str" ? 2 : ty == "Num" ? 3 : ty == "Rat" ? 4 : ty == "Bool" ? 5 : 0;
 }
-bool Interpreter::plainIntDecl(const VarExpr* v) { return plainDeclTraits(v, true); }
+int Interpreter::plainTypedDecl(const VarExpr* v) { return plainDeclTraits(v, true); }
 // The declaration lane's target (Assign::simpleSlot 6): `my $name` with
 // nothing on it that lvalue's declaration arm or the full path's store would
 // act on — no type, coercion, default, `where`, smiley, trait, shape or
@@ -6585,7 +6590,7 @@ bool Interpreter::plainIntDecl(const VarExpr* v) { return plainDeclTraits(v, tru
 // call (16: declCallLane). `my Int $name` with nothing else on it is 17: the
 // same lane, for a right side that gives an Int (anything else goes the full way).
 signed char Interpreter::plainDeclLane(const VarExpr* v, const Expr* rhs) {
-    if (plainDeclTraits(v, true)) return rhs && declLaneRhsShape(rhs) ? 17 : 0;
+    if (const int ty = plainDeclTraits(v, true)) return rhs && declLaneRhsShape(rhs) ? 16 + ty : 0;
     if (!plainDeclTraits(v, false)) return 0;
     if (rhs && rhs->kind == NK::MethodCall) return 16;
     return rhs && declLaneRhsShape(rhs) ? 6 : 0;
@@ -6593,17 +6598,14 @@ signed char Interpreter::plainDeclLane(const VarExpr* v, const Expr* rhs) {
 
 bool plainIntSlotValue(const Value& v);   // (InterpreterCore.cpp)
 bool intOpAssignInPlace(Interpreter& I, Value* slot, const Value& rhs, signed char sv);
-// `$x = …`, `$x += …`, `-=`, `*=` into a slot declared `my Int $x` and nothing
-// more (PadLayout::intTyped) that holds a plain Int — the assignment lane's
-// arm for it. The full path's check there walks the scopes for the name's
-// where/smiley/coercion/default tables on every store; an Int computed from
-// Ints is an Int, which none of them could refuse. False only before anything
-// is evaluated: `=` is answered only by the fused Int store (an Int op on two
-// Int operands), and an op= always, its result checked as the full path
-// checks one (evalAssign, compoundCheckSlot) when it is no longer an Int.
+// `$x += …`, `-=`, `*=` into a slot declared `my Int $x` and nothing more
+// (PadLayout::typed 1) that holds a plain Int — typedStore's arm for them. An
+// Int computed from Ints is an Int, which no table of the name's could
+// refuse. False only before anything is evaluated; once the right side has
+// run the op= is answered here, its result checked as the full path checks
+// one (evalAssign, compoundCheckSlot) when it is no longer an Int.
 bool Interpreter::intTypedStore(Assign* a, Value* slot, signed char sv) {
     if (!plainIntSlotValue(*slot) || slot->natBits()) return false;
-    if (sv == 1) return a->value->kind == NK::Binary && fusedIntAssign(static_cast<Binary*>(a->value.get()), slot);
     Value rhs = eval(a->value.get());
     if (rhs.t == VT::Int && rhs.hashKind.empty() && rhs.enumType().empty() && !rhs.natBits()) {
         static const char* const kOps[] = {"", "", "+", "-", "*"};
@@ -6629,6 +6631,99 @@ bool Interpreter::intTypedStore(Assign* a, Value* slot, signed char sv) {
         enforceTypedAssign(static_cast<VarExpr*>(a->target.get())->name, nv);   // (throws with the slot untouched)
     slotStore(slot, std::move(nv));
     return true;
+}
+
+// What the lane stores into a `my T $x` unasked: a value that is T and nothing
+// else — no enum, mixin, allomorph or native behind it (no cold block, but an
+// Int's magnitude past a machine word), so no table of the name's could refuse
+// it and the full path would store it as it is.
+bool plainOfType(const Value& v, int ty) {
+    if (!v.hashKind.empty() || v.natBits() || v.natSigned || v.natFloat) return false;
+    switch (ty) {
+        case 1: return v.t == VT::Int && v.pk_ == PK::None && (!v.x_ || (v.big() && v.enumName().empty() && v.enumType().empty()));
+        case 2: return v.t == VT::Str && v.pk_ == PK::None && !v.x_;
+        case 3: return v.t == VT::Num && v.pk_ == PK::None && !v.x_;
+        case 4: return v.t == VT::Rat && v.pk_ == PK::Rat && !v.x_ && !v.fatRat();
+        case 5: return v.t == VT::Bool && v.pk_ == PK::None && !v.x_;
+    }
+    return false;
+}
+
+// `$x = EXPR` into a slot declared `my T $x` and nothing more, T one of five
+// core types (PadLayout::typed, `ty`) — the assignment lane's arm for it, as
+// intTypedStore is for an Int's `+=`, `-=`, `*=`. The full path walks the scopes for
+// the name's where, smiley, coercion and default tables on every store, nine
+// look-ups by name, after a thousand instructions of finding out that this is
+// a plain store: 4,924 for `$t = 3` where an untyped `$y = 3` is 559
+// (BOTTLENECK-PLAN 3.2).
+//
+// The right side is evaluated once, here. A value that is plainly a T
+// (plainOfType) is stored. Anything else — a value of another type, of a
+// subtype, an allomorph, a type object, Nil, a Failure — is the full path's to
+// judge and to word: the value is held (ExecContext::heldRhs) and evalAssign
+// runs again, taking it where it would have evaluated the right side (rhsOf).
+//
+// 0 with nothing evaluated: the slot holds what a wholesale store would lose,
+// or the program has given a core type's name to a type of its own. 1 stored.
+// 2 the full path ran and made the store (or threw); what the assignment
+// answers is the slot either way. RAKUPP_TYPEDSTORE_CHECK=1 (or a file's
+// path) reports a stored value that does not name its type as T, and a held
+// one the full path never asked for.
+static FILE* const g_typedStoreReport = [] {
+    const char* p = std::getenv("RAKUPP_TYPEDSTORE_CHECK");
+    FILE* f = p && p[0] == '/' ? std::fopen(p, "a") : nullptr;
+    return p ? (f ? f : stderr) : nullptr;
+}();
+int Interpreter::typedStore(Assign* a, Value* slot, int ty, bool sink) {
+    // (an Int sum of two Ints, as before this lane took anything else: first, and nothing more asked)
+    if (ty == 1 && a->value->kind == NK::Binary && plainIntSlotValue(*slot) && !slot->natBits() &&
+        fusedIntAssign(static_cast<Binary*>(a->value.get()), slot))
+        return 1;
+    return typedStoreValue(a, slot, ty, sink);
+}
+[[gnu::noinline]] int Interpreter::typedStoreValue(Assign* a, Value* slot, int ty, bool sink) {
+    FILE* const report = g_typedStoreReport;
+    auto* tv = static_cast<VarExpr*>(a->target.get());
+    ExecContext& t = tctx();
+    if (t.heldRhsFor == a || touched(Touch::CoreName)) return 0;
+    if (slot->x_ || slot->readonly || !slot->hashKind.empty() || slot->t == VT::Object || slot->natBits()) return 0;
+    if (ty == 2 && slot->t == VT::Str && a->value->kind == NK::Binary &&
+        selfCatAssign(static_cast<Binary*>(a->value.get()), slot, t.cur.get()))
+        return 1;
+    Value rv = evalValueOf(a->value.get());
+    // (a boxed `$` takes a native's value, not the native: `$t = $n + 1` over a `my int $n`)
+    if (RAKUPP_UNLIKELY(rv.natBits() || rv.natSigned || rv.natFloat)) {
+        Value boxed = rv;
+        dropNativeTags(boxed);
+        if (plainOfType(boxed, ty)) rv = std::move(boxed);
+    }
+    if (plainOfType(rv, ty)) {
+        static const char* const kName[] = {"", "Int", "Str", "Num", "Rat", "Bool"};
+        if (RAKUPP_UNLIKELY(report != nullptr) && rv.typeName() != kName[ty]) {
+            fprintf(report, "[typedstore] %s:%d: `%s = …` stores a %s as a plain %s\n", srcFile_.c_str(), a->line,
+                    tv->name.c_str(), rv.typeName().c_str(), kName[ty]);
+            std::fflush(report);
+        }
+        rv.readonly = rv.immutableBind = false;
+        SlotStripe ws(*this, slot, RaceAcc::Write);   // torn-copy contract
+        *slot = std::move(rv);
+        return 1;
+    }
+    // (a hold of an outer assignment's is put back: its full path has not asked yet)
+    struct Hold {
+        ExecContext& t; const Assign* a; const Assign* of; Value v; FILE* report; const std::string& file;
+        ~Hold() {
+            if (RAKUPP_UNLIKELY(report != nullptr) && t.heldRhsFor == a) {
+                fprintf(report, "[typedstore] %s:%d: the full path never asked for the right side\n", file.c_str(), a->line);
+                std::fflush(report);
+            }
+            t.heldRhsFor = of; t.heldRhs = std::move(v);
+        }
+    } hold{t, a, t.heldRhsFor, std::move(t.heldRhs), report, srcFile_};
+    t.heldRhs = std::move(rv);
+    t.heldRhsFor = a;
+    evalAssign(a, sink);
+    return 2;
 }
 
 // `my $p = Point.new(…)`, `my $n = $obj.count` on the declaration lane

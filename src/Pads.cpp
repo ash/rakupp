@@ -690,7 +690,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                 // no native by its case — `class foo_t`, `buf8` — and is checked)
                 L.add(v->name, /*simple=*/!v->d().declWhereExpr && (v->d().declType.empty() ||
                     (!nominalDeclType(v->d().declType) && v->d().declType != "atomicint")),
-                      /*intSlot=*/plainIntDecl(v));
+                      /*typedSlot=*/plainTypedDecl(v));
             if (s->kind == NK::VarDecl) {
                 auto* vd = static_cast<const VarDecl*>(s.get());
                 if (vd->scope == "my")

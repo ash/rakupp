@@ -860,10 +860,11 @@ struct PadLayout {
     // type-enforced today), so the simple-assign lane may store into it
     // without the typed-container ceremony. Parallel to `names`.
     std::vector<uint8_t> simple;
-    // 1 = declared `my Int $x` and nothing more (no `where`, smiley, default,
-    // coercion or trait): the assignment lane may store an Int it computed from
-    // Ints there, which no check could refuse (Interpreter::intTypedStore).
-    std::vector<uint8_t> intTyped;
+    // Declared `my T $x` and nothing more (no `where`, smiley, default,
+    // coercion or trait), T one of five core types: 1 Int, 2 Str, 3 Num,
+    // 4 Rat, 5 Bool. The assignment lane may store a plain value of that type
+    // there, which no check could refuse (Interpreter::typedStore).
+    std::vector<uint8_t> typed;
     std::unordered_map<std::string, int, VarNameHash, VarNameEq> byName;
     // An inline block's own pad (an `if`/`given`/loop/bare block body that
     // declares plain `my`s), not a routine's or the mainline's. It sits on that
@@ -893,18 +894,18 @@ struct PadLayout {
         if (sharedWhy.size() < names.size()) sharedWhy.resize(names.size());
         sharedWhy[s] = why;
     }
-    int add(const std::string& n, bool simpleSlot = false, bool intSlot = false) {
+    int add(const std::string& n, bool simpleSlot = false, int typedSlot = 0) {
         auto it = byName.find(n);
         if (it != byName.end()) {
             // a redeclaration in the same owner keeps the STRICTER verdict
             if (!simpleSlot) simple[it->second] = 0;
-            if (!intSlot) intTyped[it->second] = 0;
+            if (typed[it->second] != typedSlot) typed[it->second] = 0;
             return it->second;
         }
         int s = (int)names.size();
         names.push_back(n);
         simple.push_back(simpleSlot ? 1 : 0);
-        intTyped.push_back(intSlot ? 1 : 0);
+        typed.push_back((uint8_t)typedSlot);
         byName.emplace(n, s);
         noteNameBound(n);   // (before the slot can ever be live: see g_coreEnumNameBound)
         if (n.size() > 1 && n[1] == '*') holdsDynamic = true;
@@ -2186,6 +2187,11 @@ struct ExecContext {
     // of calling again (fatalCheckedMethodCall). Null but for that window.
     const Expr* heldCallOf = nullptr;
     Value heldCall;
+    // An assignment's right side, already evaluated by a lane that could not
+    // store it (typedStore) and held for the full path, which takes it where
+    // it would evaluate that side (Interpreter::rhsOf). Null but for that window.
+    const Assign* heldRhsFor = nullptr;
+    Value heldRhs;
 };
 // A list method that runs a block once an element (`.map`, `.grep`, `.first`)
 // takes the block's `next` and `last` as a flag, where they were C++
@@ -5760,9 +5766,23 @@ private:
     bool declLaneRhs(Expr* e, Value& out);         // that EXPR's value, side-effect free, or false
     bool declLaneTernary(Ternary* t, Value& out);
     void immutableCallTarget(MethodCall* mc, const std::string& name, const Value& inv);   // rakudo#1987  // `COND ?? A !! B` the same way (rakudo#1416)
-    Value* declLane(Assign* a, bool intTyped = false);   // the declaration lane: the new slot, or null
-    static bool plainIntDecl(const VarExpr* v);    // `my Int $x`, nothing more on it (PadLayout::intTyped)
-    bool intTypedStore(Assign* a, Value* slot, signed char sv);   // `=`/`+=`/`-=`/`*=` into such a slot
+    Value* declLane(Assign* a, int typed = 0);   // the declaration lane: the new slot, or null (`typed`: PadLayout::typed's code)
+    static int plainTypedDecl(const VarExpr* v);   // `my Int $x`, nothing more on it: the type's code (PadLayout::typed)
+    bool intTypedStore(Assign* a, Value* slot, signed char sv);   // `+=`/`-=`/`*=` into such an Int slot
+    int typedStore(Assign* a, Value* slot, int ty, bool sink);   // `=` into such a slot: 0 no, 1 stored, 2 stored by the full path
+    int typedStoreValue(Assign* a, Value* slot, int ty, bool sink);       // …once the right side has to be evaluated
+    // An assignment's right side, where the full path evaluates it whole: the
+    // value a lane already has for it (ExecContext::heldRhs), or its evaluation.
+    Value rhsOf(Assign* a) {
+        ExecContext& t = tctx();
+        if (RAKUPP_UNLIKELY(t.heldRhsFor == a)) { t.heldRhsFor = nullptr; return std::move(t.heldRhs); }
+        return eval(a->value.get());
+    }
+    Value rhsValueOf(Assign* a) {
+        ExecContext& t = tctx();
+        if (RAKUPP_UNLIKELY(t.heldRhsFor == a)) { t.heldRhsFor = nullptr; return std::move(t.heldRhs); }
+        return evalValueOf(a->value.get());
+    }
     static bool nativeDeclShape(const VarExpr* v, const Expr* rhs);   // `my int $x = EXPR` takes the native declaration lane
     Value* nativeDeclLane(Assign* a);              // …which answers the new slot, or null before anything ran
     bool typedTreeDecide(Binary* b);               // is it a typed-subtree root (and compiled to one)?
@@ -6964,6 +6984,7 @@ Value  rtPairCurry(const Value& key, const Value& value, bool keyIsVar, bool val
 Value  rtPairOf(const Value& key, Value value, bool keyIsVar, bool valueIsVar);          // …the curry, else rtPairKeyed
 Value  rtPairRO(Value p);   // a Pair of a VALUE, not a container: `.value = …` refuses (markPairValueRO)
 bool   rtTypeMatch(const Value& v, const std::string& type);    // nominal type check for multi-dispatch (codegen)
+bool   plainOfType(const Value& v, int ty);   // a value that is one of the five lane types and nothing else (PadLayout::typed's code)
 // argument-binding helpers used by native codegen for flexible signatures
 Value  rtPos(const ValueList& a, size_t idx);        // idx-th positional (non-Pair) arg, or Any
 bool   rtHasPos(const ValueList& a, size_t idx);     // is an idx-th positional present?
