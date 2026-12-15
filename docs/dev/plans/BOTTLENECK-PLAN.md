@@ -566,7 +566,7 @@ What the table says:
   node.
 
 In the order of what a fix would return: the typed scalar store (4,300 of
-4,924; done the same day, below), the element store (2,500 of 3,376), `%h<k> op= v` (1,700 of 2,900),
+4,924; done the same day, below), the element store (2,500 of 3,376; done the same day, below), `%h<k> op= v` (1,700 of 2,900),
 the declaration by slot (200 of 743 and of 1,110), the scalar store's
 handler (110 of 559), the unread result (30 a statement). List assignment
 and `@y = …` are larger than any of these and were not looked into.
@@ -616,6 +616,49 @@ Not done: a value that is not plain pays the hold, 550 more than before
 interpolation, or a Bool or Rat literal is still on the full path
 (`my Str $y = "v$x"` 9,179, `my Bool $y = True` 7,442, `my Rat $y = 1.5`
 7,671); a bare `my Int $y;` is 3,780 against 1,914 for `my $z;`.
+
+**The element store, 2026-12-15.** A plain `=` into one element of an array
+or a hash now has a lane of its own (`elemStoreLane`): `@a[$i] = v`,
+`%h{$k} = v`, `$h<k> = v`, `@!a[$i] = v`, and an element of an element,
+`@m[$i][$j] = v`. It takes a container with nothing about it that a store
+asks (no default, shape, lazy source or key type; no element type but the
+five of the typed store) and a key that is a Str or an Int. Each side is
+evaluated once, in the order the full path has: a call's key first, since it
+may name a slice, any other key after the right side. The container is looked
+up when both have run. What turns out not to be plain by then goes to the
+full path with the value held (`heldRhs`) and the key parked.
+
+Instructions an iteration of `for @a -> $x { … }` on the walk, the loop's
+827 included (`$y = 3` is 1,385):
+
+| statement | before | after |
+|---|--:|--:|
+| `@q[0] = 3` | 4,211 | 1,710 |
+| `@q[$i] = $x` | 4,530 | 2,072 |
+| `@q[$n++] = "a"` (an append) | 4,597 | 2,308 |
+| `@q[0] = f($x)`, `@q` packed | 6,776 | 4,343 |
+| `%h<a> = 3` | 4,209 | 1,707 |
+| `%h{$k} = $x` | 4,527 | 2,085 |
+| `%h{"k$x"} = 1` | 6,201 | 3,982 |
+| `%h{$k.uc} = 1` | 5,508 | 3,002 |
+| `%h<a> = [1, 2]` | 5,383 | 2,977 |
+| `my Int @q` … `@q[0] = $x` | 5,562 | 2,082 |
+| `my Int %h` … `%h<a> = $x` | 5,429 | 2,085 |
+| `$h<a> = 3` | 4,207 | 1,707 |
+| `@q[1][0] = 3` | 5,515 | 1,654 |
+| `%h<a><b> = 3` | 7,863 | 1,956 |
+| `$o.m($x)`, which does `%!h<a> = $x` | 8,847 | 5,752 |
+| `@q[0] = Nil` | 4,672 | 1,959 |
+| `@q[0] = 3`, `@q` packed Ints (on its lane already) | 1,417 | 1,420 |
+| `my int8 @q` … `@q[0] = 3` (refused) | 5,687 | 5,889 |
+| `$h<a> = True` on a SetHash (refused) | 3,312 | 3,507 |
+| `@q[0] = 3`, `@q is default(5)` (refused) | 5,248 | 5,629 |
+
+A container the lane does not take pays 200 to 380 for having been asked.
+
+Not done: a store past the end that leaves a gap, a container that has to
+be vivified first (`%h<new><b> = 3`) and any store while worker threads run
+go the full way; `%h<k> op= v` (2,900) has no lane.
 
 What is left of this task, in the order the numbers give: a bare block
 that writes its topic keeps the name map and the general path, and so do a

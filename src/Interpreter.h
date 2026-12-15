@@ -5771,6 +5771,11 @@ private:
     Value declCallLane(Assign* a, bool sink);      // …the one for a method call on the right (16): the assignment's value
     static bool packedStoreShape(const Assign* a);   // `@a[$i] = EXPR` may take the packed-store lane
     bool packedElemStore(Assign* a, Value& out);   // …and takes it, when @a is packed (PACKED-ARRAY-PLAN)
+    void dropNewKeys(Value& h, size_t had);          // a refused store into a typed hash leaves no key behind
+    static bool elemStoreShape(const Assign* a);     // `@a[KEY] = EXPR`, `%h{KEY} = EXPR` may take the element-store lane
+    bool elemStoreLane(Assign* a, Value& out, bool sink);   // …and takes it, when the container and the value are plain
+    Value* elemLanePlace(Expr* be);                  // the container BASE names there, or null: creates nothing
+    void elemStoreHeld(Assign* a, Value&& rhs, const Expr* keyE, Value&& key, Value& out, bool sink);   // …or the full path, with what the lane evaluated
     static bool packedIndexShape(const Index* ix);   // `@a[$i]` / `@a[3]` / `@a[$i + 1]`: the packed lanes' 1-D subscript
     PackedArr* packedWordAt(Index* ix, size_t& at, bool grow = false);   // …the word it names in a still-packed array, or null
     static constexpr long long kPackedGrowGap = 1 << 20;   // how far past its end a store may grow one

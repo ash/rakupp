@@ -1,0 +1,365 @@
+=== array-literal-index
+| [1, 5, 3]
+[exit 0]
+=== array-variable-index
+| [1, "b", "z"]
+[exit 0]
+=== array-computed-index
+| ["y", "b", "z"]
+[exit 0]
+=== array-append-at-end
+| ["a", 2, "c", "d"]
+[exit 0]
+=== array-past-the-end
+| ["a", 2, Any, Any, Any, "c"]
+| False
+| 6
+[exit 0]
+=== array-negative-index
+| X::OutOfRange
+| ["a", 2]
+[exit 0]
+=== array-last-element
+| ["a", 3]
+[exit 0]
+=== array-rat-index
+| ["a", "r", 3]
+[exit 0]
+=== array-string-index
+| ["a", "r", 3]
+[exit 0]
+=== array-element-index
+| ["a", 2, "r"]
+[exit 0]
+=== a-list-in-a-scalar-as-index
+| ["a", 2, "r"]
+[exit 0]
+=== a-method-key-that-is-a-list
+| (:a(1), :b(2)).Seq
+[exit 0]
+=== a-method-key-that-is-one-word
+| {:AB(1)}
+[exit 0]
+=== a-sub-key-that-is-a-list
+| (:a(1), :b(2)).Seq
+[exit 0]
+=== a-sub-key-that-is-one-word
+| {:a(1)}
+[exit 0]
+=== hash-word-key
+| (:a(3), :b(2)).Seq
+[exit 0]
+=== hash-interpolated-key
+| (:k1(1), :k2(2), :k3(3)).Seq
+[exit 0]
+=== hash-int-key
+| {"3" => "y"}
+[exit 0]
+=== hash-num-rat-bool-keys
+| ("1" => 1, "1.5" => 2, :True(3)).Seq
+[exit 0]
+=== hash-undefined-key
+| {"" => 1}
+[exit 0]
+=== hash-enum-key
+| (:P(2), :Q(1)).Seq
+[exit 0]
+=== hash-allomorph-key
+| {"42" => 1}
+[exit 0]
+=== hash-object-key
+| {:kk(1)}
+[exit 0]
+=== hash-junction-key
+| (:a(1), :b(1)).Seq
+[exit 0]
+=== object-hash-key
+| (Int Str)
+| i
+[exit 0]
+=== object-hash-typed-key
+| X::TypeCheck::Binding::Parameter
+| 0
+[exit 0]
+=== array-value-is-an-item
+| [[1, 2], "b"]
+| 2
+| $[3, 4]
+[exit 0]
+=== hash-value-is-an-item
+| [{:a(1)}, "b"]
+| 2
+[exit 0]
+=== array-variable-value-shares
+| 3
+| {:k($[1, 2, 3])}
+[exit 0]
+=== range-value
+| [1..3, 4..5]
+| 2
+[exit 0]
+=== list-value
+| [(1, 2), (3, 4)]
+[exit 0]
+=== seq-value
+| 2
+| 2
+[exit 0]
+=== nil-value
+| [Any, "b"]
+| {:a(Any)}
+[exit 0]
+=== nil-value-from-a-sub
+| [Any, "b"]
+| Array[Int].new(Int, 2)
+[exit 0]
+=== type-object-value
+| [Int, "b"]{:a(Str)}
+[exit 0]
+=== pair-and-code-values
+| :k(1)
+| 3
+[exit 0]
+=== set-and-date-values
+| Set.new(1)
+| 2026-01-02
+[exit 0]
+=== failure-value
+| Failure
+| False
+[exit 0]
+=== native-value-is-boxed
+| [1180591620717411303429, 2]
+| {:a(200)}
+[exit 0]
+=== allomorph-value
+| [IntStr.new(5, "5"), 2]
+[exit 0]
+=== enum-value
+| C::Green
+| C
+[exit 0]
+=== the-answer-is-the-container
+| 7
+| {:a(4)}
+[exit 0]
+=== chained
+| 9{:k(9)}["a", 9]
+[exit 0]
+=== the-value-is-evaluated-once
+| 3
+[exit 0]
+=== the-key-is-evaluated-once
+| 3
+| (:k1(1), :xk2(2)).Seq
+| ["a", 2, 3]
+[exit 0]
+=== the-value-changes-the-index
+| ["a", "b", "v"]
+[exit 0]
+=== the-value-reads-the-element
+| {:a(2)}["xy", "y"]
+[exit 0]
+=== the-value-fills-the-same-container
+| 11
+| 99
+[exit 0]
+=== the-value-replaces-the-container
+| [5, "y", "z"]
+[exit 0]
+=== the-value-dies
+| {:a(1)}
+[exit 0]
+=== the-value-says-next
+| ["e0", Any, "e2"]
+[exit 0]
+=== the-value-returns
+| 5{:a(1)}
+[exit 0]
+=== typed-array-takes-its-type
+| Array[Int].new(5, 2, Int, 7)
+| X::TypeCheck::Assignment
+| Array[Int].new(5, 2, Int, 7)
+[exit 0]
+=== typed-array-refusal-does-not-grow
+| X::TypeCheck::Assignment
+| 2
+[exit 0]
+=== typed-hash-takes-its-type
+| X::TypeCheck::Assignment
+| 5
+| t
+[exit 0]
+=== typed-array-of-a-class
+| X::TypeCheck::Assignment
+| 1
+[exit 0]
+=== typed-array-takes-an-allomorph
+| IntStr
+| IntStr
+[exit 0]
+=== definite-element-type
+| X::TypeCheck::Assignment
+| 3
+[exit 0]
+=== a-subset-element-type
+| X::TypeCheck::Assignment
+| 4
+[exit 0]
+=== a-coercing-element-type
+| 5
+| "5"
+[exit 0]
+=== a-native-array-wraps-or-refuses
+| 127
+| True
+| 1
+| [0 2]
+[exit 0]
+=== an-array-with-a-default
+| 774
+| 99
+[exit 0]
+=== a-shaped-array
+| True
+| 5
+[exit 0]
+=== a-lazy-array
+| (1, 2, "x", 4)
+[exit 0]
+=== a-list-refuses
+| X::Assignment::RO
+| $(1, 2)
+[exit 0]
+=== a-constant-refuses
+| X::Assignment::RO
+| (1, 2)
+[exit 0]
+=== a-map-refuses
+| True
+| 11
+[exit 0]
+=== a-set-hash-takes-a-bool
+| ("b", "c").Seq
+| ("x"=>3).BagHash
+[exit 0]
+=== a-scalar-vivifies
+| ${:a(1)}$[Any, 2]
+[exit 0]
+=== a-scalar-holding-a-value-refuses
+| True
+| str
+[exit 0]
+=== a-scalar-holding-a-container
+| (:a(1), :b(2)).Seq$[1, 2]
+[exit 0]
+=== a-nested-array
+| [[1, "a", Any, 8], [9, "b"]]
+[exit 0]
+=== a-nested-hash
+| (:b(1), :c(2)).Seq
+| $[Any, Any, 3]
+[exit 0]
+=== a-hash-of-arrays
+| {:a($[5, "y"])}
+[exit 0]
+=== a-nested-list-refuses
+| X::Assignment::RO
+| [(1, 2), 3]
+[exit 0]
+=== an-attribute-array
+| ["z", "b", Any, 4]
+| [1, "b"]
+[exit 0]
+=== an-attribute-hash
+| X::TypeCheck::Assignment
+| (:a(1), :b("x")).Seq
+| (my Int % = :a(1))
+[exit 0]
+=== a-scalar-attribute-holding-a-hash
+| (:a(1), :b(2)).Seq
+[exit 0]
+=== a-parameter-array
+| ["z", "b"]
+| ["q", "b"]
+| ["z", "b"]
+[exit 0]
+=== a-parameter-hash
+| {:a(5)}
+| {:a(5)}
+[exit 0]
+=== a-slurpy-array
+| ["z", 2]
+| 1
+[exit 0]
+=== the-topic-is-the-container
+| (2, 3).Seq
+| {:k(1)}
+[exit 0]
+=== an-our-container
+| [5, "b"]
+| {:a(1)}
+[exit 0]
+=== a-state-container
+| 2
+[exit 0]
+=== a-closed-over-container
+| (:a(1), :b(1)).Seq
+[exit 0]
+=== a-bound-element
+| 9
+| 1010
+[exit 0]
+=== a-bound-value-refuses
+| True
+| 5
+[exit 0]
+=== a-proxy-in-an-element
+| 8
+[exit 0]
+=== a-proxy-value-is-read
+| True
+| True
+[exit 0]
+=== a-pair-sees-the-store
+| 5
+| 7
+[exit 0]
+=== a-copy-does-not-see-the-store
+| [1, "b"]{:k(1)}
+[exit 0]
+=== an-object-with-its-own-protocol
+| 8
+[exit 0]
+=== a-class-that-is-a-hash
+| 1
+| 2
+[exit 0]
+=== a-replaced-object-with-a-store
+| [5, "b"]
+| 1
+[exit 0]
+=== a-packed-array-and-a-called-value
+| [0, 1, 2, 50, "s", 5, 6, 7, 8, 9, 7]
+| 99
+[exit 0]
+=== deleted-then-stored
+| (:a(3), :b(2)).Seq
+| [1, "b", 4]
+[exit 0]
+=== through-a-temp
+| 51
+[exit 0]
+=== a-store-in-a-condition
+| ["a", "b", "c"]
+[exit 0]
+=== a-nested-store-in-the-key
+| ["x", "q", "z"]1
+[exit 0]
+=== a-nested-store-in-the-value
+| [6, "y"]{:k(5)}
+[exit 0]
+=== a-user-type-of-a-core-name
+| True
+| Int
+[exit 0]

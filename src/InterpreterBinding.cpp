@@ -9761,12 +9761,11 @@ Value* Interpreter::newGlobalSymbolSlot(const std::string& nm) {
 
 // checkElemType for an element assignment that may have GROWN the array
 // (ExecContext::lastLvalueGrowBase): a refusal takes the new slots back off,
-// so `@a[5] = "s"` into an `Int @a` leaves it as it was.
+// so `@a[5] = "s"` into an `Int @a` leaves it as it was, and `%h<b> = "s"` an `Int %h`.
 // A native array's element, which coerceElemValue converted, is wrapped to
 // its width here, or refused. The assignment answers the value it was handed,
-// before the wrap, and that goes to *passed (true when set): Rakudo's
-// `(@u8[$i] = -1)` is -1 and `(@i8[$i] = 300)` is 300, as its ASSIGN-POS
-// candidates' `--> uint` / `--> int` return them.
+// before the wrap, and that goes to *passed (true when set): Rakudo's `(@u8[$i] = -1)`
+// is -1 and `(@i8[$i] = 300)` 300, as its ASSIGN-POS candidates' `--> uint` / `--> int` say.
 bool Interpreter::checkElemTypeOrShrink(const std::string& want, Value& v, const std::string& symbol,
                                         Value* growBase, size_t growSize, Value* passed) {
     try {
@@ -9777,7 +9776,8 @@ bool Interpreter::checkElemTypeOrShrink(const std::string& want, Value& v, const
         checkElemType(want, v, symbol);
     }
     catch (...) {
-        if (growBase && growBase->arr()) {   // (under push's stripe, as the growth was)
+        if (growBase && growBase->t == VT::Hash) dropNewKeys(*growBase, growSize);
+        else if (growBase && growBase->arr()) {   // (under push's stripe, as the growth was)
             ParStripe gs(*this, growBase->arr());
             if (growBase->arr()->size() > growSize) growBase->arr()->resize(growSize);
         }

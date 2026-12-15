@@ -6677,6 +6677,21 @@ static FILE* const g_typedStoreReport = [] {
     FILE* f = p && p[0] == '/' ? std::fopen(p, "a") : nullptr;
     return p ? (f ? f : stderr) : nullptr;
 }();
+// An assignment's right side in the full path's hands while this lives
+// (ExecContext::heldRhs). A hold of an outer assignment's is put back: its full
+// path has not asked yet.
+struct HeldRhs {
+    ExecContext& t; const Assign* a; const Assign* of; Value v; const std::string& file;
+    HeldRhs(ExecContext& tc, const Assign* as, Value&& rhs, const std::string& f)
+        : t(tc), a(as), of(tc.heldRhsFor), v(std::move(tc.heldRhs)), file(f) { t.heldRhs = std::move(rhs); t.heldRhsFor = as; }
+    ~HeldRhs() {
+        if (RAKUPP_UNLIKELY(g_typedStoreReport != nullptr) && t.heldRhsFor == a) {
+            fprintf(g_typedStoreReport, "[typedstore] %s:%d: the full path never asked for the right side\n", file.c_str(), a->line);
+            std::fflush(g_typedStoreReport);
+        }
+        t.heldRhsFor = of; t.heldRhs = std::move(v);
+    }
+};
 int Interpreter::typedStore(Assign* a, Value* slot, int ty, bool sink) {
     // (an Int sum of two Ints, as before this lane took anything else: first, and nothing more asked)
     if (ty == 1 && a->value->kind == NK::Binary && plainIntSlotValue(*slot) && !slot->natBits() &&
@@ -6712,21 +6727,252 @@ int Interpreter::typedStore(Assign* a, Value* slot, int ty, bool sink) {
         *slot = std::move(rv);
         return 1;
     }
-    // (a hold of an outer assignment's is put back: its full path has not asked yet)
-    struct Hold {
-        ExecContext& t; const Assign* a; const Assign* of; Value v; FILE* report; const std::string& file;
-        ~Hold() {
-            if (RAKUPP_UNLIKELY(report != nullptr) && t.heldRhsFor == a) {
-                fprintf(report, "[typedstore] %s:%d: the full path never asked for the right side\n", file.c_str(), a->line);
-                std::fflush(report);
-            }
-            t.heldRhsFor = of; t.heldRhs = std::move(v);
-        }
-    } hold{t, a, t.heldRhsFor, std::move(t.heldRhs), report, srcFile_};
-    t.heldRhs = std::move(rv);
-    t.heldRhsFor = a;
+    HeldRhs hold(t, a, std::move(rv), srcFile_);
     evalAssign(a, sink);
     return 2;
+}
+
+// --- The element-store lane (Assign::simpleSlot 22, and 7 once the packed
+// lane has passed) ----------------------------------------------------------
+// `@a[KEY] = EXPR`, `%h{KEY} = EXPR`, `$h<k> = …`, `@!a[$i] = …` and
+// `@m[$i][$j] = …`: one element of a container that is already there. The full
+// path reaches that store after a thousand instructions of asking what else the
+// statement might be, and four walks to the container (BOTTLENECK-PLAN 3.2).
+//
+// The lane takes a plain Array or Hash — no default, shape, lazy source or key
+// type; no element type but one of the five plainOfType knows — and a key that
+// is a Str or an Int. Each side is evaluated once, in the full path's order: a
+// call's key, which may name a slice, before the right side, and any other key
+// after it. The container is looked up when both have run, since either may
+// have replaced it. Whatever turns out not to be plain by then (a value
+// of another type, a key that is a list, an element bound to something) goes to
+// the full path with the value and the key as they are: elemStoreHeld.
+//
+// Does this key name several elements, going by how it is written? As
+// evalAssignInner's sliceSubscript has it, for the kinds the lane takes: 0 no,
+// 1 its value decides (a call), -1 the lane does not take it.
+static int elemLaneKey(const Expr* k) {
+    switch (k->kind) {
+        case NK::IntLit: return static_cast<const IntLit*>(k)->big.empty() ? 0 : -1;
+        case NK::StrLit: case NK::InterpStr: case NK::Ternary: return 0;
+        case NK::VarExpr: {
+            auto* v = static_cast<const VarExpr*>(k);
+            return !v->declare && v->name.size() > 1 && v->name[0] == '$' ? 0 : -1;
+        }
+        case NK::Unary: {
+            const std::string& o = static_cast<const Unary*>(k)->op;
+            return opEq(o, "+") || opEq(o, "-") || opEq(o, "~") || opEq(o, "++") || opEq(o, "--") ? 0 : -1;
+        }
+        case NK::Binary: {
+            static const char* const kOps[] = {"+", "-", "*", "/", "%", "~", "div", "mod", "+&", "+|", "+^", "+<", "+>", "**", "x"};
+            for (const char* o : kOps) if (static_cast<const Binary*>(k)->op == o) return 0;
+            return -1;
+        }
+        case NK::Index: {
+            auto* ix = static_cast<const Index*>(k);
+            return ix->index && !ix->multiDim && !ix->semicolonSub && !ix->zen && ix->adverb.empty() &&
+                   elemLaneKey(ix->index.get()) == 0 ? 0 : -1;
+        }
+        case NK::MethodCall: return 1;
+        case NK::Call: return static_cast<const Call*>(k)->name == "lazy" ? -1 : 1;
+        default: return -1;
+    }
+}
+// …and the container in front of it: a lexical, an attribute, or an element
+// named by literals and plain variables (which may be read twice)
+static bool elemLaneBase(const Expr* b) {
+    if (b->kind == NK::VarExpr) {
+        auto* v = static_cast<const VarExpr*>(b);
+        if (v->declare || v->name.size() < 2 || !std::strchr("@%$", v->name[0]) || v->viaPseudoPkg || v->pkgSymbol ||
+            v->processScoped || v->name.find("::") != std::string::npos)
+            return false;
+        return nameLetterAt(v->name, 1) || v->name[1] == '_' || (v->name[1] == '!' && v->name.size() > 2);
+    }
+    if (b->kind != NK::Index) return false;
+    auto* ix = static_cast<const Index*>(b);
+    if (ix->multiDim || ix->semicolonSub || ix->zen || !ix->adverb.empty() || !ix->index || !ix->base) return false;
+    const NK k = ix->index->kind;
+    return (k == NK::IntLit || k == NK::StrLit || k == NK::VarExpr) && elemLaneKey(ix->index.get()) == 0 &&
+           elemLaneBase(ix->base.get());
+}
+bool Interpreter::elemStoreShape(const Assign* a) {
+    if (!a->target || a->target->kind != NK::Index || !a->value || a->userOp || a->containerSigil || !opEq(a->op, "="))
+        return false;
+    auto* ix = static_cast<const Index*>(a->target.get());
+    if (ix->multiDim || ix->semicolonSub || ix->zen || !ix->adverb.empty() || !ix->index || !ix->base ||
+        elemLaneKey(ix->index.get()) < 0 || !elemLaneBase(ix->base.get()))
+        return false;
+    // (a List keeps its items' containers, `.head(n)` the array's: ExecContext::keepListOf)
+    if (a->value->kind == NK::MethodCall) {
+        auto* m = static_cast<const MethodCall*>(a->value.get());
+        return m->method != "head" && m->method != "tail";
+    }
+    return a->value->kind != NK::ListExpr;
+}
+
+// An Array or a Hash with nothing about it that a store into an element asks:
+// -1 no, 0 one that takes any value, else the code of the element type
+// (PadLayout::typed's).
+static int elemLanePlain(const Value& c, bool isHash) {
+    if (isHash ? c.t != VT::Hash || c.objKeyed || !c.hash() : c.t != VT::Array || c.isList || (c.pk_ != PK::List && !c.packedLive()))
+        return -1;
+    if (!c.hashKind.empty()) return -1;
+    if (!c.x_) return 0;
+    const std::string& t = c.ofType();
+    int ty = 0;
+    if (!t.empty()) {   // (a compare by text costs 40 instructions, and this is asked of every store)
+        const char* s = t.data();
+        auto is = [&](const char (&w)[4]) { return s[0] == w[0] && s[1] == w[1] && s[2] == w[2]; };
+        if (t.size() == 3) ty = is("Int") ? 1 : is("Str") ? 2 : is("Num") ? 3 : is("Rat") ? 4 : -1;
+        else ty = t.size() == 4 && is("Boo") && s[3] == 'l' ? 5 : -1;
+    }
+    if (ty < 0 || c.elemDefault() || c.ext() || c.shape() || c.elemView() || !c.enumName().empty() || !c.enumType().empty()) return -1;
+    return ty;
+}
+// a key the lane reads as it is: a Str, or a machine Int
+static bool elemLaneKeyPlain(const Value& k) {
+    return (k.t == VT::Int || k.t == VT::Str) && k.pk_ == PK::None && !k.x_ && k.hashKind.empty() && !k.natBits();
+}
+static std::string_view intKeyText(long long i, char (&buf)[24]) {
+    return {buf, (size_t)std::snprintf(buf, sizeof buf, "%lld", i)};
+}
+
+extern std::atomic<int> g_attrInitWatchers;   // InterpreterOperators.cpp (noteAttrInit)
+Value* Interpreter::elemLanePlace(Expr* be) {
+    Env* const cur = tctx().cur.get();
+    if (be->kind == NK::VarExpr) {
+        auto* ve = static_cast<VarExpr*>(be);
+        if (ve->name[1] != '!') {
+            Value* p = padPtrIn(ve, cur);
+            return p ? p : cur->find(ve->name);
+        }
+        Value* selfp = cur->findSelf();
+        // (a BUILD whose writes are watched for `is required`, a CStruct: the full path's)
+        if (!selfp || selfp->t != VT::Object || !selfp->obj() || !selfp->obj()->cls || !selfp->obj()->cls->repr.empty() ||
+            g_attrInitWatchers.load(std::memory_order_relaxed))
+            return nullptr;
+        ObjectData* od = selfp->obj();
+        auto it = od->attrs.end();
+        if (!ve->attrTwin.empty()) it = od->attrs.find(ve->attrTwin);
+        if (it == od->attrs.end()) {
+            std::string buf;
+            it = od->attrs.find(attrSlotFor(od, ve->attrBare, buf));
+        }
+        return it == od->attrs.end() ? nullptr : it->second.deref();
+    }
+    auto* ix = static_cast<Index*>(be);
+    Value* c = elemLanePlace(ix->base.get());
+    if (!c || elemLanePlain(*c, ix->isHash) < 0 || c->packedLive()) return nullptr;
+    const Expr* ke = ix->index.get();
+    std::string_view text;
+    char buf[24];
+    long long i = 0;
+    bool isInt = true;
+    if (ke->kind == NK::IntLit) i = static_cast<const IntLit*>(ke)->v;
+    else if (ke->kind == NK::StrLit) { text = static_cast<const StrLit*>(ke)->v; isInt = false; }
+    else {
+        auto* kv = static_cast<const VarExpr*>(ke);
+        const Value* k = padPtrIn(kv, cur);
+        if (!k) k = cur->find(kv->name);
+        if (!k || !elemLaneKeyPlain(*k)) return nullptr;
+        if ((isInt = k->t == VT::Int)) i = k->i; else text = k->s.str();
+    }
+    if (ix->isHash) {
+        auto it = c->hash()->find(isInt ? intKeyText(i, buf) : text);
+        return it == c->hash()->end() ? nullptr : &it->second;
+    }
+    ValueList* l = c->arr();
+    return isInt && i >= 0 && i < (long long)l->size() ? &(*l)[(size_t)i] : nullptr;
+}
+
+// `my Int %h; %h<b> = "s"`: the refused store had made its key already
+void Interpreter::dropNewKeys(Value& h, size_t had) {
+    ParStripe gs(*this, h.hash());
+    while (h.hash()->size() > had) {   // (insertion order: the newest is the last)
+        std::string last;
+        for (auto& kv : *h.hash()) last = kv.first;
+        h.hash()->erase(last);
+    }
+}
+
+[[gnu::noinline]] void Interpreter::elemStoreHeld(Assign* a, Value&& rhs, const Expr* keyE, Value&& key, Value& out, bool sink) {
+    ParkedSubscriptsScope parked{*this};
+    if (keyE) parkSubscript(keyE, std::move(key));
+    HeldRhs hold(tctx(), a, std::move(rhs), srcFile_);
+    out = evalAssign(a, sink);
+}
+
+bool Interpreter::elemStoreLane(Assign* a, Value& out, bool sink) {
+    auto* ix = static_cast<Index*>(a->target.get());
+    if (a->op.size() != 1 || ix->multiDim || tctx().heldRhsFor == a || RAKUPP_RACE_ON()) return false;
+    // (a store beside other threads goes under the container's stripe: the full path's)
+    auto threads = [this] { return parallelMode_ && liveWorkers_.load(std::memory_order_acquire) > 0; };
+    Value* c = elemLanePlace(ix->base.get());
+    int ty;
+    if (!c || (ty = elemLanePlain(*c, ix->isHash)) < 0 || threads()) return false;
+    // (a native array is packed, or no business of this lane's; a name may say `:D` of its elements)
+    if (ty && touched(Touch::CoreName)) return false;
+    if (ix->base->kind == NK::VarExpr && elemSmileyOf(static_cast<VarExpr*>(ix->base.get())->name)) return false;
+
+    Expr* const ke = ix->index.get();
+    const NK kk = ke->kind;
+    Value kv;
+    const bool keyFirst = kk == NK::MethodCall || kk == NK::Call;
+    if (keyFirst) kv = subscriptKey(ke);
+    Value rv = evalValueOf(a->value.get());
+    // the key: a literal's text or number, a variable read where it is, anything else in `kv`
+    const Value* k = &kv;
+    const bool literal = kk == NK::IntLit || kk == NK::StrLit;
+    if (kk == NK::VarExpr) {
+        auto* kx = static_cast<VarExpr*>(ke);
+        if (const Value* p = padPtr(kx); p && elemLaneKeyPlain(*p)) k = p;
+    }
+    if (!literal && !keyFirst && k == &kv) kv = subscriptKey(ke);
+    auto held = [&] { elemStoreHeld(a, std::move(rv), k == &kv && !literal ? ke : nullptr, std::move(kv), out, sink); return true; };
+    if (!literal && !elemLaneKeyPlain(*k)) return held();
+    const bool isInt = literal ? kk == NK::IntLit : k->t == VT::Int;
+    if (!isInt && !ix->isHash) return held();
+    const long long i = !isInt ? 0 : literal ? static_cast<IntLit*>(ke)->v : (long long)k->i;
+
+    if (rv.t == VT::Hash && rv.hashKind == proxyKind()) return held();
+    if (RAKUPP_UNLIKELY(rv.natBits() || rv.natSigned || rv.natFloat)) dropNativeTags(rv);   // (a boxed element takes the value)
+    // (the container as it is now: either side may have filled it, or put another in its place)
+    if (!(kk == NK::IntLit || kk == NK::StrLit) || (a->value->kind != NK::IntLit && a->value->kind != NK::StrLit)) {
+        c = elemLanePlace(ix->base.get());
+        if (!c || elemLanePlain(*c, ix->isHash) != ty || threads()) return held();
+    }
+    if (rv.t == VT::Nil) rv = nilElemDefault(rv, *c);   // (a reset, whatever the type)
+    else if (ty && !plainOfType(rv, ty)) return held();
+    rv.readonly = rv.immutableBind = false;
+    if ((rv.t == VT::Array || rv.t == VT::Hash || rv.t == VT::Range) && !rv.itemized) rv.itemized = true;
+
+    Value* slot;
+    if (ix->isHash) {
+        char buf[24];
+        slot = &(*c->hash())[isInt ? intKeyText(i, buf) : literal ? std::string_view(static_cast<StrLit*>(ke)->v) : k->s.str()];
+    }
+    else {
+        if (c->packedLive()) {   // (an untyped array that packed itself: a word stays one)
+            PackedArr* pa = c->packed();
+            if (i >= 0 && i <= (long long)pa->w.size() && plainWordValue(rv, pa->isNum)) {
+                if (i == (long long)pa->w.size()) { if (i >= (1LL << 20)) growToIndexCheck(i); pa->w.push_back(0); }
+                if (pa->isNum) std::memcpy(&pa->w[(size_t)i], &rv.n, 8); else pa->w[(size_t)i] = rv.i;
+                if (anyRwLinks_) rwWriteThrough(ix);
+                out = std::move(rv);
+                return true;
+            }
+        }
+        ValueList& l = *c->arr();
+        if (i < 0 || i > (long long)l.size()) return held();   // (a store past the end leaves a gap)
+        if (i == (long long)l.size()) { if (i >= (1LL << 20)) growToIndexCheck(i); l.push_back(Value::hole()); }
+        slot = &l[(size_t)i];
+    }
+    // (an element bound to a value, to a variable or to a Proxy)
+    if (slot->readonly || slot->isCell() || slot->natBits() || (slot->t == VT::Hash && slot->hashKind == proxyKind())) return held();
+    *slot = std::move(rv);
+    if (!sink) out = *slot;
+    if (anyRwLinks_) rwWriteThrough(ix);
+    return true;
 }
 
 // `my $p = Point.new(…)`, `my $n = $obj.count` on the declaration lane

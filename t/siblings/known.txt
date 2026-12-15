@@ -669,3 +669,5 @@ a-loop-s-variable-is-this-iteration-s-element/a-substitution-that-does-not-match
 a-typed-scalar-takes-its-type-and-nothing-else/a-class-that-inherits-the-type
 a-thread-s-match-and-error-are-its-own/the-routine-does-not-see-a-worker-s
 a-routine-s-match-and-error-are-its-own/a-catch-in-a-block
+an-element-s-store-is-that-element-s-alone/hash-junction-key
+an-element-s-store-is-that-element-s-alone/hash-object-key

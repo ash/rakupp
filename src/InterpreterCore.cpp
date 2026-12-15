@@ -12142,9 +12142,9 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         if (base) {
             tcx.lastLvalueElemType = elemTypeForStore(*base, idx->isHash);
             if (const char sm = ofTypeSmiley(base->ofType()); sm && !tcx.lastLvalueElemType.empty()) (tcx.lastLvalueElemType += ':') += sm;   // (`Int:D`)
-            if (!tcx.lastLvalueElemType.empty() && !idx->isHash && base->t == VT::Array && base->arr()) {
+            if (!tcx.lastLvalueElemType.empty() && (idx->isHash ? base->t == VT::Hash && base->hash() : base->t == VT::Array && base->arr())) {
                 tcx.lastLvalueGrowBase = base;
-                tcx.lastLvalueGrowSize = base->arr()->size();
+                tcx.lastLvalueGrowSize = idx->isHash ? base->hash()->size() : base->arr()->size();
             }
         }
         // assignment to an adverbed multidim subscript (`%h{a;b;c}:!exists = v`)
@@ -13539,7 +13539,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
     // one of them out, so a lane node has nothing to ask of them.
     {
         // Verdict values: 0 none, 1 plain `=`, 2 `+=`, 3 `-=`, 4 `*=`, 5 `~=`
-        // (6 `my $x = EXPR`, 7 a packed store, 8 `$!attr = EXPR`, 9 `my int $x = EXPR`,
+        // (6 `my $x = EXPR`, 7 a packed store, 8 `$!attr = EXPR`, 9 `my int $x = EXPR`, 22 an element's store,
         // 11–15 the ops of 1–5 on a name bound to a shared cell: cellLaneSlot)
         // (TARG-PLAN.md, the op= extension — whitelisted compounds whose full
         // path ends in the same applyArith this lane calls).
@@ -13557,6 +13557,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                     cls = 9;
                 else if (a->target && a->target->kind == NK::Index && packedStoreShape(a))
                     cls = 7;
+                else if (elemStoreShape(a)) cls = 22;
                 else if (a->target && a->target->kind == NK::VarExpr && !a->userOp) {
                     auto* tv = static_cast<VarExpr*>(a->target.get());
                     if (!tv->declare && tv->padSlot >= 0 && !tv->name.empty() &&
@@ -13589,9 +13590,9 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                 a->simpleSlot = cls;
                 sv = cls;
             }
-            if (sv == 7) {
+            if (sv == 7 || sv == 22) {
                 Value out;
-                if (packedElemStore(a, out)) return sink ? Value::any() : out;
+                if ((sv == 7 && packedElemStore(a, out)) || elemStoreLane(a, out, sink)) return sink ? Value::any() : out;
             }
             else if (sv == 8) {
                 // (null: nothing was evaluated, and the full path below decides)
@@ -16889,9 +16890,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             // BSON::Simple's decoder reuses one `my Mu $value` for every element,
             // so the first assignment after a subdocument reached Hash::Ordered's
             // STORE with a single non-Pair value and died on an odd element count.
-            bool scalarTarget = a->target->kind == NK::VarExpr &&
+            // (…and an ELEMENT is a scalar that holds its object too)
+            bool scalarTarget = elemTarget || (a->target->kind == NK::VarExpr &&
                 !static_cast<VarExpr*>(a->target.get())->name.empty() &&
-                static_cast<VarExpr*>(a->target.get())->name[0] == '$';
+                static_cast<VarExpr*>(a->target.get())->name[0] == '$');
             if (!scalarTarget) {
                 ValueList sargs;
                 // A slurpy `*@values` FLATTENS a Hash into its pairs, so

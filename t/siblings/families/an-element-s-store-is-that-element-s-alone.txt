@@ -1,0 +1,211 @@
+# Written 2026-12-15 beside the element-store lane (BOTTLENECK-PLAN 3.2): a
+# plain `=` into one element of an array or a hash goes past the assignment
+# ladder when the container and the value are plain.
+#
+# The class: `@a[i] = v`, `%h{k} = v` evaluates each side once, puts the value
+# in that element's container and nowhere else, and answers that container.
+# What the container says of its elements (a type, a default, a size, a key
+# type, read-only) is asked whatever the value and the key are written as.
+
+=== array-literal-index
+my @a = 1, "b", 3; @a[1] = 5; say @a.raku;
+=== array-variable-index
+my @a = 1, "b", 3; my $i = 2; @a[$i] = "z"; say @a.raku;
+=== array-computed-index
+my @a = 1, "b", 3; my $i = 1; @a[$i + 1] = "z"; @a[$i - 1] = "y"; say @a.raku;
+=== array-append-at-end
+my @a = "a", 2; @a[2] = "c"; @a[@a.elems] = "d"; say @a.raku;
+=== array-past-the-end
+my @a = "a", 2; @a[5] = "c"; say @a.raku; say @a[3]:exists; say @a.elems;
+=== array-negative-index
+my @a = "a", 2; my $i = -1; try { @a[$i] = 3 }; say $!.^name; say @a.raku;
+=== array-last-element
+my @a = "a", 2; @a[*-1] = 3; say @a.raku;
+=== array-rat-index
+my @a = "a", 2, 3; my $i = 1.7; @a[$i] = "r"; say @a.raku;
+=== array-string-index
+my @a = "a", 2, 3; my $i = "1"; @a[$i] = "r"; say @a.raku;
+=== array-element-index
+my @a = "a", 2, 3; my @b = 2, 0; @a[@b[0]] = "r"; say @a.raku;
+=== a-list-in-a-scalar-as-index
+my @a = "a", 2, 3; my $i = (0, 1); @a[$i] = "r"; say @a.raku;
+=== a-method-key-that-is-a-list
+my %h; my $s = "a b"; %h{$s.words} = 1, 2; say %h.sort.raku;
+=== a-method-key-that-is-one-word
+my %h; my $s = "ab"; %h{$s.uc} = 1; say %h.raku;
+=== a-sub-key-that-is-a-list
+my %h; sub k { <a b> }; %h{k()} = 1, 2; say %h.sort.raku;
+=== a-sub-key-that-is-one-word
+my %h; sub k { "a" }; %h{k()} = 1; say %h.raku;
+=== hash-word-key
+my %h; %h<a> = 1; %h<b> = 2; %h<a> = 3; say %h.sort.raku;
+=== hash-interpolated-key
+my %h; for 1..3 -> $i { %h{"k$i"} = $i }; say %h.sort.raku;
+=== hash-int-key
+my %h; %h{3} = "x"; %h{"3"} = "y"; say %h.raku;
+=== hash-num-rat-bool-keys
+my %h; %h{1e0} = 1; %h{1.5} = 2; %h{True} = 3; say %h.sort.raku;
+=== hash-undefined-key
+my %h; my $k; { quietly %h{$k} = 1 }; say %h.raku;
+=== hash-enum-key
+enum E <P Q>; my %h; %h{Q} = 1; my $e = P; %h{$e} = 2; say %h.sort.raku;
+=== hash-allomorph-key
+my %h; my $k = <42>; %h{$k} = 1; say %h.raku;
+=== hash-object-key
+class K { method Str { "kk" } }; my %h; my $k = K.new; %h{$k} = 1; say %h.raku;
+=== hash-junction-key
+my %h; my $k = "a" | "b"; %h{$k} = 1; say %h.sort.raku;
+=== object-hash-key
+my %h{Any}; my $k = 1; %h{$k} = "i"; %h{"1"} = "s"; say %h.keys.map(*.^name).sort; say %h{1};
+=== object-hash-typed-key
+my %h{Int}; my $k = "a"; try { %h{$k} = 1 }; say $!.^name; say %h.elems;
+=== array-value-is-an-item
+my @a = 1, "b"; @a[0] = [1, 2]; say @a.raku; say @a.flat.elems; my %h; %h<k> = [3, 4]; say %h<k>.raku;
+=== hash-value-is-an-item
+my @a = 1, "b"; my %v = a => 1; @a[0] = %v; say @a.raku; %v<a> = 2; say @a[0]<a>;
+=== array-variable-value-shares
+my @v = 1, 2; my %h; %h<k> = @v; @v.push(3); say %h<k>.elems; say %h.raku;
+=== range-value
+my @a = "a", "b"; my $r = 1..3; @a[0] = $r; @a[1] = 4..5; say @a.raku; say @a.elems;
+=== list-value
+my @a = "a", "b"; my $l = (1, 2); @a[0] = $l; @a[1] = (3, 4); say @a.raku;
+=== seq-value
+my @a = "a", "b"; @a[0] = (1, 2).map(* + 1); say @a[0].elems; say @a.elems;
+=== nil-value
+my @a = 1, "b"; @a[0] = Nil; say @a.raku; my %h = a => 1; %h<a> = Nil; say %h.raku;
+=== nil-value-from-a-sub
+sub n { Nil }; my @a = 1, "b"; @a[0] = n(); say @a.raku; my Int @i = 1, 2; @i[0] = n(); say @i.raku;
+=== type-object-value
+my @a = 1, "b"; @a[0] = Int; my %h; %h<a> = Str; say @a.raku, %h.raku;
+=== pair-and-code-values
+my @a = 1, "b"; @a[0] = (k => 1); @a[1] = { $_ + 1 }; say @a[0].raku; say @a[1](2);
+=== set-and-date-values
+my %h; %h<s> = set(1); %h<d> = Date.new("2026-01-02"); say %h<s>.raku; say %h<d>;
+=== failure-value
+my %h; sub f { fail "no" }; %h<a> = f(); say %h<a>.^name; say %h<a>.defined;
+=== native-value-is-boxed
+my int $n = 5; my @a = "a", 2; @a[0] = $n; @a[0] = @a[0] + 2 ** 70; say @a.raku; my int8 $b = 100; my %h; %h<a> = $b; %h<a> += 100; say %h.raku;
+=== allomorph-value
+my @a = "a", 2; @a[0] = <5>; say @a.raku;
+=== enum-value
+enum C <Red Green>; my %h; %h<c> = Green; say %h<c>.raku; say %h<c>.^name;
+=== the-answer-is-the-container
+my @a = "a", 2; my $x = (@a[0] = 7); say $x; my %h; (%h<a> = 3)++; say %h.raku;
+=== chained
+my %h; my @a = "a", 2; my $x = %h<k> = @a[1] = 9; say $x, %h.raku, @a.raku;
+=== the-value-is-evaluated-once
+my $n = 0; sub v { $n++; "v$n" }; my Int @i; try { @i[0] = v() }; my %h; %h<a> = v(); my @b is default(3); @b[0] = v(); say $n;
+=== the-key-is-evaluated-once
+my $n = 0; sub k { $n++; "k$n" }; my %h; %h{k()} = 1; %h{"x" ~ k()} = 2; my @a = "a", 2; @a[$n++] = 3; say $n; say %h.sort.raku; say @a.raku;
+=== the-value-changes-the-index
+my @a = "a", "b", "c"; my $i = 0; sub v { $i = 2; "v" }; @a[$i] = v(); say @a.raku;
+=== the-value-reads-the-element
+my %h = a => 1; %h<a> = %h<a> + 1; my @a = "x", "y"; @a[0] = @a[0] ~ @a[1]; say %h.raku, @a.raku;
+=== the-value-fills-the-same-container
+my %h; sub v { %h{$_} = $_ for "a".."j"; 99 }; %h<z> = v(); say %h.elems; say %h<z>;
+=== the-value-replaces-the-container
+my @a = "a", "b"; sub v { @a = <x y z>; 5 }; @a[0] = v(); say @a.raku;
+=== the-value-dies
+my %h = a => 1; try { %h<a> = die "no" }; try { %h<b> = die "no" }; say %h.raku;
+=== the-value-says-next
+my @a; for ^4 -> $i { @a[$i] = $i %% 2 ?? "e$i" !! next }; say @a.raku;
+=== the-value-returns
+my %h = a => 1; sub f { %h<a> = return 5; 6 }; say f(), %h.raku;
+=== typed-array-takes-its-type
+my Int @a = 1, 2; @a[0] = 5; @a[3] = 7; say @a.raku; try { @a[1] = "x" }; say $!.^name; say @a.raku;
+=== typed-array-refusal-does-not-grow
+my Int @a = 1, 2; try { @a[5] = "x" }; say $!.^name; say @a.elems;
+=== typed-hash-takes-its-type
+my Int %h; %h<a> = 5; try { %h<b> = "x" }; say $!.^name; say %h<a>; my Str %s; %s<a> = "t"; try { %s<a> = 5 }; say %s<a>;
+=== typed-array-of-a-class
+class P { has $.n }; my P @a; @a[0] = P.new(n => 1); try { @a[1] = 5 }; say $!.^name; say @a[0].n;
+=== typed-array-takes-an-allomorph
+my Int @a; @a[0] = <5>; say @a[0].^name; my Str %h; %h<a> = <5>; say %h<a>.^name;
+=== definite-element-type
+my Int:D @a = 1, 2; try { @a[0] = Int }; say $!.^name; @a[0] = 3; say @a[0];
+=== a-subset-element-type
+subset Even of Int where * %% 2; my Even @a; @a[0] = 4; try { @a[1] = 3 }; say $!.^name; say @a[0];
+=== a-coercing-element-type
+my Int() @a; @a[0] = "5"; say @a[0].raku; my Str() %h; %h<a> = 5; say %h<a>.raku;
+=== a-native-array-wraps-or-refuses
+my int8 @a = 1, 2; @a[0] = 127; say @a[0]; my int @b = 1, 2; try { @b[0] = "x" }; say $!.defined; say @b[0]; my num @n; @n[1] = 2e0; say @n;
+=== an-array-with-a-default
+my @a is default(7) = 1, 2; @a[0] = Nil; @a[3] = 4; say @a[0], @a[2], @a[3]; my %h is default(9); %h<a> = 1; %h<a> = Nil; say %h<a>, %h<z>;
+=== a-shaped-array
+my @a[3]; @a[1] = 5; try { @a[3] = 1 }; say $!.defined; say @a[1];
+=== a-lazy-array
+my @a = 1..Inf; @a[2] = "x"; say @a[^4].raku;
+=== a-list-refuses
+my $l = (1, 2); try { $l[0] = 5 }; say $!.^name; say $l.raku;
+=== a-constant-refuses
+my @b := (1, 2); try { @b[0] = 5 }; say $!.^name; say @b.raku;
+=== a-map-refuses
+my %m := Map.new("a", 1); try { %m<a> = 2 }; say $!.defined; try { %m<b> = 2 }; say %m<a>, %m.elems;
+=== a-set-hash-takes-a-bool
+my $s = SetHash.new(<a b>); $s<a> = False; $s<c> = True; say $s.keys.sort.raku; my $b = BagHash.new; $b<x> = 3; $b<y> = 0; say $b.raku;
+=== a-scalar-vivifies
+my $h; $h<a> = 1; my $a; $a[1] = 2; say $h.raku, $a.raku;
+=== a-scalar-holding-a-value-refuses
+my $s = "str"; try { $s<a> = 1 }; say $!.defined; say $s;
+=== a-scalar-holding-a-container
+my $h = {a => 1}; $h<b> = 2; my $a = ["x", 2]; $a[0] = 1; say $h.sort.raku, $a.raku;
+=== a-nested-array
+my @m = [1, "a"], [2, "b"]; my $i = 1; @m[$i][0] = 9; @m[0][3] = 8; say @m.raku;
+=== a-nested-hash
+my %h; %h<a><b> = 1; %h<a><c> = 2; %h<x>[2] = 3; say %h<a>.sort.raku; say %h<x>.raku;
+=== a-hash-of-arrays
+my %h = a => [1, "x"]; %h<a>[0] = 5; my $k = "a"; %h{$k}[1] = "y"; say %h.raku;
+=== a-nested-list-refuses
+my @a = (1, 2), 3; try { @a[0][1] = 5 }; say $!.^name; say @a.raku;
+=== an-attribute-array
+class C { has @!a = 1, "b"; method s($i, $v) { @!a[$i] = $v; self }; method g { @!a } }; my $c = C.new; $c.s(0, "z").s(3, 4); say $c.g.raku; say C.new.g.raku;
+=== an-attribute-hash
+class C { has %.h; has Int %.n; method s($k, $v) { %!h{$k} = $v; %!n{$k} = $v } }; my $c = C.new; $c.s("a", 1); try { $c.s("b", "x") }; say $!.^name; say $c.h.sort.raku; say $c.n.raku;
+=== a-scalar-attribute-holding-a-hash
+class C { has $.h = {}; method s { $!h<a> = 1; $.h<b> = 2; self } }; say C.new.s.h.sort.raku;
+=== a-parameter-array
+sub f(@p) { @p[0] = "z" }; my @a = 1, "b"; f(@a); say @a.raku; sub g(@p is copy) { @p[0] = "q"; @p }; say g(@a).raku; say @a.raku;
+=== a-parameter-hash
+sub f(%p) { %p<a> = 5 }; my %h = a => 1; f(%h); say %h.raku; sub g(%p is copy) { %p<a> = 6 }; g(%h); say %h.raku;
+=== a-slurpy-array
+sub f(*@p) { @p[0] = "z"; @p }; my $x = 1; say f($x, 2).raku; say $x;
+=== the-topic-is-the-container
+my @r = {a => 1}, {a => 2}; for @r { $_<b> = $_<a> + 1 }; say @r.map(*<b>).raku; given my %h { $_<k> = 1 }; say %h.raku;
+=== an-our-container
+our @a = 1, "b"; @a[0] = 5; say @OUR::a.raku; our %h; %h<a> = 1; say %OUR::h.raku;
+=== a-state-container
+sub f($v) { state %s; %s{$v} = 1; %s.elems }; f("a"); f("b"); say f("a");
+=== a-closed-over-container
+my %h; my &f = -> $k { %h{$k} = 1 }; f("a"); f("b"); say %h.sort.raku;
+=== a-bound-element
+my $x = 1; my @a = 5, "b"; @a[0] := $x; @a[0] = 9; say $x; my %h; %h<a> := $x; %h<a> = 10; say $x, @a[0];
+=== a-bound-value-refuses
+my %h; %h<a> := 5; try { %h<a> = 6 }; say $!.defined; say %h<a>;
+=== a-proxy-in-an-element
+my $s = 1; my @a = 5, "b"; @a[0] := Proxy.new(FETCH => { $s }, STORE => -> $, $v { $s = $v * 2 }); @a[0] = 4; say $s;
+=== a-proxy-value-is-read
+my $n = 0; my $p := Proxy.new(FETCH => { ++$n }, STORE => -> $, $v { }); my %h; %h<a> = $p; my $m = $n; say %h<a> == %h<a>; say $n == $m;
+=== a-pair-sees-the-store
+my %h = a => 1; my $p = %h.pairs[0]; %h<a> = 5; say $p.value; my @a = 1, "b"; my $r := @a[0]; @a[0] = 7; say $r;
+=== a-copy-does-not-see-the-store
+my @a = 1, "b"; my @b = @a; @a[0] = 9; my %h = k => 1; my %g = %h; %h<k> = 2; say @b.raku, %g.raku;
+=== an-object-with-its-own-protocol
+class D { has %.s; method AT-KEY($k) { %!s{$k} }; method ASSIGN-KEY($k, $v) { %!s{$k} = $v * 2 } }; my $d = D.new; $d<a> = 4; say $d<a>;
+=== a-class-that-is-a-hash
+class H is Hash { }; my $h = H.new; $h<a> = 1; say $h<a>; my %h is H; %h<b> = 2; say %h<b>;
+=== a-replaced-object-with-a-store
+class S { has $.v is rw; method STORE($x) { $!v = $x } }; my $s = S.new(v => 1); my @a = $s, "b"; @a[0] = 5; say @a.raku; say $s.v;
+=== a-packed-array-and-a-called-value
+sub f($v) { $v }; my @a = ^10; @a[3] = f(50); @a[4] = f("s"); @a[10] = f(7); say @a.raku; say @a.sum if @a[4] = 4;
+=== deleted-then-stored
+my %h = a => 1, b => 2; %h<a>:delete; %h<a> = 3; say %h.sort.raku; my @a = 1, "b", 3; @a[2]:delete; @a[2] = 4; say @a.raku;
+=== through-a-temp
+my %h = a => 1; sub f { temp %h<a> = 5; %h<a> }; say f(), %h<a>;
+=== a-store-in-a-condition
+my %seen; my @u; for <a b a c b> -> $w { next if %seen{$w}; %seen{$w} = True; @u[+@u] = $w }; say @u.raku;
+=== a-nested-store-in-the-key
+my @a = "x", "y", "z"; my $i; @a[$i = 1] = "q"; say @a.raku, $i;
+=== a-nested-store-in-the-value
+my @a = "x", "y"; my %h; @a[0] = (%h<k> = 5) + 1; say @a.raku, %h.raku;
+=== a-user-type-of-a-core-name
+{ my class Int { }; my Int @a; @a[0] = Int.new; try { @a[1] = 5 }; say $!.defined; say @a[0].^name };
