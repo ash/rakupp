@@ -28,6 +28,7 @@ export RAKUDO=$HOME/.rakubrew/versions/moar-2026.11/install/bin/rakudo   # the d
 | `stack.zsh` | how much stack is a call level, and how deep does a recursion go? | built in, 5 shapes | bytes per level; deepest rung reached |
 | `frames.zsh` | which C++ functions hold that stack? | one program that sleeps at the point of interest | bytes per frame, from lldb on the `-g` build |
 | `prof.zsh` | where is the time, by function or line? | one program | self-time share, from `sample` |
+| `steps.zsh` | what does one statement execute? | one program with a loop | instructions per function and per source line, exact, from lldb single-stepping the `-g` build |
 | `buckets.py` | …and by kind of work? | `prof.zsh` output | share per bucket |
 
 The lanes, where a script takes `-l`:

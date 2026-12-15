@@ -512,10 +512,64 @@ more hash, which `~~` paid three times a match for `$_`; the layout records
 where its `$_` is (`PadLayout::topicAt`) and `type-user` is 5,294 where it
 was 5,341. t/siblings/families/a-loop-s-variable-is-this-iteration-s-element.txt.
 
-What the measuring showed beside it, none of it done: a statement costs
-about 550 instructions before it does anything (`$y = 3` in a loop body),
-a `my $y = 3` in a loop body about 900, and a `given` about 3,000 to enter,
-of which its read of `$_` is 100.
+**What a statement costs, 2026-12-15 (measured, nothing changed).** Each
+figure is one statement in the body of `for @a -> $x { … }`, on the walk,
+counted by single-stepping it (`steps.zsh`, new in the kit); a figure that
+ends in 00 is the loop with the statement less the loop without, to the
+nearest hundred. The default lane gives the same figures in such a loop. A `for` over an integer Range or a
+`while` whose body a kernel takes runs the same stores at 60 to 370.
+
+| statement | instructions | where they go |
+|---|--:|---|
+| `3` | 277 | `exec` 119, `eval` 59, the block's statement loop 50, `sinkValue` 33 |
+| `$y` | 405 | |
+| `$y = 3` | 559 | `evalAssign` itself 238, `exec` 79, the literal 64, the block's loop 50, the lock test 38, the store 36, the answer 36 |
+| `$y = $x + 1` | 600 | |
+| `$s += 1`, `$s++` | 616, 607 | |
+| `my $w = 3` | 743 | two hashes of the name 218 |
+| `my $z` | 1,110 | `evalVarExpr` 315, two hashes of the name 218 |
+| `@q[0] = 3`, `@q` packed Ints | 615 | the packed lane |
+| `@q[0] = 3`, any other array | 3,376 | `evalAssignInner` 1,223, `lvalue` four times 717, `evalAssign` 332 |
+| `%h<a> = 3` | 3,372 | the same |
+| `%h<a> += 1` | 2,900 | (`%h<a>++` is 1,200) |
+| `my Int $t` … `$t = 3`, `$t = $x` | 4,924 | `evalAssignInner` 1,356, nine look-ups by name 1,000, `evalAssign` 502 |
+| `my Str $t` … `$t = 'b'` | 5,000 | the same; `typed-store-str` in `ops.tsv` |
+| `$o.v = 3` (`is rw`) | 4,600 | |
+| `@q[1][0] = 3` | 4,700 | |
+| `%y = a => 1` | 5,500 | |
+| `@y = 1, 2` | 7,900 | |
+| `($p, $q) = 1, 2` | 8,000 | `list-assign` in `ops.tsv` |
+
+What the table says:
+
+- **A plain store to a plain scalar has no hot spot.** Its 559 are spread
+  over 60 source lines. `evalAssign` spends 54 entering and leaving (it is a
+  large function), 60 on three shapes it is not (`&name =`, a List on the
+  right, the lane's class), 43 finding the slot, 45 on the lane's guards. A
+  handler set once on the node (`Expr::handler`, as a Binary has) would skip
+  the first two: about 110 of 559.
+- **Every statement pays 129 before its expression runs**: `exec` 79 and the
+  block's statement loop 50, of which 30 move a result nobody reads.
+- **A store that misses the lane pays 1,200 to 1,400 in `evalAssignInner`
+  before it stores.** The function is 3,460 lines, one shape of assignment
+  after another, each opening with `opEq(a->op, "=") && a->target->kind == …`:
+  98 such tests, a compare of the operator's text each, and an element store
+  passes 50 of them on the way down. It also calls `lvalue` three times to
+  look before the call that stores.
+- **Three everyday stores miss the lane.** An element of an array that is
+  not packed Ints, or of any hash: 3,376 against 615. A `my Int $t` given
+  anything but an Int op of two Ints (`$t = 3`, `$t = $x`, `$t = f()`), and
+  every `my Str`, `my Num`, `my Bool`: 4,924 against 559 (`intTypedStore`
+  answers `=` only through the fused Int store).
+- **A declaration hashes its name twice** (`Env::local`, `Env::define`: 109
+  each), and the loop variable once an iteration, with the slot known to the
+  node.
+
+In the order of what a fix would return: the typed scalar store (4,300 of
+4,924), the element store (2,500 of 3,376), `%h<k> op= v` (1,700 of 2,900),
+the declaration by slot (200 of 743 and of 1,110), the scalar store's
+handler (110 of 559), the unread result (30 a statement). List assignment
+and `@y = …` are larger than any of these and were not looked into.
 
 What is left of this task, in the order the numbers give: a bare block
 that writes its topic keeps the name map and the general path, and so do a
