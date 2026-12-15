@@ -489,6 +489,29 @@ install.raku beside this binary". Nothing is written to `libexec/rakupp/` any
 more; a copy left there by an older install is read by nothing, and can be
 deleted.
 
+### macOS: “rakupp” Not Opened
+
+The macOS binary is **not notarized**, so Gatekeeper refuses it — “Apple could
+not verify “rakupp” is free of malware” — when the archive was downloaded in a
+browser and unpacked in Finder. The browser marks the download as quarantined,
+and Finder passes the mark on to what it unpacks. `tar` does not, so unpack it
+in a terminal:
+
+```sh
+tar -xzf ~/Downloads/rakupp-macos-universal.tar.gz -C ~/Downloads
+```
+
+If it is unpacked already, click **Done** rather than **Move to Bin**, and take
+the mark off. That skips Gatekeeper's check for this directory, so do it only
+for an archive that came from the Releases page:
+
+```sh
+xattr -dr com.apple.quarantine ~/Downloads/rakupp
+```
+
+The one-liner at the top of this page downloads with `curl`, which sets no such
+mark, and checks the archive against its `.sha256`.
+
 ## Build from source
 
 ```sh

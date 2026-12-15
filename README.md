@@ -52,6 +52,12 @@ your `PATH`. Then open a new terminal.
 rakupp upgrade        # later: replace it with the latest release, in place
 ```
 
+For a particular release instead of the latest, name it:
+
+```sh
+curl -fsSL https://raku.online/install.sh | sh -s -- --version v5.11.0
+```
+
 Or run it from **Docker**, with nothing installed at all — every release is an
 image for `linux/amd64` and `linux/arm64`:
 
@@ -76,7 +82,9 @@ Or unpack a **prebuilt archive** — macOS universal, Linux x86_64 and ARM64
 (static libstdc++, glibc 2.18+), the same two for musl (Alpine 3.21+), Linux
 RISC-V (riscv64, glibc 2.35+), OpenBSD, Windows x64 — from the
 [Releases page](https://github.com/ash/rakupp/releases/latest) and put its
-`bin/` on your `PATH`.
+`bin/` on your `PATH`. On macOS, unpack it with `tar` in a terminal:
+the binary is not notarized, and a browser download unpacked in Finder is
+[blocked by Gatekeeper](docs/guide/INSTALL.md#macos-rakupp-not-opened).
 
 **Which version.** Install a release. `main` is where development happens,
 and it can be broken between releases. The newest minor gets fixes as `x.y.z`
