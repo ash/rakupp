@@ -2208,6 +2208,7 @@ struct ExecContext {
     // store it (typedStore) and held for the full path, which takes it where
     // it would evaluate that side (Interpreter::rhsOf). Null but for that window.
     const Assign* heldRhsFor = nullptr;
+    const Assign* wholeOpFor = nullptr;   // the `C[k] op= v` elemOpLane has given back to the full path
     Value heldRhs;
 };
 // A list method that runs a block once an element (`.map`, `.grep`, `.first`)
@@ -5792,9 +5793,10 @@ private:
     Value declCallLane(Assign* a, bool sink);      // …the one for a method call on the right (16): the assignment's value
     static bool packedStoreShape(const Assign* a);   // `@a[$i] = EXPR` may take the packed-store lane
     bool packedElemStore(Assign* a, Value& out);   // …and takes it, when @a is packed (PACKED-ARRAY-PLAN)
-    bool quantOpStore(Assign* a, Value& out);       // `$sh<k> op= v` on one
+    bool quantOpStore(Assign* a, Value& out, bool lane = false);       // `$sh<k> op= v` on one
     void dropNewKeys(Value& h, size_t had);          // a refused store into a typed hash leaves no key behind
     static bool elemStoreShape(const Assign* a);     // `@a[KEY] = EXPR`, `%h{KEY} = EXPR` may take the element-store lane
+    bool elemOpLane(Assign* a, Value& out, bool sink);      // `%h{$k} += v`, `@a[$i] //= v`: the same for an OP=
     bool elemStoreLane(Assign* a, Value& out, bool sink);   // …and takes it, when the container and the value are plain
     Value* elemLanePlace(Expr* be);                  // the container BASE names there, or null: creates nothing
     void elemStoreHeld(Assign* a, Value&& rhs, const Expr* keyE, Value&& key, Value& out, bool sink);   // …or the full path, with what the lane evaluated

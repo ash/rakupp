@@ -13600,7 +13600,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
             }
             if (sv == 7 || sv == 22) {
                 Value out;
-                if ((sv == 7 && packedElemStore(a, out)) || elemStoreLane(a, out, sink)) return sink ? Value::any() : out;
+                if ((sv == 7 && packedElemStore(a, out)) || (a->op.size() == 1 ? elemStoreLane(a, out, sink) : elemOpLane(a, out, sink))) return sink ? Value::any() : out;
             }
             else if (sv == 8) {
                 // (null: nothing was evaluated, and the full path below decides)
@@ -17723,9 +17723,12 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         if (binop == "*" || binop == "**" || binop == "%%") slotStore(lv, Value::integer(1));
         else if (binop == "~") slotStore(lv, Value::str(""));
         // …and an operator with NO neutral element refuses (Rakudo's zero-arg candidate)
-        else if (binop == "%" || binop == "x")
-            throw RakuError{Value::typeObj("X::NoZeroArgMeaning"),
-                            "No zero-argument meaning for: infix:<" + binop + ">"};
+        else if (binop == "%" || binop == "x" || binop == "/" || binop == "gcd" || binop == "+<" || binop == "+>")
+            throw RakuError{Value::typeObj("X::NoZeroArgMeaning"), "No zero-argument meaning for: infix:" +
+                            (binop[0] == '+' ? "\xC2\xAB" + binop + "\xC2\xBB" : "<" + binop + ">")};
+        else if (binop == "div" || binop == "mod")
+            throw RakuError{Value::typeObj("X::AdHoc"), "Too few positionals passed; expected 2 arguments but got 0"};
+        else if (binop == "+&") slotStore(lv, Value::integer(-1));
         else if (binop == "+" || binop == "-") slotStore(lv, Value::integer(0));
         else if (isSetOpStr(binop) && !isSetPredicateStr(binop)) slotStore(lv, setEmpty(setOpMinTier(binop)));
     }

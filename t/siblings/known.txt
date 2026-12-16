@@ -681,3 +681,6 @@ a-compiled-store-asks-its-container/object-at-key-proxy
 a-compiled-store-asks-its-container/positional-store-into-a-hash
 a-compiled-store-asks-its-container/seq-store
 a-compiled-store-asks-its-container/typed-new-array
+an-op-assign-touches-one-element/a-slice-or-a-list-key
+an-op-assign-touches-one-element/a-string-that-is-a-number
+an-op-assign-touches-one-element/in-a-loop-with-a-control-word

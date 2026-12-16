@@ -566,7 +566,7 @@ What the table says:
   node.
 
 In the order of what a fix would return: the typed scalar store (4,300 of
-4,924; done the same day, below), the element store (2,500 of 3,376; done the same day, below), `%h<k> op= v` (1,700 of 2,900),
+4,924; done the same day, below), the element store (2,500 of 3,376; done the same day, below), `%h<k> op= v` (1,700 of 2,900; done 2026-12-16, below),
 the declaration by slot (200 of 743 and of 1,110), the scalar store's
 handler (110 of 559), the unread result (30 a statement). List assignment
 and `@y = …` are larger than any of these and were not looked into.
@@ -658,7 +658,31 @@ A container the lane does not take pays 200 to 380 for having been asked.
 
 Not done: a store past the end that leaves a gap, a container that has to
 be vivified first (`%h<new><b> = 3`) and any store while worker threads run
-go the full way; `%h<k> op= v` (2,900) has no lane.
+go the full way.
+
+**`%h<k> op= v` (done 2026-12-16).** The same lane for an `op=`
+(`Interpreter::elemOpLane`): `+ - * / % ~ ** +& +| +^ +< +> min max div mod`
+and `// || &&`, on what the store's lane takes as a container and a key.
+Instructions an iteration of `for 1..N { … }` in a routine, the loop's own
+690 included, on the tree walk (the first row's loop is a kernel otherwise):
+
+| body | before | after |
+| --- | ---: | ---: |
+| `%h<a> += 1` | 4,728 | 2,197 |
+| `%h<a> += 1e0` | 4,769 | 2,421 |
+| `%h<a> ~= "x"` | 4,627 | 2,356 |
+| `%h<a> //= 1` | 3,982 | 2,004 |
+| `%h<a> max= 1` | 4,745 | 2,799 |
+| `%h<a> /= 1` | 5,616 | 3,159 |
+| `$h<a> += 1` | 4,724 | 2,195 |
+| `%h<a><b> += 1` | 6,137 | 2,443 |
+| `my Int %h` … `%h<a> += 1` | 5,829 | 2,252 |
+| `my Int @a` … `@a[1] += 1` | 6,053 | 2,582 |
+| `$b<a> += 1`, a BagHash | 4,113 | 2,963 |
+
+An object on either side, an enum, a Duration, a bound element, a result the
+container's type refuses, an index past the end and any `op=` while worker
+threads run go the full way.
 
 What is left of this task, in the order the numbers give: a bare block
 that writes its topic keeps the name map and the general path, and so do a

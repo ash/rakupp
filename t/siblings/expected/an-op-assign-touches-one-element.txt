@@ -1,0 +1,252 @@
+=== arithmetic
+| 24.0
+| 576.0
+| 2.0
+[exit 0]
+=== word-operators
+| 1
+| 4
+[exit 0]
+=== bit-operators
+| [64, 12]
+[exit 0]
+=== string-operators
+| abc51.5abc51.5
+[exit 0]
+=== a-missing-key
+| (:a(5), :b(-5), :c(5), :d("5")).Seq
+[exit 0]
+=== a-missing-key-div
+| True
+| Any
+[exit 0]
+=== a-missing-key-max
+| (:a(5), :b(5)).Seq
+[exit 0]
+=== a-missing-index
+| [1, Any, "x"]
+[exit 0]
+=== an-undefined-element
+| [2, 3]
+[exit 0]
+=== key-kinds
+| ("1" => 4, "5" => 6, :A(5), :a1(2)).Seq
+[exit 0]
+=== key-runs-once-and-first
+| [k v k v]6
+[exit 0]
+=== key-runs-once-short-circuit
+| [k k v k v k v](:a(1), :ab(2), :ac(2)).Seq
+[exit 0]
+=== key-changed-by-the-right-side
+| (:a(6), :b(1)).Seq
+[exit 0]
+=== index-changed-by-the-right-side
+| [11 2 3]
+[exit 0]
+=== element-changed-by-the-right-side
+| 15
+[exit 0]
+=== element-deleted-by-the-right-side
+| {}
+[exit 0]
+=== container-replaced-by-the-right-side
+| 100 6
+[exit 0]
+=== container-grown-by-the-right-side
+| 6 6
+[exit 0]
+=== array-emptied-by-the-right-side
+| []
+[exit 0]
+=== right-side-dies
+| {}
+| {}
+[exit 0]
+=== typed-int
+| (a12 b3)
+| Array[Int].new(-4, 2)
+[exit 0]
+=== typed-int-refuses
+| X::TypeCheck::Assignment 3
+| X::TypeCheck::Assignment 3
+| 3
+[exit 0]
+=== typed-int-refuses-message
+| Type check failed for an element of @a; expected Int but got Rat (4.5)
+| Array[Int].new(3, 4)
+[exit 0]
+=== typed-str-num-rat-bool
+| (:a("xy"), :b("z")).SeqArray[Num].new(2e0, 6e0)0.75True
+[exit 0]
+=== typed-short-circuit
+| (a5 b8)
+| X::TypeCheck::Assignment Type check failed for an element of %h{'c'}; expected Int but got Str ("x")
+| False
+[exit 0]
+=== defor-answers
+| 5355(Any)
+| (:a(5), :b(3)).Seq
+[exit 0]
+=== op-answers
+| 3
+| x
+| 10
+| [2 10]
+[exit 0]
+=== truth-of-zero-and-empty
+| (:e(6), :f(7), :z(5)).Seq
+| [0 6]
+[exit 0]
+=== an-object-element
+| 5
+| 2
+| 3
+[exit 0]
+=== an-object-with-an-operator
+| 3
+[exit 0]
+=== a-user-operator-over-core
+| 6
+| big
+[exit 0]
+=== a-user-operator
+| 5[9 2]
+[exit 0]
+=== a-list-stored-by-defor
+| 1
+| $[4, 5, 6]
+| ${:d(1)}
+[exit 0]
+=== nil-stored-by-defor
+| {:a(Any)}
+| Array[Int].new(Int)
+[exit 0]
+=== nested
+| (:b(3), :c(3)).Seq${:y(4)}
+| [[1 2] [13 8]]
+[exit 0]
+=== through-a-scalar
+| (:a(3), :b("x")).Seq$[1, 7]
+[exit 0]
+=== an-attribute
+| (:a(2), :d(7), :s("q")).Seq[4]3
+[exit 0]
+=== a-default
+| 15 6 10
+[exit 0]
+=== a-bound-element
+| 6
+| True3
+[exit 0]
+=== an-alias-of-the-element
+| 6
+| 7
+| 7
+[exit 0]
+=== a-native-array
+| [6 2][1 4][-126 1]
+[exit 0]
+=== a-native-right-side
+| (:a(6), :b(5), :c(5.5)).Seq
+[exit 0]
+=== big-numbers
+| 18446744073709551617
+| 9223372036854775808
+| 9223372036854775807
+| 9223372036854775809
+[exit 0]
+=== packed-arrays
+| [2.5, "2x", 3]
+| [2e0, 1e0]
+| [7, 2]
+[exit 0]
+=== a-negative-index
+| True
+| [1 2]
+| [1 7]
+[exit 0]
+=== a-slice-or-a-list-key
+| (:a(6), :b(7)).Seq
+| 7
+[exit 0]
+=== a-key-that-is-no-string
+| ("0.5" => 4, "1.5" => 1, "2" => 3, :True(2)).Seq
+[exit 0]
+=== quant-hashes
+| (:b(1),).Seq
+| (b)
+| 3
+[exit 0]
+=== an-allomorph-and-an-enum
+| (:a(6), :b(3), :c(2), :d("A")).Seq
+[exit 0]
+=== instants-and-durations
+| Duration
+| Duration
+[exit 0]
+=== a-bool
+| (:a(2), :b(1)).Seq
+[exit 0]
+=== a-string-that-is-a-number
+| 6
+| 7
+| X::Str::Numeric
+[exit 1 X::Str::Numeric]
+=== unicode-append
+| 1
+| 12
+[exit 0]
+=== a-copy-keeps-its-value
+| (:a("x"), :n(1)).Seq
+| 2
+[exit 0]
+=== a-topic-container
+| (:a(11), :b(3)).Seq
+| (:a(12), :b(3)).Seq
+[exit 0]
+=== a-parameter
+| (:a(2), :n(2)).Seq["xz", 1]
+[exit 0]
+=== an-immutable-container
+| True1
+| True(1 2)
+[exit 0]
+=== a-proxy-right-side
+| (:a(6), :b(5), :c(5)).Seq
+[exit 0]
+=== word-count
+| (:a(3), :b(2), :c(1)).Seq
+| ("1" => "ad", "2" => "bbcc").Seq
+[exit 0]
+=== recursion-through-defor
+| 12586269025
+[exit 0]
+=== recursion-through-a-computed-key
+| 184756
+| 1("1" => 1, "2" => 1, "3" => 1, "4" => 1).Seq
+[exit 0]
+=== in-a-loop-with-a-control-word
+[exit 1 X::Syntax::ConditionalOperator::SecondPartGobbled]
+=== operators-with-no-neutral-value
+| a No zero-argument meaning for: infix:</>
+| c Too few positionals passed; expected 2 arguments but got 0
+| d Too few positionals passed; expected 2 arguments but got 0
+| e No zero-argument meaning for: infix:«+<»
+| f No zero-argument meaning for: infix:«+>»
+| g No zero-argument meaning for: infix:<gcd>
+| h No zero-argument meaning for: infix:<x>
+| i lives
+[exit 0]
+=== scalars-with-no-neutral-value
+| No zero-argument meaning for: infix:</>
+| Too few positionals passed; expected 2 arguments but got 0
+| 6
+[exit 0]
+=== a-proxy-that-moves-the-container
+| True
+| True
+[exit 0]
+=== a-proxy-that-takes-the-container-away
+| True
+[exit 0]

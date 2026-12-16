@@ -1,0 +1,136 @@
+# `C[k] op= v` reads one element, applies the operator and stores what comes
+# out, in an element that is there and one that is not, typed or not, whatever
+# the key is written as; the key and the right side each run once, the key
+# first, and `//=` `||=` `&&=` run the right side only when they store.
+=== arithmetic
+my %h = a => 10; %h<a> += 5; %h<a> -= 3; %h<a> *= 4; %h<a> /= 2; say %h<a>.raku; %h<a> **= 2; say %h<a>.raku; %h<a> %= 7; say %h<a>.raku;
+=== word-operators
+my %h = a => 17; %h<a> div= 5; %h<a> mod= 2; say %h<a>; %h<a> max= 9; %h<a> min= 4; say %h<a>;
+=== bit-operators
+my @a = 12, 5; @a[0] +&= 10; @a[1] +|= 8; @a[1] +^= 1; @a[0] +<= 3; say @a.raku;
+=== string-operators
+my %h = a => "ab"; %h<a> ~= "c"; %h<a> ~= 5; %h<a> ~= 1.5; %h<a> x= 2; say %h<a>;
+=== a-missing-key
+my %h; %h<a> += 5; %h<b> -= 5; %h<c> *= 5; %h<d> ~= 5; say %h.sort.raku;
+=== a-missing-key-div
+my %h; try { %h<a> /= 5 }; say $!.defined; say %h<a>.raku;
+=== a-missing-key-max
+my %h; %h<a> max= 5; %h<b> min= 5; say %h.sort.raku;
+=== a-missing-index
+my @a; @a[0] += 1; @a[2] ~= "x"; say @a.raku;
+=== an-undefined-element
+my @a = Any, Int; @a[0] += 2; @a[1] *= 3; say @a.raku;
+=== key-kinds
+my %h = a1 => 1, 5 => 1; my $k = "a"; my $n = 5; %h{"{$k}1"} += 1; %h{$n} += 2; %h{5} += 3; %h{$n - 4} += 4; %h{$k.uc} += 5; say %h.sort.raku;
+=== key-runs-once-and-first
+my @l; sub k { @l.push("k"); "a" }; sub v { @l.push("v"); 2 }; my %h = a => 1; %h{k()} += v(); %h{k() ~ ""} *= v(); say @l, %h<a>;
+=== key-runs-once-short-circuit
+my @l; sub k { @l.push("k"); "a" }; sub v { @l.push("v"); 2 }; my %h = a => 1; %h{k() ~ ""} //= v(); %h{k() ~ "b"} //= v(); %h{k() ~ "b"} &&= v(); %h{k() ~ "c"} ||= v(); say @l, %h.sort.raku;
+=== key-changed-by-the-right-side
+my %h = a => 1, b => 1; my $k = "a"; %h{$k} += do { $k = "b"; 5 }; say %h.sort.raku;
+=== index-changed-by-the-right-side
+my @a = 1, 2, 3; my $i = 0; @a[$i] += ++$i * 10; say @a;
+=== element-changed-by-the-right-side
+my %h = a => 1; %h<a> += do { %h<a> = 10; 5 }; say %h<a>;
+=== element-deleted-by-the-right-side
+my %h = a => 1; %h<a> += do { %h<a>:delete; 5 }; say %h.raku;
+=== container-replaced-by-the-right-side
+my $h = { a => 1 }; my $was = $h; $h<a> += do { $h = { a => 100 }; 5 }; say $h<a>, " ", $was<a>;
+=== container-grown-by-the-right-side
+my @a = 1; @a[0] += do { @a.push($_) for ^100; 5 }; my %h = a => 1; %h<a> += do { %h{$_} = 1 for ^100; 5 }; say @a[0], " ", %h<a>;
+=== array-emptied-by-the-right-side
+my @a = 1, 2; @a[0] += do { @a = (); 5 }; say @a.raku;
+=== right-side-dies
+my %h; try { %h<a> += die "x" }; say %h.raku; try { %h<a> //= die "x" }; say %h.raku;
+=== typed-int
+my Int %h = a => 1; %h<a> += 2; %h<b> += 3; %h<a> *= 4; say %h.sort.map({ .key ~ .value }); my Int @a = 1, 2; @a[0] -= 5; say @a.raku;
+=== typed-int-refuses
+my Int %h = a => 3; try { %h<a> /= 2 }; say $!.^name, " ", %h<a>; try { %h<a> ~= "x" }; say $!.^name, " ", %h<a>; try { %h<a> += 0.5 }; say %h<a>;
+=== typed-int-refuses-message
+my Int @a = 3, 4; try { @a[0] += 1.5 }; say $!.message; try { @a[1] //= "x" }; say @a.raku;
+=== typed-str-num-rat-bool
+my Str %s = a => "x"; %s<a> ~= "y"; %s<b> ~= "z"; my Num @n = 1e0, 2e0; @n[0] += 1e0; @n[1] *= 3e0; my Rat %r = a => 0.5; %r<a> += 0.25; my Bool %b; %b<a> ||= True; say %s.sort.raku, @n.raku, %r<a>, %b<a>;
+=== typed-short-circuit
+my Int %h; %h<a> //= 5; %h<a> //= 6; %h<b> ||= 7; %h<b> &&= 8; say %h.sort.map({ .key ~ .value }); try { %h<c> //= "x" }; say $!.^name, " ", $!.message; say %h<c>:exists;
+=== defor-answers
+my %h = a => 1; say (%h<a> //= 2), (%h<b> //= 3), (%h<a> ||= 4), (%h<a> &&= 5), (%h<z> &&= 6); say %h.sort.raku;
+=== op-answers
+my %h = a => 1; say (%h<a> += 2); say (%h<b> ~= "x"); my @a = 1, 2; say (@a[1] *= 5); my $r = (@a[0] += 1); $r = 99; say @a;
+=== truth-of-zero-and-empty
+my %h = z => 0, e => "", f => False; %h<z> ||= 5; %h<e> ||= 6; %h<f> ||= 7; %h<z> //= 8; say %h.sort.raku; my @a = 0, 1; @a[0] &&= 5; @a[1] &&= 6; say @a;
+=== an-object-element
+class C { has $.n; method Bool { $!n > 1 } }; my %h = a => C.new(n => 1), b => C.new(n => 2); %h<a> ||= 5; %h<b> ||= 6; say %h<a>; say %h<b>.n; my %g; %g<a> //= C.new(n => 3); %g<a> //= C.new(n => 4); say %g<a>.n;
+=== an-object-with-an-operator
+class V { has $.n }; multi infix:<+>(V $a, V $b) { V.new(n => $a.n + $b.n) }; my %h = a => V.new(n => 1); %h<a> += V.new(n => 2); say %h<a>.n;
+=== a-user-operator-over-core
+multi infix:<+>(Int $a, Int $b where * > 100) { "big" }; my %h = a => 1; %h<a> += 5; say %h<a>; %h<a> += 200; say %h<a>;
+=== a-user-operator
+sub infix:<mx>($a, $b) { $a max $b }; my %h = a => 1; %h<a> mx= 5; my @a = 9, 2; @a[0] mx= 3; say %h<a>, @a;
+=== a-list-stored-by-defor
+my %h; %h<a> //= (1, 2, 3); my @x = %h<a>; say @x.elems; %h<b> //= [4, 5]; %h<b>.push(6); say %h<b>.raku; %h<c> //= {}; %h<c><d> += 1; say %h<c>.raku;
+=== nil-stored-by-defor
+my %h; %h<a> //= Nil; say %h.raku; my Int @a; @a[0] //= Nil; say @a.raku;
+=== nested
+my %h = a => { b => 1 }; %h<a><b> += 2; %h<a><c> += 3; %h<x><y> += 4; say %h<a>.sort.raku, %h<x>.raku; my @m = [1, 2], [3, 4]; @m[1][0] += 10; my $i = 1; @m[$i][$i] *= 2; say @m;
+=== through-a-scalar
+my $h = { a => 1 }; $h<a> += 2; $h<b> ~= "x"; my $a = [1, 2]; $a[1] += 5; say $h.sort.raku, $a.raku;
+=== an-attribute
+class C { has %.h; has @.a; has Int %.t; method go { %!h<a> += 1; %!h<a> += 1; @!a[0] += 5; @!a[0] -= 1; %!t<x> += 3; %!h<s> ~= "q"; %!h<d> //= 7; self } }; my $c = C.new.go; say $c.h.sort.raku, $c.a.raku, $c.t<x>;
+=== a-default
+my %h is default(10); %h<a> += 5; my @a is default(3); @a[1] *= 2; %h<b> //= 4; say %h<a>, " ", @a[1], " ", %h<b>;
+=== a-bound-element
+my $x = 1; my %h; %h<a> := $x; %h<a> += 5; say $x; my @a; @a[0] := 3; try { @a[0] += 1 }; say $!.defined, @a[0];
+=== an-alias-of-the-element
+my %h = a => 1; my $r := %h<a>; %h<a> += 5; say $r; $r += 1; say %h<a>; my @a = 1, 2; my $q := @a[0]; @a[0] *= 7; say $q;
+=== a-native-array
+my int @a = 1, 2; @a[0] += 5; my num @n = 1e0, 2e0; @n[1] *= 2e0; my int8 @b = 120, 1; @b[0] += 10; say @a, @n, @b;
+=== a-native-right-side
+my int $n = 5; my %h = a => 1; %h<a> += $n; %h<b> += $n; %h<c> //= $n; %h<c> += 0.5; say %h.sort.raku;
+=== big-numbers
+my %h = a => 2**62; %h<a> *= 4; %h<a> += 1; say %h<a>; my @a = 9223372036854775807, 1; @a[0] += 1; say @a[0]; @a[0] -= 1; say @a[0]; my Int %t = a => 2**63; %t<a> += 1; say %t<a>;
+=== packed-arrays
+my @a = 1, 2, 3; @a[0] += 1.5; @a[1] ~= "x"; say @a.raku; my @n = 1e0, 2e0; @n[0] += 1; @n[1] -= 1e0; say @n.raku; my @o = 1, 2; @o[0] //= 5; @o[1] ||= 6; @o[0] &&= 7; say @o.raku;
+=== a-negative-index
+my @a = 1, 2; my $i = -1; try { @a[$i] += 5 }; say $!.defined; say @a; @a[*-1] += 5; say @a;
+=== a-slice-or-a-list-key
+my %h = a => 1, b => 2; my @k = <a b>; try { %h{@k} «+=» 5 }; say %h.sort.raku; my $k = "a"; %h{$k.Str} += 1; say %h<a>;
+=== a-key-that-is-no-string
+my %h; %h{1.5} += 1; %h{True} += 2; my $o = 2e0; %h{$o} += 3; %h{1 / 2} //= 4; say %h.sort.raku;
+=== quant-hashes
+my $b = BagHash.new("a"); $b<a> += 2; $b<b> += 1; $b<a> -= 3; say $b.pairs.raku; my $s = SetHash.new("a"); $s<a> &&= False; $s<b> ||= True; say $s.keys; my $m = MixHash.new; $m<a> += 1.5; $m<a> *= 2; say $m<a>;
+=== an-allomorph-and-an-enum
+enum E (A => 1, B => 2); my %h = a => <5>, b => B; %h<a> += 1; %h<b> += 1; %h<c> += B; %h<d> ~= A; say %h.sort.raku;
+=== instants-and-durations
+my %t; my $s = now; %t<a> += now - $s; say %t<a>.^name; %t<a> += 1; say %t<a>.^name;
+=== a-bool
+my %h = a => True; %h<a> += 1; %h<b> += True; say %h.sort.raku;
+=== a-string-that-is-a-number
+my %h = a => "5"; %h<a> += 1; say %h<a>.raku; %h<b> += "7"; say %h<b>.raku; try { %h<a> += "x" }; say $!.^name; say %h<a>;
+=== unicode-append
+my %h = a => "e"; %h<a> ~= "\x301"; say %h<a>.chars; my $c = %h<a>; %h<a> ~= "z"; say $c.chars, %h<a>.chars;
+=== a-copy-keeps-its-value
+my %h = a => "x", n => 1; my %g = %h; %h<a> ~= "y"; %h<n> += 1; say %g.sort.raku; my $v = %h<n>; %h<n> += 5; say $v;
+=== a-topic-container
+for { a => 1 }, { a => 2 } { $_<a> += 10; .<b> //= 3; say .sort.raku };
+=== a-parameter
+sub f(%p, @q) { %p<a> += 1; @q[0] ~= "z"; %p<n> //= 2 }; my %h = a => 1; my @a = "x", 1; f(%h, @a); say %h.sort.raku, @a.raku;
+=== an-immutable-container
+my %m := Map.new((a => 1)); try { %m<a> += 1 }; say $!.defined, %m<a>; my $l = (1, 2); try { $l[0] += 1 }; say $!.defined, $l;
+=== a-proxy-right-side
+my $n = 5; my $p := Proxy.new(FETCH => { $n }, STORE => -> $, $v { $n = $v }); my %h = a => 1; %h<a> += $p; %h<b> += $p; %h<c> //= $p; $n = 9; say %h.sort.raku;
+=== word-count
+my %c; %c{$_} += 1 for <a b a c a b>; say %c.sort.raku; my %l; %l{.chars} ~= $_ for <a bb cc d>; say %l.sort.raku;
+=== recursion-through-defor
+my %memo; sub fib($n) { $n < 2 ?? $n !! (%memo{$n} //= fib($n - 1) + fib($n - 2)) }; say fib(50);
+=== recursion-through-a-computed-key
+my %memo; sub c($n, $k) { $k == 0 || $k == $n ?? 1 !! (%memo{"$n,$k"} //= c($n - 1, $k - 1) + c($n - 1, $k)) }; say c(20, 10); my %d; sub g($n) { $n < 1 ?? 1 !! (%d{$n + 0} += g($n - 1)) }; say g(4), %d.sort.raku;
+=== in-a-loop-with-a-control-word
+my %h; for ^4 { %h<a> += $_ == 2 ?? next !! $_ }; say %h<a>; my @a = 0; for ^5 -> $i { @a[0] += $i; last if $i == 3 }; say @a;
+=== operators-with-no-neutral-value
+for <a c d e f g h i> Z (-> %h { %h<x> /= 5 }, -> %h { %h<x> div= 5 }, -> %h { %h<x> mod= 5 }, -> %h { %h<x> +<= 5 }, -> %h { %h<x> +>= 5 }, -> %h { %h<x> gcd= 5 }, -> %h { %h<x> x= 5 }, -> %h { %h<x> +&= 5 }) -> ($n, &f) { my %h; my $r = "lives"; { f(%h); CATCH { default { $r = .message } } }; say "$n $r" };
+=== scalars-with-no-neutral-value
+my $r; my $x; { $x /= 5; CATCH { default { $r = .message } } }; say $r; my $y; { $y div= 5; CATCH { default { $r = .message } } }; say $r; my $z; $z +&= 6; say $z;
+=== a-proxy-that-moves-the-container
+my $h = { a => 1 }; my $was = $h; my $p := Proxy.new(FETCH => { $h = { a => 100 }; 5 }, STORE => -> $, $ { }); $h<a> += $p; say $was<a>:exists; say $h<a> >= 100;
+=== a-proxy-that-takes-the-container-away
+my %o = in => {}; my Int %t = a => 1; %o<in> := %t; my $p := Proxy.new(FETCH => { %o<in>:delete; 5 }, STORE => -> $, $ { }); try { %o<in><a> += $p }; say %t<a> >= 1;
