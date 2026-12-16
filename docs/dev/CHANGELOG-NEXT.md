@@ -62,6 +62,15 @@ here.*
   classifications of ML::SparseMatrixRecommender's mushroom example
   3.4 → 2.55 s (Rakudo: 13.2 s).
 
+- **Two big Ints of unequal length multiply without paying for the
+  difference**: below 13,500 digits the longer one is cut into slices as long
+  as the shorter, and the slice left over was padded with zeros to a whole one.
+  9,009 digits by 9,000 took twice as long as 9,000 by 9,000; now it takes 4%
+  longer. The halves of a product tree are never quite equal, so it shows
+  there: `[*] 5..20_000` 3.4 → 2.6 ms, `[*] 1..1999` 20% less, a tree written
+  in Raku 5% (1,000,000!) to 9% (10,000!) less. `+&`, `+|` and `+^` on big Ints
+  multiply to convert to binary and back, and take 19% less at 110,000 bits.
+
 ### Fixed: silent wrong answers
 
 - **A `Whatever` subscript takes every key, wherever it came from**: `%h{$k}`

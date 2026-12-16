@@ -620,7 +620,10 @@ void nttMulMag(uint32_t* r, const uint32_t* a, std::size_t na, const uint32_t* b
 // r[0, na + nb) = a·b for na, nb >= 1: below the Karatsuba size the shorter
 // operand in rows of the schoolbook kernel; from NTT_LIMBS_MIN, by transform;
 // between, the longer operand in slices the length of the shorter, each a
-// balanced Karatsuba product added in at its offset
+// balanced Karatsuba product added in at its offset. The slice left over is a
+// product of its own length: padded to a whole one it cost a whole one, and
+// 1,001 limbs by 1,000 took twice as long as 1,000 by 1,000. (Padding is the
+// cheaper way from about two thirds of a slice, measured at 100 to 1,400 limbs.)
 void mulMag(uint32_t* r, const uint32_t* a, std::size_t na, const uint32_t* b, std::size_t nb) {
     if (na < nb) { std::swap(a, b); std::swap(na, nb); }
     if (nb < KARATSUBA_LIMBS_MIN) {
@@ -632,17 +635,20 @@ void mulMag(uint32_t* r, const uint32_t* a, std::size_t na, const uint32_t* b, s
     }
     if (nb >= NTT_LIMBS_MIN && na + nb <= NTT_LIMBS_MAX) { nttMulMag(r, a, na, b, nb); return; }
     std::fill(r, r + na + nb, 0u);
-    Limbs scratch(karatsubaLimbsScratch(nb)), prod(2 * nb), slice(nb);
+    Limbs scratch(karatsubaLimbsScratch(nb)), prod(2 * nb), slice;
     for (std::size_t at = 0; at < na; at += nb) {
         const std::size_t k = std::min(nb, na - at);
         const uint32_t* as = a + at;
-        if (k < nb) {
-            std::copy(as, as + k, slice.begin());
-            std::fill(slice.begin() + k, slice.end(), 0u);
-            as = slice.data();
+        if (3 * k < 2 * nb) mulMag(prod.data(), b, nb, as, k);
+        else {
+            if (k < nb) {
+                slice.assign(as, as + k);
+                slice.resize(nb);
+                as = slice.data();
+            }
+            karatsubaLimbs(prod.data(), as, b, nb, scratch.data());
         }
-        karatsubaLimbs(prod.data(), as, b, nb, scratch.data());
-        const std::size_t len = std::min(2 * nb, na + nb - at);
+        const std::size_t len = nb + k;
         rippleLimbs(r + at + len, na + nb - at - len, addLimbs(r + at, prod.data(), len));
     }
 }
@@ -1072,32 +1078,35 @@ void karatsuba(Word* r, const Word* a, const Word* b, std::size_t n, Word* s) {
     rippleWords(r + h + len, 2 * n - h - len, addWords(r + h, mid, len));
 }
 
-// a·b at any sizes: the longer operand in slices the length of the shorter,
-// each slice a balanced product added in at its offset
-Words mulWords(const Words& a, const Words& b) {
-    if (a.empty() || b.empty()) return Words();
-    const Words& x = a.size() >= b.size() ? a : b;
-    const Words& y = a.size() >= b.size() ? b : a;
-    const std::size_t nx = x.size(), ny = y.size();
-    Words r(nx + ny, 0);
-    if (ny < KARATSUBA_MIN) {
-        mulSchool(r.data(), x.data(), nx, y.data(), ny);
-    } else {
-        Words scratch(karatsubaScratch(ny)), prod(2 * ny), slice(ny);
-        for (std::size_t at = 0; at < nx; at += ny) {
-            const std::size_t k = std::min(ny, nx - at);
-            const Word* xs = x.data() + at;
+// r[0, nx + ny) = x·y for nx, ny >= 1: the longer operand in slices the length
+// of the shorter, the slice left over at its own length (see mulMag)
+void mulMagWords(Word* r, const Word* x, std::size_t nx, const Word* y, std::size_t ny) {
+    if (nx < ny) { std::swap(x, y); std::swap(nx, ny); }
+    if (ny < KARATSUBA_MIN) { mulSchool(r, x, nx, y, ny); return; }
+    std::fill(r, r + nx + ny, (Word)0);
+    Words scratch(karatsubaScratch(ny)), prod(2 * ny), slice;
+    for (std::size_t at = 0; at < nx; at += ny) {
+        const std::size_t k = std::min(ny, nx - at);
+        const Word* xs = x + at;
+        if (3 * k < 2 * ny) mulMagWords(prod.data(), y, ny, xs, k);
+        else {
             if (k < ny) {
-                std::copy(xs, xs + k, slice.begin());
-                std::fill(slice.begin() + k, slice.end(), (Word)0);
+                slice.assign(xs, xs + k);
+                slice.resize(ny);
                 xs = slice.data();
             }
-            karatsuba(prod.data(), xs, y.data(), ny, scratch.data());
-            const std::size_t len = std::min(2 * ny, nx + ny - at);
-            rippleWords(r.data() + at + len, nx + ny - at - len,
-                        addWords(r.data() + at, prod.data(), len));
+            karatsuba(prod.data(), xs, y, ny, scratch.data());
         }
+        const std::size_t len = ny + k;
+        rippleWords(r + at + len, nx + ny - at - len, addWords(r + at, prod.data(), len));
     }
+}
+
+// a·b at any sizes, with no leading zero words
+Words mulWords(const Words& a, const Words& b) {
+    if (a.empty() || b.empty()) return Words();
+    Words r(a.size() + b.size());
+    mulMagWords(r.data(), a.data(), a.size(), b.data(), b.size());
     while (!r.empty() && r.back() == 0) r.pop_back();
     return r;
 }
