@@ -7,6 +7,7 @@
 #include "RakuAstClasses.h"
 #include "MethodCallSegment.h"
 #include "AttrLayout.h"
+#include "PlainFill.h"
 #include <chrono> // DateTime.now subsecond stamp (portable — MSVC has no sys/time.h)
 #if !defined(_WIN32)
 #include <unistd.h> // gethostname — $*KERNEL.hostname
@@ -1554,11 +1555,11 @@ Value* Interpreter::attrAssignLane(const VarExpr* tv, Expr* value) {
 // `.new`/`.bless` arm below and, for a class that needs nothing else of that
 // arm, straight from methodCall (plainNewClass). `nb` is the nearest built-in
 // ancestor (empty for none).
-Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueList& args, const std::string& nb) {
+Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueList& args, const std::string& nb, PRef<ObjectData> into) {
     // a role constructed as its own pun: its body's statements on the class
     // run for it, once, as a class composing it has them run at declaration
     if (ci->isRole && rolePunsRun_.insert(ci.get()).second) runRoleClassStatements(ci.get(), ci->name);
-    auto od = makePayload<ObjectData>();
+    auto od = into ? std::move(into) : makePayload<ObjectData>();
     od->cls = ci;
     // which slots construction WRITES, for the `is required` check (attrInitWatchOpen)
     struct Watch { const ObjectData* od; ~Watch() { if (od) attrInitWatchClose(od); } }
@@ -7654,24 +7655,15 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // it again, forever. Every other method already honoured skipOwn;
             // `new` had its own arm and did not.
             if (m == "new" && !m.skipOwn) {
-                Value* um = ci->findMethod("new");
-                bool useCustom = um != nullptr;
-                if (um && um->code() && um->code()->ci().isMultiDispatcher) {
-                    useCustom = false;
-                    bool hasProto = false;
-                    for (auto& cand : um->code()->cold().candidates) {
-                        if (cand.code() && cand.code()->ci().isProto) { hasProto = true; continue; }
-                        if (scoreCandidate(cand, args) >= 0) { useCustom = true; break; }
-                    }
-                    // A class that writes its own `proto method new(|)` REPLACES the
-                    // default constructor: with no candidate matching, the call is an
-                    // error, not a default construction. (Without a proto the multis
-                    // only ADD to Mu.new, which still takes named attributes.)
-                    if (!useCustom && hasProto) return invokeMethod(*um, inv, args, rwArgs);
-                }
+                ClassInfo* from = ci.get();
+                bool refused = false;
+                Value* own = ci->findMethod("new");
+                // (a wrapper on the class's own group is asked before its candidates)
+                Value* um = own && own->code() && !own->code()->cold().wrappers.empty() ? own : newTakenBy(from, args, refused);
+                if (refused) return invokeMethod(*um, inv, args, rwArgs);
                 // through the CHAIN, so a callwith/callsame inside the custom new
                 // has a dispatcher (AttrProxy.new's callwith → the builtin Proxy.new)
-                if (useCustom) return invokeMethodChain(m, ci.get(), inv, args, rwArgs);
+                if (um) return invokeMethodChain(m, from, inv, args, rwArgs, nullptr, nullptr, /*skipWrappers=*/um != own);
             } else if (!m.skipOwn && ci->findMethodForCall(m, langRev_ < 2)) {
                 return invokeMethodChain(m, ci.get(), inv, args, rwArgs);
             }
@@ -7705,6 +7697,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                             throw RakuError{Value::typeObj("X::AdHoc"),
                                 "Method '" + mk.first + "' must be implemented by " + ci->name +
                                 " because it is required by roles: " + ci->name + "."};
+                if (m == "new" && muNewBlesses(*ci, args)) return methodCall(inv, "bless", std::move(args), rwArgs);
                 // An X::IO exception composes its .message from its attributes,
                 // as Rakudo does — the class carries no method of its own, so the
                 // text is built here, once, at construction.
@@ -8309,7 +8302,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // `self.bless(...)` / `$obj.new(...)` on an INSTANCE builds a fresh object
         // of its class (Cro::Uri's add(): `(self ?? $!create !! Cro::Uri).bless(|%parts)`)
         if (m == "bless" || m == "new")
-            return methodCall(Value::typeObj(ci->name), m, std::move(args), rwArgs);
+            return methodCall(Value::typeObj(ci->name), m, std::move(args), rwArgs, m.skipOwn);
+        if (m == "BUILDALL" && args.size() == 2 && args[1].t == VT::Hash && args[1].hash()) return buildAll(inv, args[1]);
         // A RakuAST:: node answers its OWN attributes by name, which is how
         // Rakudo's classes are written — `$stmt.expression`, `$call.name`,
         // `$block.body` — and it is how a module walks a tree it was handed

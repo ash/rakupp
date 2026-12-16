@@ -1,0 +1,235 @@
+# `multi method new(Str $key, …)` adds to Mu's `new`, so `T.new` and
+# `T.new(key => 'a')` still build the object from its attributes. When every
+# candidate needs a positional, that answer is the class's and not the call's,
+# and the construction goes straight to the build (plainNewClass).
+# The class: a `.new` with named arguments only is the default construction
+# exactly when no candidate, the class's, a role's, a parent's or one added
+# later, could take it.
+=== needs-a-positional
+class T { has $.key; has $.value = 7; multi method new(Str $key) { self.bless(:$key, value => 'own') } }
+say T.new;
+say T.new(key => 'a');
+say T.new('b');
+say T.new(key => 'a', value => 2);
+=== an-unknown-name-is-ignored
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+say T.new(nosuch => 1);
+say T.new(nosuch => 1, key => 2);
+=== two-candidates
+class T { has $.a; has $.b; multi method new($a) { self.bless(:$a) }; multi method new($a, $b) { self.bless(:$a, :$b) } }
+say T.new; say T.new(1); say T.new(1, 2); say T.new(a => 3, b => 4);
+=== an-optional-positional-takes-the-bare-call
+class T { has $.key; multi method new($key?) { self.bless(key => 'own') } }
+say T.new;
+say T.new(key => 'a');
+=== a-default-takes-the-bare-call
+class T { has $.key; multi method new($key = 'dflt') { self.bless(:$key) } }
+say T.new;
+say T.new(key => 'a');
+=== a-slurpy-takes-the-bare-call
+class T { has $.key; multi method new(*@k) { self.bless(key => @k.elems) } }
+say T.new;
+say T.new(1, 2);
+say T.new(key => 'a');
+=== a-capture-takes-the-bare-call
+class T { has $.key; multi method new(|c) { self.bless(key => c.elems) } }
+say T.new;
+say T.new(key => 'a');
+=== a-named-slurpy-takes-the-bare-call
+class T { has $.key; multi method new(*%h) { self.bless(key => %h.elems) } }
+say T.new;
+say T.new(key => 'a');
+=== one-of-two-takes-the-bare-call
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) }; multi method new() { self.bless(key => 'none') } }
+say T.new;
+say T.new('b');
+=== a-required-named
+class T { has $.key; has $.n; multi method new(Str $key) { self.bless(:$key) }; multi method new(:$n!) { self.bless(key => 'n', :$n) } }
+say T.new(n => 1);
+say T.new(key => 'a');
+say T.new;
+=== a-positional-and-a-required-named
+class T { has $.key; has $.n; multi method new(Str $key, :$n!) { self.bless(:$key, :$n) } }
+say T.new(n => 1);
+say T.new('a', n => 1);
+=== a-where-on-the-positional
+class T { has $.key; multi method new($key where * > 3) { self.bless(:$key) } }
+say T.new; say T.new(key => 1); say T.new(5);
+=== a-literal-positional
+class T { has $.key; multi method new('x') { self.bless(key => 'lit') } }
+say T.new; say T.new('x');
+=== an-invocant-in-the-signature
+class T { has $.key; multi method new(T:U: Str $key) { self.bless(:$key) } }
+say T.new; say T.new(key => 'a'); say T.new('b');
+=== only-an-invocant-in-the-signature
+class T { has $.key; multi method new(T:U:) { self.bless(key => 'own') } }
+say T.new;
+=== a-proto-replaces-mu-s
+class T { has $.key; proto method new(|) {*}; multi method new(Str $key) { self.bless(:$key) } }
+say T.new('b');
+say (try T.new(key => 'a')) // 'refused';
+say $!.^name;
+=== a-single-new-is-no-multi
+class T { has $.key; method new($key) { self.bless(:$key) } }
+say T.new('b');
+say (try T.new(key => 'a')) // 'refused';
+=== from-a-role
+role R { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+class T does R { }
+say T.new; say T.new(key => 'a'); say T.new('b');
+=== from-a-role-and-the-class
+role R { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+class T does R { multi method new() { self.bless(key => 'none') } }
+say T.new; say T.new(key => 'a'); say T.new('b');
+=== a-role-s-own-pun
+role R { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+say R.new.key; say R.new(key => 'a').key; say R.new('b').key;
+=== a-typed-role-attribute
+role R { has str $.key; has num $.value; has R %.children; multi method new(Str $key, Num $value = 1e0) { self.bless(:$key, :$value) } }
+class T does R { }
+my $t = T.new(key => 'a', value => 2e0);
+say $t.key, $t.value, $t.children.elems;
+$t.children.push: ('b' => T.new('b'));
+say $t.children<b>.key, T.new.children.elems;
+=== from-a-parent
+class B { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+class T is B { has $.more }
+say T.new(more => 1); say T.new(key => 'a', more => 2); say T.new('b');
+=== a-parent-s-candidate-takes-it
+class B { has $.key; multi method new(:$n!) { self.bless(key => "n$n") } }
+class T is B { multi method new(Str $key) { self.bless(:$key) } }
+say T.new('b').key;
+say T.new(n => 1).key;
+say T.new(key => 'a').key;
+=== a-parent-s-bare-candidate-takes-it
+class B { has $.key; multi method new() { self.bless(key => 'parent') } }
+class T is B { multi method new(Str $key) { self.bless(:$key) } }
+say T.new.key;
+say T.new('b').key;
+=== a-parent-s-single-new-takes-it
+class B { has $.key; method new(*%h) { self.bless(key => 'parent') } }
+class T is B { multi method new(Str $key) { self.bless(:$key) } }
+say T.new('b').key;
+say T.new.key;
+say T.new(key => 'a').key;
+=== a-grandparent-s-single-new-takes-it
+class A { has $.key; method new(*%h) { self.bless(key => 'grand') } }
+class B is A { }
+class T is B { multi method new(Str $key) { self.bless(:$key) } }
+say T.new.key;
+=== added-by-augment
+use MONKEY-TYPING;
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+say T.new(key => 'a').key;
+augment class T { multi method new(:$late!) { self.bless(key => "late$late") } }
+say T.new(late => 1).key;
+=== added-by-add-multi-method
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+say T.new(late => 1).key;
+T.^add_multi_method('new', my method (:$late!) { self.bless(key => "late$late") });
+T.^compose;
+say T.new(late => 1).key;
+say T.new(key => 'a').key;
+=== build-and-tweak
+class T { has $.key; has $.n; multi method new(Str $key) { self.bless(:$key) }; submethod BUILD(:$!key = 'built') { }; method TWEAK { $!n = 5 } }
+say T.new; say T.new(key => 'a'); say T.new('b');
+=== a-required-attribute
+class T { has $.key is required; multi method new(Int $n) { self.bless(key => $n) } }
+say T.new(1);
+say T.new(key => 2);
+T.new;
+=== a-typed-attribute-refuses
+class T { has Int $.key; multi method new(Str $key) { self.bless(key => +$key) } }
+say T.new(key => 2); say T.new('3');
+T.new(key => 'x');
+=== a-tweak-that-fails
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) }; method TWEAK { die 'no key' without $!key } }
+say T.new(key => 1);
+say (try T.new) // $!.message;
+=== on-an-instance
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+my $t = T.new('a');
+say $t.new; say $t.new(key => 'b'); say $t.new('c');
+=== a-pair-passed-positionally
+class T { has $.key; multi method new(Pair $p) { self.bless(key => $p.value) } }
+say T.new((key => 'a'));
+say T.new('key' => 'b');
+say T.new(key => 'c');
+=== a-positional-nothing-takes
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+say T.new(key => 1);
+T.new(42);
+=== callwith-reaches-mu-s
+class T { has $.key; multi method new(Str $k, *%h) { self.Mu::new(key => "mu$k") } }
+say T.new('b'); say T.new(key => 'a');
+=== samewith-named-reaches-mu-s
+class T { has $.key; multi method new(Str $k) { samewith(key => "same$k") } }
+say T.new('b');
+=== self-new-inside-a-candidate
+class T { has $.key; multi method new(Str $k) { self.new(key => "in$k") } }
+say T.new('b');
+=== the-type-in-a-variable
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+my $c = T; say $c.new(key => 'a'); say ::('T').new; my $m = 'new'; say T."$m"(key => 'b');
+=== a-flattened-hash
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+my %h = key => 'a'; say T.new(|%h); my @p = 'b',; say T.new(|@p); my %e; say T.new(|%e);
+=== in-a-loop
+class T { has Int $.n = 1; multi method new(Str $s) { self.bless(n => 100) } }
+my $sum = 0;
+for ^500 -> $i { $sum += T.new(n => $i).n; $sum += T.new.n; $sum += T.new('x').n }
+say $sum;
+=== in-a-while-loop
+class P { has $.x; has $.y; multi method new($x, $y) { self.bless(:$x, :$y) } }
+my $i = 0; my $s = 0;
+while $i < 400 { my $p = P.new(x => $i, y => 2); $s += $p.x * $p.y; $i++ }
+say $s;
+=== a-class-of-a-built-in
+class T is Array { multi method new(Str $s) { my $n = self.bless; $n.push($s); $n } }
+say T.new('a').elems; say T.new.elems;
+=== a-mixin-over-it
+role M { method hi { 'hi ' ~ self.key } }
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+my $k = T but M; say $k.new(key => 'a').hi; say $k.new('b').hi;
+=== a-bless-of-its-own
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) }; method bless(*%h) { callwith(key => 'blessed') } }
+say T.new('b').key; say T.new(key => 'a').key;
+=== a-wrapped-new
+class T { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+say T.new(key => 'a').key;
+T.^find_method('new').wrap(method (|c) { print 'wrapped '; callsame });
+say T.new(key => 'a').key;
+say T.new('b').key;
+=== a-parent-s-positional-candidate
+class B { has $.key; multi method new(Str $key) { self.bless(:$key) } }
+class T is B { multi method new(Int $i) { self.bless(key => "i$i") } }
+say T.new('s').key; say T.new(4).key; say T.new.key; say T.new(key => 'k').key;
+=== three-generations
+class B { has $.key; multi method new(:$n!) { self.bless(key => "n$n") } }
+class T is B { multi method new(Str $key) { self.bless(:$key) } }
+class U is T { multi method new(Int $i) { self.bless(key => "i$i") } }
+say U.new(n => 1).key; say U.new('s').key; say U.new(4).key; say U.new.key;
+=== a-parent-s-proto-still-replaces-mu-s
+class B { has $.key; proto method new(|) {*}; multi method new(:$n!) { self.bless(key => "n$n") } }
+class T is B { multi method new(Str $key) { self.bless(:$key) } }
+say T.new(n => 1).key; say T.new('s').key;
+say (try T.new) // 'refused';
+=== a-second-parent-s-candidate-is-not-asked
+class C1 { has $.key; multi method new(:$n!) { self.bless(key => "c1n$n") } }
+class C2 { has $.other; multi method new(:$m!) { self.bless(other => "c2m$m") } }
+class D is C1 is C2 { multi method new(Str $key) { self.bless(:$key) } }
+say D.new(n => 1).key; say D.new(m => 1).other; say D.new('s').key;
+=== a-parent-s-single-new-is-hidden
+class E1 { has $.key; method new(Str $k) { self.bless(key => "e1$k") } }
+class F is E1 { multi method new(Int $i) { self.bless(key => "f$i") } }
+say F.new(key => 2).key;
+say (try F.new('s')) // 'refused';
+=== a-parent-s-role-candidate
+role R { multi method new(:$r!) { self.bless(key => "r$r") } }
+class G does R { has $.key }
+class H is G { multi method new(Str $key) { self.bless(:$key) } }
+say H.new(r => 1).key; say H.new(key => 2).key; say H.new('s').key;
+=== a-parent-s-submethod-candidate
+class B { has $.key; multi submethod new(:$n!) { self.bless(key => "n$n") } }
+class T is B { multi method new(Str $key) { self.bless(:$key) } }
+say B.new(n => 1).key; say T.new('s').key; say T.new(n => 1).key;

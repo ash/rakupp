@@ -1,0 +1,183 @@
+# The class: the default construction is Mu's `new`, and Mu's `new` is
+# `self.bless(|%named)`. A `bless` the class declares, inherits or composes
+# takes every construction, whichever road led to Mu's `new`.
+=== plain
+class T { has $.key; method bless(*%h) { callwith(key => 'blessed') } }
+say T.new(key => 'a').key; say T.new.key; say T.bless(key => 1).key;
+=== positionals-are-refused-first
+class T { has $.key; method bless(*%h) { say 'bless'; callwith(key => 'blessed') } }
+try T.new(3); say $!.^name;
+=== on-an-instance
+class T { has $.key; method bless(*%h) { callwith(key => 'blessed') } }
+say T.new.new(key => 2).key; say T.new.bless(key => 2).key;
+=== inherited
+class B { has $.key; method bless(*%h) { callwith(key => 'blessed') } }
+class T is B { }
+say T.new(key => 'a').key; say T.new.^name;
+=== two-levels
+class B { has $.key; method bless(*%h) { callwith(|%h, key => 'b' ~ (%h<key> // '-')) } }
+class T is B { method bless(*%h) { callwith(|%h, key => 't' ~ (%h<key> // '-')) } }
+say T.new(key => 'a').key; say T.new.key;
+=== from-a-role
+role R { method bless(*%h) { callwith(|%h, key => 'role') } }
+class T does R { has $.key }
+say T.new(key => 'a').key;
+=== of-a-punned-role
+role R { has $.key; method bless(*%h) { callwith(key => 'pun') } }
+say R.new(key => 'a').key;
+=== callsame
+class T { has $.key; method bless(*%h) { callsame } }
+say T.new(key => 'a').key;
+=== nextsame
+class T { has $.key; method bless(*%h) { nextsame } }
+say T.new(key => 'a').key;
+=== nextwith
+class T { has $.key; method bless(*%h) { nextwith(key => 'nw') } }
+say T.new(key => 'a').key;
+=== qualified-mu-bless
+class T { has $.key; method bless(*%h) { self.Mu::bless(|%h, key => 'mu') } }
+say T.new(key => 'a').key;
+=== named-parameters
+class T { has $.key; method bless(:$key) { callwith(key => "n{$key // '-'}") } }
+say T.new(key => 'a').key; say T.new.key;
+=== no-parameters
+class T { has $.key; method bless { callwith(key => 'none') } }
+say T.new(key => 'a').key;
+=== a-multi-bless-that-takes-it
+class T { has $.key; multi method bless(*%h) { self.Mu::bless(key => 'multi') } }
+say T.new(key => 'a').key;
+=== a-multi-bless-that-does-not
+class T { has $.key; multi method bless(:$z!) { self.Mu::bless(key => "z$z") } }
+say T.new(z => 1).key; try T.new(key => 1); say $!.^name;
+=== an-inherited-submethod-is-not-asked
+class B { has $.key; submethod bless(*%h) { self.Mu::bless(key => 'sub') } }
+class T is B { }
+say B.new(key => 'a').key; say T.new(key => 'a').key;
+=== what-it-returns-is-the-answer
+class T { has $.key; method bless(*%h) { 42 } }
+say T.new; say T.new(key => 1);
+=== callsame-from-new
+class T { has $.key; method new(*%h) { callsame }; method bless(*%h) { callwith(key => 'ub') } }
+say T.new(key => 'a').key;
+=== callwith-from-new
+class T { has $.key; method new(*%h) { callwith(key => 'cw') }; method bless(*%h) { callwith(key => "b%h<key>") } }
+say T.new(key => 'a').key;
+=== qualified-mu-new
+class T { has $.key; method new(*%h) { self.Mu::new(|%h) }; method bless(*%h) { callwith(key => "b%h<key>") } }
+say T.new(key => 'a').key;
+=== a-multi-new-that-declines
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) }; method bless(*%h) { callwith(key => "b{%h<key> // '-'}") } }
+say T.new('s').key; say T.new(key => 'a').key; say T.new.key;
+=== a-child-s-multi-new-that-declines
+class B { has $.key; method bless(*%h) { callwith(key => "b{%h<key> // '-'}") } }
+class T is B { multi method new(Int $i) { self.bless(key => "i$i") } }
+say T.new(3).key; say T.new(key => 'a').key;
+=== is-exception
+class T is Exception { has $.key; method bless(*%h) { callwith(key => 'exc') }; method message { "m$.key" } }
+say T.new(key => 'a').key; try T.new.throw; say $!.message;
+=== is-a-built-in-exception
+class T is X::AdHoc { has $.key; method bless(*%h) { callwith(|%h, key => 'adhoc') } }
+say T.new(payload => 'p').key;
+=== is-any
+class T is Any { has $.key; method bless(*%h) { callwith(key => 'any') } }
+say T.new(key => 'a').key;
+=== is-cool
+class T is Cool { has $.key; method bless(*%h) { callwith(key => 'cool') } }
+say T.new(key => 'a').key;
+=== is-str
+class T is Str { has $.key; method bless(*%h) { callwith(|%h, key => 'str') } }
+my $t = T.new(value => 'q'); say $t.key; say ~$t;
+=== is-array
+class T is Array { has $.key; method bless(*%h) { say 'bless'; nextsame } }
+say T.new(1, 2).elems;
+=== is-hash
+class T is Hash { has $.key; method bless(*%h) { say 'bless'; nextsame } }
+say T.new.elems;
+=== is-int
+class T is Int { method bless(*%h) { say 'bless'; nextsame } }
+say T.new(4).^name;
+=== is-date
+class T is Date { method bless(*%h) { say 'bless'; nextsame } }
+say T.new('2020-01-02').day;
+=== is-required
+class T { has $.key is required; method bless(*%h) { callwith(key => 'given') } }
+say T.new.key;
+=== build-and-tweak-see-its-arguments
+class T { has $.key; has $.log; submethod BUILD(:$!key, :$!log) { }; submethod TWEAK(:$log) { $!key ~= $log }; method bless(*%h) { callwith(|%h, log => 'L') } }
+say T.new(key => 'k').key;
+=== in-a-loop
+class T { has $.key; my $n = 0; method bless(*%h) { $n++; nextsame }; method n { $n } }
+T.new(key => $_) for ^50; my $i = 0; while $i < 50 { T.new(key => $i); $i++ }; say T.n;
+=== beside-a-plain-class
+class P { has $.key }
+class T is P { method bless(*%h) { callwith(key => 'tb') } }
+for ^4 { say (P, T)[$_ % 2].new(key => $_).key }
+=== by-name
+class T { has $.key; method bless(*%h) { callwith(key => 'bn') } }
+my $c = 'T'; say ::($c).new.key; my $m = 'new'; say T."$m"().key; say (T, T)».new.map(*.key);
+=== an-attribute-named-bless
+class T { has $.bless = 5; has $.key }
+my $t = T.new(key => 1); say $t.bless; say $t.key;
+=== clone-is-no-construction
+class T { has $.key; method bless(*%h) { say 'bless'; nextsame } }
+my $t = T.new(key => 1); say $t.clone(key => 2).key;
+=== callwith-from-new-under-exception
+class T is Exception { has $.key; method new(|c) { callwith(key => 'cw') } }
+my $t = T.new(key => 'a'); say $t.^name; say $t.key;
+=== nextsame-from-new-under-exception
+class T is Exception { has $.key; method new(|c) { nextsame }; method message { "m$!key" } }
+try T.new(key => 'a').throw; say $!.^name; say $!.message;
+=== callwith-from-new-under-a-built-in-exception
+class T is X::AdHoc { has $.key; method new($p) { callwith(key => 'cw', payload => $p) } }
+my $t = T.new('why'); say $t.^name; say $t.key; say $t.message;
+=== callwith-from-new-under-cool
+class T is Cool { has $.key; method new(|c) { callwith(key => 'cw') } }
+my $t = T.new(key => 'a'); say $t.^name; say $t.key;
+=== callwith-from-new-under-any
+class T is Any { has $.key; method new(|c) { callwith(key => 'cw') } }
+my $t = T.new(key => 'a'); say $t.^name; say $t.key;
+=== callwith-from-new-under-str
+class T is Str { has $.key; method new($v) { callwith(value => $v, key => 'cw') } }
+my $t = T.new('q'); say $t.^name; say $t.key; say ~$t;
+=== callwith-from-new-under-an-exception-s-child
+class B is Exception { has $.key }
+class T is B { method new(|c) { callwith(key => 'cw') } }
+my $t = T.new(key => 'a'); say $t.^name; say $t.key;
+=== new-and-bless-under-exception
+class T is Exception { has $.key; method new(|c) { callwith(key => 'cw') }; method bless(*%h) { callwith(key => "b%h<key>") } }
+my $t = T.new(key => 'a'); say $t.^name; say $t.key;
+=== a-multi-new-under-exception
+class T is Exception { has $.key; multi method new(Str $k) { self.bless(key => $k) }; multi method new(Int $i) { self.Mu::new(key => "i$i") } }
+say T.new('s').key; say T.new(4).key; say T.new(key => 'a').key;
+=== by-hand
+class T { has $.key = 5; method bless(*%h) { self.CREATE.BUILDALL(Empty, %h) } }
+say T.new(key => 1).key; say T.new.key;
+=== by-hand-with-a-build-and-a-tweak
+class T { has $.key; has $.n = 2; submethod BUILD(:$key) { $!key = "b$key" }; submethod TWEAK { $!n++ }; method bless(*%h) { self.CREATE.BUILDALL(Empty, %h) } }
+my $t = T.new(key => 1); say $t.key; say $t.n;
+=== buildall-on-a-created-object
+class T { has $.k = 5; has @.l; has %.h; has Int $.i }
+say T.CREATE.BUILDALL(Empty, { l => [1, 2], i => 3 }).raku; say T.CREATE.BUILDALL((), {}).raku;
+=== buildall-answers-its-invocant
+class T { has $.k }
+my $a = T.CREATE; my $b = $a.BUILDALL(Empty, { k => 3 }); say $a === $b; say $a.k;
+=== buildall-through-a-parent
+class B { has $.k; submethod BUILD(:$z) { $!k = "z$z" } }
+class T is B { has $.m = 7 }
+my $t = T.CREATE.BUILDALL(Empty, { z => 1 }); say $t.k; say $t.m;
+=== buildall-checks
+class T { has Int $.i; has $.q is required }
+try T.CREATE.BUILDALL(Empty, { i => 1 }); say $!.^name; try T.CREATE.BUILDALL(Empty, { i => 'x', q => 1 }); say $!.^name;
+say T.CREATE.BUILDALL(Empty, { q => 1 }).q;
+=== buildall-under-exception
+class T is Exception { has $.k = 2; method message { "m$!k" } }
+try T.CREATE.BUILDALL(Empty, { k => 1 }).throw; say $!.message;
+=== buildall-of-a-built-object
+class T { has $.k = 5; has $.m = 6 }
+my $t = T.new(k => 1, m => 2); $t.BUILDALL(Empty, { k => 3 }); say $t.k; say $t.m;
+=== buildall-called-by-new-is-not-the-user-s
+class T { has $.k; method BUILDALL(|c) { say 'own'; callsame } }
+say T.new(k => 1).k;
+=== a-tweak-that-fails-under-buildall
+class T { has $.k; submethod TWEAK { fail 'no' if $!k == 1 }; method bless(*%h) { self.CREATE.BUILDALL(Empty, %h) } }
+say T.new(k => 2).k; my $r = T.new(k => 1); say $r.^name; say $r.defined;

@@ -6,6 +6,7 @@
 #include "CallLanes.h"
 #include "BindPlan.h"
 #include "RatNum.h"
+#include "PlainFill.h"
 #include <array>   // kShape in the typed-store check; MSVC does not bring it in through the headers
 #if defined(__linux__)
 #include <sys/resource.h>   // RLIMIT_STACK: the main thread's stack on musl (currentThreadStackSize)
@@ -10378,7 +10379,7 @@ static ClassInfo* localMethodOwner(ClassInfo* c, const std::string& name) {
 
 Value Interpreter::invokeMethodChain(const std::string& name, ClassInfo* startCls, const Value& self,
                                      ValueList args, const std::vector<ExprPtr>* rwArgs,
-                                     Value* preUm, ClassInfo* preOwner) {
+                                     Value* preUm, ClassInfo* preOwner, bool skipWrappers) {
     // A caller that already resolved the method hands it in: methodCallInner's
     // user-object fast path does, and without this the same name was hashed and
     // walked up the MRO three times for one call — once there, once here, once
@@ -10444,7 +10445,7 @@ Value Interpreter::invokeMethodChain(const std::string& name, ClassInfo* startCl
         // call in this frame, and the pointers cost nothing when nobody asks.
         ExecContext::BuiltinFallback fb{&name, &self, &args, 0};
         return invokeMethod(*um, self, args, rwArgs, /*ownFrame=*/false,
-                            /*selfBack=*/nullptr, /*skipWrappers=*/false,
+                            /*selfBack=*/nullptr, skipWrappers,
                             /*whereVerified=*/false, &fb);
     }
     RedispatchCtx rc;
@@ -10452,10 +10453,15 @@ Value Interpreter::invokeMethodChain(const std::string& name, ClassInfo* startCl
     rc.fromChain = true; // marks the parent-class deferral frame for multi-method exhaustion
     rc.chainName = &name;   // (outlives the frame, which is popped before we return)
     Value selfCopy = self;
-    if (userNext)
-        rc.next = [this, name, nextStart, selfCopy, rwArgs](ValueList na) -> Value {
-            return invokeMethodChain(name, nextStart, selfCopy, std::move(na), rwArgs);
+    if (userNext) {
+        // from one multi's candidates to the next group's: those are candidates
+        // of one dispatch, which a wrapper on the parent's group is not part of
+        auto isGroup = [](const Value* v) { return v && v->t == VT::Code && v->code() && v->code()->ci().isMultiDispatcher; };
+        const bool oneDispatch = isGroup(um) && isGroup(nextStart->findMethod(name));
+        rc.next = [this, name, nextStart, selfCopy, rwArgs, oneDispatch](ValueList na) -> Value {
+            return invokeMethodChain(name, nextStart, selfCopy, std::move(na), rwArgs, nullptr, nullptr, oneDispatch);
         };
+    }
     else {
         std::string clsName = owner ? owner->name : std::string();
         rc.next = [this, name, nb, selfCopy, clsName](ValueList na) -> Value {
@@ -10464,7 +10470,8 @@ Value Interpreter::invokeMethodChain(const std::string& name, ClassInfo* startCl
             // behind it has no `new` of its own here, and what it would do is
             // the default construction — of the metaclass itself, not of the
             // built-in. Its own methods are stepped over, so no recursion.
-            if ((name == "new" || name == "bless") && nb.rfind("Metamodel::", 0) == 0 &&
+            // …and so is any built-in's that has only Mu's: Exception, Cool, Str.
+            if ((name == "new" || name == "bless") && (nb.rfind("Metamodel::", 0) == 0 || constructsAsMu(nb)) &&
                 (selfCopy.t == VT::Type || selfCopy.t == VT::Object))
                 return methodCall(selfCopy.t == VT::Object && selfCopy.obj() && selfCopy.obj()->cls
                                       ? Value::typeObj(selfCopy.obj()->cls->name) : selfCopy,
@@ -10514,7 +10521,7 @@ Value Interpreter::invokeMethodChain(const std::string& name, ClassInfo* startCl
     };
     redispatchStack().push_back(std::move(rc));
     Value r;
-    try { r = invokeMethod(*um, self, args, rwArgs, /*ownFrame=*/true); }
+    try { r = invokeMethod(*um, self, args, rwArgs, /*ownFrame=*/true, /*selfBack=*/nullptr, skipWrappers); }
     catch (...) { redispatchStack().pop_back(); throw; }
     redispatchStack().pop_back();
     return r;
@@ -10756,8 +10763,13 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
                     // goes on up the class chain (C2's foo → C1's), never back
                     // into the wrapper that called it
                     HideRedispatch hide(redispatchStack(), wrapBase);
-                    return invokeMethod(codeVal, inv2, std::move(rest), rwArgs,
-                                        ownFrame, nullptr, /*skipWrappers=*/true);
+                    if (codeVal.code()->ci().isMultiDispatcher && codeVal.code()->ci().name == "new")
+                        if (auto r = newPastWrappers(codeVal, inv2, rest, rwArgs)) return std::move(*r);
+                    // a built-in behind the method stands behind its body still
+                    const ValueList held = fallback ? rest : ValueList();
+                    ExecContext::BuiltinFallback fb{fallback ? fallback->name : nullptr, &inv2, &held, 0};
+                    return invokeMethod(codeVal, inv2, std::move(rest), rwArgs, ownFrame, nullptr,
+                                        /*skipWrappers=*/true, /*whereVerified=*/false, fallback ? &fb : nullptr);
                 }
                 RedispatchCtx rc;
                 rc.sameArgs = as;

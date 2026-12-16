@@ -671,3 +671,6 @@ a-thread-s-match-and-error-are-its-own/the-routine-does-not-see-a-worker-s
 a-routine-s-match-and-error-are-its-own/a-catch-in-a-block
 an-element-s-store-is-that-element-s-alone/hash-junction-key
 an-element-s-store-is-that-element-s-alone/hash-object-key
+mu-s-new-goes-through-the-class-s-bless/an-attribute-named-bless
+a-wrapper-stands-before-the-whole-dispatch/new-callsame-twice
+mu-s-new-goes-through-the-class-s-bless/buildall-of-a-built-object

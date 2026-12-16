@@ -1,0 +1,235 @@
+=== needs-a-positional
+| T.new(key => Any, value => 7)
+| T.new(key => "a", value => 7)
+| T.new(key => "b", value => "own")
+| T.new(key => "a", value => 2)
+[exit 0]
+=== an-unknown-name-is-ignored
+| T.new(key => Any)
+| T.new(key => 2)
+[exit 0]
+=== two-candidates
+| T.new(a => Any, b => Any)
+| T.new(a => 1, b => Any)
+| T.new(a => 1, b => 2)
+| T.new(a => 3, b => 4)
+[exit 0]
+=== an-optional-positional-takes-the-bare-call
+| T.new(key => "own")
+| T.new(key => "own")
+[exit 0]
+=== a-default-takes-the-bare-call
+| T.new(key => "dflt")
+| T.new(key => "dflt")
+[exit 0]
+=== a-slurpy-takes-the-bare-call
+| T.new(key => 0)
+| T.new(key => 2)
+| T.new(key => 0)
+[exit 0]
+=== a-capture-takes-the-bare-call
+| T.new(key => 0)
+| T.new(key => 0)
+[exit 0]
+=== a-named-slurpy-takes-the-bare-call
+| T.new(key => 0)
+| T.new(key => 1)
+[exit 0]
+=== one-of-two-takes-the-bare-call
+| T.new(key => "none")
+| T.new(key => "b")
+[exit 0]
+=== a-required-named
+| T.new(key => "n", n => 1)
+| T.new(key => "a", n => Any)
+| T.new(key => Any, n => Any)
+[exit 0]
+=== a-positional-and-a-required-named
+| T.new(key => Any, n => 1)
+| T.new(key => "a", n => 1)
+[exit 0]
+=== a-where-on-the-positional
+| T.new(key => Any)
+| T.new(key => 1)
+| T.new(key => 5)
+[exit 0]
+=== a-literal-positional
+| T.new(key => Any)
+| T.new(key => "lit")
+[exit 0]
+=== an-invocant-in-the-signature
+| T.new(key => Any)
+| T.new(key => "a")
+| T.new(key => "b")
+[exit 0]
+=== only-an-invocant-in-the-signature
+| T.new(key => "own")
+[exit 0]
+=== a-proto-replaces-mu-s
+| T.new(key => "b")
+| refused
+| X::Multi::NoMatch
+[exit 0]
+=== a-single-new-is-no-multi
+| T.new(key => "b")
+| refused
+[exit 0]
+=== from-a-role
+| T.new(key => Any)
+| T.new(key => "a")
+| T.new(key => "b")
+[exit 0]
+=== from-a-role-and-the-class
+| T.new(key => "none")
+| T.new(key => "none")
+| T.new(key => "b")
+[exit 0]
+=== a-role-s-own-pun
+| (Any)
+| a
+| b
+[exit 0]
+=== a-typed-role-attribute
+| a20
+| b0
+[exit 0]
+=== from-a-parent
+| T.new(more => 1, key => Any)
+| T.new(more => 2, key => "a")
+| T.new(more => Any, key => "b")
+[exit 0]
+=== a-parent-s-candidate-takes-it
+| b
+| n1
+| a
+[exit 0]
+=== a-parent-s-bare-candidate-takes-it
+| parent
+| b
+[exit 0]
+=== a-parent-s-single-new-takes-it
+| b
+| (Any)
+| a
+[exit 0]
+=== a-grandparent-s-single-new-takes-it
+| (Any)
+[exit 0]
+=== added-by-augment
+| a
+| late1
+[exit 0]
+=== added-by-add-multi-method
+| (Any)
+| late1
+| a
+[exit 0]
+=== build-and-tweak
+| T.new(key => "built", n => 5)
+| T.new(key => "a", n => 5)
+| T.new(key => "b", n => 5)
+[exit 0]
+=== a-required-attribute
+| T.new(key => 1)
+| T.new(key => 2)
+[exit 1 X::Attribute::Required]
+=== a-typed-attribute-refuses
+| T.new(key => 2)
+| T.new(key => 3)
+[exit 1 ?]
+=== a-tweak-that-fails
+| T.new(key => 1)
+| no key
+[exit 0]
+=== on-an-instance
+| T.new(key => Any)
+| T.new(key => "b")
+| T.new(key => "c")
+[exit 0]
+=== a-pair-passed-positionally
+| T.new(key => "a")
+| T.new(key => "b")
+| T.new(key => "c")
+[exit 0]
+=== a-positional-nothing-takes
+| T.new(key => 1)
+[exit 1 X::Constructor::Positional]
+=== callwith-reaches-mu-s
+| T.new(key => "mub")
+| T.new(key => "a")
+[exit 0]
+=== samewith-named-reaches-mu-s
+| T.new(key => "sameb")
+[exit 0]
+=== self-new-inside-a-candidate
+| T.new(key => "inb")
+[exit 0]
+=== the-type-in-a-variable
+| T.new(key => "a")
+| T.new(key => Any)
+| T.new(key => "b")
+[exit 0]
+=== a-flattened-hash
+| T.new(key => "a")
+| T.new(key => "b")
+| T.new(key => Any)
+[exit 0]
+=== in-a-loop
+| 175250
+[exit 0]
+=== in-a-while-loop
+| 159600
+[exit 0]
+=== a-class-of-a-built-in
+| 1
+| 0
+[exit 0]
+=== a-mixin-over-it
+| hi a
+| hi b
+[exit 0]
+=== a-bless-of-its-own
+| blessed
+| blessed
+[exit 0]
+=== a-wrapped-new
+| a
+| wrapped a
+| wrapped b
+[exit 0]
+=== a-parent-s-positional-candidate
+| s
+| i4
+| (Any)
+| k
+[exit 0]
+=== three-generations
+| n1
+| s
+| i4
+| (Any)
+[exit 0]
+=== a-parent-s-proto-still-replaces-mu-s
+| n1
+| s
+| refused
+[exit 0]
+=== a-second-parent-s-candidate-is-not-asked
+| c1n1
+| (Any)
+| s
+[exit 0]
+=== a-parent-s-single-new-is-hidden
+| 2
+| refused
+[exit 0]
+=== a-parent-s-role-candidate
+| r1
+| 2
+| s
+[exit 0]
+=== a-parent-s-submethod-candidate
+| n1
+| s
+| (Any)
+[exit 0]

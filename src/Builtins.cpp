@@ -6010,13 +6010,14 @@ static bool kvFamilyAnswersList(const Value& inv, const std::string& m) {
     return false;
 }
 
-// A class whose `.new` is the default construction and nothing else: no `new`,
-// `bless` or `^new` of its own, no built-in parent or Rational role to back
-// it, no native representation, no attribute the construction has to judge
-// afterwards (`is required`, a smiley, a `where`, a shape), and no name the
-// general path treats specially (a built-in's, an exception's, a pun's). For
-// such a class the general path's special cases cannot apply, and its `.new`
-// is runAttrDefaults and the build chain.
+// A class whose `.new` with named arguments is the default construction and
+// nothing else: no `new` that could take them (newNeedsPositional), no `bless`
+// or `^new` of its own, no built-in parent or Rational role to back it, no
+// native representation, no attribute the construction has to judge afterwards
+// (`is required`, a smiley, a `where`, a shape), and no name the general path
+// treats specially (a built-in's, an exception's, a pun's). For such a class
+// the general path's special cases cannot apply, and its `.new` is
+// runAttrDefaults and the build chain. The callers pass named arguments only.
 extern std::atomic<uint64_t> g_symbolGen;
 static bool plainNewAncestry(ClassInfo* c, bool& checked, int depth);   // (at the end of this file)
 static int plainNewClass(Interpreter& I, ClassInfo& ci) {
@@ -6024,8 +6025,8 @@ static int plainNewClass(Interpreter& I, ClassInfo& ci) {
         return 0;
     const std::string& n = ci.name;
     if (n.find_first_of("\x01[") != std::string::npos || isKnownTypeName(n)) return 0;
-    if (ci.findMethod("new") || ci.findMethod("bless") || ci.findMethod("^new") || ci.methodHandles.count("new"))
-        return 0;
+    if (ci.findMethod("bless") || ci.findMethod("^new") || ci.methodHandles.count("new")) return 0;
+    if (ci.findMethod("new") && !newNeedsPositional(ci)) return 0;
     // `is required`, a type smiley, `where` or a shape: still the default
     // construction, but with the checks that come with it (constructDefault)
     bool checked = false;

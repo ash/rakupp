@@ -47,4 +47,20 @@ const PlainFill* plainFillPlan(ClassInfo& ci);
 // the plan or an argument is not one it takes; runAttrDefaults answers then.
 bool plainFillRun(const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ValueList& args);
 
+// A class's `multi method new` candidates add to those of its ancestors and
+// to Mu's, which is the default construction. `group` is the dispatcher of
+// `new` found from `from`; this answers the ancestor whose own group is asked
+// when that one takes none of the arguments, and puts its dispatcher in
+// `group`. Null, with `group` null, when only Mu's is left. An ancestor's
+// `new` that is no multi is hidden by the group and passed over.
+ClassInfo* nextNewGroup(ClassInfo* from, Value*& group);
+// Whether no user candidate can take a `.new` with named arguments only,
+// whatever they are: `new` is a multi with no `proto` of the user's, and every
+// candidate nextNewGroup reaches requires a positional. The default
+// construction then answers every such call.
+bool newNeedsPositional(ClassInfo& ci);
+// Whether a class under the built-in `n` is constructed by Mu's `new` and
+// `bless`, the built-in having none of its own.
+bool constructsAsMu(const std::string& n);
+
 }  // namespace rakupp

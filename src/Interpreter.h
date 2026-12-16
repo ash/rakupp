@@ -3517,7 +3517,19 @@ public:
                             const std::vector<ExprPtr>* rwArgs); // `.+m` / `.*m`
     Value invokeMethodChain(const std::string& name, ClassInfo* startCls, const Value& self,
                             ValueList args, const std::vector<ExprPtr>* rwArgs = nullptr,
-                            Value* preUm = nullptr, ClassInfo* preOwner = nullptr);
+                            Value* preUm = nullptr, ClassInfo* preOwner = nullptr, bool skipWrappers = false);
+    // Which user candidates take a `.new` on class `at` (PlainFill.cpp): the
+    // `new` to invoke, with the class it is dispatched from left in `at`. Null:
+    // none does, and the call is Mu's. `refused`: none does and a `proto` of
+    // the user's stands in Mu's place, so invoking the answer is the error.
+    Value* newTakenBy(ClassInfo*& at, const ValueList& args, bool& refused);
+    // Whether Mu's `new` hands these arguments to a `bless` of the user's:
+    // `self.bless(|%named)`, positionals refused before it. A class under a
+    // built-in whose own `new` does not bless (Array, Int, Date, …) is not asked.
+    bool muNewBlesses(ClassInfo& ci, const ValueList& args);
+    // A `.new` that has passed the wrappers of `group`, its class's own `new`.
+    // Empty when the group itself is to answer.
+    std::optional<Value> newPastWrappers(const Value& group, const Value& inv, const ValueList& args, const std::vector<ExprPtr>* rwArgs);
     void copyOutRw(const std::vector<Param>* params, std::shared_ptr<Env>& env, const std::vector<ExprPtr>* rwArgs);
     // `soleCandidate` = this routine is not part of a multi, so an `is rw`
     // parameter given a container-less argument is an error rather than a
@@ -4058,7 +4070,12 @@ public:
     static unsigned retFastPlainKind(const Value& v);                     // which plain core value `v` is, 0 for none
     // the default constructor's build: attributes, argument checks, BUILD/TWEAK
     // (MethodCallPart2.cpp)
-    Value constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueList& args, const std::string& nb);
+    // (`into`: the object to build, a fresh one when null)
+    Value constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueList& args, const std::string& nb, PRef<ObjectData> into = nullptr);
+    // `$obj.BUILDALL(@positionals, %named)`, Mu's: the default construction
+    // on an object that is there already, as a `bless` written out by hand
+    // has it (`self.CREATE.BUILDALL(Empty, %named)`). PlainFill.cpp
+    Value buildAll(const Value& obj, const Value& named);
     // `$!name = EXPR` straight into the slot (MethodCallPart2.cpp); null: the full path
     Value* attrAssignLane(const struct VarExpr* tv, Expr* value);
     Value makeTypedEx(const std::string& type,

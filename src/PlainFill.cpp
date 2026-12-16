@@ -152,4 +152,126 @@ bool plainFillRun(const PlainFill& pf, ObjectData& od, ClassInfo& ci, const Valu
     return true;
 }
 
+std::vector<ClassInfo*> c3Linearize(ClassInfo* c, bool& ok);   // InterpreterCalls.cpp
+
+static bool isMultiGroup(const Value* v) {
+    return v && v->t == VT::Code && v->code() && v->code()->ci().isMultiDispatcher;
+}
+
+// The `new` a class has itself or through a role it does
+static Value* ownNew(ClassInfo* c) {
+    auto it = c->methods.find("new");
+    if (it != c->methods.end()) return &it->second;
+    if (c->parent && c->parent->isRole) if (Value* r = c->parent->findMethod("new")) return r;
+    for (auto& p : c->extraParents) if (p && p->isRole) if (Value* r = p->findMethod("new")) return r;
+    return nullptr;
+}
+
+ClassInfo* nextNewGroup(ClassInfo* from, Value*& group) {
+    bool ok = true;
+    std::vector<ClassInfo*> lin = c3Linearize(from, ok);
+    size_t at = 0;
+    while (at < lin.size() && ownNew(lin[at]) != group) at++;
+    group = nullptr;
+    if (at == lin.size()) return nullptr;
+    // the ancestors of the class that has the group, not of `from`: a group
+    // carries what its own class inherits, and a second parent's is not asked
+    if (at > 0) lin = c3Linearize(lin[at], ok);
+    for (size_t i = 1; i < lin.size(); i++) {
+        Value* g = ownNew(lin[i]);
+        if (!isMultiGroup(g)) continue;
+        bool inherited = false;   // (a group of submethods is not)
+        for (auto& c : g->code()->cold().candidates)
+            if (c.code() && !c.code()->ci().isSubmethod) { inherited = true; break; }
+        if (inherited) { group = g; return lin[i]; }
+    }
+    return nullptr;
+}
+
+// Whether a candidate requires a positional argument. What scoreCandidate
+// counts as required is: not named, not a slurpy, not the invocant, with no
+// default and no `?`.
+static bool requiresPositional(const Value& cand) {
+    if (cand.t != VT::Code || !cand.code() || !cand.code()->ci().params) return false;
+    const auto& ci = cand.code()->ci();
+    if (ci.isProto || ci.isProtoBody || ci.subAsMethod) return false;   // (a sub's first positional is the invocant)
+    for (auto& p : *ci.params)
+        if (!p.named && !p.slurpy && !p.invocant && !p.optional && !p.defaultVal) return true;
+    return false;
+}
+
+bool newNeedsPositional(ClassInfo& ci) {
+    Value* group = ci.findMethod("new");
+    if (!isMultiGroup(group)) return false;
+    for (ClassInfo* at = &ci; group; at = nextNewGroup(at, group)) {
+        if (!group->code()->cold().wrappers.empty()) return false;
+        for (auto& c : group->code()->cold().candidates) if (!requiresPositional(c)) return false;
+    }
+    return true;
+}
+
+Value* Interpreter::newTakenBy(ClassInfo*& at, const ValueList& args, bool& refused) {
+    Value* group = at->findMethod("new");
+    if (!isMultiGroup(group)) return group;
+    while (group) {
+        bool hasProto = false;
+        for (auto& cand : group->code()->cold().candidates) {
+            if (cand.code() && cand.code()->ci().isProto) { hasProto = true; continue; }
+            if (scoreCandidate(cand, args) >= 0) return group;
+        }
+        // A class that writes its own `proto method new(|)` REPLACES the
+        // default constructor: with no candidate matching, the call is an
+        // error, not a default construction. (Without a proto the multis
+        // only ADD to Mu.new, which still takes named attributes.)
+        if (hasProto) { refused = true; return group; }
+        at = nextNewGroup(at, group);
+    }
+    return nullptr;
+}
+
+std::optional<Value> Interpreter::newPastWrappers(const Value& group, const Value& inv, const ValueList& args, const std::vector<ExprPtr>* rwArgs) {
+    ClassInfo* at = inv.t == VT::Object && inv.obj() ? inv.obj()->cls.get() : nullptr;
+    if (!at && inv.t == VT::Type)
+        if (auto it = classes_.find(inv.s); it != classes_.end()) at = it->second.get();
+    Value* own = at ? at->findMethod("new") : nullptr;
+    if (!own || own->code() != group.code()) return std::nullopt;   // (the group called by hand, on something else)
+    bool refused = false;
+    Value* by = newTakenBy(at, args, refused);
+    if (by == own || refused) return std::nullopt;
+    if (by) return invokeMethodChain("new", at, inv, args, rwArgs, nullptr, nullptr, /*skipWrappers=*/true);
+    return methodCall(inv, "new", args, rwArgs, /*skipOwn=*/true);
+}
+
+bool constructsAsMu(const std::string& n) {
+    return n == "Any" || n == "Mu" || n == "Cool" || n == "Str" || n == "Exception" ||
+           n.compare(0, 3, "X::") == 0 || n.compare(0, 4, "CX::") == 0;
+}
+
+bool Interpreter::muNewBlesses(ClassInfo& ci, const ValueList& args) {
+    if (!ci.findMethodForCall("bless", langRev_ < 2)) return false;
+    if (typeOrSubsetMatches(Value::typeObj(ci.name), "Rational")) return false;   // (its `new` makes the ratio)
+    for (auto& a : args) if (!(a.t == VT::Pair && a.namedArg)) return false;
+    for (ClassInfo* c = &ci; c; c = c->parent.get())
+        if (!c->nativeParent.empty()) return constructsAsMu(c->nativeParent);
+    return true;
+}
+
+Value Interpreter::buildAll(const Value& obj, const Value& named) {
+    ValueList args;
+    for (auto& kv : *named.hash()) {
+        Value p = Value::pair(kv.first, kv.second);
+        p.namedArg = true;
+        args.push_back(std::move(p));
+    }
+    const std::shared_ptr<ClassInfo> ci = obj.obj()->cls;
+    std::string nb;
+    for (ClassInfo* c = ci.get(); c && nb.empty(); c = c->parent.get()) nb = c->nativeParent;
+    // a BUILD or TWEAK that fails makes the Failure the answer, as it does `.new`'s
+    ExecContext& t = tctx();
+    t.ctorCatchDepth++;
+    struct G { ExecContext& t; ~G() { t.ctorCatchDepth--; } } g{t};
+    try { return constructDefault(ci, args, nb, obj.objS()); }
+    catch (BuildFailureEx& bf) { return bf.failure; }
+}
+
 }  // namespace rakupp

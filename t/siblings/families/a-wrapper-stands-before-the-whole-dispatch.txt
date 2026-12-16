@@ -1,0 +1,108 @@
+# The class: a wrapper on a method runs for every call that reaches the
+# method, also one its candidates decline, and what stands behind the method
+# (a parent's, Mu's, a built-in's) is reached from inside the wrapper. A
+# wrapper on a PARENT's group does not run when the call was the child's
+# group's: the child's group carries the parent's candidates, not its wrapper.
+=== new-taken-by-a-candidate
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.new('b');
+=== new-taken-by-mu-s
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { 'w' ~ (callsame().key // '-') }); say T.new(key => 'a'); say T.new;
+=== new-taken-by-none
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { callsame }); try T.new(3); say $!.^name;
+=== new-on-an-instance
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.bless.new(key => 'q');
+=== new-inherited
+class B { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+class T is B { }
+B.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.new(key => 'a'); say T.new('b');
+=== new-of-a-child-with-its-own
+class B { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+class T is B { multi method new(Int $i) { self.bless(key => "i$i") } }
+B.^lookup('new').wrap(method (|c) { say 'wrapper'; callsame }); say T.new(key => 'a').key; say T.new('b').key; say T.new(4).key;
+=== new-of-a-wrapped-child
+class B { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+class T is B { multi method new(Int $i) { self.bless(key => "i$i") } }
+T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.new(key => 'a'); say T.new('b'); say T.new(4); say B.new('b').key;
+=== new-unwrapped
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+my $h = T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.new(key => 'a');
+T.^lookup('new').unwrap($h); say T.new(key => 'a').key;
+=== new-callwith
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { callwith(self, key => 'cw').key }); say T.new(key => 'a'); say T.new('a');
+=== new-nextsame
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { nextsame }); say T.new(key => 'a').key;
+=== new-wrapped-twice
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { callsame().key ~ 'i' }); T.^lookup('new').wrap(method (|c) { 'o' ~ callsame() }); say T.new(key => 'a');
+=== new-that-goes-no-further
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { 'const' }); say T.new(key => 'a'); say T.new(key => $_) for ^3;
+=== new-callsame-twice
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { my $x = callsame; my $y = callsame; ($x.key, $y.key, $x === $y).join(',') }); say T.new(key => 'a');
+=== new-from-a-method
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) }; method make { self.new(key => 'in') } }
+T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.make;
+=== new-from-a-role
+role R { has $.key; multi method new(Str $k) { self.bless(key => $k) } }
+class T does R { }
+T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.new(key => 1); say T.new('x');
+=== new-behind-a-proto
+class T { has $.key; proto method new(|) {*}; multi method new(Str $k) { self.bless(key => $k) } }
+T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.new('x'); try T.new(key => 1); say $!.^name;
+=== new-that-is-no-multi
+class T { has $.key; method new(*%h) { self.bless(|%h) } }
+T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.new(key => 1);
+=== new-that-calls-mu-s
+class T { has $.key; method new(*%h) { callwith(|%h, more => 1) } }
+T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.new(key => 1);
+=== new-and-a-bless
+class T { has $.key; multi method new(Str $k) { self.bless(key => $k) }; method bless(*%h) { callwith(key => "b%h<key>") } }
+T.^lookup('new').wrap(method (|c) { 'w' ~ callsame().key }); say T.new(key => 'a'); say T.new('s');
+=== a-wrapped-bless
+class T { has $.key; method bless(*%h) { callsame } }
+T.^lookup('bless').wrap(method (|c) { 'w' ~ callsame().key }); say T.new(key => 1); say T.bless(key => 2);
+=== a-wrapped-bless-with-new-arguments
+class T { has $.key; method bless(*%h) { callsame } }
+T.^lookup('bless').wrap(method (|c) { callwith(self, key => 'cw') }); say T.new(key => 1).key;
+=== gist-over-mu-s
+class T { has $.k = 3; method gist { 'g' ~ callsame } }
+T.^lookup('gist').wrap(method (|c) { 'w' ~ callsame }); say T.new.gist; say T.new;
+=== str-over-mu-s
+class T { method Str { 'S' ~ (callsame() ~~ Str) } }
+T.^lookup('Str').wrap(method (|c) { 'w' ~ callsame }); say T.new.Str;
+=== clone-over-mu-s
+class T { has $.k = 1; method clone(*%h) { callwith(k => 'c') } }
+T.^lookup('clone').wrap(method (|c) { my $x = callsame; $x.k ~ 'w' }); say T.new.clone;
+=== nextsame-over-mu-s
+class T { has $.k = 1; method raku { nextsame } }
+T.^lookup('raku').wrap(method (|c) { 'w' ~ callsame }); say T.new.raku;
+=== a-method-nothing-stands-behind
+class T { method foo { callsame() // 'nil' } }
+T.^lookup('foo').wrap(method (|c) { 'w' ~ callsame }); say T.new.foo;
+=== a-parent-s-wrapped-group
+class B { multi method foo(Int) { 'bi' } }
+class T is B { multi method foo(Str) { 'ts' } }
+B.^lookup('foo').wrap(method (|c) { 'w' ~ callsame }); say T.new.foo(3); say B.new.foo(3); say T.new.foo('s');
+=== a-parent-s-wrapped-group-by-callsame
+class B { multi method foo($) { 'b' } }
+class T is B { multi method foo(Int) { 't' ~ callsame } }
+B.^lookup('foo').wrap(method (|c) { 'w' ~ callsame }); say T.new.foo(3);
+=== a-parent-s-wrapped-method-by-callsame
+class B { method foo($) { 'b' } }
+class T is B { method foo($) { 't' ~ callsame } }
+B.^lookup('foo').wrap(method (|c) { 'w' ~ callsame }); say T.new.foo(3);
+=== a-parent-s-wrapped-group-from-a-single
+class B { multi method foo($) { 'b' } }
+class T is B { method foo($) { 't' ~ callsame } }
+B.^lookup('foo').wrap(method (|c) { 'w' ~ callsame }); say T.new.foo(3);
+=== a-wrapped-child-over-a-parent
+class B { method foo($x) { "b$x" } }
+class T is B { method foo($x) { "t$x" ~ callsame } }
+T.^lookup('foo').wrap(method (|c) { 'w' ~ callsame }); say T.new.foo(3);

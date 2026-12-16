@@ -59,3 +59,4 @@ an-element-s-store-is-that-element-s-alone/a-set-hash-takes-a-bool
 an-element-s-store-is-that-element-s-alone/a-shaped-array
 an-element-s-store-is-that-element-s-alone/an-attribute-hash
 an-element-s-store-is-that-element-s-alone/an-object-with-its-own-protocol
+a-class-with-a-new-of-its-own-keeps-mu-s/a-single-new-is-no-multi

@@ -9890,7 +9890,8 @@ struct Codegen {
                 for (size_t k = 0; k < kv.second.size(); k++)
                     cl += (k ? ", " : "") + sigWrap("Value::closure(" + methodCandFn(cd->name, kv.first, (int)k) + ")",
                                                     kv.second[k]->params, kv.first, kv.second[k]->retType, 0u);
-                d += " RT.rtMultiNoMatch(" + cesc(kv.first) + ", ValueList{" + cl + "}, __a, " + cesc(cd->name) + "); });";
+                const bool muNew = kv.first == "new" && std::none_of(cd->methods.begin(), cd->methods.end(), [](auto& q) { return q->isProto && q->name == "new"; });   // (Mu's is one more candidate)
+                d += muNew ? std::string(" ValueList __r; for (size_t __i = 1; __i < __a.size(); __i++) __r.push_back(__a[__i]); return RT.methodCall(__a[0], \"new\", std::move(__r), nullptr, true); });") : " RT.rtMultiNoMatch(" + cesc(kv.first) + ", ValueList{" + cl + "}, __a, " + cesc(cd->name) + "); });";
                 line(1, d);
             }
         }
