@@ -6975,6 +6975,199 @@ bool Interpreter::elemStoreLane(Assign* a, Value& out, bool sink) {
     return true;
 }
 
+// The container an object of `class H is SetHash { }` (is Hash, is Array) keeps
+// its elements in, unless the class has an element protocol of its own; any
+// other value is its own answer. A store used to replace the object by a Hash.
+Value* boxedElems(Value* p, bool isHash) {
+    if (!p || p->t != VT::Object || !p->obj() || !p->obj()->hasBoxed || !p->obj()->cls) return p;
+    Value& b = p->obj()->boxed();
+    if (isHash ? b.t != VT::Hash || !b.hash() : b.t != VT::Array || !b.arr()) return p;
+    const auto& c = p->obj()->cls;
+    return c->findMethod(isHash ? "AT-KEY" : "AT-POS") || c->findMethod(isHash ? "ASSIGN-KEY" : "ASSIGN-POS") ? p : &b;
+}
+// `$sh<k> = v` on a SetHash, BagHash or MixHash, interpreted and compiled: False
+// (a weight of 0, or below it in a BagHash) takes the key out. Answers what the
+// element then is: a SetHash's existence, else the value stored.
+Value Interpreter::quantStore(Value& q, Value kv, Value rhs) {
+    // `$b{$word}++`, `$s{$word} = True`: a plain Str key, a weight of 1 or more
+    if (!q.x_ && kv.t == VT::Str && elemLaneKeyPlain(kv) && !rhs.x_ && rhs.hashKind.empty() && !rhs.natBits() &&
+        ((rhs.t == VT::Int && rhs.pk_ == PK::None && rhs.i > 0) || (rhs.t == VT::Bool && rhs.b && q.hashKind == "SetHash"))) {
+        ParStripe gs(*this, q.hash());
+        Value out = q.hashKind == "SetHash" ? Value::boolean(true) : Value::integer(rhs.i);
+        (*q.hash())[kv.s.str()] = out;
+        return out;
+    }
+    const std::string of = q.ofType();
+    if (!of.empty()) {
+        // `SetHash[Int()]` keeps the COERCED key: `%qh{"666"} = 1` holds 666
+        size_t lp = of.find('(');
+        if (lp != std::string::npos && lp > 0 && of.back() == ')' && kv.t != VT::Type) {
+            Value ck = coerceToType(kv, of.substr(0, lp));
+            if (ck.t == VT::Hash && ck.hashKind == "Failure") sinkValue(ck);
+            kv = ck;
+        }
+        // …and a plain key type (`SetHash[Str]`) refuses what it is not
+        else if (of != "Any" && of != "Mu" && lp == std::string::npos && !typeOrSubsetMatches(kv, of))
+            throwTypedV("X::TypeCheck::Binding", {{"got", kv}, {"expected", Value::typeObj(of)}},
+                        "Type check failed in binding; expected " + of + " but got " +
+                        kv.typeName() + " (" + typeCheckRepr(kv) + ")");
+    }
+    const std::string key = hashSubKey(kv, &q);
+    const bool set = q.hashKind == "SetHash", bag = !set && q.hashKind == "BagHash";
+    // a Bag/Mix weight is a NUMBER: a string that is not one refuses
+    // (X::Str::Numeric) instead of quietly deleting the element
+    if (!set && rhs.t == VT::Str && rhs.hashKind.empty() && !rhs.isAllomorph()) {
+        ValueList none;
+        rhs = methodCall(rhs, "Numeric", none);
+        if (rhs.t == VT::Hash && rhs.hashKind == "Failure") {
+            auto ex = rhs.hash()->find("exception");
+            auto msg = rhs.hash()->find("message");
+            throw RakuError{ex != rhs.hash()->end() ? ex->second : Value::typeObj("X::Str::Numeric"),
+                            msg != rhs.hash()->end() ? msg->second.toStr() : "Cannot convert string to number"};
+        }
+    }
+    const bool del = set ? !rhs.truthy() : bag ? rhs.toNum() <= 0.0 : rhs.toNum() == 0.0;
+    if (del) q.hash()->erase(key);
+    else {
+        Value nv = set ? Value::boolean(true)
+                 : bag ? (rhs.t == VT::Int && rhs.enumName().empty() ? rhs : Value::integer(rhs.toInt())) : rhs;
+        // the element's own object, for .keys (see the lvalue arm)
+        if (!(kv.t == VT::Str && kv.hashKind.empty() && kv.enumName().empty())) {
+            Value stored = kv; stored.itemized = false;
+            nv.setPairKey(stored);
+        }
+        (*q.hash())[key] = std::move(nv);
+    }
+    return set ? Value::boolean(!del) : rhs;
+}
+
+// `$s<a> -= 1`, `%h<bag>{$k} ||= 2` on one element of a quant hash: the weight
+// it has, the operator, and the store `=` makes. (The general path writes the
+// place, which left the key behind with a weight of False or 0.)
+bool Interpreter::quantOpStore(Assign* a, Value& out) {
+    auto* ix = static_cast<Index*>(a->target.get());
+    if (!ix->isHash || a->userOp || ix->multiDim || ix->semicolonSub || ix->zen || !ix->adverb.empty() || !ix->index || !ix->base ||
+        elemLaneKey(ix->index.get()) < 0 || !elemLaneBase(ix->base.get()))
+        return false;
+    Value* q = boxedElems(elemLanePlace(ix->base.get()), true);
+    if (!q || q->t != VT::Hash || !q->hash() || (q->hashKind != "SetHash" && q->hashKind != "BagHash" && q->hashKind != "MixHash"))
+        return false;
+    const std::string op = a->op.substr(0, a->op.size() - 1);
+    const bool orOp = op == "||" || op == "or", andOp = op == "&&" || op == "and", dor = op == "//" || op == "orelse";
+    if (!orOp && !andOp && !dor && op != "+" && op != "-" && op != "*") return false;
+    Value home = *q, kv = subscriptKey(ix->index.get());
+    auto it = home.hash()->find(hashSubKey(kv, &home));
+    out = it != home.hash()->end() ? it->second : home.hashKind == "SetHash" ? Value::boolean(false) : Value::integer(0);
+    if (dor || (orOp && out.truthy()) || (andOp && !out.truthy())) return true;   // (always defined)
+    Value rhs = rhsValueOf(a);
+    out = quantStore(home, std::move(kv), orOp || andOp ? std::move(rhs) : applyArith(op, out, rhs));
+    return true;
+}
+
+// --- Compiled element stores (RtElem, RtElemRw in Interpreter.h) -----------
+//
+// `C[k] = v` in a compiled routine wrote into the place rtIndexRef names, and
+// asked the container nothing: a SetHash kept the key it was told to drop, an
+// `Int %.n` took a Str, a shaped array grew, a Map and a Set took the write,
+// and an object with an ASSIGN-KEY of its own was replaced by a Hash. The place
+// is still what a container with nothing to ask has (rtElemPlain, inline). Any
+// other is judged here: a typed one whose value plainly conforms is written
+// where it was, a quant hash has quantStore, and the rest is the interpreter's
+// own assignment, run on a node of this routine's: `NAME[$k] = $v`, NAME bound
+// to the container.
+struct ElemNode {
+    Assign a;
+    Index* ix;
+    std::string base;
+    ElemNode(const char* name, bool isHash) : base(std::string(1, name[0] ? name[0] : '$') + "\x01" + name) {   // (containerNameOf drops the mark)
+        auto var = [](const std::string& n) { return std::make_unique<VarExpr>(n); };
+        auto i = std::make_unique<Index>();
+        ix = i.get();
+        i->isHash = isHash; i->base = var(base); i->index = var("$\x01k");
+        a.op = "="; a.target = std::move(i); a.value = var("$\x01v");
+        a.simpleSlot = 0;
+    }
+};
+static ElemNode& elemNode(const char* name, bool isHash) {
+    thread_local std::map<std::string, std::unique_ptr<ElemNode>> nodes[2];
+    auto& n = nodes[isHash][name];
+    if (!n) n = std::make_unique<ElemNode>(name, isHash);
+    return *n;
+}
+// A scope holding the container (a handle on it: one storage) and the key
+struct ElemScope {
+    ExecContext& t;
+    std::shared_ptr<Env> was;
+    Value& home;
+    Value* held;
+    ElemScope(ExecContext& tc, const ElemNode& n, Value& base, const Value& key) : t(tc), was(tc.cur), home(base) {
+        auto env = std::make_shared<Env>();
+        env->parent = tc.cur;
+        env->define("$\x01k", key);
+        env->define(n.base, base);
+        held = env->find(n.base);
+        t.cur = std::move(env);
+    }
+    ~ElemScope() {
+        if (held->t != home.t) home = *held;   // (a type object that came to be a container)
+        t.cur = was;
+    }
+};
+// The place `BASE[KEY]` names where rtIndexRef has no rule for BASE: an
+// object's own AT-KEY, a Set or a Map (which refuse), a shape's bounds
+Value& Interpreter::rtElemPlace(Value& base, const Value& key, bool isHash) {
+    ElemNode& n = elemNode(isHash ? "%h" : "@a", isHash);
+    ElemScope scope(tctx(), n, base, key);
+    Value* p = lvalue(n.ix);
+    if (!p) throw RakuError{Value::typeObj("X::Assignment::RO"), "Target is not assignable"};
+    return p == scope.held ? base : *p;
+}
+Value Interpreter::rtElemStore(Value& base, const Value& key, bool isHash, Value v, const char* name) {
+    // (a typed container, nearly always: no more to ask when the value plainly conforms)
+    const int ty = elemLanePlain(base, isHash);
+    if (ty > 0 && elemLaneKeyPlain(key) && plainOfType(v, ty) && !touched(Touch::CoreName))
+        return rtIndexRef(base, key, isHash, nullptr) = std::move(v);
+    if (!rtElemKeyPlain(key, isHash)) return rtElemStore(base, rtStarKey(base, key), isHash, std::move(v), name);
+    if (v.t == VT::Hash && v.hashKind == proxyKind()) { v = deproxy(v); v.itemized = v.t == VT::Array || v.t == VT::Hash; }
+    if (v.t == VT::Nil && (rtElemPlain(base, isHash) || (base.t == VT::Hash && !base.hashKind.empty()))) v = Value::any();
+    if (rtElemPlain(base, isHash)) return rtIndexRef(base, key, isHash, nullptr) = std::move(v);
+    if (!isHash && (rtIsBuf(base) || !nativeElemTypeOf(base).empty())) return rtElemStoreN(*this, base, key, std::move(v), '=');
+    if (!ty && elemLaneKeyPlain(key) && v.t != VT::Nil)
+        return rtIndexRef(base, key, isHash, nullptr) = std::move(v);
+    if (isHash && base.t == VT::Hash && base.hash() &&
+        (base.hashKind == "SetHash" || base.hashKind == "BagHash" || base.hashKind == "MixHash"))
+        return quantStore(base, key, std::move(v));
+    // (an `@.points` of Points: the class itself, where nothing but the type is asked)
+    if (v.t == VT::Object && v.obj() && v.obj()->cls && base.x_ && v.obj()->cls->name == base.ofType() && base.hashKind.empty() &&
+        !base.elemDefault() && !base.ext() && !base.shape() && !base.elemView() && !base.objKeyed && !base.isList && elemLaneKeyPlain(key))
+        return rtIndexRef(base, key, isHash, nullptr) = std::move(v);
+    ElemNode& n = elemNode(name, isHash);
+    ElemScope scope(tctx(), n, base, key);
+    tctx().cur->define("$\x01v", v);
+    Value out;
+    elemStoreHeld(&n.a, std::move(v), nullptr, Value(), out, false);
+    return out;
+}
+Value& RtElemRw::hold(const Value& k) {
+    live = std::uncaught_exceptions();
+    held = true;
+    // (`$b{$word}++` on a word a BagHash has: its place, judged by what it comes to)
+    if (isHash && base.t == VT::Hash && !base.x_ && k.t == VT::Str && elemLaneKeyPlain(k) && base.hashKind == "BagHash" && base.hash())
+        if (auto it = base.hash()->find(k.s.str()); it != base.hash()->end() && it->second.t == VT::Int) {
+            key.set(k);
+            direct = true;
+            return it->second;
+        }
+    key.set(rtElemKeyPlain(k, isHash) ? k : rtStarKey(base, k));
+    return tmp.set(rtIndexGet(base, *key, isHash));
+}
+Value& RtElemRw::store() {
+    held = false;
+    if (direct && r.t == VT::Int && !r.big() && r.i > 0) return r;
+    return tmp.set(I.rtElemStore(base, *key, isHash, direct ? r : std::move(*tmp), name));
+}
+Value rtStoredOf(Value v) { return g_cbInterp ? g_cbInterp->deproxy(v) : v; }
+
 // `my $p = Point.new(…)`, `my $n = $obj.count` on the declaration lane
 // (Assign::simpleSlot 16). The call is made once, here. A plain value it
 // answers (plainStoredValue, PlainValue.h) is stored as declLane stores one: what lvalue's
@@ -7576,6 +7769,18 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
     if (target && target->kind == NK::ListExpr) {
         assignListTarget(static_cast<ListExpr*>(target), v);
         return v;
+    }
+    // `$s<a> .= not`, `@!l[0] .= Str`: an element of a container that judges its stores
+    if (target && target->kind == NK::Index) {
+        auto* ix = static_cast<Index*>(target);
+        const NK k = ix->index ? ix->index->kind : NK::ListExpr;
+        if ((k == NK::IntLit || k == NK::StrLit || k == NK::VarExpr) && !ix->multiDim && !ix->semicolonSub && !ix->zen &&
+            ix->adverb.empty() && ix->base && elemLaneKey(ix->index.get()) == 0 && elemLaneBase(ix->base.get()))
+            if (Value* c = elemLanePlace(ix->base.get()); c && (c->t == VT::Hash || c->t == VT::Array) && !rtElemPlain(*c, ix->isHash)) {
+                Value home = *c;
+                return rtElemStore(home, subscriptKey(ix->index.get()), ix->isHash, std::move(v),
+                                   containerNameOf(ix->base.get(), ix->isHash ? '%' : '@').c_str());
+            }
     }
     // `X .= m` stores what `X = X.m` stores. An `@` or `%` variable is filled
     // where it is, by the routine `=` fills it with (arrayStore, hashStore):

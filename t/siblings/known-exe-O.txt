@@ -21,15 +21,10 @@ item-is-its-own-element/p27
 item-is-its-own-element/p32
 sized-native-attribute/p29
 sized-native-attribute/p35
-quanthash-hands-out-elements/decrement-keeps-the-element
 quanthash-hands-out-elements/for-pairs-changes-a-weight
 quanthash-hands-out-elements/for-pairs-rw-changes-a-mixhash
 set-result-carries-elements/one-operand-bag-big
 set-result-carries-elements/one-operand-big
-set-result-carries-elements/sethash-left-big
-hash-keys-come-and-go/baghash-churn
-hash-keys-come-and-go/mixhash-and-grab
-hash-keys-come-and-go/sethash-churn
 positionals-bind-the-same-on-every-call/a-class-typed-parameter-refuses
 positionals-bind-the-same-on-every-call/a-class-with-several-parents
 positionals-bind-the-same-on-every-call/a-default-that-names-itself
@@ -54,9 +49,4 @@ a-bare-block-s-topic-is-its-argument/an-array-or-a-hash
 a-bare-block-s-topic-is-its-argument/a-write-in-a-builtin-the-block-calls
 a-list-method-s-block-is-called-as-any-block/a-sub-that-does-not-fit
 a-routine-s-match-and-error-are-its-own/a-catch-in-a-block
-an-element-s-store-is-that-element-s-alone/a-proxy-value-is-read
-an-element-s-store-is-that-element-s-alone/a-set-hash-takes-a-bool
-an-element-s-store-is-that-element-s-alone/a-shaped-array
-an-element-s-store-is-that-element-s-alone/an-attribute-hash
-an-element-s-store-is-that-element-s-alone/an-object-with-its-own-protocol
 a-class-with-a-new-of-its-own-keeps-mu-s/a-single-new-is-no-multi

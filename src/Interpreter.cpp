@@ -3426,7 +3426,10 @@ Value rtCapture(ValueList parts, bool many) {
     std::set<std::string> seenN;
     std::vector<bool> keep(va.size(), true);
     for (size_t i = va.size(); i-- > 0;)
-        if (va[i].t == VT::Pair && va[i].namedArg && !seenN.emplace(va[i].s.str()).second) keep[i] = false;
+        if (va[i].t == VT::Pair && va[i].namedArg) {
+            va[i].pairValRO = true;   // (a value: what a variable would share is not compiled)
+            if (!seenN.emplace(va[i].s.str()).second) keep[i] = false;
+        }
     ValueList kept;
     for (size_t i = 0; i < va.size(); i++) if (keep[i]) kept.push_back(std::move(va[i]));
     va = std::move(kept);

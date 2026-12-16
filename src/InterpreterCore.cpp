@@ -12295,13 +12295,8 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                                 return &(*slot.hash())[key2];
                             }
             }
-            // A Pair is not a mutable Associative. `(a => 1)<a> = 9` is
-            // X::Assignment::RO in Rakudo; here the line below REPLACED the Pair
-            // with a fresh Hash, which both lost the Pair and accepted a write
-            // that should not happen — Crane's immutability tests, which set
-            // into a nested colonpair structure and expect the failure, passed
-            // straight through instead (issue #69). Reading `$p<a>` is fine and
-            // is not on this path.
+            // …or the Hash (SetHash, BagHash, …) a `class H is Hash` boxes
+            if (base->t == VT::Object) base = boxedElems(base, true);
             // A Pair is Associative but not a mutable Hash. Replacing it with a
             // fresh Hash below both lost the Pair and ACCEPTED a write Rakudo
             // refuses — `(a => 1)<a> = 9` is X::Assignment::RO there whether the
@@ -12324,7 +12319,8 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             // 42 with a Hash (Nil-Any sheet NA-36). Only an undefined slot
             // vivifies, which is what the assignment paths below rely on.
             if (base->t == VT::Int || base->t == VT::Num || base->t == VT::Rat ||
-                base->t == VT::Str || base->t == VT::Bool || base->t == VT::Complex)
+                base->t == VT::Str || base->t == VT::Bool || base->t == VT::Complex || base->t == VT::Object ||   // (an object with no AT-KEY)
+                (base->t == VT::Array && base->hashKind.empty() && base->enumName().empty()))
                 throw RakuError{Value::typeObj("X::AdHoc"),
                     "Type " + base->typeName() + " does not support associative indexing."};
             // …and a Hash TAG with no map behind it is not a hash either: the
@@ -15996,7 +15992,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 quantBase = pk == "SetHash" || pk == "BagHash" || pk == "MixHash";
             }
             if (quantBase)
-                try { bp = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) {}
+                try { bp = boxedElems(lvalue(ix->base.get(), /*asInvocant=*/true), true); } catch (RakuError&) {}
             // an undefined `my SetHash $sh` (or BagHash/MixHash) vivifies on write
             if (bp && bp->t == VT::Type &&
                 (bp->s == "SetHash" || bp->s == "BagHash" || bp->s == "MixHash")) {
@@ -16006,52 +16002,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             if (bp && bp->t == VT::Hash && bp->hash() &&
                 (bp->hashKind == "SetHash" || bp->hashKind == "BagHash" || bp->hashKind == "MixHash")) {
                 Value kv = subscriptKey(ix->index.get());
-                // `SetHash[Int()]` keeps the COERCED key: `%qh{"666"} = 1` holds 666
-                {
-                    const std::string of = bp->ofType();
-                    size_t lp = of.find('(');
-                    if (lp != std::string::npos && lp > 0 && of.back() == ')' && kv.t != VT::Type) {
-                        Value ck = coerceToType(kv, of.substr(0, lp));
-                        if (ck.t == VT::Hash && ck.hashKind == "Failure") sinkValue(ck);
-                        kv = ck;
-                    }
-                    // …and a plain key type (`SetHash[Str]`) refuses what it is not
-                    else if (!of.empty() && of != "Any" && of != "Mu" && lp == std::string::npos &&
-                             !typeOrSubsetMatches(kv, of))
-                        throwTypedV("X::TypeCheck::Binding",
-                            {{"got", kv}, {"expected", Value::typeObj(of)}},
-                            "Type check failed in binding; expected " + of + " but got " +
-                            kv.typeName() + " (" + typeCheckRepr(kv) + ")");
-                }
-                std::string key = hashSubKey(kv, bp);
-                Value rhs = rhsValueOf(a);
-                // a Bag/Mix weight is a NUMBER: a string that is not one refuses
-                // (X::Str::Numeric) instead of quietly deleting the element
-                if (bp->hashKind != "SetHash" && rhs.t == VT::Str && rhs.hashKind.empty() && !rhs.isAllomorph()) {
-                    ValueList none;
-                    rhs = methodCall(rhs, "Numeric", none);
-                    if (rhs.t == VT::Hash && rhs.hashKind == "Failure") {
-                        auto ex = rhs.hash()->find("exception");
-                        auto msg = rhs.hash()->find("message");
-                        throw RakuError{ex != rhs.hash()->end() ? ex->second : Value::typeObj("X::Str::Numeric"),
-                                        msg != rhs.hash()->end() ? msg->second.toStr() : "Cannot convert string to number"};
-                    }
-                }
-                bool del = bp->hashKind == "SetHash" ? !rhs.truthy() : rhs.toNum() == 0.0;
-                if (del) bp->hash()->erase(key);
-                else {
-                    Value nv = bp->hashKind == "SetHash" ? Value::boolean(true)
-                             : bp->hashKind == "BagHash" ? (rhs.t == VT::Int && rhs.enumName().empty() ? rhs : Value::integer(rhs.toInt())) : rhs;
-                    // the element's own object, for .keys (see the lvalue arm)
-                    if (!(kv.t == VT::Str && kv.hashKind.empty() && kv.enumName().empty())) {
-                        Value stored = kv; stored.itemized = false;
-                        nv.setPairKey(stored);
-                    }
-                    (*bp->hash())[key] = std::move(nv);
-                }
-                // a SetHash element answers its existence, as a Bool
-                if (bp->hashKind == "SetHash") return sink ? Value::any() : Value::boolean(!del);
-                return sink ? Value::any() : rhs;
+                Value took = quantStore(*bp, std::move(kv), rhsValueOf(a));
+                return sink ? Value::any() : took;
             }
         }
         // multidim slice assignment: @a[*;0;*] = v1,v2,… / %h{*;"b";"c"} = v —
@@ -17442,6 +17394,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         return slotOut(rv, sink);
     }
     if (Value nc; a->target->kind != NK::Index && ncFieldUpdate(a->target.get(), a->written(), a->value.get(), false, nc)) return sink ? Value::any() : nc;   // (a CStruct's number field, without the Proxy lvalue() would make)
+    if (Value qo; a->target->kind == NK::Index && quantOpStore(a, qo)) return sink ? Value::any() : qo;
     {   // short-circuit family: the RHS is thunked, and the target only needs to
         // be assignable when the assignment happens (`1 or= $x++` neither dies
         // nor runs $x++ — the truthy literal short-circuits first)
@@ -21823,7 +21776,7 @@ ValueList Interpreter::lazyIndexKeys(Value& iv, long long n) {
 // a slice through it; the answer is what the slice assignment returns.
 Value Interpreter::sliceStore(Value& base, const Value& keys, ValueList ks, const Value& rv, bool isHash,
                               bool wholeSlice, const std::string& containerName) {
-    Value* bp = &base;
+    Value* bp = boxedElems(&base, isHash);
     ValueList vs;
     // ONE level: each element of the RHS fills one key. A nested
     // list stays nested — `@c[0..2] = ([1,2],[3,4],Nil)` puts an
@@ -25950,7 +25903,7 @@ Value Interpreter::evalUnary(Unary* u) {
             auto* ix = static_cast<Index*>(u->operand.get());
             if (ix->index && !ix->multiDim && ix->adverb.empty() && ix->base) {
                 Value* bp = nullptr;
-                try { bp = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) {}
+                try { bp = boxedElems(lvalue(ix->base.get(), /*asInvocant=*/true), ix->isHash); } catch (RakuError&) {}
                 Value deproxiedBase;              // a Proxy stands for what it holds
                 if (bp && bp->t == VT::Hash && bp->hashKind == "Proxy" && bp->hash() &&
                     bp->hash()->count("FETCH")) {
@@ -26131,7 +26084,7 @@ Value Interpreter::evalUnary(Unary* u) {
             auto* ix = static_cast<Index*>(u->operand.get());
             if (ix->isHash) {
                 Value* base = nullptr;
-                try { base = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) {}
+                try { base = boxedElems(lvalue(ix->base.get(), /*asInvocant=*/true), true); } catch (RakuError&) {}
                 if (base && base->t == VT::Hash && base->hash() &&
                     (base->hashKind == "BagHash" || base->hashKind == "SetHash" ||
                      base->hashKind == "MixHash")) {

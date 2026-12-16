@@ -1,0 +1,417 @@
+=== set-hash-false-removes
+| ("b",).Seq
+[exit 0]
+=== set-hash-true-adds
+| ("a", "b", "q").Seq
+[exit 0]
+=== set-hash-number
+| ("b", "c").Seq
+| Bool::True
+[exit 0]
+=== set-hash-answer
+| Bool::True
+| 3
+[exit 0]
+=== set-hash-param
+| 2
+| 1
+| ("y",).Seq
+[exit 0]
+=== set-hash-attribute
+| ("b",).Seq
+[exit 0]
+=== set-hash-in-a-hash
+| ("b",).Seq
+[exit 0]
+=== set-hash-step
+| ("b", "c").Seq
+[exit 0]
+=== set-hash-op-assign
+| ("b", "c").Seq
+[exit 0]
+=== set-hash-or-assign
+| ("c",).Seq
+[exit 0]
+=== bag-hash-store
+| (:a(5), :c(1)).Seq
+[exit 0]
+=== bag-hash-refuses
+| True
+| ("a"=>1).BagHash
+[exit 0]
+=== bag-hash-negative
+| ("b"=>1).BagHash
+[exit 0]
+=== bag-hash-op-assign
+| (:a(5), :c(2)).Seq
+[exit 0]
+=== bag-hash-step
+| (:a(3), :c(1)).Seq
+[exit 0]
+=== bag-hash-int-key
+| 2
+| 2
+[exit 0]
+=== mix-hash-store
+| (:a(1.5), :c(-2)).Seq
+[exit 0]
+=== mix-hash-op-assign
+| (:a(1.5), :b(-1)).Seq
+[exit 0]
+=== set-is-immutable
+| True
+| 2
+[exit 0]
+=== bag-is-immutable
+| True
+| 2
+[exit 0]
+=== map-is-immutable
+| True
+| True
+| $(Map.new((:a(1))))
+[exit 0]
+=== shaped-past-end
+| True
+| 5
+| 3
+[exit 0]
+=== shaped-variable-index
+| True
+| Array.new(:shape(3,), [Any, Any, 4])
+[exit 0]
+=== shaped-op-assign
+| True
+| Array.new(:shape(2,), [5, Any])
+[exit 0]
+=== shaped-step
+| True
+| Array.new(:shape(2,), [2, Any])
+[exit 0]
+=== shaped-param
+| True
+| Array.new(:shape(2,), [Any, 9])
+[exit 0]
+=== typed-hash-attribute
+| X::TypeCheck::Assignment
+| (my Int % = :a(1))
+[exit 0]
+=== typed-hash-attribute-message
+| Type check failed for an element of %!n; expected Int but got Str ("x")
+[exit 0]
+=== typed-array-attribute
+| X::TypeCheck::Assignment
+| Array[Int].new(1)
+[exit 0]
+=== typed-array-attribute-message
+| Type check failed for an element of @!l; expected Int but got Str ("x")
+[exit 0]
+=== typed-attribute-literal-index
+| X::TypeCheck::Assignment
+| Array[Str].new("ok")
+[exit 0]
+=== typed-attribute-nil
+| (my Int % = :a(Int))
+| Array[Int].new(Int)
+[exit 0]
+=== typed-attribute-op-assign
+| X::TypeCheck::Assignment
+| (my Int % = :a(5))
+[exit 0]
+=== typed-attribute-concat
+| X::TypeCheck::Assignment
+| Array[Int].new(4)
+[exit 0]
+=== typed-attribute-step
+| (my Int % = :a(2))
+[exit 0]
+=== typed-attribute-subclass-value
+| Array[Cool].new(4, "s")
+| (:a(1.5), :b(2)).Seq
+[exit 0]
+=== typed-attribute-class-value
+| X::TypeCheck::Assignment
+| 1
+[exit 0]
+=== typed-attribute-parameter
+| X::TypeCheck::Assignment
+| Array[Int].new(3)
+[exit 0]
+=== typed-attribute-through-accessor
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| (my Int % = :a(1))Array[Int].new(2)
+[exit 0]
+=== typed-new-hash
+| X::TypeCheck::Assignment
+| 1
+[exit 0]
+=== typed-new-array
+| X::TypeCheck::Assignment
+| Array[Int].new(5, 2)
+[exit 0]
+=== untyped-attribute
+| (:a("s"), :n(Any)).Seq
+| [1, Any, "t"]
+[exit 0]
+=== object-assign-key
+| 8
+| D
+[exit 0]
+=== object-assign-pos
+| 8
+| E
+[exit 0]
+=== object-assign-answer
+| kept
+| {:a(4)}
+[exit 0]
+=== object-at-key-rw
+| {:a(4)}
+| D
+[exit 0]
+=== object-at-pos-rw
+| [4, 5]
+| E
+[exit 0]
+=== object-at-key-proxy
+[exit 1 X::Assignment::RO]
+=== object-op-assign
+| {:a(8)}
+[exit 0]
+=== object-without-protocol
+| True
+| N
+| 1
+[exit 0]
+=== object-param
+| {:q(10)}
+[exit 0]
+=== object-in-attribute
+| {:x(6)}
+[exit 0]
+=== object-in-array
+| {:x(6)}
+[exit 0]
+=== object-element-of-its-slot
+| {:a($[9, 2])}
+| D
+[exit 0]
+=== object-handles
+| {:a(4)}
+| 4
+[exit 0]
+=== object-index-evaluated-once
+| 1
+| {:k(4)}
+[exit 0]
+=== class-is-hash
+| 8
+[exit 0]
+=== class-is-array
+| 8
+[exit 0]
+=== class-is-hash-plain
+| 5
+| H
+[exit 0]
+=== proxy-value
+| True
+| True
+[exit 0]
+=== proxy-value-array
+| True
+| True
+[exit 0]
+=== proxy-value-once
+| 5
+| True
+[exit 0]
+=== proxy-value-scalar
+| True
+| True
+[exit 0]
+=== proxy-value-attribute
+| True
+| True
+[exit 0]
+=== proxy-element-stored-into
+| 3
+| 7
+[exit 0]
+=== default-value-nil
+| 5
+| 6
+[exit 0]
+=== object-keyed
+| 2
+| ab
+[exit 0]
+=== object-keyed-param
+| 2
+| a
+[exit 0]
+=== pair-is-immutable
+| True
+| :a(1)
+[exit 0]
+=== range-is-immutable
+| True
+| 1..3
+[exit 0]
+=== list-is-immutable
+| True
+| $(1, 2, 3)
+[exit 0]
+=== seq-store
+| True
+[exit 0]
+=== capture-is-immutable
+| True
+| \(1, :a(2))
+[exit 0]
+=== string-positional
+| True
+| abc
+[exit 0]
+=== type-object-base
+| ${:a(1), :b($[Any, Any, 3])}
+| $[Any, 2]
+[exit 0]
+=== type-object-of-a-class
+| False
+| ${:a(1)}
+[exit 0]
+=== plain-hash-order-of-sides
+| {"0" => 1}
+[exit 0]
+=== plain-answer-is-the-element
+| {:a(5)}
+| 7
+| [Any, 7]
+[exit 0]
+=== plain-chain
+| {:a(4)}[4]
+| 4
+[exit 0]
+=== plain-list-itemized
+| 1
+| 3
+[exit 0]
+=== plain-parenthesised-step
+| [7, 2]
+[exit 0]
+=== set-hash-in-a-routine-of-a-class
+| 1
+[exit 0]
+=== set-hash-loop
+| ("b",).Seq
+[exit 0]
+=== bag-hash-loop
+| (:a(2), :b(1), :c(1)).Seq
+[exit 0]
+=== typed-attribute-method-assign
+| X::TypeCheck::Assignment
+| Array[Int].new(5, 5)
+[exit 0]
+=== set-hash-method-assign
+| ("b",).Seq
+[exit 0]
+=== plain-method-assign
+| {:a(4)}["B", 1]
+[exit 0]
+=== star-index-store
+| [2, 7, 9]
+[exit 0]
+=== shaped-star-index
+| Array.new(:shape(3,), [Any, Any, 9])
+[exit 0]
+=== typed-attribute-star-index
+| X::TypeCheck::Assignment
+| Array[Int].new(1, 7)
+[exit 0]
+=== deref-store
+| (:a(2), :b(3)).Seq$[5, 3]
+[exit 0]
+=== deref-typed-store
+| X::TypeCheck::Assignment
+| Array[Int].new(8, 2)
+[exit 0]
+=== nil-resets-an-element
+| [Any, 2](:a(Any), :z(Any)).Seq
+[exit 0]
+=== nil-from-a-routine
+| [1, Any]{:q(Any)}
+[exit 0]
+=== quant-in-a-hash-op-assign
+| 0
+| (:y(4),).Seq
+[exit 0]
+=== quant-attribute-op-assign
+| (:y(2),).Seq
+[exit 0]
+=== quant-op-assign-answer
+| 3
+| 3
+| False
+| True
+[exit 0]
+=== quant-op-short-circuit
+| 0
+| ("a",).Seq
+[exit 0]
+=== quant-slice-op-assign
+| (:a(2), :b(2), :c(1)).Seq
+[exit 0]
+=== positional-store-into-a-hash
+| 1
+[exit 0]
+=== associative-store-into-an-array
+| True
+| [1, 2]
+[exit 0]
+=== class-is-set-hash
+| (b)
+| S
+[exit 0]
+=== class-is-set-hash-from-outside
+| (b)
+| True
+| S
+[exit 0]
+=== class-is-set-hash-step
+| True
+| S
+[exit 0]
+=== class-is-bag-hash
+| (a b)
+| (2 3 0)
+| B
+[exit 0]
+=== class-is-mix-hash
+| (b)
+| 2
+| M
+[exit 0]
+=== class-is-set-hash-slice
+| (x z)
+| S
+[exit 0]
+=== class-is-hash-slice
+| (x y z)
+| (2 2 4)
+| H
+[exit 0]
+=== class-is-hash-nested
+| 3
+| 5
+| H
+[exit 0]
+=== class-is-array-slice
+| (2 7 10)
+| A
+[exit 0]
+=== kept-list-nil-resets
+| Int
+| 5
+[exit 0]

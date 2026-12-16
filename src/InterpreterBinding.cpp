@@ -2052,7 +2052,7 @@ std::string Interpreter::elemTypeOf(const Value& container) {
 // (`self.data` → `@!data`), nothing for an expression with no name of its own.
 std::string containerNameOf(const Expr* e, char sigil) {
     if (!e) return "";
-    if (e->kind == NK::VarExpr) return static_cast<const VarExpr*>(e)->name;
+    if (e->kind == NK::VarExpr) { auto& n = static_cast<const VarExpr*>(e)->name; return n.size() > 1 && n[1] == '\x01' ? n.substr(2) : n; }   // (rtElemStore's)
     if (e->kind == NK::MethodCall)
         return std::string(1, sigil) + "!" + static_cast<const MethodCall*>(e)->method;
     return "";
@@ -7104,6 +7104,7 @@ void throwStarKeyStore() {
 }
 // stepOp: the `postfix:<++>` / `prefix:<-->` a step site resolves the place for
 Value& rtIndexRef(Value& base, const Value& key, bool isHash, const char* stepOp) {
+    if (RAKUPP_UNLIKELY(base.t == VT::Hash ? base.objKeyed || !base.hashKind.empty() : base.t == VT::Object || (base.t == VT::Array && (isHash || (base.x_ && base.shape())))) && g_cbInterp) return g_cbInterp->rtElemPlace(base, key, isHash);
     detonateFailureKeyAt(key);
     if (isHash) {
         if (isStarKey(key)) throwStarKeyStore();
@@ -7112,16 +7113,14 @@ Value& rtIndexRef(Value& base, const Value& key, bool isHash, const char* stepOp
         // Pair with a Hash and accepted the write. (`my $r := $p<a>` binds
         // through rtIndexGet, so no binding comes this way.)
         if (base.t == VT::Pair) refuseImmutablePlace(base, rtIndexGet(base, key, true), "Pair", false, stepOp);
-        // what a `$` scalar vivifies is ITEMIZED, as the interpreter's is:
-        // `my $u; $u<k> = 3; say $u.raku` is `${:k(3)}`
-        // …and a defined number, string or Bool is no Hash in waiting: the
-        // interpreter's lvalue() dies there too, where this REPLACED the 42
+        // what a `$` scalar vivifies is ITEMIZED (`my $u; $u<k> = 3` is `${:k(3)}`), and
+        // a defined number, string or Bool refuses, as in the interpreter's lvalue()
         if (base.t == VT::Int || base.t == VT::Num || base.t == VT::Rat ||
             base.t == VT::Str || base.t == VT::Bool || base.t == VT::Complex)
             throw RakuError{Value::typeObj("X::AdHoc"),
                 "Type " + base.typeName() + " does not support associative indexing."};
         if (base.t != VT::Hash || !base.hash()) { base = Value::makeHash(); base.itemized = true; }
-        return elemWriteTarget((*base.hash())[key.toStr()], false);   // a cell: through it (below)
+        return elemWriteTarget(key.t == VT::Str && key.hashKind.empty() && key.enumName().empty() && key.pk_ == PK::None ? (*base.hash())[key.s.str()] : (*base.hash())[key.toStr()], false);   // a cell: through it (below)
     }
     // A Range and a List are immutable too, as the interpreter's lvalue() has
     // them: a write REPLACED the Range with a fresh Array and wrote into the
@@ -7144,7 +7143,7 @@ Value& rtIndexRef(Value& base, const Value& key, bool isHash, const char* stepOp
         return base;
     }
     if (base.t != VT::Array || !base.arr()) { base = Value::array(); base.itemized = true; }
-    long long i = writeIndexInt(key);
+    long long i = key.t == VT::Int && !key.big() ? key.i : writeIndexInt(key);
     // A lazy list (a Seq, a gather, `lazy 1..5`) is read up to element i first,
     // as rtIndexGet and the interpreter's lvalue read it: growing its unread
     // buffer put the write ahead of everything its producer appends next
@@ -9636,6 +9635,7 @@ Value bufElemStep(Interpreter& I, Value& buf, Value key, const std::string& op, 
     return post ? old : nv;
 }
 Value rtElemStoreN(Interpreter& I, Value& base, const Value& key, Value v, char how) {
+    if (v.t == VT::Nil) v = Value::any();
     if (rtIsBuf(base)) return bufElemStore(base, key, std::move(v));
     if (std::string t = I.nativeElemTypeOf(base); !t.empty())
         I.nativeElemStore(t, v, how, key.t == VT::Int && !key.big() ? key.i : 0);

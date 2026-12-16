@@ -1,0 +1,222 @@
+=== set-hash-false-removes
+my $s = SetHash.new(<a b>); $s<a> = False; say $s.keys.sort.raku;
+=== set-hash-true-adds
+my $s = SetHash.new(<a b>); my $k = "q"; $s{$k} = True; say $s.keys.sort.raku;
+=== set-hash-number
+my $s = SetHash.new(<a b>); $s<a> = 0; $s<c> = 7; say $s.keys.sort.raku; say $s<c>.raku;
+=== set-hash-answer
+my $s = SetHash.new(<a b>); my $r = ($s<c> = 5); say $r.raku; say $s.elems;
+=== set-hash-param
+sub f($h, $k, $v) { $h{$k} = $v; $h.elems }; my $s = SetHash.new("z"); say f($s, "y", True); say f($s, "z", False); say $s.keys.raku;
+=== set-hash-attribute
+class C { has $.s = SetHash.new("a"); method go { $!s<a> = False; $!s<b> = True; $!s.keys.raku } }; say C.new.go;
+=== set-hash-in-a-hash
+my %h; %h<s> = SetHash.new("a"); %h<s><a> = False; %h<s><b> = True; say %h<s>.keys.raku;
+=== set-hash-step
+my $s = SetHash.new(<a b>); $s<a>--; $s<c>++; say $s.keys.sort.raku;
+=== set-hash-op-assign
+my $s = SetHash.new(<a b>); $s<a> -= 1; $s<c> += 1; say $s.keys.sort.raku;
+=== set-hash-or-assign
+my $s = SetHash.new("b"); $s<c> ||= True; $s<b> &&= False; say $s.keys.sort.raku;
+=== bag-hash-store
+my $b = BagHash.new(<a a b>); $b<a> = 5; $b<b> = 0; $b<c> = 1; say $b.pairs.sort.raku;
+=== bag-hash-refuses
+my $b = BagHash.new("a"); try { $b<a> = "x" }; say $!.defined; say $b.raku;
+=== bag-hash-negative
+my $b = BagHash.new(<a b>); $b<a> = -1; say $b.raku;
+=== bag-hash-op-assign
+my $b = BagHash.new(<a a b>); $b<a> += 3; $b<b> -= 1; $b<c> += 2; say $b.pairs.sort.raku;
+=== bag-hash-step
+my $b = BagHash.new(<a a b>); $b<a>++; $b<b>--; $b<c>++; say $b.pairs.sort.raku;
+=== bag-hash-int-key
+my $b = BagHash.new; $b{3} = 2; $b{"3"} = 1; say $b.elems; say $b{3};
+=== mix-hash-store
+my $m = MixHash.new("a"); $m<a> = 1.5; $m<b> = 0; $m<c> = -2; say $m.pairs.sort.raku;
+=== mix-hash-op-assign
+my $m = MixHash.new("a"); $m<a> += 0.5; $m<b> -= 1; say $m.pairs.sort.raku;
+=== set-is-immutable
+my $s = Set.new(<a b>); try { $s<a> = False }; say $!.defined; say $s.elems;
+=== bag-is-immutable
+my $s = Bag.new(<a b>); try { $s<a> = 4 }; say $!.defined; say $s.elems;
+=== map-is-immutable
+my $m = Map.new("a", 1); try { $m<a> = 2 }; say $!.defined; try { $m<b> = 2 }; say $!.defined; say $m.raku;
+=== shaped-past-end
+my @a[3]; @a[1] = 5; try { @a[3] = 1 }; say $!.defined; say @a[1]; say @a.elems;
+=== shaped-variable-index
+my @a[3]; my $i = 3; try { @a[$i] = 1 }; say $!.defined; $i = 2; @a[$i] = 4; say @a.raku;
+=== shaped-op-assign
+my @a[2]; @a[0] = 1; @a[0] += 4; try { @a[2] += 1 }; say $!.defined; say @a.raku;
+=== shaped-step
+my @a[2]; @a[0] = 1; @a[0]++; try { @a[5]++ }; say $!.defined; say @a.raku;
+=== shaped-param
+sub f(@x, $i) { @x[$i] = 9 }; my @a[2]; f(@a, 1); try { f(@a, 2) }; say $!.defined; say @a.raku;
+=== typed-hash-attribute
+class C { has Int %.n; method s($k, $v) { %!n{$k} = $v } }; my $c = C.new; $c.s("a", 1); try { $c.s("b", "x") }; say $!.^name; say $c.n.raku;
+=== typed-hash-attribute-message
+class C { has Int %.n; method s($k, $v) { %!n{$k} = $v } }; my $c = C.new; try { $c.s("b", "x") }; say $!.message;
+=== typed-array-attribute
+class C { has Int @.l; method s($i, $v) { @!l[$i] = $v } }; my $c = C.new; $c.s(0, 1); try { $c.s(1, "x") }; say $!.^name; say $c.l.raku;
+=== typed-array-attribute-message
+class C { has Int @.l; method s($i, $v) { @!l[$i] = $v } }; my $c = C.new; try { $c.s(0, "x") }; say $!.message;
+=== typed-attribute-literal-index
+class C { has Str @.l; method s($v) { @!l[0] = $v } }; my $c = C.new; $c.s("ok"); try { $c.s(5) }; say $!.^name; say $c.l.raku;
+=== typed-attribute-nil
+class C { has Int %.n; has Int @.l; method s { %!n<a> = Nil; @!l[0] = Nil } }; my $c = C.new; $c.s; say $c.n.raku; say $c.l.raku;
+=== typed-attribute-op-assign
+class C { has Int %.n; method s($k, $v) { %!n{$k} += $v } }; my $c = C.new; $c.s("a", 2); $c.s("a", 3); try { $c.s("a", 0.5) }; say $!.^name; say $c.n.raku;
+=== typed-attribute-concat
+class C { has Int @.l; method s { @!l[0] = 4; @!l[0] ~= "x" } }; my $c = C.new; try { $c.s }; say $!.^name; say $c.l.raku;
+=== typed-attribute-step
+class C { has Int %.n; method s($k) { %!n{$k}++ } }; my $c = C.new; $c.s("a"); $c.s("a"); say $c.n.raku;
+=== typed-attribute-subclass-value
+class C { has Cool @.l; has Real %.r; method s { @!l[0] = 4; @!l[1] = "s"; %!r<a> = 1.5; %!r<b> = 2 } }; my $c = C.new; $c.s; say $c.l.raku; say $c.r.sort.raku;
+=== typed-attribute-class-value
+class P { has $.v }; class Q { has $.v }; class C { has P @.l; method s($v) { @!l[0] = $v } }; my $c = C.new; $c.s(P.new(v => 1)); try { $c.s(Q.new) }; say $!.^name; say $c.l[0].v;
+=== typed-attribute-parameter
+sub f(@x, $v) { @x[0] = $v }; class C { has Int @.l }; my $c = C.new; f($c.l, 3); try { f($c.l, "x") }; say $!.^name; say $c.l.raku;
+=== typed-attribute-through-accessor
+class C { has Int %.n; has Int @.l }; my $c = C.new; $c.n<a> = 1; $c.l[0] = 2; try { $c.n<b> = "x" }; say $!.^name; try { $c.l[1] = "x" }; say $!.^name; say $c.n.raku, $c.l.raku;
+=== typed-new-hash
+my $h = Hash[Int].new; $h<a> = 1; try { $h<b> = "x" }; say $!.^name; say $h.elems;
+=== typed-new-array
+my $a = Array[Int].new(1, 2); $a[0] = 5; try { $a[1] = "x" }; say $!.^name; say $a.raku;
+=== untyped-attribute
+class C { has %.h; has @.l; method s { %!h<a> = 1; %!h<a> = "s"; @!l[0] = 1; @!l[2] = "t"; %!h<n> = Nil } }; my $c = C.new; $c.s; say $c.h.sort.raku; say $c.l.raku;
+=== object-assign-key
+class D { has %.s; method AT-KEY($k) { %!s{$k} }; method ASSIGN-KEY($k, $v) { %!s{$k} = $v * 2 } }; my $d = D.new; $d<a> = 4; say $d<a>; say $d.^name;
+=== object-assign-pos
+class E { has @.s; method AT-POS($k) { @!s[$k] }; method ASSIGN-POS($k, $v) { @!s[$k] = $v * 2 } }; my $e = E.new; $e[1] = 4; say $e[1]; say $e.^name;
+=== object-assign-answer
+class D { has %.s; method AT-KEY($k) { %!s{$k} }; method ASSIGN-KEY($k, $v) { %!s{$k} = $v; "kept" } }; my $d = D.new; my $r = ($d<a> = 4); say $r; say $d.s.raku;
+=== object-at-key-rw
+class D { has %.s; method AT-KEY($k) is rw { %!s{$k} } }; my $d = D.new; $d<a> = 4; say $d.s.raku; say $d.^name;
+=== object-at-pos-rw
+class E { has @.s; method AT-POS($k) is rw { @!s[$k] } }; my $e = E.new; $e[0] = 4; $e[1] = 5; say $e.s.raku; say $e.^name;
+=== object-at-key-proxy
+class D { has %.s; method AT-KEY($k) { my $o = self; Proxy.new(FETCH => method () { $o.s{$k} }, STORE => method ($v) { $o.s{$k} = $v + 1 }) } }; my $d = D.new; $d<a> = 4; say $d.s.raku;
+=== object-op-assign
+class D { has %.s; method AT-KEY($k) is rw { %!s{$k} } }; my $d = D.new; $d<a> = 4; $d<a> += 3; $d<a>++; say $d.s.raku;
+=== object-without-protocol
+class N { has $.v = 1 }; my $n = N.new; try { $n<a> = 4 }; say $!.defined; say $n.^name; say $n.v;
+=== object-param
+class D { has %.s; method ASSIGN-KEY($k, $v) { %!s{$k} = $v * 2 } }; sub f($d, $k, $v) { $d{$k} = $v; 1 }; my $d = D.new; f($d, "q", 5); say $d.s.raku;
+=== object-in-attribute
+class D { has %.s; method ASSIGN-KEY($k, $v) { %!s{$k} = $v * 2 } }; class W { has $.d = D.new; method go { $!d<x> = 3; $!d.s.raku } }; say W.new.go;
+=== object-in-array
+class D { has %.s; method ASSIGN-KEY($k, $v) { %!s{$k} = $v * 2 } }; my @a; @a[0] = D.new; @a[0]<x> = 3; say @a[0].s.raku;
+=== object-element-of-its-slot
+class D { has %.s; method AT-KEY($k) is rw { %!s{$k} } }; my $d = D.new; $d<a> = [1, 2]; $d<a>[0] = 9; say $d.s.raku; say $d.^name;
+=== object-handles
+class D { has %.s handles <AT-KEY ASSIGN-KEY EXISTS-KEY> }; my $d = D.new; $d<a> = 4; say $d.s.raku; say $d<a>;
+=== object-index-evaluated-once
+class D { has %.s; method ASSIGN-KEY($k, $v) { %!s{$k} = $v } }; my $n = 0; sub k { $n++; "k" }; my $d = D.new; $d{k()} = 4; say $n; say $d.s.raku;
+=== class-is-hash
+class H is Hash { method ASSIGN-KEY($k, $v) { nextwith($k, $v * 2) } }; my $h = H.new; $h<a> = 4; say $h<a>;
+=== class-is-array
+class L is Array { method ASSIGN-POS($k, $v) { nextwith($k, $v * 2) } }; my $l = L.new; $l[0] = 4; say $l[0];
+=== class-is-hash-plain
+class H is Hash { }; my $h = H.new; $h<a> = 4; $h<a> += 1; say $h<a>; say $h.^name;
+=== proxy-value
+my $n = 0; my $p := Proxy.new(FETCH => { ++$n }, STORE => -> $, $v { }); my %h; %h<a> = $p; my $m = $n; say %h<a> == %h<a>; say $n == $m;
+=== proxy-value-array
+my $n = 0; my $p := Proxy.new(FETCH => { ++$n }, STORE => -> $, $v { }); my @a; @a[0] = $p; my $m = $n; say @a[0] == @a[0]; say $n == $m;
+=== proxy-value-once
+my $n = 0; my $p := Proxy.new(FETCH => { $n++; 5 }, STORE => -> $, $v { }); my %h; %h<a> = $p; say %h<a>; my $m = $n; %h<a>; say $n == $m;
+=== proxy-value-scalar
+my $n = 0; my $p := Proxy.new(FETCH => { ++$n }, STORE => -> $, $v { }); my $x = $p; my $m = $n; say $x == $x; say $n == $m;
+=== proxy-value-attribute
+class C { has %.h; method s(\v) { %!h<a> = v; %!h<a> } }; my $n = 0; my $p := Proxy.new(FETCH => { ++$n }, STORE => -> $, $v { }); my $c = C.new; $c.s($p); my $m = $n; say $c.h<a> == $c.h<a>; say $n == $m;
+=== proxy-element-stored-into
+my $got = 0; my @a; @a[0] := Proxy.new(FETCH => { 7 }, STORE => -> $, $v { $got = $v }); @a[0] = 3; say $got; say @a[0];
+=== default-value-nil
+my @a is default(5); @a[0] = 1; @a[0] = Nil; say @a[0]; my %h is default(6); %h<a> = 1; %h<a> = Nil; say %h<a>;
+=== object-keyed
+my %h := :{ }; %h{1} = "a"; %h{"1"} = "b"; say %h.elems; say %h{1}, %h{"1"};
+=== object-keyed-param
+sub f($h, $k, $v) { $h{$k} = $v; 1 }; my $h = :{ }; f($h, 1, "a"); f($h, "1", "b"); say $h.elems; say $h{1};
+=== pair-is-immutable
+my $p = (a => 1); try { $p<a> = 2 }; say $!.defined; say $p.raku;
+=== range-is-immutable
+my $r = 1..3; try { $r[0] = 9 }; say $!.defined; say $r.raku;
+=== list-is-immutable
+my $l = (1, 2, 3); try { $l[0] = 9 }; say $!.defined; say $l.raku;
+=== seq-store
+my $l = (1, 2, 3).map(* + 1); try { $l[0] = 9 }; say $!.defined;
+=== capture-is-immutable
+my $c = \(1, :a(2)); try { $c<a> = 9 }; say $!.defined; say $c.raku;
+=== string-positional
+my $s = "abc"; try { $s[1] = "x" }; say $!.defined; say $s;
+=== type-object-base
+my $x; $x<a> = 1; $x<b>[2] = 3; say $x.raku; my $y; $y[1] = 2; say $y.raku;
+=== type-object-of-a-class
+class N { }; my $n = N; try { $n<a> = 1 }; say $!.defined; say $n.raku;
+=== plain-hash-order-of-sides
+my @l; sub v { @l.push("v"); 1 }; sub k { @l.push("k"); "a" }; my %h; my $i = 0; %h{$i++} = $i; say %h.raku;
+=== plain-answer-is-the-element
+my %h; my $r = (%h<a> = 5); $r = 6; say %h.raku; my @a; my $q = (@a[1] = 7); say $q; say @a.raku;
+=== plain-chain
+my %h; my @a; %h<a> = @a[0] = 4; say %h.raku, @a.raku; %h<a> = 1; say @a[0];
+=== plain-list-itemized
+my %h; my @x = 1, 2; %h<k> = @x; my @i = %h<k>; say @i.elems; @x.push(3); say %h<k>.elems;
+=== plain-parenthesised-step
+my @a = 1, 2; (@a[0] = 5) += 2; say @a.raku;
+=== set-hash-in-a-routine-of-a-class
+class C { method rm($s, $k) { $s{$k} = False; $s.elems } }; say C.new.rm(SetHash.new(<a b>), "a");
+=== set-hash-loop
+my $s = SetHash.new; for <a b a c> -> $w { $s{$w} = True }; for <a c> -> $w { $s{$w} = False }; say $s.keys.raku;
+=== bag-hash-loop
+my $b = BagHash.new; for <a b a c> -> $w { $b{$w}++ }; say $b.pairs.sort.raku;
+=== typed-attribute-method-assign
+class C { has Int @.l = 4, 5; method s { @!l[0] .= succ; @!l[1] .= Str } }; my $c = C.new; try { $c.s }; say $!.^name; say $c.l.raku;
+=== set-hash-method-assign
+my $s = SetHash.new(<a b>); $s<a> .= not; say $s.keys.sort.raku;
+=== plain-method-assign
+my %h = a => 3; %h<a> .= succ; my @a = "b", 2; @a[0] .= uc; @a[*-1] .= pred; say %h.raku, @a.raku;
+=== star-index-store
+my @a = 1, 2, 3; @a[*-1] = 9; @a[*-2] += 5; @a[*-3]++; say @a.raku;
+=== shaped-star-index
+my @a[3]; @a[*-1] = 9; say @a.raku;
+=== typed-attribute-star-index
+class C { has Int @.l = 1, 2; method s($v) { @!l[*-1] = $v } }; my $c = C.new; $c.s(7); try { $c.s("x") }; say $!.^name; say $c.l.raku;
+=== deref-store
+my $h = { a => 1 }; %$h<a> = 2; %$h<b> = 3; my $l = [1, 2]; @$l[0] = 5; @$l[1]++; say $h.sort.raku, $l.raku;
+=== deref-typed-store
+class C { has Int @.l = 1, 2 }; my $c = C.new; my $r = $c.l; try { @$r[0] = "x" }; say $!.^name; @$r[0] = 8; say $c.l.raku;
+=== nil-resets-an-element
+my @a = 1, 2; @a[0] = Nil; my %h = a => 1; %h<a> = Nil; my $k = "z"; %h{$k} = Nil; say @a.raku, %h.sort.raku;
+=== nil-from-a-routine
+sub n { Nil }; my @a = 1, 2; @a[1] = n(); my %h; %h<q> = n(); say @a.raku, %h.raku;
+=== quant-in-a-hash-op-assign
+my %h = s => SetHash.new("a"), b => BagHash.new("x"); %h<s><a> -= 1; %h<b><x> -= 1; %h<b><y> += 4; say %h<s>.elems; say %h<b>.pairs.raku;
+=== quant-attribute-op-assign
+class C { has $.b = BagHash.new("x"); method go { $!b<x> -= 1; $!b<y> += 2; $!b.pairs.raku } }; say C.new.go;
+=== quant-op-assign-answer
+my $b = BagHash.new("x"); say ($b<x> += 2); say ($b<y> ||= 3); my $s = SetHash.new("a"); say ($s<a> -= 1); say ($s<q> ||= 5);
+=== quant-op-short-circuit
+my $n = 0; sub r { $n++; 1 }; my $s = SetHash.new("a"); $s<a> ||= r(); $s<b> &&= r(); $s<b> //= r(); say $n; say $s.keys.raku;
+=== quant-slice-op-assign
+my $b = BagHash.new(<a b>); $b{$_} += 1 for <a b c>; say $b.pairs.sort.raku;
+=== positional-store-into-a-hash
+my %h = a => 1; try { %h[0] = 5 }; say %h<a>;
+=== associative-store-into-an-array
+my @a = 1, 2; try { @a<x> = 5 }; say $!.defined; say @a.raku;
+=== class-is-set-hash
+class S is SetHash { method add($k) { self{$k} = True; self }; method drop($k) { self{$k} = False; self } }; my $s = S.new.add("a").add("b").drop("a"); say $s.keys; say $s.^name;
+=== class-is-set-hash-from-outside
+class S is SetHash { }; my $s = S.new; $s<a> = 1; $s<b> = 5; $s<a> = 0; say $s.keys; say $s<b>; say $s.^name;
+=== class-is-set-hash-step
+class S is SetHash { }; my $s = S.new; $s<a>++; say $s<a>; say $s.^name;
+=== class-is-bag-hash
+class B is BagHash { }; my $b = B.new; $b<a>++; $b<a>++; $b<b> += 3; $b<c> = 2; $b<c> = 0; say $b.keys.sort; say $b<a b c>; say $b.^name;
+=== class-is-mix-hash
+class M is MixHash { }; my $m = M.new; $m<a> = 1.5; $m<b> += 2; $m<a> = 0; say $m.keys; say $m<b>; say $m.^name;
+=== class-is-set-hash-slice
+class S is SetHash { }; my $s = S.new; $s<x y z> = 1, 0, 1; say $s.keys.sort; say $s.^name;
+=== class-is-hash-slice
+class H is Hash { }; my $h = H.new; $h<x y> = 1, 2; $h<x>++; $h<z> += 4; say $h.keys.sort; say $h<x y z>; say $h.^name;
+=== class-is-hash-nested
+class H is Hash { }; my $h = H.new; $h<a><b> = 3; $h<l>[1] = 5; say $h<a><b>; say $h<l>[1]; say $h.^name;
+=== class-is-array-slice
+class A is Array { }; my $a = A.new; $a[0] = 1; $a[1, 2] = 7, 8; $a[0]++; $a[2] += 2; say $a[0, 1, 2]; say $a.^name;
+=== kept-list-nil-resets
+my Int $b = 4; sub h($x) { $x[0] = Nil }; h(($b, 2)); say $b.^name; my Int $d is default(5) = 1; h(($d, 0)); say $d;

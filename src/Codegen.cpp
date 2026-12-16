@@ -1,6 +1,7 @@
 #include "CNumeric.h"
 #include "AsciiCtype.h"
 #include "Codegen.h"
+#include "CodegenElem.h"
 #include "DeclCheck.h"
 #include "AstSerial.h"
 #include <functional>
@@ -50,7 +51,6 @@ void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts
 bool codegenHasStarLit(Expr* e);               // …is a `*` WRITTEN in here
 bool codegenCtlOnPath(const Expr* e, int depth = 0);   // …a `next`/`last`/`return` an operand can lift
 bool codegenCtlWord(const Expr* e);
-std::string containerNameOf(const Expr* e, char sigil);   // (InterpreterBinding.cpp: a typed store's container name)
 bool codegenIsSliceSubscript(const Expr* i);   // …a subscript that names several places
 std::vector<Stmt*> withLiftedClasses(Program& prog); std::string nestedClassRefusal(const Node* cd);   // codegen/NestedClass.cpp
 std::string mainSigBlob(Program& prog); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
@@ -487,7 +487,7 @@ struct Codegen {
     std::map<std::string, int> fastSubs; // -O: fixed-arity subs with direct Value params (name -> arity)
     bool optimize_ = false;              // -O codegen pass enabled
     bool evalCut_ = false;               // --slim cut eval: an EVAL only throws, so sees no topic
-    std::string stepOp_;                 // set by stepLvalueExpr for the lvalueExpr it calls
+    std::string stepOp_; char elemUse_ = 0;   // set by stepPlace and assignImpl for the lvalueExpr they call
     // A List KEPT from a literal holds its variables' containers — `my $m =
     // ($c, 2); $m[0] = 5` writes $c — as the interpreter's keepListContainers
     // builds it. A native variable is no such container, so a program that both
@@ -1118,9 +1118,9 @@ struct Codegen {
         const std::string native = "if (rtIsBuf(__b)) return bufElemStep(RT, __b, __k, " + cesc(up ? "++" : "--") + ", " +
             (postfix ? "true" : "false") + "); " + star + "Value _o = rtIndexGetP(__b, __k); Value _n = rtElemStoreN(RT, __b, __k, " +   // (a Buf's
             step + ", '+'); " + (postfix ? "return rtStepOld(std::move(_o));" : "return _n;");   //  byte steps as the interpreter's)
-        const std::string other = !ask ? "" : " " + star + "Value& _r = rtIndexRef(__b, __k, false, " +   // (not native after all)
+        const std::string other = !ask ? "" : " " + star + "RtElemRw __w(RT, __b, __k, false, " + cesc(elemName(ix)) + ", " +   // (not native after all)
             cesc(std::string(postfix ? "postfix" : "prefix") + ":<" + (up ? "++" : "--") + ">") +
-            "); Value _o = _r; _r = " + step + "; " + (postfix ? "return rtStepOld(std::move(_o));" : "return _r;");
+            "); Value& _r = __w.r; Value _o = _r; _r = " + step + "; " + (postfix ? "return rtStepOld(std::move(_o));" : "return _r;");
         return "([&]()->Value{ Value& __b = " + base + "; Value __k = " + ex(ix->index.get()) + "; " +
                (ask ? "if (rtNatArr(RT, __b)) { " + native + " }" + other : native) + " }())";
     }
@@ -3058,7 +3058,7 @@ struct Codegen {
                     if (auto* nv = nativeScalarRef(u->operand.get()))   // a native wraps, and stays native
                         add = "rtNativeStoreLike(_o, rtNativeAdd(_o, Value::integer(" + delta + ")), " +
                               cesc(nv->name) + ", true)";
-                    return viewSyncWrap(u->operand.get(), "([&]()->Value{ Value& _r=" + stepLvalueExpr(u) +
+                    return viewSyncWrap(u->operand.get(), "([&]()->Value{ " + stepPlace(u) +
                            "; Value _o=_r; _r=" + checkedStore(u->operand.get(), add) + "; return rtStepOld(std::move(_o)); }())");
                 }
                 if (u->op == "++" || u->op == "--") { // prefix: yield the new value
@@ -3072,7 +3072,7 @@ struct Codegen {
                     if (auto* nv = nativeScalarRef(u->operand.get()))
                         add = "rtNativeStoreLike(_r, rtNativeAdd(_r, Value::integer(" + delta + ")), " +
                               cesc(nv->name) + ", true)";
-                    return viewSyncWrap(u->operand.get(), "([&]()->Value{ Value& _r=" + stepLvalueExpr(u) +
+                    return viewSyncWrap(u->operand.get(), "([&]()->Value{ " + stepPlace(u) +
                            "; _r=" + checkedStore(u->operand.get(), add) + "; return _r; }())");
                 }
                 if (u->op == "quietly") { // suppress warn() output in the operand
@@ -3597,7 +3597,7 @@ struct Codegen {
                     if (m->methodExpr->kind == NK::VarExpr) mv = "methodVarInvocable(RT, " + mv + ")";   // (`.$m()`: a Str is no name)
                     if (m->mutate) { // $x .= &f — rebind the invocant to the result
                         checkWritable(m->inv.get());
-                        return "([&]()->Value{ Value& __r = " + lvalueExpr(m->inv.get()) + "; Value __m = " + mv +
+                        return "([&]()->Value{ " + rwPlace(m->inv.get(), "__r") + "; Value __m = " + mv +
                                "; __r = " + coerceFor(m->inv.get(), "rtIndirectMethod(RT, __r, __m, " + argsVL(m->args) +
                                ", " + cesc(pfx) + ", false)") + "; return __r; }())";
                     }
@@ -3620,7 +3620,7 @@ struct Codegen {
                     checkWritable(m->inv.get());
                     // …through the container's assignment: `%h .= map(…)` stores
                     // a Hash built from the Seq, as `%h = %h.map(…)` would
-                    return "([&]()->Value{ Value& __r = " + lvalueExpr(m->inv.get()) + "; __r = " +
+                    return "([&]()->Value{ " + rwPlace(m->inv.get(), "__r") + "; __r = " +
                            coerceFor(m->inv.get(), "RT.methodCall(__r, " + cesc(name) + ", " + argsVL(m->args) + ")") +
                            "; return __r; }())";
                 }
@@ -4692,7 +4692,7 @@ struct Codegen {
                         if (auto* nv = nativeScalarRef(u->operand.get()))
                             add = "rtNativeStoreLike(_r, rtNativeAdd(_r, Value::integer(" + delta + ")), " +
                                   cesc(nv->name) + ", true)";
-                        line(ind, "{ Value& _r = " + stepLvalueExpr(u) + "; _r = " + checkedStore(u->operand.get(), add) + "; }");
+                        line(ind, "{ " + stepPlace(u) + "; _r = " + checkedStore(u->operand.get(), add) + "; }");
                         if (std::string w = viewSyncWrap(u->operand.get(), "Value()"); w != "Value()")
                             line(ind, w + ";");
                         return;
@@ -4719,13 +4719,13 @@ struct Codegen {
                     // takes a Num as its word (rtSelfPackedStore), where that
                     // place would unpack it
                     if (bv && !ix->isHash && !ix->multiDim && !bv->declare && !bv->name.empty() && bv->name[0] == '@') {
-                        const std::string g = assign(a), pf = "rtIndexRef(" + lvalueExpr(bv) + ", ";
-                        const size_t m = g.find(", false) = ");   // (a key holding an assignment: as it was)
+                        const std::string g = assign(a), pf = "rtElem(RT, " + lvalueExpr(bv) + ", ", tl = ", false, " + cesc(elemName(ix)) + ") = ";
+                        const size_t m = g.find(tl);   // (a key holding an assignment: as it was)
                         if (g.compare(0, pf.size(), pf) == 0 && m != std::string::npos &&
                             g.substr(pf.size(), m - pf.size()).find(" = ") == std::string::npos)
-                            line(ind, "{ Value __sv = " + g.substr(m + 11) + "; Value __sk = " + g.substr(pf.size(), m - pf.size()) +
-                                      "; if (!rtSelfPackedStore(RT, " + lvalueExpr(bv) + ", __sk, __sv)) rtIndexRef(" +
-                                      lvalueExpr(bv) + ", __sk, false) = std::move(__sv); }");
+                            line(ind, "{ Value __sv = " + g.substr(m + tl.size()) + "; Value __sk = " + g.substr(pf.size(), m - pf.size()) +
+                                      "; if (!rtSelfPackedStore(RT, " + lvalueExpr(bv) + ", __sk, __sv)) rtElem(RT, " +
+                                      lvalueExpr(bv) + ", __sk" + tl + "std::move(__sv); }");
                         else line(ind, g + ";");
                         return;
                     }
@@ -4896,13 +4896,19 @@ struct Codegen {
     // A C++ lvalue expression (Value& / assignable) for a variable or index target.
     // the place a `++`/`--` steps: as lvalueExpr, but the outermost subscript
     // knows the operator, so a Pair refuses it as `++` does rather than as `=`
-    std::string stepLvalueExpr(Unary* u) {
-        stepOp_ = std::string(u->postfix ? "postfix" : "prefix") + ":<" + u->op + ">";
-        return lvalueExpr(u->operand.get());
+    std::string stepPlace(Unary* u) {
+        stepOp_ = stepOpName(u); return rwPlace(u->operand.get(), "_r");
+    }
+    std::string usePlace(Expr* e, char use) { if (e->kind == NK::Index) elemUse_ = use; return lvalueExpr(e); }
+    std::string rwPlace(Expr* e, const std::string& r) { return placeRef(r, usePlace(e, 'w')); }
+    std::string elemPlace(Index* ix, const std::string& base, char use, const std::string& stepOp) {
+        const bool star = !ix->isHash && hasStarLit(ix->index.get());
+        if (star && !use) return "rtIndexRefW(" + base + ", " + exArg(ix->index.get()) + ")";
+        return elemCall(use, base, star ? exArg(ix->index.get()) : ex(ix->index.get()), ix->isHash, cesc(elemName(ix)), stepOp.empty() ? "" : cesc(stepOp));
     }
     std::string lvalueExpr(Expr* e) {
         // only the outermost place a step resolves is the one it writes
-        const std::string stepOp = std::exchange(stepOp_, std::string());
+        const std::string stepOp = std::exchange(stepOp_, std::string()); const char use = std::exchange(elemUse_, 0);   // ('=' an assignment, 'w' op= and steps)
         noteVarWrite(e);
         // (`self = …` in a container's method stores INTO the invocant; native, it wrote a copy)
         if (e->kind == NK::SelfTerm) throw CodegenError{"a store into `self`", /*routineWide=*/true};
@@ -4952,19 +4958,14 @@ struct Codegen {
                     ((cu->operand->kind == NK::VarExpr && static_cast<VarExpr*>(cu->operand.get())->name[0] == '$') ||
                      cu->operand->kind == NK::Index)) {   // `@(@aoa[1])[0] = v`
                     std::string base = "rtDerefRef(" + lvalueExpr(cu->operand.get()) + ", " + (hsh ? "true" : "false") + ")";
-                    if (!ix->isHash && hasStarLit(ix->index.get()))
-                        return "rtIndexRefW(" + base + ", " + exArg(ix->index.get()) + ")";
-                    return "rtIndexRef(" + base + ", " + ex(ix->index.get()) + ", " + (hsh ? "true" : "false") + ")";
+                    return elemPlace(ix, base, use, "");
                 }
             }
             if (ix->base->kind != NK::VarExpr && ix->base->kind != NK::Index)
                 unsupported("assignment to nested index");
             // `@a[*-1] = v`: the subscript counts from the END — resolved against
             // the array as the read side's idxW does (it was element 0)
-            if (!ix->isHash && hasStarLit(ix->index.get()))
-                return "rtIndexRefW(" + lvalueExpr(ix->base.get()) + ", " + exArg(ix->index.get()) + ")";
-            return "rtIndexRef(" + lvalueExpr(ix->base.get()) + ", " + ex(ix->index.get()) + ", "
-                 + (ix->isHash ? "true" : "false") + (stepOp.empty() ? "" : ", " + cesc(stepOp)) + ")";
+            return elemPlace(ix, lvalueExpr(ix->base.get()), use, stepOp);
         }
         if (e->kind == NK::MethodCall) { // $obj.accessor = v (rw accessors; RO check at runtime)
             auto* mc = static_cast<MethodCall*>(e);
@@ -5217,9 +5218,9 @@ struct Codegen {
             const bool one = !ix->multiDim && !ix->zen && !ix->semicolonSub && ix->adverb.empty() && k &&
                 (k->kind == NK::IntLit || k->kind == NK::StrLit || k->kind == NK::InterpStr ||
                  (k->kind == NK::VarExpr && static_cast<const VarExpr*>(k)->name.rfind('$', 0) == 0));
-            // (…and a Nil stored into an element is the element's default, Any: `@a[0] = Nil`)
+            // (…and a Nil stored into an element is the element's default: RtElem)
             if (scalarOnly(value)) return retBoxed(value, rhs);
-            return one ? "rtItemized(rtNilToAny(" + retBoxed(value, rhs) + "))" : "rtNilToAny(" + retBoxed(value, rhs) + ")";
+            return (one ? "rtItemized(" : "") + std::string(value ? "rtElemValue(" : "rtNilToAny(") + retBoxed(value, rhs) + (one ? "))" : ")");
         }
         return rhs;
     }
@@ -5463,19 +5464,18 @@ struct Codegen {
             const std::string base = lvalueExpr(nix->base.get());
             return "([&]() -> Value { Value __kv = " + coerceFor(tgt, rhs, a->value.get()) + "; Value& __b = " + base +
                    "; Value __k = " + ex(nix->index.get()) + "; " + starKey(nix) + "if (rtNatArr(RT, __b)) return rtElemStoreN(RT, __b, __k, "
-                   "std::move(__kv), '='); t_keptItem = {}; return rtKeptAssign(RT, rtIndexRef(__b, __k, false, nullptr), "
+                   "std::move(__kv), '='); return rtElem(RT, __b, __k, false, " + cesc(elemName(nix)) + ").kept("
                    "std::move(__kv)); }())";
         }
         if (a->op == "=" && moduleMode_ && tgt->kind == NK::Index)
-            return "([&]() -> Value& { Value __kv = " + coerceFor(tgt, rhs, a->value.get()) +
-                   "; t_keptItem = {}; return rtKeptAssign(RT, " + lvalueExpr(tgt) + ", std::move(__kv)); }())";
+            return "([&]() -> Value { Value __kv = " + coerceFor(tgt, rhs, a->value.get()) + "; " + keptStore(usePlace(tgt, '=')) + " }())";
         if (a->op == "=" && nix) {   // (the value first, as the assignment's own order has it)
             noteIndexWrite(nix->base.get());
             const std::string base = lvalueExpr(nix->base.get());
             if (ask)
                 return "([&]()->Value{ Value __v = " + coerceFor(tgt, rhs, a->value.get()) + "; Value& __b = " + base +
                        "; Value __k = " + ex(nix->index.get()) + "; " + starKey(nix) + "if (rtNatArr(RT, __b)) return rtElemStoreN(RT, __b, "
-                       "__k, std::move(__v), '='); return rtIndexRef(__b, __k, false, nullptr) = std::move(__v); }())";
+                       "__k, std::move(__v), '='); return rtElem(RT, __b, __k, false, " + cesc(elemName(nix)) + ") = std::move(__v); }())";
             return "([&]()->Value{ Value __v = " + coerceFor(tgt, rhs, a->value.get()) + "; return rtElemStoreN(RT, " +
                    base + ", " + ex(nix->index.get()) + ", std::move(__v), '='); }())";
         }
@@ -5485,7 +5485,7 @@ struct Codegen {
                 return "rtAccessorAssign(RT, " + lvalueExpr(mc->inv.get()) + ", " + (mc->methodExpr ? "(" + ex(mc->methodExpr.get()) +
                        ").toStr()" : cesc(mc->method)) + ", " + rhs + ")";
         }
-        if (a->op == "=") return lvalueExpr(tgt) + " = " + coerceFor(tgt, rhs, a->value.get());
+        if (a->op == "=") return usePlace(tgt, '=') + " = " + coerceFor(tgt, rhs, a->value.get());
         std::string binop = a->op.substr(0, a->op.size() - 1);  // strip '='
         const std::string ubinop = a->written().substr(0, a->written().size() - 1);   // `×=`: `infix:<×>`
         // A user `infix:<op>` in reach goes ahead of every lane below, each of
@@ -5538,19 +5538,19 @@ struct Codegen {
                                            " return rtElemStoreN(RT, __b, __ek, std::move(__r), 'o');";
                 // (an array not native after all: the operation as it was)
                 const std::string other = moduleMode_
-                    ? "t_keptItem = {}; Value& __r = rtIndexRef(__b, __ek, false, nullptr); RtKept __k(__r); " + op +
+                    ? "t_keptItem = {}; RtElemRw __w(RT, __b, __ek, false, " + cesc(elemName(nix)) + "); Value& __r = __w.r; RtKept __k(__r); " + op +
                       " __k.check(RT, __r); return __r;"
-                    : "Value& __r = rtIndexRef(__b, __ek, false, nullptr); " + op + " return __r;";
+                    : "RtElemRw __w(RT, __b, __ek, false, " + cesc(elemName(nix)) + "); Value& __r = __w.r; " + op + " return __w.done();";
                 return "([&]()->Value{ Value& __b = " + base + "; Value __ek = " + ex(nix->index.get()) + "; " + starKey(nix, "__ek") +
                        (ask ? "if (rtNatArr(RT, __b)) { " + native + " } " + other : native) + " }())";
             }
-            std::string ref = lvalueExpr(tgt);
+            const std::string ref = rwPlace(tgt, "__r");
             // (in a module routine, through a kept item for a typed variable,
             // the result is checked, and a refusal leaves the old value: RtKept)
             if (moduleMode_)
-                return "([&]()->Value{ t_keptItem = {}; Value& __r = " + ref + "; RtKept __k(__r); " + op +
+                return "([&]()->Value{ t_keptItem = {}; " + ref + "; RtKept __k(__r); " + op +
                        " __k.check(RT, __r); return __r; }())";
-            return "([&]()->Value{ Value& __r = " + ref + "; " + op + " return __r; }())";
+            return "([&]()->Value{ " + ref + "; " + op + placeDone(ref, "__r") + " }())";
         }
         std::string lhs = lvalueExpr(tgt);
         // `$n op= V` into a native scalar is `$n = $n op V`, stored as any

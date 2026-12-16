@@ -3709,6 +3709,9 @@ public:
     }
     void enforceTypedAssign(const std::string& nm, Value& rhs); // typed-assign contract, shared by `=` and atomic-assign
     void enforceTypedValue(const std::string& nm, const std::string& want, Value& rhs, Env* en); // …its check, type known
+    Value quantStore(Value& q, Value key, Value v);  // `$sh<k> = v` on a SetHash, BagHash, MixHash
+    Value rtElemStore(Value& base, const Value& key, bool isHash, Value v, const char* name);   // a compiled `C[k] = v` the container judges
+    Value& rtElemPlace(Value& base, const Value& key, bool isHash);   // …and the place, where rtIndexRef has no rule for C
     Value rtTypedScalarStore(Value rhs, const char* want, const char* nm);   // --exe: a store into a typed `$`
     Value rtOuterScalarStore(Value rhs, const char* nm);   // …into an interpreter-held `$` (a module routine's)
     // The striped-lock pool shared by cas, the atomic-* family, and Channel:
@@ -5789,6 +5792,7 @@ private:
     Value declCallLane(Assign* a, bool sink);      // …the one for a method call on the right (16): the assignment's value
     static bool packedStoreShape(const Assign* a);   // `@a[$i] = EXPR` may take the packed-store lane
     bool packedElemStore(Assign* a, Value& out);   // …and takes it, when @a is packed (PACKED-ARRAY-PLAN)
+    bool quantOpStore(Assign* a, Value& out);       // `$sh<k> op= v` on one
     void dropNewKeys(Value& h, size_t had);          // a refused store into a typed hash leaves no key behind
     static bool elemStoreShape(const Assign* a);     // `@a[KEY] = EXPR`, `%h{KEY} = EXPR` may take the element-store lane
     bool elemStoreLane(Assign* a, Value& out, bool sink);   // …and takes it, when the container and the value are plain
@@ -6848,8 +6852,15 @@ inline bool rtForHas(const Value& lst, size_t i) {
 // What a `$` container stores (native codegen): a list ITEMIZED, as `=` does.
 // --exe: what an untyped `$` container stores — a Nil resets it to Any, as `=`
 // resets a container to its default (`my $r = try die "x"` holds Any)
-inline Value rtNilToAny(Value v) { if (v.t == VT::Nil) return Value::any(); return v; }
-inline Value rtItemized(Value v) {
+Value* boxedElems(Value* p, bool isHash);   // the Hash or Array a `class H is SetHash` instance keeps its elements in (InterpreterCalls.cpp)
+Value rtStoredOf(Value v);   // what a Proxy answers, for a store of one (InterpreterCalls.cpp)
+RAKUPP_ALWAYS_INLINE Value rtElemValue(Value v) { if (RAKUPP_UNLIKELY(v.t == VT::Hash && !v.hashKind.empty())) return rtStoredOf(std::move(v)); return v; }   // (its Nil is the container's to read: RtElem)
+RAKUPP_ALWAYS_INLINE Value rtNilToAny(Value v) {
+    if (v.t == VT::Nil) return Value::any();
+    if (RAKUPP_UNLIKELY(v.t == VT::Hash && !v.hashKind.empty())) return rtStoredOf(std::move(v));
+    return v;
+}
+RAKUPP_ALWAYS_INLINE Value rtItemized(Value v) {
     if ((v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) && !v.itemized) v.itemized = true;
     if (v.natBits()) { v.setNatBits(0); v.natSigned = v.natFloat = false; }   // (an untyped container boxes a native)
     return v;
@@ -7182,6 +7193,61 @@ inline bool rtNatArr(Interpreter& I, const Value& b) {
     return (b.t == VT::Array && !b.ofType().empty() && !I.nativeElemTypeOf(b).empty()) || rtIsBuf(b);
 }
 Value& rtIndexRef(Value& base, const Value& key, bool isHash, const char* stepOp);
+// Whether a compiled element store may write into the element's place and ask
+// nothing: an Array or a Hash with no type, shape, default or kind of its own,
+// or an undefined value about to become one. (What has a rule of rtIndexRef's
+// own, a List, a Pair, a Range, an Int, refuses there.)
+RAKUPP_ALWAYS_INLINE bool rtElemPlain(const Value& b, bool isHash) {
+    if (b.t == (isHash ? VT::Hash : VT::Array)) return (!b.x_ || (!isHash && b.isList)) && b.hashKind.empty() && !(isHash && b.objKeyed);
+    return b.t != VT::Object && b.t != VT::Type && b.t != VT::Hash && b.t != VT::Array && (b.t != VT::Str || b.hashKind.empty());
+}
+// (a `*-1` key is resolved against the container first)
+RAKUPP_ALWAYS_INLINE bool rtElemKeyPlain(const Value& k, bool isHash) { return isHash || (k.t != VT::Code && k.t != VT::Whatever); }
+// Room for a Value made only when a container judges the store: a plain one,
+// nearly every store, pays for no temporary
+struct RtMaybe {
+    alignas(Value) unsigned char room[sizeof(Value)];
+    bool made = false;
+    RtMaybe() {}
+    RtMaybe(const RtMaybe&) = delete;
+    Value& operator*() { return *reinterpret_cast<Value*>(room); }
+    Value& set(Value v) { if (made) **this = std::move(v); else { new (room) Value(std::move(v)); made = true; } return **this; }
+    RAKUPP_ALWAYS_INLINE ~RtMaybe() { if (RAKUPP_UNLIKELY(made)) (**this).~Value(); }
+};
+// `C[k] = v` compiled: `rtElem(RT, C, k, hash?, "C's name") = v`, the value first
+struct RtElem {
+    Interpreter& I; Value& base; const Value& key; bool isHash; const char* name; RtMaybe out;
+    RAKUPP_ALWAYS_INLINE RtElem(Interpreter& i, Value& b, const Value& k, bool h, const char* n) : I(i), base(b), key(k), isHash(h), name(n) {}
+    // (a Nil and a Proxy are judged too)
+    RAKUPP_ALWAYS_INLINE bool plain(const Value& v) const {
+        return rtElemPlain(base, isHash) && v.t != VT::Nil && !(v.t == VT::Hash && !v.hashKind.empty()) && rtElemKeyPlain(key, isHash);
+    }
+    RAKUPP_ALWAYS_INLINE Value& operator=(Value&& v) {
+        if (plain(v)) return rtIndexRef(base, key, isHash, nullptr) = std::move(v);
+        return out.set(I.rtElemStore(base, key, isHash, std::move(v), name));
+    }
+    Value& operator=(const Value& v) { return *this = Value(v); }
+    // …in a module routine, through a List's kept item (rtKeptAssign)
+    Value& kept(Value v) {
+        if (v.t == VT::Nil && rtElemPlain(base, isHash)) v = Value::any();   // (the kept variable's default: keptTypedStore)
+        if (!plain(v)) return out.set(I.rtElemStore(base, key, isHash, std::move(v), name));
+        t_keptItem = {};
+        return rtKeptAssign(I, rtIndexRef(base, key, isHash, nullptr), std::move(v));
+    }
+};
+RAKUPP_ALWAYS_INLINE RtElem rtElem(Interpreter& I, Value& base, const Value& key, bool isHash, const char* name) { return RtElem(I, base, key, isHash, name); }
+// …and `C[k] op= v`, `C[k]++`: `r` is the place, or, for a container that
+// judges its stores, the element's value, stored by done() or when this goes
+struct RtElemRw {
+    Interpreter& I; Value& base; bool isHash; const char* name; bool held = false, direct = false; int live = 0; RtMaybe key, tmp; Value& r;
+    RAKUPP_ALWAYS_INLINE RtElemRw(Interpreter& i, Value& b, const Value& k, bool h, const char* n, const char* stepOp = nullptr)
+        : I(i), base(b), isHash(h), name(n), r(rtElemPlain(b, h) && rtElemKeyPlain(k, h) ? rtIndexRef(b, k, h, stepOp) : hold(k)) {}
+    RtElemRw(const RtElemRw&) = delete;
+    Value& hold(const Value& k);                // (out of line: InterpreterCalls.cpp)
+    Value& store();
+    RAKUPP_ALWAYS_INLINE Value& done() { return RAKUPP_UNLIKELY(held) ? store() : r; }   // the store now, and what the element then is
+    RAKUPP_ALWAYS_INLINE ~RtElemRw() noexcept(false) { if (RAKUPP_UNLIKELY(held) && std::uncaught_exceptions() == live) store(); }
+};
 inline void rtIndexStore(Interpreter& I, Value& base, const Value& key, Value v) {
     if (base.pk_ == PK::Packed && rtPackedStore(I, base, key, v)) return;
     rtElemStoreN(I, base, key, std::move(v), '=');
