@@ -1,0 +1,467 @@
+=== an-element
+| [9 2]
+| [9 8]
+| [7 8]
+| [8 8]
+| [5 8]
+| [5 4]
+| [5 3]
+| [2 3]
+[exit 0]
+=== a-hash-element
+| 9
+| 8
+| 7
+| 9
+| 6
+[exit 0]
+=== a-nested-element
+| [[1 9] [3 4]]
+| [[1 9] [8 4]]
+| {a => {b => 9}}
+| {a => {b => 10}}
+| [{k => [1 5]}]
+| [1 [0 3]]
+| [[7 9] [8 4]]
+[exit 0]
+=== a-list-of-elements
+| [9 2 9]
+| [9 8 9]{a => 8}8
+| [7 8 9]7
+| [8 9 9]
+| [[0 0]]
+[exit 0]
+=== two-at-a-time
+| [12 2 3 4]
+| [12 2 4 3]
+| 56
+[exit 0]
+=== what-the-body-does
+| [7 ab 3 4 5]
+| [7 xb 3 4 5]
+| [7 XB 3 4 5]
+| [7 XB! 3 4 5]
+| [7 XB! 2 4 5]
+| [7 XB! 2 8 5]
+| [7 XB! 2 8 6]
+| [7 yB! 2 8 6]
+| [7 yB! 2 8 6 3]
+[exit 0]
+=== through-a-call
+| [11 2]
+| [11 12]
+| [3 12]
+| [13 12]
+[exit 0]
+=== the-body-sees-the-write
+| 9
+| 5
+| 6
+| {a => 6}
+| 4
+| [[3 2]]
+[exit 0]
+=== an-element-that-is-an-array
+| [9 [3 4]]1
+| [[1 2 5] [3 4]]
+| [[7 2 5] [3 4]]
+| [[7 2 5] [6 4]]
+[exit 0]
+=== the-elements-of-an-element
+| [[9 9] [3 4]]
+| [[8 8] [3 4]]
+| [[7 7] [3 4]]
+| [[6 6] [3 4]]
+| [[5 5] [3 4]]
+| [[4 4] [3 4]]
+| [[3 3] [3 4]]
+| [[3 3] [3 4]]
+| [[3 3] [4 5]]
+| [[3 3] [8 10]]
+[exit 0]
+=== the-elements-of-a-hash-element
+| [2 3]
+| [3 4]
+| [4 5]
+| (c => 4 d => 5)
+| (c => 8 d => 10)
+| (c => 0 d => 0)
+| (c => 1 d => 1)
+| (c => 7 d => 7)
+[exit 0]
+=== a-view-of-an-element
+| [[9 9 9] [4 5 6]]
+| [[9 9 9] [4 0 0]]
+| [[9 9 9] [7 0 0]]
+| [[9 8 8] [7 0 0]]
+| [[1 1 8] [7 0 0]]
+| [[1 1 8] [7 2 2]]
+| [[1 1 8] [3 2 2]]
+| [[1 1 5] [3 2 2]]
+| [[1 1 4] [3 2 2]]
+[exit 0]
+=== kv-of-an-element
+| [[10 11] [3 4]]
+| [[10 11] [0 0]]
+| {l => [6 7]}
+[exit 0]
+=== an-attribute
+| 9
+| 8
+| 7
+| [3 2]
+| {a => 3}
+| [4 3]
+| 5
+| 6
+| [6 3]
+| 4
+| 2
+| 0[6 0]
+[exit 0]
+=== a-read-only-attribute
+| True
+| 1
+| True
+| 1
+| 1
+[exit 0]
+=== an-rw-routine
+| 9
+| 8
+| [7 2]
+| 5
+| 4
+[exit 0]
+=== the-source-runs-once
+| [[9 2]]2
+| [[8 2]]1
+| [9 2 3]1
+| [9 7 7]3
+| [[5 5]]1
+| [[5 4]]1
+| [1 7 7]1
+[exit 0]
+=== one-that-is-not-there
+| [1 (Any) (Any) 9]
+| {a => 9}
+| {a => 9, b => {c => 1}}
+| [2 2]
+[exit 0]
+=== one-that-is-only-read
+| [1]1
+| {}2
+| 03
+| 05
+| 06
+| 06
+| False
+| 0
+[exit 0]
+=== a-typed-container
+| X::TypeCheck::Assignment
+| [1 2]
+| [5 2]
+| X::TypeCheck::Assignment
+| {a => 1}
+| [7 2]
+| X::TypeCheck::Assignment
+| 1
+[exit 0]
+=== values-stay-values
+| X::AdHoc
+| X::AdHoc
+| True
+| X::AdHoc
+| (1 2)
+| True
+| 1
+[exit 0]
+=== a-value-among-containers
+| True
+| [9 2]
+| True
+| 3
+| 17
+[exit 0]
+=== a-plain-parameter-is-read-only
+| True
+| [1 2]
+| [1 2]
+| 1
+| True
+| True
+| [1 2]
+[exit 0]
+=== a-given-and-its-kin
+| [[9 2]]
+| [[9 8]]
+| [[7 8]]
+| [[8 8]]
+| [[3 8]]
+| [[3 2]]
+| [[3 2 (Any) (Any) (Any) 1]]
+| {a => 1}
+| [[6 2 (Any) (Any) (Any) 1]]
+[exit 0]
+=== a-given-over-an-attribute
+| 9
+| 8
+| 7
+| 8
+| 5
+| True2
+| 6
+| x
+[exit 0]
+=== a-given-over-the-elements
+| [9]
+| [[5 2 3]]
+| [[5 6 3]]
+| [[6 7 4]]
+| [[7 8 5]]
+[exit 0]
+=== a-map
+| [9 9 3]
+| [8 9 3]
+| [7 9 7]
+| [[6 2]]
+| [[7 3]]
+| [[8 4]]
+| [[9 5]]
+| 55
+| [0 0 0]
+[exit 0]
+=== a-map-over-one-value
+| True
+| True
+| (2)
+| (2 6)
+[exit 0]
+=== a-map-that-takes-its-argument
+| [9 9]
+| [8 8]
+| (9 9)
+| (9 9)
+| (9 9)
+[exit 0]
+=== a-grep-and-a-first
+| [9 2]
+| [10 3]
+| [5 5]
+| [0 0]
+[exit 0]
+=== a-capture
+| [[9 2]]
+| [7 2]
+| [5 2]
+| 3
+| {k => 2}
+[exit 0]
+=== a-kept-list
+| [[9 2]]
+| [[9 8]]
+| {a => {b => 7}}
+| [[3 8]]
+| 6
+[exit 0]
+=== a-slurpy-raw
+| [9 9]
+| [10 10]
+| [4 4]
+| [4 4]
+[exit 0]
+=== a-proxy-element
+| 10
+| 12
+| 14
+| 16
+[exit 0]
+=== a-bound-element
+| 5[5 0]
+| 6[5 6]
+| 7[7 7]
+| [7 2]
+[exit 0]
+=== an-objects-own-elements
+| 9
+| 8
+| 7
+| 5
+[exit 0]
+=== a-set-and-a-bag
+| 1
+| 5
+| 0
+| True
+| 1
+[exit 0]
+=== the-control-words
+| [9 2 9]
+| [7 7 9]
+| fl
+| [5 5 9]
+| [5 5 4]
+| [5 5 6]
+[exit 0]
+=== a-loop-as-an-expression
+| [5 10][6 11]
+| [6 10][5]
+| (3)
+[exit 0]
+=== the-list-prefix
+| [[9 9] [9 9]]
+[exit 1 X::AdHoc]
+=== a-condition-picks-the-element
+| [9 2]
+| [8 2]
+| [7 2]
+| [7 6]
+| 5
+[exit 0]
+=== nested-loops
+| [[2 3] [4 5]]
+| [[4 6] [8 10]]
+| [[0 6] [0 10]]
+| [[0 5] [0 10]]
+[exit 0]
+=== the-topic-outside-is-kept
+| out
+| out
+| out[1 8]
+[exit 0]
+=== a-race-or-a-hyper
+| [[2 4 6 8]]
+| [[3 5 7 9]]
+[exit 0]
+=== a-map-over-a-kept-list-of-values
+| True
+[exit 0]
+=== a-body-that-writes-the-array-itself
+| [9 9 9]
+| [9 9 9]
+| 9
+| [5 5]
+| [7 5]
+[exit 0]
+=== a-parameter-given-an-alias
+| [5 2]
+| [5 5]
+| [6 5]
+| [aXc b]
+| [zXc b]
+| [yXc b]
+[exit 0]
+=== a-parameter-given-a-typed-element
+| [5 2]
+| X::TypeCheck::Assignment
+| [5 2]
+| [8 2]
+| [9 3]
+| [9 4]
+[exit 0]
+=== a-slurpy-of-one
+| [4 4]
+| [4 4]
+| [6 4]6
+| [6 3]
+| [6 3]
+[exit 0]
+=== a-capture-passed-on
+| [5 2]
+| 5
+| [5 5]
+[exit 0]
+=== a-hash-of-two-dimensions
+| {a => {b => 3}}
+| {a => {b => 4}}
+| [Any, [4]]
+[exit 0]
+=== a-reversed-pair-of-variables
+| [1 9 3 9]
+| [1 7 3 9]
+| [[2 3] [4 5]]
+| [[0 1] [4 5]]
+[exit 0]
+=== an-array-among-the-items
+| [3 2 1][5 4]
+| [1 2 3][4 5]
+| [7 8][7 8]
+| [30 8 3][30 8 3]
+| True
+| X::Parameter::RW
+| [30 8 3][30 8 3]
+[exit 0]
+=== an-array-an-object-holds
+| [3 2 1]
+| [3 2 9]
+| True
+| [3 2 9]
+| [7]
+| True
+| [1 2]
+[exit 0]
+=== a-name-bound-to-an-array
+| 3
+| 6
+| [9 9 9]
+| [10 10 10]
+| [1 2 3]
+| 3
+| 2
+| 1
+[exit 0]
+=== a-scalar-holding-a-list-is-one-item
+| 13[1 2]
+| 1
+| 1
+| 13
+| 1
+| 14
+[exit 0]
+=== a-parameter-as-the-source
+| [4 4]
+| 5
+| [5 4]
+| [3 4]
+| 1
+| [6 6]
+[exit 0]
+=== a-dynamic-variable-as-the-source
+| 3
+| 4
+| 5
+| 10
+| X::TypeCheck::Assignment
+| 4
+| [1 3]
+[exit 0]
+=== a-slice-of-a-native-array
+| [300 300 3]
+| [300 5 5]
+| [301 6 5]
+| [302 7 6]
+| [303 8 7]
+| [0 0 7]
+| [44 44 3]
+| [3 3]
+| [z z c]
+[exit 0]
+=== a-refusal-names-the-array-behind-the-view
+| Type check failed for an element of @l; expected Int but got Str ("x")
+| Type check failed for an element of @l; expected Int but got Str ("x")
+| Type check failed for an element of @l; expected Int but got Str ("x")
+| Type check failed for an element of @l; expected Int but got Str ("x")
+| Type check failed for an element of @l; expected Int but got Str ("x")
+| Type check failed for an element of @l; expected Int but got Str ("x")
+| Type check failed for an element of @l; expected Int but got Str ("x")
+| Type check failed for an element of @l; expected Int but got Str ("x")
+| [1 2 3]
+[exit 0]
+=== a-match-as-the-source
+| 2
+| 1
+| 2
+| [a b]
+| [a b]
+[exit 0]

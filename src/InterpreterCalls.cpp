@@ -4,6 +4,7 @@
 #include "InterpreterParts.h"
 #include "PlainValue.h"
 #include "CallLanes.h"
+#include "HeldPlaces.h"
 #include <charconv>
 #include <map>
 #include <mutex>
@@ -481,7 +482,13 @@ void Interpreter::bindSlurpyContainers(const Param& p, std::shared_ptr<Env>& env
             return;                                             // `%h` and the rest spread
         }
         if (ae->kind == NK::IntLit || ae->kind == NK::StrLit || ae->kind == NK::NumLit ||
-            ae->kind == NK::InterpStr || ae->kind == NK::Index) { k++; continue; }
+            ae->kind == NK::InterpStr || ae->kind == NK::Index || ae->kind == NK::MethodCall) {
+            Value c;
+            if (k < els.size() && quietContainer(ae, c)) { els[k] = std::move(c); any = true; }
+            else if (ae->kind == NK::MethodCall) return;        // (a call: unknown count)
+            k++;
+            continue;
+        }
         return;                                                 // a call, a range: unknown count
     }
     if (!any || k != els.size()) return;
@@ -594,6 +601,26 @@ void FlatRw::slip(const Expr* x, size_t& unknownAt, bool& stop) {
         }
         return;
     }
+    // `|\(@a[0], k => $x)`: a Capture literal is an argument list too
+    if (x && x->kind == NK::Unary && static_cast<const Unary*>(x)->op == "capture") {
+        auto part = [&](const Expr* it) {
+            Src s;
+            if (it && syntacticNamedPair(it)) {
+                s.key = static_cast<const PairExpr*>(it)->key;
+                s.expr = static_cast<const PairExpr*>(it)->value.get();
+                named_.push_back(std::move(s));
+            }
+            else if (it && it->kind == NK::Unary && static_cast<const Unary*>(it)->op == "|")
+                slip(static_cast<const Unary*>(it)->operand.get(), unknownAt, stop);
+            else { s.expr = const_cast<Expr*>(it); pos_.push_back(std::move(s)); }
+        };
+        const Expr* in = static_cast<const Unary*>(x)->operand.get();
+        if (in && in->kind == NK::ListExpr && !static_cast<const ListExpr*>(in)->parenned) {
+            for (auto& it : static_cast<const ListExpr*>(in)->items) { part(it.get()); if (stop) return; }
+        }
+        else part(in);
+        return;
+    }
     const Value* v = nullptr;
     const std::string* name = x && x->kind == NK::VarExpr ? &static_cast<const VarExpr*>(x)->name
                             : x && x->kind == NK::NameTerm ? &static_cast<const NameTerm*>(x)->name : nullptr;
@@ -681,7 +708,10 @@ bool FlatRw::forwarded(const std::string& name, const Value& cap) {
     outer.expand();
     if (outer.pos_.size() != before + npos) return false;
     auto inOuter = [&](Src s) {   // an expression of the outer call is read in ITS scope, now
-        if (s.expr) { s.cell = I_.exprVarCell(s.expr, nullptr, outer.scope_); s.expr = nullptr; }
+        if (!s.expr) return s;
+        s.cell = I_.exprVarCell(s.expr, nullptr, outer.scope_);
+        if (!s.cell && s.key.empty() && s.expr->kind == NK::Index) elementIn(outer.scope_, static_cast<Index*>(s.expr), s);
+        s.expr = nullptr;
         return s;
     };
     for (size_t k = before; k < outer.pos_.size(); k++) pos_.push_back(inOuter(outer.pos_[k]));
@@ -693,6 +723,21 @@ bool FlatRw::forwarded(const std::string& name, const Value& cap) {
         named_.push_back(inOuter(std::move(s)));
     }
     return true;
+}
+
+// `@a[0]`, `%h<k>` as an argument of the call `c` captured: the element there
+void FlatRw::elementIn(Env* scope, Index* ix, Src& s) {
+    if (!ix->base || !ix->index || ix->multiDim || ix->zen || !ix->adverb.empty() || !quietExpr(ix)) return;
+    struct CurG { ExecContext& t; std::shared_ptr<Env> was; ~CurG() { t.cur = std::move(was); } } g{I_.tctx(), I_.tctx().cur};
+    g.t.cur = std::shared_ptr<Env>(std::shared_ptr<Env>(), scope);   // (the frame is live: no owner needed)
+    const Value b = I_.deproxy(I_.eval(ix->base.get())), k = I_.eval(ix->index.get());
+    if (!b.ofType().empty() || b.elemDefault() || !b.hashKind.empty()) return;   // (as slip: a checked one stays a value)
+    if (!ix->isHash && b.t == VT::Array && b.arr() && !b.isList && !b.ext() && !b.shape() && k.t == VT::Int && k.toInt() >= 0) {
+        s.arr = b.arrS(); s.idx = (size_t)k.toInt();
+    }
+    else if (ix->isHash && b.t == VT::Hash && b.hash() && !b.objKeyed && (k.t == VT::Str || k.t == VT::Int)) {
+        s.map = b.hashS(); s.key = hashSubKey(k, &b);
+    }
 }
 
 // The container a source names. An element or entry that has none yet is
@@ -765,8 +810,10 @@ bool FlatRw::bindPositional(const Param& p, size_t pi, std::shared_ptr<Env>& env
     if (p.coerce || p.isCopy || p.name.empty()) return false;
     expand();
     if (pi >= pos_.size()) return false;
-    PRef<Value> c = cellOf(pos_[pi]);
-    return c && I_.bindParamToCell(p, c, env);
+    Src& s = pos_[pi];
+    if (PRef<Value> c = cellOf(s)) return I_.bindParamToCell(p, c, env);
+    // (a Capture's part that is an element's own container: `\(@g[0][1])`)
+    return !s.expr && s.arr && s.idx < s.arr->size() && I_.bindParamToProxy(p, (*s.arr)[s.idx], env);
 }
 
 // A named `is rw` / `is raw` whose LAST source (the binder takes the last) was
@@ -828,10 +875,12 @@ void FlatRw::keepContainers(Value& list) {
         }
         Src& s = pos_[k++];
         if (e.t == VT::Pair) continue;
+        Value own;
         if (PRef<Value> c = s.expr ? I_.exprVarCell(s.expr, nullptr, scope_) : cellOf(s)) {
             e = makeSharedCellProxy(std::move(c));
             holds = true;
         }
+        else if (s.expr && scope_ == I_.tctx().cur.get() && I_.quietContainer(s.expr, own)) { e = std::move(own); holds = true; }
     }
     if (holds) list.markHoldsContainers();
 }
@@ -1565,23 +1614,15 @@ bool Interpreter::grepFilterKeeps(Expr* pred, const Value& v) {
 // container, so writing through it lands in the hash (Rakudo). Ours builds
 // fresh Pairs, so the loop over this shape writes each one's value back. The
 // hash itself is answered (not its map) so the Pair keeps an object key.
-Value* Interpreter::pairsAliasSource(Expr* listExpr) {
-    if (!listExpr || listExpr->kind != NK::MethodCall) return nullptr;
+bool Interpreter::pairsAliasSource(Expr* listExpr, Value& out) {
+    if (!listExpr || listExpr->kind != NK::MethodCall) return false;
     auto* mc = static_cast<MethodCall*>(listExpr);
     if (mc->method != "pairs" || !mc->args.empty() || mc->meta || mc->hyper || mc->maybe || mc->methodExpr)
-        return nullptr;
-    if (!mc->inv || mc->inv->kind != NK::VarExpr) return nullptr;
-    auto* ve = static_cast<VarExpr*>(mc->inv.get());
-    if (ve->name.empty() || (ve->name[0] != '%' && ve->name[0] != '$' && ve->name[0] != '@') || ve->declare)
-        return nullptr;
-    Value* hv = tctx().cur->find(ve->name);
-    if (!hv) return nullptr;
+        return false;
+    if (!viewed(mc->inv.get(), out)) return false;
     // …and `@a.pairs` over a real Array, whose elements are containers too
-    if (ve->name[0] != '%' && hv->t == VT::Array && hv->arr() && !hv->isList && !hv->ext() &&
-        !isJunction(*hv))
-        return hv;
-    if (ve->name[0] == '@' || hv->t != VT::Hash || !hv->hash() || !hv->hashKind.empty()) return nullptr;
-    return hv;
+    if (out.t == VT::Array) return out.arr() && !out.isList && !out.ext() && !isJunction(out);
+    return out.t == VT::Hash && out.hash() && out.hashKind.empty();
 }
 
 PRef<ValueMap> Interpreter::valuesAliasSource(Expr* listExpr) {
@@ -1599,19 +1640,15 @@ PRef<ValueMap> Interpreter::valuesAliasSource(Expr* listExpr) {
     else if (listExpr->kind == NK::Index) {   // `%h{*}`: every value, as `%h.values`
         auto* ix = static_cast<Index*>(listExpr);
         if (ix->isHash && !ix->multiDim && ix->adverb.empty() && ix->index && ix->index->kind == NK::Whatever &&
-            !static_cast<WhateverExpr*>(ix->index.get())->hyper && ix->base && ix->base->kind == NK::VarExpr &&
-            static_cast<VarExpr*>(ix->base.get())->name[0] == '%')
+            !static_cast<WhateverExpr*>(ix->index.get())->hyper)
             hashArg = ix->base.get();
     }
-    if (!hashArg || hashArg->kind != NK::VarExpr) return nullptr;
-    auto* ve = static_cast<VarExpr*>(hashArg);
     // `%h.values` — and equally `.values` on a $-scalar (usually the topic) that
     // HOLDS a hash: `with %p<a><b> { for .values { $_ = … } }` writes into the
     // very same storage, because a Hash Value shares its map.
-    if (ve->name.empty() || (ve->name[0] != '%' && ve->name[0] != '$')) return nullptr;
-    Value* hv = tctx().cur->find(ve->name);
-    if (!hv || hv->t != VT::Hash || !hv->hash() || !hv->hashKind.empty()) return nullptr;
-    return hv->hashS();
+    Value h;
+    if (!viewed(hashArg, h) || h.t != VT::Hash || !h.hash() || !h.hashKind.empty()) return nullptr;
+    return h.hashS();
 }
 
 // Does this loop source yield anything a write could land in? Rakudo's Array
@@ -1941,78 +1978,39 @@ PRef<ValueList> Interpreter::valuesArrayAlias(Expr* listExpr) {
             !mc->meta && !mc->hyper && !mc->maybe && !mc->methodExpr)
             arrArg = mc->inv.get();
     }
-    if (!arrArg || arrArg->kind != NK::VarExpr) return nullptr;
-    auto* ve = static_cast<VarExpr*>(arrArg);
     // `@a.values`, and equally `.values` on a `$`-scalar HOLDING an array
-    // (`my $r = [1,2,3]; for $r.values`), which shares the same storage
-    if (ve->name.empty() || (ve->name[0] != '@' && ve->name[0] != '$') || ve->declare)
-        return nullptr;
-    // lvalue(), not a lexical lookup: an ATTRIBUTE is not in the enclosing Env,
-    // and `for @!n { $_ = 9 }` already writes through, so `for @!n.values` has
-    // to as well. Safe to resolve because the invocant is a bare VarExpr —
-    // taking the lvalue of a method CHAIN would evaluate it and consume state,
-    // which is why nothing wider is accepted here.
-    Value* av = nullptr;
-    try { av = lvalue(arrArg); } catch (...) { return nullptr; }
-    if (!av || av->t != VT::Array || !av->arr() || av->isList) return nullptr; // a List is immutable
-    return av->arrS();
+    // (`my $r = [1,2,3]; for $r.values`), which shares the same storage, as an
+    // attribute's, an element's (`@g[0].list`) and a call's do. A List is immutable.
+    Value v;
+    return viewed(arrArg, v) && v.t == VT::Array && v.arr() && !v.isList ? v.arrS() : nullptr;
 }
 
 // `for @$rgb { … }` / `for @($rgb)` iterates the ARRAY BEHIND the scalar, and the
 // topic aliases its elements the same way `for @a` does — Color clips a colour
 // tuple in place with `clip-to 0, $_, 255 for @$rgb`. The list-context operator
 // itself copies (`@(…)` decontainerises), so the loop has to reach the container.
+// So do `for @b[*]` (the whole slice names every slot of THAT array, holes
+// included), `for |@a` (slipping an array in is still iterating it) and
+// `for $rgb<>` (the zen slice decontainerises the very same Array).
 PRef<ValueList> Interpreter::derefArrayAlias(Expr* listExpr) {
-    // `for @b[*] { $_ = 9 }`: the whole slice names every slot of THAT array,
-    // holes included, so the topic aliases each one as `for @b` does
-    if (listExpr && listExpr->kind == NK::Index) {
+    if (!listExpr || (listExpr->kind != NK::Index && listExpr->kind != NK::Unary)) return nullptr;
+    if (listExpr->kind == NK::Index) {
         auto* ix = static_cast<Index*>(listExpr);
-        if (!ix->isHash && !ix->multiDim && ix->adverb.empty() && ix->index &&
-            ix->index->kind == NK::Whatever && !static_cast<WhateverExpr*>(ix->index.get())->hyper &&
-            ix->base && ix->base->kind == NK::VarExpr) {
-            auto* sv = static_cast<VarExpr*>(ix->base.get());
-            if (sv->name.size() > 1 && sv->name[0] == '@' && !sv->declare)
-                if (Value* av = tctx().cur->find(sv->name))
-                    if (av->t == VT::Array && av->arr() && !av->isList && !av->ext()) return av->arrS();
-        }
-        return nullptr;
+        if (ix->isHash || !ix->index || ix->index->kind != NK::Whatever ||
+            static_cast<WhateverExpr*>(ix->index.get())->hyper) return nullptr;
     }
-    if (!listExpr || listExpr->kind != NK::Unary) return nullptr;
-    auto* u = static_cast<Unary*>(listExpr);
-    // `for |@a { … }`: slipping an array in is still iterating THAT array, so
-    // the topic aliases its elements exactly as `for @a` does
-    if (u->op == "|" && u->operand && u->operand->kind == NK::VarExpr) {
-        auto* sv = static_cast<VarExpr*>(u->operand.get());
-        if (sv->name.size() > 1 && sv->name[0] == '@' && !sv->declare)
-            if (Value* av = tctx().cur->find(sv->name))
-                if (av->t == VT::Array && av->arr() && !av->isList) return av->arrS();
-        return nullptr;
-    }
-    // `for $rgb<> { $_ = … }` is the same reach: the zen slice decontainerises the
-    // very same Array, so the topic must alias its elements, not copies of them
-    if (u->op != "ctx@" && u->op != "decont") return nullptr;
-    if (!u->operand || u->operand->kind != NK::VarExpr) return nullptr;
-    auto* ve = static_cast<VarExpr*>(u->operand.get());
-    if (ve->name.empty() || ve->name[0] != '$') return nullptr;
-    Value* v = tctx().cur->find(ve->name);
-    if (!v || v->t != VT::Array || !v->arr() || v->isList) return nullptr; // a List is immutable
-    return v->arrS();
+    return viewedArray(listExpr);
 }
 
 // `for @a.reverse` — the reversed view of an Array hands out the array's own
 // elements (Rakudo's reverse returns the containers, holes included), so the
-// loop walks the real storage backwards. Only the plain no-argument call on
-// an `@`-variable.
+// loop walks the real storage backwards. Only the plain no-argument call.
 PRef<ValueList> Interpreter::reverseArrayAlias(Expr* listExpr) {
     if (!listExpr || listExpr->kind != NK::MethodCall) return nullptr;
     auto* mc = static_cast<MethodCall*>(listExpr);
     if (mc->method != "reverse" || !mc->args.empty() || mc->hyper || mc->meta || mc->methodExpr ||
-        !mc->inv || mc->inv->kind != NK::VarExpr) return nullptr;
-    auto* sv = static_cast<VarExpr*>(mc->inv.get());
-    if (sv->name.size() < 2 || sv->name[0] != '@' || sv->declare) return nullptr;
-    Value* av = tctx().cur->find(sv->name);
-    if (!av || av->t != VT::Array || !av->arr() || av->isList || av->ext()) return nullptr;
-    return av->arrS();
+        !mc->inv) return nullptr;
+    return viewedArray(mc->inv.get());
 }
 
 // `@a.grep(PRED)` over a real Array: the array's storage and the positions of
@@ -2064,18 +2062,16 @@ std::shared_ptr<ArrayView>
 Interpreter::sliceArrayView(Expr* e) {
     if (!e || e->kind != NK::Index) return nullptr;
     auto* ix = static_cast<Index*>(e);
-    if (ix->isHash || ix->multiDim || !ix->adverb.empty() || !ix->base || ix->base->kind != NK::VarExpr ||
+    if (ix->isHash || ix->multiDim || !ix->adverb.empty() || !ix->base ||
         !pureSliceSubscript(ix->index.get()) || ix->index->kind == NK::IntLit ||
         (ix->index->kind == NK::VarExpr && static_cast<VarExpr*>(ix->index.get())->name[0] == '$'))
         return nullptr;   // (one element is one item, not a slice)
-    auto* sv = static_cast<VarExpr*>(ix->base.get());
-    if (sv->name.size() < 2 || sv->name[0] != '@' || sv->declare) return nullptr;
-    Value* av = tctx().cur->find(sv->name);
-    if (!av || av->t != VT::Array || !av->arr() || av->isList || av->ext() || av->shape()) return nullptr;
+    PRef<ValueList> arr = viewedArray(ix->base.get());
+    if (!arr) return nullptr;
     Value keys = eval(ix->index.get());
     if (keys.t == VT::Range && (keys.rNum() || keys.ext() || keys.big() || keys.ofType() == "Str")) return nullptr;
     auto view = std::make_shared<ArrayView>();
-    view->first = av->arrS();
+    view->first = std::move(arr);
     if (keys.t == VT::Range && keys.rTo() >= 9223372036854775807LL) {   // `@a[1..*]`: to the end
         for (long long k = keys.rFrom() + (keys.rExFrom() ? 1 : 0); k >= 0 && (size_t)k < view->first->size(); k++)
             view->second.push_back((size_t)k);
@@ -2092,13 +2088,10 @@ std::shared_ptr<ArrayView>
 Interpreter::grepArrayView(Expr* e) {
     Expr* pred = nullptr;
     Expr* src = peelGrepFilter(e, pred);
-    if (!pred || !src || src->kind != NK::VarExpr) return nullptr;
-    auto* sv = static_cast<VarExpr*>(src);
-    if (sv->name.size() < 2 || sv->name[0] != '@' || sv->declare) return nullptr;
-    Value* av = tctx().cur->find(sv->name);
-    if (!av || av->t != VT::Array || !av->arr() || av->isList || av->ext()) return nullptr;
+    PRef<ValueList> arr = pred && src ? viewedArray(src) : nullptr;
+    if (!arr) return nullptr;
     auto view = std::make_shared<ArrayView>();
-    view->first = av->arrS();
+    view->first = std::move(arr);
     // the matcher is evaluated once; it runs on an element when the reader
     // asks for the next kept position, and the walk reads the array's size
     // as it goes (a push in the loop's body is walked too, as in Rakudo)
@@ -2152,13 +2145,9 @@ Interpreter::endsArrayView(Expr* e) {
         !mc->inv)
         return nullptr;
     std::shared_ptr<View> src;
-    if (mc->inv->kind == NK::VarExpr) {
-        auto* sv = static_cast<VarExpr*>(mc->inv.get());
-        if (sv->name.size() < 2 || sv->name[0] != '@' || sv->declare) return nullptr;
-        Value* av = tctx().cur->find(sv->name);
-        if (!av || av->t != VT::Array || !av->arr() || av->isList || av->ext() || av->shape()) return nullptr;
+    if (PRef<ValueList> arr = viewedArray(mc->inv.get())) {
         src = std::make_shared<View>();
-        src->first = av->arrS();
+        src->first = std::move(arr);
         for (size_t i = 0; i < src->first->size(); i++) src->second.push_back(i);
     }
     else src = grepArrayView(mc->inv.get());
@@ -2333,6 +2322,7 @@ bool Interpreter::topicWriteThroughObject(Expr* topic, const Value& v) {
 // a slice, `.head`/`.tail`/`.skip`/`.first`, `%h.values`, `%h{*}`, `%h<a b>`,
 // `$a, $b`. False for anything else: a copy, or nothing to write to.
 bool Interpreter::containerSlots(Expr* e, std::vector<Value*>& slots) {
+    LoopView here{*this, true};
     bool rev = false;
     PRef<ValueList> arr = derefArrayAlias(e);
     if (!arr) arr = valuesArrayAlias(e);
@@ -2353,7 +2343,7 @@ bool Interpreter::containerSlots(Expr* e, std::vector<Value*>& slots) {
     return scalarListAlias(e, slots);
 }
 
-bool Interpreter::scalarListAlias(Expr* listExpr, std::vector<Value*>& slots, std::vector<Value>* guards) {
+bool Interpreter::scalarListAlias(Expr* listExpr, std::vector<Value*>& slots) {
     // `for $pair.value -> $v is rw { … }` — the loop aliases the pair's own
     // value container (a Pair built from a container shares it)
     if (listExpr && listExpr->kind == NK::MethodCall) {
@@ -2366,7 +2356,6 @@ bool Interpreter::scalarListAlias(Expr* listExpr, std::vector<Value*>& slots, st
                 Value* slot = p->pairVal();
                 if (slot->t == VT::Array || slot->t == VT::Hash) return false;   // iterates, not one item
                 slots.push_back(slot);
-                if (guards) guards->push_back(Value::any());
                 return true;
             }
         }
@@ -2396,7 +2385,6 @@ bool Interpreter::scalarListAlias(Expr* listExpr, std::vector<Value*>& slots, st
         }
         if (got.empty()) return false;
         slots.insert(slots.end(), got.begin(), got.end());
-        if (guards) guards->resize(slots.size(), elemAliasGuard(*hv, true, bv->name));   // (a typed hash's: #184)
         return true;
     }
     if (!listExpr || listExpr->kind != NK::ListExpr) return false;
@@ -2423,26 +2411,9 @@ bool Interpreter::scalarListAlias(Expr* listExpr, std::vector<Value*>& slots, st
         if (ve->name.size() < 2 || ve->name[0] != '$' || ve->declare) return false;
         if (!tctx().cur->find(ve->name)) return false;
     }
-    // (…and what a write-back to each answers to, for `guards`: a typed
-    // array's element type, a typed variable's own record — #184)
-    auto varGuard = [&](const std::string& nm) -> Value {
-        Env* own = nullptr;
-        Value* raw = tctx().cur->findRaw(nm, &own);
-        if (!raw || !own || !own->ex || keptTyped(*raw)) return Value::any();   // (its Proxy judges a store itself)
-        if (!own->ex->varDefault.count(nm) && !own->ex->varSmiley.count(nm) && !own->ex->varCoerce.count(nm))
-            return Value::any();
-        Value g = scalarAliasOf(own, nm, nullptr);
-        return g.isCell() ? Value::any() : g;
-    };
     for (auto& it : le->items) {
-        if (Value* av = arrayOf(it.get())) {
-            Value g = guards ? elemAliasGuard(*av, false, static_cast<VarExpr*>(
-                it->kind == NK::Unary ? static_cast<Unary*>(it.get())->operand.get() : it.get())->name) : Value::any();
-            for (auto& el : *av->arr()) { slots.push_back(&el); if (guards) guards->push_back(g); }
-            continue;
-        }
-        slots.push_back(lvalue(it.get()));
-        if (guards) guards->push_back(varGuard(static_cast<VarExpr*>(it.get())->name));
+        if (Value* av = arrayOf(it.get())) for (auto& el : *av->arr()) slots.push_back(&el);
+        else slots.push_back(lvalue(it.get()));
     }
     return true;
 }
@@ -3046,6 +3017,11 @@ void Interpreter::keepListContainers(const ListExpr* l, Value& list) {
             noteKeptVarType(it, c);
             (*list.arr())[i] = std::move(c);
             holds = true;
+            continue;
+        }
+        if (it->kind == NK::MethodCall || (it->kind == NK::Index && static_cast<const Index*>(it)->base &&
+                                           static_cast<const Index*>(it)->base->kind != NK::VarExpr)) {
+            if (quietContainer(it, c)) { (*list.arr())[i] = std::move(c); holds = true; }   // (`@g[0][1]`, `$o.y`)
             continue;
         }
         if (it->kind != NK::Index) continue;
@@ -4503,6 +4479,14 @@ void Interpreter::assignListTarget(ListExpr* lst, const Value& rhs, bool isBindi
                 }
                 else if (lit) { vi++; continue; }
             }
+            // `($s, @(@g[0])) = …`, `($s, @g[0][]) = …`: the Array there takes the rest
+            if (Value held; !isBinding && (tgt->kind == NK::Unary || tgt->kind == NK::MethodCall))
+                if (const char fill = wholeTarget(tgt, held)) {
+                    Value rest = Value::array(); rest.isList = true;
+                    for (; vi < vals.size(); vi++) rest.arr()->push_back(vals[vi]);
+                    storeWhole(held, fill, rest, false);
+                    continue;
+                }
             // `(@c[1, 2], @c[3], @d) = …` — a SLICE target takes one value per
             // subscript, in order
             if (!isBinding && tgt->kind == NK::Index && static_cast<Index*>(tgt)->index &&
@@ -8130,6 +8114,18 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
     else if (target && target->kind == NK::NameTerm && invVal && invVal->t == VT::Type) refuseTypeMutate(*invVal);   // `C .= new`: a type object is no container
     if (!lv) lv = lvalue(target);
     if (lv) {
+        // `with @a { .=uc }` — the topic IS @a (or the Hash): the store fills it
+        if (target && target->kind == NK::VarExpr && static_cast<VarExpr*>(target)->name == "$_" && tctx().cur)
+            if (const char topicFill = selfContainer(*lv)) {
+                Env* own = nullptr;
+                tctx().cur->findRaw("$_", &own);
+                if (own && own->ex && own->ex->topicBindsArray) {
+                    v.readonly = v.immutableBind = v.itemized = false;   // (the `$_` itemizing above is a scalar's)
+                    if (topicFill == '%') hashStore(*lv, v, true, "$_");
+                    else arrayStore(*lv, v, true, false, "$_");
+                    return *lv;
+                }
+            }
         if (lv->readonly) throwNotWritable(*lv);
         v.readonly = v.immutableBind = false;                 // the flag marks the container, not the value
         // a native converts or refuses what it is given, as `=` into it does:
@@ -8142,21 +8138,10 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
         // a Proxy (a `take-rw` element as the topic) STOREs, as `=` does
         if (lv->t == VT::Hash && lv->hashKind == "Proxy" && lv->hash() && lv->hash()->count("STORE")) {
             Value stored = *lv;
+            if (wholeProxy(stored)) v.itemized = false;
             proxyStore(stored, v);
             return deproxy(stored);
         }
-        // `with @a { .=uc }` — the topic IS @a (or the Hash): the store fills it
-        if (target && target->kind == NK::VarExpr && static_cast<VarExpr*>(target)->name == "$_" && tctx().cur)
-            if (const char topicFill = selfContainer(*lv)) {
-                Env* own = nullptr;
-                tctx().cur->findRaw("$_", &own);
-                if (own && own->ex && own->ex->topicBindsArray) {
-                    v.itemized = false;                       // (the `$_` itemizing above is a scalar's)
-                    if (topicFill == '%') hashStore(*lv, v, true, "$_");
-                    else arrayStore(*lv, v, true, false, "$_");
-                    return *lv;
-                }
-            }
         raceW(lv) = std::move(v);
         if (nb) wrapNative(*lv, nb, ns, nf);
         return *lv;

@@ -1058,6 +1058,7 @@ private:
     void expand();
     void slip(const Expr* operand, size_t& unknownAt, bool& stop);
     bool forwarded(const std::string& name, const Value& cap);
+    void elementIn(Env* scope, Index* ix, Src& s);
     PRef<Value> cellOf(Src& s, bool make = true);
     Interpreter& I_;
     const std::vector<ExprPtr>* rw_;
@@ -1100,6 +1101,7 @@ Value* viewElemSlot(const Value& list, size_t i);
 void viewElemSync(const Value& list, size_t i);
 Value viewElemGuard(Interpreter& I, const Value& list);
 std::shared_ptr<ArrayView> viewArrayView(const Value& list);
+bool viewsElements(const Expr* e);   // `@a.list`, `@a[0, 1]`, `@$x`: a view of what another expression holds (NamedContainers.cpp)
 // `@a = …` refills `src` in place: a kept `@a.head(n)` keeps its elements (keepEndsContainers)
 extern std::atomic<bool> g_keptEndsLive;
 void keptEndsRefillSlow(const ValueList* src);
@@ -1538,6 +1540,38 @@ static inline void slotProxyPair(Value& proxy, std::function<Value(Interpreter&,
     (*proxy.hash())["FETCH"] = fetch;
     (*proxy.hash())["STORE"] = store;
 }
+
+// An inline block's own pad (Block::padLayout) goes on the scope the block
+// has just entered — a fresh one, or the same block's from the previous
+// iteration, whose slots clearBindings already took dark. A scope carrying
+// any other layout is someone else's frame: the block's `my`s go in its map
+// there, and references to them find no frame with this layout and take the
+// map path, which is where those declarations are.
+static inline void attachBlockPad(Block* b, Env* env) {
+    if (!b->padLayout || env->layout) return;
+    env->layout = b->padLayout.get();
+    env->pad.resize(b->padLayout->names.size());
+}
+
+// The source of a loop, while the loop finds the containers of its items
+// (NamedContainers.cpp): when it is a view of something an expression answers
+// (`f().list`, `@g[k()].grep(…)`), that expression is evaluated once, here.
+struct LoopView {
+    Interpreter& I;
+    LoopView* outer;
+    const bool asks;      // may `@g[0]` be read again to see what it holds?
+    Expr* e = nullptr;    // …the expression,
+    Value v;              // …what it answered,
+    bool holds = false;   // …and is that an Array or a Hash?
+    LoopView(Interpreter& in, bool a) : I(in), outer(in.tctx().loopView), asks(a) { I.tctx().loopView = this; }
+    LoopView(const LoopView&) = delete;
+    ~LoopView() { I.tctx().loopView = outer; }
+    void take(Expr* list);
+    Value source(Expr* list);
+};
+bool bodyReadsTopic(Interpreter* I, const Block* body, const Expr* source, Env* from);   // BindPlan.cpp
+bool bodyReadsTopic(Interpreter* I, const std::vector<StmtPtr>& body, Env* from);
+bool wholeProxy(const Value& v);   // stands for an Array or a Hash itself (NamedContainers.cpp)
 
 // `$a := $b` binds $a to the CONTAINER $b holds, not to the slot named $b —
 // which is the whole difference between the two operators. Assignment writes

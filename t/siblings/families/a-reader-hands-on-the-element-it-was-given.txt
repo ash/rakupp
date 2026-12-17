@@ -1,0 +1,131 @@
+# `$_ = 9 for @g[0]` left @g as it was: a `for` knew the containers of `@a`,
+# of `$x, $y` and of a slice, and walked a copy of anything else, so the write
+# was lost without a word.
+# The class: what walks or binds a source (`for`, `given`, `with`, `map`,
+# `grep`, a capture) gets the container each item of it names, however the
+# item is reached: an element, a nested one, an attribute, a list of them, a
+# view of an array that is itself an element.
+# The axes: the reader, what names the container, what the body does to it,
+# whether the element is there yet, and what must not become writable.
+=== an-element
+my @g = 1, 2; $_ = 9 for @g[0]; say @g; for @g[1] { $_ = 8 }; say @g; for @g[0] <-> $x { $x = 7 }; say @g; for @g[0] -> $x is rw { $x++ }; say @g; for @g[0] -> \x { x = 5 }; say @g; my $i = 1; $_ = 4 for @g[$i]; say @g; $_ = 3 for @g[*-1]; say @g; $_ = 2 for (@g[0]); say @g
+=== a-hash-element
+my %h = a => 1, b => 2; $_ = 9 for %h<a>; say %h<a>; for %h<b> { $_ = 8 }; say %h<b>; for %h{'a'} <-> $x { $x = 7 }; say %h<a>; my $k = 'b'; $_++ for %h{$k}; say %h<b>; for %h«$k» -> $x is rw { $x = 6 }; say %h<b>
+=== a-nested-element
+my @g = [1, 2], [3, 4]; $_ = 9 for @g[0][1]; say @g; for @g[1][0] { $_ = 8 }; say @g; my %h = a => { b => 1 }; $_ = 9 for %h<a><b>; say %h; for %h<a><b> <-> $x { $x++ }; say %h; my @m = { k => [1, 2] },; $_ = 5 for @m[0]<k>[1]; say @m; my $r = [1, [2, 3]]; $_ = 0 for $r[1][0]; say $r; $_ = 7 for @g[0;0]; say @g
+=== a-list-of-elements
+my @g = 1, 2, 3; my %h = a => 1; my $x = 5; $_ = 9 for @g[0], @g[2]; say @g; for @g[1], %h<a>, $x { $_ = 8 }; say @g, %h, $x; for $x, @g[0] <-> $y { $y = 7 }; say @g, $x; $_++ for (@g[0], @g[1]); say @g; my @n = [1, 2],; $_ = 0 for @n[0][0], @n[0][1]; say @n
+=== two-at-a-time
+my @g = 1, 2, 3, 4; for @g[0], @g[1] -> $x is rw, $y { $x = $y + 10 }; say @g; for @g[2], @g[3] <-> $x, $y { ($x, $y) = $y, $x }; say @g; my ($p, $q) = 1, 2; for $p, $q <-> $x, $y { $x = 5; $y = 6 }; say $p, $q
+=== what-the-body-does
+my @g = 1, 'ab', 3, 4, 5; $_++ for @g[0]; $_ += 5 for @g[0]; say @g; s/a/x/ for @g[1]; say @g; .=uc for @g[1]; say @g; $_ ~= '!' for @g[1]; say @g; --$_ for @g[2]; say @g; $_ *= 2 for @g[3]; say @g; for @g[4] { $_ = 1; $_ += 1; $_ *= 3 }; say @g; tr/X/y/ for @g[1]; say @g; $_ //= 3 for @g[5]; say @g
+=== through-a-call
+my @g = 1, 2; sub bump($x is rw) { $x += 10 }; bump($_) for @g[0]; say @g; for @g[1] { bump($_) }; say @g; sub raw(\x) { x = 3 }; raw($_) for @g[0]; say @g; .&bump for @g[0]; say @g
+=== the-body-sees-the-write
+my @g = 1, 2; for @g[0] { $_ = 9; say @g[0] }; my %h = a => 1; for %h<a> { $_ = 5; say %h<a>; %h<a> = 6; say $_ }; say %h; my $x = 1; for $x { $_ = 4; say $x }; my @n = [1, 2],; for @n[0][0] { $_ = 3; say @n }
+=== an-element-that-is-an-array
+my @g = [1, 2], [3, 4]; my $n = 0; for @g[0] { $n++; $_ = 9 }; say @g, $n; my @b = [1, 2], [3, 4]; $_.push(5) for @b[0]; say @b; $_[0] = 7 for @b[0]; say @b; for @b[1] -> @r { @r[0] = 6 }; say @b
+=== the-elements-of-an-element
+my @g = [1, 2], [3, 4]; $_ = 9 for @g[0].list; say @g; $_ = 8 for @(@g[0]); say @g; $_ = 7 for |@g[0]; say @g; $_ = 6 for @g[0][]; say @g; $_ = 5 for @g[0]<>; say @g; $_ = 4 for @g[0].values; say @g; $_ = 3 for @g[0][*]; say @g; $_ = 2 for @g[0].Array; say @g; for @g[1].list { $_++ }; say @g; for @g[1].list <-> $x { $x *= 2 }; say @g
+=== the-elements-of-a-hash-element
+my %h = a => [1, 2], b => { c => 3, d => 4 }; $_++ for %h<a>.list; say %h<a>; $_++ for @(%h<a>); say %h<a>; $_++ for %h<a>[]; say %h<a>; $_++ for %h<b>.values; say %h<b>.sort; for %h<b>.values { $_ *= 2 }; say %h<b>.sort; $_ = 0 for values %h<b>; say %h<b>.sort; for %h<b>.kv -> $k, $v is rw { $v = 1 }; say %h<b>.sort; .value = 7 for %h<b>.pairs; say %h<b>.sort
+=== a-view-of-an-element
+my @g = [1, 2, 3], [4, 5, 6]; $_ = 9 for @g[0].reverse; say @g; $_ = 0 for @g[1].grep(* > 4); say @g; $_ = 7 for @g[1].head(1); say @g; $_ = 8 for @g[0].tail(2); say @g; $_ = 1 for @g[0][0, 1]; say @g; $_ = 2 for @g[1][1..2]; say @g; $_ = 3 for @g[1].head; say @g; $_ = 5 for @g[0].first(* == 8); say @g; $_ = 4 for @g[0].skip(2); say @g
+=== kv-of-an-element
+my @g = [1, 2], [3, 4]; for @g[0].kv -> $i, $v is rw { $v = $i + 10 }; say @g; for @g[1].pairs { .value = 0 }; say @g; my %h = l => [5, 6]; for %h<l>.kv -> $i, $v is rw { $v++ }; say %h
+=== an-attribute
+class A { has $.y is rw = 1; has @.l is rw = 1, 2; has %.h = a => 1; method go { $_ = 5 for $!y; say $!y; for $!y { $_++ }; say $!y; $_ = 6 for @!l[0]; say @!l; $_ = 4 for $.y; say $!y } }; my $o = A.new; $_ = 9 for $o.y; say $o.y; for $o.y { $_ = 8 }; say $o.y; for $o.y <-> $x { $x = 7 }; say $o.y; $_ = 3 for $o.l[0]; say $o.l; $_ = 3 for $o.h<a>; say $o.h; $_++ for $o.l; say $o.l; $o.go; my @o = $o,; $_ = 2 for @o[0].y; say $o.y; $_ = 0 for $o.y, $o.l[1]; say $o.y, $o.l
+=== a-read-only-attribute
+class A { has $.y = 1 }; my $o = A.new; try { $_ = 9 for $o.y }; say $!.defined; say $o.y; try { for $o.y { $_ = 9 } }; say $!.defined; say $o.y; my $s = 0; $s += $_ for $o.y; say $s
+=== an-rw-routine
+my $x = 1; sub f() is rw { $x }; $_ = 9 for f(); say $x; for f() { $_ = 8 }; say $x; my @l = 1, 2; sub g() is rw { @l[0] }; $_ = 7 for g(); say @l; class A { has $!v = 1; method v is rw { $!v } }; my $o = A.new; $_ = 5 for $o.v; say $o.v; $_ = 4 given $o.v; say $o.v
+=== the-source-runs-once
+my $n = 0; sub k { $n++; 0 }; my @g = [1, 2],; $_ = 9 for @g[k()][k()]; say @g, $n; $n = 0; for @g[k()][0] { $_ = 8 }; say @g, $n; my @a = 1, 2, 3; my $i = 0; $_ = 9 for @a[$i++]; say @a, $i; for @a[$i++], @a[$i++] { $_ = 7 }; say @a, $i; $n = 0; $_ = 5 for @g[k()].list; say @g, $n; $n = 0; given @g[k()][1] { $_ = 4 }; say @g, $n; my $c = 0; sub h { $c++; @a }; $_ = 1 for h()[0]; say @a, $c
+=== one-that-is-not-there
+my @g = 1,; $_ = 9 for @g[3]; say @g; my %h; $_ = 9 for %h<a>; say %h; for %h<b><c> { $_ = 1 }; say %h; my @l; for @l[0], @l[1] { $_ = 2 }; say @l
+=== one-that-is-only-read
+my @g = 1,; my $s = 0; $s++ for @g[3]; say @g, $s; my %h; $s++ for %h<a>; say %h, $s; for %h<b><c> { $s++ }; say %h.elems, $s; for %h<a>, %h<b> { $s++ }; say %h.elems, $s; given %h<z> { $s++ }; say %h.elems, $s; $s++ with %h<z>; say %h.elems, $s; say .defined for %h<q>; say %h.elems
+=== a-typed-container
+my Int @g = 1, 2; try { $_ = 'x' for @g[0] }; say $!.^name; say @g; $_ = 5 for @g[0]; say @g; my Int %h = a => 1; try { for %h<a> { $_ = 'x' } }; say $!.^name; say %h; my int @n = 1, 2; $_ = 7 for @n[0]; say @n; my Int $x = 1; try { $_ = 'x' for $x, @g[1] }; say $!.^name; say $x
+=== values-stay-values
+try { $_ = 9 for 1 }; say $!.^name; try { for 1, 2 { $_ = 9 } }; say $!.^name; my @g = 1, 2; try { $_ = 9 for @g[0] + 1 }; say $!.defined; my $l = (1, 2); try { $_ = 9 for $l[0] }; say $!.^name; say $l; my %m := Map.new('a', 1); try { $_ = 9 for %m<a> }; say $!.defined; say %m<a>
+=== a-value-among-containers
+my @g = 1, 2; try { $_ = 9 for @g[0], 5, @g[1] }; say $!.defined; say @g; my $x = 1; try { for $x, 7 { $_ = 3 } }; say $!.defined; say $x; my $s = 0; $s += $_ for @g[0], 5, $x; say $s
+=== a-plain-parameter-is-read-only
+my @g = 1, 2; for @g[0] -> $x { try { $x = 9 }; say $!.defined }; say @g; for @g[0] -> $x is copy { $x = 9 }; say @g; for %(a => 1)<a> -> $x { say $x }; for @g[0], @g[1] -> $x { try { $x = 9 }; say $!.defined }; say @g
+=== a-given-and-its-kin
+my @g = [1, 2],; given @g[0][0] { $_ = 9 }; say @g; $_ = 8 given @g[0][1]; say @g; given @g[0][0] -> $x is rw { $x = 7 }; say @g; with @g[0][0] { $_++ }; say @g; with @g[0][0] -> $x is rw { $x = 3 }; say @g; $_ = 2 with @g[0][1]; say @g; without @g[0][5] { $_ = 1 }; say @g; my %h; given %h<a> { $_ = 1 }; say %h; with Nil { 0 } orwith @g[0][0] { $_ = 6 }; say @g
+=== a-given-over-an-attribute
+class A { has $.y is rw = 1; has $.z = 2 }; my $o = A.new; given $o.y { $_ = 9 }; say $o.y; $_ = 8 given $o.y; say $o.y; with $o.y { $_ = 7 }; say $o.y; $_++ with $o.y; say $o.y; given $o.y -> $x is rw { $x = 5 }; say $o.y; try { given $o.z { $_ = 9 } }; say $!.defined, $o.z; given $o.y { .=succ }; say $o.y; my @o = $o,; s/6/x/ given @o[0].y; say $o.y
+=== a-given-over-the-elements
+my @g = [1, 2],; given @g[0] { $_ = 9 }; say @g; my @b = [1, 2],; given @b[0] { .push(3); $_[0] = 5 }; say @b; given @b[0].list { .[1] = 6 }; say @b; given @b[0] { for .list { $_++ } }; say @b; given @b[0] { $_++ for @$_ }; say @b
+=== a-map
+my @g = 1, 2, 3; (@g[0], @g[1]).map({ $_ = 9 }).eager; say @g; (map { $_ = 8 }, @g[0]).eager; say @g; (map { $_ = 7 }, @g[0], @g[2]).eager; say @g; my @n = [1, 2],; (map { $_ = 6 }, @n[0][0]).eager; say @n; @n[0].map({ $_++ }).eager; say @n; @n[0].list.map({ $_++ }).eager; say @n; @(@n[0]).map({ $_++ }).eager; say @n; my ($x, $y) = 1, 2; ($x, $y).map({ $_ = 5 }).eager; say $x, $y; @g.map({ $_ = 0 }).eager; say @g
+=== a-map-over-one-value
+try { (map { $_ = 9 }, 1).eager }; say $!.defined; try { (1, 2).map({ $_ = 9 }).eager }; say $!.defined; my @g = 1, 2; say @g[0].map({ $_ + 1 }); say (@g[0], 5).map(* + 1)
+=== a-map-that-takes-its-argument
+my @g = 1, 2; (@g[0], @g[1]).map(-> $x is rw { $x = 9 }).eager; say @g; (@g[0], @g[1]).map(-> \x { x = 8 }).eager; say @g; (@g[0], @g[1]).map({ $^x + 1 }).say; (@g[0], @g[1]).map(*.succ).say; (@g[0], @g[1]).deepmap({ $_ + 1 }).say
+=== a-grep-and-a-first
+my @g = 1, 2; (grep { $_ = 9; True }, @g[0]).eager; say @g; (@g[0], @g[1]).grep({ $_++; True }).eager; say @g; (@g[0], @g[1]).first({ $_ = 5; False }); say @g; $_ = 0 for (@g[0], @g[1]).grep(* > 1); say @g
+=== a-capture
+my @g = [1, 2],; my $c = \(@g[0][0]); $c[0] = 9; say @g; my @a = 1, 2; my $d = \(@a[0], a => @a[1]); $d[0] = 7; say @a; sub f($x is rw) { $x = 5 }; f(|\(@a[0])); say @a; my $x = 1; my $e = \($x); $e[0] = 3; say $x; my %h = k => 1; my $h = \(%h<k>); $h[0] = 2; say %h
+=== a-kept-list
+my @g = [1, 2],; my $l = (@g[0][0], 5); $l[0] = 9; say @g; my $k = 0; my $m = (@g[$k][1], 5); $m[0] = 8; say @g; my %h = a => { b => 1 }; my $n = (%h<a><b>,); $n[0] = 7; say %h; for $l.list { $_ = 3; last }; say @g; my class A { has $.y is rw = 1 }; my $o = A.new; my $p = ($o.y, 2); $p[0] = 6; say $o.y
+=== a-slurpy-raw
+my @g = 1, 2; sub f(**@a is raw) { $_ = 9 for @a }; f(@g[0], @g[1]); say @g; sub g(*@a is raw) { $_++ for @a }; g(@g[0], @g[1]); say @g; sub h(+a) { $_ = 4 for a }; h(@g[0], @g[1]); say @g; sub i(*@a) { try { $_ = 5 for @a } }; i(@g[0]); say @g
+=== a-proxy-element
+my $v = 1; sub p() is rw { Proxy.new(FETCH => -> $ { $v }, STORE => -> $, $n { $v = $n * 2 }) }; my @g = 0, 0; @g[0] := p(); $_ = 5 for @g[0]; say $v; for @g[0] { $_ = 6 }; say $v; $_ = 7 for p(); say $v; given p() { $_ = 8 }; say $v
+=== a-bound-element
+my $x = 1; my @g = 0, 0; @g[0] := $x; $_ = 5 for @g[0]; say $x, @g; my $y := @g[1]; $_ = 6 for @g[1]; say $y, @g; for @g[0], $y { $_ = 7 }; say $x, @g; $_ = 2 for $y; say @g
+=== an-objects-own-elements
+class C { has %!h = a => 1; method AT-KEY($k) is rw { %!h{$k} }; method AT-POS($i) is rw { %!h<a> } }; my $c = C.new; $_ = 9 for $c<a>; say $c<a>; for $c[0] { $_ = 8 }; say $c<a>; given $c<a> { $_ = 7 }; say $c<a>; $_ = 5 for $c<n>; say $c<n>
+=== a-set-and-a-bag
+my $s = SetHash.new('a', 'b'); $_ = False for $s<a>; say $s.elems; my $b = BagHash.new('a', 'a'); $_ = 5 for $b<a>; say $b<a>; $_ = 0 for $b<a>; say $b.elems; my $f = set('a'); try { $_ = False for $f<a> }; say $!.defined; say $f.elems
+=== the-control-words
+my @g = 1, 2, 3; for @g[0], @g[1], @g[2] { next if $_ == 2; $_ = 9 }; say @g; for @g[0], @g[1], @g[2] { $_ = 7; last if $++ }; say @g; for @g[0], @g[1] { $_ = 5; FIRST { print 'f' }; LAST { say 'l' } }; say @g; sub f { for @g[2] { $_ = 4; return 1 } }; f(); say @g; try { for @g[2] { $_ = 6; die 'x' } }; say @g
+=== a-loop-as-an-expression
+my @g = 1, 2; my @r = do for @g[0], @g[1] { $_ *= 5; $_ + 1 }; say @g, @r; my @s = ($_++ for @g[0]); say @g, @s; say (do for @g[0] { $_ = 3 })
+=== the-list-prefix
+my @g = [1, 2], [3, 4]; $_ = 9 for flat @g[0].list, @g[1].list; say @g; $_ = 8 for @g[0].list, 5; say @g; $_ = 7 for |@g[0], |@g[1]; say @g; $_ = 5 for |@g[0], @g[1][0]; say @g; $_ = 0 for @g>>.list.flat; say @g
+=== a-condition-picks-the-element
+my @g = 1, 2; $_ = 9 for (True ?? @g[0] !! @g[1]); say @g; for (@g[0] // @g[1]) { $_ = 8 }; say @g; $_ = 7 for (@g[0] || 1); say @g; $_ = 6 for do { @g[1] }; say @g; $_ = 5 for (my $z = 1); say $z
+=== nested-loops
+my @g = [1, 2], [3, 4]; for @g[0], @g[1] { for .list { $_++ } }; say @g; for ^2 -> $i { for ^2 -> $j { $_ *= 2 for @g[$i][$j] } }; say @g; for @g { for $_[0] { $_ = 0 } }; say @g; for @g[0] { $_ = 5 for .[1] }; say @g
+=== the-topic-outside-is-kept
+$_ = 'out'; my @g = 1, 2; $_ = 9 for @g[0]; say $_; for @g[1] { $_ = 8 }; say $_; given @g[0] { $_ = 1 }; say $_, @g
+=== a-race-or-a-hyper
+my @g = [1, 2, 3, 4],; hyper for @g[0].list { $_ *= 2 }; say @g; race for @g[0].list { $_ += 1 }; say @g
+=== a-map-over-a-kept-list-of-values
+my $l = (1, 2); try { $l.map({ $_ = 9 }).eager }; say $!.defined
+=== a-body-that-writes-the-array-itself
+my @b = 1, 2, 3; my $i = 0; for @b { @b[$i++] = 9 }; say @b; my @d = 1, 2, 3; my $j = 0; @d[$j++] = 9 for @d; say @d; my %h = a => 1, b => 2; for %h.values { %h<a> = 9 }; say %h<a>; my @a = 1, 2; sub f { @a }; for f() { $_ = 5 }; say @a; for f() { @a[0] = 7 }; say @a
+=== a-parameter-given-an-alias
+my @g = 1, 2; sub f($x is rw) { $x = 5 }; for @g[0] { f($_) }; say @g; sub g(\x) { x = 6 }; f($_) for @g[1]; say @g; given @g[0] { g($_) }; say @g; my @s = 'abc', 'b'; for @s[0] { s/b/X/ }; say @s; for @s[0] { tr/a/z/ }; say @s; for @s[0] -> $t is rw { $t ~~ s/z/y/ }; say @s
+=== a-parameter-given-a-typed-element
+my Int @a = 1, 2; for @a[0] { $_ = 5 }; say @a; try { for @a[0] { $_ = 'x' } }; say $!.^name; say @a; for @a[0] -> Int $x is rw { $x = 8 }; say @a; for @a[0], @a[1] -> $x is rw { $x++ }; say @a; given @a[1] { $_ = 4 }; say @a
+=== a-slurpy-of-one
+my @g = 1, 2; my $x = 1; sub h(+a) { $_ = 4 for a }; h(@g[0], @g[1]); say @g; h(@g); say @g; sub i(+@a is raw) { $_ = 6 for @a }; i(@g[0], $x); say @g, $x; sub j(+a) { a[0] = 3 }; j(@g[1], 2); say @g; sub k(+@a) { $_ = 7 for @a }; k(@g[0], @g[1]); say @g
+=== a-capture-passed-on
+my @g = 1, 2; sub f($x is rw, :$k) { $x = 5 }; f(|\(@g[0], k => 1)); say @g; my $q = 1; f(|\($q)); say $q; sub g(|c) { f(|c) }; g(@g[1]); say @g
+=== a-hash-of-two-dimensions
+my %h; $_ = 3 for %h{"a";"b"}; say %h; for %h{"a";"b"} { $_++ }; say %h; my @a; $_ = 4 for @a[1;0]; say @a.raku
+=== a-reversed-pair-of-variables
+my @a = 1, 2, 3, 4; for @a.reverse <-> $x, $y { $x = 9 }; say @a; for @a[0, 1] <-> $x, $y { $y = 7 }; say @a; my @g = [1, 2], [3, 4]; for flat(@g[0].list, @g[1].list) { $_++ }; say @g; for @g[0].kv -> $i, $v is rw { $v = $i }; say @g
+=== an-array-among-the-items
+my @a = 1, 2, 3; my @b = 4, 5; for @a, @b { .=reverse }; say @a, @b; .=reverse for @a, @b; say @a, @b; for @a, @b -> \x { x = 7, 8 }; say @a, @b; for @a, @b { .push(3); .[0] = 30 }; say @a, @b; try { for @a, @b { $_ = 4 } }; say $!.defined; try { for @a, @b <-> $x { } }; say $!.^name; say @a, @b
+=== an-array-an-object-holds
+class A { has @.c; has $.y is rw }; my $o = A.new(c => (1, 2, 3), y => [1, 2]); for $o.c, 5 { .=reverse if $_ ~~ Array }; say $o.c; given $o.c { .=head(2); .push(9) }; say $o.c; try { given $o.c { $_ = 4 } }; say $!.defined; say $o.c; given $o.y { $_ = [7] }; say $o.y; my @a = 1, 2; try { given @a { $_ = (7, 8) } }; say $!.defined; say @a
+=== a-name-bound-to-an-array
+my @a = 1, 2, 3; my $b := @a; my $n = 0; $n++ for $b; say $n; for $b { $n++ }; say $n; $_ = 9 for $b; say @a; for $b <-> $x { $x++ }; say @a; my $l := (1, 2, 3); my @g; @g.push($_) for $l; say @g; my $r := 1..3; $n = 0; $n++ for $r; say $n; my %h = a => 1, b => 2; my $g := %h; $n = 0; $n++ for $g; say $n; my $i := $[1, 2]; $n = 0; $n++ for $i; say $n
+=== a-scalar-holding-a-list-is-one-item
+my @a = 1, 2; my $x = @a; my $n = 0; for $x { $n++; $_ = 3 }; say $n, $x, @a; my $h = { a => 1, b => 2 }; $n = 0; $n++ for $h; say $n; my $r = 1..3; $n = 0; $n++ for $r; say $n; class A { has $.x is rw = [1, 2]; method m { my $n = 0; for $!x { $n++; $_ = 3 }; say $n, $!x } }; A.new.m; sub f($p) { my $n = 0; $n++ for $p; say $n }; f([1, 2]); my $s = (1, 2); $n = 0; for $s { $n++; $_ = 4 }; say $n, $s
+=== a-parameter-as-the-source
+my @a = 1, 2; sub raw($p is raw) { $_ = 4 for $p }; raw(@a); say @a; sub rw($p is rw) { $_ = 5 for $p }; my $x = 1; rw($x); say $x; rw(@a[0]); say @a; sub drain(Channel:D $in) { my @got; @got.push($_) for $in; say @got }; my $c = Channel.new; $c.send($_) for 3, 4; $c.close; drain($c); sub arr(Array $p) { my $n = 0; $n++ for $p; say $n }; arr(@a); my \s = @a; $_ = 6 for s; say @a
+=== a-dynamic-variable-as-the-source
+my $*d = 1; $_ = 3 for $*d; say $*d; for $*d { $_++ }; say $*d; for $*d <-> $x { $x++ }; say $*d; sub f { $_ = 7 for $*d; for $*d { $_++ }; given $*d { $_++ }; ($*d, 3).map({ $_++ if $_ > 5 }) }; f; say $*d; my Int $*t = 4; { $_ = 'x' for $*t; CATCH { default { say .^name } } }; say $*t; my @*a = 1, 2; sub k { $_++ for @*a; $_ = 1 for @*a[0] }; k; say @*a
+=== a-slice-of-a-native-array
+my int @l = 1, 2, 3; for @l[0, 1] { $_ = 300 }; say @l; $_ = 5 for @l[1, 2]; say @l; for @l[0, 1] <-> $x { $x++ }; say @l; for @l[*] { $_++ }; say @l; for @l.list { $_++ }; say @l; for @l.grep(* > 7) { $_ = 0 }; say @l; my int8 @m = 1, 2, 3; for @m[0, 1] { $_ = 300 }; say @m; my num @n = 1e0, 2e0; for @n[0, 1] { $_ = 3e0 }; say @n; my str @s = <a b c>; for @s[0, 1] { $_ = 'z' }; say @s
+=== a-refusal-names-the-array-behind-the-view
+my Int @l = 1, 2, 3; sub refused(&c) { c(); CATCH { default { say .message } } }; refused { for @l.list { $_ = 'x' } }; refused { $_ = 'x' for @l.list }; refused { for @l.values { $_ = 'x' } }; refused { for @l[0, 1] { $_ = 'x' } }; refused { for @l[*] { $_ = 'x' } }; refused { for @(@l) { $_ = 'x' } }; refused { $_ = 'x' for @(@l) }; refused { for @l.grep(* > 1) { $_ = 'x' } }; say @l
+=== a-match-as-the-source
+my $n = 0; $n++ for 'ab' ~~ /(a)(b)/; say $n; my $m = 'ab' ~~ /(a)(b)/; $n = 0; $n++ for $m; say $n; my $b := 'ab' ~~ /(a)(b)/; $n = 0; $n++ for $b; say $n; 'ab' ~~ /(a)(b)/; my @g; @g.push(~$_) for $0, $1; say @g; @g = (); for $/.list { @g.push(~$_) }; say @g

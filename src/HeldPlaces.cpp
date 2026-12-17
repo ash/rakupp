@@ -207,8 +207,8 @@ void Interpreter::holdArgs(const std::vector<ExprPtr>& args) {
     for (auto& a : args) if (a && placeRuns(a.get(), false)) holdPlace(a.get(), true, true);
 }
 void Interpreter::HeldPlace::args(const Call* c) {
-    if (c->placeArgs < 0) c->placeArgs = argPlaces(c->args) ? 1 : 0;
-    if (c->placeArgs) { open(); I.holdArgs(c->args); }
+    if (c->placeArgs < 0) c->placeArgs = (argPlaces(c->args) ? 1 : 0) | (I.readsContainers(c) ? 2 : 0);
+    if (c->placeArgs == 1) { open(); I.holdArgs(c->args); }
 }
 // …and a method's: `.=`, and the methods that change the container they are
 // called on, go back to the invocant's slot after reading it.
@@ -220,13 +220,13 @@ int Interpreter::methodPlaces(const MethodCall* mc) {
         const bool inv = mc->inv && (mc->mutate || mc->methodExpr || changes.count(mc->method) ||
                                      mc->method.rfind("write-", 0) == 0 || touched(Touch::Ext)) &&
                          placeRuns(mc->inv.get(), mc->mutate);
-        mc->places = (inv ? 1 : 0) | (argPlaces(mc->args) ? 2 : 0);
+        mc->places = (inv ? 1 : 0) | (argPlaces(mc->args) ? 2 : 0) | (readsContainers(mc) ? 4 : 0);
     }
     return mc->places;
 }
 void Interpreter::HeldPlace::method(const MethodCall* mc) {
     const int p = I.methodPlaces(mc);
-    if (!p) return;
+    if (!p || (p & 4)) return;
     open();
     if (p & 1) I.holdPlace(mc->inv.get(), true, false);
     if (p & 2) I.holdArgs(mc->args);

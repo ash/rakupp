@@ -772,6 +772,7 @@ private:
     ExprPtr parseStmtCond(int bp = 0);
     ExprPtr parseParenSemiList(); // contents of an open `(` to its `)`, `;` = segments
     bool ismsPerl5_ = false;      // `use isms <Perl5>` seen: the P5 brainos are allowed
+    std::set<const Expr*> wholeTargets_; // `@(…)`, `X[]`, `X{}`: as a target, the Array or the Hash, which takes a list
     std::set<const Expr*> parenned_; // nodes handed back from inside `( … )`          // full expr incl. commas/and/or
     ExprPtr parseExpr(int minbp);
     ExprPtr curryCompoundAssign(std::unique_ptr<Assign> a); // `$n max= *.elems` is a closure

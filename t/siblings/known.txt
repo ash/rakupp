@@ -374,7 +374,6 @@ path-methods-by-kind/Regex
 path-methods-by-kind/Str
 cool-methods-by-kind/Int-type
 cool-methods-by-kind/Str-type
-stored-nil-elements/postfix-store
 pointy-variable-is-a-parameter/more-than-one-parameter
 map-result-readers/method-maxpairs
 map-result-readers/method-minpairs
@@ -613,7 +612,6 @@ struct-field-is-a-container/bind-accessor
 struct-field-is-a-container/dot-assign-block
 struct-field-is-a-container/field-var-name
 struct-field-is-a-container/not-rw-parameter
-struct-field-is-a-container/topic-for
 struct-field-is-a-container/topic-given
 engine-module-at-run-time/need
 engine-module-at-run-time/other-engine-module-nativecall
@@ -661,7 +659,6 @@ an-array-s-element-is-an-item/reads-by-a-subscript
 an-array-s-element-is-an-item/stores-a-shaped-array
 multi-exact-arity-breaks-a-tie/sub-nextsame
 a-loop-s-variable-is-this-iteration-s-element/a-computed-element-is-no-container
-a-loop-s-variable-is-this-iteration-s-element/a-for-over-the-topic
 a-loop-s-variable-is-this-iteration-s-element/a-substitution-that-does-not-match
 a-typed-scalar-takes-its-type-and-nothing-else/a-class-that-inherits-the-type
 a-thread-s-match-and-error-are-its-own/the-routine-does-not-see-a-worker-s
@@ -687,3 +684,5 @@ a-compiled-op-assign-runs-its-right-side-first/nested-right-side-dies
 a-place-runs-its-subscripts-once/an-rw-method-mutated
 a-place-runs-its-subscripts-once/order-a-variable-below
 a-place-runs-its-subscripts-once/order-a-variable-invocant
+a-list-assignment-through-a-contextualizer/with-a-decont
+a-reader-hands-on-the-element-it-was-given/a-map-over-a-kept-list-of-values

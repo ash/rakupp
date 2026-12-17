@@ -1,0 +1,55 @@
+# `@(@g[0]) = 5, 6` stored 5 and threw the 6 away, and `@g[0][] = 5, 6` put a
+# List where the Array was.
+# The class: an assignment whose target is an Array or a Hash as a whole, a
+# contextualizer or a zen slice over any expression, takes the whole list and
+# stores into the container that is there, as `@a = 5, 6` does.
+# The axes: how the target is spelled, what it is taken of, what is assigned,
+# who else holds the container, and the targets that take one item.
+=== the-array-contextualizer
+my @g = [1, 2], [3, 4]; @(@g[0]) = 5, 6; say @g.raku; my $x = [1, 2]; @($x) = 5, 6; say $x.raku; my %h = a => { b => [1, 2] }; @(%h<a><b>) = 5, 6; say %h.raku; (@(@g[1])) = 7, 8, 9; say @g.raku; @( @g[1] ) = 1, 2; say @g.raku
+=== the-hash-contextualizer
+my @g = { a => 1 },; %(@g[0]) = b => 2, c => 3; say @g[0].sort.raku; my $x = { a => 1 }; %($x) = b => 2, c => 3; say $x.sort.raku; my %h = k => { a => 1 }; %(%h<k>) = b => 2, c => 3; say %h<k>.sort.raku
+=== the-sigil-prefix-takes-an-item
+my $x = [1, 2]; @$x = 5, 6; say $x.raku; my $y = { a => 1 }; %$y = b => 2, c => 3; say $y.raku; my $z = [1, 2]; @$z = (5, 6); say $z.raku; my $w = { a => 1 }; %$w = (b => 2, c => 3); say $w.sort.raku
+=== the-zen-slice-of-an-element
+my @g = [1, 2], [3, 4]; @g[0][] = 5, 6; say @g.raku; my %h = a => [1, 2], b => { c => [1] }; %h<a>[] = 5, 6; say %h<a>.raku; %h<b><c>[] = 5, 6; say %h<b>.raku; my @d = [[1, 2],],; @d[0][0][] = 7, 8; say @d.raku
+=== the-zen-slice-of-a-hash-element
+my @g = { a => 1 },; @g[0]{} = b => 2, c => 3; say @g[0].sort.raku; my %h = k => { a => 1 }; %h<k>{} = b => 2, c => 3; say %h<k>.sort.raku
+=== the-zen-slice-of-a-variable
+my @a = 1, 2; @a[] = 5, 6; say @a.raku; my %h = a => 1; %h{} = b => 2, c => 3; say %h.sort.raku; my $x = [1, 2]; $x[] = 5, 6; say $x.raku; my $y = { a => 1 }; $y{} = b => 2, c => 3; say $y.sort.raku
+=== the-list-method
+my $x = [1, 2]; $x.list = 5, 6; say $x.raku; my @g = [1, 2],; @g[0].list = 5, 6; say @g.raku; my @a = 1, 2; @a.list = 7, 8; say @a.raku
+=== who-else-holds-it
+my @g = [1, 2],; my $r = @g[0]; @(@g[0]) = 5, 6; say $r.raku; @g[0][] = 7, 8; say $r.raku; my @b := @g[0]; @(@g[0]) = 1, 2; say @b.raku; my $h = { a => 1 }; my $s = $h; $h{} = b => 2, c => 3; say $s.sort.raku
+=== what-is-assigned
+my @g = [1, 2],; my @s = 7, 8; @(@g[0]) = @s; say @g.raku; @s[0] = 0; say @g.raku; @(@g[0]) = 1..3; say @g.raku; @(@g[0]) = (1, 2, 3).map(* + 1); say @g.raku; @(@g[0]) = (); say @g.raku; @g[0][] = 1..3; say @g.raku; @g[0][] = @s, 9; say @g.raku; @(@g[0]) = 5; say @g.raku; @g[0][] = (gather { take 1; take 2 }); say @g.raku; @(@g[0]) = |@s, 3; say @g.raku
+=== from-itself
+my @g = [3, 1, 2],; @(@g[0]) = @g[0].sort; say @g.raku; @g[0][] = @g[0].reverse; say @g.raku; @(@g[0]) = |@g[0], 4; say @g.raku; my $x = [1, 2]; @($x) = $x.map(* * 2); say $x.raku; $x[] = $x[1], $x[0]; say $x.raku
+=== what-the-assignment-answers
+my @g = [1, 2],; say (@(@g[0]) = 5, 6).raku; say (@g[0][] = 7, 8).raku; my $n = (@(@g[0]) = 1, 2, 3).elems; say $n; (@(@g[0]) = 1, 2).push(3); say @g.raku; my $x = [1]; say ($x[] = 5, 6).raku
+=== the-key-runs-once
+my $n = 0; sub k { $n++; 0 }; my @g = [1, 2],; @(@g[k()]) = 5, 6; say @g, $n; $n = 0; @g[k()][] = 7, 8; say @g, $n; my $i = 0; my @b = [1], [2], [3]; @(@b[$i++]) = $i, 9; say @b, $i; @b[$i++][] = $i, 8; say @b, $i
+=== an-attribute
+class A { has $.r is rw = [1, 2]; has @.l is rw = 1, 2; has $!p = [1]; method go { @($!p) = 5, 6; say $!p; $!p[] = 7, 8; say $!p; @(self.l) = 3, 4; say @!l.raku; @.l = 1, 9; say @!l.raku } }; my $o = A.new; @($o.r) = 5, 6; say $o.r; $o.r[] = 7, 8; say $o.r; @($o.l) = 5, 6; say $o.l.raku; $o.l[] = 7, 8; say $o.l.raku; $o.l = 1, 2; say $o.l.raku; $o.go
+=== a-routine
+my @a = 1, 2; sub f { @a }; @(f()) = 5, 6; say @a.raku; f()[] = 7, 8; say @a.raku; f().list = 1, 2; say @a.raku
+=== one-that-is-not-there
+my @g; @g[0][] = 5, 6; say @g.raku; my %h; %h<a>[] = 5, 6; say %h.raku; my $x; $x[] = 5, 6; say $x.raku; my %k; %k<a>{} = b => 2, c => 3; say %k<a>.sort.raku
+=== a-type-it-answers-to
+my Int @t = 1, 2; @t[] = 5, 6; say @t.raku; try { @t[] = 'x', 1 }; say $!.^name; my @g = Array[Int].new(1, 2),; @(@g[0]) = 5, 6; say @g.raku; try { @(@g[0]) = 'x', 1 }; say $!.^name; my int @n = 1, 2; @n[] = 5, 6; say @n.raku; my @s[2] = 1, 2; @s[] = 5, 6; say @s.raku
+=== one-that-cannot-take-it
+my $l = (1, 2); try { @($l) = 5, 6 }; say $!.defined; say $l.raku; try { @((1, 2)) = 5, 6 }; say $!.defined; my $n = 5; try { $n[] = 5, 6 }; say $n.raku
+=== inside-a-list
+my @g = [1, 2], [3, 4]; my $s; ($s, @(@g[0])) = 1, 2, 3; say $s, @g; ($s, @g[1][]) = 4, 5, 6; say $s, @g
+=== an-op-assign
+my @g = [1, 2],; @(@g[0]) ,= 3, 4; say @g.raku; @g[0][] ,= 5; say @g.raku; my $x = [1, 2]; @($x) .= reverse; say $x.raku; $x[] .= map(* + 1); say $x.raku; @(@g[0]) .= head(2); say @g.raku
+=== the-other-slices
+my @a = 1, 2, 3; @a[*] = 7, 8; say @a.raku; my @g = [1, 2, 3],; @g[0][*] = 4, 5, 6; say @g.raku; @g[0][0, 1] = 8, 9; say @g.raku; @g[0][^2] = 1, 2; say @g.raku; my %h = a => 1, b => 2; %h{*} = 5, 6; say %h.values.sort; my @m = { a => 1, b => 2 },; @m[0]<a b> = 7, 8; say @m[0].sort.raku
+=== the-item-targets
+my @g = [1, 2], 3; my $u; $u = @g[1] = 5; say $u.raku; @g[1] = 5, 6; say @g.raku; my $x; $x = 1, 2; say $x.raku; $($x) = 5, 6; say $x.raku; my @l; @l = 1, 2; say @l.raku
+=== with-a-decont
+my @g = [1, 2],; @g[0]<> = 5, 6; say @g.raku; my $x = [1, 2]; $x<> = 5, 6; say $x.raku
+=== inside-a-routine
+sub fill($r, @v) { @($r) = @v }; my @a = 1, 2; fill(@a, (7, 8, 9)); say @a; my $x = [1]; fill($x, <a b>); say $x; sub add(%h) { %(%h<k>) = %h<k>.pairs, z => 1 }; my %h = k => { a => 1 }; add(%h); say %h<k>.sort; my @l = [1], [2]; for @l { @($_) = $_[0], 0 }; say @l; $_[] = 5, 5 for @l; say @l; given @l[0] { .[] = 1, 1 }; say @l
+=== a-container-of-another-kind
+my $x; try { @($x) = 5, 6 }; say $!.^name; say $x.raku; my $h = { a => 1 }; try { @($h) = 5, 6 }; say $!.^name; say $h; $h[] = 5, 6; say $h; my $r = 1 .. 3; try { $r[] = 5, 6 }; say $!.^name; class C { has @.got; method STORE(\v) { @!got = v.list; self } }; my $c = C.new; $c[] = 1, 2; say $c.got

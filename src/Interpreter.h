@@ -1370,6 +1370,7 @@ void collectPubAttrs(ClassInfo* c, std::vector<const ClassAttr*>& out);
 // `target` is the routine frame the `return` LEXICALLY belongs to (0 = the
 // nearest one): a block passed down into other subs returns from the routine
 // that wrote it, not from whichever sub happens to call it.
+enum class Named : unsigned char { None, Unknown, Found };   // Interpreter::namedContainer
 // The positions of an array a reader walks: `@a[^2]`'s and `@a.head(2)`'s,
 // found at once, or grep's, found as the reader asks for the next one, so the
 // matcher runs on an element when the walk reaches it, as Rakudo's lazy grep
@@ -2114,6 +2115,7 @@ struct ExecContext {
     // its evaluation ends in keepListContainers. Consumed there. (An argument,
     // `f(($a, 2))`, is kept where the routine binds it: setupRwLinks.)
     const struct Expr* keepListOf = nullptr;
+    struct LoopView* loopView = nullptr;   // the source a `for` is finding the containers of (NamedContainers.cpp)
     // lvalue() resolved a CONTAINER element of a List: it takes `=`, but a bind
     // into the List refuses it (X::Bind). Cleared by the assignment before it asks.
     bool lvalueListSlot = false;
@@ -2476,7 +2478,8 @@ public:
     Value callPlainSub(const Value& codeVal, Callable& c, ValueList& args, bool ownFrame, const std::vector<ExprPtr>* topicArgs = nullptr);
     // (BindPlan.cpp) a bare block's `$_` is its argument: which one, and what the block left in it put back
     Expr* rawTopicArg(const std::vector<ExprPtr>& argExprs, Value& topic, const Env& frame);
-    bool callKeepsArgs(Callable& block, const struct Call* call);   // …a sub a bare block calls writes none of its arguments
+    bool callKeepsArgs(Env* from, const struct Call* call);   // …a sub a bare block calls writes none of its arguments
+    Env* callsFrom(Callable& block) { return stateFrameOf(block).get(); }   // …looked up from here
     void rawTopicBack(Env& frame, Expr*& topicArg, const Value& was, const std::shared_ptr<Env>& caller, bool soft);
     void storeTopicBack(const Value& topic, Expr* ae, const std::shared_ptr<Env>& caller, bool soft, std::vector<Value>& keys);
     // (…left by a throw: not a lambda in callPlainSub, whose closure every call would then build)
@@ -3475,7 +3478,7 @@ public:
     Value takeRwSlotProxy(Expr* arg); // its arg → slot Proxy (or non-Proxy Any)
     // The hash behind `for values %h` — see the definition in InterpreterCalls.cpp.
     PRef<ValueMap> valuesAliasSource(Expr* listExpr);
-    Value* pairsAliasSource(Expr* listExpr);   // `%h.pairs` over a plain hash variable: the hash
+    bool pairsAliasSource(Expr* listExpr, Value& out);   // `%h.pairs` over a plain hash: the hash
     // The array behind `for @$x` — likewise; the topic aliases its elements.
     PRef<ValueList> derefArrayAlias(Expr* listExpr);
     PRef<ValueList> reverseArrayAlias(Expr* listExpr); // `for @a.reverse`'s storage
@@ -3500,7 +3503,37 @@ public:
     void importedBuiltinSyms(Env* f, std::vector<std::pair<std::string, Value>>& out);
     bool immutableQuantSource(const Expr* listExpr);
     // The containers behind `for $a, $b, $c` — likewise.
-    bool scalarListAlias(Expr* listExpr, std::vector<Value*>& slots, std::vector<Value>* guards = nullptr);
+    bool scalarListAlias(Expr* listExpr, std::vector<Value*>& slots);
+    // The container an expression names, its value evaluated once, and the loops
+    // that walk containers (NamedContainers.cpp)
+    Named namedContainer(Expr* e, Value& val, Value& cont);
+    Named namedVariable(const VarExpr* ve, Value& val, Value& cont);
+    Named namedElement(Index* ix, Value& val, Value& cont);
+    Named namedByDims(Index* ix, Value& val, Value& cont);
+    Named namedByMethod(MethodCall* mc, Value& val, Value& cont);
+    Named accessorContainer(const Value& obj, const std::string& name, Value& cont);
+    Named answeredContainer(Expr* call, Value& val, Value& cont);
+    bool viewed(Expr* e, Value& out);            // the Array or Hash behind `@$x`, `@g[0].list`, `|@a`
+    bool viewBase(const Expr* e, Value& out, std::string* name = nullptr);   // …behind any view of one (`.grep(…)`, a slice)
+    PRef<ValueList> viewedArray(Expr* e);
+    int loopTakes(ForStmt* fs);
+    int givenTakes(GivenStmt* g);
+    bool givenPlace(GivenStmt* g);
+    bool listContainers(const std::vector<ExprPtr>& items, ValueList& out, Value& rest, size_t from = 0);
+    ValueList heldValues(const ValueList& items);
+    Value containerArray(ValueList&& items);
+    bool viewContainers(Expr* e, ValueList& out);
+    bool readsContainers(const MethodCall* mc);   // `(@g[0], $x).map({ $_++ })`
+    bool readsContainers(const Call* c);          // `map { $_++ }, @g[0]`
+    Value readContainers(MethodCall* mc);
+    Value readContainers(Call* c);
+    bool quietContainer(const Expr* e, Value& cont);
+    char wholeTarget(Expr* t, Value& held);       // `@(X) = …`, `X[] = …`: '@' or '%', and the container
+    void storeWhole(Value& held, char sigil, Value rhs, bool item);
+    bool sliceContainers(Index* ix, ValueList& out);
+    bool forContainers(ForStmt* fs, struct LoopView& view, ValueList* col, Value& got);
+    bool sourceContainers(ForStmt* fs, struct LoopView& view, Value& got, ValueList& items);
+    void walkContainers(ForStmt* fs, ValueList& items, ValueList* col);
     // `allowObject`: also alias through a subscript on a Hash/Array-BACKED OBJECT
     // (PDF's `with self<ID> { } else { $_ = … }`). Only the LAZY write-back asks
     // for it — taking that lvalue eagerly would run the object's own store.
@@ -3544,6 +3577,7 @@ public:
     // …the plain-variable case of it: bind the parameter to the caller's cell
     // (ROAST-TRACKS-PLAN track A). False = not that case; link as before.
     bool bindArgCell(const Param& p, Expr* ae, std::shared_ptr<Env>& env);
+    bool bindParamToProxy(const Param& p, const Value& proxy, std::shared_ptr<Env>& env);   // …one a Proxy stands for
     bool bindParamToCell(const Param& p, const PRef<Value>& cell, std::shared_ptr<Env>& env); // …a flattened one's (FlatRw)
     void bindSlurpyContainers(const Param& p, std::shared_ptr<Env>& env,
                               const std::vector<ExprPtr>* rwArgs, size_t from);

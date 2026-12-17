@@ -255,10 +255,10 @@ static const std::unordered_set<std::string> g_topicFills{
 // A call by name inside a bare block: can the routine write an argument?
 // The sub the block's scope holds under that name (a `my &f` that holds some
 // other routine is not judged), each candidate of a multi, or a builtin.
-bool Interpreter::callKeepsArgs(Callable& block, const Call* call) {
+bool Interpreter::callKeepsArgs(Env* from, const Call* call) {
     if (call->callee || call->dotAmp || callSpecialName(call) || nameEvalsCode(call->name) || g_topicFills.count(call->name))
         return false;
-    const Value* v = stateFrameOf(block)->find(callAmpName(call));
+    const Value* v = from->find(callAmpName(call));
     Callable* cc = v ? v->code() : nullptr;
     if (!cc) return !v && builtinPtr(call->name) != nullptr;
     const auto keeps = [&](Callable& r) {
@@ -291,10 +291,19 @@ bool topicPlainOp(const std::string& op) {
 namespace {
 struct TopicReads {
     Interpreter* I;
-    Callable& blk;
-    static bool otherVar(const Expr* e) {   // a variable that is not the topic, or an element of one
+    Env* from;   // where a call's routine is looked up
+    // a `for`'s or a `given`'s body, whose topic is the source's own container: the
+    // variables the source reads (a store to one shows in the topic), and a method
+    // handed the topic itself may take it `is rw`
+    const std::set<std::string>* source = nullptr;
+    bool otherVar(const Expr* e) const {   // a variable that is not the topic, or an element of one
         while (e && e->kind == NK::Index) e = static_cast<const Index*>(e)->base.get();
-        return e && e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name != g_topicName;
+        return e && e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name != g_topicName &&
+               (!source || !source->count(static_cast<const VarExpr*>(e)->name));
+    }
+    bool hands(const std::vector<ExprPtr>& args) const {
+        if (source) for (auto& a : args) if (a->kind == NK::VarExpr && static_cast<const VarExpr*>(a.get())->name == g_topicName) return true;
+        return false;
     }
     // a name a construct binds: read-only, and no routine (callKeepsArgs looks a call up outside the block)
     static bool binder(const std::string& n) { return n.empty() || n[0] != '&'; }
@@ -352,11 +361,11 @@ struct TopicReads {
             case NK::MethodCall: {
                 auto* m = static_cast<const MethodCall*>(e);
                 return !m->mutate && !m->hyper && !m->methodExpr && !m->bang && !m->allMode && m->methodQual.empty() &&
-                       (otherVar(m->inv.get()) || !g_topicFills.count(m->method)) && expr(m->inv.get()) && all(m->args);
+                       (otherVar(m->inv.get()) || !g_topicFills.count(m->method)) && !hands(m->args) && expr(m->inv.get()) && all(m->args);
             }
             case NK::Call: {
                 auto* c = static_cast<const Call*>(e);
-                return I->callKeepsArgs(blk, c) && all(c->args);
+                return I->callKeepsArgs(from, c) && all(c->args);
             }
             case NK::BlockExpr: {
                 auto* b = static_cast<const BlockExpr*>(e);
@@ -414,7 +423,26 @@ struct TopicReads {
     }
 };
 }
-static bool onlyReadsTopic(Interpreter* I, Callable& block) { return TopicReads{I, block}.stmts(*block.ci().body); }
+static bool onlyReadsTopic(Interpreter* I, Callable& block) { return TopicReads{I, I->callsFrom(block)}.stmts(*block.ci().body); }
+// The variables the items of a `for`'s or a `given`'s source are reached from
+static void sourceNames(const Expr* e, std::set<std::string>& out) {
+    while (e) {
+        if (e->kind == NK::VarExpr) { out.insert(static_cast<const VarExpr*>(e)->name); return; }
+        if (e->kind == NK::ListExpr) { for (auto& x : static_cast<const ListExpr*>(e)->items) sourceNames(x.get(), out); return; }
+        e = e->kind == NK::Index ? static_cast<const Index*>(e)->base.get()
+          : e->kind == NK::MethodCall ? static_cast<const MethodCall*>(e)->inv.get()
+          : e->kind == NK::Unary ? static_cast<const Unary*>(e)->operand.get() : nullptr;
+    }
+}
+bool bodyReadsTopic(Interpreter* I, const std::vector<StmtPtr>& body, Env* from) {
+    const std::set<std::string> none;
+    return TopicReads{I, from, &none}.stmts(body);
+}
+bool bodyReadsTopic(Interpreter* I, const Block* body, const Expr* source, Env* from) {
+    std::set<std::string> names;
+    sourceNames(source, names);
+    return !body || TopicReads{I, from, &names}.stmts(body->stmts);
+}
 bool topicReadOnly(Interpreter* I, Callable& c) {
     return I && c.ci().isBlock && !c.ci().hadSig && !c.ci().isSigLiteral && c.ci().body && c.ci().placeholders.empty() &&
            (!c.ci().params || c.ci().params->empty()) && !I->blockTakesAtArgs(c) && onlyReadsTopic(I, c);

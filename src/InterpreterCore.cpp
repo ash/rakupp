@@ -201,33 +201,6 @@ static bool varMayBeTyped(const Env* own, const std::string& nm) {
 }
 
 static inline bool sameBoundValue(const Value& now, const Value& was);   // (below)
-// `for $a { … }`'s topic when `$a` is TYPED: its own container (scalarAliasOf),
-// and nothing to write back (`scalarSlot` cleared); else Any, `scalarSlot` the
-// value still. Out of line, as below: inside execFor, `for ^N` ran 5% slower.
-static RAKUPP_NOINLINE Value typedScalarTopic(Interpreter& I, const VarExpr* ve, Value*& scalarSlot) {
-    Env* own = nullptr;
-    Value* raw = I.tctx().cur->findRaw(ve->name, &own);
-    Value topic;
-    if (raw && I.keptTyped(*raw)) topic = *raw;
-    else if (raw && varMayBeTyped(own, ve->name) && !own->ex->rwLinks.count(ve->name) &&
-             (raw->isCell() || (!(raw->t == VT::Hash && raw->hashKind == "Proxy") && I.promotionSafe(own, raw)))) {
-        Value alias = I.scalarAliasOf(own, ve->name, raw->promoteToCell());
-        if (alias.isCell()) scalarSlot = raw->deref();   // (promotion moved the value into the cell)
-        else topic = std::move(alias);
-    }
-    if (topic.t == VT::Hash) scalarSlot = nullptr;
-    return topic;
-}
-// …and `for $a, $b { … }` writing a member's topic back: only what the body
-// changed (an alias's `$_` is its Proxy, written through already), as a typed
-// array's element or a typed variable takes it (`guard`, scalarListAlias)
-static RAKUPP_NOINLINE void listAliasWriteBack(Interpreter& I, Value& slot, Value now, const Value& guard) {
-    if (sameBoundValue(now, slot)) return;
-    if (guard.t == VT::Array) now = I.elemAliasStore(guard, std::move(now));
-    else if (guard.t == VT::Hash) now = I.keptTypedStore(guard, std::move(now));
-    I.storeThrough(slot, now);
-}
-
 struct TopicAlias {
     Value* slot = nullptr; Env* sc = nullptr; Value orig;
     Interpreter* I = nullptr; std::string natT;   // a native array's element: Interpreter::nativeElemTag
@@ -1090,18 +1063,6 @@ void Interpreter::runLeavePhasers(const std::vector<StmtPtr>& stmts, bool ok, si
                     "Multiple exceptions were thrown by LEAVE/POST phasers");
     }
     if (leaveDied) throw *leaveDied;
-}
-
-// An inline block's own pad (Block::padLayout) goes on the scope the block
-// has just entered — a fresh one, or the same block's from the previous
-// iteration, whose slots clearBindings already took dark. A scope carrying
-// any other layout is someone else's frame: the block's `my`s go in its map
-// there, and references to them find no frame with this layout and take the
-// map path, which is where those declarations are.
-static inline void attachBlockPad(Block* b, Env* env) {
-    if (!b->padLayout || env->layout) return;
-    env->layout = b->padLayout.get();
-    env->pad.resize(b->padLayout->names.size());
 }
 
 Value Interpreter::execBlock(Block* b, std::shared_ptr<Env> scope, bool sink, std::unique_ptr<HandedError>* handOff) {
@@ -2587,7 +2548,20 @@ static bool bindsBareValue(Interpreter& I, const Expr* e);   // (below)
 // exec's `given` arm, in a frame of its own for the reason execForStmt is.
 Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     auto* g = static_cast<GivenStmt*>(s);
-    Value topic = eval(g->topic.get());
+    // What `$_` binds is the container the topic names (NamedContainers.cpp), or
+    // a value, which takes no store; a variable and a block that only reads it
+    // go the ways below.
+    Value topic, place;
+    Named named = Named::Unknown;
+    if (givenPlace(g)) {
+        LoopView view{*this, true};
+        named = namedContainer(g->topic.get(), topic, place);
+        if (named == Named::None) { topic.readonly = topic.immutableBind = true; place = topic; }
+    }
+    else topic = eval(g->topic.get());
+    if (named == Named::Found && wholeProxy(place)) named = Named::Unknown;   // (the Array is its own container)
+    const bool bound = named != Named::Unknown || g->takes == 3;   // (…nor does one that only reads it ask for a slot)
+    if (named == Named::Unknown) place = topic;
     // `with 'literal' { tr/// }` must die: a topic that is a VALUE (a literal, an
     // operator's answer: bindsBareValue, as `:=` asks) is not a container
     // (`given my $x = …` and `-> $_ is copy` stay writable)
@@ -2613,7 +2587,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
         // has to rewrite $str. Only a plain scalar variable is aliased
         // here — an array/hash topic already writes through its elements,
         // and a literal or call result has nowhere to write back to.
-        Value* topicSlot = topicAliasSlot(g->topic.get(), skip); ElemHome topicHome; topicHome.take(tctx(), topicSlot);
+        Value* topicSlot = topicAliasSlot(g->topic.get(), skip || bound); ElemHome topicHome; topicHome.take(tctx(), topicSlot);
         const std::string natT = topicSlot ? nativeElemTypeAt(g->topic.get()) : std::string();
         nativeElemTag(natT, topic);   // (`$_ = 1.5 given @n[0]` dies: nativeElemTag)
         const Value elemGuard = topicSlot && natT.empty() ? elemGuardAt(g->topic.get()) : Value::any();   // (#184)
@@ -2634,7 +2608,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
                 (nameLetterAt(tv->name, 1) || (tv->name[1] == '_' && tv->name.size() > 2)))
                 topic.readonly = true;
         }
-        env->vars["$_"] = topic;
+        env->vars["$_"] = bound ? place : topic;
         // `{ $^x } without X` — a placeholder block receives the topic as its argument
         if (g->body) {
             auto ph = computePlaceholders(g->body->stmts);
@@ -2668,7 +2642,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
         // there — the value is undefined, and asking for its lvalue would
         // autovivify the key whether or not the block assigns — so take it
         // now, only because something did.
-        else if (skip && g->defGuard && topicChanged(env->vars["$_"], topic)) {
+        else if (skip && !bound && g->defGuard && topicChanged(env->vars["$_"], topic)) {
             if (!topicWriteThroughObject(g->topic.get(), env->vars["$_"]))
                 if (Value* s = topicAliasSlot(g->topic.get(), /*skip=*/false, /*allowObject=*/true))
                     *s = env->vars["$_"];
@@ -2679,7 +2653,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     auto scope = makeSlabShared<Env>(); scope->parent = tctx().cur;
     // the same aliasing as the modifier form above: `given $str { s/x/y/ }`
     // rewrites $str
-    Value* topicSlot = topicAliasSlot(g->topic.get(), skip); ElemHome topicHome; topicHome.take(tctx(), topicSlot);
+    Value* topicSlot = topicAliasSlot(g->topic.get(), skip || bound); ElemHome topicHome; topicHome.take(tctx(), topicSlot);
     const std::string natT = topicSlot ? nativeElemTypeAt(g->topic.get()) : std::string();
     nativeElemTag(natT, topic);   // (`given @n[0] { $_ = 1.5 }` dies: nativeElemTag)
     TopicAlias tback{topicSlot, scope.get(), topic, this, natT};   // however the block exits
@@ -2691,7 +2665,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     // as much as the main one (a plain `else { }` gets the topic)
     const bool mainPointy = !g->params.empty() || (!g->var.empty() && g->var != "$_");
     const bool elsePointy = !g->elseParams.empty() || (!g->elseVar.empty() && g->elseVar != "$_");
-    if (skip ? !elsePointy : !mainPointy) scope->define("$_", topic);
+    if (skip ? !elsePointy : !mainPointy) scope->define("$_", bound ? place : topic);
     // `with $a { .=uc; say $a }` — `$_` is BOUND to $a's container, so a
     // write lands in $a at once, not at the block's exit (inplace.t). A
     // scalar value shares the variable's cell; an Array or Hash in it
@@ -2723,8 +2697,10 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     }
     // …and so does any other expression that answers the Array or the Hash
     // itself (`given $o.items { .=sort }`), an element apart: that is a Scalar
-    else if (!skip && !mainPointy && g->topic && g->topic->kind != NK::Index && selfContainer(topic))
+    else if (!skip && !mainPointy && named == Named::Unknown && g->topic && g->topic->kind != NK::Index && selfContainer(topic))
         scope->x().topicBindsArray = true;
+    if (!skip && !mainPointy && scope->ex && scope->ex->topicBindsArray)   // (`$_ = 5` in it replaces nothing)
+        if (Value* tv = scope->localRaw("$_"); tv && selfContainer(*tv)) tv->readonly = tv->immutableBind = true;
     // (only when the block will RUN: `with Hash -> % (:$times!)` on an
     // undefined topic skips — binding it first died on the missing
     // named, which is Red's Mock driver on every unexpected query)
@@ -2780,7 +2756,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
                     auto it = sc->vars.find("$_");
                     if (it != sc->vars.end() && topicChanged(it->second, orig)) write(it->second);
                 }
-            } ltw{g->defGuard ? scope.get() : nullptr, topic,
+            } ltw{g->defGuard && !bound ? scope.get() : nullptr, topic,
                   [this, g](const Value& v) {
                       if (topicWriteThroughObject(g->topic.get(), v)) return;
                       if (Value* sl = topicAliasSlot(g->topic.get(), /*skip=*/false,
@@ -2805,8 +2781,8 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
 // number bits, strings and tags. (The container flags asTopic sets on the
 // binding are not part of the value.) Only then may its write-back be skipped.
 static inline bool sameBoundValue(const Value& now, const Value& was) {
-    return now.t == was.t && now.pk_ == was.pk_ && now.p_.get() == was.p_.get() &&
-           now.x_.get() == was.x_.get() && now.i == was.i && now.b == was.b && now.s == was.s &&
+    if (now.i != was.i || now.t != was.t) return false;   // (what a step or a sum changes)
+    return now.pk_ == was.pk_ && now.p_.get() == was.p_.get() && now.x_.get() == was.x_.get() && now.b == was.b && now.s == was.s &&
            now.hashKind == was.hashKind && now.enumName() == was.enumName() && now.enumType() == was.enumType();
 }
 
@@ -2842,19 +2818,13 @@ static void putWeight(ValueMap& h, const std::string& key, Value nw) {
 // every program paid for its locals — over a page, so a stack probe — on
 // each exec. A `for` statement runs once per loop, not per iteration, so
 // the call it costs here is nothing.
-// `$_++ for $x`: one `$` variable that holds one item is that container, as
-// each of `$x, $y` is (scalarListAlias). A typed one keeps its copy: nothing
-// on that path checks what is stored.
-static bool soleScalarSlot(ExecContext& t, const Expr* list, const Value& got, std::vector<Value*>& slots) {
-    if (list->kind != NK::VarExpr || got.t == VT::Object ||
-        (!got.itemized && (got.t == VT::Array || got.t == VT::Hash || got.t == VT::Range))) return false;
-    auto* ve = static_cast<const VarExpr*>(list);
-    if (ve->declare || ve->name.size() < 2 || ve->name[0] != '$' || ve->name == "$_") return false;
-    Env* own = nullptr;
-    Value* sl = t.cur->findRaw(ve->name, &own);
-    if (!sl || sl->deref()->readonly || varMayBeTyped(own, ve->name)) return false;
-    slots.push_back(sl->deref());
-    return true;
+// An Array whose elements are its own containers, however the loop's source
+// reached it (`$o.items`, `f()`, `[1, 2]`): not a List, nor one item
+static bool ownElements(const Value& v, const Value& raw) {
+    return v.t == VT::Array && v.arr() && !v.isList && !v.ext() && !raw.itemized && !isJunction(v);
+}
+static bool atVar(const Expr* e) {
+    return e->kind == NK::VarExpr && !static_cast<const VarExpr*>(e)->name.empty() && static_cast<const VarExpr*>(e)->name[0] == '@';
 }
 Value Interpreter::execForStmt(Stmt* s, bool sink) {
     auto* fs = static_cast<ForStmt*>(s);
@@ -2966,6 +2936,13 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             }
         }
     }
+    // What the loop variable binds is the container each item lives in: a list
+    // of them, or one, is walked here (forContainers); anything else below.
+    const int takes = loopTakes(fs);
+    const bool walksContainers = takes == 2 || (takes == 1 && fs->list->kind == NK::VarExpr &&
+                                                static_cast<VarExpr*>(fs->list.get())->name[0] == '$');
+    LoopView view{*this, takes == 2};
+    if (takes == 2) view.take(fs->list.get());
     // Several rw loop variables over a real container alias its slots:
     // `for @a <-> $x, $y { … }` walks @a two at a time, and
     // `for @a.kv -> $i, $v is rw` / `for %h.kv -> $k, $v is rw` write
@@ -2993,7 +2970,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                         if (derefSigil) inv = cu->operand.get();
                     }
                 }
-                if (inv->kind == NK::VarExpr) {
+                if (inv->kind == NK::VarExpr || view.holds || inv->kind == NK::Index) {
                     kvMode = true;
                     le = inv;
                 }
@@ -3030,6 +3007,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 }
             }
         }
+        // …and what any other expression answers: `for @g[0].kv -> $i, $v is rw`
+        Value answered;
+        if (!src && le->kind != NK::VarExpr && viewed(le, answered)) src = &answered;
         // a LIST's elements are values, not containers: `for @$list.kv -> $i,
         // $x is rw` cannot bind $x (Rakudo: X::Parameter::RW at the first one)
         if (kvMode && src && src->t == VT::Array && src->arr() && src->isList && !src->ext() &&
@@ -3051,8 +3031,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             };
             const std::string natT = nativeElemTypeOf(*src);   // (an element's alias: nativeElemTag)
             // …and a typed array's element answers to its type when the body changed it (`$v = "x"` dies)
-            const Value kvGuard = (src->ofType().empty() && !src->elemDefault()) || le->kind != NK::VarExpr ? Value::any()
-                                : elemAliasGuard(*src, false, static_cast<VarExpr*>(le)->name);
+            const Value kvGuard = src->ofType().empty() && !src->elemDefault() ? Value::any()
+                                : elemAliasGuard(*src, false, containerNameOf(le, '@'));
             auto bindVar = [&](Env* sc, size_t k, Value v) {
                 if (!isRwVar(k)) v.readonly = true;
                 else if (!kvMode || k == 1) nativeElemTag(natT, v);
@@ -3106,8 +3086,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 auto it = scope->vars.find(fs->vars[1]);
                 auto it1 = h->find(keys[i]);
                 if (it != scope->vars.end() && it1 != h->end()) {   // (a typed hash's value answers to its type)
-                    Value nv = *it->second.deref(); const bool typed = !src->ofType().empty() && le->kind == NK::VarExpr;
-                    it1->second = typed && !sameBoundValue(nv, it1->second) ? elemAliasStore(elemAliasGuard(*src, true, static_cast<VarExpr*>(le)->name), std::move(nv)) : nv;
+                    Value nv = *it->second.deref(); const bool typed = !src->ofType().empty();
+                    it1->second = typed && !sameBoundValue(nv, it1->second) ? elemAliasStore(elemAliasGuard(*src, true, containerNameOf(le, '%')), std::move(nv)) : nv;
                 }
                 if (!cont) break;
             }
@@ -3129,8 +3109,12 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             ~TailVarG() { t.bindRawTails = b; t.tailVarSlot = s; }
         } tvg{tctx(), tctx().bindRawTails, tctx().tailVarSlot};
         if (!tailVars.empty()) { tctx().bindRawTails = &tailVars; tctx().tailVarSlot = nullptr; }
-        auto endsView = endsElementCall(fs->list.get()) ? endsArrayView(fs->list.get()) : nullptr;   // (the matcher runs once)
-        Value lvRaw = endsView && endsView->second.size() == 1 ? (*endsView->first)[endsView->second[0]] : eval(fs->list.get());
+        Value lvRaw;
+        std::shared_ptr<ArrayView> endsView;
+        const bool oneEnd = endsElementCall(fs->list.get());   // (the matcher runs once)
+        if (walksContainers && tailVars.empty()) { if (forContainers(fs, view, col, lvRaw)) return forResult(); }
+        else if (oneEnd && (endsView = endsArrayView(fs->list.get())) && endsView->second.size() == 1) lvRaw = (*endsView->first)[endsView->second[0]];
+        else lvRaw = eval(fs->list.get());
         // …a slot the loop's own scope still reaches: the same variable,
         // not one the block declared and has already let go of
         Value* tailSlot = nullptr;
@@ -3190,10 +3174,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         auto env = tctx().cur;
         bool hadTopic = env->vars.count("$_");
         Value savedTopic = hadTopic ? env->vars["$_"] : Value::any();
-        // `$_ *= 10 for @a` rw-aliases $_ to @a's elements (mutable @-variable).
-        bool rw = lv.t == VT::Array && lv.arr() && fs->list->kind == NK::VarExpr &&
-                  !static_cast<VarExpr*>(fs->list.get())->name.empty() &&
-                  static_cast<VarExpr*>(fs->list.get())->name[0] == '@';
+        // `$_ *= 10 for @a` rw-aliases $_ to the elements of any Array the source is
+        const bool own = ownElements(lv, lvRaw), isView = viewsElements(fs->list.get());   // (a view's are looked for below first: a native slice answers an Array)
+        bool rw = lv.t == VT::Array && lv.arr() && (atVar(fs->list.get()) || (own && !isView));
         auto derefArr = rw ? nullptr : derefArrayAlias(fs->list.get());
         if (!rw && !derefArr) derefArr = valuesArrayAlias(fs->list.get());
         // `$_ = … for @a.reverse`: the array's own elements, last first
@@ -3203,17 +3186,18 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         std::shared_ptr<ArrayView> pick;
         if (!rw && !derefArr)
             if (auto gv = grepArrayView(fs->list.get());
-                gv || (gv = sliceArrayView(fs->list.get())) || (gv = endsView ? endsView : endsArrayView(fs->list.get()))) {
+                gv || (gv = sliceArrayView(fs->list.get())) || (gv = oneEnd ? endsView : endsArrayView(fs->list.get()))) {
                 derefArr = gv->first; pick = gv;
             }
         ForViewResync viewResync; if (!rw && !derefArr) if (auto vv = viewArrayView(lv)) { derefArr = vv->first; pick = vv; viewResync.l = lv; }
         if (derefArr) { lv.setArr(derefArr); rw = true; }
+        rw = rw || own;
         std::vector<Value*> aliasSlots;
         // the block's tail variable, when what it yielded is one item
         if (!rw && tailSlot && !(lvRaw.t == VT::Array && !lvRaw.itemized) && lvRaw.t != VT::Range &&
             !(lvRaw.t == VT::Hash && !lvRaw.itemized && lvRaw.hashKind.empty()))
             aliasSlots.push_back(tailSlot);
-        if (!rw && (!aliasSlots.empty() || scalarListAlias(fs->list.get(), aliasSlots) || soleScalarSlot(tctx(), fs->list.get(), lvRaw, aliasSlots))) {
+        if (!rw && !aliasSlots.empty()) {
             for (size_t i = 0; i < aliasSlots.size(); i++) {
                 if (aliasSlots[i]) env->vars["$_"] = *aliasSlots[i];
                 bool cont = runLoopBody(fs->body.get(), env, fs->label, i == 0,
@@ -3225,8 +3209,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             return forResult();
         }
         if (!rw)
-            if (Value* ph = pairsAliasSource(fs->list.get()); ph && ph->t == VT::Hash) {   // `.value = 9 for %h.pairs`
-                Value hcopy = *ph;
+            if (Value hcopy; pairsAliasSource(fs->list.get(), hcopy) && hcopy.t == VT::Hash) {   // `.value = 9 for %h.pairs`
                 auto map = hcopy.hashS();
                 size_t i = 0, n = map->size();
                 for (auto& kv : *map) {
@@ -3248,20 +3231,42 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         Expr* gpred = nullptr;
         Expr* gsrc = peelGrepFilter(fs->list.get(), gpred);
         auto valueAlias = rw ? nullptr : valuesAliasSource(gsrc);
+        // What goes back is what the BODY stored through `$_`: the element may
+        // have been written by its own name meanwhile (`@a[$i++] = 9 for @a`).
+        // A typed container's element answers to its type, a native one's to it.
+        const std::string backNat = rw && takes == 2 ? nativeLoopElemType(lv, fs->list.get()) : std::string();
+        const Value backGuard = takes != 2 || !backNat.empty() || !(rw || valueAlias) ? Value::any()
+                              : own && !isView && lv.arrS() == lvRaw.arrS() ? elemAliasGuard(lv, false, containerNameOf(fs->list.get(), '@'))
+                              : elemLoopGuard(valueAlias ? gsrc : fs->list.get());
+        struct OuterTopic {   // (a store that is refused leaves the loop too)
+            std::shared_ptr<Env> env; bool had; Value was;
+            ~OuterTopic() { if (had) env->vars["$_"] = was; else env->vars.erase("$_"); }
+        };
+        auto stored = [&](const Value& was, size_t at) -> const Value* {   // what the body stored through the topic, if it did
+            Value& now = env->vars["$_"];
+            if (sameBoundValue(now, was)) return nullptr;
+            if (!backNat.empty()) nativeElemStore(backNat, now, 'o', (long long)at);
+            else if (backGuard.t == VT::Array) now = elemAliasStore(backGuard, std::move(now));
+            return &now;
+        };
         if (valueAlias) {
+            OuterTopic outer{env, hadTopic, savedTopic};
             size_t i = 0, n = valueAlias->size();
             for (auto& kv : *valueAlias) {
                 if (!grepFilterKeeps(gpred, kv.second)) { i++; continue; }
+                const Value was = takes == 2 ? kv.second : Value();
                 env->vars["$_"] = kv.second;
                 bool cont = runLoopBody(fs->body.get(), env, fs->label, i == 0, i + 1 == n, col);
-                kv.second = env->vars["$_"];
+                if (const Value* now = takes == 2 ? stored(was, i) : nullptr) kv.second = *now;
                 i++;
                 if (!cont) break;
             }
         }
         else if (rw) {
+            OuterTopic outer{env, hadTopic, savedTopic};
             auto arr = lv.arrS();
             const size_t n0 = arr->size();
+            Value was;
             for (size_t i = 0; pick ? pick->has(i) : reversed ? i < n0 : i < arr->size(); i++) {
                 const size_t pi = pick ? pick->second[i] : reversed ? n0 - 1 - i : i;
                 {   // P3 no-crash contract: the element COPY takes the
@@ -3274,12 +3279,14 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     // predicted branch.
                     ParStripe es(*this, arr.get()); raceElem(arr.get(), pi, RaceAcc::Read);
                     if (pi >= arr->size()) break;
-                    env->vars["$_"] = (*arr)[pi];
+                    Value& topic = env->vars["$_"] = (*arr)[pi];
+                    if (takes == 2) { nativeElemTag(backNat, topic); was = topic; }
                 }
                 bool cont = runLoopBody(fs->body.get(), env, fs->label, i == 0, pick ? !pick->more &&
                                         i + 1 == pick->second.size() : i + 1 == (reversed ? n0 : arr->size()), col);
-                {   ParStripe es(*this, arr.get());
-                    if (pi < arr->size()) (*arr)[pi] = env->vars["$_"];
+                if (const Value* now = takes == 2 ? stored(was, pi) : nullptr) {
+                    ParStripe es(*this, arr.get());
+                    if (pi < arr->size()) (*arr)[pi] = *now;
                 }
                 if (!cont) break;
             }
@@ -3397,8 +3404,12 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         return forResult();
     }
     // `for @a.first(…) { $_ = … }` runs the matcher once: the element endsArrayView names
-    auto endsView = (fs->vars.empty() || fs->rwVars) && endsElementCall(fs->list.get()) ? endsArrayView(fs->list.get()) : nullptr;
-    Value listvRaw = endsView && endsView->second.size() == 1 ? (*endsView->first)[endsView->second[0]] : eval(fs->list.get());
+    const bool oneEnd = (fs->vars.empty() || fs->rwVars) && endsElementCall(fs->list.get());
+    std::shared_ptr<ArrayView> endsView;
+    Value listvRaw;
+    if (walksContainers) { if (forContainers(fs, view, col, listvRaw)) return forResult(); }
+    else if (oneEnd && (endsView = endsArrayView(fs->list.get())) && endsView->second.size() == 1) listvRaw = (*endsView->first)[endsView->second[0]];
+    else listvRaw = eval(fs->list.get());
     if (!listvRaw.itemized) seqUse(listvRaw, SeqUse::Iterate);   // a Seq is read once (SeqToken)
     Value listv = iterationSourceOf(listvRaw);   // (a lazy one is read as the loop goes: walkedLive)
     bool viaIterator = listvRaw.t == VT::Object && listv.t != VT::Object && !boxedIteration(listvRaw);
@@ -3566,26 +3577,6 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             { v.setNatBits(natProto.natBits()); v.natSigned = natProto.natSigned; v.natFloat = natProto.natFloat; }
         return v;
     };
-    // `for $a -> $v is rw` / `for ($a) -> $v is rw` / `for $a -> \v`: one item, and the
-    // loop variable IS $a's container — bound to its cell, so the body's
-    // writes land in $a with nothing to copy back.
-    if (scalarItem && aliasVars && !fs->vars.empty() && loopVars.size() == 1 && !fs->destructure &&
-        fs->params.empty() && fs->list->kind == NK::VarExpr) {
-        const std::string& sn = static_cast<VarExpr*>(fs->list.get())->name;
-        Env* own = nullptr;
-        Value* raw = sn.size() > 1 && (nameLetterAt(sn, 1) || sn[1] == '_')
-                   ? tctx().cur->findRaw(sn, &own) : nullptr;
-        // (a TYPED variable's container, or an alias's, comes with its type: scalarAliasOf)
-        const bool kept = raw && keptTyped(*raw) && cellOfProxy(raw);
-        if (raw && !(own->ex && own->ex->rwLinks.count(sn)) &&
-            (raw->isCell() || kept || (!(raw->t == VT::Hash && raw->hashKind == "Proxy") && promotionSafe(own, raw)))) {
-            auto scope = makeSlabShared<Env>();
-            scope->parent = tctx().cur;
-            scope->define(loopVars[0], kept ? *raw : scalarAliasOf(own, sn, raw->promoteToCell()));
-            runLoopBody(fs->body.get(), scope, fs->label, true, true, col);
-            return forResult();
-        }
-    }
     // `hyper for` / `race for` run their iterations over worker threads
     // (runHyperLoop) from the two paths below: an integer Range and an
     // array already in hand. A body with a loop phaser or a `state`
@@ -3728,26 +3719,6 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             }
             return forResult();
         }
-        // `for $a, $b { $_ = … }` writes back into each container
-        {
-            std::vector<Value*> aliasSlots;
-            std::vector<Value> aliasGuards;   // (what each answers to: scalarListAlias, #184)
-            if (aliasVars &&
-                scalarListAlias(fs->list.get(), aliasSlots, &aliasGuards)) {
-                for (size_t i = 0; i < aliasSlots.size(); i++) {
-                    freshScope();
-                    if (aliasSlots[i]) scope->define(var, *aliasSlots[i]);
-                    bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0,
-                                            i + 1 == aliasSlots.size(), col);
-                    Value* tv = scope->local(var);
-                    if (aliasSlots[i] && tv)
-                        listAliasWriteBack(*this, *aliasSlots[i], *tv,
-                                           i < aliasGuards.size() ? aliasGuards[i] : Value::any());
-                    if (!cont) break;
-                }
-                return forResult();
-            }
-        }
         // `for values %h { $_ = … }` writes back into the hash, same as
         // `for @a` does into the array
         Expr* gpredB = nullptr;
@@ -3758,7 +3729,9 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         // asTopic, and with it the readonly mark — so `for %h.values ->
         // $v { $v = 9 }` edited the hash where Rakudo refuses it. Falling
         // through lands on the ordinary path, which marks it.
-        if (Value* ph = pairsAliasSource(fs->list.get()); ph && ph->t == VT::Array && isMultiDimShaped(*ph)) {
+        Value pairsOf;
+        Value* const ph = pairsAliasSource(fs->list.get(), pairsOf) ? &pairsOf : nullptr;
+        if (ph && ph->t == VT::Array && isMultiDimShaped(*ph)) {
             // `my @a[2;2]; for @a.pairs -> $p { $p.value = 42 }` — the
             // leaves in row-major order, keyed by their index List
             size_t ndim = ph->shape()->size();
@@ -3797,7 +3770,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             }
             return forResult();
         }
-        if (Value* ph = pairsAliasSource(fs->list.get()); ph && ph->t == VT::Array) {
+        if (ph && ph->t == VT::Array) {
             auto arr = ph->arrS();
             for (size_t i = 0; i < arr->size(); i++) {
                 freshScope();
@@ -3813,8 +3786,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             }
             return forResult();
         }
-        if (Value* ph = pairsAliasSource(fs->list.get())) {
-            Value hcopy = *ph;   // shares the map
+        if (ph) {
+            const Value& hcopy = *ph;
             auto map = hcopy.hashS();
             size_t i = 0, n = map->size();
             for (auto& kv : *map) {
@@ -3842,11 +3815,10 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 if (!grepFilterKeeps(gpredB, kv.second)) { i++; continue; }
                 freshScope();
                 scope->define(var, kv.second);
+                const Value was = takes == 2 ? kv.second : Value();
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, i + 1 == n, col);
-                if (Value* tv = scope->local(var)) {
-                    const Value& nv = *tv;
-                    kv.second = vGuard.t == VT::Array && !sameBoundValue(nv, kv.second) ? elemAliasStore(vGuard, nv) : nv;
-                }
+                if (Value* tv = takes == 2 ? scope->local(var) : nullptr; tv && !sameBoundValue(*tv, was))
+                    kv.second = vGuard.t == VT::Array ? elemAliasStore(vGuard, *tv) : *tv;
                 i++;
                 if (!cont) break;
             }
@@ -3869,7 +3841,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             static_cast<VarExpr*>(fs->list.get())->name.size() > 1 &&
             static_cast<VarExpr*>(fs->list.get())->name[0] == '@') {
             PackedArr* pa = listv.packed();
-            const bool rw = aliasVars;
+            const bool rw = aliasVars && takes != 1;
             ForWalk walk(listv, pa);
             auto elemAt = [&](size_t k, Value& out) -> bool {   // false past the end
                 if (walk.left()) { if (k < walk.held->size()) out = (*walk.held)[k]; return k < walk.held->size(); }
@@ -3912,11 +3884,11 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     topic = &scope->define(var, asTopic(std::move(el), var, 0));
                 }
                 taf.at(scope.get(), i);
-                Value nx;
+                Value nx, was = rw ? *topic : Value();
                 const bool last = !elemAt(i + 1, nx);
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, last, col, rb);
-                if (rw) {
-                    if (Value* tv = scope->local(var)) {
+                if (rw) {   // (what the body stored through the topic, not what the element held before it)
+                    if (Value* tv = scope->local(var); tv && !sameBoundValue(*tv, was)) {
                         Value& nv = *tv;   // (the topic: rebound next time round)
                         natBack(nv, i);
                         if (walk.left()) { if (i < walk.held->size()) (*walk.held)[i] = nv; }
@@ -3939,7 +3911,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         }
         // `for @a.first(…) { $_ = … }`: ONE element, still the array's own
         // container — the one-element view endsArrayView names, below
-        if (aliasVars && listv.t != VT::Array && endsElementCall(fs->list.get()))
+        if (aliasVars && listv.t != VT::Array && endsView && endsView->second.size() == 1)
             listv = Value::array(ValueList{listv});
         // `for @a.grep(PRED) { $_ = … }` writes the array's own elements: the
         // positions grep keeps (grepArrayView), found here, where the grep
@@ -3950,9 +3922,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             // `$_` is rw-aliased to the elements when the source is a mutable
             // `@`-variable, so `for @a { $_ *= 10 }` writes back into @a.
             // `<-> $i` / `-> $i is rw` params alias the same way.
-            bool rw = aliasVars && fs->list->kind == NK::VarExpr &&
-                      !static_cast<VarExpr*>(fs->list.get())->name.empty() &&
-                      static_cast<VarExpr*>(fs->list.get())->name[0] == '@';
+            const bool own = ownElements(listv, listvRaw), isView = viewsElements(fs->list.get());   // (a view's are looked for below first: a native slice answers an Array)
+            bool rw = aliasVars && (atVar(fs->list.get()) || (own && !isView));
             // `for @a.reverse { $_ = … }` — the reversed view hands out the
             // array's own elements, holes too, last first: walk the real
             // storage from the end (reverse.t)
@@ -3970,10 +3941,11 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 else if (auto d = valuesArrayAlias(fs->list.get())) { arr = d; rw = true; }
                 else if (auto d = reverseArrayAlias(fs->list.get())) { arr = d; rw = true; reversed = true; }
                 else if (auto gv = grepView ? grepView : grepArrayView(fs->list.get());
-                gv || (gv = sliceArrayView(fs->list.get())) || (gv = endsView ? endsView : endsArrayView(fs->list.get()))) {
+                gv || (gv = sliceArrayView(fs->list.get())) || (gv = oneEnd ? endsView : endsArrayView(fs->list.get()))) {
                     arr = gv->first; rw = true; pick = gv;
                 }
                 else if (auto vv = viewArrayView(listv)) { arr = vv->first; rw = true; pick = vv; viewResync.l = listv; }
+                else rw = own;
             }
             // An ENDLESS lazy source (`1 xx *`, an infinite `...` seq, a
             // .map view over one) grows JUST-IN-TIME: one more element when
@@ -4023,8 +3995,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             // array's element answers to its type (#184), judged as natBack
             // judges a native one, when the body changed it
             const Value elemGuard = !rw ? Value::any()
-                : fs->list->kind == NK::VarExpr && arr == listv.arrS()
-                    ? elemAliasGuard(listv, false, static_cast<VarExpr*>(fs->list.get())->name)
+                : !pick && !reversed && !isView && arr == listv.arrS()
+                    ? elemAliasGuard(listv, false, containerNameOf(fs->list.get(), '@'))
                     : elemLoopGuard(fs->list.get());
             std::function<void()> rb = [&] { // redo re-copies (aliases keep writes)
                 if (!rw) { ParStripe es2(*this, arr.get()); if (P(i) < arr->size()) {
@@ -4086,6 +4058,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             const Value* holeDflt = arr == listv.arrS() && listv.elemDefault() ? listv.elemDefault().get()
                                   : typedHole.t == VT::Type ? &typedHole : nullptr;
             bool wasHole = false;
+            const bool puts = rw && takes != 1;   // may the body store through the topic?
+            Value was;
             for (i = 0; walk.sync(arr), pick ? pick->has(i) : reversed ? i < n0 : growTo(i); i++) {
                 if (__jg.site && jit::isReady(__jg.site)) {
                     if (!kframe) { kframe = makeSlabShared<Env>(); kframe->parent = tctx().cur; }
@@ -4109,18 +4083,15 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     topic = &scope->define(var, asTopic(wasHole ? *holeDflt : (*arr)[pi], var, 0));
                 }
                 taf.at(scope.get(), pi);
+                if (puts) was = *topic;
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, !pulls && (pick ? i + 1 ==
                                         pick->second.size() : reversed ? i + 1 == n0 : atEnd(i + 1)), col, rb);
-                if (walk.sync(arr), rw) {   // (a body that refilled the Array: the write goes to what the walk reads)
-                    Value* tv = scope->local(var);
-                    if (tv && !(wasHole && sameBoundValue(*tv, *holeDflt))) {
+                if (walk.sync(arr), puts) {   // (a body that refilled the Array: the write goes to what the walk reads)
+                    Value* tv = scope->local(var);   // (…and only a write of the topic's: `@a[$i++] = 9` is the element's)
+                    if (tv && !sameBoundValue(*tv, was)) {
                         Value& nv = *tv;   // (the topic: rebound next time round)
                         natBack(nv, pi);
-                        if (elemGuard.t == VT::Array) {
-                            bool changed;
-                            { ParStripe es(*this, arr.get()); changed = pi >= arr->size() || !sameBoundValue(nv, (*arr)[pi]); }
-                            if (changed) nv = elemAliasStore(elemGuard, nv);
-                        }
+                        if (elemGuard.t == VT::Array) nv = elemAliasStore(elemGuard, nv);
                         ParStripe es3(*this, arr.get());
                         if (pi < arr->size()) { (*arr)[pi] = nv;
                             // the topic was itemized on the way IN (the element is a
@@ -4310,18 +4281,6 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         return forResult();
     }
     size_t nvars = loopVars.empty() ? 1 : loopVars.size();
-    // `for $str { s/x/y/ }` — the topic is an ALIAS, so a mutation writes
-    // back to the variable, exactly as `given` does. An ARRAY source
-    // already writes through its elements; only a `$`-scalar source needs
-    // this, and only when the body topicalizes ($_ rather than a named
-    // loop variable).
-    Value* scalarSlot = nullptr;
-    if (scalarItem && loopVars.empty() && items.size() == 1 &&
-        fs->list->kind == NK::VarExpr && !static_cast<VarExpr*>(fs->list.get())->declare)
-        try { scalarSlot = lvalue(fs->list.get()); } catch (...) { scalarSlot = nullptr; }
-    // …and a TYPED variable's is its own container (typedScalarTopic)
-    const Value typedTopic = scalarSlot ? typedScalarTopic(*this, static_cast<VarExpr*>(fs->list.get()), scalarSlot)
-                                        : Value::any();
     // One scope for every iteration, as the single-variable path keeps: a
     // closure that captured the last one bumps its use_count, and gets it to
     // keep while this takes a fresh one.
@@ -4333,10 +4292,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         }
         else if (loopVars.empty()) { static const std::string kTopic = "$_"; scope->clearBindingsKeeping(&kTopic, 1); }
         else scope->clearBindingsKeeping(loopVars.data(), loopVars.size());
-        TopicAlias tback{scalarSlot, scope.get(), at(i)};
-        if (loopVars.empty()) {
-            scope->define("$_", typedTopic.t == VT::Hash ? typedTopic : asTopic(at(i), "$_", 0));
-        } else {
+        if (loopVars.empty()) scope->define("$_", asTopic(at(i), "$_", 0));
+        else {
             // a short last chunk under plain `-> $x, $y` is too few
             // positionals (Rakudo runs the full chunks, then dies)
             if (loopVars.size() > 1 && !haveItem(i + loopVars.size() - 1)) {
@@ -10224,7 +10181,7 @@ void Interpreter::setupRwLinks(const std::vector<Param>* params, std::shared_ptr
             // `*@list is raw` holds the arguments' own CONTAINERS: `@list[0] =
             // "hi"` writes @test[0] and `@list[*-1] = "ho"` writes $test
             // (slurpy-is-rw.t)
-            if ((p.isRaw || p.isRw) && p.sigil == '@' && !p.name.empty() && pi < rwArgs->size())
+            if ((((p.isRaw || p.isRw) && p.sigil == '@') || (p.sigil == '\\' && p.slurpyKind == '1')) && !p.name.empty() && pi < rwArgs->size())
                 bindSlurpyContainers(p, env, rwArgs, pi);
             // …and a plain `*@l` holds a VALUE with no container where the
             // argument had none: `sub f(*@l) { @l[0] ~= '!' }; f('a')` is
@@ -14714,52 +14671,14 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             }
         }
     }
-    // `@($R) = @temp` / `%($H) = …` — a CONTEXTUALISER as the assignment target.
-    // It decontainerises whatever `$R` holds and the assignment replaces that
-    // thing's ELEMENTS, so `$R` still holds the same Array afterwards. There was
-    // no lvalue for the shape at all: it died "Target is not assignable", which
-    // is how LCS::All rebuilds a row (`@($R) = @temp`).
-    if (opEq(a->op, "=") && a->target && a->target->kind == NK::Unary) {
-        auto* cu = static_cast<Unary*>(a->target.get());
-        if ((opEq(cu->op, "ctx@") || opEq(cu->op, "ctx%") || opEq(cu->op, "ctx%{}")) && cu->operand) {
-            Value* lv = nullptr;
-            try { lv = lvalue(cu->operand.get()); } catch (RakuError&) {}
-            if (lv) {
-                Value rhs = rhsOf(a);
-                // An Array or a Hash held there is filled by the routine `@a = …`
-                // and `%h = …` fill theirs with (arrayStore, hashStore), through
-                // a copy that shares its storage: its element type and default
-                // apply, and what was reading it keeps what it read. The slot
-                // keeps its own Value, an item.
-                const bool at = opEq(cu->op, "ctx@");
-                if (Value held = *lv; at ? selfContainer((held.itemized = false, held)) == '@' && !held.shape()
-                                         : selfContainer((held.itemized = false, held)) == '%') {
-                    if (at) {
-                        const bool dollarSrc = a->value->kind == NK::VarExpr && !static_cast<VarExpr*>(a->value.get())->name.empty() &&
-                                               static_cast<VarExpr*>(a->value.get())->name[0] == '$';
-                        refuseLazyNative(held, rhs);
-                        arrayStore(held, rhs, true, dollarSrc, "");
-                        if (held.arr() && lv->arr() && held.arr() != lv->arr()) *lv->arr() = *held.arr();
-                    }
-                    else {
-                        hashStore(held, rhs, true, "");
-                        if (held.hash() && lv->hash() && held.hash() != lv->hash()) *lv->hash() = *held.hash();
-                    }
-                }
-                else if (at) {
-                    Value arr = coerceArray(rhs);
-                    // keep the container the operand already holds, if it holds one
-                    if (lv->t == VT::Array && lv->arr()) { keptEndsRefill(lv->arr()); *lv->arr() = *arr.arr(); }
-                    else *lv = arr;
-                } else {
-                    Value h = coerceHash(rhs, /*store=*/true);
-                    if (lv->t == VT::Hash && lv->hash()) { *lv->hash() = *h.hash(); }
-                    else *lv = h;
-                }
-                return slotOut(lv, sink);
-            }
+    // `@($r) = …`, `%(@g[0]) = …`, `@g[0][] = …`, `$x.list = …`: the Array or the Hash there, filled
+    if (opEq(a->op, "=") && a->target && (a->target->kind == NK::Unary || a->target->kind == NK::MethodCall))
+        if (Value held; const char fill = wholeTarget(a->target.get(), held)) {
+            const Value rhs = rhsOf(a);
+            const Expr* v = a->value.get();
+            storeWhole(held, fill, rhs, v->kind == NK::VarExpr && static_cast<const VarExpr*>(v)->name[0] == '$');
+            return sink ? Value::any() : held;
         }
-    }
 
     // A `my` DYNAMIC declaration is visible WHILE its own initializer runs —
     // Raku declares at compile time. Test::META's internals test does
@@ -24403,7 +24322,7 @@ Value Interpreter::evalBinary(Binary* b) {
                 // assignment guard because a substitution never goes through `=`.
                 if (Value* lv = lvalue(b->lhs.get())) {
                     if (lv->readonly) throwNotWritable(*lv);   // an X::AdHoc, as Rakudo's
-                    raceW(lv) = Value::str(out);
+                    storeThrough(*lv, Value::str(out));
                 }
                 Value sd = Value::makeHash(); sd.hashKind = "StrDistance";
                 (*sd.hash())["before"] = Value::str(before);
@@ -24418,7 +24337,7 @@ Value Interpreter::evalBinary(Binary* b) {
             // assignment guard because a substitution never goes through `=`.
             if (Value* lv = lvalue(b->lhs.get())) {
                 if (lv->readonly) throwNotWritable(*lv);   // an X::AdHoc, as Rakudo's
-                raceW(lv) = Value::str(out);
+                storeThrough(*lv, Value::str(out));
             }
             // s/// returns the Match / List of matches — and False, not Nil, when
             // nothing matched (same rule as the `m//` form above)
@@ -26581,7 +26500,7 @@ Value Interpreter::evalCall(Call* c) {
     if (RAKUPP_UNLIKELY(opEq(c->name, "die")) && plainDieCall(c)) return execDieStmt(c);
     if (RAKUPP_UNLIKELY(c->dotAmp) && !c->args.empty() && exprHasWhateverLit(c->args[0].get())) return dotAmpCurry(c);
     HeldPlace held(*this);
-    if (RAKUPP_UNLIKELY(c->placeArgs != 0)) held.args(c);
+    if (RAKUPP_UNLIKELY(c->placeArgs != 0)) { held.args(c); if (c->placeArgs & 2) return readContainers(c); }
     // `CORE::name(…)` / `&CORE::name(…)` names the BUILT-IN, past whatever the
     // program has put in scope under that name — and shadowing is exactly when
     // the form gets written. lizmat's Perl-builtin ports are all this shape
@@ -29334,14 +29253,14 @@ struct RatLitParts {
         }
         case NK::SubstLit: {
             auto* sl = static_cast<SubstLit*>(e);
-            Value topic; if (Value* p = tctx().cur->find("$_")) topic = *p;
+            Value topic; if (Value* p = tctx().cur->find("$_")) topic = deproxy(*p);
             if (isTrSubst(sl->pattern)) { // tr/// against $_
                 std::string out = trApply(*this, topic.toStr(), sl->pattern, sl->repl);
                 if (sl->nonMut) return Value::str(out);  // TR/// : answer it, leave $_ alone
                 if (topic.readonly)
                     throw RakuError{Value::typeObj("X::Assignment::RO"), "Cannot modify a readonly value"};
                 std::string before = topic.toStr();
-                if (Value* p = tctx().cur->find("$_")) *p = Value::str(out);
+                if (Value* p = tctx().cur->find("$_")) storeThrough(*p, Value::str(out));
                 // like the `$s ~~ tr///` form, the answer is a StrDistance — it
                 // stringifies to the RESULT and numifies to the count, where a
                 // bare count could only do the latter
@@ -29355,7 +29274,7 @@ struct RatLitParts {
             std::string out = substSelect(topicUndef ? std::string() : topic.toStr(), sl->pattern, nullptr, noArgs, nsub, false, &sl->repl, &mres);
             if (sl->nonMut) return Value::str(out);        // S/// : return new string, leave $_ intact
             if (topic.readonly) throwNotWritable(topic);   // s/// on a readonly-bound $_ dies, as `$x ~~ s///` does
-            if (Value* p = tctx().cur->find("$_")) *p = Value::str(out);
+            if (Value* p = tctx().cur->find("$_")) storeThrough(*p, Value::str(out));
             return mres;                                    // s/// returns the Match / List of matches
         }
         case NK::SymbolicRef: {
@@ -32017,7 +31936,7 @@ Value elemScalarRecord(Interpreter& I, const Value& guard, const Value& value); 
 Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     auto* mc = static_cast<MethodCall*>(e);
     HeldPlace held(*this);
-    if (!handedInv && mc->places != 0) held.method(mc);
+    if (!handedInv && mc->places != 0) { held.method(mc); if (mc->places & 4) return readContainers(mc); }
     // `$node.left` — an attribute ACCESSOR on a plain user object is answered here, before the special
     // arms below, none of which a call of this shape can meet (plainShape; `.value` only while a binding's
     // raw tail is pending). A miss keeps the invocant, as fatalCheckedMethodCall's lean path hands its own.

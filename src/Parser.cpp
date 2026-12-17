@@ -3682,7 +3682,7 @@ ExprPtr Parser::parseExpr(int minbp) {
             // assignment and warns about the 2. It is looser than the zip/cross
             // infixes too, so `my $s := 2..* Z* 2..*` binds the whole zip.
             if (in.op == ":=" || in.op == "::=") listAssign = true;
-            else if (lhs->kind == NK::ListExpr) listAssign = true;
+            else if (lhs->kind == NK::ListExpr || wholeTargets_.count(lhs.get())) listAssign = true;
             else if (lhs->kind == NK::VarExpr) {
                 const std::string& nm = static_cast<VarExpr*>(lhs.get())->name;
                 if (!nm.empty() && (nm[0] == '@' || nm[0] == '%')) listAssign = true;
@@ -4073,6 +4073,7 @@ ExprPtr Parser::parsePrefix(bool tight) {
                 }
                 if (u->operand->kind == NK::ListExpr) static_cast<ListExpr*>(u->operand.get())->parenned = true;
                 expectKind(Tok::RParen, ")");
+                if (o != "$") wholeTargets_.insert(u.get());
                 if (bareOperand) return u;
                 return parsePostfix(std::move(u), tight);
             }
@@ -4389,7 +4390,7 @@ ExprPtr Parser::parsePostfixOps(ExprPtr base, bool stopAtSpaceDot) {
     // (issue #55). It stays a no-op on `@`/`%`, which are never itemised, and when a
     // subscript or an assignment follows: `$a<>[0] = 9` and `%h<> = …` write through
     // the container, and a decontainerised value has nothing to write to.
-    auto zenDecont = [&](ExprPtr b) -> ExprPtr {
+    auto zenDecont = [&](ExprPtr b, bool whole = false) -> ExprPtr {   // (whole: `[]` or `{}`)
         if (b->kind == NK::VarExpr) {
             const std::string& n = static_cast<VarExpr*>(b.get())->name;
             if (n.size() > 1 && (n[0] == '@' || n[0] == '%')) return b;
@@ -4401,10 +4402,11 @@ ExprPtr Parser::parsePostfixOps(ExprPtr base, bool stopAtSpaceDot) {
         if (cur().kind == Tok::Op && !cur().text.empty() && cur().text.back() == '=' &&
             cur().text != "==" && cur().text != "!=" && cur().text != "<=" &&
             cur().text != ">=" && cur().text != "=:=" && cur().text != "=~=")
-            return b; // `=`, `:=`, `.=`, `+=`, … every one of them targets the container
+            if (!whole || cur().text != "=") return b; // `=`, `:=`, `.=`, `+=`, … every one of them targets the container
         auto u = std::make_unique<Unary>();
         u->op = "decont";
         u->operand = std::move(b);
+        if (whole) wholeTargets_.insert(u.get());   // `$x[] = 5, 6` fills the Array there
         return u;
     };
     for (;;) {
@@ -4731,7 +4733,7 @@ ExprPtr Parser::parsePostfixOps(ExprPtr base, bool stopAtSpaceDot) {
                     zi->zen = true;
                     base = std::move(zi);
                 }
-                else base = zenDecont(std::move(base));
+                else base = zenDecont(std::move(base), true);
                 continue;
             }
             size_t dimAt = pos_;
@@ -4772,7 +4774,7 @@ ExprPtr Parser::parsePostfixOps(ExprPtr base, bool stopAtSpaceDot) {
                     zi->zen = true;
                     base = std::move(zi);
                 }
-                else base = zenDecont(std::move(base));
+                else base = zenDecont(std::move(base), true);
                 continue;
             }
             auto idx = std::make_unique<Index>();
@@ -5144,7 +5146,7 @@ ExprPtr Parser::parsePostfixOps(ExprPtr base, bool stopAtSpaceDot) {
                 advance();
                 if (isKind(Tok::RBrace)) { // .{} zen slice
                     advance(); hyperNext = false;
-                    base = zenDecont(std::move(base));
+                    base = zenDecont(std::move(base), true);
                     continue;
                 }
                 auto idx = std::make_unique<Index>();
@@ -5160,7 +5162,7 @@ ExprPtr Parser::parsePostfixOps(ExprPtr base, bool stopAtSpaceDot) {
                 advance();
                 if (isKind(Tok::RBracket)) { // .[] zen slice
                     advance(); hyperNext = false;
-                    base = zenDecont(std::move(base));
+                    base = zenDecont(std::move(base), true);
                     continue;
                 }
                 size_t dimAt = pos_;

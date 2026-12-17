@@ -1486,6 +1486,7 @@ struct ForStmt : Stmt {
     bool asExpr = false; // used in value context: collect each iteration's value into a List
     bool modifier = false; // `EXPR for LIST` — no implicit block (a `my` in EXPR leaks out)
     bool emptyPointy = false; // `for @l -> { … }`: a signature of NO parameters (not serialized)
+    mutable DecidedOnce<signed char> takes{-1}; // does it bind its items' containers: Interpreter::loopTakes
     // `hyper for` ('h') / `race for` ('r'): the iterations run over worker
     // threads, in batches (Interpreter's runHyperLoop); 0 is an ordinary loop
     char hyper = 0;
@@ -1584,6 +1585,7 @@ struct GivenStmt : Stmt {
     std::unique_ptr<Block> elseBody; // for `with X {} else {}`
     std::string elseVar; // `else -> $pos { }` binds the (undefined) topic
     bool elseOuterTopic = false; // the else is an `elsif` chain: it sees the OUTER $_
+    mutable DecidedOnce<signed char> takes{-1}; // Interpreter::givenTakes
     GivenStmt(): Stmt(NK::GivenStmt) {}
 };
 

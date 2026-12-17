@@ -2022,22 +2022,8 @@ std::string Interpreter::nativeElemTypeAt(const Expr* e) {
 // views the loop aliases through (`@n[0, 1]`, `@n.grep(…)`, `@n.reverse`, `|@n`)
 std::string Interpreter::nativeLoopElemType(const Value& src, const Expr* e) {
     if (std::string t = nativeElemTypeOf(src); !t.empty()) return t;
-    for (int hop = 0; e && hop < 4; hop++) {
-        if (e->kind == NK::Index) return nativeElemTypeAt(e);
-        if (e->kind == NK::VarExpr) {
-            const std::string& n = static_cast<const VarExpr*>(e)->name;
-            const Value* av = n.size() > 1 && n[0] == '@' && tctx().cur ? tctx().cur->find(n) : nullptr;
-            return av ? nativeElemTypeOf(*av->deref()) : "";
-        }
-        if (e->kind == NK::Unary && static_cast<const Unary*>(e)->op == "|") e = static_cast<const Unary*>(e)->operand.get();
-        else if (e->kind != NK::MethodCall) return "";
-        else {
-            auto* mc = static_cast<const MethodCall*>(e);
-            if (mc->method != "grep" && mc->method != "reverse" && mc->method != "values" && mc->method != "list") return "";
-            e = mc->inv.get();
-        }
-    }
-    return "";
+    Value c;
+    return e && e->kind != NK::VarExpr && viewBase(e, c) ? nativeElemTypeOf(c) : std::string();
 }
 
 std::string Interpreter::elemTypeOf(const Value& container) {
@@ -2258,30 +2244,9 @@ Value Interpreter::elemGuardAt(const Expr* e, std::string* nativeT) {
 // `@a.grep(…)`, `@a.reverse`, `|@a`), found as nativeLoopElemType finds a
 // native one — or of the hash whose `.values` it walks
 Value Interpreter::elemLoopGuard(const Expr* e) {
-    bool values = false;
-    for (int hop = 0; e && hop < 4; hop++) {
-        if (e->kind == NK::VarExpr) {
-            const std::string& n = static_cast<const VarExpr*>(e)->name;
-            const bool hash = values && n.size() > 1 && n[0] == '%';
-            const Value* cv = n.size() > 1 && (n[0] == '@' || hash) && tctx().cur ? tctx().cur->find(n) : nullptr;
-            return cv ? elemAliasGuard(*cv->deref(), hash, n) : Value::any();
-        }
-        if (e->kind == NK::Index) {   // (a slice of the variable itself, not of an element of it)
-            auto* ix = static_cast<const Index*>(e);
-            if (ix->isHash || ix->multiDim || !ix->base || ix->base->kind != NK::VarExpr) return Value::any();
-            e = ix->base.get();
-        }
-        else if (e->kind == NK::Unary && static_cast<const Unary*>(e)->op == "|") e = static_cast<const Unary*>(e)->operand.get();
-        else if (e->kind != NK::MethodCall) return Value::any();
-        else {
-            auto* mc = static_cast<const MethodCall*>(e);
-            if (mc->method != "grep" && mc->method != "reverse" && mc->method != "values" && mc->method != "list")
-                return Value::any();
-            values = mc->method == "values";
-            e = mc->inv.get();
-        }
-    }
-    return Value::any();
+    Value c;
+    std::string name;
+    return viewBase(e, c, &name) ? elemAliasGuard(c, c.t == VT::Hash, name) : Value::any();
 }
 
 // `$x := @a.AT-POS(1)` / `$x := %h.AT-KEY("k")` on a plain Array or Hash —
@@ -9074,6 +9039,13 @@ static bool sameBoundValue(const Value& a, const Value& b) {
     }
 }
 
+bool Interpreter::bindParamToProxy(const Param& p, const Value& proxy, std::shared_ptr<Env>& env) {
+    Value* praw = env->localRaw(p.name);
+    if (proxy.t != VT::Hash || proxy.hashKind != "Proxy" || !praw || praw->isCell() || !sameBoundValue(deproxy(proxy), *praw)) return false;
+    *praw = proxy;
+    env->x().rwCelled.insert(p.name);
+    return true;
+}
 bool Interpreter::bindArgCell(const Param& p, Expr* ae, std::shared_ptr<Env>& env) {
     // (a SIGILLESS `\t` has a one-character name: it binds the caller's
     // container as surely as `$t is rw` does — `$!t := t` then aliases it)
@@ -9105,11 +9077,15 @@ bool Interpreter::bindArgCell(const Param& p, Expr* ae, std::shared_ptr<Env>& en
     }
     if (ae->kind != NK::VarExpr) return false;
     const std::string& an = static_cast<VarExpr*>(ae)->name;
-    if (an.size() < 2 || an[0] != '$' || an == "$_" ||
-        !(nameLetterAt(an, 1) || an[1] == '_'))
-        return false;
+    // An alias (`$_` in `for @g[0]`, a typed variable's, one bound to a Proxy) is
+    // the container its Proxy stands for, and so is the parameter
+    if (an.size() < 2 || an[0] != '$') return false;
     Env* own = nullptr;
     Value* craw = tctx().cur->findRaw(an, &own);
+    const bool topic = an.size() == 2 && an[1] == '_';
+    if (craw && craw->t == VT::Hash && craw->hashKind == "Proxy" && (topic || !keptTyped(*craw)))
+        return bindParamToProxy(p, *craw, env);
+    if (topic || !(nameLetterAt(an, 1) || an[1] == '_')) return false;
     Value* praw = env->localRaw(p.name);
     if (!craw || !praw || !own || praw->isCell()) return false;
     if (own->ex && (own->ex->rwLinks.count(an) || own->ex->rwDirect.count(an))) return false;
@@ -9117,7 +9093,6 @@ bool Interpreter::bindArgCell(const Param& p, Expr* ae, std::shared_ptr<Env>& en
     // through the parameter answers to it, as Rakudo's Scalar does (#184's
     // twin); so does an alias's, which is already that Proxy.
     PRef<Value> kc = keptTyped(*craw) ? cellOfProxy(craw) : nullptr;
-    if (!kc && !craw->isCell() && craw->t == VT::Hash && craw->hashKind == "Proxy") return false;
     // (a worker may be reading the caller's slot: an rw link instead, see promotionSafe)
     if (!kc && !craw->isCell() && !promotionSafe(own, craw)) return false;
     if (!sameBoundValue(kc ? *kc : *craw->deref(), *praw)) return false;
