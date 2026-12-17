@@ -24955,8 +24955,15 @@ Value rtPrefixUpto(const Value& v) {
         attachRangeEnds(r, Value::integer(0), v);
         return r;
     }
-    Value r = Value::range(0, strictInt(v), false, true);
-    if (v.t == VT::Int && v.big()) r.bigM() = v.big(); // keep the big bound (pick/roll sample it)
+    const long long top = strictInt(v);
+    Value r = Value::range(0, top, false, true);
+    if (v.t == VT::Int && v.big()) {
+        r.bigM() = v.big(); // pick/roll sample the exact bound
+        attachRangeEnds(r, Value::integer(0), v);
+    } else if (v.t == VT::Int && top >= 9000000000000000000LL) {
+        // A finite Int in the range reserved for the infinity sentinel.
+        attachRangeEnds(r, Value::integer(0), Value::integer(top));
+    }
     return r;
 }
 

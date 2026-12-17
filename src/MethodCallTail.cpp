@@ -3006,8 +3006,11 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             Value o = Value::array({key, raw}); o.isList = true; return o;
         }
     }
-    if (inv.t == VT::Range && m == "is-lazy")
-        return Value::boolean(inv.b || inv.rTo() >= 9000000000000000000LL); // `lazy 1..3` marks .b
+    if (inv.t == VT::Range && m == "is-lazy") {
+        const RangeEnds* ends = rangeEnds(inv);
+        return Value::boolean(inv.b || (inv.rTo() >= 9000000000000000000LL &&
+                                       !(ends && ends->to.t == VT::Int))); // `lazy 1..3` marks .b
+    }
     // finite-Range scalar accessors: endpoints (min/max ignore exclusivity), the
     // exclusion flags, and the integer-inclusive int-bounds.
     if (inv.t == VT::Range && inv.rTo() < 9000000000000000000LL &&
