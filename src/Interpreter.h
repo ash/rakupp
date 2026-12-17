@@ -2537,7 +2537,7 @@ public:
     // through the variable back to the source afterwards.
     using HyperBind = std::function<bool(size_t, const std::shared_ptr<Env>&)>;
     void runHyperLoop(ForStmt* fs, size_t n, const HyperBind& bind, const HyperBind& writeBack,
-                      ValueList* collect);
+                      ValueList* collect, std::pair<long long, long long> cfg = {-1, -1});
     // The scheduler under every parallel iteration — `hyper for` / `race for`
     // and the `.hyper` / `.race` methods. `n` iterations go out in batches of
     // `batch`, in order, to `degree` workers (0: as many as the machine has
