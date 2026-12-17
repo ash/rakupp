@@ -2346,9 +2346,13 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
             // only the floors, so a Num-shifted range (`^42 - 2e0`) printed
             // `-2..^40` where its own .min and .max already said -2e0 and 40e0.
             // gist has always spelled these; .raku only did it for Strs.
-            if (const RangeEnds* re = rangeEnds(v))
+            if (const RangeEnds* re = rangeEnds(v)) {
+                if (!v.rExFrom() && v.rExTo() && re->from.t == VT::Int &&
+                    !re->from.big() && re->from.i == 0 && re->to.t == VT::Int)
+                    return "^" + rakuRepr(re->to, depth + 1, seen);
                 return rakuRepr(re->from, depth + 1, seen) + (v.rExFrom() ? "^" : "") + ".." +
                        (v.rExTo() ? "^" : "") + rakuRepr(re->to, depth + 1, seen);
+            }
             // an endless endpoint is Inf, not the long long it is parked in, and
             // `^Inf` keeps the long form (0..^Inf) — gist already spells both
             if (v.rTo() >= 9000000000000000000LL || v.rFrom() <= -9000000000000000000LL)
