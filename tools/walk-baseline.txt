@@ -3,24 +3,24 @@
 # the tolerance. Regenerate with --record, from a committed build, and say in
 # the commit what moved and why. The numbers belong to this architecture and
 # compiler; a check on another is INCONCLUSIVE.
-recorded	2026-12-14 (v5.12.0-85-g8d6e03ae-modified)
+recorded	2026-12-17 (v5.12.0-116-g2cd1812b)
 target	arm64-darwin, clang 21.0.0
 tolerance-pct	3
-base	1357	instr/iter
-sub-1	3833	instr/iter
-sub-default	4100	instr/iter
-sub-named	5034	instr/iter
-multi	7322	instr/iter
-closure	3804	instr/iter
-method	4070	instr/iter
-method-named	4573	instr/iter
-accessor	1639	instr/iter
-new-custom	27075	instr/iter
-type-user	5326	instr/iter
-try-die	267471	instr/iter
-str-concat	7528	instr/iter
-str-contains	5475	instr/iter
-hash-read	3364	instr/iter
-hash-keys-small	11649	instr/iter
-records	7964	Mi, whole
-pipeline	8647	Mi, whole
+base	1242	instr/iter
+sub-1	3761	instr/iter
+sub-default	4029	instr/iter
+sub-named	4998	instr/iter
+multi	7247	instr/iter
+closure	3716	instr/iter
+method	4091	instr/iter
+method-named	4598	instr/iter
+accessor	1660	instr/iter
+new-custom	26838	instr/iter
+type-user	5295	instr/iter
+try-die	268419	instr/iter
+str-concat	6917	instr/iter
+str-contains	5484	instr/iter
+hash-read	3292	instr/iter
+hash-keys-small	11554	instr/iter
+records	7763	Mi, whole
+pipeline	4923	Mi, whole
