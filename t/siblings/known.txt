@@ -686,3 +686,4 @@ a-place-runs-its-subscripts-once/order-a-variable-below
 a-place-runs-its-subscripts-once/order-a-variable-invocant
 a-list-assignment-through-a-contextualizer/with-a-decont
 a-reader-hands-on-the-element-it-was-given/a-map-over-a-kept-list-of-values
+a-sort-asks-its-block-as-often-as-it-must/the-array-changes-on-the-way

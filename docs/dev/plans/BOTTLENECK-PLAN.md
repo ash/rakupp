@@ -32,7 +32,18 @@ of the seven workloads:
 | `wordfreq` | 7,022 | 10,251 | 5,000 |
 | `pipeline` | 8,587 | 13,671 | 5,500 |
 | `nbody` | 12,810 | 12,722 | 8,000 |
-| `tokenizer` | 18,363 | 4,401 | 3,000 |
+| `tokenizer` | 18,363 | 4,401 | 1,000 |
+
+A target is a ceiling. `tokenizer`'s was 3,000, an estimate made before 1.1
+took it to 901; it is 1,000 since 2026-12-17, so that the gain is held.
+
+**Where this stands on 2026-12-17:** of the 186 probes 58 are slower than
+Rakudo in the default lane and 30 more than 2× (60 and 36 in the review); six
+of the thirteen shapes are still not linear; two whole programs are slower,
+`subcalln` (0.52 s against 0.29 s) and `multiwhere-steady` (0.84 s against
+0.81 s). `tokenizer` (901) and `pipeline` (4,889, task 1.24) meet their
+targets. `records` 7,928, `wordfreq` 6,639 and `nbody` 12,655 do not: what has
+been done so far made the probes cheaper and moved these by 1 to 6%.
 
 ## Rules of the work
 
@@ -164,6 +175,16 @@ user's hash if a holder is missed, which is why it is its own task.
 | 1.21 | S20 | `isOp`/`isIdent`/`matchOp` take `std::string_view`; the lexer's two pre-passes run only when the source contains what they look for | `Parser.cpp:237-242`, `Lexer.cpp:2332-2426` | `-c` on `t/run.raku`: 190 Mi → ≤ 150 | S |
 | 1.22 | S21 | Num → Str through `std::to_chars` where the toolchain has it | `Value.cpp:929-964`, `CNumeric.h:66-83` | `num-to-str` 4,316 → ≤ 2,000 | S (portability check first) |
 | 1.23 | S21 | whole-file reads by size and one `read`; a module's source read once per load | `Interpreter.cpp:8943-8967, 9349-9367` | warm load of a 4.4 MB module 280 ms → ≤ 230 | S |
+
+**1.24, new, done 2026-12-17: `.sort` by a block asks it no more than it has
+to.** The sort was `std::stable_sort`, which insertion-sorts runs of up to 128
+items before it merges. That suits a compare of two machine words and not a
+call of a block: 500 items took 16,687 calls where Rakudo makes 3,899, 20,000
+items 577,465 against 270,235. It is now the merge Rakudo does
+(`src/MergeSort.h`), pair for pair, and the orders that run no code of the
+program's use it too. `work/pipeline` 8,539 Mi → 4,889 Mi (0.35 s → 0.21 s);
+30,000 items by a block −63%, 30,000 Nums −56%, a block over 5 items +31% and
+over a list already in order +52%, where Rakudo asks as often.
 
 Stage 1 exits when all 13 `:known` entries of task 0.2 are gone, `tokenizer`
 is faster than Rakudo, and the ops comparison of rule 3 is clean.

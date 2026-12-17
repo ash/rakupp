@@ -2,6 +2,7 @@
 #include "MethodCallSegment.h"
 #include "InterpreterParts.h"   // decontCopied
 #include "Coro.h"
+#include "MergeSort.h"
 
 namespace rakupp {
 
@@ -4490,8 +4491,9 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 Value k = v;
                 if (mapper.t == VT::Code && !comparator) { ValueList one{v}; k = callCallable(mapper, one); }
                 if (!started) { lo = hi = v; loK = hiK = k; exLo = exHi = ex; started = true; continue; }
+                // (a new minimum is not asked about the maximum: the block would see it)
                 if (cmp(v, k, lo, loK) < 0) { lo = v; loK = k; exLo = ex; }
-                if (cmp(v, k, hi, hiK) > 0) { hi = v; hiK = k; exHi = ex; }
+                else if (cmp(v, k, hi, hiK) > 0) { hi = v; hiK = k; exHi = ex; }
             }
             if (!started) { // no defined elements: Rakudo's empty minmax is Inf..-Inf
                 Value rr = Value::range(0, -1, false, false);
@@ -5045,6 +5047,13 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     wantK = !av.pairVal() || av.pairVal()->truthy();
             std::vector<size_t> order(items.size());
             for (size_t i = 0; i < order.size(); i++) order[i] = i;
+            // (an object's `Str` or `Numeric` is the program's code, and is asked
+            // what Rakudo asks it, no more)
+            auto mergeQuietly = [&order](const ValueList& xs, auto&& wrong) {
+                for (const Value& v : xs)
+                    if (v.t == VT::Object) return mergeOrder(order, wrong);
+                mergeOrderQuiet(order, wrong);
+            };
             if (!args.empty() && args[0].t == VT::Code) {
                 Value blk = args[0];
                 size_t arity = byArity(blk.code());
@@ -5132,16 +5141,16 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                         const std::string& opn = kOps[cmpOp];
                         // the block's answer for (first, second) is OP(first, second),
                         // or OP(second, first) when it names them the other way round
-                        std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) {
-                            const Value& first = items[y]; const Value& second = items[x];
+                        mergeQuietly(items, [&](size_t x, size_t y) {
+                            const Value& first = items[x]; const Value& second = items[y];
                             Value v = cmpSwapped ? applyArith(opn, second, first) : applyArith(opn, first, second);
                             return v.toInt() > 0;
                         });
                     }
                     else
-                    std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) {
-                        return callCallable(blk, {items[y], items[x]}).toInt() > 0;
-                    });
+                        mergeOrder(order, [&](size_t x, size_t y) {
+                            return callCallable(blk, {items[x], items[y]}).toInt() > 0;
+                        });
                 } else {
                     // A 1-ary block is a KEY EXTRACTOR, so it runs ONCE PER ELEMENT and
                     // the sort compares the extracted keys — a Schwartzian transform,
@@ -5151,16 +5160,14 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     ValueList keys(items.size());
                     for (size_t i = 0; i < items.size(); i++) keys[i] = callCallable(blk, {items[i]});
                     if (!sortByNativeInt(keys, order))
-                        std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) {
-                            return valueCmp(keys[x], keys[y]) < 0;
-                        });
+                        mergeQuietly(keys, [&](size_t x, size_t y) { return valueCmp(keys[x], keys[y]) > 0; });
                 }
             } else if (!sortByNativeInt(items, order) && !sortPlainStrs(items, order, false)) {
-                std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) {
+                mergeQuietly(items, [&](size_t x, size_t y) {
                     const Value& xa = items[x]; const Value& yb = items[y];
                     bool nx = xa.t == VT::Num && std::isnan(xa.n), ny = yb.t == VT::Num && std::isnan(yb.n);
-                    if (nx || ny) return !nx && ny; // NaN sorts after everything
-                    return valueCmp(xa, yb) < 0;
+                    if (nx || ny) return nx && !ny; // NaN sorts after everything
+                    return valueCmp(xa, yb) > 0;
                 });
             }
             ValueList out;

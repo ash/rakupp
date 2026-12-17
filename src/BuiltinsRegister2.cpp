@@ -1132,15 +1132,11 @@ void Interpreter::registerBuiltinsPart4() {
             pos.erase(pos.begin());
         }
         ValueList items; for (auto& v : pos) { ValueList l = toList(v); items.insert(items.end(), l.begin(), l.end()); }
-        if (haveCmp || !named.empty()) {
-            Value lst = Value::list(items);
-            ValueList ma;
-            if (haveCmp) ma.push_back(cmp);
-            for (auto& nv : named) ma.push_back(nv);
-            return I.methodCall(lst, "sort", ma);
-        }
-        std::stable_sort(items.begin(), items.end(), [](const Value& x, const Value& y) { return valueCmp(x, y) < 0; });
-        Value o = Value::array(items); o.isList = true; o.s = "Seq"; return o;
+        // (the method does the sorting, with or without a block)
+        ValueList ma;
+        if (haveCmp) ma.push_back(cmp);
+        for (auto& nv : named) ma.push_back(nv);
+        return I.methodCall(Value::list(items), "sort", ma);
     };
     B["sum"] = [](Interpreter& I, ValueList& a) -> Value {
         // delegate to the method (like min/max): the exact tower keeps big Ints

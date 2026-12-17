@@ -1,0 +1,77 @@
+# A built-in that orders values by a block of the program's asks it the same
+# questions, in the same order, as Rakudo does. `.sort` with a two-argument
+# block ran through std::stable_sort, which insertion-sorts the runs it starts
+# from: 500 items cost 16,687 calls where a merge needs 3,899, and the pairs a
+# block with a side effect saw were not Rakudo's.
+# Siblings: the list's type, the block's spelling, the answer's type, `:k`, the
+# sub form, Supply, and min / max / minmax by a block.
+=== a-list-traced
+my @log; my @r = <d i c h b g a f k e j d i c h b g>.sort(-> $x, $y { @log.push("$x$y"); $x cmp $y }); say @r; say @log;
+=== every-length-from-none-to-twenty
+for 0..20 -> $n { my @log; my @r = (^$n).map({ ($_ * 5 + 3) % 11 }).List.sort(-> $x, $y { @log.push("$x-$y"); $x <=> $y }); say $n, ' ', @log.elems, ' ', @r, ' ', @log }
+=== calls-on-longer-lists
+for 100, 128, 129, 1000, 5000 -> $k { my $n = 0; my @a = (1..$k).map({ ($_ * 7919) % 20011 }); @a.sort({ $n++; $^a <=> $^b }).elems; say "$k $n" }
+=== already-in-order
+my $n = 0; (1..1000).List.sort({ $n++; $^a <=> $^b }).elems; say $n; $n = 0; (1..1000).reverse.List.sort({ $n++; $^a <=> $^b }).elems; say $n;
+=== equal-items-keep-their-order
+my @a = (^40).map({ ($_ % 3) => $_ }); my $n = 0; say @a.sort({ $n++; $^a.key <=> $^b.key }).map(*.value); say $n; say @a.sort({ $n++; $^b.key <=> $^a.key }).map(*.value); say $n;
+=== a-block-that-answers-a-bool
+my @log; say <c a d b e>.sort(-> $x, $y { @log.push("$x$y"); $x lt $y }); say @log; @log = (); say <c a d b e>.sort(-> $x, $y { @log.push("$x$y"); $x gt $y }); say @log;
+=== a-block-that-answers-an-int
+my @log; say (3, 1, 4, 1, 5, 9, 2, 6).sort(-> $x, $y { @log.push("$x$y"); $x - $y }); say @log;
+=== always-the-same-answer
+for Same, More, Less, True, False, 1, 0, -1 -> $o { my @log; say <c a d b e>.sort(-> $x, $y { @log.push("$x$y"); $o }), ' ', @log }
+=== two-items
+for Same, More, Less, True, False, 1, 0, -1 -> $o { my @log; say <b a>.sort(-> $x, $y { @log.push("$x$y"); $o }), ' ', @log }
+=== one-item-and-none
+my $n = 0; say (7,).sort({ $n++; $^a <=> $^b }); say ().sort({ $n++; $^a <=> $^b }); say $n;
+=== indices
+my @log; say <c a d b e>.sort(-> $x, $y { @log.push("$x$y"); $x cmp $y }, :k); say @log;
+=== the-sub-form
+my @log; say sort(-> $x, $y { @log.push("$x$y"); $x cmp $y }, <c a d b e>); say @log; @log = (); say sort -> $x, $y { @log.push("$x$y"); $y cmp $x }, <c a d b>; say @log;
+=== a-named-sub
+my @log; sub by($x, $y) { @log.push("$x$y"); $x cmp $y }; say <c a d b e>.sort(&by); say @log;
+=== a-multi-sub
+my @log; multi by(Int $x, Int $y) { @log.push("i$x$y"); $x <=> $y }; multi by($x, $y) { @log.push("m$x$y"); $x.Str cmp $y.Str }; say (3, 'a', 1, 'b', 2).sort(-> $p, $q { by($p, $q) }); say @log;
+=== a-sub-that-promises-an-order
+my @log; sub by($x, $y --> Order:D) { @log.push("$x$y"); $x cmp $y }; say <c a d b e>.sort(&by); say @log;
+=== an-array-and-a-seq
+my @log; my @a = <c a d b e>; my &by = -> $x, $y { @log.push("$x$y"); $x cmp $y }; say @a.sort(&by); say @log; @log = (); say @a.Seq.sort(&by); say @log; @log = (); say @a.map(*.uc).sort(&by); say @log;
+=== a-range
+my @log; say (1..7).sort(-> $x, $y { @log.push("$x$y"); $y <=> $x }); say @log;
+=== a-native-array
+my int @a = 3, 1, 4, 1, 5; my @log; say @a.sort(-> $x, $y { @log.push("$x$y"); $x <=> $y }); say @log;
+=== a-hash-by-value
+my %h = a => 3, b => 1, c => 2; say %h.sort({ $^a.value <=> $^b.value }); say %h.sort({ $^b.value <=> $^a.value });
+=== a-supply
+my @log; react { whenever Supply.from-list(<c a d b e>).sort(-> $x, $y { @log.push("$x$y"); $x cmp $y }) { print "$_ " } }; say ''; say @log;
+=== a-block-that-dies-on-the-way
+my @log; try <c a d b e>.sort(-> $x, $y { @log.push("$x$y"); die 'stop' if $x eq 'd'; $x cmp $y }).elems; say $!.message; say @log;
+=== a-sort-inside-the-block
+my $n = 0; say ([3, 1], [2, 5], [0, 9], [1, 1]).sort({ $n++; $^a.sort(* <=> *).head <=> $^b.sort(* <=> *).head }); say $n;
+=== the-array-changes-on-the-way
+my @a = <c a d b e>; my $n = 0; say @a.sort({ @a[0] = 'z' if $n++ == 0; $^a cmp $^b }); say @a;
+=== fields-of-a-hash
+my @p = (^20).map({ %( n => $_, s => ($_ * 7) % 5 ) }); my $c = 0; say @p.sort({ $^b<s> <=> $^a<s> }).map(*<n>); say @p.sort({ $c++; $^b<s> <=> $^a<s> || $^a<n> <=> $^b<n> }).map(*<n>); say $c;
+=== objects-compared-by-a-method
+my $c = 0; class P { has $.v; method k { $c++; $!v } }; my @p = (5, 3, 8, 1, 9, 2).map({ P.new(v => $_) }); say @p.sort({ $^a.k <=> $^b.k }).map(*.v); say $c;
+=== objects-with-a-numeric
+my $c = 0; class N { has $.v; method Numeric { $c++; $!v } }; my @p = (5, 3, 8, 1, 9, 2).map({ N.new(v => $_) }); say @p.sort({ +$^a <=> +$^b }).map(*.v); say $c;
+=== a-key-block-runs-once-an-item
+my @log; say <cc a bbb dddd>.sort({ @log.push($_); .chars }); say @log;
+=== min-and-max-by-a-block
+my @log; my &by = -> $x, $y { @log.push("$x$y"); $x cmp $y }; say <c a d b e>.min(&by); say @log; @log = (); say <c a d b e>.max(&by); say @log;
+=== minmax-by-a-block
+my @log; say <c a d b e>.minmax(-> $x, $y { @log.push("$x$y"); $x cmp $y }); say @log;
+=== min-and-max-by-a-key
+my @log; say <ccc aa d bbbb>.min({ @log.push($_); .chars }); say @log; @log = (); say <ccc aa d bbbb>.max({ @log.push($_); .chars }); say @log; @log = (); say <ccc aa d bbbb>.minmax({ @log.push($_); .chars }); say @log;
+=== no-block-at-all
+for (3, 1, 2), (2.5, 1e0, 3, 1/2), <b a C c>, (3, 'a', 1, 'b', 2, 10, '10'), (True, 0, 2), (2 => 'a', 1 => 'b', 1 => 'a'), ([2, 1], [1, 2], [1]) -> $l { say $l.sort, ' ', sort($l), ' ', sort($l).^name, ' ', $l.sort(:k), ' ', $l.sort(* cmp *), ' ', $l.sort(&infix:<cmp>) }
+=== not-a-number-and-the-infinities
+say (2e0, Inf, -1e0, -Inf, 0e0).sort; say sort(2e0, Inf, -1e0, -Inf, 0e0); say (3, NaN, 1).sort; say sort(3, NaN, 1);
+=== objects-in-the-default-order
+my @log; class S { has $.v; method Str { @log.push($!v); $!v } }; say <c a d b e>.map({ S.new(v => $_) }).sort(*.Str).map(*.v); say @log;
+=== a-key-that-ties
+say <bb a cc d ee f>.sort(*.chars); say <bb a cc d ee f>.sort(-*.chars); say (1.5, 1, 2.5, 2).sort(*.Int); say <b A c B a C>.sort(*.lc); say <b A c B a C>.sort({ .lc, $_ });
+=== a-long-list-of-each-type
+my @i = (1..600).map({ ($_ * 7919) % 601 }); for @i.map(* / 7).List, @i.map(* / 7e0).List, @i.map({ "k$_" }).List, @i.map({ $_ => 1 }).List, @i.map({ $_ % 2 ?? $_ !! $_ / 3 }).List -> $l { my @s = $l.sort; say @s.elems, ' ', @s.head(4), ' ', @s.tail(3), ' ', [&&] (1..^@s).map({ (@s[$_ - 1] cmp @s[$_]) != More }); my @d = $l.sort({ $^b cmp $^a }); say @d.head(4) }
