@@ -5481,9 +5481,15 @@ struct Codegen {
         }
         if (a->op == "=" && tgt->kind == NK::MethodCall && !moduleMode_) {   // (the interpreter's own store: rtAccessorAssign)
             auto* mc = static_cast<MethodCall*>(tgt);
-            if (!mc->mutate && !mc->hyper && !mc->meta && mc->args.empty())
-                return "rtAccessorAssign(RT, " + lvalueExpr(mc->inv.get()) + ", " + (mc->methodExpr ? "(" + ex(mc->methodExpr.get()) +
-                       ").toStr()" : cesc(mc->method)) + ", " + rhs + ")";
+            if (!mc->mutate && !mc->hyper && !mc->meta && mc->args.empty()) {
+                const std::string name = mc->methodExpr ? "(" + ex(mc->methodExpr.get()) + ").toStr()" : cesc(mc->method);
+                // The inner method only supplies the receiver. Its return
+                // value need not itself be writable.
+                if (mc->inv->kind == NK::MethodCall)
+                    return "([&]() { Value __inv = " + ex(mc->inv.get()) +
+                           "; return rtAccessorAssign(RT, __inv, " + name + ", " + rhs + "); }())";
+                return "rtAccessorAssign(RT, " + lvalueExpr(mc->inv.get()) + ", " + name + ", " + rhs + ")";
+            }
         }
         if (a->op == "=") return lvalueExpr(tgt) + " = " + coerceFor(tgt, rhs, a->value.get());
         std::string binop = a->op.substr(0, a->op.size() - 1);  // strip '='
