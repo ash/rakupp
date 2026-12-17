@@ -604,7 +604,6 @@ struct-member-carray/subscript-then-value
 carray-element-is-a-container/local-for-rw
 carray-element-is-a-container/local-hyper-step
 carray-element-is-a-container/local-list-rw
-carray-element-is-a-container/member-step-base-once
 carray-element-is-a-container/step-wraps-at-64-bits
 carray-element-is-a-container/grown-through-parameter
 native-slot-number-store/local-num-str-rational
@@ -612,7 +611,6 @@ native-slot-number-store/local-pointer-element-str
 native-slot-number-store/pointer-index-assign
 struct-field-is-a-container/bind-accessor
 struct-field-is-a-container/dot-assign-block
-struct-field-is-a-container/dot-assign-through-call-runs-once
 struct-field-is-a-container/field-var-name
 struct-field-is-a-container/not-rw-parameter
 struct-field-is-a-container/topic-for
@@ -684,6 +682,8 @@ a-compiled-store-asks-its-container/typed-new-array
 an-op-assign-touches-one-element/a-slice-or-a-list-key
 an-op-assign-touches-one-element/a-string-that-is-a-number
 an-op-assign-touches-one-element/in-a-loop-with-a-control-word
-a-compiled-op-assign-runs-its-right-side-first/an-inner-key-runs-once
 a-compiled-op-assign-runs-its-right-side-first/array-shifted
 a-compiled-op-assign-runs-its-right-side-first/nested-right-side-dies
+a-place-runs-its-subscripts-once/an-rw-method-mutated
+a-place-runs-its-subscripts-once/order-a-variable-below
+a-place-runs-its-subscripts-once/order-a-variable-invocant

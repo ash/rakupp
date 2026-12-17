@@ -4265,7 +4265,10 @@ public:
     // inner call evaluates the same node on the same thread and took the outer
     // call's key. ParkedSubscriptsScope, around each assignment, drops what
     // its assignment left unread, so an exception cannot strand an entry.
-    struct ParkedSubscript { const Expr* e; const Env* frame; Value v; };
+    // Most are read once. What an operation holds for as long as it runs
+    // (HeldPlaces.cpp) answers every time: Kept, or Due until first evaluated.
+    enum class Parked : unsigned char { Once, Kept, Due, Running };
+    struct ParkedSubscript { const Expr* e; const Env* frame; Value v; Parked how; size_t depth; PRef<Value> place; };
     std::atomic<long> pendingSubscriptsAny_{0};
     // Reached as tctx() is (see there): a function-local thread_local cost
     // every assignment four _tlv_get_addr calls on Darwin, a guard and the
@@ -4280,9 +4283,18 @@ public:
     bool anyPendingSubscripts() const {
         return pendingSubscriptsAny_.load(std::memory_order_relaxed) != 0 && !pendingSubscripts().empty();
     }
-    bool takeParkedSubscript(const Expr* e, Value& out);   // InterpreterCalls.cpp
-    void parkSubscript(const Expr* e, Value v) {
-        pendingSubscripts().push_back({e, tctx().cur.get(), std::move(v)});
+    // (what eval() asks of every node while anything is parked: cheap to say no)
+    static bool maybeParked(const Expr* e) {
+        for (auto& p : pendingSubscripts()) if (p.e == e) return true;
+        return false;
+    }
+    bool takeParkedSubscript(const Expr* e, Value& out);   // (HeldPlaces.cpp)
+    ParkedSubscript* parkedFor(const Expr* e);
+    Value* heldCallPlace(const Expr* e);
+    Value* callPlace(Expr* e, bool asInvocant);
+    void parkSubscript(const Expr* e, Value v, Parked how = Parked::Once) {
+        ExecContext& t = tctx();
+        pendingSubscripts().push_back({e, t.cur.get(), std::move(v), how, t.callFrames.size(), {}});
         pendingSubscriptsAny_.fetch_add(1, std::memory_order_relaxed);
     }
     struct ParkedSubscriptsScope {
@@ -4291,8 +4303,26 @@ public:
             auto& p = pendingSubscripts();
             if (p.size() <= at) return;
             I.pendingSubscriptsAny_.fetch_sub((long)(p.size() - at), std::memory_order_relaxed);
-            p.resize(at);
+            p.erase(p.begin() + (long)at, p.end());
         }
+    };
+    // The places one operation finds more than once, held while it runs.
+    void holdValue(Expr* e, bool later, char grows = 0);
+    bool heldRwMethod(Expr* e, char grows, Value& out);
+    static bool answersPlace(ClassInfo& cls, const std::string& method);
+    void holdPlace(Expr* e, bool ownKey, bool later);
+    void holdArgs(const std::vector<ExprPtr>& args);
+    Value reusable(Value v);
+    int methodPlaces(const MethodCall* mc);
+    struct HeldPlace {
+        Interpreter& I; size_t at = ~(size_t)0;
+        explicit HeldPlace(Interpreter& in) : I(in) {}
+        HeldPlace(const HeldPlace&) = delete;
+        ~HeldPlace() { if (RAKUPP_UNLIKELY(at != ~(size_t)0)) { ParkedSubscriptsScope done{I, at}; } }
+        void open() { if (at == ~(size_t)0) at = pendingSubscripts().size(); }
+        void place(Expr* e, bool ownKey, bool calls = false);
+        void args(const Call* c);
+        void method(const MethodCall* mc);
     };
     void loadModule(const std::string& name, const std::vector<std::string>& importArgs = {}, bool doImport = true, bool quiet = false, const std::string& verReq = "", bool requireForm = false, bool mergeGlobals = true);
     void loadModuleImpl(const std::string& name, const std::vector<std::string>& importArgs, bool doImport, bool quiet, const std::string& verReq, bool requireForm);

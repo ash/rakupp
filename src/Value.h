@@ -1467,11 +1467,11 @@ struct Value {
     // answered with it: the same ValueList, so no other holder can tell.
     // Only where no other thread can be reading this Value.
     void packedSettle();
-    ValueMap* hash() const {
+    [[gnu::always_inline]] ValueMap* hash() const {   // (lvalue() is past the size at which a compiler inlines by itself)
         if (pk_ == PK::Hash) return pv<ValueMap>();
-        if (pk_ == PK::Match) return matchForced(pv<MatchData>())->named.get();
-        return nullptr;
+        return pk_ == PK::Match ? matchHash() : nullptr;
     }
+    [[gnu::noinline]] ValueMap* matchHash() const { return matchForced(pv<MatchData>())->named.get(); }
     Callable* code() const { return pk_ == PK::Code ? pv<Callable>() : nullptr; }
     ObjectData* obj() const { return pk_ == PK::Obj ? pv<ObjectData>() : nullptr; }
     Value* pairVal() const {

@@ -2,7 +2,7 @@
 # tools/source-helpers/textkeys.raku checks it and --record rewrites it.
 # A count may go down at any time; one that goes up is explained in the
 # commit that records it.
-total 457
+total 460
 AotModules.cpp 3
 BindPlan.cpp 2
 Builtins.cpp 30
@@ -14,6 +14,7 @@ Cnp.cpp 2
 Codegen.cpp 26
 CompileTime.cpp 2
 DocLinks.cpp 13
+HeldPlaces.cpp 3
 Highlight.cpp 7
 HostResources.cpp 1
 IStr.h 1

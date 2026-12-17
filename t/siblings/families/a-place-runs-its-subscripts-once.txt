@@ -1,0 +1,216 @@
+# `@g[k()][0] = 5` called `k` three times and `@g[k()][0]++` twice, so
+# `@a[$i++][$i++] = 9` stored into a row nobody named.
+#
+# The class: an operation that finds a place (to store, step, bind, push, pass
+# `is rw`) runs each subscript, and each call the way to the place starts from,
+# once, left to right, and before the right side.
+=== store
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] = 5; say @g, $n;
+=== store-hash
+my %h = a => {b => 1}; my $n = 0; sub k { $n++; 'a' }; %h{k()}<b> = 5; say %h, $n;
+=== store-fresh
+my %h; my $n = 0; sub k { $n++; 'a' }; %h{k()}<b><c> = 5; say %h, $n;
+=== store-three-deep
+my @g = [[1, 2],],; my $n = 0; sub k { $n++; 0 }; @g[k()][k()][k()] = 5; say @g, $n;
+=== store-slice
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0, 1] = 7, 8; say @g, $n;
+=== store-range-slice
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0..1] = 7, 8; say @g, $n;
+=== store-from-the-end
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][*-1] = 8; say @g, $n;
+=== store-hash-slice
+my %h = a => {b => 1}; my $n = 0; sub k { $n++; 'a' }; %h{k()}<b c> = 7, 8; say %h<a><b c>, $n;
+=== store-value
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; my $v = (@g[k()][0] = 5); say $v, $n;
+=== store-chained
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] = @g[k()][1] = 9; say @g, $n;
+=== store-in-parens
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; (@g[k()][0]) = 5; say @g, $n;
+=== store-list-of-targets
+my @a; my @b = 1, 2; my $n = 0; sub k { $n++; 0 }; (@a[k()][0], @a[k() + 1][0]) = @b; say @a, $n;
+=== store-through-a-set
+my %h = a => SetHash.new; my $n = 0; sub k { $n++; 'a' }; %h{k()}<x> = True; say %h<a>.keys, $n;
+=== step
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0]++; ++@g[k()][1]; @g[k()][0]--; say @g, $n;
+=== step-hash-fresh
+my %h; my $n = 0; sub k { $n++; 'a' }; %h{k()}<b>++; say %h, $n;
+=== step-three-deep
+my @g = [[1, 2],],; my $n = 0; sub k { $n++; 0 }; @g[k()][k()][k()]++; say @g, $n;
+=== step-a-bag
+my %h = a => BagHash.new; my $n = 0; sub k { $n++; 'a' }; %h{k()}<x>++; say %h<a><x>, $n;
+=== step-in-parens
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; (@g[k()][0])++; say @g, $n;
+=== op-assign
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] += 5; @g[k()][1] ~= 'x'; @g[k()][0] max= 9; say @g, $n;
+=== op-assign-short-circuit
+my @g = [Any, 2], [0]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] //= 5; @g[k()][1] &&= 6; @g[k() + 1][0] ||= 7; say @g, $n;
+=== op-assign-reversed
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] R-= 10; say $n;
+=== mutating-method
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] .= succ; say @g, $n;
+=== mutating-method-own-key
+my @g = 1, 2; my $n = 0; sub k { $n++; 0 }; @g[k()] .= succ; say @g, $n;
+=== mutating-method-of-an-attribute
+class A { has $.y is rw }; my @g = A.new(y => 1),; my $n = 0; sub k { $n++; 0 }; @g[k()].y .= succ; say @g[0].y, $n;
+=== mutating-method-args-after
+my $log = ''; sub l($t, $v) { $log ~= $t; $v }; my %h = p => {q => 1}; %h{l('a', 'p')}{l('b', 'q')} .= fmt(l('c', '%03d')); say %h, $log;
+=== bind
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] := 5; say @g, $n;
+=== bind-own-key
+my @g = 1, 2; my $n = 0; sub k { $n++; 0 }; @g[k()] := 5; say @g, $n;
+=== bind-an-element
+my %h = p => {q => 1}; my %g = p => {r => 2}; my $log = ''; sub l($t, $v) { $log ~= $t; $v }; %g{l('a', 'p')}{l('b', 'r')} := %h{l('c', 'p')}{l('d', 'q')}; %g<p><r> = 7; say %h, $log;
+=== bind-a-name
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; my $y := @g[k()][0]; $y = 5; say @g, $n;
+=== push-vivifies
+my %h; my $n = 0; sub k { $n++; 'a' }; %h{k()}.push(5); %h{k()}.append(6, 7); %h{k()}.unshift(4); say %h, $n;
+=== push-vivifies-deep
+my %h; my $n = 0; sub k { $n++; 'a' }; %h{k()}<b>.push(5); say %h, $n;
+=== push-the-sub
+my %h; my $n = 0; sub k { $n++; 'a' }; push %h{k()}, 5; append %h{k()}, 6, 7; say %h, $n;
+=== push-a-buf
+my @b = buf8.new(1), buf8.new(2); my $n = 0; sub k { $n++; 0 }; @b[k()].push(3); @b[k()].pop; @b[k()].append(4, 5); say @b[0].list, $n;
+=== splice-and-pop
+my @g = [1, 2, 3], [4]; my $n = 0; sub k { $n++; 0 }; @g[k()].splice(0, 1); @g[k()].pop; say @g, $n;
+=== an-rw-argument
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; sub r($x is rw) { $x = 5 }; r(@g[k()][0]); say @g, $n;
+=== an-rw-argument-own-key
+my @g = 1, 2; my $n = 0; sub k { $n++; 0 }; sub r($x is rw) { $x = 5 }; r(@g[k()]); say @g, $n;
+=== a-raw-argument-vivifies
+my @g; my $n = 0; sub k { $n++; 0 }; sub r(\x) { x = 5 }; r(@g[k()][0]); say @g, $n;
+=== an-rw-argument-of-a-method
+class R { method r($x is rw) { $x = 5 } }; my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; R.r(@g[k()][0]); say @g, $n;
+=== an-rw-argument-of-a-block
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; my $b = -> $x is rw { $x = 5 }; $b(@g[k()][0]); say @g, $n;
+=== two-rw-arguments
+my @g = [1, 2], [3, 4]; my $log = ''; sub l($t, $v) { $log ~= $t; $v }; sub sw($x is rw, $y is rw) { ($x, $y) = ($y, $x) }; sw(@g[l('a', 0)][l('b', 0)], @g[l('c', 1)][l('d', 1)]); say @g, $log;
+=== arguments-keep-their-turn
+my @g = [1, 2], [3, 4]; my $i = 0; sub r($a, $x is rw) { $x = $a }; r(++$i, @g[$i++][0]); say @g, $i;
+=== cas-and-atomic
+my @g = [1, 2], [3]; my atomicint @c = 1, 2; my $n = 0; sub k { $n++; 0 }; cas(@g[k()][0], 1, 5); @c[k()]⚛++; say @g, @c[0], $n;
+=== temp-and-let
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; { temp @g[k()][0] = 5; print @g }; { let @g[k()][0] = 6; 1 }; say @g, $n;
+=== temp-alone
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; { temp @g[k()][0]; @g[0][0] = 7; print @g }; say @g, $n;
+=== subst
+my @g = ['xx', 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] ~~ s/x/y/; @g[k()][0] ~~ tr/x/z/; say @g, $n;
+=== subst-an-attribute
+my $n = 0; class O { has $.y is rw; method me { $n++; self } }; my $o = O.new(y => 'xx'); $o.me.y ~~ s/x/y/; say $o.y, $n;
+=== an-attribute-store
+my $n = 0; class A { has $.y is rw }; sub k { $n++; 0 }; my @g = A.new(y => 1),; @g[k()].y = 5; @g[k()].y++; @g[k()].y += 2; say @g[0].y, $n;
+=== an-attribute-element
+my $n = 0; class A { has @.x is rw }; sub k { $n++; 0 }; my @g = A.new(x => [1, 2]),; @g[k()].x[0] = 5; @g[k()].x[1]++; say @g[0].x, $n;
+=== a-call-base
+my $n = 0; my $b = [[1, 2],]; sub c { $n++; $b }; c()[0][0] = 5; c()[0][1]++; c()[0][1] .= succ; say $b, $n;
+=== a-call-base-one-deep
+my $n = 0; my $b = [1, 2]; sub c { $n++; $b }; c()[0] = 5; c()[1]++; c()[0] .= succ; c()[0, 1] = c()[1, 0]; say $b, $n;
+=== a-method-base
+my $n = 0; class O { has @.x; method m { $n++; @!x } }; my $o = O.new(x => [1, 2]); $o.m[0] = 5; $o.m[1]++; $o.m[0] .= succ; $o.m[0] := 8; say $o.x, $n;
+=== a-method-base-deep
+my $n = 0; class O { has %.h; method m { $n++; %!h } }; my $o = O.new; $o.m<a><b> = 5; $o.m<a><b>++; $o.m<c>.push(1); $o.m<d e> = 2, 3; say $o.h.sort, $n;
+=== a-method-base-through-a-method
+my $n = 0; class O { has @.x is rw; has $.y is rw; method me { $n++; self } }; my $o = O.new(x => [1, 2], y => 1); $o.me.x[0] = 5; $o.me.x[1]++; $o.me.y = 2; $o.me.y++; $o.me.y .= succ; say $o.x, $o.y, $n;
+=== a-typed-method-base
+my $n = 0; class O { has Int @.x; method m { $n++; @!x } }; my $o = O.new(x => (1, 2)); $o.m[0] = 5; say $o.x, $n; try { $o.m[0] = 'no' }; say $!.^name, $o.x[0];
+=== a-native-method-base
+my $n = 0; class O { has int @.x; method m { $n++; @!x } }; my $o = O.new(x => (1, 2)); $o.m[0] = 5; $o.m[1]++; say $o.x.join(' '), $n;
+=== a-packed-method-base
+my $n = 0; my @p = (1..40); class O { has @.x; method m { $n++; @!x } }; my $o = O.new(x => @p); $o.m[3] = 'str'; $o.m[4] = 2.5; say $o.x[2..5], $n;
+=== a-list-base-refuses
+my $n = 0; class O { method m { $n++; (1, 2) } }; try { O.new.m[0] = 5 }; say $!.defined, $n;
+=== an-rw-method
+my $n = 0; class O { has $.y; method w is rw { $n++; $!y } }; my $o = O.new(y => [1, 2]); $o.w[0] = 5; $o.w[1]++; say $o.y, $n;
+=== an-rw-method-vivifies
+my $n = 0; class O { has $.y; method w is rw { $n++; $!y } }; my $o = O.new; $o.w[0] = 5; say $o.y, $n;
+=== an-rw-method-mutated
+my $n = 0; class O { has $.y; method w is rw { $n++; $!y } }; my $o = O.new(y => 1); $o.w .= succ; say $o.y, $n;
+=== an-operator-key
+my $i = 0; my @a = [1, 2], [3, 4]; @a[$i++][$i++] = 9; say @a, $i;
+=== an-operator-key-stepped
+my $i = 0; my @a = [1, 2], [3, 4]; @a[$i++][$i++]++; say @a, $i;
+=== an-operator-key-sliced
+my $i = 0; my @a = [1, 2], [3, 4]; @a[$i++][0, 1] = 8, 9; say @a, $i;
+=== an-operator-key-bound
+my $i = 0; my @a = 1, 2, 3; @a[$i++] := 9; @a[$i++] .= succ; say @a, $i;
+=== a-key-that-shifts
+my @k = <a b c d e>; my %h; %h{@k.shift}{@k.shift} = 1; %h{@k.shift}.push: 2; say %h.sort, @k;
+=== a-key-in-a-string
+my %h; my $n = 0; sub k { $n++; 0 }; %h{"a{k()}"}<b> = 5; %h{"a{k()}"}<b>++; say %h, $n;
+=== a-key-in-arithmetic
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k() + 1][0] = 5; @g[k() ?? 1 !! 0][0] = 6; @g[+k()][1] = 7; say @g, $n;
+=== a-key-in-a-do-block
+my @g = [1, 2], [3]; my $n = 0; @g[do { $n++; 0 }][0] = 5; say @g, $n;
+=== a-key-that-is-a-list
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; my @s = @g[k(), 1]; @s[k()][0] = 5; say @g, $n;
+=== a-key-with-a-whatever
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[* - 2 + k()][0] = 5; say @g, $n;
+=== a-key-that-dies
+my @g = [1, 2], [3]; my $n = 0; sub d { $n++; die 'x' }; try { @g[d()][0] = 5 }; try { @g[d()][0]++ }; try { @g[d()][0] .= succ }; say @g, $n;
+=== a-key-that-dies-in-an-argument
+my @g = [1, 2], [3]; my $n = 0; sub d { $n++; die 'x' }; sub r($x is rw) { $x = 5 }; try { r(@g[d()][0]) }; say @g, $n;
+=== a-key-method
+class K { has $.n = 0; method id { $!n++; 'a' } }; my $k = K.new; my %h; %h{$k.id}<b> = 1; %h{$k.id}<b>++; %h{$k.id}<c>.push(2); say %h<a>.sort, $k.n;
+=== order
+my $log = ''; sub l($t, $v) { $log ~= $t; $v }; my %h; %h{l('a', 'p')}{l('b', 'q')}{l('c', 'r')} = l('d', 1); say %h, $log;
+=== order-op-assign
+my $log = ''; sub l($t, $v) { $log ~= $t; $v }; my %h; %h{l('a', 'p')}{l('b', 'q')} += l('c', 1); %h{l('d', 'p')}{l('e', 'r')} //= l('f', 1); say %h<p>.sort, $log;
+=== order-bind
+my $log = ''; sub l($t, $v) { $log ~= $t; $v }; my %h; %h{l('a', 'p')}{l('b', 'q')} := l('c', 1); say %h, $log;
+=== order-push
+my $log = ''; sub l($t, $v) { $log ~= $t; $v }; my %h; %h{l('a', 'p')}{l('b', 'q')}.push(l('c', 1)); say %h, $log;
+=== order-operator-keys
+my $i = 0; my @a; @a[$i++][$i++] = $i++; say @a.raku, $i;
+=== order-a-variable-below
+my $i = 0; my @a; @a[$i][0] = $i++; say @a.raku, $i;
+=== order-a-variable-invocant
+class A { has $.y is rw }; my $i = 0; my @a = A.new, A.new; @a[$i].y = $i++; say @a.raku;
+=== a-recursive-key
+my @g = [0, 0, 0], [0, 0, 0], [0, 0, 0]; my $n = 0; sub r($i) { $n++; @g[r2($i)][0] = $i; $i }; sub r2($i) { $i ?? r($i - 1) + 1 !! 0 }; r(2); say @g, $n;
+=== a-recursive-right-side
+my %h; my $n = 0; sub k($d) { $n++; "k$d" }; sub f($d) { %h{k($d)}<v> = $d ?? f($d - 1) + 1 !! 10; %h{"k$d"}<v> }; say f(3), %h.sort, $n;
+=== a-deep-recursion
+my %h; my $n = 0; sub k($d) { $n++; $d }; sub f($d) { %h{k($d)}<v> = $d ?? f($d - 1) + 1 !! 0 }; say f(300), $n, %h.elems;
+=== a-loop
+my @g = [0, 0], [0, 0]; my $n = 0; sub k($i) { $n++; $i % 2 }; @g[k($_)][0] += $_ for ^6; @g[k($_)][1] = $_ for ^6; say @g, $n;
+=== threads
+my %h = (^4).map({ $_ => {c => 0} }); my atomicint $n = 0; sub k($i) { $n⚛++; $i }; await (^4).map: -> $t { start { %h{k($t)}<c>++ for ^50 } }; say %h.sort, $n;
+=== a-gather
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; my @t = gather { @g[k()][0] = 5; take @g[k()][0]++; take @g[k()][1] }; say @t, @g, $n;
+=== an-associative-object
+my $n = 0; class K does Associative { has %.d; method AT-KEY($k) { %!d{$k} //= K.new }; method ASSIGN-KEY($k, $v) { %!d{$k} = $v } }; sub k { $n++; 'a' }; my $o = K.new; $o{k()}<b> = 5; say $o.d<a>.d<b>, $n;
+=== a-ternary-place
+my @a = 1, 2; my @b = 3, 4; my $n = 0; sub t { $n++; True }; (t() ?? @a !! @b)[0] = 9; say @a, @b, $n;
+=== a-contextualized-place
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @(@g[k()])[0] = 5; @g[k()].[1] = 6; say @g, $n;
+=== a-declared-place
+my $n = 0; sub k { $n++; 0 }; (my @a)[k()][k()] = 5; say @a, $n;
+=== does-a-role
+role R { method hi { 'hi' } }; my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] does R; say @g[0][0].hi, $n;
+=== a-user-postfix-place
+sub postfix:<!!!>($x is rw) { $x = $x * 10 }; my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0]!!!; say @g, $n;
+=== a-user-op-assign
+sub infix:<plus>($a, $b) { $a + $b }; my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; @g[k()][0] plus= 4; say @g, $n;
+=== an-operator-key-of-a-native
+my int $i = 0; my @a = [1, 2], [3, 4]; @a[$i++][$i++] = 9; say @a, $i; my @b; my int $j = 0; @b[$j++] = $j; say @b, $j;
+=== an-operator-key-before-a-call
+my $i = 0; sub f { $i * 10 }; my @a; @a[$i++] = f(); my %h; %h{$i++} = f(); say @a, %h, $i;
+=== an-operator-key-before-a-call-below
+my $i = 0; sub f { $i * 10 }; my @a; @a[$i++][$i++] = f(); say @a.raku, $i;
+=== a-slice-key-below
+my @g = [1, 2, 3], [4]; my $n = 0; sub k { $n++; 0 }; sub s { $n++; (1, 2) }; @g[k()][s()] = 8, 9; say @g, $n;
+=== a-method-key-below
+class K { has $.n = 0; method id { $!n++; 0 } }; my $k = K.new; my @g = [1, 2], [3]; @g[$k.id][$k.id + 1] = 7; @g[$k.id][$k.id] = 6; say @g, $k.n;
+=== an-rw-argument-after-another
+my @g = [1, 2], [3, 4]; my $n = 0; sub k { $n++; 1 }; sub r($a, $x is rw) { $x = $a }; r(7, @g[k()][0]); r('s', @g[k()][1]); say @g, $n;
+=== in-a-loop-in-a-sub
+sub t(@g) { my $n = 0; my sub k { $n++; 0 }; for ^3 { @g[k()][1] = $_; @g[k()][0]++ }; $n }; my @g = [0, 0],; say t(@g), @g;
+=== in-a-method
+class C { has @.g = [0, 0], [0, 0]; has $.n = 0; method k { $!n++; 1 }; method go { @!g[self.k][self.k] = 5; @!g[self.k][0]++; self } }; my $c = C.new.go; say $c.g, $c.n;
+=== in-a-try
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++; 0 }; try { @g[k()][0] = 5; @g[k()][1] = die 'x' }; say @g, $n;
+=== an-rw-method-vivifies-stepped
+my $n = 0; class O { has $.y; method w is rw { $n++; $!y } }; my $o = O.new; $o.w[0] += 5; $o.w[1]++; say $o.y, $n; $o = O.new; $o.w<a><b> //= 3; $o.w<a><c>++; say $o.y<a>.sort, $n; $o = O.new; $o.w[1].push(3); say $o.y, $n;
+=== an-rw-method-through-a-proxy
+my $n = 0; my @s = 1, 2; class O { method w is rw { $n++; Proxy.new(FETCH => -> $ { @s }, STORE => -> $, $v { @s = $v }) } }; my $o = O.new; $o.w[0] = 5; $o.w[1]++; say @s, $n;
+=== an-rw-multi-method
+my $n = 0; class O { has $.y; multi method w(Int $i) is rw { $n++; $!y }; multi method w(Str $i) { $n++; [7, 8] } }; my $o = O.new(y => [1, 2]); $o.w(1)[0] = 5; $o.w('a')[0] = 6; say $o.y, $n;

@@ -6940,7 +6940,8 @@ bool Interpreter::elemStoreLane(Assign* a, Value& out, bool sink) {
     Expr* const ke = ix->index.get();
     const NK kk = ke->kind;
     Value kv;
-    const bool keyFirst = kk == NK::MethodCall || kk == NK::Call;
+    const bool keyFirst = kk == NK::MethodCall || kk == NK::Call ||   // (…and `$i++`, which the right side may read)
+                          (kk == NK::Unary && opEq(static_cast<Unary*>(ke)->op, static_cast<Unary*>(ke)->op[0] == '+' ? "++" : "--"));
     if (keyFirst) kv = subscriptKey(ke);
     Value rv = evalValueOf(a->value.get());
     // the key: a literal's text or number, a variable read where it is, anything else in `kv`
@@ -8671,20 +8672,6 @@ bool Interpreter::flatLoopBody(Block* b) {
 thread_local std::vector<Interpreter::ParkedSubscript>* Interpreter::parkedPtr_ = nullptr;
 static thread_local std::vector<Interpreter::ParkedSubscript> t_parked;   // what parkedPtr_ points at
 std::vector<Interpreter::ParkedSubscript>& Interpreter::parkedBind() { return *(parkedPtr_ = &t_parked); }
-
-// eval()'s side of the parked subscripts (Interpreter.h): this thread's answer
-// for `e`, collected once. Only called when some thread has one parked.
-bool Interpreter::takeParkedSubscript(const Expr* e, Value& out) {
-    auto& parked = pendingSubscripts();
-    for (size_t i = 0; i < parked.size(); i++)
-        if (parked[i].e == e && parked[i].frame == tctx().cur.get()) {   // this frame's, not a recursion's
-            out = std::move(parked[i].v);
-            parked.erase(parked.begin() + i);
-            pendingSubscriptsAny_.fetch_sub(1, std::memory_order_relaxed);
-            return true;
-        }
-    return false;
-}
 
 // The word-shaped infixes — the ones spelled as a bare identifier, which is also
 // a spelling a sub can have. THE list: the parser asks it wherever it has to

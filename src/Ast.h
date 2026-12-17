@@ -648,6 +648,7 @@ struct Call : Expr { // sub call by name: foo(args)  or  foo args
     // __stash__, cas, undefine, `atomic-…`): 1 yes, 0 no, -1 not yet decided.
     // See callSpecialName; a plain call skips every one of those compares.
     mutable DecidedOnce<signed char> specialName{-1};
+    mutable DecidedOnce<signed char> placeArgs{-1};   // an argument is a place found by running code (HeldPlaces.cpp)
     Call(): Expr(NK::Call) {}
 };
 
@@ -716,6 +717,7 @@ struct MethodCall : Expr {
     // they test — which fatalCheckedMethodCall takes without them (leanCallShape).
     // -1 undecided, 0 no, 1 yes (decided once, from the syntax)
     mutable DecidedOnce<signed char> leanCall{-1};
+    mutable DecidedOnce<signed char> places{-1};   // …the invocant (1), an argument (2)
     mutable SiteCache site;   // …and what such a call has learned of its invocants' classes (Interpreter::siteMethodCall)
     MethodCall(): Expr(NK::MethodCall) {}
 };
@@ -747,6 +749,7 @@ struct Index : Expr { // base[idx] or base{key}
     // Binary::fastShape — the SHAPE is cached, never the container or the index
     // value, both of which are read and checked on every evaluation.
     mutable DecidedOnce<signed char> fastShape{-1};
+    mutable DecidedOnce<signed char> placeRuns{-1};   // placeRuns(), HeldPlaces.cpp
     mutable DecidedOnce<long long> litIdx{0}; // the constant subscript, for shape 2 (same value from every thread)
     Index(): Expr(NK::Index) {}
 };

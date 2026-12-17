@@ -2610,7 +2610,7 @@ struct Codegen {
     // ---- expressions: return a C++ expression string of type Value ----
     std::string ex(Expr* e) {
         if (e == preEvalNode_) return preEvalCode_;   // already evaluated (emitCtlPath)
-        if (e == preKeyNode_) return preKeyCode_;     // (runtimeSlice)
+        if (auto h = held_.find(e); h != held_.end()) return h->second;   // (withHeldKeys, runtimeSlice)
         if (tryHere_ && e != fatalSkip_ && fatalCallSite(e)) {   // (under a `try`: see tryHere_)
             const Expr* saved = std::exchange(fatalSkip_, e); std::string r = "rtFatalCall(RT, " + ex(e) + ")";
             fatalSkip_ = saved; return r; }
@@ -3126,9 +3126,9 @@ struct Codegen {
             }
             case NK::Binary: {
                 auto* b = static_cast<Binary*>(e);
-                if (rereadInfix(b->op, b->lhs.get()) && preKeyNode_ != b->lhs.get()) {   // `($n += 2) * …` (codegen/Reread.cpp)
-                    std::string lc = ex(b->lhs.get()), rc = ex(b->rhs.get()), ap; auto k = std::exchange(preKeyNode_, b->lhs.get()); auto kc = std::exchange(preKeyCode_, std::string("__rl")); auto v = std::exchange(preEvalNode_, b->rhs.get()); auto vc = std::exchange(preEvalCode_, std::string("__rr"));
-                    ap = ex(b); preKeyNode_ = k; preKeyCode_ = kc; preEvalNode_ = v; preEvalCode_ = vc; return rereadOperands(b->lhs.get(), lc, rc, [&](Expr* t) { return natElemArg(t, ex(t)); }, ap); }
+                if (rereadInfix(b->op, b->lhs.get()) && !held_.count(b->lhs.get())) {   // `($n += 2) * …` (codegen/Reread.cpp)
+                    std::string lc = ex(b->lhs.get()), rc = ex(b->rhs.get()), ap; HeldKeys k = held_; held_[b->lhs.get()] = "__rl"; auto v = std::exchange(preEvalNode_, b->rhs.get()); auto vc = std::exchange(preEvalCode_, std::string("__rr"));
+                    ap = ex(b); held_ = std::move(k); preEvalNode_ = v; preEvalCode_ = vc; return rereadOperands(b->lhs.get(), lc, rc, [&](Expr* t) { return natElemArg(t, ex(t)); }, ap); }
                 // `$obj does Role`, `$x but Role`: a mixin, which the interpreter's
                 // own arm performs (the runtime operator table has no entry — compiled,
                 // it died "Unsupported operator 'does'")
@@ -3387,6 +3387,8 @@ struct Codegen {
                     for (auto& a : c->args)
                         if (hasStarLit(a.get())) unsupported("a Whatever-curry over " + c->name);
                 if (!c->callee) refuseRwCall(rwSubNames_, c->name, c->args);
+                if (const char* why = nullptr; !c->callee && rwSubs.count(c->name))
+                    if (const auto places = heldArgs(c, rwSubs.at(c->name), held_, why); !places.empty()) { if (why) unsupported(why); return holding(places, true, [&] { return ex(c); }); }
                 // `$n⚛++` lowers to a call named `atomic-fetch-inc`, and `cas`,
                 // which the interpreter takes as special forms on the CONTAINER:
                 // emitted as routine calls they died at run time ("Undefined
@@ -4154,8 +4156,7 @@ struct Codegen {
     // assignment `my $x = f($i) // next` stores what emitCtlPath computed
     // instead of evaluating its right side a second time. Null otherwise.
     const Expr* preEvalNode_ = nullptr;
-    const Expr* preKeyNode_ = nullptr;   // a subscript's key, evaluated already (runtimeSlice)
-    std::string preKeyCode_;
+    HeldKeys held_;   // subscripts' keys, evaluated already (withHeldKeys, runtimeSlice)
     // `@b[f()] = …`, `%h{$o.keys} = …`: what a call answers decides, as the
     // interpreter's assignment has it (its sliceSubscript) — a list is a slice,
     // which sliceStore stores, and anything else is the one key of the store
@@ -4163,10 +4164,8 @@ struct Codegen {
     std::string runtimeSlice(Assign* a) {
         auto* ix = static_cast<Index*>(a->target.get());
         const std::string k = gensym("__sk"), key = ex(ix->index.get());
-        const Expr* pn = std::exchange(preKeyNode_, ix->index.get());
-        std::string pc = std::exchange(preKeyCode_, k), one;
-        try { one = assignImpl(a); } catch (...) { preKeyNode_ = pn; preKeyCode_ = std::move(pc); throw; }
-        preKeyNode_ = pn; preKeyCode_ = std::move(pc);
+        std::string one; HeldKeys was = held_; held_[ix->index.get()] = k; try { one = assignImpl(a); } catch (...) { held_ = std::move(was); throw; }
+        held_ = std::move(was);
         const std::string base = ix->base->kind == NK::Call ? "__sb" : lvalueExpr(ix->base.get());
         return "([&]()->Value{ Value " + k + " = " + key + "; if (rtManyKey(" + k + ")) { ValueList __ks = rtSliceKeys(" +
                k + "); Value __sv = " + exArg(a->value.get()) + "; " +
@@ -5279,7 +5278,8 @@ struct Codegen {
         if (bv->declare || bv->name.size() < 2 || bv->name[0] != '$') return inner;
         return "rtViewSync(" + lvalueExpr(ix->base.get()) + ", " + inner + ")";
     }
-    std::string assign(Assign* a) { return viewSyncWrap(a->target.get(), assignImpl(a)); }
+    std::string assign(Assign* a) { return viewSyncWrap(a->target.get(), holding(storePlaces(a), ownKeyFirst(a), [&] { return assignImpl(a); })); }
+    std::string holding(const std::vector<Expr*>& places, bool ownKey, const std::function<std::string()>& emit) { return withHeldKeys(places, ownKey, held_, [this] { return gensym("__hk"); }, [this](Expr* k) { return ex(k); }, emit); }
     std::string assignImpl(Assign* a) {
         Expr* tgt = a->target.get();
         if (a->containerSigil) throw CodegenError{"a container-typed assignment (`=$=`, `=@=`, `=%=`)", /*routineWide=*/true};
@@ -5296,8 +5296,8 @@ struct Codegen {
                        coerceFor(tgt, exArg(a->value.get()), a->value.get()) + ")";
         }
         checkWritable(tgt);
-        if (a->op == "=" && tgt->kind == NK::Index && !preKeyNode_)
-            if (auto* ix = static_cast<Index*>(tgt); ix->index && !ix->multiDim && ix->adverb.empty() &&
+        if (a->op == "=" && tgt->kind == NK::Index)
+            if (auto* ix = static_cast<Index*>(tgt); ix->index && !held_.count(ix->index.get()) && !ix->multiDim && ix->adverb.empty() &&
                 ix->base->kind != NK::Unary && (ix->index->kind == NK::MethodCall || ix->index->kind == NK::Call))
                 return runtimeSlice(a);
         if (tgt->kind == NK::ListExpr)

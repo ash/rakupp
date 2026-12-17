@@ -2498,7 +2498,7 @@ ExprPtr Parser::keyBeforeValue(std::unique_ptr<Assign> a) {
         default: break;
     }
     // the variables each side reads and changes
-    struct Uses { std::set<std::string> read, changed; };
+    struct Uses { std::set<std::string> read, changed; bool calls = false; };
     std::function<void(Expr*, Uses&)> walk = [&](Expr* e, Uses& u) {
         if (!e) return;
         switch (e->kind) {
@@ -2512,9 +2512,9 @@ ExprPtr Parser::keyBeforeValue(std::unique_ptr<Assign> a) {
                     u.changed.insert(static_cast<VarExpr*>(x->target.get())->name);
                 walk(x->target.get(), u); walk(x->value.get(), u); return; }
             case NK::Binary: { auto* b = static_cast<Binary*>(e); walk(b->lhs.get(), u); walk(b->rhs.get(), u); return; }
-            case NK::MethodCall: { auto* m = static_cast<MethodCall*>(e);
+            case NK::MethodCall: { auto* m = static_cast<MethodCall*>(e); u.calls = true;
                 walk(m->inv.get(), u); for (auto& x : m->args) walk(x.get(), u); return; }
-            case NK::Call: for (auto& x : static_cast<Call*>(e)->args) walk(x.get(), u); return;
+            case NK::Call: u.calls = true; for (auto& x : static_cast<Call*>(e)->args) walk(x.get(), u); return;
             case NK::Index: { auto* i = static_cast<Index*>(e); walk(i->base.get(), u); walk(i->index.get(), u); return; }
             case NK::InterpStr: for (auto& p : static_cast<InterpStr*>(e)->parts) walk(p.get(), u); return;
             case NK::ListExpr: for (auto& x : static_cast<ListExpr*>(e)->items) walk(x.get(), u); return;
@@ -2532,6 +2532,8 @@ ExprPtr Parser::keyBeforeValue(std::unique_ptr<Assign> a) {
         return false;
     };
     if (!meets(val.changed, key.read) && !meets(key.changed, val.read)) return a;
+    // (below another subscript the keys run in order, this one among them: HeldPlaces.cpp)
+    if (ix->base->kind != NK::VarExpr && (key.calls || !key.changed.empty())) return a;
     const int line = a->line;
     static const std::string kKey = "$\x01subscript-key";
     auto decl = std::make_unique<VarExpr>(kKey); decl->declare = true; decl->line = line;

@@ -2,6 +2,7 @@
 // backend: which routines declare one, and which of those compiled code cannot
 // honour. Free functions over the AST, kept apart from Codegen.cpp, which is at
 // its size ceiling (tools/source-helpers/budget.txt).
+#include <algorithm>
 #include "../Codegen.h"
 #include "../CodegenElem.h"
 #include "../Ast.h"
@@ -223,6 +224,53 @@ std::string elemOpText(Index* ix, const char* fn, const std::string& op, const s
     return "([&]()->Value{ " + p.decls + "Value __ek = " + w.key(ix) + "; return " + fn + "(RT, " + op + ", " + p.peek +
            ", [&]()->Value&{ return " + p.place + "; }, __ek, " + (ix->isHash ? "true, " : "false, ") + name +
            ", [&]()->Value{ return " + rhs + "; }" + (via.empty() ? "" : ", [&](Value& __ua, const Value& __ub){ " + via + "; }") + "); }())";
+}
+
+static std::vector<Expr*> keysToHold(Expr* place, bool ownKey, const HeldKeys& held) {
+    PlaceNodes nodes;
+    std::vector<Expr*> keys;
+    placeNodes(place, ownKey, nodes);
+    for (size_t i = 0; i < nodes.n; i++)
+        if (nodes[i].key && !held.count(nodes[i].e) && !codegenHasStarLit(nodes[i].e)) keys.push_back(nodes[i].e);
+    return keys;
+}
+std::string withHeldKeys(const std::vector<Expr*>& places, bool ownKey, HeldKeys& held, const std::function<std::string()>& fresh,
+                         const std::function<std::string(Expr*)>& ex, const std::function<std::string()>& emit) {
+    struct Was { HeldKeys& h; HeldKeys old; ~Was() { h = std::move(old); } } was{held, held};
+    std::string taken;
+    for (Expr* p : places)
+        for (Expr* k : keysToHold(p, ownKey, held)) {
+            const std::string name = fresh();
+            taken += "Value " + name + " = " + ex(k) + "; ";
+            held[k] = name;
+        }
+    const std::string body = emit();
+    return taken.empty() ? body : "([&]()->Value{ " + taken + "return " + body + "; }())";
+}
+std::vector<Expr*> storePlaces(const Assign* a) {
+    const NK k = a->target->kind;
+    if (k == NK::Index ? a->op == "=" : k == NK::MethodCall && a->op != ":=") return {a->target.get()};
+    return {};
+}
+bool ownKeyFirst(const Assign* a) {
+    if (a->target->kind != NK::Index) return false;
+    auto* ix = static_cast<Index*>(a->target.get());
+    return (ix->base->kind != NK::VarExpr || !quietExpr(a->value.get())) && ix->index && !ix->multiDim && ix->index->kind != NK::Call && ix->index->kind != NK::MethodCall;
+}
+std::vector<Expr*> heldArgs(const Call* c, const std::vector<int>& rw, const HeldKeys& held, const char*& why) {
+    std::vector<Expr*> places;
+    size_t upTo = 0;
+    for (int i : rw)
+        if (i < (int)c->args.size() && !keysToHold(c->args[i].get(), true, held).empty()) {
+            places.push_back(c->args[i].get());
+            upTo = std::max(upTo, (size_t)i);
+        }
+    for (size_t i = 0; i < upTo; i++) {
+        const Expr* a = c->args[i].get();
+        if (!places.empty() && a->kind != NK::IntLit && a->kind != NK::StrLit && std::find(places.begin(), places.end(), a) == places.end())
+            why = "an argument before an `is rw` one whose subscript runs code";
+    }
+    return places;
 }
 
 } // namespace rakupp

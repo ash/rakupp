@@ -4,7 +4,8 @@
 #pragma once
 #include <functional>
 #include <string>
-#include "Ast.h"
+#include "HeldPlaces.h"
+#include <map>
 
 namespace rakupp {
 std::string containerNameOf(const Expr* e, char sigil);   // (InterpreterBinding.cpp)
@@ -53,4 +54,17 @@ struct ElemOpWith {
 const char* elemOpRefusal(const Index* ix);
 std::string elemOpText(Index* ix, const char* fn, const std::string& op, const std::string& name, const std::string& rhs,
                        const std::string& via, const ElemOpWith& w);   // (codegen/Operators.cpp)
+// The keys that run code on the way to `places`, taken into locals before what
+// `emit` writes, which names them through `held` (ex() asks it): the compiled
+// side of HeldPlaces.cpp
+using HeldKeys = std::map<const Expr*, std::string>;
+std::string withHeldKeys(const std::vector<Expr*>& places, bool ownKey, HeldKeys& held, const std::function<std::string()>& fresh,
+                         const std::function<std::string(Expr*)>& ex, const std::function<std::string()>& emit);
+// An assignment's: an `=` into an element, any into an attribute. The element's
+// own key comes before a right side that runs code (a call's: runtimeSlice).
+std::vector<Expr*> storePlaces(const Assign* a);
+bool ownKeyFirst(const Assign* a);
+// The `is rw` arguments of `c` such keys name; `why` when one would run before
+// an argument ahead of it
+std::vector<Expr*> heldArgs(const Call* c, const std::vector<int>& rw, const HeldKeys& held, const char*& why);
 }  // namespace rakupp

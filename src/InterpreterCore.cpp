@@ -10095,7 +10095,7 @@ static bool bindsBareValue(Interpreter& I, const Expr* e) {
 
 // An expression naming a SCALAR container: an element, or a `$` variable.
 // What one vivifies sits in that Scalar, itemized (`my $x; $x.push(1)` is `$[1]`).
-static bool scalarSlotExpr(const Expr* e) {
+bool scalarSlotExpr(const Expr* e) {
     if (!e) return false;
     if (e->kind == NK::Index) return true;
     if (e->kind != NK::VarExpr) return false;
@@ -11648,19 +11648,8 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         tctx().lvalueImmutableGist.clear();
     }
     ExecContext& tcx = tctx();   // one thread-local resolution — see execBlock
-    // `$a.VAR.history = ()` — an attribute of a Proxy SUBCLASS (see proxyAttrSlot)
-    if (e->kind == NK::MethodCall)
-        if (Value* ps = proxyAttrSlot(static_cast<MethodCall*>(e))) return ps;
-    // `++temp $c` / `temp $x = …` inside an expression: the temp (or let)
-    // saves the container, and what it answers is that container itself
-    if (e->kind == NK::Call) {
-        auto* c = static_cast<Call*>(e);
-        if ((c->name == "temp" || c->name == "let") && !c->callee && c->args.size() == 1 &&
-            c->args[0]->kind == NK::VarExpr) {
-            eval(e);
-            return lvalue(c->args[0].get(), asInvocant);
-        }
-    }
+    if (e->kind == NK::MethodCall || e->kind == NK::Call)
+        if (Value* s = callPlace(e, asInvocant)) return s;
     if (e->kind == NK::VarExpr) {
         auto* ve = static_cast<VarExpr*>(e);
         const VarDeclInfo& vd = ve->d();   // (its declaration fields, read many times below)
@@ -12738,15 +12727,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 if (ct != classes_.end()) invCls = ct->second.get();
             }
             if (invCls) {
-                Value* mv = invCls->findMethodForCall(mcName);
-                // a MULTI is rw when any candidate is (the dispatch picks which;
-                // a non-rw winner falls back to the held value) — Red's column
-                // methods `multi method num1(Mu:U:) is rw` return a Proxy
-                bool mvRw = mv && mv->t == VT::Code && mv->code() && mv->code()->ci().retRw;
-                if (!mvRw && mv && mv->t == VT::Code && mv->code() && mv->code()->ci().isMultiDispatcher)
-                    for (auto& cand : mv->code()->cold().candidates)
-                        if (cand.t == VT::Code && cand.code() && cand.code()->ci().retRw) { mvRw = true; break; }
-                if (mvRw) {
+                if (answersPlace(*invCls, mcName)) {
                     static thread_local Value rwHold;
                     ValueList args;
                     for (auto& a : mc->args) args.push_back(eval(a.get()));
@@ -14137,6 +14118,11 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
         static_cast<VarExpr*>(a->target.get())->d().declScope == "constant";
     Value r;
     ParkedSubscriptsScope parkedScope{*this};   // what evalAssignInner parks is gone after it
+    HeldPlace held(*this);
+    if (a->target->kind != NK::VarExpr) {
+        held.place(a->target.get(), true);   // (its own key runs before the right side too)
+        if (isBind && a->value && a->value->kind == NK::Index) held.place(a->value.get(), true);
+    }
     bool sameTypeOk = false;
     Value* ctSlot = constInit ? nullptr : compoundCheckSlot(a, sameTypeOk);
     if (ctSlot) {
@@ -23996,6 +23982,8 @@ Value Interpreter::evalBinary(Binary* b) {
     }
   armDoes:
     if (opEq(op, "does") || opEq(op, "but")) {
+        HeldPlace held(*this);   // (`does` writes the place it read)
+        if (opEq(op, "does") && b->lhs->kind != NK::VarExpr) held.place(b->lhs.get(), true, /*calls=*/true);
         Value base = eval(b->lhs.get());
         // an OBJECT is mixed into in place, so there is nothing to write back
         const bool baseIsObject = base.t == VT::Object && base.obj();
@@ -24401,6 +24389,8 @@ Value Interpreter::evalBinary(Binary* b) {
         }
         if (b->rhs->kind == NK::SubstLit) {
             auto* sub = static_cast<SubstLit*>(b->rhs.get());
+            HeldPlace held(*this);
+            held.place(b->lhs.get(), true, /*calls=*/true);
             Value l = eval(b->lhs.get());
             if (isTrSubst(sub->pattern)) { // tr/from/to/ — transliteration, returns a StrDistance
                 std::string before = l.toStr();
@@ -25899,6 +25889,8 @@ Value Interpreter::evalUnary(Unary* u) {
             }
         }
         if (Value nc; u->operand->kind != NK::Index && ncFieldUpdate(u->operand.get(), opEq(u->op, "++") ? "+=" : "-=", nullptr, u->postfix, nc)) return nc;   // (`$!n++` on a CStruct's number field)
+        HeldPlace held(*this);
+        if (u->operand->kind != NK::VarExpr) held.place(u->operand.get(), false);
         // `$obj<k>++` on a class that implements the container protocol reads
         // through its AT-KEY and writes back through its ASSIGN-KEY, exactly as
         // `$obj<k> = v` does. Resolving an lvalue instead handed back whatever
@@ -26588,6 +26580,8 @@ Value Interpreter::evalCall(Call* c) {
     // before anything of this one is alive
     if (RAKUPP_UNLIKELY(opEq(c->name, "die")) && plainDieCall(c)) return execDieStmt(c);
     if (RAKUPP_UNLIKELY(c->dotAmp) && !c->args.empty() && exprHasWhateverLit(c->args[0].get())) return dotAmpCurry(c);
+    HeldPlace held(*this);
+    if (RAKUPP_UNLIKELY(c->placeArgs != 0)) held.args(c);
     // `CORE::name(…)` / `&CORE::name(…)` names the BUILT-IN, past whatever the
     // program has put in scope under that name — and shadowing is exactly when
     // the form gets written. lizmat's Perl-builtin ports are all this shape
@@ -30390,7 +30384,7 @@ Value Interpreter::eval(Expr* e) {
     // shape and silently dropped 13.7% of what it was offered. The first eval
     // parks its answer here for the second one to collect, once.
     if (RAKUPP_UNLIKELY(pendingSubscriptsAny_.load(std::memory_order_relaxed) != 0))
-        if (Value v; takeParkedSubscript(e, v)) return v;
+        if (maybeParked(e)) if (Value v; takeParkedSubscript(e, v)) return v;
     // a node compiled to a handler runs it (Expr::handler); the switch is the
     // fallback for everything else
     if (Expr::EvalFn h = e->handler) return h(*this, e);
@@ -32022,6 +32016,8 @@ Value elemScalarRecord(Interpreter& I, const Value& guard, const Value& value); 
 
 Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
     auto* mc = static_cast<MethodCall*>(e);
+    HeldPlace held(*this);
+    if (!handedInv && mc->places != 0) held.method(mc);
     // `$node.left` — an attribute ACCESSOR on a plain user object is answered here, before the special
     // arms below, none of which a call of this shape can meet (plainShape; `.value` only while a binding's
     // raw tail is pending). A miss keeps the invocant, as fatalCheckedMethodCall's lean path hands its own.
