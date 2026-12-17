@@ -684,6 +684,13 @@ An object on either side, an enum, a Duration, a bound element, a result the
 container's type refuses, an index past the end and any `op=` while worker
 threads run go the full way.
 
+A compiled `op=` held the element's place while its right side ran, which
+may grow or clear the container. It now runs the right side first and looks
+the element up after (`RtElemOp`), unless that side is plain arithmetic over
+variables, which keeps the old shape and its speed. `%h<a> += f($i)` with an
+`f` that answers its argument costs about 360 instructions more an iteration;
+`%h{$k} //= v` on a key that is there costs 250 less.
+
 What is left of this task, in the order the numbers give: a bare block
 that writes its topic keeps the name map and the general path, and so do a
 block that says `next` and a WhateverCode; the loop still binds through

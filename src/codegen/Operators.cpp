@@ -3,6 +3,7 @@
 // honour. Free functions over the AST, kept apart from Codegen.cpp, which is at
 // its size ceiling (tools/source-helpers/budget.txt).
 #include "../Codegen.h"
+#include "../CodegenElem.h"
 #include "../Ast.h"
 #include "../UserInfix.h"
 #include <functional>
@@ -11,6 +12,8 @@
 #include <vector>
 
 namespace rakupp {
+
+bool codegenHasStarLit(Expr* e); bool codegenIsSliceSubscript(const Expr* i);   // (Whatever.cpp)
 
 // ---- the program's own operators (Codegen::lexOps_, and the JS backend's) ----
 
@@ -158,6 +161,68 @@ std::string coreTypedMultiRefusal(const std::vector<Program*>& units, const std:
         }
     }
     return "";
+}
+
+bool calmExpr(const Expr* e, const std::function<bool(const std::string&)>& declared) {
+    static const std::set<std::string> kCalm = {"+", "-", "*", "/", "%", "**", "div", "mod", "gcd", "lcm", "~", "x", "min", "max",
+        "==", "!=", "<", ">", "<=", ">=", "eq", "ne", "lt", "gt", "le", "ge", "+&", "+|", "+^", "+<", "+>", "%%"};
+    if (!e) return false;
+    switch (e->kind) {
+        case NK::IntLit: case NK::NumLit: case NK::StrLit: return true;
+        case NK::VarExpr: {
+            auto* v = static_cast<const VarExpr*>(e);
+            return !v->declare && v->name.size() > 1 && (v->name[0] == '$' || v->name[0] == '@' || v->name[0] == '%');
+        }
+        case NK::InterpStr:
+            for (auto& p : static_cast<const InterpStr*>(e)->parts) if (!p || p->kind != NK::StrLit) return false;
+            return true;
+        case NK::Binary: {
+            auto* b = static_cast<const Binary*>(e);
+            return kCalm.count(b->op) && !declared("infix:<" + b->op + ">") && calmExpr(b->lhs.get(), declared) && calmExpr(b->rhs.get(), declared);
+        }
+        case NK::Index: {
+            auto* ix = static_cast<const Index*>(e);
+            return !ix->multiDim && !ix->zen && !ix->semicolonSub && ix->adverb.empty() && calmExpr(ix->base.get(), declared) && calmExpr(ix->index.get(), declared);
+        }
+        default: return false;
+    }
+}
+
+const char* elemOpRefusal(const Index* ix) {
+    if (!ix->adverb.empty()) return "index adverb on assignment";
+    if (!ix->index || codegenIsSliceSubscript(ix->index.get())) return "assignment to a slice";
+    if (ix->multiDim) return "a multi-dimensional index in this position";
+    const NK bk = ix->base->kind;
+    return bk != NK::VarExpr && bk != NK::Index && bk != NK::Unary ? "assignment to nested index" : nullptr;
+}
+
+// How the generated code names the container: its place may be asked for
+// twice, so the subscripts on the way to it are taken once, into `decls`
+struct ElemPath { std::string decls, place, peek; };
+static ElemPath elemPath(Expr* e, const ElemOpWith& w) {
+    auto* ix = e->kind == NK::Index ? static_cast<Index*>(e) : nullptr;
+    if (!ix || elemOpRefusal(ix) || ix->base->kind == NK::Unary) {
+        const std::string place = w.place(e);   // (or it refuses)
+        if (!ix) return {"", place, "&" + place};
+        return {"Value& __eb = " + place + "; ", "__eb", "&__eb"};
+    }
+    w.note(ix->base.get());
+    ElemPath p = elemPath(ix->base.get(), w);
+    const std::string k = "__k" + std::to_string(p.decls.size()), args = ", " + k + (ix->isHash ? ", true)" : ", false)");
+    p.decls += "Value " + k + " = " + w.key(ix) + "; ";
+    const bool star = !ix->isHash && codegenHasStarLit(ix->index.get());
+    p.place = star ? "rtIndexRefW(" + p.place + ", " + k + ")" : "rtIndexRef(" + p.place + args;
+    p.peek = "rtElemPeek(" + p.peek + args;
+    return p;
+}
+std::string elemOpText(Index* ix, const char* fn, const std::string& op, const std::string& name, const std::string& rhs,
+                       const std::string& via, const ElemOpWith& w) {
+    const bool deref = ix->base->kind == NK::Unary;
+    w.note(deref ? nullptr : ix->base.get());
+    const ElemPath p = deref ? ElemPath{"Value& __eb = " + w.deref(ix) + "; ", "__eb", "&__eb"} : elemPath(ix->base.get(), w);
+    return "([&]()->Value{ " + p.decls + "Value __ek = " + w.key(ix) + "; return " + fn + "(RT, " + op + ", " + p.peek +
+           ", [&]()->Value&{ return " + p.place + "; }, __ek, " + (ix->isHash ? "true, " : "false, ") + name +
+           ", [&]()->Value{ return " + rhs + "; }" + (via.empty() ? "" : ", [&](Value& __ua, const Value& __ub){ " + via + "; }") + "); }())";
 }
 
 } // namespace rakupp

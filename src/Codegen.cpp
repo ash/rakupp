@@ -735,6 +735,7 @@ struct Codegen {
         if (multiDim || native)
             unsupported("`" + binop + "=` into a " + std::string(multiDim ? "multi-dimensional element" : "native scalar") +
                         " through the program's own " + nm);
+        if (tgt->kind == NK::Index) return elemOp(static_cast<Index*>(tgt), "rtElemVia", binop, rhs, upd);
         return "([&]()->Value&{ Value& __ua = " + lvalueExpr(tgt) + "; Value __ub = " + rhs + "; " + upd +
                "; return __ua; }())";
     }
@@ -1094,6 +1095,8 @@ struct Codegen {
         if (moduleMode_ || param || n[1] == '!' || n[1] == '.' || !plainArrays_.count(n)) return ask = true, ix;
         return nullptr;
     }
+    // (the key first where making it could move the container the base names)
+    std::string baseAndKey(Index* ix, const std::string& base) { const std::string b = "Value& __b = " + base + "; ", k = "Value __k = " + ex(ix->index.get()) + "; "; return calm(ix->base.get()) ? k + b : b + k; }
     std::string starKey(Index* ix, const std::string& k = "__k") { return hasStarLit(ix->index.get()) ? k + " = rtStarKey(__b, " + k + "); " : ""; }   // (`$b[*-1] = 3`)
     // …and whether a `for` over `e` may hand out a native array's elements,
     // by the same knowledge: an array declared plain here never does, nor does
@@ -1121,7 +1124,7 @@ struct Codegen {
         const std::string other = !ask ? "" : " " + star + "RtElemRw __w(RT, __b, __k, false, " + cesc(elemName(ix)) + ", " +   // (not native after all)
             cesc(std::string(postfix ? "postfix" : "prefix") + ":<" + (up ? "++" : "--") + ">") +
             "); Value& _r = __w.r; Value _o = _r; _r = " + step + "; " + (postfix ? "return rtStepOld(std::move(_o));" : "return _r;");
-        return "([&]()->Value{ Value& __b = " + base + "; Value __k = " + ex(ix->index.get()) + "; " +
+        return "([&]()->Value{ " + baseAndKey(ix, base) +
                (ask ? "if (rtNatArr(RT, __b)) { " + native + " }" + other : native) + " }())";
     }
     static void refuseDeclTraits(const VarExpr* v) {
@@ -3597,6 +3600,9 @@ struct Codegen {
                     if (m->methodExpr->kind == NK::VarExpr) mv = "methodVarInvocable(RT, " + mv + ")";   // (`.$m()`: a Str is no name)
                     if (m->mutate) { // $x .= &f — rebind the invocant to the result
                         checkWritable(m->inv.get());
+                        if (m->inv->kind == NK::Index)
+                            return elemOp(static_cast<Index*>(m->inv.get()), "rtElemVia", ".", "Value()", "Value __m = " + mv +
+                                          "; __ua = rtIndirectMethod(RT, __ua, __m, " + argsVL(m->args) + ", " + cesc(pfx) + ", false)");
                         return "([&]()->Value{ " + rwPlace(m->inv.get(), "__r") + "; Value __m = " + mv +
                                "; __r = " + coerceFor(m->inv.get(), "rtIndirectMethod(RT, __r, __m, " + argsVL(m->args) +
                                ", " + cesc(pfx) + ", false)") + "; return __r; }())";
@@ -3620,6 +3626,9 @@ struct Codegen {
                     checkWritable(m->inv.get());
                     // …through the container's assignment: `%h .= map(…)` stores
                     // a Hash built from the Seq, as `%h = %h.map(…)` would
+                    if (m->inv->kind == NK::Index)
+                        return elemOp(static_cast<Index*>(m->inv.get()), "rtElemVia", ".", "Value()",
+                                      "__ua = rtItemized(RT.methodCall(__ua, " + cesc(name) + ", " + argsVL(m->args) + "))");
                     return "([&]()->Value{ " + rwPlace(m->inv.get(), "__r") + "; __r = " +
                            coerceFor(m->inv.get(), "RT.methodCall(__r, " + cesc(name) + ", " + argsVL(m->args) + ")") +
                            "; return __r; }())";
@@ -4901,10 +4910,26 @@ struct Codegen {
     }
     std::string usePlace(Expr* e, char use) { if (e->kind == NK::Index) elemUse_ = use; return lvalueExpr(e); }
     std::string rwPlace(Expr* e, const std::string& r) { return placeRef(r, usePlace(e, 'w')); }
+    bool calm(const Expr* e) const { return calmExpr(e, [this](const std::string& n) { return opDeclared(n); }); }
+    // `@$h`, `%$h`, `@(@aoa[1])` under a subscript that writes
+    std::string derefPlace(Index* ix) {
+        auto* cu = static_cast<Unary*>(ix->base.get());
+        const bool arr = cu->op == "ctx@", hsh = cu->op == "ctx%" || cu->op == "ctx%{}";
+        if ((!arr && !hsh) || hsh != ix->isHash || !cu->operand || ix->multiDim ||
+            !((cu->operand->kind == NK::VarExpr && static_cast<VarExpr*>(cu->operand.get())->name[0] == '$') || cu->operand->kind == NK::Index))
+            unsupported("assignment to nested index");
+        return "rtDerefRef(" + lvalueExpr(cu->operand.get()) + ", " + (hsh ? "true" : "false") + ")";
+    }
+    // `C[k] op= EXPR` by way of RtElemOp (elemOpText, codegen/Operators.cpp)
+    std::string elemOp(Index* ix, const char* fn, const std::string& op, const std::string& rhs, const std::string& via = "") {
+        if (const char* why = elemOpRefusal(ix)) unsupported(why);
+        return elemOpText(ix, fn, cesc(op), cesc(elemName(ix)), rhs, via, {[this](Expr* e) { return lvalueExpr(e); }, [this](Index* i) { return derefPlace(i); },
+            [this](Index* i) { return !i->isHash && hasStarLit(i->index.get()) ? exArg(i->index.get()) : ex(i->index.get()); }, [this](const Expr* e) { noteIndexWrite(e); }});
+    }
     std::string elemPlace(Index* ix, const std::string& base, char use, const std::string& stepOp) {
         const bool star = !ix->isHash && hasStarLit(ix->index.get());
         if (star && !use) return "rtIndexRefW(" + base + ", " + exArg(ix->index.get()) + ")";
-        return elemCall(use, base, star ? exArg(ix->index.get()) : ex(ix->index.get()), ix->isHash, cesc(elemName(ix)), stepOp.empty() ? "" : cesc(stepOp));
+        return elemCall(use, base, star ? exArg(ix->index.get()) : ex(ix->index.get()), ix->isHash, cesc(elemName(ix)), stepOp.empty() ? "" : cesc(stepOp), !calm(ix->index.get()) && calm(ix->base.get()));
     }
     std::string lvalueExpr(Expr* e) {
         // only the outermost place a step resolves is the one it writes
@@ -4951,16 +4976,7 @@ struct Codegen {
             // (rtIndexRef returns an autovivifying Value&, so the chain is natural)
             // `@$h[$i] = v` / `%$h<k>++`: the base is the Array (Hash) the scalar
             // holds — never autovivified, as `$h[$i]` would be (#122)
-            if (ix->base->kind == NK::Unary) {
-                auto* cu = static_cast<Unary*>(ix->base.get());
-                bool arr = cu->op == "ctx@", hsh = cu->op == "ctx%" || cu->op == "ctx%{}";
-                if ((arr || hsh) && hsh == ix->isHash && cu->operand && !ix->multiDim &&
-                    ((cu->operand->kind == NK::VarExpr && static_cast<VarExpr*>(cu->operand.get())->name[0] == '$') ||
-                     cu->operand->kind == NK::Index)) {   // `@(@aoa[1])[0] = v`
-                    std::string base = "rtDerefRef(" + lvalueExpr(cu->operand.get()) + ", " + (hsh ? "true" : "false") + ")";
-                    return elemPlace(ix, base, use, "");
-                }
-            }
+            if (ix->base->kind == NK::Unary) return elemPlace(ix, derefPlace(ix), use, "");
             if (ix->base->kind != NK::VarExpr && ix->base->kind != NK::Index)
                 unsupported("assignment to nested index");
             // `@a[*-1] = v`: the subscript counts from the END — resolved against
@@ -5462,8 +5478,8 @@ struct Codegen {
         if (a->op == "=" && moduleMode_ && nix) {   // (…and an element of a native array, nativeElemTarget)
             noteIndexWrite(nix->base.get());
             const std::string base = lvalueExpr(nix->base.get());
-            return "([&]() -> Value { Value __kv = " + coerceFor(tgt, rhs, a->value.get()) + "; Value& __b = " + base +
-                   "; Value __k = " + ex(nix->index.get()) + "; " + starKey(nix) + "if (rtNatArr(RT, __b)) return rtElemStoreN(RT, __b, __k, "
+            return "([&]() -> Value { Value __kv = " + coerceFor(tgt, rhs, a->value.get()) + "; " + baseAndKey(nix, base) +
+                   starKey(nix) + "if (rtNatArr(RT, __b)) return rtElemStoreN(RT, __b, __k, "
                    "std::move(__kv), '='); return rtElem(RT, __b, __k, false, " + cesc(elemName(nix)) + ").kept("
                    "std::move(__kv)); }())";
         }
@@ -5473,8 +5489,8 @@ struct Codegen {
             noteIndexWrite(nix->base.get());
             const std::string base = lvalueExpr(nix->base.get());
             if (ask)
-                return "([&]()->Value{ Value __v = " + coerceFor(tgt, rhs, a->value.get()) + "; Value& __b = " + base +
-                       "; Value __k = " + ex(nix->index.get()) + "; " + starKey(nix) + "if (rtNatArr(RT, __b)) return rtElemStoreN(RT, __b, "
+                return "([&]()->Value{ Value __v = " + coerceFor(tgt, rhs, a->value.get()) + "; " + baseAndKey(nix, base) +
+                       starKey(nix) + "if (rtNatArr(RT, __b)) return rtElemStoreN(RT, __b, "
                        "__k, std::move(__v), '='); return rtElem(RT, __b, __k, false, " + cesc(elemName(nix)) + ") = std::move(__v); }())";
             return "([&]()->Value{ Value __v = " + coerceFor(tgt, rhs, a->value.get()) + "; return rtElemStoreN(RT, " +
                    base + ", " + ex(nix->index.get()) + ", std::move(__v), '='); }())";
@@ -5499,36 +5515,23 @@ struct Codegen {
         // The indices are evaluated ONCE, into a list both calls use.
         if (tgt->kind == NK::Index && static_cast<Index*>(tgt)->multiDim) {
             auto* ix = static_cast<Index*>(tgt);
-            std::string fb = fastBin(binop);
-            std::string nv = binop == "||" ? "RT.boolify(__r) ? __r : (" + rhs + ")"
-                           : binop == "&&" ? "RT.boolify(__r) ? (" + rhs + ") : __r"
-                           : binop == "//" ? "!rtIsDefined(__r) ? (" + rhs + ") : __r"
-                           : binop == "~"  ? "applyArith(\"~\", __r, " + rhs + ")"
-                           : binop == ","  ? "([&]{ Value __c = __r; rtCommaAssign(__c, " + rhs + "); return __c; }())"
-                           : !userOpFn("infix:<" + ubinop + ">").empty()
-                                           ? "rtUserInfix(" + userOpPtr(userOpFn("infix:<" + ubinop + ">")) +
-                                             ", " + cesc(binop) + ", __r, " + rhs + ")"
-                           : !fb.empty()   ? fb + "(__r, " + rhs + ")"
-                           : "applyArith(" + cesc(binop) + ", __r, " + rhs + ")";
-            return "([&]()->Value{ Value& __b = " + lvalueExpr(ix->base.get()) + ";"
-                   " ValueList __ix{" + multiDimArgs(ix) + "};"
-                   " Value __r = RT.methodCall(__b, \"AT-POS\", __ix); __r = " + nv + ";"
-                   " ValueList __as = __ix; __as.push_back(__r);"
-                   " RT.methodCall(__b, \"ASSIGN-POS\", __as); return __r; }())";
+            return "rtDimsOp(RT, " + cesc(binop) + ", " + lvalueExpr(ix->base.get()) + ", ValueList{" + multiDimArgs(ix) +
+                   "}, [&]()->Value{ return " + rhs + "; })";
         }
-        // compound assignment to an index binds the slot once (avoids double side effects)
+        // Compound assignment to an element: where the right side and the subscripts
+        // are no more than arithmetic over variables, the place is taken once. One that
+        // may run code, and a short-circuit, goes through RtElemOp, which looks after it.
         if (tgt->kind == NK::Index) {
-            std::string fb = binop == "*" || binop == "~" || binop == "," ? std::string() : fastBin(binop); // see `*=` note below
-            std::string nv = binop == "||" ? "RT.boolify(__r) ? __r : (" + rhs + ")"
-                           : binop == "&&" ? "RT.boolify(__r) ? (" + rhs + ") : __r"
-                           : binop == "//" ? "!rtIsDefined(__r) ? (" + rhs + ") : __r"
-                           : !fb.empty() ? fb + "(__r, " + rhs + ")"
-                           : "applyArith(" + cesc(binop) + ", __r, " + rhs + ")";
-            const bool into = fb.empty() && binop != "||" && binop != "&&" && binop != "//";
-            const std::string op = binop == "~" ? "rtCatAssign(__r, " + rhs + ");"   // in place (O(n) string building)
-                                 : binop == "," ? "rtCommaAssign(__r, " + rhs + ");"  // the metaop over `infix:<,>`
-                                 : into ? "applyArithInto(" + cesc(binop) + ", __r, " + rhs + ");"
-                                 : "__r = " + nv + ";";
+            auto* ix = static_cast<Index*>(tgt);
+            const bool cond = binop == "||" || binop == "&&" || binop == "//";
+            if (cond || !calm(a->value.get()) || !calm(ix)) return elemOp(ix, cond ? "rtElemCond" : "rtElemOp", binop, rhs);
+            const std::string fb = binop == "*" || binop == "~" || binop == "," ? std::string() : fastBin(binop); // see `*=` note below
+            const bool lit = a->value->kind == NK::IntLit || a->value->kind == NK::NumLit || a->value->kind == NK::StrLit;
+            const std::string v = lit ? rhs : "__v", take = lit ? "" : a->value->kind == NK::VarExpr ? "RtMaybe __vh; const Value& __v = rtFetched(" + rhs + ", __vh); " : "const Value __v = rtElemValue(" + rhs + "); ";
+            const std::string op = binop == "~" ? "rtCatAssign(__r, " + v + ");"   // in place (O(n) string building)
+                                 : binop == "," ? "rtCommaAssign(__r, " + v + ");"  // the metaop over `infix:<,>`
+                                 : fb.empty() ? "applyArithInto(" + cesc(binop) + ", __r, " + v + ");"
+                                 : "__r = " + fb + "(" + (opStartsItself(binop) ? "__r" : "rtOpLeft(__r, " + cesc(binop) + ")") + ", " + v + ");";
             // (an element of a native array: computed on its value, and stored
             // as through the element's container, rtElemStoreN 'o')
             if (nix) {
@@ -5541,16 +5544,16 @@ struct Codegen {
                     ? "t_keptItem = {}; RtElemRw __w(RT, __b, __ek, false, " + cesc(elemName(nix)) + "); Value& __r = __w.r; RtKept __k(__r); " + op +
                       " __k.check(RT, __r); return __r;"
                     : "RtElemRw __w(RT, __b, __ek, false, " + cesc(elemName(nix)) + "); Value& __r = __w.r; " + op + " return __w.done();";
-                return "([&]()->Value{ Value& __b = " + base + "; Value __ek = " + ex(nix->index.get()) + "; " + starKey(nix, "__ek") +
+                return "([&]()->Value{ " + take + "Value& __b = " + base + "; Value __ek = " + ex(nix->index.get()) + "; " + starKey(nix, "__ek") +
                        (ask ? "if (rtNatArr(RT, __b)) { " + native + " } " + other : native) + " }())";
             }
             const std::string ref = rwPlace(tgt, "__r");
             // (in a module routine, through a kept item for a typed variable,
             // the result is checked, and a refusal leaves the old value: RtKept)
             if (moduleMode_)
-                return "([&]()->Value{ t_keptItem = {}; " + ref + "; RtKept __k(__r); " + op +
+                return "([&]()->Value{ " + take + "t_keptItem = {}; " + ref + "; RtKept __k(__r); " + op +
                        " __k.check(RT, __r); return __r; }())";
-            return "([&]()->Value{ " + ref + "; " + op + placeDone(ref, "__r") + " }())";
+            return "([&]()->Value{ " + take + ref + "; " + op + placeDone(ref, "__r") + " }())";
         }
         std::string lhs = lvalueExpr(tgt);
         // `$n op= V` into a native scalar is `$n = $n op V`, stored as any
@@ -5572,33 +5575,30 @@ struct Codegen {
             return lhs + " = rtNativeStoreLike(" + lhs + ", " + val + ", " + cesc(tv->name) + ", " +
                    (nativeOp && binop != "div" && binop != "%" && binop != "mod" ? "true" : "false") + ")";
         }
+        // (what a short-circuit stores is stored as `=` stores it: a list is one item, a Nil the default)
+        if (binop == "||" || binop == "&&" || binop == "//")
+            return "([&]()->Value&{ Value& __l = " + lhs + "; if (" + (binop == "//" ? "!rtDefinedQ(RT, " : binop == "||" ? "!RT.boolify(" : "RT.boolify(") +
+                   "__l)) __l = " + coerceFor(tgt, rhs, a->value.get()) + "; return __l; }())";
         // …and into a scalar whose declaration checks what it holds, `$x = $x op V`
         if (tgt->kind == NK::VarExpr) {
             const std::string fb = fastBin(binop);
             const std::string nv =
-                binop == "||" ? "(RT.boolify(" + lhs + ") ? " + lhs + " : (" + rhs + "))"
-              : binop == "&&" ? "(RT.boolify(" + lhs + ") ? (" + rhs + ") : " + lhs + ")"
-              : binop == "//" ? "(!rtIsDefined(" + lhs + ") ? (" + rhs + ") : " + lhs + ")"
-              : binop == ","  ? "([&]{ Value __c = " + lhs + "; rtCommaAssign(__c, " + rhs + "); return __c; }())"
-              : !fb.empty()   ? fb + "(" + lhs + ", " + rhs + ")" : "applyArith(" + cesc(binop) + ", " + lhs + ", " + rhs + ")";
+                binop == ","  ? "([&]{ Value __c = " + lhs + "; rtCommaAssign(__c, " + rhs + "); return __c; }())"
+              : !fb.empty() && opStartsItself(binop) ? fb + "(" + lhs + ", " + rhs + ")"
+              : "([&]{ Value __c = " + lhs + "; return applyArithInto(" + cesc(binop) + ", __c, " + rhs + "); }())";
             if (std::string st = checkedStore(tgt, nv); st != nv) return lhs + " = " + st;
         }
-        if (binop == "||") return lhs + " = RT.boolify(" + lhs + ") ? " + lhs + " : (" + rhs + ")";
-        if (binop == "&&") return lhs + " = RT.boolify(" + lhs + ") ? (" + rhs + ") : " + lhs;
-        if (binop == "//") return lhs + " = !rtIsDefined(" + lhs + ") ? (" + rhs + ") : " + lhs;
         if (binop == "~") // in-place append (O(n) string building) — default, not -O-gated
             return "([&]()->Value&{ rtCatAssign(" + lhs + ", " + rhs + "); return " + lhs + "; }())";
-        // `,=` is the metaop over `infix:<,>`: the same rtCommaAssign the
-        // interpreter calls, so a compiled binary cannot mean something else by it
-        // (it used to reach applyArith and die "Unsupported operator ','").
+        // `,=` is the metaop over `infix:<,>`: the rtCommaAssign the interpreter calls
         if (binop == ",")
             return "([&]()->Value&{ rtCommaAssign(" + lhs + ", " + rhs + "); return " + lhs + "; }())";
         // `*=` skips the -O shortcut on purpose: `lhs = rtMul(lhs, rhs)` names the
         // destination twice and so can never multiply over it, and rtMul's inline
         // small-Int case is the first thing applyArith tests anyway, so
         // applyArithInto gives up nothing and gains the BigInt in-place path.
-        if (std::string f = fastBin(binop); !f.empty() && binop != "*")
-            return lhs + " = " + f + "(" + lhs + ", " + rhs + ")"; // -O
+        if (std::string f = fastBin(binop); !f.empty() && binop != "*" && (opStartsItself(binop) || calm(a->value.get())))
+            return lhs + " = " + f + "(" + (opStartsItself(binop) ? lhs : "rtOpLeft(" + lhs + ", " + cesc(binop) + ")") + ", " + rhs + ")"; // -O
         // applyArithInto, not `lhs = applyArith(...)`: same result, but the
         // destination is named once, so a BigInt accumulator can be multiplied
         // over instead of copied in and out (rtMulAssignBig).

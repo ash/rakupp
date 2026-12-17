@@ -2878,6 +2878,25 @@ std::unique_lock<std::recursive_mutex> Interpreter::lockStripe(const void* p) {
     return std::unique_lock<std::recursive_mutex>(m);
 }
 
+// What `op=` starts an undefined target from, the operator's answer to no
+// operands: `my $x; $x *= 2` is 1 * 2. False where the operator has its own
+// way with an undefined left side (`max`, `+|`); one that has no such answer
+// refuses. The interpreter's `op=` and a compiled one's ask here.
+bool opNeutral(const std::string& op, Value& out) {
+    if (op == "*" || op == "**" || op == "%%") out = Value::integer(1);
+    else if (op == "~") out = Value::str("");
+    else if (op == "+" || op == "-") out = Value::integer(0);
+    else if (op == "+&") out = Value::integer(-1);
+    else if (op == "%" || op == "x" || op == "/" || op == "gcd" || op == "+<" || op == "+>")
+        throw RakuError{Value::typeObj("X::NoZeroArgMeaning"), "No zero-argument meaning for: infix:" +
+                        (op[0] == '+' ? "\xC2\xAB" + op + "\xC2\xBB" : "<" + op + ">")};
+    else if (op == "div" || op == "mod")
+        throw RakuError{Value::typeObj("X::AdHoc"), "Too few positionals passed; expected 2 arguments but got 0"};
+    else if (isSetOpStr(op) && !isSetPredicateStr(op)) out = setEmpty(setOpMinTier(op));
+    else return false;
+    return true;
+}
+void rtOpStart(const char* op, Value& dst) { Value n; if (opNeutral(op, n)) dst = std::move(n); }
 // `$x OP= y` by the operator, the last arm of both OP= paths: the big multiply
 // in place when it applies (it refuses while workers are live), else
 // applyArith over slotView, stored back with slotStore. The op's type picks

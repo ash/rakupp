@@ -17430,7 +17430,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             // (through an alias, `my $x := @a[0]; $x ||= 5`, the value is the element's)
             const auto aliasOf = [&](const Value* p) { return p && p->t == VT::Hash && p->hashKind == proxyKind() && p->hash(); };
             Value cur = aliasOf(lv) ? deproxy(*lv) : lv ? *lv : eval(a->target.get());
-            bool keep = scOr ? cur.truthy() : scAnd ? !cur.truthy()
+            bool keep = scOr ? boolify(cur) : scAnd ? !boolify(cur)
                       : scAt ? !topicDefined(cur) : topicDefined(cur);
             // a `$`-variable target answers its CONTAINER: a List it holds
             // stays one item (`@p = $a or= 3, 4` makes @p[0] the List)
@@ -17440,6 +17440,16 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             auto itemize = [&](Value v) { if (scalarTarget && (v.t == VT::Array || v.t == VT::Hash)) v.itemized = true; return v; };
             if (keep) return sink ? Value::any() : itemize(cur);
             Value rhs = rhsOf(a); lv = scHome.now(lv);
+            // (a Nil is the variable's default, as `=` has it: that assignment)
+            if (rhs.t == VT::Nil && scalarTarget && !static_cast<VarExpr*>(a->target.get())->declare) {
+                Assign set;
+                set.op = "="; set.simpleSlot = 0;
+                set.target = std::make_unique<VarExpr>(static_cast<VarExpr*>(a->target.get())->name);
+                set.value = std::make_unique<VarExpr>("$\x01v");
+                Value out;
+                elemStoreHeld(&set, std::move(rhs), nullptr, Value(), out, sink);
+                return out;
+            }
             if (!lv) {
                 if (scElem) tctx().lastLvalueElemType.clear();
                 try { lv = lvalue(a->target.get()); } catch (RakuError&) {}
@@ -17586,7 +17596,9 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     if (lv->readonly)
         { if (topicTarget(a->target.get())) throwNotWritable(*lv); throwNotWritableOp(*this, *lv); }
     Value rhs = rhsOf(a);
-    if (Value* p = opElemHome.now(lv); p != lv) { lv = p; mirrorG2.lv = p; if (opViewMirror.lv) opViewMirror.lv = p; }
+    auto elemAgain = [&] { if (Value* p = opElemHome.now(lv); p != lv) { lv = p; mirrorG2.lv = p; if (opViewMirror.lv) opViewMirror.lv = p; } };
+    elemAgain();
+    auto storeCall = [&](const Value& f, ValueList args) { Value nv = callCallable(f, std::move(args)); elemAgain(); slotStore(lv, std::move(nv)); };   // (it may grow the array too)
     rhs.readonly = rhs.immutableBind = false;                  // the flag marks the container, not the value
     // a Proxy-bound target (`$a := $x`) routes OP= through FETCH/STORE so the
     // update reaches the underlying container instead of clobbering the Proxy
@@ -17702,15 +17714,15 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     bool overloaded = false;
     if (lv->t == VT::Object || rhs.t == VT::Object) {
         if (Value* f = tctx().cur->find("&infix:<" + look + ">"))
-            try { slotStore(lv, callCallable(*f, ValueList{slotRead(lv), rhs})); overloaded = true; }
+            try { storeCall(*f, ValueList{slotRead(lv), rhs}); overloaded = true; }
             catch (RakuError& e) { if (!infixDeclined(e)) throw; }
     }
     // …and over CORE operands it meets the built-in exactly as `$t + x` does:
     // `multi infix:<+>(Int, Int $b where * > 100)` takes `$t += 200` too
     else if (RAKUPP_UNLIKELY(lexShadowPossible(look))) {
         Value uv, cur = slotRead(lv);   // (a copy: the dispatch runs user code)
-        if (Value* f = lexShadowedInfix(look, cur, rhs)) { slotStore(lv, callCallable(*f, ValueList{cur, rhs})); overloaded = true; }
-        else if (userInfixOverCore(look, cur, rhs, uv)) { slotStore(lv, std::move(uv)); overloaded = true; }
+        if (Value* f = lexShadowedInfix(look, cur, rhs)) { storeCall(*f, ValueList{cur, rhs}); overloaded = true; }
+        else if (userInfixOverCore(look, cur, rhs, uv)) { elemAgain(); slotStore(lv, std::move(uv)); overloaded = true; }
     }
     // an undefined value appended (`$s ~= $u`) warns as the operand of `~` it is
     if (!overloaded && binop == "~" && uninitOperand(rhs)) {
@@ -17720,17 +17732,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     // An undefined target autovivifies with the operator's NEUTRAL element:
     // `my $x; $x *= 2` is 1*2 == 2, `+=` starts from 0, `~=` from ''.
     if (!overloaded && (lv->t == VT::Any || lv->t == VT::Nil || lv->t == VT::Type)) {
-        if (binop == "*" || binop == "**" || binop == "%%") slotStore(lv, Value::integer(1));
-        else if (binop == "~") slotStore(lv, Value::str(""));
-        // …and an operator with NO neutral element refuses (Rakudo's zero-arg candidate)
-        else if (binop == "%" || binop == "x" || binop == "/" || binop == "gcd" || binop == "+<" || binop == "+>")
-            throw RakuError{Value::typeObj("X::NoZeroArgMeaning"), "No zero-argument meaning for: infix:" +
-                            (binop[0] == '+' ? "\xC2\xAB" + binop + "\xC2\xBB" : "<" + binop + ">")};
-        else if (binop == "div" || binop == "mod")
-            throw RakuError{Value::typeObj("X::AdHoc"), "Too few positionals passed; expected 2 arguments but got 0"};
-        else if (binop == "+&") slotStore(lv, Value::integer(-1));
-        else if (binop == "+" || binop == "-") slotStore(lv, Value::integer(0));
-        else if (isSetOpStr(binop) && !isSetPredicateStr(binop)) slotStore(lv, setEmpty(setOpMinTier(binop)));
+        if (Value n; opNeutral(binop, n)) slotStore(lv, std::move(n));   // (or refuses: no neutral element)
     }
     // `$s ~= $obj` honours a user-defined Str method, exactly like binary `~`
     // (XML::Document.Str appends its root element object this way)
@@ -17771,7 +17773,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         // (so `$m mx= 9` works for any operands, not just objects)
         else try { opAssignArith(lv, binop, rhs); }
         catch (RakuError&) {
-            if (Value* f = tctx().cur->find("&infix:<" + look + ">")) slotStore(lv, callCallable(*f, ValueList{slotRead(lv), rhs}));
+            if (Value* f = tctx().cur->find("&infix:<" + look + ">")) storeCall(*f, ValueList{slotRead(lv), rhs});
             else throw;
         }
         if (arrayTarget && lv->t != VT::Array) {

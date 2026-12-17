@@ -4,6 +4,7 @@
 #include "InterpreterParts.h"
 #include "PlainValue.h"
 #include "CallLanes.h"
+#include <charconv>
 #include <map>
 #include <mutex>
 #include <tuple>
@@ -6856,7 +6857,7 @@ static bool elemLaneKeyPlain(const Value& k) {
     return (k.t == VT::Int || k.t == VT::Str) && k.pk_ == PK::None && !k.x_ && k.hashKind.empty() && !k.natBits();
 }
 static std::string_view intKeyText(long long i, char (&buf)[24]) {
-    return {buf, (size_t)std::snprintf(buf, sizeof buf, "%lld", i)};
+    return {buf, (size_t)(std::to_chars(buf, buf + sizeof buf, i).ptr - buf)};
 }
 
 extern std::atomic<int> g_attrInitWatchers;   // InterpreterOperators.cpp (noteAttrInit)
@@ -7360,6 +7361,94 @@ Value& RtElemRw::store() {
     held = false;
     if (direct && r.t == VT::Int && !r.big() && r.i > 0) return r;
     return tmp.set(I.rtElemStore(base, *key, isHash, direct ? r : std::move(*tmp), name));
+}
+// --- `C[k] op= EXPR` compiled, EXPR being code that may reach C (RtElemOp) ---
+static ValueMap::iterator rtHashFind(const Value& b, const Value& key) {
+    char buf[24];
+    if (key.t == VT::Str) return b.hash()->find(key.s.str());
+    if (key.t == VT::Int && elemLaneKeyPlain(key)) return b.hash()->find(intKeyText((long long)key.i, buf));
+    return b.hash()->find(key.toStr());
+}
+Value* rtPlainSlot(const Value& b, const Value& key, bool isHash) {
+    if (b.t != (isHash ? VT::Hash : VT::Array) || !rtElemPlain(b, isHash)) return nullptr;
+    if (isHash) { auto it = rtHashFind(b, key); return it == b.hash()->end() ? nullptr : &it->second; }
+    if (key.t != VT::Int || key.big() || key.i < 0 || b.ext() || !b.arr() || key.i >= (long long)b.arr()->size()) return nullptr;
+    return &(*b.arr())[(size_t)key.i];
+}
+const Value* rtElemPeek(const Value* base, const Value& key, bool isHash) {
+    static const Value none = Value::any();
+    if (!base) return nullptr;
+    const Value& b = *base->deref();
+    if (rtOpUnset(b) && b.enumType().empty()) return &none;
+    if (b.t != (isHash ? VT::Hash : VT::Array) || !rtElemPlain(b, isHash)) return nullptr;
+    const Value* p = nullptr;
+    if (isHash) {
+        auto it = rtHashFind(b, key);
+        if (it == b.hash()->end()) return &none;
+        p = &it->second;
+    }
+    else {
+        const Value k = rtElemKeyPlain(key, false) ? key : rtStarKey(b, key);
+        if (k.t != VT::Int || k.big() || k.i < 0 || b.ext() || !b.arr()) return nullptr;
+        if (k.i >= (long long)b.arr()->size()) return &none;
+        p = &(*b.arr())[(size_t)k.i];
+    }
+    p = p->deref();
+    return p->t == VT::Hash && p->hashKind == proxyKind() ? nullptr : p;
+}
+void rtOpApply(const char* op, Value& dst, const Value& v) {
+    if (op[0] == '+' && !op[1]) dst = rtAdd(dst, v);
+    else if (op[0] == '~' && !op[1]) rtCatAssign(dst, v);
+    else if (op[0] == ',') rtCommaAssign(dst, v);
+    else applyArithInto(op, dst, v);
+    if (RAKUPP_UNLIKELY(dst.natBits())) dst = rtItemized(std::move(dst));   // (`max=` by a native: the boxed number)
+}
+RtElemOp::RtElemOp(Interpreter& i, const char* o, const Value& base, Value& k, bool h, const char* n)
+    : I(i), op(o), name(n), isHash(h), key(k) {
+    const Value& b = *base.deref();
+    if (RAKUPP_UNLIKELY(!rtElemKeyPlain(key, isHash))) key = rtStarKey(b, key);
+    held = b.t == VT::Object || b.t == VT::Array || (b.t == VT::Hash && b.hashKind != proxyKind());
+    if (!held) return;
+    home = b;
+    had = rtPlainSlot(home, key, isHash);
+}
+Value RtElemOp::get(const Value& b) {
+    return rtElemValue(isHash ? rtIndexGet(b, key, true) : rtIndexGetP(b, key));
+}
+Value RtElemOp::put(Value& b, Value v) {
+    if (!isHash && rtNatArr(I, b)) return rtElemStoreN(I, b, key, std::move(v), 'o');
+    if (had && !rtPlainSlot(b, key, isHash)) return v;
+    return rtElem(I, b, key, isHash, name).kept(std::move(v));
+}
+bool RtElemOp::keeps(const Value& b, Value& cur) {
+    cur = get(b);
+    if (op[0] == '/') return rtDefinedQ(I, cur);
+    return I.boolify(cur) == (op[0] == '|') && !rtLiveFailure(cur);
+}
+Value RtElemOp::arith(Value& b, const Value& v) {
+    const bool plain = rtElemPlain(b, isHash);
+    Value* p = plain ? rtPlainSlot(b, key, isHash) : nullptr;
+    // (in place: a number by a number, a Str with more text)
+    if (p && !p->isCell() && p->t != VT::Object && p->t != VT::Hash && v.t != VT::Object && !b.isList) {
+        rtOpApply(op, *p, v);
+        return *p;
+    }
+    // (a List's item, a bound element, a number that is its own element 0: the
+    // place rtIndexRef has for it, or its refusal)
+    const bool ours = b.t == (isHash ? VT::Hash : VT::Array);
+    if (plain && (ours ? b.isList || (p && (p->isCell() || (p->t == VT::Hash && p->hashKind == proxyKind()))) : !rtOpUnset(b))) {
+        t_keptItem = {};
+        Value& r = rtIndexRef(b, key, isHash, nullptr);
+        RtKept kept(r);
+        Value x = r;
+        rtOpApply(op, x, v);
+        r = std::move(x);
+        kept.check(I, r);
+        return r;
+    }
+    Value x = p ? *p : plain ? Value::any() : get(b);
+    rtOpApply(op, x, v);
+    return put(b, std::move(x));
 }
 Value rtStoredOf(Value v) { return g_cbInterp ? g_cbInterp->deproxy(v) : v; }
 

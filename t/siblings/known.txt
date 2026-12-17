@@ -684,3 +684,6 @@ a-compiled-store-asks-its-container/typed-new-array
 an-op-assign-touches-one-element/a-slice-or-a-list-key
 an-op-assign-touches-one-element/a-string-that-is-a-number
 an-op-assign-touches-one-element/in-a-loop-with-a-control-word
+a-compiled-op-assign-runs-its-right-side-first/an-inner-key-runs-once
+a-compiled-op-assign-runs-its-right-side-first/array-shifted
+a-compiled-op-assign-runs-its-right-side-first/nested-right-side-dies

@@ -2,6 +2,7 @@
 // through RtElem and RtElemRw (Interpreter.h), which ask the container when it
 // has anything to say about what it holds.
 #pragma once
+#include <functional>
 #include <string>
 #include "Ast.h"
 
@@ -30,8 +31,26 @@ inline std::string stepOpName(const Unary* u) { return std::string(u->postfix ? 
 // The place itself: '=' is for an assignment, 'w' for `op=` and the steps, 0
 // for any other use, which takes the slot as it is
 inline std::string elemCall(char use, const std::string& base, const std::string& key, bool isHash,
-                            const std::string& name, const std::string& stepOp) {
+                            const std::string& name, const std::string& stepOp, bool keyFirst = false) {
+    if (use && use != '=' && keyFirst)
+        return "RtElemRw{RT, RtKeyFirst{}, " + key + ", " + base + (isHash ? ", true, " : ", false, ") + name + (stepOp.empty() ? "" : ", " + stepOp) + "}";
     return (use == '=' ? "rtElem(RT, " : use ? "RtElemRw(RT, " : "rtIndexRef(") + base + ", " + key +
            (isHash ? ", true" : ", false") + (use ? ", " + name : "") + (stepOp.empty() ? "" : ", " + stepOp) + ")";
 }
+// Whether running `e` can reach no container: literals, variables, elements
+// and the operators over them, unless the program declares the operator
+bool calmExpr(const Expr* e, const std::function<bool(const std::string&)>& declared);   // (codegen/Operators.cpp)
+// The operators whose own arithmetic starts an undefined left side right
+inline bool opStartsItself(const std::string& op) { return op == "+" || op == "-" || op == "~" || op == "+|" || op == "+^"; }
+// `C[k] op= EXPR` through RtElemOp, `via` the code that applies an operator of
+// the program's own. Codegen's part: a container's place, the same under
+// `@$h`, a subscript's key, and the note that an element is written
+struct ElemOpWith {
+    std::function<std::string(Expr*)> place;
+    std::function<std::string(Index*)> deref, key;
+    std::function<void(const Expr*)> note;
+};
+const char* elemOpRefusal(const Index* ix);
+std::string elemOpText(Index* ix, const char* fn, const std::string& op, const std::string& name, const std::string& rhs,
+                       const std::string& via, const ElemOpWith& w);   // (codegen/Operators.cpp)
 }  // namespace rakupp

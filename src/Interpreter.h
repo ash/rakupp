@@ -6348,16 +6348,19 @@ inline bool applyArithIntoTry(const char* op, Value& dst, const Value& r) {
 // The compound-assign form of applyArith: same result as `dst = applyArith(op,
 // dst, r)`, and that is exactly what it falls back to. Returns the destination,
 // so it drops into the value position the assignment expression held.
+// (an undefined destination starts from the operator's neutral value)
+bool opNeutral(const std::string& op, Value& out);   // (InterpreterOperators.cpp)
+void rtOpStart(const char* op, Value& dst);
+inline bool rtOpUnset(const Value& v) { return v.t == VT::Any || v.t == VT::Nil || v.t == VT::Type; }
+// …and for an operator that takes its left side whole, `$x = rtMod($x, v)`
+inline Value& rtOpLeft(Value& dst, const char* op) { if (RAKUPP_UNLIKELY(rtOpUnset(dst))) rtOpStart(op, dst); return dst; }
 inline Value& applyArithInto(const char* op, Value& dst, const Value& r) {
     if (applyArithIntoTry(op, dst, r)) return dst;
+    if (RAKUPP_UNLIKELY(rtOpUnset(dst))) { Value n = dst; rtOpStart(op, n); return dst = applyArith(op, n, r); }
     dst = applyArith(op, dst, r);
     return dst;
 }
-inline Value& applyArithInto(const std::string& op, Value& dst, const Value& r) {
-    if (op.size() == 1 && applyArithIntoTry(op.c_str(), dst, r)) return dst;
-    dst = applyArith(op, dst, r);
-    return dst;
-}
+inline Value& applyArithInto(const std::string& op, Value& dst, const Value& r) { return applyArithInto(op.c_str(), dst, r); }
 inline Value rtAdd(const Value& l, const Value& r) { long long z; double a, b; if (rtBothInt(l, r) && !rakupp::add_ovf(l.i, r.i, &z)) return Value::integer(z); if (rtNumPair(l, r, a, b)) return Value::number(a + b); return applyArith("+", l, r); }
 inline Value rtSub(const Value& l, const Value& r) { long long z; double a, b; if (rtBothInt(l, r) && !rakupp::sub_ovf(l.i, r.i, &z)) return Value::integer(z); if (rtNumPair(l, r, a, b)) return Value::number(a - b); return applyArith("-", l, r); }
 inline Value rtMul(const Value& l, const Value& r) { long long z; double a, b; if (rtBothInt(l, r) && !rakupp::mul_ovf(l.i, r.i, &z)) return Value::integer(z); if (rtNumPair(l, r, a, b)) return Value::number(a * b); return applyArith("*", l, r); }
@@ -7240,16 +7243,81 @@ struct RtElem {
 RAKUPP_ALWAYS_INLINE RtElem rtElem(Interpreter& I, Value& base, const Value& key, bool isHash, const char* name) { return RtElem(I, base, key, isHash, name); }
 // …and `C[k] op= v`, `C[k]++`: `r` is the place, or, for a container that
 // judges its stores, the element's value, stored by done() or when this goes
+struct RtKeyFirst {};
 struct RtElemRw {
     Interpreter& I; Value& base; bool isHash; const char* name; bool held = false, direct = false; int live = 0; RtMaybe key, tmp; Value& r;
     RAKUPP_ALWAYS_INLINE RtElemRw(Interpreter& i, Value& b, const Value& k, bool h, const char* n, const char* stepOp = nullptr)
         : I(i), base(b), isHash(h), name(n), r(rtElemPlain(b, h) && rtElemKeyPlain(k, h) ? rtIndexRef(b, k, h, stepOp) : hold(k)) {}
+    // (the key first, when making it is code that could move the container:
+    // a braced list runs left to right)
+    RAKUPP_ALWAYS_INLINE RtElemRw(Interpreter& i, RtKeyFirst, const Value& k, Value& b, bool h, const char* n, const char* stepOp = nullptr)
+        : RtElemRw(i, b, k, h, n, stepOp) {}
     RtElemRw(const RtElemRw&) = delete;
     Value& hold(const Value& k);                // (out of line: InterpreterCalls.cpp)
     Value& store();
     RAKUPP_ALWAYS_INLINE Value& done() { return RAKUPP_UNLIKELY(held) ? store() : r; }   // the store now, and what the element then is
     RAKUPP_ALWAYS_INLINE ~RtElemRw() noexcept(false) { if (RAKUPP_UNLIKELY(held) && std::uncaught_exceptions() == live) store(); }
 };
+// `C[k] op= EXPR` where EXPR is code that may reach C: grow it, clear it, put
+// another in its place, or never come back. The key is taken first, and a
+// handle on the container; then EXPR runs; only then is the element looked up,
+// and what the operator made of it stored through the container. An element
+// EXPR took away is not put back. (InterpreterCalls.cpp)
+struct RtElemOp {
+    Interpreter& I; const char* op; const char* name; bool isHash, had = false, held = false; Value& key; Value home;
+    RtElemOp(Interpreter& i, const char* o, const Value& base, Value& k, bool h, const char* n);   // (a `*-1` in k is resolved there)
+    Value get(const Value& base);
+    Value put(Value& base, Value v);
+    Value arith(Value& base, const Value& v);
+    bool keeps(const Value& base, Value& cur);   // `//=`, `||=`, `&&=`: the element stays as it is
+};
+void rtOpApply(const char* op, Value& dst, const Value& v);
+// A number or a Str, whose definedness and truth nothing of the program's decides
+RAKUPP_ALWAYS_INLINE bool rtOwnTruth(const Value& v) { return (v.t == VT::Int || v.t == VT::Str || v.t == VT::Num || v.t == VT::Bool) && v.pk_ == PK::None && v.hashKind.empty(); }
+RAKUPP_ALWAYS_INLINE bool rtDefinedQ(Interpreter& I, const Value& v) { return rtOwnTruth(v) || (v.t != VT::Any && I.topicDefined(v)); }
+// The element a container with nothing to ask has under the key, or null
+Value* rtPlainSlot(const Value& b, const Value& key, bool isHash);
+// The container an inner subscript names, read and not made: an undefined
+// value when there is none yet, null when only the place itself can say
+const Value* rtElemPeek(const Value* base, const Value& key, bool isHash);
+template<class P, class F> Value rtElemOp(Interpreter& I, const char* op, const Value* peek, P&& place, Value& key, bool isHash, const char* name, F&& rhs) {
+    RtElemOp e(I, op, peek ? *peek : place(), key, isHash, name);
+    Value v = rhs();
+    if (RAKUPP_UNLIKELY(v.t == VT::Hash)) v = rtElemValue(std::move(v));
+    return e.arith(e.held ? e.home : place(), v);
+}
+template<class P, class F> Value rtElemCond(Interpreter& I, const char* op, const Value* peek, P&& place, Value& key, bool isHash, const char* name, F&& rhs) {
+    if (peek)   // (the memo's hit: no more than the look)
+        if (const Value* p = rtPlainSlot(*peek, key, isHash); p && rtOwnTruth(*p) && (op[0] == '/' || I.boolify(*p) == (op[0] == '|'))) return *p;
+    RtElemOp e(I, op, peek ? *peek : place(), key, isHash, name);
+    Value v;
+    if (e.keeps(e.held ? e.home : peek ? *peek : place(), v)) return v;
+    v = rtItemized(rtElemValue(rhs()));
+    return e.put(e.held ? e.home : place(), std::move(v));
+}
+// …through `apply(element, right side)`: the program's own operator, `.= m`
+template<class P, class F, class G> Value rtElemVia(Interpreter& I, const char* op, const Value* peek, P&& place, Value& key, bool isHash, const char* name, F&& rhs, G&& apply) {
+    RtElemOp e(I, op, peek ? *peek : place(), key, isHash, name);
+    const Value v = rhs();
+    Value cur = e.get(e.held ? e.home : place());
+    apply(cur, v);
+    return e.put(e.held ? e.home : place(), std::move(cur));
+}
+// …and `@a[$i; $j] op= EXPR`, through AT-POS and ASSIGN-POS
+template<class F> Value rtDimsOp(Interpreter& I, const char* op, Value base, ValueList at, F&& rhs) {
+    const bool cond = op[0] == '|' || op[0] == '&' || (op[0] == '/' && op[1]);
+    Value v, cur;
+    if (!cond) v = rtElemValue(rhs());
+    cur = I.methodCall(base, "AT-POS", at);
+    if (!cond) rtOpApply(op, cur, v);
+    else if (op[0] == '/' ? rtDefinedQ(I, cur) : I.boolify(cur) == (op[0] == '|')) return cur;
+    else cur = rtItemized(rtElemValue(rhs()));
+    at.push_back(cur);
+    I.methodCall(base, "ASSIGN-POS", std::move(at));
+    return cur;
+}
+// A variable on the right of an `op=`: itself, or what its Proxy answers
+inline const Value& rtFetched(const Value& v, RtMaybe& room) { return RAKUPP_UNLIKELY(v.t == VT::Hash && !v.hashKind.empty()) ? room.set(rtStoredOf(v)) : v; }
 inline void rtIndexStore(Interpreter& I, Value& base, const Value& key, Value v) {
     if (base.pk_ == PK::Packed && rtPackedStore(I, base, key, v)) return;
     rtElemStoreN(I, base, key, std::move(v), '=');

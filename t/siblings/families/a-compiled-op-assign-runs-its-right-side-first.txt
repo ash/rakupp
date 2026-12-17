@@ -1,0 +1,143 @@
+# A compiled `C[k] op= EXPR` held the element's place while EXPR ran, and EXPR
+# may grow, clear or replace the container, or never come back. The right side
+# runs first, then the element is read, and what comes out is stored through
+# the container; an undefined value starts from the operator's neutral one, or
+# is refused where there is none.
+=== array-grown
+my @a = 1; sub f { @a.push($_) for ^500; 5 }; @a[0] += f(); say @a[0], " ", @a.elems; @a[1] *= f(); say @a[1];
+=== array-grown-string
+my @a = "x"; sub f { @a.push("y") for ^500; "z" }; @a[0] ~= f(); say @a[0];
+=== array-grown-word-operators
+my @a = 17; sub f { @a.push($_) for ^500; 5 }; @a[0] div= f(); say @a[0]; @a[0] max= f(); say @a[0]; @a[0] **= f() - 3; say @a[0]; @a[0] %= f() + 2; say @a[0]; @a[0] +|= f(); say @a[0];
+=== array-grown-short-circuit
+my @a = 0; sub f { @a.push($_) for ^500; 5 }; @a[0] ||= f(); say @a[0], " ", @a.elems; @a[0] &&= f() + 1; say @a[0]; @a[3000] //= f(); say @a[3000], " ", @a.elems;
+=== array-cleared
+my @a = 1, 2; sub f { @a = (); 5 }; @a[0] += f(); say @a.raku;
+=== array-shifted
+my @a = 1, 2, 3; sub f { @a.shift; 5 }; @a[0] += f(); say @a.raku;
+=== hash-grown
+my %h = a => 1; sub f { %h{$_} = 1 for ^500; 5 }; %h<a> += f(); say %h<a>, " ", %h.elems;
+=== hash-key-deleted
+my %h = a => 1, b => 2; sub f { %h<a>:delete; 5 }; %h<a> += f(); say %h.raku;
+=== hash-other-key-deleted
+my %h = a => 1; sub f { %h<a>:delete; 5 }; %h<b> += f(); say %h.raku;
+=== nested-outer-grown
+my @m = [1, 2], [3, 4]; sub f { @m.push([$_]) for ^500; 5 }; @m[0][1] += f(); say @m[0], " ", @m.elems; my %h = a => { b => 1 }; sub g { %h{$_} = {} for ^500; 5 }; %h<a><b> += g(); say %h<a><b>;
+=== nested-row-replaced
+my @m = [1, 2], [3, 4]; my $was = @m[0]; sub f { @m[0] = [7, 7]; 5 }; @m[0][1] += f(); say @m[0], $was;
+=== nested-missing
+my %h; sub f { 5 }; %h<a><b> += f(); %h<a><c><d> ~= f(); say %h<a><b>, %h<a><c>.raku; my @m; @m[1][1] += f(); say @m.raku;
+=== scalar-held-replaced
+my $h = { a => 1 }; my $was = $h; sub f { $h = { a => 100 }; 5 }; $h<a> += f(); say $h<a>, " ", $was<a>;
+=== scalar-held-undefined
+my $h; sub f { 5 }; $h<a> += f(); say $h.raku; my $a; $a[1] ~= f(); say $a.raku;
+=== right-side-dies
+my %h; sub f { die "x" }; try { %h<a> += f() }; try { %h<b> //= f() }; try { %h<c> ~= f() }; say %h.raku; my @a; try { @a[2] += f() }; say @a.elems;
+=== key-taken-before
+my %h = a => 1, b => 1; my $k = "a"; sub f { $k = "b"; 5 }; %h{$k} += f(); say %h<a>, %h<b>; my @a = 1, 2; my $i = 0; sub g { $i = 1; 5 }; @a[$i] += g(); say @a;
+=== last-index-taken-before
+my @a = 1, 2; sub f { @a.push(9); 5 }; @a[*-1] += f(); say @a;
+=== recursion
+my %d; sub g($n) { $n < 1 ?? 1 !! (%d{$n} += g($n - 1)) }; say g(6); my @s = 0; sub w($n) { @s[0] += $n ?? w($n - 1) !! 1; @s.push($n); 1 }; w(5); say @s;
+=== element-read-after
+my @a = 1; sub f { @a[0] = 100; 5 }; @a[0] += f(); say @a[0]; my %h = a => 1; sub g { %h<a> = 100; 5 }; %h<a> += g(); say %h<a>;
+=== mutating-method
+my @a = 1, 2; sub f { @a.push($_) for ^500; 3 }; @a[0] .= round(f()); say @a[0], " ", @a.elems; my %h = a => "b"; sub g { %h{$_} = 1 for ^500; 2 }; %h<a> .= substr(0, g()); say %h<a>; my $m = "fmt"; @a[1] .= $m("%0{f()}d"); say @a[1];
+=== mutating-method-that-dies
+my %h; try { %h<a> .= no-such-method }; say %h.elems;
+=== multi-dim
+my @a[2;2] = (1, 2), (3, 4); my $n = 0; sub f { $n++; @a[0;0] = 50; 5 }; @a[0;0] += f(); say @a[0;0], $n; @a[1;1] ||= f(); say $n; my @b[2;2]; @b[0;1] //= 7; @b[0;1] //= f(); @b[1;0] *= 3; say @b[0;1], @b[1;0], $n;
+=== multi-dim-answers
+my @a[2;2] = (1, 2), (3, 4); say (@a[0;1] += 5); say (@a[1;0] ~= "x"); say (@a[0;0] &&= 9);
+=== native-array-grown
+my int @a = 1, 2; sub f { @a.push(3) for ^500; 5 }; @a[0] += f(); say @a[0], " ", @a.elems; my num @n = 1e0, 2e0; sub g { @n.push(1e0) for ^500; 2e0 }; @n[1] *= g(); say @n[1]; my str @s = "a", "b"; sub h { @s.push("c") for ^500; "z" }; @s[0] ~= h(); say @s[0];
+=== native-array-short-circuit
+my int @a = 0, 2; sub f { 5 }; @a[0] ||= f(); @a[1] &&= f() + 1; @a[0] //= 9; say @a;
+=== typed-container
+my Int %h = a => 1; sub f { %h{$_} = 1 for ^100; 5 }; %h<a> += f(); say %h<a>; try { %h<a> += 0.5 }; say $!.^name, " ", %h<a>; my Int @a = 1, 2; sub g { @a.push(1) for ^100; 3 }; @a[0] *= g(); say @a[0]; try { @a[1] ~= "x" }; say $!.^name, @a[1];
+=== typed-missing
+my Int %h; %h<a> *= 5; %h<b> += 5; %h<c> //= 5; say %h.sort.map({ .key ~ .value }); my Str %s; %s<a> ~= "x"; say %s<a>;
+=== quant-hash
+my $b = BagHash.new("a"); sub f { $b<z> = 1; 4 }; $b<a> += f(); $b<a> -= 2; $b<q> += f(); say $b.pairs.sort.raku; my $s = SetHash.new; sub g { True }; $s<a> ||= g(); $s<a> &&= !g(); say $s.elems;
+=== an-attribute
+class C { has @.a = 1, 2; has %.h; has Int %.t; method f { @!a.push(9) for ^200; %!h{$_} = 1 for ^200; 5 }; method go { @!a[0] += self.f; %!h<k> += self.f; %!h<s> ~= self.f; %!t<n> *= self.f; %!h<d> //= self.f; %!h<0> ||= self.f; say @!a[0], %!h<k>, %!h<s>, %!t<n>, %!h<d>, %!h<0> } }; C.new.go;
+=== a-user-operator
+sub infix:<mx>($a, $b) { $a max $b }; my @a = 1, 2; sub f { @a.push(0) for ^500; 5 }; @a[0] mx= f(); say @a[0]; my Int %h = a => 1; %h<a> mx= f(); say %h<a>;
+=== an-operator-for-objects
+class V { has $.n }; multi infix:<+>(V $a, V $b) { V.new(n => $a.n + $b.n) }; my @v = V.new(n => 1),; sub f { @v.push(1) for ^500; V.new(n => 4) }; @v[0] += f(); say @v[0].n; my %h = a => 1; %h<a> += 3; say %h<a>;
+=== comma-assign
+my %h = a => (1, 2); sub f { %h{$_} = 1 for ^300; 3 }; %h<a> ,= f(); say %h<a>.raku;
+=== neutral-elements
+my %h; %h<a> += 5; %h<b> -= 5; %h<c> *= 5; %h<d> ~= 5; %h<e> **= 5; %h<f> +|= 5; %h<g> +&= 5; %h<h> min= 5; %h<i> max= 5; %h<j> +^= 5; say %h.sort.raku;
+=== neutral-scalars
+my $a; $a *= 5; my $b; $b **= 5; my $c; $c +&= 5; my $d; $d ~= 5; my $e; $e -= 5; my Int $f; $f *= 5; my $g; $g max= 5; my Int $h; $h += 5; say ($a, $b, $c, $d, $e, $f, $g, $h);
+=== no-neutral-scalars
+my $r; my $x; { $x /= 5; CATCH { default { $r = .message } } }; say $r; { $x div= 5; CATCH { default { $r = .message } } }; say $r; { $x x= 5; CATCH { default { $r = .message } } }; say $r; { $x gcd= 5; CATCH { default { $r = .message } } }; say $r; { $x +<= 5; CATCH { default { $r = .message } } }; say $r; say $x.raku;
+=== neutral-sets
+my $s; $s (|)= <a b>; say $s.keys.sort; my %h; %h<x> (|)= <c d>; say %h<x>.keys.sort; my $b; $b (+)= <a a b>; say $b<a>;
+=== neutral-in-a-sub
+sub t($n) { my $p; $p *= $_ for 1..$n; my %h; %h<x> *= $_ for 1..$n; my @a; @a[0] *= $_ for 1..$n; "$p %h<x> @a[0]" }; say t(5);
+=== scalar-short-circuit
+my $x; $x //= (1, 2, 3); my @a = $x; say @a.elems; my $y = 0; $y ||= (4, 5); my @b = $y; say @b.elems; my $z; $z //= Nil; say $z.raku; my $w = 1; $w &&= [7, 8]; my @c = $w; say @c.elems;
+=== element-short-circuit-list
+my %h; %h<a> //= (1, 2, 3); my @a = %h<a>; say @a.elems; my @l = 0, 1; @l[0] ||= (4, 5); my @b = @l[0]; say @b.elems; @l[1] &&= [7, 8]; @l[1].push(9); say @l[1].raku;
+=== object-truth
+class C { has $.n; method Bool { $!n > 1 }; method defined { $!n > 0 } }; my %h = a => C.new(n => 1), b => C.new(n => 0), c => C.new(n => 2); %h<a> ||= 5; %h<b> //= 6; %h<c> &&= 7; say %h.sort.raku;
+=== short-circuit-answers
+my %h = a => 1; say (%h<a> //= 2), (%h<b> //= 3), (%h<a> ||= 4), (%h<a> &&= 5), (%h<z> &&= 6); say %h.sort.raku; my @a; say (@a[2] &&= 1); say @a.elems;
+=== the-answer-is-a-value
+my @a = 1, 2; my $r = (@a[0] += 5); $r++; say @a, $r; my %h; my $q = (%h<a> ~= "x"); $q ~= "y"; say %h<a>, $q;
+=== in-a-loop-with-next
+my %h; for ^5 -> $i { %h<a> += do { next if $i == 2; $i } }; say %h<a>; my @a = 0; for ^5 -> $i { @a[0] += do { last if $i == 3; $i } }; say @a;
+=== a-return-in-the-right-side
+my @a = 1; sub f { @a[0] += do { return 7 }; 8 }; say f(), @a; my %h; sub g($x) { %h<a> //= return $x; 9 }; say g(3), %h.raku;
+=== a-proxy-right-side
+my $n = 5; my $p := Proxy.new(FETCH => { $n }, STORE => -> $, $v { $n = $v }); my %h; %h<c> //= $p; %h<d> += $p; $n = 9; say %h<c>, %h<d>;
+=== a-bound-element
+my $x = 1; my @a; @a[0] := $x; sub f { @a.push(2) for ^300; 5 }; @a[0] += f(); say $x, @a[0];
+=== a-default
+my %h is default(10); sub f { 5 }; %h<a> += f(); %h<b> //= f(); my @a is default(3); @a[1] *= f(); say %h<a>, " ", %h<b>, " ", @a[1];
+=== immutable-containers
+my $l = (1, 2); my $n = 0; sub f { $n++; 5 }; try { $l[0] += f() }; say $!.defined, $l; my %m := Map.new((a => 1)); try { %m<a> += f() }; say $!.defined, %m<a>; my $s = 5; try { $s<a> += f() }; say $!.defined, $s;
+=== a-parameter
+sub f(@p, %q) { @p[0] += g(@p); %q<a> ~= g(@p); @p[0] }; sub g(@p) { @p.push(1) for ^200; 5 }; my @a = 1; my %h; say f(@a, %h), @a[0], %h<a>;
+=== nested-right-side-dies
+my %h; try { %h<a><b> += die "x" }; say %h.raku; my @m; try { @m[1][1] += die "x" }; say @m.raku; my $h; try { $h<a> += die "x" }; say $h.raku;
+=== scalar-object-truth
+class C { method defined { False }; method Bool { False } }; my $x = C.new; $x //= 5; say $x; my $y = C.new; $y ||= 6; say $y; my $z = C.new; $z &&= 7; say $z.^name;
+=== typed-scalar-short-circuit
+my Int $z; $z //= Nil; say $z.raku; my Int $y; try { $y //= "x" }; say $!.^name, $y.raku; $y ||= 5; say $y; try { $y &&= "q" }; say $!.^name, $y; my int $n; $n ||= 7; say $n;
+=== a-number-is-its-element-0
+my $s = 3; sub f { 4 }; $s[0] += f(); say $s; my @a = 1, 2; @a[1][0] *= f(); say @a;
+=== inner-key-runs-code
+my @g = [1, 2], [3]; sub gr { @g.push([$_]) for ^500; 1 }; @g[0][gr()] += 9; say @g[0]; @g[0][gr()] //= 9; my $n = 0; sub k { $n++; 0 }; @g[k()][k()] += k(); say @g[0], $n;
+=== derefs
+my $h = [1, 2]; sub f { $h.push($_) for ^500; 5 }; @$h[0] += f(); say $h[0]; my @b = [1, 2], [3, 4]; sub g { @b.push(0) for ^500; 5 }; @(@b[1])[0] += g(); say @b[1]; my $k = { a => 1 }; sub w { $k{$_} = 1 for ^300; 5 }; %$k<a> += w(); say $k<a>;
+=== array-scalar-short-circuit
+my @a; @a ||= (1, 2, 3); say @a.elems, @a.^name; my %h; %h ||= (a => 1); say %h.raku; my @b = 1; @b &&= (4, 5); say @b;
+=== typed-scalars-op
+my Int $p; $p *= 3; $p %= 2; say $p; my Int $m; { $m %= 3; CATCH { default { say .message } } }; say $m.raku; my Num $n; $n += 1e0; say $n; my Str $s; $s ~= "a"; $s x= 3; say $s;
+=== buf-grown
+my $b = Buf.new(1, 2); sub f { $b.push(9) for ^200; 5 }; $b[0] += f(); say $b[0], " ", $b.elems; $b[1] +^= f(); say $b[1];
+=== bound-container
+my @a = 1, 2; my @b := @a; sub f { @b.push(1) for ^200; 5 }; @a[0] += f(); say @b[0]; my %h = a => 1; my $r := %h; sub g { $r<z> = 1; 5 }; $r<a> += g(); say %h.sort.raku;
+=== short-circuit-nil
+my $d is default(4) = Nil; $d &&= Nil; say $d; class A { has $.n; has Int $.i; method go { $!n //= Nil; say $!n.raku; $!i //= Nil; say $!i.raku } }; A.new.go; my Int $i = 3; $i &&= Nil; say $i.raku; my $u; $u ||= Nil; say $u.raku;
+=== native-int-array-grown
+my int @a = 1, 2; sub f { @a.push(3) for ^500; 5 }; @a[0] += f(); say @a[0], " ", @a.elems; @a[1] max= f(); say @a[1]; @a[2] //= f(); say @a[2]; my num @n = 1e0, 2e0; sub g { @n.push(1e0) for ^500; 2e0 }; @n[1] *= g(); say @n[1];
+=== a-user-operator-untyped
+sub infix:<mx>($a, $b) { $a max $b }; my @a = 1, 2; sub f { @a.push(0) for ^500; 5 }; @a[0] mx= f(); say @a[0]; my %h = a => 1; %h<a> mx= f(); say %h<a>;
+=== an-operator-that-grows-the-array
+my @a = 1, 2; sub infix:<gr>($a, $b) { @a.push(0) for ^500; $a + $b }; @a[0] gr= 5; say @a[0], " ", @a.elems; my $x = 4; @a[1] gr= $x; say @a[1];
+=== neutral-in-scalars
+my $a; $a *= 5; say $a; my $b; $b **= 5; say $b; my $c; $c +&= 5; say $c; my $d; $d ~= 5; say $d; my $e; $e -= 5; say $e; my $g; $g max= 5; say $g; my $i; $i +|= 5; say $i;
+=== scalar-nil
+my $u; $u ||= Nil; say $u.raku; my $v = 1; $v &&= Nil; say $v.raku; my Int $i = 3; $i &&= Nil; say $i.raku;
+=== slices-and-code-keys
+my %h = a => 1; my $s = "A"; %h{$s.lc} += 5; %h{$s.lc ~ "b"} ~= "x"; my $i = 0; my @a = 1, 2, 3; @a[$i++] += $i; @a[$i + 1] *= $i + 1; say %h.sort.raku, @a, $i;
+=== a-key-that-grows-the-outer-array
+my @g = [1, 2], [3]; sub gr { @g.push([$_]) for ^5000; 1 }; @g[0][gr()]++; say @g[0]; say @g[0][gr()]--, @g[0]; my %h = a => { b => 1 }; sub hr { %h{$_} = 1 for ^500; "b" }; %h<a>{hr()}++; ++%h<a>{hr()}; say %h<a>;
+=== a-key-that-grows-the-array-and-a-store
+my @g = [1, 2], [3]; sub gr { @g.push([$_]) for ^5000; 1 }; @g[0][gr()] = 9; say @g[0]; my %h = a => { b => 1 }; sub hr { %h{$_} = 1 for ^500; "b" }; %h<a>{hr()} = 7; say %h<a>; my @a = 1, 2; sub ar { @a.push(0) for ^5000; 1 }; @a[ar()]++; @a[ar()] = 5 + @a[1]; say @a[1];
+=== an-inner-key-runs-once
+my @g = [1, 2], [3]; my $n = 0; sub k { $n++ }; @g[k()][k()]++; say @g[0], $n; $n = 0; @g[k()][0] = 5; say @g[0], $n;

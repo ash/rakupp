@@ -43,13 +43,5 @@ a-bare-block-s-topic-is-its-argument/a-write-in-a-builtin-the-block-calls
 a-list-method-s-block-is-called-as-any-block/a-sub-that-does-not-fit
 a-routine-s-match-and-error-are-its-own/a-catch-in-a-block
 a-class-with-a-new-of-its-own-keeps-mu-s/a-single-new-is-no-multi
-an-op-assign-touches-one-element/a-list-stored-by-defor
-an-op-assign-touches-one-element/a-missing-key
-an-op-assign-touches-one-element/a-missing-key-div
-an-op-assign-touches-one-element/a-proxy-right-side
-an-op-assign-touches-one-element/an-undefined-element
-an-op-assign-touches-one-element/container-grown-by-the-right-side
-an-op-assign-touches-one-element/defor-answers
-an-op-assign-touches-one-element/operators-with-no-neutral-value
-an-op-assign-touches-one-element/right-side-dies
-an-op-assign-touches-one-element/scalars-with-no-neutral-value
+a-compiled-op-assign-runs-its-right-side-first/an-inner-key-runs-once
+a-compiled-op-assign-runs-its-right-side-first/nested-right-side-dies
