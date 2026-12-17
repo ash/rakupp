@@ -72,6 +72,12 @@ Next up:
   `tctx_`, frame size and calls to closure compilation, fused integer leaves and
   a `--cnp` tier-up for loops. Schedules V6's P2, P3 and P6 items for the
   interpreter.
+- **[plans/ECHO-PLAN.md](plans/ECHO-PLAN.md)** — **a hot loop compiled from a
+  recording of the interpreter** (planned 2026-12-17, not decided). A prototype
+  ran eight loops that no kernel takes in 9 to 266 times fewer instructions than
+  the walk. By its method two of the review's seven workloads would gain. Phase 0
+  finds out, without touching the engine, whether the others can and whether the
+  warm-up can be made short. Five decisions open.
 - **[plans/GENERALISE-PLAN.md](plans/GENERALISE-PLAN.md)** — **fix the class,
   not the case** (written 2026-11-27, not started). Six phases against the
   five causes [findings/LOCAL-FIXES-2026-11-27.md](findings/LOCAL-FIXES-2026-11-27.md)
