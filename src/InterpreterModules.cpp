@@ -1285,6 +1285,16 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
     if (pinnedFile_ && pinnedFile_->name == name) pinFile = std::move(pinnedFile_);
     pinnedFile_.reset();
     StageLoadTimer stageTimer(name, !loadedModules_.count(name)); // --stagestats: a first load, timed
+    auto shadowsSettingType = [](const std::string& key, const Value& value) {
+        return value.t == VT::Type && value.s != key && settingTypeName(key);
+    };
+    auto bindSettingTypeImport = [&](Env* importing, const std::string& key, const Value& value) {
+        // The program's lexical scope doubles as GLOBAL. Modules inherit
+        // through moduleRoot_, where they must still see the core type.
+        if (importing == global_.get() && moduleRoot_)
+            moduleRoot_->define(key, Value::typeObj(key));
+        importing->define(key, value);
+    };
     // DATA-PLAN P6. Before anything is looked for on disk: this engine may be
     // able to answer the `use` itself, in which case nothing loads at all.
     if (dataNativeUse(name, importArgs, doImport, verReq, requireForm)) return;
@@ -1360,8 +1370,12 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                     // load's does — unless that scope declares the name itself
                     const bool lexicalRoutine = !se.key.empty() && se.key[0] == '&' && tctx().cur.get() != global_.get();
                     if (want && (lexicalRoutine ? importMayReplace(tctx().cur.get(), se.key) : !mainlineSubNames_.count(se.key)) &&
-                        !importWouldShadowRoutine(se.key, se.value))
-                        tctx().cur->define(se.key, se.value);
+                        !importWouldShadowRoutine(se.key, se.value)) {
+                        if (shadowsSettingType(se.key, se.value))
+                            bindSettingTypeImport(tctx().cur.get(), se.key, se.value);
+                        else
+                            tctx().cur->define(se.key, se.value);
+                    }
                 }
             }
         }
@@ -1679,6 +1693,9 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
             for (auto& kv : moduleEnv->vars) {
                 const std::string& k = kv.first;
                 if (k == "&EXPORT") continue; // per-module export protocol sub — never republished
+                // A short name shadowing a core type is lexical only.
+                // Its export record handles import into the requesting scope.
+                if (shadowsSettingType(k, kv.second)) continue;
                 if (!k.empty() && k[0] != '&' &&
                     (exportedSyms.count(k) || ownTerms.count(k) ||
                      (!kv.second.enumType().empty() && ownEnums.count(kv.second.enumType().str()))))
@@ -1837,6 +1854,10 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                             if (tg == "MANDATORY" || (tg == "DEFAULT" ? !selectiveOnly : requestedTags.count(tg) != 0))
                                 want = true;
                     if (!want) continue;
+                    if (shadowsSettingType(r.sym, r.v)) {
+                        bindSettingTypeImport(saved.get(), r.sym, r.v);
+                        continue;
+                    }
                     // (never a copy over the live view an `our` publishes)
                     if (Value* g = global_->local(r.sym))
                         if (g->t == VT::Hash && g->hashKind == "Proxy") continue;
