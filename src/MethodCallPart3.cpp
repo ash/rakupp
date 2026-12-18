@@ -7,6 +7,7 @@
 #include "MethodCallSegment.h"
 #include "RakuAstClasses.h"
 #include "BuiltinsShared.h"
+#include "CoreLanes.h"
 #include "BuiltinRakuSrc.h"
 #include "Parser.h"
 #include <fcntl.h>
@@ -6208,28 +6209,13 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     const bool wsQuery = inv.t == VT::Str &&
         (m == "leading-whitespace" || m == "trailing-whitespace" || m == "is-whitespace");
     if (m == "trim" || m == "trim-leading" || m == "trim-trailing" || wsQuery) {
-        // Unicode White_Space, as `.words` splits on — the ASCII-only set left
-        // NBSP, form feed and vertical tab in place
-        std::string s = inv.toStr();
-        auto spaceLen = [&](size_t p) -> size_t { // 0 = not a space at p, else that character's byte length
-            unsigned char c = (unsigned char)s[p];
-            if (c < 0x80) return (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0B || c == 0x0C) ? 1 : 0;
-            size_t adv = (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC0) ? 2 : 1;
-            return uniIsSpaceCp(cpAtByte(s, p)) ? adv : 0;
-        };
-        size_t a = 0, b = s.size();
-        if (m != "trim-trailing" && m != "trailing-whitespace") { size_t l; while (a < b && (l = spaceLen(a)) > 0) a += l; }
+        // (trimBounds: CoreLanes.cpp, whose lanes answer a plain Str's)
+        const std::string s = inv.toStr();
+        size_t a, b;
+        trimBounds(s, m != "trim-trailing" && m != "trailing-whitespace",
+                   m != "trim-leading" && m != "leading-whitespace" && m != "is-whitespace", a, b);
         if (m == "leading-whitespace") return Value::str(s.substr(0, a));
         if (m == "is-whitespace") return Value::boolean(a == s.size());
-        if (m != "trim-leading") {
-            while (b > a) { // step back to the start of the last character, test it
-                size_t st = b - 1;
-                while (st > a && ((unsigned char)s[st] & 0xC0) == 0x80) st--;
-                size_t l = spaceLen(st);
-                if (l == 0 || st + l != b) break;
-                b = st;
-            }
-        }
         if (m == "trailing-whitespace") return Value::str(s.substr(b));
         return Value::str(s.substr(a, b - a));
     }
@@ -7564,29 +7550,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         for (auto& a : args)
             if (a.t != VT::Pair && a.t != VT::Whatever &&
                 !(a.isNumeric() && std::isinf(a.toNum()))) { limit = std::max(0LL, a.toInt()); break; }   // (a negative limit is none of them, not all: -1 is "no limit" here)
-        // A direct scan, not `std::istringstream >>`. The stream form allocated a
-        // stream and a buffer per call and — the reason this is a fix, not just a
-        // speed-up — split on the C locale's idea of whitespace, which is ASCII
-        // only: `"a\c[NO-BREAK SPACE]b".words` was one word here and two in
-        // Rakudo. Raku splits on \s, which is Unicode's White_Space.
-        const std::string& str = inv.toStr();
-        size_t i = 0, n = str.size();
-        auto spaceAt = [&](size_t p, size_t& adv) {
-            unsigned char c = (unsigned char)str[p];
-            if (c < 0x80) { adv = 1; return c == ' ' || c == '\t' || c == '\n' ||
-                                            c == '\r' || c == 0x0B || c == 0x0C; }
-            adv = (size_t)((c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC0) ? 2 : 1);
-            return uniIsSpaceCp(cpAtByte(str, p));
-        };
-        while (i < n) {
-            size_t adv;
-            while (i < n && spaceAt(i, adv)) i += adv;      // skip separators
-            if (i >= n) break;
-            size_t start = i;
-            while (i < n && !spaceAt(i, adv)) i += adv;     // take the word
-            if (limit >= 0 && (long long)out.arr()->size() >= limit) break;
-            out.arr()->push_back(Value::str(str.substr(start, i - start)));
-        }
+        strWords(inv.toStr(), limit, *out.arr());   // (CoreLanes.cpp)
         return out;
     }
     if (m == "lines") {
@@ -7606,21 +7570,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         for (auto& a : args)
             if (a.t != VT::Pair && a.t != VT::Whatever &&
                 !(a.isNumeric() && std::isinf(a.toNum()))) { limit = std::max(0LL, a.toInt()); break; }   // (a negative limit is none of them, not all: -1 is "no limit" here)
-        // A Str breaks on the whole logical-newline set — LF, CR, CRLF, FF, VT,
-        // NEL, LS, PS. Splitting on "\n" alone (with a trailing "\r" trimmed) left
-        // a lone CR, an old Mac line ending, inside the line: `"a\rb".lines` was
-        // one line where Rakudo has two. A FILE's `.lines` is deliberately NOT this
-        // set — its nl-in is ["\n", "\r\n"] — and goes through the handle path.
-        for (size_t pos = 0; pos < src.size(); ) {
-            if (limit >= 0 && (long long)out.arr()->size() >= limit) break;
-            auto [at, len] = nextLogicalNewline(src, pos);
-            if (at == std::string::npos) {                 // the last line, unterminated
-                out.arr()->push_back(Value::str(src.substr(pos)));
-                break;
-            }
-            out.arr()->push_back(Value::str(src.substr(pos, at - pos + (chomp ? 0 : len))));
-            pos = at + len;
-        }
+        strLines(src, chomp, limit, *out.arr());   // (CoreLanes.cpp)
         if (wantCount) return Value::integer((long long)out.arr()->size());
         return out;
     }

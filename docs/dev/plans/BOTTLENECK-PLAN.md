@@ -41,9 +41,9 @@ took it to 901; it is 1,000 since 2026-12-17, so that the gain is held.
 Rakudo in the default lane and 25 more than 2× (60 and 36 in the review); six
 of the thirteen shapes are still not linear; one whole program is slower,
 `subcalln` (0.54 s against 0.30 s), and `multiwhere-steady` is level (0.80 s
-against 0.81 s). `tokenizer` (888), `pipeline` (4,896, task 1.24) and
-`records` (5,351, task 2.5) meet their targets. `wordfreq` 6,572 and `nbody`
-12,659 do not: what was done to the probes moved these by 1 to 6%. `records`
+against 0.81 s). `tokenizer` (811), `pipeline` (4,894, task 1.24) and
+`records` (5,345, task 2.5) meet their targets. `wordfreq` 6,362 and `nbody`
+12,654 do not: what was done to the probes moved these by 1 to 6%. `records`
 came down from 7,796 when a class named like a core type stopped taking the
 general path, and again when `.split(',')` and `.Num` were found from the
 call site.
@@ -465,12 +465,67 @@ because it has arms for a push onto an undefined invocant; they take the
 short call path now and only such an invocant is handed to those arms.
 A lane for the push itself is still owed.
 
-The lanes so far: `contains`, `starts-with`, `ends-with`, `index` and `split`
-with one Str; `Num`, `chars`; `elems`, `end`, `shift`, `pop`; `keys`. The
-rest of the list above (`substr`, `trim`, `words`, `lines`, `head`, `tail`,
-`join`, `sum`, `kv`, `pairs`, `floor`, `round`) is still the chain's.
+The first round of lanes: `contains`, `starts-with`, `ends-with`, `index` and
+`split` with one Str; `Num`, `chars`; `elems`, `end`, `shift`, `pop`; `keys`.
+
+**The second round (2026-12-18)** takes most of the rest of the list above,
+each lane a family's own function in `CoreLanes.cpp` (in one function the
+size of them all the compiler stopped inlining the loops, and `.split` cost
+9% more):
+
+- Str: `substr` with one or two Ints (by bytes, or by the string's own table
+  of characters), `trim`, `trim-leading`, `trim-trailing`, `words`, `lines`,
+  `Int`, `Numeric`.
+- Num, Int, Rat: `sqrt`, `floor`, `ceiling`, `round` (a Num or a machine
+  Int), `Int` (a Rat too).
+- Array, List: `head`, `tail`, `first` with no argument; `sum`, `min`, `max`
+  (a packed native array's too: methodCall's own arm moved here); `join`
+  with or without a separator, of Strs and machine Ints (methodCall's arm for
+  Strs moved here).
+- Array: `push`, `append`, `unshift`, `prepend` of one value, from the call
+  site.
+- Hash: `kv`, `pairs`.
+
+`trim`, `words`, `lines` and the numeric fold are the general arms' own
+routines, which both now call (`trimBounds`, `strWords`, `strLines`,
+`borrowedNumericFold`). Instructions, on the walk:
+
+| statement in the loop | before | now |
+|---|--:|--:|
+| `$s += @a.head` (`.tail`, `.first`) | 5,171 | 1,750 |
+| `$s += @a.sum` (`.min`, `.max`), 3 elements | 5,185 | 1,790 |
+| `$s += @a.join(',').chars`, 3 Ints | 8,502 | 3,119 |
+| `@b.append: $i; $s += 1` | 6,575 | 2,312 |
+| `@b.unshift: $i; $s += @b.shift` | 7,640 | 3,154 |
+| `@b.push: $i; $s += 1` | 2,703 | 2,344 |
+| `$s += $x.floor` (`.ceiling`, `.round`) | 3,797 | 1,637 |
+| `$s += $i.sqrt` | 3,735 | 1,846 |
+| `$s += $x.Int` | 3,147 | 1,633 |
+| `$s += (2.5).Int` | 3,469 | 2,054 |
+| `$s += '12345'.Int` | 4,217 | 2,448 |
+| `$s += $t.trim.chars` | 5,437 | 2,423 |
+| `$s += $t.substr(6).chars` | 5,689 | 2,502 |
+| `$s += $t.substr($i % 100, 3).chars` | 5,995 | 3,178 |
+| the same, text with `é` in it | 8,404 | 5,622 |
+| `$s += %h.kv.elems`, 2 keys | 8,688 | 5,200 |
+| `$s += %h.pairs.elems`, 2 keys | 9,341 | 5,686 |
+| `$s += $t.words.elems`, 40 words | 28,923 | 19,036 |
+| `$s += $t.lines.elems`, 15 lines | 16,842 | 12,932 |
+
+The first round's own probes pay 15 to 22 instructions more for the larger
+table (`str-contains-s` 2,441, `arr-end-list` 1,646, `arr-shift-push` 3,483).
+Whole programs: `records` 5,345 Mi, `wordfreq` 6,362 Mi, `tokenizer` 811 Mi.
+
+Not taken, and still the chain's: `head` and `tail` with a count, `reverse`
+(9,100), an Array's `keys` (9,700), `values`, `AT-KEY` and `EXISTS-KEY`
+called as methods (5,200), a Num's `Str` (6,000), `ord`, `chr`, `flip`,
+`comb`, a Rat's `floor` and `round`. What a `.kv`, `.keys` or `.words` still
+costs is no longer finding the method: it is the Seq and its values, built
+one allocation each, and the `.elems` of a Seq that is read once.
+
 `RAKUPP_CORELANE_CHECK=FILE` runs the general path beside every lane answer
-and writes the differences to FILE: none over Roast.
+(not the mutators') and writes the differences to FILE: none over Roast and
+the sibling families, in either round.
 
 ### 2.6 A prepared regex site and a lazy Match (Y6)
 

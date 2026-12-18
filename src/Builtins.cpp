@@ -6248,37 +6248,7 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
         const long long n = (long long)inv.packed()->w.size();
         return Value::integer(m[0] == 'e' && m[1] == 'l' ? n : n - 1);
     }
-    // …and `.sum` / `.min` / `.max` fold the words, answering what
-    // borrowedNumericFold answers for the same elements boxed: an Int sum
-    // leaving int64 goes on through applyArith, Ints compare as Ints, and a
-    // `num` array folds `.sum` only. Empty, it takes the general arms.
-    if (inv.pk_ == PK::Packed && args.empty() && m.size() == 3 && inv.hashKind.empty() && inv.packedLive() &&
-        pristineBut(Touch::PlainValue) && (opEq(m, "sum") || opEq(m, "min") || opEq(m, "max"))) {
-        const PackedArr* pa = inv.packed();
-        const std::vector<int64_t>& w = pa->w;
-        if (!w.empty() && pa->isNum && m[0] == 's') {
-            double acc = 0;   // the Int 0 the general fold starts from, as a Num
-            for (int64_t x : w) { double d; std::memcpy(&d, &x, 8); acc += d; }
-            return Value::number(acc);
-        }
-        if (!w.empty() && !pa->isNum && m[0] == 's') {
-            long long acc = 0;
-            for (size_t k = 0; k < w.size(); k++) {
-                long long next;
-                if (!add_ovf(acc, (long long)w[k], &next)) { acc = next; continue; }
-                Value big = Value::integer(acc);
-                for (; k < w.size(); k++) big = applyArith("+", big, Value::integer((long long)w[k]));
-                return big;
-            }
-            return Value::integer(acc);
-        }
-        if (!w.empty() && !pa->isNum) {
-            const bool least = m[1] == 'i';
-            long long best = (long long)w[0];
-            for (int64_t x : w) if (least ? (long long)x < best : (long long)x > best) best = (long long)x;
-            return Value::integer(best);
-        }
-    }
+    // (`.sum`, `.min` and `.max` fold the words in their lane: CoreLanes.cpp)
     // …and `.push` of plain machine words appends words (not while worker
     // threads run: a word appended there could race the unpack)
     if (inv.pk_ == PK::Packed && !args.empty() && m.size() == 4 && opEq(m, "push") && inv.hashKind.empty() &&
@@ -6319,30 +6289,6 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     // arms: `.isa`, the commonest zero-argument coercions and queries, `Buf.new`
     // (MethodCallEntry.cpp).
     if (!skipOwn) if (auto r = methodCallEntry(inv, m, args, rwArgs)) return std::move(*r);
-    // `.join($sep)` of a plain list of strings (or ObjAts, `@a».WHICH`): the
-    // general arm's loop without its snapshot of the list
-    if (args.size() == 1 && !skipOwn && inv.t == VT::Array && m.size() == 4 && opEq(m, "join") &&
-        inv.arr() && inv.s.empty() && inv.hashKind.empty() && inv.enumName().empty() && inv.enumType().empty() && !inv.ext() &&
-        inv.noWords() && !inv.elemDefault() && !inv.holdsContainers() &&
-        args[0].t == VT::Str && args[0].hashKind.empty() && pristineBut(Touch::PlainValue | Touch::Reports)) {
-        bool plain = true; raceLen(inv.arr(), RaceAcc::Read);
-        for (auto& e : *inv.arr())
-            if (e.t != VT::Str || !(e.hashKind.empty() || e.hashKind == "ObjAt" || e.hashKind == "ValueObjAt")) {
-                plain = false; break;
-            }
-        if (plain) {
-            const std::string_view sep = args[0].s.str();
-            std::string out;
-            bool first = true;
-            const int sepNfc = cowIsNfc(args[0].s) ? 1 : 0;
-            for (auto& e : *inv.arr()) {
-                if (!first) nfcAppendPart(out, sep, sepNfc);
-                first = false;
-                nfcAppendPart(out, e.s.str(), e);
-            }
-            return Value::str(std::move(out));
-        }
-    }
     // A construction whose BUILD/TWEAK answered a Failure answers that Failure
     // (BuildFailureEx, from the hook runner). The catch is armed once per
     // `.new`/`.bless` — a nested construction inside a BUILD arms its own —

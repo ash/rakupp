@@ -1,6 +1,7 @@
 #include "AsciiCtype.h"
 #include "MethodCallSegment.h"
 #include "InterpreterParts.h"   // decontCopied
+#include "CoreLanes.h"
 #include "Coro.h"
 #include "MergeSort.h"
 
@@ -735,7 +736,7 @@ std::optional<Value> Interpreter::catchAllDelegation(const Value& inv, const MNa
 // Num), which is what lets it walk the live array — no element of either kind
 // runs user code. An Int sum that leaves int64 goes on through applyArith,
 // where BigInts live; Ints compare as Ints, keeping the first on ties.
-static std::optional<Value> borrowedNumericFold(const ValueList& a, char how) {
+std::optional<Value> borrowedNumericFold(const ValueList& a, char how) {   // (CoreLanes.h: the lanes fold with it too)
     if (a.empty()) return std::nullopt;
     auto plainInt = [](const Value& v) {
         return v.t == VT::Int && !v.x_ && v.hashKind.empty() && v.enumName().empty() && v.enumType().empty();

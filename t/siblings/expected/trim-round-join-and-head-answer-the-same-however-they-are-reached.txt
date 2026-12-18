@@ -1,0 +1,390 @@
+=== trim-of-a-plain-string
+| [Hello World][Hello World 	
+| ][  Hello World][a b][4][][][x][y]11Str
+| [Hello World][Hello World 	
+| ][  Hello World][a b][4][][][x][y]11Str
+| [Hello World][Hello World 	
+| ][  Hello World][a b][4][][][x][y]11Str
+[exit 0]
+=== trim-of-what-is-no-plain-string
+| [42][2.5][0.5][42][True][x   y][a  b][q]StrStr42
+| [42][2.5][0.5][42][True][x   y][a  b][q]StrStr42
+[exit 0]
+=== words-and-lines-of-a-string
+| ("the", "quick", "brown", "fox", "jumps").Seq5Seq().Seq0("one",).Seq("the", "quick").Seqthethe|quick|brown|fox|jumps
+| ("one", "two", "three", "four", "five").Seq5Seq().Seq("",).Seq("a", "", "b").Seq("a",).Seq("a\n", "b\n").Seqfive
+| ("the", "quick", "brown", "fox", "jumps").Seq5Seq().Seq0("one",).Seq("the", "quick").Seqthethe|quick|brown|fox|jumps
+| ("one", "two", "three", "four", "five").Seq5Seq().Seq("",).Seq("a", "", "b").Seq("a",).Seq("a\n", "b\n").Seqfive
+| ("the", "quick", "brown", "fox", "jumps").Seq5Seq().Seq0("one",).Seq("the", "quick").Seqthethe|quick|brown|fox|jumps
+| ("one", "two", "three", "four", "five").Seq5Seq().Seq("",).Seq("a", "", "b").Seq("a",).Seq("a\n", "b\n").Seqfive
+[exit 0]
+=== words-and-lines-of-what-is-no-plain-string
+| ("42",).Seq("2.5",).Seq("1", "2").Seq("1", "2", "3").Seq("1 2",).Seq("42",).Seq("True",).Seq("42",).Seq("a", "b").Seq("0.333333",).Seq1
+| ("42",).Seq("2.5",).Seq("1", "2").Seq("1", "2", "3").Seq("1 2",).Seq("42",).Seq("True",).Seq("42",).Seq("a", "b").Seq("0.333333",).Seq1
+[exit 0]
+=== a-Str-enum-trimmed-and-split
+[exit 1 ?]
+=== a-words-result-is-read-once
+| 3
+| 3
+| x,y
+| X::Seq::Consumed
+| 33
+| 3
+| 3
+| 3
+| x,y
+| X::Seq::Consumed
+| 33
+| 3
+[exit 0]
+=== substr-inside-the-string
+| [hello world][world][][hello][llo world][][world][wor][wo][ell][hello world][h][][wo]Str
+| [hello world][world][][hello][llo world][][world][wor][wo][ell][ello world][el][][wo]Str
+| [hello world][world][][hello][llo world][][world][wor][wo][ell][llo world][llo][][wo]Str
+[exit 0]
+=== substr-out-of-the-string
+| died X::OutOfRange
+| died X::OutOfRange
+| died X::OutOfRange
+| died X::OutOfRange
+| died X::OutOfRange
+| died X::OutOfRange
+| [hello]
+| died X::OutOfRange
+| died X::OutOfRange
+| died X::OutOfRange
+| died X::OutOfRange
+| died X::OutOfRange
+| died X::OutOfRange
+| [hello]
+[exit 0]
+=== substr-by-anything-but-two-ints
+| [rld][ell][llo world][llo world][llo world][llo world][llo][llo world][ll][lo world][ello world][llo worl][hel][23][14]
+| far
+| [rld][ell][llo world][llo world][llo world][llo world][llo][llo world][ll][lo world][ello world][llo worl][hel][23][14]
+| far
+[exit 0]
+=== substr-with-a-count-past-int64
+| long
+| max
+| X::Numeric::CannotConvert
+| long
+| max
+| X::Numeric::CannotConvert
+[exit 0]
+=== substr-counts-characters
+[exit 1 X::Comp::AdHoc]
+=== Int-of-a-string
+| 1234542-7831510001-11000123456789012345678901237IntIntInt
+| [0] X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Numeric::CannotConvert X::Numeric::CannotConvert [0] 
+| 1234542-7831510001-11000123456789012345678901237IntIntInt
+| [0] X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Numeric::CannotConvert X::Numeric::CannotConvert [0] 
+| 1234542-7831510001-11000123456789012345678901237IntIntInt
+| [0] X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Str::Numeric X::Numeric::CannotConvert X::Numeric::CannotConvert [0] 
+[exit 0]
+=== a-fraction-character-made-an-Int
+| [0] [0] [0] 
+| [0] [0] [0] 
+[exit 0]
+=== Int-of-other-digits
+| [12] [3] X::Str::Numeric X::Str::Numeric X::Str::Numeric [3] [123] 
+| [12] [3] X::Str::Numeric X::Str::Numeric X::Str::Numeric [3] [123] 
+[exit 0]
+=== Int-of-a-number
+| 2-200100000000000000000003012-37118059162071741130342414242IntIntIntInt
+| NilNilNilNilNil
+| 2-200100000000000000000003012-37118059162071741130342414242IntIntIntInt
+| NilNilNilNilNil
+| 2-200100000000000000000003012-37118059162071741130342414242IntIntIntInt
+| NilNilNilNilNil
+[exit 0]
+=== Int-of-a-Rat
+| 3-3300332IntInt007
+| 3-3300332IntInt007
+| 3-3300332IntInt007
+[exit 0]
+=== Int-of-a-Rat-past-int64
+| 393530540239137101141172703688516375596386596142857142857142857142857142857Int
+| 393530540239137101141172703688516375596386596142857142857142857142857142857Int
+[exit 0]
+=== Numeric-of-values
+| 121.51e016<1/3>072.5e011805916207174113034241.5124931.5315Int
+| NilX::Str::Numeric12
+| 121.51e016<1/3>072.5e011805916207174113034241.5124931.5315Int
+| NilX::Str::Numeric12
+| 121.51e016<1/3>072.5e011805916207174113034241.5124931.5315Int
+| NilX::Str::Numeric12
+[exit 0]
+=== sqrt-of-numbers
+| 41.41421356237309511.5811388300841898001e+150343597383684.062019202317980.5414InfNaN-0Num42
+| NaNNaN0+1iNum
+| 41.41421356237309511.5811388300841898001e+150343597383684.062019202317980.5414InfNaN-0Num42
+| NaNNaN0+1iNum
+| 41.41421356237309511.5811388300841898001e+150343597383684.062019202317980.5414InfNaN-0Num42
+| NaNNaN0+1iNum
+[exit 0]
+=== sqrt-of-a-negative-from-6e
+| 0+2iComplex2Num
+| 0+2iComplex2Num
+[exit 0]
+=== rounding-a-Num
+| 233-3-2-2231020010000000000000000000100000000000000000003011IntIntInt
+| Inf-InfNaNNumNum
+| 233-3-2-2231020010000000000000000000100000000000000000003011IntIntInt
+| Inf-InfNaNNumNum
+| 233-3-2-2231020010000000000000000000100000000000000000003011IntIntInt
+| Inf-InfNaNNumNum
+[exit 0]
+=== rounding-other-numbers
+| 7-7711805916207174113034241180591620717411303424233-23-4-3TrueFalse23372377IntBool2+3i1+2i
+| 2.52.6102023123.46
+| 7-7711805916207174113034241180591620717411303424233-23-4-3TrueFalse23372377IntBool2+3i1+2i
+| 2.52.6102023123.46
+| 7-7711805916207174113034241180591620717411303424233-23-4-3TrueFalse23372377IntBool2+3i1+2i
+| 2.52.6102023123.46
+[exit 0]
+=== rounding-an-enum-value
+| twoEtwo1.41421356237309512Int2
+| twoEtwo1.41421356237309512Int2
+[exit 0]
+=== rounding-a-Rat-of-zero-denominator
+| X::Numeric::DivideByZero
+| X::Numeric::DivideByZero
+| X::Numeric::DivideByZero
+| X::Numeric::DivideByZero
+| X::Numeric::DivideByZero
+| X::Numeric::DivideByZero
+[exit 0]
+=== head-tail-and-first-of-a-list
+| 131464$[1, 2]$[3, 4]$[1, 2]${:a(1)}${:b(2)}(1, 2)(3, 4)NilNilNilNil11AnyAnyIntArrayScalar
+| 131464$[1, 2]$[3, 4]$[1, 2]${:a(1)}${:b(2)}(1, 2)(3, 4)NilNilNilNil11AnyAnyIntArrayScalar
+| 131464$[1, 2]$[3, 4]$[1, 2]${:a(1)}${:b(2)}(1, 2)(3, 4)NilNilNilNil11AnyAnyIntArrayScalar
+[exit 0]
+=== head-and-tail-of-other-lists
+| 1346791999151e231abc42c:a(1):a(1)NilacNil
+| 1346791999151e231abc42c:a(1):a(1)NilacNil
+[exit 0]
+=== head-of-a-hole-and-of-a-default
+| Nil3NilNil9Nil5
+| Nil3NilNil9Nil5
+[exit 0]
+=== head-tail-and-first-with-an-argument
+| (1 2)(4 5)(1 2)(4 5)()(1 2 3 4 5)(1 2 3 4 5)(1 2 3 4)(2 3 4 5)3Nil5321Seq(4, 5).Seq
+| (1 2)(4 5)(1 2)(4 5)()(1 2 3 4 5)(1 2 3 4 5)(1 2 3 4)(2 3 4 5)3Nil5321Seq(4, 5).Seq
+[exit 0]
+=== what-head-and-tail-hand-back
+| stored[9 2 3]
+| 39
+| [[1, 2, 9], [7, 4]]
+| [{:a(1), :z(1)},]
+| [9 2 3]4
+| 1
+| 12
+| $[7, 4]
+| 214
+| stored[9 2 3]
+| 39
+| [[1, 2, 9], [7, 4]]
+| [{:a(1), :z(1)},]
+| [9 2 3]4
+| 1
+| 12
+| $[7, 4]
+| 214
+[exit 0]
+=== sum-min-and-max-of-numbers
+| 6134.50.52.56.5130.8333330.51383505805528216371246116860184273879040Inf-Inf551491IntNumNumInt-9223372036854775809Inf0.30000000000000004
+| 6134.50.52.56.5130.8333330.51383505805528216371246116860184273879040Inf-Inf551491IntNumNumInt-9223372036854775809Inf0.30000000000000004
+| 6134.50.52.56.5130.8333330.51383505805528216371246116860184273879040Inf-Inf551491IntNumNumInt-9223372036854775809Inf0.30000000000000004
+[exit 0]
+=== sum-min-and-max-of-other-lists
+| 15IntStr.new(10, "10")IntStr315a2Truetwo3E355101061321.56343123Num4+2iInt313(0)4242a
+| 15IntStr.new(10, "10")IntStr315a2Truetwo3E355101061321.56343123Num4+2iInt313(0)4242a
+[exit 0]
+=== sum-min-and-max-of-a-native-array
+| 4950099173941.52.5922337203685477580892233720368547758070Inf127100IntNumInt
+| 495710171811,5,3,90
+| 4950099173941.52.5922337203685477580892233720368547758070Inf127100IntNumInt
+| 495710171811,5,3,90
+| 4950099173941.52.5922337203685477580892233720368547758070Inf127100IntNumInt
+| 495710171811,5,3,90
+[exit 0]
+=== max-of-a-list-of-lists
+| $(3, 4)$[3]$(1, 2)$(0, 9)
+| $(3, 4)$[3]$(1, 2)$(0, 9)
+[exit 0]
+=== join-of-a-list
+| 1231,2,31, 2, 31-2-3123abca-b-c3a+1+b+22""71|2xyStr-1 0 92233720368547758075",,""a"a::b::c
+| 1231,2,31, 2, 31-2-3123abca-b-c3a+1+b+22""71|2xyStr-1 0 92233720368547758075",,""a"a::b::c
+| 1231,2,31, 2, 31-2-3123abca-b-c3a+1+b+22""71|2xyStr-1 0 92233720368547758075",,""a"a::b::c
+[exit 0]
+=== join-of-other-elements-and-separators
+| 1.5,2,0.333333True,False1 2,31 2,3a	1,b	2P!,P!1180591620717411303424,11,21+2.51,2,3,42,3,4a	11,2,3a,bd,x42ab10211.521True2a3b1,2
+| 1.5,2,0.333333True,False1 2,31 2,3a	1,b	2P!,P!1180591620717411303424,11,21+2.51,2,3,42,3,4a	11,2,3a,bd,x42ab10211.521True2a3b1,2
+[exit 0]
+=== join-of-a-hole-and-of-undefined-elements
+| ",,z"
+| 1,,3
+| -x
+| "a"
+| ",,z"
+| 1,,3
+| -x
+| "a"
+[exit 0]
+=== join-composes-across-the-joins
+| 2(233 97)1(233 49)32(233 120)2
+| 2(233 97)1(233 49)32(233 120)2
+[exit 0]
+=== an-enum-where-a-string-is-joined
+| 1x2axbx,yone,twoaonebxqone3
+| 1x2axbx,yone,twoaonebxqone3
+[exit 0]
+=== kv-and-pairs-of-a-hash
+| (1, 2, 3, "a", "b", "c").Seq(:a(1), :b(2), :c(3)).Seq63SeqSeqPair().Seq().Seq($[1, 2], "x", "y", ${:k(1)}).Seq(:x($[1, 2]), :y(${:k(1)})).Seq(a b c)66c6:b(2)
+| (1, 2, 3, "a", "b", "c").Seq(:a(1), :b(2), :c(3)).Seq63SeqSeqPair().Seq().Seq($[1, 2], "x", "y", ${:k(1)}).Seq(:x($[1, 2]), :y(${:k(1)})).Seq(a b c)66c6:b(2)
+| (1, 2, 3, "a", "b", "c").Seq(:a(1), :b(2), :c(3)).Seq63SeqSeqPair().Seq().Seq($[1, 2], "x", "y", ${:k(1)}).Seq(:x($[1, 2]), :y(${:k(1)})).Seq(a b c)66c6:b(2)
+[exit 0]
+=== kv-and-pairs-of-what-is-no-plain-hash
+| (1, 2, "a", "b").Seq(1 => "a", 2 => "b").SeqInt(2 => 3, :a(1)).Seq(1, 2, 3, "a").Seq("a", 1).Seq(:a(1),).Seq(:a(1),).Seq("a", 1).Seq(:a(1),).Seq(1, Bool::True).Seq(:a(2),).Seq("a", 1).Seq(:a(1),).Seq(0, 7, 1, 8).Seq(0 => 7, 1 => 8).Seq(0 => 7, 1 => 8).Seq(0, "x").Seq(0 => 42,).Seq(:one(0), :two(1)).Seq(0, 1, "one", "two").Seq("one", 0)(:a(1),).Seq
+| (1, 2, "a", "b").Seq(1 => "a", 2 => "b").SeqInt(2 => 3, :a(1)).Seq(1, 2, 3, "a").Seq("a", 1).Seq(:a(1),).Seq(:a(1),).Seq("a", 1).Seq(:a(1),).Seq(1, Bool::True).Seq(:a(2),).Seq("a", 1).Seq(:a(1),).Seq(0, 7, 1, 8).Seq(0 => 7, 1 => 8).Seq(0 => 7, 1 => 8).Seq(0, "x").Seq(0 => 42,).Seq(:one(0), :two(1)).Seq(0, 1, "one", "two").Seq("one", 0)(:a(1),).Seq
+[exit 0]
+=== a-pair-from-a-hash-is-its-entry
+| (:a(2), :b(3)).Seq
+| (:a(4), :b(6)).Seq
+| (0, 6).Seq
+| {:x($[1, 2, 3])}
+| 99:a(99)
+| X::Assignment::RO
+| 4
+| (:a(2), :b(3)).Seq
+| (:a(4), :b(6)).Seq
+| (0, 6).Seq
+| {:x($[1, 2, 3])}
+| 99:a(99)
+| X::Assignment::RO
+| 4
+[exit 0]
+=== the-value-of-a-hash-s-pair-is-a-container
+| (Scalar)(Str Scalar)Pair
+| (Scalar)(Str Scalar)Pair
+[exit 0]
+=== kv-and-pairs-while-the-hash-changes
+| 23
+| 62
+| 3
+| 2
+| [:a(5), :b(2)]1
+| 23
+| 62
+| 3
+| 2
+| [:a(5), :b(2)]1
+[exit 0]
+=== every-way-to-reach-these-calls
+[exit 1 X::Str::Numeric]
+=== values-held-in-other-places
+| ("boxed", 15, 4, ("k", 1).Seq, 2, ("boxed",).Seq, 5, "4-5-6", 2)
+| in a hash261in an array2.5878
+| ("arg", 2, "(:a(1),).Seq", 3, 2, 7, "t ")
+| proxied1cap3constitem3236("a", 1).Seq
+| ("boxed", 15, 4, ("k", 1).Seq, 2, ("boxed",).Seq, 5, "4-5-6", 2)
+| in a hash261in an array2.5878
+| ("arg", 2, "(:a(1),).Seq", 3, 2, 7, "t ")
+| proxied1cap3constitem3236("a", 1).Seq
+[exit 0]
+=== a-program-s-own-method-of-the-name
+[exit 1 X::Comp::Group]
+=== a-method-added-after-the-call-ran
+[exit 1 X::Comp::Group]
+=== a-method-added-to-a-built-in-type
+| (x y 2 x  5 5 2 3 3 1.5811388300841898 1 3 6 3 1,2,3 ("a", 1).Seq 1 4)
+| (x y 2 x  5 5 2 3 3 1.5811388300841898 1 3 6 3 1,2,3 ("a", 1).Seq 1 8) X Y 
+| (x y 2 x  5 5 2 3 3 1.5811388300841898 1 3 6 3 1,2,3 ("a", 1).Seq 1 12)521
+| (x y 2 x  5 5 2 3 3 1.5811388300841898 1 3 6 3 1,2,3 ("a", 1).Seq 1 16)53
+[exit 0]
+=== a-subclass-a-role-and-a-mixin
+| LOUD1topall31,2,3(reg)0role floor31.5811388300841898role join6mixed trim(mixed)m m1m 28
+| LOUD1topall31,2,3(reg)0role floor31.5811388300841898role join6mixed trim(mixed)m m1m 28
+[exit 0]
+=== Numeric-of-a-mixin
+| sevenx7Int+{<anon|4>}
+| sevenx7Int+{<anon|4>}
+[exit 0]
+=== one-place-many-kinds-of-invocant
+| a b|2|a b |I|N|F|R|Q|" a b "|" a b "|str|" a b "| a b |2|1; 42|1|2|42|42|42|42|6|42|42|42|42|42|2|1; 2.5|1|.5|2|2.5e0|2|3|2|2.5e0|2.5e0|2.5|2.5e0|2.5|2|1; 3.5|1|.5|3|3.5|3|4|2|3.5|3.5|3.5|3.5|3.5|2|1; 3 1 2|3| 1 2|3|3|3|3|2|3|2|6|3|3,1,2|6|3; 4 6 5|3| 6 5|3|3|3|3|2|4|5|15|6|4,6,5|6|3; k	1|2|	1|1|1|1|1|1|:k(1)|:k(1)|U|:k(1)|k	1|2|1; 7|1||7|7|7|7|3|IntStr.new(7, "7")|IntStr.new(7, "7")|str|IntStr.new(7, "7")|7|2|1; é x|2| x|I|N|F|R|Q|"é x"|"é x"|str|"é x"|é x|2|1; -2.5|1|2.5|-2|-2.5e0|-3|-2|NaN|-2.5e0|-2.5e0|-2.5|-2.5e0|-2.5|2|1; 1180591620717411303424|1|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|2|1; 12|1|2|12|12|12|12|3|"12"|"12"|str|"12"|12|2|1; |0|S|0|0|0|0|0|Nil|Nil|0|-Inf||0|0; |0|S|0|0|0|0|0|""|""|str|""||2|1; a b|2| b|2|2|2|2|1|"a"|"b"|U|"b"|a,b|4|2; 1.5 2.5|2|.5 2.5|2|2|2|2|1|1.5e0|2.5e0|4|2.5e0|1.5,2.5|4|2; 
+| a b|2|a b |I|N|F|R|Q|" a b "|" a b "|str|" a b "| a b |2|1; 42|1|2|42|42|42|42|6|42|42|42|42|42|2|1; 2.5|1|.5|2|2.5e0|2|3|2|2.5e0|2.5e0|2.5|2.5e0|2.5|2|1; 3.5|1|.5|3|3.5|3|4|2|3.5|3.5|3.5|3.5|3.5|2|1; 3 1 2|3| 1 2|3|3|3|3|2|3|2|6|3|3,1,2|6|3; 4 6 5|3| 6 5|3|3|3|3|2|4|5|15|6|4,6,5|6|3; k	1|2|	1|1|1|1|1|1|:k(1)|:k(1)|U|:k(1)|k	1|2|1; 7|1||7|7|7|7|3|IntStr.new(7, "7")|IntStr.new(7, "7")|str|IntStr.new(7, "7")|7|2|1; é x|2| x|I|N|F|R|Q|"é x"|"é x"|str|"é x"|é x|2|1; -2.5|1|2.5|-2|-2.5e0|-3|-2|NaN|-2.5e0|-2.5e0|-2.5|-2.5e0|-2.5|2|1; 1180591620717411303424|1|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|ADDR|2|1; 12|1|2|12|12|12|12|3|"12"|"12"|str|"12"|12|2|1; |0|S|0|0|0|0|0|Nil|Nil|0|-Inf||0|0; |0|S|0|0|0|0|0|""|""|str|""||2|1; a b|2| b|2|2|2|2|1|"a"|"b"|U|"b"|a,b|4|2; 1.5 2.5|2|.5 2.5|2|2|2|2|1|1.5e0|2.5e0|4|2.5e0|1.5,2.5|4|2; 
+[exit 0]
+=== one-place-a-pair-a-bool-and-a-range
+| I|N|Q|U|:x(1)|2|1; 1|1|1|1|Bool::True|4|2; 3|3|2|6|3|6|3; I|N|Q|U|" a b "|2|1; 
+| I|N|Q|U|:x(1)|2|1; 1|1|1|1|Bool::True|4|2; 3|3|2|6|3|6|3; I|N|Q|U|" a b "|2|1; 
+[exit 0]
+=== natives-and-typed-values
+| [nat]1na72723322326133,1,221.51.5,0.5abb[typed]4162.56633+1+2xyy("a", " v ").Seq(:a(" v "),).SeqvStrIntIntNum
+| [nat]1na72723322326133,1,221.51.5,0.5abb[typed]4162.56633+1+2xyy("a", " v ").Seq(:a(" v "),).SeqvStrIntIntNum
+| [nat]1na72723322326133,1,221.51.5,0.5abb[typed]4162.56633+1+2xyy("a", " v ").Seq(:a(" v "),).SeqvStrIntIntNum
+[exit 0]
+=== type-objects-and-undefined-values
+| X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Parameter::InvalidConcreteness X::Parameter::InvalidConcreteness X::Multi::NoMatch X::Multi::NoMatch Array X::Multi::NoMatch X::Parameter::InvalidConcreteness () () Any "" Nil X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch 
+| X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Parameter::InvalidConcreteness X::Parameter::InvalidConcreteness X::Multi::NoMatch X::Multi::NoMatch Array X::Multi::NoMatch X::Parameter::InvalidConcreteness () () Any "" Nil X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch 
+[exit 0]
+=== empty-and-undefined-containers
+| Nil0""().Seq().Seq-InfInfAnyAnyNilNil0""0
+| Nil0""().Seq().Seq-InfInfAnyAnyNilNil0""0
+[exit 0]
+=== inside-a-try-and-a-CATCH
+| AnyX::Str::Numeric
+| X::OutOfRange
+| b721,2,3
+| undefined
+| out
+| FalseFalseFailure6
+| Failure
+| used: X::Str::Numeric
+| on
+| AnyX::Str::Numeric
+| X::OutOfRange
+| b721,2,3
+| undefined
+| out
+| FalseFalseFailure6
+| Failure
+| used: X::Str::Numeric
+| on
+[exit 0]
+=== under-use-fatal
+| X::Str::Numeric
+| X::Str::Numeric
+| X::OutOfRange
+| bc426abc
+| 7a1
+| died X::Str::Numeric
+| X::Str::Numeric
+| X::Str::Numeric
+| X::OutOfRange
+| bc426abc
+| 7a1
+| died X::Str::Numeric
+| after
+[exit 0]
+=== an-argument-they-do-not-take
+| X::AdHoc X::AdHoc X::AdHoc X::Multi::NoMatch X::AdHoc X::AdHoc X::AdHoc X::AdHoc X::AdHoc X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::AdHoc X::Multi::NoMatch X::AdHoc X::Multi::NoMatch 
+| X::AdHoc X::AdHoc X::AdHoc X::Multi::NoMatch X::AdHoc X::AdHoc X::AdHoc X::AdHoc X::AdHoc X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::AdHoc X::Multi::NoMatch X::AdHoc X::Multi::NoMatch 
+[exit 0]
+=== an-adverb-they-do-not-know
+| x1Failure21.5811388300841898361,2,32132351
+| x1Failure21.5811388300841898361,2,32132351
+[exit 0]
+=== an-adverb-on-head-and-substr
+| 13[x ]x12
+| 13[x ]x12
+[exit 0]
+=== threads-read-one-array
+| [1131800 1131800 1131800 1131800]
+| 40006000
+[exit 0]
+=== a-loop-that-uses-them-together
+| alice & bob & carol (25, 30, 41, "alice", "bob", "carol").Seq 185.75 62 70 56 bob Alice 9 13 4
+| alice & bob & carol (25, 30, 41, "alice", "bob", "carol").Seq 185.75 62 70 56 bob Alice 9 13 4
+[exit 0]
