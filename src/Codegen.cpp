@@ -9907,6 +9907,20 @@ struct Codegen {
     // Emit binding lines that pull each parameter out of the call's `__a`
     // ValueList — handling positional, named, optional/default, and slurpy.
     // hasSelf: `__a[0]` is the invocant (methods), so positionals start at 1.
+    // A named parameter takes the innermost supplied alias. Any other
+    // supplied aliases remain available to a named slurpy.
+    static std::vector<std::string> namedParamKeys(const Param& p) {
+        const bool attr = p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.');
+        const std::string bare = p.name.size() > 1 ? p.name.substr(attr ? 2 : 1) : "";
+        std::vector<std::string> keys;
+        if (p.aliasBoth && !bare.empty()) keys.push_back(bare);
+        for (auto alias = p.aliasKeys.rbegin(); alias != p.aliasKeys.rend(); ++alias)
+            if (std::find(keys.begin(), keys.end(), *alias) == keys.end()) keys.push_back(*alias);
+        const std::string primary = p.namedKey.empty() ? bare : p.namedKey;
+        if (std::find(keys.begin(), keys.end(), primary) == keys.end()) keys.push_back(primary);
+        return keys;
+    }
+
     void bindParams(const std::vector<Param>& ps, int ind, bool hasSelf, bool checkedMainWhere = false) {
         // The scalar typed binder handles concreteness. A where expression
         // needs its lexical scope, and compiled locals live outside that scope.
@@ -9994,27 +10008,29 @@ struct Codegen {
                 bind("rtCapture(std::move(" + capture + "), true)");
                 continue;
             }
+            if (p.slurpy && p.sigil == '%') {
+                const std::string remaining = gensym("__named");
+                line(ind, "Value " + remaining + " = rtSlurpyNamed(__a);");
+                for (const Param& q : ps) {
+                    if (!q.named || q.slurpy || q.invocant) continue;
+                    const auto keys = namedParamKeys(q);
+                    std::string chosen;
+                    for (size_t i = 0; i + 1 < keys.size(); ++i)
+                        chosen += "rtHasNamed(__a, " + cesc(keys[i]) + ") ? " + cesc(keys[i]) + " : ";
+                    line(ind, remaining + ".hash()->erase(" + chosen + cesc(keys.back()) + ");");
+                }
+                bind("std::move(" + remaining + ")");
+                attrParam("true");
+                continue;
+            }
             if (p.slurpy) {
-                bind(p.sigil == '%' ? "rtSlurpyNamed(__a)"
-                                    : "rtSlurpyPos(RT, __a, " + pos + (p.sigil == '@' ? ", true, " : ", false, ") +
-                                      std::to_string((int)p.slurpyKind) + ")");
+                bind("rtSlurpyPos(RT, __a, " + pos + (p.sigil == '@' ? ", true, " : ", false, ") +
+                     std::to_string((int)p.slurpyKind) + ")");
                 attrParam("true");
                 continue;
             }
             if (p.named) {
-                // Every key this param answers to, in the interpreter's lookup
-                // order: the primary (`:x($v)` renames to x — the var name does
-                // NOT answer), then the var name when `:x(:$v)` aliases both,
-                // then the nested layers of `:x(:y(:z($a)))`. Emitted as a
-                // rtHasNamed ternary chain, so `:r(:$string)` binds -r and
-                // --string alike — it used to look up only "string".
-                std::vector<std::string> keys;
-                std::string bare = attributive ? p.name.substr(2) : p.name.size() > 1 ? p.name.substr(1) : "";
-                keys.push_back(p.namedKey.empty() ? bare : p.namedKey);
-                if (p.aliasBoth && !p.namedKey.empty() && !bare.empty() && bare != p.namedKey)
-                    keys.push_back(bare);
-                for (auto& ak : p.aliasKeys)
-                    if (std::find(keys.begin(), keys.end(), ak) == keys.end()) keys.push_back(ak);
+                const auto keys = namedParamKeys(p);
                 std::string chain;
                 for (size_t i = 0; i + 1 < keys.size(); i++)
                     chain += "rtHasNamed(__a, " + cesc(keys[i]) + ") ? rtNamed(__a, " + cesc(keys[i]) + ") : ";

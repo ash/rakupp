@@ -902,7 +902,7 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
      exe-for-when-native exe-parameter-concreteness-native exe-routine-leave-lexicals-native
      exe-lexical-named-regex-native exe-regex-loop-bindings-native exe-regex-mutable-lexical-native
      exe-pod-data-native exe-given-collection-native exe-routine-catch-native exe-method-hash-key-store-native exe-init-value-native exe-live-main-args-native exe-modifier-local-native
-     state-tail-native main-constrained-dispatch-native> -> $name {
+     exe-named-slurpy-native state-tail-native main-constrained-dispatch-native> -> $name {
     my $bin = $*TMPDIR.add("rakupp-suite-native-$name-$*PID").Str;
     my $dir = $name eq any(<state-tail-native main-constrained-dispatch-native>) ?? 'fixtures' !! 'regression';
     my $p = run($*EXECUTABLE, '--exe', $ROOT.add("t/$dir/$name.raku").Str, '-o', $bin, :out, :err);
@@ -914,6 +914,12 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
     my $got = $p.out.slurp(:close);
     ok($got.lines.tail eq 'PASS', "…and its binary passes");
     diag($got) unless $got.lines.tail eq 'PASS';
+    if $name eq 'exe-named-slurpy-native' {
+        $p = run($bin, 'fit', '--fit-methods=min', '--workers=1', '--no-parallel', '--extra', :out);
+        is $p.out.slurp(:close), "PASS\nmin/1/False\nextra\n",
+            'native MAIN keeps only the unbound option in the named slurpy';
+        is $p.exitcode, 0, 'native MAIN exits successfully with named arguments';
+    }
     if $name eq 'main-constrained-dispatch-native' {
         is $got, "undefined:Str\ninput:sample.dat\nprotocol:1\nchosen:sample.dat\nPASS\n",
             'direct MAIN calls select the right native candidates';
