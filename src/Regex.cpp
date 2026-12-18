@@ -2939,6 +2939,17 @@ Regex::NodePtr Regex::parseAtom() {
         }
         return n;
     }
+    // The interpreter expands array variables before matching. While reading
+    // the original pattern for syntax checks, consume the whole identifier
+    // so a hyphen in its name is not treated as an unquoted metacharacter.
+    if (c == '@' && uniIdentCharAt(pat_, pos_ + 1, true)) {
+        size_t end = uniIdentEnd(pat_, pos_ + 1, false);
+        auto n = std::make_unique<Node>();
+        n->k = K::Lit; n->icase = curIcase_; n->imark = curImark_;
+        n->lit = pat_.substr(pos_, end - pos_);
+        pos_ = end;
+        return n;
+    }
     // plain literal char — the whole GRAPHEME: an atom is a character, so a
     // quantifier after `ö` repeats the ö, not the last byte of its encoding
     // (`"fööx" ~~ /fö+/` matched "fö", and `:m ö+` could not match "oo")
