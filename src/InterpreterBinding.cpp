@@ -9484,6 +9484,7 @@ Value Interpreter::leanMethodCall(MethodCall* mc) {
         if (RAKUPP_UNLIKELY(mc->leanCall == 3)) { if (Value r; siteClassAnswer(mc, inv, r)) return r; }
     }
     else if (RAKUPP_UNLIKELY(mc->leanCall == 5) && (inv.t == VT::Pair || inv.t == VT::Int)) { if (Value r; valueOrKey(mc, inv, r)) return r; }   // (ClassLanes.cpp)
+    else if (RAKUPP_UNLIKELY(mc->coreLane != 0)) { bool taken = false; Value r = coreLaneCall(mc, inv, taken); if (taken) return r; }   // a built-in method of a plain value (CoreLanes.cpp)
     if (mc->args.empty() && !mc->bang && inv.t == VT::Object && inv.obj() && inv.obj()->cls &&
         !(mc->method[0] >= 'A' && mc->method[0] <= 'Z'))
         if (const Value* slot = plainAccessorSlot(inv, mc->method)) {
@@ -9517,9 +9518,9 @@ Value Interpreter::fatalCheckedMethodCall(Expr* e) {
     auto* mc = static_cast<MethodCall*>(e);
     // (3 is 1 for a `.defined` or an `.isa`, which a class may answer for its
     // instances: siteClassAnswer. 5 is 1 for a `.value` or a `.key`: valueOrKey.)
-    if (mc->leanCall < 0)
+    if (mc->leanCall < 0)   // (leanWithLane: 1, and the built-in method's lane noted: CoreLanes.cpp)
         mc->leanCall = methodPlaces(mc) ? 0 : !leanCallShape(mc) ? metaAskShape(mc)
-                     : mc->method == "isa" || mc->method == "defined" ? 3 : mc->method == "value" || mc->method == "key" ? 5 : 1;
+                     : mc->method == "isa" || mc->method == "defined" ? 3 : mc->method == "value" || mc->method == "key" ? 5 : leanWithLane(mc);
     ExecContext& t = tctx(); if (RAKUPP_UNLIKELY(t.heldCallOf == e)) { t.heldCallOf = nullptr; return std::move(t.heldCall); }   // (declCallLane's)
     const bool lean = (mc->leanCall & 1) && t.catchFrames.empty() && !(t.bindRawTails && opEq(mc->method, "value"));
     if (!lean && mc->leanCall == 2 && t.catchFrames.empty()) return metaAskCall(mc);   // (ClassLanes.cpp)

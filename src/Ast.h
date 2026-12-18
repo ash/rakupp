@@ -720,6 +720,10 @@ struct MethodCall : Expr {
     // a `.value` or a `.key`; 2 is a `.WHAT`, `.DEFINITE` or `.^name` of a
     // variable (decided once, from the syntax)
     mutable DecidedOnce<signed char> leanCall{-1};
+    // …and, of a call that is 1 there, the built-in method it may be answered
+    // as without the method chain: 0 none, else the lane (CoreLanes.cpp).
+    // Decided before leanCall is, from the name and the argument as written.
+    mutable DecidedOnce<signed char> coreLane{0};
     mutable DecidedOnce<signed char> places{-1};   // …the invocant (1), an argument (2)
     mutable SiteCache site;   // …and what such a call has learned of its invocants' classes (Interpreter::siteMethodCall)
     MethodCall(): Expr(NK::MethodCall) {}

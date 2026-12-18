@@ -1,0 +1,208 @@
+=== the-searches-of-a-plain-string
+| TrueFalseTrueTrueFalseTrueTrue4Nil0
+| TrueFalseTrueTrueFalseTrueTrue4Nil0
+| TrueFalseTrueTrueFalseTrueTrue4Nil0
+[exit 0]
+=== every-way-to-write-the-needle
+| TrueTrueTrueTrue
+| TrueTrueTrueTrueTrue(True 1)
+| True
+| False
+| True6
+| TrueTrueTrueTrue
+| TrueTrueTrueTrueTrue(True 1)
+| True
+| False
+| True6
+| TrueTrueTrueTrue
+| TrueTrueTrueTrueTrue(True 1)
+| True
+| False
+| True6
+[exit 0]
+=== every-way-to-reach-the-call
+[exit 1 X::Undeclared::Symbols]
+=== a-needle-that-is-no-plain-string
+| TrueFalseTrue6any(Bool::True, Bool::False)TrueTrueFalseX::Multi::NoMatchX::Multi::NoMatch
+| TrueFalseTrue6any(Bool::True, Bool::False)TrueTrueFalseX::Multi::NoMatchX::Multi::NoMatch
+[exit 0]
+=== an-undefined-needle
+| X::Multi::NoMatchX::Multi::NoMatchX::Multi::NoMatchX::Multi::NoMatch
+| X::Multi::NoMatchX::Multi::NoMatchX::Multi::NoMatchX::Multi::NoMatch
+[exit 0]
+=== more-arguments-and-adverbs
+| TrueFalseTrueTrueTrue74X::OutOfRange
+| TrueFalseTrueTrueTrue74X::OutOfRange
+[exit 0]
+=== an-invocant-that-is-no-plain-string
+[exit 1 X::Method::NotFound]
+=== graphemes-not-bytes
+| FalseFalseTrueFalseFalse671True2("é",).Seq("a\r\nb", "c").Seq
+| FalseFalseTrueFalseFalse671True2("é",).Seq("a\r\nb", "c").Seq
+[exit 0]
+=== split-by-one-string
+| ("a", "b", "", "c").Seq4("a,b", "c").Seq("abc",).Seq("",).Seq("", "a", "").Seq("", "", "").Seq""(Seq)a|b||c3
+| ("a", "b", "", "c").Seq4("a,b", "c").Seq("abc",).Seq("",).Seq("", "a", "").Seq("", "", "").Seq""(Seq)a|b||c3
+[exit 0]
+=== split-by-anything-else
+| ("", "a", ",", "b", ";", "c", " ", "d", "").Seq("a", "b;c d").Seq("a", "b", "c d").Seq("a", "b", "c d").Seq("a", ",", "b;c d").Seq("a,b;c", "d").Seq("a", "b2c").Seq("12", "45").SeqX::Multi::NoMatch("a", "b;c d").Seq(a b;c d)
+| ("", "a", ",", "b", ";", "c", " ", "d", "").Seq("a", "b;c d").Seq("a", "b", "c d").Seq("a", "b", "c d").Seq("a", ",", "b;c d").Seq("a,b;c", "d").Seq("a", "b2c").Seq("12", "45").SeqX::Multi::NoMatch("a", "b;c d").Seq(a b;c d)
+[exit 0]
+=== split-by-a-junction
+| any(("a", "b;c d").Seq, ("a,b", "c d").Seq)any(("a", "b;c d").Seq, ("a,b;c d",).Seq)
+| any(("a", "b;c d").Seq, ("a,b", "c d").Seq)any(("a", "b;c d").Seq, ("a,b;c d",).Seq)
+[exit 0]
+=== a-split-result-is-read-once
+| 3ba-b-c
+| [A B C]X::Seq::Consumed
+| [a b c d]
+| ab
+| abc
+| 3ba-b-c
+| [A B C]X::Seq::Consumed
+| [a b c d]
+| ab
+| abc
+[exit 0]
+=== Num-of-a-string
+| 3.542e0100070e031-0e0InfNaNX::Str::NumericFalse(Failure)Failure4e04e04e00.751e0
+| 3.542e0100070e031-0e0InfNaNX::Str::NumericFalse(Failure)Failure4e04e04e00.751e0
+[exit 0]
+=== Num-of-a-fraction-and-of-other-digits
+| 0.251.5e0123.5
+| 0.251.5e0123.5
+[exit 0]
+=== chars-and-elems
+| 510533243010002122335111X::Cannot::Lazy
+| 510533243010002122335111X::Cannot::Lazy
+[exit 0]
+=== an-argument-they-do-not-take
+| X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::AdHoc X::AdHoc X::AdHoc X::AdHoc 3 3 X::Multi::NoMatch X::Multi::NoMatch [1 2 3]
+| X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::AdHoc X::AdHoc X::AdHoc X::AdHoc 3 3 X::Multi::NoMatch X::Multi::NoMatch [1 2 3]
+[exit 0]
+=== an-adverb-rakudo-does-not-know
+| FalseFalse4
+| FalseFalse4
+[exit 0]
+=== end-of-every-list
+| 2-19991151-140012221222
+| 2-19991151-140012221222
+[exit 0]
+=== shift-and-pop-of-a-plain-array
+| 16[2 3 4 5]4
+| 25[3 4]2
+| "a" Scalar; $[1, 2] Scalar; $(3, 4) Scalar; ${:k(1)} Scalar; Any Scalar; Any Scalar; 5 Scalar; 
+| ${:k(1)} Hash; $(3, 4) List; $[1, 2] Array; "a" Str; 
+| (50 51 52 53)100
+[exit 0]
+=== shift-and-pop-where-there-is-nothing
+| FalseFalse(Failure)X::Cannot::EmptyX::Cannot::EmptyCannot pop from an empty ArrayFalsenone
+| 6
+| FalseFalse(Failure)X::Cannot::EmptyX::Cannot::EmptyCannot pop from an empty ArrayFalsenone
+| 6
+[exit 0]
+=== shift-and-pop-of-other-arrays
+[exit 1 X::Cannot::Lazy]
+=== what-shift-and-pop-leave-shared
+| 142[3][3][3][1 2 3 4]
+| [1 2 9][[3 4]]
+| 12
+| [2 3]7
+| 1[2 3]
+| 13[2]
+[exit 0]
+=== shift-and-pop-keep-what-they-hand-back
+| 13[2]
+| 56
+| 12
+| 12
+| Int1
+[exit 0]
+=== a-popped-item-bound-to-a-name
+| Int3Int1[2]
+[exit 0]
+=== keys-of-a-hash
+[exit 1 X::Cannot::Map]
+=== keys-of-what-is-no-plain-hash
+| (a b)(Seq)(x y)(x y)("a",).Seq(0, 1).Seq(0, 1, 2).Seq(0, 1).Seq(0,).Seq(0,).SeqTrue(a b)(a b)(0, 1).Seq(1,).Seq()()
+| (a b)(Seq)(x y)(x y)("a",).Seq(0, 1).Seq(0, 1, 2).Seq(0, 1).Seq(0,).Seq(0,).SeqTrue(a b)(a b)(0, 1).Seq(1,).Seq()()
+[exit 0]
+=== a-keys-result-is-read-once
+| 2(a b)
+| (A B)X::Seq::Consumed
+| (a b z)
+| (a => 2 b => 3)
+| ab
+| 2(a b)
+| (A B)X::Seq::Consumed
+| (a b z)
+| (a => 3 b => 4)
+| ab
+[exit 0]
+=== keys-while-the-hash-changes
+| {a => 1}
+| (a aa)
+| [p q]0
+[exit 0]
+=== keys-held-while-the-hash-grows
+| (x)(x y)
+[exit 0]
+=== a-program-s-own-method-of-the-name
+[exit 1 X::Comp::Group]
+=== a-method-added-after-the-call-ran
+[exit 1 X::Comp::Group]
+=== a-subclass-and-a-mixin
+| S says ellTrue5A endA shift32(hk)R charsTrueR elemsTrue3
+| S says ellTrue5A endA shift21(hk)R charsTrueR elemsTrue3
+[exit 0]
+=== a-method-added-to-a-built-in-type
+| (True 4 ("a", "hello").Seq 2.5 7 1 8 (a) 7 6)
+| (True 4 ("a", "hello").Seq 2.5 5 2 7 (a) 7 4)A,HELLO
+| (True 4 ("a", "hello").Seq 2.5 3 3 6 (a) 7 2)51
+| (True 4 ("a", "hello").Seq 2.5 1 4 5 (a) 7 0)550
+[exit 0]
+=== wrapped-and-proxied-values
+[exit 1 X::Cannot::Lazy]
+=== inside-a-try-and-a-CATCH
+| True2163(a)False
+[exit 1 X::Str::Numeric]
+=== a-Failure-numified-where-a-CATCH-waits
+| caught X::Str::Numeric
+| caught X::Str::Numeric
+| on
+| caught X::Str::Numeric
+| caught X::Str::Numeric
+| on
+[exit 0]
+=== under-use-fatal
+| died X::Str::Numeric
+| died X::Str::Numeric
+| after
+| X::Cannot::Empty
+| X::Cannot::Empty
+| X::Str::Numeric
+[exit 0]
+=== types-objects-and-undefined-values
+| 0 X::Parameter::InvalidConcreteness 1 0 "()" X::Method::NotFound 0 1 "()" X::Parameter::InvalidConcreteness 1 "()" 
+| 0 X::Parameter::InvalidConcreteness 1 0 "()" X::Method::NotFound 0 1 "()" X::Parameter::InvalidConcreteness 1 "()" 
+[exit 0]
+=== a-type-object-searched-split-or-shifted
+| X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Parameter::InvalidConcreteness X::Parameter::InvalidConcreteness 
+| X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Parameter::InvalidConcreteness X::Parameter::InvalidConcreteness 
+[exit 0]
+=== one-place-many-kinds-of-invocant
+| 3 1 0 1 False 2; 2 1 0 1 True 1; 3 1 0 1 False 1; 5 3 2 3 True 1; 3 2 1 2 False 1; 3 1 0 1 True 1; 
+[exit 1 X::Method::NotFound]
+=== natives-and-typed-arguments
+| (True 3 6 True)TrueTrue11("hello", "world").Seq15e0True
+| (True 3 6 True)TrueTrue11("hello", "world").Seq15e0True
+[exit 0]
+=== a-loop-that-uses-them-together
+| (1 2 3)("1" => 3.5e0, "2" => 4.25e0, "3" => -1e0).Seq[",,"]
+| 10.25
+[exit 0]
+=== threads-shift-one-queue
+| 20010000
+| [10000 10000 10000 10000]
+| (2400 2400 2400 2400)
+[exit 0]

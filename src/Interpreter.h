@@ -2681,6 +2681,11 @@ public:
     Value metaAskCall(MethodCall* mc);
     bool whatIsTypeShape(const Binary* b);   // `$obj.WHAT === P`
     Value whatIsType(Binary* b);
+    // Built-in methods of a plain Str, Array or Hash, answered without the method chain (CoreLanes.cpp)
+    static signed char leanWithLane(const MethodCall* mc);
+    Value coreLane(unsigned id, const Value& inv, const Value* a0, bool& taken);
+    Value coreLaneCall(MethodCall* mc, const Value& inv, bool& taken);                                        // …from the call site
+    Value coreLaneNamed(unsigned id, const Value& inv, const std::string& m, const ValueList& args, bool& taken);   // …from methodCallEntry
     bool valueOrKey(const MethodCall* mc, const Value& inv, Value& out);   // …and an enum member's or a Pair's `.value`, `.key`
     std::optional<Value> methodCallEntry(const Value& inv, const std::string& m, ValueList& args,
                                          const std::vector<ExprPtr>* rwArgs);   // (MethodCallEntry.cpp)

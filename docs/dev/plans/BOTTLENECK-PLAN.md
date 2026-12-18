@@ -41,11 +41,12 @@ took it to 901; it is 1,000 since 2026-12-17, so that the gain is held.
 Rakudo in the default lane and 25 more than 2× (60 and 36 in the review); six
 of the thirteen shapes are still not linear; one whole program is slower,
 `subcalln` (0.54 s against 0.30 s), and `multiwhere-steady` is level (0.80 s
-against 0.81 s). `tokenizer` (893) and `pipeline` (4,895, task 1.24) meet
-their targets. `records` 5,840, `wordfreq` 6,668 and `nbody` 12,664 do not:
-what was done to the probes moved these by 1 to 6%, and `records` came down
-from 7,796 when a class named like a core type stopped taking the general
-path (task 2.5).
+against 0.81 s). `tokenizer` (888), `pipeline` (4,896, task 1.24) and
+`records` (5,351, task 2.5) meet their targets. `wordfreq` 6,572 and `nbody`
+12,659 do not: what was done to the probes moved these by 1 to 6%. `records`
+came down from 7,796 when a class named like a core type stopped taking the
+general path, and again when `.split(',')` and `.Num` were found from the
+call site.
 
 ## Rules of the work
 
@@ -435,8 +436,38 @@ and the accessor and construction shortcuts refused every class whose name
 the setting knows. A class under a core type's bare name now takes both:
 `$p.x` 4,741 → 1,664 (the same as any class), `Order.new(x => $i)` 19,055 →
 6,915, `records` 7,799 → 5,840 Mi, and its dispatch bucket about 13%. What
-still reaches the chain there is `.split(',')`, `.Num` and `join`. The five
-probes above have not moved: the built-in methods themselves are next.
+still reaches the chain there is `.split(',')`, `.Num` and `join`.
+
+Then the methods themselves, not as more entry shortcuts but as lanes of
+their own (`CoreLanes.cpp`): which lane a call may take is decided once at
+the call site, from the name and the argument as written, and the same
+answers are reached by name from `methodCallEntry` for every other caller.
+Instructions, on the walk:
+
+| probe | before | now | gate |
+|---|--:|--:|--:|
+| `str-contains-s` | 5,467 | 2,426 | 2,400 |
+| `str-starts` | 5,118 | 2,360 | 2,200 |
+| `arr-end-list` | 4,714 | 1,629 | 2,000 |
+| `arr-shift-push` | 8,048 | 3,773 | 3,500 |
+| `hash-keys-small` | 11,537 | 5,137 | 6,000 |
+| `str-index` | 4,928 | 1,902 | |
+| `str-split` | 38,540 | 21,269 | |
+| `arr-push-pop` | 7,313 | 3,624 | |
+| `records`, Mi | 5,848 | 5,351 | 5,500 |
+
+Three gates are missed, by 1, 7 and 8%. What a `.contains` still pays is no
+longer the method: reading `$t` is 230 instructions and the `if` around it
+250, against 130 for the search. In `arr-shift-push` half of what is left is
+the `.push`, which no lane takes yet: it goes through `evalMethodCallExpr`
+because that has arms for a push onto an undefined invocant.
+
+The lanes so far: `contains`, `starts-with`, `ends-with`, `index` and `split`
+with one Str; `Num`, `chars`; `elems`, `end`, `shift`, `pop`; `keys`. The
+rest of the list above (`substr`, `trim`, `words`, `lines`, `head`, `tail`,
+`join`, `sum`, `kv`, `pairs`, `floor`, `round`) is still the chain's.
+`RAKUPP_CORELANE_CHECK=FILE` runs the general path beside every lane answer
+and writes the differences to FILE: none over Roast.
 
 ### 2.6 A prepared regex site and a lazy Match (Y6)
 

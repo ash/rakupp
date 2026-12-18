@@ -67,3 +67,5 @@ a-class-of-a-core-name-is-a-class-like-any-other/a-new-of-its-own
 a-class-of-a-core-name-is-a-class-like-any-other/in-the-settings-packages
 a-class-of-a-core-name-is-a-class-like-any-other/many-names
 a-class-of-a-core-name-is-a-class-like-any-other/names-the-ladder-has-arms-for
+a-built-in-method-answers-the-same-however-the-call-reaches-it/a-keys-result-is-read-once
+a-built-in-method-answers-the-same-however-the-call-reaches-it/a-split-result-is-read-once

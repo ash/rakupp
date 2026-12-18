@@ -6,6 +6,7 @@
 // ask of one, kept per symbol generation. Each answer is the one the chain's
 // own arm gives; anything tagged, user-declared or extended goes the long way.
 #include "BuiltinsParts.h"
+#include "CoreLanes.h"
 #include <unordered_set>
 #include <array>
 #include <atomic>
@@ -172,8 +173,9 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
     // in an interpreted loop. Each arm answers what the chain's own arm does.
     // Anything tagged goes the long way: an enum value or type, an allomorph, a
     // native, a big Int, and a lazy, packed, shaped or Seq array.
-    // (The plain-value test and the `.elems` one are Interpreter.h's, which -O's
-    // rtMElems and rtMDefined make too.)
+    // (The plain-value test is Interpreter.h's, which -O's rtMElems and
+    // rtMDefined make too. `.Num`, `.chars` and an Array's `.elems` are answered
+    // below, with the lanes.)
     if (args.empty() && m.size() >= 2 && m.size() <= 7 && rtQueryPlain(inv) &&
         pristineBut(Touch::PlainValue | Touch::Reports)) {   // (each arm below that reads a container reports it)
         // `.WHICH` of a plain value — the general arm's own answer (whichOf)
@@ -184,7 +186,6 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
         };
         switch (inv.t) {
             case VT::Num:
-                if (opEq(m, "Num")) return Value::number(inv.n);
                 if (opEq(m, "defined")) return Value::boolean(true);
                 if (opEq(m, "WHICH")) return which();
                 if (opEq(m, "abs")) return Value::number(std::fabs(inv.n));
@@ -193,21 +194,17 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
                 if (inv.big()) break;
                 if (opEq(m, "Int")) return Value::integer(inv.i);
                 if (opEq(m, "Str")) return Value::str(std::to_string(inv.i));
-                if (opEq(m, "Num")) return Value::number((double)inv.i);
                 if (opEq(m, "defined")) return Value::boolean(true);
                 if (opEq(m, "WHICH")) return which();
                 // (-2**63's abs is a big Int: the chain's)
                 if (opEq(m, "abs") && inv.i != std::numeric_limits<long long>::min())
                     return Value::integer(inv.i < 0 ? -inv.i : inv.i);
-                // (its digits and a sign: one grapheme each, as graphemeCount of its Str says)
-                if (opEq(m, "chars")) return Value::integer((long long)std::to_string(inv.i).size());
                 break;
             case VT::Str:
                 if (opEq(m, "Str")) return inv;
                 if (opEq(m, "defined")) return Value::boolean(true);
                 if (opEq(m, "WHICH")) return which();
-                // the counts and case maps of MethodCallPart3's string arms
-                if (opEq(m, "chars")) return Value::integer(cowGraphemeCount(inv.s));
+                // the case maps of MethodCallPart3's string arms
                 if (opEq(m, "uc")) return Value::str(mapCase(inv.toStr(), 1, 0));
                 if (opEq(m, "lc")) return Value::str(mapCase(inv.toStr(), 0, 0));
                 if (opEq(m, "tc")) return Value::str(mapCase(inv.toStr(), 0, 1));
@@ -229,7 +226,6 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
                 if (opEq(m, "WHICH") && !coreNameTaken(inv.s)) return which();
                 break;
             case VT::Array:
-                if (opEq(m, "elems") && rtElemsPlain(inv)) { raceLen(inv.arr(), RaceAcc::Read); return Value::integer((long long)inv.arr()->size()); }
                 // `.kv` of a plain Array: (0, a, 1, b, …), the Seq the list arm builds
                 if (opEq(m, "kv") && inv.arr() && inv.s.empty() && !inv.ext() &&
                     inv.noWords() && !(inv.shape() && !inv.shape()->empty()) &&
@@ -266,6 +262,9 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
             default: break;
         }
     }
+    // The built-in methods the call sites answer for themselves, for every
+    // other caller (CoreLanes.cpp). Last: what is answered above does not ask.
+    if (const unsigned lane = coreLaneOf(m, args.size())) { bool taken = false; Value r = coreLaneNamed(lane, inv, m, args, taken); if (taken) return r; }
     return std::nullopt;
 }
 
