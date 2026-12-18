@@ -3845,6 +3845,30 @@ void Interpreter::rtUse(const std::string& module, const std::string& arg, bool 
     if (isRequire) requireSymbolsImported(module, importArgs);
 }
 
+// A native block owns its callable slots. Load into a temporary lexical
+// scope, then return just the routines the compiled block asked to bind.
+ValueList Interpreter::rtRequireRoutines(const std::string& module,
+                                        const std::vector<std::string>& names) {
+    auto& context = tctx();
+    struct RestoreScope {
+        ExecContext& context;
+        std::shared_ptr<Env> previous;
+        ~RestoreScope() { context.cur = std::move(previous); }
+    } restore{context, context.cur};
+    auto scope = std::make_shared<Env>();
+    scope->parent = context.cur;
+    scope->madeBy = context.threadTag;
+    context.cur = scope;
+    loadModule(module, names, /*doImport=*/true, /*quiet=*/false, "", /*requireForm=*/true);
+    // Validate the actual imports, even if a surrounding scope defines a
+    // routine of the same name.
+    requireSymbolsImported(module, names, /*localOnly=*/true);
+    ValueList routines;
+    routines.reserve(names.size());
+    for (const auto& name : names) routines.push_back(*scope->local(name));
+    return routines;
+}
+
 // |@a in VALUE position (a return value, an assignment RHS) for native codegen:
 // a one-level splice marker — the consumer (map, list assignment) splices the
 // top-level elements; itemized inner arrays stay whole. Mirrors the interp,

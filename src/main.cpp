@@ -2078,7 +2078,9 @@ static int compileNative(const std::string& src, const std::string& srcName, std
             // (an EVAL parses at run time, and reads a `use`d module's operators off its source)
             bool evals = src.find("EVAL") != std::string::npos;
             for (auto& m : mods) evals = evals || m.src.find("EVAL") != std::string::npos;
-            emitModuleTable(mods, decls, calls, /*withSources=*/evals && !g_slim.cut[kSlimEval]);
+            const bool withSources = evals && !g_slim.cut[kSlimEval];
+            if (withSources) decls << "#include \"Parser.h\"\n";
+            emitModuleTable(mods, decls, calls, withSources);
             aot = buildModuleAot(mods, moduleExports, optimize);
             modDecls = decls.str(); modCalls = calls.str(); cppProgram = cpp;
             std::string ad, ac;

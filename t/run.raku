@@ -897,7 +897,9 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
      list-constant-native exe-pair-subsignature-loop-native exe-buf-whatever-index-native
      threads-own-match-var-native threads-own-error-native routines-own-match-native issue-209-threads-share-a-dir-walking-sub
      exe-eval-literal-native exe-for-topic-parameter-native exe-allomorph-literal-native
-     exe-nested-class-native exe-mechanical-native exe-enum-table-native> -> $name {
+     exe-nested-class-native exe-mechanical-native exe-enum-table-native
+     exe-scoped-routine-require exe-scoped-eval-native exe-capture-forwarding-native
+     exe-for-when-native> -> $name {
     my $bin = $*TMPDIR.add("rakupp-suite-native-$name-$*PID").Str;
     my $p = run($*EXECUTABLE, '--exe', $ROOT.add("t/regression/$name.raku").Str, '-o', $bin, :out, :err);
     $p.out.slurp(:close);

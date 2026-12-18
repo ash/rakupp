@@ -570,12 +570,14 @@ bool Interpreter::importJoinsLocalMulti(const std::string& key, const Value& val
 // export: a missing one is X::Import::MissingSymbols — and a bare `quux` is a
 // sigilless term, not the sub &quux (S11-modules/require.t). Asked after the
 // load, by the UseStmt arm and by rtUse for a compiled `require`.
-void Interpreter::requireSymbolsImported(const std::string& from, const std::vector<std::string>& syms) {
+void Interpreter::requireSymbolsImported(const std::string& from, const std::vector<std::string>& syms,
+                                         bool localOnly) {
     Value missing = Value::array(); missing.isList = true;
     std::string joined;
     for (auto& sym : syms) {
         if (sym.empty()) continue;
-        if ((tctx().cur && tctx().cur->find(sym)) || (global_ && global_->vars.count(sym))) continue;
+        if (localOnly ? (tctx().cur && tctx().cur->local(sym))
+                      : ((tctx().cur && tctx().cur->find(sym)) || (global_ && global_->vars.count(sym)))) continue;
         missing.arr()->push_back(Value::str(sym));
         joined += (joined.empty() ? "" : ", ") + sym;
     }

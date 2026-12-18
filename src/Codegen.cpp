@@ -36,6 +36,7 @@ std::string introspectionRefusal(const Program&, bool evalCut); bool introspecti
 const char* routineIntrospectionRefusal(const Program&);
 bool exprMayUseTopic(const Expr* e);   // Interpreter.cpp: may `e` read or write `$_`?
 std::string shadowRefusal(Program& prog); std::string importClashRefusal(const Program&, const std::set<std::string>&);
+bool scopedRoutineRequire(const UseStmt&);
 const char* builtinRefusal(const std::string& name, bool inTopic); const char* curriedSubscriptRefusal(const Expr* e); const char* zipAssignRefusal(const Assign* a);   // codegen/Refusals.cpp, as are:
 const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
 bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
@@ -1687,6 +1688,7 @@ struct Codegen {
     // envSubs, by BodyScope and DeclScope, which put it back on the way out.
     struct LexDirect { std::string weak; int arity; };
     std::map<std::string, LexDirect> lexDirect_;
+    std::set<const UseStmt*> scopedRequires_;
     // a labelled native loop being emitted (loopLabels_, below)
     struct LoopLabel { std::string label, nextAt, lastAt; bool usedNext = false, usedLast = false; };
     struct BodyScope {
@@ -1727,6 +1729,26 @@ struct Codegen {
     // recursion resolve through the runtime env). Names enter envSubs before any
     // body is emitted so mutually-recursive subs call each other via the env.
     void hoistLexicalSubs(const std::vector<StmtPtr>& stmts, int ind, bool programTop = false) {
+        std::set<std::string> imports;
+        if (!programTop && !moduleMode_) {
+            for (auto& st : stmts) {
+                if (st->kind != NK::UseStmt) continue;
+                auto* require = static_cast<UseStmt*>(st.get());
+                if (!scopedRoutineRequire(*require)) continue;
+                for (const auto& name : require->importArgs) {
+                    if (!imports.insert(name).second)
+                        unsupported("repeated require bindings in the same scope");
+                    if (codeVars.count(name.substr(1)) || envSubs.count(name.substr(1)))
+                        unsupported("a require binding shadowing a lexical routine");
+                    // A closure declared before the require must observe the
+                    // eventual binding, so it captures the slot as a cell.
+                    const bool added = cellVars_.insert(name).second;
+                    line(ind, declVar(name, "Value::typeObj(\"Callable\")") + ";");
+                    if (added) cellVars_.erase(name);
+                }
+                scopedRequires_.insert(require);
+            }
+        }
         auto lexical = [&](Stmt* st) -> SubDecl* {
             if (st->kind != NK::SubDecl) return nullptr;
             auto* d = static_cast<SubDecl*>(st);
@@ -1738,6 +1760,7 @@ struct Codegen {
         bool anyLexical = false;
         for (auto& st : stmts)
             if (SubDecl* d = lexical(st.get())) {
+                if (imports.count("&" + d->name)) unsupported("a require binding colliding with a declared routine");
                 if (d->isMulti) unsupported("a nested multi sub");
                 // (its Code object is ONE env slot by name: a closure handed out reached the latest instance's)
                 if (moduleMode_ || (!routineRef_.empty() && nestedSubUnsafe(stmts, d, topVars_, outerRoutine_)))
@@ -3972,6 +3995,14 @@ struct Codegen {
         return "rtWhenMatch(RT, " + topic + ", " + matcher(c) + ")";
     }
 
+    void emitWhenBranch(WhenStmt* w, const std::string& topic, const std::string& done, int ind) {
+        if (w->isDefault) line(ind, "{");
+        else line(ind, "if (" + whenCond(topic, w->cond.get()) + ") {");
+        block(w->body.get(), ind + 1);
+        line(ind + 1, "goto " + done + ";");
+        line(ind, "}");
+    }
+
     // A CATCH handler: bind $_ to the exception and run its when/default chain
     // (first match wins); unmatched exceptions are swallowed, matching rakupp.
     void emitCatchHandler(Block* cb, int ind) {
@@ -3983,14 +4014,8 @@ struct Codegen {
         line(ind, "RT.dynVarRef(\"$!\") = " + exv + ";");
         topics.push_back(exv);
         for (auto& s : cb->stmts) {
-            if (s->kind == NK::WhenStmt) {
-                auto* w = static_cast<WhenStmt*>(s.get());
-                if (w->isDefault) line(ind, "{");
-                else line(ind, "if (" + whenCond(exv, w->cond.get()) + ") {");
-                block(w->body.get(), ind + 1);
-                line(ind + 1, "goto " + done + ";");
-                line(ind, "}");
-            } else stmt(s.get(), ind);
+            if (s->kind == NK::WhenStmt) emitWhenBranch(static_cast<WhenStmt*>(s.get()), exv, done, ind);
+            else stmt(s.get(), ind);
         }
         topics.pop_back();
         line(ind, done + ": ;");
@@ -4577,6 +4602,15 @@ struct Codegen {
                         tags += (i ? ", " : "") + cesc(u->importArgs[i]);
                     tags += "}";
                 }
+                if (scopedRequires_.count(u)) {
+                    const std::string routines = gensym("__required");
+                    line(ind, "auto " + routines + " = RT.rtRequireRoutines(" + cesc(u->module) + tags + ");");
+                    for (size_t i = 0; i < u->importArgs.size(); ++i)
+                        line(ind, mangleVar(u->importArgs[i]) + " = " + routines + "[" + std::to_string(i) + "];");
+                    return;
+                }
+                if (!atTopLevel_ && u->isRequire && !u->importArgs.empty())
+                    throw CodegenError{"a scoped require with unsupported bindings", /*routineWide=*/true};
                 line(ind, "RT.rtUse(" + cesc(u->module) + ", " + arg +
                           (u->isNo || !tags.empty() || u->isRequire ? (u->isNo ? ", true" : ", false") : "") +
                           (u->isRequire ? (tags.empty() ? ", {}" : tags) + ", true" : tags) + ");");
@@ -5683,7 +5717,24 @@ struct Codegen {
         return nullptr;
     }
 
-    void loopBody(Block* b, int ind, const std::string& label = "") {
+    void loopBody(Block* b, int ind, const std::string& label = "", bool topicFor = false) {
+        // A topical for can use its element as the subject of a when chain.
+        // A match ends this iteration, including one reached via succeed.
+        const bool whenChain = topicFor && !b->stmts.empty() &&
+            std::all_of(b->stmts.begin(), b->stmts.end(),
+                        [](const StmtPtr& s) { return s->kind == NK::WhenStmt; });
+        auto emitBody = [&](int depth) {
+            if (!whenChain) { block(b, depth); return; }
+            const std::string done = gensym("__fdone");
+            const std::string topic = curTopicExpr();
+            line(depth, "{");
+            line(depth + 1, "SucceedHome " + gensym("__sh") + "{true}; try {");
+            for (auto& s : b->stmts)
+                emitWhenBranch(static_cast<WhenStmt*>(s.get()), topic, done, depth + 2);
+            succeedHomeClose(true, depth + 1, "");
+            line(depth + 1, done + ": ;");
+            line(depth, "}");
+        };
         // A gather probe spends its budget on WORK, not only on takes: a block
         // that stops taking and keeps looping (`gather for 1..* { take $_ if 45
         // < $_ < 55 }`) would never consult the budget again and never return.
@@ -5703,7 +5754,7 @@ struct Codegen {
             line(ind + 1, "try {");
             {
                 LoopJumpBarrier __bar{this};
-                block(b, ind + 2);
+                emitBody(ind + 2);
             }
             line(ind + 1, "} catch (const RedoEx& __e) { if (" + pass + ") throw; " + ag + " = true; }");
             line(ind + 1, "catch (const NextEx& __e) { if (" + pass + ") throw; " + lc + " = 1; }");
@@ -5716,7 +5767,7 @@ struct Codegen {
         }
         if (!label.empty()) loopLabels_.push_back({label, gensym("__nx"), gensym("__lx")});
         loopDepth_++;
-        std::string body = capture([&]() { block(b, ind + 1); });
+        std::string body = capture([&]() { emitBody(ind + 1); });
         loopDepth_--;
         LoopLabel jumps;
         if (!label.empty()) { jumps = std::move(loopLabels_.back()); loopLabels_.pop_back(); }
@@ -6072,7 +6123,7 @@ struct Codegen {
                                ".arr())[" + i + "]";
             line(ind + 2, declLoopVar(elem, ""));
             if (topicLoop) topics.push_back(topic);
-            loopBody(f->body.get(), ind + 2, f->label);
+            loopBody(f->body.get(), ind + 2, f->label, f->vars.empty() && f->params.empty());
             if (topicLoop) topics.pop_back();
             line(ind + 1, "}");
         } else {
@@ -6096,7 +6147,7 @@ struct Codegen {
             line(ind + 2, declLoopVar(el, f->vars.empty() && !tp ? ae : std::string()));
             if (natTopic) line(ind + 2, "if (!" + nt + ".empty()) RT.nativeElemTag(" + nt + ", " + topic + ");");
             if (topicLoop) topics.push_back(topic);
-            loopBody(f->body.get(), ind + 2, f->label);
+            loopBody(f->body.get(), ind + 2, f->label, f->vars.empty() && f->params.empty());
             if (topicLoop) topics.pop_back();
             line(ind + 1, "}");
         }
@@ -6150,9 +6201,7 @@ struct Codegen {
         if (b->stmts.empty()) { line(ind, dst + " = Value::nil();"); return; }   // taken and empty: Nil, not the seed
         if (holdsPhaser(b)) { block(b, ind, &dst); return; }
         CellScope __cs{this};
-        // (its lexical subs' C++ handles end with the braces around it)
-        struct LexDirectScope { Codegen* g; std::map<std::string, LexDirect> saved;
-                                ~LexDirectScope() { g->lexDirect_ = std::move(saved); } } __lds{this, lexDirect_};
+        DeclScope __ds{this};
         hoistLexicalSubs(b->stmts, ind);
         for (size_t i = 0; i + 1 < b->stmts.size(); i++) stmt(b->stmts[i].get(), ind);
         stmtValue(b->stmts.back().get(), ind, dst);
@@ -9660,6 +9709,27 @@ struct Codegen {
                 continue;
             }
             if (p.invocant) { bind("__self"); continue; }
+            if (p.slurpy && p.sigil == '\\' && !p.slurpyKind && !p.name.empty()) {
+                // Take the remaining arguments as passed. A single Array is
+                // still one positional argument, and named pairs stay named.
+                const std::string capture = gensym("__capture");
+                line(ind, "ValueList " + capture + ";");
+                line(ind, "{");
+                line(ind + 1, "size_t skipped = 0;");
+                line(ind + 1, "std::map<std::string, Value> named;");
+                line(ind + 1, "for (const Value& arg : __a) {");
+                line(ind + 2, "if (arg.t == VT::Pair && arg.namedArg) named[arg.s.copyText()] = arg;");
+                line(ind + 2, "else if (skipped++ >= " + pos + ") {");
+                line(ind + 3, "if (arg.t == VT::Array && arg.arr() && arg.s == \"Slip\") {");
+                line(ind + 4, "for (const Value& item : *arg.arr()) " + capture + ".push_back(item);");
+                line(ind + 3, "} else " + capture + ".push_back(arg);");
+                line(ind + 2, "}");
+                line(ind + 1, "}");
+                line(ind + 1, "for (auto& entry : named) " + capture + ".push_back(std::move(entry.second));");
+                line(ind, "}");
+                bind("rtCapture(std::move(" + capture + "), true)");
+                continue;
+            }
             if (p.slurpy) {
                 bind(p.sigil == '%' ? "rtSlurpyNamed(__a)"
                                     : "rtSlurpyPos(RT, __a, " + pos + (p.sigil == '@' ? ", true, " : ", false, ") +
