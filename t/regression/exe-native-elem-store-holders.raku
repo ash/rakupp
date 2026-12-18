@@ -65,7 +65,9 @@ my $wantCompiled = ('f: X::TypeCheck', 'g: X::AdHoc', 'h [1 2 -92233720368547758
 my $bundled = $work.add('bundled.raku');
 $bundled.spurt: q:to/END/;
     my int @w = 1, 2, 3;
-    sub t(&f, $what) { f(); CATCH { default { say "$what: ", .^name } } }
+    # A CATCH in a routine declaration now compiles natively. Keep this
+    # handler in an anonymous routine to exercise the bundled path.
+    my &t = sub (&f, $what) { f(); CATCH { default { say "$what: ", .^name } } };
     sub f(@a) { @a[0] = 2.5; return }
     sub g(@a) { @a[1] += 0.5; return }
     sub h(@a) { @a[2] = 9223372036854775807; @a[2]++; return }
