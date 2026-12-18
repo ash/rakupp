@@ -320,6 +320,26 @@ whole-program loss.
 string `EVAL` or a mixin that the marker did not see; the marker therefore
 errs toward "marked". **Size:** M.
 
+**Done 2026-12-17**, by another way than step 1's. The marker would have been
+wrong, not only unsafe: a block or a helper sub that a candidate calls may ask
+for the redispatch, and the candidate's own text says nothing about it. So
+every candidate keeps its record, and the record became cheap: an object on
+the C++ stack (`MultiFrame`, src/MultiDispatch.cpp) that works the next
+candidate out when it is asked. Step 2 is the same record, for methods,
+wrappers and the ancestry. Of step 3, literal parameters and Bool arguments are in the
+cache; enum arguments, `@`/`%` parameters and named arguments are not.
+
+| gate | before | target | now |
+|---|--:|--:|--:|
+| `multi` | 7,114 | 4,400 | 4,301, no malloc |
+| `multi-literal` | 9,895 | 5,000 | 4,425 |
+| `method-override` (walk) | 4,958 | 4,200 | 3,756 |
+
+`multi-method` had a lane before this and moved 3% (5,269), and
+`multiwhere-steady`, which is made of those, 2%. That whole-program loss is
+still open: what is left there is the method call and the loop, not the
+dispatch.
+
 ### 2.3 The class is a pointer (Y4)
 
 **Removes:** `obj-WHAT`, `obj-defined`, `type-name`, `type-user`, `obj-isa`,

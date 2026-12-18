@@ -397,15 +397,11 @@ void Interpreter::runBuildChain(ClassInfo* ci, const Value& self, const ValueLis
             const void* key = (const void*)self.obj();
             if (key && inPopulate != key) {
                 const void* saved = inPopulate;
+                struct Leave { const void*& in; const void* was; ~Leave() { in = was; } } leave{inPopulate, saved};
                 inPopulate = key;
-                RedispatchCtx rc;
-                rc.sameArgs = args;
-                rc.next = [&](ValueList) { runBuildChain(ci, self, args, afterBuild); return Value::nil(); };
-                redispatchStack().push_back(std::move(rc));
-                try { invokeMethod(*pop, self, args, nullptr, /*ownFrame=*/true); }
-                catch (...) { redispatchStack().pop_back(); inPopulate = saved; throw; }
-                redispatchStack().pop_back();
-                inPopulate = saved;
+                RedispatchFn rc(args, [&](ValueList) { runBuildChain(ci, self, args, afterBuild); return Value::nil(); });
+                RedispatchPush pushed(rc);
+                invokeMethod(*pop, self, args, nullptr, /*ownFrame=*/true);
                 return;
             }
         }
@@ -445,13 +441,9 @@ void Interpreter::runBuildChain(ClassInfo* ci, const Value& self, const ValueLis
     // "nextsame is not in the dynamic scope of a dispatcher", and so it cannot
     // re-run an ancestor this walk is already running exactly once.
     auto invokeHook = [&](Value* hook) {
-        RedispatchCtx rc;
-        rc.sameArgs = args;
-        rc.next = [](ValueList) { return Value::nil(); };
-        redispatchStack().push_back(std::move(rc));
-        try { sinkBuildResult(invokeMethod(*hook, self, args, nullptr, /*ownFrame=*/true), tctx().ctorCatchDepth > 0); }
-        catch (...) { redispatchStack().pop_back(); throw; }
-        redispatchStack().pop_back();
+        RedispatchFn rc(args, [](ValueList) { return Value::nil(); });
+        RedispatchPush pushed(rc);
+        sinkBuildResult(invokeMethod(*hook, self, args, nullptr, /*ownFrame=*/true), tctx().ctorCatchDepth > 0);
     };
     // 6.e: a role's BUILD/TWEAK SUBMETHOD is not composed; it runs on its own,
     // before the composing class's — a role's own roles first, then the role,
@@ -514,13 +506,9 @@ void Interpreter::runBuildChain(ClassInfo* ci, const Value& self, const ValueLis
         // to the ancestor that declared it, and runs on that ancestor's turn.
         Value* hook = composedHook(c, which);
         if (!hook) return;
-        RedispatchCtx rc;
-        rc.sameArgs = args;
-        rc.next = [](ValueList) { return Value::nil(); };
-        redispatchStack().push_back(std::move(rc));
-        try { sinkBuildResult(invokeMethod(*hook, self, args, nullptr, /*ownFrame=*/true), tctx().ctorCatchDepth > 0); }
-        catch (...) { redispatchStack().pop_back(); throw; }
-        redispatchStack().pop_back();
+        RedispatchFn rc(args, [](ValueList) { return Value::nil(); });
+        RedispatchPush pushed(rc);
+        sinkBuildResult(invokeMethod(*hook, self, args, nullptr, /*ownFrame=*/true), tctx().ctorCatchDepth > 0);
     };
     for (size_t i = nLin; i-- > 0;) {
         ClassInfo* c = at(i);
@@ -6666,16 +6654,12 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 // runs first; the built-in is its redispatch target. A call
                 // qualified past it, `G.Grammar::parse(…)`, runs the built-in (#152).
                 if (Value* um = m.skipOwn ? nullptr : ci->findMethod(m)) {
-                    RedispatchCtx prc; prc.next = builtinParse; prc.sameArgs = args;
-                    redispatchStack().push_back(std::move(prc));
-                    Value r;
+                    RedispatchFn prc(args, builtinParse);
+                    RedispatchPush pushed(prc);
                     // ownFrame: the frame just pushed belongs to the invoked
                     // method — its redispatch floor must sit BELOW it, or
                     // nextwith/callsame can't reach the built-in parse
-                    try { r = invokeMethod(*um, inv, args, rwArgs, /*ownFrame=*/true); }
-                    catch (...) { redispatchStack().pop_back(); throw; }
-                    redispatchStack().pop_back();
-                    return r;
+                    return invokeMethod(*um, inv, args, rwArgs, /*ownFrame=*/true);
                 }
                 return builtinParse(args);
             }

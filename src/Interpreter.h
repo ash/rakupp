@@ -2490,6 +2490,9 @@ public:
     bool paramObjAccepts(const Param& p, const Value& v);
     bool planTakes(const struct BindPlan& bp, const ValueList& args);
     uint64_t bindByPlan(const struct BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env);
+    bool laneTakes(const struct BindPlan& bp, Callable& c, const ValueList& args, const std::vector<ExprPtr>* rwArgs, bool judged);
+    bool laneTakesCall(const struct BindPlan& bp, Callable& c, const ValueList& args, const std::vector<ExprPtr>* rwArgs, bool judged);   // …not inline
+    bool planJudged(const struct BindPlan& bp, const Callable& c, const ValueList& args, bool judged);   // (BindPlan.cpp)
     bool planTakesCall(const struct BindPlan& bp, const ValueList& args);   // the two, not inline: callPlainMethod's
     uint64_t bindByPlanCall(const struct BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env);
     bool blockTakesAtArgs(Callable& c);             // does a called block get an `@_`?
@@ -4057,6 +4060,7 @@ public:
     // typed by a `::T` capture can be resolved to what T actually captured. It is
     // read ONLY on the path where `p.type` does not name a real type — the rare
     // one — so an ordinary bind pays nothing for it.
+    static bool literalKindFits(const Param& p, const Value& v);   // …or could be it, going by v's type alone
     bool literalParamAccepts(const Param& p, const Value& v);   // `sub f("a")`: v is that literal
     bool memberParam(const Param& p, Env* from, Value& member);   // `sub f(a)`: a bare enum member as a parameter
     bool literalAccepts(Value lit, const Value& v);   // …given the literal's value (--exe multi guards)
@@ -5436,21 +5440,65 @@ public:
     // current routine's args (for the *same variants).
     // next: the next-less-specific candidate (callsame/nextsame/callwith/nextwith).
     // restart: re-dispatch the SAME routine from scratch with new args (samewith).
-    struct RedispatchCtx { std::function<Value(ValueList)> next; std::function<Value(ValueList)> restart;
-                           ValueList sameArgs; bool lastcall = false; bool fromChain = false;
-                           // a chain frame's method name: only ITS dispatcher defers up it
-                           const std::string* chainName = nullptr;
-                           // set while a no-match deferral is walking UP this frame, so the
-                           // ancestor's dispatcher cannot pick the same frame and bounce back
-                           bool chainDeferred = false;
-                           // a WRAPPER's candidate list is an iterator with one
-                           // entry: once callsame/callwith took it, another
-                           // finds it exhausted and answers Nil (nextcallee
-                           // hands out the callable itself and is not counted)
-                           bool wrapperFrame = false; bool spent = false;
-                           // whether `next` would find a candidate at all, when the
-                           // frame can tell (nextcallee answers Nil when it would not)
-                           std::function<bool()> hasNext; };
+    // An entry lives on the C++ frame of the call that pushed it (RedispatchPush
+    // takes it off again, whatever way that call ends), so the stack holds
+    // pointers, and an entry costs what it stores: a running multi's is three
+    // references and the arguments (MultiFrame, MultiDispatch.cpp).
+    struct RedispatchCtx {
+        ValueList sameArgs; bool lastcall = false; bool fromChain = false;
+        // set while a no-match deferral is walking UP this frame, so the
+        // ancestor's dispatcher cannot pick the same frame and bounce back
+        bool chainDeferred = false;
+        // a WRAPPER's candidate list is an iterator with one
+        // entry: once callsame/callwith took it, another
+        // finds it exhausted and answers Nil (nextcallee
+        // hands out the callable itself and is not counted)
+        bool wrapperFrame = false; bool spent = false;
+        // a chain frame's method name: only ITS dispatcher defers up it
+        const std::string* chainName = nullptr;
+        // a wrapper's frame: the routine or block it was pushed for, and the
+        // routine that was running then (samewith asks whether it still is)
+        const Callable* runs = nullptr;
+        uint64_t pushedIn = 0;
+        virtual Value next(ValueList na) = 0;
+        virtual bool canRestart() const { return false; }
+        virtual Value restart(ValueList) { return Value::nil(); }
+        // whether `next` would find a candidate at all, when the
+        // frame can tell (nextcallee answers Nil when it would not)
+        virtual bool hasNext() { return true; }
+        // `next` and `restart` as routines that outlive the frame: nextcallee
+        // hands the first out, a gather's block keeps the second
+        virtual std::function<Value(ValueList)> nextFn() = 0;
+        virtual std::function<Value(ValueList)> restartFn() const { return nullptr; }
+        RedispatchCtx() = default;
+        RedispatchCtx(const RedispatchCtx&) = delete;
+        RedispatchCtx& operator=(const RedispatchCtx&) = delete;
+    protected:
+        ~RedispatchCtx() = default;
+    };
+    // An entry made of two functions: a wrapper's, a built-in's hook
+    struct RedispatchFn final : RedispatchCtx {
+        std::function<Value(ValueList)> nextF, restartF;
+        RedispatchFn(ValueList same, std::function<Value(ValueList)> n, std::function<Value(ValueList)> r = nullptr)
+            : nextF(std::move(n)), restartF(std::move(r)) { sameArgs = std::move(same); }
+        Value next(ValueList na) override { return nextF(std::move(na)); }
+        bool canRestart() const override { return (bool)restartF; }
+        Value restart(ValueList na) override { return restartF(std::move(na)); }
+        std::function<Value(ValueList)> nextFn() override { return nextF; }
+        std::function<Value(ValueList)> restartFn() const override { return restartF; }
+    };
+    struct RedispatchPush {
+        std::vector<RedispatchCtx*>& st;
+        explicit RedispatchPush(RedispatchCtx& f) : st(redispatchStack()) { st.push_back(&f); }
+        ~RedispatchPush() { st.pop_back(); }
+        RedispatchPush(const RedispatchPush&) = delete;
+    };
+    // a multi's dispatch, and one step of it (MultiDispatch.cpp). `lane`: nothing
+    // is set up for this call that its candidate would have to be given
+    Value dispatchMultiSub(const Value& codeVal, ValueList args, const std::vector<ExprPtr>* rwArgs, bool lane = false);
+    Value dispatchMultiMethod(const Value& codeVal, const Value& self, ValueList args, const std::vector<ExprPtr>* rwArgs);
+    Value multiSubStep(struct MultiChain& ch, ValueList as);
+    Value multiMethodStep(struct MultiChain& ch, ValueList as);
     // These three are per-thread call-stack state (a worker builds its own redispatch
     // chain / react stack / thread-depth). Left as plain members in step 1 because they
     // weren't in the swapped ExecContext set; made `static thread_local` here (step 3a)
@@ -5458,10 +5506,10 @@ public:
     // mutex-guarded ReactCtx, not reactStack_. The redispatch chain is read on
     // every call, so it is reached as tctx() is: a constant-initialized pointer
     // to the thread's own vector, bound on first use (see tctx() for why).
-    RAKUPP_CONSTINIT static thread_local std::vector<RedispatchCtx>* redispatchPtr_;
-    [[gnu::noinline, gnu::cold]] static std::vector<RedispatchCtx>& redispatchBind();
-    static std::vector<RedispatchCtx>& redispatchStack() {
-        std::vector<RedispatchCtx>* p = redispatchPtr_;
+    RAKUPP_CONSTINIT static thread_local std::vector<RedispatchCtx*>* redispatchPtr_;
+    [[gnu::noinline, gnu::cold]] static std::vector<RedispatchCtx*>& redispatchBind();
+    static std::vector<RedispatchCtx*>& redispatchStack() {
+        std::vector<RedispatchCtx*>* p = redispatchPtr_;
         if (RAKUPP_UNLIKELY(!p)) return redispatchBind();
         return *p;
     }

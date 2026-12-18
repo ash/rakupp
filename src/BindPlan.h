@@ -15,7 +15,8 @@
 // positional or named, untyped or typed Int, Num, Str or by a class (a
 // positional also int or num), `:D` included; `is copy`; optional ones, with
 // a literal default or none; a named one required (`:$a!`) or under several
-// names (`:a(:$b)`). A signature with anything else has no plan, and a call
+// names (`:a(:$b)`); one without a name; and of a multi's candidate also what
+// its dispatch settles (`judged`). A signature with anything else has no plan, and a call
 // whose arguments do not fit the plan declines it: bindParams binds both, and
 // words every refusal.
 //
@@ -39,7 +40,7 @@ class Interpreter;
 struct BindParam {
     const Param* p;      // the parameter: its name, type and traits, for the rare arms
     const Expr* dflt;    // its default, a literal (null: none)
-    int slot;            // the pad slot it binds
+    int slot;            // the pad slot it binds, or -1: it has no name
     signed char check;   // a LeanType (CallLanes.h): what its argument must already be
     bool copy;           // `is copy`: a fresh, writable container
     bool copyTyped;      // …that remembers a nominal type (the frame's varDefault)
@@ -60,6 +61,9 @@ struct BindPlan {
     size_t required = 0;                       // how many positionals a call must pass
     uint64_t requiredNamed = 0;                // …and which named ones, a bit each
     bool checks = false;                       // some parameter has a check
+    bool judged = false;                       // a multi's candidate, with a parameter this plan does not check by
+                                               // itself: a `where`, a literal, a core type that is no LeanType
+                                               // (`Any`, `Real`). The dispatch has (Interpreter::planJudged)
     bool block = false;                        // a block's: a parameter nobody passed is Mu
     bool topic = false;                        // a bare block's: `pos` is one optional entry that stands for its `$_`
     bool topicWrites = false;                  // …and its body may write `$_`, which then goes back to the argument (rawTopicArg)

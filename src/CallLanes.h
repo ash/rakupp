@@ -175,6 +175,22 @@ RAKUPP_ALWAYS_INLINE bool Interpreter::planTakes(const BindPlan& bp, const Value
     return npos >= bp.required && (seen & bp.requiredNamed) == bp.requiredNamed;
 }
 
+// …and whether the lane takes this call of `c`: its plan does (one built from
+// the signature `c` has), and no argument is a written `(…)`, whose List keeps
+// its variables' containers (keepListContainers, after the general binder), so
+// `f(($a, 2))` writes $a. `judged`: a dispatch has matched the arguments with
+// the signature, which the plan of a multi's candidate may ask for
+// (BindPlan::judged).
+RAKUPP_ALWAYS_INLINE bool Interpreter::laneTakes(const BindPlan& bp, Callable& c, const ValueList& args,
+                                                 const std::vector<ExprPtr>* rwArgs, bool judged) {
+    if (bp.sig != c.ci().params || !planTakes(bp, args)) return false;
+    if (bp.judged && !planJudged(bp, c, args, judged)) return false;
+    if (rwArgs)
+        for (auto& ae : *rwArgs)
+            if (ae && ae->kind == NK::ListExpr && static_cast<const ListExpr*>(ae.get())->parenned) return false;
+    return true;
+}
+
 // The arguments of a call planTakes took, bound into `env`'s pad as
 // bindParams' simple path binds them, and every parameter the call left out.
 // Answers the pad slots it filled. (Not for a bare block's plan: callPlainSub
@@ -201,10 +217,14 @@ RAKUPP_ALWAYS_INLINE uint64_t Interpreter::bindByPlan(const BindPlan& bp, ValueL
         a.readonly = !b->copy;
         if (b->copy) { a.immutableBind = false; if (b->copyTyped) e.x().varDefault[b->p->name] = Value::typeObj(b->p->type); }
         itemizeScalar(a);
+        if (b->slot < 0) continue;   // (`$` or a literal: nothing can read it)
         e.pad[b->slot] = std::move(a);
         live |= (uint64_t)1 << b->slot;
     }
-    for (size_t i = npos; i < bp.pos.size(); i++) { bindUnpassed(*this, bp.pos[i], env, bp.block); live |= (uint64_t)1 << bp.pos[i].slot; }
+    for (size_t i = npos; i < bp.pos.size(); i++) {
+        bindUnpassed(*this, bp.pos[i], env, bp.block);
+        if (bp.pos[i].slot >= 0) live |= (uint64_t)1 << bp.pos[i].slot;
+    }
     for (size_t k = 0; k < bp.named.size(); k++)
         if (!(seen >> k & 1)) { bindUnpassed(*this, bp.named[k], env, bp.block); live |= (uint64_t)1 << bp.named[k].slot; }
     return live;

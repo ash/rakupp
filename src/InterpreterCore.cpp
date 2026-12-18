@@ -1879,33 +1879,6 @@ struct SmallPtrVec {
     T* const* end() const { return begin() + n; }
 };
 
-// A multi dispatch's per-parameter score vectors, leased from a per-thread
-// pool and handed back cleared: a vector per dispatch was two or three heap
-// blocks per call. A dispatch nested in a `where` or a candidate leases its
-// own.
-struct ScoreVec {
-    static thread_local std::vector<std::vector<int>> pool;
-    std::vector<int> v;
-    // (leased only by a dispatch that scores: one the cache answers uses neither vector)
-    bool lease() { if (!v.capacity() && !pool.empty()) { v = std::move(pool.back()); pool.pop_back(); } return true; }
-    ~ScoreVec() { if (v.capacity() && pool.size() < 16) { v.clear(); pool.push_back(std::move(v)); } }
-};
-thread_local std::vector<std::vector<int>> ScoreVec::pool;
-
-// The candidates a multi dispatch has already run (nextsame / callsame move
-// past them): eight inline, which is every real chain, and a vector after.
-struct VisitedCands {
-    const Value* inl[8]; size_t n = 0; std::vector<const Value*> more;
-    bool empty() const { return n == 0; }
-    void push_back(const Value* v) { if (n < 8) inl[n] = v; else more.push_back(v); n++; }
-    bool contains(const Value* v) const {
-        for (size_t k = 0; k < n && k < 8; k++) if (inl[k] == v) return true;
-        for (auto* m : more) if (m == v) return true;
-        return false;
-    }
-};
-
-
 // `try`, `do` and `quietly { … }` without the call. A block called with no
 // arguments defines no `$_` and no `@_` of its own, so what the call gave a
 // body runsInPlace has cleared is a scope, the body's pad and the statement
@@ -6808,7 +6781,10 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         if (p->sigil == '$' && (p->type.empty() || p->type == "Any") &&
             !p->coerce && !p->subSig && !p->litVal && isJunction(pos[i])) return -1;
         if (p->litVal) { // literal parameter: arg must equal the literal
-            if (!literalParamAccepts(*p, pos[i])) return -1;
+            if (assume) {   // (an outcome the dispatch cache knows)
+                if (!((assume->bits >> assume->next++) & 1) || !literalKindFits(*p, pos[i])) return -1;
+            }
+            else if (!literalParamAccepts(*p, pos[i])) return -1;
             score += 16; // a literal match is the narrowest thing there is
             continue;
         }
@@ -7630,8 +7606,8 @@ static bool sameShapeForTypeRank(const Value& a, const Value& b) {
 // score, a tie by every score that the narrower TYPE breaks, or the `is default`
 // and `is rw` tie rules — which never take a call from a better or a narrower
 // candidate. The method dispatch has no `is rw` rule and passes false for both.
-static bool candidateBeats(Interpreter& I, const Value& cand, const std::vector<int>& vec, int s, bool candRw,
-                           const Value* best, const std::vector<int>& bestVec, int bestScore, bool bestRw) {
+bool candidateBeats(Interpreter& I, const Value& cand, const std::vector<int>& vec, int s, bool candRw,
+                    const Value* best, const std::vector<int>& bestVec, int bestScore, bool bestRw) {
     if (s < 0) return false;
     if (!best) return true;
     // TYPE first, as Rakudo sorts its candidates: a strictly narrower nominal
@@ -7890,18 +7866,18 @@ Value nilElemDefault(const Value& v, const Value& container) {   // (Interpreter
 // Takes the redispatch frames above `base` off the stack for a scope and puts
 // them back after: what a wrapped routine's ORIGINAL body must not see.
 struct HideRedispatch {
-    std::vector<Interpreter::RedispatchCtx>& st;
-    std::vector<Interpreter::RedispatchCtx> held;
+    std::vector<Interpreter::RedispatchCtx*>& st;
+    std::vector<Interpreter::RedispatchCtx*> held;
     size_t base;
-    HideRedispatch(std::vector<Interpreter::RedispatchCtx>& s, size_t b) : st(s), base(b) {
+    HideRedispatch(std::vector<Interpreter::RedispatchCtx*>& s, size_t b) : st(s), base(b) {
         if (st.size() > base) {
-            held.assign(std::make_move_iterator(st.begin() + base), std::make_move_iterator(st.end()));
+            held.assign(st.begin() + base, st.end());
             st.resize(base);
         }
     }
     ~HideRedispatch() {
         if (st.size() > base) st.resize(base);
-        for (auto& f : held) st.push_back(std::move(f));
+        st.insert(st.end(), held.begin(), held.end());
     }
 };
 
@@ -7958,17 +7934,13 @@ Value Interpreter::callCallable(const Value& codeVal, ValueList args, const std:
                     HideRedispatch hide(redispatchStack(), wrapBase);
                     return callCallableRaw(codeVal, std::move(as), rwArgs);
                 }
-                RedispatchCtx rc;
-                rc.sameArgs = as;
-                rc.next = [&runLevel, level](ValueList na) -> Value { return runLevel(level - 1, std::move(na)); };
+                RedispatchFn rc(as, [&runLevel, level](ValueList na) -> Value { return runLevel(level - 1, std::move(na)); },
+                                [this, &codeVal, rwArgs](ValueList na) -> Value { return callCallable(codeVal, std::move(na), rwArgs); });
                 rc.wrapperFrame = true;
-                rc.restart = [this, &codeVal, rwArgs](ValueList na) -> Value { return callCallable(codeVal, std::move(na), rwArgs); };
-                redispatchStack().push_back(std::move(rc));
-                Value r;
-                try { r = callCallable(wraps[level], as, rwArgs, /*ownFrame=*/true); }
-                catch (...) { redispatchStack().pop_back(); throw; }
-                redispatchStack().pop_back();
-                return r;
+                rc.runs = wraps[level].code();
+                rc.pushedIn = tctx().curRoutineFrame;
+                RedispatchPush pushed(rc);
+                return callCallable(wraps[level], as, rwArgs, /*ownFrame=*/true);
             };
         return dropNativeTag(runLevel((int)wraps.size() - 1, std::move(args)));
     }
@@ -8033,7 +8005,9 @@ Value Interpreter::callPlainSub(const Value& codeVal, Callable& c, ValueList& ar
         ExecContext& t; size_t saved;
         ~FloorGuard() { t.redispatchFloor = saved; }
     } floorG{tcx, tcx.redispatchFloor};
-    if (!block) tcx.redispatchFloor = redispatchStack().size() - (ownFrame && !redispatchStack().empty() ? 1 : 0);
+    // (a plain sub is no dispatch of its own: `callsame` in a helper goes on
+    // with the one its caller is a candidate of)
+    if (ownFrame || c.ci().isMultiCandidate) tcx.redispatchFloor = redispatchStack().size() - (ownFrame && !redispatchStack().empty() ? 1 : 0);
     DepthGuard guard(tcx.callDepth);
     PooledFrame frame_{tcx};
     auto& env = frame_.env;
@@ -8260,7 +8234,7 @@ bool Interpreter::selfCatAssign(Binary* b, Value* slot, Env* cur) {
         ":D); the following candidates match the type but require mutable arguments"};
 }
 
-static Value setCoerceOne(const std::string& op, const Value& v);   // (below)
+Value setCoerceOne(const std::string& op, const Value& v);   // (below)
 // The block's `$_` back into the element a driver (`.map`, `.grep`) aliased
 // it to, when it changed — as a typed array's element takes it (`guard`,
 // elemAliasGuard: #184). A refusal dies on the normal exit, and stores
@@ -8394,6 +8368,8 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         !tcx.pendingArgWriter && !tcx.noAutothread && !tcx.loopPhaserCtl && !tcx.forceRoutineFrame &&
         (!tcx.rwInvocantExpr || unlent || lentDeclined(tcx, codeVal)) && !loopBody && staticEnvs_.empty()) {
         Callable& pc = *codeVal.code();
+        if (pc.ci().isMultiDispatcher && !pc.ci().isMethod)
+            return dispatchMultiSub(codeVal, std::move(args), rwArgs, /*lane=*/true);
         // A body of closed integer arithmetic runs as an integer kernel
         // (IntKernel.cpp), from the first call: the kernel's own shape test
         // is static, so it needs nothing a first call settles. Its arguments
@@ -8408,21 +8384,10 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
             }
         }
         if (const BindPlan* bp = plainSubShape(pc) ? pc.ci().bindPlan.get() : nullptr;
-            bp && bp->sig == pc.ci().params && planTakes(*bp, args)) {
             // (a block some caller wants the last container of, or the last value sunk, is the general path's)
-            bool plainArgs = !bp->block || (!tcx.wantTailContainer && tcx.sinkTailCallable != &pc);
-            // …and no `(…)` argument: its List keeps its variables' containers
-            // (keepListContainers, after the general binder), so `f(($a, 2))`
-            // writes $a. From a sub's second call on, when this path took it,
-            // the write died "Cannot modify an immutable List".
-            if (plainArgs && rwArgs)
-                for (auto& ae : *rwArgs)
-                    if (ae && ae->kind == NK::ListExpr && static_cast<const ListExpr*>(ae.get())->parenned) {
-                        plainArgs = false;
-                        break;
-                    }
-            if (plainArgs) return callPlainSub(codeVal, pc, args, ownFrame, rwArgs);
-        }
+            bp && (!bp->block || (!tcx.wantTailContainer && tcx.sinkTailCallable != &pc)) &&
+            laneTakes(*bp, pc, args, rwArgs, whereVerified))
+            return callPlainSub(codeVal, pc, args, ownFrame, rwArgs);
     }
     // --profile: routine-level entry/exit (RAII — this function returns in many
     // places). Bare blocks and builtins are skipped: block time lands in the
@@ -8436,14 +8401,16 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         rakupp::prof::enter(codeVal.code(), &codeVal.code()->ci());
         profG.armed = true;
     }
-    // callsame/nextsame are ROUTINE-scoped: a routine activation sees only
-    // redispatch frames pushed for it (ownFrame) or by its own body. Blocks
-    // inherit the enclosing routine's floor.
+    // callsame/nextsame belong to a dispatch: a method or a multi's candidate
+    // sees only the redispatch frames pushed for it (ownFrame) or by its own
+    // body. A block, a plain sub and a built-in (`&callsame` by name) are no
+    // dispatch, and see what their caller does.
     struct FloorGuard {
         ExecContext& t; size_t saved; bool active;
         ~FloorGuard() { if (active) t.redispatchFloor = saved; }
     } floorG{tcx, tcx.redispatchFloor, false};
-    if (codeVal.t == VT::Code && codeVal.code() && !codeVal.code()->ci().isBlock) {
+    if (codeVal.t == VT::Code && codeVal.code() && !codeVal.code()->ci().isBlock &&
+        (ownFrame || codeVal.code()->ci().isMethod || codeVal.code()->ci().isMultiCandidate)) {
         floorG.active = true;
         tcx.redispatchFloor = redispatchStack().size() - (ownFrame && !redispatchStack().empty() ? 1 : 0);
     }
@@ -8573,331 +8540,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
                        std::make_move_iterator(args.end()));
         return invokeMethod(codeVal, self, std::move(rest), rwArgs);
     }
-    if (c.ci().isMultiDispatcher) {
-        // Dispatch to the best-scoring candidate not already tried for the given args,
-        // pushing a redispatch context so callsame/nextsame (same args) and callwith/
-        // nextwith (new args) re-dispatch to the next candidate. A `visited` set (shared
-        // across the chain) picks the next-less-specific candidate and prevents loops.
-        VisitedCands visited;
-        // a lambda on this frame, as the multi-method dispatcher keeps one (see there)
-        auto dispatchImpl = [&](auto& self_, ValueList as) -> Value {
-            const Value* best = nullptr; int bestScore = -1; ScoreVec bestS, vecS; std::vector<int>& bestVec = bestS.v; std::vector<int>& vec = vecS.v;
-            bool bestRw = false;
-            const Value* matched[8]; int nMatched = 0;   // every candidate that fit (ambiguity check)
-            // `vec` is hoisted and CLEARED per candidate rather than rebuilt: declared
-            // inside the loop, every candidate of every call paid a heap allocation for
-            // a handful of ints. `bestVec = vec` copies rather than moves for the same
-            // reason — a move steals vec's buffer and the next iteration allocates again.
-            // multimeth is 400k calls x 2 candidates, so it is 800k allocations there.
-            // `proto f(Int $x) {*}; multi f($) {…}; f 'foo'` — a LITERAL argument
-            // the PROTO's own signature refuses never reaches a candidate, even one
-            // that would take it (S06-multi/proto.t). Whether the group has such a
-            // proto at all is decided once.
-            // The PROTO's signature bounds every call — Rakudo binds it before a
-            // candidate is tried: too many or too few positionals for it, or a
-            // `|c(Int $x)` sub-signature the arguments do not bind, fails there
-            // (`proto qa($x) {*}; qa(1, 2)`; `proto f(|c(Int $x)) {*}; f 'foo'`;
-            // `proto bar {*}` is `()`). A multi SUB group only — a method proto
-            // carries its invocant and an implicit *%_.
-            if (visited.empty() && c.ci().protoShapeScan.get() != 0) {
-                const Callable* proto = nullptr;
-                for (auto& pc : c.cold().candidates)
-                    if (pc.code() && pc.code()->ci().isProto && !pc.code()->ci().isMethod) { proto = pc.code(); break; }
-                if (c.ci().protoShapeScan.get() < 0) c.ci().protoShapeScan = proto ? 1 : 0;
-                if (proto) {
-                    long long minPos = 0, maxPos = 0;
-                    bool unbounded = false;
-                    const Param* capSub = nullptr;
-                    std::string sigt;
-                    bool anyParam = false;
-                    if (proto->ci().params) {
-                        for (auto& p : *proto->ci().params) {
-                            if (p.invocant) continue;
-                            anyParam = true;
-                            if (!sigt.empty()) sigt += ", ";
-                            sigt += (p.slurpy && p.sigil != '|' ? "*" : "") + std::string(p.named ? ":" : "") +
-                                    (p.type.empty() ? std::string() : p.type + " ") +
-                                    (p.sigil == '|' && (p.name.empty() || p.name[0] != '|') ? "|" : "") + p.name;
-                            if (p.named || (p.slurpy && p.sigil == '%')) continue;
-                            if (p.slurpy || p.sigil == '|') {
-                                if (p.subSig && !capSub) capSub = &p; else unbounded = true;
-                                continue;
-                            }
-                            maxPos++;
-                            if (!p.optional && !p.defaultVal && !p.litVal) minPos++;
-                        }
-                    }
-                    if (!anyParam && !proto->ci().hadSig && (!proto->ci().placeholders.empty() || proto->ci().usesArgs)) unbounded = true;
-                    // …and a NAMED argument the proto has no place for fails there
-                    // too, whatever a candidate's `*%` would take:
-                    // `proto f($, :$enc) {*}; f('x', :bogus)` (Rakudo)
-                    if (proto->ci().params && anyParam) refuseUnknownNamed(proto->ci().params, as);
-                    if (capSub && (maxPos > 0 || unbounded)) { capSub = nullptr; unbounded = true; }
-                    if (capSub) {
-                        // the capture's own signature takes the arguments
-                        auto tmp = makeSlabShared<Env>(); tmp->parent = tctx().cur;
-                        ValueList bargs = as;
-                        { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind};
-                          bindParams(*capSub->subSig, bargs, tmp); }
-                        // …and bindParams leaves the count to its caller
-                        size_t req = 0, mx = 0, got = 0;
-                        bool open = false;
-                        for (auto& ip : *capSub->subSig) {
-                            if (ip.named || ip.invocant) continue;
-                            if (ip.slurpy || ip.sigil == '|') { open = true; continue; }
-                            mx++;
-                            if (!ip.optional && !ip.defaultVal && !ip.litVal) req++;
-                        }
-                        for (auto& a : as) if (!isNamedArg(a)) got++;
-                        if (got < req || (!open && got > mx)) {
-                            size_t want = got < req ? req : mx;
-                            std::string cn = capSub->name;
-                            if (!cn.empty() && cn[0] == '|') cn.erase(0, 1);
-                            throw RakuError{Value::typeObj("X::AdHoc"),
-                                std::string(got < req ? "Too few" : "Too many") + " positionals passed to '" + c.ci().name +
-                                "'; expected " + std::to_string(want) + " argument" + (want == 1 ? "" : "s") +
-                                " but got " + std::to_string(got) + " in sub-signature" +
-                                (cn.empty() ? std::string() : " or parameter " + cn)};
-                        }
-                    }
-                    else if (!unbounded) {
-                        long long npos = 0;
-                        for (auto& a : as) if (!isNamedArg(a)) npos++;
-                        if (npos < minPos || npos > maxPos) {
-                            std::string argProf;
-                            Value argTypes = Value::array(); argTypes.isList = true;
-                            for (auto& a : as) {
-                                if (isNamedArg(a)) continue;
-                                if (!argProf.empty()) argProf += ", ";
-                                argProf += a.typeName();
-                                argTypes.arr()->push_back(Value::str(a.typeName()));
-                            }
-                            throwTypedV("X::TypeCheck::Argument",
-                                {{"objname", Value::str(c.ci().name)}, {"signature", Value::str("(" + sigt + ")")},
-                                 {"arguments", argTypes}, {"protoguilt", Value::boolean(true)}},
-                                "Calling " + c.ci().name + "(" + argProf + ") will never work with signature of the proto (" +
-                                sigt + ")");
-                        }
-                    }
-                }
-            }
-            if (visited.empty() && rwArgs && rwArgs->size() == as.size() && c.ci().protoTypedScan.get() != 0) {
-                static const std::set<std::string> kCore = {"Int", "Str", "Num", "Rat", "Complex", "Bool"};
-                if (c.ci().protoTypedScan.get() < 0) {
-                    bool typed = false;
-                    for (auto& pc : c.cold().candidates)
-                        if (pc.code() && (pc.code()->ci().isProto || pc.code()->ci().isProtoBody) && pc.code()->ci().params)
-                            for (auto& p : *pc.code()->ci().params)
-                                if (!p.invocant && !p.named && !p.slurpy && p.sigil == '$' && kCore.count(p.type))
-                                    typed = true;
-                    c.ci().protoTypedScan = typed ? 1 : 0;
-                }
-                if (c.ci().protoTypedScan.get() == 1)
-                    for (auto& pc : c.cold().candidates) {
-                        if (!pc.code() || !(pc.code()->ci().isProto || pc.code()->ci().isProtoBody) || !pc.code()->ci().params) continue;
-                        size_t i = 0; bool bad = false; std::string sigt;
-                        for (auto& p : *pc.code()->ci().params) {
-                            if (p.invocant) continue;
-                            if (!sigt.empty()) sigt += ", ";
-                            sigt += p.type.empty() ? p.name : p.name.empty() ? p.type : p.type + " " + p.name;
-                            if (bad || p.named || p.slurpy || p.sigil != '$' || i >= as.size()) continue;
-                            const Expr* ae = (*rwArgs)[i].get();
-                            const Value& av = as[i++];
-                            const bool lit = ae && (ae->kind == NK::StrLit || ae->kind == NK::InterpStr ||
-                                                    ae->kind == NK::IntLit || ae->kind == NK::NumLit);
-                            if (lit && kCore.count(p.type) && !p.coerce && !p.whereExpr && !rtTypeMatch(av, p.type)) bad = true;
-                        }
-                        if (!bad) break;
-                        std::string argProf;
-                        Value argTypes = Value::array(); argTypes.isList = true;
-                        for (auto& a : as) {
-                            if (isNamedArg(a)) continue;
-                            if (!argProf.empty()) argProf += ", ";
-                            argProf += a.typeName();
-                            argTypes.arr()->push_back(Value::str(a.typeName()));
-                        }
-                        throwTypedV("X::TypeCheck::Argument",
-                            {{"objname", Value::str(c.ci().name)}, {"signature", Value::str("(" + sigt + ")")},
-                             {"arguments", argTypes}, {"protoguilt", Value::boolean(true)}},
-                            "Calling " + c.ci().name + "(" + argProf + ") will never work with proto signature (" + sigt + ")");
-                    }
-            }
-            // the dispatch cache's answer for this argument shape (dispatchCacheLookup)
-            uint32_t wherePattern = UINT32_MAX;   // outcomes the where-aware cache evaluated
-            const void* cacheHit = nullptr;       // …in this entry
-            const Value* cached = visited.empty() && c.dispatchCache.p.load(std::memory_order_relaxed)
-                ? dispatchCacheLookup(c, nullptr, as, &wherePattern, true, &cacheHit) : nullptr;
-            if (cached) { if (cached != dispatchToBuiltin()) { best = cached; bestScore = 0; } }   // (else: no candidate)
-            else if (bestS.lease() && vecS.lease())
-            for (auto& cand : c.cold().candidates) {
-                if (cand.code() && (cand.code()->ci().isProto || cand.code()->ci().isProtoBody))
-                    continue; // the proto defines the group; it is not a candidate
-                if (visited.contains(&cand)) continue;
-                vec.clear();
-                WhereAssume wa;
-                const bool assumed = wherePattern != UINT32_MAX && dispatchWhereBits(c, &cand, wherePattern, wa, cacheHit);
-                int s = scoreCandidate(cand, as, &vec, nullptr, assumed ? &wa : nullptr);
-                if (s >= 0 && visited.empty() && rwCandidateRejects(cand, as.size(), rwArgs, &as)) s = -1;
-                // a tie goes to the candidate binding a container `is rw`
-                bool candRw = s >= 0 && rwArgs && visited.empty() && rwCandidateBinds(cand, rwArgs);
-                if (candidateBeats(*this, cand, vec, s, candRw, best, bestVec, bestScore, bestRw))
-                    { bestScore = s; best = &cand; bestVec = vec; bestRw = candRw; }
-                if (s >= 0 && nMatched < 8) matched[nMatched++] = &cand;
-            }
-            if (!cached && best && visited.empty() && nMatched > 1) throwIfAmbiguous(c, best, matched, nMatched, as);
-            if (!cached && best && bestScore >= 0 && wherePattern != UINT32_MAX)
-                dispatchCacheRecord(c, wherePattern, best, cacheHit);
-            else if (!cached && (!best || bestScore >= 0) && visited.empty() && c.ci().dispatchCacheable != 0)
-                dispatchCacheStore(c, nullptr, as, best && bestScore >= 0 ? best : nullptr);   // null: the fallback's
-            if (!best || bestScore < 0) {
-                // A redispatch (callsame/nextsame) that runs past the last same-class
-                // candidate: for a METHOD multi, defer up the inheritance tree to the
-                // outer dispatcher (the parent class's method pushed by
-                // invokeMethodChain); otherwise → Nil. …except past the last USER
-                // candidate of an operator the language has: the built-in is the
-                // next candidate there, as it is for a call no user candidate takes
-                // (below). `multi infix:<*>(UInt $a, UInt $b) { callsame() mod $m }`
-                // — modular arithmetic over the core `*` — got Nil.
-                if (!visited.empty()) {
-                    if (as.size() == 2 && !c.ci().isMethod && c.ci().name.size() > 8 && c.ci().name.back() == '>' &&
-                        c.ci().name.rfind("infix:<", 0) == 0) {
-                        if (Value bv; bridgedNumericInfix(*this, c.ci().name.substr(7, c.ci().name.size() - 8), as[0], as[1], bv))
-                            return bv;
-                        try { return applyArith(c.ci().name.substr(7, c.ci().name.size() - 8), as[0], as[1]); }
-                        catch (RakuError& e) {
-                            if (e.message.rfind("Unsupported operator", 0) != 0) throw;
-                        }
-                    }
-                    return Value::nil();
-                }
-                // no candidate takes the Junction itself — autothread over it
-                // (recursively, so `mstest(1&2 | 3)` threads down to the leaves)
-                for (size_t ai = 0; ai < as.size(); ai++) {
-                    if (!isJunction(as[ai])) continue;
-                    Value out = Value::array(); out.setEnumName(as[ai].enumName());
-                    for (auto& e : *as[ai].arr()) {
-                        ValueList a2 = as; a2[ai] = e;
-                        out.arr()->push_back(callCallable(codeVal, a2, rwArgs));
-                    }
-                    return out;
-                }
-                // A user `multi infix:<+>(Color, Color)` EXTENDS the operator, it does
-                // not replace it: when no user candidate fits, the built-in one still
-                // has to answer. That matters for the by-name call form
-                // (`::('&infix:<' ~ $op ~ '>')($a, $b)` — how Color's own arithmetic
-                // helper reaches +/-/*//), which finds only the user's candidates.
-                // …but only an operator the language HAS: for a user-only one
-                // (`multi infix:<qq>(Int, Int)` called with Strs) the built-in
-                // path finds nothing and would hand the call straight back to
-                // this dispatcher, round and round — it is X::Multi::NoMatch.
-                if (as.size() == 2 && c.ci().name.size() > 8 && c.ci().name.back() == '>' &&
-                    c.ci().name.rfind("infix:<", 0) == 0) {
-                    // (`infix:<×>`'s built-in is `*`: uniOpWritten)
-                    const std::string bop = uniOpFold(c.ci().name.substr(7, c.ci().name.size() - 8));
-                    if (Value bv; bridgedNumericInfix(*this, bop, as[0], as[1], bv)) return bv;   // `V + 3`: V.Numeric
-                    try { return applyArith(bop, as[0], as[1]); }
-                    catch (RakuError& e) {
-                        if (e.message.rfind("Unsupported operator", 0) != 0) throw;
-                        // no built-in either: on to the no-candidate error below
-                    }
-                }
-                // …and so does the ONE-argument form every built-in infix has
-                // (`&infix:<->(10)` is 10, `&infix:<(|)>(1)` is Set(1)). A probe
-                // on two Ints, which reach no user code, tells a built-in operator
-                // from a user-only one, for which this stays X::Multi::NoMatch.
-                if (as.size() == 1 && c.ci().name.size() > 8 && c.ci().name.back() == '>' &&
-                    c.ci().name.rfind("infix:<", 0) == 0) {
-                    const std::string bop = uniOpFold(c.ci().name.substr(7, c.ci().name.size() - 8));
-                    bool known = true;
-                    try { applyArith(bop, Value::integer(1), Value::integer(1)); }
-                    catch (RakuError& e) { if (e.message.rfind("Unsupported operator", 0) == 0) known = false; }
-                    Value r;
-                    if (known && isSetOpStr(bop) && !isSetPredicateStr(bop)) return setCoerceOne(bop, as[0]);
-                    if (known && infixOneArgForm(bop, as[0], r)) return r;
-                }
-                // Same rule for a plain named routine: `multi sub is-prime(Complex:D)`
-                // ADDS a candidate to the built-in &is-prime, it does not hide it.
-                // Rakudo keeps CORE's candidates in the same dispatch, so a call the
-                // user's candidates do not take still reaches the built-in — which is
-                // how Math::NumberTheory's Gaussian-integer candidates call the
-                // integer one (`is-prime($p.re.abs.Int)`) from inside themselves.
-                if (!c.ci().isMethod && !c.ci().name.empty())
-                    if (const BuiltinFn* bf = builtinPtr(c.ci().name)) return (*bf)(*this, as);
-                // Name the ARGUMENTS that found no candidate. The parens were empty
-                // whatever was passed, so the one fact the reader needs to see — what
-                // the call actually offered — was the one thing the message dropped.
-                std::string argProf;
-                for (auto& a : as) {
-                    if (isNamedArg(a)) continue;
-                    if (!argProf.empty()) argProf += ", ";
-                    argProf += a.typeName();
-                }
-                // `proto sub foo(Str) {*}; foo 42` — the PROTO's signature already
-                // refuses the literal: Rakudo's compile-time X::TypeCheck::Argument,
-                // with the blame on the proto
-                if (rwArgs && rwArgs->size() == as.size())
-                    for (auto& pc : c.cold().candidates) {
-                        if (!pc.code() || !(pc.code()->ci().isProto || pc.code()->ci().isProtoBody) || !pc.code()->ci().params) continue;
-                        static const std::set<std::string> kCore = {"Int", "Str", "Num", "Rat", "Complex", "Bool"};
-                        size_t i = 0; bool bad = false; std::string sigt;
-                        for (auto& p : *pc.code()->ci().params) {
-                            if (p.invocant) continue;
-                            if (!sigt.empty()) sigt += ", ";
-                            sigt += p.type.empty() ? p.name : p.name.empty() ? p.type : p.type + " " + p.name;
-                            if (bad || p.named || p.slurpy || p.sigil != '$' || i >= as.size()) continue;
-                            const Expr* ae = (*rwArgs)[i].get();
-                            const Value& av = as[i++];
-                            const bool lit = ae && (ae->kind == NK::StrLit || ae->kind == NK::InterpStr ||
-                                                    ae->kind == NK::IntLit || ae->kind == NK::NumLit);
-                            if (lit && kCore.count(p.type) && !p.coerce && !p.whereExpr && !rtTypeMatch(av, p.type)) bad = true;
-                        }
-                        if (!bad) break;
-                        Value argTypes = Value::array(); argTypes.isList = true;
-                        for (auto& a : as) if (!isNamedArg(a)) argTypes.arr()->push_back(Value::str(a.typeName()));
-                        throwTypedV("X::TypeCheck::Argument",
-                            {{"objname", Value::str(c.ci().name)}, {"signature", Value::str("(" + sigt + ")")},
-                             {"arguments", argTypes}, {"protoguilt", Value::boolean(true)}},
-                            "Calling " + c.ci().name + "(" + argProf + ") will never work with proto signature (" + sigt + ")");
-                    }
-                throwMultiNoMatch(codeVal, as);
-            }
-            visited.push_back(best);
-            RedispatchCtx rc;
-            rc.sameArgs = as;
-            rc.next = [&self_](ValueList na) -> Value { return self_(self_, std::move(na)); };
-            rc.restart = [this, &codeVal, rwArgs](ValueList na) -> Value { return callCallable(codeVal, std::move(na), rwArgs); };
-            // whether `next` would find a candidate, asked with the arguments
-            // this frame redispatches with (its sameArgs). One pointer of state:
-            // building it on every call neither copies the arguments nor
-            // allocates. The frame is popped before `probe` goes out of scope.
-            struct NextProbe { Interpreter* I; decltype(&c) cs; VisitedCands* visited; size_t at; };
-            const NextProbe probe{this, &c, &visited, redispatchStack().size()};
-            rc.hasNext = [p = &probe]() {
-                const ValueList& sa = redispatchStack()[p->at].sameArgs;
-                for (auto& cand : p->cs->cold().candidates)
-                    if (cand.code() && !cand.code()->ci().isProto && !cand.code()->ci().isProtoBody &&
-                        !p->visited->contains(&cand) && p->I->scoreCandidate(cand, sa) >= 0) return true;
-                return false;
-            };
-            redispatchStack().push_back(std::move(rc));
-            Value r;
-            try { r = callCallable(*best, std::move(as), rwArgs, /*ownFrame=*/true, /*arityCheck=*/false,
-                                   /*whereVerified=*/true); }
-            catch (...) { redispatchStack().pop_back(); throw; }
-            redispatchStack().pop_back();
-            return r;
-        };
-        std::function<Value(ValueList)> dispatch = [&dispatchImpl](ValueList as) -> Value {
-            return dispatchImpl(dispatchImpl, std::move(as));
-        };
-        // A `proto` with a real body wraps the whole dispatch: it runs first, and the
-        // `{*}` inside it is where the candidates are chosen (S06). Only when there is
-        // something to redispatch TO — a bodied proto that is the group's only member
-        // is just a sub.
-        if (const Value* pb = protoBodyOf(c))
-            return callProtoBody(*pb, dispatch, std::move(args), rwArgs);
-        return dispatch(std::move(args));
-    }
+    if (c.ci().isMultiDispatcher) return dispatchMultiSub(codeVal, std::move(args), rwArgs);   // (MultiDispatch.cpp)
     // `&infix:<=>` / `&infix:<+=>` / `&infix:<~=>` … as a first-class Callable: an
     // assignment operator needs an l-value first operand, which only the call-site
     // AST (rwArgs) can supply — the builtin lambda only sees values.
@@ -10334,6 +9977,38 @@ static ClassInfo* localMethodOwner(ClassInfo* c, const std::string& name) {
     return nullptr;
 }
 
+// The record of a method that has one of the same name above it: what
+// callsame & co. in its body go on to (RedispatchCtx). The frame that a
+// multi's dispatch takes for its parent, which is what `fromChain` marks.
+struct ChainFrame final : Interpreter::RedispatchCtx {
+    Interpreter& I;
+    const std::string& name;   // (outlives the frame, as `self` does: invokeMethodChain's)
+    ClassInfo* above;          // the class the next method is looked up from
+    const Value& self;
+    const std::vector<ExprPtr>* rwArgs;
+    bool oneDispatch;          // both are multis
+    ChainFrame(Interpreter& in, const std::string& nm, ClassInfo* up, const Value& s, const ValueList& as,
+               const std::vector<ExprPtr>* rw, bool one)
+        : I(in), name(nm), above(up), self(s), rwArgs(rw), oneDispatch(one) {
+        sameArgs = as;
+        fromChain = true;
+        chainName = &name;
+    }
+    Value next(ValueList na) override {
+        return I.invokeMethodChain(name, above, self, std::move(na), rwArgs, nullptr, nullptr, oneDispatch);
+    }
+    bool canRestart() const override { return true; }
+    Value restart(ValueList na) override { return I.methodCall(self, name, std::move(na), rwArgs); }
+    std::function<Value(ValueList)> nextFn() override {
+        return [&in = I, nm = name, up = above, s = self, rw = rwArgs, one = oneDispatch](ValueList na) -> Value {
+            return in.invokeMethodChain(nm, up, s, std::move(na), rw, nullptr, nullptr, one);
+        };
+    }
+    std::function<Value(ValueList)> restartFn() const override {
+        return [&in = I, nm = name, s = self, rw = rwArgs](ValueList na) -> Value { return in.methodCall(s, nm, std::move(na), rw); };
+    }
+};
+
 Value Interpreter::invokeMethodChain(const std::string& name, ClassInfo* startCls, const Value& self,
                                      ValueList args, const std::vector<ExprPtr>* rwArgs,
                                      Value* preUm, ClassInfo* preOwner, bool skipWrappers) {
@@ -10405,83 +10080,74 @@ Value Interpreter::invokeMethodChain(const std::string& name, ClassInfo* startCl
                             /*selfBack=*/nullptr, skipWrappers,
                             /*whereVerified=*/false, &fb);
     }
-    RedispatchCtx rc;
-    rc.sameArgs = args;
-    rc.fromChain = true; // marks the parent-class deferral frame for multi-method exhaustion
-    rc.chainName = &name;   // (outlives the frame, which is popped before we return)
-    Value selfCopy = self;
+    const Value selfCopy = self;
     if (userNext) {
         // from one multi's candidates to the next group's: those are candidates
         // of one dispatch, which a wrapper on the parent's group is not part of
         auto isGroup = [](const Value* v) { return v && v->t == VT::Code && v->code() && v->code()->ci().isMultiDispatcher; };
-        const bool oneDispatch = isGroup(um) && isGroup(nextStart->findMethod(name));
-        rc.next = [this, name, nextStart, selfCopy, rwArgs, oneDispatch](ValueList na) -> Value {
-            return invokeMethodChain(name, nextStart, selfCopy, std::move(na), rwArgs, nullptr, nullptr, oneDispatch);
-        };
+        ChainFrame frame(*this, name, nextStart, selfCopy, args, rwArgs, isGroup(um) && isGroup(nextStart->findMethod(name)));
+        RedispatchPush pushed(frame);
+        return invokeMethod(*um, self, std::move(args), rwArgs, /*ownFrame=*/true, /*selfBack=*/nullptr, skipWrappers);
     }
-    else {
-        std::string clsName = owner ? owner->name : std::string();
-        rc.next = [this, name, nb, selfCopy, clsName](ValueList na) -> Value {
-            // A METACLASS's constructor (`class MyHOW is Metamodel::ClassHOW {
-            // method new(|c) { …; nextsame } }`, Red's model HOW): the built-in
-            // behind it has no `new` of its own here, and what it would do is
-            // the default construction — of the metaclass itself, not of the
-            // built-in. Its own methods are stepped over, so no recursion.
-            // …and so is any built-in's that has only Mu's: Exception, Cool, Str.
-            if ((name == "new" || name == "bless") && (nb.rfind("Metamodel::", 0) == 0 || constructsAsMu(nb)) &&
-                (selfCopy.t == VT::Type || selfCopy.t == VT::Object))
-                return methodCall(selfCopy.t == VT::Object && selfCopy.obj() && selfCopy.obj()->cls
-                                      ? Value::typeObj(selfCopy.obj()->cls->name) : selfCopy,
-                                  name, std::move(na), nullptr, /*skipOwn=*/true);
-            Value binv = selfCopy;
-            if (binv.t == VT::Type) binv = Value::typeObj(nb); // AttrProxy.new → Proxy.new
-            // …and a CONSTRUCTOR redispatches on the built-in TYPE however it was
-            // invoked: `$date .= new("1999")` calls `new` on an instance, and the
-            // `nextwith` inside PDF::COS::DateString::new then asked a DateTime
-            // VALUE for a `new` only the type has.
-            else if (name == "new" || name == "bless" || name == "CREATE")
-                binv = Value::typeObj(nb);
-            else if (binv.t == VT::Object && binv.obj() && binv.obj()->hasBoxed)
-                { Value unboxed = binv.obj()->boxed(); binv = std::move(unboxed); }                        // instance → its builtin box
-            // A user object with no builtin box is redispatched ON ITSELF, so the
-            // invocant's OWN methods have to be stepped over or the redispatch
-            // lands back on the method that asked for it. `class E is Exception {
-            // method throw { nextwith $bt } }` — Red's mapped-driver exceptions —
-            // recursed 22,456 frames deep instead of reaching Exception.throw.
-            bool ownObj = binv.t == VT::Object && binv.obj() && binv.obj()->cls;
-            Value r = methodCall(binv, name, std::move(na), nullptr, /*skipOwn=*/ownObj);
-            // a constructor's builtin result keeps the SUBCLASS identity: Rakudo's
-            // callwith in AttrProxy.new makes an AttrProxy, not a bare Proxy
-            if (name == "new" && r.t == VT::Hash && r.hash() && r.hashKind == nb && !clsName.empty())
-                (*r.hash())["\x01cls"] = Value::str(clsName);
-            // …and every OTHER built-in-backed class does the same, through the
-            // shape its own `.new` would have produced: an object of the class
-            // holding the built-in value. PDF::COS::DateString parses a PDF date
-            // and hands the ISO spelling on with `nextwith(iso-date, :&formatter)`;
-            // the DateTime that came back was a DateTime, so the entry it was
-            // built for then refused it as "not of type".
-            if (name == "new" && !clsName.empty() && !nb.empty() && nb != "Proxy" &&
-                r.t != VT::Object && classes_.count(clsName)) {
-                auto od = makePayload<ObjectData>();
-                od->cls = classes_[clsName];
-                od->hasBoxed = true;
-                od->boxed() = r;
-                Value wrapped = Value::object(od);
-                runAttrDefaults(od, od->cls, na);
-                return wrapped;
-            }
-            return r;
-        };
-    }
-    rc.restart = [this, name, selfCopy, rwArgs](ValueList na) -> Value {
-        return methodCall(selfCopy, name, std::move(na), rwArgs);  // samewith: re-dispatch from the top
+    const std::string clsName = owner ? owner->name : std::string();
+    auto builtinNext = [this, name, nb, selfCopy, clsName](ValueList na) -> Value {
+        // A METACLASS's constructor (`class MyHOW is Metamodel::ClassHOW {
+        // method new(|c) { …; nextsame } }`, Red's model HOW): the built-in
+        // behind it has no `new` of its own here, and what it would do is
+        // the default construction — of the metaclass itself, not of the
+        // built-in. Its own methods are stepped over, so no recursion.
+        // …and so is any built-in's that has only Mu's: Exception, Cool, Str.
+        if ((name == "new" || name == "bless") && (nb.rfind("Metamodel::", 0) == 0 || constructsAsMu(nb)) &&
+            (selfCopy.t == VT::Type || selfCopy.t == VT::Object))
+            return methodCall(selfCopy.t == VT::Object && selfCopy.obj() && selfCopy.obj()->cls
+                                  ? Value::typeObj(selfCopy.obj()->cls->name) : selfCopy,
+                              name, std::move(na), nullptr, /*skipOwn=*/true);
+        Value binv = selfCopy;
+        if (binv.t == VT::Type) binv = Value::typeObj(nb); // AttrProxy.new → Proxy.new
+        // …and a CONSTRUCTOR redispatches on the built-in TYPE however it was
+        // invoked: `$date .= new("1999")` calls `new` on an instance, and the
+        // `nextwith` inside PDF::COS::DateString::new then asked a DateTime
+        // VALUE for a `new` only the type has.
+        else if (name == "new" || name == "bless" || name == "CREATE")
+            binv = Value::typeObj(nb);
+        else if (binv.t == VT::Object && binv.obj() && binv.obj()->hasBoxed)
+            { Value unboxed = binv.obj()->boxed(); binv = std::move(unboxed); }                        // instance → its builtin box
+        // A user object with no builtin box is redispatched ON ITSELF, so the
+        // invocant's OWN methods have to be stepped over or the redispatch
+        // lands back on the method that asked for it. `class E is Exception {
+        // method throw { nextwith $bt } }` — Red's mapped-driver exceptions —
+        // recursed 22,456 frames deep instead of reaching Exception.throw.
+        bool ownObj = binv.t == VT::Object && binv.obj() && binv.obj()->cls;
+        Value r = methodCall(binv, name, std::move(na), nullptr, /*skipOwn=*/ownObj);
+        // a constructor's builtin result keeps the SUBCLASS identity: Rakudo's
+        // callwith in AttrProxy.new makes an AttrProxy, not a bare Proxy
+        if (name == "new" && r.t == VT::Hash && r.hash() && r.hashKind == nb && !clsName.empty())
+            (*r.hash())["\x01cls"] = Value::str(clsName);
+        // …and every OTHER built-in-backed class does the same, through the
+        // shape its own `.new` would have produced: an object of the class
+        // holding the built-in value. PDF::COS::DateString parses a PDF date
+        // and hands the ISO spelling on with `nextwith(iso-date, :&formatter)`;
+        // the DateTime that came back was a DateTime, so the entry it was
+        // built for then refused it as "not of type".
+        if (name == "new" && !clsName.empty() && !nb.empty() && nb != "Proxy" &&
+            r.t != VT::Object && classes_.count(clsName)) {
+            auto od = makePayload<ObjectData>();
+            od->cls = classes_[clsName];
+            od->hasBoxed = true;
+            od->boxed() = r;
+            Value wrapped = Value::object(od);
+            runAttrDefaults(od, od->cls, na);
+            return wrapped;
+        }
+        return r;
     };
-    redispatchStack().push_back(std::move(rc));
-    Value r;
-    try { r = invokeMethod(*um, self, args, rwArgs, /*ownFrame=*/true, /*selfBack=*/nullptr, skipWrappers); }
-    catch (...) { redispatchStack().pop_back(); throw; }
-    redispatchStack().pop_back();
-    return r;
+    RedispatchFn frame(args, std::move(builtinNext), [this, name, selfCopy, rwArgs](ValueList na) -> Value {
+        return methodCall(selfCopy, name, std::move(na), rwArgs);  // samewith: re-dispatch from the top
+    });
+    frame.fromChain = true;
+    frame.chainName = &name;
+    RedispatchPush pushed(frame);
+    return invokeMethod(*um, self, std::move(args), rwArgs, /*ownFrame=*/true, /*selfBack=*/nullptr, skipWrappers);
 }
 
 // invokeMethod for a plain method (plainMethodShape, PlainMethod.cpp) of an object, called with exactly its
@@ -10501,7 +10167,7 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
         return false;
     for (ClassInfo* k = self.obj()->cls.get(); k; k = k->parent.get())
         if (k->isMonitor || !k->roleStateEnvs.empty() || !k->roleParamBindings.empty()) return false;
-    if (bp && !planTakesCall(*bp, args)) return false;
+    if (bp && (!planTakesCall(*bp, args) || (bp->judged && !planJudged(*bp, c, args, whereVerified)))) return false;
     for (size_t i = 0; i < np && !bp; i++) {   // callCallableRaw's test of a plain sub's arguments
         const Value& a = args[i];
         if (isNamedArg(a) || (a.t == VT::Array && isJunction(a)) || isMuTypeObject(a) || (a.t == VT::Str && !a.hashKind.empty()) ||
@@ -10712,7 +10378,7 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
                     };
                     if (!sameList(rest, origArgs))
                         for (size_t k = wrapBase; k-- > tcx.redispatchFloor; ) {
-                            auto& fr = redispatchStack()[k];
+                            auto& fr = *redispatchStack()[k];
                             if (fr.wrapperFrame || !sameList(fr.sameArgs, origArgs)) break;
                             fr.sameArgs = rest;
                         }
@@ -10728,21 +10394,17 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
                     return invokeMethod(codeVal, inv2, std::move(rest), rwArgs, ownFrame, nullptr,
                                         /*skipWrappers=*/true, /*whereVerified=*/false, fallback ? &fb : nullptr);
                 }
-                RedispatchCtx rc;
-                rc.sameArgs = as;
-                rc.next = [&runLevel, level](ValueList na) -> Value { return runLevel(level - 1, std::move(na)); };
-                rc.wrapperFrame = true;
-                rc.restart = [this, &codeVal](ValueList na) -> Value {
+                RedispatchFn rc(as, [&runLevel, level](ValueList na) -> Value { return runLevel(level - 1, std::move(na)); },
+                                [this, &codeVal](ValueList na) -> Value {
                     Value inv2 = na.empty() ? Value::any() : na[0];
                     ValueList rest(na.begin() + (na.empty() ? 0 : 1), na.end());
                     return invokeMethod(codeVal, inv2, std::move(rest));
-                };
-                redispatchStack().push_back(std::move(rc));
-                Value r;
-                try { r = callCallable(wraps[level], as, nullptr, /*ownFrame=*/true); }
-                catch (...) { redispatchStack().pop_back(); throw; }
-                redispatchStack().pop_back();
-                return r;
+                });
+                rc.wrapperFrame = true;
+                rc.runs = wraps[level].code();
+                rc.pushedIn = tctx().curRoutineFrame;
+                RedispatchPush pushed(rc);
+                return callCallable(wraps[level], as, nullptr, /*ownFrame=*/true);
             };
         ValueList withInv; withInv.reserve(args.size() + 1);
         withInv.push_back(self);
@@ -10751,270 +10413,7 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
     }
     DepthGuard guard(tcx.callDepth);
     Callable& c = *codeVal.code();
-    if (c.ci().isMultiDispatcher) {
-        // Mirror the multi-sub dispatcher: push a redispatch frame around the
-        // chosen candidate so callsame/nextsame (→ next candidate) and
-        // samewith/nextwith (→ re-dispatch from the top) work inside multi methods.
-        VisitedCands visited;
-        Value dispatcherVal = codeVal;
-        Value selfCopy = self;
-        // If we were reached via invokeMethodChain (a parent class also defines this
-        // method), that frame is on top of the stack now — capture its `next` so that
-        // when our same-class candidates are exhausted, nextsame/callsame defers up
-        // the inheritance tree instead of returning Nil.
-        std::function<Value(ValueList)> parentNext;
-        size_t parentFrame = (size_t)-1;
-        // …a frame for THIS method: one left on top by the method whose body is
-        // running (`method t { ?self }` boolifying through a `multi method Bool`)
-        // is not ours, and deferring up it called `t` again on the parent (#269)
-        if (!redispatchStack().empty() && redispatchStack().back().fromChain &&
-            !redispatchStack().back().lastcall && !redispatchStack().back().chainDeferred &&
-            (!redispatchStack().back().chainName || *redispatchStack().back().chainName == c.ci().name)) {
-            parentNext = redispatchStack().back().next;
-            parentFrame = redispatchStack().size() - 1;
-        }
-        // samewith's target, for the frame's `restart` (one pointer: no allocation)
-        struct RestartTo { const Value* dispatcher; const Value* self; const std::vector<ExprPtr>* rwArgs; }
-            restartTo{&dispatcherVal, &selfCopy, rwArgs};
-        // A lambda on this frame, not a std::function: what it reads lives here
-        // for as long as any dispatch through it runs, and a std::function
-        // holding ~250 bytes of captures was a heap block per call. `self_` is
-        // the lambda itself, for the next candidate's `next`.
-        auto dispatchImpl = [&](auto& self_, ValueList as) -> Value {
-            const Value* best = nullptr; int bestScore = -1; ScoreVec bestS, vecS; std::vector<int>& bestVec = bestS.v; std::vector<int>& vec = vecS.v;
-            const Value* matched[8]; int nMatched = 0;   // every candidate that fit (ambiguity check)
-            // `vec` is hoisted and CLEARED per candidate rather than rebuilt: declared
-            // inside the loop, every candidate of every call paid a heap allocation for
-            // a handful of ints. `bestVec = vec` copies rather than moves for the same
-            // reason — a move steals vec's buffer and the next iteration allocates again.
-            // multimeth is 400k calls x 2 candidates, so it is 800k allocations there.
-            // the dispatch cache's answer for this argument shape (dispatchCacheLookup)
-            uint32_t wherePattern = UINT32_MAX;   // outcomes the where-aware cache evaluated
-            const void* cacheHit = nullptr;       // …in this entry
-            const Value* cached = visited.empty() && c.dispatchCache.p.load(std::memory_order_relaxed)
-                ? dispatchCacheLookup(c, &selfCopy, as, &wherePattern, false, &cacheHit) : nullptr;
-            if (cached) { best = cached; bestScore = 0; }
-            else if (bestS.lease() && vecS.lease())
-            for (auto& cand : c.cold().candidates) {
-                if (cand.code() && (cand.code()->ci().isProto || cand.code()->ci().isProtoBody))
-                    continue; // the proto defines the group; it is not a candidate
-                if (visited.contains(&cand)) continue;
-                vec.clear();
-                WhereAssume wa;
-                const bool assumed = wherePattern != UINT32_MAX && dispatchWhereBits(c, &cand, wherePattern, wa, cacheHit);
-                int s = scoreCandidate(cand, as, &vec, &selfCopy, assumed ? &wa : nullptr);
-                if (s >= 0 && visited.empty() && rwCandidateRejects(cand, as.size(), rwArgs)) s = -1;
-                // the invocant's definedness smiley (`D:U:` / `::?CLASS:D:`): a
-                // constrained invocant REJECTS on mismatch and outranks an
-                // unconstrained candidate on match — this is how a proto splits
-                // its type-object and instance behaviours (JSON::Class everywhere)
-                // The invocant is a parameter too, so it takes the FRONT slot of the
-                // comparison vector rather than a bonus on the sum — otherwise a
-                // candidate that dominates on a positional would win over the one
-                // whose `:D` invocant actually matched.
-                int invocantSlot = 0;
-                if (s >= 0 && cand.code() && cand.code()->ci().params)
-                    for (auto& ip : *cand.code()->ci().params) {
-                        if (!ip.invocant) continue;
-                        if (ip.defConstraint) {
-                            bool selfDef = isDefined(selfCopy);
-                            if ((ip.defConstraint == 1 && !selfDef) ||
-                                (ip.defConstraint == 2 && selfDef)) { s = -1; break; }
-                            s += 1000; invocantSlot = 1;
-                        }
-                        // …and its TYPE: a candidate whose invocant type the object
-                        // is not is out, and a narrower one than Mu/Any outranks
-                        // it — Red's `(Red::Model:D:)` column accessor over the
-                        // `(Mu:D:)` placeholder a specialised model also carries
-                        if (!ip.type.empty() && ip.type != "Mu" && ip.type != "Any" && !ip.typeCapture) {
-                            if (!typeMatchesInScope(selfCopy, ip.type, ip.typeIsSetting ? nullptr : cand.code()->closure.get())) { s = -1; break; }
-                            invocantSlot += 2;
-                        }
-                        break;
-                    }
-                vec.insert(vec.begin(), invocantSlot);
-                if (candidateBeats(*this, cand, vec, s, false, best, bestVec, bestScore, false))
-                    { bestScore = s; best = &cand; bestVec = vec; }
-                if (s >= 0 && nMatched < 8) matched[nMatched++] = &cand;
-            }
-            if (!cached && best && visited.empty() && nMatched > 1) throwIfAmbiguous(c, best, matched, nMatched, as);
-            if (!cached && best && bestScore >= 0 && wherePattern != UINT32_MAX)
-                dispatchCacheRecord(c, wherePattern, best, cacheHit);
-            else if (!cached && best && bestScore >= 0 && visited.empty() && c.ci().dispatchCacheable != 0)
-                dispatchCacheStore(c, &selfCopy, as, best);
-            if (!best || bestScore < 0) {
-                if (!visited.empty()) {                     // ran past the last same-class candidate
-                    if (parentNext) return parentNext(as);   // defer up the inheritance tree
-                    // a user `multi method new` joins Mu's own candidates: past
-                    // the last of them, callwith(|%rest) builds the object
-                    if (c.ci().name == "new") return methodCall(selfCopy, "new", as, nullptr, /*skipOwn=*/true);
-                    // …where a PARENT's generated accessor is the next candidate:
-                    // `multi method config(::?CLASS:D:) { nextsame }` over a
-                    // parent's `has $.config` (LibXML) reads the attribute
-                    if (as.empty() && selfCopy.t == VT::Object && selfCopy.obj() && selfCopy.obj()->cls) {
-                        ClassInfo* oc = selfCopy.obj()->cls.get();
-                        const ClassAttr* ca = nullptr;
-                        if (oc->parent) ca = oc->parent->findAttr(c.ci().name);
-                        for (auto& p : oc->extraParents) if (!ca && p && !p->isRole) ca = p->findAttr(c.ci().name);
-                        if (ca && ca->pub) {
-                            auto it = selfCopy.obj()->attrs.find(c.ci().name);
-                            if (it != selfCopy.obj()->attrs.end()) return deproxy(it->second);
-                        }
-                    }
-                    return Value::nil();
-                }
-                // No same-class candidate fits. In Rakudo a multi method's
-                // candidate set spans the MRO, so a PARENT's candidates for the
-                // same name are still in play: `class Kid is Base` where only
-                // Base declares the `($size = 1)` positional form still answers
-                // a bare `.generate` (Statistics::Distributions leans on this).
-                {
-                    bool anyJunction = false;
-                    for (auto& a : as) if (isJunction(a)) { anyJunction = true; break; }
-                    if (parentNext && !anyJunction) {
-                        // Mark the frame while we walk up it. `class F does R` composes
-                        // R's candidates into F, so F's group and R's group overlap: the
-                        // ancestor's dispatcher would find this very frame still on the
-                        // stack and defer straight back down, forever. Rakudo reports
-                        // X::Multi::NoMatch here, and now so do we.
-                        // By INDEX, not pointer: parentNext re-enters dispatch, which
-                        // pushes onto redispatchStack() — a growth reallocates the
-                        // buffer and a captured &element dangles. The Unmark dtor was
-                        // writing its one byte into the FREED buffer (ASan caught it
-                        // on this very module's cluster test).
-                        size_t markIdx = parentFrame < redispatchStack().size()
-                                         ? parentFrame : (size_t)-1;
-                        if (markIdx != (size_t)-1) redispatchStack()[markIdx].chainDeferred = true;
-                        struct Unmark {
-                            size_t i;
-                            ~Unmark() { if (i != (size_t)-1 && i < redispatchStack().size())
-                                            redispatchStack()[i].chainDeferred = false; }
-                        } un{markIdx};
-                        return parentNext(as);
-                    }
-                    // …and a dispatcher CALLED DIRECTLY has no chain behind it —
-                    // `$obj.&m()` with `&m = Kid.^find_method('foo')`, which is how
-                    // Cro::RPC::JSON calls an actor's method — so it asks the
-                    // parent of the class it belongs to, whose candidates are
-                    // Kid's too in Rakudo
-                    if (!parentNext && !anyJunction && visited.empty()) {
-                        ClassInfo* k = selfCopy.t == VT::Object && selfCopy.obj() ? selfCopy.obj()->cls.get() : nullptr;
-                        if (!k && selfCopy.t == VT::Type) {
-                            auto it = classes_.find(selfCopy.s);
-                            if (it != classes_.end()) k = it->second.get();
-                        }
-                        for (; k; k = k->parent.get()) {
-                            auto own = k->methods.find(c.ci().name);
-                            if (own == k->methods.end() || own->second.code() != &c) continue;
-                            if (Value* up = k->parent ? k->parent->findMethod(c.ci().name) : nullptr)
-                                if (up->t == VT::Code && up->code() && up->code() != &c)
-                                    return invokeMethod(*up, selfCopy, as, rwArgs);
-                            break;
-                        }
-                    }
-                }
-                // …and Mu's `new(*%attrinit)` is one of `new`'s candidates: a
-                // samewith whose arguments no user candidate takes builds the
-                // object (Dan's Series re-enters `new` with a Hash index)
-                // (…unless the class wrote its own `proto method new`, which
-                // REPLACES Mu's: then nothing matching is X::Multi::NoMatch)
-                if (c.ci().name == "new" && selfCopy.t == VT::Type) {
-                    bool allNamed = true, ownProto = false;
-                    for (auto& a : as) if (!(a.t == VT::Pair && a.namedArg)) { allNamed = false; break; }
-                    for (auto& pc : c.cold().candidates)
-                        if (pc.code() && (pc.code()->ci().isProto || pc.code()->ci().isProtoBody)) { ownProto = true; break; }
-                    if (allNamed && !ownProto) return methodCall(selfCopy, "new", as, nullptr, /*skipOwn=*/true);
-                }
-                // no candidate takes the Junction itself — autothread over it
-                for (size_t ai = 0; ai < as.size(); ai++) {
-                    if (!isJunction(as[ai])) continue;
-                    Value out = Value::array(); out.setEnumName(as[ai].enumName());
-                    for (auto& e : *as[ai].arr()) {
-                        ValueList a2 = as; a2[ai] = e;
-                        out.arr()->push_back(invokeMethod(dispatcherVal, selfCopy, a2, rwArgs));
-                    }
-                    return out;
-                }
-                // A multi METHOD whose candidates all decline still has the
-                // BUILTIN behind it — `multi method gist(::?CLASS:D:)` on a TYPE
-                // OBJECT falls back to Mu's gist ('(TypeName)'), exactly as a
-                // user ACCEPTS falls back to Mu.ACCEPTS. Only for names the
-                // dispatcher below can actually answer; anything else keeps the
-                // honest X::Multi::NoMatch.
-                if (selfCopy.t == VT::Type) {
-                    // Mu's own answers for a type object, computed without
-                    // re-entering dispatch (which would find the same multi)
-                    std::string shortName = selfCopy.s.copyText();
-                    size_t colons = shortName.rfind("::");
-                    if (colons != std::string::npos) shortName = shortName.substr(colons + 2);
-                    if (c.ci().name == "gist" || c.ci().name == "raku" || c.ci().name == "perl")
-                        return Value::str("(" + shortName + ")");
-                    if (c.ci().name == "Str") return Value::str("");
-                    if (c.ci().name == "Bool") return Value::boolean(false);
-                }
-                // …and an INSTANCE meets Any's own candidates: `.gist` when no
-                // user `gist` takes no arguments, and AT-POS on a one-item
-                // "list" — itself at 0, an X::OutOfRange Failure past it
-                if (selfCopy.t == VT::Object) {
-                    size_t npos = 0;
-                    for (auto& a : as) if (!isNamedArg(a)) npos++;
-                    if (c.ci().name == "gist" && npos == 0) return Value::str(gistOf(selfCopy, /*skipUser=*/true));
-                    if (c.ci().name == "AT-POS" && npos == 1 && (as[0].t == VT::Int || as[0].t == VT::Bool)) {
-                        const long long i = as[0].toInt();
-                        if (i == 0) return selfCopy;
-                        Value f = rakuppNewFailure();
-                        (*f.hash())["exception"] = makeTypedEx("X::OutOfRange",
-                            {{"what", Value::str("Index")}, {"got", as[0]}, {"range", Value::str("0..0")}},
-                            "Index out of range. Is: " + std::to_string(i) + ", should be in 0..0");
-                        (*f.hash())["message"] = Value::str("Index out of range. Is: " + std::to_string(i) +
-                                                            ", should be in 0..0");
-                        return f;
-                    }
-                }
-                // …and a PUBLIC ATTRIBUTE's accessor stands behind a multi of
-                // its name the same way. Red adds `multi method id(Mu:U:)` for
-                // the class-level column expression, which took the name from
-                // the `has $.id` accessor; a row's `.id` must still read it.
-                // (…but a multi WRITTEN in the class body means no accessor was
-                // ever generated: `has $.foo; multi method foo(Str)` leaves
-                // `.foo` with no candidate at all)
-                bool declaredHere = false;
-                if (selfCopy.t == VT::Object && selfCopy.obj() && selfCopy.obj()->cls &&
-                    selfCopy.obj()->cls->decl)
-                    for (auto& md : selfCopy.obj()->cls->decl->methods)
-                        if (md && md->name == c.ci().name) { declaredHere = true; break; }
-                if (!declaredHere && selfCopy.t == VT::Object && selfCopy.obj() && selfCopy.obj()->cls && as.empty()) {
-                    const std::string* slot = nullptr;
-                    std::string slotBuf;
-                    if (selfCopy.obj()->cls->findAccessorAttr(c.ci().name, slot, slotBuf)) {
-                        auto it = selfCopy.obj()->attrs.find(*slot);
-                        if (it != selfCopy.obj()->attrs.end()) return deproxy(it->second);
-                    }
-                }
-                throwMethodNoMatch(codeVal, selfCopy, as);
-            }
-            visited.push_back(best);
-            RedispatchCtx rc;
-            rc.sameArgs = as;
-            rc.next = [&self_](ValueList na) -> Value { return self_(self_, std::move(na)); };
-            rc.restart = [this, &restartTo](ValueList na) -> Value {
-                return invokeMethod(*restartTo.dispatcher, *restartTo.self, std::move(na), restartTo.rwArgs);
-            };
-            redispatchStack().push_back(std::move(rc));
-            Value r;
-            try { r = invokeMethod(*best, selfCopy, std::move(as), rwArgs, /*ownFrame=*/true,
-                                   /*selfBack=*/nullptr, /*skipWrappers=*/false,
-                                   /*whereVerified=*/true); }
-            catch (...) { redispatchStack().pop_back(); throw; }
-            redispatchStack().pop_back();
-            return r;
-        };
-        if (const Value* pb = protoBodyOf(c)) {
-            std::function<Value(ValueList)> dispatch = [&dispatchImpl](ValueList as) -> Value { return dispatchImpl(dispatchImpl, std::move(as)); };
-            return callProtoBodyMethod(*pb, selfCopy, dispatch, std::move(args), rwArgs);
-        }
-        return dispatchImpl(dispatchImpl, std::move(args));
-    }
+    if (c.ci().isMultiDispatcher) return dispatchMultiMethod(codeVal, self, std::move(args), rwArgs);   // (MultiDispatch.cpp)
     if (c.ci().builtin) { // native-codegen method: receives self as the first argument
         ValueList a2; a2.reserve(args.size() + 1);
         a2.push_back(self);
@@ -17707,7 +17106,7 @@ bool isSetOpStr(const std::string& o) {
     return ops.count(o) > 0;
 }
 // single-operand form: `(|) $x` coerces (union with nothing IS the coercion)
-static Value setCoerceOne(const std::string& op, const Value& v) {
+Value setCoerceOne(const std::string& op, const Value& v) {
     int tier = std::max(settyTier(v), setOpMinTier(op));
     // The one-operand form keeps the flavour for the operators whose Rakudo
     // candidate returns `self` — `[(|)] SetHash.new(<a b>)` is a SetHash — but

@@ -22,7 +22,7 @@ Interpreter.cpp 20
 Interpreter.h 3
 InterpreterBinding.cpp 28
 InterpreterCalls.cpp 16
-InterpreterCore.cpp 56
+InterpreterCore.cpp 54
 InterpreterModules.cpp 13
 InterpreterOperators.cpp 12
 InterpreterParts.h 2
@@ -37,6 +37,7 @@ MethodCallPart2.cpp 24
 MethodCallPart3.cpp 14
 MethodCallTail.cpp 15
 ModuleScan.cpp 1
+MultiDispatch.cpp 2
 OperatorProps.cpp 1
 Pads.cpp 1
 Parser.cpp 68

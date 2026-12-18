@@ -632,7 +632,7 @@ void Interpreter::registerBuiltins() {
     // does not die); a truly empty stack is the hard no-dispatcher error.
     auto dispTop = [](Interpreter& I) -> Interpreter::RedispatchCtx* {
         if (I.redispatchStack().size() <= I.tctx().redispatchFloor) return nullptr;
-        return &I.redispatchStack().back();
+        return I.redispatchStack().back();
     };
     // …and with no frame at all there may still be a BUILT-IN under the running
     // method: `method clone { … callsame … }` overrides Mu.clone, and a user
@@ -712,8 +712,8 @@ void Interpreter::registerBuiltins() {
         std::function<Value(ValueList)> nextFn;
         // (a frame that can tell there is no next candidate answers Nil, unless
         // the core routine of that name is next in line)
-        const bool exhausted = d && d->hasNext && !d->hasNext();
-        if (d && !d->lastcall && !exhausted) nextFn = d->next;
+        const bool exhausted = d && !d->lastcall && !d->hasNext();
+        if (d && !d->lastcall && !exhausted) nextFn = d->nextFn();
         else if (auto b = builtinNext(I, nullptr)) { Value bv = *b; nextFn = [bv](ValueList) { return bv; }; }
         else {
             if (I.redispatchStack().empty())
@@ -738,7 +738,13 @@ void Interpreter::registerBuiltins() {
     B["samewith"] = [dispTop](Interpreter& I, ValueList& a) -> Value {
         // re-dispatch the CURRENT routine from scratch with new args, returning its result
         auto* d = dispTop(I);
-        if (d && d->restart) return d->restart(a);
+        // (…of which a plain sub is no part: `samewith` in a helper calls the
+        // helper again, so only a frame pushed for this very sub counts)
+        if (const Value* r = I.tctx().curRoutineVal; d && r && r->t == VT::Code && r->code() &&
+            !r->code()->ci().isMethod && !r->code()->ci().isMultiCandidate && d->runs != r->code() &&
+            !(d->runs && d->runs->ci().isBlock && d->pushedIn == I.tctx().curRoutineFrame))
+            d = nullptr;
+        if (d && d->canRestart()) return d->restart(a);
         // An ONLY routine has no dispatcher to restart, and Rakudo's samewith
         // just calls the enclosing routine again with the new arguments
         // (control.pm6: `$caller(|c)`) — Timezones::ZoneInfo's `sub

@@ -1476,7 +1476,8 @@ struct GatherRegs {
          matchVarSuppressed = false, hoistingSubs = false, fatalTry = false;
     const std::vector<StmtPtr>* loopFirstBody = nullptr;
     std::string declaringType;
-    std::vector<Interpreter::RedispatchCtx> redispatchStack;
+    std::vector<Interpreter::RedispatchCtx*> redispatchStack;
+    std::vector<std::unique_ptr<Interpreter::RedispatchFn>> keptFrames;   // …whose first entries these are (gatherSeqOver)
     std::vector<Interpreter::ProtoCtx> protoStack;
     std::vector<std::shared_ptr<ReactCtx>> reactStack;
     const Value* rxRoutine = nullptr;
@@ -1562,7 +1563,7 @@ static void swapExecContext(ExecContext& a, ExecContext& b) {
     // a free list of unused frames — and either side may use it)
     // (nor is threadTag, the OS thread's number)
 }
-#if defined(__APPLE__) && defined(__aarch64__) && defined(_LIBCPP_VERSION) && !defined(RAKUPP_IN_AUDIT) && !defined(RAKUPP_STR_CENSUS)
+#if defined(__APPLE__) && defined(__aarch64__) && defined(_LIBCPP_VERSION) && !defined(RAKUPP_IN_AUDIT) && !defined(RAKUPP_STR_CENSUS) && RAKUPP_POOLS   // (an ASan build has none, and another size)
 static_assert(sizeof(ExecContext) == (RAKUPP_BODY_HANDLES ? 1512 : 1592),
               "ExecContext changed: list the new member in swapExecContext (Interpreter.cpp), "
               "then update this size");
@@ -1581,7 +1582,7 @@ struct GatherTls {
     const std::vector<StmtPtr>** loopFirstBody;
     bool *fatalTry;
     std::string* declaringType;
-    std::vector<Interpreter::RedispatchCtx>* redispatchStack;
+    std::vector<Interpreter::RedispatchCtx*>* redispatchStack;
     std::vector<Interpreter::ProtoCtx>* protoStack;
     std::vector<std::shared_ptr<ReactCtx>>* reactStack;
     const Value** rxRoutine;
@@ -1814,16 +1815,16 @@ static Value gatherSeqOver(Interpreter& I, Value block, Unary* gu, bool declared
     // (The redispatch stack is a region-scoped static, so the block would
     // otherwise start with an empty one — see gatherSwapStatics.)
     // The block may run after that routine has returned, so only what outlives
-    // it is kept: `restart` (samewith) holds its dispatcher by value, while a
-    // WRAPPER frame's closures and every `next` (callsame, nextsame) point into
-    // the dispatching call's own locals. Without `next` the frame reads as the
-    // last candidate, which is what those then answer.
-    for (const auto& rc : Interpreter::redispatchStack()) {
-        if (rc.wrapperFrame) continue;
-        Interpreter::RedispatchCtx kept = rc;
-        kept.next = nullptr;
-        kept.lastcall = true;
-        g->regs.redispatchStack.push_back(std::move(kept));
+    // it is kept: `restart` (samewith), which holds its dispatcher by value,
+    // and no WRAPPER's frame, whose closures point into the dispatching
+    // call's own locals. Without `next` (callsame, nextsame) the frame reads
+    // as the last candidate, which is what those then answer.
+    for (const auto* rc : Interpreter::redispatchStack()) {
+        if (rc->wrapperFrame) continue;
+        auto kept = std::make_unique<Interpreter::RedispatchFn>(rc->sameArgs, nullptr, rc->restartFn());
+        kept->lastcall = true;
+        g->regs.redispatchStack.push_back(kept.get());
+        g->regs.keptFrames.push_back(std::move(kept));
     }
     Value arr = Value::array(); arr.isList = true; arr.s = "Seq";
     if (declaredLazy) arr.b = true;   // .is-lazy

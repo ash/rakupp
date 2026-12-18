@@ -9187,13 +9187,9 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 // each of these IS what the engine has already done, so the
                 // next candidate hands back what it produced and adds nothing.
                 auto callHook = [&](const Value& self, const char* nm, ValueList hargs, Value sameAnswer) {
-                    RedispatchCtx rc;
-                    rc.sameArgs = hargs;
-                    rc.next = [sameAnswer](ValueList) { return sameAnswer; };
-                    redispatchStack().push_back(std::move(rc));
-                    try { methodCall(self, nm, std::move(hargs)); }
-                    catch (...) { redispatchStack().pop_back(); throw; }
-                    redispatchStack().pop_back();
+                    RedispatchFn rc(hargs, [sameAnswer](ValueList) { return sameAnswer; });
+                    RedispatchPush pushed(rc);
+                    methodCall(self, nm, std::move(hargs));
                 };
                 // `new_type` is called on the HOW TYPE OBJECT — Rakudo has no
                 // instance yet, which is why OO::Monitors reaches its own

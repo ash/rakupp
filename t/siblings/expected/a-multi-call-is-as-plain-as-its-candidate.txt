@@ -1,0 +1,569 @@
+=== each-redispatcher-in-a-sub
+| ia0a0ia1a2m4m4
+| ia1a1ia2a3m4m4
+| ia2a2ia3a4m4m4
+| ia3a3ia4a5m4m4
+[exit 0]
+=== each-redispatcher-in-a-method
+| ia0a0ia1a2m4m4
+| ia1a1ia2a3m4m4
+| ia2a2ia3a4m4m4
+| ia3a3ia4a5m4m4
+[exit 0]
+=== a-chain-of-three
+| (ica ica wica wica wica)
+| caa
+[exit 0]
+=== past-the-last-candidate
+| none
+| none
+| none
+| none
+| Nil
+| Nil
+| Nil
+| Nil
+[exit 0]
+=== callsame-has-the-arguments-as-they-came
+| 99,a0
+| 99,a1
+| 99,a2
+| 99,a3
+| 1,a50
+| 1,a50
+| 1,a50
+| 1,a50
+[exit 0]
+=== in-a-block-the-caller-passed
+| int(any0)
+| int(any1)
+| int(any2)
+| int(any3)
+[exit 0]
+=== in-a-block-held-in-a-variable
+| int(any0)
+| int(any1)
+| int(any2)
+| int(any3)
+[exit 0]
+=== in-a-block-the-method-calls
+| int(any0)
+| int(any1)
+| int(any2)
+| int(any3)
+[exit 0]
+=== in-a-block-of-its-own
+| int(any0)
+| int(any1)
+| int(any2)
+| int(any3)
+[exit 0]
+=== in-a-try-and-a-given
+| int(any0)
+| int(any1)
+| int(any2)
+| int(any3)
+[exit 0]
+=== in-a-sub-the-candidate-calls
+| int(any)
+| int(any)
+| int(any)
+| int(any)
+[exit 0]
+=== through-the-name-of-the-redispatcher
+| int(any)
+| int(any)
+| int(any)
+| int(any)
+[exit 0]
+=== nextcallee-called-in-the-candidate
+| ia1a2
+| ia2a3
+| ia3a4
+| ia4a5
+| ia1
+| ia2
+| ia3
+| ia4
+[exit 0]
+=== nextcallee-kept-after-the-call
+| (a7 a7 a7)
+| (P8 P8 P8)
+[exit 0]
+=== nextcallee-with-none-left
+| False
+| False
+| False
+| False
+[exit 0]
+=== lastcall-cuts-the-chain
+| nil
+| nil
+| nil
+| nil
+[exit 0]
+=== samewith-in-a-gather
+| (3 2 1 0)
+| (2 1 0)
+| (2 1 0)(1 0)
+[exit 0]
+=== callsame-twice
+| a0
+| a1
+| a2
+| a3
+[exit 0]
+=== a-redispatch-inside-a-redispatch
+| fgG0FgG0
+| fgG1FgG1
+| fgG2FgG2
+| fgG3FgG3
+[exit 0]
+=== a-plain-sub-in-between
+| any
+| any
+| any
+| any
+[exit 0]
+=== an-overriding-method
+| DBA1
+| DBA2
+| DBA3
+| DBA4
+| 0
+| 1
+| 2
+[exit 0]
+=== a-multi-over-a-parents-method
+| BA0As0!
+| BA1As1!
+| BA2As2!
+| BA3As3!
+[exit 0]
+=== a-multi-over-a-parents-multi
+| BiAi0BsAas0
+| BiAi1BsAas1
+| BiAi2BsAas2
+| BiAi3BsAas3
+[exit 0]
+=== a-role-and-a-class
+| RA0
+| RA1
+| RA2
+| RA3
+| RA0
+| RA1
+| RA2
+[exit 0]
+=== multiple-inheritance
+| DBCA
+| DBCA
+| DBCA
+| DBCA
+[exit 0]
+=== a-method-over-a-built-in
+| gTrue
+| gTrue
+| gTrue
+| 104
+| 104
+| 104
+[exit 0]
+=== a-literal-parameter
+| (1 1 2 6 24 120 720 5040)
+| ((A B -c) (A B -c) (A B -c))
+[exit 0]
+=== a-literal-parameter-and-other-kinds-of-argument
+| (zero any any any zero zero any any any any zero)
+| (zero any any any zero zero any any any any zero)
+| (zero any any any zero zero any any any any zero)
+[exit 0]
+=== a-literal-string-and-other-kinds
+| (one any any one any any any)
+| (one any any one any any any)
+| (one any any one any any any)
+[exit 0]
+=== literals-of-other-types
+| (T T r n any m any any)
+| (T T r n any m any any)
+| (T T r n any m any any)
+[exit 0]
+=== two-literals
+| 6 9 2
+| abcd
+| abcd
+| abcd
+[exit 0]
+=== a-literal-and-a-where
+| (z odd even odd even odd)
+| (z odd even odd even odd)
+| (z odd even odd even odd)
+| wi
+| wi
+| wi
+[exit 0]
+=== a-literal-and-callsame
+| (zia0 ia1 ia2)
+| (zia0 ia1 ia2)
+| (zia0 ia1 ia2)
+[exit 0]
+=== a-where-over-an-outer-variable
+| (small small small big big)
+| (small big big big big)
+| (small small small small small)
+[exit 0]
+=== a-where-with-a-match
+| (d1 n d22)
+| (d1 n d22)
+| (d1 n d22)
+[exit 0]
+=== a-where-that-counts
+| (small small big big)
+| True
+[exit 0]
+=== a-where-that-dies
+| (small x big)
+| (small x big)
+| (small x big)
+[exit 0]
+=== arguments-of-every-kind
+| (Int Str Bool E E)PACKKIntanyPPanyA
+| (Int Str Bool E E)PACKKIntanyPPanyA
+| (Int Str Bool E E)PACKKIntanyPPanyA
+[exit 0]
+=== a-bool-argument
+| bibiTruei0
+| bibiTruei0
+| bibiTruei0
+[exit 0]
+=== an-enum-argument
+| colRednumtwoint1colGreengrcRedzerox
+| colRednumtwoint1colGreengrcRedzerox
+| colRednumtwoint1colGreengrcRedzerox
+[exit 0]
+=== an-array-and-a-hash-argument
+| a2h1ia1h1ALH
+| a3h2ia1h1ALH
+| a4h2ia1h1ALH
+| [1 2 9 9 9](a z)
+[exit 0]
+=== a-typed-array-argument
+| intsstrsposintspospos
+| intsstrsposintspospos
+| intsstrsposintspospos
+[exit 0]
+=== an-array-argument-that-is-written-to
+| [5 1 1 1 1]
+| [1]
+[exit 0]
+=== named-arguments
+| iui2s5s3z4X::Multi::NoMatch
+| iui2s5s3z4X::Multi::NoMatch
+| iui2s5s3z4X::Multi::NoMatch
+[exit 0]
+=== named-arguments-of-a-method
+| iui2s5s3iu
+| iui2s5s3iu
+| iui2s5s3iu
+[exit 0]
+=== defaults
+| i12i13sa!sbnone
+| i12i13sa!sbnone
+| i12i13sa!sbnone
+[exit 0]
+=== is-copy-and-is-rw
+| 2b!3b!!4b!!!5b!!!! 5 b!!!!
+[exit 0]
+=== a-read-only-parameter
+| X::AdHocX::AdHoc
+| X::AdHocX::AdHoc
+| X::AdHocX::AdHoc
+[exit 0]
+=== a-sigilless-parameter
+| 2a!
+| 2a!
+| 2a!
+| 9
+[exit 0]
+=== a-slurpy
+| i0i2s00s11
+| i0i2s00s11
+| i0i2s00s11
+[exit 0]
+=== return-and-what-follows
+| Le0s1
+| Le1s1
+| Lr2s1
+| Lr3s1
+[exit 0]
+=== a-catch-in-a-candidate
+| ok0
+| ok1
+| caught oops2
+| ok3
+[exit 0]
+=== state-in-a-candidate
+| 0100
+| 1101
+| 2102
+| 3103
+[exit 0]
+=== a-return-type
+| s02
+| s12
+| X::TypeCheck::Return2
+| X::TypeCheck::Return2
+[exit 0]
+=== the-match-variable
+| 12Falsey
+| 12Falsey
+| 12Falsey
+[exit 0]
+=== the-topic
+| False50
+| False51
+| False52
+| (False1 5a False2)
+[exit 0]
+=== the-routine-itself
+| :(Int $n)f
+| :(Int $n)f
+| :(Int $n)f
+[exit 0]
+=== a-junction-argument
+| any("i1", "i2")any("i1", "sa")
+| any("i1", "i2")any("i1", "sa")
+| any("i1", "i2")any("i1", "sa")
+| TrueFalse
+| TrueFalse
+| TrueFalse
+[exit 0]
+=== a-native-argument
+| intIntNumNum
+| intIntNumNum
+| intIntNumNum
+| 6
+| 6
+| 6
+[exit 0]
+=== an-undefined-argument
+| DUATrueFalses
+| DUATrueFalses
+| DUATrueFalses
+[exit 0]
+=== an-argument-with-a-role-mixed-in
+| X::Multi::Ambiguousria
+| X::Multi::Ambiguousria
+| X::Multi::Ambiguousria
+[exit 0]
+=== a-subclass-and-its-parent
+| ABABA
+| ABABA
+| ABABA
+[exit 0]
+=== a-subset-typed-parameter
+| (even odd even odd even)
+| (even odd even odd even)
+| (even odd even odd even)
+[exit 0]
+=== a-role-typed-parameter
+| Ranyany
+| Ranyany
+| Ranyany
+[exit 0]
+=== a-generic-parameter
+| samediffsame
+| samediffsame
+| samediffsame
+[exit 0]
+=== a-wrapped-candidate
+| i0
+| i1
+| i2
+| wi0sa
+| wi1sa
+| wi2sa
+| i0
+| i1
+| i2
+[exit 0]
+=== a-wrapped-multi
+| ia0
+| ia1
+| ia2
+| wia0
+| wia1
+| wia2
+| ia0
+| ia1
+| ia2
+[exit 0]
+=== a-candidate-called-by-itself
+| X::NoDispatcher
+| X::NoDispatcher
+| X::NoDispatcher
+| ia1
+[exit 0]
+=== a-proto-with-a-signature
+[exit 1 X::Comp::Group]
+=== a-proto-with-a-body
+| <ia0><as>
+| <ia1><as>
+| <ia2><as>
+| <ia3><as>
+[exit 0]
+=== an-operator
+| 11 3
+| iissrefused
+| iissrefused
+| iissrefused
+[exit 0]
+=== a-multi-adds-to-a-built-in
+| V3
+| V3
+| V3
+[exit 0]
+=== recursion-and-fib
+| 610
+| 217
+[exit 0]
+=== hanoi-and-a-list
+| 15
+| 123empty
+[exit 0]
+=== a-lexical-multi-in-a-sub
+| 1a02
+| 2a13
+| 3a24
+| 4a35
+[exit 0]
+=== a-closure-made-in-a-candidate
+[exit 1 X::Method::NotFound]
+=== a-candidate-added-later
+| ia
+| ia
+| is
+| ia
+[exit 0]
+=== from-many-threads
+| (890 890 890 890)
+[exit 0]
+=== no-candidate
+[exit 1 X::Comp::Group]
+=== a-tie
+| X::Multi::Ambiguous12
+| X::Multi::Ambiguous12
+| X::Multi::Ambiguous12
+| d
+| d
+| d
+[exit 0]
+=== die-unwinds-the-record
+| ia0
+| x
+| y
+| ia3
+| ia4
+| ia0
+| x
+| y
+| ia3
+| ia4
+[exit 0]
+=== a-loop-control-leaves-a-candidate
+| i0
+| i2
+| i3
+[exit 0]
+=== cached-and-test-assertion-like-traits
+| 2
+| 2
+| 2
+| 4aa
+| 4aa
+| 4aa
+[exit 0]
+=== in-a-sub-a-method-calls
+| BA0
+| BA1
+| BA2
+| BA3
+| Cany0
+| Cany1
+| Cany2
+| Cany3
+[exit 0]
+=== in-a-sub-two-calls-down
+| ioa0
+| ioa1
+| ioa2
+| ioa3
+[exit 0]
+=== in-a-sub-of-a-lone-method
+| Cnil
+| Cnil
+| Cnil
+| X::NoDispatcher
+| X::NoDispatcher
+| X::NoDispatcher
+[exit 0]
+=== in-a-method-a-candidate-calls
+| inil
+| inil
+| inil
+| inil
+[exit 0]
+=== samewith-in-a-sub-a-candidate-calls
+[skip timeout]
+=== nextsame-in-a-sub-a-candidate-calls
+| ia0
+| ia1
+| ia2
+[exit 0]
+=== nextcallee-then-callsame
+| c1,nil
+| c1,nil
+| c1,nil
+[exit 0]
+=== nextcallee-then-nextcallee
+| c1,none
+| c1,none
+| c1,none
+[exit 0]
+=== in-a-sort-block-and-a-callback
+| 12a02
+| 12a12
+| 12a22
+| 12a32
+[exit 0]
+=== literals-in-a-method
+| i3i2i1zAsbz
+| i3i2i1zAsbz
+| i3i2i1zAsbz
+[exit 0]
+=== a-literal-of-the-arguments-supertype
+| fivefiveanyany
+| fivefiveanyany
+| fivefiveanyany
+[exit 0]
+=== a-literal-that-calls
+| onetwoone
+| onetwoone
+| onetwoone
+| True
+[exit 0]
+=== a-literal-and-a-type-object
+| undefundefzeroemptyintstr
+| undefundefzeroemptyintstr
+| undefundefzeroemptyintstr
+[exit 0]
+=== a-literal-nan-and-inf
+| naninfnumnum
+| naninfnumnum
+| naninfnumnum
+[exit 0]
+=== more-literals-than-the-cache-holds
+| abcdefghi-
+| abcdefghi-
+| abcdefghi-
+[exit 0]

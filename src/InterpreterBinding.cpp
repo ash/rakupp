@@ -8914,10 +8914,23 @@ Value Interpreter::cglobal(const std::string& lib, const std::string& sym, const
 // and 0e0 do not match `f(0)` (Rakudo), and NaN is its own literal (`multi
 // f(NaN)` takes a NaN, which `==` never does). Shared by multi dispatch and by
 // binding, so a plain sub and a candidate agree on what matches.
+bool Interpreter::literalKindFits(const Param& p, const Value& v) {
+    if (p.litVal->kind == NK::IntLit) return v.t == VT::Int;
+    if (p.litVal->kind == NK::StrLit) return v.t == VT::Str;
+    return true;
+}
 bool Interpreter::literalParamAccepts(const Param& p, const Value& v) {
+    // a plain Int against a written one, a plain Str against a written one
+    if (v.hashKind.empty() && v.enumName().empty() && !v.isAllomorph()) {
+        if (p.litVal->kind == NK::IntLit && v.t == VT::Int && !v.big() && !v.natBits())
+            if (auto* l = static_cast<const IntLit*>(p.litVal.get()); l->big.empty()) return l->v == v.i;
+        if (p.litVal->kind == NK::StrLit && v.t == VT::Str)
+            if (auto* l = static_cast<const StrLit*>(p.litVal.get()); !l->wordQuote) return v.s.str() == l->v;
+    }
     return literalAccepts(eval(p.litVal.get()), v);
 }
 bool Interpreter::literalAccepts(Value lv, const Value& v) {
+    if (v.t == VT::Type) return false;   // (`Str` is no "", which is what its text would be)
     // an enum MEMBER takes itself — not its value, and not another member that
     // shares it. Bool's two are matched against, as Rakudo has it: True takes
     // either Bool and False neither.

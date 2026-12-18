@@ -3344,13 +3344,11 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         if (howFind && (method || g->findRule(name))) {
             const Value tobj = Value::typeObj(g->name);
             Value own = methodCall(tobj, "^find_method", ValueList{Value::str(name)});
-            RedispatchCtx rc;
-            rc.sameArgs = ValueList{tobj, Value::str(name)};
-            rc.next = [own](ValueList) { return own; };
-            redispatchStack().push_back(std::move(rc));
-            try { howCode = methodCall(g->howObj, "find_method", ValueList{tobj, Value::str(name)}); }
-            catch (...) { redispatchStack().pop_back(); throw; }
-            redispatchStack().pop_back();
+            {
+                RedispatchFn rc(ValueList{tobj, Value::str(name)}, [own](ValueList) { return own; });
+                RedispatchPush pushed(rc);
+                howCode = methodCall(g->howObj, "find_method", ValueList{tobj, Value::str(name)});
+            }
             if (howCode.t != VT::Code || !howCode.code()) return 0;
         }
         if (!method && howCode.t != VT::Code) {

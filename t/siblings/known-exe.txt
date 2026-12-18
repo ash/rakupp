@@ -49,3 +49,15 @@ a-place-runs-its-subscripts-once/push-a-buf
 a-place-runs-its-subscripts-once/push-the-sub
 a-place-runs-its-subscripts-once/subst-an-attribute
 a-reader-hands-on-the-element-it-was-given/a-match-as-the-source
+a-multi-call-is-as-plain-as-its-candidate/a-junction-argument
+a-multi-call-is-as-plain-as-its-candidate/a-multi-adds-to-a-built-in
+a-multi-call-is-as-plain-as-its-candidate/a-plain-sub-in-between
+a-multi-call-is-as-plain-as-its-candidate/in-a-block-held-in-a-variable
+a-multi-call-is-as-plain-as-its-candidate/in-a-block-the-caller-passed
+a-multi-call-is-as-plain-as-its-candidate/in-a-block-the-method-calls
+a-multi-call-is-as-plain-as-its-candidate/in-a-sub-a-method-calls
+a-multi-call-is-as-plain-as-its-candidate/in-a-sub-the-candidate-calls
+a-multi-call-is-as-plain-as-its-candidate/in-a-sub-two-calls-down
+a-multi-call-is-as-plain-as-its-candidate/multiple-inheritance
+a-multi-call-is-as-plain-as-its-candidate/nextsame-in-a-sub-a-candidate-calls
+a-multi-call-is-as-plain-as-its-candidate/through-the-name-of-the-redispatcher

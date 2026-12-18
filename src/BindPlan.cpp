@@ -74,6 +74,31 @@ static bool literalDefault(const Expr* e, bool& scoped, const Expr*& lit) {
     }
 }
 
+// A core type that only a dispatch checks (BindPlan::judged): any value it
+// matched binds as it is. No native (which wraps) and no Positional or
+// Iterable (which bind a Seq as a List).
+static bool judgedCoreType(const std::string& t) {
+    for (const char* n : {"Any", "Mu", "Cool", "Real", "Numeric", "Stringy", "Rat", "FatRat", "Complex", "Bool"})
+        if (t == n) return true;
+    return false;
+}
+
+// Whether a plan that leaves something to the dispatch (BindPlan::judged) may
+// bind this call's arguments: a dispatch matched them, and no `where` left a
+// `$/` the body is to see; or the `where` is a comparison that answers here
+// (plainWherePasses), for a candidate called by itself.
+bool Interpreter::planJudged(const BindPlan& bp, const Callable& c, const ValueList& args, bool judged) {
+    size_t i = 0;
+    for (auto& a : args) {
+        if (isNamedArg(a)) continue;
+        if (i == bp.pos.size()) return false;
+        const Param& p = *bp.pos[i++].p;
+        if (judged && !(p.whereExpr && p.whereMatched)) continue;
+        if (p.litVal || judgedCoreType(p.type) || !plainWherePasses(c, p, a, tctx())) return false;
+    }
+    return true;
+}
+
 static bool onlyReadsTopic(Interpreter* I, Callable& block);   // (below, with the topic's way back)
 BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
     auto bp = std::make_unique<BindPlan>();
@@ -100,14 +125,26 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
     }
     if (!c.ci().params || !c.ci().padLayout) return nullptr;
     bool optionalSeen = false;
+    const bool multi = c.ci().isMultiCandidate || c.ci().declaredMulti;
     for (auto& p : *c.ci().params) {
-        if (p.sigil != '$' || p.slurpy || p.invocant || p.isRw || p.isRaw || p.subSig || p.litVal ||
-            p.whereExpr || p.hadWhere || p.defConstraint == 2 || p.coerce || p.typeCapture ||
-            p.typeFromCapture || p.codeSig || !p.captureName.empty() || p.padSlot < 0 ||
-            (const void*)p.padOwner != (const void*)c.ci().padLayout.get() ||
+        const bool anon = p.name.empty() || p.name == "$";
+        if (p.sigil != '$' || p.slurpy || p.invocant || p.isRw || p.isRaw || p.subSig ||
+            p.hadWhere || p.defConstraint == 2 || p.coerce || p.typeCapture ||
+            p.typeFromCapture || p.codeSig || !p.captureName.empty() ||
+            (!anon && (p.padSlot < 0 || (const void*)p.padOwner != (const void*)c.ci().padLayout.get())) ||
             (p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.')))
             return nullptr;
         signed char k = leanTypeOf(p.type, false);
+        // what a multi's dispatch settles before its candidate runs: a `where`,
+        // a literal, a core type with no check of its own here. (A parameter
+        // the call may leave out is the general binder's: its `where` runs on
+        // the default.)
+        const bool core = k < 0 && judgedCoreType(p.type) && !p.typeFromCapture;
+        if (p.whereExpr || p.litVal || core) {
+            if (!multi || p.named || p.optional || p.defaultVal || p.memberLit > 0) return nullptr;
+            bp->judged = true;
+            if (core) k = LeanNone;
+        }
         // a type that is no core LeanType: a class, as the scope of the whole
         // program knows it (typeCheckBind's own shortcut); a role or a subset
         // is checked by name, which is bindParams' to do
@@ -116,8 +153,8 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
             if (((const ClassInfo*)(const void*)p.objAcceptCls)->isRole) return nullptr;
             k = LeanCls;
         }
-        if (p.defConstraint == 1 && k == LeanNone) return nullptr;
-        BindParam b{&p, nullptr, p.padSlot, k, p.isCopy, false, false};
+        if (p.defConstraint == 1 && k == LeanNone && !core) return nullptr;
+        BindParam b{&p, nullptr, anon ? -1 : (int)p.padSlot, k, p.isCopy, false, false};
         b.copyTyped = p.isCopy && p.name.size() > 1 && !p.type.empty() && nominalDeclType(p.type);
         // a named one: the names it answers to, as bindParams looks them up
         if (p.named) {
@@ -202,7 +239,7 @@ void bindUnpassed(Interpreter& I, const BindParam& b, std::shared_ptr<Env>& env,
         v.immutableBind = false;
         if (b.copyTyped) env->x().varDefault[b.p->name] = Value::typeObj(b.p->type);
     }
-    env->pad[b.slot] = std::move(v);
+    if (b.slot >= 0) env->pad[b.slot] = std::move(v);
 }
 
 const std::string g_topicName("$_");
@@ -576,6 +613,9 @@ void Interpreter::storeTopicBack(const Value& topic, Expr* ae, const std::shared
 // planTakes and bindByPlan (CallLanes.h) as calls, for the method lane: inline
 // there, they cost every method call that has no plan a few instructions
 bool Interpreter::planTakesCall(const BindPlan& bp, const ValueList& args) { return planTakes(bp, args); }
+bool Interpreter::laneTakesCall(const BindPlan& bp, Callable& c, const ValueList& args, const std::vector<ExprPtr>* rwArgs, bool judged) {
+    return laneTakes(bp, c, args, rwArgs, judged);
+}
 uint64_t Interpreter::bindByPlanCall(const BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env) {
     return bindByPlan(bp, args, env);
 }

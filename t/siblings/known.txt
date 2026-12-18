@@ -687,3 +687,14 @@ a-place-runs-its-subscripts-once/order-a-variable-invocant
 a-list-assignment-through-a-contextualizer/with-a-decont
 a-reader-hands-on-the-element-it-was-given/a-map-over-a-kept-list-of-values
 a-sort-asks-its-block-as-often-as-it-must/the-array-changes-on-the-way
+a-multi-call-is-as-plain-as-its-candidate/a-candidate-added-later
+a-multi-call-is-as-plain-as-its-candidate/a-literal-and-a-where
+a-multi-call-is-as-plain-as-its-candidate/a-typed-array-argument
+a-multi-call-is-as-plain-as-its-candidate/a-where-that-dies
+a-multi-call-is-as-plain-as-its-candidate/an-argument-with-a-role-mixed-in
+a-multi-call-is-as-plain-as-its-candidate/an-enum-argument
+a-multi-call-is-as-plain-as-its-candidate/arguments-of-every-kind
+a-multi-call-is-as-plain-as-its-candidate/callsame-has-the-arguments-as-they-came
+a-multi-call-is-as-plain-as-its-candidate/in-a-sub-of-a-lone-method
+a-multi-call-is-as-plain-as-its-candidate/nextcallee-then-callsame
+a-multi-call-is-as-plain-as-its-candidate/nextcallee-then-nextcallee

@@ -1,0 +1,206 @@
+# A multi's chosen candidate takes the call lane a plain routine of its
+# signature takes, and the record a redispatch reads is three pointers on the
+# dispatcher's frame. Both are shortcuts: the answers are those of the general
+# binder and of a record that holds everything.
+# The class: what a candidate does, and what callsame, nextsame, callwith,
+# nextwith, samewith, nextcallee and lastcall find from it, is the same on its
+# first call and on its hundredth, wherever the redispatcher is written.
+# Siblings: the redispatcher and the place it is written; sub and method; the
+# parameter's kind (typed, literal, `where`, `is copy`, default, named); the
+# argument's kind; what else the body does (return, LEAVE, CATCH, state, $/).
+=== each-redispatcher-in-a-sub
+multi f(Int $x) { "i" ~ callsame() }; multi f(Any $x) { "a$x" }; multi g(Int $x) { nextsame; 1 }; multi g(Any $x) { "a$x" }; multi h(Int $x) { "i" ~ callwith($x + 1) }; multi h(Any $x) { "a$x" }; multi k(Int $x) { nextwith($x + 2); 1 }; multi k(Any $x) { "a$x" }; multi m(Int $x) { $x > 3 ?? "m$x" !! samewith($x + 1) }; multi m(Str $x) { samewith($x.chars) }; for ^4 { say f($_), g($_), h($_), k($_), m($_), m("ab") }
+=== each-redispatcher-in-a-method
+class C { multi method f(Int $x) { "i" ~ callsame() }; multi method f(Any $x) { "a$x" }; multi method g(Int $x) { nextsame; 1 }; multi method g(Any $x) { "a$x" }; multi method h(Int $x) { "i" ~ callwith($x + 1) }; multi method h(Any $x) { "a$x" }; multi method k(Int $x) { nextwith($x + 2); 1 }; multi method k(Any $x) { "a$x" }; multi method m(Int $x) { $x > 3 ?? "m$x" !! samewith($x + 1) }; multi method m(Str $x) { samewith($x.chars) } }; my $o = C.new; for ^4 { say $o.f($_), $o.g($_), $o.h($_), $o.k($_), $o.m($_), $o.m("ab") }
+=== a-chain-of-three
+multi f(Int $x where * > 1) { "w" ~ callsame() }; multi f(Int $x) { "i" ~ callsame() }; multi f(Cool $x) { "c" ~ callsame() }; multi f(Any $x) { "a" }; say (^5).map({ f($_) }); say f("s"), f(Any);
+=== past-the-last-candidate
+multi f(Int $x) { callsame() // "none" }; multi f(Str $x) { "s" }; say f(1) for ^4; multi g(Int $x) { nextsame; 5 }; multi g(Str $x) { "s" }; say g(1).raku for ^4;
+=== callsame-has-the-arguments-as-they-came
+multi f(Int $x is copy) { $x = 99; "$x," ~ callsame() }; multi f(Any $x) { "a$x" }; say f($_) for ^4; my $v = 1; multi g(Int $x) { $v = 50; "$x," ~ callsame() }; multi g(Any $x) { "a$x" }; for ^4 { $v = 1; say g($v) }
+=== in-a-block-the-caller-passed
+multi g(Int $x, &b) { "int(" ~ b() ~ ")" }; multi g(Any $x, &b) { "any$x" }; sub t($n) { g($n, { callsame() // "nil" }) }; say t($_) for ^4;
+=== in-a-block-held-in-a-variable
+my &held = { callsame() }; multi h(Int $x) { "int(" ~ (held() // "nil") ~ ")" }; multi h(Any $x) { "any$x" }; say h($_) for ^4;
+=== in-a-block-the-method-calls
+my &held = { callsame() }; class C { multi method h(Int $x) { "int(" ~ (held() // "nil") ~ ")" }; multi method h(Any $x) { "any$x" } }; my $c = C.new; say $c.h($_) for ^4;
+=== in-a-block-of-its-own
+multi h(Int $x) { my $r; if $x { $r = callsame() } else { for 1 { $r = callsame() } }; "int($r)" }; multi h(Any $x) { "any$x" }; say h($_) for ^4;
+=== in-a-try-and-a-given
+multi h(Int $x) { my $r = try { callsame() }; given 1 { $r ~= callsame() }; "int($r)" }; multi h(Any $x) { "any$x" }; say h($_) for ^4;
+=== in-a-sub-the-candidate-calls
+sub helper { callsame() // "nil" }; multi m(Int $x) { "int(" ~ helper() ~ ")" }; multi m(Any $x) { "any" }; say (try m($_)) // $!.^name for ^4;
+=== through-the-name-of-the-redispatcher
+multi k(Int $x) { my &c = &callsame; "int(" ~ (c() // "nil") ~ ")" }; multi k(Any $x) { "any" }; say (try k($_)) // $!.^name for ^4;
+=== nextcallee-called-in-the-candidate
+multi f(Int $x) { my &n = nextcallee; "i" ~ n($x + 1) ~ n($x + 2) }; multi f(Any $x) { "a$x" }; say f($_) for ^4; class C { multi method f(Int $x) { my &n = nextcallee; "i" ~ n(self, $x + 1) }; multi method f(Any $x) { "a$x" } }; my $c = C.new; say $c.f($_) for ^4;
+=== nextcallee-kept-after-the-call
+my @k; multi f(Int $x) { @k.push(nextcallee); "i" }; multi f(Any $x) { "a$x" }; f($_) for ^3; say @k.map({ $_(7) }); class P { method m($x) { "P$x" } }; class C is P { method m($x) { my &n = nextcallee; my $s = self; -> $y { n($s, $y) } } }; my @b = (^3).map({ C.new.m($_) }); say @b.map({ $_(8) });
+=== nextcallee-with-none-left
+multi f(Int $x) { nextcallee().defined }; multi f(Str $x) { 1 }; say f($_) for ^4;
+=== lastcall-cuts-the-chain
+multi f(Int $x) { lastcall; callsame() // "nil" }; multi f(Any $x) { "a$x" }; say f($_) for ^4;
+=== samewith-in-a-gather
+multi d(Int $n) { gather { take $n; if $n > 0 { take $_ for samewith($n - 1) } } }; multi d(Str $s) { samewith($s.chars) }; say d(3).List; say d("ab").List; say d(2).List, d(1).List;
+=== callsame-twice
+multi f(Int $x) { callsame() ~ callsame() }; multi f(Any $x) { "a$x" }; say f($_) for ^4;
+=== a-redispatch-inside-a-redispatch
+multi g(Int $x) { "g" ~ callsame() }; multi g(Any $x) { "G$x" }; multi f(Int $x) { "f" ~ g($x) ~ callsame() }; multi f(Any $x) { "F" ~ g($x) }; say f($_) for ^4;
+=== a-plain-sub-in-between
+sub plain($x) { (try callsame()) // "no" }; multi f(Str $x) { plain($x) }; multi f(Any $x) { "any" }; say f("a") for ^4;
+=== an-overriding-method
+class A { method m($x) { "A$x" } }; class B is A { method m($x) { "B" ~ callsame() } }; class D is B { method m($x) { "D" ~ callwith($x + 1) } }; my $d = D.new; say $d.m($_) for ^4; class E is D { method m($x) { $x } }; my $e = E.new; say $e.m($_) for ^3;
+=== a-multi-over-a-parents-method
+class A { method m($x) { "A$x" } }; class B is A { multi method m(Int $x) { "B" ~ callsame() }; multi method m(Str $x) { nextwith($x ~ "!") } }; my $b = B.new; say $b.m($_), $b.m("s$_") for ^4;
+=== a-multi-over-a-parents-multi
+class A { multi method m(Int $x) { "Ai$x" }; multi method m(Any $x) { "Aa$x" } }; class B is A { multi method m(Int $x) { "Bi" ~ callsame() }; multi method m(Str $x) { "Bs" ~ callsame() } }; my $b = B.new; say $b.m($_), $b.m("s$_") for ^4;
+=== a-role-and-a-class
+role R { method m($x) { "R" ~ callsame() } }; class A { method m($x) { "A$x" } }; class B is A does R { }; my $b = B.new; say $b.m($_) for ^4; my $c = A.new but R; say $c.m($_) for ^3;
+=== multiple-inheritance
+class A { method m { "A" } }; class B is A { method m { "B" ~ callsame() } }; class C is A { method m { "C" ~ callsame() } }; class D is B is C { method m { "D" ~ callsame() } }; my $d = D.new; say $d.m for ^4;
+=== a-method-over-a-built-in
+class P is Int { method sqrt { "my " ~ callsame() } }; class S { method Str { "S" }; method gist { "g" ~ callsame().chars.Bool } }; say S.new.gist for ^3; class L is Array { method push(|c) { callsame }; method elems { 100 + callsame() } }; my $l = L.new; $l.push($_) for ^4; say $l.elems for ^3;
+=== a-literal-parameter
+multi fact(0) { 1 }; multi fact(Int $n) { $n * fact($n - 1) }; say (^8).map({ fact($_) }); multi w("a") { "A" }; multi w('b') { "B" }; multi w(Str $s) { "-$s" }; say (<a b c>.map({ w($_) }) for ^3);
+=== a-literal-parameter-and-other-kinds-of-argument
+multi f(0) { "zero" }; multi f($x) { "any" }; say (0, 0.0, 0e0, "0", <0>, False, 0+0i, Int, 1, -0e0, 10**20 - 10**20).map({ f($_) }) for ^3;
+=== a-literal-string-and-other-kinds
+multi f("1") { "one" }; multi f($x) { "any" }; say ("1", 1, 1.0, <1>, True, "01", Str).map({ f($_) }) for ^3;
+=== literals-of-other-types
+multi f(True) { "T" }; multi f(False) { "F" }; multi f(1.5) { "r" }; multi f(2e0) { "n" }; multi f(-3) { "m" }; multi f($x) { "any" }; say (True, False, 1.5, 2e0, 2, -3, 3, 1).map({ f($_) }) for ^3;
+=== two-literals
+multi ack(0, $n) { $n + 1 }; multi ack($m, 0) { ack($m - 1, 1) }; multi ack($m, $n) { ack($m - 1, ack($m, $n - 1)) }; say ack(0, 5), " ", ack(2, 3), " ", (try ack(1, 0)); multi g(1, 2) { "a" }; multi g(1, Int $) { "b" }; multi g(Int $, 2) { "c" }; multi g(Int $, Int $) { "d" }; say (try g(1, 2)), g(1, 3), g(3, 2), g(3, 3) for ^3;
+=== a-literal-and-a-where
+multi f(0) { "z" }; multi f(Int $n where * %% 2) { "even" }; multi f(Int $n) { "odd" }; say (^6).map({ f($_) }) for ^3; multi g(Int $n where * == 0) { "w" }; multi g(0) { "z" }; multi g(Int $n) { "i" }; say (try g(0)) // $!.^name, g(1) for ^3;
+=== a-literal-and-callsame
+multi f(0) { "z" ~ callsame() }; multi f(Int $n) { "i" ~ callsame() }; multi f($n) { "a$n" }; say (^3).map({ f($_) }) for ^3;
+=== a-where-over-an-outer-variable
+my $lim = 2; multi f(Int $n where { $n > $lim }) { "big" }; multi f(Int $n) { "small" }; say (^5).map({ f($_) }); $lim = 0; say (^5).map({ f($_) }); $lim = 9; say (^5).map({ f($_) });
+=== a-where-with-a-match
+multi f(Str $s where /(\d+)/) { "d$0" }; multi f(Str $s) { "n" }; say <a1 b c22>.map({ f($_) }) for ^3;
+=== a-where-that-counts
+my $c = 0; multi f(Int $n where { $c++; $n > 1 }) { "big" }; multi f(Int $n) { "small" }; say (^4).map({ f($_) }); say $c > 3;
+=== a-where-that-dies
+multi f($n where { die "x" if $n == 1; $n > 1 }) { "big" }; multi f($n) { "small" }; say (^3).map({ (try f($_)) // $!.message }) for ^3;
+=== arguments-of-every-kind
+enum E <X Y>; subset Ev of Int where * %% 2; class K {}; multi f(Int $) { "Int" }; multi f(Str $) { "Str" }; multi f(Bool $) { "Bool" }; multi f(E $) { "E" }; multi f(@a) { "P" }; multi f(%h) { "A" }; multi f(&c) { "C" }; multi f(K $) { "K" }; multi f($) { "any" }; my @a = 1, 2; my %h = a => 1; say (1, "s", True, X, Y).map({ f($_) }), f(@a), f(%h), f({;}), f(K.new), f(K), f(Int), f(Any), f((1, 2)), f(1..2), f(1.5), f((a => 1)) for ^3;
+=== a-bool-argument
+multi f(Int $x) { "i" }; multi f(Bool $x) { "b" }; multi g(Int $x) { "i$x" }; multi g(Str $x) { "s" }; say f(True), f(1), f(False), g(True), g(0) for ^3;
+=== an-enum-argument
+enum Col <Red Green>; enum Num2 (one => 1, two => 2); multi f(Col $c) { "col$c" }; multi f(Num2 $c) { "num$c" }; multi f(Int $c) { "int$c" }; multi g(Green) { "gr" }; multi g(Col $c) { "c$c" }; multi g(0) { "zero" }; multi g($x) { "x" }; say f(Red), f(two), f(1), f(Green), g(Green), g(Red), g(0), g(1) for ^3;
+=== an-array-and-a-hash-argument
+multi f(@a) { "a{+@a}" }; multi f(%h) { "h{+%h}" }; multi f(Int $x) { "i" }; multi g(Array $a) { $a.push(9); "A" }; multi g(List $a) { "L" }; multi g(Hash $h) { $h<z> = 1; "H" }; my @a = 1, 2; my %h = a => 1; say f(@a), f(%h), f(1), f([1]), f({a => 1}), g(@a), g((1, 2)), g(%h) for ^3; say @a, %h.keys.sort;
+=== a-typed-array-argument
+multi f(Array[Int] $a) { "ints" }; multi f(Array[Str] $a) { "strs" }; multi f(@a) { "pos" }; multi g(Int @a) { "ints" }; multi g(@a) { "pos" }; my Int @i = 1, 2; my Str @s = <a b>; my @p = 1, 2; say f(@i), f(@s), f(@p), g(@i), g(@s), g(@p) for ^3;
+=== an-array-argument-that-is-written-to
+multi f(@a) { @a[0]++; @a.push(1) }; multi f(Int $x) { 1 }; my @a = 1,; f(@a) for ^4; say @a; multi g(@a is copy) { @a.push(1); +@a }; multi g(Int $x) { 1 }; my @b = 1,; g(@b) for ^4; say @b;
+=== named-arguments
+multi f(Int $x, :$v) { "i{$v // 'u'}" }; multi f(Str $x, :$w = 5) { "s$w" }; multi f(Int $x, :$z!) { "z$z" }; say f(1), f(1, v => 2), f("a"), f("a", :w(3)), f(1, :z(4)), (try f(1, :nope)) // $!.^name for ^3;
+=== named-arguments-of-a-method
+class C { multi method f(Int $x, :$v) { "i{$v // 'u'}" }; multi method f(Str $x, :$w = 5) { "s$w" } }; my $c = C.new; say $c.f(1), $c.f(1, v => 2), $c.f("a"), $c.f("a", :w(3)), $c.f(1, :nope) for ^3;
+=== defaults
+multi f(Int $x, $y = 2) { "i$x$y" }; multi f(Str $x, $y = $x ~ "!") { "s$y" }; multi f() { "none" }; say f(1), f(1, 3), f("a"), f("a", "b"), f() for ^3;
+=== is-copy-and-is-rw
+multi f(Int $x is copy) { $x++; $x }; multi f(Str $x is copy) { $x ~= "!"; $x }; multi g(Int $x is rw) { $x++ }; multi g(Str $x is rw) { $x ~= "!" }; my $a = 1; my $b = "b"; for ^4 { print f($a), f($b); g($a); g($b) }; say " $a $b";
+=== a-read-only-parameter
+multi f(Int $x) { $x = 5 }; multi f(Str $x) { $x ~= "a" }; say (try f(1)) // $!.^name, (try f("a")) // $!.^name for ^3;
+=== a-sigilless-parameter
+multi f(Int \x) { x + 1 }; multi f(Str \x) { x ~ "!" }; say f(1), f("a") for ^3; multi g(Int \x) { x = 9 }; multi g(Str \x) { x = "n" }; my $v = 1; g($v); g($v); g($v); say $v;
+=== a-slurpy
+multi f(Int $x, *@r) { "i{+@r}" }; multi f(Str $x, *@r, *%h) { "s{+@r}{+%h}" }; say f(1), f(1, 2, 3), f("a"), f("a", 1, :b) for ^3;
+=== return-and-what-follows
+multi f(Int $x) { return "r$x" if $x > 1; LEAVE { print "L" }; "e$x" }; multi f(Str $x) { for ^3 { return "s$_" if $_ == 1 }; "n" }; say f($_), f("a") for ^4;
+=== a-catch-in-a-candidate
+multi f(Int $x) { die "oops$x" if $x == 2; CATCH { default { return "caught " ~ .message } }; "ok$x" }; multi f(Str $x) { "s" }; say f($_) for ^4;
+=== state-in-a-candidate
+multi f(Int $x) { state $n = 0; $n++ }; multi f(Str $x) { state $n = 100; $n++ }; say f(1), f("a") for ^4;
+=== a-return-type
+multi f(Int $x --> Str) { $x > 1 ?? $x !! "s$x" }; multi f(Str $x --> Int) { $x.chars }; say (try f($_)) // $!.^name, f("ab") for ^4;
+=== the-match-variable
+multi f(Str $s) { $s ~~ /\d+/; ~$/ }; multi f(Int $n) { $/.defined }; "xyz" ~~ /y/; say f("a12"), f(1), ~$/ for ^3;
+=== the-topic
+$_ = "outer"; multi f(Int $n) { $_.defined }; multi f(Str $n) { $_ = 5; $_ }; say f(1), f("a"), $_ for ^3; say (1, "a", 2).map({ f($_) ~ $_ });
+=== the-routine-itself
+multi f(Int $n) { &?ROUTINE.signature.raku ~ &?ROUTINE.name }; multi f(Str $n) { callframe(0).code.name }; say f(1) for ^3;
+=== a-junction-argument
+multi f(Int $x) { "i$x" }; multi f(Str $x) { "s$x" }; say f(1|2).raku, f(1|"a").raku for ^3; multi g(Int $x) { $x > 1 }; multi g(Str $x) { False }; say so g(1|2), so g(1&2) for ^3;
+=== a-native-argument
+my int $i = 5; my num $n = 1.5e0; multi f(int $x) { "int" }; multi f(Int $x) { "Int" }; multi f(Num $x) { "Num" }; say f($i), f(5), f($n), f(1e0) for ^3; multi g(Int $x) { $x + 1 }; multi g(Str $x) { 0 }; say g($i) for ^3;
+=== an-undefined-argument
+multi f(Int:D $x) { "D" }; multi f(Int:U $x) { "U" }; multi f(Any $x) { "A" }; multi g(Int $x) { $x.defined }; multi g(Str $x) { "s" }; say f(1), f(Int), f("a"), g(1), g(Int), g(Str) for ^3;
+=== an-argument-with-a-role-mixed-in
+role R { method hi { "hi" } }; multi f(Int $x) { "i" }; multi f(R $x) { "r" }; multi f(Any $x) { "a" }; my $m = 5 but R; my $s = "a" but R; say (try f($m)) // $!.^name, f($s), f(5), f("a") for ^3;
+=== a-subclass-and-its-parent
+class A { }; class B is A { }; class C is B { }; multi f(A $x) { "A" }; multi f(B $x) { "B" ~ callsame() }; my ($a, $b, $c) = A.new, B.new, C.new; say f($a), f($b), f($c) for ^3;
+=== a-subset-typed-parameter
+subset Ev of Int where * %% 2; multi f(Ev $x) { "even" }; multi f(Int $x) { "odd" }; say (^5).map({ f($_) }) for ^3;
+=== a-role-typed-parameter
+role R { }; class A does R { }; class B { }; multi f(R $x) { "R" }; multi f(Any $x) { "any" }; say f(A.new), f(B.new), f(1) for ^3;
+=== a-generic-parameter
+multi f(::T $a, T $b) { "same" }; multi f($a, $b) { "diff" }; say f(1, 2), f(1, "a"), f("a", "b") for ^3;
+=== a-wrapped-candidate
+multi f(Int $x) { "i$x" }; multi f(Str $x) { "s$x" }; say f($_) for ^3; my $h = &f.candidates[0].wrap(-> $x { "w" ~ callsame() }); say f($_), f("a") for ^3; &f.candidates[0].unwrap($h); say f($_) for ^3;
+=== a-wrapped-multi
+multi f(Int $x) { "i" ~ callsame() }; multi f(Any $x) { "a$x" }; say f($_) for ^3; my $h = &f.wrap(-> $x { "w" ~ callsame() }); say f($_) for ^3; &f.unwrap($h); say f($_) for ^3;
+=== a-candidate-called-by-itself
+multi f(Int $x) { "i" ~ (callsame() // "nil") }; multi f(Any $x) { "a$x" }; my &c = &f.candidates[0]; say (try c($_)) // $!.^name for ^3; say f(1);
+=== a-proto-with-a-signature
+proto p(Int $x, |) {*}; multi p($x) { "one$x" }; multi p($x, $y) { "two$y" }; say p($_), p($_, 5) for ^3; say (try p("a")) // "refused"; say (try p()) // "refused";
+=== a-proto-with-a-body
+proto p($x) { "<" ~ {*} ~ ">" }; multi p(Int $x) { "i" ~ callsame() }; multi p($x) { "a$x" }; say p($_), p("s") for ^4;
+=== an-operator
+class V { has $.n }; multi infix:<+>(V $a, V $b) { V.new(n => $a.n + $b.n) }; multi infix:<+>(V $a, Int $b) { V.new(n => $a.n + $b) }; my $v = V.new(n => 1); $v = $v + $v for ^3; $v = $v + 1 for ^3; say $v.n, " ", 1 + 2; multi infix:<foo>(Int $a, Int $b) { "ii" }; multi infix:<foo>(Str $a, Str $b) { "ss" }; say 1 foo 2, "a" foo "b", (try 1 foo "b") // "refused" for ^3;
+=== a-multi-adds-to-a-built-in
+class V { }; multi abs(V $x) { "V" }; say abs(V.new), abs(-3) for ^3;
+=== recursion-and-fib
+multi fib(0) { 0 }; multi fib(1) { 1 }; multi fib(Int $n) { fib($n - 1) + fib($n - 2) }; say fib(15); multi gcd2(Int $a, 0) { $a }; multi gcd2(Int $a, Int $b) { gcd2($b, $a % $b) }; say gcd2(1071, 462), gcd2(7, 0);
+=== hanoi-and-a-list
+multi sum-of(@a where { !.elems }) { 0 }; multi sum-of(@a) { @a[0] + sum-of(@a[1..*]) }; say sum-of([1, 2, 3, 4, 5]); multi q([]) { "empty" }; multi q([$h, *@t]) { $h ~ q(@t) }; say q([1, 2, 3]);
+=== a-lexical-multi-in-a-sub
+sub outer($k) { multi f(Int $x) { $x + $k }; multi f(Str $x) { $x ~ $k }; f(1) ~ f("a") ~ f(2) }; say outer($_) for ^4;
+=== a-closure-made-in-a-candidate
+multi f(Int $x) { -> { $x * 10 } }; multi f(Str $x) { { $x ~ "!" } }; my @c = (1, "a", 2, "b").map({ f($_) }); say @c.map({ $_() });
+=== a-candidate-added-later
+multi f(Int $x) { "i" }; multi f(Any $x) { "a" }; say f(1), f("s"); say f(1), f("s"); use MONKEY-SEE-NO-EVAL; EVAL 'multi f(Str $x) { "s" }; say f(1), f("s")'; say f(1), f("s");
+=== from-many-threads
+multi f(Int $x) { "i" ~ callsame() }; multi f(Any $x) { "a$x" }; say (await (^4).map(-> $t { start { (^200).map({ f($_) }).join.chars } }));
+=== no-candidate
+multi f(Int $x) { "i" }; multi f(Str $x) { "s" }; say f(1), (try f(1.5)) // $!.^name, (try f()) // $!.^name, (try f(1, 2)) // $!.^name for ^3;
+=== a-tie
+multi f(Int $x, $y) { 1 }; multi f($x, Int $y) { 2 }; say (try f(1, 2)) // $!.^name, f(1, "a"), f("a", 1) for ^3; multi g(Int $x) is default { "d" }; multi g(Int $y) { "o" }; say g(1) for ^3;
+=== die-unwinds-the-record
+multi f(Int $x) { die "x" if $x == 1; "i" ~ callsame() }; multi f(Any $x) { die "y" if $x == 2; "a$x" }; say (try f($_)) // $!.message for ^5; class C { multi method f(Int $x) { die "x" if $x == 1; "i" ~ callsame() }; multi method f(Any $x) { die "y" if $x == 2; "a$x" } }; say (try C.new.f($_)) // $!.message for ^5;
+=== a-loop-control-leaves-a-candidate
+multi f(Int $x) { next if $x == 1; "i$x" }; multi f(Any $x) { "a" }; for ^4 { say f($_) };
+=== cached-and-test-assertion-like-traits
+my $n = 0; multi f(Int $x) is DEPRECATED("g") { 1 }; multi f(Str $x) { 2 }; say f("a") for ^3; sub plain(Int $x) is pure { $x }; multi h(Int $x) is pure { $x * 2 }; multi h(Str $x) is pure { $x x 2 }; say h(2), h("a") for ^3;
+=== in-a-sub-a-method-calls
+sub helper { callsame() // "nil" }; class A { method m($x) { "A$x" } }; class B is A { method m($x) { "B" ~ helper() } }; say (try B.new.m($_)) // $!.^name for ^4; class C { multi method m(Int $x) { "C" ~ helper() }; multi method m(Any $x) { "any$x" } }; say (try C.new.m($_)) // $!.^name for ^4;
+=== in-a-sub-two-calls-down
+sub inner { callsame() // "nil" }; sub outer { "o" ~ inner() }; multi f(Int $x) { "i" ~ outer() }; multi f(Any $x) { "a$x" }; say (try f($_)) // $!.^name for ^4;
+=== in-a-sub-of-a-lone-method
+sub helper { callsame() // "nil" }; class C { method own($x) { "C" ~ helper() } }; say (try C.new.own(1)) // $!.^name for ^3; sub top { helper() }; say (try top()) // $!.^name for ^3;
+=== in-a-method-a-candidate-calls
+class H { method h { callsame() // "nil" }; method k { nextsame; 5 } }; my $h = H.new; multi f(Int $x) { "i" ~ ((try $h.h) // $!.^name) }; multi f(Any $x) { "a$x" }; say f($_) for ^4;
+=== samewith-in-a-sub-a-candidate-calls
+sub again($n) { samewith($n) }; multi f(Int $x) { $x > 2 ?? "f$x" !! again($x + 1) }; multi f(Str $x) { "s" }; say (try f($_)) // $!.^name for ^1; say "done";
+=== nextsame-in-a-sub-a-candidate-calls
+sub nx { nextsame; "not here" }; multi f(Int $x) { "i" ~ nx() }; multi f(Any $x) { "a$x" }; say (try f($_)) // $!.^name for ^3;
+=== nextcallee-then-callsame
+multi f(Int $x) { my &n = nextcallee; n(1) ~ "," ~ (callsame() // "nil") }; multi f(Cool $x) { "c$x" }; multi f(Any $x) { "a$x" }; say f(5) for ^3;
+=== nextcallee-then-nextcallee
+multi f(Int $x) { my &n = nextcallee; my &m = nextcallee; n(1) ~ "," ~ (&m.defined ?? m(2) !! "none") }; multi f(Cool $x) { "c$x" }; multi f(Any $x) { "a$x" }; say f(5) for ^3;
+=== in-a-sort-block-and-a-callback
+multi f(Int $x) { (2, 1).sort({ $^a <=> $^b }).join ~ callsame() ~ (1, 2).grep({ $_ > 1 }).join }; multi f(Any $x) { "a$x" }; say f($_) for ^4;
+=== literals-in-a-method
+class C { multi method f(0) { "z" }; multi method f("a") { "A" }; multi method f(Int $n) { "i$n" ~ self.f($n - 1) }; multi method f(Str $s) { "s$s" } }; my $c = C.new; say $c.f(3), $c.f("a"), $c.f("b"), $c.f(0) for ^3;
+=== a-literal-of-the-arguments-supertype
+multi f(5) { "five" }; multi f(Any $x) { "any" }; class I is Int { }; my $i = I.new(5); say f($i), f(5), f(5.0), f("5") for ^3;
+=== a-literal-that-calls
+my $n = 0; multi f(Int $x where { $n++; True }, 1) { "one" }; multi f(Int $x, Int $y) { "two" }; say f(1, 1), f(1, 2), f(2, 1) for ^3; say $n > 2;
+=== a-literal-and-a-type-object
+multi f(0) { "zero" }; multi f(Int $x) { $x.defined ?? "int" !! "undef" }; multi f("") { "empty" }; multi f(Str $x) { $x.defined ?? "str" !! "undef" }; say f(Int), f(Str), f(0), f(""), f(1), f("x") for ^3;
+=== a-literal-nan-and-inf
+multi f(NaN) { "nan" }; multi f(Inf) { "inf" }; multi f(Num $x) { "num" }; say f(NaN), f(Inf), f(1e0), f(-Inf) for ^3;
+=== more-literals-than-the-cache-holds
+multi d(0) { "a" }; multi d(1) { "b" }; multi d(2) { "c" }; multi d(3) { "d" }; multi d(4) { "e" }; multi d(5) { "f" }; multi d(6) { "g" }; multi d(7) { "h" }; multi d(8) { "i" }; multi d(Int $n) { "-" }; say (^10).map({ d($_) }).join for ^3;

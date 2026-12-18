@@ -5742,7 +5742,8 @@ bool Interpreter::plainWherePasses(const Callable& c, const Param& p, const Valu
 // for two Ints, were all scored at every `$_ gcd $n` before the built-in
 // answered, ~11,000 instructions a call. The fallback itself still runs.
 //
-// A candidate may also carry a `where` on a positional (WHERE-AWARE entries):
+// A candidate may also carry a `where` on a positional, or be one for a literal
+// (`multi f(0)`, which is `Int $ where 0`) (WHERE-AWARE entries):
 // then the winner depends on the values, but only through the outcomes of
 // those `where`s. The entry knows which candidates match the shape at all, and
 // keeps a table from the outcomes to the winner; a call evaluates the
@@ -5752,7 +5753,7 @@ bool Interpreter::plainWherePasses(const Callable& c, const Param& p, const Valu
 extern std::atomic<uint64_t> g_symbolGen;
 namespace {
 constexpr int kWhereMaxCand = 8;    // candidates a where-aware entry covers
-constexpr int kWhereMaxBits = 6;    // `where`s in all: the table has 1 << this slots
+constexpr int kWhereMaxBits = 6;    // `where`s and literals in all: the table has 1 << this slots
 constexpr uint32_t kNoCandidate = UINT32_MAX;   // DispatchCacheEntry::best: the fallback answers
 // A dispatcher's cache is a list of these, newest first: one per argument
 // shape, published whole and never changed after but for `win`. A shape is
@@ -5787,6 +5788,7 @@ inline bool dispatchArgKey(const Value& v, uint64_t& k0, uint64_t& k1) {
         case VT::Object:
             if (!v.obj() || !v.obj()->cls || v.obj()->hasBoxed) return false;
             k0 = (uint64_t)v.t; k1 = (uint64_t)(uintptr_t)v.obj()->cls.get(); return true;
+        case VT::Bool: k0 = (uint64_t)v.t; k1 = 0; return true;
         // a Rat matches by its type alone, and a FatRat is one by a flag
         case VT::Rat:
             k0 = (uint64_t)v.t | (uint64_t)v.fatRat() << 18;
@@ -5833,13 +5835,14 @@ static int dispatchCandidatesCacheable(const Callable& c, const Classes& classes
         if (!cc->ci().params || cc->ci().isDefaultCand || !cc->cold().wrappers.empty()) return 0;
         for (auto& p : *cc->ci().params) {
             if (p.slurpy && p.sigil == '%' && !p.whereExpr) continue;   // a method's implicit *%_
-            if (p.named || p.slurpy || p.sigil != '$' || p.hadWhere || p.litVal ||
+            if (p.named || p.slurpy || p.sigil != '$' || p.hadWhere ||
                 p.subSig || p.codeSig || p.coerce || p.typeCapture || p.isRw || p.defaultVal ||
                 p.optional || !p.shapeDims.empty())
                 return 0;
-            if (p.whereExpr) {
+            if (p.whereExpr || p.litVal) {
                 if (p.invocant) return 0;
                 wheres++;
+                if (p.litVal) continue;   // (typed by its literal)
             }
             if (kNominal.count(p.type)) continue;
             auto it = classes.find(p.type);
@@ -5891,8 +5894,8 @@ const Value* Interpreter::dispatchCacheLookup(Callable& c, const Value* self, co
         for (auto& p : *cand.code()->ci().params) {
             if (p.named || p.invocant || p.slurpy) continue;
             if (i >= as.size()) break;
-            if (p.whereExpr) {
-                if (!paramWherePasses(cand, p, as[i], i, as, self)) break;
+            if (p.whereExpr || p.litVal) {
+                if (!(p.litVal ? literalParamAccepts(p, as[i]) : paramWherePasses(cand, p, as[i], i, as, self))) break;
                 bits |= 1u << (e->woff[ci] + k);
                 k++;
             }
@@ -5958,7 +5961,7 @@ void Interpreter::dispatchCacheStore(Callable& c, const Value* self, const Value
             const Callable* cc = cand.code();
             if (!cc || cc->ci().isProto || cc->ci().isProtoBody) continue;
             uint8_t nw = 0;
-            for (auto& p : *cc->ci().params) if (p.whereExpr) nw++;
+            for (auto& p : *cc->ci().params) if (p.whereExpr || p.litVal) nw++;
             WhereAssume all; all.bits = ~uint64_t(0);
             if (scoreCandidate(cand, as, nullptr, self, &all) < 0) continue;
             e->relevant |= (uint8_t)(1u << ci);

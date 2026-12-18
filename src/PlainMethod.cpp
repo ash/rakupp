@@ -16,8 +16,8 @@
 
 namespace rakupp {
 
-// A PLAIN SUB: a named or anonymous routine (not a block, method, multi,
-// builtin or native) whose signature has a bind plan (BindPlan.h: `$x`
+// A PLAIN SUB: a named or anonymous routine, or a multi's candidate (not a
+// block, method, multi's dispatcher, builtin or native), whose signature has a bind plan (BindPlan.h: `$x`
 // positionals, with a literal default, `is copy`, a LeanType or a class) and
 // whose body has no phaser, CATCH, CONTROL, nested named sub or hoisted `my`,
 // and no `is rw` or `-->` but a LeanType on the routine. Most of callCallableRaw exists for what such
@@ -49,7 +49,7 @@ signed char plainSubShape(Callable& c) {
     const bool bare = c.ci().isBlock && !c.ci().hadSig && !c.ci().isSigLiteral && g_cbInterp &&
                       (!c.ci().params || c.ci().params->empty()) && !g_cbInterp->blockTakesAtArgs(c);
     bool plain = !c.ci().isMethod && !c.ci().builtin && !c.cold().isNative && !c.ci().isMultiDispatcher &&
-                 !c.ci().isMultiCandidate && !c.ci().isProto && !c.ci().isWhateverCode && !c.ci().isRegexRoutine &&
+                 !c.ci().isProto && !c.ci().isProtoBody && !c.ci().isWhateverCode && !c.ci().isRegexRoutine &&
                  !c.cold().deprecated && !c.ci().testAssertion && !c.ci().isCached && c.ci().body &&
                  (c.ci().hadSig ? c.ci().params != nullptr : bare) &&
                  c.ci().placeholders.empty() && !c.ci().usesArgs && !c.ci().implicitArgs && !c.cold().hasPrimed &&
