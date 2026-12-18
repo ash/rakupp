@@ -220,14 +220,18 @@ static bool plainNewAncestry(ClassInfo* c, bool& checked, int depth) {
 // or `^new` of its own, no built-in parent or Rational role to back it, no
 // native representation, no attribute the construction has to judge afterwards
 // (`is required`, a smiley, a `where`, a shape), and no name the general path
-// treats specially (a built-in's, an exception's, a pun's). For such a class
-// the general path's special cases cannot apply, and its `.new` is
-// runAttrDefaults and the build chain. The callers pass named arguments only.
+// treats specially (an exception's or another of the setting's packages', a
+// pun's). For such a class the general path's special cases cannot apply, and
+// its `.new` is runAttrDefaults and the build chain. The callers pass named
+// arguments only. A class the program declared under a core type's bare name
+// (`class Order`) is such a class too, with 4 added to the answer: its type
+// object means the class only where the declaration is in scope (coreNamedHere).
 static int plainNewClass(Interpreter& I, ClassInfo& ci, bool bless = false) {
+    const int kind = [&]() -> int {
     if (!ci.decl || ci.isRole || !ci.repr.empty() || ci.awaitingCompose || !ci.roleVariants.empty())
         return 0;
     const std::string& n = ci.name;
-    if (n.find_first_of("\x01[") != std::string::npos || isKnownTypeName(n)) return 0;
+    if (n.find_first_of("\x01[") != std::string::npos || (n.find(':') != std::string::npos && isKnownTypeName(n))) return 0;
     if (ci.findMethod("bless") || ci.findMethod("^new") || ci.methodHandles.count("new")) return 0;
     // (`has $.bless`, `has $.new`: the accessor is the class's own method of that name)
     const std::string* slot = nullptr;
@@ -244,16 +248,27 @@ static int plainNewClass(Interpreter& I, ClassInfo& ci, bool bless = false) {
     if (own) return own->t == VT::Code && own->code() && own->code()->ci().isMethod && !own->code()->ci().isMultiDispatcher &&
                     !own->code()->ci().isStub && !own->code()->ci().isSubmethod && own->code()->cold().wrappers.empty() ? 3 : 0;
     return checked ? 2 : 1;
+    }();
+    return kind && isKnownTypeName(ci.name) ? kind | 4 : kind;
+}
+
+// `Order.new` where a class took that core name: the class's, where its
+// declaration is in scope (methodCall's own test for a `.new` of such a name).
+// Outside it the name is the core type's again, and the general path's.
+static bool coreNamedHere(const Value& type) {
+    Env* cur = Interpreter::tctx().cur.get();
+    const Value* lex = cur ? cur->find(type.s.copyText()) : nullptr;
+    return lex && lex->t == VT::Type;
 }
 
 // The class a type object names, when its `.new` is the plain default construction (plainNewClass's 1)
 ClassInfo* Interpreter::plainNewClassOf(const Value& t) {
     auto cit = t.t == VT::Type && !t.ext() && t.ofType().empty() ? classes_.find(t.s) : classes_.end();
     if (cit == classes_.end() || !cit->second) return nullptr;
-    const uint64_t key = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 2;   // (methodCall's memo)
+    const uint64_t key = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 3;   // (methodCall's memo)
     uint64_t k = cit->second->plainNewKey;
-    if ((k & ~uint64_t(3)) != key) cit->second->plainNewKey = k = key | (uint64_t)plainNewClass(*this, *cit->second);
-    return (k & 3) == 1 ? cit->second.get() : nullptr;
+    if ((k & ~uint64_t(7)) != key) cit->second->plainNewKey = k = key | (uint64_t)plainNewClass(*this, *cit->second);
+    return (k & 7) == 1 ? cit->second.get() : nullptr;   // (not a core type's name: a kernel asks with no scope)
 }
 
 // `.new` and `.bless` of a plain class, for methodCall: straight to the build,
@@ -273,14 +288,15 @@ Value Interpreter::constructLane(const Value& inv, const std::string& m, ValueLi
     else if (auto cit = classes_.find(inv.s); cit != classes_.end()) cls = &cit->second;
     if (!cls || !*cls) return Value();
     ClassInfo& ci = **cls;
-    const uint64_t key = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 2;
+    const uint64_t key = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 3;
     DecidedOnce<uint64_t>& memo = bless ? ci.plainBlessKey : ci.plainNewKey;
     uint64_t k = memo;
-    if ((k & ~uint64_t(3)) != key) {
+    if ((k & ~uint64_t(7)) != key) {
         k = key | (uint64_t)plainNewClass(*this, ci, bless);
         memo = k;
     }
     const unsigned kind = k & 3;   // 0 the general path, 1 plain, 2 plain with checks, 3 its own `new`
+    if (RAKUPP_UNLIKELY(k & 4) && inv.t == VT::Type && !coreNamedHere(inv)) return Value();
     if (kind == 3 && pristine() && !anyRevSwitch_) {
         bool junction = false;
         for (auto& a : args) if (a.t == VT::Array && isJunction(a)) { junction = true; break; }

@@ -42,8 +42,10 @@ Rakudo in the default lane and 25 more than 2× (60 and 36 in the review); six
 of the thirteen shapes are still not linear; one whole program is slower,
 `subcalln` (0.54 s against 0.30 s), and `multiwhere-steady` is level (0.80 s
 against 0.81 s). `tokenizer` (893) and `pipeline` (4,895, task 1.24) meet
-their targets. `records` 7,796, `wordfreq` 6,668 and `nbody` 12,664 do not:
-what has been done so far made the probes cheaper and moved these by 1 to 6%.
+their targets. `records` 5,840, `wordfreq` 6,668 and `nbody` 12,664 do not:
+what was done to the probes moved these by 1 to 6%, and `records` came down
+from 7,796 when a class named like a core type stopped taking the general
+path (task 2.5).
 
 ## Rules of the work
 
@@ -426,6 +428,15 @@ Gate: `str-contains-s` 5,454 → ≤ 2,400; `str-starts` 5,108 → ≤ 2,200;
 `arr-end-list` 4,715 → ≤ 2,000; `arr-shift-push` 7,919 → ≤ 3,500;
 `hash-keys-small` 11,627 → ≤ 6,000; `records` method-dispatch bucket 20% →
 ≤ 10%. **Size:** M.
+
+**Done so far (2026-12-18):** the bucket in `records` was not the built-in
+methods. The program's class is `Order`, which is also a core type's name,
+and the accessor and construction shortcuts refused every class whose name
+the setting knows. A class under a core type's bare name now takes both:
+`$p.x` 4,741 → 1,664 (the same as any class), `Order.new(x => $i)` 19,055 →
+6,915, `records` 7,799 → 5,840 Mi, and its dispatch bucket about 13%. What
+still reaches the chain there is `.split(',')`, `.Num` and `join`. The five
+probes above have not moved: the built-in methods themselves are next.
 
 ### 2.6 A prepared regex site and a lazy Match (Y6)
 

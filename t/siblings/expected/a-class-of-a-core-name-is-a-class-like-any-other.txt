@@ -1,0 +1,127 @@
+=== accessors-of-a-typed-class
+| 1c11False
+| 2c22False
+| 3c33True
+| 4c44True
+[exit 0]
+=== whatever-code-and-topic
+| (n s)(2 4 6)21(6 5)
+[exit 0]
+=== one-place-two-classes
+| 1Order 2Label 3Plain 9Order 
+| 1Order 2Label 3Plain 9Order 
+| 1Order 2Label 3Plain 9Order 
+[exit 0]
+=== every-kind-of-attribute
+| 053[1 2 3]{k => 1}07Label.new(a => 0, b => 5, n => 3, l => [1, 2, 3], h => {:k(1)}, w => 0)
+| 153[1 2 3]{k => 1}27Label.new(a => 1, b => 5, n => 3, l => [1, 2, 3], h => {:k(1)}, w => 2)
+| 253[1 2 3]{k => 1}47Label.new(a => 2, b => 5, n => 3, l => [1, 2, 3], h => {:k(1)}, w => 4)
+[exit 0]
+=== names-the-ladder-has-arms-for
+| vklemns
+| vklemns
+| vklemns
+[exit 0]
+=== many-names
+| 0AnyOrder 0AnyLabel 0AnyLock 0AnySignal 0AnyFormat 0AnyProc 0AnyKernel 0AnyCursor 0AnyThread 0AnyTap 0AnyVariable 0AnyEncoding 0AnyCompiler 0AnyOperator 0AnySequence 0AnyDistribution 
+| 1AnyOrder 1AnyLabel 1AnyLock 1AnySignal 1AnyFormat 1AnyProc 1AnyKernel 1AnyCursor 1AnyThread 1AnyTap 1AnyVariable 1AnyEncoding 1AnyCompiler 1AnyOperator 1AnySequence 1AnyDistribution 
+[exit 0]
+=== a-my-class-in-a-block
+| 0Order
+| 1Order
+| 2Order
+| Order::LessOrder::LessOrdercore
+[exit 0]
+=== the-core-type-beside-the-class
+| 0Order::MoreOrder::LessOrderTrue
+| 1Order::SameOrder::LessOrderTrue
+| 2Order::LessOrder::LessOrderTrue
+[exit 0]
+=== a-type-object-carried-out-of-scope
+| 1
+| 2Label
+| 2Label
+[exit 0]
+=== a-kid-of-it
+| 01o0kTrueKid(Kid Order)
+| 11o1kTrueKid(Kid Order)
+| 21o2kTrueKid(Kid Order)
+[exit 0]
+=== a-role-brings-attributes
+| 5100True1
+| 5101True1
+| 5102True1
+[exit 0]
+=== BUILD-and-TWEAK
+| 0b0tb0t
+| 1b1tb0t
+| 2b2tb0t
+[exit 0]
+=== a-new-of-its-own
+| 12Label.new(x => 1)
+| 24Label.new(x => 2)
+| 36Label.new(x => 3)
+[exit 0]
+=== bless-asked-straight
+| 037Order.new(id => Any, n => 0)
+| 137Order.new(id => Any, n => 1)
+| 237Order.new(id => Any, n => 2)
+[exit 0]
+=== what-the-construction-refuses
+| X::TypeCheck::Assignment X::Constructor::Positional X::Attribute::Required X::TypeCheck::Assignment Int 
+| X::TypeCheck::Assignment X::Constructor::Positional X::Attribute::Required X::TypeCheck::Assignment Int 
+[exit 0]
+=== what-an-instance-refuses
+| X::Method::NotFound X::Method::NotFound X::Assignment::RO X::AdHoc X::AdHoc 
+| X::Method::NotFound X::Method::NotFound X::Assignment::RO X::AdHoc X::AdHoc 
+[exit 0]
+=== each-question-of-an-instance
+| TrueTrueTrueFalseTrueTrueOrderOrderTrueFalseFalse
+| TrueTrueTrueFalseTrueTrueOrderOrderTrueFalseFalse
+| TrueTrueTrueFalseTrueTrueOrderOrderTrueFalseFalse
+[exit 0]
+=== typed-places
+| 0822X::TypeCheck::Binding::ParameterX::TypeCheck::Assignment
+| 1822X::TypeCheck::Binding::ParameterX::TypeCheck::Assignment
+| 2822X::TypeCheck::Binding::ParameterX::TypeCheck::Assignment
+[exit 0]
+=== clone-and-compare
+| 013TrueFalseFalseLabel
+| 114TrueFalseFalseLabel
+| 215TrueFalseFalseLabel
+[exit 0]
+=== a-method-of-the-accessor-s-name
+| m12m1kk
+| m12m1kk
+| m12m1kk
+[exit 0]
+=== a-method-added-later
+[exit 1 X::AdHoc]
+=== declared-by-EVAL
+| 1
+| 1
+| 91
+| 1
+[exit 0]
+=== nested-in-a-package
+| 034M::OrderOrder::Less
+| 134M::OrderOrder::Less
+| 234M::OrderOrder::Less
+[exit 0]
+=== a-shadow-in-an-inner-block
+| 20 10
+| 21 11
+| 22 12
+[exit 0]
+=== a-mixin-on-an-instance
+| 12r27Order+{R}
+| 12r27Order+{R}
+| r2r27Order+{R}
+[exit 0]
+=== in-the-settings-packages
+| 10p0nX::Mine
+| 11p1nX::Mine
+| 12p2nX::Mine
+[exit 0]
+=== a-name-the-setting-keeps-as-a-type-of-its-own
+[exit 1 X::Constructor::Positional]

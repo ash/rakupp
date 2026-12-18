@@ -1,0 +1,63 @@
+# A class a program declares under a core type's name (`class Order`, `class
+# Label`, `class Lock`) is the program's class: its accessors and its default
+# `.new` answer what any other class's do, and as cheaply. The accessor and
+# construction lanes refused every such name, so each `$o.id` walked the whole
+# method ladder (`records`, whose class is `Order`, spent a quarter of its
+# instructions there). The name means the class only where the declaration is
+# in scope; outside a `my class` it is the core type again. A class in one of
+# the setting's packages (`X::…`, `IO::…`) still takes the general path.
+# BOTTLENECK-PLAN task 2.5.
+=== accessors-of-a-typed-class
+class Order { has Int $.id; has Str $.customer; has Num $.amount; method big { $!amount > 2e0 } }; my @o = (1 .. 4).map: { Order.new(id => $_, customer => "c$_", amount => $_.Num) }; for @o -> $o { say $o.id, $o.customer, $o.amount, $o.big }
+=== whatever-code-and-topic
+class Order { has Int $.id; has Str $.region; has Num $.amount }; my @o = (1 .. 6).map: { Order.new(id => $_, region => <n s>[$_ % 2], amount => $_.Num) }; my %by; %by{.region}.push: $_ for @o; say %by.keys.sort, %by<n>.map(*.id), @o.map(*.amount).sum, @o.sort(-*.amount).head(2).map(*.id)
+=== one-place-two-classes
+class Order { has $.id = 1 }; class Label { has $.id = 2 }; class Plain { has $.id = 3 }; for ^3 { for Order.new, Label.new, Plain.new, Order.new(id => 9) { print .id, .^name, " " }; print "\n" }
+=== every-kind-of-attribute
+class Label { has $.a; has $.b = 5; has Int $.n = 3; has @.l; has %.h; has $.w is rw; has $!p = 7; method p { $!p } }; for ^3 { my $x = Label.new(a => $_, l => (1, 2), h => {k => 1}); $x.w = $_ * 2; $x.l.push(3); say $x.a, $x.b, $x.n, $x.l, $x.h, $x.w, $x.p, $x.raku }
+=== names-the-ladder-has-arms-for
+class Format { has $.value = "v"; has $.key = "k"; has $.list = "l"; has $.elems = "e"; has $.message = "m"; has $.name = "n"; has $.Str = "s" }; for ^3 { my $f = Format.new; say $f.value, $f.key, $f.list, $f.elems, $f.message, $f.name, $f.Str }
+=== many-names
+class Order { has $.x }; class Label { has $.x }; class Lock { has $.x }; class Signal { has $.x }; class Format { has $.x }; class Proc { has $.x }; class Kernel { has $.x }; class Cursor { has $.x }; class Thread { has $.x }; class Tap { has $.x }; class Variable { has $.x }; class Encoding { has $.x }; class Compiler { has $.x }; class Operator { has $.x }; class Sequence { has $.x }; class Distribution { has $.x }; for ^2 { for Order, Label, Lock, Signal, Format, Proc, Kernel, Cursor, Thread, Tap, Variable, Encoding, Compiler, Operator, Sequence, Distribution -> \T { print T.new(x => $_).x, T.new.x.raku, T.^name, " " }; print "\n" }
+=== a-my-class-in-a-block
+{ my class Order { has $.id }; for ^3 { say Order.new(id => $_).id, Order.new.^name } }; say Order::Less.raku, (1 <=> 2).raku, Order.^name, (try { Order.new(id => 1).id }) // "core"
+=== the-core-type-beside-the-class
+class Order { has $.id }; for ^3 { say Order.new(id => $_).id, (1 <=> $_).raku, Less.raku, More.^name, (2 <=> 1) === More }
+=== a-type-object-carried-out-of-scope
+my $t; { my class Label { has $.x = 4 }; $t = Label; say $t.new(x => 1).x }; for ^2 { say (try { $t.new(x => 2).x }) // "gone", $t.^name }
+=== a-kid-of-it
+class Order { has $.id; method label { "o$!id" } }; class Kid is Order { has $.extra = 1; method label { callsame() ~ "k" } }; for ^3 { my $k = Kid.new(id => $_); say $k.id, $k.extra, $k.label, $k ~~ Order, $k.^name, Kid.^mro.map(*.^name).head(2) }
+=== a-role-brings-attributes
+role R { has $.r = 5; method rr { $!r * 2 } }; class Lock does R { has $.x }; for ^3 { my $l = Lock.new(x => $_); say $l.r, $l.rr, $l.x, $l ~~ R, Lock.new(r => 1).r }
+=== BUILD-and-TWEAK
+class Signal { has $.x; has $.y; submethod BUILD(:$!x = 0) { $!y = "b$!x" }; submethod TWEAK { $!y ~= "t" } }; for ^3 { my $s = Signal.new(x => $_); say $s.x, $s.y, Signal.new.y }
+=== a-new-of-its-own
+class Label { has $.x; method new($x) { self.bless(:$x) } }; class Format { has $.x; method new(*%h) { self.bless(x => %h<x> * 2) } }; for 1 .. 3 { say Label.new($_).x, Format.new(x => $_).x, Label.new($_).raku }
+=== bless-asked-straight
+class Order { has $.id; has Int $.n = 3 }; for ^3 { say Order.bless(id => $_).id, Order.bless.n, Order.new.bless(id => 7).id, Order.bless(n => $_).raku }
+=== what-the-construction-refuses
+class Order { has Int $.id; has $.req is required; has Str:D $.s = "d" }; for ^2 { for (-> { Order.new(id => "x", req => 1) }, -> { Order.new(1) }, -> { Order.new(id => 1) }, -> { Order.new(req => 1, s => Str) }, -> { Order.new(req => 1, zork => 2).id.raku }) -> &f { print (try f()) // $!.^name, " " }; print "\n" }
+=== what-an-instance-refuses
+class Label { has $.x; has $!p }; my $l = Label.new(x => 1); for ^2 { for (-> { $l.nosuch }, -> { $l.p }, -> { $l.x = 5 }, -> { $l.x(1) }, -> { Label.x }) -> &f { print (try { f(); "ok" }) // $!.^name, " " }; print "\n" }
+=== each-question-of-an-instance
+class Order { has $.id }; my $o = Order.new(id => 1); for ^3 { say $o ~~ Order, $o.isa(Order), $o.defined, Order.defined, $o.DEFINITE, $o.WHAT === Order, $o.^name, $o.WHAT.^name, $o ~~ Any, $o ~~ Int, $o.isa(Int) }
+=== typed-places
+class Order { has $.id }; sub f(Order $o) { $o.id }; sub g(--> Order) { Order.new(id => 8) }; my Order $v = Order.new(id => 2); my $five = 5; class Has { has Order $.o }; for ^3 { say f(Order.new(id => $_)), g().id, $v.id, Has.new(o => $v).o.id, (try { f($five) }) // $!.^name, (try { $v = $five; 1 }) // $!.^name }
+=== clone-and-compare
+class Label { has $.x; has @.l }; my $a = Label.new(x => 1, l => (1, 2)); for ^3 { my $b = $a.clone(x => $_); $b.l.push($_); say $b.x, $a.x, $a.l.elems, $a === $a, $a === $b, $a eqv Label.new(x => 1, l => (1, 2)), $b.^name }
+=== a-method-of-the-accessor-s-name
+class Order { has $.id = 1; has $.n = 2; method id { "m" ~ $!id } }; class Kid is Order { method n { "k" } }; for ^3 { say Order.new.id, Order.new.n, Kid.new.id, Kid.new.n, Kid.new(n => 5).n }
+=== a-method-added-later
+class Label { has $.x = 1; has $.y = 2 }; my $l = Label.new; for ^4 { say $l.x, $l.y, (try $l.z) // "no"; if $_ == 1 { Label.^add_method("z", method { "added" ~ $!x }); Label.^compose } }
+=== declared-by-EVAL
+use MONKEY-SEE-NO-EVAL; class Plain { has $.x = 1 }; my $p = Plain.new; for ^3 { say $p.x; EVAL 'class Signal { has $.s = 9 }; say Signal.new.s, Signal.new(s => 1).s' if $_ == 1 }
+=== nested-in-a-package
+module M { class Order { has $.id }; class Lock { has $.x = 3 } }; class Outer { class Label { has $.v = 4 }; method m { Label.new.v } }; for ^3 { say M::Order.new(id => $_).id, M::Lock.new.x, Outer.new.m, M::Order.^name, Order::Less.raku }
+=== a-shadow-in-an-inner-block
+class Label { has $.a = 1 }; for ^3 { { my class Label { has $.b = 2 }; print Label.new.b, Label.new(b => $_).b, " " }; say Label.new.a, Label.new(a => $_).a }
+=== a-mixin-on-an-instance
+role R { has $.extra = 7; method id { "r" } }; class Order { has $.id = 1; has $.n = 2 }; my $o = Order.new; my $q = Order.new but R; for ^3 { say $o.id, $o.n, $q.id, $q.n, $q.extra, $q.^name; $o does R if $_ == 1 }
+=== in-the-settings-packages
+class X::Mine { has $.id = 1; has $.payload = 2 }; class IO::Mine { has $.path = "p"; has $.id = 3 }; class Pod::Mine { has $.name = "n" }; for ^3 { say X::Mine.new.id, X::Mine.new(payload => $_).payload, IO::Mine.new.path, IO::Mine.new(id => $_).id, Pod::Mine.new.name, X::Mine.^name }
+=== a-name-the-setting-keeps-as-a-type-of-its-own
+class Version { has $.x = 1 }; class Pair { has $.left = 2 }; class Match { has $.m = 3 }; for ^3 { say Version.new.x, Version.new(x => $_).x, Pair.new.left, Match.new(m => $_).m, (a => 1).^name, v1.2.^name, ("a" ~~ /a/).^name }

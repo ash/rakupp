@@ -6015,11 +6015,14 @@ static bool kvFamilyAnswersList(const Value& inv, const std::string& m) {
 // ladder that the accessor arm in methodCallPart2 sits at the bottom of. Only
 // for a class none of whose ancestors is a built-in or answers an accessor
 // name specially there: X::AdHoc (`message`/`payload`), RakuAST nodes and the
-// PseudoStash, which all live on that slow path.
+// PseudoStash, which all live on that slow path, as does a class in one of the
+// setting's packages (`X::…`, `IO::…`, `Pod::…`). A class the program declared
+// under a core type's bare name (`class Order`, `class Label`) is its own
+// class: the ladder has no arm for an object of it.
 static bool plainAccessorClass(ClassInfo& ci) {
     if (!ci.decl || ci.isRole || !ci.repr.empty() || ci.awaitingCompose) return false;
     const std::string& n = ci.name;
-    if (isKnownTypeName(n) || isRakuAstName(n) || n == "PseudoStash") return false;
+    if ((n.find(':') != std::string::npos && isKnownTypeName(n)) || isRakuAstName(n) || n == "PseudoStash") return false;
     std::function<bool(const ClassInfo*)> plain = [&](const ClassInfo* c) -> bool {
         if (!c) return true;
         if (!c->nativeParent.empty() || c->name == "X::AdHoc") return false;

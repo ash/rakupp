@@ -704,3 +704,5 @@ a-multi-call-is-as-plain-as-its-candidate/in-a-sub-of-a-lone-method
 a-multi-call-is-as-plain-as-its-candidate/nextcallee-then-callsame
 a-multi-call-is-as-plain-as-its-candidate/nextcallee-then-nextcallee
 an-object-is-built-the-same-by-its-own-new/an-enum-with-a-role
+a-class-of-a-core-name-is-a-class-like-any-other/a-my-class-in-a-block
+a-class-of-a-core-name-is-a-class-like-any-other/what-an-instance-refuses

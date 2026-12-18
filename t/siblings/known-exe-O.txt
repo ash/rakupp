@@ -71,3 +71,7 @@ a-multi-call-is-as-plain-as-its-candidate/in-a-sub-two-calls-down
 a-multi-call-is-as-plain-as-its-candidate/multiple-inheritance
 a-multi-call-is-as-plain-as-its-candidate/nextsame-in-a-sub-a-candidate-calls
 a-multi-call-is-as-plain-as-its-candidate/through-the-name-of-the-redispatcher
+a-class-of-a-core-name-is-a-class-like-any-other/a-new-of-its-own
+a-class-of-a-core-name-is-a-class-like-any-other/in-the-settings-packages
+a-class-of-a-core-name-is-a-class-like-any-other/many-names
+a-class-of-a-core-name-is-a-class-like-any-other/names-the-ladder-has-arms-for
