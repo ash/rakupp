@@ -49,9 +49,13 @@ static bool laneArgShape(const Expr* a) {
 
 // The lane a lean call's site may take, from what is written there, noted on
 // the node before the call is known to be lean (fatalCheckedMethodCall
-// decides both at once): 1, its leanCall
+// decides both at once): 1, its leanCall. 7 for the four that make an Array of
+// an undefined invocant (`%h<k>.push: 1`): leanMethodCall hands such an
+// invocant, and no other, to the arms evalMethodCallExpr has for them.
 signed char Interpreter::leanWithLane(const MethodCall* mc) {
-    const unsigned id = coreLaneOf(mc->method, mc->args.size());
+    const std::string& m = mc->method;
+    if (opEq(m, "push") || opEq(m, "append") || opEq(m, "unshift") || opEq(m, "prepend")) return 7;
+    const unsigned id = coreLaneOf(m, mc->args.size());
     if (id && (mc->args.empty() || laneArgShape(mc->args[0].get()))) mc->coreLane = (signed char)id;
     return 1;
 }

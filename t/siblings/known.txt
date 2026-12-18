@@ -715,3 +715,10 @@ a-built-in-method-answers-the-same-however-the-call-reaches-it/a-type-object-sea
 a-built-in-method-answers-the-same-however-the-call-reaches-it/an-argument-they-do-not-take
 a-built-in-method-answers-the-same-however-the-call-reaches-it/an-undefined-needle
 a-built-in-method-answers-the-same-however-the-call-reaches-it/split-by-a-junction
+a-push-is-the-same-push-wherever-it-is-written/a-Seq-or-a-Pair-pushed-onto
+a-push-is-the-same-push-wherever-it-is-written/a-hash-pushed-an-odd-item
+a-push-is-the-same-push-wherever-it-is-written/a-named-argument-is-no-element
+a-push-is-the-same-push-wherever-it-is-written/a-program-s-own-push
+a-push-is-the-same-push-wherever-it-is-written/a-push-that-calls-the-next-one-twice
+a-push-is-the-same-push-wherever-it-is-written/a-scalar-attribute-made-an-array
+a-push-is-the-same-push-wherever-it-is-written/a-type-object-or-Nil-pushed-onto

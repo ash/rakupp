@@ -449,18 +449,21 @@ Instructions, on the walk:
 | `str-contains-s` | 5,467 | 2,426 | 2,400 |
 | `str-starts` | 5,118 | 2,360 | 2,200 |
 | `arr-end-list` | 4,714 | 1,629 | 2,000 |
-| `arr-shift-push` | 8,048 | 3,773 | 3,500 |
+| `arr-shift-push` | 8,048 | 3,463 | 3,500 |
 | `hash-keys-small` | 11,537 | 5,137 | 6,000 |
 | `str-index` | 4,928 | 1,902 | |
 | `str-split` | 38,540 | 21,269 | |
-| `arr-push-pop` | 7,313 | 3,624 | |
+| `arr-push-pop` | 7,313 | 3,318 | |
+| `arr-push` | 3,008 | 2,696 | |
 | `records`, Mi | 5,848 | 5,351 | 5,500 |
 
-Three gates are missed, by 1, 7 and 8%. What a `.contains` still pays is no
+Two gates are missed, by 1 and 7%. What a `.contains` still pays is no
 longer the method: reading `$t` is 230 instructions and the `if` around it
-250, against 130 for the search. In `arr-shift-push` half of what is left is
-the `.push`, which no lane takes yet: it goes through `evalMethodCallExpr`
-because that has arms for a push onto an undefined invocant.
+250, against 130 for the search. `.push`, `.append`, `.unshift` and
+`.prepend` went through `evalMethodCallExpr` whatever they were called on,
+because it has arms for a push onto an undefined invocant; they take the
+short call path now and only such an invocant is handed to those arms.
+A lane for the push itself is still owed.
 
 The lanes so far: `contains`, `starts-with`, `ends-with`, `index` and `split`
 with one Str; `Num`, `chars`; `elems`, `end`, `shift`, `pop`; `keys`. The

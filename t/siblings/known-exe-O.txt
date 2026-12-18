@@ -77,3 +77,6 @@ a-class-of-a-core-name-is-a-class-like-any-other/many-names
 a-class-of-a-core-name-is-a-class-like-any-other/names-the-ladder-has-arms-for
 a-built-in-method-answers-the-same-however-the-call-reaches-it/a-keys-result-is-read-once
 a-built-in-method-answers-the-same-however-the-call-reaches-it/a-split-result-is-read-once
+a-push-is-the-same-push-wherever-it-is-written/a-junction-of-slots
+a-push-is-the-same-push-wherever-it-is-written/a-type-object-or-Nil-pushed-onto
+a-push-is-the-same-push-wherever-it-is-written/while-the-array-is-being-read

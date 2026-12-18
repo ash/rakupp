@@ -9462,8 +9462,7 @@ static bool leanCallShape(const MethodCall* mc) {
     if (m.empty() || m[0] == '&' || m.find("::") != std::string::npos || m.rfind("write-", 0) == 0) return false;
     static const std::unordered_set<std::string> special = {
         "map", "grep", "name", "dynamic", "make", "freeze", "splice", "subst-mutate", "DEFINITE", "VAR",
-        "WHAT", "WHO", "HOW", "WHERE", "BIND-POS", "BIND-KEY", "ASSIGN-POS", "ASSIGN-KEY",
-        "push", "append", "unshift", "prepend"};
+        "WHAT", "WHO", "HOW", "WHERE", "BIND-POS", "BIND-KEY", "ASSIGN-POS", "ASSIGN-KEY"};
     return !special.count(m) && !Interpreter::bareReaderShape(mc);   // (…or a reader over bare values: its blocks)
 }
 
@@ -9496,7 +9495,8 @@ Value Interpreter::leanMethodCall(MethodCall* mc) {
         (inv.t == VT::Array && ((inv.isList && inv.seqTok()) || isJunction(inv))) || inv.t == VT::Whatever ||
         (inv.t == VT::Code && inv.code() && inv.code()->ci().isWhateverCode) ||
         (inv.t == VT::Str && (inv.hashKind == "Buf" || inv.hashKind == "Blob" || inv.hashKind == "CArray")) ||
-        (inv.t != VT::Object && touched(Touch::Ext)) || uninitMethodShape(mc, inv);
+        (inv.t != VT::Object && touched(Touch::Ext)) || uninitMethodShape(mc, inv) ||
+        (RAKUPP_UNLIKELY(mc->leanCall == 7) && (inv.t == VT::Any || inv.t == VT::Nil || inv.t == VT::Type));   // (a push makes the Array)
     if (special) return evalMethodCallExpr(mc, &inv);
     struct RwInvG { ExecContext& t; Expr* prev; ~RwInvG() { t.rwInvocantExpr = prev; } } rwInvG{tctx(), tctx().rwInvocantExpr};
     tctx().rwInvocantExpr = mc->inv.get();
@@ -9517,7 +9517,8 @@ Value Interpreter::leanMethodCall(MethodCall* mc) {
 Value Interpreter::fatalCheckedMethodCall(Expr* e) {
     auto* mc = static_cast<MethodCall*>(e);
     // (3 is 1 for a `.defined` or an `.isa`, which a class may answer for its
-    // instances: siteClassAnswer. 5 is 1 for a `.value` or a `.key`: valueOrKey.)
+    // instances: siteClassAnswer. 5 is 1 for a `.value` or a `.key`: valueOrKey.
+    // 7 is 1 for a `.push` and its kin, which evalMethodCallExpr has arms for.)
     if (mc->leanCall < 0)   // (leanWithLane: 1, and the built-in method's lane noted: CoreLanes.cpp)
         mc->leanCall = methodPlaces(mc) ? 0 : !leanCallShape(mc) ? metaAskShape(mc)
                      : mc->method == "isa" || mc->method == "defined" ? 3 : mc->method == "value" || mc->method == "key" ? 5 : leanWithLane(mc);

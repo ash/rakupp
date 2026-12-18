@@ -1,0 +1,76 @@
+# `@a.push: $x`, and `.append`, `.unshift`, `.prepend`: the call went the long
+# way through evalMethodCallExpr for every invocant, because that routine has
+# arms for a push onto an undefined one (`%h<k>.push: 1` makes the Array).
+# It now takes the short way that every other method call takes, and only an
+# undefined invocant, a junction or a Buf is handed to those arms.
+# The class: the four mutators do what they did for every kind of invocant
+# (an Array of any type, a Hash, an undefined slot, a type object, a List, a
+# Buf, an object with a `push` of its own), every shape of argument, and
+# every way the call is written or reached.
+# BOTTLENECK-PLAN task 2.5.
+=== the-four-on-a-plain-array
+my @a; for ^3 { @a.push: $_; @a.push($_, 'x'); @a.append: $_, $_; @a.unshift: -$_; @a.prepend: 'p', 'q' }; say @a, @a.elems; my @b = 1, 2; say @b.push(3).raku, @b.append(4).elems, @b.unshift(0)[0], @b.prepend(-1).WHAT, @b.push(5) === @b, @b.push(6).push(7).append(8, 9).raku
+=== every-shape-of-argument
+my @a; my @src = 1, 2; my $item = [3, 4]; for ^2 { @a = (); @a.push: @src; @a.push: $item; @a.push: (5, 6); @a.push: 7 .. 9; @a.push: |@src; @a.push: (10, 11).Seq; @a.push: (); @a.push: Nil; @a.push: Int; @a.push: slip(12, 13); say @a.raku; @a = (); @a.append: @src; @a.append: $item; @a.append: (5, 6); @a.append: 7 .. 9; @a.append: |@src; @a.append: (10, 11).Seq; @a.append: (); @a.append: Nil; @a.append: [14], [15]; say @a.raku; @a = 0,; @a.unshift: @src; @a.unshift: 5, 6; @a.prepend: @src; @a.prepend: (7, 8), 9; say @a.raku }
+=== pairs-and-named-arguments
+my @a; for ^2 { @a = (); @a.push: (a => 1); @a.push: 'b' => 2; @a.push: (:c(3)); @a.push: %(d => 4); @a.push: {e => 5}; say @a.raku, @a.elems }
+=== a-named-argument-is-no-element
+my @a = 1, 2; for ^2 { say (try { @a.push: f => 6; @a.elems }) // $!.^name; say (try { @a.push(:g); @a.elems }) // $!.^name; say (try { @a.append: h => 7; @a.elems }) // $!.^name; say (try { @a.unshift(:x, 5); @a.elems }) // $!.^name }
+=== no-argument-and-what-comes-back
+my @a = 1, 2; for ^2 { say @a.push.raku, @a.append.raku, @a.unshift.raku, @a.prepend.raku, @a.push() === @a, (@a.push: 3).VAR.^name, @a.push(4).elems }
+=== an-undefined-slot-becomes-an-array
+my %h; my @m; my $x; my $y; my $z; my $w; for ^2 { %h<k>.push: $_; %h<a>.append: 1, 2; %h<u>.unshift: 'u'; %h<p>.prepend: 8, 9; @m[1].push: $_; @m[3].append: 5, 6; $x.push: 7; $y.append: 1, 2; $z.unshift: 0; $w.prepend: 3, 4; %h<n><d>.push: 'deep'; @m[5][1].push: 'deeper' }; say %h.sort.raku, @m.raku, $x.raku, $y.raku, $z.raku, $w.raku
+=== typed-and-other-undefined-invocants
+my Array $t; my @aoa; my Array of Int @typed; my Int @ints; my %of-arrays; my Any $any; for ^2 { $t.push: 1; @aoa[0].append: 1, 2; @typed[0].push: 3; %of-arrays{'k' ~ $_}.push: $_; $any.push: 'a'; say (try { @typed[1].push: 'x'; 'took' }) // $!.^name }; say $t.raku, @aoa.raku, @typed.raku, %of-arrays.sort.raku, $any.raku
+=== a-type-object-or-Nil-pushed-onto
+my $nil = Nil; for ^2 { say (try { $nil.push: 1; $nil.raku }) // $!.^name; say (try { Array.push(1).raku }) // $!.^name; say (try { Any.push(1).raku }) // $!.^name; say (try { Int.push(1).raku }) // $!.^name; say (try { Nil.push(1).raku }) // $!.^name; say (try { Array.append(1, 2).raku }) // $!.^name }
+=== a-hash-takes-pairs
+my %h; for ^2 { %h.push: a => 1; %h.push: (b => 2); %h.push: 'c', 3; %h.append: a => 4, a => 5; %h.push: (d => 6, e => 7); say %h.sort.raku }; my %typed{Int}; %typed.push: 1 => 'x'; %typed.push: 1 => 'y'; say %typed.raku; my Int %vals; say (try { %vals.push: a => 'no'; 'took' }) // $!.^name
+=== a-hash-pushed-an-odd-item
+my %h; for ^2 { say (try { %h.push: 'odd'; 'took' }) // $!.^name; say (try { %h.unshift: 1; 'took' }) // $!.^name, (try { %h.prepend: a => 1; 'took' }) // $!.^name }
+=== what-cannot-be-pushed-onto
+my $l = (1, 2); my $r = 1 .. 3; my $str = 'abc'; my $n = 5; my @shaped[2] = 1, 2; for ^2 { for (-> { $l.push: 3 }, -> { $l.append: 3 }, -> { $l.unshift: 3 }, -> { $l.prepend: 3 }, -> { $r.push: 4 }, -> { $str.push: 'd' }, -> { $n.push: 6 }, -> { @shaped.push: 3 }, -> { @shaped.unshift: 3 }, -> { (1, 2).push: 3 }, -> { ().push: 1 }, -> { 'x'.append: 1 }, -> { True.push: 1 }) -> &f { print (try { f(); 'took' }) // $!.^name, ' ' }; print "\n" }
+=== a-Seq-or-a-Pair-pushed-onto
+my $s = (1, 2).Seq; for ^2 { say (try { $s.push: 3; 'took' }) // $!.^name, (try { (a => 1).push: 2; 'took' }) // $!.^name, (try { (1, 2).Seq.append: 3; 'took' }) // $!.^name, (try { (1, 2).map(* + 1).unshift: 0; 'took' }) // $!.^name }
+=== typed-native-and-defaulted-arrays
+my Int @t; my int @n; my num @f; my str @s; my Str @u; my @d is default(7); my Int:D @dd; my Int() @co; for ^2 { @t.push: $_; @n.push: $_, 300; @f.push: 1.5e0; @s.push: 'x'; @u.append: 'a', 'b'; @d.push: $_; @n.unshift: 9; @t.prepend: -1; @co.push: '42'; for (-> { @t.push: 'str' }, -> { @n.push: 'str' }, -> { @f.push: 1 }, -> { @s.push: 1 }, -> { @u.append: 'ok', 2 }, -> { @dd.push: Int }, -> { @t.unshift: 1.5 }, -> { @n.append: (1, 'x') }) -> &f { print (try { f(); 'took' }) // $!.^name, ' ' }; print "\n" }; say @t.raku, @n.raku, @f.raku, @s.raku, @u.raku, @d.raku, @co.raku, @d[9], @n.WHAT, @t.WHAT
+=== native-values-and-big-ones
+my @a; my int $i = 5; my num $f = 1.5e0; my str $s = 'nat'; my int8 $small = 100; for ^2 { @a.push: $i; @a.push: $f; @a.push: $s; @a.push: $small; @a.push: 2 ** 70; @a.push: 1/3; @a.push: <42>; @a.push: 3+4i }; say @a.map(*.^name).unique, @a.elems; @a[0] = 2 ** 70; @a[1] = 'x'; say @a[^3].raku; $i = 6; say @a[4]
+=== a-buf-grows
+my $b = Buf.new(1); my $blob = Blob.new(1, 2); my buf16 $w .= new(1); for ^2 { $b.push: 2; $b.append: 3, 4; $b.unshift: 0; $b.prepend: 9, 8; $b.push: Buf.new(5, 6); $w.push: 65536 + $_; say (try { $blob.push: 3; 'took' }) // $!.^name; say (try { $b.push: 'x'; 'took' }) // $!.^name }; say $b.raku, $w.raku, $blob.raku
+=== a-junction-of-slots
+my %h; my @a = [1], [2]; for ^2 { %h{ any <a b> }.push: 42; (@a[0] | @a[1]).push: 9 }; say %h.keys.sort, %h<a>.elems, %h<b>.elems, @a.raku
+=== an-object-with-a-push-of-its-own
+class Stack { has @.items; method push($x) { @!items.push: $x; self }; method append(*@x) { @!items.append: @x; self }; method unshift($x) { 'my unshift' } }; class H { has @.e; multi method push(H:U $h is rw: $v) { $h = H.new; $h.push($v) }; multi method push(H:D: $v) { @!e.push: $v; self } }; class L is Array { method push(|c) { 'L push' } }; for ^2 { my $s = Stack.new; say $s.push(1).push(2).append(3, 4).items, $s.unshift(0); my H $h; $h.push(3); $h.push(4); say $h.e; my $l = L.new(1, 2); say $l.push(3), $l.append(4).elems, $l.elems, $l.WHAT; say (try { Stack.new.prepend(1) }) // $!.^name }
+=== a-push-that-calls-the-next-one-twice
+class Stack { has @.items; method push($x) { @!items.push: $x; self } }; class Kid is Stack { method push($x) { callsame; callwith($x * 10) } }; class One is Stack { method push($x) { callwith($x + 1) } }; for ^2 { say Kid.new.push(1).raku, One.new.push(1).items }
+=== roles-and-mixins
+role Counted { has $.pushes is rw = 0; method push(|c) { $!pushes++; callsame } }; role Loud { method append(|c) { 'loud' } }; my @a does Counted; my @b = 1, 2; @b does Loud; my $plain = [1, 2] but Loud; for ^3 { @a.push: $_; @a.append: $_ }; say @a.raku, @a.pushes, @b.append(3), @b.push(4).raku, $plain.append(5), $plain.push(6).raku
+=== attributes-and-accessors
+class Q { has @.q; has %.h; has $.s; has @!priv; method add($x) { @!q.push: $x; @!priv.push: $x * 2; %!h<k>.push: $x; $!s.push: $x; self }; method priv { @!priv }; method both($x) { self.q.push: $x; @.q.append: $x, $x; self } }; for ^2 { my $o = Q.new; $o.add(1).add(2).both(3); $o.q.push: 9; $o.h<z>.append: 7, 8; say $o.q, $o.priv, $o.h.sort.raku, $o.s.elems, $o.s.WHAT, Q.new(q => (1, 2)).add(3).q }
+=== a-scalar-attribute-made-an-array
+class Q { has $.s; has $.t is rw; method add($x) { $!s.push: $x; $!t.append: $x, $x; self } }; for ^2 { my $o = Q.new.add(1).add(2); say $o.s.raku, $o.t.raku, $o.s.VAR.^name }
+=== the-same-array-under-other-names
+my @a = 1, 2; my @bound := @a; my $ref = @a; my @copy = @a; my $item = $@a; sub by-param(@p) { @p.push: 'p' }; sub by-copy(@p is copy) { @p.push: 'c'; @p.elems }; sub by-scalar($s) { $s.push: 's' }; sub by-slurpy(*@s) { @s.push: 'x'; @s.elems }; sub by-raw(\r) { r.push: 'r' }; for ^2 { @bound.push: 'b'; $ref.push: 'ref'; $item.append: 'i', 'j'; by-param(@a); say by-copy(@a), by-slurpy(@a); by-scalar(@a); by-raw(@a); @copy.unshift: 0 }; say @a.raku, @copy.raku, @a.elems
+=== every-way-to-write-the-call
+my @a; my $m = 'push'; my &f = *.push(7); my @aoa = [1], [2]; for ^2 { @a.push(1); @a.push: 2; push @a, 3; push(@a, 4); @a."$m"(5); @a.?push(6); f(@a); @a.&push(8); .push: 9 given @a; @a.push: $_ for 10, 11; @aoa».push(0); @aoa>>.append(1, 2); (@a).push(12); @a.Array::push(13); append @a, 14, 15; unshift @a, 0; prepend @a, -2, -1; with @a { .push(16) }; @a.push: do { 17 }; @a.push(18,); @a.push: (19 if True) }; say @a.raku, @aoa.raku
+=== assigning-the-call
+my @a = 1, 2; my $x = [1, 2]; my $l = (1, 2); my @src = 3, 4; for ^2 { @a .= push(3); $x .= append(4, 5); @a.=unshift(0); say @a.raku, $x.raku, (try { $l .= push(3); 'took' }) // $!.^name; my @got = @a.push: 9; @got.push: 10; say @got.elems, @a.elems; my ($p, $q) = @src.push: 5; say $p, $q; my $r := @src.push(6); $r.push(7); say @src.elems }
+=== an-argument-that-touches-the-array
+my @a = 1, 2, 3; for ^2 { @a.push: @a.shift; @a.push: @a.elems; @a.push: @a[0]; @a.unshift: @a.pop; @a.append: @a.reverse.head(2); @a.push: @a.push(0).elems; @a.push: (@a.pop, @a.pop).sum }; say @a.raku; my @self = 1, 2; @self.push: @self; say @self.elems, @self[2].elems, @self[2][2].elems; my @twice = 1, 2; @twice.append: @twice; say @twice
+=== containers-of-what-was-pushed
+my @a; my $v = 1; my @src = 1, 2; my %h = k => 1; for ^1 { @a.push: $v; @a.push: @src; @a.push: %h; @a.append: @src; @a.push: $v + 0; $v = 99; @src[0] = 'changed'; %h<k> = 'changed' }; say @a.raku; @a[0] = 'mine'; say $v; my @b; my $w := @b; @b.push: my $fresh = 5; $fresh = 6; say @b; my @c; @c.push: $_ for 1, 2; $_++ for @c; say @c; my @d; for 1, 2 -> $e is copy { @d.push: $e; $e = 0 }; say @d
+=== holes-lazy-and-endless
+my @h; @h[3] = 1; @h.push: 2; @h.unshift: 0; say @h.raku, @h.elems; my @l = lazy 1 .. 3; @l.push: 4; say @l.elems, @l.is-lazy; my @r = 1, 2; for (-> { @r.append: 1 .. * }, -> { @r.push: 1 .. * }, -> { @r.append: lazy 1, 2 }, -> { @r.prepend: (1 .. *) }, -> { @r.push: (1, 2, 3).map(* + 1) }, -> { @r.append: (1, 2, 3).map(* + 1) }) -> &f { print (try { f(); @r.elems }) // $!.^name, ' ' }; say ''; my @e = lazy 1 .. *; say (try { @e.push: 1; 'took' }) // $!.^name
+=== while-the-array-is-being-read
+my @a = 1, 2, 3; my @seen; for @a -> $x { @seen.push: $x; @a.push: $x * 10 if $x < 3 and @a.elems < 6 }; say @seen, @a; my @q = 1,; my $n = 0; while @q { my $x = @q.shift; $n += $x; @q.push: $x + 1 if $x < 5 }; say $n; my @m = 1, 2, 3; my @out = @m.map: { @m.push: 0 if $_ == 1 and @m.elems < 5; $_ * 2 }; say @out, @m; my @g = 1, 2; my @k = gather { for @g { take $_; @g.push: 9 if @g.elems < 4 } }; say @k
+=== inside-a-try-and-a-CATCH
+my @a; my Int @t; sub f { CATCH { default { say 'caught ', .^name } }; @a.push: 1; @a.append: 2, 3; @t.push: 'x'; say 'not reached' }; for ^2 { f(); try { @a.unshift: 0; @t.push: 'y'; say 'not reached' }; say $!.^name, @a.elems; say (try { (1, 2).push: 3 }) // $!.^name; { @a.push: 7; CATCH { default { say 'no' } } } }
+=== a-method-added-to-a-built-in-type
+use MONKEY-TYPING; my @a = 1, 2; my %h; my $u; sub go { @a.push: 3; @a.append: 4, 5; @a.unshift: 0; %h<k>.push: 1; $u.push: 2; @a.elems, %h<k>.elems, $u.elems }; say go(); augment class Array { method second { self[1] } }; say go(), @a.second; augment class Any { method me { self } }; augment class Hash { method size { self.elems } }; say go(), %h.size, @a.me.elems
+=== a-program-s-own-push
+use MONKEY-TYPING; my @a = 1, 2; sub go { @a.push(3), @a.append(4).elems, @a.elems }; say go().raku; augment class Array { method push(|c) { 'my push' } }; say go().raku; augment class List { method append(|c) { 'my append' } }; say go().raku, (1, 2).append(3), [1].push(2)
+=== threads-push-one-array
+my @a; my $lock = Lock.new; await (^4).map: -> $t { start { for ^500 { $lock.protect: { @a.push: $t } } } }; say @a.elems, @a.Bag.sort.raku; my @own = await (^4).map: -> $t { start { my @mine; @mine.push: $_ for ^300; @mine.append: 1, 2; @mine.unshift: 0; @mine.elems } }; say @own
+=== a-loop-that-builds-rows
+my @rows; my %by; my @stack; for 1 .. 6 -> $i { my @row; @row.push: $i; @row.push: $i * 2 if $i %% 2; @row.append: 'a' xx ($i % 3); @rows.push: @row; %by{$i % 2 ?? 'odd' !! 'even'}.push: $i; @stack.push: $i; @stack.pop if $i %% 3; @stack.unshift: -$i if $i == 4 }; say @rows.raku, %by.sort.raku, @stack.raku, @rows.map(*.elems).sum
