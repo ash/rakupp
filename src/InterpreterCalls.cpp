@@ -7449,6 +7449,10 @@ Value rtStoredOf(Value v) { return g_cbInterp ? g_cbInterp->deproxy(v) : v; }
 // would have made the call. RAKUPP_DECLCALL_CHECK=1 sends every such
 // declaration down the full path and reports a slot the lane would have
 // filled differently, or a call the full path did not ask for.
+// (how many Pairs are held just now, on any thread: a Pair's evaluation asks
+// its thread's hold only while this is not zero. Asked of the thread at every
+// Pair, it cost each one 30 instructions, and `records` half a percent.)
+std::atomic<int> g_heldPairs{0};
 Value Interpreter::declCallLane(Assign* a, bool sink) {
     // (its value a file's path: the reports are appended there, not written to stderr)
     static FILE* const report = [] {
@@ -7475,9 +7479,10 @@ Value Interpreter::declCallLane(Assign* a, bool sink) {
     if (plain) { want = rv; want.readonly = want.immutableBind = false; }
     // (a hold of an outer declaration's is put back: its full path has not asked yet)
     struct Hold {
-        ExecContext& t; const Expr* of; Value v;
-        ~Hold() { t.heldCallOf = of; t.heldCall = std::move(v); }
-    } hold{t, t.heldCallOf, std::move(t.heldCall)};
+        ExecContext& t; const Expr* of; Value v; bool pair;
+        ~Hold() { t.heldCallOf = of; t.heldCall = std::move(v); if (pair) g_heldPairs.fetch_sub(1, std::memory_order_relaxed); }
+    } hold{t, t.heldCallOf, std::move(t.heldCall), a->value->kind == NK::Pair};
+    if (hold.pair) g_heldPairs.fetch_add(1, std::memory_order_relaxed);
     t.heldCall = std::move(rv);
     t.heldCallOf = a->value.get();
     Value out = evalAssign(a, sink);

@@ -367,23 +367,32 @@ Continues DISPATCH-PERF-PLAN phase 4.
 **Done 2026-12-17**, in src/ClassLanes.cpp. A type object still holds its name
 and not its class; the answers are kept per class and type name instead, each
 asked once of the general code. Five of the eight gates are met, and three
-are missed by 4 to 10%:
+are missed by 4 to 9%:
 
 | gate | before | target | now |
 |---|--:|--:|--:|
-| `obj-WHAT` | 9,681 | 3,000 | 2,861 |
-| `obj-isa` | 7,861 | 3,500 | 2,662 |
-| `obj-defined` | 6,096 | 2,200 | 2,153 |
-| `type-user` | 5,296 | 2,500 | **2,680** |
-| `new-typed` | 10,156 | 7,500 | 126 (6,696 on the walk) |
-| `new-custom` | 26,847 | 10,000 | **11,019** |
-| `enum` | 3,466 | 1,900 | **1,969** |
-| `pair` | 7,250 | 4,000 | 3,948 |
-| `type-name` | 5,354 | none set | 2,185 |
+| `obj-WHAT` | 9,681 | 3,000 | 2,860 |
+| `obj-isa` | 7,861 | 3,500 | 2,657 |
+| `obj-defined` | 6,096 | 2,200 | 2,145 |
+| `type-user` | 5,296 | 2,500 | **2,711** |
+| `new-typed` | 10,156 | 7,500 | 125 (6,603 on the walk) |
+| `new-custom` | 26,847 | 10,000 | **10,868** |
+| `enum` | 3,466 | 1,900 | **1,967** |
+| `pair` | 7,250 | 4,000 | 3,933 |
+| `type-name` | 5,354 | none set | 2,173 |
 
 `new-custom` is now two ordinary method calls. The first is made on a type
 object, which the per-site lane (SiteCache.cpp) does not take yet; that would
-help `class-method` (7,713) as well.
+help `class-method` (7,703) as well.
+
+What these lanes cost the calls that do not take them was found afterwards,
+by measuring all 186 probes against the build before: a lane written inside
+`siteMethodCall`, `evalBinary` or `methodCall` cost every call of that
+function 48 to 72 instructions, because the compiler stopped inlining the
+copies of a `Value` there. Each lane is now a function of its own, entered
+only from the call sites whose syntax can use it. Two costs are left:
+`new-2` (a class with untyped attributes) is 6,708 where it was 6,629, and
+`date` 15,380 where it was 15,300.
 
 ### 2.4 No text key on a run-time path (Y1)
 

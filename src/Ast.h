@@ -716,8 +716,9 @@ struct MethodCall : Expr {
     // A call none of evalMethodCallExpr's special arms is written for — no
     // `.^`/`».`/`.?`/`.+`/`.=`, no computed or qualified name, none of the names
     // they test — which fatalCheckedMethodCall takes without them (leanCallShape).
-    // -1 undecided, 0 no, 1 yes, 3 yes and a `.defined` or an `.isa`; 2 is a
-    // `.WHAT`, `.DEFINITE` or `.^name` of a variable (decided once, from the syntax)
+    // -1 undecided, 0 no, 1 yes, 3 yes and a `.defined` or an `.isa`, 5 yes and
+    // a `.value` or a `.key`; 2 is a `.WHAT`, `.DEFINITE` or `.^name` of a
+    // variable (decided once, from the syntax)
     mutable DecidedOnce<signed char> leanCall{-1};
     mutable DecidedOnce<signed char> places{-1};   // …the invocant (1), an argument (2)
     mutable SiteCache site;   // …and what such a call has learned of its invocants' classes (Interpreter::siteMethodCall)

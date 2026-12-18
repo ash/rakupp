@@ -3310,7 +3310,7 @@ public:
     const Value* plainAccessorSlot(const Value& inv, const std::string& m);
     const ClassAttr* plainAccessorAttr(ClassInfo* ci, const std::string& m);
     ClassInfo* plainNewClassOf(const Value& t);
-    bool constructLane(const Value& inv, const std::string& m, ValueList& args, const std::vector<ExprPtr>* rwArgs, Value& out);   // (ClassLanes.cpp)
+    Value constructLane(const Value& inv, const std::string& m, ValueList& args, const std::vector<ExprPtr>* rwArgs, bool& taken);   // (ClassLanes.cpp)
     [[gnu::noinline]] Value uninitMethodCall(const struct MethodCall* mc, const Value& inv);
     struct UninitNameScope {
         Interpreter& I; std::string saved;

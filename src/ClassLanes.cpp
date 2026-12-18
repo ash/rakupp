@@ -261,16 +261,17 @@ ClassInfo* Interpreter::plainNewClassOf(const Value& t) {
 // build's own Failure (BuildFailureEx) is caught here as the general path
 // catches it. `.bless` is that build too, for a class with a `new` of its own
 // as well, and asked of an instance it makes another of the same class. Such a
-// `new` that is one method (kind 3) is called straight. False, with the
-// arguments untouched, for everything else.
-bool Interpreter::constructLane(const Value& inv, const std::string& m, ValueList& args, const std::vector<ExprPtr>* rwArgs, Value& out) {
+// `new` that is one method (kind 3) is called straight. `taken` stays false,
+// with the arguments untouched, for everything else. The object is the return
+// value: handed back through a parameter it cost a construction 72 instructions.
+Value Interpreter::constructLane(const Value& inv, const std::string& m, ValueList& args, const std::vector<ExprPtr>* rwArgs, bool& taken) {
     const bool bless = m.size() == 5 && opEq(m, "bless");
     if (!(inv.t == VT::Type ? !inv.ext() && inv.ofType().empty() : bless && inv.t == VT::Object && inv.obj() && inv.hashKind.empty()))
-        return false;
+        return Value();
     const std::shared_ptr<ClassInfo>* cls = nullptr;
     if (inv.t == VT::Object) cls = &inv.obj()->cls;
     else if (auto cit = classes_.find(inv.s); cit != classes_.end()) cls = &cit->second;
-    if (!cls || !*cls) return false;
+    if (!cls || !*cls) return Value();
     ClassInfo& ci = **cls;
     const uint64_t key = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 2;
     DecidedOnce<uint64_t>& memo = bless ? ci.plainBlessKey : ci.plainNewKey;
@@ -288,9 +289,9 @@ bool Interpreter::constructLane(const Value& inv, const std::string& m, ValueLis
             t.ctorCatchSkip = false;
             t.ctorCatchDepth++;
             struct G { ExecContext& t; ~G() { t.ctorCatchDepth--; } } g{t};
-            try { out = invokeMethodChain(m, &ci, inv, std::move(args), rwArgs); }
-            catch (BuildFailureEx& bf) { out = bf.failure; }
-            return true;
+            taken = true;
+            try { return invokeMethodChain(m, &ci, inv, std::move(args), rwArgs); }
+            catch (BuildFailureEx& bf) { return bf.failure; }
         }
     }
     bool named = kind == 1 || kind == 2;
@@ -312,14 +313,14 @@ bool Interpreter::constructLane(const Value& inv, const std::string& m, ValueLis
             maybeRegisterDestroy(self);
             return self;
         };
-        if (armed) { out = build(); return true; }
+        taken = true;
+        if (armed) return build();
         t.ctorCatchDepth++;
         struct G { ExecContext& t; ~G() { t.ctorCatchDepth--; } } g{t};
-        try { out = build(); }
-        catch (BuildFailureEx& bf) { out = bf.failure; }
-        return true;
+        try { return build(); }
+        catch (BuildFailureEx& bf) { return bf.failure; }
     }
-    return false;
+    return Value();
 }
 
 }  // namespace rakupp

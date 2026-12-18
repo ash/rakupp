@@ -6215,7 +6215,10 @@ Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList 
     // A plain class's construction, past the general path's special cases
     // (ClassLanes.cpp)
     if ((inv.t == VT::Type || inv.t == VT::Object) && !skipOwn && m.size() >= 3 && m.size() <= 5 && (opEq(m, "new") || opEq(m, "bless")))
-        if (Value made; constructLane(inv, m, args, rwArgs, made)) return made;
+        if (bool taken = false; true) {
+            Value made = constructLane(inv, m, args, rwArgs, taken);
+            if (taken) return made;
+        }
     // A USER class named after a built-in (`my class Pair`, `my class Match`,
     // `my class Formatter`) shadows it, so its `.new` is the class's own — the
     // built-in constructors below are keyed on the bare name and answered

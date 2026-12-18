@@ -25,6 +25,7 @@ extern std::string g_exeInterpreterOverride;   // Runtime.cpp: a harness's $*EXE
 extern std::atomic<uint64_t> g_symbolGen;   // Interpreter.cpp: moves on every structural symbol change
 extern std::atomic<bool> g_lexTypeAlias;    // InterpreterOperators.cpp: a type was bound under another name
 extern std::atomic<int> g_attrInitWatchers;   // InterpreterOperators.cpp: construction is noting
+extern std::atomic<int> g_heldPairs;   // InterpreterCalls.cpp: Pairs declCallLane holds just now
 void noteAttrInit(const ObjectData* od, const Value* slot);   // …the attribute slots it writes
 Value nilResetForAttrSlot(const Value& v, const Value& self, const std::string& an);   // InterpreterBinding.cpp
 bool liftMatchVarQuiet();   // InterpreterRegex.cpp: a regex block sees its cursor as `$/`…
@@ -22536,6 +22537,17 @@ void Interpreter::rereadAssigned(Expr* e, Value& v) {
     v = std::move(w);
 }
 
+// `X ~~ P`, P a bare type name: what the class or the type's memo answers.
+// Out of evalBinary's line: written there, its temporaries cost the operators
+// that never come to it (a chained comparison, a junction) 72 instructions and more.
+[[gnu::noinline]] static bool typeNameMatch(Interpreter& I, const Binary* b, const std::string& op, const Value& lTopic, Value& out) {
+    auto* nt = static_cast<const NameTerm*>(b->rhs.get());
+    if (!I.termNamesType(nt)) return false;
+    if (const Value* bound = lTopic.t == VT::Object ? I.boundTypeTerm(nt) : nullptr) return I.classMatchMemo(op, lTopic, *bound, out);
+    const Value r = I.eval(b->rhs.get());
+    return r.t == VT::Type && I.typeMatchMemo(op, lTopic, r, out);
+}
+
 Value Interpreter::evalBinary(Binary* b) {
     const std::string& op = b->op;
     // A special-cased operator goes straight to its own arm (binaryArm): every
@@ -23747,14 +23759,8 @@ Value Interpreter::evalBinary(Binary* b) {
         // `X ~~ Y` topicalizes: $_ is bound to X while Y is evaluated (so `$x ~~ .so` works)
         Value lTopic = eval(b->lhs.get());
         // (a bare type name: nothing in it reads the topic)
-        if (b->rhs && b->rhs->kind == NK::NameTerm && op.size() == 2 && termNamesType(static_cast<const NameTerm*>(b->rhs.get()))) {
-            if (const Value* bound = lTopic.t == VT::Object ? boundTypeTerm(static_cast<const NameTerm*>(b->rhs.get())) : nullptr) {
-                if (Value m; classMatchMemo(op, lTopic, *bound, m)) return m;
-            }
-            else {
-                const Value r = eval(b->rhs.get());
-                if (Value m; r.t == VT::Type && typeMatchMemo(op, lTopic, r, m)) return m;
-            }
+        if (b->rhs && b->rhs->kind == NK::NameTerm && op.size() == 2) {
+            if (Value m; typeNameMatch(*this, b, op, lTopic, m)) return m;
         }
         // $_ may live in an OUTER scope (a when-block's topic while we evaluate an
         // if-condition): restore must then ERASE our local shadow, not leave a
@@ -29412,7 +29418,10 @@ struct RatLitParts {
         }
         case NK::Pair: {
             auto* p = static_cast<PairExpr*>(e);
-            if (RAKUPP_UNLIKELY(tctx().heldCallOf == e)) { tctx().heldCallOf = nullptr; return std::move(tctx().heldCall); }   // (declCallLane's)
+            if (RAKUPP_UNLIKELY(g_heldPairs.load(std::memory_order_relaxed) != 0) && tctx().heldCallOf == e) {   // (declCallLane's)
+                tctx().heldCallOf = nullptr;
+                return std::move(tctx().heldCall);
+            }
             // `KEY => my $x` — the pair carries the CONTAINER, not a copy of its
             // value, so binding the pair's value somewhere else and assigning
             // through it writes back to `$x`. That is the out-parameter idiom:
