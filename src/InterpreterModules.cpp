@@ -5342,6 +5342,13 @@ bool mayHaveStateDecl(const Expr* e) {
                 if (mayHaveStateDecl(it.get())) return true;
             return false;
         }
+        case NK::ArrayLit: {
+            // Word quotes also use ArrayLit. Inspect their items so a plain
+            // <a b> can run on workers while [state $x = ...] stays serial.
+            for (auto& it : static_cast<const ArrayLit*>(e)->items)
+                if (mayHaveStateDecl(it.get())) return true;
+            return false;
+        }
         case NK::Pair: {
             auto* pr = static_cast<const PairExpr*>(e);
             return mayHaveStateDecl(pr->keyExpr.get()) || mayHaveStateDecl(pr->value.get());
