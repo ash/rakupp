@@ -527,19 +527,34 @@ const char* shapedStoreRefusal(const std::vector<StmtPtr>& stmts) {
     return nullptr;
 }
 
+// A plain @ or % parameter receives the topic as a single collection.
+const Param* givenCollectionParam(const std::vector<Param>& params) {
+    if (params.size() != 1) return nullptr;
+    const auto& p = params.front();
+    if (p.name.size() < 2 || (p.sigil != '@' && p.sigil != '%') || p.name[0] != p.sigil ||
+        p.name[1] == '!' || p.name[1] == '.' || p.name[1] == '*') return nullptr;
+    if (!p.type.empty() || !p.shapeDims.empty() || p.named || p.slurpy || p.invocant || p.isRw ||
+        p.isCopy || p.isRaw || p.coerce || p.litVal || p.defaultVal || p.whereExpr || p.subSig ||
+        p.codeSig || p.defConstraint || p.typeCapture || p.typeFromCapture || !p.userTraits.empty())
+        return nullptr;
+    return &p;
+}
+
 // `given X { … }` / `with X { … }`: a destructuring binder, and a body that
 // writes the topic. Native code holds the topic in a C++ local of its own, so
 // a write changed that copy: `given $s { s/a/X/ }` left $s as it was, and
 // `given 3 { $_ = 4 }` ran, where the interpreter aliases the variable and
 // refuses a value. `writesTopic` is Codegen::writesTopicS.
 const char* givenRefusal(const GivenStmt* g, const std::function<bool(Stmt*)>& writesTopic) {
-    if (!g->params.empty() || !g->elseParams.empty()) return "given/with EXPR -> ($a, $b) destructuring binder";
+    if ((!g->params.empty() && !givenCollectionParam(g->params)) ||
+        (!g->elseParams.empty() && !givenCollectionParam(g->elseParams)))
+        return "given/with EXPR -> ($a, $b) destructuring binder";
     auto writes = [&](const Block* b) {
         if (b) for (auto& s : b->stmts) if (writesTopic(s.get())) return true;
         return false;
     };
-    if (((g->var.empty() || g->var == "$_") && writes(g->body.get())) ||
-        (g->hasElse && (g->elseVar.empty() || g->elseVar == "$_") && writes(g->elseBody.get())))
+    if ((g->params.empty() && (g->var.empty() || g->var == "$_") && writes(g->body.get())) ||
+        (g->hasElse && g->elseParams.empty() && (g->elseVar.empty() || g->elseVar == "$_") && writes(g->elseBody.get())))
         return "a write to the topic of `given` or `with`";
     return nullptr;
 }

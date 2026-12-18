@@ -900,9 +900,12 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
      exe-nested-class-native exe-mechanical-native exe-enum-table-native
      exe-scoped-routine-require exe-scoped-eval-native exe-capture-forwarding-native
      exe-for-when-native exe-parameter-concreteness-native exe-routine-leave-lexicals-native
-     exe-lexical-named-regex-native exe-regex-loop-bindings-native exe-regex-mutable-lexical-native> -> $name {
+     exe-lexical-named-regex-native exe-regex-loop-bindings-native exe-regex-mutable-lexical-native
+     exe-pod-data-native exe-given-collection-native exe-routine-catch-native exe-method-hash-key-store-native exe-init-value-native exe-live-main-args-native exe-modifier-local-native
+     state-tail-native main-constrained-dispatch-native> -> $name {
     my $bin = $*TMPDIR.add("rakupp-suite-native-$name-$*PID").Str;
-    my $p = run($*EXECUTABLE, '--exe', $ROOT.add("t/regression/$name.raku").Str, '-o', $bin, :out, :err);
+    my $dir = $name eq any(<state-tail-native main-constrained-dispatch-native>) ?? 'fixtures' !! 'regression';
+    my $p = run($*EXECUTABLE, '--exe', $ROOT.add("t/$dir/$name.raku").Str, '-o', $bin, :out, :err);
     $p.out.slurp(:close);
     my $msg = $p.err.slurp(:close);
     ok($p.exitcode == 0 && $msg.contains('(native)'), "--exe builds $name.raku natively");
@@ -911,6 +914,26 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
     my $got = $p.out.slurp(:close);
     ok($got.lines.tail eq 'PASS', "…and its binary passes");
     diag($got) unless $got.lines.tail eq 'PASS';
+    if $name eq 'main-constrained-dispatch-native' {
+        is $got, "undefined:Str\ninput:sample.dat\nprotocol:1\nchosen:sample.dat\nPASS\n",
+            'direct MAIN calls select the right native candidates';
+        $p = run($bin, '--protocol-version', 'inverse-laplace', :out);
+        is $p.out.slurp(:close), "protocol:1\n", 'the required named option selects its CLI candidate';
+        $p = run($bin, 'inverse-laplace', 'sample.dat', :out);
+        is $p.out.slurp(:close), "input:sample.dat\n", 'the positional argument selects the concrete CLI candidate';
+        $p = run($bin, 'reject', '2', :out, :err);
+        my $rejected = $p.out.slurp(:close);
+        $p.err.slurp(:close);
+        ok $p.exitcode == 2 && $rejected eq '', 'where False rejects the otherwise matching CLI candidate';
+        $p = run($bin, '--SymbSize=2.5', 'size', :out);
+        is $p.out.slurp(:close), "size:2.5\n", 'native where checks a value supplied by a named option alias';
+        $p = run($bin, '--SymbSize=-1', 'size', :out, :err);
+        $rejected = $p.out.slurp(:close);
+        $p.err.slurp(:close);
+        ok $p.exitcode == 2 && $rejected eq '', 'the native numeric constraint rejects a negative option';
+        $p = run($bin, 'label', 'data-sample', :out);
+        is $p.out.slurp(:close), "label:data-sample\n", 'a native where calls its lexical helper';
+    }
     try unlink $bin;
 }
 # Terms that a compiled binary once got WRONG WITHOUT SAYING SO: `now` and

@@ -3,6 +3,7 @@
 #include "Codegen.h"
 #include "DeclCheck.h"
 #include "AstSerial.h"
+#include "Pod.h"
 #include <functional>
 #include <memory>
 #include <climits>
@@ -47,7 +48,7 @@ bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set
 std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
 
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
-const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
+const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const Param* givenCollectionParam(const std::vector<Param>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
 bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
@@ -57,7 +58,7 @@ bool codegenCtlWord(const Expr* e);
 std::string containerNameOf(const Expr* e, char sigil);   // (InterpreterBinding.cpp: a typed store's container name)
 bool codegenIsSliceSubscript(const Expr* i);   // …a subscript that names several places
 std::vector<Stmt*> withLiftedClasses(Program& prog); std::string nestedClassRefusal(const Node* cd);   // codegen/NestedClass.cpp
-std::string mainSigBlob(Program& prog); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
+std::string mainSigBlob(Program& prog, const std::vector<std::pair<const Param*, std::string>>& nativeWheres); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
 namespace {
 
 [[noreturn]] void unsupported(const std::string& what) { throw CodegenError{what}; }
@@ -160,6 +161,44 @@ std::string cesc(const std::string& s) {
     // an embedded NUL truncates char*-based construction — use the length-aware form
     if (hasNul) return "std::string(" + o + ", " + std::to_string(s.size()) + ")";
     return o;
+}
+
+// parsePod builds a tree of strings, collections and configuration values.
+// Emit that tree as data, so a native executable needs no source file.
+std::string podValueExpr(const Value& value) {
+    auto big = [](const BigInt& n) { return "BigInt::fromString(" + cesc(n.toString()) + ")"; };
+    auto decorate = [&](std::string expr) {
+        std::string fields;
+        if (!value.hashKind.empty()) fields += "v.hashKind = " + cesc(value.hashKind.str()) + "; ";
+        if (!value.s.empty() && value.t != VT::Str && value.t != VT::Type)
+            fields += "v.s = " + cesc(value.s.copyText()) + "; ";
+        if (value.isList) fields += "v.isList = true; ";
+        if (value.fatRat()) fields += "v.setFatRat(true); ";
+        return fields.empty() ? expr : "([](Value v) { " + fields + "return v; })(" + expr + ")";
+    };
+    switch (value.t) {
+        case VT::Bool: return value.b ? "Value::boolean(true)" : "Value::boolean(false)";
+        case VT::Str: return "Value::str(" + cesc(value.s.copyText()) + ")";
+        case VT::Int: return decorate("Value::bigint(" + big(value.toBig()) + ")");
+        case VT::Rat: return decorate("Value::ratZ(" + big(*value.ratN()) + ", " + big(*value.ratD()) + ")");
+        case VT::Num: return decorate("Value::number(" + cDouble(value.n) + ")");
+        case VT::Complex: return decorate("Value::complex(" + cDouble(value.n) + ", " + cDouble(value.im()) + ")");
+        case VT::Array: {
+            std::string out = "Value::array({";
+            for (const auto& item : *value.arr()) out += podValueExpr(item) + ", ";
+            return decorate(out + "})");
+        }
+        case VT::Hash: {
+            std::string out = "([] { Value v = Value::makeHash(); ";
+            for (const auto& entry : *value.hash())
+                out += "(*v.hash())[" + cesc(entry.first) + "] = " + podValueExpr(entry.second) + "; ";
+            return decorate(out + "return v; }())");
+        }
+        case VT::Nil: return "Value::nil()";
+        case VT::Any: return "Value::any()";
+        case VT::Type: return "Value::typeObj(" + cesc(value.s.copyText()) + ")";
+        default: unsupported("an unsupported value in native Pod data");
+    }
 }
 
 // $foo / @foo -> v_foo (sigil dropped); non-identifier chars -> '_'.
@@ -1205,7 +1244,7 @@ struct Codegen {
         return "([&]()->Value{ Value& __b = " + base + "; Value __k = " + ex(ix->index.get()) + "; " +
                (ask ? "if (rtNatArr(RT, __b)) { " + native + " }" + other : native) + " }())";
     }
-    static void refuseDeclTraits(const VarExpr* v) {
+    static void refuseDeclTraits(const VarExpr* v, bool stateTail = false) {
         // (a `start`'s own two are never emitted: its scope is made with them)
         if (v->name == "$/" || v->name == "$!") unsupported("a `my " + v->name + "`");
         const std::string& n = v->name;
@@ -1213,7 +1252,7 @@ struct Codegen {
         // its block; a C++ local is made afresh each time — `for ^2 { state $n;
         // say $n++ }` printed 0 0 — and `(state $n)++` / `@a[$++]` named a
         // local nothing declared, failing the whole C++ build
-        if (v->d().declScope == "state") unsupported("a `state` variable");
+        if (v->d().declScope == "state" && !stateTail) unsupported("a `state` variable");
         if (n == "$_") unsupported("a declared `$_` (the topic reads ignored it)");
         // (a full-width native array compiles: rtNativeArrayNew, its words kept)
         if (!n.empty() && (n[0] == '@' || n[0] == '%') && !v->d().declType.empty() &&
@@ -1371,6 +1410,7 @@ struct Codegen {
     // transpileToCpp only, so a module routine never takes the shortcut below.
     const Program* prog_ = nullptr;
     std::string srcText_;
+    bool readsPod_ = false;
     // Does the source bind `n` as a routine or a sigilless term anywhere —
     // `sub n`, `&n`, `\n`, `constant n`, `term:<n>`? A text scan, so it says yes
     // to a mention in a comment or a string too, which only costs the shortcut.
@@ -1512,10 +1552,13 @@ struct Codegen {
     std::string capture(const std::function<void()>& emit) {
         std::ostringstream tmp;
         std::swap(out, tmp);   // out is now empty; tmp holds prior content
+        struct Restore {
+            std::ostringstream& out;
+            std::ostringstream& previous;
+            ~Restore() { std::swap(out, previous); }
+        } restore{out, tmp};
         emit();
-        std::string body = out.str();
-        std::swap(out, tmp);   // restore prior content to out
-        return body;
+        return out.str();
     }
 
     static bool hasWhatever(Expr* e) { return codegenHasWhatever(e); }   // (codegen/Whatever.cpp)
@@ -2738,8 +2781,35 @@ struct Codegen {
         return false;
     }
 
+    std::map<const Expr*, std::string> initValues_;
+
+    static Unary* initDeclaration(Stmt* stmt) {
+        if (!stmt || stmt->kind != NK::ExprStmt) return nullptr;
+        const auto* expr = static_cast<const ExprStmt*>(stmt)->e.get();
+        if (!expr || expr->kind != NK::Assign) return nullptr;
+        const auto* assignment = static_cast<const Assign*>(expr);
+        if (assignment->op != "=" || !assignment->target || assignment->target->kind != NK::VarExpr ||
+            !assignment->value || assignment->value->kind != NK::Unary) return nullptr;
+        const auto* target = static_cast<const VarExpr*>(assignment->target.get());
+        if (!target->declare || target->name.empty() || target->name[0] != '$') return nullptr;
+        auto* init = static_cast<Unary*>(assignment->value.get());
+        if (init->op != "do" || !init->operand || init->operand->kind != NK::BlockExpr ||
+            static_cast<const BlockExpr*>(init->operand.get())->phaser != "INIT") return nullptr;
+        return init;
+    }
+
+    void emitInitValue(Unary* init, int ind) {
+        auto& phase = static_cast<BlockExpr*>(init->operand.get())->phaser;
+        struct RestorePhase { std::string& phase; ~RestorePhase() { phase = "INIT"; } } restore{phase};
+        phase.clear();
+        const std::string slot = gensym("__initValue");
+        line(ind, "Value " + slot + " = " + ex(init) + ";");
+        initValues_.emplace(init, slot);
+    }
+
     // ---- expressions: return a C++ expression string of type Value ----
     std::string ex(Expr* e) {
+        if (auto init = initValues_.find(e); init != initValues_.end()) return init->second;
         if (e == preEvalNode_) return preEvalCode_;   // already evaluated (emitCtlPath)
         if (e == preKeyNode_) return preKeyCode_;     // (runtimeSlice)
         if (tryHere_ && e != fatalSkip_ && fatalCallSite(e)) {   // (under a `try`: see tryHere_)
@@ -2867,14 +2937,11 @@ struct Codegen {
                 if ((v->name.size() > 1 && v->name[1] == '*') || v->name == "$!" || v->name == "$/")
                     return "RT.dynVar(" + cesc(v->name) + ")"; // resolved from the live env at runtime
                 if (v->name == "$?FILE") return "Value::str(RT.srcFile_)";       // compile-time constant ($?LINE answered above)
-                // The twigils that have no compiled form. `=` (a unit's pod) and
-                // `~` (a slang) were missing here, and missing meant SILENTLY
-                // falling through to varRef below — which emitted a reference to
-                // a local nothing had declared, so `--exe` on any program using
-                // `$=pod` failed in the C++ compiler with "use of undeclared
-                // identifier 'v_s_3dpod'" against generated code the author never
-                // wrote. That is issue #32's shape, and the answer is the same:
-                // name the construct and let the bundling fallback take it.
+                if (!moduleMode_ && (v->name == "$=pod" || v->name == "@=pod")) {
+                    readsPod_ = true;
+                    return "Value::array(RT.podDomNow())";
+                }
+                // Refuse the remaining compiler variables without a native form.
                 if (v->name.size() > 1 && (v->name[1] == '?' || v->name[1] == '!' ||
                                            v->name[1] == '=' || v->name[1] == '~'))
                     unsupported("special/dynamic variable '" + v->name + "'");
@@ -3132,6 +3199,7 @@ struct Codegen {
                     if (u->operand->kind == NK::BlockExpr) { CellScope __cs{this}; DeclScope __ds{this};   // …and a block, whose `my`s are its own
                         auto* be = static_cast<BlockExpr*>(u->operand.get());
                         body = capture([&]() {
+                            if (emitCatchSequence(be->body, 0)) return;
                             for (size_t i = 0; i < be->body.size(); i++) {
                                 Stmt* s = be->body[i].get();
                                 if (bodyLeave(be->body, i)) continue;
@@ -4090,6 +4158,17 @@ struct Codegen {
         }
     }
 
+    bool emitCatchSequence(const std::vector<StmtPtr>& body, int ind) {
+        if (std::none_of(body.begin(), body.end(), [](const StmtPtr& s) {
+            return s && s->kind == NK::Block && static_cast<const Block*>(s.get())->isCatch;
+        })) return false;
+        const std::string result = gensym("__catchResult");
+        line(ind, "Value " + result + " = Value::nil();");
+        emitSeq(body, ind, false, &result);
+        line(ind, "return " + result + ";");
+        return true;
+    }
+
     // Emit a statement sequence, honouring phasers: entry phasers first, the
     // body, then exit phasers (reverse); top-level END phasers are deferred.
     // The MATCHER side of a smartmatch — the right of `~~`, the condition of a
@@ -4139,6 +4218,7 @@ struct Codegen {
             else stmt(s.get(), ind);
         }
         topics.pop_back();
+        line(ind, "throw;");  // No when/default branch handled this exception.
         line(ind, done + ": ;");
     }
 
@@ -4147,7 +4227,8 @@ struct Codegen {
     // (`dst`: the sequence is a block whose value is wanted, which is its last
     // statement's that is no phaser: blockValue)
     void emitSeq(const std::vector<StmtPtr>& stmts, int ind, bool topLevel = false, const std::string* dst = nullptr) {
-        std::vector<Block*> pre, post;
+        std::vector<Stmt*> pre;
+        std::vector<Block*> post;
         std::vector<size_t> postAt;   // where each exit phaser is written: before regular[postAt[i]]
         std::vector<Stmt*> regular;
         Block* catchBlk = nullptr;
@@ -4178,9 +4259,13 @@ struct Codegen {
                 if (ph == "END") { if (!topLevel) unsupported("a nested END phaser"); topLevelEnds.push_back(b); continue; }
                 if (!ph.empty()) unsupported("a " + ph + " phaser");
             }
+            if (topLevel && initDeclaration(s.get())) pre.push_back(s.get());
             regular.push_back(s.get());
         }
-        for (Block* b : pre) emitPhaserBody(b, ind);
+        for (Stmt* s : pre) {
+            if (auto* init = initDeclaration(s)) emitInitValue(init, ind);
+            else emitPhaserBody(static_cast<Block*>(s), ind);
+        }
         hoistLexicalSubs(stmts, ind, topLevel);
         // Exit phasers that are all LEAVEs are scope guards, so a block left by
         // `next`, `last`, `redo`, `return` or an exception runs them too
@@ -4987,7 +5072,7 @@ struct Codegen {
                 // LEAVE {…} maps exactly to a C++ scope guard (runs on any exit,
                 // exceptions included)
                 if (b->phaser == "LEAVE") throw CodegenError{"a LEAVE among statements", true};   // (bodyLeave)
-                if (b->isCatch || !b->phaser.empty()) unsupported("phaser / CATCH block");
+                if (b->isCatch || !b->phaser.empty()) throw CodegenError{"phaser / CATCH block", false, s->line};
                 line(ind, "{"); block(b, ind + 1); line(ind, "}");
                 return;
             }
@@ -5084,12 +5169,12 @@ struct Codegen {
             }
             if ((v->name == "$!" || v->name == "$/") && boundSpecials.count(v->name))
                 return mangleVar(v->name);
-            if ((v->name.size() > 1 && v->name[1] == '*' && v->name != "@*ARGS") || v->name == "$!" || v->name == "$/")
+            if ((v->name.size() > 1 && v->name[1] == '*') || v->name == "$!" || v->name == "$/")
                 // (`PROCESS::<$X> = …` installs it: dynVarRef, as declaring does)
                 return std::string(v->declare || v->processScoped ? "RT.dynVarRef(" : "RT.dynVarWrite(") + cesc(v->name) + ")";
             if (v->name == "$_")
                 return topics.empty() ? "RT.dynVarRef(\"$_\")" : topics.back();
-            if (v->name == "@*ARGS" || (v->name.size() && v->name[0] == '&') ||
+            if ((v->name.size() && v->name[0] == '&') ||
                 (v->name.size() > 1 && v->name[1] == '?'))
                 unsupported("assignment to '" + v->name + "'");
             refusePackageVar(v->name);
@@ -5553,6 +5638,25 @@ struct Codegen {
                 !mc->hyper && !mc->bang && !mc->methodExpr)
                 return "RT.fhSetOutBuffer(" + ex(mc->inv.get()) + ", " + rhs + ")";
         }
+        // A method can return a mutable Hash without exposing a writable
+        // scalar. Assign through the returned container's associative store.
+        if (a->op == "=" && tgt->kind == NK::Index) {
+            const auto* ix = static_cast<const Index*>(tgt);
+            if (ix->isHash && ix->adverb.empty() && !ix->multiDim && ix->index &&
+                ix->index->kind == NK::StrLit && ix->base->kind == NK::MethodCall)
+                return "([&]() -> Value { Value __rhs = " + rhs + "; Value __base = " +
+                       ex(ix->base.get()) + "; Value __key = " + ex(ix->index.get()) +
+                       R"cpp(; if (__base.hashKind == "Map" && __base.hash()) {
+                           const std::string __name = __key.toStr();
+                           throw RakuError{Value::typeObj("X::AdHoc"),
+                               (__base.hash()->count(__name) ? "Cannot change key '" : "Cannot add key '")
+                               + __name + "' in an immutable Map"};
+                       }
+                       if (__base.hashKind == "Set" || __base.hashKind == "Bag" || __base.hashKind == "Mix")
+                           throwImmutable(__base);
+                       RT.checkElemType(__base, __rhs);
+                       return RT.methodCall(__base, "ASSIGN-KEY", ValueList{__key, std::move(__rhs)}); }()))cpp";
+        }
         // `@a[$i; $j] = v` — ASSIGN-POS descends the dimensions and writes the
         // leaf, which is what the interpreter does with the same node.
         if (a->op == "=" && tgt->kind == NK::Index && static_cast<Index*>(tgt)->multiDim) {
@@ -5785,6 +5889,17 @@ struct Codegen {
             if (bodyImplicitArgs(br.second->stmts) & 1) unsupported("`@_` in an `if` block");
         if (f->elseBlock && (bodyImplicitArgs(f->elseBlock->stmts) & 1)) unsupported("`@_` in an `else` block");
     }
+    ExprStmt* hoistModifierAssignment(const IfStmt* f, const Block* body, int ind) {
+        if (!f->modifier || !body || body->stmts.size() != 1 || body->stmts[0]->kind != NK::ExprStmt)
+            return nullptr;
+        auto* statement = static_cast<ExprStmt*>(body->stmts[0].get());
+        if (!plainDecl(statement->e.get())) return nullptr;
+        const auto* target = static_cast<const VarExpr*>(static_cast<const Assign*>(statement->e.get())->target.get());
+        if (!atTopLevel_ || !topVars_.count(target->name))
+            hoistExprDecls(statement->e.get(), ind, true);
+        return statement;
+    }
+
     void ifStmt(IfStmt* f, int ind, const std::string* dst = nullptr) { SigillessScope __ss{this};
         refuseIfAtArgs(f);
         for (auto& bp : f->branchParams)
@@ -5806,10 +5921,12 @@ struct Codegen {
             return;
         }
         for (size_t i = 0; i < f->branches.size(); i++) {
+            auto* assignment = hoistModifierAssignment(f, f->branches[i].second.get(), ind);
             std::string c = exBool(f->branches[i].first.get());
             if (f->isUnless) c = "!" + c;
             line(ind, (i == 0 ? "if (" : "else if (") + c + ") {");
-            block(f->branches[i].second.get(), ind + 1);
+            if (assignment) stmt(assignment, ind + 1);
+            else block(f->branches[i].second.get(), ind + 1);
             line(ind, "}");
         }
         if (f->elseBlock) { line(ind, "else {"); block(f->elseBlock.get(), ind + 1); line(ind, "}"); }
@@ -6345,14 +6462,23 @@ struct Codegen {
         if (!f->elseBlock) line(ind, dst + " = emptySlipSingleton();");
         if (!f->thenVar.empty()) { ifStmt(f, ind, &dst); return; } // `if EXPR -> $x` in value position
         for (size_t i = 0; i < f->branches.size(); i++) {
+            auto* assignment = hoistModifierAssignment(f, f->branches[i].second.get(), ind);
             std::string c = exBool(f->branches[i].first.get());
             if (f->isUnless) c = "!" + c;
             line(ind, (i == 0 ? "if (" : "else if (") + c + ") {");
-            blockValue(f->branches[i].second.get(), ind + 1, dst);
+            if (assignment) stmtValue(assignment, ind + 1, dst);
+            else blockValue(f->branches[i].second.get(), ind + 1, dst);
             line(ind, "}");
         }
         if (f->elseBlock) { line(ind, "else {"); blockValue(f->elseBlock.get(), ind + 1, dst); line(ind, "}"); }
     }
+    void bindGivenCollection(const std::vector<Param>& params, const std::string& topic, int ind) {
+        if (const Param* p = givenCollectionParam(params)) {
+            const std::string desc = typedParamDesc(*p, ind);
+            line(ind, declVar(p->name, bindAs(p->sigil, "rtSigilArg(RT, " + topic + ", " + desc + ", true)")) + ";");
+        }
+    }
+
     void givenValue(GivenStmt* g, int ind, const std::string& dst) {
         ReadonlyScope ro(this);   // (pointyVar)
         if (const char* why = givenRefusal(g, [&](Stmt* s) { return writesTopicS(s); })) unsupported(why);   // (Refusals.cpp)
@@ -6364,7 +6490,8 @@ struct Codegen {
             std::string def = "rtIsDefined(" + topic + ")"; // one definedness rule (Failure/enum-type aware), same as `//`
             line(ind + 1, "if (" + (g->defGuard == 1 ? def : "!" + def) + ") {");
             if (!g->var.empty()) line(ind + 2, pointyVar(g->var, topic) + ";");   // `with X -> $y`
-            const bool own = g->var.empty() || g->var == "$_";   // a pointy one leaves `$_` alone
+            bindGivenCollection(g->params, topic, ind + 2);
+            const bool own = g->params.empty() && (g->var.empty() || g->var == "$_");   // a pointy one leaves `$_` alone
             if (own) topics.push_back(topic);
             blockValue(g->body.get(), ind + 2, dst);
             if (own) topics.pop_back();
@@ -6373,7 +6500,8 @@ struct Codegen {
                 line(ind + 1, "else {");
                 if (!g->elseVar.empty()) line(ind + 2, declVar(g->elseVar, topic) + ";");
                 // a plain `else` has the tested value as `$_`; a pointy one does not
-                const bool ownElse = g->elseVar.empty() || g->elseVar == "$_";
+                bindGivenCollection(g->elseParams, topic, ind + 2);
+                const bool ownElse = g->elseParams.empty() && (g->elseVar.empty() || g->elseVar == "$_");
                 if (ownElse) topics.push_back(topic);
                 blockValue(g->elseBody.get(), ind + 2, dst);
                 if (ownElse) topics.pop_back();
@@ -6387,7 +6515,8 @@ struct Codegen {
         line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
         if (!g->var.empty()) line(ind + 1, pointyVar(g->var, topic) + ";");   // `given X -> $y`
         // a pointy `given X -> $y` leaves `$_` alone, and its `when` tests that
-        const bool own = g->var.empty() || g->var == "$_";
+        bindGivenCollection(g->params, topic, ind + 1);
+        const bool own = g->params.empty() && (g->var.empty() || g->var == "$_");
         const std::string wt = own ? topic : curTopicExpr();
         if (own) topics.push_back(topic);
         const bool home = succeedHomeOpen(g, ind + 1);
@@ -6440,7 +6569,8 @@ struct Codegen {
             // `with X -> $y { }` binds $y to the topic as well (it was dropped,
             // and $y read an outer variable or a type object of that name)
             if (!g->var.empty()) line(ind + 2, pointyVar(g->var, topic) + ";");
-            const bool own = g->var.empty() || g->var == "$_";   // a pointy one leaves `$_` alone
+            bindGivenCollection(g->params, topic, ind + 2);
+            const bool own = g->params.empty() && (g->var.empty() || g->var == "$_");   // a pointy one leaves `$_` alone
             if (own) topics.push_back(topic);
             block(g->body.get(), ind + 2);
             if (own) topics.pop_back();
@@ -6448,7 +6578,8 @@ struct Codegen {
             if (g->hasElse && g->elseBody) {
                 line(ind + 1, "else {");
                 if (!g->elseVar.empty()) line(ind + 2, declVar(g->elseVar, topic) + ";");
-                const bool ownElse = g->elseVar.empty() || g->elseVar == "$_";   // (as the value form)
+                bindGivenCollection(g->elseParams, topic, ind + 2);
+                const bool ownElse = g->elseParams.empty() && (g->elseVar.empty() || g->elseVar == "$_");   // (as the value form)
                 if (ownElse) topics.push_back(topic);
                 block(g->elseBody.get(), ind + 2);
                 if (ownElse) topics.pop_back();
@@ -6461,7 +6592,8 @@ struct Codegen {
         line(ind, "{");
         line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
         if (!g->var.empty()) line(ind + 1, pointyVar(g->var, topic) + ";");   // `given X -> $y { }`
-        const bool own = g->var.empty() || g->var == "$_";   // (as the value form above)
+        bindGivenCollection(g->params, topic, ind + 1);
+        const bool own = g->params.empty() && (g->var.empty() || g->var == "$_");   // (as the value form above)
         const std::string wt = own ? topic : curTopicExpr();
         if (own) topics.push_back(topic);
         const bool home = succeedHomeOpen(g, ind + 1);
@@ -9775,11 +9907,12 @@ struct Codegen {
     // Emit binding lines that pull each parameter out of the call's `__a`
     // ValueList — handling positional, named, optional/default, and slurpy.
     // hasSelf: `__a[0]` is the invocant (methods), so positionals start at 1.
-    void bindParams(const std::vector<Param>& ps, int ind, bool hasSelf) {
+    void bindParams(const std::vector<Param>& ps, int ind, bool hasSelf, bool checkedMainWhere = false) {
         // The scalar typed binder handles concreteness. A where expression
         // needs its lexical scope, and compiled locals live outside that scope.
         for (const Param& p : ps) {   // (…and a sub-signature, whose names were never declared)
-            if (p.whereExpr)      unsupported("a `where` constraint on a routine parameter");
+            if (p.whereExpr && !checkedMainWhere)
+                unsupported("a `where` constraint on a routine parameter");
             if (p.defConstraint && (p.sigil != '$' || !checkedParam(p) || p.coerce || p.isRaw ||
                                     natParamKind(p.type)))
                 unsupported("a :D/:U constraint on this routine parameter");
@@ -10178,9 +10311,56 @@ struct Codegen {
         return early;
     }
 
+    // A routine that initializes a state and returns it needs one slot per
+    // compiled routine. Claim initialization before evaluating the RHS:
+    // reentry reads the default and an exception leaves it in the slot.
+    bool emitStateTail(const std::vector<StmtPtr>& body) {
+        if (moduleMode_ || body.size() != 2 || body[0]->kind != NK::ExprStmt ||
+            body[1]->kind != NK::ExprStmt) return false;
+        auto* init = static_cast<ExprStmt*>(body[0].get())->e.get();
+        auto* tail = static_cast<ExprStmt*>(body[1].get())->e.get();
+        if (init->kind != NK::Assign || tail->kind != NK::VarExpr) return false;
+        auto* a = static_cast<Assign*>(init);
+        if (a->op != "=" || a->containerSigil || a->target->kind != NK::VarExpr) return false;
+        auto* v = static_cast<VarExpr*>(a->target.get());
+        const auto* read = static_cast<VarExpr*>(tail);
+        const auto& d = v->d();
+        if (!v->declare || read->declare || read->name != v->name || read->viaPseudoPkg ||
+            d.declScope != "state" || d.stateInParens || !d.declType.empty() || d.declShape ||
+            d.declDynamic || d.declSmiley || d.declWhereExpr || d.declHasWhere ||
+            v->name.size() < 2 || !nameLetterAt(v->name, 1) ||
+            (v->name[0] != '$' && v->name[0] != '@') || v->name.rfind("$anon--state--", 0) == 0)
+            return false;
+        refuseDeclTraits(v, true);
+        bool readsState = false;
+        std::function<void(Node*)> scan = [&](Node* n) {
+            if (!n || readsState) return;
+            if (n->kind == NK::VarExpr && static_cast<VarExpr*>(n)->name == v->name) readsState = true;
+            else forEachAstChild(n, scan);
+        };
+        scan(a->value.get());
+        if (readsState) return false;
+        const std::string value = coerceFor(v, exArg(a->value.get()), a->value.get());
+        line(1, "static std::mutex __stateMutex;");
+        line(1, "static bool __stateClaimed = false;");
+        line(1, "static Value __stateValue = " + declInit("", v->name[0]) + ";");
+        line(1, "{");
+        line(2, "std::lock_guard<std::mutex> __guard(__stateMutex);");
+        line(2, "if (__stateClaimed) return __stateValue;");
+        line(2, "__stateClaimed = true;");
+        line(1, "}");
+        line(1, "Value __stateInit = " + value + ";");
+        line(1, "std::lock_guard<std::mutex> __guard(__stateMutex);");
+        line(1, "__stateValue = std::move(__stateInit);");
+        line(1, "return __stateValue;");
+        return true;
+    }
+
     void emitBody(const std::vector<StmtPtr>& body, const std::vector<Param>* ps = nullptr) {
         topics.push_back(routineTopic(ps, 1));
         struct PopTopic { Codegen* g; ~PopTopic() { g->topics.pop_back(); } } __pt{this};
+        if (emitStateTail(body)) return;
+        if (emitCatchSequence(body, 1)) return;
         hoistLexicalSubs(body, 1);
         const auto earlyLocals = hoistLeaveLocals(body, 1);
         for (size_t i = 0; i < body.size(); i++) {
@@ -10195,7 +10375,7 @@ struct Codegen {
     }
     // Emit a sub/candidate body given its C++ function name.
     void bodyDef(const std::string& fnName, const std::vector<Param>& ps, const std::vector<StmtPtr>& body, bool fast = false,
-                 const std::string& kernelName = "", const std::string& retType = "") {
+                 const std::string& kernelName = "", const std::string& retType = "", bool checkedMainWhere = false) {
         // (planNative: after the binding, the native function's call is the body)
         const std::string nrSub = std::exchange(nrWrapFor_, std::string());
         const std::string nrw = nrSub.empty() ? std::string() : nrWrapper(nrSub, ps);
@@ -10291,7 +10471,7 @@ struct Codegen {
         // interpreter states the same boundary in callCallableRaw (InterpreterCore.cpp).
         FrameScope __fs{this}; MagicScope __ms{this, body, &ps};
         std::string text = capture([&]() {
-            bindParams(ps, 2, false);
+            bindParams(ps, 2, false, checkedMainWhere);
             if (!nrw.empty()) out << nrw;
             else emitBody(body, &ps);
         });
@@ -10314,24 +10494,56 @@ struct Codegen {
                 kernelSubs_.count(d->name) ? d->name : std::string(), d->retType);
     }
 
+    size_t runtimeMainCandidates_ = 0;
+    std::vector<std::pair<const Param*, std::string>> nativeMainWheres_;
+
+    void emitMainWhere(const Param& p) {
+        std::string fn;
+        do { fn = gensym("__rakupp_main_where_"); } while (srcText_.find(fn) != std::string::npos);
+        nativeMainWheres_.emplace_back(&p, "&" + fn);
+        line(0, "static Value " + fn + "(ValueList& __a) {");
+        line(1, "const Value& __value = rtPosC(__a, 0);");
+        line(1, "return Value::boolean(" + whereTest(p.whereExpr.get(), "__value") + ");");
+        line(0, "}");
+    }
+
     // A multi: emit each candidate, then a dispatcher that tries candidates
     // most-specific first (most type constraints) and picks the first that matches.
     void multiDef(const std::string& name, std::vector<SubDecl*> cands) {
-        // a `where` clause or :D/:U smiley never enters the guards below, so the
-        // dispatcher would pick by declaration order — silently the WRONG candidate.
-        // Fall back to the interpreter for such multis instead.
+        const bool runtimeMain = name == "MAIN" && !moduleMode_ &&
+            std::any_of(cands.begin(), cands.end(), [](const SubDecl* c) {
+                return std::any_of(c->params.begin(), c->params.end(), [](const Param& p) {
+                    return p.defConstraint || (p.named && p.required) || p.whereExpr;
+                });
+            });
         for (SubDecl* c : cands)
-            for (auto& p : c->params)
-                if (p.whereExpr || p.defConstraint)
-                    unsupported("a multi candidate with a where/:D constraint");
+            for (auto& p : c->params) {
+                if (p.whereExpr && !(runtimeMain && whereInlinable(p.whereExpr.get())))
+                    unsupported("a `where` constraint on multi " + name + " parameter " + p.name);
+                if (p.defConstraint && !runtimeMain)
+                    unsupported("a multi candidate with a :D/:U constraint");
+            }
         if (nativeWidthTie(cands)) unsupported("multi candidates with natives of one family and two widths");
+        if (runtimeMain && multiDefers(cands)) unsupported("a native MAIN candidate that redispatches");
+        if (runtimeMain)
+            for (const SubDecl* c : cands)
+                for (const Param& p : c->params)
+                    if (p.whereExpr) emitMainWhere(p);
         std::map<SubDecl*, int> idx;
         RoutineScope __rs{this, ""};   // a candidate's &?ROUTINE is the candidate, not the dispatcher
         for (size_t i = 0; i < cands.size(); i++) {
             idx[cands[i]] = (int)i;
             struct LitOk { bool& b; ~LitOk() { b = false; } } __lo{litBound_ = true};
             bodyDef(mangleSub(name) + "__" + std::to_string(i), cands[i]->params, cands[i]->body, false, "",
-                    cands[i]->retType);
+                    cands[i]->retType, runtimeMain);
+        }
+        if (runtimeMain) {
+            runtimeMainCandidates_ = cands.size();
+            line(0, "static Value __compiled_main_dispatcher;");
+            line(0, "static Value " + mangleSub(name) + "(ValueList __a) {");
+            line(1, "return RT.callCallable(__compiled_main_dispatcher, std::move(__a));");
+            line(0, "}");
+            return;
         }
         // specificity: literal params (base cases) beat typed params beat untyped —
         // after the NATIVE ones, which a native argument takes over every boxed
@@ -10420,7 +10632,6 @@ void Codegen::scanUserOps(Program& prog, const std::map<std::string, std::vector
 std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcPath,
                            const std::set<std::string>& moduleExports,
                            const std::string& srcText, bool evalCut) {
-    const std::string mainSig = mainSigBlob(prog);
     if (std::string why = introspectionRefusal(prog, evalCut); !why.empty()) throw CodegenError{why};
     if (std::string why = shadowRefusal(prog); !why.empty() || !(why = importClashRefusal(prog, moduleExports)).empty()) throw CodegenError{why};   // (codegen/Refusals.cpp)
     Codegen g;
@@ -10710,6 +10921,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
 
     g.out << defs;
 
+    const std::string mainSig = mainSigBlob(prog, g.nativeMainWheres_);
     // MAIN's uniform entry point plus its signature blob (single subs take
     // ValueList&, the multi dispatcher ValueList by value — the wrapper's
     // by-ref parameter converts for both). hasMainProg mirrors the body
@@ -10736,9 +10948,34 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
     for (size_t i = 0; i < bfNames.size(); i++)
         g.out << "    __bfp" << i << " = RT.builtinPtr(" << cesc(*bfNames[i]) << ");\n";
     g.out << enumReg;   // each enum, as the interpreter's `enum` statement declares it (declareCompiledEnum)
-    // early, so $*USAGE inside the program body already answers with the real text
+    if (g.readsPod_) {
+        g.line(1, "RT.podDom_ = {");
+        for (const Value& block : parsePod(srcText))
+            g.line(2, podValueExpr(block) + ",");
+        g.line(1, "};");
+    }
+    // Register the signature before the program body can read $*USAGE.
     if (hasMainProg && !mainSig.empty())
         g.out << "    RT.registerCompiledMain(__rakupp_main_sig, sizeof __rakupp_main_sig, &__rakupp_main_entry);\n";
+    // Keep the full signatures (literals, named aliases and concreteness)
+    // from the existing CLI metadata, but invoke each candidate's native body.
+    for (const auto& entry : g.nativeMainWheres_)
+        g.line(1, "RT.dynVarRef(" + cesc(entry.second) + ") = Value::closure(" + entry.second.substr(1) + ");");
+    if (g.runtimeMainCandidates_) {
+        if (mainSig.empty()) unsupported("a native MAIN dispatcher without signature metadata");
+        g.line(1, "__compiled_main_dispatcher = RT.dynVarRef(" + cesc("&MAIN") + ");");
+        g.line(1, "if (!__compiled_main_dispatcher.code() || "
+                  "__compiled_main_dispatcher.code()->cold().candidates.size() != " +
+                  std::to_string(g.runtimeMainCandidates_) +
+                  ") throw std::runtime_error(" + cesc("missing native MAIN signature metadata") + ");");
+        g.line(1, "auto& __main_candidates = __compiled_main_dispatcher.code()->coldM().candidates;");
+        for (size_t i = 0; i < g.runtimeMainCandidates_; ++i) {
+            const std::string index = std::to_string(i);
+            g.line(1, "__main_candidates[" + index + "].code()->ciM().builtin = "
+                      "[](Interpreter&, ValueList& __a) -> Value { return " +
+                      mangleSub("MAIN") + "__" + index + "(__a); };");
+        }
+    }
     // a user &USAGE takes over the failed-dispatch text (mainProtocol looks it
     // up in the runtime env, where top-level compiled subs otherwise never go)
     if (hasMainProg)
