@@ -6578,12 +6578,12 @@ int Interpreter::plainTypedDecl(const VarExpr* v) { return plainDeclTraits(v, tr
 // nothing on it that lvalue's declaration arm or the full path's store would
 // act on — no type, coercion, default, `where`, smiley, trait, shape or
 // container type — and a right side declLaneRhs can evaluate (6), or a method
-// call (16: declCallLane). `my Int $name` with nothing else on it is 17: the
+// call or a Pair (16: declCallLane). `my Int $name` with nothing else on it is 17: the
 // same lane, for a right side that gives an Int (anything else goes the full way).
 signed char Interpreter::plainDeclLane(const VarExpr* v, const Expr* rhs) {
     if (const int ty = plainDeclTraits(v, true)) return rhs && declLaneRhsShape(rhs) ? 16 + ty : 0;
     if (!plainDeclTraits(v, false)) return 0;
-    if (rhs && rhs->kind == NK::MethodCall) return 16;
+    if (rhs && (rhs->kind == NK::MethodCall || rhs->kind == NK::Pair)) return 16;
     return rhs && declLaneRhsShape(rhs) ? 6 : 0;
 }
 
@@ -7440,7 +7440,7 @@ Value RtElemOp::arith(Value& b, const Value& v) {
 }
 Value rtStoredOf(Value v) { return g_cbInterp ? g_cbInterp->deproxy(v) : v; }
 
-// `my $p = Point.new(…)`, `my $n = $obj.count` on the declaration lane
+// `my $p = Point.new(…)`, `my $n = $obj.count`, `my $p = $k => $v` on the declaration lane
 // (Assign::simpleSlot 16). The call is made once, here. A plain value it
 // answers (plainStoredValue, PlainValue.h) is stored as declLane stores one: what lvalue's
 // declaration arm and the full path's store come to for an untyped, untraited
@@ -7463,7 +7463,9 @@ Value Interpreter::declCallLane(Assign* a, bool sink) {
     Env* de = t.cur.get();
     while (de->loopFrame && de->parent) de = de->parent.get();
     Value* have = de->localRaw(tv->name);
-    const bool plain = plainStoredValue(rv) && !(have && (have->isCell() || (have->t == VT::Hash && have->hashKind == "Proxy")));
+    // (a Pair a `$` holds as it is too: its key, and its value's container)
+    const bool pair = rv.t == VT::Pair && a->value->kind == NK::Pair && rtQueryPlain(rv) && !rv.itemized && !rv.isList && !rv.namedArg;
+    const bool plain = (pair || plainStoredValue(rv)) && !(have && (have->isCell() || (have->t == VT::Hash && have->hashKind == "Proxy")));
     if (plain && !RAKUPP_UNLIKELY(check)) {
         rv.readonly = rv.immutableBind = false;
         Value& slot = de->define(tv->name, std::move(rv));

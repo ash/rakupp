@@ -1,0 +1,64 @@
+=== each-question-of-an-instance
+class A { }; class P is A { }; my $p = P.new; for ^3 { say $p ~~ P, $p ~~ A, $p.isa(P), $p.isa(A), $p.isa(Int), $p.defined, $p.DEFINITE, $p.WHAT === P, $p.WHAT === A, $p.^name, $p ~~ Any, $p ~~ Mu, $p ~~ Cool, $p !~~ A, $p.isa("A"), $p.isa(Any) }
+=== one-place-many-classes
+class A { }; class B is A { }; class C { }; role R { }; class D does R { }; for (A.new, B.new, C.new, D.new, A, B, 3, "x", Nil, Any) xx 2 -> @l { for @l -> $x { print $x ~~ A, $x ~~ R, ($x.isa(A) // "-"), $x.defined, $x.DEFINITE, $x.WHAT === B, $x.^name, " " }; print "\n" }
+=== a-type-object-asked
+class P { }; my $t = P; for ^3 { say $t ~~ P, $t.isa(P), $t.defined, $t.DEFINITE, $t.WHAT === P, $t.^name }; $t = P.new; for ^3 { say $t ~~ P, $t.defined, $t.DEFINITE }
+=== smileys
+class P { }; my $p = P.new; for ^3 { say $p ~~ P:D, $p ~~ P:U, P ~~ P:D, P ~~ P:U, $p ~~ P:_ }
+=== a-role-mixed-in-after
+role R { }; class P { }; my $p = P.new; for ^4 { say $p ~~ R, $p ~~ P, $p.^name, $p.WHAT === P, $p.isa(P); $p does R if $_ == 1 }
+=== but-makes-another-class
+role R { method x { 1 } }; class P { }; my $p = P.new; my $q = $p but R; for ^3 { for $p, $q { print $_ ~~ R, $_ ~~ P, .^name, .WHAT === P, " " }; print "\n" }
+=== a-user-defined
+class P { has $.d; method defined { $!d } }; for (P.new(:d), P.new(:!d)) xx 2 -> @l { for @l { print .defined, .DEFINITE, ($_ // "undef") ~~ P, " " }; print "\n" }
+=== a-user-isa-and-WHAT
+class P { method isa($x) { "mine" }; method WHAT { "mine" }; method DEFINITE { "mine" } }; my $p = P.new; for ^3 { say $p.isa(P), $p.WHAT === P, $p.DEFINITE, $p."WHAT"(), $p."DEFINITE"() }
+=== a-user-ACCEPTS
+class P { method ACCEPTS($x) { $x === 5 } }; class Q is P { }; my $q = Q.new; for ^3 { say $q ~~ P, 5 ~~ P, $q ~~ Q, 5 ~~ Q, P.new ~~ P }
+=== a-subset-of-a-class
+class P { has $.n }; subset Big of P where *.n > 3; for (P.new(:n(1)), P.new(:n(5))) xx 3 -> @l { for @l { print $_ ~~ Big, $_ ~~ P, " " }; print "\n" }
+=== a-parent-added-later
+class A { }; class P { }; my $p = P.new; for ^4 { say $p ~~ A, $p.isa(A); P.^add_parent(A) if $_ == 1 && try P.^add_parent(A) }
+=== a-class-of-another-scope
+class P { }; my $p = P.new; { my class P { }; my $q = P.new; for ^2 { say $p ~~ P, $q ~~ P, $p.isa(P), $q.WHAT === P, $p.WHAT === P, $q.^name } }; for ^2 { say $p ~~ P, $p.WHAT === P }
+=== a-parameterized-role
+role R[::T] { }; class P does R[Int] { }; my $p = P.new; for ^3 { say $p ~~ R, $p ~~ R[Int], $p ~~ R[Str] }
+=== a-generic-matcher
+class A { }; class P is A { }; class Q { }; sub t($x, Mu $t) { $x ~~ $t }; for ^3 { say t(P.new, P), t(P.new, A), t(P.new, Q), t(Q.new, A), t(P.new, Any), t(P, A) }
+=== given-and-when
+class A { }; class B is A { }; class C { }; for (A.new, B.new, C.new, 5) xx 2 -> @l { for @l { when B { print "B" }; when A { print "A" }; when Int { print "I" }; default { print "?" } }; print "\n" }
+=== grep-by-class
+class A { }; class B is A { }; my @a = A.new, B.new, 4, B.new, "s"; say @a.grep(A).elems, @a.grep(B).elems, @a.first(Int), @a.grep(* ~~ B).elems for ^3;
+=== of-a-built-in-class
+class I is Int { }; class L is Array { }; class H is Hash { }; my $i = I.new(5); my $l = L.new(1, 2); my $h = H.new; for ^3 { say $i ~~ Int, $i ~~ I, $i.isa(Int), $l ~~ Array, $l ~~ Positional, $l.isa(List), $h ~~ Associative, $i.^name, $l.^name, $h.WHAT === H, $l.defined }
+=== isa-forms
+class P { }; my $p = P.new; for ^3 { say $p.isa("P"), (try $p.isa(P, 3)) // "dies", (try $p.isa()) // "dies", $p.isa(:x) // "n" if False; say $p.isa(P.new), $p.isa($p) }
+=== isa-a-role
+role R { }; class P does R { }; my $p = P.new; for ^3 { say $p.isa(R), $p.does(R), $p ~~ R, R.new.isa(R) }
+=== names-of-nested
+class P::Q { }; module M { class N { } }; my $q = P::Q.new; my $n = M::N.new; for ^3 { say $q.^name, $n.^name, $q.WHAT.^name, $q.WHAT.raku, $n.WHAT.gist }
+=== an-anonymous-class
+my $c = class { method x { 1 } }; my $o = $c.new; for ^3 { say $o ~~ $c, $o.isa($c), $o.WHAT === $c, $o.defined, $o.^name.starts-with("<anon") }
+=== an-exception
+class X::Mine is Exception { method message { "m" } }; my $x = X::Mine.new; for ^3 { say $x ~~ Exception, $x ~~ X::Mine, $x.isa(Exception), $x.defined, $x.WHAT === X::Mine, $x.^name }
+=== identity-of-type-objects
+class A { }; class B is A { }; for ^3 { say A === A, A === B, A.new.WHAT === B.new.WHAT, A.WHAT === A, Int === Int, Int === Str, A === A.new, Any === Mu, A !=== B, (A === A) ~~ Bool }
+=== a-class-with-a-fallback
+class P { method FALLBACK($n, |c) { "fb-$n" } }; my $p = P.new; for ^3 { say $p.defined, $p.isa(P), $p.WHAT === P, $p.^name, $p.zork }
+=== asked-of-self
+class A { method is-b { self ~~ B }; method n { self.^name ~ self.defined ~ (self.WHAT === A) ~ self.isa(A) } }; class B is A { }; for ^3 { say A.new.is-b, B.new.is-b, A.new.n, B.new.n, A.n }
+=== asked-of-an-attribute-and-an-element
+class P { }; class H { has $.p; method t { $!p ~~ P, $!p.defined, $!p.^name } }; my @a = P.new, P, 3; for ^2 { say H.new(p => P.new).t, H.new.t; for ^3 { print @a[$_] ~~ P, @a[$_].defined, @a[$_].WHAT === P, @a[$_].^name }; print "\n" }
+=== a-negated-and-a-chained-test
+class A { }; class B is A { }; my $b = B.new; for ^3 { say !($b ~~ A), $b !~~ B, ($b ~~ A) && ($b ~~ B), $b ~~ A & B, $b ~~ Int | A, $b ~~ none(Int, Str) }
+=== a-junction-of-instances
+class A { }; class B { }; my $j = any(A.new, B.new); for ^3 { say so $j ~~ A, so all(A.new, B.new) ~~ A, $j.defined, ($j.WHAT === Junction), $j ~~ Junction }
+=== a-role-type-object-and-its-pun
+role R { has $.x }; my $r = R.new(x => 1); for ^3 { say $r ~~ R, $r.^name, $r.WHAT === R, $r.defined, R.defined, R ~~ R, $r.x }
+=== a-class-redeclared-by-augment
+use MONKEY-TYPING; role R { }; class P { }; my $p = P.new; for ^3 { say $p ~~ R, $p.defined, $p.can("zip2").elems }; augment class P { method zip2 { 1 } }; say $p.zip2;
+=== a-grammar-and-a-match
+grammar G { token TOP { \d+ } }; my $m = G.parse("12"); for ^3 { say $m ~~ G, $m ~~ Match, $m.defined, $m.^name, $m.WHAT === G, $m.isa(Match) }
+=== through-a-container-and-a-binding
+class P { }; my $p := P.new; my %h = a => P.new; my P $t; for ^3 { say $p ~~ P, %h<a> ~~ P, %h<a>.defined, %h<a>.WHAT === P, $t.defined, $t ~~ P, $t.^name }; $t = P.new; say $t.defined, $t.WHAT === P;

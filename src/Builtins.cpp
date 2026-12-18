@@ -6010,31 +6010,6 @@ static bool kvFamilyAnswersList(const Value& inv, const std::string& m) {
     return false;
 }
 
-// A class whose `.new` with named arguments is the default construction and
-// nothing else: no `new` that could take them (newNeedsPositional), no `bless`
-// or `^new` of its own, no built-in parent or Rational role to back it, no
-// native representation, no attribute the construction has to judge afterwards
-// (`is required`, a smiley, a `where`, a shape), and no name the general path
-// treats specially (a built-in's, an exception's, a pun's). For such a class
-// the general path's special cases cannot apply, and its `.new` is
-// runAttrDefaults and the build chain. The callers pass named arguments only.
-extern std::atomic<uint64_t> g_symbolGen;
-static bool plainNewAncestry(ClassInfo* c, bool& checked, int depth);   // (at the end of this file)
-static int plainNewClass(Interpreter& I, ClassInfo& ci) {
-    if (!ci.decl || ci.isRole || !ci.repr.empty() || ci.awaitingCompose || !ci.roleVariants.empty())
-        return 0;
-    const std::string& n = ci.name;
-    if (n.find_first_of("\x01[") != std::string::npos || isKnownTypeName(n)) return 0;
-    if (ci.findMethod("bless") || ci.findMethod("^new") || ci.methodHandles.count("new")) return 0;
-    if (ci.findMethod("new") && !newNeedsPositional(ci)) return 0;
-    // `is required`, a type smiley, `where` or a shape: still the default
-    // construction, but with the checks that come with it (constructDefault)
-    bool checked = false;
-    if (!plainNewAncestry(&ci, checked, 0)) return 0;
-    if (I.typeOrSubsetMatches(Value::typeObj(n), "Rational")) return 0;
-    return checked ? 2 : 1;
-}
-
 // Whether `$obj.name` on an instance may read a public attribute straight
 // after the user-method lookup misses (methodCallInner), skipping the built-in
 // ladder that the accessor arm in methodCallPart2 sits at the bottom of. Only
@@ -6092,16 +6067,6 @@ const ClassAttr* Interpreter::plainAccessorAttr(ClassInfo* ci, const std::string
     if (!ci->delegatedNames.empty() && ci->delegatedNames.count(m)) return nullptr;
     return ci->findMethodForCall(m, langRev_ < 2) ? nullptr : at;
 }
-// The class a type object names, when its `.new` is the plain default construction (plainNewClass's 1)
-ClassInfo* Interpreter::plainNewClassOf(const Value& t) {
-    auto cit = t.t == VT::Type && !t.ext() && t.ofType().empty() ? classes_.find(t.s) : classes_.end();
-    if (cit == classes_.end() || !cit->second) return nullptr;
-    const uint64_t key = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 2;   // (methodCall's memo)
-    uint64_t k = cit->second->plainNewKey;
-    if ((k & ~uint64_t(3)) != key) cit->second->plainNewKey = k = key | (uint64_t)plainNewClass(*this, *cit->second);
-    return (k & 3) == 1 ? cit->second.get() : nullptr;
-}
-
 // The Iterator role's default methods for a user class that does it, each
 // built on the class's own `pull-one` (and on the target's `push`, so an
 // IterationBuffer takes them as well as an Array). Nothing for other names.
@@ -6247,49 +6212,10 @@ std::optional<Value> methodViaOwnList(Interpreter& I, const Value& inv, const st
                                       const std::vector<ExprPtr>* rwArgs);   // MethodCallEntry.cpp
 Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList args, const std::vector<ExprPtr>* rwArgs,
                               bool skipOwn, bool noMethodBack) {
-    // A PLAIN class's default constructor (plainNewClass): straight to the
-    // build, past the general path's special cases, which it cannot meet. The
-    // build's own Failure (BuildFailureEx) is caught here as the general path
-    // catches it, below.
-    if (inv.t == VT::Type && !skipOwn && m.size() == 3 && m[0] == 'n' && m[1] == 'e' && m[2] == 'w' &&
-        !inv.ext() && inv.ofType().empty()) {
-        auto cit = classes_.find(inv.s);
-        if (cit != classes_.end() && cit->second) {
-            ClassInfo& ci = *cit->second;
-            const uint64_t key = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 2;
-            uint64_t k = ci.plainNewKey;
-            if ((k & ~uint64_t(3)) != key) {
-                k = key | (uint64_t)plainNewClass(*this, ci);
-                ci.plainNewKey = k;
-            }
-            const unsigned kind = k & 3;   // 0 the general path, 1 plain, 2 plain with checks
-            bool named = kind != 0;
-            // (a Pair passed POSITIONALLY is not a named argument: the general path refuses it, as Rakudo's default constructor does)
-            for (auto& a : args) if (!(a.t == VT::Pair && a.namedArg)) { named = false; break; }
-            if (named) {
-                ExecContext& t = tctx();
-                const bool armed = t.ctorCatchSkip;   // an outer `.new` of this same call armed it
-                t.ctorCatchSkip = false;
-                auto build = [&]() -> Value {
-                    if (kind == 2) return constructDefault(cit->second, args, std::string());
-                    auto od = makePayload<ObjectData>();
-                    od->cls = cit->second;
-                    const PlainFill* pf = plainFillPlan(ci);   // (PlainFill.h: the class's attributes, planned once)
-                    if (!plainFillRun(*pf, *od, ci, args)) runAttrDefaults(od, cit->second, args);
-                    Value self = Value::object(od);
-                    if (pf->noHooks) return self;
-                    runBuildChain(&ci, self, args);
-                    maybeRegisterDestroy(self);
-                    return self;
-                };
-                if (armed) return build();
-                t.ctorCatchDepth++;
-                struct G { ExecContext& t; ~G() { t.ctorCatchDepth--; } } g{t};
-                try { return build(); }
-                catch (BuildFailureEx& bf) { return bf.failure; }
-            }
-        }
-    }
+    // A plain class's construction, past the general path's special cases
+    // (ClassLanes.cpp)
+    if ((inv.t == VT::Type || inv.t == VT::Object) && !skipOwn && m.size() >= 3 && m.size() <= 5 && (opEq(m, "new") || opEq(m, "bless")))
+        if (Value made; constructLane(inv, m, args, rwArgs, made)) return made;
     // A USER class named after a built-in (`my class Pair`, `my class Match`,
     // `my class Formatter`) shadows it, so its `.new` is the class's own — the
     // built-in constructors below are keyed on the bare name and answered
@@ -10575,25 +10501,6 @@ void Interpreter::throwMarked(Value mark) {
     Value ex = *mark.pairVal();
     g_btSettingFrames = 1;   // the setting's `throw`, a frame of the backtrace (btCaptureNow)
     throw RakuError{std::move(ex), std::move(msg)};
-}
-
-// plainNewClass's walk over the ancestry: false for an ancestor that rules the
-// plain path out (a built-in parent, a Rational), and `checked` set for one
-// whose attributes want the checking constructor. EVERY parent counts, not
-// only the first: `class Y is A is Q`, with Q's `has $.q is required`, took
-// the unchecked path and built without it. Kept down here, away from
-// methodCall, which follows plainNewClass and is the hot path: growing the code
-// in front of it measured ~1% on `objnew`, on placement alone.
-static bool plainNewAncestry(ClassInfo* c, bool& checked, int depth) {
-    for (; c && depth < 64; c = c->parent.get()) {
-        if (!c->nativeParent.empty()) return false;
-        for (auto& at : c->attrs)
-            if (at.required || at.defConstraint || at.where || at.shape) checked = true;
-        for (auto& r : c->doneRoles)
-            if (r == "Rational" || r.rfind("Rational[", 0) == 0) return false;
-        for (auto& p : c->extraParents) if (!plainNewAncestry(p.get(), checked, depth + 1)) return false;
-    }
-    return true;
 }
 
 } // namespace rakupp

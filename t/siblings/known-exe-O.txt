@@ -57,6 +57,8 @@ a-place-runs-its-subscripts-once/push-a-buf
 a-place-runs-its-subscripts-once/push-the-sub
 a-place-runs-its-subscripts-once/subst-an-attribute
 a-reader-hands-on-the-element-it-was-given/a-match-as-the-source
+a-class-check-asks-the-class/a-user-defined
+a-class-check-asks-the-class/a-user-isa-and-WHAT
 a-multi-call-is-as-plain-as-its-candidate/a-junction-argument
 a-multi-call-is-as-plain-as-its-candidate/a-multi-adds-to-a-built-in
 a-multi-call-is-as-plain-as-its-candidate/a-plain-sub-in-between

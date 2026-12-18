@@ -1,0 +1,209 @@
+=== a-positional-new
+| 0B.new(x => 0)True
+| 1B.new(x => 1)True
+| 2B.new(x => 2)True
+| 3B.new(x => 3)True
+[exit 0]
+=== defaults-and-kinds
+| 03[1]00
+| 13[1]02
+| 23[1]04
+[exit 0]
+=== BUILD-and-TWEAK
+| 0b0t0
+| 1b1t1
+| 2b2t2
+[exit 0]
+=== a-subclass-uses-the-new-of-its-parent
+| 09B0C
+| 19B1C
+| 29B2C
+[exit 0]
+=== an-argument-that-is-no-attribute
+| 04
+| 14
+| 24
+[exit 0]
+=== required-and-typed
+| 0X::Attribute::RequiredX::TypeCheck::Assignment
+| 1X::Attribute::RequiredX::TypeCheck::Assignment
+| 2X::Attribute::RequiredX::TypeCheck::Assignment
+[exit 0]
+=== read-only-stays-read-only
+| 5ro
+| 5ro
+| 5ro
+[exit 0]
+=== not-the-callers-container
+| 1991
+| 1991
+| 1991
+[exit 0]
+=== bless-with-a-hash
+| 0y
+| 1y
+| 2y
+[exit 0]
+=== a-role-brings-attributes
+| 502
+| 512
+| 522
+[exit 0]
+=== typed-arrays-and-hashes
+| [1 2 0]IntStrInt
+| 4
+| [1 2 1]IntStrInt
+| 4
+| [1 2 2]IntStrInt
+| 4
+[exit 0]
+=== a-default-that-asks-self
+| c0
+| c1
+| c2
+[exit 0]
+=== a-default-that-closes-over
+| 00
+| 21
+| 42
+| 6
+[exit 0]
+=== named-new-with-typed-attributes
+| 0a[3]X::TypeCheck::Assignment2q
+| 1a[3]X::TypeCheck::Assignment2q
+| 2a[3]X::TypeCheck::Assignment2q
+[exit 0]
+=== named-new-that-wraps-nothing
+| 3
+| 0
+| 1
+| 2
+[exit 0]
+=== attributes-inherited
+| 023
+| 123
+| 223
+[exit 0]
+=== a-pair-asked
+| 20(0 2)0 => 2
+| 3aPair(Pair)
+| 9
+| 21(1 2)1 => 2
+| 3aPair(Pair)
+| 9
+| 22(2 2)2 => 2
+| 3aPair(Pair)
+| 9
+[exit 0]
+=== a-pair-whose-value-is-written
+| 4
+| 5
+| 6
+| ro4
+| a4
+[exit 0]
+=== a-pair-of-containers
+| [1 2 3]3
+| [1 2 3 4]4
+| [1 2 3 4 4]
+| 1Hash
+[exit 0]
+=== a-class-with-value-and-key
+| mvmk 1a nono 
+| mvmk 1a nono 
+| mvmk 1a nono 
+[exit 0]
+=== defaults-keep-their-type
+| (Rat:1.5 Num:1e0 Complex:<0+2i> Str:"q" Str:"w" Bool:Bool::True IntStr:IntStr.new(7, "7") Str:"x" Int:-3 Num:2e0 Str:"k" Bool:Bool::False Rat:0.5)
+| (Rat:1.5 Num:1e0 Complex:<0+2i> Str:"q" Str:"w" Bool:Bool::True IntStr:IntStr.new(7, "7") Str:"x" Int:-3 Num:2e0 Str:"k" Bool:Bool::False Rat:0.5)
+| (Rat:1.5 Num:1e0 Complex:<0+2i> Str:"q" Str:"w" Bool:Bool::True IntStr:IntStr.new(7, "7") Str:"x" Int:-3 Num:2e0 Str:"k" Bool:Bool::False Rat:0.5)
+[exit 0]
+=== containers-are-each-objects-own
+| (10t 01t 00t)
+| [1 2][5]zArrayHashMuP.new(a => [], h => {}, s => "t")
+| [1 2][5]zArrayHashMuP.new(a => [], h => {}, s => "t")
+[exit 0]
+=== a-string-default-is-not-shared
+| abxcdyabcd
+| abxcdyabcd
+| abxcdyabcd
+[exit 0]
+=== a-default-that-interpolates
+| n0a	ba\tb
+| n1a	ba\tb
+| n2a	ba\tb
+[exit 0]
+=== a-twin-of-a-scalar-and-a-list
+[exit 1 X::Comp::AdHoc]
+=== bless-on-an-instance-and-on-a-type
+| 549P
+| 649P
+| 749P
+[exit 0]
+=== a-new-called-with-names-and-not
+| 00100221Q
+| 00100221Q
+| 00100221Q
+[exit 0]
+=== a-multi-new-beside-the-default
+| 3470X::Constructor::Positional
+| 3470X::Constructor::Positional
+| 3470X::Constructor::Positional
+[exit 0]
+=== a-new-given-a-junction
+| JunctionTrue
+| JunctionTrue
+| JunctionTrue
+[exit 0]
+=== a-build-that-fails
+| 0
+| no 1
+| 2
+[exit 0]
+=== an-enum-asked-again
+| 01CBstYB => 1E::BTrueTrue1B(B 1)E1180591620717411303424-4Neg1True-1Same
+| 01CBstYB => 1E::BTrueTrue1B(B 1)E1180591620717411303424-4Neg1True-1Same
+| 01CBstYB => 1E::BTrueTrue1B(B 1)E1180591620717411303424-4Neg1True-1Same
+[exit 0]
+=== an-enum-with-a-role
+| mineB
+| mineB
+| mineB
+[exit 0]
+=== a-fraction-and-an-imaginary-default
+| RatTrue0+2iNum
+| RatTrue0+2iNum
+| RatTrue0+2iNum
+| RatRat
+[exit 0]
+=== an-accessor-named-bless-read-from-an-instance
+| 50
+| 51
+| 52
+[exit 0]
+=== an-accessor-named-bless-of-a-parent
+| 50V
+| 51V
+| 52V
+[exit 0]
+=== an-accessor-named-new-read-from-an-instance
+| 70
+| 71
+| 72
+[exit 0]
+=== an-accessor-named-bless-asked-of-the-type
+| dieddied
+| dieddied
+[exit 0]
+=== an-accessor-named-new-asked-of-the-type
+| died
+| died
+[exit 0]
+=== an-accessor-named-bless-from-a-role
+| died
+| died
+[exit 0]
+=== a-private-attribute-named-bless-or-new
+| 0113
+| 1113
+[exit 0]

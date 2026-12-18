@@ -7660,7 +7660,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 return methodCall(target, m, std::move(args), rwArgs);
             }
             // accessing an attribute (public accessor) on a type object is illegal
-            if (const ClassAttr* at = ci->findAttr(m.s)) {
+            if (const ClassAttr* at = m.skipOwn ? nullptr : ci->findAttr(m.s)) {   // (not past it: `self.Mu::bless`)
                 if (at->pub) throw RakuError{Value::typeObj("X::Method::NotFound"),
                     "Cannot look up attributes in a " + inv.s + " type object"};
             }
@@ -8285,7 +8285,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return methodCall(Value::typeObj(ci->name), m, args, rwArgs, m.skipOwn);
         // `self.bless(...)` / `$obj.new(...)` on an INSTANCE builds a fresh object
         // of its class (Cro::Uri's add(): `(self ?? $!create !! Cro::Uri).bless(|%parts)`)
-        if (m == "bless" || m == "new")
+        // …unless the class has an accessor of that name (`has $.new`), read below
+        const std::string* slot = nullptr;
+        std::string slotBuf;
+        if ((m == "bless" || m == "new") && (m.skipOwn || !ci->findAccessorAttr(m, slot, slotBuf)))
             return methodCall(Value::typeObj(ci->name), m, std::move(args), rwArgs, m.skipOwn);
         if (m == "BUILDALL" && args.size() == 2 && args[1].t == VT::Hash && args[1].hash()) return buildAll(inv, args[1]);
         // A RakuAST:: node answers its OWN attributes by name, which is how
@@ -8298,8 +8301,6 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             auto it = inv.obj()->attrs.find(m.s);
             if (it != inv.obj()->attrs.end()) return it->second;
         }
-        const std::string* slot = nullptr;
-        std::string slotBuf;
         const ClassAttr* at = ci->findAccessorAttr(m, slot, slotBuf);
         if (at) {
             if (at->deprecated) {   // `has $.foo is DEPRECATED`: report the accessor's use

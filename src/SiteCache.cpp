@@ -89,6 +89,8 @@ bool Interpreter::attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out) {
 //   2  the class's own method, with no ancestor's of the name and no built-in
 //      behind it: invokeMethod, as invokeMethodChain's plain arm calls it
 //   3  the class's own method otherwise: invokeMethodChain, handed the lookup
+//   4  `.defined`, which the general path says is True
+//   8  `.isa(T)`, by the class and T (classIsaMemo, ClassLanes.cpp)
 //   0  anything methodCall decides some other way
 //
 // The names methodCall treats after the call (the Seq mark of `.keys` and its
@@ -123,6 +125,11 @@ void Interpreter::siteMethodFill(const MethodCall* mc, const Value& inv, SiteEnt
                 b = (uint64_t)(uintptr_t)um;
             }
         }
+        else if (m == "isa") a = mc->args.size() == 1 && mc->args[0]->kind == NK::NameTerm ? 8 : 0;
+        else if (m == "defined" && mc->args.empty() && !inv.obj()->hasBoxed) {
+            const Value d = methodCall(inv, m, ValueList{});
+            a = d.t == VT::Bool && d.b ? 4 : 0;
+        }
         else if (mc->args.empty() && !(m[0] >= 'A' && m[0] <= 'Z')) {
             const ClassAttr* at = ci->findAttr(m);
             if (at && at->sigil == '$' && plainAccessorSlot(inv, m)) { a = 1; b = ValueHash::keyHash(m); }
@@ -143,7 +150,8 @@ bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out) {
         siteMethodFill(mc, inv, *e, gen);
         if (!SiteCache::read(*e, gen, a, b)) return false;
     }
-    if (!a || RAKUPP_UNLIKELY(anyRevSwitch_ || haveCustomHows_.load(std::memory_order_relaxed) || RAKUPP_RACE_ON()))
+    // (4 and 8 have neither low bit: siteClassAnswer's, below)
+    if (!(a & 3) || RAKUPP_UNLIKELY(anyRevSwitch_ || haveCustomHows_.load(std::memory_order_relaxed) || RAKUPP_RACE_ON()))
         return false;
     if (a == 1) {
         if (const Value* slot = od->attrs.findPre(mc->method, b)) {
@@ -176,6 +184,25 @@ bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out) {
         if (out.t == VT::Pair && out.hashKind == kThrowTag) throwMarked(std::move(out));
     }
     seqMint(out, inv);
+    return true;
+}
+
+// What a class answers for its instances, 4 and 8: asked before siteMethodCall,
+// and after it has filled the site and left it. A function of its own, called
+// only for a `.defined` or an `.isa` (leanMethodCall): written inside siteMethodCall its
+// temporaries cost every method call 48 instructions, because the compiler
+// then stopped inlining the Value copies there.
+bool Interpreter::siteClassAnswer(MethodCall* mc, const Value& inv, Value& out) {
+    ClassInfo* ci = inv.obj() ? inv.obj()->cls.get() : nullptr;
+    SiteEntry* e = ci && !mc->bang ? mc->site.find(ci, ci->serial) : nullptr;
+    uint64_t a = 0, b = 0;
+    if (!e || !SiteCache::read(*e, g_symbolGen.load(std::memory_order_relaxed) + 1, a, b) || (a != 4 && a != 8) ||
+        anyRevSwitch_ || haveCustomHows_.load(std::memory_order_relaxed) || RAKUPP_RACE_ON())
+        return false;
+    if (a == 4) { out = Value::boolean(true); return true; }
+    if (const Value* bound = boundTypeTerm(static_cast<const NameTerm*>(mc->args[0].get())); bound && classIsaMemo(inv, *bound, out)) return true;
+    const Value type = eval(mc->args[0].get());
+    if (!classIsaMemo(inv, type, out)) out = methodCall(inv, mc->method, ValueList{type}, &mc->args);
     return true;
 }
 

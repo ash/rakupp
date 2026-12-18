@@ -687,6 +687,11 @@ a-place-runs-its-subscripts-once/order-a-variable-invocant
 a-list-assignment-through-a-contextualizer/with-a-decont
 a-reader-hands-on-the-element-it-was-given/a-map-over-a-kept-list-of-values
 a-sort-asks-its-block-as-often-as-it-must/the-array-changes-on-the-way
+a-class-check-asks-the-class/a-class-of-another-scope
+a-class-check-asks-the-class/a-class-redeclared-by-augment
+a-class-check-asks-the-class/a-parent-added-later
+a-class-check-asks-the-class/a-role-type-object-and-its-pun
+a-class-check-asks-the-class/isa-forms
 a-multi-call-is-as-plain-as-its-candidate/a-candidate-added-later
 a-multi-call-is-as-plain-as-its-candidate/a-literal-and-a-where
 a-multi-call-is-as-plain-as-its-candidate/a-typed-array-argument
@@ -698,3 +703,4 @@ a-multi-call-is-as-plain-as-its-candidate/callsame-has-the-arguments-as-they-cam
 a-multi-call-is-as-plain-as-its-candidate/in-a-sub-of-a-lone-method
 a-multi-call-is-as-plain-as-its-candidate/nextcallee-then-callsame
 a-multi-call-is-as-plain-as-its-candidate/nextcallee-then-nextcallee
+an-object-is-built-the-same-by-its-own-new/an-enum-with-a-role

@@ -2561,9 +2561,10 @@ struct ClassInfo {
     // type's ancestry, and it cannot change once the class is composed
     signed char rationalNew = -1;
     // whether `.new` is the default construction with nothing around it
-    // (plainNewClass in Builtins.cpp), decided per symbol generation:
+    // (plainNewClass in ClassLanes.cpp), decided per symbol generation:
     // (generation + 1) << 2 | answer (0 no, 1 plain, 2 plain with checks), 0 = not decided
     mutable DecidedOnce<uint64_t> plainNewKey{0};
+    mutable DecidedOnce<uint64_t> plainBlessKey{0};   // …and of its `.bless`
     // …whether a public attribute's accessor may be answered straight after
     // the user-method lookup (plainAccessorClass in Builtins.cpp), the same way
     mutable DecidedOnce<uint64_t> plainAccKey{0};

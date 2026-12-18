@@ -45,7 +45,18 @@ static bool literalDefault(const ClassAttr& at, char kind, Value& out) {
     }
     else if (!at.def) out = kind ? Value::typeObj(at.type) : Value::any();
     else if (at.def->kind == NK::IntLit) out = Value::integer(static_cast<const IntLit*>(at.def)->v);
-    else if (at.def->kind == NK::NumLit) out = Value::number(static_cast<const NumLit*>(at.def)->v);
+    else if (at.def->kind == NK::NumLit && !static_cast<const NumLit*>(at.def)->isRat && !static_cast<const NumLit*>(at.def)->imaginary)
+        out = Value::number(static_cast<const NumLit*>(at.def)->v);
+    else if (at.def->kind == NK::BoolLit) out = Value::boolean(static_cast<const BoolLit*>(at.def)->v);
+    else if (at.def->kind == NK::StrLit && !static_cast<const StrLit*>(at.def)->wordQuote) out = Value::str(static_cast<const StrLit*>(at.def)->v);
+    else if (at.def->kind == NK::InterpStr) {   // "…" with nothing in it to interpolate
+        std::string text;
+        for (auto& part : static_cast<const InterpStr*>(at.def)->parts) {
+            if (!part || part->kind != NK::StrLit) return false;
+            text += static_cast<const StrLit*>(part.get())->v;
+        }
+        out = Value::str(std::move(text));
+    }
     else return false;
     if (kind && (at.hasDefVal || at.def) && !plainFillKindIs(kind, out)) return false;
     out.readonly = out.immutableBind = false;
@@ -79,10 +90,13 @@ static PlainFill buildPlan(ClassInfo* ci) {
         for (auto& at : lvl->attrs) {
             PlainFill::Slot s;
             s.kind = at.type == "Int" ? 'I' : at.type == "Num" ? 'N' : at.type == "Str" ? 'S' : at.type == "Bool" ? 'B' : 0;
-            if (at.sigil != '$' || (!at.type.empty() && !s.kind) || !at.containerIs.empty() || at.defaultTrait || at.shape ||
+            // an untyped `@` or `%` with no default starts as a container of its own
+            const bool list = (at.sigil == '@' || at.sigil == '%') && at.type.empty() && !at.def && !at.hasDefVal;
+            if (list) s.kind = at.sigil;
+            if ((at.sigil != '$' && !list) || (!at.type.empty() && !s.kind) || !at.containerIs.empty() || at.defaultTrait || at.shape ||
                 at.where || !at.doesRoles.empty() || at.buildFn.t == VT::Code || at.containerProto.t == VT::Object ||
                 at.required || at.defConstraint || at.coerce || at.objKeyed || at.inlined ||
-                !literalDefault(at, s.kind, s.dflt))
+                (!list && !literalDefault(at, s.kind, s.dflt)))
                 return pf;
             // one attribute of a name on the chain: a name declared twice is
             // two slots a named argument may both fill
@@ -132,6 +146,7 @@ bool plainFillRun(const PlainFill& pf, ObjectData& od, ClassInfo& ci, const Valu
         size_t i = 0;
         while (i < ns && pf.slots[i].name != name) i++;
         if (i < ns && pf.slots[i].takesArg) {
+            // (a container is filled by assignment: the walk's, as a typed one's refusal is)
             if (pf.slots[i].kind && !plainFillKindIs(pf.slots[i].kind, *pv)) return false;   // (the check, and what it says, are the walk's)
             given[i] = pv;
             continue;
@@ -145,7 +160,7 @@ bool plainFillRun(const PlainFill& pf, ObjectData& od, ClassInfo& ci, const Valu
     od.attrs.reserve(ns);
     for (size_t i = 0; i < ns; i++) {
         const PlainFill::Slot& s = pf.slots[i];
-        Value v = given[i] ? *given[i] : s.dflt;
+        Value v = given[i] ? *given[i] : s.kind == '@' || s.kind == '%' ? rtTypedDefault("", s.kind) : s.dflt;
         v.readonly = v.immutableBind = false;
         od.attrs.addFresh(s.key, s.hash, std::move(v));
     }
@@ -248,7 +263,9 @@ bool constructsAsMu(const std::string& n) {
 }
 
 bool Interpreter::muNewBlesses(ClassInfo& ci, const ValueList& args) {
-    if (!ci.findMethodForCall("bless", langRev_ < 2)) return false;
+    const std::string* slot = nullptr;
+    std::string slotBuf;   // (an accessor named `bless` is one too, and refuses the type object)
+    if (!ci.findMethodForCall("bless", langRev_ < 2) && !ci.findAccessorAttr("bless", slot, slotBuf)) return false;
     if (typeOrSubsetMatches(Value::typeObj(ci.name), "Rational")) return false;   // (its `new` makes the ratio)
     for (auto& a : args) if (!(a.t == VT::Pair && a.namedArg)) return false;
     for (ClassInfo* c = &ci; c; c = c->parent.get())

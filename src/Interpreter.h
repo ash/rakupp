@@ -2671,6 +2671,17 @@ public:
     bool typeMatchMemo(const std::string& op, const Value& l, const Value& r, Value& out);
     std::atomic<uint64_t> typeMatchMemo_[64][22] = {};
     // …and `.isa(Int)` on such a value, from methodCall's first arms (Builtins.cpp)
+    // The same of a user class's instances, and what else their class answers
+    // for them (ClassLanes.cpp)
+    bool classMatchMemo(const std::string& op, const Value& l, const Value& r, Value& out);   // `$obj ~~ P`
+    bool classIsaMemo(const Value& inv, const Value& type, Value& out);
+    bool termNamesType(const NameTerm* nt);
+    const Value* boundTypeTerm(const NameTerm* nt);   // …and the type object the scope has for it, where it lies
+    static signed char metaAskShape(const MethodCall* mc);   // `.WHAT`, `.DEFINITE`, `.^name`: 2, else 0
+    Value metaAskCall(MethodCall* mc);
+    bool whatIsTypeShape(const Binary* b);   // `$obj.WHAT === P`
+    Value whatIsType(Binary* b);
+    bool valueOrKey(const MethodCall* mc, const Value& inv, Value& out);   // …and an enum member's or a Pair's `.value`, `.key`
     std::optional<Value> methodCallEntry(const Value& inv, const std::string& m, ValueList& args,
                                          const std::vector<ExprPtr>* rwArgs);   // (MethodCallEntry.cpp)
     // `Uni.encode` and the `Unicode` class (#251, #252), from methodCallPart2 (MethodCallEntry.cpp)
@@ -3299,6 +3310,7 @@ public:
     const Value* plainAccessorSlot(const Value& inv, const std::string& m);
     const ClassAttr* plainAccessorAttr(ClassInfo* ci, const std::string& m);
     ClassInfo* plainNewClassOf(const Value& t);
+    bool constructLane(const Value& inv, const std::string& m, ValueList& args, const std::vector<ExprPtr>* rwArgs, Value& out);   // (ClassLanes.cpp)
     [[gnu::noinline]] Value uninitMethodCall(const struct MethodCall* mc, const Value& inv);
     struct UninitNameScope {
         Interpreter& I; std::string saved;
@@ -5901,6 +5913,7 @@ private:
     static signed char plainDeclLane(const VarExpr* v, const Expr* rhs);   // `my $x = EXPR` takes a declaration lane: 6, 16 or 0
     bool siteMethodCall(MethodCall* mc, const Value& inv, Value& out);   // `$obj.name(…)` by what the site knows of the class (SiteCache.cpp)
     void siteMethodFill(const MethodCall* mc, const Value& inv, SiteEntry& e, uint64_t gen);
+    bool siteClassAnswer(MethodCall* mc, const Value& inv, Value& out);   // …its `.defined` and `.isa(T)`
     bool attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out);   // `$!x` / `$.x` read from its slot (SiteCache.cpp)
     Value declCallLane(Assign* a, bool sink);      // …the one for a method call on the right (16): the assignment's value
     static bool packedStoreShape(const Assign* a);   // `@a[$i] = EXPR` may take the packed-store lane

@@ -100,6 +100,7 @@ static bool typeMemoType(const Value& r) {
 }
 bool Interpreter::typeMatchMemo(const std::string& op, const Value& l, const Value& r, Value& out) {
     if (r.t != VT::Type || op.size() != 2 || op[0] != '~' || op[1] != '~') return false;
+    if (l.t == VT::Object) return classMatchMemo(op, l, r, out);   // (ClassLanes.cpp)
     const unsigned k = typeMatchShape(l);
     // (a user metaobject, a one-shot value match pending and a user `infix:<~~>`
     // all change who answers; the memo stays out of their way)

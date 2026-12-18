@@ -1,0 +1,80 @@
+=== a-positional-new
+class B { has $.x; method new($x) { self.bless(:$x) } }; for ^4 { say B.new($_).x, B.new($_).raku, B.new($_) ~~ B }
+=== defaults-and-kinds
+class B { has $.x; has Int $.n = 3; has @.l; has %.h; has $.y = $!x * 2; method new($x) { self.bless(:$x) } }; for ^3 { my $b = B.new($_); $b.l.push(1); say $b.x, $b.n, $b.l, $b.h.elems, $b.y }
+=== BUILD-and-TWEAK
+class B { has $.x; has $.y; submethod BUILD(:$!x) { $!y = "b$!x" }; submethod TWEAK(:$x) { $!y ~= "t$x" }; method new($x) { self.bless(:$x) } }; for ^3 { my $b = B.new($_); say $b.x, $b.y }
+=== a-subclass-uses-the-new-of-its-parent
+class A { has $.x; method new($x) { self.bless(:$x) } }; class B is A { has $.z = 9 }; class C is A { method new($x) { my $c = callsame; $c } }; for ^3 { say B.new($_).x, B.new($_).z, B.new($_).^name, C.new($_).x, C.new($_).^name }
+=== an-argument-that-is-no-attribute
+class B { has $.x; has $!p = 4; method p { $!p }; method new($x) { self.bless(:$x, :zork(1), :p(7)) } }; for ^3 { say B.new($_).x, B.new($_).p }
+=== required-and-typed
+class B { has Int $.x is required; method new($x?) { $x.defined ?? self.bless(:$x) !! self.bless } }; for ^3 { say B.new($_).x, (try { B.new; 1 }) // $!.^name, (try { B.new("s"); 1 }) // $!.^name }
+=== read-only-stays-read-only
+class B { has $.x; has $.w is rw; method new($x) { self.bless(:$x, w => 1) } }; for ^3 { my $b = B.new($_); $b.w = 5; say $b.w, (try { $b.x = 5; 1 }) // "ro" }
+=== not-the-callers-container
+class B { has $.x; method set { $!x = 99; self }; method new($x is copy) { my $b = self.bless(:$x); $x = 7; $b } }; my $v = 1; for ^3 { my $b = B.new($v); say $b.x, $b.set.x, $v }
+=== bless-with-a-hash
+class B { has $.x; has $.y; method new(*%h) { self.bless(|%h) } }; for ^3 { my $b = B.new(x => $_, y => "y"); say $b.x, $b.y }
+=== a-role-brings-attributes
+role R { has $.r = 5; has $.x }; class B does R { has $.b; method new($x) { self.bless(:$x, b => 2) } }; for ^3 { my $b = B.new($_); say $b.r, $b.x, $b.b }
+=== typed-arrays-and-hashes
+class B { has Int @.a; has Str %.h; has Int $.n; method new(*@a) { self.bless(:@a) } }; for ^3 { my $b = B.new(1, 2, $_); say $b.a, $b.a.of.^name, $b.h.of.^name, $b.n.^name; $b.a.push(4); say $b.a.elems }
+=== a-default-that-asks-self
+class B { has $.x; has $.s = self.calc; method calc { "c" ~ ($!x // "-") }; method new($x) { self.bless(:$x) } }; for ^3 { say B.new($_).s }
+=== a-default-that-closes-over
+my $n = 0; class B { has $.id = $n++; has $.x; method new($x) { self.bless(:$x) } }; say B.new($_).id, B.new($_).x for ^3; say $n;
+=== named-new-with-typed-attributes
+class P { has Int $.x = 0; has Str $.name = "a"; has @.list }; for ^3 { my $p = P.new(x => $_); $p.list.push: 3; say $p.x, $p.name, $p.list, (try { P.new(x => "s"); 1 }) // $!.^name, P.new(list => (1, 2)).list.elems, P.new(name => "q").name }
+=== named-new-that-wraps-nothing
+class P { has Int $.x = 0 }; my $v = 3; my $p = P.new(x => $v); $v = 4; say $p.x; for ^3 { my %h = x => $_; say P.new(|%h).x }
+=== attributes-inherited
+class A { has $.a = 1; has $!h = 2; method h { $!h } }; class B is A { has $.b = 3; method new($a) { self.bless(:$a) } }; for ^3 { my $b = B.new($_); say $b.a, $b.h, $b.b }
+=== a-pair-asked
+my $v = 3; for ^3 { my $p = $_ => 2; say $p.value, $p.key, $p.kv, $p.raku; my $q = a => $v; say $q.value, $q.key, $q.^name, $q.WHAT; my $r := :$v; $r.value = 9; say $v; $v = 3 }
+=== a-pair-whose-value-is-written
+my $p = a => my $ = 3; for ^3 { $p.value++; say $p.value }; my $q = a => 4; say (try { $q.value = 5; 1 }) // "ro", $q.value; my ($k, $w) = $q.kv; say $k, $w;
+=== a-pair-of-containers
+my @a = 1, 2; my $p = k => @a; @a.push(3); for ^2 { say $p.value, $p.value.elems; $p.value.push(4) }; say @a; my $h = k => {a => 1}; say $h.value<a>, $h.value.^name;
+=== a-class-with-value-and-key
+class P { method value { "mv" }; method key { "mk" } }; for ^3 { for (P.new, (a => 1), 5) { print (try .value) // "no", (try .key) // "no", " " }; print "\n" }
+=== defaults-keep-their-type
+class P { has $.a = 1.5; has $.b = 1e0; has $.c = 2i; has $.d = 'q'; has $.e = "w"; has $.f = True; has $.g = <7>; has $.h = <x>; has $.i = -3; has Num $.j = 2e0; has Str $.k = "k"; has Bool $.l = False; has Rat $.m = 0.5 }; for ^3 { my $p = P.new; say ($p.a, $p.b, $p.c, $p.d, $p.e, $p.f, $p.g, $p.h, $p.i, $p.j, $p.k, $p.l, $p.m).map({ .^name ~ ":" ~ .raku }) }
+=== containers-are-each-objects-own
+class P { has @.a; has %.h; has $.s = "t" }; my @o = P.new xx 3; @o[0].a.push(1); @o[1].h<k> = 2; say @o.map({ .a.elems ~ .h.elems ~ .s }); for ^2 { say P.new(a => (1, 2), h => {x => 1}).a, P.new(a => 5).a, P.new(:s<z>).s, P.new.a.^name, P.new.h.^name, P.new.a.of.^name, P.new.raku }
+=== a-string-default-is-not-shared
+class P { has $.s is rw = "ab"; has Str $.t is rw = "cd" }; for ^3 { my $p = P.new; $p.s ~= "x"; $p.t ~= "y"; say $p.s, $p.t, P.new.s, P.new.t }
+=== a-default-that-interpolates
+my $n = 0; class P { has $.s = "n{$n++}"; has $.t = "a\tb"; has $.u = 'a\tb' }; for ^3 { my $p = P.new; say $p.s, $p.t, $p.u }
+=== a-twin-of-a-scalar-and-a-list
+class P { has $.x = 1; has @.x }; class Q { has @!l; method add($v) { @!l.push($v); self }; method l { @!l } }; for ^3 { say P.new.x, Q.new.add(1).add(2).l, Q.new.l.elems }
+=== bless-on-an-instance-and-on-a-type
+class P { has $.x = 4; method again { self.bless(:x($!x + 1)) }; method plain { self.bless } }; my $p = P.new; for ^3 { $p = $p.again; say $p.x, $p.plain.x, P.bless(:x(9)).x, $p.^name }
+=== a-new-called-with-names-and-not
+class P { has $.x; method new(*@a, *%h) { self.bless(x => @a.elems ~ %h.elems) } }; class Q is P { }; for ^3 { say P.new.x, P.new(1).x, P.new(:a, :b).x, Q.new(1, 2, :c).x, Q.new.^name }
+=== a-multi-new-beside-the-default
+class P { has $.x = 0; multi method new(Int $x) { self.bless(:$x) }; multi method new(Str $s) { self.new($s.chars) } }; for ^3 { say P.new(3).x, P.new("abcd").x, P.new(x => 7).x, P.new.x, (try { P.new(1.5); 1 }) // $!.^name }
+=== a-new-given-a-junction
+class P { has $.x; method new($x) { self.bless(:$x) } }; for ^3 { my $j = P.new(1 | 2); say $j.^name, $j ~~ P; }
+=== a-build-that-fails
+class P { has $.x; submethod BUILD(:$x) { fail "no $x" if $x == 1; $!x = $x }; method new($x) { self.bless(:$x) } }; for ^3 -> $i { my $r = P.new($i); say $r.defined ?? $r.x !! $r.exception.message }
+=== an-enum-asked-again
+enum E <A B C>; enum S (X => "s", Y => "t"); enum N (Big => 2**70, Neg => -4); for ^3 { say A.value, B.value, C.key, B.key, X.value, Y.value, Y.key, B.pair, B.raku, B ~~ E, B ~~ Int, B.Int, E(1), B.kv, B.^name, Big.value, Neg.value, Neg.key, True.value, True.key, Less.value, Same.key }
+=== an-enum-with-a-role
+role R { method value { "mine" } }; enum E does R <A B>; for ^3 { say (try B.value) // "x", (try B.key) // "x" }
+=== a-fraction-and-an-imaginary-default
+class P { has $.x = 1.5; has $.y = 0.1; has $.z = 2i; has $.e = 1e0 }; for ^3 { my $p = P.new; say $p.x.^name, $p.y + 0.2 == 0.3, $p.z, $p.e.^name }; say P.bless.x.^name, P.new(y => 2.5).y.^name
+=== an-accessor-named-bless-read-from-an-instance
+class T { has $.bless = 5; has $.key; method new(*%h) { self.Mu::bless(|%h) } }; for ^3 { my $t = T.new(key => $_); say $t.bless, $t.key }
+=== an-accessor-named-bless-of-a-parent
+class T { has $.bless = 5; has $.key; method new(*%h) { self.Mu::bless(|%h) } }; class V is T { }; for ^3 { my $t = V.new(key => $_); say $t.bless, $t.key, $t.^name }
+=== an-accessor-named-new-read-from-an-instance
+class W { has $.new = 7; has $.key }; for ^3 { my $w = W.bless(key => $_); say $w.new, $w.key }
+=== an-accessor-named-bless-asked-of-the-type
+class T { has $.bless = 5; has $.key }; for ^2 { say (try { T.new(key => 1); 'made' }) // 'died', (try { T.bless(key => 1); 'made' }) // 'died' }
+=== an-accessor-named-new-asked-of-the-type
+class W { has $.new = 7; has $.key }; for ^2 { say (try { W.new(key => 1); 'made' }) // 'died' }
+=== an-accessor-named-bless-from-a-role
+role R { has $.bless = 5 }; class Y does R { has $.key }; for ^2 { say (try { Y.new(key => 1); 'made' }) // 'died' }
+=== a-private-attribute-named-bless-or-new
+class X1 { has $!bless = 5; has $!new = 6; has $.key; method both { $!bless + $!new } }; for ^2 { my $x = X1.new(key => $_); say $x.key, $x.both, X1.bless(key => 3).key }

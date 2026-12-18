@@ -442,6 +442,7 @@ struct NameTerm : Expr {
     // object, which eval answers again while no scope has bound such a name
     // (g_boundTypeMask). 0: not yet, or not a name answered that way.
     mutable DecidedOnce<uint64_t> typeMemo{0};
+    mutable DecidedOnce<uint64_t> typeTerm{0};   // whether it can only be a type (Interpreter::termNamesType)
     explicit NameTerm(std::string n): Expr(NK::NameTerm), name(std::move(n)) {}
 };
 
@@ -715,7 +716,8 @@ struct MethodCall : Expr {
     // A call none of evalMethodCallExpr's special arms is written for — no
     // `.^`/`».`/`.?`/`.+`/`.=`, no computed or qualified name, none of the names
     // they test — which fatalCheckedMethodCall takes without them (leanCallShape).
-    // -1 undecided, 0 no, 1 yes (decided once, from the syntax)
+    // -1 undecided, 0 no, 1 yes, 3 yes and a `.defined` or an `.isa`; 2 is a
+    // `.WHAT`, `.DEFINITE` or `.^name` of a variable (decided once, from the syntax)
     mutable DecidedOnce<signed char> leanCall{-1};
     mutable DecidedOnce<signed char> places{-1};   // …the invocant (1), an argument (2)
     mutable SiteCache site;   // …and what such a call has learned of its invocants' classes (Interpreter::siteMethodCall)

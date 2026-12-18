@@ -21517,7 +21517,7 @@ static signed char binaryArm(const std::string& op) {
         {"xx", 4},
         {"==>", 5}, {"<==", 5},
         {"...", 6}, {"...^", 6}, {"^...", 6}, {"^...^", 6},
-        {"~~", 7}, {"!~~", 7},
+        {"~~", 7}, {"!~~", 7}, {"===", 13},
         {"ff", 8}, {"fff", 8}, {"ff^", 8}, {"fff^", 8}, {"^ff", 8}, {"^fff", 8}, {"^ff^", 8}, {"^fff^", 8},
         {"&&", 9}, {"and", 9}, {"||", 9}, {"or", 9}, {"//", 9}, {"andthen", 9}, {"orelse", 9}, {"notandthen", 9},
         {"^^", 10}, {"xor", 10},
@@ -22556,6 +22556,7 @@ Value Interpreter::evalBinary(Binary* b) {
         case 10: goto armXor;
         case 11: goto armJunc;
         case 12: goto armZX;
+        case 13: if (whatIsTypeShape(b)) return whatIsType(b); break;   // `$obj.WHAT === P` (ClassLanes.cpp)
         default: break;
         }
     }
@@ -23745,6 +23746,16 @@ Value Interpreter::evalBinary(Binary* b) {
         }
         // `X ~~ Y` topicalizes: $_ is bound to X while Y is evaluated (so `$x ~~ .so` works)
         Value lTopic = eval(b->lhs.get());
+        // (a bare type name: nothing in it reads the topic)
+        if (b->rhs && b->rhs->kind == NK::NameTerm && op.size() == 2 && termNamesType(static_cast<const NameTerm*>(b->rhs.get()))) {
+            if (const Value* bound = lTopic.t == VT::Object ? boundTypeTerm(static_cast<const NameTerm*>(b->rhs.get())) : nullptr) {
+                if (Value m; classMatchMemo(op, lTopic, *bound, m)) return m;
+            }
+            else {
+                const Value r = eval(b->rhs.get());
+                if (Value m; r.t == VT::Type && typeMatchMemo(op, lTopic, r, m)) return m;
+            }
+        }
         // $_ may live in an OUTER scope (a when-block's topic while we evaluate an
         // if-condition): restore must then ERASE our local shadow, not leave a
         // stray `$_ = Any` that hides the outer topic for the rest of the scope.
@@ -29401,6 +29412,7 @@ struct RatLitParts {
         }
         case NK::Pair: {
             auto* p = static_cast<PairExpr*>(e);
+            if (RAKUPP_UNLIKELY(tctx().heldCallOf == e)) { tctx().heldCallOf = nullptr; return std::move(tctx().heldCall); }   // (declCallLane's)
             // `KEY => my $x` — the pair carries the CONTAINER, not a copy of its
             // value, so binding the pair's value somewhere else and assigning
             // through it writes back to `$x`. That is the out-parameter idiom:
