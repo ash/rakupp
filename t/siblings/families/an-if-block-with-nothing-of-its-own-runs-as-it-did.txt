@@ -1,0 +1,101 @@
+# `if COND { … }` gave every block it ran a scope: a frame from the pool, a
+# pad to attach, the exit work (440 instructions for `if $c { $s++ }`), whether
+# or not the block declared anything. A block that declares nothing and uses
+# nothing a scope gives it (no `temp` or `let`, no phaser or CATCH, no
+# pseudo-package, placeholder or `?` name, no EVAL) now runs in the enclosing
+# scope, as the statement of an `if` modifier always did.
+# The class: a branch of an `if`, `elsif`, `else` or `unless` does what it did
+# whatever is written in it: what it declares stays in it, what it restores is
+# restored at its end, what it captures is captured, what it asks about its
+# scope is answered for a scope of its own.
+# BOTTLENECK-PLAN task 2.5.
+=== plain-statements-in-every-branch
+my $s = 0; my @o; for ^7 -> $i { if $i %% 3 { $s++; @o.push: "a$i" } elsif $i == 1 { $s += 10 } elsif $i == 2 { $s += 100; @o.push: 'two' } else { $s += 1000; @o.unshift: $i }; unless $i { $s -= 1 }; if $i > 5 { $s *= 2 } }; say $s, @o
+=== a-declaration-stays-in-its-block
+my $x = 'outer'; my @a = 1; for ^3 -> $i { if $i { my $x = "in$i"; my @a = $i, $i; say $x, @a } else { my $x = 'else'; say $x }; say $x, @a }; if True { my $y = 5; say $y }; say (try { EVAL '$y' }) // 'no y here'
+=== a-declaration-in-a-condition-inside-the-block
+for ^3 -> $i { if True { if (my $v = $i * 2) { say "v$v" }; say $v; if my @l = (1 xx $i) { say @l.elems }; say @l.raku }; say 'end' }; if True { say $_ with (my $w = 3); say $w }
+=== the-same-name-declared-in-two-branches
+for ^4 -> $i { if $i == 0 { my $n = 'zero'; say $n } elsif $i == 1 { my $n = 'one'; my $m = $n ~ '!'; say $m } elsif $i == 2 { say 'no decl' } else { my ($n, $m) = 'three', 'x'; say $n, $m } }; my $n = 'top'; if $n { say $n; my $inner = $n.uc; say $inner }; say $n
+=== temp-and-let-end-with-the-block
+my $x = 1; sub show { $x }; for ^3 -> $i { if $i { temp $x = 10 + $i; say show() }; say show(); if True { say show(); temp $x = 99; say show() }; say show() }; my $y = 1; if True { let $y = 5; say $y; Nil }; say $y; if True { let $y = 6; True }; say $y; our $g = 'g'; if True { temp $g = 'tg'; say $g }; say $g
+=== a-phaser-in-the-block
+for ^3 -> $i { if $i { LEAVE say "leave$i"; ENTER say "enter$i"; say "body$i" } else { LEAVE say 'else-leave'; say 'else' }; say "after$i" }; if True { KEEP say 'keep'; UNDO say 'undo'; 1 }; if True { KEEP say 'keep2'; UNDO say 'undo2'; Nil }; if True { once say 'once'; say 'x' }
+=== a-catch-and-a-control-in-the-block
+for ^3 -> $i { if $i { die "boom$i"; CATCH { default { say 'caught ', .message } } }; say "next$i" }; if True { warn 'careful'; say 'after warn'; CONTROL { when CX::Warn { say 'warned ', .message; .resume } } }; if True { try { die 'inner' }; say $!.message }
+=== a-die-leaves-the-scope-as-it-was
+my $v = 'v'; for ^3 -> $i { my $w = "w$i"; try { if $i { die "d$i"; say 'not here' } else { say 'no die' } }; say $v, $w, ($! ?? $!.message !! 'ok'); try { if True { if $i == 2 { die 'deep' } } }; say $w }; sub f($n) { if $n { die 'in f' }; 'ret' }; say (try f(1)) // $!.message, f(0)
+=== the-topic-inside-and-after
+for 1, 2 { if $_ == 1 { .say for <a b>; say $_ } else { say "g$_" given 9; say $_ }; say $_ }; my $tv = 'top'; given $tv { if True { $_ = 'changed' }; .say; if .chars { .say with 'w'; say $_ } }; my $r = 0; for ^3 { if $_ { $r += $_ for 1 .. $_ } }; say $r
+=== the-match-and-the-error-variable-after-the-block
+for <a1 b2> -> $t { if $t ~~ /(\d)/ { say ~$0, $/.Str }; say $/.Str; if True { 'zz9' ~~ /\d/; say $/.Str }; say $/.Str }; if True { try { die 'e1' } }; say $!.message; if True { try { 1 } }; say $!.defined; my $u = 'aXb'; if True { $u ~~ s/X/-/; say $/.Str }; say $u
+=== outer-and-my-pseudo-packages
+my $x = 'top'; { my $x = 'mid'; if True { say OUTER::<$x>; say MY::<$x>:exists; my $x = 'in'; say OUTER::<$x>, MY::<$x> }; if True { say $x; say OUTER::<$x> }; if True { say { OUTER::OUTER::<$x> }() } }; my $d is dynamic = 'dyn'; if True { say DYNAMIC::<$d>, $*PROGRAM.defined }; sub g { my $x = 'g'; if True { if True { OUTER::OUTER::<$x> } } }; say g()
+=== the-block-asked-about-itself
+if True { say &?BLOCK.^name; say $?LINE == 1 }; sub s { if True { say &?ROUTINE.name; say callframe(0).code.^name } }; s(); sub lv { if True { leave 5; say 'no' }; 'after' }; say (try lv()) // $!.^name
+=== a-closure-made-in-the-block-keeps-its-variables
+my @subs; for ^3 -> $i { if True { @subs.push: { $i * 10 } }; if $i { my $j = $i; @subs.push: { $j + 100 } } }; say @subs.map({ $_() }); my @t; for ^3 { if $_ %% 2 { @t.push: { $_ } } else { @t.push: -> { 'odd' } } }; say @t.map({ $_() }).raku; my &c = do if True { my $k = 7; -> { $k++ } }; say c(), c()
+=== a-lazy-list-made-in-the-block
+my @l; for ^3 -> $i { if $i { @l.push: (^3).map({ $_ + $i }) } }; say @l.map(*.list).raku; my $g; if True { my $base = 5; $g = gather { take $base + $_ for ^3 } }; say $g.list; my $lz; for ^2 -> $i { if True { $lz = (1 .. *).map(* + $i) } }; say $lz[^3]
+=== a-start-and-a-supply-in-the-block
+my @p; for ^4 -> $i { if $i %% 2 { @p.push: start { $i * 2 } } else { @p.push: start { -$i } } }; say await(@p).raku; my $n = 0; my $l = Lock.new; await (^4).map: -> $w { start { for ^200 -> $k { if $k %% 2 { $l.protect: { $n++ } } else { $l.protect: { $n += 2 } } } } }; say $n; my @got; if True { Supply.from-list(1, 2, 3).tap: { if $_ > 1 { @got.push: $_ } } }; say @got
+=== state-and-once-in-the-block
+for ^3 { if True { once say 'only once'; state @seen; @seen.push: $_; say @seen.elems } }; sub d { if True { $++ } }; say d(), d(), d()
+=== return-next-last-and-redo-from-the-block
+sub f($x) { if $x < 0 { return 'neg' } elsif $x == 0 { return 'zero' }; 'pos' }; say f(-1), f(0), f(1); my @o; for ^8 -> $i { if $i %% 2 { next }; if $i > 5 { last }; @o.push: $i }; say @o; my $n = 0; my $r = 0; for ^2 { $n++; if $n == 1 && !$r++ { redo } }; say $n; OUT: for ^3 -> $i { for ^3 -> $j { if $j == 1 { next OUT }; if $i == 2 { last OUT }; say "$i$j" } }
+=== the-value-of-the-if
+sub f($c) { if $c { 'yes' } else { 'no' } }; say f(1), f(0); sub g($c) { if $c { 42 } }; say g(1).raku, g(0).raku; my $v = do if True { 1; 2; 3 }; say $v; say (if 0 { 1 } elsif 1 { 'e' }), (if 0 { 1 }).raku, (unless 0 { 'u' }); say (^5).map({ if $_ %% 2 { $_ * 10 } else { Empty } }).raku; my @a = (if True { 1, 2 }), (if False { 3 }); say @a.raku
+=== a-lazy-result-is-sunk-or-kept
+my $n = 0; sub lz { (^3).map({ $n++ }) }; for ^3 { if True { lz() } }; say $n; if True { (^2).map({ $n += 10 }) }; say $n; my $kept = do if True { (^2).map({ $n += 100 }) }; say $n; say $kept.elems, $n; sub last-stmt { if True { (^2).map({ $n += 1000 }) } }; last-stmt(); say $n; say last-stmt().elems, $n
+=== binders-and-placeholders
+sub v { 7 }; if v() -> $x { say $x }; if 0 -> $x { say 'no' } else -> $e { say "else $e" }; if 3 { say $^a + 1 }; with 5 { say $_ + 1 }; with Int { say 'no' } else { say .^name }; without Nil { say 'without' }; if (1, 2) -> ($a, $b) { say $a + $b }; if 0 { 1 } elsif 'str' -> $s { say $s.uc }; for ^2 { if $_ + 5 -> $w { say $w } }
+=== when-and-default-in-the-block
+given 5 { if True { when 5 { say 'five' }; say 'not reached' }; say 'nor this' }; given 6 { if True { say 'six' when 6; say 'reached' }; say 'and this' }; for 1, 2, 3 { if $_ > 1 { when 2 { say 'two' }; default { say "d$_" } }; say "end$_" }; given 1 { when 1 { if True { succeed 'early' }; say 'no' } }
+=== an-eval-in-the-block
+use MONKEY-SEE-NO-EVAL; my $o = 1; for ^3 -> $i { if $i { EVAL('my $z = 5; say $z + $i + $o'); say (try EVAL('$z')) // 'z gone' } else { say EVAL('$o + 1') } }; if True { EVAL('$o = 9') }; say $o; if True { say EVAL('MY::.keys.grep(* eq q[$o]).elems') }
+=== a-sub-a-class-and-a-constant-declared-in-the-block
+if True { sub inner { 'inner' }; say inner(); my class Loc { method m { 'loc' } }; say Loc.m; constant K = 3; say K; enum Col <red green>; say green.Int; my &code = { 'c' }; say code() }; say (try { EVAL 'inner()' }) // 'inner is gone'; if True { our sub shared { 'shared' } }; say OUR::<&shared>(); if True { class Pub { method m { 'pub' } } }; say ::('Pub').m
+=== a-dynamic-variable-declared-in-the-block
+sub rd { $*dyn // 'unset' }; my $*dyn = 'outer'; for ^2 -> $i { if $i { my $*dyn = "inner$i"; say rd() } else { say rd() }; say rd() }; if True { $*dyn = 'assigned' }; say rd(); if True { temp $*dyn = 'temp'; say rd() }; say rd()
+=== symbolic-and-interpolated-names
+my $x = 'x-val'; my @a = 1, 2; if True { say ::('$x'); say "$x and @a[] and { $x.uc } and {@a.elems}"; my $name = '$x'; say ::($name) }; if True { my $x = 'inner'; say ::('$x'), "{ $x }" }; say ::('$x'); if True { ::('$x') = 'set'; }; say $x
+=== nested-three-deep
+my @o; for ^4 -> $i { if $i { if $i > 1 { if $i > 2 { @o.push: "deep$i" } else { @o.push: "mid$i" } } else { my $t = "one$i"; if True { @o.push: $t } } } else { unless $i { if True { @o.push: 'zero' } } } }; say @o; my $d = 0; if True { if True { if True { if True { $d = 4 } } } }; say $d
+=== a-loop-in-the-block-and-a-block-in-a-loop
+my $s = 0; for ^3 -> $i { if $i { for ^$i -> $j { if $j { $s += $j } else { $s += 100 } }; my $k = 0; while $k < 2 { if $k { $s += 1000 }; $k++ } } else { loop (my $q = 0; $q < 2; $q++) { if $q { $s += 10000 } } } }; say $s; my @r; for ^3 { if $_ { for <a b> { if $_ eq 'a' { @r.push: $_ } } }; @r.push: $_ }; say @r
+=== loop-phasers-around-the-block
+my @o; for ^3 -> $i { FIRST @o.push: 'first'; NEXT @o.push: "next$i"; LAST @o.push: 'last'; if $i == 1 { next }; if $i { @o.push: "body$i" } }; say @o; my $n = 0; for ^3 { if True { $n++ }; LEAVE $n += 10 }; say $n
+=== attributes-and-self-in-the-block
+class Acc { has $.total = 0; has @.log; method add($n) { if $n > 0 { $!total += $n; @!log.push: "+$n" } elsif $n < 0 { $!total += $n; @!log.push: "$n"; if $!total < 0 { $!total = 0; self.note('floor') } } else { self.note('zero') }; self }; method note($m) { if True { @!log.push: $m } } }; my $a = Acc.new; $a.add($_) for 5, -2, 0, -10, 3; say $a.total, $a.log
+=== a-recursive-sub-with-blocks
+sub fact($n) { if $n <= 1 { 1 } else { $n * fact($n - 1) } }; say fact(10); sub walk(@t, $d = 0) { my $s = 0; for @t -> $e { if $e ~~ Positional { $s += walk($e, $d + 1) } else { if $d %% 2 { $s += $e } else { $s -= $e } } }; $s }; say walk([1, [2, 3, [4]], 5]); sub ack($m, $n) { if $m == 0 { $n + 1 } elsif $n == 0 { ack($m - 1, 1) } else { ack($m - 1, ack($m, $n - 1)) } }; say ack(2, 3)
+=== a-multi-statement-block-with-a-declaration-late
+my $s = 0; for ^3 -> $i { if True { $s += 1; $s += 2; my $late = $s * 2; $s += $late }; if $i { $s++; if $i > 1 { my $deep = 5; $s += $deep }; $s++ } }; say $s; if True { my $a = 1; if True { $a++; my $b = $a; if True { $b++; $a += $b } }; say $a }
+=== an-assignment-to-an-outer-variable-of-every-kind
+my $sc = 0; my @ar; my %ha; my Int $ty = 0; my int $na = 0; my ($d1, $d2); for ^3 -> $i { if True { $sc = $i; @ar[$i] = $i; %ha{$i} = $i; $ty += $i; $na += $i; ($d1, $d2) = $i, $i + 1; @ar.push: 9; %ha<k> //= 'set' } }; say $sc, @ar, %ha.sort, $ty, $na, $d1, $d2; if True { $sc := 5; }; say $sc
+=== a-condition-with-a-side-effect-and-a-declaration
+my $n = 0; for ^3 { if $n++ %% 2 { $n += 10 } elsif ++$n > 100 { $n = 0 } else { $n += 100 } }; say $n; if (my $c = 5) > 3 { say $c }; say $c; if my $e = 0 { say 'no' } else { say "e$e" }; say $e; my @q = 1, 2, 3; if @q.shift == 1 { say @q }; if @q.pop -> $p { say $p, @q }
+=== junctions-types-and-failures-as-the-condition
+my $s = 0; for ^2 { if any(1, 0) { $s++ }; if all(1, 0) { $s += 10 } else { $s += 100 }; if Int { $s += 1000 }; unless Nil { $s += 10000 }; if 'a' eq 'a' | 'b' { $s += 100000 } }; say $s; sub fl { fail 'soft' }; if fl() { say 'no' } else { say 'failed quietly' }; if () { say 'no' } else { say 'empty' }; if '0' { say 'zero-str' }
+=== a-react-and-a-gather-around-the-block
+say (gather { for ^6 { if $_ %% 2 { take $_ } else { if $_ == 3 { take 'three' } } } }).raku; my @got; react { whenever Supply.from-list(^6) { if $_ %% 2 { @got.push: $_ } elsif $_ == 5 { done } } }; say @got; say (^10).grep({ if $_ %% 3 { True } else { False } }).raku; say (^4).map({ if $_ { next if $_ == 2; $_ } else { 'z' } }).raku
+=== use-fatal-and-a-try-around-the-block
+use fatal; my $s = 0; for ^3 -> $i { try { if $i { $s += +'x'; $s += 1000 } else { $s += 1 } }; if $! { $s += 10 } }; say $s; sub f { try { if True { die 'in' } }; if $! { 'caught' } else { 'no' } }; say f(); say (try { if True { 5 } }).raku, (try { if False { 5 } }).raku
+=== a-heredoc-free-mix-of-everything
+my %count; my @long; my $total = 0; for <the quick brown fox jumps over the lazy dog the end> -> $w { if %count{$w}:exists { %count{$w}++; if %count{$w} > 2 { @long.push: "$w!" } } else { %count{$w} = 1; if $w.chars > 4 { @long.push: $w; my $len = $w.chars; $total += $len } elsif $w.contains('o') { $total += 100 } }; unless $w eq 'the' { $total++ } }; say %count.sort.raku, @long, $total
+=== a-caller-s-variable-asked-from-the-block
+sub f { my $x = 'f'; if True { CALLER::<$d> } }; my $d is dynamic = 'dyn'; say f().raku; sub h { if True { CALLER::<$d>:exists } }; say h()
+=== state-in-a-branch-of-a-sub
+sub c($f) { if $f { state $n = 0; $n++; return $n } else { state $m = 10; return $m++ } }; say c(1), c(1), c(0), c(0), c(1); sub e { my @r; for ^3 { if True { state $k = 0; @r.push: $k++ } }; @r }; say e(), e()
+=== the-topic-rebound-in-a-branch
+$_ = 42; if 1 { $_ := 43; print $_ }; say $_; if 0 { } else { $_ := 44; print $_ }; say $_; if 0 { } elsif 1 { $_ := 45; print $_ }; say $_; unless 0 { $_ := 46; print $_ }; say $_; { $_ := 47; print $_ }; say $_; if True { if True { $_ := 'deep' }; print $_ }; say $_
+=== the-topic-rebound-in-a-loop-body
+$_ = 'o'; my $i = 0; while $i++ < 2 { print $_; $_ := 'b' }; say $_; my $k = 0; until $k++ > 1 { print $_; $_ := 'c' }; say $_; loop (my $j = 0; $j < 2; $j++) { print $_; $_ := 'd' }; say $_; my $r = 0; repeat { print $_; $_ := 'e' } while $r++ < 1; say $_; for 1 .. 3 { print $_; $_ := 43; print $_ }; say $_; my $x = 'x'; for 1 .. 3 { $_ := $x if $_ == 1 }; say $x, $_
+=== another-variable-rebound-in-a-branch
+my $z = 1; if True { $z := 2 }; say $z; my @a = 1; if True { @a := [7, 8] }; say @a; my %h; if True { %h := { k => 1 } }; say %h; my $c = 5; my $d = 6; if True { $c := $d; $d = 7 }; say $c, $d; $_ = 'm'; if True { 'abc' ~~ /b/; $/ := 5 }; say $/.raku; my $w = 1; for ^2 { if $_ { $w := $_ } }; say $w
+=== the-topic-rebound-in-a-branch-inside-a-for
+$_ = 42; for 1 .. 2 { if True { $_ := 'bound'; print $_ }; print $_ }; say $_; for 1 .. 2 { { $_ := 'bare'; print $_ }; print $_ }; say $_
+=== the-special-variables-written-in-a-branch-of-a-routine
+sub m($t) { if $t.chars { $t ~~ /(\w)/; say ~$0 }; say $/.raku; if True { 'zz9' ~~ /\d/ }; $/.Str }; say m('ab'), m(''); sub e { if True { try { die 'in sub' } }; $!.message }; say e(); sub t { if True { $_ = 'set in sub' }; $_ }; say t(); class K { method m { if True { 'k7' ~~ /\d/; try { die 'km' } }; ~$/ ~ $!.message } }; say K.m; my &b = { if True { 'q5' ~~ /\d/ }; ~$/ }; say b(); say (^2).map({ if True { "x$_" ~~ /\d/ }; ~$/ }); sub w { if True { $/ = 'assigned'; $! = 'err' }; "$/ $!" }; say w()
+=== a-regex-with-its-own-variables-in-the-block
+my $v = 'outer'; if True { 'a' ~~ / :my $v = 'rx'; a /; say $/.Str }; say $v; my $q = 'outer'; if True { 'a' ~~ / a { $q = 'code' } / }; say $q; my token tk { :my $s = 'in'; a }; my $s = 'outer'; if True { say so 'a' ~~ /<tk>/ }; say $s; grammar G { token TOP { :my $k = 'gin'; <x> }; token x { a } }; my $k = 'outer'; if True { say G.parse('a').Str }; say $k; if True { say 'abc'.subst(/b/, { $v.uc }) }

@@ -3736,6 +3736,7 @@ public:
     // topic in place? Cached on the Block (flatLoop). See the scan in
     // InterpreterCore.cpp for the exact rules.
     bool flatLoopBody(Block* b);
+    bool scopelessBlock(Block* b);   // an `if` branch that needs no scope of its own (Block::scopeless)
     // The pad pointer for an annotated reference, or null (not annotated, not
     // live, or running under a frame chain the annotation does not belong to
     // — the derive-and-compare rule from PADS-PLAN.md, shared by every fast

@@ -2218,7 +2218,10 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 if (c) {
                     // postfix `STMT if COND`: run STMT in the ENCLOSING scope so a `my`
                     // in it declares there (its declaration was already hoisted).
-                    if (is->modifier) {
+                    // …and a branch written as a block, when the block could
+                    // not tell (scopelessBlock): no binder, no placeholder
+                    // (condUsed), nothing declared, nothing a scope is asked for
+                    if (is->modifier || (!condUsed && scopelessBlock(br.second.get()))) {
                         // `{ $a = $^x } if 100` CALLS the block with the condition
                         // value. The parser flattens the braces away, so the
                         // placeholder is sitting in this branch body — bind it in a
@@ -2292,6 +2295,13 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 if (is->isUnless) break; // unless has single branch
             }
             if (is->elseBlock) {
+                if (!condUsed && !is->modifier && scopelessBlock(is->elseBlock.get())) {   // (as a branch above)
+                    Block* const body = is->elseBlock.get();
+                    if (body->stmts.size() == 1 && body->hoistNeed == 0 && blockEntryWork(body) == 0 &&
+                            body->endsWithin.empty() && staticEnvs_.empty() && !whenHome(body))
+                        return exec(body->stmts[0].get(), sink);
+                    return execBlock(body, tctx().cur, sink);
+                }
                 PooledFrame pf(tctx());
                 auto& scope = pf.env; scope->parent = tctx().cur;
                 if (!is->elseParams.empty() && !is->branches.empty()) { // else -> ($a,$b)

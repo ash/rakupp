@@ -1369,6 +1369,10 @@ struct Block : Stmt {
     // loop may overwrite the topic in place instead of clearing and
     // re-inserting per iteration. Decided once; see Interpreter::flatLoopBody.
     DecidedOnce<signed char> flatLoop{-1};
+    // 1 = as an `if` branch this block cannot tell whether it has a scope of
+    // its own, so it is run in the enclosing one (Interpreter::scopelessBlock);
+    // 0 = it can; -1 = not yet decided.
+    DecidedOnce<signed char> scopeless{-1};
     // Which per-entry work this block's OWN statements ask of execBlock: bit 1
     // = a CATCH/CONTROL, 2 = a PRE/ENTER/FIRST, 4 = a LEAVE/KEEP/UNDO/POST,
     // 8 = a named sub or a type to hoist (-1 = not yet scanned). A static

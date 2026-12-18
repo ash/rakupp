@@ -1,0 +1,353 @@
+=== plain-statements-in-every-branch
+| 4224[5 4 a0 two a3 a6]
+[exit 0]
+=== a-declaration-stays-in-its-block
+| else
+| outer[1]
+| in1[1 1]
+| outer[1]
+| in2[2 2]
+| outer[1]
+| 5
+| no y here
+[exit 0]
+=== a-declaration-in-a-condition-inside-the-block
+| 0
+| []
+| end
+| v2
+| 2
+| 1
+| [1]
+| end
+| v4
+| 4
+| 2
+| [1, 1]
+| end
+| 3
+| 3
+[exit 0]
+=== the-same-name-declared-in-two-branches
+| zero
+| one!
+| no decl
+| threex
+| top
+| TOP
+| top
+[exit 0]
+=== temp-and-let-end-with-the-block
+| 1
+| 1
+| 99
+| 1
+| 11
+| 1
+| 1
+| 99
+| 1
+| 12
+| 1
+| 1
+| 99
+| 1
+| 5
+| 1
+| 6
+| tg
+| g
+[exit 0]
+=== a-phaser-in-the-block
+| else
+| else-leave
+| after0
+| enter1
+| body1
+| leave1
+| after1
+| enter2
+| body2
+| leave2
+| after2
+| keep
+| undo2
+| once
+| x
+[exit 0]
+=== a-catch-and-a-control-in-the-block
+| next0
+| caught boom1
+| next1
+| caught boom2
+| next2
+| warned careful
+| after warn
+| inner
+[exit 0]
+=== a-die-leaves-the-scope-as-it-was
+| no die
+| vw0ok
+| w0
+| vw1d1
+| w1
+| vw2d2
+| w2
+| in fret
+[exit 0]
+=== the-topic-inside-and-after
+| a
+| b
+| 1
+| 1
+| g9
+| 2
+| 2
+| changed
+| w
+| changed
+| 4
+[exit 0]
+=== the-match-and-the-error-variable-after-the-block
+| 11
+| 1
+| 9
+| 9
+| 22
+| 2
+| 9
+| 9
+| e1
+| False
+| X
+| a-b
+[exit 0]
+=== outer-and-my-pseudo-packages
+| mid
+| True
+| midin
+| mid
+| mid
+| mid
+| dynTrue
+| g
+[exit 0]
+=== the-block-asked-about-itself
+| Block
+| True
+| s
+| Sub
+| X::NYI
+[exit 0]
+=== a-closure-made-in-the-block-keeps-its-variables
+| (0 10 101 20 102)
+| (0, "odd", 2).Seq
+| 78
+[exit 0]
+=== a-lazy-list-made-in-the-block
+| ((1, 2, 3), (2, 3, 4)).Seq
+| (5 6 7)
+| (2 3 4)
+[exit 0]
+=== a-start-and-a-supply-in-the-block
+| (0, -1, 4, -3)
+| 1200
+| [2 3]
+[exit 0]
+=== state-and-once-in-the-block
+| only once
+| 1
+| only once
+| 1
+| only once
+| 1
+| 000
+[exit 0]
+=== return-next-last-and-redo-from-the-block
+| negzeropos
+| [1 3 5]
+| 3
+| 00
+| 10
+[exit 0]
+=== the-value-of-the-if
+| yesno
+| 42Empty
+| 3
+| eEmptyu
+| (0, 20, 40).Seq
+| [(1, 2),]
+[exit 0]
+=== a-lazy-result-is-sunk-or-kept
+| 9
+| 29
+| 29
+| 2229
+| 2229
+| 24229
+[exit 0]
+=== binders-and-placeholders
+| 7
+| else 0
+| 4
+| 6
+| Int
+| without
+| 3
+| STR
+| 5
+| 6
+[exit 0]
+=== when-and-default-in-the-block
+| five
+| nor this
+| six
+| reached
+| and this
+| end1
+| two
+| end2
+| d3
+| end3
+[exit 0]
+=== an-eval-in-the-block
+| 2
+| 7
+| z gone
+| 8
+| z gone
+| 9
+| 0
+[exit 0]
+=== a-sub-a-class-and-a-constant-declared-in-the-block
+| inner
+| loc
+| 3
+| 1
+| c
+| inner is gone
+| shared
+| pub
+[exit 0]
+=== a-dynamic-variable-declared-in-the-block
+| outer
+| outer
+| inner1
+| outer
+| assigned
+| temp
+| assigned
+[exit 0]
+=== symbolic-and-interpolated-names
+| x-val
+| x-val and 1 2 and X-VAL and 2
+| x-val
+| innerinner
+| x-val
+| set
+[exit 0]
+=== nested-three-deep
+| [zero one1 mid2 deep3]
+| 4
+[exit 0]
+=== a-loop-in-the-block-and-a-block-in-a-loop
+| 12201
+| [0 a 1 a 2]
+[exit 0]
+=== loop-phasers-around-the-block
+| [first next0 next1 body2 next2 last]
+| 33
+[exit 0]
+=== attributes-and-self-in-the-block
+| 3[+5 -2 zero -10 floor +3]
+[exit 0]
+=== a-recursive-sub-with-blocks
+| 3628800
+| 5
+| 9
+[exit 0]
+=== a-multi-statement-block-with-a-declaration-late
+| 130
+| 5
+[exit 0]
+=== an-assignment-to-an-outer-variable-of-every-kind
+| 2[0 1 2 9](0 => 0 1 => 1 2 => 2 k => set)3323
+| 5
+[exit 0]
+=== a-condition-with-a-side-effect-and-a-declaration
+| 0
+| 5
+| 5
+| e0
+| 0
+| [2 3]
+| 3[2]
+[exit 0]
+=== junctions-types-and-failures-as-the-condition
+| 220202
+| failed quietly
+| empty
+| zero-str
+[exit 0]
+=== a-react-and-a-gather-around-the-block
+| (0, 2, "three", 4).Seq
+| [0 2 4]
+| (0, 3, 6, 9).Seq
+| ("z", 1, 3).Seq
+[exit 0]
+=== use-fatal-and-a-try-around-the-block
+| 21
+| caught
+| 5Empty
+[exit 0]
+=== a-heredoc-free-mix-of-everything
+| (:brown(1), :dog(1), :end(1), :fox(1), :jumps(1), :lazy(1), :over(1), :quick(1), :the(3)).Seq[quick brown jumps the!]323
+[exit 0]
+=== a-caller-s-variable-asked-from-the-block
+| Nil
+| False
+[exit 0]
+=== state-in-a-branch-of-a-sub
+| 1110101
+| [0 0 0][0 0 0]
+[exit 0]
+=== the-topic-rebound-in-a-branch
+| 4342
+| 4442
+| 4542
+| 4642
+| 4742
+| 4242
+[exit 0]
+=== the-topic-rebound-in-a-loop-body
+| ooo
+| ooo
+| ooo
+| ooo
+| 143243343o
+| xo
+[exit 0]
+=== another-variable-rebound-in-a-branch
+| 2
+| [7 8]
+| {k => 1}
+| 77
+| 5
+| 1
+[exit 0]
+=== the-topic-rebound-in-a-branch-inside-a-for
+| bound1bound242
+| bare1bare242
+[exit 0]
+=== the-special-variables-written-in-a-branch-of-a-routine
+[exit 1 ?]
+=== a-regex-with-its-own-variables-in-the-block
+| a
+| outer
+| code
+| True
+| outer
+| a
+| outer
+| aOUTERc
+[exit 0]

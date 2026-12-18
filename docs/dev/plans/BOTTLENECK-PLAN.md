@@ -551,9 +551,26 @@ and the `if` around the statement 250, against 130 for the search.
 | `@b.push: $i; $s += 1` | 2,347 | 2,172 |
 | `if $i < 5000000 { $s++ }` | 1,900 | 1,898 |
 
-The last line is what is left here: an `if` with a block pays 440 more than
-the modifier for the block's scope (a frame from the pool, a pad to attach,
-the exit work), whether or not the block declares anything.
+The last line was an `if` with a block: 440 more than the modifier, for the
+block's scope (a frame from the pool, a pad to attach, the exit work),
+whether or not the block declared anything.
+
+**A branch that needs no scope gets none (2026-12-18).** A branch of an
+`if`, `elsif`, `else` or `unless` runs in the enclosing scope, as a
+modifier's statement does, when it could not tell the difference
+(`scopelessBlock`, decided once per block): no pad of its own, nothing
+declared where the scope is shared (flatLoopBody's scan), and nothing at
+any depth that asks a scope for what only its own gives: `temp`, `let`, a
+phaser, a CATCH, a `when`, `OUTER::` and the other pseudo-packages, a
+placeholder, a `?` name, `leave`, callframe, an EVAL (runsInPlace's walk).
+`if $i < 5000000 { $s++ }` 1,898 → 1,472; `if-else` 2,221 → 1,805;
+`sub-body` 5,583 → 5,158. A branch that declares a `my` keeps its scope and
+its 440. The workloads move by under 1.5%: their branches mostly declare.
+
+Two things the walks did not know, found on the way: `OUTER::<$x>` is a
+call of `__sym-lookup` to them, not a pseudo-package name; and `$_ := 43`
+defines the block's own `$_`, which a flat `while` body then kept for its
+later iterations (`while $i++ < 2 { print $_; $_ := 'b' }` printed `ob`).
 
 ### 2.6 A prepared regex site and a lazy Match (Y6)
 

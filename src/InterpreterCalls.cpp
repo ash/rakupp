@@ -6392,7 +6392,9 @@ static bool callNeedsOwnCall(const std::string& n) {
     for (const char* p : {"temp", "let", "fail", "leave", "callframe", "nextsame", "callsame", "nextwith", "callwith",
                           "samewith", "nextcallee", "lastcall", "succeed", "proceed"})
         if (n == p) return true;
-    return false;
+    // (what the parser makes of `OUTER::<$x>`, `MY::<$x>:exists`, `OUTER::.keys` and `CLIENT::<…>`: each counts
+    // scopes outward from the one it runs in, so a block that says one keeps the scope it would count from)
+    return n.compare(0, 6, "__sym-") == 0 || n == "__pseudo-stash" || n == "__client-lookup";
 }
 template <bool InPlace> static bool exprMayUseState(const Expr* e) {
     if (!e) return false;
@@ -6489,6 +6491,24 @@ template <bool InPlace> static bool stmtMayUseState(const Stmt* s) {
 template <bool InPlace> static bool stmtsMayUseState(const std::vector<StmtPtr>& v) {
     for (auto& s : v) if (stmtMayUseState<InPlace>(s.get())) return true;
     return false;
+}
+// An `if` branch that cannot tell whether it has a scope of its own: it puts
+// no name into one (no pad of its own, and flatLoopBody's scan of the
+// positions that share the scope finds no declaration), and nothing in it, at
+// any depth, asks a scope for what only its own gives: a `temp` or a `let` to
+// undo at its end, a phaser or a CATCH, a `when`, a pseudo-package that counts
+// scopes (`OUTER::`), a placeholder, `&?BLOCK`, `leave`, callframe, an EVAL
+// (runsInPlace's walk, with the same answer for everything it does not know).
+// Such a block runs in the scope around it, as the statement of an `if`
+// modifier always has. Decided once: both walks read the syntax alone, and
+// the pad is laid out before any of the owner's code runs.
+bool Interpreter::scopelessBlock(Block* b) {
+    signed char v = b->scopeless;
+    if (v < 0) {
+        v = !b->padLayout && flatLoopBody(b) && !blockMayUseState<true>(b) ? 1 : 0;
+        b->scopeless = v;
+    }
+    return v == 1;
 }
 signed char Interpreter::decideStateFrame(Callable& c) {
     signed char v = (!c.ci().body || stmtsMayUseState<false>(*c.ci().body) ||
@@ -8581,7 +8601,16 @@ static bool flatScanExpr(const Expr* e) {
             for (auto& x : m->args) if (!flatScanExpr(x.get())) return false;
             return true;
         }
-        case NK::Assign: { auto* a = static_cast<const Assign*>(e); return flatScanExpr(a->target.get()) && flatScanExpr(a->value.get()); }
+        case NK::Assign: {
+            auto* a = static_cast<const Assign*>(e);
+            // `$_ := 43` gives the block a `$_` of its own (evalAssign defines
+            // it): a `while` body kept it for the iterations after, where the
+            // topic is the outer one again
+            if (a->op == ":=" && a->target && a->target->kind == NK::VarExpr &&
+                static_cast<const VarExpr*>(a->target.get())->name == "$_")
+                return false;
+            return flatScanExpr(a->target.get()) && flatScanExpr(a->value.get());
+        }
         case NK::Binary: { auto* b = static_cast<const Binary*>(e); return flatScanExpr(b->lhs.get()) && flatScanExpr(b->rhs.get()); }
         case NK::Unary: return flatScanExpr(static_cast<const Unary*>(e)->operand.get());
         case NK::Index: { auto* i = static_cast<const Index*>(e); return flatScanExpr(i->base.get()) && flatScanExpr(i->index.get()); }

@@ -744,3 +744,8 @@ a-built-in-method-reads-its-variable-as-any-read-does/an-argument-whose-read-cha
 a-built-in-method-reads-its-variable-as-any-read-does/an-unset-and-an-undefined-variable
 a-built-in-method-reads-its-variable-as-any-read-does/one-call-many-kinds-of-variable-value
 a-statement-under-an-if-runs-as-it-would-alone/a-placeholder-block-under-an-if-inside-a-loop
+an-if-block-with-nothing-of-its-own-runs-as-it-did/a-caller-s-variable-asked-from-the-block
+an-if-block-with-nothing-of-its-own-runs-as-it-did/state-and-once-in-the-block
+an-if-block-with-nothing-of-its-own-runs-as-it-did/state-in-a-branch-of-a-sub
+an-if-block-with-nothing-of-its-own-runs-as-it-did/the-block-asked-about-itself
+an-if-block-with-nothing-of-its-own-runs-as-it-did/the-topic-rebound-in-a-branch-inside-a-for
