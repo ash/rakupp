@@ -5754,6 +5754,40 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
         }
 }
 
+static Value makeNamedRegexValue(Interpreter& runtime, const std::string& name,
+                                 const std::string& pat, const std::string& kind,
+                                 std::shared_ptr<Env> home) {
+    // the `&name` form: a Callable running the regex against its argument
+    // (unanchored), so `'port = 443' ~~ &pair` and &pair($str) work
+    Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
+    code.code()->ciM().name = name;
+    code.code()->ciM().isRegexRoutine = true;   // `&R.^name` is Regex, not Sub
+    // (the regex's own code blocks see it as `&?ROUTINE`: it is handed in)
+    Callable* selfW = code.code();   // not owned: see PRef::fromObject
+    code.code()->closure = std::move(home);   // its code blocks read the declaring frame's lexicals, returned too (rakudo#6810)
+    code.code()->ciM().builtin = [pat, kind, selfW](Interpreter& I, ValueList& a) -> Value {
+        if (a.empty()) return Value::nil();
+        std::shared_ptr<Env> home = selfW ? selfW->closure : nullptr, saved = I.tctx().cur;
+        if (home && home != saved) { auto sc = makeSlabShared<Env>(); sc->parent = home; I.tctx().cur = sc; }
+        struct Back { Interpreter& I; std::shared_ptr<Env> s; ~Back() { I.tctx().cur = s; } } back{I, saved};
+        Value selfV;
+        // the routine is running, so its caller holds it alive: take a
+        // count for `&?ROUTINE` from the object (owning it in the
+        // closure would be a cycle that never frees)
+        if (selfW) { selfV.t = VT::Code; selfV.setCode(PRef<Callable>::fromObject(selfW)); }
+        return I.regexMatch(I.rxSubject(a[0]), pat, selfV.t == VT::Code ? &selfV : nullptr, kind);
+    };
+    runtime.regexRoutineSrc_[code.code()] = {pat, kind};  // recoverable from `&name`
+
+    return code;
+}
+
+// Native code only emits values for patterns that need no lexical frame.
+Value rtNamedRegexValue(Interpreter& runtime, const std::string& name,
+                        const std::string& pattern, const std::string& kind) {
+    return makeNamedRegexValue(runtime, name, pattern, kind, nullptr);
+}
+
 // The declaration statements exec dispatches here, kept out of its frame.
 //
 // exec is one switch over every statement kind, and a switch's stack frame is
@@ -5773,29 +5807,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
             noteSymbolMutation("named-regex declaration");
             namedRegex_[nr->name] = nr->pattern;    // <NAME> resolvable from a plain /…/ regex
             namedRegexKind_[nr->name] = nr->kind;
-            // the `&name` form: a Callable running the regex against its argument
-            // (unanchored), so `'port = 443' ~~ &pair` and &pair($str) work
-            std::string pat = nr->pattern;
-            std::string kind = nr->kind;          // regex / token / rule — decides the flags
-            Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
-            code.code()->ciM().name = nr->name;
-            code.code()->ciM().isRegexRoutine = true;   // `&R.^name` is Regex, not Sub
-            // (the regex's own code blocks see it as `&?ROUTINE`: it is handed in)
-            Callable* selfW = code.code();   // not owned: see PRef::fromObject
-            code.code()->closure = tctx().cur;   // its code blocks read the declaring frame's lexicals, returned too (rakudo#6810)
-            code.code()->ciM().builtin = [pat, kind, selfW](Interpreter& I, ValueList& a) -> Value {
-                if (a.empty()) return Value::nil();
-                std::shared_ptr<Env> home = selfW ? selfW->closure : nullptr, saved = I.tctx().cur;
-                if (home && home != saved) { auto sc = makeSlabShared<Env>(); sc->parent = home; I.tctx().cur = sc; }
-                struct Back { Interpreter& I; std::shared_ptr<Env> s; ~Back() { I.tctx().cur = s; } } back{I, saved};
-                Value selfV;
-                // the routine is running, so its caller holds it alive: take a
-                // count for `&?ROUTINE` from the object (owning it in the
-                // closure would be a cycle that never frees)
-                if (selfW) { selfV.t = VT::Code; selfV.setCode(PRef<Callable>::fromObject(selfW)); }
-                return I.regexMatch(I.rxSubject(a[0]), pat, selfV.t == VT::Code ? &selfV : nullptr, kind);
-            };
-            regexRoutineSrc_[code.code()] = {pat, kind};  // recoverable from `&name`
+            Value code = makeNamedRegexValue(*this, nr->name, nr->pattern, nr->kind, tctx().cur);
             tctx().cur->define("&" + nr->name, code);
             return Value::any();
         }

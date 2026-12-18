@@ -2737,7 +2737,7 @@ bool matcherAccepts(Interpreter& I, const Value& v, const Value& mt) {
     // `$/` undefined). Scoped to this arm only: the Code arm below is the
     // caller's own block and must keep its own `$/`.
     if (mt.t == VT::Regex) { Interpreter::MatchVarGuard noSlash;
-                             return I.regexMatch(v.toStr(), mt.s).truthy(); }
+                             return I.regexMatch(v.toStr(), mt.s, &mt).truthy(); }
     if (mt.t == VT::Array && mt.arr() &&
         (mt.enumName() == "any" || mt.enumName() == "all" ||
          mt.enumName() == "one" || mt.enumName() == "none")) {
@@ -2770,7 +2770,7 @@ bool matcherAccepts(Interpreter& I, const Value& v, const Value& mt) {
 // exactly where Rakudo puts it.
 bool predAnswerTruthy(Interpreter& I, const Value& res, const Value& elem) {
     if (res.t == VT::Regex) {
-        Value m = I.regexMatch(elem.toStr(), res.s);
+        Value m = I.regexMatch(elem.toStr(), res.s, &res);
         bool t = m.truthy();
         I.setMatchVar(std::move(m));
         return t;

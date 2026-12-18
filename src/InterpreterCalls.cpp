@@ -1425,6 +1425,14 @@ static Value regexClosingOver(std::string pat, const std::shared_ptr<Env>& sc) {
     return v;
 }
 
+Value Interpreter::regexWithBindings(const std::string& pattern,
+                                     std::initializer_list<std::pair<std::string, Value>> bindings) {
+    auto scope = makeSlabShared<Env>();
+    scope->parent = tctx().cur;
+    for (const auto& [name, value] : bindings) scope->define(name, value);
+    return regexClosingOver(pattern, scope);
+}
+
 // A bare regex literal as a VALUE, through the node's closed-pattern cache: a
 // literal whose source has no '$'/'@' splices to itself and closes over
 // nothing, so after the first evaluation the final pattern (obsolete-check

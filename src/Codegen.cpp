@@ -20,6 +20,7 @@
 namespace rakupp {
 bool isCoreEnumMemberName(const std::string& n);   // Interpreter.cpp: a core enum member, by name (`multi f(Less)`)
 bool reverseWordOp(const std::string& op); // InterpreterCalls.cpp: `Rcmp`, `RR-` — a reverse metaop?
+bool isP5Pattern(std::string_view pat); // InterpreterRegex.cpp
 
 std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); // InterpreterCalls.cpp
 unsigned bodyImplicitArgs(const std::vector<StmtPtr>& body);                    // …1 = `@_` read, 2 = `%_`
@@ -39,7 +40,9 @@ std::string shadowRefusal(Program& prog); std::string importClashRefusal(const P
 bool scopedRoutineRequire(const UseStmt&);
 const char* builtinRefusal(const std::string& name, bool inTopic); const char* curriedSubscriptRefusal(const Expr* e); const char* zipAssignRefusal(const Assign* a);   // codegen/Refusals.cpp, as are:
 const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
-bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
+bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j,
+                       const std::set<const VarExpr*>& earlyLocals);
+bool pairHoldsVariable(const std::vector<ExprPtr>& args);
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
 std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
 
@@ -86,7 +89,8 @@ std::string cDouble(double d) {
 // set arithmetic included) and escape-aware (`\$` is a literal). `$`/`^` as
 // anchors, `$0` backrefs and `$<name>` capture refs are match-state, not
 // program variables, and stay allowed.
-void requireEngineOnlyRegex(const std::string& pat, const char* what) {
+void requireEngineOnlyRegex(const std::string& pat, const char* what,
+                            std::set<std::string>* scalarReads = nullptr) {
     // (routine-wide: a statement handed to the interpreter on its own does not
     // carry the routine's locals the pattern names, so `sub mk { my $v = 'b';
     // regex { a $v } }` matched nothing; the whole routine stays interpreted)
@@ -118,9 +122,19 @@ void requireEngineOnlyRegex(const std::string& pat, const char* what) {
             unsupported(std::string(what) + " with an embedded code block ({…})");
         if ((c == '$' || c == '@' || c == '%') && i + 1 < pat.size()) {
             char n = pat[i + 1];
-            if (identStart(n) || n == '*' || n == '!' || n == '.' || n == '?')
+            if (scalarReads && c == '$' && identStart(n) && n != '_') {
+                size_t end = i + 2;
+                while (end < pat.size() && (ascii::isalnum((unsigned char)pat[end]) || pat[end] == '_' ||
+                       ((pat[end] == '-' || pat[end] == '\'') && end + 1 < pat.size() && identStart(pat[end + 1]))))
+                    end++;
+                if ((end < pat.size() && (unsigned char)pat[end] >= 128) || (i && pat[i - 1] == '='))
+                    unsupported(std::string(what) + " with an unsupported scalar interpolation: " + pat);
+                scalarReads->insert(pat.substr(i, end - i));
+                i = end - 1;
+            } else if (identStart(n) || n == '*' || n == '!' || n == '.' || n == '?' ||
+                       (scalarReads && (n == '^' || (unsigned char)n >= 128)))
                 unsupported(std::string(what) + " that interpolates a variable (" +
-                            std::string(1, c) + " — native locals live outside the engine's scope)");
+                            std::string(1, c) + " — native locals live outside the engine's scope): " + pat);
         }
     }
 }
@@ -281,32 +295,47 @@ struct Codegen {
     std::map<const VarExpr*, const void*> rwUseDecl_; // each use → its declaration
     std::set<std::string> rwAmbiguous_;              // declared twice in one scope: decided by name
     std::vector<std::string> rwReachText_;   // regex and subst source: interpolated by name at run time
+    struct RegexBinding {
+        bool readonly = false;
+        const VarExpr* cell = nullptr;
+    };
+    std::map<const RegexLit*, std::map<std::string, RegexBinding>> regexBindings_;
+    std::set<const VarExpr*> regexCellDecls_;
+    std::set<std::string> regexCellNames_;
     bool rwReachUnknown_ = false;
     void scanRwReach(const std::vector<StmtPtr>& prog) {
         // the mainline, then one per block, routine or closure entered; only a
         // routine or closure between a use and its declaration can run later
-        struct Scope { std::map<std::string, const void*> names; bool routine; };
-        std::vector<Scope> scopes{{{}, false}};
+        struct Scope {
+            std::map<std::string, const void*> names;
+            bool routine;
+            std::map<std::string, RegexBinding> regexBindings;
+        };
+        std::vector<Scope> scopes{{{}, false, {}}};
         std::function<void(Expr*)> ex;
         std::function<void(Stmt*)> st;
         auto body = [&](const std::vector<StmtPtr>& b) { for (auto& s : b) st(s.get()); };
         auto scoped = [&](bool routine, const std::function<void()>& fn) {
-            scopes.push_back({{}, routine}); fn(); scopes.pop_back();
+            scopes.push_back({{}, routine, {}}); fn(); scopes.pop_back();
         };
         auto block = [&](Block* b) { if (b) scoped(false, [&] { body(b->stmts); }); };
-        auto declare = [&](const std::string& n, const void* id) {
+        auto declare = [&](const std::string& n, const void* id, RegexBinding binding = {}) {
             if (!scopes.back().names.emplace(n, id).second) rwAmbiguous_.insert(n);
+            scopes.back().regexBindings[n] = binding;
         };
-        std::function<void(const std::vector<Param>&)> params = [&](const std::vector<Param>& ps) {
+        std::function<void(const std::vector<Param>&, bool)> scanParams = [&](const std::vector<Param>& ps, bool snapshot) {
             for (auto& p : ps) {
-                if (!p.name.empty()) declare(p.name, &p);
+                if (!p.name.empty())
+                    declare(p.name, &p, {snapshot && p.sigil == '$' &&
+                                         !p.isRw && !p.isRaw && !p.isCopy && !p.slurpy, nullptr});
                 ex(p.whereExpr.get()); ex(p.litVal.get()); ex(p.defaultVal.get());
                 for (auto& d : p.shapeDimExprs) ex(d.get());
                 for (auto& tr : p.userTraits) ex(tr.second.get());
-                if (p.subSig) params(*p.subSig);
-                if (p.codeSig) params(*p.codeSig);
+                if (p.subSig) scanParams(*p.subSig, snapshot && !p.isRw && !p.isRaw && !p.isCopy);
+                if (p.codeSig) scanParams(*p.codeSig, false);
             }
         };
+        auto params = [&](const std::vector<Param>& ps) { scanParams(ps, false); };
         auto inner = [&](const std::function<void()>& fn) { scoped(true, fn); };
         auto use = [&](const VarExpr* v) {
             const std::string& n = v->name;
@@ -353,7 +382,9 @@ struct Codegen {
                 case NK::VarExpr: {
                     auto* v = static_cast<VarExpr*>(e);
                     if (v->declare) {
-                        declare(v->name, v);
+                        const bool boxedLocal = scopes.size() > 1 && v->name.size() > 1 && v->name[0] == '$' &&
+                            v->d().declScope == "my" && v->d().declType.empty() && !v->d().declDynamic;
+                        declare(v->name, v, {false, boxedLocal ? v : nullptr});
                         if (v->d().declDynamic) rwAmbiguous_.insert(v->name);   // a callee reaches it as CALLER::
                     }
                     else use(v);
@@ -385,7 +416,34 @@ struct Codegen {
                     auto* b = static_cast<BlockExpr*>(e);
                     inner([&] { params(b->params); body(b->body); });
                     return; }
-                case NK::RegexLit: rwReachText_.push_back(static_cast<RegexLit*>(e)->pattern); return;
+                case NK::RegexLit: {
+                    auto* rx = static_cast<RegexLit*>(e);
+                    rwReachText_.push_back(rx->pattern);
+                    if (!rx->declKind.empty() || rx->pattern.find('$') == std::string::npos ||
+                        isP5Pattern(rx->pattern) || rx->pattern.find(';') != std::string::npos) return;
+                    std::set<std::string> reads;
+                    try { requireEngineOnlyRegex(rx->pattern, "a regex", &reads); }
+                    catch (const CodegenError&) { return; }
+                    if (reads.empty()) return;
+                    std::map<std::string, RegexBinding> bindings;
+                    for (const auto& name : reads) {
+                        for (auto frame = scopes.rbegin(); frame != scopes.rend(); ++frame) {
+                            auto binding = frame->regexBindings.find(name);
+                            if (binding == frame->regexBindings.end()) continue;
+                            if (binding->second.readonly || binding->second.cell)
+                                bindings.emplace(name, binding->second);
+                            break;
+                        }
+                    }
+                    if (bindings.size() != reads.size()) return;
+                    for (const auto& [name, binding] : bindings) {
+                        if (!binding.cell) continue;
+                        regexCellDecls_.insert(binding.cell);
+                        regexCellNames_.insert(name);
+                    }
+                    regexBindings_.emplace(rx, std::move(bindings));
+                    return;
+                }
                 case NK::SubstLit:
                     rwReachText_.push_back(static_cast<SubstLit*>(e)->pattern);
                     rwReachText_.push_back(static_cast<SubstLit*>(e)->repl);
@@ -409,7 +467,7 @@ struct Codegen {
                     ex(d->nameExpr.get());
                     for (auto& x : d->immediateArgs) ex(x.get());
                     inner([&] {
-                        params(d->params);
+                        scanParams(d->params, true);
                         for (auto& alt : d->altParams) params(alt);
                         body(d->body);
                         ex(d->retLiteral.get()); ex(d->deprecatedWith.get());
@@ -421,21 +479,37 @@ struct Codegen {
                     for (size_t k = 0; k < f->branches.size(); k++) {
                         ex(f->branches[k].first.get());
                         scoped(false, [&] {
+                            if (k < f->branchVars.size()) scopes.back().regexBindings[f->branchVars[k]] = {};
+                            if (!k && !f->thenVar.empty()) scopes.back().regexBindings[f->thenVar] = {};
                             if (k < f->branchParams.size()) params(f->branchParams[k]);
                             block(f->branches[k].second.get());
                         });
                     }
-                    scoped(false, [&] { params(f->elseParams); block(f->elseBlock.get()); });
+                    scoped(false, [&] {
+                        if (!f->elseVar.empty()) scopes.back().regexBindings[f->elseVar] = {};
+                        params(f->elseParams); block(f->elseBlock.get());
+                    });
                     return; }
                 case NK::WhileStmt: {
                     auto* w = static_cast<WhileStmt*>(s);
                     ex(w->cond.get());
-                    scoped(false, [&] { params(w->params); block(w->body.get()); });
+                    scoped(false, [&] {
+                        if (!w->var.empty()) scopes.back().regexBindings[w->var] = {};
+                        params(w->params); block(w->body.get());
+                    });
                     return; }
                 case NK::ForStmt: {
                     auto* f = static_cast<ForStmt*>(s);
                     ex(f->list.get());
-                    scoped(false, [&] { params(f->params); block(f->body.get()); });
+                    scoped(false, [&] {
+                        scanParams(f->params, !f->rwVars);
+                        for (size_t i = 0; i < f->vars.size(); ++i) {
+                            const auto& name = f->vars[i];
+                            const bool readonly = !f->rwVars && (i >= f->varTraits.size() || f->varTraits[i] == 0);
+                            scopes.back().regexBindings[name] = {readonly, nullptr};
+                        }
+                        block(f->body.get());
+                    });
                     return; }
                 case NK::LoopStmt: {
                     auto* l = static_cast<LoopStmt*>(s);
@@ -452,8 +526,14 @@ struct Codegen {
                 case NK::GivenStmt: {
                     auto* g = static_cast<GivenStmt*>(s);
                     ex(g->topic.get());
-                    scoped(false, [&] { params(g->params); block(g->body.get()); });
-                    scoped(false, [&] { params(g->elseParams); block(g->elseBody.get()); });
+                    scoped(false, [&] {
+                        if (!g->var.empty()) scopes.back().regexBindings[g->var] = {};
+                        params(g->params); block(g->body.get());
+                    });
+                    scoped(false, [&] {
+                        if (!g->elseVar.empty()) scopes.back().regexBindings[g->elseVar] = {};
+                        params(g->elseParams); block(g->elseBody.get());
+                    });
                     return; }
                 case NK::WhenStmt: { auto* w = static_cast<WhenStmt*>(s); ex(w->cond.get()); block(w->body.get()); return; }
                 case NK::ClassDecl: {
@@ -1464,8 +1544,26 @@ struct Codegen {
     static bool rxValueLit(Expr* e) {
         return e && e->kind == NK::RegexLit && !static_cast<RegexLit*>(e)->isM;
     }
+    std::string boundRegex(const RegexLit* rl) {
+        auto captured = regexBindings_.find(rl);
+        if (captured == regexBindings_.end()) return {};
+        std::string bindings;
+        for (const auto& [name, binding] : captured->second) {
+            std::string value;
+            if (binding.cell) {
+                if (std::find(cellsLive_.begin(), cellsLive_.end(), name) == cellsLive_.end()) return {};
+                value = "Value::cellHolder(__c" + mangleVar(name) + ")";
+            } else {
+                VarExpr v(name);
+                value = ex(&v);
+            }
+            bindings += (bindings.empty() ? "" : ", ") + std::string("{") + cesc(name) + ", " + value + "}";
+        }
+        return "RT.regexWithBindings(" + cesc(rl->pattern) + ", {" + bindings + "})";
+    }
     std::string rxValue(Expr* e) {
         auto* rl = static_cast<RegexLit*>(e);
+        if (std::string bound = boundRegex(rl); !bound.empty()) return bound;
         requireEngineOnlyRegex(rl->pattern, "a regex");
         return rl->declKind.empty() ? "Value::regex(" + cesc(rl->pattern) + ")"   // (an anonymous `rule {…}` keeps its kind)
              : "([]{ Value r = Value::regex(" + cesc(rl->pattern) + "); r.hashKind = " + cesc(rl->declKind) + "; return r; }())";
@@ -2109,6 +2207,17 @@ struct Codegen {
         collectMutatedCaptures(body, params, /*inClosure=*/false, out);
         for (auto& n : out) cellVars_.insert(n);
         for (auto& n : readCaptures_) if (outerWrites_.count(n)) cellVars_.insert(n);
+        if (!regexCellDecls_.empty()) {
+            std::function<void(Node*)> visit = [&](Node* n) {
+                if (!n) return;
+                if (n->kind == NK::VarExpr) {
+                    auto* v = static_cast<VarExpr*>(n);
+                    if (regexCellDecls_.count(v)) cellVars_.insert(v->name);
+                }
+                forEachAstChild(n, visit);
+            };
+            for (const auto& s : body) visit(s.get());
+        }
     }
     // Declaration text for a possibly-cell local; used by every decl site.
     // `my @a[3;2]` — the initialiser for a SHAPED declaration, or "" when the
@@ -2225,7 +2334,9 @@ struct Codegen {
         if (cellVars_.count(rakuName)) {
             if (std::find(cellsLive_.begin(), cellsLive_.end(), rakuName) == cellsLive_.end())
                 cellsLive_.push_back(rakuName);
-            return "auto __c" + v + " = std::make_shared<Value>(" + init + "); Value& " + v + " = *__c" + v;
+            // Env::find reads the live contents of a captured regex cell.
+            const char* allocate = regexCellNames_.count(rakuName) ? "makePayload<Value>" : "std::make_shared<Value>";
+            return "auto __c" + v + " = " + allocate + "(" + init + "); Value& " + v + " = *__c" + v;
         }
         return byRef ? "Value __s" + v + " = " + init + "; Value& " + v + " = __s" + v : "Value " + v + " = " + init;
     }
@@ -2820,9 +2931,13 @@ struct Codegen {
                      + (r->exFrom ? "true" : "false") + ", " + (r->exTo ? "true" : "false") + ")";
             }
             case NK::RegexLit: {
-                requireEngineOnlyRegex(static_cast<RegexLit*>(e)->pattern, "a regex");
+                auto* rl = static_cast<RegexLit*>(e);
                 std::string topic = topics.empty() ? "RT.dynVar(\"$_\")" : topics.back();
-                return "RT.regexMatch((" + topic + ").toStr(), " + cesc(static_cast<RegexLit*>(e)->pattern) + ")";
+                if (std::string bound = boundRegex(rl); !bound.empty())
+                    return "([&]()->Value{ Value __rx = " + bound + "; return RT.regexMatch((" +
+                           topic + ").toStr(), __rx.s, &__rx); }())";
+                requireEngineOnlyRegex(rl->pattern, "a regex");
+                return "RT.regexMatch((" + topic + ").toStr(), " + cesc(rl->pattern) + ")";
             }
             case NK::SubstLit: { // bare s/// (or tr///): mutates the topic, like `$_ ~~ s///`
                 auto* sub = static_cast<SubstLit*>(e);
@@ -3179,9 +3294,14 @@ struct Codegen {
                 }
                 // smartmatch against a regex literal: `$x ~~ /.../`
                 if ((b->op == "~~" || b->op == "!~~") && b->rhs->kind == NK::RegexLit) {
-                    requireEngineOnlyRegex(static_cast<RegexLit*>(b->rhs.get())->pattern, "a regex");
                     // (the interpreter's own: a junction autothreads, a list matches by element)
                     auto* rl = static_cast<RegexLit*>(b->rhs.get());
+                    if (std::string bound = boundRegex(rl); !bound.empty())
+                        return "([&]()->Value{ Value __subject = " + ex(b->lhs.get()) +
+                               "; return RT.regexLitMatch(" + cesc(b->op) +
+                               ", __subject, RT.closedRegexSource(" + bound + "), " +
+                               (rl->isM ? "true" : "false") + "); }())";
+                    requireEngineOnlyRegex(rl->pattern, "a regex");
                     return "RT.regexLitMatch(" + cesc(b->op) + ", " + ex(b->lhs.get()) + ", " +
                            cesc(rl->pattern) + ", " + (rl->isM ? "true" : "false") + ")";
                 }
@@ -3900,11 +4020,12 @@ struct Codegen {
     // A routine body's LEAVE (true when body[i] is one) runs however it is left, also by an error
     // BEFORE it, which a guard armed after other statements would miss: then it stays interpreted
     std::set<const Stmt*> armedLeaves_;   // LEAVEs armed at their routine's start (leaveReadsEarlier)
-    bool bodyLeave(const std::vector<StmtPtr>& body, size_t i) {
+    bool bodyLeave(const std::vector<StmtPtr>& body, size_t i,
+                   const std::set<const VarExpr*>& earlyLocals = {}) {
         if (i == 0)   // (in order, so they run in reverse as written; up to the first that cannot move)
             for (size_t j = 0; j < body.size(); j++)
                 if (isLeaveBlock(body[j].get())) {
-                    if (leaveReadsEarlier(body, j)) break;
+                    if (leaveReadsEarlier(body, j, earlyLocals)) break;
                     armedLeaves_.insert(body[j].get());
                     out << leaveGuard(leaveInner(static_cast<Block*>(body[j].get()), 1), 1);
                 }
@@ -4913,6 +5034,16 @@ struct Codegen {
                 auto* nr = static_cast<NamedRegexDecl*>(s);
                 requireRuleSeesNoNativeVar(nr->pattern, "a named regex (" + nr->name + ")");
                 line(ind, "RT.registerNamedRegex(" + cesc(nr->name) + ", " + cesc(nr->pattern) + ", " + cesc(nr->kind) + ");");
+                if (!moduleMode_ && !mainline_) {
+                    // A callable with embedded code needs the interpreter's
+                    // lexical frame. Keep the existing registration only.
+                    try { requireEngineOnlyRegex(nr->pattern, "a named regex value"); }
+                    catch (const CodegenError&) { return; }
+                    // Give each activation its own callable in the native lexical scope.
+                    const std::string callable = "rtNamedRegexValue(RT, " + cesc(nr->name) + ", " +
+                                                 cesc(nr->pattern) + ", " + cesc(nr->kind) + ")";
+                    line(ind, declVar("&" + nr->name, callable) + ";");
+                }
                 return;
             }
             case NK::ForStmt:
@@ -9631,6 +9762,7 @@ struct Codegen {
     }
     // the RTB_* code rtBindTyped passes an instance of the parameter's type by
     static const char* typedFastCode(const Param& p) {
+        if (p.defConstraint) return "RTB_NONE";
         const std::string& t = p.type;
         return t == "Int" ? "RTB_INT" : t == "Str" || t == "str" ? "RTB_STR"
              : t == "Num" || t == "num" || t == "num64" ? "RTB_NUM"
@@ -9644,18 +9776,13 @@ struct Codegen {
     // ValueList — handling positional, named, optional/default, and slurpy.
     // hasSelf: `__a[0]` is the invocant (methods), so positionals start at 1.
     void bindParams(const std::vector<Param>& ps, int ind, bool hasSelf) {
-        // A `where` or a `:D`/`:U` smiley on an ORDINARY routine was never
-        // emitted (only the two multi-candidate paths refused one), so a plain
-        // sub compiled NATIVELY with its constraint silently absent: `sub f(Int
-        // $n where * > 0)` bound -1 and ran the body, and `sub f(Int:D $n)` took
-        // `Int`. That is the shape a program uses to VALIDATE its input, so it
-        // lost its validation on the way to becoming a binary. Falling back
-        // costs the program its native compilation, which is why emitting the
-        // check is the better answer and the follow-up; this is the
-        // stop-the-bleeding half, and it is what the multi paths already do.
+        // The scalar typed binder handles concreteness. A where expression
+        // needs its lexical scope, and compiled locals live outside that scope.
         for (const Param& p : ps) {   // (…and a sub-signature, whose names were never declared)
             if (p.whereExpr)      unsupported("a `where` constraint on a routine parameter");
-            if (p.defConstraint)  unsupported("a `:D`/`:U` constraint on a routine parameter");
+            if (p.defConstraint && (p.sigil != '$' || !checkedParam(p) || p.coerce || p.isRaw ||
+                                    natParamKind(p.type)))
+                unsupported("a :D/:U constraint on this routine parameter");
             if (p.defaultVal && exprMayUseTopic(p.defaultVal.get()))   // (before the routine's own `$_` exists)
                 unsupported("a parameter default that reads `$_`");
             if (p.subSig)         unsupported("a sub-signature on a routine parameter");
@@ -9677,6 +9804,10 @@ struct Codegen {
             std::string pd;
             if (typed) pd = typedParamDesc(p, ind);
             auto typedInit = [&](const std::string& got) { return typed ? bindTypedExpr(got, pd, p) : got; };
+            const auto omittedTyped = [&] {
+                const std::string typeObject = "Value::typeObj(" + cesc(p.type) + ")";
+                return p.defConstraint == 1 ? typedInit(typeObject) : typeObject;
+            };
             // …and an `@` or `%` one refuses what its sigil does, when it came, as the binder's (rtSigilArg)
             const std::string sd = (p.sigil == '@' || p.sigil == '%') && !p.slurpy && !p.invocant && !p.isRw && !p.isRaw ? typedParamDesc(p, ind) : "";
             auto sigilled = [&](const std::string& v, const std::string& came) { return sd.empty() ? v : "rtSigilArg(RT, " + v + ", " + sd + ", " + came + ")"; };
@@ -9760,7 +9891,7 @@ struct Codegen {
                 if (p.defaultVal) bind(sigilled(typedInit(chain + "(rtHasNamed(__a, " + lastKey + ") ? rtNamed(__a, " + lastKey + ") : (" + ex(p.defaultVal.get()) + "))"), "true"));
                 else if (typed)    // an unpassed typed named parameter holds its type object
                     bind("(" + has + ") ? " + typedInit(chain + "rtNamed(__a, " + lastKey + ")") +
-                         " : Value::typeObj(" + cesc(p.type) + ")");
+                         " : " + omittedTyped());
                 else if (p.sigil == '@' || p.sigil == '%')
                     // …and an unpassed `:@a` or `:%h` an empty container of its
                     // type, as a `my Str @a` starts: `sub MAIN(Str :@mode)` given
@@ -9772,7 +9903,7 @@ struct Codegen {
             }
             if (p.defaultVal) bind(sigilled(typedInit("rtHasPos(__a, " + pos + ") ? rtPos(__a, " + pos + ") : (" + ex(p.defaultVal.get()) + ")"), "true"));
             else if (typed && p.optional)   // …and so does an unpassed typed optional one
-                bind("rtHasPos(__a, " + pos + ") ? " + typedInit("rtPos(__a, " + pos + ")") + " : Value::typeObj(" + cesc(p.type) + ")");
+                bind("rtHasPos(__a, " + pos + ") ? " + typedInit("rtPos(__a, " + pos + ")") + " : " + omittedTyped());
             else if (p.optional && (!sd.empty() || p.sigil == '&'))   // (an unpassed `@a?` an empty container, as a named one's; `&c?` is (Callable))
                 bind("rtHasPos(__a, " + pos + ") ? " + sigilled("rtPos(__a, " + pos + ")", "true") + " : " + declInit(p.type, p.sigil));
             else bind(sigilled(typedInit("rtPos(__a, " + pos + ")"), "true"));
@@ -10012,13 +10143,49 @@ struct Codegen {
     }
     // (the topic in force here: `$_` read in this scope)
     std::string curTopicExpr() const { return topics.empty() ? "RT.dynVar(\"$_\")" : topics.back(); }
+
+    // Give a routine's LEAVE access to ordinary scalar lexicals even if an
+    // early exit prevents their initializers from running.
+    std::set<const VarExpr*> hoistLeaveLocals(const std::vector<StmtPtr>& body, int ind) {
+        std::set<std::string> reads;
+        std::function<void(Node*)> read = [&](Node* n) {
+            if (!n) return;
+            if (n->kind == NK::VarExpr) {
+                auto* v = static_cast<VarExpr*>(n);
+                if (!v->declare) reads.insert(v->name);
+            }
+            forEachAstChild(n, read);
+        };
+        std::set<const VarExpr*> early;
+        for (auto it = body.rbegin(); it != body.rend(); ++it) {
+            Stmt* s = it->get();
+            if (isLeaveBlock(s)) { read(s); continue; }
+            if (reads.empty() || s->kind != NK::ExprStmt) continue;
+            Expr* e = static_cast<ExprStmt*>(s)->e.get();
+            if (!e || e->kind != NK::Assign) continue;
+            auto* a = static_cast<Assign*>(e);
+            if (a->op != "=" || !a->target || a->target->kind != NK::VarExpr) continue;
+            auto* v = static_cast<VarExpr*>(a->target.get());
+            const auto& d = v->d();
+            if (!v->declare || v->name.size() < 2 || v->name[0] != '$' ||
+                !nameLetterAt(v->name, 1) || !reads.count(v->name) ||
+                d.declScope != "my" || !d.declType.empty() || d.declDynamic ||
+                d.declDefault || d.declShape || d.declSmiley || d.declHasWhere) continue;
+            if (hoisted.insert(v->name).second)
+                line(ind, declVar(v->name, "Value::any()") + ";");
+            early.insert(v);
+        }
+        return early;
+    }
+
     void emitBody(const std::vector<StmtPtr>& body, const std::vector<Param>* ps = nullptr) {
         topics.push_back(routineTopic(ps, 1));
         struct PopTopic { Codegen* g; ~PopTopic() { g->topics.pop_back(); } } __pt{this};
         hoistLexicalSubs(body, 1);
+        const auto earlyLocals = hoistLeaveLocals(body, 1);
         for (size_t i = 0; i < body.size(); i++) {
             Stmt* s = body[i].get();
-            if (bodyLeave(body, i)) continue;
+            if (bodyLeave(body, i, earlyLocals)) continue;
             if (i + 1 == body.size() && s->kind == NK::ExprStmt)
                 line(1, "return " + retBoxed(static_cast<ExprStmt*>(s)->e.get(), tailExpr(static_cast<ExprStmt*>(s))) + ";");
             else if (i + 1 == body.size() && tailStatement(s, 1)) ;
@@ -10453,6 +10620,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
              "#ifdef _WIN32\n#define RAKUPP_REALPATH(p, r) _fullpath((r), (p), 4096)\n"
              "#else\n#define RAKUPP_REALPATH(p, r) realpath((p), (r))\n#endif\n"
              "using namespace rakupp;\n"
+             "namespace rakupp { Value rtNamedRegexValue(Interpreter&, const std::string&, const std::string&, const std::string&); }\n"
              "// The runtime interpreter is constructed on FIRST USE — which happens on\n"
              "// the big-stack body thread, not the OS main thread. Its constructor\n"
              "// initialises thread-local state (current scope, GIL registration) for\n"

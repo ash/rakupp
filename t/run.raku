@@ -899,7 +899,8 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
      exe-eval-literal-native exe-for-topic-parameter-native exe-allomorph-literal-native
      exe-nested-class-native exe-mechanical-native exe-enum-table-native
      exe-scoped-routine-require exe-scoped-eval-native exe-capture-forwarding-native
-     exe-for-when-native> -> $name {
+     exe-for-when-native exe-parameter-concreteness-native exe-routine-leave-lexicals-native
+     exe-lexical-named-regex-native exe-regex-loop-bindings-native exe-regex-mutable-lexical-native> -> $name {
     my $bin = $*TMPDIR.add("rakupp-suite-native-$name-$*PID").Str;
     my $p = run($*EXECUTABLE, '--exe', $ROOT.add("t/regression/$name.raku").Str, '-o', $bin, :out, :err);
     $p.out.slurp(:close);

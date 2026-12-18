@@ -6577,9 +6577,15 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     if (rxIdx < 0)
         for (size_t i = 0; i < args.size(); i++)
             if (args[i].t == VT::Code && args[i].code() && args[i].code()->ci().isRegexRoutine) {
-                auto it = namedRegex_.find(args[i].code()->ci().name);
-                if (it == namedRegex_.end()) continue;
-                args[i] = Value::regex(it->second);
+                // Two lexical regexes can have the same name. Use the source
+                // of the callable actually passed to this method.
+                Value pattern;
+                if (!regexRoutineAsRegex(args[i], pattern)) {
+                    auto it = namedRegex_.find(args[i].code()->ci().name);
+                    if (it == namedRegex_.end()) continue;
+                    pattern = Value::regex(it->second);
+                }
+                args[i] = std::move(pattern);
                 rxIdx = (int)i;
                 break;
             }

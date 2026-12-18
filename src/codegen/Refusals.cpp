@@ -305,11 +305,15 @@ bool pairHoldsVariable(const std::vector<ExprPtr>& args) {
 // that does not can be armed at the routine's start — where an error in an
 // earlier statement cannot leave it unarmed — rather than keep the routine
 // interpreted (examples/life.raku's `print …; LEAVE print …`).
-bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j) {
+bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j,
+                       const std::set<const VarExpr*>& earlyLocals) {
     std::set<std::string> declared, read;
     std::function<void(Node*, std::set<std::string>&, bool)> walk = [&](Node* n, std::set<std::string>& out, bool decl) {
         if (!n) return;
-        if (n->kind == NK::VarExpr && static_cast<VarExpr*>(n)->declare == decl) out.insert(static_cast<VarExpr*>(n)->name);
+        if (n->kind == NK::VarExpr) {
+            auto* v = static_cast<VarExpr*>(n);
+            if (v->declare == decl && (!decl || !earlyLocals.count(v))) out.insert(v->name);
+        }
         // (a declaration the walk cannot see — a sub, a class, a VarDecl — counts as reading anything)
         if (decl && (n->kind == NK::SubDecl || n->kind == NK::ClassDecl || n->kind == NK::VarDecl ||
                      n->kind == NK::EnumDecl || n->kind == NK::SubsetDecl || n->kind == NK::NamedRegexDecl))
