@@ -73,3 +73,4 @@ a-push-is-the-same-push-wherever-it-is-written/a-junction-of-slots
 a-push-is-the-same-push-wherever-it-is-written/a-type-object-or-Nil-pushed-onto
 a-push-is-the-same-push-wherever-it-is-written/while-the-array-is-being-read
 trim-round-join-and-head-answer-the-same-however-they-are-reached/a-words-result-is-read-once
+a-built-in-method-reads-its-variable-as-any-read-does/an-argument-whose-read-changes-the-invocant

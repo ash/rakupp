@@ -1,0 +1,217 @@
+=== a-my-variable-of-every-sigil
+| TrueTrue4llo113363-1-2(a b)422711
+| TrueTrue4llo113363-1-2(a b)422711
+| TrueTrue4llo113363-1-2(a b)422711
+[exit 0]
+=== a-parameter-read-only-rw-copy-and-raw
+| (False hi there  10 Failure)(hi there 2)True(10 True)1(True it 3 Failure)(3 False)
+| (False hi there  10 Failure)(hi there 2)True(10 True)1(True it 3 Failure)(3 False)
+| (False hi there  10 Failure)(hi there 2)True(10 True)1(True it 3 Failure)(3 False)
+[exit 0]
+=== an-array-and-a-hash-parameter
+| (3 4 6 15 4,5,6 6)(2 1 2 3 1,2 2)(2 7 8 15 7,8 8)(k 2 (:k(1),).Seq)(z 2 (:z(2),).Seq)(3 4 4+5+6)(1 9 9)(2 1 1+2)
+| (3 4 6 15 4,5,6 6)(2 1 2 3 1,2 2)(2 7 8 15 7,8 8)(k 2 (:k(1),).Seq)(z 2 (:z(2),).Seq)(3 4 4+5+6)(1 9 9)(2 1 1+2)
+| (3 4 6 15 4,5,6 6)(2 1 2 3 1,2 2)(2 7 8 15 7,8 8)(k 2 (:k(1),).Seq)(z 2 (:z(2),).Seq)(3 4 4+5+6)(1 9 9)(2 1 1+2)
+[exit 0]
+=== a-mutator-through-a-parameter
+| 451[0, 2, 3, 9, 8]
+| 670[0, 2, 3, 9, 8, 9, 8]
+| [0 2 3 9 8 9 8]
+| 100True(Array)
+[exit 0]
+=== what-comes-back-is-writable
+| 6
+| 3.5
+| 86
+| 8
+| 6
+| 5
+[exit 0]
+=== what-comes-back-is-not-the-variable
+| 56
+| [1 2 3]
+| [1 2 3]
+| 5
+| 45
+| 7
+[exit 0]
+=== a-pushed-variable-is-a-copy-and-writable
+| [1 2 3]
+| [9 2 3]4
+| [4 3x 3][t sx s]
+| 1
+| [a]
+[exit 0]
+=== an-argument-held-in-every-kind-of-variable
+| TrueTrueFalsello worldllolo(True 2 el False 4)(True 6 lo False 2)
+| TrueTrueFalsello worldllolo(True 2 el False 4)(True 6 lo False 2)
+| TrueTrueFalsello worldllolo(True 2 el False 4)(True 6 lo False 2)
+[exit 0]
+=== an-argument-of-another-kind
+| True1("a", "b22").SeqTrue("a", "b", "", "").Seqb22False1121221,2
+| a1b22X::Multi::NoMatch
+| True1("a", "b22").SeqTrue("a", "b", "", "").Seqb22False1121221,2
+| a1b22X::Multi::NoMatch
+[exit 0]
+=== a-bound-name-and-a-constant
+| TrueTrueTrue141632331123
+| TrueTrueTrue1416334411233
+| TrueTrueTrue14163455112333
+| False7
+[exit 0]
+=== a-proxy-as-the-invocant-and-as-the-argument
+| True11elTrue4True
+| True11elTrue4True
+| True11elTrue4True
+| True
+| 1False
+[exit 0]
+=== an-argument-whose-read-changes-the-invocant
+| False
+| Nil
+| ("xyz",).Seq
+| False
+| []
+| 1b2xyz
+[exit 0]
+=== a-state-an-our-and-a-dynamic-variable
+| (True 3 2 True 11 True 2)
+| (True 4 3 True 11 True 2)
+| (True 5 4 True 11 True 2)
+| 13(a)
+| (True 6 5 True 11 False 1)
+[exit 0]
+=== the-topic-and-the-match
+| TrueTrue11h2
+| FalseFalse1x1
+| True13TrueB
+| 2373|4
+| Truetop
+[exit 0]
+=== an-attribute-and-self
+| (True True 3 1 6 1,2,3 (k) 7 yped 9)4(False 1 1private2private3private4)
+| (True True 4 1 10 1,2,3,4 (k) 7 yped 9)5(False 1 1private2private3private4private4)
+| (True True 5 1 14 1,2,3,4,4 (k) 7 yped 9)6(False 1 1private2private3private4private4private4)
+[exit 0]
+=== a-captured-variable-and-a-closure
+| (True 2 1)(outer text 3)
+| (True 3 1)(uter text 4)
+| (True 4 1)(ter text 5)
+| (False 5 1)
+| (True 9)(False 9)(True 5)
+[exit 0]
+=== a-recursive-sub-and-its-own-variables
+| 6023
+| 610
+[exit 0]
+=== natives-and-typed-variables
+| 4262232native8772True3633944+5ab(a)("a", 1).Seq
+| 4262232native8772True3633944+5ab(a)("a", 1).Seq
+| 4262232native8772True3633944+5ab(a)("a", 1).Seq
+[exit 0]
+=== an-unset-and-an-undefined-variable
+| X::Method::NotFound0X::Parameter::InvalidConcreteness0Nil0""0().SeqX::Method::NotFound1[1]
+| False0X::Parameter::InvalidConcreteness0Nil0""0().SeqX::Method::NotFound1[1, 1]
+| $[1, 1]
+[exit 0]
+=== a-list-of-containers-and-an-item
+| 2575-2333243361278
+| 2575-2333344361278
+| 3
+| 9$(9, 2)
+[exit 0]
+=== a-seq-held-in-a-variable-is-read-once
+| 3
+| 2
+| 3a,b,c
+| 1
+| a
+| 21
+| 2xy
+[exit 0]
+=== a-junction-a-failure-and-a-type-in-the-variable
+| any(Bool::True, Bool::False)any(2, 2)X::Multi::NoMatch11Array
+| X::AdHoc
+[exit 1 X::Method::NotFound]
+=== a-value-with-a-mixin-an-enum-and-an-allomorph
+| 113E::twofive4five422TrueIntStr.new(42, "42")00True4316
+| 113E::twofive4five422TrueIntStr.new(42, "42")00True4316
+[exit 0]
+=== a-subclass-and-a-program-s-own-method
+| mine5Truemy head9936my head996(a)("a", 1).Seq
+| mine5Truemy head9936my head996(a)("a", 1).Seq
+| mine5Truemy head9936my head996(a)("a", 1).Seq
+[exit 0]
+=== a-method-added-to-a-built-in-type-later
+| True15
+| True156(HELLO! (2, 4, 6))
+| True156(HELLO! (2, 4, 6))
+[exit 0]
+=== one-call-many-kinds-of-variable-value
+| 1 3 X::Str::Numeric "str" X::Str::Numeric (0,).Seq
+| 1 2 42 42 42 (0,).Seq
+| 1 3 2 2.5e0 2 (0,).Seq
+| 1 3 0 0.5 0 (0,).Seq
+| 2 3 2 1 2 (0, 1).Seq
+| 2 3 2 3 2 (0, 1).Seq
+| 1 3 1 :a(1) 1 ("a",).Seq
+| 1 X::Multi::NoMatch Int Int X::Parameter::InvalidConcreteness ()
+| 3 5 3 5 3 (0, 1, 2).Seq
+| 1 X::Method::NotFound X::Multi::NoMatch :x(1) X::Method::NotFound ("x",).Seq
+| 1 1 7 IntStr.new(7, "7") IntStr.new(7, "7") (0,).Seq
+| 1 4 X::Numeric::Real <2+3i> <2+3i> (0,).Seq
+[exit 0]
+=== the-variable-changes-between-two-calls
+| [4, "Bool::True", 1, "\"text\"", 3, "Bool::False", 2, "1", 2, "Bool::False", 1, "42", 3, "Bool::False", 1, ":a(1)"]
+| 23
+| 36
+| 15
+[exit 0]
+=== the-array-changes-while-it-is-read
+| 43912315
+| 541117421
+| 651323528
+| [1 2 3 3 4 5]
+| True0("", "").SeqTrue112334521233453123345312334541233455
+[exit 0]
+=== a-chain-from-a-variable
+| True2HELLO311,2,321ab4a4
+| True2HELLO311,2,3,431ab4a5
+| True2HELLO311,2,3,4,441ab4a6
+| 6
+[exit 0]
+=== the-call-in-every-position
+| True5 and 3[2 1](ello 3){n => 6}38315123hello(6 7 8)(5 5)
+[exit 0]
+=== as-a-condition-of-every-statement
+| 372
+| [1]
+[exit 0]
+=== threads-read-the-same-variable
+| (6600, 6600, 6600, 6600)
+| (1, 2, 3, 4, 5, 6, 7, 8).Seq
+| (5, 5, 5, 5, 5, 5).Seq
+[exit 0]
+=== threads-each-push-to-their-own
+| ((204, 300), (204, 500), (204, 700), (204, 900))
+| 400600
+[exit 0]
+=== a-loop-of-everything
+| 1858[quick brown quick brown quick](brown => 12 fox => 12)
+[exit 0]
+=== a-class-with-a-method-of-a-built-in-name
+| p-chars "p-sum" "p-contains-t" 3 42 P
+| 4 s Bool::True 1 e Str
+| 3 3 Bool::False 2 2 Int
+| p-chars "p-sum" "p-contains-t" 3 42 P
+| 4 s Bool::False 1 e Str
+| 1 7 Bool::False 1 7 Int
+| p-chars "p-sum" "p-contains-t" 9 42 P
+| p-sum p-chars 3
+| 6 5 3
+| 7 1 1
+| p-sum p-chars 2
+| [1 5]
+| p-push-5
+| [2 5]
+[exit 0]

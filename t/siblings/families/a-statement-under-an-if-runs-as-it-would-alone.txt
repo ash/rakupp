@@ -1,0 +1,83 @@
+# `STMT if COND` ran its one statement as a block: execBlock, execBlockBare and
+# execPlainBlock, about 270 instructions that find nothing to do, since the
+# statement runs in the enclosing scope and has no entry or exit work of its
+# own. The statement is now run directly when the block is that plain.
+# The class: the statement under an `if` or `unless` modifier does what it did
+# for every kind of statement (a declaration, a loop control, a return, a
+# die, a temp, a take, a block, a nested modifier), for the value the whole
+# statement gives, and on its first run and its later ones.
+# BOTTLENECK-PLAN task 2.5.
+=== an-increment-a-call-and-an-assignment
+my $s = 0; my @o; for ^6 -> $i { $s++ if $i %% 2; $s += 10 if $i > 3; @o.push($i) if $i < 2; $s-- unless $i; say $i if $i == 5 }; say $s, @o
+=== unless-and-a-negated-condition
+my $s = 0; for ^5 -> $i { $s++ unless $i %% 2; $s += 10 unless $i; $s += 100 if !$i; $s += 1000 if not $i > 3 }; say $s
+=== a-declaration-lands-in-the-enclosing-scope
+for ^3 -> $i { my $x = $i * 2 if $i; say $x.raku; my @a = 1, 2 if $i == 1; say @a.raku; my %h = a => $i if $i == 2; say %h.raku }; my $y = 5 if False; say $y.raku; my ($a, $b) = 1, 2 if True; say $a + $b
+=== a-typed-declaration-and-a-constant
+for ^3 -> $i { my Int $x = $i if $i; say $x.raku; my Str $t = 'v' unless $i; say $t.raku }; my int $n = 3 if True; say $n; my $z := 7 if True; say $z
+=== next-last-and-redo
+my @o; for ^8 -> $i { next if $i %% 2; last if $i > 5; @o.push: $i }; say @o; my $n = 0; my $r = 0; for ^3 { $n++; redo if $n == 2 && !$r++; }; say $n; OUT: for ^3 -> $i { for ^3 -> $j { next OUT if $j == 1; last OUT if $i == 2; say "$i$j" } }
+=== return-from-a-sub-and-a-method
+sub f($x) { return 'neg' if $x < 0; return 'zero' unless $x; 'pos' }; say f(-1), f(0), f(1) for ^3; class C { method m($x) { return self if $x; Nil } }; say C.m(1).^name, C.m(0).raku; sub g { for ^5 { return $_ if $_ == 3 }; 'none' }; say g()
+=== the-value-of-the-statement
+sub f($c) { 42 if $c }; say f(True).raku, f(False).raku; my @a = (5 if True), (6 if False), (7 unless False); say @a.raku; say (do { 'x' if 1 }).raku, (do { 'x' if 0 }).raku; my $v = do 3 if True; say $v.raku; say [(1 if 0)].elems, ((1 if 0), 2).elems
+=== the-value-in-a-map-and-a-gather
+say (^6).map({ $_ * 2 if $_ %% 2 }).raku; say (gather { take $_ if $_ %% 3 for ^10 }).raku; say (^6).grep({ True if $_ > 3 }).raku; my @r = do for ^5 { $_ if $_ != 2 }; say @r.raku; say (^4).map({ next if $_ == 1; $_ }).raku
+=== a-die-under-an-if-is-caught-outside
+for ^3 -> $i { my $v = 1; try { die "boom$i" if $i; $v = 2 }; say $v, ($! ?? $!.message !! 'none') }; { die 'x' if True; CATCH { default { say 'caught ', .message } } }; sub f { fail 'soft' if True; 1 }; say f().^name, f().defined
+=== the-scope-after-a-die
+my $outer = 'o'; for ^3 { my $inner = "i$_"; try { die 'x' if $_; }; say $outer, $inner; try { my $q = $inner ~ 'q' if True; die $q if $_ == 1; say $q } ; say $!.^name }
+=== temp-and-let-last-as-long-as-the-enclosing-block
+my $x = 1; sub show { $x }; for ^2 { { temp $x = 5 if True; say show() }; say show() }; my $y = 1; { let $y = 9 if True; say $y; Nil }; say $y; { let $y = 8 if True; 1 }; say $y; our $g = 1; { temp $g = 2 unless False; say $g }; say $g
+=== a-block-under-an-if
+my $s = 0; for ^3 -> $i { { $s += $i; my $t = $s; say $t } if $i; { say $^x } if $i == 2; { say $_ } if 7 }; say $s; { say 'bare' } unless False; -> $a { say $a }(3) if True
+=== a-loop-under-an-if
+for ^3 -> $i { (say "f$_" for ^2) if $i == 1; (.say for <a b>) if $i == 2 }; my @o; for ^3 -> $i { @o.push($_) for ^$i }; say @o; my $n = 0; for ^3 { ($n++ while $n < 2) if $_ }; say $n
+=== nested-modifiers
+say $_ if $_ %% 2 for ^6; my @o; @o.push($_) if $_ > 2 for ^5; say @o; my $s = 0; $s += $_ unless $_ %% 3 for ^10; say $s; .say if .chars > 1 for <a bb ccc>; say 'w' if True with 5
+=== the-topic-and-the-match-variable
+for <a bb ccc> { .say if .chars > 1; say $_ if $_ eq 'a'; $_ = 5 if False }; for <x1 y2> { say ~$0 if /(\d)/; say $/.Str if /<[a..z]>/ }; given 42 { say 'forty' if $_ > 40; .say unless $_ < 0 }
+=== when-and-given-under-an-if
+for 1, 5, 9 { say 'five' when 5; say 'big' if $_ > 6; (say 'one' when 1) if True }; given 3 { (say 'three' when 3) if True; say 'after' }; for ^3 { when 1 { say 'w1' }; say "d$_" if True }
+=== take-emit-and-done
+say (gather { for ^5 { take $_ if $_ %% 2; take 'x' unless $_ } }).raku; my $sup = supply { for ^4 { emit $_ if $_; done if $_ == 2 } }; my @g; $sup.tap({ @g.push: $_ }); say @g; react { whenever Supply.from-list(^5) { say $_ if $_ %% 2; done if $_ == 3 } }
+=== a-phaser-and-a-once-under-an-if
+for ^3 -> $i { once say 'once' if $i; FIRST say 'first' if True; LAST say 'last' unless False; say $i if True }; { LEAVE say 'leave' if True; say 'body' }; { ENTER say 'enter' if True; say 'in' }; sub f { say 's' if True; LEAVE say 'out' if True }; f()
+=== state-and-anonymous-state
+sub c { state $n = 0; $n++ if True; $n }; say c(), c(), c(); sub d { (state $m)++ if True; $m }; say d(), d(); for ^3 { state @a; @a.push($_) if $_; say @a.elems }; sub e { $++ if True }; say e(), e()
+=== an-eval-and-a-declaration-in-it
+use MONKEY-SEE-NO-EVAL; for ^3 -> $i { EVAL('my $z = 3; say $z + ' ~ $i) if $i; say EVAL('5 if True').raku unless $i }; my $c = 2; EVAL('$c++ if $c') if True; say $c; say EVAL('my $w = 4 if False; $w.raku')
+=== a-sub-and-a-class-declared-under-an-if
+(sub f { 'f' }) if True; say &f.defined ?? 'named' !! 'not'; my $k = (class K { method m { 'k' } }) if True; say $k.m, K.m; my &g = sub { 'g' } if True; say g(); my $b = { $_ * 2 } if True; say $b(4); (my method mm { 1 }) if True; say 'ok'
+=== a-lazy-result-is-sunk
+my $n = 0; sub lz { (^3).map({ $n++ }) }; for ^3 { lz() if True }; say $n; my @a = 1, 2, 3; @a.map({ $n += 10 }) if True; say $n; (^3).map({ $n += 100 }).eager if True; say $n; for ^2 { @a.grep({ $n++; True }) unless False }; say $n
+=== a-junction-a-failure-and-a-type-object-as-the-condition
+my $s = 0; for ^3 { $s++ if any(1, 0); $s += 10 if all(1, 0); $s += 100 if Int; $s += 1000 unless Nil; $s += 10000 if 'a' | 'b' eq 'a' }; say $s; sub f { fail 'x' }; say 'ok' unless f(); say 'empty' unless (); say 'zero-str' if '0'; say 'e' unless ''
+=== a-condition-with-a-side-effect-runs-once
+my $n = 0; my $s = 0; for ^4 { $s++ if $n++ %% 2; $s += 10 unless ++$n > 100 }; say $n, $s; my @q = 1, 2, 3; say 'got ', @q.shift if @q.elems > 2; say @q; my $i = 0; say $i if $i++ == 0; say $i
+=== the-condition-s-value-in-the-statement
+{ say $^v } if 42; { say $^v } unless 0; { say $_ } if 'str'; say $_ if 5 given 9; { .say } if 3; say 'end'
+=== with-and-without-modifiers
+for 5, Int, 0 { say "d$_" with $_; say 'u' without $_; .say with ($_ // 0) + 1 }; my %h = a => 1; say $_ with %h<a>; say 'none' without %h<b>; my $r = (.succ with 3); say $r; say ($_ * 2 with 4)
+=== a-return-value-through-two-blocks
+sub f($x) { { return 'in' if $x == 1 }; do { return 'do' if $x == 2 }; for ^3 { return "loop$_" if $_ == $x - 3 }; 'end' }; say f($_) for 1 .. 6; sub g($x) { ($x ?? return 'a' !! 'b') if True; 'c' }; say g(1), g(0)
+=== proceed-succeed-and-leave
+given 5 { when Int { say 'int'; proceed if True; say 'no' }; when 5 { say 'five'; succeed if True; say 'no' }; default { say 'def' } }; for ^3 { when * > 0 { say "w$_"; proceed unless $_ == 2 }; say "t$_" }
+=== a-start-and-an-await-under-an-if
+my @p; for ^4 -> $i { @p.push(start { $i * 2 }) if $i %% 2 }; say await(@p).sort; my $l = Lock.new; my $n = 0; await (^4).map: { start { for ^100 { $l.protect({ $n++ }) if $_ %% 2 } } }; say $n; my $c = Channel.new; $c.send(1) if True; $c.close unless False; say $c.list
+=== the-first-run-and-the-later-ones
+sub f($c, $i) { my $r = 'no'; $r = "yes$i" if $c; $r }; say f($_ %% 2, $_) for ^6; my &b = { 'blk' if $_ }; say b(1).raku, b(0).raku, b(2).raku; for ^2 { for ^3 -> $j { say $j if $j == 1 } }
+=== a-statement-that-declares-a-sub-s-own-variables
+sub f($n) { my $acc = 0; for ^$n -> $i { my $sq = $i * $i if $i %% 2; $acc += $sq // 0; my ($p, $q) = $i, $i + 1 unless $i; $acc += ($p // 0) + ($q // 0) }; $acc }; say f(6), f(6); sub r($d) { return $d unless $d; my $k = r($d - 1) if $d; $k + 1 }; say r(5)
+=== a-hash-or-array-element-statement
+my %h; my @a; for ^6 -> $i { %h{$i % 3}++ if $i; @a[$i] = $i * 2 if $i %% 2; %h<z> //= 0 unless $i; @a[$i] :delete if $i == 4; %h{$i}:delete if $i == 1 }; say %h.sort.raku, @a.raku
+=== a-say-and-a-print-with-an-interpolation
+my $n = 3; say "n is $n" if $n; print "a{ $n + 1 }b\n" unless !$n; put 'p' if $n > 2; note 'to stderr' if False; say 'x'.uc if True; say 'after'
+=== use-fatal-and-a-try
+use fatal; my $s = 0; for ^3 { try { $s += +'x' if $_; $s += 1 }; $s += 10 if $!; }; say $s; sub f { try { die 'in' if True }; 'ok' }; say f(); say (try { 5 if True }).raku, (try { 5 if False }).raku
+=== a-sink-of-a-failure-and-of-a-proc
+sub fl { fail 'f' }; for ^2 { try { fl() if True; say 'not reached' }; say $!.message }; my $r = do { fl() if False }; say $r.raku; sub ok { 1 }; ok() if True; say 'fine'
+=== an-if-statement-in-block-form-beside-it
+my $s = 0; for ^5 -> $i { if $i %% 2 { $s++ } elsif $i == 1 { $s += 10 } else { $s += 100 }; $s += 1000 if $i == 4; unless $i { $s += 5 }; if $i > 2 { my $t = $i; $s += $t } }; say $s; say (if 0 { 1 } else { 2 }), (if 3 -> $v { $v * 2 })
+=== a-placeholder-block-under-an-if-inside-a-loop
+sub f { { $^x * 2 } if 21 }; say (try f()) // $!.^name; for ^2 { { say $^a + 1 } if $_ + 1 }; for ^3 -> $i { { say $^a } if $i + 5 }; for 3, 4 { { say $^v * 2 } unless $_ - 3 }

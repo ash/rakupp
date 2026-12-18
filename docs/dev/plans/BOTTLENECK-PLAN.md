@@ -41,9 +41,9 @@ took it to 901; it is 1,000 since 2026-12-17, so that the gain is held.
 Rakudo in the default lane and 25 more than 2× (60 and 36 in the review); six
 of the thirteen shapes are still not linear; one whole program is slower,
 `subcalln` (0.54 s against 0.30 s), and `multiwhere-steady` is level (0.80 s
-against 0.81 s). `tokenizer` (811), `pipeline` (4,894, task 1.24) and
-`records` (5,345, task 2.5) meet their targets. `wordfreq` 6,362 and `nbody`
-12,654 do not: what was done to the probes moved these by 1 to 6%. `records`
+against 0.81 s). `tokenizer` (810), `pipeline` (4,899, task 1.24) and
+`records` (5,335, task 2.5) meet their targets. `wordfreq` 6,375 and `nbody`
+12,665 do not: what was done to the probes moved these by 1 to 6%. `records`
 came down from 7,796 when a class named like a core type stopped taking the
 general path, and again when `.split(',')` and `.Num` were found from the
 call site.
@@ -446,24 +446,22 @@ Instructions, on the walk:
 
 | probe | before | now | gate |
 |---|--:|--:|--:|
-| `str-contains-s` | 5,467 | 2,426 | 2,400 |
-| `str-starts` | 5,118 | 2,360 | 2,200 |
-| `arr-end-list` | 4,714 | 1,629 | 2,000 |
-| `arr-shift-push` | 8,048 | 3,463 | 3,500 |
-| `hash-keys-small` | 11,537 | 5,137 | 6,000 |
-| `str-index` | 4,928 | 1,902 | |
-| `str-split` | 38,540 | 21,269 | |
-| `arr-push-pop` | 7,313 | 3,318 | |
-| `arr-push` | 3,008 | 2,696 | |
-| `records`, Mi | 5,848 | 5,351 | 5,500 |
+| `str-contains-s` | 5,467 | 2,044 | 2,400 |
+| `str-starts` | 5,118 | 1,978 | 2,200 |
+| `arr-end-list` | 4,714 | 1,543 | 2,000 |
+| `arr-shift-push` | 8,048 | 3,367 | 3,500 |
+| `hash-keys-small` | 11,537 | 5,026 | 6,000 |
+| `str-index` | 4,928 | 1,755 | |
+| `str-split` | 38,540 | 21,045 | |
+| `arr-push-pop` | 7,313 | 2,695 | |
+| `arr-push` | 3,008 | 2,175 | |
+| `records`, Mi | 5,848 | 5,335 | 5,500 |
 
-Two gates are missed, by 1 and 7%. What a `.contains` still pays is no
-longer the method: reading `$t` is 230 instructions and the `if` around it
-250, against 130 for the search. `.push`, `.append`, `.unshift` and
-`.prepend` went through `evalMethodCallExpr` whatever they were called on,
-because it has arms for a push onto an undefined invocant; they take the
-short call path now and only such an invocant is handed to those arms.
-A lane for the push itself is still owed.
+Every gate is met ("now" is after the three rounds below). `.push`,
+`.append`, `.unshift` and `.prepend` went through `evalMethodCallExpr`
+whatever they were called on, because it has arms for a push onto an
+undefined invocant; they take the short call path now and only such an
+invocant is handed to those arms.
 
 The first round of lanes: `contains`, `starts-with`, `ends-with`, `index` and
 `split` with one Str; `Num`, `chars`; `elems`, `end`, `shift`, `pop`; `keys`.
@@ -526,6 +524,36 @@ one allocation each, and the `.elems` of a Seq that is read once.
 `RAKUPP_CORELANE_CHECK=FILE` runs the general path beside every lane answer
 (not the mutators') and writes the differences to FILE: none over Roast and
 the sibling families, in either round.
+
+**The third round (2026-12-18)** is what the first two left a `.contains`
+paying, which was no longer the method: reading `$t` was 230 instructions
+and the `if` around the statement 250, against 130 for the search.
+
+- A lane's call site reads the invocant where it stands (`coreLaneSite`):
+  the pad slot itself, when the general read would have copied that value
+  and nothing else. A variable argument is read the same way and a string
+  literal's value is the one its node keeps. Not while another thread runs
+  or `--race` watches, which need the general read's stripe and report; not
+  a slot holding a Proxy or a List of containers. A site that meets an
+  object (`$p.sum` of a class with a `sum` of its own) stops asking.
+- `STMT if COND` runs its statement directly when the modifier's block is
+  one statement with no entry or exit work. It shares the enclosing scope
+  already, so execPlainBlock did nothing for it but run the statement.
+
+| statement in the loop | before | now |
+|---|--:|--:|
+| `$s++ if $t.contains('wor')` | 2,445 | 2,044 |
+| `$s++ if $t.contains($u)` | 2,591 | 2,088 |
+| `$s++ if $i < 5000000` | 1,688 | 1,454 |
+| `$s++ if $c` | 1,876 | 1,642 |
+| `$s += $t.chars` | 1,593 | 1,490 |
+| `$s += @a.elems` | 1,648 | 1,543 |
+| `@b.push: $i; $s += 1` | 2,347 | 2,172 |
+| `if $i < 5000000 { $s++ }` | 1,900 | 1,898 |
+
+The last line is what is left here: an `if` with a block pays 440 more than
+the modifier for the block's scope (a frame from the pool, a pad to attach,
+the exit work), whether or not the block declares anything.
 
 ### 2.6 A prepared regex site and a lazy Match (Y6)
 

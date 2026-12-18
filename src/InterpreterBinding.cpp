@@ -9474,7 +9474,8 @@ static bool leanCallShape(const MethodCall* mc) {
 // added) is handed to it, already evaluated, and so is any call while a lazy
 // chain is being built, a CATCH is active, or a binding's raw tail is pending.
 Value Interpreter::leanMethodCall(MethodCall* mc) {
-    if (mc->bang) requirePrivateCallScope(mc->method);
+    int site = 0;   // (a built-in method's lane, asked with the invocant where it stands: CoreLanes.cpp)
+    if (mc->bang) requirePrivateCallScope(mc->method); else if (mc->laneInPlace) { Value r; if ((site = coreLaneSite(mc, r)) > 0) return r; }
     Value inv = eval(mc->inv.get());
     if (inv.t == VT::Object) {   // (SiteCache.cpp)
         // (a `.defined` or an `.isa` asks what the site knows of the class first, and again once it is filled)
@@ -9483,7 +9484,7 @@ Value Interpreter::leanMethodCall(MethodCall* mc) {
         if (RAKUPP_UNLIKELY(mc->leanCall == 3)) { if (Value r; siteClassAnswer(mc, inv, r)) return r; }
     }
     else if (RAKUPP_UNLIKELY(mc->leanCall == 5) && (inv.t == VT::Pair || inv.t == VT::Int)) { if (Value r; valueOrKey(mc, inv, r)) return r; }   // (ClassLanes.cpp)
-    else if (RAKUPP_UNLIKELY(mc->coreLane != 0)) { bool taken = false; Value r = coreLaneCall(mc, inv, taken); if (taken) return r; }   // a built-in method of a plain value (CoreLanes.cpp)
+    else if (RAKUPP_UNLIKELY(mc->coreLane != 0) && !site) { bool taken = false; Value r = coreLaneCall(mc, inv, taken); if (taken) return r; }   // a built-in method of a plain value (CoreLanes.cpp)
     if (mc->args.empty() && !mc->bang && inv.t == VT::Object && inv.obj() && inv.obj()->cls &&
         !(mc->method[0] >= 'A' && mc->method[0] <= 'Z'))
         if (const Value* slot = plainAccessorSlot(inv, mc->method)) {
@@ -9506,8 +9507,7 @@ Value Interpreter::leanMethodCall(MethodCall* mc) {
                          : methodCall(inv, mc->method, std::move(args), &mc->args);
     seqMint(res, inv);
     if (inv.t == VT::Array && res.t == VT::Array && res.isList && RAKUPP_UNLIKELY(tctx().keepListOf == mc)) {
-        tctx().keepListOf = nullptr;
-        keepEndsContainers(mc, inv, res);
+        tctx().keepListOf = nullptr; keepEndsContainers(mc, inv, res);
     }
     return res;
 }

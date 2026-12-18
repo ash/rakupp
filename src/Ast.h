@@ -724,6 +724,9 @@ struct MethodCall : Expr {
     // as without the method chain: 0 none, else the lane (CoreLanes.cpp).
     // Decided before leanCall is, from the name and the argument as written.
     mutable DecidedOnce<signed char> coreLane{0};
+    // …and 1 while that lane is asked with the invocant read where it stands:
+    // a variable with a pad slot, at a call that has not met an object there
+    mutable DecidedOnce<signed char> laneInPlace{0};
     mutable DecidedOnce<signed char> places{-1};   // …the invocant (1), an argument (2)
     mutable SiteCache site;   // …and what such a call has learned of its invocants' classes (Interpreter::siteMethodCall)
     MethodCall(): Expr(NK::MethodCall) {}

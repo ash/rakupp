@@ -2685,6 +2685,7 @@ public:
     static signed char leanWithLane(const MethodCall* mc);
     Value coreLane(unsigned id, const Value& inv, const Value* a0, size_t nargs, bool& taken);
     Value coreLaneCall(MethodCall* mc, const Value& inv, bool& taken);                                        // …from the call site
+    int coreLaneSite(MethodCall* mc, Value& out);                                                             // …with the invocant read where it stands
     Value coreLaneNamed(unsigned id, const Value& inv, const std::string& m, const ValueList& args, bool& taken);   // …from methodCallEntry
     bool valueOrKey(const MethodCall* mc, const Value& inv, Value& out);   // …and an enum member's or a Pair's `.value`, `.key`
     std::optional<Value> methodCallEntry(const Value& inv, const std::string& m, ValueList& args,

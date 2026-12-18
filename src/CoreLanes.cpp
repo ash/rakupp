@@ -56,7 +56,11 @@ signed char Interpreter::leanWithLane(const MethodCall* mc) {
     const unsigned id = coreLaneOf(mc->method, mc->args.size());
     bool pure = id != 0;
     for (auto& a : mc->args) pure = pure && laneArgShape(a.get());
-    if (pure) mc->coreLane = (signed char)id;
+    if (pure) {
+        mc->coreLane = (signed char)id;
+        const Expr* iv = mc->inv.get();
+        mc->laneInPlace = iv->kind == NK::VarExpr && static_cast<const VarExpr*>(iv)->padSlot >= 0 && !static_cast<const VarExpr*>(iv)->declare;
+    }
     const std::string& m = mc->method;
     return opEq(m, "push") || opEq(m, "append") || opEq(m, "unshift") || opEq(m, "prepend") ? 7 : 1;
 }
@@ -456,6 +460,79 @@ Value Interpreter::coreLaneNamed(unsigned id, const Value& inv, const std::strin
     Value out = coreLane(id, inv, args.empty() ? nullptr : &args[0], args.size(), taken);
     if (RAKUPP_UNLIKELY(g_laneCheckFile != nullptr) && taken && id != CL_Shift && id != CL_Pop) laneCheck(*this, inv, m, args, out);
     return out;
+}
+
+// A variable a lane may read where it stands: the pad slot the general read
+// (eval's VarExpr arm) copies, when that copy would be the slot's value and
+// nothing more: a plain read, of a slot that holds neither a Proxy nor a List
+// of containers. Null for anything else, and the general read is taken.
+static inline const Value* laneSlot(Expr* e, Env* cur) {
+    if (e->kind != NK::VarExpr) return nullptr;
+    auto* ve = static_cast<VarExpr*>(e);
+    if (ve->plainRead <= 0 || ve->declare) return nullptr;   // (plainRead: the first general read decides it)
+    const Value* p = Interpreter::padPtrIn(ve, cur);
+    if (!p || (p->t == VT::Hash ? !p->hashKind.empty() : p->t == VT::Array && p->isList && p->holdsContainers())) return nullptr;
+    return p;
+}
+
+// The call from its site with the invocant, and an argument that is a
+// variable, read where they stand: the general read copies the value out of
+// its slot (230 instructions: a lock stripe, a count taken and given back)
+// for a lane that only looks at it. 1: answered, in `out`. 0: not asked.
+// -1: asked, and refused. Nothing the program could notice has run in either
+// of the last two: an argument is a literal or a slot (laneArgShape), so no
+// code of the program's can change the invocant between its read and its
+// use. Not while another thread runs or --race watches: the general read's
+// stripe and report are what those need.
+int Interpreter::coreLaneSite(MethodCall* mc, Value& out) {
+    ExecContext& tc = tctx();
+    if (tc.bindRawTails || (parallelMode_ && liveWorkers_.load(std::memory_order_acquire) > 0) || RAKUPP_RACE_ON() ||
+        RAKUPP_UNLIKELY(g_laneCheckFile != nullptr))
+        return 0;
+    Env* const cur = tc.cur.get();
+    const Value* const inv = laneSlot(mc->inv.get(), cur);
+    if (!inv) return 0;
+    const unsigned id = (unsigned)mc->coreLane;
+    if (!coreLaneKind(id, inv->t)) {
+        // (`$p.sum` of a class with a `sum` of its own: the name's lane is
+        // never this call's, so it stops paying for the question)
+        if (inv->t == VT::Object) mc->laneInPlace = 0;
+        return -1;
+    }
+    if (inv->t == VT::Array && ((inv->isList && inv->seqTok()) || (id >= CL_Shift && id <= CL_First && tc.keepListOf == mc)))
+        return -1;   // (coreLaneCall's two)
+    // (`.push` and its kin keep the argument, and hand the invocant back: a
+    // copy of either is what the general read gives, a parameter's read-only
+    // mark not on it)
+    const bool keeps = id >= CL_Push && id <= CL_Prepend;
+    const size_t n = mc->args.size();
+    bool taken = false;
+    if (!n) out = coreLane(id, *inv, nullptr, 0, taken);
+    else if (n == 1 && !keeps) {   // the one argument where it is too: a variable's slot, a string literal's own value
+        Expr* const ae = mc->args[0].get();
+        const Value* a = nullptr;
+        if (ae->kind == NK::VarExpr) { if (!(a = laneSlot(ae, cur))) return 0; }
+        else if (ae->kind == NK::StrLit && static_cast<StrLit*>(ae)->evalState.load(std::memory_order_acquire) == 2)
+            a = std::launder(reinterpret_cast<const Value*>(static_cast<StrLit*>(ae)->evalStore));   // (strLitValue's)
+        if (a) out = coreLane(id, *inv, a, 1, taken);
+        else { const Value lit = eval(ae); out = coreLane(id, *inv, &lit, 1, taken); }
+    }
+    else {
+        Value held[2];
+        for (size_t k = 0; k < n; k++) {
+            Expr* const ae = mc->args[k].get();
+            if (ae->kind != NK::VarExpr) { held[k] = eval(ae); continue; }   // (a literal)
+            const Value* q = laneSlot(ae, cur);
+            if (!q) return 0;
+            held[k] = *q;
+            held[k].readonly = held[k].immutableBind = false;
+        }
+        out = coreLane(id, *inv, held, n, taken);
+    }
+    if (!taken) return -1;
+    if (keeps || id == CL_Numeric) out.readonly = out.immutableBind = false;
+    if (n ? id == CL_Split : id == CL_Keys || id == CL_Kv || id == CL_Pairs || id == CL_Words || id == CL_Lines) seqMint(out, *inv);
+    return 1;
 }
 
 // From the call site: the arguments evaluated here, as evalArgs evaluates a

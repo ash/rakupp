@@ -2232,6 +2232,15 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                                 return execBlock(br.second.get(), phs, sink);
                             }
                         }
+                        // One statement with no entry or exit work, which is
+                        // what a modifier nearly always holds: execPlainBlock
+                        // sharing this scope does nothing but run it (no pad
+                        // to attach, no `temp` of its own to undo, and an
+                        // error leaves the scope to the block this `if` is in).
+                        // execBlockBare's own test, and execBlock's for a `when`.
+                        if (Block* const body = br.second.get(); body->stmts.size() == 1 && body->hoistNeed == 0 &&
+                                blockEntryWork(body) == 0 && body->endsWithin.empty() && staticEnvs_.empty() && !whenHome(body))
+                            return exec(body->stmts[0].get(), sink);
                         // (a sunk `if` sinks its branch's value too: `f() if $c;`
                         // runs the lazy Seq `f` returns, as Rakudo does)
                         return execBlock(br.second.get(), tctx().cur, sink);

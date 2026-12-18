@@ -1,0 +1,80 @@
+# `$t.contains('wor')`: the call copied `$t` out of its slot (230 instructions:
+# the general read, a lock stripe, a count taken and given back) before the
+# lane looked at it. A call that has a lane now reads the invocant, and a
+# variable argument, where they stand, when the slot is a plain one.
+# The class: a built-in method answers the same whatever holds its invocant
+# and its argument (a `my`, a parameter of every kind, a bound name, a Proxy,
+# a state or dynamic variable, an attribute, a captured variable, a native),
+# and what it hands back is as writable, and as separate from the variable,
+# as it was.
+# BOTTLENECK-PLAN task 2.5.
+=== a-my-variable-of-every-sigil
+my $t = 'hello world'; my @a = 3, 1, 2; my %h = a => 1, b => 2; my $n = 2.5e0; my $i = 7; for ^3 { say $t.contains('wor'), $t.starts-with('he'), $t.index('o'), $t.substr(2, 3), $t.trim.chars, @a.elems, @a.head, @a.sum, @a.join('-'), %h.keys.sort, %h.kv.elems, $n.floor, $i.sqrt.Int, $i.Int, $t.chars }
+=== a-parameter-read-only-rw-copy-and-raw
+sub ro($t) { $t.contains('l'), $t.substr(1), $t.chars, $t.Numeric.^name }; sub rw($t is rw) { $t.trim, $t.words.elems }; sub cp($t is copy) { $t ~= '!'; $t.ends-with('!') }; sub raw(\t) { t.uc.chars, t.contains('h') }; sub rawp($t is raw) { $t.lines.elems }; my $v = ' hi there '; for ^3 { say ro($v), rw($v), cp($v), raw($v), rawp($v), ro('lit'), raw('lit') }
+=== an-array-and-a-hash-parameter
+sub fa(@a) { @a.elems, @a.head, @a.tail, @a.sum, @a.join(','), @a.max }; sub fh(%h) { %h.keys.sort.join, %h.kv.elems, %h.pairs.sort.raku }; sub fs($a) { $a.elems, $a.head, $a.join('+') }; my @x = 4, 5, 6; my %y = k => 1; for ^3 { say fa(@x), fa([1, 2]), fa((7, 8)), fh(%y), fh({ z => 2 }), fs(@x), fs([9]), fs((1, 2)) }
+=== a-mutator-through-a-parameter
+sub p(@a) { @a.push: 9 }; sub q($a) { $a.push: 8 }; sub s(@a) { @a.shift }; sub u(@a, $v) { @a.unshift: $v }; my @x = 1, 2, 3; for ^2 { say p(@x).elems, q(@x).elems, s(@x), u(@x, 0).raku }; say @x; my $r = p(@x); $r.push: 100; say @x.tail, $r === @x, p(@x).WHAT
+=== what-comes-back-is-writable
+sub numr($x) { $x.Numeric }; my $r = numr(5); $r++; say $r; my $q = numr(2.5e0); $q += 1; say $q; sub nn($x) { my $y = $x.Numeric; $y *= 2; $y }; say nn(4), nn('3'); sub it($x) { $x.Int }; my $w = it(9); $w--; say $w; sub hd(@a) { @a.head }; my $h = hd([5, 6]); $h++; say $h; sub fl($x) { $x.floor }; my $f = fl(3); $f += 2; say $f
+=== what-comes-back-is-not-the-variable
+my $n = 5; my $m = $n.Numeric; $m++; say $n, $m; my @a = 1, 2, 3; my $h = @a.head; $h = 9; say @a; my $t = @a.tail; $t++; say @a; my $i = $n.Int; $i = 0; say $n; my @b = @a.push(4); @b.push(5); say @a.elems, @b.elems; sub f($x) { my $y = $x.Numeric; $y++; $x }; say f(7)
+=== a-pushed-variable-is-a-copy-and-writable
+my @a; my $x = 1; for ^3 { @a.push($x); $x++ }; say @a; @a[0] = 9; say @a, $x; sub f($v) { my @l; @l.push($v); @l.unshift($v); @l.append($v); @l[0]++; @l[1] ~= 'x'; @l }; say f(3), f('s'); sub g($v) { my @l; @l.prepend($v); @l[0] = 7; $v }; say g(1); my @c; my $y = 'a'; @c.push: $y; $y = 'b'; say @c
+=== an-argument-held-in-every-kind-of-variable
+my $t = 'hello world'; my $u = 'wor'; my str $ns = 'ell'; my Str $ts = 'o w'; my $pos = 2; my int $ni = 3; sub f($needle, $at, $len) { $t.contains($needle), $t.index($needle), $t.substr($at, $len), $t.starts-with($needle), $t.split($needle).elems }; for ^3 { say $t.contains($u), $t.contains($ns), $t.ends-with($ts), $t.substr($pos), $t.substr($pos, $ni), $t.substr($ni, $pos), f('l', 1, 2), f($u, $ni, $pos) }
+=== an-argument-of-another-kind
+my $t = 'a1b22'; my $i = 1; my $n = 2.0e0; my $r = 1/2; my $ty = Str; my $nil = Nil; my @sep = ','; my $rx = /\d/; my @a = 1, 2; for ^2 { say $t.contains($i), $t.index($i), $t.split($i).raku, $t.contains($rx), $t.split($rx).raku, $t.substr($n), $t.starts-with($i), @a.join($i), @a.join($n), @a.join(@sep); say (try { $t.substr($r) }) // $!.^name, (try { $t.contains($ty) }) // $!.^name }
+=== a-bound-name-and-a-constant
+my $t = 'hello'; my $b := $t; my \c = 'sigilless hello'; constant K = 'constant hello'; constant @L = 1, 2, 3; my @a = 1, 2; my @ba := @a; my $ia := @a; for ^3 { say $b.contains('ell'), c.contains('ell'), K.starts-with('con'), K.chars, @L.head, @L.sum, @L.elems, @ba.elems, @ba.push(3).elems, $ia.elems, $ia.head, $ia.join('') }; $t = 'changed'; say $b.contains('ell'), $b.chars
+=== a-proxy-as-the-invocant-and-as-the-argument
+my $fetches = 0; my $store = 'hello world'; my $p := Proxy.new(FETCH => method () { $fetches++; $store }, STORE => method ($v) { $store = $v }); my $t = 'say hello world'; for ^3 { say $p.contains('wor'), $p.chars, $p.substr(1, 2), $t.contains($p), $t.index($p), $t.ends-with($p) }; say $fetches > 0; $p = 'x'; say $p.chars, $t.contains($p)
+=== an-argument-whose-read-changes-the-invocant
+my $t = 'abc'; my $p := Proxy.new(FETCH => method () { $t = 'xyz'; 'b' }, STORE => method ($v) { }); say $t.contains($p); $t = 'abc'; say $t.index($p).raku; $t = 'abc'; say $t.split($p).raku; $t = 'abc'; say $t.ends-with($p); my @a = 1, 2, 3; my $q := Proxy.new(FETCH => method () { @a = (); 9 }, STORE => method ($v) { }); say @a.push($q).raku; my @b = 1, 2; say @b.join($p), $t
+=== a-state-an-our-and-a-dynamic-variable
+our $g = 'global text'; my $*d = 'dynamic text'; sub f { state $s = 'state text'; state @l = 1, 2; @l.push: @l.elems; $s.contains('state'), @l.elems, @l.tail, $g.contains('glob'), $g.chars, $*d.contains('dyn'), $*d.words.elems }; say f() for ^3; our @ga = 1, 2; our %gh = a => 1; say @ga.head, @ga.sum, %gh.keys; { my $*d = 'inner'; say f() }
+=== the-topic-and-the-match
+for 'hello world', 'x' { say $_.contains('o'), .contains('o'), $_.chars, .substr(0, 1), $_.words.elems }; 'a,b,c' ~~ /(\w) ',' (\w)/; say $/.Str.contains(','), $0.Str.chars, $/.chars, $0.contains('a'), $1.uc; given [3, 4] { say $_.elems, .head, $_.sum, .join('|') }; with 'top' { say $_.ends-with('p'), .trim }
+=== an-attribute-and-self
+class C { has $.t = 'attr text'; has @.a = 1, 2, 3; has %.h = k => 1; has $!p = 'private'; has Str $.typed = 'typed'; method m { $!t.contains('attr'), $.t.contains('text'), @!a.elems, @!a.head, @!a.sum, @.a.join(','), %!h.keys, $!p.chars, $!typed.substr(1), self.t.chars }; method push { @!a.push: 4; @!a.elems }; method arg($n) { $!t.contains($!p), $!t.index($n), @!a.join($!p) } }; my $o = C.new; for ^3 { say $o.m, $o.push, $o.arg('t') }
+=== a-captured-variable-and-a-closure
+my $t = 'outer text'; my @a = 1, 2; my &f = { $t.contains('outer'), @a.elems, @a.head }; my &g = sub ($n) { my &h = { $t.substr($n), @a.push($n).elems }; h() }; for ^3 { say f(), g($_) }; $t = 'new'; say f(); sub mk($s) { -> $x { $s.contains($x), $s.chars } }; my &c = mk('made here'); say c('made'), c('zzz'), mk('other')('o')
+=== a-recursive-sub-and-its-own-variables
+sub depth($s, $d) { return $s.chars if $d == 0; my $t = $s ~ 'x'; my @l = 1 xx $d; my $r = depth($t, $d - 1); $r + $t.chars + @l.elems + @l.sum + ($s.contains('x') ?? 1 !! 0) }; say depth('a', 5), depth('', 3); sub fib($n) { $n < 2 ?? $n.Int !! fib($n - 1) + fib($n - 2) }; say fib(15)
+=== natives-and-typed-variables
+my int $i = 42; my num $n = 2.5e0; my str $s = ' native '; my Int $ti = 7; my Num $tn = 1.5e0; my Str $ts = 'typed str'; my int @ia = 3, 1, 2; my Int @ta = 4, 5; my Str @sa = 'a', 'b'; my Int %th = a => 1; for ^3 { say $i.Int, $i.sqrt.floor, $i.chars, $n.floor, $n.round, $n.Int, $s.trim, $s.chars, $ti.floor, $ti.Numeric, $tn.ceiling, $ts.contains('str'), @ia.elems, @ia.sum, @ia.max, @ia.head, @ta.sum, @ta.head, @ta.join('+'), @sa.join, %th.keys, %th.kv.raku }
+=== an-unset-and-an-undefined-variable
+my $u; my Str $s; my Int $i; my @e; my %e; my $nil = Nil; for ^2 { say (try { $u.contains('a') }) // $!.^name, (try { $s.chars }) // $!.^name, (try { $i.floor }) // $!.^name, @e.elems, @e.head.raku, @e.sum, @e.join(',').raku, %e.keys.elems, %e.kv.raku, (try { $nil.chars }) // $!.^name, $u.elems, $u.push(1).raku }; say $u.raku
+=== a-list-of-containers-and-an-item
+my $c = 5; my $m = ($c, 2); my $l = (1, 2, 3); my $a = [4, 5]; my $s = (1, 2, 3).Seq; my $r = 1 .. 3; my $it = $[7, 8]; for ^2 { say $m.elems, $m.head, $m.sum, $m.join('-'), $l.elems, $l.tail, $l.max, $a.elems, $a.head, $a.push(6).elems, $r.elems, $r.sum, $r.head, $it.elems, $it.join }; say $s.elems; $c = 9; say $m.head, $m.raku
+=== a-seq-held-in-a-variable-is-read-once
+my $s = (1, 2, 3).map(* + 1); say $s.elems; say (try { $s.head }) // $!.^name; my $w = 'a b c'.words; say $w.elems, (try { $w.join(',') }) // $!.^name; my $k = %(a => 1).keys; say $k.elems; say (try { $k.head }) // $!.^name; my $c = (1, 2).Seq.cache; say $c.elems, $c.head; my @kept = 'x y'.words; say @kept.elems, @kept.join
+=== a-junction-a-failure-and-a-type-in-the-variable
+my $j = 'ab' | 'cd'; my $ty = Str; my $at = Array; my $f = Failure.new('soft'); my $w = *; for ^2 { say $j.contains('a').raku, $j.chars.raku, (try { $ty.contains('a') }) // $!.^name, $ty.elems.raku, $at.elems.raku, (try { $at.head }).raku; say (try { $f.chars }) // $!.^name; $f.defined; say $w.chars.^name }
+=== a-value-with-a-mixin-an-enum-and-an-allomorph
+enum E <one two three>; my $e = two; my $mx = 5 but 'five'; my $al = <42>; my $ra = <1/2>; my $st = 'text' but role { method extra { 1 } }; my @ar = 1, 2, 3; my $am = @ar but role { method tag { 't' } }; for ^2 { say $e.Int, $e.Numeric.raku, $e.chars, $e.floor.raku, $mx.Int, $mx.chars, $mx.Numeric.raku, $al.Int, $al.chars, $al.contains('4'), $al.floor.raku, $ra.Int, $ra.floor, $st.contains('ex'), $st.chars, $am.elems, $am.head, $am.sum }
+=== a-subclass-and-a-program-s-own-method
+class MyStr is Str { method contains($x) { 'mine' } }; class MyArr is Array { method head { 'my head' }; method elems { 99 } }; class MyHash is Hash { }; my $s = MyStr.new(value => 'hello'); my $a = MyArr.new(1, 2, 3); my @ma is MyArr = 4, 5; my %mh is MyHash = a => 1; for ^3 { say $s.contains('h'), $s.chars, $s.starts-with('he'), $a.head, $a.elems, $a.tail, $a.sum, @ma.head, @ma.elems, @ma.push(6).tail, %mh.keys, %mh.kv.raku }
+=== a-method-added-to-a-built-in-type-later
+use MONKEY-TYPING; my $t = 'hello'; my @a = 1, 2, 3; sub ask { $t.shout, @a.twice.raku }; say $t.contains('ell'), @a.head, $t.chars; augment class Str { method shout { self.uc ~ '!' } }; augment class Array { method twice { self.map(* * 2).list } }; for ^2 { say $t.contains('ell'), @a.head, $t.chars, @a.sum, ask() }
+=== one-call-many-kinds-of-variable-value
+my @vals = 'str', 42, 2.5e0, 1/2, [1, 2], (3, 4), { a => 1 }, Int, 5 .. 7, 'x' => 1, <7>, 2+3i; for @vals -> $v { say (try { $v.elems }) // $!.^name, ' ', (try { $v.chars }) // $!.^name, ' ', (try { $v.Int.raku }) // $!.^name, ' ', (try { $v.head.raku }) // $!.^name, ' ', (try { $v.floor.raku }) // $!.^name, ' ', (try { $v.keys.raku }) // $!.^name }
+=== the-variable-changes-between-two-calls
+my $v = 'text'; my @log; for ^4 { @log.push: (try { $v.chars }) // 'e', (try { $v.contains('t').raku }) // 'e', (try { $v.elems }) // 'e', (try { $v.head.raku }) // 'e'; $v = do given $_ { when 0 { [1, 2] }; when 1 { 42 }; when 2 { { a => 1 } }; default { 'end' } } }; say @log.raku; my @a = 1, 2; for ^3 { say @a.elems, @a.sum; @a = @a.elems %% 2 ?? (1, 2, 3) !! (5,) }
+=== the-array-changes-while-it-is-read
+my @a = 1, 2, 3; for ^3 { say @a.push(@a.elems).elems, @a.unshift(@a.tail).head, @a.join(@a.elems.Str).chars, @a.push(@a.sum).tail, @a.head(), @a.shift + @a.pop }; say @a; my $t = 'abcabc'; say $t.contains($t), $t.index($t), $t.split($t).raku, $t.substr($t.chars), $t.starts-with($t), @a.join(@a.join)
+=== a-chain-from-a-variable
+my $t = '  Hello World  '; my @a = 3, 1, 2; my %h = b => 2, a => 1; for ^3 { say $t.trim.lc.contains('hello'), $t.trim.words.elems, $t.trim.substr(0, 5).uc, $t.chars.sqrt.floor, @a.sort.head, @a.sort.join(','), @a.sum.sqrt.round, @a.elems.Int.chars, %h.keys.sort.join, %h.kv.elems.Numeric, %h.pairs.sort.head.key, @a.push(4).elems.floor }; say @a.elems
+=== the-call-in-every-position
+my $t = 'hello'; my @a = 1, 2, 3; my %h = k => 1; sub id($x) { $x }; say id($t.contains('l')), "{$t.chars} and {@a.elems}", [$t.index('l'), @a.head], ($t.substr(1), @a.tail), %( n => @a.sum ), $t.contains('h') ?? @a.max !! @a.min, $t.chars + @a.elems * %h.keys.elems, @a[@a.elems - 1], %h{%h.keys.head}, (@a.elems, $t.chars).max, do { @a.join }, ($t.trim if True), @a.map({ $t.chars + $_ }), $t.chars xx 2
+=== as-a-condition-of-every-statement
+my $t = 'hello'; my @a = 1, 2, 3; my $s = 0; for ^3 { $s++ if $t.contains('ell'); $s += 10 unless $t.starts-with('x'); if @a.elems { $s += 100 } else { $s -= 1 }; $s += 1000 while @a.elems > 3; $s += @a.elems ?? 1 !! 2; $s++ if $t.contains('h') && @a.head; $s++ if !$t.contains('z') || @a.sum > 100; $s += 5 with $t.index('l'); given $t.chars { $s += $_ } }; say $s; repeat { @a.pop } until @a.elems < 2; say @a
+=== threads-read-the-same-variable
+my $t = 'shared text'; my @a = 1, 2, 3; my %h = a => 1; my @p = (^4).map: -> $w { start { my $n = 0; for ^300 { $n++ if $t.contains('text'); $n += @a.elems + @a.sum + %h.keys.elems + $t.chars } ; $n } }; say await(@p).raku; my @r = (^8).hyper(:batch(1)).map({ $t.contains('shared') ?? @a.head + $_ !! 0 }); say @r.sort.raku; say (^6).race.map({ @a.join($t.substr(0, 1)).chars }).sort.raku
+=== threads-each-push-to-their-own
+my @p = (^4).map: -> $w { start { my @l; my $v = $w; for ^200 { @l.push($v); @l.unshift($_) if $_ %% 50 }; @l.elems, @l.sum } }; say await(@p).raku; my $lock = Lock.new; my @shared; await (^4).map: -> $w { start { for ^100 { $lock.protect: { @shared.push($w) } } } }; say @shared.elems, @shared.sum
+=== a-loop-of-everything
+my $t = 'The quick brown fox'; my @a; my %seen; my $total = 0; for ^50 -> $i { my $w = $t.words[$i % 4]; @a.push($w) if $w.chars > 3; %seen{$w}++ if $w.contains('o'); $total += $w.chars + @a.elems + $w.index('o') // 0; $total += $t.substr($i % 10, 3).chars; my $x = $i / 3e0; $total += $x.floor + $x.ceiling + $x.round; @a.shift if @a.elems > 5 }; say $total, @a, %seen.sort
+=== a-class-with-a-method-of-a-built-in-name
+class P { has $.n = 3; method sum { 'p-sum' }; method chars { 'p-chars' }; method contains($x) { "p-contains-$x" }; method elems { $!n }; method push($v) { "p-push-$v" }; method head { self }; method Int { 42 } }; my @vals = P.new, 'text', [1, 2], P.new, 'more', 7, P.new(n => 9); for @vals -> $v { say (try $v.chars) // 'e', ' ', ($v ~~ Str ?? 's' !! $v.sum.raku), ' ', (try $v.contains('t').raku) // 'e', ' ', (try $v.elems) // 'e', ' ', (try $v.Int) // 'e', ' ', (try $v.head.^name) // 'e' }; my $x = P.new; for ^4 { say $x.sum, ' ', $x.chars, ' ', $x.elems; $x = $_ == 0 ?? [1, 2, 3] !! $_ == 1 ?? 7 !! P.new(n => $_) }; my $y = [1]; for ^3 { say $y.push(5).gist; $y = $_ ?? [2] !! P.new }
