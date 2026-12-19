@@ -560,6 +560,7 @@ void Interpreter::rawTopicBack(Env& frame, Expr*& topicArg, const Value& was, co
         while (first > 0 && tk[first - 1].first == &frame) first--;
     }
     const Value* now = frame.localRaw(g_topicName);   // (the name map, or the pad slot)
+    if (now && frame.ex && frame.ex->topicRebound) now = &frame.ex->topicBefore;   // (`$_ := EXPR` in the block: what it held then)
     // (the same bytes are the same value, which is what an untouched topic holds; sameRep judges the rest)
     if (!now || !std::memcmp((const void*)now, (const void*)&was, sizeof(Value)) || now->sameRep(was)) {
         if (last) tk.resize(first);

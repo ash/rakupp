@@ -817,7 +817,15 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                 // (`$x andthen= …`, `$x ~~= …`: the operator inside decides)
                 TopicOff off(topicOff, a->op != "=" && !(a->op.size() > 1 && a->op.back() == '=' &&
                                                          topicPlainOp(a->op.substr(0, a->op.size() - 1))));
-                self(self, a->value.get()); self(self, a->target.get());
+                self(self, a->value.get());
+                // `$_ := EXPR` rebinds the `$_` of the block it is written in,
+                // which is the slot's owner's only at the owner's own level:
+                // the bind and the reads after it in this scope go by name
+                // (t/siblings/families/a-bind-to-the-topic-rebinds-the-block-s-own.txt)
+                if (a->op == ":=" && a->target && a->target->kind == NK::VarExpr &&
+                    static_cast<const VarExpr*>(a->target.get())->name == g_topicName)
+                    deactivate(g_topicName);
+                self(self, a->target.get());
                 break;
             }
             case NK::Binary: {

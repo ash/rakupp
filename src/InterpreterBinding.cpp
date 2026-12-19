@@ -4391,9 +4391,9 @@ Value Interpreter::makePseudoStash(const std::string& chainIn) {
     Env* raw = nullptr;                       // set once a CALLER step is taken
     long dynIdx = (long)tctx().dynStack.size();
     char mode = 'F';
-    auto outer = [&]() {
-        if (raw) raw = raw->parent.get();
-        else if (env && env->parent) env = env->parent;
+    auto outer = [&]() {   // (a state frame between two scopes is no scope: execBlockOwnState)
+        if (raw) { raw = raw->parent.get(); while (raw && raw->loopFrame && raw->parent) raw = raw->parent.get(); }
+        else if (env && env->parent) { env = env->parent; while (env->loopFrame && env->parent) env = env->parent; }
     };
     // the unit: a loaded module's file frame when we stand in one, else the
     // mainline's, which is the global frame itself

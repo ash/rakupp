@@ -4239,7 +4239,13 @@ bool Interpreter::objListItems(const Value& v, ValueList& out) {
     // the bind lands in the name's own slot and not in the shared Value
     // (`my $x = 1; my $y := $x; $x := 3` leaves $y at 1).
     if (isBind && a->target->kind == NK::VarExpr && !static_cast<VarExpr*>(a->target.get())->declare) {
-        Value* traw = tctx().cur->findRaw(static_cast<VarExpr*>(a->target.get())->name);
+        const std::string& tname = static_cast<VarExpr*>(a->target.get())->name;
+        Env* owner = nullptr;
+        Value* traw = tctx().cur->findRaw(tname, &owner);
+        // (`$_` of a scope further out is not this bind's name: the block gets
+        // a `$_` of its own to rebind, and `given $w { { $_ := 5 }; $_ = 2 }`
+        // still stores into $w)
+        if (traw && owner != tctx().cur.get() && tname == "$_") traw = nullptr;
         if (traw && traw->isCell()) {
             Value fresh = *traw->deref();
             fresh.readonly = fresh.immutableBind = false;
@@ -6507,6 +6513,23 @@ bool Interpreter::scopelessBlock(Block* b) {
     if (v < 0) {
         v = !b->padLayout && flatLoopBody(b) && !blockMayUseState<true>(b) ? 1 : 0;
         b->scopeless = v;
+    }
+    return v == 1;
+}
+// Does a block written as a statement hold state: a `state` variable, a
+// `once`, an anonymous `$`, a flip-flop? Rakudo makes a new closure of such a
+// block each time its statement is evaluated (an `if`, `given`, `when` or
+// bare block; a loop makes its body's once for the whole loop, and takes
+// execBlockBare), and state belongs to the closure: it starts afresh then.
+// The walk a loop asks of its body (mayHaveStateDecl), so what it does not
+// know counts as holding some; a phaser's or a CATCH's state stays where it
+// was, with the block around it.
+// t/siblings/families/state-belongs-to-the-block-it-is-written-in.txt
+bool Interpreter::blockHoldsState(Block* b) {
+    signed char v = b->holdsState;
+    if (v < 0) {
+        v = b->phaser.empty() && !b->isCatch && mayHaveStateDecl(b) ? 1 : 0;
+        b->holdsState = v;
     }
     return v == 1;
 }

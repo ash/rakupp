@@ -5309,10 +5309,15 @@ bool mayHaveStateDecl(const Expr* e) {
         }
         case NK::Binary: {
             auto* b = static_cast<const Binary*>(e);
+            // (a flip-flop's state, and a `once`'s below, is the loop's as a
+            // `state` variable's is: it starts afresh when the loop does)
+            if (b->op.find("ff") != std::string::npos) return true;
             return mayHaveStateDecl(b->lhs.get()) || mayHaveStateDecl(b->rhs.get());
         }
-        case NK::Unary:
-            return mayHaveStateDecl(static_cast<const Unary*>(e)->operand.get());
+        case NK::Unary: {
+            auto* u = static_cast<const Unary*>(e);
+            return u->op == "once" || mayHaveStateDecl(u->operand.get());
+        }
         case NK::Call: {
             for (auto& a : static_cast<const Call*>(e)->args)
                 if (mayHaveStateDecl(a.get())) return true;

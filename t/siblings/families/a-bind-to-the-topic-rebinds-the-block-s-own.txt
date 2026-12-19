@@ -1,0 +1,52 @@
+# Every block has a `$_` of its own, which starts as the one around it.
+# `$_ := EXPR` rebinds the block's own and nothing else: the `$_` outside is
+# what it was, and what the old `$_` stood for is not written to. rakupp read
+# the topic of a `for`, a `given` or a called block from its slot, past the
+# block's own:
+#     for 1..2 { if True { $_ := 'b'; print $_ } }      # printed 12, not bb
+# refused the bind where the topic held a literal (`given 9 { $_ := 'b' }`),
+# and at a loop's own level stored the new value into the element the topic
+# stood for (`for @a { $_ := 'x' }` left @a as [x x]).
+# The class: wherever the bind is written, the reads after it in that block
+# see what was bound, the reads before it and outside it see the topic that
+# was in force, and a container the topic stood for is left alone.
+=== bound-in-an-if-block-inside-a-for
+for 1..2 { if True { $_ := 'b'; print $_, .Str, "$_", ' ' }; print $_, ' ' }; say ''; for 1..2 { if True { print $_, ' '; $_ := 'b'; print $_, ' ' } }; say ''; for 1..2 { if True { $_ := 'b'; print $_ ~ '!', ' ', .chars, ' ' } }; say ''; for 1..2 { unless False { $_ := 'u'; print $_ } else { }; print $_ }; say ''
+=== bound-in-a-bare-block-inside-a-for
+for 1..2 { { $_ := 'b'; print $_, ' ' }; print $_, ' ' }; say ''; for 1..2 { { { $_ := 'deep'; print $_ }; print $_ }; print $_ }; say ''; $_ = 42; for 1..2 { { $_ := 'bare'; print $_ }; print $_ }; say $_
+=== bound-in-a-loop-body-inside-a-for
+for 1..2 { my $i = 0; while $i++ < 2 { print $_; $_ := 'b'; print $_, ' ' }; print $_, ' ' }; say ''; for 1..2 { loop (my $j = 0; $j < 1; $j++) { $_ := 'l'; print $_ }; print $_ }; say ''; for 1..2 { for 8 { $_ := 'b'; print $_, ' ' }; print $_, ' ' }; say ''
+=== bound-in-a-block-inside-a-given
+given 5 { if True { $_ := 'b'; print $_, ' ' }; print $_, ' ' }; say ''; given 9 { { $_ := 'b'; say $_ }; say $_ }; for 1..2 { given 9 { $_ := 'b'; print $_, ' ' }; print $_, ' ' }; say ''; with 3 { if True { $_ := 'w'; print $_ }; say $_ }
+=== bound-where-the-topic-holds-a-literal
+given 9 { $_ := 'b'; say $_ }; with 9 { $_ := 'c'; say $_ }; given 'lit' { my $v = 1; $_ := $v; $_ = 5; say $v, $_ }; for 9 { $_ := 'f'; say $_ }; say do given 3 { $_ := 4; $_ * 2 }
+=== a-literal-topic-is-not-assignable
+given 9 { $_ = 5 }
+=== nor-after-a-bind-to-a-literal
+given 9 { $_ := 'b'; $_ = 5 }
+=== bound-at-a-loop-s-own-level-leaves-the-element
+my @a = 1, 2; for @a { $_ := 'x' }; say @a; for @a { my $v = 5; $_ := $v; $_ = 6 }; say @a; for @a { $_ := 'body'; print $_, ' ' }; say @a; my %h = a => 1; for %h.values { $_ := 9 }; say %h; my @c = 1, 2; for @c { $_ = $_ * 2; $_ := 'gone' }; say @c
+=== bound-in-a-block-leaves-the-element
+my @b = 1, 2; for @b { { my $v = 5; $_ := $v; $_ = 6 }; $_ += 1 }; say @b; my @a = 1, 2; for @a { if True { my $v = 5; $_ := $v; $_ = 7 }; $_ *= 10 }; say @a; my @c = 1, 2; for @c { if True { $_ = 9 } }; say @c
+=== bound-under-a-given-leaves-the-variable
+my $w = 1; given $w { $_ := 'b' }; say $w; given $w { if True { my $z = 7; $_ := $z; $_ = 8; say $z }; $_ = 2 }; say $w; given $w { my $z = 7; $_ := $z; $_ = 8; say $z }; say $w; my @g = 1, 2; given @g[0] { $_ := 5 }; say @g
+=== bound-to-a-variable-follows-it
+for 1..2 { if True { my $v = 'v'; $_ := $v; $v = 'w'; print $_, ' ' }; print $_, ' ' }; say ''; my $s = 's'; for 1 { { $_ := $s; $_ = 't' }; print $_ }; say $s; given 1 { if True { my @l = 1, 2; $_ := @l; .push(3); say @l } }
+=== nested-blocks-read-the-bound-topic
+for 1..2 { if True { $_ := 'b'; if True { print $_, ' ' }; for 7 { print $_, ' ' }; print $_, ' ' } }; say ''; for 1 { if True { $_ := 'abc'; say .uc; say m/b/.Str; say $_ ~~ /c/ ?? 'y' !! 'n'; my &c = { $_ }; say c('arg'); say (1, 2).map({ $_ * 2 }); say $_ } }
+=== bound-in-a-called-block
+(1..2).map({ if True { $_ := 'b'; print $_, ' ' }; print $_, ' ' }); say ''; (1..2).map({ $_ := 'b'; print $_ }); say ''; { $_ := 1; say $_ }(3); sub f { $_ := 'b'; say $_ }; f(); for 1..2 { try { $_ := 'b'; print $_, ' ' }; print $_, ' ' }; say ''; for 1..2 { do { $_ := 'b'; print $_, ' ' }; print $_, ' ' }; say ''
+=== bound-in-the-mainline-and-in-a-sub
+$_ = 3; { $_ := 'b' }; say $_; $_ := 'c'; say $_; $_ = 42; if 1 { $_ := 43; print $_ }; say $_; sub f { $_ = 1; if True { $_ := 'b'; print $_, ' ' }; print $_, ' ' }; f(); say ''; for 1..2 -> $x { $_ = 'o'; if True { $_ := 'b'; print $_, ' ' }; print $_, ' ' }; say ''
+=== the-loop-goes-on-with-its-own-topic
+my @r; for 1..3 { @r.push: $_; if $_ == 2 { $_ := 'two'; @r.push: $_ }; @r.push: $_ }; say @r; my @s; for <a b> { $_ := 'x' if $_ eq 'a'; @s.push: $_ }; say @s; my $n = 0; for 1..3 { { $_ := 10 }; $n += $_ }; say $n
+=== a-signature-s-topic-is-not-rebound
+-> $_ { $_ := 1; say $_ }(3)
+=== bound-in-a-block-under-a-given-keeps-the-variable-s-topic
+my $w = 1; given $w { { $_ := 5 }; $_ = 2 }; say $w; my $v = 1; given $v { if True { $_ := 5 }; say $_; $v = 3; say $_ }; my $u = 1; with $u { { my $z = 7; $_ := $z }; $_ = 2 }; say $u
+=== bound-under-a-modifier-or-in-a-map
+my @a = 1, 2; $_ := 'x' for @a; say @a; my @b = 1, 2; say @b.map({ $_ := 'x'; $_ }); say @b; my $w = 1; $_ := 5 given $w; say $w; my @c = 1, 2; for @c { $_ := 'x' if $_ == 1 }; say @c
+=== bound-in-a-block-a-method-calls-leaves-the-element
+my @b = 1, 2; say @b.grep({ $_ := 'x'; 1 }); say @b.first({ $_ := 3; 1 }); say @b.sort({ $_ := 3; 1 }); say @b; @b.map({ $_ = 5; $_ := 'x' }); say @b; my %h = a => 1, b => 2; %h.values.map({ $_ = 7; $_ := 0 }); say %h.sort
+=== bound-in-a-block-called-with-a-variable-leaves-it
+my $s = 1; my $t = 9; my &f = { $_ = 4; $_ := $t; $_ = 6 }; f($s); say $s, $t; my @b = 1, 2; my &g = { $_ := 'x'; $_ }; say g(@b[0]); g($_) for @b; say @b; for @b { .&{ $_ := 9 } }; say @b; my $q = 3; $q.&{ $_ = 4; $_ := 9 }; say $q

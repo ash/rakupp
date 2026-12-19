@@ -1,0 +1,111 @@
+=== bound-in-an-if-block-inside-a-for
+[exit 1 X::Syntax::UnlessElse]
+=== bound-in-a-bare-block-inside-a-for
+| b 1 b 2 
+| deep11deep22
+| bare1bare242
+[exit 0]
+=== bound-in-a-loop-body-inside-a-for
+| 1b 1b 1 2b 2b 2 
+| l1l2
+| b 1 b 2 
+[exit 0]
+=== bound-in-a-block-inside-a-given
+| b 5 
+| b
+| 9
+| b 1 b 2 
+| w3
+[exit 0]
+=== bound-where-the-topic-holds-a-literal
+| b
+| c
+| 55
+| f
+| 8
+[exit 0]
+=== a-literal-topic-is-not-assignable
+[exit 1 X::AdHoc]
+=== nor-after-a-bind-to-a-literal
+[exit 1 X::AdHoc]
+=== bound-at-a-loop-s-own-level-leaves-the-element
+| [1 2]
+| [1 2]
+| body body [1 2]
+| {a => 1}
+| [2 4]
+[exit 0]
+=== bound-in-a-block-leaves-the-element
+| [2 3]
+| [10 20]
+| [9 9]
+[exit 0]
+=== bound-under-a-given-leaves-the-variable
+| 1
+| 8
+| 2
+| 8
+| 2
+| [1 2]
+[exit 0]
+=== bound-to-a-variable-follows-it
+| w 1 w 2 
+| 1t
+| [1 2 3]
+[exit 0]
+=== nested-blocks-read-the-bound-topic
+| b 7 b b 7 b 
+| ABC
+| b
+| y
+| arg
+| (2 4)
+| abc
+[exit 0]
+=== bound-in-a-called-block
+| b 1 b 2 
+| bb
+| 1
+| b
+| b 1 b 2 
+| b 1 b 2 
+[exit 0]
+=== bound-in-the-mainline-and-in-a-sub
+| 3
+| c
+[exit 1 X::AdHoc]
+=== the-loop-goes-on-with-its-own-topic
+| [1 1 2 two 2 3 3]
+| [x b]
+| 6
+[exit 0]
+=== a-signature-s-topic-is-not-rebound
+[exit 1 X::Bind::Rebind]
+=== bound-in-a-block-under-a-given-keeps-the-variable-s-topic
+| 2
+| 1
+| 3
+| 2
+[exit 0]
+=== bound-under-a-modifier-or-in-a-map
+| [1 2]
+| (x x)
+| [1 2]
+| 1
+| [1 2]
+[exit 0]
+=== bound-in-a-block-a-method-calls-leaves-the-element
+| (1 2)
+| 1
+| (1 2)
+| [1 2]
+| [5 5]
+| (a => 7 b => 7)
+[exit 0]
+=== bound-in-a-block-called-with-a-variable-leaves-it
+| 46
+| x
+| [1 2]
+| [1 2]
+| 4
+[exit 0]

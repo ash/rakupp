@@ -574,6 +574,12 @@ struct EnvExtras {
     // a Scalar holding it, so a store to the topic fills it (`with @a { .=uc }`,
     // inplace.t)
     bool topicBindsArray = false;
+    // `$_ := EXPR` was run where this scope's own `$_` is a loop's or a
+    // `given`'s topic: the topic no longer stands for the element or the
+    // variable it was taken from. What goes back to that is what the topic
+    // held when it was rebound (topicBefore), not what it holds after.
+    bool topicRebound = false;
+    Value topicBefore;
     // A ROUTINE scope's own routine, when a block made in it mentions
     // `&?ROUTINE` or `samewith` and may run after it returns or on another
     // thread (recordLexicalRoutine / lexicalRoutineVal)
@@ -1111,6 +1117,7 @@ struct Env {
     void clearBindings() {
         cycleNoteSlots();
         vars.clear();
+        if (ex) ex->topicRebound = false;
         if (layout) {
             padLive.store(0, std::memory_order_relaxed);
             padEscaped.store(0, std::memory_order_relaxed);
@@ -1128,6 +1135,7 @@ struct Env {
         for (size_t k = 0; keep && k < n; k++) keep = vars.count(names[k]) == 1;
         if (keep) for (auto& kv : vars) kv.second = Value();
         else vars.clear();
+        if (ex) ex->topicRebound = false;   // (the next iteration's topic stands for its element again)
         if (layout) {
             padLive.store(0, std::memory_order_relaxed);
             padEscaped.store(0, std::memory_order_relaxed);
@@ -2464,6 +2472,11 @@ public:
     // which gives a when-match its own meaning — takes it itself
     Value execBlockBare(Block* b, std::shared_ptr<Env> scope, bool sink = false,
                         std::unique_ptr<HandedError>* handOff = nullptr);
+    // …and execBlock for a block that holds state (blockHoldsState): the
+    // state starts afresh with this entry
+    bool blockHoldsState(Block* b);
+    [[gnu::noinline]] Value execBlockOwnState(Block* b, std::shared_ptr<Env> scope, bool sink,
+                                              std::unique_ptr<HandedError>* handOff);
     [[gnu::noinline]] Value execWhenHome(Block* b, std::shared_ptr<Env> scope, bool sink,
                                          std::unique_ptr<HandedError>* handOff);
     // exec's `for` arm, out of exec's frame (see the definition)

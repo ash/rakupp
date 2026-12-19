@@ -745,7 +745,9 @@ a-built-in-method-reads-its-variable-as-any-read-does/an-unset-and-an-undefined-
 a-built-in-method-reads-its-variable-as-any-read-does/one-call-many-kinds-of-variable-value
 a-statement-under-an-if-runs-as-it-would-alone/a-placeholder-block-under-an-if-inside-a-loop
 an-if-block-with-nothing-of-its-own-runs-as-it-did/a-caller-s-variable-asked-from-the-block
-an-if-block-with-nothing-of-its-own-runs-as-it-did/state-and-once-in-the-block
-an-if-block-with-nothing-of-its-own-runs-as-it-did/state-in-a-branch-of-a-sub
 an-if-block-with-nothing-of-its-own-runs-as-it-did/the-block-asked-about-itself
-an-if-block-with-nothing-of-its-own-runs-as-it-did/the-topic-rebound-in-a-branch-inside-a-for
+a-bind-to-the-topic-rebinds-the-block-s-own/a-signature-s-topic-is-not-rebound
+state-belongs-to-the-block-it-is-written-in/state-in-an-elsif-block
+state-belongs-to-the-block-it-is-written-in/state-in-one-branch-of-an-if-with-an-else
+state-belongs-to-the-block-it-is-written-in/state-in-the-blocks-of-with-and-else
+state-belongs-to-the-block-it-is-written-in/state-under-a-condition-that-is-not-a-constant

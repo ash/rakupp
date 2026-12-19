@@ -1,0 +1,62 @@
+# A `state` variable, a `once`, an anonymous `$` and a flip-flop belong to the
+# closure of the block they are written in, and a block gets a new closure
+# each time the statement holding it is evaluated: an `if` or `given` block
+# on every evaluation, a loop's body once for the whole loop, a routine's
+# once per clone of the routine. rakupp kept the state of an `if`, `unless`,
+# `given`, `with`, `when` or bare block in the routine around it, so it lasted
+# across iterations and calls:
+#     sub b { if True { state $n = 0; return $n++ } }; say b(), b(), b()
+# printed 012 where Rakudo prints 000. A flip-flop's state was kept by the
+# address of its frame, so one left on was found on by the next run.
+# The class: whichever block holds it, state starts afresh when that block's
+# statement is evaluated again, and lasts while that one evaluation runs.
+# Rakudo 2026.11's optimizer (RakuAST frontend) keeps the state of a block
+# that sits in a loop body under a condition that is no constant (`if $c`,
+# `unless $c`, `with $c`, an `elsif`) for the whole loop; the same Rakudo with
+# `--optimize=off`, its legacy frontend and 2026.08 restart it on every
+# evaluation, as rakupp does. Those shapes are probes of their own, the last
+# four here.
+=== state-in-an-if-block-of-a-sub
+sub b { if True { state $n = 0; return $n++ } }; say b(), b(), b(); sub u { unless False { state $n = 0; return $n++ } }; say u(), u(); class K { method m { if True { state $n = 0; return $n++ } } }; say K.m, K.m; sub r { my $r; if True { if True { state $n = 0; $r = $n++ } }; $r }; say r(), r()
+=== state-in-a-bare-block-of-a-sub
+sub c { { state $n = 0; return $n++ } }; say c(), c(), c(); sub w { my $r; { $r = $++ }; $r }; say w(), w(); sub p { my @r; for ^3 { { state $n = 0; @r.push: $n++; { state $n = 7; @r.push: $n++ } } }; @r }; say p()
+=== state-in-a-given-or-with-block
+sub m { given 1 { state $n = 0; return $n++ } }; say m(), m(); sub n { with 1 { state $n = 0; return $n++ } }; say n(), n(); sub c { my @r; for ^3 { given $_ { state $n = 0; @r.push: $n++ } }; @r }; say c(), c()
+=== state-in-a-when-or-default-block
+sub b { my @r; for ^3 { given $_ { when Int { state $n = 0; @r.push: $n++ } } }; @r }; say b(), b(); sub o { my @r; for ^3 { given 1 { when 2 { }; default { state $n = 0; @r.push: $n++ } } }; @r }; say o(); sub f { my @r; for ^3 { when Int { state $n = 0; @r.push: $n++ } }; @r }; say f()
+=== state-in-a-block-inside-a-loop
+sub e { my @r; for ^3 { if True { state $n = 0; @r.push: $n++ } }; @r }; say e(), e(); sub q { my @r; my $i = 0; while $i++ < 3 { if True { state $n = 0; @r.push: $n++ } }; @r }; say q(), q(); sub s { my @r; loop (my $i = 0; $i < 3; $i++) { if True { state $n = 0; @r.push: $n++ } }; @r }; say s(); sub t { my @r; my $i = 0; repeat { if True { state $n = 0; @r.push: $n++ } } while $i++ < 2; @r }; say t(); my @v; for ^2 { for ^2 { if True { state $n = 0; @v.push: $n++ } } }; say @v
+=== state-in-an-else-or-unless-block
+sub f { my @r; for ^3 { if False { } else { state $n = 0; @r.push: $n++ } }; @r }; say f(), f(); sub g { my @r; for ^3 { unless False { state $n = 0; @r.push: $n++ } }; @r }; say g(); sub p { my @r; for ^3 { if True { state $n = 0; @r.push: $n++ } else { state $m = 0; @r.push: $m++ } }; @r }; say p()
+=== a-loop-s-own-state-lasts-for-the-loop
+sub d { my @r; for ^3 { state $n = 0; @r.push: $n++ }; @r }; say d(), d(); sub f { my @r; my $i = 0; while $i++ < 3 { state $n = 0; @r.push: $n++ }; @r }; say f(), f(); my @u; for ^2 { for ^2 { state $n = 0; @u.push: $n++ } }; say @u; sub n { my @r; for ^3 { if True { for ^2 { state $n = 0; @r.push: $n++ } } }; @r }; say n(); sub h { my @r; for ^2 { @r.push: $++ }; @r }; say h(), h(); sub q { my $r; loop (my $i = 0; $i < 2; $i++) { state $n = 0; $r ~= $n++ }; $r }; say q(), q()
+=== a-routine-s-own-state-lasts-across-calls
+sub a { state $n = 0; $n++ }; say a(), a(), a(); sub i { my sub inner { state $n = 0; $n++ }; inner() + 10 * inner() }; say i(), ' ', i(); sub j { my &b = { state $n = 0; $n++ }; b() + b() * 10 }; say j(), ' ', j(); sub t { (1, 2).map({ state $n = 0; $n++ }).list }; say t(), t(); sub g { $_ ?? (state $n = 0)++ !! 9 given True }; say g(), g(), g(); sub k { (state $c = 0)++ if True; $c }; say k(), k()
+=== a-closure-made-in-the-block-keeps-its-own
+sub m { my @r; for ^3 { if True { my &c = { state $n = 0; $n++ }; @r.push: c() + c() } }; @r }; say m(); sub w { my @r; for ^2 { if True { my $f = { state $n = 0; $n++ }; @r.push: $f(), $f() } }; @r }; say w(); sub k { my @f; for ^2 { if True { state $n = 10; @f.push: { $n++ } } }; @f.map({ $_() + $_() }) }; say k()
+=== the-initializer-runs-each-time-the-block-starts-afresh
+sub u { my @r; for ^3 { if True { state $n = do { @r.push: 'init'; 0 }; @r.push: $n++ } }; @r }; say u(); sub v { my @r; for ^3 { if True { state ($a, $b) = 1, 2; @r.push: $a++ + $b } }; @r }; say v(); sub x { my @r; for ^3 { if True { state @a; state %h; @a.push: 1; %h<k>++; @r.push: @a.elems + %h<k> } }; @r }; say x(); sub y { my @r; for ^3 { if True { @r.push: $++; @r.push: (state @a).push(1).elems } }; @r }; say y()
+=== once-and-a-flip-flop-in-a-loop-start-afresh-with-the-loop
+sub f { for ^2 { once print 'x' }; print '.' }; f(); f(); say ''; sub g { my $i = 0; while $i++ < 2 { once print 'y' }; print '.' }; g(); g(); say ''; sub h { my @r; loop (my $i = 0; $i < 6; $i++) { @r.push: $i if $i == 4 ff $i == 9 }; @r }; say h(), h()
+=== once-in-a-block
+sub k { if True { once say 'once-in-if' }; once say 'once-in-sub' }; k(); k(); for ^2 { if True { once say 'once-for-if' }; once say 'once-for' }; sub y { my $r = ''; for ^3 { if True { once $r ~= 'o'; $r ~= '.' } }; $r }; say y(); sub z { my $r = ''; for ^3 { { once $r ~= 'o'; $r ~= '.' } }; $r }; say z(); sub aa { my $r = ''; for ^3 { $r ~= 'x' if once { $r ~= 'o'; True } }; $r }; say aa()
+=== a-flip-flop-in-a-block
+sub j { my @r; for ^6 { if True { @r.push: $_ if $_ == 1 ff $_ == 3 } }; @r }; say j(); sub k { my @r; for ^6 { @r.push: $_ if $_ == 1 ff $_ == 3 }; @r }; say k(), k(); sub b { my @r; for ^6 { { @r.push: $_ if $_ == 1 ff $_ == 3 } }; @r }; say b()
+=== a-flip-flop-left-on-starts-off-the-next-time
+sub k { my @r; for ^6 { @r.push: $_ if $_ == 4 ff $_ == 9 }; @r }; say k(), k(), k(); sub w { my @r; my $i = 0; while $i < 6 { @r.push: $i if $i == 4 ff $i == 9; $i++ }; @r }; say w(), w(); sub c { my &f = { $_ if $_ == 2 ff $_ == 9 }; (^4).map(&f).grep(*.defined) }; say c(), c(); sub m { my @r; for ^3 { @r.push: $_ if $_ == 1 fff $_ == 9 }; for ^3 { @r.push: $_ if $_ == 2 ff $_ == 9 }; @r }; say m(), m()
+=== state-in-the-condition-or-under-a-modifier
+sub bb { my @r; for ^3 { if (state $c = 0)++ < 5 { @r.push: $c } }; @r }; say bb(), bb(); sub cc { my @r; for ^3 { @r.push: $_ ?? (state $n = 0)++ !! 9 }; @r }; say cc(); sub a { my @r; my $i = 0; (if True { state $n = 0; @r.push: $n++ }) while $i++ < 3; @r }; say a(), a(); my @w; for ^3 { @w.push: do { state $n = 0; $n++ } }; say @w; my @x; for ^3 { @x.push: (if True { state $n = 0; $n++ }) }; say @x; sub dd { my @r; for ^3 { @r.push: (state $k = 5)++ if True }; @r }; say dd()
+=== state-in-a-try-do-or-gather-block
+sub o { try { state $n = 0; return $n++ } }; say o(), o(); sub p { my $r = do { state $n = 0; $n++ }; $r }; say p(), p(); sub v { gather { state $n = 0; take $n++ }.list }; say v(), v(); sub s { my @r; for ^3 { @r.push: quietly { state $n = 0; $n++ } }; @r }; say s()
+=== the-block-s-other-variables-are-as-they-were
+sub f { my $x = 'e'; my @r; for ^2 { if True { state $n = 0; my $y = $n++; @r.push: OUTER::<$x>, $x, $y, $_ } }; @r }; say f(); sub g { my @r; for 1..2 { if True { state $n = 0; @r.push: $_ + $n++; $_ = 9 }; @r.push: $_ }; @r }; say g(); sub h { my $t = 0; if True { state $n = 5; $t += $n; { $t += $n } }; $t }; say h(); sub k { if True { state $n = 0; my &c = { $n++ }; c(); c(); return $n } }; say k(), k(); sub l($a) { if $a -> $v { state $n = 0; return $v + $n++ } }; say l(5), l(6)
+=== state-named-alike-in-two-blocks
+sub x($i) { if $i == 0 { state $n = 0; return $n++ } else { state $n = 100; return $n++ } }; say x(0), x(1), x(1), x(0); sub y { my @r; for ^2 { if True { state $n = 0; @r.push: $n++ }; if True { state $n = 50; @r.push: $n++ } }; @r }; say y(); sub z { state $n = 1; my @r; for ^2 { if True { state $n = 7; @r.push: $n++ }; @r.push: $n++ }; @r }; say z(), z()
+=== state-in-an-elsif-block
+sub d { my @r; for ^3 { if False { } elsif True { state $n = 0; @r.push: $n++ } }; @r }; say d(), d(); sub e { my @r; for ^3 { if False { } elsif False { } else { state $n = 0; @r.push: $n++ } }; @r }; say e()
+=== state-in-the-blocks-of-with-and-else
+sub d { my @r; for ^3 { with $_ { state $n = 0; @r.push: $n++ } }; @r }; say d(); sub k { my @r; for ^3 { with 1 { state $n = 0; @r.push: $n++ } else { } }; @r }; say k(); sub l { my @r; for ^3 { with Nil { } else { state $n = 0; @r.push: $n++ } }; @r }; say l(); sub e { my @r; for ^3 { without Nil { state $n = 0; @r.push: $n++ } }; @r }; say e()
+=== state-under-a-condition-that-is-not-a-constant
+sub b($c) { my @r; for ^3 { if $c { state $n = 0; @r.push: $n++ } }; @r }; say b(1), b(1); sub e($c) { my @r; for ^3 { unless $c { state $n = 0; @r.push: $n++ } }; @r }; say e(0); sub l($c) { my @r; my $i = 0; while $i++ < 3 { if $c { state $n = 0; @r.push: $n++ } }; @r }; say l(1); sub a($c) { if $c { state $n = 0; return $n++ } }; say a(1), a(1), a(1)
+=== state-in-one-branch-of-an-if-with-an-else
+sub x { my @r; for ^3 -> $i { if $i { state $n = 0; @r.push: $n++ } else { state $n = 100; @r.push: $n++ } }; @r }; say x()

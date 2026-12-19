@@ -202,6 +202,10 @@ static bool varMayBeTyped(const Env* own, const std::string& nm) {
 }
 
 static inline bool sameBoundValue(const Value& now, const Value& was);   // (below)
+// A scope whose own topic was rebound (EnvExtras::topicRebound): what the
+// topic stood for gets what the topic held then, not what it holds now.
+static inline bool topicReboundIn(const Env* e) { return e && e->ex && e->ex->topicRebound; }
+static inline Value* topicToWriteBack(Env* e, Value* now) { return now && topicReboundIn(e) ? &e->ex->topicBefore : now; }
 struct TopicAlias {
     Value* slot = nullptr; Env* sc = nullptr; Value orig;
     Interpreter* I = nullptr; std::string natT;   // a native array's element: Interpreter::nativeElemTag
@@ -212,7 +216,7 @@ struct TopicAlias {
     void flush() {
         if (!slot || !sc) return;
         Value* s = home.now(slot); slot = nullptr;
-        Value* tv = sc->localRaw("$_");   // (the name map, or the body's pad: a loop's topic has a slot there)
+        Value* tv = topicToWriteBack(sc, sc->localRaw("$_"));   // (the name map, or the body's pad: a loop's topic has a slot there)
         if (!tv || !topicChanged(*tv, orig)) return;
         Value v = *tv;
         if (I && !natT.empty()) I->nativeElemStore(natT, v, 'o');
@@ -1067,6 +1071,24 @@ void Interpreter::runLeavePhasers(const std::vector<StmtPtr>& stmts, bool ok, si
 }
 
 Value Interpreter::execBlock(Block* b, std::shared_ptr<Env> scope, bool sink, std::unique_ptr<HandedError>* handOff) {
+    if (RAKUPP_UNLIKELY(b->holdsState != 0) && blockHoldsState(b) && scope != tctx().cur)
+        return execBlockOwnState(b, std::move(scope), sink, handOff);
+    if (whenHome(b)) return execWhenHome(b, std::move(scope), sink, handOff);
+    return execBlockBare(b, std::move(scope), sink, handOff);
+}
+
+// execBlock for a block that holds state (blockHoldsState): a frame between the block's scope and
+// the scope around it, as a loop's LoopStateFrame is, which lasts as long as
+// this entry's scope does (a closure made in the block keeps it).
+Value Interpreter::execBlockOwnState(Block* b, std::shared_ptr<Env> scope, bool sink,
+                                     std::unique_ptr<HandedError>* handOff) {
+    ExecContext& tc = tctx();
+    auto frame = makeSlabShared<Env>();
+    frame->parent = scope->parent;
+    frame->loopFrame = true;   // (a plain `my`, `OUTER::` and the rest step over it)
+    scope->parent = frame;
+    struct Restore { ExecContext& t; Env* s; ~Restore() { t.curStateEnv = s; } } restore{tc, tc.curStateEnv};
+    tc.curStateEnv = frame.get();
     if (whenHome(b)) return execWhenHome(b, std::move(scope), sink, handOff);
     return execBlockBare(b, std::move(scope), sink, handOff);
 }
@@ -2558,7 +2580,8 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     // `with 'literal' { tr/// }` must die: a topic that is a VALUE (a literal, an
     // operator's answer: bindsBareValue, as `:=` asks) is not a container
     // (`given my $x = …` and `-> $_ is copy` stay writable)
-    if (g->topic && g->var.empty() && bindsBareValue(*this, g->topic.get())) topic.readonly = true;
+    // (…a value and no container: "an immutable value" to a store, and what a `:=` may replace)
+    if (g->topic && g->var.empty() && bindsBareValue(*this, g->topic.get())) topic.readonly = topic.immutableBind = true;
     // `given` BINDS $_, so the topic keeps its source's container-ness
     // rather than taking one from $_'s sigil: `given @a { … for $_ }`
     // iterates @a's elements, while `given $x { … for $_ }` is one
@@ -2575,6 +2598,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     if (g->modifier) { // `EXPR with X`: no implicit block — a `my` in EXPR leaks out
         auto env = tctx().cur;
         bool hadTopic = env->vars.count("$_");
+        const bool wasRebound = topicReboundIn(env.get());
         Value savedTopic = hadTopic ? env->vars["$_"] : Value::any();
         // `$_` is an ALIAS to the topic, not a copy: `s/x/y/ given $str`
         // has to rewrite $str. Only a plain scalar variable is aliased
@@ -2620,6 +2644,11 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
         } catch (...) {
             if (hadTopic) env->vars["$_"] = savedTopic; else env->vars.erase("$_");
             throw;
+        }
+        // (a bind to this `$_` is undone with it: the scope's own topic is as it was)
+        if (topicReboundIn(env.get()) && !wasRebound) {
+            env->vars["$_"] = std::move(env->ex->topicBefore);
+            env->ex->topicRebound = false;
         }
         if (topicSlot && topicChanged(env->vars["$_"], topic)) {
             Value back = env->vars["$_"];
@@ -2747,7 +2776,9 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
                 ~LazyTopicWrite() {
                     if (!sc || !write) return;
                     auto it = sc->vars.find("$_");
-                    if (it != sc->vars.end() && topicChanged(it->second, orig)) write(it->second);
+                    if (it == sc->vars.end()) return;
+                    const Value& now = *topicToWriteBack(sc, &it->second);
+                    if (topicChanged(now, orig)) write(now);
                 }
             } ltw{g->defGuard && !bound ? scope.get() : nullptr, topic,
                   [this, g](const Value& v) {
@@ -3236,6 +3267,10 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             ~OuterTopic() { if (had) env->vars["$_"] = was; else env->vars.erase("$_"); }
         };
         auto stored = [&](const Value& was, size_t at) -> const Value* {   // what the body stored through the topic, if it did
+            if (topicReboundIn(env.get())) {   // (`$_ := … for @a`: this element's topic ends here)
+                env->vars["$_"] = std::move(env->ex->topicBefore);
+                env->ex->topicRebound = false;
+            }
             Value& now = env->vars["$_"];
             if (sameBoundValue(now, was)) return nullptr;
             if (!backNat.empty()) nativeElemStore(backNat, now, 'o', (long long)at);
@@ -3810,7 +3845,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 scope->define(var, kv.second);
                 const Value was = takes == 2 ? kv.second : Value();
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, i + 1 == n, col);
-                if (Value* tv = takes == 2 ? scope->local(var) : nullptr; tv && !sameBoundValue(*tv, was))
+                if (Value* tv = takes == 2 ? topicToWriteBack(scope.get(), scope->local(var)) : nullptr; tv && !sameBoundValue(*tv, was))
                     kv.second = vGuard.t == VT::Array ? elemAliasStore(vGuard, *tv) : *tv;
                 i++;
                 if (!cont) break;
@@ -3881,7 +3916,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 const bool last = !elemAt(i + 1, nx);
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, last, col, rb);
                 if (rw) {   // (what the body stored through the topic, not what the element held before it)
-                    if (Value* tv = scope->local(var); tv && !sameBoundValue(*tv, was)) {
+                    if (Value* tv = topicToWriteBack(scope.get(), scope->local(var)); tv && !sameBoundValue(*tv, was)) {
                         Value& nv = *tv;   // (the topic: rebound next time round)
                         natBack(nv, i);
                         if (walk.left()) { if (i < walk.held->size()) (*walk.held)[i] = nv; }
@@ -4080,7 +4115,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 bool cont = runLoopBody(fs->body.get(), scope, fs->label, i == 0, !pulls && (pick ? i + 1 ==
                                         pick->second.size() : reversed ? i + 1 == n0 : atEnd(i + 1)), col, rb);
                 if (walk.sync(arr), puts) {   // (a body that refilled the Array: the write goes to what the walk reads)
-                    Value* tv = scope->local(var);   // (…and only a write of the topic's: `@a[$i++] = 9` is the element's)
+                    Value* tv = topicToWriteBack(scope.get(), scope->local(var));   // (…and only a write of the topic's: `@a[$i++] = 9` is the element's)
                     if (tv && !sameBoundValue(*tv, was)) {
                         Value& nv = *tv;   // (the topic: rebound next time round)
                         natBack(nv, pi);
@@ -8262,7 +8297,7 @@ Value setCoerceOne(const std::string& op, const Value& v);   // (below)
 static void topicWriteBack(Interpreter& I, Value* wb, const Value* guard, Env& env, bool soft) {
     // a native array's element (an untagged slot) takes the topic without the
     // native tags its read gave it (nativeElemTag); a native scalar keeps them
-    const Value* src = env.localRaw("$_");   // (the name map, or a pad slot: resolvePads)
+    const Value* src = topicToWriteBack(&env, env.localRaw("$_"));   // (the name map, or a pad slot: resolvePads)
     if (!src) return;
     Value bare;
     if (src->natBits() && !wb->natBits()) { bare = *src; dropNativeTags(bare); src = &bare; }
@@ -13902,7 +13937,25 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     if (opEq(a->op, ":=") && a->target && a->target->kind == NK::VarExpr && tctx().cur &&
         static_cast<VarExpr*>(a->target.get())->name == "$_" &&
         !static_cast<VarExpr*>(a->target.get())->declare && !tctx().cur->local("$_")) {
-        if (Value* outer = tctx().cur->find("$_")) tctx().cur->define("$_", *outer);
+        // (its own container: what the outer one refuses, a literal topic's
+        // store, is not this one's to refuse)
+        if (Value* outer = tctx().cur->find("$_")) {
+            Value own = *outer;
+            own.readonly = own.immutableBind = false;
+            tctx().cur->define("$_", std::move(own));
+        }
+    }
+    // …and where the scope's own `$_` is a topic taken from an element or a
+    // variable, the bind ends that: what goes back to it is what the topic
+    // holds now, before the bind (EnvExtras::topicRebound)
+    else if (opEq(a->op, ":=") && a->target && a->target->kind == NK::VarExpr && tctx().cur &&
+             static_cast<VarExpr*>(a->target.get())->name == "$_" && !static_cast<VarExpr*>(a->target.get())->declare &&
+             !topicReboundIn(tctx().cur.get())) {
+        if (const Value* own = tctx().cur->localRaw("$_")) {
+            EnvExtras& x = tctx().cur->x();
+            x.topicBefore = *own;
+            x.topicRebound = true;
+        }
     }
     if (sixE() && opEq(a->op, "=") && isDimslipIndex(a->target.get()))
         return withDimslipAsMultiDim(static_cast<Index*>(a->target.get()),
@@ -16135,7 +16188,12 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             throwTypedV("X::Assignment::RO", {{"typename", Value::str(ty)}, {"value", iv}},
                         "Cannot modify an immutable " + ty + (gi.empty() ? "" : " (" + gi + ")"));
         }
-        if (lv->readonly && !(opEq(a->op, ":=") && a->target->kind == NK::Index))
+        // (a bind replaces what a name stands for: a topic that holds a bare
+        // value is rebound like any other, `given 9 { $_ := 'b' }`; only a
+        // name bound in a signature is not)
+        const bool rebindsTopic = opEq(a->op, ":=") && lv->immutableBind && a->target->kind == NK::VarExpr &&
+                                  static_cast<VarExpr*>(a->target.get())->name == "$_";
+        if (lv->readonly && !rebindsTopic && !(opEq(a->op, ":=") && a->target->kind == NK::Index))
             throwNotWritable(*lv);
         // …and the flag does NOT travel with the value. It marks the CONTAINER,
         // so `my $y = $x` copies a readonly parameter's value into a perfectly
@@ -23952,7 +24010,16 @@ Value Interpreter::evalBinary(Binary* b) {
         // that edge element from the result (Any) — but it still counts.
         bool sedlike = op.find("fff") != std::string::npos;
         bool exclFirst = op.front() == '^', exclLast = op.back() == '^';
-        FlipFlop& st = ffState_[{b, (const void*)tctx().curStateEnv}];
+        // Its state is the state frame's, as a `state` variable's and a
+        // `once`'s: it ends with the closure it belongs to. (Kept by the
+        // frame's address, a flip-flop left on was found on by the next
+        // frame made at that address.) 0 is off, N on for N elements.
+        Env* const ffEnv = tctx().curStateEnv;
+        FlipFlop ffHeld;
+        Value* const ffCell = ffEnv ? &ffEnv->vars["!ff!" + std::to_string((uintptr_t)b)] : nullptr;
+        if (ffCell && ffCell->t == VT::Int && ffCell->i > 0) { ffHeld.on = true; ffHeld.seq = ffCell->i; }
+        FlipFlop& st = ffCell ? ffHeld : ffState_[{b, nullptr}];
+        struct FfSave { Value* c; FlipFlop& s; ~FfSave() { if (c) *c = Value::integer(s.on ? s.seq : 0); } } ffSave{ffCell, st};
         auto test = [&](Expr* side) -> bool {
             Value v = eval(side);
             if (v.t == VT::Bool) return v.truthy();

@@ -1,0 +1,128 @@
+=== state-in-an-if-block-of-a-sub
+| 000
+| 00
+| 00
+| 00
+[exit 0]
+=== state-in-a-bare-block-of-a-sub
+| 000
+| 00
+| [0 7 0 7 0 7]
+[exit 0]
+=== state-in-a-given-or-with-block
+| 00
+| 00
+| [0 0 0][0 0 0]
+[exit 0]
+=== state-in-a-when-or-default-block
+| [0 0 0][0 0 0]
+| [0 0 0]
+| [0 0 0]
+[exit 0]
+=== state-in-a-block-inside-a-loop
+| [0 0 0][0 0 0]
+| [0 0 0][0 0 0]
+| [0 0 0]
+| [0 0 0]
+| [0 0 0 0]
+[exit 0]
+=== state-in-an-else-or-unless-block
+| [0 0 0][0 0 0]
+| [0 0 0]
+| [0 0 0]
+[exit 0]
+=== a-loop-s-own-state-lasts-for-the-loop
+| [0 1 2][0 1 2]
+| [0 1 2][0 1 2]
+| [0 1 0 1]
+| [0 1 0 1 0 1]
+| [0 1][0 1]
+| 0101
+[exit 0]
+=== a-routine-s-own-state-lasts-across-calls
+| 012
+| 10 10
+| 10 10
+| (0 1)(0 1)
+| 012
+| 12
+[exit 0]
+=== a-closure-made-in-the-block-keeps-its-own
+| [1 1 1]
+| [0 1 0 1]
+| (21 21)
+[exit 0]
+=== the-initializer-runs-each-time-the-block-starts-afresh
+| [init 0 init 0 init 0]
+| [3 3 3]
+| [2 2 2]
+| [0 1 0 1 0 1]
+[exit 0]
+=== once-and-a-flip-flop-in-a-loop-start-afresh-with-the-loop
+| x.x.
+| y.y.
+| [4 5][4 5]
+[exit 0]
+=== once-in-a-block
+| once-in-if
+| once-in-sub
+| once-in-if
+| once-for-if
+| once-for
+| once-for-if
+| o.o.o.
+| o.o.o.
+| oxxx
+[exit 0]
+=== a-flip-flop-in-a-block
+| [1]
+| [1 2 3][1 2 3]
+| [1]
+[exit 0]
+=== a-flip-flop-left-on-starts-off-the-next-time
+| [4 5][4 5][4 5]
+| [4 5][4 5]
+| (2 3)(2 3)
+| [1 2 2][1 2 2]
+[exit 0]
+=== state-in-the-condition-or-under-a-modifier
+| [1 2 3][1 2 3]
+| [9 0 1]
+| [0 0 0][0 0 0]
+| [0 0 0]
+| [0 0 0]
+| [5 6 7]
+[exit 0]
+=== state-in-a-try-do-or-gather-block
+| 00
+| 00
+| (0)(0)
+| [0 0 0]
+[exit 0]
+=== the-block-s-other-variables-are-as-they-were
+| [(Any) e 0 0 (Any) e 0 1]
+[exit 1 X::AdHoc]
+=== state-named-alike-in-two-blocks
+| 01001000
+| [0 50 0 50]
+| [7 1 7 2][7 3 7 4]
+[exit 0]
+=== state-in-an-elsif-block
+| [0 1 2][0 1 2]
+| [0 1 2]
+[exit 0]
+=== state-in-the-blocks-of-with-and-else
+| [0 0 0]
+| [0 1 2]
+| [0 1 2]
+| [0 1 2]
+[exit 0]
+=== state-under-a-condition-that-is-not-a-constant
+| [0 1 2][0 1 2]
+| [0 1 2]
+| [0 1 2]
+| 000
+[exit 0]
+=== state-in-one-branch-of-an-if-with-an-else
+| [100 0 1]
+[exit 0]

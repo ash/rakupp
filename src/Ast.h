@@ -1373,6 +1373,10 @@ struct Block : Stmt {
     // its own, so it is run in the enclosing one (Interpreter::scopelessBlock);
     // 0 = it can; -1 = not yet decided.
     DecidedOnce<signed char> scopeless{-1};
+    // 1 = a `state`, a `once` or a flip-flop may be written in this block, so
+    // each entry gives it a state frame of its own (Interpreter::blockHoldsState);
+    // 0 = none is; -1 = not yet decided.
+    DecidedOnce<signed char> holdsState{-1};
     // Which per-entry work this block's OWN statements ask of execBlock: bit 1
     // = a CATCH/CONTROL, 2 = a PRE/ENTER/FIRST, 4 = a LEAVE/KEEP/UNDO/POST,
     // 8 = a named sub or a type to hoist (-1 = not yet scanned). A static
