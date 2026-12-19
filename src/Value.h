@@ -1097,7 +1097,7 @@ struct RoleCandidateRef { std::shared_ptr<ClassInfo> ci; };
 // Interpreter::seqUse is the language's side of it; the value helpers only
 // ever mark an unread Seq cached (seqTouch), which can make nothing throw.
 enum : unsigned char { kSeqUnread = 0, kSeqConsumed = 1, kSeqCached = 2 };
-struct SeqToken { std::atomic<unsigned char> state{kSeqUnread}; };
+struct SeqToken : RefCounted { std::atomic<unsigned char> state{kSeqUnread}; };
 
 // The COLD BLOCK — REPRESENTATION-PLAN phase 1, batch 2 (revised). The pointer
 // census (tools/ptr-census.md) says these fields are absent on the overwhelming
@@ -1133,7 +1133,6 @@ struct ValueContExt {
     // directories would add an entry per directory and never release it.
     std::string ofType;   // parameter/element type: `Array[Int]` type object, or a typed `my Int @a`/`%h`
                           // (comma-joined for multiple params, e.g. Hash[Int,Str] -> "Int,Str")
-    std::shared_ptr<SeqToken> seqTok;   // a Seq's read-once state (see SeqToken); null = not tracked
 };
 inline const ValueContExt emptyValueContExt{};
 
@@ -1183,6 +1182,12 @@ struct ValueExt : RefCounted {   // owned by Value::x_, a Ref (batch 4)
     // readers that walk elements raw — every built-in method and operator —
     // see a decontainerized copy instead (Interpreter::decontList).
     bool holdsCells = false;
+    // A Seq's read-once state (see SeqToken); null = not tracked. Here and not
+    // among the container fields: every method that answers a Seq mints one,
+    // and a block of those fields made for it alone was an allocation and a
+    // release more for each `.keys`, `.words` or `.map`. (Behind the four
+    // flags, where a handle fills what was padding.)
+    HRef<SeqToken> seqTok;
     ElemView view;   // a list of an Array's elements (ElemView); view.src null otherwise
     std::shared_ptr<ValueContExt> cont;   // the container fields (ValueContExt), null until one is set
     const ValueContExt& cr() const { return cont ? *cont : emptyValueContExt; }
@@ -1646,14 +1651,14 @@ struct Value {
     std::shared_ptr<Value>& elemDefaultM() { return xw().cw().elemDefault; }
     std::shared_ptr<void>& extM() { return xw().cw().ext; }
     // A Seq's read-once token (SeqToken), when it has one
-    SeqToken* seqTok() const { return x_ && x_->cont ? x_->cont->seqTok.get() : nullptr; }
-    void setSeqTok(std::shared_ptr<SeqToken> t) { xw().cw().seqTok = std::move(t); }
+    SeqToken* seqTok() const { return x_ ? x_->seqTok.get() : nullptr; }
+    void setSeqTok(HRef<SeqToken> t) { if (t || seqTok()) xw().seqTok = std::move(t); }
     // A value helper READ this Seq (its truth, its string, its size): an unread
     // one is cached from here on, as Rakudo's `.Bool`/`.Str`/`.elems` cache it
     void seqTouch() const {
-        if (!x_ || !x_->cont || !x_->cont->seqTok) return;
+        if (!x_ || !x_->seqTok) return;
         unsigned char u = kSeqUnread;
-        x_->cont->seqTok->state.compare_exchange_strong(u, kSeqCached);
+        x_->seqTok->state.compare_exchange_strong(u, kSeqCached);
     }
     std::shared_ptr<std::vector<long long>>& shapeM() { return xw().cw().shape; }
     long long& rFromM() { return xw().rFrom; }

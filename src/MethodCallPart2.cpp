@@ -6049,7 +6049,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // Seq is `Seq.new()`, and this is what EVALing that gives back (SeqToken)
         if (inv.s == "Seq" && args.empty()) {
             Value v = Value::array(); v.isList = true; v.s = "Seq";
-            auto tok = makeSlabShared<SeqToken>();
+            auto tok = makeHRef<SeqToken>();
             tok->state = kSeqConsumed;
             v.setSeqTok(std::move(tok));
             return v;

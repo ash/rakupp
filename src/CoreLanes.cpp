@@ -65,10 +65,12 @@ signed char Interpreter::leanWithLane(const MethodCall* mc) {
     return opEq(m, "push") || opEq(m, "append") || opEq(m, "unshift") || opEq(m, "prepend") ? 7 : 1;
 }
 
+// TAB, LF, VT, FF, CR and the space: ASCII's White_Space
+static inline bool asciiSpace(unsigned char c) { return c <= 32 && ((0x100003E00ull >> c) & 1); }
 // White_Space at byte `p` of `s`, and that character's length either way
 static inline bool spaceAt(std::string_view s, size_t p, size_t& adv) {
     const unsigned char c = (unsigned char)s[p];
-    if (c < 0x80) { adv = 1; return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0B || c == 0x0C; }
+    if (c < 0x80) { adv = 1; return asciiSpace(c); }
     adv = (size_t)((c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC0) ? 2 : 1);
     return uniIsSpaceCp(cpAtByte(s, p));
 }
@@ -98,9 +100,13 @@ void strWords(std::string_view s, long long limit, ValueList& out) {
         while (i < n && spaceAt(s, i, adv)) i += adv;      // skip separators
         if (i >= n) break;
         const size_t start = i;
-        while (i < n && !spaceAt(s, i, adv)) i += adv;     // take the word
+        while (i < n) {                                    // take the word
+            const unsigned char c = (unsigned char)s[i];
+            if (c < 0x80) { if (asciiSpace(c)) break; i++; }
+            else { if (spaceAt(s, i, adv)) break; i += adv; }
+        }
         if (limit >= 0 && (long long)out.size() >= limit) break;
-        out.push_back(Value::str(std::string(s.substr(start, i - start))));
+        out.push_back(Value::str(s.substr(start, i - start)));
     }
 }
 // A Str breaks on the whole logical-newline set — LF, CR, CRLF, FF, VT, NEL,
@@ -113,10 +119,10 @@ void strLines(const std::string& src, bool chomp, long long limit, ValueList& ou
         if (limit >= 0 && (long long)out.size() >= limit) break;
         auto [at, len] = nextLogicalNewline(src, pos);
         if (at == std::string::npos) {                 // the last line, unterminated
-            out.push_back(Value::str(src.substr(pos)));
+            out.push_back(Value::str(std::string_view(src).substr(pos)));
             break;
         }
-        out.push_back(Value::str(src.substr(pos, at - pos + (chomp ? 0 : len))));
+        out.push_back(Value::str(std::string_view(src).substr(pos, at - pos + (chomp ? 0 : len))));
         pos = at + len;
     }
 }
@@ -130,7 +136,7 @@ static const std::array<uint32_t, 64> kLaneKinds = [] {
         k[id] = id <= CL_Lines ? bit(VT::Str)
               : id <= CL_Numeric ? bit(VT::Str) | bit(VT::Num) | bit(VT::Int) | (id == CL_Int ? bit(VT::Rat) : 0)
               : id <= CL_Round ? bit(VT::Num) | bit(VT::Int)
-              : id <= CL_Prepend ? bit(VT::Array) : bit(VT::Hash);
+              : id <= CL_Prepend ? bit(VT::Array) : bit(VT::Hash) | (id == CL_Keys ? bit(VT::Array) : 0);
     return k;
 }();
 static inline bool coreLaneKind(unsigned id, VT t) { return (kLaneKinds[id] >> (unsigned)t) & 1; }
@@ -142,6 +148,12 @@ static inline bool coreLaneKind(unsigned id, VT t) { return (kLaneKinds[id] >> (
 static inline Value refusedLane(bool& taken) { taken = false; return Value(); }
 static inline Value newSeq() { Value out = Value::array(); out.isList = true; out.s = "Seq"; return out; }
 static inline bool machineInt(const Value& v) { return v.t == VT::Int && !v.big(); }
+// rtElemsPlain, or a Seq whose values are all there: what a lane reads of a
+// list is the same in both (whether the Seq may be read is the caller's to ask)
+static inline bool laneListPlain(const Value& v) {
+    return v.t == VT::Array && v.noWords() && v.arr() && !v.ext() && !(v.shape() && !v.shape()->empty()) &&
+           (v.s.empty() || (v.isList && v.s == "Seq"));
+}
 
 // `.split(',')`: the pieces between the needle's occurrences, a Seq (an empty
 // needle splits into characters: the arm's)
@@ -150,8 +162,8 @@ RAKUPP_NOINLINE static Value splitLane(std::string_view s, std::string_view n, b
     Value out = newSeq();
     size_t at = 0;
     for (size_t f; (f = graphemeFind(s, n, at)) != std::string::npos; at = f + n.size())
-        out.arr()->push_back(Value::str(std::string(s.substr(at, f - at))));
-    out.arr()->push_back(Value::str(std::string(s.substr(at))));
+        out.arr()->push_back(Value::str(s.substr(at, f - at)));
+    out.arr()->push_back(Value::str(s.substr(at)));
     return out;
 }
 
@@ -171,13 +183,13 @@ RAKUPP_NOINLINE static Value substrLane(const Value& inv, const Value* a, size_t
     if (len > n - start) len = n - start;
     if (!bytes) {
         const size_t from = (*gt)[(size_t)start];
-        return Value::str(std::string(inv.s.str().substr(from, (*gt)[(size_t)(start + len)] - from)));
+        return Value::str(inv.s.str().substr(from, (*gt)[(size_t)(start + len)] - from));
     }
     if (len >= 256) {   // (CowStr::sub's own floor: a short slice copies)
         Value v; v.t = VT::Str;
         if (CowStr::sub(v.s, inv.s, (size_t)start, (size_t)len)) return v;
     }
-    return Value::str(std::string(inv.s.str().substr((size_t)start, (size_t)len)));
+    return Value::str(inv.s.str().substr((size_t)start, (size_t)len));
 }
 
 // methodCallPart3's `.trim` and its two halves, `.words` and `.lines`
@@ -191,7 +203,7 @@ RAKUPP_NOINLINE static Value strShapeLane(unsigned id, const Value& inv) {
     const std::string_view s = inv.s.str();
     size_t a, b;
     trimBounds(s, id != CL_TrimTrailing, id != CL_TrimLeading, a, b);
-    return Value::str(std::string(s.substr(a, b - a)));
+    return Value::str(s.substr(a, b - a));
 }
 
 // The coercions and the roundings of a Str, a Num, a machine Int
@@ -272,7 +284,7 @@ RAKUPP_NOINLINE static Value foldLane(unsigned id, const Value& inv, bool& taken
         for (int64_t x : w) if (id == CL_Min ? (long long)x < best : (long long)x > best) best = (long long)x;
         return Value::integer(best);
     }
-    if (!rtElemsPlain(inv) || inv.holdsContainers()) return refusedLane(taken);
+    if (!laneListPlain(inv) || inv.holdsContainers()) return refusedLane(taken);
     raceLen(inv.arr(), RaceAcc::Read);
     if (auto r = borrowedNumericFold(*inv.arr(), id == CL_Sum ? 's' : id == CL_Min ? '<' : '>')) return std::move(*r);
     return refusedLane(taken);
@@ -282,7 +294,7 @@ RAKUPP_NOINLINE static Value foldLane(unsigned id, const Value& inv, bool& taken
 // `@a».WHICH`) and machine Ints: methodCallTail's loop without its snapshot of
 // the list
 RAKUPP_NOINLINE static Value joinLane(const Value& inv, const Value* sepv, bool& taken) {
-    if (!inv.arr() || !inv.s.empty() || inv.ext() || !inv.noWords() || inv.elemDefault() || inv.holdsContainers() ||
+    if (!inv.arr() || !(inv.s.empty() || (inv.isList && inv.s == "Seq")) || inv.ext() || !inv.noWords() || inv.elemDefault() || inv.holdsContainers() ||
         (sepv && (sepv->t != VT::Str || !rtQueryPlain(*sepv))))
         return refusedLane(taken);
     const ValueList& src = *inv.arr();
@@ -313,8 +325,10 @@ RAKUPP_NOINLINE static Value hashLane(unsigned id, const Value& inv, bool& taken
     Value out = newSeq();
     ValueList& to = *out.arr();
     to.reserve(inv.hash()->size() * (id == CL_Kv ? 2 : 1));
+    // (asked once: in a hash keyed by Str a key is its text, hashEntryKey's last answer)
+    const bool strKeys = !inv.hash()->hasObjKeys() && objHashKeyType(inv).empty();
     for (auto& kv : *inv.hash()) {
-        Value key = hashEntryKey(inv, kv.first, kv.second);
+        Value key = strKeys && !kv.second.elemKey() ? Value::str(kv.first) : hashEntryKey(inv, kv.first, kv.second);
         if (id == CL_Pairs) {
             Value p = hashEntryPair(inv, kv.first, kv.second);
             // (a Str key of an object hash needs recovering too: the arm's)
@@ -366,9 +380,7 @@ Value Interpreter::coreLane(unsigned id, const Value& inv, const Value* a0, size
             long long n;
             if (inv.pk_ == PK::Packed && inv.packedLive() && !touched(Touch::Race)) n = (long long)inv.packed()->w.size();
             else {
-                if (!(rtElemsPlain(inv) || (id == CL_Elems && inv.isList && inv.noWords() && inv.arr() && inv.s == "Seq" &&
-                                            !inv.ext() && !(inv.shape() && !inv.shape()->empty()))))
-                    return refusedLane(taken);
+                if (!laneListPlain(inv)) return refusedLane(taken);
                 const ValueList* a = inv.arr();
                 raceLen(a, RaceAcc::Read);
                 n = (long long)a->size();
@@ -393,7 +405,7 @@ Value Interpreter::coreLane(unsigned id, const Value& inv, const Value* a0, size
         // methodCallTail's `.head`, `.tail` and `.first` with no argument: the
         // element where it is (readWhereItIs), an Array's as the item it is
         case CL_Head: case CL_Tail: case CL_First: {
-            if (!rtElemsPlain(inv) || !inv.ofType().empty() || inv.elemDefault() || inv.holdsContainers() || inv.elemView())
+            if (!laneListPlain(inv) || !inv.ofType().empty() || inv.elemDefault() || inv.holdsContainers() || inv.elemView())
                 return refusedLane(taken);
             const ValueList* a = inv.arr();
             raceLen(a, RaceAcc::Read);
@@ -419,6 +431,19 @@ Value Interpreter::coreLane(unsigned id, const Value& inv, const Value* a0, size
             else ap->insert(ap->begin(), v);
             return inv;
         }
+        // methodCallTail's `.keys` of an Array or a List: its positions
+        case CL_Keys:
+            if (inv.t == VT::Array) {
+                if (!rtElemsPlain(inv)) return refusedLane(taken);
+                raceLen(inv.arr(), RaceAcc::Read);
+                const size_t n = inv.arr()->size();
+                Value out = newSeq();
+                ValueList& to = *out.arr();
+                to.reserve(n);
+                for (size_t k = 0; k < n; k++) to.push_back(Value::integer((long long)k));
+                return out;
+            }
+            [[fallthrough]];
         default: return hashLane(id, inv, taken);   // CL_Keys, CL_Kv, CL_Pairs
     }
 }
@@ -475,6 +500,26 @@ static inline const Value* laneSlot(Expr* e, Env* cur) {
     return p;
 }
 
+// A Seq is read once (SeqToken): what a lane's method does to an unread one,
+// as seqMethodUse says it by name. 0: not a method whose lane a Seq takes.
+// A lane runs no code of the program's, so the Seq is marked once the lane
+// has answered; one that is consumed already is evalMethodCallExpr's to
+// refuse, and so is a lane's own refusal, with the Seq as it was.
+static inline unsigned char seqLaneMark(unsigned id) {
+    switch (id) {
+        case CL_Elems: case CL_End: return kSeqCached;
+        case CL_Sum: case CL_Min: case CL_Max: case CL_Join: case CL_Head: case CL_Tail: case CL_First: return kSeqConsumed;
+        default: return 0;
+    }
+}
+static inline bool seqLaneOpen(unsigned id, SeqToken* tok, unsigned char& mark) {
+    return (mark = seqLaneMark(id)) != 0 && tok->state.load(std::memory_order_relaxed) != kSeqConsumed;
+}
+static inline void seqLaneDone(SeqToken* tok, unsigned char mark) {
+    unsigned char u = kSeqUnread;
+    tok->state.compare_exchange_strong(u, mark);
+}
+
 // The call from its site with the invocant, and an argument that is a
 // variable, read where they stand: the general read copies the value out of
 // its slot (230 instructions: a lock stripe, a count taken and given back)
@@ -499,8 +544,12 @@ int Interpreter::coreLaneSite(MethodCall* mc, Value& out) {
         if (inv->t == VT::Object) mc->laneInPlace = 0;
         return -1;
     }
-    if (inv->t == VT::Array && ((inv->isList && inv->seqTok()) || (id >= CL_Shift && id <= CL_First && tc.keepListOf == mc)))
-        return -1;   // (coreLaneCall's two)
+    SeqToken* tok = nullptr;
+    unsigned char mark = 0;
+    if (inv->t == VT::Array) {   // (coreLaneCall's two)
+        if (id >= CL_Shift && id <= CL_First && tc.keepListOf == mc) return -1;
+        if (inv->isList && (tok = inv->seqTok()) && !seqLaneOpen(id, tok, mark)) return -1;
+    }
     // (`.push` and its kin keep the argument, and hand the invocant back: a
     // copy of either is what the general read gives, a parameter's read-only
     // mark not on it)
@@ -530,6 +579,7 @@ int Interpreter::coreLaneSite(MethodCall* mc, Value& out) {
         out = coreLane(id, *inv, held, n, taken);
     }
     if (!taken) return -1;
+    if (tok) { seqLaneDone(tok, mark); if (id >= CL_Head) seqMint(out, *inv); }
     if (keeps || id == CL_Numeric) out.readonly = out.immutableBind = false;
     if (n ? id == CL_Split : id == CL_Keys || id == CL_Kv || id == CL_Pairs || id == CL_Words || id == CL_Lines) seqMint(out, *inv);
     return 1;
@@ -540,13 +590,21 @@ int Interpreter::coreLaneSite(MethodCall* mc, Value& out) {
 Value Interpreter::coreLaneCall(MethodCall* mc, const Value& inv, bool& taken) {
     const unsigned id = (unsigned)mc->coreLane;
     if (!coreLaneKind(id, inv.t) || RAKUPP_UNLIKELY(g_laneCheckFile != nullptr)) return Value();   // (checked where every call passes: the entry)
-    // (a Seq is read once, which evalMethodCallExpr sees to; a
-    // `my ($a, $b) = @list.pop` keeps the items' containers: keepEndsContainers)
-    if (inv.t == VT::Array && ((inv.isList && inv.seqTok()) || (id >= CL_Shift && id <= CL_First && tctx().keepListOf == mc)))
-        return Value();
+    // (a `my ($a, $b) = @list.pop` keeps the items' containers: keepEndsContainers;
+    // a Seq is read once, and its lane marks it where no argument's code runs
+    // between: seqLaneMark)
     const size_t n = mc->args.size();
+    SeqToken* tok = nullptr;
+    unsigned char mark = 0;
+    if (inv.t == VT::Array) {
+        if (id >= CL_Shift && id <= CL_First && tctx().keepListOf == mc) return Value();
+        if (inv.isList && (tok = inv.seqTok()) &&
+            (!seqLaneOpen(id, tok, mark) || (n && (n > 1 || mc->args[0]->kind != NK::StrLit))))
+            return Value();
+    }
     if (!n) {
         Value out = coreLane(id, inv, nullptr, 0, taken);
+        if (tok) { if (taken) { seqLaneDone(tok, mark); if (id >= CL_Head) seqMint(out, inv); } return out; }
         if (id == CL_Keys || id == CL_Kv || id == CL_Pairs || id == CL_Words || id == CL_Lines) seqMint(out, inv);
         return out;
     }
@@ -556,6 +614,7 @@ Value Interpreter::coreLaneCall(MethodCall* mc, const Value& inv, bool& taken) {
     }
     const Value a = eval(mc->args[0].get());
     Value out = coreLane(id, inv, &a, 1, taken);
+    if (tok && taken) seqLaneDone(tok, mark);
     if (id == CL_Split) seqMint(out, inv);
     return out;
 }

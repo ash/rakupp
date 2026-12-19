@@ -23731,7 +23731,7 @@ Value Interpreter::evalBinary(Binary* b) {
             // the sequence operator makes a Seq, and a Seq is read once
             // (SeqToken): `my \s = 1,2,4...16; s».abs; s».abs` dies as Rakudo's does
             if (out.t == VT::Array && out.isList && out.s == "Seq" && !out.seqTok())
-                out.setSeqTok(makeSlabShared<SeqToken>());
+                out.setSeqTok(makeHRef<SeqToken>());
             return out;
         }
         // group i>0 comes from spine[i-1]->rhs; group 0 is the innermost lhs

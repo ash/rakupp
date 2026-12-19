@@ -519,7 +519,8 @@ Not taken, and still the chain's: `head` and `tail` with a count, `reverse`
 called as methods (5,200), a Num's `Str` (6,000), `ord`, `chr`, `flip`,
 `comb`, a Rat's `floor` and `round`. What a `.kv`, `.keys` or `.words` still
 costs is no longer finding the method: it is the Seq and its values, built
-one allocation each, and the `.elems` of a Seq that is read once.
+one allocation each, and the `.elems` of a Seq that is read once (taken
+2026-12-19, below).
 
 `RAKUPP_CORELANE_CHECK=FILE` runs the general path beside every lane answer
 (not the mutators') and writes the differences to FILE: none over Roast and
@@ -571,6 +572,42 @@ Two things the walks did not know, found on the way: `OUTER::<$x>` is a
 call of `__sym-lookup` to them, not a pseudo-package name; and `$_ := 43`
 defines the block's own `$_`, which a flat `while` body then kept for its
 later iterations (`while $i++ < 2 { print $_; $_ := 'b' }` printed `ob`).
+
+**A Seq costs its values, and little more (2026-12-19).** Every method that
+answers a Seq mints its read-once mark, and the mark sat among a container's
+fields, so each `.keys`, `.words` or `.map` allocated and freed a block of
+those for it alone. It is a handle in the value's own block now, in what was
+padding. Then the methods called on the result:
+
+- `.elems`, `.end`, `.sum`, `.min`, `.max`, `.join`, `.head`, `.tail` and
+  `.first` of a Seq take their lanes from the call site, which leave the
+  mark the general path leaves (`seqLaneMark`); a consumed Seq is still the
+  general path's to refuse.
+- `.words`, `.lines`, `.split`, `.substr` and `.trim` cut their pieces from
+  the text without a string in between, and a word is scanned with one test
+  per ASCII character.
+- A hash is asked once whether its keys need recovering, not once per key.
+- An Array's or a List's `.keys` has a lane.
+
+| statement in the loop | before | now |
+|---|--:|--:|
+| `$s += %h.keys.elems`, 2 keys | 4,881 | 2,958 |
+| the same, 10 keys | 7,666 | 4,699 |
+| `$s += %h.kv.elems`, 2 keys | 5,112 | 3,028 |
+| `$s += %h.pairs.elems`, 2 keys | 5,616 | 3,521 |
+| `$s += @a.keys.elems`, 3 elements | 9,698 | 2,762 |
+| `$s += @a.kv.elems`, 3 elements | 6,029 | 4,101 |
+| `$s += @a.reverse.elems`, 3 elements | 9,128 | 7,217 |
+| `$s += $t.words.elems`, 3 words | 5,566 | 3,455 |
+| `$s += $t.words.elems`, 40 words | 18,919 | 14,282 |
+| `$s += $t.lines.elems`, 15 lines | 11,391 | 8,348 |
+| `$s += $t.split(',').elems`, 40 pieces | 21,055 | 16,070 |
+
+The plan's probes follow: `hash-keys-small` 5,000 → 2,967, `str-words`
+19,421 → 14,522, `str-split` 21,098 → 16,376. `.map` and `.grep` do not
+move, their cost is the block's, and the workloads stay within 1.2%:
+`records` -1.2%, `wordfreq` -0.7%. A `for` over a Seq pays about 2,300 an
+iteration, which is the loop.
 
 ### 2.6 A prepared regex site and a lazy Match (Y6)
 

@@ -751,3 +751,6 @@ state-belongs-to-the-block-it-is-written-in/state-in-an-elsif-block
 state-belongs-to-the-block-it-is-written-in/state-in-one-branch-of-an-if-with-an-else
 state-belongs-to-the-block-it-is-written-in/state-in-the-blocks-of-with-and-else
 state-belongs-to-the-block-it-is-written-in/state-under-a-condition-that-is-not-a-constant
+a-seq-is-read-once-however-its-result-is-asked/a-join-whose-separator-reads-the-seq
+a-seq-is-read-once-however-its-result-is-asked/counted-by-an-iterator-that-knows-its-size
+a-seq-is-read-once-however-its-result-is-asked/read-again-by-a-whatever-code

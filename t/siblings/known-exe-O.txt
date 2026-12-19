@@ -82,3 +82,11 @@ a-push-is-the-same-push-wherever-it-is-written/a-type-object-or-Nil-pushed-onto
 a-push-is-the-same-push-wherever-it-is-written/while-the-array-is-being-read
 trim-round-join-and-head-answer-the-same-however-they-are-reached/a-words-result-is-read-once
 a-built-in-method-reads-its-variable-as-any-read-does/an-argument-whose-read-changes-the-invocant
+a-seq-is-read-once-however-its-result-is-asked/a-copy-shares-the-mark
+a-seq-is-read-once-however-its-result-is-asked/a-join-whose-separator-reads-the-seq
+a-seq-is-read-once-however-its-result-is-asked/a-lazy-one
+a-seq-is-read-once-however-its-result-is-asked/a-reader-leaves-it-consumed
+a-seq-is-read-once-however-its-result-is-asked/a-sum-leaves-it-consumed
+a-seq-is-read-once-however-its-result-is-asked/an-element-that-is-a-seq
+a-seq-is-read-once-however-its-result-is-asked/raku-of-a-consumed-one
+a-seq-is-read-once-however-its-result-is-asked/the-result-of-a-method-is-a-new-seq

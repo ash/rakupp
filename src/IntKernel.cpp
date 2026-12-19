@@ -665,10 +665,10 @@ inline bool plainContainer(const Value& v, bool hash, bool rowRead = false) {
         return false;
     if (v.x_) {
         const ValueExt& x = *v.x_;
-        if (x.holdsCells || x.big || x.pairKey) return false;
+        if (x.holdsCells || x.big || x.pairKey || x.seqTok) return false;
         if (x.cont) {
             const ValueContExt& c = *x.cont;
-            if (c.elemDefault || c.ext || c.shape || !c.ofType.empty() || c.seqTok) return false;
+            if (c.elemDefault || c.ext || c.shape || !c.ofType.empty()) return false;
         }
     }
     return true;

@@ -14,7 +14,7 @@ enum CoreLane : unsigned char {
     CL_Elems, CL_End, CL_Sum, CL_Min, CL_Max, CL_Join,               // an Array's or a List's
     CL_Shift, CL_Pop, CL_Head, CL_Tail, CL_First,                    // …handing out an element
     CL_Push, CL_Append, CL_Unshift, CL_Prepend,                      // an Array's, of one value
-    CL_Keys, CL_Kv, CL_Pairs,                                        // a Hash's
+    CL_Keys, CL_Kv, CL_Pairs,                                        // a Hash's (and an Array's .keys)
 };
 
 // The lane of a name called with that many arguments, or 0. By the first

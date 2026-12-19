@@ -1836,7 +1836,7 @@ static Value gatherSeqOver(Interpreter& I, Value block, Unary* gu, bool declared
     Interpreter* self = &I;
     st->appendNext = [self, g, stp](ValueList& out) -> bool { return gatherPull(*self, g.get(), stp, out); };
     arr.extM() = st;
-    arr.setSeqTok(makeSlabShared<SeqToken>());   // read once (SeqToken)
+    arr.setSeqTok(makeHRef<SeqToken>());   // read once (SeqToken)
     return arr;
 }
 

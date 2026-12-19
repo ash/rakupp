@@ -1,0 +1,52 @@
+# A Seq is read once: a method that iterates it leaves it consumed, one that
+# keeps its values (`.elems`, `.end`) leaves it cached, and a second reading of
+# a consumed one is X::Seq::Consumed. rakupp answers `.elems`, `.end`, `.sum`,
+# `.min`, `.max`, `.join`, `.head`, `.tail` and `.first` on a Seq by a short
+# path of its own (CoreLanes.cpp: seqLaneMark), which has to leave the same
+# mark the general path leaves. The class: what a Seq says the second time does
+# not depend on which path answered the first.
+# One line a first method: the answer, then what each second use gives.
+=== elems-and-end-keep-the-values
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; for <elems end> -> $m { my $s = (1, 2).grep(* > 0); print $s."$m"(), ' '; say u($s, { .elems }), ' ', u($s, { .join }), ' ', u($s, { .list.elems }) }; my $s = (1, 2, 3).grep(* > 0); say $s.elems, $s.elems, $s.join('-'), $s.join('+'); my $t = (1, 2, 3).grep(* > 0); say $t.end, $t.head, $t.head
+=== a-reader-leaves-it-consumed
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; sub f { 'a b c'.words }; { my $s = f; say $s.join('-'), ' ', u($s, { .join }) }; { my $s = f; say $s.head, ' ', u($s, { .head }) }; { my $s = f; say $s.tail, ' ', u($s, { .elems }) }; { my $s = f; say $s.first, ' ', u($s, { .end }) }; { my $s = f; say $s.min, ' ', u($s, { .list }) }; { my $s = f; say $s.max, ' ', u($s, { .max }) }
+=== a-sum-leaves-it-consumed
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; my $s = (1, 2, 3).map(* + 1); say $s.sum, ' ', u($s, { .sum }), ' ', u($s, { .elems }); my $t = '1 2 3'.words; say $t.sum, ' ', u($t, { .sum })
+=== a-copy-shares-the-mark
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; sub g($x) { $x.join }; my $s = 'a b'.words; my $t = $s; say $t.join, ' ', u($s, { .join }); my $v = 'a b'.words; say g($v), ' ', u($v, { .join }); my $w = (1, 2).grep(* > 0); sub e($x) { $x.elems }; say e($w), $w.join, $w.join
+=== called-straight-on-the-result
+my %h = a => 1, b => 2; say %h.keys.elems, %h.values.sum, %h.kv.elems, %h.pairs.elems, %h.keys.sort.join, %h.values.max; say 'a b c'.words.join('|'), "x\ny".lines.elems, 'a,b'.split(',').tail, 'abc'.comb.head, (3, 1, 2).sort.first, (1, 2).map(* * 2).sum, (1, 2, 3).grep(* > 1).elems, [1, 2].reverse.join
+=== an-empty-one
+my %h; say %h.keys.elems, ' ', %h.keys.end, ' ', %h.keys.join.raku, ' ', %h.values.sum, ' ', %h.keys.head.raku, ' ', %h.keys.first.raku, ' ', ''.words.tail.raku, ' ', ''.words.elems
+=== the-result-of-a-method-is-a-new-seq
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; my $s = 'a b'.words; my $t = $s.map(*.uc); say $t.elems, ' ', $t.join, ' ', u($s, { .join }); my $p = 'b a'.words; my $q = $p.sort; say $q.join, ' ', u($q, { .join }), ' ', u($p, { .elems }); say 'a b'.words.WHAT, %(:a).keys.WHAT, (1, 2).map({ $_ }).WHAT
+=== an-element-that-is-a-seq
+my $s = (1, 2).map({ (1, 2).map(* + 1) }); my $h = $s.head; say $h.join, ' ', (try $h.join) // $!.^name; my @a = 'a b'.words, 'c'.words; say @a.head.join, @a.elems
+=== kept-in-an-array-or-bound
+my @a = 'a b c'.words; say @a.elems, @a.join, @a.join, @a.sum.defined; my $s := 'a b'.words; say $s.elems, $s.join; my ($x, $y) = 'p q'.words; say $x, $y; my @b := 'a b'.words.List; say @b.elems, @b.join, @b.join
+=== iterated-then-asked
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; my $s = 'a b'.words; for $s { .print }; say ' ', u($s, { .elems }), ' ', u($s, { .head }); my $t = 'a b'.words; say $t.elems; for $t { .print }; for $t { .print }; say ' ', $t.head
+=== asked-for-its-truth-or-text-first
+my $s = (1, 2).grep(* > 0); say ?$s, $s.join, $s.join; my $t = 'a b'.words; say ~$t, $t.elems, $t.head; my $v = 'a b'.words; say +$v, $v.max; my $w = 'a b'.words; say $w.gist, $w.tail
+=== cache-first
+my $s = 'a b'.words; my $c = $s.cache; say $c.join, $s.join, $s.head, $s.elems; my $t = (1, 2, 3).map(* + 1).cache; say $t.sum, $t.sum, $t.min, $t.elems
+=== a-join-whose-separator-reads-the-seq
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; my $s = 'a b c'.words; say u($s, { .join($s.elems) }); my $t = 'a b c'.words; my $sep = '-'; say $t.join($sep), ' ', u($t, { .join($sep) })
+=== raku-of-a-consumed-one
+my $s = 'a b'.words; say $s.join, ' ', $s.raku; my $t = 'a b'.words; say $t.elems, ' ', $t.raku; my $v = 'a b'.words; say $v.raku, ' ', $v.join
+=== a-lazy-one
+my $s = (1 .. *).map(* + 1); say $s.head, ' ', $s.is-lazy; my $t = (1 .. *).map(* + 1); say $t.first; my $g = gather { take 1; take 2 }; say $g.elems, $g.join; my $h = gather { take 1; take 2 }; say $h.sum, ' ', (try $h.sum) // $!.^name
+=== a-hyper-or-race-seq
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; my $s = (1, 2, 3).hyper.map(* + 1); say $s.sum; my $t = (1, 2, 3).race.map(* + 1); say $t.elems; say (1, 2, 3).hyper.map(* + 1).join(',')
+=== words-and-lines-of-odd-text
+say "  a\tb\n c ".words.raku; say "a\r\nb\n\nc".lines.raku; say "\n".lines.elems, ''.lines.elems, ' '.words.elems; say "é\x[301] b".words.map(*.chars); say "a\x[A0]b c\x[2003]d".words.elems; say "one".words.raku, "one\n".lines.raku; my $t = 'x' x 300 ~ ' ' ~ 'y' x 40; say $t.words.map(*.chars)
+=== keys-and-values-are-copies
+my %h = a => 1, b => 2; my @k = %h.keys.sort; @k[0] = 'z'; say %h.keys.sort; my $k = %h.keys; %h<c> = 3; say $k.elems ~~ 2 | 3; for %h.values { $_ = 9 }; say %h.values.sort; my %o := :{ 1 => 'a', 2 => 'b' }; say %o.keys.sort.raku, %o.keys.sum
+=== counted-by-an-iterator-that-knows-its-size
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; for 'a b'.words, "a\nb".lines, 'ab'.comb, (2, 1).sort, (1, 2).reverse, [1, 2].keys -> \s { say s.elems, ' ', s.join, ' ', u(s, { .join }) }; my $t = 'a b'.words; say ?$t, $t.join, ' ', u($t, { .join })
+=== read-again-by-a-whatever-code
+sub u($s, &c) { my $r = try c($s); $! ?? $!.^name !! $r.gist }; my $s = 'a b'.words; say $s.join, ' ', u($s, *.join), ' ', u($s, *.head); my $t = (1, 2).map(* + 1); say $t.sum, ' ', u($t, *.sum)
+=== the-keys-of-an-array-or-a-list
+my @a = 'x', 'y', 'z'; say @a.keys, @a.keys.WHAT, @a.keys.elems, @a.keys.sum, @a.keys.join; my @e; say @e.keys, @e.keys.elems; my @h; @h[2] = 1; say @h.keys; say (5, 6).keys, (5, 6).keys.max; my int @n = 4, 5; say @n.keys, @n.keys.sum; my Int @t = 4, 5, 6; say @t.keys.raku; my $k = @a.keys; @a.push: 'w'; say $k.join; my @s[2;2] = (1, 2), (3, 4); say @s.keys.raku; say Order.keys.sort, (1 .. 3).keys, 'ab'.keys; for @a.keys { print $_ }; say ''
+=== the-keys-of-a-typed-or-special-hash
+my %t{Int} = 1 => 'a', 2 => 'b'; say %t.keys.sort.raku, %t.kv.elems, %t.pairs.sort.raku; my Int %v = a => 1; say %v.keys.raku, %v.kv.raku; my %o := :{ (1, 2) => 'x' }; say %o.keys.raku; say (a => 1).keys.raku, set(<a b>).keys.sort.raku, bag(1, 1).keys.raku, %(:a, :b).keys.sort.raku; my %l = ('k' x 40) => 1; say %l.keys.raku, %l.pairs.raku
