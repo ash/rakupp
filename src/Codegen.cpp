@@ -48,7 +48,7 @@ const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRef
 bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
 bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
-bool codegenHasStarLit(Expr* e);               // …is a `*` WRITTEN in here
+bool codegenHasStarLit(Expr* e); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
 bool codegenCtlOnPath(const Expr* e, int depth = 0);   // …a `next`/`last`/`return` an operand can lift
 bool codegenCtlWord(const Expr* e);
 bool codegenIsSliceSubscript(const Expr* i);   // …a subscript that names several places
@@ -487,7 +487,7 @@ struct Codegen {
     std::map<std::string, int> fastSubs; // -O: fixed-arity subs with direct Value params (name -> arity)
     bool optimize_ = false;              // -O codegen pass enabled
     bool evalCut_ = false;               // --slim cut eval: an EVAL only throws, so sees no topic
-    std::string stepOp_; char elemUse_ = 0;   // set by stepPlace and assignImpl for the lvalueExpr they call
+    std::string stepOp_; char elemUse_ = 0; const Expr* seqTemp_ = nullptr;   // set by stepPlace and assignImpl for the lvalueExpr they call; a call only its reader sees (rtCallMethodTemp)
     // A List KEPT from a literal holds its variables' containers — `my $m =
     // ($c, 2); $m[0] = 5` writes $c — as the interpreter's keepListContainers
     // builds it. A native variable is no such container, so a program that both
@@ -2660,7 +2660,7 @@ struct Codegen {
                     if (moduleMode_)
                         return "rtAotAttr(RT, " + self_ + ", " + delegateNode(v) + ", " +
                                (inClosure() ? "true" : "false") + ")";
-                    if (v->name[0] == '$' && v->name[1] == '.' && accessorMayBeOverridden(classDecls_, v->name.substr(2))) return "RT.methodCall(" + self_ + ", " + cesc(v->name.substr(2)) + ", ValueList{})";   // (`$.x` is `self.x`)
+                    if (v->name[0] == '$' && v->name[1] == '.' && accessorMayBeOverridden(classDecls_, v->name.substr(2))) return "rtCallMethod(RT, " + self_ + ", " + cesc(v->name.substr(2)) + ", ValueList{})";   // (`$.x` is `self.x`)
                     return "rtAttrGet(" + self_ + ", " + cesc(v->name.substr(2)) + ")"; // $!x / @.y / %!z
                 }
                 if (v->name.size() && v->name[0] == '&') { // &sub : a reference to a routine
@@ -3246,7 +3246,7 @@ struct Codegen {
                     }
                     std::string L = seedOf(b->lhs.get());
                     std::string R = b->rhs->kind == NK::Whatever ? "Value::whatever()" : exArg(b->rhs.get());
-                    return "RT.seqOp(" + L + ", " + R + ", " + (b->op == "...^" ? "true" : "false") + ")";
+                    return "rtSeqMinted(RT.seqOp(" + L + ", " + R + ", " + (b->op == "...^" ? "true" : "false") + "))";
                 }
                 if (b->op.size() > 1 && b->op[0] == 'R' &&
                     (!ascii::isalnum((unsigned char)b->op[1]) || reverseWordOp(b->op))) {
@@ -3630,9 +3630,9 @@ struct Codegen {
                     // a Hash built from the Seq, as `%h = %h.map(…)` would
                     if (m->inv->kind == NK::Index)
                         return elemOp(static_cast<Index*>(m->inv.get()), "rtElemVia", ".", "Value()",
-                                      "__ua = rtItemized(RT.methodCall(__ua, " + cesc(name) + ", " + argsVL(m->args) + "))");
+                                      "__ua = rtItemized(rtCallMethod(RT, __ua, " + cesc(name) + ", " + argsVL(m->args) + "))");
                     return "([&]()->Value{ " + rwPlace(m->inv.get(), "__r") + "; __r = " +
-                           coerceFor(m->inv.get(), "RT.methodCall(__r, " + cesc(name) + ", " + argsVL(m->args) + ")") +
+                           coerceFor(m->inv.get(), "rtCallMethod(RT, __r, " + cesc(name) + ", " + argsVL(m->args) + ")") +
                            "; return __r; }())";
                 }
                 // AUTOVIVIFY through a subscript for the methods that grow a
@@ -3675,7 +3675,7 @@ struct Codegen {
                 // `*.value.defined` is one closure calling .value then .defined —
                 // curried again, .defined was asked of the inner WhateverCode,
                 // which is always defined, so `.grep(*.value.defined)` kept all.
-                // -O: `.key` / `.value` / `.Int` with no arguments (rtMKey, …)
+                const bool temp = seqTemp_ == m; if (!m->meta && !m->bang && codegenOnlyReads(name)) seqTemp_ = m->inv.get();   // -O: `.key` / `.value` / `.Int` with no arguments (rtMKey, …)
                 if (optimize_ && m->args.empty() && !m->meta && !m->bang && !hasWhatever(e) &&
                     (name == "key" || name == "value" || name == "Int"))
                     return std::string(name == "key" ? "rtMKey" : name == "value" ? "rtMValue" : "rtMInt") +
@@ -3689,8 +3689,8 @@ struct Codegen {
                     if (name == "push" && m->args.size() == 1 && simpleArgs(m->args) && !isSlip(m->args[0].get()))
                         return "rtMPush(RT, " + ex(m->inv.get()) + ", " + emitArg(m->args[0].get()) + ")";
                 }
-                return "RT.methodCall(" + (wcDepth > 0 && hasWhatever(e) ? ex(m->inv.get()) : exArg(m->inv.get())) +
-                       ", " + cesc(name) + ", " + argsVL(m->args) + ")";
+                return (temp ? "rtCallMethodTemp(RT, " : "rtCallMethod(RT, ") + (wcDepth > 0 && hasWhatever(e) ? ex(m->inv.get()) : exArg(m->inv.get())) +
+                       ", " + cesc(name) + (m->args.empty() ? std::string() : ", " + argsVL(m->args)) + ")";
             }
             case NK::Assign: {
                 auto* a = static_cast<Assign*>(e);
@@ -4613,7 +4613,7 @@ struct Codegen {
                         std::string init = v->d().declType.empty() ? "Value::any()"
                                          : "Value::typeObj(" + cesc(v->d().declType) + ")";
                         std::string name = mc->meta ? "^" + mc->method : mc->method;
-                        line(ind, declVar(v->name, "RT.methodCall(" + init + ", "
+                        line(ind, declVar(v->name, "rtCallMethod(RT, " + init + ", "
                                 + cesc(name) + ", " + argsVL(mc->args) + ")") + ";");
                         return;
                     }
@@ -5904,7 +5904,7 @@ struct Codegen {
                 else readonlyVars_.erase(n);
             }
         }
-        if (f->rwVars) {
+        if (seqTemp_ = f->list.get(); f->rwVars) {
             if (rwKvForStmt(f, ind)) return;
             unsupported("a read-write (<->) loop parameter"); // every branch below binds a COPY
         }

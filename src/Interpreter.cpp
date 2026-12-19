@@ -3331,6 +3331,7 @@ Value rtSliceFrom(const Value& base, long long from, bool exFrom) {
 // >>.method for native codegen: apply to each top-level element (structure-
 // preserving, no deep flatten) — mirrors the interpreter's hyper method call.
 Value rtHyperMethod(Interpreter& I, const Value& inv, const std::string& m, ValueList args) {
+    if (!inv.itemized) I.seqUse(inv, Interpreter::SeqUse::Iterate);   // (a hyper call iterates: a Seq is read once)
     // `».(args)` keeps the interpreter's shape and descent rules
     // …and so does `».method`, as the interpreter's MethodCall eval does it: a
     // hash keeps its keys (`%h».succ`), a non-nodal method reaches the leaves,
@@ -3512,7 +3513,7 @@ Value rtIndirectMethod(Interpreter& I, const Value& inv, const Value& mv, ValueL
                       "'. Method name starts with '!', did you mean 'self!\"" + mv.toStr().substr(1) + "\"()'?");
     std::string name = prefix + mv.toStr();
     if (hyper) return rtHyperMethod(I, inv, name, std::move(args));
-    return I.methodCall(inv, name, std::move(args));
+    return rtCallMethod(I, inv, name, std::move(args));
 }
 
 // |x for native codegen. In argument position (argPos): arrays/ranges spread
@@ -3532,7 +3533,7 @@ void rtSpreadArg(ValueList& as, const Value& v, bool argPos) {
 }
 void rtBuiltinArgsWhole(Interpreter& I, const char* name, ValueList& args) {
     if (builtinTakesListAsIs(name, args.size())) return;
-    for (auto& a : args) if (a.t == VT::Array && a.ext()) I.drainIfFiniteLazy(a);
+    for (auto& a : args) if (a.t == VT::Array) { if (a.ext()) I.drainIfFiniteLazy(a); a.seqTouch(); }   // (a Seq handed over is cached)
 }
 // |x as a list-literal element: a pre-spread List that listToArray will splice.
 Value rtSlipVal(const Value& v) {

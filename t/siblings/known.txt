@@ -753,4 +753,11 @@ state-belongs-to-the-block-it-is-written-in/state-in-the-blocks-of-with-and-else
 state-belongs-to-the-block-it-is-written-in/state-under-a-condition-that-is-not-a-constant
 a-seq-is-read-once-however-its-result-is-asked/a-join-whose-separator-reads-the-seq
 a-seq-is-read-once-however-its-result-is-asked/counted-by-an-iterator-that-knows-its-size
-a-seq-is-read-once-however-its-result-is-asked/read-again-by-a-whatever-code
+a-second-reading-of-a-seq-is-refused/answered-by-a-built-in-routine
+a-second-reading-of-a-seq-is-refused/read-by-a-built-in-routine
+a-second-reading-of-a-seq-is-refused/read-by-a-reduction
+a-second-reading-of-a-seq-is-refused/read-by-an-assignment
+a-second-reading-of-a-seq-is-refused/read-by-an-equivalence
+a-second-reading-of-a-seq-is-refused/read-by-an-infix-that-answers-a-seq
+a-second-reading-of-a-seq-is-refused/a-method-given-to-a-seq
+a-second-reading-of-a-seq-is-refused/handed-on-from-a-chain

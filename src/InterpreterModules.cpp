@@ -5280,6 +5280,8 @@ void Interpreter::seqUse(const Value& v, SeqUse how) {
     tok->state.compare_exchange_strong(u, how == SeqUse::Cache ? kSeqCached : kSeqConsumed);
 }
 
+void rtSeqUse(const Value& v, Interpreter::SeqUse how) { if (g_cbInterp) g_cbInterp->seqUse(v, how); }
+
 void Interpreter::seqMintList(Value& r, const Value& inv) {
     SeqToken* have = r.seqTok();
     // (a List or Slip made of a Seq is none: it does not carry the Seq's read-once state)

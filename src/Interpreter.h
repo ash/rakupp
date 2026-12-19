@@ -6606,7 +6606,7 @@ inline bool builtinTakesListAsIs(std::string_view name, size_t nargs) {
 }
 void rtBuiltinArgsWhole(Interpreter& I, const char* name, ValueList& args);   // (Interpreter.cpp)
 inline Value rtCallB(Interpreter& I, const BuiltinFn* f, const char* name, ValueList args) {
-    for (auto& a : args) if (RAKUPP_UNLIKELY(a.t == VT::Array && a.ext())) { rtBuiltinArgsWhole(I, name, args); break; }
+    for (auto& a : args) if (RAKUPP_UNLIKELY(a.t == VT::Array && (a.ext() || a.seqTok()))) { rtBuiltinArgsWhole(I, name, args); break; }
     if (f) return (*f)(I, args);
     return I.callBuiltin(name, std::move(args));
 }
@@ -6635,6 +6635,32 @@ inline Value rtBAbs(Interpreter& I, const Value& v) {
         return Value::integer(v.i < 0 ? -v.i : v.i);   // plain-Int hot path, inlined at the call site (-2**63 takes the slow path: its abs is a BigInt)
     return rtBAbsSlow(I, v);
 }
+// A method call the PROGRAM makes (native codegen), which is where a Seq is read
+// once (SeqToken): what the call does to a Seq it is made on, and a mark of its
+// own for a Seq it answers, as the interpreter's MethodCall eval has both.
+// methodCall itself does neither: the engine reads through it as well.
+Value rtSeqMethod(Interpreter& I, Value inv, const std::string& m, ValueList args);   // (InterpreterCore.cpp)
+void rtSeqUse(const Value& v, Interpreter::SeqUse how);   // a `for`, a subscript, a hyper call of one (InterpreterModules.cpp)
+inline Value rtSeqMinted(Value r) { if (r.t == VT::Array && r.isList) Interpreter::seqMintList(r, Value()); return r; }
+inline Value rtCallMethod(Interpreter& I, const Value& inv, const std::string& m) {
+    if (RAKUPP_UNLIKELY(inv.t == VT::Array && inv.isList && inv.seqTok())) return rtSeqMethod(I, inv, m, ValueList{});
+    Value r = I.methodCall(inv, m, ValueList{});
+    if (r.t == VT::Array && r.isList) Interpreter::seqMintList(r, Value());
+    return r;
+}
+inline Value rtCallMethod(Interpreter& I, const Value& inv, const std::string& m, ValueList&& args) {
+    if (RAKUPP_UNLIKELY(inv.t == VT::Array && inv.isList && inv.seqTok())) return rtSeqMethod(I, inv, m, std::move(args));
+    Value r = I.methodCall(inv, m, std::move(args));
+    if (r.t == VT::Array && r.isList) Interpreter::seqMintList(r, Value());
+    return r;
+}
+// …whose answer only the next call of a chain or a `for` sees (codegenOnlyReads):
+// nothing can read it again, so it needs no mark — but to a method the program
+// gave a built-in type
+inline Value rtCallMethodTemp(Interpreter& I, const Value& inv, const std::string& m, ValueList args = ValueList{}) {
+    if (RAKUPP_UNLIKELY(touched(Touch::Ext) || (inv.t == VT::Array && inv.isList && inv.seqTok()))) return rtCallMethod(I, inv, m, std::move(args));
+    return I.methodCall(inv, m, std::move(args));
+}
 // -O method calls with no arguments, inline for the invocant they are nearly
 // always asked of — `.key` / `.value` on a Pair (methodCall's Pair arm, in
 // MethodCallTail.cpp) and `.Int` on a plain Num inside int64 (truncation) —
@@ -6642,7 +6668,7 @@ inline Value rtBAbs(Interpreter& I, const Value& v) {
 // `augment` is live. Through methodCall each was ~300 ns, against ~40 for `[0]`.
 inline Value rtMKey(Interpreter& I, const Value& v) {
     if (v.t == VT::Pair && pristineBut(Touch::PlainValue | Touch::Reports)) return v.pairKeyV();
-    return I.methodCall(v, "key", ValueList{});
+    return rtCallMethod(I, v, "key", ValueList{});
 }
 inline Value rtMValue(Interpreter& I, const Value& v) {
     if (v.t == VT::Pair && pristineBut(Touch::PlainValue | Touch::Reports)) {
@@ -6651,13 +6677,13 @@ inline Value rtMValue(Interpreter& I, const Value& v) {
         if (r.t != VT::Pair && r.hasPairKey()) r.pairKeyRawM() = nullptr;   // an object hash's key stays the hash's
         return r;
     }
-    return I.methodCall(v, "value", ValueList{});
+    return rtCallMethod(I, v, "value", ValueList{});
 }
 inline Value rtMInt(Interpreter& I, const Value& v) {
     if (v.t == VT::Num && v.hashKind.empty() && v.enumName().empty() && !v.x_ && pristineBut(Touch::PlainValue | Touch::Reports) &&
         v.n > -9.2e18 && v.n < 9.2e18)   // (NaN fails both tests)
         return Value::integer((long long)v.n);   // the cast truncates toward zero, as .Int does
-    return I.methodCall(v, "Int", ValueList{});
+    return rtCallMethod(I, v, "Int", ValueList{});
 }
 // The tests methodCall's own leading arms make (Builtins.cpp) for `.push` onto
 // a plain Array and for the zero-argument queries on a plain value — here, so
@@ -6702,7 +6728,7 @@ inline bool rtElemsPlain(const Value& v) {
 }
 inline Value rtMElems(Interpreter& I, const Value& v) {
     if (rtElemsPlain(v) && rtQueryPlain(v) && pristineBut(Touch::PlainValue)) return Value::integer((long long)v.arr()->size());
-    return I.methodCall(v, "elems", ValueList{});
+    return rtCallMethod(I, v, "elems", ValueList{});
 }
 // `.defined`: a plain Num, machine Int or Str is (methodCall's arm), and Any
 // and Nil are not — neither can carry a method of its own but by `augment`
@@ -6951,6 +6977,7 @@ Value rtListVal(const Value& v);   // (the copy that leaves the elements as the 
 inline Value rtForList(const Value& v) {
     if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil)   // (`for Nil { }` runs once, as interpreted)
         { Value a = Value::array(); a.arr()->push_back(v); return a; }
+    if (RAKUPP_UNLIKELY(v.t == VT::Array && v.isList && v.seqTok())) rtSeqUse(v, Interpreter::SeqUse::Iterate);
     // A source the interpreter's `for` iterates LIVE (execForStmt's liveSt,
     // walkedLive) stays lazy here as well, and rtForHas grows it a turn at a
     // time: an endless one, a STREAMING one, an unfinished gather, a map or

@@ -1,0 +1,98 @@
+# A Seq is read once, whoever reads it: a method call, a `for`, `@$s`, `$s[0]`,
+# a hyper call, a routine it was passed to. The interpreter kept the rule in its
+# own method-call expression, so a compiled program, which calls the method
+# directly, neither gave a Seq its read-once mark nor looked at it, and read it
+# as often as it was asked. The class: the second reading of a consumed Seq is
+# X::Seq::Consumed for every reader, interpreted and compiled alike.
+=== by-a-method-after-a-method
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = 'a b'.words; say $s.join; say got { $s.join }; my $t = (1, 2, 3).map(* + 1); say $t.sum; say got { $t.sum }; say got { $t.elems }; my $v = (3, 1, 2).sort; say $v.head; say got { $v.map(* + 1).join }
+=== uncaught
+my $s = 'a b'.words; say $s.join; say $s.join; say 'not reached'
+=== by-a-for-after-a-method
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s := 'a b'.words; say $s.join; say got { for $s { print $_ }; 1 }; my $t := (1, 2).map(* + 1); for $t { print $_ }; say ''; say got { for $t { print $_ }; 1 }; say got { $t.join }
+=== by-a-for-over-a-sigilless-or-decontainerized
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my \s = 'a b'.words; for s { print $_ }; say ''; say got { for s { print $_ }; 1 }; my $t = 'a b'.words; for $t<> { print $_ }; say ''; say got { for $t<> { print $_ }; 1 }; say got { $t.head }
+=== by-a-statement-for
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my \s = 'a b'.words; print $_ for s; say ''; say got { print $_ for s; 1 }; my \t = (1, 2).grep(* > 0); print $_ for t; say ''; say got { t.sum }
+=== a-for-over-an-item
+my $s = 'a b'.words; for $s { say .elems }; for $s { say .join }; my $t = (1, 2).map(* + 1); say .join for $t
+=== by-the-list-context
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = 'a b'.words; say (@$s).join; say (@$s).join; say $s.join; my $t = 'a b'.words; say $t.join; say got { (@$t).join }; my $v = 'a b'.words; for @$v { print $_ }; for @$v { print $_ }; say ''; my $w = 'a b'.words; say $w.join; say got { for @$w { print $_ }; 1 }
+=== by-a-subscript
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = 'a b'.words; say $s[0], $s[1], $s[0], $s.join; my $t = 'a b'.words; say $t.join; say got { $t[0] }; my $v = (1, 2, 3).map(* * 2); say $v[0, 1]; say $v[*-1]; say $v.sum; my $w = (1, 2, 3).map(* * 2); say $w.sum; say got { $w[0, 1].join }
+=== by-a-subscript-with-a-variable
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $i = 1; my $s = 'a b'.words; say $s[$i]; say $s[$i]; my $t = 'a b'.words; say $t.join; say got { $t[$i] }; say got { $t[*-1] }
+=== by-a-hyper-call
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my \s = 'a b'.words; say s».uc.join; say got { s».uc.join }; my \t = 'a b'.words; say t.join; say got { t».uc.join }; say got { t.join }
+=== by-a-method-named-at-run-time
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $m = 'join'; my $s = 'a b'.words; say $s."$m"(); say got { $s."$m"() }; my $e = 'elems'; my $t = (1, 2).grep(* > 0); say $t."$e"(), $t."$m"(), $t."$m"()
+=== through-a-routine
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; sub f($x) { $x.join }; sub g(\x) { x.join }; sub h(@x) { @x.join }; my $s = 'a b'.words; say f($s); say got { f($s) }; my $t = 'a b'.words; say g($t); say got { g($t) }; my $v = 'a b'.words; say h($v); say h($v); sub made { (1, 2).map(* + 1) }; my $w = made; say $w.sum, made.sum; say got { $w.sum }
+=== kept-in-a-container
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my %h = s => 'a b'.words; say %h<s>.join; say got { %h<s>.join }; my @a = $('a b'.words), 1; say @a[0].join; say got { @a[0].join }; class C { has $.s }; my $c = C.new(s => 'a b'.words); say $c.s.join; say got { $c.s.join }
+=== from-an-attribute-inside
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; class C { has $.s = 'a b'.words; method a { $!s.join }; method b { $.s.join }; method words2 { 'p q'.words } }; my $c = C.new; say $c.a; say got { $c.a }; say got { $c.b }; my $w = $c.words2; say $w.join; say got { $w.join }
+=== an-assignment-keeps-the-values
+my $s = 'a b'.words; my @a = $s<>; say @a.join, @a.join; my @b = 'a b'.words; say @b.join, @b.join; my %h = <a 1 b 2>.map({ $_ }); say %h<a>, %h<b>; my ($x, $y) = 'p q'.words; say $x, $y
+=== a-mutating-call
+my $s = 'a b'.words; $s .= join; say $s; my $t = 'b a'.words; $t .= sort; say $t.join; my @a = 'b a'.words; @a .= sort; say @a.join, @a.join; my $v = 'a b'.words; $v .= map(*.uc); say $v.join
+=== a-mutating-call-of-a-read-one
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = 'a b'.words; say $s.join; say got { $s .= sort; 1 }
+=== by-a-routine-that-takes-a-list
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = 'a b'.words; say join('-', $s<>); my $t = 'a b'.words; say elems($t), $t.join; my $v = 'b a'.words; say sort($v<>).join; my $w = 'a b'.words; say (eager $w<>).join; say got { (eager $w<>).join }
+=== a-gather
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $g = gather { take 1; take 2 }; say $g.join; say got { $g.join }; my \h = gather { take $_ for 1 .. 3 }; for h { print $_ }; say ''; say got { for h { print $_ }; 1 }
+=== a-sequence-operator
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = 1, 2 ... 5; say $s.sum; my $t = (1, 2, 4 ... 16); say $t.join(' '); say got { $t.join(' ') }; my $z = (1, 2 Z 3, 4); say $z.elems, $z.join
+=== cached-first
+my $s = 'a b'.words.cache; say $s.join, $s.join; my $t = (1, 2).map(* + 1); say $t.elems, $t.sum, $t.sum; my $v = (1, 2).map(* + 1); say ?$v, $v.sum, $v.sum; my $w = (1, 2).map(* + 1); say "$w", $w.sum, $w.sum; my $x = (1, 2).map(* + 1); say $x.gist, $x.join, $x.join; my $l = (1, 2).map(* + 1).list; say $l.sum, $l.sum
+=== sunk
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $n = 0; my \s = (1, 2).map({ $n++ }); s.sink; say $n; s.sink; say $n; say got { s.join }; my \t = (1, 2).map({ $n++ }); t.elems; t.sink; say $n, t.elems
+=== raku-of-a-read-one
+my $s = 'a b'.words; say $s.join; say $s.raku; say $s<>.raku; my $t = 'a b'.words; say $t.raku; say $t.join
+=== in-a-loop
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s; for 1 .. 3 { $s = "a$_ b".words; print $s.join, ' ' }; say got { $s.join }; my $n = 0; while $n < 3 { my $t = (1, 2).map(* + $n); print $t.sum, ' '; $n++ }; say ''; for 1 .. 2 { my $v = 'x y'.words; print $v.join; print got { $v.join } }; say ''
+=== a-name-the-program-gives-a-method
+class L { has $.n; method join { "L$!n" }; method elems { 7 } }; my $l = L.new(n => 2); say $l.join, $l.join, $l.elems; my @a = 1, 2; say @a.join, @a.join, @a.map(* + 1).join; my $r = 1 .. 3; say $r.sum, $r.sum, $r.join
+=== metamodel-and-definedness
+my $s = 'a b'.words; say $s.join; say $s.^name, $s.defined, $s.WHAT, $s.DEFINITE, $s ~~ Seq, $s.is-lazy.defined
+=== read-by-an-assignment
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = 'a b'.words; my @a = $s<>; say @a.join; say got { $s.join }
+=== kept-by-an-operator
+my $s = (1, 2).map(* + 1); say $s == 2, $s.sum, $s.sum; my $t = (1, 2).map(* + 1); say $t + 1, $t.join, $t.join; my $v = 'a b'.words; say $v ~ '!', $v.join, $v.join; my $w = (1, 2).map(* + 1); say so $w; say $w.join, $w.join; my $x = (1, 2).map(* + 1); if $x { say $x.join, $x.join }; my $y = (1, 2).map(* + 1); say ($y and 1), $y.join, $y.join
+=== kept-by-a-smartmatch
+my $s = 'a b'.words; say $s ~~ Seq; my $t = 'a b'.words; say $t ~~ <a b>, $t.join, $t.join; my $w = 'a b'.words; given $w { when Positional { say .elems } }
+=== kept-by-a-slurpy
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; sub f(*@a) { @a.elems }; my $s = 'a b'.words; say f($s<>), $s.join, $s.join; sub g(**@a) { @a.elems }; my $t = 'a b'.words; say g($t), $t.join; sub h(+@a) { @a.elems }; my $v = 'a b'.words; say h($v<>), $v.join, $v.join
+=== kept-by-say-or-a-string
+my $s = 'a b'.words; say $s; say $s.join, $s.join; my $t = 'a b'.words; put $t; say $t.join, $t.join; my $v = 'a b'.words; print "$v\n"; say $v.join, $v.join; my $w = 'a b'.words; say $w.Str, $w.join, $w.join; my $x = 'a b'.words; note $x; say $x.join, $x.join; my $y = 'a b'.words; my $z = "<{$y}>"; say $z, $y.join, $y.join
+=== kept-by-a-built-in-routine
+my $t = (1, 2).map(* + 1); say elems($t), $t.join, $t.join; my $s = 'a b'.words; say join('-', $s), $s.join, $s.join; my $c = (1, 2).map(* + 1); say cache($c<>).join, $c.join
+=== a-whatever-code-answers-a-seq
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my &w = *.words; my $s = w('a b'); say $s.join; say got { $s.join }; my @r = ('a b', 'c d').map(*.words); say @r[0].join; say got { @r[0].join }; say @r[1][0], @r[1][1], @r[1].join; my &h = *».uc; my \t = 'a b'.words; say h(t).join; say got { h(t).join }
+=== a-whatever-code-over-many
+my @l = 'a b', 'c d e'; say @l.map(*.words.elems), @l.map(*.words.join), @l.sort(*.words.elems).join('|'); my $s = 'a b'.words; say $s.map(*.uc).map(*.lc).join; say @l.map(*.words).map(*.elems); say @l.map(*.words).map({ .join ~ .elems })
+=== a-routine-s-answer-used-twice
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; sub mk($n) { (1 .. $n).map(* * 2) }; say mk(3).sum, mk(3).join; my @x = mk(3); say @x.sum, @x.sum; for mk(2) { print $_ }; for mk(2) { print $_ }; say ''; my $q = mk(2); say $q.sort.join; say got { $q.sort.join }; my ($a, $b) = mk(2); say $a, $b; my %m = mk(2).map({ $_ => 1 }); say %m.keys.sort.join, %m.keys.sort.join
+=== chained-on-one-line
+say 'b a'.words.sort.map(*.uc).join(','), (1 .. 5).grep(* %% 2).map(* + 1).sum, 'a,b'.split(',').reverse.join, (3, 1).sort.head, 'x y z'.words[1], 'x y z'.words[*-1], ('x y'.words)».uc.join, 'abc'.comb.pairs.map({ .key ~ .value }).join
+=== as-a-condition-in-a-while
+my $n = 0; while (my $s = (1 .. 3 - $n).map(* + 1)).elems { print $s.join, $s.join, ' '; $n++ }; say ''; my $t = (1, 2).grep(* > 0); my $u = $t.elems > 1 ?? $t.join !! 'none'; say $u, $t.join
+=== read-by-an-infix-that-answers-a-seq
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $x = (1, 2 X* 3, 4); say $x.sum; say got { $x.sum }; my $z = (1, 2 Z+ 3, 4); say $z.sum; say got { $z.sum }
+=== read-by-a-built-in-routine
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $t = (1, 2).map(* + 1); say sum($t<>); say got { $t.join }; my $v = (1, 2).map(* + 1); say max($v<>); say got { $v.join }; my $w = (1, 2).map(* + 1); say set($w<>).elems; say got { $w.join }
+=== read-by-a-reduction
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = (1, 2).map(* + 1); say ([+] $s<>); say got { $s.join }
+=== read-by-an-equivalence
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $v = 'a b'.words; say $v eqv 'a b'.words; say got { $v.join }; say got { $v.join }
+=== answered-by-a-built-in-routine
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = map { $_ + 1 }, 1, 2; say $s.join; say got { $s.join }; my $g = grep { $_ > 0 }, 1, 2; say $g.join; say got { $g.join }
+=== a-chain-keeps-its-answer
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; my $s = 'b a'.words.sort; say $s.join; say got { $s.join }; my $t = 'a b'.words.map(*.uc); say $t.elems, $t.join, $t.join; my $c = 'a b'.words.cache; say $c.join, $c.join; my $l = 'a b'.words.list; say $l.join; my $q = 'a b'.words.Seq; say $q.join; say got { $q.join }; my $f = 'a b'.words.flat; say $f.join; say got { $f.join }
+=== a-chain-on-a-kept-seq
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; class C { has $.s; method again { $!s } }; my $c = C.new(s => (1, 2).map(* + 1)); say $c.s.sum; say got { $c.s.sum }; my $d = C.new(s => (1, 2).map(* + 1)); say $d.again.map(* + 1).join; say got { $d.again.join }; my $e = C.new(s => (1, 2).map(* + 1)); for $e.s<> { print $_ }; say got { $e.s.join }
+=== a-method-given-to-a-seq
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; use MONKEY-TYPING; augment class Seq { method twice { self.join ~ self.join } }; say got { 'a b'.words.twice }; say got { (1, 2).map(* + 1).twice }
+=== handed-on-from-a-chain
+sub got(&c) { my $r = try c(); $! ?? $!.^name !! $r.gist }; sub f($x) { $x.join ~ $x.join }; say got { 'a b'.words.&f }; my $m = 'join'; say 'a b'.words."$m"(); my @g = gather { 'a b'.words.take }; say @g[0].join; say got { @g[0].join }

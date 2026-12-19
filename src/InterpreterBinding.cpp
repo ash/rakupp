@@ -3831,7 +3831,7 @@ Value Interpreter::whateverKeySlice(const Value& base) {
 }
 
 Value Interpreter::idxW(const Value& base, Value key, bool isHash) {
-    readLazyForIndex(base, key, isHash);
+    if (!isHash && base.t == VT::Array) seqUse(base, SeqUse::Cache); readLazyForIndex(base, key, isHash);
     // a `but`/`does` mixin over a Hash/Array delegates subscripting to the box
     if (base.t == VT::Object && base.obj() && base.obj()->hasBoxed)
         return idxW(base.obj()->boxed(), std::move(key), isHash);
@@ -5343,8 +5343,8 @@ Value rtUndefBoundIndex(const Value& base, const Value& key) {
 }
 Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     detonateFailureKeyAt(key);
-    // a Failure indexed is the Failure, as evalIndex has it (`@a[-1][0]`)
-    if (RAKUPP_UNLIKELY(base.t == VT::Hash && !base.hashKind.empty()) && base.hashKind == "Failure") return base;
+    if (RAKUPP_UNLIKELY(base.isList && !isHash) && base.t == VT::Array && base.seqTok()) rtSeqUse(base, Interpreter::SeqUse::Cache);   // (`$s[0]` keeps a Seq's values)
+    if (RAKUPP_UNLIKELY(base.t == VT::Hash && !base.hashKind.empty()) && base.hashKind == "Failure") return base;   // a Failure indexed is the Failure, as evalIndex has it (`@a[-1][0]`)
     if (base.t == VT::Type && key.t == VT::Type && !isHash) return rtParameterizeType(base, key);   // `CArray[$T]` (#261)
     if (RAKUPP_UNLIKELY(key.t == VT::Type) && !isHash && base.t == VT::Array) throwTypeObjIndex(key);
     // a packed array's element from its word, a self-packed one's too (rtIndexGetP's test): arr() below would unpack it for good
@@ -6958,7 +6958,7 @@ Value rtSlurpyPos(const ValueList& a, size_t from, bool boxed) {
 Value rtSlurpyPos(Interpreter& I, const ValueList& a, size_t from, bool boxed, char kind) {
     ValueList pos;
     size_t p = 0;
-    for (auto& v : a) if (!isNamedArg(v) && p++ >= from) pos.push_back(v);
+    for (auto& v : a) if (!isNamedArg(v) && p++ >= from) { pos.push_back(v); if (boxed) v.seqTouch(); }   // (an `@` slurpy holds a Seq's values)
     Value o = Value::array();
     if (kind != 'n' && pos.size() == 1 && pos[0].t == VT::Array && !pos[0].itemized && seqIsLazy(pos[0]))
         return pos[0];

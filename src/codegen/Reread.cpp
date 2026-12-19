@@ -14,6 +14,18 @@ namespace rakupp {
 
 Expr* assignRereadTarget(Expr* e);   // InterpreterCore.cpp: the target, or null
 
+// A method that takes values out of a Seq and neither answers the Seq itself
+// nor hands it to the program: `$t.words.elems` reads a Seq nobody else can, so
+// the call that made it gives it no read-once mark (rtCallMethodTemp). Not
+// `cache`, `list`, `Seq`, `eager`, `flat`, `item`: what they answer may be it.
+bool codegenOnlyReads(const std::string& m) {
+    static const std::set<std::string> names = {
+        "elems", "end", "sum", "min", "max", "join", "head", "tail", "first", "sort", "map", "grep",
+        "reverse", "unique", "squish", "keys", "values", "kv", "pairs", "antipairs", "skip", "pick", "roll",
+        "reduce", "classify", "categorize", "Set", "Bag", "Mix", "Hash", "Array", "Bool", "Str", "gist", "Int", "Numeric"};
+    return names.count(m) > 0;
+}
+
 // `$x = …` / `$x op= …` / `$x .= m`: an operand that answers a container
 bool assignOperand(const Expr* e) {
     if (e->kind == NK::Assign) {

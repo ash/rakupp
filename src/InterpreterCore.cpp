@@ -1822,6 +1822,15 @@ static bool seqMethodUse(Interpreter& I, const Value& inv, const std::string& m,
     else if (m != "WHAT" && m != "defined" && m != "WHICH" && m != "WHERE") inv.seqTouch();
     return false;
 }
+// …and compiled code's call of one (rtCallMethod). The Seq is held: the call
+// may replace the variable it came from, and the result is told apart from it.
+Value rtSeqMethod(Interpreter& I, Value inv, const std::string& m, ValueList args) {
+    Value r;
+    if (m[0] != '^' && seqMethodUse(I, inv, m, r)) return r;
+    r = I.methodCall(inv, m, std::move(args));
+    Interpreter::seqMint(r, inv);
+    return r;
+}
 
 // Rakudo materializes a fresh CLONE of a loop's body block each time the loop
 // STATEMENT executes: `state` vars declared in the body restart per execution and
@@ -32313,9 +32322,12 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
                 else base = self;
             }
             ValueList ma = margs;
-            if (hyper) return I.hyperMethodEach(base, method, ma, maybe);
+            if (hyper) {
+                if (!base.itemized) I.seqUse(base, SeqUse::Iterate);
+                return I.hyperMethodEach(base, method, ma, maybe);
+            }
             Value r;
-            if (!maybe) r = I.methodCall(base, method, ma);
+            if (!maybe) r = rtCallMethod(I, base, method, std::move(ma));   // (the program's call: a Seq is read once)
             else try {   // (its own miss comes back unthrown: noMethodBack)
                 if (I.isNoMethod(r = I.methodCall(base, method, ma, nullptr, false, true))) return Value::nil();
             }
