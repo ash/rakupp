@@ -2346,9 +2346,13 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
             // only the floors, so a Num-shifted range (`^42 - 2e0`) printed
             // `-2..^40` where its own .min and .max already said -2e0 and 40e0.
             // gist has always spelled these; .raku only did it for Strs.
-            if (const RangeEnds* re = rangeEnds(v))
+            if (const RangeEnds* re = rangeEnds(v)) {
+                if (!v.rExFrom() && v.rExTo() && re->from.t == VT::Int &&
+                    !re->from.big() && re->from.i == 0 && re->to.t == VT::Int)
+                    return "^" + rakuRepr(re->to, depth + 1, seen);
                 return rakuRepr(re->from, depth + 1, seen) + (v.rExFrom() ? "^" : "") + ".." +
                        (v.rExTo() ? "^" : "") + rakuRepr(re->to, depth + 1, seen);
+            }
             // an endless endpoint is Inf, not the long long it is parked in, and
             // `^Inf` keeps the long form (0..^Inf) — gist already spells both
             if (v.rTo() >= 9000000000000000000LL || v.rFrom() <= -9000000000000000000LL)
@@ -2733,7 +2737,7 @@ bool matcherAccepts(Interpreter& I, const Value& v, const Value& mt) {
     // `$/` undefined). Scoped to this arm only: the Code arm below is the
     // caller's own block and must keep its own `$/`.
     if (mt.t == VT::Regex) { Interpreter::MatchVarGuard noSlash;
-                             return I.regexMatch(v.toStr(), mt.s).truthy(); }
+                             return I.regexMatch(v.toStr(), mt.s, &mt).truthy(); }
     if (mt.t == VT::Array && mt.arr() &&
         (mt.enumName() == "any" || mt.enumName() == "all" ||
          mt.enumName() == "one" || mt.enumName() == "none")) {
@@ -2766,7 +2770,7 @@ bool matcherAccepts(Interpreter& I, const Value& v, const Value& mt) {
 // exactly where Rakudo puts it.
 bool predAnswerTruthy(Interpreter& I, const Value& res, const Value& elem) {
     if (res.t == VT::Regex) {
-        Value m = I.regexMatch(elem.toStr(), res.s);
+        Value m = I.regexMatch(elem.toStr(), res.s, &res);
         bool t = m.truthy();
         I.setMatchVar(std::move(m));
         return t;
@@ -10562,12 +10566,6 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
                                (const std::string&)m + "' for invocant of type '" + plainTypeName(inv.typeName()) + "'");
     ex.hashKind = kTag;
     return ex;
-}
-
-void Interpreter::throwNoMethod(Value ex) {
-    ex.hashKind = IStr();
-    std::string msg = ex.obj()->attrs.at("message").toStr();
-    throw RakuError{std::move(ex), std::move(msg)};
 }
 
 void Interpreter::throwMarked(Value mark) {

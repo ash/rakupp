@@ -1,8 +1,10 @@
 #include "CNumeric.h"
 #include "AsciiCtype.h"
 #include "Codegen.h"
+#include "codegen/ScopeAnalysis.h"
 #include "DeclCheck.h"
 #include "AstSerial.h"
+#include "Pod.h"
 #include <functional>
 #include <memory>
 #include <climits>
@@ -20,6 +22,7 @@
 namespace rakupp {
 bool isCoreEnumMemberName(const std::string& n);   // Interpreter.cpp: a core enum member, by name (`multi f(Less)`)
 bool reverseWordOp(const std::string& op); // InterpreterCalls.cpp: `Rcmp`, `RR-` — a reverse metaop?
+bool isP5Pattern(std::string_view pat); // InterpreterRegex.cpp
 
 std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); // InterpreterCalls.cpp
 unsigned bodyImplicitArgs(const std::vector<StmtPtr>& body);                    // …1 = `@_` read, 2 = `%_`
@@ -36,14 +39,17 @@ std::string introspectionRefusal(const Program&, bool evalCut); bool introspecti
 const char* routineIntrospectionRefusal(const Program&);
 bool exprMayUseTopic(const Expr* e);   // Interpreter.cpp: may `e` read or write `$_`?
 std::string shadowRefusal(Program& prog); std::string importClashRefusal(const Program&, const std::set<std::string>&);
+bool scopedRoutineRequire(const UseStmt&);
 const char* builtinRefusal(const std::string& name, bool inTopic); const char* curriedSubscriptRefusal(const Expr* e); const char* zipAssignRefusal(const Assign* a);   // codegen/Refusals.cpp, as are:
 const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
-bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
+bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j,
+                       const std::set<const VarExpr*>& earlyLocals);
+bool pairHoldsVariable(const std::vector<ExprPtr>& args);
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
 std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
 
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
-const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
+const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const Param* givenCollectionParam(const std::vector<Param>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
 bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
@@ -53,7 +59,7 @@ bool codegenCtlWord(const Expr* e);
 std::string containerNameOf(const Expr* e, char sigil);   // (InterpreterBinding.cpp: a typed store's container name)
 bool codegenIsSliceSubscript(const Expr* i);   // …a subscript that names several places
 std::vector<Stmt*> withLiftedClasses(Program& prog); std::string nestedClassRefusal(const Node* cd);   // codegen/NestedClass.cpp
-std::string mainSigBlob(Program& prog); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
+std::string mainSigBlob(Program& prog, const std::vector<std::pair<const Param*, std::string>>& nativeWheres); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
 namespace {
 
 [[noreturn]] void unsupported(const std::string& what) { throw CodegenError{what}; }
@@ -66,64 +72,6 @@ std::string cDouble(double d) {
     std::string s = nb;
     return s.find_first_of(".e") == std::string::npos ? s + ".0" : s;
 }
-
-// A pattern the embedded engine can run correctly WITHOUT the surrounding
-// compiled frame. In a native binary the engine resolves variables and code
-// blocks against the interpreter-side environment, while the enclosing
-// program's lexicals are C++ locals it cannot see — so `/a $x c/` silently
-// fails to match, and `/ a { $n = 42 } b /` silently skips the assignment
-// (both measured, both the wrong kind of wrong). Until codegen can bridge
-// its frame into the engine, any expression-position regex that mentions a
-// program variable, an interpolated subregex, or a code block falls back to
-// bundling, where the interpreter owns every scope and all of it works.
-//
-// Grammar rules and named-regex declarations are NOT checked: their blocks
-// run in match context ($/, `make`), which lives interpreter-side and works
-// natively (verified; the slim differential suite re-verifies).
-//
-// The scan is char-class aware (`<[…]>` contents are literal, `<[a]+[b]>`
-// set arithmetic included) and escape-aware (`\$` is a literal). `$`/`^` as
-// anchors, `$0` backrefs and `$<name>` capture refs are match-state, not
-// program variables, and stay allowed.
-void requireEngineOnlyRegex(const std::string& pat, const char* what) {
-    // (routine-wide: a statement handed to the interpreter on its own does not
-    // carry the routine's locals the pattern names, so `sub mk { my $v = 'b';
-    // regex { a $v } }` matched nothing; the whole routine stays interpreted)
-    auto unsupported = [](const std::string& m) { throw CodegenError{m, /*routineWide=*/true}; };
-    int cls = 0; bool esc = false;
-    auto identStart = [](char c) { return ascii::isalpha((unsigned char)c) || c == '_'; };
-    for (size_t i = 0; i < pat.size(); i++) {
-        char c = pat[i];
-        if (esc) { esc = false; continue; }
-        if (c == '\\') { esc = true; continue; }
-        if (cls > 0) {
-            if (c == ']') {
-                size_t j = i + 1;                  // `<[a]+[b]>` continues the class
-                while (j < pat.size() && (pat[j] == '+' || pat[j] == '-')) j++;
-                if (j < pat.size() && pat[j] == '[') { i = j; continue; }
-                cls = 0;
-            }
-            continue;
-        }
-        if (c == '<' && i + 1 < pat.size()) {
-            size_t j = i + 1;
-            while (j < pat.size() && (pat[j] == '+' || pat[j] == '-' || pat[j] == '!' || pat[j] == '?')) j++;
-            if (j < pat.size() && pat[j] == '[') { cls = 1; i = j; continue; }
-            if (j < pat.size() && (pat[j] == '$' || pat[j] == '{'))
-                unsupported(std::string(what) + " with an interpolated subregex (<$…>/<{…}>)");
-            continue;
-        }
-        if (c == '{')
-            unsupported(std::string(what) + " with an embedded code block ({…})");
-        if ((c == '$' || c == '@' || c == '%') && i + 1 < pat.size()) {
-            char n = pat[i + 1];
-            if (identStart(n) || n == '*' || n == '!' || n == '.' || n == '?')
-                unsupported(std::string(what) + " that interpolates a variable (" +
-                            std::string(1, c) + " — native locals live outside the engine's scope)");
-        }
-    }
-}
-
 
 // C++ string-literal escape.
 std::string cesc(const std::string& s) {
@@ -145,6 +93,44 @@ std::string cesc(const std::string& s) {
     // an embedded NUL truncates char*-based construction — use the length-aware form
     if (hasNul) return "std::string(" + o + ", " + std::to_string(s.size()) + ")";
     return o;
+}
+
+// parsePod builds a tree of strings, collections and configuration values.
+// Emit that tree as data, so a native executable needs no source file.
+std::string podValueExpr(const Value& value) {
+    auto big = [](const BigInt& n) { return "BigInt::fromString(" + cesc(n.toString()) + ")"; };
+    auto decorate = [&](std::string expr) {
+        std::string fields;
+        if (!value.hashKind.empty()) fields += "v.hashKind = " + cesc(value.hashKind.str()) + "; ";
+        if (!value.s.empty() && value.t != VT::Str && value.t != VT::Type)
+            fields += "v.s = " + cesc(value.s.copyText()) + "; ";
+        if (value.isList) fields += "v.isList = true; ";
+        if (value.fatRat()) fields += "v.setFatRat(true); ";
+        return fields.empty() ? expr : "([](Value v) { " + fields + "return v; })(" + expr + ")";
+    };
+    switch (value.t) {
+        case VT::Bool: return value.b ? "Value::boolean(true)" : "Value::boolean(false)";
+        case VT::Str: return "Value::str(" + cesc(value.s.copyText()) + ")";
+        case VT::Int: return decorate("Value::bigint(" + big(value.toBig()) + ")");
+        case VT::Rat: return decorate("Value::ratZ(" + big(*value.ratN()) + ", " + big(*value.ratD()) + ")");
+        case VT::Num: return decorate("Value::number(" + cDouble(value.n) + ")");
+        case VT::Complex: return decorate("Value::complex(" + cDouble(value.n) + ", " + cDouble(value.im()) + ")");
+        case VT::Array: {
+            std::string out = "Value::array({";
+            for (const auto& item : *value.arr()) out += podValueExpr(item) + ", ";
+            return decorate(out + "})");
+        }
+        case VT::Hash: {
+            std::string out = "([] { Value v = Value::makeHash(); ";
+            for (const auto& entry : *value.hash())
+                out += "(*v.hash())[" + cesc(entry.first) + "] = " + podValueExpr(entry.second) + "; ";
+            return decorate(out + "return v; }())");
+        }
+        case VT::Nil: return "Value::nil()";
+        case VT::Any: return "Value::any()";
+        case VT::Type: return "Value::typeObj(" + cesc(value.s.copyText()) + ")";
+        default: unsupported("an unsupported value in native Pod data");
+    }
 }
 
 // $foo / @foo -> v_foo (sigil dropped); non-identifier chars -> '_'.
@@ -174,19 +160,6 @@ static std::string declInit(const std::string& type, char sigil) {
     return "rtTypedDefault(" + cesc(type) + ", '" + std::string(1, sigil) + "')";
 }
 
-// The name a placeholder declares: `$^c` (and the named `$:c`) is the block's
-// `$c`, which the body may also write without the twigil once the placeholder
-// is in it — the interpreter's binder defines only the bare name. "" for any
-// other name (`$::x` is a package lookup, not a placeholder).
-static std::string placeholderBare(const std::string& n) {
-    if (n.size() > 2 && (n[1] == '^' || (n[1] == ':' && n[2] != ':'))) return n.substr(0, 1) + n.substr(2);
-    return "";
-}
-// …so the name sets the closure analysis keys on carry both spellings
-static void insertName(std::set<std::string>& s, const std::string& n) {
-    s.insert(n);
-    if (std::string b = placeholderBare(n); !b.empty()) s.insert(b);
-}
 // Whether a body's own top level declares NAME (`my $c` after `$^c`, which
 // Rakudo only warns about). The placeholder and its bare name are one C++
 // local, so a second declaration of it would not compile: such a routine is
@@ -211,7 +184,7 @@ static bool declaresAtTop(const std::vector<StmtPtr>& body, const std::string& n
 }
 static void refuseRedeclaredPlaceholders(const std::vector<std::string>& phs, const std::vector<StmtPtr>& body) {
     for (auto& ph : phs)
-        if (std::string b = placeholderBare(ph); !b.empty() && declaresAtTop(body, b))
+        if (std::string b = codegenPlaceholderBare(ph); !b.empty() && declaresAtTop(body, b))
             unsupported("a block that declares " + b + " beside its placeholder " + ph);
 }
 
@@ -220,7 +193,7 @@ std::string mangleVar(const std::string& name) {
     char sigil = (!name.empty() && (name[0] == '$' || name[0] == '@' || name[0] == '%' || name[0] == '&')) ? name[0] : 0;
     // a placeholder is its bare name, so `$^c` and a later `$c` are one local
     // (they were two, and `$c` compiled to an outer `$c`, or to nothing)
-    if (std::string b = placeholderBare(name); sigil && !b.empty()) return mangleVar(b);
+    if (std::string b = codegenPlaceholderBare(name); sigil && !b.empty()) return mangleVar(b);
     std::string body = sigil ? name.substr(1) : name;
     char tag = sigil == '@' ? 'a' : sigil == '%' ? 'h' : sigil == '&' ? 'c' : 's'; // sigilless → 's'
     return std::string("v_") + tag + mangleBody(body);
@@ -264,226 +237,7 @@ struct Codegen {
         return phParams_.emplace(d, std::move(ps)).first->second;
     }
     std::map<std::string, std::vector<int>> rwSubs; // sub name -> positional indices that are `is rw`
-    // What may run while an `is rw` call holds its argument (scanRwReach). A
-    // compiled call copies a variable into the argument list and back out
-    // after, so the callee's `$x ~= …` found the string shared and copied all
-    // of it on every call (issue #130). Moved in instead, the variable is empty
-    // until the call returns — which only code that names it could notice: a
-    // routine or closure reaching it from outside itself, a regex interpolating
-    // it, a string spelling its name (`MY::<$s>`). Those names stay copied, and
-    // so does everything when the program can look names up (EVAL, `::(…)`) or
-    // holds a node this walk does not know.
-    // The walk resolves each use to the declaration it names, so a closure that
-    // captures one `$s` does not keep every other `$s` in the program copied.
-    std::set<std::string> rwReach_;                  // by NAME: no declaration found, or spelled in a string
-    std::set<const void*> rwReachDecl_;              // declarations a routine or closure reaches into
-    std::map<const VarExpr*, const void*> rwUseDecl_; // each use → its declaration
-    std::set<std::string> rwAmbiguous_;              // declared twice in one scope: decided by name
-    std::vector<std::string> rwReachText_;   // regex and subst source: interpolated by name at run time
-    bool rwReachUnknown_ = false;
-    void scanRwReach(const std::vector<StmtPtr>& prog) {
-        // the mainline, then one per block, routine or closure entered; only a
-        // routine or closure between a use and its declaration can run later
-        struct Scope { std::map<std::string, const void*> names; bool routine; };
-        std::vector<Scope> scopes{{{}, false}};
-        std::function<void(Expr*)> ex;
-        std::function<void(Stmt*)> st;
-        auto body = [&](const std::vector<StmtPtr>& b) { for (auto& s : b) st(s.get()); };
-        auto scoped = [&](bool routine, const std::function<void()>& fn) {
-            scopes.push_back({{}, routine}); fn(); scopes.pop_back();
-        };
-        auto block = [&](Block* b) { if (b) scoped(false, [&] { body(b->stmts); }); };
-        auto declare = [&](const std::string& n, const void* id) {
-            if (!scopes.back().names.emplace(n, id).second) rwAmbiguous_.insert(n);
-        };
-        std::function<void(const std::vector<Param>&)> params = [&](const std::vector<Param>& ps) {
-            for (auto& p : ps) {
-                if (!p.name.empty()) declare(p.name, &p);
-                ex(p.whereExpr.get()); ex(p.litVal.get()); ex(p.defaultVal.get());
-                for (auto& d : p.shapeDimExprs) ex(d.get());
-                for (auto& tr : p.userTraits) ex(tr.second.get());
-                if (p.subSig) params(*p.subSig);
-                if (p.codeSig) params(*p.codeSig);
-            }
-        };
-        auto inner = [&](const std::function<void()>& fn) { scoped(true, fn); };
-        auto use = [&](const VarExpr* v) {
-            const std::string& n = v->name;
-            bool viaRoutine = false;   // a routine or closure lies between the use and the declaration
-            for (size_t i = scopes.size(); i-- > 0;) {
-                auto it = scopes[i].names.find(n);
-                if (it == scopes[i].names.end()) { viaRoutine |= scopes[i].routine; continue; }
-                rwUseDecl_[v] = it->second;
-                if (viaRoutine) rwReachDecl_.insert(it->second);
-                return;
-            }
-            rwReach_.insert(n);   // declared nowhere this walk saw: decided by name
-        };
-        // `* ~ $s` is a closure with no block written: a node with a `*`
-        // operand is walked as a scope of its own, like a BlockExpr
-        auto curried = [](Expr* e) {
-            auto star = [](const ExprPtr& x) { return x && x->kind == NK::Whatever; };
-            switch (e->kind) {
-                case NK::Binary: return star(static_cast<Binary*>(e)->lhs) || star(static_cast<Binary*>(e)->rhs);
-                case NK::Unary: return star(static_cast<Unary*>(e)->operand);
-                case NK::MethodCall: return star(static_cast<MethodCall*>(e)->inv);
-                case NK::Index: return star(static_cast<Index*>(e)->base) || star(static_cast<Index*>(e)->index);
-                case NK::ChainExpr:
-                    for (auto& x : static_cast<ChainExpr*>(e)->operands) if (star(x)) return true;
-                    return false;
-                default: return false;
-            }
-        };
-        std::function<void(Expr*)> ex0;
-        ex = [&](Expr* e) {
-            if (e && curried(e)) inner([&] { ex0(e); });
-            else ex0(e);
-        };
-        ex0 = [&](Expr* e) {
-            if (!e) return;
-            switch (e->kind) {
-                case NK::IntLit: case NK::NumLit: case NK::BoolLit: case NK::Whatever:
-                case NK::SelfTerm: case NK::NameTerm: case NK::AllomorphLit: return;
-                case NK::StrLit: {
-                    const std::string& v = static_cast<StrLit*>(e)->v;
-                    if (v.size() > 1 && std::strchr("$@%&", v[0])) rwReach_.insert(v);
-                    return; }
-                case NK::InterpStr: for (auto& x : static_cast<InterpStr*>(e)->parts) ex(x.get()); return;
-                case NK::VarExpr: {
-                    auto* v = static_cast<VarExpr*>(e);
-                    if (v->declare) {
-                        declare(v->name, v);
-                        if (v->d().declDynamic) rwAmbiguous_.insert(v->name);   // a callee reaches it as CALLER::
-                    }
-                    else use(v);
-                    ex(v->d().declDefault.get()); ex(v->d().declShape.get()); ex(v->d().declTypeExpr.get());
-                    return; }
-                case NK::ListExpr: for (auto& x : static_cast<ListExpr*>(e)->items) ex(x.get()); return;
-                case NK::ArrayLit: for (auto& x : static_cast<ArrayLit*>(e)->items) ex(x.get()); return;
-                case NK::HashLit: for (auto& x : static_cast<HashLit*>(e)->items) ex(x.get()); return;
-                case NK::Assign: ex(static_cast<Assign*>(e)->target.get()); ex(static_cast<Assign*>(e)->value.get()); return;
-                case NK::Binary: ex(static_cast<Binary*>(e)->lhs.get()); ex(static_cast<Binary*>(e)->rhs.get()); return;
-                case NK::Unary: ex(static_cast<Unary*>(e)->operand.get()); return;
-                case NK::Call: {
-                    auto* c = static_cast<Call*>(e);
-                    if (c->name == "EVAL" || c->name == "EVALFILE") rwReachUnknown_ = true;
-                    ex(c->callee.get());
-                    for (auto& x : c->args) ex(x.get());
-                    return; }
-                case NK::MethodCall: {
-                    auto* m = static_cast<MethodCall*>(e);
-                    if (m->method == "EVAL" || m->method == "EVALFILE") rwReachUnknown_ = true;
-                    ex(m->inv.get()); ex(m->methodExpr.get());
-                    for (auto& x : m->args) ex(x.get());
-                    return; }
-                case NK::Index: ex(static_cast<Index*>(e)->base.get()); ex(static_cast<Index*>(e)->index.get()); return;
-                case NK::Ternary: { auto* t = static_cast<Ternary*>(e); ex(t->cond.get()); ex(t->then.get()); ex(t->els.get()); return; }
-                case NK::Range: ex(static_cast<RangeExpr*>(e)->from.get()); ex(static_cast<RangeExpr*>(e)->to.get()); return;
-                case NK::Pair: ex(static_cast<PairExpr*>(e)->keyExpr.get()); ex(static_cast<PairExpr*>(e)->value.get()); return;
-                case NK::BlockExpr: {
-                    auto* b = static_cast<BlockExpr*>(e);
-                    inner([&] { params(b->params); body(b->body); });
-                    return; }
-                case NK::RegexLit: rwReachText_.push_back(static_cast<RegexLit*>(e)->pattern); return;
-                case NK::SubstLit:
-                    rwReachText_.push_back(static_cast<SubstLit*>(e)->pattern);
-                    rwReachText_.push_back(static_cast<SubstLit*>(e)->repl);
-                    return;
-                case NK::ChainExpr: for (auto& x : static_cast<ChainExpr*>(e)->operands) ex(x.get()); return;
-                case NK::NqpOp: for (auto& x : static_cast<NqpOp*>(e)->args) ex(x.get()); return;
-                default: rwReachUnknown_ = true; return;   // SymbolicRef, and whatever comes later
-            }
-        };
-        st = [&](Stmt* s) {
-            if (!s) return;
-            switch (s->kind) {
-                case NK::ExprStmt: ex(static_cast<ExprStmt*>(s)->e.get()); return;
-                case NK::VarDecl: {
-                    auto* d = static_cast<VarDecl*>(s);
-                    for (auto& n : d->names) declare(n, d);
-                    ex(d->init.get());
-                    return; }
-                case NK::SubDecl: {
-                    auto* d = static_cast<SubDecl*>(s);
-                    ex(d->nameExpr.get());
-                    for (auto& x : d->immediateArgs) ex(x.get());
-                    inner([&] {
-                        params(d->params);
-                        for (auto& alt : d->altParams) params(alt);
-                        body(d->body);
-                        ex(d->retLiteral.get()); ex(d->deprecatedWith.get());
-                        ex(d->nativeLibExpr.get()); ex(d->nativeSymExpr.get());
-                    });
-                    return; }
-                case NK::IfStmt: {
-                    auto* f = static_cast<IfStmt*>(s);
-                    for (size_t k = 0; k < f->branches.size(); k++) {
-                        ex(f->branches[k].first.get());
-                        scoped(false, [&] {
-                            if (k < f->branchParams.size()) params(f->branchParams[k]);
-                            block(f->branches[k].second.get());
-                        });
-                    }
-                    scoped(false, [&] { params(f->elseParams); block(f->elseBlock.get()); });
-                    return; }
-                case NK::WhileStmt: {
-                    auto* w = static_cast<WhileStmt*>(s);
-                    ex(w->cond.get());
-                    scoped(false, [&] { params(w->params); block(w->body.get()); });
-                    return; }
-                case NK::ForStmt: {
-                    auto* f = static_cast<ForStmt*>(s);
-                    ex(f->list.get());
-                    scoped(false, [&] { params(f->params); block(f->body.get()); });
-                    return; }
-                case NK::LoopStmt: {
-                    auto* l = static_cast<LoopStmt*>(s);
-                    ex(l->init.get()); ex(l->cond.get()); ex(l->incr.get()); block(l->body.get());
-                    return; }
-                case NK::RepeatStmt: { auto* r = static_cast<RepeatStmt*>(s); ex(r->cond.get()); block(r->body.get()); return; }
-                case NK::Block: block(static_cast<Block*>(s)); return;
-                case NK::ReturnStmt: ex(static_cast<ReturnStmt*>(s)->value.get()); return;
-                case NK::LastStmt: case NK::NextStmt: case NK::RedoStmt: case NK::EmptyStmt: return;
-                case NK::UseStmt: {
-                    auto* u = static_cast<UseStmt*>(s);
-                    ex(u->ifCond.get()); ex(u->fileExpr.get()); ex(u->argExpr.get());
-                    return; }
-                case NK::GivenStmt: {
-                    auto* g = static_cast<GivenStmt*>(s);
-                    ex(g->topic.get());
-                    scoped(false, [&] { params(g->params); block(g->body.get()); });
-                    scoped(false, [&] { params(g->elseParams); block(g->elseBody.get()); });
-                    return; }
-                case NK::WhenStmt: { auto* w = static_cast<WhenStmt*>(s); ex(w->cond.get()); block(w->body.get()); return; }
-                case NK::ClassDecl: {
-                    auto* c = static_cast<ClassDecl*>(s);
-                    ex(c->nameExpr.get()); ex(c->verExpr.get()); ex(c->authExpr.get()); ex(c->apiExpr.get());
-                    inner([&] {
-                        params(c->roleParams);
-                        for (auto& ra : c->roleArgs) for (auto& x : ra.second) ex(x.get());
-                        for (auto& tr : c->userTraits) ex(tr.second.get());
-                        body(c->body);
-                    });
-                    return; }
-                case NK::EnumDecl: ex(static_cast<EnumDecl*>(s)->values.get()); return;
-                case NK::NamedRegexDecl: rwReachText_.push_back(static_cast<NamedRegexDecl*>(s)->pattern); return;
-                case NK::SubsetDecl: inner([&] { ex(static_cast<SubsetDecl*>(s)->where.get()); }); return;
-                default: rwReachUnknown_ = true; return;
-            }
-        };
-        body(prog);
-    }
-    // Can this variable be moved into an `is rw` call's argument list?
-    bool rwMovable(const VarExpr* v) const {
-        if (rwReachUnknown_ || v->declare || v->nativeIntRead || v->nativeNumRead || v->nativeStrRead) return false;
-        const std::string& n = v->name;
-        if (n.size() < 2 || n[0] != '$' || !(nameLetterAt(n, 1) || n[1] == '_')) return false;
-        if (rwReach_.count(n) || rwAmbiguous_.count(n)) return false;
-        auto it = rwUseDecl_.find(v);
-        if (it == rwUseDecl_.end() || rwReachDecl_.count(it->second)) return false;
-        for (auto& t : rwReachText_) if (t.find(n) != std::string::npos) return false;
-        return true;
-    }
+    RwReachAnalysis rwReach_;
     std::map<std::string, int> fastSubs; // -O: fixed-arity subs with direct Value params (name -> arity)
     bool optimize_ = false;              // -O codegen pass enabled
     bool evalCut_ = false;               // --slim cut eval: an EVAL only throws, so sees no topic
@@ -818,7 +572,7 @@ struct Codegen {
     void markParams(const std::vector<Param>& ps) {
         for (const Param& p : ps) {
             if (p.name.size() < 2) continue;
-            const std::string bare = placeholderBare(p.name);   // `$x` writes `$^x` too
+            const std::string bare = codegenPlaceholderBare(p.name);   // `$x` writes `$^x` too
             // (a typed one is bound with no Scalar around it, as the binder binds it)
             if (p.name[0] == '$' && !p.type.empty() && p.type != "Any" && p.type != "Mu" && !p.isRw && !p.isCopy && !p.isRaw)
                 bareParams_.insert(p.name);
@@ -1124,7 +878,7 @@ struct Codegen {
         return "([&]()->Value{ Value& __b = " + base + "; Value __k = " + ex(ix->index.get()) + "; " +
                (ask ? "if (rtNatArr(RT, __b)) { " + native + " }" + other : native) + " }())";
     }
-    static void refuseDeclTraits(const VarExpr* v) {
+    static void refuseDeclTraits(const VarExpr* v, bool stateTail = false) {
         // (a `start`'s own two are never emitted: its scope is made with them)
         if (v->name == "$/" || v->name == "$!") unsupported("a `my " + v->name + "`");
         const std::string& n = v->name;
@@ -1132,7 +886,7 @@ struct Codegen {
         // its block; a C++ local is made afresh each time — `for ^2 { state $n;
         // say $n++ }` printed 0 0 — and `(state $n)++` / `@a[$++]` named a
         // local nothing declared, failing the whole C++ build
-        if (v->d().declScope == "state") unsupported("a `state` variable");
+        if (v->d().declScope == "state" && !stateTail) unsupported("a `state` variable");
         if (n == "$_") unsupported("a declared `$_` (the topic reads ignored it)");
         // (a full-width native array compiles: rtNativeArrayNew, its words kept)
         if (!n.empty() && (n[0] == '@' || n[0] == '%') && !v->d().declType.empty() &&
@@ -1290,6 +1044,7 @@ struct Codegen {
     // transpileToCpp only, so a module routine never takes the shortcut below.
     const Program* prog_ = nullptr;
     std::string srcText_;
+    bool readsPod_ = false;
     // Does the source bind `n` as a routine or a sigilless term anywhere —
     // `sub n`, `&n`, `\n`, `constant n`, `term:<n>`? A text scan, so it says yes
     // to a mention in a comment or a string too, which only costs the shortcut.
@@ -1431,10 +1186,13 @@ struct Codegen {
     std::string capture(const std::function<void()>& emit) {
         std::ostringstream tmp;
         std::swap(out, tmp);   // out is now empty; tmp holds prior content
+        struct Restore {
+            std::ostringstream& out;
+            std::ostringstream& previous;
+            ~Restore() { std::swap(out, previous); }
+        } restore{out, tmp};
         emit();
-        std::string body = out.str();
-        std::swap(out, tmp);   // restore prior content to out
-        return body;
+        return out.str();
     }
 
     static bool hasWhatever(Expr* e) { return codegenHasWhatever(e); }   // (codegen/Whatever.cpp)
@@ -1463,8 +1221,26 @@ struct Codegen {
     static bool rxValueLit(Expr* e) {
         return e && e->kind == NK::RegexLit && !static_cast<RegexLit*>(e)->isM;
     }
+    std::string boundRegex(const RegexLit* rl) {
+        const auto* captured = rwReach_.regexBindings(rl);
+        if (!captured) return {};
+        std::string bindings;
+        for (const auto& [name, binding] : *captured) {
+            std::string value;
+            if (binding.cell) {
+                if (std::find(cellsLive_.begin(), cellsLive_.end(), name) == cellsLive_.end()) return {};
+                value = "Value::cellHolder(__c" + mangleVar(name) + ")";
+            } else {
+                VarExpr v(name);
+                value = ex(&v);
+            }
+            bindings += (bindings.empty() ? "" : ", ") + std::string("{") + cesc(name) + ", " + value + "}";
+        }
+        return "RT.regexWithBindings(" + cesc(rl->pattern) + ", {" + bindings + "})";
+    }
     std::string rxValue(Expr* e) {
         auto* rl = static_cast<RegexLit*>(e);
+        if (std::string bound = boundRegex(rl); !bound.empty()) return bound;
         requireEngineOnlyRegex(rl->pattern, "a regex");
         return rl->declKind.empty() ? "Value::regex(" + cesc(rl->pattern) + ")"   // (an anonymous `rule {…}` keeps its kind)
              : "([]{ Value r = Value::regex(" + cesc(rl->pattern) + "); r.hashKind = " + cesc(rl->declKind) + "; return r; }())";
@@ -1687,6 +1463,7 @@ struct Codegen {
     // envSubs, by BodyScope and DeclScope, which put it back on the way out.
     struct LexDirect { std::string weak; int arity; };
     std::map<std::string, LexDirect> lexDirect_;
+    std::set<const UseStmt*> scopedRequires_;
     // a labelled native loop being emitted (loopLabels_, below)
     struct LoopLabel { std::string label, nextAt, lastAt; bool usedNext = false, usedLast = false; };
     struct BodyScope {
@@ -1727,6 +1504,26 @@ struct Codegen {
     // recursion resolve through the runtime env). Names enter envSubs before any
     // body is emitted so mutually-recursive subs call each other via the env.
     void hoistLexicalSubs(const std::vector<StmtPtr>& stmts, int ind, bool programTop = false) {
+        std::set<std::string> imports;
+        if (!programTop && !moduleMode_) {
+            for (auto& st : stmts) {
+                if (st->kind != NK::UseStmt) continue;
+                auto* require = static_cast<UseStmt*>(st.get());
+                if (!scopedRoutineRequire(*require)) continue;
+                for (const auto& name : require->importArgs) {
+                    if (!imports.insert(name).second)
+                        unsupported("repeated require bindings in the same scope");
+                    if (codeVars.count(name.substr(1)) || envSubs.count(name.substr(1)))
+                        unsupported("a require binding shadowing a lexical routine");
+                    // A closure declared before the require must observe the
+                    // eventual binding, so it captures the slot as a cell.
+                    const bool added = cellVars_.insert(name).second;
+                    line(ind, declVar(name, "Value::typeObj(\"Callable\")") + ";");
+                    if (added) cellVars_.erase(name);
+                }
+                scopedRequires_.insert(require);
+            }
+        }
         auto lexical = [&](Stmt* st) -> SubDecl* {
             if (st->kind != NK::SubDecl) return nullptr;
             auto* d = static_cast<SubDecl*>(st);
@@ -1738,6 +1535,7 @@ struct Codegen {
         bool anyLexical = false;
         for (auto& st : stmts)
             if (SubDecl* d = lexical(st.get())) {
+                if (imports.count("&" + d->name)) unsupported("a require binding colliding with a declared routine");
                 if (d->isMulti) unsupported("a nested multi sub");
                 // (its Code object is ONE env slot by name: a closure handed out reached the latest instance's)
                 if (moduleMode_ || (!routineRef_.empty() && nestedSubUnsafe(stmts, d, topVars_, outerRoutine_)))
@@ -1851,77 +1649,6 @@ struct Codegen {
         }
     }
 
-    void collectClosureLocals(const std::vector<StmtPtr>& body, std::set<std::string>& out) {
-        std::function<void(Expr*)> ex = [&](Expr* e) {
-            if (!e) return;
-            if (e->kind == NK::VarExpr) { auto* v = static_cast<VarExpr*>(e); if (v->declare && v->name.size() > 1) out.insert(v->name); return; }
-            if (e->kind == NK::Assign) { auto* a = static_cast<Assign*>(e); ex(a->target.get()); ex(a->value.get()); return; }
-            if (e->kind == NK::ListExpr) { for (auto& it : static_cast<ListExpr*>(e)->items) ex(it.get()); return; }
-            if (e->kind == NK::Binary) { auto* b = static_cast<Binary*>(e); ex(b->lhs.get()); ex(b->rhs.get()); return; }
-            if (e->kind == NK::Unary) { ex(static_cast<Unary*>(e)->operand.get()); return; }
-            // do NOT descend into a nested BlockExpr — it has its own scope
-        };
-        std::function<void(Stmt*)> st = [&](Stmt* s) {
-            if (!s) return;
-            switch (s->kind) {
-                case NK::ExprStmt: ex(static_cast<ExprStmt*>(s)->e.get()); break;
-                case NK::IfStmt: { auto* f = static_cast<IfStmt*>(s); for (auto& br : f->branches) { ex(br.first.get()); collectClosureLocals(br.second->stmts, out); } if (f->elseBlock) collectClosureLocals(f->elseBlock->stmts, out); break; }
-                case NK::WhileStmt: case NK::LoopStmt: case NK::RepeatStmt: case NK::ForStmt: case NK::Block: case NK::GivenStmt: case NK::WhenStmt: {
-                    // loop/block scopes: their inner `my` doesn't leak, but a `my` here
-                    // is still local to the closure body — collect conservatively.
-                    if (s->kind == NK::Block) collectClosureLocals(static_cast<Block*>(s)->stmts, out);
-                    break;
-                }
-                default: break;
-            }
-        };
-        for (auto& s : body) st(s.get());
-    }
-    bool exprAssignsCaptured(Expr* e, const std::set<std::string>& local) {
-        if (!e) return false;
-        auto isCapturedTarget = [&](Expr* t) -> bool {
-            if (t->kind != NK::VarExpr) return false;
-            auto* v = static_cast<VarExpr*>(t);
-            if (v->declare) return false;
-            const std::string& n = v->name;
-            if (n.size() < 2 || !(n[0] == '$' || n[0] == '@' || n[0] == '%')) return false;
-            if (!(nameLetterAt(n, 1) || n[1] == '_')) return false; // skip $*/$!//etc.
-            return !local.count(n) && !topVars_.count(n); // captured enclosing local
-        };
-        switch (e->kind) {
-            case NK::Assign: { auto* a = static_cast<Assign*>(e); if (a->op.size() && a->op.back() == '=' && a->op != "==" && a->op != "!=" && a->op != ">=" && a->op != "<=" && isCapturedTarget(a->target.get())) return true; return exprAssignsCaptured(a->value.get(), local); }
-            case NK::Unary: { auto* u = static_cast<Unary*>(e); if ((u->op == "++" || u->op == "--") && isCapturedTarget(u->operand.get())) return true; return exprAssignsCaptured(u->operand.get(), local); }
-            case NK::Binary: { auto* b = static_cast<Binary*>(e); return exprAssignsCaptured(b->lhs.get(), local) || exprAssignsCaptured(b->rhs.get(), local); }
-            case NK::Ternary: { auto* t = static_cast<Ternary*>(e); return exprAssignsCaptured(t->cond.get(), local) || exprAssignsCaptured(t->then.get(), local) || exprAssignsCaptured(t->els.get(), local); }
-            case NK::Call: { auto* c = static_cast<Call*>(e); for (auto& x : c->args) if (exprAssignsCaptured(x.get(), local)) return true; return false; }
-            case NK::NqpOp: { for (auto& x : static_cast<NqpOp*>(e)->args) if (exprAssignsCaptured(x.get(), local)) return true; return false; }
-            case NK::MethodCall: { auto* m = static_cast<MethodCall*>(e); if (m->mutate && isCapturedTarget(m->inv.get())) return true; if (exprAssignsCaptured(m->inv.get(), local)) return true; for (auto& x : m->args) if (exprAssignsCaptured(x.get(), local)) return true; return false; }
-            case NK::ListExpr: { for (auto& x : static_cast<ListExpr*>(e)->items) if (exprAssignsCaptured(x.get(), local)) return true; return false; }
-            case NK::Index: { auto* ix = static_cast<Index*>(e); return exprAssignsCaptured(ix->base.get(), local) || (ix->index && exprAssignsCaptured(ix->index.get(), local)); }
-            default: return false;
-        }
-    }
-    bool stmtAssignsCaptured(Stmt* s, const std::set<std::string>& local) {
-        if (!s) return false;
-        switch (s->kind) {
-            case NK::ExprStmt: return exprAssignsCaptured(static_cast<ExprStmt*>(s)->e.get(), local);
-            case NK::ReturnStmt: { auto* r = static_cast<ReturnStmt*>(s); return r->value && exprAssignsCaptured(r->value.get(), local); }
-            case NK::IfStmt: { auto* f = static_cast<IfStmt*>(s); for (auto& br : f->branches) { if (exprAssignsCaptured(br.first.get(), local)) return true; for (auto& x : br.second->stmts) if (stmtAssignsCaptured(x.get(), local)) return true; } if (f->elseBlock) for (auto& x : f->elseBlock->stmts) if (stmtAssignsCaptured(x.get(), local)) return true; return false; }
-            case NK::WhileStmt: case NK::LoopStmt: case NK::RepeatStmt: case NK::ForStmt: { auto* b = loopBodyOf(s); if (b) for (auto& x : b->stmts) if (stmtAssignsCaptured(x.get(), local)) return true; return false; }
-            case NK::Block: { for (auto& x : static_cast<Block*>(s)->stmts) if (stmtAssignsCaptured(x.get(), local)) return true; return false; }
-            case NK::GivenStmt: { auto* g = static_cast<GivenStmt*>(s); if (g->body) for (auto& x : g->body->stmts) if (stmtAssignsCaptured(x.get(), local)) return true; return false; }
-            default: return false;
-        }
-    }
-    Block* loopBodyOf(Stmt* s) {
-        switch (s->kind) {
-            case NK::WhileStmt: return static_cast<WhileStmt*>(s)->body.get();
-            case NK::LoopStmt: return static_cast<LoopStmt*>(s)->body.get();
-            case NK::RepeatStmt: return static_cast<RepeatStmt*>(s)->body.get();
-            case NK::ForStmt: return static_cast<ForStmt*>(s)->body.get();
-            default: return nullptr;
-        }
-    }
     // The value a block-final `if`/`with` without an `else` gives when nothing
     // fires: Empty, as the interpreter's (`.map({ $_ if $_ > 2 })` skips the
     // rest; Nil put a Nil per element in). Anything else seeds Nil.
@@ -1954,10 +1681,8 @@ struct Codegen {
     void checkClosureCapture(const std::vector<StmtPtr>& body, const std::set<std::string>& seedLocal) {
         std::set<std::string> local = seedLocal;
         for (auto& n : cellVars_) local.insert(n); // promoted: mutation is fine
-        collectClosureLocals(body, local);
-        for (auto& s : body)
-            if (stmtAssignsCaptured(s.get(), local))
-                unsupported("a closure that mutates a captured local variable");
+        if (closureAssignsCaptured(body, std::move(local), topVars_))
+            unsupported("a closure that mutates a captured local variable");
     }
 
     // ---- shared-cell promotion for mutated closure captures ----
@@ -1969,123 +1694,25 @@ struct Codegen {
     // int lanes) keeps using the plain name through the reference.
     std::set<std::string> cellVars_;   // names needing cells in the current function scope
     std::set<std::string> readCaptures_; // names a nested closure merely READS from this scope
-    // Names the function body itself writes, outside every closure. One a
-    // closure reads must be a cell too: by value, the closure would keep the
-    // value the variable had when it was made, and never see a later write.
-    std::set<std::string> outerWrites_;
     std::vector<std::string> cellsLive_; // cells declared so far (emission order), Raku names
-    // Collect names assigned inside any (transitively) nested closure, that are
-    // not local to that closure — i.e. mutated captures.
-    void collectMutatedCaptures(const std::vector<StmtPtr>& body, std::set<std::string> local,
-                                bool inClosure, std::set<std::string>& out) {
-        auto record = [&](Expr* t) {
-            if (!t) return;
-            if (!inClosure) {   // a write outside every closure: see outerWrites_
-                while (t && t->kind == NK::Index) t = static_cast<Index*>(t)->base.get();
-                if (t && t->kind == NK::VarExpr && !static_cast<VarExpr*>(t)->declare)
-                    outerWrites_.insert(static_cast<VarExpr*>(t)->name);
-                return;
-            }
-            // Mutating THROUGH a subscript mutates the variable: `%bag{$k}++`,
-            // `@result[$i] += 1`, `@ready[$p].push(…)` all write to the container.
-            // Only a bare VarExpr counted before, so a hash or array a closure
-            // updated by key was not made a cell — it was captured by value, came
-            // out `const` inside the lambda, and the generated C++ would not
-            // compile ("binding reference of type Value& to const Value").
-            while (t->kind == NK::Index) t = static_cast<Index*>(t)->base.get();
-            if (!t || t->kind != NK::VarExpr) return;
-            auto* v = static_cast<VarExpr*>(t);
-            if (v->declare) return;
-            const std::string& n = v->name;
-            if (n == "$_") return; // topics rebind per closure; keep the old error path
-            if (n.size() < 2 || !(n[0] == '$' || n[0] == '@' || n[0] == '%')) return;
-            if (!(nameLetterAt(n, 1) || n[1] == '_')) return;
-            if (!local.count(n) && !topVars_.count(n)) out.insert(n);
-        };
-        std::function<void(Expr*)> we = [&](Expr* e) {
-            if (!e) return;
-            switch (e->kind) {
-                case NK::VarExpr: {
-                    auto* v = static_cast<VarExpr*>(e);
-                    if (v->declare) { local.insert(v->name); break; }
-                    // A closure that only READS an enclosing local still needs it
-                    // to be a shared cell when the closure is installed ABOVE the
-                    // declaration (a lexical sub is installed at block entry): a
-                    // by-value capture would freeze the slot as it was — undefined.
-                    if (inClosure && !local.count(v->name) && !topVars_.count(v->name) &&
-                        v->name.size() > 1 && (v->name[0] == '$' || v->name[0] == '@' || v->name[0] == '%'))
-                        readCaptures_.insert(v->name);
-                    break; }
-                case NK::Assign: { auto* a = static_cast<Assign*>(e);
-                    if (a->op.size() && a->op.back() == '=' && a->op != "==" && a->op != "!=" && a->op != ">=" && a->op != "<=") record(a->target.get());
-                    we(a->target.get()); we(a->value.get()); break; }
-                case NK::Unary: { auto* u = static_cast<Unary*>(e);
-                    if (u->op == "++" || u->op == "--") record(u->operand.get());
-                    we(u->operand.get()); break; }
-                case NK::Binary: { auto* b = static_cast<Binary*>(e); we(b->lhs.get()); we(b->rhs.get()); break; }
-                case NK::Ternary: { auto* t = static_cast<Ternary*>(e); we(t->cond.get()); we(t->then.get()); we(t->els.get()); break; }
-                case NK::Call: { auto* c = static_cast<Call*>(e); if (c->callee) we(c->callee.get()); for (auto& x : c->args) we(x.get()); break; }
-                case NK::NqpOp: { for (auto& x : static_cast<NqpOp*>(e)->args) we(x.get()); break; }
-                case NK::MethodCall: { auto* m = static_cast<MethodCall*>(e);
-                    if (m->mutate) record(m->inv.get());
-                    we(m->inv.get()); for (auto& x : m->args) we(x.get()); break; }
-                case NK::ListExpr: for (auto& x : static_cast<ListExpr*>(e)->items) we(x.get()); break;
-                case NK::ArrayLit: for (auto& x : static_cast<ArrayLit*>(e)->items) we(x.get()); break;
-                // `"$i:$t"` mentions two variables: a closure captures them as
-                // surely as `$i ~ ":" ~ $t` would
-                case NK::InterpStr: for (auto& x : static_cast<InterpStr*>(e)->parts) we(x.get()); break;
-                case NK::Index: { auto* ix = static_cast<Index*>(e); we(ix->base.get()); if (ix->index) we(ix->index.get()); break; }
-                case NK::Pair: { auto* p = static_cast<PairExpr*>(e); if (p->value) we(p->value.get()); break; }
-                case NK::Range: { auto* r = static_cast<RangeExpr*>(e); we(r->from.get()); we(r->to.get()); break; }
-                case NK::BlockExpr: { // a nested closure: ONLY its own params/placeholders
-                    // (and its own `my`s, inserted during the recursive walk) are local
-                    // to it — everything else it assigns is a mutated capture.
-                    auto* be = static_cast<BlockExpr*>(e);
-                    std::set<std::string> inner;
-                    for (auto& p : be->params) if (!p.name.empty()) inner.insert(p.name);
-                    for (auto& ph : computePlaceholders(be->body)) insertName(inner, ph);
-                    collectMutatedCaptures(be->body, inner, /*inClosure=*/true, out);
-                    break; }
-                default: break;
-            }
-        };
-        std::function<void(Stmt*)> ws = [&](Stmt* s) {
-            if (!s) return;
-            switch (s->kind) {
-                case NK::ExprStmt: we(static_cast<ExprStmt*>(s)->e.get()); break;
-                case NK::ReturnStmt: { auto* r = static_cast<ReturnStmt*>(s); if (r->value) we(r->value.get()); break; }
-                case NK::IfStmt: { auto* f = static_cast<IfStmt*>(s);
-                    for (auto& br : f->branches) { we(br.first.get()); for (auto& x : br.second->stmts) ws(x.get()); }
-                    if (f->elseBlock) for (auto& x : f->elseBlock->stmts) ws(x.get()); break; }
-                case NK::WhileStmt: { auto* w = static_cast<WhileStmt*>(s); we(w->cond.get()); for (auto& x : w->body->stmts) ws(x.get()); break; }
-                case NK::ForStmt: { auto* f = static_cast<ForStmt*>(s); we(f->list.get());
-                    for (auto& n : f->vars) local.insert(n);
-                    for (auto& x : f->body->stmts) ws(x.get()); break; }
-                case NK::GivenStmt: { auto* g = static_cast<GivenStmt*>(s); we(g->topic.get()); if (g->body) for (auto& x : g->body->stmts) ws(x.get()); break; }
-                case NK::WhenStmt: { auto* w = static_cast<WhenStmt*>(s); if (w->cond) we(w->cond.get()); if (w->body) for (auto& x : w->body->stmts) ws(x.get()); break; }
-                case NK::Block: for (auto& x : static_cast<Block*>(s)->stmts) ws(x.get()); break;
-                case NK::SubDecl: { // a lexical sub is a closure over the enclosing scope
-                    auto* d = static_cast<SubDecl*>(s);
-                    if (d->isMethod) break;
-                    std::set<std::string> inner; // its own params only — see BlockExpr note
-                    for (auto& p : sigOf(d)) if (!p.name.empty()) insertName(inner, p.name);
-                    collectMutatedCaptures(d->body, inner, /*inClosure=*/true, out);
-                    break; }
-                default: {
-                    if (Block* b = loopBodyOf(s)) for (auto& x : b->stmts) ws(x.get());
-                    break; }
-            }
-        };
-        for (auto& s : body) ws(s.get());
-    }
     // Run the analysis at a function-body boundary and install the result.
     void analyzeCells(const std::vector<StmtPtr>& body, const std::set<std::string>& params) {
-        std::set<std::string> out;
-        readCaptures_.clear();
-        outerWrites_.clear();
-        collectMutatedCaptures(body, params, /*inClosure=*/false, out);
-        for (auto& n : out) cellVars_.insert(n);
-        for (auto& n : readCaptures_) if (outerWrites_.count(n)) cellVars_.insert(n);
+        auto captures = analyzeClosureCaptures(body, params, topVars_,
+            [this](const SubDecl* d) -> const std::vector<Param>& { return sigOf(d); });
+        readCaptures_ = std::move(captures.reads);
+        for (const auto& name : captures.mutated) cellVars_.insert(name);
+        for (const auto& name : readCaptures_) if (captures.outerWrites.count(name)) cellVars_.insert(name);
+        if (rwReach_.hasRegexCells()) {
+            std::function<void(Node*)> visit = [&](Node* n) {
+                if (!n) return;
+                if (n->kind == NK::VarExpr) {
+                    auto* v = static_cast<VarExpr*>(n);
+                    if (rwReach_.needsRegexCell(v)) cellVars_.insert(v->name);
+                }
+                forEachAstChild(n, visit);
+            };
+            for (const auto& s : body) visit(s.get());
+        }
     }
     // Declaration text for a possibly-cell local; used by every decl site.
     // `my @a[3;2]` — the initialiser for a SHAPED declaration, or "" when the
@@ -2202,7 +1829,9 @@ struct Codegen {
         if (cellVars_.count(rakuName)) {
             if (std::find(cellsLive_.begin(), cellsLive_.end(), rakuName) == cellsLive_.end())
                 cellsLive_.push_back(rakuName);
-            return "auto __c" + v + " = std::make_shared<Value>(" + init + "); Value& " + v + " = *__c" + v;
+            // Env::find reads the live contents of a captured regex cell.
+            const char* allocate = rwReach_.needsRegexCell(rakuName) ? "makePayload<Value>" : "std::make_shared<Value>";
+            return "auto __c" + v + " = " + allocate + "(" + init + "); Value& " + v + " = *__c" + v;
         }
         return byRef ? "Value __s" + v + " = " + init + "; Value& " + v + " = __s" + v : "Value " + v + " = " + init;
     }
@@ -2286,7 +1915,7 @@ struct Codegen {
         Nest __nest{this, 's'};
         RoutineScope __rs{this, ""};
         std::set<std::string> params;
-        for (auto& p : sigOf(d)) if (!p.name.empty()) insertName(params, p.name);
+        for (auto& p : sigOf(d)) if (!p.name.empty()) insertCodegenName(params, p.name);
         checkClosureCapture(d->body, params); // against the OUTER scope's cells
         std::vector<std::string> outerCells = cellsLive_;
         BodyScope __bs{this, /*closure=*/false};
@@ -2470,7 +2099,7 @@ struct Codegen {
                                                           : std::vector<std::string>{};
         refuseRedeclaredPlaceholders(phs, be->body);
         std::set<std::string> own;
-        for (auto& ph : phs) insertName(own, ph);
+        for (auto& ph : phs) insertCodegenName(own, ph);
         for (auto& p : be->params) if (!p.name.empty()) own.insert(p.name);
         // `@_` / `%_` without a signature: an anonymous `sub` binds its own, as
         // sigOf gives a named one; a plain block's are the interpreter's to decide
@@ -2491,7 +2120,7 @@ struct Codegen {
                 for (auto& ph : phs) if (ph.size() > 2 && ph[1] == ':') anyNamed = true;
                 size_t k = 0;
                 for (auto& ph : phs) {
-                    if (ph[0] == '$') { readonlyVars_.insert(ph); readonlyVars_.insert(placeholderBare(ph)); }   // (read-only, as `$a` is)
+                    if (ph[0] == '$') { readonlyVars_.insert(ph); readonlyVars_.insert(codegenPlaceholderBare(ph)); }   // (read-only, as `$a` is)
                     const std::string v = "Value " + mangleVar(ph) + " = ";
                     if (ph.size() > 2 && ph[1] == ':')
                         line(0, v + bindAs(ph[0], "rtNamed(__a, " + cesc(ph.substr(2)) + ")") + ";");
@@ -2604,8 +2233,35 @@ struct Codegen {
         return false;
     }
 
+    std::map<const Expr*, std::string> initValues_;
+
+    static Unary* initDeclaration(Stmt* stmt) {
+        if (!stmt || stmt->kind != NK::ExprStmt) return nullptr;
+        const auto* expr = static_cast<const ExprStmt*>(stmt)->e.get();
+        if (!expr || expr->kind != NK::Assign) return nullptr;
+        const auto* assignment = static_cast<const Assign*>(expr);
+        if (assignment->op != "=" || !assignment->target || assignment->target->kind != NK::VarExpr ||
+            !assignment->value || assignment->value->kind != NK::Unary) return nullptr;
+        const auto* target = static_cast<const VarExpr*>(assignment->target.get());
+        if (!target->declare || target->name.empty() || target->name[0] != '$') return nullptr;
+        auto* init = static_cast<Unary*>(assignment->value.get());
+        if (init->op != "do" || !init->operand || init->operand->kind != NK::BlockExpr ||
+            static_cast<const BlockExpr*>(init->operand.get())->phaser != "INIT") return nullptr;
+        return init;
+    }
+
+    void emitInitValue(Unary* init, int ind) {
+        auto& phase = static_cast<BlockExpr*>(init->operand.get())->phaser;
+        struct RestorePhase { std::string& phase; ~RestorePhase() { phase = "INIT"; } } restore{phase};
+        phase.clear();
+        const std::string slot = gensym("__initValue");
+        line(ind, "Value " + slot + " = " + ex(init) + ";");
+        initValues_.emplace(init, slot);
+    }
+
     // ---- expressions: return a C++ expression string of type Value ----
     std::string ex(Expr* e) {
+        if (auto init = initValues_.find(e); init != initValues_.end()) return init->second;
         if (e == preEvalNode_) return preEvalCode_;   // already evaluated (emitCtlPath)
         if (e == preKeyNode_) return preKeyCode_;     // (runtimeSlice)
         if (tryHere_ && e != fatalSkip_ && fatalCallSite(e)) {   // (under a `try`: see tryHere_)
@@ -2733,14 +2389,11 @@ struct Codegen {
                 if ((v->name.size() > 1 && v->name[1] == '*') || v->name == "$!" || v->name == "$/")
                     return "RT.dynVar(" + cesc(v->name) + ")"; // resolved from the live env at runtime
                 if (v->name == "$?FILE") return "Value::str(RT.srcFile_)";       // compile-time constant ($?LINE answered above)
-                // The twigils that have no compiled form. `=` (a unit's pod) and
-                // `~` (a slang) were missing here, and missing meant SILENTLY
-                // falling through to varRef below — which emitted a reference to
-                // a local nothing had declared, so `--exe` on any program using
-                // `$=pod` failed in the C++ compiler with "use of undeclared
-                // identifier 'v_s_3dpod'" against generated code the author never
-                // wrote. That is issue #32's shape, and the answer is the same:
-                // name the construct and let the bundling fallback take it.
+                if (!moduleMode_ && (v->name == "$=pod" || v->name == "@=pod")) {
+                    readsPod_ = true;
+                    return "Value::array(RT.podDomNow())";
+                }
+                // Refuse the remaining compiler variables without a native form.
                 if (v->name.size() > 1 && (v->name[1] == '?' || v->name[1] == '!' ||
                                            v->name[1] == '=' || v->name[1] == '~'))
                     unsupported("special/dynamic variable '" + v->name + "'");
@@ -2797,9 +2450,13 @@ struct Codegen {
                      + (r->exFrom ? "true" : "false") + ", " + (r->exTo ? "true" : "false") + ")";
             }
             case NK::RegexLit: {
-                requireEngineOnlyRegex(static_cast<RegexLit*>(e)->pattern, "a regex");
+                auto* rl = static_cast<RegexLit*>(e);
                 std::string topic = topics.empty() ? "RT.dynVar(\"$_\")" : topics.back();
-                return "RT.regexMatch((" + topic + ").toStr(), " + cesc(static_cast<RegexLit*>(e)->pattern) + ")";
+                if (std::string bound = boundRegex(rl); !bound.empty())
+                    return "([&]()->Value{ Value __rx = " + bound + "; return RT.regexMatch((" +
+                           topic + ").toStr(), __rx.s, &__rx); }())";
+                requireEngineOnlyRegex(rl->pattern, "a regex");
+                return "RT.regexMatch((" + topic + ").toStr(), " + cesc(rl->pattern) + ")";
             }
             case NK::SubstLit: { // bare s/// (or tr///): mutates the topic, like `$_ ~~ s///`
                 auto* sub = static_cast<SubstLit*>(e);
@@ -2994,6 +2651,7 @@ struct Codegen {
                     if (u->operand->kind == NK::BlockExpr) { CellScope __cs{this}; DeclScope __ds{this};   // …and a block, whose `my`s are its own
                         auto* be = static_cast<BlockExpr*>(u->operand.get());
                         body = capture([&]() {
+                            if (emitCatchSequence(be->body, 0)) return;
                             for (size_t i = 0; i < be->body.size(); i++) {
                                 Stmt* s = be->body[i].get();
                                 if (bodyLeave(be->body, i)) continue;
@@ -3156,9 +2814,14 @@ struct Codegen {
                 }
                 // smartmatch against a regex literal: `$x ~~ /.../`
                 if ((b->op == "~~" || b->op == "!~~") && b->rhs->kind == NK::RegexLit) {
-                    requireEngineOnlyRegex(static_cast<RegexLit*>(b->rhs.get())->pattern, "a regex");
                     // (the interpreter's own: a junction autothreads, a list matches by element)
                     auto* rl = static_cast<RegexLit*>(b->rhs.get());
+                    if (std::string bound = boundRegex(rl); !bound.empty())
+                        return "([&]()->Value{ Value __subject = " + ex(b->lhs.get()) +
+                               "; return RT.regexLitMatch(" + cesc(b->op) +
+                               ", __subject, RT.closedRegexSource(" + bound + "), " +
+                               (rl->isM ? "true" : "false") + "); }())";
+                    requireEngineOnlyRegex(rl->pattern, "a regex");
                     return "RT.regexLitMatch(" + cesc(b->op) + ", " + ex(b->lhs.get()) + ", " +
                            cesc(rl->pattern) + ", " + (rl->isM ? "true" : "false") + ")";
                 }
@@ -3508,7 +3171,7 @@ struct Codegen {
                                     if (!lv) continue;
                                     checkWritable(a);   // Rakudo: "expected a writable container"
                                     refuseConstrainedWrite(a, "an `is rw` argument's write-back");
-                                    const bool mv = a->kind == NK::VarExpr && rwMovable(static_cast<VarExpr*>(a)) &&
+                                    const bool mv = a->kind == NK::VarExpr && rwReach_.movable(static_cast<VarExpr*>(a)) &&
                                                     seen[static_cast<VarExpr*>(a)->name] == 1;
                                     (mv ? moved : copied).push_back({i, lvalueExpr(a)});
                                 }
@@ -3877,11 +3540,12 @@ struct Codegen {
     // A routine body's LEAVE (true when body[i] is one) runs however it is left, also by an error
     // BEFORE it, which a guard armed after other statements would miss: then it stays interpreted
     std::set<const Stmt*> armedLeaves_;   // LEAVEs armed at their routine's start (leaveReadsEarlier)
-    bool bodyLeave(const std::vector<StmtPtr>& body, size_t i) {
+    bool bodyLeave(const std::vector<StmtPtr>& body, size_t i,
+                   const std::set<const VarExpr*>& earlyLocals = {}) {
         if (i == 0)   // (in order, so they run in reverse as written; up to the first that cannot move)
             for (size_t j = 0; j < body.size(); j++)
                 if (isLeaveBlock(body[j].get())) {
-                    if (leaveReadsEarlier(body, j)) break;
+                    if (leaveReadsEarlier(body, j, earlyLocals)) break;
                     armedLeaves_.insert(body[j].get());
                     out << leaveGuard(leaveInner(static_cast<Block*>(body[j].get()), 1), 1);
                 }
@@ -3946,6 +3610,17 @@ struct Codegen {
         }
     }
 
+    bool emitCatchSequence(const std::vector<StmtPtr>& body, int ind) {
+        if (std::none_of(body.begin(), body.end(), [](const StmtPtr& s) {
+            return s && s->kind == NK::Block && static_cast<const Block*>(s.get())->isCatch;
+        })) return false;
+        const std::string result = gensym("__catchResult");
+        line(ind, "Value " + result + " = Value::nil();");
+        emitSeq(body, ind, false, &result);
+        line(ind, "return " + result + ";");
+        return true;
+    }
+
     // Emit a statement sequence, honouring phasers: entry phasers first, the
     // body, then exit phasers (reverse); top-level END phasers are deferred.
     // The MATCHER side of a smartmatch — the right of `~~`, the condition of a
@@ -3972,6 +3647,14 @@ struct Codegen {
         return "rtWhenMatch(RT, " + topic + ", " + matcher(c) + ")";
     }
 
+    void emitWhenBranch(WhenStmt* w, const std::string& topic, const std::string& done, int ind) {
+        if (w->isDefault) line(ind, "{");
+        else line(ind, "if (" + whenCond(topic, w->cond.get()) + ") {");
+        block(w->body.get(), ind + 1);
+        line(ind + 1, "goto " + done + ";");
+        line(ind, "}");
+    }
+
     // A CATCH handler: bind $_ to the exception and run its when/default chain
     // (first match wins); unmatched exceptions are swallowed, matching rakupp.
     void emitCatchHandler(Block* cb, int ind) {
@@ -3983,16 +3666,11 @@ struct Codegen {
         line(ind, "RT.dynVarRef(\"$!\") = " + exv + ";");
         topics.push_back(exv);
         for (auto& s : cb->stmts) {
-            if (s->kind == NK::WhenStmt) {
-                auto* w = static_cast<WhenStmt*>(s.get());
-                if (w->isDefault) line(ind, "{");
-                else line(ind, "if (" + whenCond(exv, w->cond.get()) + ") {");
-                block(w->body.get(), ind + 1);
-                line(ind + 1, "goto " + done + ";");
-                line(ind, "}");
-            } else stmt(s.get(), ind);
+            if (s->kind == NK::WhenStmt) emitWhenBranch(static_cast<WhenStmt*>(s.get()), exv, done, ind);
+            else stmt(s.get(), ind);
         }
         topics.pop_back();
+        line(ind, "throw;");  // No when/default branch handled this exception.
         line(ind, done + ": ;");
     }
 
@@ -4001,7 +3679,8 @@ struct Codegen {
     // (`dst`: the sequence is a block whose value is wanted, which is its last
     // statement's that is no phaser: blockValue)
     void emitSeq(const std::vector<StmtPtr>& stmts, int ind, bool topLevel = false, const std::string* dst = nullptr) {
-        std::vector<Block*> pre, post;
+        std::vector<Stmt*> pre;
+        std::vector<Block*> post;
         std::vector<size_t> postAt;   // where each exit phaser is written: before regular[postAt[i]]
         std::vector<Stmt*> regular;
         Block* catchBlk = nullptr;
@@ -4032,9 +3711,13 @@ struct Codegen {
                 if (ph == "END") { if (!topLevel) unsupported("a nested END phaser"); topLevelEnds.push_back(b); continue; }
                 if (!ph.empty()) unsupported("a " + ph + " phaser");
             }
+            if (topLevel && initDeclaration(s.get())) pre.push_back(s.get());
             regular.push_back(s.get());
         }
-        for (Block* b : pre) emitPhaserBody(b, ind);
+        for (Stmt* s : pre) {
+            if (auto* init = initDeclaration(s)) emitInitValue(init, ind);
+            else emitPhaserBody(static_cast<Block*>(s), ind);
+        }
         hoistLexicalSubs(stmts, ind, topLevel);
         // Exit phasers that are all LEAVEs are scope guards, so a block left by
         // `next`, `last`, `redo`, `return` or an exception runs them too
@@ -4577,6 +4260,15 @@ struct Codegen {
                         tags += (i ? ", " : "") + cesc(u->importArgs[i]);
                     tags += "}";
                 }
+                if (scopedRequires_.count(u)) {
+                    const std::string routines = gensym("__required");
+                    line(ind, "auto " + routines + " = RT.rtRequireRoutines(" + cesc(u->module) + tags + ");");
+                    for (size_t i = 0; i < u->importArgs.size(); ++i)
+                        line(ind, mangleVar(u->importArgs[i]) + " = " + routines + "[" + std::to_string(i) + "];");
+                    return;
+                }
+                if (!atTopLevel_ && u->isRequire && !u->importArgs.empty())
+                    throw CodegenError{"a scoped require with unsupported bindings", /*routineWide=*/true};
                 line(ind, "RT.rtUse(" + cesc(u->module) + ", " + arg +
                           (u->isNo || !tags.empty() || u->isRequire ? (u->isNo ? ", true" : ", false") : "") +
                           (u->isRequire ? (tags.empty() ? ", {}" : tags) + ", true" : tags) + ");");
@@ -4832,7 +4524,7 @@ struct Codegen {
                 // LEAVE {…} maps exactly to a C++ scope guard (runs on any exit,
                 // exceptions included)
                 if (b->phaser == "LEAVE") throw CodegenError{"a LEAVE among statements", true};   // (bodyLeave)
-                if (b->isCatch || !b->phaser.empty()) unsupported("phaser / CATCH block");
+                if (b->isCatch || !b->phaser.empty()) throw CodegenError{"phaser / CATCH block", false, s->line};
                 line(ind, "{"); block(b, ind + 1); line(ind, "}");
                 return;
             }
@@ -4879,6 +4571,16 @@ struct Codegen {
                 auto* nr = static_cast<NamedRegexDecl*>(s);
                 requireRuleSeesNoNativeVar(nr->pattern, "a named regex (" + nr->name + ")");
                 line(ind, "RT.registerNamedRegex(" + cesc(nr->name) + ", " + cesc(nr->pattern) + ", " + cesc(nr->kind) + ");");
+                if (!moduleMode_ && !mainline_) {
+                    // A callable with embedded code needs the interpreter's
+                    // lexical frame. Keep the existing registration only.
+                    try { requireEngineOnlyRegex(nr->pattern, "a named regex value"); }
+                    catch (const CodegenError&) { return; }
+                    // Give each activation its own callable in the native lexical scope.
+                    const std::string callable = "rtNamedRegexValue(RT, " + cesc(nr->name) + ", " +
+                                                 cesc(nr->pattern) + ", " + cesc(nr->kind) + ")";
+                    line(ind, declVar("&" + nr->name, callable) + ";");
+                }
                 return;
             }
             case NK::ForStmt:
@@ -4919,12 +4621,12 @@ struct Codegen {
             }
             if ((v->name == "$!" || v->name == "$/") && boundSpecials.count(v->name))
                 return mangleVar(v->name);
-            if ((v->name.size() > 1 && v->name[1] == '*' && v->name != "@*ARGS") || v->name == "$!" || v->name == "$/")
+            if ((v->name.size() > 1 && v->name[1] == '*') || v->name == "$!" || v->name == "$/")
                 // (`PROCESS::<$X> = …` installs it: dynVarRef, as declaring does)
                 return std::string(v->declare || v->processScoped ? "RT.dynVarRef(" : "RT.dynVarWrite(") + cesc(v->name) + ")";
             if (v->name == "$_")
                 return topics.empty() ? "RT.dynVarRef(\"$_\")" : topics.back();
-            if (v->name == "@*ARGS" || (v->name.size() && v->name[0] == '&') ||
+            if ((v->name.size() && v->name[0] == '&') ||
                 (v->name.size() > 1 && v->name[1] == '?'))
                 unsupported("assignment to '" + v->name + "'");
             refusePackageVar(v->name);
@@ -5388,6 +5090,25 @@ struct Codegen {
                 !mc->hyper && !mc->bang && !mc->methodExpr)
                 return "RT.fhSetOutBuffer(" + ex(mc->inv.get()) + ", " + rhs + ")";
         }
+        // A method can return a mutable Hash without exposing a writable
+        // scalar. Assign through the returned container's associative store.
+        if (a->op == "=" && tgt->kind == NK::Index) {
+            const auto* ix = static_cast<const Index*>(tgt);
+            if (ix->isHash && ix->adverb.empty() && !ix->multiDim && ix->index &&
+                ix->index->kind == NK::StrLit && ix->base->kind == NK::MethodCall)
+                return "([&]() -> Value { Value __rhs = " + rhs + "; Value __base = " +
+                       ex(ix->base.get()) + "; Value __key = " + ex(ix->index.get()) +
+                       R"cpp(; if (__base.hashKind == "Map" && __base.hash()) {
+                           const std::string __name = __key.toStr();
+                           throw RakuError{Value::typeObj("X::AdHoc"),
+                               (__base.hash()->count(__name) ? "Cannot change key '" : "Cannot add key '")
+                               + __name + "' in an immutable Map"};
+                       }
+                       if (__base.hashKind == "Set" || __base.hashKind == "Bag" || __base.hashKind == "Mix")
+                           throwImmutable(__base);
+                       RT.checkElemType(__base, __rhs);
+                       return RT.methodCall(__base, "ASSIGN-KEY", ValueList{__key, std::move(__rhs)}); }()))cpp";
+        }
         // `@a[$i; $j] = v` — ASSIGN-POS descends the dimensions and writes the
         // leaf, which is what the interpreter does with the same node.
         if (a->op == "=" && tgt->kind == NK::Index && static_cast<Index*>(tgt)->multiDim) {
@@ -5481,9 +5202,15 @@ struct Codegen {
         }
         if (a->op == "=" && tgt->kind == NK::MethodCall && !moduleMode_) {   // (the interpreter's own store: rtAccessorAssign)
             auto* mc = static_cast<MethodCall*>(tgt);
-            if (!mc->mutate && !mc->hyper && !mc->meta && mc->args.empty())
-                return "rtAccessorAssign(RT, " + lvalueExpr(mc->inv.get()) + ", " + (mc->methodExpr ? "(" + ex(mc->methodExpr.get()) +
-                       ").toStr()" : cesc(mc->method)) + ", " + rhs + ")";
+            if (!mc->mutate && !mc->hyper && !mc->meta && mc->args.empty()) {
+                const std::string name = mc->methodExpr ? "(" + ex(mc->methodExpr.get()) + ").toStr()" : cesc(mc->method);
+                // The inner method only supplies the receiver. Its return
+                // value need not itself be writable.
+                if (mc->inv->kind == NK::MethodCall)
+                    return "([&]() { Value __inv = " + ex(mc->inv.get()) +
+                           "; return rtAccessorAssign(RT, __inv, " + name + ", " + rhs + "); }())";
+                return "rtAccessorAssign(RT, " + lvalueExpr(mc->inv.get()) + ", " + name + ", " + rhs + ")";
+            }
         }
         if (a->op == "=") return lvalueExpr(tgt) + " = " + coerceFor(tgt, rhs, a->value.get());
         std::string binop = a->op.substr(0, a->op.size() - 1);  // strip '='
@@ -5614,6 +5341,17 @@ struct Codegen {
             if (bodyImplicitArgs(br.second->stmts) & 1) unsupported("`@_` in an `if` block");
         if (f->elseBlock && (bodyImplicitArgs(f->elseBlock->stmts) & 1)) unsupported("`@_` in an `else` block");
     }
+    ExprStmt* hoistModifierAssignment(const IfStmt* f, const Block* body, int ind) {
+        if (!f->modifier || !body || body->stmts.size() != 1 || body->stmts[0]->kind != NK::ExprStmt)
+            return nullptr;
+        auto* statement = static_cast<ExprStmt*>(body->stmts[0].get());
+        if (!plainDecl(statement->e.get())) return nullptr;
+        const auto* target = static_cast<const VarExpr*>(static_cast<const Assign*>(statement->e.get())->target.get());
+        if (!atTopLevel_ || !topVars_.count(target->name))
+            hoistExprDecls(statement->e.get(), ind, true);
+        return statement;
+    }
+
     void ifStmt(IfStmt* f, int ind, const std::string* dst = nullptr) { SigillessScope __ss{this};
         refuseIfAtArgs(f);
         for (auto& bp : f->branchParams)
@@ -5635,10 +5373,12 @@ struct Codegen {
             return;
         }
         for (size_t i = 0; i < f->branches.size(); i++) {
+            auto* assignment = hoistModifierAssignment(f, f->branches[i].second.get(), ind);
             std::string c = exBool(f->branches[i].first.get());
             if (f->isUnless) c = "!" + c;
             line(ind, (i == 0 ? "if (" : "else if (") + c + ") {");
-            block(f->branches[i].second.get(), ind + 1);
+            if (assignment) stmt(assignment, ind + 1);
+            else block(f->branches[i].second.get(), ind + 1);
             line(ind, "}");
         }
         if (f->elseBlock) { line(ind, "else {"); block(f->elseBlock.get(), ind + 1); line(ind, "}"); }
@@ -5677,7 +5417,24 @@ struct Codegen {
         return nullptr;
     }
 
-    void loopBody(Block* b, int ind, const std::string& label = "") {
+    void loopBody(Block* b, int ind, const std::string& label = "", bool topicFor = false) {
+        // A topical for can use its element as the subject of a when chain.
+        // A match ends this iteration, including one reached via succeed.
+        const bool whenChain = topicFor && !b->stmts.empty() &&
+            std::all_of(b->stmts.begin(), b->stmts.end(),
+                        [](const StmtPtr& s) { return s->kind == NK::WhenStmt; });
+        auto emitBody = [&](int depth) {
+            if (!whenChain) { block(b, depth); return; }
+            const std::string done = gensym("__fdone");
+            const std::string topic = curTopicExpr();
+            line(depth, "{");
+            line(depth + 1, "SucceedHome " + gensym("__sh") + "{true}; try {");
+            for (auto& s : b->stmts)
+                emitWhenBranch(static_cast<WhenStmt*>(s.get()), topic, done, depth + 2);
+            succeedHomeClose(true, depth + 1, "");
+            line(depth + 1, done + ": ;");
+            line(depth, "}");
+        };
         // A gather probe spends its budget on WORK, not only on takes: a block
         // that stops taking and keeps looping (`gather for 1..* { take $_ if 45
         // < $_ < 55 }`) would never consult the budget again and never return.
@@ -5697,7 +5454,7 @@ struct Codegen {
             line(ind + 1, "try {");
             {
                 LoopJumpBarrier __bar{this};
-                block(b, ind + 2);
+                emitBody(ind + 2);
             }
             line(ind + 1, "} catch (const RedoEx& __e) { if (" + pass + ") throw; " + ag + " = true; }");
             line(ind + 1, "catch (const NextEx& __e) { if (" + pass + ") throw; " + lc + " = 1; }");
@@ -5710,7 +5467,7 @@ struct Codegen {
         }
         if (!label.empty()) loopLabels_.push_back({label, gensym("__nx"), gensym("__lx")});
         loopDepth_++;
-        std::string body = capture([&]() { block(b, ind + 1); });
+        std::string body = capture([&]() { emitBody(ind + 1); });
         loopDepth_--;
         LoopLabel jumps;
         if (!label.empty()) { jumps = std::move(loopLabels_.back()); loopLabels_.pop_back(); }
@@ -6066,7 +5823,7 @@ struct Codegen {
                                ".arr())[" + i + "]";
             line(ind + 2, declLoopVar(elem, ""));
             if (topicLoop) topics.push_back(topic);
-            loopBody(f->body.get(), ind + 2, f->label);
+            loopBody(f->body.get(), ind + 2, f->label, f->vars.empty() && f->params.empty());
             if (topicLoop) topics.pop_back();
             line(ind + 1, "}");
         } else {
@@ -6090,7 +5847,7 @@ struct Codegen {
             line(ind + 2, declLoopVar(el, f->vars.empty() && !tp ? ae : std::string()));
             if (natTopic) line(ind + 2, "if (!" + nt + ".empty()) RT.nativeElemTag(" + nt + ", " + topic + ");");
             if (topicLoop) topics.push_back(topic);
-            loopBody(f->body.get(), ind + 2, f->label);
+            loopBody(f->body.get(), ind + 2, f->label, f->vars.empty() && f->params.empty());
             if (topicLoop) topics.pop_back();
             line(ind + 1, "}");
         }
@@ -6144,9 +5901,7 @@ struct Codegen {
         if (b->stmts.empty()) { line(ind, dst + " = Value::nil();"); return; }   // taken and empty: Nil, not the seed
         if (holdsPhaser(b)) { block(b, ind, &dst); return; }
         CellScope __cs{this};
-        // (its lexical subs' C++ handles end with the braces around it)
-        struct LexDirectScope { Codegen* g; std::map<std::string, LexDirect> saved;
-                                ~LexDirectScope() { g->lexDirect_ = std::move(saved); } } __lds{this, lexDirect_};
+        DeclScope __ds{this};
         hoistLexicalSubs(b->stmts, ind);
         for (size_t i = 0; i + 1 < b->stmts.size(); i++) stmt(b->stmts[i].get(), ind);
         stmtValue(b->stmts.back().get(), ind, dst);
@@ -6159,14 +5914,23 @@ struct Codegen {
         if (!f->elseBlock) line(ind, dst + " = emptySlipSingleton();");
         if (!f->thenVar.empty()) { ifStmt(f, ind, &dst); return; } // `if EXPR -> $x` in value position
         for (size_t i = 0; i < f->branches.size(); i++) {
+            auto* assignment = hoistModifierAssignment(f, f->branches[i].second.get(), ind);
             std::string c = exBool(f->branches[i].first.get());
             if (f->isUnless) c = "!" + c;
             line(ind, (i == 0 ? "if (" : "else if (") + c + ") {");
-            blockValue(f->branches[i].second.get(), ind + 1, dst);
+            if (assignment) stmtValue(assignment, ind + 1, dst);
+            else blockValue(f->branches[i].second.get(), ind + 1, dst);
             line(ind, "}");
         }
         if (f->elseBlock) { line(ind, "else {"); blockValue(f->elseBlock.get(), ind + 1, dst); line(ind, "}"); }
     }
+    void bindGivenCollection(const std::vector<Param>& params, const std::string& topic, int ind) {
+        if (const Param* p = givenCollectionParam(params)) {
+            const std::string desc = typedParamDesc(*p, ind);
+            line(ind, declVar(p->name, bindAs(p->sigil, "rtSigilArg(RT, " + topic + ", " + desc + ", true)")) + ";");
+        }
+    }
+
     void givenValue(GivenStmt* g, int ind, const std::string& dst) {
         ReadonlyScope ro(this);   // (pointyVar)
         if (const char* why = givenRefusal(g, [&](Stmt* s) { return writesTopicS(s); })) unsupported(why);   // (Refusals.cpp)
@@ -6178,7 +5942,8 @@ struct Codegen {
             std::string def = "rtIsDefined(" + topic + ")"; // one definedness rule (Failure/enum-type aware), same as `//`
             line(ind + 1, "if (" + (g->defGuard == 1 ? def : "!" + def) + ") {");
             if (!g->var.empty()) line(ind + 2, pointyVar(g->var, topic) + ";");   // `with X -> $y`
-            const bool own = g->var.empty() || g->var == "$_";   // a pointy one leaves `$_` alone
+            bindGivenCollection(g->params, topic, ind + 2);
+            const bool own = g->params.empty() && (g->var.empty() || g->var == "$_");   // a pointy one leaves `$_` alone
             if (own) topics.push_back(topic);
             blockValue(g->body.get(), ind + 2, dst);
             if (own) topics.pop_back();
@@ -6187,7 +5952,8 @@ struct Codegen {
                 line(ind + 1, "else {");
                 if (!g->elseVar.empty()) line(ind + 2, declVar(g->elseVar, topic) + ";");
                 // a plain `else` has the tested value as `$_`; a pointy one does not
-                const bool ownElse = g->elseVar.empty() || g->elseVar == "$_";
+                bindGivenCollection(g->elseParams, topic, ind + 2);
+                const bool ownElse = g->elseParams.empty() && (g->elseVar.empty() || g->elseVar == "$_");
                 if (ownElse) topics.push_back(topic);
                 blockValue(g->elseBody.get(), ind + 2, dst);
                 if (ownElse) topics.pop_back();
@@ -6201,7 +5967,8 @@ struct Codegen {
         line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
         if (!g->var.empty()) line(ind + 1, pointyVar(g->var, topic) + ";");   // `given X -> $y`
         // a pointy `given X -> $y` leaves `$_` alone, and its `when` tests that
-        const bool own = g->var.empty() || g->var == "$_";
+        bindGivenCollection(g->params, topic, ind + 1);
+        const bool own = g->params.empty() && (g->var.empty() || g->var == "$_");
         const std::string wt = own ? topic : curTopicExpr();
         if (own) topics.push_back(topic);
         const bool home = succeedHomeOpen(g, ind + 1);
@@ -6254,7 +6021,8 @@ struct Codegen {
             // `with X -> $y { }` binds $y to the topic as well (it was dropped,
             // and $y read an outer variable or a type object of that name)
             if (!g->var.empty()) line(ind + 2, pointyVar(g->var, topic) + ";");
-            const bool own = g->var.empty() || g->var == "$_";   // a pointy one leaves `$_` alone
+            bindGivenCollection(g->params, topic, ind + 2);
+            const bool own = g->params.empty() && (g->var.empty() || g->var == "$_");   // a pointy one leaves `$_` alone
             if (own) topics.push_back(topic);
             block(g->body.get(), ind + 2);
             if (own) topics.pop_back();
@@ -6262,7 +6030,8 @@ struct Codegen {
             if (g->hasElse && g->elseBody) {
                 line(ind + 1, "else {");
                 if (!g->elseVar.empty()) line(ind + 2, declVar(g->elseVar, topic) + ";");
-                const bool ownElse = g->elseVar.empty() || g->elseVar == "$_";   // (as the value form)
+                bindGivenCollection(g->elseParams, topic, ind + 2);
+                const bool ownElse = g->elseParams.empty() && (g->elseVar.empty() || g->elseVar == "$_");   // (as the value form)
                 if (ownElse) topics.push_back(topic);
                 block(g->elseBody.get(), ind + 2);
                 if (ownElse) topics.pop_back();
@@ -6275,7 +6044,8 @@ struct Codegen {
         line(ind, "{");
         line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
         if (!g->var.empty()) line(ind + 1, pointyVar(g->var, topic) + ";");   // `given X -> $y { }`
-        const bool own = g->var.empty() || g->var == "$_";   // (as the value form above)
+        bindGivenCollection(g->params, topic, ind + 1);
+        const bool own = g->params.empty() && (g->var.empty() || g->var == "$_");   // (as the value form above)
         const std::string wt = own ? topic : curTopicExpr();
         if (own) topics.push_back(topic);
         const bool home = succeedHomeOpen(g, ind + 1);
@@ -7651,7 +7421,7 @@ struct Codegen {
         struct CurParams { Codegen* g; const std::vector<Param>* saved; ~CurParams() { g->curParams_ = saved; } }
             __cp{this, std::exchange(curParams_, &ps)};
         std::set<std::string> params;
-        for (auto& p : ps) insertName(params, p.name);
+        for (auto& p : ps) insertCodegenName(params, p.name);
         analyzeCells(d->body, params);
         if (!cellVars_.empty()) return false;   // a local a closure shares: none here
         markParams(ps);
@@ -9576,6 +9346,7 @@ struct Codegen {
     }
     // the RTB_* code rtBindTyped passes an instance of the parameter's type by
     static const char* typedFastCode(const Param& p) {
+        if (p.defConstraint) return "RTB_NONE";
         const std::string& t = p.type;
         return t == "Int" ? "RTB_INT" : t == "Str" || t == "str" ? "RTB_STR"
              : t == "Num" || t == "num" || t == "num64" ? "RTB_NUM"
@@ -9588,19 +9359,29 @@ struct Codegen {
     // Emit binding lines that pull each parameter out of the call's `__a`
     // ValueList — handling positional, named, optional/default, and slurpy.
     // hasSelf: `__a[0]` is the invocant (methods), so positionals start at 1.
-    void bindParams(const std::vector<Param>& ps, int ind, bool hasSelf) {
-        // A `where` or a `:D`/`:U` smiley on an ORDINARY routine was never
-        // emitted (only the two multi-candidate paths refused one), so a plain
-        // sub compiled NATIVELY with its constraint silently absent: `sub f(Int
-        // $n where * > 0)` bound -1 and ran the body, and `sub f(Int:D $n)` took
-        // `Int`. That is the shape a program uses to VALIDATE its input, so it
-        // lost its validation on the way to becoming a binary. Falling back
-        // costs the program its native compilation, which is why emitting the
-        // check is the better answer and the follow-up; this is the
-        // stop-the-bleeding half, and it is what the multi paths already do.
+    // A named parameter takes the innermost supplied alias. Any other
+    // supplied aliases remain available to a named slurpy.
+    static std::vector<std::string> namedParamKeys(const Param& p) {
+        const bool attr = p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.');
+        const std::string bare = p.name.size() > 1 ? p.name.substr(attr ? 2 : 1) : "";
+        std::vector<std::string> keys;
+        if (p.aliasBoth && !bare.empty()) keys.push_back(bare);
+        for (auto alias = p.aliasKeys.rbegin(); alias != p.aliasKeys.rend(); ++alias)
+            if (std::find(keys.begin(), keys.end(), *alias) == keys.end()) keys.push_back(*alias);
+        const std::string primary = p.namedKey.empty() ? bare : p.namedKey;
+        if (std::find(keys.begin(), keys.end(), primary) == keys.end()) keys.push_back(primary);
+        return keys;
+    }
+
+    void bindParams(const std::vector<Param>& ps, int ind, bool hasSelf, bool checkedMainWhere = false) {
+        // The scalar typed binder handles concreteness. A where expression
+        // needs its lexical scope, and compiled locals live outside that scope.
         for (const Param& p : ps) {   // (…and a sub-signature, whose names were never declared)
-            if (p.whereExpr)      unsupported("a `where` constraint on a routine parameter");
-            if (p.defConstraint)  unsupported("a `:D`/`:U` constraint on a routine parameter");
+            if (p.whereExpr && !checkedMainWhere)
+                unsupported("a `where` constraint on a routine parameter");
+            if (p.defConstraint && (p.sigil != '$' || !checkedParam(p) || p.coerce || p.isRaw ||
+                                    natParamKind(p.type)))
+                unsupported("a :D/:U constraint on this routine parameter");
             if (p.defaultVal && exprMayUseTopic(p.defaultVal.get()))   // (before the routine's own `$_` exists)
                 unsupported("a parameter default that reads `$_`");
             if (p.subSig)         unsupported("a sub-signature on a routine parameter");
@@ -9622,6 +9403,10 @@ struct Codegen {
             std::string pd;
             if (typed) pd = typedParamDesc(p, ind);
             auto typedInit = [&](const std::string& got) { return typed ? bindTypedExpr(got, pd, p) : got; };
+            const auto omittedTyped = [&] {
+                const std::string typeObject = "Value::typeObj(" + cesc(p.type) + ")";
+                return p.defConstraint == 1 ? typedInit(typeObject) : typeObject;
+            };
             // …and an `@` or `%` one refuses what its sigil does, when it came, as the binder's (rtSigilArg)
             const std::string sd = (p.sigil == '@' || p.sigil == '%') && !p.slurpy && !p.invocant && !p.isRw && !p.isRaw ? typedParamDesc(p, ind) : "";
             auto sigilled = [&](const std::string& v, const std::string& came) { return sd.empty() ? v : "rtSigilArg(RT, " + v + ", " + sd + ", " + came + ")"; };
@@ -9654,27 +9439,50 @@ struct Codegen {
                 continue;
             }
             if (p.invocant) { bind("__self"); continue; }
+            if (p.slurpy && p.sigil == '\\' && !p.slurpyKind && !p.name.empty()) {
+                // Take the remaining arguments as passed. A single Array is
+                // still one positional argument, and named pairs stay named.
+                const std::string capture = gensym("__capture");
+                line(ind, "ValueList " + capture + ";");
+                line(ind, "{");
+                line(ind + 1, "size_t skipped = 0;");
+                line(ind + 1, "std::map<std::string, Value> named;");
+                line(ind + 1, "for (const Value& arg : __a) {");
+                line(ind + 2, "if (arg.t == VT::Pair && arg.namedArg) named[arg.s.copyText()] = arg;");
+                line(ind + 2, "else if (skipped++ >= " + pos + ") {");
+                line(ind + 3, "if (arg.t == VT::Array && arg.arr() && arg.s == \"Slip\") {");
+                line(ind + 4, "for (const Value& item : *arg.arr()) " + capture + ".push_back(item);");
+                line(ind + 3, "} else " + capture + ".push_back(arg);");
+                line(ind + 2, "}");
+                line(ind + 1, "}");
+                line(ind + 1, "for (auto& entry : named) " + capture + ".push_back(std::move(entry.second));");
+                line(ind, "}");
+                bind("rtCapture(std::move(" + capture + "), true)");
+                continue;
+            }
+            if (p.slurpy && p.sigil == '%') {
+                const std::string remaining = gensym("__named");
+                line(ind, "Value " + remaining + " = rtSlurpyNamed(__a);");
+                for (const Param& q : ps) {
+                    if (!q.named || q.slurpy || q.invocant) continue;
+                    const auto keys = namedParamKeys(q);
+                    std::string chosen;
+                    for (size_t i = 0; i + 1 < keys.size(); ++i)
+                        chosen += "rtHasNamed(__a, " + cesc(keys[i]) + ") ? " + cesc(keys[i]) + " : ";
+                    line(ind, remaining + ".hash()->erase(" + chosen + cesc(keys.back()) + ");");
+                }
+                bind("std::move(" + remaining + ")");
+                attrParam("true");
+                continue;
+            }
             if (p.slurpy) {
-                bind(p.sigil == '%' ? "rtSlurpyNamed(__a)"
-                                    : "rtSlurpyPos(RT, __a, " + pos + (p.sigil == '@' ? ", true, " : ", false, ") +
-                                      std::to_string((int)p.slurpyKind) + ")");
+                bind("rtSlurpyPos(RT, __a, " + pos + (p.sigil == '@' ? ", true, " : ", false, ") +
+                     std::to_string((int)p.slurpyKind) + ")");
                 attrParam("true");
                 continue;
             }
             if (p.named) {
-                // Every key this param answers to, in the interpreter's lookup
-                // order: the primary (`:x($v)` renames to x — the var name does
-                // NOT answer), then the var name when `:x(:$v)` aliases both,
-                // then the nested layers of `:x(:y(:z($a)))`. Emitted as a
-                // rtHasNamed ternary chain, so `:r(:$string)` binds -r and
-                // --string alike — it used to look up only "string".
-                std::vector<std::string> keys;
-                std::string bare = attributive ? p.name.substr(2) : p.name.size() > 1 ? p.name.substr(1) : "";
-                keys.push_back(p.namedKey.empty() ? bare : p.namedKey);
-                if (p.aliasBoth && !p.namedKey.empty() && !bare.empty() && bare != p.namedKey)
-                    keys.push_back(bare);
-                for (auto& ak : p.aliasKeys)
-                    if (std::find(keys.begin(), keys.end(), ak) == keys.end()) keys.push_back(ak);
+                const auto keys = namedParamKeys(p);
                 std::string chain;
                 for (size_t i = 0; i + 1 < keys.size(); i++)
                     chain += "rtHasNamed(__a, " + cesc(keys[i]) + ") ? rtNamed(__a, " + cesc(keys[i]) + ") : ";
@@ -9684,7 +9492,7 @@ struct Codegen {
                 if (p.defaultVal) bind(sigilled(typedInit(chain + "(rtHasNamed(__a, " + lastKey + ") ? rtNamed(__a, " + lastKey + ") : (" + ex(p.defaultVal.get()) + "))"), "true"));
                 else if (typed)    // an unpassed typed named parameter holds its type object
                     bind("(" + has + ") ? " + typedInit(chain + "rtNamed(__a, " + lastKey + ")") +
-                         " : Value::typeObj(" + cesc(p.type) + ")");
+                         " : " + omittedTyped());
                 else if (p.sigil == '@' || p.sigil == '%')
                     // …and an unpassed `:@a` or `:%h` an empty container of its
                     // type, as a `my Str @a` starts: `sub MAIN(Str :@mode)` given
@@ -9696,7 +9504,7 @@ struct Codegen {
             }
             if (p.defaultVal) bind(sigilled(typedInit("rtHasPos(__a, " + pos + ") ? rtPos(__a, " + pos + ") : (" + ex(p.defaultVal.get()) + ")"), "true"));
             else if (typed && p.optional)   // …and so does an unpassed typed optional one
-                bind("rtHasPos(__a, " + pos + ") ? " + typedInit("rtPos(__a, " + pos + ")") + " : Value::typeObj(" + cesc(p.type) + ")");
+                bind("rtHasPos(__a, " + pos + ") ? " + typedInit("rtPos(__a, " + pos + ")") + " : " + omittedTyped());
             else if (p.optional && (!sd.empty() || p.sigil == '&'))   // (an unpassed `@a?` an empty container, as a named one's; `&c?` is (Callable))
                 bind("rtHasPos(__a, " + pos + ") ? " + sigilled("rtPos(__a, " + pos + ")", "true") + " : " + declInit(p.type, p.sigil));
             else bind(sigilled(typedInit("rtPos(__a, " + pos + ")"), "true"));
@@ -9936,13 +9744,96 @@ struct Codegen {
     }
     // (the topic in force here: `$_` read in this scope)
     std::string curTopicExpr() const { return topics.empty() ? "RT.dynVar(\"$_\")" : topics.back(); }
+
+    // Give a routine's LEAVE access to ordinary scalar lexicals even if an
+    // early exit prevents their initializers from running.
+    std::set<const VarExpr*> hoistLeaveLocals(const std::vector<StmtPtr>& body, int ind) {
+        std::set<std::string> reads;
+        std::function<void(Node*)> read = [&](Node* n) {
+            if (!n) return;
+            if (n->kind == NK::VarExpr) {
+                auto* v = static_cast<VarExpr*>(n);
+                if (!v->declare) reads.insert(v->name);
+            }
+            forEachAstChild(n, read);
+        };
+        std::set<const VarExpr*> early;
+        for (auto it = body.rbegin(); it != body.rend(); ++it) {
+            Stmt* s = it->get();
+            if (isLeaveBlock(s)) { read(s); continue; }
+            if (reads.empty() || s->kind != NK::ExprStmt) continue;
+            Expr* e = static_cast<ExprStmt*>(s)->e.get();
+            if (!e || e->kind != NK::Assign) continue;
+            auto* a = static_cast<Assign*>(e);
+            if (a->op != "=" || !a->target || a->target->kind != NK::VarExpr) continue;
+            auto* v = static_cast<VarExpr*>(a->target.get());
+            const auto& d = v->d();
+            if (!v->declare || v->name.size() < 2 || v->name[0] != '$' ||
+                !nameLetterAt(v->name, 1) || !reads.count(v->name) ||
+                d.declScope != "my" || !d.declType.empty() || d.declDynamic ||
+                d.declDefault || d.declShape || d.declSmiley || d.declHasWhere) continue;
+            if (hoisted.insert(v->name).second)
+                line(ind, declVar(v->name, "Value::any()") + ";");
+            early.insert(v);
+        }
+        return early;
+    }
+
+    // A routine that initializes a state and returns it needs one slot per
+    // compiled routine. Claim initialization before evaluating the RHS:
+    // reentry reads the default and an exception leaves it in the slot.
+    bool emitStateTail(const std::vector<StmtPtr>& body) {
+        if (moduleMode_ || body.size() != 2 || body[0]->kind != NK::ExprStmt ||
+            body[1]->kind != NK::ExprStmt) return false;
+        auto* init = static_cast<ExprStmt*>(body[0].get())->e.get();
+        auto* tail = static_cast<ExprStmt*>(body[1].get())->e.get();
+        if (init->kind != NK::Assign || tail->kind != NK::VarExpr) return false;
+        auto* a = static_cast<Assign*>(init);
+        if (a->op != "=" || a->containerSigil || a->target->kind != NK::VarExpr) return false;
+        auto* v = static_cast<VarExpr*>(a->target.get());
+        const auto* read = static_cast<VarExpr*>(tail);
+        const auto& d = v->d();
+        if (!v->declare || read->declare || read->name != v->name || read->viaPseudoPkg ||
+            d.declScope != "state" || d.stateInParens || !d.declType.empty() || d.declShape ||
+            d.declDynamic || d.declSmiley || d.declWhereExpr || d.declHasWhere ||
+            v->name.size() < 2 || !nameLetterAt(v->name, 1) ||
+            (v->name[0] != '$' && v->name[0] != '@') || v->name.rfind("$anon--state--", 0) == 0)
+            return false;
+        refuseDeclTraits(v, true);
+        bool readsState = false;
+        std::function<void(Node*)> scan = [&](Node* n) {
+            if (!n || readsState) return;
+            if (n->kind == NK::VarExpr && static_cast<VarExpr*>(n)->name == v->name) readsState = true;
+            else forEachAstChild(n, scan);
+        };
+        scan(a->value.get());
+        if (readsState) return false;
+        const std::string value = coerceFor(v, exArg(a->value.get()), a->value.get());
+        line(1, "static std::mutex __stateMutex;");
+        line(1, "static bool __stateClaimed = false;");
+        line(1, "static Value __stateValue = " + declInit("", v->name[0]) + ";");
+        line(1, "{");
+        line(2, "std::lock_guard<std::mutex> __guard(__stateMutex);");
+        line(2, "if (__stateClaimed) return __stateValue;");
+        line(2, "__stateClaimed = true;");
+        line(1, "}");
+        line(1, "Value __stateInit = " + value + ";");
+        line(1, "std::lock_guard<std::mutex> __guard(__stateMutex);");
+        line(1, "__stateValue = std::move(__stateInit);");
+        line(1, "return __stateValue;");
+        return true;
+    }
+
     void emitBody(const std::vector<StmtPtr>& body, const std::vector<Param>* ps = nullptr) {
         topics.push_back(routineTopic(ps, 1));
         struct PopTopic { Codegen* g; ~PopTopic() { g->topics.pop_back(); } } __pt{this};
+        if (emitStateTail(body)) return;
+        if (emitCatchSequence(body, 1)) return;
         hoistLexicalSubs(body, 1);
+        const auto earlyLocals = hoistLeaveLocals(body, 1);
         for (size_t i = 0; i < body.size(); i++) {
             Stmt* s = body[i].get();
-            if (bodyLeave(body, i)) continue;
+            if (bodyLeave(body, i, earlyLocals)) continue;
             if (i + 1 == body.size() && s->kind == NK::ExprStmt)
                 line(1, "return " + retBoxed(static_cast<ExprStmt*>(s)->e.get(), tailExpr(static_cast<ExprStmt*>(s))) + ";");
             else if (i + 1 == body.size() && tailStatement(s, 1)) ;
@@ -9952,7 +9843,7 @@ struct Codegen {
     }
     // Emit a sub/candidate body given its C++ function name.
     void bodyDef(const std::string& fnName, const std::vector<Param>& ps, const std::vector<StmtPtr>& body, bool fast = false,
-                 const std::string& kernelName = "", const std::string& retType = "") {
+                 const std::string& kernelName = "", const std::string& retType = "", bool checkedMainWhere = false) {
         // (planNative: after the binding, the native function's call is the body)
         const std::string nrSub = std::exchange(nrWrapFor_, std::string());
         const std::string nrw = nrSub.empty() ? std::string() : nrWrapper(nrSub, ps);
@@ -9960,7 +9851,7 @@ struct Codegen {
         lexDirect_.clear();   // a C++ function of its own: no enclosing handle is in reach
         struct CurParams { Codegen* g; const std::vector<Param>* saved; ~CurParams() { g->curParams_ = saved; } } __cp{this, std::exchange(curParams_, &ps)};
         std::set<std::string> params;
-        for (auto& p : ps) if (!p.name.empty()) insertName(params, p.name);
+        for (auto& p : ps) if (!p.name.empty()) insertCodegenName(params, p.name);
         analyzeCells(body, params);
         if (fast) {
             markParams(ps);   // (bindParams does this on the boxed path)
@@ -10048,7 +9939,7 @@ struct Codegen {
         // interpreter states the same boundary in callCallableRaw (InterpreterCore.cpp).
         FrameScope __fs{this}; MagicScope __ms{this, body, &ps};
         std::string text = capture([&]() {
-            bindParams(ps, 2, false);
+            bindParams(ps, 2, false, checkedMainWhere);
             if (!nrw.empty()) out << nrw;
             else emitBody(body, &ps);
         });
@@ -10071,24 +9962,56 @@ struct Codegen {
                 kernelSubs_.count(d->name) ? d->name : std::string(), d->retType);
     }
 
+    size_t runtimeMainCandidates_ = 0;
+    std::vector<std::pair<const Param*, std::string>> nativeMainWheres_;
+
+    void emitMainWhere(const Param& p) {
+        std::string fn;
+        do { fn = gensym("__rakupp_main_where_"); } while (srcText_.find(fn) != std::string::npos);
+        nativeMainWheres_.emplace_back(&p, "&" + fn);
+        line(0, "static Value " + fn + "(ValueList& __a) {");
+        line(1, "const Value& __value = rtPosC(__a, 0);");
+        line(1, "return Value::boolean(" + whereTest(p.whereExpr.get(), "__value") + ");");
+        line(0, "}");
+    }
+
     // A multi: emit each candidate, then a dispatcher that tries candidates
     // most-specific first (most type constraints) and picks the first that matches.
     void multiDef(const std::string& name, std::vector<SubDecl*> cands) {
-        // a `where` clause or :D/:U smiley never enters the guards below, so the
-        // dispatcher would pick by declaration order — silently the WRONG candidate.
-        // Fall back to the interpreter for such multis instead.
+        const bool runtimeMain = name == "MAIN" && !moduleMode_ &&
+            std::any_of(cands.begin(), cands.end(), [](const SubDecl* c) {
+                return std::any_of(c->params.begin(), c->params.end(), [](const Param& p) {
+                    return p.defConstraint || (p.named && p.required) || p.whereExpr;
+                });
+            });
         for (SubDecl* c : cands)
-            for (auto& p : c->params)
-                if (p.whereExpr || p.defConstraint)
-                    unsupported("a multi candidate with a where/:D constraint");
+            for (auto& p : c->params) {
+                if (p.whereExpr && !(runtimeMain && whereInlinable(p.whereExpr.get())))
+                    unsupported("a `where` constraint on multi " + name + " parameter " + p.name);
+                if (p.defConstraint && !runtimeMain)
+                    unsupported("a multi candidate with a :D/:U constraint");
+            }
         if (nativeWidthTie(cands)) unsupported("multi candidates with natives of one family and two widths");
+        if (runtimeMain && multiDefers(cands)) unsupported("a native MAIN candidate that redispatches");
+        if (runtimeMain)
+            for (const SubDecl* c : cands)
+                for (const Param& p : c->params)
+                    if (p.whereExpr) emitMainWhere(p);
         std::map<SubDecl*, int> idx;
         RoutineScope __rs{this, ""};   // a candidate's &?ROUTINE is the candidate, not the dispatcher
         for (size_t i = 0; i < cands.size(); i++) {
             idx[cands[i]] = (int)i;
             struct LitOk { bool& b; ~LitOk() { b = false; } } __lo{litBound_ = true};
             bodyDef(mangleSub(name) + "__" + std::to_string(i), cands[i]->params, cands[i]->body, false, "",
-                    cands[i]->retType);
+                    cands[i]->retType, runtimeMain);
+        }
+        if (runtimeMain) {
+            runtimeMainCandidates_ = cands.size();
+            line(0, "static Value __compiled_main_dispatcher;");
+            line(0, "static Value " + mangleSub(name) + "(ValueList __a) {");
+            line(1, "return RT.callCallable(__compiled_main_dispatcher, std::move(__a));");
+            line(0, "}");
+            return;
         }
         // specificity: literal params (base cases) beat typed params beat untyped —
         // after the NATIVE ones, which a native argument takes over every boxed
@@ -10177,7 +10100,6 @@ void Codegen::scanUserOps(Program& prog, const std::map<std::string, std::vector
 std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcPath,
                            const std::set<std::string>& moduleExports,
                            const std::string& srcText, bool evalCut) {
-    const std::string mainSig = mainSigBlob(prog);
     if (std::string why = introspectionRefusal(prog, evalCut); !why.empty()) throw CodegenError{why};
     if (std::string why = shadowRefusal(prog); !why.empty() || !(why = importClashRefusal(prog, moduleExports)).empty()) throw CodegenError{why};   // (codegen/Refusals.cpp)
     Codegen g;
@@ -10240,7 +10162,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
         else one(e);
     };
     resolveTypeConsts(prog, g.typeConsts_, g.unresolvedTypeConsts_);   // (codegen/TypeConsts.cpp)
-    g.scanRwReach(prog.stmts);
+    g.rwReach_.scan(prog.stmts);
     g.inlineSubsets_ = inlineSubsets(prog);
     MyDeclFn asTopVar = [&](const std::string& nm, const std::string& dt) {
         g.topVars_.insert(nm);
@@ -10377,6 +10299,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
              "#ifdef _WIN32\n#define RAKUPP_REALPATH(p, r) _fullpath((r), (p), 4096)\n"
              "#else\n#define RAKUPP_REALPATH(p, r) realpath((p), (r))\n#endif\n"
              "using namespace rakupp;\n"
+             "namespace rakupp { Value rtNamedRegexValue(Interpreter&, const std::string&, const std::string&, const std::string&); }\n"
              "// The runtime interpreter is constructed on FIRST USE — which happens on\n"
              "// the big-stack body thread, not the OS main thread. Its constructor\n"
              "// initialises thread-local state (current scope, GIL registration) for\n"
@@ -10466,6 +10389,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
 
     g.out << defs;
 
+    const std::string mainSig = mainSigBlob(prog, g.nativeMainWheres_);
     // MAIN's uniform entry point plus its signature blob (single subs take
     // ValueList&, the multi dispatcher ValueList by value — the wrapper's
     // by-ref parameter converts for both). hasMainProg mirrors the body
@@ -10492,9 +10416,34 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
     for (size_t i = 0; i < bfNames.size(); i++)
         g.out << "    __bfp" << i << " = RT.builtinPtr(" << cesc(*bfNames[i]) << ");\n";
     g.out << enumReg;   // each enum, as the interpreter's `enum` statement declares it (declareCompiledEnum)
-    // early, so $*USAGE inside the program body already answers with the real text
+    if (g.readsPod_) {
+        g.line(1, "RT.podDom_ = {");
+        for (const Value& block : parsePod(srcText))
+            g.line(2, podValueExpr(block) + ",");
+        g.line(1, "};");
+    }
+    // Register the signature before the program body can read $*USAGE.
     if (hasMainProg && !mainSig.empty())
         g.out << "    RT.registerCompiledMain(__rakupp_main_sig, sizeof __rakupp_main_sig, &__rakupp_main_entry);\n";
+    // Keep the full signatures (literals, named aliases and concreteness)
+    // from the existing CLI metadata, but invoke each candidate's native body.
+    for (const auto& entry : g.nativeMainWheres_)
+        g.line(1, "RT.dynVarRef(" + cesc(entry.second) + ") = Value::closure(" + entry.second.substr(1) + ");");
+    if (g.runtimeMainCandidates_) {
+        if (mainSig.empty()) unsupported("a native MAIN dispatcher without signature metadata");
+        g.line(1, "__compiled_main_dispatcher = RT.dynVarRef(" + cesc("&MAIN") + ");");
+        g.line(1, "if (!__compiled_main_dispatcher.code() || "
+                  "__compiled_main_dispatcher.code()->cold().candidates.size() != " +
+                  std::to_string(g.runtimeMainCandidates_) +
+                  ") throw std::runtime_error(" + cesc("missing native MAIN signature metadata") + ");");
+        g.line(1, "auto& __main_candidates = __compiled_main_dispatcher.code()->coldM().candidates;");
+        for (size_t i = 0; i < g.runtimeMainCandidates_; ++i) {
+            const std::string index = std::to_string(i);
+            g.line(1, "__main_candidates[" + index + "].code()->ciM().builtin = "
+                      "[](Interpreter&, ValueList& __a) -> Value { return " +
+                      mangleSub("MAIN") + "__" + index + "(__a); };");
+        }
+    }
     // a user &USAGE takes over the failed-dispatch text (mainProtocol looks it
     // up in the runtime env, where top-level compiled subs otherwise never go)
     if (hasMainProg)

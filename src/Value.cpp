@@ -1477,9 +1477,14 @@ std::string Value::gist() const {
                 return "\"" + cpToU8((uint32_t)rFrom()) + "\"" + exF + ".." + exT + "\"" + cpToU8((uint32_t)rTo()) + "\"";
             // endpoints written as something other than plain Ints render as
             // themselves: `1/2 .. 1/3` is 0.5..<1/3>, not 0..0
-            if (const RangeEnds* re = rangeEnds(*this))
-                if (g_rakuRepr)
+            if (const RangeEnds* re = rangeEnds(*this)) {
+                if (g_rakuRepr) {
+                    if (!rExFrom() && rExTo() && re->from.t == VT::Int &&
+                        !re->from.big() && re->from.i == 0 && re->to.t == VT::Int)
+                        return "^" + g_rakuRepr(re->to);
                     return g_rakuRepr(re->from) + exF + ".." + exT + g_rakuRepr(re->to);
+                }
+            }
             if (rNum()) return Value::number(n).toStr() + exF + ".." + exT + Value::number(im()).toStr();
             // an endpoint that ran away is Inf, not the long long it is parked in:
             // `(1..*).gist` is 1..Inf (Rakudo), not 1..9223372036854775807

@@ -2856,6 +2856,17 @@ static bool soleScalarSlot(ExecContext& t, const Expr* list, const Value& got, s
     slots.push_back(sl->deref());
     return true;
 }
+struct ForCollectTailScope {
+    ExecContext& context;
+    const void* body;
+    const Expr* expression;
+
+    ~ForCollectTailScope() {
+        context.collectTailBody = body;
+        context.collectTail = expression;
+    }
+};
+
 Value Interpreter::execForStmt(Stmt* s, bool sink) {
     auto* fs = static_cast<ForStmt*>(s);
     LabelLoopScope lls{tctx(), fs->label};
@@ -2864,10 +2875,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         fs->hasStateCache = (mayHaveStateDecl(fs->list.get()) || mayHaveStateDecl(fs->body.get())) ? 1 : 0;
     LoopStateFrame lsf{tctx(), !fs->modifier && fs->hasStateCache != 0}; // per-execution `state` reset, as in WhileStmt
     // (see ExecContext::collectTail)
-    struct TailG {
-        ExecContext& t; const void* b; const Expr* e;
-        ~TailG() { t.collectTailBody = b; t.collectTail = e; }
-    } tailG{tctx(), tctx().collectTailBody, tctx().collectTail};
+    ForCollectTailScope tailScope{tctx(), tctx().collectTailBody, tctx().collectTail};
     struct UnsunkG { ExecContext& t; const void* b; ~UnsunkG() { t.unsunkBody = b; } } unsunkG{tctx(), tctx().unsunkBody};
     if (!sink && !fs->asExpr) tctx().unsunkBody = fs->body.get();   // (the block's last statement: see unsunkBody)
     const Expr* tailVar = fs->asExpr ? forBodyTailVar(fs->body.get()) : nullptr;
@@ -4033,6 +4041,8 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             };
             // (a live source is walked serially: only this thread may grow it)
             if (hyperLoop && !live && n0 > 0) {
+                const auto cfg = (listv.s == "HyperSeq" || listv.s == "RaceSeq")
+                    ? hyperCfgOf(listv) : std::make_pair(-1LL, -1LL);
                 // The workers bind from a SNAPSHOT of the elements, taken once
                 // here. Reading the live storage needs the array's stripe, and
                 // seven workers taking that one lock twice an iteration ran the
@@ -4061,7 +4071,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                             if ((*arr)[pk].t == VT::Array && arrayElemSrc) (*arr)[pk].itemized = false;
                         }
                         return true;
-                    }) : HyperBind(), col);
+                    }) : HyperBind(), col, cfg);
                 return forResult();
             }
             ForWalk walk(listv, arr, (bool)lzst);
@@ -11583,6 +11593,8 @@ static bool doBlockEndsInPlace(const Expr* e) {
 // The sigil of the attribute the last accessor lvalue named (`$o.a` of a
 // `has @.a`): reset by whoever asks, set by lvalue()'s accessor arm.
 static thread_local char g_lvAttrSigil = 0;
+static thread_local const MethodCall* g_assignAccessor = nullptr;
+static thread_local Value* g_assignReceiver = nullptr;
 
 // `$.x` is `$(self.x)`: through a READ-ONLY accessor it is a copy of the
 // value, so what is written to it is lost, as Rakudo loses it (`$.n++`,
@@ -11639,6 +11651,16 @@ Value* Interpreter::ourWriteSlot(const std::string& name) {
     return &global_->vars[q];
 }
 
+// A temp or let call over a lexical variable still answers that container.
+static Expr* temporaryContainerTarget(Expr* expression) {
+    if (expression->kind != NK::Call) return nullptr;
+    auto* call = static_cast<Call*>(expression);
+    if ((call->name == "temp" || call->name == "let") && !call->callee &&
+        call->args.size() == 1 && call->args[0]->kind == NK::VarExpr)
+        return call->args[0].get();
+    return nullptr;
+}
+
 Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
     // set only by the arms that resolve an immutable place, which is rare —
     // test before clearing so the common lvalue() pays one length compare
@@ -11651,15 +11673,9 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
     // `$a.VAR.history = ()` — an attribute of a Proxy SUBCLASS (see proxyAttrSlot)
     if (e->kind == NK::MethodCall)
         if (Value* ps = proxyAttrSlot(static_cast<MethodCall*>(e))) return ps;
-    // `++temp $c` / `temp $x = …` inside an expression: the temp (or let)
-    // saves the container, and what it answers is that container itself
-    if (e->kind == NK::Call) {
-        auto* c = static_cast<Call*>(e);
-        if ((c->name == "temp" || c->name == "let") && !c->callee && c->args.size() == 1 &&
-            c->args[0]->kind == NK::VarExpr) {
-            eval(e);
-            return lvalue(c->args[0].get(), asInvocant);
-        }
+    if (Expr* target = temporaryContainerTarget(e)) {
+        eval(e);
+        return lvalue(target, asInvocant);
     }
     if (e->kind == NK::VarExpr) {
         auto* ve = static_cast<VarExpr*>(e);
@@ -12615,6 +12631,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
     // method-call lvalue: $obj.accessor = value  (rw accessors)
     if (e->kind == NK::MethodCall) {
         auto* mc = static_cast<MethodCall*>(e);
+        Value* cachedReceiver = g_assignAccessor == mc ? g_assignReceiver : nullptr;
         // `$obj."$name"() = v` — a dynamic method call as an ASSIGNMENT
         // TARGET. The name lives in methodExpr, so `mc->method` is EMPTY here
         // and every test below compared against "": the write fell through to
@@ -12660,7 +12677,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             }
             else {
                 static thread_local Value pairHold;
-                pairHold = eval(mc->inv.get());
+                pairHold = cachedReceiver ? *cachedReceiver : eval(mc->inv.get());
                 if (pairHold.pairLive() || (pairHold.t == VT::Pair && pairHold.pairValRO)) base = &pairHold;
             }
             if (base && base->t == VT::Pair && base->pairVal()) {
@@ -12682,7 +12699,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         if ((mcName == "head" || mcName == "tail") && mc->args.empty() &&
             !mc->meta && !mc->hyper) {
             Value* base = nullptr;
-            try { base = lvalue(mc->inv.get()); } catch (RakuError&) {}
+            try { base = cachedReceiver ? cachedReceiver : lvalue(mc->inv.get()); } catch (RakuError&) {}
             if (base && base->t == VT::Array && base->arr() && !base->arr()->empty() && !base->isList)
                 return mcName == "head" ? &base->arr()->front() : &base->arr()->back();
         }
@@ -12692,7 +12709,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         // S32-list/first.t both end on this).
         if (mcName == "first" && !mc->meta && !mc->hyper) {
             Value* base = nullptr;
-            try { base = lvalue(mc->inv.get()); } catch (RakuError&) {}
+            try { base = cachedReceiver ? cachedReceiver : lvalue(mc->inv.get()); } catch (RakuError&) {}
             if (base && base->t == VT::Array && base->arr() && !base->isList) {
                 ValueList fargs;
                 for (auto& ae : mc->args) fargs.push_back(eval(ae.get()));
@@ -12779,7 +12796,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         if ((mcName == "nl-out" || mcName == "nl-in" || mcName == "chomp") &&
             mc->args.empty() && !mc->meta && !mc->hyper) {
             Value* base = nullptr;
-            try { base = lvalue(mc->inv.get()); } catch (RakuError&) {}
+            try { base = cachedReceiver ? cachedReceiver : lvalue(mc->inv.get()); } catch (RakuError&) {}
             // a SOCKET keeps its separators in its own table (`$sock.nl-in = '.'`)
             if (base && base->t == VT::Hash && base->hashKind == "Socket" && base->hash())
                 return &(*base->hash())[mcName];
@@ -12859,7 +12876,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         // pattern as the dynamic-handle case above: the slot pointer must outlive
         // this call, and the invocant (a type) has no lvalue of its own.
         if (mcName == "WHO" && !mc->meta && !mc->methodExpr) {
-            Value invv = eval(mc->inv.get());
+            Value invv = cachedReceiver ? *cachedReceiver : eval(mc->inv.get());
             ValueList none;
             Value who = methodCall(invv, "WHO", none);
             if (who.t == VT::Hash && who.hash()) {
@@ -12874,7 +12891,10 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         // live behind a shared_ptr, so writing through a held COPY writes the
         // real thing (Log::Async's suite sets an rw attr through `logger`).
         Value* base;
-        try { base = lvalue(mc->inv.get(), /*asInvocant=*/true); }
+        try {
+            if (cachedReceiver) base = cachedReceiver;
+            else base = lvalue(mc->inv.get(), /*asInvocant=*/true);
+        }
         catch (RakuError&) {
             static thread_local Value invHold;
             invHold = eval(mc->inv.get());
@@ -15154,6 +15174,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     // item and stores it as the array's single element.
     const bool containerAssign = a->containerSigil != 0;
     char targetSigil = 0; // filled once the target is known; the itemise step wants IT
+    std::optional<Value> accessorReceiver;
     if (a->target->kind == NK::MethodCall) {
         // Assigning through a public @./%. attribute ACCESSOR carries the attribute's
         // sigil: `$parent.nodes = @nodes` list-assigns the container's contents
@@ -15161,44 +15182,18 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         // as one element. Invocant limited to a variable/self so evaluating it here
         // (a second time, cheaply) cannot double a side effect.
         auto* mc = static_cast<MethodCall*>(a->target.get());
-        // …or a CHAIN of plain attribute accessors ending at one (`$c.obj.arr =
-        // …`): each step is a generated accessor, read straight off the object,
-        // so nothing runs twice
-        std::function<bool(Expr*)> plainAccessorChain = [&](Expr* e) -> bool {
-            if (!e) return false;
-            if (e->kind == NK::VarExpr || e->kind == NK::SelfTerm) return true;
-            if (e->kind != NK::MethodCall) return false;
-            auto* m2 = static_cast<MethodCall*>(e);
-            return !m2->meta && !m2->hyper && !m2->bang && !m2->methodExpr && m2->args.empty() &&
-                   !m2->mutate && plainAccessorChain(m2->inv.get());
-        };
-        auto accessorValue = [&](Expr* e) -> Value {
-            std::function<Value(Expr*)> go = [&](Expr* x) -> Value {
-                if (x->kind != NK::MethodCall) return eval(x);
-                auto* m2 = static_cast<MethodCall*>(x);
-                Value iv = go(m2->inv.get());
-                if (iv.t != VT::Object || !iv.obj() || !iv.obj()->cls || iv.obj()->cls->findMethod(m2->method))
-                    throw std::runtime_error("not a plain accessor");
+        // A method can supply the receiver of an accessor. Resolve it
+        // before the right side and reuse it for the store so it runs once.
+        if (opEq(a->op, "=") && !mc->meta && !mc->hyper && !mc->bang &&
+            !mc->methodExpr && mc->args.empty() && mc->inv->kind == NK::MethodCall) {
+            accessorReceiver = eval(mc->inv.get());
+            const Value& inv = *accessorReceiver;
+            if (inv.t == VT::Object && inv.obj() && inv.obj()->cls) {
                 const std::string* slot = nullptr;
                 std::string slotBuf;
-                if (!iv.obj()->cls->findAccessorAttr(m2->method, slot, slotBuf))
-                    throw std::runtime_error("not a plain accessor");
-                auto it = iv.obj()->attrs.find(*slot);
-                return it != iv.obj()->attrs.end() ? it->second : Value::any();
-            };
-            return go(e);
-        };
-        if (!mc->meta && !mc->hyper && !mc->bang && mc->args.empty() &&
-            mc->inv->kind == NK::MethodCall && plainAccessorChain(mc->inv.get())) {
-            try {
-                Value invv = accessorValue(mc->inv.get());
-                if (invv.t == VT::Object && invv.obj() && invv.obj()->cls) {
-                    const std::string* slot = nullptr;
-                    std::string slotBuf;
-                    const ClassAttr* at = invv.obj()->cls->findAccessorAttr(mc->method, slot, slotBuf);
-                    if (at && (at->sigil == '@' || at->sigil == '%')) sigil = at->sigil;
-                }
-            } catch (...) {}
+                const ClassAttr* at = inv.obj()->cls->findAccessorAttr(mc->method, slot, slotBuf);
+                if (at && (at->sigil == '@' || at->sigil == '%')) sigil = at->sigil;
+            }
         }
         if (!mc->meta && !mc->hyper && !mc->bang && mc->args.empty() &&
             (mc->inv->kind == NK::VarExpr || mc->inv->kind == NK::SelfTerm)) {
@@ -16714,7 +16709,17 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             }
         }
         tctx().lvalueListSlot = false;   // (set by lvalue: see the X::Bind check below)
-        Value* lv = lvalue(a->target.get());
+        Value* lv;
+        if (accessorReceiver) {
+            struct RestoreReceiver {
+                const MethodCall* call = g_assignAccessor;
+                Value* receiver = g_assignReceiver;
+                ~RestoreReceiver() { g_assignAccessor = call; g_assignReceiver = receiver; }
+            } restore;
+            g_assignAccessor = static_cast<MethodCall*>(a->target.get());
+            g_assignReceiver = &*accessorReceiver;
+            lv = lvalue(a->target.get());
+        } else lv = lvalue(a->target.get());
         // a typed array the store may have grown (undone on refusal)
         Value* growBase = nullptr;
         size_t growSize = 0;
@@ -24955,8 +24960,15 @@ Value rtPrefixUpto(const Value& v) {
         attachRangeEnds(r, Value::integer(0), v);
         return r;
     }
-    Value r = Value::range(0, strictInt(v), false, true);
-    if (v.t == VT::Int && v.big()) r.bigM() = v.big(); // keep the big bound (pick/roll sample it)
+    const long long top = strictInt(v);
+    Value r = Value::range(0, top, false, true);
+    if (v.t == VT::Int && v.big()) {
+        r.bigM() = v.big(); // pick/roll sample the exact bound
+        attachRangeEnds(r, Value::integer(0), v);
+    } else if (v.t == VT::Int && top >= 9000000000000000000LL) {
+        // A finite Int in the range reserved for the infinity sentinel.
+        attachRangeEnds(r, Value::integer(0), Value::integer(top));
+    }
     return r;
 }
 

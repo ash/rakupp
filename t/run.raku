@@ -897,9 +897,15 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
      list-constant-native exe-pair-subsignature-loop-native exe-buf-whatever-index-native
      threads-own-match-var-native threads-own-error-native routines-own-match-native issue-209-threads-share-a-dir-walking-sub
      exe-eval-literal-native exe-for-topic-parameter-native exe-allomorph-literal-native
-     exe-nested-class-native exe-mechanical-native exe-enum-table-native> -> $name {
+     exe-nested-class-native exe-mechanical-native exe-enum-table-native
+     exe-scoped-routine-require exe-scoped-eval-native exe-capture-forwarding-native
+     exe-for-when-native exe-parameter-concreteness-native exe-routine-leave-lexicals-native
+     exe-lexical-named-regex-native exe-regex-loop-bindings-native exe-regex-mutable-lexical-native
+     exe-pod-data-native exe-given-collection-native exe-routine-catch-native exe-method-hash-key-store-native exe-init-value-native exe-live-main-args-native exe-modifier-local-native
+     exe-named-slurpy-native state-tail-native main-constrained-dispatch-native> -> $name {
     my $bin = $*TMPDIR.add("rakupp-suite-native-$name-$*PID").Str;
-    my $p = run($*EXECUTABLE, '--exe', $ROOT.add("t/regression/$name.raku").Str, '-o', $bin, :out, :err);
+    my $dir = $name eq any(<state-tail-native main-constrained-dispatch-native>) ?? 'fixtures' !! 'regression';
+    my $p = run($*EXECUTABLE, '--exe', $ROOT.add("t/$dir/$name.raku").Str, '-o', $bin, :out, :err);
     $p.out.slurp(:close);
     my $msg = $p.err.slurp(:close);
     ok($p.exitcode == 0 && $msg.contains('(native)'), "--exe builds $name.raku natively");
@@ -908,6 +914,32 @@ for <next-return-in-expression-native leave-on-every-exit-native named-container
     my $got = $p.out.slurp(:close);
     ok($got.lines.tail eq 'PASS', "…and its binary passes");
     diag($got) unless $got.lines.tail eq 'PASS';
+    if $name eq 'exe-named-slurpy-native' {
+        $p = run($bin, 'fit', '--fit-methods=min', '--workers=1', '--no-parallel', '--extra', :out);
+        is $p.out.slurp(:close), "PASS\nmin/1/False\nextra\n",
+            'native MAIN keeps only the unbound option in the named slurpy';
+        is $p.exitcode, 0, 'native MAIN exits successfully with named arguments';
+    }
+    if $name eq 'main-constrained-dispatch-native' {
+        is $got, "undefined:Str\ninput:sample.dat\nprotocol:1\nchosen:sample.dat\nPASS\n",
+            'direct MAIN calls select the right native candidates';
+        $p = run($bin, '--protocol-version', 'inverse-laplace', :out);
+        is $p.out.slurp(:close), "protocol:1\n", 'the required named option selects its CLI candidate';
+        $p = run($bin, 'inverse-laplace', 'sample.dat', :out);
+        is $p.out.slurp(:close), "input:sample.dat\n", 'the positional argument selects the concrete CLI candidate';
+        $p = run($bin, 'reject', '2', :out, :err);
+        my $rejected = $p.out.slurp(:close);
+        $p.err.slurp(:close);
+        ok $p.exitcode == 2 && $rejected eq '', 'where False rejects the otherwise matching CLI candidate';
+        $p = run($bin, '--SymbSize=2.5', 'size', :out);
+        is $p.out.slurp(:close), "size:2.5\n", 'native where checks a value supplied by a named option alias';
+        $p = run($bin, '--SymbSize=-1', 'size', :out, :err);
+        $rejected = $p.out.slurp(:close);
+        $p.err.slurp(:close);
+        ok $p.exitcode == 2 && $rejected eq '', 'the native numeric constraint rejects a negative option';
+        $p = run($bin, 'label', 'data-sample', :out);
+        is $p.out.slurp(:close), "label:data-sample\n", 'a native where calls its lexical helper';
+    }
     try unlink $bin;
 }
 # Terms that a compiled binary once got WRONG WITHOUT SAYING SO: `now` and
@@ -2248,35 +2280,17 @@ section('the CLI surface (goldens for the v3 parser refactor)');
            'RAKUPP_OPT=--detect-races reports as the flag does');
     }
 
-    # --stack-size: the recursion ceiling, exposed
-    #
-    # 128M, not the 64M this was written with. What the pair below proves is
-    # that the flag is HONOURED — a bigger stack takes more frames, and the
-    # guard fires instead of the process taking SIGSEGV. The frame COUNT that
-    # fits is not the contract, and 64M was calibrated on arm64, where 1000
-    # frames needed 44M at the time. x86_64 frames are wider: the same tree
-    # needed ~60M there, so 64M cleared it by a hair on macOS-x86_64 and not at
-    # all on linux-x86_64, which is the one runner this failed on
-    # (linux-aarch64 and macos-universal, both arm64, passed throughout). It
-    # passed on linux-x86_64 as late as 2026-09-14 and drifted over the line by
-    # 2026-09-22 on ordinary frame growth, which is a knife-edge number failing,
-    # not a ceiling being breached.
-    #
-    # The frames are cheaper since: splitting the declaration cases out of exec
-    # and the construction cases out of eval took 1000 frames from 44M to 28M on
-    # arm64. The line stays at 128M anyway. It was never the frame count that
-    # was worth asserting, and re-tightening it would only rebuild the
-    # knife-edge that made three pushes red.
-    #
-    # The sub works in Nums: a closed integer sub runs on the int64 kernel,
-    # whose frames are so small that 8000 of them fit in 64M — these lines
-    # are about the interpreter's frames.
+    # Verify both a successful recursive call and a deliberately small stack
+    # that hits the recursion guard. Leave ample room between the limits:
+    # ordinary changes in frame size and differences between platforms should
+    # not turn this into a test of exactly how many frames fit. Use Nums to
+    # exercise interpreter frames rather than the smaller int64 kernel frames.
     {
         my @deep = '-e', 'sub f($n) { $n == 0 ?? 0e0 !! 1e0 + f($n-1) }; say f(+@*ARGS[0])';
         is(run-rakupp('--stack-size=128M', |@deep, '1000')[0], "1000\n", '--stack-size=128M: 1000 frames fit');
-        my ($o, $e, $x) = run-rakupp-err('--stack-size=64', |@deep, '8000');
+        my ($o, $e, $x) = run-rakupp-err('--stack-size=8M', |@deep, '8000');
         ok($x == 1 && $e.contains('Too many levels of recursion'),
-           '--stack-size=64 (MiB): 8000 frames do not, and the guard fires rather than SIGSEGV');
+           '--stack-size=8M: the recursion guard fires rather than SIGSEGV');
         is(run-rakupp(|@deep, '8000')[0], "8000\n", 'the default 1 GiB takes them');
         ok(run-rakupp-err('--stack-size=abc', '-e', '1')[2] == 4, '--stack-size wants a size');
         ok(run-rakupp-err('--stack-size=100K', '-e', '1')[2] == 4, 'and at least 1M of it');

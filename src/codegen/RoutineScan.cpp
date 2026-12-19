@@ -6,6 +6,7 @@
 #include "../AstSerial.h"
 #include "../AsciiCtype.h"
 #include "../Codegen.h"
+#include <algorithm>
 #include <set>
 #include <sstream>
 #include <string>
@@ -24,23 +25,23 @@ bool introspectiveCallName(const std::string&); const char* routineIntrospection
 // into a scratch Program for the write and restored afterwards; on any
 // serializer error the AST is restored and "" is returned, which downgrades
 // the binary to the legacy direct call instead of failing the compile.
-std::string mainSigBlob(Program& prog) {
+std::string mainSigBlob(Program& prog, const std::vector<std::pair<const Param*, std::string>>& nativeWheres) {
     std::vector<std::pair<size_t, std::vector<StmtPtr>>> stash; // stmt index + its body
-    // `where` clauses stay OUT of the blob: scoring evaluates them, and one that
-    // reaches past its own parameter (`where * < $limit`) would look $limit up
-    // in the runtime env, where compiled lexicals never go — the throw would
-    // read as "no match" and refuse an argv the interpreter accepts. Unscored
-    // is the pre-protocol permissiveness; sometimes-wrong would be worse.
-    std::vector<std::pair<Param*, ExprPtr>> wheres;
+    struct Where { Param* param; ExprPtr expr; bool hadWhere; };
+    std::vector<Where> wheres;
     for (size_t i = 0; i < prog.stmts.size(); i++) {
         if (prog.stmts[i]->kind != NK::SubDecl) continue;
         auto* d = static_cast<SubDecl*>(prog.stmts[i].get());
         if (d->name != "MAIN" || d->isProto) continue; // a proto is not a candidate
-        for (auto& p : d->params)
-            if (p.whereExpr) {
-                wheres.push_back({&p, std::move(p.whereExpr)});
-                p.hadWhere = true; // the blob's copy still stringifies as `where { ... }`
-            }
+        for (auto& p : d->params) {
+            if (!p.whereExpr) continue;
+            const auto native = std::find_if(nativeWheres.begin(), nativeWheres.end(),
+                [&](const auto& entry) { return entry.first == &p; });
+            wheres.push_back({&p, std::move(p.whereExpr), p.hadWhere});
+            p.hadWhere = true;
+            if (native != nativeWheres.end())
+                p.whereExpr = std::make_unique<VarExpr>(native->second);
+        }
         stash.push_back({i, std::move(d->body)});
         d->body.clear();
     }
@@ -53,7 +54,10 @@ std::string mainSigBlob(Program& prog) {
         prog.stmts[stash[k].first] = std::move(sig.stmts[k]);
         static_cast<SubDecl*>(prog.stmts[stash[k].first].get())->body = std::move(stash[k].second);
     }
-    for (auto& w : wheres) { w.first->whereExpr = std::move(w.second); w.first->hadWhere = false; }
+    for (auto& w : wheres) {
+        w.param->whereExpr = std::move(w.expr);
+        w.param->hadWhere = w.hadWhere;
+    }
     return blob;
 }
 

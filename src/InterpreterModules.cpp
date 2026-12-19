@@ -570,12 +570,14 @@ bool Interpreter::importJoinsLocalMulti(const std::string& key, const Value& val
 // export: a missing one is X::Import::MissingSymbols — and a bare `quux` is a
 // sigilless term, not the sub &quux (S11-modules/require.t). Asked after the
 // load, by the UseStmt arm and by rtUse for a compiled `require`.
-void Interpreter::requireSymbolsImported(const std::string& from, const std::vector<std::string>& syms) {
+void Interpreter::requireSymbolsImported(const std::string& from, const std::vector<std::string>& syms,
+                                         bool localOnly) {
     Value missing = Value::array(); missing.isList = true;
     std::string joined;
     for (auto& sym : syms) {
         if (sym.empty()) continue;
-        if ((tctx().cur && tctx().cur->find(sym)) || (global_ && global_->vars.count(sym))) continue;
+        if (localOnly ? (tctx().cur && tctx().cur->local(sym))
+                      : ((tctx().cur && tctx().cur->find(sym)) || (global_ && global_->vars.count(sym)))) continue;
         missing.arr()->push_back(Value::str(sym));
         joined += (joined.empty() ? "" : ", ") + sym;
     }
@@ -1285,6 +1287,16 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
     if (pinnedFile_ && pinnedFile_->name == name) pinFile = std::move(pinnedFile_);
     pinnedFile_.reset();
     StageLoadTimer stageTimer(name, !loadedModules_.count(name)); // --stagestats: a first load, timed
+    auto shadowsSettingType = [](const std::string& key, const Value& value) {
+        return value.t == VT::Type && value.s != key && settingTypeName(key);
+    };
+    auto bindSettingTypeImport = [&](Env* importing, const std::string& key, const Value& value) {
+        // The program's lexical scope doubles as GLOBAL. Modules inherit
+        // through moduleRoot_, where they must still see the core type.
+        if (importing == global_.get() && moduleRoot_)
+            moduleRoot_->define(key, Value::typeObj(key));
+        importing->define(key, value);
+    };
     // DATA-PLAN P6. Before anything is looked for on disk: this engine may be
     // able to answer the `use` itself, in which case nothing loads at all.
     if (dataNativeUse(name, importArgs, doImport, verReq, requireForm)) return;
@@ -1360,8 +1372,12 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                     // load's does — unless that scope declares the name itself
                     const bool lexicalRoutine = !se.key.empty() && se.key[0] == '&' && tctx().cur.get() != global_.get();
                     if (want && (lexicalRoutine ? importMayReplace(tctx().cur.get(), se.key) : !mainlineSubNames_.count(se.key)) &&
-                        !importWouldShadowRoutine(se.key, se.value))
-                        tctx().cur->define(se.key, se.value);
+                        !importWouldShadowRoutine(se.key, se.value)) {
+                        if (shadowsSettingType(se.key, se.value))
+                            bindSettingTypeImport(tctx().cur.get(), se.key, se.value);
+                        else
+                            tctx().cur->define(se.key, se.value);
+                    }
                 }
             }
         }
@@ -1679,6 +1695,9 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
             for (auto& kv : moduleEnv->vars) {
                 const std::string& k = kv.first;
                 if (k == "&EXPORT") continue; // per-module export protocol sub — never republished
+                // A short name shadowing a core type is lexical only.
+                // Its export record handles import into the requesting scope.
+                if (shadowsSettingType(k, kv.second)) continue;
                 if (!k.empty() && k[0] != '&' &&
                     (exportedSyms.count(k) || ownTerms.count(k) ||
                      (!kv.second.enumType().empty() && ownEnums.count(kv.second.enumType().str()))))
@@ -1837,6 +1856,10 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                             if (tg == "MANDATORY" || (tg == "DEFAULT" ? !selectiveOnly : requestedTags.count(tg) != 0))
                                 want = true;
                     if (!want) continue;
+                    if (shadowsSettingType(r.sym, r.v)) {
+                        bindSettingTypeImport(saved.get(), r.sym, r.v);
+                        continue;
+                    }
                     // (never a copy over the live view an `our` publishes)
                     if (Value* g = global_->local(r.sym))
                         if (g->t == VT::Hash && g->hashKind == "Proxy") continue;
@@ -4203,15 +4226,16 @@ void Interpreter::runParallel(size_t n, size_t batch, size_t degreeWanted,
     }
 }
 
-// `hyper for` / `race for`, over runParallel: batches of 64 to as many workers
-// as the machine has cores less one (Rakudo's `.hyper` defaults). Each
+// `hyper for` / `race for`, over runParallel. Use the source's configuration
+// when supplied, with the same defaults as .hyper and .race. Each
 // iteration binds its loop variable in its worker's scope and runs the body
 // through runLoopBody, as the serial loop does — so `next`, `redo`, a `when`
 // and the collected value behave as they do there. That scope also holds the
 // worker's own `$/`: a match in the body would otherwise write the enclosing
 // routine's from several threads at once.
 void Interpreter::runHyperLoop(ForStmt* fs, size_t n, const HyperBind& bind,
-                               const HyperBind& writeBack, ValueList* collect) {
+                               const HyperBind& writeBack, ValueList* collect,
+                               std::pair<long long, long long> cfg) {
     auto loopScope = tctx().cur;
     Block* body = fs->body.get();
     const std::string label = fs->label;
@@ -4220,7 +4244,8 @@ void Interpreter::runHyperLoop(ForStmt* fs, size_t n, const HyperBind& bind,
     Value outerMatch = Value::nil();
     if (loopScope) if (Value* m = loopScope->find("$/")) outerMatch = *m;
     const bool flat = flatLoopBody(body);   // (asked here: it caches on the node)
-    runParallel(n, 64, 0, [&]() -> ParIter {
+    runParallel(n, cfg.first > 0 ? (size_t)cfg.first : 64,
+                cfg.second > 0 ? (size_t)cfg.second : 0, [&]() -> ParIter {
         // One scope per worker, kept across its iterations as the serial loop
         // keeps one: a scope per iteration made every worker bump the one
         // shared parent's reference count, and seven cores contending for that
@@ -5342,6 +5367,13 @@ bool mayHaveStateDecl(const Expr* e) {
                 if (mayHaveStateDecl(it.get())) return true;
             return false;
         }
+        case NK::ArrayLit: {
+            // Word quotes also use ArrayLit. Inspect their items so a plain
+            // <a b> can run on workers while [state $x = ...] stays serial.
+            for (auto& it : static_cast<const ArrayLit*>(e)->items)
+                if (mayHaveStateDecl(it.get())) return true;
+            return false;
+        }
         case NK::Pair: {
             auto* pr = static_cast<const PairExpr*>(e);
             return mayHaveStateDecl(pr->keyExpr.get()) || mayHaveStateDecl(pr->value.get());
@@ -5722,6 +5754,40 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
         }
 }
 
+static Value makeNamedRegexValue(Interpreter& runtime, const std::string& name,
+                                 const std::string& pat, const std::string& kind,
+                                 std::shared_ptr<Env> home) {
+    // the `&name` form: a Callable running the regex against its argument
+    // (unanchored), so `'port = 443' ~~ &pair` and &pair($str) work
+    Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
+    code.code()->ciM().name = name;
+    code.code()->ciM().isRegexRoutine = true;   // `&R.^name` is Regex, not Sub
+    // (the regex's own code blocks see it as `&?ROUTINE`: it is handed in)
+    Callable* selfW = code.code();   // not owned: see PRef::fromObject
+    code.code()->closure = std::move(home);   // its code blocks read the declaring frame's lexicals, returned too (rakudo#6810)
+    code.code()->ciM().builtin = [pat, kind, selfW](Interpreter& I, ValueList& a) -> Value {
+        if (a.empty()) return Value::nil();
+        std::shared_ptr<Env> home = selfW ? selfW->closure : nullptr, saved = I.tctx().cur;
+        if (home && home != saved) { auto sc = makeSlabShared<Env>(); sc->parent = home; I.tctx().cur = sc; }
+        struct Back { Interpreter& I; std::shared_ptr<Env> s; ~Back() { I.tctx().cur = s; } } back{I, saved};
+        Value selfV;
+        // the routine is running, so its caller holds it alive: take a
+        // count for `&?ROUTINE` from the object (owning it in the
+        // closure would be a cycle that never frees)
+        if (selfW) { selfV.t = VT::Code; selfV.setCode(PRef<Callable>::fromObject(selfW)); }
+        return I.regexMatch(I.rxSubject(a[0]), pat, selfV.t == VT::Code ? &selfV : nullptr, kind);
+    };
+    runtime.regexRoutineSrc_[code.code()] = {pat, kind};  // recoverable from `&name`
+
+    return code;
+}
+
+// Native code only emits values for patterns that need no lexical frame.
+Value rtNamedRegexValue(Interpreter& runtime, const std::string& name,
+                        const std::string& pattern, const std::string& kind) {
+    return makeNamedRegexValue(runtime, name, pattern, kind, nullptr);
+}
+
 // The declaration statements exec dispatches here, kept out of its frame.
 //
 // exec is one switch over every statement kind, and a switch's stack frame is
@@ -5741,29 +5807,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
             noteSymbolMutation("named-regex declaration");
             namedRegex_[nr->name] = nr->pattern;    // <NAME> resolvable from a plain /…/ regex
             namedRegexKind_[nr->name] = nr->kind;
-            // the `&name` form: a Callable running the regex against its argument
-            // (unanchored), so `'port = 443' ~~ &pair` and &pair($str) work
-            std::string pat = nr->pattern;
-            std::string kind = nr->kind;          // regex / token / rule — decides the flags
-            Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
-            code.code()->ciM().name = nr->name;
-            code.code()->ciM().isRegexRoutine = true;   // `&R.^name` is Regex, not Sub
-            // (the regex's own code blocks see it as `&?ROUTINE`: it is handed in)
-            Callable* selfW = code.code();   // not owned: see PRef::fromObject
-            code.code()->closure = tctx().cur;   // its code blocks read the declaring frame's lexicals, returned too (rakudo#6810)
-            code.code()->ciM().builtin = [pat, kind, selfW](Interpreter& I, ValueList& a) -> Value {
-                if (a.empty()) return Value::nil();
-                std::shared_ptr<Env> home = selfW ? selfW->closure : nullptr, saved = I.tctx().cur;
-                if (home && home != saved) { auto sc = makeSlabShared<Env>(); sc->parent = home; I.tctx().cur = sc; }
-                struct Back { Interpreter& I; std::shared_ptr<Env> s; ~Back() { I.tctx().cur = s; } } back{I, saved};
-                Value selfV;
-                // the routine is running, so its caller holds it alive: take a
-                // count for `&?ROUTINE` from the object (owning it in the
-                // closure would be a cycle that never frees)
-                if (selfW) { selfV.t = VT::Code; selfV.setCode(PRef<Callable>::fromObject(selfW)); }
-                return I.regexMatch(I.rxSubject(a[0]), pat, selfV.t == VT::Code ? &selfV : nullptr, kind);
-            };
-            regexRoutineSrc_[code.code()] = {pat, kind};  // recoverable from `&name`
+            Value code = makeNamedRegexValue(*this, nr->name, nr->pattern, nr->kind, tctx().cur);
             tctx().cur->define("&" + nr->name, code);
             return Value::any();
         }

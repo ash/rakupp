@@ -305,11 +305,15 @@ bool pairHoldsVariable(const std::vector<ExprPtr>& args) {
 // that does not can be armed at the routine's start — where an error in an
 // earlier statement cannot leave it unarmed — rather than keep the routine
 // interpreted (examples/life.raku's `print …; LEAVE print …`).
-bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j) {
+bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j,
+                       const std::set<const VarExpr*>& earlyLocals) {
     std::set<std::string> declared, read;
     std::function<void(Node*, std::set<std::string>&, bool)> walk = [&](Node* n, std::set<std::string>& out, bool decl) {
         if (!n) return;
-        if (n->kind == NK::VarExpr && static_cast<VarExpr*>(n)->declare == decl) out.insert(static_cast<VarExpr*>(n)->name);
+        if (n->kind == NK::VarExpr) {
+            auto* v = static_cast<VarExpr*>(n);
+            if (v->declare == decl && (!decl || !earlyLocals.count(v))) out.insert(v->name);
+        }
         // (a declaration the walk cannot see — a sub, a class, a VarDecl — counts as reading anything)
         if (decl && (n->kind == NK::SubDecl || n->kind == NK::ClassDecl || n->kind == NK::VarDecl ||
                      n->kind == NK::EnumDecl || n->kind == NK::SubsetDecl || n->kind == NK::NamedRegexDecl))
@@ -323,26 +327,36 @@ bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j) {
     return false;
 }
 
-// A slurpy or capture parameter with no sigil (`+l`, `*@` spelled `\l`, `|c`)
-// binds by rules a native local does not follow (the single-argument rule, a
-// List not an Array, named arguments kept for forwarding): the program bundles.
+// A native top-level routine can bind a trailing capture after required
+// positional parameters. Other sigilless slurpies use the interpreter's
+// rules for flattening and aliasing.
 const char* sigillessSlurpyRefusal(const Program& prog) {
     const char* why = nullptr;
-    auto ps = [&](const std::vector<Param>& v) {
-        for (auto& p : v)
-            if (p.slurpy && !p.name.empty() && !std::strchr("$@%&", p.name[0])) why = "a sigilless slurpy or capture parameter";
+    auto ps = [&](const std::vector<Param>& v, bool captureAllowed = false) {
+        for (const auto& p : v) {
+            if (p.slurpy && !p.name.empty() && !std::strchr("$@%&", p.name[0])) {
+                if (!(captureAllowed && &p == &v.back() && p.sigil == '\\' && !p.slurpyKind &&
+                      !p.subSig && !p.whereExpr && p.userTraits.empty()))
+                    why = "a sigilless slurpy or capture parameter";
+            }
+            if (p.named || p.slurpy || p.optional || p.defaultVal || p.invocant || p.isRw || p.isRaw)
+                captureAllowed = false;
+        }
     };
-    std::function<void(Node*)> walk = [&](Node* n) {
+    std::function<void(Node*, bool)> walk = [&](Node* n, bool top) {
         if (!n || why) return;
-        if (n->kind == NK::SubDecl) ps(static_cast<SubDecl*>(n)->params);
+        if (n->kind == NK::SubDecl) {
+            auto* d = static_cast<SubDecl*>(n);
+            ps(d->params, top && !d->isMethod && !d->isNative);
+        }
         else if (n->kind == NK::BlockExpr) ps(static_cast<BlockExpr*>(n)->params);
         else if (n->kind == NK::ForStmt) ps(static_cast<ForStmt*>(n)->params);
         else if (n->kind == NK::WhileStmt) ps(static_cast<WhileStmt*>(n)->params);
         else if (n->kind == NK::GivenStmt) ps(static_cast<GivenStmt*>(n)->params);
         else if (n->kind == NK::ClassDecl) for (auto& m : static_cast<ClassDecl*>(n)->methods) ps(m->params);
-        forEachAstChild(n, walk);
+        forEachAstChild(n, [&](Node* child) { walk(child, false); });
     };
-    for (auto& st : prog.stmts) walk(st.get());
+    for (auto& st : prog.stmts) walk(st.get(), true);
     return why;
 }
 
@@ -513,19 +527,34 @@ const char* shapedStoreRefusal(const std::vector<StmtPtr>& stmts) {
     return nullptr;
 }
 
+// A plain @ or % parameter receives the topic as a single collection.
+const Param* givenCollectionParam(const std::vector<Param>& params) {
+    if (params.size() != 1) return nullptr;
+    const auto& p = params.front();
+    if (p.name.size() < 2 || (p.sigil != '@' && p.sigil != '%') || p.name[0] != p.sigil ||
+        p.name[1] == '!' || p.name[1] == '.' || p.name[1] == '*') return nullptr;
+    if (!p.type.empty() || !p.shapeDims.empty() || p.named || p.slurpy || p.invocant || p.isRw ||
+        p.isCopy || p.isRaw || p.coerce || p.litVal || p.defaultVal || p.whereExpr || p.subSig ||
+        p.codeSig || p.defConstraint || p.typeCapture || p.typeFromCapture || !p.userTraits.empty())
+        return nullptr;
+    return &p;
+}
+
 // `given X { … }` / `with X { … }`: a destructuring binder, and a body that
 // writes the topic. Native code holds the topic in a C++ local of its own, so
 // a write changed that copy: `given $s { s/a/X/ }` left $s as it was, and
 // `given 3 { $_ = 4 }` ran, where the interpreter aliases the variable and
 // refuses a value. `writesTopic` is Codegen::writesTopicS.
 const char* givenRefusal(const GivenStmt* g, const std::function<bool(Stmt*)>& writesTopic) {
-    if (!g->params.empty() || !g->elseParams.empty()) return "given/with EXPR -> ($a, $b) destructuring binder";
+    if ((!g->params.empty() && !givenCollectionParam(g->params)) ||
+        (!g->elseParams.empty() && !givenCollectionParam(g->elseParams)))
+        return "given/with EXPR -> ($a, $b) destructuring binder";
     auto writes = [&](const Block* b) {
         if (b) for (auto& s : b->stmts) if (writesTopic(s.get())) return true;
         return false;
     };
-    if (((g->var.empty() || g->var == "$_") && writes(g->body.get())) ||
-        (g->hasElse && (g->elseVar.empty() || g->elseVar == "$_") && writes(g->elseBody.get())))
+    if ((g->params.empty() && (g->var.empty() || g->var == "$_") && writes(g->body.get())) ||
+        (g->hasElse && g->elseParams.empty() && (g->elseVar.empty() || g->elseVar == "$_") && writes(g->elseBody.get())))
         return "a write to the topic of `given` or `with`";
     return nullptr;
 }
@@ -535,9 +564,19 @@ const char* givenRefusal(const GivenStmt* g, const std::function<bool(Stmt*)>& w
 // interpreter refuses the clash (X::Redeclaration), merges a multi into the
 // imported group, and lets a `use` inside a block shadow an outer one. A
 // compiled call to the program's own routine is static and saw none of it:
-// the local one answered. And a module imported inside a block or routine:
-// the compiled import lands in the program's scope, where it outlives the
-// block. Such a program is the interpreter's.
+// the local one answered. Ordinary imports inside a block or routine would
+// land in the program's scope. A literal require naming only routines has
+// its own lowering to lexical callable slots instead.
+bool scopedRoutineRequire(const UseStmt& u) {
+    if (!u.isRequire || u.module.empty() || u.fileExpr || u.argExpr || u.ifCond ||
+        !u.verReq.empty() || !u.fromLang.empty() || u.importArgs.empty()) return false;
+    for (const auto& name : u.importArgs)
+        if (name.size() < 2 || name[0] != '&' ||
+            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-'",
+                                   1) != std::string::npos) return false;
+    return true;
+}
+
 bool isPragmaName(const std::string& n);   // Interpreter.cpp
 std::string importClashRefusal(const Program& prog, const std::set<std::string>& exports) {
     if (exports.empty()) return "";
@@ -551,7 +590,8 @@ std::string importClashRefusal(const Program& prog, const std::set<std::string>&
         }
         if (n->kind == NK::UseStmt && !top) {
             auto* u = static_cast<UseStmt*>(n);
-            if (!u->isNeed && !u->isNo && !u->module.empty() && !isPragmaName(u->module) && !(u->isRequire && u->importArgs.empty()))
+            if (!u->isNeed && !u->isNo && !u->module.empty() && !isPragmaName(u->module) &&
+                !(u->isRequire && u->importArgs.empty()) && !scopedRoutineRequire(*u))
                 { why = "a module imported inside a block or routine (" + u->module + ")"; return; }
         }
         forEachAstChild(n, [&](Node* c) { walk(c, false); });
