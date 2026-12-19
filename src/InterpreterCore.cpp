@@ -2856,6 +2856,17 @@ static bool soleScalarSlot(ExecContext& t, const Expr* list, const Value& got, s
     slots.push_back(sl->deref());
     return true;
 }
+struct ForCollectTailScope {
+    ExecContext& context;
+    const void* body;
+    const Expr* expression;
+
+    ~ForCollectTailScope() {
+        context.collectTailBody = body;
+        context.collectTail = expression;
+    }
+};
+
 Value Interpreter::execForStmt(Stmt* s, bool sink) {
     auto* fs = static_cast<ForStmt*>(s);
     LabelLoopScope lls{tctx(), fs->label};
@@ -2864,10 +2875,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         fs->hasStateCache = (mayHaveStateDecl(fs->list.get()) || mayHaveStateDecl(fs->body.get())) ? 1 : 0;
     LoopStateFrame lsf{tctx(), !fs->modifier && fs->hasStateCache != 0}; // per-execution `state` reset, as in WhileStmt
     // (see ExecContext::collectTail)
-    struct TailG {
-        ExecContext& t; const void* b; const Expr* e;
-        ~TailG() { t.collectTailBody = b; t.collectTail = e; }
-    } tailG{tctx(), tctx().collectTailBody, tctx().collectTail};
+    ForCollectTailScope tailScope{tctx(), tctx().collectTailBody, tctx().collectTail};
     struct UnsunkG { ExecContext& t; const void* b; ~UnsunkG() { t.unsunkBody = b; } } unsunkG{tctx(), tctx().unsunkBody};
     if (!sink && !fs->asExpr) tctx().unsunkBody = fs->body.get();   // (the block's last statement: see unsunkBody)
     const Expr* tailVar = fs->asExpr ? forBodyTailVar(fs->body.get()) : nullptr;
@@ -11643,6 +11651,16 @@ Value* Interpreter::ourWriteSlot(const std::string& name) {
     return &global_->vars[q];
 }
 
+// A temp or let call over a lexical variable still answers that container.
+static Expr* temporaryContainerTarget(Expr* expression) {
+    if (expression->kind != NK::Call) return nullptr;
+    auto* call = static_cast<Call*>(expression);
+    if ((call->name == "temp" || call->name == "let") && !call->callee &&
+        call->args.size() == 1 && call->args[0]->kind == NK::VarExpr)
+        return call->args[0].get();
+    return nullptr;
+}
+
 Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
     // set only by the arms that resolve an immutable place, which is rare —
     // test before clearing so the common lvalue() pays one length compare
@@ -11655,15 +11673,9 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
     // `$a.VAR.history = ()` — an attribute of a Proxy SUBCLASS (see proxyAttrSlot)
     if (e->kind == NK::MethodCall)
         if (Value* ps = proxyAttrSlot(static_cast<MethodCall*>(e))) return ps;
-    // `++temp $c` / `temp $x = …` inside an expression: the temp (or let)
-    // saves the container, and what it answers is that container itself
-    if (e->kind == NK::Call) {
-        auto* c = static_cast<Call*>(e);
-        if ((c->name == "temp" || c->name == "let") && !c->callee && c->args.size() == 1 &&
-            c->args[0]->kind == NK::VarExpr) {
-            eval(e);
-            return lvalue(c->args[0].get(), asInvocant);
-        }
+    if (Expr* target = temporaryContainerTarget(e)) {
+        eval(e);
+        return lvalue(target, asInvocant);
     }
     if (e->kind == NK::VarExpr) {
         auto* ve = static_cast<VarExpr*>(e);

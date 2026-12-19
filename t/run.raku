@@ -2280,35 +2280,17 @@ section('the CLI surface (goldens for the v3 parser refactor)');
            'RAKUPP_OPT=--detect-races reports as the flag does');
     }
 
-    # --stack-size: the recursion ceiling, exposed
-    #
-    # 128M, not the 64M this was written with. What the pair below proves is
-    # that the flag is HONOURED — a bigger stack takes more frames, and the
-    # guard fires instead of the process taking SIGSEGV. The frame COUNT that
-    # fits is not the contract, and 64M was calibrated on arm64, where 1000
-    # frames needed 44M at the time. x86_64 frames are wider: the same tree
-    # needed ~60M there, so 64M cleared it by a hair on macOS-x86_64 and not at
-    # all on linux-x86_64, which is the one runner this failed on
-    # (linux-aarch64 and macos-universal, both arm64, passed throughout). It
-    # passed on linux-x86_64 as late as 2026-09-14 and drifted over the line by
-    # 2026-09-22 on ordinary frame growth, which is a knife-edge number failing,
-    # not a ceiling being breached.
-    #
-    # The frames are cheaper since: splitting the declaration cases out of exec
-    # and the construction cases out of eval took 1000 frames from 44M to 28M on
-    # arm64. The line stays at 128M anyway. It was never the frame count that
-    # was worth asserting, and re-tightening it would only rebuild the
-    # knife-edge that made three pushes red.
-    #
-    # The sub works in Nums: a closed integer sub runs on the int64 kernel,
-    # whose frames are so small that 8000 of them fit in 64M — these lines
-    # are about the interpreter's frames.
+    # Verify both a successful recursive call and a deliberately small stack
+    # that hits the recursion guard. Leave ample room between the limits:
+    # ordinary changes in frame size and differences between platforms should
+    # not turn this into a test of exactly how many frames fit. Use Nums to
+    # exercise interpreter frames rather than the smaller int64 kernel frames.
     {
         my @deep = '-e', 'sub f($n) { $n == 0 ?? 0e0 !! 1e0 + f($n-1) }; say f(+@*ARGS[0])';
         is(run-rakupp('--stack-size=128M', |@deep, '1000')[0], "1000\n", '--stack-size=128M: 1000 frames fit');
-        my ($o, $e, $x) = run-rakupp-err('--stack-size=64', |@deep, '8000');
+        my ($o, $e, $x) = run-rakupp-err('--stack-size=8M', |@deep, '8000');
         ok($x == 1 && $e.contains('Too many levels of recursion'),
-           '--stack-size=64 (MiB): 8000 frames do not, and the guard fires rather than SIGSEGV');
+           '--stack-size=8M: the recursion guard fires rather than SIGSEGV');
         is(run-rakupp(|@deep, '8000')[0], "8000\n", 'the default 1 GiB takes them');
         ok(run-rakupp-err('--stack-size=abc', '-e', '1')[2] == 4, '--stack-size wants a size');
         ok(run-rakupp-err('--stack-size=100K', '-e', '1')[2] == 4, 'and at least 1M of it');

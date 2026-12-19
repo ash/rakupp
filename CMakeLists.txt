@@ -160,6 +160,7 @@ set(RAKUPP_CODEGEN "${CMAKE_CURRENT_SOURCE_DIR}/src/Codegen.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/TypeConsts.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/Whatever.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/Reread.cpp"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/ScopeAnalysis.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/MagicScope.cpp")
 list(REMOVE_ITEM RAKUPP_SOURCES ${RAKUPP_CODEGEN})
 # `--doc-links` and the docs.raku.org index it resolves against (~300 KB of

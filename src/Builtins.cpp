@@ -10568,12 +10568,6 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
     return ex;
 }
 
-void Interpreter::throwNoMethod(Value ex) {
-    ex.hashKind = IStr();
-    std::string msg = ex.obj()->attrs.at("message").toStr();
-    throw RakuError{std::move(ex), std::move(msg)};
-}
-
 void Interpreter::throwMarked(Value mark) {
     std::string msg = mark.s.copyText();
     Value ex = *mark.pairVal();

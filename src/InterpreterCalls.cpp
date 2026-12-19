@@ -10,6 +10,13 @@
 
 namespace rakupp {
 
+void Interpreter::throwNoMethod(Value ex) {
+    ex.hashKind = IStr();
+    std::string msg = ex.obj()->attrs.at("message").toStr();
+    throw RakuError{std::move(ex), std::move(msg)};
+}
+
+
 // What a NUMBER element of a CArray stores for `val`, as Rakudo's ASSIGN-POS
 // candidates have it. A signed integer element takes an Int, and `.Int` of
 // anything else defined ("12" is 12, 2.7 is 2, an object answers its own
