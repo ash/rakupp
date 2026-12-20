@@ -72,6 +72,15 @@ Next up:
   `tctx_`, frame size and calls to closure compilation, fused integer leaves and
   a `--cnp` tier-up for loops. Schedules V6's P2, P3 and P6 items for the
   interpreter.
+- **[plans/FORESIGHT-PLAN.md](plans/FORESIGHT-PLAN.md)** — **walking the tree
+  less and computing less** (planned 2026-12-20; its trial passed the
+  same day, on a branch). Part R extends
+  `--cnp` into a register tier where an unknown construct costs itself and not
+  its loop, and which also takes list-method blocks and calls; the trial took
+  `nbody` from 12,708 Mi to 2,615, and it still competes with Echo. Part A covers
+  answers known in advance: a cheap key for `is cached` and an opt-in `--exe`
+  that stores a closed program's output. Counts over 1,918 programs say why the
+  rest of that idea is not worth building. Four decisions open.
 - **[plans/ECHO-PLAN.md](plans/ECHO-PLAN.md)** — **a hot loop compiled from a
   recording of the interpreter** (planned 2026-12-17, not decided). A prototype
   ran eight loops that no kernel takes in 9 to 266 times fewer instructions than
