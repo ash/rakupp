@@ -88,3 +88,6 @@ so-not-and-exists/values
 type-terms-and-tests/smiley-term-constant
 typed-method-signatures/bool-positional
 typed-method-signatures/multi-named-typed
+junctions-built-threaded-collapsed/built-junctions
+junctions-built-threaded-collapsed/condition-operand-kinds
+junctions-built-threaded-collapsed/values-objects-and-nested
