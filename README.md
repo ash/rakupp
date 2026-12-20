@@ -31,6 +31,41 @@ See also [how the tests are counted](docs/status/COUNTING.md) and the
 [performance charts](https://raku.online/spec/dashboard/). Next is v6, which is
 about speed ([plan](docs/dev/plans/V6-PLAN.md)).
 
+## Fitteia contributions
+
+Fitteia's work on Raku++ grew out of building and testing OneFit Engine as a
+standalone native executable.
+
+Pedro Sebastião led the OneFit Engine integration and submitted the upstream
+pull requests. Claude and Codex assisted with OneFit Engine development and
+validation. The first Fitteia pull requests listed here were submitted on
+17 December 2026.
+
+- **Raku language behavior.** Fix nested assignment to array attributes,
+  hyphenated array interpolation in regexes, finite integer prefix ranges,
+  and the scope of imports that shadow core types.
+  [#343](https://github.com/ash/rakupp/pull/343),
+  [#344](https://github.com/ash/rakupp/pull/344),
+  [#351](https://github.com/ash/rakupp/pull/351),
+  [#352](https://github.com/ash/rakupp/pull/352)
+- **Parallel execution.** Keep word lists parallel in HyperSeq and RaceSeq
+  blocks, and preserve source configuration in `hyper for` and `race for`.
+  [#346](https://github.com/ash/rakupp/pull/346),
+  [#348](https://github.com/ash/rakupp/pull/348)
+- **Native executable support.** Extend `--exe` compilation for OneFit
+  Engine's CLI, including `MAIN` dispatch, scoped imports, and signatures
+  with named slurpy parameters. Add regression fixtures and run the compiler
+  suite and OneFit package parity checks.
+  [#354](https://github.com/ash/rakupp/pull/354)
+
+OFEpp 1.3.6 and 1.3.7 were built with compiler revision
+[`ee45189`](https://github.com/fitteia/rakupp/commit/ee451896008666ed17ea8f4e14c200d015592aad).
+At that revision the Linux ARM64 compiler suite reported 2,604 passes and
+10 skips. The OFEpp 1.3.6 Apple Silicon package passed all 122 OneFit parity
+checks. [Validation record](https://github.com/ash/rakupp/pull/354),
+[OFEpp 1.3.6](https://github.com/fitteia/OneFit-Engine/releases/tag/1.3.6),
+[OFEpp 1.3.7](https://github.com/fitteia/OneFit-Engine/releases/tag/1.3.7)
+
 ## Install
 
 ```sh
