@@ -1,6 +1,6 @@
 # What is open
 
-*Started 2026-10-03. Last updated 2026-12-11.*
+*Started 2026-10-03. Last updated 2026-12-20.*
 
 This is the one list of work that has been started and is not finished, across
 every plan in this directory. Each line gives the plan that owns the details
@@ -685,10 +685,10 @@ The same items grouped by theme, with a complexity estimate for each:
     postfix:<++>(Int:D)").
 
 - [ ] **The backlog of the generalising round**
-  ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-11). Phases 0–5
+  ([GENERALISE-PLAN.md](GENERALISE-PLAN.md) phase 6, 2026-12-20). Phases 0–5
   are built. `t/siblings/known.txt` lists the probes that differ from Rakudo,
-  621 of them, one class at a time under [FIXING.md](../FIXING.md). The
-  largest families: `type-call-is-one-rule`, `require-imports` and
+  752 of them, one class at a time under [FIXING.md](../FIXING.md). The
+  largest families: `require-imports` (24), `type-call-is-one-rule` and
   `adverb-and-infix` (23 each), `shadow-class` and `check-unexported` (20
   each). Next, in this order:
   - **A CArray's elements, where `op=` and `++` on one now store**
@@ -1088,6 +1088,12 @@ with its tag, after the release run is green.
   FatRoast's names-v1 and names-v2 S12-enums/thorough.t ran on past the
   120 s limit for over ten minutes, and the part waited until it was killed
   by hand (2026-10-23, twice).
+- [ ] **`seq-drained-keeps-nothing.raku` prints a number that moves**: its
+  second test reports the memory it kept, "(0 MiB)" most runs and "(1 MiB)"
+  in about one plain run in ten, so `t/exe/parity.raku` and
+  `t/jit/run.raku --cnp` each called it a difference on 2026-12-11 with
+  neither build at fault. Neither list names it. Keep the bound in the test
+  and drop the figure from its `ok` line, or make it a named skip in both.
 - [ ] **User candidates beside a core ROUTINE (decision needed)**:
   `multi sub abs(Int $x) { … }; abs(-3)` is X::Multi::Ambiguous in Rakudo
   2026.09 — the user candidate ties the core `(Int:D \a)` (the message also

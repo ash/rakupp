@@ -2902,6 +2902,38 @@ ACCEPTS), agrees with Rakudo but for three, which differed before it too:
   False)`) or a subclass (`when MyInt.new(3)`), is False to `~~`, where its
   `.ACCEPTS` and Rakudo say True.
 
+### Phase 6, what is left — 2026-12-20
+
+Five classes this round found are open. Each is a line in TODO.md's backlog
+item for the round (section 2), with its probes on `known.txt`; the CArray
+element and struct field classes, found since, sit there too. Smallest first:
+
+1. **`has &.cb` left unset is (Any)**, Rakudo's (Callable): one probe,
+   `undefined-code-var/attribute`.
+2. **A matcher that is a built-in value in disguise** (`when-against-a-literal`
+   `/int-subclass`, `/mixin-matcher`, `/str-mixin`): `~~` and `when` decide
+   in the operator path, which never reaches the built-in value's ACCEPTS.
+   `plainLiteralMatch` steps aside for both (a mixin has its tag, a subclass
+   is no plain Int), so the fix is on the full path.
+3. **`callsame` in `ACCEPTS` or `Bool`** (`defer-to-core/accepts`,
+   `/implicit-Bool`): in an `ACCEPTS` it recurses until the stack ends; in a
+   `Bool` called by `?$x` it finds no dispatcher.
+4. **A Buf is a value here and an object in Rakudo** (`buf-param-grown`, three
+   probes): the copy-back after a call covers a named parameter only. Sharing
+   the bytes fixes the class and removes both the copy-back and the `--exe`
+   refusal standing in for it (`bufParamRefusal`). Large.
+5. **`next` or `last` with no loop running, on the main thread**
+   (`start-return/mainline-next`, `/sub-next`, `/mainline-last-blockvar`): to
+   be an X::ControlFlow a `try` catches, the throw has to know whether any of
+   the hundred-odd places that take one is running, in the interpreter, the
+   Supply code and compiled code. `t_hot.poll.loopNest` counts only the
+   interpreter's statement loops. Large.
+
+The other open ends are the three decisions TODO.md keeps under "Decisions
+waiting on the maintainer": whether the sibling gate runs in CI, whether
+`augment` and a computed `.wrap` stay refused under `--exe` as built (decision
+2 below), and where the rule lives (decision 3).
+
 ## What this plan does not do
 
 - **It does not replace the method chain with a table.** A table keyed by
