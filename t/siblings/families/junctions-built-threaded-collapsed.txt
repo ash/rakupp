@@ -1,0 +1,78 @@
+# src/InterpreterCore.cpp junctionCondBool, applyArith's plainJunction arm, the junction constructor, the bare-slot store; src/IStr.h intern's memo.
+# The class: a junction means the same however it is built, threaded, stored or collapsed — in a condition or as a value — and an interned tag is the same tag however often it is made.
+=== condition-any
+my $n = 0; for ^10 -> $i { $n++ if $i == 1|2|3 }; say $n; my $m = 0; for ^10 -> $i { $m++ unless $i == 1|2|3 }; say $m; my $i = 0; my $w = 0; while $i == 0|1|2 { $i++; $w++ }; say $w;
+=== condition-all-one-none
+my $a = 0; for ^10 -> $i { $a++ if $i < 5&7 }; say $a; my $o = 0; for ^10 -> $i { $o++ if $i == 1^2^3 }; say $o; my $z = 0; for ^10 -> $i { $z++ if $i == none(1, 2) }; say $z;
+=== condition-operators
+my $x = 3; say ($x < 2|4 ?? "y" !! "n"), ($x > 5|1 ?? "y" !! "n"), ($x <= 3|0 ?? "y" !! "n"), ($x >= 4&5 ?? "y" !! "n"), ($x == 3.0|4 ?? "y" !! "n"), ($x == 3e0|9 ?? "y" !! "n");
+=== condition-negated
+my $x = 2; say ($x != 1|2 ?? "y" !! "n"), ($x != 1&3 ?? "y" !! "n"); my $s = "a"; say ($s ne "a"|"b" ?? "y" !! "n"), ($s ne "c"&"d" ?? "y" !! "n"), (!($x == 1|2) ?? "y" !! "n");
+=== condition-strings
+my $s = "b"; say ($s eq "a"|"b" ?? 1 !! 0), ($s lt "a"|"c" ?? 1 !! 0), ($s gt "a"&"c" ?? 1 !! 0), ($s le "b"|"a" ?? 1 !! 0), ($s ge "z"|"y" ?? 1 !! 0); my $n = 5; say ($n eq "5"|"6" ?? 1 !! 0); my $t = "5"; say ($t == 5|6 ?? 1 !! 0);
+=== condition-left-junction
+my $x = 3; say (1|2|3 == $x ?? "y" !! "n"), (1&3 == $x ?? "y" !! "n"), (4|5 < $x ?? "y" !! "n"), (1|2 < $x ?? "y" !! "n");
+=== condition-operand-kinds
+for 3, 3.0, 3e0, "3", True, 1.5, -0, NaN, Inf, 2**70, <3>, Any, Int, (3,), [3], 3+0i -> $x { print (try { $x == 3|1 ?? "y" !! "n" }) // "E", " " }; say "";
+=== condition-operand-a-junction
+my $x = 1|5; say ($x == 1|2 ?? "y" !! "n"); my $y = 5&6; say ($y == 5|6 ?? "y" !! "n"), ($y == 5|7 ?? "y" !! "n"); my $z = one(1, 1); say ($z == 1|2 ?? "y" !! "n");
+=== condition-undefined-warns
+my $x; my $w = 0; { CONTROL { when CX::Warn { $w++; .resume } }; say ($x == 0|1 ?? "y" !! "n"); say ($x eq ""|"a" ?? "y" !! "n") }; say $w;
+=== condition-parens-and-long-chains
+my $x = 9; say ($x == (1|2)|9 ?? "y" !! "n"), ($x == 1|(2&9) ?? "y" !! "n"), ($x == 1|2|3|4|5|6|7|8|9 ?? "y" !! "n"), ($x == 1|2|3|4|5|6|7|8|10|11 ?? "y" !! "n"), ($x == 9|1|2|3|4|5|6|7|8|10 ?? "y" !! "n");
+=== condition-variables-in-the-junction
+my ($a, $b) = 1, 9; my $x = 9; say ($x == $a|$b ?? "y" !! "n"), ($x == $a|2 ?? "y" !! "n"); my @l = 1, 9; say ($x == any(@l) ?? "y" !! "n"), ($x == @l.any ?? "y" !! "n");
+=== condition-other-variables
+my $*D = 2; say ($*D == 1|2 ?? "y" !! "n"); class C { has $.v = 3; has $!p = 4; method t { ($!v == 3|4 ?? "y" !! "n") ~ ($!p == 1|2 ?? "y" !! "n") ~ ($.v == 1|3 ?? "y" !! "n") } }; say C.new.t; our $o = 1; say ($o == 1|2 ?? "y" !! "n"); my int $n = 2; say ($n == 1|2 ?? "y" !! "n"); my num $f = 2e0; say ($f == 1|2 ?? "y" !! "n");
+=== condition-side-effects
+my $c = 0; sub f { $c++; 2 }; say (f() == 1|2 ?? "y" !! "n"); say $c; my $i = 1; say ($i++ == 1|2 ?? "y" !! "n"), $i; sub g { $c += 10; 1 }; say (2 == g()|2 ?? "y" !! "n"), $c;
+=== condition-user-operators
+class P { has $.v }; multi infix:<==>(P $a, Int $b) { $a.v == $b }; my $p = P.new(v => 2); say ($p == 1|2 ?? "y" !! "n"); my $x = 2; say ($x == 1|2 ?? "y" !! "n"); { sub infix:<|>(*@a) { @a.sum }; say ($x == 1|1 ?? "y" !! "n") }; say ($x == 1|2 ?? "y" !! "n");
+=== condition-user-equality-on-ints
+multi infix:<==>(Int $a, Int $b) { False }; my $x = 2; say ($x == 1|2 ?? "y" !! "n"); say ($x == 2 ?? "y" !! "n");
+=== values-threaded
+my $x = 2; say ($x == 1|2|3).gist, ($x < 1&3).gist, ($x + 1|2).gist, ($x * 1^2).gist, ($x - none(1, 2)).gist, ("a" lt "b"|"0").gist, ($x ** 1|2).gist, ($x / 1|2).gist, ($x % 2|3).gist;
+=== values-left-and-both
+say (1|2 + 10).gist, (1|2 == 2).gist, ((1|2) + (10&20)).gist, ((1&2) == (1|2)).gist, (1|2 < 2&3).gist, ("a"|"b" eq "a").gist;
+=== values-negated-and-other-ops
+my $x = 2; say ($x != 1|2).gist, ($x ne "1"|"2").gist, ($x ~~ 1|2), ($x !~~ 1|2), ($x ~ 1|2).gist, ($x === 2|3).gist, ($x eqv 2|3).gist, ($x <=> 1|3).gist, ($x cmp 1|3).gist, ($x min 1|3).gist, ($x %% 1|3).gist, ($x div 1|3).gist;
+=== values-eigenstate-kinds
+say (2 == 1.0|2e0|"2"|True).gist, (2 == <2>|<3>).gist, (2**70 == 2**70|1).gist, (2 + 1.5|0.5).gist, ("10" + 1|2).gist, (NaN == NaN|1).gist, (2 == Any|2).gist;
+=== values-objects-and-nested
+class N { method Numeric { 2 }; method Bridge { 2e0 } }; say (2 == N.new|3).gist, (N.new + 1|2).gist; say (2 == (1|2)|3).gist, (2 == any(1, 2|3)).gist, (1|2 == (1|2)).gist, ((1|2|3) + 1).raku;
+=== values-kept-and-collapsed
+my $j = 2 == 1|2; say $j.^name, ?$j, so $j, $j.Bool, $j ?? "y" !! "n", $j.gist, (not $j); my @r = (1, 2, 3).map({ $_ == 1|3 }); say @r.map(*.so).join(","), @r[0].^name;
+=== built-junctions
+my $j = 1|2|3; say $j.raku, (1&2&3).raku, (1^2^3).raku, (1|2|3|4|5|6|7|8|9|10|11).raku, ((1|2)|3).raku, (1|(2|3)).raku, (1|2&3).raku, ($j|4).raku, (1|2, 3).raku;
+=== built-and-stored
+my $a = 1|2; my $b = $a; my @l = 1|2, 3; my %h = k => 1|2; say $a.raku, $b.raku, @l.raku, %h<k>.raku; $a = 5|6; say $a.raku, $b.raku; my ($c, $d) = 1|2, 3&4; say $c.raku, $d.raku;
+=== built-junction-kinds-of-operands
+my $x = 5; sub f { 6 }; say ($x|f()|"s"|1.5|2e0|Any|Int|[1]).raku; say (rx/a/ | rx/b/).^name; say ((1, 2) | (3, 4)).raku;
+=== store-bare-scalar
+my $r; $r = 1|2; say $r.raku; $r = (1, 2); say $r.raku; $r = 1 => 2; say $r.raku; $r = [1, 2]; say $r.raku; $r = {a => 1}; say $r.raku; $r = 1..3; say $r.raku; $r = Failure.new("x"); say $r.^name, $r.handled; $r = Nil; say $r.raku;
+=== store-typed-scalar
+my Int $i; say (try { $i = 1|2; $i.raku }) // $!.^name; my Int $j = 3; $j = (try { 1|2 }); say $j.raku; my Str $s; say (try { $s = (1, 2); $s }) // $!.^name; my Mu $m; $m = 1|2; say $m.raku; my Junction $q; $q = 1|2; say $q.raku;
+=== store-constrained-scalar
+my $w where * > 0; say (try { $w = -1|1; $w.raku }) // $!.^name; my Int:D $d = 1; say (try { $d = 1|2; $d.raku }) // $!.^name; my Int() $c; $c = "5"; say $c.raku; $c = (1, 2); say $c.raku; my $e is default(7); $e = (1, 2); say $e.raku; $e = Nil; say $e;
+=== store-native-and-attribute
+my int $n; say (try { $n = 1|2; $n }) // $!.^name; my str $t; say (try { $t = (1, 2); $t }) // $!.^name; class C { has $.a; has Int $.b; method s { $!a = 1|2; $!a.raku } ; method t { $!b = 1|2; $!b.raku } }; say C.new.s; say (try C.new.t) // $!.^name;
+=== store-captured-and-bound
+my $r; my &f = { $r = 1|2 }; f(); say $r.raku; my $b; my $x := $b; $x = (1, 2); say $b.raku; sub g($p is rw) { $p = 3|4 }; g($b); say $b.raku; my @a = 1, 2; for @a -> $e is rw { $e = 5|6 }; say @a.raku;
+=== store-immutable
+my @a is List = 1, 2; say (try { @a = 3, 4; @a.raku }) // $!.^name; my @b := (1, 2); say (try { @b = 5; @b.raku }) // $!.^name; my $l := (1, 2); say (try { $l = 5; 1 }) // $!.^name; my @c = 1, 2; @c = 3, 4; say @c.raku;
+=== store-shadowed-names
+my $r where Int; { my $r; $r = "s"; say $r }; say (try { $r = "s"; 1 }) // $!.^name; my Int $t = 1; { my $t; $t = 1|2; say $t.raku }; say $t;
+=== store-loop-variables
+my $s; for 1..3 -> $x { $s = $x|0 }; say $s.raku; for ^2 { my $z; $z = (1, $_); say $z.raku }; my $k; loop (my $q = 0; $q < 2; $q++) { $k = $q => 1 }; say $k.raku;
+=== tags-interned
+my @f = (^5).map({ Failure.new("f$_") }); say @f.map(*.^name).unique; say @f.map({ .handled = True; .handled }).unique; my $b = Buf.new(1, 2); say $b.^name, Blob.new(1).^name, (Buf.new(1) ~ Buf.new(2)).^name; say (1..3).Set.^name, <a b>.Bag.^name, (a => 1).Mix.^name, Duration.new(5).^name;
+=== tags-interned-many
+my @n = (^300).map({ "tag$_" }); my @e = @n.map({ my $c = $_; class { method n { $c } } }); say @e.map(*.n).tail(3); enum Colors <red green blue>; say red.^name, green.key, blue.value, Colors.enums.keys.sort; say (red|green).raku;
+=== tags-interned-in-threads
+my @r = await (^4).map(-> $t { start { my @k; for ^200 { @k.push: (Failure.new("x").handled = True); @k.push: ($t|$_).^name; @k.push: Buf.new($t).^name }; @k.unique.sort.join(",") } }); say @r.unique;
+=== tags-names-alike
+my @v = Buf.new(1), Blob.new(1), Buf[uint16].new(1), Blob[uint8].new(1), Buf.new(), utf8.new(65); say @v.map(*.^name); say "a".encode.^name, "a".encode("latin-1").^name, "a".encode("utf-16").^name;
+=== chain-compare-and-boolean-ops
+my $x = 5; say (1 < $x < 9), (1 < $x|0 < 9).gist, ($x == 5 || $x == 1|2), ($x == 1|2 && 1), ($x == 1|2 or 3), (so $x == 4|5), (?($x == 4|5)), (!($x == 4|5));
+=== given-when-and-grep
+my $o = ""; for 1, 5, 9 { given $_ { when 1|9 { $o ~= "a" }; when * == 5|6 { $o ~= "b" } } }; say $o; say (^10).grep(* == 2|4|6); say (^10).grep({ $_ == 2|4|6 }); say (^10).first(* == 7|8);

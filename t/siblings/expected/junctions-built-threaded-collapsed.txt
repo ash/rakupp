@@ -1,0 +1,177 @@
+=== condition-any
+| 3
+| 7
+| 3
+[exit 0]
+=== condition-all-one-none
+| 5
+| 3
+| 8
+[exit 0]
+=== condition-operators
+| yyynyy
+[exit 0]
+=== condition-negated
+| ny
+| nyn
+[exit 0]
+=== condition-strings
+| 11010
+| 1
+| 1
+[exit 0]
+=== condition-left-junction
+| ynny
+[exit 0]
+=== condition-operand-kinds
+| y y y y y n n n n n y n E y y y 
+[exit 0]
+=== condition-operand-a-junction
+| y
+| yn
+| n
+[exit 0]
+=== condition-undefined-warns
+| y
+| y
+| 4
+[exit 0]
+=== condition-parens-and-long-chains
+| ynyny
+[exit 0]
+=== condition-variables-in-the-junction
+| yn
+| yy
+[exit 0]
+=== condition-other-variables
+| y
+| yny
+| y
+| y
+| y
+[exit 0]
+=== condition-side-effects
+| y
+| 1
+| y2
+| y11
+[exit 0]
+=== condition-user-operators
+| y
+| y
+| y
+| y
+[exit 0]
+=== condition-user-equality-on-ints
+[exit 1 ?]
+=== values-threaded
+| any(False, True, False)all(False, True)any(3, 2)one(2, 2)none(1, 0)any(True, False)any(2, 2)any(2, 2)any(0, 3)
+[exit 0]
+=== values-left-and-both
+| any(1, 12)any(False, True)all(any(11, 12), any(21, 22))all(any(True, False), any(False, True))all(any(True, False), any(True, True))any(True, False)
+[exit 0]
+=== values-negated-and-other-ops
+| FalseFalseTrueFalseany(21, 2)any(True, False)any(True, False)any(More, Less)any(More, Less)any(1, 3)any(True, 3)any(2, 3)
+[exit 0]
+=== values-eigenstate-kinds
+| any(False, True, True, False)any(True, False)any(True, False)any(3.5, 0.5)any(11, 2)any(False, False)any(False, True)
+[exit 0]
+=== values-objects-and-nested
+| any(True, False)any(3, 2)
+| any(any(False, True), False)any(False, any(True, False))any(any(True, False), any(False, True))any(2, 3, 4)
+[exit 0]
+=== values-kept-and-collapsed
+| JunctionTrueTrueTrueyany(False, True)False
+| True,False,TrueJunction
+[exit 0]
+=== built-junctions
+| any(1, 2, 3)all(1, 2, 3)one(1, 2, 3)any(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)any(any(1, 2), 3)any(1, any(2, 3))any(1, all(2, 3))any(any(1, 2, 3), 4)(any(1, 2), 3)
+[exit 0]
+=== built-and-stored
+| any(1, 2)any(1, 2)[any(1, 2), 3]any(1, 2)
+| any(5, 6)any(1, 2)
+| any(1, 2)all(3, 4)
+[exit 0]
+=== built-junction-kinds-of-operands
+| any(5, 6, "s", 1.5, 2e0, Any, Int, [1])
+| Junction
+| any((1, 2), (3, 4))
+[exit 0]
+=== store-bare-scalar
+| any(1, 2)
+| $(1, 2)
+| 1 => 2
+| $[1, 2]
+| ${:a(1)}
+| 1..3
+| FailureFalse
+| Any
+[exit 0]
+=== store-typed-scalar
+| X::TypeCheck::Assignment
+[exit 1 ?]
+=== store-constrained-scalar
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| 5
+| 2
+| $(1, 2)
+| 7
+[exit 0]
+=== store-native-and-attribute
+| X::AdHoc
+| X::AdHoc
+| any(1, 2)
+| X::TypeCheck::Assignment
+[exit 0]
+=== store-captured-and-bound
+| any(1, 2)
+| $(1, 2)
+| any(3, 4)
+| [any(5, 6), any(5, 6)]
+[exit 0]
+=== store-immutable
+| X::Assignment::RO
+| X::Assignment::RO
+| X::AdHoc
+| [3, 4]
+[exit 0]
+=== store-shadowed-names
+| s
+| X::TypeCheck::Assignment
+| any(1, 2)
+| 1
+[exit 0]
+=== store-loop-variables
+| any(3, 0)
+| $(1, 0)
+| $(1, 1)
+| 1 => 1
+[exit 0]
+=== tags-interned
+| (Failure)
+| (True)
+| BufBlobBuf
+| SetBagMixDuration
+[exit 0]
+=== tags-interned-many
+| (tag299 tag299 tag299)
+| Colorsgreen2(blue green red)
+| any(Colors::red, Colors::green)
+[exit 0]
+=== tags-interned-in-threads
+| (Buf,Junction,True)
+[exit 0]
+=== tags-names-alike
+| (Buf Blob Buf[uint16] Blob[uint8] Buf utf8)
+| utf8Blob[uint8]utf16
+[exit 0]
+=== chain-compare-and-boolean-ops
+| Trueany(True, True)Trueany(False, False)3TrueTrueFalse
+[exit 0]
+=== given-when-and-grep
+| aba
+| (2 4 6)
+| (2 4 6)
+| 7
+[exit 0]

@@ -13517,7 +13517,8 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
             throwTypedV("X::Assignment::RO", {{"value", sv}}, "Cannot modify an immutable " + sv.typeName());
     }
     // `$*USAGE` is computed, not stored: there is nothing to assign to
-    if (a->target && a->target->kind == NK::VarExpr && static_cast<VarExpr*>(a->target.get())->name == "$*USAGE" &&
+    if (a->target && a->target->kind == NK::VarExpr && static_cast<VarExpr*>(a->target.get())->name[1] == '*' &&
+        static_cast<VarExpr*>(a->target.get())->name == "$*USAGE" &&
         !static_cast<VarExpr*>(a->target.get())->declare)
         throwTypedV("X::Assignment::RO", {{"value", Value::str("$*USAGE")}}, "Cannot modify an immutable Str");
     // `my @a is List` makes the container immutable — reassigning it throws (the
@@ -13525,7 +13526,8 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
     if (opEq(a->op, "=") && a->target->kind == NK::VarExpr) {
         auto* ve = static_cast<VarExpr*>(a->target.get());
         if (!ve->declare) {
-            Value* cur = tctx().cur->find(ve->name);
+            Value* cur = ve->padSlot >= 0 ? padPtrIn(ve, tctx().cur.get()) : nullptr;   // (its slot, where it has one: no walk by name)
+            if (!cur) cur = tctx().cur->find(ve->name);
             // …a readonly BINDING is not that: `for list(@a, @b) { $_ = 9 }`
             // binds an Array into the topic each round, and Rakudo names the
             // binding ("Cannot assign to an immutable value") rather than the
@@ -16630,7 +16632,14 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 // probing every frame on the way, for every attribute store.
                 // Its declared type and `where` were checked above.
                 const bool attrTarget = nm.size() > 2 && (nm[1] == '!' || nm[1] == '.');
-                if (!attrTarget) {
+                // …and a variable whose slot this is, declared with no type and no
+                // `where` (its layout says so, and no native's width is on it), is in
+                // none of them either: a junction, a list or a Pair stored into a bare
+                // `my $x` walked the scope chain four times to find nothing
+                auto* tve = static_cast<VarExpr*>(a->target.get());
+                const bool bareSlot = !attrTarget && !lv->natBits() && tve->padSlot >= 0 &&
+                                      padPtrIn(tve, tctx().cur.get()) == lv && padOwnerLayout(tve)->simple[tve->padSlot];
+                if (!attrTarget && !bareSlot) {
                     varWhereCheck(nm, rhs);   // `my $x where Int|Num`
                     varSmileyCheck(nm, rhs);  // `my Int:D $x`
                         // A typed container detonates a Failure rather than storing it:
@@ -17535,7 +17544,88 @@ static bool hyperSmartmatchOverCode(const std::string& op, const Value& l, const
         else out.arr()->push_back(applyArith(op, a, b));
     }
 }
+// A junction of plain scalars against a plain scalar, under an operator that
+// threads it into a junction of the same kind (applyArithGeneral's arm, which
+// comes after some 370 lines of other tests none of these operands answers):
+// `$i == 1|2|3`, `$x < all(@limits)`. A negated operator, `~~`, `~`, `===` and
+// the set operators collapse or flip the kind there, and are not taken here.
+static bool plainThreadOp(const std::string& op) {
+    const size_t n = op.size();
+    const char c0 = n ? op[0] : 0, c1 = n > 1 ? op[1] : 0;
+    if (n == 1) return c0 == '<' || c0 == '>' || c0 == '+' || c0 == '-' || c0 == '*' || c0 == '/' || c0 == '%';
+    if (n != 2) return false;
+    if (c1 == '=') return c0 == '=' || c0 == '<' || c0 == '>';
+    if (c0 == '*') return c1 == '*';
+    return (c0 == 'e' && c1 == 'q') || ((c0 == 'l' || c0 == 'g') && (c1 == 't' || c1 == 'e'));
+}
+static bool plainThreadScalar(const Value& v) {
+    return (v.t == VT::Int || v.t == VT::Num || v.t == VT::Str || v.t == VT::Bool) && !v.x_ && v.pk_ == PK::None &&
+           v.hashKind.empty() && !v.natBits() && !(v.t == VT::Int && v.big());
+}
+static bool plainJunction(const Value& v) {
+    if (v.t != VT::Array || !v.x_ || !v.arr() || !v.hashKind.empty() || v.ext() || !isJunction(v)) return false;
+    for (auto& e : *v.arr()) if (!plainThreadScalar(e)) return false;
+    return true;
+}
+
+// `X == 1|2|3` (any `<`, `eq`, … but a negated one) as a condition, X a plain
+// variable holding a plain scalar and the junction written out of literals:
+// whether one of them matches (`&`: whether all do), compared in turn, as
+// collapsing the threaded junction answers. Nothing is evaluated on the way
+// to a -1, so the full path never runs a part twice.
+int Interpreter::junctionCondBool(Binary* b) {
+    auto chainOf = [](const Expr* e) -> const Binary* {
+        return e->kind == NK::Binary && !static_cast<const Binary*>(e)->parenned &&
+               (opEq(static_cast<const Binary*>(e)->op, "|") || opEq(static_cast<const Binary*>(e)->op, "&")) ? static_cast<const Binary*>(e) : nullptr;
+    };
+    const Binary* j = chainOf(b->rhs.get());
+    const bool jRight = j != nullptr;
+    if (!j && !(j = chainOf(b->lhs.get()))) return -1;
+    const Expr* xe = jRight ? b->lhs.get() : b->rhs.get();
+    if (xe->kind != NK::VarExpr || boundInfixPossible(j->op) || boundInfixPossible(b->written())) return -1;
+    auto* ve = static_cast<const VarExpr*>(xe);
+    if (ve->declare || ve->name.size() < 2 || ve->name[0] != '$' || ve->name[1] == '*' || ve->name[1] == '!' || ve->name[1] == '.') return -1;
+    auto leafOf = [](const Expr* e, Value& v) {
+        switch (e->kind) {
+            case NK::IntLit: if (!static_cast<const IntLit*>(e)->big.empty()) return false; v = Value::integer(static_cast<const IntLit*>(e)->v); return true;
+            case NK::StrLit: v = Value::str(static_cast<const StrLit*>(e)->v); return true;
+            case NK::NumLit: { auto* n = static_cast<const NumLit*>(e); if (n->isRat || n->imaginary) return false; v = Value::number(n->v); return true; }
+            default: return false;
+        }
+    };
+    // the leaves, rightmost first (a chain nests to the left), all literals
+    const Expr* leaves[8]; size_t n = 0;
+    const Expr* cur = j;
+    while (cur->kind == NK::Binary && static_cast<const Binary*>(cur)->op == j->op && (cur == j || !static_cast<const Binary*>(cur)->parenned)) {
+        if (n == 7) return -1;
+        leaves[n++] = static_cast<const Binary*>(cur)->rhs.get();
+        cur = static_cast<const Binary*>(cur)->lhs.get();
+    }
+    leaves[n++] = cur;
+    Value lv[8];
+    for (size_t k = 0; k < n; k++) if (!leafOf(leaves[k], lv[k])) return -1;
+    Value* xp = padPtrIn(const_cast<VarExpr*>(ve), tctx().cur.get());
+    if (!xp) xp = tctx().cur->find(ve->name);
+    if (!xp || !plainThreadScalar(*xp)) return -1;
+    const Value x = *xp;
+    const bool any = j->op[0] == '|';
+    for (size_t k = n; k-- > 0;) {   // (in the order written)
+        const bool t = (jRight ? applyArith(b->op, x, lv[k]) : applyArith(b->op, lv[k], x)).truthy();
+        if (t == any) return any ? 1 : 0;
+    }
+    return any ? 0 : 1;
+}
+
 Value applyArith(const std::string& op, const Value& l, const Value& r) {
+    if (RAKUPP_UNLIKELY(l.t == VT::Array || r.t == VT::Array) && plainThreadOp(op) &&
+        (l.t == VT::Array ? plainJunction(l) && plainThreadScalar(r) : plainJunction(r) && plainThreadScalar(l))) {
+        const bool jl = l.t == VT::Array;
+        const Value& j = jl ? l : r;
+        Value out = Value::array(); out.setEnumName(j.enumName());
+        out.arr()->reserve(j.arr()->size());
+        for (auto& e : *j.arr()) out.arr()->push_back(applyArith(op, jl ? e : l, jl ? r : e));
+        return out;
+    }
     // Hot path: 1–2-char arithmetic/comparison ops on plain Int/Int — the
     // overwhelmingly common case — dispatched by a single char, skipping the
     // set-op / hyper-metaop / boxed-object string-compare machinery of
@@ -18111,8 +18201,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         // is `!(X == any(…))` = `all(X != …)`. Without this, `0 != 0|1|2` collapses
         // True instead of False (0 matches one eigenstate) — this broke
         // OpenSSL's `while ($err != 0|WANT_READ|WANT_WRITE)` drain loop.
-        static const std::set<std::string> negEq = {"!=", "ne", "!==", "!eqv", "!=:="};
-        if (negEq.count(op)) {
+        if (opEq(op, "!=") || opEq(op, "ne") || opEq(op, "!==") || opEq(op, "!eqv") || opEq(op, "!=:=")) {
             if (out.enumName() == "any") out.setEnumName("all");
             else if (out.enumName() == "all") out.setEnumName("any");
         }
@@ -18120,7 +18209,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         bool objStep = (jleft ? r : l).t == VT::Object;
         if (!objStep) for (auto& e : *j.arr()) if (e.t == VT::Object) { objStep = true; break; }
         if (RAKUPP_UNLIKELY(objStep) && g_cbInterp) threadObjectEigenstates(op, l, r, j, jleft, out);
-        else for (auto& e : *j.arr()) out.arr()->push_back(applyArith(op, jleft ? e : l, jleft ? r : e));
+        else if (out.arr()->reserve(j.arr()->size()); true) for (auto& e : *j.arr()) out.arr()->push_back(applyArith(op, jleft ? e : l, jleft ? r : e));
         return out;
     }
     // Signature-, object- and Numeric-matcher smartmatch, shared by every caller
@@ -21244,6 +21333,7 @@ int Interpreter::tryCondBool(Expr* e) {
                                    opEq(op, "gt") || opEq(op, "le") || opEq(op, "ge"));
     if (!isCmp && !strCmp) return -1;
     if (b->fastShape < 0) return -1;  // let evalBinary decide the shape first
+    if (b->fastShape == 0 && op[0] != '!' && !opEq(op, "ne")) { const int j = junctionCondBool(b); if (j >= 0) return j; }
     if (b->fastShape == 0) return isCmp && b->typedTree > 0 ? typedTreeBool(b) : -1;
     if (strCmp) {
         // what applyArith answers for two Strs with no tag (a Version is the
@@ -23792,7 +23882,7 @@ Value Interpreter::evalBinary(Binary* b) {
         // constructors are LIST-associative, so `1 | 2 | 3 | 4` is ONE call with
         // four operands, not three nested ones. (S03-junctions/boolean-context.t
         // counts the calls, which is the only way to tell the two apart.)
-        if (Value* uf = tctx().cur->find("&infix:<" + op + ">")) {
+        if (Value* uf = boundInfixPossible(op) ? tctx().cur->find("&infix:<" + op + ">") : nullptr) {
             std::vector<Expr*> chain;
             Expr* cn = b;
             while (cn->kind == NK::Binary && static_cast<Binary*>(cn)->op == op) {
@@ -23811,16 +23901,24 @@ Value Interpreter::evalBinary(Binary* b) {
         // operand that came from parentheses or a variable stays whole —
         // `(1|2) & (3&4)` is all(any(1, 2), all(3, 4))
         if (opEq(op, "|") || opEq(op, "&") || opEq(op, "^")) {
-            std::vector<Expr*> chain;
+            Expr* small[8]; std::vector<Expr*> big;   // (the operands, last first: a chain is short)
+            size_t n = 0;
+            auto add = [&](Expr* e) {
+                if (n < 8) small[n] = e;
+                else { if (n == 8) big.assign(small, small + 8); big.push_back(e); }
+                n++;
+            };
             Expr* cur = b;
             while (cur->kind == NK::Binary && static_cast<Binary*>(cur)->op == op &&
                    (cur == b || !static_cast<Binary*>(cur)->parenned)) {
-                chain.push_back(static_cast<Binary*>(cur)->rhs.get());
+                add(static_cast<Binary*>(cur)->rhs.get());
                 cur = static_cast<Binary*>(cur)->lhs.get();
             }
-            chain.push_back(cur);
+            add(cur);
+            Expr* const* chain = n <= 8 ? small : big.data();
             Value j = Value::array(); j.setEnumName(opEq(op, "|") ? "any" : opEq(op, "&") ? "all" : "one");
-            for (size_t k = chain.size(); k-- > 0;) j.arr()->push_back(evalValueOf(chain[k]));
+            j.arr()->reserve(n);   // (one allocation, not one per doubling)
+            for (size_t k = n; k-- > 0;) j.arr()->push_back(evalValueOf(chain[k]));
             return j;
         }
         Value l = evalValueOf(b->lhs.get());

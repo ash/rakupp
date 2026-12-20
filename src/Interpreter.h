@@ -3737,6 +3737,7 @@ public:
     // over plain Ints answers as a C++ bool with no Value round trip.
     // Returns -1 when the shape/operands do not qualify (caller does the
     // ordinary eval+boolify), else 0/1.
+    int junctionCondBool(struct Binary* b);   // (tryCondBool's: `X == 1|2|3` as a condition)
     int tryCondBool(Expr* e);
     void setMatchVar(Value v, bool overParam = false); // set $/ (updates an enclosing scope's $/ if present; overParam: a `$/` parameter too)
     Value* matchVarSlot();     // …the slot it would update (nullptr: it would make one)

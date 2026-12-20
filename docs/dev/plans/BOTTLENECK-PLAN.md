@@ -410,6 +410,26 @@ Gate: `_platform_memcmp` under 2% of each workload profile (5–7% now);
 `junction` 7,923 → ≤ 3,000; `int-sqrt` 5,460 → ≤ 3,000. **Size:** L, but
 incremental: every site is its own small commit.
 
+**First step (2026-12-20).** `int-sqrt` was at 1,901 before it started
+(earlier work). `junction` (`$s++ if $i == 1|2|3`, ops.zsh, the walk):
+7,894 → 1,851 instructions (Rakudo 1,357). On the way:
+
+- `IStr::intern` keeps, per thread, the ids it found last: a tag assigned
+  from text (`hashKind = "Failure"`, a junction's `any`) took a shared lock
+  and made a `std::string` each time. `str-concat` gained 8.8% by it.
+- A store into a bare `my $x` of a value that is no plain scalar (a
+  junction, a list, a Pair) walked the scope chain four times by name for a
+  `where`, a smiley, a coercion and a type; the pad layout already says
+  there are none. The immutable-`List` check before it used the slot too.
+- A junction of plain scalars against a plain scalar threads at the top of
+  `applyArith`, not after its 370 lines of other tests; the junction
+  constructor allocates once.
+- `X == a|b|c` as a condition, the junction written out of literals, is
+  compared in turn (`tryCondBool`), as Rakudo's optimizer rewrites it.
+
+Left on this item: the method-name ladders and typed stores, and the
+parser's tokens.
+
 ### 2.5 Built-in methods: the ones programs call (Y5, row 6)
 
 Row 6's design (a table keyed by type and interned name) is still owed, and

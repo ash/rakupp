@@ -804,3 +804,11 @@ type-terms-and-tests/smiley-term-constant
 type-terms-and-tests/smiley-term-positions
 type-terms-and-tests/smiley-terms
 typed-method-signatures/bool-positional
+junctions-built-threaded-collapsed/chain-compare-and-boolean-ops
+junctions-built-threaded-collapsed/condition-undefined-warns
+junctions-built-threaded-collapsed/condition-user-equality-on-ints
+junctions-built-threaded-collapsed/store-constrained-scalar
+junctions-built-threaded-collapsed/store-immutable
+junctions-built-threaded-collapsed/store-native-and-attribute
+junctions-built-threaded-collapsed/tags-interned-many
+junctions-built-threaded-collapsed/values-negated-and-other-ops

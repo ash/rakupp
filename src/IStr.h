@@ -99,8 +99,26 @@ struct IStr {
     // Interning takes a lock, but only on ASSIGNMENT from text — copies and
     // comparisons, which are the operations `Value` does millions of times,
     // never reach it. Readers share the lock; only a miss serializes.
+    //
+    // …and text assigned at run time is mostly a handful of tags, over and over
+    // (`hashKind = "Failure"`, a junction's "any"): each thread keeps the ids it
+    // found last, by a hash of the text, and a hit is checked against the
+    // entry's own text — no lock, and no std::string made to look it up.
+    static unsigned memoSlot(const char* p, std::size_t k) {
+        const std::uint64_t h = (pack(p, k) ^ ((std::uint64_t)(unsigned char)p[k - 1] << 56) ^ k) * 0x9E3779B97F4A7C15ull;
+        return (unsigned)(h >> 58);   // 64 slots
+    }
     static std::uint32_t intern(const char* p, std::size_t k) {
         if (!k) return 0;
+        thread_local std::uint32_t memo[64] = {};
+        std::uint32_t& m = memo[memoSlot(p, k)];
+        if (m) {
+            const Entry& e = entryOf(m);
+            if (e.n == k && std::memcmp(e.s.data(), p, k) == 0) return m;
+        }
+        return m = internLocked(p, k);
+    }
+    static std::uint32_t internLocked(const char* p, std::size_t k) {
         static std::unordered_map<std::string, std::uint32_t> index;
         static std::uint32_t next = 1;   // 0 is the empty string
         static std::shared_mutex mu;
