@@ -60,6 +60,12 @@ Next up:
   - the ecosystem queue's clusters
   - compiled backends that disagree
   - the Roast cluster map for the parallel campaign
+- **[plans/RAKULAWS-PLAN.md](plans/RAKULAWS-PLAN.md)** — **Raku++ passes
+  RakuLaws** (registered 2026-12-21, not started). RakuLaws restates Roast as
+  12,993 laws over generated values; Raku++ breaks 1,141 of them, Rakudo 580.
+  A gate with a known list that only shrinks, then crashes first, then what only
+  Raku++ gets wrong, then the laws both break, after checking the law. The bugs
+  are in [findings/laws/](findings/laws/README.md). Three decisions open.
 - **[plans/V6-PLAN.md](plans/V6-PLAN.md)** — **v6.0.0, Raku that is even faster**
   (planned 2026-09-26). Covers the steady-state kernels where Rakudo leads
   (`objects` 2.93×, `multiwhere` 4.8×), a multi-dispatch cache for issue #47,
