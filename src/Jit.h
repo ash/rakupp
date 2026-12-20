@@ -18,6 +18,7 @@
 namespace rakupp {
 struct LoopStmt;
 struct ForStmt;
+struct Expr;
 
 struct Stmt;
 struct Env;
@@ -99,6 +100,12 @@ const char* arrayForIndexSlot();   // the index slot a `for @a` kernel walks
 // A `for` nested in a kernel body, as the C-style loop it lowers as
 // (`for ^N` / `for LIT ..[^] N`), or null for any other shape. Cached per node.
 LoopStmt* nestedForLoop(ForStmt* fs);
+// …the start of its range when only the run can say it is a machine Int (the
+// lowering guards it), else null
+Expr* guardedFrom(ForStmt* fs);
+// The names a statement uses from outside itself, when the tree walk may run it
+// in the middle of a kernel (rk_cnp_walk); null when it may not
+const std::vector<std::string>* walkNames(Stmt* s);
 
 // A kernel is published for this site: bind its slots against `env` and run it.
 // Returns true when the kernel ran the loop to completion and the interpreter

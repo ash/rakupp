@@ -469,6 +469,49 @@ int rk_st_alen(F* f, int64_t* r, uint8_t* t) {
     if (rk_cnp_alen(f, OP0, OP1)) return RK_CNP_ERR;
     NEXT;
 }
+// An object's attribute through its accessor, read and written. The general
+// call is laid out right after it and jumped over when the slot answered.
+int rk_st_attrget(F* f, int64_t* r, uint8_t* t) {
+    (void)r; (void)t;
+    int v = rk_cnp_attrget(f, OP0, OP1, OP2);
+    if (v < 0) return RK_CNP_ERR;
+    if (v) GOTO;
+    NEXT;
+}
+int rk_st_attrset(F* f, int64_t* r, uint8_t* t) {
+    (void)r; (void)t;
+    int v = rk_cnp_attrset(f, OP0, OP1, OP2);
+    if (v < 0) return RK_CNP_ERR;
+    if (v) GOTO;
+    NEXT;
+}
+// A statement with no lowering of its own, on the tree walk (rk_cnp_walk).
+int rk_st_walk(F* f, int64_t* r, uint8_t* t) {
+    (void)r; (void)t;
+    if (rk_cnp_walk(f, OP0)) return RK_CNP_ERR;
+    NEXT;
+}
+// `sqrt($x)` of a machine number that is not negative (nor NaN), while the name
+// is the core routine: the instruction, jumping over the call behind it.
+int rk_st_sqrt(F* f, int64_t* r, uint8_t* t) {
+#if defined(__aarch64__) || defined(__x86_64__)
+    uint64_t d = OP0, a = OP1;
+    uint8_t ta = t[a];
+    if (f->fastSqrt && NUMERIC(ta)) {
+        double x = ASDOUBLE(a, ta), y;
+        if (x >= 0.0) {
+#if defined(__aarch64__)
+            __asm__("fsqrt %d0, %d1" : "=w"(y) : "w"(x));
+#else
+            __asm__("sqrtsd %1, %0" : "=x"(y) : "x"(x));
+#endif
+            r[d] = rk_q(y); t[d] = RK_T_NUM;
+            GOTO;
+        }
+    }
+#endif
+    NEXT;
+}
 int rk_st_idxset(F* f, int64_t* r, uint8_t* t) {
     (void)r; (void)t;
     if (rk_cnp_idxset(f, OP0, OP1)) return RK_CNP_ERR;

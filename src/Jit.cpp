@@ -185,6 +185,26 @@ bool plainScalar(const std::string& n) {
 }
 
 LoopStmt* nestedForLoopImpl(ForStmt* fs);   // below: a nested `for` as the loop it lowers as
+struct WalkFacts { std::vector<std::string> names; std::set<std::string> written; };
+const WalkFacts* walkFactsOf(Stmt* s);      // below: what a statement left to the tree walk uses
+
+// A value that is one scalar whatever it computes: stored through `$x`, it is
+// what the expression itself would have stored (a list would be itemized)
+bool scalarValued(const Expr* e) {
+    if (!e) return false;
+    switch (e->kind) {
+        case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit: case NK::InterpStr: return true;
+        case NK::VarExpr: return plainScalar(static_cast<const VarExpr*>(e)->name);
+        case NK::Unary:   return true;   // (unOps: every one of them answers a scalar)
+        case NK::Binary: {
+            // (`&&`, `||`, `//`, `min`, `max` and their kind answer an operand, which may be a list)
+            const std::string& op = static_cast<const Binary*>(e)->op;
+            return binOps().count(op) && op != "&&" && op != "||" && op != "//" && op != "and" && op != "or" &&
+                   op != "^^" && op != "xor" && op != "min" && op != "max";
+        }
+        default: return false;
+    }
+}
 
 // The node kind's name, for a refusal that has no better one.
 static const char* nkName(NK k) {
@@ -362,6 +382,20 @@ void Scan::expr(Expr* e) {
             // The VALUE is scanned first, so that `my $x = $x` records the OUTER
             // `$x` as a slot before the declaration shadows it — which is the
             // order Raku evaluates them in and the one the emitter assumes.
+            if (a->target->kind == NK::MethodCall) {   // `$obj.name = V`, `$obj.name -= V` (Lower::attrAssign)
+                auto* m = static_cast<MethodCall*>(a->target.get());
+                const bool opOk = a->op == "=" || a->op == "+=" || a->op == "-=" || a->op == "*=" || a->op == "/=";
+                const bool plain = m->inv && m->inv->kind == NK::VarExpr && !static_cast<VarExpr*>(m->inv.get())->declare &&
+                                   static_cast<VarExpr*>(m->inv.get())->name[0] == '$' && m->args.empty() &&
+                                   m->methodQual.empty() && !m->method.empty() && !m->methodExpr && !m->maybe &&
+                                   !m->allMode && !m->bang && !m->mutate && !m->hyper && !m->meta;
+                if (!plain || !opOk || a->userOp || (a->op == "=" && !scalarValued(a->value.get()))) {
+                    fail("an assignment through a method call of this form"); return;
+                }
+                expr(a->value.get());
+                expr(m->inv.get());
+                return;
+            }
             expr(a->value.get());
             if (a->target->kind == NK::Index) { expr(a->target.get()); return; }   // an element store
             if (a->target->kind != NK::VarExpr) { fail("assignment to a non-variable"); return; }
@@ -514,7 +548,13 @@ void Scan::stmt(Stmt* s) {
             // a nested `for` over a numeric range (nestedForLoop)
             auto* fs = static_cast<ForStmt*>(s);
             LoopStmt* lp = nestedForLoopImpl(fs);
-            if (!lp) { fail("a nested `for` of this shape"); return; }
+            const WalkFacts* wf = !lp || guardedFrom(fs) ? walkFactsOf(fs) : nullptr;
+            if ((!lp || guardedFrom(fs)) && !wf) { fail("a nested `for` of this shape"); return; }
+            if (wf) {
+                for (auto& n : wf->names) useName(n);
+                for (auto& n : wf->written) written.insert(n);
+            }
+            if (!lp) return;   // the walk's, every time
             const Param* cp = countedForParam(fs);
             const std::string var = cp ? cp->name : fs->vars.empty() ? "$_" : fs->vars[0];
             Scan pre;
@@ -640,6 +680,53 @@ LoopStmt* synthArrayLoop(ForStmt* fs, const std::string& var, const std::string&
     return lp;
 }
 
+// A range's start the kernel may evaluate and then hand back: no side effect,
+// no call, so the tree walk can evaluate it again
+bool repeatable(const Expr* e) {
+    if (!e) return false;
+    if (e->kind == NK::IntLit) return static_cast<const IntLit*>(e)->big.empty();
+    if (e->kind == NK::VarExpr) return !static_cast<const VarExpr*>(e)->declare && plainScalar(static_cast<const VarExpr*>(e)->name);
+    if (e->kind != NK::Binary) return false;
+    auto* b = static_cast<const Binary*>(e);
+    return (b->op == "+" || b->op == "-" || b->op == "*") && repeatable(b->lhs.get()) && repeatable(b->rhs.get());
+}
+
+// A `for` the tree walk may run inside a kernel: `EXPR for @a`, which has no
+// lowering, and the loop whose computed start turns out to be no machine Int
+// (guardedFrom). The walk over it is the eligibility walk, so it holds no
+// closure, no phaser and nothing that acts on the caller; what it finds free
+// is what the kernel has to lend it.
+const WalkFacts* walkFactsOf(Stmt* s) {
+    static std::mutex mu;
+    static std::map<const Stmt*, std::unique_ptr<WalkFacts>> cache;
+    { std::lock_guard<std::mutex> lk(mu);
+      auto it = cache.find(s);
+      if (it != cache.end()) return it->second.get(); }
+    std::unique_ptr<WalkFacts> out;
+    if (s && s->kind == NK::ForStmt) {
+        auto* fs = static_cast<ForStmt*>(s);
+        Expr* lo = guardedFrom(fs);
+        const bool overArray = fs->modifier && fs->vars.empty() && fs->list && fs->list->kind == NK::VarExpr &&
+                               plainArray(static_cast<VarExpr*>(fs->list.get())->name);
+        if ((lo || overArray) && fs->params.empty() && !fs->rwVars && !fs->destructure && !fs->asExpr && !fs->hyper &&
+            fs->label.empty() && fs->body) {
+            Scan w;
+            w.scopes.push_back({});
+            if (lo) { auto* r = static_cast<RangeExpr*>(fs->list.get()); w.expr(r->from.get()); w.expr(r->to.get()); }
+            else w.expr(fs->list.get());
+            w.scopes.push_back({fs->vars.empty() ? std::string("$_") : fs->vars[0]});
+            w.block(fs->body.get(), true);
+            if (w.err.empty()) {
+                out = std::make_unique<WalkFacts>();
+                out->names = w.slots;
+                for (auto& n : w.slots) if (w.written.count(n)) out->written.insert(n);
+            }
+        }
+    }
+    std::lock_guard<std::mutex> lk(mu);
+    return cache.emplace(s, std::move(out)).first->second.get();
+}
+
 // A `for` NESTED in a copy-and-patch kernel's body:
 //
 //     for ^N -> $j { BODY }          for LIT ..^ N -> $j { BODY }
@@ -649,7 +736,7 @@ LoopStmt* synthArrayLoop(ForStmt* fs, const std::string& var, const std::string&
 // range is NUMERIC whatever HI holds at run time, because a kernel cannot fall
 // back to the interpreter half way: `^N` numifies N, and an Int literal start
 // makes the range numeric; `'a' .. 'e'` and a Num start keep the loop
-// interpreted. HI is evaluated once, as the range is; the loop variable is a
+// interpreted, and a computed start is guarded (guardedFrom). HI is evaluated once, as the range is; the loop variable is a
 // read-only binding, so a body that writes it is refused by the walk. Leaked
 // and cached per node like synthCountedLoop's (BODY is borrowed); null cached
 // for a shape that does not qualify.
@@ -673,6 +760,7 @@ LoopStmt* nestedForLoopImpl(ForStmt* fs) {
             static_cast<IntLit*>(r->from.get())->big.empty()) {
             lo = r->from.get(); hi = r->to.get(); exTo = r->exTo;
         }
+        else if (guardedFrom(fs)) { lo = r->from.get(); hi = r->to.get(); exTo = r->exTo; }
     }
     const bool shapeOk = hi && fs->label.empty() && !fs->asExpr && !fs->modifier && !fs->destructure &&
                          !fs->rwVars && (fs->params.empty() || cp) && fs->vars.size() <= 1 && fs->body &&
@@ -690,7 +778,8 @@ LoopStmt* nestedForLoopImpl(ForStmt* fs) {
         auto* a1 = new Assign(); a1->line = fs->line; a1->op = "=";
         a1->target.reset(mkVar(var, true));
         if (cp && cp->type != "Int") static_cast<VarExpr*>(a1->target.get())->dm().declType = cp->type;
-        if (lo) { auto* l = new IntLit(static_cast<IntLit*>(lo)->v); l->line = fs->line; a1->value.reset(l); }
+        if (lo && lo->kind != NK::IntLit) a1->value.reset(lo);   // BORROWED (guardedFrom)
+        else if (lo) { auto* l = new IntLit(static_cast<IntLit*>(lo)->v); l->line = fs->line; a1->value.reset(l); }
         else { auto* z = new IntLit(0); z->line = fs->line; a1->value.reset(z); }
         auto* a2 = new Assign(); a2->line = fs->line; a2->op = "=";
         a2->target.reset(mkVar(endName, true));
@@ -895,6 +984,17 @@ void startCompile(Site* s) {
 
 // (see nestedForLoopImpl)
 LoopStmt* nestedForLoop(ForStmt* fs) { return nestedForLoopImpl(fs); }
+Expr* guardedFrom(ForStmt* fs) {
+    if (!fs || fs->hyper || fs->modifier || !fs->params.empty() || !fs->list || fs->list->kind != NK::Range) return nullptr;
+    auto* r = static_cast<RangeExpr*>(fs->list.get());
+    if (r->exFrom || !r->from || r->from->kind == NK::IntLit || !repeatable(r->from.get()) || !repeatable(r->to.get()))
+        return nullptr;
+    return r->from.get();
+}
+const std::vector<std::string>* walkNames(Stmt* s) {
+    const WalkFacts* w = walkFactsOf(s);
+    return w ? &w->names : nullptr;
+}
 
 // ---- the public surface ----------------------------------------------------
 
@@ -1195,7 +1295,15 @@ bool runIfReady(Site* s, Interpreter& I, Env* env) {
                 if (Value* p = e->padSlotIfLive(padIndexOf(padMemo, e->layout, n))) { cell = p->deref(); owner = e; break; }
         }
         if (!cell) return refuse(s, "slot " + n + " is not in scope at kernel entry");
-        if (mustBePrivate) {
+        // A `for` kernel's loop variable and bound are in the frame the
+        // interpreter made for this entry and gave to nobody else, so no scope
+        // holds them — unless the program reads callers' frames, where the
+        // loop variable would be looked for. `$_` over an array stays refused:
+        // it is the element, and a method may write through it.
+        const bool kernelsOwn = s->countedFor && owner == env && I.privateSlots_ != 0 &&
+                                !I.privateSlotsOff_.load(std::memory_order_relaxed) &&
+                                !(n == "$_" && s->counterSlot >= 0 && s->slots[(size_t)s->counterSlot] == kArrayForIdx);
+        if (mustBePrivate && !kernelsOwn) {
             std::string why;
             if (!I.cellPrivate(owner, cell, &why)) {
                 if (!threads)   // a static verdict, or an escape that stays: for good

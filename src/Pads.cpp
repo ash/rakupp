@@ -28,7 +28,9 @@ namespace rakupp {
 // turns private slots off for the whole program (Interpreter::privateSlotsOff).
 // A mention marks the owner's layout and the inline blocks around it, by name:
 // a closure inside one block cannot name a sibling block's `my`. Shadowing is
-// ignored, which only ever marks more.
+// ignored, which only ever marks more, but for a routine's own parameters:
+// they are bound before its body starts and cover all of it, so `sub f(@b)`
+// in a file with an `@b` of its own says nothing about that one.
 namespace {
 bool shareSlottable(const std::string& n) {   // resolvePads' `slottable`
     return n.size() > 1 && (n[0] == '$' || n[0] == '@' || n[0] == '%') &&
@@ -63,6 +65,7 @@ struct ShareSweep {
     const char* forceWhy = "";
     int line = 0;
 
+    std::vector<std::string> bound;         // the parameters of the routines whose bodies the sweep is in
     std::unordered_set<std::string>* collect = nullptr;   // every name marked, for a unit with no pads
     // Ledger O29 (preinstallOurCells): every `our` declaration the walk passes,
     // with the package prefix the code around it runs under, as the run will
@@ -132,7 +135,14 @@ struct ShareSweep {
         if (!shareSlottable(n)) return;
         int ps = v->padSlot;
         const void* po = v->padOwner;
-        if (ps < 0 || !own.count(po)) { markName(n, "mentioned by"); return; }
+        if (ps < 0 || !own.count(po)) {
+            if (!v->viaPseudoPkg && !v->pkgSymbol && std::find(bound.begin(), bound.end(), n) != bound.end()) {
+                if (collect) collect->insert(n);
+                return;
+            }
+            markName(n, "mentioned by");
+            return;
+        }
         if (!force) return;
         // inside a `hyper for` body, a layout opened there is one frame per
         // iteration, on the worker that runs it: private to that iteration
@@ -435,7 +445,11 @@ struct ShareSweep {
         expr(sd->retLiteral.get()); expr(sd->deprecatedWith.get());
         each(sd->immediateArgs);
         expr(sd->nativeLibExpr.get()); expr(sd->nativeSymExpr.get());
+        const size_t outerBound = bound.size();
+        if (sd->altParams.empty())   // (with several signatures the body runs under any of them)
+            for (auto& p : sd->params) if (p.name.size() > 1) bound.push_back(p.name);
         stmts(sd->body);
+        bound.resize(outerBound);
     }
 };
 bool slotTraceOn() {

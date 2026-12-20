@@ -84,6 +84,9 @@ typedef struct RkCnpFrame {
     // Interpreter::liveWorkers_ in parallel mode, a constant 0 under the GIL:
     // a word is stored in place only while no worker runs (rk_st_idxsetw)
     const volatile int32_t* workers;
+    void*     asites;   // attribute sites (rk_cnp_attrget / rk_cnp_attrset)
+    void*     walks;    // statements the tree walk runs (rk_cnp_walk)
+    int64_t   fastSqrt; // 1 while `sqrt` is the core routine (rk_st_sqrt)
 } RkCnpFrame;
 
 // The signature every stencil has, and therefore the signature of the whole
@@ -132,6 +135,14 @@ int rk_cnp_newarr (RkCnpFrame* f, uint64_t dst);
 // r[d] = one link of a chained comparison, `r[a] OP r[b]`, as a Bool — the
 // chain's own rule (Interpreter::chainLink), which bridges an object operand
 int rk_cnp_chain  (RkCnpFrame* f, uint64_t op, uint64_t d, uint64_t a, uint64_t b);
+// `$obj.name` as attribute site `site` knows it: 1 the slot's value is in
+// r[dst], 0 this is the general call's to answer, -1 an error
+int rk_cnp_attrget(RkCnpFrame* f, uint64_t obj, uint64_t site, uint64_t dst);
+// …and `$obj.name = r[val]`: 1 stored, 0 the general assignment's, -1 an error
+int rk_cnp_attrset(RkCnpFrame* f, uint64_t obj, uint64_t site, uint64_t val);
+// Statement `site` run by the tree walk: the registers go back to their
+// variables first and are read again after it
+int rk_cnp_walk   (RkCnpFrame* f, uint64_t site);
 
 #ifdef __cplusplus
 }

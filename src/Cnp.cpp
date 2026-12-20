@@ -33,6 +33,7 @@
 #include <vector>
 
 namespace rakupp {
+extern std::atomic<uint64_t> g_symbolGen;   // Interpreter.cpp
 Value typedElemDefault(const Value& base);   // InterpreterBinding.cpp: what Nil resets a typed element to
 namespace cnp {
 
@@ -52,6 +53,7 @@ struct KernelCall {
     std::unique_ptr<Call> synth;          // a sub call, or…
     std::unique_ptr<MethodCall> msynth;   // …a method call (its invocant is argRegs[0])
     std::unique_ptr<InterpStr> isynth;    // …or an interpolation, every part in argRegs
+    std::unique_ptr<Assign> asynth;       // …or `$obj.name OP= V`, the object in argRegs[0], V in argRegs[1]
     std::string method;                   // the method's name, for the fast path
     bool pureMethod = false;              // a side-effect-free builtin method (see isPureMethod)
     bool invBack = false;                 // the invocant is a `my` of the loop's: written back after
@@ -70,6 +72,23 @@ struct KernelCall {
     bool builtinChecked = false;
 };
 
+// `$obj.name`, as the general call spells it: its node's own SiteCache holds
+// what is known of each class (Interpreter::siteMethodCall reads the same). A
+// store knows one class: that its accessor is a writable `$` attribute with
+// nothing to check or convert on the way in.
+struct AttrSite {
+    const MethodCall* mc = nullptr;   // owned by the KernelCall behind the site
+    const ClassInfo* wcls = nullptr;
+    uint64_t wserial = 0, wgen = 0, whash = 0;
+    bool wok = false;
+    bool numeric = false;             // a compound assignment's read, under the store's rule: only a machine number will do
+};
+
+// A statement run by the tree walk, and the registers of the names in it
+struct WalkSite {
+    Stmt* node = nullptr;
+    std::vector<std::pair<std::string, int>> names;
+};
 
 namespace {
 
@@ -388,7 +407,10 @@ int rk_cnp_call(RkCnpFrame* f, uint64_t site, uint64_t dst) {
                 if (nb) { c->setNatBits(nb); c->natSigned = ns; c->natFloat = nf; }
             }
     };
-    auto reload = [&] { for (size_t i = 0; i < n; i++) setReg(f, i, *slots[i]); };
+    auto reload = [&] {
+        for (size_t i = 0; i < n; i++) setReg(f, i, *slots[i]);
+        if (f->fastSqrt && I.builtinWrapped("sqrt")) f->fastSqrt = 0;
+    };
     try {
         auto& cs = (*static_cast<std::vector<rakupp::cnp::KernelCall>*>(f->calls))[site];
         // An interpolation whose parts are no objects reaches no user code
@@ -444,9 +466,16 @@ int rk_cnp_call(RkCnpFrame* f, uint64_t site, uint64_t dst) {
         env->parent = saved;
         for (size_t k = 0; k < cs.argRegs.size(); k++)
             if (!cs.argNames[k].empty()) env->define(cs.argNames[k], argValue(f, cs, k));
+            // An invocant that is the loop's variable is named as itself. The
+            // loop variable of a `for` kernel is the kernel's own and in no
+            // scope: it is lent, read-only as the loop binds it.
+            else if (cs.msynth && cs.msynth->inv && cs.msynth->inv->kind == NK::VarExpr) {
+                const std::string& nm = static_cast<VarExpr*>(cs.msynth->inv.get())->name;
+                if (saved->find(nm) != slots[cs.argRegs[k]]) env->define(nm, argValue(f, cs, k)).readonly = true;
+            }
         Interpreter::tctx().cur = env;
         Value res;
-        try { res = cs.isynth ? I.eval(cs.isynth.get()) : cs.msynth ? I.eval(cs.msynth.get()) : I.eval(cs.synth.get()); }
+        try { res = cs.isynth ? I.eval(cs.isynth.get()) : cs.asynth ? I.eval(cs.asynth.get()) : cs.msynth ? I.eval(cs.msynth.get()) : I.eval(cs.synth.get()); }
         catch (LastEx& e) {
             if (!e.label.empty()) throw;
             Interpreter::tctx().cur = saved; reload(); f->ctl = 1; return 0;
@@ -486,6 +515,22 @@ int rk_cnp_idxget(RkCnpFrame* f, uint64_t base, uint64_t key, uint64_t dst, uint
         size_t at;
         if (!isHash)
             if (PackedArr* pa = packedAt(f, base, key, at)) { setReg(f, dst, pa->at(at)); return 0; }
+        // an element that is there, of a plain boxed Array: read where it is
+        if (!isHash && f->t[base] == RK_T_BOX && f->t[key] == RK_T_INT) {
+            const Value& b = static_cast<Value*>(f->boxes)[base];
+            const long long i = f->r[key];
+            if (b.t == VT::Array && !b.packedLive() && b.hashKind.empty() && !b.ext() && !b.shape() &&
+                !b.elemDefault() && b.ofType().empty() && b.arr() && i >= 0 && i < (long long)b.arr()->size()) {
+                const Value& el = (*b.arr())[(size_t)i];
+                if (el.t == VT::Object && !el.isCell() && el.hashKind.empty() &&
+                    !(interpOf(f).parallelMode_ && interpOf(f).liveWorkers_.load(std::memory_order_acquire) > 0) &&
+                    !RAKUPP_RACE_ON()) {
+                    const Value v = el;
+                    setReg(f, dst, v);
+                    return 0;
+                }
+            }
+        }
         Value v = rtIndexGet(regValue(f, base), regValue(f, key), isHash != 0);
         setReg(f, dst, v);
         return 0;
@@ -569,6 +614,134 @@ int rk_cnp_idxset(RkCnpFrame* f, uint64_t site, uint64_t val) {
         setView(f, (uint64_t)s.base);   // (the store may have unpacked, grown or replaced it)
         return 0;
     } catch (...) { stash(f); return 1; }
+}
+
+// A read site knows a class once its general call has run: that call asks the
+// same node's SiteCache (Interpreter::siteMethodCall) and fills it, so a miss
+// here costs one ordinary call. Fact 1: `.name` is a public `$` attribute's
+// accessor and nothing else, with the hash of its slot's key.
+static bool attrReadKnown(const rakupp::cnp::AttrSite& s, const ClassInfo* ci, uint64_t gen, uint64_t& hash) {
+    const SiteEntry* e = s.mc->site.find(ci, ci->serial);
+    uint64_t a = 0;
+    return e && SiteCache::read(*e, gen, a, hash) && a == 1;
+}
+// A store site knows one class: what lvalue() and the assignment after it ask
+// of `$obj.name = V` — no method of the name, a public `is rw` `$` attribute
+// kept under its own name, and no type, `where`, default or trait of its own
+// for the value to meet on the way in.
+static bool attrStoreKnown(Interpreter& I, rakupp::cnp::AttrSite& s, ClassInfo* ci, uint64_t gen, uint64_t& hash) {
+    if (s.wcls != ci || s.wserial != ci->serial || s.wgen != gen) {
+        const std::string* key = nullptr;
+        std::string buf;
+        const ClassAttr* plain = I.plainAccessorAttr(ci, s.mc->method);
+        const ClassAttr* at = plain ? ci->findAccessorAttr(s.mc->method, key, buf) : nullptr;
+        s.wok = at && at == plain && key && *key == s.mc->method && at->sigil == '$' && at->pub && at->rw &&
+                at->type.empty() && !at->where && !at->defaultTrait && !at->deprecated && !at->defConstraint &&
+                !at->coerce && at->containerIs.empty() && at->userTraits.empty() && at->doesRoles.empty();
+        s.whash = ValueHash::keyHash(s.mc->method);
+        s.wcls = ci; s.wserial = ci->serial; s.wgen = gen;
+    }
+    hash = s.whash;
+    return s.wok;
+}
+static bool attrLanesOff(Interpreter& I) {   // (what sends siteMethodCall the long way)
+    return I.anyRevSwitch_ || I.haveCustomHows_.load(std::memory_order_relaxed) || RAKUPP_RACE_ON();
+}
+
+int rk_cnp_attrget(RkCnpFrame* f, uint64_t obj, uint64_t site, uint64_t dst) {
+    try {
+        if (f->t[obj] != RK_T_BOX) return 0;
+        const Value& inv = static_cast<Value*>(f->boxes)[obj];
+        if (inv.t != VT::Object) return 0;
+        auto& s = (*static_cast<std::vector<rakupp::cnp::AttrSite>*>(f->asites))[site];
+        Interpreter& I = interpOf(f);
+        ClassInfo* ci = inv.obj() ? inv.obj()->cls.get() : nullptr;
+        if (!ci || attrLanesOff(I)) return 0;
+        const uint64_t gen = g_symbolGen.load(std::memory_order_relaxed) + 1;
+        uint64_t hash = 0;
+        if (!(s.numeric ? attrStoreKnown(I, s, ci, gen, hash) : attrReadKnown(s, ci, gen, hash))) return 0;
+        const Value* slot = inv.obj()->attrs.findPre(s.mc->method, hash);
+        if (!slot || slot->isCell()) return 0;
+        switch (slot->t) {
+            case VT::Int: case VT::Num: case VT::Bool: case VT::Rat: break;
+            case VT::Str: case VT::Object: if (s.numeric) return 0; break;
+            default: return 0;
+        }
+        {
+            Interpreter::ParStripe rs(I, slot);   // torn-copy contract, as siteMethodCall's
+            setReg(f, dst, *slot);
+        }
+        return s.numeric && f->t[dst] == RK_T_BOX ? 0 : 1;
+    } catch (...) { stash(f); return -1; }
+}
+
+int rk_cnp_attrset(RkCnpFrame* f, uint64_t obj, uint64_t site, uint64_t val) {
+    try {
+        // (an unboxed value only: nothing in it to itemize, copy or unbind)
+        if (f->t[obj] != RK_T_BOX || f->t[val] == RK_T_BOX) return 0;
+        const Value& inv = static_cast<Value*>(f->boxes)[obj];
+        if (inv.t != VT::Object) return 0;
+        auto& s = (*static_cast<std::vector<rakupp::cnp::AttrSite>*>(f->asites))[site];
+        Interpreter& I = interpOf(f);
+        ClassInfo* ci = inv.obj() ? inv.obj()->cls.get() : nullptr;
+        if (!ci || attrLanesOff(I) || (I.parallelMode_ && I.liveWorkers_.load(std::memory_order_acquire) > 0)) return 0;
+        uint64_t hash = 0;
+        if (!attrStoreKnown(I, s, ci, g_symbolGen.load(std::memory_order_relaxed) + 1, hash)) return 0;
+        Value* slot = inv.obj()->attrs.findPre(s.mc->method, hash);
+        if (!slot || slot->isCell() || slot->readonly || slot->immutableBind || slot->natBits()) return 0;
+        switch (slot->t) {
+            case VT::Int: case VT::Num: case VT::Bool: case VT::Rat: case VT::Str: case VT::Any: break;
+            default: return 0;
+        }
+        *slot = regValue(f, val);
+        return 1;
+    } catch (...) { stash(f); return -1; }
+}
+
+int rk_cnp_walk(RkCnpFrame* f, uint64_t site) {
+    Interpreter& I = interpOf(f);
+    auto saved = Interpreter::tctx().cur;
+    Value** slots = static_cast<Value**>(f->slots);
+    const auto& written = *static_cast<const std::vector<bool>*>(f->written);
+    const size_t n = (size_t)f->nslots;
+    try {
+        const auto& w = (*static_cast<const std::vector<rakupp::cnp::WalkSite>*>(f->walks))[site];
+        for (size_t i = 0; i < n; i++)   // (as rk_cnp_call writes them back)
+            if (written[i]) {
+                Value* c = slots[i];
+                const int nb = c->natBits(); const bool ns = c->natSigned, nf = c->natFloat;
+                *c = regValue(f, i);
+                if (nb) { c->setNatBits(nb); c->natSigned = ns; c->natFloat = nf; }
+            }
+        // A name the scope chain finds as the loop's own variable is that
+        // variable; a `my` of the kernel's, or the counter it drives, has no
+        // scope there and is lent to the statement in one of its own.
+        auto env = makeSlabShared<Env>();
+        env->parent = saved;
+        std::vector<const std::pair<std::string, int>*> lent;
+        for (auto& nm : w.names) {
+            if ((size_t)nm.second < n && saved->find(nm.first) == slots[nm.second]) continue;
+            Value& v = env->define(nm.first, regValue(f, (uint64_t)nm.second));
+            if ((size_t)nm.second >= n) lent.push_back(&nm);
+            else v.readonly = true;   // (a `for` kernel's loop variable)
+        }
+        Interpreter::tctx().cur = env;
+        auto back = [&] {
+            Interpreter::tctx().cur = saved;
+            for (size_t i = 0; i < n; i++) setReg(f, i, *slots[i]);
+            for (auto* nm : lent) if (Value* v = env->find(nm->first)) setReg(f, (uint64_t)nm->second, *v);
+            if (f->fastSqrt && I.builtinWrapped("sqrt")) f->fastSqrt = 0;
+        };
+        try { I.exec(w.node, /*sink=*/true); }
+        catch (LastEx& e) { if (!e.label.empty()) throw; back(); f->ctl = 1; return 0; }
+        catch (NextEx& e) { if (!e.label.empty()) throw; back(); f->ctl = 2; return 0; }
+        back();
+        return 0;
+    } catch (...) {
+        Interpreter::tctx().cur = saved;
+        stash(f);
+        return 1;
+    }
 }
 
 int rk_cnp_natchk(RkCnpFrame* f, uint64_t reg, uint64_t kind, uint64_t name, uint64_t dst) {
@@ -671,11 +844,14 @@ struct Kernel {
     std::vector<Value>    consts;
     std::vector<KernelCall> calls;
     std::vector<IndexSite>  isites;
+    std::vector<AttrSite>   asites;
+    std::vector<WalkSite>   walks;
+    bool                  usesSqrt = false;
     size_t                nregs = 0;
     size_t                nops  = 0;
 };
 
-bool makesCalls(const Kernel* k) { return k && !k->calls.empty(); }
+bool makesCalls(const Kernel* k) { return k && (!k->calls.empty() || !k->walks.empty()); }
 
 namespace {
 
@@ -691,6 +867,7 @@ struct StencilIds {
     int jcmp[6], jcmpi[6], jncmp[6], jncmpi[6];
     int jmp, jt, jf, jdef, ret, jtslow, jfslow, jdefslow;
     int natchk, natchkslow, call, jctl, idxget, idxw, idxset, idxsetw, div, alen, chain, newarr;
+    int attrget, attrset, walk, sqrt;
     bool ok = false;
 };
 
@@ -725,6 +902,8 @@ const StencilIds& ids() {
         v.alen = g("rk_st_alen");
         v.chain = g("rk_st_chain");
         v.newarr = g("rk_st_newarr");
+        v.attrget = g("rk_st_attrget"); v.attrset = g("rk_st_attrset");
+        v.walk = g("rk_st_walk"); v.sqrt = g("rk_st_sqrt");
         return v;
     }();
     return s;
@@ -749,7 +928,7 @@ int cmpOpIndex(int slot) {
 // have meant knowing the index of the op that comes AFTER the one bailing out,
 // which is not known while that one is being emitted.
 struct ColdReq {
-    enum Kind { Binop, BinopImm, CmpBranch, CmpBranchImm, Unop, Movebox, Truthy, Defined, NatChk, IdxGet, IdxSet } kind;
+    enum Kind { Binop, BinopImm, CmpBranch, CmpBranchImm, Unop, Movebox, Truthy, Defined, NatChk, IdxGet, IdxSet, Walk } kind;
     int      hot = -1;            // the op whose guard bails here
     uint64_t a = 0, b = 0, c = 0; // meaning depends on kind
     int      op = 0;              // an RkCnpOp
@@ -762,6 +941,33 @@ struct Lower {
     const std::map<std::string, const Callable*>* inl = nullptr;
     std::vector<KernelCall> calls;
     std::vector<IndexSite>  isites;
+    std::vector<AttrSite>   asites;
+    std::vector<WalkSite>   walks;
+    bool usesSqrt = false;
+    std::set<int> natRegs;         // the kernel's own `my int` / `my num`, which a walk cannot be lent
+    // A call is followed by what a `last` or a `next` raised in it does
+    void callCtl() {
+        if (loops.empty()) return;
+        int hl = emit(ids().jctl, 1);
+        loops.back().breaks.push_back(hl);
+        int hn = emit(ids().jctl, 2);
+        loops.back().continues.push_back(hn);
+    }
+    int walkSite(Stmt* s) {
+        WalkSite w;
+        w.node = s;
+        const std::vector<std::string>* names = jit::walkNames(s);
+        if (!names) { fail("a statement the tree walk cannot take over"); return 0; }
+        for (auto& n : *names) {
+            int r = lookup(n);
+            if (bad()) return 0;
+            if (natRegs.count(r)) { fail("a native variable in a statement left to the tree walk"); return 0; }
+            w.names.emplace_back(n, r);
+        }
+        walks.push_back(std::move(w));
+        return (int)walks.size() - 1;
+    }
+    int attrAssign(Assign* a);     // `$obj.name OP= V`
     // `@a[$i]` / `@g[$y][$x]`: the root array's register and each level's key,
     // evaluated outermost first, each into a temp of its own
     std::vector<char> chainHash;   // filled by indexChain, beside `keys`
@@ -1058,6 +1264,7 @@ int Lower::expr(Expr* e) {
             auto* v = static_cast<VarExpr*>(e);
             if (v->declare) {
                 int r = declare(v->name);
+                if (natKind(v)) natRegs.insert(r);
                 // `my $x;` with no initialiser is an undefined Any, and it is
                 // reset on every pass through the declaration. A native starts
                 // at its zero instead: `my int $k;` is 0, `my num $t;` 0e0.
@@ -1095,6 +1302,7 @@ int Lower::expr(Expr* e) {
                 chainSet(base, keys, d);
                 return d;
             }
+            if (a->target->kind == NK::MethodCall) return attrAssign(a);
             if (a->target->kind != NK::VarExpr) { fail("assignment to a non-variable"); return 0; }
             auto* tv = static_cast<VarExpr*>(a->target.get());
             // `=`, and the `-> @row` bind a `for @a` kernel makes (Jit.cpp
@@ -1142,6 +1350,7 @@ int Lower::expr(Expr* e) {
                 if (bad()) return 0;
                 int dst = tv->declare ? declare(tv->name) : lookup(tv->name);
                 if (bad()) return 0;
+                if (tv->declare && natKind(tv)) natRegs.insert(dst);
                 storeChecked(tv, src, dst, nativeNumericStatic(a->value.get()));
                 return dst;
             }
@@ -1396,14 +1605,19 @@ int Lower::expr(Expr* e) {
                 if (bad()) return 0;
             }
             int d = temp();
+            // `$obj.name` with nothing else about it may be an accessor: the
+            // slot answers, or the call behind it does
+            int acc = -1;
+            if (m->args.empty() && m->methodQual.empty() && sig == '$' && !cs.pureMethod) {
+                AttrSite as;
+                as.mc = cs.msynth.get();
+                asites.push_back(as);
+                acc = emit(ids().attrget, (uint64_t)cs.argRegs[0], (uint64_t)(asites.size() - 1), (uint64_t)d);
+            }
             calls.push_back(std::move(cs));
             emit(ids().call, (uint64_t)(calls.size() - 1), (uint64_t)d);
-            if (!loops.empty()) {
-                int hl = emit(ids().jctl, 1);
-                loops.back().breaks.push_back(hl);
-                int hn = emit(ids().jctl, 2);
-                loops.back().continues.push_back(hn);
-            }
+            callCtl();
+            if (acc >= 0) patch(acc, here());
             return d;
         }
         case NK::Call: {
@@ -1449,16 +1663,17 @@ int Lower::expr(Expr* e) {
                 cs.synth->args.push_back(std::move(ve));
             }
             int d = temp();
+            int root = -1;
+            if (c->name == "sqrt" && c->args.size() == 1) {
+                root = emit(ids().sqrt, (uint64_t)d, (uint64_t)cs.argRegs[0]);
+                usesSqrt = true;
+            }
             calls.push_back(std::move(cs));
             emit(ids().call, (uint64_t)(calls.size() - 1), (uint64_t)d);
             // a `last` / `next` the callee raised leaves / continues the
             // innermost loop, as it would the interpreter's
-            if (!loops.empty()) {
-                int hl = emit(ids().jctl, 1);
-                loops.back().breaks.push_back(hl);
-                int hn = emit(ids().jctl, 2);
-                loops.back().continues.push_back(hn);
-            }
+            callCtl();
+            if (root >= 0) patch(root, here());
             return d;
         }
         case NK::Ternary: {
@@ -1480,6 +1695,84 @@ int Lower::expr(Expr* e) {
             fail("an expression the lowering has no stencil for");
             return 0;
     }
+}
+
+// `$obj.name = V` and `$obj.name OP= V`: the value, then the store. The site
+// knows a class whose accessor is a plain writable slot, and a compound one is
+// then read, computed and stored here like a variable's. Anything else is the
+// whole assignment, on the interpreter, with the value already in hand.
+int Lower::attrAssign(Assign* a) {
+    auto* m = static_cast<MethodCall*>(a->target.get());
+    const int val = temp();
+    exprInto(a->value.get(), val);
+    if (bad()) return 0;
+    const int inv = expr(m->inv.get());
+    if (bad()) return 0;
+    const int d = temp();
+    // the assignment `$__cnp_inv.name OP= $__cnp_arg0`, as a call site
+    auto general = [&](const std::string& op, int valReg) -> const MethodCall* {
+        KernelCall cs;
+        cs.asynth = std::make_unique<Assign>();
+        cs.asynth->op = op;
+        cs.asynth->uniSpelled = a->uniSpelled && op == a->op;
+        cs.asynth->line = a->line;
+        auto t = std::make_unique<MethodCall>();
+        t->method = m->method;
+        t->line = m->line;
+        auto iv = std::make_unique<VarExpr>("$__cnp_inv");
+        iv->line = m->line;
+        t->inv = std::move(iv);
+        auto vv = std::make_unique<VarExpr>("$__cnp_arg0");
+        vv->line = a->line;
+        const MethodCall* mc = t.get();
+        cs.asynth->target = std::move(t);
+        cs.asynth->value = std::move(vv);
+        cs.argRegs = {inv, valReg};
+        cs.argNames = {"$__cnp_inv", "$__cnp_arg0"};
+        cs.argNat.resize(2);
+        if (valReg == val) cs.argNat[1] = argNatOf(a->value.get());
+        calls.push_back(std::move(cs));
+        return mc;
+    };
+    auto site = [&](const MethodCall* mc, bool numeric) {
+        AttrSite s;
+        s.mc = mc;
+        s.numeric = numeric;
+        asites.push_back(s);
+        return (uint64_t)(asites.size() - 1);
+    };
+    if (a->op == "=") {
+        const MethodCall* mc = general("=", val);
+        const uint64_t call = calls.size() - 1;
+        int h = emit(ids().attrset, (uint64_t)inv, site(mc, false), (uint64_t)val);
+        emit(ids().call, call, (uint64_t)d);
+        callCtl();
+        patch(h, here());
+        return val;
+    }
+    const std::string op = a->op.substr(0, a->op.size() - 1);
+    const int oi = opIndex(op);
+    const int fast = op == "+" ? ids().add : op == "-" ? ids().sub : op == "*" ? ids().mul : op == "/" ? ids().div : -1;
+    if (oi < 0 || fast < 0) { fail("compound operator '" + a->op + "' on an attribute"); return 0; }
+    const int cur = temp();
+    const MethodCall* whole = general(a->op, val);
+    const uint64_t wholeCall = calls.size() - 1;
+    int got = emit(ids().attrget, (uint64_t)inv, site(whole, true), (uint64_t)cur);
+    emit(ids().call, wholeCall, (uint64_t)d);
+    callCtl();
+    int done = emit(ids().jmp);
+    patch(got, here());
+    int h = emit(fast, (uint64_t)d, (uint64_t)cur, (uint64_t)val);
+    colds.push_back({ColdReq::Binop, h, (uint64_t)d, (uint64_t)cur, (uint64_t)val, oi, 0, 0, false});
+    const MethodCall* put = general("=", d);
+    const uint64_t putCall = calls.size() - 1;
+    int stored = emit(ids().attrset, (uint64_t)inv, site(put, false), (uint64_t)d);
+    const int scratch = temp();
+    emit(ids().call, putCall, (uint64_t)scratch);
+    callCtl();
+    patch(stored, here());
+    patch(done, here());
+    return d;
 }
 
 // A conditional branch. Returns the op whose target still has to be patched.
@@ -1624,7 +1917,32 @@ void Lower::stmt(Stmt* s) {
         case NK::WhileStmt:
         case NK::LoopStmt:  loopStmt(s, false); return;
         case NK::ForStmt: {   // a nested `for` over a numeric range (jit::nestedForLoop)
-            if (LoopStmt* lp = jit::nestedForLoop(static_cast<ForStmt*>(s))) { loopStmt(lp, false); return; }
+            auto* fs = static_cast<ForStmt*>(s);
+            if (LoopStmt* lp = jit::nestedForLoop(fs)) {
+                // `($i + 1) ..^ N`: a counted loop when the start is a machine
+                // Int, which only the run can say. Any other start is the whole
+                // loop's on the tree walk, and the kernel goes on after it.
+                int guard = -1;
+                if (Expr* lo = jit::guardedFrom(fs)) {
+                    TempMark m(*this);
+                    int t = temp();
+                    exprInto(lo, t);
+                    const int w = walkSite(fs);
+                    if (bad()) return;
+                    guard = emit(ids().natchk, (uint64_t)t, RK_T_INT);
+                    colds.push_back({ColdReq::Walk, guard, (uint64_t)w, 0, 0, 0, 0, 0, false});
+                }
+                loopStmt(lp, false);
+                if (guard >= 0) patch(guard, here());
+                return;
+            }
+            if (jit::walkNames(fs)) {   // a statement that costs itself, not the loop around it
+                const int w = walkSite(fs);
+                if (bad()) return;
+                emit(ids().walk, (uint64_t)w);
+                callCtl();
+                return;
+            }
             fail("a nested `for` of this shape");
             return;
         }
@@ -1671,6 +1989,10 @@ void Lower::finish() {
             case ColdReq::IdxSet:
                 emit(ids().idxset, c.a, c.b);
                 ops.back().cont = cont;
+                break;
+            case ColdReq::Walk:
+                emit(ids().walk, c.a);
+                ops.back().cont = target;   // past the loop the walk ran
                 break;
             case ColdReq::Truthy: {
                 int h = emit(c.negate ? ids().jfslow : ids().jtslow, c.a);
@@ -1854,6 +2176,9 @@ Kernel* compile(Stmt* loop, const std::vector<std::string>& slots, std::string& 
     k->consts = std::move(L.consts);
     k->calls = std::move(L.calls);
     k->isites = std::move(L.isites);
+    k->asites = std::move(L.asites);
+    k->walks = std::move(L.walks);
+    k->usesSqrt = L.usesSqrt;
     k->nregs = nregs;
     k->nops = L.ops.size();
     return k;
@@ -1884,6 +2209,10 @@ bool run(Kernel* k, Interpreter& I, Value** slots, const std::vector<bool>& writ
     f.abi.nslots = (int64_t)n;
     f.abi.ctl = 0;
     f.abi.isites = (void*)&k->isites;
+    f.abi.asites = (void*)&k->asites;
+    f.abi.walks = (void*)&k->walks;
+    f.abi.fastSqrt = k->usesSqrt && I.builtinPtr("sqrt") && !I.builtinWrapped("sqrt") &&
+                     !Interpreter::tctx().cur->find("&sqrt");
 
     for (size_t i = 0; i < n; i++) setReg(&f.abi, i, *slots[i]);
 
