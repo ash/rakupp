@@ -1,0 +1,122 @@
+=== subst
+| aXc
+| aXcX
+| XbXb
+| abcXaXcb
+[exit 0]
+=== a-named-capture
+| k1v-
+| (2)
+| (3)
+[exit 0]
+=== the-slash-in-an-assertion
+| Xb(a)("a", "ab").Seq
+[exit 0]
+=== comb
+| (b b)
+| (a c)
+| (b)(1 3)
+[exit 0]
+=== split
+| ("a", "c", "").Seq
+| ("a1b", "c").Seq
+| ("a", "b2c").Seq
+| (a1b 2 c)
+[exit 0]
+=== match
+| (1 3)
+| 3
+| 3
+| 1
+| (0 1 2)
+[exit 0]
+=== contains-grep-and-first
+| TrueFalse(b)b(a)
+[exit 0]
+=== s-and-S
+| aXcX
+| aXcb
+| a1b-
+| a[2]b[3]
+[exit 0]
+=== trans
+| aXcXaXYX
+[exit 0]
+=== words-and-starts-with
+| (22)TrueFalse
+[exit 0]
+=== a-block-runs-in-each
+| [1 2]
+| [1 2]
+| [1 2]
+| [1]
+| [1]
+[exit 0]
+=== a-block-runs-for-s
+| [1 2]axbx
+| [1 2]
+| [1]
+[exit 0]
+=== make
+| (2 4)
+| (2 4)
+| (2 4)
+| 24
+[exit 0]
+=== make-for-a-replacement
+| a2b4
+| a<2>b2
+| a3b6
+| m
+[exit 0]
+=== make-in-one-match-only
+| (- digit - -)
+[exit 0]
+=== a-code-pattern
+| aXcX(b b)("a", "c", "").Seq2
+| (aa bb)-b-
+[exit 0]
+=== a-code-quantifier
+| (aa aa)Xaab("", "", "b").Seq2
+| (aaa)
+[exit 0]
+=== a-declaration
+| (2)a1b-("a1b", "").Seq(3)
+[exit 0]
+=== a-regex-in-a-variable
+| (2)a1b-("a1b", "").Seq1
+| (1 2)a-b-("a", "b", "").Seq
+| (1 2)a-b2
+[exit 0]
+=== the-outer-slash-is-left-alone
+| Truez
+| True
+| z
+[exit 0]
+=== a-die-leaves-the-method
+| csp csp 
+[exit 0]
+=== nothing-matches
+| abc().Seq("abc",).Seq()
+[exit 0]
+=== a-split-on-several-regexes
+| (a b c d)
+| (a1b c )True
+| ｢x12y｣
+|  two => ｢12｣
+[exit 0]
+=== a-pattern-block-that-calls-a-token
+| True
+| -x
+| (xabc xabc)
+| (x y)
+| TrueFalse
+| 2
+| (xabc)
+[exit 0]
+=== a-pattern-block-by-the-topic
+| True
+| True
+| True
+| True
+[exit 0]

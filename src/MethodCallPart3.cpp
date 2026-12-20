@@ -1,3 +1,4 @@
+#include "RegexCode.h"
 #include "CNumeric.h"
 #include "Sandbox.h"
 #ifndef _WIN32
@@ -76,21 +77,6 @@ std::string sameCase(const std::string& s, const std::string& pat);   // Builtin
 std::shared_ptr<const Regex> compileRegexCached(const std::string& pat, const std::string& flags);   // InterpreterCore.cpp
 void growToIndexCheck(long long i);   // InterpreterCore.cpp: an index past the machine's memory is refused
 Value itemizeElem(const Value& v, bool fromList);   // InterpreterCore.cpp: an element as a subscript hands it out
-// A pattern for one `.contains` / `.comb` / `.split` call: the per-thread
-// cache's compiled form (these compiled it afresh on every call, half of a
-// `.split(/\s+/)` loop's time), or, when a `<?{…}>` needs this call's hooks on
-// the object itself, a fresh one carrying them.
-namespace {
-struct CallRegex {
-    std::shared_ptr<const Regex> shared;
-    std::unique_ptr<Regex> own;
-    CallRegex(const std::string& pat, const GrammarHooks* hooks) {
-        if (hooks) { own.reset(new Regex(pat)); own->runHooks = hooks; }
-        else shared = compileRegexCached(pat, "");
-    }
-    const Regex& operator*() const { return own ? *own : *shared; }
-};
-}
 bool rxNeedsScalarPass(const std::string& pat);   // InterpreterRegex.cpp: a `$` or a qq `{ … }` to interpolate
 std::string rxKindAdverbs(const Value& v);        // …and the adverbs a `token` or a `rule` stands for
 
@@ -6767,17 +6753,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             // /$/ is not looked for (Rakudo's `$pos < chars`; "abc".contains(/$/, 3)
             // is False, as is "".contains(/$/, 0))
             if (atPos && from >= (long)subj.size()) return Value::boolean(false);
-            CallRegex rx(pat, nullptr); const Regex& re = *rx; RxMatch mm;
-            // a `<name>` that calls a `my token` is resolved as .subst resolves
-            // it (substSelect); unresolved it matched as nothing, and
-            // `'zzz'.contains(/<two>/)` was True in both engines
-            std::set<std::string> lexNames; SubResolver resolver; const GrammarHooks* useHooks = nullptr;
-            if (!namedRegex_.empty() && pat.find('<') != std::string::npos)
-                lexSubResolver(resolver, lexNames, useHooks);
-            const LexRegexLookup lexLookup = lexRegexLookup();
-            LexRegexScope lexScope(lexNames.empty() ? nullptr : &lexLookup);
-            return Value::boolean(re.ok() && from <= (long)subj.size() &&
-                                  re.search(subj, from, mm, resolver, lexNames.empty() ? nullptr : &lexNames));
+            long at = 0, to = 0;
+            return Value::boolean(CallRegex(*this, subj, pat).span(from, at, to));
         }
         if (m == "subst") {
             long nsub = 0;
@@ -6811,9 +6788,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                     mres.arr()->resize(limit);
                 return mres;
             }
-            // a `<?{…}>` in the pattern must run, here as much as in `~~`
-            GrammarHooks ch = codeAssertHooks();
-            CallRegex rx(pat, patHasCodeAssert(pat) ? &ch : nullptr); const Regex& re = *rx;
+            CallRegex rx(*this, subj, pat);
             Value out = Value::array(); out.isList = true; out.s = "Seq"; long pos = 0; RxMatch mm;
             // the optional positional LIMIT caps how many matches are yielded;
             // it was read only on the `:match` path (Str sheet ST-38)
@@ -6822,55 +6797,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 if ((int)i != rxIdx && args[i].t != VT::Pair)
                     { limit = combLimit(*this, args[i], true, none); break; }
             if (none) return out;
-            // A BARE code block (`/. { take $/.Str } <!> /`) runs with `$/` the
-            // match so far — the whole `~~` machinery, not the assertion hooks
-            // above: the matches are those of `m:g/…/`, and the caller's `$/`
-            // is left as it was
-            {
-                bool bareCode = false;
-                for (size_t k = 0; k < pat.size() && !bareCode; k++) {
-                    if (pat[k] == '\\') { k++; continue; }
-                    if (pat[k] == '{' && (k == 0 || (pat[k - 1] != '?' && pat[k - 1] != '!' &&
-                                                    pat[k - 1] != '<' && pat[k - 1] != '*')))
-                        bareCode = true;
-                }
-                // …and so does a call to a regex declared in SCOPE (`my regex nm
-                // {…}; $s.comb(/<nm>+/)`): only the `~~` machinery resolves it,
-                // the standalone compile below matched it as nothing at all.
-                // Compiled code declares one into namedRegex_ alone
-                // (RT.registerNamedRegex) and binds no `&nm`, so that table is
-                // asked too: `'abq aq'.comb(/<?after <two>> q/)` with `my token
-                // two { 'ab' | 'xyz' }` answered both q's under --exe
-                for (size_t k = 0; k + 1 < pat.size() && !bareCode; k++) {
-                    if (pat[k] == '\\') { k++; continue; }
-                    if (pat[k] != '<') continue;
-                    size_t b = k + 1;
-                    if (b < pat.size() && (pat[b] == '&' || pat[b] == '.')) b++;
-                    size_t e = b;
-                    while (e < pat.size() && (ascii::isalnum((unsigned char)pat[e]) || pat[e] == '_' || pat[e] == '-')) e++;
-                    if (e == b) continue;
-                    const std::string nm = pat.substr(b, e - b);
-                    if (namedRegex_.count(nm)) { bareCode = true; continue; }
-                    if (!tctx().cur) continue;
-                    Value* rv = tctx().cur->find("&" + nm);
-                    if (rv && rv->t == VT::Code && rv->code() && rv->code()->ci().isRegexRoutine) bareCode = true;
-                }
-                if (bareCode) {
-                    Value* slash = tctx().cur ? tctx().cur->find("$/") : nullptr;
-                    Value savedSlash = slash ? *slash : Value::nil();
-                    Value ms = regexMatch(subj, ":g " + pat);
-                    if (Value* s2 = tctx().cur ? tctx().cur->find("$/") : nullptr) *s2 = savedSlash;
-                    auto addOne = [&](const Value& m) {
-                        if (limit >= 0 && (long long)out.arr()->size() >= limit) return;
-                        if (m.t == VT::Match && m.truthy()) out.arr()->push_back(Value::str(m.s));
-                    };
-                    if (ms.t == VT::Array && ms.arr()) for (auto& m : *ms.arr()) addOne(m);
-                    else addOne(ms);
-                    return out;
-                }
-            }
-            while (re.ok() && pos <= (long)subj.size() &&
-                   (rx.own ? re.search(subj, pos, mm) : re.searchSpan(subj, pos, mm.from, mm.to))) {   // (the text is all it wants)
+            while (rx.span(pos, mm.from, mm.to)) {   // (the text is all it wants)
                 if (limit >= 0 && (long long)out.arr()->size() >= limit) break;
                 out.arr()->push_back(Value::str(subj.substr(mm.from, mm.to - mm.from)));
                 pos = mm.to > mm.from ? mm.to : mm.to + 1;
@@ -6878,9 +6805,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             return out;
         }
         if (m == "split") {
-            // a `<?{…}>` in the pattern must run, here as much as in `~~`
-            GrammarHooks ch = codeAssertHooks();
-            CallRegex rx(pat, patHasCodeAssert(pat) ? &ch : nullptr); const Regex& re = *rx;
+            CallRegex rx(*this, subj, pat);
             Value out = Value::array(); out.isList = true; out.s = "Seq"; long pos = 0; RxMatch mm;
             bool skipEmpty = false;
             // `:v`/`:k`/`:kv`/`:p` — the separator comes back between the pieces as
@@ -6915,27 +6840,14 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             // String::CamelCase — which splits on a pair of zero-width lookarounds
             // — turned "YearBBS" into "Year BS".
             long scan = pos;
-            // …and a `<name>` that calls a `my token` is resolved as .subst
-            // resolves it: unresolved it matched as nothing, a separator at
-            // every character (`'zz'.split(/<two>/)` was "", "z", "z", "")
-            std::set<std::string> lexNames; SubResolver resolver; const GrammarHooks* useHooks = nullptr;
-            if (!namedRegex_.empty() && pat.find('<') != std::string::npos)
-                lexSubResolver(resolver, lexNames, useHooks);
-            const LexRegexLookup lexLookup = lexRegexLookup();
-            LexRegexScope lexScope(lexNames.empty() ? nullptr : &lexLookup);
-            const bool spans = !want && !rx.own && lexNames.empty();   // the pieces alone: no separator is handed back
-            std::shared_ptr<std::string> sepOrig;
-            while (re.ok() && scan <= (long)subj.size() &&
-                   (spans ? re.searchSpan(subj, scan, mm.from, mm.to)
-                          : re.search(subj, scan, mm, resolver, lexNames.empty() ? nullptr : &lexNames))) {
+            while (want ? rx.search(scan, mm) : rx.span(scan, mm.from, mm.to)) {   // (the pieces alone: no separator is handed back)
                 if (haveLimit && pieces >= limit - 1) break;
                 emit(subj.substr(pos, mm.from - pos));
                 if (want) {
                     // the separator is a Match over the WHOLE subject (.orig), with
                     // its positional AND named captures — `"a1b".split(/$<d>=(\d)/,
                     // :v)[1]<d>` is "1", and `.orig` is "a1b", not the separator
-                    if (!sepOrig) sepOrig = std::make_shared<std::string>(subj);
-                    const Value sepv = matchFromSearch(mm, subj, sepOrig);
+                    const Value sepv = rx.match(mm);
                     Value idx = Value::integer(0);
                     if (want == 'k' || want == 'm') out.arr()->push_back(idx);
                     if (want == 'v' || want == 'm') out.arr()->push_back(sepv);
@@ -7497,21 +7409,16 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         struct Sep { size_t at, len, which; };
         std::vector<Sep> seps;
         size_t pos = 0;
-        // a regex delimiter's `<name>` calling a `my token` resolves as in .subst
-        std::set<std::string> lexNames; SubResolver resolver; const GrammarHooks* useHooks = nullptr;
-        if (!namedRegex_.empty())
-            for (const Delim& d : delims)
-                if (d.isRx && d.str.find('<') != std::string::npos) { lexSubResolver(resolver, lexNames, useHooks); break; }
-        const LexRegexLookup lexLookup = lexRegexLookup();
-        LexRegexScope lexScope(lexNames.empty() ? nullptr : &lexLookup);
+        std::vector<std::unique_ptr<CallRegex>> rxs(delims.size());
+        for (size_t di = 0; di < delims.size(); di++)
+            if (delims[di].isRx) rxs[di].reset(new CallRegex(*this, s, delims[di].str));
         while (pos <= s.size()) {
             size_t bestStart = std::string::npos, bestLen = 0, bestWhich = 0; // earliest, then longest match
             for (size_t di = 0; di < delims.size(); di++) {
                 const Delim& d = delims[di];
                 if (d.isRx) {
-                    CallRegex rx(d.str, nullptr); const Regex& re = *rx; RxMatch mm;
-                    if (re.ok() && re.search(s, (long)pos, mm, resolver, lexNames.empty() ? nullptr : &lexNames) &&
-                        mm.to > mm.from) {
+                    RxMatch mm;
+                    if (rxs[di]->span((long)pos, mm.from, mm.to) && mm.to > mm.from) {
                         size_t st = mm.from, ln = mm.to - mm.from;
                         if (st < bestStart || (st == bestStart && ln > bestLen)) { bestStart = st; bestLen = ln; bestWhich = di; }
                     }

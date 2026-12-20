@@ -622,7 +622,6 @@ set-result-carries-elements/ints-and-strs-of-the-same-digits
 match-at-a-position/bare-pos-continues-from-the-last-match
 match-at-a-position/ignorecase-and-ignoremark
 match-at-a-position/nth-and-x-with-a-position
-match-at-a-position/subst-code-runs-once
 match-at-a-position/the-code-in-a-pattern-runs-as-often
 hash-keys-come-and-go/a-binding-taken-before-the-delete
 hash-keys-come-and-go/a-container-passed-on-before-the-delete
@@ -769,3 +768,9 @@ a-prepared-regex-answers-as-the-full-one/perl-five-patterns
 a-prepared-regex-answers-as-the-full-one/subjects-that-are-no-strings
 a-token-keeps-its-kind-in-every-method/a-kept-match-is-not-the-next
 a-token-keeps-its-kind-in-every-method/the-slash-after-each
+an-eval-of-the-same-text-runs-in-its-own-scope/a-pragma-around-it
+an-eval-of-the-same-text-runs-in-its-own-scope/an-undeclared-type
+an-eval-of-the-same-text-runs-in-its-own-scope/nothing-runs-before-the-error
+an-eval-of-the-same-text-runs-in-its-own-scope/phasers
+code-in-a-regex-runs-the-same-each-time/a-package-around-it
+every-method-runs-a-regex-s-code/a-block-runs-in-each

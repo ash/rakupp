@@ -5,6 +5,7 @@
 #include "InterpreterParts.h"
 #include "RatNum.h"
 #include "CompileTime.h"
+#include "KeptCode.h"
 #include "Sandbox.h"
 #include "AotModules.h"
 #include "CallCheck.h"
@@ -2769,18 +2770,17 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
             wrapped = "use MONKEY-TYPING; augment class " + g_classBodies.back() + " { " + srcIn + " }";
     }
     const std::string& src = wrapped.empty() ? srcIn : wrapped;
+    const bool keepable = wrapped.empty() && !checkOnly && !incompleteOut;
+    if (keepable)
+        if (KeptCode* k = keptFor(src, mainlinePH)) return runKept(*k);   // parsed before, in a scope like this one
+    std::vector<std::string> outerVars;   // what it names and does not declare
     // (an EVAL runs in its caller's scope, so a `use fatal` inside it must
     // not outlive it: the pragma is put back as it was — and one OUTSIDE it,
     // a `try` block's included, does not reach in: the EVAL'd code is a unit
-    // compiled on its own, and starts as `no fatal`)
-    struct EvalUnit {
-        std::shared_ptr<Env> env; signed char fatal;
-        EvalUnit(const std::shared_ptr<Env>& e) : env(e), fatal(e ? e->fatalPragma : 0) {
-            g_evalUnits.push_back(e);
-            if (e) e->fatalPragma = -1;
-        }
-        ~EvalUnit() { g_evalUnits.pop_back(); if (env) env->fatalPragma = fatal; }
-    } evalUnit(tctx().cur);
+    // compiled on its own, and starts as `no fatal`. Its lines are counted
+    // from 1; the caller's comes back when it returns: a regex's `{ … }` and
+    // `** { … }` run through here, and a failing `is` after one reported "line 1")
+    EvalUnitScope evalUnit(*this, tctx().cur);
     // a `unit module Foo;` inside the EVAL scopes the rest of THAT source, not
     // the program that ran it (roast S10-packages/basic.t: every class after
     // `EVAL 'unit module RT64688_m1; …'` was named RT64688_m1::…)
@@ -2789,13 +2789,6 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
         PkgPrefixRestore(ExecContext& cx) : c(cx), saved(cx.pkgPrefix) {}
         ~PkgPrefixRestore() { c.pkgPrefix = saved; }
     } pkgPrefixRestore(tctx());
-    // the EVAL'd source counts its own lines from 1; the caller's statement
-    // line comes back when it returns (a regex's `{ … }` and `** { … }` run
-    // through here, and a failing `is` after one reported "line 1")
-    struct LineRestore {
-        Interpreter* self; int line;
-        ~LineRestore() { self->curLine_ = line; }
-    } lineRestore{this, curLine_};
     // `$=pod` inside the EVAL is the EVAL's own compilation unit's pod, as in
     // Rakudo — Pod::Load's whole method is `EVAL "module M { $source }\n$=pod"`.
     // The caller's DOM is put back on every exit path; podDom_ itself is
@@ -3052,6 +3045,7 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
         auto us = findUndeclaredVars(*prog, src, libPaths_);
         for (auto& u : us) {
             if (isSpecialVar(u.name)) continue;
+            outerVars.push_back(u.name);
             // Walk out from here. A scope that HAS the variable answers; a
             // block that declares it FURTHER ON answers too — declarations are
             // compile-time, so it exists already, only not yet initialized, and
@@ -3113,6 +3107,7 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
         }
     }
     { std::unique_lock<std::mutex> kl(sharedMut_, std::defer_lock); if (parallelMode_) kl.lock(); keptPrograms_.push_back(prog); } // keep AST alive for closures defined within
+    if (keepable) keepCode(src, mainlinePH, prog, std::move(outerVars));
     if (!checkOnly) unitSharingScan(prog->stmts, /*module=*/false);   // PARALLEL-SCALING-PLAN P1
     if (!checkOnly) preinstallOurCells(*prog);                        // (ledger O29)
     // this EVAL/REPL line is its own unit for the bare-name fallback
@@ -3185,28 +3180,7 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
     // mention in an EARLIER statement resolve: `EVAL '$foo; my $foo = 42'`
     // stopped being X::Undeclared, where Rakudo refuses it and
     // S04-declarations/my-6e.t (and its 6.c twin) checks that it does.
-    // (`my $r = Nil unless $dir.chars` — a statement MODIFIER's `my` declares
-    // in this scope too, and is there, undefined, when the condition skips it)
-    std::function<void(Stmt*)> predeclareStmt = [this, &predeclareStmt](Stmt* s) {
-        if (s->kind == NK::IfStmt) {
-            auto* is = static_cast<IfStmt*>(s);
-            if (is->modifier && is->branches.size() == 1 && is->branches[0].second)
-                for (auto& st : is->branches[0].second->stmts) if (st) predeclareStmt(st.get());
-            return;
-        }
-        if (s->kind != NK::ExprStmt) return;
-        Expr* e = static_cast<ExprStmt*>(s)->e.get();
-        if (!e || e->kind != NK::Assign) return;
-        Expr* t = static_cast<Assign*>(e)->target.get();
-        if (!t || t->kind != NK::VarExpr) return;
-        auto* ve = static_cast<VarExpr*>(t);
-        // only a plain `my`: `state`, `our` and the trait/parameterized forms
-        // own machinery that the declaration itself has to run
-        if (!ve->declare || ve->d().declScope != "my" || ve->name.empty()) return;
-        if (!ve->d().containerIs.empty() || ve->d().declTypeExpr || ve->d().declShape) return;
-        if (tctx().cur->local(ve->name)) return;
-        tctx().cur->define(ve->name, declInitial(ve, ve->name[0]));
-    };
+    // (predeclareStmt, KeptCode.cpp)
     // An EVAL'd unit is compiled whole, so its named subs are visible from
     // its first statement on: `EVAL '&x; 1; sub x {}'`, `EVAL 'f(); sub f {…}'`
     // (only for a user-level EVAL — an internal re-parse has no declarations
@@ -3290,59 +3264,26 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
         // reads this very message to keep such a block quiet).
         const bool ownedOutside = mainlinePH && tctx().curLoopFrame != ExecContext::kNoFrame;
         predeclareStmt(s.get());   // the declaration is in scope for its own initialiser
-        try {
-            if (!unitCatch) last = exec(s.get());
-            else try { last = exec(s.get()); }
-            catch (RakuError& e) {
-                int r = 2;
-                switch (catchSeen(unitCatchReg.serial, e)) {
-                case CatchSeen::Taken:  r = replayCatchOutcome(e); break;   // it ran ahead
-                case CatchSeen::Passed: break;
-                case CatchSeen::Fresh: {
-                    CatchFence fence(tctx(), unitCatchReg.serial);
-                    try { r = runBlockCatch(prog->stmts, unitCatch, e); }
-                    catch (RakuError& e2) { markHandlerError(e2, unitCatchReg.serial); throw; }
-                    if (r == 2) markHandlerError(e, unitCatchReg.serial);
+        if (snippetStep(ownedOutside, last, [&]() -> int {
+                if (!unitCatch) { last = exec(s.get()); return 0; }
+                try { last = exec(s.get()); }
+                catch (RakuError& e) {
+                    int r = 2;
+                    switch (catchSeen(unitCatchReg.serial, e)) {
+                    case CatchSeen::Taken:  r = replayCatchOutcome(e); break;   // it ran ahead
+                    case CatchSeen::Passed: break;
+                    case CatchSeen::Fresh: {
+                        CatchFence fence(tctx(), unitCatchReg.serial);
+                        try { r = runBlockCatch(prog->stmts, unitCatch, e); }
+                        catch (RakuError& e2) { markHandlerError(e2, unitCatchReg.serial); throw; }
+                        if (r == 2) markHandlerError(e, unitCatchReg.serial);
+                    }
+                    }
+                    if (r == 2) throw;           // nothing matched: the error goes on
+                    return r == 1 ? 1 : 2;       // .resume: on with the next statement; or handled: the unit is done
                 }
-                }
-                if (r == 2) throw;           // nothing matched: the error goes on
-                if (r == 1) continue;        // .resume: on with the next statement
-                return Value::nil();         // handled: the unit is done
-            }
-        }
-        // (named as Rakudo names them: the illegal control and what encloses it)
-        catch (RedoEx&) { if (ownedOutside) throw; throwTypedV("X::ControlFlow", {{"illegal", Value::str("redo")}, {"enclosing", Value::str("loop construct")}}, "redo without loop construct"); }
-        catch (NextEx&) { if (ownedOutside) throw; throwTypedV("X::ControlFlow", {{"illegal", Value::str("next")}, {"enclosing", Value::str("loop construct")}}, "next without loop construct"); }
-        catch (LastEx&) { if (ownedOutside) throw; throwTypedV("X::ControlFlow", {{"illegal", Value::str("last")}, {"enclosing", Value::str("loop construct")}}, "last without loop construct"); }
-        catch (ReturnEx&) {
-            // with an enclosing routine, `return` in the EVAL returns from IT;
-            // top-level it is the spec'd control-flow error
-            if (tctx().curRoutineFrame != 0) throw;
-            throw RakuError{Value::typeObj("X::ControlFlow::Return"), "Attempt to return outside of any Routine"};
-        }
-        // the cooperative flags must not leak out of a TOP-LEVEL EVAL — a phaser's
-        // `return` inside an EVAL'd loop would silently unwind the whole program
-        if (tctx().returning && tctx().curRoutineFrame == 0) {
-            tctx().returning = false;
-            throw RakuError{Value::typeObj("X::ControlFlow::Return"), "Attempt to return outside of any Routine"};
-        }
-        if (tctx().returning) return last; // enclosing routine consumes the flag
-        if (tctx().givenCtl) return last;  // enclosing given/loop consumes the flag
-        if (tctx().loopCtl) {
-            int c = tctx().loopCtl; tctx().loopCtl = 0;
-            // An outside loop gets the EXCEPTION form, never the flag. The flag is
-            // only safe where the control word IS the statement; an EVAL is an
-            // expression, so `my $x = EVAL q[last] + 1` would finish the statement
-            // first — the operand trap already documented at evalUnary.
-            if (ownedOutside) {
-                if (c == 1) throw NextEx{};
-                if (c == 2) throw LastEx{};
-                throw RedoEx{};
-            }
-            throw RakuError{Value::typeObj("X::ControlFlow"),
-                            std::string(c == 1 ? "next" : c == 2 ? "last" : "redo") +
-                            " without a supporting loop construct"};
-        }
+                return 0;
+            })) return last;
     }
     return last;
 }

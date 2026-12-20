@@ -1504,6 +1504,7 @@ struct GrammarFast {
         cc.children = &children; cc.capReps = &reps;
         cc.listCaps = curRe->listCapsPtr(); cc.listNames = curRe->listNamesPtr();
         if (n->runOnly) {
+            cc.block = n->ltmStop;
             if (hooks->runCursor) hooks->runCursor(n->lit, frameStart, pos, named, caps, cc, params);
             else if (hooks->runCaps) hooks->runCaps(n->lit, frameStart, pos, named, caps, params);
             else if (hooks->run) hooks->run(n->lit, frameStart, pos, named, params);

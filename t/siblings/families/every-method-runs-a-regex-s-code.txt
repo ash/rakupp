@@ -1,0 +1,54 @@
+# A regex's code sees the match so far — `$/`, `$0`, `$<name>` — and what it
+# `make`s is on the Match. `~~` did both; the methods that take a regex ran an
+# assertion with whatever `$/` was there, and no `{ … }` at all. The class: a
+# regex with code in it answers the same to every method it is given to.
+=== subst
+say 'abc'.subst(/ (\w) <?{ $0 eq 'b' }> /, 'X'); say 'abcb'.subst(/ (\w) <?{ $0 eq 'b' }> /, 'X', :g); say 'abcb'.subst(/ (\w) <!{ $0 eq 'b' }> /, 'X', :g); say 'abcb'.subst(/ (\w) <?{ $0 eq 'b' }> /, 'X', :2nd), 'abcb'.subst(/ (\w) <?{ $0 eq 'b' }> /, 'X', :x(1))
+=== a-named-capture
+say 'k1v2'.subst(/ $<d>=(\d) <?{ $<d> > 1 }> /, '-'); say 'k1v2'.comb(/ $<d>=(\d) <?{ $<d> > 1 }> /); say 'k1v2'.match(/ $<d>=(\d) <?{ $<d> > 1 }> /, :g).map(*.from)
+=== the-slash-in-an-assertion
+say 'aab'.subst(/ a+ <?{ $/.chars == 2 }> /, 'X'), 'abab'.comb(/ \w <?{ $/.from == 2 }> /), 'abab'.split(/ \w <?{ $/.to == 2 }> /).raku
+=== comb
+say 'abcb'.comb(/ (\w) <?{ $0 eq 'b' }> /); say 'abcb'.comb(/ (\w) <!{ $0 eq 'b' }> /); say 'abcb'.comb(/ (\w) <?{ $0 eq 'b' }> /, 1), 'abcb'.comb(/ (\w) <?{ $0 eq 'b' }> /, :match).map(*.from)
+=== split
+say 'abcb'.split(/ (\w) <?{ $0 eq 'b' }> /).raku; say 'a1b2c'.split(/ (\d) <?{ $0 > 1 }> /).raku; say 'a1b2c'.split(/ (\d) <?{ $0 > 0 }> /, 2).raku; say 'a1b2c'.split(/ (\d) <?{ $0 > 1 }> /, :v).map(~*)
+=== match
+say 'abcb'.match(/ (\w) <?{ $0 eq 'b' }> /, :g).map(*.from); say 'abcb'.match(/ (\w) <?{ $0 eq 'b' }> /, :2nd).from; say 'abcb'.match(/ (\w) <?{ $0 eq 'b' }> /, :c(2)).from; say 'abcb'.match(/ (\w) <?{ $0 eq 'b' }> /, :p(1)).from; say 'abab'.match(/ (\w+) <?{ $0.chars == 2 }> /, :ov).map(*.from)
+=== contains-grep-and-first
+say 'abcb'.contains(/ (\w) <?{ $0 eq 'b' }> /), 'acd'.contains(/ (\w) <?{ $0 eq 'b' }> /), <a b c>.grep(/ (\w) <?{ $0 eq 'b' }> /), <a b c>.first(/ (\w) <?{ $0 eq 'b' }> /), <a b>.grep(none / (\w) <?{ $0 eq 'b' }> /)
+=== s-and-S
+my $s = 'abcb'; $s ~~ s:g/ (\w) <?{ $0 eq 'b' }> /X/; say $s; $s = 'abcb'; $s ~~ s/ (\w) <?{ $0 eq 'b' }> /X/; say $s; $_ = 'a1b2'; say S:g/ (\d) <?{ $0 > 1 }> /-/; my $t = 'a1b2'; $t ~~ s:g/ (\d) { make $0 + 1 } /[$/.made()]/; say $t
+=== trans
+say 'abcb'.trans(/ (\w) <?{ $0 eq 'b' }> / => 'X'), 'abcb'.trans([ / (\w) <?{ $0 eq 'b' }> /, 'c' ] => [ 'X', 'Y' ])
+=== words-and-starts-with
+say 'a1b22'.comb(/ \d+ <?{ $/.chars == 2 }> /), 'abc'.match(/ ^ (\w) <?{ $0 eq 'a' }> /).so, 'abc'.match(/ ^ (\w) <?{ $0 eq 'b' }> /).so
+=== a-block-runs-in-each
+my @l; 'a1b2'.subst(/ (\d) { @l.push: +$0 } /, 'x', :g); say @l; @l = (); 'a1b2'.comb(/ (\d) { @l.push: +$0 } /); say @l; @l = (); 'a1b2'.split(/ (\d) { @l.push: +$0 } /).eager; say @l; @l = (); 'a1b2'.match(/ (\d) { @l.push: +$0 } /, :g); say @l; @l = (); 'a1b2'.contains(/ (\d) { @l.push: +$0 } /); say @l
+=== a-block-runs-for-s
+my @l; my $s = 'a1b2'; $s ~~ s:g/ (\d) { @l.push: +$0 } /x/; say @l, $s; @l = (); <a1 b c2>.grep(/ (\d) { @l.push: +$0 } /); say @l; @l = (); <a b1 c2>.first(/ (\d) { @l.push: +$0 } /); say @l
+=== make
+say 'a1b2'.match(/ (\d) { make $0 * 2 } /, :g).map(*.made); say ('a1b2' ~~ m:g/ (\d) { make $0 * 2 } /).map(*.made); say 'a1b2'.comb(/ (\d) { make $0 * 2 } /, :match).map(*.made); say 'a1b2'.match(/ (\d) { make $0 * 2 } /).made, 'a1b2'.match(/ (\d) { make $0 * 2 } /, :2nd).made
+=== make-for-a-replacement
+say 'a1b2'.subst(/ (\d) { make $0 * 2 } /, { $/.made }, :g); say 'a1b2'.subst(/ (\d) { make $0 * 2 } /, { "<{.made}>" }); my $s = 'a1b2'; $s.subst-mutate(/ (\d) { make $0 * 3 } /, { $/.made }, :g); say $s; say 'a1b'.split(/ (\d) { make 'm' } /, :v)[1].made
+=== make-in-one-match-only
+my @m = 'a1bc'.match(/ [ (\d) { make 'digit' } | \w ] /, :g); say @m.map({ .made // '-' })
+=== a-code-pattern
+my $p = 'b'; say 'abcb'.subst(/ <{ $p }> /, 'X', :g), 'abcb'.comb(/ <{ $p }> /), 'abcb'.split(/ <{ $p }> /).raku, 'abcb'.match(/ <{ $p }> /, :g).elems; say 'aabb'.comb(/ (\w) <{ ~$0 }> /), 'aabcc'.subst(/ (\w) <{ ~$0 }> /, '-', :g)
+=== a-code-quantifier
+my $n = 2; say 'aaaab'.comb(/ a ** {$n} /), 'aaaab'.subst(/ a ** {$n} /, 'X'), 'aaaab'.split(/ a ** {$n} /).raku, 'aaaab'.match(/ a ** {$n} /, :g).elems; $n = 3; say 'aaaab'.comb(/ a ** {$n} /)
+=== a-declaration
+say 'a1b2'.comb(/ :my $k = 2; (\d) <?{ $0 == $k }> /), 'a1b2'.subst(/ :my $k = 2; (\d) <?{ $0 == $k }> /, '-'), 'a1b2'.split(/ :my $k = 2; (\d) <?{ $0 == $k }> /).raku, 'a1b2'.match(/ :my $k = 2; (\d) <?{ $0 == $k }> /, :g).map(*.from)
+=== a-regex-in-a-variable
+my $min = 1; my $r = / (\d) <?{ $0 > $min }> /; say 'a1b2'.comb($r), 'a1b2'.subst($r, '-', :g), 'a1b2'.split($r).raku, 'a1b2'.match($r, :g).elems; $min = 0; say 'a1b2'.comb($r), 'a1b2'.subst($r, '-', :g), 'a1b2'.split($r).raku; my token d { (\d) <?{ $0 > $min }> }; say 'a1b2'.comb(&d), 'a1b2'.subst(&d, '-')
+=== the-outer-slash-is-left-alone
+'zz' ~~ /z/; say 'ab'.contains(/ (\w) <?{ $0 eq 'b' }> /), $/.Str; 'zz' ~~ /z/; 'ab'.comb(/ (\w) <?{ $0 eq 'b' }> /); say $/.defined; 'zz' ~~ /z/; 'ab'.split(/ (\w) <?{ $0 eq 'b' }> /); say $/.Str
+=== a-die-leaves-the-method
+for ^2 { try 'ab'.comb(/ a { die 'c' } /); print $!.message; try 'ab'.subst(/ a <?{ die 's' }> /, 'x'); print $!.message; try 'ab'.split(/ a <?{ die 'p' }> /).eager; print $!.message, ' ' }; say ''
+=== nothing-matches
+say 'abc'.subst(/ \w <?{ False }> /, 'X', :g), 'abc'.comb(/ \w <?{ False }> /).raku, 'abc'.split(/ \w <?{ False }> /).raku, 'abc'.match(/ \w <?{ False }> /, :g).raku
+=== a-split-on-several-regexes
+my token two { \d\d }; my token sep { ',' }; say 'a12b,c34d'.split([/<two>/, /<sep>/]); my @l; say 'a1b,c2'.split([/ (\d) <?{ $0 > 1 }> /, / ',' { @l.push: 'x' } /]), @l.elems > 0; say 'x12y' ~~ / x <two> <?{ 'p34q'.split([/<two>/, /<sep>/]).elems == 2 }> y /
+=== a-pattern-block-that-calls-a-token
+my regex abc { a b c }; my $v = rx/<&abc>/; say so 'aabccc' ~~ / a <{ $v }> cc /; say 'xabcx'.subst(/ x <{ $v }> /, '-'); say 'xabcxabc'.comb(/ x <{ $v }> /); say 'xabcy'.split(/ <{ $v }> /); say 'xabcy'.contains(/ x <{ $v }> /), 'xbcy'.contains(/ x <{ $v }> /); say 'xabcabc'.match(/ <{ $v }> /, :g).elems; say <xabc xyz>.grep(/ x <{ $v }> /)
+=== a-pattern-block-by-the-topic
+my regex abc { a b c }; my $v = rx/<&abc>/; say so 'aaabccc' ~~ m/aa <{ $_ ~~ $v ?? $v !! rx{xyz} }> cc/; my $w = ''; say so 'aaabccc' ~~ m/aa <{ $_ ~~ $w ?? $w !! rx{abc} }> cc/; for ^2 { say so 'ab7' ~~ / b <{ '<digit>' }> / }

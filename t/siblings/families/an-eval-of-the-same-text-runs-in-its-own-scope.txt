@@ -1,0 +1,45 @@
+# `EVAL` of a text it has seen before need not parse it again. The class: it
+# answers what parsing it again would — the scope's own variables, subs,
+# operators and types, its own compile-time errors, and a fresh `state`.
+=== the-scope-s-variables
+use MONKEY-SEE-NO-EVAL; for 1, 'b', 2.5 -> $v { print EVAL('$v.^name'), ' ' }; { my $k = 1; print EVAL '$k + 1' }; { my $k = 5; print EVAL '$k + 1' }; say ''
+=== undeclared-then-declared-then-not
+use MONKEY-SEE-NO-EVAL; sub t { (try EVAL '$zz + 1') // $!.^name }; print t, ' '; { my $zz = 4; print EVAL('$zz + 1'), ' ' }; say (try EVAL '$zz + 1') // $!.^name
+=== nothing-runs-before-the-error
+use MONKEY-SEE-NO-EVAL; my $n = 0; { my $zz = 1; EVAL '$n++; $zz' }; say $n; try { EVAL '$n++; $zz' }; say $n; { sub ff { 1 }; EVAL '$n++; ff()' }; say $n; try { EVAL '$n++; ff()' }; say $n, $!.^name
+=== an-undeclared-type
+use MONKEY-SEE-NO-EVAL; my $n = 0; { my class Zed { method m { 3 } }; print EVAL '$n++; Zed.m' }; print $n; print (try EVAL '$n++; Zed.m') // 'no'; say $n
+=== subs-and-operators
+use MONKEY-SEE-NO-EVAL; { sub g { 'in' }; print EVAL 'g()' }; { sub g { 'other' }; print EVAL 'g()' }; { my sub infix:<plus>($a, $b) { $a + $b }; print EVAL '4 plus 2' }; { my sub infix:<plus>($a, $b) { $a * $b }; print EVAL '4 plus 2' }; say (try EVAL '4 plus 2') // $!.^name
+=== a-listop-in-scope-or-not
+use MONKEY-SEE-NO-EVAL; { sub f($x) { $x * 2 }; print EVAL('f -5'), ' ' }; { sub f { 10 }; print EVAL('f() - 5'), ' ' }; { sub f($x = 1) { $x }; print (try EVAL '1 ?? f !! 3') // $!.^name }; say ''
+=== its-own-declarations
+use MONKEY-SEE-NO-EVAL; for ^3 { print EVAL('my $x = 1; $x++; $x'), ' ' }; my $x = 9; EVAL 'my $x = 3'; say $x; for ^2 { print EVAL('my @a = 1, 2; @a.push(3); @a.elems'), ' ' }; say ''
+=== a-sub-made-each-time
+use MONKEY-SEE-NO-EVAL; my @c; for ^3 -> $i { @c.push: EVAL 'sub { $i * 10 }' }; say @c.map({ $_() }); my @d = (^2).map: { EVAL '-> $a { $a + $_ }' }; say @d.map({ $_(5) }); for ^2 { print EVAL('sub sq($n) { $n * $n }; sq(4)'), ' ' }; say ''
+=== state-starts-again
+use MONKEY-SEE-NO-EVAL; for ^3 { EVAL 'state $n = 0; $n++; print "$n "' }; for ^3 { print EVAL('++$'), ' ' }; for ^2 { EVAL 'once print "o "' }; for ^2 { EVAL 'for ^3 { state $k; print ++$k }' }; say ''
+=== a-class-made-each-time
+use MONKEY-SEE-NO-EVAL; my @k = (^2).map: { EVAL 'class { has $.a = 5 }' }; say @k[0] === @k[1], @k.map(*.new.a); for ^2 { print EVAL('my class C { method m { 7 } }; C.m'), ' ' }; say ''
+=== phasers
+use MONKEY-SEE-NO-EVAL; for ^2 { EVAL 'BEGIN print "b "; INIT print "i "; print "m "' }; for ^2 { EVAL 'LEAVE print "l "; print "m "' }; for ^2 { EVAL 'CATCH { default { print "c " } }; die 1' }; say ''
+=== control-flow-out-of-it
+use MONKEY-SEE-NO-EVAL; for ^4 { EVAL 'next' if $_ == 1; EVAL 'last' if $_ == 3; print $_ }; sub r($n) { EVAL 'return $n * 2'; 0 }; say r(2), r(3)
+=== errors-each-time
+use MONKEY-SEE-NO-EVAL; for ^2 { try EVAL '1 1'; print $!.^name, ' '; try EVAL 'die "x"'; print $!.message, ' '; try EVAL '1 +'; print $!.^name, ' ' }; say ''
+=== self
+use MONKEY-SEE-NO-EVAL; class A { has $.v; method t { EVAL 'self.v' } }; class B { has $.v = 'b'; method t { EVAL 'self.v' } }; say A.new(v => 1).t, A.new(v => 2).t, B.new.t, A.new(v => 3).t
+=== temp-and-let
+use MONKEY-SEE-NO-EVAL; our $g = 1; for ^2 { EVAL 'temp $g = 5; print $g'; print $g }; say ''
+=== a-regex-in-it
+use MONKEY-SEE-NO-EVAL; for <a1 b2> -> $s { print EVAL('$s ~~ /(\d)/; +$0'), ' ' }; say ''; for 1, 2 -> $n { print EVAL('"a12" ~~ / (\d) <?{ $0 == $n }> /; ~$/'), ' ' }; say ''
+=== the-result-is-a-new-container
+use MONKEY-SEE-NO-EVAL; my @r = (^2).map: { EVAL '[1, 2]' }; @r[0].push(3); say @r.map(*.elems); my %h = EVAL '%(a => 1)'; %h<b> = 2; say (EVAL '%(a => 1)').elems; my $s = EVAL '"x"'; $s ~= 'y'; say EVAL '"x"'
+=== a-pragma-around-it
+use MONKEY-SEE-NO-EVAL; print (try EVAL '$undecl = 5; $undecl') // 'strict'; { no strict; print (try EVAL '$undecl = 5; $undecl') // 'strict' }; say (try EVAL '$undecl = 5; $undecl') // 'strict'
+=== in-threads
+use MONKEY-SEE-NO-EVAL; say await (^4).map: -> $i { start { my $n = 0; $n += EVAL '$i + 1' for ^10; $n } }
+=== a-number-of-texts
+use MONKEY-SEE-NO-EVAL; my $s = 0; for ^300 -> $i { $s += EVAL "$i + 1" }; for ^300 -> $i { $s += EVAL "$i + 1" }; say $s
+=== where-it-says-it-is
+use MONKEY-SEE-NO-EVAL; for ^2 { try EVAL "\n\ndie 'x'"; print $!.backtrace.list.first(*.line.defined).line, ' ' }; say ''; for ^2 { print EVAL('$?LINE'), ' ' }; say ''

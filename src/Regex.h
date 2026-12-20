@@ -209,6 +209,7 @@ struct RxCursorCaps {
     const std::map<int, std::vector<std::pair<long, long>>>* capReps = nullptr;
     std::shared_ptr<const std::set<int>> listCaps;
     std::shared_ptr<const std::set<std::string>> listNames;
+    bool block = true;   // the code is a `{ … }` or an assertion, not a `:my …;`
 };
 struct ParseNode {
     std::string name;
@@ -356,8 +357,12 @@ public:
     bool searchSpan(const std::string& subject, long startPos, long& from, long& to) const;
     // Does a match depend on nothing but the pattern and the subject: no code,
     // no variable, no rule but the built-in ones? `rules`: it calls one of
-    // those, which a `my token` of the same name would replace.
-    bool standsAlone(bool& rules) const { rules = false; return root_ && aloneNode(root_.get(), rules); }
+    // those, which a `my token` of the same name would replace. With `code`,
+    // blocks and assertions of its own are no objection, and it says whether there are any.
+    bool standsAlone(bool& rules, bool* code = nullptr) const {
+        rules = false; if (code) *code = false;
+        return root_ && aloneNode(root_.get(), rules, code);
+    }
     // Can a Match of it hold anything besides its span?
     bool captures() const { return ncaps_ > 0 || listNames_ || hashNames_ || subtreeCaptures(root_.get()); }
     // Match anchored exactly at `pos` (used for grammar subrule calls).
@@ -521,7 +526,7 @@ private:
     struct FirstInfo { uint32_t set[8] = {0}; bool any = false; bool nullable = false; };
     void firstOf(const Node* n, FirstInfo& out) const;
     static bool hasEffects(const Node* n);
-    static bool aloneNode(const Node* n, bool& rules);
+    static bool aloneNode(const Node* n, bool& rules, bool* code);
     // Literals one of which every match contains (empty = none known). A
     // single entry is a literal every match has; an alternation of literal
     // branches gives one per branch.

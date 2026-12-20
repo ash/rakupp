@@ -748,6 +748,9 @@ extern std::atomic<bool> g_coreEnumNameBound;
 extern std::atomic<uint64_t> g_boundTypeMask;
 extern std::atomic<uint64_t> g_boundInfixMask;
 void noteNameBoundSlow(const std::string& k);
+// Every user operator's name bound so far (`&infix:<plus>`), in order; -1: more of them than are listed.
+int userOpCount();
+const std::string& userOpName(int i);
 // A name of 2+ characters starting A–Z (every core enum member's spelling, and since
 // GENERALISE-PLAN phase 3b the short setting types too: `Int`, `Str`, `Mu`;
 // qualified or not, is one) or `&i` (`&infix:<…>`) goes out of line; a
@@ -755,7 +758,7 @@ void noteNameBoundSlow(const std::string& k);
 inline void noteNameBound(const std::string& k) {
     const unsigned c = k.empty() ? 0u : (unsigned char)k[0];
     if ((c - 'A' < 26u && k.size() >= 2) ||
-        (c == '&' && ((k.size() > 9 && k[1] == 'i') || (k.size() >= 5 && (unsigned char)k[1] - 'A' < 26u))))
+        (c == '&' && ((k.size() > 9 && (k[1] == 'i' || k[1] == 'p' || k[1] == 'c')) || (k.size() >= 5 && (unsigned char)k[1] - 'A' < 26u))))
         noteNameBoundSlow(k);
 }
 
@@ -3201,8 +3204,25 @@ public:
     int importClashesWithLocal(Env* scope, const std::string& key, const Value& val);   // issue #230
     void refuseDeclOverImport(const SubDecl* sd, const std::string& sname, const Value& code);   // …the other order
     [[noreturn]] void throwImportClash(const std::string& key, int clash);             // …its X::Redeclaration
-    struct GrammarHooks codeAssertHooks();
-    static bool patHasCodeAssert(const std::string& pat);
+    // Code written inside a regex (RegexCode.cpp): what a pattern's text may need of it
+    // (rxCodeWants), the hooks that run it for one match, and one piece of it run.
+    using RxStates = std::vector<std::pair<std::string, std::shared_ptr<Env>>>;
+    static unsigned rxCodeWants(const std::string& pat);
+    void rxCodeHooks(struct GrammarHooks& h, unsigned wants, struct RxCodeRun& run);
+    Value runRxCode(struct RxCodeRun& run, const std::string& code, const struct RxCodeAt& at, bool assertion);
+    Value evalRxCode(const std::string& code, bool block, RxStates* states);
+    bool rxCallsDeclared(const std::string& pat);
+    friend struct CallRegex;
+    // A snippet's source parsed once (KeptCode.cpp)
+    struct CodeFacts snippetFacts(const std::string& src, bool rule = false);
+    bool keptFits(const struct KeptCode& k);
+    struct KeptCode* keptFor(const std::string& src, bool eval);
+    void keepCode(const std::string& src, bool eval, const std::shared_ptr<Program>& prog, std::vector<std::string> outer);
+    Value runKept(struct KeptCode& k);
+    std::shared_ptr<Program> keptRuleCode(const std::string& src, struct CodeFacts& facts);
+    void keepRuleCode(const std::string& src, const struct CodeFacts& facts, const std::shared_ptr<Program>& prog);
+    void predeclareStmt(Stmt* s);
+    template <class Run> bool snippetStep(bool ownedOutside, Value& last, Run&& run);
     // The pattern a `<{ … }>` block's value stands for, compiled once per
     // distinct source and owned here — the matcher holds the pointer for the
     // rest of the match, so the entries are never dropped. Throws for a value
@@ -4299,6 +4319,9 @@ public:
         sc->evalFrame = true;
         struct R { ExecContext& t; std::shared_ptr<Env> s; ~R() { t.cur = s; } } restore{tctx(), tctx().cur};
         tctx().cur = sc;
+        // (its `state` variables too: each EVAL is compiled anew, and starts them again)
+        struct S { ExecContext& t; Env* s; ~S() { t.curStateEnv = s; } } states{tctx(), tctx().curStateEnv};
+        tctx().curStateEnv = sc.get();
         return evalString(src, /*mainlinePH=*/true, /*incompleteOut=*/nullptr, checkOnly);
     }
     // ---- REPL support (src/Repl.cpp) ----------------------------------------
@@ -4540,7 +4563,10 @@ public:
     bool regexMatchPrepared(const Value& topic, std::string_view pattern, const Value* rxVal, bool all, Value& out);
     bool regexAccepts(const Value& topic, std::string_view pattern, const Value* rxVal = nullptr);
     const RxPlan* rxPlanFor(std::string_view pattern, const Value* rxVal, const std::string& declKind);
-    Value runRxPlan(const RxPlan& p, const std::string& subject, const CowStr* held, bool all = false);
+    Value runRxPlan(const RxPlan& p, const std::string& subject, const CowStr* held, bool all = false,
+                    const Value* rxVal = nullptr, const std::string& declKind = std::string());
+    Value runRxCodePlan(const RxPlan& p, const std::string& subject, const CowStr* held, bool all,
+                        const Value* rxVal, const std::string& declKind);
     // The Match of one finished search, captures and all.
     static Value matchFromSearch(const RxMatch& m, const std::string& subject,
                                  const std::shared_ptr<std::string>& origStr);

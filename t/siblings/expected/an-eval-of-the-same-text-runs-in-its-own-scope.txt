@@ -1,0 +1,74 @@
+=== the-scope-s-variables
+| Int Str Rat 26
+[exit 0]
+=== undeclared-then-declared-then-not
+| X::Undeclared 5 X::Undeclared
+[exit 0]
+=== nothing-runs-before-the-error
+| 1
+| 1
+| 2
+| 2X::Undeclared::Symbols
+[exit 0]
+=== an-undeclared-type
+| 31no1
+[exit 0]
+=== subs-and-operators
+| inother68X::Syntax::Confused
+[exit 0]
+=== a-listop-in-scope-or-not
+| -10 5 X::Syntax::ConditionalOperator::SecondPartGobbled
+[exit 0]
+=== its-own-declarations
+| 2 2 2 9
+| 3 3 
+[exit 0]
+=== a-sub-made-each-time
+| (0 10 20)
+| (5 6)
+| 16 16 
+[exit 0]
+=== state-starts-again
+| 1 1 1 1 1 1 o o 123123
+[exit 0]
+=== a-class-made-each-time
+| False(5 5)
+| 7 7 
+[exit 0]
+=== phasers
+| b i m b i m m l m l c c 
+[exit 0]
+=== control-flow-out-of-it
+| 0246
+[exit 0]
+=== errors-each-time
+| X::Syntax::Confused x X::Comp::AdHoc X::Syntax::Confused x X::Comp::AdHoc 
+[exit 0]
+=== self
+| 12b3
+[exit 0]
+=== temp-and-let
+| 5151
+[exit 0]
+=== a-regex-in-it
+| 1 2 
+| 1 2 
+[exit 0]
+=== the-result-is-a-new-container
+| (3 2)
+| 1
+| x
+[exit 0]
+=== a-pragma-around-it
+| strictstrictstrict
+[exit 0]
+=== in-threads
+| (10 20 30 40)
+[exit 0]
+=== a-number-of-texts
+| 90300
+[exit 0]
+=== where-it-says-it-is
+| 65 65 
+| 1 1 
+[exit 0]

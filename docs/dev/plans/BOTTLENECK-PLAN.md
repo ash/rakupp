@@ -673,6 +673,36 @@ assertion is 10,900); `eval-str` 41,264 → ≤ 15,000 for a repeated string.
 and the 20 other callers. **Risk:** a block that declares; variables that
 resolve differently per call site. **Size:** M.
 
+**Done 2026-12-20,** with the tree kept under the code's text rather than on
+the regex node (src/KeptCode.cpp): one table serves code in a regex, an
+`EVAL` and a grammar's blocks. A text does not say by itself how it parses,
+so beside the tree stand the questions the parse asked of the scope (which
+of its words are subs there, which user operators it spells, whether there is
+a `self`), and the tree runs again only where each has the answer it had. A
+text that declares a sub, a class or a phaser is parsed each time, as before
+(`eval-sub`). Each tree was also kept until the program ended, so a match
+with code in it leaked; a kept one is made once.
+
+A prepared regex (2.6) may now hold code. And `~~`, `.match`, `.subst`,
+`.comb`, `.split` and `.contains` run it through one runner
+(src/RegexCode.cpp), where each had its own and only that of `~~` gave the
+code its match so far.
+
+| probe | instructions | now | bytes kept | now |
+|---|--:|--:|--:|--:|
+| `re-code-assert` | 58,140 | 18,008 | 655 | 0 |
+| `re-block` | 36,005 | 11,470 | 405 | 0 |
+| `<{ … }>` | 43,537 | 12,095 | 434 | 0 |
+| `** { … }` | 111,019 | 16,442 | 1,933 | 0 |
+| `{ make … }` | 100,723 | 27,303 | 802 | 0 |
+| `:my …;` | 305,709 | 53,486 | 5,947 | 0 |
+| `.subst` with an assertion | 148,996 | 48,675 | 1,277 | 0 |
+| `.comb` with an assertion | 76,768 | 20,592 | 778 | 0 |
+| a grammar's block | 70,296 | 46,146 | 655 | 0 |
+| `eval-str` | 39,857 | 4,774 | 557 | 0 |
+| an `EVAL` that reads a variable | 49,944 | 5,863 | 688 | 0 |
+| an `EVAL` that declares a sub | 91,126 | 92,496 | 2,801 | 2,703 |
+
 Stage 2 exits when no probe is more than 2× slower than Rakudo except those
 Stage 3 owns (`try-die`, `map-next-100`, `say-int`, `str-substr-uni`), and
 the workload targets at the top are met for `records`, `wordfreq` and

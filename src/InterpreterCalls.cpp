@@ -8474,9 +8474,14 @@ void collectPHExpr(const Expr* e, std::set<std::string>& out) {
             };
             scan(sl->pattern); scan(sl->repl); break; }
         case NK::RegexLit: { // and in a plain regex literal, the same way
+            // (but a block inside its code has them for itself: `/ a { @x.sort({ $^b <=> $^a }) } /`)
             const std::string& str = static_cast<const RegexLit*>(e)->pattern;
+            int depth = 0;
             for (size_t i = 0; i + 2 < str.size(); i++)
-                if (str[i] == '$' && str[i + 1] == '^' && ascii::isalpha((unsigned char)str[i + 2])) {
+                if (str[i] == '\\') i++;
+                else if (str[i] == '{') depth++;
+                else if (str[i] == '}') { if (depth) depth--; }
+                else if (depth < 2 && str[i] == '$' && str[i + 1] == '^' && ascii::isalpha((unsigned char)str[i + 2])) {
                     size_t j = i + 2; std::string nm = "$^";
                     while (j < str.size() && (ascii::isalnum((unsigned char)str[j]) || str[j] == '_')) nm += str[j++];
                     out.insert(nm);

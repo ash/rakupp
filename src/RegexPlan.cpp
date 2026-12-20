@@ -3,8 +3,10 @@
 // `$t ~~ /foo/` in a loop paid for everything but the search at each turn:
 // the pattern's text copied, read for adverbs, for `$` and `@` and `{`, the
 // hooks a code block might need built and torn down, the compiled form looked
-// up by that text. All of it has one answer for a pattern that runs no code
-// and reads nothing of its scope, and an RxPlan is that answer.
+// up by that text. All of it has one answer for a pattern whose text reads
+// nothing of its scope, and an RxPlan is that answer. Code in it is no
+// objection: the text around the blocks is the same at every match, and what
+// they do is asked when they run (RegexCode.cpp).
 //
 // A plan is kept under the pattern's TEXT and its declarator's flavour, per
 // thread, as the compiled form is (compileRegexCached). So it belongs to no
@@ -16,6 +18,7 @@
 #include "BuiltinsShared.h"   // sharedSubject
 #include "InterpreterParts.h"
 #include "Regex.h"
+#include "RegexCode.h"
 #include <cstring>
 
 namespace rakupp {
@@ -29,6 +32,7 @@ struct RxPlan {
     bool global = false;               // `m:g/…/`
     bool rules = false;                // calls a built-in rule, which a `my token` may replace
     bool captures = false;             // its Match holds more than its span
+    unsigned wants = 0;                // it runs code: the hooks that takes (RxWants)
     std::shared_ptr<const Regex> re;
 };
 
@@ -55,9 +59,15 @@ size_t rxLeadingAdverb(std::string_view pat, std::string_view adv) {
 namespace {
 
 // Is `p` a pattern whose text alone says what it matches? Outside quotes and
-// character classes: no block, no array, a `$` only where it is an anchor or
-// names a capture, and no adverb but those the engine reads itself and `:g`.
-bool textStandsAlone(const std::string& p) {
+// character classes: no array, a `$` only where it is an anchor or names a
+// capture, and no adverb but those the engine reads itself and `:g`. `code`:
+// there is a block in it, or an assertion, whose own text is not looked into.
+bool textStandsAlone(const std::string& p, bool& code) {
+    auto block = [&](size_t& i) {   // i on a `{`: left on its `}`
+        const size_t e = Regex::codeBlockEnd(p, i);
+        if (!e || std::string_view(p).substr(i, e - i).find("&?") != std::string_view::npos) return false;   // (`&?ROUTINE` is the regex)
+        i = e - 1; return code = true;
+    };
     auto anchorEnds = [&](size_t i) {
         return i >= p.size() || p[i] == ')' || p[i] == ']' || p[i] == '|' || ascii::isspace((unsigned char)p[i]);
     };
@@ -66,7 +76,8 @@ bool textStandsAlone(const std::string& p) {
         if (c < 0x20 && c != '\n' && c != '\t' && c != '\r') return false;   // a spliced sub-pattern's mark
         switch (c) {
             case '\\': i++; break;
-            case '{': case '}': case '@': case '#': return false;
+            case '{': if (!block(i)) return false; break;
+            case '}': case '@': case '#': return false;
             case '\'': case '"': {   // quoted text: literal, unless it could interpolate
                 size_t j = i + 1;
                 for (; j < p.size() && (unsigned char)p[j] != c; j++) {
@@ -86,6 +97,8 @@ bool textStandsAlone(const std::string& p) {
                     break;
                 }
                 const char n = i + 1 < p.size() ? p[i + 1] : '\0';
+                const size_t b = n == '{' ? i + 1 : (n == '?' || n == '!') && i + 2 < p.size() && p[i + 2] == '{' ? i + 2 : 0;
+                if (b) { i = b; if (!block(i) || i + 1 >= p.size() || p[i + 1] != '>') return false; i++; break; }
                 if (n == '%' || n == '&' || n == ':' || n == '$') return false;
                 break;
             }
@@ -168,7 +181,8 @@ const RxPlan* Interpreter::rxPlanFor(std::string_view pattern, const Value* rxVa
         RxPlan made;
         made.text = std::string(pattern); made.flavour = flavour;
         std::string pat = made.text;
-        if (textStandsAlone(pat)) {
+        bool code = false;
+        if (textStandsAlone(pat, code)) {
             // (as regexMatch takes them out)
             for (const char* adv : {":g ", ":global "}) {
                 const size_t at = rxLeadingAdverb(pat, adv);
@@ -176,8 +190,8 @@ const RxPlan* Interpreter::rxPlanFor(std::string_view pattern, const Value* rxVa
             }
             made.re = compileRegexCached(pat, flavour == 1 ? "r" : flavour == 2 ? "sr" : "");
             made.on = made.re->ok() && made.re->badEscape().empty() && made.re->obsolete().empty() &&
-                      made.re->standsAlone(made.rules);
-            if (made.on) made.captures = made.re->captures();
+                      made.re->standsAlone(made.rules, code ? &code : nullptr);
+            if (made.on) { made.captures = made.re->captures(); if (code) made.wants = rxCodeWants(pat); }
             else made.re.reset();
         }
         *p = std::move(made);
@@ -187,7 +201,9 @@ const RxPlan* Interpreter::rxPlanFor(std::string_view pattern, const Value* rxVa
 
 // One match of a prepared regex, and the `$/` it leaves. `held`: the string
 // `subject` is the text of, which the Match then shares.
-Value Interpreter::runRxPlan(const RxPlan& p, const std::string& subject, const CowStr* held, bool every) {
+Value Interpreter::runRxPlan(const RxPlan& p, const std::string& subject, const CowStr* held, bool every,
+                             const Value* rxVal, const std::string& declKind) {
+    if (p.wants) return runRxCodePlan(p, subject, held, every, rxVal, declKind);
     const Regex& re = *p.re;
     std::shared_ptr<std::string> orig;   // the whole subject, kept by every Match of it
     auto keep = [&]() -> const std::shared_ptr<std::string>& {
@@ -241,6 +257,48 @@ Value Interpreter::runRxPlan(const RxPlan& p, const std::string& subject, const 
     return res;
 }
 
+// …and one with code in it, which runs where the regex was written: in the
+// scope of the match for a literal there, in the scope it closed over for a
+// regex that is a value. (What a block does may take this plan's slot.)
+Value Interpreter::runRxCodePlan(const RxPlan& p, const std::string& subject, const CowStr* held, bool every,
+                                 const Value* rxVal, const std::string& declKind) {
+    const std::shared_ptr<const Regex> re = p.re;
+    const bool all = p.global || every;
+    const bool routine = rxVal && rxVal->t == VT::Regex && !rxVal->hashKind.empty();
+    std::shared_ptr<std::string> orig;
+    if (held) orig = sharedSubject(*held);
+    GrammarHooks hooks;
+    RxCodeRun run{subject, orig, routine || !declKind.empty() ? 0 : -1, {}, {}};
+    rxCodeHooks(hooks, p.wants, run);
+    Value res;
+    if (all) { res = Value::array(); res.isList = true; }
+    else res = Value::nil();
+    {
+        struct Back {
+            ExecContext& t; std::shared_ptr<Env> cur;
+            ~Back() { if (cur) t.cur = std::move(cur); }
+        } back{tctx(), nullptr};
+        if (rxVal && rxVal->t == VT::Regex && rxVal->ext()) {
+            auto own = makeSlabShared<Env>();
+            own->parent = std::static_pointer_cast<Env>(rxVal->ext());
+            back.cur = std::exchange(tctx().cur, std::move(own));
+        }
+        for (long pos = 0; pos <= (long)subject.size();) {
+            RxMatch m;
+            run.made = PRef<Value>();
+            if (!re->search(subject, pos, m, SubResolver(), nullptr, &hooks)) break;
+            if (!orig) orig = std::make_shared<std::string>(subject);
+            Value one = matchFromSearch(m, subject, orig);
+            run.give(one);
+            if (!all) { res = std::move(one); break; }
+            res.arr()->push_back(std::move(one));
+            pos = m.to > m.from ? m.to : m.to + 1;
+        }
+    }
+    setMatchVar(res);
+    return res;
+}
+
 // A plain Str matches on its own text, not on a copy of it, and its Match
 // keeps that text too; anything else matches on its Str form.
 // `all`: every match, as `:g` asks, whatever the pattern says.
@@ -248,8 +306,8 @@ bool Interpreter::regexMatchPrepared(const Value& topic, std::string_view patter
     if (topic.t != VT::Str || !topic.enumName().empty() || !topic.hashKind.empty()) return false;
     const RxPlan* p = rxPlanFor(pattern, rxVal, std::string());
     if (!p) return false;
-    if (const Ref<const StrBody> b = topic.s.bodyPtr()) { const CowStr held = topic.s; out = runRxPlan(*p, b->str(), &held, all); }
-    else out = runRxPlan(*p, topic.s.copyText(), nullptr, all);
+    if (const Ref<const StrBody> b = topic.s.bodyPtr()) { const CowStr held = topic.s; out = runRxPlan(*p, b->str(), &held, all, rxVal); }
+    else out = runRxPlan(*p, topic.s.copyText(), nullptr, all, rxVal);
     return true;
 }
 
@@ -261,7 +319,7 @@ Value Interpreter::regexMatchOn(const Value& topic, std::string_view pattern, co
 
 bool Interpreter::regexAccepts(const Value& topic, std::string_view pattern, const Value* rxVal) {
     MatchVarGuard noSlash;
-    if (const RxPlan* p = rxPlanFor(pattern, rxVal, std::string())) {
+    if (const RxPlan* p = rxPlanFor(pattern, rxVal, std::string()); p && !p->wants) {
         long from, to;
         if (topic.t == VT::Str && topic.enumName().empty() && topic.hashKind.empty())
             if (const Ref<const StrBody> b = topic.s.bodyPtr()) return p->re->searchSpan(b->str(), 0, from, to);

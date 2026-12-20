@@ -2,6 +2,7 @@
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "InterpreterParts.h"
+#include "RegexCode.h"
 #include "AotModules.h"
 #include "CallLanes.h"
 #include "BindPlan.h"
@@ -28,9 +29,6 @@ extern std::atomic<int> g_attrInitWatchers;   // InterpreterOperators.cpp: const
 extern std::atomic<int> g_heldPairs;   // InterpreterCalls.cpp: Pairs declCallLane holds just now
 void noteAttrInit(const ObjectData* od, const Value* slot);   // …the attribute slots it writes
 Value nilResetForAttrSlot(const Value& v, const Value& self, const std::string& an);   // InterpreterBinding.cpp
-bool liftMatchVarQuiet();   // InterpreterRegex.cpp: a regex block sees its cursor as `$/`…
-void restoreMatchVarQuiet(bool quiet, bool hadSlash);   // …under a quiet match (.grep) too
-bool isRxSelfCall(const std::string& code); Value rxSelfCallee(const std::string& code);   // …and a regex value naming itself
 void valuePhasersIn(const std::vector<StmtPtr>& stmts, std::vector<BlockExpr*>& out, char want); std::string valuePhaserSlot(const BlockExpr* be);   // InterpreterOperators.cpp
 bool operatorNameDeclared(Interpreter& I, const std::string& name);   // InterpreterOperators.cpp
 bool endsElementCall(const Expr* rv);   // InterpreterCalls.cpp: `@a.first`, `.head`, `.tail`…
@@ -20165,7 +20163,7 @@ std::shared_ptr<const Regex> compileRegexCached(const std::string& pat, const st
 
 Value Interpreter::regexMatch(const std::string& subject, std::string_view pattern,
                               const Value* rxVal, const std::string& declKind) {
-    if (const RxPlan* p = rxPlanFor(pattern, rxVal, declKind)) return runRxPlan(*p, subject, nullptr);
+    if (const RxPlan* p = rxPlanFor(pattern, rxVal, declKind)) return runRxPlan(*p, subject, nullptr, false, rxVal, declKind);
     // `:temp` in any pattern this match reaches is undone when it returns, and
     // `:let` too when it did not match (the `$/` it leaves behind says which)
     struct RxTempGuard {
@@ -20443,221 +20441,22 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
     // `.raku`/.prematch/.postmatch right on captures too, at one allocation.
     auto origStr = std::make_shared<std::string>(subject);
     auto build = [&](const RxMatch& m) { return matchFromSearch(m, subject, origStr); };
-    PRef<Value> inlineMade; // `{ make … }` inside a plain regex
     GrammarHooks rmHooks;
     bool wantHooks = false;
-    // A code assertion sees the CURSOR as `$/`: `<?{ $/.chars == 2 }>` and
-    // `<?{ $0 eq $2 }>` ask about the match SO FAR. Evaluating the code with
-    // whatever `$/` the outer scope happened to hold made every such assertion
-    // read an unrelated (usually empty) match — `m:ov/ \d ** {2} <?{ $n %% $/ }>/`
-    // found nothing at all. Same cursor the `{…}` block hook builds.
-    // …under a quiet match (`.grep`, a junction) too: see liftMatchVarQuiet.
-    // Run `code` with that cursor as `$/` — `$0` and `$<name>` bound beside it —
-    // and answer its value, every slot restored after. Shared by the assertion
-    // and by the `<{ … }>` pattern hook, which differ only in what they do with
-    // the answer. A quiet error answers Nil.
-    // `self` in a token's code is the cursor the token was entered with: where the rule began,
-    // and for a routine matched directly (`~~ $tok`, `~~ &tok`) where the scan began (rakudo#3410).
-    // Only where nothing else is `self`; gone again on the way out.
-    const long rxSelfFrom = (!declKind.empty() || (rxVal && rxVal->t == VT::Regex && !rxVal->hashKind.empty())) ? contStart : -1;
-    struct RxSelfG { Env* e = nullptr; ~RxSelfG() { if (e) { e->undefine("self"); e->selfSlot = nullptr; } } };
-    auto bindRxSelf = [this, &build, rxSelfFrom](RxSelfG& g, long from) {
-        if (tctx().cur->findSelf()) return;
-        RxMatch sm; sm.matched = true; sm.from = sm.to = rxSelfFrom >= 0 ? rxSelfFrom : from;
-        tctx().cur->define("self", build(sm)); g.e = tctx().cur.get();
+    // `self` in a token's code is where the scan began, for a routine matched directly
+    RxCodeRun codeRun{subject, origStr,
+                      !declKind.empty() || (rxVal && rxVal->t == VT::Regex && !rxVal->hashKind.empty()) ? contStart : -1, {}, {}};
+    // (a `my regex` body referenced as a subrule carries its own `{…}`, so the visible bodies count too)
+    unsigned codeWants = rxCodeWants(pat);
+    for (auto& nr : namedRegex_) codeWants |= rxCodeWants(nr.second);
+    if (wired) codeWants |= RxWants::Code | RxWants::Test | RxWants::Count;
+    if (codeWants) { rxCodeHooks(rmHooks, codeWants, codeRun); wantHooks = true; }
+    // the Match of a search just done, with what its code `make`d
+    auto built = [&](const RxMatch& m) { Value v = build(m); codeRun.give(v); return v; };
+    auto search = [&](long pos, RxMatch& m) {
+        codeRun.made = PRef<Value>();
+        return re.search(subject, pos, m, resolver, &lexNames, useHooks);
     };
-    auto evalInCursor = [this, &build, bindRxSelf](const std::string& code, long from, long to,
-                                       const GrammarHooks::NamedMap& named,
-                                       const std::vector<std::pair<long, long>>& caps,
-                                       const RxCursorCaps* cc = nullptr) -> Value {
-        RxMatch cur; cur.matched = true; cur.from = from; cur.to = to;
-        cur.caps = caps; cur.named = named;
-        // the occurrence lists, when the engine offers them (see runBlock)
-        if (cc) {
-            if (cc->children) cur.children = *cc->children;
-            if (cc->capReps) cur.capReps = *cc->capReps;
-            if (cc->listCaps) cur.listCaps = *cc->listCaps;
-            cur.listNames = cc->listNames;
-        }
-        Value cursor = build(cur);
-        bool hadSlash = tctx().cur->find("$/") != nullptr;
-        Value savedSlash = hadSlash ? *tctx().cur->find("$/") : Value::nil();
-        // the block's `$/` — and so its `$0` and `$<name>` — is the cursor, even
-        // where a `$/` parameter stands (put back below)
-        const bool quiet = liftMatchVarQuiet();
-        setMatchVar(cursor, true);
-        RxSelfG selfG; bindRxSelf(selfG, from);
-        Value out = Value::nil(); bool featThrow = false; FeatureNotBuilt fe; std::exception_ptr rakuErr;
-        try { out = evalString(code); }
-        catch (FeatureNotBuilt& e) { featThrow = true; fe = e; }
-        catch (RakuError& e) { if (!regexBlockErrorStaysQuiet(e)) rakuErr = std::current_exception(); } // `<?{ die }>` leaves the parse (Rakudo) — re-raised after the restores
-        catch (ExitEx&) { throw; } catch (WorkerAbortEx&) { throw; } catch (...) {}   // (an `exit` in the block leaves, and a worker told to stop does: both were swallowed here, and the match went on)
-        if (Value* s2 = tctx().cur->find("$/")) { if (hadSlash) *s2 = savedSlash; }
-        restoreMatchVarQuiet(quiet, hadSlash);
-        if (featThrow) throw fe;
-        if (rakuErr) std::rethrow_exception(rakuErr);
-        return out;
-    };
-    auto assertCaps = [evalInCursor](const std::string& code, long from, long to,
-                                     const GrammarHooks::NamedMap& named,
-                                     const std::vector<std::pair<long, long>>& caps,
-                                     const GrammarHooks::ParamMap&) -> bool {
-        return evalInCursor(code, from, to, named, caps).truthy();
-    };
-    auto assertCursor = [evalInCursor](const std::string& code, long from, long to,
-                                       const GrammarHooks::NamedMap& named,
-                                       const std::vector<std::pair<long, long>>& caps,
-                                       const RxCursorCaps& cc, const GrammarHooks::ParamMap&) -> bool {
-        return evalInCursor(code, from, to, named, caps, &cc).truthy();
-    };
-    // The hook gates scan the pattern TEXT — but a `my regex` body referenced as
-    // a subrule carries its own `{…}`/`**{…}`, so the visible bodies scan too
-    // (over-arming is harmless: with no Code nodes the hooks are never called).
-    std::string hookScan = pat;
-    for (auto& nr : namedRegex_) hookScan += nr.second;
-    // A `{…}` block in a plain regex runs when the match is ACCEPTED, not when the
-    // engine walks past it: the matcher queues the block and unwinds the queue as it
-    // backtracks (see Regex::MState::pending), so a block on a branch that is later
-    // abandoned never fires and a branch that is retried never fires twice. Running
-    // them eagerly instead is what broke subst.t and longest-alternative.t.
-    if (hookScan.find('{') != std::string::npos) {
-        auto runBlock = [this, &inlineMade, &build, bindRxSelf](
-                              const std::string& code, long from, long to,
-                              const GrammarHooks::NamedMap& named,
-                              const std::vector<std::pair<long, long>>& caps,
-                              const RxCursorCaps* cc) {
-            // `$/` and `$¢` inside the block are the CURSOR: the match as far as the
-            // engine has got, captures and all. Building it through build() is what
-            // gives the block `$0`, `$<name>`, `.pos` and the rest.
-            RxMatch cur; cur.matched = true; cur.from = from; cur.to = to;
-            cur.caps = caps; cur.named = named;
-            // …including the per-name OCCURRENCE LISTS when the engine offers them,
-            // so a repeated name reads here with the shape the finished match will
-            // give it (`<n> '+' <n> { $<n>.elems }` is 2, not 0) instead of
-            // collapsing to whichever occurrence landed last.
-            if (cc) {
-                if (cc->children) cur.children = *cc->children;
-                if (cc->capReps) cur.capReps = *cc->capReps;
-                if (cc->listCaps) cur.listCaps = *cc->listCaps;
-                cur.listNames = cc->listNames;
-            }
-            Value cursor = build(cur);
-            bool hadSlash = tctx().cur->find("$/") != nullptr;
-            Value savedSlash = hadSlash ? *tctx().cur->find("$/") : Value::nil();
-            Value* csl = tctx().cur->find("$\xC2\xA2");
-            Value savedCursor = csl ? *csl : Value::nil();
-            // the block's `$/`, `$0` and `$<name>` are the cursor (as evalInCursor's)
-            const bool quiet = liftMatchVarQuiet();
-            setMatchVar(cursor, true);
-            tctx().cur->define("$\xC2\xA2", cursor);
-            RxSelfG selfG; bindRxSelf(selfG, from);
-            Value tgt; tctx().makeTargets.push_back(&tgt);
-            // FeatureNotBuilt (a SLIM stub — under --slim=-eval evalString IS
-            // the stub) is re-raised after the scope restores below; anything
-            // else stays lenient, as before.
-            bool featThrow = false; FeatureNotBuilt fe; std::exception_ptr rakuErr;
-            try { evalString(code); }
-            catch (FeatureNotBuilt& e) { featThrow = true; fe = e; }
-            catch (RakuError& e) { if (!regexBlockErrorStaysQuiet(e)) rakuErr = std::current_exception(); } // a `die` in a block LEAVES the parse (Rakudo) — re-raised after the restores
-            catch (ExitEx&) { throw; } catch (WorkerAbortEx&) { throw; } catch (...) {}   // (as the first of these)
-            tctx().makeTargets.pop_back();
-            if (tgt.pairVal()) inlineMade = tgt.pairValS();
-            // Both are scoped to the block: the caller sets `$/` to the finished
-            // match straight after, and `$\xC2\xA2` is Nil outside a regex.
-            tctx().cur->define("$\xC2\xA2", savedCursor);
-            if (Value* s2 = tctx().cur->find("$/")) { if (hadSlash) *s2 = savedSlash; }
-            restoreMatchVarQuiet(quiet, hadSlash);
-            if (featThrow) throw fe;
-            if (rakuErr) std::rethrow_exception(rakuErr);
-        };
-        rmHooks.runCaps = [runBlock](const std::string& code, long from, long to,
-                                     const GrammarHooks::NamedMap& named,
-                                     const std::vector<std::pair<long, long>>& caps,
-                                     const GrammarHooks::ParamMap&) {
-            runBlock(code, from, to, named, caps, nullptr);
-        };
-        rmHooks.runCursor = [runBlock](const std::string& code, long from, long to,
-                                       const GrammarHooks::NamedMap& named,
-                                       const std::vector<std::pair<long, long>>& caps,
-                                       const RxCursorCaps& cc,
-                                       const GrammarHooks::ParamMap&) {
-            runBlock(code, from, to, named, caps, &cc);
-        };
-        wantHooks = true;
-    }
-    // `<{ … }>` — the block's VALUE is the pattern, decided at match time with
-    // the cursor a code assertion sees. This assertion used to be a no-op that
-    // matched the empty string whatever the block said (issue #81).
-    if (hookScan.find("<{") != std::string::npos) {
-        rmHooks.dynRule = [this, evalInCursor](const std::string& code, long from, long to,
-                                               const GrammarHooks::NamedMap& named,
-                                               const std::vector<std::pair<long, long>>& caps,
-                                               const GrammarHooks::ParamMap&,
-                                               const std::string& flags) -> const Regex* {
-            return dynRegexFor(isRxSelfCall(code) ? rxSelfCallee(code) : evalInCursor(code, from, to, named, caps), flags);
-        };
-        wantHooks = true;
-    }
-    // A code assertion in a plain `~~` regex must evaluate for real: without
-    // this hook the engine's lenient default made a positive `<?{ 0 }>` PASS
-    // and a negative `<!{ 0 }>` FAIL (the constant-true default, negated).
-    // Only `regex {…}` values (`wired` below, which re-installs this in the
-    // closed-over scope) had it. The code runs in the match-site scope — for
-    // an inline /…/ that IS the definition scope; a stored bare pattern
-    // matched elsewhere reads the matcher's lexicals, a known approximation.
-    if (hookScan.find("?{") != std::string::npos || hookScan.find("!{") != std::string::npos ||
-        // …and so must `<:Prop(arg)>`, which the engine reads as one (see Regex.cpp)
-        (hookScan.find("<:") != std::string::npos && hookScan.find('(') != std::string::npos)) {
-        rmHooks.assertPassCaps = assertCaps; rmHooks.assertPassCursor = assertCursor;
-        wantHooks = true;
-    }
-    // `\w**{$n}` / `**{ 1..3 }` — a runtime-bounded quantifier in a plain `~~`
-    // regex needs the range hook too (without it the bounds default to 0..* and
-    // the quantifier matches greedily). Mirror the grammar range hook.
-    if (hookScan.find("**") != std::string::npos && hookScan.find('{') != std::string::npos) {
-        rmHooks.range = [this](const std::string& code, const GrammarHooks::NamedMap&,
-                               const GrammarHooks::ParamMap&) -> std::pair<long, long> {
-            bool unbounded = code.find("..*") != std::string::npos || code.find("..Inf") != std::string::npos ||
-                             code.find("..\xE2\x88\x9E") != std::string::npos;
-            return dynQuantLimits(evalString(code), unbounded);
-        };
-        wantHooks = true;
-    }
-    if (wired) {
-        // full hooks: every block runs (make-blocks capture the ast), assertions
-        // evaluate for real, all in the wired match scope
-        rmHooks.run = [this, &inlineMade](const std::string& code, long, long,
-                                          const GrammarHooks::NamedMap&, const GrammarHooks::ParamMap&) {
-            // FeatureNotBuilt (a SLIM stub) must escape every lenient catch
-            // here — swallowing it turned `--slim=-eval` blocks into silent
-            // no-ops (measured). Ordinary block errors stay lenient.
-            if (code.find("make") != std::string::npos) {
-                Value tgt; tctx().makeTargets.push_back(&tgt);
-                try { evalString(code); }
-                catch (FeatureNotBuilt&) { tctx().makeTargets.pop_back(); throw; }
-                catch (RakuError& e) { if (!regexBlockErrorStaysQuiet(e)) { tctx().makeTargets.pop_back(); throw; } } // a `die` leaves the parse (a quiet one falls to the pop below)
-                catch (ExitEx&) { throw; } catch (WorkerAbortEx&) { throw; } catch (...) {}   // (as the first of these)
-                tctx().makeTargets.pop_back();
-                if (tgt.pairVal()) inlineMade = tgt.pairValS();
-            }
-            else {
-                try { evalString(code); }
-                catch (FeatureNotBuilt&) { throw; }
-                catch (RakuError& e) { if (!regexBlockErrorStaysQuiet(e)) throw; } // a `die` leaves the parse
-                catch (ExitEx&) { throw; } catch (WorkerAbortEx&) { throw; } catch (...) {}   // (as the first of these)
-            }
-        };
-        rmHooks.assertPassCaps = assertCaps; rmHooks.assertPassCursor = assertCursor;
-        if (!rmHooks.range) rmHooks.range = [this](const std::string& code, const GrammarHooks::NamedMap&,
-                                                   const GrammarHooks::ParamMap&) -> std::pair<long, long> {
-            Value v;
-            try { v = evalString(code); }
-            catch (FeatureNotBuilt&) { throw; }
-            catch (ExitEx&) { throw; } catch (WorkerAbortEx&) { throw; } catch (...) {}   // (as the first of these)
-            return dynQuantLimits(v, false);
-        };
-        wantHooks = true;
-    }
     // LTM phase 3 (subrule expansion): the NFA builder may inline a named
     // rule's declarative prefix. Mirrors the match path's precedence exactly:
     // any name in namedRegex_ resolves lexically (it shadows builtins, which
@@ -20696,12 +20495,12 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
     if (wantHooks) useHooks = &rmHooks;
 
     if (haveNth) { // m:nth(...)/ — enumerate all matches, keep the selected ones
-        std::vector<RxMatch> all;
+        ValueList all;
         long pos = 0;
         while (re.ok() && pos <= (long)subject.size()) {
             RxMatch m;
-            if (!re.search(subject, pos, m, resolver, &lexNames, useHooks)) break;
-            all.push_back(m);
+            if (!search(pos, m)) break;
+            all.push_back(built(m));
             pos = (m.to > m.from) ? m.to : m.to + 1;
         }
         long long total = (long long)all.size();
@@ -20709,7 +20508,7 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
             Value out = Value::array(); out.setEnumName(nthJunction.enumName());
             for (auto& e : *nthJunction.arr()) {
                 long long n = e.toInt();
-                out.arr()->push_back(n >= 1 && n <= total ? build(all[n - 1]) : Value::nil());
+                out.arr()->push_back(n >= 1 && n <= total ? all[n - 1] : Value::nil());
             }
             unwire();
             setMatchVar(out);
@@ -20719,7 +20518,7 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
         std::sort(nthList.begin(), nthList.end());
         ValueList picked;
         for (long long n : nthList)
-            if (n >= 1 && n <= total) picked.push_back(build(all[n - 1]));
+            if (n >= 1 && n <= total) picked.push_back(all[n - 1]);
         unwire();
         if (picked.empty()) { setMatchVar(Value::nil()); return Value::nil(); }
         if (nthList.size() == 1 && !global) { setMatchVar(picked[0]); return picked[0]; }
@@ -20745,9 +20544,9 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
         long pos = (contAdv || posAdv) ? contStart : 0;
         while (re.ok() && pos <= (long)subject.size()) {
             RxMatch m;
-            if (!re.search(subject, pos, m, resolver, &lexNames, useHooks)) break;
+            if (!search(pos, m)) break;
             if (posAdv && m.from != pos) break;      // :p — each match where the last one ended
-            list.arr()->push_back(build(m));
+            list.arr()->push_back(built(m));
             if (overlap) pos = m.from + 1;           // :ov — overlapping matches
             else pos = (m.to > m.from) ? m.to : m.to + 1; // advance past zero-width matches
         }
@@ -20759,10 +20558,9 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
     Value mv;
     const long from0 = (contAdv || posAdv) ? contStart : 0;
     if (re.ok() && from0 <= (long)subject.size() &&
-        re.search(subject, from0, m, resolver, &lexNames, useHooks) && (!posAdv || m.from == from0))
-        mv = build(m);
+        search(from0, m) && (!posAdv || m.from == from0))
+        mv = built(m);
     else mv = Value::nil();
-    if (mv.t == VT::Match && inlineMade) mv.setPairVal(inlineMade); // $/.ast
     unwire();
     setMatchVar(mv);   // (`$0`, `$<name>` read through it: see evalVarExpr)
     return mv;
@@ -20894,7 +20692,9 @@ std::optional<Value> Interpreter::temporalArith(const std::string& op, const Val
 // sees the subject as `$_`. evalBinary and --exe's compiled `~~` both call it.
 Value Interpreter::regexLitMatch(const std::string& op, const Value& l, const std::string& pat, bool isM) {
     // a Str and a pattern that asks nothing of the scope: none of what follows is about them
-    if (Value m; regexMatchPrepared(l, pat, nullptr, false, m)) {
+    // (code in one sees the subject as `$_`, which is set up below)
+    const bool hasCode = pat.find('{') != std::string::npos;
+    if (Value m; !hasCode && regexMatchPrepared(l, pat, nullptr, false, m)) {
         if (!opEq(op, "~~")) return Value::boolean(!m.truthy());
         return m.t == VT::Array || m.truthy() ? std::move(m) : isM ? Value::boolean(false) : Value::nil();
     }
@@ -20915,8 +20715,8 @@ Value Interpreter::regexLitMatch(const std::string& op, const Value& l, const st
         return out;
     }
     // `~~` topicalizes: code inside the pattern — `/$( $_ )/`,
-    // `/<{ $_ }>/`, `/{ say $_ }/` — sees the SUBJECT as `$_`
-    const bool wantsTopic = pat.find("$_") != std::string::npos && tctx().cur;
+    // `/<{ $_ }>/`, `/{ .say }/` — sees the SUBJECT as `$_`
+    const bool wantsTopic = (hasCode || pat.find("$_") != std::string::npos) && tctx().cur;
     Value* topicSlot = wantsTopic ? tctx().cur->find("$_") : nullptr;
     Value savedTopic;
     if (topicSlot) { savedTopic = *topicSlot; *topicSlot = l; }

@@ -4,6 +4,7 @@
 #include "CallLanes.h"        // the frame pool
 #include "GrammarTable.h"
 #include "InterpreterParts.h"
+#include "RegexCode.h"
 #include "IntOps.h"           // add_ovf & co.: the hyper kernels' Int arithmetic
 #include <atomic>
 #include <chrono>
@@ -1654,30 +1655,6 @@ Value Interpreter::substApply(Value* target, const std::string& pattern, const s
     return mres;                        // s/// returns the Match / List of matches
 }
 
-GrammarHooks Interpreter::codeAssertHooks() {
-    GrammarHooks h;
-    h.assertPass = [this](const std::string& code, long, long,
-                          const GrammarHooks::NamedMap&, const GrammarHooks::ParamMap&) -> bool {
-        try { return evalString(code).truthy(); }
-        catch (FeatureNotBuilt&) { throw; }   // a SLIM stub fired: loud, never a silent pass
-        catch (...) { return false; }
-    };
-    // …and `<{ … }>` evaluates the same way: no cursor, since these callers
-    // never had one for the assertion either. A `die` inside leaves the match.
-    h.dynRule = [this](const std::string& code, long, long, const GrammarHooks::NamedMap&,
-                       const std::vector<std::pair<long, long>>&, const GrammarHooks::ParamMap&,
-                       const std::string& flags) -> const Regex* {
-        return dynRegexFor(isRxSelfCall(code) ? rxSelfCallee(code) : evalString(code), flags);
-    };
-    return h;
-}
-// …and a `<{ … }>` pattern block arms the same hook set (codeAssertHooks
-// carries dynRule beside assertPass), so every site that gates on this sees it.
-bool Interpreter::patHasCodeAssert(const std::string& pat) {
-    return pat.find("?{") != std::string::npos || pat.find("!{") != std::string::npos ||
-           pat.find("<{") != std::string::npos;
-}
-
 // One capture's Match, WITH its own capture tree under it. A capture that
 // matched through a subrule — or through a capture-scoping group, where
 // `$<header>=( $<lang>=… )` puts `lang` inside `header` — carries nested
@@ -2061,32 +2038,21 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         realPat = ip;
         if (!p5) realPat = rxInterpArrays(realPat); // `/@alpha/` — element alternation (comb path)
     }
-    // `\w**{$n}` / `**{1..3}` runtime-bounded quantifier: wire the range hook so
-    // the bounds are evaluated at match time (without it they default to 0..*).
+    // the pattern's own code runs as under `~~`
+    std::shared_ptr<std::string> origStr;
+    if (subjCow) origStr = sharedSubject(*subjCow);
     GrammarHooks ssHooks;
-    bool needRangeHook = !literal && realPat.find("**") != std::string::npos && realPat.find('{') != std::string::npos;
-    if (needRangeHook) {
-        ssHooks.range = [this](const std::string& code, const GrammarHooks::NamedMap&,
-                               const GrammarHooks::ParamMap&) -> std::pair<long, long> {
-            bool unbounded = code.find("..*") != std::string::npos || code.find("..Inf") != std::string::npos ||
-                             code.find("..\xE2\x88\x9E") != std::string::npos;
-            return dynQuantLimits(evalString(code), unbounded);
-        };
-    }
-    // …and a CODE ASSERTION must evaluate here too. The `~~` path wires this
-    // hook; the occurrence scan never did, so the engine's lenient default made
-    // every `<?{ … }>` pass: `"abc".subst(/<?{ False }>./, "X", :g)` replaced
-    // all three characters, and `.comb(/<?{ False }>./)` found three matches
-    // where both should find none. The same regex answered one way to `~~` and
-    // another to every repeated-match consumer built on this function.
-    bool needAssertHook = !literal && patHasCodeAssert(realPat);
-    if (needAssertHook) {
-        GrammarHooks ch = codeAssertHooks();
-        ssHooks.assertPass = ch.assertPass;
-        ssHooks.dynRule = ch.dynRule;      // `<{ … }>` decides its pattern here too
-    }
-    const bool wantSsHooks = needRangeHook || needAssertHook;
+    RxCodeRun codeRun{subj, origStr, -1, {}, {}};
+    unsigned codeWants = literal ? 0 : rxCodeWants(realPat);
+    if (!literal) for (auto& nr : namedRegex_) codeWants |= rxCodeWants(nr.second);
+    if (codeWants) rxCodeHooks(ssHooks, codeWants, codeRun);
+    const bool wantSsHooks = codeWants != 0;
     std::vector<RxMatch> matches;
+    std::vector<PRef<Value>> mades;   // …and what the code of each `make`d, when there is code
+    auto found = [&](const RxMatch& m) {
+        matches.push_back(m);
+        if (wantSsHooks) { mades.push_back(codeRun.made); codeRun.made = PRef<Value>(); }
+    };
     // Only `:g`, `:x`, `:nth` (and `:ov`, which sets :g) select past the
     // first match. Without them the search stops there: collecting every
     // later match first made `.match(/…/, :pos($p))` cost the rest of the
@@ -2161,7 +2127,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         }
         while (pos >= 0 && pos <= (long)folded.size() && re.search(folded, pos, mm, nullptr, nullptr, useHooks)) {
             RxMatch om; om.matched = true; om.from = toOrig(mm.from); om.to = toOrig(mm.to);
-            matches.push_back(om);
+            found(om);
             if (firstOnly) break;
             pos = advanceAfter(mm.from, mm.to);
         }
@@ -2189,12 +2155,12 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         if (posAnchored && firstOnly) {
             if (pos >= 0 && pos <= (long)subj.size() &&
                 re.matchAt(subj, pos, mm, resolver, lexNames.empty() ? nullptr : &lexNames, useHooks))
-                matches.push_back(mm);
+                found(mm);
             pos = -1;
         }
         while (pos >= 0 && pos <= (long)subj.size() &&
                re.search(subj, pos, mm, resolver, lexNames.empty() ? nullptr : &lexNames, useHooks)) {
-            matches.push_back(mm);
+            found(mm);
             if (firstOnly) break;
             pos = advanceAfter(mm.from, mm.to);
         }
@@ -2266,9 +2232,13 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     // last one is correct by accident on ASCII and wrong on any string with a
     // multi-byte character, which is why it survived: `"— a — b — c".match(
     // /<[abc]>/, :g)` gives from = 4, 10, 16 where Rakudo gives 2, 6, 10.
-    auto origStr = subjCow ? sharedSubject(*subjCow) : std::make_shared<std::string>(subj);
+    if (!origStr) origStr = std::make_shared<std::string>(subj);
     // (the one builder: a Match of `.match(:g)` has what a Match of `~~` has)
-    auto build = [&](const RxMatch& mm) { return matchFromSearch(mm, subj, origStr); };
+    auto build = [&](const RxMatch& mm) {
+        Value v = matchFromSearch(mm, subj, origStr);
+        if (const size_t k = (size_t)(&mm - matches.data()); k < mades.size() && mades[k]) v.setPairVal(mades[k]);
+        return v;
+    };
     auto interp = [&](const std::string& s, const Value& mv) -> std::string {
         std::string r;
         // `$0.uc()` in a replacement is a METHOD CALL, exactly as in any other
@@ -2867,8 +2837,13 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     // Wire the match-time interpreter hooks. Embedded Raku (`<?{…}>` assertions,
     // `:my`/`{…}` side-effects, `$var` atoms, `** {…}` bounds) is parsed once (cached)
     // and evaluated against the live interpreter scope, with $/ bound to input[from..to].
-    auto codeCache = std::make_shared<std::map<std::string, std::shared_ptr<Program>>>();
-    auto parseCode = [this, codeCache](const std::string& code) -> std::shared_ptr<Program> {
+    // (kept from parse to parse, when it can be: keptRuleCode)
+    struct RuleCode { std::shared_ptr<Program> prog; CodeFacts facts; };
+    auto codeCache = std::make_shared<std::map<std::string, RuleCode>>();
+    auto states = std::make_shared<RxStates>();
+    auto parseCode = [this, codeCache](const std::string& code) -> RuleCode {
+        RuleCode rc;
+        if ((rc.prog = keptRuleCode(code, rc.facts))) return rc;
         auto it = codeCache->find(code);
         if (it != codeCache->end()) return it->second;
         auto prog = std::make_shared<Program>();
@@ -2878,10 +2853,12 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // lenient, as before.
         try { Lexer lx(code); Parser ps(lx.tokenize()); *prog = ps.parseProgram(); }
         catch (FeatureNotBuilt&) { throw; }
-        catch (...) { (*codeCache)[code] = nullptr; return nullptr; }
+        catch (...) { (*codeCache)[code] = rc; return rc; }
         { std::unique_lock<std::mutex> kl(sharedMut_, std::defer_lock); if (parallelMode_) kl.lock(); keptPrograms_.push_back(prog); }
-        (*codeCache)[code] = prog;
-        return prog;
+        keepRuleCode(code, rc.facts, prog);
+        rc.prog = prog;
+        (*codeCache)[code] = rc;
+        return rc;
     };
     // Every Match this parse hands out — the finished tree, the `$/` a code
     // block sees mid-match, a subrule's Cursor — shares ONE copy of the whole
@@ -2999,12 +2976,12 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         CursorSelf(const CursorSelf&) = delete;
         CursorSelf& operator=(const CursorSelf&) = delete;
     };
-    auto runCode = [this, &input, &gm, cursorAt, homes, argTab, parseCode, pendingMakes, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
+    auto runCode = [this, &input, &gm, cursorAt, homes, argTab, parseCode, states, pendingMakes, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
                                              const NamedMap& named, const ParamMap& params,
                                              const std::vector<std::pair<long, long>>* caps = nullptr,
                                              const RxCursorCaps* cc = nullptr) -> Value {
-        auto prog = parseCode(code);
-        if (!prog) return Value::any();
+        const RuleCode rc = parseCode(code);
+        if (!rc.prog) return Value::any();
         // the rule running this code was written somewhere else (a role's
         // file): its names resolve there for the block's duration
         RuleHomeSwap homeSwap;
@@ -3096,7 +3073,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         }
         Value makeTarget; tctx().makeTargets.push_back(&makeTarget); // capture an inline `make`
         Value last = Value::any();
-        try { for (auto& s : prog->stmts) last = exec(s.get()); }
+        try { RxCodeScope scope(*this, code, rc.facts, cc && cc->block, states.get()); for (auto& s : rc.prog->stmts) last = exec(s.get()); }
         catch (FeatureNotBuilt&) { tctx().makeTargets.pop_back(); throw; } // a stub fired INSIDE the block: loud
         catch (RakuError& e) { if (!regexBlockErrorStaysQuiet(e)) { tctx().makeTargets.pop_back(); throw; } } // a `die` in a grammar block LEAVES the parse (Rakudo); a quiet one falls to the pop below
         catch (ExitEx&) { tctx().makeTargets.pop_back(); throw; }          // (an `exit` in a rule's block leaves too: it was swallowed below, and the parse went on)
@@ -3112,13 +3089,13 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         return last;
     };
     gm.hooks.assertPass = [runCode, parseCode](const std::string& code, long from, long to, const NamedMap& nm, const ParamMap& pm) -> bool {
-        if (!parseCode(code)) return true; // unparseable assertion → lenient pass
+        if (!parseCode(code).prog) return true; // unparseable assertion → lenient pass
         return runCode(code, from, to, nm, pm).truthy();
     };
     gm.hooks.assertPassCaps = [runCode, parseCode](const std::string& code, long from, long to, const NamedMap& nm,
                                                    const std::vector<std::pair<long, long>>& caps,
                                                    const ParamMap& pm) -> bool {
-        if (!parseCode(code)) return true; // unparseable assertion → lenient pass
+        if (!parseCode(code).prog) return true; // unparseable assertion → lenient pass
         return runCode(code, from, to, nm, pm, &caps).truthy();
     };
     // …and with the cursor's capture records, so the assertion's `$<al>` is the
@@ -3126,7 +3103,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     gm.hooks.assertPassCursor = [runCode, parseCode](const std::string& code, long from, long to, const NamedMap& nm,
                                                      const std::vector<std::pair<long, long>>& caps,
                                                      const RxCursorCaps& cc, const ParamMap& pm) -> bool {
-        if (!parseCode(code)) return true; // unparseable assertion → lenient pass
+        if (!parseCode(code).prog) return true; // unparseable assertion → lenient pass
         return runCode(code, from, to, nm, pm, &caps, &cc).truthy();
     };
     gm.hooks.run = [runCode, pendingMakeCode](const std::string& code, long from, long to, const NamedMap& nm, const ParamMap& pm) {
@@ -3456,12 +3433,12 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
                         if (r.second.pattern.find(code) != std::string::npos) { mh = r.second.home; break; }
                 homeSwap.enter(homes->eff, mh, homes->matchScope, tctx());
             }
-            if (auto prog = parseCode(code)) {
+            if (const RuleCode rc = parseCode(code); rc.prog) {
                 Value* slot = matchVarSlot(); Value saved = slot ? *slot : Value::nil();
                 setMatchVar(mv);
                 CursorSelf cursorSelf(cursorAt(pn.from, nullptr), tctx().cur.get());
                 tctx().makeTargets.push_back(&mv);
-                try { for (auto& s : prog->stmts) exec(s.get()); }
+                try { RxCodeScope scope(*this, code, rc.facts, true, states.get()); for (auto& s : rc.prog->stmts) exec(s.get()); }
                 catch (const RakuError& e) {
                     if (std::getenv("RAKUPP_DEBUG_MAKE"))
                         fprintf(stderr, "[make] threw: %s\n", e.message.c_str());

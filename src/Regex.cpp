@@ -155,17 +155,18 @@ bool Regex::hasEffects(const Node* n) {
 // subrule counts only as one of the built-in classes and word tests, called by
 // its plain name: builtinRuleMatch answers -2 for a name it does not know.
 static long builtinRuleMatch(const std::string& nm, const std::string& s, long pos, long len);
-bool Regex::aloneNode(const Node* n, bool& rules) {
+bool Regex::aloneNode(const Node* n, bool& rules, bool* code) {
     if (!n) return true;
-    if (n->k == K::Code || n->k == K::VarMatch || n->k == K::CondRef || !n->repCode.empty()) return false;
+    if (n->k == K::VarMatch || n->k == K::CondRef) return false;
+    if (n->k == K::Code || !n->repCode.empty() || !n->dynCode.empty()) { if (!code) return false; *code = true; }
     if (n->k == K::Subrule) {
         static const std::string one = "a";
-        if (n->inlineRx || !n->dynCode.empty() || !n->ruleArgs.empty() || n->ruleName == "~~" ||
-            builtinRuleMatch(n->ruleName, one, 0, 1) == -2) return false;
-        rules = true;
+        if (n->inlineRx || !n->ruleArgs.empty() || n->ruleName == "~~" ||
+            (n->dynCode.empty() && builtinRuleMatch(n->ruleName, one, 0, 1) == -2)) return false;
+        rules = true;   // (a `<{ … }>` too: the regex it answers may call a `my token`)
     }
-    for (auto& c : n->kids) if (!aloneNode(c.get(), rules)) return false;
-    return aloneNode(n->sep.get(), rules);
+    for (auto& c : n->kids) if (!aloneNode(c.get(), rules, code)) return false;
+    return aloneNode(n->sep.get(), rules, code);
 }
 
 // The bytes a match of `n` can begin with. `any` = not known (every byte);
@@ -4315,6 +4316,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                     cc.capReps = &st.capReps;
                     cc.listCaps = listCapsPtr();
                     cc.listNames = listNamesPtr();
+                    cc.block = n->ltmStop;
                     st.hooks->runCursor(n->lit, st.startPos, pos, st.named, st.caps, cc, params);
                 }
                 else if (st.hooks && st.hooks->runCaps) st.hooks->runCaps(n->lit, st.startPos, pos, st.named, st.caps, params);
