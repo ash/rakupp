@@ -9,6 +9,14 @@ prototype attached from outside to a release build of v5.12.0-106 on an Apple M4
 "instructions" are instructions retired; Rakudo is 2026.11, which has no JIT on
 arm64 macOS.*
 
+*Updated 2026-12-21, for `pipeline` and `records` only. Both have become much
+cheaper since, so their rows were measured again at v5.12.0-138-gc17c4b21.
+`pipeline` lost 43% of its instructions when `.sort` learned to ask its block as
+rarely as Rakudo's does (`2cd1812b`). `records` lost 33%, most of it when a
+class named like a core type, its `Order`, became as fast as any other
+(`d8caeb4a`). The other workloads were not measured again; none of them has
+moved by more than 11%. The eight loops are as they were measured.*
+
 **Status: an idea with a working prototype. Nothing is in the engine, and
 nothing is decided.** Three things to know before reading on:
 
@@ -175,18 +183,34 @@ from the first half could not have run them. A library call counts as one step.
 
 | hot loop | iterations recorded | paths | new, if a trace is a whole iteration | if it ends at every statement | if it ends at every expression | different pieces then |
 |---|--:|--:|--:|--:|--:|--:|
-| `records`, building the lines | 126 | 70 | 51% | 48% | 7.6% | 62 |
-| `records`, parsing them into objects | 57 | 17 | 21% | 14% | 1.6% | 49 |
-| `records`, totals per customer | 161 | 15 | 1.5% | 0% | 0% | 36 |
+| `records`, building the lines | 128 | 63 | 40% | 39% | 2.4% | 58 |
+| `records`, parsing them into objects | 102 | 19 | 12% | 7.6% | 1.5% | 40 |
+| `records`, totals per customer | 333 | 19 | 6.1% | 0.5% | 0.3% | 48 |
 | `wordfreq`, building the text | 38 | 26 | 37% | 7.9% | 3.1% | 155 |
 | `wordfreq`, counting the words of a line | 41 | 25 | 20% | 5.0% | 0.2% | 166 |
-| `pipeline`, the sort block | 351 | 4 | 0% | 0% | 0% | 16 |
+| `pipeline`, the sort block | 328 | 2 | 0.6% | 0.4% | 0.2% | 14 |
 
 An iteration that makes five choices with three outcomes each has 243 paths. If
 a trace ends after every choice, there are 15 pieces to learn. The recordings
 behave like that: with traces that end at every expression, the new share falls
-to between 0 and 8%. What such short traces lose in speed has not been measured,
+to between 0 and 3%. What such short traces lose in speed has not been measured,
 and that is the first question of phase 0.
+
+Each `records` row is the middle one of five recordings, taken at different
+places in the loop. The place matters most for the lines. Three of their
+recordings had 24%, 33% and 40% of new instructions with whole iterations. In
+the other two the second half took paths the first half had not shown and
+stayed on them: 85% and 91% new, and in one of the two still 27% with traces
+that end at every expression. The objects stayed between 8% and 14% with whole
+iterations, and the totals between 5% and 11%.
+
+The sort block's row is a stretch of 328 calls late in the merge, where a sorted
+run seldom ends. A whole sort has more paths. For `pipeline`'s 24,000 items the
+block is called 323,692 times, and the merge takes one of 19 paths from one call
+to the next. One path carries 92.6% of the calls, three carry 98.8% and five
+99.9%. These are counts from a model of the merge. The model was checked against
+a recording of a whole sort of 99 items: 13 paths in the recording, and the same
+13 in the model.
 
 ### Loops that run more than once
 
@@ -229,8 +253,8 @@ measured by cutting each program off after every top-level statement:
 |---|--:|--:|--:|---|
 | `nbody` | 12,309 | 99.6% | | |
 | `wordfreq` | 6,609 | 99.2% | (a `.map` of ten inside the first loop) | |
-| `pipeline` | 8,552 | | 99.6%, and 73.9% in one `.sort` block | |
-| `records` | 7,887 | 20.4% | 79.2% | |
+| `pipeline` | 4,879 | | 99.3%, and 54.4% in one `.sort` block | |
+| `records` | 5,272 | 16.6% | 82.8% | |
 | `tokenizer` | 898 | 45.5%, with regex matches inside | | 48.7% is recursion |
 | `testfile` | 442 | | | 92.4%: each check prints a line |
 | `grammar-ini` | 4,209 | | | 96.4%: one grammar parse |
@@ -404,18 +428,27 @@ times faster than the walk.
 | workload | today | with Echo | ten times the data, today | with Echo |
 |---|--:|--:|--:|--:|
 | `nbody` | 591 ms | 414 ms, 1.4× | 5.9 s | 1.0 s, 6.1× |
-| `pipeline` | 369 ms | 151 ms, 2.5× | 3.7 s | 1.3 s, 2.9× |
-| `records` | 450 ms | no change | 4.5 s | 3.3 s, 1.3× |
+| `pipeline` | about 220 ms | 146 ms, 1.5× | 2.2 s | 1.2 s, 1.9× |
+| `records` | about 260 ms | no change | 2.6 s | 2.2 s, 1.2× |
 | `wordfreq` | 351 ms | no change | 3.5 s | 3.1 s, 1.1× |
 | the other three | | no change | | no change |
 
 - A recorder five times faster (10 ns) would take `nbody` to 2.6× at today's
   size.
-- `pipeline` counts only its `.sort` block, and as an upper bound: the method
-  calls the block 2.3 times as often as Rakudo's does, which is a separate fix
-  and needs no Echo.
+- `pipeline` counts only its `.sort` block, with the five traces that carry
+  99.9% of its calls. The block is 54% of the program, so it cannot give 2× by
+  itself (1.96× with no warm-up at all). The 2× that phase 4 asks for needs the
+  program's other blocks too.
+- The `pipeline` and `records` rows are of 2026-12-20 and 21. Their wall times
+  were taken on a busy machine and scaled by two workloads that have hardly
+  changed since the review, so they may be a few per cent off. Before
+  `2cd1812b` the method called the sort block more than twice as often as
+  Rakudo's does, and the `pipeline` row read 369 ms, 2.5× and 2.9×. The
+  `records` row read 450 ms and 1.3×.
 - `records` and `wordfreq` depend on traces that end inside an iteration. What
-  those would give cannot be worked out before phase 0.
+  those would give cannot be worked out before phase 0. With whole iterations
+  the five recordings of each `records` loop put its gain between 1.13× and
+  1.21×.
 
 ## Phases
 
