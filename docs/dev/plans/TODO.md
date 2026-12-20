@@ -304,6 +304,17 @@ The same items grouped by theme, with a complexity estimate for each:
   `RakuAST::Circumfix::ArrayComposer` where Rakudo has a
   `RakuAST::QuotedString` with `processors => <words val>`, so `.DEPARSE`
   gives `["a", "b"]` for Rakudo's `<a b>`.
+- [ ] **`.tree` returns its list unchanged; Rakudo's is itemized at every
+  level** (found 2026-11-29 against Rakudo 2026.11):
+  `((1,2),(3,4)).tree` is Rakudo's `$(($((1, 2).Seq), $((3, 4).Seq)).Seq)`,
+  one item whose sub-lists are items too, and ours is the plain
+  `((1, 2), (3, 4))`. So `for (…).tree` runs twice here and once in Rakudo;
+  `.tree(*)` and an Array invocant differ the same way. `.tree(1)` also
+  changes the shape: `((1,(2,3)),(4,5)).tree(1)` gives `((1, 2, 3), (4, 5))`
+  for Rakudo's `$(((1, (2, 3)), (4, 5)).Seq)`, which itemizes the top level
+  and leaves the rest alone. `.tree(0)`, a non-Iterable invocant, a type
+  object and `.tree(&f)` agree. Roast's `(<a b c> Z <X Y Z>).tree[]` passes
+  on both because the zen slice strips the container.
 - [ ] **Five suspected bugs the UNCLEAR re-read runs turned up**
   (2026-11-14, not yet reproduced by hand):
   - a `react` over `IO::Socket::Async.listen("localhost", 111390)`, a port
