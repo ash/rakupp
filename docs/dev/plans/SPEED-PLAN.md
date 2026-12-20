@@ -109,11 +109,13 @@ undo, because nothing it relied on can change.
 
 ### How common
 
-Counted **today** with a rough grep over raku-corpus (911 programs): 10 use
-`EVAL`, `augment`, `MONKEY`, `require`, or `.^add_method`/`.^compose`; none
-uses `::(…)`. So about 99% would be sealed by syntax. The grep did not look
-for `CALLER::` and its kin, `&EVAL` as a value, or what modules do; S0 counts
-those properly.
+Counted by `--seal-report` in S0 ([the census](../findings/seal-s0-2026-12-21/README.md)):
+900 of the 913 Raku programs in raku-corpus are sealed (98.6%), and so are all
+of `examples/`, the seven workloads and `tools/bench`. Each of the 13 that is
+not exists to show off `EVAL`, `.wrap` or `.^add_method`. Libraries break
+their seal more often: 202 of 300 distributions in the module battery are
+sealed. The usual causes are plugin loaders (`require ::($name)`), symbols
+named at run time, `EVAL` and the meta-object protocol.
 
 ### What is already there
 
@@ -162,9 +164,9 @@ An unsealed program runs exactly as today. Sealing only ever removes work.
    the built-in one (which sealing guarantees), is rewritten into one loop
    before lowering: no Seq, no iterator, no closure call per element. This is
    the second reason the tiers miss ordinary programs; R2 then lowers one loop
-   instead of four method calls. 139 of the 911 corpus programs call `.map`,
-   `.grep`, `.sort`, `.first` or `.classify` with a block. Rakudo runs such a
-   chain as a chain of iterators.
+   instead of four method calls. 99 corpus programs hold 121 such chains.
+   Rakudo runs such a chain as a chain of iterators. S0 found that fusing on
+   the walk saves nothing by itself: the loop has to run compiled (S3 below).
 5. **Eager lowering.** In a sealed program the register tier lowers every
    routine and loop at load, not when a counter says it is hot, so the first
    iteration already runs compiled and "a loop compiled, never entered"
@@ -182,6 +184,15 @@ chain by hand and measure it.
   hand-fused chain saves at least 25% of `pipeline`.
 - *Stop if* sealing is rare in real modules (the battery), since most programs
   spend their time in module code.
+- **Done 2026-12-21** ([findings](../findings/seal-s0-2026-12-21/README.md)):
+  98.6% of the corpus and all seven workloads are sealed, and two thirds of the
+  battery's distributions are, so neither stop condition holds. The hand-fused
+  `pipeline` saves 22%, short of 25%. All of that saving comes from the
+  rewritten loops reaching the integer kernels: with `RAKUPP_NO_KERNELS=1` the
+  fused program is 5% *slower*. S1 and S2 go ahead; S3 is re-scoped below.
+  S1 also needs a rule for modules that `augment` or rewrite a type they do
+  not own (four distributions augment core classes): loading one unseals that
+  type in the program.
 
 **S1: the sealed flag and static names.** The parser marks a sealed unit; Pads
 resolves the rest of its names; a sealed class is marked final. Gate: Roast,
@@ -193,9 +204,19 @@ sealed classes first, then batch 5 (slot index at the read site). Number: the
 `objects` row (2 mallocs, 448 B an object **today**); `nbody` under `--cnp`
 below 2,000 Mi.
 
-**S3: chain fusion.** `.map`, `.grep`, `.first`, `.head`, `.sum`, `.elems`,
-`.join` first; `.sort` and `.classify` end a fused loop. Number: `pipeline`
-at or below 3,500 Mi, FORESIGHT R2's target, reached on the walk before R2.
+**S3: chains into compiled loops.** S0 showed that a fused loop on the walk
+costs what the chain does, since the block call per element remains. So S3 lowers
+a chain only where the loop then runs compiled:
+- **S3a, now:** a chain (or a single `.map`/`.grep`) whose source is a Range or
+  a native array, and whose blocks a kernel takes, lowers onto that kernel.
+  Number: `pipeline`'s two Range chains from 1,171 M to about 130 M, as
+  measured by hand. A single `.map` over a Range is 5–7× its `for` loop today.
+- **S3b, with R2:** general fusion, with a set that also takes sources
+  (`.lines`, `.split`, `.comb`, `.words`, `.keys`, `.values`) and folds (`.min`,
+  `.max`, `.Bag`, `.Set`, `.unique`). That set covers 119 of the 121 corpus
+  chains; S3's first set covers 46.
+- `pipeline` at or below 3,500 Mi is not reachable through chains: they are
+  1,171 M of its 4,891, and the rest is 30,000 hashes (S2 and tier 3).
 
 **S4: eager lowering.** With tier 2: a sealed program is lowered at load.
 Number: no workload slower than with counters, and start-up within 5% of
