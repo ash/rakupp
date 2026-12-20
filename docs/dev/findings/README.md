@@ -96,6 +96,10 @@ logs and the reviews. This page is the complete list.
 
 ## Roast and the specification
 
+- **[laws/](laws/README.md)** *(2026-12-20, Rakudo v2026.11)* — what
+  [RakuLaws](https://github.com/ash/RakuLaws), Roast restated as 12,993 laws over
+  generated values, found: 708 entries for Raku++, 218 for Rakudo and 125 for both,
+  each with a short program and which answer is right. Nothing in it is fixed yet.
 - **[ROAST-GAPS.md](ROAST-GAPS.md)** *(living; from 2026-07-11)* — every failing
   Roast file bucketed into six blocker classes (parser clusters, missing types
   and runtime subsystems, Unicode data, semantic bugs, S17 timing), with a

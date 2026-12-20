@@ -1,0 +1,99 @@
+# Found by the laws of S03-metaops, S03-junctions, S03-smartmatch, S03-sequence, S03-binding, S03-buf
+
+- Raku++, S03-metaops/thunking.raku#3: `say (Int Xandthen (2,)).raku` (also Zandthen)
+  - Rakudo `().Seq`, Raku++ `([],).Seq`
+  - Right: Rakudo. An undefined left side of andthen gives Empty, which leaves no element in the result.
+- Raku++, S03-metaops/thunking.raku#3: `say (1 Xxor (2,)).raku` (also Zxor)
+  - Rakudo `(Nil,).Seq`, Raku++ does not compile it: "Two terms in a row"
+  - Right: Rakudo. xor is an infix like the others and takes the X and Z metaoperators.
+- Raku++, met while writing thunking.raku, no law: `say <a b>.map('k' => *).raku`
+  - Rakudo `(:k("a"), :k("b")).Seq`, Raku++ dies: Cannot map a List using ':k(*)'
+  - Right: Rakudo. `=>` with a quoted left side is an ordinary infix, so a * beside it makes a WhateverCode.
+- Raku++, S03-junctions/values.raku#10 (a wrong answer with no junction needed): `my $p = [1, -3, 4, 0]; my $l = ($p[0], 7); say $p.sort.List`
+  - Rakudo `(-3 0 1 4)`, Raku++ `(1 -3 0 4)`
+  - Right: Rakudo. Once an element of an array has been put into a list literal, sort leaves that element where it stands.
+- Raku++, S03-metaops/hyper-calls.raku#11: `my $l = (1, 2).map({ ($_, 0) }).List; sub size($x) is nodal { $x.elems }; say ($l».&size).raku`
+  - Rakudo `(2, 2)`, Raku++ `()`
+  - Right: Rakudo. The list of a map has not been filled yet and a nodal `».&` does not fill it; with `say $l.elems` before the call the answer is `(2, 2)`.
+- Raku++, S03-metaops/hyper-hashes.raku#8: `my $a = [1, 2]; my $b = [3, 4]; my &op = &infix:<+>; say ($a »[&op]« $b, $b »[&op]« $a).raku`
+  - Rakudo `($[4, 6], $[4, 6])`, Raku++ dies: X::HyperOp::NonDWIM, left 2 elements, right 1
+  - Right: Rakudo. The bracketed infix is tighter than the comma (roast/S03-metaops/infix.t uses it inside argument lists).
+- Raku++, S03-metaops/meta-forms.raku#3: `my $i = (3, 4); say infix:<Z+>((1, 2), $i).raku`
+  - Rakudo `(3,).Seq`, Raku++ `(4, 6).Seq`
+  - Right: Rakudo. A list in a scalar is one element, as it is with the operator itself; 1 + 2 elements is 3.
+- Raku++, S03-metaops/reduce-edges.raku#11: `say ([\+] 2 .. Inf).is-lazy`
+  - Rakudo `True`, Raku++ `False` (with `2 .. *` it says True)
+  - Right: Rakudo. `2 .. *` and `2 .. Inf` are the same range, and the running reduction of an endless list is lazy.
+- Raku++, met while writing meta-forms.raku, no law: `say 1 RR- 3`
+  - Rakudo `-2`, Raku++ prints 1 and dies: Undeclared name 'RR'
+  - Right: Rakudo. R may be applied to an operator that R has made.
+- Raku++, S03-metaops/not.raku#11 (an existing law; a silent change of data): `my @p = 1, 2; my @r = @p »!==» 2; say @r; say @p`
+  - Rakudo `[True False]`, `[1 2]`, Raku++ `[True False]`, `[True False]`
+  - Right: Rakudo. `»!==»` is a comparison; Raku++ takes it for an assignment and writes the answers into @p.
+- Raku++, met while looking at not.raku#11, no law of mine: `say (True, False) X!&& (True,)`
+  - Rakudo `(False True)`, Raku++ does not compile it: unexpected operator in term position (got '&&'); the same for `Z!&&`, and for `»!eq»`
+  - Right: Rakudo. ! applies to every infix that gives a Bool, inside other metaoperators too.
+- Raku++, S03-metaops/not.raku#12 (an existing law): `my ($a, $b) = 5, 3; say $a R!== $b; say $a R!< $b`
+  - Rakudo `True`, `False`, Raku++ does not compile the second: Unable to parse quote-words subscript
+  - Right: Rakudo. R takes a negated operator.
+- Raku++, S03-binding/ties.raku#3: `my %h = a => 3; my $v = 3; say %h<a> =:= $v`
+  - Rakudo `False`, Raku++ `True` (with an array element it says False)
+  - Right: Rakudo. Two containers are not one because equal values are in them.
+- Raku++, S03-binding/ties.raku#6: `my @a = 1, 2; my $v = 5; @a[0] := $v; (sub (*@p) { @p[0] = 9 })(@a); say $v`
+  - Rakudo `5`, Raku++ `9`
+  - Right: Rakudo. A slurpy array is a new array with the values copied into it.
+- Raku++, S03-binding/ties.raku#10: `my @v = 1, 2; my $a := @v[0]; $a := $a; say $a`
+  - Rakudo `1`, Raku++ dies: Too many levels of recursion
+  - Right: Rakudo. Binding a name to what it is bound to already changes nothing.
+- Raku++, S03-binding/ties.raku#14: `use MONKEY-SEE-NO-EVAL; try EVAL "sub never \{ 42 := 1 \}"; say $!.^name`
+  - Rakudo `X::Bind+{X::Comp}`, Raku++ `Nil`
+  - Right: Rakudo. Binding to a literal is refused at compile time, also in a sub that never runs.
+- Raku++, S03-binding/ties.raku#15: `my @v = 1, 2; my $e := 1 ?? @v[1] !! 0; $e = 9; say @v`
+  - Rakudo `[1 9]`, Raku++ `[1 2]`
+  - Right: Rakudo. ?? !! gives the container, and := binds to it.
+- Raku++, S03-sequence/ends.raku#15: `say (2 ... (5,)).List`
+  - Rakudo `(2 3 4 5)`, Raku++ `(2 1)`
+  - Right: Rakudo. The first item of a list on the right is the end; Raku++ takes the number of its elements.
+- Raku++, S03-sequence/ends.raku#21: `say (1 ... -> *@t { +@t == 3 }).head(6)`
+  - Rakudo `(1 2 3)`, Raku++ `(1 2 3 4 5 6)`
+  - Right: Rakudo. An end with a slurpy parameter gets all the terms so far; `{ @_ ... }` does work in Raku++.
+- Raku++, S03-sequence/ends.raku#33: `say (1, 3 ... 5, 10 ... 10, 12 ... 14).List`
+  - Rakudo `(1 3 5 10 12 14)`, Raku++ `(1 3 5 10 10 12 14)`
+  - Right: Rakudo. The end of one part is the first term of the next one only once.
+- Raku++, S03-sequence/nonnumeric.raku#14 and the table in the same file: `say ("I" ... "IV").List`
+  - Rakudo `(I)`, Raku++ goes on from I to IV, 248 terms
+  - Right: Rakudo. S03-sequence/nonnumeric.t has such a sequence stop before it passes the end in string order.
+- Raku++, S03-junctions/calls.raku#7: `my class N { method go($a, :$b) { say "$a $b" } }; N.new.go(1, b => any(2, 3))`
+  - Rakudo prints `1 2` and `1 3`, Raku++ prints `any(1 2, 1 3)` once
+  - Right: Rakudo. A named argument threads in a method as it does in a sub.
+- Raku++, S03-junctions/values.raku#4: `say Junction ~~ Any`
+  - Rakudo `False`, Raku++ `True`
+  - Right: Rakudo. Junction is a child of Mu and not of Any; that is why an Any parameter threads.
+- Raku++, S03-smartmatch/matching.raku#16: `my $f := Str:D; say Array[Str] ~~ Positional[$f]`
+  - Rakudo `False`, Raku++ `True` (with Str:D written in the brackets it says False)
+  - Right: Rakudo. The smiley is lost when the type comes from a variable.
+- Raku++, S03-smartmatch/matching.raku#32: `say ("a" .. "z") ~~ (0 .. 12)`
+  - Rakudo `False`, Raku++ `True`
+  - Right: Rakudo, and roast/S03-smartmatch/range-range.t: letters lie in no range of numbers.
+- Raku++, S03-smartmatch/matching.raku#35: `say so try { (sub () { 1 })(x => 1); True }`
+  - Rakudo `False`, Raku++ `True`
+  - Right: Rakudo. A sub with an empty signature takes no named argument. The law asks real calls what a signature takes, so it fails here through the calls, not through ~~.
+- Raku++, S03-smartmatch/matching.raku#36: `say :($ ($l, Int $r)) ~~ :(Any $ ($l, Int $r))`
+  - Rakudo `False`, Raku++ `True`
+  - Right: Rakudo. A parameter without a type in a signature literal is Mu, which is wider than Any.
+- Raku++, S03-buf/read-write-int.raku#23, read-write-num.raku#15, read-write-bits.raku#17 (existing laws): `say (blob8.new(0, 0, 0, 0).write-uint16(0, 5) // "Nil").raku`
+  - Rakudo dies: X::Method::NotFound, Raku++ `Blob[uint8].new(5,0,0,0)`
+  - Right: Rakudo. A Blob cannot be changed; Raku++ refuses it for Blob.new but not for blob8.new.
+- Rakudo, S03-sequence/nonnumeric.raku#12: `say ("ab" ...^ "cb").List`
+  - Rakudo `(ab bb cb)`, Raku++ `(ab bb)`
+  - Right: Raku++. docs.raku.org, operators, infix ...^: the end is left out.
+- Rakudo, S03-buf/read-write-bits.raku#11 and #12 (existing laws, broken before): `my $b = buf8.new(21, 21, 75, 255); $b.write-ubits(4, 23, 0); say $b`
+  - Rakudo `10 00 00 10`, Raku++ `10 00 00 1F`
+  - Right: Raku++. The write ends at bit 26, so the last five bits of the last byte must stay.
+- Open question, no law: `say (2, 4, 6, 8, 10 ... 1).List`
+  - Rakudo `(2 4)`, Raku++ `()`
+  - With three given terms both give `()`. The laws leave out four and more given terms with an end before them.
+
+- Raku++, S03-metaops/cross.raku, the last law (added 2026-12-20): `my @l = 1, 2, 3; say (<a b> X @l.grep(* > 1) X (0, 1)).elems`
+  - Rakudo `8`, Raku++ `0`
+  - Right: Rakudo. Any Seq (a map or a grep) as any operand of a chain of three or more, with X, Z or X~, empties the result without a word; with two operands it works. It silently emptied the domains of five laws on Raku++.
