@@ -772,11 +772,11 @@ void Interpreter::registerBuiltinsPart5() {
             if ((baggy || setty) && res.hash()) {
                 for (auto& kv : *res.hash()) {
                     long long n = kv.second.t == VT::Array && kv.second.arr() ? (long long)kv.second.arr()->size() : 1;
-                    auto it = into->hash()->find(kv.first);
-                    Value nv = setty ? Value::boolean(true)
-                             : Value::integer((it != into->hash()->end() ? it->second.toInt() : 0) + n);
-                    nv.pairKeyRawM() = kv.second.elemKey();
-                    (*into->hash())[kv.first] = nv;
+                    const Value el = hashEntryKey(res, kv.first, kv.second);
+                    const std::string key = baggyKeyStr(el);
+                    auto it = into->hash()->find(key);
+                    quantPut(*into->hash(), qk, key, baggyKey(el),
+                             setty ? Value::boolean(true) : rtAdd(it != into->hash()->end() ? it->second : Value::integer(0), Value::integer(n)));
                 }
                 return *into;
             }

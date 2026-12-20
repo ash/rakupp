@@ -435,6 +435,7 @@ bool Interpreter::typeLacksMethod(const Value& inv, const MName& m) {
     if (co == coolOwn.end()) co = coolOwn.emplace(m.s, tabledTypeHasMethod("Cool", m.s) == 1 && tabledTypeHasMethod("Any", m.s) != 1).first;
     if (!co->second) return false;
     if (*kind) return tabledTypeHasMethod(kind, m.s) != 1;
+    if (m == "Num" && inv.t == VT::Hash && quantValueType(inv.hashKind.str())) return false;   // (a Mix has its total as a Num)
     return !(m == "IO" && inv.t == VT::Hash && (inv.hashKind == "Date" || inv.hashKind == "DateTime"));   // (Dateish has an `IO`)
 }
 

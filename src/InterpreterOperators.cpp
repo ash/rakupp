@@ -448,7 +448,7 @@ Value Interpreter::hyperQuantWeights(const Value& inv, const std::function<Value
         if (setty) { if (!boolify(w)) continue; stored = Value::boolean(true); }
         else if (mixy) { if (w.toNum() == 0) continue; stored = w; }
         else { Value n = w.t == VT::Int ? w : Value::integer((long long)w.toNum()); if (n.toInt() <= 0) continue; stored = n; }
-        stored.pairKeyRawM() = kv.second.elemKey();
+        stored.pairKeyRawM() = quantElem(*inv.hash(), kv.first, kv.second);
         (*out.hash())[kv.first] = std::move(stored);
     }
     return out;
@@ -470,6 +470,11 @@ Value Interpreter::hyperWalk(Value& v, const std::function<Value(Value&)>& leaf)
         if (x.t == VT::Hash && x.hash()) {
             Value out = Value::makeHash(); out.hashKind = x.hashKind;
             for (auto& kv : *x.hash()) (*out.hash())[kv.first] = deep(kv.second);
+            // (an object hash and a Set, Bag or Mix keep the keys themselves)
+            out.ofTypeM() = x.ofType(); out.objKeyed = x.objKeyed;
+            for (auto& kv : *x.hash())
+                if (const Value* ok = x.hash()->objKey(kv.first)) out.hash()->setObjKey(kv.first, *ok);
+                else if (kv.second.elemKey()) (*out.hash())[kv.first].pairKeyRawM() = kv.second.elemKey();
             return out;
         }
         return leaf(x);
@@ -500,11 +505,34 @@ bool Interpreter::chainLinkUser(const std::string& op, const Value& l, const Val
     return false;
 }
 
+// `$bag»++`, `--«$set`: the weights of what cannot change are no containers to step
+static void refuseFixedHyperStep(const std::string& op, bool prefix, const Value& v) {
+    if ((op != "++" && op != "--") || !Interpreter::isFixedQuant(v) || v.hash()->empty()) return;
+    throw RakuError{Value::typeObj("X::Multi::NoMatch"),
+        "Cannot resolve caller " + std::string(prefix ? "prefix" : "postfix") + ":<" + op + ">(" +
+        v.hash()->begin()->second.typeName() + ":D); the following candidates match the type but require mutable arguments"};
+}
+
+// The weights that ran out under `$h»--` or `--«$h` take their elements with them.
+static void dropSpentWeights(const std::string& op, Value& v) {
+    if ((op != "++" && op != "--") || v.t != VT::Hash || !v.hash()) return;
+    const std::string k = v.hashKind.str();
+    if (k != "BagHash" && k != "MixHash" && k != "SetHash") return;
+    for (auto it = v.hash()->begin(); it != v.hash()->end();) {
+        const Value& w = it->second;
+        const bool gone = k == "MixHash" ? w.toNum() == 0 : w.toNum() <= 0;
+        if (gone) { it = v.hash()->erase(it); continue; }
+        if (k == "SetHash") { Value t = Value::boolean(true); t.pairKeyRawM() = w.pairKeyShared(); it->second = t; }
+        ++it;
+    }
+}
+
 Value Interpreter::hyperUnary(const std::string& op, Value v) {
+    refuseFixedHyperStep(op, true, v);
     // a user overload for an OBJECT leaf wins, as it does for the plain prefix
     Value* userOp = tctx().cur ? tctx().cur->find("&prefix:<" + op + ">") : nullptr;
     Value uf = userOp ? *userOp : Value();
-    return hyperWalk(v, [&](Value& x) -> Value {
+    Value res = hyperWalk(v, [&](Value& x) -> Value {
         if (userOp && x.t == VT::Object && x.obj() && x.obj()->cls) {
             try { return callCallable(uf, ValueList{x}); }
             catch (RakuError& e) {
@@ -513,6 +541,7 @@ Value Interpreter::hyperUnary(const std::string& op, Value v) {
         }
         if (op == "++" || op == "--") {   // each element steps as `++$x` does: .succ / .pred
             Value nv = stepValue(x, op == "++");
+            nv.pairKeyRawM() = x.pairKeyShared();   // (a weight still stands for its element)
             x = nv;
             return nv;
         }
@@ -527,11 +556,14 @@ Value Interpreter::hyperUnary(const std::string& op, Value v) {
         if (op == "?") return Value::boolean(boolify(x));
         return Value::str(x.toStr()); // ~
     });
+    dropSpentWeights(op, v);
+    return res;
 }
 
 // hyper postfix `@a»++` / `%h»!` / `(2,3)»i`: descends nested arrays, keeps
 // hash keys; ++/-- mutate in place and yield the OLD values (postfix).
 Value Interpreter::hyperPostfixApply(const std::string& op, Value v) {
+    refuseFixedHyperStep(op, false, v);
     Value* userPost = tctx().cur->find("&postfix:<" + op + ">");
     Value res = hyperWalk(v, [&](Value& x) -> Value {
         if (op == "++" || op == "--") {
@@ -546,22 +578,7 @@ Value Interpreter::hyperPostfixApply(const std::string& op, Value v) {
         throw RakuError{Value::typeObj("X::AdHoc"),
                         "No postfix:<" + op + "> operator for hyper"};
     });
-    // a mutable QuantHash drops the keys whose weight ran out:
-    // `$baghash»--` leaves only what weighed more than 1
-    if ((op == "++" || op == "--") && v.t == VT::Hash && v.hash()) {
-        const std::string k = v.hashKind.str();
-        if (k == "BagHash" || k == "MixHash" || k == "SetHash") {
-            for (auto it = v.hash()->begin(); it != v.hash()->end();) {
-                const Value& w = it->second;
-                bool gone = k == "MixHash" ? w.toNum() == 0 : w.toNum() <= 0;
-                if (gone) it = v.hash()->erase(it);
-                else {
-                    if (k == "SetHash") { Value t = Value::boolean(true); t.pairKeyRawM() = w.pairKeyShared(); it->second = t; }
-                    ++it;
-                }
-            }
-        }
-    }
+    dropSpentWeights(op, v);
     return res;
 }
 
@@ -725,6 +742,8 @@ Value Interpreter::prefixNumeric(const std::string& op, const Value& v) {
     // three entries, so Template::Mustache's spec runner planned 3 tests
     // for each file of 11 and walked the record instead of the tests.
     if (v.t == VT::Hash && v.hashKind == proxyKind() && v.hash()) return prefixNumeric(op, deproxy(v));
+    if (v.t == VT::Hash && (op == "+" || op == "-") && v.hash() && !v.hashKind.empty() && quantValueType(v.hashKind.str()))
+        return prefixNumeric(op, quantTotal(v));   // (a Set, a Bag, a Mix: its weights, added up exactly)
     if (v.t == VT::Array) { v.seqTouch(); raceOn(&v, std::string()); }   // `+$s` is its count: a Seq is cached (SeqToken)
     if ((op == "+" || op == "-") && v.t == VT::Code && v.code() && !v.code()->ci().isWhateverCode &&
         !v.code()->ci().isBlock)

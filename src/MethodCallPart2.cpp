@@ -6181,7 +6181,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // and `Array[Str:D]` asks the nominal type and the smiley's definedness.
         const std::string& ot = v.ofType();
         const char sm = ot.size() > 2 && ot[ot.size() - 2] == ':' && ot[ot.size() - 3] != ':' ? ot.back() : 0;
-        if (!ot.empty() && ot != "Mu" && ot != "Any" && ot.find(',') == std::string::npos && !ascii::islower((unsigned char)ot[0]))
+        const size_t from = !ot.empty() && ot.back() == ')' ? ot.find('(') : std::string::npos;
+        if (from != std::string::npos && from > 0 && ot.find(',') == std::string::npos) {   // `Array[Int()].new("3")` holds 3
+            for (auto& x : seed) if (rtIsDefined(x)) x = coerceToType(x, ot.substr(0, from));
+        }
+        else if (!ot.empty() && ot != "Mu" && ot != "Any" && ot.find(',') == std::string::npos && !ascii::islower((unsigned char)ot[0]))
             for (auto& x : seed) {
                 if (x.t == VT::Nil || (typeOrSubsetMatches(x, sm ? ot.substr(0, ot.size() - 2) : ot) &&
                                        (sm != 'D' || rtIsDefined(x)) && (sm != 'U' || !rtIsDefined(x)))) continue;
@@ -9431,6 +9435,9 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     // .Int/.Numeric/.Real have only a type-object candidate (`Numeric(A:D: )`
     // is "Cannot resolve caller"). Numifying one to 0 hid real bugs. Ahead of
     // the .Int arm, which would numify it.
+    if ((m == "Num" || m == "Int" || m == "Numeric" || m == "Real") && args.empty() && inv.t == VT::Hash &&
+        inv.hash() && !inv.hashKind.empty() && quantValueType(inv.hashKind.str()))
+        return methodCall(quantTotal(inv), m, ValueList{});
     if ((m == "Num" || m == "Int" || m == "Numeric" || m == "Real") && args.empty() &&
         inv.t == VT::Object && inv.obj() && !inv.obj()->hasBoxed && inv.obj()->cls &&
         !inv.obj()->cls->findMethod(m) && !inv.obj()->cls->findMethod("Bridge")) {
@@ -11157,12 +11164,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 for (auto& e : *x.arr()) items.push_back(e);
             }
             else if (x.t == VT::Hash && x.hash() && !x.itemized &&
-                     (x.hashKind.empty() || x.hashKind == "Map" || quantValueType(x.hashKind))) {
-                for (auto& kv : *x.hash()) {
-                    Value p = Value::pair(kv.first, kv.second);
-                    p.pairKeyRawM() = kv.second.elemKey();
-                    items.push_back(p);
-                }
+                     (x.hashKind.empty() || x.hashKind == "Map")) {   // (a Set, Bag or Mix is no list: one element)
+                for (auto& p : toList(x)) items.push_back(p);
             }
             else items.push_back(x);
         }

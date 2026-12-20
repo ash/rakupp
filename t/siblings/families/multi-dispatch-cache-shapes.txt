@@ -56,3 +56,5 @@ my @w = (^4).map: -> $k { start { my $c = 0; for ^2000 -> $i { $c += t((1, "ab",
 multi f(Int $n) { "int:" ~ callsame() }; multi f(Str $n) { "str" }; multi f(Any $n) { "any" }; say (1, "a", 1.5).map(&f).join(",");
 === nextsame-and-callwith-in-a-multi-method
 class P { multi method v(Int $n) { "int:" ~ callwith($n + 0.5) }; multi method v(Real $n) { "real:$n" }; multi method w(Int $n) { nextsame }; multi method w(Cool $n) { "cool" } }; my $p = P.new; say $p.v(1), " ", $p.w(1);
+=== a-literal-candidate-beside-a-where
+multi v(0) { "zero" }; multi v(Int:D $x where * %% 2) { "even" }; multi v(Int $) { "odd" }; multi v($) { "other" }; my Bool $b = False; say v($b), v($b), v(0), v(True), v($b), v(2), v(0e0); multi w("42") { "word" }; multi w(Str $x where *.chars > 3) { "long" }; multi w($) { "any" }; my $i = <42>; say w($i), w($i), w("42"), w(42), w("abcd"), w($i);

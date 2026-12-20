@@ -5273,7 +5273,7 @@ int Interpreter::runImportedMain() {
 // The default value for a missing element of a (possibly typed) container:
 // a typed container answers its element type object, else Nil.
 Value typedElemDefault(const Value& base) {
-    if (base.ofType().empty()) return Value::nil();
+    if (const bool q = Interpreter::isQuant(base); q || base.ofType().empty()) return q ? quantMissing(base) : Value::nil();
     std::string first = base.ofType().substr(0, base.ofType().find(','));
     if (first.empty()) return Value::nil();
     // a coercion type's element defaults to its target: `my Int() %h; %h<x>` is (Int)
@@ -8915,8 +8915,8 @@ Value Interpreter::cglobal(const std::string& lib, const std::string& sym, const
 // f(NaN)` takes a NaN, which `==` never does). Shared by multi dispatch and by
 // binding, so a plain sub and a candidate agree on what matches.
 bool Interpreter::literalKindFits(const Param& p, const Value& v) {
-    if (p.litVal->kind == NK::IntLit) return v.t == VT::Int;
-    if (p.litVal->kind == NK::StrLit) return v.t == VT::Str;
+    if (p.litVal->kind == NK::IntLit) return v.t == VT::Int || v.t == VT::Bool;
+    if (p.litVal->kind == NK::StrLit) return v.t == VT::Str || v.isAllomorph();
     return true;
 }
 bool Interpreter::literalParamAccepts(const Param& p, const Value& v) {

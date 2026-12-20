@@ -82,6 +82,7 @@ size_t interpChainEnd(const std::string& src, size_t p, const std::string& stopA
 static bool interpStaticText(const Expr* e, std::string& out);
 static void pointyIntoFor(ForStmt& fs, BlockExpr& be);   // `-> $x {…} for LIST` (below)
 static ExprPtr qqwwStaticWord(const std::string& w, bool val);
+static ExprPtr subscriptWord(const std::string& w);
 std::string scanInterpBlock(const std::string& raw, size_t& j, char open, char close);   // (ParserInterp.cpp)
 
 // Past the CODE that starts at raw[i] in an interpolating qqww word, or i when
@@ -182,7 +183,7 @@ static const std::unordered_set<std::string> kBlockKeywords = {
 bool g_docPhasers = false;   // --doc is on: a `DOC` phaser is the phaser it prefixes (Runtime.cpp sets it)
 static const std::unordered_set<std::string> kNeedsEndKeyword = {
     "if", "unless", "while", "until", "for", "foreach", "loop", "repeat",
-    "given", "when", "default", "has", "multi", "proto", "only", "subset",
+    "given", "when", "with", "without", "default", "has", "multi", "proto", "only", "subset",
     // …and the scope declarators, which took `my()` for a declaration of
     // nothing and warned about the useless `()` rather than calling the sub
     "my", "our", "state", "constant",
@@ -238,7 +239,9 @@ bool Parser::isOp(const std::string& s) const {
     return cur().kind == Tok::Op && cur().text == s;
 }
 bool Parser::isIdent(const std::string& s) const {
-    return cur().kind == Tok::Ident && cur().text == s;
+    // (no keyword where it is the call of a routine this unit declares by the
+    // word: `(if($x, 2), 3)` with a `sub if`. kwCallHere)
+    return cur().kind == Tok::Ident && cur().text == s && (kwNamedSubs_.empty() || !kwCallHere(s));
 }
 const Token& Parser::advance() { return toks_[pos_++]; }
 
@@ -1682,7 +1685,7 @@ bool Parser::startsTermToken(const Token& t) const {
                 return true;
             // a keyword directly followed by `=>` is a bareword PAIR KEY, not the
             // keyword: `register('Anna', role => 'admin')`
-            if (&t == &cur() && peek().kind == Tok::FatArrow) return true;
+            if (&t == &cur() && (peek().kind == Tok::FatArrow || kwCallHere(t.text))) return true;
             return !kBlockKeywords.count(t.text) ||
                    t.text == "sub" || t.text == "method" || t.text == "do" || t.text == "start" ||
                    t.text == "my" || t.text == "our" || t.text == "state" || t.text == "has" || t.text == "constant" ||
@@ -3438,7 +3441,8 @@ ExprPtr Parser::parseExpr(int minbp) {
                 (cur().text == "if" || cur().text == "unless" || cur().text == "with" ||
                  cur().text == "without" || cur().text == "for" || cur().text == "while" ||
                  cur().text == "until" || cur().text == "given") &&
-                peek().kind != Tok::FatArrow; // `if => 2` is a pair
+                peek().kind != Tok::FatArrow && // `if => 2` is a pair
+                !kwCallHere(cur().text);        // …and `without(…)` a call, where the unit has such a sub
             // A trailing comma may close a list — `(1, 2,)`, `f(1,)` — but only
             // before something that ENDS it. An infix cannot: `%h, = 5 => 4` has
             // no term for the `=` to take, and it is a syntax error for the same
@@ -4545,10 +4549,10 @@ ExprPtr Parser::parsePostfixOps(ExprPtr base, bool stopAtSpaceDot) {
                         base = std::move(hm);
                         continue;
                     }
-                    if (words.size() == 1) hix->index = std::make_unique<StrLit>(words[0]);
+                    if (words.size() == 1) hix->index = subscriptWord(words[0]);
                     else {
                         auto al = std::make_unique<ArrayLit>();
-                        for (auto& w : words) al->items.push_back(std::make_unique<StrLit>(w));
+                        for (auto& w : words) al->items.push_back(qqwwStaticWord(w, true));
                         hix->index = std::move(al);
                     }
                 }
@@ -4894,10 +4898,12 @@ ExprPtr Parser::parsePostfixOps(ExprPtr base, bool stopAtSpaceDot) {
             idx->isHash = true;
             idx->angleKey = true;   // `%h<a>` — see Index::angleKey
             if (words.size() == 1) {
-                idx->index = std::make_unique<StrLit>(words[0]);
+                // (`%h<42>` is `%h{<42>}`: the key is the IntStr, which a Set, a Bag
+                // and an object hash tell from the Str and from the Int)
+                idx->index = subscriptWord(words[0]);
             } else {
                 auto al = std::make_unique<ArrayLit>();
-                for (auto& w : words) al->items.push_back(std::make_unique<StrLit>(w));
+                for (auto& w : words) al->items.push_back(qqwwStaticWord(w, true));
                 idx->index = std::move(al);
             }
             base = std::move(idx);
@@ -5104,8 +5110,8 @@ ExprPtr Parser::parsePostfixOps(ExprPtr base, bool stopAtSpaceDot) {
                     auto idx = std::make_unique<Index>();
                     idx->base = std::move(b); idx->isHash = true;
                     idx->angleKey = true;   // `%h<a>`, not `%h{'a'}` — see Index::angleKey
-                    if (words.size() == 1) idx->index = std::make_unique<StrLit>(words[0]);
-                    else { auto al = std::make_unique<ArrayLit>(); for (auto& w : words) al->items.push_back(std::make_unique<StrLit>(w)); idx->index = std::move(al); }
+                    if (words.size() == 1) idx->index = subscriptWord(words[0]);
+                    else { auto al = std::make_unique<ArrayLit>(); for (auto& w : words) al->items.push_back(qqwwStaticWord(w, true)); idx->index = std::move(al); }
                     return idx;
                 };
                 if (hyperNext) { // @a».<key> — index each element
@@ -10254,12 +10260,19 @@ ExprPtr Parser::parsePrimary() {
                     }
                     if (isKind(Tok::Ident)) {
                         if (!params.empty() &&
-                            (ascii::isalnum((unsigned char)params.back()) || params.back() == ']'))
+                            (ascii::isalnum((unsigned char)params.back()) || params.back() == ']' || params.back() == ')'))
                             params += ",";
                         params += advance().text;
                         // package-qualified segment: Foo::Bar
                         while (isOp("::") && peek().kind == Tok::Ident) {
                             advance(); params += "::" + advance().text;
+                        }
+                        // a COERCION type stays one: `SetHash[Int()]` is SetHash[Int(Any)]
+                        if (isKind(Tok::LParen) && !cur().spaceBefore &&
+                            (peek().kind == Tok::RParen || (peek().kind == Tok::Ident && peek(2).kind == Tok::RParen))) {
+                            advance();
+                            params += "(" + (isKind(Tok::RParen) ? std::string("Any") : advance().text) + ")";
+                            advance();
                         }
                         atArgStart = false;
                         continue;
@@ -10641,6 +10654,14 @@ static ExprPtr qqwwStaticWord(const std::string& w, bool val) {
             return al;
         }
     return std::make_unique<StrLit>(w);
+}
+
+// The one word of a `<…>` subscript: a text, which says when it spells a number
+// (StrLit::numWord), so that a plain hash still finds it by its text.
+static ExprPtr subscriptWord(const std::string& w) {
+    auto s = std::make_unique<StrLit>(w);
+    s->numWord = angleWordNumeric(w) != nullptr;
+    return s;
 }
 
 // One word of a «…»/<<…>>/qqww list, appended to `arr` as one or more items
@@ -12132,7 +12153,9 @@ std::vector<Param> Parser::parseSignature(Tok closeTok) {
                 int depth = 0;
                 do {
                     if (isKind(Tok::LBracket)) depth++; else if (isKind(Tok::RBracket)) depth--;
-                    if (keep || natArr) inner += cur().text;
+                    // (`Array[Int()] $x`: the coercion type by its whole name, as the value has it)
+                    if (keep && isKind(Tok::LParen) && !cur().spaceBefore && peek().kind == Tok::RParen) inner += "(Any";
+                    else if (keep || natArr) inner += cur().text;
                     advance();
                 }
                 while (depth > 0 && !isKind(Tok::End));
@@ -15488,7 +15511,7 @@ static void pointyIntoFor(ForStmt& fs, BlockExpr& be) {
 }
 
 bool Parser::atExprModifier() {
-    if (!isKind(Tok::Ident) || peek().kind == Tok::FatArrow) return false;
+    if (!isKind(Tok::Ident) || peek().kind == Tok::FatArrow || kwCallHere(cur().text)) return false;
     if (isIdent("with") || isIdent("without"))
         return !(peek().kind == Tok::LParen && !peek().spaceBefore);
     return isIdent("if") || isIdent("unless") || isIdent("when") || isIdent("for") ||
@@ -15516,7 +15539,7 @@ ExprPtr Parser::runBareBlock(ExprPtr e) {
 // It is valued as `do STATEMENT` — an `if` its chosen block, a loop the list
 // of its iterations — as the `( … )` path values the same statements.
 bool Parser::atStatementTerm() {
-    if (!isKind(Tok::Ident) || peek().kind == Tok::FatArrow || peek().kind == Tok::Comma) return false;
+    if (!isKind(Tok::Ident) || peek().kind == Tok::FatArrow || peek().kind == Tok::Comma || kwCallHere(cur().text)) return false;
     const std::string& k = cur().text;
     if (k == "with" || k == "without")   // `with(…)` glued is a call (see applyExprModifiers)
         return !(peek().kind == Tok::LParen && !peek().spaceBefore);

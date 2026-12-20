@@ -42,7 +42,6 @@ angle-subscript/smart-single-first-vs-chained
 angle-subscript/unbalanced-single-quote-chained
 array-literal-spread/hash-var-in-expression-forms
 array-literal-spread/hyper-map-results
-array-literal-spread/map-expression-forms
 carray-types/ca-c-types-plain
 carray-types/ca-mixed
 carray-types/ca-pointer-param
@@ -618,7 +617,6 @@ engine-module-at-run-time/other-engine-module-nativecall
 engine-module-at-run-time/other-engine-module-nativecall-computed
 engine-module-at-run-time/repo-candidates
 require-imports/require-indirect-name
-set-result-carries-elements/ints-and-strs-of-the-same-digits
 match-at-a-position/bare-pos-continues-from-the-last-match
 match-at-a-position/ignorecase-and-ignoremark
 match-at-a-position/nth-and-x-with-a-position
@@ -669,7 +667,6 @@ a-wrapper-stands-before-the-whole-dispatch/new-callsame-twice
 mu-s-new-goes-through-the-class-s-bless/buildall-of-a-built-object
 long-range-reduce/itemized-range-is-one-operand
 long-range-reduce/list-short
-a-compiled-store-asks-its-container/bag-hash-int-key
 a-compiled-store-asks-its-container/object-assign-answer
 a-compiled-store-asks-its-container/object-at-key-proxy
 a-compiled-store-asks-its-container/positional-store-into-a-hash
@@ -812,3 +809,4 @@ junctions-built-threaded-collapsed/store-immutable
 junctions-built-threaded-collapsed/store-native-and-attribute
 junctions-built-threaded-collapsed/tags-interned-many
 junctions-built-threaded-collapsed/values-negated-and-other-ops
+quanthash-variables-and-views/the-values-of-a-map

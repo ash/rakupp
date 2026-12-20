@@ -384,10 +384,10 @@ Value strLitBuild(const StrLit* s) {
     unsigned char state = 0;
     if (!s->evalState.compare_exchange_strong(state, 1, std::memory_order_acquire)) {
         if (state == 2) return *std::launder(reinterpret_cast<const Value*>(s->evalStore));
-        return Value::str(s->v);   // another thread is building it: this one makes its own
+        return s->numWord ? valAllomorph(Value::str(s->v)) : Value::str(s->v);   // another thread is building it: this one makes its own
     }
     const Value* v;
-    try { v = ::new (static_cast<void*>(s->evalStore)) Value(Value::str(s->v)); }
+    try { v = ::new (static_cast<void*>(s->evalStore)) Value(s->numWord ? valAllomorph(Value::str(s->v)) : Value::str(s->v)); }
     catch (...) { s->evalState.store(0, std::memory_order_release); throw; }
     s->evalState.store(2, std::memory_order_release);
     return *v;
@@ -992,6 +992,30 @@ static std::string ratToStr(const BigInt& num, const BigInt& den, bool fat) {
     return res == "-0" ? "0" : res;
 }
 
+// The elements of a Set, Bag or Mix, each with its weight (a 1 goes unsaid), in
+// the order of what they say — the hash's own order is of no meaning, and the
+// key an element is kept under is for looking up alone.
+template <class Say>
+static std::string quantText(const Value& q, const char* sep, bool isSet, Say say) {
+    std::vector<std::pair<std::string, const Value*>> els;
+    if (q.hash()) {
+        els.reserve(q.hash()->size());
+        for (auto& kv : *q.hash()) {
+            const auto el = quantElem(*q.hash(), kv.first, kv.second);
+            els.emplace_back(el ? say(*el) : kv.first, &kv.second);
+        }
+    }
+    std::stable_sort(els.begin(), els.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::string out; bool first = true;
+    for (auto& [text, weight] : els) {
+        if (!first) out += sep;
+        first = false;
+        out += text;
+        if (!isSet && !(weight->isNumeric() && weight->toNum() == 1.0)) out += "(" + weight->gist() + ")";
+    }
+    return out;
+}
+
 std::string Value::toStr() const {
     // (…but a list lazy BY DECLARATION is not read out to be stringified: it
     // Strs as its reified prefix and `...`, in the Array arm below)
@@ -1210,20 +1234,7 @@ std::string Value::toStr() const {
                 hashKind == "Mix" || hashKind == "MixHash") {
                 ReprDepthGuard g; if (g.tooDeep()) return "...";
                 bool isSet = hashKind[0] == 'S';
-                // sorted by key — the deterministic rendering the sorted
-                // payload used to give for free
-                std::vector<const std::pair<const std::string, Value>*> ents;
-                if (hash()) { ents.reserve(hash()->size()); for (auto& kv : *hash()) ents.push_back(&kv); }
-                std::sort(ents.begin(), ents.end(),
-                          [](auto* a, auto* b) { return a->first < b->first; });
-                std::string out; bool first = true;
-                for (auto* kvp : ents) {
-                    if (!first) out += " "; first = false;
-                    out += kvp->second.elemKey() ? kvp->second.elemKey()->toStr() : kvp->first;
-                    if (!isSet && !(kvp->second.isNumeric() && kvp->second.toNum() == 1.0))
-                        out += "(" + kvp->second.gist() + ")";
-                }
-                return out;
+                return quantText(*this, " ", isSet, [](const Value& el) { return el.toStr(); });
             }
             ReprDepthGuard g; if (g.tooDeep()) return "...";
             ReprCycleGuard cg(hash()); if (cg.cyc) return "...";
@@ -1597,26 +1608,8 @@ std::string Value::gist() const {
                 hashKind == "Bag" || hashKind == "BagHash" ||
                 hashKind == "Mix" || hashKind == "MixHash") {
                 ReprDepthGuard g; if (g.tooDeep()) return hashKind + "(...)";
-                bool isSet = hashKind[0] == 'S', isMix = hashKind[0] == 'M';
-                // Sorted by lookup key — the rendering the sorted payload used
-                // to give for free, kept so quanthash gists stay deterministic.
-                std::vector<const std::pair<const std::string, Value>*> ents;
-                if (hash()) { ents.reserve(hash()->size()); for (auto& kv : *hash()) ents.push_back(&kv); }
-                std::sort(ents.begin(), ents.end(),
-                          [](auto* a, auto* b) { return a->first < b->first; });
-                std::string body; bool first = true;
-                for (auto* kvp : ents) {
-                    auto& kv = *kvp;
-                    if (!first) body += " "; first = false;
-                    // the ELEMENT, not its lookup key — the original value rides in
-                    // the count's pairKey for anything that is not a plain Str
-                    std::string el = kv.second.elemKey() ? kv.second.elemKey()->gist() : kv.first;
-                    body += el;
-                    // Bag AND Mix: elem(weight), a weight of 1 omitted
-                    if (!isSet && !(kv.second.isNumeric() && kv.second.toNum() == 1.0))
-                        body += "(" + kv.second.gist() + ")";
-                }
-                return hashKind + "(" + body + ")";
+                bool isSet = hashKind[0] == 'S';
+                return hashKind + "(" + quantText(*this, " ", isSet, [](const Value& el) { return el.gist(); }) + ")";
             }
             // A Signature/Parameter carries its rendering in "str"; without this it
             // falls through to the generic Hash Str and dumps forty tab-separated

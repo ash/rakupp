@@ -1290,7 +1290,7 @@ std::optional<Value> Interpreter::methodCallPart1b(const Value& inv, const MName
         if (!coerceTarget.empty()) { if (out.hash()) out.ofTypeM() = inv.ofType(); return out; }
         if (!inv.ofType().empty() && out.hash()) { // Set[Str].new(...) enforces the key type
             for (auto& kv : *out.hash()) {
-                Value orig = kv.second.elemKey() ? *kv.second.elemKey() : Value::str(kv.first);
+                const Value orig = hashEntryKey(out, kv.first, kv.second);
                 if (!typeOrSubsetMatches(orig, inv.ofType()))
                     throw RakuError{Value::typeObj("X::TypeCheck::Binding"),
                         "Type check failed for " + inv.s + " key; expected " +

@@ -2638,7 +2638,7 @@ struct Codegen {
                 }
                 return "Value::number(" + cDouble(n->v) + ")";
             }
-            case NK::StrLit:  return "Value::str(" + cesc(static_cast<StrLit*>(e)->v) + ")";
+            case NK::StrLit:  return strLitCode(static_cast<StrLit*>(e), cesc(static_cast<StrLit*>(e)->v));
             case NK::BoolLit: return std::string("Value::boolean(") + (static_cast<BoolLit*>(e)->v ? "true" : "false") + ")";
             case NK::AllomorphLit: {   // `<42>`: the number, typed IntStr (…) and spelled as written, as evalExpr makes it
                 auto* a = static_cast<AllomorphLit*>(e);

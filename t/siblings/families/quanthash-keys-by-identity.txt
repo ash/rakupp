@@ -1,0 +1,46 @@
+# `(1, 1e0).Set` had one element, `(1, '1').Set` too, and `<a b c>.Set ===
+# ('a b', 'c').Set` was True: a Set, Bag or Mix kept each element under its
+# rendering, and told its WHICH from the rendering of the whole. Found by the
+# laws of RakuLaws (S02-types/set-making, set-views), 2026-12-19.
+# The class: an element of a Set, Bag or Mix is its identity (its WHICH), not
+# how it prints — wherever an element is put in, looked for, taken out or
+# matched, for every kind of value, for the six types, in the set operators,
+# and for a Set that is itself an element.
+=== kinds-that-print-alike
+say (1, 1e0, 1.0, '1', True, 1+0i, <1>).Set.elems; say (1, 1e0).SetHash.elems, (1, 1e0).Bag.elems, (1, 1e0).BagHash.elems, (1, 1e0).Mix.elems, (1, 1e0).MixHash.elems; say set(1, '1').elems, bag(1, '1', 1).elems, mix(1, '1').elems; say Set.new(1, '1').elems, Bag.new(1, '1').elems; say (1, 1, '1', 1e0).Bag{1, '1', 1e0, 1.0};
+=== looked-for
+my $s = (1, 'b', 2.5, True).Set; say $s{1}, $s{'1'}, $s{1e0}, $s{<1>}, $s{2.5}, $s{'2.5'}, $s{True}, $s{'True'}, $s<1>, $s<b>; say $s{1}:exists, $s{'1'}:exists, $s{1, '1', True}:exists; say 1 (elem) $s, '1' (elem) $s, $s (cont) 1e0, 1 ∈ $s;
+=== a-string-that-looks-like-an-identity
+my $s = (42, 'Int|42', 'Str|a', 'a', '(Int)', Int).Set; say $s.elems; say $s{'Int|42'}, $s{42}, $s{'(Int)'}, $s{Int}; my $t = ('Int|42',).Set; say $t{42}, 42 (elem) $t; my $o = ('Int|1', 'Bool|1').Bag; say $o{1}, $o{True}, $o.elems;
+=== stores
+my $b = BagHash.new; $b{1}++; $b{'1'}++; $b{1}++; $b{1e0} = 5; say $b.elems, ' ', $b{1}, $b{'1'}, $b{1e0}; $b{'1'}--; say $b.elems, $b{1}; $b{1}:delete; say $b.keys.map(*.^name).sort; my $s = SetHash.new; $s{1} = True; $s<1> = True; say $s.elems; $s{1} = False; say $s.keys[0].^name; my $m = MixHash.new; $m{1} += 1.5; $m{1.0} += 2; say $m.elems; $s.set(1); $s.unset('1'); say $s.keys.map(*.^name).sort;
+=== a-hash-variable
+my %s is SetHash = 1, '1', 2; say %s.elems; %s{1}:delete; say %s<1>, %s{1}, %s.elems; my %b is BagHash = 1, 1, '1'; say %b{1}, %b<1>; %b{1} = 0; say %b.elems; my %v := (1, '1').Mix; say %v.elems, %v{1}, %v<1>;
+=== the-operators
+say ((1, 2).Set (|) ('1', 2).Set).elems, ((1, 2).Set (&) ('1', 2).Set).elems, ((1, 2).Set (-) ('1', 2).Set).elems, ((1, 2).Set (^) ('1', 2).Set).elems; say ((1, 1e0) (+) (1, '1')).elems; say (1, 2) (<=) ('1', 2, 3), (1, 2) (<=) (1, 2, 3), (1,) (==) ('1',), (1,) (==) (1,); say ((1 => 2).Bag (+) (1 => 3).Bag){1}; say ((1 => 2, ) (+) bag(1)){1};
+=== pairs-in-an-operand
+say ((1 => 2, 'x' => 1) (|) (1,)).keys.map(*.^name).sort; say ((1 => True) (|) set(1)).elems; say (('a' => 2) (+) bag('a')).pairs; say ((2 => 3) (+) bag(2)).pairs.sort(*.value); my %h = 1 => 1; say (%h (|) set(1)).elems; my %o{Any}; %o{1} = 1; say (%o (|) set(1)).elems;
+=== hashes-made-into-one
+my %h = 42 => 2; say %h.Bag{42}, %h.Bag<42>; my %o{Any}; %o{42} = 2; %o<42> = 1; say %o.Bag{42}, %o.Bag<42>, %o.Set.elems; say (42 => 2).Bag{42}, (42 => 2).Bag<42>; say (42 => 2, 42 => 1, '42' => 4).Bag.pairs.sort(*.value);
+=== which-of-a-set
+say <a b c>.Set === ('a b', 'c').Set, ('a b', 'c').Bag === ('a', 'b c').Bag, <a b c>.Set === <c b a>.Set; say (1, 2).Set === ('1', '2').Set, (1, 2).Set === (2, 1).Set; say ('a(2)',).Bag === <a a>.Bag, ('a Str|b',).Mix.WHICH eq <a b>.Mix.WHICH; say <a a>.Bag === <a>.Bag, (a => 1.5).Mix === (a => 1.5).Mix; say <a>.Set === <a>.Bag, <a>.Set.WHICH.^name;
+=== the-hash-kinds-are-objects
+my $s = <a>.SetHash; say $s === $s, $s === <a>.SetHash, <a>.BagHash === <a>.BagHash, <a>.MixHash === <a>.MixHash; my $w = $s.WHICH; $s<b> = True; say $s.WHICH eq $w; say (<a>.SetHash, <a>.SetHash).Set.elems, (<a>.Set, <a>.Set).Set.elems; say (<a>.Set, <a>.Bag, <a>.Mix).Set.elems;
+=== sets-in-sets
+my $in = (1, 2).Set; my $s = ($in, 3).Set; say $s{(2, 1).Set}, $s{('1', 2).Set}, $s.elems; say (set(1), set('1'), set(1)).unique.elems; my %h{Any}; %h{set(1)} = 'a'; %h{set('1')} = 'b'; say %h.elems, %h{set(1)};
+=== handed-out
+say (1, '1').Set.keys.map(*.^name).sort; say (1, 1, '1').Bag.pairs.map({ .key.^name ~ .value }).sort; say (1, '1').Bag.kxxv.map(*.^name).sort; say (1, '1').Set.pick(*).map(*.^name).sort; my $h = (1, '1').BagHash; $h.grab(1); say $h.elems; say (1, '1').Set.antipairs.elems, (1, '1').Set.hash.elems; say (1e0, 1).Bag.minpairs.elems;
+=== written-out
+say (3, 1, 2).Set.gist, (10, 9, 2).Set, (3, 3, 1).Bag; say (1, '1').Set.raku.chars, (1, 1e0).Bag.Str.chars; say <b a c>.Set.gist; say (2, 'b', 1, 'a').Set.gist; say (1.5, True, 'x').Set.gist; say (a => 1.5, b => -1).Mix.gist.chars;
+=== enums-dates-and-types
+enum C <red green>; say (red, 'red', 0).Set.elems, (red, 0).Bag{red}, (red, 0).Bag{0}; say (Date.new('2020-01-01'), '2020-01-01').Set.elems, (Date.new('2020-01-01'), Date.new('2020-01-01')).Set.elems; say (Int, 'Int', Str, '(Int)').Set.elems, (Int, Str).Set{Int}; say (v1.2, '1.2').Set.elems; say (Nil, '').Bag.elems;
+=== parameterized
+say Set[Int].new(1, 2, 1).elems, SetHash[Int].new(1, 2){1}; my $c = SetHash[Int()].new('42', 42); say $c.elems, $c{'42'}, $c{42}, $c.keys[0].^name; my %b is BagHash[Int] = 1, 1; say %b{1};
+=== a-loop-over-one
+my $b = (1, '1', 1).BagHash; for $b.kv -> \k, \v { v = 5 if k ~~ Int }; say $b{1}, $b{'1'}; for $b.pairs { .value++ if .key ~~ Str }; say $b{1}, $b{'1'}; for $b.values { $_ = 2 }; say $b.elems, $b.total; my $s = (1, '1').SetHash; for $s.kv -> \k, \v { v = False if k ~~ Str }; say $s{1}, $s<1>;
+=== equality-and-matching
+say (1, 2).Set eqv ('1', '2').Set, (1, 2).Set eqv (2, 1).Set, (1, 2).Set ~~ ('1', '2').Set, (1,).Bag eqv (1e0,).Bag, (1, 2).Bag (==) (2, 1).Bag; say (1, 2).Set ~~ (1, 2).Bag, (1, 2).Bag ~~ ('1', 2).Set;
+=== a-list-against-one
+say ((1, 2) ~~ (3,).Set), ((1, 2) ~~ (1, 2).Set), ((2, 1, 1) ~~ (1, 2).Set), (<a b> ~~ <a b>.Set), ((1,) ~~ ('1',).Set), (1 ~~ (1,).Set), ('a' ~~ <a>.Set), (1 .. 2 ~~ (1, 2).Set); say ((1, 1) ~~ (1, 1).Bag), ((1, 1) ~~ (1,).Bag), ((1, 1) ~~ (1 => 2).Mix), ({ a => 1 } ~~ <a>.Set), ((a => 2,) ~~ <a a>.Bag); say (<a>.Set ~~ <a>.Bag), (<a a>.Bag ~~ <a>.Set), (<a a>.Bag ~~ <a>.Bag), (<a a>.Bag ~~ <a a>.Mix), ((a => 1.5).Mix ~~ <a>.Bag); my @a = 1, 2; say @a ~~ (2, 1).SetHash, @a !~~ (2, 1).BagHash, (2, 1).Set.ACCEPTS(@a), (2, 1).Bag.ACCEPTS((1, 2, 2)); given @a { when (1, 3).Set { say 'no' }; when (1, 2).Set { say 'yes' } };
+=== one-taken-off-and-put-on
+my $b = (3, 3, 2, '3').BagHash; $b.remove(3); say $b.pairs.map({ .key.raku ~ .value }).sort; $b.remove((3, '3')); say $b.pairs.map({ .key.raku ~ .value }).sort; $b.add(2); $b.add((2, 5)); say $b.pairs.map({ .key.raku ~ .value }).sort; $b.remove(9); say $b.total; my $s = (1, '1').SetHash; $s.unset(1); $s.set((2, '2')); say $s.keys.map(*.raku).sort; my $g = (3, 3, 3).BagHash; $g{3}--; $g{3} -= 1; say $g.keys.raku; $g = (3, 3, 3).BagHash; $g.grab; $g»--; say $g.keys.raku;

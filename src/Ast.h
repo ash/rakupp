@@ -198,6 +198,10 @@ struct StrLit : Expr {
     // itself. Rakudo's optimizer does not treat it as a typed constant the way
     // it does 'x', so the compile-time call check (CallCheck.cpp) must not.
     bool wordQuote = false;
+    // A subscript key that spells a number, `%h<42>`: its VALUE is the IntStr
+    // (RatStr, …), which a Set, a Bag and an object hash tell from the Str and
+    // from the Int. `v` is the text a plain hash keys on, as any literal's is.
+    bool numWord = false;
     // The literal's Value, built in `evalStore` on its first evaluation and
     // copied from then on (strLitValue in Value.h): a text over 15 bytes is one
     // shared body rather than an allocation per evaluation, a shorter one a

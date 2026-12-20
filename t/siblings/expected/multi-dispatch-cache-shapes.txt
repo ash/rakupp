@@ -49,3 +49,7 @@
 === nextsame-and-callwith-in-a-multi-method
 | int:real:1.5 cool
 [exit 0]
+=== a-literal-candidate-beside-a-where
+| zerozerozerooddzeroevenother
+| wordwordwordanylongword
+[exit 0]

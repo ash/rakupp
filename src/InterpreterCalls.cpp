@@ -1739,12 +1739,14 @@ bool Interpreter::immutableLoopSource(const Expr* e) {
 // (X::Parameter::RW) and a write to a `\x` one. Ours handed the block a copy
 // to write. Decided once from the syntax: the reader's name and the `for`
 // loop's own test of its invocant (immutableLoopSource).
-bool Interpreter::bareReaderShape(const MethodCall* mc) {
-    if (!mc->inv || mc->args.empty() || mc->meta || mc->hyper || mc->maybe || mc->methodExpr || mc->mutate) return false;
+int Interpreter::bareReaderShape(const MethodCall* mc) {
+    if (!mc->inv || mc->args.empty() || mc->meta || mc->hyper || mc->maybe || mc->methodExpr || mc->mutate) return 0;
     static const std::set<std::string> kReaders = {
         "map", "flatmap", "grep", "first", "sort", "deepmap", "nodemap", "classify", "categorize",
         "min", "max", "minmax", "toggle", "reduce", "produce", "snip"};
-    return kReaders.count(mc->method) && immutableLoopSource(mc->inv.get());
+    if (!kReaders.count(mc->method)) return 0;
+    if (immutableLoopSource(mc->inv.get())) return 1;
+    return mc->inv->kind == NK::MethodCall && static_cast<const MethodCall*>(mc->inv.get())->method == "values" ? 2 : 0;
 }
 // …and the blocks it was handed, a copy each that marks what it binds as values
 // (callCallableRaw): the copy reaches every arm, the lazy ones too, unchanged.
@@ -1765,11 +1767,12 @@ void Interpreter::bareReaderBlocks(ValueList& args) {
 // invocant is itself made of bare values. Only a refusal at the FIRST
 // iteration is caught here, before the body has run once.
 void Interpreter::refuseRwOverBareValues(const ForStmt* fs) {
-    if (!immutableLoopSource(fs->list.get())) return;
+    const bool quant = immutableQuantSource(fs->list.get());   // (the weights of a Bag have no container either)
+    if (!quant && !immutableLoopSource(fs->list.get())) return;
     int bare = 1;   // 1: every element is bare; 2: the even ones, a .kv's keys
     if (fs->list->kind == NK::MethodCall) {
         auto* mc = static_cast<MethodCall*>(fs->list.get());
-        if (mc->method == "kv" && !immutableLoopSource(mc->inv.get())) bare = 2;
+        if (mc->method == "kv" && !quant && !immutableLoopSource(mc->inv.get())) bare = 2;
     }
     const size_t n = fs->params.empty() ? fs->vars.size() : fs->params.size();
     // a parsed `for … <-> Int $x` marks no Param rw, only the loop
@@ -1942,13 +1945,45 @@ bool Interpreter::immutableQuantSource(const Expr* e) {
     if (!mc->args.empty() || mc->meta || mc->hyper || mc->maybe || mc->methodExpr ||
         !(mc->method == "values" || mc->method == "kv" || mc->method == "pairs"))
         return false;
-    if (!mc->inv || mc->inv->kind != NK::VarExpr) return false;
-    auto* ve = static_cast<const VarExpr*>(mc->inv.get());
-    if (ve->declare || ve->name.empty() || ve->name[0] != '$' || !tctx().cur) return false;
-    const Value* v = tctx().cur->find(ve->name);
-    if (!v || v->t != VT::Hash || !v->hash()) return false;
-    const std::string k = v->hashKind.str();
-    return k == "Bag" || k == "Mix" || k == "Set";
+    return holdsFixedQuant(mc->inv.get());
+}
+
+// `$b`, `%b` (`my %b is Set`, or bound to one), a constant or a sigilless name.
+// Looked up, never evaluated: the caller reads the expression itself.
+bool Interpreter::holdsFixedQuant(const Expr* e) {
+    if (!e || !tctx().cur || (e->kind != NK::VarExpr && e->kind != NK::NameTerm)) return false;
+    if (e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->declare) return false;
+    const std::string& n = e->kind == NK::VarExpr ? static_cast<const VarExpr*>(e)->name
+                                                  : static_cast<const NameTerm*>(e)->name;
+    if (n.empty() || n[0] == '@' || n[0] == '&') return false;
+    const Value* v = tctx().cur->find(n);
+    return v && isFixedQuant(*v);
+}
+
+// What argIsNeverContainer answers from the syntax, answered from the variable
+// an argument names: a `$_` or a `\v` that is bound to a value hands a value on
+// (`f($_) for $bag.values`), and so does an element of a Set, a Bag or a Mix.
+bool Interpreter::bareValueArg(const Expr* ae) {
+    if (!ae || !tctx().cur) return false;
+    if (ae->kind == NK::VarExpr || ae->kind == NK::NameTerm) {
+        const std::string& n = ae->kind == NK::VarExpr ? static_cast<const VarExpr*>(ae)->name
+                                                       : static_cast<const NameTerm*>(ae)->name;
+        if (n.empty() || n[0] == '@' || n[0] == '%' || n[0] == '&') return false;
+        const Value* v = tctx().cur->findRaw(n);
+        return v && v->readonly && v->immutableBind && !v->isCell();
+    }
+    if (ae->kind == NK::Index) {
+        auto* ix = static_cast<const Index*>(ae);
+        return ix->adverb.empty() && ix->base && (holdsFixedQuant(ix->base.get()) || immutableQuantSource(ix->base.get()));
+    }
+    if (ae->kind == NK::MethodCall) {   // `f(.value) for $bag.pairs`
+        auto* mc = static_cast<const MethodCall*>(ae);
+        if (mc->method != "value" || !mc->args.empty() || mc->meta || mc->hyper || mc->maybe || mc->methodExpr ||
+            !mc->inv || mc->inv->kind != NK::VarExpr) return false;
+        const Value* p = tctx().cur->find(static_cast<const VarExpr*>(mc->inv.get())->name);
+        return p && p->t == VT::Pair && p->pairValRO;
+    }
+    return false;
 }
 
 // `@a.values` and `@a.list` are VIEWS of the array, not copies of it: Rakudo
@@ -4755,7 +4790,7 @@ static void setOpCheckFailure(const Value& v) {
 // result shares it; an element of a list gets a cell of its own, once.
 // (a plain Str keys on its own content and needs no carried element)
 static bool setRepNeeded(const Value& v) {
-    return !(v.t == VT::Str && v.hashKind.empty() && v.enumName().empty() && !v.isAllomorph());
+    return !(v.t == VT::Str && v.hashKind.empty() && v.enumName().empty() && (v.s.empty() || *v.s.c_str() != '\x01'));
 }
 static void setRep(SetReps& reps, const std::string& k, const std::shared_ptr<Value>& cell) {
     if (setRepNeeded(*cell)) reps.add(k, cell);
@@ -4771,12 +4806,26 @@ const std::shared_ptr<Value>* SetReps::find(const std::string& k) {
     auto it = std::lower_bound(cells.begin(), cells.end(), k, [](const auto& a, const std::string& key) { return a.first < key; });
     return it != cells.end() && it->first == k ? &it->second : nullptr;
 }
+// Arithmetic over the weights, exact as `+` and `<` are
+static int weightCmp(const Value& a, const Value& b) {
+    if (a.t == VT::Int && b.t == VT::Int && !a.big() && !b.big()) return a.i < b.i ? -1 : a.i > b.i;
+    return applyArith("<", a, b).truthy() ? -1 : applyArith(">", a, b).truthy();
+}
+static int weightSign(const Value& w) { return w.t == VT::Int && !w.big() ? (w.i > 0) - (w.i < 0) : weightCmp(w, Value::integer(0)); }
+static void addWeight(SetWeights& m, const std::string& k, const Value& w) {
+    auto slot = m.try_emplace(k, w);
+    if (!slot.second) slot.first->second = applyArith("+", slot.first->second, w);
+}
+// a Pair's value, or a plain Hash's, as a weight
+static Value asWeight(const Value& v) { return v.t == VT::Int && v.enumName().empty() && v.hashKind.empty() ? v : quantWeight(v, true); }
 // Coerce one operand to key => weight at the JOINT tier. A plain Hash coerces
 // per tier: truthy-filtered membership at Set tier, numeric counts at Bag/Mix
 // tier ({a => 42, b => 0} is set <a>, but bag (a => 42)). Mix tier keeps
 // negative and fractional weights; Set/Bag drop non-positive ones.
-std::map<std::string, double> setWeights(const Value& v, int tier, SetReps& reps) {
-    std::map<std::string, double> m;
+SetWeights setWeights(const Value& v, int tier, SetReps& reps) {
+    SetWeights m;
+    const Value one = Value::integer(1);
+    auto none = [tier](const Value& w) { const int g = weightSign(w); return tier == 2 ? g == 0 : g <= 0; };
     // Only an ASSOCIATIVE hash contributes its entries. Plenty of objects are
     // hash-backed here without being one — an Attribute or Parameter
     // meta-object, a Date, a Failure — and each of those is a single ELEMENT:
@@ -4788,12 +4837,10 @@ std::map<std::string, double> setWeights(const Value& v, int tier, SetReps& reps
         bool isSetK = v.hashKind.find("Set") == 0;
         bool countK = settyTier(v) >= 1;
         for (auto& kv : *v.hash()) {
-            double w;
-            if (isSetK) w = 1;
-            else if (countK) w = kv.second.toNum();
-            else if (tier == 0) { if (!kv.second.truthy()) continue; w = 1; }
-            else w = kv.second.toNum();
-            if (tier == 2 ? w == 0 : w <= 0) continue;
+            if (tier == 0 && !isSetK && !countK && !kv.second.truthy()) continue;
+            Value w = isSetK || (tier == 0 && !countK) ? one : countK ? kv.second : asWeight(kv.second);
+            if (none(w)) continue;
+            w.pairKeyRawM().reset();   // (the element goes by way of `reps`)
             // an operand that is ALREADY a quanthash carries its elements in the
             // counts' pairKey; forward them so the result can render them too
             // …and an OBJECT HASH indexes by identity, so its index is not an
@@ -4801,12 +4848,16 @@ std::map<std::string, double> setWeights(const Value& v, int tier, SetReps& reps
             // out with two keys for one element and compared unequal to the
             // same set built any other way.
             // (an object hash may instead keep the key in its objKey table)
-            const Value* ok = kv.second.elemKey() ? kv.second.elemKey().get()
-                            : (!countK && !isSetK) ? v.hash()->objKey(kv.first) : nullptr;
-            const std::string ek = (!countK && !isSetK && ok) ? baggyKeyStr(*ok) : kv.first;
-            if (kv.second.elemKey()) setRep(reps, ek, kv.second.elemKey());
-            else if (ok) setRep(reps, ek, *ok);
-            m[ek] += w;
+            if (countK || isSetK) {
+                if (auto el = quantElem(*v.hash(), kv.first, kv.second)) setRep(reps, kv.first, el);
+                addWeight(m, kv.first, w);
+            }
+            else {
+                const Value el = hashEntryKey(v, kv.first, kv.second);
+                const std::string ek = baggyKeyStr(el);
+                if (ek != kv.first || el.t != VT::Str) setRep(reps, ek, el);
+                addWeight(m, ek, w);
+            }
         }
     } else if (v.t == VT::Array || v.t == VT::Range) {
         for (auto& x : v.flatten()) {
@@ -4814,10 +4865,12 @@ std::map<std::string, double> setWeights(const Value& v, int tier, SetReps& reps
                 // a pair in an uncoerced list carries its value as a weight; at
                 // Set tier it collapses to presence (falsy pairs drop out), so
                 // (:42a,:0b) is {a}, not a weighted map that would skew (^)
-                double w = x.pairVal() ? x.pairVal()->toNum() : 0;
-                if (tier == 0) { if (!(x.pairVal() && x.pairVal()->truthy())) continue; w = 1; }
-                if (tier == 2 ? w == 0 : w <= 0) continue;
-                m[x.s.copyText()] += w;
+                if (!x.pairVal() || (tier == 0 && !x.pairVal()->truthy())) continue;
+                const Value w = tier == 0 ? one : asWeight(*x.pairVal());
+                if (none(w)) continue;
+                const std::string ek = pairElemKey(x);
+                setRep(reps, ek, x.pairKeyV());
+                if (tier == 0) m[ek] = one; else addWeight(m, ek, w);
             }
             // type objects ARE elements. They must key through baggyKeyStr like every
             // other element, or an operator result and a `set(…)` literal holding the
@@ -4827,23 +4880,22 @@ std::map<std::string, double> setWeights(const Value& v, int tier, SetReps& reps
             // True. Counting occurrences here made every duplicate-bearing
             // list behave like a Bag in a plain set operation.
             else { std::string k = baggyKeyStr(x);
-                   auto slot = m.try_emplace(k, 0.0);
+                   auto slot = m.try_emplace(k, one);
                    if (slot.second) setRep(reps, k, x);   // (a repeated element is noted once)
-                   if (tier == 0) slot.first->second = 1; else slot.first->second += 1; }
+                   else if (tier != 0) slot.first->second = rtAdd(slot.first->second, one); }
         }
     } else if (v.t == VT::Pair) {
-        double w = v.pairVal() ? v.pairVal()->toNum() : 0;
-        if (tier == 0) { if (v.pairVal() && v.pairVal()->truthy()) m[v.s.copyText()] = 1; }
-        else if (!(tier == 2 ? w == 0 : w <= 0)) m[v.s.copyText()] = w;
+        const Value w = !v.pairVal() || (tier == 0 && !v.pairVal()->truthy()) ? Value::integer(0) : tier == 0 ? one : asWeight(*v.pairVal());
+        if (!none(w)) { const std::string k = pairElemKey(v); setRep(reps, k, v.pairKeyV()); m[k] = w; }
     } else if (v.t == VT::Type || v.t == VT::Any) {
         std::string k = baggyKeyStr(v); setRep(reps, k, v);
-        m[k] = 1; // (Set) (&) (Set) — the type object is a one-element set
+        m[k] = one; // (Set) (&) (Set) — the type object is a one-element set
     } else {
         // Nil is an ELEMENT too, like every other type object: `Nil (|) 1` is
         // Set(1 Nil) in Rakudo, not Set(1). Excluding it here also made the
         // scalar case disagree with the list case just above, which has always
         // kept a Nil inside a list.
-        std::string k = baggyKeyStr(v); setRep(reps, k, v); m[k] = 1;
+        std::string k = baggyKeyStr(v); setRep(reps, k, v); m[k] = one;
     }
     return m;
 }
@@ -4859,16 +4911,14 @@ static bool isQuantHashVal(const Value& v) {
 // wrap a weight map as the tier's type (Set / Bag / Mix, or their Hash twins).
 // `reps` must be the table the operands of `res` were weighed into: a key it
 // does not hold comes out as a Str.
-Value setWrap(const std::map<std::string, double>& res, int tier, bool mut, SetReps& reps) {
+Value setWrap(const SetWeights& res, int tier, bool mut, SetReps& reps) {
     Value h = Value::makeHash();
     h.hashKind = tier == 2 ? (mut ? "MixHash" : "Mix")
                : tier == 1 ? (mut ? "BagHash" : "Bag")
                            : (mut ? "SetHash" : "Set");
     for (auto& kv : res) {
-        if (tier == 2 ? kv.second == 0 : kv.second <= 0) continue;
-        Value cnt = tier == 0 ? Value::boolean(true)
-                  : kv.second == (double)(long long)kv.second ? Value::integer((long long)kv.second)
-                                                              : Value::number(kv.second);
+        if (const int g = weightSign(kv.second); tier == 2 ? g == 0 : g <= 0) continue;
+        Value cnt = tier == 0 ? Value::boolean(true) : kv.second;
         if (auto* cell = reps.find(kv.first)) cnt.pairKeyRawM() = *cell;
         (*h.hash())[kv.first] = std::move(cnt);
     }
@@ -4888,11 +4938,9 @@ Value setOp(const std::string& op, const Value& l, const Value& r) {
     // membership against a RANGE is an arithmetic bounds check — no
     // materialization, so 0..10**42 (and open-ended ranges) work
     // MEMBERSHIP is an IDENTITY question — `'123' (elem) [123]` is False, the
-    // Str and the Int are different elements — while the quanthash STORAGE keys
-    // stay renderings (changing those was tried and costs ~700 roast assertions
-    // until Hash keys carry real objects). So the membership tests walk the
-    // operand's ELEMENTS and compare `.WHICH`, instead of asking the rendering-
-    // keyed weight map. DSL::Shared's fuzzy matcher gates on exactly this: its
+    // Str and the Int are different elements. A Set, Bag or Mix keeps its elements
+    // under that identity, so the one entry is looked up; any other operand's
+    // ELEMENTS are walked and compared by `.WHICH`. DSL::Shared's fuzzy matcher gates on exactly this: its
     // `(elem)` shortcut fired for a numeric word and skipped the regex walk.
     auto hasElem = [&](const Value& hay, const Value& needle) -> bool {
         const std::string want = whichOf(needle);
@@ -4908,10 +4956,7 @@ Value setOp(const std::string& op, const Value& l, const Value& r) {
                  hk.compare(0, 3, "Mix") == 0)) {
                 auto it = hay.hash()->find(baggyKeyStr(needle));
                 if (it == hay.hash()->end()) return false;
-                double w = setK ? (it->second.truthy() ? 1.0 : 0.0) : it->second.toNum();
-                if (w == 0) return false;
-                Value el = it->second.elemKey() ? *it->second.elemKey() : Value::str(it->first);
-                return elemMatches(el);
+                return setK ? it->second.truthy() : it->second.toNum() != 0;
             }
             for (auto& kv : *hay.hash()) {
                 double w = hay.hashKind.empty() || setK ? (kv.second.truthy() ? 1.0 : 0.0)
@@ -4991,7 +5036,9 @@ Value setOp(const std::string& op, const Value& l, const Value& r) {
     int tier = std::max({settyTierOperand(op, l), settyTierOperand(op, r), setOpMinTier(op)});
     SetReps reps;
     auto a = setWeights(l, tier, reps), b = setWeights(r, tier, reps);
-    auto at = [](std::map<std::string, double>& m, const std::string& k) { return m.count(k) ? m[k] : 0.0; };
+    const Value zero = Value::integer(0);
+    auto at = [&zero](const SetWeights& m, const std::string& k) -> const Value& { auto it = m.find(k); return it == m.end() ? zero : it->second; };
+    auto minus = [](const Value& x, const Value& y) { return applyArith("-", x, y); };
     if (op == "(<=)" || op == "⊆" || op == "(<)" || op == "⊂" || op == "(>=)" || op == "⊇" ||
         op == "(>)" || op == "⊃" || op == "(==)" || op == "≡" ||
         op == "(!=)" || op == "≢" || op == "(<>)") {
@@ -5005,9 +5052,9 @@ Value setOp(const std::string& op, const Value& l, const Value& r) {
         for (auto& kv : a) keys.insert(kv.first);
         for (auto& kv : b) keys.insert(kv.first);
         for (auto& k : keys) {
-            double av = at(a, k), bv = at(b, k);
-            if (av > bv) aSubB = false;
-            if (bv > av) bSubA = false;
+            const int c = weightCmp(at(a, k), at(b, k));
+            if (c > 0) aSubB = false;
+            if (c < 0) bSubA = false;
             if (!aSubB && !bSubA) break;
         }
         bool eq = aSubB && bSubA;
@@ -5018,23 +5065,23 @@ Value setOp(const std::string& op, const Value& l, const Value& r) {
         if (op == "(<)" || op == "⊂") return Value::boolean(aSubB && !eq);
         return Value::boolean(bSubA && !eq); // (>) ⊃
     }
-    std::map<std::string, double> res;
+    SetWeights res;
     // (a key only one operand has keeps ITS weight — a Mix's negative one too)
-    if (op == "(|)" || op == "∪") { res = a; for (auto& kv : b) res[kv.first] = res.count(kv.first) ? std::max(res[kv.first], kv.second) : kv.second; }
-    else if (op == "(&)" || op == "∩") { for (auto& kv : a) if (b.count(kv.first)) res[kv.first] = std::min(kv.second, b[kv.first]); }
+    if (op == "(|)" || op == "∪") { res = a; for (auto& kv : b) { auto slot = res.insert(kv); if (!slot.second && weightCmp(slot.first->second, kv.second) < 0) slot.first->second = kv.second; } }
+    else if (op == "(&)" || op == "∩") { for (auto& kv : a) if (b.count(kv.first)) res[kv.first] = weightCmp(at(b, kv.first), kv.second) < 0 ? at(b, kv.first) : kv.second; }
     else if (op == "(-)" || op == "∖") {
-        if (tier == 2) { res = a; for (auto& kv : b) res[kv.first] = at(res, kv.first) - kv.second; } // Mix keeps negatives
-        else for (auto& kv : a) { double d = kv.second - at(b, kv.first); if (d > 0) res[kv.first] = d; }
+        if (tier == 2) { res = a; for (auto& kv : b) res[kv.first] = minus(at(res, kv.first), kv.second); } // Mix keeps negatives
+        else for (auto& kv : a) { Value d = minus(kv.second, at(b, kv.first)); if (weightSign(d) > 0) res[kv.first] = std::move(d); }
     }
     else if (op == "(^)" || op == "⊖") {
         // symmetric difference is the WEIGHT difference at every tier:
         // Bag(a b(2)) (^) Bag(a b) is bag(b) — for Sets it degenerates to
         // keys-in-exactly-one (|1-1| = 0 drops shared keys)
-        for (auto& kv : a) { double d = kv.second - at(b, kv.first); res[kv.first] = d < 0 ? -d : d; }
+        for (auto& kv : a) { Value d = minus(kv.second, at(b, kv.first)); res[kv.first] = weightSign(d) < 0 ? minus(zero, d) : d; }
         for (auto& kv : b) if (!a.count(kv.first)) res[kv.first] = kv.second;
     }
-    else if (op == "(+)" || op == "⊎") { res = a; for (auto& kv : b) res[kv.first] += kv.second; }
-    else if (op == "(.)" || op == "⊍") { for (auto& kv : a) if (b.count(kv.first)) res[kv.first] = kv.second * b[kv.first]; }
+    else if (op == "(+)" || op == "⊎") { res = a; for (auto& kv : b) addWeight(res, kv.first, kv.second); }
+    else if (op == "(.)" || op == "⊍") { for (auto& kv : a) if (b.count(kv.first)) res[kv.first] = applyArith("*", kv.second, at(b, kv.first)); }
     // MUTABILITY follows the LEFT operand — except symmetric difference, whose
     // candidates are typed on BOTH sides, so `SetHash (^) <a b>` is a plain Set.
     bool mut = isMutableQuantHash(l) &&
@@ -5054,23 +5101,23 @@ Value setSymDiffN(const ValueList& operands) {
     }
     int tier = setOpMinTier("(^)");
     for (auto& o : operands) tier = std::max(tier, settyTier(o));
-    std::vector<std::map<std::string, double>> ws;
+    std::vector<SetWeights> ws;
     ws.reserve(operands.size());
     std::set<std::string> keys;
     SetReps reps;
     for (auto& o : operands) { ws.push_back(setWeights(o, tier, reps)); for (auto& kv : ws.back()) keys.insert(kv.first); }
-    std::map<std::string, double> res;
-    const double NINF = -std::numeric_limits<double>::infinity();
+    SetWeights res;
+    const Value zero = Value::integer(0);
     for (auto& k : keys) {
         // exactly one slot per operand: its weight for k, or 0 if it lacks k
-        double t1 = NINF, t2 = NINF;
+        const Value *t1 = nullptr, *t2 = nullptr;
         for (auto& m : ws) {
             auto it = m.find(k);
-            double w = it != m.end() ? it->second : 0.0;
-            if (w > t1) { t2 = t1; t1 = w; }
-            else if (w > t2) { t2 = w; }
+            const Value* w = it != m.end() ? &it->second : &zero;
+            if (!t1 || weightCmp(*w, *t1) > 0) { t2 = t1; t1 = w; }
+            else if (!t2 || weightCmp(*w, *t2) > 0) t2 = w;
         }
-        res[k] = t1 - t2;
+        res[k] = applyArith("-", *t1, t2 ? *t2 : zero);
     }
     // The FIRST operand decides mutability — but at SETTY tier it only decides
     // when every operand is itself a QuantHash: `SetHash (^) <b c>` is a plain
@@ -6962,8 +7009,10 @@ static int elemLanePlain(const Value& c, bool isHash, bool cls = false) {
 }
 static bool plainHashValue(const Value& v) { return v.t == VT::Hash && v.hashKind.empty() && !v.objKeyed && v.hash(); }
 // a key the lane reads as it is: a Str, or a machine Int
+// (…that is its own key in a Set, Bag or Mix too: strElemKey marks one that begins with \x01)
 static bool elemLaneKeyPlain(const Value& k) {
-    return (k.t == VT::Int || k.t == VT::Str) && k.pk_ == PK::None && !k.x_ && k.hashKind.empty() && !k.natBits();
+    return (k.t == VT::Int || k.t == VT::Str) && k.pk_ == PK::None && !k.x_ && k.hashKind.empty() && !k.natBits() &&
+           (k.t == VT::Int || k.s.empty() || *k.s.c_str() != '\x01');
 }
 static std::string_view intKeyText(long long i, char (&buf)[24]) {
     return {buf, (size_t)(std::to_chars(buf, buf + sizeof buf, i).ptr - buf)};
@@ -7392,33 +7441,25 @@ Value Interpreter::quantStore(Value& q, Value kv, Value rhs) {
                         "Type check failed in binding; expected " + of + " but got " +
                         kv.typeName() + " (" + typeCheckRepr(kv) + ")");
     }
-    const std::string key = hashSubKey(kv, &q);
-    const bool set = q.hashKind == "SetHash", bag = !set && q.hashKind == "BagHash";
-    // a Bag/Mix weight is a NUMBER: a string that is not one refuses
-    // (X::Str::Numeric) instead of quietly deleting the element
-    if (!set && rhs.t == VT::Str && rhs.hashKind.empty() && !rhs.isAllomorph()) {
-        ValueList none;
-        rhs = methodCall(rhs, "Numeric", none);
-        if (rhs.t == VT::Hash && rhs.hashKind == "Failure") {
-            auto ex = rhs.hash()->find("exception");
-            auto msg = rhs.hash()->find("message");
-            throw RakuError{ex != rhs.hash()->end() ? ex->second : Value::typeObj("X::Str::Numeric"),
-                            msg != rhs.hash()->end() ? msg->second.toStr() : "Cannot convert string to number"};
-        }
-    }
-    const bool del = set ? !rhs.truthy() : bag ? rhs.toNum() <= 0.0 : rhs.toNum() == 0.0;
-    if (del) q.hash()->erase(key);
-    else {
-        Value nv = set ? Value::boolean(true)
-                 : bag ? (rhs.t == VT::Int && rhs.enumName().empty() ? rhs : Value::integer(rhs.toInt())) : rhs;
-        // the element's own object, for .keys (see the lvalue arm)
-        if (!(kv.t == VT::Str && kv.hashKind.empty() && kv.enumName().empty())) {
-            Value stored = kv; stored.itemized = false;
-            nv.setPairKey(stored);
-        }
-        (*q.hash())[key] = std::move(nv);
-    }
-    return set ? Value::boolean(!del) : rhs;
+    const bool set = q.hashKind == "SetHash";
+    ParStripe gs(*this, q.hash());
+    const bool in = quantPut(*q.hash(), q.hashKind.str(), hashSubKey(kv, &q), baggyKey(kv), rhs);
+    return set ? Value::boolean(in) : rhs;
+}
+
+// `$b{k}++`, `--$m{k}` and the rest on one element: the weight it had or, spelled
+// before, the one it has now. A SetHash's is the element's EXISTENCE (Bools,
+// never counts), and a BagHash has none below 0.
+Value Interpreter::quantStep(Value& q, Value k, bool up, bool postfix) {
+    const bool set = q.hashKind == "SetHash";
+    auto it = q.hash()->find(hashSubKey(k, &q));
+    Value was = it != q.hash()->end() ? it->second : set ? Value::boolean(false) : Value::integer(0);
+    was.pairKeyRawM() = nullptr;
+    if (set) was = Value::boolean(was.truthy());
+    const Value now = set ? Value::boolean(up) : applyArith(up ? "+" : "-", was, Value::integer(1));
+    const Value took = quantStore(q, std::move(k), now);
+    if (postfix) return was;
+    return q.hashKind == "BagHash" && now.toNum() < 0 ? Value::integer(0) : took;
 }
 
 // `$s<a> -= 1`, `%h<bag>{$k} ||= 2` on one element of a quant hash: the weight
@@ -8156,10 +8197,11 @@ void Interpreter::hashStore(Value& lvRef, Value& rhs, bool isAssign, const std::
             (lv->hashKind == "Set" || lv->hashKind == "Bag" || lv->hashKind == "Mix"))
             throwImmutable(*lv);
         std::string keyT = lv->ofType();
-        Value nh = makeBaggy(rhs.flatten(), lv->hashKind);
+        const bool quant = rhs.t == VT::Hash && rhs.hash() && quantValueType(rhs.hashKind.str());   // (alone, its elements and weights)
+        Value nh = makeBaggy(quant ? toList(rhs) : rhs.flatten(), lv->hashKind);
         if (!keyT.empty() && nh.hash()) // parameterized: keys must match `is Bag[Int]`
             for (auto& kv : *nh.hash()) {
-                Value orig = kv.second.elemKey() ? *kv.second.elemKey() : Value::str(kv.first);
+                const Value orig = hashEntryKey(nh, kv.first, kv.second);
                 if (!typeOrSubsetMatches(orig, keyT))
                     throw RakuError{Value::typeObj("X::TypeCheck::Binding::Parameter"),
                         "Type check failed for " + lv->hashKind + " key; expected " +

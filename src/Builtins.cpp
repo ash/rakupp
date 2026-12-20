@@ -1932,6 +1932,7 @@ Value hashEntryKey(const Value& h, const std::string& k, const Value& stored) {
     // ValueHash::objKeys_) — the string is only how the payload indexes it.
     if (h.t == VT::Hash && h.hash())
         if (const Value* ok = h.hash()->objKey(k)) return *ok;
+    if (h.t == VT::Hash && quantValueType(h.hashKind.str())) return Value::str(k);   // (a plain Str: quantElem)
     const std::string kt = objHashKeyType(h);
     if (kt.empty()) return Value::str(k);
     static const std::set<std::string> numericKey = {
@@ -2515,7 +2516,13 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
             if (v.hash() && !seen.insert(v.hash()).second) return reprSelfName(v.hash(), true); // cycle
             std::vector<std::string> keys;
             if (v.hash()) for (auto& kv : *v.hash()) keys.push_back(kv.first);
-            std::sort(keys.begin(), keys.end());
+            if (v.hash() && quantValueType(v.hashKind.str())) {   // (by what the elements say, as the gist is)
+                std::vector<std::pair<std::string, std::string>> by;
+                for (auto& k : keys) { auto el = quantElem(*v.hash(), k, v.hash()->at(k)); by.emplace_back(el ? el->toStr() : k, k); }
+                std::sort(by.begin(), by.end());
+                for (size_t i = 0; i < keys.size(); i++) keys[i] = std::move(by[i].second);
+            }
+            else std::sort(keys.begin(), keys.end());
             // A QuantHash renders as the expression that rebuilds it, not as a
             // Hash literal: the weighted kinds as a pair list coerced to the
             // kind, the Set family as a constructor over their elements, and a
@@ -2524,8 +2531,8 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
             // lookup string, and the original value rides in the count's pairKey
             // (baggyKey). `set(1,2).raku` is `Set.new(1,2)`, not `Set.new("1","2")`.
             auto elemRepr = [&](const std::string& k) {
-                const Value& cnt = v.hash()->at(k);
-                return cnt.hasPairKey() ? rakuRepr(cnt.nonStrKey(), depth + 1, seen) : rakuStrLit(k);
+                const auto el = quantElem(*v.hash(), k, v.hash()->at(k));
+                return el ? rakuRepr(*el, depth + 1, seen) : rakuStrLit(k);
             };
             // An EMPTY immutable one renders as its SUB form — `set()`, `bag()`,
             // `mix()` — which is how Rakudo writes it and what round-trips. The
@@ -3363,13 +3370,15 @@ ValueList toList(const Value& v) {
         // iteration, and a plain hash must cost exactly what it did before —
         // one shared_ptr copy, not a Value built and thrown away per entry.
         const bool objHash = !objHashKeyType(v).empty();
+        const bool quantKind = !v.hashKind.empty() && quantValueType(v.hashKind.str());
         for (auto& kv : *v.hash()) {
             Value p = hashEntryPair(v, kv.first, kv.second);
             // A key OBJECT rides along only when it is not already the index —
             // a plain Str key IS the index, and attaching it as a key object
             // made the pair render in the arrow form (`"a" => 42`) where
             // Rakudo writes `:a(42)`.
-            if (kv.second.elemKey()) {
+            if (quantKind) {}   // (hashEntryPair gave it the element)
+            else if (kv.second.elemKey()) {
                 const Value& pk2 = *kv.second.elemKey();
                 if (!(pk2.t == VT::Str && pk2.hashKind.empty() && pk2.enumName().empty() && pk2.s == kv.first))
                     p.pairKeyRawM() = kv.second.elemKey();
@@ -4232,85 +4241,125 @@ Value emptyQuantSingleton(const std::string& kind) {
     return kind == "Set" ? emptySet : kind == "Bag" ? emptyBag : emptyMix;
 }
 
+// The entries as a plain Hash has them, by what the elements say (the last wins).
+ValueHash quantAsPlain(const Value& q) {
+    ValueHash out;
+    const bool setty = q.hashKind[0] == 'S';
+    for (auto& kv : *q.hash()) {
+        const auto el = quantElem(*q.hash(), kv.first, kv.second);
+        Value w = setty ? Value::boolean(true) : kv.second;
+        w.pairKeyRawM().reset();
+        out[el ? el->toStr() : kv.first] = std::move(w);
+    }
+    return out;
+}
+
+Value quantTotal(const Value& q) {
+    if (q.hashKind[0] == 'S') return Value::integer((long long)q.hash()->size());
+    Value t = Value::integer(0);
+    for (auto& kv : *q.hash()) t = rtAdd(t, kv.second);
+    return t;
+}
+
+// `$topic ~~ $set`, and `.ACCEPTS`: the topic as this one's kind has it (`.Set`,
+// `.Bag`, `.Mix`) holds the same elements, with the same weights.
+bool quantAccepts(const Value& q, const Value& topic) {
+    const std::string kind = q.hashKind.substr(0, 3);
+    // (a Bag and a Mix are compared by their weights as they are: 1.5 is no 1)
+    const bool asIs = topic.t == VT::Hash && topic.hash() && quantValueType(topic.hashKind.str()) &&
+                      (topic.hashKind[0] == 'S') == (kind == "Set");
+    const Value as = asIs || !g_cbInterp ? topic : g_cbInterp->methodCall(topic, kind, {});
+    if (as.t != VT::Hash || !as.hash() || as.hash()->size() != q.hash()->size()) return false;
+    for (auto& kv : *q.hash()) {
+        auto it = as.hash()->find(kv.first);
+        if (it == as.hash()->end() || (kind != "Set" && !applyArith("==", it->second, kv.second).truthy())) return false;
+    }
+    return true;
+}
+
+// A weight as a Bag (a whole number) or a Mix (any real one) holds it, or the
+// refusal of what is none. Every weight is asked here, however it arrives: in a
+// Pair, through a subscript, a `.value`, a `for` over `.values`.
+Value quantWeight(Value w, bool mix) {
+    if (w.t == VT::Str && !w.isAllomorph()) {
+        const char* p = w.s.c_str();
+        while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+        char* end = nullptr;
+        if (*p) cnum::strtod(p, &end);
+        while (end && (*end == ' ' || *end == '\t' || *end == '\n')) end++;
+        if (*p && (end == p || *end))
+            throw RakuError{Value::typeObj("X::Str::Numeric"),
+                "Cannot convert string to number: " + w.s};
+        w = numifyStr(w.s);
+    }
+    if (w.isAllomorph()) { w.hashKind.clear(); w.s.clear(); }   // `<4>` weighs 4
+    if (w.t == VT::Complex) {
+        if (w.im() != 0.0)
+            throw RakuError{Value::typeObj("X::Numeric::Real"),
+                "Can not convert " + w.gist() + " to Real: imaginary part not zero"};
+        w = Value::number(w.n);
+    }
+    // (a BOOL weight is not fractional — `(:a, :b).Mix` is a => 1, not a => True —
+    // and an enum's is its number)
+    if (w.t == VT::Bool || (w.t == VT::Int && !w.enumName().empty())) return Value::integer(w.toInt());
+    if (mix) return w.isNumeric() ? w : exactIntWeight(w);
+    if (w.t == VT::Num && !std::isfinite(w.n))
+        throw RakuError{Value::typeObj("X::Numeric::CannotConvert"), "Cannot convert " + w.gist() + " to Int"};
+    return exactIntWeight(w);
+}
+// Put `weight` where `key` files an element of a SetHash, BagHash or MixHash:
+// the one rule for what takes the element out — a weight that is false in a
+// SetHash, 0 or less in a BagHash, 0 in a MixHash. `elem` is the element the key
+// stands for (null for a plain Str); one that is there already stays. Answers
+// whether the element is in afterwards.
+bool quantPut(ValueHash& h, const std::string& kind, const std::string& key,
+              const std::shared_ptr<Value>& elem, const Value& weight) {
+    const bool set = kind[0] == 'S', mix = kind[0] == 'M';
+    Value w = set ? Value::boolean(weight.truthy()) : quantWeight(weight, mix);
+    const bool in = set ? w.b : w.big() ? (mix ? !w.big()->isZero() : w.big()->sign > 0)
+                              : mix ? w.toNum() != 0.0 : w.i > 0;
+    auto old = h.find(key);
+    if (!in) { if (old != h.end()) h.erase(old); return false; }
+    auto keep = old != h.end() ? quantElem(h, key, old->second) : nullptr;
+    w.pairKeyRawM() = keep ? keep : elem;
+    h[key] = std::move(w);
+    return true;
+}
+
 Value makeBaggy(const ValueList& items, const std::string& kind, bool pairsAsElements) {
     Value h = Value::makeHash();
     h.hashKind = kind;
     bool isSet = kind.find("Set") == 0;
     bool isMix = kind.find("Mix") == 0; // Mix weights keep their full numeric value (2.5 stays a Rat)
+    // `cnt`: what is put in of the element. A Set and a Bag pass over one that
+    // puts in nothing or less, so `(e => 3, e => 0).Set` holds e; a Mix adds it
+    // up, through the EXACT tower (the Rats 1/10 and 1/50 make 3/25), and holds
+    // what does not come to 0 — negatives included, which is the whole
+    // difference between the two kinds (sheet HM-15).
     auto add = [&](const std::string& k, const Value& cnt, const std::shared_ptr<Value>& tk) {
+        if (!isMix && (cnt.big() ? cnt.big()->sign <= 0 : cnt.i <= 0)) return;
         auto it = h.hash()->find(k);
-        auto keep = it != h.hash()->end() && it->second.pairKeyRaw() ? it->second.pairKeyRaw() : tk;
-        if (isSet) {
-            if (cnt.big() ? cnt.big()->sign > 0 : cnt.i > 0) { Value b = Value::boolean(true); b.pairKeyRawM() = keep; (*h.hash())[k] = std::move(b); }
-            else h.hash()->erase(k);
-            return;
-        }
-        Value c = it != h.hash()->end() ? rtAdd(it->second, cnt) : cnt;
-        // A BAG holds POSITIVE weights only — a zero or negative one drops the
-        // element (sheet HM-15). A Mix keeps any non-zero weight, negatives
-        // included, which is the whole difference between the two kinds.
-        bool drop = isMix ? (c.big() ? c.big()->isZero() : c.i == 0)
-                          : (c.big() ? c.big()->sign <= 0 : c.i <= 0);
-        if (!drop) { c.pairKeyRawM() = keep; (*h.hash())[k] = std::move(c); }
-        else h.hash()->erase(k);
+        const bool had = it != h.hash()->end();
+        if (isSet && had) return;
+        auto keep = had ? it->second.elemKey() : tk;
+        Value c = isSet ? Value::boolean(true) : !had ? cnt : isMix ? applyArith("+", it->second, cnt) : rtAdd(it->second, cnt);
+        if (isMix && (c.big() ? c.big()->isZero() : c.toNum() == 0.0)) { if (had) h.hash()->erase(it); return; }
+        c.pairKeyRawM() = keep;
+        (*h.hash())[k] = std::move(c);
     };
     for (auto& v : items) {
-        if (v.t == VT::Pair && pairsAsElements) {
-            add(baggyKeyStr(v), Value::integer(1), std::make_shared<Value>(v)); // the Pair itself is the element
-            continue;
-        }
-        if (v.t == VT::Pair) {
+        if (v.t == VT::Pair && !pairsAsElements) {
             Value w = v.pairVal() ? *v.pairVal() : Value::integer(0);
-            if (!isSet) { // a Bag/Mix weight must coerce to a real number
-                // (a non-real Complex is X::Numeric::Real, a weight that is not
-                // finite X::OutOfRange — Rakudo's two refusals)
-                if (w.t == VT::Complex && w.im() != 0.0)
-                    throw RakuError{Value::typeObj("X::Numeric::Real"),
-                        "Can not convert " + w.gist() + " to Real: imaginary part not zero"};
-                if (w.t == VT::Num && !std::isfinite(w.n)) {
-                    if (isMix)
-                        throw RakuError{Value::typeObj("X::OutOfRange"),
-                            "Value out of range. Is: " + w.gist() + ", should be in -Inf^..^Inf"};
-                    throw RakuError{Value::typeObj("X::Numeric::CannotConvert"),
-                        "Cannot convert " + w.gist() + " to Int"};
-                }
-                if (w.t == VT::Str && !w.isAllomorph()) {
-                    const char* p = w.s.c_str();
-                    while (*p == ' ' || *p == '\t' || *p == '\n') p++;
-                    char* end = nullptr;
-                    if (*p) cnum::strtod(p, &end);
-                    while (end && (*end == ' ' || *end == '\t' || *end == '\n')) end++;
-                    if (*p && (end == p || *end))
-                        throw RakuError{Value::typeObj("X::Str::Numeric"),
-                            "Cannot convert string to number: " + w.s};
-                }
-            }
-            // (a BOOL weight is not fractional — `(:a, :b).Mix` is a => 1, not
-            // a => True; storing the Bool made that Mix un-`eqv` to <a b>.Mix)
-            if (isMix && w.t != VT::Int && w.t != VT::Bool && w.isNumeric()) { // fractional weight
-                const std::string mk = v.hasPairKey() ? baggyKeyStr(v.nonStrKey()) : v.s.copyText();
-                auto it = h.hash()->find(mk);
-                auto keep = it != h.hash()->end() && it->second.pairKeyRaw() ? it->second.pairKeyRaw() : v.pairKeyShared();
-                if (it != h.hash()->end()) {
-                    // through the EXACT tower, not a C double: the Rats 1/10 and 1/50
-                    // summed as doubles gave 0.12000000000000001, and being a Num the
-                    // result then printed at full Num precision too
-                    Value sum = applyArith("+", it->second, w);
-                    if (sum.toNum() == 0.0) h.hash()->erase(mk);
-                    else { sum.pairKeyRawM() = keep; (*h.hash())[mk] = std::move(sum); }
-                } else if (w.toNum() != 0.0) { w.pairKeyRawM() = keep; (*h.hash())[mk] = w; }
-                continue;
-            }
+            // a Mix takes no weight that is not finite
+            if (isMix && w.t == VT::Num && !std::isfinite(w.n))
+                throw RakuError{Value::typeObj("X::OutOfRange"),
+                    "Value out of range. Is: " + w.gist() + ", should be in -Inf^..^Inf"};
             // Set membership is the value's TRUTHINESS (`:e<meow>` joins, `:0d`/`:f('')`
             // do not); Bag/Mix use the numeric weight. (typed key travels in pairKey)
-            // The LOOKUP key comes from the key OBJECT when there is one: an
-            // object hash indexes its own entries by identity, and feeding that
-            // index in as an element key made `%objhash.Set` disjoint from the
-            // same set built any other way.
-            add(v.hasPairKey() ? baggyKeyStr(v.nonStrKey()) : v.s.copyText(),
-                isSet ? Value::integer(w.truthy() ? 1 : 0) : exactIntWeight(w), v.pairKeyShared());
+            add(pairElemKey(v), isSet ? Value::integer(w.truthy() ? 1 : 0) : quantWeight(std::move(w), isMix),
+                v.hasPairKey() ? v.pairKeyShared() : baggyKey(Value::str(v.s.copyText())));
         }
-        else add(baggyKeyStr(v), Value::integer(1), baggyKey(v));
+        else add(baggyKeyStr(v), Value::integer(1), baggyKey(v));   // (a Pair itself is the element here)
     }
     return h;
 }

@@ -2836,14 +2836,6 @@ struct ForViewResync {
 };
 }
 
-// A Set's, Bag's or Mix's weight carries the ELEMENT its key stands for (the Int
-// 3 behind "3"). A new weight for a key that is there takes the element over:
-// a loop that wrote the weights back left a hash of Strs behind without this.
-static void putWeight(ValueMap& h, const std::string& key, Value nw) {
-    auto old = h.find(key);
-    if (old != h.end()) nw.pairKeyRawM() = old->second.elemKey();
-    h[key] = std::move(nw);
-}
 // exec's `for` arm, in a frame of its own. A switch's frame is the largest
 // over its arms, and this arm is two-thirds of exec: every statement of
 // every program paid for its locals — over a page, so a stack probe — on
@@ -2914,30 +2906,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                  bagp->hashKind == "MixHash")) {
                 auto h = bagp->hash();
                 const std::string kind = bagp->hashKind;
-                auto applyW = [&](const std::string& key, const Value& nvIn) {
-                    Value nv = nvIn;
-                    // a weight is a number: a Str that is not one refuses
-                    if (kind != "SetHash" && nv.t == VT::Str && nv.hashKind.empty() && !nv.isAllomorph()) {
-                        ValueList none;
-                        nv = methodCall(nv, "Numeric", none);
-                        if (nv.t == VT::Hash && nv.hashKind == "Failure") {
-                            auto msg = nv.hash()->find("message");
-                            throw RakuError{Value::typeObj("X::Str::Numeric"),
-                                            msg != nv.hash()->end() ? msg->second.toStr() : "Cannot convert string to number"};
-                        }
-                    }
-                    if (kind == "SetHash") {
-                        if (nv.truthy()) putWeight(*h, key, Value::boolean(true));
-                        else h->erase(key);
-                    }
-                    else if (kind == "BagHash") {
-                        long long n = nv.toInt();
-                        if (n <= 0) h->erase(key); else putWeight(*h, key, Value::integer(n));
-                    }
-                    else { // MixHash: 0 removes, negative weights stay
-                        if (nv.toNum() == 0.0) h->erase(key); else putWeight(*h, key, nv);
-                    }
-                };
+                auto applyW = [&](const std::string& key, const Value& nv) { quantPut(*h, kind, key, nullptr, nv); };
                 std::vector<std::string> keys;
                 for (auto& kv : *h) keys.push_back(kv.first);
                 const std::string tvar = fs->vars.empty() ? "$_" : fs->vars[0];
@@ -2953,7 +2922,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                         scope->define(fs->vars[0], hashEntryKey(*bagp, keys[i], w));
                         scope->define(fs->vars[1], w);
                     }
-                    else { pv = Value::pair(keys[i], w); pv.pairKeyRawM() = w.elemKey(); scope->define(tvar, pv); }
+                    else { pv = Value::pair(keys[i], w); quantPairKey(pv, *bagp, keys[i], w); scope->define(tvar, pv); }
                     bool cont = runLoopBody(fs->body.get(), scope, fs->label,
                                             i == 0, i + 1 == keys.size(), col);
                     if (vmode == 3) applyW(keys[i], pv.pairVal() ? *pv.pairVal() : w);
@@ -9936,7 +9905,15 @@ void Interpreter::setupRwLinks(const std::vector<Param>* params, std::shared_ptr
             // (5)" — or, for a type object written as a bare name (`f(Int)`),
             // "…immutable 'Int' type object". immutableBind is what the
             // assignment reads to say so.
-            if (!p.isRw && p.sigil == '\\' && ae && !p.slurpy &&
+            const bool bareArg = ae && !p.slurpy && bareValueArg(ae);
+            if (bareArg && p.isRw && soleCandidate)
+                throw RakuError{Value::typeObj("X::Parameter::RW"),
+                                "Parameter '" + p.name + "' expects a writable container (variable) as an argument,\n"
+                                "but got a value without a container."};
+            if (bareArg && !p.isRw) {
+                if (Value* vp = env->local(p.name); vp && !vp->isCell()) vp->readonly = vp->immutableBind = true;
+            }
+            else if (!p.isRw && p.sigil == '\\' && ae && !p.slurpy &&
                 (argIsNeverContainer(ae) || ae->kind == NK::NameTerm)) {
                 Value* vp = env->local(p.name);
                 if (vp && !vp->isCell() && (ae->kind != NK::NameTerm || vp->t == VT::Type)) {
@@ -15396,6 +15373,13 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             }
             if (quantBase)
                 try { bp = boxedElems(lvalue(ix->base.get(), /*asInvocant=*/true), true); } catch (RakuError&) {}
+            // (a `$_` bound to a variable's container stands for what that holds:
+            // `($bag,).map({ $_<b> = 0 })`)
+            Value held;
+            if (bp && bp->t == VT::Hash && bp->hashKind == "Proxy" && bp->hash() && bp->hash()->count("FETCH")) {
+                held = deproxy(*bp);
+                if (Value* q = boxedElems(&held, true); isMutableQuantHash(*q)) bp = q;
+            }
             // an undefined `my SetHash $sh` (or BagHash/MixHash) vivifies on write
             if (bp && bp->t == VT::Type &&
                 (bp->s == "SetHash" || bp->s == "BagHash" || bp->s == "MixHash")) {
@@ -16486,7 +16470,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                                 "might happen to contain elements of the\ncorrect type.");
                     }
                 }
-                raceW(lv) = rhs; return slotOut(lv, sink);
+                raceW(lv) = rhs;
+                // (the hash, not the item a `$` held: `for %h` walks it. An attribute keeps the item, as Rakudo's does)
+                if (const std::string n = targetName('%'); n.size() < 2 || n[1] != '!') lv->itemized = false;
+                return slotOut(lv, sink);
             }
             // `my %h := $obj` where the object DOES Associative binds the object
             // itself — coercing it to a plain Hash threw away every method the
@@ -17753,6 +17740,18 @@ static bool isBridgedNumOp(const std::string& op) {
     return ops.count(op) > 0;
 }
 static Value applyArithGeneral(const std::string& op, const Value& l, const Value& r) {
+    // a Set, a Bag or a Mix beside a numeric operator is its total, exactly
+    // (through toNum it was a Num, and no more than 2**63)
+    if ((l.t == VT::Hash || r.t == VT::Hash) && op.size() <= 3) {
+        auto quant = [](const Value& v) { return v.t == VT::Hash && v.hash() && !v.hashKind.empty() && quantValueType(v.hashKind.str()); };
+        auto numeric = [&op] {
+            for (const char* o : {"+", "-", "*", "/", "%", "**", "==", "!=", "<", ">", "<=", ">=", "<=>", "%%", "div", "mod", "gcd", "lcm"})
+                if (op == o) return true;
+            return false;
+        };
+        if ((quant(l) || quant(r)) && numeric())
+            return applyArith(op, quant(l) ? quantTotal(l) : l, quant(r) ? quantTotal(r) : r);
+    }
     // `~` with an OBJECT operand coerces it the way the interpreter's own `~`
     // does (armCat): a user `method Str` answers, and an operand that IS-A Str
     // gives its value. The interpreter's binary `~` never gets here with one;
@@ -20071,27 +20070,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         } else if (r.t == VT::Hash &&
                    (r.hashKind.rfind("Set", 0) == 0 || r.hashKind.rfind("Bag", 0) == 0 ||
                     r.hashKind.rfind("Mix", 0) == 0)) {
-            // Setty/Baggy ACCEPTS: coerce the topic to the invocant's kind and compare
-            // contents — keys for Set (counts collapse), keys+counts for Bag/Mix.
-            // (`1 ~~ set(1,2)` is False — membership is (elem), not smartmatch.)
-            std::string root = r.hashKind.substr(0, 3);
-            std::map<std::string, double> want, got;
-            auto feed = [&](const Value& v, std::map<std::string, double>& m) {
-                if (v.t == VT::Hash && v.hash() &&
-                    (v.hashKind.rfind("Set", 0) == 0 || v.hashKind.rfind("Bag", 0) == 0 ||
-                     v.hashKind.rfind("Mix", 0) == 0)) {
-                    bool vSet = v.hashKind.rfind("Set", 0) == 0;
-                    for (auto& kv : *v.hash()) m[kv.first] += vSet ? 1.0 : kv.second.toNum();
-                }
-                else if (v.t == VT::Array || v.t == VT::Range) { for (auto& e : v.flatten()) m[e.toStr()] += 1.0; }
-                else m[v.toStr()] += 1.0;
-            };
-            feed(r, want); feed(l, got);
-            res = want.size() == got.size();
-            if (res) for (auto& kv : want) {
-                auto it = got.find(kv.first);
-                if (it == got.end() || (root != "Set" && it->second != kv.second)) { res = false; break; }
-            }
+            res = quantAccepts(r, l);   // (`1 ~~ set(1,2)` is False: membership is (elem), not smartmatch)
         } else if (r.t == VT::Pair && !r.s.empty() && g_cbInterp) {
             // …and the same rules when the Pair arrives as a VALUE rather than
             // as a literal on the right of `~~`: `my $p = (chars => 3); "abc" ~~ $p`
@@ -21055,11 +21034,7 @@ Value Interpreter::sliceStore(Value& base, const Value& keys, ValueList ks, cons
         if (isHash && bp->t == VT::Hash && bp->hash()) {
             const std::string& hk = bp->hashKind;
             if (hk == "SetHash" || hk == "BagHash" || hk == "MixHash") {
-                // the quanthash rule, per key: falsy/zero removes
-                std::string key = ks[i].toStr();
-                if (hk == "SetHash" ? !v.truthy() : v.toNum() == 0.0) bp->hash()->erase(key);
-                else (*bp->hash())[key] = hk == "SetHash" ? Value::boolean(true)
-                                      : hk == "BagHash" ? (v.t == VT::Int && v.enumName().empty() ? v : Value::integer(v.toInt())) : v;
+                quantStore(*bp, ks[i], v);
             } else {
                 // through hashSubKey, so a SLICE into an
                 // object-keyed hash keys by identity like
@@ -21475,7 +21450,7 @@ Value* Interpreter::plainIntStepSlot(VarExpr* ve) {
             // what hashSubKey answers for a plain hash: the key's Str
             if (bp->t != VT::Hash || !bp->hash() || bp->objKeyed) return nullptr;
             std::string ks;
-            if (k.t == VT::Str) ks = k.s.str();
+            if (k.t == VT::Str || k.hashKind == "IntStr") ks = k.s.str();
             else if (k.t == VT::Int && !k.big() && !k.natBits()) ks = std::to_string(k.i);
             else return nullptr;
             auto it = bp->hash()->find(ks); raceKeys(bp->hash(), RaceAcc::Read);
@@ -23998,7 +23973,7 @@ static Value slipOf(const Value& v) {
         out.isList = true; out.s = "Slip";
         return out;
     }
-    if (v.t == VT::Range) { Value out = Value::array(v.flatten()); out.isList = true; out.s = "Slip"; return out; }
+    if (v.t == VT::Range || Interpreter::isQuant(v)) { Value out = Value::array(v.t == VT::Range ? v.flatten() : toList(v)); out.isList = true; out.s = "Slip"; return out; }
     // …and so does a Blob/Buf, over its ELEMENTS: it is Positional, even
     // though it is a VT::Str internally and would otherwise be taken for a
     // scalar by the arm below.
@@ -25141,28 +25116,14 @@ Value Interpreter::evalUnary(Unary* u) {
                 }
                 if (bp && !ix->isHash && bp->t == VT::Str && (bp->hashKind == "Buf" || bp->hashKind == "Blob"))
                     return bufElemStep(*this, *bp, subscriptKey(ix->index.get()), u->op, u->postfix);   // `$b[1]++`
-                // a SetHash element is its key's EXISTENCE: `$sh<k>++` answers
-                // False and adds k, `--` removes it — Bools, never counts. An
-                // undefined `my SetHash $sh` vivifies into one.
-                if (bp && ix->isHash && bp->t == VT::Type && bp->s == "SetHash") {
-                    Value nh = Value::makeHash(); nh.hashKind = "SetHash";
+                // an undefined `my SetHash $sh` (or BagHash, MixHash) vivifies into one
+                if (bp && ix->isHash && bp->t == VT::Type && (bp->s == "SetHash" || bp->s == "BagHash" || bp->s == "MixHash")) {
+                    Value nh = Value::makeHash(); nh.hashKind = bp->s.str();
                     *bp = nh;
                 }
-                if (bp && ix->isHash && bp->t == VT::Hash && bp->hashKind == "SetHash" && bp->hash()) {
-                    Value k = eval(ix->index.get());
-                    std::string key = hashSubKey(k, bp);
-                    bool had = bp->hash()->count(key) > 0;
-                    bool now = opEq(u->op, "++");
-                    if (now && !had) {
-                        Value tv = Value::boolean(true);
-                        if (!(k.t == VT::Str && k.hashKind.empty() && k.enumName().empty())) {
-                            Value stored = k; stored.itemized = false;
-                            tv.setPairKey(stored);
-                        }
-                        (*bp->hash())[key] = tv;
-                    }
-                    else if (!now && had) bp->hash()->erase(key);
-                    return Value::boolean(u->postfix ? had : now);
+                if (Value* q = bp && ix->isHash ? boxedElems(bp, true) : nullptr; q && isMutableQuantHash(*q) && q->hash()) {
+                    Value home = *q, k = subscriptKey(ix->index.get());
+                    if (!isStarKey(k) && !(k.t == VT::Array && !k.itemized)) return quantStep(home, std::move(k), opEq(u->op, "++"), u->postfix);
                 }
                 if (bp && bp->t == VT::Object && bp->obj() && bp->obj()->cls) {
                     const char* sm = ix->isHash ? "ASSIGN-KEY" : "ASSIGN-POS";
@@ -25580,6 +25541,8 @@ static void spreadSlipArg(Interpreter& I, ValueList& args, const Value& v) {
         else for (auto& x : *v.arr()) put(x);
     }
     else if (v.t == VT::Range) { for (auto& x : v.flatten()) args.push_back(x); }
+    // (a Set, a Bag or a Mix lists its pairs, and they arrive as positionals)
+    else if (Interpreter::isQuant(v)) { for (auto& x : toList(v)) args.push_back(x); }
     // A Blob/Buf is Positional over its ELEMENTS, so `|$blob` slips those
     // — it is a VT::Str internally and fell to the scalar arm below,
     // arriving as ONE argument. Digest::MD5's final
@@ -27936,7 +27899,7 @@ Value Interpreter::evalIndex(Index* idx) {
         auto missLeaf = [&]() -> Value {
             if (idx->isHash) {
                 if (base.elemDefault()) return *base.elemDefault();   // `%h is default(42)`
-                if (base.t == VT::Hash && !base.ofType().empty()) return typedElemDefault(base);
+                if (base.t == VT::Hash && (!base.ofType().empty() || quantValueType(base.hashKind.str()))) return typedElemDefault(base);
                 return Value::typeObj("Any");
             }
             // …but a List has no containers and no default: a missing element
@@ -29577,7 +29540,7 @@ bool Interpreter::composeArrayItem(Value& a, Value v, ComposerItem it, bool lone
         // …and a single HASH spreads into its PAIRS, by that same one-arg
         // rule: `[%h]` is `[:a(1), :b(2)]` and `[{}]` is the EMPTY array,
         // while `[%h, %g]` stays two Hashes and `[%h,]` one. A typed hash
-        // (Set/Bag/Mix/Map) keeps its identity, as in the HashLit arm
+        // (Set/Bag/Mix) keeps its identity, as in the HashLit arm
         // below, and an itemized `$%h` is one element like any item.
         // Crane's TOML shape `:hello([{}])` is an empty array in Rakudo,
         // so its walk stops at "hello"; here the array had one element
@@ -29604,7 +29567,7 @@ bool Interpreter::composeArrayItem(Value& a, Value v, ComposerItem it, bool lone
         // the flag instead spread `[@r[0]]` and took apart the Perl
         // showcase's frame stack.
         else if (v.t == VT::Hash && v.hash() && !v.itemized && one &&
-                 (v.hashKind.empty() || (v.hashKind == "Map" && (isCall || handedOn))) &&
+                 (v.hashKind.empty() || v.hashKind == "Map") &&
                  (handedOn || it.kind == NK::HashLit || isCall ||
                   (it.kind == NK::Unary && (it.unary == '%' || it.unary == 'd')) ||
                   (it.kind == NK::VarExpr && it.sigil == '%'))) {
@@ -29836,6 +29799,7 @@ Value Interpreter::eval(Expr* e) {
                         for (auto& x : *v.arr()) items.push_back(x); continue;
                     }
                     if (v.t == VT::Range) { for (auto& x : v.flatten()) items.push_back(x); continue; }
+                    if (isQuant(v)) { for (auto& x : toList(v)) items.push_back(x); continue; }
                     // a Blob/Buf is Positional over its ELEMENTS — it is a VT::Str
                     // internally, so without this it stayed one opaque element
                     if (v.t == VT::Str && (v.hashKind == "Blob" || v.hashKind == "Buf")) {
@@ -32044,8 +32008,8 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
         }
     }
     ValueList args = evalArgs(mc->args);
-    if (mc->bareReader < 0) mc->bareReader = bareReaderShape(mc) ? 1 : 0;
-    if (RAKUPP_UNLIKELY(mc->bareReader == 1)) bareReaderBlocks(args);
+    if (mc->bareReader < 0) mc->bareReader = (signed char)bareReaderShape(mc);
+    if (RAKUPP_UNLIKELY(mc->bareReader > 0) && (mc->bareReader == 1 || immutableQuantSource(mc->inv.get()))) bareReaderBlocks(args);
     // `@path.BIND-POS($i, $node)` binds a CONTAINER into the slot, so its
     // second argument is taken raw rather than read. BinaryHeap's
     // sift-down builds a path of aliases into the heap this way and then

@@ -1,0 +1,129 @@
+=== a-zero-among-the-pairs
+| 111111
+| 1
+| 1
+| 1
+[exit 0]
+=== below-zero-on-the-way
+| 36113
+| 2020
+| 3
+[exit 0]
+=== a-count-stored-below-zero
+| 1False
+| 0
+| 1
+| 1
+| 1
+| 0
+| 0
+| 0
+| -1
+| True
+[exit 0]
+=== counts-are-whole-and-real
+| X::Str::Numeric
+| X::Numeric::CannotConvert
+| X::Numeric::CannotConvert
+| X::Numeric::Real
+| ("a"=>2).BagHash
+| ().BagHash
+| ().BagHash
+| ("a"=>1).BagHash
+| ("a"=>4).BagHash
+| X::Str::Numeric
+| X::Numeric::Real
+| ("a"=>2.7).MixHash
+| ("a"=>4).MixHash
+| ("a"=>1).MixHash
+[exit 0]
+=== counts-through-the-views
+| X::Numeric::CannotConvert
+| X::Numeric::CannotConvert
+| X::Numeric::Real
+| X::Numeric::Real
+| ("a"=>2).BagHash
+| ("a"=>2).BagHash
+| X::Str::Numeric
+| X::Str::Numeric
+| ().BagHash
+| ().BagHash
+[exit 0]
+=== how-many-to-grab
+| 03030
+| 03030
+| 03030
+| 21211
+| 03030
+| 21211
+| 021
+| 000
+[exit 0]
+=== a-number-that-is-none
+| pick X::Numeric::CannotConvert
+| pick X::Numeric::CannotConvert
+| roll X::Numeric::CannotConvert
+| roll X::Numeric::CannotConvert
+| grab X::Numeric::CannotConvert
+| grab X::Numeric::CannotConvert
+| grabpairs X::Numeric::CannotConvert
+| grabpairs X::Numeric::CannotConvert
+| pickpairs X::Numeric::CannotConvert
+| pickpairs X::Numeric::CannotConvert
+| X::Immutable
+| X::Immutable
+| X::Immutable
+| X::Immutable
+| X::Immutable
+| X::Immutable
+[exit 0]
+=== the-number-of-one
+| 6.31.518446744073709551616184467440737095516171844674407370955161610000000000000000000000000000002
+| 0.30.30-0.31.30.30.3e0
+| TrueTrue01e0
+[exit 0]
+=== hyper-infix-keeps-the-elements
+| (1 => 7, 2 => 8).Seq
+| (Int Int)
+| (1 => 7, 2 => 8).Seq
+| (1=>3.0).Mix
+| ().BagHash
+| (Bool Rat)
+| (1=>-2).Mix
+[exit 0]
+=== a-hyper-step-on-one-that-cannot-change
+| True
+| True
+| True
+| True
+| True
+| True
+| True
+| True
+| True
+| True
+| True
+| True
+| (a => 2 b => 1)(a => 1)
+| (a => 2 b => 1)(a => 3 b => 2)
+| (a => 2 b => 1)
+[exit 0]
+=== the-operators-keep-the-weights-exact
+| Mixa=2 b=7.0 c=2.25 d=0.1Mixa=1.5 c=1Mixa=-0.5 b=7.0 c=-1.25 d=-0.1Mixa=3.5 b=7.0 c=3.25 d=0.1Mixa=3.0 c=2.25Mixa=0.5 b=7.0 c=1.25 d=0.1
+| Mixa=3.5 b=7.0 c=1 x=1Mixa=2.5 b=8.0 c=1Mixa=2.5e0 b=7.0 c=1Mixa=5.0 b=14.0 c=4.25 d=0.1Mixa=7.5 b=7.0 c=1.25 d=0.1
+| TrueTrue
+[exit 0]
+=== the-operators-over-large-counts
+| FalseFalse
+| 18446744073709551618("a"=>1).Bag1844674407370955161718446744073709551616340282366920938463481821351505477763072("a"=>1).Bag
+| 9007199254740994
+[exit 0]
+=== equal-weights-of-two-types
+| TrueTrueFalseTrueTrueTrue
+| TrueTrueFalseTrueTrueTrue
+| TrueTrueFalseTrueTrueTrue
+| FalseFalseFalseFalseFalseFalse
+| TrueTrueFalseTrueTrueTrue
+| FalseFalseFalseFalse
+| True
+[exit 0]

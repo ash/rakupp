@@ -1,0 +1,25 @@
+# `%h{9}:delete` on an `is SetHash` variable gave Any for a key that is not
+# there, an object of a class that `is SetHash` did not match SetHash, and a
+# block given the elements of `$bag.values` one by one could assign them.
+# Found by the laws of RakuLaws, 2026-12-19.
+# The class: a Set, Bag or Mix behaves the same however it is held — in a
+# scalar, in a `%` variable declared as one or bound to one, as a subclass —
+# and what cannot change refuses a write by every way to reach its values.
+=== deleting-what-is-not-there
+my %s is SetHash = 1, 2; my %b is BagHash = 1, 2; my %m is MixHash = 1, 2; say (%s{9}:delete).raku, (%b{9}:delete).raku, (%m{9}:delete).raku; say (%s{1}:delete).raku, (%b{1}:delete).raku; say (%s<x>:delete).raku; my $h = <a>.BagHash; say ($h<z>:delete).raku, ($h<a>:delete).raku, ($h{'q', 'r'}:delete).raku; my %v := <a>.SetHash; say (%v<z>:delete).raku, (%v<a>:delete).raku; say %s.DELETE-KEY(7).raku, $h.DELETE-KEY('z').raku; my %e is SetHash; say (%e<a>:delete).raku; say (%b{2, 9}:delete).raku;
+=== deleting-with-a-type
+my %s is SetHash[Int] = 1, 2; say (%s{9}:delete).raku, (%s{1}:delete).raku; my %b is BagHash[Str] = <a b a>; say (%b<z>:delete).raku, (%b<a>:delete).raku;
+=== a-class-that-is-one
+class S is SetHash { method foo($x) { self{$x} = True; self } }; my $m = S.new.foo(5); say $m ~~ SetHash, $m ~~ S, $m ~~ Set, $m ~~ Setty, $m ~~ QuantHash, $m ~~ Associative, $m.isa(SetHash), S ~~ SetHash; say $m{5}, $m.elems; class B is BagHash { }; say B.new('a') ~~ BagHash, B.new('a') ~~ Baggy, B.new('a') ~~ SetHash; class M is Mix { }; say M.new('a') ~~ Mix, M.new('a') ~~ Mixy, M.new('a') ~~ Bag; class T is Set { }; say T.new('a') ~~ Set, T.new('a') ~~ SetHash; sub f(SetHash $x) { $x.elems }; say f($m); my SetHash $t = $m; say $t.elems; class SS is S { }; say SS.new ~~ SetHash;
+=== a-class-that-is-a-core-container
+class H is Hash { }; my $h = H.new; say $h ~~ Hash, $h ~~ Map, $h ~~ H, $h ~~ Associative, $h ~~ Array; class A is Array { }; my $a = A.new(1, 2); say $a ~~ Array, $a ~~ List, $a ~~ Positional, $a ~~ Hash;
+=== writing-through-values
+for <a a b>.Bag, <a b>.Set, (a => 1.5).Mix -> $b { my $was = $b.raku; for ^1 { for $b.values -> \v { v = 22 }; CATCH { default { say 'values ', .^name } } }; say $b.raku eq $was }; my $s = <a>.Set; my &f = -> \v { v = 0 }; say (try { f($_) for $s.values; 1 }).raku, (try { $s.values.map({ f($_) }).eager; 1 }).raku, (try { f($s.values[0]); 1 }).raku;
+=== writing-through-kv-and-pairs
+my &f = -> \v { v = 5 }; for <a>.Bag, <a>.Set, <a>.Mix -> $b { say (try { f(.value) for $b.pairs; 1 }).raku, (try { for $b.kv -> \k, \v { f(v) }; 1 }).raku, (try { for $b.kv -> \k, \v { v++ }; 1 }).raku, (try { $_++ for $b.values; 1 }).raku, (try { for $b.values <-> $v { $v = 2 }; 1 }).raku, $b.raku.chars }; my $h = <a>.BagHash; f($_) for $h.values; say $h<a>; f(.value) for $h.pairs; say $h<a>; for $h.kv -> \k, \v { f(v) }; say $h<a>;
+=== the-values-of-a-map
+my &f = -> \v { v = 5 }; my $m = Map.new((a => 1)); say (try { f($_) for $m.values; 1 }).raku, (try { $_ = 2 for $m.values; 1 }).raku, $m<a>; my %h = a => 1; f($_) for %h.values; say %h<a>;
+=== a-constant-one
+constant B = <a b>.Bag; say (try { $_ = 3 for B.values; 1 }).raku, B.total; my %b := <a b>.Bag; my &f = -> \v { v = 5 }; say (try { f($_) for %b.values; 1 }).raku, %b.total; my %s is Set = <a b>; say (try { f($_) for %s.values; 1 }).raku, %s.total;
+=== a-hash-name-bound-to-an-item
+my $s = (1, 2).Set; my %s := $s; my $b = (1, 1, 2).BagHash; my %b := $b; my $h = { a => 1, b => 2 }; my %h := $h; my $m = Map.new('a', 1, 'b', 2); my %m := $m; for [%s], [%b], [%h], [%m] { say .elems }; my $n = 0; $n++ for %s; $n++ for %b; $n++ for %h; $n++ for %m; say $n; $n = 0; for %s { $n++ if $_ ~~ Pair }; for %h { $n++ if $_ ~~ Pair }; say $n; sub q(*@a) { @a.elems }; say q(%s), q(%b), q(%h), q(%m); my @l = %s; my @k = %h; say @l.elems, @k.elems, (%s, 3).flat.elems, (%h, 3).flat.elems; %b{1} = 9; say $b{1}; %h<c> = 1; say $h.elems, $s.raku eq %s.raku; class C { has %.m; method f($x) { %!m := $x; my $c = 0; $c++ for %!m; $c } }; say C.new.f($h); my %p; %p := $h; $n = 0; $n++ for %p; say $n;

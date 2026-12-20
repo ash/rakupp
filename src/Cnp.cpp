@@ -1185,7 +1185,7 @@ Value literalValue(Expr* e) {
                     : Value::ratZ(BigInt::fromString(nl->bigNum), BigInt::fromString(nl->bigDen));
             return Value::number(nl->v);
         }
-        case NK::StrLit:  return Value::str(static_cast<StrLit*>(e)->v);
+        case NK::StrLit:  return strLitValue(static_cast<StrLit*>(e));
         case NK::BoolLit: return Value::boolean(static_cast<BoolLit*>(e)->v);
         default:          return Value();
     }
@@ -1224,7 +1224,7 @@ int Lower::expr(Expr* e) {
         }
         case NK::StrLit: {
             int d = temp();
-            emit(ids().loadk, (uint64_t)d, (uint64_t)constant(Value::str(static_cast<StrLit*>(e)->v)));
+            emit(ids().loadk, (uint64_t)d, (uint64_t)constant(strLitValue(static_cast<StrLit*>(e))));
             return d;
         }
         case NK::InterpStr: {

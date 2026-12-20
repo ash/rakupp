@@ -3,7 +3,9 @@
 // Split out of Builtins.cpp, whose size it was; `===`, `.unique`, object hashes
 // and `(elem)` all ask whichOf.
 #include "BuiltinsParts.h"
+#include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -205,9 +207,27 @@ std::string whichOf(const Value& v) {
         // payload every copy of the value shares. A refill (`%h = …`) and a
         // write into a nested Hash both leave that payload where it is, so the
         // WHICH holds still, as Rakudo's `Map|…`/`Hash|…` does (S32-hash/map.t).
+        // So is a SetHash, a BagHash or a MixHash. A Set, a Bag or a Mix is a VALUE: its
+        // elements' identities and their weights, whatever order they were put in.
         case VT::Hash:    if (v.hash() && (v.hashKind.empty() || v.hashKind == "Hash" || v.hashKind == "Map" ||
+                                       v.hashKind == "SetHash" || v.hashKind == "BagHash" || v.hashKind == "MixHash" ||
                                        hashIsIdentity(v)))
                               return serialWhich(v.typeName(), bodySerial(v.p_.get()));
+                          if (v.hash() && (v.hashKind == "Set" || v.hashKind == "Bag" || v.hashKind == "Mix")) {
+                              std::vector<std::string> parts;
+                              parts.reserve(v.hash()->size());
+                              for (auto& kv : *v.hash()) {
+                                  // (each with its length: `<a b>` is not `("a b",)`)
+                                  std::string part = std::to_string(kv.first.size()) + ":" +
+                                                     (kv.first[0] == '\x01' ? kv.first.substr(1) : kv.first);
+                                  if (v.hashKind != "Set") part += "(" + kv.second.toStr() + ")";
+                                  parts.push_back(std::move(part));
+                              }
+                              std::sort(parts.begin(), parts.end());
+                              std::string id = v.hashKind + "|";
+                              for (auto& p : parts) id += p + " ";
+                              return id;
+                          }
                           return v.typeName() + "|" + v.toStr();
         case VT::Array:   if (!v.enumType().empty() && v.enumName().empty()) goto typeObject; // an enum's type
                           if (v.hashKind == "Capture") {
@@ -255,51 +275,62 @@ std::string whichOf(const Value& v) {
     }
 }
 
-// The typed key of an element, preserved in the count Value's `pairKey` so
-// .keys/.pairs/.min/.max recover the original type (a Bag of Ints keeps Int
-// keys, not the stringified form). Null for a plain Str — that round-trips
-// through the string key, so Set-of-strings behaviour stays byte-identical.
-std::shared_ptr<Value> baggyKey(const Value& v) {
-    if (v.t == VT::Str && v.hashKind.empty() && v.enumName().empty()) return nullptr;
-    return std::make_shared<Value>(v);
+// --- The key a Set, Bag or Mix keeps an element under ---
+//
+// Two elements are one exactly when their `.WHICH` agrees, so the key IS the
+// element's identity: `1`, `"1"`, `1e0` and `<1>` are four elements, however
+// alike they print. The payload indexes by string, and a plain Str, by far the
+// commonest element, keeps its own text as its key. Every other identity is
+// marked by a first byte no other key has (kElemMark; a Str that itself begins
+// with that byte is marked too), so the Str `"Int|42"` is never the Int 42.
+//
+// A key is for looking up and for nothing else: the element itself rides beside
+// the weight (baggyKey) and is asked for through quantElem, never read back out
+// of the key. Whoever makes a key makes it here.
+static constexpr char kElemMark = '\x01';
+static bool plainStrElem(const Value& v) {
+    return v.t == VT::Str && v.hashKind.empty() && v.enumName().empty();
 }
-// The LOOKUP key of a quanthash element.
-//
-// This SHOULD be the element's identity (`whichOf`), because two elements are the
-// same one exactly when their `.WHICH` agrees — keying on the rendering makes
-// `42`, `"42"` and `<42>` a single element and `set(1,"1")` one-element instead of
-// two. That change was written, measured and backed out, because it exposes a
-// deeper mismatch it cannot fix on its own: rakupp's Hash keys are plain strings,
-// so `{42 => 'a'}` contributes the STRING "42" to a set while a literal `42`
-// contributes an Int. Today both render "42" and compare equal; under identity
-// keys they become different elements, and roast's set operators — which compare
-// an operator result against a `set(…)` literal — lose about 30 assertions.
-//
-// Fixing it properly means Hash keys carrying their original key object, which is
-// its own piece of work. Until then the rendering below is what makes results
-// print correctly; the keys stay renderings.
+std::string strElemKey(std::string s) {
+    if (s.empty() || s[0] != kElemMark) return s;
+    return kElemMark + ("Str|" + s);
+}
 std::string baggyKeyStr(const Value& v) {
-    if (v.t == VT::Type || v.t == VT::Any) return v.gist(); // type objects ARE elements
-    // An ALLOMORPH is neither of its halves: `<42>` renders "42" exactly like the
-    // Int 42, so keying on the rendering merged them and `42 ∈ <42 55 1>` was True.
-    // Narrow on purpose — plain Str and Int keys keep their rendering, so the set
-    // operators that compare a result against a `set(…)` literal are untouched.
-    if (v.isAllomorph()) return whichOf(v);
-    // …and an OBJECT, whose rendering is `Class<obj>` for every instance, so two
-    // distinct objects collapsed into one Set element.
-    if (v.t == VT::Object) return whichOf(v);
-    // …and a MATCH: two matches of the same text are two elements, and a ROUTINE:
-    // two closures of one `sub { … }` render alike
-    if (v.t == VT::Match || v.t == VT::Code) return whichOf(v);
-    // …and a Dateish, whose rendering a `:formatter` rewrites: two Dates of the
-    // same day are ONE set element however either of them prints (whichOf keys a
-    // Date on its daycount, a DateTime on its rendering — both as Rakudo does).
-    if (v.t == VT::Hash && (v.hashKind == "Date" || v.hashKind == "DateTime")) return whichOf(v);
-    // …and a Promise, Channel, Lock and the rest: each is its own element
-    if (hashIsIdentity(v)) return whichOf(v);
-    // …and an Array or a List, whose rendering made two equal ones one element (#221)
-    if (v.t == VT::Array && whichIsObjAt(v)) return whichOf(v);
-    return v.toStr();
+    if (plainStrElem(v)) return strElemKey(v.s.copyText());
+    // (what whichOf says of a machine Int, without the strings it builds)
+    if (v.t == VT::Int && v.pk_ == PK::None && !v.x_ && v.hashKind.empty() && !v.natBits()) {
+        char buf[32] = {kElemMark, 'I', 'n', 't', '|'};
+        return std::string(buf, std::to_chars(buf + 5, buf + sizeof buf, (long long)v.i).ptr);
+    }
+    return kElemMark + whichOf(v);
+}
+// The key a Pair's key has as an element: `(1 => 2).Bag` holds the Int 1.
+std::string pairElemKey(const Value& p) {
+    return p.hasPairKey() ? baggyKeyStr(p.nonStrKey()) : strElemKey(p.s.copyText());
+}
+// The element to keep beside its weight: null when the key is the element's
+// own text, as a plain Str's is.
+std::shared_ptr<Value> baggyKey(const Value& v) {
+    if (plainStrElem(v) && (v.s.empty() || v.s.copyText()[0] != kElemMark)) return nullptr;
+    auto cell = std::make_shared<Value>(v);
+    cell->itemized = false;   // (the element, not the variable it came in)
+    return cell;
+}
+// The element behind one entry of a Set, Bag or Mix: null when it is the plain
+// Str its key spells. It rides on the weight, or, where a weight was written
+// through a reference to its slot, in the hash's table of key objects.
+std::shared_ptr<Value> quantElem(const ValueHash& h, const std::string& key, const Value& weight) {
+    if (weight.elemKey()) return weight.elemKey();
+    if (const Value* k = h.objKey(key); k && !(plainStrElem(*k) && k->s == key)) return std::make_shared<Value>(*k);
+    return nullptr;
+}
+
+void quantPairKey(Value& pair, const Value& h, const std::string& key, const Value& entry) {
+    if (!quantValueType(h.hashKind.str())) return;
+    auto el = quantElem(*h.hash(), key, entry);
+    if (!el) return;
+    pair.s = IStr(el->toStr());
+    pair.pairKeyRawM() = std::move(el);
 }
 
 } // namespace rakupp

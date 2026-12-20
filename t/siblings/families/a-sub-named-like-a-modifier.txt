@@ -1,0 +1,30 @@
+# `(7, without($x, 2))` with a `sub without` of the program's own was read as
+# `(7, without …)`, the statement modifier: a parse error, another answer, or,
+# for `while`, a loop without end. Found writing a law of RakuLaws, 2026-12-19.
+# The class: where a term is expected, a word with `(` right behind it is a
+# call — after a comma, an operator, an opening bracket, `=` or `return` — for
+# every word that also modifies a statement; the modifier stands after a term.
+=== if
+sub if($a, $b) { $a + $b }; my $x = 1; say (7, if($x, 2)).raku; sub f(*@a) { @a.sum }; say f($x.abs, if($x, 2)); say [1, if($x, 2), 3]; my @l = 1, if(2, 3); say @l; my $s = 10 + if($x, 2); say $s; say f if($x, 2), if(3, 4); my %h = k => if($x, 2); say %h;
+=== unless
+sub unless($a, $b) { $a + $b }; my $x = 1; say (7, unless($x, 2)).raku; sub f(*@a) { @a.sum }; say f($x.abs, unless($x, 2)); say [1, unless($x, 2), 3]; my @l = 1, unless(2, 3); say @l; my $s = 10 + unless($x, 2); say $s; say f unless($x, 2), unless(3, 4); my %h = k => unless($x, 2); say %h;
+=== while
+sub while($a, $b) { $a + $b }; my $x = 1; say (7, while($x, 2)).raku; sub f(*@a) { @a.sum }; say f($x.abs, while($x, 2)); say [1, while($x, 2), 3]; my @l = 1, while(2, 3); say @l; my $s = 10 + while($x, 2); say $s; say f while($x, 2), while(3, 4); my %h = k => while($x, 2); say %h;
+=== until
+sub until($a, $b) { $a + $b }; my $x = 1; say (7, until($x, 2)).raku; sub f(*@a) { @a.sum }; say f($x.abs, until($x, 2)); say [1, until($x, 2), 3]; my @l = 1, until(2, 3); say @l; my $s = 10 + until($x, 2); say $s; say f until($x, 2), until(3, 4); my %h = k => until($x, 2); say %h;
+=== for
+sub for($a, $b) { $a + $b }; my $x = 1; say (7, for($x, 2)).raku; sub f(*@a) { @a.sum }; say f($x.abs, for($x, 2)); say [1, for($x, 2), 3]; my @l = 1, for(2, 3); say @l; my $s = 10 + for($x, 2); say $s; say f for($x, 2), for(3, 4); my %h = k => for($x, 2); say %h;
+=== given
+sub given($a, $b) { $a + $b }; my $x = 1; say (7, given($x, 2)).raku; sub f(*@a) { @a.sum }; say f($x.abs, given($x, 2)); say [1, given($x, 2), 3]; my @l = 1, given(2, 3); say @l; my $s = 10 + given($x, 2); say $s; say f given($x, 2), given(3, 4); my %h = k => given($x, 2); say %h;
+=== when
+sub when($a, $b) { $a + $b }; my $x = 1; say (7, when($x, 2)).raku; sub f(*@a) { @a.sum }; say f($x.abs, when($x, 2)); say [1, when($x, 2), 3]; my @l = 1, when(2, 3); say @l; my $s = 10 + when($x, 2); say $s; say f when($x, 2), when(3, 4); my %h = k => when($x, 2); say %h;
+=== with
+sub with($a, $b) { $a + $b }; my $x = 1; say (7, with($x, 2)).raku; sub f(*@a) { @a.sum }; say f($x.abs, with($x, 2)); say [1, with($x, 2), 3]; my @l = 1, with(2, 3); say @l; my $s = 10 + with($x, 2); say $s; say f with($x, 2), with(3, 4); my %h = k => with($x, 2); say %h;
+=== without
+sub without($a, $b) { $a + $b }; my $x = 1; say (7, without($x, 2)).raku; sub f(*@a) { @a.sum }; say f($x.abs, without($x, 2)); say [1, without($x, 2), 3]; my @l = 1, without(2, 3); say @l; my $s = 10 + without($x, 2); say $s; say f without($x, 2), without(3, 4); my %h = k => without($x, 2); say %h;
+=== a-sub-of-the-program-in-more-places
+sub without($a) { "w$a" }; sub h() { return without(1) }; say h(); say (without(1), without(2)); say without(3) ~ without(4); say (True ?? without(5) !! 0); my &g = { without($_) }; say g(6); say (1, without(7), 2)[1]; say (a => without(8)); say without(9).chars; say [without(1)]; say { a => without(2) }<a>;
+=== the-modifiers-themselves
+my $x = 1; my $u; my @a = 1, 2; say 'a' if ($x); say 'b' unless ($u); say 'c', 'd' if ($x); say 'e' with ($x); say 'f' without ($u); say $_ for (@a); say 'g', $_ for (1, 2); say 'h' given ($x); $x++ while ($x < 5); say $x; $x-- until ($x < 2); say $x; my @l = (1, 2 if $x); say @l; my @m = (($_ if $_ > 1) for 1, 2); say @m; my @n = do for 1, 2 { $_ * 2 }; say @n; say (5 if 0), 'x';
+=== after-a-trailing-comma
+my @a = (1, 2, ) if 1; say @a; my $x = 3; say (1, do if $x { 4 }); my @c = 'a', do { 5 }; say @c;

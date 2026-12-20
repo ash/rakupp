@@ -620,6 +620,7 @@ bool valueEqv(const Value& a, const Value& b) {
                 return true;
             }
             if (a.hash()->size() != b.hash()->size()) return false;
+            if (Interpreter::isQuant(a)) return quantAccepts(a, b);   // (a weight is a number: 3 is 3.0 in a Mix)
             for (auto& kv : *a.hash()) { auto it = b.hash()->find(kv.first); if (it == b.hash()->end() || !valueEqv(kv.second, it->second)) return false; }
             return true;
         case VT::Pair:
@@ -4552,9 +4553,7 @@ Value coerceHash(const Value& v, bool store, bool objKeyed) {
         if (!(store && sourceKind)) h.hashKind = v.hashKind;
         if (v.hash()) {
             if (store && quant) {
-                bool setty = v.hashKind.rfind("Set", 0) == 0; // a Set's weights are all True
-                for (auto& kv : *v.hash())
-                    (*h.hash())[kv.first] = setty ? Value::boolean(true) : kv.second;
+                *h.hash() = quantAsPlain(v);
             }
             // an OBJECT hash stored into a plain one: its keys become Strs
             // (`my %n = %obj-hash` — Rakudo stringifies them)

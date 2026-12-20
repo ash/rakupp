@@ -1,0 +1,128 @@
+=== kinds-that-print-alike
+| 7
+| 22222
+| 222
+| 22
+| (2 1 1 0)
+[exit 0]
+=== looked-for
+| TrueFalseFalseFalseTrueFalseTrueFalseFalseTrue
+| TrueFalse(True False True)
+| TrueFalseFalseTrue
+[exit 0]
+=== a-string-that-looks-like-an-identity
+| 6
+| TrueTrueTrueTrue
+| FalseFalse
+| 002
+[exit 0]
+=== stores
+| 3 215
+| 22
+| (Num)
+| 2
+| IntStr
+| 2
+| (Int IntStr)
+[exit 0]
+=== a-hash-variable
+| 3
+| FalseFalse2
+| 20
+| 1
+| 210
+[exit 0]
+=== the-operators
+| 3112
+| 3
+| FalseTrueFalseTrue
+| 5
+| 3
+[exit 0]
+=== pairs-in-an-operand
+| (Int Str)
+| 1
+| (a => 3)
+| (2 => 4)
+| 2
+| 1
+[exit 0]
+=== hashes-made-into-one
+| 00
+| 212
+| 20
+| (42 => 3 42 => 4)
+[exit 0]
+=== which-of-a-set
+| FalseFalseTrue
+| FalseTrue
+| FalseFalse
+| FalseTrue
+| FalseValueObjAt
+[exit 0]
+=== the-hash-kinds-are-objects
+| TrueFalseFalseFalse
+| True
+| 21
+| 3
+[exit 0]
+=== sets-in-sets
+| TrueFalse2
+| 2
+| 2a
+[exit 0]
+=== handed-out
+| (Int Str)
+| (Int2 Str1)
+| (Int Str)
+| (Int Str)
+| 1
+| 22
+| 2
+[exit 0]
+=== written-out
+| Set(1 2 3)Set(10 2 9)Bag(1 3(2))
+| 143
+| Set(a b c)
+| Set(1 2 a b)
+| Set(1.5 True x)
+| 17
+[exit 0]
+=== enums-dates-and-types
+| 311
+| 21
+| 4True
+| 2
+| 2
+[exit 0]
+=== parameterized
+| 2True
+| 1TrueTrueInt
+| 2
+[exit 0]
+=== a-loop-over-one
+| 51
+| 52
+| 24
+| TrueFalse
+[exit 0]
+=== equality-and-matching
+| FalseTrueFalseFalseTrue
+| TrueFalse
+[exit 0]
+=== a-list-against-one
+| FalseTrueTrueTrueFalseTrueTrueTrue
+| TrueFalseTrueTrueTrue
+| TrueTrueFalseTrueFalse
+| TrueFalseTrueFalse
+| yes
+[exit 0]
+=== one-taken-off-and-put-on
+| ("3"1 21 31)
+| (21)
+| (23 51)
+| 4
+| ("1" "2" 2)
+| (3,).Seq
+| (3,).Seq
+[exit 0]

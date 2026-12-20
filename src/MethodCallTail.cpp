@@ -238,7 +238,7 @@ static Value bagHashAdd(const Value& inv, const ValueList& args) {
             if (it == inv.hash()->end()) (*inv.hash())[kv.first] = kv.second;
             else {
                 auto keep = it->second.pairKeyShared();
-                Value c = Value::integer(it->second.toInt() + kv.second.toInt());
+                Value c = rtAdd(it->second, kv.second);   // (exactly, past 2**63 too)
                 c.pairKeyRawM() = keep;
                 it->second = std::move(c);
             }
@@ -1534,13 +1534,7 @@ bool Interpreter::mapHashValues(MethodCall* mc, Value& out) {
                         if (said == 3) throw RedoEx{};
                         if (!valueEqv(slot, before) && h->count(k)) {
                             if (hk.empty()) (*h)[k] = vGuard.t == VT::Array ? elemAliasStore(vGuard, slot) : slot;
-                            else if (hk == "SetHash") { if (slot.truthy()) (*h)[k] = Value::boolean(true); else h->erase(k); }
-                            else if (hk == "BagHash") {
-                                long long n = slot.toInt();
-                                if (n <= 0) h->erase(k); else (*h)[k] = Value::integer(n);
-                            }
-                            else if (slot.toNum() == 0.0) h->erase(k);
-                            else (*h)[k] = slot;
+                            else quantPut(*h, hk, k, nullptr, slot);
                         }
                         if (said == 2) break;
                         if (said == 1) continue;
@@ -1986,25 +1980,29 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         // converters and `{Str}` must not collide with `{Int}` (DBIish). A
         // plain hash keeps Rakudo's ""-key for type objects.
         bool objKeyed = inv.objKeyed;
+        const bool quant = quantValueType(inv.hashKind.str()) != nullptr;
+        // (what one of them answers for an element it does not hold)
+        auto missing = [&] { return !quant ? Value::any() : inv.hashKind[0] == 'S' ? Value::boolean(false) : Value::integer(0); };
         // The payload index for a key. An OBJECT-KEYED hash indexes by IDENTITY,
         // so `1` and `"1"` stay two entries (sheet HM-04); a type object keeps
         // its parenthesised name, which the declaration paths also write.
-        auto kkey = [objKeyed](const Value& k) -> std::string {
-            return objKeyed ? objHashIndex(k) : k.toStr();
+        auto kkey = [objKeyed, quant, &inv](const Value& k) -> std::string {
+            return objKeyed ? objHashIndex(k) : quant ? hashSubKey(k, &inv) : k.toStr();
         };
         // (a Failure key throws, as `%h{$f}` does)
         if (!args.empty() && m.size() > 4 && m.compare(m.size() - 4, 4, "-KEY") == 0) detonateFailureKey(args[0]);
         if (m == "AT-KEY" && !args.empty()) {
             auto it = inv.hash()->find(kkey(args[0]));
-            return it != inv.hash()->end() ? it->second : Value::any();
+            return it != inv.hash()->end() ? it->second : missing();
         }
         if (m == "EXISTS-KEY" && !args.empty())
             return Value::boolean(inv.hash()->count(kkey(args[0])) > 0);
         if (m == "DELETE-KEY" && !args.empty()) {
             auto it = inv.hash()->find(kkey(args[0]));
-            if (it == inv.hash()->end()) return Value::any();
+            if (it == inv.hash()->end()) return missing();
             Value v = it->second; inv.hash()->erase(it); return v;
         }
+        if (m == "ASSIGN-KEY" && args.size() >= 2 && quant) { Value home = inv; return quantStore(home, args[0], args[1]); }
         if ((m == "ASSIGN-KEY" || m == "BIND-KEY") && args.size() >= 2) {
             const std::string k = kkey(args[0]);
             if (!objHashKeyType(inv).empty()) {
@@ -2697,7 +2695,6 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
     if (inv.t == VT::Regex && m == "ACCEPTS") // returns the Match (or Nil), sets $/
         return regexMatchOn(args.empty() ? Value::str("") : args[0], inv.s, &inv);
 
-    // quanthash smartmatch: same support with equal weights (topic coerced to
     // `.set` / `.unset` exist on SetHash ONLY — Set.^can('set') and
     // BagHash.^can('set') are both False in Rakudo, and roast checks .^can.
     // Both take a single (possibly listy) positional and return Nil.
@@ -2711,31 +2708,11 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             }
         return Value::nil();
     }
-    // the invocant's family — Set weights count as 1)
     if (inv.t == VT::Hash && m == "ACCEPTS" && !args.empty() &&
         (inv.hashKind == "Set" || inv.hashKind == "SetHash" ||
          inv.hashKind == "Bag" || inv.hashKind == "BagHash" ||
          inv.hashKind == "Mix" || inv.hashKind == "MixHash")) {
-        static const std::set<std::string> qk = {"Set","SetHash","Bag","BagHash","Mix","MixHash"};
-        Value other = args[0];
-        if (!(other.t == VT::Hash && other.hash() && qk.count(other.hashKind))) {
-            ValueList items = other.flatten();
-            bool mixK = inv.hashKind == "Mix" || inv.hashKind == "MixHash";
-            bool bagK = inv.hashKind == "Bag" || inv.hashKind == "BagHash";
-            other = makeBaggy(items, mixK ? "Mix" : bagK ? "Bag" : "Set", false);
-        }
-        auto wt = [](const Value& h, const std::string& k) -> double {
-            auto it = h.hash()->find(k);
-            if (it == h.hash()->end()) return 0.0;
-            return it->second.t == VT::Bool ? (it->second.b ? 1.0 : 0.0) : it->second.toNum();
-        };
-        bool eq = true;
-        if (!inv.hash() || !other.hash()) eq = (!inv.hash() || inv.hash()->empty()) && (!other.hash() || other.hash()->empty());
-        else {
-            for (auto& kv : *inv.hash())   if (wt(inv, kv.first) != wt(other, kv.first)) { eq = false; break; }
-            if (eq) for (auto& kv : *other.hash()) if (wt(inv, kv.first) != wt(other, kv.first)) { eq = false; break; }
-        }
-        return Value::boolean(eq);
+        return Value::boolean(quantAccepts(inv, args[0]));
     }
     // BagHash.remove(keys): takes ONE off each named key's count (removing the
     // key when it reaches zero) and answers Nil. Note this is NOT `.delete`,
@@ -2745,11 +2722,9 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
     if (inv.t == VT::Hash && inv.hash() && m == "remove" && inv.hashKind == "BagHash") {
         for (auto& a : args)
             for (auto& k : (a.t == VT::Array || a.t == VT::Range) ? a.flatten() : ValueList{a}) {
-                auto it = inv.hash()->find(baggyKeyStr(k));
-                if (it == inv.hash()->end()) continue;
-                double w = it->second.toNum() - 1;
-                if (w > 0) it->second = Value::integer((long long)w);
-                else inv.hash()->erase(it);
+                const std::string key = baggyKeyStr(k);
+                if (auto it = inv.hash()->find(key); it != inv.hash()->end())
+                    quantPut(*inv.hash(), "BagHash", key, baggyKey(k), rtSub(it->second, Value::integer(1)));
             }
         return Value::nil();
     }
@@ -2763,7 +2738,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             (args[1].t == VT::Array || args[1].t == VT::Range)) {
             ValueList ks = args[0].flatten(), vs = args[1].flatten(), pairs;
             for (size_t i = 0; i < ks.size(); i++)
-                pairs.push_back(Value::pair(ks[i].toStr(), i < vs.size() ? vs[i] : Value::any()));
+                { Value p = Value::pair("", i < vs.size() ? vs[i] : Value::any()); if (ks[i].t == VT::Str) p.s = ks[i].s; p.setPairKey(ks[i]); pairs.push_back(std::move(p)); }
             nv = makeBaggy(pairs, inv.hashKind, false);
         } else {
             ValueList items;
@@ -3809,7 +3784,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             };
             if (assoc) {
                 for (auto& kv : *inv.hash()) {
-                    Value key = kv.second.elemKey() ? *kv.second.elemKey() : Value::str(kv.first);
+                    const Value key = hashEntryKey(inv, kv.first, kv.second);
                     if (ar >= 2) emit({key, kv.second}); else emit({key});
                 }
                 return Value::str(out);
@@ -3857,7 +3832,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 for (auto& kv : *inv.hash()) {
                     if (!first) out += sep;
                     first = false;
-                    Value key = kv.second.elemKey() ? *kv.second.elemKey() : Value::str(kv.first);
+                    const Value key = hashEntryKey(inv, kv.first, kv.second);
                     out += keyOnly ? doSprintf(fmt, {key}) : doSprintf(fmt, {key, kv.second});
                 }
                 return Value::str(out);
@@ -4752,6 +4727,17 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             if (hit < items.size() && elemItems) itemizeScalar(items[hit]);
             return hit < items.size() ? answer(hit) : Value::nil(); // no match: Nil (like Rakudo)
         }
+        // How many to take out of a Set, a Bag or a Mix: all for `*` and Inf, what a
+        // block makes of `total`, never less than none, and a NaN is no number.
+        auto quantCount = [&](const Value& a, const Value& total) -> long long {
+            const bool asked = a.t == VT::Code;
+            const Value n = asked ? callCallable(a, ValueList{total}) : a;
+            if (n.t == VT::Num && std::isnan(n.n))
+                throwTyped("X::Numeric::CannotConvert", {{"target", "Int"}, {"source", "NaN"}}, "Cannot convert NaN to Int");
+            if (n.t == VT::Whatever || (n.t == VT::Type && n.s == "Whatever") || (n.t == VT::Num && std::isinf(n.n) && n.n > 0))
+                return LLONG_MAX;
+            return std::max(0LL, n.toInt());
+        };
         if ((m == "pickpairs" || m == "grabpairs") && inv.t == VT::Hash && inv.hash() &&
             (inv.hashKind == "Set" || inv.hashKind == "SetHash" ||
              inv.hashKind == "Bag" || inv.hashKind == "BagHash" ||
@@ -4764,13 +4750,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     "Cannot call 'grabpairs' on an immutable '" + inv.hashKind + "'"};
             std::vector<std::string> keys;
             for (auto& kv : *inv.hash()) keys.push_back(kv.first);
-            long long n = 1;
-            if (!args.empty())
-                n = (args[0].t == VT::Whatever || (args[0].t == VT::Num && std::isinf(args[0].n)))
-                  ? (long long)keys.size()
-                  : args[0].t == VT::Code ? std::max(0LL, callCallable(args[0], ValueList{Value::integer((long long)keys.size())}).toInt())
-                  : args[0].toInt();
-            if (n > (long long)keys.size()) n = (long long)keys.size();
+            const long long n = args.empty() ? 1 : quantCount(args[0], Value::integer((long long)keys.size()));
             Value out = Value::array(); out.isList = true; out.s = "Seq";
             for (long long k = 0; k < n && !keys.empty(); k++) {
                 size_t i = (size_t)(randDouble() * keys.size());
@@ -4778,7 +4758,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 std::string key = keys[i]; keys.erase(keys.begin() + i);
                 const Value& w = (*inv.hash())[key];
                 out.arr()->push_back(Value::pair(key, w));
-                out.arr()->back().pairKeyRawM() = w.elemKey();   // its key is the element, not "3"
+                quantPairKey(out.arr()->back(), inv, key, w);   // its key is the element, not "3"
                 if (m == "grabpairs") inv.hash()->erase(key);
             }
             if (args.empty()) return out.arr()->empty() ? Value::nil() : (*out.arr())[0];
@@ -4788,10 +4768,6 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             (inv.hashKind == "Set" || inv.hashKind == "SetHash" ||
              inv.hashKind == "Bag" || inv.hashKind == "BagHash" ||
              inv.hashKind == "Mix" || inv.hashKind == "MixHash")) {
-            // a NaN count is no count at all
-            if (!args.empty() && args[0].t == VT::Num && std::isnan(args[0].toNum()))
-                throwTyped("X::Numeric::CannotConvert",
-                           {{"target", "Int"}, {"source", "NaN"}}, "Cannot convert NaN to Int");
             // .grab = .pick that CONSUMES: each draw removes one unit of weight
             if (inv.hashKind == "Set" || inv.hashKind == "Bag" || inv.hashKind == "Mix")
                 throw RakuError{Value::typeObj("X::Immutable"),
@@ -4799,17 +4775,9 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             if (inv.hashKind == "MixHash")   // a Failure, as Rakudo's (rakudo#2109)
                 return armedFailure("X::AdHoc", ".grab is not supported on a MixHash");
             bool one = args.empty();
-            bool all = !args.empty() && (args[0].t == VT::Whatever ||
-                                         (args[0].t == VT::Num && std::isinf(args[0].n)));
-            long long want = one ? 1 : all ? -1 : args[0].toInt();
-            // `.grab(* / 2)` — a Callable is handed the total weight
-            if (!one && !all && args[0].t == VT::Code) {
-                ValueList none;
-                Value tot = methodCall(inv, "total", none);
-                want = callCallable(args[0], ValueList{tot}).toInt();
-            }
+            const long long want = one ? 1 : quantCount(args[0], quantTotal(inv));   // (`.grab(* / 2)`: of the total)
             Value out = Value::array(); out.isList = true; out.s = "Seq";
-            for (long long k = 0; want < 0 || k < want; k++) {
+            for (long long k = 0; k < want; k++) {
                 double total = 0;
                 for (auto& kv : *inv.hash())
                     total += inv.hashKind == "SetHash" ? 1.0 : kv.second.toNum();
@@ -4824,7 +4792,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 }
                 if (key.empty() && !inv.hash()->empty()) key = inv.hash()->begin()->first;
                 if (key.empty()) break;
-                const auto elem = (*inv.hash())[key].elemKey();   // the element behind the key
+                const auto elem = quantElem(*inv.hash(), key, (*inv.hash())[key]);   // the element behind the key
                 out.arr()->push_back(elem ? *elem : Value::str(key));
                 if (inv.hashKind == "SetHash") inv.hash()->erase(key);
                 else {
@@ -4877,8 +4845,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 if (m == "pick" && inv.hashKind.rfind("Mix", 0) == 0) // Mix has no .pick — weights aren't multiplicities
                     throw RakuError{Value::typeObj("X::AdHoc"),
                         "Cannot .pick from a " + inv.hashKind + "; use .roll instead"};
-                if (!args.empty() && args[0].t == VT::Num && std::isnan(args[0].n))
-                    throw RakuError{Value::typeObj("X::AdHoc"), "Cannot coerce NaN to an Int"};
+                if (!args.empty() && args[0].t == VT::Num && std::isnan(args[0].n)) quantCount(args[0], Value::integer(0));
                 // element, weight — the ELEMENT, not the map key: a quanthash keys
                 // by identity (`Str|a`), so drawing the key would hand back that
                 // identity string instead of the value that was put in.
@@ -4887,8 +4854,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 for (auto& kv : *inv.hash()) {
                     double w = setty.count(inv.hashKind) ? 1.0 : kv.second.toNum();
                     if (w > 0) {
-                        pool.push_back({kv.second.elemKey() ? *kv.second.elemKey()
-                                                            : Value::str(kv.first), w});
+                        pool.push_back({hashEntryKey(inv, kv.first, kv.second), w});
                         total += w;
                     }
                 }
@@ -4939,9 +4905,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 }
                 double totalUnits = 0; for (auto& pw : pool) totalUnits += setty.count(inv.hashKind) ? 1 : std::ceil(pw.second);
                 // .pick(&calc) applies the Callable to the total weight (`$b.total`)
-                long long n = all ? (long long)totalUnits
-                    : args[0].t == VT::Code ? std::max(0LL, callCallable(args[0], ValueList{Value::number(total)}).toInt())
-                    : args[0].toInt();
+                const long long n = all ? (long long)totalUnits : quantCount(args[0], quantTotal(inv));
                 Value out = Value::array(); out.isList = true; out.s = "Seq";
                 if (m == "pick") { // without replacement: consume one unit of weight per draw
                     for (long long i = 0; i < n; i++) {
@@ -5474,8 +5438,15 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         if ((m == "hash" || m == "Hash") && inv.t == VT::Hash &&
             (inv.hashKind.rfind("Set", 0) == 0 || inv.hashKind.rfind("Bag", 0) == 0 ||
              inv.hashKind.rfind("Mix", 0) == 0)) {
-            Value h = Value::makeHash();
-            if (inv.hash()) *h.hash() = *inv.hash();
+            // (an object hash, as Rakudo's: 1 and "1" stay two keys)
+            Value h = Value::makeHash(); h.objKeyed = true;
+            h.ofTypeM() = m == "Hash" ? "Any,Mu" : inv.hashKind[0] == 'S' ? "Bool,Mu" : inv.hashKind[0] == 'B' ? "UInt,Mu" : "Real,Mu";
+            if (inv.hash()) for (auto& kv : *inv.hash()) {
+                const Value el = hashEntryKey(inv, kv.first, kv.second);
+                Value w = inv.hashKind[0] == 'S' ? Value::boolean(true) : kv.second;
+                w.setPairKey(el);
+                (*h.hash())[objHashIndex(el)] = std::move(w);
+            }
             return h;
         }
         // %h.hash() is the hash itself — out of its Scalar: `$x.Hash` is `{…}`, not `${…}`
@@ -5492,7 +5463,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         if (m == "Map" && inv.t == VT::Hash) { // %h.Map — an immutable view (detached copy)
             if (inv.hashKind == "Map") return inv; // a Map's .Map is the Map ITSELF, not a copy
             Value h = Value::makeHash();
-            if (inv.hash()) *h.hash() = *inv.hash();
+            if (inv.hash()) *h.hash() = quantValueType(inv.hashKind.str()) ? quantAsPlain(inv) : *inv.hash();
             // …and a Map's values are BARE: the Hash's Scalar containers do not come
             // along (`Foo.new(|%args.Map)` fills `has @.a` from the Array; S32-hash/map.t)
             if (h.hash()) for (auto& kv : *h.hash()) kv.second.itemized = false;
@@ -5541,6 +5512,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 if (a.t == VT::Pair && a.namedArg) continue;
                 if (a.t == VT::Pair) { flat.push_back(a); continue; }
                 if (a.t == VT::Hash && a.hash()) {
+                    if (!a.hashKind.empty() && quantValueType(a.hashKind.str())) { flat.push_back(a); continue; }   // (a Bag is one item)
                     for (auto& kv : *a.hash()) flat.push_back(Value::pair(kv.first, kv.second));
                     continue;
                 }
@@ -5766,18 +5738,10 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                             (cat ? "categorization" : "classification")};
                     }
                     if (mode == 1) {
-                        Value& slot = (*inv.hash())[c.toStr()];
-                        if (baggy) {
-                            // A MixHash's weights are Real, not necessarily Num:
-                            // adding one to an Int weight (or to nothing) keeps
-                            // the Int, so the mix reads `"cat2" => 2`, not
-                            // `2e0` (roast S32-list/classify-list.t).
-                            if (inv.hashKind == "BagHash" ||
-                                slot.t == VT::Int || !slot.isNumeric())
-                                slot = Value::integer((slot.t == VT::Int ? slot.i : 0) + 1);
-                            else
-                                slot = applyArith("+", slot, Value::integer(1));
-                        } else {
+                        // (one more of it: a MixHash's 2 stays an Int, roast S32-list/classify-list.t)
+                        if (isMutableQuantHash(inv)) { Value home = inv; quantStep(home, c, true, true); }
+                        else {
+                            Value& slot = (*inv.hash())[c.toStr()];
                             if (slot.t != VT::Array || !slot.arr()) { slot = Value::array(); slot.itemized = true; }
                             slot.arr()->push_back(sv);
                         }

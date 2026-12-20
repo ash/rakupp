@@ -203,6 +203,19 @@ void           bigStackClose(std::uintptr_t h);
 // everything else on its identity, so `42`, `"42"` and `<42>` are three elements.
 std::string whichOf(const Value& v);
 std::string baggyKeyStr(const Value& v);
+std::string strElemKey(std::string s);      // …for a plain Str's text
+std::string pairElemKey(const Value& p);    // …for the key of a Pair
+std::shared_ptr<Value> quantElem(const ValueHash& h, const std::string& key, const Value& weight); // the element back
+const char* quantValueType(const std::string& kind);   // (BuiltinsShared.h)
+ValueHash quantAsPlain(const Value& q);      // …and its entries as a plain Hash has them, by what the elements say
+// What one answers for an element it does not hold, whatever type its elements
+// are declared (the `ofType` of one is its KEY type)
+inline Value quantMissing(const Value& q) { return q.hashKind[0] == 'S' ? Value::boolean(false) : Value::integer(0); }
+bool quantAccepts(const Value& q, const Value& topic);   // `$topic ~~ $q`
+Value quantTotal(const Value& q);           // the number of a Set, Bag or Mix: its weights added up, exactly
+Value quantWeight(Value w, bool mix);       // what a Bag or a Mix makes of a weight; refuses what is none
+bool quantPut(ValueHash& h, const std::string& kind, const std::string& key,   // one weight into a *Hash kind
+              const std::shared_ptr<Value>& elem, const Value& weight);
 Value emptyQuantSingleton(const std::string& kind);   // the one empty Set/Bag/Mix
 Value makeBaggy(const ValueList& items, const std::string& kind,
                 bool pairsAsElements = false); // Set/Bag/Mix builder (Builtins.cpp)
@@ -3559,7 +3572,8 @@ public:
     // nowhere to land and Rakudo refuses it — see the definition.
     static bool immutableLoopSource(const Expr* listExpr);
     // …and the readers that walk such a source with a block (`(1, 2).map({ … })`)
-    static bool bareReaderShape(const MethodCall* mc);
+    // (1: from the syntax; 2: `$b.values.map({ … })`, once $b is a Set, Bag or Mix)
+    static int bareReaderShape(const MethodCall* mc);
     static void bareReaderBlocks(ValueList& args);
     void refuseRwOverBareValues(const ForStmt* fs);   // `for 1..3 <-> $x` (X::Parameter::RW)
     bool infixOneArgForm(const std::string& op, const Value& a, Value& out);   // `&infix:<->(10)` is 10
@@ -3568,6 +3582,10 @@ public:
     bool importedBuiltinSym(Env* f, const std::string& key, Value& out);   // `use Test`'s &ok in MY::
     void importedBuiltinSyms(Env* f, std::vector<std::pair<std::string, Value>>& out);
     bool immutableQuantSource(const Expr* listExpr);
+    bool holdsFixedQuant(const Expr* e);   // a name that holds a Set, a Bag or a Mix
+    bool bareValueArg(const Expr* ae);     // an argument that names a value, by what its variable holds now
+    static bool isQuant(const Value& v) { return v.t == VT::Hash && v.hash() && !v.hashKind.empty() && quantValueType(v.hashKind.str()); }
+    static bool isFixedQuant(const Value& v) { return v.t == VT::Hash && v.hash() && (v.hashKind == "Set" || v.hashKind == "Bag" || v.hashKind == "Mix"); }
     // The containers behind `for $a, $b, $c` — likewise.
     bool scalarListAlias(Expr* listExpr, std::vector<Value*>& slots);
     // The container an expression names, its value evaluated once, and the loops
@@ -3696,6 +3714,7 @@ public:
     // The shared container walk of the hyper-unary forms; the callers supply
     // only the leaf operation.
     Value hyperWalk(Value& v, const std::function<Value(Value&)>& leaf);
+    Value quantStep(Value& q, Value k, bool up, bool postfix);
     Value hyperQuantWeights(const Value& inv, const std::function<Value(const Value&)>& f);
     Value hyperUnary(const std::string& op, Value v);       // -«(…), --«%h — deep prefix
     Value hyperPostfixApply(const std::string& op, Value v); // @a»++, %h»!, (2,3)»i — deep postfix

@@ -754,7 +754,8 @@ static inline Value hashToPairs(const Value& v) {
     bool setty = v.hashKind == "Set" || v.hashKind == "SetHash";
     for (auto& kv : *v.hash()) {
         Value p = setty ? Value::pair(kv.first, Value::boolean(true)) : hashEntryPair(v, kv.first, kv.second);
-        p.pairKeyRawM() = kv.second.elemKey(); // Set/Bag/Mix: recover the element's original type
+        if (setty) quantPairKey(p, v, kv.first, kv.second);
+        else if (!p.hasPairKey()) p.pairKeyRawM() = kv.second.elemKey();
         out.arr()->push_back(std::move(p));
     }
     return out;
@@ -1734,13 +1735,16 @@ struct SetReps {
     // a cell noted for `k`, or null
     const std::shared_ptr<Value>* find(const std::string& k);
 };
-std::map<std::string, double> setWeights(const Value& v, int tier, SetReps& reps);
+// (Values, not doubles: the weights of a Mix are Rats as often as not, and those
+// of a Bag do not stop at 2**53)
+using SetWeights = std::map<std::string, Value>;
+SetWeights setWeights(const Value& v, int tier, SetReps& reps);
 static inline bool isMutableQuantHash(const Value& v) {
     return v.t == VT::Hash && (v.hashKind == "SetHash" || v.hashKind == "BagHash" ||
                                v.hashKind == "MixHash");
 }
 // wrap a weight map as the tier's type (Set / Bag / Mix, or their Hash twins)
-Value setWrap(const std::map<std::string, double>& res, int tier, bool mut, SetReps& reps);
+Value setWrap(const SetWeights& res, int tier, bool mut, SetReps& reps);
 // the empty Set / Bag / Mix of a tier: what an operator answers for no operands
 Value setEmpty(int tier);
 static inline int setOpMinTier(const std::string& op) {

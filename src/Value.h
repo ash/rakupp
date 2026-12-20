@@ -2116,6 +2116,9 @@ inline void elementItem(Value& v) {
 inline Value itemizedScalar(Value v) { itemizeScalar(v); return v; }
 inline Value unitemized(Value v) { if (v.t == VT::Array || v.t == VT::Hash) v.itemized = false; return v; }
 
+// The pair of a Set's, a Bag's or a Mix's entry is keyed by the ELEMENT, and what
+// it says is the element's Str: the key the entry is kept under is never shown.
+void quantPairKey(Value& pair, const Value& h, const std::string& key, const Value& entry);   // (Which.cpp)
 // The Pair a hash hands out for one of its entries (`.pairs`, iteration, `my @a
 // = %h`). A plain Hash's Pair holds the entry's own CONTAINER — `.value = 42`
 // writes the hash, and a later `%h<k> = 5` shows through the Pair, as Rakudo's
@@ -2135,6 +2138,7 @@ inline Value hashEntryPair(const Value& h, const std::string& key, Value& entry)
         // the mutable QuantHashes keep the old copy-and-allow
         if (h.hashKind == "Map" || h.hashKind == "Set" || h.hashKind == "Bag" || h.hashKind == "Mix")
             p.pairValRO = true;
+        if (!h.hashKind.empty() && h.hash()) quantPairKey(p, h, key, entry);
     }
     return p;
 }

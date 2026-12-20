@@ -3768,7 +3768,16 @@ Value Interpreter::hyperCore(Value& l, Value& r, bool strictL, bool strictR,
                        const Value& src) -> Value {
         if (src.t == VT::Hash && settyKinds.count(src.hashKind)) {
             ValueList pl;
-            for (auto& kv : pairs) pl.push_back(Value::pair(kv.first, kv.second));
+            for (auto& kv : pairs) {   // (the key is the element, which either side may hold)
+                pl.push_back(Value::pair(kv.first, kv.second));
+                const Value& at = src.hash()->count(kv.first) ? src : r;
+                if (at.t == VT::Hash && at.hash()) {
+                    auto it = at.hash()->find(kv.first);
+                    if (it != at.hash()->end() && quantValueType(at.hashKind.str()))
+                        pl.back().pairKeyRawM() = quantElem(*at.hash(), kv.first, it->second);
+                    else if (const Value* ok = at.hash()->objKey(kv.first)) pl.back().pairKeyRawM() = std::make_shared<Value>(*ok);
+                }
+            }
             return makeBaggy(pl, src.hashKind);
         }
         Value out = Value::makeHash();
@@ -3778,7 +3787,12 @@ Value Interpreter::hyperCore(Value& l, Value& r, bool strictL, bool strictR,
         // Hash[Any,Any]. Only hashKind travelled, so every result came back a
         // plain Hash.
         if (src.t == VT::Hash) { out.ofTypeM() = src.ofType(); out.objKeyed = src.objKeyed; }
-        for (auto& kv : pairs) (*out.hash())[kv.first] = kv.second;
+        for (auto& kv : pairs) {
+            (*out.hash())[kv.first] = kv.second;
+            const Value* ok = src.t == VT::Hash ? src.hash()->objKey(kv.first) : nullptr;
+            if (!ok && r.t == VT::Hash && r.hash()) ok = r.hash()->objKey(kv.first);
+            if (ok) out.hash()->setObjKey(kv.first, *ok);
+        }
         return out;
     };
     bool lHash = l.t == VT::Hash && l.hash();

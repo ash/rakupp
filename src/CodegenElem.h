@@ -27,6 +27,11 @@ inline std::string keptStore(const std::string& place) {
                                           : "return " + place + ".kept(std::move(__kv));";
 }
 // The container's name, for a refusal's message
+// A text literal; the key of `%h<42>` is an IntStr, made once (StrLit::numWord)
+inline std::string strLitCode(const StrLit* s, const std::string& quoted) {
+    const std::string text = "Value::str(" + quoted + ")";
+    return s->numWord ? "([]() -> const Value& { static const Value v = valAllomorph(" + text + "); return v; }())" : text;
+}
 inline std::string elemName(const Index* ix) { return containerNameOf(ix->base.get(), ix->isHash ? '%' : '@'); }
 inline std::string stepOpName(const Unary* u) { return std::string(u->postfix ? "postfix" : "prefix") + ":<" + u->op + ">"; }
 // The place itself: '=' is for an assignment, 'w' for `op=` and the steps, 0

@@ -1325,10 +1325,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             // — a Rat stays a Rat. A double accumulator's rounding depended on
             // iteration order: 0.3 + 0.5 + … printed 13.6 in one order and
             // 13.599999999999998 in another. Rakudo is exact here.
-            if (isSet) return Value::integer((long long)inv.hash()->size());
-            Value t = Value::integer(0);
-            for (auto& kv : *inv.hash()) t = rtAdd(t, kv.second);
-            return t;
+            return quantTotal(inv);
         }
         // (an engine object kept in a hash is ONE thing: `DateTime.new(0).elems` is 1)
         if (m == "elems") return Value::integer(opaqueHashKind(inv.hashKind) ? 1 : (long long)inv.hash()->size());
