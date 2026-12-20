@@ -1555,9 +1555,10 @@ bool Interpreter::mapHashValues(MethodCall* mc, Value& out) {
 
 // The elements `.append(LIST)` / `.prepend(LIST)` add: a FINITE lazy list is
 // read to its end first, since its buffer holds only what was pulled — a map
-// a routine returned appended nothing. (An endless one was refused already.)
+// a routine returned appended nothing, and so did a gather or `$fh.lines(2, :close)`,
+// whose handle then stayed open. (An endless one was refused already.)
 static ValueList soleListElems(Interpreter& I, const Value& lst) {
-    if (lst.ext()) I.drainIfFiniteLazy(lst);
+    if (lst.ext()) I.drainWholeLazy(lst);
     return *lst.arr();
 }
 

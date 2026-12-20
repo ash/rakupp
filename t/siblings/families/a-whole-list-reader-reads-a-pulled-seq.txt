@@ -1,0 +1,99 @@
+# `@l.append: $fh.lines(2, :close)` appended nothing and left the handle open,
+# so roast S16-io/lines.t's test 155 ran out of file descriptors under the
+# default `ulimit -n 256`; `@l.append: gather { … }` appended nothing too.
+# .append and .prepend read their sole list as far as it had been pulled, and
+# a Seq filled by pulling (a gather, a handle's or a path's .lines, a pipe)
+# had not been pulled at all. Found 2026-12-21.
+# The class: whatever reads a whole list reads a Seq filled by pulling to its
+# end, and a `:close` handle is closed once it is read — for every list
+# method and operator that needs all the elements, and for each pulled source.
+=== append
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; my @l = 0; @l.append: g; say @l; my @m = 0; @m.append: fl2; say @m; my @n; @n.append: fl; say @n.elems
+=== prepend
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; my @l = 0; @l.prepend: g; say @l; my @m = 0; @m.prepend: fl2; say @m
+=== append-closes
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; my $h = open($f); my @l; @l.append: $h.lines(2, :close); say $h.opened; $h = open($f); @l.append: $h.lines(:close); say $h.opened
+=== prepend-closes
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; my $h = open($f); my @l; @l.prepend: $h.lines(2, :close); say $h.opened
+=== path-lines-append
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; my @l; for ^300 { @l.append: $f.IO.lines(2) }; say @l.elems; my @m; for ^300 { @m.append: $f.IO.lines }; say @m.elems
+=== assign-and-slip
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; my @a = g; say @a; my @b = fl2; say @b; my @c; @c.push: |g; say @c; my @d; @d.unshift: |fl2; say @d
+=== splice
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; my @s = 0, 9; @s.splice(1, 0, g); say @s; my @t = 0, 9; @t.splice(1, 0, fl2); say @t
+=== hash-append
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; my %h; %h.append: (g).map({ $_ => 1 }); say %h.keys.sort; my %i = a => 1; %i.append: fl2.map({ $_ => 0 }); say %i.keys.sort
+=== folds
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; say g.sum, ' ', g.join(','), ' ', g.elems, ' ', g.minmax, ' ', g.tail; say fl.join(','), ' ', fl.elems, ' ', fl2.tail
+=== reorderings
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; say g.reverse, g.sort({ -$_ }), g.unique; say fl.sort, fl.reverse.head
+=== quanthashes
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; say g.Set.elems, ' ', g.Bag.total, ' ', fl.Set.elems
+=== operators
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; say [+] g(); say (g() Z fl2()); say (g() X~ <a>); say flat(g(), fl2()); say roundrobin(g(), fl2())
+=== classify
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; say g.classify(* %% 2).sort; say fl.categorize(*.chars).keys.sort
+=== rotor-batch
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; say g.rotor(2, :partial); say fl.batch(3)
+=== array-and-list
+my $f = $*TMPDIR.add("pulled-seq-$*PID.txt"); $f.spurt("foo
+bar
+ber
+meow
+"); sub g { gather { take 1; take 2; take 3 } }; sub fl { open($f).lines(:close) }; sub fl2 { open($f).lines(2, :close) }; say g.Array; say fl2.List; say g.list.elems; say $(fl).elems

@@ -461,7 +461,7 @@ void Interpreter::registerBuiltinsPart5() {
         // ran none of its transforms).
         std::function<void(const Value&, bool)> deeper = [&](const Value& x, bool ofArray) {
             if (x.t == VT::Array && x.arr() && !x.itemized && !ofArray) {
-                I.drainIfFiniteLazy(x);
+                I.drainWholeLazy(x);
                 for (auto& e : *x.arr()) deeper(e, !x.isList);
             }
             else if (x.t == VT::Range) for (auto& e : x.flatten()) out.arr()->push_back(e);
@@ -480,7 +480,7 @@ void Interpreter::registerBuiltinsPart5() {
             // a shaped array contributes its leaves: `flat @a[3;2]` is six values
             if (isMultiDimShaped(v)) { for (auto& e : shapedLeaves(v)) out.arr()->push_back(e); continue; }
             if (v.t == VT::Array && v.arr()) {
-                I.drainIfFiniteLazy(v);
+                I.drainWholeLazy(v);   // (a gather or a handle's lines too: `flat(gather …)` was empty)
                 for (auto& e : *v.arr()) deeper(e, !v.isList);
                 continue;
             }

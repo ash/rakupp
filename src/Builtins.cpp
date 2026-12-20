@@ -5,6 +5,7 @@
 #include "PlainFill.h"
 #include "Sandbox.h"
 #include "ChildSignals.h"
+#include <cerrno>
 
 namespace rakupp {
 void refuseNonBlobWrite(Interpreter& I, const ValueList& args, const char* param, bool concrete);   // (MethodCallPart1b.cpp)
@@ -3291,8 +3292,14 @@ long long graphemeCount(std::string_view s) {
     // call failed, which Rakudo's own X::AdHoc cannot say. The JS lane names it
     // the same (js-rt/70-host.js); the two have to agree or a program catches
     // different things on the two backends.
+    // …and the reason is the one an open gives now: with every descriptor in use
+    // it is "Too many open files", not a missing file (roast S16-io/lines.t
+    // under `ulimit -n 256`). A file that opens after all keeps the old reason.
+    int err = ENOENT;
+    if (std::FILE* f = std::fopen(path.c_str(), "rb")) std::fclose(f);
+    else if (errno) err = errno;
     throw RakuError{Value::typeObj("X::IO::Open"),
-                    "Failed to open file " + abs + ": No such file or directory"};
+                    "Failed to open file " + abs + ": " + std::strerror(err)};
 }
 
 std::string canonEncodingName(const std::string& name, bool* known) {

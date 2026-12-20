@@ -3199,6 +3199,13 @@ public:
     void materializeLazy(const Value& v, size_t n);
     static constexpr size_t kDrainAll = (size_t)-1;
     void drainIfFiniteLazy(const Value& v);         // …all of it, when the list is lazy but finite
+    // …and for a reader that needs EVERY element (`.append`, `flat`): a stream or a
+    // gather is read to its end too, which drainIfFiniteLazy leaves to a loop that pulls
+    void drainWholeLazy(const Value& v) {
+        if (!(v.t == VT::Array && v.ext() && v.arr())) return;
+        auto* st = static_cast<LazySeqState*>(v.ext().get());
+        if (!st->exhausted && !st->infinite && !st->overEndless) materializeLazy(v, kDrainAll);
+    }
     // The source a one-argument map or grep reads without a snapshot of it
     // (a plain Array's own elements, an Int Range counted out), or the invocant
     // itself (MethodCallTail.cpp)

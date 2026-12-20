@@ -1,0 +1,66 @@
+=== append
+| [0 1 2 3]
+| [0 foo bar]
+| 4
+[exit 0]
+=== prepend
+| [1 2 3 0]
+| [foo bar 0]
+[exit 0]
+=== append-closes
+| False
+| False
+[exit 0]
+=== prepend-closes
+| False
+[exit 0]
+=== path-lines-append
+| 600
+| 1200
+[exit 0]
+=== assign-and-slip
+| [1 2 3]
+| [foo bar]
+| [1 2 3]
+| [foo bar]
+[exit 0]
+=== splice
+| [0 1 2 3 9]
+| [0 foo bar 9]
+[exit 0]
+=== hash-append
+| (1 2 3)
+| (a bar foo)
+[exit 0]
+=== folds
+| 6 1,2,3 3 1..3 3
+| foo,bar,ber,meow 4 bar
+[exit 0]
+=== reorderings
+| (3 2 1)(3 2 1)(1 2 3)
+| (bar ber foo meow)meow
+[exit 0]
+=== quanthashes
+| 3 3 4
+[exit 0]
+=== operators
+| 6
+| ((1 foo) (2 bar))
+| (1a 2a 3a)
+| (1 2 3 foo bar)
+| ((1 foo) (2 bar) (3))
+[exit 0]
+=== classify
+| (False => [1 3] True => [2])
+| (3 4)
+[exit 0]
+=== rotor-batch
+| ((1 2) (3))
+| ((foo bar ber) (meow))
+[exit 0]
+=== array-and-list
+| [1 2 3]
+| (foo bar)
+| 3
+| 4
+[exit 0]

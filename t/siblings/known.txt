@@ -227,7 +227,6 @@ seq-drain/k-gather-push
 seq-drain/k-produce
 seq-drain/mp1
 seq-drain/sm-append-gather
-seq-drain/sm-append-gather-big
 seq-drain/sm-minpairs
 shadow-class/Int-class-sig
 shadow-class/Int-my-class-sig
