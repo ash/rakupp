@@ -51,8 +51,8 @@ built. The deck lives in [presentation/](presentation/): the interactive
   United Kingdom.
 - **Site:** <https://act.yapc.eu/lpw2026/> —
   [talk 8059](https://act.yapc.eu/lpw2026/talk/8059).
-- **Slides:** [RakuPP.pdf](https://github.com/ash/talks/blob/main/LWP2026/RakuPP.pdf)
-  in [ash/talks](https://github.com/ash/talks/tree/main/LWP2026).
+- **Slides:** [RakuPP.pdf](https://github.com/ash/talks/blob/main/LPRW2026/RakuPP.pdf)
+  in [ash/talks](https://github.com/ash/talks/tree/main/LPRW2026).
 
 The written introduction is the announcement post:
 [Raku++ — the fastest Raku compiler](https://andrewshitov.com/2026/07/13/raku-the-fastest-raku-compiler/).
