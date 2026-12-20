@@ -2802,7 +2802,7 @@ struct Codegen {
             case NK::RegexLit: {
                 requireEngineOnlyRegex(static_cast<RegexLit*>(e)->pattern, "a regex");
                 std::string topic = topics.empty() ? "RT.dynVar(\"$_\")" : topics.back();
-                return "RT.regexMatch((" + topic + ").toStr(), " + cesc(static_cast<RegexLit*>(e)->pattern) + ")";
+                return "RT.regexMatchOn(" + topic + ", " + cesc(static_cast<RegexLit*>(e)->pattern) + ")";
             }
             case NK::SubstLit: { // bare s/// (or tr///): mutates the topic, like `$_ ~~ s///`
                 auto* sub = static_cast<SubstLit*>(e);
@@ -3163,7 +3163,7 @@ struct Codegen {
                     // (the interpreter's own: a junction autothreads, a list matches by element)
                     auto* rl = static_cast<RegexLit*>(b->rhs.get());
                     return "RT.regexLitMatch(" + cesc(b->op) + ", " + ex(b->lhs.get()) + ", " +
-                           cesc(rl->pattern) + ", " + (rl->isM ? "true" : "false") + ")";
+                           cesc((rl->declKind == "rule" ? ":r :s " : rl->declKind == "token" ? ":r " : "") + rl->pattern) + ", " + (rl->isM ? "true" : "false") + ")";
                 }
                 // substitution: `$x ~~ s/pat/repl/` (and tr///, S///) — one runtime call
                 // that mutates the target through its lvalue like the interpreter does

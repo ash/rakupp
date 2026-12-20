@@ -63,7 +63,7 @@ struct GrammarHooks;
 struct ParseNode;
 class Regex;
 struct RxCursorCall;
-class Regex;
+struct RxPlan;   // RegexPlan.cpp: what every match of one regex has in common, worked out once
 // …and the one src/Regex.h declares for a lexical token's compiled pattern
 using LexRegexLookup = std::function<std::shared_ptr<const Regex>(const std::string& name)>;
 using SubResolver = std::function<bool(const std::string& name, const std::string& subj,
@@ -4532,6 +4532,18 @@ public:
     Value regexMatch(const std::string& subject, std::string_view pattern,
                      const Value* rxVal = nullptr,
                      const std::string& declKind = std::string());
+    // The same for a subject still in its Value, whose text the Match then
+    // shares; and the bare answer, for a caller that keeps no Match and
+    // publishes no `$/`. All of them run a prepared regex where there can be
+    // one (RegexPlan.cpp).
+    Value regexMatchOn(const Value& topic, std::string_view pattern, const Value* rxVal = nullptr, bool all = false);
+    bool regexMatchPrepared(const Value& topic, std::string_view pattern, const Value* rxVal, bool all, Value& out);
+    bool regexAccepts(const Value& topic, std::string_view pattern, const Value* rxVal = nullptr);
+    const RxPlan* rxPlanFor(std::string_view pattern, const Value* rxVal, const std::string& declKind);
+    Value runRxPlan(const RxPlan& p, const std::string& subject, const CowStr* held, bool all = false);
+    // The Match of one finished search, captures and all.
+    static Value matchFromSearch(const RxMatch& m, const std::string& subject,
+                                 const std::shared_ptr<std::string>& origStr);
     // The `<NAME>` subrule resolver over the lexical `my regex/token/rule`
     // table, shared by `~~` and by the occurrence scanner behind
     // subst/comb/split/match. `lexNames` and `useHooks` belong to the caller

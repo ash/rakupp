@@ -2865,7 +2865,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             auto hits = [&](const Value& t, const Value& v) {
                 ValueList one{v};
                 if (t.t == VT::Code) return predAnswerTruthy(*this, callCallable(t, one), v);
-                if (t.t == VT::Regex) return regexMatch(v.toStr(), t.s.str()).truthy();
+                if (t.t == VT::Regex) return regexAccepts(v, t.s, &t);
                 return applyArith("~~", v, t).truthy();
             };
             for (auto& v : vals()) {
@@ -2931,7 +2931,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 if (!haveTest) { hits.push_back(v); continue; }
                 ValueList one{v};
                 bool ok = test.t == VT::Code  ? predAnswerTruthy(*this, callCallable(test, one), v)
-                        : test.t == VT::Regex ? regexMatch(v.toStr(), test.s.str()).truthy()
+                        : test.t == VT::Regex ? regexAccepts(v, test.s, &test)
                                               : applyArith("~~", v, test).truthy();
                 if (ok) hits.push_back(v);
             }
@@ -9597,7 +9597,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         if (inv.t == VT::Regex && args.empty()) {
             Value* topic = tctx().cur ? tctx().cur->find("$_") : nullptr;
             if (!topic || topic->t == VT::Nil || topic->t == VT::Any || topic->t == VT::Type) return Value::boolean(false);
-            return Value::boolean(regexMatch(rxSubject(*topic), inv.s, &inv).truthy());
+            return Value::boolean(regexMatchOn(*topic, inv.s, &inv).truthy());
         }
         if (inv.t == VT::Object) return Value::boolean(boolify(inv)); // honours user Bool / Real Bridge
         if (inv.t == VT::Range) return Value::boolean(boolify(inv));  // 6.e: emptiness, not "has endpoints"

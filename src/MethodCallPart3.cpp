@@ -92,6 +92,7 @@ struct CallRegex {
 };
 }
 bool rxNeedsScalarPass(const std::string& pat);   // InterpreterRegex.cpp: a `$` or a qq `{ … }` to interpolate
+std::string rxKindAdverbs(const Value& v);        // …and the adverbs a `token` or a `rule` stands for
 
 namespace {
 
@@ -6561,6 +6562,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 auto it = namedRegex_.find(args[i].code()->ci().name);
                 if (it == namedRegex_.end()) continue;
                 args[i] = Value::regex(it->second);
+                if (const std::string& kind = namedRegexKind_.value(it->first); kind == "token" || kind == "rule")
+                    args[i].hashKind = kind;   // (a token ratchets here too)
                 rxIdx = (int)i;
                 break;
             }
@@ -6643,6 +6646,15 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     }
     if ((m == "match" || m == "subst" || m == "comb" || m == "split" || m == "contains" || m == "subst-mutate")
         && rxIdx >= 0) {
+        // `.match(/…/)` with nothing beside the regex is the smartmatch
+        // (and with `:g` too, every match of it), where the regex can be prepared
+        if (m == "match" && args.size() <= 2 && args[rxIdx].t == VT::Regex) {
+            const Value* g = args.size() == 2 ? &args[1 - rxIdx] : nullptr;
+            if ((!g || (g->t == VT::Pair && g->namedArg && (g->s == "g" || g->s == "global") &&
+                        (!g->pairVal() || g->pairVal()->truthy()))) &&
+                rxPlanFor(args[rxIdx].s, &args[rxIdx], std::string()))
+                return regexMatchOn(inv, args[rxIdx].s, &args[rxIdx], g != nullptr);
+        }
         // An object matches on its Str form. A plain Str of any length matches
         // on its own text, not on a copy of it: the copy was most of what a
         // `.match(/…/, :pos($p))` at each token of a long string cost.
@@ -6675,6 +6687,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             tctx().cur = savedOuter;
         }
         pat = interp(pat);
+        if (!p5pat) pat = rxKindAdverbs(args[rxIdx]) + pat;   // a `token` ratchets and a `rule` keeps its spaces here too
         // the replacement is the first positional (non-Pair) arg that isn't the regex
         Value* replArg = nullptr;
         for (size_t i = 0; i < args.size(); i++)
@@ -6856,7 +6869,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                     return out;
                 }
             }
-            while (re.ok() && pos <= (long)subj.size() && re.search(subj, pos, mm)) {
+            while (re.ok() && pos <= (long)subj.size() &&
+                   (rx.own ? re.search(subj, pos, mm) : re.searchSpan(subj, pos, mm.from, mm.to))) {   // (the text is all it wants)
                 if (limit >= 0 && (long long)out.arr()->size() >= limit) break;
                 out.arr()->push_back(Value::str(subj.substr(mm.from, mm.to - mm.from)));
                 pos = mm.to > mm.from ? mm.to : mm.to + 1;
@@ -6909,25 +6923,19 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 lexSubResolver(resolver, lexNames, useHooks);
             const LexRegexLookup lexLookup = lexRegexLookup();
             LexRegexScope lexScope(lexNames.empty() ? nullptr : &lexLookup);
+            const bool spans = !want && !rx.own && lexNames.empty();   // the pieces alone: no separator is handed back
+            std::shared_ptr<std::string> sepOrig;
             while (re.ok() && scan <= (long)subj.size() &&
-                   re.search(subj, scan, mm, resolver, lexNames.empty() ? nullptr : &lexNames)) {
+                   (spans ? re.searchSpan(subj, scan, mm.from, mm.to)
+                          : re.search(subj, scan, mm, resolver, lexNames.empty() ? nullptr : &lexNames))) {
                 if (haveLimit && pieces >= limit - 1) break;
                 emit(subj.substr(pos, mm.from - pos));
                 if (want) {
                     // the separator is a Match over the WHOLE subject (.orig), with
                     // its positional AND named captures — `"a1b".split(/$<d>=(\d)/,
                     // :v)[1]<d>` is "1", and `.orig` is "a1b", not the separator
-                    auto origStr = std::make_shared<std::string>(subj);
-                    auto span = [&](long f, long t) {
-                        Value x = Value::matchVal(subj.substr(f, t - f), f, t);
-                        x.extM() = origStr;
-                        return x;
-                    };
-                    Value sepv = span((long)mm.from, (long)mm.to);
-                    for (auto& c : mm.caps) // the separator's own captures: @a[1][0]
-                        sepv.arrRef().push_back(c.first < 0 ? Value::nil() : span(c.first, c.second));
-                    for (auto& nc : mm.named)
-                        if (nc.second.first >= 0) sepv.hashRef()[nc.first] = span(nc.second.first, nc.second.second);
+                    if (!sepOrig) sepOrig = std::make_shared<std::string>(subj);
+                    const Value sepv = matchFromSearch(mm, subj, sepOrig);
                     Value idx = Value::integer(0);
                     if (want == 'k' || want == 'm') out.arr()->push_back(idx);
                     if (want == 'v' || want == 'm') out.arr()->push_back(sepv);

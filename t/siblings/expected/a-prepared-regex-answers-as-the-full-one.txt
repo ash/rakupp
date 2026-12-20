@@ -1,0 +1,292 @@
+=== the-match-itself
+| ｢foo｣
+| Match.new(:orig("hello world foo bar"), :from(12), :pos(15))
+| 12 15 15 3
+| hello world foo bar|hello world | bar
+| 000
+| Match True foo False
+[exit 0]
+=== the-empty-captures-of-a-match
+| ()
+| Map.new
+| ()
+| ~=b
+| FalseFalseFalseFalse
+| 0000
+[exit 0]
+=== a-failed-match
+| Any Nil
+| Bool::False Nil
+| Bool::True Bool::False
+| Match.new(:orig("abc"), :from(1), :pos(2))
+[exit 0]
+=== a-failure-after-a-success
+| b
+| False
+| c
+[exit 0]
+=== in-a-loop
+| [False bar 0 bar 3 baz 0]
+[exit 0]
+=== kept-matches-do-not-change
+| 1xaya 2xxaza 0aa
+| 00
+| xay,xxaz,a
+[exit 0]
+=== the-subject-changes-afterwards
+| one two three four five six| three four five six
+| 27one |two
+| abbazz
+[exit 0]
+=== captures
+| 123 xyz False 2
+| 411 abc 123-xyz abc 123-
+| 00Match
+| 123/xyz
+| 0>123 1>xyz
+[exit 0]
+=== named-captures
+| 123 xyz 2 0
+| 4 11 0
+| n,w
+| 123
+[exit 0]
+=== quantified-captures
+| 3 abc 123 Array
+| 0 z
+| False b 3
+[exit 0]
+=== nested-captures-and-alternatives
+| ababc2
+| x,y,z
+| 1
+[exit 0]
+=== built-in-rules
+| 3 1 abc 1
+| abc0
+| foo_1 0
+[exit 0]
+=== a-token-over-a-built-in
+| 1
+| a
+[exit 0]
+=== a-token-declared-in-between
+| 71
+| 71
+| 7
+| x
+[exit 0]
+=== one-text-as-regex-token-and-rule
+| Match.new(:orig("ab  ab abab"), :from(7), :pos(11))
+| Match.new(:orig("ab  ab abab"), :from(7), :pos(11))
+| Match.new(:orig("ab  ab abab"), :from(0), :pos(7))
+| Match.new(:orig("ab  ab abab"), :from(7), :pos(11))
+| aaa
+| Nil
+| aaa
+[exit 0]
+=== a-scalar-that-changes
+| [2 6]
+| FalseTrue
+| TrueFalseTrueTrue
+[exit 0]
+=== an-end-anchor-in-its-places
+| 4466False76
+| 7
+[exit 0]
+=== an-array-in-the-pattern
+| [ba xx]
+| TrueTrueTrue
+[exit 0]
+=== a-code-block-in-the-pattern
+| 3
+| 345
+| aa
+| aaa
+| 5
+[exit 0]
+=== a-declaration-in-the-pattern
+| a1
+| a2
+[exit 0]
+=== a-backreference
+| abab
+| yy
+| abba
+[exit 0]
+=== adverbs-in-the-literal
+| 0130,4,8
+| 4 2 8
+| a bTrue
+| 36
+[exit 0]
+=== inline-adverbs
+| 04abC1
+| Falseaaab
+[exit 0]
+=== positions-in-the-literal
+| 21True
+| 2
+| 1
+[exit 0]
+=== a-global-match
+| one0-3 two4-7 three9-14
+| 3 two List
+| one two  |one two  three
+| ()$( )
+| 15
+| on,tw,th,re
+[exit 0]
+=== positions-count-characters
+| 5 8 13 0-4,7-9,10-14
+| 1022
+[exit 0]
+=== a-junction-of-subjects
+| Junction True False
+| TrueTrue
+[exit 0]
+=== a-list-and-a-hash-of-subjects
+| TrueFalse
+| TrueFalse
+| 22(22 3)
+[exit 0]
+=== subjects-that-are-no-strings
+| 23 1 1234
+| 5 1.5
+| 1
+| a
+| ｢2｣
+| 1
+| ru
+[exit 0]
+=== a-match-as-the-subject
+| foo3｢xx foo｣
+| 4
+[exit 0]
+=== grep-and-first-leave-the-slash
+| bar,bazee
+| bazee
+| fooee
+| baree
+[exit 0]
+=== grep-over-other-elements
+| (12 21)
+| (1.5, "a5").Seq
+| (:b(2),).Seq
+| 2a11(1,).Seq
+[exit 0]
+=== grep-with-a-pattern-of-its-scope
+| a,ab
+| b,ab
+| b,ab 1
+| b,ab
+[exit 0]
+=== a-regex-in-a-variable
+| [world - wow]
+| wo
+| word
+| ｢wx｣
+[exit 0]
+=== the-boolean-uses
+| TrueTrueTrueyn1
+| in
+| a
+| out
+| False
+| Truer
+| 3q
+[exit 0]
+=== when-and-given
+| f:f
+| d:False
+| z:z
+| 2
+[exit 0]
+=== nested-scopes-and-the-slash
+| 7a
+| 9
+| 9
+| z
+| m
+[exit 0]
+=== a-slash-parameter
+| mimi
+| zmi
+[exit 0]
+=== assigned-into-the-slash
+[exit 1 ?]
+=== a-copy-with-a-changed-part
+| a00
+| TrueTrueTrue
+| 2a
+| 2
+[exit 0]
+=== match-the-method
+| 11
+| FalseFalse
+| 1,3,43
+| 2
+| 1False3
+| 12a1|b2
+[exit 0]
+=== match-the-method-keeps-captures
+| kv0 xy5
+| k=v, |12
+| aXbX1
+[exit 0]
+=== comb-split-subst-contains
+| 1,22 a1 a|b|c a|b22c
+| axb22caxbxxca<1>b<2><2>cTrue
+| 1-2-2
+| abc
+| a1B22c
+[exit 0]
+=== the-slash-of-a-subst
+| 1
+| 2
+| a2b3
+| 2
+[exit 0]
+=== perl-five-patterns
+[exit 1 X::Obsolete]
+=== unquoted-and-quoted-text
+| a ba'b{1}%b
+| xqxqx$v
+| a,b,c11
+[exit 0]
+=== capture-markers-and-lookaround
+| ba35
+| 321
+| False
+| (3)
+[exit 0]
+=== empty-matches
+| Match.new(:orig("abc"), :from(0), :pos(0))Match.new(:orig(""), :from(0), :pos(0))0
+| False10,2
+| True
+[exit 0]
+=== lines-of-a-text
+| alpha1 beta22
+| alpha,beta,gamma 1,22
+| 7False
+[exit 0]
+=== in-several-threads
+| 200,200,200,200
+| 1
+[exit 0]
+=== a-match-in-a-match
+| [1z 2z]
+| dd
+[exit 0]
+=== a-match-in-text-and-tests
+| n=42 43 42 2
+| 42TrueTrue｢4｣False
+| 43｢42｣True
+| 424242
+[exit 0]
+=== through-eval-and-closures
+| 1
+| 1False2
+| AN
+| TrueFalse
+[exit 0]

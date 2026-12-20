@@ -351,6 +351,15 @@ public:
     bool search(const std::string& subject, long startPos, RxMatch& out, const SubResolver& r,
                 const std::set<std::string>* lexNames = nullptr,
                 const GrammarHooks* hooks = nullptr) const;
+    // The same search for a caller that wants the span alone, in a pattern
+    // that standsAlone() (RegexPlan.cpp).
+    bool searchSpan(const std::string& subject, long startPos, long& from, long& to) const;
+    // Does a match depend on nothing but the pattern and the subject: no code,
+    // no variable, no rule but the built-in ones? `rules`: it calls one of
+    // those, which a `my token` of the same name would replace.
+    bool standsAlone(bool& rules) const { rules = false; return root_ && aloneNode(root_.get(), rules); }
+    // Can a Match of it hold anything besides its span?
+    bool captures() const { return ncaps_ > 0 || listNames_ || hashNames_ || subtreeCaptures(root_.get()); }
     // Match anchored exactly at `pos` (used for grammar subrule calls).
     bool matchAt(const std::string& subject, long pos, RxMatch& out, const SubResolver& r,
                  const std::set<std::string>* lexNames = nullptr,
@@ -512,6 +521,7 @@ private:
     struct FirstInfo { uint32_t set[8] = {0}; bool any = false; bool nullable = false; };
     void firstOf(const Node* n, FirstInfo& out) const;
     static bool hasEffects(const Node* n);
+    static bool aloneNode(const Node* n, bool& rules);
     // Literals one of which every match contains (empty = none known). A
     // single entry is a literal every match has; an alternation of literal
     // branches gives one per branch.
@@ -626,6 +636,7 @@ public:
     struct ObsoleteEscape { std::string seq; };
     struct BadEscape { std::string seq; };      // an unknown `\x` letter escape — a compile error, not the letter
     bool matchNode(const Node* n, MState& st, long pos, const FnRef& k) const;
+    bool searchIn(MState& st, long startPos, long& from, long& to) const;   // the loop both searches run
     // How wide a match of the pattern can be: `lo`/`hi` in BYTES, and `chars`, the
     // most characters (graphemes) it spans; -1 = unbounded/unknown. A lookbehind
     // needs `chars` because a one-character rule (`<.alnum>`) is 1..n bytes: with

@@ -2039,7 +2039,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 // (`rx/…/;` too: sunk, the Regex it makes is smartmatched the same way)
                 if (!rl->isM && rl->declKind.empty()) {
                     Value topic; if (Value* p = tc.cur->find("$_")) topic = *p;
-                    return regexMatch(rxSubject(topic), rl->pattern);
+                    return regexMatchOn(topic, rl->pattern);
                 }
             }
             if (e->kind == NK::VarExpr && static_cast<VarExpr*>(e)->d().declBare) {
@@ -7848,7 +7848,7 @@ bool Interpreter::boolify(const Value& v) {
             // (Only the match matters for the answer; the assignment is the side
             // effect Rakudo's boolification has too.) Truthiness is read BEFORE
             // the move, so $/ takes the Match without a ~376-byte Value copy.
-            Value m = const_cast<Interpreter*>(this)->regexMatch(rxSubject(*topic), v.s, &v);
+            Value m = const_cast<Interpreter*>(this)->regexMatchOn(*topic, v.s, &v);
             bool t = m.truthy();
             const_cast<Interpreter*>(this)->setMatchVar(std::move(m));
             return t;
@@ -8387,7 +8387,7 @@ Value Interpreter::callNonCode(const Value& codeVal, ValueList args, const std::
             if (cur.md() && cur.hash()) (*cur.hash())["\x01rx"] = codeVal;
             return cur;
         }
-        return regexMatch(rxSubject(a0), codeVal.s, &codeVal);
+        return regexMatchOn(a0, codeVal.s, &codeVal);
     }
     throwTypedV("X::Method::NotFound",
                 {{"typename", Value::str(codeVal.typeName())}, {"method", Value::str("CALL-ME")},
@@ -20165,6 +20165,7 @@ std::shared_ptr<const Regex> compileRegexCached(const std::string& pat, const st
 
 Value Interpreter::regexMatch(const std::string& subject, std::string_view pattern,
                               const Value* rxVal, const std::string& declKind) {
+    if (const RxPlan* p = rxPlanFor(pattern, rxVal, declKind)) return runRxPlan(*p, subject, nullptr);
     // `:temp` in any pattern this match reaches is undone when it returns, and
     // `:let` too when it did not match (the `$/` it leaves behind says which)
     struct RxTempGuard {
@@ -20268,7 +20269,7 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
     // the first N, or fail when there are fewer
     {
         long long xN = -1; size_t xp = std::string::npos, xe = 0;
-        if ((xp = pat.find(":x(")) != std::string::npos && (xp == 0 || pat[xp - 1] == ' ')) {
+        if ((xp = rxLeadingAdverb(pat, ":x(")) != std::string::npos) {
             size_t close = pat.find(')', xp + 3);
             if (close != std::string::npos) {
                 std::string arg = pat.substr(xp + 3, close - xp - 3);
@@ -20299,16 +20300,16 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
     }
     bool global = false;
     for (const char* adv : {":g ", ":global "}) // :g / :global adverb
-        { size_t gp = pat.find(adv); if (gp != std::string::npos) { global = true; pat.erase(gp, strlen(adv)); } }
+        { size_t gp = rxLeadingAdverb(pat, adv); if (gp != std::string::npos) { global = true; pat.erase(gp, strlen(adv)); } }
     bool exhaustive = false;
     for (const char* adv : {":exhaustive ", ":ex "}) // :ex / :exhaustive adverb
-        { size_t gp = pat.find(adv); if (gp != std::string::npos) { exhaustive = true; pat.erase(gp, strlen(adv)); } }
+        { size_t gp = rxLeadingAdverb(pat, adv); if (gp != std::string::npos) { exhaustive = true; pat.erase(gp, strlen(adv)); } }
     // :ov / :overlap — like :g, but the next search starts ONE character past the
     // last match's START rather than its end, so matches may overlap:
     // `"aaaa" ~~ m:ov/aa/` finds three.
     bool overlap = false;
     for (const char* adv : {":overlap ", ":ov "})
-        { size_t gp = pat.find(adv); if (gp != std::string::npos) { overlap = true; global = true; pat.erase(gp, strlen(adv)); } }
+        { size_t gp = rxLeadingAdverb(pat, adv); if (gp != std::string::npos) { overlap = true; global = true; pat.erase(gp, strlen(adv)); } }
     // counted adverbs — m:nth(N)/, m:nth(*)/, m:nth(2,3):global/, ordinals m:3rd/
     // (sloppy suffixes like :7st accepted, as in Rakudo)
     bool haveNth = false, nthStar = false; long long nthOfs = 0;
@@ -20333,7 +20334,7 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
             nthList.push_back((long long)d);
         };
         size_t np;
-        while ((np = pat.find(":nth(")) != std::string::npos) {
+        while ((np = rxLeadingAdverb(pat, ":nth(")) != std::string::npos) {
             size_t j = np + 5; int depth = 1; std::string arg;
             while (j < pat.size() && depth > 0) {
                 char c = pat[j];
@@ -20441,124 +20442,7 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
     // its .orig; only from/pos say which part matched. Sharing one string keeps
     // `.raku`/.prematch/.postmatch right on captures too, at one allocation.
     auto origStr = std::make_shared<std::string>(subject);
-    auto mk = [&](long from, long to) {
-        Value mv = Value::matchVal(subject.substr(from, to - from), from, to);
-        mv.extM() = origStr;
-        return mv;
-    };
-    auto build = [&](const RxMatch& m) {
-        Value v = mk(m.from, m.to);
-        // A capture that captured something ITSELF was recorded as a child, and
-        // that record — not the bare span — is what `$n` answers, so `$0[0]` of
-        // `( (a) (b) )` reaches the inner captures.
-        std::map<int, const std::vector<ParseNode>*> capKids;
-        for (auto& kv : m.children)
-            if (isPositionalKey(kv.first) && !kv.second.empty() && kv.second[0].capLocal >= 0)
-                capKids[kv.second[0].capLocal] = &kv.second;
-        for (size_t ci = 0; ci < m.caps.size(); ci++) {
-            auto kit = capKids.find((int)ci);
-            if (kit != capKids.end()) {
-                const std::vector<ParseNode>& occ = *kit->second;
-                if (occ.size() > 1 || m.listCaps.count((int)ci)) { // every iteration of a quantified capture
-                    Value lst = Value::array();
-                    for (auto& o : occ) lst.arrRef().push_back(matchFromNode(o, subject, origStr));
-                    v.arrRef().push_back(lst);
-                } else v.arrRef().push_back(matchFromNode(occ[0], subject, origStr));
-                continue;
-            }
-            if (m.listCaps.count((int)ci)) { // `(…)+`/`(…)*`/`(…)**n` → $ci is an Array of every occurrence
-                Value lst = Value::array();
-                auto it = m.capReps.find((int)ci);
-                if (it != m.capReps.end())
-                    for (auto& o : it->second) lst.arrRef().push_back(mk(o.first, o.second));
-                v.arrRef().push_back(lst);
-                continue;
-            }
-            auto& c = m.caps[ci];
-            if (c.first < 0) v.arrRef().push_back(Value::nil());
-            else v.arrRef().push_back(mk(c.first, c.second));
-        }
-        // Rakudo sizes a match's positional list by what ACTUALLY matched, not by
-        // how many groups the pattern has: `(a) | (x)(y)(z)` over "a" has ONE
-        // capture, and `(a) (b)?` over "a" has one too. Only TRAILING unset
-        // captures go — a hole in the middle stays, as `[(a)]? (b)` shows.
-        while (v.arr() && !v.arr()->empty() && v.arr()->back().t == VT::Nil) v.arrRef().pop_back();
-        for (auto& kv : m.named)
-            if (!m.children.count(kv.first))
-                v.hashRef()[kv.first] = mk(kv.second.first, kv.second.second);
-        std::unordered_map<uint64_t, Value> aliasBuilt;   // an alias pair is one Match (ParseNode::aliasId)
-        for (auto& kv : m.children) {
-            if (isPositionalKey(kv.first)) continue;   // a NUMBER — presented above
-            // `%<name>=…` — each occurrence's matched text is a Hash KEY (value undefined)
-            if (m.hashNames && m.hashNames->count(kv.first)) {
-                Value h = Value::makeHash();
-                // …keyed by the occurrence's first positional capture when it
-                // has one, and valued by its second
-                auto span = [&](const std::pair<long, long>& p) {
-                    return subject.substr(p.first, p.second - p.first);
-                };
-                for (auto& c : kv.second) {
-                    if (!c.caps.empty() && c.caps[0].first >= 0) {
-                        Value val = Value::any();
-                        if (c.caps.size() > 1 && c.caps[1].first >= 0) val = Value::str(span(c.caps[1]));
-                        h.hashRef()[span(c.caps[0])] = val;
-                    }
-                    else h.hashRef()[subject.substr(c.from, c.to - c.from)] = Value::any();
-                }
-                v.hashRef()[kv.first] = h;
-                continue;
-            }
-            // a capture repeated under a quantifier collates into a list of Matches —
-            // and a quantified name is a list even with a single occurrence
-            bool asList = kv.second.size() > 1
-                       || (m.listNames && m.listNames->count(kv.first));
-            // A child carries its OWN captures — build it recursively rather than
-            // as a bare span. `my regex ps { $<pr> = <Grammar::rule> }` matched
-            // through `<ps>` produced a Match with an empty .hash, so URI::Path
-            // could not tell which alternative had matched.
-            auto childMatch = [&](const ParseNode& c) -> Value {
-                if (!c.aliasId) return matchFromNode(c, subject, origStr);
-                auto hit = aliasBuilt.find(c.aliasId);
-                if (hit != aliasBuilt.end()) return hit->second;
-                return aliasBuilt.emplace(c.aliasId, matchFromNode(c, subject, origStr)).first->second;
-            };
-            if (!asList) {
-                v.hashRef()[kv.first] = childMatch(kv.second[0]);
-            } else {
-                Value arr = Value::array();   // a quantified NAMED capture is an Array, as in Rakudo
-                for (auto& c : kv.second) arr.arr()->push_back(childMatch(c));
-                v.hashRef()[kv.first] = arr;
-            }
-        }
-        // a quantified capture that matched zero times is an empty list, not absent
-        if (m.listNames) for (auto& nm : *m.listNames)
-            if (!m.children.count(nm) && !v.hashRef().count(nm)) {
-                Value arr = Value::array();
-                v.hashRef()[nm] = arr;
-            }
-        // `%bases=( … )+` / `@a=( … )+` / `$x=( … )` alias a VARIABLE of the
-        // enclosing scope, not a slot of `$/`: the regex compiler files them
-        // under "\x02" + sigil + name, and they are written back here.
-        for (auto it = v.hashRef().begin(); it != v.hashRef().end(); ) {
-            const std::string k = it->first;
-            if (k.size() < 3 || k[0] != '\x02') { ++it; continue; }
-            Value got = it->second;
-            it = v.hashRef().erase(it);
-            Value* slot = tctx().cur ? tctx().cur->find(k.substr(1)) : nullptr;
-            if (!slot) continue;
-            if (k[1] == '%' && slot->hash()) {
-                slot->hashRef().clear();
-                if (got.hash()) for (auto& e : *got.hash()) slot->hashRef()[e.first] = e.second;
-            }
-            else if (k[1] == '@' && slot->arr()) {
-                slot->arrRef().clear();
-                if (got.arr()) for (auto& e : *got.arr()) slot->arrRef().push_back(e);
-                else slot->arrRef().push_back(got);
-            }
-            else if (k[1] == '$') *slot = got;
-        }
-        return v;
-    };
+    auto build = [&](const RxMatch& m) { return matchFromSearch(m, subject, origStr); };
     PRef<Value> inlineMade; // `{ make … }` inside a plain regex
     GrammarHooks rmHooks;
     bool wantHooks = false;
@@ -21009,6 +20893,11 @@ std::optional<Value> Interpreter::temporalArith(const std::string& op, const Val
 // autothreads, a list or hash is matched element by element, the pattern
 // sees the subject as `$_`. evalBinary and --exe's compiled `~~` both call it.
 Value Interpreter::regexLitMatch(const std::string& op, const Value& l, const std::string& pat, bool isM) {
+    // a Str and a pattern that asks nothing of the scope: none of what follows is about them
+    if (Value m; regexMatchPrepared(l, pat, nullptr, false, m)) {
+        if (!opEq(op, "~~")) return Value::boolean(!m.truthy());
+        return m.t == VT::Array || m.truthy() ? std::move(m) : isM ? Value::boolean(false) : Value::nil();
+    }
     // a junction LHS autothreads: (any("4","5") ~~ /4/) is a junction of
     // per-eigenstate results — 'any(｢4｣, Nil)' (S03-junctions/misc.t)
     if (l.t == VT::Array && l.arr() &&
@@ -21048,13 +20937,13 @@ Value Interpreter::regexLitMatch(const std::string& op, const Value& l, const st
         // `@a ~~ /^ 'a' $/` is about each string, not their join.
         // A lazy list keeps the single-string reading: it may not end.
         if (l.t == VT::Array && l.arr() && !l.ext() && l.enumName().empty() && !l.arr()->empty()) {
-            for (auto& e : *l.arr()) { m = regexMatch(rxSubject(e), pat); if (m.truthy()) break; }
+            for (auto& e : *l.arr()) { m = regexMatchOn(e, pat); if (m.truthy()) break; }
         }
         else if (l.t == VT::Hash && l.hash() && !l.hash()->empty()) {
             for (auto& kv : *l.hash()) { m = regexMatch(kv.first, pat); if (m.truthy()) break; }
         }
         else {
-            m = regexMatch(rxSubject(l), pat);
+            m = regexMatchOn(l, pat);
             keepMatchOrig(m, l);
         }
     }
@@ -21074,10 +20963,7 @@ Value Interpreter::regexLitMatch(const std::string& op, const Value& l, const st
         (m.enumName() == "any" || m.enumName() == "all" || m.enumName() == "one" || m.enumName() == "none"))
         return Value::boolean(m.truthy());
     if (opEq(op, "~~"))
-        return m.t == VT::Array ? m
-             : m.truthy()       ? m
-             : isM ? Value::boolean(false)
-                                                         : Value::nil();
+        return m.t == VT::Array || m.truthy() ? std::move(m) : isM ? Value::boolean(false) : Value::nil();
     return Value::boolean(!m.truthy());
 }
 
@@ -21099,8 +20985,7 @@ Value Interpreter::junctionMatcher(const std::string& op, const Value& lTopic, c
         bool m;
         // the guard is scoped to the REGEX arm alone: a Code eigenstate
         // is the caller's own block and keeps its own `$/`
-        if (e.t == VT::Regex) { MatchVarGuard noSlash;
-            m = regexMatch(rxSubject(lTopic), e.s, &e).truthy(); } // &e: an interpolating eigenstate resolves vars from ITS captured env
+        if (e.t == VT::Regex) m = regexAccepts(lTopic, e.s, &e); // &e: an interpolating eigenstate resolves vars from ITS captured env
         else if (e.t == VT::Code) m = boolify(callCallable(e, ValueList{lTopic}));
         // a filetest adverb eigenstate — `$p.IO ~~ :d & :x`. The generic
         // smartmatch below knows nothing about IO or Pairs and answered
@@ -21361,7 +21246,7 @@ Value Interpreter::applyBinOp(const std::string& op, const Value& l, const Value
         // HERE per eigenstate, and dropping rxVal made `<$_>` read the
         // CALLER's topic (the match subject!), so `any @globs` matched
         // everything (fez's Fez::Util::Glob; issue #37's test leg)
-        Value m = regexMatch(rxSubject(l), r.s, &r);
+        Value m = regexMatchOn(l, r.s, &r);
         if (opEq(op, "!~~")) return Value::boolean(!m.truthy());
         return m;
     }
@@ -23782,7 +23667,7 @@ Value Interpreter::evalBinary(Binary* b) {
         if (b->rhs->kind == NK::RegexLit && static_cast<RegexLit*>(b->rhs.get())->declKind.empty()) {
             if (static_cast<RegexLit*>(b->rhs.get())->reservedHash) throwReservedHashRx();
             Value l = eval(b->lhs.get());
-            std::string pat = static_cast<RegexLit*>(b->rhs.get())->pattern;
+            const std::string& pat = static_cast<RegexLit*>(b->rhs.get())->pattern;
             // `* ~~ /rx/` / `* !~~ /rx/` curry into a matcher WhateverCode (the
             // `.grep: * !~~ /1/` idiom) instead of matching the Whatever eagerly.
             // The regex is the closure it is as a value, over the scope it was
@@ -23795,7 +23680,7 @@ Value Interpreter::evalBinary(Binary* b) {
                 const Value rx = regexLitValue(static_cast<RegexLit*>(b->rhs.get()));
                 code.code()->ciM().builtin = [rx, neg](Interpreter& I, ValueList& a) -> Value {
                     const Value topic = a.empty() ? Value::any() : a[0];
-                    Value m = I.regexMatch(I.rxSubject(topic), rx.s, &rx);
+                    Value m = I.regexMatchOn(topic, rx.s, &rx);
                     I.keepMatchOrig(m, topic);
                     if (neg) return Value::boolean(!m.truthy());
                     return m.truthy() ? m : Value::nil();
@@ -23968,7 +23853,7 @@ Value Interpreter::evalBinary(Binary* b) {
             return junctionMatcher(op, lTopic, r);
         }
         if (r.t == VT::Regex) {
-            Value m = regexMatch(rxSubject(lTopic), r.s, &r);
+            Value m = regexMatchOn(lTopic, r.s, &r);
             keepMatchOrig(m, lTopic);
             if (opEq(op, "~~")) return m.truthy() ? m : Value::nil();
             return Value::boolean(!m.truthy());
@@ -28760,7 +28645,7 @@ struct RatLitParts {
             // `m//` still matches: `(m:g/b/).elems` counts the matches.
             if (!rl->isM) return regexLitValue(rl);
             Value topic; if (Value* p = tctx().cur->find("$_")) topic = *p;
-            return regexMatch(rxSubject(topic), rl->pattern);
+            return regexMatchOn(topic, rl->pattern);
         }
         case NK::SubstLit: {
             auto* sl = static_cast<SubstLit*>(e);

@@ -761,3 +761,11 @@ a-second-reading-of-a-seq-is-refused/read-by-an-equivalence
 a-second-reading-of-a-seq-is-refused/read-by-an-infix-that-answers-a-seq
 a-second-reading-of-a-seq-is-refused/a-method-given-to-a-seq
 a-second-reading-of-a-seq-is-refused/handed-on-from-a-chain
+a-prepared-regex-answers-as-the-full-one/a-global-match
+a-prepared-regex-answers-as-the-full-one/a-match-as-the-subject
+a-prepared-regex-answers-as-the-full-one/a-regex-in-a-variable
+a-prepared-regex-answers-as-the-full-one/grep-and-first-leave-the-slash
+a-prepared-regex-answers-as-the-full-one/perl-five-patterns
+a-prepared-regex-answers-as-the-full-one/subjects-that-are-no-strings
+a-token-keeps-its-kind-in-every-method/a-kept-match-is-not-the-next
+a-token-keeps-its-kind-in-every-method/the-slash-after-each

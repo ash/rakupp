@@ -1,0 +1,112 @@
+# A regex that runs no code and reads nothing of its scope is prepared once:
+# its adverbs, its compiled form and what its Match has to hold are kept under
+# its text. The class: such a match answers, and leaves in `$/`, exactly what
+# the full path does, however it is reached, and a pattern that does read its
+# scope (a variable, an array, a code block, a `my token`) is never taken for
+# one that does not.
+=== the-match-itself
+my $t = 'hello world foo bar'; my $m = $t ~~ /foo/; say $m; say $m.raku; say $m.from, ' ', $m.to, ' ', $m.pos, ' ', $m.chars; say $m.orig, '|', $m.prematch, '|', $m.postmatch; say $m.list.elems, $m.hash.elems, $m.elems; say $m.^name, ' ', $m.Bool, ' ', ~$m, ' ', $m.made.defined
+=== the-empty-captures-of-a-match
+'abc' ~~ /b/; say $/.list.raku; say $/.hash.raku; say $/.caps.raku; say $/.chunks.map({ .key ~ '=' ~ .value }).join('|'); say $0.defined, $<x>.defined, $/[0].defined, $/<x>.defined; say $/.keys.elems, $/.values.elems, $/.pairs.elems, $/.kv.elems
+=== a-failed-match
+my $r = 'abc' ~~ /x/; say $r.raku, ' ', $/.raku; my $s = 'abc' ~~ m/x/; say $s.raku, ' ', $/.raku; say ('abc' !~~ /x/).raku, ' ', ('abc' !~~ /b/).raku; say $/.raku
+=== a-failure-after-a-success
+'abc' ~~ /b/; say ~$/; 'abc' ~~ /x/; say $/.defined; 'abc' ~~ /c/; say ~$/
+=== in-a-loop
+my @r; for <foo bar foobar baz> -> $w { if $w ~~ /ba./ { @r.push: ~$/, $/.from } else { @r.push: $/.defined } }; say @r
+=== kept-matches-do-not-change
+my @m; for <xay xxaz a> -> $w { @m.push: $/ if $w ~~ /a/ }; say @m.map({ .from ~ .orig ~ .Str }).join(' '); say @m[0].list.elems, @m[1].hash.elems; 'q' ~~ /q/; say @m.map(*.orig).join(',')
+=== the-subject-changes-afterwards
+my $t = 'one two three four five six'; $t ~~ /two/; my $m = $/; $t ~= ' seven'; say $m.orig, '|', $m.postmatch; $t = 'gone'; say $m.orig.chars, $m.prematch, '|', $/.Str; my $u = 'ab'; $u ~~ /b/; $u.substr-rw(1, 1) = 'zz'; say $/.orig, $/.Str, $u
+=== captures
+'abc 123-xyz' ~~ /(\d+) '-' (\w+)/; say ~$0, ' ', ~$1, ' ', $2.defined, ' ', $/.list.elems; say $0.from, $1.to, ' ', $0.orig, ' ', $1.prematch; say $0.list.elems, $0.hash.elems, $0.^name; my ($a, $b) = @$/; say "$a/$b"; say $/.caps.map({ .key ~ '>' ~ .value }).join(' ')
+=== named-captures
+'abc 123-xyz' ~~ / $<n>=(\d+) '-' $<w>=[\w+] /; say ~$<n>, ' ', ~$<w>, ' ', $/.hash.elems, ' ', $/.list.elems; say $<n>.from, ' ', $<w>.to, ' ', $<n>.list.elems; say $/.hash.keys.sort.join(','); my %h = $/.hash; say %h<n>.Str
+=== quantified-captures
+'a1b2c3' ~~ /[ (\w) (\d) ]+/; say $0.elems, ' ', $0.join, ' ', $1.join, ' ', $0.^name; 'zzz' ~~ /(y)* (z)/; say $0.elems, ' ', $1.Str; 'a-b' ~~ /(a) (q)? '-' (b)/; say $1.defined, ' ', $2.Str, ' ', $/.list.elems
+=== nested-captures-and-alternatives
+'abcd' ~~ /((a)(b)) (c)/; say $0.Str, $0[0].Str, $0[1].Str, $1.Str, $0.list.elems; 'xyz' ~~ /(a) | (x)(y)(z)/; say $/.list.map(~*).join(','); 'a' ~~ /(a) | (x)(y)(z)/; say $/.list.elems
+=== built-in-rules
+'abc 12' ~~ /<alpha>+ <.ws> <digit>/; say $<alpha>.elems, ' ', $<digit>.Str, ' ', $/.Str; 'abc 12' ~~ /<.alpha>+/; say $/.Str, $/.hash.elems; 'foo_1 x' ~~ /<ident>/; say $<ident>.Str, ' ', $<ident>.from
+=== a-token-over-a-built-in
+'abc12' ~~ /<digit>/; say $/.Str; { my token digit { <[a..c]> }; 'abc12' ~~ /<digit>/; say $/.Str }
+=== a-token-declared-in-between
+my $t = 'x7y'; my token seven { 7 }; for 1..2 { $t ~~ /<seven>/; say $<seven>.Str, $/.from }; my token pair { <seven> y }; say ($t ~~ /<pair>/)<pair><seven>.Str; say ($t ~~ /\w/).Str
+=== one-text-as-regex-token-and-rule
+my $t = 'ab  ab abab'; say ($t ~~ regex { ab ab }).raku; say ($t ~~ token { ab ab }).raku; say ($t ~~ rule { ab ab }).raku; say ($t ~~ /ab ab/).raku; say ('aaa' ~~ regex { a+ a }).Str; say ('aaa' ~~ token { a+ a }).raku; say ('aaa' ~~ /a+ a/).Str
+=== a-scalar-that-changes
+my $w = 'foo'; my @r; for <foo bar> { $w = $_; @r.push: ('a foo bar' ~~ / $w /).from }; say @r; my $x = 'a.b'; say so 'axb' ~~ /$x/, so 'a.b' ~~ /$x/; my $e = 'x'; say so 'ab' ~~ /b$/, so 'ab' ~~ /a$/, so "a\nb" ~~ /a$$/, so 'a$b' ~~ /\$b/
+=== an-end-anchor-in-its-places
+my $t = 'foo bar'; say ($t ~~ /bar $/).from, ($t ~~ /[bar|foo]$/).from, ($t ~~ /(r$)/).from, ($t ~~ /o$|r$/).from, ($t ~~ /foo$/).defined, ($t ~~ /^ foo \s bar $/).to, ($t ~~ /r$$/).from; say ($t ~~ / $ /).from
+=== an-array-in-the-pattern
+my @a = <foo ba>; my @r; for 1..2 { @r.push: ~('xx bar foo' ~~ / @a /); @a = <foo bar xx> }; say @r; say so 'me@home' ~~ /\@home/, so 'me@home' ~~ /'@home'/, so 'me@home' ~~ /<[@]>/
+=== a-code-block-in-the-pattern
+my $n = 0; for ^3 { 'abc' ~~ /b { $n++ }/ }; say $n; say ('12 345' ~~ /\d+ <?{ $/.chars > 2 }>/).Str; my $k = 2; say ('aaaa' ~~ /a ** {$k}/).Str; $k = 3; say ('aaaa' ~~ /a ** {$k}/).Str; say ('ab' ~~ /a { make 5 } b/).made
+=== a-declaration-in-the-pattern
+for <1 2> -> $d { 'a1a2' ~~ / :my $x = $d; a $x /; say $/.Str }
+=== a-backreference
+say ('abcabd abab' ~~ /(\w\w) $0/).Str; say ('xx yy' ~~ /$<c>=(y) $<c>/).Str; say ('abba' ~~ /(a)(b) $1 $0/).Str
+=== adverbs-in-the-literal
+my $t = 'Foo foo FOO'; say ($t ~~ m:i/foo/).from, ($t ~~ m:g/foo/).elems, ($t ~~ m:g:i/foo/).elems, ($t ~~ m:i:g/foo/).map(*.from).join(','); say ($t ~~ m:2nd:i/foo/).from, ' ', ($t ~~ m:x(2):i/foo/).elems, ' ', ($t ~~ m:nth(3):i/foo/).from; say ('a b' ~~ m:s/a b/).Str, ('ab' ~~ m:s/a b/).defined; say ('aaaa' ~~ m:ov/aa/).elems, ('aaa' ~~ m:ex/a+/).elems
+=== inline-adverbs
+say ('ABC abc' ~~ /:i abc/).from, ('ABC abc' ~~ / a :i BC/).from, ('abC' ~~ /a [:i bc]/).Str, ('a:g b' ~~ /':g '/).from; say ('aaab' ~~ /:r a+ ab/).defined, ('aaab' ~~ /a+: b/).Str
+=== positions-in-the-literal
+my $t = 'a1b2c3'; say ($t ~~ m:c(2)/\d/).Str, ($t ~~ m:p(1)/\d/).Str, ($t ~~ m:p(2)/\d/).defined; $t ~~ /\d/; say ($t ~~ m:c/\d/).Str; $t ~~ /a/; say ($t ~~ m:p/\d/).Str
+=== a-global-match
+my $t = 'one two  three'; my @m = $t ~~ m:g/\w+/; say @m.map({ .Str ~ .from ~ '-' ~ .to }).join(' '); say $/.elems, ' ', $/[1].Str, ' ', $/.^name; say @m[2].prematch, '|', @m[0].orig; say ($t ~~ m:g/z/).raku, $/.raku; say ($t ~~ m:g/x*/).elems; say ($t ~~ m:g/(\w)(\w)/).map({ .[0] ~ .[1] }).join(',')
+=== positions-count-characters
+my $t = "caf\x[e9] \x[1F600] e\x[301]t d\x[e9]j\x[e0]"; say ($t ~~ /\x[1F600]/).from, ' ', ($t ~~ /t/).from, ' ', ($t ~~ /j/).to, ' ', ($t ~~ m:g/\w+/).map({ .from ~ '-' ~ .to }).join(','); say ($t ~~ /d\x[e9]/).prematch.chars, $/.postmatch.chars, $/.chars
+=== a-junction-of-subjects
+my $r = any('4', '5x') ~~ /4/; say $r.^name, ' ', so $r, ' ', $/.defined; say so all('4', '5x') ~~ /\d/, so none('a', 'b') ~~ /\d/
+=== a-list-and-a-hash-of-subjects
+my @a = <x foo bar>; say so @a ~~ /^ foo $/, so @a ~~ /^ baz $/; my %h = foo => 1; say so %h ~~ /fo/, so %h ~~ /1/; say (1, 22, 3).first(/2/), (1, 22, 3).grep(/2|3/)
+=== subjects-that-are-no-strings
+say (1234 ~~ /23/).Str, ' ', $/.from, ' ', $/.orig.raku; say (1.5 ~~ /5/).Str, ' ', $/.orig.raku; class P { method Str { 'pqr' } }; say (P.new ~~ /q/).from; say ('a' ~~ /a/ ~~ /a/).Str; say <42> ~~ /2/; enum E <abc def>; say (def ~~ /e/).from; say (True ~~ /ru/).Str
+=== a-match-as-the-subject
+'xx foo yy' ~~ /\w+ ' ' \w+/; my $m = $/; say ($m ~~ /f\w+/).Str, $/.from, $/.orig; say ($m.Str ~~ /o/).from
+=== grep-and-first-leave-the-slash
+'keep' ~~ /ee/; say <foo bar baz>.grep(/ba/).join(','), $/.Str; say <foo bar baz>.first(/z/), $/.Str; say <foo bar baz>.grep(none /a/).join, $/.Str; say <foo bar>.grep({ /a/ }).join, $/.Str
+=== grep-over-other-elements
+say (1, 12, 21, 3).grep(/2/); say (1.5, 2, 'a5').grep(/5/).raku; say (a => 1, b => 2).grep(/b/).raku; say <a1 b2>.grep(/<digit>/).elems, <a1 bb>.first(/\d $/), <a b c>.first(/b/, :k), <ab ac>.grep(/c/, :k).raku
+=== grep-with-a-pattern-of-its-scope
+my $c = 'a'; say <a b ab>.grep(/$c/).join(','); $c = 'b'; say <a b ab>.grep(/$c/).join(','); sub f($p) { /$p/ }; my $r = f('b'); my $p = 'a'; say <a b ab>.grep($r).join(','), ' ', ('ab' ~~ $r).from; my @w = <b>; say <a b ab>.grep(/@w/).join(',')
+=== a-regex-in-a-variable
+my $re = rx/w \w+/; my @r; for 'hello world', 'none', 'wow' -> $t { @r.push: $t ~~ $re ?? ~$/ !! '-' }; say @r; my $ri = rx:i/WO/; say ('wow' ~~ $ri).Str; my &c = * ~~ $re; say c('a word').Str; say 'wx' ~~ / $re /
+=== the-boolean-uses
+my $t = 'foo'; say ?($t ~~ /o/), !($t ~~ /x/), so($t ~~ /o/), ($t ~~ /f/ && 'y'), ($t ~~ /x/ || 'n'), ($t ~~ /o/ ?? 1 !! 2); $_ = 'bar'; say 'in' if /a/; say $/.Str; say 'out' unless /z/; say $/.defined; say ?/r/, $/.Str; my $n = 0; $n++ while $n < 3 && 'q' ~~ /q/; say $n, $/.Str
+=== when-and-given
+for <foo bar baz> { when /^f/ { say "f:$/" }; when /(z)$/ { say "z:$0" }; default { say 'd:', $/.defined } }; given 'abc' { when /x/ { say 1 }; when 'abc' { say 2 } }
+=== nested-scopes-and-the-slash
+sub f($t) { $t ~~ /\d/; $/.Str }; 'a5' ~~ /a/; say f('x7'), $/.Str; { 'q9' ~~ /9/; say $/.Str }; say $/.Str; my &b = { 'zz' ~~ /z/ }; b(); say $/.Str; sub g { 'n' ~~ /n/; { 'm' ~~ /m/ }; $/.Str }; say g()
+=== a-slash-parameter
+sub act($/) { 'other' ~~ /o/; $/.Str }; 'mine' ~~ /mi/; say act($/), $/.Str; class A { method m($/) { my $x = 'zzz' ~~ /z/; $x.Str ~ $/.Str } }; say A.m($/)
+=== assigned-into-the-slash
+'ab' ~~ /a/; my $k = $/; $/ = 'z1' ~~ /\d/; say $/.Str, $k.Str; { my $/ = 'own'; say $/ }; say $/.Str; $/ := $k; say $/.Str, $/.from
+=== a-copy-with-a-changed-part
+'ab' ~~ /a/; my $k = $/; my $c = $k.clone; say $c.Str, $c.from, $c.list.elems; say $k eqv $k, $k === $k, ($k.Str eq $c.Str); my @l = $k, $k; say @l.elems, @l[1].Str; say ($k, 1).flat.elems
+=== match-the-method
+my $t = 'a1b22'; say $t.match(/\d+/).Str, $/.from; say $t.match(/x/).defined, $/.defined; say $t.match(/\d/, :g).map(*.from).join(','), $/.elems; say $t.match(/(\d)(\d)/)[1].Str; say $t.match(/\d/, :pos(1)).Str, $t.match(/\d/, :pos(2)).defined, $t.match(/\d/, :c(2)).from; say $t.match(/\w/, :2nd).Str, $t.match(/\w/, :x(2)).elems, $t.match(/<[a..z]> \d/, :g).join('|')
+=== match-the-method-keeps-captures
+my @m = 'k=v, x=y'.match(/(\w) '=' $<v>=(\w)/, :g); say @m.map({ .[0] ~ .<v> ~ .from }).join(' '); say @m[1].prematch, '|', @m[1].postmatch.elems, $/.elems; say 'aXbX'.match(/X/, :g)[1].orig, $/[0].from
+=== comb-split-subst-contains
+my $t = 'a1b22c'; say $t.comb(/\d+/).join(','), ' ', $t.comb(/\w/, 2).join, ' ', $t.split(/\d+/).join('|'), ' ', $t.split(/\d/, 2).join('|'); say $t.subst(/\d/, 'x'), $t.subst(/\d/, 'x', :g), $t.subst(/(\d)/, { "<$0>" }, :g), $t.contains(/2+ c/); say $t.comb(/$<q>=\d/, :match).map(*<q>).join('-'); my $u = $t; $u ~~ s:g/\d//; say $u; say S/b/B/ given $t
+=== the-slash-of-a-subst
+my $t = 'a1b2'; $t.subst(/\d/, '#'); say $/.Str; $t.subst(/\d/, '#', :g); say $/.elems; say $t.subst(/\d/, { $/.Str + 1 }, :g); say $/.elems
+=== perl-five-patterns
+say ('foo12' ~~ m:P5/o+(\d+)$/).Str, $0.Str; my $w = 'oo'; say ('foo12' ~~ m:P5/$w\d/).Str; say ('foo' ~~ m:P5/^f.{2}$/).Str
+=== unquoted-and-quoted-text
+say ('a b' ~~ /'a b'/).Str, ("a'b" ~~ /"a'b"/).Str, ('x{1}' ~~ /'{1}'/).Str, ('a%b' ~~ /'%b'/).Str; my $v = 'q'; say ('xq' ~~ /"x$v"/).Str, ('xq' ~~ /"x{$v}"/).Str, ('x$v' ~~ /'x$v'/).Str; say ('a,b,c' ~~ /\w+ % ','/).Str, ('a{b' ~~ /<[{]>/).from, ('a$b' ~~ /<[$]>/).from
+=== capture-markers-and-lookaround
+say ('foobar' ~~ /foo <( ba )> r/).Str, $/.from, $/.to; say ('foobar' ~~ /<?after o> b/).from, ('foobar' ~~ /o <?before b>/).from, ('foobar' ~~ /<!before f> \w/).from; say ('foobar' ~~ /<!after b> a/).defined; say ('aXbX' ~~ m:g/<?after b>X/).map(*.from)
+=== empty-matches
+say ('abc' ~~ /x*/).raku, ('' ~~ /^ $/).raku, ('abc' ~~ / <?> /).from; say ('' ~~ /a/).defined, ('' ~~ m:g/a*/).elems, ('ab' ~~ m:g/<|w>/).map(*.from).join(','); my $u; say so "" ~~ /''/
+=== lines-of-a-text
+my $t = "alpha 1\nbeta 22\ngamma"; my %h; for $t.lines { if /^ (\w+) \s+ (\d+) $/ { %h{$0} = +$1 } }; say %h.sort.map({ .key ~ .value }).join(' '); say ($t ~~ m:g/^^ \w+/).join(','), ' ', ($t ~~ m:g/\d+ $$/).join(','); say ($t ~~ /\n/).from, ($t ~~ /^beta/).defined
+=== in-several-threads
+my @p = (^4).map: -> $n { start { my $c = 0; for ^200 { $c++ if "a$n-$_" ~~ /(\d) '-'/ && $0 == $n }; $c } }; say (await @p).join(','); 'm1' ~~ /\d/; await start { 'x2' ~~ /\d/ }; say $/.Str
+=== a-match-in-a-match
+my @r; for <a1 b2> -> $x { if $x ~~ /\d/ { my $o = $/; if 'zz' ~~ /z/ { @r.push: $o.Str ~ $/.Str } } }; say @r; say ('a-b' ~~ /\w/ && 'c-d' ~~ /d/).Str, $/.Str
+=== a-match-in-text-and-tests
+'x42' ~~ /\d+/; say "n=$/ {$/ + 1} $/.Str() {$/.chars}"; say +$/, $/ == 42, $/ eq '42', $/ ~~ /4/, $/ ~~ 42; 'x42' ~~ /\d+/; say $/.Int + 1, $/.gist, $/.so; say ($/ // 'u').Str, [~] $/, $/
+=== through-eval-and-closures
+my $p = 'b'; say (EVAL q['abc' ~~ /b/]).from; my @c = (1..2).map: -> $i { -> $t { $t ~~ /$i/ } }; say @c[0]('x1').Str, @c[1]('x1').defined, @c[1]('x2').Str; multi m($x where /^a/) { 'A' }; multi m($x) { 'N' }; say m('ab'), m('ba'); subset D of Str where /^ \d+ $/; say '12' ~~ D, 'a1' ~~ D

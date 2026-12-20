@@ -1,0 +1,119 @@
+=== match
+| Match.new(:orig("ab  ab abab"), :from(0), :pos(7))
+| 77
+| FalseTrue
+[exit 0]
+=== match-with-adverbs
+| 0,9
+| 9 2 9 0
+| 0
+[exit 0]
+=== match-all-with-a-variable-in-it
+| 007
+[exit 0]
+=== comb
+| ("ab  ab ",).Seq
+| ().Seq("aaab",).Seq
+| 0
+[exit 0]
+=== subst
+| Xabab
+| Xabab
+| aaabX
+| -ab
+[exit 0]
+=== split
+| ("x", "abab").Seq
+| ("aaab",).Seq
+| ("x", "y", "z").Seq
+| ("x", "y2z").Seq
+[exit 0]
+=== contains
+| TrueFalseFalseTrue
+[exit 0]
+=== grep-and-first
+| 0False("a b",).Seqa b
+| ("ab",).Seq
+[exit 0]
+=== a-declared-token
+| Falseaaab0
+| 03ab X
+[exit 0]
+=== a-kind-inside-another
+| 333ab X
+[exit 0]
+=== quantifiers-with-spaces
+| Match.new(:orig("a a a"), :from(0), :pos(2))
+| ("a a a",).Seq
+| 1 
+| ("1 , ", "2,", "3").Seq
+[exit 0]
+=== nested-captures-of-match-g
+| abcd abce
+| 62abcd abce
+| b
+| 3
+[exit 0]
+=== quantified-captures-of-match-g
+| ab12|c3
+| 21
+| 2,1
+| 0,0
+[exit 0]
+=== nested-captures-in-a-replacement
+| bad
+| ba ba
+| v=k
+[exit 0]
+=== a-value-made-in-a-replacement
+| azbz
+| (2, 3).Seq
+| aq7
+[exit 0]
+=== the-separator-of-a-split
+| a<1:1>b<2:3>c
+| a1b2ca1b1
+| b
+| ,("a", 0, Match.new(:orig("a1b"), :from(1), :pos(2)), "b").Seq
+[exit 0]
+=== the-slash-after-each
+| 1z
+| 2z
+| 11
+| 23
+| $( )
+[exit 0]
+=== subscripts-in-a-replacement
+| b-B
+| b|AB|ab.uc
+| b
+| b
+| b
+| a [1]b
+| ab
+[exit 0]
+=== subscripts-in-a-global-replacement
+| ba bc
+| v=k b=a
+| baa b
+[exit 0]
+=== a-kept-match-is-not-the-next
+| (1 1 1)
+| 0foo4bar
+| oo
+| ar5foo barf
+[exit 0]
+=== the-slash-in-turn
+| 1xfooxfoo
+| 0foofoo
+| False
+| 2yyfooyyfoo
+| oooz
+| 5
+| Nilb00
+| a0
+[exit 0]
+=== a-match-in-a-closure-or-a-thread
+| (aaa bbb ccc)
+| 0123
+[exit 0]

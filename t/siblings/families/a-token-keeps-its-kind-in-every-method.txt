@@ -1,0 +1,49 @@
+# A `token` never gives back what it matched and a `rule` matches the spaces
+# it is written with. `~~` read that off the regex; the methods that take one
+# compiled its bare text, so `$t.match(rule { a b }, :g)` looked for "ab". The
+# class: a regex value is the same regex to every method it is given to, and
+# the Matches a method makes hold what those of `~~` hold.
+=== match
+my $t = 'ab  ab abab'; say $t.match(rule { ab ab }).raku; say $t.match(token { ab ab }).from, $t.match(regex { ab ab }).from; say 'aaab'.match(token { a+ ab }).defined, 'aaab'.match(regex { a+ ab }).defined
+=== match-with-adverbs
+my $t = 'ab  ab abab ab ab'; say $t.match(rule { ab ab }, :g).map(*.from).join(','); say $t.match(rule { ab ab }, :2nd).from, ' ', $t.match(rule { ab ab }, :x(2)).elems, ' ', $t.match(rule { ab ab }, :c(3)).from, ' ', $t.match(token { a+ ab }, :g).elems; say 'aaab'.match(token { a+ ab }, :g).elems
+=== match-all-with-a-variable-in-it
+my $v = 'ab'; my $t = 'ab  ab abab'; say $t.match(rule { $v $v }).from, $t.match(rule { $v $v }, :g).map(*.from).join(','), $t.match(token { $v $v }, :g).map(*.from).join(',')
+=== comb
+say 'ab  ab abab'.comb(rule { ab ab }).raku; say 'aaab ab'.comb(token { a+ ab }).raku, 'aaab ab'.comb(regex { a+ ab }).raku; say 'a b ab'.comb(rule { a b }, :match).map(*.from).join(',')
+=== subst
+say 'ab  ab abab'.subst(rule { ab ab }, 'X'); say 'ab  ab abab'.subst(rule { ab ab }, 'X', :g); say 'aaab'.subst(token { a+ ab }, 'X'), 'aaab'.subst(regex { a+ ab }, 'X'); my $s = 'a b ab'; $s.subst-mutate(rule { a b }, '-'); say $s
+=== split
+say 'xab  ab abab'.split(rule { ab ab }).raku; say 'aaab'.split(token { a+ ab }).raku; say 'x1y2z'.split(token { \d }).raku; say 'x1y2z'.split(token { \d }, 2).raku
+=== contains
+say 'ab ab'.contains(rule { ab ab }), 'abab'.contains(rule { ab ab }), 'aaab'.contains(token { a+ ab }), 'aaab'.contains(regex { a+ ab })
+=== grep-and-first
+my $r = token { a+ ab }; my $u = rule { a b }; say <aaab b>.grep($r).elems, <aaab b>.first($r).defined, ('a b', 'ab').grep($u).raku, ('ab', 'a b').first($u); say ('a b', 'ab').grep(none $u).raku
+=== a-declared-token
+my token tk { a+ ab }; my rule rl { a b }; say 'aaab'.match(&tk).defined, 'aaab'.subst(&tk, 'X'), 'aaab'.comb(&tk).elems; say 'a b ab'.match(&rl).from, 'ab a b'.match(&rl, :g).map(*.from).join(','), 'ab a b'.subst(&rl, 'X')
+=== a-kind-inside-another
+my $r = rule { a b }; say ('ab a b' ~~ /x* $r/).from, 'ab a b'.match(/<$r>/).from, 'ab a b'.match(/<$r>/, :g).map(*.from).join(','), 'ab a b'.subst(/$r/, 'X')
+=== quantifiers-with-spaces
+say 'a a a'.match(rule { a+ }).raku; say 'a a a'.comb(rule { a + }).raku; say '1 , 2,3'.match(rule { [\d+]+ % ',' }).Str; say '1 , 2,3'.comb(rule { \d+ ','? }).raku
+=== nested-captures-of-match-g
+my @m = 'abcd abce'.match(/((a)(b)) (c) $<z>=(\w)/, :g); say @m.map({ .[0][0] ~ .[0][1] ~ .[1] ~ .<z> }).join(' '); say @m[1][0][1].from, @m[0].list.elems, @m[1][0].orig; say ('ab' ~~ m:g/((a)(b))/)[0][0][1].Str; say 'abxab'.match(/(a)(b)/, :2nd)[0].from
+=== quantified-captures-of-match-g
+my @m = 'a1b2 c3'.match(/[(\w)(\d)]+/, :g); say @m.map({ .[0].join ~ .[1].join }).join('|'); say @m[0][0].elems, @m[1][0].elems; my @n = 'aa b'.match(/<alpha>+/, :g); say @n.map({ .<alpha>.elems }).join(','); say 'zz'.match(/(y)? z/, :g).map({ .list.elems }).join(',')
+=== nested-captures-in-a-replacement
+say 'abcd'.subst(/((a)(b)) c/, { $0[1] ~ $0[0] }); my $s = 'ab ab'; $s ~~ s:g/((a)(b))/$0[1]$0[0]/; say $s; say 'k=v'.subst(/$<k>=(\w) '=' $<v>=(\w)/, { $<v> ~ '=' ~ $<k> })
+=== a-value-made-in-a-replacement
+say 'a1b2'.subst(/(\d)/, { make $0 + 1; 'z' }, :g); say $/.map(*.made).raku; say 'a1'.subst(/\d/, { $/.make(7); 'q' }), $/.made
+=== the-separator-of-a-split
+my @p = 'a1b2c'.split(/(\d)/, :v); say @p.map({ $_ ~~ Match ?? "<{.[0]}:{.from}>" !! $_ }).join; say @p[1].orig, @p[3].prematch, @p[1].list.elems; say 'xaby'.split(/((a)(b))/, :v)[1][0][1].Str; say 'a,b'.split(/$<s>=','/, :v)[1]<s>.Str, 'a1b'.split(/\d/, :kv).raku
+=== the-slash-after-each
+'zz' ~~ /z/; say 'a b'.comb(rule { a b }).elems, $/.Str; 'zz' ~~ /z/; say 'a1b'.split(token { \d }).elems, $/.Str; 'a1'.match(token { \d }); say $/.Str, $/.from; 'a1b2'.match(token { \d }, :g); say $/.elems, $/[1].from; 'a1b2'.match(token { \d \d }, :g); say $/.raku
+=== subscripts-in-a-replacement
+my $s = 'ab'; $s ~~ s/(a(b))/$0[0]-$0[0].uc()/; say $s; $s = 'ab'; $s ~~ s/$<x>=(a$<y>=(b))/$<x><y>|$<x>.uc()|$<x>.uc/; say $s; $s = 'ab'; $s ~~ s/$<x>=(a(b))/$<x>[0]/; say $s; $s = 'ab'; $s ~~ s/(a$<y>=(b))/$0<y>/; say $s; $s = 'ab'; $s ~~ s/(a(b))/$/[0][0]/; say $s; $s = 'ab'; $s ~~ s/(a)/$0 [1]/; say $s; $s = 'ab'; $s ~~ s/(a)/$0[]/; say $s
+=== subscripts-in-a-global-replacement
+my $s = 'ab cb'; $s ~~ s:g/(\w)(b)/$1$0/; say $s; $s = 'k=v a=b'; $s ~~ s:g/$<k>=(\w) '=' $<v>=((\w))/$<v>[0]=$<k>/; say $s; $s = 'ab'; $s ~~ s/[(\w)]+/$0[1]$0[0]$0/; say $s
+=== a-kept-match-is-not-the-next
+my $t = 'foo bar'; my @m; for <o a r> -> $c { if $t ~~ /o|a|r/ { @m.push: $/ } }; say @m.map(*.from); $t ~~ /foo/; my $m = $/; $t ~~ /bar/; say $m.from, $m.Str, $/.from, $/.Str; my $n := $/; $t ~~ /o/; say $n.Str, $/.Str; my $k = ($t ~~ /ar/); $t ~~ /f/; say $k.Str, $k.from, $k.orig, $/.Str
+=== the-slash-in-turn
+for 'xfoo', 'foo', 'bar', 'yyfoo' -> $t { if $t ~~ /foo/ { say $/.from, $/.orig, $/.prematch, $/.Str } else { say $/.defined } }; sub f($t) { $t ~~ /o+/; $/.Str }; 'zz' ~~ /z/; say f('foo'), f('fo'), $/.Str; 'ab' ~~ /a/; $/.make(5); say $/.made; 'ab' ~~ /b/; say $/.made, $/.Str, $/.list.elems, $/.hash.elems; 'ab' ~~ /a/; say $/.Str, $/.list.elems
+=== a-match-in-a-closure-or-a-thread
+my @c = <aa bb cc>.map(-> $t { $t ~~ /\w/; my $m = $/; -> { $m.Str ~ $m.orig } }); say @c.map({ .() }); my @p = (^4).map(-> $i { start { my $r = ''; for ^50 { 'x' ~ $i ~~ /\d/; $r = $/.Str }; $r } }); say (await @p).join

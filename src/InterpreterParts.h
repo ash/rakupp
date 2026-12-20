@@ -1854,6 +1854,9 @@ extern thread_local std::vector<RxTempSave> g_rxTemps;
 // compile-time state is only (pattern, flags), per-call hooks must go through
 // the search/matchAt hooks parameter, never the runHooks member.
 std::shared_ptr<const Regex> compileRegexCached(const std::string& pat, const std::string& flags);
+// Where `adv` (`:g `, `:nth(`) stands among the adverbs in front of a pattern,
+// or npos. The same text further on is the pattern's own: `/':g '/` (RegexPlan.cpp).
+size_t rxLeadingAdverb(std::string_view pat, std::string_view adv);
 
 // tr/from/to/ is Str.trans(from => to) with its adverbs (:d/:c/:s) passed
 // along — Rakudo builds it the same way, so the replacement cycles and

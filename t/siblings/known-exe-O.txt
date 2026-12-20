@@ -80,3 +80,5 @@ a-push-is-the-same-push-wherever-it-is-written/a-type-object-or-Nil-pushed-onto
 a-push-is-the-same-push-wherever-it-is-written/while-the-array-is-being-read
 a-built-in-method-reads-its-variable-as-any-read-does/an-argument-whose-read-changes-the-invocant
 a-seq-is-read-once-however-its-result-is-asked/a-join-whose-separator-reads-the-seq
+a-prepared-regex-answers-as-the-full-one/a-slash-parameter
+a-prepared-regex-answers-as-the-full-one/subjects-that-are-no-strings

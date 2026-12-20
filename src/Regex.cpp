@@ -151,6 +151,23 @@ bool Regex::hasEffects(const Node* n) {
     return hasEffects(n->sep.get());
 }
 
+// Nothing under `n` asks the interpreter anything (Regex.h, standsAlone). A
+// subrule counts only as one of the built-in classes and word tests, called by
+// its plain name: builtinRuleMatch answers -2 for a name it does not know.
+static long builtinRuleMatch(const std::string& nm, const std::string& s, long pos, long len);
+bool Regex::aloneNode(const Node* n, bool& rules) {
+    if (!n) return true;
+    if (n->k == K::Code || n->k == K::VarMatch || n->k == K::CondRef || !n->repCode.empty()) return false;
+    if (n->k == K::Subrule) {
+        static const std::string one = "a";
+        if (n->inlineRx || !n->dynCode.empty() || !n->ruleArgs.empty() || n->ruleName == "~~" ||
+            builtinRuleMatch(n->ruleName, one, 0, 1) == -2) return false;
+        rules = true;
+    }
+    for (auto& c : n->kids) if (!aloneNode(c.get(), rules)) return false;
+    return aloneNode(n->sep.get(), rules);
+}
+
 // The bytes a match of `n` can begin with. `any` = not known (every byte);
 // `nullable` = `n` can match without consuming anything, so what follows it
 // can supply the first byte too.
@@ -5018,6 +5035,31 @@ bool Regex::search(const std::string& subject, long startPos, RxMatch& out) cons
 bool Regex::search(const std::string& subject, long startPos, RxMatch& out, const SubResolver& r,
                    const std::set<std::string>* lexNames, const GrammarHooks* hooks) const {
     if (!ok_ || !root_) return false;
+    // a literal every match contains, and the subject has none from here on
+    if (reqLitAbsent(subject, startPos)) return false;
+    // ONE match state for the whole search, reset field by field before each
+    // attempt — exactly the state a fresh one starts with. Building (and
+    // destroying) it per start position was a quarter of a long scan's time.
+    MState st{subject, std::vector<std::pair<long, long>>(ncaps_, {-1, -1}), {}, {}, r ? &r : nullptr, nullptr};
+    st.lexNames = lexNames;
+    st.hooks = hooks ? hooks : runHooks; // standalone matches may still run {…} blocks
+    if (!searchIn(st, startPos, out.from, out.to)) return false;
+    out.matched = true;
+    out.caps = std::move(st.caps); out.named = std::move(st.named);
+    out.children = std::move(st.children); out.capReps = std::move(st.capReps);
+    out.listCaps = listCaps_; out.listNames = listNames_; out.hashNames = hashNames_;
+    localizeCaps(out.caps, out.listCaps, out.capReps);
+    return true;
+}
+
+bool Regex::searchSpan(const std::string& subject, long startPos, long& from, long& to) const {
+    if (!ok_ || !root_ || reqLitAbsent(subject, startPos)) return false;
+    MState st{subject, std::vector<std::pair<long, long>>(ncaps_, {-1, -1}), {}, {}, nullptr, nullptr};
+    return searchIn(st, startPos, from, to);
+}
+
+bool Regex::searchIn(MState& st, long startPos, long& from, long& to) const {
+    const std::string& subject = st.s;
     long budget = 0; // shared across start positions: a whole search is bounded, not each attempt
     // Attempts start on GRAPHEME boundaries: a match never begins inside a
     // character, so `"\c[SYRIAC ABBREVIATION MARK, ARABIC NUMBER SIGN]"` — one
@@ -5039,15 +5081,7 @@ bool Regex::search(const std::string& subject, long startPos, RxMatch& out, cons
         long e = (long)uniClusterEndUtf8(subject, (size_t)p, (size_t)n);
         return e > p ? e : p + 1;
     };
-    // a literal every match contains, and the subject has none from here on
-    if (reqLitAbsent(subject, startPos)) return false;
     const long slen = (long)subject.size();
-    // ONE match state for the whole search, reset field by field before each
-    // attempt — exactly the state a fresh one starts with. Building (and
-    // destroying) it per start position was a quarter of a long scan's time.
-    MState st{subject, std::vector<std::pair<long, long>>(ncaps_, {-1, -1}), {}, {}, r ? &r : nullptr, nullptr};
-    st.lexNames = lexNames;
-    st.hooks = hooks ? hooks : runHooks; // standalone matches may still run {…} blocks
     bool fresh = true;
     for (long start = startPos; start <= slen; start = nextStart(start)) {
         // positions whose byte cannot begin a match: stepped over, grapheme by
@@ -5087,10 +5121,7 @@ bool Regex::search(const std::string& subject, long startPos, RxMatch& out, cons
         long endPos = -1;
         try {
             if (matchNode(root_.get(), st, start, [&](long e) { endPos = e; return true; })) {
-                out.matched = true; out.from = st.capFrom >= 0 ? st.capFrom : start; out.to = st.capTo >= 0 ? st.capTo : endPos;
-                out.caps = st.caps; out.named = st.named;
-                out.children = st.children; out.capReps = st.capReps; out.listCaps = listCaps_; out.listNames = listNames_; out.hashNames = hashNames_;
-                localizeCaps(out.caps, out.listCaps, out.capReps);
+                from = st.capFrom >= 0 ? st.capFrom : start; to = st.capTo >= 0 ? st.capTo : endPos;
                 return true;
             }
         } catch (const StepLimitExceeded&) { return false; } // pathological pattern: give up (no match)

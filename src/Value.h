@@ -1192,8 +1192,8 @@ struct ValueExt : RefCounted {   // owned by Value::x_, a Ref (batch 4)
     std::shared_ptr<ValueContExt> cont;   // the container fields (ValueContExt), null until one is set
     const ValueContExt& cr() const { return cont ? *cont : emptyValueContExt; }
     ValueContExt& cw() {   // copy-on-write, as Value::xw() does for this block
-        if (!cont) cont = std::make_shared<ValueContExt>();
-        else if (cont.use_count() > 1) cont = std::make_shared<ValueContExt>(*cont);
+        if (!cont) cont = makeSlabShared<ValueContExt>();   // (a Match's subject lives here: one a match)
+        else if (cont.use_count() > 1) cont = makeSlabShared<ValueContExt>(*cont);
         return *cont;
     }
 };
@@ -1534,6 +1534,25 @@ struct Value {
         p_ = x.slot(); pk_ = p_ ? PK::PairV : PK::None;
     }
     void setMatch(const PRef<MatchData>& x) { p_ = x.slot(); pk_ = p_ ? PK::Match : PK::None; }
+    // Is this a Match with no captures that nobody else holds and nobody asked
+    // anything of? Then the next match may have its blocks (RegexPlan.cpp).
+    bool isSpentSpan() const {
+        if (t != VT::Match || pk_ != PK::Match || p_.use_count() != 1 || !x_ || x_.use_count() != 1) return false;
+        const MatchData& m = *pv<MatchData>();
+        if (!m.pending.v.load(std::memory_order_acquire) || m.lazyNode || m.lazyCtx || m.pos || m.named || m.made ||
+            m.cursor || m.actions || m.failed || !m.grammar.empty()) return false;
+        const ValueExt& x = *x_;
+        return x.cont && x.cont.use_count() == 1 && x.cont->ext && !x.cont->elemDefault && !x.cont->shape &&
+               x.cont->ofType.empty() && x.enumName.empty() && x.enumType.empty() && !x.big && !x.pairKey &&
+               !x.seqTok && !x.holdsCells && !x.view.src;
+    }
+    // …its blocks, in a fresh Value (this one is left empty).
+    Value takeSpan() {
+        Value v; v.t = VT::Match; v.pk_ = PK::Match;
+        v.p_ = std::move(p_); v.x_ = std::move(x_);
+        pk_ = PK::None; t = VT::Nil;
+        return v;
+    }
     void clearPayload() { p_.reset(); pk_ = PK::None; }
     void setPacked(const PRef<PackedArr>& x) { p_ = x.slot(); pk_ = p_ ? PK::Packed : PK::None; }
     // A shared container (PK::Cell above). The holder itself is inert: the

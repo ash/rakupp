@@ -2508,7 +2508,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 {
                     ViewSyncAt vsync{vs ? &fv : nullptr, inv, si};
                     match = !havePred ? true
-                          : pred.t == VT::Regex ? regexMatch(v.toStr(), pred.s).truthy()
+                          : pred.t == VT::Regex ? regexAccepts(v, pred.s, &pred)
                           : pred.t == VT::Code ? predAnswerTruthy(*this, callCallable(pred, {v}), v)
                                                : boolify(smartmatchValue("~~", v, pred));
                 }
@@ -2695,7 +2695,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
     // a Regex is a Callable with no phasers of its own (rak asks before running one)
     if (inv.t == VT::Regex && m == "has-loop-phasers") return Value::boolean(false);
     if (inv.t == VT::Regex && m == "ACCEPTS") // returns the Match (or Nil), sets $/
-        return regexMatch(args.empty() ? std::string() : args[0].toStr(), inv.s);
+        return regexMatchOn(args.empty() ? Value::str("") : args[0], inv.s, &inv);
 
     // quanthash smartmatch: same support with equal weights (topic coerced to
     // `.set` / `.unset` exist on SetHash ONLY — Set.^can('set') and

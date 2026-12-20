@@ -626,6 +626,40 @@ iteration, which is the loop.
 action methods. **Size:** L. Shared with TEXT-PLAN T3.4; do it there, with
 these gates.
 
+**Done 2026-12-20,** all three steps, in src/RegexPlan.cpp, and by a shorter
+way than the table's. The record is not on the `RegexLit` node: a pattern
+that runs no code and reads nothing of its scope means the same wherever it
+stands, so its plan is kept under its text and its declarator's kind, per
+thread. A literal, an `rx//` in a variable, a `.grep` argument, `.match` and
+compiled code all find the same one, and nothing has to be invalidated.
+Whatever `textStandsAlone` does not recognise takes the full path as before.
+
+There is no separate yes-or-no answer either, except where no `$/` is set
+(`.grep`, `.first`, a junction), which asks for the span alone. `if $t ~~
+/foo/` lets go of its Match at once, so by the next turn the old `$/` has one
+owner, and the new match is written into its blocks. A Match without captures
+builds its empty lists when somebody asks for them.
+
+| probe | instructions | now | mallocs | now |
+|---|--:|--:|--:|--:|
+| `re-literal` | 6,356 | 2,973 | 3 | 0 |
+| `re-miss` | 6,136 | 2,142 | 4 | 0 |
+| `re-anchored` | 10,028 | 3,774 | 3 | 0 |
+| `re-var` (`$t ~~ $re`) | 9,372 | 4,936 | 3 | 0 |
+| `re-capture` | 16,602 | 11,074 | 7 | 1 |
+| `re-named` | 21,552 | 12,979 | 12 | 4 |
+| `re-subst-g` | 29,148 | 21,464 | 16 | 4 |
+| `re-match-g` | 105,559 | 56,191 | 47 | 3 |
+| `re-grep-100` | 383,706 | 88,318 | 232 | 12 |
+| `re-comb` | 55,895 | 46,507 | 4 | 4 |
+| `re-split` | 52,024 | 44,054 | 4 | 4 |
+
+`strbytes .match(/\w+/, :g)` is 481 → 272 a byte on ASCII, inside its 300,
+and 617 → 416 on other text, which is not: `.comb` with the same regex makes
+no Match and costs 298 there, so what is left is `\w` on non-ASCII text, the
+engine's. A pattern with a `$p` to interpolate (`re-interp`) or a code block
+(`re-code-assert`, `re-block`) is where it was; the blocks are 2.7's.
+
 ### 2.7 Code in a regex is parsed once (Y7)
 
 Parse `{ … }`, `<?{ … }>`, `<!{ … }>`, `<{ … }>` and `:my` declarations when

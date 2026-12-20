@@ -242,7 +242,7 @@ static size_t rxCodeBraceEnd(const std::string& p, size_t i) { return Regex::cod
 // scans over a pattern copy one through whole: a quote or a brace inside is a
 // MEMBER, so `<+["]>` opens no quoted span and `<[{]>` no code block. Only `<[`
 // and `<-` were known, and `/ a <+["]> { … } /` read its block as qq text.
-static size_t rxClassEnd(const std::string& p, size_t i) {
+size_t rxClassEnd(const std::string& p, size_t i) {
     size_t j = i + 1;
     if (j < p.size() && (p[j] == '?' || p[j] == '!')) j++;
     const bool sign = j < p.size() && (p[j] == '+' || p[j] == '-');
@@ -399,7 +399,7 @@ static Value rxLiteralAlternatives(const Value& v) {
 // An anonymous `rule` or `token` keeps its own adverbs wherever its source goes
 // (`<$r>`, `/ $r /`): a rule's sigspace and ratchet, a token's ratchet. They are
 // the value's kind, not text in its source, as regexRoutineAsRegex's are.
-static std::string rxKindAdverbs(const Value& v) {
+std::string rxKindAdverbs(const Value& v) {
     return v.t != VT::Regex ? "" : v.hashKind == "rule" ? ":r :s " : v.hashKind == "token" ? ":r " : "";
 }
 
@@ -1831,7 +1831,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         return base;
     };
     bool global = false, samecase = false, samespace = false, samemark = false;
-    bool icase = false, sigspace = false, ignoremark = false, p5 = false;
+    bool icase = false, sigspace = false, ignoremark = false, p5 = false, ratchet = false;
     bool haveX = false, haveNth = false, haveStart = false, posAnchored = false;
     bool haveAs = false, overlap = false;
     // The REPLACEMENT's case/mark transfer goes word by word under :s and
@@ -1872,6 +1872,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         else if (k == "samemark" || k == "mm") { samemark = true; ignoremark = true; } // :mm implies :m
         else if (k == "m" || k == "ignoremark") ignoremark = true;
         else if (k == "P5" || k == "Perl5") p5 = true; // s:P5/// — Perl 5 pattern syntax
+        else if (k == "r" || k == "ratchet") ratchet = true; // a `token` or a `rule` given as the regex
         // `:as(Str)` coerces every match to that type — the match objects are
         // what was found, `:as` says what to hand back. Ignoring it silently
         // returned Match objects AND swallowed the `:g`/`:x` that came with
@@ -2141,7 +2142,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         foldStart.push_back((long)folded.size()); origStart.push_back(ob);
         std::string fpat; { std::vector<uint32_t> pcps = smDecode(realPat);
             for (size_t i = 0; i < pcps.size();) fpat += baseOf(nextGrapheme(pcps, i)); }
-        std::string flags = std::string(icase ? "i" : "") + (sigspace ? "s" : "") + (p5 ? "5" : "");
+        std::string flags = std::string(icase ? "i" : "") + (sigspace ? "s" : "") + (ratchet ? "r" : "") + (p5 ? "5" : "");
         std::shared_ptr<const Regex> reP = compileRegexCached(fpat, flags);
         const Regex& re = *reP;
         const GrammarHooks* useHooks = wantSsHooks ? &ssHooks : nullptr;
@@ -2165,7 +2166,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
             pos = advanceAfter(mm.from, mm.to);
         }
     } else {
-        std::string flags = std::string(icase ? "i" : "") + (sigspace ? "s" : "") + (p5 ? "5" : "");
+        std::string flags = std::string(icase ? "i" : "") + (sigspace ? "s" : "") + (ratchet ? "r" : "") + (p5 ? "5" : "");
         std::shared_ptr<const Regex> reP = compileRegexCached(realPat, flags);
         const Regex& re = *reP;
         const GrammarHooks* useHooks = wantSsHooks ? &ssHooks : nullptr;
@@ -2254,9 +2255,8 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         long lo, hi; bounds(xVal, lo, hi);
         long count = std::min(total, hi);
         if (count >= lo && count >= 1) for (long i = 1; i <= count; i++) sel.insert(i);
-    } else if (global) {
-        for (long i = 1; i <= total; i++) sel.insert(i);
-    } else if (total >= 1) sel.insert(1);
+    } else if (!global && total >= 1) sel.insert(1);
+    const bool every = global && !haveNth && !haveX;   // plain `:g`: all of them, and no list of which
     // Every Match reports the WHOLE subject as its .orig, exactly as the m//
     // path does (`mk`, above): only from/to say which part matched. This path —
     // which is what `.match(:g)`, `.comb(:match)` and every s/// adverb use —
@@ -2267,50 +2267,8 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     // multi-byte character, which is why it survived: `"— a — b — c".match(
     // /<[abc]>/, :g)` gives from = 4, 10, 16 where Rakudo gives 2, 6, 10.
     auto origStr = subjCow ? sharedSubject(*subjCow) : std::make_shared<std::string>(subj);
-    auto mkm = [&](long from, long to) {
-        Value mv = Value::matchVal(subj.substr(from, to - from), from, to);
-        mv.extM() = origStr;
-        return mv;
-    };
-    // Match value (positional + named captures) for one raw match.
-    auto build = [&](const RxMatch& mm) {
-        Value v = mkm((long)mm.from, (long)mm.to);
-        for (size_t ci = 0; ci < mm.caps.size(); ci++) {
-            if (mm.listCaps.count((int)ci)) { // repeated capture → $ci is an Array
-                Value lst = Value::array();
-                auto it = mm.capReps.find((int)ci);
-                if (it != mm.capReps.end())
-                    for (auto& o : it->second) lst.arrRef().push_back(mkm((long)o.first, (long)o.second));
-                v.arrRef().push_back(lst);
-                continue;
-            }
-            auto& c = mm.caps[ci];
-            if (c.first < 0) v.arrRef().push_back(Value::nil());
-            else v.arrRef().push_back(mkm((long)c.first, (long)c.second));
-        }
-        // …trailing unset captures are not part of the list (see the other builders)
-        while (v.arr() && !v.arr()->empty() && v.arr()->back().t == VT::Nil) v.arrRef().pop_back();
-        for (auto& kv : mm.named) {
-            // a named capture under a quantifier is LIST-valued: every collated
-            // occurrence becomes one Match ($m<bit>.list in URI::Encode's decoder)
-            auto ch = mm.children.find(kv.first);
-            if (mm.listNames && mm.listNames->count(kv.first) && ch != mm.children.end()) {
-                Value lst = Value::array();   // a quantified NAMED capture is an Array, as in Rakudo
-                for (auto& pn : ch->second) lst.arrRef().push_back(matchFromNode(pn, subj, origStr));
-                v.hashRef()[kv.first] = std::move(lst);
-                continue;
-            }
-            // …and a capture with a tree of its own keeps it, so the block a
-            // .subst is given can read `$<header><lang>` exactly as the `~~`
-            // path's match can.
-            if (ch != mm.children.end() && !ch->second.empty()) {
-                v.hashRef()[kv.first] = matchFromNode(ch->second.back(), subj, origStr);
-                continue;
-            }
-            v.hashRef()[kv.first] = mkm((long)kv.second.first, (long)kv.second.second);
-        }
-        return v;
-    };
+    // (the one builder: a Match of `.match(:g)` has what a Match of `~~` has)
+    auto build = [&](const RxMatch& mm) { return matchFromSearch(mm, subj, origStr); };
     auto interp = [&](const std::string& s, const Value& mv) -> std::string {
         std::string r;
         // `$0.uc()` in a replacement is a METHOD CALL, exactly as in any other
@@ -2398,61 +2356,35 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
                 }
                 continue;
             }
-            if (s[i] == '$' && i + 1 < s.size() && ascii::isdigit((unsigned char)s[i + 1])) {
-                size_t j = i + 1; std::string num; while (j < s.size() && ascii::isdigit((unsigned char)s[j])) num += s[j++];
-                size_t chainEnd = methodChain(i, j);
-                if (chainEnd != i) {
-                    try { r += evalString(s.substr(i, chainEnd - i)).toStr(); i = chainEnd - 1; continue; }
-                    catch (FeatureNotBuilt&) { throw; }
-                    catch (...) { }                        // fall back to the plain capture
-                }
-                long idx = std::stol(num); if (mv.arr() && idx < (long)mv.arr()->size()) r += (*mv.arr())[idx].toStr();
-                i = j - 1; continue;
-            }
-            if (s[i] == '$' && i + 1 < s.size() && s[i + 1] == '<') {
-                size_t j = s.find('>', i + 2);
-                if (j != std::string::npos) { std::string nm = s.substr(i + 2, j - i - 2);
-                    if (mv.hash() && mv.hash()->count(nm)) r += (*mv.hash())[nm].toStr(); i = j; continue; }
-            }
-            // `$/` — the whole match, and it takes a subscript like any variable.
-            // HTTP::Tinyish's `s/…/$/[0]/` rebuilds the status line from capture 0
-            // that way; without this the replacement was the literal text `$/[0]`.
-            if (s[i] == '$' && i + 1 < s.size() && s[i + 1] == '/') {
-                size_t j = i + 2;
-                if (j < s.size() && (s[j] == '[' || s[j] == '<')) {
-                    char open = s[j], close = open == '[' ? ']' : '>';
-                    int d = 0; size_t k = j;
-                    for (; k < s.size(); k++) { if (s[k] == open) d++; else if (s[k] == close && --d == 0) break; }
-                    if (k < s.size()) {
-                        std::string sub = s.substr(j + 1, k - j - 1);
-                        if (open == '[') {
-                            long idx = 0;
-                            try { idx = evalString(sub).toInt(); } catch (FeatureNotBuilt&) { throw; } catch (...) {}
-                            if (mv.arr() && idx >= 0 && idx < (long)mv.arr()->size()) r += (*mv.arr())[idx].toStr();
-                        }
-                        else if (mv.hash() && mv.hash()->count(sub)) r += (*mv.hash())[sub].toStr();
-                        i = k; continue;
+            // `$0`, `$<name>` and `$/`: the match and its captures, each with the
+            // subscripts and the `.method()` any interpolated variable takes
+            // (`$0[1]`, `$<x><y>`, `$/[0].uc()`). Bare ones are read off the Match.
+            if (s[i] == '$' && i + 1 < s.size()) {
+                size_t j = i + 1;   // past the capture's name; i + 1: not a capture
+                if (s[j] == '/') j++;
+                else if (s[j] == '<') { const size_t c = s.find('>', j + 1); if (c != std::string::npos) j = c + 1; }
+                else while (j < s.size() && ascii::isdigit((unsigned char)s[j])) j++;
+                if (j > i + 1) {
+                    const size_t k = subscriptsEnd(j), chain = methodChain(i, k), e = chain != i ? chain : k;
+                    if (e > j) {
+                        Value* slot = tctx().cur ? tctx().cur->find("$/") : nullptr;   // (a method's own `$/` too: it is this match for now)
+                        Value saved; if (slot) { saved = *slot; *slot = mv; }
+                        try { r += evalString(s.substr(i, e - i)).toStr(); }
+                        catch (...) { if (slot) *slot = saved; throw; }
+                        if (slot) *slot = saved;
+                        i = e - 1; continue;
                     }
-                }
-                // `$/.chars()` — a method call on it, parenthesized as in any
-                // interpolating string
-                if (j + 1 < s.size() && s[j] == '.' && (ascii::isalpha((unsigned char)s[j + 1]) || s[j + 1] == '_')) {
-                    size_t k = j + 1;
-                    while (k < s.size() && (ascii::isalnum((unsigned char)s[k]) || s[k] == '_' || s[k] == '-')) k++;
-                    if (k < s.size() && s[k] == '(') {
-                        int d = 0; size_t e = k;
-                        for (; e < s.size(); e++) { if (s[e] == '(') d++; else if (s[e] == ')' && --d == 0) break; }
-                        if (e < s.size()) {
-                            Value* slot = tctx().cur ? tctx().cur->find("$/") : nullptr;
-                            Value saved; if (slot) { saved = *slot; *slot = mv; }
-                            try { r += evalString(s.substr(i, e - i + 1)).toStr(); }
-                            catch (...) { if (slot) *slot = saved; throw; }
-                            if (slot) *slot = saved;
-                            i = e; continue;
-                        }
+                    if (s[i + 1] == '/') r += mv.toStr();
+                    else if (s[i + 1] == '<') {
+                        const std::string nm = s.substr(i + 2, j - i - 3);
+                        if (mv.hash()) { auto it = mv.hash()->find(nm); if (it != mv.hash()->end()) r += it->second.toStr(); }
                     }
+                    else {
+                        const size_t idx = (size_t)std::stol(s.substr(i + 1, j - i - 1));
+                        if (mv.arr() && idx < mv.arr()->size()) r += (*mv.arr())[idx].toStr();
+                    }
+                    i = j - 1; continue;
                 }
-                r += mv.toStr(); i = i + 1; continue;   // bare `$/`
             }
             if (s[i] == '$' && i + 2 < s.size() && s[i + 1] == '^' && uniIdentCharAt(s, i + 2, true)) {
                 size_t j = uniIdentEnd(s, i + 2, false); std::string nm = s.substr(i + 2, j - i - 2);
@@ -2534,10 +2466,9 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
         }
         return r;
     };
-    auto replFor = [&](const RxMatch& mm) -> std::string {
+    auto replFor = [&](const RxMatch& mm, const Value& matchV) -> std::string {
         std::string orig = subj.substr(mm.from, mm.to - mm.from);
         std::string r;
-        Value matchV = build(mm);
         auto bindCaps = [&]() { setMatchVar(matchV); };   // (`$0` is `$/[0]`: evalVarExpr)
         if (replArg && replArg->t == VT::Code) {
             bindCaps();
@@ -2592,9 +2523,17 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     const bool wantOut = !matchResult || replArg || tmplRepl;
     for (auto& mm : matches) {
         occ++;
-        if (!wantOut) { if (sel.count(occ)) { nsub++; selMatches.push_back(build(mm)); } continue; }
+        const bool chosen = every || sel.count(occ);
+        if (!wantOut) { if (chosen) { nsub++; selMatches.push_back(build(mm)); } continue; }
         out.append(subj, (size_t)last, (size_t)(mm.from - last));
-        if (sel.count(occ)) { out += replFor(mm); nsub++; selMatches.push_back(build(mm)); }
+        // (one Match each: what a block `make`s on its `$/` is there in the caller's)
+        if (chosen) {
+            Value mv = build(mm); out += replFor(mm, mv); nsub++;
+            if (replArg || tmplRepl)   // (`make` gave its value to the copy in `$/`, if that is still this match)
+                if (const Value* now = matchVarSlot(); now && now->t == VT::Match && now->pairVal() && now->ext() == mv.ext() &&
+                                                       now->rFrom() == mm.from && now->rTo() == mm.to) mv = *now;
+            selMatches.push_back(std::move(mv));
+        }
         else out.append(subj, (size_t)mm.from, (size_t)(mm.to - mm.from));
         last = mm.to;
     }
@@ -2615,7 +2554,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     if (selMatches.empty())
         result = (global || haveNth || haveX) ? Value::list(ValueList{}) : Value::nil();
     else if (nthScalar && selMatches.size() == 1) result = selMatches.back();
-    else if (global || haveNth || haveX) { result = Value::list(selMatches); } // multi-match adverbs → List
+    else if (global || haveNth || haveX) { result = Value::list(std::move(selMatches)); } // multi-match adverbs → List
     else result = selMatches.back();
     if (!literal) setMatchVar(result); // a literal (string) .subst leaves $/ untouched
     if (matchResult) *matchResult = result;

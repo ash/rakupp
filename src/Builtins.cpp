@@ -1323,7 +1323,7 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
             else if (op == "grep") {
                 bool match;
                 if (arg.t == VT::Code) match = predAnswerTruthy(*this, callCallable(arg, ValueList{v}), v);
-                else if (arg.t == VT::Regex) match = regexMatch(v.toStr(), arg.s).truthy();
+                else if (arg.t == VT::Regex) match = regexAccepts(v, arg.s, &arg);
                 else match = applyArith("~~", v, arg).truthy();
                 if (match) next.push_back(v);
             }
@@ -1337,7 +1337,7 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
             else if (op == "first") {
                 bool match = true;
                 if (arg.t == VT::Code) match = predAnswerTruthy(*this, callCallable(arg, ValueList{v}), v);
-                else if (arg.t == VT::Regex) match = regexMatch(v.toStr(), arg.s).truthy();
+                else if (arg.t == VT::Regex) match = regexAccepts(v, arg.s, &arg);
                 else if (arg.t != VT::Nil) match = applyArith("~~", v, arg).truthy();
                 if (match) { next.push_back(v); complete = true; }
             }
@@ -2732,8 +2732,8 @@ bool matcherAccepts(Interpreter& I, const Value& v, const Value& mt) {
     // caller's, so it publishes no `$/` (Rakudo: `<ab ac>.grep(/(a)/)` leaves
     // `$/` undefined). Scoped to this arm only: the Code arm below is the
     // caller's own block and must keep its own `$/`.
-    if (mt.t == VT::Regex) { Interpreter::MatchVarGuard noSlash;
-                             return I.regexMatch(v.toStr(), mt.s).truthy(); }
+    // The regex goes along: it reads its variables where it was written.
+    if (mt.t == VT::Regex) return I.regexAccepts(v, mt.s, &mt);
     if (mt.t == VT::Array && mt.arr() &&
         (mt.enumName() == "any" || mt.enumName() == "all" ||
          mt.enumName() == "one" || mt.enumName() == "none")) {
