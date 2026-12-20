@@ -35,6 +35,7 @@
 #include "CallCheck.h"
 #include "DeclCheck.h"
 #include "Lint.h"
+#include "SealReport.h"
 #include "Ffi.h"
 #include "Fmt.h"
 #include "DocLinks.h"
@@ -2980,6 +2981,7 @@ static const FlagDoc kFlagDocs[] = {
     {"--info", 0, nullptr, "the full build report"},
     {"--doc", 0, nullptr, "render the Pod of the program instead of running it (--doc=Text names the renderer)"},
     {"--lint", 0, nullptr, "static analysis, no run"},
+    {"--seal-report", 0, nullptr, "work in progress - whether the program is sealed (nothing changes a name after the parse), and what sealing would settle; no run"},
     {"--json", 0, nullptr, "machine-readable -c and --lint findings"},
     {"--ast", 0, nullptr, "print the parsed AST"},
     {"--fmt", 0, nullptr, "format Raku source to stdout (--target=raku; --check lists files that would change, --diff shows what)"},
@@ -3779,7 +3781,7 @@ int main(int argc, char** argv) {
     // wherever they appear and validated once the mode is known, so
     // `-o out --exe src` is as good as `--exe src -o out`.
     enum class Mode { Run, Help, Version, VersionFull, FfiInfo, Highlight, Ast, RakuAst, AstRoundtrip,
-                      PrecompSetting, PrecompInfo, PrecompClean, Check, Lint,
+                      PrecompSetting, PrecompInfo, PrecompClean, Check, Lint, SealReport,
                       Cpp, Bundle, Aot, Exe, Mcp, Lsp, Jupyter, JupyterInstall, Js, Arduino, MicroBit, Fmt, DocLinks };
     Mode mode = Mode::Run;
     // --rakuast=tree drops the source column; =attrs adds the scalar
@@ -4086,6 +4088,7 @@ int main(int argc, char** argv) {
             if (a == "--precomp-clean") { if (!setMode(Mode::PrecompClean, a)) return 4; continue; }
             if (a == "-c")     { if (!setMode(Mode::Check, a)) return 4; continue; }
             if (a == "--lint") { if (!setMode(Mode::Lint, a)) return 4; continue; }
+            if (a == "--seal-report") { if (!setMode(Mode::SealReport, a)) return 4; continue; }
             if (a == "--cpp" || a == "--emit-cpp") { if (!setMode(Mode::Cpp, "--cpp")) return 4; continue; }
             // Each backend answers to both spellings. `--cpp` and `--target=js`
             // grew up separately — the second for Rakudo muscle memory, which is
@@ -4874,6 +4877,27 @@ int main(int argc, char** argv) {
         }
         if (jsonOut) { std::cout << "[]\n"; return 0; }  // the empty list IS the verdict
         if (!g_quiet) std::cout << "Syntax OK\n";   // -q: the exit code is the verdict
+        return 0;
+    }
+
+    // --seal-report : SPEED-PLAN phase S0 — parse, measure, print; never execute
+    if (mode == Mode::SealReport) {
+        if (!haveSrc) { std::cerr << "Usage: rakupp --seal-report (FILE | -e CODE)\n"; return 4; }
+        Program prog;
+        try {
+            Lexer lexer(src);
+            auto toks = lexer.tokenize();
+            applyL10N(src, toks, effectiveSearchPath(libPaths));
+            Parser parser(std::move(toks));
+            parser.libPaths_ = effectiveSearchPath(libPaths);
+            parser.srcFile_ = fileName;
+            parser.src_ = &src;
+            prog = parser.parseProgram();
+        } catch (const ParseError& e) {
+            reportParseErrorIn(e, src, fileName);
+            return 2;
+        }
+        printSealReport(sealReport(prog), std::cout);
         return 0;
     }
 

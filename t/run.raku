@@ -1611,6 +1611,19 @@ section('the CLI surface (goldens for the v3 parser refactor)');
         ok($x == 2 && $e.contains('===SORRY!==='), '-c on a parse error: SORRY to stderr, exit 2');
     }
 
+    # --seal-report (SPEED-PLAN S0): measures, runs nothing; the first line is the verdict
+    {
+        my ($o, $e, $x) = run-rakupp-err('--seal-report', '-e', 'my @a = 1..5; say @a.map({ $_ * 2 }).grep(* > 2).sum');
+        ok($x == 0 && $o.lines[0] eq 'sealed: yes' && $o.contains('chain: 1 .map{}.grep{}.sum') && $e eq '',
+           '--seal-report: a plain program is sealed, its chain listed, nothing run');
+        ($o, $e, $x) = run-rakupp-err('--seal-report', '-e', 'sub f {}; &f.wrap({ callsame }); EVAL "1"; my $m = "x"; 1."$m"()');
+        ok($x == 0 && $o.lines[0] eq 'sealed: no' && $o.contains("break: 1 EVAL\n") &&
+           $o.contains('break: 1 a routine wrapped at run time') && $o.contains('reach: 1 a method named at run time'),
+           '--seal-report: EVAL and wrap break the seal, a computed method name is a reach');
+        ($o, $e, $x) = run-rakupp-err('--seal-report');
+        ok($x == 4, '--seal-report with no source is a usage error');
+    }
+
     # --lint: findings to stdout, summary to stderr, -q drops the summary
     {
         my ($o, $e, $x) = run-rakupp-err('--lint', '-e', 'my $x = 1;');
