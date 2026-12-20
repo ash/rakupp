@@ -41,6 +41,19 @@ static bool classIsa(const ClassInfo* x, const ClassInfo* want) {
     return false;
 }
 
+// The class a container's element type names, when every instance of it or of a
+// class below it conforms (paramObjKind's rule: no subset, no parameterization,
+// no smiley, and no name the scope may read as another type). Null otherwise.
+const ClassInfo* Interpreter::classOfTypeName(const std::string& t) {
+    if (t.empty() || !typeNameLead(t[0]) || touched(Touch::CoreName)) return nullptr;
+    auto it = classes_.find(t);
+    if (it == classes_.end() || !it->second || t.find_first_of("[(") != std::string::npos || subsets_.count(t)) return nullptr;
+    return it->second.get();
+}
+bool objectIsA(const Value& v, const ClassInfo* want) {
+    return want && v.t == VT::Object && v.hashKind.empty() && v.obj() && v.obj()->cls && classIsa(v.obj()->cls.get(), want);
+}
+
 // …and, for kind 1, whether `v` is an instance of that class or of one below
 // it (a defined one, under `:D`): a value every check of typeCheckBind passes.
 bool Interpreter::paramObjAccepts(const Param& p, const Value& v) {
@@ -199,7 +212,7 @@ BindPlan* buildBindPlan(Interpreter* I, Callable& c) {
 }
 
 std::string BindPlan::describe() const {
-    static const char* const checkName[] = {"", "num", "int", "Num", "Int", "Str", "class"};
+    static const char* const checkName[] = {"", "num", "int", "Num", "Int", "Str", "class", "Bool"};
     if (topic) return std::string(", a bare block: its argument is `$_`") + (topicWrites ? ", which it may write" : "");
     std::string out = std::string(block ? ", a block" : "") + " (" + std::to_string(required) + " of " + std::to_string(pos.size()) + " required)";
     auto one = [&](const BindParam& b, bool optional) {

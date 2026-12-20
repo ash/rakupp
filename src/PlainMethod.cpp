@@ -97,7 +97,7 @@ signed char plainMethodShape(Callable& c) {
                  !c.ci().isRegexRoutine && !c.ci().isStub && !c.cold().deprecated && !c.ci().testAssertion &&
                  !c.ci().isCached && c.ci().body && c.ci().placeholders.empty() && !c.ci().usesArgs &&
                  !c.ci().implicitArgs && !c.cold().hasPrimed && !c.ci().retLiteral && !c.ci().retRw &&
-                 c.cold().retType.empty() && c.ci().padLayout && bodyEntryWork(c) == 0 &&
+                 c.ci().padLayout && bodyEntryWork(c) == 0 &&
                  c.ci().catchScan.get() == 0 && c.ci().controlScan.get() == 0 && c.ci().phaserScan.get() == 0 &&
                  (signed char)c.ci().hoistNeed == 0 && (!noSig || (signed char)c.ci().atArgsScan == 0);
     if (plain && !noSig && touched(Touch::CoreName)) for (auto& p : *c.ci().params) if (ownNameTaken(p.type)) plain = false;   // (as plainSubShape)

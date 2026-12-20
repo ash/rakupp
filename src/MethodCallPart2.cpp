@@ -827,10 +827,16 @@ static Value typedAttrContainer(Interpreter& I, Value v, const ClassAttr& at, Cl
     }
     if (!want.empty()) {
         std::string sym = std::string(1, at.sigil) + "!" + at.name;
-        if (v.t == VT::Array && v.arr()) for (auto& el : *v.arr()) I.checkElemType(want, el, sym);
-        else if (v.hash()) for (auto& kv : *v.hash()) I.checkElemType(want, kv.second, sym);
+        const ClassInfo* const cls = I.classOfTypeName(want);   // (an instance of it needs no more)
+        if (v.t == VT::Array && v.arr()) { for (auto& el : *v.arr()) if (!objectIsA(el, cls)) I.checkElemType(want, el, sym); }
+        else if (v.hash()) { for (auto& kv : *v.hash()) if (!objectIsA(kv.second, cls)) I.checkElemType(want, kv.second, sym); }
     }
     return nativeArrayAtWidth(I, std::move(v));   // (a native array's elements, at its width)
+}
+
+// What an `@` or `%` attribute holds once it is GIVEN v, for the planned fill (PlainFill.h)
+Value fillContainer(Interpreter& I, Value v, const ClassAttr& at, ClassInfo* ci) {
+    return typedAttrContainer(I, coerceToSigil(std::move(v), at.sigil, at.objKeyed), at, ci);
 }
 
 // A `$!x` parameter — BUILD's `:$!x`, `method set($!x)` — stores into the
@@ -1476,9 +1482,10 @@ static Value containerPlaceholder(ValueMap& h) {
 // (nilResetForAttr, checkAttrStore) — straight into the slot, past
 // evalAssignInner's ladder. Null, with NOTHING evaluated, when the shape is one
 // the lane does not take: a class with a repr or shadowed private names, an
-// attribute with `where`, a shape, a coercion, a native or parameterized type,
+// attribute with `where`, a shape, a coercion, a sized or parameterized type,
 // or a slot that is bound, readonly, a Proxy or carries a cold block.
-Value* Interpreter::attrAssignLane(const VarExpr* tv, Expr* value) {
+Value* Interpreter::attrAssignLane(Assign* a) {
+    auto* tv = static_cast<VarExpr*>(a->target.get());
     Value* selfp = tctx().cur->findSelf();
     if (!selfp || selfp->t != VT::Object || !selfp->obj() || !selfp->obj()->cls) return nullptr;
     ObjectData* od = selfp->obj();
@@ -1492,6 +1499,7 @@ Value* Interpreter::attrAssignLane(const VarExpr* tv, Expr* value) {
     const ClassAttr* at = ci->findAttr(tv->attrBare);
     if (!at || at->sigil != '$' || at->where || at->shape || at->coerce) return nullptr;
     const std::string& ty = at->type;
+    if (ty == "str" || ty == "num") return at->defConstraint ? nullptr : attrNativeStore(a, od, tv->attrBare, ty[0] == 'n');
     if (!ty.empty() && (!typeNameLead(ty[0]) || ty.find_first_of("[(") != std::string::npos))
         return nullptr;
     auto it = od->attrs.find(tv->attrBare);
@@ -1500,7 +1508,7 @@ Value* Interpreter::attrAssignLane(const VarExpr* tv, Expr* value) {
         const Value& s = it->second;
         if (s.isCell() || s.x_ || s.readonly || s.natBits() || !s.hashKind.empty()) return nullptr;
     }
-    Value rv = evalValueOf(value);
+    Value rv = evalValueOf(a->value.get());
     const bool wasNil = rv.t == VT::Nil;
     Value v = nilResetForAttr(rv, *at);
     if (wasNil && at->defaultTrait) v = eval(const_cast<Expr*>(at->defaultTrait));

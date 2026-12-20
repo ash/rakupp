@@ -1,0 +1,306 @@
+=== scalar-object-over-object
+| 2
+| 5
+| 1
+| Any
+[exit 0]
+=== scalar-object-with-store
+| 7
+| 0
+[exit 0]
+=== scalar-closure-sees-it
+| 2
+| 3
+[exit 0]
+=== scalar-readonly
+| Cannot assign to a readonly variable or a value
+[exit 0]
+=== scalar-typed
+| U
+| False
+| Type check failed in assignment to $x; expected T but got Int (5)
+| T
+[exit 0]
+=== scalar-typed-role
+| A
+| X::TypeCheck::Assignment
+| A
+[exit 0]
+=== scalar-destroyed-in-place
+| [5 4 3 2 1]
+[exit 0]
+=== scalar-op-assign-object
+| 5
+| 7
+[exit 0]
+=== truth-plain
+| TrueFalseFalseTrue1
+| FalseTrue
+| yes
+[exit 0]
+=== truth-bool-method
+| False
+| True
+| False
+| False
+[exit 0]
+=== truth-bridge
+| False
+| True
+[exit 0]
+=== truth-mixin
+| True
+| False
+| True
+| False
+[exit 0]
+=== truth-method-added-later
+| [True True]
+[exit 0]
+=== truth-augment
+| False
+[exit 0]
+=== truth-inherited-role
+| False
+| False
+| True
+[exit 0]
+=== typed-hash-copy
+| (x y)
+| T
+| 23
+| 1
+[exit 0]
+=== typed-hash-copy-shares-objects
+| 5
+[exit 0]
+=== typed-hash-copy-seen-through-alias
+| (y z)
+| 2
+[exit 0]
+=== typed-hash-copy-refused
+| X::TypeCheck::Assignment
+| (x)
+[exit 0]
+=== typed-hash-copy-type-object
+| FalseTrue
+| X::TypeCheck::Assignment
+[exit 0]
+=== typed-hash-copy-nil
+| T
+| T
+[exit 0]
+=== hash-copy-of-itself
+| (x => 1 y => 2)
+| (x => 1 y => 2 z => 3)
+[exit 0]
+=== hash-copy-pairs-held
+| [x => 1 y => 2]
+| {p => 7}
+| p => 7
+| {q => 8}
+[exit 0]
+=== hash-copy-default
+| 92
+| 3
+[exit 0]
+=== hash-copy-object-keys
+| (Int Int)
+| (Str Str)
+[exit 0]
+=== hash-copy-nested-items
+| [1 2 3]
+| [1 2 3]
+| ${:q(1)}
+[exit 0]
+=== typed-element-store
+| (a b)
+| X::TypeCheck::Assignment
+| (a b)
+| Type check failed for an element of %h; expected T but got Int (5)
+| 1
+[exit 0]
+=== typed-element-array
+| 3T
+| Type check failed for an element of @a; expected T but got Str ("s")
+| T
+[exit 0]
+=== typed-element-role
+| A
+| X::TypeCheck::Assignment
+| 1
+| 2
+[exit 0]
+=== typed-element-subset
+| X::TypeCheck::Assignment
+| (a)
+[exit 0]
+=== typed-element-smiley
+| X::TypeCheck::Assignment
+| (a)
+[exit 0]
+=== typed-element-answer
+| 4
+| 6
+[exit 0]
+=== typed-element-recursive
+| r(a(b(c(),d())),b())
+[exit 0]
+=== typed-attribute-hash-set
+| (a)
+| X::TypeCheck::Assignment
+| (a)
+[exit 0]
+=== typed-attribute-array-given
+| 21T
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+[exit 0]
+=== namesake-classes
+| (one => 1 two => refused)
+[exit 0]
+=== typed-scalar-declared-and-stored
+| 3T
+| Type check failed in assignment to $r; expected T but got X1 (X1.new)
+| T
+| T
+| False
+[exit 0]
+=== typed-scalar-declaration-refused
+| Type check failed in assignment to $r; expected T but got X1 (X1.new)
+| X::TypeCheck::Assignment
+| T
+[exit 0]
+=== typed-scalar-in-a-loop
+| (1 2 3 4)
+| 2
+[exit 0]
+=== typed-scalar-fails
+| no
+| no
+| True
+[exit 0]
+=== typed-scalar-subset-role-enum
+[exit 1 ?]
+=== typed-scalar-captured
+| T
+| X::TypeCheck::Assignment
+| Int
+[exit 0]
+=== typed-scalar-redeclared-elsewhere
+| 6
+| 2
+| X::TypeCheck::Assignment
+[exit 0]
+=== typed-scalar-of-and-bind
+| T
+| 2
+| 3
+| X::TypeCheck::Assignment
+[exit 0]
+=== accessor-element-store
+| (a => 1 b => 2)[5, Any, Any, 6]49
+| X::TypeCheck::Assignment
+| (q)
+| (a => 6x b => 2 n => 7)
+[exit 0]
+=== accessor-element-store-method
+| (a => 1 b => 2)1
+[exit 0]
+=== accessor-element-store-overridden
+| {a => 1}{}
+[exit 0]
+=== accessor-element-store-rhs-replaces
+| (a => 5 z => 1)
+[exit 0]
+=== accessor-element-store-type-object
+| X::AdHoc
+| X::Method::NotFound
+[exit 0]
+=== accessor-quanthash
+| 44
+| (x)
+[exit 0]
+=== prefix-on-object
+| -3
+| bangTrueTrue
+| mine
+| True
+| bang
+| False
+[exit 0]
+=== parameterized-type-terms
+| Array[Int]Hash[Int,Str]Positional[Cool]
+| TrueFalseTrueFalseArray[Int:D]
+| Array[Int]Hash[Int,Str]Positional[Cool]
+| TrueFalseTrueFalseArray[Int:D]
+| (Int Str)
+| Array[Int]
+[exit 0]
+=== whole-hash-copy
+| 1(a => 9 b => 2)
+| 2
+| (a => 1 b => 2)
+| 10
+[exit 0]
+=== whole-hash-copy-answers-its-container
+| (a => 1 z => 5)(a => 1)
+| Hash1
+| True
+[exit 0]
+=== whole-hash-copy-typed
+| X::TypeCheck::Assignment
+| 1
+| (a)
+| "1"
+[exit 0]
+=== whole-hash-copy-default
+| 71
+| 3
+[exit 0]
+=== whole-hash-copy-readonly
+| 1
+| (b => 2)
+| 312
+| no
+[exit 0]
+=== whole-hash-copy-object-hash
+| (Str)(Str(Any))
+| X::TypeCheck::Binding::Parameter
+| 2
+[exit 0]
+=== whole-hash-copy-attribute
+| (a => 1)1
+| 2
+| (a zz)
+| {k => 2}
+| (a => 1 zz => 1)
+[exit 0]
+=== whole-hash-copy-from-accessor
+| 1
+| {b => 2}
+| {c => 3}
+| X::Hash::Store::OddNumber
+| {1 => a}
+[exit 0]
+=== whole-hash-copy-rhs-changes-target
+| {n => 2}
+| {z => 3}
+[exit 0]
+=== whole-hash-copy-pair-values
+| 1
+| 23
+| 2
+[exit 0]
+=== whole-hash-copy-map-and-bag
+| Hash{a => 1}
+| Hash(a => 2 b => 1)
+| no
+| 2
+[exit 0]
+=== whole-hash-copy-dynamic-and-our
+| {a => 1}
+| 1
+| {a => 1}
+| 22
+[exit 0]

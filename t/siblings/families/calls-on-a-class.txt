@@ -1,0 +1,100 @@
+# src/SiteCache.cpp, InterpreterCore.cpp, InterpreterCalls.cpp: a method called on the class itself (`C.m`, `self.m` in a class method) is found and called by the short way an object's is.
+# The class: a method means the same called on the class or on an object, at a call that sees one, the other or both in turn.
+=== plain
+class C { method m($x) { "m$x" }; method n { self.m(1) ~ self.^name } }; my $o = ""; for ^4 { $o ~= C.m($_) ~ C.n ~ " " }; say $o;
+=== class-and-object-in-turn
+class C { method m { self.defined ?? "obj" !! "cls" }; method w { self.m } }; my @v = C, C.new, C, C.new, C.new, C; say @v.map({ .m }).join(","); my $o = ""; for @v -> $c { $o ~= $c.m ~ $c.w ~ " " }; say $o;
+=== accessor-on-class
+class C { has $.a = 5; method m { $!a } }; for C.new, C, C.new -> $c { say (try $c.a) // $!.^name; say (try $c.m) // $!.^name };
+=== accessor-public-twigil
+class C { has $.a = 5; method m { $.a } }; for C.new, C, C -> $c { say (try $c.m) // $!.^name };
+=== definite-invocant-multi
+class C { multi method m(C:D:) { "D" }; multi method m(C:U:) { "U" }; method w { self.m } }; my $o = ""; for C, C.new, C, C.new, C -> $c { $o ~= $c.m ~ $c.w }; say $o;
+=== definite-invocant-single
+class C { method d(C:D:) { "d" }; method u(C:U:) { "u" } }; for C, C.new, C -> $c { say (try $c.d) // $!.^name; say (try $c.u) // $!.^name };
+=== multi-on-class
+class C { proto method m(|) {*}; multi method m(Int $x) { "I$x" }; multi method m(Str $x) { "S$x" }; multi method m($x, $y) { "two" } }; my $o = ""; for 1, "a", 2, "b" -> $x { $o ~= C.m($x) ~ C.new.m($x) ~ C.m($x, 1) ~ " " }; say $o; say (try C.m(1.5)) // $!.^name;
+=== multi-class-argument
+class A {}; class B is A {}; class C { multi method m(A $x) { "A" }; multi method m(B $x) { "B" }; multi method m(Int $x) { "I" } }; my $o = ""; for A, B, A.new, B.new, Int, 3, B, A -> $x { $o ~= C.m($x) ~ C.new.m($x) ~ " " }; say $o;
+=== multi-definite-argument
+class A {}; class C { multi method m(A:D $x) { "D" }; multi method m(A:U $x) { "U" } }; my $o = ""; for A, A.new, A, A.new -> $x { $o ~= C.m($x) ~ C.new.m($x) }; say $o; sub f($x) { $x ~~ A:D }; multi g(A:D $) { "D" }; multi g(A:U $) { "U" }; say (A, A.new, A, A.new).map({ g($_) }).join;
+=== multi-named-on-class
+class C { multi method m(C $a, :$k = 0) { "one$k" }; multi method m(C $a, C $b, Bool :$k = True) { "two$k" }; method w($a, $b) { self.m($a, $b, :!k) ~ self.m($a, :k(3)) } }; my $c = C.new; my $o = ""; for ^3 { $o ~= C.w($c, C) ~ $c.w(C, $c) ~ " " }; say $o;
+=== inherited
+class A { method m { "A" ~ self.^name }; method s { self.t }; method t { "At" } }; class B is A { method t { "Bt" } }; class D is B {}; my $o = ""; for A, B, D, B, A, D.new, D -> $c { $o ~= $c.m ~ $c.s ~ " " }; say $o;
+=== callsame-nextsame
+class A { method m($x) { "A$x" } }; class B is A { method m($x) { "B" ~ callsame }; method n($x) { "n" } }; class D is B { method m($x) { "D" ~ callwith($x + 1) }; method n($x) { nextsame } }; my $o = ""; for D, B, D.new, D, A, B -> $c { $o ~= $c.m(1) ~ " " }; say $o; say D.n(1);
+=== role-method
+role R { method m { "R" ~ self.^name }; method p { self.q } }; class C does R { method q { "q" } }; class E does R { method q { "e" }; method m { "own" } }; my $o = ""; for C, E, C.new, E, C -> $c { $o ~= $c.m ~ $c.p ~ " " }; say $o;
+=== role-parametric
+role R[$n] { method m { $n }; method t { self.m * 2 } }; class C does R[3] {}; class E does R[4] {}; my $o = ""; for C, E, C, E.new, E -> $c { $o ~= $c.m ~ $c.t ~ " " }; say $o;
+=== role-punned
+role R { method m { "r" ~ self.^name } }; for ^3 { say R.m }; say R.new.m; class C does R {}; say C.m;
+=== private-method
+class C { method !p($x) { "p$x" }; method m($x) { self!p($x) } }; for C, C.new, C -> $c { say $c.m(2) }; class D is C {}; say D.m(3);
+=== state-variable
+class C { method m { state $n = 0; ++$n } }; class D is C {}; my $o = ""; for C, C.new, C, D, C { $o ~= .m }; say $o;
+=== our-and-class-variable
+class C { my $n = 0; our $.k = 5; method inc { ++$n }; method k2 { $n * 2 } }; C.inc for ^3; C.new.inc; say C.k2; my $c = C; $c.inc; say $c.k2;
+=== wrapped
+class C { method m($x) { "m$x" } }; sub f { C.m(1) }; say f; my $h = C.^find_method("m").wrap(-> $s, $x { "w" ~ callwith($s, $x + 1) }); say f; say C.new.m(5); C.^find_method("m").unwrap($h); say f;
+=== method-added-later
+class C { method m { "m" } }; sub f($c) { (try $c.extra) // "none" }; say f(C), f(C.new), f(C); C.^add_method("extra", my method { "extra" }); say f(C), f(C.new);
+=== method-replaced-in-subclass-added
+class A { method m { "A" } }; class B is A {}; sub f($c) { $c.m }; say f(B), f(B.new), f(B); B.^add_method("m", my method { "late" }); B.^compose; say f(B), f(B.new), f(A);
+=== named-like-a-built-in
+class C { method elems { 7 }; method keys { "k" }; method Str { "str" }; method gist { "gist" }; method join($x) { "j$x" }; method raku { "raku" }; method first { "f" }; method push($x) { "p$x" } }; for C, C.new, C -> $c { say $c.elems, $c.keys, $c.Str, $c.gist, $c.join(1), $c.raku, $c.first, $c.push(2) };
+=== named-like-an-exception-s
+class C { method fail { "f" }; method die { "d" }; method throw { "t" }; method resume { "r" }; method rethrow { "e" } }; for C, C.new, C -> $c { say $c.fail, $c.die, $c.throw, $c.resume, $c.rethrow };
+=== named-like-a-question
+class C { method defined { "own" }; method isa($x) { "isa" }; method does($x) { "does" }; method ACCEPTS($x) { True }; method Bool { False }; method WHICH2 { 1 } }; for C, C.new, C -> $c { say $c.defined, $c.isa(Int), $c.does(Int), $c.Bool, ?$c, (5 ~~ $c), $c.WHICH2 };
+=== own-new
+class C { has $.x; method new($x) { self.bless(:$x) }; method make { self.new(4) } }; for ^3 { say C.new(3).x, C.make.x }; class D is C { }; say D.make.^name, D.new(2).x;
+=== multi-new
+class C { has $.x; multi method new(Int $x) { self.bless(:$x) }; multi method new(Str $x) { self.bless(x => "s$x") } }; say (1, "a", 2).map({ C.new($_).x }).join(","); say C.new(x => 5).x;
+=== build-tweak
+class C { has $.x; submethod BUILD(:$!x = 1) {}; submethod TWEAK { $!x++ }; method s { self.new(x => 5).x } }; say C.s, C.new.x, C.s;
+=== submethod
+class A { submethod s { "s" ~ self.^name } }; class B is A {}; for A, A.new, B, B.new, A -> $c { say (try $c.s) // $!.^name };
+=== grammar
+grammar G { token TOP { \d+ }; method m { "gm" }; method parsed($s) { ~self.parse($s) } }; for ^3 { say G.m, G.parsed("12"), G.parse("34").Str, G.subparse("5x").Str };
+=== grammar-own-parse
+grammar G { token TOP { \d+ }; method parse($s, |c) { my $r = callsame; $r ?? "own" ~ $r !! "no" } }; for "1", "x", "22" { say G.parse($_) };
+=== fallback
+class C { method FALLBACK($n, |c) { "fb-$n" }; method m { "m" } }; for C, C.new, C -> $c { say $c.zork(1), $c.m };
+=== missing
+class C { method m { "m" } }; for C, C.new, C -> $c { say (try $c.nope) // $!.^name; say $c.?nope.raku; say $c.?m; say $c.+m; say $c.*nope.raku };
+=== junction-argument
+class C { method m($x) { $x * 2 }; method n(Int $x) { $x + 1 } }; for ^3 { my $j = C.m(1|2); say $j.^name, so $j == 4, so C.n(any(1, 5)) == 6 };
+=== slurpy-named-optional
+class C { method a(*@x, *%h) { @x.elems ~ %h.keys.sort.join }; method b($x?, :$y = 2) { ($x // "u") ~ $y }; method c(|c) { c.elems } }; for ^3 { say C.a(1, 2, :k), C.b, C.b(1, :y(5)), C.c(1, 2, :z) };
+=== refusals
+class C { method m(Int $x --> Int) { $x }; method r($x --> Int) { $x } }; for ^3 { say (try C.m("a")) // $!.^name; say (try C.r("a")) // $!.^name; say (try C.m) // $!.^name; say (try C.m(1, 2)) // $!.^name };
+=== return-and-control
+class C { method m($x) { for ^10 { return $_ if $_ > $x }; "none" }; method l { my @r; for 1..3 { next if $_ == 2; @r.push: self.m($_) }; @r.join } }; for ^3 { say C.m(3), C.l };
+=== rw-argument
+class C { method inc($x is rw) { $x++ }; method cp($x is copy) { $x++; $x } }; my $n = 1; for ^3 { C.inc($n); say C.cp($n), $n };
+=== namesake-in-packages
+package P { class C { method m { "P" }; method n { self.m } } }; package Q { class C { method m { "Q" }; method n { self.m } } }; my $o = ""; for P::C, Q::C, P::C, Q::C.new, Q::C -> $c { $o ~= $c.m ~ $c.n ~ " " }; say $o;
+=== lexical-namesakes
+sub a { my class C { method m { "a" } }; C.m }; sub b { my class C { method m { "b" } }; C.m }; my $o = ""; for ^3 { $o ~= a() ~ b() }; say $o;
+=== own-class-named-like-a-core-one
+class Order { method m { "mine" }; method n { self.m } }; for ^3 { say Order.m, Order.n }; say Order.new.m;
+=== smiley-invocant
+class C { method m { self.raku } }; say C.m, C:D.^name; say (try C:U.m) // $!.^name; say C(Any).^name;
+=== handles
+class I { method x { "ix" } }; class C { has $.i handles <x> = I.new; method y { "y" } }; for C.new, C, C.new -> $c { say (try $c.x) // "died"; say $c.y };
+=== operator-on-class
+class C { method add($o) { self.^name ~ $o.^name } }; multi infix:<+>(C $a, C $b) { $a.add($b) }; for ^3 { say C + C, C.new + C };
+=== dynamic-variable-and-callframe
+class C { method m { $*V }; method w { my $*V = "in"; self.m } }; my $*V = "out"; for ^3 { say C.m, C.w };
+=== recursion
+class T { method fact($n) { $n <= 1 ?? 1 !! $n * self.fact($n - 1) }; method deep($n) { $n ?? self.deep($n - 1) !! self.^name } }; say T.fact(20), T.deep(500), T.new.fact(5);
+=== augment
+use MONKEY-TYPING; class C { method m { "m" } }; sub f { C.m }; say f; augment class C { method z { "z" ~ self.m } }; for ^3 { say C.z, f };
+=== monitor-like-lock
+class C { my $l = Lock.new; my $n = 0; method m { $l.protect({ ++$n }) } }; await (^4).map({ start { C.m for ^50 } }); say C.m;
+=== mixin-on-class
+role R { method m { "R" } }; class C { method m { "C" } }; my $c = C but R; for C, $c, C, $c { say .m };
+=== element-of-class-array
+class A { method m { "A" } }; class B { method m { "B" } }; my A @a; say @a[3].m; my @b = A, B, A; say @b>>.m.join; say @b[1].m;

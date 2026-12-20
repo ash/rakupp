@@ -4842,6 +4842,7 @@ bool boundInfixArmed(const char* p, size_t n) { return g_boundInfixNames.has(p, 
 std::atomic<uint64_t> g_dynEpoch{1};
 std::atomic<bool> g_userPrefixShadow{false};
 std::atomic<bool> g_coreEnumNameBound{false};
+std::atomic<bool> g_soNotBound{false};
 std::atomic<uint64_t> g_boundTypeMask{0};
 ArmedSpellings g_boundTypeNames;
 bool boundTypeArmed(const char* p, size_t n) { return g_boundTypeNames.has(p, n); }
@@ -4850,6 +4851,12 @@ static std::atomic<uint64_t> g_userOpMask{0};
 static ArmedSpellings g_userOpNames;
 int userOpCount() {
     return g_userOpNames.overflow.load(std::memory_order_acquire) ? -1 : g_userOpNames.count.load(std::memory_order_acquire);
+}
+bool userPrefixBound(const std::string& op) {
+    const uint64_t m = g_userOpMask.load(std::memory_order_acquire);
+    if (!m) return false;
+    const std::string k = "&prefix:<" + op + ">";
+    return ((m >> lexShadowSlot(k.data(), k.size())) & 1) && g_userOpNames.has(k.data(), k.size());
 }
 const std::string& userOpName(int i) { return *g_userOpNames.names[i].load(std::memory_order_relaxed); }
 // the names typeMemo serves, and so the bindings g_boundTypeMask records:
@@ -4867,9 +4874,22 @@ Value typeObjNoted(const NameTerm* nt, const std::string& rn, uint64_t gen) {
         nt->typeMemo = gen + 1;
     return Value::typeObj(rn);
 }
+void coreTermNoted(const NameTerm* nt, uint64_t gen) {
+    if (nt->name.size() < 4 && !settingTypeName(nt->name)) return;   // (a binding of it would not be seen)
+    if (typeNameBoundPossible(nt->name)) return;
+    nt->typeMemo = gen + 1;
+    nt->coreType = 2;
+}
+Value coreTerm(const NameTerm* nt) {
+    Value ty = Value::typeObj(nt->name);
+    if (!nt->ofType.empty()) ty.ofTypeM() = nt->ofType;
+    ty.i = nt->defConstraint;
+    return ty;
+}
 // noteNameBound's out-of-line half: a name starting A–Z, `&i` or `&` and A–Z.
 void noteNameBoundSlow(const std::string& k) {
     if (k[0] == '&') {
+        if (k == "&so" || k == "&not") g_soNotBound.store(true, std::memory_order_relaxed);
         if (const size_t lt = k.find(":<"); lt != std::string::npos && k.back() == '>') {
             if (lt == 6 && k.compare(0, 8, "&infix:<") == 0) g_boundInfixNames.arm(g_boundInfixMask, k.data() + 8, k.size() - 9);
             for (const char* kind : {"&infix", "&prefix", "&postfix", "&circumfix", "&postcircumfix"})

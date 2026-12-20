@@ -1,0 +1,82 @@
+# src/SiteCache.cpp soNotLane, InterpreterCalls.cpp existsLane: `so X`, `not X` and `%h{$k}:exists` answered without a general call.
+# The class: the loose prefixes and the :exists adverb mean the same for every operand, container and key.
+=== values
+for 0, 1, "", "0", "a", Any, Int, (), (1,), {}, {a => 1}, 0.0, 1.5, 0e0, NaN, 0..0, 5..1, "a".."b", Nil, True, False { say .raku, " ", so $_, " ", not $_ };
+=== objects
+class A { method Bool { False } }; class B { has $.x }; class N { method Bool { True } }; for ^2 { for A, A.new, B, B.new, N, N.new -> $o { print so($o), " ", (so $o), " ", (not $o), "; " }; say "" };
+=== precedence
+my $a = 1; my $b = 0; say (so $a == 1), (not $a == 2), (not so $a); my $r = not $b, 5; say $r; say (so $a and $b); my @l = so $a, not $a; say @l.raku;
+=== failure-handled
+sub f { fail "x" }; my $r = so f(); say $r; my $z = f(); say not $z; say $z.handled; { use fatal; say so f(); say not f() };
+=== whatever-curry
+say (1, 0, 2).map(so *).raku; say (1, 0).map(not *).raku; say (1, 0).map(so * + 0).raku; my $w = * > 1; say (so $w).^name; my $n = not $w; say $n.^name;
+=== code-operand
+sub f { 0 }; my &c = { 0 }; say so &c; say not &c; say so &f; say (so f), (so f()); my $s = sub { 1 }; say not $s;
+=== regex-operand
+$_ = "abc"; my $r = /b/; my $q = /z/; say so $r; say not $r; say so $q; if so $r { say $/ }; say so "abc" ~~ /c/; say not "abc" ~~ /c/;
+=== match-operand
+my $m = "abc" ~~ /b/; say so $m; my $n = "abc" ~~ /z/; say so $n; say not $n;
+=== junction
+my $j = any(0, 1); say so $j; say not $j; my $k = all(0, 1); say so $k; say not $k; say so none(0, 0); say (so $j).^name;
+=== lazy-and-seq
+my $s = (1, 2).Seq; say so $s; say (so gather { take 1 }); say not (gather { }); my @l = lazy 1..*; say so @l; say so (1...*);
+=== proxy
+my $v = 0; my $p := Proxy.new(FETCH => method { $v }, STORE => method ($n) { $v = $n }); say so $p; $v = 3; say so $p; say not $p; say %(a => 1)<a>:exists;
+=== attribute-and-self
+class C { has $.n; has @.a; method t { so $!n }; method u { not @!a }; method b { so self }; method w { not so self.a } }; for C.new, C.new(n => 1, a => [1]) -> $c { say $c.t, $c.u, $c.b, $c.w };
+=== user-sub-so
+sub so($x) { "mine$x" }; say so(1); say so 1; my $y = 0; say (so $y); say not $y;
+=== user-sub-not-inside
+my $x = 1; { my sub not($v) { "n$v" }; say not($x) }; say not $x; say not($x);
+=== user-prefix-so
+class C {}; multi prefix:<so>(C $c) { "soC" }; my $c = C.new; my $n = 5; for ^2 { say (so $c); say (so $n); say not $c };
+=== user-prefix-not
+class C {}; multi prefix:<not>(C $c) { "notC" }; my $c = C.new; for ^2 { say (not $c); say not 1; say (so $c) };
+=== core-forms
+my $x = 0; say &CORE::so($x) if False; say &prefix:<so>($x); say &prefix:<not>($x); say (1, 0).map(&prefix:<so>); say (1, 0)>>.so; say $x.not;
+=== wrapped-prefix
+my $x = 1; sub f { so $x }; say f; say [1, 0].map({ not $_ }).join(","); my &n = &not; say n(0);
+=== side-effects-once
+my $n = 0; sub f { ++$n }; say so f(); say $n; my @a = 1, 2; say not @a.shift; say @a; my %h; say so %h<a>; say %h.elems; say so %h<a><b>; say %h.elems;
+=== assignment-operand
+my $x = 0; say so ($x = 5); say $x; say not $x++; say $x; say so --$x;
+=== allomorph-and-enum
+enum E <a b>; my $a = a; my $b = b; say so $a; say so $b; my $z = <0>; say so $z; say so <0.0>; my $v = val("0"); say not $v; my Bool $q; say so $q;
+=== not-comma-method
+my %h = a => 0; my $k = "a"; say (not %h{$k}:exists); say (so %h{$k}:exists); say (not %h<b>:exists); say !%h{$k}; say (so %h{$k}:!exists);
+=== exists-keys
+my %h = a => 1, 5 => 2, "" => 3, 1.5 => 4, True => 5; my ($a, $i, $e, $r, $b, $z) = "a", 5, "", 1.5, True, "zz"; for ^2 { say %h{$a}:exists, %h{$i}:exists, %h{$e}:exists, %h{$r}:exists, %h{$b}:exists, %h{$z}:exists; say %h{$a}:!exists, %h{$z}:!exists, %h<a>:exists, %h<zz>:!exists, %h{5}:exists, %h{"a"}:exists };
+=== exists-key-changes-kind
+my %h = a => 1, 5 => 2, b => Any; my $o = ""; for "a", 5, 5.0, <5>, "x", (5 but "b"), "b", 10**30, -5, 5e0 -> $k { $o ~= (%h{$k}:exists) ~ " " }; say $o;
+=== exists-slice-and-junction
+my %h = a => 1, b => 2; my @k = <a c b>; my $l = <a c>; my $j = "a"|"c"; my $s = $@k; for ^2 { say %h{@k}:exists; say %h{$l}:exists; say (%h{$j}:exists).^name; say %h{$s}:exists; say %h<a c>:exists; say %h{*}:exists };
+=== exists-containers
+my %h = a => 1; my $r = {a => 1}; my %o{Int} = 5 => 1; my %t of Int = a => 1; my %c := Map.new((a => 1)); my $s = set <a b>; my $b = bag <a a>; my $k = "a"; my $n = 5; for ^2 { say %h{$k}:exists, $r{$k}:exists, %o{$n}:exists, %t{$k}:exists, %c{$k}:exists, $s{$k}:exists, $b{$k}:exists; say %o{"5"}:exists, $r<z>:exists };
+=== exists-container-changes-kind
+my $k = "a"; for {a => 1}, Map.new((b => 1)), set("a"), Any, bag("b"), {}, (a => 1), {a => Any} -> $c { say (try $c{$k}:exists).raku };
+=== exists-undefined
+my $u; my %h; my $k = "a"; say $u{$k}:exists; say %h{$k}:exists; say %h<x><y>:exists; say %h.elems; say $u.raku; my $nk; { my $w = 0; CONTROL { when CX::Warn { $w++; .resume } }; say %h{$nk}:exists };
+=== exists-default-and-nested
+my %h is default(7); my $k = "a"; say %h{$k}:exists; %h{$k} = 1; say %h{$k}:exists; %h{$k}:delete; say %h{$k}:exists; my %n = a => {b => 1}; my $q = "b"; say %n{$k}{$q}:exists, %n{$k}{$k}:exists, %n{$q}{$k}:exists; say %n.keys;
+=== exists-attribute
+class C { has %.h; has %!p = a => 1; method t($k) { %!h{$k}:exists }; method u($k) { %!p{$k}:exists }; method v($k) { self.h{$k}:exists } }; my $c = C.new(h => {a => 1}); for <a b a> -> $k { say $c.t($k), $c.u($k), $c.v($k), $c.h{$k}:exists, $c.h{$k}:!exists };
+=== exists-method-base
+class C { method h { print "h"; {a => 1} }; method g($x) { {a => $x} } }; my $c = C.new; my $k = "a"; for ^2 { say $c.h{$k}:exists; say $c.g(1){$k}:exists };
+=== exists-own-class
+class H { method EXISTS-KEY($k) { "ek$k" }; method AT-KEY($k) { "at" } }; my $h = H.new; my $k = "a"; for ^2 { say $h{$k}:exists, $h<b>:exists, $h{$k}:!exists }; class D is Hash { method EXISTS-KEY($k) { print "D"; nextsame } }; my $d = D.new; $d<a> = 1; say $d{$k}:exists, $d<z>:exists;
+=== exists-own-class-positions
+class A { method EXISTS-POS($i) { $i < 2 }; method AT-POS($i) { $i }; method elems { 2 } }; my $a = A.new; my $i = 5; say $a[0]:exists, $a[$i]:exists, $a[0]:!exists, $a[$i]:!exists, $a[*-1]:exists;
+=== exists-own-class-slices
+class H { method EXISTS-KEY($k) { $k eq "a" ?? 1 !! 0 }; method AT-KEY($k) { "at" } }; my $h = H.new; say ($h<a b>:exists).raku; say ($h<a b>:!exists).raku; my @k = <b a>; say ($h{@k}:exists).raku; if $h<b>:exists { say "in" } else { say "out" };
+=== exists-own-hash-trait
+class D does Associative { has %!s = a => 1; method EXISTS-KEY($k) { print "+"; %!s{$k}:exists }; method AT-KEY($k) { %!s{$k} } }; my %d is D; my $k = "a"; say %d{$k}:exists, %d<z>:exists;
+=== exists-adverb-argument
+my %h = a => 1; my $k = "a"; my $f = False; say %h{$k}:exists($f), %h{$k}:exists(True), %h{$k}:!exists; say %h{$k}:exists:delete; say %h{$k}:exists; say (%h<a b>:exists:kv).raku;
+=== exists-array
+my @a = 1, 2; @a[4] = 5; my $i = 1; my $j = 3; for ^2 { say @a[$i]:exists, @a[$j]:exists, @a[9]:exists, @a[$j]:!exists, @a[4]:exists, @a[*-1]:exists, @a[0, 3]:exists };
+=== exists-bound-and-proxy
+my %h; my $v = 1; %h<a> := $v; my $k = "a"; say %h{$k}:exists; my $p := %h; say $p{$k}:exists; sub f(%x, $y) { %x{$y}:exists }; say f(%h, "a"), f({b => 1}, "a"), f(Map.new((a => 1)), "a"); my $pk := Proxy.new(FETCH => method { "a" }, STORE => method ($) {}); say %h{$pk}:exists;
+=== exists-env-and-dynamic
+my %*D = a => 1; my $k = "a"; say %*D{$k}:exists; say %*ENV<PATH>:exists; say %*ENV<NO_SUCH_THING_X>:exists; say %*D<b>:exists; our %g = a => 1; say %g{$k}:exists; say %GLOBAL::g{$k}:exists;
+=== exists-in-conditions
+my %h = a => 1; my $n = 0; for <a b a c> -> $k { if %h{$k}:exists { $n++ } else { $n += 10 }; $n += 100 unless %h{$k}:exists; $n += 1000 if %h{$k}:!exists && $k ne "c" }; say $n; say (%h<a>:exists) ?? "y" !! "n"; say <a b>.grep({ %h{$_}:exists });

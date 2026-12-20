@@ -5655,7 +5655,7 @@ void rtAttrParam(Interpreter& I, const Value& self, const std::string& pname, co
 // when a package, alias, subset or type capture of `c` could stand for the name
 // (then the full check runs every time, as before).
 unsigned Interpreter::retFastCore(const Callable& c, const std::string& base) {
-    static const char* const kCore[] = {"Str", "Int", "Num", "Rat", "Blob", "Buf", "Hash", "Array", "List"};
+    static const char* const kCore[] = {"Str", "Int", "Num", "Rat", "Blob", "Buf", "Hash", "Array", "List", "", "CArray"};   // (10 is retFastParent's)
     unsigned code = 0;
     for (unsigned i = 0; i < std::size(kCore) && !code; i++) if (base == kCore[i]) code = i + 1;
     if (!code) return retFastParent(c, base);   // `--> Map:D`, `--> Numeric`, `--> Positional` (RetFast.cpp)
@@ -5677,7 +5677,7 @@ bool Interpreter::retFastCoreFits(unsigned code, const Value& v) {
         case 3: return v.t == VT::Num && v.hashKind.empty();
         case 4: return v.t == VT::Rat && v.hashKind.empty() && !v.fatRat();
         case 5: return v.t == VT::Str && (v.hashKind == "Buf" || v.hashKind == "Blob");
-        case 6: return v.t == VT::Str && v.hashKind == "Buf";
+        case 6: case 11: return v.t == VT::Str && v.hashKind == (code == 6 ? "Buf" : "CArray");
         case 7: return v.t == VT::Hash && v.hashKind.empty() && v.hash();
         case 8: case 9:
             return v.t == VT::Array && v.hashKind.empty() && v.enumName().empty() && v.enumType().empty() &&
@@ -9480,9 +9480,9 @@ Value Interpreter::leanMethodCall(MethodCall* mc) {
     if (inv.t == VT::Object) {   // (SiteCache.cpp)
         // (a `.defined` or an `.isa` asks what the site knows of the class first, and again once it is filled)
         if (RAKUPP_UNLIKELY(mc->leanCall == 3)) { if (Value r; siteClassAnswer(mc, inv, r)) return r; }
-        if (Value r; siteMethodCall(mc, inv, r)) return r;
+        if (Value r; siteMethodCall<false>(mc, inv, r)) return r;
         if (RAKUPP_UNLIKELY(mc->leanCall == 3)) { if (Value r; siteClassAnswer(mc, inv, r)) return r; }
-    }
+    } else if (inv.t == VT::Type && mc->leanCall != 7) { if (Value r; !uninitMethodShape(mc, inv) && siteMethodCall<true>(mc, inv, r)) return r; }
     else if (RAKUPP_UNLIKELY(mc->leanCall == 5) && (inv.t == VT::Pair || inv.t == VT::Int)) { if (Value r; valueOrKey(mc, inv, r)) return r; }   // (ClassLanes.cpp)
     else if (RAKUPP_UNLIKELY(mc->coreLane != 0) && !site) { bool taken = false; Value r = coreLaneCall(mc, inv, taken); if (taken) return r; }   // a built-in method of a plain value (CoreLanes.cpp)
     if (mc->args.empty() && !mc->bang && inv.t == VT::Object && inv.obj() && inv.obj()->cls &&

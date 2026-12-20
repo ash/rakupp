@@ -78,7 +78,7 @@ struct PooledFrame {
 // (LeanCls: a parameter typed by a class, which only a bind plan names: its
 // argument fits by Interpreter::paramObjAccepts, not by leanArgFits)
 enum LeanType : signed char { LeanNone = 0, LeanNum = 1, LeanInt = 2, LeanBoxNum = 3, LeanBoxInt = 4,
-                              LeanStr = 5, LeanCls = 6 };
+                              LeanStr = 5, LeanCls = 6, LeanBool = 7 };
 inline signed char leanTypeOf(const std::string& t, bool ret) {
     if (t.empty()) return LeanNone;
     if (t == "num" || t == "num64") return LeanNum;
@@ -87,6 +87,7 @@ inline signed char leanTypeOf(const std::string& t, bool ret) {
     if (t == "Num") return LeanBoxNum;
     if (t == "Int") return LeanBoxInt;
     if (t == "Str") return LeanStr;
+    if (t == "Bool") return LeanBool;
     return -1;
 }
 // …and the call-time half: an argument the lean binder takes for `k`
@@ -99,6 +100,7 @@ inline bool leanArgFits(const Value& v, signed char k) {
         case LeanBoxInt:               return v.t == VT::Int;
         case LeanStr:                  return v.t == VT::Str;
         case LeanCls:                  return false;
+        case LeanBool:                 return v.t == VT::Bool;
         default:                       return true;
     }
 }

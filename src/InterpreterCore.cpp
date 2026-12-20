@@ -7854,10 +7854,15 @@ bool Interpreter::boolify(const Value& v) {
         return false;
     }
     if (v.t == VT::Object && v.obj() && v.obj()->cls) {
-        if (Value* b = v.obj()->cls->findMethod("Bool"))
-            return invokeMethod(*b, v, {}).truthy();
-        if (Value* br = v.obj()->cls->findMethod("Bridge")) // a Real bridges to its numeric value
-            return invokeMethod(*br, v, {}).truthy();
+        ClassInfo& ci = *v.obj()->cls;
+        const uint64_t none = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 1 | 1;   // (neither: asked once)
+        if (ci.plainBoolKey != none) {
+            if (Value* b = ci.findMethod("Bool"))
+                return invokeMethod(*b, v, {}).truthy();
+            if (Value* br = ci.findMethod("Bridge")) // a Real bridges to its numeric value
+                return invokeMethod(*br, v, {}).truthy();
+            ci.plainBoolKey = none;
+        }
     }
     if (isJunction(v)) { // collapse a junction to Bool per its kind, short-circuiting
         JunctionCollapse jc(v.enumName());            // see Value.h
@@ -10212,7 +10217,9 @@ Value Interpreter::invokeMethodChain(const std::string& name, ClassInfo* startCl
     return invokeMethod(*um, self, std::move(args), rwArgs, /*ownFrame=*/true, /*selfBack=*/nullptr, skipWrappers);
 }
 
-// invokeMethod for a plain method (plainMethodShape, PlainMethod.cpp) of an object, called with exactly its
+[[gnu::noinline]] void Interpreter::fitRetType(const Callable& c, Value& v) { v = checkRetType(c, std::move(v)); }
+
+// invokeMethod for a plain method (plainMethodShape, PlainMethod.cpp) of an object, or of a class's type object, called with exactly its
 // positionals and nothing a binder has to look at: the same steps in the same order, each one that shape rules out
 // left out — no wrapper, monitor or multi, no state of a role's, no named or `is rw` argument, no CATCH, phaser,
 // hoisted declaration or return type. False when the call is not that; nothing has run then.
@@ -10223,11 +10230,13 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
     if (shape < 0 || (shape == 4 && !c.ci().bindPlan.get())) shape = plainMethodShape(c);
     const size_t np = c.ci().params ? c.ci().params->size() : 0;
     const BindPlan* bp = shape == 4 ? c.ci().bindPlan.get() : nullptr;
-    if (!shape || (shape == 4 ? !bp || bp->sig != c.ci().params : args.size() != np) || self.t != VT::Object || !self.obj() ||
+    if (!shape || (shape == 4 ? !bp || bp->sig != c.ci().params : args.size() != np) ||
         rakupp::prof::on || anyRevSwitch_ || tcx.topicWriteback || tcx.pendingRwSlots || tcx.pendingArgWriter || tcx.noAutothread ||
         tcx.loopPhaserCtl || tcx.forceRoutineFrame || !staticEnvs_.empty() || !c.cold().wrappers.empty())
         return false;
-    for (ClassInfo* k = self.obj()->cls.get(); k; k = k->parent.get())
+    ClassInfo* const selfCls = self.t == VT::Object ? self.obj() ? self.obj()->cls.get() : nullptr : classOfTypeObject(self);
+    if (!selfCls) return false;
+    for (ClassInfo* k = selfCls; k; k = k->parent.get())
         if (k->isMonitor || !k->roleStateEnvs.empty() || !k->roleParamBindings.empty()) return false;
     if (bp && (!planTakesCall(*bp, args) || (bp->judged && !planJudged(*bp, c, args, whereVerified)))) return false;
     for (size_t i = 0; i < np && !bp; i++) {   // callCallableRaw's test of a plain sub's arguments
@@ -10297,6 +10306,8 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
         runLeavePhasers(*c.ci().body, ok, tempMark0, postOk);
     };
     auto leaveOk = [](const Value& v) { return isDefined(v) && !(v.t == VT::Hash && v.hashKind == "Failure"); };
+    const bool typedRet = !c.cold().retType.empty();   // (`--> T`, asked where invokeMethod asks it)
+    auto fit = [&] { if (RAKUPP_UNLIKELY(typedRet)) fitRetType(c, out); };   // (out of line, and no move of `out` for the rest: every call comes here)
     Value last = Value::nil();
     const bool whenBody = bodyWhenHome(c);   // a `succeed` ends this call only if its body has a `when`
     SucceedHome succeedHome{whenBody};
@@ -10324,22 +10335,23 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
         }
     } catch (ReturnEx& r) {
         if (r.target && r.target < savedFrameTop) { runLeaves(false, &r.v, 1); runLetRestoresOf(tcx.cur); tcx.cur = saved; throw; }
-        runLeaves(leaveOk(r.v), &r.v); tcx.cur = saved; out = std::move(r.v); return true;
+        runLeaves(leaveOk(r.v), &r.v); tcx.cur = saved; out = std::move(r.v); fit(); return true;
     } catch (BreakGivenEx& b) {   // a matched `when` in the body: the routine is its topicalizer
         if (!whenBody) { runLeaves(false); runLetRestoresOf(tcx.cur); tcx.cur = saved; throw; }   // (none: on, as any exception)
         runLeaves(true); tcx.cur = saved;
-        if (tcx.returning) { tcx.returning = false; out = std::move(tcx.returnV); return true; }
-        out = b.hasVal ? std::move(b.v) : std::move(last); return true;
+        if (tcx.returning) { tcx.returning = false; out = std::move(tcx.returnV); fit(); return true; }
+        out = b.hasVal ? std::move(b.v) : std::move(last); fit(); return true;
     } catch (RakuError& e) {
         if (!tcx.catchFrames.empty() && tcx.cur && tcx.cur->ex && (tcx.cur->ex->tempRestores.size() > tempMark0 || !tcx.cur->ex->letRestores.empty()))
             dispatchBeforeUnwind(e, /*canResume=*/false);
         runLeaves(false); runLetRestoresOf(tcx.cur); tcx.cur = saved; throw;
     } catch (LeaveEx& le) {
-        runLeaves(true); tcx.cur = saved; out = le.hasVal ? std::move(le.v) : Value::nil(); return true;
+        runLeaves(true); tcx.cur = saved; out = le.hasVal ? std::move(le.v) : Value::nil(); fit(); return true;
     } catch (...) { runLeaves(false); runLetRestoresOf(tcx.cur); tcx.cur = saved; throw; }
     if (tcx.cur->ex) runLeaves(leaveOk(last), &last);
     tcx.cur = saved;
     out = std::move(last);
+    fit();
     return true;
 }
 
@@ -12946,7 +12958,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
     // one of them out, so a lane node has nothing to ask of them.
     {
         // Verdict values: 0 none, 1 plain `=`, 2 `+=`, 3 `-=`, 4 `*=`, 5 `~=`
-        // (6 `my $x = EXPR`, 7 a packed store, 8 `$!attr = EXPR`, 9 `my int $x = EXPR`, 22 an element's store,
+        // (6 `my $x = EXPR`, 7 a packed store, 8 `$!attr = EXPR`, 9 `my int $x = EXPR`, 22 an element's store, 24 `%h = %g`,
         // 11–15 the ops of 1–5 on a name bound to a shared cell: cellLaneSlot)
         // (TARG-PLAN.md, the op= extension — whitelisted compounds whose full
         // path ends in the same applyArith this lane calls).
@@ -12965,6 +12977,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                 else if (a->target && a->target->kind == NK::Index && packedStoreShape(a))
                     cls = 7;
                 else if (elemStoreShape(a)) cls = 22;
+                else if (hashAssignShape(a)) cls = 24;
                 else if (a->target && a->target->kind == NK::VarExpr && !a->userOp) {
                     auto* tv = static_cast<VarExpr*>(a->target.get());
                     if (!tv->declare && tv->padSlot >= 0 && !tv->name.empty() &&
@@ -13001,21 +13014,22 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                 Value out;
                 if ((sv == 7 && packedElemStore(a, out)) || (a->op.size() == 1 ? elemStoreLane(a, out, sink) : elemOpLane(a, out, sink))) return sink ? Value::any() : out;
             }
+            else if (sv == 24) { if (Value* slot = hashAssignLane(a)) return slotOut(slot, sink); }
             else if (sv == 8) {
                 // (null: nothing was evaluated, and the full path below decides)
-                if (Value* slot = attrAssignLane(static_cast<VarExpr*>(a->target.get()), a->value.get())) {
+                if (Value* slot = attrAssignLane(a)) {
                     if (anyRwLinks_) rwWriteThrough(a->target.get());
                     return slotOut(slot, sink);
                 }
             }
-            else if (sv == 16) { if (tctx().heldCallOf != a->value.get()) return declCallLane(a, sink); }
+            else if (sv == 16 || sv == 23) { if (tctx().heldCallOf != a->value.get() && (sv == 16 || classOfTypeName(static_cast<VarExpr*>(a->target.get())->d().declType))) return declCallLane(a, sink); }
             else if (sv == 6) {
                 if (Value* slot = declLane(a)) return sink ? Value::any() : *slot;
             }
             else if (sv == 9) {
                 if (Value* slot = nativeDeclLane(a)) return sink ? Value::any() : *slot;
             }
-            else if (sv >= 17) {   // (17 `my Int $x = …`, 18 Str, 19 Num, 20 Rat, 21 Bool)
+            else if (sv >= 17) {   // (23 above: `my T $x = CALL`, T a class; 17 `my Int $x = …`, 18 Str, 19 Num, 20 Rat, 21 Bool)
                 if (Value* slot = declLane(a, sv - 16)) return sink ? Value::any() : *slot;
             }
             else if (sv >= 1) {
@@ -13073,9 +13087,12 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                             if (k == 1 && anyRwLinks_) rwWriteThrough(a->target.get());
                             return slotOut(slot, sink);
                         }
+                    // (an object in the slot is no more than what `=` replaces: a `$`
+                    // holds it, and a STORE of its class is for an `@` or a `%`. An
+                    // op= may meet an operator of the object's)
                     if (simple && !userOpMaybe &&
                         coldOk && !slot->readonly && slot->hashKind.empty() &&
-                        slot->t != VT::Object) {
+                        (slot->t != VT::Object || sv == 1)) {
                         int nb = slot->natBits(); bool nsg = slot->natSigned, nfl = slot->natFloat;
                         if (sv == 1) {
                             if (a->value->kind == NK::Binary &&
@@ -18042,6 +18059,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         // S29-os/system.t). `$/` stays the caller's, as the comment on
         // matchVarSuppressed_ requires of every eigenstate match.
         auto eigenMatch = [&](const Value& subj, const Value& matcher) -> bool {
+            if (Value m; matcher.t == VT::Type && g_cbInterp && g_cbInterp->typeMatchMemo("~~", subj, matcher, m)) return m.b;
             if (valueMatch) Interpreter::valueSmartmatch_ = true;   // inherited per eigenstate
             if (matcher.t == VT::Regex && g_cbInterp) {
                 Interpreter::MatchVarGuard mg;
@@ -25310,7 +25328,7 @@ Value Interpreter::evalUnary(Unary* u) {
                 !f->code()->ci().isMultiCandidate && !f->code()->ci().isProto && !f->code()->ci().builtin)
                 return callCallable(*f, ValueList{v});
     // (…and a user multi on any operand: `multi prefix:<->(Str $x)` takes `-"a"`, the built-in `-3`)
-    if (!u->postfix && ((v.t == VT::Object && v.obj() && v.obj()->cls) || g_userPrefixShadow.load(std::memory_order_relaxed))) {
+    if (!u->postfix && ((v.t == VT::Object && v.obj() && v.obj()->cls) || g_userPrefixShadow.load(std::memory_order_relaxed)) && userPrefixBound(u->op)) {
         if (Value* f = tctx().cur->find("&prefix:<" + u->op + ">"); f && (v.t == VT::Object ||
                 (f->t == VT::Code && f->code() && f->code()->ci().isMultiDispatcher && !f->code()->ci().builtin))) {
             try { return callCallable(*f, ValueList{v}); }
@@ -25695,6 +25713,7 @@ Value Interpreter::evalCall(Call* c) {
     // before anything of this one is alive
     if (RAKUPP_UNLIKELY(opEq(c->name, "die")) && plainDieCall(c)) return execDieStmt(c);
     if (RAKUPP_UNLIKELY(c->dotAmp) && !c->args.empty() && exprHasWhateverLit(c->args[0].get())) return dotAmpCurry(c);
+    if (c->specialName > 1 && c->placeArgs == 0 && !g_soNotBound.load(std::memory_order_relaxed) && !g_anyWrap.load(std::memory_order_relaxed)) return soNotLane(c);
     HeldPlace held(*this);
     if (RAKUPP_UNLIKELY(c->placeArgs != 0)) { held.args(c); if (c->placeArgs & 2) return readContainers(c); }
     // `CORE::name(…)` / `&CORE::name(…)` names the BUILT-IN, past whatever the
@@ -26388,6 +26407,7 @@ Value itemizeElem(const Value& v, bool fromList = false) {   // (SubscriptCurry.
 }
 
 Value Interpreter::evalIndex(Index* idx) {
+    if (idx->isHash && !idx->adverb.empty() && idx->fastShape != 0) if (Value r; existsLane(idx, r)) return r;
     // `Mu.[0]` — Mu is below Any, where postcircumfix [] lives: no candidate
     if (idx->base && idx->base->kind == NK::NameTerm && !idx->isHash &&
         static_cast<NameTerm*>(idx->base.get())->name == "Mu" && !classes_.count("Mu"))
@@ -26580,7 +26600,7 @@ Value Interpreter::evalIndex(Index* idx) {
         idx->fastShape = sh;
     }
     if (idx->fastShape == 3) { Value r; if (shapedElemRead(idx, r)) return r; }
-    else if (idx->fastShape > 0) {
+    else if (idx->fastShape > 0 && idx->fastShape < 3) {
         auto* bve = static_cast<VarExpr*>(idx->base.get());
         Value* bp = padPtr(bve);
         if (!bp) bp = tctx().cur->find(bve->name);
@@ -27063,6 +27083,9 @@ Value Interpreter::evalIndex(Index* idx) {
         if (adv == "exists") method = idx->isHash ? "EXISTS-KEY" : "EXISTS-POS";
         else if (adv == "delete") method = idx->isHash ? "DELETE-KEY" : "DELETE-POS";
         else if (!adv.empty()) method = ""; // :k/:v/:kv/:p — leave to the generic path
+        // (`:exists` answers a Bool whatever the class's method did, and `:!exists` the other one)
+        const bool negated = idx->adverb[0] == '!';
+        auto said = [&](Value r) { return adv == "exists" ? Value::boolean(boolify(r) != negated) : r; };
         if (!method.empty() && covers(base.obj()->cls.get(), method)) {
             Value k = subscriptKey(idx->index.get());
             // `$obj[*-1]` — a Whatever index resolves against the CONTAINER's own
@@ -27077,10 +27100,10 @@ Value Interpreter::evalIndex(Index* idx) {
             if (idx->isHash && isStarKey(k)) k = Value::array(methodCall(base, "keys", {}).flatten());   // every key it lists
             if (k.t == VT::Array || k.t == VT::Range) {
                 Value out = Value::array(); out.isList = true;
-                for (auto& kk : k.flatten()) out.arr()->push_back(methodCall(base, method, ValueList{kk}));
+                for (auto& kk : k.flatten()) out.arr()->push_back(said(methodCall(base, method, ValueList{kk})));
                 return out;
             }
-            return methodCall(base, method, ValueList{k});
+            return said(methodCall(base, method, ValueList{k}));
         }
     }
     // …and only THEN does a native-container subclass / `but`/`does` mixin
@@ -28879,6 +28902,7 @@ struct RatLitParts {
                 {
                     std::string canon;
                     size_t pos = 0;
+                    bool core = isKnownTypeName(n) && !classes_.count(n) && !touched(Touch::CoreName);
                     while (pos <= nt->ofType.size()) {
                         size_t c = nt->ofType.find(',', pos);
                         std::string part = nt->ofType.substr(pos, c == std::string::npos ? std::string::npos : c - pos);
@@ -28888,10 +28912,12 @@ struct RatLitParts {
                             !subsets_.count(part))
                             if (Value* bound = tctx().cur->find(part))
                                 if (bound->t == VT::Type && !bound->s.empty()) res = bound->s;
+                        if (!(isKnownTypeName(part) || isNativeTypeName(part)) || classes_.count(part) || subsets_.count(part)) core = false;
                         canon += res;
                         if (c == std::string::npos) break;
                         canon += ","; pos = c + 1;
                     }
+                    if (core && canon == nt->ofType) coreTermNoted(nt, gen0);
                     ty.ofTypeM() = canon;
                 }
                 ty.i = nt->defConstraint;
@@ -28903,7 +28929,11 @@ struct RatLitParts {
             // R[Int] is Int:D), a per-parameterization `G::A` — is that type
             if (nt->defConstraint) {
                 Value ty;
-                if (!boundTypeFor(*this, n, ty)) ty = declTypeObj(n);
+                if (!boundTypeFor(*this, n, ty)) {
+                    ty = declTypeObj(n);
+                    if (isKnownTypeName(n) && n.find(':') == std::string::npos && n.rfind("Format", 0) != 0 && !classes_.count(n) && !subsets_.count(n) &&
+                        ty.s == n && ty.ofType().empty() && !touched(Touch::CoreName)) coreTermNoted(nt, gen0);
+                }
                 ty.i = nt->defConstraint;
                 return ty;
             }
@@ -29557,7 +29587,10 @@ Value Interpreter::eval(Expr* e) {
             // `DateTime` while none is bound): evalRareExpr's tests ask the name, as this node has answered
             if (const void* c = static_cast<NameTerm*>(e)->coreVal.get())
                 if (!g_coreEnumNameBound.load(std::memory_order_relaxed)) return *static_cast<const Value*>(c);
-            if ((static_cast<NameTerm*>(e)->coreType == 1 && !touched(Touch::CoreName)) || nameTypeMemoHit(static_cast<NameTerm*>(e)))
+            if (static_cast<NameTerm*>(e)->coreType == 2) {   // (`Int:D`, `CArray[num64]`: coreTermNoted)
+                if (nameTypeMemoHit(static_cast<NameTerm*>(e)) && !touched(Touch::CoreName)) return coreTerm(static_cast<NameTerm*>(e));
+            }
+            else if ((static_cast<NameTerm*>(e)->coreType == 1 && !touched(Touch::CoreName)) || nameTypeMemoHit(static_cast<NameTerm*>(e)))
                 return Value::typeObj(static_cast<NameTerm*>(e)->name);
             return evalRareExpr(e);
         case NK::AllomorphLit:

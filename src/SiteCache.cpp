@@ -93,6 +93,11 @@ bool Interpreter::attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out) {
 //   8  `.isa(T)`, by the class and T (classIsaMemo, ClassLanes.cpp)
 //   0  anything methodCall decides some other way
 //
+// 2 and 3 serve the class's type object too (`self.merge(…)` in a method called
+// on the class), where methodCall ends in methodCallOwnType: kSiteOfType says
+// that nothing it asks before that takes the name. The other answers are for
+// instances, and a type object's call never fills a site with one.
+//
 // The names methodCall treats after the call (the Seq mark of `.keys` and its
 // family) or around it (`new`, `bless`) are 0, as are a native representation,
 // a delegated name and a stub. What the tests ask of the CALL is asked at each
@@ -107,8 +112,22 @@ static bool siteLongWayName(const std::string& m) {
     return m.empty() || m[0] == '^' || m[0] == '!' || names.count(m) != 0;
 }
 
-void Interpreter::siteMethodFill(const MethodCall* mc, const Value& inv, SiteEntry& e, uint64_t gen) {
-    ClassInfo* ci = inv.obj()->cls.get();
+// (beside 2 and 3: an owner's address has its low bits clear)
+static constexpr uint64_t kSiteOfType = 4;
+static bool siteServesType(const ClassInfo* ci, const std::string& m) {
+    static constexpr std::string_view kEarlier[] = {"fail", "die", "throw", "rethrow", "resume", "isa", "defined", "parse", "subparse", "parsefile"};
+    for (auto n : kEarlier) if (m == n) return false;
+    return !ci->isRole && !ci->isGrammar && !isKnownTypeName(ci->name) && !ci->findRule("TOP");
+}
+
+// The class a plain type object names: no smiley, parameter, coercion or tag.
+ClassInfo* Interpreter::classOfTypeObject(const Value& v) {
+    if (v.t != VT::Type || v.i || v.x_.get() || !v.hashKind.empty()) return nullptr;
+    auto it = classes_.find(v.s);
+    return it == classes_.end() || !it->second || it->second->isRole ? nullptr : it->second.get();
+}
+
+void Interpreter::siteMethodFill(const MethodCall* mc, const Value& inv, ClassInfo* ci, SiteEntry& e, uint64_t gen) {
     const std::string& m = mc->method;
     uint64_t a = 0, b = 0;
     if (ci->repr.empty() && !siteLongWayName(m) && ci->name != "PseudoStash" &&
@@ -121,7 +140,7 @@ void Interpreter::siteMethodFill(const MethodCall* mc, const Value& inv, SiteEnt
                 bool plain = owner && !hasMultipleInheritance(ci) &&
                              !(owner->parent && owner->parent->findMethod(m));
                 for (ClassInfo* c = owner; c && plain; c = c->parent.get()) plain = c->nativeParent.empty();
-                a = plain ? 2 : (3 | (uint64_t)(uintptr_t)owner);
+                a = (plain ? 2 : (3 | (uint64_t)(uintptr_t)owner)) | (siteServesType(ci, m) ? kSiteOfType : 0);
                 b = (uint64_t)(uintptr_t)um;
             }
         }
@@ -138,22 +157,27 @@ void Interpreter::siteMethodFill(const MethodCall* mc, const Value& inv, SiteEnt
     SiteCache::publish(e, gen, a, b);
 }
 
+// (one body, built twice: `OfType`, for a class's type object, costs a call on
+// an object nothing that way)
+template <bool OfType>
 bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out) {
-    ObjectData* od = inv.obj();
-    ClassInfo* ci = od ? od->cls.get() : nullptr;
+    ObjectData* od = OfType ? nullptr : inv.obj();
+    ClassInfo* ci = OfType ? classOfTypeObject(inv) : od ? od->cls.get() : nullptr;
     if (!ci || mc->bang) return false;
     const uint64_t gen = g_symbolGen.load(std::memory_order_relaxed) + 1;
     SiteEntry* e = mc->site.find(ci, ci->serial);
     uint64_t a = 0, b = 0;
     if (!e || !SiteCache::read(*e, gen, a, b)) {
+        if (OfType && !ci->findMethodForCall(mc->method, langRev_ < 2)) return false;   // (a type object's: its own methods alone)
         if (!e && !(e = mc->site.add(ci, ci->serial))) return false;
-        siteMethodFill(mc, inv, *e, gen);
+        siteMethodFill(mc, inv, ci, *e, gen);
         if (!SiteCache::read(*e, gen, a, b)) return false;
     }
     // (4 and 8 have neither low bit: siteClassAnswer's, below)
     if (!(a & 3) || RAKUPP_UNLIKELY(anyRevSwitch_ || haveCustomHows_.load(std::memory_order_relaxed) || RAKUPP_RACE_ON()))
         return false;
-    if (a == 1) {
+    if (OfType && (!(a & kSiteOfType) || touched(Touch::Ext))) return false;
+    if (!OfType && a == 1) {
         if (const Value* slot = od->attrs.findPre(mc->method, b)) {
             ParStripe rs(*this, slot);   // torn-copy contract
             raceAttr(od, slot, RaceAcc::Read);
@@ -171,14 +195,14 @@ bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out) {
     for (auto& x : args) if (x.t == VT::Array && isJunction(x)) { junction = true; break; }
     Value* um = (Value*)(uintptr_t)b;
     if (RAKUPP_UNLIKELY(junction)) out = methodCall(inv, mc->method, std::move(args), &mc->args);
-    else if (a == 2) {
+    else if ((a & 3) == 2) {
         // (as invokeMethodChain hands it on: the built-in a `callsame` in the body falls back to)
         ExecContext::BuiltinFallback fb{&mc->method, &inv, &args, 0};
         out = invokeMethod(*um, inv, args, &mc->args, /*ownFrame=*/false, /*selfBack=*/nullptr,
                            /*skipWrappers=*/false, /*whereVerified=*/false, &fb);
     }
     else out = invokeMethodChain(mc->method, ci, inv, std::move(args), &mc->args, um,
-                                 (ClassInfo*)(uintptr_t)(a & ~uint64_t(3)));
+                                 (ClassInfo*)(uintptr_t)(a & ~uint64_t(7)));
     if (RAKUPP_UNLIKELY(!out.hashKind.empty()) && !junction) {   // (an error tagged to be raised here, as methodCall raises it)
         if (isNoMethod(out)) throwNoMethod(std::move(out));
         if (out.t == VT::Pair && out.hashKind == kThrowTag) throwMarked(std::move(out));
@@ -186,6 +210,9 @@ bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out) {
     seqMint(out, inv);
     return true;
 }
+
+template bool Interpreter::siteMethodCall<false>(MethodCall*, const Value&, Value&);
+template bool Interpreter::siteMethodCall<true>(MethodCall*, const Value&, Value&);
 
 // What a class answers for its instances, 4 and 8: asked before siteMethodCall,
 // and after it has filled the site and left it. A function of its own, called
@@ -204,6 +231,18 @@ bool Interpreter::siteClassAnswer(MethodCall* mc, const Value& inv, Value& out) 
     const Value type = eval(mc->args[0].get());
     if (!classIsaMemo(inv, type, out)) out = methodCall(inv, mc->method, ValueList{type}, &mc->args);
     return true;
+}
+
+// `so X` and `not X` (Call::specialName 2 and 3), while no scope has bound a
+// routine of either name: X's truth, as the built-ins answer it. What they
+// treat otherwise is handed to them, evaluated: a WhateverCode, which curries,
+// and an operand a user `prefix:<so>` may take.
+Value Interpreter::soNotLane(Call* c) {
+    Value v = eval(c->args[0].get());
+    if (v.t == VT::Hash && v.hashKind == "Proxy" && v.hash()) v = deproxy(v);
+    if (RAKUPP_UNLIKELY(v.t == VT::Whatever || v.t == VT::Code || userPrefixBound(c->name)))
+        if (const Value* b = builtinRef(c->name)) return callCallable(*b, ValueList{std::move(v)});
+    return Value::boolean(boolify(v) == (c->specialName == 2));
 }
 
 }  // namespace rakupp

@@ -1,0 +1,124 @@
+=== smiley-terms
+| TrueFalseTrueFalseFalseFalseTrueFalseInt:DInt:D
+| TrueFalseTrueFalseFalseFalseTrueFalseInt:DInt:D
+| TrueFalseTrueFalseFalseFalseTrueFalseInt:DInt:D
+[exit 0]
+=== smiley-by-kind
+| 1100000010
+| 1100000000
+| 1100000010
+| 0100000000
+| 0100000000
+| 0010000000
+| 1100000010
+| 0000010000
+| 0000010000
+| 0000101000
+| 0000101000
+| 0000100000
+| 0000000100
+| 0000000100
+| 0001000100
+| 0001000100
+| 0100000000
+| 1110000010
+| 0000010000
+| 0100000000
+| 0000000000
+| 0000000001
+[exit 0]
+=== smiley-when
+| an int
+| a str
+| Int type
+| else
+| a list
+| else
+[exit 0]
+=== smiley-itemized-and-variables
+| TrueTrueFalseTrueTrueFalseFalseTrueTrueFalse
+| TrueTrueFalseTrueTrueFalseFalseTrueTrueFalse
+[exit 0]
+=== smiley-term-after-own-class
+[exit 1 X::Constructor::Positional]
+=== smiley-term-of-a-capture
+| TrueFalseTrue
+| TrueFalseFalse
+[exit 0]
+=== smiley-term-constant
+| TrueFalseFalse
+| TrueFalseTrue
+[exit 0]
+=== smiley-term-eval
+| TrueTrue
+| (True False)
+| TrueFalse
+[exit 0]
+=== smiley-subset-and-role
+[exit 1 X::Numeric::Uninitialized]
+=== smiley-term-positions
+| (Int:D Str:U)
+| TrueFalse
+| [Int:D]
+| X::Parameter::InvalidConcreteness
+| TrueFalse
+| TrueFalseTrue
+[exit 0]
+=== parameterized-tests
+| FalseFalseFalseTrueTrueFalseTrueFalseFalseFalseTrueTrueFalseTrueFalse
+| FalseFalseFalseTrueTrueFalseTrueFalseFalseFalseTrueTrueFalseTrueFalse
+| num64NativeCall::Types::CArray[num64]
+[exit 0]
+=== parameterized-own-carray
+| TrueFalseFalseTrueFalseFalse
+[exit 0]
+=== carray-return-type
+| 2
+| X::TypeCheck::Return
+| X::TypeCheck::Return
+| NativeCall::Types::CArray
+| Nil
+| 2
+| X::TypeCheck::Return
+| X::TypeCheck::Return
+| NativeCall::Types::CArray
+| Nil
+| 2
+| X::TypeCheck::Return
+| 1
+| X::TypeCheck::Return
+[exit 0]
+=== junction-methods
+| TrueFalseFalseTrueTrueFalse
+| TrueFalseFalseTrueTrueFalse
+| all(1, 2, 3)any(1, 2, 3)one(1, a, 2.5)all()TrueFalse
+| JunctionTrueTrueTrueTrue
+[exit 0]
+=== junction-is-a-copy
+| all(1, 2)
+| TrueFalse
+| all([1 2], [3])Trueall(2, 1)
+[exit 0]
+=== junction-of-odd-elements
+| any(1, (Any), (Any), x)
+| all({a => 1}, b => 2)True
+| all(1, 2)True
+| any(1, 2, 3)any(a => 1)all(5)any(ab)
+| all(1, 2)True
+[exit 0]
+=== junction-matchers
+| TrueTrueFalseFalseTrueTrueFalseTrueTrue
+| TrueTrueFalseFalseTrueTrueFalseTrueTrue
+| TrueFalseTrueFalse
+[exit 0]
+=== junction-user-infix
+[exit 1 X::Syntax::Extension::SpecialForm]
+=== junction-method-added
+| own
+| ownall(1, 2)
+[exit 0]
+=== prefix-and-names-in-native-code
+| 22NativeCall::Types::CArray[num64]
+| 1NativeCall::Types::CArray[int32]
+| TrueFalse
+[exit 0]

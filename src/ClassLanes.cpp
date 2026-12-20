@@ -322,7 +322,7 @@ Value Interpreter::constructLane(const Value& inv, const std::string& m, ValueLi
             auto od = makePayload<ObjectData>();
             od->cls = *cls;
             const PlainFill* pf = plainFillPlan(ci);   // (PlainFill.h: the class's attributes, planned once)
-            if (!plainFillRun(*pf, *od, ci, args)) runAttrDefaults(od, *cls, args);
+            if (!plainFillRun(*this, *pf, *od, ci, args)) runAttrDefaults(od, *cls, args);
             Value self = Value::object(od);
             if (pf->noHooks) return self;
             runBuildChain(&ci, self, args);

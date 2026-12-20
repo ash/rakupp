@@ -740,6 +740,7 @@ inline bool isDynName(const std::string& n) { return n.size() > 1 && n[1] == '*'
 //
 // Never cleared: a program that binds such a name once keeps the walk.
 extern std::atomic<bool> g_coreEnumNameBound;
+extern std::atomic<bool> g_soNotBound;   // …and whether one bound `&so` or `&not` (soNotLane)
 // …and g_boundTypeMask: which core type names some scope bound, alone or
 // after `&` (`my \WhateverCode`, `sub DateTime`), as the same filter over
 // lexShadowSlot, its hits confirmed against the spellings recorded. A bare
@@ -758,7 +759,7 @@ const std::string& userOpName(int i);
 inline void noteNameBound(const std::string& k) {
     const unsigned c = k.empty() ? 0u : (unsigned char)k[0];
     if ((c - 'A' < 26u && k.size() >= 2) ||
-        (c == '&' && ((k.size() > 9 && (k[1] == 'i' || k[1] == 'p' || k[1] == 'c')) || (k.size() >= 5 && (unsigned char)k[1] - 'A' < 26u))))
+        (c == '&' && ((k.size() > 9 && (k[1] == 'i' || k[1] == 'p' || k[1] == 'c')) || k.size() <= 4 || (k.size() >= 5 && (unsigned char)k[1] - 'A' < 26u))))
         noteNameBoundSlow(k);
 }
 
@@ -872,8 +873,10 @@ struct PadLayout {
     // Declared `my T $x` and nothing more (no `where`, smiley, default,
     // coercion or trait), T one of five core types: 1 Int, 2 Str, 3 Num,
     // 4 Rat, 5 Bool. The assignment lane may store a plain value of that type
-    // there, which no check could refuse (Interpreter::typedStore).
+    // there, which no check could refuse (Interpreter::typedStore). 6 is a name
+    // that may be a class's, kept in typedName: an instance of it is one too.
     std::vector<uint8_t> typed;
+    std::vector<std::string> typedName;   // (as long as the last 6 needs)
     std::unordered_map<std::string, int, VarNameHash, VarNameEq> byName;
     // An inline block's own pad (an `if`/`given`/loop/bare block body that
     // declares plain `my`s), not a routine's or the mainline's. It sits on that
@@ -903,18 +906,19 @@ struct PadLayout {
         if (sharedWhy.size() < names.size()) sharedWhy.resize(names.size());
         sharedWhy[s] = why;
     }
-    int add(const std::string& n, bool simpleSlot = false, int typedSlot = 0) {
+    int add(const std::string& n, bool simpleSlot = false, int typedSlot = 0, const std::string& cls = {}) {
         auto it = byName.find(n);
         if (it != byName.end()) {
             // a redeclaration in the same owner keeps the STRICTER verdict
             if (!simpleSlot) simple[it->second] = 0;
-            if (typed[it->second] != typedSlot) typed[it->second] = 0;
+            if (typed[it->second] != typedSlot || (typedSlot == 6 && typedName[it->second] != cls)) typed[it->second] = 0;
             return it->second;
         }
         int s = (int)names.size();
         names.push_back(n);
         simple.push_back(simpleSlot ? 1 : 0);
         typed.push_back((uint8_t)typedSlot);
+        if (typedSlot == 6) { typedName.resize(s + 1); typedName[s] = cls; }
         byName.emplace(n, s);
         noteNameBound(n);   // (before the slot can ever be live: see g_coreEnumNameBound)
         if (n.size() > 1 && n[1] == '*') holdsDynamic = true;
@@ -956,6 +960,7 @@ extern std::atomic<uint64_t> g_lexShadowMask;
 // `-"fish"`), so evalUnary has to look it up — this keeps that lookup off every
 // other program's unary operators.
 extern std::atomic<bool> g_userPrefixShadow;
+bool userPrefixBound(const std::string& op);   // whether any scope has bound `&prefix:<op>`: while none has, no find of it answers
 // `&prefix:<->`: a built-in prefix's name (InterpreterOperators.cpp's kCorePrefixOps)
 bool corePrefixName(const std::string& amperName);
 inline unsigned lexShadowSlot(const char* p, size_t n) {
@@ -974,6 +979,11 @@ inline bool nameTypeMemoHit(const NameTerm* nt) {
     return m && m == g_symbolGen.load(std::memory_order_relaxed) + 1 && !typeNameBoundPossible(nt->name);
 }
 Value typeObjNoted(const NameTerm* nt, const std::string& rn, uint64_t gen);   // …and where it is kept (Interpreter.cpp)
+// …and a core type's name with a smiley or type arguments, every one of them a
+// core type's or a native's: `Int:D`, `CArray[num64]`. NameTerm::coreType 2 under
+// the same generation, answered by coreTerm while nothing took a core type's name.
+void coreTermNoted(const NameTerm* nt, uint64_t gen);
+Value coreTerm(const NameTerm* nt);
 // The one way to arm the filter: sets the spelling's bit and records it.
 void lexShadowArm(const char* p, size_t n);
 // …for as long as a holder keeps it (Interpreter::reviewUserInfixPending).
@@ -2504,6 +2514,7 @@ public:
     // the parameters of a plan that a call did not pass
     unsigned paramObjKind(const Param& p);
     bool paramObjAccepts(const Param& p, const Value& v);
+    const struct ClassInfo* classOfTypeName(const std::string& t);   // …and the same of an element type's name
     bool planTakes(const struct BindPlan& bp, const ValueList& args);
     uint64_t bindByPlan(const struct BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env);
     bool laneTakes(const struct BindPlan& bp, Callable& c, const ValueList& args, const std::vector<ExprPtr>* rwArgs, bool judged);
@@ -2512,6 +2523,7 @@ public:
     bool planTakesCall(const struct BindPlan& bp, const ValueList& args);   // the two, not inline: callPlainMethod's
     uint64_t bindByPlanCall(const struct BindPlan& bp, ValueList& args, std::shared_ptr<Env>& env);
     bool blockTakesAtArgs(Callable& c);             // does a called block get an `@_`?
+    void fitRetType(const Callable& c, Value& v);   // (its `--> T`)
     bool callPlainMethod(const Value& codeVal, const Value& self, ValueList& args, const std::vector<ExprPtr>* rwArgs,   // invokeMethod's lean lane
                          bool ownFrame, bool whereVerified, ExecContext::BuiltinFallback* fallback, ExecContext& tcx, Value& out);
     // IntKernel.cpp: run a plain sub as an integer kernel; false = nothing ran, take the call path
@@ -3603,6 +3615,7 @@ public:
     // so the MRO is not walked again (see the definition).
     Value callAllCandidates(const Value& inv, const std::string& mname, ValueList args, char mode,
                             const std::vector<ExprPtr>* rwArgs); // `.+m` / `.*m`
+    ClassInfo* classOfTypeObject(const Value& v);   // a plain type object's class, or null (SiteCache.cpp)
     Value invokeMethodChain(const std::string& name, ClassInfo* startCls, const Value& self,
                             ValueList args, const std::vector<ExprPtr>* rwArgs = nullptr,
                             Value* preUm = nullptr, ClassInfo* preOwner = nullptr, bool skipWrappers = false);
@@ -4171,7 +4184,8 @@ public:
     // has it (`self.CREATE.BUILDALL(Empty, %named)`). PlainFill.cpp
     Value buildAll(const Value& obj, const Value& named);
     // `$!name = EXPR` straight into the slot (MethodCallPart2.cpp); null: the full path
-    Value* attrAssignLane(const struct VarExpr* tv, Expr* value);
+    Value* attrAssignLane(struct Assign* a);
+    Value* attrNativeStore(struct Assign* a, struct ObjectData* od, const std::string& bare, bool num);   // …of a `str` or a `num`
     Value makeTypedEx(const std::string& type,
                     std::vector<std::pair<std::string, Value>> attrs,
                     const std::string& message); // build (don't throw) a typed exception object
@@ -4376,9 +4390,16 @@ public:
     bool anyPendingSubscripts() const {
         return pendingSubscriptsAny_.load(std::memory_order_relaxed) != 0 && !pendingSubscripts().empty();
     }
-    // (what eval() asks of every node while anything is parked: cheap to say no)
+    // (what eval() asks of every node while anything is parked: cheap to say no.
+    // The newest entry being a frame's further out, none is this call's, as
+    // parkedFor has it: `%h{$k} = self.merge(…)` holds one at each level of the
+    // recursion, and every node below walked them all)
     static bool maybeParked(const Expr* e) {
-        for (auto& p : pendingSubscripts()) if (p.e == e) return true;
+        auto& q = pendingSubscripts();
+        if (q.empty()) return false;
+        ExecContext& t = tctx();
+        if (q.back().depth < t.callFrames.size() && q.back().frame != t.cur.get()) return false;
+        for (auto& p : q) if (p.e == e) return true;
         return false;
     }
     bool takeParkedSubscript(const Expr* e, Value& out);   // (HeldPlaces.cpp)
@@ -5969,8 +5990,8 @@ private:
     int typedTreeBool(Binary* b);                  // a comparison subtree as a condition: 1/0, or -1
     bool fusedTypedAssign(Binary* b, Value* slot); // `$x = <typed subtree>`, into the slot
     static signed char plainDeclLane(const VarExpr* v, const Expr* rhs);   // `my $x = EXPR` takes a declaration lane: 6, 16 or 0
-    bool siteMethodCall(MethodCall* mc, const Value& inv, Value& out);   // `$obj.name(…)` by what the site knows of the class (SiteCache.cpp)
-    void siteMethodFill(const MethodCall* mc, const Value& inv, SiteEntry& e, uint64_t gen);
+    template <bool OfType> bool siteMethodCall(MethodCall* mc, const Value& inv, Value& out);   // `$obj.name(…)` by what the site knows of the class (SiteCache.cpp)
+    void siteMethodFill(const MethodCall* mc, const Value& inv, ClassInfo* ci, SiteEntry& e, uint64_t gen);
     bool siteClassAnswer(MethodCall* mc, const Value& inv, Value& out);   // …its `.defined` and `.isa(T)`
     bool attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out);   // `$!x` / `$.x` read from its slot (SiteCache.cpp)
     Value declCallLane(Assign* a, bool sink);      // …the one for a method call on the right (16): the assignment's value
@@ -5981,6 +6002,10 @@ private:
     static bool elemStoreShape(const Assign* a);     // `@a[KEY] = EXPR`, `%h{KEY} = EXPR` may take the element-store lane
     bool elemOpLane(Assign* a, Value& out, bool sink);      // `%h{$k} += v`, `@a[$i] //= v`: the same for an OP=
     bool elemStoreLane(Assign* a, Value& out, bool sink);   // …and takes it, when the container and the value are plain
+    bool existsLane(struct Index* idx, Value& out);        // `%h{$k}:exists` of a plain Hash
+    Value soNotLane(struct Call* c);                       // `so $x`, `not $x`
+    static bool hashAssignShape(const struct Assign* a);   // `%h = %g`: hashAssignLane's nodes
+    Value* hashAssignLane(struct Assign* a);
     Value* elemLanePlace(Expr* be);                  // the container BASE names there, or null: creates nothing
     void elemStoreHeld(Assign* a, Value&& rhs, const Expr* keyE, Value&& key, Value& out, bool sink);   // …or the full path, with what the lane evaluated
     static bool packedIndexShape(const Index* ix);   // `@a[$i]` / `@a[3]` / `@a[$i + 1]`: the packed lanes' 1-D subscript
@@ -7255,6 +7280,7 @@ Value  rtPairCurry(const Value& key, const Value& value, bool keyIsVar, bool val
 Value  rtPairOf(const Value& key, Value value, bool keyIsVar, bool valueIsVar);          // …the curry, else rtPairKeyed
 Value  rtPairRO(Value p);   // a Pair of a VALUE, not a container: `.value = …` refuses (markPairValueRO)
 bool   rtTypeMatch(const Value& v, const std::string& type);    // nominal type check for multi-dispatch (codegen)
+bool   objectIsA(const Value& v, const struct ClassInfo* want);   // (BindPlan.cpp) an instance of that class or of one below it
 bool   plainOfType(const Value& v, int ty);   // a value that is one of the five lane types and nothing else (PadLayout::typed's code)
 // argument-binding helpers used by native codegen for flexible signatures
 Value  rtPos(const ValueList& a, size_t idx);        // idx-th positional (non-Pair) arg, or Any

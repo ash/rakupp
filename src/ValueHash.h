@@ -407,6 +407,12 @@ public:
         o.live_ = o.used_ = 0;
         return *this;
     }
+    // `*this = o`, where o is nobody else's and is done with: its entries are
+    // moved in. What this hash's cold block says of the container stays.
+    void takeEntries(ValueHash&& o) {
+        if (cold() || o.cold()) { *this = static_cast<const ValueHash&>(o); return; }
+        *this = std::move(o);
+    }
     // Bridge from the deliberate sorted locals: sorted order becomes
     // insertion order, so downstream iteration keeps what the caller built.
     ValueHash(const std::map<std::string, Value>& m) {

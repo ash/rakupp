@@ -3,14 +3,17 @@
 
 #include "Value.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace rakupp {
 
+class Interpreter;
+
 // What `K.new(…)` stores for a class whose `.new` is the default construction
 // (plainNewClass, ClassLanes.cpp) and whose attributes are all plain `$`,
-// untyped or of one of four built-in types, or untyped containers (Slot::kind): one
+// untyped or of one of six built-in types, or containers (Slot::kind): one
 // slot an attribute, in the order runAttrDefaults stores them, each with the
 // key it is stored under, that key's hash and the value it starts from. Built
 // once per class and kept while the symbol generation finds it unchanged
@@ -27,26 +30,33 @@ struct PlainFill {
         // `has Int $.x`: 'I', 'N', 'S' or 'B' for Int, Num, Str or Bool — an
         // argument must then be a plain value of exactly that type for the
         // fill to store it (anything else is runAttrDefaults', check and all); 0 untyped.
-        // '@' or '%': an untyped container, fresh for each object
+        // '@' or '%': a container, fresh for each object, with its element type
+        // in `elem` (none: untyped). 's' and 'n': `has str` and `has num`.
         char kind = 0;
+        std::string elem{};
+        std::shared_ptr<const ClassAttr> at{};   // a container's attribute, for one that is given (fillContainer)
     };
     std::vector<Slot> slots;
-    bool ok = false;        // every attribute is one the fill stores as runAttrDefaults would
+    bool fills = false;     // every attribute is one the fill stores as runAttrDefaults would
+    bool ok = false;        // …and one a loop kernel knows too (no native, no typed container)
     bool noHooks = false;   // no POPULATE, BUILD, TWEAK or DESTROY in the ancestry: nothing follows the fill
     bool same(const PlainFill& o) const;
 };
 
 // Whether a plain stored value (plainStoredValue) is exactly of a typed slot's type
 inline bool plainFillKindIs(char kind, const Value& v) {
-    return kind != '@' && kind != '%' && v.t == (kind == 'I' ? VT::Int : kind == 'N' ? VT::Num : kind == 'S' ? VT::Str : VT::Bool);
+    return kind != '@' && kind != '%' && v.t == (kind == 'I' ? VT::Int : kind == 'N' || kind == 'n' ? VT::Num : kind == 'S' || kind == 's' ? VT::Str : VT::Bool);
 }
 
+// What a typed or untyped `@`/`%` attribute of `ci` holds once it is given `v`,
+// as runAttrDefaults' typedContainer makes it (MethodCallPart2.cpp)
+Value fillContainer(Interpreter& I, Value v, const ClassAttr& at, ClassInfo* ci);
 // The plan for `ci`, a class plainNewClass answered 1 for. Never null.
 const PlainFill* plainFillPlan(ClassInfo& ci);
 // The fill: `od`'s attributes from the named arguments `args` and the
 // defaults, as runAttrDefaults leaves them. False, with nothing stored, when
 // the plan or an argument is not one it takes; runAttrDefaults answers then.
-bool plainFillRun(const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ValueList& args);
+bool plainFillRun(Interpreter& I, const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ValueList& args);
 
 // A class's `multi method new` candidates add to those of its ancestors and
 // to Mu's, which is the default construction. `group` is the dispatcher of

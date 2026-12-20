@@ -710,6 +710,34 @@ the workload targets at the top are met for `records`, `wordfreq` and
 
 ---
 
+### 2.8 Two application scripts: a trie and a clustering (done 2026-12-20)
+
+Trie-creation and Find-clusters of the Raku-Application-Benchmarks were the two
+scripts Rakudo ran faster. Neither has one dear step: a trie merge and a
+distance call each touch a dozen forms that were off the short ways. Billions
+of instructions, before and after:
+
+| script | before | after |
+|---|---:|---:|
+| Trie-creation, the whole script (100,000 words) | 207.1 | 142.4 |
+| a trie of 10,000 words | 15.8 | 11.3 |
+| clustering 1,000 points, 6 steps | 10.6 | 7.8 |
+
+The forms, for which the short ways now serve:
+
+- a method called on the class itself (`C.m`, `self.m` in a class method),
+  found at the call site, run in the light frame and cached by a multi;
+- a method with a return type, a `Bool` parameter, a multi's named arguments;
+- `my T $x = …`, `T %h` and `T @a` where T is a class; `str` and `num`
+  attributes; `%h = %other`; `$obj.name{$k} = …`;
+- `so`, `not`, `%h{$k}:exists`, `@a.all ~~ Str`, `Int:D`, `CArray[num64]`.
+
+Left, by price: `CArray[…].new` (10,000–12,000 instructions), a slice by a
+WhateverCode (15,000), `for @c[^(*-1)].reverse` (37,000).
+
+Find-clusters starts from random centres with no seed, so its time differs
+several-fold from run to run; compare it by a fixed start.
+
 ## Stage 3: serious
 
 Each of these changes a design. Each gets its own plan file before code;

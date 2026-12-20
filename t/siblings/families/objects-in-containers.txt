@@ -1,0 +1,132 @@
+# src/InterpreterCore.cpp, InterpreterCalls.cpp, ClassLanes.cpp: an object stored in a scalar, an attribute or an element takes the short way a number takes, and a class-typed hash or array asks each class once.
+# The class: storing a value answers the same whether the short way or the full one makes the store: what is accepted, what is refused and in which words, what a refused store leaves behind, and who else sees the change.
+# From Anton Antonov's Raku-Application-Benchmarks (Trie-creation, 2026-12-20): a trie merge stores objects, copies a typed hash of them and tests them for truth.
+=== scalar-object-over-object
+class T { has $.n }; my $a = T.new(n => 1); my $b = T.new(n => 2); my $r = $a; $r = $b; say $r.n; $r = 5; say $r; $r = $a; say $r.n; $r = Nil; say $r.^name;
+=== scalar-object-with-store
+class S { has @.got; method STORE(*@v) { @!got.append: @v } }; my $s = S.new; my $k = $s; $s = 7; say $s; say $k.got.elems;
+=== scalar-closure-sees-it
+class T { has $.n }; my $x = T.new(n => 1); my $f = { $x.n }; $x = T.new(n => 2); say $f(); my $y := $x; $x = T.new(n => 3); say $y.n;
+=== scalar-readonly
+class T { has $.n }; sub f($p) { $p = T.new(n => 2) }; say (try f(T.new(n => 1))) // $!.message;
+=== scalar-typed
+class T { has $.n }; class U is T {}; my T $x = T.new(n => 1); $x = U.new(n => 2); say $x.^name; $x = T; say $x.defined; say (try { $x = 5 }) // $!.message.lines[0]; say $x.^name;
+=== scalar-typed-role
+role R {}; class A does R {}; class B {}; my R $x = A.new; $x = A.new; say $x.^name; say (try { $x = B.new }) // $!.^name; say $x.^name;
+=== scalar-destroyed-in-place
+class T { has $.n; has $.next is rw }; my $h = T.new(n => 1); for 2..5 -> $i { $h = T.new(n => $i, next => $h) }; my @o; while $h { @o.push: $h.n; $h = $h.next }; say @o;
+=== scalar-op-assign-object
+class V { has $.n }; multi sub infix:<+>(V $a, V $b) { V.new(n => $a.n + $b.n) }; my $v = V.new(n => 1); $v += V.new(n => 4); say $v.n; my $w = V.new(n => 2); $w = $w + $v; say $w.n;
+=== truth-plain
+class T {}; my $t = T.new; say (so $t), (not $t), !$t, ?$t, ($t ?? 1 !! 2); my $u = T; say (so $u), (not so $u); if not so $t { say "no" } else { say "yes" };
+=== truth-bool-method
+class T { has $.n is rw; method Bool { $!n > 2 } }; my $t = T.new(n => 1); say so $t; $t.n = 3; say so $t; class U is T {}; say so U.new(n => 1); say not so U.new(n => 9);
+=== truth-bridge
+class T does Real { has $.n; method Bridge { $!n } }; say so T.new(n => 0e0); say so T.new(n => 2e0);
+=== truth-mixin
+class T {}; my $t = T.new; say so $t; my $f = $t but role { method Bool { False } }; say so $f; say so $t; say so ($t but False);
+=== truth-method-added-later
+class T {}; my $t = T.new; my @r; @r.push: so $t; T.^add_method('Bool', method { False }); T.^compose; @r.push: so $t; say @r;
+=== truth-augment
+use MONKEY-TYPING; class T {}; my $t = T.new; augment class T { method Bool { False } }; say so $t;
+=== truth-inherited-role
+role R { method Bool { False } }; class A does R {}; class B is A {}; class C is B { method Bool { True } }; say so A.new; say so B.new; say so C.new;
+=== typed-hash-copy
+class T { has $.n }; class U is T {}; my T %a = x => T.new(n => 1), y => U.new(n => 2); my T %b; %b = %a; say %b.keys.sort; say %b.of.^name; %b<z> = T.new(n => 3); say %a.elems, %b.elems; %a<x> = U.new(n => 9); say %b<x>.n;
+=== typed-hash-copy-shares-objects
+class T { has $.n is rw }; my T %a = x => T.new(n => 1); my T %b = %a; %b<x>.n = 5; say %a<x>.n;
+=== typed-hash-copy-seen-through-alias
+class T { has $.n }; my T %a = x => T.new(n => 1); my %v := %a; %a = y => T.new(n => 2), z => T.new(n => 3); say %v.keys.sort; my %o = %a; %o<q> = 1; say %a.elems;
+=== typed-hash-copy-refused
+class T {}; class U {}; my T %a = x => T.new; say (try { %a = y => T.new, z => U.new; 1 }) // $!.^name; say %a.keys.sort;
+=== typed-hash-copy-type-object
+class T {}; my T %a; %a = x => T, y => T.new; say %a<x>.defined, %a<y>.defined; say (try { %a = x => Int; 1 }) // $!.^name;
+=== typed-hash-copy-nil
+class T {}; my T %a = x => T.new; %a = x => Nil; say %a<x>.^name; %a<y> = Nil; say %a<y>.^name;
+=== hash-copy-of-itself
+my %a = x => 1, y => 2; %a = %a; say %a.sort; %a = %a, z => 3; say %a.sort;
+=== hash-copy-pairs-held
+my %a = x => 1, y => 2; my @p = %a.pairs.sort; my %b = p => 7; %a = %b; say @p; say %a; my $p = %a.pairs[0]; %a = q => 8; say $p; say %a;
+=== hash-copy-default
+my %a is default(9) = x => 1; my %b = y => 2; %a = %b; say %a<nope>, %a<y>; my %c is default(3); %c = %a; say %c<nope>;
+=== hash-copy-object-keys
+my %a{Int} = 1 => 'a', 2 => 'b'; my %b{Int}; %b = %a; say %b.keys.sort.map(*.^name); my %c = %a; say %c.keys.sort.map(*.^name);
+=== hash-copy-nested-items
+my %a = l => [1, 2], h => { q => 1 }; my %b = %a; %b<l>.push: 3; say %a<l>; %b<l> = 5; say %a<l>; say %b<h>.raku;
+=== typed-element-store
+class T { has $.n }; class U is T {}; class X1 {}; my T %h; %h<a> = T.new(n => 1); %h<b> = U.new(n => 2); say %h.keys.sort; say (try { %h<c> = X1.new; 1 }) // $!.^name; say %h.keys.sort; say (try { %h<a> = 5; 1 }) // $!.message; say %h<a>.n;
+=== typed-element-array
+class T { has $.n }; my T @a; @a[0] = T.new(n => 1); @a[2] = T.new(n => 3); say @a.elems, @a[1].^name; say (try { @a[1] = "s"; 1 }) // $!.message; @a[0] = Nil; say @a[0].^name;
+=== typed-element-role
+role R {}; class A does R {}; class B {}; my R %h; %h<a> = A.new; say %h<a>.^name; say (try { %h<b> = B.new; 1 }) // $!.^name; say %h.elems; %h<c> = B.new but R; say %h.elems;
+=== typed-element-subset
+class T { has $.n }; subset Big of T where *.n > 5; my Big %h; %h<a> = T.new(n => 6); say (try { %h<b> = T.new(n => 2); 1 }) // $!.^name; say %h.keys;
+=== typed-element-smiley
+class T {}; my T:D %h; %h<a> = T.new; say (try { %h<b> = T; 1 }) // $!.^name; say %h.keys;
+=== typed-element-answer
+class T { has $.n }; my T %h; my $k = "a"; say (%h{$k} = T.new(n => 4)).n; (%h{$k} = T.new(n => 5)) = T.new(n => 6); say %h{$k}.n;
+=== typed-element-recursive
+class N { has $.k; has N %.c; method add(@w) { return self unless @w; my $h = @w[0]; self.c{$h} = (self.c{$h} // N.new(k => $h)).add(@w[1..*]); self }; method show { $!k ~ "(" ~ %!c.sort(*.key).map(*.value.show).join(",") ~ ")" } }
+my $r = N.new(k => "r"); $r.add($_.comb) for <abc abd b ab>; say $r.show;
+=== typed-attribute-hash-set
+class T { has T %.c; has $.n; method set(%h) { %!c = %h; self } }; my %p = a => T.new(n => 1); my $t = T.new; $t.set(%p); %p<b> = 5; say $t.c.keys; say (try { $t.set({ z => 3 }); 1 }) // $!.^name; say $t.c.keys;
+=== typed-attribute-array-given
+class T {}; class H { has T @.l; has T %.m }; my $h = H.new(l => [T.new, T.new], m => { a => T.new }); say $h.l.elems, $h.m.elems, $h.l.of.^name; say (try { H.new(l => [1]); 1 }) // $!.^name; say (try { H.new(m => { a => 1 }); 1 }) // $!.^name;
+=== namesake-classes
+my %r; { my class K { has $.n }; my K %h; %h<a> = K.new(n => 1); %r<one> = %h<a>.n; { my class K {}; my K %g; %g<a> = K.new; %r<two> = (try { %g<b> = %h<a>; "taken" }) // "refused" } }; say %r.sort;
+=== typed-scalar-declared-and-stored
+class T { has $.n }; class U is T {}; class X1 {}; sub f { my T $r = T.new(n => 1); $r = U.new(n => 2); my $c = { $r.n }; $r = T.new(n => 3); say $c(), $r.^name; say (try { $r = X1.new; 1 }) // $!.message.lines[0]; $r = Nil; say $r.^name; $r = T; say $r.^name; $r.defined }; say f;
+=== typed-scalar-declaration-refused
+class T {}; class X1 {}; say (try { my T $r = X1.new; 1 }) // $!.message.lines[0]; say (try { my T $r = T.new.Str; 1 }) // $!.^name; sub g { Nil }; my T $n = T.new; say (do { my T $m = (class { method q { T } }).q; $m.^name });
+=== typed-scalar-in-a-loop
+class T { has $.n; has $.p }; my T $r = T.new(n => 0); my @c; for 1..4 -> $i { my T $x = T.new(n => $i, p => $r); @c.push: { $x.n }; $r = $x }; say @c.map({ $_() }); say $r.p.p.n;
+=== typed-scalar-fails
+class T { method g { fail "no" } }; my T $t = T.new; say (try { my T $x = T.g; 1 }) // $!.message; say (try { $t = T.g; 1 }) // $!.message; say $t.defined;
+=== typed-scalar-subset-role-enum
+class T { has $.n }; subset S of T where *.n > 1; role R {}; class A does R {}; enum E <e1 e2>; my S $s = T.new(n => 2); say (try { $s = T.new(n => 0); 1 }) // $!.^name; say $s.n; my R $r = A.new; say (try { $r = T.new; 1 }) // $!.^name; $r = A.new; say $r.^name; my E $e = e1; $e = e2; say $e; say (try { $e = 1; 1 }) // $!.^name;
+=== typed-scalar-captured
+class T { has $.n }; sub f(::C $a, $b) { my C $x = $a; $x = $b; $x.^name }; say f(T.new, T.new); say (try f(1, "s")) // $!.^name; say f(1, 2);
+=== typed-scalar-redeclared-elsewhere
+class T { has $.n }; class V { has $.m }; sub f { my T $x = T.new(n => 1); { my V $x = V.new(m => 5); $x = V.new(m => 6); say $x.m }; $x = T.new(n => 2); say $x.n; say (try { $x = V.new; 1 }) // $!.^name }; f;
+=== typed-scalar-of-and-bind
+class T { has $.n }; my T $x = T.new(n => 1); say $x.VAR.of.^name; my $y := $x; $x = T.new(n => 2); say $y.n; $y = T.new(n => 3); say $x.n; say (try { $y = 5; 1 }) // $!.^name;
+=== accessor-element-store
+class T { has %.h; has @.a; has Int %.t; has $.s = {} }; my $o = T.new; $o.h<a> = 1; my $k = "b"; $o.h{$k} = 2; $o.a[0] = 5; $o.a[3] = 6; $o.t<q> = 4; $o.s<z> = 9; say $o.h.sort, $o.a.raku, $o.t<q>, $o.s<z>; say (try { $o.t<r> = "s"; 1 }) // $!.^name; say $o.t.keys; $o.h<a> += 5; $o.h<n> //= 7; $o.h<a> ~= "x"; say $o.h.sort;
+=== accessor-element-store-method
+class T { has %!h; method h { %!h }; has $.calls = 0; method c { $!calls++; %!h } }; my $o = T.new; $o.h<a> = 1; $o.c<b> = 2; say $o.h.sort, $o.calls;
+=== accessor-element-store-overridden
+class A { has %.h }; class B is A { has %.other; method h { %!other } }; my $b = B.new; $b.h<a> = 1; say $b.other, $b.A::h;
+=== accessor-element-store-rhs-replaces
+class T { has %.h is rw; method swap { %!h = (z => 1); 5 } }; my $o = T.new(h => { a => 0 }); $o.h<a> = $o.swap; say $o.h.sort;
+=== accessor-element-store-type-object
+class T { has %.h }; my T $t; say (try { $t.h<a> = 1; 1 }) // $!.^name; my $u = 5; say (try { $u.h<a> = 1; 1 }) // $!.^name;
+=== accessor-quanthash
+class T { has $.b = BagHash.new(<a a b>); has %.s is SetHash }; my $o = T.new; $o.b<a> += 2; $o.b<c> = 4; say $o.b<a>, $o.b<c>; $o.s<x> = True; say $o.s.keys;
+=== prefix-on-object
+class T { has $.n }; multi sub prefix:<->(T $t) { T.new(n => -$t.n) }; my $t = T.new(n => 3); say (-$t).n; say !$t, ?$t, so $t; { my sub prefix:<so>($x) { "mine" }; say so $t }; say so $t; multi sub prefix:<!>(T $t) { "bang" }; say !$t; say !5;
+=== parameterized-type-terms
+for ^2 { say Array[Int].^name, Hash[Int,Str].^name, Positional[Cool].^name; my Int @a = 1, 2; say @a ~~ Array[Int], @a ~~ Array[Str], @a ~~ Positional[Cool], [1] ~~ Array[Int], Array[Int:D].^name }; role R[::X] { method x { X.^name } }; say (R[Int].new.x, R[Str].new.x); constant MyI = Int; say Array[MyI].^name;
+=== whole-hash-copy
+my %u = a => 1, b => 2; my %e; %e = %u; %e<a> = 9; say %u<a>, %e.sort; %e = %e; say %e.elems; my %f := %e; %e = %u; say %f.sort; my $r = \%e; %e = (); say $r.elems, %f.elems;
+=== whole-hash-copy-answers-its-container
+my %u = a => 1; my %e; (%e = %u)<z> = 5; say %e.sort, %u.sort; my \q = (%e = %u); say q.^name, q.elems; say (%e = %u) === %e;
+=== whole-hash-copy-typed
+my %u = a => 1, b => "s"; my Int %t; say (try { %t = %u; 1 }) // $!.^name; my %v = a => 1; %t = %v; say %t<a>; my Int:D %d = z => 1; %d = %v; say %d.keys; my Str() %c; %c = %v; say %c<a>.raku;
+=== whole-hash-copy-default
+my %u = a => 1; my %e is default(7); %e = %u; say %e<q>, %e<a>; my Int %t is default(3); %t = %u; say %t<q>;
+=== whole-hash-copy-readonly
+sub f(%h) { try { %h = (b => 2); 1 } // "no" }; my %u = a => 1; say f(%u); say %u.sort; sub g(%h is copy, %o) { %h = %o; %h<x> = 1; %h.elems }; my %o = p => 1, q => 2; say g(%u, %o), %u.elems, %o.elems; constant %K = (a => 1); say (try { %K = %u; 1 }) // "no";
+=== whole-hash-copy-object-hash
+my %o{Int} = 1 => 2; my %e; %e = %o; say %e.keys.map(*.^name), %e.keyof; my %p{Int}; my %u = 3 => 4; say (try { %p = %u; 1 }) // $!.^name; %p = %o; say %p{1};
+=== whole-hash-copy-attribute
+class C { has %.u; has Int %.t; has %!w; has %.s is SetHash; has %.r is required; method m(%h) { %!u = %h; %!w = %h; %h<zz> = 1; say %!u.sort, %!w.elems; say (try { %!t = %h; %!t.elems }) // $!.^name; %!s = %h; say %!s.keys.sort; %!u = $_ given %(k => 2); say %!u } }; my %g = a => 1; C.new(r => {}).m(%g); say %g.sort;
+=== whole-hash-copy-from-accessor
+class C { has %.u = (a => 1); has $.v = { b => 2 }; has @.l = (c => 3); has $.e }; my $o = C.new; my %h; %h = $o.u; %h<a> = 5; say $o.u<a>; %h = $o.v; say %h; %h = $o.l; say %h; say (try { %h = $o.e; 1 }) // $!.^name; %h = $o.u.map({ .value => .key }); say %h;
+=== whole-hash-copy-rhs-changes-target
+class C { has %.u = (a => 1); method s { %!u = (q => 1); %(n => 2) }; method go { %!u = self.s; %!u } }; say C.new.go; my %h = x => 1; sub f { %h = (y => 2); %(z => 3) }; %h = f; say %h;
+=== whole-hash-copy-pair-values
+my $x = 1; my %u = a => $x; my %e; %e = %u; $x = 2; %u<a> = 3; say %e<a>; %e<a>++; say %e<a>, %u<a>; my %v; %v<a> := $x; %e = %v; $x = 8; say %e<a>;
+=== whole-hash-copy-map-and-bag
+my %e; %e = Map.new((a => 1)); say %e.^name, %e; %e = bag <a a b>; say %e.^name, %e.sort; my %m is Map = a => 1; say (try { %m = %e; 1 }) // "no"; my %b is BagHash; my %u = a => 2; %b = %u; say %b<a>;
+=== whole-hash-copy-dynamic-and-our
+our %g; my %u = a => 1; %g = %u; say %g; my %*d; %*d = %u; say %*d<a>; { my %g2 = %u; { %g2 = %g; say %g2 } }; sub st { state %s; %s = %u; %s<b>++; %s.elems }; say st, st;

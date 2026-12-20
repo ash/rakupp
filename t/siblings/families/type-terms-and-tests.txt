@@ -1,0 +1,40 @@
+=== smiley-terms
+for ^3 { say 5 ~~ Int:D, 5 ~~ Int:U, Int ~~ Int:U, Int ~~ Int:D, "a" ~~ Int:D, "a" ~~ Int:U, 5 ~~ Any:D, 5 ~~ Mu:U, Int:D.^name, (Int:D).raku }
+=== smiley-by-kind
+my @v = 1, -1, 2**70, 1.5, 1e0, "s", True, (a => 1), {a => 1}, [1, 2], (1, 2), 1..3, Nil, Any, Int, Array, 1i, <5>, set(1), now, Date.new("2020-01-01"), sub { 1 }; for @v -> \v { say (v ~~ Int:D, v ~~ Numeric:D, v ~~ Str:D, v ~~ Cool:U, v ~~ Positional:D, v ~~ Associative:D, v ~~ List:D, v ~~ Any:U, v ~~ UInt:D, v ~~ Callable:D).map(+*).join }
+=== smiley-when
+for 5, "a", Int, Str, [1], Any { when Int:U { say "Int type" }; when Int:D { say "an int" }; when Str:D { say "a str" }; when Positional:D { say "a list" }; default { say "else" } }
+=== smiley-itemized-and-variables
+my $a = [1, 2]; my @b = 1, 2; my $h = {a => 1}; my %h = a => 1; my $n; my Int $i; for ^2 { say $a ~~ Array:D, @b ~~ Array:D, @b ~~ List:U, $h ~~ Hash:D, %h ~~ Map:D, %h ~~ Hash:U, $n ~~ Any:D, $n ~~ Any:U, $i ~~ Int:U, $i ~~ Int:D }
+=== smiley-term-after-own-class
+sub f($x) { $x ~~ Thread:D }; say f(5), f(5); { my class Thread { }; say Thread.new ~~ Thread:D, f(Thread.new) }; sub g($x) { $x ~~ Version:D }; say g(5), g(5); { my class Version { }; say Version.new ~~ Version:D, g(Version.new), g(v1.2) }
+=== smiley-term-of-a-capture
+role R[::Version] { method t($x) { $x ~~ Version:D } }; say R[Int].new.t(5), R[Str].new.t(5), R[Int].new.t(6); sub f(::T $a, $b) { $b ~~ T:D }; say f(1, 2), f("a", 2), f(1, Int);
+=== smiley-term-constant
+constant Cnt = Int; sub f($x) { $x ~~ Cnt:D }; say f(1), f("a"), f(Int); my constant Proc = Str; sub g($x) { $x ~~ Proc:D }; say g("a"), g(1), g("b");
+=== smiley-term-eval
+sub f($x) { $x ~~ Rat:D }; say f(1.5), f(1.5); use MONKEY-SEE-NO-EVAL; say EVAL 'my class Rat { }; (Rat.new ~~ Rat:D, 1.5 ~~ Rat:D)'; say f(1.5), f(2);
+=== smiley-subset-and-role
+subset Small of Int where * < 10; role Ro { }; class C does Ro { }; for ^2 { say 5 ~~ Small:D, 50 ~~ Small:D, Int ~~ Small:U, C.new ~~ Ro:D, C ~~ Ro:U, C ~~ Ro:D, C.new ~~ C:D }
+=== smiley-term-positions
+say (Int:D, Str:U).map(*.^name); my $t = Int:D; say 5 ~~ $t, Int ~~ $t; say [Int:D].raku; sub f(Int:D $x) { $x }; say (try f(Int)) // $!.^name; say Int:D =:= Int:D, Int:D === Int; my @t = Int:D, Str:D; say 5 ~~ @t[0], 5 ~~ @t[1], "a" ~~ any(@t)
+=== parameterized-tests
+use NativeCall; my @v = 1e0, 2e0; my $c = CArray[num64].new(1e0); for ^2 { say @v ~~ CArray, @v ~~ CArray[num64], @v ~~ CArray:D, $c ~~ CArray, $c ~~ CArray[num64], $c ~~ CArray[num32], $c ~~ CArray:D, $c ~~ CArray:U, 5 ~~ CArray[num64], "s" ~~ CArray, CArray[num64] ~~ CArray[num64], CArray[num64] ~~ CArray:U, CArray[num64] ~~ CArray:D, $c ~~ Positional:D, $c ~~ Array }; say CArray[num64].of.^name, $c.^name
+=== parameterized-own-carray
+class CArray { method x { 1 } }; sub f($x) { $x ~~ CArray }; say f(CArray.new), f([1]), f([1]), CArray.new ~~ CArray:D, CArray ~~ CArray:D, [1] ~~ CArray:U;
+=== carray-return-type
+use NativeCall; sub f($x --> CArray) { $x }; my $c = CArray[int32].new(1, 2); for ^2 { say f($c).elems; say (try { f([1]); 1 }) // $!.^name; say (try { f(5); 1 }) // $!.^name; say f(CArray).^name; say f(Nil).^name }; sub g($x --> CArray:D) { $x }; say g($c)[1]; say (try { g(CArray); 1 }) // $!.^name; sub h($x --> CArray[int32]) { $x }; say h($c)[0]; say (try { h(CArray[num64].new(1e0)); 1 }) // $!.^name;
+=== junction-methods
+my @a = 1, 2, 3; my $i = @a; for ^2 { say @a.all ~~ Int, @a.any ~~ Str, @a.one ~~ Int, @a.none ~~ Str, $i.all ~~ Numeric:D, $i.any ~~ Complex:D }; say @a.all.gist, @a.any.raku, (1, "a", 2.5).one.gist, [].all.gist, ?[].all, ?[].any; say @a.all.^name, so @a.any == 2, so @a.all > 0, so @a.one == 2, so @a.none == 5;
+=== junction-is-a-copy
+my @a = 1, 2; my $j = @a.all; @a[0] = 9; @a.push(3); say $j; my $x = 5; my @b := (1, $x); my $k = @b.any; $x = 6; say so $k == 5, so $k == 6; my @n = [1, 2], [3]; say @n.all.gist, so @n.any ~~ Positional, (@n.all).elems
+=== junction-of-odd-elements
+my @a = 1, Nil, Any, "x"; say @a.any.gist; my @h = {a => 1}, (b => 2); say @h.all.gist, @h.all ~~ Associative:D; my Int @t = 1, 2; say @t.all.gist, @t.all ~~ Int:D; my @l = lazy 1, 2; say (1..3).any.gist, {a => 1}.any.gist, 5.all.gist, "ab".any.gist; my int @p = 1, 2; say @p.all.gist, so @p.any == 2
+=== junction-matchers
+for ^2 { say 5 ~~ (Int:D | Str:D), "a" ~~ (Int:D | Str:D), 1.5 ~~ (Int:D | Str:D), Int ~~ (Int:D | Str:D), [1] ~~ (Array:D & Positional:D), (5 | "a") ~~ Int:D, (5 & "a") ~~ Int:D, (5 | 6).all ~~ Int:D, 5 ~~ none(Str, Rat) }; class A { method ACCEPTS($x) { $x == 3 } }; say 3 ~~ (A | Str), 4 ~~ (A | Str), (3 | 4) ~~ A, (3 & 4) ~~ A;
+=== junction-user-infix
+multi sub infix:<~~>(Int $a, Str:U $b) { "mine" }; say 5 ~~ Str; say 5 ~~ Int:D, (5, 6).all ~~ Int:D;
+=== junction-method-added
+use MONKEY-TYPING; my @a = 1, 2; say @a.all.gist; augment class Array { method all { "own" } }; say @a.all, (1, 2).all.gist;
+=== prefix-and-names-in-native-code
+use NativeCall; sub mk(@i, Mu $type --> CArray) { my $a = CArray[$type].new; $a[$_] = @i[$_] for ^@i.elems; $a }; my $n = mk([1e0, 2e0], num64); say $n.elems, $n[1], $n.^name; my $m = mk([1, 2], int32); say $m[0], $m.^name; say mk([3e0], num64) ~~ CArray[num64], mk([3], int32) ~~ CArray[num64];

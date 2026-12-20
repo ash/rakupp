@@ -2592,6 +2592,9 @@ struct ClassInfo {
     // …whether a public attribute's accessor may be answered straight after
     // the user-method lookup (plainAccessorClass in Builtins.cpp), the same way
     mutable DecidedOnce<uint64_t> plainAccKey{0};
+    // …whether an instance is true for want of a Bool and a Bridge method to
+    // ask (Interpreter::boolify): (generation + 1) << 1 | 1, anything else = not known
+    mutable DecidedOnce<uint64_t> plainBoolKey{0};
     // …and the default construction's plan for a plain class (PlainFill.h),
     // with the generation + 1 it was last found unchanged under (0: not built)
     mutable PublishedOnce<const struct PlainFill*> plainFill{nullptr};

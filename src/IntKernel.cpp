@@ -4965,7 +4965,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
         }
         auto od = makePayload<ObjectData>();
         od->cls = objs[i]->cls;
-        if (!plainFillRun(*pf, *od, *oo.ci, args)) runAttrDefaults(od, objs[i]->cls, args);
+        if (!plainFillRun(*this, *pf, *od, *oo.ci, args)) runAttrDefaults(od, objs[i]->cls, args);
         *ocells[i] = Value::object(od);
     }
     for (size_t i = 0; i < no; i++) {

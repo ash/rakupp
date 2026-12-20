@@ -471,7 +471,7 @@ void Interpreter::registerBuiltinsPart3() {
     // Rakudo's wider core candidate would take it.
     auto userWordPrefix = [](Interpreter& I, const char* op, ValueList& a, Value& out) -> bool {
         const bool obj = a.size() == 1 && a[0].t == VT::Object && a[0].obj() && a[0].obj()->cls;
-        if (a.size() != 1 || (!obj && !g_userPrefixShadow.load(std::memory_order_relaxed))) return false;
+        if (a.size() != 1 || (!obj && !g_userPrefixShadow.load(std::memory_order_relaxed)) || !userPrefixBound(op)) return false;
         Value* f = I.tctx().cur ? I.tctx().cur->find(std::string("&prefix:<") + op + ">") : nullptr;
         if (!f || (!obj && !(f->t == VT::Code && f->code() && !f->code()->ci().builtin))) return false;
         try { out = I.callCallable(*f, ValueList{a[0]}); return true; }

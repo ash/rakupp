@@ -1,0 +1,30 @@
+# src/MethodCallPart2.cpp, InterpreterCalls.cpp, PlainFill.cpp: a `str` or a `num` attribute is stored, and filled by `.new`, the short way an untyped one is.
+# The class: a native attribute takes the values its type unboxes and refuses the rest, in the same words, from `.new`, from `$!x = …` in a method, from a setter given a variable and after a refusal.
+=== str-set
+class T { has str $.k; method s($v) { $!k = $v; self } }; my $t = T.new(k => "a"); say $t.s("b").k; my Str $v = "c"; say $t.s($v).k; my str $n = "d"; say $t.s($n).k; say $t.k.^name;
+=== num-set
+class T { has num $.v; method s($v) { $!v = $v; self } }; my $t = T.new(v => 1e0); say $t.s(2.5e0).v; my num $n = 3e0; say $t.s($n).v; say $t.v.^name; say $t.s(Inf).v; say $t.s(NaN).v;
+=== str-refused
+class T { has str $.k; method s($v) { $!k = $v; self } }; my $t = T.new(k => "a"); for 5, 1.5, 2e0, Str, Any, True, (1, 2) -> $v { say (try { $t.s($v); "taken " ~ $t.k }) // $!.^name }; say $t.k;
+=== num-refused
+class T { has num $.v; method s($v) { $!v = $v; self } }; my $t = T.new(v => 1e0); for 5, 1.5, "2", Num, Any -> $v { say (try { $t.s($v); "taken " ~ $t.v }) // $!.^name }; say $t.v;
+=== unset
+class T { has str $.k; has num $.v }; my $t = T.new; say $t.k.raku, " ", $t.v.raku;
+=== new-refused
+class T { has str $.k; has num $.v }; say (try { T.new(k => 5); 1 }) // $!.^name; say (try { T.new(v => 5); 1 }) // $!.^name; say (try { T.new(v => "x"); 1 }) // $!.^name;
+=== allomorph
+class T { has str $.k; has num $.v; method s($a) { $!k = $a }; method n($a) { $!v = $a } }; my $t = T.new(k => "a", v => 0e0); $t.s(<7>); say $t.k.raku; $t.n(<7e0>); say $t.v.raku;
+=== itemless
+class T { has str $.k; method s($v) { my $r = ($!k = $v); $r } }; say T.new(k => "a").s("zz"); my $t = T.new(k => "q"); my $x = $t.k; $t.s("w"); say $x, $t.k;
+=== rhs-runs-once
+class T { has str $.k; has num $.v; has $.c = 0; method f($x) { $!c++; $x }; method s($x) { $!k = self.f($x) }; method n($x) { $!v = self.f($x) } }; my $t = T.new(k => "a", v => 0e0); $t.s("b"); $t.n(1e0); say $t.c; try $t.s(5); try $t.n("x"); say $t.c, $t.k, $t.v;
+=== rhs-sets-it-too
+class T { has str $.k; method g { $!k = "inner"; "outer" }; method s { $!k = self.g; $!k } }; say T.new(k => "a").s;
+=== inherited-and-role
+role R { has str $.k; has num $.v; method sk($x) { $!k = $x; self }; method sv($x) { $!v = $x; self } }; class A does R {}; class B is A {}; my $b = B.new(k => "p", v => 1e0); say $b.sk("q").sv(4e0).k, $b.v;
+=== build-and-tweak
+class T { has str $.k; has num $.v; submethod TWEAK { $!k = $!k ~ "!"; $!v = $!v * 2 } }; my $t = T.new(k => "a", v => 2e0); say $t.k, $t.v; class U { has str $.k is required; submethod BUILD(:$k) { $!k = $k } }; say U.new(k => "z").k;
+=== op-assign
+class T { has str $.k; has num $.v; method a { $!k ~= "x"; $!v += 1e0; self } }; my $t = T.new(k => "a", v => 1e0); $t.a.a; say $t.k, $t.v;
+=== containers-given
+class T { has str $.k; has T %.c; has T @.l }; my %h = a => T.new(k => "in"); my $t = T.new(k => "o", c => %h, l => [T.new(k => "e")]); %h<b> = 1; say $t.c.keys, $t.l[0].k; $t.c<z> = T.new(k => "y"); say $t.c.elems, %h.elems;

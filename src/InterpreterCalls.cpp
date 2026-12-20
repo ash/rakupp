@@ -5735,11 +5735,12 @@ bool Interpreter::plainWherePasses(const Callable& c, const Param& p, const Valu
 // candidate. Sound only where the winner cannot depend on anything but the
 // shape, so both sides are narrow:
 //   the arguments — each a plain Int, Num or Str (no tag, enum, allomorph or
-//   native) or an instance of a class, keyed by its kind and its ClassInfo;
-//   the candidates — every parameter a `$` positional typed by a name whose
+//   native), an instance of a class or its type object, keyed by its kind and its ClassInfo;
+//   (a named one by the parameter name it is too: dispatchNameIndex);
+//   the candidates — every parameter a `$` typed by a name whose
 //   match depends only on that key (an unconstrained one, a core numeric or
 //   string type, a user class), with no `where`, literal, coercion, capture,
-//   sub-signature, default, `is rw` or native type.
+//   sub-signature, default (of a positional), `is rw` or native type.
 // The entry is published once and names its candidate by index; it is good
 // while the candidate count and the symbol generation are what they were.
 // A sub's entry may instead say that NO candidate takes the shape (kNoCandidate),
@@ -5794,6 +5795,11 @@ inline bool dispatchArgKey(const Value& v, uint64_t& k0, uint64_t& k1) {
         case VT::Object:
             if (!v.obj() || !v.obj()->cls || v.obj()->hasBoxed) return false;
             k0 = (uint64_t)v.t; k1 = (uint64_t)(uintptr_t)v.obj()->cls.get(); return true;
+        case VT::Type: {   // (a class's own type object: undefined, and matched by the class)
+            const ClassInfo* ci = g_cbInterp ? g_cbInterp->classOfTypeObject(v) : nullptr;
+            if (!ci) return false;
+            k0 = (uint64_t)v.t; k1 = (uint64_t)(uintptr_t)ci; return true;
+        }
         case VT::Bool: k0 = (uint64_t)v.t; k1 = 0; return true;
         // a Rat matches by its type alone, and a FatRat is one by a flag
         case VT::Rat:
@@ -5803,14 +5809,36 @@ inline bool dispatchArgKey(const Value& v, uint64_t& k0, uint64_t& k1) {
         default: return false;
     }
 }
-inline bool dispatchKey(const Value* self, const ValueList& as, uint64_t* key, uint32_t& n) {
+// Which of the names the candidates' named parameters answer to `n` is,
+// counted through all of them from 1 (the names are scoreCandidate's: the key,
+// the aliases, the variable's own); 0xffffffff for one that none has. A named
+// argument counts in a dispatch by that and by its value's key alone.
+inline uint64_t dispatchNameIndex(const Callable& c, std::string_view n) {
+    uint64_t at = 0;
+    for (auto& cand : c.cold().candidates) {
+        const Callable* cc = cand.code();
+        if (!cc || !cc->ci().params) continue;
+        for (auto& p : *cc->ci().params) {
+            if (!p.named) continue;
+            if (++at; !p.namedKey.empty() && p.namedKey == n) return at;
+            for (auto& ak : p.aliasKeys) if (++at; ak == n) return at;
+            if (++at; (p.namedKey.empty() || p.aliasBoth) && p.name.size() > 1 && std::string_view(p.name).substr(1) == n) return at;
+        }
+    }
+    return 0xffffffff;
+}
+inline bool dispatchKey(const Callable& c, const Value* self, const ValueList& as, uint64_t* key, uint32_t& n) {
     n = 0;
     if (as.size() + (self ? 1 : 0) > 4) return false;
     if (self && !dispatchArgKey(*self, key[0], key[1])) return false;
     if (self) n = 2;
     for (auto& a : as) {
-        if (a.t == VT::Pair && a.namedArg) return false;
-        if (!dispatchArgKey(a, key[n], key[n + 1])) return false;
+        if (a.t == VT::Pair && a.namedArg) {
+            // (a where-aware entry counts its arguments by position)
+            if (c.ci().dispatchCacheable != 1 || !a.pairVal() || !dispatchArgKey(*a.pairVal(), key[n], key[n + 1])) return false;
+            key[n] |= dispatchNameIndex(c, a.s) << 32;
+        }
+        else if (!dispatchArgKey(a, key[n], key[n + 1])) return false;
         n += 2;
     }
     return true;
@@ -5830,6 +5858,7 @@ Callable::DispatchCacheSlot::~DispatchCacheSlot() {
 template <typename Classes, typename Subsets>
 static int dispatchCandidatesCacheable(const Callable& c, const Classes& classes, const Subsets& subsets) {
     int wheres = 0;
+    bool named = false;
     // (`Rat`, `FatRat`, `Complex` and `Bool` too: no key's kind is one by value)
     static const std::set<std::string> kNominal = {"", "Any", "Mu", "Int", "Str", "Num", "Real",
                                                    "Numeric", "Cool", "Stringy", "Rat", "FatRat",
@@ -5841,10 +5870,16 @@ static int dispatchCandidatesCacheable(const Callable& c, const Classes& classes
         if (!cc->ci().params || cc->ci().isDefaultCand || !cc->cold().wrappers.empty()) return 0;
         for (auto& p : *cc->ci().params) {
             if (p.slurpy && p.sigil == '%' && !p.whereExpr) continue;   // a method's implicit *%_
-            if (p.named || p.slurpy || p.sigil != '$' || p.hadWhere ||
-                p.subSig || p.codeSig || p.coerce || p.typeCapture || p.isRw || p.defaultVal ||
-                p.optional || !p.shapeDims.empty())
+            if (p.slurpy || p.sigil != '$' || p.hadWhere ||
+                p.subSig || p.codeSig || p.coerce || p.typeCapture || p.isRw || !p.shapeDims.empty())
                 return 0;
+            // a named one matches by its name and type, whatever it defaults to
+            // (an attribute's, `:$!x`, has a name of its own rules)
+            if (p.named) {
+                if (p.whereExpr || p.litVal || p.name.size() < 2 || p.name[1] == '!' || p.name[1] == '.') return 0;
+                named = true;
+            }
+            else if (p.defaultVal || p.optional) return 0;
             if (p.whereExpr || p.litVal) {
                 if (p.invocant) return 0;
                 wheres++;
@@ -5858,7 +5893,7 @@ static int dispatchCandidatesCacheable(const Callable& c, const Classes& classes
         }
     }
     if (!wheres) return 1;
-    return wheres <= kWhereMaxBits && c.cold().candidates.size() <= (size_t)kWhereMaxCand ? 2 : 0;
+    return !named && wheres <= kWhereMaxBits && c.cold().candidates.size() <= (size_t)kWhereMaxCand ? 2 : 0;
 }
 
 const Value* Interpreter::dispatchToBuiltin() {
@@ -5883,7 +5918,7 @@ const Value* Interpreter::dispatchCacheLookup(Callable& c, const Value* self, co
                                               uint32_t* pattern, bool builtinOk, const void** hit) {
     if (pattern) *pattern = UINT32_MAX;
     uint64_t key[8]; uint32_t n;
-    if (!dispatchKey(self, as, key, n)) return nullptr;
+    if (!dispatchKey(c, self, as, key, n)) return nullptr;
     const DispatchCacheEntry* e = dispatchCacheFind(c, key, n);
     if (!e) return nullptr;
     if (hit) *hit = e;
@@ -5942,7 +5977,7 @@ void Interpreter::dispatchCacheStore(Callable& c, const Value* self, const Value
     // no candidate: only where no `where` could have decided it
     if (!best && c.ci().dispatchCacheable != 1) return;
     uint64_t key[8]; uint32_t nkey;
-    if (!dispatchKey(self, as, key, nkey) ||
+    if (!dispatchKey(c, self, as, key, nkey) ||
         (best && (best < c.cold().candidates.data() || best >= c.cold().candidates.data() + ncand)))
         return;
     // (this shape is there already, or the list is full)
@@ -6614,7 +6649,9 @@ static int plainDeclTraits(const VarExpr* v, bool typed) {
         return 0;
     const std::string& ty = v->d().declType;
     if (!typed) return ty.empty();
-    return ty == "Int" ? 1 : ty == "Str" ? 2 : ty == "Num" ? 3 : ty == "Rat" ? 4 : ty == "Bool" ? 5 : 0;
+    if (const int core = ty == "Int" ? 1 : ty == "Str" ? 2 : ty == "Num" ? 3 : ty == "Rat" ? 4 : ty == "Bool" ? 5 : 0) return core;
+    // (6: a name that may be a class's. Whether it is one is asked at the store: classOfTypeName)
+    return !ty.empty() && nominalDeclType(ty) && typeNameLead(ty[0]) && ty.find_first_of("[(,") == std::string::npos && !isKnownTypeName(ty) ? 6 : 0;
 }
 int Interpreter::plainTypedDecl(const VarExpr* v) { return plainDeclTraits(v, true); }
 // The declaration lane's target (Assign::simpleSlot 6): `my $name` with
@@ -6624,7 +6661,9 @@ int Interpreter::plainTypedDecl(const VarExpr* v) { return plainDeclTraits(v, tr
 // call or a Pair (16: declCallLane). `my Int $name` with nothing else on it is 17: the
 // same lane, for a right side that gives an Int (anything else goes the full way).
 signed char Interpreter::plainDeclLane(const VarExpr* v, const Expr* rhs) {
-    if (const int ty = plainDeclTraits(v, true)) return rhs && declLaneRhsShape(rhs) ? 16 + ty : 0;
+    const int ty = plainDeclTraits(v, true);
+    if (ty == 6) return rhs && rhs->kind == NK::MethodCall ? 23 : 0;
+    if (ty) return rhs && declLaneRhsShape(rhs) ? 16 + ty : 0;
     if (!plainDeclTraits(v, false)) return 0;
     if (rhs && (rhs->kind == NK::MethodCall || rhs->kind == NK::Pair)) return 16;
     return rhs && declLaneRhsShape(rhs) ? 6 : 0;
@@ -6723,6 +6762,31 @@ struct HeldRhs {
         t.heldRhsFor = of; t.heldRhs = std::move(v);
     }
 };
+extern std::atomic<int> g_attrInitWatchers;   // InterpreterOperators.cpp (noteAttrInit)
+// `$!name = EXPR` for a `str` or a `num` attribute, attrAssignLane's arm for
+// them: a plain Str, or a plain Num, is what the slot holds. Any other value is
+// held for the full path, which refuses it in its own words. Null: nothing evaluated.
+Value* Interpreter::attrNativeStore(Assign* a, ObjectData* od, const std::string& bare, bool num) {
+    if (tctx().heldRhsFor == a || touched(Touch::CoreName) || g_attrInitWatchers.load(std::memory_order_relaxed)) return nullptr;
+    auto plain = [&](const Value& s) {
+        return !s.isCell() && !s.x_ && !s.readonly && s.hashKind.empty() && s.t == (num ? VT::Num : VT::Str) &&
+               (!s.natBits() || (num && s.natBits() == 64 && s.natFloat));
+    };
+    auto it = od->attrs.find(bare);
+    if (it == od->attrs.end() || !plain(it->second)) return nullptr;
+    Value rv = evalValueOf(a->value.get());
+    it = od->attrs.find(bare);
+    if (it != od->attrs.end() && plain(it->second) && plainOfType(rv, num ? 3 : 2)) {
+        Value* slot = &it->second;
+        ParStripe ws(*this, slot); raceAttr(od, slot, RaceAcc::Write); // torn-copy contract
+        if (num) slot->n = rv.n;
+        else { rv.readonly = rv.immutableBind = rv.itemized = false; *slot = std::move(rv); }
+        return slot;
+    }
+    HeldRhs hold(tctx(), a, std::move(rv), srcFile_);
+    evalAssign(a, true);
+    return od->attrs[bare].deref();
+}
 int Interpreter::typedStore(Assign* a, Value* slot, int ty, bool sink) {
     // (an Int sum of two Ints, as before this lane took anything else: first, and nothing more asked)
     if (ty == 1 && a->value->kind == NK::Binary && plainIntSlotValue(*slot) && !slot->natBits() &&
@@ -6735,7 +6799,10 @@ int Interpreter::typedStore(Assign* a, Value* slot, int ty, bool sink) {
     auto* tv = static_cast<VarExpr*>(a->target.get());
     ExecContext& t = tctx();
     if (t.heldRhsFor == a || touched(Touch::CoreName)) return 0;
-    if (slot->x_ || slot->readonly || !slot->hashKind.empty() || slot->t == VT::Object || slot->natBits()) return 0;
+    if (slot->x_ || slot->readonly || !slot->hashKind.empty() || (slot->t == VT::Object && ty != 6) || slot->natBits()) return 0;
+    const ClassInfo* const cls = ty == 6 ? classOfTypeName(padOwnerLayout(tv)->typedName[tv->padSlot]) : nullptr;
+    if (ty == 6 && !cls) return 0;
+    auto isOne = [&](const Value& v) { return cls ? objectIsA(v, cls) && plainStoredValue(v) : plainOfType(v, ty); };
     if (ty == 2 && slot->t == VT::Str && a->value->kind == NK::Binary &&
         selfCatAssign(static_cast<Binary*>(a->value.get()), slot, t.cur.get()))
         return 1;
@@ -6744,11 +6811,11 @@ int Interpreter::typedStore(Assign* a, Value* slot, int ty, bool sink) {
     if (RAKUPP_UNLIKELY(rv.natBits() || rv.natSigned || rv.natFloat)) {
         Value boxed = rv;
         dropNativeTags(boxed);
-        if (plainOfType(boxed, ty)) rv = std::move(boxed);
+        if (isOne(boxed)) rv = std::move(boxed);
     }
-    if (plainOfType(rv, ty)) {
+    if (isOne(rv)) {
         static const char* const kName[] = {"", "Int", "Str", "Num", "Rat", "Bool"};
-        if (RAKUPP_UNLIKELY(report != nullptr) && rv.typeName() != kName[ty]) {
+        if (RAKUPP_UNLIKELY(report != nullptr) && !cls && rv.typeName() != kName[ty]) {
             fprintf(report, "[typedstore] %s:%d: `%s = …` stores a %s as a plain %s\n", srcFile_.c_str(), a->line,
                     tv->name.c_str(), rv.typeName().c_str(), kName[ty]);
             std::fflush(report);
@@ -6819,6 +6886,15 @@ static bool elemLaneBase(const Expr* b) {
             return false;
         return nameLetterAt(v->name, 1) || v->name[1] == '_' || (v->name[1] == '!' && v->name.size() > 2);
     }
+    // (…or what an attribute's accessor answers, `$obj.name`: elemLanePlace asks that it is one)
+    if (b->kind == NK::MethodCall) {
+        auto* m = static_cast<const MethodCall*>(b);
+        if (!m->args.empty() || m->methodExpr || m->meta || m->hyper || m->maybe || m->allMode || m->bang || m->mutate ||
+            !m->methodQual.empty() || !m->inv || m->inv->kind != NK::VarExpr) return false;
+        auto* v = static_cast<const VarExpr*>(m->inv.get());
+        return !v->declare && v->name.size() > 1 && v->name[0] == '$' && (nameLetterAt(v->name, 1) || v->name[1] == '_') &&
+               !v->viaPseudoPkg && !v->pkgSymbol && !v->processScoped && v->name.find("::") == std::string::npos;
+    }
     if (b->kind != NK::Index) return false;
     auto* ix = static_cast<const Index*>(b);
     if (ix->multiDim || ix->semicolonSub || ix->zen || !ix->adverb.empty() || !ix->index || !ix->base) return false;
@@ -6866,7 +6942,8 @@ bool Interpreter::elemStoreShape(const Assign* a) {
 // An Array or a Hash with nothing about it that a store into an element asks:
 // -1 no, 0 one that takes any value, else the code of the element type
 // (PadLayout::typed's).
-static int elemLanePlain(const Value& c, bool isHash) {
+// (`cls`: the asker takes an element type that may name a class, 6)
+static int elemLanePlain(const Value& c, bool isHash, bool cls = false) {
     if (isHash ? c.t != VT::Hash || c.objKeyed || !c.hash() : c.t != VT::Array || c.isList || (c.pk_ != PK::List && !c.packedLive()))
         return -1;
     if (!c.hashKind.empty()) return -1;
@@ -6878,10 +6955,12 @@ static int elemLanePlain(const Value& c, bool isHash) {
         auto is = [&](const char (&w)[4]) { return s[0] == w[0] && s[1] == w[1] && s[2] == w[2]; };
         if (t.size() == 3) ty = is("Int") ? 1 : is("Str") ? 2 : is("Num") ? 3 : is("Rat") ? 4 : -1;
         else ty = t.size() == 4 && is("Boo") && s[3] == 'l' ? 5 : -1;
+        if (ty < 0 && cls && typeNameLead(s[0])) ty = 6;
     }
     if (ty < 0 || c.elemDefault() || c.ext() || c.shape() || c.elemView() || !c.enumName().empty() || !c.enumType().empty()) return -1;
     return ty;
 }
+static bool plainHashValue(const Value& v) { return v.t == VT::Hash && v.hashKind.empty() && !v.objKeyed && v.hash(); }
 // a key the lane reads as it is: a Str, or a machine Int
 static bool elemLaneKeyPlain(const Value& k) {
     return (k.t == VT::Int || k.t == VT::Str) && k.pk_ == PK::None && !k.x_ && k.hashKind.empty() && !k.natBits();
@@ -6890,7 +6969,6 @@ static std::string_view intKeyText(long long i, char (&buf)[24]) {
     return {buf, (size_t)(std::to_chars(buf, buf + sizeof buf, i).ptr - buf)};
 }
 
-extern std::atomic<int> g_attrInitWatchers;   // InterpreterOperators.cpp (noteAttrInit)
 Value* Interpreter::elemLanePlace(Expr* be) {
     Env* const cur = tctx().cur.get();
     if (be->kind == NK::VarExpr) {
@@ -6912,6 +6990,17 @@ Value* Interpreter::elemLanePlace(Expr* be) {
             it = od->attrs.find(attrSlotFor(od, ve->attrBare, buf));
         }
         return it == od->attrs.end() ? nullptr : it->second.deref();
+    }
+    if (be->kind == NK::MethodCall) {
+        auto* m = static_cast<MethodCall*>(be);
+        auto* iv = static_cast<VarExpr*>(m->inv.get());
+        const Value* o = padPtrIn(iv, cur);
+        if (!o && !(o = cur->find(iv->name))) return nullptr;
+        if (o->t != VT::Object || !o->hashKind.empty() || !o->obj() || !o->obj()->cls || !o->obj()->cls->repr.empty() || o->obj()->hasBoxed) return nullptr;
+        const ClassAttr* at = plainAccessorAttr(o->obj()->cls.get(), m->method);
+        if (!at || (at->sigil != '@' && at->sigil != '%')) return nullptr;
+        Value* c = const_cast<Value*>(plainAccessorSlot(*o, m->method))->deref();
+        return c->t == VT::Hash || c->t == VT::Array ? c : nullptr;   // (an attribute not there yet answers a shared Any)
     }
     auto* ix = static_cast<Index*>(be);
     Value* c = elemLanePlace(ix->base.get());
@@ -6962,7 +7051,9 @@ bool Interpreter::elemStoreLane(Assign* a, Value& out, bool sink) {
     auto threads = [this] { return parallelMode_ && liveWorkers_.load(std::memory_order_acquire) > 0; };
     Value* c = elemLanePlace(ix->base.get());
     int ty;
-    if (!c || (ty = elemLanePlain(*c, ix->isHash)) < 0 || threads()) return false;
+    if (!c || (ty = elemLanePlain(*c, ix->isHash, true)) < 0 || threads()) return false;
+    const ClassInfo* const cls = ty == 6 ? classOfTypeName(c->ofType()) : nullptr;
+    if (ty == 6 && !cls) return false;
     // (a native array is packed, or no business of this lane's; a name may say `:D` of its elements)
     if (ty && touched(Touch::CoreName)) return false;
     if (ix->base->kind == NK::VarExpr && elemSmileyOf(static_cast<VarExpr*>(ix->base.get())->name)) return false;
@@ -6993,10 +7084,10 @@ bool Interpreter::elemStoreLane(Assign* a, Value& out, bool sink) {
     // (the container as it is now: either side may have filled it, or put another in its place)
     if (!(kk == NK::IntLit || kk == NK::StrLit) || (a->value->kind != NK::IntLit && a->value->kind != NK::StrLit)) {
         c = elemLanePlace(ix->base.get());
-        if (!c || elemLanePlain(*c, ix->isHash) != ty || threads()) return held();
+        if (!c || elemLanePlain(*c, ix->isHash, true) != ty || (cls && classOfTypeName(c->ofType()) != cls) || threads()) return held();
     }
     if (rv.t == VT::Nil) rv = nilElemDefault(rv, *c);   // (a reset, whatever the type)
-    else if (ty && !plainOfType(rv, ty)) return held();
+    else if (ty && !(cls ? objectIsA(rv, cls) : plainOfType(rv, ty))) return held();
     rv.readonly = rv.immutableBind = false;
     if ((rv.t == VT::Array || rv.t == VT::Hash || rv.t == VT::Range) && !rv.itemized) rv.itemized = true;
 
@@ -7027,6 +7118,69 @@ bool Interpreter::elemStoreLane(Assign* a, Value& out, bool sink) {
     if (!sink) out = *slot;
     if (anyRwLinks_) rwWriteThrough(ix);
     return true;
+}
+
+// `%h{$k}:exists` and `:!exists` (Index::fastShape 4 and 5): the container found
+// as elemStoreLane finds one, and the key a literal or a plain variable, so a
+// container or a key that is not plain has had nothing run for it.
+bool Interpreter::existsLane(Index* idx, Value& out) {
+    if (idx->fastShape < 0) {
+        const bool yes = opEq(idx->adverb, "exists"), no = opEq(idx->adverb, "!exists");
+        const Expr* k = idx->index.get();
+        const bool key = k && (k->kind == NK::StrLit || ((k->kind == NK::IntLit || k->kind == NK::VarExpr) && elemLaneKey(k) == 0));
+        idx->fastShape = (yes || no) && key && !idx->multiDim && !idx->zen && !idx->semicolonSub && idx->base && elemLaneBase(idx->base.get())
+                             ? (yes ? 4 : 5) : 0;
+    }
+    if (idx->fastShape < 4 || touched(Touch::Ext) || RAKUPP_RACE_ON()) return false;
+    const Value* c = elemLanePlace(idx->base.get());
+    if (!c || elemLanePlain(*c, true, true) < 0) return false;
+    std::string_view text;
+    char buf[24];
+    const Expr* ke = idx->index.get();
+    if (ke->kind == NK::StrLit) text = static_cast<const StrLit*>(ke)->v;
+    else if (ke->kind == NK::IntLit) text = intKeyText(static_cast<const IntLit*>(ke)->v, buf);
+    else {
+        auto* kv = static_cast<const VarExpr*>(ke);
+        const Value* k = padPtrIn(kv, tctx().cur.get());
+        if (!k) k = tctx().cur->find(kv->name);
+        if (!k || !elemLaneKeyPlain(*k)) return false;
+        text = k->t == VT::Int ? intKeyText(k->i, buf) : std::string_view(k->s.str());
+    }
+    out = Value::boolean((c->hash()->find(text) != c->hash()->end()) == (idx->fastShape == 4));
+    return true;
+}
+
+// `%h = %other` and `%!name = $obj.other`: the store hashStore makes, past the
+// full path's ladder, when the container is as plain as elemStoreLane's and the
+// right side answers a plain Hash (hashAssignShape passed the node). Any other
+// value is held for the full path. Null: nothing was evaluated.
+bool Interpreter::hashAssignShape(const Assign* a) {
+    if (!a->target || a->target->kind != NK::VarExpr || !a->value || a->userOp || a->containerSigil || !opEq(a->op, "=")) return false;
+    auto* v = static_cast<const VarExpr*>(a->target.get());
+    return !v->declare && v->name[0] == '%' && v->d().declCoerce.empty() && elemLaneBase(v) &&
+           (a->value->kind == NK::VarExpr || a->value->kind == NK::MethodCall);
+}
+Value* Interpreter::hashAssignLane(Assign* a) {
+    auto* tv = static_cast<VarExpr*>(a->target.get());
+    if (tctx().heldRhsFor == a || RAKUPP_RACE_ON() || anyRwLinks_) return nullptr;
+    auto place = [&]() -> Value* {
+        Value* c = elemLanePlace(tv);
+        return c && !c->readonly && !c->immutableBind && !c->itemized && elemLanePlain(*c, true, true) >= 0 &&
+               !(parallelMode_ && liveWorkers_.load(std::memory_order_acquire) > 0) ? c : nullptr;
+    };
+    if (!place()) return nullptr;
+    if (tv->name[1] == '!') {   // (an attribute's own checks, past its element type, are the full path's)
+        const ClassAttr* at = tctx().cur->findSelf()->obj()->cls->findAttr(tv->attrBare);
+        if (!at || at->sigil != '%' || at->where || at->coerce || at->defConstraint || !at->containerIs.empty()) return nullptr;
+    }
+    Value rv = evalValueOf(a->value.get());
+    if (Value* c = plainHashValue(rv) ? place() : nullptr) {
+        hashStore(*c, rv, true, containerNameOf(tv, '%'));
+        return c;
+    }
+    HeldRhs hold(tctx(), a, std::move(rv), srcFile_);
+    evalAssign(a, true);
+    return lvalue(tv);
 }
 
 // `C[k] OP= v` for the containers elemStoreLane takes: the key, the right side
@@ -7512,9 +7666,12 @@ Value Interpreter::declCallLane(Assign* a, bool sink) {
     Value* have = de->localRaw(tv->name);
     // (a Pair a `$` holds as it is too: its key, and its value's container)
     const bool pair = rv.t == VT::Pair && a->value->kind == NK::Pair && rtQueryPlain(rv) && !rv.itemized && !rv.isList && !rv.namedArg;
-    const bool plain = (pair || plainStoredValue(rv)) && !(have && (have->isCell() || (have->t == VT::Hash && have->hashKind == "Proxy")));
+    // (`my T $p = …`, 23: an instance of the class, whose name is what later stores are checked by)
+    const std::string& ty = tv->d().declType;
+    const bool plain = (pair || plainStoredValue(rv)) && (ty.empty() || objectIsA(rv, classOfTypeName(ty))) && !(have && (have->isCell() || (have->t == VT::Hash && have->hashKind == "Proxy")));
     if (plain && !RAKUPP_UNLIKELY(check)) {
         rv.readonly = rv.immutableBind = false;
+        if (!ty.empty()) de->x().varDefault[tv->name] = Value::typeObj(ty);
         Value& slot = de->define(tv->name, std::move(rv));
         return sink ? Value::any() : slot;
     }
@@ -7794,6 +7951,7 @@ void Interpreter::arrayStore(Value& lvRef, Value& rhs, bool isAssign, bool dolla
         if (!packedNow && nv.arr()) { // each element enters a container: Nil resets
             Value proto; proto.ofTypeM() = keepType; proto.elemDefaultM() = keepDefault;
             std::string want = elemTypeOfSpec(keepType);
+            const ClassInfo* const wantCls = classOfTypeName(want);   // (an instance of it needs no check)
             // `@a = Nil` is a RESET to ONE default element, never a
             // store — so it is not type-checked, and in a TYPED
             // container the element is that type's type object, not a
@@ -7862,7 +8020,7 @@ void Interpreter::arrayStore(Value& lvRef, Value& rhs, bool isAssign, bool dolla
                 // (a defined element is already what the slot stores)
                 if (reset || el.t == VT::Nil) el = nilElemDefault(Value::nil(), proto);
                 // …and a TYPED one checks it: `my Int @a = 1, "x"` throws
-                if (!want.empty() && !reset) {
+                if (!want.empty() && !reset && !objectIsA(el, wantCls)) {
                     coerceElemValue(*this, want, el);
                     checkElemType(want, el, tname);
                 }
@@ -7962,6 +8120,23 @@ void Interpreter::hashStore(Value& lvRef, Value& rhs, bool isAssign, const std::
     // new list of pairs to it is refused outright (sheet HM-14) — it
     // used to replace the Map with a plain Hash and lose the type.
     if (isAssign && lv->t == VT::Hash && lv->hashKind == "Map") throwImmutable(*lv);
+    // a plain Hash out of another: what the rest of this comes to, for the
+    // entries alone (the container keeps all it says of itself)
+    if (int ty; isAssign && plainHashValue(rhs) && !lv->itemized && (ty = elemLanePlain(*lv, true, true)) >= 0 && rhs.hash() != lv->hash()) {
+        Value nv = coerceHash(rhs, /*store=*/true, false);
+        if (ty) {
+            const std::string want = elemTypeOfSpec(lv->ofType());
+            const ClassInfo* const cls = classOfTypeName(want);
+            const char sm = elemSmileyOf(tname);
+            for (auto& kv : *nv.hash()) {
+                if (!want.empty() && !objectIsA(kv.second, cls)) { coerceElemValue(*this, want, kv.second); checkElemType(want, kv.second, tname); }
+                if (sm) checkElemSmiley(tname, want, kv.second);
+            }
+        }
+        raceKeys(lv->hash(), RaceAcc::Write);
+        lv->hash()->takeEntries(std::move(*nv.hash()));
+        return;
+    }
     static const std::set<std::string> setty = {
         "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
     std::string keepType = lv->ofType(); // typed container: `my Int %h` keeps Int
@@ -7999,14 +8174,19 @@ void Interpreter::hashStore(Value& lvRef, Value& rhs, bool isAssign, const std::
         bool keepObjKeyed = lv->t == VT::Hash && lv->objKeyed;
         Value nv = coerceHash(rhs, /*store=*/isAssign, keepObjKeyed);
         // a typed hash (`my Int %h = a => "x"`) checks every value in
-        if (std::string want = elemTypeOfSpec(keepType); !want.empty() && nv.hash())
+        if (std::string want = elemTypeOfSpec(keepType); !want.empty() && nv.hash()) {
+            const ClassInfo* const cls = classOfTypeName(want);
             for (auto& kv : *nv.hash()) {
-                coerceElemValue(*this, want, kv.second);
-                checkElemType(want, kv.second, tname);
+                if (!objectIsA(kv.second, cls)) {   // (an instance of the class named needs no more)
+                    coerceElemValue(*this, want, kv.second);
+                    checkElemType(want, kv.second, tname);
+                }
                 checkElemSmiley(tname, want, kv.second);   // `my Int:D %h = a => Nil`
             }
+        }
         if (lv->t == VT::Hash && lv->hash() && nv.hash() && lv->hash() != nv.hash()) { raceKeys(lv->hash(), RaceAcc::Write);
-            *lv->hash() = *nv.hash(); // refill in place, keep container identity
+            // refill in place, keep container identity (coerceHash's copy is taken, not copied again)
+            if (nv.payloadUnique()) lv->hash()->takeEntries(std::move(*nv.hash())); else *lv->hash() = *nv.hash();
             nv.setHash(lv->hashS());
         }
         raceW(lv) = nv;

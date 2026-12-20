@@ -1,0 +1,271 @@
+=== values
+| 0 False True
+| 1 True False
+| "" False True
+| "0" True False
+| "a" True False
+| Any False True
+| Int False True
+| () False True
+| (1,) True False
+| {} False True
+| {:a(1)} True False
+| 0.0 False True
+| 1.5 True False
+| 0e0 False True
+| NaN True False
+| 0..0 True False
+| 5..1 True False
+| "a".."b" True False
+| Nil False True
+| Bool::True True False
+| Bool::False False True
+[exit 0]
+=== objects
+| False False True; False False True; False False True; True True False; True True False; True True False; 
+| False False True; False False True; False False True; True True False; True True False; True True False; 
+[exit 0]
+=== precedence
+| TrueTrueFalse
+| True
+| 0
+| [Bool::True, Bool::False]
+[exit 0]
+=== failure-handled
+| False
+| True
+| True
+| False
+| True
+[exit 0]
+=== whatever-curry
+| (Bool::True, Bool::False, Bool::True).Seq
+| (Bool::False, Bool::True).Seq
+| (Bool::True, Bool::False).Seq
+| Bool
+| Bool
+[exit 0]
+=== code-operand
+| True
+| False
+| True
+| FalseFalse
+| False
+[exit 0]
+=== regex-operand
+| True
+| False
+| False
+| ｢b｣
+| True
+| False
+[exit 0]
+=== match-operand
+| True
+| False
+| True
+[exit 0]
+=== junction
+| True
+| False
+| False
+| True
+| True
+| Bool
+[exit 0]
+=== lazy-and-seq
+| True
+| True
+| True
+| True
+| True
+[exit 0]
+=== proxy
+| False
+| True
+| False
+| True
+[exit 0]
+=== attribute-and-self
+| FalseTrueTrueTrue
+| TrueFalseTrueFalse
+[exit 0]
+=== user-sub-so
+| mine1
+| True
+| False
+| True
+[exit 0]
+=== user-sub-not-inside
+| n1
+| False
+| False
+[exit 0]
+=== user-prefix-so
+| soC
+| True
+| False
+| soC
+| True
+| False
+[exit 0]
+=== user-prefix-not
+| notC
+| False
+| True
+| notC
+| False
+| True
+[exit 0]
+=== core-forms
+| False
+| True
+| (True False)
+| (True False)
+| True
+[exit 0]
+=== wrapped-prefix
+| True
+| False,True
+| True
+[exit 0]
+=== side-effects-once
+| True
+| 1
+| False
+| [2]
+| False
+| 0
+| False
+| 0
+[exit 0]
+=== assignment-operand
+| True
+| 5
+| False
+| 6
+| True
+[exit 0]
+=== allomorph-and-enum
+| False
+| True
+| False
+| False
+| True
+| False
+[exit 0]
+=== not-comma-method
+| False
+| True
+| True
+| True
+| False
+[exit 0]
+=== exists-keys
+| TrueTrueTrueTrueTrueFalse
+| FalseTrueTrueTrueTrueTrue
+| TrueTrueTrueTrueTrueFalse
+| FalseTrueTrueTrueTrueTrue
+[exit 0]
+=== exists-key-changes-kind
+| True True True True False True True False False True 
+[exit 0]
+=== exists-slice-and-junction
+| (True False True)
+| False
+| Bool
+| False
+| (True False)
+| (True True)
+| (True False True)
+| False
+| Bool
+| False
+| (True False)
+| (True True)
+[exit 0]
+=== exists-containers
+| TrueTrueTrueTrueTrueTrueTrue
+[exit 1 X::TypeCheck::Binding::Parameter]
+=== exists-container-changes-kind
+| Bool::True
+| Bool::False
+| Bool::True
+| Bool::False
+| Bool::False
+| Bool::False
+| Bool::True
+| Bool::True
+[exit 0]
+=== exists-undefined
+| False
+| False
+| False
+| 0
+| Any
+| False
+[exit 0]
+=== exists-default-and-nested
+| False
+| True
+| False
+| TrueFalseFalse
+| (a)
+[exit 0]
+=== exists-attribute
+| TrueTrueTrueTrueFalse
+| FalseFalseFalseFalseTrue
+| TrueTrueTrueTrueFalse
+[exit 0]
+=== exists-method-base
+| hTrue
+| True
+| hTrue
+| True
+[exit 0]
+=== exists-own-class
+| TrueTrueFalse
+| TrueTrueFalse
+| DDTrueFalse
+[exit 0]
+=== exists-own-class-positions
+| TrueFalseFalseTrueTrue
+[exit 0]
+=== exists-own-class-slices
+| (Bool::True, Bool::False)
+| (Bool::False, Bool::True)
+| (Bool::False, Bool::True)
+| out
+[exit 0]
+=== exists-own-hash-trait
+| ++TrueFalse
+[exit 0]
+=== exists-adverb-argument
+| FalseTrueFalse
+| True
+| False
+| ()
+[exit 0]
+=== exists-array
+| TrueFalseFalseTrueTrueTrue(True False)
+| TrueFalseFalseTrueTrueTrue(True False)
+[exit 0]
+=== exists-bound-and-proxy
+| True
+| True
+| TrueFalseTrue
+| True
+[exit 0]
+=== exists-env-and-dynamic
+| True
+| True
+| False
+| False
+| True
+| True
+[exit 0]
+=== exists-in-conditions
+| 1222
+| y
+| (a)
+[exit 0]

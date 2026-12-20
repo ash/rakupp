@@ -648,6 +648,7 @@ struct Call : Expr { // sub call by name: foo(args)  or  foo args
     // routine lookup (`CORE::…`, temp, let, take-rw, lazy, `infix:<…>`,
     // __stash__, cas, undefine, `atomic-…`): 1 yes, 0 no, -1 not yet decided.
     // See callSpecialName; a plain call skips every one of those compares.
+    // (2 and 3: none of them, and a `so` or a `not` of one operand: soNotLane.)
     mutable DecidedOnce<signed char> specialName{-1};
     mutable DecidedOnce<signed char> placeArgs{-1};   // an argument is a place found by running code (HeldPlaces.cpp)
     Call(): Expr(NK::Call) {}
@@ -655,12 +656,14 @@ struct Call : Expr { // sub call by name: foo(args)  or  foo args
 
 inline bool callSpecialName(const Call* c) {
     signed char v = c->specialName;
-    if (v >= 0) return v;
+    if (v >= 0) return v == 1;
     const std::string& n = c->name;
     const bool s = n.compare(0, 6, "CORE::") == 0 || n.compare(0, 7, "infix:<") == 0 ||
                    n.compare(0, 7, "atomic-") == 0 || n == "temp" || n == "let" || n == "take-rw" ||
                    n == "lazy" || n == "__stash__" || n == "cas" || n == "undefine";
-    c->specialName = s ? 1 : 0;
+    const NK k = c->args.size() == 1 && c->args[0] && !c->callee && !c->dotAmp ? c->args[0]->kind : NK::Pair;
+    const bool operand = k == NK::VarExpr || k == NK::MethodCall || k == NK::Index || k == NK::Call || k == NK::SelfTerm;
+    c->specialName = s ? 1 : operand && n == "so" ? 2 : operand && n == "not" ? 3 : 0;
     return s;
 }
 

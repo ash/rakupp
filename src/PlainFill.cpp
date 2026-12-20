@@ -23,11 +23,11 @@ namespace rakupp {
 extern std::atomic<uint64_t> g_symbolGen;   // Interpreter.cpp: moves on every structural symbol change
 
 bool PlainFill::same(const PlainFill& o) const {
-    if (ok != o.ok || noHooks != o.noHooks || slots.size() != o.slots.size()) return false;
+    if (ok != o.ok || fills != o.fills || noHooks != o.noHooks || slots.size() != o.slots.size()) return false;
     for (size_t i = 0; i < slots.size(); i++) {
         const Slot& a = slots[i];
         const Slot& b = o.slots[i];
-        if (a.key != b.key || a.name != b.name || a.buildable != b.buildable || a.takesArg != b.takesArg || a.kind != b.kind ||
+        if (a.key != b.key || a.name != b.name || a.buildable != b.buildable || a.takesArg != b.takesArg || a.kind != b.kind || a.elem != b.elem ||
             a.dflt.t != b.dflt.t || !a.dflt.sameRep(b.dflt) || (a.dflt.t == VT::Num && a.dflt.n != b.dflt.n))
             return false;
     }
@@ -43,7 +43,7 @@ static bool literalDefault(const ClassAttr& at, char kind, Value& out) {
         if (!plainStoredValue(at.defVal) || at.defVal.t == VT::Object) return false;
         out = at.defVal;
     }
-    else if (!at.def) out = kind ? Value::typeObj(at.type) : Value::any();
+    else if (!at.def) out = kind == 's' ? Value::str("") : kind == 'n' ? Value::number(0) : kind ? Value::typeObj(at.type) : Value::any();
     else if (at.def->kind == NK::IntLit) out = Value::integer(static_cast<const IntLit*>(at.def)->v);
     else if (at.def->kind == NK::NumLit && !static_cast<const NumLit*>(at.def)->isRat && !static_cast<const NumLit*>(at.def)->imaginary)
         out = Value::number(static_cast<const NumLit*>(at.def)->v);
@@ -60,6 +60,15 @@ static bool literalDefault(const ClassAttr& at, char kind, Value& out) {
     else return false;
     if (kind && (at.hasDefVal || at.def) && !plainFillKindIs(kind, out)) return false;
     out.readonly = out.immutableBind = false;
+    return true;
+}
+
+// An element type that is a name and nothing more, and no parameter of a role
+// the class composes (roleTypeIn)
+static bool plainElemType(const ClassInfo* ci, const std::string& t) {
+    if (!nominalDeclType(t) || t.find_first_of("[(,") != std::string::npos) return false;
+    for (const ClassInfo* c = ci; c; c = c->parent.get())
+        for (auto& b : c->roleParamBindings) if (b.first == t) return false;
     return true;
 }
 
@@ -80,6 +89,7 @@ static PlainFill buildPlan(ClassInfo* ci) {
         for (auto& p : c->extraParents) if (p && p->methods.count("DESTROY")) hooks = true;
     }
     pf.noHooks = !hooks;
+    bool kernels = true;
     const std::vector<ClassInfo*> spill;
     const AttrChainView chain{buf, &spill, n};
     for (size_t lvlIx = n; lvlIx-- > 0;) {   // least derived first, as the walk stores
@@ -89,10 +99,15 @@ static PlainFill buildPlan(ClassInfo* ci) {
                               bm->second.code()->ci().isSubmethod && !lvl->roleSubmethods.count("BUILD");
         for (auto& at : lvl->attrs) {
             PlainFill::Slot s;
-            s.kind = at.type == "Int" ? 'I' : at.type == "Num" ? 'N' : at.type == "Str" ? 'S' : at.type == "Bool" ? 'B' : 0;
-            // an untyped `@` or `%` with no default starts as a container of its own
-            const bool list = (at.sigil == '@' || at.sigil == '%') && at.type.empty() && !at.def && !at.hasDefVal;
-            if (list) s.kind = at.sigil;
+            s.kind = at.type == "Int" ? 'I' : at.type == "Num" ? 'N' : at.type == "Str" ? 'S' : at.type == "Bool" ? 'B'
+                   : at.type == "str" ? 's' : at.type == "num" ? 'n' : 0;
+            // an `@` or `%` with no default starts as a container of its own (a
+            // native element type has widths, a parameterized one or a role's
+            // parameter is resolved per object: the walk's)
+            const bool list = (at.sigil == '@' || at.sigil == '%') && !at.def && !at.hasDefVal &&
+                              (at.type.empty() || plainElemType(ci, at.type));
+            if (list) { s.kind = at.sigil; s.elem = at.type; s.at = std::make_shared<const ClassAttr>(at); }
+            if (s.kind == 's' || s.kind == 'n' || (list && !at.type.empty())) kernels = false;
             if ((at.sigil != '$' && !list) || (!at.type.empty() && !s.kind) || !at.containerIs.empty() || at.defaultTrait || at.shape ||
                 at.where || !at.doesRoles.empty() || at.buildFn.t == VT::Code || at.containerProto.t == VT::Object ||
                 at.required || at.defConstraint || at.coerce || at.objKeyed || at.inlined ||
@@ -110,7 +125,8 @@ static PlainFill buildPlan(ClassInfo* ci) {
             pf.slots.push_back(std::move(s));
         }
     }
-    pf.ok = pf.slots.size() <= 16;
+    pf.fills = pf.slots.size() <= 16;
+    pf.ok = pf.fills && kernels;
     return pf;
 }
 
@@ -135,18 +151,27 @@ const PlainFill* plainFillPlan(ClassInfo& ci) {
     return have;
 }
 
-bool plainFillRun(const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ValueList& args) {
-    if (!pf.ok || RAKUPP_UNLIKELY(g_attrLayoutCheck != nullptr)) return false;
+bool plainFillRun(Interpreter& I, const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ValueList& args) {
+    if (!pf.fills || RAKUPP_UNLIKELY(g_attrLayoutCheck != nullptr)) return false;
     const size_t ns = pf.slots.size();
     const Value* given[16] = {};
     for (auto& a : args) {   // each a named Pair (the caller's test); a name given twice keeps the last
         const Value* pv = a.pairVal();
-        if (!pv || !plainStoredValue(*pv)) return false;
+        if (!pv) return false;
         const std::string_view name = a.s;
         size_t i = 0;
         while (i < ns && pf.slots[i].name != name) i++;
+        // a container is filled by the assignment it is, below, from a plain
+        // Array or Hash (anything else, a lazy list say, is the walk's)
+        if (i < ns && pf.slots[i].takesArg && (pf.slots[i].kind == '%' || pf.slots[i].kind == '@')) {
+            if (pv->t != (pf.slots[i].kind == '%' ? VT::Hash : VT::Array) || !pv->hashKind.empty() || pv->x_ ||
+                !pv->enumName().empty() || pv->isList)
+                return false;
+            given[i] = pv;
+            continue;
+        }
+        if (!plainStoredValue(*pv)) return false;
         if (i < ns && pf.slots[i].takesArg) {
-            // (a container is filled by assignment: the walk's, as a typed one's refusal is)
             if (pf.slots[i].kind && !plainFillKindIs(pf.slots[i].kind, *pv)) return false;   // (the check, and what it says, are the walk's)
             given[i] = pv;
             continue;
@@ -160,7 +185,8 @@ bool plainFillRun(const PlainFill& pf, ObjectData& od, ClassInfo& ci, const Valu
     od.attrs.reserve(ns);
     for (size_t i = 0; i < ns; i++) {
         const PlainFill::Slot& s = pf.slots[i];
-        Value v = given[i] ? *given[i] : s.kind == '@' || s.kind == '%' ? rtTypedDefault("", s.kind) : s.dflt;
+        const bool list = s.kind == '@' || s.kind == '%';
+        Value v = given[i] ? (list ? fillContainer(I, *given[i], *s.at, &ci) : *given[i]) : list ? rtTypedDefault(s.elem.c_str(), s.kind) : s.dflt;
         v.readonly = v.immutableBind = false;
         od.attrs.addFresh(s.key, s.hash, std::move(v));
     }

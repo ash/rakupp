@@ -55,7 +55,7 @@ static constexpr std::string_view kTypeMatchNames[] = {
     "Method", "Range", "Whatever", "WhateverCode", "HyperWhatever", "Junction", "Any", "Mu", "Nil",
     "Failure", "Exception", "Match", "Regex", "Set", "Bag", "Mix", "QuantHash", "Setty", "Baggy",
     "Mixy", "Capture", "Version", "Instant", "Duration", "Slip", "Enumeration", "IO::Path", "Uni",
-    "UInt"};
+    "UInt", "CArray"};
 static_assert(std::size(kTypeMatchNames) < 64, "typeMatchMemo_ has a row per name, and row 0 is none");
 static unsigned typeMatchHash(const char* p, size_t n) {
     return (unsigned(n) * 31u + (unsigned char)p[0] * 7u + (unsigned char)p[n / 2] * 3u +
@@ -105,12 +105,22 @@ bool Interpreter::typeMatchMemo(const std::string& op, const Value& l, const Val
     const unsigned k = typeMatchShape(l);
     // (a user metaobject, a one-shot value match pending and a user `infix:<~~>`
     // all change who answers; the memo stays out of their way)
-    if (!k || !typeMemoType(r) || valueSmartmatch_ || !pristineBut(Touch::Reports) || boundInfixPossible(op))
+    if (!k || valueSmartmatch_ || !pristineBut(Touch::Reports) || boundInfixPossible(op))
         return false;   // (Reports: a type test reads no container)
+    // `Int:D` and `Int:U` ask what `Int` asks, and the kinds above are all of
+    // defined values. None of them is a CArray, so none is a `CArray[num64]`.
+    const bool bare = typeMemoType(r);
+    if (!bare && !(r.hashKind.empty() && r.enumType().empty() && (r.i == 1 || r.i == 2 || !r.i) &&
+                   (!r.x_.get() || (r.s == "CArray" && !r.ofType().empty()))))
+        return false;
     const unsigned t = typeMatchCode(r.s);
-    return t && typeMemoRead(*this, typeMatchMemo_[t][k], r, out, [&] {
-        return applyArith(op, l, r);   // (applyBinOp's own arms are for other shapes)
-    });
+    if (!t || !typeMemoRead(*this, typeMatchMemo_[t][k], r, out, [&] {
+            return applyArith(op, l, bare ? r : Value::typeObj(r.s));   // (applyBinOp's own arms are for other shapes)
+        })) return false;
+    if (bare || !out.truthy()) return true;
+    if (r.x_.get()) return false;
+    if (r.i == 2) out = Value::boolean(false);
+    return true;
 }
 // `$x.isa(Whatever)` — Mathematica::Serializer asks three of these of every
 // value it encodes, and each walked the whole method dispatch to Part3's arm.
@@ -226,6 +236,19 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
                 if (opEq(m, "WHICH") && !coreNameTaken(inv.s)) return which();
                 break;
             case VT::Array:
+                // `@a.all` and its kin: a junction of the elements, when each is a plain scalar's value
+                if ((opEq(m, "all") || opEq(m, "any") || opEq(m, "one") || opEq(m, "none")) && inv.arr() && inv.s.empty() && !inv.ext() &&
+                    inv.noWords() && !(inv.shape() && !inv.shape()->empty()) && !inv.holdsContainers()) {
+                    const ValueList& src = *inv.arr();
+                    bool scalars = true;
+                    for (auto& e : src) if (e.t != VT::Int && e.t != VT::Num && e.t != VT::Rat && e.t != VT::Str && e.t != VT::Bool) { scalars = false; break; }
+                    if (scalars) {
+                        raceLen(inv.arr(), RaceAcc::Read);
+                        Value j = Value::array(); j.setEnumName(m);
+                        j.setArr(makePayload<ValueList>(src));
+                        return j;
+                    }
+                }
                 // `.kv` of a plain Array: (0, a, 1, b, …), the Seq the list arm builds
                 if (opEq(m, "kv") && inv.arr() && inv.s.empty() && !inv.ext() &&
                     inv.noWords() && !(inv.shape() && !inv.shape()->empty()) &&

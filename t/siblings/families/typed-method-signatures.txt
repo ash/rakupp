@@ -1,0 +1,38 @@
+# src/PlainMethod.cpp, BindPlan.cpp, InterpreterCalls.cpp: a method with a return type, a Bool parameter, or a multi with simple named parameters is called by the short way.
+# The class: a signature's return type, Bool parameters and named arguments mean the same however the call reaches the body, refusals and their words included.
+=== method-return-type
+class C { method a($x --> Int) { $x }; method b($x --> Int) { return $x } }; my $c = C.new; say $c.a(3), $c.b(4); say (try $c.a("s")) // $!.^name; say (try $c.b("s")) // $!.message; say $c.a(Int).^name; say $c.b(Nil).^name;
+=== method-return-class
+class T { has $.n }; class C { method a($x --> T) { $x }; method b($x --> T) { if $x { return $x }; Nil } }; my $c = C.new; say $c.a(T.new(n => 2)).n; say (try $c.a(5)) // $!.^name; say $c.b(0).^name;
+=== method-return-failure
+class C { method a(--> Int) { fail "oops" } }; my $r = C.new.a; say $r.^name; say $r.exception.message;
+=== method-return-definite
+class C { method a($x --> Int:D) { $x } }; say C.new.a(2); say (try C.new.a(Int)) // $!.^name;
+=== method-return-literal
+class C { method a(--> True) { 5 }; method b(--> Nil) { 6 } }; say C.new.a; say C.new.b.raku;
+=== method-return-subset-coercion
+subset P of Int where * > 0; class C { method a($x --> P) { $x }; method b($x --> Str()) { $x } }; say C.new.a(2); say (try C.new.a(-2)) // $!.^name; say C.new.b(5).^name;
+=== bool-named
+class C { method a(Bool :$f = True) { $f } }; my $c = C.new; say $c.a, $c.a(:f), $c.a(:!f), $c.a(f => False); say (try $c.a(f => 1)) // $!.^name; say (try $c.a(f => "x")) // $!.^name; my $f = False; say $c.a(:$f);
+=== bool-positional
+sub a(Bool $f) { $f }; say a(True), a(1 == 2); say (try a(1)) // $!.^name; say a(Bool).raku; class C { method m(Bool $f) { not $f } }; say C.new.m(True); say (try C.new.m(0)) // $!.^name;
+=== bool-enum-value
+enum E (no1 => 0, yes1 => 1); sub a(Bool $f) { "bool" }; say (try a(yes1)) // $!.^name; say a(so yes1);
+=== multi-named
+class C { multi method m(Int $x, :$k = 1) { "I$x$k" }; multi method m(Str $x, :$k = 2) { "S$x$k" } }; my $c = C.new; my $o = ""; for ^6 -> $i { $o ~= $c.m($i %% 2 ?? $i !! "s", |($i > 2 ?? (k => $i) !! ())) ~ " " }; say $o;
+=== multi-named-chooses
+multi f(Int $x, :$a!) { "a$a" }; multi f(Int $x, :$b!) { "b$b" }; multi f(Int $x) { "none" }; say (f(1, a => 1), f(1, b => 2), f(1), f(1, b => 3), f(1, a => 4)).join(",");
+=== multi-named-unknown
+multi f(Int $x, :$a) { "a" }; multi f(Str $x) { "s" }; say f(1, a => 1), f("x"); say (try f("x", a => 1)) // $!.^name; say (try f(1, zz => 1)) // $!.^name; say f(1);
+=== multi-named-typed
+multi f(Int $x, Bool :$v = True) { "v$v" }; multi f(Str $x, Bool :$v) { "s{$v.raku}" }; say f(1), f(1, :!v), f("a"), f("a", :v); say (try f(1, v => 3)) // $!.^name;
+=== multi-named-alias
+multi f(Int $x, :a(:$b) = 0) { $b }; multi f(Str $x) { "s" }; say f(1, a => 3), f(1, b => 4), f(1), f("z"), f(1, a => 5);
+=== multi-named-order
+multi f(Int $x, :$a = 0, :$b = 0) { "$a-$b" }; multi f(Str $x, *%h) { %h.keys.sort.join }; say f(1, :a, :b), " ", f(1, b => 2, a => 1), " ", f("s", :q, :r), " ", f(1, b => 5);
+=== multi-named-proto
+class C { proto method m(|) {*}; multi method m(C $o, Bool :$k = True) { self.m(self, $o, :$k) }; multi method m(C $a, C $b, Bool :$k = True --> Str) { "two$k" } }; my $c = C.new; say $c.m($c), $c.m($c, :!k), $c.m($c, $c), $c.m($c, $c, :!k);
+=== multi-where-and-named
+multi f(Int $x where * > 5, :$a) { "big" }; multi f(Int $x, :$a) { "small" }; say (1, 9, 2, 8).map({ f($_, a => 1) }).join(","), (1, 9).map({ f($_) }).join(",");
+=== multi-named-nextsame
+class A { multi method m(Int $x, :$k) { "A$x{$k // '-'}" } }; class B is A { multi method m(Int $x, :$k) { "B" ~ callsame } }; say B.new.m(1), B.new.m(1, k => 2);
