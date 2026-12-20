@@ -41,6 +41,10 @@ The user-facing documentation is one level up, in [../](../README.md).
 - **[plans/TODO.md](plans/TODO.md)** — **what is open, across every plan**:
   each unfinished item, the plan that owns it, and its next step. Kept current
   as work starts and finishes; read it first.
+- **[plans/SPEED-PLAN.md](plans/SPEED-PLAN.md)** — **every open speed and
+  memory item in one order** (2026-12-21): build and measurement first, then
+  sealed programs, the walk, the register tier, values, text, threads and
+  `--exe`, each row pointing at the plan that owns it. Read it for the order.
 - **[plans/SPEED-BACKLOG.md](plans/SPEED-BACKLOG.md)** — the open speed,
   memory and load-time items from TODO.md and V6-PLAN, grouped by theme with a
   complexity estimate for each (2026-10-15).
