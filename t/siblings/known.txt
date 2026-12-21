@@ -387,7 +387,6 @@ type-name-is-a-term/a-glued-bracket
 type-name-is-a-term/a-glued-minus
 type-name-is-a-term/a-glued-word-list
 type-name-is-a-term/a-method
-type-name-is-a-term/a-pair
 type-name-is-a-term/a-plus
 type-name-is-a-term/a-pointy-block
 type-name-is-a-term/a-prefix-bang
