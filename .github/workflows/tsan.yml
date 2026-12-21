@@ -1,0 +1,43 @@
+name: tsan
+
+# The concurrency gate (v3 parallelism campaign, phase P1): a
+# ThreadSanitizer build running the t/stress/ matrix in both modes.
+# Races are invisible without this job — a racy build can pass every
+# functional test for months. The runner's known-bad list is the
+# campaign's visible backlog: a NEW failure (including a TSan-detected
+# race, surfaced via exitcode=66) fails this job; a known-bad entry that
+# starts passing fails it too, so the list can only shrink honestly.
+#
+# Every night, on a tag, and by hand: `gh workflow run tsan.yml` after a change
+# to threads, locks or the GIL.
+
+on:
+  push:
+    tags: ['v*']
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-tsan:
+    name: linux-tsan (concurrency stress)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure (Clang + ThreadSanitizer)
+        env: { CC: clang, CXX: clang++ }
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_FLAGS="-fsanitize=thread -O1 -g"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Stress matrix (GIL strict; parallel = P2 backlog under TSan)
+        env:
+          TSAN_OPTIONS: exitcode=66
+          RAKUPP_STRESS_TSAN: 1
+        run: build/rakupp t/stress/run.raku

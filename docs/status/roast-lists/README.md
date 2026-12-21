@@ -81,6 +81,18 @@ the same criterion v3.21.0's CHANGELOG used in prose ("every file passing in the
 most recent full baseline passes in at least one of the four runs"), and for
 v3.22.0 it is empty.
 
+## The newest list is also the push gate
+
+CI's `roast.yml` runs Roast on every push and fails if a file on the newest
+`vX.Y.Z.list` is lost. `tools/roast-gate.sh` does it, at the Roast revision the
+list's `.meta` names, and it runs the same way here:
+
+```bash
+sh tools/roast-gate.sh build/rakupp
+```
+
+So archiving a release's list moves the gate to it; there is nothing else to edit.
+
 ## Where the history starts
 
 **v3.22.0 is the first release with a list here.** Nothing was archived before

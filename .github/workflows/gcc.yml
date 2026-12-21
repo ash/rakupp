@@ -1,0 +1,34 @@
+name: gcc
+
+# The Linux release binary is built with Clang (faster); this keeps GCC
+# compiling cleanly too: it is what most Linux users' `cmake --build` uses.
+# Every night, on a tag, and by hand (`gh workflow run gcc.yml`). It ships
+# nothing.
+
+on:
+  push:
+    tags: ['v*']
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gcc-portability:
+    name: linux-gcc (build only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # Shared too: the release now SHIPS librakupp, and hidden visibility plus
+      # the dynamic-list are the parts most likely to differ between compilers.
+      # Clang builds the artifact; this is what stops GCC from silently drifting.
+      - name: Configure (GCC)
+        env: { CC: gcc, CXX: g++ }
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_BUILD_SHARED=ON
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Smoke test
+        run: build/rakupp tools/smoke.raku

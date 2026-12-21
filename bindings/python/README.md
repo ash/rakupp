@@ -740,7 +740,7 @@ RAKUPP_LIB=$PWD/build/librakupp.dylib python3 -m unittest discover -s bindings/p
 ```
 For the deep gate (this binding driving the same grammar and 2000-line corpus
 as the Raku reference driver, byte-compared), run
-`build/rakupp tools/grammar-smoke.raku`. Both run in CI on every push.
+`build/rakupp tools/grammar-smoke.raku`. Both run in CI every night.
 
 ### Troubleshooting
 

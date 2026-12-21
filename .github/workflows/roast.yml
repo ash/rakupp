@@ -1,0 +1,70 @@
+name: roast
+
+# The push gate: build rakupp on Linux, run the smoke test, and check that no
+# Roast file the newest release passed is lost (tools/roast-gate.sh). This is
+# the ONLY workflow an ordinary push or pull request starts.
+#
+# Everything else runs every night on main, on a v* tag, and by hand:
+#   release.yml  every platform's build, its full gates and its packages
+#   gcc.yml      the GCC build
+#   tsan.yml     the concurrency stress matrix under ThreadSanitizer
+# So a break on another platform, or in t/run.raku, shows up the next morning.
+# After a change that is likely to cause one, start the workflow by hand:
+#   gh workflow run release.yml
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'news/**', 'live/**']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md', 'news/**', 'live/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the older run pointless: the gate compares with the last
+# release, not with the previous commit, so the newer run finds the same loss.
+concurrency:
+  group: roast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  roast:
+    name: build + Roast
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 400M
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain (Clang, ccache)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang cmake ccache
+
+      # Object files from earlier runs. Each run saves its own copy, since a
+      # cache entry cannot be rewritten, and starts from the newest one.
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: roast-ccache-${{ github.sha }}
+          restore-keys: roast-ccache-
+
+      # The rakupp binary alone: librakupp and the packages are release.yml's.
+      - name: Build
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build --target rakupp -j 4
+          ccache --show-stats
+
+      - name: Smoke test
+        run: build/rakupp tools/smoke.raku
+
+      - name: Roast
+        run: sh tools/roast-gate.sh build/rakupp

@@ -178,7 +178,7 @@ drives a real server over stdio exactly as a client does and pins the
 answers: the handshake, both tools, session persistence, output capture,
 25!, exact Rats, a die that the session survives, the tree and the
 diagnosis, both protocol error codes, and the watchdog's answer-then-exit
-contract. It runs in CI on every push to `main` and every pull request, beside the
+contract. It runs in CI every night and on every release tag, beside the
 embed, grammar, and bindings gates.
 
 ## Design notes

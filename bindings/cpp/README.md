@@ -190,7 +190,7 @@ Runs both examples in all five languages and checks the output against
 [../examples/expected/](../examples/expected). For the deep gate — this
 binding driving the same grammar and 2000-line corpus as the Raku reference
 driver, byte-compared — run `build/rakupp tools/grammar-smoke.raku`. Both run
-in CI on every push.
+in CI every night.
 
 ## When things go wrong
 

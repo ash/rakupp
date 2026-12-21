@@ -9,15 +9,24 @@ name: build & release
 #   - OpenBSD : x86_64, base clang/libc++ (packaged by the openbsd job below)
 # The `wasm` job additionally attaches the Raku.js WebAssembly build (playground
 # bundle + ready-to-open browser showcases) so users don't need Emscripten.
-# On push/PR to main it just builds + smoke-tests (no release), so portability
-# regressions surface immediately.
+#
+# NOT on an ordinary push: every leg builds for ten minutes and then runs every
+# gate, an hour in all. A push to main and a pull request run roast.yml, which
+# is one build and Roast. This workflow runs
+#   - every night on main, without a release, so a portability regression or a
+#     broken gate surfaces the next morning;
+#   - on a v* tag, which is the release;
+#   - by hand (`gh workflow run release.yml`), which RELEASING.md asks for on
+#     the commit about to be tagged, and which is worth doing after a change
+#     that may break another platform.
+# The GCC build and the ThreadSanitizer run are gcc.yml and tsan.yml: they ship
+# nothing, and run at the same times.
 
 on:
   push:
     tags: ['v*']
-    branches: [main]
-  pull_request:
-    branches: [main]
+  schedule:
+    - cron: '17 2 * * *'   # 02:17 UTC, off the hour, when GitHub's queue is long
   workflow_dispatch:
 
 permissions:
@@ -26,7 +35,7 @@ permissions:
 # What ships for macOS and Linux is profile-guided (PGO): the workloads take a
 # fifth less time (docs/dev/findings/pgo-2026-12-21). tools/pgo-profile.sh makes
 # the profile from the commit being built: an instrumented rakupp runs
-# t/regression. That is a second build and a test run, too much for every push,
+# t/regression. That is a second build and a test run, too much for every night,
 # so only a tag and a manual run (workflow_dispatch) do it. Run this workflow by
 # hand before tagging: that is the only other time those lines are tried.
 # Everything after the build then tests the profile-guided binary, the one that
@@ -43,7 +52,7 @@ jobs:
   # default, so every attach step below passes this answer as make_latest, and
   # the docker job adds :latest only when it is true. A tag with a suffix
   # (v6.0.0-rc1) is never the newest. Off a tag the answer is unused.
-  # Every job that attaches needs this one, so it runs on every push.
+  # Every job that attaches needs this one, so it runs every time.
   release-meta:
     name: release metadata
     runs-on: ubuntu-latest
@@ -73,11 +82,11 @@ jobs:
     # red build, not a stuck queue. A healthy run took ~10 minutes then; by
     # 2026-11 the green macOS and linux-x86_64 legs took 41-45 minutes (a
     # 12-17 minute build, a 15-19 minute example suite), and 45 cancelled the
-    # macOS leg of 7279c977 in its Unicode oracle gate. 60, as linux-musl and
-    # linux-riscv64 have, still ends a hang within the hour. A tag or a manual
-    # run makes a PGO profile first (RAKUPP_PGO, above): a second build and a
-    # test run, on legs that took 55 and 57 minutes without it on 2026-12-21.
-    timeout-minutes: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 120 || 60 }}
+    # macOS leg of 7279c977 in its Unicode oracle gate. 60 then cancelled the
+    # macOS leg in December, which took 57 and 59 minutes when it was green.
+    # Nobody waits for a nightly run, so 90. A tag or a manual run makes a PGO
+    # profile first (RAKUPP_PGO, above): a second build and a test run.
+    timeout-minutes: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 120 || 90 }}
     strategy:
       fail-fast: false
       matrix:
@@ -109,7 +118,7 @@ jobs:
       # a local edit-compile loop never needs it. `cmake --install` then picks
       # it up on its own, so the packaging step below is unchanged.
       #
-      # Built on every push rather than only on tags, deliberately: a shared
+      # Built every night rather than only on tags, deliberately: a shared
       # build that breaks would otherwise stay hidden until the tag, which is
       # the shape of failure v3.0.0 shipped.
       #
@@ -580,7 +589,7 @@ jobs:
 
       # ORACLE-PLAN P1: our DEFLATE/zlib/gzip against real libz (python3's
       # zlib) and GNU gzip, on generated inputs. Seed 1000's first round is the
-      # one that catches #159, so the fixed rounds run on every push; the timed
+      # one that catches #159, so the fixed rounds run every time; the timed
       # run draws a fresh seed, and a failure prints it for `--seed=N --rounds=1`.
       - name: Oracle gate, zlib against libz (POSIX)
         if: runner.os != 'Windows'
@@ -932,7 +941,7 @@ jobs:
       # under /usr. Named like the archive rather than Debian's
       # rakupp_<version>_<arch>.deb, so releases/latest/download/ has a link
       # that does not change per release (apt reads the version from inside).
-      # Built on every push like the wheel, so a broken package shows up before
+      # Built every night like the wheel, so a broken package shows up before
       # a tag needs it. Then installed with apt on this runner and run from
       # /usr/bin, --exe included (findRuntime() reaching /usr/lib and
       # /usr/include/rakupp); `rakupp upgrade` must refuse it, and it must
@@ -1092,7 +1101,7 @@ jobs:
   # leg failed and shipped no archive -- an image that day would have been
   # amd64 only, under a tag that promises both).
   #
-  # On main it still runs, against the latest release and without pushing, so
+  # In the nightly run it still runs, against the latest release and without pushing, so
   # a broken Dockerfile shows up before a tag needs it. The amd64 image is
   # built and smoke-tested first; the push then rebuilds both platforms (amd64
   # from cache, arm64 under QEMU -- the Dockerfile's own `--version` and
@@ -1104,7 +1113,7 @@ jobs:
   docker:
     name: docker image (ghcr.io)
     needs: [build, release-meta]
-    if: github.event_name == 'push'
+    if: github.event_name != 'workflow_dispatch'   # a tag, or the nightly run
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1199,7 +1208,7 @@ jobs:
   #   - rakujs-google-sheets-<tag>.zip  the Apps Script project of the Google
   #                             Sheets script (bindings/spreadsheets)
   # Tag-only (+ manual dispatch): the em++ -Oz compile costs a few minutes, so
-  # ordinary pushes don't pay it.
+  # the nightly run doesn't pay it.
   wasm:
     name: wasm (Raku.js)
     needs: release-meta
@@ -1338,50 +1347,6 @@ jobs:
           echo "$out"
           version=$(printf '%s' "$out" | grep -o -E '[0-9]+' | tail -1)
           echo "::notice title=Google Sheets add-on::version $version pushed; enter $version in the Marketplace SDK (App Configuration → Sheets add-on → Version) to give it to users"
-
-  # The Linux release binary above is built with Clang (faster); this job keeps
-  # GCC compiling cleanly too — it's what most Linux users' `cmake --build` uses.
-  gcc-portability:
-    name: linux-gcc (build only)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      # Shared too: the release now SHIPS librakupp, and hidden visibility plus
-      # the dynamic-list are the parts most likely to differ between compilers.
-      # Clang builds the artifact; this is what stops GCC from silently drifting.
-      - name: Configure (GCC)
-        env: { CC: gcc, CXX: g++ }
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_BUILD_SHARED=ON
-      - name: Build
-        run: cmake --build build -j 4
-      - name: Smoke test
-        run: build/rakupp tools/smoke.raku
-
-  # The concurrency gate (v3 parallelism campaign, phase P1): a
-  # ThreadSanitizer build running the t/stress/ matrix in both modes.
-  # Races are invisible without this job — a racy build can pass every
-  # functional test for months. The runner's known-bad list is the
-  # campaign's visible backlog: a NEW failure (including a TSan-detected
-  # race, surfaced via exitcode=66) fails this job; a known-bad entry that
-  # starts passing fails it too, so the list can only shrink honestly.
-  linux-tsan:
-    name: linux-tsan (concurrency stress)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Configure (Clang + ThreadSanitizer)
-        env: { CC: clang, CXX: clang++ }
-        run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          -DCMAKE_CXX_FLAGS="-fsanitize=thread -O1 -g"
-          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
-      - name: Build
-        run: cmake --build build -j 4
-      - name: Stress matrix (GIL strict; parallel = P2 backlog under TSan)
-        env:
-          TSAN_OPTIONS: exitcode=66
-          RAKUPP_STRESS_TSAN: 1
-        run: build/rakupp t/stress/run.raku
 
   # OpenBSD target. GitHub has no native BSD runner, so vmactions boots a real
   # OpenBSD guest under QEMU inside the Ubuntu runner and runs the build in it.
@@ -1625,7 +1590,7 @@ jobs:
     name: ${{ matrix.name }}
     needs: release-meta
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 120 || 60 }}
+    timeout-minutes: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 120 || 90 }}
     strategy:
       fail-fast: false
       matrix:
@@ -1773,10 +1738,10 @@ jobs:
   # is the network's problem, not the tree's, and a check that goes red when
   # DNS hiccups is a check people learn to ignore.
   #
-  # ON A TAG, not on every push. What the site serves has to match what the
+  # ON A TAG, not every night. What the site serves has to match what the
   # release ships, not whatever main holds this minute: `curl | sh` installs
   # released engines, so a tools/install.sh edited mid-cycle is ahead of the
-  # site on purpose, for the rest of the cycle. On every push that ordinary
+  # site on purpose, for the rest of the cycle. Run nightly, that ordinary
   # state reads as a broken one-liner — it did, the first time install.sh
   # changed after this job existed, while the served copy was still byte-for-
   # byte v3.28.0's and installing v3.28.0 perfectly.

@@ -626,7 +626,7 @@ DBIish into the empty HOME and runs its SQLite suite (network and libsqlite3
 needed). Issue #118 lived in exactly this gap: every DBIish measurement ran
 from a checkout. The v5.1.0 release asset fails 10 of the 13 offline checks
 and dies in DBIish with "Can't determine actual Offset". CI runs the offline
-part on every push; the `--dbiish` run is for the release.
+part every night; the `--dbiish` run is for the release.
 
 ### 6d. Adopters' own suites — 321 and iz4
 
@@ -919,8 +919,15 @@ minor's patch.
 4. **Check CI is green on the exact commit you are about to tag**, then tag,
    then publish.
 
+   A push runs only the Roast gate (`roast.yml`), and that being green says
+   nothing about Windows, the packages or `t/run.raku`. The other three run every
+   night on whatever `main` is then, so for the commit you are tagging start them
+   by hand (step 3's run of `release.yml` counts, if it was this commit) and wait
+   for all four:
+
    ```bash
-   gh run list --limit 3            # the push build for this commit
+   gh workflow run release.yml && gh workflow run gcc.yml && gh workflow run tsan.yml
+   gh run list --commit "$(git rev-parse HEAD)"    # all four green
    ```
 
    v3.0.0 was tagged onto a commit whose `windows-x64`, `linux-x86_64` and
@@ -1229,7 +1236,8 @@ The cost is named so the list stays a record rather than a ritual.
       the previous release current, in the table it had just checked. A flag
       whose figure it cannot find is now a failure, not a pass, and
       `prove-gates --gate=figures` proves it goes red.)*
-- [ ] **CI green on the exact commit you are about to tag**, and never move a
+- [ ] **CI green on the exact commit you are about to tag**: `roast`, `build &
+      release`, `gcc` and `tsan`, the last three started by hand. And never move a
       published tag. *(v3.0.0 served binaries built from two different commits.)*
 
 **After the tag — the half that is easiest to skip, because it already looks done**

@@ -860,7 +860,7 @@ take them: [COMPILER-TODO.md](COMPILER-TODO.md).
 ## 4. Embedding and bindings
 
 `librakupp` and the six bindings (Python, JavaScript, Go, Rust, C++, Wolfram
-Language) are committed and gated on every push, and
+Language) are committed and gated every night, and
 [bindings/README.md](../../../bindings/README.md) still marks them as work in
 progress. As of v5.2.0, the release CI builds four Python wheels (macOS
 universal2, manylinux_2_28 x86_64 and aarch64, win_amd64) and smoke-tests each

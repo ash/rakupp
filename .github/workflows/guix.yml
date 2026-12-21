@@ -6,7 +6,7 @@ name: guix
 # this is slower than the normal CI build — the job is therefore path-gated:
 # it runs only when the Guix packaging itself (or this workflow) changes, plus
 # on demand via workflow_dispatch. The regular build matrix in release.yml
-# already covers the C++ side of every push.
+# already covers the C++ side every night.
 #
 # pullAfterInstall is off: the Guix release that the installer ships is enough
 # to build a plain cmake package, and `guix pull` alone would add ~30 minutes.

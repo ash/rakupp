@@ -3,7 +3,7 @@ name: nix
 # Builds the Nix flake (issue #5: NixOS users can't run the generic prebuilt
 # Linux binary, so they build from source through flake.nix) and smoke-tests
 # the result. Path-gated for the same reason guix.yml is: the regular build
-# matrix in release.yml already covers the C++ side of every push, so this
+# matrix in release.yml already covers the C++ side every night, so this
 # job runs only when the Nix packaging itself (or this workflow) changes,
 # plus on demand via workflow_dispatch.
 #

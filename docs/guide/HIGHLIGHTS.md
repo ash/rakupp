@@ -96,7 +96,7 @@ no server, with an embeddable in-page playground.
   Milk-V Pioneer (64 cores).
 - Prebuilt archives on [GitHub Releases](https://github.com/ash/rakupp/releases);
   macOS also via `brew install ash/rakupp/rakupp`.
-- CI builds and smoke-tests all three on every push.
+- CI runs Roast on every push, and builds and tests all three every night.
 - **The browser**, too — compiled to WebAssembly as **[Raku.js](../../rakujs)**
   (no server; embeddable playground).
 - **Microcontroller boards**, as targets: a program becomes an **Arduino**

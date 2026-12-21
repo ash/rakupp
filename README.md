@@ -248,7 +248,7 @@ rather drive it from your own JavaScript. All three routes are in
 
 ## Use Raku from Python, JavaScript, Go, Rust, C++, Wolfram Language
 
-*Work in progress: committed so it is not lost and re-gated on every push,
+*Work in progress: committed so it is not lost and re-gated every night,
 but not announced yet — the official announcement will come when it settles.*
 
 `librakupp` embeds the interpreter behind a small C ABI, and
@@ -312,7 +312,7 @@ This repository carries one, pointing at `./build/rakupp`: a built checkout
 serves its own interpreter to the agent working on it.
 
 Guide: **[MCP.md](docs/guide/integrations/MCP.md)**. Gated by `tools/mcp-smoke.raku`,
-which drives the server exactly as a client does, on every push.
+which drives the server exactly as a client does, every night in CI.
 
 ## Raku in a notebook — Jupyter
 
