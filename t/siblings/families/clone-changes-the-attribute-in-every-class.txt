@@ -1,0 +1,34 @@
+# `clone(x => 9)` changes the public attribute of that name in every class that
+# declares one, as `new(x => 9)` fills it in every one.
+=== public-in-both
+class A { has $.x = 1; method ax { $!x } }; class B is A { has $.x = 2; method bx { $!x } }; my $o = B.new; my $b = $o.clone(x => 9); say $b.x, $b.ax, $b.bx, $o.ax, $o.bx
+=== private-in-the-parent
+class A { has $!x = 1; method ax { $!x } }; class B is A { has $.x = 2; method bx { $!x } }; my $b = B.new.clone(x => 9); say $b.x, $b.ax, $b.bx
+=== private-in-the-child
+class A { has $.x = 1; method ax { $!x } }; class B is A { has $!x = 2; method bx { $!x } }; my $b = B.new.clone(x => 9); say $b.x, $b.ax, $b.bx
+=== three-levels
+class A { has $.x = 1; method ax { $!x } }; class B is A { has $.x = 2; method bx { $!x } }; class C is B { has $.x = 3; method cx { $!x } }; my $b = C.new.clone(x => 9); say $b.ax, $b.bx, $b.cx
+=== not-in-the-middle
+class A { has $.x = 1; method ax { $!x } }; class B is A { }; class C is B { has $.x = 3; method cx { $!x } }; my $b = C.new.clone(x => 9); say $b.ax, $b.cx
+=== arrays
+class A { has @.x = 1, 2; method ax { @!x.elems } }; class B is A { has @.x = 3, 4; method bx { @!x.elems } }; my $b = B.new.clone(x => (5, 6, 7)); $b.x.push(8); say $b.x.elems, $b.ax, $b.bx
+=== hashes
+class A { has %.x = a => 1; method ax { %!x.elems } }; class B is A { has %.x = b => 1; method bx { %!x.elems } }; my $b = B.new.clone(x => { p => 1, q => 2 }); say $b.x.elems, $b.ax, $b.bx
+=== two-types
+class A { has Int $.x = 1; method ax { $!x } }; class B is A { has $.x = "b"; method bx { $!x } }; say B.new.clone(x => 9).ax; say (try B.new.clone(x => "no")) // "refused"
+=== two-sigils
+class A { has @.x = 1, 2; method ax { @!x.elems } }; class B is A { has $.x = 5; method bx { $!x } }; my $b = B.new.clone(x => 9); say $b.ax, $b.bx
+=== twins
+class A { has $!v = 1; has @.v = 2, 3; method s { $!v } }; my $b = A.new.clone(v => (7, 8, 9)); say $b.s, $b.v.elems
+=== two-parents
+class A { has $.x = 1; method ax { $!x } }; class B { has $.x = 2; method bx { $!x } }; class C is A is B { }; my $b = C.new.clone(x => 9); say $b.x, $b.ax, $b.bx
+=== second-parent
+class A { has $.a = 1 }; class B { has $.x = 2; method bx { $!x } }; class C is A is B { }; my $b = C.new.clone(x => 9); say $b.x, $b.bx, $b.a
+=== role
+role R { has $.x = 1; method rx { $!x } }; class A does R { }; class B is A { has $.x = 2; method bx { $!x } }; my $b = B.new.clone(x => 9); say $b.rx, $b.bx
+=== unknown-and-private
+class A { has $!x = 1; has $.y = 2; method ax { $!x } }; my $b = A.new.clone(x => 9, z => 3); say $b.ax, $b.y; say (try $b.z) // "no z"
+=== nil-resets
+class A { has $.x is default(4) = 1; method ax { $!x } }; class B is A { has $.x is default(6) = 2; method bx { $!x } }; my $b = B.new.clone(x => Nil); say $b.ax, $b.bx
+=== hooks-do-not-run
+class A { has $.x = 1; submethod TWEAK { print "t" } }; class B is A { has $.x = 2 }; my $b = B.new.clone(x => 9); say $b.x

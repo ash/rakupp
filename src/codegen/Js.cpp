@@ -2757,7 +2757,7 @@ struct JsGen {
                 if (sig == '@') line(ind, name + " = R.newArray(" + name + ");");
                 if (itemParam(p)) line(ind, name + " = R.item(" + name + ");");
                 if (p.subSig) bindSubSig(*p.subSig, name, ind);
-                if (attributive(p) && isMethod) line(ind, (p.defaultVal ? string() : "if ([" + joinStrs(keys) + "].some(k => _named.has(k))) ") + attrStore(p, name));   // (nothing passed: the attribute stays as it is)
+                if (attributive(p) && isMethod) line(ind, attrStore(p, name));   // (nothing passed: what the parameter then holds)
                 continue;
             }
             if (p.slurpy) {
@@ -3115,7 +3115,7 @@ struct JsGen {
             string handlesTo; for (size_t i = 0; i < a.handlesTo.size(); i++) handlesTo += (i ? ", " : "") + jsStr(a.handlesTo[i]);
             const string prop = attrPropOf(c, a);
             attrs += (attrs.empty() ? "" : ", ") + string("{ name: ") + jsStr(a.name) + (prop == "a_" + mangleBody(a.name) ? "" : ", key: " + jsStr(prop)) + ", sigil: \"" + a.sigil + "\", pub: " + (a.pub ? "true" : "false") + ", rw: " + (a.rw || c->classRw ? "true" : "false") +
-                     ", required: " + (a.required ? "true" : "false") + ", built: " + (a.built ? "true" : "false") + (a.type.empty() ? "" : ", type: " + jsStr(a.type)) + (a.coerce ? ", coerce: true" : "") +
+                     ", required: " + (a.required ? "true" : "false") + ", built: " + (a.built ? "true" : "false") + (a.notBuilt ? ", notBuilt: true" : "") + (a.type.empty() ? "" : ", type: " + jsStr(a.type)) + (a.coerce ? ", coerce: true" : "") +
                      (def.empty() ? "" : ", def: " + def) + (handles.empty() ? "" : ", handles: [" + handles + "]") + (handlesTo.empty() ? "" : ", handlesTo: [" + handlesTo + "]") + " }";
         }
         string rules;

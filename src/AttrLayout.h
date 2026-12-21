@@ -40,6 +40,18 @@ inline void attrChainOf(ClassInfo* ci, ClassInfo** buf, std::vector<ClassInfo*>&
     if (more) attrChainMore(ci, buf, spill, n);
 }
 
+// The levels of a chain in the order their attributes get their values: the
+// least derived class first, and a role's right after those of the class that
+// composes it, as Rakudo appends them (so a role's default reads the class's
+// attributes). `f(level, the level of the class whose turn it is)`.
+template <class F> void eachAttrLevel(const AttrChainView& chain, F&& f) {
+    for (size_t i = chain.n; i-- > 0;) {
+        if (i && chain.at(i)->isRole) continue;
+        f(i, i);
+        for (size_t r = i + 1; r < chain.n && chain.at(r)->isRole; r++) f(r, i);
+    }
+}
+
 // `has Digest $.digest` beside `has &!digest`: same bare name, different
 // sigils. The table is keyed by bare name, so the twins clobbered each other
 // (Auth::SCRAM's callable ended up holding the enum). A non-$ twin stores
@@ -98,7 +110,7 @@ const ClassAttr* ownAttrIn(const ClassInfo* ci, const std::string& owner, char s
 const ClassInfo* chainClassNamed(const ClassInfo* ci, const std::string& owner);
 
 struct AttrLayout {
-    std::vector<std::string> keys;   // in store order: least derived level first, declaration order within
+    std::vector<std::string> keys;   // in store order (eachAttrLevel), declaration order within
     // the chain it was built from — each level and its attribute count — so a
     // class whose attributes change (makeTypedEx appends to exception classes,
     // the MOP adds) gets a new layout, and an object keeps the one it was built with

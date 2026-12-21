@@ -6836,13 +6836,14 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         // …and the attributes are bound from the args, the way every
                         // other built-in-backed construction does it (see the
                         // IO::Path and DateTime arms below).
-                        runAttrDefaults(od, ci, args);
+                        AttrBuild attrs(*this, od, ci, args, /*hooksFollow=*/true);
+                        attrs.begin();
                         for (ClassInfo* c = ci.get(); c; c = c->parent.get())
                             for (auto& at : c->attrs)
                                 if (!od->attrs.count(at.name))
                                     od->attrs[at.name] = rtTypedDefault(at.type.c_str(), at.sigil);
                         Value self = Value::object(od);
-                        runBuildChain(ci.get(), self, args);
+                        runBuildChain(ci.get(), self, args, attrs.step());
                         maybeRegisterDestroy(self);
                         return self;
                     }
@@ -6927,9 +6928,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         for (auto& a : args)
                             if (!(a.t == VT::Pair && a.namedArg && ci->findAttr(a.s))) builtinArgs.push_back(a);
                         od->boxed() = methodCall(Value::typeObj("Promise"), "new", builtinArgs);
-                        runAttrDefaults(od, ci, args);
+                        AttrBuild attrs(*this, od, ci, args, /*hooksFollow=*/true);
+                        attrs.begin();
                         Value self = Value::object(od);
-                        runBuildChain(ci.get(), self, args);
+                        runBuildChain(ci.get(), self, args, attrs.step());
                         maybeRegisterDestroy(self);
                         return self;
                     }
@@ -6939,9 +6941,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         for (auto& a : args)
                             if (!(a.t == VT::Pair && a.namedArg && ci->findAttr(a.s))) builtinArgs.push_back(a);
                         od->boxed() = methodCall(Value::typeObj("IO::Path"), "new", builtinArgs);
-                        runAttrDefaults(od, ci, args);
+                        AttrBuild attrs(*this, od, ci, args, /*hooksFollow=*/true);
+                        attrs.begin();
                         Value self = Value::object(od);
-                        runBuildChain(ci.get(), self, args);
+                        runBuildChain(ci.get(), self, args, attrs.step());
                         maybeRegisterDestroy(self);
                         return self;
                     }
@@ -6958,9 +6961,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         // the stripped copy here had no `self` in scope and no
                         // provided-args-during-walk, so `has $.b = $!a * 2` died
                         od->boxed() = methodCall(Value::typeObj(nb), m == "bless" ? "bless" : "new", builtinArgs);
-                        runAttrDefaults(od, ci, args);
+                        AttrBuild attrs(*this, od, ci, args, /*hooksFollow=*/true);
+                        attrs.begin();
                         Value self = Value::object(od);
-                        runBuildChain(ci.get(), self, args);
+                        runBuildChain(ci.get(), self, args, attrs.step());
                         maybeRegisterDestroy(self);
                         return self;
                     }
@@ -6977,9 +6981,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                             if (!(a.t == VT::Pair && a.namedArg && ci->findAttr(a.s)))
                                 builtinArgs.push_back(a);
                         od->boxed() = methodCall(Value::typeObj("Pair"), "new", builtinArgs);
-                        runAttrDefaults(od, ci, args);
+                        AttrBuild attrs(*this, od, ci, args, /*hooksFollow=*/true);
+                        attrs.begin();
                         Value self = Value::object(od);
-                        runBuildChain(ci.get(), self, args);
+                        runBuildChain(ci.get(), self, args, attrs.step());
                         maybeRegisterDestroy(self);
                         return self;
                     }
@@ -7011,9 +7016,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         if (nb == "Str" && builtinArgs.size() == 1 && !(builtinArgs[0].t == VT::Pair && builtinArgs[0].namedArg))
                             { Value v = Value::pair("value", builtinArgs[0]); v.namedArg = true; builtinArgs[0] = v; }
                         od->boxed() = methodCall(Value::typeObj(nb), "new", builtinArgs);
-                        runAttrDefaults(od, ci, args);
+                        AttrBuild attrs(*this, od, ci, args, /*hooksFollow=*/true);
+                        attrs.begin();
                         Value self = Value::object(od);
-                        runBuildChain(ci.get(), self, args);
+                        runBuildChain(ci.get(), self, args, attrs.step());
                         maybeRegisterDestroy(self);
                         return self;
                     }
@@ -7245,17 +7251,29 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // `.clone(a => (1,2))` with a List that `.push` could not touch.
             // …and so it is checked as an assignment: `.clone(s => 42)` on a
             // `has Str $.s` is refused, as `.new(s => 42)` is.
+            ClassInfo* chainBuf[8];
+            std::vector<ClassInfo*> chainSpill;
+            AttrChainView chain{chainBuf, &chainSpill, 0};
+            if (!args.empty()) attrChainOf(ci.get(), chainBuf, chainSpill, chain.n);
             for (auto& a : args) {
                 if (a.t != VT::Pair) continue;
-                const ClassAttr* at = ci->findAttr(a.s);
-                if (!at || !at->pub) continue;
                 const Value* pv = a.pairVal();
                 const bool wasNil = pv && pv->t == VT::Nil;
-                Value v = nilResetForAttr(pv ? *pv : Value::any(), *at);
-                if (wasNil && at->defaultTrait && at->sigil == '$') v = eval(const_cast<Expr*>(at->defaultTrait));
-                std::string held;
-                checkAttrStore(*this, v, *at, roleTypeIn(ci.get(), at->type, held), wasNil, ci->declEnv.get());
-                ni->attrs[a.s] = typedAttrContainer(*this, coerceToSigil(std::move(v), at->sigil, at->objKeyed), *at, ci.get());
+                auto twiddle = [&](const ClassAttr& at, const std::string& slot) {
+                    Value v = nilResetForAttr(pv ? *pv : Value::any(), at);
+                    if (wasNil && at.defaultTrait && at.sigil == '$') v = eval(const_cast<Expr*>(at.defaultTrait));
+                    std::string held;
+                    checkAttrStore(*this, v, at, roleTypeIn(ci.get(), at.type, held), wasNil, ci->declEnv.get());
+                    ni->attrs[slot] = typedAttrContainer(*this, coerceToSigil(std::move(v), at.sigil, at.objKeyed), at, ci.get());
+                };
+                // …in every class that has a public one of the name, as `new` fills them
+                bool found = false;
+                std::string slotBuf;
+                for (size_t i = 0; i < chain.n; i++)
+                    for (auto& at : chain.at(i)->attrs)
+                        if (at.name == a.s) { found = true; if (at.pub) twiddle(at, attrStoreKey(chain, i, at, slotBuf)); }
+                if (found) continue;
+                if (const ClassAttr* at = ci->findAttr(a.s); at && at->pub) twiddle(*at, at->name);
             }
             nv.setObj(ni); return nv;
         }

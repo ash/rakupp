@@ -3054,8 +3054,9 @@ const ClassAttr* Interpreter::attrDeclHere(const ClassInfo* ci, char sigil, cons
 // and so do `$!t = $t` and `$!t = Nil`; a BUILD that only reads $!t, or skips
 // the assignment, does not.
 //
-// constructDefault opens a watch on the object only where a BUILD and an `is
-// required` attribute meet. The write sites — the attribute lvalue,
+// A construction opens a watch on the object only where a BUILD and an `is
+// required` attribute meet, or where a default runs after a hook that may have
+// written its attribute (`always`: AttrBuild::turns). The write sites — the attribute lvalue,
 // attrAssignLane and attrParamRef — pay one relaxed load of the open-watch
 // count; only while a watch is open do they ask whether THIS thread watches
 // that object. Slots are noted by address: an object's attribute table never
@@ -3087,8 +3088,8 @@ static bool anyRequiredAttr(const ClassInfo* c, int depth = 0) {
 
 // Open the watch over `od` when its class needs one (and say so); every open
 // watch is closed by attrInitWatchClose, which drops the object's notes.
-bool attrInitWatchOpen(const ObjectData* od, ClassInfo* ci) {
-    if (!ci->findMethod("BUILD") || !anyRequiredAttr(ci)) return false;
+bool attrInitWatchOpen(const ObjectData* od, ClassInfo* ci, bool always) {
+    if (!always && (!ci->findMethod("BUILD") || !anyRequiredAttr(ci))) return false;
     t_attrInitWatched.push_back(od);
     g_attrInitWatchers.fetch_add(1, std::memory_order_relaxed);
     return true;

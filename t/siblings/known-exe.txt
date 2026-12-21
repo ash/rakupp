@@ -95,3 +95,4 @@ operands-run-left-to-right/op-revcat
 operands-run-left-to-right/var-then-call
 a-sealed-name-finds-what-the-scopes-hold/type-before-declaration
 a-class-reaches-its-own-attribute/hash-assign-each-its-own
+a-class-is-built-at-its-turn/parameter-not-passed

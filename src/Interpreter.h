@@ -6202,6 +6202,8 @@ public:
     // walk; the boxed-builtin constructors used stripped copies.
     void runAttrDefaults(const PRef<ObjectData>& od,
                          const std::shared_ptr<ClassInfo>& ci, ValueList& args);
+    struct AttrBuild;   // …and the same walk for a construction whose BUILD/TWEAK chain follows (Construct.h)
+    friend struct AttrBuild;
     // $*TOLERANCE (dynamic, then lexical), default 1e-15 — Complex→Real coercions
     static double toleranceDyn();
     static long long tzOffsetDyn(); // $*TZ resolution: user dynamic, else system offset

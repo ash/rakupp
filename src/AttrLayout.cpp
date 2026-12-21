@@ -37,15 +37,16 @@ std::shared_ptr<const AttrLayout> attrLayoutFor(ClassInfo* ci, const AttrChainVi
     if (cur && attrLayoutMatches(*cur, chain)) return cur;
     auto l = std::make_shared<AttrLayout>();
     for (size_t i = 0; i < chain.n; i++) l->built.emplace_back(chain.at(i), chain.at(i)->attrs.size());
-    // runAttrDefaults' walk: least derived level first, each level's attributes
-    // in declaration order; a key's place is its first store
+    // runAttrDefaults' walk (eachAttrLevel), each level's attributes in
+    // declaration order; a key's place is its first store
     std::set<std::string> have;
     std::string buf;
-    for (size_t lvlIx = chain.n; lvlIx-- > 0;)
+    eachAttrLevel(chain, [&](size_t lvlIx, size_t) {
         for (auto& at : chain.at(lvlIx)->attrs) {
             const std::string& k = attrStoreKey(chain, lvlIx, at, buf);
             if (have.insert(k).second) l->keys.push_back(k);
         }
+    });
     static std::atomic<uint32_t> ids{0};
     l->id = ids.fetch_add(1, std::memory_order_relaxed) + 1;
     for (auto& k : l->keys) l->hashes.push_back(ValueHash::keyHash(k));

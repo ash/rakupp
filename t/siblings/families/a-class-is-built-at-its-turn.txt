@@ -1,0 +1,186 @@
+# An object is built class by class, from the root. Each class's turn is its
+# BUILD, then a value for every attribute BUILD left alone (the argument, or the
+# default), then its TWEAK. So a default sees what the parent's BUILD and TWEAK
+# and its own class's BUILD did, and a parent's hook does not see the child's part.
+=== parent-tweak
+class A { has $.x = 2; submethod TWEAK { $!x *= 10 } }; class B is A { has $.y = self.x + 1 }; say B.new.y, " ", B.new(x => 5).y, " ", B.new(y => 7).y
+=== parent-build
+class A { has $.x; submethod BUILD(:$!x = 3) { } }; class B is A { has $.y = self.x + 1 }; say B.new.y, " ", B.new(x => 5).y
+=== own-build
+class A { has $.x; has $.y = $!x + 1; submethod BUILD(:$!x = 3) { } }; say A.new.y, " ", A.new(x => 5).y
+=== own-build-assigns
+class A { has $.x; has $.y = $!x * 2; submethod BUILD(:$x) { $!x = $x // 10 } }; say A.new.y, " ", A.new(x => 5).y
+=== own-tweak
+class A { has $.x = 1; has $.y = $!x + 1; submethod TWEAK { $!x = 50 } }; say A.new.y, " ", A.new.x
+=== order
+my @o; class A { has $.a = @o.push("Aa"); submethod BUILD { @o.push("Ab") }; submethod TWEAK { @o.push("At") } }; class B is A { has $.b = @o.push("Ba"); submethod BUILD { @o.push("Bb") }; submethod TWEAK { @o.push("Bt") } }; B.new; say @o.join(" ")
+=== order-of-three
+my @o; class A { has $.a = @o.push("Aa"); submethod TWEAK { @o.push("At") } }; class B is A { has $.b = @o.push("Ba") }; class C is B { has $.c = @o.push("Ca"); submethod BUILD { @o.push("Cb") } }; C.new; say @o.join(" ")
+=== default-not-run-when-built
+my $n = 0; class A { has $.x = ++$n; submethod BUILD(:$!x) { } }; A.new(x => 5); say $n; my $a = A.new; say $n, " ", $a.x.raku
+=== default-not-run-when-assigned
+my $n = 0; class A { has $.x = ++$n; submethod BUILD { $!x = 9 } }; say A.new.x, " ", $n
+=== default-after-a-build-that-leaves-it
+class A { has $.x = 5; has $.y; submethod BUILD(:$!y) { } }; say A.new(x => 1, y => 2).x, A.new(y => 2).y
+=== build-reads-a-literal-default
+class A { has $.x = 5; has $.seen; submethod BUILD { $!seen = $!x // "none" } }; my $a = A.new; say $a.seen
+=== build-reads-then-default
+class A { has $.x = 5; submethod BUILD { my $y = $!x } }; say A.new.x // "none"
+=== build-reads-by-accessor
+class A { has $.x = 5; submethod BUILD { my $y = self.x } }; say A.new.x // "none"
+=== build-adds-to-it
+class A { has $.x = 5; submethod BUILD { $!x += 1 } }; say A.new.x
+=== build-pushes
+class A { has @.a = 1, 2; submethod BUILD { @!a.push(3) } }; say A.new.a
+=== build-hash-key
+class A { has %.h = a => 1; submethod BUILD { %!h<b> = 2 } }; say A.new.h.keys.sort
+=== build-array-parameter
+class A { has @.a = 1, 2; submethod BUILD(:@!a) { } }; say A.new.a, A.new(a => [7]).a
+=== build-array-assigned-empty
+class A { has @.a = 1, 2; submethod BUILD { @!a = () } }; say A.new.a
+=== build-assigns-any
+class A { has $.x = 5; submethod BUILD { $!x = Any } }; say A.new.x // "none"
+=== build-assigns-nil
+class A { has $.x = 5; submethod BUILD { $!x = Nil } }; say A.new.x // "none"
+=== build-optional-parameter
+class A { has $.x = 5; submethod BUILD(:$x) { $!x = $x if $x.defined } }; say A.new.x, A.new(x => 3).x
+=== parent-tweak-sees-child
+class A { has $.a = 1; submethod TWEAK { say self.name // "none" } }; class B is A { has $.name = "b" }; B.new; B.new(name => "c"); say B.new.name
+=== parent-build-sees-child
+class A { submethod BUILD { say self.name // "none" } }; class B is A { has $.name = "b" }; B.new(name => "c"); say B.new.name
+=== parent-tweak-sees-typed-child
+class A { submethod TWEAK { say self.n.^name, " ", self.l.elems, " ", self.h.elems } }; class B is A { has Int $.n = 4; has @.l = 1, 2; has %.h = a => 1 }; my $b = B.new; say $b.n, $b.l, $b.h
+=== parent-hook-writes-child
+class A { submethod TWEAK { self.set } }; class B is A { has $.v = 1; method set { $!v = 42 } }; say B.new.v
+=== parent-hook-writes-child-given
+class A { submethod TWEAK { self.set } }; class B is A { has $.v = 1; method set { $!v = 42 } }; say B.new(v => 7).v
+=== parent-build-writes-child
+class A { submethod BUILD { self.set } }; class B is A { has $.v = 1; has @.l = 1, 2; method set { $!v = 42; @!l = 9, 8, 7 } }; say B.new.v, B.new.l
+=== grandparent
+class A { has $.x; submethod BUILD(:$x = 1) { $!x = $x * 100 } }; class B is A { has $.y = self.x + 1; submethod TWEAK { $!y += 10 } }; class C is B { has $.z = self.y + 1 }; say C.new.z, " ", C.new(x => 2).z
+=== default-is-a-closure
+class A { has $.x = 2; submethod TWEAK { $!x = 20 } }; class B is A { has &.f = { self.x }; has $.y = self.f.() }; say B.new.y
+=== default-calls-a-method
+class A { has %.cfg; submethod BUILD { %!cfg = a => 7 }; method cfg-a { %!cfg<a> } }; class B is A { has $.a = self.cfg-a }; say B.new.a
+=== typed-default
+class A { has $.x; submethod BUILD { $!x = 4 } }; class B is A { has Int $.y = self.x; has Str $.s = self.x.Str }; say B.new.y, B.new.s.^name
+=== typed-default-refused
+class A { has $.x; submethod BUILD { $!x = "no" } }; class B is A { has Int $.y = self.x }; say (try B.new) // "refused"
+=== defined-default
+class A { has $.x; submethod BUILD { $!x = 4 } }; class B is A { has Int:D $.y = self.x }; say B.new.y; class C is A { has Int:D $.y = Int }; say (try C.new) // "refused"
+=== where-default
+class A { has $.x; submethod BUILD(:$!x) { } }; class B is A { has $.y where * > 0 = self.x }; say B.new(x => 2).y; say (try B.new(x => -2)) // "refused"
+=== where-own-build
+class A { has $.x where * > 0 = 5; submethod BUILD { } }; say A.new.x
+=== shaped
+class A { has $.x; submethod BUILD { $!x = 4 } }; class B is A { has @.a[2] = self.x, 5 }; say B.new.a
+=== required-with-parent-build
+class A { has $.x; submethod BUILD { $!x = 4 } }; class B is A { has $.y is required; has $.z = self.x }; say B.new(y => 1).z; say (try B.new) // "died"
+=== required-with-own-build
+class A { has $.y is required; has $.z = 8; submethod BUILD(:$!y) { } }; say A.new(y => 1).z; say (try A.new) // "died"
+=== is-default
+class A { has $.x; submethod BUILD { $!x = 4 } }; class B is A { has $.y is default(9); has $.z is default(3) = self.x }; my $b = B.new; say $b.y, $b.z
+=== is-built-private
+class A { has $.x; submethod BUILD { $!x = 4 } }; class B is A { has $!y is built = self.x; method y { $!y } }; say B.new.y, B.new(y => 6).y
+=== not-built
+class A { has $.x; submethod TWEAK { $!x = 4 } }; class B is A { has $.y is built(False) = self.x }; say B.new.y, B.new(y => 6).y
+=== coerced
+class A { has $.x; submethod BUILD { $!x = "12" } }; class B is A { has Int() $.y = self.x }; say B.new.y + 1, " ", B.new.y.^name
+=== native
+class A { has int $.x; submethod BUILD { $!x = 12 } }; class B is A { has int $.y = self.x + 1; has num $.n = 1.5e0; has str $.s = "a" }; my $b = B.new; say $b.y, $b.n, $b.s
+=== dot-equals-new
+class P { has $.v = 3 }; class A { has $.x; submethod BUILD { $!x = 4 } }; class B is A { has P $.p .= new(v => 5) }; say B.new.p.v
+=== nested-construction
+class A { has $.x; submethod BUILD(:$!x = 1) { } }; class B is A { has $.kid = self.x > 0 ?? B.new(x => self.x - 1) !! "leaf" }; say B.new(x => 2).kid.kid.kid
+=== role-default-with-class-build
+role R { has $.r = 5; method rr { $!r } }; class A does R { has $.x; submethod BUILD { $!x = 2 } }; say A.new.r, A.new(r => 9).r
+=== role-default-reads-the-class
+role R { has $.r = self.x }; class A does R { has $.x; submethod BUILD { $!x = 2 } }; say A.new.r
+=== role-default-reads-a-default
+role R { has $.r = self.x }; class A does R { has $.x = 6 }; say A.new.r
+=== class-default-reads-the-role
+role R { has $.r = 6 }; class A does R { has $.x = self.r // "none" }; say A.new.x
+=== role-build
+role R { has $.r = 5; submethod BUILD(:$!r = 8) { } }; class A does R { has $.x = self.r }; say A.new.x, A.new(r => 9).x
+=== role-tweak
+role R { has $.r = 5; submethod TWEAK { $!r++ } }; class A does R { has $.x = self.r }; class B is A { has $.y = self.r }; say B.new.y
+=== role-on-the-child
+class A { has $.x = 1; submethod TWEAK { $!x = 30 } }; role R { has $.r = self.x }; class B is A does R { has $.y = self.x }; say B.new.r, B.new.y
+=== two-parents
+class A { has $.x; submethod BUILD { $!x = 1 } }; class B { has $.y; submethod BUILD { $!y = 2 } }; class C is A is B { has $.z = self.x ~ self.y; has $.w = 9 }; say C.new.z, C.new(w => 3).w
+=== two-parents-defaults
+class A { has $.x = 1; submethod TWEAK { $!x++ } }; class B { has $.y = 5 }; class C is A is B { has $.z = self.x + self.y }; say C.new.z, " ", C.new(y => 50).z
+=== second-parent-reads-first
+my @o; class A { has $.x = @o.push("A"); submethod TWEAK { @o.push("At") } }; class B { has $.y = @o.push("B"); submethod TWEAK { @o.push("Bt") } }; class C is A is B { has $.z = @o.push("C") }; C.new; say @o.join(" ")
+=== same-name-in-both
+class A { has $.x = 1; submethod TWEAK { $!x = 10 }; method ax { $!x } }; class B is A { has $.x = self.ax + 1; method bx { $!x } }; my $b = B.new; say $b.ax, " ", $b.bx
+=== same-name-in-both-built
+class A { has $!x = 1; submethod BUILD { $!x = 10 }; method ax { $!x } }; class B is A { has $!x = self.ax + 1; method bx { $!x } }; my $b = B.new; say $b.ax, " ", $b.bx
+=== same-name-child-built
+class A { has $!x = 1; method ax { $!x } }; class B is A { has $!x = 5; submethod BUILD { $!x = 10 }; method bx { $!x } }; my $b = B.new; say $b.ax, " ", $b.bx
+=== own-new-and-bless
+class A { has $.x; method new($v) { self.bless(x => $v) }; submethod TWEAK { $!x *= 2 } }; class B is A { has $.y = self.x + 1 }; say B.new(4).y
+=== multi-build
+class A { has $.x = 1; has $.y = 2; multi submethod BUILD(:$a!) { $!x = $a }; multi submethod BUILD(:$b!) { $!y = $b } }; my $p = A.new(a => 7); my $q = A.new(b => 8); say $p.x, $p.y, $q.x, $q.y
+=== method-build
+class A { has $.x = 1; has $.y = self.x; method BUILD(:$!x = 4) { } }; say A.new.y
+=== class-in-a-class-body
+class A { my $n = 10; has $.id = $n++; submethod TWEAK { $n += 100 } }; class B is A { has $.t = self.id * 2 }; B.new; say B.new.t
+=== exception
+class E is Exception { has $.code; submethod TWEAK { $!code = 7 }; method message { "code $!code" } }; class F is E { has $.twice = self.code * 2 }; try F.new.throw; say $!.message, " ", $!.twice
+=== built-in-parent
+class A is Array { has $.x = 1; submethod TWEAK { $!x = 5 } }; class B is A { has $.y = self.x + 1 }; say B.new.y
+=== hash-parent
+class A is Hash { has $.x = 1; submethod TWEAK { $!x = 5 } }; class B is A { has $.y = self.x + 1 }; say B.new.y
+=== in-a-loop
+class A { has $.x; submethod BUILD(:$x) { $!x = $x * 2 } }; class B is A { has $.y = self.x + 1 }; my $s = 0; for ^300 { $s += B.new(x => $_).y }; say $s
+=== clone-after
+class A { has $.x = 1; submethod TWEAK { $!x++ } }; class B is A { has $.y = self.x }; my $b = B.new.clone(y => 8); say $b.x, $b.y
+=== dynamic-variable
+class A { has $.x; submethod BUILD { $!x = 1 } }; class B is A { has $.y = $*v }; sub f { my $*v = 5; B.new.y }; say f
+=== build-dies
+class A { submethod BUILD { die "no" } }; class B is A { has $.y = say "default" }; say (try B.new) // "died"
+=== build-fails
+class A { has $.x = 2; submethod BUILD { $!x = 3 } }; class B is A { has $.y = die "no" }; say (try B.new) // "died"
+=== unrelated-default-and-build
+class A { has $.x = [1, 2]; has $.y; submethod BUILD(:$!y) { } }; my $a = A.new(y => 1); my $b = A.new(y => 2); $a.x.push(3); say $a.x.elems, $b.x.elems, $b.y
+=== start-in-build
+class A { has $.x; submethod BUILD { $!x = await start { 6 } } }; class B is A { has $.y = self.x + 1 }; say B.new.y
+=== many-at-once
+class A { has $.x; submethod BUILD(:$x) { $!x = $x * 2 } }; class B is A { has $.y = self.x + 1 }; say (^8).map(-> $i { start { my $s = 0; $s += B.new(x => $i).y for ^100; $s } }).map({ await $_ }).join(" ")
+=== given-later-attribute
+class A { has $.y = $!x; has $.z = $!w; has $.x; has $.w = 4 }; my $a = A.new(x => 1); say $a.y, $a.z // "none", " ", A.new.y // "none", " ", A.new(w => 2).z
+=== given-in-a-role
+role R { has Int $.n; has $.d = 6 }; class A does R { has $.r = $!n; has $.e = $!d // "none" }; my $a = A.new(n => 30); say $a.r, $a.e, A.new(d => 3).e
+=== given-in-two-roles
+role R { has $.a = self.x; has $.b }; role S { has $.c = self.b; has $.d = self.a }; class A does R does S { has $.x = 7; has $.y = self.d // "none" }; my $a = A.new(b => 2); say $a.a, $a.c, $a.d, $a.y
+=== given-under-a-hook
+class A { submethod TWEAK { } }; class B is A { has $.y = $!x; has $.x }; say B.new(x => 5).y
+=== given-container-later
+class A { has $.n = @!l.elems; has @.l; has $.m = %!h.elems; has %.h }; my $a = A.new(l => (1, 2), h => { a => 1 }); say $a.n, $a.m
+=== role-in-a-role
+role R { has $.a = self.z }; role S does R { has $.b = self.a; has $.z = 3 }; class A does S { has $.y = 1 }; my $a = A.new; say $a.a, $a.b // "none", $a.y
+=== bound-in-a-build
+class A { has $.x = 5; has @.l = 1, 2; submethod BUILD(:@l) { my $v = 9; $!x := $v; @!l := @l } }; my $a = A.new(l => [7]); say $a.x, $a.l
+=== list-assigned-in-a-build
+class A { has $.x = 5; has $.y = 6; has $.z = 7; submethod BUILD { ($!x, $!y) = 1, 2 } }; my $a = A.new; say $a.x, $a.y, $a.z
+=== native-in-a-build
+class A { has int $.x = 5; has num $.n = 2e0; has str $.s = "d"; submethod BUILD { $!x = 0; $!n = 0e0; $!s = "" } }; my $a = A.new; say $a.x, $a.n, "[$a.s()]"
+=== native-left-alone
+class A { has int $.x = 5; has str $.s = "d"; submethod BUILD { } }; my $a = A.new; say $a.x, $a.s
+=== written-by-a-method-in-a-build
+class A { has $.x = 5; method set { $!x = Any }; submethod BUILD { self.set } }; say A.new.x // "none"
+=== written-through-an-accessor
+class A { has $.x is rw = 5; submethod BUILD { self.x = 0 } }; say A.new.x
+=== written-in-a-block
+class A { has $.x = 5; submethod BUILD { for 1..3 { $!x += $_ } } }; say A.new.x
+=== written-by-an-operator
+class A { has $.x = 5; has $.y = 6; has $.z = "s"; submethod BUILD { $!x //= 1; $!y++; $!z ~= "t" } }; my $a = A.new; say $a.x, $a.y, $a.z
+=== parameter-with-a-default-of-its-own
+class A { has $.x = 5; submethod BUILD(:$!x = 8) { } }; say A.new.x, A.new(x => 2).x
+=== parameter-not-passed
+class A { has $.x = 5; has Int $.i = 6; submethod BUILD(:$!x, :$!i) { } }; my $a = A.new; say $a.x // "none", $a.i // "none"
+=== hash-parameter-not-passed
+class A { has %.h = a => 1; submethod BUILD(:%!h) { } }; say A.new.h.elems, A.new(h => { b => 1, c => 2 }).h.elems
+=== code-attribute
+class A { has &.f = { 5 }; has $.v = &!f(); submethod BUILD { &!f = { 6 } } }; say A.new.v

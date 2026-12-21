@@ -10,6 +10,7 @@
 #include "BuiltinsParts.h"
 #include "InterpreterParts.h"
 #include "PlainFill.h"
+#include "Construct.h"
 #include "Pristine.h"
 #include "SiteCache.h"
 
@@ -341,6 +342,14 @@ Value Interpreter::constructLane(const Value& inv, const std::string& m, ValueLi
             auto od = makePayload<ObjectData>();
             od->cls = *cls;
             const PlainFill* pf = plainFillPlan(ci);   // (PlainFill.h: the class's attributes, planned once)
+            if (RAKUPP_UNLIKELY(pf->turns)) {
+                AttrBuild attrs(*this, od, *cls, args, /*hooksFollow=*/true);
+                attrs.begin();
+                Value self = Value::object(od);
+                runBuildChain(&ci, self, args, attrs.step());
+                maybeRegisterDestroy(self);
+                return self;
+            }
             if (!plainFillRun(*this, *pf, *od, ci, args)) runAttrDefaults(od, *cls, args);
             Value self = Value::object(od);
             if (pf->noHooks) return self;

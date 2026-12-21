@@ -34,12 +34,16 @@ struct PlainFill {
         // in `elem` (none: untyped). 's' and 'n': `has str` and `has num`.
         char kind = 0;
         std::string elem{};
+        bool hasDefault = false;   // `dflt` is a default written in the class
+        Value seed{};              // …and this what the slot holds before it, where hooks run first (`turns`)
+        const ClassInfo* turn = nullptr;   // the class on whose turn it is filled
         std::shared_ptr<const ClassAttr> at{};   // a container's attribute, for one that is given (fillContainer)
     };
     std::vector<Slot> slots;
     bool fills = false;     // every attribute is one the fill stores as runAttrDefaults would
     bool ok = false;        // …and one a loop kernel knows too (no native, no typed container)
     bool noHooks = false;   // no POPULATE, BUILD, TWEAK or DESTROY in the ancestry: nothing follows the fill
+    bool turns = false;     // a hook could tell this fill from the class-by-class one (attrsTakeTurns): AttrBuild's then
     uint32_t lid = 0;       // the class's AttrLayout id when `slots` store exactly its keys, in its order (SPEED-PLAN S2)
     bool same(const PlainFill& o) const;
 };
@@ -58,6 +62,13 @@ const PlainFill* plainFillPlan(ClassInfo& ci);
 // defaults, as runAttrDefaults leaves them. False, with nothing stored, when
 // the plan or an argument is not one it takes; runAttrDefaults answers then.
 bool plainFillRun(Interpreter& I, const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ValueList& args);
+// The same fill class by class, between the hooks (AttrBuild, Construct.h).
+// Which argument fills which slot, in `given`; false as above. Then what each
+// slot starts from, for all of them, and on each class's turn its values.
+bool plainFillGiven(const PlainFill& pf, ClassInfo& ci, const ValueList& args, const Value* (&given)[16]);
+void plainFillSeed(const PlainFill& pf, ObjectData& od);
+void plainFillTurn(Interpreter& I, const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ClassInfo* turn, const Value* const (&given)[16]);
+
 
 // A class's `multi method new` candidates add to those of its ancestors and
 // to Mu's, which is the default construction. `group` is the dispatcher of

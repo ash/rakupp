@@ -164,31 +164,59 @@ function buildObj(ty, ...args) {
     const [pos, named] = splitArgs(args);
     if (pos.length && !ty.findUser('BUILD') && !ty.findUser('new')) throw new RakuError(`Default constructor for '${ty.name}' only takes named arguments`, 'X::Attribute::NoDefault');
     const o = new RObj(ty);
-    // class by class from the root: each one's attributes, then its own BUILD
-    // and TWEAK, so a class finds its parents' part built
-    for (let i = ty.mro.length; i-- > 0;) if (ty.mro[i].isUser) buildLevel(o, ty.mro[i], named);
+    // Class by class from the root: a class's BUILD, or its arguments when it
+    // has none, then the default of each attribute that has nothing yet, then
+    // its TWEAK. A default sees what the hooks before it did.
+    const levels = ty.mro.filter(t => t.isUser).reverse();
+    const hooks = levels.some(t => t.methods.BUILD || t.methods.TWEAK);
+    for (const t of levels) for (const a of t.attrs) seedAttr(o, a, hooks);
+    for (const t of levels) buildLevel(o, t, named, hooks);
     return o;
 }
-function buildLevel(o, ty, named) {
-    const buildM = ty.methods.BUILD;
-    for (const a of ty.attrs) {
-        const key = attrProp(a);
-        let v;
-        if ((a.pub || a.built) && named.has(a.name)) v = named.get(a.name);
-        else if (a.def) v = a.def(o);
-        else if (a.required && !buildM) throw new RakuError(`The attribute '${a.sigil}!${a.name}' is required, but you did not provide a value for it.`, 'X::Attribute::Required');
-        else v = a.sigil === '@' ? mkArray([]) : a.sigil === '%' ? mkHash() : (a.type && T[a.type] ? T[a.type] : Any);
-        if (a.sigil === '@' && !(v instanceof RList && v.ty === T.Array)) v = newArray(v);
-        else if (a.sigil === '%' && !(v instanceof RHash)) v = newHash(v);
-        if ((a.sigil === '@' || a.sigil === '%') && a.type && T[a.type] && v && v.of === undefined) withOf(v, T[a.type]);   // has Str @.d: an Array[Str]
-        if (a.coerce && a.type && T[a.type] && v !== Any && !(v instanceof RType)) v = coerce(T[a.type], v);   // `has IO::Path() $.p`
-        if (a.type && a.sigil === '$' && v !== Any && !(v instanceof RType) && !isa(v, a.type) && T[a.type]) {
-            throw new RakuError(`Type check failed in assignment to ${a.sigil}!${a.name}; expected ${a.type} but got ${typeName(v)} (${raku(v)})`, 'X::TypeCheck::Assignment');
+const NATIVE_ZERO = /^(?:u?int(?:8|16|32|64)?|byte|atomicint|num(?:32|64)?)$/;
+// What an attribute starts from. Where a hook may write it before its default's
+// turn, the write has to be seen, an `= Any` too: a `$` one is watched for it,
+// and a container keeps the body it began with.
+function seedAttr(o, a, hooks) {
+    const key = attrProp(a);
+    let v = a.sigil === '@' ? mkArray([]) : a.sigil === '%' ? mkHash() : a.type ? (T[a.type] || (NATIVE_ZERO.test(a.type) ? 0 : a.type === 'str' ? '' : Any)) : Any;
+    if ((a.sigil === '@' || a.sigil === '%') && a.type && T[a.type]) withOf(v, T[a.type]);   // has Str @.d: an Array[Str]
+    if (hooks && a.def) {
+        if (a.sigil === '@') v.began = v.a; else if (a.sigil === '%') v.began = v.m;
+        else {
+            const plain = (x) => Object.defineProperty(o, key, { value: x, writable: true, enumerable: true, configurable: true });
+            Object.defineProperty(o, key, { get: () => v, set: plain, enumerable: true, configurable: true });
+            return;
         }
-        o[key] = v;
     }
+    o[key] = v;
+}
+function attrWritten(o, a) {
+    const d = Object.getOwnPropertyDescriptor(o, attrProp(a)), v = d.value;
+    if (d.get) return false;
+    if (a.sigil === '@') return !(v instanceof RList) || v.a !== v.began || v.a.length > 0;
+    if (a.sigil === '%') return !(v instanceof RHash) || v.m !== v.began || v.m.size > 0;
+    return !(NATIVE_ZERO.test(a.type || '') && toFloat(v) === 0);   // (a native number at 0 is nothing yet, as in Rakudo)
+}
+function storeAttr(o, a, v) {
+    if (a.sigil === '@' && !(v instanceof RList && v.ty === T.Array)) v = newArray(v);
+    else if (a.sigil === '%' && !(v instanceof RHash)) v = newHash(v);
+    if ((a.sigil === '@' || a.sigil === '%') && a.type && T[a.type] && v && v.of === undefined) withOf(v, T[a.type]);
+    if (a.coerce && a.type && T[a.type] && v !== Any && !(v instanceof RType)) v = coerce(T[a.type], v);   // `has IO::Path() $.p`
+    if (a.type && a.sigil === '$' && v !== Any && !(v instanceof RType) && !isa(v, a.type) && T[a.type]) {
+        throw new RakuError(`Type check failed in assignment to ${a.sigil}!${a.name}; expected ${a.type} but got ${typeName(v)} (${raku(v)})`, 'X::TypeCheck::Assignment');
+    }
+    o[attrProp(a)] = v;
+}
+function buildLevel(o, ty, named, hooks) {
+    const buildM = ty.methods.BUILD, tweak = ty.methods.TWEAK;
     if (buildM) buildM(o, new RNamed(named));
-    const tweak = ty.methods.TWEAK;
+    const given = (a) => !buildM && (a.pub || a.built) && !a.notBuilt && named.has(a.name);
+    for (const a of ty.attrs) {
+        if (given(a)) storeAttr(o, a, named.get(a.name));
+        else if (a.required && !a.def && !buildM) throw new RakuError(`The attribute '${a.sigil}!${a.name}' is required, but you did not provide a value for it.`, 'X::Attribute::Required');
+    }
+    for (const a of ty.attrs) if (a.def && !given(a) && !(hooks && attrWritten(o, a))) storeAttr(o, a, a.def(o));
     if (tweak) tweak(o, new RNamed(named));
 }
 function cloneObj(o, ...args) {

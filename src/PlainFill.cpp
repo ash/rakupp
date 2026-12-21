@@ -12,6 +12,7 @@
 // RAKUPP_ATTR_LAYOUT_CHECK keeps every construction there.
 #include "AttrLayout.h"
 #include "BuiltinsParts.h"
+#include "Construct.h"
 #include "PlainFill.h"
 #include "PlainValue.h"
 
@@ -23,11 +24,11 @@ namespace rakupp {
 extern std::atomic<uint64_t> g_symbolGen;   // Interpreter.cpp: moves on every structural symbol change
 
 bool PlainFill::same(const PlainFill& o) const {
-    if (ok != o.ok || fills != o.fills || noHooks != o.noHooks || lid != o.lid || slots.size() != o.slots.size()) return false;
+    if (ok != o.ok || fills != o.fills || noHooks != o.noHooks || turns != o.turns || lid != o.lid || slots.size() != o.slots.size()) return false;
     for (size_t i = 0; i < slots.size(); i++) {
         const Slot& a = slots[i];
         const Slot& b = o.slots[i];
-        if (a.key != b.key || a.name != b.name || a.buildable != b.buildable || a.takesArg != b.takesArg || a.kind != b.kind || a.elem != b.elem ||
+        if (a.key != b.key || a.name != b.name || a.buildable != b.buildable || a.takesArg != b.takesArg || a.kind != b.kind || a.elem != b.elem || a.hasDefault != b.hasDefault || a.turn != b.turn ||
             a.dflt.t != b.dflt.t || !a.dflt.sameRep(b.dflt) || (a.dflt.t == VT::Num && a.dflt.n != b.dflt.n))
             return false;
     }
@@ -38,12 +39,15 @@ bool PlainFill::same(const PlainFill& o) const {
 // starts as Any), or an Int or Num literal. Any other default is evaluated in
 // the class's scope with `self` bound, which is runAttrDefaults' to do.
 // …and for a typed attribute (`kind`): its type object, or a literal of that type.
+static Value noDefault(const ClassAttr& at, char kind) {
+    return kind == 's' ? Value::str("") : kind == 'n' ? Value::number(0) : kind ? Value::typeObj(at.type) : Value::any();
+}
 static bool literalDefault(const ClassAttr& at, char kind, Value& out) {
     if (at.hasDefVal) {
         if (!plainStoredValue(at.defVal) || at.defVal.t == VT::Object) return false;
         out = at.defVal;
     }
-    else if (!at.def) out = kind == 's' ? Value::str("") : kind == 'n' ? Value::number(0) : kind ? Value::typeObj(at.type) : Value::any();
+    else if (!at.def) out = noDefault(at, kind);
     else if (at.def->kind == NK::IntLit) out = Value::integer(static_cast<const IntLit*>(at.def)->v);
     else if (at.def->kind == NK::NumLit && !static_cast<const NumLit*>(at.def)->isRat && !static_cast<const NumLit*>(at.def)->imaginary)
         out = Value::number(static_cast<const NumLit*>(at.def)->v);
@@ -92,11 +96,11 @@ static PlainFill buildPlan(ClassInfo* ci) {
     bool kernels = true;
     const std::vector<ClassInfo*> spill;
     const AttrChainView chain{buf, &spill, n};
-    for (size_t lvlIx = n; lvlIx-- > 0;) {   // least derived first, as the walk stores
+    std::vector<std::pair<size_t, size_t>> order;   // as the walk stores
+    eachAttrLevel(chain, [&](size_t i, size_t at) { order.push_back({i, at}); });
+    for (auto& [lvlIx, turnIx] : order) {
         ClassInfo* lvl = buf[lvlIx];
-        auto bm = lvl->methods.find("BUILD");
-        const bool ownBuild = bm != lvl->methods.end() && bm->second.t == VT::Code && bm->second.code() &&
-                              bm->second.code()->ci().isSubmethod && !lvl->roleSubmethods.count("BUILD");
+        const bool ownBuild = attrLevelOwnsBuild(chain, lvlIx);
         for (auto& at : lvl->attrs) {
             PlainFill::Slot s;
             s.kind = at.type == "Int" ? 'I' : at.type == "Num" ? 'N' : at.type == "Str" ? 'S' : at.type == "Bool" ? 'B'
@@ -120,6 +124,10 @@ static PlainFill buildPlan(ClassInfo* ci) {
             s.key = attrStoreKey(chain, lvlIx, at, keyBuf);
             s.hash = ValueHash::keyHash(s.key);
             s.name = at.name;
+            s.turn = buf[turnIx];
+            s.hasDefault = at.hasDefVal || at.def;
+            if (!list) s.seed = noDefault(at, s.kind);
+            if (s.hasDefault) s.at = std::make_shared<const ClassAttr>(at);
             s.buildable = (at.pub || at.built) && !at.notBuilt;
             s.takesArg = s.buildable && !ownBuild;
             pf.slots.push_back(std::move(s));
@@ -146,6 +154,7 @@ const PlainFill* plainFillPlan(ClassInfo& ci) {
     // stays the class's until the class goes (another thread may be walking it).
     static std::mutex mu;
     PlainFill now = buildPlan(&ci);
+    now.turns = attrsTakeTurns(&ci);
     std::lock_guard<std::mutex> lk(mu);
     have = ci.plainFill.get();
     if (!have || !have->same(now)) {
@@ -158,10 +167,10 @@ const PlainFill* plainFillPlan(ClassInfo& ci) {
     return have;
 }
 
-bool plainFillRun(Interpreter& I, const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ValueList& args) {
+bool plainFillGiven(const PlainFill& pf, ClassInfo& ci, const ValueList& args, const Value* (&given)[16]) {
     if (!pf.fills || RAKUPP_UNLIKELY(g_attrLayoutCheck != nullptr)) return false;
     const size_t ns = pf.slots.size();
-    const Value* given[16] = {};
+    for (size_t i = 0; i < ns; i++) given[i] = nullptr;
     for (auto& a : args) {   // each a named Pair (the caller's test); a name given twice keeps the last
         const Value* pv = a.pairVal();
         if (!pv) return false;
@@ -189,6 +198,34 @@ bool plainFillRun(Interpreter& I, const PlainFill& pf, ObjectData& od, ClassInfo
         const ClassAttr* other = ci.findAttr(name);
         if (other && (other->pub || other->built) && !other->notBuilt) return false;
     }
+    return true;
+}
+
+void plainFillSeed(const PlainFill& pf, ObjectData& od) {
+    const size_t ns = pf.slots.size();
+    od.attrs.reserve(ns);
+    for (const PlainFill::Slot& s : pf.slots)
+        od.attrs.addFresh(s.key, s.hash, s.kind == '@' || s.kind == '%' ? rtTypedDefault(s.elem.c_str(), s.kind) : s.seed);
+    od.attrs.adoptLayoutFilled(pf.lid, ns);
+}
+
+void plainFillTurn(Interpreter& I, const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ClassInfo* turn, const Value* const (&given)[16]) {
+    // (every default here is a literal, so the order within the class is not seen)
+    for (size_t i = 0; i < pf.slots.size(); i++) {
+        const PlainFill::Slot& s = pf.slots[i];
+        if (s.turn != turn || !(given[i] || s.hasDefault)) continue;
+        Value& slot = od.attrs.slotAt(i);   // (stored in the plan's order: plainFillSeed)
+        if (given[i]) slot = s.kind == '@' || s.kind == '%' ? fillContainer(I, *given[i], *s.at, &ci) : *given[i];
+        else if (!attrWritten(od, slot, *s.at)) slot = s.dflt;
+        else continue;
+        slot.readonly = slot.immutableBind = false;
+    }
+}
+
+bool plainFillRun(Interpreter& I, const PlainFill& pf, ObjectData& od, ClassInfo& ci, const ValueList& args) {
+    const Value* given[16];
+    if (!plainFillGiven(pf, ci, args, given)) return false;
+    const size_t ns = pf.slots.size();
     od.attrs.reserve(ns);
     for (size_t i = 0; i < ns; i++) {
         const PlainFill::Slot& s = pf.slots[i];

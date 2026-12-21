@@ -21,7 +21,7 @@ namespace rakupp {
 // InterpreterOperators.cpp: the attribute slots an object's construction
 // writes, for its `is required` check (see attrInitWatchOpen there)
 bool attrInitNoted(const ObjectData* od, const Value* slot);
-bool attrInitWatchOpen(const ObjectData* od, ClassInfo* ci);
+bool attrInitWatchOpen(const ObjectData* od, ClassInfo* ci, bool always);
 void attrInitWatchClose(const ObjectData* od);
 
 // An unhandled FAILURE returned from BUILD/TWEAK ends the construction, and
@@ -423,88 +423,43 @@ Value typedAttrContainer(Interpreter& I, Value v, const ClassAttr& at, ClassInfo
 // died "no self available" and providedArgs-order was never honoured
 // (REVIEW-3.7 finding 6). Box od->boxed() BEFORE calling: parents construct
 // first, so a default may read the boxed parent through self.
-void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
-                                  const std::shared_ptr<ClassInfo>& ci,
-                                  ValueList& args) {
-    // attr defaults evaluate with `self` in scope, so a default
-    // CLOSURE (`has $.cl = { self.foo }`) captures the new object
-    // Built only when a default has to be evaluated — see ensureEnv below. It
-    // is a Value wrapping the new object, and the vast majority of
-    // constructions never open a scope to put it in.
-    Value selfEarly;
-    bool selfEarlyMade = false;
-    auto savedDenv = tctx().cur;
-    std::optional<CallerOnDynChain> callerDyn;   // a default reads the caller's `$*x` (#312): see ensureEnv
-    struct EnvRestore {
-        Interpreter& I; std::shared_ptr<Env> e;
-        ~EnvRestore() { I.tctx().cur = e; }
-    } envRestore{*this, savedDenv};
+// The walk. `hooksFollow` says the caller runs the build chain after it: then,
+// where it can be told apart, each class's attributes wait for its turn there.
+Interpreter::AttrBuild::AttrBuild(Interpreter& interp, const PRef<ObjectData>& object, const std::shared_ptr<ClassInfo>& cls,
+                                  ValueList& arguments, bool hooksFollow)
+    : I(interp), od(object), ci(cls), args(arguments),
+      turns(hooksFollow && plainFillPlan(*cls)->turns), chain{chainBuf, &chainSpill, 0} {
+    // the planned fill, in two steps (PlainFill.h)
+    if (turns && od->attrs.empty()) {
+        const PlainFill* pf = plainFillPlan(*ci);
+        if (plainFillGiven(*pf, *ci, args, planGiven)) plan = pf;
+    }
     // The ancestor chain is rebuilt on EVERY construction, and allocated a
     // vector to hold what is almost always one or two pointers. A stack buffer
     // covers any hierarchy short of eight deep; deeper ones spill to the heap.
-    ClassInfo* chainBuf[8];
-    std::vector<ClassInfo*> chainSpill;
-    size_t nChain = 0;
-    attrChainOf(ci.get(), chainBuf, chainSpill, nChain);
-    auto chainAt = [&](size_t i) -> ClassInfo* { return i < 8 ? chainBuf[i] : chainSpill[i - 8]; };
-    const AttrChainView chain{chainBuf, &chainSpill, nChain};
-    const bool attrsWereEmpty = od->attrs.empty();   // (for the layout check)
-    // the attribute table gets one chunk the size the class declares
-    // (VALUEHASH-SMALL-PLAN.md), before anything is stored in it
-    {
-        size_t nAttr = 0;
-        for (size_t i = 0; i < nChain; i++) nAttr += chainAt(i)->attrs.size();
-        od->attrs.reserve(nAttr);
-    }
-    // Named args bind DURING the walk, not after it — Rakudo's
-    // BUILDALL takes the caller's value for an attribute when one
-    // was passed and only otherwise runs the default, so a LATER
-    // default that reads an earlier attribute sees the constructed
-    // value (`has Code:D $.converter = get-converter($!type)` in
-    // Getopt::Long read the declared Str, never the Int passed).
-    // A std::map here allocated a red-black node and COPIED the key string for
-    // every named argument, on every construction. The list is tiny — the named
-    // arguments of one call — so a flat vector searched linearly is smaller and
-    // faster, and it borrows each key instead of copying it. `args` outlives
-    // this function, so the pointers stay valid. Duplicate names overwrite, as
-    // the map's `operator[]` assignment did.
-    // It also carries the attribute it resolved to, so the binding pass at the
-    // end of this function does not repeat the findAttr, and a `bound` flag so
-    // it does not repeat the BINDING either.
-    struct ProvidedArg {
-        std::string_view name;   // (the named argument's own key)
-        const Value* val;
-        const ClassAttr* at;
-        bool bound = false;
-    };
-    // (a handful of named arguments: on the stack, spilling past eight)
-    struct ProvidedList {
-        ProvidedArg buf[8]; std::vector<ProvidedArg> spill; size_t n = 0;
-        ProvidedArg* begin() { return n <= 8 ? buf : spill.data(); }
-        ProvidedArg* end() { return begin() + n; }
-        void push_back(const ProvidedArg& a) {
-            if (n < 8) { buf[n++] = a; return; }
-            if (n == 8) spill.assign(buf, buf + 8);
-            spill.push_back(a); n++;
-        }
-    } providedArgs;
-    // Does this level declare its own `submethod BUILD`? Asked per named
-    // argument, so remembered per level for the construction.
-    signed char ownBuild[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
-    auto levelOwnsBuild = [&](size_t ci2) {
-        ClassInfo* oc = chainAt(ci2);
-        if (ci2 < 8 && ownBuild[ci2] >= 0) return ownBuild[ci2] != 0;
-        auto bm = oc->methods.find("BUILD");
-        const bool own = bm != oc->methods.end() && bm->second.t == VT::Code && bm->second.code() &&
-                         bm->second.code()->ci().isSubmethod && !oc->roleSubmethods.count("BUILD");
-        if (ci2 < 8) ownBuild[ci2] = own ? 1 : 0;
-        return own;
-    };
-    // A named argument sets each attribute of its name that is public (or
-    // `is built`), at every level of the chain: `class B is A { has %.data }`
-    // over A's `has @.data` fills both from `data => …`, and a subclass's private
-    // `$!x` neither takes the value nor keeps it from its parent's `$.x`.
-    auto buildable = [](const ClassAttr& a) { return (a.pub || a.built) && !a.notBuilt; };
+    attrChainOf(ci.get(), chainBuf, chainSpill, chain.n);
+    watching = hooksFollow && attrInitWatchOpen(&*od, ci.get(), turns);
+}
+
+Interpreter::AttrBuild::~AttrBuild() { if (watching) attrInitWatchClose(&*od); }
+
+// Does the class whose turn level `i` is filled on declare its own
+// `submethod BUILD`? (a role's attributes are its composer's) Asked per named
+// argument, so remembered per level for the construction.
+bool Interpreter::AttrBuild::ownsBuild(size_t i) {
+    if (i < 8 && ownBuild[i] >= 0) return ownBuild[i] != 0;
+    const bool own = attrLevelOwnsBuild(chain, i);
+    if (i < 8) ownBuild[i] = own ? 1 : 0;
+    return own;
+}
+
+// A named argument sets each attribute of its name that is public (or
+// `is built`), at every level of the chain: `class B is A { has %.data }`
+// over A's `has @.data` fills both from `data => …`, and a subclass's private
+// `$!x` neither takes the value nor keeps it from its parent's `$.x`.
+static bool buildable(const ClassAttr& a) { return (a.pub || a.built) && !a.notBuilt; }
+
+void Interpreter::AttrBuild::readArgs() {
     for (auto& arg : args)
         if (arg.t == VT::Pair) {
             // a class with its OWN BUILD initialises its attributes itself: the
@@ -512,115 +467,164 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
             // BUILDPLAN), though their defaults still apply
             const ClassAttr* pat = nullptr;
             bool onChain = false;
-            for (size_t ci2 = 0; ci2 < nChain && !pat; ci2++)
-                for (auto& a2 : chainAt(ci2)->attrs)
+            for (size_t i = 0; i < chain.n && !pat; i++)
+                for (auto& a2 : chain.at(i)->attrs)
                     if (a2.name == arg.s && buildable(a2)) {
                         onChain = true;
-                        if (!levelOwnsBuild(ci2)) pat = &a2;
+                        if (!ownsBuild(i)) pat = &a2;
                         break;
                     }
-            if (!onChain) {   // one inherited through a SECOND parent (the pass at the end)
+            if (!onChain) {   // one no level has (begin()'s last pass)
                 pat = ci->findAttr(arg.s);
                 if (pat && !buildable(*pat)) pat = nullptr;
             }
             if (pat) {
                 const std::string_view k = arg.s;
                 bool seen = false;
-                for (auto& pv : providedArgs)
-                    if (pv.name == k) { pv.val = arg.pairVal(); pv.at = pat; seen = true; break; }
-                if (!seen) providedArgs.push_back(ProvidedArg{k, arg.pairVal(), pat, false});
+                for (auto& pv : given)
+                    if (pv.name == k) { pv.val = arg.pairVal(); pv.at = pat; pv.onChain = onChain; seen = true; break; }
+                if (!seen) given.push_back(GivenArg{k, arg.pairVal(), pat, onChain});
             }
         }
-    // a role's type-capture parameter, resolved per object (see roleTypeIn)
-    std::string roleHeld;
-    auto resolveRoleType = [&](const std::string& t) -> const std::string& {
-        return roleTypeIn(ci.get(), t, roleHeld);
+}
+
+// Does an argument fill an attribute of this turn after one whose default is
+// evaluated? The arguments of a class are all stored before any of its
+// defaults runs: `has $.r = $!n` reads the `n` its role declares, when given.
+bool Interpreter::AttrBuild::givenAfterDefault(size_t at) {
+    bool evaluated = false;
+    for (size_t l = at; l < chain.n && (l == at || chain.at(l)->isRole); l++)
+        for (auto& a : chain.at(l)->attrs) {
+            if (!evaluated) { evaluated = (a.def && !a.hasDefVal) || a.buildFn.t == VT::Code; continue; }
+            for (auto& pv : given) if (pv.name[0] == a.name[0] && pv.name == a.name) return true;
+        }
+    return false;
+}
+
+// a role's type-capture parameter, resolved per object (see roleTypeIn)
+const std::string& Interpreter::AttrBuild::typeOf(const ClassAttr& at) { return roleTypeIn(ci.get(), at.type, roleHeld); }
+
+// What a NAMED argument puts in its attribute: a Nil resets it to the
+// attribute's `is default` when it has one, and anything else is checked
+// as the assignment it is (see checkAttrStore)
+Value Interpreter::AttrBuild::namedStore(const Value* pv, const ClassAttr& at, Env* scope) {
+    const bool wasNil = pv && pv->t == VT::Nil;
+    Value v = nilResetForAttr(pv ? *pv : Value::any(), at);
+    if (wasNil && at.defaultTrait && at.sigil == '$') v = I.eval(const_cast<Expr*>(at.defaultTrait));
+    checkAttrStore(I, v, at, typeOf(at), wasNil, scope);
+    // a boxed attribute takes a native's VALUE: its width tags stayed on,
+    // so `C.new(v => $an-int8)` then `.v = 300` wrapped to 44
+    if (v.natBits() && !isNativeTypeName(at.type)) { v.setNatBits(0); v.natSigned = v.natFloat = false; }
+    return v;
+}
+
+// What an `@` or `%` attribute holds once it is GIVEN v: the assignment its container makes
+// (coerceToSigil), a `has %.b is Bag` its own; then the declared element type (typedAttrContainer).
+Value Interpreter::AttrBuild::typedContainer(Value v, const ClassAttr& at) {
+    if (at.sigil == '%' && kQuantHashKinds.count(at.containerIs)) return makeBaggy(v.flatten(), at.containerIs);
+    return typedAttrContainer(I, coerceToSigil(std::move(v), at.sigil, at.objKeyed), at, ci.get());
+}
+
+// Did a hook write the attribute before its class's turn came to it? Then its
+// default does not run (Rakudo's nqp::attrinited). The write sites note a slot
+// they store into; what an `@!a.push` or a `%!h<k> =` put in, the container
+// shows, and a bound slot is one that was written.
+bool attrWritten(const ObjectData& od, const Value& slot, const ClassAttr& at) {
+    // (a native number is asked for its value, by Rakudo too: a 0 stored there is nothing yet)
+    if (at.sigil == '$' && (slot.t == VT::Int || slot.t == VT::Num) && isNativeTypeName(at.type) && !programDeclaresType(at.type))
+        return slot.t == VT::Int ? slot.i != 0 : slot.n != 0;
+    if (attrInitNoted(&od, &slot) || slot.isCell() || (slot.t == VT::Hash && slot.hashKind == "Proxy")) return true;
+    if (at.sigil == '@') return slot.t == VT::Array && slot.arr() && !slot.arr()->empty();
+    if (at.sigil == '%') return slot.t == VT::Hash && slot.hash() && !slot.hash()->empty();
+    return at.sigil == '$' && (at.type.empty() || nominalDeclType(at.type)) && rtIsDefined(slot);
+}
+
+// The scope the defaults of one pass are evaluated in, and what it restores
+struct Interpreter::AttrBuild::Scope {
+    Interpreter& I;
+    std::shared_ptr<Env> saved;
+    std::optional<CallerOnDynChain> callerDyn;   // a default reads the caller's `$*x` (#312): see ensureEnv
+    explicit Scope(Interpreter& i) : I(i), saved(i.tctx().cur) {}
+    ~Scope() { I.tctx().cur = saved; }
+};
+
+// One class's attributes, or one role's. `All` is the whole of it in one pass.
+// Else `Seed` gives each slot what it starts from, `Given` stores the named
+// arguments, and `Default` runs the default of each attribute that has nothing.
+void Interpreter::AttrBuild::level(size_t lvlIx, Pass pass, Scope& sc) {
+    ClassInfo* lvl = chain.at(lvlIx);
+    if (lvl->attrs.empty()) return;   // nothing to seed at this level
+    // each level's defaults close over ITS declaration scope
+    // (class-body constants/lexicals — `constant %Glyphs` in
+    // Font::AFM must resolve from another module's `.new`),
+    // not over whatever scope the CALLER happens to be in
+    // The scope is built only when a default actually has to be EVALUATED.
+    // It costs an Env — a hash and a pad vector — plus a `self` definition,
+    // and a class whose attributes all take a seed or a passed value
+    // evaluates nothing at all. Reset to the caller's scope first, so a
+    // level that builds none does not inherit the previous level's.
+    I.tctx().cur = sc.saved;
+    std::shared_ptr<Env> denv;
+    auto ensureEnv = [&] {
+        if (denv) return;
+        if (!sc.callerDyn) sc.callerDyn.emplace(I.tctx(), sc.saved ? sc.saved.get() : I.global_.get());
+        denv = makeSlabShared<Env>();
+        denv->parent = lvl->declEnv ? lvl->declEnv : sc.saved;
+        if (!selfEarlyMade) { selfEarly = Value::object(od); selfEarlyMade = true; }
+        denv->define("self", selfEarly);
+        noteSelfOwner(*denv, selfEarly, lvl->name);
+        // A role's parameters are in scope for its attribute DEFAULTS, not
+        // only for its method bodies: `role Instruction[$ins] { has $.instruction = $ins }`
+        // is how Docker::File gives each of its dozen instruction classes
+        // its own name, and the default evaluates HERE, at construction.
+        // The bindings sit on the COMPOSING class (the role's own ClassInfo
+        // is shared by every composer), so they are read off the object's
+        // class chain rather than off `lvl`.
+        for (ClassInfo* c = ci.get(); c; c = c->parent.get())
+            for (auto& b : c->roleParamBindings)
+                if (!b.first.empty() && !denv->local(b.first))
+                    denv->define(b.first, b.second);
+        I.tctx().cur = denv;
     };
-    // What a NAMED argument puts in its attribute: a Nil resets it to the
-    // attribute's `is default` when it has one, and anything else is checked
-    // as the assignment it is (see checkAttrStore)
-    auto namedStore = [&](const Value* pv, const ClassAttr& at, Env* scope) -> Value {
-        const bool wasNil = pv && pv->t == VT::Nil;
-        Value v = nilResetForAttr(pv ? *pv : Value::any(), at);
-        if (wasNil && at.defaultTrait && at.sigil == '$') v = eval(const_cast<Expr*>(at.defaultTrait));
-        checkAttrStore(*this, v, at, resolveRoleType(at.type), wasNil, scope);
-        // a boxed attribute takes a native's VALUE: its width tags stayed on,
-        // so `C.new(v => $an-int8)` then `.v = 300` wrapped to 44
-        if (v.natBits() && !isNativeTypeName(at.type)) { v.setNatBits(0); v.natSigned = v.natFloat = false; }
-        return v;
-    };
-    // What an `@` or `%` attribute holds once it is GIVEN v: the assignment its container makes
-    // (coerceToSigil), a `has %.b is Bag` its own; then the declared element type (typedAttrContainer).
-    auto typedContainer = [&](Value v, const ClassAttr& at) -> Value {
-        if (at.sigil == '%' && kQuantHashKinds.count(at.containerIs)) return makeBaggy(v.flatten(), at.containerIs);
-        return typedAttrContainer(*this, coerceToSigil(std::move(v), at.sigil, at.objKeyed), at, ci.get());
-    };
-    for (size_t lvlIx = nChain; lvlIx-- > 0;) {
-        ClassInfo* lvl = chainAt(lvlIx);
-        if (lvl->attrs.empty()) continue;   // nothing to seed at this level
-        // each level's defaults close over ITS declaration scope
-        // (class-body constants/lexicals — `constant %Glyphs` in
-        // Font::AFM must resolve from another module's `.new`),
-        // not over whatever scope the CALLER happens to be in
-        // The scope is built only when a default actually has to be EVALUATED.
-        // It costs an Env — a hash and a pad vector — plus a `self` definition,
-        // and a class whose attributes all take a seed or a passed value
-        // evaluates nothing at all. Reset to the caller's scope first, so a
-        // level that builds none does not inherit the previous level's.
-        tctx().cur = savedDenv;
-        std::shared_ptr<Env> denv;
-        auto ensureEnv = [&] {
-            if (denv) return;
-            if (!callerDyn) callerDyn.emplace(tctx(), savedDenv ? savedDenv.get() : global_.get());
-            denv = makeSlabShared<Env>();
-            denv->parent = lvl->declEnv ? lvl->declEnv : savedDenv;
-            if (!selfEarlyMade) { selfEarly = Value::object(od); selfEarlyMade = true; }
-            denv->define("self", selfEarly);
-            noteSelfOwner(*denv, selfEarly, lvl->name);
-            // A role's parameters are in scope for its attribute DEFAULTS, not
-            // only for its method bodies: `role Instruction[$ins] { has $.instruction = $ins }`
-            // is how Docker::File gives each of its dozen instruction classes
-            // its own name, and the default evaluates HERE, at construction.
-            // The bindings sit on the COMPOSING class (the role's own ClassInfo
-            // is shared by every composer), so they are read off the object's
-            // class chain rather than off `lvl`.
-            for (ClassInfo* c = ci.get(); c; c = c->parent.get())
-                for (auto& b : c->roleParamBindings)
-                    if (!b.first.empty() && !denv->local(b.first))
-                        denv->define(b.first, b.second);
-            tctx().cur = denv;
-        };
-        for (auto& at : lvl->attrs) {
-            // its storage key, the rule the class's AttrLayout is built by
-            // (attrStoreKey: the bare name, a sigil twin's "@name", or
-            // "Owner\x01name" where a more derived class declares the name
-            // too), pointing at the attribute's own name where it can
-            std::string slotBuf;
-            const std::string& slot = attrStoreKey(chain, lvlIx, at, slotBuf);
-            ProvidedArg* provided = nullptr;
-            for (auto& pv : providedArgs)
-                if (pv.name == at.name) { provided = &pv; break; }
-            if (provided && (!buildable(at) || levelOwnsBuild(lvlIx))) provided = nullptr;
-            if (provided) {
-                // (an `is default` is evaluated in this level's scope, as a default is)
-                if (at.defaultTrait && provided->val && provided->val->t == VT::Nil) ensureEnv();
-                Value stored = typedContainer(namedStore(provided->val, at, lvl->declEnv.get()), at);
-                // …and a passed container keeps the attribute's ELEMENT default:
-                // `DA.new(subtags => <a b>).subtags[5]` is the `is default("")`,
-                // not the bare element type
-                // (one lookup: a hash entry never moves while the hash lives)
-                {
-                    Value& sv = od->attrs[slot];
-                    sv = std::move(stored);
-                    if (at.defaultTrait && (at.sigil == '@' || at.sigil == '%') &&
-                        (sv.t == VT::Array || sv.t == VT::Hash)) {
-                        ensureEnv();
-                        sv.elemDefaultM() = std::make_shared<Value>(eval(const_cast<Expr*>(at.defaultTrait)));
-                    }
+    for (auto& at : lvl->attrs) {
+        // its storage key, the rule the class's AttrLayout is built by
+        // (attrStoreKey: the bare name, a sigil twin's "@name", or
+        // "Owner\x01name" where a more derived class declares the name
+        // too), pointing at the attribute's own name where it can
+        std::string slotBuf;
+        const std::string& slot = attrStoreKey(chain, lvlIx, at, slotBuf);
+        GivenArg* provided = nullptr;
+        for (auto& pv : given)
+            if (pv.name == at.name) { provided = &pv; break; }
+        if (provided && (!buildable(at) || ownsBuild(lvlIx))) provided = nullptr;
+        const bool hasDefault = at.hasDefVal || at.def || at.buildFn.t == VT::Code;
+        if (pass == Given && !provided) continue;
+        if (pass == Default && (provided || !hasDefault || attrWritten(*od, od->attrs[slot], at))) continue;
+        if (provided && pass != Seed) {
+            // (an `is default` is evaluated in this level's scope, as a default is)
+            if (at.defaultTrait && provided->val && provided->val->t == VT::Nil) ensureEnv();
+            Value stored = typedContainer(namedStore(provided->val, at, lvl->declEnv.get()), at);
+            // …and a passed container keeps the attribute's ELEMENT default:
+            // `DA.new(subtags => <a b>).subtags[5]` is the `is default("")`,
+            // not the bare element type
+            // (one lookup: a hash entry never moves while the hash lives)
+            {
+                Value& sv = od->attrs[slot];
+                sv = std::move(stored);
+                if (at.defaultTrait && (at.sigil == '@' || at.sigil == '%') &&
+                    (sv.t == VT::Array || sv.t == VT::Hash)) {
+                    ensureEnv();
+                    sv.elemDefaultM() = std::make_shared<Value>(I.eval(const_cast<Expr*>(at.defaultTrait)));
                 }
-                provided->bound = true;
-                continue;
             }
+            continue;
+        }
+        const bool waits = pass == Seed && (provided || hasDefault);   // (its value comes on the class's turn)
+        const bool userContainer = !at.containerIs.empty() && (at.sigil == '@' || (at.sigil == '%' && !kQuantHashKinds.count(at.containerIs))) &&
+                                   I.classes_.count(at.containerIs) != 0;
+        Value seed;
+        if (pass == Default) seed = od->attrs[slot];
+        else {
             // The value the slot holds when it has no explicit default.
             // A native-typed scalar takes its zero (`has atomicint $.n`
             // starts at 0); a named type takes its TYPE OBJECT (not Any),
@@ -630,8 +634,8 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
             // is an Array[Str]/Hash[Int]: the element type has to be ON the
             // slot, or `.of` answers (Mu) and nothing checks what enters it —
             // `has Str @.data` silently took Ints (issue #63).
-            Value seed = at.sigil == '@' || at.sigil == '%'
-                       ? rtTypedDefault(resolveRoleType(at.type).c_str(), at.sigil)
+            seed = at.sigil == '@' || at.sigil == '%'
+                       ? rtTypedDefault(typeOf(at).c_str(), at.sigil)
                        : Value::any();
             if (at.objKeyed && seed.t == VT::Hash) seed.objKeyed = true;
             if (at.sigil == '$' && !at.type.empty()) {
@@ -643,12 +647,10 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
                 else if (nominalDeclType(at.type)) seed = Value::typeObj(at.type);
                 nativeAttrWidth(seed, at.type);
             }
-            bool userContainer = false;
             if (!at.containerIs.empty() && at.sigil == '%') {
                 if (kQuantHashKinds.count(at.containerIs))
                     seed = makeBaggy({}, at.containerIs); // has %.a is Set — empty Setty
-                else if (classes_.count(at.containerIs)) {
-                    userContainer = true;
+                else if (userContainer) {
                     // a USER type: the attribute IS an instance of it, so
                     // its methods are reachable. DBIish declares
                     // `has %.Converter is DBDish::TypeConverter` and then
@@ -656,7 +658,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
                     // such method and nothing said which line was at fault.
                     ValueList none;
                     ensureEnv();
-                    seed = methodCall(Value::typeObj(at.containerIs), "new", none);
+                    seed = I.methodCall(Value::typeObj(at.containerIs), "new", none);
                 }
             }
             // `has @.a is Buf` — an array attribute whose container is a byte buffer
@@ -664,77 +666,100 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
             else if (!at.containerIs.empty() && at.sigil == '@') {
                 static const std::set<std::string> blobTypes = {
                     "Blob", "Buf", "blob8", "blob16", "blob32", "blob64", "buf8", "buf16", "buf32", "buf64"};
-                if (blobTypes.count(at.containerIs) || classes_.count(at.containerIs)) {
-                    userContainer = classes_.count(at.containerIs) != 0;
+                if (blobTypes.count(at.containerIs) || userContainer) {
                     ValueList none;
                     ensureEnv();
-                    seed = methodCall(Value::typeObj(at.containerIs), "new", none);
+                    seed = I.methodCall(Value::typeObj(at.containerIs), "new", none);
                 }
             }
-            // Pre-seed the slot so a self-referential default (`.= new`,
-            // or one reading $!this-attr) sees the seed, not an unset Any.
-            // …but only when there IS such a default. With none, the seed is
-            // exactly what the final assignment below writes, so the pre-seed
-            // was a second hash of the same name storing the same value.
-            if (at.def || userContainer) od->attrs[slot] = seed;
-            if (at.def && !at.hasDefVal) ensureEnv();
-            Value dv = at.hasDefVal ? at.defVal
-                     : at.def ? eval(const_cast<Expr*>(at.def))
-                     : at.buildFn.t == VT::Code
-                              ? (ensureEnv(), callCallable(at.buildFn, ValueList{selfEarly}))
-                              : seed;   // `.set_build(&closure)`, added at runtime
-            dv.readonly = dv.immutableBind = false;   // `has $.x = CONST` (see nilResetForAttr)
-            if (at.sigil == '$' && at.def && dv.t == VT::Nil) dv = nilAttrDefault(at, at.type.empty() ? at.type : resolveRoleType(at.type));   // `has T $.x = Nil`
-            // …and what a `.set_build` closure answers is ASSIGNED to the
-            // attribute, so the declared type is checked at run time
-            // (S12-attributes/defaults.t)
-            if (at.sigil == '$' && !at.hasDefVal && !at.def && at.buildFn.t == VT::Code && !at.coerce &&
-                nominalDeclType(at.type) &&
-                at.type.find('[') == std::string::npos && dv.t != VT::Nil &&
-                !typeOrSubsetMatches(dv, resolveRoleType(at.type)))
-                throwTypedV("X::TypeCheck::Assignment", {{"got", dv}, {"expected", Value::typeObj(at.type)}},
-                            "Type check failed in assignment to $!" + at.name + "; expected " + at.type +
-                            " but got " + dv.typeName() + " (" + typeCheckRepr(dv) + ")");
-            // the SIGIL is a container type: `has @.a = (1,2)` holds an
-            // Array and `has %.h = (a=>1)` a Hash, so `.WHAT` answers
-            // (Array)/(Hash) and the default renderer shows [1, 2] /
-            // {:a(1)} rather than the List and Pair the initialiser
-            // happened to produce.
-            // …but a USER container type is the value: coercing it to
-            // the sigil would turn the object straight back into the
-            // plain Hash it was declared not to be.
-            if (!userContainer && (at.def || at.hasDefVal || at.buildFn.t == VT::Code)) dv = typedContainer(dv, at);   // (a seed is the container already)
-            // `has @.a is default(42)` — on a positional or associative the
-            // trait is the ELEMENT default, as `my @a is default(42)` is
-            if (at.defaultTrait && (at.sigil == '@' || at.sigil == '%') &&
-                (dv.t == VT::Array || dv.t == VT::Hash)) {
-                ensureEnv();
-                dv.elemDefaultM() = std::make_shared<Value>(eval(const_cast<Expr*>(at.defaultTrait)));
-            }
-            // `has $.x does Foo` — the role goes into the initial value
-            for (auto& rn : at.doesRoles) dv = mixinValue(std::move(dv), Value::typeObj(rn), /*copy=*/true);
-            // …and the container a trait mixed a role into. A mixed-in Scalar
-            // is no container any more, so a `$` attribute holds that one
-            // object, shared, as in Rakudo; an `@`/`%` one gets a fresh
-            // container of the mixed type
-            if (at.containerProto.t == VT::Object && at.containerProto.obj()) {
-                if (at.sigil == '$') {
-                    if (!at.def && !at.hasDefVal && at.buildFn.t != VT::Code) dv = at.containerProto;
-                }
-                else if (dv.t == VT::Array || dv.t == VT::Hash) {
-                    auto mixed = makePayload<ObjectData>();
-                    mixed->cls = at.containerProto.obj()->cls;
-                    mixed->attrs = at.containerProto.obj()->attrs;
-                    mixed->boxed() = dv;
-                    mixed->hasBoxed = true;
-                    dv = Value(); dv.t = VT::Object; dv.setObj(mixed);
-                }
-            }
-            if (at.sigil == '$' && !at.type.empty()) nativeAttrWidth(dv, at.type);
-            od->attrs[slot] = dv;
         }
+        // Pre-seed the slot so a self-referential default (`.= new`,
+        // or one reading $!this-attr) sees the seed, not an unset Any.
+        // …but only when there IS such a default. With none, the seed is
+        // exactly what the final assignment below writes, so the pre-seed
+        // was a second hash of the same name storing the same value.
+        if ((at.def || userContainer) && pass == All) od->attrs[slot] = seed;
+        if (at.def && !at.hasDefVal && !waits) ensureEnv();
+        Value dv = waits ? seed
+                 : at.hasDefVal ? at.defVal
+                 : at.def ? I.eval(const_cast<Expr*>(at.def))
+                 : at.buildFn.t == VT::Code
+                          ? (ensureEnv(), I.callCallable(at.buildFn, ValueList{selfEarly}))
+                          : seed;   // `.set_build(&closure)`, added at runtime
+        dv.readonly = dv.immutableBind = false;   // `has $.x = CONST` (see nilResetForAttr)
+        if (!waits && at.sigil == '$' && at.def && dv.t == VT::Nil) dv = I.nilAttrDefault(at, at.type.empty() ? at.type : typeOf(at));   // `has T $.x = Nil`
+        // …and what a `.set_build` closure answers is ASSIGNED to the
+        // attribute, so the declared type is checked at run time
+        // (S12-attributes/defaults.t)
+        if (!waits && at.sigil == '$' && !at.hasDefVal && !at.def && at.buildFn.t == VT::Code && !at.coerce &&
+            nominalDeclType(at.type) &&
+            at.type.find('[') == std::string::npos && dv.t != VT::Nil &&
+            !I.typeOrSubsetMatches(dv, typeOf(at)))
+            I.throwTypedV("X::TypeCheck::Assignment", {{"got", dv}, {"expected", Value::typeObj(at.type)}},
+                        "Type check failed in assignment to $!" + at.name + "; expected " + at.type +
+                        " but got " + dv.typeName() + " (" + typeCheckRepr(dv) + ")");
+        // the SIGIL is a container type: `has @.a = (1,2)` holds an
+        // Array and `has %.h = (a=>1)` a Hash, so `.WHAT` answers
+        // (Array)/(Hash) and the default renderer shows [1, 2] /
+        // {:a(1)} rather than the List and Pair the initialiser
+        // happened to produce.
+        // …but a USER container type is the value: coercing it to
+        // the sigil would turn the object straight back into the
+        // plain Hash it was declared not to be.
+        if (!waits && !userContainer && (at.def || at.hasDefVal || at.buildFn.t == VT::Code)) dv = typedContainer(dv, at);   // (a seed is the container already)
+        // `has @.a is default(42)` — on a positional or associative the
+        // trait is the ELEMENT default, as `my @a is default(42)` is
+        if (at.defaultTrait && (at.sigil == '@' || at.sigil == '%') &&
+            (dv.t == VT::Array || dv.t == VT::Hash)) {
+            ensureEnv();
+            dv.elemDefaultM() = std::make_shared<Value>(I.eval(const_cast<Expr*>(at.defaultTrait)));
+        }
+        // `has $.x does Foo` — the role goes into the initial value
+        if (!waits) for (auto& rn : at.doesRoles) dv = I.mixinValue(std::move(dv), Value::typeObj(rn), /*copy=*/true);
+        // …and the container a trait mixed a role into. A mixed-in Scalar
+        // is no container any more, so a `$` attribute holds that one
+        // object, shared, as in Rakudo; an `@`/`%` one gets a fresh
+        // container of the mixed type
+        if (at.containerProto.t == VT::Object && at.containerProto.obj()) {
+            if (at.sigil == '$') {
+                if (!at.def && !at.hasDefVal && at.buildFn.t != VT::Code) dv = at.containerProto;
+            }
+            else if (dv.t == VT::Array || dv.t == VT::Hash) {
+                auto mixed = makePayload<ObjectData>();
+                mixed->cls = at.containerProto.obj()->cls;
+                mixed->attrs = at.containerProto.obj()->attrs;
+                mixed->boxed() = dv;
+                mixed->hasBoxed = true;
+                dv = Value(); dv.t = VT::Object; dv.setObj(mixed);
+            }
+        }
+        if (at.sigil == '$' && !at.type.empty()) nativeAttrWidth(dv, at.type);
+        od->attrs[slot] = dv;
     }
-    tctx().cur = savedDenv;
+}
+
+void Interpreter::AttrBuild::begin() {
+    if (plan) return plainFillSeed(*plan, *od);
+    const bool attrsWereEmpty = od->attrs.empty();   // (for the layout check)
+    // the attribute table gets one chunk the size the class declares
+    // (VALUEHASH-SMALL-PLAN.md), before anything is stored in it
+    {
+        size_t nAttr = 0;
+        for (size_t i = 0; i < chain.n; i++) nAttr += chain.at(i)->attrs.size();
+        od->attrs.reserve(nAttr);
+    }
+    readArgs();
+    {
+        Scope sc(I);
+        bool apart = false;
+        eachAttrLevel(chain, [&](size_t i, size_t at) {
+            if (i == at) {
+                apart = !turns && given.n && givenAfterDefault(at);
+                if (apart) for (Pass p : {Seed, Given, Default}) eachOfTurn(at, [&](size_t l) { level(l, p, sc); });
+            }
+            if (!apart) level(i, turns ? Seed : All, sc);
+        });
+    }
     // the default constructor binds nameds to declared PUBLIC attributes
     // only; anything else is silently ignored (Rakudo semantics — an
     // unknown name must NOT enter the attr store, or `$.name` inside a
@@ -742,20 +767,66 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
     // (`is built` opts a PRIVATE attr into construction-by-name — that is the
     // trait's whole purpose, and JSON::Class binds its $!declarant this way.)
     //
-    // An argument the walk above ALREADY bound is not bound again. It wrote the
-    // same slot, from the same argument, through the same coercion, so a second
-    // pass over every named argument re-hashed the name and re-ran
-    // typedContainer/coerceToSigil to store what was already there. What is left
-    // for this pass is what the walk cannot reach: an attribute inherited
-    // through a SECOND parent, since the walk follows `parent` alone.
-    for (auto& pv : providedArgs)
-        if (!pv.bound)
+    // What the walk stored is not stored again. This pass is for what it cannot
+    // reach: an attribute no level of the chain declares.
+    for (auto& pv : given)
+        if (!pv.onChain)
             od->attrs[pv.name] = typedContainer(namedStore(pv.val, *pv.at, ci->declEnv.get()), *pv.at);
     if (RAKUPP_UNLIKELY(g_attrLayoutCheck != nullptr)) attrLayoutCheck(*od, ci.get(), chain, attrsWereEmpty);
     if (attrsWereEmpty) {   // SPEED-PLAN S2: the table takes the layout its keys turned out to follow
         const AttrLayout* l = attrLayoutNow(ci.get(), chain);
         od->attrs.adoptLayout(l->id, l->keys, l->hashes);
     }
+}
+
+void Interpreter::AttrBuild::turn(ClassInfo* c) {
+    if (!turns || (c->isRole && c != ci.get())) return;
+    if (plan) return plainFillTurn(I, *plan, *od, *ci, c, planGiven);
+    size_t at = 0;
+    while (at < chain.n && chain.at(at) != c) at++;
+    if (at == chain.n) return;
+    Scope sc(I);
+    for (Pass p : {Given, Default}) eachOfTurn(at, [&](size_t l) { level(l, p, sc); });
+}
+
+void Interpreter::runAttrDefaults(const PRef<ObjectData>& od, const std::shared_ptr<ClassInfo>& ci, ValueList& args) {
+    AttrBuild(*this, od, ci, args, /*hooksFollow=*/false).begin();
+}
+
+bool attrLevelOwnsBuild(const AttrChainView& chain, size_t i) {
+    auto owns = [&](ClassInfo* c) {
+        auto bm = c->methods.find("BUILD");
+        return bm != c->methods.end() && bm->second.t == VT::Code && bm->second.code() &&
+               bm->second.code()->ci().isSubmethod && !c->roleSubmethods.count("BUILD");
+    };
+    if (owns(chain.at(i))) return true;
+    if (!chain.at(i)->isRole || !i) return false;
+    while (i && chain.at(i)->isRole) i--;
+    return owns(chain.at(i));
+}
+
+// Can a program tell filling `ci`'s attributes before any hook runs from
+// filling each class's on its turn? It can where a hook runs before some
+// attribute gets its value: a BUILD, and a default in its own class, or any
+// hook, and an attribute with a value to come in a more derived one.
+bool attrsTakeTurns(ClassInfo* ci) {
+    if (!ci->roleCtorHooks && !ci->findMethod("BUILD") && !ci->findMethod("TWEAK")) return false;
+    ClassInfo* buf[8]; std::vector<ClassInfo*> spill; size_t n = 0;
+    attrChainOf(ci, buf, spill, n);
+    const AttrChainView chain{buf, &spill, n};
+    bool before = false, build = false, tweak = false, r = false;
+    eachAttrLevel(chain, [&](size_t i, size_t at) {
+        if (i == at) {   // the next class's turn
+            before |= build || tweak;
+            build = ci->roleCtorHooks || composedHook(chain.at(at), "BUILD");
+            tweak = composedHook(chain.at(at), "TWEAK");
+        }
+        for (auto& a : chain.at(i)->attrs) {
+            const bool hasDefault = a.hasDefVal || a.def || a.buildFn.t == VT::Code;
+            r |= (build && hasDefault) || (before && (hasDefault || buildable(a)));
+        }
+    });
+    return r;
 }
 
 // The default constructor's build, once the class is known to take it: the
@@ -770,10 +841,8 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
     if (ci->isRole && rolePunsRun_.insert(ci.get()).second) runRoleClassStatements(ci.get(), ci->name);
     auto od = into ? std::move(into) : makePayload<ObjectData>();
     od->cls = ci;
-    // which slots construction WRITES, for the `is required` check (attrInitWatchOpen)
-    struct Watch { const ObjectData* od; ~Watch() { if (od) attrInitWatchClose(od); } }
-        initWatch{attrInitWatchOpen(&*od, ci.get()) ? &*od : nullptr};
-    runAttrDefaults(od, ci, args);
+    AttrBuild attrs(*this, od, ci, args, /*hooksFollow=*/true);
+    attrs.begin();
     // A class deriving a built-in SCALAR inherits that type's storage:
     // Rakudo's Str carries a `value` attribute, so `class S is Str`
     // constructed with `value => …` answers it from `~$s` and from a
@@ -806,13 +875,9 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
                 od->boxed() = *a.pairVal();
                 break;
             }
-    // the checks below walk it too — on the stack, since it is one or
-    // two pointers on any ordinary hierarchy and this ran per construction
-    ClassInfo* chainBuf[8];
-    std::vector<ClassInfo*> chainSpill;
-    size_t nChain = 0;
-    attrChainOf(ci.get(), chainBuf, chainSpill, nChain);
-    auto chainAt = [&](size_t i) -> ClassInfo* { return i < 8 ? chainBuf[i] : chainSpill[i - 8]; };
+    // the checks below walk the chain too
+    const size_t nChain = attrs.chain.n;
+    auto chainAt = [&](size_t i) -> ClassInfo* { return attrs.chain.at(i); };
     // enforce an attribute type smiley (`has Int:D $.a` / `has Int:U $.a`)
     // on the FINAL slot value, matching Rakudo's X::TypeCheck::Attribute::Default.
     // Only when the attr actually received a value (an explicit default or a
@@ -909,7 +974,7 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
             }
             // …or WRITTEN during construction, defined or not (Rakudo's
             // attrinited); a `T:D` one still wants a defined value
-            if (initWatch.od && at.defConstraint != 1) {
+            if (attrs.watching && at.defConstraint != 1) {
                 auto ait = od->attrs.find(at.name);
                 if (ait != od->attrs.end() && attrInitNoted(&*od, &ait->second)) continue;
             }
@@ -949,7 +1014,7 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
     // `is required` is asked BEFORE the defaults are judged: `has Int:D $.y =
     // self.x` must not complain about y when the real fault is the
     // missing x (only a class with no BUILD of its own can be judged now)
-    for (size_t ci2 = nChain; ci2-- > 0;) {
+    for (size_t ci2 = attrs.turns ? 0 : nChain; ci2-- > 0;) {
         ClassInfo* rc = chainAt(ci2);
         if (ownBuild(rc)) continue;
         bool anyDefConstraint = false;
@@ -963,7 +1028,9 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
             if (!gotArg) { checkRequiredFor(rc); break; }
         }
     }
-    for (size_t ci2 = nChain; ci2-- > 0;) {
+    // What one level's attributes were given, once they hold it
+    auto judge = [&](size_t ci2) {
+        std::string slotBuf;
         // (a class with a BUILD of its own binds its arguments THERE,
         // later: an argument alone has not filled the slot yet —
         // Graph::Grid's `has Int:D $.rows is required` + BUILD(:$!rows!))
@@ -975,7 +1042,8 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
                 for (auto& arg : args)
                     if (arg.t == VT::Pair && arg.s == at.name) { gotArg = true; break; }
             if (!(at.def || at.hasDefVal || gotArg)) continue;
-            Value cur = od->attrs.count(at.name) ? od->attrs[at.name] : Value::any();
+            auto cit = od->attrs.find(attrStoreKey(attrs.chain, ci2, at, slotBuf));
+            Value cur = cit != od->attrs.end() ? cit->second : Value::any();
             bool defd = defined(cur);
             if ((at.defConstraint == 1 && !defd) || (at.defConstraint == 2 && defd))
                 throwTypedV("X::TypeCheck::Attribute::Default",
@@ -985,14 +1053,12 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
                             (at.defConstraint == 1 ? ":D but got " : ":U but got ") +
                             cur.typeName());
         }
-    }
     // `where {…}` attribute constraints hold at construction too:
     // a DEFINED slot value (arg-provided or defaulted) must satisfy
     // its attr's constraint (Date::Event's lat/lon bounds)
-    for (size_t ci2 = nChain; ci2-- > 0;)
         for (auto& at : chainAt(ci2)->attrs) {
             if (!at.where) continue;
-            auto wit = od->attrs.find(at.name);
+            auto wit = od->attrs.find(attrStoreKey(attrs.chain, ci2, at, slotBuf));
             if (wit == od->attrs.end() || !defined(wit->second)) continue;
             if (!attrWhereOk(at.where, wit->second))
                 throwTypedV("X::TypeCheck::Assignment", {{"got", wit->second}},
@@ -1001,13 +1067,13 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
         }
     // a SHAPED array attribute (`has @.a[3;3]`) is that shape,
     // filled from whatever it was given
-    for (size_t ci2 = nChain; ci2-- > 0;)
         for (auto& at : chainAt(ci2)->attrs) {
             if (!at.shape || at.sigil != '@') continue;
             std::vector<long long> dims = evalShapeDims(const_cast<Expr*>(at.shape));
             if (dims.empty()) continue;
             ValueList flat;
-            auto ait = od->attrs.find(at.name);
+            const std::string& slot = attrStoreKey(attrs.chain, ci2, at, slotBuf);
+            auto ait = od->attrs.find(slot);
             if (ait != od->attrs.end()) {
                 std::function<void(const Value&)> fl = [&](const Value& v) {
                     if (v.t == VT::Array && v.arr()) { for (auto& e : *v.arr()) fl(e); }
@@ -1022,17 +1088,22 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
                 throwTypedV("X::OutOfRange", {},
                             "Index " + std::to_string(cap) + " for dimension 1 out of range (must be 0.." +
                             std::to_string(cap - 1) + ")");
-            od->attrs[at.name] = makeShapedContainer(dims, at.type, &flat);
+            od->attrs[slot] = makeShapedContainer(dims, at.type, &flat);
         }
+    };
+    if (!attrs.turns) for (size_t ci2 = nChain; ci2-- > 0;) judge(ci2);
     Value self = Value::object(od);
     // bless does not re-run BUILD-from-new args the same way, but running
     // BUILD here matches the common `self.bless(:attr(...))` usage.
     // the lambda is passed as a pointer pair, not wrapped in a
     // std::function — see BuildStep
-    BuildStep reqStep{[](void* p, ClassInfo* rc) {
-                          (*static_cast<decltype(checkRequiredFor)*>(p))(rc);
-                      },
-                      &checkRequiredFor};
+    auto afterBuild = [&](ClassInfo* rc) {
+        checkRequiredFor(rc);
+        if (!attrs.turns || (rc->isRole && rc != ci.get())) return;
+        attrs.turn(rc);
+        for (size_t at = 0; at < nChain; at++) if (chainAt(at) == rc) { attrs.eachOfTurn(at, judge); break; }
+    };
+    BuildStep reqStep{[](void* p, ClassInfo* rc) { (*static_cast<decltype(afterBuild)*>(p))(rc); }, &afterBuild};
     runBuildChain(ci.get(), self, args, reqStep);
     maybeRegisterDestroy(self);
     return self;
