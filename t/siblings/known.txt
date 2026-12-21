@@ -292,11 +292,9 @@ start-return/sub-next
 subset-imported/anonymous-subset
 subset-imported/my-our-anonymous-subset-declarators
 subset-imported/parametric-names-with-imported-short-name
-subset-imported/qualified-spelling
 subset-imported/smartmatch-of-typed-arrays-by-imported-name
 subset-imported/subset-of-imported-role-enum-subset
 subset-imported/subset-of-imported-subset
-subset-imported/subset-of-imported-subset-no-where
 subset-imported/typed-array-hash-parametric
 subset-imported/typed-array-smartmatch-imported
 subset-imported/typed-hash-imported
@@ -614,7 +612,6 @@ match-at-a-position/bare-pos-continues-from-the-last-match
 match-at-a-position/ignorecase-and-ignoremark
 match-at-a-position/nth-and-x-with-a-position
 match-at-a-position/the-code-in-a-pattern-runs-as-often
-hash-keys-come-and-go/a-binding-taken-before-the-delete
 hash-keys-come-and-go/a-container-passed-on-before-the-delete
 list-readers-in-place/first-whose-block-writes
 list-readers-in-place/range-first-without-a-matcher
@@ -809,8 +806,6 @@ operands-run-left-to-right/code-call
 operands-run-left-to-right/op-rev
 operands-run-left-to-right/op-revcat
 operands-run-left-to-right/var-then-call
-a-compiled-class-has-every-parent/diamond
-a-compiled-class-has-every-parent/type-tests
 a-class-is-built-at-its-turn/defined-default
 a-class-is-built-at-its-turn/shaped
 a-default-is-assigned-to-its-type/coerce-from
