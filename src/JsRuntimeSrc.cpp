@@ -2834,7 +2834,7 @@ function seedAttr(o, a, hooks) {
     const key = attrProp(a);
     let v = a.sigil === '@' ? mkArray([]) : a.sigil === '%' ? mkHash() : a.type ? (T[a.type] || (NATIVE_ZERO.test(a.type) ? 0 : a.type === 'str' ? '' : Any)) : Any;
     if ((a.sigil === '@' || a.sigil === '%') && a.type && T[a.type]) withOf(v, T[a.type]);   // has Str @.d: an Array[Str]
-    if (hooks && a.def) {
+    if (hooks && (a.def || a.required)) {
         if (a.sigil === '@') v.began = v.a; else if (a.sigil === '%') v.began = v.m;
         else {
             const plain = (x) => Object.defineProperty(o, key, { value: x, writable: true, enumerable: true, configurable: true });
@@ -2856,18 +2856,27 @@ function storeAttr(o, a, v) {
     else if (a.sigil === '%' && !(v instanceof RHash)) v = newHash(v);
     if ((a.sigil === '@' || a.sigil === '%') && a.type && T[a.type] && v && v.of === undefined) withOf(v, T[a.type]);
     if (a.coerce && a.type && T[a.type] && v !== Any && !(v instanceof RType)) v = coerce(T[a.type], v);   // `has IO::Path() $.p`
-    if (a.type && a.sigil === '$' && v !== Any && !(v instanceof RType) && !isa(v, a.type) && T[a.type]) {
-        throw new RakuError(`Type check failed in assignment to ${a.sigil}!${a.name}; expected ${a.type} but got ${typeName(v)} (${raku(v)})`, 'X::TypeCheck::Assignment');
-    }
-    o[attrProp(a)] = v;
+    o[attrProp(a)] = checkAttr(a, v);
+}
+// What `$!x = v` holds: a Nil resets to the declared type, and anything else
+// must be of it. (a native type is not in T, and is not asked)
+function checkAttr(a, v) {
+    const wasNil = v === Nil, type = a.sigil === '&' ? 'Callable' : a.sigil === '$' ? a.type : '';
+    if (!type || !T[type]) return wasNil && a.sigil === '$' ? Any : v;
+    if (wasNil) v = T[type];
+    const def = a.sigil === '$' ? a.smiley || 0 : 0;
+    const ok = wasNil || isa(v, type) || (a.sigil === '&' && v instanceof RObj && v.ty.findUser('CALL-ME'));
+    if (ok && (!def || (def === 1) === defined(v))) return v;
+    throw new RakuError(`Type check failed in assignment to ${a.sigil}!${a.name}; expected ${type}${def === 1 ? ':D' : def === 2 ? ':U' : ''} but got ${typeName(v)} (${defined(v) ? raku(v) : typeName(v)})` +
+        (def === 1 && v === T[type] ? ' (perhaps Nil was assigned to a :D which had no default?)' : ''), 'X::TypeCheck::Assignment');
 }
 function buildLevel(o, ty, named, hooks) {
     const buildM = ty.methods.BUILD, tweak = ty.methods.TWEAK;
     if (buildM) buildM(o, new RNamed(named));
     const given = (a) => !buildM && (a.pub || a.built) && !a.notBuilt && named.has(a.name);
+    for (const a of ty.attrs) if (given(a)) storeAttr(o, a, named.get(a.name));
     for (const a of ty.attrs) {
-        if (given(a)) storeAttr(o, a, named.get(a.name));
-        else if (a.required && !a.def && !buildM) throw new RakuError(`The attribute '${a.sigil}!${a.name}' is required, but you did not provide a value for it.`, 'X::Attribute::Required');
+        if (a.required && !given(a) && !buildM && !(hooks && attrWritten(o, a))) throw new RakuError(`The attribute '${a.sigil}!${a.name}' is required, but you did not provide a value for it.`, 'X::Attribute::Required');
     }
     for (const a of ty.attrs) if (a.def && !given(a) && !(hooks && attrWritten(o, a))) storeAttr(o, a, a.def(o));
     if (tweak) tweak(o, new RNamed(named));
@@ -2879,7 +2888,7 @@ function cloneObj(o, ...args) {
         for (const k of Object.keys(o)) if (k !== 'ty') c[k] = o[k];
         for (const t of o.ty.mro) for (const a of t.attrs) if (a.pub && named.has(a.name)) {   // in every class that has a public one
             const v = named.get(a.name);
-            c[attrProp(a)] = a.sigil === '@' ? newArray(v) : a.sigil === '%' ? newHash(v) : v;
+            c[attrProp(a)] = a.sigil === '@' ? newArray(v) : a.sigil === '%' ? newHash(v) : checkAttr(a, v);
         }
         return c;
     }
@@ -2940,7 +2949,8 @@ function autothread(fn, args, off, mask, keys) {
         for (let i = off; i < n; i++) {
             const j = args[i];
             if (!(j instanceof RJunction) || (mask !== null && mask[i - off] !== '1')) continue;
-            if ((pass === 0) !== (j.kind === 'all' || j.kind === 'none')) continue;
+)RKJS",
+R"RKJS(            if ((pass === 0) !== (j.kind === 'all' || j.kind === 'none')) continue;
             return threadOver(j, x => { const a = args.slice(); a[i] = x; return fn(...a); });
         }
     if (nm && keys) for (const k of keys) {
@@ -2955,8 +2965,7 @@ function anyJunction(args) {
 }
 function threadOver(j, call) {
     const rs = j.items.map(call);
-)RKJS",
-R"RKJS(    return rs.some(r => r instanceof Promise) ? Promise.all(rs).then(v => new RJunction(j.kind, v)) : new RJunction(j.kind, rs);
+    return rs.some(r => r instanceof Promise) ? Promise.all(rs).then(v => new RJunction(j.kind, v)) : new RJunction(j.kind, rs);
 }
 // a code value (anonymous sub, typed pointy block) that autothreads: the
 // wrapper is what callers see, so it keeps the closure's arity
@@ -3152,15 +3161,15 @@ function dateNew(ty, args) {
     return new RDate(ty, new Date(Date.UTC(g('year'), (named.has('month') ? g('month') : 1) - 1, named.has('day') ? g('day') : 1, g('hour'), g('minute'), g('second'))), fmt);
 }
 // --- IO shells; the host adapter (70-host.js) does the work ---------------------------
-// cwd: the $*CWD the path was made under, which a relative one keeps meaning
+)RKJS",
+R"RKJS(// cwd: the $*CWD the path was made under, which a relative one keeps meaning
 // after a chdir, as in Rakudo (Codex review 2026-11-14, finding 09)
 class RIOPath { constructor(path, cwd) { this.path = path; this.cwd = cwd !== undefined ? cwd : (typeof host === 'object' && host ? host.cwd : undefined); } }
 class RIOHandle { constructor(kind, path) { this.kind = kind; this.path = path; this.buf = ''; this.pos = 0; this.eof = false; this.lines = null; } }
 
 Object.assign(R, {
     RScalar, die, failure, fail, sink, exc, isControl, excMessage, excType, excPayload, mkExType, rethrow, warn, TakeCtl, take, gather, gatherEager,
-)RKJS",
-R"RKJS(    defClass, construct, buildObj, cloneObj, enumType, enumFromKeys, enumFromValue, attrGet, attrSet, named, splitArgs, autothread, anyJunction, atWrap, namedArg, namedHash, checkNamed,
+    defClass, construct, buildObj, cloneObj, enumType, enumFromKeys, enumFromValue, attrGet, attrSet, named, splitArgs, autothread, anyJunction, atWrap, namedArg, namedHash, checkNamed,
     tooMany, tooFew, arityError, notAny, typeCheck, typeMatches, noMatch, RCapture, capture, RSetty, mkSetty, toSetty, setOp, setRel, elem,
     RVersion, RDate, dateNew, RIOPath, RIOHandle, EMPTY_MAP,
 });
@@ -3354,15 +3363,15 @@ function radix(base, sv) {
 function qqww(flags, list) { flags = str(flags); const out = []; let k = 1; for (const x of itemsOf(list)) { const f = flags[k++]; if (f === 's' || f === 'w') { for (const w of str(x).split(/\s+/)) if (w !== '') out.push(f === 's' ? val(w) : w); } else if (f === 'v') out.push(val(str(x))); else out.push(x); } return flags[0] === 'c' && out.length === 1 ? out[0] : mkList(out); }
 function radixList(base, ...digits) { const bb = BigInt(Number(toInt(base))); let v = 0n; for (const d of digits) { if (d instanceof RNamed) continue; for (const x of itemsOf(d)) v = v * bb + BigInt(toInt(x)); } return normBig(v); }
 // val(Str): an allomorph when the string spells a number, else the string; MAIN's arguments come this way
-function val(s) { s = str(s); try { if (s === '') return new RAllo(0, '');   /* val("") is IntStr(0, "") — an empty `--opt=` value, an empty %*ENV entry */ if (s.trim() === '') return s; const n = strToNumeric(s); return new RAllo(n, s); } catch (e) { return s; } }
+)RKJS",
+R"RKJS(function val(s) { s = str(s); try { if (s === '') return new RAllo(0, '');   /* val("") is IntStr(0, "") — an empty `--opt=` value, an empty %*ENV entry */ if (s.trim() === '') return s; const n = strToNumeric(s); return new RAllo(n, s); } catch (e) { return s; } }
 function pick(v, n) { return countFirst(v, n) ? pickFrom(n, v) : pickFrom(v, n); }
 function roll(v, n) { return countFirst(v, n) ? rollFrom(n, v) : rollFrom(v, n); }
 function categorize(f, v, ...a) { return categorizeList(v, f, nm(a).get("as")); }
 function classify(f, v, ...a) { return classifyList(v, f, nm(a).get("as")); }
 function reduce(f, ...items) { return reduceList(f, items.length === 1 ? items[0] : mkList(items)); }
 function produce(f, ...items) { return produceList(f, items.length === 1 ? items[0] : mkList(items)); }
-)RKJS",
-R"RKJS(function anyJ(...items) { return junction('any', items.length === 1 ? items[0] : mkList(items)); }
+function anyJ(...items) { return junction('any', items.length === 1 ? items[0] : mkList(items)); }
 function allJ(...items) { return junction('all', items.length === 1 ? items[0] : mkList(items)); }
 function noneJ(...items) { return junction('none', items.length === 1 ? items[0] : mkList(items)); }
 function oneJ(...items) { return junction('one', items.length === 1 ? items[0] : mkList(items)); }
@@ -3526,7 +3535,8 @@ function seqOp(items, endv, exclusive) {
         else throw new RakuError('Unable to deduce arithmetic or geometric sequence from: ' + starts.map(str).join(','));
     }
     const arity = genFn.arity !== undefined ? genFn.arity : genFn.length;
-    const wantsAll = genFn.slurpy;
+)RKJS",
+R"RKJS(    const wantsAll = genFn.slurpy;
     // A numeric sequence stops when it PASSES the endpoint, not only when it
     // lands on it: `1, 3 ...^ 2` is `(1)`, because 3 is already past 2. Without
     // this the step steps straight over the limit and the sequence never ends.
@@ -3542,8 +3552,7 @@ function seqOp(items, endv, exclusive) {
             yield s; hist.push(s); prev = s;
         }
         for (;;) {
-)RKJS",
-R"RKJS(            let nx;
+            let nx;
             if (wantsAll) nx = genFn(...hist);
             else if (arity <= 0) nx = genFn();
             else nx = genFn(...hist.slice(-arity));
@@ -3640,13 +3649,13 @@ M(T.Mu, {
     // The length of the '-'-prefixed binary string answered 1 and 9.
     'msb': (s) => { const b = big(s); return b === 0n ? Nil : b < 0n ? bigBitLength(-b - 1n) : bigBitLength(b) - 1; },
     // b & -b keeps only the lowest set bit — for a negative b too, since BigInt
-    // bitwise ops are two's complement. Shifting one bit per step made
+)RKJS",
+R"RKJS(    // bitwise ops are two's complement. Shifting one bit per step made
     // (1 +< 1_000_000).lsb take 5.7 s.
     'lsb': (s) => { const b = big(s); return b === 0n ? Nil : bigBitLength(b & -b) - 1; },
     'Complex': (s) => new RComplex(toFloat(s), 0), 're': (s) => s instanceof RComplex ? mkNum(s.re) : toNumeric(s), 'im': (s) => s instanceof RComplex ? mkNum(s.im) : 0,
     'Range': (s) => range(0, s, false, true), 'succ': (s) => inc(s), 'pred': (s) => dec(s), 'grep-index': (s, f) => { const out = []; let i = 0; const t = matcherOf(f); for (const x of iter(s)) { if (t(x)) out.push(i); i++; } return mkSeq(out); },
-)RKJS",
-R"RKJS(    'first-index': (s, f) => { let i = 0; const t = matcherOf(f); for (const x of iter(s)) { if (t(x)) return i; i++; } return Nil; }, 'last-index': (s, f) => { const a = arr(s); const t = matcherOf(f); for (let i = a.length - 1; i >= 0; i--) if (t(a[i])) return i; return Nil; },
+    'first-index': (s, f) => { let i = 0; const t = matcherOf(f); for (const x of iter(s)) { if (t(x)) return i; i++; } return Nil; }, 'last-index': (s, f) => { const a = arr(s); const t = matcherOf(f); for (let i = a.length - 1; i >= 0; i--) if (t(a[i])) return i; return Nil; },
     'sort-by': (s, f) => sortList(s, f), 'maxpairs': (s) => { const ps = arr(pairsOf(s)); if (!ps.length) return mkSeq([]); const m = maxOf(ps.map(p => p.v)); return mkSeq(ps.filter(p => cmpNum(p.v, m) === 0)); }, 'minpairs': (s) => { const ps = arr(pairsOf(s)); if (!ps.length) return mkSeq([]); const m = minOf(ps.map(p => p.v)); return mkSeq(ps.filter(p => cmpNum(p.v, m) === 0)); },
     'total': (s) => s instanceof RSetty ? s.total() : sumList(s), 'Slip': (s) => mkSlip(itemsOf(s).slice()), 'STORE': (s, v) => { if (s instanceof RList) assignArray(s, v); else if (s instanceof RHash) assignHash(s, v); return s; },
     'sink': (s) => Nil, 'dd': (s) => dd(s), 'is-prime': (s) => isPrime(s), 'sqrt': (s) => sqrt(s), 'roots': (s, n) => { const k = Number(toInt(n)); const r = Math.pow(toFloat(s), 1 / k); return mkList(Array.from({ length: k }, (_, i) => { const th = 2 * Math.PI * i / k; return new RComplex(r * Math.cos(th), r * Math.sin(th)); })); },
@@ -3697,10 +3706,10 @@ M(T.Whatever, { gist: () => '*', raku: () => '*', Str: () => '*' });
 M(T.Junction, { gist: (s) => junctionGist(s), Str: (s) => junctionStr(s), raku: (s) => junctionRaku(s), Bool: (s) => junctionBool(s), 'defined': (s) => new RJunction(s.kind, s.items.map(defined)), 'so': (s) => junctionBool(s), 'not': (s) => !junctionBool(s), 'eigenstates': (s) => mkList(s.items), 'THREAD': (s, f) => new RJunction(s.kind, s.items.map(f)) });
 M(T.Exception, { message: (s) => excMessage(s), Str: (s) => excMessage(s), gist: (s) => excMessage(s), throw: (s) => { throw s; }, rethrow: (s) => { throw s; }, resume: (s) => Nil, 'backtrace': (s) => mkList([]), 'payload': (s) => excPayload(s), 'Bool': (s) => true, 'defined': (s) => true, 'WHAT': (s) => excType(s), 'raku': (s) => raku(s), 'Failure': (s) => failure(s), 'fail': (s) => failure(s), 'name': (s) => excType(s).name });
 M(T.Failure, { Bool: (s) => { s.handled = true; return false; }, defined: (s) => { s.handled = true; return false; }, exception: (s) => s.err, message: (s) => s.err.message, handled: (s) => s.handled, Str: (s) => { throw s.err; }, gist: (s) => '(HANDLED) ' + s.err.message, throw: (s) => { throw s.err; }, 'so': (s) => { s.handled = true; return false; }, 'not': (s) => { s.handled = true; return true; }, 'sink': (s) => { throw s.err; }, 'Numeric': (s) => { throw s.err; }, 'Int': (s) => { throw s.err; }, 'self': (s) => { throw s.err; }, 'elems': (s) => { throw s.err; }, 'list': (s) => { throw s.err; }, 'Exception': (s) => s.err, 'WHAT': (s) => T.Failure, 'gistseen': (s) => gist(s), 'perl': (s) => raku(s.err), 'raku': (s) => raku(s.err), 'mess': (s) => s.err.message, 'payload': (s) => excPayload(s.err) });
-M(T.Setty, { elems: (s) => s.m.size, total: (s) => s.total(), keys: (s) => mkSeq(s.keysList()), values: (s) => mkSeq(s.valuesList()), kv: (s) => kvOf(s), pairs: (s) => mkSeq(s.pairsList()), list: (s) => mkList(s.listItems()), List: (s) => mkList(s.listItems()), Str: (s) => s.Str(), gist: (s) => s.gist(), raku: (s) => s.raku(), Bool: (s) => s.m.size > 0,
-    'AT-KEY': (s, k) => s.get(k), 'EXISTS-KEY': (s, k) => s.has(k), 'ASSIGN-KEY': (s, k, v) => s.set(k, v), 'DELETE-KEY': (s, k) => s.delete(k), 'grab': (s, n) => { const r = pickFrom(mkList(s.keysList()), n); for (const x of (n === undefined ? [r] : arr(r))) s.delete(x); return r; }, 'grabpairs': (s, n) => { const ps = pickFrom(mkList(s.pairsList()), n); for (const p of (n === undefined ? [ps] : arr(ps))) s.delete(p.k); return ps; },
 )RKJS",
-R"RKJS(    'pick': (s, n) => pickFrom(mkList(s.keysList()), n), 'roll': (s, n) => rollFrom(mkList(s.keysList()), n), 'Set': (s) => toSetty(s, T.Set), 'Bag': (s) => toSetty(s, T.Bag), 'Mix': (s) => toSetty(s, T.Mix), 'SetHash': (s) => toSetty(s, T.SetHash), 'BagHash': (s) => toSetty(s, T.BagHash), 'MixHash': (s) => toSetty(s, T.MixHash), 'Hash': (s) => { const h = new RHash(); for (const e of s.m.values()) h.m.set(str(e.v), e.n); return h; }, 'hash': (s) => { const h = new RHash(); for (const e of s.m.values()) h.m.set(str(e.v), e.n); return h; },
+R"RKJS(M(T.Setty, { elems: (s) => s.m.size, total: (s) => s.total(), keys: (s) => mkSeq(s.keysList()), values: (s) => mkSeq(s.valuesList()), kv: (s) => kvOf(s), pairs: (s) => mkSeq(s.pairsList()), list: (s) => mkList(s.listItems()), List: (s) => mkList(s.listItems()), Str: (s) => s.Str(), gist: (s) => s.gist(), raku: (s) => s.raku(), Bool: (s) => s.m.size > 0,
+    'AT-KEY': (s, k) => s.get(k), 'EXISTS-KEY': (s, k) => s.has(k), 'ASSIGN-KEY': (s, k, v) => s.set(k, v), 'DELETE-KEY': (s, k) => s.delete(k), 'grab': (s, n) => { const r = pickFrom(mkList(s.keysList()), n); for (const x of (n === undefined ? [r] : arr(r))) s.delete(x); return r; }, 'grabpairs': (s, n) => { const ps = pickFrom(mkList(s.pairsList()), n); for (const p of (n === undefined ? [ps] : arr(ps))) s.delete(p.k); return ps; },
+    'pick': (s, n) => pickFrom(mkList(s.keysList()), n), 'roll': (s, n) => rollFrom(mkList(s.keysList()), n), 'Set': (s) => toSetty(s, T.Set), 'Bag': (s) => toSetty(s, T.Bag), 'Mix': (s) => toSetty(s, T.Mix), 'SetHash': (s) => toSetty(s, T.SetHash), 'BagHash': (s) => toSetty(s, T.BagHash), 'MixHash': (s) => toSetty(s, T.MixHash), 'Hash': (s) => { const h = new RHash(); for (const e of s.m.values()) h.m.set(str(e.v), e.n); return h; }, 'hash': (s) => { const h = new RHash(); for (const e of s.m.values()) h.m.set(str(e.v), e.n); return h; },
     'clone': (s) => s.clone(), 'minpairs': (s) => { const ps = s.pairsList(); if (!ps.length) return mkSeq([]); const m = minOf(ps.map(p => p.v)); return mkSeq(ps.filter(p => cmpNum(p.v, m) === 0)); }, 'maxpairs': (s) => { const ps = s.pairsList(); if (!ps.length) return mkSeq([]); const m = maxOf(ps.map(p => p.v)); return mkSeq(ps.filter(p => cmpNum(p.v, m) === 0)); }, 'antipairs': (s) => mkSeq(s.pairsList().map(p => pair(p.v, p.k))), 'invert': (s) => mkSeq(s.pairsList().map(p => pair(p.v, p.k))), 'Int': (s) => s.m.size, 'Numeric': (s) => s.m.size, 'sort': (s, f) => sortList(mkList(s.listItems()), f), 'map': (s, f) => mapList(mkList(s.listItems()), f), 'flatmap': (s, f) => flatmapList(mkList(s.listItems()), f), 'grep': (s, f) => grepList(mkList(s.listItems()), f), 'iterator': (s) => s.listItems()[Symbol.iterator](), 'first': (s, ...a) => firstOf(mkList(s.listItems()), posArgs(a)[0], nm(a)), 'sum': (s) => sumList(mkList(s.listItems())), 'join': (s, sep) => joinList(mkList(s.listItems()), sep), 'elem': (s, v) => s.has(v), 'add': (s, ...v) => { for (const x of v) s.add(x); return s; } });
 M(T.Version, { Str: (s) => s.Str(), gist: (s) => 'v' + s.Str(), raku: (s) => /^\d/.test(s.Str()) ? 'v' + s.Str() : "Version.new('" + s.Str() + "')", parts: (s) => mkList(s.parts), 'ACCEPTS': (s, v) => v instanceof RVersion && v.accepts(s), 'Bool': (s) => true });
 M(T.Capture, { list: (s) => mkList(s.pos), hash: (s) => namedHash(s.named), elems: (s) => s.pos.length, gist: (s) => s.gist(), raku: (s) => s.raku(), Str: (s) => s.Str(), 'AT-POS': (s, i) => aget(s, i), 'AT-KEY': (s, k) => hget(s, k), 'keys': (s) => mkList(Array.from({ length: s.pos.length }, (_, i) => i).concat(Array.from(s.named.keys()))), 'Capture': (s) => s, 'Bool': (s) => s.pos.length > 0 || s.named.size > 0 });
@@ -3734,7 +3743,8 @@ const TYPE_METHODS = {
 };
 function mc(inv, name, ...args) {
     // a JS::Object: its own property or method first, then the handle's methods
-    if (inv instanceof RJsObj) {
+)RKJS",
+R"RKJS(    if (inv instanceof RJsObj) {
         const target = inv.v;
         if (target != null && (name in Object(target))) return jsCall(inv, name, args);
         const m = JsObjectT.methods[name]; if (m) return m(inv, ...args);
@@ -3747,8 +3757,7 @@ function mc(inv, name, ...args) {
         if (name === 'new') return jsNew(inv.__js, args);
         if (name in inv.__js) return jsCall(inv.__js, name, args);
     }
-)RKJS",
-R"RKJS(    if (inv instanceof RJunction && name === 'defined') return junctionBool(new RJunction(inv.kind, inv.items.map(x => defined(x))));   // .defined threads, then collapses
+    if (inv instanceof RJunction && name === 'defined') return junctionBool(new RJunction(inv.kind, inv.items.map(x => defined(x))));   // .defined threads, then collapses
     if (inv instanceof RJunction && name === 'DEFINITE') return true;   // the junction itself is an instance
     if (inv instanceof RJunction && name !== 'gist' && name !== 'Str' && name !== 'raku' && name !== 'Bool' && name !== 'so' && name !== 'not' && name !== 'defined' && name !== 'WHAT' && name !== 'eigenstates') {
         return new RJunction(inv.kind, inv.items.map(x => mc(x, name, ...args)));
@@ -3870,7 +3879,8 @@ const dateParts = {
     'days-in-month': (s) => new Date(Date.UTC(s.d.getUTCFullYear(), s.d.getUTCMonth() + 1, 0)).getUTCDate(),
     'is-leap-year': (s) => isLeap(s.d.getUTCFullYear()),
     'weekday-of-month': (s) => Math.floor((s.d.getUTCDate() - 1) / 7) + 1,
-    // .iso(), not .Str(): these two name the ISO form and never format
+)RKJS",
+R"RKJS(    // .iso(), not .Str(): these two name the ISO form and never format
     'yyyy-mm-dd': (s) => s.iso().slice(0, 10),
     // with no formatter of its own a Dateish answers the Callable TYPE object —
     // the attribute's declared type, not a bare Any
@@ -3880,8 +3890,7 @@ M(T.Date, dateParts); M(T.DateTime, dateParts);
 M(T.Instant, { 'to-posix': (s) => mkList([toFloat(s), false]) });
 // %h.classify-list(&mapper, @items) / .categorize-list: fill the hash in place; an Array mapper looks the item up
 M(T.Hash, {
-)RKJS",
-R"RKJS(    'classify-list': (h, f, ...items) => { const key = f instanceof RList ? (x => aget(f, Number(toInt(x)))) : f; for (const x of spliceSlips(items.flatMap(i => i instanceof RList || i instanceof RSeq || i instanceof RRange ? arr(i) : [i]))) classifyInto(h, key(x), x); return h; },
+    'classify-list': (h, f, ...items) => { const key = f instanceof RList ? (x => aget(f, Number(toInt(x)))) : f; for (const x of spliceSlips(items.flatMap(i => i instanceof RList || i instanceof RSeq || i instanceof RRange ? arr(i) : [i]))) classifyInto(h, key(x), x); return h; },
     'categorize-list': (h, f, ...items) => { const key = f instanceof RList ? (x => aget(f, Number(toInt(x)))) : f; for (const x of spliceSlips(items.flatMap(i => i instanceof RList || i instanceof RSeq || i instanceof RRange ? arr(i) : [i]))) for (const kk of itemsOf(key(x))) classifyInto(h, kk, x); return h; },
 });
 // a list key nests: %h.classify-list([['a','b']], …) → {a => {b => [...]}}
@@ -4023,13 +4032,13 @@ if (IS_NODE && nodeRequire) {
     // Named per operation, as the interpreter names them — X::IO::Open and the
     // rest are engine names parented to X::AdHoc (see EX_PARENT), so `when
     // X::AdHoc` still fires while .^name says which call failed. EEXIST picks
-    // its own name the way the interpreter's :createonly / :x arms do.
+)RKJS",
+R"RKJS(    // its own name the way the interpreter's :createonly / :x arms do.
     const openFailed = (path, e, ty) => new RakuError(`Failed to open file ${path}: ${errText(e)}`,
         e && e.code === 'EEXIST' ? (ty === 'X::IO::Spurt' ? 'X::IO::Exists' : 'X::IO::Exclusive') : (ty || 'X::IO::Open'));
     host.slurp = (p, ...a) => { try { return fs.readFileSync(str(p), 'utf8'); } catch (e) { throw openFailed(str(p), e); } };
     // a write that cannot land answers a Failure, never a quiet true (issue #71)
-)RKJS",
-R"RKJS(    host.spurt = (p, content, ...a) => { const named = nm(a); const opts = truthy(named.get('append')) ? { flag: 'a' } : truthy(named.get('createonly')) ? { flag: 'wx' } : {}; try { fs.writeFileSync(str(p), str(content), opts); } catch (e) { return failure(openFailed(str(p), e, 'X::IO::Spurt')); } return true; };
+    host.spurt = (p, content, ...a) => { const named = nm(a); const opts = truthy(named.get('append')) ? { flag: 'a' } : truthy(named.get('createonly')) ? { flag: 'wx' } : {}; try { fs.writeFileSync(str(p), str(content), opts); } catch (e) { return failure(openFailed(str(p), e, 'X::IO::Spurt')); } return true; };
     host.appendFile = (p, s) => { fs.appendFileSync(p, s); };
     host.exists = p => fs.existsSync(p);
     host.isFile = p => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } };
@@ -4213,7 +4222,8 @@ function mainArgs(argv) {
         if (a === '--') { for (i++; i < argv.length; i++) pos.push(argValue(argv[i])); break; }
         if (pos.length) { for (; i < argv.length; i++) pos.push(argValue(argv[i])); break; }
         if (a.length > 1 && (a[0] === '-' || a[0] === ':')) {
-            const rest = a[0] === ':' ? a.slice(1) : a[1] === '-' ? a.slice(2) : a.slice(1);
+)RKJS",
+R"RKJS(            const rest = a[0] === ':' ? a.slice(1) : a[1] === '-' ? a.slice(2) : a.slice(1);
             if (rest.length) {
                 if (rest[0] === '/') { addNamed(rest.slice(1), false); continue; }
                 const eq = rest.indexOf('=');
@@ -4225,8 +4235,7 @@ function mainArgs(argv) {
         pos.push(argValue(a));
     }
     const one = new Map();
-)RKJS",
-R"RKJS(    for (const [k, vs] of named) one.set(k, vs.length === 1 ? vs[0] : mkArray(vs));
+    for (const [k, vs] of named) one.set(k, vs.length === 1 ? vs[0] : mkArray(vs));
     return { pos, named: one };
 }
 
@@ -4472,7 +4481,8 @@ function main(body, opts) {
     try { r = body(); }
     catch (e) { code = reportUncaught(e); return finish(undefined); }
     // a coloured program (one that awaits) hands back a Promise: finish when it settles
-    if (r && typeof r.then === 'function') return r.then(v => finish(v), e => { code = reportUncaught(e); return finish(undefined); });
+)RKJS",
+R"RKJS(    if (r && typeof r.then === 'function') return r.then(v => finish(v), e => { code = reportUncaught(e); return finish(undefined); });
     return finish(r);
 }
 function reportUncaught(e) {
@@ -4481,8 +4491,7 @@ function reportUncaught(e) {
     if (e instanceof NextCtl) { host.stderr('next without loop construct\n'); return 1; }
     if (e instanceof RedoCtl) { host.stderr('redo without loop construct\n'); return 1; }
     // A `return` whose routine is no longer on the stack — a block holding a
-)RKJS",
-R"RKJS(    // `return` that is stored and called after the routine that made it has
+    // `return` that is stored and called after the routine that made it has
     // gone. The emitter tags the RetCtl with that routine's token and the
     // routine's own `try` catches it while it is live; reaching HERE means
     // nothing did. This used to answer 0, so the program stopped silently and
@@ -4693,7 +4702,8 @@ function toJs(v) {
             if (v instanceof RNum) return v.v;
             if (v instanceof RRat) return ratToFloat(v);
             if (v instanceof RList || v instanceof RSeq || v instanceof RRange) return arr(v).map(toJs);
-            if (v instanceof RSlip) return v.a.map(toJs);
+)RKJS",
+R"RKJS(            if (v instanceof RSlip) return v.a.map(toJs);
             if (v instanceof RHash) { const o = {}; for (const [k, x] of v.m) o[k] = toJs(x); return o; }
             if (v instanceof RPair) { const o = {}; o[str(v.k)] = toJs(v.v); return o; }
             if (v instanceof REnum) return toJs(v.val);
@@ -4701,8 +4711,7 @@ function toJs(v) {
             if (v instanceof RakuError) { const e = new Error(v.message); e.raku = v; return e; }
             if (v instanceof RComplex) return { re: v.re, im: v.im };
             if (v instanceof RDate) return new Date(v.d.getTime());
-)RKJS",
-R"RKJS(            if (v instanceof RIOPath) return v.path;
+            if (v instanceof RIOPath) return v.path;
             if (v instanceof RVersion) return v.Str();
             return v;   // a Raku object crosses as itself (identity)
     }
@@ -4897,14 +4906,14 @@ function failCtx(ctx, e) {
     if (ctx.kind === 'react') ctx.reject(e);
     else { const t = ctx.t; if (!t.closed) { if (t.quit) t.quit(e instanceof RakuError ? e : exc(e)); t.tap.close(); } }
 }
-function maybeDone(ctx) { if (!ctx.finished && ctx.bodyDone && ctx.pending === 0) finishCtx(ctx); }
+)RKJS",
+R"RKJS(function maybeDone(ctx) { if (!ctx.finished && ctx.bodyDone && ctx.pending === 0) finishCtx(ctx); }
 function runBody(ctx, body) {   // the body of a react or supply block, sync or async; DoneCtl ends it
     let r;
     try { r = withCtx(ctx, body); }
     catch (e) { if (e instanceof DoneCtl) { finishCtx(ctx); return; } if (isControl(e)) { failCtx(ctx, new RakuError('control exception escaped a react/supply block')); return; } failCtx(ctx, e); return; }
     const after = () => { ctx.bodyDone = true; maybeDone(ctx); };
-)RKJS",
-R"RKJS(    if (r && typeof r.then === 'function') r.then(after, e => { if (e instanceof DoneCtl) finishCtx(ctx); else failCtx(ctx, e); });
+    if (r && typeof r.then === 'function') r.then(after, e => { if (e instanceof DoneCtl) finishCtx(ctx); else failCtx(ctx, e); });
     else after();
 }
 function runProducer(sup, producer, t) {
@@ -5088,15 +5097,15 @@ M(ChannelT, {
 M(TapT, { close: (s) => s.close(), WHAT: (s) => TapT, gist: (s) => 'Tap.new', defined: (s) => true });
 M(VowT, { keep: (s, v) => s.p.keep(v === undefined ? true : v), 'break': (s, e) => s.p.break_(e === undefined ? new RakuError('Died') : e), WHAT: (s) => VowT });
 M(T.Promise, { vow: (s) => new RVow(s) });
-M(T.Any, { emit: (s) => emitVal(s) });
+)RKJS",
+R"RKJS(M(T.Any, { emit: (s) => emitVal(s) });
 Object.assign(TYPE_METHODS, {
     'from-list': (t, ...a) => t === SupplyT ? supplyFromList(slurpyOne(spliceSlips(a.filter(x => !(x instanceof RNamed))))) : Nil,   // (+@values: one array is its elements)
     'interval': (t, secs, delay) => t === SupplyT ? supplyInterval(secs, delay) : Nil,
 });
 // Lock. The host runs one piece of code at a time — a callback never preempts
 // another — so a lock has nothing to exclude: `protect` runs its block and
-)RKJS",
-R"RKJS(// answers its value, and `lock`/`unlock` hold nothing. Code written for
+// answers its value, and `lock`/`unlock` hold nothing. Code written for
 // threads (a cache filled under a lock) then runs here unchanged. A block that
 // AWAITS inside `protect` is not held across the wait; nothing here could be.
 const LockT = mkType('Lock', [T.Any]);
@@ -5296,7 +5305,8 @@ function ltmReach(n, from, ctx, depth) {
             if (lex) return ltmReach(lex.root, from, ctx, depth + 1);
             if (ctx.grammar && ctx.grammar.findUser(name)) return gapAt();
             let known = true;
-            for (const [p, l] of from) { const e = builtinRule(name, s, p); if (e === undefined) { known = false; break; } if (e >= 0) add(e, l); }
+)RKJS",
+R"RKJS(            for (const [p, l] of from) { const e = builtinRule(name, s, p); if (e === undefined) { known = false; break; } if (e >= 0) add(e, l); }
             return known ? { pos: out, gap: false } : gapAt();
         }
         default: return gapAt();   // Look, Code, VarMatch, Conj, CondRef
@@ -5307,8 +5317,7 @@ function ltmRank(kids, st, pos, syms) {
     const base = { s: st.s, grammar: st.ctx.grammar, sym: st.curSym };
     const ranked = [];
     kids.forEach((kid, i) => {
-)RKJS",
-R"RKJS(        const r = ltmReach(kid, new Map([[pos, 0]]), syms ? { ...base, sym: syms[i] } : base, 0);
+        const r = ltmReach(kid, new Map([[pos, 0]]), syms ? { ...base, sym: syms[i] } : base, 0);
         let end = -1, lit = 0;
         for (const [p, l] of r.pos) if (p > end || (p === end && l > lit)) { end = p; lit = l; }
         if (end >= 0) ranked.push({ i, end, lit });
@@ -5579,15 +5588,15 @@ function subrule(n, st, pos, k) {
     if (name === 'sym') { const sym = st.curSym; if (sym == null || !s.startsWith(sym, pos)) return false; const sub = new RMatch(s, pos, pos + sym.length); return record(sub, pos + sym.length); }
     if (n.rec) return callRule({ rx: st.rx, kind: st.rx.tree.ratchet ? 'token' : 'regex' }, name, n, st, pos, record);
     if (n.inline) return callRule({ rx: new RRegex(n.inline), kind: 'regex' }, name, n, st, pos, record);
-    // lexical `my regex NAME`, then the grammar's own rules, then a method, then the builtins
+)RKJS",
+R"RKJS(    // lexical `my regex NAME`, then the grammar's own rules, then a method, then the builtins
     const lex = namedRegexes.get(name);
     const rule = st.ctx.grammar ? findRule(st.ctx.grammar, name) : null;
     if (rule && !rule.proto) return callRule(rule, name, n, st, pos, record);
     if (st.ctx.grammar) {
         const cands = protoCandidates(st.ctx.grammar, name);
         if (cands.length) {
-)RKJS",
-R"RKJS(            const roots = cands.map(c => c.rule.mk ? { k: 'Code' } : c.rule.rx.root);   // a parameterized candidate has no static prefix
+            const roots = cands.map(c => c.rule.mk ? { k: 'Code' } : c.rule.rx.root);   // a parameterized candidate has no static prefix
             for (const i of ltmRank(roots, st, pos, cands.map(c => c.sym))) {
                 const c = cands[i];
                 const ok = callRule(c.rule, c.name, n, st, pos, (sub, q) => { sub.rule = c.name; sub.actualRule = c.name; return record(sub, q); }, c.sym);
@@ -5832,7 +5841,8 @@ function parseRxString(src, ic) {
     if (i < src.length) bad(`the character '${src[i]}'`);
     const tree = { root, ncaps }; if (icase) tree.icase = 1;
     return tree;
-}
+)RKJS",
+R"RKJS(}
 function runSearch(s, rxo, ctx, startPos) {
     const st = new RxState(s, rxo, ctx);
     for (let start = startPos; start <= s.length; start++) {
@@ -5840,8 +5850,7 @@ function runSearch(s, rxo, ctx, startPos) {
         let end = -1;
         let ok;
         try { ok = m(rxo.root, st, start, (q) => { end = q; return true; }); }
-)RKJS",
-R"RKJS(        catch (e) { throw e; }
+        catch (e) { throw e; }
         if (ok) {
             const mt = new RMatch(s, st.capFrom >= 0 ? st.capFrom : start, st.capTo >= 0 ? st.capTo : end);
             finishMatch(mt, st, rxo.tree);

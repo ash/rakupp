@@ -42,15 +42,17 @@ bool attrWritten(const ObjectData& od, const Value& slot, const ClassAttr& at);
 // So a default sees what the hooks before it did, and a parent's hook does not
 // see the child's part. begin() gives every attribute its value where no hook
 // can tell; where one could (`turns`) it gives each what it starts from, and
-// turn(c), called by the build chain between c's BUILD and its TWEAK, the rest.
+// turn(c, …), called by the build chain between c's BUILD and its TWEAK, the rest.
 struct Interpreter::AttrBuild {
     AttrBuild(Interpreter& I, const PRef<ObjectData>& od, const std::shared_ptr<ClassInfo>& ci, ValueList& args, bool hooksFollow);
     ~AttrBuild();
     AttrBuild(const AttrBuild&) = delete;
+    enum Pass { All, Seed, Given, Default };
     void begin();
-    void turn(ClassInfo* c);
+    void turn(ClassInfo* c, Pass p);   // (Given, then Default)
     // for runBuildChain, where nothing but turn() is to be done there
-    BuildStep step() { return turns ? BuildStep{[](void* p, ClassInfo* c) { static_cast<AttrBuild*>(p)->turn(c); }, this} : BuildStep{nullptr, nullptr}; }
+    BuildStep step() { return turns ? BuildStep{[](void* p, ClassInfo* c) {
+        for (Pass s : {Given, Default}) static_cast<AttrBuild*>(p)->turn(c, s); }, this} : BuildStep{nullptr, nullptr}; }
 
     // the levels filled on the turn of the class at level `at`: its own, and its roles'
     template <class F> void eachOfTurn(size_t at, F&& f) const {
@@ -103,7 +105,6 @@ private:
     bool selfEarlyMade = false;
 
     struct Scope;
-    enum Pass { All, Seed, Given, Default };
     bool givenAfterDefault(size_t at);
     bool ownsBuild(size_t i);
     void readArgs();

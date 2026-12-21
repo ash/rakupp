@@ -3115,7 +3115,7 @@ struct JsGen {
             string handlesTo; for (size_t i = 0; i < a.handlesTo.size(); i++) handlesTo += (i ? ", " : "") + jsStr(a.handlesTo[i]);
             const string prop = attrPropOf(c, a);
             attrs += (attrs.empty() ? "" : ", ") + string("{ name: ") + jsStr(a.name) + (prop == "a_" + mangleBody(a.name) ? "" : ", key: " + jsStr(prop)) + ", sigil: \"" + a.sigil + "\", pub: " + (a.pub ? "true" : "false") + ", rw: " + (a.rw || c->classRw ? "true" : "false") +
-                     ", required: " + (a.required ? "true" : "false") + ", built: " + (a.built ? "true" : "false") + (a.notBuilt ? ", notBuilt: true" : "") + (a.type.empty() ? "" : ", type: " + jsStr(a.type)) + (a.coerce ? ", coerce: true" : "") +
+                     ", required: " + (a.required ? "true" : "false") + ", built: " + (a.built ? "true" : "false") + (a.notBuilt ? ", notBuilt: true" : "") + (a.defConstraint ? ", smiley: " + std::to_string(a.defConstraint) : "") + (a.type.empty() ? "" : ", type: " + jsStr(a.type)) + (a.coerce ? ", coerce: true" : "") +
                      (def.empty() ? "" : ", def: " + def) + (handles.empty() ? "" : ", handles: [" + handles + "]") + (handlesTo.empty() ? "" : ", handlesTo: [" + handlesTo + "]") + " }";
         }
         string rules;

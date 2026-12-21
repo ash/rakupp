@@ -1,0 +1,198 @@
+=== str-in-int
+class A { has $.x; has Int $.y = $!x }; my $r = (try A.new(x => "no")) // $!.message; say $r; say A.new(x => 3).y
+=== exception-type
+class A { has $.x; has Int $.y = $!x }; try A.new(x => "no"); say $!.^name; say $!.got, $!.expected, $!.symbol
+=== int-in-str
+class A { has $.x; has Str $.y = $!x }; my $r = (try A.new(x => 5)) // $!.message; say $r
+=== int-in-num
+class A { has $.x; has Num $.y = $!x }; my $r = (try A.new(x => 5)) // $!.message; say $r; say A.new(x => 5e0).y
+=== num-in-rat
+class A { has $.x; has Rat $.y = $!x }; my $r = (try A.new(x => 5e0)) // $!.message; say $r
+=== int-in-cool
+class A { has $.x; has Cool $.y = $!x }; say A.new(x => 5).y, A.new(x => "s").y
+=== numeric-role
+class A { has $.x; has Numeric $.y = $!x; has Real $.z = $!x }; say A.new(x => 1.5).y; my $r = (try A.new(x => "s")) // $!.message; say $r
+=== allomorph
+class A { has Int $.y = +<5>; has Str $.s = <5>.Str; has Int $.i = <7> }; say A.new.y, A.new.s, A.new.i.^name
+=== undefined-any
+class A { has $.x; has Int $.y = $!x }; my $r = (try A.new) // $!.message; say $r
+=== a-type-object
+class A { has $.x; has Int $.y = $!x }; say A.new(x => Int).y; my $r = (try A.new(x => Str)) // $!.message; say $r
+=== nil
+class A { has $.x; has Int $.y = Nil; has Int $.z = do { Nil } }; my $a = A.new; say $a.y, $a.z
+=== nil-in-defined
+class A { method m { Nil }; has Int:D $.y = self.m }; my $r = (try A.new) // $!.message; say $r
+=== undefined-in-defined
+class A { has $.x; has Int:D $.y = $!x }; my $r = (try A.new(x => Int)) // $!.message; say $r; say A.new(x => 4).y
+=== undefined-in-defined-type
+class A { has $.x; has Int:D $.y = $!x }; try A.new(x => Int); say $!.^name; try A.new(x => "s"); say $!.^name, " ", $!.message
+=== defined-in-undefined
+class A { has $.x; has Int:U $.y = $!x }; my $r = (try A.new(x => 4)) // $!.message; say $r; say A.new(x => Int).y
+=== subset
+subset Even of Int where * %% 2; class A { has $.x; has Even $.y = $!x }; my $r = (try A.new(x => 3)) // $!.message; say $r; say A.new(x => 4).y
+=== subset-of-str
+subset Word of Str where /^\w+$/; class A { has $.x; has Word $.y = $!x }; my $r = (try A.new(x => "a b")) // $!.message; say $r; say A.new(x => "ab").y
+=== where-clause
+class A { has $.x; has Int $.y where * > 2 = $!x }; my $r = (try A.new(x => 1)) // $!.^name; say $r; say A.new(x => 4).y
+=== enum
+enum E <a b>; class A { has $.x; has E $.y = $!x }; my $r = (try A.new(x => 1)) // $!.message; say $r; say A.new(x => b).y
+=== a-class
+class P { }; class Q is P { }; class A { has $.x; has P $.y = $!x }; say A.new(x => Q.new).y.^name; my $r = (try A.new(x => 1)) // $!.message; say $r
+=== a-role
+role R { }; class Q does R { }; class A { has $.x; has R $.y = $!x }; say A.new(x => Q.new).y.^name; my $r = (try A.new(x => 1)) // $!.message; say $r
+=== a-mixin
+role R { }; class A { has R $.y = 5 but R; has Int $.z = 6 but R }; say A.new.y, A.new.z
+=== callable
+class A { has $.x; has Callable $.y = $!x }; say A.new(x => { 5 }).y.(); my $r = (try A.new(x => 1)) // $!.message; say $r
+=== code-sigil
+class A { has $.x; has &.y = $!x }; say A.new(x => { 5 }).y.(); my $r = (try A.new(x => 1)) // $!.message; say $r
+=== positional
+class A { has $.x; has Positional $.y = $!x }; say A.new(x => [1, 2]).y; my $r = (try A.new(x => 1)) // $!.message; say $r
+=== a-seq-in-positional
+class A { has Positional $.y = (1, 2).map(* + 1) }; my $r = (try A.new) // $!.^name; say $r
+=== a-seq-in-iterable
+class A { has Iterable $.y = (1, 2).map(* + 1); has Seq $.s = (1, 2).map(* + 1) }; say A.new.y.elems, A.new.s.elems
+=== associative
+class A { has $.x; has Associative $.y = $!x }; say A.new(x => { a => 1 }).y; my $r = (try A.new(x => 1)) // $!.^name; say $r
+=== array-in-list
+class A { has List $.y = [1, 2]; has Array $.z = [3] }; say A.new.y, A.new.z; class B { has Array $.z = (3, 4) }; my $r = (try B.new) // $!.^name; say $r
+=== parameterized
+class A { has Array[Int] $.y = Array[Int].new(1, 2) }; say A.new.y; class B { has Array[Int] $.y = [1, 2] }; my $r = (try B.new) // $!.^name; say $r
+=== junction
+class A { has $.x; has Int $.y = 1 | 2 }; my $r = (try A.new) // $!.^name; say $r; class B { has Junction $.y = 1 | 2; has Mu $.m = 1 | 2 }; say B.new.y, B.new.m
+=== a-failure
+class A { has Int $.y = self.f; method f { fail "oops" } }; try A.new; say $!.^name, so $!.message.contains("oops")
+=== a-failure-untyped
+class A { has $.y = self.f; method f { fail "oops" } }; my $a = A.new; say $a.y.defined
+=== native-int
+class A { has $.x; has int $.y = $!x }; my $r = (try A.new(x => "s")) // $!.message; say $r; say A.new(x => 4).y
+=== native-num
+class A { has $.x; has num $.y = $!x }; my $r = (try A.new(x => 4)) // $!.message; say $r; say A.new(x => 4e0).y
+=== native-str
+class A { has $.x; has str $.y = $!x }; my $r = (try A.new(x => 4)) // $!.message; say $r; say A.new(x => "s").y
+=== native-undefined
+class A { has $.x; has int $.y = $!x }; my $r = (try A.new(x => Int)) // $!.^name; say $r
+=== coerce
+class A { has $.x; has Int() $.y = $!x }; my $a = A.new(x => "5"); say $a.y.^name, $a.y; say A.new(x => "no").y.^name
+=== coerce-literal
+class A { has Int() $.y = "5"; has Str() $.s = 7; has Num() $.n = 3 }; my $a = A.new; say $a.y.^name, $a.s.^name, $a.n.^name
+=== coerce-from
+class A { has $.x; has Int(Str) $.y = $!x }; my $a = A.new(x => "5"); say $a.y.^name; my $r = (try A.new(x => 5.5)) // $!.^name; say $r
+=== coerce-defined
+class A { has $.x; has Int:D() $.y = $!x }; my $a = A.new(x => "5"); say $a.y.^name
+=== coerce-to-a-class
+class P { has $.v; method COERCE($v) { P.new(:$v) } }; class A { has P() $.y = 8 }; say A.new.y.^name, A.new.y.v
+=== coerce-path
+class A { has IO::Path() $.p = "a" ~ "b" }; say A.new.p.^name
+=== coerce-nil
+class A { has Int() $.y = Nil }; say A.new.y
+=== coerce-array
+class A { has $.x; has Array() $.y = $!x }; my $a = A.new(x => (1, 2)); say $a.y.^name, $a.y
+=== coerce-same
+class A { has Str() $.y = "a" ~ "b"; has Int() $.z = Int }; say A.new.y, A.new.z
+=== typed-array
+class A { has $.x; has Int @.y = @$!x }; my $r = (try A.new(x => [1, "s"])) // $!.message; say $r; say A.new(x => [1, 2]).y
+=== typed-hash
+class A { has $.x; has Int %.y = %$!x }; my $r = (try A.new(x => { a => "s" })) // $!.message; say $r; say A.new(x => { a => 2 }).y
+=== coerced-array
+class A { has Int() @.y = "1", "2" }; say A.new.y.map(*.^name)
+=== array-of-type
+class A { has Int @.y = 1, 2 }; say A.new.y.of, A.new.y
+=== given-instead
+class A { has Int $.y = "s".uc }; say A.new(y => 3).y; my $r = (try A.new) // $!.message; say $r
+=== private
+class A { has $.x; has Int $!y = $!x; method y { $!y } }; my $r = (try A.new(x => "s")) // $!.message; say $r; say A.new(x => 1).y
+=== is-built
+class A { has $.x; has Int() $!y is built = $!x; method y { $!y } }; say A.new(x => "4").y.^name, A.new(y => "5").y.^name
+=== rw
+class A { has $.x; has Int $.y is rw = $!x }; my $a = A.new(x => 1); $a.y = 2; say $a.y; my $r = (try A.new(x => "s")) // $!.message; say $r
+=== in-a-role
+role R { has $.x; has Int $.y = $!x; has Int() $.z = "7" }; class A does R { }; say A.new(x => 1).z.^name; my $r = (try A.new(x => "s")) // $!.message; say $r
+=== role-parameter-type
+role R[::T] { has $.x; has T $.y = $!x }; class A does R[Int] { }; say A.new(x => 1).y; my $r = (try A.new(x => "s")) // $!.message; say $r
+=== in-a-parent
+class A { has $.x; has Int $.y = $!x }; class B is A { has Str $.z = "s" }; my $r = (try B.new(x => "s")) // $!.message; say $r; say B.new(x => 1).z
+=== shadowed-in-a-child
+class A { has Int $.y = 3 }; class B is A { has Str $.y = "s" ~ "t" }; say B.new.y
+=== after-a-build
+class A { has $.x; has Int $.y = $!x; submethod BUILD(:$!x) { } }; my $r = (try A.new(x => "s")) // $!.message; say $r; say A.new(x => 1).y
+=== after-a-parents-tweak
+class A { has $.x; submethod TWEAK { $!x = "s" } }; class B is A { has Int $.y = self.x; has Int() $.z = "3" }; my $r = (try B.new) // $!.message; say $r
+=== bless
+class A { has $.x; has Int $.y = $!x; method new($x) { self.bless(:$x) } }; my $r = (try A.new("s")) // $!.message; say $r; say A.new(2).y
+=== with-array-parent
+class A is Array { has $.x = "s"; has Int $.y = $!x }; my $r = (try A.new) // $!.message; say $r
+=== with-hash-parent
+class A is Hash { has $.x = "5"; has Int() $.y = $!x }; say A.new.y.^name
+=== with-exception-parent
+class A is Exception { has $.x; has Int $.y = $!x }; my $r = (try A.new(x => "s")) // $!.message; say $r; say A.new(x => 1).y
+=== dot-equals-new
+class P { }; class A { has P $.y .= new; has Int $.i .= new; has Array $.a .= new(1, 2) }; my $a = A.new; say $a.y.^name, $a.i, $a.a
+=== block-default
+class A { has Int $.y = { 5 }() }; say A.new.y; class B { has Int $.y = do { "s" } }; my $r = (try B.new) // $!.message; say $r
+=== ternary
+class A { has $.f; has Int $.y = $!f ?? 1 !! "s" }; say A.new(f => True).y; my $r = (try A.new) // $!.message; say $r
+=== sub-call
+sub g($v) { $v }; class A { has Bool $.y = g(1) }; my $r = (try A.new) // $!.message; say $r
+=== dynamic-variable
+class A { has Int $.y = $*V }; { my $*V = 3; say A.new.y }; { my $*V = "s"; my $r = (try A.new) // $!.message; say $r }
+=== is-default
+class A { has Int $.y is default(4) = Nil }; say A.new.y; class B { has $.x; has Int $.y is default(4) = $!x }; my $r = (try B.new(x => "s")) // $!.message; say $r
+=== required-with-a-default
+class A { has $.x; has Int $.y is required = $!x }; my $r = (try A.new(x => 1)) // $!.^name; say $r
+=== any-and-mu
+class A { has Any $.a = 5; has Mu $.m = Mu; has $.n = Mu }; my $a = A.new; say $a.a, $a.m, $a.n
+=== mu-in-any
+class A { has Any $.a = self.m; method m { Mu } }; my $r = (try A.new) // $!.message; say $r
+=== int-overflowing-native
+class A { has int8 $.y = 100 + 100 }; say A.new.y
+=== datetime
+class A { has $.x; has Date $.d = $!x; has DateTime $.t = DateTime.new(0) }; say A.new(x => Date.new(2020, 1, 2)).d; my $r = (try A.new(x => 1)) // $!.message; say $r
+=== version-regex-pair
+class A { has Version $.v = v1.2; has Regex $.r = /a/; has Pair $.p = a => 1; has Range $.g = 1..3; has Set $.s = set(1); has Block $.b = { 5 } }; my $a = A.new; say $a.v, $a.p, $a.g, $a.s, $a.b.(); say "a" ~~ $a.r
+=== a-build-trait
+class A { has $.x; has Int $.y is built(False) = $!x }; my $r = (try A.new(x => "s")) // $!.message; say $r
+=== set-build
+class A { has $.x; has Int $.y }; A.^attributes[1].set_build(-> $s, $ { "s" }); my $r = (try A.new) // $!.^name; say $r
+=== stringy
+class A { has Stringy $.y = "a" ~ "b"; has Blob $.b = "a".encode }; say A.new.y, A.new.b.elems
+=== lazy-and-ranges
+class A { has Range $.r = 1 .. 3; has Iterable $.i = 1 .. 3; has Positional $.p = 1 .. 3 }; my $a = A.new; say $a.r, $a.i, $a.p
+=== caught-later-attribute-untouched
+my $c = 0; class A { has $.n = 1; has Int $.y = self.k; has $.z = $c++; method k { "s" } }; try A.new; say $c
+=== literal-of-another-type
+for 'Num $.n = 3', 'Str $.s = 5', 'Int $.i = "5"', 'Rat $.r = 1', 'Bool $.b = 1' { my $r = (try ("class { has $_ }.new").EVAL) // "refused"; say $r.gist.substr(0, 7) }
+=== code-undefined
+class A { has $.x; has &.y = $!x }; my $r = (try A.new) // $!.message; say $r; say A.new(x => Callable).y, A.new(x => Code).y
+=== code-nil
+class A { has &.y = Nil; has &.z }; say A.new.y, A.new(z => Nil).z, A.new(z => &say).z.name
+=== code-given
+class A { has &.y }; my $r = (try A.new(y => 5)) // $!.message; say $r; my $q = (try A.new(y => Any)) // $!.message; say $q
+=== code-cloned
+class A { has &.y }; my $r = (try A.new.clone(y => 5)) // $!.message; say $r; say A.new.clone(y => { 7 }).y.()
+=== code-user-callable
+class C does Callable { method CALL-ME { 8 } }; class A { has &.y = C.new; has &.z = &uc }; say A.new.y.(), A.new.z.("a")
+=== defined-given-undefined
+class A { has Int:D $.y = 1 }; my $r = (try A.new(y => Int)) // $!.message; say $r; my $q = (try A.new(y => Str)) // $!.message; say $q; my $n = (try A.new(y => Nil)) // $!.message; say $n
+=== undefined-literal
+for 'Int:U $.a = 42', 'Str:U $.a = "s"' { try "class { has $_ }.new".EVAL; say $!.^name }
+=== defined-by-a-build
+class A { has $.x; has Int:D $.y = 1; submethod BUILD(:$!y = 2) { } }; say A.new.y, A.new(y => 3).y
+=== undefined-by-a-build
+class A { has Int:D $.y is required; submethod BUILD(:$y) { $!y = $y } }; my $r = (try A.new) // $!.^name; say $r; say A.new(y => 3).y
+=== required-before-defaults
+class A { has $.x is required; has Int $.y = self.x; has $.z = say("ran") }; try A.new; say $!.^name; say A.new(x => 2).y
+=== required-after-the-default
+class A { has Int $.y = self.x; has $.x is required }; try A.new; say $!.^name
+=== required-and-a-bad-argument
+class A { has $.x is required; has Int $.y }; try A.new(y => "s"); say $!.^name; class B { has Int $.y; has $.x is required }; try B.new(y => "s"); say $!.^name
+=== required-in-a-role
+role R { has $.x is required }; class A does R { has Int $.y = self.x }; try A.new; say $!.^name; role S { has Int $.y = self.x }; class B does S { has $.x is required }; try B.new; say $!.^name
+=== required-in-a-child
+class A { has Int $.y = self.k; method k { 1 } }; class B is A { has $.x is required; method k { self.x } }; try B.new; say $!.^name
+=== required-in-a-parent
+class A { has $.x is required }; class B is A { has Int $.y = self.x }; try B.new; say $!.^name; say B.new(x => 3).y
+=== required-with-a-tweak
+class A { has $.x is required; has Int $.y = self.x; submethod TWEAK { $!x = 1 } }; try A.new; say $!.^name; say A.new(x => 3).y
+=== required-set-by-a-parents-hook
+class A { submethod TWEAK { self.set }; method set { } }; class B is A { has $!x is required; method set { $!x = 4 }; method v { $!x } }; my $r = (try B.new.v) // $!.^name; say $r

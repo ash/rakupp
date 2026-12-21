@@ -1,0 +1,350 @@
+=== str-in-int
+| Type check failed in assignment to $!y; expected Int but got Str ("no")
+| 3
+[exit 0]
+=== exception-type
+| X::TypeCheck::Assignment
+| no(Int)$!y
+[exit 0]
+=== int-in-str
+| Type check failed in assignment to $!y; expected Str but got Int (5)
+[exit 0]
+=== int-in-num
+| Type check failed in assignment to $!y; expected Num but got Int (5)
+| 5
+[exit 0]
+=== num-in-rat
+| Type check failed in assignment to $!y; expected Rat but got Num (5e0)
+[exit 0]
+=== int-in-cool
+| 5s
+[exit 0]
+=== numeric-role
+| 1.5
+| Type check failed in assignment to $!y; expected Numeric but got Str ("s")
+[exit 0]
+=== allomorph
+| 55IntStr
+[exit 0]
+=== undefined-any
+| Type check failed in assignment to $!y; expected Int but got Any (Any)
+[exit 0]
+=== a-type-object
+| (Int)
+| Type check failed in assignment to $!y; expected Int but got Str (Str)
+[exit 0]
+=== nil
+| (Int)(Int)
+[exit 0]
+=== nil-in-defined
+| Type check failed in assignment to $!y; expected Int:D but got Int (Int) (perhaps Nil was assigned to a :D which had no default?)
+[exit 0]
+=== undefined-in-defined
+| Type check failed in assignment to $!y; expected Int:D but got Int (Int) (perhaps Nil was assigned to a :D which had no default?)
+| 4
+[exit 0]
+=== undefined-in-defined-type
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment Type check failed in assignment to $!y; expected Int:D but got Str ("s")
+[exit 0]
+=== defined-in-undefined
+| Type check failed in assignment to $!y; expected Int:U but got Int (4)
+| (Int)
+[exit 0]
+=== subset
+| Type check failed in assignment to $!y; expected Even but got Int (3)
+| 4
+[exit 0]
+=== subset-of-str
+| Type check failed in assignment to $!y; expected Word but got Str ("a b")
+| ab
+[exit 0]
+=== where-clause
+| X::TypeCheck::Assignment
+| 4
+[exit 0]
+=== enum
+| Type check failed in assignment to $!y; expected E but got Int (1)
+| b
+[exit 0]
+=== a-class
+| Q
+| Type check failed in assignment to $!y; expected P but got Int (1)
+[exit 0]
+=== a-role
+| Q
+| Type check failed in assignment to $!y; expected R but got Int (1)
+[exit 0]
+=== a-mixin
+| 56
+[exit 0]
+=== callable
+| 5
+| Type check failed in assignment to $!y; expected Callable but got Int (1)
+[exit 0]
+=== code-sigil
+| 5
+| Type check failed in assignment to &!y; expected Callable but got Int (1)
+[exit 0]
+=== positional
+| [1 2]
+| Type check failed in assignment to $!y; expected Positional but got Int (1)
+[exit 0]
+=== a-seq-in-positional
+| X::TypeCheck::Assignment
+[exit 0]
+=== a-seq-in-iterable
+| 22
+[exit 0]
+=== associative
+| {a => 1}
+| X::TypeCheck::Assignment
+[exit 0]
+=== array-in-list
+| [1 2][3]
+| X::TypeCheck::Assignment
+[exit 0]
+=== parameterized
+| [1 2]
+| X::TypeCheck::Assignment
+[exit 0]
+=== junction
+| X::TypeCheck::Assignment
+| any(1, 2)any(1, 2)
+[exit 0]
+=== a-failure
+| X::TypeCheck::AssignmentTrue
+[exit 0]
+=== a-failure-untyped
+| False
+[exit 0]
+=== native-int
+| This type cannot unbox to a native integer: P6opaque, Str
+| 4
+[exit 0]
+=== native-num
+| This type cannot unbox to a native number: P6opaque, Int
+| 4
+[exit 0]
+=== native-str
+| This type cannot unbox to a native string: P6opaque, Int
+| s
+[exit 0]
+=== native-undefined
+| X::AdHoc
+[exit 0]
+=== coerce
+| Int5
+| Failure
+[exit 0]
+=== coerce-literal
+| IntStrNum
+[exit 0]
+=== coerce-from
+| Int
+| X::TypeCheck::Assignment
+[exit 0]
+=== coerce-defined
+| Int
+[exit 0]
+=== coerce-to-a-class
+| P8
+[exit 0]
+=== coerce-path
+| IO::Path
+[exit 0]
+=== coerce-nil
+| (Int)
+[exit 0]
+=== coerce-array
+| Array[1 2]
+[exit 0]
+=== coerce-same
+| ab(Int)
+[exit 0]
+=== typed-array
+| Type check failed for an element of @!y; expected Int but got Str ("s")
+| [1 2]
+[exit 0]
+=== typed-hash
+| Type check failed for an element of %!y; expected Int but got Str ("s")
+| {a => 2}
+[exit 0]
+=== coerced-array
+| (Int Int)
+[exit 0]
+=== array-of-type
+| (Int)[1 2]
+[exit 0]
+=== given-instead
+| 3
+| Type check failed in assignment to $!y; expected Int but got Str ("S")
+[exit 0]
+=== private
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+| 1
+[exit 0]
+=== is-built
+| IntInt
+[exit 0]
+=== rw
+| 2
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+[exit 0]
+=== in-a-role
+| Int
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+[exit 0]
+=== role-parameter-type
+| 1
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+[exit 0]
+=== in-a-parent
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+| s
+[exit 0]
+=== shadowed-in-a-child
+| st
+[exit 0]
+=== after-a-build
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+| 1
+[exit 0]
+=== after-a-parents-tweak
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+[exit 0]
+=== bless
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+| 2
+[exit 0]
+=== with-array-parent
+| []
+[exit 0]
+=== with-hash-parent
+| Int
+[exit 0]
+=== with-exception-parent
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+| 1
+[exit 0]
+=== dot-equals-new
+| P0[1 2]
+[exit 0]
+=== block-default
+| 5
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+[exit 0]
+=== ternary
+| 1
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+[exit 0]
+=== sub-call
+| Type check failed in assignment to $!y; expected Bool but got Int (1)
+[exit 0]
+=== dynamic-variable
+| 3
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+[exit 0]
+=== is-default
+| 4
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+[exit 0]
+=== required-with-a-default
+| X::Attribute::Required
+[exit 0]
+=== any-and-mu
+| 5(Mu)(Mu)
+[exit 0]
+=== mu-in-any
+| Type check failed in assignment to $!a; expected Any but got Mu (Mu)
+[exit 0]
+=== int-overflowing-native
+| -56
+[exit 0]
+=== datetime
+| 2020-01-02
+| Type check failed in assignment to $!d; expected Date but got Int (1)
+[exit 0]
+=== version-regex-pair
+| v1.2a => 11..3Set(1)5
+| ｢a｣
+[exit 0]
+=== a-build-trait
+| Type check failed in assignment to $!y; expected Int but got Str ("s")
+[exit 0]
+=== set-build
+| A.new(x => Any, y => Int)
+[exit 0]
+=== stringy
+| ab1
+[exit 0]
+=== lazy-and-ranges
+| 1..31..31..3
+[exit 0]
+=== caught-later-attribute-untouched
+| 0
+[exit 0]
+=== literal-of-another-type
+[exit 1 X::Attribute::NoPackage]
+=== code-undefined
+| Type check failed in assignment to &!y; expected Callable but got Any (Any)
+| (Callable)(Code)
+[exit 0]
+=== code-nil
+| (Callable)(Callable)say
+[exit 0]
+=== code-given
+| Type check failed in assignment to &!y; expected Callable but got Int (5)
+| Type check failed in assignment to &!y; expected Callable but got Any (Any)
+[exit 0]
+=== code-cloned
+| Type check failed in assignment to &!y; expected Callable but got Int (5)
+| 7
+[exit 0]
+=== code-user-callable
+| 8A
+[exit 0]
+=== defined-given-undefined
+| Type check failed in assignment to $!y; expected Int:D but got Int (Int) (perhaps Nil was assigned to a :D which had no default?)
+| Type check failed in assignment to $!y; expected Int:D but got Str (Str)
+| Type check failed in assignment to $!y; expected Int:D but got Int (Int) (perhaps Nil was assigned to a :D which had no default?)
+[exit 0]
+=== undefined-literal
+[exit 1 X::Attribute::NoPackage]
+=== defined-by-a-build
+| 23
+[exit 0]
+=== undefined-by-a-build
+| X::TypeCheck::Assignment
+| 3
+[exit 0]
+=== required-before-defaults
+| X::Attribute::Required
+| ran
+| 2
+[exit 0]
+=== required-after-the-default
+| X::Attribute::Required
+[exit 0]
+=== required-and-a-bad-argument
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+[exit 0]
+=== required-in-a-role
+| X::Attribute::Required
+| X::Attribute::Required
+[exit 0]
+=== required-in-a-child
+| X::TypeCheck::Assignment
+[exit 0]
+=== required-in-a-parent
+| X::Attribute::Required
+| 3
+[exit 0]
+=== required-with-a-tweak
+| X::Attribute::Required
+| 3
+[exit 0]
+=== required-set-by-a-parents-hook
+| 4
+[exit 0]

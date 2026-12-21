@@ -181,7 +181,7 @@ function seedAttr(o, a, hooks) {
     const key = attrProp(a);
     let v = a.sigil === '@' ? mkArray([]) : a.sigil === '%' ? mkHash() : a.type ? (T[a.type] || (NATIVE_ZERO.test(a.type) ? 0 : a.type === 'str' ? '' : Any)) : Any;
     if ((a.sigil === '@' || a.sigil === '%') && a.type && T[a.type]) withOf(v, T[a.type]);   // has Str @.d: an Array[Str]
-    if (hooks && a.def) {
+    if (hooks && (a.def || a.required)) {
         if (a.sigil === '@') v.began = v.a; else if (a.sigil === '%') v.began = v.m;
         else {
             const plain = (x) => Object.defineProperty(o, key, { value: x, writable: true, enumerable: true, configurable: true });
@@ -203,18 +203,27 @@ function storeAttr(o, a, v) {
     else if (a.sigil === '%' && !(v instanceof RHash)) v = newHash(v);
     if ((a.sigil === '@' || a.sigil === '%') && a.type && T[a.type] && v && v.of === undefined) withOf(v, T[a.type]);
     if (a.coerce && a.type && T[a.type] && v !== Any && !(v instanceof RType)) v = coerce(T[a.type], v);   // `has IO::Path() $.p`
-    if (a.type && a.sigil === '$' && v !== Any && !(v instanceof RType) && !isa(v, a.type) && T[a.type]) {
-        throw new RakuError(`Type check failed in assignment to ${a.sigil}!${a.name}; expected ${a.type} but got ${typeName(v)} (${raku(v)})`, 'X::TypeCheck::Assignment');
-    }
-    o[attrProp(a)] = v;
+    o[attrProp(a)] = checkAttr(a, v);
+}
+// What `$!x = v` holds: a Nil resets to the declared type, and anything else
+// must be of it. (a native type is not in T, and is not asked)
+function checkAttr(a, v) {
+    const wasNil = v === Nil, type = a.sigil === '&' ? 'Callable' : a.sigil === '$' ? a.type : '';
+    if (!type || !T[type]) return wasNil && a.sigil === '$' ? Any : v;
+    if (wasNil) v = T[type];
+    const def = a.sigil === '$' ? a.smiley || 0 : 0;
+    const ok = wasNil || isa(v, type) || (a.sigil === '&' && v instanceof RObj && v.ty.findUser('CALL-ME'));
+    if (ok && (!def || (def === 1) === defined(v))) return v;
+    throw new RakuError(`Type check failed in assignment to ${a.sigil}!${a.name}; expected ${type}${def === 1 ? ':D' : def === 2 ? ':U' : ''} but got ${typeName(v)} (${defined(v) ? raku(v) : typeName(v)})` +
+        (def === 1 && v === T[type] ? ' (perhaps Nil was assigned to a :D which had no default?)' : ''), 'X::TypeCheck::Assignment');
 }
 function buildLevel(o, ty, named, hooks) {
     const buildM = ty.methods.BUILD, tweak = ty.methods.TWEAK;
     if (buildM) buildM(o, new RNamed(named));
     const given = (a) => !buildM && (a.pub || a.built) && !a.notBuilt && named.has(a.name);
+    for (const a of ty.attrs) if (given(a)) storeAttr(o, a, named.get(a.name));
     for (const a of ty.attrs) {
-        if (given(a)) storeAttr(o, a, named.get(a.name));
-        else if (a.required && !a.def && !buildM) throw new RakuError(`The attribute '${a.sigil}!${a.name}' is required, but you did not provide a value for it.`, 'X::Attribute::Required');
+        if (a.required && !given(a) && !buildM && !(hooks && attrWritten(o, a))) throw new RakuError(`The attribute '${a.sigil}!${a.name}' is required, but you did not provide a value for it.`, 'X::Attribute::Required');
     }
     for (const a of ty.attrs) if (a.def && !given(a) && !(hooks && attrWritten(o, a))) storeAttr(o, a, a.def(o));
     if (tweak) tweak(o, new RNamed(named));
@@ -226,7 +235,7 @@ function cloneObj(o, ...args) {
         for (const k of Object.keys(o)) if (k !== 'ty') c[k] = o[k];
         for (const t of o.ty.mro) for (const a of t.attrs) if (a.pub && named.has(a.name)) {   // in every class that has a public one
             const v = named.get(a.name);
-            c[attrProp(a)] = a.sigil === '@' ? newArray(v) : a.sigil === '%' ? newHash(v) : v;
+            c[attrProp(a)] = a.sigil === '@' ? newArray(v) : a.sigil === '%' ? newHash(v) : checkAttr(a, v);
         }
         return c;
     }

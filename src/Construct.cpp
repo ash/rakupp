@@ -259,7 +259,7 @@ extern const std::set<std::string> kQuantHashKinds = {"Set", "SetHash", "Bag", "
 Value nilResetForAttr(const Value& v, const ClassAttr& a) {
     if (v.t != VT::Nil) { Value r = v; r.readonly = r.immutableBind = false; return r; }
     if (a.sigil == '%') return v;   // `%!h = Nil` is refused, as any lone value is (coerceToSigil)
-    Value d = nominalDeclType(a.type) ? Value::typeObj(a.type) : Value::any();
+    Value d = a.sigil == '&' ? Value::typeObj("Callable") : nominalDeclType(a.type) ? Value::typeObj(a.type) : Value::any();
     if (a.sigil == '@') { Value r = Value::array(); r.arr()->push_back(d); return r; }   // `@!a = Nil` is ONE element, the default
     return d;
 }
@@ -300,6 +300,14 @@ const std::string& roleTypeIn(ClassInfo* ci, const std::string& t, std::string& 
 // `scope` is where the class was declared, for reading the type NAME there.
 void checkAttrStore(Interpreter& I, Value& v, const ClassAttr& at,
                     const std::string& ty, bool wasNil, Env* scope) {
+    if (at.sigil == '&') {   // holds a Callable, whatever its return type
+        if (!wasNil && !I.typeOrSubsetMatches(v, "Callable"))
+            I.throwTypedV("X::TypeCheck::Assignment",
+                          {{"got", v}, {"expected", Value::typeObj("Callable")}, {"symbol", Value::str("&!" + at.name)}},
+                          "Type check failed in assignment to &!" + at.name + "; expected Callable but got " +
+                          v.typeName() + " (" + typeCheckRepr(v) + ")");
+        return;
+    }
     if (at.sigil != '$' || ty.empty() || ty == "Mu") return;
     if (ty.find('[') != std::string::npos) return;
     if (v.t == VT::Hash && v.hashKind == "Proxy") return;
@@ -370,7 +378,8 @@ void checkAttrStore(Interpreter& I, Value& v, const ClassAttr& at,
         I.throwTypedV("X::TypeCheck::Assignment",
                       {{"got", v}, {"expected", Value::typeObj(ty)}, {"symbol", Value::str("$!" + at.name)}},
                       "Type check failed in assignment to $!" + at.name + "; expected " + ty + smiley +
-                      " but got " + v.typeName() + " (" + typeCheckRepr(v) + ")");
+                      " but got " + v.typeName() + " (" + typeCheckRepr(v) + ")" +
+                      (at.defConstraint == 1 && v.t == VT::Type && v.s == ty ? " (perhaps Nil was assigned to a :D which had no default?)" : ""));
 }
 
 // A value the CALLER passed for a typed container attribute keeps the
@@ -551,6 +560,18 @@ struct Interpreter::AttrBuild::Scope {
 // One class's attributes, or one role's. `All` is the whole of it in one pass.
 // Else `Seed` gives each slot what it starts from, `Given` stores the named
 // arguments, and `Default` runs the default of each attribute that has nothing.
+static bool namesItsValue(const Expr& e) {
+    return e.kind == NK::IntLit || e.kind == NK::NumLit || e.kind == NK::StrLit || e.kind == NK::InterpStr ||
+           e.kind == NK::BoolLit || e.kind == NK::NameTerm;
+}
+
+// A value whose own type is the declared one: nothing for checkAttrStore to do.
+static bool isOfPlainType(const Value& v, const ClassAttr& at) {
+    if (at.sigil != '$' || at.defConstraint == 2) return false;
+    const char* own = v.t == VT::Int ? "Int" : v.t == VT::Str ? "Str" : v.t == VT::Num ? "Num" : v.t == VT::Bool ? "Bool" : nullptr;
+    return own && at.type == own && !programDeclaresType(at.type);
+}
+
 void Interpreter::AttrBuild::level(size_t lvlIx, Pass pass, Scope& sc) {
     ClassInfo* lvl = chain.at(lvlIx);
     if (lvl->attrs.empty()) return;   // nothing to seed at this level
@@ -687,17 +708,20 @@ void Interpreter::AttrBuild::level(size_t lvlIx, Pass pass, Scope& sc) {
                           ? (ensureEnv(), I.callCallable(at.buildFn, ValueList{selfEarly}))
                           : seed;   // `.set_build(&closure)`, added at runtime
         dv.readonly = dv.immutableBind = false;   // `has $.x = CONST` (see nilResetForAttr)
-        if (!waits && at.sigil == '$' && at.def && dv.t == VT::Nil) dv = I.nilAttrDefault(at, at.type.empty() ? at.type : typeOf(at));   // `has T $.x = Nil`
-        // …and what a `.set_build` closure answers is ASSIGNED to the
-        // attribute, so the declared type is checked at run time
-        // (S12-attributes/defaults.t)
-        if (!waits && at.sigil == '$' && !at.hasDefVal && !at.def && at.buildFn.t == VT::Code && !at.coerce &&
-            nominalDeclType(at.type) &&
-            at.type.find('[') == std::string::npos && dv.t != VT::Nil &&
-            !I.typeOrSubsetMatches(dv, typeOf(at)))
-            I.throwTypedV("X::TypeCheck::Assignment", {{"got", dv}, {"expected", Value::typeObj(at.type)}},
-                        "Type check failed in assignment to $!" + at.name + "; expected " + at.type +
-                        " but got " + dv.typeName() + " (" + typeCheckRepr(dv) + ")");
+        // A default is ASSIGNED to the attribute, as an argument is: a Nil
+        // resets it (`has T $.x = Nil`), and what an expression or a
+        // `.set_build` closure gave goes through the same check and coercion.
+        // (One the compiler can read off the declaration, `has Int:U $.x = 42`,
+        // Rakudo refuses there, by an exception of its own.)
+        if (!waits && hasDefault && (at.sigil == '$' || at.sigil == '&')) {
+            if (at.defConstraint && at.def && namesItsValue(*at.def) && (at.defConstraint == 1) != defined(dv))
+                I.throwTypedV("X::TypeCheck::Attribute::Default", {{"name", Value::str("$!" + at.name)}},
+                              "Type check failed on attribute '$!" + at.name + "'; expected " + at.type +
+                              (at.defConstraint == 1 ? ":D but got " : ":U but got ") + dv.typeName());
+            const bool wasNil = dv.t == VT::Nil;
+            if (wasNil) dv = I.nilAttrDefault(at, at.type.empty() ? at.type : typeOf(at));
+            if (wasNil || !isOfPlainType(dv, at)) checkAttrStore(I, dv, at, typeOf(at), wasNil, lvl->declEnv.get());
+        }
         // the SIGIL is a container type: `has @.a = (1,2)` holds an
         // Array and `has %.h = (a=>1)` a Hash, so `.WHAT` answers
         // (Array)/(Hash) and the default renderer shows [1, 2] /
@@ -779,14 +803,14 @@ void Interpreter::AttrBuild::begin() {
     }
 }
 
-void Interpreter::AttrBuild::turn(ClassInfo* c) {
+void Interpreter::AttrBuild::turn(ClassInfo* c, Pass p) {
     if (!turns || (c->isRole && c != ci.get())) return;
-    if (plan) return plainFillTurn(I, *plan, *od, *ci, c, planGiven);
+    if (plan) { if (p == Default) plainFillTurn(I, *plan, *od, *ci, c, planGiven); return; }
     size_t at = 0;
     while (at < chain.n && chain.at(at) != c) at++;
     if (at == chain.n) return;
     Scope sc(I);
-    for (Pass p : {Given, Default}) eachOfTurn(at, [&](size_t l) { level(l, p, sc); });
+    eachOfTurn(at, [&](size_t l) { level(l, p, sc); });
 }
 
 void Interpreter::runAttrDefaults(const PRef<ObjectData>& od, const std::shared_ptr<ClassInfo>& ci, ValueList& args) {
@@ -808,12 +832,20 @@ bool attrLevelOwnsBuild(const AttrChainView& chain, size_t i) {
 // Can a program tell filling `ci`'s attributes before any hook runs from
 // filling each class's on its turn? It can where a hook runs before some
 // attribute gets its value: a BUILD, and a default in its own class, or any
-// hook, and an attribute with a value to come in a more derived one.
+// hook, and an attribute with a value to come in a more derived one. And a
+// missing `is required` argument is told before a default of its class is computed.
 bool attrsTakeTurns(ClassInfo* ci) {
-    if (!ci->roleCtorHooks && !ci->findMethod("BUILD") && !ci->findMethod("TWEAK")) return false;
     ClassInfo* buf[8]; std::vector<ClassInfo*> spill; size_t n = 0;
     attrChainOf(ci, buf, spill, n);
     const AttrChainView chain{buf, &spill, n};
+    bool required = false, computed = false;
+    for (size_t i = 0; i < n; i++)
+        for (auto& a : chain.at(i)->attrs) {
+            required |= a.required;
+            computed |= a.buildFn.t == VT::Code || (a.def && !a.hasDefVal && (a.defConstraint || !namesItsValue(*a.def)));
+        }
+    if (required && computed) return true;
+    if (!ci->roleCtorHooks && !ci->findMethod("BUILD") && !ci->findMethod("TWEAK")) return false;
     bool before = false, build = false, tweak = false, r = false;
     eachAttrLevel(chain, [&](size_t i, size_t at) {
         if (i == at) {   // the next class's turn
@@ -1011,48 +1043,9 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
         checkAttrsOf(rc, hasBuild);
         checkRolesOf(checkRolesOf, rc, hasBuild, 0);
     };
-    // `is required` is asked BEFORE the defaults are judged: `has Int:D $.y =
-    // self.x` must not complain about y when the real fault is the
-    // missing x (only a class with no BUILD of its own can be judged now)
-    for (size_t ci2 = attrs.turns ? 0 : nChain; ci2-- > 0;) {
-        ClassInfo* rc = chainAt(ci2);
-        if (ownBuild(rc)) continue;
-        bool anyDefConstraint = false;
-        for (auto& at : rc->attrs) if (at.defConstraint) anyDefConstraint = true;
-        if (!anyDefConstraint) continue;
-        for (auto& at : rc->attrs) {
-            if (!at.required || at.def || at.hasDefVal) continue;
-            bool gotArg = false;
-            for (auto& arg : args)
-                if (arg.t == VT::Pair && arg.s == at.name) { gotArg = true; break; }
-            if (!gotArg) { checkRequiredFor(rc); break; }
-        }
-    }
     // What one level's attributes were given, once they hold it
     auto judge = [&](size_t ci2) {
         std::string slotBuf;
-        // (a class with a BUILD of its own binds its arguments THERE,
-        // later: an argument alone has not filled the slot yet —
-        // Graph::Grid's `has Int:D $.rows is required` + BUILD(:$!rows!))
-        const bool hasBuild = ownBuild(chainAt(ci2));
-        for (auto& at : chainAt(ci2)->attrs) {
-            if (!at.defConstraint) continue;
-            bool gotArg = false;
-            if (!hasBuild)
-                for (auto& arg : args)
-                    if (arg.t == VT::Pair && arg.s == at.name) { gotArg = true; break; }
-            if (!(at.def || at.hasDefVal || gotArg)) continue;
-            auto cit = od->attrs.find(attrStoreKey(attrs.chain, ci2, at, slotBuf));
-            Value cur = cit != od->attrs.end() ? cit->second : Value::any();
-            bool defd = defined(cur);
-            if ((at.defConstraint == 1 && !defd) || (at.defConstraint == 2 && defd))
-                throwTypedV("X::TypeCheck::Attribute::Default",
-                            {{"name", Value::str("$!" + at.name)}},
-                            "Type check failed on attribute '$!" + at.name +
-                            "'; expected " + at.type +
-                            (at.defConstraint == 1 ? ":D but got " : ":U but got ") +
-                            cur.typeName());
-        }
     // `where {…}` attribute constraints hold at construction too:
     // a DEFINED slot value (arg-provided or defaulted) must satisfy
     // its attr's constraint (Date::Event's lat/lon bounds)
@@ -1098,9 +1091,13 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
     // the lambda is passed as a pointer pair, not wrapped in a
     // std::function — see BuildStep
     auto afterBuild = [&](ClassInfo* rc) {
+        // `is required` is asked between the arguments and the defaults:
+        // `has Int:D $.y = self.x` must not complain about y when the real
+        // fault is the missing x
+        attrs.turn(rc, AttrBuild::Given);
         checkRequiredFor(rc);
         if (!attrs.turns || (rc->isRole && rc != ci.get())) return;
-        attrs.turn(rc);
+        attrs.turn(rc, AttrBuild::Default);
         for (size_t at = 0; at < nChain; at++) if (chainAt(at) == rc) { attrs.eachOfTurn(at, judge); break; }
     };
     BuildStep reqStep{[](void* p, ClassInfo* rc) { (*static_cast<decltype(afterBuild)*>(p))(rc); }, &afterBuild};

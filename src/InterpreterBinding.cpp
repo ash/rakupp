@@ -9600,6 +9600,7 @@ bool Interpreter::tryBodySaysNoFatal(const Expr* operand) {
 // default: the `is default` value, else the declared type, else Any.
 Value Interpreter::nilAttrDefault(const ClassAttr& at, const std::string& resolvedType) {
     if (at.defaultTrait) return eval(const_cast<Expr*>(at.defaultTrait));
+    if (at.sigil == '&') return Value::typeObj("Callable");
     if (nominalDeclType(at.type) &&
         at.type.find('[') == std::string::npos && at.type.find('(') == std::string::npos)
         return Value::typeObj(resolvedType);
