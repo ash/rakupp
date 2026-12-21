@@ -1,0 +1,46 @@
+# SPEED-PLAN S1: in a sealed program, `f(…)` and a bare `Foo` whose every
+# declaration is at the unit's top level keep the slot of the program's root
+# scope that their first look-up found, and read it from then on (Call and
+# NameTerm::sealedName, markSealedNames in SealReport.cpp). Added 2026-12-21.
+# The class: a remembered name answers what walking the scopes would answer,
+# every time — through shadowing that leaves a name unmarked (a parameter, an
+# inner sub or class, a type capture, `my &f`), calls before the declaration,
+# multi candidates spread over the file, a rebound `&f`, mixins, recursion,
+# closures and threads. Each probe calls or names twice or more, so the second
+# answer comes from the kept slot.
+=== repeat-call
+sub f($x) { $x * 2 }; my $s = 0; for ^5 { $s += f($_) }; say $s
+=== forward-call
+for ^3 { say f($_) }; sub f($x) { "f$x" }
+=== recursion
+sub fib($n) { $n < 2 ?? $n !! fib($n - 1) + fib($n - 2) }; say fib(15); say fib(10)
+=== multi-candidates-apart
+multi f(Int $x) { "Int $x" }; say f(1); say f(2); multi f(Str $x) { "Str $x" }; say f("a"); say f(3); say f("b")
+=== parameter-shadows
+sub f { "top" }; sub g(&f) { f() }; for ^2 { say g({ "param" }); say f() }
+=== inner-sub-shadows
+sub f { "top" }; sub g { sub f { "inner" }; f() }; for ^2 { say g(); say f() }
+=== my-amp-shadows
+sub f { "top" }; for ^2 { say f(); { my &f = { "block" }; say f() } }
+=== block-sub-shadows
+sub f { "top" }; for ^2 { say f(); { my sub f { "lexical" }; say f() } }
+=== type-repeat
+class P { has $.x }; my $n = 0; for ^4 { $n += P.new(x => $_).x; say P.^name if $_ == 0 }; say $n
+=== type-smartmatch
+class P {}; my @o = P.new, 1, P.new, "s"; say @o.map({ $_ ~~ P }); say @o.grep(P).elems
+=== type-before-declaration
+for ^2 { say Q.new.^name }; class Q {}
+=== type-capture-shadows
+class P {}; sub g(::P $x) { P.^name }; for ^2 { say g(42); say g("s"); say P.^name }
+=== inner-class-shadows
+class P { method w { "top" } }; for ^2 { say P.w; { my class P { method w { "inner" } }; say P.w } }
+=== mixin
+class P { method w { "plain" } }; role R { method w { "mixed" } }; for ^2 { my $o = P.new but R; say $o.w; say $o ~~ P; say P.new.w }
+=== class-method-invocant
+class C { method k($a) { $a + 1 } }; my $s = 0; for ^5 { $s += C.k($_) }; say $s
+=== typed-parameter
+class P {}; sub f(P $a) { "P" }; multi m(P $a) { "P" }; multi m($a) { "other" }; for ^2 { say f(P.new); say m(P.new); say m(1) }
+=== closure-and-thread
+sub f($x) { $x + 1 }; my @p = (^4).map: -> $i { start { my $s = 0; $s += f($_) for ^100; $s } }; say await(@p).sum; my &c = { f(41) }; say c() for ^2
+=== wrong-type-still-refused
+sub f(Int $x) { $x }; for ^2 { say f(1) }; say (try f("s")) // "refused"

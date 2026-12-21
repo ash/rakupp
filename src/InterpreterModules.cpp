@@ -9,6 +9,7 @@
 #include "Sandbox.h"
 #include "AotModules.h"
 #include "CallCheck.h"
+#include "SealReport.h"
 #include "BuiltinRakuSrc.h"   // evalString: the builtin Raku a --slim binary carries pre-parsed
 
 namespace rakupp {
@@ -9408,6 +9409,8 @@ int Interpreter::run(Program& prog) {
     bool mainWhen = false;
     for (auto& s : prog.stmts) if (s && s->kind == NK::WhenStmt) mainWhen = true;
     global_->programRoot = true;   // what the program defines from here on is its own
+    // SPEED-PLAN S1: a sealed program's top-level names are looked up once (SealReport.cpp)
+    if (!std::getenv("RAKUPP_NO_SEAL")) markSealedNames(prog);
     bool exited = false; // the status is an `exit`'s, which Test's END does not override
     // The unit's revision is known from its text, so adopt it before a single
     // statement runs. Waiting for the `use v6.e.PREVIEW` statement to execute

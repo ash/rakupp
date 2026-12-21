@@ -36,6 +36,11 @@ struct SealReport {
 };
 
 SealReport sealReport(Program& prog);
+// S1: in a program sealed enough that no scope can be handed out or read by name,
+// mark each `f(…)` and bare `Foo` whose name every declaration gives at the unit's
+// top level (Call/NameTerm::sealedName). Returns how many nodes qualify (marking
+// them only when `mark`), or -1 when the program is not sealed.
+int markSealedNames(Program& prog, bool mark = true);
 // The report as `key: value` lines, the first one `sealed: yes|no`
 void printSealReport(const SealReport& r, std::ostream& out);
 

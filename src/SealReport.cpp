@@ -281,7 +281,84 @@ struct Count : AstVisitor {
     }
 };
 
+// S1: which names a sealed unit declares only at its top level, and the nodes
+// that name them
+struct TopNames : AstVisitor {
+    std::unordered_set<const Stmt*> top;
+    std::set<std::string> topDecl, elsewhere;
+    std::vector<Call*> calls;
+    std::vector<NameTerm*> terms;
+    void params(const std::vector<Param>& ps) {
+        for (auto& p : ps) {
+            if (!p.name.empty() && p.name[0] == '&') elsewhere.insert(p.name);
+            if (!p.captureName.empty()) elsewhere.insert(p.captureName);
+            if (!p.type.empty() && p.type.compare(0, 2, "::") == 0) elsewhere.insert(p.type.substr(2));
+        }
+    }
+    void decl(const std::string& n, bool atTop) { (atTop ? topDecl : elsewhere).insert(n); }
+    void stmt(Stmt& s) override {
+        const bool atTop = top.count(&s) != 0;
+        if (s.kind == NK::SubDecl) {
+            auto& d = static_cast<SubDecl&>(s);
+            params(d.params);
+            for (auto& alt : d.altParams) params(alt);
+            if (d.isMethod || d.isSubmethod || d.name.empty()) return;
+            decl("&" + d.name, atTop && !d.nameExpr);
+        }
+        else if (s.kind == NK::ClassDecl) {
+            auto& c = static_cast<ClassDecl&>(s);
+            params(c.roleParams);
+            if (!c.name.empty())
+                decl(c.name, atTop && !c.isAugment && !c.nameExpr && !c.isAnonDecl && !c.isPackage &&
+                                 c.name.find("::") == std::string::npos);
+        }
+        else if (s.kind == NK::SubsetDecl) elsewhere.insert(static_cast<SubsetDecl&>(s).name);
+        else if (s.kind == NK::EnumDecl) elsewhere.insert(static_cast<EnumDecl&>(s).name);
+    }
+    void expr(Expr& e) override {
+        if (e.kind == NK::Call) {
+            auto& c = static_cast<Call&>(e);
+            if (!c.callee && !c.dotAmp && !c.name.empty() && c.name.find("::") == std::string::npos) calls.push_back(&c);
+        }
+        else if (e.kind == NK::NameTerm) {
+            auto& t = static_cast<NameTerm&>(e);
+            if (!t.pkgSelf && t.ofType.empty() && !t.defConstraint && t.name.find("::") == std::string::npos)
+                terms.push_back(&t);
+        }
+        else if (e.kind == NK::VarExpr) {
+            auto& v = static_cast<VarExpr&>(e);
+            if (v.declare && !v.name.empty() && (v.name[0] == '&' || std::isupper((unsigned char)v.name[0])))
+                elsewhere.insert(v.name);
+        }
+        else if (e.kind == NK::BlockExpr) params(static_cast<BlockExpr&>(e).params);
+    }
+};
+
+// what unseals a program for S1: every break, and a scope handed out or read by name
+bool unsealedFor(const SealReport& r) {
+    if (!r.breaks.empty()) return true;
+    for (auto& x : r.reaches)
+        if (x.what.find("stash") != std::string::npos || x.what.find("scope's names") != std::string::npos) return true;
+    return false;
+}
+
 } // namespace
+
+int markSealedNames(Program& prog, bool mark) {
+    SealReport r = sealReport(prog);
+    if (unsealedFor(r)) return -1;
+    TopNames t;
+    for (auto& s : prog.stmts) if (s) t.top.insert(s.get());
+    walkAst(prog, t);
+    for (auto& n : prog.declaredTermNames) t.elsewhere.insert(n);
+    auto ok = [&](const std::string& n) { return t.topDecl.count(n) && !t.elsewhere.count(n); };
+    int marked = 0;
+    for (Call* c : t.calls)
+        if (ok("&" + c->name)) { if (mark) c->sealedName = true; marked++; }
+    for (NameTerm* nt : t.terms)
+        if (ok(nt->name)) { if (mark) nt->sealedName = true; marked++; }
+    return marked;
+}
 
 SealReport sealReport(Program& prog) {
     SealReport r;

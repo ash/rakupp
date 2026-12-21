@@ -2718,6 +2718,18 @@ public:
     bool classIsaMemo(const Value& inv, const Value& type, Value& out);
     bool termNamesType(const NameTerm* nt);
     const Value* boundTypeTerm(const NameTerm* nt);   // …and the type object the scope has for it, where it lies
+    // SPEED-PLAN S1: a sealed name's look-up (Call/NameTerm::sealedName). The first one
+    // walks the scopes as Env::find does; when it found the name in the program's
+    // root scope, the node keeps that slot and every later look-up reads it.
+    Value sealedTypeTerm(NameTerm* nt);   // …a sealed type name as an expression (ClassLanes.cpp)
+    Value* sealedLookup(PublishedOnce<Value*>& memo, const std::string& name) {
+        if (Value* s = memo.get()) return s->deref();
+        Env* owner = nullptr;
+        Value* raw = tctx().cur->findRaw(name, &owner);
+        if (!raw) return nullptr;
+        if (owner == global_.get()) memo.publish(raw);
+        return raw->deref();
+    }
     static signed char metaAskShape(const MethodCall* mc);   // `.WHAT`, `.DEFINITE`, `.^name`: 2, else 0
     Value metaAskCall(MethodCall* mc);
     bool whatIsTypeShape(const Binary* b);   // `$obj.WHAT === P`

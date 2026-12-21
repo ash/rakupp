@@ -4898,6 +4898,8 @@ int main(int argc, char** argv) {
             return 2;
         }
         printSealReport(sealReport(prog), std::cout);
+        const int settles = markSealedNames(prog, false);
+        if (settles >= 0) std::cout << "settles: " << settles << " look-ups of a top-level sub or type, once each (S1)\n";
         return 0;
     }
 

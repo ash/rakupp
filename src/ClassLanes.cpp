@@ -121,8 +121,27 @@ bool Interpreter::termNamesType(const NameTerm* nt) {
 // marks the node as one), and for anything but a plain type object.
 const Value* Interpreter::boundTypeTerm(const NameTerm* nt) {
     if (nt->coreEnum != 0 || nt->coreType != 0 || nt->defConstraint || !termNamesType(nt) || requireHidden(nt->name)) return nullptr;
-    const Value* p = tctx().cur->find(nt->name);
+    const Value* p = nt->sealedName ? sealedLookup(nt->sealedSlot, nt->name) : tctx().cur->find(nt->name);
     return p && plainTypeObject(*p) ? p : nullptr;
+}
+
+// A sealed type name as an expression (NameTerm::sealedName). Until its slot is
+// kept, evalRareExpr answers, and the answer is kept only when it is the type the
+// program's root scope holds under that name; after that, the slot's type is the
+// answer, with none of evalRareExpr's tests and no walk through the scopes.
+Value Interpreter::sealedTypeTerm(NameTerm* nt) {
+    if (Value* s = nt->sealedSlot.get()) {
+        if (const Value* d = s->deref(); d && plainTypeObject(*d)) return *d;
+        return evalRareExpr(nt);
+    }
+    Value v = evalRareExpr(nt);
+    if (plainTypeObject(v) && !requireHidden(nt->name)) {
+        Env* owner = nullptr;
+        if (Value* raw = tctx().cur->findRaw(nt->name, &owner); raw && owner == global_.get())
+            if (const Value* d = raw->deref(); d && plainTypeObject(*d) && std::string_view(d->s) == std::string_view(v.s))
+                nt->sealedSlot.publish(raw);
+    }
+    return v;
 }
 
 // ---------------------------------------------------------------------------

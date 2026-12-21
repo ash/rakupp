@@ -447,6 +447,10 @@ struct NameTerm : Expr {
     // (g_boundTypeMask). 0: not yet, or not a name answered that way.
     mutable DecidedOnce<uint64_t> typeMemo{0};
     mutable DecidedOnce<uint64_t> typeTerm{0};   // whether it can only be a type (Interpreter::termNamesType)
+    // SPEED-PLAN S1: the same as Call::sealedName, for a type the sealed program
+    // declares only at its top level; the slot keeps that type object
+    bool sealedName = false;
+    mutable PublishedOnce<Value*> sealedSlot{nullptr};
     explicit NameTerm(std::string n): Expr(NK::NameTerm), name(std::move(n)) {}
 };
 
@@ -655,6 +659,12 @@ struct Call : Expr { // sub call by name: foo(args)  or  foo args
     // (2 and 3: none of them, and a `so` or a `not` of one operand: soNotLane.)
     mutable DecidedOnce<signed char> specialName{-1};
     mutable DecidedOnce<signed char> placeArgs{-1};   // an argument is a place found by running code (HeldPlaces.cpp)
+    // SPEED-PLAN S1: in a SEALED main program, a name every declaration of which
+    // is at the unit's top level (markSealedNames, SealReport.cpp). Its routine
+    // lives in the program's root scope for good, so the first look-up that
+    // finds it THERE keeps the slot and every later call reads it (evalCall).
+    bool sealedName = false;
+    mutable PublishedOnce<Value*> sealedSlot{nullptr};
     Call(): Expr(NK::Call) {}
 };
 

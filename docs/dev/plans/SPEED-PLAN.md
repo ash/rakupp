@@ -198,6 +198,27 @@ chain by hand and measure it.
 resolves the rest of its names; a sealed class is marked final. Gate: Roast,
 t/run.raku, the sibling gate and the law suite give the same answers with
 sealing forced off (`RAKUPP_NO_SEAL=1`) and on.
+- **Done 2026-12-21, the names part.** Before the main program runs,
+  `markSealedNames` (SealReport.cpp) marks each `f(…)` and bare `Foo` whose
+  every declaration is at the unit's top level. The first look-up that finds
+  such a name in the program's root scope keeps the slot, and later ones read
+  it, instead of walking the scopes with two string hashes a level. About 230
+  instructions a look-up: a loop of `f($i)`, `P.new` and `~~ P` −10.8%,
+  `$p ~~ P` −9.4%, `C.k($i)` −7.9%, a multi sub −5.2%, `fib` on the walk
+  −6.8%. The workloads move 0 to −1.5%, since they call methods and read
+  attributes. Roast (1,425 of 1,425 under `ulimit -n 256`), the sibling gate
+  and the law suite agree with sealing on. With it off, the engine takes
+  today's path.
+- **Not done, and why.** The survey found that nearly every shape cache
+  checks one counter, `g_symbolGen`, and a sealed program still bumps it: a
+  `but`/`does` mixin, a class declared inside a routine or a loop, a named
+  regex declaration, the first throw of an exception type. Each check is a
+  load and a compare, so marking classes final buys nothing until those bumps
+  stop being global. What is left by name: a type object carries its class
+  by name, so `C.k`, `P.new` and isa hash the name into `classes_` on every
+  call (**S1b**: keep the ClassInfo at a sealed type name's site). The
+  attribute storage (`findPre` by name on every read; the write lane has no
+  cache at all) is S2's.
 
 **S2: slots for sealed classes.** OBJECT-SLOTS batch 3 (layout mode), for
 sealed classes first, then batch 5 (slot index at the read site). Number: the

@@ -1,0 +1,93 @@
+=== repeat-call
+| 20
+[exit 0]
+=== forward-call
+| f0
+| f1
+| f2
+[exit 0]
+=== recursion
+| 610
+| 55
+[exit 0]
+=== multi-candidates-apart
+| Int 1
+| Int 2
+| Str a
+| Int 3
+| Str b
+[exit 0]
+=== parameter-shadows
+| param
+| top
+| param
+| top
+[exit 0]
+=== inner-sub-shadows
+| inner
+| top
+| inner
+| top
+[exit 0]
+=== my-amp-shadows
+| top
+| block
+| top
+| block
+[exit 0]
+=== block-sub-shadows
+| top
+| lexical
+| top
+| lexical
+[exit 0]
+=== type-repeat
+| P
+| 6
+[exit 0]
+=== type-smartmatch
+| (True False True False)
+| 2
+[exit 0]
+=== type-before-declaration
+[exit 1 X::Undeclared::Symbols]
+=== type-capture-shadows
+| Int
+| Str
+| P
+| Int
+| Str
+| P
+[exit 0]
+=== inner-class-shadows
+| top
+| inner
+| top
+| inner
+[exit 0]
+=== mixin
+| mixed
+| True
+| plain
+| mixed
+| True
+| plain
+[exit 0]
+=== class-method-invocant
+| 15
+[exit 0]
+=== typed-parameter
+| P
+| P
+| other
+| P
+| P
+| other
+[exit 0]
+=== closure-and-thread
+| 20200
+| 42
+| 42
+[exit 0]
+=== wrong-type-still-refused
+[exit 1 X::TypeCheck::Argument]

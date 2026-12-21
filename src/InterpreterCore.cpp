@@ -26076,7 +26076,7 @@ Value Interpreter::evalCall(Call* c) {
                 if (atomicOn(c->name, *lv, more, vn, r)) return r;
             }
         }
-        if (Value* f = tctx().cur->find(callAmpName(c))) {
+        if (Value* f = c->sealedName ? sealedLookup(c->sealedSlot, callAmpName(c)) : tctx().cur->find(callAmpName(c))) {
             // …unless a TYPE the program declared carries the same name, in
             // which case the BARE spelling is that type's coercion and the
             // routine is reached as `&name(…)` — which arrives with a callee
@@ -29653,6 +29653,7 @@ Value Interpreter::eval(Expr* e) {
             }
             else if ((static_cast<NameTerm*>(e)->coreType == 1 && !touched(Touch::CoreName)) || nameTypeMemoHit(static_cast<NameTerm*>(e)))
                 return Value::typeObj(static_cast<NameTerm*>(e)->name);
+            if (auto* nt = static_cast<NameTerm*>(e); nt->sealedName) return sealedTypeTerm(nt);
             return evalRareExpr(e);
         case NK::AllomorphLit:
         case NK::RegexLit:
