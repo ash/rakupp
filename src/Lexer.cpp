@@ -4312,8 +4312,13 @@ void Lexer::refreshTermNames(const std::vector<Token>& out) {
         const bool capture = d.kind == Tok::Op && d.text == "|" && pv &&
             (pv->kind == Tok::LParen || pv->kind == Tok::Comma ||
              (pv->kind == Tok::Op && (pv->text == "->" || pv->text == "<->")));
+        // (…and a TYPE declared by that name, `my subset Q of Int`, after
+        // which `Q.^name` is the type: Rakudo reads the name, not a quote)
+        const std::string& dw = d.text;
+        const bool typeDecl = dw == "class" || dw == "role" || dw == "subset" || dw == "enum" ||
+                              dw == "grammar" || dw == "module" || dw == "package";
         if (nm.kind == Tok::Ident &&
-            ((d.kind == Tok::Ident && d.text == "constant") ||
+            ((d.kind == Tok::Ident && (dw == "constant" || typeDecl)) ||
              (d.kind == Tok::Op && d.text == "\\") || capture)) {
             // A `\name` inside PARENS is a signature parameter: it belongs to the
             // block about to open, not to the scope the signature sits in. Recorded
@@ -5678,15 +5683,27 @@ void Lexer::tokenizeImpl(std::vector<Token>& out) {
         // The meta-operator S (sequential) changes nothing in a one-threaded
         // run, and R twice turns back: `[S+]`, `3 RS- 1` and `RR-` are `+`,
         // `R-` and `-`. Only for a name of meta letters glued to an operator,
-        // where an operator goes (or just inside `[` / `[\`, a reduction).
-        if (t.kind == Tok::Ident && t.text.size() <= 4 && pos_ < src_.size() &&
-            angleWords_ == 0 && guilleWords_ == 0 &&   // (`<S>` is the word S)
-            t.text.find_first_not_of("RSXZ") == std::string::npos &&
-            (t.text.find('S') != std::string::npos || t.text.find("RR") != std::string::npos) &&
-            std::strchr("+-*/~%<>=!?^&|.x", src_[pos_]) && !out.empty() &&
-            src_.compare(pos_, 2, "??") != 0 &&   // (`S??` stays, for the error to name)
-            (!regexContext(out) || out.back().kind == Tok::LBracket ||
-             (out.back().text == "\\" && out.size() > 1 && out[out.size() - 2].kind == Tok::LBracket))) {
+        // where an operator goes: spaced off on both sides after a term
+        // (`3 RS- 1`), or alone inside `[ ]` / `[\ ]`, a reduction (`[S+]`).
+        // A name S before anything else is the name: `S.^mro`, `<S>`, `S=>1`.
+        auto metaLettersAsOp = [&]() {
+            if (t.kind != Tok::Ident || t.text.size() > 4 || pos_ >= src_.size() || out.empty() ||
+                angleWords_ != 0 || guilleWords_ != 0 ||
+                t.text.find_first_not_of("RSXZ") != std::string::npos ||
+                (t.text.find('S') == std::string::npos && t.text.find("RR") == std::string::npos) ||
+                src_.compare(pos_, 2, "??") == 0)   // (`S??` stays, for the error to name)
+                return false;
+            size_t k = pos_;
+            while (k < src_.size() && std::strchr("+-*/~%<>=!?^&|", src_[k]) && src_[k]) k++;
+            if (k == pos_) return false;
+            const size_t at = pos_ - t.text.size();
+            const bool reduce = out.back().kind == Tok::LBracket ||
+                (out.back().text == "\\" && out.size() > 1 && out[out.size() - 2].kind == Tok::LBracket);
+            if (reduce) return k < src_.size() && src_[k] == ']';
+            auto blank = [&](size_t i) { return i < src_.size() && (src_[i] == ' ' || src_[i] == '\t' || src_[i] == '\n'); };
+            return at > 0 && blank(at - 1) && blank(k) && !regexContext(out);
+        };
+        if (metaLettersAsOp()) {
             std::string m;
             for (char ch : t.text) if (ch != 'S') m += ch;
             for (size_t k; (k = m.find("RR")) != std::string::npos;) m.erase(k, 2);
