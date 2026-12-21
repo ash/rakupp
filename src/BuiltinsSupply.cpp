@@ -482,6 +482,17 @@ Value Interpreter::drainSupplyBlock(const Value& s) {
         }
         loadCtx(parked);
     }
+    // A whenever body that died sets `done` BEFORE it tells the quit handler
+    // (quitSupply: the CLOSE phasers come first), so the waits above can end
+    // while that delivery is still on its way to lateQuit. Wait it out, or the
+    // die is lost and the supply ends as if done: `await supply { whenever
+    // Promise.in(.001) { die } }` was Kept about once in 150 runs.
+    for (;;) {
+        int busy;
+        { std::lock_guard<std::mutex> lk(ctx->m); busy = ctx->running; }
+        if (busy <= 0 || !ctx->done || lateQuit->first || liveWorkers_.load() <= 0) break;
+        sleepYield(0.0002);
+    }
     ctx->collect = nullptr; // vals is about to go out of scope with this frame
     {
         auto closers = std::move(ctx->closers); // on-close callbacks registered during the drain
