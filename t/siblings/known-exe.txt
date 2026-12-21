@@ -95,3 +95,5 @@ operands-run-left-to-right/code-call
 operands-run-left-to-right/op-rev
 operands-run-left-to-right/op-revcat
 operands-run-left-to-right/var-then-call
+a-remembered-slot-finds-what-the-key-finds/shadowed-private
+a-sealed-name-finds-what-the-scopes-hold/type-before-declaration
