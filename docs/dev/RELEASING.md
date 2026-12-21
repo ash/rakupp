@@ -400,6 +400,7 @@ the 2026-09-26 survey. It runs sequentially, about a second a program.
 
 ```bash
 rakupp t/slim/run.raku                    # the negative suite: cuts throw, never lie
+                                          # (a PGO build: RAKUPP_PGO=true, a larger size limit)
 rakupp tools/slim-diff.raku               # the differential: --slim vs full,
                                           # byte-identical out/err/exit per program
 ```
