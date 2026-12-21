@@ -7387,9 +7387,9 @@ ExprPtr Parser::parsePrimary() {
                                                          : "::?CLASS\x01" + nm);
         return std::make_unique<NameTerm>(nm.empty() ? "Mu" : nm);
     }
-    // `::.<MY>`, `::.keys` — the ROOT stash: every lexical in view, and the
-    // pseudo-packages by name
-    if (isOp("::") && peek().kind == Tok::Op && peek().text == "." && !peek().spaceBefore) {
+    // `::.<MY>`, `::{$k}`, `::.keys` — the ROOT stash: every lexical in view,
+    // and the pseudo-packages by name
+    if (isOp("::") && ((peek().kind == Tok::Op && peek().text == ".") || peek().kind == Tok::LBrace) && !peek().spaceBefore) {
         advance(); // ::
         auto c = std::make_unique<Call>();
         c->name = "__pseudo-stash";
@@ -8410,19 +8410,19 @@ ExprPtr Parser::parsePrimary() {
             if (raw.find("GLOBAL::") == 1 || raw.find("GLOBAL::") == 2) e->pkgSymbol = true;
             // `&CORE::chdir` names the BUILT-IN, and stripping the qualifier
             // loses exactly that: the bare `&chdir` then finds whatever the
-            // program has put in scope — which, since the form is only written
-            // when something IS shadowing, is the shadow itself. Marked the
-            // same way the angle spelling `CORE::<&chdir>` already is, so the
-            // interpreter can answer the builtin. (lizmat's Perl-builtin ports
-            // are all this shape and each one called itself forever.)
-            // (…and `$CORE::_`, the setting's own variable, which a bind can
-            // replace: marked too, so the read and the bind both reach it)
-            // (an EVAL's SETTING is the code that called it, shadows and all:
-            // there `&SETTING::not` is a plain lexical lookup)
+            // program has put in scope — the shadow itself, since the form is
+            // only written when something IS shadowing. Marked as the angle
+            // spelling `CORE::<&chdir>` is, so the interpreter can answer the
+            // builtin (lizmat's Perl-builtin ports each called itself forever).
+            // (…and `$CORE::_`, which a bind can replace. An EVAL's SETTING is
+            // the code that called it: there `&SETTING::not` is a plain lexical.)
             if (raw.size() > 1 && std::strchr("$@%&", raw[0]) &&
                 (raw.compare(1, 6, "CORE::") == 0 || (raw.compare(1, 9, "SETTING::") == 0 && !strictSep_))) {
-                e->viaPseudoPkg = true;
-                e->dm().pseudoPkg    = "CORE";
+                e->viaPseudoPkg = true; e->dm().pseudoPkg = "CORE";
+            }   // (`$DYNAMIC::x`, `$LEXICAL::x`: a name not there is undefined, not undeclared)
+            else if (raw.size() > 10 && std::strchr("$@%", raw[0]) && raw.compare(8, 2, "::") == 0 &&
+                     (raw.compare(1, 7, "DYNAMIC") == 0 || raw.compare(1, 7, "LEXICAL") == 0 || raw.compare(1, 7, "SETTING") == 0)) {
+                e->viaPseudoPkg = true; e->dm().pseudoPkg = raw.substr(1, 7);
             }
             // `$OUR::x` names the CURRENT package's `our $x` — which an inner
             // block may have declared, out of lexical reach (roast pseudo-6*.t)

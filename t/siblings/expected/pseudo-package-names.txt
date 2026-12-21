@@ -1,0 +1,39 @@
+=== root-stash-names-pseudo-packages
+| (True True True True True True True True True True True True)
+| True True True
+[exit 0]
+=== root-stash-brace-reads-lexicals
+| 3
+| 3
+| False
+[exit 0]
+=== empty-name-every-sigil
+| ::("") X::NoSuchSymbol
+| $::("") X::NoSuchSymbol
+| @::("") X::NoSuchSymbol
+| %::("") X::NoSuchSymbol
+| &::("") X::NoSuchSymbol
+[exit 0]
+=== our-class-by-name
+| M::Z
+| K K K
+[exit 0]
+=== eval-class-in-our
+| 1
+| LB7
+| True
+[exit 0]
+=== eval-our-sub-in-package-only
+| X::Undeclared::Symbols
+| 42
+| 42
+| 42
+| 42
+[exit 0]
+=== chain-miss-is-undefined
+| False False False False False False False False False False False 
+[exit 0]
+=== chain-hit-still-found
+| 3 4 3 3
+| X::Undeclared
+[exit 0]

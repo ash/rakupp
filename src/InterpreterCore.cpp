@@ -28594,6 +28594,9 @@ struct RatLitParts {
             std::string nm = symRefName(sr, &callerHead, &rawNm, &settingTail);
             if (nm.empty())
                 throw RakuError{Value::typeObj("X::NoSuchSymbol"), "Cannot look up empty name"};
+            // (a sigil and an empty name, `$::("")`, is no name either)
+            if (nm.size() == 1 && std::strchr("$@%&", nm[0]))
+                throwTypedV("X::NoSuchSymbol", {{"symbol", Value::str("")}}, "No such symbol ''");
             // `&CALLER::SETTING::not` is CORE's &not (see symRefName): the
             // builtin, not whatever `not` the lexical chain would find
             if (settingTail && nm.size() > 1 && nm[0] == '&')
@@ -31173,6 +31176,9 @@ Value Interpreter::evalVarExpr(Expr* e) {
         ph[1] = ':';
         if (Value* pv = tctx().cur ? tctx().cur->find(ph) : nullptr) return *pv;
     }
+    // a name a pseudo-package does not hold is undefined at the end of its
+    // chain, not undeclared: `$DYNAMIC::True`, `$LEXICAL::nope`
+    if (ve->viaPseudoPkg) return Value::any();
     if (!isSpecialVar(ve->name) && !noStrictHere())
         throwUndeclaredVar(ve->name);
     // an UNBOUND dynamic (`@*META-CANDIDATES // <defaults>`) must read as

@@ -1,0 +1,22 @@
+# A pseudo-package answers for every name it holds, in every spelling, and
+# a name it does not hold is undefined at the end of the chain, not an
+# error: the root `::` names the pseudo-packages, OUR:: and GLOBAL:: hold
+# the classes and the `our sub`s the program declared (an EVAL's too), and
+# a name of nothing at all cannot be looked up. Class: one stash read per
+# pseudo-package, where each spelling had its own.
+=== root-stash-names-pseudo-packages
+say <MY OUR CORE PROCESS OUTER OUTERS LEXICAL CALLER CALLERS DYNAMIC UNIT SETTING>.map({ ::{$_}:exists }); my $p = 'MY'; say ::{$p}:exists, ' ', ::.{$p}:exists, ' ', ::<MY>:exists;
+=== root-stash-brace-reads-lexicals
+my $bear = 3; say ::{'$bear'}; say ::.{'$bear'}; say ::{'$nope'}:exists;
+=== empty-name-every-sigil
+for '::("")', '$::("")', '@::("")', '%::("")', '&::("")' -> $s { say $s, ' ', (try EVAL $s) // $!.^name }
+=== our-class-by-name
+class K { }; module M { class Z { }; say ::("OUR::Z").^name }; say ::("OUR::K").^name, ' ', ::("GLOBAL::K").^name, ' ', GLOBAL::<K>.^name;
+=== eval-class-in-our
+our $seen = 0; EVAL 'class LB7 { $GLOBAL::seen++ }'; say $seen; say ::("OUR::LB7").^name; say ::("OUR::LB7").new ~~ ::("OUR::LB7");
+=== eval-our-sub-in-package-only
+EVAL 'our sub ebq { 42 }'; say (try EVAL 'ebq()') // $!.^name; say &OUR::ebq(); say OUR::<&ebq>(); say &::("OUR::ebq")(); say EVAL('&OUR::ebq()');
+=== chain-miss-is-undefined
+for <DYNAMIC:: LEXICAL:: SETTING:: MY:: OUTER:: CALLER:: UNIT:: CORE:: OUR:: DYNAMIC::DYNAMIC:: CORE::UNIT::> -> $c { print (try EVAL('$' ~ $c ~ 'True').defined) // $!.^name, ' ' }; say '';
+=== chain-hit-still-found
+my $plain is dynamic = 3; my $q = 4; sub f { $DYNAMIC::plain }; say $DYNAMIC::plain, ' ', $LEXICAL::q, ' ', f(), ' ', EVAL(q[$DYNAMIC::plain]); say (try EVAL q[$nope]) // $!.^name;

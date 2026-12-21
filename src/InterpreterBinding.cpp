@@ -4659,6 +4659,9 @@ bool Interpreter::pseudoStashGet(const Value& self, const std::string& key, Valu
         (nameLetterAt(key, 1) || key[1] == '_') && findWithPending(e, out))
         return true;
     const std::string pk = mode == 'K' ? "CORE" : mode == 'G' ? "GLOBAL" : "OUR";
+    // an `our sub` an EVAL declared at the top: in the package only
+    if ((mode == 'O' || mode == 'G') && key[0] == '&' && global_ && tctx().pkgPrefix.empty())
+        if (Value* ou = global_->local("\x01OUR" + key)) { out = *ou; return true; }
     if (std::strchr("$@%&", key[0])) {
         VarExpr ve(key);
         ve.viaPseudoPkg = true;
@@ -4668,6 +4671,13 @@ bool Interpreter::pseudoStashGet(const Value& self, const std::string& key, Valu
             if (out.t == VT::Hash && out.hashKind == "Failure") return false;
             return true;
         } catch (RakuError&) { return false; }
+    }
+    // a PACKAGE under OUR:: or GLOBAL:: — a class, role, module the program
+    // declared there: `::("OUR::K")`, `GLOBAL::<K>`
+    if ((mode == 'O' || mode == 'G') && nameLetterAt(key, 0)) {
+        const std::string full = (mode == 'O' ? tctx().pkgPrefix : std::string()) + key;
+        auto cit = classes_.find(full);
+        if (cit != classes_.end() && cit->second) { out = Value::typeObj(full); return true; }
     }
     return false;
 }
@@ -4717,6 +4727,13 @@ Value Interpreter::pseudoStashCall(const std::string& m, const Value& self, Valu
             if (at.count("mode") && at["mode"].toStr() == "G") return Value::boolean(globalTableSlot(key) != nullptr);
         }
         Value out;
+        // (a class GLOBAL:: finds is not counted as there: GLOBAL.WHO does not
+        // hold one, so `GLOBAL::<C>:delete` cannot take it out again)
+        if (self.t == VT::Object && self.obj() && !key.empty() && nameLetterAt(key, 0)) {
+            auto& at = self.obj()->attrs;
+            if (at.count("mode") && at["mode"].toStr() == "G")
+                return Value::boolean(pseudoStashGet(self, key, out) && !(out.t == VT::Type && classes_.count(key)));
+        }
         return Value::boolean(pseudoStashGet(self, key, out));
     }
     if (m == "BIND-KEY" || m == "ASSIGN-KEY") {
