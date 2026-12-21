@@ -531,7 +531,7 @@ file, `src/InterpreterCore.cpp`, at about 20 s. A bare `-j`, with no number,
 starts every compile at once under the default Makefiles generator.
 
 With Clang, a profile-guided build runs ordinary programs about a fifth faster,
-as the macOS release does. It takes a second build and a run of the regression
+as the macOS and Linux releases do. It takes a second build and a run of the regression
 tests, from the top of the checkout (a little over two minutes on an Apple M4):
 
 ```sh
@@ -540,7 +540,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_PGO_PROFILE="$PWD/rakupp
 cmake --build build -j 4
 ```
 
-A profile fits the source it was made from: make it again when you update.
+On Linux this also needs `llvm-profdata` and Clang's profile runtime: the
+packages `llvm` and `compiler-rt` on Fedora, RHEL and Alpine. A profile fits the
+source it was made from: make it again when you update.
 
 On Windows (MSVC), build from a *Developer Command Prompt* and pass the
 configuration to the build step — the Visual Studio generator is

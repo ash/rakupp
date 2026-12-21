@@ -23,6 +23,17 @@ on:
 permissions:
   contents: write   # needed to create/update the Release on a tag
 
+# What ships for macOS and Linux is profile-guided (PGO): the workloads take a
+# fifth less time (docs/dev/findings/pgo-2026-12-21). tools/pgo-profile.sh makes
+# the profile from the commit being built: an instrumented rakupp runs
+# t/regression. That is a second build and a test run, too much for every push,
+# so only a tag and a manual run (workflow_dispatch) do it. Run this workflow by
+# hand before tagging: that is the only other time those lines are tried.
+# Everything after the build then tests the profile-guided binary, the one that
+# is packaged. (A job's timeout-minutes cannot read env, so it asks again.)
+env:
+  RAKUPP_PGO: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+
 jobs:
   # Is this tag the NEWEST release? A patch cut from a release branch for an
   # older minor (v5.3.1 once v5.4.0 exists; docs/dev/RELEASING.md) must not
@@ -63,9 +74,10 @@ jobs:
     # 2026-11 the green macOS and linux-x86_64 legs took 41-45 minutes (a
     # 12-17 minute build, a 15-19 minute example suite), and 45 cancelled the
     # macOS leg of 7279c977 in its Unicode oracle gate. 60, as linux-musl and
-    # linux-riscv64 have, still ends a hang within the hour. The macOS leg of a
-    # tag or a manual run makes a PGO profile first (below), hence its 90.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 90 || 60 }}
+    # linux-riscv64 have, still ends a hang within the hour. A tag or a manual
+    # run makes a PGO profile first (RAKUPP_PGO, above): a second build and a
+    # test run, on legs that took 55 and 57 minutes without it on 2026-12-21.
+    timeout-minutes: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 120 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -101,16 +113,10 @@ jobs:
       # build that breaks would otherwise stay hidden until the tag, which is
       # the shape of failure v3.0.0 shipped.
       #
-      # What ships for macOS is profile-guided: the workloads take a fifth less
-      # time (docs/dev/findings/pgo-2026-12-21). The profile is made here, from
-      # this commit, by an instrumented arm64 build that runs t/regression; both
-      # halves of the universal binary use it. It is a second build of rakupp and
-      # a test run, too much for every push, so only a tag and a manual run
-      # (workflow_dispatch) make one. Run this workflow by hand before tagging:
-      # that is the only other time these lines are tried. Everything below then
-      # tests the profile-guided binary, the one that is packaged.
+      # The profile comes from an arm64 build; both halves of the universal
+      # binary use it.
       - name: Make the PGO profile (macOS, a tag or a manual run)
-        if: runner.os == 'macOS' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        if: runner.os == 'macOS' && env.RAKUPP_PGO == 'true'
         run: |
           sh tools/pgo-profile.sh "$RUNNER_TEMP/rakupp.profdata"
           rm -rf build-pgo-gen
@@ -151,6 +157,8 @@ jobs:
       # Linux release could compile nothing. librakupp.so is unaffected either
       # way: CMake appends its own -fPIC after these flags, and the later flag
       # wins. The floor gate below reads the result back; this step sets it.
+      # llvm and compiler-rt are what a PGO profile takes (llvm-profdata, and the
+      # runtime an instrumented binary links); both are AppStream's.
       - name: Configure + build + install layout (Linux, Clang, static libstdc++, manylinux 2.28)
         if: runner.os == 'Linux'
         run: |
@@ -165,14 +173,20 @@ jobs:
           # gcc-toolset-11 are AppStream). From 2026-10-21 EPEL 8's aarch64
           # mirrors answered "All mirrors were tried" for repomd.xml, which failed
           # linux-aarch64 on a docs-only commit. So the install leaves EPEL out.
-          docker run --rm -v "$PWD:$PWD" -w "$PWD" rakupp-manylinux bash -ec '
-            dnf -q --disablerepo=epel install -y clang gcc-toolset-11 gcc-toolset-11-libstdc++-devel
+          docker run --rm -e RAKUPP_PGO -v "$PWD:$PWD" -w "$PWD" rakupp-manylinux bash -ec '
+            dnf -q --disablerepo=epel install -y clang llvm compiler-rt gcc-toolset-11 gcc-toolset-11-libstdc++-devel
             gcc="--gcc-install-dir=/opt/rh/gcc-toolset-11/root/usr/lib/gcc/'"$triple"'/11"
             clang++ "$gcc" -v -x c++ /dev/null -fsyntax-only 2>&1 | grep "Selected GCC"
-            CC=clang CXX=clang++ CFLAGS="$gcc -fPIE" CXXFLAGS="$gcc -fPIE" \
-              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_BUILD_SHARED=ON \
-                    "-DCMAKE_EXE_LINKER_FLAGS=$gcc -static-libgcc -static-libstdc++" \
-                    "-DCMAKE_SHARED_LINKER_FLAGS=$gcc"
+            export CC=clang CXX=clang++ CFLAGS="$gcc -fPIE" CXXFLAGS="$gcc -fPIE"
+            profile=
+            if [ "$RAKUPP_PGO" = true ]; then
+              LDFLAGS="$gcc" sh tools/pgo-profile.sh -j 4 rakupp.profdata
+              rm -rf build-pgo-gen
+              profile="$PWD/rakupp.profdata"
+            fi
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_BUILD_SHARED=ON \
+                  "-DCMAKE_EXE_LINKER_FLAGS=$gcc -static-libgcc -static-libstdc++" \
+                  "-DCMAKE_SHARED_LINKER_FLAGS=$gcc" "-DRAKUPP_PGO_PROFILE=$profile"
             cmake --build build -j 4
             cmake --install build --prefix dist/rakupp
             chown -R '"$(id -u):$(id -g)"' build dist
@@ -1611,7 +1625,7 @@ jobs:
     name: ${{ matrix.name }}
     needs: release-meta
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 120 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -1637,7 +1651,8 @@ jobs:
           sh tools/ci-pull.sh alpine:3.21 rakupp-alpine
           docker run --name mu -e U="$(id -u)" rakupp-alpine sh -ec '
             apk add --no-cache -q clang g++ cmake make binutils linux-headers file git \
-                                  perl python3 sqlite sqlite-libs libuuid curl procps bash
+                                  perl python3 sqlite sqlite-libs libuuid curl procps bash \
+                                  llvm compiler-rt   # (for the PGO profile)
             adduser -D -u "$U" rk
             cat /etc/alpine-release
             ldd --version 2>&1 | head -2'
@@ -1645,13 +1660,20 @@ jobs:
           docker rm mu
           up=$(dirname "$GITHUB_WORKSPACE")
           mkdir -p "$up/tmp"
-          echo "MU=docker run --rm -u $(id -u):$(id -g) -e TMPDIR=$up/tmp -v $up:$up -w $GITHUB_WORKSPACE rakupp-musl" >> "$GITHUB_ENV"
+          echo "MU=docker run --rm -u $(id -u):$(id -g) -e RAKUPP_PGO -e TMPDIR=$up/tmp -v $up:$up -w $GITHUB_WORKSPACE rakupp-musl" >> "$GITHUB_ENV"
 
       - name: Configure + build + install layout (Alpine, Clang, static libstdc++)
         run: |
           $MU sh -ec '
-            CC=clang CXX=clang++ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_BUILD_SHARED=ON \
-                  "-DCMAKE_EXE_LINKER_FLAGS=-static-libgcc -static-libstdc++"
+            export CC=clang CXX=clang++
+            profile=
+            if [ "$RAKUPP_PGO" = true ]; then
+              sh tools/pgo-profile.sh -j 4 rakupp.profdata
+              rm -rf build-pgo-gen
+              profile="$PWD/rakupp.profdata"
+            fi
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_BUILD_SHARED=ON \
+                  "-DCMAKE_EXE_LINKER_FLAGS=-static-libgcc -static-libstdc++" "-DRAKUPP_PGO_PROFILE=$profile"
             cmake --build build -j 4
             cmake --install build --prefix dist/rakupp'
           $MU build/rakupp --version

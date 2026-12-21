@@ -76,6 +76,14 @@ if(RAKUPP_PGO_GENERATE OR RAKUPP_PGO_PROFILE)
     # architecture makes it, is built without a profile: no cause for a warning)
     add_compile_options("-fprofile-use=${RAKUPP_PGO_PROFILE}" -Wno-profile-instr-out-of-date
                         -Wno-profile-instr-unprofiled -Wno-backend-plugin)
+    # A loop kernel is a tree of nodes, each called through its function pointer.
+    # Clang tests for the functions the training called most before it makes such
+    # a call, and in a loop of other nodes every test is wasted: with Clang 22 on
+    # Linux tools/bench/objects-steady took half as long again. Apple's Clang does
+    # not do it here (the option changes no instruction count on macOS).
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+      set_source_files_properties(src/IntKernel.cpp PROPERTIES COMPILE_OPTIONS "-mllvm;-disable-icp=true")
+    endif()
   endif()
 endif()
 

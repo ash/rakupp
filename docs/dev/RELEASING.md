@@ -820,6 +820,12 @@ minor's patch.
    v3.14.0) before anyone noticed, because nothing in this list said so.
    `docs/status/BENCHMARKS.md` too if the benchmarks were re-run.
 
+   **Run the release workflow by hand before the tag** (`gh workflow run
+   release.yml`). The macOS and Linux legs (glibc and musl) make a PGO profile
+   only for a tag and for a manual run, since it is a second build and a test
+   run; without this the tag is the first to try it. A failure there stops that
+   leg's archive.
+
    **Re-measure BENCHMARKS.md BEFORE the tag, not after.** raku.online's
    `gen-dashboard.raku` mines this file *as committed at each ref*, so a tag
    draws whatever it said when it was cut and no later edit can move that point.
@@ -838,7 +844,7 @@ minor's patch.
      that is what makes releases comparable with each other. Download
      `rakupp-macos-universal.tar.gz`, check it against its `.sha256`, and
      measure that. `main`'s rows come from the local build at the tag, and
-     since the macOS release is profile-guided that build has to be too, or
+     since the release is profile-guided that build has to be too, or
      `main` draws a fifth slower than the release it is:
 
      ```bash
@@ -846,11 +852,6 @@ minor's patch.
      cmake -S . -B build-pgo -DCMAKE_BUILD_TYPE=Release -DRAKUPP_PGO_PROFILE="$PWD/rakupp.profdata"
      cmake --build build-pgo -j 4
      ```
-
-   **Run the release workflow by hand before the tag** (`gh workflow run
-   release.yml`). The macOS leg makes its PGO profile only for a tag and for a
-   manual run, since it is a second build and a test run; without this the tag
-   is the first to try it. A failure there stops the macOS archive.
 
    Then **prove** they agree, because a half-landed refresh looks exactly like
    a finished one — at v3.0.0 two files carried the new numbers and six kept

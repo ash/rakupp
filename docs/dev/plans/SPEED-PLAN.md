@@ -8,8 +8,9 @@ written. The plans keep their details and their numbers; this file keeps the
 order, and adds one new part, sealed programs, which goes first.*
 
 **Status, 2026-12-21:** S0 is done, and the main parts of S1, S2 and S3a are
-built (see [Phases](#phases)). PGO (0.1) is in the macOS release build. Everything else is listed
-from the plans that own it, with the commit that last moved it. Figures are
+built (see [Phases](#phases)). PGO (0.1) is in the macOS and Linux release
+builds. Everything else is listed from the plans that own it, with the commit
+that last moved it. Figures are
 the owning plans' own unless they say **today**; instruction counts are
 exact, wall times on this machine are not (other sessions run gates).
 
@@ -80,7 +81,7 @@ a program is sealed.
 
 | item | from | what | the number |
 |---|---|---|---|
-| **0.1 PGO** | [MUTSU-BORROW B1](MUTSU-BORROW-PLAN.md#b1-profile-guided-release-builds) | An instrumented build trained on a wide corpus (t/, Roast, raku-corpus, chosen by a hash of the path, never the benchmarks), then the release link with the profile | mutsu's own figures, not ours: method call −39%, multi −32%, L1i misses −31%, two rows worse. **Ours, measured 2026-12-21** ([findings](../findings/pgo-2026-12-21/README.md)): the seven workloads −20.5% wall, 186 probes −16.2% cycles. **In the macOS release build** (`tools/pgo-profile.sh`), −19.2% as shipped; Linux and Windows are open |
+| **0.1 PGO** | [MUTSU-BORROW B1](MUTSU-BORROW-PLAN.md#b1-profile-guided-release-builds) | An instrumented build trained on a wide corpus (t/, Roast, raku-corpus, chosen by a hash of the path, never the benchmarks), then the release link with the profile | mutsu's own figures, not ours: method call −39%, multi −32%, L1i misses −31%, two rows worse. **Ours, measured 2026-12-21** ([findings](../findings/pgo-2026-12-21/README.md)): the seven workloads −20.5% wall, 186 probes −16.2% cycles. **In the macOS release build** (`tools/pgo-profile.sh`), −19.2% as shipped, **and in the Linux ones** (arm64: glibc −22.2%, musl −17.6%; x86-64 not measured). Windows is open |
 | **0.2 ThinLTO** | MUTSU B6 | One flag, A/B on instructions and wall time | untested on our C++ |
 | **0.3 jemalloc on Linux** | MUTSU B2 | `operator new`/`delete` routed to it, not `LD_PRELOAD` | judge on wall time and RSS together; mutsu rejected mimalloc for start-up |
 | **0.4 An instruction series** | MUTSU B4, TODO §1 | Instructions and allocations per kit row, per commit, the empty program subtracted, the host CPU recorded | perf-guard measures wall time only, and its baseline is still v5.2.0 on an M3 |

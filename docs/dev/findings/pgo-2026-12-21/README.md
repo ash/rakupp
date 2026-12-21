@@ -3,9 +3,9 @@
 *2026-12-21, at db11c6a9, on an Apple M4 with Apple clang 21. SPEED-PLAN 0.1.*
 
 **Yes.** The seven workloads take 20.5% less wall time, and none is slower.
-The macOS release now uses it: see
-[What was adopted](#what-was-adopted-the-same-day). The sections before that are
-the experiment, done in a scratch worktree.
+The macOS and Linux releases now use it: see
+[What was adopted](#what-was-adopted-the-same-day) and [Linux](#linux). The
+sections before those are the experiment, done in a scratch worktree on macOS.
 
 ## What was built
 
@@ -100,5 +100,44 @@ it, and the macOS leg of `release.yml` does both for a tag or a manual run.
   Intel build, both under Rosetta; it was not run on an Intel Mac.
 - `fail-orelse`, a probe that throws, is 6% slower.
 
-Still open: Linux, whose release builds with Clang in a container and could use
-the same script, and Windows (MSVC has its own way of doing this).
+## Linux
+
+The same script, unchanged, in the two containers the release builds in: glibc
+(manylinux 2.28, Clang 22) and musl (Alpine 3.21, Clang 19). Both arm64, on the
+same Mac under Docker, each against a plain build with the release's flags
+([ab-linux.py](ab-linux.py), best of five; output identical):
+
+| workload | glibc | musl |
+|---|--:|--:|
+| `tokenizer` | −32.6% | −27.9% |
+| `wordfreq` | −29.2% | −23.5% |
+| `pipeline` | −27.1% | −13.6% |
+| `nbody` | −25.3% | −23.8% |
+| `records` | −18.4% | −13.2% |
+| `testfile` | −14.4% | −15.7% |
+| `grammar-ini` | −5.2% | −3.3% |
+| **geometric mean** | **−22.2%** | **−17.6%** |
+| `tools/bench`, 27 programs | −12.2% | −8.9% |
+
+Slower by over 2%: `objects` and `objects-steady` (+2%) on glibc, `fib` (+3%)
+and `hashfill` (+4%) on musl.
+
+- **`objects-steady` was 51% slower at first.** A loop kernel is a tree of nodes,
+  each called through its function pointer. With a profile, Clang compares that
+  pointer with the functions the training called most before it makes the call,
+  and in a loop made of other nodes every comparison is wasted (516M
+  instructions became 660M). `CMakeLists.txt` turns that off for IntKernel.cpp
+  (`-mllvm -disable-icp=true`), at no cost to the rest. Apple's Clang does not
+  do it: the option changes no instruction count on macOS.
+- **Training fails on 16 of the 1,598 files** there, against 4 on macOS, mostly
+  for modules the container has not got.
+- **Gates on the PGO builds.** `t/run.raku`: all 2,534 checks on both. Roast:
+  1,425 of 1,425 on glibc, 1,421 on musl, where the four others
+  (`gb18030-`, `gb2312-` and `shiftjis-encode-decode.t`, `cosech.t`) print the
+  same on a plain build.
+- **The workflow's own steps**, taken out of `release.yml` and run here as for a
+  tag, build both. They have not run on GitHub yet.
+- **x86-64 was not measured.** On its two images only the tools were tried: an
+  instrumented program, its profile, and the build with it.
+
+Still open: Windows (MSVC has its own way of doing this).
