@@ -20,6 +20,7 @@
 //
 // RAKUPP_CORELANE_CHECK=FILE runs the general path too for every lane answer
 // that changes nothing, and appends a line to FILE when the two differ.
+#include <array>
 #include "BuiltinsParts.h"
 #include "CoreLanes.h"
 #include "InterpreterParts.h"
