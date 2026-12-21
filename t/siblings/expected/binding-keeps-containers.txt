@@ -1,0 +1,58 @@
+=== hash-element-survives-delete
+| 3
+| 9 False
+| 1
+[exit 0]
+=== hash-element-new-container-after-delete
+| 5
+| 5
+| 4
+[exit 0]
+=== hash-with-bound-element-reads-whole
+| Bag(z(4))
+| z	4
+| z	4
+| z	4
+| True
+| {:z(4)}
+[exit 0]
+=== hash-with-bound-element-push-copy
+| [2 9] [2 9]
+| 1 10
+[exit 0]
+=== element-bound-to-readonly-param
+| X::AdHoc 5
+| X::AdHoc 5
+| 7
+[exit 0]
+=== elements-bound-to-one-array
+| 3 True
+| False
+| True
+[exit 0]
+=== sort-with-bound-element
+| (x Привет)
+| Привет
+| x
+| x z Привет
+| (3 5)
+[exit 0]
+=== rw-accessor-binds-attribute
+| 2 True
+| 6
+| 7
+| 7
+[exit 0]
+=== percent-name-binds-only-associative
+| Type check failed in binding; expected Associative but got Int
+| Type check failed in binding; expected Associative but got Str
+| Type check failed in binding; expected Associative but got List. You have to pass an explicitly typed
+| Type check failed in binding; expected Associative but got Array. You have to pass an explicitly
+| Type check failed in binding; expected Associative but got Range. You have to pass an explicitly
+| Type check failed in binding; expected Associative but got Any
+| Type check failed in binding; expected Associative but got Int
+| Type check failed in binding; expected Associative but got Capture
+| Set
+| Pair
+| Map
+[exit 0]

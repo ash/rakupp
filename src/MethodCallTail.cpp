@@ -3470,6 +3470,12 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             (m == "values" || m == "keys" || m == "kv" || m == "pairs" || m == "antipairs");
         if (!(inv.t == VT::Array && inv.arr() && !inv.ext() && throughHandle()) && !hashPush && !hashDirect)
             items = toList(inv);
+        // A bound element of a list (`(@a[0], "x")` with `@a[0] := $s`) is a
+        // Proxy, so a block's `$_` writes through it; a method that only
+        // compares the values reads them (it compared the Proxy: always first)
+        if ((m == "sort" || m == "min" || m == "max" || m == "minmax") && !items.empty())
+            for (auto& v : items)
+                if (v.t == VT::Hash && v.hashKind == proxyKind()) v = deproxy(v);
         // Each element of an ARRAY lives in a Scalar container, so a method that
         // hands the elements to a block, or hands them back, hands out ITEMS:
         // `@rows.map({ my @r = $_ })` takes each row whole, and `@rows.grep(…)`
@@ -5591,10 +5597,14 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     else for (auto& e : x.flatten()) ar.arr()->push_back(e);
                 };
                 const bool append = m == "append";
-                Value merged = it->second;
+                // (an entry bound to a variable, `my $x := %h<k>`: the merge is
+                // the container's, which the variable sees)
+                PRef<Value> boundCell = cellOfProxy(&it->second);
+                Value& entry = boundCell ? *boundCell : it->second;
+                Value merged = entry;
                 if (merged.t == VT::Array && !merged.isList && merged.arr()) {
                     // (a typed hash's refusal must leave the entry as it was)
-                    if (!wantT.empty()) { merged = Value::array(); *merged.arr() = *it->second.arr(); merged.itemized = true; }
+                    if (!wantT.empty()) { merged = Value::array(); *merged.arr() = *entry.arr(); merged.itemized = true; }
                     if (append) slipInto(merged, val, true);
                     // a Slip pushed onto the Array slips into it, as Array.push does
                     else if (val.t == VT::Array && val.isList && val.s == "Slip" && val.arr())
@@ -5605,12 +5615,12 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     merged = Value::array(); merged.itemized = true;
                     if (append) {
                         // (an entry bound to a variable slips that variable's value)
-                        slipInto(merged, it->second.isCell() ? *it->second.deref() : it->second, false);
+                        slipInto(merged, entry.isCell() ? *entry.deref() : entry, false);
                         slipInto(merged, val, true);
                     }
                     else {
                         // (a Slip slips into the new Array, as it does in `[…]`)
-                        for (const Value* x : {&it->second, &val}) {
+                        for (const Value* x : {&entry, &val}) {
                             if (x->t == VT::Array && x->isList && x->s == "Slip" && x->arr())
                                 for (auto& e : *x->arr()) merged.arr()->push_back(e);
                             else merged.arr()->push_back(*x);
@@ -5623,11 +5633,11 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     itemizeScalar(merged);                   // …held in the entry as one item
                 }
                 // an Array entry is grown, not replaced (a bound alias sees it)
-                if (merged.t == VT::Array && merged.arr() && it->second.t == VT::Array &&
-                    !it->second.isList && it->second.arr()) {
-                    if (merged.arr() != it->second.arr()) *it->second.arr() = *merged.arr();
+                if (merged.t == VT::Array && merged.arr() && entry.t == VT::Array &&
+                    !entry.isList && entry.arr()) {
+                    if (merged.arr() != entry.arr()) *entry.arr() = *merged.arr();
                 }
-                else it->second = merged;
+                else entry = merged;
             }
             return inv;
         }

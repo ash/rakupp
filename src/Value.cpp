@@ -626,6 +626,14 @@ std::string dateGist(const ValueMap& h, bool isDate) {
     return buf;
 }
 
+// A CONTAINER (a Proxy: a bound hash value, `%h<k> := $v` or `my $x := %h<k>`)
+// converts as what it HOLDS, as it gists (Value::gist): `%h.Str`, `%h.Bag`
+// read its own FETCH/STORE keys instead. False when there is nothing to read.
+static bool proxyHeld(const Value& v, Value& out) {
+    if (!(v.hashKind == "Proxy" && v.hash() && g_deproxy)) return false;
+    out = g_deproxy(v);
+    return !(out.t == VT::Hash && out.hashKind == "Proxy");
+}
 bool Value::truthy() const {
     switch (t) {
         case VT::Nil:
@@ -658,6 +666,7 @@ bool Value::truthy() const {
             if (arr() && ext() && g_pullLazy) { g_pullLazy(*this, 1); if (!arr()->empty()) return true; }
             return endlessLazy(*this);
         case VT::Hash:
+            if (Value held; proxyHeld(*this, held)) return held.truthy();
             // A Proc / Proc::Async is true iff it exited successfully: exit code 0
             // AND no signal (a SIGKILLed child has exitcode 0 — Rakudo's split).
             if ((hashKind == "Proc" || hashKind == "Proc::Async") && hash()) {
@@ -798,6 +807,7 @@ long long Value::toInt() const {
         // fill it first — forceLazy leaves an endless source alone.
         case VT::Array: forceLazy(*this); seqTouch(); return arr() ? (long long)arr()->size() : 0;
         case VT::Hash:
+            if (Value held; proxyHeld(*this, held)) return held.toInt();
             // A tr/// StrDistance numifies to the substitution count.
             if (hash() && hashKind == "StrDistance") {
                 auto b = hash()->find("before"), a = hash()->find("after");
@@ -903,6 +913,7 @@ double Value::toNum() const {
         // a DateTime's instant keeps its fractional seconds — toInt would truncate them
         case VT::Hash:
             if ((hashKind == "Date" || hashKind == "DateTime") && hash()) return dateNumeric(*this);
+            if (Value held; proxyHeld(*this, held)) return held.toNum();
             return (double)toInt();
         case VT::Object:   // as in toInt: a boxed built-in numifies as its box
             return obj() && obj()->hasBoxed ? obj()->boxed().toNum() : 0.0;
@@ -1183,6 +1194,7 @@ std::string Value::toStr() const {
             return out;
         }
         case VT::Hash: {
+            if (Value held; proxyHeld(*this, held)) return held.toStr();
             // a bare `Mu.new` / `Any.new` instance has no attributes to show
             if (hashKind == "Mu" || hashKind == "Any") return hashKind + ".new";
             if (hashKind == "Label" && hash()) {   // `FOO -e:1`

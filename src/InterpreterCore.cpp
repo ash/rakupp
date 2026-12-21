@@ -15838,6 +15838,23 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                         Value stored = kv; stored.itemized = false;
                         h->setObjKey(key, stored);
                     }                                        // the slot exists from now on
+                    // An untyped hash's element moves into a shared cell that
+                    // the name binds too: the name holds the CONTAINER, as on
+                    // Rakudo, so a `:delete` or `%h = ()` leaves it its value and
+                    // a later `%h<k> = 6` is a new container it does not see
+                    // (a typed one keeps the keyed alias, which checks the type)
+                    if (guard.t == VT::Any) {
+                        Value& slot = (*h)[key];
+                        PRef<Value> cell = cellOfProxy(&slot);
+                        if (!cell && !(slot.t == VT::Hash && slot.hashKind == proxyKind())) {
+                            cell = makePayload<Value>(std::move(slot));
+                            slot = makeSharedCellProxy(cell);
+                        }
+                        if (cell) {
+                            *lvalue(a->target.get()) = makeSharedCellProxy(cell);
+                            return sink ? Value::any() : *cell;
+                        }
+                    }
                     Value proxy = makeHashSlotProxy(h, key, &guard);
                     Value* blv = lvalue(a->target.get());
                     *blv = proxy;
@@ -15945,6 +15962,32 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     *blv = proxy;
                     return sink ? Value::any() : *cell;
                 }
+            }
+        }
+        // `my $c := $o.value`, an `is rw` accessor's call, binds the ATTRIBUTE's
+        // container (Rakudo hands it back): the slot moves into a shared cell,
+        // as an attribute bound with `$!value := $v` already holds one. (Only an
+        // untyped one: a typed attribute's alias would have to check each store.)
+        if (bindsSlot && slotTarget && a->value->kind == NK::MethodCall) {
+            auto* mc = static_cast<MethodCall*>(a->value.get());
+            if (mc->args.empty() && !mc->meta && !mc->hyper && !mc->bang && !mc->methodExpr &&
+                (mc->inv->kind == NK::VarExpr || mc->inv->kind == NK::SelfTerm)) {
+                Value invv = eval(mc->inv.get());
+                if (invv.t == VT::Object && invv.obj() && invv.obj()->cls)
+                    if (const ClassAttr* at = plainAccessorAttr(invv.obj()->cls.get(), mc->method);
+                        at && at->rw && at->sigil == '$' && (at->type.empty() || at->type == "Any" || at->type == "Mu") &&
+                        !at->where && !at->defaultTrait && !at->coerce && !at->defConstraint) {
+                        Value& slot = invv.obj()->attrs[mc->method];
+                        PRef<Value> cell = cellOfProxy(&slot);
+                        if (!cell && !(slot.t == VT::Hash && slot.hashKind == proxyKind())) {
+                            cell = makePayload<Value>(std::move(slot));
+                            slot = makeSharedCellProxy(cell);
+                        }
+                        if (cell) {
+                            *lvalue(a->target.get()) = makeSharedCellProxy(cell);
+                            return sink ? Value::any() : *cell;
+                        }
+                    }
             }
         }
         // …and an ELEMENT bound to it (`%h<foo> := $pair.value`) holds the same
@@ -16498,6 +16541,39 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             if (opEq(a->op, ":=") && rhs.t == VT::Object && rhs.obj() && rhs.obj()->cls &&
                 typeOrSubsetMatches(rhs, "Associative"))
                 { *lv = rhs; return slotOut(lv, sink); }
+            // `my %h := 1` — a bind gives the NAME the value itself, and a
+            // %-name takes only an Associative (Rakudo: X::TypeCheck::Binding,
+            // with a word more for a list that might hold pairs)
+            if (opEq(a->op, ":=")) {
+                const bool fail = rhs.t == VT::Hash && rhs.hashKind == "Failure";
+                const bool listy = (rhs.t == VT::Array && rhs.s != "Capture" && rhs.hashKind != "Capture") || rhs.t == VT::Range;
+                const bool scalarish = rhs.t == VT::Int || rhs.t == VT::Num || rhs.t == VT::Rat || rhs.t == VT::Complex ||
+                                       rhs.t == VT::Bool || (rhs.t == VT::Str && rhs.hashKind.empty()) ||
+                                       rhs.t == VT::Any || rhs.t == VT::Nil || (rhs.t == VT::Array && !listy) ||
+                                       (rhs.t == VT::Type && !typeOrSubsetMatches(rhs, "Associative"));
+                if (fail || listy || scalarish) {
+                    // (the explanation is word-wrapped at 72 as Rakudo's
+                    // naive-word-wrapper counts, the prefix in front of it)
+                    std::string why = "expected Associative but got " + (fail ? std::string("Failure") : rhs.typeName()) +
+                        (listy ? ". You have to pass an explicitly typed hash, not one that just might happen to contain elements of the correct type." : "");
+                    std::string out, line;
+                    size_t width = 0;
+                    for (size_t i = 0; i < why.size();) {
+                        size_t j = why.find(' ', i);
+                        if (j == std::string::npos) j = why.size();
+                        const std::string w = why.substr(i, j - i);
+                        i = j + 1;
+                        if (width + w.size() >= 72) {
+                            out += (out.empty() ? "" : "\n") + (line.empty() ? w : line);
+                            if (line.empty()) width = 0; else { line = w; width = w.size(); }
+                        } else { line += (line.empty() ? "" : " ") + w; width += 1 + w.size(); }
+                    }
+                    if (!line.empty()) out += (out.empty() ? "" : "\n") + line;
+                    throwTypedV("X::TypeCheck::Binding",
+                                {{"got", rhs}, {"expected", Value::typeObj("Associative")}},
+                                "Type check failed in binding; " + out);
+                }
+            }
             hashStore(*lv, rhs, opEq(a->op, "="), targetName('%'));   // (InterpreterCalls.cpp, beside arrayStore)
             // `my %h is Map = …` — the initialiser is the only fill a Map
             // takes; from here on it is immutable (a re-assignment dies)
@@ -23042,6 +23118,12 @@ Value Interpreter::evalBinary(Binary* b) {
             Value* lsl = peekElemSlot(static_cast<Index*>(b->lhs.get()));
             Value* rsl = peekElemSlot(static_cast<Index*>(b->rhs.get()));
             same = lsl && rsl && containerId(lsl) == containerId(rsl);
+            // …or both were BOUND to one array or hash (`@o[0] := @in; @o[1] :=
+            // @in`): no Scalar between, one storage. (An assigned `$@in` is
+            // an item, in a Scalar of its own; an assigned `@in` is a copy.)
+            if (!same && lsl && rsl && (lsl->t == VT::Array || lsl->t == VT::Hash) && lsl->t == rsl->t &&
+                !lsl->itemized && !rsl->itemized && lsl->pk_ == rsl->pk_ && lsl->p_ && lsl->p_ == rsl->p_)
+                same = true;
         }
         // An ELEMENT against a VARIABLE is container identity too: a slot of
         // an array LITERAL is a fresh container, never the variable that filled

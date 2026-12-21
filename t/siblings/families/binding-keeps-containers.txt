@@ -1,0 +1,25 @@
+# A bind gives a name the CONTAINER, and the container keeps its own rules:
+# a name bound to a hash element keeps it when the key is deleted or the hash
+# is emptied; an element bound to a read-only parameter stays read-only; two
+# elements bound to one array are one container; a name bound through an
+# `is rw` accessor writes the attribute; a %-name takes only an Associative.
+# And a bound value reads as its value wherever a list or hash is read whole.
+# Class: binds made a keyed alias or a copy, and readers saw the Proxy.
+=== hash-element-survives-delete
+my %h = a => 3, b => 4; my $e := %h<a>; %h<a>:delete; say $e; $e = 9; say $e, " ", %h<a>:exists; my %j = x => 1; my $m := %j<x>; %j = (); say $m;
+=== hash-element-new-container-after-delete
+my %n = x => 1; my $o := %n<x>; %n<x> = 5; say $o; %n<x>:delete; %n<x> = 6; say $o; my $k = "b"; my %h = b => 4; my $f := %h{$k}; %h{$k}:delete; say $f;
+=== hash-with-bound-element-reads-whole
+my %f = z => 1; my $z := %f<z>; %f<z>++; $z += 2; say %f.Bag; say %f.Str; say %f.fmt; say %f.join(","); say so %f.values[0]; say %f.raku;
+=== hash-with-bound-element-push-copy
+my %i = (1..3).map({ $_ => $_ }); my $t := %i<2>; %i.push: (2 => 9); say %i<2>, " ", $t; my %c = %i; %c<1> = 10; my $u := %i<1>; say $u, " ", %c<1>;
+=== element-bound-to-readonly-param
+sub a($v) { my @a = 1, 2; @a[0] := $v; try { @a[0] = 1 }; say $!.^name, " ", @a[0] }; a(5); sub h($v) { my %h; %h<k> := $v; try { %h<k> = 1 }; say $!.^name, " ", %h<k> }; h(5); sub r($v is rw) { my @a; @a[0] := $v; @a[0] = 7 }; my $w = 1; r($w); say $w;
+=== elements-bound-to-one-array
+my @in = 1, 2; my @o; @o[0] := @in; @o[1] := @in; @in.push: 5; say +@o[0], " ", @o[0] =:= @o[1]; my @p; @p[0] = $@in; @p[1] = $@in; say @p[0] =:= @p[1]; my %h; my @r; @r[0] := %h; @r[1] := %h; say @r[0] =:= @r[1];
+=== sort-with-bound-element
+my $s = "Привет"; my @a; @a[0] := $s; say (@a[0], "x").sort; say (@a[0], "x").max; say (@a[0], "x").min; my %h = a => "x", c => "z"; %h<b> := $s; say ~%h.values.sort; my $n = 5; my @b; @b[0] := $n; say (@b[0], 3).sort;
+=== rw-accessor-binds-attribute
+class H { has $.value is rw; method hidden is rw { $!value } }; my $o = H.new(value => 1); my $c := $o.value; $c = 2; say $o.value, " ", $o.value =:= $c; $o.value = 6; say $c; my $d := $o.hidden; $d = 7; say $o.value; my $o2 = $o.clone; $o2.value = 50; say $o.value;
+=== percent-name-binds-only-associative
+for 1, "a", (1, 2), [1, 2], 1..2, Any, Int, \(a => 1) -> \v { try { my %x := v }; say $!.message.lines[0] }; my %s := set(1); say %s.^name; my %p := (a => 1); say %p.^name; my %m := Map.new; say %m.^name;

@@ -2631,7 +2631,9 @@ Value Interpreter::checkRetTypeOfProxy(const Callable& c, Value v) {
 Value Interpreter::proxyStore(const Value& proxy, const Value& v) {
     if (const Value* r = slotProxyRef(proxy)) return slotProxyWriteRef(*this, proxy, *r, v);   // compact slot: no call
     if (PRef<Value> c = cellOfProxy(&proxy)) {   // a shared cell: no call
+        if (RAKUPP_UNLIKELY(c->readonly)) throwNotWritable(*c);   // (a readonly parameter's, bound: cellProxyStore)
         if (RAKUPP_UNLIKELY(keptTagged(proxy))) *c = keptTypedStore(proxy, v);
+        else if (RAKUPP_UNLIKELY(v.t == VT::Nil)) *c = Value::any();   // (Nil restores the default, Any for an untyped one)
         else *c = v;
         return *c;
     }
@@ -3939,7 +3941,11 @@ const Value& cellProxyStore() {
         st.code()->ciM().builtin = [](Interpreter& I, ValueList& a) -> Value {
             PRef<Value> c = a.size() < 2 ? nullptr : cellOfProxy(&a[0]);
             if (!c) return a.empty() ? Value::any() : a.back();
+            // the container bound is the one written: a readonly parameter's
+            // stays readonly through `@a[0] := $v` and `%h<k> := $v` (Rakudo)
+            if (c->readonly) throwNotWritable(*c);
             if (keptTagged(a[0])) *c = I.keptTypedStore(a[0], a[1]);
+            else if (a[1].t == VT::Nil) *c = Value::any();   // (as proxyStore's)
             else *c = a[1];
             return *c;
         };
