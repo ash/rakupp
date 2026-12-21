@@ -804,3 +804,4 @@ junctions-built-threaded-collapsed/store-native-and-attribute
 junctions-built-threaded-collapsed/tags-interned-many
 junctions-built-threaded-collapsed/values-negated-and-other-ops
 quanthash-variables-and-views/the-values-of-a-map
+a-chain-read-whole-is-the-loop-it-means/divide-by-zero

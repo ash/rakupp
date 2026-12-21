@@ -252,6 +252,28 @@ a chain only where the loop then runs compiled:
   a native array, and whose blocks a kernel takes, lowers onto that kernel.
   Number: `pipeline`'s two Range chains from 1,171 M to about 130 M, as
   measured by hand. A single `.map` over a Range is 5–7× its `for` loop today.
+  - **Done 2026-12-21 for Range sources** (ChainKernel.cpp). The chain must be
+    written in place over a Range, `^N` included, with Int or variable ends,
+    and be read whole: its `.sum`, or the right side of `@x = …` (a walk at
+    start-up marks those calls, but not a `constant @C =` or an `is`
+    container; EVAL'd code and modules get `.sum` only).
+    Each `.map`/`.grep` must take a WhateverCode with one `*`, or a block of
+    one statement with at most one `$` parameter, over integer arithmetic,
+    comparisons and the variables around it. That chain becomes one loop
+    kernel: a map stage is a new slot, a grep stage an `If`, and the
+    consumer a `+=` or a push (IntKernel's `lchain`). The plan is made once
+    per call node. A value that is not an Int, an overflow or a die makes
+    the kernel bail, and the chain runs as it always did. A chain that is
+    not read whole (`my $s = (1..5).map(…)`) stays a lazy Seq, and an
+    endless Range is refused.
+    Instructions: `pipeline` 4,891 → 3,863 M (−21%); its line 13 (`@squares`)
+    668 → 88 M and line 14 (`.sum`) 503 → 54 M, so the two chains are
+    1,171 → 142 M. A lone `.map` over a Range assigned to an array is
+    403 → 116 M (its `for` loop is 78 M; the rest is the result array). The
+    hook costs other programs under 0.1% (perf-guard's method rows, nbody,
+    records).
+  - **Not done:** native-array sources, and chains whose stages call subs or
+    methods, read strings, or take two parameters. Those wait for S3b.
 - **S3b, with R2:** general fusion, with a set that also takes sources
   (`.lines`, `.split`, `.comb`, `.words`, `.keys`, `.values`) and folds (`.min`,
   `.max`, `.Bag`, `.Set`, `.unique`). That set covers 119 of the 121 corpus

@@ -1,0 +1,137 @@
+=== map-grep-sum
+| 111277611
+| 251000
+| 111277611
+| 251000
+[exit 0]
+=== assign-list
+| [9 36 81 144 225 324]
+| 6
+| [9 36 81 144 225 324]
+| 6
+[exit 0]
+=== block-and-pointy
+| [6 9 12 15 18 21 24]
+| -27
+| [6 9 12 15 18 21 24]
+| -27
+[exit 0]
+=== outer-variables
+| 30
+| 45
+| 60
+[exit 0]
+=== range-forms
+| 15
+| 20
+| 14
+| 0
+| 0
+| 0
+| 15
+| 20
+| 14
+| 0
+| 0
+| 0
+[exit 0]
+=== range-variable-ends
+| [30 40 50 60 70 80 90]
+| 30
+| [30 40]
+| 0
+[exit 0]
+=== overflow-to-bigint
+| 9096155955706563566893653379
+| [1152921504606846976 2305843009213693952 4611686018427387904 9223372036854775808 18446744073709551616]
+| 55340232221128654842
+| 9096155955706563566893653379
+| [1152921504606846976 2305843009213693952 4611686018427387904 9223372036854775808 18446744073709551616]
+| 55340232221128654842
+[exit 0]
+=== divide-by-zero
+| X::Numeric::DivideByZero
+| X::Numeric::DivideByZero
+| X::Numeric::DivideByZero
+| X::Numeric::DivideByZero
+[exit 0]
+=== not-an-int
+| [False True False True False]
+| 12
+| [0.5 1 1.5 2]
+| Rat
+| [False True False True False]
+| 12
+| [0.5 1 1.5 2]
+| Rat
+[exit 0]
+=== grep-int-truth
+| 37
+| [0 1 2 4 5 6]
+| 37
+| [0 1 2 4 5 6]
+[exit 0]
+=== lazy-stays-lazy
+| (Seq)
+| (2 4 6 8 10)
+| 0
+| 6 3
+[exit 0]
+=== endless-range
+| (2 4 6 8)
+| (3 6 9)
+| True
+| (2 4 6 8)
+| (3 6 9)
+| True
+[exit 0]
+=== typed-target
+| [2 4 6 8] Int
+| [99 3 4]
+| [2 4 6 8] Int
+| [99 3 4]
+[exit 0]
+=== sum-of-empty-and-one
+| 0
+| 42
+| 0
+| 0
+| 42
+| 0
+[exit 0]
+=== element-writable
+| [11 112 13 4]
+| Int
+| [11 112 13 4]
+| Int
+[exit 0]
+=== augmented-sum
+| replaced
+| [42 43]
+| replaced
+| replaced
+| [42 43]
+| replaced
+[exit 0]
+=== threads
+| [71071 72072 72072 72072]
+| 72072
+[exit 0]
+=== map-of-map
+| 2000
+| [8 27 64 125]
+| 2000
+| [8 27 64 125]
+[exit 0]
+=== list-assign-into-existing
+| [5 10 15 20]
+| [5 10 15 20]
+| [(2 3 4) 99]
+[exit 0]
+=== threads-first-reach-not-a-chain
+| 16144
+[exit 0]
+=== constant-and-container
+| Nil List 39
+| [2 4 6 8]
+[exit 0]

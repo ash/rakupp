@@ -1,6 +1,7 @@
 // InterpreterCore.cpp — the hot paths: every function the perf-guard kernels spend time in, kept together so they inline into each other and reach tctx() directly
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
+#include "ChainKernel.h"
 #include "InterpreterParts.h"
 #include "RegexCode.h"
 #include "AotModules.h"
@@ -30020,7 +30021,9 @@ Value Interpreter::eval(Expr* e) {
                 failureDetonate(r);
             return listOfContainersRead(*this, std::move(r), '$');
         }
-        case NK::MethodCall: return fatalCheckedMethodCall(e); // out of this frame (and `use fatal`)
+        case NK::MethodCall:   // (a `.map`/`.grep` chain read whole may be a loop kernel: ChainKernel.cpp)
+            if (RAKUPP_UNLIKELY(static_cast<MethodCall*>(e)->chainPlan.get() != noChainPlan())) return chainOrCall(static_cast<MethodCall*>(e));
+            return fatalCheckedMethodCall(e); // out of this frame (and `use fatal`)
         case NK::Ternary: {
             auto* t = static_cast<Ternary*>(e);
             // `$n < 2 ?? …` over machine Ints answers without building a Bool

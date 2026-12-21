@@ -2,6 +2,7 @@
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include <unordered_set>
+#include "ChainKernel.h"
 #include "InterpreterParts.h"
 #include "RatNum.h"
 #include "CompileTime.h"
@@ -9411,6 +9412,7 @@ int Interpreter::run(Program& prog) {
     global_->programRoot = true;   // what the program defines from here on is its own
     // SPEED-PLAN S1: a sealed program's top-level names are looked up once (SealReport.cpp)
     if (!std::getenv("RAKUPP_NO_SEAL")) markSealedNames(prog);
+    markEagerChains(prog);   // (SPEED-PLAN S3a: ChainKernel.cpp)
     bool exited = false; // the status is an `exit`'s, which Test's END does not override
     // The unit's revision is known from its text, so adopt it before a single
     // statement runs. Waiting for the `use v6.e.PREVIEW` statement to execute

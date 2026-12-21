@@ -2543,7 +2543,11 @@ public:
     bool tryIntKernel(Callable& c, ValueList& args, int callDepth, Value& out);
     // …and a loop statement as a loop kernel (a `for` over lo..hi, a `while`,
     // a C-style `loop` past its init); false = nothing ran, run the loop
-    bool tryLoopKernel(Stmt* loop, const std::string& var, long long lo, long long hi);
+    bool tryLoopKernel(Stmt* loop, const std::string& var, long long lo, long long hi, const struct ChainPlan* chain = nullptr);
+    // SPEED-PLAN S3a: a `.map`/`.grep` chain over a Range, read whole, as one
+    // loop kernel (ChainKernel.cpp); false: run it the ordinary way
+    bool tryChainKernel(MethodCall* mc, void* plan, Value& out);
+    Value chainOrCall(MethodCall* mc);   // …and the call eval makes of a node that may be one (out of line: eval's frame stays small)
     [[gnu::noinline]] Value execBlockFull(Block* b, std::shared_ptr<Env> scope, bool sink,
                                           std::unique_ptr<HandedError>* handOff);
     // A bare block written as a statement (exec's NK::Block); the rare

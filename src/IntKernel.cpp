@@ -49,6 +49,7 @@
 #include "IntOps.h"
 #include "BuiltinsShared.h"   // graphemeCount
 #include "PlainFill.h"
+#include "ChainKernel.h"
 #include "AttrLayout.h"
 #include <climits>
 #include <cmath>
@@ -309,6 +310,7 @@ struct LoopCx {
         return false;
     }
     std::string why;                         // the first thing refused, for the trace
+    int whatever = -1;                       // the slot a `*` reads: a chain stage's argument (lchain), else none
     // objects held as slots, and the methods compiled in place for them
     std::vector<VObj> vobjs;                 // the ones a `my` names (LSym::obj)
     std::vector<const VObj*> selfs;          // the invocants of the method bodies being compiled, innermost last
@@ -358,6 +360,7 @@ struct Compiler {
     KNode* lrange(IKernel& k, Expr* e, KNode*& hi);
     KNode* ltail(IKernel& k, const std::vector<StmtPtr>& ss);
     KNode* lif(IKernel& k, IfStmt* is, bool tail);
+    KNode* lchain(IKernel& k, const ChainPlan& p, size_t i, int cur);   // SPEED-PLAN S3a
     const LSym* lookup(const std::string& name);
     // objects held as slots (OBJECT-KERNEL-PLAN.md)
     ClassInfo* kernelClass(const NameTerm* nt);
@@ -1674,6 +1677,11 @@ KNode* Compiler::contRef(IKernel& k, const Callable* c, Index* ix, KOp op, KT& e
 KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) {
     if (!e) return nullptr;
     switch (e->kind) {
+        case NK::Whatever: {   // a WhateverCode's argument, in a chain stage (lchain)
+            if (!L || L->whatever < 0) return refuse("a Whatever");
+            KNode* n = k.node(KOp::Param); n->slot = L->whatever; t = KT::Int;
+            return n;
+        }
         case NK::IntLit: {
             auto* l = static_cast<IntLit*>(e);
             if (!l->big.empty()) return refuse("an integer literal beyond 64 bits");
@@ -2580,6 +2588,44 @@ KNode* Compiler::lstmts(IKernel& k, const std::vector<StmtPtr>& ss) {
     }
     if (ss.size() == 1) return kids[0];
     KNode* n = k.node(KOp::Seq); n->kids = kids; n->nargs = (uint8_t)ss.size();
+    return n;
+}
+
+// SPEED-PLAN S3a: stage `i` of a chain and every one after it, the element in
+// slot `cur`. A `.map` sets a slot of its own to its block's value, an Int; a
+// `.grep` is the test the rest runs under; past the last stage, the consumer
+// statement (ChainPlan::consumer) takes the element as `$__chain_v`. A stage's
+// expression is its own, compiled with its argument bound to `cur`: by its
+// name in a scope of its own, or as the slot a `*` reads.
+KNode* Compiler::lchain(IKernel& k, const ChainPlan& p, size_t i, int cur) {
+    if (i == p.stages.size()) {
+        L->scopes.push_back({{"$__chain_v", KT::Int, cur, true}});
+        KNode* n = lstmt(k, p.consumer->stmts[0].get());
+        L->scopes.pop_back();
+        return n;
+    }
+    const ChainStage& st = p.stages[i];
+    L->scopes.push_back({{st.param, KT::Int, cur, true}});
+    const int was = L->whatever;
+    L->whatever = st.param.empty() ? cur : -1;
+    KT t = KT::Void;
+    KNode* e = st.grep ? cexpr(k, nullptr, st.expr, t) : expr(k, nullptr, st.expr, false, t);
+    L->whatever = was;
+    L->scopes.pop_back();
+    if (!e) return nullptr;
+    if (st.grep) {
+        if (t != KT::Bool && t != KT::Int) return refuse("a `.grep` test that is not a number or a Bool");
+        KNode* rest = lchain(k, p, i + 1, cur);
+        if (!rest) return nullptr;
+        KNode* n = k.node(KOp::If); n->a = e; n->b = rest;
+        return n;
+    }
+    if (t != KT::Int) return refuse("a `.map` whose value is not an Int");
+    const int ns = L->nint++;
+    KNode* set = k.node(KOp::Set); set->slot = ns; set->a = e;
+    KNode* rest = lchain(k, p, i + 1, ns);
+    if (!rest) return nullptr;
+    KNode* n = k.node(KOp::Seq); n->kids = k.list(2); n->kids[0] = set; n->kids[1] = rest; n->nargs = 2;
     return n;
 }
 
@@ -4494,7 +4540,7 @@ bool Interpreter::tryIntKernel(Callable& c, ValueList& args, int callDepth, Valu
 // `lo .. hi` already worked out (`var` its loop variable, `$_` when it names
 // none), or a `while` / `until`, or a C-style `loop` whose init has already
 // run. False: nothing ran and nothing changed — run the loop the ordinary way.
-bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo, long long hi) {
+bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo, long long hi, const ChainPlan* chain) {
     const bool isFor = loop->kind == NK::ForStmt;
     // (`--cnp` sites see only the loops a kernel declines: the kernel
     // is asked first, and it caches a refusal)
@@ -4547,7 +4593,18 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
                 if (!threads) cc.constants = &constantNames_;
                 cc.L = &cx;
                 body = root = nullptr;
-                if (isFor) {
+                if (chain) {   // a `.map`/`.grep` chain (ChainKernel.cpp): the loop it is
+                    cx.scopes.push_back({{std::string(), KT::Int, kVarSlot, true}});
+                    cx.usesMethods = true;   // (the core's `.map`, `.grep`, `.sum`: an augment declines it at entry)
+                    body = cc.lchain(lk2->k, *chain, 0, kVarSlot);
+                    if (body) {
+                        KNode* loLeaf = lk2->k.node(KOp::Param); loLeaf->slot = kLoSlot;
+                        KNode* hiLeaf = lk2->k.node(KOp::Param); hiLeaf->slot = kHiSlot;
+                        root = lk2->k.node(KOp::For);
+                        root->slot = kVarSlot; root->a = loLeaf; root->b = hiLeaf; root->c = body;
+                    }
+                }
+                else if (isFor) {
                     auto* fs = static_cast<ForStmt*>(loop);
                     cx.scopes.push_back({{var, KT::Int, kVarSlot, true}});
                     cx.inModifier = fs->modifier;

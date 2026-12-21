@@ -1,0 +1,53 @@
+# SPEED-PLAN S3a: a chain of `.map` / `.grep` over a Range written in place,
+# with blocks or WhateverCodes of integer arithmetic and comparisons, whose
+# value is read whole — its `.sum`, or the right side of `@x =` — runs as one
+# loop kernel (ChainKernel.cpp; IntKernel's lchain). Added 2026-12-21.
+# The class: such a chain answers what the chain answers — every stage shape,
+# every Range form, an answer that outgrows 64 bits or dies, a value that is
+# not an Int, a chain that is not read whole (it stays a lazy Seq), an endless
+# Range, variables the blocks read, and a `.sum` the program replaced. Each
+# probe runs its chain twice or more, so later runs use the kernel kept.
+# divide-by-zero is on known.txt for its `% 0` half, which answers the same
+# without S3a: Rakudo dies where `@a =` reads the Failures, we store them.
+=== map-grep-sum
+for ^2 { say (1 .. 1000).map(* ** 2).grep(* %% 3).sum; say (1 .. 1000).grep(* %% 2).map(* + 1).sum }
+=== assign-list
+for ^2 { my @s = (1 .. 20).map(* ** 2).grep(* %% 3); say @s; say @s.elems }
+=== block-and-pointy
+for ^2 { my @a = (^10).map({ $_ * 3 }).grep(-> $v { $v > 5 && $v < 25 }); say @a; say (^10).grep({ $_ %% 2 || $_ == 7 }).map(-> $x { -$x }).sum }
+=== outer-variables
+my $k = 2; my $lim = 10; for ^3 { say (1 .. 10).map(* * $k).grep(* <= $lim).sum; $k++; $lim += 5 }
+=== range-forms
+for ^2 { say (1 ..^ 6).map(* + 0).sum; say (1 ^.. 6).map(* + 0).sum; say (1 ^..^ 6).map(* + 0).sum; say (-5 .. 5).map(* * 2).sum; say (^0).map(* + 1).sum; my @e = (5 .. 1).map(* + 1); say @e.elems }
+=== range-variable-ends
+my $lo = 3; my $hi = 9; for ^2 { my @a = ($lo .. $hi).map(* * 10); say @a; say (^$hi).grep(* > $lo).sum; $hi = 4 }
+=== overflow-to-bigint
+for ^2 { say (1 .. 5).map(* ** 40).sum; my @b = (60 .. 64).map(2 ** *); say @b; say (1 .. 3).map(* * 9223372036854775807).sum }
+=== divide-by-zero
+for ^2 { say (try { (1 .. 3).map(* div 0).sum } // $!.^name); say (try { my @a = (1 .. 3).map(* % 0); @a.elems } // $!.^name) }
+=== not-an-int
+for ^2 { my @a = (1 .. 5).map(* %% 2); say @a; say (1 .. 5).map(* min 3).sum; my @n = (1 .. 4).map(* / 2); say @n; say @n[0].^name }
+=== grep-int-truth
+for ^2 { say (1 .. 10).grep(* % 3).sum; my @a = (0 .. 6).grep(* - 3); say @a }
+=== lazy-stays-lazy
+my $s = (1 .. 5).map(* * 2); say $s.WHAT; say $s; my @w; my $t = (1 .. 3).map({ @w.push($_); $_ }); say @w.elems; say $t.sum, " ", @w.elems
+=== endless-range
+for ^2 { my @a = (1 .. *).map(* * 2); say @a[^4]; my @b = (1 .. Inf).map(* + 1).grep(* %% 3); say @b[0 .. 2]; say @a.is-lazy }
+=== typed-target
+for ^2 { my Int @a = (1 .. 4).map(* * 2); say @a, " ", @a.of.^name; my @c = (1 .. 3).map(* + 1); @c[0] = 99; say @c }
+=== sum-of-empty-and-one
+for ^2 { say (1 .. 10).grep(* > 100).sum; say (7 .. 7).map(* * 6).sum; my @z = (1 .. 10).grep(* > 100); say @z.elems }
+=== element-writable
+for ^2 { my @a = (1 .. 3).map(* + 10); @a.push(4); @a[1] += 100; say @a; say @a[0].^name }
+=== augmented-sum
+use MONKEY-TYPING; augment class Range { method map(|) { (42, 43).Seq } }; augment class Seq { method sum(|) { "replaced" } }; for ^2 { say (1 .. 4).map(* + 1).sum; my @a = (1 .. 4).map(* + 1); say @a; say (1 .. 4).grep(* > 1).sum }
+=== threads
+my @r = await (^4).map(-> $i { start { (1 .. 1000).map(* + $i).grep(* %% 7).sum } }); say @r; say (1 .. 1000).map(* + 1).grep(* %% 7).sum
+=== map-of-map
+for ^2 { say (1 .. 100).map(* + 1).map(* * 2).map(* - 3).grep(* %% 5).sum; my @a = (1 .. 6).grep(* > 1).grep(* < 6).map(* ** 3); say @a }
+=== list-assign-into-existing
+my @a = 1, 2, 3; for ^2 { @a = (1 .. 4).map(* * 5); say @a }; my @b = (1 .. 3).map(* + 1), 99; say @b
+=== threads-first-reach-not-a-chain
+say (await (^32).map(-> $i { start { (^20).map({ ($_ + $i) % 7 }).unique.elems + (1 .. 9).map(* * $i).grep(* %% 2).sum } })).sum
+=== constant-and-container
+constant @K = (^40).grep(* %% 3); say @K[14].raku, " ", @K.WHAT.raku, " ", @K[13]; my @b is Array = (1 .. 4).map(* * 2); say @b

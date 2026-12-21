@@ -755,6 +755,10 @@ struct MethodCall : Expr {
     // each class (attrLvalueLane)
     mutable SlotMemo slot;
     mutable SiteCache lvSite;
+    // SPEED-PLAN S3a: the loop a `.map`/`.grep` chain read whole is (a
+    // ChainPlan, ChainKernel.h), noChainPlan() for a call that is none, null undecided
+    mutable PublishedOnce<void*> chainPlan{nullptr};
+    bool eagerList = false;   // …the right side of an `@x = …`, read whole (markEagerChains, at start-up; not kept in the AST cache)
     MethodCall(): Expr(NK::MethodCall) {}
 };
 
