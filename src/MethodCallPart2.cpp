@@ -1,6 +1,7 @@
 #include "CNumeric.h"
 #include "Sandbox.h"
 #include "BuiltinRakuSrc.h"   // the Supply combinators written in Raku
+#include "SupplySteps.h"     // …and those written as steps over one value
 #include "AsciiCtype.h"
 #include "Coro.h" // RAKUPP_HAVE_CORO: which form a Seq over a user iterator takes
 #include "BuiltinsShared.h" // timerRemainingSecs — Promise.in/.at state is time-derived
@@ -31,20 +32,6 @@
 // std::optional lets every arm keep its original `return X;` verbatim, so a
 // `return` inside a nested lambda still means what it always did. nullopt =
 // "not handled here".
-
-// S-43/S-35/S-36: several Supply combinators take a `&by` that means one thing
-// with one parameter and another with two — a KEY EXTRACTOR (`*.chars`) versus a
-// COMPARATOR (`-> $a, $b { … }`). This is that count.
-static long long supplyByArity(const rakupp::Value& c) {
-    using namespace rakupp;
-    if (c.t != VT::Code || !c.code()) return 1;
-    const Callable* k = c.code();
-    if (k->ci().isWhateverCode) return k->ci().whateverArity > 1 ? k->ci().whateverArity : 1;
-    long long n = 0;
-    if (k->ci().params) { for (auto& pp : *k->ci().params) if (!pp.slurpy && !pp.named && !pp.optional) n++; }
-    else n = (long long)k->placeholderPos();
-    return n ? n : 1;
-}
 
 namespace rakupp {
 // a role a class composes for its storage: its nativeParent, and no ancestor
@@ -918,6 +905,18 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // block exactly as it was.
         Value invLocal = inv;
         Value& inv = invLocal;
+        // skip counts from the start only: its count is an Int(Cool)
+        if (m == "skip" && !args.empty() && args[0].t == VT::Code)
+            throw RakuError{Value::typeObj("X::TypeCheck::Binding::Parameter"),
+                            "Type check failed in binding to parameter '$number'; expected Int(Cool) but got " + args[0].typeName()};
+        // what folds or compares is code, and anything else is refused at the
+        // call, before a tap (`&by` and `&with` are Callable parameters)
+        if ((m == "min" || m == "max" || m == "minmax" || m == "produce" || m == "reduce") && !args.empty() &&
+            !(args[0].t == VT::Pair && args[0].namedArg) && args[0].t != VT::Code)
+            throw RakuError{Value::typeObj("X::TypeCheck::Binding::Parameter"),
+                            std::string("Type check failed in binding to parameter '") +
+                            (m == "produce" || m == "reduce" ? "&with" : "&by") +
+                            "'; expected Callable but got " + args[0].typeName()};
         // .schedule-on($scheduler) hops every event onto that scheduler: a tap
         // of it subscribes to this supply and has the scheduler `cue` the
         // callbacks (tapSupply's schedule-on arm). A list-backed supply has
@@ -1031,6 +1030,29 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 ValueList ca{inv, args[0]};
                 return callCallable(code, ca);
             }
+            // the combinators of the transform chain ride on the block too, so
+            // that `supply { loop { emit … } }.head(3)` stops the loop (tapSupply)
+            if (supplyStepOp(m.s, args) || m == "head" || m == "skip" || m == "first" || m == "unique" ||
+                m == "squish" || m == "produce" || m == "reduce" || m == "elems" || m == "batch" ||
+                m == "lines" || m == "words") {
+                if (!(m == "first" && !args.empty())) {   // (first(…, :end) and friends drain)
+                    Value s2 = Value::makeHash(); s2.hashKind = "Supply";
+                    *s2.hash() = *inv.hash();
+                    if (inv.ext()) s2.extM() = inv.extM();
+                    Value chain = Value::array();
+                    if (inv.hash()->count("chain")) *chain.arr() = *(*inv.hash())["chain"].arrS();
+                    Value step = supplyStepOp(m.s, args) ? makeSupplyStep(m.s, args) : Value::makeHash();
+                    if (!supplyStepOp(m.s, args)) {
+                        (*step.hash())["op"] = Value::str(m);
+                        for (auto& a : args) if (a.t != VT::Pair) { (*step.hash())["arg"] = a; break; }
+                        for (auto& a : args) if (a.t == VT::Pair && a.pairVal()) (*step.hash())[a.s] = *a.pairVal();
+                        (*step.hash())["state"] = Value::makeHash();
+                    }
+                    chain.arr()->push_back(step);
+                    (*s2.hash())["chain"] = chain;
+                    return s2;
+                }
+            }
             if ((m == "tap" || m == "act") && (reactStack_.empty() || !tctx().tapStack.empty())) {
                 Value emit = (!args.empty() && args[0].t == VT::Code) ? args[0] : Value::nil();
                 Value done, quit;
@@ -1100,7 +1122,9 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // so Pakku's `watch-recursive($dir).share` reached no tap at all
             // …and `.on-close` only wraps it: draining a block that waits on a
             // channel never returned (Cro::HTTP::Test's in-memory connector)
-            if (!introspect && m != "share" && m != "on-close") inv = drainSupplyBlock(inv);
+            // a chain that can stop the block (`.head(3)`) is tapped, as for a kind
+            const bool chainList = (m == "list" || m == "List" || m == "Seq" || m == "eager") && inv.hash()->count("chain");
+            if (!introspect && !chainList && m != "share" && m != "on-close") inv = drainSupplyBlock(inv);
         }
         bool listy = inv.hash()->count("values");
         auto vals = [&]() -> ValueList { return listy ? *(*inv.hash())["values"].arr() : ValueList{}; };
@@ -1275,7 +1299,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return o;
         }
         if ((m == "list" || m == "List" || m == "Seq" || m == "eager") &&
-            !listy && inv.hash()->count("kind")) {
+            !listy && (inv.hash()->count("kind") || (inv.hash()->count("block") && inv.hash()->count("chain")))) {
             auto out = makePayload<ValueList>();
             auto fin = std::make_shared<int>(0);          // 0 running, 1 done, 2 quit
             auto err = std::make_shared<Value>();
@@ -1340,112 +1364,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     (*s.hash())["split-chomp"] = Value::boolean(a.pairVal() && a.pairVal()->truthy());
             return s;
         }
-        // ---- S-32  comb, per chunk with a carry. The stream is not one string:
-        //      a piece that straddles a chunk boundary is completed by the next
-        //      chunk, and what follows the last piece is carried forward — so a
-        //      regex match never grows across a boundary.
-        if (m == "comb" && listy) {
-            Value what; bool haveWhat = false, haveLimit = false;
-            double limit = 0;
-            for (auto& a : args) {
-                if (a.t == VT::Pair) continue;                 // :match changes nothing here
-                if (!haveWhat) { what = a; haveWhat = true; }
-                // `*` (and Inf) is "no limit", not a limit of zero
-                else if (a.t == VT::Whatever) continue;
-                else if (!haveLimit) {
-                    double lv = a.toNum();
-                    if (std::isinf(lv)) continue;
-                    limit = lv; haveLimit = true;
-                }
-            }
-            const bool byCount = haveWhat && (what.t == VT::Int || what.t == VT::Num);
-            const long long n   = byCount ? what.toInt() : 0;
-            const bool byRegex  = haveWhat && what.t == VT::Regex;
-            const bool byNeedle = haveWhat && what.t == VT::Str && !what.s.empty();
-            auto strCall = [&](Value inv2, const char* meth, ValueList a2) {
-                return methodCall(inv2, meth, a2);
-            };
-            auto charsOf = [&](std::string_view t) {
-                Value sv = Value::str(t); ValueList na;
-                return strCall(sv, "chars", na).toInt();
-            };
-            auto substrFrom = [&](const std::string& t, long long from) {
-                if (from <= 0) return t;
-                Value sv = Value::str(t); ValueList a2{Value::integer(from)};
-                return strCall(sv, "substr", a2).toStr();
-            };
-            ValueList out; std::string carry;
-            bool full = false;
-            auto push = [&](Value v) {
-                if (full) return;
-                out.push_back(std::move(v));
-                if (haveLimit && (double)out.size() >= limit) full = true;
-            };
-            for (auto& v : vals()) {
-                if (full) break;
-                std::string text = carry + v.toStr();
-                carry.clear();
-                if (byRegex) {
-                    Value sv = Value::str(text);
-                    Value gAdv = Value::pair("g", Value::boolean(true));
-                    gAdv.namedArg = true;               // an adverb, not a positional Pair
-                    ValueList a2{what, gAdv};
-                    Value ms = strCall(sv, "match", a2);
-                    ValueList matches;
-                    if (ms.t == VT::Array && ms.arr()) matches = *ms.arr();
-                    else if (ms.t == VT::Match) matches.push_back(ms);
-                    if (matches.empty()) { carry = text; continue; }
-                    long long endPos = 0;
-                    for (auto& mm : matches) {
-                        ValueList na;
-                        Value mv = mm;
-                        push(Value::str(strCall(mv, "Str", na).toStr()));
-                        ValueList na2; Value mv2 = mm;
-                        endPos = strCall(mv2, "pos", na2).toInt();
-                    }
-                    carry = substrFrom(text, endPos);
-                    continue;
-                }
-                if (byNeedle) {
-                    Value sv = Value::str(text);
-                    ValueList a2{what};
-                    Value pieces = strCall(sv, "comb", a2);
-                    if (pieces.t == VT::Array && pieces.arr()) for (auto& pc : *pieces.arr()) push(pc);
-                    ValueList a3{what};
-                    Value sv2 = Value::str(text);
-                    Value ri = strCall(sv2, "rindex", a3);
-                    long long nlen = charsOf(what.s.str());
-                    std::string tail = defined(ri) ? substrFrom(text, ri.toInt() + nlen) : text;
-                    long long keep = nlen - 1;
-                    long long tlen = charsOf(tail);
-                    carry = keep <= 0 ? std::string() : substrFrom(tail, tlen - keep < 0 ? 0 : tlen - keep);
-                    continue;
-                }
-                if (byCount && n > 1) {
-                    long long tlen = charsOf(text);
-                    long long whole = (tlen / n) * n;
-                    std::string head = substrFrom(text, 0);
-                    {   // the part that divides evenly; the rest is carried
-                        Value sv = Value::str(text);
-                        ValueList a2{Value::integer(0), Value::integer(whole)};
-                        head = strCall(sv, "substr", a2).toStr();
-                    }
-                    carry = substrFrom(text, whole);
-                    Value hv = Value::str(head); ValueList a4{Value::integer(n)};
-                    Value pieces = strCall(hv, "comb", a4);
-                    if (pieces.t == VT::Array && pieces.arr()) for (auto& pc : *pieces.arr()) push(pc);
-                    continue;
-                }
-                // no argument, an Int of 1 or less, or the empty string: characters
-                Value sv = Value::str(text); ValueList na;
-                Value pieces = strCall(sv, "comb", na);
-                if (pieces.t == VT::Array && pieces.arr()) for (auto& pc : *pieces.arr()) push(pc);
-            }
-            // an n-character comb emits the leftover when the stream ends; a
-            // regex or needle comb drops what never matched
-            if (byCount && n > 1 && !carry.empty()) push(Value::str(carry));
-            return mkSupply(std::move(out));
-        }
+        // The combinators that go one value at a time are the same steps a live
+        // Supply runs (SupplySteps.cpp). (`do` keeps its arm below: a death in its
+        // code is this supply's quit.)
+        if (listy && m != "do" && supplyStepKnown(m.s) && supplyStepOp(m.s, args) && !inv.hash()->count("quit-reason"))
+            return mkSupply(supplyStepOverList(*this, m.s, args, vals()));
         if ((m == "comb" || m == "words" || m == "lines") && listy) {
             std::string all; for (auto& v : vals()) all += v.toStr();
             Value res = methodCall(Value::str(all), m, args, rwArgs);
@@ -1633,35 +1556,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             }
             return eagerTap;
         }
-        if (listy && (m == "min" || m == "max")) {
-            // Supply.min/max is a *running* extreme: every value that strictly
-            // improves on what came before. S-43: a one-parameter `&by` is a KEY
-            // EXTRACTOR and the keys are compared with cmp; a two-parameter one
-            // is the COMPARATOR itself. An undefined value is skipped.
-            bool wantMax = (m == "max");
-            Value by = (!args.empty() && args[0].t == VT::Code) ? args[0] : Value::nil();
-            bool cmpFn = by.t == VT::Code && supplyByArity(by) >= 2;
-            ValueList out; bool have = false; Value best, bestKey;
-            for (auto& v : vals()) {
-                if (!defined(v)) continue;
-                bool better;
-                if (cmpFn) {
-                    if (!have) better = true;
-                    else { ValueList two{v, best}; long long c = callCallable(by, two).toInt(); better = wantMax ? c > 0 : c < 0; }
-                    if (better) { out.push_back(v); best = v; have = true; }
-                    continue;
-                }
-                Value key = v;
-                if (by.t == VT::Code) { ValueList one{v}; key = callCallable(by, one); }
-                better = !have || (wantMax ? valueCmp(key, bestKey) > 0 : valueCmp(key, bestKey) < 0);
-                if (better) { out.push_back(v); best = v; bestKey = key; have = true; }
-            }
-            return mkSupply(out);
-        }
         if (listy && m == "grab") { // hand the whole stream (as $_) to a collector, emit its result
             if (!args.empty() && args[0].t == VT::Code) {
                 Value listArg = Value::array(); *listArg.arr() = vals(); listArg.isList = true;
                 ValueList one{listArg}; Value r = callCallable(args[0], one);
+                if (r.t == VT::Array) forceLazy(r);   // a map is lazy: every value of it
                 return mkSupply(r.t == VT::Array ? *r.arr() : r.flatten());
             }
             return mkSupply(vals());
@@ -1677,39 +1576,6 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // S-28: an empty source still emits ONE value — Nil, as List.reduce
             // answers for an empty list.
             if (m == "reduce") return mkSupply(first ? ValueList{Value::nil()} : ValueList{acc});
-            return mkSupply(out);
-        }
-        if (listy && m == "minmax") { // emit the running (min..max) Range after each value
-            Value by = (!args.empty() && args[0].t == VT::Code) ? args[0] : Value::nil();
-            bool cmpFn = by.t == VT::Code && supplyByArity(by) >= 2;
-            ValueList out; Value mn, mx, mnK, mxK; bool first = true;
-            auto worse = [&](const Value& a, const Value& b) {   // a sorts before b
-                if (cmpFn) { ValueList two{a, b}; return callCallable(by, two).toInt() < 0; }
-                return valueCmp(a, b) < 0;
-            };
-            for (auto& v : vals()) {
-                Value key = v;
-                if (by.t == VT::Code && !cmpFn) { ValueList one{v}; key = callCallable(by, one); }
-                else if (cmpFn) key = v;
-                bool changed = first;
-                if (first) { mn = mx = v; mnK = mxK = key; first = false; }
-                else {
-                    if (worse(key, mnK)) { mn = v; mnK = key; changed = true; }
-                    if (worse(mxK, key)) { mx = v; mxK = key; changed = true; }
-                }
-                if (!changed) continue; // only emit when the running min..max actually widens
-                // The endpoints are the VALUES, kept as the objects they are —
-                // a Str range of more than one character has no integer form to
-                // walk, but `.min`, `.max` and `.raku` all read the endpoints.
-                if (mn.t == VT::Str || mx.t == VT::Str) {
-                    Value rg = Value::range(0, 0, false, false);
-                    attachRangeEnds(rg, mn, mx);
-                    out.push_back(rg);
-                } else {
-                    Value rg = Value::range(mn.toInt(), mx.toInt(), false, false);
-                    out.push_back(rg);
-                }
-            }
             return mkSupply(out);
         }
         // ---- S-47  throttle, in its two forms.
@@ -1793,80 +1659,18 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             tapSupply(inv, emitCb, doneCb, quitCb);
             return out;
         }
-        // ---- S-34  encode / decode. `.encode` turns each Str into a Blob of the
-        //      named encoding. `.decode` goes the other way and HOLDS BACK the
-        //      last character of each decoded chunk until the next chunk or the
-        //      end, so a grapheme split across two chunks is never emitted in
-        //      halves — which means a one-chunk stream emits nothing until it
-        //      completes.
-        if (listy && (m == "encode" || m == "decode")) {
-            ValueList out;
-            if (m == "encode") {
-                for (auto& v : vals()) {
-                    Value sv = v;
-                    out.push_back(methodCall(sv, "encode", args, rwArgs));
-                }
-                return mkSupply(std::move(out));
-            }
-            std::string held;
-            for (auto& v : vals()) {
-                Value bv = v;
-                Value dv = methodCall(bv, "decode", args, rwArgs);
-                std::string text = held + dv.toStr();
-                held.clear();
-                Value tv = Value::str(text);
-                ValueList na;
-                Value chs = methodCall(tv, "comb", na);
-                if (!(chs.t == VT::Array && chs.arr()) || chs.arr()->empty()) continue;
-                auto& cs = *chs.arr();
-                std::string head;
-                for (size_t i = 0; i + 1 < cs.size(); i++) head += cs[i].toStr();
-                held = cs.back().toStr();               // the last character waits
-                if (!head.empty()) out.push_back(Value::str(head));   // the chunk, one value
-            }
-            if (!held.empty()) out.push_back(Value::str(held));
-            return mkSupply(std::move(out));
-        }
-        // ---- snip: cut the stream into sublists. Each test in turn is the
-        //      boundary that ENDS the current piece — the value that matches it
-        //      starts the next one, and the test is then spent. What is left
-        //      after the last test is one final piece, emitted when the stream
-        //      completes.
-        if (listy && m == "snip") {
-            ValueList tests;
-            for (auto& a : args) if (a.t != VT::Pair) tests.push_back(a);
-            ValueList out, chunk;
-            size_t ti = 0;
-            auto hits = [&](const Value& t, const Value& v) {
-                ValueList one{v};
-                if (t.t == VT::Code) return predAnswerTruthy(*this, callCallable(t, one), v);
-                if (t.t == VT::Regex) return regexAccepts(v, t.s, &t);
-                return applyArith("~~", v, t).truthy();
-            };
-            for (auto& v : vals()) {
-                if (ti < tests.size() && hits(tests[ti], v)) {
-                    Value b = Value::array(); b.isList = true; *b.arr() = chunk;
-                    out.push_back(b);
-                    chunk.clear();
-                    ti++;
-                }
-                chunk.push_back(v);
-            }
-            if (!chunk.empty()) { Value b = Value::array(); b.isList = true; *b.arr() = chunk; out.push_back(b); }
-            return mkSupply(std::move(out));
-        }
         // ---- S-26  flat: a supply of supplies. Every inner supply contributes
         //      all of its values, in the order the outer one hands them over.
         if (listy && m == "flat") {
             ValueList out;
-            bool anySupply = false;
-            for (auto& v : vals()) if (v.t == VT::Hash && v.hashKind == "Supply") { anySupply = true; break; }
-            if (!anySupply) {
-                Value arr = Value::array(); *arr.arr() = vals(); arr.isList = true;
-                Value r = methodCall(arr, "flat", args, rwArgs);
-                return mkSupply(r.t == VT::Array && r.arr() ? *r.arr() : ValueList{r});
-            }
+            // …and a list is a source too, of its elements: one level comes off,
+            // whether or not the list is in an item (`[1, [2, 3]]` gives 1, [2, 3])
             for (auto& v : vals()) {
+                if (v.t == VT::Array || v.t == VT::Range) {
+                    Value l = methodCall(v, "list", ValueList{});
+                    if (l.t == VT::Array && l.arr()) { forceLazy(l); for (auto& x : *l.arr()) out.push_back(x); }
+                    continue;
+                }
                 if (v.t == VT::Hash && v.hashKind == "Supply") {
                     // an inner supply that quit ends the flattened stream there:
                     // its reason becomes this supply's (S-06 again — nothing
@@ -1971,28 +1775,6 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             }
             return mkSupply(out);
         }
-        // ---- S-37  repeated: a value on its second and every later occurrence
-        if (listy && m == "repeated") {
-            Value asFn, withFn;
-            for (auto& a : args) {
-                if (a.t == VT::Pair && a.pairVal()) {
-                    if (a.s == "as") asFn = *a.pairVal();
-                    else if (a.s == "with") withFn = *a.pairVal();
-                } else if (a.t == VT::Code && asFn.t != VT::Code) asFn = a;
-            }
-            ValueList seen, out;
-            for (auto& v : vals()) {
-                Value key = v;
-                if (asFn.t == VT::Code) { ValueList one{v}; key = callCallable(asFn, one); }
-                bool known = false;
-                for (auto& k : seen) {
-                    if (withFn.t == VT::Code) { ValueList two{k, key}; if (callCallable(withFn, two).truthy()) { known = true; break; } }
-                    else if (whichOf(k) == whichOf(key)) { known = true; break; }
-                }
-                if (known) out.push_back(v); else seen.push_back(key);
-            }
-            return mkSupply(out);
-        }
         // ---- S-36  squish: :with is called with the previously KEPT value first
         if (listy && m == "squish") {
             Value asFn, withFn;
@@ -2086,24 +1868,31 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         }
         // Live-Supply combinators: build a lazy transform chain that runs per emitted
         // value when the resulting Supply is tapped (see applyTapChain + emit fan-out).
-        if (!listy && inv.hash()->count("supplier") &&
-            (m == "map" || m == "grep" || m == "head" || m == "skip" ||
+        // (and the steps of SupplySteps.cpp, which a Supply made from a list
+        // runs over its values: one implementation for both)
+        const bool chainOp = m == "map" || m == "grep" || m == "head" || m == "skip" ||
              m == "first" || m == "unique" || m == "squish" ||
              m == "lines" || m == "words" ||
              m == "produce" || m == "reduce" || m == "elems" ||
-             m == "batch" || m == "classify" || m == "categorize")) {
-            Value s = Value::makeHash(); s.hashKind = "Supply";
-            (*s.hash())["supplier"] = (*inv.hash())["supplier"];
+             m == "batch" || m == "classify" || m == "categorize" || supplyStepOp(m.s, args);
+        auto withStep = [&](Value s) {
             Value chain = Value::array();
             if (inv.hash()->count("chain")) *chain.arr() = *(*inv.hash())["chain"].arrS();
-            Value step = Value::makeHash();
-            (*step.hash())["op"] = Value::str(m);
-            for (auto& a : args) if (a.t != VT::Pair) { (*step.hash())["arg"] = a; break; }
-            for (auto& a : args) if (a.t == VT::Pair && a.pairVal() && (a.s == "as" || a.s == "with" || a.s == "chomp" || a.s == "expires" || a.s == "elems" || a.s == "seconds")) (*step.hash())[a.s] = *a.pairVal();
-            (*step.hash())["state"] = Value::makeHash();
+            Value step = supplyStepOp(m.s, args) ? makeSupplyStep(m.s, args) : Value::makeHash();
+            if (!supplyStepOp(m.s, args)) {
+                (*step.hash())["op"] = Value::str(m);
+                for (auto& a : args) if (a.t != VT::Pair) { (*step.hash())["arg"] = a; break; }
+                for (auto& a : args) if (a.t == VT::Pair && a.pairVal() && (a.s == "as" || a.s == "with" || a.s == "chomp" || a.s == "expires" || a.s == "elems" || a.s == "seconds")) (*step.hash())[a.s] = *a.pairVal();
+                (*step.hash())["state"] = Value::makeHash();
+            }
             chain.arr()->push_back(step);
             (*s.hash())["chain"] = chain;
             return s;
+        };
+        if (!listy && inv.hash()->count("supplier") && chainOp) {
+            Value s = Value::makeHash(); s.hashKind = "Supply";
+            (*s.hash())["supplier"] = (*inv.hash())["supplier"];
+            return withStep(s);
         }
         // Same for a kind-based live supply (Supply.interval, signal(…), the async
         // socket streams): keep the whole spec — every `kind` check downstream must
@@ -2111,24 +1900,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // the supply is finally tapped or `whenever`ed. Without this the combinator
         // fell through to the generic Hash path and called the block ONCE, with the
         // spec hash itself as the topic.
-        if (!listy && !inv.hash()->count("supplier") && inv.hash()->count("kind") &&
-            (m == "map" || m == "grep" || m == "head" || m == "skip" ||
-             m == "first" || m == "unique" || m == "squish" ||
-             m == "lines" || m == "words" ||
-             m == "produce" || m == "reduce" || m == "elems" ||
-             m == "batch" || m == "classify" || m == "categorize")) {
+        if (!listy && !inv.hash()->count("supplier") && inv.hash()->count("kind") && chainOp) {
             Value s = Value::makeHash(); s.hashKind = "Supply";
             *s.hash() = *inv.hash();
-            Value chain = Value::array();
-            if (inv.hash()->count("chain")) *chain.arr() = *(*inv.hash())["chain"].arrS();
-            Value step = Value::makeHash();
-            (*step.hash())["op"] = Value::str(m);
-            for (auto& a : args) if (a.t != VT::Pair) { (*step.hash())["arg"] = a; break; }
-            for (auto& a : args) if (a.t == VT::Pair && a.pairVal() && (a.s == "as" || a.s == "with" || a.s == "chomp" || a.s == "expires" || a.s == "elems" || a.s == "seconds")) (*step.hash())[a.s] = *a.pairVal();
-            (*step.hash())["state"] = Value::makeHash();
-            chain.arr()->push_back(step);
-            (*s.hash())["chain"] = chain;
-            return s;
+            return withStep(s);
         }
         // S-14/S-18/S-25: a one-source operator whose user code dies turns that
         // death into the supply's QUIT — and NOTHING follows a quit. Rakudo lets
@@ -2169,6 +1944,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 m == "migrate" || m == "on-demand" || m == "batch") return inv; // scheduling no-ops
             Value r = methodCall(arr, m, args, rwArgs);
             if (r.t == VT::Array) { forceLazy(r); return mkSupply(*r.arr()); }   // (a map or grep: every value of it)
+            // `.head` of nothing is Nil as a list, and no value at all as a Supply
+            if ((m == "head" || m == "tail" || m == "first") && vals().empty()) return mkSupply(ValueList{});
             return mkSupply(ValueList{r});
         }
         if (m == "wait") {

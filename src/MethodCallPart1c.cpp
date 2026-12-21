@@ -1218,7 +1218,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
         static const std::set<std::string> kSupplyInstance = {
             "reverse", "words", "lines", "rotor", "produce", "reduce", "batch",
             "head", "tail", "skip", "squish", "unique", "elems", "min", "max",
-            "minmax", "sum", "repeated", "roll", "pick", "snip",
+            "minmax", "sum", "repeated", "roll", "pick", "snip", "grep", "map",
         };
         if (kSupplyInstance.count(m.s))
             throw RakuError{Value::typeObj("X::Parameter::InvalidConcreteness"),

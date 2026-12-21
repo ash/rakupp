@@ -401,6 +401,22 @@ void Interpreter::closeTapHandle(const std::shared_ptr<TapHandle>& h) {
         if (it->t == VT::Code) { ValueList na; try { callCallable(*it, na); } catch (...) {} }
 }
 
+// A subscription's OWN copy of a supply's chain, each step with fresh state
+// (head/skip/unique count per subscription, exactly as in tapSupply).
+static std::shared_ptr<Value> freshChainRec(const Value& supply) {
+    auto rec = std::make_shared<Value>(Value::makeHash());
+    Value chain = Value::array();
+    for (auto& step : *supply.hash()->at("chain").arr()) {
+        Value s2 = Value::makeHash(); *s2.hash() = *step.hash();
+        { Value st0 = Value::makeHash();
+          (*st0.hash())["t0"] = Value::number(epochNowSecs());   // when this subscription began
+          (*s2.hash())["state"] = st0; }
+        chain.arr()->push_back(s2);
+    }
+    (*rec->hash())["chain"] = chain;
+    return rec;
+}
+
 Value Interpreter::drainSupplyBlock(const Value& s) {
     // Legacy eager semantics: run the block now, collecting emits; a die becomes
     // the supply's QUIT reason. Emits route to the collector via the tap stack.
@@ -475,6 +491,18 @@ Value Interpreter::drainSupplyBlock(const Value& s) {
         quit = true; quitReason = lateQuit->second;
         ValueList none;
         try { quitMsg = methodCall(quitReason, "message", none).toStr(); } catch (...) { quitMsg = quitReason.toStr(); }
+    }
+    // the steps a chain put on the block, over what it emitted
+    if (s.t == VT::Hash && s.hash()->count("chain")) {
+        auto rec = freshChainRec(s);
+        ValueList outs;
+        bool complete = false;
+        for (auto& x : vals) {
+            for (auto& o : applyTapChain(*rec, x, complete)) outs.push_back(o);
+            if (complete) break;
+        }
+        if (!complete) for (auto& o : applyTapChain(*rec, Value::any(), complete, true)) outs.push_back(o);
+        vals = std::move(outs);
     }
     Value out = Value::makeHash(); out.hashKind = "Supply";
     Value v = Value::array(); *v.arr() = std::move(vals); (*out.hash())["values"] = v;
@@ -825,18 +853,7 @@ Value Interpreter::spawnSupplyTimer(double secs, Value blk, std::shared_ptr<Supp
 Value Interpreter::wrapSupplyChain(const Value& supply, Value consumer) {
     if (consumer.t != VT::Code) return consumer;
     if (!(supply.t == VT::Hash && supply.hash() && supply.hash()->count("chain"))) return consumer;
-    // this subscription's OWN copy of the chain, each step with fresh state
-    // (head/skip/unique count per subscription, exactly as in tapSupply)
-    auto rec = std::make_shared<Value>(Value::makeHash());
-    Value chain = Value::array();
-    for (auto& step : *supply.hash()->at("chain").arr()) {
-        Value s2 = Value::makeHash(); *s2.hash() = *step.hash();
-        { Value st0 = Value::makeHash();
-          (*st0.hash())["t0"] = Value::number(epochNowSecs());   // when this subscription began
-          (*s2.hash())["state"] = st0; }
-        chain.arr()->push_back(s2);
-    }
-    (*rec->hash())["chain"] = chain;
+    auto rec = freshChainRec(supply);
     ValueList quitP;
     scanSupplyPhasers(consumer, nullptr, &quitP, nullptr);
     Value w; w.t = VT::Code; w.setCode(makePayload<Callable>());
@@ -1945,7 +1962,8 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
     auto& h = *s.hash();
     // a chain on a kind-based supply rides on the Supply itself (there is no tap
     // record to carry it), so apply it to the emit callback for every kind below
-    if (h.count("chain") && !h.count("supplier") && !h.count("values"))
+    // (a supply block's chain is wired in its own arm below, which can end the block)
+    if (h.count("chain") && !h.count("supplier") && !h.count("values") && !h.count("block"))
         emitCb = wrapSupplyChain(s, emitCb);
     // 1) on-demand block: run it now; whenevers inside wire inner taps that may
     //    outlive this call (fed by I/O workers).
@@ -1956,6 +1974,39 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
         ctx->emitCb = emitCb; ctx->doneCb = doneCb; ctx->quitCb = quitCb; ctx->tap = handle;
         ValueList quitP;
         scanSupplyPhasers(blk, nullptr, &quitP, &handle->closePhasers);
+        // `supply { … }.head(3)`: the chain sits between the block's emits and
+        // the tapper. When a step wants no more, the tapper is done and the
+        // block is unwound at that emit, as when a react says done; when the
+        // block ends, what the steps held back comes first.
+        if (h.count("chain")) {
+            auto rec = freshChainRec(s);
+            std::weak_ptr<SupplyTapCtx> wctx = ctx;
+            std::weak_ptr<TapHandle> wh = handle;
+            auto finished = std::make_shared<std::atomic<bool>>(false);
+            Value e2; e2.t = VT::Code; e2.setCode(makePayload<Callable>());
+            e2.code()->ciM().builtin = [rec, emitCb, doneCb, wctx, wh, finished](Interpreter& I, ValueList& a) -> Value {
+                if (finished->load()) throw DoneEx{};
+                bool complete = false;
+                ValueList outs = I.applyTapChain(*rec, a.empty() ? Value::any() : a[0], complete);
+                for (auto& o : outs) if (emitCb.t == VT::Code) { ValueList one{o}; I.sinkDiscarded(I.callCallable(emitCb, one)); }
+                if (!complete) return Value::boolean(true);
+                finished->store(true);
+                if (auto c = wctx.lock()) c->done = true;
+                if (doneCb.t == VT::Code) { ValueList na; I.callCallable(doneCb, na); }
+                if (auto hh = wh.lock()) I.closeTapHandle(hh);   // its CLOSE phasers
+                throw DoneEx{};
+            };
+            Value d2; d2.t = VT::Code; d2.setCode(makePayload<Callable>());
+            d2.code()->ciM().builtin = [rec, emitCb, doneCb, finished](Interpreter& I, ValueList&) -> Value {
+                if (finished->exchange(true)) return Value::any();
+                bool complete = false;
+                ValueList outs = I.applyTapChain(*rec, Value::any(), complete, /*flush=*/true);
+                for (auto& o : outs) if (emitCb.t == VT::Code) { ValueList one{o}; I.sinkDiscarded(I.callCallable(emitCb, one)); }
+                if (doneCb.t == VT::Code) { ValueList na; I.callCallable(doneCb, na); }
+                return Value::any();
+            };
+            ctx->emitCb = e2; ctx->doneCb = d2;
+        }
         tctx().tapStack.push_back(ctx);
         noCycleBreak_++;
         struct CBGuard { std::atomic<int>& n; ~CBGuard() { n--; } } cbGuard{noCycleBreak_};

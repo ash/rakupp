@@ -1,0 +1,84 @@
+=== list-min-max-minmax
+| (3 1)
+| (3 4 5 9)
+| (3..3, 1..3, 1..4, 1..5, 1..9)
+[exit 0]
+=== live-min-max-by-key
+| [a bbb dddd]
+[exit 0]
+=== live-max-comparison
+| [5 3 1]
+[exit 0]
+=== block-minmax
+| (4..4, 2..4, 2..8)
+[exit 0]
+=== live-rotor
+| [[1, 2] [2, 3] [3, 4]]
+| [[1, 2] [2, 3] [3, 4]]
+[exit 0]
+=== list-rotor-partial
+| ([1, 2, 3], [2, 3, 4], [3, 4, 5], [4, 5])
+[exit 0]
+=== live-sort-reverse-rotate
+| sort 0 1 2 3
+| reverse 0 2 1 3
+| rotate 2 1 2 3
+[exit 0]
+=== live-comb-across-cuts
+| [ab]
+| [ab cd e]
+[exit 0]
+=== block-comb-regex
+| (a1 b2 c3)
+[exit 0]
+=== live-split
+| ["a", "ca", "x", ""]
+[exit 0]
+=== live-encode-decode
+| héllo wörld
+[exit 0]
+=== live-repeated-as
+| [A B a]
+[exit 0]
+=== live-do
+| [10 20 30]
+| [1 2 3]
+[exit 0]
+=== list-flat-one-level
+| (1, $[2, 3])
+[exit 0]
+=== live-head-tail-skip
+| head none: 1
+| tail none: 4
+| skip none: 2 3 4
+| head 2: 1 2
+| tail 2: 3 4
+| skip 2: 3 4
+| head *-1: 1 2 3
+| tail *-1: 2 3 4
+[exit 1 X::TypeCheck::Binding::Parameter]
+=== block-head-stops-the-block
+| (0 1 2)
+| True
+[exit 0]
+=== block-head-runs-close
+| [1 1]
+| 1
+[exit 0]
+=== list-head-of-nothing
+| 0
+[exit 0]
+=== code-wanted-at-the-call
+| min X::TypeCheck::Binding::Parameter
+| max X::TypeCheck::Binding::Parameter
+| minmax X::TypeCheck::Binding::Parameter
+| produce X::TypeCheck::Binding::Parameter
+| reduce X::TypeCheck::Binding::Parameter
+[exit 0]
+=== type-object-grep-map
+| grep dies
+| map dies
+[exit 0]
+=== list-grab-lazy
+| (2 3 4)
+[exit 0]

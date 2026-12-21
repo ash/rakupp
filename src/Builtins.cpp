@@ -3,6 +3,7 @@
 // One of the parts BuiltinsParts.h lists; what they share is declared there.
 #include "BuiltinsParts.h"
 #include "PlainFill.h"
+#include "SupplySteps.h"
 #include "Sandbox.h"
 #include "ChildSignals.h"
 #include <cerrno>
@@ -1319,6 +1320,13 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
         Value& state = (*step.hash())["state"];
         auto sInt = [&](const char* k) -> long long { auto it = state.hash()->find(k); return it == state.hash()->end() ? 0 : it->second.toInt(); };
         ValueList next;
+        if (supplyStepKnown(op)) {   // written once for both kinds of Supply (SupplySteps.cpp)
+            for (auto& v : cur) { supplyStepValue(*this, step, v, next, complete); if (complete) break; }
+            if (flush && !complete) supplyStepFlush(*this, step, next);
+            cur = std::move(next);
+            if (complete) break;
+            continue;
+        }
         for (auto& v : cur) {
             if (op == "map") { next.push_back(arg.t == VT::Code ? callCallable(arg, ValueList{v}) : v); }
             else if (op == "grep") {
@@ -1328,7 +1336,7 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
                 else match = applyArith("~~", v, arg).truthy();
                 if (match) next.push_back(v);
             }
-            else if (op == "skip") { long long n = arg.toInt(); long long c = sInt("c"); if (c < n) (*state.hash())["c"] = Value::integer(c + 1); else next.push_back(v); }
+            else if (op == "skip") { long long n = arg.t == VT::Nil ? 1 : arg.t == VT::Whatever ? LLONG_MAX : arg.toInt(); long long c = sInt("c"); if (c < n) (*state.hash())["c"] = Value::integer(c + 1); else next.push_back(v); }
             else if (op == "head") {
                 double lim = arg.t == VT::Nil ? 1 : (arg.t == VT::Whatever ? std::numeric_limits<double>::infinity() : arg.toNum());
                 long long c = sInt("c");

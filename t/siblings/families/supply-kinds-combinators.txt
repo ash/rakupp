@@ -1,0 +1,82 @@
+# A Supply's combinators answer the same whatever made the Supply: a list
+# (Supply.from-list), a Supplier (live) or a supply block. A live Supply had
+# no min, rotor, sort, comb or encode, and a block ran to its end before
+# head(n) saw it. Class: one Supply method, one implementation for every
+# kind of Supply (src/SupplySteps.cpp).
+=== list-min-max-minmax
+my $s = Supply.from-list(3, 1, 4, 1, 5, 9, 2);
+say $s.min.list; say $s.max.list; say $s.minmax.list.raku;
+=== live-min-max-by-key
+my $p = Supplier.new; my @g;
+$p.Supply.max(*.chars).tap({ @g.push: $_ });
+$p.emit($_) for <a bbb cc dddd e>; $p.done; say @g;
+=== live-max-comparison
+my $p = Supplier.new; my @g;
+$p.Supply.max({ $^b <=> $^a }).tap({ @g.push: $_ });
+$p.emit($_) for 5, 3, 7, 1; $p.done; say @g;
+=== block-minmax
+say supply { emit $_ for 4, 2, 8, 6 }.minmax.list.raku;
+=== live-rotor
+my $p = Supplier.new; my @g;
+$p.Supply.rotor(2 => -1).tap({ @g.push: $_.raku });
+$p.emit($_) for 1..4; say @g; $p.done; say @g;
+=== list-rotor-partial
+say Supply.from-list(1..5).rotor(3 => -2, :partial).list.raku;
+=== live-sort-reverse-rotate
+for <sort reverse rotate> -> $m {
+    my $p = Supplier.new; my @g;
+    $p.Supply."$m"().tap({ @g.push: $_ });
+    $p.emit($_) for 3, 1, 2; my $before = +@g; $p.done; say "$m $before @g[]";
+}
+=== live-comb-across-cuts
+my $p = Supplier.new; my @g;
+$p.Supply.comb(2).tap({ @g.push: $_ });
+$p.emit("abc"); say @g; $p.emit("d"); $p.emit("e"); $p.done; say @g;
+=== block-comb-regex
+say supply { emit "a1b"; emit "2c3" }.comb(/\w\d/).list;
+=== live-split
+my $p = Supplier.new; my @g;
+$p.Supply.split("b").tap({ @g.push: $_ });
+$p.emit("abcab"); $p.emit("xb"); $p.done; say @g.raku;
+=== live-encode-decode
+my $p = Supplier.new; my @g;
+$p.Supply.encode("utf8").decode("utf8").tap({ @g.push: $_ });
+$p.emit("héllo"); $p.emit(" wörld"); $p.done; say @g.join;
+=== live-repeated-as
+my $p = Supplier.new; my @g;
+$p.Supply.repeated(:as(*.lc)).tap({ @g.push: $_ });
+$p.emit($_) for <a A b B a c>; $p.done; say @g;
+=== live-do
+my $p = Supplier.new; my (@seen, @g);
+$p.Supply.do({ @seen.push: $_ * 10 }).tap({ @g.push: $_ });
+$p.emit($_) for 1..3; $p.done; say @seen; say @g;
+=== list-flat-one-level
+say Supply.from-list([[], [1, [2, 3]]]).flat.list.raku;
+=== live-head-tail-skip
+for ('none', \()), ('2', \(2)), ('*-1', \(*-1)) -> ($name, $c) {
+    for <head tail skip> -> $m {
+        my $p = Supplier.new; my @g;
+        $p.Supply."$m"(|$c).tap({ @g.push: $_ });
+        $p.emit($_) for 1..4; $p.done; say "$m $name: @g[]";
+    }
+}
+=== block-head-stops-the-block
+my $i = 0;
+say supply { while $i < 100 { emit $i++ } }.head(3).list;
+say $i < 100;
+=== block-head-runs-close
+my $closed = 0;
+my @g;
+supply { CLOSE { $closed++ }; loop { emit 1 } }.head(2).tap({ @g.push: $_ });
+say @g; say $closed;
+=== list-head-of-nothing
+say Supply.from-list(()).head.list.elems;
+=== code-wanted-at-the-call
+for <min max minmax produce reduce> -> $m {
+    try { Supplier.new.Supply."$m"(23) }
+    say "$m ", $!.^name;
+}
+=== type-object-grep-map
+for <grep map> -> $m { try { Supply."$m"({ ; }) }; say "$m ", $! ?? "dies" !! "lives" }
+=== list-grab-lazy
+say Supply.from-list(1, 2, 3).grab({ .map(* + 1) }).list;
