@@ -9806,11 +9806,11 @@ struct Codegen {
         std::string ci = gensym("ci");
         line(1, "{ auto " + ci + " = std::make_shared<ClassInfo>(); " + ci + "->name = " + cesc(cd->name) + ";");
         if (!cd->repr.empty()) line(1, "  " + ci + "->repr = " + cesc(cd->repr) + ";");   // `is repr('CStruct')`, as the interpreter's
-        if (!cd->pod.empty())    // `#| …` on the class: `C.WHY`
-            line(1, "  " + ci + "->pod = " + cesc(cd->pod) + "; " + ci + "->podTrail = " + cesc(cd->podTrail) + ";");
+        if (!cd->pod.empty()) line(1, "  " + ci + "->pod = " + cesc(cd->pod) + "; " + ci + "->podTrail = " + cesc(cd->podTrail) + ";");
         if (!cd->parent.empty())
             line(1, "  { auto __p = RT.classes_.find(" + cesc(cd->parent) + "); if (__p != RT.classes_.end()) " + ci + "->parent = __p->second;" +
                     (classNames.count(cd->parent) ? std::string() : " else " + ci + "->nativeParent = " + cesc(cd->parent) + ";") + " }");   // (`is Cool`: as declared)
+        for (auto& p : cd->extraParents) line(1, "  if (auto __p = RT.classes_.find(" + cesc(p) + "); __p != RT.classes_.end()) " + ci + "->extraParents.push_back(__p->second);");   // `is A is B`
         for (auto& a : cd->attrs) {
             std::string d = "  { ClassAttr __at; __at.name = " + cesc(a.name) + "; __at.sigil = '"
                           + std::string(1, a.sigil) + "'; __at.pub = " + (a.pub ? "true" : "false")

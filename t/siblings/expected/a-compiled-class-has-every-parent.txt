@@ -1,0 +1,37 @@
+=== method-of-the-second
+| abab
+[exit 0]
+=== attributes-of-the-second
+| 1252
+| 678
+[exit 0]
+=== type-tests
+| TrueTrueTrueTrueFalse
+| took
+[exit 0]
+=== three-parents
+| 321
+| C A B D Any Mu
+[exit 0]
+=== first-parent-wins
+| ABn
+[exit 0]
+=== own-method-wins
+| AC
+[exit 0]
+=== diamond
+| Br
+| C A B R Any Mu
+[exit 0]
+=== build-and-tweak
+| tabb
+[exit 0]
+=== multi-candidates
+| intstrs
+[exit 0]
+=== inherited-again
+| bdaTrue
+[exit 0]
+=== qualified-call
+| AB
+[exit 0]

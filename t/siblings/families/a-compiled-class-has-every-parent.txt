@@ -1,0 +1,29 @@
+# A class has every parent it names, in a compiled program too.
+# `class C is A is B` was registered with A alone by --exe: B's methods were
+# "No such method", its attributes were never set, and `C ~~ B` was False.
+# Found while probing a-class-reaches-its-own-attribute, fixed 2026-12-21.
+# The class: what a second or later parent brings (methods, attributes and
+# their defaults, BUILD and TWEAK, multi candidates, type tests, the method
+# order) is there in a binary as it is in the interpreter.
+=== method-of-the-second
+class A { method a { "a" } }; class B { method b { "b" } }; class C is A is B { method c { self.a ~ self.b } }; my $c = C.new; say $c.a, $c.b, $c.c
+=== attributes-of-the-second
+class A { has $.x = 1 }; class B { has $.y = 2; has @.l = 3, 4 }; class C is A is B { has $.z = 5 }; my $c = C.new; say $c.x, $c.y, $c.z, $c.l.elems; my $d = C.new(x => 6, y => 7, z => 8); say $d.x, $d.y, $d.z
+=== type-tests
+class A { }; class B { }; class C is A is B { }; say C ~~ A, C ~~ B, C.new ~~ B, C.new.isa(B), A ~~ B; sub f(B $b) { "took" }; say f(C.new)
+=== three-parents
+class A { method a { 1 } }; class B { method b { 2 } }; class D { method d { 3 } }; class C is A is B is D { }; my $c = C.new; say $c.a + $c.b * 10 + $c.d * 100; say C.^mro.map(*.^name).join(" ")
+=== first-parent-wins
+class A { method m { "A" } }; class B { method m { "B" }; method n { "Bn" } }; class C is A is B { }; say C.new.m, C.new.n
+=== own-method-wins
+class A { method m { "A" } }; class B { method n { "B" } }; class C is A is B { method n { "C" } }; say C.new.m, C.new.n
+=== diamond
+class R { has $.r = "r"; method m { "R" } }; class A is R { }; class B is R { method m { "B" } }; class C is A is B { }; my $c = C.new; say $c.m, $c.r; say C.^mro.map(*.^name).join(" ")
+=== build-and-tweak
+class A { has $.x; submethod TWEAK { $!x = "ta" } }; class B { has $.y; submethod BUILD { $!y = "bb" } }; class C is A is B { }; my $c = C.new; say $c.x, $c.y
+=== multi-candidates
+class A { multi method m(Int $i) { "int" } }; class B { method s { "s" } }; class C is A is B { multi method m(Str $s) { "str" } }; my $c = C.new; say $c.m(1), $c.m("a"), $c.s
+=== inherited-again
+class A { method a { "a" } }; class B { method b { "b" } }; class C is A is B { }; class D is C { method d { self.b ~ "d" } }; say D.new.d, D.new.a, D ~~ B
+=== qualified-call
+class A { method m { "A" } }; class B { method m { "B" } }; class C is A is B { method m { self.A::m ~ self.B::m } }; say C.new.m
