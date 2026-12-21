@@ -2255,7 +2255,9 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         if (isBuiltinRole(want)) return Value::boolean(false);
         ClassInfo* c0 = inv.t == VT::Object && inv.obj() ? inv.obj()->cls.get() : nullptr;
         if (!c0) { auto cit = classes_.find(tn); if (cit != classes_.end()) c0 = cit->second.get(); }
-        for (ClassInfo* c = c0; c; c = c->parent.get()) {
+        // (every parent: `C4 is C2 is C1` isa C1 too, not only the first one)
+        for (ClassInfo* c : c0 ? c0->c3WithRoles() : std::vector<ClassInfo*>{}) {
+            if (c->isRole) continue;
             if (c->name == want || c->nativeParent == want) return Value::boolean(true);
             if (!c->nativeParent.empty())
                 for (auto& anc : typeAncestry(c->nativeParent)) if (anc == want) return Value::boolean(true);

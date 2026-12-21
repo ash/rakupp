@@ -1271,6 +1271,27 @@ bool roleArgAccepts(const std::string& have, const std::string& want) {
         if (!roleArgAccepts(ha[i], wa[i])) return false;
     return true;
 }
+// A user class's chain conforms to `rn` (rdisp: the role's display name, for
+// a parameterized role): itself, its roles, a built-in parent's ancestry, and
+// every extra parent all the way up (typeNameConforms' walk).
+static bool classConformsUp(ClassInfo* start, const std::string& rn, const std::string& rdisp, int depth) {
+    if (depth > 32) return false;
+    for (ClassInfo* c = start; c; c = c->parent.get()) {
+        if (c->name == rn || c->doneRoles.count(rn)) return true;
+        if (!rdisp.empty() && c->doneRoles.count(rdisp)) return true;
+        if (!rdisp.empty())
+            for (auto& dr : c->doneRoles)
+                if (dr.find('[') != std::string::npos && roleArgsCovariant(dr, rdisp)) return true;
+        if (!c->nativeParent.empty()) {
+            if (c->nativeParent == rn) return true; // ancestry may lack table entries
+            for (auto& anc : typeAncestry(c->nativeParent)) if (anc == rn) return true;
+        }
+        for (auto& p : c->extraParents)
+            if (p && (p->name == rn || p->doneRoles.count(rn) || classConformsUp(p.get(), rn, rdisp, depth + 1))) return true;
+    }
+    return false;
+}
+
 // Does the TYPE NAME `ln` conform to `rn`? The built-in "does" table, the
 // numeric/string tower, and the user class/role ancestry — one answer, shared by
 // the `~~` operator and by parameter dispatch. They used to disagree: `~~` knew
@@ -1397,22 +1418,9 @@ bool typeNameConforms(const std::string& lnIn, const std::string& rn,
             auto ri = g_matchClasses->find(rn);
             if (ri != g_matchClasses->end() && ri->second) rdisp = ri->second->dispName;
         }
-        auto conformsFrom = [&](ClassInfo* start) -> bool {
-            for (ClassInfo* c = start; c; c = c->parent.get()) {
-                if (c->name == rn || c->doneRoles.count(rn)) return true;
-                if (!rdisp.empty() && c->doneRoles.count(rdisp)) return true;
-                if (!rdisp.empty())
-                    for (auto& dr : c->doneRoles)
-                        if (dr.find('[') != std::string::npos && roleArgsCovariant(dr, rdisp)) return true;
-                if (!c->nativeParent.empty()) {
-                    if (c->nativeParent == rn) return true; // ancestry may lack table entries
-                    for (auto& anc : typeAncestry(c->nativeParent)) if (anc == rn) return true;
-                }
-                for (auto& p : c->extraParents)
-                    if (p && (p->name == rn || p->doneRoles.count(rn))) return true;
-            }
-            return false;
-        };
+        // (an extra parent is followed all the way up too: `H4 is H3 is H2 is
+        // H1`, with `H1 is H0`, is an H0)
+        auto conformsFrom = [&](ClassInfo* start) -> bool { return classConformsUp(start, rn, rdisp, 0); };
         // A parametric role's bare name is its GROUP, and a group conforms to
         // what its NON-parameterized member inherits and does — never to a
         // parameterized member's parent: with `role R is A {}` and `role R[::T]
@@ -3001,15 +3009,9 @@ Value Interpreter::callAllCandidates(const Value& inv, const std::string& mname,
         return l;
     }
     if (inv.t == VT::Object && inv.obj() && inv.obj()->cls) {
-        std::vector<ClassInfo*> mro;
-        std::set<ClassInfo*> seen;
-        std::function<void(ClassInfo*)> walk = [&](ClassInfo* c) {
-            if (!c || !seen.insert(c).second) return;
-            mro.push_back(c);
-            walk(c->parent.get());
-            for (auto& p : c->extraParents) walk(p.get());
-        };
-        walk(inv.obj()->cls.get());
+        // (in the order of the mro: `C4 is C2 is C1`, both `is C0`, is
+        // C4 C2 C1 C0, where a depth-first walk said C4 C2 C0 C1)
+        const std::vector<ClassInfo*> mro = inv.obj()->cls->c3WithRoles();
         bool any = false;
         for (ClassInfo* c : mro) {
             auto it = c->methods.find(mname);

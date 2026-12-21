@@ -5839,7 +5839,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 // `Puppy.^can('bark')` is (Puppy's bark, Dog's bark)
                 {
                     std::set<const void*> seen;
-                    for (ClassInfo* c2 = ci.get(); c2; c2 = c2->parent.get()) {
+                    for (ClassInfo* c2 : ci->c3WithRoles()) {   // (every parent, in mro order)
                         auto it = c2->methods.find(mn);
                         if (it != c2->methods.end() && it->second.t == VT::Code && it->second.code() &&
                             !(c2 != ci.get() && it->second.code()->ci().isSubmethod) &&   // not inherited
@@ -6156,7 +6156,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                                 out.arr()->push_back(Value::typeObj(a));
                     }
                     if (all && !ci->isRole) {
-                        out.arr()->push_back(Value::typeObj("Any"));
+                        bool outsideAny = false;   // (`class D is Mu`: Mu alone)
+                        for (ClassInfo* c = ci.get(); c; c = c->parent.get())
+                            if (!c->parent && c->nativeParent == "Mu") outsideAny = true;
+                        if (!outsideAny) out.arr()->push_back(Value::typeObj("Any"));
                         out.arr()->push_back(Value::typeObj("Mu"));
                     }
                     return out;
@@ -6338,7 +6341,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         if (seen.insert(t.t == VT::Type ? t.s.copyText() : t.typeName()).second) uniq.push_back(t);
                     *out.arr() = std::move(uniq);
                 }
-                out.arr()->push_back(Value::typeObj("Any"));
+                // (`class D is Mu` is outside Any: D Mu)
+                bool outsideAny = false;
+                for (ClassInfo* c = ci.get(); c; c = c->parent.get())
+                    if (!c->parent && c->nativeParent == "Mu") outsideAny = true;
+                if (!outsideAny) out.arr()->push_back(Value::typeObj("Any"));
                 out.arr()->push_back(Value::typeObj("Mu"));
                 return out;
             }
@@ -6355,18 +6362,16 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 bool local = false;
                 for (auto& a : args) if (a.t == VT::Pair && a.s == "local") local = a.pairVal() ? a.pairVal()->truthy() : true;
                 Value out = Value::array(); out.isList = true;
-                std::set<ClassInfo*> visited;
-                // (a ROLE reached from a class is composed INTO it: its
-                // attributes belong to that class, `.package` says so)
-                std::function<void(ClassInfo*, const std::string&)> walk = [&](ClassInfo* c, const std::string& via) {
-                    if (!c || !visited.insert(c).second) return;
-                    const std::string owner = c->isRole && !via.empty() ? via : c->name;
+                // the classes in mro order, each once (a diamond's base too);
+                // a ROLE after its class is composed INTO it: its attributes
+                // belong to that class, `.package` says so
+                std::string owner = ci->name;
+                for (ClassInfo* c : ci->isRole ? std::vector<ClassInfo*>{ci.get()} : ci->c3WithRoles()) {
+                    if (!c->isRole) owner = c->name;
+                    else if (c == ci.get()) owner = c->name;
+                    if (local && !(c == ci.get() || (c->isRole && owner == ci->name))) break;
                     for (auto& a : c->attrs) out.arr()->push_back(attributeMetaObject(a, owner));
-                    if (local) return;
-                    walk(c->parent.get(), owner);
-                    for (auto& p : c->extraParents) walk(p.get(), owner);
-                };
-                walk(ci.get(), std::string());
+                }
                 return out;
             }
             // `.^get_attribute_for_usage('$!x')` — ONE attribute's meta-object,
@@ -8539,7 +8544,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         else if (inv.t == VT::Type) { auto it = classes_.find(resolveClassAlias(inv.s)); if (it != classes_.end()) ci = it->second.get(); }
         if (ci) {   // every class on the chain that has one, most derived first
             std::set<const void*> seen;
-            for (ClassInfo* c2 = ci; c2; c2 = c2->parent.get()) {
+            for (ClassInfo* c2 : ci->c3WithRoles()) {   // (every parent, in mro order)
                 auto it = c2->methods.find(mn);
                 if (it != c2->methods.end() && it->second.t == VT::Code && it->second.code() &&
                     !(c2 != ci && it->second.code()->ci().isSubmethod) &&   // a submethod is not inherited

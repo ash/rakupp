@@ -221,6 +221,7 @@ const std::vector<std::string>& typeAncestry(const std::string& t) {
         {"Nil",     {"Nil","Cool","Any","Mu"}},
         {"Failure", {"Failure","Nil","Cool","Any","Mu"}},
         {"Date",    {"Date","Dateish","Any","Mu"}},
+        {"Version", {"Version","Any","Mu"}},
         {"DateTime",{"DateTime","Dateish","Any","Mu"}},
         // the grammar/match family: a grammar IS a Match (that is how `self`
         // works inside rule methods), and a Match IS a Capture

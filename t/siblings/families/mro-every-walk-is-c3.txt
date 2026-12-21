@@ -1,0 +1,26 @@
+# Every walk over a class's ancestry goes in the order of its mro, the C3
+# linearization, and reaches every parent: method lookup on the object and
+# on the class, callsame, .* and .+, .can, the attributes and their values
+# in .raku, ~~ and .isa through a parent's parents. A class `is Mu` has no
+# Any above it, and the core types answer their mro. Class: one walk, C3,
+# where each had its own depth-first one over the first parent's chain.
+=== lookup-object-and-class
+class C0 { method m { 'c0' } }; class C1 is C0 { method m { 'c1' } }; class C2 is C0 { }; class C4 is C2 is C1 { }; say C4.new.m; say C4.m; say C4.^lookup('m').package.^name;
+=== callsame-in-mro-order
+class C0 { method m { ('c0',) } }; class C1 is C0 { method m { ('c1', |callsame) } }; class C2 is C0 { method m { ('c2', |callsame) } }; class C4 is C2 is C1 { method m { ('c4', |callsame) } }; say C4.new.m;
+=== star-and-plus
+class C0 { method m { 'c0' } }; class C1 is C0 { method m { 'c1' } }; class C2 is C0 { method m { 'c2' } }; class C4 is C2 is C1 { method m { 'c4' } }; say C4.new.*m; say C4.new.+m; say C4.new.?m; say C4.new.*n;
+=== can-every-class
+class C0 { method m { } }; class C1 is C0 { method m { } }; class C2 is C0 { method m { } }; class C4 is C2 is C1 { }; say C4.can('m').elems, ' ', C4.^can('m').elems, ' ', C4.new.can('m').elems; say C4.can('m').map(*.package.^name);
+=== attributes-in-mro-order
+class E0 { has $.a0 = 0 }; class E1 { has $.a1 = 1 }; class E2 is E0 is E1 { has $.a2 = 2 }; class E4 { has $.a4 = 4 }; class E6 is E2 is E4 is E0 { has $.a6 = 6 }; say E6.^attributes».name; say E6.new.raku; say E6.new(a0 => 10).a0;
+=== diamond-attribute-once
+class A { has $.x = 1 }; class B is A { }; class C is A { }; class D is B is C { has $.y = 2 }; say D.new.raku; say D.^attributes».name;
+=== isa-through-a-later-parent
+my class H0 {}; my class H1 is H0 {}; my class H2 {}; my class H3 {}; my class H4 is H3 is H2 is H1 {}; my $o = H4.new; say (H4 ~~ H0), ($o ~~ H0), ?H4.^isa(H0), $o.isa(H0), H4.isa(H1), H4 ~~ H2; sub f(H0 $x) { 'ok' }; say f($o);
+=== is-mu-has-no-any
+class D is Mu { }; class E is D { }; say D.^mro; say E.^mro; say D.^parents(:all); say D ~~ Any, ' ', D ~~ Mu, ' ', D.new.defined;
+=== core-type-mro
+for v1.2, Date.new(2020, 1, 1), set(1), 1.5, [1] -> $v { say $v.^name, ' ', $v.^mro.map(*.^name), ' | ', $v.^parents(:all).map(*.^name) }
+=== role-attributes-with-classes
+role R { has $.r = 'r' }; class P { has $.p = 'p' }; class Q { has $.q = 'q' }; class C is P is Q does R { has $.c = 'c' }; say C.^attributes».name.sort; say C.new.raku.comb(/<[a..z]> ' =>'/).sort;

@@ -72,9 +72,16 @@ Value applyArith(const std::string& op, const Value& l, const Value& r);
 
 void collectPubAttrs(ClassInfo* c, std::vector<const ClassAttr*>& out) {
     if (!c) return;
-    for (auto& a : c->attrs) if (a.pub) out.push_back(&a);
-    collectPubAttrs(c->parent.get(), out);
-    for (auto& p : c->extraParents) collectPubAttrs(p.get(), out);
+    // (single inheritance: the parent chain; more than one class parent: the
+    // mro, each class once, so a diamond's base gives its attribute once)
+    if (c->isRole || !c->multiClassParents()) {
+        for (auto& a : c->attrs) if (a.pub) out.push_back(&a);
+        collectPubAttrs(c->parent.get(), out);
+        for (auto& p : c->extraParents) collectPubAttrs(p.get(), out);
+        return;
+    }
+    for (ClassInfo* k : c->c3WithRoles())
+        for (auto& a : k->attrs) if (a.pub) out.push_back(&a);
 }
 
 // Division by zero, and the two shapes it takes. Rakudo is not uniform here and

@@ -97,3 +97,4 @@ a-sealed-name-finds-what-the-scopes-hold/type-before-declaration
 a-class-reaches-its-own-attribute/hash-assign-each-its-own
 a-class-is-built-at-its-turn/parameter-not-passed
 a-default-is-assigned-to-its-type/version-regex-pair
+mro-every-walk-is-c3/can-every-class

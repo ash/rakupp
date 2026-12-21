@@ -2479,6 +2479,8 @@ struct NcLayoutSlot {
 };
 
 struct AttrLayout;   // the keys an instance stores its declared attributes under (AttrLayout.h)
+struct ClassInfo;
+std::vector<ClassInfo*> c3ClassMro(ClassInfo* c);   // InterpreterCalls.cpp
 struct ClassInfo {
     std::string name;
     // its number, with its address what a SiteCache knows a class by: a later
@@ -2729,8 +2731,69 @@ struct ClassInfo {
             }
             return r;
         };
+        // More than one CLASS parent: the classes are searched in C3 order,
+        // as `.^mro` lists them (`C4 is C2 is C1`, both `is C0`, takes C1's
+        // method before C0's, where a depth-first walk found C0's via C2)
+        if (!isRole && multiClassParents()) return findInC3(m, owner, true, roleSubs);
         if (Value* r = inherited(parent.get())) return r;
         for (auto& p : extraParents) if (Value* r = inherited(p.get())) return r;
+        if (owner) *owner = nullptr;
+        return nullptr;
+    }
+    bool multiClassParents() const {
+        for (auto& p : extraParents) if (p && !p->isRole) return true;
+        return false;
+    }
+    // Every class of the ancestry in C3 order (`.^mro`), each followed by the
+    // roles it does (those spliced into its parent slot, then its sibling
+    // roles): the order `.*`, `.can` and the attribute walks go through.
+    std::vector<ClassInfo*> c3WithRoles() {
+        std::vector<ClassInfo*> out;
+        auto put = [&](ClassInfo* k) { if (k && std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k); };
+        for (ClassInfo* k : c3ClassMro(this)) {
+            put(k);
+            for (ClassInfo* r = k->parent.get(); r && r->isRole; r = r->parent.get()) put(r);
+            for (auto& r : k->extraParents)
+                if (r && r->isRole) for (ClassInfo* q = r.get(); q && q->isRole; q = q->parent.get()) put(q);
+        }
+        return out;
+    }
+    // The C3 search behind both lookups: each class past this one, with the
+    // roles it does, for a method of its own (its parents come later in the
+    // order). `forCall`: findMethodForCall's rules, a class's submethods not
+    // inherited and its public attribute's accessor passed over.
+    Value* findInC3(const std::string& m, ClassInfo** owner, bool forCall, bool roleSubs) {
+        auto take = [&](ClassInfo* k, bool role) -> Value* {
+            auto it = k->methods.find(m);
+            if (it == k->methods.end()) return nullptr;
+            Value* r = &it->second;
+            if (forCall && r->code() && (!role || !roleSubs)) {
+                if (r->code()->ci().isSubmethod) return nullptr;
+                if (r->code()->ci().isMultiDispatcher && !r->code()->cold().candidates.empty()) {
+                    bool allSub = true;
+                    for (auto& cd : r->code()->cold().candidates)
+                        if (!cd.code() || !cd.code()->ci().isSubmethod) { allSub = false; break; }
+                    if (allSub) return nullptr;
+                }
+            }
+            if (forCall && role && !roleSubs && k->roleSubmethods.count(m)) return nullptr;
+            if (owner) *owner = k;
+            return r;
+        };
+        const std::vector<ClassInfo*> lin = c3ClassMro(this);
+        for (size_t i = 1; i < lin.size(); i++) {
+            ClassInfo* k = lin[i];
+            if (forCall) {
+                bool accessor = false;
+                for (auto& at : k->attrs) if (at.pub && at.name == m) { accessor = true; break; }
+                if (accessor) continue;
+            }
+            if (Value* r = take(k, false)) return r;
+            for (ClassInfo* rl = k->parent.get(); rl && rl->isRole; rl = rl->parent.get())
+                if (Value* r = take(rl, true)) return r;
+            for (auto& rl : k->extraParents)
+                if (rl && rl->isRole) if (Value* r = take(rl.get(), true)) return r;
+        }
         if (owner) *owner = nullptr;
         return nullptr;
     }
@@ -2740,6 +2803,7 @@ struct ClassInfo {
     Value* findMethod(const std::string& m, ClassInfo** owner) {
         auto it = methods.find(m);
         if (it != methods.end()) { if (owner) *owner = this; return &it->second; }
+        if (!isRole && multiClassParents()) return findInC3(m, owner, false, true);   // (as findMethodForCall)
         if (parent) { if (Value* r = parent->findMethod(m, owner)) return r; }
         for (auto& p : extraParents) if (p) { if (Value* r = p->findMethod(m, owner)) return r; }
         if (owner) *owner = nullptr;

@@ -1,0 +1,48 @@
+=== lookup-object-and-class
+| c1
+| c1
+| C1
+[exit 0]
+=== callsame-in-mro-order
+| (c4 c2 c1 c0)
+[exit 0]
+=== star-and-plus
+| (c4 c2 c1 c0)
+| (c4 c2 c1 c0)
+| c4
+| ()
+[exit 0]
+=== can-every-class
+| 3 3 3
+| (C2 C1 C0)
+[exit 0]
+=== attributes-in-mro-order
+| ($!a6 $!a2 $!a4 $!a0 $!a1)
+| E6.new(a6 => 6, a2 => 2, a4 => 4, a0 => 0, a1 => 1)
+| 10
+[exit 0]
+=== diamond-attribute-once
+| D.new(y => 2, x => 1)
+| ($!y $!x)
+[exit 0]
+=== isa-through-a-later-parent
+| TrueTrueTrueTrueTrueTrue
+| ok
+[exit 0]
+=== is-mu-has-no-any
+| ((D) (Mu))
+| ((E) (D) (Mu))
+| ((Mu))
+| False True True
+[exit 0]
+=== core-type-mro
+| Version (Version Any Mu) | (Any Mu)
+| Date (Date Any Mu) | (Any Mu)
+| Set (Set Any Mu) | (Any Mu)
+| Rat (Rat Cool Any Mu) | (Cool Any Mu)
+| Array (Array List Cool Any Mu) | (List Cool Any Mu)
+[exit 0]
+=== role-attributes-with-classes
+| ($!c $!p $!q $!r)
+| (c => p => q => r =>)
+[exit 0]
