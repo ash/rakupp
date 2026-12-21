@@ -10219,7 +10219,7 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
     ClassInfo* const selfCls = self.t == VT::Object ? self.obj() ? self.obj()->cls.get() : nullptr : classOfTypeObject(self);
     if (!selfCls) return false;
     for (ClassInfo* k = selfCls; k; k = k->parent.get())
-        if (k->isMonitor || !k->roleStateEnvs.empty() || !k->roleParamBindings.empty()) return false;
+        if (k->isMonitor || (!k->roleStateEnvs.empty() && k->roleStateEnvs.count(&c)) || !k->roleParamBindings.empty()) return false;   // (this method's state, not a neighbour's)
     if (bp && (!planTakesCall(*bp, args) || (bp->judged && !planJudged(*bp, c, args, whereVerified)))) return false;
     for (size_t i = 0; i < np && !bp; i++) {   // callCallableRaw's test of a plain sub's arguments
         const Value& a = args[i];

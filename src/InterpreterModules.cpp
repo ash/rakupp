@@ -5292,6 +5292,18 @@ bool mayHaveStateDecl(const Expr* e) {
                 if (mayHaveStateDecl(it.get())) return true;
             return false;
         }
+        // `[ … ]`, `<a b>` and `{ k => v }` hold what is written in them and no
+        // state of their own
+        case NK::ArrayLit: {
+            for (auto& it : static_cast<const ArrayLit*>(e)->items)
+                if (mayHaveStateDecl(it.get())) return true;
+            return false;
+        }
+        case NK::HashLit: {
+            for (auto& it : static_cast<const HashLit*>(e)->items)
+                if (mayHaveStateDecl(it.get())) return true;
+            return false;
+        }
         case NK::Pair: {
             auto* pr = static_cast<const PairExpr*>(e);
             return mayHaveStateDecl(pr->keyExpr.get()) || mayHaveStateDecl(pr->value.get());

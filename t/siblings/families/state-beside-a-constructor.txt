@@ -1,0 +1,31 @@
+# A role method that only contained `[ … ]` or `{ k => v }` was taken to hold a
+# `state` variable, and one method that might hold state sent every method of
+# the classes doing the role down the full call path. The scan
+# (mayHaveStateDecl) now looks into the two constructors, and the lean lane
+# (callPlainMethod) refuses the method that has the state, not its class.
+# The class: state written inside a constructor, or in a method beside the one
+# called, still belongs to its own block, routine and composition.
+=== state-inside-an-array-constructor-in-a-role
+role R { method m { [ (state $n = 0)++, 7 ] }; method p { 5 } }; class A does R { }; class B does R { }; say A.m, A.m, A.p, B.m, A.m, B.p; say A.new.m, B.new.m
+=== state-inside-a-hash-constructor-in-a-role
+role R { method m { my %h = %( a => (state $n = 0)++ ); my $g = { b => 1 }; %h<a> }; method p { 5 } }; class A does R { }; class B does R { }; say A.m, A.m, A.p, B.m, A.m, B.p
+=== state-beside-a-method-with-a-constructor
+role R { method a { my @x = [ 1, 2 ]; @x.elems }; method h { my $h = { k => 3 }; $h<k> }; method s { state $n = 0; ++$n }; method q { self.s + self.a } }; class A does R { }; class B does R { }; say A.s, A.a, A.s, A.h, B.s, A.q, B.q, A.s, B.s
+=== a-multi-with-state-in-one-candidate
+role R { multi method m(Int $x) { state $n = 10; $n++ + $x }; multi method m(Str $x) { [ $x, 1 ].join('-') } }; class A does R { }; class B does R { }; say A.m(1), ' ', A.m('s'), ' ', A.m(1), ' ', B.m(1), ' ', B.m('t'), ' ', A.m(1)
+=== a-subclass-of-a-class-that-does-the-role
+role R { method s { state $n = 0; ++$n }; method p { [ 1, 2 ].sum } }; class A does R { method own { self.s * 10 + self.p } }; class S is A { method more { self.s } }; say S.own, ' ', S.more, ' ', A.s, ' ', S.new.own, ' ', A.new.p
+=== two-roles-one-with-state
+role R { method s { state $n = 0; ++$n } }; role Q { method q { my $a = [ 1, [ 2, 3 ] ]; $a[1][1] } }; class A does R does Q { }; class B does Q does R { }; say A.s, A.q, A.s, B.q, B.s, A.s, B.s
+=== a-closure-with-state-inside-a-constructor
+role R { method f { [ { state $n = 0; $n++ }, { state $n = 5; $n++ } ] } }; class A does R { }; my @f = A.f; say @f[0](), @f[0](), @f[1](), @f[1](); my @g = A.f; say @g[0](), @f[0](), @g[1]()
+=== anonymous-state-and-once-inside-a-constructor
+sub a { my @r; for ^3 { @r.push: [ $++, 'x' ] }; @r }; say a().raku, a().raku; sub b { my @r; for ^3 { my %h = %( v => $++ ); @r.push: %h<v> }; @r }; say b(), b(); sub c { my $r = ''; for ^3 { my @x = [ (once $r ~= 'o'), 1 ]; $r ~= '.' }; $r }; say c(), c()
+=== state-in-a-constructor-in-each-kind-of-loop
+sub w { my @r; my $i = 0; while $i++ < 3 { @r.push: [ (state $n = 0)++ ].head }; @r }; say w(), w(); sub l { my @r; loop (my $i = 0; $i < 3; $i++) { @r.push: [ (state $n = 0)++ ].head }; @r }; say l(), l(); sub t { my @r; my $i = 0; repeat { @r.push: [ (state $n = 0)++ ].head } while ++$i < 3; @r }; say t(), t()
+=== state-in-a-constructor-in-an-if-block
+sub b { if True { my @a = [ (state $n = 0)++ ]; return @a[0] } }; say b(), b(); sub g { given 1 { my %h = %( k => (state $n = 3)++ ); return %h<k> } }; say g(), g()
+=== a-loop-with-plain-constructors
+my @r; for ^3 -> $i { my @a = [ $i, $i + 1 ]; my %h = { k => $i }; my &c = { @a[0] + %h<k> }; @r.push: &c }; say @r.map({ $_() }); my @s; my $i = 0; while $i < 3 { my $p = [ $i, { v => $i } ]; @s.push: $p; $i++ }; say @s.map({ .[0], .[1]<v> })
+=== a-hyper-loop-with-plain-constructors
+my @r = (^50).hyper(:batch(5)).map(-> $i { [ $i, { v => $i * 2 } ] }); say @r.elems, ' ', @r.map({ .[1]<v> - .[0] * 2 }).sum; my @q = hyper for ^20 { [ $_, 1 ].sum }; say @q.sum; say (^20).race(:batch(3)).grep({ [ $_, 1 ].sum %% 2 }).sort
