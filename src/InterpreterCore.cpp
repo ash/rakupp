@@ -5264,7 +5264,15 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 // parts and it round-trips as \(…) (Log::Async's wrap tests)
                 if (capture && !p.name.empty()) { a.hashKind = "Capture"; a.itemized = true; }
                 // `*@a is copy` holds fresh containers: a constant's readonly mark stays behind; a slurpy (not a `|c`) boxes natives
-                for (auto& e : *a.arr()) { if (p.isCopy && p.sigil == '@') e.readonly = e.immutableBind = false; if (!capture && e.natBits()) dropNativeTags(e); }
+                // …and so do `*@a` and `+@a`: a bound element arrives as its value,
+                // so writing the slurpy leaves the variable alone (`**@a` keeps
+                // the lists it was given, and `is raw` the containers)
+                const bool freshSlots = !capture && p.sigil == '@' && !p.isRaw && p.slurpyKind != 'n';
+                for (auto& e : *a.arr()) {
+                    if (p.isCopy && p.sigil == '@') e.readonly = e.immutableBind = false;
+                    if (!capture && e.natBits()) dropNativeTags(e);
+                    if (freshSlots && e.t == VT::Hash && e.hashKind == proxyKind()) paramTakesValue(*this, e);
+                }
                 env->define(slotName(p, pidx), a);
                 // …and `*@!items`, an attributive positional slurpy, the same way
                 if (!capture && p.name.size() > 2 && p.name[1] == '!')
@@ -12901,6 +12909,27 @@ static bool keptEndsCall(const MethodCall* m) {
 
 Value Interpreter::evalAssign(Assign* a, bool sink) {
     if (RAKUPP_UNLIKELY(ratnum::recording) && ratnum::enter(a)) return ratnum::store(*this, a, sink);   // --rat=check
+    // `$b := $b` binds a name to the container it already has: nothing
+    // changes (an alias of an element made a Proxy of itself: X::Recursion)
+    if (opEq(a->op, ":=") && a->target && a->target->kind == NK::VarExpr && a->value && a->value->kind == NK::VarExpr) {
+        auto* tv = static_cast<VarExpr*>(a->target.get());
+        if (!tv->declare && tv->name.size() > 1 && tv->name[0] == '$' &&
+            tv->name == static_cast<VarExpr*>(a->value.get())->name)
+            return sink ? Value::any() : eval(a->value.get());
+    }
+    // `my $e := $c ?? $s[1]<k> !! $x` binds the container the chosen branch
+    // names, as Rakudo's ternary hands it back (it bound a copy of its value)
+    if (opEq(a->op, ":=") && a->target && a->value && a->value->kind == NK::Ternary) {
+        auto* t = static_cast<Ternary*>(a->value.get());
+        Expr* pick = boolify(eval(t->cond.get())) ? t->then.get() : t->els.get();
+        Assign alias;
+        alias.op = ":=";
+        alias.line = a->line;
+        alias.target.reset(a->target.get());
+        alias.value.reset(pick);
+        struct Give { Assign& a; ~Give() { a.target.release(); a.value.release(); } } give{alias};
+        return evalAssign(&alias, sink);
+    }
     // an `&` container holds a Callable (#301): checked where it lands
     static thread_local const Assign* ampInside = nullptr;
     if (a != ampInside && a->target && a->target->kind == NK::VarExpr && (opEq(a->op, "=") || opEq(a->op, ":=")) &&
@@ -23135,7 +23164,25 @@ Value Interpreter::evalBinary(Binary* b) {
             auto* ix = static_cast<Index*>(b->lhs->kind == NK::Index ? b->lhs.get() : b->rhs.get());
             auto* ve = static_cast<VarExpr*>(b->lhs->kind == NK::VarExpr ? b->lhs.get() : b->rhs.get());
             bool decided = false;
-            if (!ix->isHash && !ix->multiDim && ix->index && ve->name.size() > 1 && ve->name[0] == '$' &&
+            // …and a plain HASH's element the same way, as its slot: an element
+            // that holds an equal value is still a container of its own
+            if (ix->isHash && !ix->multiDim && ix->index && ix->adverb.empty() && ix->base &&
+                ix->base->kind == NK::VarExpr && ve->name.size() > 1 && ve->name[0] == '$' &&
+                (nameLetterAt(ve->name, 1) || ve->name[1] == '_')) {
+                Value* bp = nullptr; Value* vp = nullptr;
+                try { bp = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) {}
+                try { vp = lvalue(ve); } catch (RakuError&) {}
+                if (bp && vp && bp->t == VT::Hash && bp->hash() && bp->hashKind.empty() && !bp->objKeyed) {
+                    Value kv = subscriptKey(ix->index.get());
+                    if (!(kv.t == VT::Array && !kv.itemized) && kv.t != VT::Range && !isStarKey(kv)) {
+                        auto it = bp->hash()->find(hashSubKey(kv, bp));
+                        Value* ep = it != bp->hash()->end() ? &it->second : nullptr;
+                        same = ep && containerId(ep) == containerId(vp);
+                        decided = true;
+                    }
+                }
+            }
+            if (!decided && !ix->isHash && !ix->multiDim && ix->index && ve->name.size() > 1 && ve->name[0] == '$' &&
                 (nameLetterAt(ve->name, 1) || ve->name[1] == '_')) {
                 if (ix->base && ix->base->kind == NK::ArrayLit) { same = false; decided = true; }
                 else if (ix->base && ix->base->kind == NK::VarExpr) {

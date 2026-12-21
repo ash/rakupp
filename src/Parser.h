@@ -36,6 +36,9 @@ struct ParseError : std::runtime_error {
         : std::runtime_error(msg), line(line), exType(std::move(type)), exAttrs(std::move(attrs)) {}
 };
 
+struct Expr;
+void refuseConstantBind(const Expr* lhs, int line);   // ParserInterp.cpp: `0 := 1` is a compile-time X::Bind
+
 // Module SOURCES compiled into a binary. `--bundle` parses the main program at
 // run time, and that parse has to scan each `use`d module for the operators it
 // declares — otherwise a program using an imported operator does not parse once

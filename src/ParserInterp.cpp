@@ -762,4 +762,36 @@ StmtPtr Parser::traceStmt(int id, size_t from, size_t to) {
     return st;
 }
 
+// `0 := 1`, `"b" := 1`, `(1 + 2) := 1`: a bind whose left side is a CONSTANT
+// has nothing to bind to, and Rakudo refuses it when it compiles the bind,
+// not when (or whether) it runs. `True := 1` names a term, its own refusal.
+// (Here rather than in Parser.cpp, which calls it, for that file's size.)
+void refuseConstantBind(const Expr* lhs, int line) {
+    std::function<bool(const Expr*)> constant = [&](const Expr* e) -> bool {
+        if (!e) return false;
+        switch (e->kind) {
+            case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::AllomorphLit: return true;
+            case NK::InterpStr:
+                for (auto& p : static_cast<const InterpStr*>(e)->parts)
+                    if (!p || p->kind != NK::StrLit) return false;
+                return true;
+            case NK::Unary: {
+                auto* u = static_cast<const Unary*>(e);
+                return !u->postfix && (u->op == "-" || u->op == "+" || u->op == "~") && constant(u->operand.get());
+            }
+            case NK::Binary: {
+                auto* b = static_cast<const Binary*>(e);
+                return constant(b->lhs.get()) && constant(b->rhs.get());
+            }
+            default: return false;
+        }
+    };
+    if (lhs && lhs->kind == NK::BoolLit) {
+        const std::string t = static_cast<const BoolLit*>(lhs)->v ? "True" : "False";
+        throw ParseError("Cannot bind to '" + t + "' because it is a term and terms cannot be rebound", line,
+                         "X::Bind::Rebind", {{"target", t}});
+    }
+    if (constant(lhs)) throw ParseError("Cannot use bind operator with this left-hand side", line, "X::Bind", {});
+}
+
 } // namespace rakupp

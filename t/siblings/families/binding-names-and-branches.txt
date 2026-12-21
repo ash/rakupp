@@ -1,0 +1,20 @@
+# What a bind names: a hash element is a container of its own, compared as
+# one by =:=; a flattening slurpy gets values, not the containers it was
+# handed; a name bound to itself keeps its container; a constant cannot be
+# bound to, and that is known when the bind is compiled; a ternary binds the
+# container its chosen branch names.
+# Class: binds and =:= judged by value where Rakudo judges by container.
+=== hash-element-is-its-own-container
+my %h; my $var = 0; my $k = "k"; %h{$k} = 0; say %h{$k} =:= $var, %h<k> =:= $var, $var =:= %h{$k}; %h<j> := $var; say %h<j> =:= $var, %h{"j"} =:= $var, $var =:= %h<j>; say %h<zz> =:= $var; my $w := %h<k>; say $w =:= %h<k>; my %e := %h; say %e<j> =:= $var;
+=== slurpy-gets-values
+my $x = 1; sub f(*@a) { @a[0] = 5 }; f($x); say $x; my @a = 1, 2; my $v = 3; @a[1] := $v; f(|@a[1..1]); say $v; sub g(*@p) { @p[1] = 9 }; g(@a); say $v, " ", @a; sub k(+@p) { @p[1] = 7 }; k(@a); say $v;
+=== slurpy-of-lists-keeps-them
+my @a = 1, 2; my $v = 3; @a[1] := $v; sub h(**@p) { @p[0][1] = 8 }; h(@a); say $v; sub r(*@p is raw) { @p.elems }; say r(@a); my @b = 1; my $w = 2; @b[0] := $w; for @b -> $e is rw { $e = 4 }; say $w;
+=== bind-to-itself
+my $v = [1, 2, 3]; my $a := $v[0]; $a := $a; say $a; my $b = $v[1]; $b := $b; say $b; $b = 9; say $b; my @w = 1, 2; my $c := @w[0]; $c := $c; $c = 7; say @w; my $d := 5; $d := $d; say $d; my $e = 1; my $g := $e; $g := $g; $e = 2; say $g;
+=== constant-bind-at-compile-time
+for '0', '42', '1.5', '1e0', "'a'", '"b"', '1i', '(1+2)', '-1', '<a>' -> $lit { try EVAL "sub never \{ $lit := 1 \}"; say $!.^name.split('+')[0], " ", $!.message }
+=== term-bind-at-compile-time
+try EVAL 'sub never { True := 1 }'; say $!.^name.split('+')[0], " ", $!.message; try EVAL 'sub never { my $x := 1; my ($p, $q) := (1, 2) }; say "fine"'; say $!.^name;
+=== ternary-binds-the-branch
+sub build($v) { ['ignored', { key => { subkey => ['ignored', $v] } }] }; my $s = build(0); my $e := True ?? $s[1]<key><subkey>[1] !! 5; $s[1]<key><subkey>[1] = 1; say $e; $e = 2; say $s[1]<key><subkey>[1]; my @a = 1, 2; my $x = 5; my $f := 0 ?? @a[0] !! $x; $x = 6; say $f; my $g := 1 ?? 7 !! 8; try { $g = 1 }; say $!.^name, " ", $g; my @b := 1 ?? @a !! (); @b.push: 3; say @a;

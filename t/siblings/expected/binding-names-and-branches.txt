@@ -1,0 +1,50 @@
+=== hash-element-is-its-own-container
+| FalseFalseFalse
+| TrueTrueTrue
+| False
+| True
+| True
+[exit 0]
+=== slurpy-gets-values
+| 1
+| 3
+| 3 [1 3]
+| 3
+[exit 0]
+=== slurpy-of-lists-keeps-them
+| 8
+| 2
+| 4
+[exit 0]
+=== bind-to-itself
+| 1
+| 2
+| 9
+| [7 2]
+| 5
+| 2
+[exit 0]
+=== constant-bind-at-compile-time
+| X::Bind Cannot use bind operator with this left-hand side
+| X::Bind Cannot use bind operator with this left-hand side
+| X::Bind Cannot use bind operator with this left-hand side
+| X::Bind Cannot use bind operator with this left-hand side
+| X::Bind Cannot use bind operator with this left-hand side
+| X::Bind Cannot use bind operator with this left-hand side
+| X::Bind Cannot use bind operator with this left-hand side
+| X::Bind Cannot use bind operator with this left-hand side
+| X::Bind Cannot use bind operator with this left-hand side
+| X::Bind Cannot use bind operator with this left-hand side
+[exit 0]
+=== term-bind-at-compile-time
+| X::Bind::Rebind Cannot bind to 'True' because it is a term and terms cannot be rebound
+| fine
+| Nil
+[exit 0]
+=== ternary-binds-the-branch
+| 1
+| 2
+| 6
+| X::AdHoc 7
+| [1 2 3]
+[exit 0]

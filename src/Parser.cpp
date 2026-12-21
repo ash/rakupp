@@ -3699,7 +3699,7 @@ ExprPtr Parser::parseExpr(int minbp) {
             // `my $b := 1, 2` binds the List (1, 2), where `my $b = 1, 2` is item
             // assignment and warns about the 2. It is looser than the zip/cross
             // infixes too, so `my $s := 2..* Z* 2..*` binds the whole zip.
-            if (in.op == ":=" || in.op == "::=") listAssign = true;
+            if (in.op == ":=" || in.op == "::=") { listAssign = true; refuseConstantBind(lhs.get(), cur().line); }
             else if (lhs->kind == NK::ListExpr || wholeTargets_.count(lhs.get())) listAssign = true;
             else if (lhs->kind == NK::VarExpr) {
                 const std::string& nm = static_cast<VarExpr*>(lhs.get())->name;
