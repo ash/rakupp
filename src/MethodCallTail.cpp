@@ -6124,9 +6124,11 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     for (auto& x : repl) {
                         if (typeOrSubsetMatches(x, want)) continue;   // (Nil too: splice stores, it does not reset)
                         throwTypedV("X::TypeCheck::Splice",
-                            {{"got", x}, {"expected", Value::typeObj(want)}},
+                            // (Rakudo's splice names the TYPE it got, not the value:
+                            // "expected Int but got Str (Str)")
+                            {{"got", Value::typeObj(x.typeName())}, {"expected", Value::typeObj(want)}, {"action", Value::str("splice")}},
                             "Type check failed in splice; expected " + want +
-                                " but got " + x.typeName() + " (" + typeCheckRepr(x) + ")");
+                                " but got " + x.typeName() + " (" + x.typeName() + ")");
                     }
                 inv.arr()->erase(inv.arr()->begin() + start, inv.arr()->begin() + start + count);
                 inv.arr()->insert(inv.arr()->begin() + start, repl.begin(), repl.end());

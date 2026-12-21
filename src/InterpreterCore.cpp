@@ -23,6 +23,14 @@
 #endif
 
 namespace rakupp {
+
+// X::Numeric::CannotConvert with the value it was given and Int as the target,
+// from the free functions here that have no interpreter of their own
+[[noreturn]] static void throwCannotConvertInt(const Value& src, const std::string& msg) {
+    if (g_revInterp)
+        g_revInterp->throwTypedV("X::Numeric::CannotConvert", {{"source", src}, {"target", Value::typeObj("Int")}}, msg);
+    throw RakuError{Value::typeObj("X::Numeric::CannotConvert"), msg};
+}
 extern std::string g_exeInterpreterOverride;   // Runtime.cpp: a harness's $*EXECUTABLE for a compiled binary
 
 extern std::atomic<uint64_t> g_symbolGen;   // Interpreter.cpp: moves on every structural symbol change
@@ -17365,8 +17373,7 @@ static bool bigNumAsInt(const Value& v, Value& out) {
 static long long bitwiseInt(const Value& v) {
     Value n = strictNum(v);
     if (n.t == VT::Num && !std::isfinite(n.n))
-        throw RakuError{Value::typeObj("X::Numeric::CannotConvert"),
-                        "Cannot convert " + n.toStr() + " to Int"};
+        throwCannotConvertInt(n, "Cannot convert " + n.toStr() + " to Int");
     return n.toInt();
 }
 
@@ -18937,8 +18944,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
             // problem — "Cannot convert Inf to Int". We raise that instead of
             // reproducing the leak; Rakudo is the oracle, not the arbiter.
             if (l.t == VT::Num && !std::isfinite(l.n))
-                throw RakuError{Value::typeObj("X::Numeric::CannotConvert"),
-                                "Cannot convert " + l.toStr() + " to Int"};
+                throwCannotConvertInt(l, "Cannot convert " + l.toStr() + " to Int");
             if (anyRat && (opEq(op, "%") || opEq(op, "%%"))) {
                 // Rat modulo stays exact: a % b = a - b * floor(a/b)  (10.3 % 3 == 1.3)
                 BigInt an = getN(l), ad = getD(l), bn = getN(r), bd = getD(r);
@@ -19072,8 +19078,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         if ((r.t == VT::Num && !std::isfinite(r.n)) || r.toInt() == 0)
             return divZeroResult(l, op);
         if (l.t == VT::Num && !std::isfinite(l.n))
-            throw RakuError{Value::typeObj("X::Numeric::CannotConvert"),
-                            "Cannot convert " + l.toStr() + " to Int"};
+            throwCannotConvertInt(l, "Cannot convert " + l.toStr() + " to Int");
         long long b = r.toInt();
         return Value::integer(opEq(op, "div") ? l.toInt() / b : l.toInt() % b);
     }
@@ -19368,8 +19373,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         // plausible-looking 9223372036854775807.
         for (const Value* v : {&l, &r})
             if (v->t == VT::Num && !std::isfinite(v->n))
-                throw RakuError{Value::typeObj("X::Numeric::CannotConvert"),
-                                "Cannot convert " + v->toStr() + " to Int"};
+                throwCannotConvertInt(*v, "Cannot convert " + v->toStr() + " to Int");
         if (Value bi; bigNumAsInt(l, bi)) return applyArith(op, bi, r);
         if (Value bi; bigNumAsInt(r, bi)) return applyArith(op, l, bi);
     }

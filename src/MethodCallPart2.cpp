@@ -2958,8 +2958,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             bool vowed = inv.hash()->count("vowed");
             std::string st = inv.hash()->count("status") ? (*inv.hash())["status"].toStr() : "";
             if (vowed || st == "Kept" || st == "Broken")
-                throw RakuError{Value::typeObj("X::Promise::Vowed"),
-                                "Access denied to keep/break this Promise; already vowed"};
+                throwTypedV("X::Promise::Vowed", {{"promise", inv}},
+                            "Access denied to keep/break this Promise; already vowed");
             (*inv.hash())["vowed"] = Value::boolean(true);
         };
         if ((m == "keep" || m == "break") && inv.hashKind == "Vow" && args.empty())   // (a Vow's take their value)
@@ -4617,9 +4617,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     "' type object"};
             if (given->t == VT::Str && !given->isAllomorph())
                 return numifyStrOrThrow(given->s.str());   // `Int.new("abc")` is X::Str::Numeric
+            // (`Int.new(Inf)` throws, as Rakudo's does; `Inf.Int` is the Failure)
             if (given->t == VT::Num && !std::isfinite(given->n))
-                return armedFailure("X::Numeric::CannotConvert",
-                    "Cannot convert " + given->toStr() + " to Int");
+                throwTypedV("X::Numeric::CannotConvert", {{"source", *given}, {"target", Value::typeObj("Int")}},
+                            "Cannot convert " + given->toStr() + " to Int");
             // a Range, a List or an Array converts through its own .Int
             if (given->t == VT::Range || given->t == VT::Array)
                 return methodCall(*given, "Int", ValueList{});
@@ -8224,7 +8225,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // reports the Failure as the field's numeric value.
         if (inv.t == VT::Num && !std::isfinite(inv.n)) {
             Value f = rakuppNewFailure();
-            (*f.hash())["exception"] = Value::typeObj("X::Numeric::CannotConvert");
+            (*f.hash())["exception"] = makeTypedEx("X::Numeric::CannotConvert",
+                {{"source", inv}, {"target", Value::typeObj("Int")}}, "Cannot convert " + inv.toStr() + " to Int");
             (*f.hash())["message"]   = Value::str("Cannot convert " + inv.toStr() + " to Int");
             return f;
         }

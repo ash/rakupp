@@ -5151,7 +5151,7 @@ void Lexer::tokenizeImpl(std::vector<Token>& out) {
                 long long dN, dD;
                 if (ndDigitValue(cp) >= 0 || unicodeNumeralValue(cp, dN, dD))
                     throw ParseError("Cannot declare a numeric variable", line_,
-                                     "X::Syntax::Variable::Numeric", {});
+                                     "X::Syntax::Variable::Numeric", {{"what", "variable"}});
                 if (uniGeneralCategory(cp)[0] == 'M')
                     throw ParseError("Malformed " + decl.text, line_,
                                      "X::Syntax::Malformed", {{"what", decl.text}});

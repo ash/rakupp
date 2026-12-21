@@ -6310,7 +6310,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
             const std::string& vn = cur().text;
             if (vn.size() > 1 && ascii::isdigit((unsigned char)vn[1]))
                 throw ParseError("Cannot declare a numeric variable " + vn, cur().line,
-                                 "X::Syntax::Variable::Numeric", {});
+                                 "X::Syntax::Variable::Numeric", {{"what", "variable"}});
             // `constant $?FILE = …` — a compile-time `?` constant is not yet implemented
             if (vn.size() > 2 && vn[1] == '?' && scope == "constant")
                 throw ParseError("Constants with a '?' twigil not yet implemented. Sorry.", cur().line,
@@ -12655,18 +12655,18 @@ std::vector<Param> Parser::parseSignature(Tok closeTok) {
             // like any positional: `sub g(:$a, \x)` puts it after a named)
             if (p.invocant || p.sigil == '|' || (p.sigil == '\\' && p.slurpy)) continue;
             if (p.named) { if (!p.slurpy) seen = "named"; continue; }
-            if (p.slurpy) { if (p.sigil != '%') seen = "variadic"; continue; }
+            if (p.slurpy) { seen = "variadic"; continue; }   // (`*%h, $b` too)
             bool opt = p.optional || p.defaultVal != nullptr;
             if (!opt && !seen.empty())
                 throw ParseError("Cannot put required parameter " + p.name +
                                  " after " + seen + " parameters", cur().line,
                                  "X::Parameter::WrongOrder",
-                                 {{"misplaced", "required"}, {"after", seen}});
+                                 {{"misplaced", "required"}, {"after", seen}, {"parameter", p.name}});
             if (opt && seen == "variadic")
                 throw ParseError("Cannot put optional positional parameter " + p.name +
                                  " after variadic parameters", cur().line,
                                  "X::Parameter::WrongOrder",
-                                 {{"misplaced", "optional positional"}, {"after", seen}});
+                                 {{"misplaced", "optional positional"}, {"after", seen}, {"parameter", p.name}});
             if (opt && seen.empty()) seen = "optional";
         }
     }
@@ -16990,12 +16990,18 @@ StmtPtr Parser::parseStatementImpl() {
             return false;
         };
         if ((kw == "if" || kw == "unless" || kw == "with" || kw == "without" ||
-             kw == "while" || kw == "until" || kw == "for" || kw == "loop") && gluedParenThenBlock())
-            throw ParseError("Word '" + kw + "' interpreted as '" + kw +
-                             "()' function call; please use whitespace instead of parens\n"
-                             "Unexpected block in infix position (two terms in a row)",
+             kw == "while" || kw == "until" || kw == "for" || kw == "loop" ||
+             kw == "given" || kw == "when") && gluedParenThenBlock()) {
+            // (Rakudo 2026.11's words, wrapped at 70 columns as it wraps them)
+            const std::string head = "The word '" + kw + "' is interpreted as a '" + kw + "()' function call.";
+            const std::string tail = kw == "loop" ? "whitespace around the parentheses." : "whitespace instead of parentheses.";
+            const std::string sorrow = head.size() + 11 <= 70 ? head + " Please use\n" + tail
+                                     : head.size() + 7 <= 70 ? head + " Please\nuse " + tail : head + "\nPlease use " + tail;
+            throw ParseError(sorrow + "\nUnexpected block in infix position (two terms in a row)",
                              t.line, "X::Comp::Group",
-                             {{"sorrow", "X::Syntax::KeywordAsFunction"}});
+                             {{"sorrow", "X::Syntax::KeywordAsFunction"}, {"sorrow-msg", sorrow}, {"sorrow.word", kw},
+                              {"panic", "X::Comp::AdHoc"}, {"panic-msg", "Unexpected block in infix position (two terms in a row)"}});
+        }
         if ((kw == "if" || kw == "unless" || kw == "with" || kw == "without" ||
              kw == "while" || kw == "until") &&
             peek().kind == Tok::LParen && !peek().spaceBefore &&
@@ -17003,7 +17009,7 @@ StmtPtr Parser::parseStatementImpl() {
             throw ParseError("Word '" + kw + "' interpreted as '" + kw +
                              "()' function call; please use whitespace before any parentheses",
                              t.line, "X::Comp::Group",
-                             {{"sorrow", "X::Syntax::KeywordAsFunction"}});
+                             {{"sorrow", "X::Syntax::KeywordAsFunction"}, {"sorrow.word", kw}});
         if (kw == "if") { advance(); return parseIf(false); }
         if (kw == "unless") { advance(); return parseIf(true); }
         if (kw == "while") { advance(); return parseWhile(false); }

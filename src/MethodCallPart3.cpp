@@ -1620,8 +1620,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         // Inf and NaN have no digits in any base, and this is a throw rather
         // than a Failure (S32-num/base.t uses throws-like).
         if (inv.t == VT::Num && !std::isfinite(inv.n))
-            throw RakuError{Value::typeObj("X::Numeric::CannotConvert"),
-                            "Cannot convert " + inv.toStr() + " to Int"};
+            throwTypedV("X::Numeric::CannotConvert", {{"source", inv}, {"target", Value::typeObj("Int")}},
+                        "Cannot convert " + inv.toStr() + " to Int");
 
         bool whatever = args.size() > 1 && args[1].t == VT::Whatever;
         long long want = -1;                      // -1 = "use the default"
@@ -5939,8 +5939,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             if (n.t == VT::Nil) n = Value::integer(0);
             const double d = n.toNum();
             if (std::isnan(d) || std::isinf(d))
-                throw RakuError{Value::typeObj("X::Numeric::CannotConvert"),
-                    "Cannot convert " + n.gist() + " to Int"};
+                throwTypedV("X::Numeric::CannotConvert", {{"source", n}, {"target", Value::typeObj("Int")}},
+                            "Cannot convert " + n.gist() + " to Int");
             if (n.big() || d > 4.6e18 || d < -4.6e18)
                 throw RakuError{Value::typeObj("X::AdHoc"),
                     "Cannot indent by " + n.gist() + ": the count does not fit an Int"};
@@ -6269,9 +6269,15 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         // A start PAST the end is out of range too, not a silent "" — `0..chars`
         // is the range, and `chars` itself is in it (Str sheet ST-35).
         auto startRefused = [&](long long at) {
-            return armedFailure("X::OutOfRange", "Start argument to substr out of range. Is: " +
-                std::to_string(at) + ", should be in 0.." + std::to_string(n) + "; " + (-at > n ? "" :
-                "use *-" + std::to_string(at < 0 ? -at : at) + " if you want to index relative to the end"));   // (Rakudo's)
+            const std::string comment = -at > n ? "" :
+                "use *-" + std::to_string(at < 0 ? -at : at) + " if you want to index relative to the end";
+            const std::string msg = "Start argument to substr out of range. Is: " +
+                std::to_string(at) + ", should be in 0.." + std::to_string(n) + "; " + comment;   // (Rakudo's)
+            Value f = armedFailure("X::OutOfRange", msg);
+            (*f.hash())["exception"] = makeTypedEx("X::OutOfRange",
+                {{"what", Value::str("Start argument to substr")}, {"got", Value::integer(at)},
+                 {"range", Value::str("0.." + std::to_string(n))}, {"comment", Value::str(comment)}}, msg);
+            return f;
         };
         // a RANGE gives both ends at once: `substr("Long string", 3..6)`. It is a
         // start, held to the same bounds, and a length, so an empty one (`^0`,

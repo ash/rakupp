@@ -2989,6 +2989,12 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
                         a.emplace_back("post", Value::str(*post));
                     }
                     if (t == "X::Comp::AdHoc") a.emplace_back("payload", Value::str(m));
+                    // (`sorrow.NAME` / `panic.NAME`: any other attribute of the one it names)
+                    const std::string pfx = t == stype && t != ptype ? "sorrow." : t == ptype ? "panic." : "";
+                    if (!pfx.empty())
+                        for (auto& kv : e.exAttrs)
+                            if (kv.first.compare(0, pfx.size(), pfx) == 0)
+                                a.emplace_back(kv.first.substr(pfx.size()), Value::str(kv.second));
                     if (!ln.empty()) a.emplace_back("line", Value::integer(std::stoll(ln)));
                     return makeTypedEx(t, std::move(a), m);
                 };

@@ -1,0 +1,52 @@
+=== keyword-as-function-word
+| if X::Syntax::KeywordAsFunction if "The word 'if' is interpreted as a 'if()' function call. Please use\nwhitespace instead of parentheses.\nUnexpected block in infix position (two terms in a row)"
+| unless X::Syntax::KeywordAsFunction unless "The word 'unless' is interpreted as a 'unless()' function call. Please\nuse whitespace instead of parentheses.\nUnexpected block in infix position (two terms in a row)"
+| while X::Syntax::KeywordAsFunction while "The word 'while' is interpreted as a 'while()' function call. Please\nuse whitespace instead of parentheses.\nUnexpected block in infix position (two terms in a row)"
+| until X::Syntax::KeywordAsFunction until "The word 'until' is interpreted as a 'until()' function call. Please\nuse whitespace instead of parentheses.\nUnexpected block in infix position (two terms in a row)"
+| for X::Syntax::KeywordAsFunction for "The word 'for' is interpreted as a 'for()' function call. Please use\nwhitespace instead of parentheses.\nUnexpected block in infix position (two terms in a row)"
+| with X::Syntax::KeywordAsFunction with "The word 'with' is interpreted as a 'with()' function call. Please use\nwhitespace instead of parentheses.\nUnexpected block in infix position (two terms in a row)"
+| without X::Syntax::KeywordAsFunction without "The word 'without' is interpreted as a 'without()' function call.\nPlease use whitespace instead of parentheses.\nUnexpected block in infix position (two terms in a row)"
+| given X::Syntax::KeywordAsFunction given "The word 'given' is interpreted as a 'given()' function call. Please\nuse whitespace instead of parentheses.\nUnexpected block in infix position (two terms in a row)"
+| when X::Syntax::KeywordAsFunction when "The word 'when' is interpreted as a 'when()' function call. Please use\nwhitespace instead of parentheses.\nUnexpected block in infix position (two terms in a row)"
+| loop X::Syntax::KeywordAsFunction loop "The word 'loop' is interpreted as a 'loop()' function call. Please use\nwhitespace around the parentheses.\nUnexpected block in infix position (two terms in a row)"
+[exit 0]
+=== wrong-order-parameter
+| X::Parameter::WrongOrder $b required optional
+| X::Parameter::WrongOrder $b required variadic
+| X::Parameter::WrongOrder $b optional positional variadic
+| X::Parameter::WrongOrder $b required named
+| X::Parameter::WrongOrder $b required variadic
+| X::Parameter::WrongOrder $b required optional
+[exit 0]
+=== cannot-convert-source
+| X::Numeric::CannotConvert Inf Int
+| X::Numeric::CannotConvert -Inf Int
+| X::Numeric::CannotConvert NaN Int
+[exit 0]
+=== cannot-convert-int-new
+[exit 1 X::Numeric::CannotConvert]
+=== cannot-convert-bitwise
+| X::Numeric::CannotConvert Inf
+[exit 0]
+=== promise-vowed-promise
+| X::Promise::Vowed True
+| X::Promise::Vowed True
+| X::Promise::Vowed True
+| X::Promise::Vowed True
+[exit 0]
+=== substr-out-of-range
+| X::OutOfRange 5 0..3 Start argument to substr
+| X::OutOfRange 10 0..3 Start argument to substr
+[exit 0]
+=== splice-type-check
+| X::TypeCheck::Splice splice (Str) [1 2 3]
+| splice [a b]
+[exit 0]
+=== numeric-variable-what
+| X::Syntax::Variable::Numeric variable
+| parameter
+[exit 0]
+=== comp-group-panic-worries
+| X::Comp::AdHoc
+| X::Comp::Group X::Comp::AdHoc 0
+[exit 0]

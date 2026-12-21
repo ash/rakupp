@@ -1,0 +1,25 @@
+# A built-in exception carries the attributes Rakudo gives it, not only its
+# type and message: the parameter a signature put in the wrong order, the
+# word a keyword was called as, the value Int could not take, the promise
+# already vowed. Class: each throw site names what it refused.
+=== keyword-as-function-word
+for <if unless while until for with without given when loop> -> $kw { try EVAL "$kw\() \{\}"; my $g = $!; my $x = $g.sorrows.first(X::Syntax::KeywordAsFunction); say $kw, ' ', $x.^name, ' ', $x.word, ' ', $g.message.raku }
+=== wrong-order-parameter
+for '$a?, $b', '*@a, $b', '*@a, $b?', ':$a, $b', '*%h, $b', '$a = 1, $b' -> $s { try EVAL "sub f($s) \{ \}"; say $!.^name, ' ', $!.parameter, ' ', $!.misplaced, ' ', $!.after }
+=== cannot-convert-source
+for Inf, -Inf, NaN -> $x { try $x.Int; say $!.^name, ' ', $!.source, ' ', $!.target.^name }
+=== cannot-convert-int-new
+my $f = Int.new(Inf); say $f.exception.source; say $f.exception.^name;
+=== cannot-convert-bitwise
+try { Inf +& 1 }; say $!.^name, ' ', (try $!.source) // 'none';
+=== promise-vowed-promise
+for <keep break> X <keep break> -> ($a, $b) { my $p = Promise.new; $p."$a"(1); try $p."$b"(2); say $!.^name, ' ', $!.promise === $p }
+=== substr-out-of-range
+for 5, 10 -> $k { my $r = "abc".substr($k); say $r.exception.^name, ' ', $r.exception.got, ' ', $r.exception.range, ' ', $r.exception.what }
+=== splice-type-check
+my Int @a = 1, 2, 3; try @a.splice(1, 1, 'x'); say $!.^name, ' ', $!.action, ' ', $!.got, ' ', @a;
+my Str @s = <a b>; try @s.splice(0, 0, 42); say $!.action, ' ', @s;
+=== numeric-variable-what
+try EVAL 'my $0'; say $!.^name, ' ', $!.what; try EVAL 'my sub f($0) { }'; say $!.what;
+=== comp-group-panic-worries
+try EVAL 'q☃.☄'; say $!.^name; try EVAL 'if() {}'; say $!.^name, ' ', $!.panic.^name, ' ', $!.worries.elems;
