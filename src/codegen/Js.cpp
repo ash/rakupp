@@ -331,6 +331,9 @@ struct JsGen {
     std::vector<string> givens;          // JS labels of enclosing `given` blocks
     string selfName;                     // "self" inside a method, else empty
     string curClass;                     // class being emitted
+    ClassDecl* curDecl = nullptr;        // …and its declaration
+    std::map<string, ClassDecl*> classDecls;   // user classes and roles, by name
+    bool severalParents = false;         // some class of the program has more than one
     std::vector<std::vector<string>> stateHoists;
     bool hasMain = false;
     // END exit hooks, paired with the phaser's position in the source: the
@@ -564,6 +567,51 @@ struct JsGen {
     }
 
     // ------------------------------------------------------------ variables --
+    // The property an attribute declared by `c` lives in. Its bare name, as a
+    // rule; a name of its own where that one is taken: by an ancestor (a method
+    // of A wrote the `$!x` of its subclass B), by an attribute of another sigil
+    // in the same class (`$!v` beside `@!v`), or possibly by the class that does
+    // a role, or by another parent of a class that has several. `$` occurs in no
+    // mangled name.
+    string attrPropOf(const ClassDecl* c, const AttrDecl& a) {
+        string k = "a_" + mangleBody(a.name);
+        bool twin = false;
+        if (a.sigil != '$') for (auto& b : c->attrs) twin |= b.sigil != a.sigil && b.name == a.name;
+        if (twin) k += a.sigil == '@' ? "$at" : a.sigil == '%' ? "$pc" : "$am";
+        if (c->isRole || inheritsAttr(c, a.name) || (severalParents && attrDeclaredTwice(a.name))) k += "$" + mangleBody(c->name);
+        return k;
+    }
+    std::vector<ClassDecl*> declsAbove(const ClassDecl* c, bool roles) {
+        std::vector<ClassDecl*> out;
+        auto put = [&](const string& n) { auto it = classDecls.find(n); if (!n.empty() && it != classDecls.end() && it->second != c && it->second->isRole == roles) out.push_back(it->second); };
+        put(c->parent); for (auto& p : c->extraParents) put(p); for (auto& r : c->roles) put(r);
+        return out;
+    }
+    bool inheritsAttr(const ClassDecl* c, const string& name, int depth = 0) {
+        if (depth > 64) return false;
+        for (auto* p : declsAbove(c, false)) {
+            for (auto& a : p->attrs) if (a.name == name) return true;
+            if (inheritsAttr(p, name, depth + 1)) return true;
+        }
+        return false;
+    }
+    // …and the one `$!x` names in the class being emitted: its own, or one of a role it does
+    string attrProp(const string& var) {
+        const string bare = var.substr(2);
+        std::function<string(const ClassDecl*, int)> find = [&](const ClassDecl* c, int depth) -> string {
+            if (!c || depth > 64) return "";
+            const AttrDecl* got = nullptr;
+            for (auto& a : c->attrs) if (a.name == bare && (!got || a.sigil == var[0])) got = &a;
+            if (got) return attrPropOf(c, *got);
+            for (auto* r : declsAbove(c, true)) if (string k = find(r, depth + 1); !k.empty()) return k;
+            return "";
+        };
+        string k = find(curDecl, 0);
+        return k.empty() ? "a_" + mangleBody(bare) : k;
+    }
+    // does more than one class or role of the program declare the attribute?
+    bool attrDeclaredTwice(const string& bare) { int n = 0; for (auto& kv : classDecls) for (auto& a : kv.second->attrs) n += a.name == bare; return n > 1; }
+
     // JS name of a variable reference. `$_` and friends resolve to the current topic scope.
     string varRef(VarExpr* v) {
         const string& n = v->name;
@@ -575,7 +623,7 @@ struct JsGen {
         if (n.size() > 1 && n[0] == '$' && ascii::isdigit((unsigned char)n[1])) { fn().usesSlash = true; return "R.matchAt(v__slash, " + n.substr(1) + ")"; }
         if (n.size() > 2 && (n[1] == '!' || n[1] == '.')) {
             if (selfName.empty()) refuse("attribute access outside a method", v->line);
-            if (n[1] == '!') return selfName + ".a_" + mangleBody(v->attrBare);
+            if (n[1] == '!') return selfName + "." + attrProp(n);
             return "R.mc(" + selfName + ", " + jsStr(v->attrBare) + ")";
         }
         if (n.size() > 2 && n[1] == '*') {
@@ -1062,7 +1110,7 @@ struct JsGen {
         if (t->kind == NK::VarExpr) {
             auto* v = static_cast<VarExpr*>(t);
             const string& n = v->name;
-            if (n.size() > 2 && n[1] == '.') { if (selfName.empty()) refuse("attribute assignment outside a method", t->line); string k = selfName + ".a_" + mangleBody(v->attrBare); string nm = jsStr(v->attrBare), sn = selfName; return { k, [k, nm, sn](const string& x) { return "R.attrSet(" + sn + ", " + nm + ", " + x + ")"; } }; }
+            if (n.size() > 2 && n[1] == '.') { if (selfName.empty()) refuse("attribute assignment outside a method", t->line); string nm = jsStr(v->attrBare), sn = selfName; string k = attrDeclaredTwice(v->attrBare) ? "R.mc(" + sn + ", " + nm + ")" : sn + "." + attrProp(n); return { k, [k, nm, sn](const string& x) { return "R.attrSet(" + sn + ", " + nm + ", " + x + ")"; } }; }
             if (n.size() > 2 && n[1] == '*' && !v->declare) {
                 static const std::set<string> core = { "$*OUT", "$*ERR", "$*IN", "@*ARGS", "%*ENV" };
                 if (!core.count(n)) { string k = jsStr(n); return { "R.dynGet(" + k + ")", [k](const string& x) { return "R.dynSet(" + k + ", " + x + ")"; } }; }
@@ -1124,7 +1172,7 @@ struct JsGen {
                 char sig = v->name[0];
                 if (sig == '@' && v->name.size() > 1 && v->name[1] != '!' && v->name[1] != '.' && op == "=") return "R.assignArray(" + varRef(v) + ", " + listSource(a->value.get()) + ")";
                 if (sig == '%' && v->name.size() > 1 && v->name[1] != '!' && v->name[1] != '.' && op == "=") return "R.assignHash(" + varRef(v) + ", " + listSource(a->value.get()) + ")";
-                if ((sig == '@' || sig == '%') && v->name.size() > 2 && v->name[1] == '!') { string k = selfName + ".a_" + mangleBody(v->attrBare); return (sig == '@' ? "R.assignArray(" : "R.assignHash(") + k + ", " + listSource(a->value.get()) + ")"; }
+                if ((sig == '@' || sig == '%') && v->name.size() > 2 && v->name[1] == '!') { string k = selfName + "." + attrProp(v->name); return (sig == '@' ? "R.assignArray(" : "R.assignHash(") + k + ", " + listSource(a->value.get()) + ")"; }
             }
             if (t->kind == NK::ListExpr) return listAssign(static_cast<ListExpr*>(t), a->value.get());
             if (t->kind == NK::Index) {
@@ -1169,7 +1217,7 @@ struct JsGen {
                     return (sig == '@' ? "R.assignArray(" : "R.assignHash(") + varRef(v) + ", " + src + ")";
                 if ((sig == '@' || sig == '%') && v->name.size() > 2 && v->name[1] == '!')
                     return (sig == '@' ? "R.assignArray(" : "R.assignHash(")
-                         + selfName + ".a_" + mangleBody(v->attrBare) + ", " + src + ")";
+                         + selfName + "." + attrProp(v->name) + ", " + src + ")";
             }
             return lvExpr(lv, lv.set(src));
         }
@@ -1790,6 +1838,14 @@ struct JsGen {
         if (m->hyper) return "R.hyperMethod(" + ex(m->inv.get()) + ", " + jsStr(name) + (m->args.empty() ? "" : ", " + args(m->args)) + ")";
         if (m->meta) return "R.meta(" + ex(m->inv.get()) + ", " + jsStr(name) + (m->args.empty() ? "" : ", " + args(m->args)) + ")";
         if (m->bang && curClass.empty()) return "R.die(" + jsStr("Private method call to '" + name + "' outside the defining class") + ")";   // refused before any lookup
+        // `self!p` is the calling class's own `!p`, where another class of the
+        // program has one too: looked up by name, a subclass's was found first
+        if (m->bang && !m->maybe && curDecl && !curDecl->isRole && !curDecl->name.empty()) {
+            auto has = [&](const ClassDecl* c) { for (auto& q : c->methods) if (q->isPrivate && !q->isProto && q->name == name) return true; return false; };
+            int n = 0; for (auto& kv : classDecls) n += has(kv.second);
+            if (n > 1 && has(curDecl)) { string call = methodFn(curDecl->name, "!" + name) + "(" + exArg(m->inv.get()) + (m->args.empty() ? "" : ", " + args(m->args)) + ")"; return asyncMethods.count(name) ? resumed(call) : call; }
+        }
+        const bool awaits = asyncMethods.count(name) > 0;   // (the set has a private method's name without its `!`)
         if (m->bang) name = "!" + name;
         string fnName = m->maybe ? "R.mcMaybe" : "R.mc";
         // autovivification through a subscript: %h{$k}.push(…)
@@ -1819,7 +1875,7 @@ struct JsGen {
         if (name == "parse" || name == "subparse" || name == "parsefile" || name == "match") { fn().usesSlash = true; call = slashSet(call); }
         if (isAwaitMethod(name)) return resumed("R.awaitP(" + call + ")");   // .receive / .wait / a Channel's .list
         if (hasAsyncBlockArg(m->args)) return resumed("R.awaitP(" + call + ")");   // .map({ $ch.receive }): the callback's promises, collected
-        if (asyncMethods.count(name)) return resumed(call);
+        if (awaits) return resumed(call);
         return call;
     }
 
@@ -2645,6 +2701,13 @@ struct JsGen {
     }
     bool atCandidate = false;   // emitting a multi's candidate: its dispatcher autothreads
 
+    // `method set($!x)`, `submethod BUILD(:$!x)`: what the parameter took goes into the attribute
+    static bool attributive(const Param& p) { return p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.'); }
+    static string paramKey(const Param& p) { return p.name.substr(attributive(p) ? 2 : 1); }   // `:x`, for either spelling
+    string attrStore(const Param& p, const string& name) {
+        return selfName + "." + attrProp(p.name) + " = " + (p.name[0] == '@' ? "R.newArray(" + name + ")" : p.name[0] == '%' ? "R.newHash(" + name + ")" : name) + ";";
+    }
+
     // Bind a general signature from `_args` (positionals + a trailing R.named).
     void bindParams(const std::vector<Param>& ps, int ind, const string& who, bool isMethod) {
         declareSigillessParams(ps);
@@ -2663,8 +2726,8 @@ struct JsGen {
         std::vector<string> usedNamed;
         for (auto& p : ps) {
             if (!p.named || p.slurpy) continue;
-            if (!p.namedKey.empty()) usedNamed.push_back(p.namedKey); else if (!p.name.empty()) usedNamed.push_back(p.name.substr(1));
-            if (p.aliasBoth && !p.name.empty()) usedNamed.push_back(p.name.substr(1));
+            if (!p.namedKey.empty()) usedNamed.push_back(p.namedKey); else if (!p.name.empty()) usedNamed.push_back(paramKey(p));
+            if (p.aliasBoth && !p.name.empty()) usedNamed.push_back(paramKey(p));
             for (auto& k : p.aliasKeys) usedNamed.push_back(k);
         }
         for (auto& p : ps) {
@@ -2682,8 +2745,8 @@ struct JsGen {
             }
             if (p.named) {
                 std::vector<string> keys;
-                if (!p.namedKey.empty()) keys.push_back(p.namedKey); else if (!p.name.empty()) keys.push_back(p.name.substr(1));
-                if (p.aliasBoth && !p.name.empty()) keys.push_back(p.name.substr(1));
+                if (!p.namedKey.empty()) keys.push_back(p.namedKey); else if (!p.name.empty()) keys.push_back(paramKey(p));
+                if (p.aliasBoth && !p.name.empty()) keys.push_back(paramKey(p));
                 for (auto& k : p.aliasKeys) keys.push_back(k);
                 if (p.slurpy) { if (name.empty()) continue; line(ind, "let " + name + " = R.namedHash(_named, new Set([" + joinStrs(usedNamed) + "]));"); continue; }
                 string dflt = p.defaultVal ? exArg(p.defaultVal.get()) : sig == '@' ? "R.mkArray([])" : sig == '%' ? "R.mkHash()" : (p.required ? "undefined" : (p.type.empty() ? "R.Any" : typeObj(p.type, 0)));
@@ -2694,6 +2757,7 @@ struct JsGen {
                 if (sig == '@') line(ind, name + " = R.newArray(" + name + ");");
                 if (itemParam(p)) line(ind, name + " = R.item(" + name + ");");
                 if (p.subSig) bindSubSig(*p.subSig, name, ind);
+                if (attributive(p) && isMethod) line(ind, (p.defaultVal ? string() : "if ([" + joinStrs(keys) + "].some(k => _named.has(k))) ") + attrStore(p, name));   // (nothing passed: the attribute stays as it is)
                 continue;
             }
             if (p.slurpy) {
@@ -2708,6 +2772,7 @@ struct JsGen {
                 else if (p.slurpyKind == 'n') line(ind, "let " + name + " = R.mkArray(" + rest + ");");
                 else if (p.slurpyKind == '1') line(ind, "let " + name + " = R.mkArray(R.slurpyOne(" + rest + "));");
                 else line(ind, "let " + name + " = R.mkArray(R.slurpyFlat(" + rest + "));");
+                if (attributive(p) && isMethod) line(ind, attrStore(p, name));
                 continue;
             }
             string val = "_pos[" + std::to_string(pi) + "]";
@@ -2729,6 +2794,7 @@ struct JsGen {
             if (sig == '$' && p.type.empty()) line(ind, "if (" + name + " === R.Mu) R.notAny(" + jsStr(p.name) + ");");
             if (itemParam(p)) line(ind, name + " = R.item(" + name + ");");
             typeGuard(p, name, ind);
+            if (attributive(p) && isMethod) line(ind, attrStore(p, name));
         }
     }
     static string joinStrs(const std::vector<string>& v) { string s; for (size_t i = 0; i < v.size(); i++) s += (i ? ", " : "") + jsStr(v[i]); return s; }
@@ -2822,6 +2888,7 @@ struct JsGen {
                 line(2, "if (arguments.length " + string(!d->params.empty() && (d->params.back().sigil == '@' || d->params.back().sigil == '%') ? "<" : "!==") + " " + std::to_string(d->params.size() + (isMethod ? 1 : 0)) + ") R.arityError(" + jsStr(who) + ", " + std::to_string(d->params.size()) + ", arguments.length" + (isMethod ? " - 1" : "") + ");");
                 for (size_t i = 0; i < d->params.size(); i++) line(2, "if (" + pnames[i] + " === R.Mu) R.notAny(" + jsStr(d->params[i].name) + ");");
                 for (size_t i = 0; i < d->params.size(); i++) if (itemParam(d->params[i])) line(2, pnames[i] + " = R.item(" + pnames[i] + ");");
+                if (isMethod) for (size_t i = 0; i < d->params.size(); i++) if (attributive(d->params[i])) line(2, attrStore(d->params[i], pnames[i]));
             }
             bool bindsTopic = false; for (auto& p : d->params) if (p.name == "$_") bindsTopic = true;
             if (bindsTopic) topics.push_back(mangleVar("$_"));   // `method name($_)`: the parameter IS the topic
@@ -2961,6 +3028,7 @@ struct JsGen {
     }
 
     // -------------------------------------------------------------- classes --
+    static string methodFn(const string& cls, const string& key) { return "m_" + mangleBody(cls) + "__" + mangleBody(key); }
     void classDecl(ClassDecl* c, int ind) {
         if (c->isPackage) { if (moduleName.empty()) moduleName = c->name; emitStmts(c->body, ind, false); return; }   // `module X { … }`: its body, here
         // a grammar: its rules are compiled patterns the runtime's matcher resolves by name
@@ -2974,6 +3042,19 @@ struct JsGen {
         string name = c->name;
         string jsName = name.empty() ? "c__anon" + std::to_string(++labelN) : mangleType(name);
         string savedClass = curClass; curClass = name;
+        ClassDecl* const savedDecl = curDecl; curDecl = c;
+        // `has $x` also names `$x` in the class, which this target has no scope to say
+        for (auto& a : c->attrs) if (!a.twigilWritten) for (auto& m : c->methods) {
+            const string plain = a.sigil + a.name;
+            auto takes = [&](const std::vector<Param>& ps) { for (auto& p : ps) if (p.name == plain) return true; return false; };
+            if (!takes(m->params) && stmtsContain(m->body, [&](Node* n) { return isVarNamed(n, plain); }, true) &&
+                !stmtsContain(m->body, [&](Node* n) {
+                    if (n->kind == NK::BlockExpr) return takes(static_cast<BlockExpr*>(n)->params);
+                    if (n->kind == NK::ForStmt) { auto* f = static_cast<ForStmt*>(n); return takes(f->params) || std::count(f->vars.begin(), f->vars.end(), plain) > 0; }
+                    return isVarNamed(n, plain) && static_cast<VarExpr*>(n)->declare;
+                }, true))
+                refuse("an attribute used without its twigil (" + plain + ")", m->line);
+        }
         // class-body statements (`my $count`, `constant`, a sub the methods share):
         // emitted here, in the enclosing scope, which is what the methods close over.
         // Their subs and sigilless names go into the enclosing scope as well:
@@ -3012,7 +3093,7 @@ struct JsGen {
         string savedSelf = selfName; selfName = "self";
         for (auto& key : methodOrder) {
             SubInfo& mi = methods[key];
-            string jsName = "m_" + mangleBody(name) + "__" + mangleBody(key);
+            string jsName = methodFn(name, key);
             if (mi.isMulti) emitMulti(key, mi, ind, true, name);
             else emitFnText(routineFn(jsName, mi.cands[0], true, name + "." + key), ind);
             table += (table.empty() ? "" : ", ") + jsStr(key) + ": " + jsName;
@@ -3032,7 +3113,8 @@ struct JsGen {
             }
             string handles; for (size_t i = 0; i < a.handles.size(); i++) handles += (i ? ", " : "") + jsStr(a.handles[i]);
             string handlesTo; for (size_t i = 0; i < a.handlesTo.size(); i++) handlesTo += (i ? ", " : "") + jsStr(a.handlesTo[i]);
-            attrs += (attrs.empty() ? "" : ", ") + string("{ name: ") + jsStr(a.name) + ", sigil: \"" + a.sigil + "\", pub: " + (a.pub ? "true" : "false") + ", rw: " + (a.rw || c->classRw ? "true" : "false") +
+            const string prop = attrPropOf(c, a);
+            attrs += (attrs.empty() ? "" : ", ") + string("{ name: ") + jsStr(a.name) + (prop == "a_" + mangleBody(a.name) ? "" : ", key: " + jsStr(prop)) + ", sigil: \"" + a.sigil + "\", pub: " + (a.pub ? "true" : "false") + ", rw: " + (a.rw || c->classRw ? "true" : "false") +
                      ", required: " + (a.required ? "true" : "false") + ", built: " + (a.built ? "true" : "false") + (a.type.empty() ? "" : ", type: " + jsStr(a.type)) + (a.coerce ? ", coerce: true" : "") +
                      (def.empty() ? "" : ", def: " + def) + (handles.empty() ? "" : ", handles: [" + handles + "]") + (handlesTo.empty() ? "" : ", handlesTo: [" + handlesTo + "]") + " }";
         }
@@ -3047,7 +3129,7 @@ struct JsGen {
             }
             rules += (rules.empty() ? "" : ", ") + jsStr(r.name) + ": { kind: " + jsStr(r.kind) + ", rx: " + compileRegex(r.pattern, r.kind == "token" ? "r" : r.kind == "rule" ? "sr" : "", c->line) + " }";
         }
-        selfName = savedSelf; curClass = savedClass;
+        selfName = savedSelf; curClass = savedClass; curDecl = savedDecl;
         line(ind, "const " + jsName + " = R.defClass(" + jsStr(name) + ", { parents: [" + parents + "], roles: [" + roles + "], isRole: " + (c->isRole ? "true" : "false") +
                   (c->isGrammar || !c->rules.empty() ? ", isGrammar: true, rules: { " + rules + " }" : "") +
                   ", attrs: [" + attrs + "], methods: { " + table + " } });");
@@ -3186,7 +3268,7 @@ struct JsGen {
                     for (auto& p : d->params) { if (p.named) continue; if (p.isRw && !p.slurpy) info.rwIdx.push_back(pi); pi++; }
                 }
             }
-            if (n->kind == NK::ClassDecl) { auto* c = static_cast<ClassDecl*>(n); if (!c->name.empty()) classNames.insert(c->name); }
+            if (n->kind == NK::ClassDecl) { auto* c = static_cast<ClassDecl*>(n); if (!c->name.empty()) classNames.insert(c->name); if (!c->name.empty() && !c->isPackage && !c->isStubDecl && !c->isAugment) { classDecls[c->name] = c; severalParents |= !c->extraParents.empty(); } }
             if (n->kind == NK::EnumDecl) { auto* e = static_cast<EnumDecl*>(n); if (!e->name.empty()) classNames.insert(e->name); }
             if (n->kind == NK::SubsetDecl) subsetNames.insert(static_cast<SubsetDecl*>(n)->name);
             if (n->kind == NK::VarExpr) { auto* v = static_cast<VarExpr*>(n); if (v->declare && v->name.size() > 1 && v->name[0] == '&') codeVars.insert(v->name.substr(1)); }

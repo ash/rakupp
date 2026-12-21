@@ -188,6 +188,18 @@ const microtask = typeof queueMicrotask === 'function' ? queueMicrotask : (f) =>
 // ---------------------------------------------------------------- types ----
 // A type object. `mro` is the method-resolution order (itself first), `methods`
 // the table `mc` walks; `cache` memoizes each name's resolution.
+// The parents' own orders and the order they are named in, as one (C3): a class
+// comes before what it inherits, so a second parent is asked before Any
+function c3Merge(lists) {
+    const out = [];
+    for (;;) {
+        lists = lists.filter(l => l.length);
+        if (!lists.length) return out;
+        const head = (lists.find(l => !lists.some(m => m.indexOf(l[0]) > 0)) || lists[0])[0];
+        out.push(head);
+        lists = lists.map(l => l.filter(t => t !== head));
+    }
+}
 class RType {
     constructor(name, parents = [], opts = {}) {
         this.name = name;
@@ -201,7 +213,8 @@ class RType {
         this.isRole = !!opts.isRole;
         this.isUser = !!opts.isUser;
         this.mro = [this];
-        for (const p of parents) for (const t of p.mro) if (!this.mro.includes(t)) this.mro.push(t);
+        if (this.isUser && parents.length > 1) this.mro.push(...c3Merge([...parents.map(p => p.mro.slice()), parents.slice()]));
+        else for (const p of parents) for (const t of p.mro) if (!this.mro.includes(t)) this.mro.push(t);
     }
     isa(t) { return this.mro.includes(t) || (t.isRole && this.doesRole(t)); }
     doesRole(t) { for (const m of this.mro) if (m.roles.includes(t) || m === t) return true; return false; }
@@ -415,7 +428,8 @@ function parametric(base, of) {
 }
 // `Foo:D` / `Foo:U` as a VALUE: a view of the type that also carries the
 // definedness constraint, so `.^name` reports it and a smartmatch tests it.
-// Object.create keeps the prototype chain, so it is still an RType and still
+)RKJS",
+R"RKJS(// Object.create keeps the prototype chain, so it is still an RType and still
 // answers every method the base does.
 function smiley(t, d) {
     if (!d) return t;
@@ -430,8 +444,7 @@ function isa(v, tname) {
     if (!t) return false;
     if (t.smiley) return isa(v, t.smileyOf) && (t.smiley === 1 ? defined(v) : !defined(v));
     if (t.paramOf) return typeOf(v).isa(t.paramBase) && v !== null && typeof v === 'object' && v.of === t.paramOf;   // an Array[Int] is an Array whose slots are typed Int
-)RKJS",
-R"RKJS(    if (v instanceof RJunction) return t === T.Junction || t === T.Mu;
+    if (v instanceof RJunction) return t === T.Junction || t === T.Mu;
     if (t.isSubset) return isaSubset(v, t);
     return typeOf(v).isa(t);
 }
@@ -714,7 +727,8 @@ function add(a, b) {
 function sub(a, b) {
     if (isDay(a) && !(b instanceof RDate)) { const r = dayShift(a, b, -1); if (r) return r; }
     if (typeof a === 'number' && typeof b === 'number') {
-        const r = a - b;
+)RKJS",
+R"RKJS(        const r = a - b;
         if (Number.isInteger(a) && Number.isInteger(b)) return Number.isSafeInteger(r) ? r : normBig(BigInt(a) - BigInt(b));
         return Number.isInteger(r) ? new RNum(r) : r;
     }
@@ -729,8 +743,7 @@ function mul(a, b) {
     return arith('*', a, b);
 }
 function div(a, b) {
-)RKJS",
-R"RKJS(    if (typeof a === 'number' && typeof b === 'number' && !(Number.isInteger(a) && Number.isInteger(b))) {
+    if (typeof a === 'number' && typeof b === 'number' && !(Number.isInteger(a) && Number.isInteger(b))) {
         const r = a / b; return Number.isInteger(r) ? new RNum(r) : r;
     }
     return arith('/', a, b);
@@ -987,7 +1000,8 @@ function gist(v) {
             if (v === null) return 'Nil';
             if (v instanceof RType) return v === Nil ? 'Nil' : '(' + v.name + ')';
             if (v instanceof RNum || v instanceof RRat) return str(v);
-            if (v instanceof RList) return reprCycle(v, listMark(v), () => v.gist());
+)RKJS",
+R"RKJS(            if (v instanceof RList) return reprCycle(v, listMark(v), () => v.gist());
             if (v instanceof RSeq) return reprCycle(v, '(...)', () => v.gist());
             if (v instanceof RHash) return reprCycle(v, '{...}', () => v.gist());
             if (v instanceof RPair) return pairGist(v);
@@ -995,8 +1009,7 @@ function gist(v) {
             if (v instanceof REnum) return v.key;
             if (v instanceof RakuError) return v.message;
             if (v instanceof RFailure) { if (v.handled) return '(HANDLED) ' + v.err.message; throw v.err; }   // `say` of an unchecked Failure throws it
-)RKJS",
-R"RKJS(            if (v instanceof RSlip) return listGistOf(v.a, '(', ')');
+            if (v instanceof RSlip) return listGistOf(v.a, '(', ')');
             if (v instanceof RObj) {
                 const m = v.ty.findUser('gist'); if (m) return str(m(v));
                 return objGist(v);
@@ -1027,7 +1040,7 @@ function listGistOf(items, open, close) {
 // the default object gist is its .raku: derived class's attributes first, values as .raku
 function objGist(o) {
     const parts = [];
-    for (const a of o.ty.allAttrs()) if (a.pub) parts.push(a.name + ' => ' + raku(o[attrKey(a.name)]));
+    for (const a of o.ty.allAttrs()) if (a.pub) parts.push(a.name + ' => ' + raku(o[attrProp(a)]));
     return o.ty.name + '.new' + (parts.length ? '(' + parts.join(', ') + ')' : '');
 }
 // .raku
@@ -1058,7 +1071,7 @@ function raku(v) {
             if (v instanceof RObj) {
                 const m = v.ty.findUser('raku'); if (m) return str(m(v));
                 const parts = [];
-                for (const a of v.ty.allAttrs()) if (a.pub) parts.push(a.name + ' => ' + raku(v[attrKey(a.name)]));
+                for (const a of v.ty.allAttrs()) if (a.pub) parts.push(a.name + ' => ' + raku(v[attrProp(a)]));
                 return v.ty.name + '.new(' + parts.join(', ') + ')';
             }
             if (v instanceof RJunction) return junctionRaku(v);
@@ -1166,7 +1179,7 @@ function eqv(a, b) {
     if (a instanceof RRange && b instanceof RRange) return eqv(a.from, b.from) && eqv(a.to, b.to) && a.exFrom === b.exFrom && a.exTo === b.exTo;
     if (a instanceof RObj && b instanceof RObj) {
         if (a.ty !== b.ty) return false;
-        for (const at of a.ty.allAttrs()) if (!eqv(a[attrKey(at.name)], b[attrKey(at.name)])) return false;
+        for (const t of a.ty.mro) for (const at of t.attrs) if (!eqv(a[attrProp(at)], b[attrProp(at)])) return false;
         return true;
     }
     if (a instanceof RSetty && b instanceof RSetty) return a.eqv(b);
@@ -1266,7 +1279,8 @@ Object.assign(R, { parametric,
 
 // ---- 20-str.js ----
 // Strings: graphemes (UAX #29, the same rule chain as src/Unicode.cpp over the
-// same generated tables), and the Str methods the core covers.
+)RKJS",
+R"RKJS(// same generated tables), and the Str methods the core covers.
 
 // --- grapheme-cluster breaks ------------------------------------------------
 const GB_Other = 0, GB_CR = 1, GB_LF = 2, GB_Control = 3, GB_Extend = 4, GB_ZWJ = 5, GB_RI = 6, GB_Prepend = 7,
@@ -1278,8 +1292,7 @@ function gbProp(cp) {
         if (cp < 0x20 || (cp >= 0x7F && cp <= 0x9F)) return GB_Control;
         if (cp === 0xA9 || cp === 0xAE) return GB_ExtPict;
         if (cp === 0xAD) return GB_Control;
-)RKJS",
-R"RKJS(        return GB_Other;
+        return GB_Other;
     }
     if (cp === 0x200D) return GB_ZWJ;
     if (cp >= 0x1F1E6 && cp <= 0x1F1FF) return GB_RI;
@@ -1528,7 +1541,8 @@ function strTrans(s, pairs, named) {
     s = str(s);
     const map = new Map();
     const ps = pairs instanceof RList ? pairs.arr() : [pairs];
-    const squash = named && truthy(named.get('s') ?? named.get('squash') ?? false), del = named && truthy(named.get('d') ?? named.get('delete') ?? false);
+)RKJS",
+R"RKJS(    const squash = named && truthy(named.get('s') ?? named.get('squash') ?? false), del = named && truthy(named.get('d') ?? named.get('delete') ?? false);
     const comp = named && truthy(named.get('c') ?? named.get('complement') ?? false);
     if (ps.some(p => p instanceof RPair && p.k instanceof RRegex)) return transRegex(s, ps, squash);
     // A LIST key may name whole strings, not characters — `.trans(['&', '<'] =>
@@ -1536,8 +1550,7 @@ function strTrans(s, pairs, named) {
     // cannot live in the per-grapheme map below. Those go to the longest-match
     // scan, which is the same one a regex key takes.
     if (ps.some(p => p instanceof RPair && expandTrans(p.k).some(f => graphemes(f).length !== 1)))
-)RKJS",
-R"RKJS(        return transRegex(s, ps, squash);
+        return transRegex(s, ps, squash);
     // :complement — the left side names what to KEEP; every other character
     // becomes the first replacement character, or goes when there is none
     let compTo = null;
@@ -1774,7 +1787,8 @@ class RRange {
             while (okEnd(v, last)) { n++; v = add(v, 1); if (n > 1e7) break; }
             return n;
         }
-        return this.strElems().length;
+)RKJS",
+R"RKJS(        return this.strElems().length;
     }
     elems() { return this.elemsOrInf(); }
     strElems() {
@@ -1793,8 +1807,7 @@ class RRange {
         while (n++ < 100000) {
             if (v === b) { if (!this.exTo) out.push(v); break; }
             if (v.length > b.length) break;
-)RKJS",
-R"RKJS(            out.push(v); v = strSucc(v);
+            out.push(v); v = strSucc(v);
         }
         return out;
     }
@@ -2026,7 +2039,8 @@ function iterTopic(v) {
     }
     return iter(v);
 }
-function listItems(v) {
+)RKJS",
+R"RKJS(function listItems(v) {
     if (v instanceof RList) return v.a;
     if (v instanceof RJsObj) return Array.from(v.v == null ? [] : v.v, fromJs);
     if (v instanceof RObj) { const items = objItems(v); if (items) return items; }
@@ -2041,8 +2055,7 @@ function listItems(v) {
     if (v instanceof RCapture) return v.pos;
     return [v];
 }
-)RKJS",
-R"RKJS(// A JS array of items from anything iterable-ish, for the runtime's own loops.
+// A JS array of items from anything iterable-ish, for the runtime's own loops.
 function arr(v) {
     if (v instanceof RList) return v.a;
     if (Array.isArray(v)) return v;
@@ -2250,7 +2263,8 @@ function flatmapList(v, f) {
 }
 function grepList(v, f) {
     const src = iter(v);
-    const lazy = v instanceof RSeq ? v.lazy : v instanceof RRange ? v.isInfinite() : false;
+)RKJS",
+R"RKJS(    const lazy = v instanceof RSeq ? v.lazy : v instanceof RRange ? v.isInfinite() : false;
     const test = matcherOf(f);
     return new RSeq((function* () { for (const x of src) if (test(x)) yield x; })(), lazy);
 }
@@ -2262,8 +2276,7 @@ function matcherOf(f) {
 function firstOf(v, f, named) {
     const test = f === undefined ? (() => true) : matcherOf(f);
     const end = named && truthy(named.get('end'));
-)RKJS",
-R"RKJS(    const wantK = named && truthy(named.get('k')), wantKv = named && truthy(named.get('kv')), wantP = named && truthy(named.get('p'));
+    const wantK = named && truthy(named.get('k')), wantKv = named && truthy(named.get('kv')), wantP = named && truthy(named.get('p'));
     const items = end ? arr(v).slice().reverse() : iter(v);
     let i = end ? arr(v).length : -1;
     for (const x of items) { i += end ? -1 : 1; if (test(x)) return wantK ? i : wantKv ? mkList([i, x]) : wantP ? pair(i, x) : x; }
@@ -2477,7 +2490,8 @@ const wantAll = (n) => n instanceof RWhatever || n === T.Whatever || typeof n ==
 function rollFrom(v, n) {
     const span = intSpan(v);
     if (span) {
-        const [lo, count] = span;
+)RKJS",
+R"RKJS(        const [lo, count] = span;
         const one = () => add(lo, randBelow(count));
         if (n === undefined) return count ? one() : Nil;
         if (!count) return mkSeq([]);
@@ -2488,8 +2502,7 @@ function rollFrom(v, n) {
     }
     const a = arr(v);
     if (n === undefined) return a.length ? a[Math.floor(rand() * a.length)] : Nil;
-)RKJS",
-R"RKJS(    if (wantAll(n)) return new RSeq((function* () { for (;;) yield a[Math.floor(rand() * a.length)]; })(), true);   // roll(*): lazy and endless
+    if (wantAll(n)) return new RSeq((function* () { for (;;) yield a[Math.floor(rand() * a.length)]; })(), true);   // roll(*): lazy and endless
     const k = Number(toInt(n)); const out = [];
     for (let i = 0; i < k; i++) out.push(a[Math.floor(rand() * a.length)]);
     return mkSeq(out);
@@ -2724,26 +2737,26 @@ function gatherEager(fn) {
 }
 
 // --- user classes -------------------------------------------------------------
-// R.class(name, spec) — spec: { parents: [RType], roles: [RType], attrs: [{name, sigil, pub, rw, def, required, type}],
+)RKJS",
+R"RKJS(// R.class(name, spec) — spec: { parents: [RType], roles: [RType], attrs: [{name, sigil, pub, rw, def, required, type}],
 //                              methods: {name: fn(self, ...)}, multis: {name: [[fn, guard]...]}, isRole }
 function defClass(name, spec) {
     const parents = (spec.parents && spec.parents.length) ? spec.parents : [T.Any];
     const ty = new RType(name, parents, { roles: spec.roles || [], attrs: spec.attrs || [], isUser: true, isRole: !!spec.isRole });
     // role attributes and methods are composed into the class
     for (const r of ty.roles) {
-)RKJS",
-R"RKJS(        for (const a of r.attrs) if (!ty.attrs.some(x => x.name === a.name)) ty.attrs.push(a);
+        for (const a of r.attrs) if (!ty.attrs.some(x => x.name === a.name && x.sigil === a.sigil)) ty.attrs.push(a);
         for (const k of Object.keys(r.methods)) if (!(k in ty.methods)) ty.methods[k] = r.methods[k];
     }
     if (spec.methods) for (const k of Object.keys(spec.methods)) ty.methods[k] = spec.methods[k];
     // accessors for public attributes (a user method of the same name wins)
     for (const a of ty.attrs) {
         if (a.pub && !ty.methods[a.name]) {
-            const key = attrKey(a.name);
+            const key = attrProp(a);
             ty.methods[a.name] = a.rw ? accessorRw(key) : function (self) { return self[key]; };
         }
         for (let i = 0; i < (a.handles ? a.handles.length : 0); i++) {
-            const mname = a.handles[i], target = (a.handlesTo && a.handlesTo[i]) || mname, key = attrKey(a.name);
+            const mname = a.handles[i], target = (a.handlesTo && a.handlesTo[i]) || mname, key = attrProp(a);
             ty.methods[mname] = function (self, ...args) { return mc(self[key], target, ...args); };
         }
     }
@@ -2804,12 +2817,17 @@ function buildObj(ty, ...args) {
     const [pos, named] = splitArgs(args);
     if (pos.length && !ty.findUser('BUILD') && !ty.findUser('new')) throw new RakuError(`Default constructor for '${ty.name}' only takes named arguments`, 'X::Attribute::NoDefault');
     const o = new RObj(ty);
-    const used = new Set();
-    const buildM = ty.findUser('BUILD');
-    for (const a of ty.allAttrs()) {
-        const key = attrKey(a.name);
+    // class by class from the root: each one's attributes, then its own BUILD
+    // and TWEAK, so a class finds its parents' part built
+    for (let i = ty.mro.length; i-- > 0;) if (ty.mro[i].isUser) buildLevel(o, ty.mro[i], named);
+    return o;
+}
+function buildLevel(o, ty, named) {
+    const buildM = ty.methods.BUILD;
+    for (const a of ty.attrs) {
+        const key = attrProp(a);
         let v;
-        if ((a.pub || a.built) && named.has(a.name)) { v = named.get(a.name); used.add(a.name); }
+        if ((a.pub || a.built) && named.has(a.name)) v = named.get(a.name);
         else if (a.def) v = a.def(o);
         else if (a.required && !buildM) throw new RakuError(`The attribute '${a.sigil}!${a.name}' is required, but you did not provide a value for it.`, 'X::Attribute::Required');
         else v = a.sigil === '@' ? mkArray([]) : a.sigil === '%' ? mkHash() : (a.type && T[a.type] ? T[a.type] : Any);
@@ -2823,16 +2841,18 @@ function buildObj(ty, ...args) {
         o[key] = v;
     }
     if (buildM) buildM(o, new RNamed(named));
-    const tweak = ty.findUser('TWEAK');
+    const tweak = ty.methods.TWEAK;
     if (tweak) tweak(o, new RNamed(named));
-    return o;
 }
 function cloneObj(o, ...args) {
     if (o instanceof RObj) {
         const [, named] = splitArgs(args);
         const c = new RObj(o.ty);
         for (const k of Object.keys(o)) if (k !== 'ty') c[k] = o[k];
-        for (const [k, v] of named) c[attrKey(k)] = v;
+        for (const t of o.ty.mro) for (const a of t.attrs) if (a.pub && named.has(a.name)) {   // in every class that has a public one
+            const v = named.get(a.name);
+            c[attrProp(a)] = a.sigil === '@' ? newArray(v) : a.sigil === '%' ? newHash(v) : v;
+        }
         return c;
     }
     if (o instanceof RList) return new RList(o.a.slice(), o.ty);
@@ -2857,7 +2877,7 @@ function attrSet(o, name, v) {
         if (a.coerce) v = coerce(T[a.type], v);
         else if (!isa(v, a.type)) throw new RakuError(`Type check failed in assignment to $!${name}; expected ${a.type} but got ${typeName(v)} (${raku(v)})`, 'X::TypeCheck::Assignment');
     }
-    o[attrKey(name)] = v;
+    o[a ? attrProp(a) : attrKey(name)] = v;
     return v;
 }
 // the emitter's key for an attribute name: `-` and other non-identifier bytes are escaped as _xx
@@ -2866,6 +2886,8 @@ function attrSet(o, name, v) {
 // clone, .raku, eqv, handles — must use this one, never the raw name.
 const ATTR_KEYS = new Map();
 function attrKey(n) { let k = ATTR_KEYS.get(n); if (k === undefined) { k = 'a_' + mangleAttr(n); ATTR_KEYS.set(n, k); } return k; }
+// …of one attribute: the emitter's own choice where the bare name is taken (Js.cpp, attrPropOf)
+function attrProp(a) { return a.key || attrKey(a.name); }
 function mangleAttr(n) { let o = ''; for (const ch of n) o += /[A-Za-z0-9]/.test(ch) ? ch : Array.from(new TextEncoder().encode(ch), b => '_' + b.toString(16).padStart(2, '0')).join(''); return o; }
 
 // --- named arguments -----------------------------------------------------------
@@ -2932,7 +2954,8 @@ function tooMany(who, expected, got) { throw new RakuError(`Too many positionals
 function tooFew(who, expected, got) { throw new RakuError(`Too few positionals passed${who ? ' to ' + who : ''}; expected ${expected} argument${expected === 1 ? '' : 's'} but got ${got}`, 'X::AdHoc'); }
 function typeCheck(v, tname, pname, who) {
     if (v instanceof RJunction) return v;
-    if (!isa(v, tname)) throw new RakuError(`Type check failed in binding to parameter '${pname}'; expected ${tname} but got ${typeName(v)} (${raku(v)})`, 'X::TypeCheck::Binding::Parameter');
+)RKJS",
+R"RKJS(    if (!isa(v, tname)) throw new RakuError(`Type check failed in binding to parameter '${pname}'; expected ${tname} but got ${typeName(v)} (${raku(v)})`, 'X::TypeCheck::Binding::Parameter');
     return v;
 }
 function typeMatches(v, tname, def) {       // for multi-dispatch guards; def: 1 = :D, 2 = :U
@@ -2950,8 +2973,7 @@ class RCapture {
     raku() { return this.gist(); }
     Str() { return this.pos.map(str).join(' '); }
 }
-)RKJS",
-R"RKJS(function capture(...args) { const [pos, named] = splitArgs(args); return new RCapture(pos, new Map(named)); }
+function capture(...args) { const [pos, named] = splitArgs(args); return new RCapture(pos, new Map(named)); }
 
 // --- Set / Bag / Mix -------------------------------------------------------------
 class RSetty {
@@ -3130,7 +3152,8 @@ function fnum(f) { return v => numResult(f(toFloat(v))); }
 const sqrt = v => { if (isIntVal(v)) { const b = big(v); if (b >= 0n && b > BIG_MAX_SAFE) { const r = bigSqrt(b); if (r * r === b) return normBig(r); } } const f = toFloat(v); return numResult(Math.sqrt(f)); };
 function bigSqrt(n) { if (n < 2n) return n; let x = BigInt(Math.floor(Math.sqrt(Number(n)))); while (x * x > n) x--; while ((x + 1n) * (x + 1n) <= n) x++; return x; }
 const sin = fnum(Math.sin), cos = fnum(Math.cos), tan = fnum(Math.tan), asin = fnum(Math.asin), acos = fnum(Math.acos), atan = fnum(Math.atan),
-      sinh = fnum(Math.sinh), cosh = fnum(Math.cosh), tanh = fnum(Math.tanh), exp = fnum(Math.exp), cbrt = fnum(Math.cbrt);
+)RKJS",
+R"RKJS(      sinh = fnum(Math.sinh), cosh = fnum(Math.cosh), tanh = fnum(Math.tanh), exp = fnum(Math.exp), cbrt = fnum(Math.cbrt);
 function log(v, base) { const f = toFloat(v); if (base === undefined) return numResult(Math.log(f)); return numResult(Math.log(f) / Math.log(toFloat(base))); }
 function log2(v) { return numResult(Math.log2(toFloat(v))); }
 function log10(v) { return numResult(Math.log10(toFloat(v))); }
@@ -3138,8 +3161,7 @@ function atan2(a, b) { return numResult(Math.atan2(toFloat(a), toFloat(b))); }
 function cis(v) { const f = toFloat(v); return new RComplex(Math.cos(f), Math.sin(f)); }   // e^(i·v)
 function floor(v) { const x = toNumeric(v); if (isIntVal(x)) return x; if (x instanceof RRat) { let q = x.n / x.d; if (x.n < 0n && x.n % x.d !== 0n) q -= 1n; return normBig(q); } const f = toFloat(x); return Number.isFinite(f) ? safeInt(Math.floor(f)) : f; }
 function ceiling(v) { const x = toNumeric(v); if (isIntVal(x)) return x; if (x instanceof RRat) { let q = x.n / x.d; if (x.n > 0n && x.n % x.d !== 0n) q += 1n; return normBig(q); } const f = toFloat(x); return Number.isFinite(f) ? safeInt(Math.ceil(f)) : f; }
-)RKJS",
-R"RKJS(function truncate(v) { const x = toNumeric(v); if (isIntVal(x)) return x; if (x instanceof RRat) return normBig(x.n / x.d); const f = toFloat(x); return Number.isFinite(f) ? safeInt(Math.trunc(f)) : f; }
+function truncate(v) { const x = toNumeric(v); if (isIntVal(x)) return x; if (x instanceof RRat) return normBig(x.n / x.d); const f = toFloat(x); return Number.isFinite(f) ? safeInt(Math.trunc(f)) : f; }
 function safeInt(f) { return Number.isSafeInteger(f) ? f : normBig(BigInt(f)); }
 function round(v, scale) {
     const x = toNumeric(v);
@@ -3338,7 +3360,8 @@ function mkdir(...a) { return host.mkdir(...atPath(a)); }
 function rmdir(...a) { return host.rmdir(...atPath(a)); }
 function unlink(...a) { return host.unlink(...atPath(a)); }
 function dir(...a) { return host.dir(...atPath(a)); }
-function chdir(...a) { return host.chdir(...a); }
+)RKJS",
+R"RKJS(function chdir(...a) { return host.chdir(...a); }
 function shell(...a) { return host.shell(...a); }
 function run(...a) { return host.run(...a); }
 function ioPath(p) { return p instanceof RIOPath ? p : new RIOPath(str(p)); }
@@ -3353,8 +3376,7 @@ const OPS = {
     '&&': (a, b) => truthy(a) ? b : a, '||': (a, b) => truthy(a) ? a : b, '//': (a, b) => defined(a) ? a : b, 'and': (a, b) => truthy(a) ? b : a, 'or': (a, b) => truthy(a) ? a : b,
     'min': (a, b) => cmpNum(a, b) <= 0 ? a : b, 'max': (a, b) => cmpNum(a, b) >= 0 ? a : b,
     '+&': bitand, '+|': bitor, '+^': bitxor, '+<': shl, '+>': shr,
-)RKJS",
-R"RKJS(    '=>': pair, ',': (...a) => mkList(a), '~~': smartmatch, '!~~': (a, b) => !smartmatch(a, b),
+    '=>': pair, ',': (...a) => mkList(a), '~~': smartmatch, '!~~': (a, b) => !smartmatch(a, b),
     '(elem)': elem, '∈': elem, '(cont)': (a, b) => elem(b, a), '∋': (a, b) => elem(b, a),
     '(|)': (a, b) => setOp('∪', a, b), '∪': (a, b) => setOp('∪', a, b), '(&)': (a, b) => setOp('∩', a, b), '∩': (a, b) => setOp('∩', a, b),
     '(-)': (a, b) => setOp('∖', a, b), '∖': (a, b) => setOp('∖', a, b), '(^)': (a, b) => setOp('⊖', a, b), '⊖': (a, b) => setOp('⊖', a, b), '(+)': (a, b) => setOp('⊎', a, b), '⊎': (a, b) => setOp('⊎', a, b),
@@ -3513,12 +3535,12 @@ Object.assign(R, {
     floor, ceiling, truncate, round, sign, 'is-prime': isPrime, expmod, polymod, factorial, rand, randNum, srand, min, max, sum, elems, end, join, reverse, sort, map, grep, first,
     unique, keys, values, kv, pairs, push, append, pop, shift, unshift, prepend, splice, zip, roundrobin, head, tail, defined: defd, item, flat: flatten, pick, roll,
     categorize, classify, opFn, val, allo, '__radix': radix, '__radix-list': radixList, '__qqww': qqww, reduce, produce, any: anyJ, all: allJ, none: noneJ, one: oneJ, set, bag, mix, chrs: chrsOf, ords: ordsOf, ucfirst, slurp: slurpB, spurt: spurtB,
-    lines: linesB, get, prompt, sleep, now, time, open, close, mkdir, rmdir, unlink, dir, chdir, shell, run, ioPath, EVAL, OPS, opFn, opRef, infixOneArg, reduceOp, zipOp, crossOp, hyperOp, hyperPrefix,
+)RKJS",
+R"RKJS(    lines: linesB, get, prompt, sleep, now, time, open, close, mkdir, rmdir, unlink, dir, chdir, shell, run, ioPath, EVAL, OPS, opFn, opRef, infixOneArg, reduceOp, zipOp, crossOp, hyperOp, hyperPrefix,
     assumingCall, seqOp, lazyOf, eagerOf, cacheOf, chars, ord, chr, uc, lc, tc, tclc, flip, trim, chomp, chop, substr, index: strIndex, rindex: strRindex, split: (sep, s, ...a) => strSplit(s, sep, ...a), words, comb,
     sprintf, abs, gcd, lcm, not, so, gist, raku, str, numify, truncate, 'trim-leading': trimLeading, 'trim-trailing': trimTrailing, samecase, indent, fc, wordcase, minmax: minmaxOf, 'is-prime': isPrime, warn, die, fail, take,
     unival, exists: (v) => defined(v), squish: (...items) => squishList(items.length === 1 ? items[0] : mkList(items)),
-)RKJS",
-R"RKJS(    'rotor': (v, ...specs) => { const nm_ = specs.filter(x => x instanceof RNamed), ps = specs.filter(x => !(x instanceof RNamed)); const isL = x => x instanceof RList || x instanceof RSeq || x instanceof RRange; return (ps.length && !isL(v) && isL(ps[ps.length - 1])) ? rotorList(ps[ps.length - 1], v, ...ps.slice(0, -1), ...nm_) : rotorList(v, ...specs); }, 'batch': (v, n) => batchList(v, n), combinations: (v, n) => combinations(v, n), permutations: (v) => permutations(v),
+    'rotor': (v, ...specs) => { const nm_ = specs.filter(x => x instanceof RNamed), ps = specs.filter(x => !(x instanceof RNamed)); const isL = x => x instanceof RList || x instanceof RSeq || x instanceof RRange; return (ps.length && !isL(v) && isL(ps[ps.length - 1])) ? rotorList(ps[ps.length - 1], v, ...ps.slice(0, -1), ...nm_) : rotorList(v, ...specs); }, 'batch': (v, n) => batchList(v, n), combinations: (v, n) => combinations(v, n), permutations: (v) => permutations(v),
     hash: (...a) => hashLit(a), list: list, slip, elem, cross: (...l) => crossLists(l), 'roundrobin': roundrobin, antipairs: antipairsOf, invert: invertOf, 'succ': succ, 'pred': pred, chdir, 'lazy': lazyOf, 'eager': eagerOf, cache: cacheOf,
     'DateTime': T.DateTime, 'Date': T.Date, capture, 'infix': infix,
 });
@@ -3601,7 +3623,8 @@ M(T.Mu, {
     'sink': (s) => Nil, 'dd': (s) => dd(s), 'is-prime': (s) => isPrime(s), 'sqrt': (s) => sqrt(s), 'roots': (s, n) => { const k = Number(toInt(n)); const r = Math.pow(toFloat(s), 1 / k); return mkList(Array.from({ length: k }, (_, i) => { const th = 2 * Math.PI * i / k; return new RComplex(r * Math.cos(th), r * Math.sin(th)); })); },
     'Instant': (s) => toNumeric(s), 'Duration': (s) => toNumeric(s), 'unival': (s) => Nil, 'univals': (s) => mkList([]), 'uniprop': (s) => Nil, 'NFKC': (s) => str(s).normalize('NFKC'), 'NFKD': (s) => str(s).normalize('NFKD'), 'encode': (s, ...a) => strEncode(s, ...a), 'decode': (s) => str(s),
     'match': (s, rxo, ...a) => { const named = nm(a); const adv = { g: truthy(named.get('g') || named.get('global')), ex: truthy(named.get('ex') || named.get('exhaustive')), ov: truthy(named.get('ov') || named.get('overlap')) }; return rxMatch(s, (adv.g || adv.ex || adv.ov) ? new RRegex(rxo.tree, { ...rxo.adv, ...adv }) : rxo); },
-    'subst': (s, pat, ...a) => { const named = nm(a); const repl = posArgs(a)[0]; const g = truthy(named.get('g') || named.get('global')); if (pat instanceof RRegex) return rxSubst(s, pat, mt => typeof repl === 'function' ? repl(mt) : str(repl), { g }).s; const src = str(s), lit = str(pat); const rep = typeof repl === 'function' ? str(repl(lit)) : str(repl); return g ? src.split(lit).join(rep) : src.replace(lit, () => rep); },
+)RKJS",
+R"RKJS(    'subst': (s, pat, ...a) => { const named = nm(a); const repl = posArgs(a)[0]; const g = truthy(named.get('g') || named.get('global')); if (pat instanceof RRegex) return rxSubst(s, pat, mt => typeof repl === 'function' ? repl(mt) : str(repl), { g }).s; const src = str(s), lit = str(pat); const rep = typeof repl === 'function' ? str(repl(lit)) : str(repl); return g ? src.split(lit).join(rep) : src.replace(lit, () => rep); },
 });
 function floatToRat(f) {
     if (!Number.isFinite(f)) return f;
@@ -3610,8 +3633,7 @@ function floatToRat(f) {
     return ratResult(BigInt(n), d);
 }
 // numeric-only methods that shouldn't be on Str with those meanings are the same here; Rakudo coerces.
-)RKJS",
-R"RKJS(M(T.Int, { Str: (s) => str(s), 'is-prime': (s) => isPrime(s), Rat: (s) => mkRat(big(s), 1n), base: (s, b) => toBase(s, b), 'polymod': (s, ...m) => polymod(s, ...m), 'chr': (s) => chr(s), 'succ': (s) => inc(s), 'pred': (s) => dec(s), 'Range': (s) => range(0, s, false, true), 'sqrt': (s) => sqrt(s), 'Bool': (s) => truthy(s) });
+M(T.Int, { Str: (s) => str(s), 'is-prime': (s) => isPrime(s), Rat: (s) => mkRat(big(s), 1n), base: (s, b) => toBase(s, b), 'polymod': (s, ...m) => polymod(s, ...m), 'chr': (s) => chr(s), 'succ': (s) => inc(s), 'pred': (s) => dec(s), 'Range': (s) => range(0, s, false, true), 'sqrt': (s) => sqrt(s), 'Bool': (s) => truthy(s) });
 M(T.Bool, { Int: (s) => (s ? 1 : 0), Numeric: (s) => (s ? 1 : 0), Str: (s) => str(s), gist: (s) => str(s), 'key': (s) => str(s), 'value': (s) => (s ? 1 : 0), 'pred': (s) => false, 'succ': (s) => true, 'enums': () => hashFrom([['False', 0], ['True', 1]]), 'pick': (s) => (Math.random() < 0.5), 'Bool': (s) => s, 'not': (s) => !s, 'so': (s) => s });
 M(T.Str, { Int: (s) => numFail(() => strInt(s)), Num: (s) => numFail(() => strNum(s)), Rat: (s) => numFail(() => strRat(s)), FatRat: (s) => numFail(() => strRat(s)), Complex: (s) => numFail(() => strToNumeric(s)), Numeric: (s) => numFail(() => strToNumeric(s)), 'Str': (s) => s, 'chars': (s) => chars(s), 'uc': (s) => uc(s), 'lc': (s) => lc(s), 'flip': (s) => flip(s), 'contains': (s, n, st) => contains(s, n, st), 'IO': (s) => ioPath(s), 'succ': (s) => strSucc(s), 'pred': (s) => strPred(s), 'Bool': (s) => truthy(s),
     'unival': (s) => Nil, 'ord': (s) => ord(s), 'trim': (s) => trim(s), 'split': (s, ...a) => strSplit(s, posArgs(a)[0], posArgs(a)[1], nm(a)), 'index': (s, n, st) => strIndex(s, n, st), 'substr': (s, f, l) => substr(s, f, l), 'substr-rw': (s, f, l) => substr(s, f, l),
@@ -3651,10 +3673,10 @@ M(T.Setty, { elems: (s) => s.m.size, total: (s) => s.total(), keys: (s) => mkSeq
     'AT-KEY': (s, k) => s.get(k), 'EXISTS-KEY': (s, k) => s.has(k), 'ASSIGN-KEY': (s, k, v) => s.set(k, v), 'DELETE-KEY': (s, k) => s.delete(k), 'grab': (s, n) => { const r = pickFrom(mkList(s.keysList()), n); for (const x of (n === undefined ? [r] : arr(r))) s.delete(x); return r; }, 'grabpairs': (s, n) => { const ps = pickFrom(mkList(s.pairsList()), n); for (const p of (n === undefined ? [ps] : arr(ps))) s.delete(p.k); return ps; },
     'pick': (s, n) => pickFrom(mkList(s.keysList()), n), 'roll': (s, n) => rollFrom(mkList(s.keysList()), n), 'Set': (s) => toSetty(s, T.Set), 'Bag': (s) => toSetty(s, T.Bag), 'Mix': (s) => toSetty(s, T.Mix), 'SetHash': (s) => toSetty(s, T.SetHash), 'BagHash': (s) => toSetty(s, T.BagHash), 'MixHash': (s) => toSetty(s, T.MixHash), 'Hash': (s) => { const h = new RHash(); for (const e of s.m.values()) h.m.set(str(e.v), e.n); return h; }, 'hash': (s) => { const h = new RHash(); for (const e of s.m.values()) h.m.set(str(e.v), e.n); return h; },
     'clone': (s) => s.clone(), 'minpairs': (s) => { const ps = s.pairsList(); if (!ps.length) return mkSeq([]); const m = minOf(ps.map(p => p.v)); return mkSeq(ps.filter(p => cmpNum(p.v, m) === 0)); }, 'maxpairs': (s) => { const ps = s.pairsList(); if (!ps.length) return mkSeq([]); const m = maxOf(ps.map(p => p.v)); return mkSeq(ps.filter(p => cmpNum(p.v, m) === 0)); }, 'antipairs': (s) => mkSeq(s.pairsList().map(p => pair(p.v, p.k))), 'invert': (s) => mkSeq(s.pairsList().map(p => pair(p.v, p.k))), 'Int': (s) => s.m.size, 'Numeric': (s) => s.m.size, 'sort': (s, f) => sortList(mkList(s.listItems()), f), 'map': (s, f) => mapList(mkList(s.listItems()), f), 'flatmap': (s, f) => flatmapList(mkList(s.listItems()), f), 'grep': (s, f) => grepList(mkList(s.listItems()), f), 'iterator': (s) => s.listItems()[Symbol.iterator](), 'first': (s, ...a) => firstOf(mkList(s.listItems()), posArgs(a)[0], nm(a)), 'sum': (s) => sumList(mkList(s.listItems())), 'join': (s, sep) => joinList(mkList(s.listItems()), sep), 'elem': (s, v) => s.has(v), 'add': (s, ...v) => { for (const x of v) s.add(x); return s; } });
-M(T.Version, { Str: (s) => s.Str(), gist: (s) => 'v' + s.Str(), raku: (s) => /^\d/.test(s.Str()) ? 'v' + s.Str() : "Version.new('" + s.Str() + "')", parts: (s) => mkList(s.parts), 'ACCEPTS': (s, v) => v instanceof RVersion && v.accepts(s), 'Bool': (s) => true });
-M(T.Capture, { list: (s) => mkList(s.pos), hash: (s) => namedHash(s.named), elems: (s) => s.pos.length, gist: (s) => s.gist(), raku: (s) => s.raku(), Str: (s) => s.Str(), 'AT-POS': (s, i) => aget(s, i), 'AT-KEY': (s, k) => hget(s, k), 'keys': (s) => mkList(Array.from({ length: s.pos.length }, (_, i) => i).concat(Array.from(s.named.keys()))), 'Capture': (s) => s, 'Bool': (s) => s.pos.length > 0 || s.named.size > 0 });
 )RKJS",
-R"RKJS(M(T.Complex, { re: (s) => mkNum(s.re), im: (s) => mkNum(s.im), Str: (s) => s.Str(), gist: (s) => s.Str(), raku: (s) => '<' + s.Str() + '>', abs: (s) => numResult(Math.hypot(s.re, s.im)), 'polar': (s) => mkList([numResult(Math.hypot(s.re, s.im)), numResult(Math.atan2(s.im, s.re))]), 'conj': (s) => new RComplex(s.re, -s.im), 'Complex': (s) => s, 'Bool': (s) => s.re !== 0 || s.im !== 0, 'sqrt': (s) => { const r = Math.hypot(s.re, s.im); const re = Math.sqrt((r + s.re) / 2), im = Math.sign(s.im || 1) * Math.sqrt((r - s.re) / 2); return new RComplex(re, im); }, 'reals': (s) => mkList([mkNum(s.re), mkNum(s.im)]), 'Numeric': (s) => s, 'narrow': (s) => s.im === 0 ? mkNum(s.re) : s });
+R"RKJS(M(T.Version, { Str: (s) => s.Str(), gist: (s) => 'v' + s.Str(), raku: (s) => /^\d/.test(s.Str()) ? 'v' + s.Str() : "Version.new('" + s.Str() + "')", parts: (s) => mkList(s.parts), 'ACCEPTS': (s, v) => v instanceof RVersion && v.accepts(s), 'Bool': (s) => true });
+M(T.Capture, { list: (s) => mkList(s.pos), hash: (s) => namedHash(s.named), elems: (s) => s.pos.length, gist: (s) => s.gist(), raku: (s) => s.raku(), Str: (s) => s.Str(), 'AT-POS': (s, i) => aget(s, i), 'AT-KEY': (s, k) => hget(s, k), 'keys': (s) => mkList(Array.from({ length: s.pos.length }, (_, i) => i).concat(Array.from(s.named.keys()))), 'Capture': (s) => s, 'Bool': (s) => s.pos.length > 0 || s.named.size > 0 });
+M(T.Complex, { re: (s) => mkNum(s.re), im: (s) => mkNum(s.im), Str: (s) => s.Str(), gist: (s) => s.Str(), raku: (s) => '<' + s.Str() + '>', abs: (s) => numResult(Math.hypot(s.re, s.im)), 'polar': (s) => mkList([numResult(Math.hypot(s.re, s.im)), numResult(Math.atan2(s.im, s.re))]), 'conj': (s) => new RComplex(s.re, -s.im), 'Complex': (s) => s, 'Bool': (s) => s.re !== 0 || s.im !== 0, 'sqrt': (s) => { const r = Math.hypot(s.re, s.im); const re = Math.sqrt((r + s.re) / 2), im = Math.sign(s.im || 1) * Math.sqrt((r - s.re) / 2); return new RComplex(re, im); }, 'reals': (s) => mkList([mkNum(s.re), mkNum(s.im)]), 'Numeric': (s) => s, 'narrow': (s) => s.im === 0 ? mkNum(s.re) : s });
 M(T.Date, { Str: (s) => s.Str(), gist: (s) => s.Str(), raku: (s) => s.raku(), Int: (s) => s.ty === T.Date ? s.daycount() : Math.floor(s.d.getTime() / 1000), year: (s) => s.d.getUTCFullYear(), month: (s) => s.d.getUTCMonth() + 1, day: (s) => s.d.getUTCDate(), 'day-of-month': (s) => s.d.getUTCDate(), 'day-of-week': (s) => (s.d.getUTCDay() + 6) % 7 + 1, 'day-of-year': (s) => Math.floor((s.d - Date.UTC(s.d.getUTCFullYear(), 0, 1)) / 86400000) + 1, 'days-in-month': (s) => new Date(Date.UTC(s.d.getUTCFullYear(), s.d.getUTCMonth() + 1, 0)).getUTCDate(), 'is-leap-year': (s) => { const y = s.d.getUTCFullYear(); return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }, later: (s, ...a) => { const n = nm(a); const d = new Date(s.d); if (n.has('days') || n.has('day')) d.setUTCDate(d.getUTCDate() + Number(toInt(n.get('days') ?? n.get('day')))); if (n.has('months') || n.has('month')) d.setUTCMonth(d.getUTCMonth() + Number(toInt(n.get('months') ?? n.get('month')))); if (n.has('years') || n.has('year')) d.setUTCFullYear(d.getUTCFullYear() + Number(toInt(n.get('years') ?? n.get('year')))); if (n.has('hours') || n.has('hour')) d.setUTCHours(d.getUTCHours() + Number(toInt(n.get('hours') ?? n.get('hour')))); if (n.has('minutes') || n.has('minute')) d.setUTCMinutes(d.getUTCMinutes() + Number(toInt(n.get('minutes') ?? n.get('minute')))); if (n.has('seconds') || n.has('second')) d.setUTCSeconds(d.getUTCSeconds() + Number(toInt(n.get('seconds') ?? n.get('second')))); return new RDate(s.ty, d, s.fmt); }, earlier: (s, ...a) => { const n = nm(a); const m2 = new Map(); for (const [k, v] of n) m2.set(k, neg(v)); return mc(s, 'later', new RNamed(m2)); }, 'succ': (s) => { const d = new Date(s.d); d.setUTCDate(d.getUTCDate() + 1); return new RDate(s.ty, d, s.fmt); }, 'pred': (s) => { const d = new Date(s.d); d.setUTCDate(d.getUTCDate() - 1); return new RDate(s.ty, d, s.fmt); }, 'daycount': (s) => Math.floor(s.d.getTime() / 86400000) + 40587, 'Date': (s) => new RDate(T.Date, new Date(Date.UTC(s.d.getUTCFullYear(), s.d.getUTCMonth(), s.d.getUTCDate())), s.ty === T.Date ? s.fmt : undefined), 'DateTime': (s) => new RDate(T.DateTime, new Date(s.d)), hour: (s) => s.d.getUTCHours(), minute: (s) => s.d.getUTCMinutes(), second: (s) => s.d.getUTCSeconds(), 'posix': (s) => Math.floor(s.d.getTime() / 1000), 'Instant': (s) => numResult(s.d.getTime() / 1000), 'yyyy-mm-dd': (s) => new RDate(T.Date, new Date(Date.UTC(s.d.getUTCFullYear(), s.d.getUTCMonth(), s.d.getUTCDate()))).iso(), 'hh-mm-ss': (s) => s.iso().slice(11, 19), 'Numeric': (s) => s.numeric(), 'truncated-to': (s, u) => { const d = new Date(s.d); const un = str(u); if (un === 'month') d.setUTCDate(1); if (un === 'year') { d.setUTCMonth(0); d.setUTCDate(1); } if (un === 'day' || un === 'month' || un === 'year') d.setUTCHours(0, 0, 0, 0); return new RDate(s.ty, d, s.fmt); }, 'in-timezone': (s) => s, 'utc': (s) => s, 'local': (s) => s, 'timezone': (s) => 0, 'offset': (s) => 0, 'week-number': (s) => { const d = new Date(Date.UTC(s.d.getUTCFullYear(), s.d.getUTCMonth(), s.d.getUTCDate())); const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1)); return Math.ceil(((d - y0) / 86400000 + 1) / 7); }, 'weekday-of-month': (s) => Math.floor((s.d.getUTCDate() - 1) / 7) + 1, 'clone': (s, ...a) => { const n = nm(a); const d = new Date(s.d); if (n.has('year')) d.setUTCFullYear(Number(toInt(n.get('year')))); if (n.has('month')) d.setUTCMonth(Number(toInt(n.get('month'))) - 1); if (n.has('day')) d.setUTCDate(Number(toInt(n.get('day')))); return new RDate(s.ty, d, n.has('formatter') ? n.get('formatter') : s.fmt); }, 'Bool': (s) => true, 'ACCEPTS': (s, v) => v instanceof RDate && v.d.getTime() === s.d.getTime() });
 Object.assign(T.DateTime.methods, T.Date.methods);
 // A relative path made before a chdir still names what it named then: resolved
@@ -3716,7 +3738,8 @@ function mc(inv, name, ...args) {
         // a type object: its own class's methods for the meta-ish ones, else the table above
         if (name === 'new') return construct(inv, ...args);
         if ((name === 'parse' || name === 'subparse' || name === 'parsefile') && inv.mro.some(t => t.rules)) {
-            if (name === 'parsefile') { const [pos, named] = splitArgs(args); return grammarParse(inv, host.slurp(str(pos[0])), named.size ? [new RNamed(named)] : [], false); }
+)RKJS",
+R"RKJS(            if (name === 'parsefile') { const [pos, named] = splitArgs(args); return grammarParse(inv, host.slurp(str(pos[0])), named.size ? [new RNamed(named)] : [], false); }
             return grammarParse(inv, args[0], args, name === 'subparse');
         }
         const um = inv.isUser && inv.find(name);
@@ -3726,8 +3749,7 @@ function mc(inv, name, ...args) {
         if (inv === T.Any || inv === T.Mu) { const m = T.Mu.methods[name]; if (m) return m(inv, ...args); }
         if (inv.isEnum && inv.enumValues) { const e = inv.enumValues.find(x => x.key === name); if (e) return e; }
         const cm = inv.find(name);
-)RKJS",
-R"RKJS(        if (cm) return cm(inv, ...args);
+        if (cm) return cm(inv, ...args);
         throw new RakuError(`No such method '${name}' for invocant of type '${inv.name}'`, 'X::Method::NotFound');
     }
     if (inv instanceof REnum) { const em = ENUM_METHODS[name]; if (em) return em(inv, ...args); const um = ty.findUser(name); if (um) return um(inv, ...args); return mc(inv.val, name, ...args); }
@@ -3845,7 +3867,8 @@ const dateMore = {
     'offset': (s) => 0, 'offset-in-minutes': (s) => 0, 'offset-in-hours': (s) => 0, 'timezone': (s) => 0, 'utc': (s) => s, 'local': (s) => s,
     'whole-second': (s) => s.d.getUTCSeconds(), 'hh-mm-ss': (s) => s.iso().slice(11, 19),
     'julian-date': (s) => numResult(s.d.getTime() / 86400000 + 2440587.5), 'modified-julian-date': (s) => numResult(s.d.getTime() / 86400000 + 40587),
-    'earlier': (s, ...a) => { const [pos, named] = splitArgs(a); const negs = new Map(); for (const [k, v] of named) negs.set(k, neg(v)); const later = s.ty.methods.later || T.Date.methods.later || T.DateTime.methods.later; return later(s, ...pos, new RNamed(negs)); },
+)RKJS",
+R"RKJS(    'earlier': (s, ...a) => { const [pos, named] = splitArgs(a); const negs = new Map(); for (const [k, v] of named) negs.set(k, neg(v)); const later = s.ty.methods.later || T.Date.methods.later || T.DateTime.methods.later; return later(s, ...pos, new RNamed(negs)); },
 };
 M(T.Date, dateMore); M(T.DateTime, dateMore);
 // Range.rand: Rakudo's refusals, message for message
@@ -3854,8 +3877,7 @@ function rangeRand(s) {
     const a = toFloat(s.from), b = toFloat(s.to);
     if (!Number.isFinite(a) || !Number.isFinite(b)) throw new RakuError('Impossible to get a random number from an infinite range', 'X::Range::Rand::InvalidEndpoints');
     if (a === b) throw new RakuError('Impossible to generate random numbers for a range where endpoints are equal', 'X::Range::Rand::InvalidEndpoints');
-)RKJS",
-R"RKJS(    if (a > b) throw new RakuError(`Impossible to get a random number from range containing no values.\nThe sequence (...) operator supports descension between ${str(s.from)} and ${str(s.to)},\nbut for a random number between ${str(s.from)} and ${str(s.to)}, (${str(s.to)}..${str(s.from)}).rand is\nlikely to be functionally equivalent to what was meant by (${str(s.from)}..${str(s.to)}).rand`, 'X::Range::Rand::InvalidEndpoints');
+    if (a > b) throw new RakuError(`Impossible to get a random number from range containing no values.\nThe sequence (...) operator supports descension between ${str(s.from)} and ${str(s.to)},\nbut for a random number between ${str(s.from)} and ${str(s.to)}, (${str(s.to)}..${str(s.from)}).rand is\nlikely to be functionally equivalent to what was meant by (${str(s.from)}..${str(s.to)}).rand`, 'X::Range::Rand::InvalidEndpoints');
     return numResult(a + rand() * (b - a));
 }
 M(T['IO::Handle'], { 'out-buffer': (s) => s.outBuffer === undefined ? (s.kind === 'out' || s.kind === 'err' ? 0 : 8192) : s.outBuffer });   // a file is buffered by default; the standard streams are not
@@ -3994,7 +4016,8 @@ if (IS_NODE && nodeRequire) {
         if (!st.isDirectory()) throw new RakuError(`Failed to get the directory contents of '${d}': not a directory`, 'X::IO::Dir');
         const ents = ['.', '..', ...fs.readdirSync(d).sort()];
         const out = [];
-        for (const e of ents) { if (test !== undefined ? !truthy(smartmatch(e, test)) : (e === '.' || e === '..')) continue; out.push(new RIOPath(d === '.' ? e : d.replace(/\/+$/, '') + '/' + e, host.cwd)); }
+)RKJS",
+R"RKJS(        for (const e of ents) { if (test !== undefined ? !truthy(smartmatch(e, test)) : (e === '.' || e === '..')) continue; out.push(new RIOPath(d === '.' ? e : d.replace(/\/+$/, '') + '/' + e, host.cwd)); }
         return mkSeq(out);
     };
     host.mkdir = p => { fs.mkdirSync(str(p), { recursive: true }); return new RIOPath(str(p)); };
@@ -4003,8 +4026,7 @@ if (IS_NODE && nodeRequire) {
     host.copy = (a, b) => { fs.copyFileSync(a, b); return true; };
     host.rename = (a, b) => { fs.renameSync(a, b); return true; };
     host.chdir = p => { process.chdir(str(p)); host.cwd = nodeRequire('path').resolve(host.cwd, str(p)); return new RIOPath(host.cwd); };   // the logical path, not the realpath
-)RKJS",
-R"RKJS(    host.open = (p, ...a) => { const named = nm(a); const path = str(p); const w = truthy(named.get('w')) || truthy(named.get('a')) || str(named.get('mode') || '') === 'wo'; const app = truthy(named.get('a')) || truthy(named.get('append')); const h = new RIOHandle(w ? 'file-w' : 'file-r', path); if (named.has('out-buffer')) { const ob = named.get('out-buffer'); h.outBuffer = ob === false ? 0 : ob === true ? 8192 : Number(toInt(ob)); } try { if (fs.statSync(path).isDirectory()) return failure(new RakuError(`'${path}' is a directory, cannot do '.open' on a directory`, 'X::IO::Directory')); } catch (e) { /* absent is not an answer yet: :w may still create it */ } if (w) { try { if (!app) fs.writeFileSync(path, ''); else fs.appendFileSync(path, ''); } catch (e) { return failure(openFailed(path, e)); } h.out = ''; } else { try { h.buf = fs.readFileSync(path, 'utf8'); } catch (e) { return failure(openFailed(path, e)); } } return h; };
+    host.open = (p, ...a) => { const named = nm(a); const path = str(p); const w = truthy(named.get('w')) || truthy(named.get('a')) || str(named.get('mode') || '') === 'wo'; const app = truthy(named.get('a')) || truthy(named.get('append')); const h = new RIOHandle(w ? 'file-w' : 'file-r', path); if (named.has('out-buffer')) { const ob = named.get('out-buffer'); h.outBuffer = ob === false ? 0 : ob === true ? 8192 : Number(toInt(ob)); } try { if (fs.statSync(path).isDirectory()) return failure(new RakuError(`'${path}' is a directory, cannot do '.open' on a directory`, 'X::IO::Directory')); } catch (e) { /* absent is not an answer yet: :w may still create it */ } if (w) { try { if (!app) fs.writeFileSync(path, ''); else fs.appendFileSync(path, ''); } catch (e) { return failure(openFailed(path, e)); } h.out = ''; } else { try { h.buf = fs.readFileSync(path, 'utf8'); } catch (e) { return failure(openFailed(path, e)); } } return h; };
     host.close = h => { if (h.kind === 'file-w' && h.out) { fs.appendFileSync(h.path, h.out); h.out = ''; } h.closed = true; return true; };
     host.isTTY = h => h.kind === 'in' ? !!process.stdin.isTTY : h.kind === 'out' ? !!process.stdout.isTTY : h.kind === 'err' ? !!process.stderr.isTTY : false;
     const sigNum = name => name ? (nodeRequire('os').constants.signals[name] || 0) : 0;   // spawnSync names the signal
@@ -4206,7 +4228,8 @@ function runMain(cands, argv, sinkResult) {
     return 2;
 }
 // A string default is shown QUOTED, so `[default: '.']` cannot be read as
-// punctuation of the sentence around it — as the interpreter renders it.
+)RKJS",
+R"RKJS(// punctuation of the sentence around it — as the interpreter renders it.
 function defaultGist(thunk) { try { const d = thunk(); return typeof d === 'string' ? "'" + d + "'" : gist(d); } catch (e) { return ''; } }
 // The IntStr-like allomorph Rakudo hands MAIN (`Int $n` accepts it, `say $n`
 // prints the spelling), with the command line's own rule ahead of it: a word
@@ -4217,8 +4240,7 @@ function defaultGist(thunk) { try { const d = thunk(); return typeof d === 'stri
 // Bool. rtMainArgs in the interpreter is the twin of this.
 //
 // A program's own members are registered as they are declared (the emitter
-)RKJS",
-R"RKJS(// writes the calls; the body runs before runMain). CORE's are seeded lazily
+// writes the calls; the body runs before runMain). CORE's are seeded lazily
 // below, because the enums live in files that load after this one. The list is
 // what this runtime HAS — Bool, Order, PromiseStatus — where the interpreter
 // also knows Endian, Signal, SeekType and ProtocolType; those are enums no
@@ -4453,7 +4475,8 @@ Object.assign(R, { host, dynVar, atEnd, runMain, registerEnumMember, main, modul
 
 // ---- 80-glue.js ----
 // Glue the emitter relies on: closures with arity metadata, boxes for `is rw`,
-// dynamic variables, coercions, adverbs, and the sub-type/enum helpers.
+)RKJS",
+R"RKJS(// dynamic variables, coercions, adverbs, and the sub-type/enum helpers.
 
 // a block with Raku arity/count metadata (map/sort/seqOp read it)
 function blk(f, arity, count) { f.arity = arity; f.count = count === undefined ? arity : count; return f; }
@@ -4466,8 +4489,7 @@ function callCode(f, ...args) {
     if (f instanceof RType && f.isUser) return construct(f, ...args);
     throw new RakuError(`Cannot call a ${typeName(f)} (it is not a Callable)`);
 }
-)RKJS",
-R"RKJS(// `is rw` parameters: a box with a `.v` accessor. Call sites hand in a
+// `is rw` parameters: a box with a `.v` accessor. Call sites hand in a
 // getter/setter pair for a variable or a subscript; anything else is wrapped.
 function rwBox(x) { if (x instanceof RScalar) return x; if (x && typeof x === 'object' && Object.getOwnPropertyDescriptor(x, 'v') && Object.getOwnPropertyDescriptor(x, 'v').get) return x; return new RScalar(x); }
 function throwCtl(op, label) { throw op === 'next' ? new NextCtl(label) : op === 'last' ? new LastCtl(label) : new RedoCtl(label); }
@@ -4683,7 +4705,8 @@ function fromJs(v) {
 // $o.name(args) : call the property when it is a function, else read it
 function jsCall(o, name, args) {
     const target = o instanceof RJsObj ? o.v : o;
-    const named = args.length && args[args.length - 1] instanceof RNamed ? args.pop().m : null;
+)RKJS",
+R"RKJS(    const named = args.length && args[args.length - 1] instanceof RNamed ? args.pop().m : null;
     const prop = target == null ? undefined : target[name];
     // a function-valued property is CALLED when arguments are given or the name is
     // lower-case (`JS.fetch(...)`, `$el.focus`); an upper-case name is a constructor
@@ -4694,8 +4717,7 @@ function jsCall(o, name, args) {
         if (named) jsArgs.push(Object.fromEntries(Array.from(named, ([k, x]) => [k, toJs(x)])));
         return fromJs(prop.apply(target, jsArgs));
     }
-)RKJS",
-R"RKJS(    if (prop === undefined && args.length && name.startsWith('set-')) { target[name.slice(4)] = toJs(args[0]); return args[0]; }
+    if (prop === undefined && args.length && name.startsWith('set-')) { target[name.slice(4)] = toJs(args[0]); return args[0]; }
     if (args.length === 1 && !(target != null && name in target)) throw new RakuError(`JS::Object has no property or method '${name}'`, 'X::Method::NotFound');
     return fromJs(prop);
 }
@@ -4884,7 +4906,8 @@ function rs(ctx, v) {
     return v;
 }
 function emitVal(v) { const ctx = currentCtx(); if (!ctx) throw new RakuError('emit without a supply block'); if (ctx.kind === 'supply' && !ctx.t.closed) safeEmit(ctx.t, v); return v; }
-function done() { const ctx = currentCtx(); if (!ctx) throw new RakuError('done without a react or supply block'); throw new DoneCtl(); }
+)RKJS",
+R"RKJS(function done() { const ctx = currentCtx(); if (!ctx) throw new RakuError('done without a react or supply block'); throw new DoneCtl(); }
 
 // whenever SRC { … }: subscribe inside the current context; `done` in the body ends the
 // context, `last` closes this subscription; LAST/QUIT phasers are the tap's done/quit
@@ -4895,8 +4918,7 @@ function whenever(src, fn, phasers) {
     ctx.pending++;
     let tap = null, left = false;
     const leave = () => { if (left) return; left = true; ctx.pending--; if (tap) { const i = ctx.subs.indexOf(tap); if (i >= 0) ctx.subs.splice(i, 1); } maybeDone(ctx); };
-)RKJS",
-R"RKJS(    const run = (cb, v) => {
+    const run = (cb, v) => {
         ctxStack.push(ctx);
         // (a body that awaits is still running: the react or supply waits for it
         // as for a subscription, where it used to end at the source's done)
@@ -5069,7 +5091,8 @@ class RRegex {
 // A match: `orig` the subject, [from, to) in JS code units, `caps` positional
 // captures (RMatch, a list of them, or Nil), `named` name → RMatch | list.
 class RMatch {
-    constructor(orig, from, to) { this.orig = orig; this.from = from; this.to = to; this.caps = []; this.named = new Map(); this.made = undefined; this.rule = null; }
+)RKJS",
+R"RKJS(    constructor(orig, from, to) { this.orig = orig; this.from = from; this.to = to; this.caps = []; this.named = new Map(); this.made = undefined; this.rule = null; }
     Str() { return this.orig.slice(this.from, this.to); }
     pos(i) { const c = this.caps[i]; return c === undefined ? Nil : c; }
     name(k) { const c = this.named.get(k); return c === undefined ? Nil : c; }
@@ -5080,8 +5103,7 @@ function rx(tree, adv, src) { return new RRegex(tree, adv, src); }
 
 // ---- character tests ------------------------------------------------------------
 const propCache = new Map();
-)RKJS",
-R"RKJS(// Raku's property spellings → JavaScript's: the POSIX-style names, the long category names; a few are predicates
+// Raku's property spellings → JavaScript's: the POSIX-style names, the long category names; a few are predicates
 const PROP_ALIAS = { alpha: 'Alphabetic', Alpha: 'Alphabetic', digit: 'Nd', Digit: 'Nd', space: 'White_Space', Space: 'White_Space', upper: 'Uppercase', Upper: 'Uppercase', lower: 'Lowercase', Lower: 'Lowercase', punct: 'P', Punct: 'P', xdigit: 'Hex_Digit', XDigit: 'Hex_Digit', cntrl: 'Cc', Cntrl: 'Cc', Letter: 'L', Number: 'N', Punctuation: 'P', Symbol: 'S', Separator: 'Z', Mark: 'M', Other: 'C', Cased_Letter: 'LC' };
 const PROP_FN = { alnum: (cp, ch) => ccFlag('a', cp, ch) || ccFlag('d', cp, ch), word: (cp, ch) => ccFlag('w', cp, ch), blank: (cp, ch) => ccFlag('b', cp, ch), graph: (cp, ch) => ccFlag('g', cp, ch), print: (cp, ch) => ccFlag('r', cp, ch), ident: (cp, ch) => cp === 0x5F || ccFlag('a', cp, ch) };
 function propTest(name, cp, ch) {
@@ -5291,7 +5313,8 @@ function m(n, st, pos, k) {
             const L = n.lit.length;
             if (n.icase) {   // full case folding: ß ~ ss, so the subject is consumed grapheme by grapheme until the folds agree
                 const want = fold(n.lit);
-                if (s.slice(pos, pos + L).toLowerCase() === n.lit.toLowerCase() && fold(s.slice(pos, pos + L)) === want) return k(pos + L);
+)RKJS",
+R"RKJS(                if (s.slice(pos, pos + L).toLowerCase() === n.lit.toLowerCase() && fold(s.slice(pos, pos + L)) === want) return k(pos + L);
                 let got = '', i = pos;
                 while (got.length < want.length && i < s.length) { const e = clusterEnd(s, i); got += fold(s.slice(i, e)); i = e; }
                 return got === want ? k(i) : false;
@@ -5300,8 +5323,7 @@ function m(n, st, pos, k) {
             if (s.startsWith(n.lit, pos)) return k(pos + L);
             return false;
         }
-)RKJS",
-R"RKJS(        case 'Any': { if (pos >= s.length) return false; return k(clusterEnd(s, pos)); }
+        case 'Any': { if (pos >= s.length) return false; return k(clusterEnd(s, pos)); }
         case 'Class': { const e = classMatchAt(n, s, pos); return e < 0 ? false : k(e); }
         case 'Seq': {
             const kids = n.kids || [];
@@ -5567,7 +5589,8 @@ function subrule(n, st, pos, k) {
 function callRule(rule, name, n, st, pos, record, sym) {
     const args = n.argsFn ? n.argsFn(cursorMatch(st, pos)) : null;
     const rx = rule.mk ? rule.mk(...(args || [])) : rule.rx;   // a parameterized rule: the pattern is built from the arguments
-    const ratchet = !!rx.tree.ratchet;
+)RKJS",
+R"RKJS(    const ratchet = !!rx.tree.ratchet;
     const memoKey = ratchet && !n.argsFn ? rx : null;
     if (memoKey) {
         let byPos = st.memo.get(memoKey);
@@ -5582,8 +5605,7 @@ function callRule(rule, name, n, st, pos, record, sym) {
         const ok = m(rx.root, st2, pos, (q) => { end = q; return true; });
         st.steps = st2.steps;
         if (ok) {
-)RKJS",
-R"RKJS(            const sub = new RMatch(st.s, st2.capFrom >= 0 ? st2.capFrom : pos, st2.capTo >= 0 ? st2.capTo : end);
+            const sub = new RMatch(st.s, st2.capFrom >= 0 ? st2.capFrom : pos, st2.capTo >= 0 ? st2.capTo : end);
             finishMatch(sub, st2, rx.tree); sub.rule = name;
             fireAction(st, name, sub);
             result = sub;
@@ -5818,7 +5840,8 @@ function rxMatch(subject, rxo, ctx) {
     if (rxo.adv.nth) { const all = allMatches(s, rxo, ctx, false); const w = rxo.adv.nth(Nil); if (w instanceof RList || w instanceof RSeq || w instanceof RRange) return mkList(arr(w).map(i => all[Number(toInt(i)) - 1]).filter(x => x)); const mt = all[Number(toInt(w)) - 1]; return mt || Nil; }
     if (rxo.adv.x) { const all = allMatches(s, rxo, ctx, false); const w = rxo.adv.x(Nil); if (w instanceof RRange) { const lo = Number(toInt(w.from)) + (w.exFrom ? 1 : 0), hi = w.to === Infinity ? Infinity : Number(toInt(w.to)) - (w.exTo ? 1 : 0); return all.length >= lo ? mkList(all.slice(0, Math.min(hi, all.length))) : Nil; } const k = Number(toInt(w)); return all.length >= k ? mkList(all.slice(0, k)) : Nil; }
     if (rxo.adv.g || rxo.adv.ov) return mkList(allMatches(s, rxo, ctx, !!rxo.adv.ov));
-    if (rxo.adv.ex) { const out = []; for (let start = 0; start <= s.length; start++) { const st = new RxState(s, rxo, ctx); st.startPos = start; m(rxo.root, st, start, (q) => { const mt = new RMatch(s, start, q); finishMatch(mt, new RxState(s, rxo, ctx), rxo.tree); out.push(mt); return false; }); } return mkList(out); }
+)RKJS",
+R"RKJS(    if (rxo.adv.ex) { const out = []; for (let start = 0; start <= s.length; start++) { const st = new RxState(s, rxo, ctx); st.startPos = start; m(rxo.root, st, start, (q) => { const mt = new RMatch(s, start, q); finishMatch(mt, new RxState(s, rxo, ctx), rxo.tree); out.push(mt); return false; }); } return mkList(out); }
     const mt = runSearch(s, rxo, ctx, 0);
     return mt || Nil;
 }
@@ -5826,8 +5849,7 @@ function rxMatch(subject, rxo, ctx) {
 // .subst-mutate: { s: the new string, m: the Match (or their list under :g, or Nil) }
 function substMutate(s, pat, ...a) {
     const named = nm(a); const repl = posArgs(a)[0]; const g = truthy(named.get('g') ?? named.get('global') ?? false);
-)RKJS",
-R"RKJS(    if (pat instanceof RRegex) { const r = rxSubst(str(s), pat, mt => typeof repl === 'function' ? repl(mt) : str(repl), { g }); return { s: r.s, m: r.m }; }
+    if (pat instanceof RRegex) { const r = rxSubst(str(s), pat, mt => typeof repl === 'function' ? repl(mt) : str(repl), { g }); return { s: r.s, m: r.m }; }
     const src = str(s), lit = str(pat);
     if (!src.includes(lit)) return { s: src, m: Nil };
     const rep = typeof repl === 'function' ? str(repl(lit)) : str(repl);

@@ -92,18 +92,18 @@ function defClass(name, spec) {
     const ty = new RType(name, parents, { roles: spec.roles || [], attrs: spec.attrs || [], isUser: true, isRole: !!spec.isRole });
     // role attributes and methods are composed into the class
     for (const r of ty.roles) {
-        for (const a of r.attrs) if (!ty.attrs.some(x => x.name === a.name)) ty.attrs.push(a);
+        for (const a of r.attrs) if (!ty.attrs.some(x => x.name === a.name && x.sigil === a.sigil)) ty.attrs.push(a);
         for (const k of Object.keys(r.methods)) if (!(k in ty.methods)) ty.methods[k] = r.methods[k];
     }
     if (spec.methods) for (const k of Object.keys(spec.methods)) ty.methods[k] = spec.methods[k];
     // accessors for public attributes (a user method of the same name wins)
     for (const a of ty.attrs) {
         if (a.pub && !ty.methods[a.name]) {
-            const key = attrKey(a.name);
+            const key = attrProp(a);
             ty.methods[a.name] = a.rw ? accessorRw(key) : function (self) { return self[key]; };
         }
         for (let i = 0; i < (a.handles ? a.handles.length : 0); i++) {
-            const mname = a.handles[i], target = (a.handlesTo && a.handlesTo[i]) || mname, key = attrKey(a.name);
+            const mname = a.handles[i], target = (a.handlesTo && a.handlesTo[i]) || mname, key = attrProp(a);
             ty.methods[mname] = function (self, ...args) { return mc(self[key], target, ...args); };
         }
     }
@@ -164,12 +164,17 @@ function buildObj(ty, ...args) {
     const [pos, named] = splitArgs(args);
     if (pos.length && !ty.findUser('BUILD') && !ty.findUser('new')) throw new RakuError(`Default constructor for '${ty.name}' only takes named arguments`, 'X::Attribute::NoDefault');
     const o = new RObj(ty);
-    const used = new Set();
-    const buildM = ty.findUser('BUILD');
-    for (const a of ty.allAttrs()) {
-        const key = attrKey(a.name);
+    // class by class from the root: each one's attributes, then its own BUILD
+    // and TWEAK, so a class finds its parents' part built
+    for (let i = ty.mro.length; i-- > 0;) if (ty.mro[i].isUser) buildLevel(o, ty.mro[i], named);
+    return o;
+}
+function buildLevel(o, ty, named) {
+    const buildM = ty.methods.BUILD;
+    for (const a of ty.attrs) {
+        const key = attrProp(a);
         let v;
-        if ((a.pub || a.built) && named.has(a.name)) { v = named.get(a.name); used.add(a.name); }
+        if ((a.pub || a.built) && named.has(a.name)) v = named.get(a.name);
         else if (a.def) v = a.def(o);
         else if (a.required && !buildM) throw new RakuError(`The attribute '${a.sigil}!${a.name}' is required, but you did not provide a value for it.`, 'X::Attribute::Required');
         else v = a.sigil === '@' ? mkArray([]) : a.sigil === '%' ? mkHash() : (a.type && T[a.type] ? T[a.type] : Any);
@@ -183,16 +188,18 @@ function buildObj(ty, ...args) {
         o[key] = v;
     }
     if (buildM) buildM(o, new RNamed(named));
-    const tweak = ty.findUser('TWEAK');
+    const tweak = ty.methods.TWEAK;
     if (tweak) tweak(o, new RNamed(named));
-    return o;
 }
 function cloneObj(o, ...args) {
     if (o instanceof RObj) {
         const [, named] = splitArgs(args);
         const c = new RObj(o.ty);
         for (const k of Object.keys(o)) if (k !== 'ty') c[k] = o[k];
-        for (const [k, v] of named) c[attrKey(k)] = v;
+        for (const t of o.ty.mro) for (const a of t.attrs) if (a.pub && named.has(a.name)) {   // in every class that has a public one
+            const v = named.get(a.name);
+            c[attrProp(a)] = a.sigil === '@' ? newArray(v) : a.sigil === '%' ? newHash(v) : v;
+        }
         return c;
     }
     if (o instanceof RList) return new RList(o.a.slice(), o.ty);
@@ -217,7 +224,7 @@ function attrSet(o, name, v) {
         if (a.coerce) v = coerce(T[a.type], v);
         else if (!isa(v, a.type)) throw new RakuError(`Type check failed in assignment to $!${name}; expected ${a.type} but got ${typeName(v)} (${raku(v)})`, 'X::TypeCheck::Assignment');
     }
-    o[attrKey(name)] = v;
+    o[a ? attrProp(a) : attrKey(name)] = v;
     return v;
 }
 // the emitter's key for an attribute name: `-` and other non-identifier bytes are escaped as _xx
@@ -226,6 +233,8 @@ function attrSet(o, name, v) {
 // clone, .raku, eqv, handles — must use this one, never the raw name.
 const ATTR_KEYS = new Map();
 function attrKey(n) { let k = ATTR_KEYS.get(n); if (k === undefined) { k = 'a_' + mangleAttr(n); ATTR_KEYS.set(n, k); } return k; }
+// …of one attribute: the emitter's own choice where the bare name is taken (Js.cpp, attrPropOf)
+function attrProp(a) { return a.key || attrKey(a.name); }
 function mangleAttr(n) { let o = ''; for (const ch of n) o += /[A-Za-z0-9]/.test(ch) ? ch : Array.from(new TextEncoder().encode(ch), b => '_' + b.toString(16).padStart(2, '0')).join(''); return o; }
 
 // --- named arguments -----------------------------------------------------------

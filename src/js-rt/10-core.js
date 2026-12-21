@@ -21,6 +21,18 @@ const microtask = typeof queueMicrotask === 'function' ? queueMicrotask : (f) =>
 // ---------------------------------------------------------------- types ----
 // A type object. `mro` is the method-resolution order (itself first), `methods`
 // the table `mc` walks; `cache` memoizes each name's resolution.
+// The parents' own orders and the order they are named in, as one (C3): a class
+// comes before what it inherits, so a second parent is asked before Any
+function c3Merge(lists) {
+    const out = [];
+    for (;;) {
+        lists = lists.filter(l => l.length);
+        if (!lists.length) return out;
+        const head = (lists.find(l => !lists.some(m => m.indexOf(l[0]) > 0)) || lists[0])[0];
+        out.push(head);
+        lists = lists.map(l => l.filter(t => t !== head));
+    }
+}
 class RType {
     constructor(name, parents = [], opts = {}) {
         this.name = name;
@@ -34,7 +46,8 @@ class RType {
         this.isRole = !!opts.isRole;
         this.isUser = !!opts.isUser;
         this.mro = [this];
-        for (const p of parents) for (const t of p.mro) if (!this.mro.includes(t)) this.mro.push(t);
+        if (this.isUser && parents.length > 1) this.mro.push(...c3Merge([...parents.map(p => p.mro.slice()), parents.slice()]));
+        else for (const p of parents) for (const t of p.mro) if (!this.mro.includes(t)) this.mro.push(t);
     }
     isa(t) { return this.mro.includes(t) || (t.isRole && this.doesRole(t)); }
     doesRole(t) { for (const m of this.mro) if (m.roles.includes(t) || m === t) return true; return false; }
@@ -857,7 +870,7 @@ function listGistOf(items, open, close) {
 // the default object gist is its .raku: derived class's attributes first, values as .raku
 function objGist(o) {
     const parts = [];
-    for (const a of o.ty.allAttrs()) if (a.pub) parts.push(a.name + ' => ' + raku(o[attrKey(a.name)]));
+    for (const a of o.ty.allAttrs()) if (a.pub) parts.push(a.name + ' => ' + raku(o[attrProp(a)]));
     return o.ty.name + '.new' + (parts.length ? '(' + parts.join(', ') + ')' : '');
 }
 // .raku
@@ -888,7 +901,7 @@ function raku(v) {
             if (v instanceof RObj) {
                 const m = v.ty.findUser('raku'); if (m) return str(m(v));
                 const parts = [];
-                for (const a of v.ty.allAttrs()) if (a.pub) parts.push(a.name + ' => ' + raku(v[attrKey(a.name)]));
+                for (const a of v.ty.allAttrs()) if (a.pub) parts.push(a.name + ' => ' + raku(v[attrProp(a)]));
                 return v.ty.name + '.new(' + parts.join(', ') + ')';
             }
             if (v instanceof RJunction) return junctionRaku(v);
@@ -996,7 +1009,7 @@ function eqv(a, b) {
     if (a instanceof RRange && b instanceof RRange) return eqv(a.from, b.from) && eqv(a.to, b.to) && a.exFrom === b.exFrom && a.exTo === b.exTo;
     if (a instanceof RObj && b instanceof RObj) {
         if (a.ty !== b.ty) return false;
-        for (const at of a.ty.allAttrs()) if (!eqv(a[attrKey(at.name)], b[attrKey(at.name)])) return false;
+        for (const t of a.ty.mro) for (const at of t.attrs) if (!eqv(a[attrProp(at)], b[attrProp(at)])) return false;
         return true;
     }
     if (a instanceof RSetty && b instanceof RSetty) return a.eqv(b);
