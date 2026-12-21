@@ -512,6 +512,19 @@ public:
     // (keyHash) and looks it up by that, and builds the hash by appending keys
     // it knows are absent.
     static uint64_t keyHash(std::string_view k) { return hashKey(k); }
+    // AttrTable's layout (AttrLayout.h): whether the first keys.size() entries
+    // are exactly `keys`, live and in that order (hs: their keyHash), and an
+    // entry's value or index by its place in the insertion order
+    bool startsWith(const std::vector<std::string>& keys, const std::vector<uint64_t>& hs) const {
+        const ChunkList<Entry>& es = E();
+        if (es.size() < keys.size()) return false;
+        for (size_t i = 0; i < keys.size(); i++)
+            if (es[i].h != hs[i] || es[i].kv.first != keys[i]) return false;   // (a dead h has kDead)
+        return true;
+    }
+    Value& entryValue(size_t i) { return E()[i].kv.second; }
+    size_t entryCount() const { return E().size(); }   // (dead ones too)
+    int32_t entryOf(std::string_view key, uint64_t h) const { return findEntry(key, h); }
     Value* findPre(std::string_view key, uint64_t h) {
         int32_t e = findEntry(key, h);
         return e < 0 ? nullptr : &E()[e].kv.second;

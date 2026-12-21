@@ -387,6 +387,10 @@ struct VarExpr : Expr {
     // 1 `$!x`, 2 `$.x`; and what it has learned of the classes read there
     mutable DecidedOnce<signed char> attrLane{-1};
     mutable SiteCache attrSite;
+    // …where the attribute sits in an object of a known layout, and what an
+    // assignment to `$!x` has learned of each class (selfAttrLvalueLane: SPEED-PLAN S2)
+    mutable SlotMemo attrSlot;
+    mutable SiteCache attrLvSite;
     // Idempotent, and called from BOTH places a VarExpr gets its name: the
     // constructor, and the AST-cache reader — which default-constructs the node
     // and assigns `name` afterwards, so a deserialised node would otherwise carry
@@ -746,6 +750,11 @@ struct MethodCall : Expr {
     mutable DecidedOnce<signed char> laneInPlace{0};
     mutable DecidedOnce<signed char> places{-1};   // …the invocant (1), an argument (2)
     mutable SiteCache site;   // …and what such a call has learned of its invocants' classes (Interpreter::siteMethodCall)
+    // SPEED-PLAN S2: where the attribute `.method` names sits in an object of a
+    // known layout (read or written), and what `$obj.name = V` has learned of
+    // each class (attrLvalueLane)
+    mutable SlotMemo slot;
+    mutable SiteCache lvSite;
     MethodCall(): Expr(NK::MethodCall) {}
 };
 

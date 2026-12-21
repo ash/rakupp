@@ -217,10 +217,6 @@ require-imports/runtime-lookups-after-bare-require
 require-imports/static-class-short-name-after-bare-require
 require-imports/type-constraint-by-short-name
 require-imports/use-then-own-sub-same-name
-seq-drain/ap1
-seq-drain/ap2
-seq-drain/ap3
-seq-drain/ap4
 seq-drain/k-gather-capture
 seq-drain/k-gather-min
 seq-drain/k-gather-push

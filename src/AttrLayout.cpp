@@ -17,7 +17,7 @@ static long processId() { return (long)getpid(); }
 
 namespace rakupp {
 
-static bool layoutMatches(const AttrLayout& l, const AttrChainView& chain) {
+bool attrLayoutMatches(const AttrLayout& l, const AttrChainView& chain) {
     if (l.built.size() != chain.n) return false;
     for (size_t i = 0; i < chain.n; i++)
         if (l.built[i].first != chain.at(i) || l.built[i].second != chain.at(i)->attrs.size()) return false;
@@ -26,13 +26,13 @@ static bool layoutMatches(const AttrLayout& l, const AttrChainView& chain) {
 
 std::shared_ptr<const AttrLayout> attrLayoutFor(ClassInfo* ci, const AttrChainView& chain) {
     std::shared_ptr<const AttrLayout> cur = std::atomic_load(&ci->attrLayout);
-    if (cur && layoutMatches(*cur, chain)) return cur;
+    if (cur && attrLayoutMatches(*cur, chain)) return cur;
     // built under one lock (rare: once per class version), published atomically:
     // objects of one class are made on worker threads too
     static std::mutex mu;
     std::lock_guard<std::mutex> lk(mu);
     cur = std::atomic_load(&ci->attrLayout);
-    if (cur && layoutMatches(*cur, chain)) return cur;
+    if (cur && attrLayoutMatches(*cur, chain)) return cur;
     auto l = std::make_shared<AttrLayout>();
     for (size_t i = 0; i < chain.n; i++) l->built.emplace_back(chain.at(i), chain.at(i)->attrs.size());
     // runAttrDefaults' walk: least derived level first, each level's attributes
@@ -44,8 +44,13 @@ std::shared_ptr<const AttrLayout> attrLayoutFor(ClassInfo* ci, const AttrChainVi
             const std::string& k = attrStoreKey(chain, lvlIx, at, buf);
             if (have.insert(k).second) l->keys.push_back(k);
         }
+    static std::atomic<uint32_t> ids{0};
+    l->id = ids.fetch_add(1, std::memory_order_relaxed) + 1;
+    for (auto& k : l->keys) l->hashes.push_back(ValueHash::keyHash(k));
     cur = l;
+    ci->attrLayoutOwned.push_back(cur);   // (under mu)
     std::atomic_store(&ci->attrLayout, cur);
+    ci->attrLayoutHint = cur.get();
     return cur;
 }
 

@@ -6033,6 +6033,10 @@ private:
     void siteMethodFill(const MethodCall* mc, const Value& inv, ClassInfo* ci, SiteEntry& e, uint64_t gen);
     bool siteClassAnswer(MethodCall* mc, const Value& inv, Value& out);   // …its `.defined` and `.isa(T)`
     bool attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out);   // `$!x` / `$.x` read from its slot (SiteCache.cpp)
+    // …and as assignment targets, the attribute's slot with lvalue()'s records
+    // for the assignment made, or null for lvalue()'s own way (SPEED-PLAN S2)
+    Value* selfAttrLvalueLane(const VarExpr* ve, Value& self, bool asInvocant);   // `$!x = V`
+    Value* attrLvalueLane(const MethodCall* mc, Value& base);                    // `$obj.name = V`
     Value declCallLane(Assign* a, bool sink);      // …the one for a method call on the right (16): the assignment's value
     static bool packedStoreShape(const Assign* a);   // `@a[$i] = EXPR` may take the packed-store lane
     bool packedElemStore(Assign* a, Value& out);   // …and takes it, when @a is packed (PACKED-ARRAY-PLAN)

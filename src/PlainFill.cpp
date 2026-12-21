@@ -23,7 +23,7 @@ namespace rakupp {
 extern std::atomic<uint64_t> g_symbolGen;   // Interpreter.cpp: moves on every structural symbol change
 
 bool PlainFill::same(const PlainFill& o) const {
-    if (ok != o.ok || fills != o.fills || noHooks != o.noHooks || slots.size() != o.slots.size()) return false;
+    if (ok != o.ok || fills != o.fills || noHooks != o.noHooks || lid != o.lid || slots.size() != o.slots.size()) return false;
     for (size_t i = 0; i < slots.size(); i++) {
         const Slot& a = slots[i];
         const Slot& b = o.slots[i];
@@ -127,6 +127,13 @@ static PlainFill buildPlan(ClassInfo* ci) {
     }
     pf.fills = pf.slots.size() <= 16;
     pf.ok = pf.fills && kernels;
+    // the objects it fills take the layout without a check of their own
+    if (pf.fills && !pf.slots.empty()) {
+        const AttrLayout* l = attrLayoutNow(ci, chain);
+        bool same = l->keys.size() == pf.slots.size();
+        for (size_t i = 0; same && i < pf.slots.size(); i++) same = l->keys[i] == pf.slots[i].key;
+        if (same) pf.lid = l->id;
+    }
     return pf;
 }
 
@@ -190,6 +197,7 @@ bool plainFillRun(Interpreter& I, const PlainFill& pf, ObjectData& od, ClassInfo
         v.readonly = v.immutableBind = false;
         od.attrs.addFresh(s.key, s.hash, std::move(v));
     }
+    od.attrs.adoptLayoutFilled(pf.lid, ns);
     return true;
 }
 

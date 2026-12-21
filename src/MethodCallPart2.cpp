@@ -1347,6 +1347,10 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
         if (!pv.bound)
             od->attrs[pv.name] = typedContainer(namedStore(pv.val, *pv.at, ci->declEnv.get()), *pv.at);
     if (RAKUPP_UNLIKELY(g_attrLayoutCheck != nullptr)) attrLayoutCheck(*od, ci.get(), chain, attrsWereEmpty);
+    if (attrsWereEmpty) {   // SPEED-PLAN S2: the table takes the layout its keys turned out to follow
+        const AttrLayout* l = attrLayoutNow(ci.get(), chain);
+        od->attrs.adoptLayout(l->id, l->keys, l->hashes);
+    }
 }
 
 #if defined(__APPLE__)
@@ -1502,10 +1506,10 @@ Value* Interpreter::attrAssignLane(Assign* a) {
     if (ty == "str" || ty == "num") return at->defConstraint ? nullptr : attrNativeStore(a, od, tv->attrBare, ty[0] == 'n');
     if (!ty.empty() && (!typeNameLead(ty[0]) || ty.find_first_of("[(") != std::string::npos))
         return nullptr;
-    auto it = od->attrs.find(tv->attrBare);
-    if (it == od->attrs.end()) return nullptr;
+    const Value* found = attrSlotAt(od->attrs, ci, tv->attrBare, 0, tv->attrSlot);   // (SPEED-PLAN S2)
+    if (!found) return nullptr;
     {
-        const Value& s = it->second;
+        const Value& s = *found;
         if (s.isCell() || s.x_ || s.readonly || s.natBits() || !s.hashKind.empty()) return nullptr;
     }
     Value rv = evalValueOf(a->value.get());
@@ -1535,7 +1539,8 @@ Value* Interpreter::attrAssignLane(Assign* a) {
     if ((v.t == VT::Array || v.t == VT::Hash) && !v.itemized) v.itemized = true;
     // (the right-hand side ran code: the slot is looked up again, not reused,
     // and a container it was bound to meanwhile is written through)
-    Value& entry = od->attrs[tv->attrBare];
+    Value* again = attrSlotAt(od->attrs, ci, tv->attrBare, 0, tv->attrSlot);
+    Value& entry = again ? *again : od->attrs[tv->attrBare];
     if (g_attrInitWatchers.load(std::memory_order_relaxed)) noteAttrInit(od, &entry);
     Value* slot = entry.deref();
     {

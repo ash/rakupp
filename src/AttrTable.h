@@ -25,6 +25,12 @@ namespace rakupp {
 class AttrTable {
     ValueHash* x_ = nullptr;   // `extra`: every key, in batch 2
     bool inBody_ = false;      // x_ is the hash behind the object's body, not a block of its own
+    // An AttrLayout's id (SPEED-PLAN S2) once construction found the first
+    // entries to be exactly that layout's keys, live, in its order: from then on
+    // the key at entry i is the layout's i-th, and a site that remembers
+    // (id, i) reads entry i directly. Entries never move, and an append goes
+    // after them; erase and clear forget it, a copy keeps it. 0: none.
+    uint32_t lid_ = 0;
 
     template <class... A>
     static ValueHash* fresh(A&&... a) { return ::new (SlabPool::alloc(sizeof(ValueHash))) ValueHash(std::forward<A>(a)...); }
@@ -82,15 +88,17 @@ public:
     using const_iterator = iter<true>;
 
     AttrTable() = default;
-    AttrTable(const AttrTable& o) : x_(o.x_ ? fresh(*o.x_) : nullptr) {}
+    AttrTable(const AttrTable& o) : x_(o.x_ ? fresh(*o.x_) : nullptr), lid_(o.x_ ? o.lid_ : 0) {}
     // a hash in another object's block stays there: its entries move instead
-    AttrTable(AttrTable&& o) : x_(o.inBody_ ? fresh(std::move(*o.x_)) : o.x_) {
+    AttrTable(AttrTable&& o) : x_(o.inBody_ ? fresh(std::move(*o.x_)) : o.x_), lid_(o.lid_) {
         if (!o.inBody_) o.x_ = nullptr;
+        o.lid_ = 0;
     }
     AttrTable& operator=(const AttrTable& o) {
         if (this == &o) return *this;
         if (o.x_) x() = *o.x_;
         else if (x_) x_->clear();
+        lid_ = o.x_ ? o.lid_ : 0;
         return *this;
     }
     AttrTable& operator=(AttrTable&& o) {
@@ -100,6 +108,7 @@ public:
             else if (x_) x_->clear();
         }
         else { release(); x_ = o.x_; o.x_ = nullptr; }
+        lid_ = o.lid_; o.lid_ = 0;
         return *this;
     }
     ~AttrTable() { release(); }
@@ -113,7 +122,7 @@ public:
     bool empty() const { return !x_ || x_->empty(); }
     // room for `n` entries, before anything is stored (an object's attribute count)
     void reserve(size_t n) { if (n) x().reserve(n); }
-    void clear() { if (x_) x_->clear(); }
+    void clear() { if (x_) x_->clear(); lid_ = 0; }
 
     iterator find(std::string_view key) { return x_ ? iterator(x_->find(key)) : iterator(); }
     const_iterator find(std::string_view key) const {
@@ -132,7 +141,24 @@ public:
         if (!x_) throw std::out_of_range(std::string("AttrTable::at: ").append(key));
         return std::as_const(*x_).at(key);
     }
-    size_t erase(std::string_view key) { return x_ ? x_->erase(key) : 0; }
+    size_t erase(std::string_view key) { lid_ = 0; return x_ ? x_->erase(key) : 0; }
+
+    // The layout (lid_ above): adopt `id` if the entries start with `keys`
+    // (hs: their hashes); the layout's id, 0 for none; entry i's value; the
+    // entry index of a key, or -1
+    bool adoptLayout(uint32_t id, const std::vector<std::string>& keys, const std::vector<uint64_t>& hs) {
+        if (!id || keys.empty() || !x_ || !x_->startsWith(keys, hs)) return false;
+        lid_ = id;
+        return true;
+    }
+    // …or, for a fill that has just appended a layout's `n` keys in its order
+    // (a plan checked against the layout once), when nothing came before them
+    void adoptLayoutFilled(uint32_t id, size_t n) {
+        if (id && n && x_ && x_->entryCount() == n) lid_ = id;
+    }
+    uint32_t layoutId() const { return lid_; }
+    Value& slotAt(size_t i) { return x_->entryValue(i); }
+    int32_t entryOf(std::string_view key, uint64_t h) const { return x_ ? x_->entryOf(key, h) : -1; }
     template <typename... A>
     std::pair<iterator, bool> emplace(const std::string& k, A&&... a) {
         auto r = x().emplace(k, std::forward<A>(a)...);
@@ -146,5 +172,8 @@ public:
     void forEachHeld(F&& f) const { if (x_) x_->forEachHeld(std::forward<F>(f)); }
     bool entriesAliased() const { return x_ && x_->entriesAliased(); }
 };
+
+// the layout's id lives in the padding: an object is no bigger for it
+static_assert(sizeof(AttrTable) == 2 * sizeof(void*), "AttrTable grew");
 
 } // namespace rakupp

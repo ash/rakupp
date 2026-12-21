@@ -224,6 +224,26 @@ sealing forced off (`RAKUPP_NO_SEAL=1`) and on.
 sealed classes first, then batch 5 (slot index at the read site). Number: the
 `objects` row (2 mallocs, 448 B an object **today**); `nbody` under `--cnp`
 below 2,000 Mi.
+- **Done 2026-12-21, the speed half (batch 5 before batch 3).** An object
+  whose table construction found to start with exactly its class's layout
+  keys, live and in order, keeps that layout's id (`AttrTable::layoutId`, in
+  the table's padding: no object grows). All three ways of building one adopt
+  it: runAttrDefaults checks the keys, and a fill plan is checked once.
+  Erase and clear drop the id, and a copy keeps it. A site keeps
+  `(layout id, entry)` in one word (`SlotMemo`) and reads that entry directly
+  while an object has that layout (`attrSlotAt`). That covers `$obj.x`, `$!x`,
+  `$!x = V` and `--cnp`'s attribute helpers. `$obj.x = V` also gets a lane
+  that keeps, per class, what lvalue() scanned the class for four times per
+  assignment. Nothing here needs sealing: the id is checked per object.
+  Instructions: `nbody` 12,145 → 11,249 M on the walk (−7.4%) and
+  2,620 → 2,346 M under `--cnp` (−10.4%); `$obj.x = …` −9.6%; `records` −0.9%;
+  the other workloads and perf-guard's method rows ±0.3%; construction +0.1 to
+  +0.2% for the check.
+- **Not reached.** `nbody --cnp` is not below 2,000 M: what is left is the
+  method `advance`, whose `$!x += …` runs on the walk because `--cnp` does not
+  compile that body. That is lowering work (R1/R2), not storage. The memory
+  number has not moved (`objects` 2 mallocs, 448 B): batch 3, dropping each
+  object's key strings and hashes, is still to do.
 
 **S3: chains into compiled loops.** S0 showed that a fused loop on the walk
 costs what the chain does, since the block call per element remains. So S3 lowers

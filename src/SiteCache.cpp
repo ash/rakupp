@@ -3,6 +3,7 @@
 #include "BuiltinsParts.h"
 #include "InterpreterParts.h"
 #include "SiteCache.h"
+#include "AttrLayout.h"
 
 #include <unordered_set>
 
@@ -62,7 +63,7 @@ bool Interpreter::attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out) {
         SiteCache::publish(*e, gen, okFact = ok ? 1 : 0, hash = ValueHash::keyHash(an));
     }
     if (!okFact) return false;
-    Value* slot = od->attrs.findPre(ve->attrBare, hash);
+    Value* slot = attrSlotAt(od->attrs, ci, ve->attrBare, hash, ve->attrSlot);
     if (!slot) return false;
     {
         ParStripe rs(*this, slot);   // torn-copy contract, as evalVarExpr reads it
@@ -72,6 +73,102 @@ bool Interpreter::attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out) {
     // `$.a` is `$(self.a)`: an item
     if (lane == 2 && (out.t == VT::Array || out.t == VT::Hash) && out.hashKind != "Proxy") out.itemized = true;
     return true;
+}
+
+extern std::atomic<int> g_attrInitWatchers;                    // InterpreterOperators.cpp
+void noteAttrInit(const ObjectData* od, const Value* slot);
+
+// An attribute a site found, as a fact that outlives a class's attribute list
+// growing (makeTypedEx and the MOP append to it without a new generation):
+// the class that declares it and its index there, plus one (0: none).
+static uint64_t attrFact(const ClassInfo* lvl, const ClassAttr* at) {
+    return (uint64_t)(at - lvl->attrs.data()) + 1;
+}
+static const ClassAttr* attrOfFact(uint64_t lvl, uint64_t ix) {
+    const ClassInfo* c = (const ClassInfo*)(uintptr_t)lvl;
+    return c && ix && ix <= c->attrs.size() ? &c->attrs[ix - 1] : nullptr;
+}
+
+// `$!x` as an assignment target (lvalue()'s object arm, InterpreterCore.cpp):
+// the first attribute of the name on the class chain, which the assignment
+// checks against, is found once per class, and the slot through the layout.
+// Only where the bare name is the slot's key (attrReadLane's lane 1), and only
+// once the slot exists: the general path makes it.
+Value* Interpreter::selfAttrLvalueLane(const VarExpr* ve, Value& self, bool asInvocant) {
+    signed char lane = ve->attrLane;
+    if (lane < 0) ve->attrLane = lane = attrLaneShape(ve);
+    ObjectData* od = self.obj();
+    ClassInfo* ci = od ? od->cls.get() : nullptr;
+    if (lane != 1 || !ci) return nullptr;
+    const uint64_t gen = g_symbolGen.load(std::memory_order_relaxed) + 1;
+    SiteEntry* e = ve->attrLvSite.find(ci, ci->serial);
+    uint64_t lvl = 0, ix = 0;
+    if (!e || !SiteCache::read(*e, gen, lvl, ix)) {
+        if (!e && !(e = ve->attrLvSite.add(ci, ci->serial))) return nullptr;
+        const ClassAttr* found = nullptr;
+        ClassInfo* owner = nullptr;
+        for (ClassInfo* c = ci; c && !found; c = c->parent.get())
+            for (auto& at : c->attrs)
+                if (at.name == ve->attrBare) { found = &at; owner = c; break; }
+        std::string buf;
+        const bool ok = found && found->sigil == '$' && ci->repr.empty() && ci->shadowsAttrs == 0 &&
+                        &attrSlotFor(od, ve->attrBare, buf) == &ve->attrBare;
+        lvl = ok ? (uint64_t)(uintptr_t)owner : 0;
+        ix = ok ? attrFact(owner, found) : 0;
+        SiteCache::publish(*e, gen, lvl, ix);
+    }
+    const ClassAttr* at = attrOfFact(lvl, ix);
+    if (!at) return nullptr;
+    Value* slot = attrSlotAt(od->attrs, ci, ve->attrBare, 0, ve->attrSlot);
+    if (!slot) return nullptr;
+    ExecContext& tcx = tctx();   // (what the general path records: the attribute, its type, its `where`)
+    tcx.lastLvalueAttrType.clear();
+    if (nominalDeclType(at->type) || isNativeTypeName(at->type)) tcx.lastLvalueAttrType = at->type;
+    tcx.lastLvalueAttrWhere = at->where;
+    tcx.lastLvalueAttr = at;
+    if (!asInvocant && g_attrInitWatchers.load(std::memory_order_relaxed)) noteAttrInit(od, slot);
+    return raceNoteAttr(slot, od);
+}
+
+// `$obj.name = V`, where `.name` is the accessor of a public `is rw` `$`
+// attribute kept under its own name, with no type, `where`, default or trait
+// for the value to meet: the facts rk_cnp_attrset asks (Cnp.cpp), per class.
+// The caller has ruled out arguments, `.^`, `».`, `!`, a computed or a
+// qualified name.
+Value* Interpreter::attrLvalueLane(const MethodCall* mc, Value& base) {
+    ObjectData* od = base.obj();
+    ClassInfo* ci = od ? od->cls.get() : nullptr;
+    if (!ci) return nullptr;
+    const uint64_t gen = g_symbolGen.load(std::memory_order_relaxed) + 1;
+    SiteEntry* e = mc->lvSite.find(ci, ci->serial);
+    uint64_t lvl = 0, ix = 0;
+    if (!e || !SiteCache::read(*e, gen, lvl, ix)) {
+        if (!e && !(e = mc->lvSite.add(ci, ci->serial))) return nullptr;
+        const std::string* key = nullptr;
+        std::string buf;
+        const ClassAttr* plain = plainAccessorAttr(ci, mc->method);
+        const ClassAttr* at = plain ? ci->findAccessorAttr(mc->method, key, buf) : nullptr;
+        const bool ok = at && at == plain && key && *key == mc->method && at->sigil == '$' && at->pub && at->rw &&
+                        at->type.empty() && !at->where && !at->defaultTrait && !at->deprecated && !at->defConstraint &&
+                        !at->coerce && at->containerIs.empty() && at->userTraits.empty() && at->doesRoles.empty() &&
+                        !ci->findMethod(mc->method) && ci->repr.empty();
+        lvl = ix = 0;
+        if (ok)
+            for (ClassInfo* c = ci; c; c = c->parent.get())
+                if (at >= c->attrs.data() && at < c->attrs.data() + c->attrs.size()) { lvl = (uint64_t)(uintptr_t)c; ix = attrFact(c, at); break; }
+        SiteCache::publish(*e, gen, lvl, ix);
+    }
+    const ClassAttr* at = attrOfFact(lvl, ix);
+    if (!at) return nullptr;
+    Value* slot = attrSlotAt(od->attrs, ci, mc->method, 0, mc->slot);
+    if (!slot) return nullptr;
+    ExecContext& tcx = tctx();   // (what the general path records for such an attribute)
+    tcx.lastLvalueAttrType.clear();
+    tcx.lastLvalueAttrWhere = nullptr;
+    tcx.lastLvalueAttrDefault = nullptr;
+    tcx.lastLvalueAttr = at;
+    tcx.lastLvalueAttrCls = ci;
+    return raceNoteAttr(slot, od);
 }
 
 // ---------------------------------------------------------------------------
@@ -178,7 +275,7 @@ bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out) {
         return false;
     if (OfType && (!(a & kSiteOfType) || touched(Touch::Ext))) return false;
     if (!OfType && a == 1) {
-        if (const Value* slot = od->attrs.findPre(mc->method, b)) {
+        if (const Value* slot = attrSlotAt(od->attrs, ci, mc->method, b, mc->slot)) {
             ParStripe rs(*this, slot);   // torn-copy contract
             raceAttr(od, slot, RaceAcc::Read);
             out = *slot;

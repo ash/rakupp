@@ -11212,6 +11212,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 return &selfp->code()->mixinsRW().attrs[ve->attrBare];
             if (selfp && selfp->t == VT::Object && selfp->obj()) {
                 if (Value* nm = ncMemberPlace(*selfp, ve->attrBare, asInvocant, ve->name[1] == '!')) return nm;   // (a CStruct's member: it lives in native memory)
+                if (Value* s = selfAttrLvalueLane(ve, *selfp, asInvocant)) return s;   // (SiteCache.cpp)
                 // record the attr's declared type for the assignment check
                 // (`$.method = $m.uc` with `has RequestMethod $.method is rw`
                 // must throw on a value outside the subset — HTTP::Request)
@@ -12353,6 +12354,8 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         }
         if (base->t == VT::Object && base->obj()) {
             if (mc->args.empty() && !mc->meta && !mc->hyper) if (Value* nm = ncMemberPlace(*base, mcName, asInvocant, mc->bang)) return nm;   // (a CStruct's member: it lives in native memory)
+            if (mc->args.empty() && !mc->meta && !mc->hyper && !mc->bang && !mc->methodExpr && mc->methodQual.empty())
+                if (Value* s = attrLvalueLane(mc, *base)) { g_lvAttrSigil = '$'; return s; }   // (SiteCache.cpp)
             // `$obj.meth[i] = v` / `$obj.meth<k> = v` where `meth` is a plain
             // METHOD and not an attribute accessor — DBDish's
             // `method column-types { @!column-type }`, which its own test suite

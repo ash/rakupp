@@ -4020,6 +4020,7 @@ int64_t omakeFn(const KNode* n, int64_t* fr, KRun& R) {
         v.readonly = v.immutableBind = false;
         od->attrs.addFresh(s.key, s.hash, std::move(v));
     }
+    od->attrs.adoptLayoutFilled(m.plan.lid, ns);
     R.cc->ofr[n->slot] = Value::object(od);
     return 0;
 }

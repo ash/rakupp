@@ -2508,6 +2508,11 @@ struct ClassInfo {
     // OBJECT-SLOTS-PLAN: the layout of an instance's attributes, built from the
     // chain runAttrDefaults walks (attrLayoutFor); read and replaced atomically
     std::shared_ptr<const AttrLayout> attrLayout;
+    // …the same, read by every construction (runAttrDefaults adopts it: SPEED-PLAN
+    // S2), and every layout the class has had, freed with it: a construction
+    // on another thread may still hold one this class has since replaced
+    mutable PublishedOnce<const AttrLayout*> attrLayoutHint{nullptr};
+    mutable std::vector<std::shared_ptr<const AttrLayout>> attrLayoutOwned;
     ValueMap methods; // Code values (closures)
     std::set<std::string> exportedMethods; // `method m is export` — `import Class` gives a sub form
     // The rules a type declares. Stamped: a grammar's rule table is kept between

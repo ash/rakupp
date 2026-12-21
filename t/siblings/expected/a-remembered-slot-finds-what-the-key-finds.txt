@@ -1,0 +1,82 @@
+=== read-write-repeat
+| 3,6 4,11 5,16
+[exit 0]
+=== private-in-method
+| 199 123
+[exit 0]
+=== two-classes-one-site
+| (4 13 4 13)
+[exit 0]
+=== subclass-adds
+| (8 8 8)
+| 2
+[exit 0]
+=== shadowed-private
+| a1 B
+[exit 0]
+=== mixin-after-build
+| (4 4) rr
+[exit 0]
+=== but-copy
+| 3 23 5
+[exit 0]
+=== clone-keeps
+| (0/2 1/4 2/6)
+| 2
+[exit 0]
+=== build-and-tweak
+| 22 6
+[exit 0]
+=== default-reads-earlier
+| (2 20 17 5 50 41)
+[exit 0]
+=== typed-assign-checked
+| 3
+| refused
+| 3
+[exit 0]
+=== typed-private-checked
+| 2
+| refused
+| 2
+[exit 0]
+=== where-checked
+| 6
+| refused
+| 6
+[exit 0]
+=== is-default
+| 7
+[exit 0]
+=== rw-method-not-attr
+| 15 1
+[exit 0]
+=== handles
+| 4 4
+[exit 0]
+=== immutable-refused
+| refused
+| refused
+| 1
+[exit 0]
+=== mop-add-after
+| 5 3
+[exit 0]
+=== augment
+| 5 10
+[exit 0]
+=== metaclass-object
+| 4
+[exit 0]
+=== exception-attrs
+| code 27
+| 27
+[exit 0]
+=== threads
+| (1000 1000 1000 1000)
+[exit 0]
+=== sigil-twins
+[exit 1 X::Comp::AdHoc]
+=== hash-attr-and-list
+| (0 => 0 1 => 1 2 => 2 3 => 3) [0 1 2 3] 4
+[exit 0]

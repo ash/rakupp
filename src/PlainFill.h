@@ -40,6 +40,7 @@ struct PlainFill {
     bool fills = false;     // every attribute is one the fill stores as runAttrDefaults would
     bool ok = false;        // …and one a loop kernel knows too (no native, no typed container)
     bool noHooks = false;   // no POPULATE, BUILD, TWEAK or DESTROY in the ancestry: nothing follows the fill
+    uint32_t lid = 0;       // the class's AttrLayout id when `slots` store exactly its keys, in its order (SPEED-PLAN S2)
     bool same(const PlainFill& o) const;
 };
 

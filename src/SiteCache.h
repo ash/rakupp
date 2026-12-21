@@ -88,6 +88,17 @@ struct SiteCache {
     }
 };
 
+// Where a site's attribute sits in the objects that reach it (SPEED-PLAN S2,
+// attrSlotAt in AttrLayout.h): an AttrLayout's id in the high half and the
+// entry its key is at in the low, one word so a reader never sees half of a
+// pair another thread is writing. 0: nothing known. A copied node learns anew.
+struct SlotMemo {
+    std::atomic<uint64_t> w{0};
+    SlotMemo() = default;
+    SlotMemo(const SlotMemo&) {}
+    SlotMemo& operator=(const SlotMemo&) { return *this; }
+};
+
 // ClassInfo::serial
 inline uint64_t nextClassSerial() {
     static std::atomic<uint64_t> n{0};

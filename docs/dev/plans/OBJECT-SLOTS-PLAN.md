@@ -110,7 +110,11 @@ Each lands alone and is gated alone (below); 1 and 2 change no answer.
 4. *Optional:* the slots inside the object's own body (a payload sized per
    class, from the slab), one allocation an object instead of two: about 20
    bytes and one malloc less.
-5. *Optional:* a slot number cached where an attribute is read — the
+5. *Done first, 2026-12-21 (SPEED-PLAN S2), over today's hash:* a
+   construction that finds the table starting with the layout's keys marks
+   it with the layout's id, and a site reads the entry it remembers for that
+   id. Batch 3's slots can take over the same site memo.
+   *Was optional:* a slot number cached where an attribute is read — the
    accessor (`findAccessorAttr`), `$!x` in a method — keyed by the layout,
    so a read skips the key lookup. A speed step: `objects` is 1.56× Rakudo at
    steady state (V6-PLAN P0).

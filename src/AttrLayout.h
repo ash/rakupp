@@ -63,10 +63,41 @@ struct AttrLayout {
     // class whose attributes change (makeTypedEx appends to exception classes,
     // the MOP adds) gets a new layout, and an object keeps the one it was built with
     std::vector<std::pair<const ClassInfo*, size_t>> built;
+    // SPEED-PLAN S2: an id no other layout has (an object's table keeps it,
+    // AttrTable::layoutId) and each key's ValueHash::keyHash
+    uint32_t id = 0;
+    std::vector<uint64_t> hashes;
 };
 
 // The layout for `ci` over `chain`, built once per version of the chain.
 std::shared_ptr<const AttrLayout> attrLayoutFor(ClassInfo* ci, const AttrChainView& chain);
+
+// The same for a construction: the class's current layout when it was built
+// from this chain (no lock, no count), else attrLayoutFor's. Lives as long as ci.
+bool attrLayoutMatches(const AttrLayout& l, const AttrChainView& chain);
+inline const AttrLayout* attrLayoutNow(ClassInfo* ci, const AttrChainView& chain) {
+    const AttrLayout* l = ci->attrLayoutHint.get();
+    return l && attrLayoutMatches(*l, chain) ? l : attrLayoutFor(ci, chain).get();
+}
+
+// A site that reads the attribute stored under `key` (hash `h`) of objects of
+// `ci`: the slot, or null when the table has no such key. A site remembers
+// (lid, at), the layout and the entry the key sits at in it, and reads that
+// entry directly while an object has that layout; else it finds the key, and
+// remembers where when the object's layout is its class's current one and
+// the key is one of the layout's own (not appended after it, by a mixin).
+inline Value* attrSlotAt(AttrTable& t, const ClassInfo* ci, std::string_view key, uint64_t h, SlotMemo& m) {
+    const uint32_t tl = t.layoutId();
+    const uint64_t w = m.w.load(std::memory_order_relaxed);
+    if (tl && tl == (uint32_t)(w >> 32)) return &t.slotAt((uint32_t)w);
+    const int32_t e = t.entryOf(key, h ? h : ValueHash::keyHash(key));   // (h 0: not made yet)
+    if (e < 0) return nullptr;
+    if (tl) {
+        const AttrLayout* l = ci->attrLayoutHint.get();
+        if (l && l->id == tl && (size_t)e < l->keys.size()) m.w.store((uint64_t)tl << 32 | (uint32_t)e, std::memory_order_relaxed);
+    }
+    return &t.slotAt((size_t)e);
+}
 
 // RAKUPP_ATTR_LAYOUT_CHECK=<file> (batch 1): every object runAttrDefaults
 // builds is compared with its class's layout, and each distinct difference is

@@ -17,6 +17,7 @@
 // can observe a loop variable except through the kernel's own registers, so
 // holding them unboxed from entry to exit is unobservable. Every widening of
 // the whitelist has to answer that again.
+#include "AttrLayout.h"
 #include "Cnp.h"
 #include "Jit.h"
 #include "Ast.h"
@@ -82,6 +83,7 @@ struct AttrSite {
     uint64_t wserial = 0, wgen = 0, whash = 0;
     bool wok = false;
     bool numeric = false;             // a compound assignment's read, under the store's rule: only a machine number will do
+    SlotMemo slot;                    // the layout and the entry its key sits at (attrSlotAt: SPEED-PLAN S2)
 };
 
 // A statement run by the tree walk, and the registers of the names in it
@@ -660,7 +662,7 @@ int rk_cnp_attrget(RkCnpFrame* f, uint64_t obj, uint64_t site, uint64_t dst) {
         const uint64_t gen = g_symbolGen.load(std::memory_order_relaxed) + 1;
         uint64_t hash = 0;
         if (!(s.numeric ? attrStoreKnown(I, s, ci, gen, hash) : attrReadKnown(s, ci, gen, hash))) return 0;
-        const Value* slot = inv.obj()->attrs.findPre(s.mc->method, hash);
+        const Value* slot = attrSlotAt(inv.obj()->attrs, ci, s.mc->method, hash, s.slot);
         if (!slot || slot->isCell()) return 0;
         switch (slot->t) {
             case VT::Int: case VT::Num: case VT::Bool: case VT::Rat: break;
@@ -687,7 +689,7 @@ int rk_cnp_attrset(RkCnpFrame* f, uint64_t obj, uint64_t site, uint64_t val) {
         if (!ci || attrLanesOff(I) || (I.parallelMode_ && I.liveWorkers_.load(std::memory_order_acquire) > 0)) return 0;
         uint64_t hash = 0;
         if (!attrStoreKnown(I, s, ci, g_symbolGen.load(std::memory_order_relaxed) + 1, hash)) return 0;
-        Value* slot = inv.obj()->attrs.findPre(s.mc->method, hash);
+        Value* slot = attrSlotAt(inv.obj()->attrs, ci, s.mc->method, hash, s.slot);
         if (!slot || slot->isCell() || slot->readonly || slot->immutableBind || slot->natBits()) return 0;
         switch (slot->t) {
             case VT::Int: case VT::Num: case VT::Bool: case VT::Rat: case VT::Str: case VT::Any: break;

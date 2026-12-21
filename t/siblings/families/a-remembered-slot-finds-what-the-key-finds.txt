@@ -1,0 +1,60 @@
+# SPEED-PLAN S2: an object whose attribute table construction found to start
+# with exactly its class's layout keys (AttrTable::layoutId) is read and
+# written at `$obj.x`, `$!x`, `$obj.x = V` and `$!x = V` through the entry a
+# site remembers for that layout (attrSlotAt, AttrLayout.h; the lvalue lanes
+# in SiteCache.cpp), instead of finding the key by name. Added 2026-12-21.
+# The class: a remembered slot answers what finding the key would answer, and
+# an assignment through it is checked as the general path checks it — however
+# the object was built (a fill plan, runAttrDefaults with BUILD or TWEAK,
+# defaults reading other attributes, a metaclass), whatever happened to it since
+# (a mixin, a clone, the MOP, augment), and whatever else reaches the site (two
+# classes in turn, a subclass, a shadowing attribute, threads). Each probe
+# reads or writes at one site several times, so later ones use the memo.
+=== read-write-repeat
+class P { has $.x is rw; has $.y is rw }; my @p = (^3).map({ P.new(x => $_, y => $_ * 2) }); for ^3 { for @p { .x += 1; .y = .x + .y } }; say @p.map({ "{.x},{.y}" }).join(" ")
+=== private-in-method
+class C { has $!a = 1; has $!b = 2; method step { $!a += $!b; $!b = $!a - $!b; self }; method s { "$!a $!b" } }; my $c = C.new; $c.step for ^10; say $c.s
+=== two-classes-one-site
+class A { has $.v is rw = 1 }; class B { has $.w = 0; has $.v is rw = 10 }; my @o = A.new, B.new, A.new, B.new; for ^3 { for @o { .v += 1 } }; say @o.map(*.v)
+=== subclass-adds
+class A { has $.x is rw = 1 }; class B is A { has $.y is rw = 2 }; my @o = A.new, B.new, A.new; for ^3 { for @o { .x *= 2 } }; say @o.map(*.x); say B.new.y
+=== shadowed-private
+class A { has $!x = "A"; method ax { $!x } ; method setax($v) { $!x = $v } }; class B is A { has $!x = "B"; method bx { $!x } }; my $b = B.new; for ^2 { $b.setax("a$_") }; say $b.ax, " ", $b.bx
+=== mixin-after-build
+role R { has $.r is rw = "r" }; class P { has $.x is rw = 1 }; my @o = P.new, P.new; @o[1] does R; for ^3 { for @o { .x += 1 } }; @o[1].r = "rr"; say @o.map(*.x), " ", @o[1].r
+=== but-copy
+role R { has $.r = 5 }; class P { has $.x is rw = 1 }; my $p = P.new; for ^2 { $p.x++ }; my $q = $p but R; for ^2 { $q.x += 10 }; say $p.x, " ", $q.x, " ", $q.r
+=== clone-keeps
+class P { has $.x is rw = 1; has $.y is rw = 2 }; my $p = P.new; my @c = (^3).map({ $p.clone(x => $_) }); for ^2 { for @c { .y += .x } }; say @c.map({ "{.x}/{.y}" }); say $p.y
+=== build-and-tweak
+class P { has $.a is rw; has $.b is rw; submethod BUILD(:$!a = 3) { $!b = $!a * 2 }; submethod TWEAK { $!a += 1 } }; my $p = P.new; for ^3 { $p.a += $p.b }; say $p.a, " ", $p.b
+=== default-reads-earlier
+class P { has $.a is rw = 2; has $.b is rw = $!a * 10; has $.c is rw = $!b + 1 }; my @o = P.new, P.new(a => 5); for ^2 { for @o { .c -= .a } }; say @o.map({ "{.a} {.b} {.c}" })
+=== typed-assign-checked
+class P { has Int $.n is rw = 0; has $!m; method setm($v) { $!m = $v }; method m { $!m } }; my $p = P.new; for ^3 { $p.n += 1 }; say $p.n; say (try { $p.n = "s"; 1 }) // "refused"; say $p.n
+=== typed-private-checked
+class P { has Int $!n = 0; method bump($v) { $!n = $v }; method n { $!n } }; my $p = P.new; for ^3 { $p.bump($_) }; say $p.n; say (try { $p.bump("s"); 1 }) // "refused"; say $p.n
+=== where-checked
+class P { has $.n is rw where * < 10 = 0 }; my $p = P.new; for ^3 { $p.n += 2 }; say $p.n; say (try { $p.n = 50; 1 }) // "refused"; say $p.n
+=== is-default
+class P { has $.n is rw is default(7) }; my $p = P.new; for ^2 { $p.n = 1; $p.n = Nil }; say $p.n
+=== rw-method-not-attr
+class P { has $!store = 0; has $.x = 1; method y() is rw { $!store }; method s { $!store } }; my $p = P.new; for ^3 { $p.y = $p.y + 5 }; say $p.s, " ", $p.x
+=== handles
+class In { has $.v is rw = 1 }; class Out { has $.core handles <v> = In.new }; my $o = Out.new; for ^3 { $o.v = $o.v + 1 }; say $o.v, " ", $o.core.v
+=== immutable-refused
+class P { has $.x = 1 }; my $p = P.new; for ^2 { say (try { $p.x = 5; 1 }) // "refused" }; say $p.x
+=== mop-add-after
+class P { has $.x is rw = 1 }; my $p = P.new; for ^2 { $p.x++ }; P.^add_attribute(Attribute.new(:name<$!z>, :type(Any), :package(P))); my $q = P.new; for ^2 { $q.x++; $p.x++ }; say $p.x, " ", $q.x
+=== augment
+use MONKEY-TYPING; class P { has $.x is rw = 1 }; my $p = P.new; for ^2 { $p.x++ }; augment class P { method dbl { $!x * 2 } }; for ^2 { $p.x++ }; say $p.x, " ", $p.dbl
+=== metaclass-object
+class MyHOW is Metamodel::ClassHOW { }; my \T = MyHOW.new_type(:name<T>); my $at = Attribute.new(:name<$!v>, :type(Any), :package(T), :has_accessor); $at.set_rw; T.^add_attribute($at); T.^compose; my $t = T.new(v => 1); for ^3 { $t.v = $t.v + 1 }; say $t.v
+=== exception-attrs
+class X::Mine is Exception { has $.code is rw = 1; method message { "code $!code" } }; my $e = X::Mine.new; for ^3 { $e.code *= 3 }; say $e.message; try { die $e }; say $!.code
+=== threads
+class P { has $.n is rw = 0; method add { $!n += 1 } }; my @p = (^4).map({ P.new }); await @p.map(-> $p { start { $p.add for ^500; $p.n += 1 for ^500 } }); say @p.map(*.n)
+=== sigil-twins
+class P { has $.a is rw = 1; has @.a = 1, 2 }; my $p = P.new; for ^2 { $p.a += 1 }; say $p.a, " ", $p.a.elems
+=== hash-attr-and-list
+class P { has %.h; has @.l; has $.n is rw = 0; method go { %!h{$!n} = $!n; @!l.push($!n); $!n++ } }; my $p = P.new; $p.go for ^4; say $p.h.sort, " ", $p.l, " ", $p.n
