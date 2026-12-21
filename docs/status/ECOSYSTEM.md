@@ -16,7 +16,7 @@ Nothing below reimplements anything, which is why a release has a runbook at
 all: one interpreter changes, and every surface has to be handed the new one.
 
 The pieces divide by which way they face. Most **consume** the interpreter —
-those are the ones a release has to redeploy. Seven **measure** it, and those
+those are the ones a release has to redeploy. Nine **measure** it, and those
 are where a fix session gets its worklist:
 
 - **raku-corpus** — real-world Raku programs, run differentially.
@@ -36,6 +36,13 @@ are where a fix session gets its worklist:
   renamed and Texas operators spelled in Unicode. Run beside plain Roast by
   `tools/run-fatroast.raku`, or as a campaign that shrinks each divergence
   (**[H](#h-run-fatroast)**).
+- **RakuLaws** — the laws of Raku: properties that hold for every value, tried
+  on generated values. Roast says that `sign(-100)` is `-1`; a law says that
+  `sign(-x) == -sign(x)` for every real `x`. It runs on any engine, and compares
+  two of them table by table (**[I](#i-run-rakulaws)**).
+- **raku-bench** — the same programs on every Raku implementation: Rakudo,
+  Raku++, mutsu and microraku. It checks what each one answers and records what
+  it cost; a wrong answer gets no time (**[J](#j-run-raku-bench)**).
 - **raku-eye** — the weekly unattended run that measures `main` against fresh
   Weekly Challenge solutions, new ecosystem releases and the corpus, and
   publishes a ranked list of what to fix. It does not run Rakugrid. Its design
@@ -63,6 +70,8 @@ are where a fix session gets its worklist:
 | **Rakumap** | An autonomous differential explorer for behaviour not yet represented in the known grid. Its deterministic, domain-specific generators run under rakupp; Rakudo and Raku++ are bounded child engines. Stable differences become replayable evidence dossiers, not automatic language rulings, and may later graduate into Rakugrid or an implementation regression suite. | [ash/rakumap](https://github.com/ash/rakumap) | — (development tool) |
 | **Rakuglaze** | Short snippets taken from real ecosystem modules — a `new` over `bless`, a `subset … where any(…)`, a grammar rule with `*%%` — each reduced until it runs alone, with no module installed and nothing fetched, and tagged with the dist, version, file and line it came from (permissively licensed dists only). Expected output is recorded from Rakudo; the suite is run by the engine under test, the way `tools/run-roast.raku` is, and over a thousand snippets finish in seconds, so it is a check to run after every change rather than once a release. Its mining tool ranks constructs by how many dists use them, from `rakupp --ast` over the sources of the last ecosystem sweep. Runs under Raku++, Rakudo and mutsu. | [ash/rakuglaze](https://github.com/ash/rakuglaze) | — (test suite) |
 | **FatRoast** | Roast with the fat added. Named, versioned transforms rewrite each file Roast's `spectest.data` lists — `strings-v1` maps the letters in string literals through a palette (Latin-1, Cyrillic, CJK, Hangul, astral, combining marks, or all of them in turn), `names-v1` renames declared variables, subs and types the same way, `ops-v1` spells Texas operators in Unicode — and both engines run the result: the same test suite with mangled characters, every expectation one Roast's authors wrote. Its edits are placed by the tokens of `rakupp --highlight`, and it runs under rakupp. The fattened trees for one Roast revision are committed in its `fat/`, `#?` directives kept, and this repo's `tools/run-fatroast.raku` runs them through `tools/run-roast.raku` beside plain Roast; its own `run` is a campaign against Rakudo that delta-debugs a divergence down to the edits it needs. | [ash/fatroast](https://github.com/ash/fatroast) | — (test suite) |
+| **RakuLaws** | Roast's directories restated as laws: 12,993 of them in 725 files, each a name, a domain and a predicate, tried on values from a generator that gives the same ones on every engine for one seed. Its tables are not laws: they print a function's value over a domain, and `--reference` compares two engines row by row, which finds differences nobody wrote a law for. Every hand-written Roast test is listed with the laws that state it or the reason why none does. The checker, `Test::Laws`, is one file with no dependencies and also a module for laws about one's own code. | [ash/RakuLaws](https://github.com/ash/RakuLaws) | — (test input) |
+| **raku-bench** | One runner for the benchmarks and tests of several projects: Anton Antonov's Raku Application Benchmarks (as `fieldwork`), the kernels of Raku++ and of mutsu, Roast, RakuLaws, and the two projects' own tests. It copies none of them: a suite is a small file that says where a checkout is, which programs to take and how to check the answers. Programs run one at a time with the engines taking turns to go first, Roast's `#?` marks are blanked so that no engine is excused a test, and each run is recorded with its verdict, time, memory and instructions. `tools/run-bench.raku` remains the source of BENCHMARKS.md. | [ash/raku-bench](https://github.com/ash/raku-bench) | — (test input) |
 | **raku-eye** | The standing watch: a weekly, unattended GitHub Actions run that measures `main` against fresh Weekly Challenge solutions, new ecosystem releases and the corpus, benchmarks it against the latest Rakudo release, and publishes the result. Measures only — it never edits the compiler, and there is no AI in it. | [ash/raku-eye](https://github.com/ash/raku-eye) | [eye.raku.online](https://eye.raku.online/) |
 | **Homebrew tap** | The `ash/rakupp` tap — `brew install rakupp`. Apple Silicon gets the prebuilt release binary; Linux/Intel build from the source tarball; `--HEAD` builds from `main`. | [ash/homebrew-rakupp](https://github.com/ash/homebrew-rakupp) | `brew install rakupp` |
 
@@ -85,6 +94,8 @@ graph TD
     MAP["Rakumap<br/>generated programs<br/>stable differential findings"]
     GLAZE["Rakuglaze<br/>snippets from real modules<br/>run by the engine under test"]
     FAT["FatRoast<br/>Roast with mangled characters<br/>fat/ trees, both engines"]
+    LAWS["RakuLaws<br/>Roast restated as laws<br/>generated values, one seed"]
+    BENCH["raku-bench<br/>the same programs<br/>on every implementation"]
     EYE["raku-eye<br/>weekly measurement<br/>eye.raku.online"]
     PWC(["Weekly Challenge<br/>+ REA releases"])
     BREW["Homebrew tap<br/>ash/rakupp"]
@@ -115,6 +126,11 @@ graph TD
     NATIVE -->|rakupp bin/fatroast;<br/>edits placed by --highlight| FAT
     FAT -->|tools/run-fatroast.raku<br/>overlays on Roast| NATIVE
     FAT -.->|fat findings,<br/>shrunk to min.t| SRC
+    NATIVE -->|run.raku --engine=| LAWS
+    LAWS -.->|broken laws and<br/>differing table rows| SRC
+    NATIVE -->|one engine of four| BENCH
+    LAWS -->|a suite of| BENCH
+    BENCH -.->|slower rows and<br/>wrong answers| SRC
     SRC -->|tag → release.yml CI| REL
     NATIVE -->|rakupp build.raku<br/>--verify generator| TOUR
     REL -->|bump url + sha256| BREW
@@ -576,6 +592,42 @@ As with Rakumap, a finding is a lead: reproduce it outside FatRoast against
 Rakudo before it becomes a Raku++ regression test. Results so far are in its
 [docs/RESULTS.md](https://github.com/ash/fatroast/blob/main/docs/RESULTS.md).
 
+### I. Run RakuLaws
+
+[RakuLaws](https://github.com/ash/RakuLaws) asks whether a rule holds for values
+nobody chose. Run it after a change to a built-in type, an operator or
+dispatch, and before a release. From its checkout:
+
+```sh
+/path/to/new/rakupp run.raku --seed=20261219              # every law, about 3 minutes
+/path/to/new/rakupp run.raku S32-num -v --seed=20261219   # one section, with what each broken law got
+/path/to/new/rakupp run.raku S32-num --seed=20261219 --reference=/path/to/rakudo
+```
+
+Always give a seed: without one every run tries new values, so two runs do not
+compare. Raku++ does not pass every law. On 2026-12-20, with the seed above, it
+broke 1,141 and Rakudo 2026.11 broke 580, about 290 of them the same ones. Compare
+with the run before the change, and look first at laws that Rakudo keeps. A few
+laws meet hash order or thread timing, so a handful may move by themselves; run
+the suite on a quiet machine.
+
+### J. Run raku-bench
+
+[raku-bench](https://github.com/ash/raku-bench) says how Raku++ stands beside the
+other implementations. It runs by hand. Copy `engines.example.conf` to
+`engines.conf`, put in the paths of the engines, and from its checkout:
+
+```sh
+rakupp bench.raku fieldwork --rounds=3     # one suite, on every engine
+rakupp report.raku                         # the newest results, as Markdown
+```
+
+The other suites are `rakupp-kernels`, `mutsu-kernels`, `roast`, `rakulaws`,
+`rakupp-tests` and `mutsu-tests`. The engine under test is the one in
+`engines.conf`, not the one that runs the script. Its Roast figures are lower
+than those in [ROAST.md](ROAST.md), because there no test is excused. Take times on a
+quiet machine; on a busy one read the instructions.
+
 ---
 
 ## Quick reference
@@ -599,6 +651,8 @@ Rakudo before it becomes a Raku++ regression test. Results so far are in its
 | a Rakumap generator or comparator | run its fixed-seed tests under rakupp, then regenerate only its committed fixture corpus in the Rakumap checkout (**F**) |
 | the interpreter, and you want to know whether real modules' constructs still work | `rakupp bin/rakuglaze` in the rakuglaze checkout, with the new binary running it — seconds, so after every change (**G**) |
 | the interpreter, and you want to know whether Roast's features survive other scripts and Unicode operators | `nice build/rakupp tools/run-fatroast.raku -j2` with FatRoast checked out at `~/fatroast`; read the `.lost` lists, and with `--engine=build/rakupp,rakudo` the `.diff` lists (**H**) |
+| a built-in type, an operator or dispatch, and you want to know whether the rule holds beyond the tested values | `rakupp run.raku --seed=20261219` in the RakuLaws checkout, with the new binary running it; compare the broken laws with those before the change (**I**) |
+| the interpreter, and you want its standing beside Rakudo, mutsu and microraku | `rakupp bench.raku SUITE --rounds=3`, then `rakupp report.raku`, in the raku-bench checkout (**J**) |
 | the highlighter (`src/Highlight.cpp`) | run FatRoast's tests under the new binary — its edits are placed by the highlighter's tokens; if token boundaries moved, regenerate its `fat/` with `fatten` and read the diff (**H**) |
 | anything, and you want to know what it broke in the wild | read [eye.raku.online](https://eye.raku.online/) — the week's regressions and the ranked mismatch clusters are the fix-session worklist (**D**) |
 | the interpreter, at release time | re-run both benchmark harnesses and update BENCHMARKS.md — every release, not just when a kernel looks moved (**A.5**) |
