@@ -20,6 +20,9 @@
 // plain negative char (a byte >= 0x80 passed unsanitized) classifies false /
 // maps to itself rather than being undefined behavior.
 #pragma once
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 
 namespace ascii {
 
@@ -36,5 +39,35 @@ constexpr int iscntrl(int c)  { return (c >= 0 && c <= 0x1F) || c == 0x7F; }
 constexpr int ispunct(int c)  { return isgraph(c) && !isalnum(c); }
 constexpr int tolower(int c)  { return isupper(c) ? c + ('a' - 'A') : c; }
 constexpr int toupper(int c)  { return islower(c) ? c - ('a' - 'A') : c; }
+
+// How many of the first `n` bytes come before the first that is not ASCII,
+// eight at a time.
+inline size_t run(const char* p, size_t n) {
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t w;
+        std::memcpy(&w, p + i, 8);
+        if (w & 0x8080808080808080ULL) break;   // a high bit somewhere in this word
+    }
+    for (; i < n; i++) if ((unsigned char)p[i] & 0x80) break;
+    return i;
+}
+// A whole ASCII text's case. The loop is asked to be vectorized: a release build
+// is guided by a profile (tools/pgo-build.raku), and where the training runs
+// change little text the compiler takes such a loop for cold and leaves it a
+// byte at a time, 2.5 times slower.
+#if defined(__clang__)
+#  define RAKUPP_VECTORIZE _Pragma("clang loop vectorize(enable)")
+#else
+#  define RAKUPP_VECTORIZE
+#endif
+inline void upcase(char* p, size_t n) {
+    RAKUPP_VECTORIZE
+    for (size_t i = 0; i < n; i++) p[i] = (char)toupper((unsigned char)p[i]);
+}
+inline void downcase(char* p, size_t n) {
+    RAKUPP_VECTORIZE
+    for (size_t i = 0; i < n; i++) p[i] = (char)tolower((unsigned char)p[i]);
+}
 
 } // namespace ascii

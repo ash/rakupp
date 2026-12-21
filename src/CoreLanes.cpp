@@ -102,6 +102,7 @@ void strWords(std::string_view s, long long limit, ValueList& out) {
         const size_t start = i;
         while (i < n) {                                    // take the word
             const unsigned char c = (unsigned char)s[i];
+            if ((unsigned char)(c - 0x21) < 0x5E) { i++; continue; }   // (a visible ASCII character: no space among them)
             if (c < 0x80) { if (asciiSpace(c)) break; i++; }
             else { if (spaceAt(s, i, adv)) break; i += adv; }
         }

@@ -2827,18 +2827,9 @@ std::vector<uint32_t> utf8cp(std::string_view s) {
 // How many leading bytes of `s` are plain ASCII, looking at no more than
 // `limit` of them. Where the run reaches, a codepoint index IS a byte index,
 // which is what lets the nqp string ops skip utf8cp() altogether — see the
-// comment above their cases in rtNqpOp. Eight bytes at a time: these ops are
-// how pure-Raku tokenizers walk text, so this runs once per character scanned.
-size_t asciiRun(std::string_view s, size_t limit) {
-    size_t n = std::min(limit, s.size()), i = 0;
-    for (; i + 8 <= n; i += 8) {
-        uint64_t w;
-        std::memcpy(&w, s.data() + i, 8);
-        if (w & 0x8080808080808080ULL) break;   // a high bit somewhere in this word
-    }
-    for (; i < n; i++) if ((unsigned char)s[i] & 0x80) break;
-    return i;
-}
+// comment above their cases in rtNqpOp. Eight bytes at a time (ascii::run): these
+// ops are how pure-Raku tokenizers walk text, so this runs once per character scanned.
+size_t asciiRun(std::string_view s, size_t limit) { return ascii::run(s.data(), std::min(limit, s.size())); }
 bool allAscii(std::string_view s) { return asciiRun(s, s.size()) == s.size(); }
 
 // The same three questions, answered once per string instead of once per
@@ -3174,8 +3165,8 @@ std::string mapCase(const std::string& s, int kind, int tcMode) {
             return r;
         }
         if (kind == 0 || kind == 3)                                                   // 0 = lc; 3 = fc, which
-             for (char& c : r) c = (char)ascii::tolower((unsigned char)c);            // folds to lower in ASCII
-        else for (char& c : r) c = (char)ascii::toupper((unsigned char)c);            // 1 = uc, 2 = tc
+             ascii::downcase(r.data(), r.size());                                     // folds to lower in ASCII
+        else ascii::upcase(r.data(), r.size());                                       // 1 = uc, 2 = tc
         return r;
     }
     auto cps = utf8cp(s);

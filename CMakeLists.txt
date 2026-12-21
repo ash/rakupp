@@ -51,6 +51,34 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# Profile-guided optimization, for release builds (tools/pgo-profile.sh makes the
+# profile; docs/dev/findings/pgo-2026-12-21 has the numbers: the workloads take a
+# fifth less time). Off by default: a profile fits the commit it was made from.
+option(RAKUPP_PGO_GENERATE "Instrument rakupp to write a profile (Clang)" OFF)
+set(RAKUPP_PGO_PROFILE "" CACHE FILEPATH "Optimize with this .profdata file (Clang)")
+if(RAKUPP_PGO_GENERATE OR RAKUPP_PGO_PROFILE)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR MSVC)
+    message(FATAL_ERROR "RAKUPP_PGO_* needs Clang: other compilers have other profile formats")
+  endif()
+  if(RAKUPP_PGO_GENERATE AND RAKUPP_PGO_PROFILE)
+    message(FATAL_ERROR "RAKUPP_PGO_GENERATE makes a profile and RAKUPP_PGO_PROFILE uses one: pick one")
+  endif()
+  if(RAKUPP_PGO_GENERATE)
+    # (the directory takes what a run without LLVM_PROFILE_FILE writes: a test may
+    # start a rakupp in an empty environment)
+    add_compile_options("-fprofile-generate=${CMAKE_BINARY_DIR}/profraw")
+    add_link_options("-fprofile-generate=${CMAKE_BINARY_DIR}/profraw")
+  else()
+    if(NOT EXISTS "${RAKUPP_PGO_PROFILE}")
+      message(FATAL_ERROR "RAKUPP_PGO_PROFILE: no file ${RAKUPP_PGO_PROFILE}")
+    endif()
+    # (a function that differs from the one profiled, as an #if for the other
+    # architecture makes it, is built without a profile: no cause for a warning)
+    add_compile_options("-fprofile-use=${RAKUPP_PGO_PROFILE}" -Wno-profile-instr-out-of-date
+                        -Wno-profile-instr-unprofiled -Wno-backend-plugin)
+  endif()
+endif()
+
 if(MSVC)
   # Static CRT (/MT) by default: `--exe` compiles user programs with /MT and
   # links them against rakupp_rt.lib, so the library must match or every link

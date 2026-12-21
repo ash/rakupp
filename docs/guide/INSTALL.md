@@ -530,6 +530,18 @@ compilers, `-j 8` brings it to about 25 s; the floor is the longest single
 file, `src/InterpreterCore.cpp`, at about 20 s. A bare `-j`, with no number,
 starts every compile at once under the default Makefiles generator.
 
+With Clang, a profile-guided build runs ordinary programs about a fifth faster,
+as the macOS release does. It takes a second build and a run of the regression
+tests, from the top of the checkout (a little over two minutes on an Apple M4):
+
+```sh
+sh tools/pgo-profile.sh rakupp.profdata
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_PGO_PROFILE="$PWD/rakupp.profdata"
+cmake --build build -j 4
+```
+
+A profile fits the source it was made from: make it again when you update.
+
 On Windows (MSVC), build from a *Developer Command Prompt* and pass the
 configuration to the build step — the Visual Studio generator is
 multi-config, so `-DCMAKE_BUILD_TYPE` alone is not enough:

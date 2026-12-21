@@ -63,8 +63,9 @@ jobs:
     # 2026-11 the green macOS and linux-x86_64 legs took 41-45 minutes (a
     # 12-17 minute build, a 15-19 minute example suite), and 45 cancelled the
     # macOS leg of 7279c977 in its Unicode oracle gate. 60, as linux-musl and
-    # linux-riscv64 have, still ends a hang within the hour.
-    timeout-minutes: 60
+    # linux-riscv64 have, still ends a hang within the hour. The macOS leg of a
+    # tag or a manual run makes a PGO profile first (below), hence its 90.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -99,9 +100,26 @@ jobs:
       # Built on every push rather than only on tags, deliberately: a shared
       # build that breaks would otherwise stay hidden until the tag, which is
       # the shape of failure v3.0.0 shipped.
+      #
+      # What ships for macOS is profile-guided: the workloads take a fifth less
+      # time (docs/dev/findings/pgo-2026-12-21). The profile is made here, from
+      # this commit, by an instrumented arm64 build that runs t/regression; both
+      # halves of the universal binary use it. It is a second build of rakupp and
+      # a test run, too much for every push, so only a tag and a manual run
+      # (workflow_dispatch) make one. Run this workflow by hand before tagging:
+      # that is the only other time these lines are tried. Everything below then
+      # tests the profile-guided binary, the one that is packaged.
+      - name: Make the PGO profile (macOS, a tag or a manual run)
+        if: runner.os == 'macOS' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        run: |
+          sh tools/pgo-profile.sh "$RUNNER_TEMP/rakupp.profdata"
+          rm -rf build-pgo-gen
+          echo "RAKUPP_PGO_PROFILE=$RUNNER_TEMP/rakupp.profdata" >> "$GITHUB_ENV"
+
       - name: Configure (macOS universal)
         if: runner.os == 'macOS'
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_BUILD_SHARED=ON "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRAKUPP_BUILD_SHARED=ON "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 "-DRAKUPP_PGO_PROFILE=${RAKUPP_PGO_PROFILE:-}"
 
       # Clang, not GCC: on rakupp's tree-walker Clang -O3 measures 1.2-2.0x
       # faster than GCC across the whole bench suite (fib +28%, loopsum +46%;

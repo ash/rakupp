@@ -68,3 +68,7 @@ bindings/python/build/
 /showcase/fourier/build/
 /showcase/orbits/build/
 dist-wheel/
+
+# Profile-guided builds (tools/pgo-profile.sh)
+*.profraw
+*.profdata

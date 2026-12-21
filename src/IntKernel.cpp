@@ -3404,10 +3404,7 @@ int64_t nextFn(const KNode*, int64_t*, KRun& R) { R.next = true; return 0; }
 // NFC(l ~ r): text that is all ASCII joins to itself, and the rest is
 // renormalized where the two meet (nfcAppend). `~=` appends an ASCII right
 // side in place, as the generic path does.
-inline bool allAscii(const std::string& s) {
-    for (unsigned char c : s) if (c >= 0x80) return false;
-    return true;
-}
+inline bool allAscii(const std::string& s) { return ascii::run(s.data(), s.size()) == s.size(); }
 const std::string& svarFn(const KNode* n, int64_t*, KRun& R) { return R.sfr[n->slot]; }
 const std::string& slitFn(const KNode* n, int64_t*, KRun&) { return *n->str; }
 const std::string& scatFn(const KNode* n, int64_t* fr, KRun& R) {
@@ -3604,7 +3601,7 @@ const std::string& caseFn(const KNode* n, int64_t* fr, KRun& R) {
     const std::string& s = srun(n->a, fr, R);
     if (!allAscii(s)) { R.bail = true; return out; }
     if (&s != &out) out = s;
-    for (char& ch : out) ch = UP ? (char)ascii::toupper((unsigned char)ch) : (char)ascii::tolower((unsigned char)ch);
+    UP ? ascii::upcase(out.data(), out.size()) : ascii::downcase(out.data(), out.size());
     return out;
 }
 // `.substr(FROM)` / `.substr(FROM, CHARS)` of plain text (see KConts::sinfo);
