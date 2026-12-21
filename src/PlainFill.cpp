@@ -1,7 +1,7 @@
 // PlainFill.cpp — the default construction of a plain class, planned once
 //
 // `Point.new(x => 1, y => 2)` on a class of plain `has $.x` attributes is, in
-// the end, two values stored under two names. runAttrDefaults (MethodCallPart2.cpp)
+// the end, two values stored under two names. runAttrDefaults (Construct.cpp)
 // reaches that through the ancestor walk, the named-argument table, the BUILD
 // question per level, the store key per attribute and the checks a typed,
 // defaulted, `@`/`%` or trait-carrying attribute needs: about 2,000

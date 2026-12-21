@@ -13,6 +13,7 @@ CallCheck.cpp 6
 Cnp.cpp 2
 Codegen.cpp 26
 CompileTime.cpp 2
+Construct.cpp 1
 DocLinks.cpp 13
 HeldPlaces.cpp 3
 Highlight.cpp 7
@@ -33,7 +34,7 @@ Lint.cpp 3
 MethodCallEntry.cpp 4
 MethodCallPart1b.cpp 6
 MethodCallPart1c.cpp 3
-MethodCallPart2.cpp 24
+MethodCallPart2.cpp 22
 MethodCallPart3.cpp 14
 MethodCallTail.cpp 15
 ModuleScan.cpp 1

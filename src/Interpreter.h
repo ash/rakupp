@@ -3489,7 +3489,7 @@ public:
     // Run the object-construction protocol over the invocant's MRO, least-derived
     // first: each class's own BUILD, then `afterBuild` for that class (the
     // `is required` check), then that class's own TWEAK. As Rakudo's BUILDALL
-    // does. See the definition in MethodCallPart2.cpp.
+    // does. See the definition in Construct.cpp.
     void runBuildChain(ClassInfo* ci, const Value& self, const ValueList& args,
                        BuildStep afterBuild);
     // …and the six construction paths with no `is required` check to interleave
@@ -4230,7 +4230,7 @@ public:
     unsigned retFastParent(const Callable& c, const std::string& base);   // …for a parent type or role of a core value (RetFast.cpp)
     static unsigned retFastPlainKind(const Value& v);                     // which plain core value `v` is, 0 for none
     // the default constructor's build: attributes, argument checks, BUILD/TWEAK
-    // (MethodCallPart2.cpp)
+    // (Construct.cpp)
     // (`into`: the object to build, a fresh one when null)
     Value constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueList& args, const std::string& nb, PRef<ObjectData> into = nullptr);
     // `$obj.BUILDALL(@positionals, %named)`, Mu's: the default construction

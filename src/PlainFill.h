@@ -50,7 +50,7 @@ inline bool plainFillKindIs(char kind, const Value& v) {
 }
 
 // What a typed or untyped `@`/`%` attribute of `ci` holds once it is given `v`,
-// as runAttrDefaults' typedContainer makes it (MethodCallPart2.cpp)
+// as runAttrDefaults' typedContainer makes it (Construct.cpp)
 Value fillContainer(Interpreter& I, Value v, const ClassAttr& at, ClassInfo* ci);
 // The plan for `ci`, a class plainNewClass answered 1 for. Never null.
 const PlainFill* plainFillPlan(ClassInfo& ci);
