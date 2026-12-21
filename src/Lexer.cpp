@@ -405,6 +405,9 @@ static std::string applyRakudoFudge(const std::string& src) {
 Lexer::Lexer(std::string src, bool honourFudge)
     : src_(nfcNormalize(honourFudge ? applyRakudoFudge(std::move(src)) : std::move(src))) {
     if (src_.find("RAT-OVERFLOW") != std::string::npos) ratnum::overflowNamed = true;   // RatNum.h
+    // a byte-order mark before the program is no part of it (blanked, so
+    // every offset after it stays where it was)
+    if (src_.compare(0, 3, "\xEF\xBB\xBF") == 0) src_.replace(0, 3, "   ");
     scanUserOps();
 }
 
@@ -739,6 +742,7 @@ static std::string uniDelimCloser(const std::string& D) {
     if (cp == 0x2018 || cp == 0x201A) cc = 0x2019;
     else if (cp == 0x201C || cp == 0x201E) cc = 0x201D;
     else if (cp == 0xAB) cc = 0xBB; // « … » (an initial quote, not Ps)
+    else if (cp == 0x2039) cc = 0x203A; // ‹ … ›, the single guillemets, likewise
     else if (uniGeneralCategory(cp) == "Ps" || cp == 0x301D) {
         // The closer is the MIRRORED glyph, not blindly cp+1: the tick
         // brackets cross over (⦍ U+298D closes with ⦐ U+2990, ⦏ U+298F
@@ -1330,9 +1334,10 @@ void Lexer::skipWhitespaceAndComments() {
             };
             auto embCommentAt = [&](int off) -> bool {
                 if (!(peek(off) == '#' && peek(off + 1) == '`')) return false;
-                if (peek(off + 2) == '(' || peek(off + 2) == '[' || peek(off + 2) == '{') return true;
-                uint32_t cp; int dl;
-                return uniOpenAt(pos_ + off + 2, cp, dl);
+                if (peek(off + 2) == '(' || peek(off + 2) == '[' || peek(off + 2) == '{' || peek(off + 2) == '<') return true;
+                uint32_t cp = 0; int dl;
+                if (uniOpenAt(pos_ + off + 2, cp, dl)) return true;
+                return cp == 0xAB || cp == 0x2039;   // « and ‹ open one too (Pi, not Ps)
             };
             // zero-width unspace before a postfix dot: `"xxxxxx"\.chars`
             if (peek(1) == '.' && !ascii::isdigit((unsigned char)peek(2))) {
@@ -1344,7 +1349,12 @@ void Lexer::skipWhitespaceAndComments() {
             // calls: `abs\(42)`, `A::foo\(42)`. Anywhere else (`f(\(1))`,
             // `= \(1)`) the backslash makes a Capture, so the byte before it
             // decides.
-            if (peek(1) == '(' && pos_ > 0 &&
+            // (…and so before a postfix `++`/`--` or a `«…»` subscript: `$x\++`,
+            // `%h\«b»`)
+            const bool postfixNext = peek(1) == '(' || (peek(1) == '+' && peek(2) == '+') ||
+                                     (peek(1) == '-' && peek(2) == '-') ||
+                                     ((unsigned char)peek(1) == 0xC2 && (unsigned char)peek(2) == 0xAB);
+            if (postfixNext && pos_ > 0 &&
                 (rakuIdentCont(src_[pos_ - 1]) || src_[pos_ - 1] == ')' || src_[pos_ - 1] == ']')) {
                 advance(); // backslash only; the '(' stays tight
                 unspaceEnd_ = pos_;
@@ -1401,11 +1411,12 @@ void Lexer::skipWhitespaceAndComments() {
                     if (embCommentAt(0)) {
                         const int startLine = line_;
                         advance(); advance(); // # `
-                        uint32_t ucp; int udl;
-                        if (uniOpenAt(pos_, ucp, udl)) {
+                        uint32_t ucp = 0; int udl = 0;
+                        const bool uop = uniOpenAt(pos_, ucp, udl);
+                        if (uop || ucp == 0xAB || ucp == 0x2039) {
                             // its closer is the mirrored glyph (U+301D 〝, which has
                             // none, closes with 〞 — the next codepoint — only)
-                            int32_t mir = uniBidiMirror(ucp);
+                            int32_t mir = ucp == 0xAB ? 0xBB : ucp == 0x2039 ? 0x203A : uniBidiMirror(ucp);
                             auto enc = [](uint32_t cc) {
                                 std::string o;
                                 if (cc < 0x800) { o += (char)(0xC0 | (cc >> 6)); o += (char)(0x80 | (cc & 0x3F)); }
@@ -1427,7 +1438,7 @@ void Lexer::skipWhitespaceAndComments() {
                             if (d > 0) runawayTerm(close1, open, startLine);
                             continue;
                         }
-                        char ob = peek(), cb = ob == '(' ? ')' : ob == '[' ? ']' : '}';
+                        char ob = peek(), cb = ob == '(' ? ')' : ob == '[' ? ']' : ob == '<' ? '>' : '}';
                         int d = 0;
                         do { if (peek() == ob) d++; else if (peek() == cb) d--; advance(); }
                         while (d > 0 && !eof());
@@ -1459,7 +1470,7 @@ void Lexer::skipWhitespaceAndComments() {
                 uint32_t cp = b0 & (0xFF >> (dlen + 1));
                 for (size_t k = 1; k < dlen; k++) cp = (cp << 6) | ((unsigned char)peek(2 + k) & 0x3F);
                 int32_t mir = -1;
-                if (cp == 0xAB || uniGeneralCategory(cp) == "Ps") mir = uniBidiMirror(cp);
+                if (cp == 0xAB || cp == 0x2039 || uniGeneralCategory(cp) == "Ps") mir = uniBidiMirror(cp);
                 if (mir < 0 && uniGeneralCategory(cp) == "Ps") mir = (int32_t)cp + 1;
                 if (mir >= 0) {
                     const int startLine = line_;
@@ -1963,7 +1974,18 @@ void Lexer::runawayQuote(const char* construct, const char* finalDelim, int star
     throw e;
 }
 
+// How many q/qq/Q forms (not m, rx, s or tr) are being lexed now: one left
+// open is X::Comp::AdHoc in Rakudo rather than FailGoal
+static thread_local int tQuoteWordDepth = 0;
+
 void Lexer::runawayTerm(const std::string& close, const std::string& open, int startLine) const {
+    if (tQuoteWordDepth > 0) {
+        ParseError e("Couldn't find terminator " + close + " (corresponding " + open +
+                         " was at line " + std::to_string(startLine) + ")",
+                     line_, "X::Comp::AdHoc", {});
+        e.atEof = true;
+        throw e;
+    }
     // Rakudo's X::Comp::FailGoal: `dba` names the construct by its opener,
     // `goal` is what would have closed it (the low curly quote „ closes with
     // either of two, hence the class). Still an end-of-input error, so the REPL
@@ -2137,17 +2159,27 @@ Token Lexer::lexQuoted(char quote) {
                         char close = closes[pp - opens];
                         for (size_t j = 0; j <= k; j++) advance(); // consume q[q] + opening bracket
                         if (!sqInterp) { raw = escInterp(raw); sqInterp = true; }
+                        // the fragment goes in as the code it is, a `{qq[…]}` block,
+                        // so it ends where its bracket does: `'a\qq[$x]b'` is a5b,
+                        // not a read of `$xb`
+                        raw += k == 2 ? "{qq" : "{q";
+                        raw += open;
                         int depth = 1;
                         while (!eof() && depth > 0) {
                             char b = peek();
                             if (b == open) depth++;
                             else if (b == close && --depth == 0) { advance(); break; }
-                            raw += advance(); // fragment text stays raw for the interp parser
+                            raw += advance();
                         }
+                        raw += close;
+                        raw += '}';
                         continue;
                     }
                 }
                 // single quotes: only \' and \\ are special
+                // (an escaped backslash before a q is text: `'\\qq[x]'` is \qq[x],
+                // so the string is an interpolating one now, where it shows as text)
+                if (n == '\\' && peek(1) == 'q' && !sqInterp) { raw = escInterp(raw); sqInterp = true; }
                 if (n == '\'' || n == '\\') { litAppend(advance()); }
                 else { raw += sqInterp ? "\\\\" : "\\"; }
             } else {
@@ -2624,6 +2656,13 @@ bool Lexer::tryQuoteForm(Token& out) {
     bool isTrans = (w == "tr" || w == "TR");
     bool isWords = (w == "qw" || w == "Qw" || w == "Qww" || w == "qqw" || w == "qww" || w == "qqww"); // word-list quotes
     bool isExec = (w == "qx" || w == "qqx" || w == "Qx"); // shell-execute quotes: qx/env/
+    // a q, qq or Q form left open is Rakudo's plain panic (X::Comp::AdHoc);
+    // a bare '…' or "…" left open is X::Comp::FailGoal (runawayTerm)
+    struct QuoteWordScope {
+        int& d; bool on;
+        QuoteWordScope(int& dd, bool o) : d(dd), on(o) { if (on) d++; }
+        ~QuoteWordScope() { if (on) d--; }
+    } quoteWordScope(tQuoteWordDepth, !isRegex && !isSubst && !isTrans);
     // Q-shorthands: Qs/Qa/Qh/Qc/Qb/Qq — `Q` with one feature adverb glued on
     const std::string word0 = w;   // as written: `qb`, before the shorthand is unfolded
     std::string shortAdv;
@@ -2680,6 +2719,9 @@ bool Lexer::tryQuoteForm(Token& out) {
     // if the delims are parens'` (S05-metasyntax/regex.t), and
     // `ok ss (foo) = 'bar'` in S05-substitution/subst.t.
     if (p < src_.size() && src_[p] == '(') return false;
+    // …nor the closer of the « » word list the word stands in: `«a q»` is
+    // the words a and q
+    if (guilleWords_ > 0 && src_.compare(p, guilleClose_.size(), guilleClose_) == 0) return false;
     // …nor is an apostrophe that an identifier character follows: it joins the
     // NAME, as `don't` does, so `qq'a {1} b'` is the identifier `qq'a`
     if (p + 1 < src_.size() && src_[p] == '\'' &&
@@ -2689,9 +2731,12 @@ bool Lexer::tryQuoteForm(Token& out) {
     // whitespace before/between adverbs is allowed (`q :w /a b/`); a quote form
     // only commits if a delimiter follows, so a stray `q :foo` still falls back
     std::string adverbs;
+    // (a q, qq or Q may have a line end there too, as before its delimiter)
     auto skipWsBeforeAdverb = [&]() {
         size_t ws = p;
-        while (ws < src_.size() && (src_[ws] == ' ' || src_[ws] == '\t')) ws++;
+        const bool nlOk = w == "q" || w == "qq" || w == "Q";
+        while (ws < src_.size() && (src_[ws] == ' ' || src_[ws] == '\t' ||
+                                    (nlOk && (src_[ws] == '\n' || src_[ws] == '\r')))) ws++;
         if (ws > p && ws + 1 < src_.size() && src_[ws] == ':' &&
             (ascii::isalpha((unsigned char)src_[ws + 1]) || src_[ws + 1] == '!')) p = ws;
     };
@@ -3071,7 +3116,8 @@ bool Lexer::tryQuoteForm(Token& out) {
         if (!std::strchr("^$%@&=?*+;.,\"`", dc) || dc == '\0') return false;
         if (dc == '=' && p + 1 < src_.size() && (src_[p + 1] == '>' || src_[p + 1] == '=')) return false;
         size_t need = isSubst ? 2 : 1, q = p + 1;
-        for (; q < src_.size() && src_[q] != '\n' && need; q++) {
+        // (a q-form's text may run over lines: `q,two\nlines,`)
+        for (; q < src_.size() && (qForm || src_[q] != '\n') && need; q++) {
             if (src_[q] == '\\') { q++; continue; }
             if (src_[q] == dc) need--;
         }
@@ -3589,7 +3635,19 @@ bool Lexer::tryQuoteForm(Token& out) {
     }
     // `q…` has single-quote semantics: collapse \\ → \ and \<delimiter> → <delimiter>
     // (qq handles escapes at interpolation time; Q leaves everything literal).
-    if (w == "q") raw = qUnescape(raw, dS, closeS);
+    // (an escaped backslash before a q, `q[a\\qq[x]]`, is text, so with no
+    // real `\q…` escape beside it the string is read for none later)
+    bool qTextOnly = false;
+    if (w == "q") {
+        bool cookedQ = false, realQ = false;
+        for (size_t k = 0; k + 1 < raw.size(); k++)
+            if (raw[k] == '\\') {
+                if (raw[k + 1] == '\\') { if (k + 2 < raw.size() && raw[k + 2] == 'q') cookedQ = true; k++; }
+                else if (raw[k + 1] == 'q') realQ = true;
+            }
+        qTextOnly = cookedQ && !realQ;
+        raw = qUnescape(raw, dS, closeS);
+    }
     // `qq{…}` — with `{}` as the DELIMITER, a nested `{block}` is literal text
     // (only $/@/% still interpolate); so it is under `qq:c{…}` above. A doubled
     // `qq{{…}}` interpolates its single-brace blocks again.
@@ -3597,6 +3655,7 @@ bool Lexer::tryQuoteForm(Token& out) {
     out = make(interp ? Tok::StrInterp : Tok::StrLit, raw);
     // a bare `Q…` is fully RAW: no embedded `\q…[…]` escape is read in it later
     if (w == "Q" && shortAdv.empty() && adverbs.find_first_not_of(' ') == std::string::npos) out.text2 = "Q";
+    if (qTextOnly && !interp) out.text2 = "Q";
     // q:o/…/ and q:format/…/ (6.e) build a Format object, not a plain string.
     if (adverbs.find(":o ") != std::string::npos || adverbs.find(":format ") != std::string::npos)
         out.flag = true;
@@ -3809,11 +3868,13 @@ Token Lexer::lexIdentOrVar() {
         advance(); // v (not stored)
         for (;;) {
             while (ascii::isdigit((unsigned char)peek()) || peek() == '*' ||
-                   ascii::islower((unsigned char)peek())) ver += advance();
-            // a dotted part continues the version if it's digits/'*' or a LOWERCASE
-            // alpha run (v6.c); `.WHAT` and friends stay method calls
+                   ascii::isalpha((unsigned char)peek()) || peek() == '_') ver += advance();
+            // a dotted part continues the version if it's digits, '*' or any
+            // word, as Rakudo reads it: `v6.e.PREVIEW`, `v1.2._.01`, and so
+            // `v1.2.WHAT` is the version v1.2.WHAT there too (method calls on a
+            // version literal need parentheses)
             if (peek() == '.' && (ascii::isdigit((unsigned char)peek(1)) || peek(1) == '*' ||
-                                  ascii::islower((unsigned char)peek(1))))
+                                  ascii::isalpha((unsigned char)peek(1)) || peek(1) == '_'))
                 ver += advance();
             else break;
         }
@@ -4633,6 +4694,11 @@ Token Lexer::lexOperator(bool termBefore) {
                 size_t gt = s.find('>', 1);
                 if (gt != std::string::npos) s = s.substr(0, gt);
             }
+            // …and tight after a term, `<->` is no pointy block: `%h<->` is
+            // the key "-", a word list opened by the `<` alone
+            if (s == "<->" && termBefore && pos_ > 0 && src_[pos_ - 1] != ' ' && src_[pos_ - 1] != '\t' &&
+                src_[pos_ - 1] != '\n')
+                s = "<";
             for (size_t k = 0; k < s.size(); k++) advance();
             if (s == "=>") return make(Tok::FatArrow, s);
             // bitwise/shift compound assigns: +|= +&= +^= ?^= +<= +>= …
@@ -4716,6 +4782,16 @@ static bool angleTermContext(const std::vector<Token>& out) {
         case Tok::Comma: case Tok::Semicolon: case Tok::FatArrow:
             return true;
         case Tok::Op:
+            // `!` in prefix position is the negation of a word list: `!<a b>`
+            // (what came before it decides, by these same rules; the function
+            // reads two tokens back at most)
+            // (tight on a name it is no prefix: `2 R!< 3` is the reversed !<)
+            if (pv.text == "!") {
+                const size_t n = out.size() - 1;
+                if (n > 0 && !pv.spaceBefore && out[n - 1].kind == Tok::Ident) return false;
+                std::vector<Token> pre(out.begin() + (n > 2 ? n - 2 : 0), out.begin() + n);
+                return angleTermContext(pre);
+            }
             // after an infix a term follows; postfix ops/closers mean a term
             // ended, and `!` composes a negated comparison (`3 !< 3`)
             return pv.text != "++" && pv.text != "--" && pv.text != "!" &&
@@ -4859,6 +4935,7 @@ void Lexer::tokenizeImpl(std::vector<Token>& out) {
             if (eof()) runawayTerm("\xEF\xBD\xA3", "\xEF\xBD\xA2", startLine);
             advance(); advance(); advance(); // ｣
             Token ct = make(Tok::StrLit, raw);
+            ct.text2 = "Q";   // as Q[…]: a `\qq[…]` in it is text
             ct.spaceBefore = spaced;
             out.push_back(ct);
             continue;
@@ -5598,6 +5675,24 @@ void Lexer::tokenizeImpl(std::vector<Token>& out) {
             if (wide) t.text2 = src_.substr(tokStart, pos_ - tokStart);
         }
         t.spaceBefore = spaced;
+        // The meta-operator S (sequential) changes nothing in a one-threaded
+        // run, and R twice turns back: `[S+]`, `3 RS- 1` and `RR-` are `+`,
+        // `R-` and `-`. Only for a name of meta letters glued to an operator,
+        // where an operator goes (or just inside `[` / `[\`, a reduction).
+        if (t.kind == Tok::Ident && t.text.size() <= 4 && pos_ < src_.size() &&
+            angleWords_ == 0 && guilleWords_ == 0 &&   // (`<S>` is the word S)
+            t.text.find_first_not_of("RSXZ") == std::string::npos &&
+            (t.text.find('S') != std::string::npos || t.text.find("RR") != std::string::npos) &&
+            std::strchr("+-*/~%<>=!?^&|.x", src_[pos_]) && !out.empty() &&
+            src_.compare(pos_, 2, "??") != 0 &&   // (`S??` stays, for the error to name)
+            (!regexContext(out) || out.back().kind == Tok::LBracket ||
+             (out.back().text == "\\" && out.size() > 1 && out[out.size() - 2].kind == Tok::LBracket))) {
+            std::string m;
+            for (char ch : t.text) if (ch != 'S') m += ch;
+            for (size_t k; (k = m.find("RR")) != std::string::npos;) m.erase(k, 2);
+            if (m.empty()) continue;
+            t.text = m;
+        }
         out.push_back(std::move(t)); // t is dead after this (heredoc bookkeeping reads `out`)
         if (heredocPending_) { // a q:to/MARKER/ was just lexed
             pendingHeredocs_.emplace_back(heredocMarker_, out.size() - 1, heredocInterp_);

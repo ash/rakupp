@@ -2780,6 +2780,20 @@ ExprPtr Parser::parseExpr(int minbp) {
                 lhs = std::move(as);
                 continue;
             }
+            // `2 R!< 3` — R on a negated comparison, the `!` lexed apart
+            if (!base.valid && peek().text == "!" && (peek(2).kind == Tok::Op || peek(2).kind == Tok::Ident) && !peek(2).spaceBefore) {
+                InfixInfo neg = classifyInfix(peek(2));
+                if (neg.valid && neg.lbp == BP_COMPARE && neg.lbp >= minbp) {
+                    advance(); advance();   // R !
+                    std::string baseOp = "!" + writtenOp(advance());
+                    auto bin = std::make_unique<Binary>();
+                    bin->op = "R" + baseOp;
+                    bin->lhs = std::move(lhs);
+                    bin->rhs = parseExpr(neg.lbp + 1);
+                    lhs = std::move(bin);
+                    continue;
+                }
+            }
             if (base.valid && base.lbp >= minbp) {
                 advance(); // R
                 std::string baseOp = writtenOp(advance());
@@ -6826,7 +6840,16 @@ ExprPtr Parser::parseColonPair() {
             uint32_t cp = b0 < 0x80 ? b0 : (b0 & (0xFF >> (len + 1)));
             for (int k = 1; k < len && bi + k < digits.size(); k++) cp = (cp << 6) | ((unsigned char)digits[bi + k] & 0x3F);
             bi += len;
-            if (cp == '_') continue;
+            // an underscore stands between two digits only: `:8<1_0>`, never
+            // `:8<_10>`, `:8<1__0>`, `:8<10_>` or beside the point
+            if (cp == '_') {
+                const char before = biStart ? digits[biStart - 1] : '_';
+                const char after = bi < digits.size() ? digits[bi] : '_';
+                if (before == '_' || before == '.' || after == '_' || after == '.')
+                    throw ParseError("Malformed radix number", cur().line,
+                                     "X::Syntax::Malformed", {{"what", "radix number"}});
+                continue;
+            }
             if (cp == '.' && !infrac) { infrac = true; continue; }
             long long d = -1;
             char fw = (cp >= 0xFF21 && cp <= 0xFF3A) ? (char)('A' + cp - 0xFF21)
@@ -7712,7 +7735,9 @@ ExprPtr Parser::parsePrimary() {
                                     jn->args.push_back(std::make_unique<StrLit>(" "));
                                     parts.push_back(std::move(jn));
                                 }
-                                else if (qq || sOnly) parts.push_back(parseInterpString(inner));
+                                // (`\q:s{…}` interpolates the scalars and nothing else)
+                                else if (sOnly) parts.push_back(parseInterpString("\x02s\x02" + inner));
+                                else if (qq) parts.push_back(parseInterpString(inner));
                                 else parts.push_back(std::make_unique<StrLit>(inner));
                                 any = true; i = k; continue;
                             }
@@ -13603,7 +13628,9 @@ StmtPtr Parser::parseSubset() {
     auto sd = std::make_unique<SubsetDecl>();
     const size_t subsetTok = pos_ > 0 ? pos_ - 1 : pos_;
     if (isKind(Tok::Ident)) sd->name = advance().text;
-    if (!sd->name.empty()) declTypeNames_.insert(sd->name);
+    // `subset :: of Int where …` has no name: Rakudo calls it <anon>
+    else if (isOp("::")) { advance(); sd->name = "<anon>"; sd->isAnon = true; }
+    if (!sd->name.empty() && !sd->isAnon) declTypeNames_.insert(sd->name);
     // `of` and traits come in EITHER order — Cro writes `of Str is export`,
     // JSON::Class writes `is export of Mu` — and a trait may carry a tag list
     // (`is export(:TAG)`), which must be consumed with it or it desyncs the

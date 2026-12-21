@@ -3000,12 +3000,13 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
                 for (auto& kv : e.exAttrs)   // (the same complaint made twice: `42:a:b`)
                     if (kv.first == "sorrow-twice") arr.arr()->push_back(mk(stype, smsg, swhat, nullptr, nullptr, sline));
                 ga.emplace_back("sorrows", arr);
-                if (!ptype.empty()) ga.emplace_back("panic", mk(ptype, pmsg.empty() ? e.what() : pmsg, pwhat, &ppre, &ppost, pline));
-                if (!wmsg.empty()) {
-                    Value wa = Value::array(); wa.isList = true;
-                    wa.arr()->push_back(mk("X::Comp::AdHoc", wmsg, ""));
-                    ga.emplace_back("worries", wa);
-                }
+                // (every group has a panic and worries, if only Any and an
+                // empty list, as Rakudo's does)
+                ga.emplace_back("panic", ptype.empty() ? Value::typeObj("Any")
+                                       : mk(ptype, pmsg.empty() ? e.what() : pmsg, pwhat, &ppre, &ppost, pline));
+                Value wa = Value::array(); wa.isList = true;
+                if (!wmsg.empty()) wa.arr()->push_back(mk("X::Comp::AdHoc", wmsg, ""));
+                ga.emplace_back("worries", wa);
                 throwTypedV("X::Comp::Group", std::move(ga), e.what());
             }
             if (!e.exType.empty()) {   // typed compile diagnostic — and where it was found
@@ -5756,7 +5757,11 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 const bool shadowsCore = !tctx().pkgPrefix.empty() && !sd->isMy &&
                                          isKnownTypeName(sd->name) && !subsets_.count(sd->name);
                 // …and at the top level it is a type of its own under that name, read where it is in scope (ownNamesake)
-                const std::string subKey = tctx().pkgPrefix.empty() && settingTypeName(sd->name) ? sd->name + kOwnTypeMark : sd->name;
+                std::string subKey = tctx().pkgPrefix.empty() && settingTypeName(sd->name) ? sd->name + kOwnTypeMark : sd->name;
+                // `subset :: of Int` is a type of its own each time, shown as <anon>
+                static std::atomic<uint64_t> anonSubsets{0};
+                const bool nameless = sd->isAnon && sd->name == "<anon>";
+                if (nameless) { subKey = "<anon>\x1f" + std::to_string(++anonSubsets); info.shownName = sd->name; }
                 if (subKey != sd->name) { info.shownName = sd->name; tctx().cur->define(sd->name, Value::typeObj(subKey)); }
                 const size_t hadSubsets = subsets_.size();
                 if (!shadowsCore) subsets_[subKey] = info;
@@ -5777,6 +5782,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 if (tm && tm->t == VT::Code && !tctx().pkgPrefix.empty() && !sd->isMy && !shadowsCore)
                     subsets_[tctx().pkgPrefix + sd->name].howObj = methodCall(self, "HOW", ValueList{});
                 applySubsetTraits(*sd, self, tm);
+                if (nameless) return self;   // EVAL 'my subset :: …' gives the type
             }
             return Value::any();
         }

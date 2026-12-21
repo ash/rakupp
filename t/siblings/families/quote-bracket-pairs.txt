@@ -1,0 +1,53 @@
+# Quoting and lexing: quoting constructs take every pair of Unicode brackets
+# Rakudo knows, a word list's words are not taken for brackets, a `\qq[…]`
+# inside a single-quoted string is a quote only where it was written as one,
+# and the small lexical forms (unspace, a BOM, version parts, radix
+# underscores, the S meta-operator) read as Rakudo reads them.
+=== q-guillemet-single
+say q‹abc›; say qq‹a{1+1}b›; say Q‹x›;
+=== q-guillemet-nest
+say q‹a‹b›c›;
+=== q-doubled-brackets
+say q‹‹a›b››;
+=== q-escaped-closer
+say q‹a\›b›;
+=== wordlist-non-ascii-words
+say <a Q ÉCOLE>.raku; say (+<a b ÉCOLE>);
+=== french-wordlist
+say «a q».raku; say «q».raku; say <<a q>>.raku;
+=== embedded-comment-angle
+say 1 #`<comment> + 2; say 1 #`«comment» + 2;
+=== q-adverb-space
+say q :w /a b c/; say q:w  /a b/;
+=== q-two-non-pair
+try EVAL 'say q☃abc☄'; say $!.^name;
+=== q-other-brackets
+say q⦃a⦄; say q⟦b⟧; say q「c」; say q〈d〉; say q《e》; say q【f】;
+=== subset-anon
+my $s = EVAL 'my subset :: of Int where * > 0'; say 5 ~~ $s; say -1 ~~ $s; say $s.^name;
+=== version-underscore
+say v1.2.1._.01; say v1.2._.3.raku; say v6.e.PREVIEW; say v1.2 cmp v1.2._;
+=== s-meta-in-reduce
+say [S+] 1, 2, 3; say 3 RS- 1;
+=== r-negated
+say 2 R!== 3; say 2 R!< 3;
+=== hash-key-op-symbol
+my %h = '-' => 1, '+' => 2; say %h<->; say %h<+>;
+=== backslash-before-q-in-quotes
+my $x = 5; say 'a\\qq[$x]b'; say q[a\\qq[$x]b]; say ｢a\qq[$x]b｣; say 'a\qq[$x]b'; say q{a\qq{$x}b};
+=== q-s-scalars-only
+my $bar = 'v'; my @a = 1, 2; say q[$foo \q:s{$bar @a[]}];
+=== q-symbol-delims-over-lines
+say q,two
+lines,; say qq;a
+b;;
+=== unspace-before-postfix
+my $x = 4; say ($x\++, $x); my %h = b => 2; say %h\«b»; say 'A'\#`<c>.lc; say 'B'\#`«c».lc;
+=== bang-before-wordlist
+say !<a Q ÉCOLE>; say 3 !< 3;
+=== bom-before-program
+say EVAL "\x[FEFF]3 + 1";
+=== radix-underscore-placement
+for ':8<_10>', ':8<1__0>', ':8<10_>', ':16<1_.8>', ':16<de_ad>' { say (try EVAL $_) // $!.^name }
+=== s-not-before-conditional
+try EVAL '1 S?? 2 !! 3'; say $!.^name; say <S>; say :29<S>;
