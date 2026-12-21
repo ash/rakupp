@@ -128,8 +128,9 @@ Corrected 2026-11-01 from Raku Behind the Docs, ch 7 (findings/BEHIND-THE-DOCS.m
 `Int.new` takes anything with `.Int` (a Str parses, a Rat or Num
 truncates, no argument is 0) and dies `X::AdHoc` on a type object
 ("Cannot create an Int from a 'Str' type object"), with
-`X::Str::Numeric` for an unparsable string and a Failure
-`X::Numeric::CannotConvert` for Inf. `Num.new` coerces with `.Num` (a
+`X::Str::Numeric` for an unparsable string and
+`X::Numeric::CannotConvert` for Inf (thrown, not a Failure: Rakudo
+2026.11's `my $f = Int.new(Inf)` dies; `Inf.Int` is the Failure). `Num.new` coerces with `.Num` (a
 type without `.Num` is `X::Method::NotFound`). `Rat.new(n, d)` and
 `FatRat.new` reduce to lowest terms, move the sign to the numerator,
 default to 0/1, refuse non-Int parts (`X::TypeCheck::Binding::Parameter`)

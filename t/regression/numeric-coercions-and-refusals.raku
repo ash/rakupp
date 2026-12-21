@@ -66,7 +66,7 @@ check (-1 ~~ UInt), False, 'a negative one does not';
 check (try Int.new(Int)) // $!.^name, 'X::AdHoc',        'a type object has no value';
 check (try Int.new(Str)) // $!.^name, 'X::AdHoc',        'whichever type it is';
 check (try Int.new("abc")) // $!.^name, 'X::Str::Numeric', 'an unparsable string throws';
-check Int.new(Inf).exception.^name, 'X::Numeric::CannotConvert', 'and Inf fails';
+check (try Int.new(Inf)) // $!.^name, 'X::Numeric::CannotConvert', 'and Inf throws (Rakudo 2026.11 does)';
 check Int.new("42"),  42, 'a numeric string still parses';
 check Int.new(4.7),    4, 'a Rat truncates';
 check Int.new(42e0),  42, 'a Num too';
