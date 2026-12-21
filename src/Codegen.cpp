@@ -30,7 +30,7 @@ std::shared_ptr<Param> signatureParamCopy(const Param& p); // Builtins.cpp
 const std::set<std::string>& testExports(); // CallCheck.cpp: the names `use Test` puts in scope
 bool arithOpKnown(const std::string& op);    // InterpreterOperators.cpp: applyArith knows `op`
 bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // codegen/Operators.cpp
-std::string classRefusal(const ClassDecl*, const std::set<std::string>&); std::string coreDeferRefusal(const ClassDecl*, const std::map<std::string, ClassDecl*>&); bool ancestorDeclares(const ClassDecl*, const std::string& m, const std::map<std::string, ClassDecl*>&, bool& unknown); const char* bufParamRefusal(const Program&, const std::string& src); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&); bool nativeMemoryField(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
+std::string classRefusal(const ClassDecl*, const std::set<std::string>&); std::string coreDeferRefusal(const ClassDecl*, const std::map<std::string, ClassDecl*>&); bool ancestorDeclares(const ClassDecl*, const std::string& m, const std::map<std::string, ClassDecl*>&, bool& unknown); const char* bufParamRefusal(const Program&, const std::string& src); std::string attrKeyIn(const std::map<std::string, ClassDecl*>&, const std::string& cls, const std::string& var); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&); bool nativeMemoryField(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
 bool multiDefers(const std::vector<SubDecl*>& cands); bool multiOptionalOverlap(const std::vector<SubDecl*>&); bool protoNotCandidate(const SubDecl*); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
                               int (*)(const SubDecl*));   // codegen/MultiOrder.cpp
 std::string introspectionRefusal(const Program&, bool evalCut); bool introspectiveCallName(const std::string&); // codegen/Introspection.cpp
@@ -124,7 +124,6 @@ void requireEngineOnlyRegex(const std::string& pat, const char* what) {
     }
 }
 
-
 // C++ string-literal escape.
 std::string cesc(const std::string& s) {
     bool hasNul = s.find('\0') != std::string::npos;
@@ -146,6 +145,7 @@ std::string cesc(const std::string& s) {
     if (hasNul) return "std::string(" + o + ", " + std::to_string(s.size()) + ")";
     return o;
 }
+std::string attrArgs(const std::map<std::string, ClassDecl*>& cs, const std::string& c, const std::string& v) { return cesc(attrKeyIn(cs, c, v)) + ", " + cesc(v[1] == '!' ? c : ""); }
 
 // $foo / @foo -> v_foo (sigil dropped); non-identifier chars -> '_'.
 // Injective byte encoding: alnum passes through, every other byte (incl. '_')
@@ -2659,9 +2659,9 @@ struct Codegen {
                     if (self_.empty()) unsupported("attribute access outside a method");
                     if (moduleMode_)
                         return "rtAotAttr(RT, " + self_ + ", " + delegateNode(v) + ", " +
-                               (inClosure() ? "true" : "false") + ")";
+                               (inClosure() ? "__own" : "nullptr") + ")";
                     if (v->name[0] == '$' && v->name[1] == '.' && accessorMayBeOverridden(classDecls_, v->name.substr(2))) return "rtCallMethod(RT, " + self_ + ", " + cesc(v->name.substr(2)) + ", ValueList{})";   // (`$.x` is `self.x`)
-                    return "rtAttrGet(" + self_ + ", " + cesc(v->name.substr(2)) + ")"; // $!x / @.y / %!z
+                    return "rtAttrGet(" + self_ + ", " + attrArgs(classDecls_, curClass_, v->name) + ")"; // $!x / @.y / %!z
                 }
                 if (v->name.size() && v->name[0] == '&') { // &sub : a reference to a routine
                     std::string nm = v->name.substr(1);
@@ -4379,7 +4379,7 @@ struct Codegen {
         if (bind.empty()) c += "return rtAotExec(RT, __ds, nullptr, nullptr, 0, ";
         else c += "const char* const __dn[] = {" + nmList + "}; Value* __dv[] = {" + slList +
                   "}; return rtAotExec(RT, __ds, __dn, __dv, " + std::to_string(bind.size()) + ", ";
-        c += (self_.empty() ? std::string("nullptr") : "&" + self_) + (sink ? ", true" : ", false") + "); }())";
+        c += (self_.empty() ? std::string("nullptr") : "&" + self_) + (sink ? ", true, " : ", false, ") + (!self_.empty() && inClosure() ? "__own" : "nullptr") + "); }())";
         return c;
     }
 
@@ -4944,8 +4944,8 @@ struct Codegen {
                 if (self_.empty()) unsupported("attribute assignment outside a method");
                 if (moduleMode_)
                     return "rtAotAttrRef(RT, " + self_ + ", " + delegateNode(v) + ", " +
-                           (inClosure() ? "true" : "false") + ")";
-                return "rtAttrRef(" + self_ + ", " + cesc(v->name.substr(2)) + ")";
+                           (inClosure() ? "__own" : "nullptr") + ")";
+                return "rtAttrRef(" + self_ + ", " + attrArgs(classDecls_, curClass_, v->name) + ")";
             }
             if ((v->name == "$!" || v->name == "$/") && boundSpecials.count(v->name))
                 return mangleVar(v->name);
@@ -5292,7 +5292,7 @@ struct Codegen {
             if (!v->declare && v->name.size() > 2 && std::strchr("$@%&", v->name[0]) &&
                 (v->name[1] == '!' || v->name[1] == '.'))
                 return "rtAotAttrAssign(RT, " + self_ + ", " + delegateNode(v) + ", " +
-                       (inClosure() ? "true" : "false") + ", " +
+                       (inClosure() ? "__own" : "nullptr") + ", " +
                        coerceFor(tgt, exArg(a->value.get()), a->value.get()) + ")";
         }
         checkWritable(tgt);
@@ -5462,10 +5462,10 @@ struct Codegen {
                     for (auto& at : ci->second->attrs) if (at.name == bare && at.sigil == '$') ad = &at;
                 const bool unq = ad && !ad->whereExpr && !ad->defConstraint && !ad->coerce;   // (no where, smiley or coercion)
                 if (unq && (ad->type.empty() || ad->type == "Any" || ad->type == "Mu"))
-                    return lvalueExpr(tgt) + " = rtAttrNil(" + self_ + ", " + cesc(bare) + ", " +
+                    return lvalueExpr(tgt) + " = rtAttrNil(" + self_ + ", " + attrArgs(classDecls_, curClass_, v->name) + ", " +
                            coerceFor(tgt, rhs, a->value.get()) + ")";
                 Param tp; tp.type = unq ? ad->type : std::string();
-                return lvalueExpr(tgt) + " = rtAttrStore(RT, " + self_ + ", " + cesc(bare) + ", " +
+                return lvalueExpr(tgt) + " = rtAttrStore(RT, " + self_ + ", " + attrArgs(classDecls_, curClass_, v->name) + ", " +
                        coerceFor(tgt, rhs, a->value.get()) + ", " + typedFastCode(tp) + ")";
             }
         }
@@ -9642,7 +9642,7 @@ struct Codegen {
             if (attributive && !hasSelf) unsupported("an attributive parameter outside a method");
             auto attrParam = [&](const std::string& passed) {
                 if (attributive)
-                    line(ind, "rtAttrParam(RT, __self, " + cesc(p.name) + ", " + mangleVar(p.name) + ", " + passed + ");");
+                    line(ind, "rtAttrParam(RT, __self, " + cesc(p.name) + ", " + cesc(curClass_) + ", " + mangleVar(p.name) + ", " + passed + ");");
             };
             if (p.isRw && !p.named && !p.slurpy && !p.invocant && !p.name.empty()) {
                 // `is rw`: bind a reference into the caller-visible ValueList slot;
@@ -10602,7 +10602,7 @@ std::string emitAotPass(SubDecl* d, const std::string& fn, const AotNames& names
         std::set<std::string> own(copied.begin(), copied.end());
         g.analyzeCells(d->body, own);
         if (d->isMethod) {
-            g.line(2, "Value __self = rtAotSelf(__env); (void)__self;");
+            g.line(2, "Value __self = rtAotSelf(__env); (void)__self; const char* const __own = rtAotOwner(__env); (void)__own;");
             g.self_ = "__self";
         }
         for (auto& n : copied) {

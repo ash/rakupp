@@ -7032,12 +7032,8 @@ Value* Interpreter::elemLanePlace(Expr* be) {
             g_attrInitWatchers.load(std::memory_order_relaxed))
             return nullptr;
         ObjectData* od = selfp->obj();
-        auto it = od->attrs.end();
-        if (!ve->attrTwin.empty()) it = od->attrs.find(ve->attrTwin);
-        if (it == od->attrs.end()) {
-            std::string buf;
-            it = od->attrs.find(attrSlotFor(od, ve->attrBare, buf));
-        }
+        std::string buf;
+        auto it = od->attrs.find(attrSlotFor(od, ve, buf));
         return it == od->attrs.end() ? nullptr : it->second.deref();
     }
     if (be->kind == NK::MethodCall) {
@@ -7219,7 +7215,7 @@ Value* Interpreter::hashAssignLane(Assign* a) {
     };
     if (!place()) return nullptr;
     if (tv->name[1] == '!') {   // (an attribute's own checks, past its element type, are the full path's)
-        const ClassAttr* at = tctx().cur->findSelf()->obj()->cls->findAttr(tv->attrBare);
+        const ClassAttr* at = attrDeclHere(tctx().cur->findSelf()->obj()->cls.get(), '%', tv->attrBare);
         if (!at || at->sigil != '%' || at->where || at->coerce || at->defConstraint || !at->containerIs.empty()) return nullptr;
     }
     Value rv = evalValueOf(a->value.get());

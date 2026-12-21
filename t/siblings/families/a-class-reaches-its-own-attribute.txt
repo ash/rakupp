@@ -1,0 +1,147 @@
+# Each class's methods reach the class's own attribute, whatever tier runs them.
+# A subclass's `has $!x` beside its parent's, and `$!x` beside `@!x` in one
+# class, are separate storage. Compiled code named an attribute by its bare name
+# alone, so an --exe binary kept one slot for all of them: a method of A wrote
+# B's $!x. Found by the probe shadowed-private of S2, fixed 2026-12-21.
+# The class: an attribute name in a method means the attribute its own class
+# declares: read, assigned, op=, stepped, bound as a parameter, set by .new,
+# BUILD, TWEAK or a default, in a block, through a third class, public or
+# private, for every sigil.
+=== private-read-write
+class A { has $!x = "A"; method ax { $!x }; method setax($v) { $!x = $v } }; class B is A { has $!x = "B"; method bx { $!x }; method setbx($v) { $!x = $v } }; my $b = B.new; $b.setax("a"); say $b.ax, $b.bx; $b.setbx("b"); say $b.ax, $b.bx; say A.new.ax
+=== op-assign-and-steps
+class A { has $!n = 1; method an { $!n }; method up { $!n++; $!n += 10; $!n *= 2; ++$!n; $!n } }; class B is A { has $!n = 100; method bn { $!n }; method bup { $!n--; $!n -= 9; $!n } }; my $b = B.new; say $b.up, " ", $b.bup, " ", $b.an, " ", $b.bn
+=== string-append
+class A { has $!s = "a"; method add($v) { $!s ~= $v; $!s } }; class B is A { has $!s = "b"; method badd($v) { $!s ~= $v; $!s } }; my $b = B.new; $b.add("1"); $b.badd("2"); say $b.add("3"), " ", $b.badd("4")
+=== private-array
+class A { has @!l = 1, 2; method ap($v) { @!l.push($v); @!l.elems }; method al { @!l.join(",") }; method aset { @!l[0] = 9; @!l } }; class B is A { has @!l = 7; method bp($v) { @!l.push($v); @!l.elems }; method bl { @!l.join(",") } }; my $b = B.new; $b.ap(3); $b.bp(8); $b.aset; say $b.al, " ", $b.bl
+=== private-hash
+class A { has %!h = a => 1; method as($k, $v) { %!h{$k} = $v }; method ah { %!h.sort.map({ .key ~ .value }).join(",") } }; class B is A { has %!h = b => 2; method bs($k, $v) { %!h{$k} = $v; %!h{$k}++ }; method bh { %!h.sort.map({ .key ~ .value }).join(",") } }; my $b = B.new; $b.as("x", 5); $b.bs("y", 6); say $b.ah, " ", $b.bh
+=== whole-array-assign
+class A { has @!l; method set(*@v) { @!l = @v; self }; method al { @!l.elems } }; class B is A { has @!l = 1; method bl { @!l.elems } }; my $b = B.new; $b.set(4, 5, 6); say $b.al, $b.bl
+=== callable
+class A { has &!f = { "fa" }; method af { &!f() } }; class B is A { has &!f = { "fb" }; method bf { &!f() } }; my $b = B.new; say $b.af, $b.bf
+=== public-both
+class A { has $.x = "A"; method ax { $!x }; method dot { $.x }; method self-x { self.x } }; class B is A { has $.x = "B"; method bx { $!x } }; my $b = B.new; say $b.x, $b.ax, $b.dot, $b.self-x, $b.bx; my $c = B.new(x => "n"); say $c.x, $c.ax, $c.bx
+=== public-parent-private-child
+class A { has $.x is rw = "A"; method ax { $!x } }; class B is A { has $!x = "B"; method bx { $!x } }; my $b = B.new; say $b.ax, $b.bx, $b.x
+=== private-parent-public-child
+class A { has $!x = "A"; method ax { $!x } }; class B is A { has $.x is rw = "B"; method bx { $!x } }; my $b = B.new; $b.x = "w"; say $b.ax, $b.bx, $b.x
+=== three-levels
+class A { has $!x = "A"; method ax { $!x }; method sa { $!x = "a" } }; class B is A { has $!x = "B"; method bx { $!x }; method sb { $!x = "b" } }; class C is B { has $!x = "C"; method cx { $!x }; method sc { $!x = "c" } }; my $c = C.new; say $c.ax, $c.bx, $c.cx; $c.sa; say $c.ax, $c.bx, $c.cx; $c.sb; $c.sc; say $c.ax, $c.bx, $c.cx
+=== middle-does-not-declare
+class A { has $!x = "A"; method ax { $!x } }; class B is A { method hi { self.ax } }; class C is B { has $!x = "C"; method cx { $!x } }; my $c = C.new; say $c.ax, $c.hi, $c.cx
+=== build-parameter
+class A { has $!x; submethod BUILD(:$!x = "A") { }; method ax { $!x } }; class B is A { has $!x; submethod BUILD(:$bx = "B") { $!x = $bx }; method bx { $!x } }; my $b = B.new; say $b.ax, $b.bx; my $c = B.new(x => "p", bx => "q"); say $c.ax, $c.bx
+=== tweak
+class A { has $!x = 1; submethod TWEAK { $!x = $!x + 1 }; method ax { $!x } }; class B is A { has $!x = 10; submethod TWEAK { $!x += 5 }; method bx { $!x } }; my $b = B.new; say $b.ax, " ", $b.bx
+=== attributive-method-parameter
+class A { has $!x = "A"; method set($!x) { }; method ax { $!x } }; class B is A { has $!x = "B"; method bset($!x) { }; method bx { $!x } }; my $b = B.new; $b.set("s"); say $b.ax, $b.bx; $b.bset("t"); say $b.ax, $b.bx
+=== default-reads-another
+class A { has $!x = 2; has $!y = $!x * 10; method ay { $!y } }; class B is A { has $!x = 3; has $!z = $!x * 100; method bz { $!z } }; my $b = B.new; say $b.ay, " ", $b.bz
+=== in-a-block
+class A { has $!t = 0; method sum(*@v) { @v.map({ $!t += $_ }); for @v { $!t++ }; $!t } }; class B is A { has $!t = 1000; method bt { my &f = { $!t++ }; f(); f(); $!t } }; my $b = B.new; say $b.sum(1, 2, 3), " ", $b.bt, " ", $b.sum(1)
+=== nil-resets
+class A { has $!x = "A"; method clear { $!x = Nil }; method ax { $!x.defined } }; class B is A { has Int $!x = 5; method bclear { $!x = Nil }; method bx { $!x } }; my $b = B.new; $b.clear; say $b.ax, $b.bx; $b.bclear; say $b.bx.^name
+=== typed-each-its-own
+class A { has Str $!x = "s"; method sx($v) { $!x = $v; $!x } }; class B is A { has Int $!x = 5; method bx($v) { $!x = $v; $!x } }; my $b = B.new; say $b.sx("t"), $b.bx(6); say (try { $b.sx(7) } // "refused"); say (try { $b.bx("z") } // "refused")
+=== typed-parameter-each-its-own
+class A { has Str $!x = "s"; method sx($!x) { $!x } }; class B is A { has Int $!x = 5; method bx($!x) { $!x } }; my $b = B.new; say $b.sx("t"), $b.bx(6); say (try { $b.sx(7) } // "refused"); say (try { $b.bx("z") } // "refused")
+=== private-method-each-its-own
+class A { has $!x = "A"; method !p { $!x }; method ap { self!p } }; class B is A { has $!x = "B"; method !p { $!x }; method bp { self!p } }; my $b = B.new; say $b.ap, $b.bp
+=== multi-methods
+class A { has $!x = "A"; multi method m(Int $i) { $!x ~ $i }; multi method m(Str $s) { $!x = $s; $!x } }; class B is A { has $!x = "B"; method bx { $!x } }; my $b = B.new; say $b.m(1), $b.m("q"), $b.m(2), $b.bx
+=== another-instance
+class A { has $!x = 1; method ax { $!x }; method with(A $o) { $!x + $o.ax }; method s($v) { $!x = $v; self } }; class B is A { has $!x = 50; method bx { $!x } }; my $b = B.new.s(7); my $a = A.new.s(3); say $a.with($b), " ", $b.with($a), " ", $b.bx
+=== clone
+class A { has $!x = "A"; method ax { $!x }; method s($v) { $!x = $v; self } }; class B is A { has $!x = "B"; method bx { $!x } }; my $b = B.new.s("k"); my $c = $b.clone; $c.s("l"); say $b.ax, $b.bx, $c.ax, $c.bx
+=== twin-sigils
+class T { has $!v = 1; has @!v = 2, 3; has %!v = a => 4; method s { $!v }; method l { @!v.join("-") }; method h { %!v<a> }; method w { $!v = 9; @!v.push(8); %!v<a> = 7; self } }; my $t = T.new; say $t.s, " ", $t.l, " ", $t.h; $t.w; say $t.s, " ", $t.l, " ", $t.h
+=== twin-callable
+class T { has $.digest = "sha"; has &!digest = { "run $_" }; method go { &!digest($!digest) } }; say T.new.go; say T.new(digest => "md5").go
+=== twin-across-classes
+class A { has @!x = 1, 2; method al { @!x.elems }; method ap { @!x.push(0); self } }; class B is A { has $!x = "B"; method bx { $!x } }; my $b = B.new.ap; say $b.al, $b.bx
+=== twin-array-assign
+class T { has $!v = 1; has @!v; method s(*@l) { @!v = @l; $!v = @!v.elems; self }; method r { "$!v @!v[]" } }; say T.new.s(4, 5).r
+=== nested-class
+class O { class A { has $!x = "A"; method ax { $!x } }; class B is A { has $!x = "B"; method bx { $!x } }; method go { my $b = B.new; $b.ax ~ $b.bx } }; say O.new.go
+=== qualified-name
+class My::A { has $!x = "A"; method ax { $!x } }; class My::B is My::A { has $!x = "B"; method bx { $!x } }; my $b = My::B.new; say $b.ax, $b.bx
+=== role-attribute
+role R { has $!x = "R"; method rx { $!x } }; class A { has $!x = "A"; method ax { $!x } }; class B is A does R { method bx { $!x } }; my $b = B.new; say $b.ax, $b.rx, $b.bx
+=== in-an-array-element
+class A { has @!m = [1, 2], [3, 4]; method ag { @!m[1][0] }; method as { @!m[1][0] = 30; @!m[1][0] } }; class B is A { has @!m = [5, 6], [7, 8]; method bg { @!m[1][0] } }; my $b = B.new; say $b.as, " ", $b.bg, " ", $b.ag
+=== interpolated
+class A { has $!x = "A"; has @!l = 1, 2; method i { "x=$!x l=@!l[1]" } }; class B is A { has $!x = "B"; has @!l = 3, 4; method bi { "x=$!x l=@!l[1]" } }; my $b = B.new; say $b.i, " ", $b.bi
+=== loop-of-calls
+class A { has $!c = 0; method inc { $!c++ }; method ac { $!c } }; class B is A { has $!c = 0; method binc { $!c += 2 }; method bc { $!c } }; my $b = B.new; for ^1000 { $b.inc; $b.binc }; say $b.ac, " ", $b.bc
+=== plain-class-unchanged
+class P { has $.x = 1; has $!y = 2; method s { $!x + $!y }; method w { $!x = 5; $!y = 6; self } }; class Q is P { has $!z = 3; method z { $!z + self.s } }; say Q.new.z, " ", Q.new.w.z
+=== block-called-outside
+class A { has $!x = "A"; method cb { -> { $!x } }; method cw { -> $v { $!x = $v } }; method ax { $!x } }; class B is A { has $!x = "B"; method bx { $!x }; method go { my &c = self.cb; c() }; method gow { my &c = self.cw; c("w"); $!x } }; my $b = B.new; say $b.cb.(), $b.go; say $b.gow, $b.ax; $b.cw.("z"); say $b.ax, $b.bx
+=== block-kept-as-a-default
+class A { has $!x = "A"; has &!f = { $!x }; method af { &!f() }; method f { &!f } }; class B is A { has $!x = "B"; method bx { $!x } }; my $b = B.new; say $b.af, $b.f.(), $b.bx
+=== given-to-a-method-of-the-child
+class A { has $!x = "A"; method go { self.run({ $!x }) }; method run(&c) { "p" ~ c() } }; class B is A { has $!x = "B"; method run(&c) { $!x ~ c() } }; say B.new.go, A.new.go
+=== lazy-map-read-later
+class A { has $!x = 2; method m { (1, 2, 3).map({ $_ * $!x }) } }; class B is A { has $!x = 100; method s { self.m.sum + $!x } }; my $b = B.new; say $b.m.list, " ", $b.s
+=== gather-read-later
+class A { has $!x = "A"; method g { gather { take $!x; take $!x ~ 1 } } }; class B is A { has $!x = "B"; method j { self.g.join("-") } }; my $b = B.new; say $b.j; for $b.g { .say }
+=== sub-in-a-method
+class A { has $!x = "A"; method m { my sub s { $!x }; s() } }; class B is A { has $!x = "B"; method bm { my sub s { $!x }; s() ~ self.m } }; say B.new.bm
+=== start-block
+class A { has $!x = "A"; method s { await start { $!x } } }; class B is A { has $!x = "B"; method b { await start { $!x ~ self.s } } }; say B.new.b, B.new.s
+=== sort-by
+class A { has %!w = a => 2, b => 1; method s { <a b>.sort({ %!w{$_} }).join }; }; class B is A { has %!w = a => 1, b => 2; method t { <a b>.sort({ %!w{$_} }).join ~ self.s } }; say B.new.t
+=== default-calls-a-method
+class A { has $!x = 2; has $.y = self.dbl; method dbl { $!x * 2 } }; class B is A { has $!x = 50; has $.z = $!x + self.dbl }; my $b = B.new; say $b.y, " ", $b.z
+=== default-in-a-block
+class A { has $!x = 2; has @.l = (1, 2).map({ $_ * $!x }) }; class B is A { has $!x = 50; has @.m = (1, 2).map({ $_ * $!x }) }; my $b = B.new; say $b.l, $b.m
+=== role-default-and-class
+role R { has $!x = 3; has $.r = $!x + 1; method rx { $!x } }; class A { has $!x = 7; has $.a = $!x + 1 }; class B is A does R { }; my $b = B.new; say $b.r, $b.a, $b.rx
+=== new-in-a-method
+class A { has $!x = 1; has $!y = $!x + 1; method ay { $!y } }; class B is A { has $!x = 10; has $!y = $!x + 1; method by { $!y }; method mk { my $n = B.new; $n.ay ~ " " ~ $n.by } }; say B.new.mk
+=== where-and-coerce-each-its-own
+class A { has Int() $!x = 1; method s($v) { $!x = $v; $!x.^name } }; class B is A { has Str $!x = "b"; method t($v) { $!x = $v; $!x.^name } }; my $b = B.new; say $b.s("12"), $b.t("12")
+=== hash-assign-each-its-own
+class A { has Int %!h; method s(%v) { %!h = %v; %!h.elems } }; class B is A { has Str %!h; method t(%v) { %!h = %v; %!h.elems } }; my $b = B.new; say $b.s({ a => 1, b => 2 }), $b.t({ a => "x" }); say (try { $b.s({ a => "x" }) } // "refused")
+=== raku-and-gist
+class A { has $.x = 1; has $!p = 2 }; class B is A { has $.x = 3; has $!p = 4; has $.q = 5 }; say B.new.x, B.new.q
+=== two-parents
+class A { has $!x = "A"; method ax { $!x }; method sa { $!x = "a" } }; class B { has $!x = "B"; method bx { $!x }; method sb { $!x = "b" } }; class C is A is B { has $.y = 1 }; my $c = C.new; say $c.ax, $c.bx; $c.sb; say $c.ax, $c.bx; $c.sa; say $c.ax, $c.bx
+=== two-parents-and-its-own
+class A { has $!x = "A"; method ax { $!x } }; class B { has $!x = "B"; method bx { $!x } }; class C is A is B { has $!x = "C"; method cx { $!x } }; my $c = C.new; say $c.ax, $c.bx, $c.cx
+=== role-mixed-in
+class A { has $!x = "A"; method ax { $!x } }; role R { has $!x = "R"; method rx { $!x } }; my $a = A.new but R; say $a.ax, $a.rx
+=== twins-in-both-classes
+class A { has $!v = 1; has @!v = 2, 3; method ar { "$!v @!v[]" }; method aw { $!v = 9; @!v.push(4); self } }; class B is A { has $!v = 5; has @!v = 6, 7; method br { "$!v @!v[]" }; method bw { $!v = 8; @!v.push(0); self } }; my $b = B.new.aw; say $b.ar, " | ", $b.br; $b.bw; say $b.ar, " | ", $b.br
+=== twins-in-the-parent
+class A { has $!v = 1; has @!v = 2, 3; method ar { "$!v @!v[]" }; method aw { $!v = 9; @!v.push(4); self } }; class B is A { has $!v = 5; method br { "$!v" } }; my $b = B.new.aw; say $b.ar, " | ", $b.br
+=== twins-in-the-child
+class A { has @!v = 2, 3; method ar { "@!v[]" }; method aw { @!v.push(4); self } }; class B is A { has $!v = 5; has @!v = 6; method br { "$!v @!v[]" } }; my $b = B.new.aw; say $b.ar, " | ", $b.br
+=== twins-in-one-class-of-a-chain
+class A { has $!v = 1; has @!v = 2, 3; method ar { "$!v @!v[]" }; method set($!v, @!v) { self } }; class B is A { has $!w = 5; method br { $!w } }; my $b = B.new.set(7, [8, 9]); say $b.ar, " ", $b.br
+=== loop-over-attributes
+class A { has $!c = 0; method run { my $i = 0; while $i < 3000 { $!c += $i; $i++ }; $!c } }; class B is A { has $!c = 1; method brun { my $i = 0; while $i < 3000 { $!c = $!c + 2; $i++ }; $!c } }; my $b = B.new; say $b.run, " ", $b.brun, " ", $b.run
+=== objects-made-in-a-loop
+class A { has Int $!n = 1; method an { $!n }; method up { $!n++ } }; class B is A { has Int $!n = 10; method bn { $!n } }; my $t = 0; my $u = 0; for ^3000 { my $b = B.new; $b.up; $t += $b.an; $u += $b.bn }; say $t, " ", $u
+=== no-twigil
+class A { has $x = "A"; method ax { $x }; method sa { $x = "a" } }; class B is A { has $x = "B"; method bx { $x } }; my $b = B.new; say $b.ax, $b.bx; $b.sa; say $b.ax, $b.bx
+=== where-on-a-parameter
+class A { has $!t = Int; method ok($v where { $v ~~ $!t }) { "int" } }; class B is A { has $!t = Str; method bok($v where { $v ~~ $!t }) { "str" } }; my $b = B.new; say $b.ok(1), $b.bok("a"); say (try { $b.ok("a") } // "refused")
+=== default-value-reset
+class A { has $!x is default(1) = 5; method clear { $!x = Nil; $!x } }; class B is A { has $!x is default(2) = 6; method bclear { $!x = Nil; $!x } }; my $b = B.new; say $b.clear, $b.bclear, $b.clear
+=== parameter-default-reads-it
+class A { has $!x = "A"; method m($v = $!x) { $v } }; class B is A { has $!x = "B"; method n($v = $!x) { $v } }; say B.new.m, B.new.n
+=== written-in-a-kept-block
+class A { has $!n = 0; method counter { my &c = { $!n++ }; &c }; method an { $!n } }; class B is A { has $!n = 100; method bn { $!n }; method use(&f) { f(); f() } }; my $b = B.new; my $c = $b.counter; $b.use($c); $c(); say $b.an, " ", $b.bn
+=== subclass-not-declaring
+class A { has $!x = "A"; method ax { $!x }; method cb { { $!x } } }; class B is A { has $!x = "B"; method bx { $!x }; method cc { { $!x } } }; class C is B { method go { self.cb().() ~ self.cc().() } }; say C.new.go, C.new.ax, C.new.bx
+=== grammar-actions
+class Act { has $!n = 0; method TOP($/) { $!n++; make $!n }; method an { $!n } }; class Act2 is Act { has $!n = 10; method TOP($/) { $!n++; make $!n ~ "/" ~ self.an } }; grammar G { token TOP { \d+ } }; my $a = Act2.new; G.parse("1", actions => $a); say G.parse("12", actions => $a).made; my $b = Act.new; say G.parse("12", actions => $b).made
+=== role-mixed-in-public
+class A { has $.x = 1; method ax { $!x }; method s($v) { $!x = $v; self } }; role R { has $.x = 5; method rx { $!x } }; my $m = A.new but R; say $m.x, $m.ax, $m.rx; $m.s(9); say $m.x, $m.ax, $m.rx; my $d = A.new.s(3); $d does R; say $d.x, $d.ax, $d.rx; $d.s(4); say $d.x, $d.ax, $d.rx
+=== role-mixed-in-with-a-value
+class A { has $.x = 1; method ax { $!x } }; role R { has $.x }; say (A.new but R).x.defined; my $p = A.new but R(7); say $p.x, $p.ax
+=== two-mixins
+class A { has $!x = "A"; method ax { $!x } }; role R { has $!x = "R"; method rx { $!x } }; role S { has $!x = "S"; method sx { $!x } }; my $q = (A.new but R) but S; say $q.ax, $q.rx, $q.sx

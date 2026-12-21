@@ -2,6 +2,7 @@
 #include "AotModules.h"
 #include "AstSerial.h"
 #include "Interpreter.h"
+#include "AttrLayout.h"
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -343,6 +344,20 @@ Value rtAotSelf(Env* frame) {
     return rtAotParam(frame, "self");
 }
 
+// …and the class whose method it was bound for, where the invocant's chain
+// declares an attribute name twice ("" elsewhere): what a native closure keeps
+// beside its `self` (`own` below; null in the method's own frame, which knows).
+const char* rtAotOwner(Env* frame) {
+    for (; frame; frame = frame->parent.get())
+        if (frame->selfSlot) {
+            const Value& self = *frame->selfSlot->deref();
+            if (!frame->ex || frame->ex->selfOwner.empty() || self.t != VT::Object || !self.obj() || !self.obj()->cls) return "";
+            const ClassInfo* c = chainClassNamed(self.obj()->cls.get(), frame->ex->selfOwner);
+            return c ? c->name.c_str() : "";   // (the class's own string: a closure outlives the frame, and holds `self`)
+        }
+    return "";
+}
+
 // A subtree the native body hands to the interpreter, deserialized once.
 Expr* rtAotNode(const unsigned char* blob, size_t n) {
     static std::mutex mu;
@@ -375,11 +390,11 @@ Stmt* rtAotStmt(const unsigned char* blob, size_t n) {
 // out by any route, so a write the statement made (or made before it died)
 // lands in the local.
 Value rtAotExec(Interpreter& I, Stmt* st, const char* const* names, Value** slots, size_t n,
-                const Value* self, bool sink) {
+                const Value* self, bool sink, const char* own) {
     ExecContext& tcx = I.tctx();
     auto scope = makeSlabShared<Env>();
     scope->parent = tcx.cur;
-    if (self) scope->define("self", *self);
+    if (self) { const std::string o = own ? own : rtAotOwner(tcx.cur.get()); scope->define("self", *self); if (!o.empty()) I.noteSelfOwner(*scope, *self, o); }
     for (size_t i = 0; i < n; i++) scope->define(names[i], *slots[i]);
     struct Back {
         ExecContext& t; std::shared_ptr<Env> saved; Env* scope;
@@ -406,11 +421,12 @@ Value rtAotExec(Interpreter& I, Stmt* st, const char* const* names, Value** slot
 // and its frame has been reused, so the frame cannot supply `self`. The
 // scope is a non-owning view of a stack Env whose only content is `self`;
 // lookups past it continue in the scope the call is made from.
-static Value evalWithSelf(Interpreter& I, const Value& self, Expr* node, bool lvalue, Value** lv) {
+static Value evalWithSelf(Interpreter& I, const Value& self, Expr* node, bool lvalue, Value** lv, const char* own) {
     Env scope;
     Value selfCopy = self;
     scope.selfSlot = &selfCopy;
     scope.vars.emplace("self", self);
+    if (*own) I.noteSelfOwner(scope, self, own);
     ExecContext& tcx = I.tctx();
     scope.parent = tcx.cur;
     std::shared_ptr<Env> view(std::shared_ptr<Env>(), &scope);
@@ -427,7 +443,7 @@ static Value evalWithSelf(Interpreter& I, const Value& self, Expr* node, bool lv
 // a method call when a method of that name exists; shadowed private
 // attributes; native-memory objects; twins) goes to the interpreter with
 // `self` bound, so the answer is the interpreter's.
-Value rtAotAttr(Interpreter& I, const Value& self, Expr* node, bool inClosure) {
+Value rtAotAttr(Interpreter& I, const Value& self, Expr* node, const char* own) {
     auto* ve = static_cast<VarExpr*>(node);
     if (self.t == VT::Object && self.obj() && ve->name.size() > 1 && ve->name[1] == '!' &&
         ve->attrTwin.empty()) {
@@ -441,8 +457,8 @@ Value rtAotAttr(Interpreter& I, const Value& self, Expr* node, bool inClosure) {
             }
         }
     }
-    if (!inClosure) return I.eval(node);
-    return evalWithSelf(I, self, node, false, nullptr);
+    if (!own) return I.eval(node);
+    return evalWithSelf(I, self, node, false, nullptr, own);
 }
 
 // `$!x = v`. A defined value into a plain slot is the interpreter's store
@@ -465,7 +481,7 @@ static bool attrTakesAnything(ClassInfo* cls, const std::string& bare) {
     return false;
 }
 
-Value rtAotAttrAssign(Interpreter& I, const Value& self, Expr* node, bool inClosure, Value v) {
+Value rtAotAttrAssign(Interpreter& I, const Value& self, Expr* node, const char* own, Value v) {
     auto* ve = static_cast<VarExpr*>(node);
     const bool definedValue = v.t != VT::Any && v.t != VT::Nil && v.t != VT::Type &&
                               v.hashKind != "Failure" && v.hashKind != "Proxy";
@@ -506,9 +522,10 @@ Value rtAotAttrAssign(Interpreter& I, const Value& self, Expr* node, bool inClos
     }
     ExecContext& tcx = I.tctx();
     auto scope = makeSlabShared<Env>();
-    (void)inClosure;   // self comes from the scope either way
     scope->parent = tcx.cur;
+    const std::string owner = own ? own : rtAotOwner(tcx.cur.get());
     scope->define("self", self);
+    if (!owner.empty()) I.noteSelfOwner(*scope, self, owner);
     scope->define("\x01aot-value", std::move(v));
     struct Restore { ExecContext& t; std::shared_ptr<Env> s; ~Restore() { t.cur = std::move(s); } } r{tcx, tcx.cur};
     tcx.cur = scope;
@@ -594,7 +611,7 @@ Value rtMutMethod(Interpreter& I, Value& inv, const char* name, ValueList args) 
     return r;
 }
 
-Value& rtAotAttrRef(Interpreter& I, const Value& self, Expr* node, bool inClosure) {
+Value& rtAotAttrRef(Interpreter& I, const Value& self, Expr* node, const char* own) {
     auto* ve = static_cast<VarExpr*>(node);
     if (self.t == VT::Object && self.obj() && ve->name.size() > 1 && ve->name[1] == '!' &&
         ve->attrTwin.empty()) {
@@ -610,8 +627,8 @@ Value& rtAotAttrRef(Interpreter& I, const Value& self, Expr* node, bool inClosur
         }
     }
     Value* p = nullptr;
-    if (!inClosure) p = I.lvalueOf(node);
-    else evalWithSelf(I, self, node, true, &p);
+    if (!own) p = I.lvalueOf(node);
+    else evalWithSelf(I, self, node, true, &p, own);
     if (!p) throw RakuError{Value::typeObj("X::AdHoc"), "Cannot assign to attribute " + ve->name};
     return *p;
 }

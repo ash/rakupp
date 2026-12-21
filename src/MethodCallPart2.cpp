@@ -85,24 +85,6 @@ bool attrInitNoted(const ObjectData* od, const Value* slot);
 bool attrInitWatchOpen(const ObjectData* od, ClassInfo* ci);
 void attrInitWatchClose(const ObjectData* od);
 
-// The classes a construction seeds and checks attributes on, most-derived
-// first, into a stack buffer that spills past eight: the parent chain — a role
-// that took the parent slot included — and, when a CLASS parent comes past the
-// first (`is A is B`, or `does R is A`, where R took the slot), the whole
-// linearization instead (attrChainMore). The walk followed `parent` alone, so
-// A's (or B's) defaults never ran and its `is required` was never asked for:
-// FunctionalParsers' `does … is Raku::AST` actions got none of their actions.
-void attrChainMore(ClassInfo* ci, ClassInfo** buf, std::vector<ClassInfo*>& spill, size_t& n);   // InterpreterCalls.cpp
-static inline void attrChainOf(ClassInfo* ci, ClassInfo** buf, std::vector<ClassInfo*>& spill, size_t& n) {
-    bool more = false;
-    for (ClassInfo* c = ci; c; c = c->parent.get()) {
-        if (n < 8) buf[n] = c; else spill.push_back(c);
-        n++;
-        for (auto& p : c->extraParents) more |= p && !p->isRole;
-    }
-    if (RAKUPP_UNLIKELY(more)) attrChainMore(ci, buf, spill, n);
-}
-
 // The per-class step alone, least-derived first over those classes — what the
 // construction protocol reduces to when no class in the ancestry declares a
 // BUILD or a TWEAK.
@@ -844,10 +826,10 @@ Value fillContainer(Interpreter& I, Value v, const ClassAttr& at, ClassInfo* ci)
 // `where` included. It was stored as given: Cro::HTTP::Cookie's
 // `has CookieName $.name` and `submethod BUILD(:$!name, …)` took an empty name,
 // and its "Empty names are not permitted" test lived.
-void Interpreter::checkAttrParamStore(Value& v, const Value& self, const std::string& bare, bool wasNil) {
+void Interpreter::checkAttrParamStore(Value& v, const Value& self, const std::string& bare, bool wasNil, const std::string& owner) {
     if (self.t != VT::Object || !self.obj() || !self.obj()->cls) return;
     ClassInfo* ci = self.obj()->cls.get();
-    const ClassAttr* at = ci->findAttr(bare);
+    const ClassAttr* at = attrDeclOf(ci, '$', bare, owner);
     if (!at) return;
     if (at->sigil == '@' || at->sigil == '%') { v = typedAttrContainer(*this, std::move(v), *at, ci); return; }
     std::string held;
@@ -1172,6 +1154,7 @@ void Interpreter::runAttrDefaults(const PRef<ObjectData>& od,
             denv->parent = lvl->declEnv ? lvl->declEnv : savedDenv;
             if (!selfEarlyMade) { selfEarly = Value::object(od); selfEarlyMade = true; }
             denv->define("self", selfEarly);
+            noteSelfOwner(*denv, selfEarly, lvl->name);
             // A role's parameters are in scope for its attribute DEFAULTS, not
             // only for its method bodies: `role Instruction[$ins] { has $.instruction = $ins }`
             // is how Docker::File gives each of its dozen instruction classes
@@ -1495,11 +1478,7 @@ Value* Interpreter::attrAssignLane(Assign* a) {
     ObjectData* od = selfp->obj();
     ClassInfo* ci = od->cls.get();
     if (!ci->repr.empty() || ci->isRole) return nullptr;
-    if (ci->shadowsAttrs != 0) {
-        std::string buf;
-        if (ci->shadowsAttrs < 0) attrSlotFor(od, tv->attrBare, buf);   // decides it
-        if (ci->shadowsAttrs != 0) return nullptr;
-    }
+    if (attrsShadowed(ci)) return nullptr;
     const ClassAttr* at = ci->findAttr(tv->attrBare);
     if (!at || at->sigil != '$' || at->where || at->shape || at->coerce) return nullptr;
     const std::string& ty = at->type;

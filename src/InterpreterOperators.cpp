@@ -2,6 +2,7 @@
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "InterpreterParts.h"
+#include "AttrLayout.h"
 #include "CallCheck.h"
 
 namespace rakupp {
@@ -227,6 +228,22 @@ Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsI
     std::string suffix;
     for (auto& rn : roleNames) suffix += (suffix.empty() ? "" : ",") + rn;
     nc->name = obj->cls->name + "+{" + suffix + "}";
+    // An attribute the object's class declares too stays that class's own, under
+    // the key a subclass's declaration leaves it (attrStoreKey): the class's
+    // methods go on reading it, and the role's starts with its own default.
+    // `A.new but R`, both with a `has $!x`, gave R's methods A's value and A's none.
+    auto keepOwn = [&](const ClassAttr& a) {
+        auto it = obj->attrs.find(a.name);
+        for (auto& na : nc->attrs) if (na.name == a.name) return;   // (two of the roles: one slot)
+        for (ClassInfo* c = obj->cls.get(); c && it != obj->attrs.end(); c = c->parent.get())
+            for (auto& own : c->attrs)
+                if (own.name == a.name && (own.sigil == '$' || !attrHasTwin(c, own))) {
+                    Value v = std::move(it->second);
+                    obj->attrs.erase(a.name);
+                    obj->attrs[c->name + "\x01" + a.name] = std::move(v);
+                    return;
+                }
+    };
     for (ClassInfo* role : roleInfos) {
         // what the mixin brings was declared where the ROLE was: its rules'
         // code calls the role's lexical subs (a slang's `^mixin`ed tokens)
@@ -277,6 +294,7 @@ Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsI
         // compose attrs and initialize each to its default, evaluated in the role's
         // own declaration scope (so `role { has $.x = $val }` captures $val).
         for (auto& a : role->attrs) {
+            keepOwn(a);
             nc->attrs.push_back(a);
             if (obj->attrs.count(a.name)) continue;
             Value dv = mixinAttrDefault(a);
@@ -337,6 +355,7 @@ Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsI
                         nc->ruleOrder.push_back(nm);
                 if (sr->isGrammar) nc->isGrammar = true;
                 for (auto& a : sr->attrs) {
+                    keepOwn(a);
                     bool have = false;
                     for (auto& na : nc->attrs) if (na.name == a.name) { have = true; break; }
                     if (!have) nc->attrs.push_back(a);
@@ -2983,34 +3002,50 @@ bool Interpreter::catAssignInPlace(Value* lv, const Value& rhs) {
 // lexically inside the declaring class; the running routine's own package is
 // the part of that we can see at runtime.
 // A child that declares an attribute its parent also declares does not share
-// the parent's storage: each class's own methods see their own `$!name`. The
+// the parent's storage: each class's own code sees its own `$!name`, and a
+// block, wherever it is called, the one of the class it is written in. The
 // most-derived declaration keeps the bare slot; an ancestor's is qualified by
-// its class ("Parent\x01priv"), and so is `$!name` read from that ancestor's
-// methods. Classes without such shadowing pay one cached flag test.
-const std::string& Interpreter::attrSlotFor(const ObjectData* od, const std::string& bare, std::string& buf,
-                                            const Callable* rc) {
-    if (!od || !od->cls) return bare;
-    ClassInfo* top = od->cls.get();
-    if (top->shadowsAttrs < 0) {
-        std::set<std::string> seen; bool dup = false;
-        for (ClassInfo* c = top; c && !dup; c = c->parent.get())
-            for (auto& a : c->attrs) if (!seen.insert(a.name).second) { dup = true; break; }
-        top->shadowsAttrs = dup ? 1 : 0;
+// its class (attrStoreKey). Classes without such shadowing pay one cached flag
+// test: `self` is bound with its class's name only where the test says so.
+void Interpreter::noteSelfOwner(Env& env, const Value& self, const std::string& owner) {
+    if (self.t != VT::Object || !self.obj() || !self.obj()->cls) return;
+    if (RAKUPP_UNLIKELY(attrsShadowed(self.obj()->cls.get()) == 2)) env.x().selfOwner = owner;
+}
+const std::string& Interpreter::attrOwnerHere() {
+    static const std::string none;
+    for (Env* e = tctx().cur.get(); e; e = e->parent.get())
+        if (e->selfSlot) {
+            if (e->ex && !e->ex->selfOwner.empty()) return e->ex->selfOwner;
+            break;
+        }
+    const Value* r = tctx().curRoutineVal;   // (a scope that bound `self` without saying whose)
+    return r && r->t == VT::Code && r->code() ? r->code()->ci().pkg : none;
+}
+const std::string& Interpreter::attrSlotKey(const ObjectData* od, char sigil, const std::string& bare,
+                                            const std::string& owner, std::string& buf) {
+    if (od && od->cls && attrsShadowed(od->cls.get()) == 2 && ownAttrIn(od->cls.get(), owner, sigil, bare, buf)) return buf;
+    if (sigil != '$' && od) {   // a twin's own key, when the object has one
+        buf = sigil + bare;
+        if (od->attrs.find(buf) != od->attrs.end()) return buf;
     }
-    if (top->shadowsAttrs == 0) return bare;
-    if (!rc) rc = tctx().curRoutineVal && tctx().curRoutineVal->t == VT::Code ? tctx().curRoutineVal->code() : nullptr;
-    if (!rc || rc->ci().pkg.empty()) return bare;
-    ClassInfo* first = nullptr; bool ownerDeclares = false;
-    for (ClassInfo* c = top; c; c = c->parent.get())
-        for (auto& a : c->attrs)
-            if (a.name == bare) {
-                if (!first) first = c;
-                if (c->name == rc->ci().pkg) ownerDeclares = true;
-                break;
-            }
-    if (!first || !ownerDeclares || first->name == rc->ci().pkg) return bare;
-    buf = rc->ci().pkg + "\x01" + bare;
-    return buf;
+    return bare;
+}
+const std::string& Interpreter::attrSlotHere(const ObjectData* od, char sigil, const std::string& bare, std::string& buf) {
+    static const std::string none;
+    return attrSlotKey(od, sigil, bare, od && od->cls && attrsShadowed(od->cls.get()) == 2 ? attrOwnerHere() : none, buf);
+}
+const std::string& Interpreter::attrSlotFor(const ObjectData* od, const VarExpr* ve, std::string& buf) {
+    static const std::string none;   // (`$.x` is what the accessor answers: the most derived)
+    return ve->name[1] == '!' ? attrSlotHere(od, ve->name[0], ve->attrBare, buf) : attrSlotKey(od, ve->name[0], ve->attrBare, none, buf);
+}
+const ClassAttr* Interpreter::attrDeclOf(const ClassInfo* ci, char sigil, const std::string& bare, const std::string& owner) {
+    std::string buf;
+    if (attrsShadowed(ci) == 2)
+        if (const ClassAttr* at = ownAttrIn(ci, owner, sigil, bare, buf)) return at;
+    return ci->findAttr(bare);
+}
+const ClassAttr* Interpreter::attrDeclHere(const ClassInfo* ci, char sigil, const std::string& bare) {
+    return attrsShadowed(ci) == 2 ? attrDeclOf(ci, sigil, bare, attrOwnerHere()) : ci->findAttr(bare);
 }
 
 // Which attribute slots an object's construction WRITES: what Rakudo's `is
@@ -3068,21 +3103,13 @@ void attrInitWatchClose(const ObjectData* od) {
     g_attrInitWatchers.fetch_sub(1, std::memory_order_relaxed);
 }
 
-// The slot an attributive parameter `pname` of `rc` writes — `submethod
-// BUILD(:$!x)`, `method m($!x)`, `*@!items`: the one `$!x` reads in its body,
-// a sigil twin's own key when the object has one, else attrSlotFor's. Writing
-// the bare name put a parent BUILD's `:$!x` into the SUBCLASS's attribute of
-// that name.
-Value& Interpreter::attrParamRef(ObjectData* od, const std::string& pname, const Callable* rc) {
-    const std::string bare = pname.substr(2);
+// The slot an attributive parameter `pname` of a method of `owner` writes —
+// `submethod BUILD(:$!x)`, `method m($!x)`, `*@!items`: the one `$!x` reads in
+// its body (attrSlotKey). Writing the bare name put a parent BUILD's `:$!x`
+// into the SUBCLASS's attribute of that name.
+Value& Interpreter::attrParamRef(ObjectData* od, const std::string& pname, const std::string& owner) {
     std::string buf;
-    Value* slot = nullptr;
-    if (pname[0] != '$') {
-        buf = pname[0] + bare;
-        auto it = od->attrs.find(buf);
-        if (it != od->attrs.end()) slot = &it->second;
-    }
-    if (!slot) slot = &od->attrs[attrSlotFor(od, bare, buf, rc)];
+    Value* slot = &od->attrs[attrSlotKey(od, pname[0], pname.substr(2), owner, buf)];
     // (a BUILD's attributive parameter initializes the slot for the
     // `is required` check under way — see noteAttrInit)
     if (g_attrInitWatchers.load(std::memory_order_relaxed)) noteAttrInit(od, slot);

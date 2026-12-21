@@ -2,9 +2,11 @@
 // (OBJECT-SLOTS-PLAN.md batch 1). See AttrLayout.h.
 #include "AttrLayout.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <set>
 #ifdef _WIN32
@@ -52,6 +54,57 @@ std::shared_ptr<const AttrLayout> attrLayoutFor(ClassInfo* ci, const AttrChainVi
     std::atomic_store(&ci->attrLayout, cur);
     ci->attrLayoutHint = cur.get();
     return cur;
+}
+
+namespace {
+struct ChainOf {   // a class's chain, held
+    ClassInfo* buf[8];
+    std::vector<ClassInfo*> spill;
+    size_t n = 0;
+    explicit ChainOf(const ClassInfo* ci) { attrChainOf(const_cast<ClassInfo*>(ci), buf, spill, n); }
+    AttrChainView view() const { return {buf, &spill, n}; }
+};
+}
+
+// (a role mixed into the object is a class of its own, which does it)
+static bool isOwner(const ClassInfo* c, const std::string& owner) {
+    return c->name == owner || (c->doneRoles.count(owner) && c->name.find("+{") != std::string::npos);
+}
+
+const ClassInfo* chainClassNamed(const ClassInfo* ci, const std::string& owner) {
+    const ChainOf held(ci);
+    for (size_t i = 0; i < held.n; i++)
+        if (isOwner(held.view().at(i), owner)) return held.view().at(i);
+    return nullptr;
+}
+
+int attrsShadowedSlow(const ClassInfo* ci) {
+    const ChainOf held(ci);
+    const AttrChainView chain = held.view();
+    std::map<std::string, size_t> seen;   // a name, and the level that has it
+    int r = 0;
+    for (size_t i = 0; i < chain.n && r < 2; i++)
+        for (auto& a : chain.at(i)->attrs) {
+            auto it = seen.emplace(a.name, i);
+            if (!it.second) r = std::max(r, it.first->second == i ? 1 : 2);
+        }
+    return ci->shadowsAttrs = (signed char)r;
+}
+
+const ClassAttr* ownAttrIn(const ClassInfo* ci, const std::string& owner, char sigil, std::string_view bare, std::string& buf) {
+    const ChainOf held(ci);
+    const AttrChainView chain = held.view();
+    for (size_t i = 0; i < chain.n; i++) {
+        if (!isOwner(chain.at(i), owner)) continue;
+        const ClassAttr* found = nullptr;
+        for (auto& a : chain.at(i)->attrs)
+            if (a.name == bare && (!found || a.sigil == sigil)) found = &a;
+        if (!found) return nullptr;
+        const std::string& k = attrStoreKey(chain, i, *found, buf);
+        if (&k != &buf) buf = k;
+        return found;
+    }
+    return nullptr;
 }
 
 // --- the check (RAKUPP_ATTR_LAYOUT_CHECK) ------------------------------------

@@ -598,6 +598,9 @@ struct EnvExtras {
     // `&?ROUTINE` or `samewith` and may run after it returns or on another
     // thread (recordLexicalRoutine / lexicalRoutineVal)
     Value lexRoutine;
+    // The class whose code this scope's `self` was bound for, when its chain
+    // declares an attribute name twice (Interpreter::noteSelfOwner)
+    std::string selfOwner;
     // rw-param write-through: paramName → (caller's argument expr, caller env).
     // An assignment to the param writes through the caller's lvalue IMMEDIATELY
     // (so the caller sees it mid-call); rwSynced records the last value pushed
@@ -4045,13 +4048,20 @@ public:
     std::mutex beginCacheMu_;
     void checkBareSubsetDecl(const VarExpr* ve, char sigil);
     void checkPrivatePermission(const std::string& qualified);
-    // `rc`: the routine whose `$!x` it is (default: the running one)
-    const std::string& attrSlotFor(const ObjectData* od, const std::string& bare, std::string& buf,
-                                   const Callable* rc = nullptr);
+    // The class whose `$!x` the running code says: the one its method belongs to (a block's, the
+    // method it is written in), or "". And, for it or a given `owner`, the slot's key and declaration
+    const std::string& attrOwnerHere();
+    const std::string& attrSlotFor(const ObjectData* od, const VarExpr* ve, std::string& buf);
+    const std::string& attrSlotHere(const ObjectData* od, char sigil, const std::string& bare, std::string& buf);
+    const std::string& attrSlotKey(const ObjectData* od, char sigil, const std::string& bare, const std::string& owner, std::string& buf);
+    static const ClassAttr* attrDeclOf(const ClassInfo* ci, char sigil, const std::string& bare, const std::string& owner);
+    const ClassAttr* attrDeclHere(const ClassInfo* ci, char sigil, const std::string& bare);
+    // `env` binds `self` for code of the class `owner`: noted where the class chain declares a name twice
+    static void noteSelfOwner(Env& env, const Value& self, const std::string& owner);
     // the slot an attributive parameter `pname` (`submethod BUILD(:$!x)`) of `rc` writes (InterpreterOperators.cpp)
-    Value& attrParamRef(ObjectData* od, const std::string& pname, const Callable* rc);
+    Value& attrParamRef(ObjectData* od, const std::string& pname, const std::string& owner);
     // a `$!x` parameter's value, checked as an assignment to the attribute (MethodCallPart2.cpp)
-    void checkAttrParamStore(Value& v, const Value& self, const std::string& bare, bool wasNil);
+    void checkAttrParamStore(Value& v, const Value& self, const std::string& bare, bool wasNil, const std::string& owner);
     // a short type name resolved where the routine was declared (InterpreterCore.cpp)
     bool typeMatchesInScope(const Value& v, const std::string& type, Env* scope);
     // `npos`: how many positionals the call passes
@@ -7326,13 +7336,14 @@ Value endlessRangeSum(const Value& v);
 bool endlessReduce(const std::string& op, const Value& v, Value& out);
 std::string reducerOpName(const Value& code);   // the engine operator a reducer is, or ""
 Value  rtNqpOp(NqpOpc op, ValueList& args);                 // eager `use nqp` leaf ops (interp + codegen)
-Value  rtAttrGet(const Value& self, const std::string& name);   // $!attr / $.attr read (codegen)
-Value& rtAttrRef(Value& self, const std::string& name);         // $!attr write (codegen)
-Value  rtAttrNil(const Value& self, const std::string& name, Value v);   // `$!attr = Nil` resets it (codegen)
+// (`name`: the bare one, or "@name" for a twin of another sigil. `owner`: the class whose method says `$!attr`; "" for `$.attr`)
+Value  rtAttrGet(const Value& self, const std::string& name, const char* owner = "");   // $!attr / $.attr read (codegen)
+Value& rtAttrRef(Value& self, const std::string& name, const char* owner = "");         // $!attr write (codegen)
+Value  rtAttrNil(const Value& self, const std::string& name, const char* owner, Value v);   // `$!attr = Nil` resets it (codegen)
 // …and a store into a constrained one (a type, a `where`, a smiley): the
 // interpreter's check (checkAttrParamStore), a value of the type as it is
-Value  rtAttrStore(Interpreter& I, const Value& self, const std::string& name, Value v, int fast);
-void   rtAttrParam(Interpreter& I, const Value& self, const std::string& pname, const Value& v, bool passed); // `:$!attr` binds (codegen)
+Value  rtAttrStore(Interpreter& I, const Value& self, const std::string& name, const char* owner, Value v, int fast);
+void   rtAttrParam(Interpreter& I, const Value& self, const std::string& pname, const char* owner, const Value& v, bool passed); // `:$!attr` binds (codegen)
 Value  rtPairKeyed(const Value& key, Value value);             // `EXPR => v`: a non-Str key stays itself (codegen)
 Value  rtPairCurry(const Value& key, const Value& value, bool keyIsVar, bool valueIsVar); // `* => v` curries (Any if not)
 Value  rtPairOf(const Value& key, Value value, bool keyIsVar, bool valueIsVar);          // …the curry, else rtPairKeyed

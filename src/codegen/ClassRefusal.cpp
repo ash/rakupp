@@ -78,6 +78,22 @@ bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>& classes, c
     return false;
 }
 
+// The attribute a method of `cls` names as `var`, as the runtime (rtAttrGet and
+// the rest) takes it: the name, or "@name" where another sigil of `cls` has it
+// too (attrStoreKey). Codegen's attrArgs passes the class beside it: `$!x` is
+// the one `cls` declares, and an object of a subclass that declares its own
+// keeps the two apart. The binary knew the name alone, and A's method wrote B's
+// `$!x`. `$.x` is what the accessor answers, the most derived one: no class.
+std::string attrKeyIn(const std::map<std::string, ClassDecl*>& classes, const std::string& cls, const std::string& var) {
+    std::string key = var.substr(2);
+    if (auto it = classes.find(cls); it != classes.end() && it->second && var[0] != '$') {
+        bool other = false, own = false;
+        for (auto& a : it->second->attrs) if (a.name == key) (a.sigil == var[0] ? own : other) = true;
+        if (own && other) key = var[0] + key;
+    }
+    return key;
+}
+
 // Is `name` a field of a native-memory class of this program? `$s.name = v`
 // is the interpreter's own store (rtAccessorAssign), but `$s.name += 1` and
 // `$s.name++` take a reference to the accessor's slot in the object's map,

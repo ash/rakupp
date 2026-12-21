@@ -934,7 +934,7 @@ ClassInfo* Compiler::kernelClass(const NameTerm* nt) {
     if (L->threads || I.anyRevSwitch_ || I.haveCustomHows_.load(std::memory_order_relaxed)) return nullptr;
     const std::string subKey = "&" + nt->name, termKey = "&term:<" + nt->name + ">";
     ClassInfo* ci = kernelClassIn(I, L->env, nt->name, subKey, termKey);
-    if (!ci || ci->shadowsAttrs > 0) return nullptr;
+    if (!ci || attrsShadowed(ci)) return nullptr;
     if (!L->bodies.empty() && kernelClassIn(I, L->bodies.back()->closure.get(), nt->name, subKey, termKey) != ci)
         return nullptr;
     const PlainFill* pf = plainFillPlan(*ci);

@@ -54,10 +54,7 @@ bool Interpreter::attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out) {
         if (!e && !(e = ve->attrSite.add(ci, ci->serial))) return false;
         const std::string& an = ve->attrBare;
         bool ok = ci->repr.empty();
-        if (ok && lane == 1) {   // the bare name is the slot's key (attrSlotFor, whatever routine asks)
-            std::string buf;
-            ok = &attrSlotFor(od, an, buf) == &an && ci->shadowsAttrs == 0;
-        }
+        if (ok && lane == 1) ok = attrsShadowed(ci) == 0;   // the bare name is the slot's key, whatever routine asks
         if (ok && lane == 2)     // no method of the name: `$.x` is the attribute's own accessor
             for (ClassInfo* c = ci; c && ok; c = c->parent.get()) ok = !c->methods.count(an);
         SiteCache::publish(*e, gen, okFact = ok ? 1 : 0, hash = ValueHash::keyHash(an));
@@ -110,9 +107,7 @@ Value* Interpreter::selfAttrLvalueLane(const VarExpr* ve, Value& self, bool asIn
         for (ClassInfo* c = ci; c && !found; c = c->parent.get())
             for (auto& at : c->attrs)
                 if (at.name == ve->attrBare) { found = &at; owner = c; break; }
-        std::string buf;
-        const bool ok = found && found->sigil == '$' && ci->repr.empty() && ci->shadowsAttrs == 0 &&
-                        &attrSlotFor(od, ve->attrBare, buf) == &ve->attrBare;
+        const bool ok = found && found->sigil == '$' && ci->repr.empty() && attrsShadowed(ci) == 0;
         lvl = ok ? (uint64_t)(uintptr_t)owner : 0;
         ix = ok ? attrFact(owner, found) : 0;
         SiteCache::publish(*e, gen, lvl, ix);

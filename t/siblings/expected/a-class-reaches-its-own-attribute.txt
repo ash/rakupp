@@ -1,0 +1,235 @@
+=== private-read-write
+| aB
+| ab
+| A
+[exit 0]
+=== op-assign-and-steps
+| 25 90 25 90
+[exit 0]
+=== string-append
+| a13 b24
+[exit 0]
+=== private-array
+| 9,2,3 7,8
+[exit 0]
+=== private-hash
+| a1,x5 b2,y7
+[exit 0]
+=== whole-array-assign
+| 31
+[exit 0]
+=== callable
+| fafb
+[exit 0]
+=== public-both
+| BABBB
+| nnn
+[exit 0]
+=== public-parent-private-child
+| ABA
+[exit 0]
+=== private-parent-public-child
+| Aww
+[exit 0]
+=== three-levels
+| ABC
+| aBC
+| abc
+[exit 0]
+=== middle-does-not-declare
+| AAC
+[exit 0]
+=== build-parameter
+| AB
+| pq
+[exit 0]
+=== tweak
+| 2 15
+[exit 0]
+=== attributive-method-parameter
+| sB
+| st
+[exit 0]
+=== default-reads-another
+| 20 300
+[exit 0]
+=== in-a-block
+| 9 1002 11
+[exit 0]
+=== nil-resets
+| False5
+| Int
+[exit 0]
+=== typed-each-its-own
+| t6
+| refused
+| refused
+[exit 0]
+=== typed-parameter-each-its-own
+| t6
+| refused
+| refused
+[exit 0]
+=== private-method-each-its-own
+| AB
+[exit 0]
+=== multi-methods
+| A1qq2B
+[exit 0]
+=== another-instance
+| 10 10 50
+[exit 0]
+=== clone
+| kBlB
+[exit 0]
+=== twin-sigils
+| 1 2-3 4
+| 9 2-3-8 7
+[exit 0]
+=== twin-callable
+| run sha
+| run md5
+[exit 0]
+=== twin-across-classes
+| 3B
+[exit 0]
+=== twin-array-assign
+| 2 4 5
+[exit 0]
+=== nested-class
+| AB
+[exit 0]
+=== qualified-name
+| AB
+[exit 0]
+=== role-attribute
+| ARR
+[exit 0]
+=== in-an-array-element
+| 30 7 30
+[exit 0]
+=== interpolated
+| x=A l=2 x=B l=4
+[exit 0]
+=== loop-of-calls
+| 1000 2000
+[exit 0]
+=== plain-class-unchanged
+| 6 14
+[exit 0]
+=== block-called-outside
+| AA
+| Bw
+| zB
+[exit 0]
+=== block-kept-as-a-default
+| AAB
+[exit 0]
+=== given-to-a-method-of-the-child
+| BApA
+[exit 0]
+=== lazy-map-read-later
+| (2 4 6) 112
+[exit 0]
+=== gather-read-later
+| A-A1
+| A
+| A1
+[exit 0]
+=== sub-in-a-method
+| BA
+[exit 0]
+=== start-block
+| BAA
+[exit 0]
+=== sort-by
+| abba
+[exit 0]
+=== default-calls-a-method
+| 4 54
+[exit 0]
+=== default-in-a-block
+| [2 4][50 100]
+[exit 0]
+=== role-default-and-class
+| 483
+[exit 0]
+=== new-in-a-method
+| 2 11
+[exit 0]
+=== where-and-coerce-each-its-own
+| IntStr
+[exit 0]
+=== hash-assign-each-its-own
+| 21
+| refused
+[exit 0]
+=== raku-and-gist
+| 35
+[exit 0]
+=== two-parents
+| AB
+| Ab
+| ab
+[exit 0]
+=== two-parents-and-its-own
+| ABC
+[exit 0]
+=== role-mixed-in
+| AR
+[exit 0]
+=== twins-in-both-classes
+| 9 2 3 4 | 5 6 7
+| 9 2 3 4 | 8 6 7 0
+[exit 0]
+=== twins-in-the-parent
+| 9 2 3 4 | 5
+[exit 0]
+=== twins-in-the-child
+| 2 3 4 | 5 6
+[exit 0]
+=== twins-in-one-class-of-a-chain
+| 7 8 9 5
+[exit 0]
+=== loop-over-attributes
+| 4498500 6001 8997000
+[exit 0]
+=== objects-made-in-a-loop
+| 6000 30000
+[exit 0]
+=== no-twigil
+| AB
+| aB
+[exit 0]
+=== where-on-a-parameter
+| intstr
+| refused
+[exit 0]
+=== default-value-reset
+| 121
+[exit 0]
+=== parameter-default-reads-it
+| AB
+[exit 0]
+=== written-in-a-kept-block
+| 3 100
+[exit 0]
+=== subclass-not-declaring
+[exit 1 X::Method::NotFound]
+=== grammar-actions
+| 12/0
+| 1
+[exit 0]
+=== role-mixed-in-public
+| 515
+| 595
+| 535
+| 545
+[exit 0]
+=== role-mixed-in-with-a-value
+| False
+| 71
+[exit 0]
+=== two-mixins
+| ARS
+[exit 0]

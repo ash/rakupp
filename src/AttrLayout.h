@@ -22,6 +22,24 @@ struct AttrChainView {
     ClassInfo* at(size_t i) const { return i < 8 ? buf[i] : (*spill)[i - 8]; }
 };
 
+// The classes a construction seeds and checks attributes on, most-derived
+// first, into a stack buffer that spills past eight: the parent chain — a role
+// that took the parent slot included — and, when a CLASS parent comes past the
+// first (`is A is B`, or `does R is A`, where R took the slot), the whole
+// linearization instead (attrChainMore). The walk followed `parent` alone, so
+// A's (or B's) defaults never ran and its `is required` was never asked for:
+// FunctionalParsers' `does … is Raku::AST` actions got none of their actions.
+void attrChainMore(ClassInfo* ci, ClassInfo** buf, std::vector<ClassInfo*>& spill, size_t& n);   // InterpreterCalls.cpp
+inline void attrChainOf(ClassInfo* ci, ClassInfo** buf, std::vector<ClassInfo*>& spill, size_t& n) {
+    bool more = false;
+    for (ClassInfo* c = ci; c; c = c->parent.get()) {
+        if (n < 8) buf[n] = c; else spill.push_back(c);
+        n++;
+        for (auto& p : c->extraParents) more |= p && !p->isRole;
+    }
+    if (more) attrChainMore(ci, buf, spill, n);
+}
+
 // `has Digest $.digest` beside `has &!digest`: same bare name, different
 // sigils. The table is keyed by bare name, so the twins clobbered each other
 // (Auth::SCRAM's callable ended up holding the enum). A non-$ twin stores
@@ -41,8 +59,8 @@ inline bool attrHasTwin(const ClassInfo* lvl, const ClassAttr& at) {
 
 // The key the attribute `at`, declared at level `lvlIx` of `chain`, is stored
 // under: its bare name; "@name" for a non-$ attribute with a same-named twin
-// of another sigil in its own class; "Owner\x01name" when a more derived
-// level declares the name too. The one rule runAttrDefaults and the layout
+// of another sigil in its own class; either of them as "Owner\x01name" when a
+// more derived level declares the name too. The one rule runAttrDefaults and the layout
 // share, inline because runAttrDefaults asks it for every attribute of every
 // construction (always inline: out of line, the call cost every construction
 // ~86 instructions, objnew +0.8%). Points into `at` or into `buf`.
@@ -52,10 +70,32 @@ RAKUPP_ALWAYS_INLINE const std::string& attrStoreKey(const AttrChainView& chain,
     // own, under a class-qualified key
     for (size_t k = 0; k < lvlIx; k++)
         for (auto& a2 : chain.at(k)->attrs)
-            if (a2.name == at.name) { buf = lvl->name + "\x01" + at.name; return buf; }
+            if (a2.name == at.name) {
+                buf = lvl->name + "\x01";
+                if (at.sigil != '$' && attrHasTwin(lvl, at)) buf += at.sigil;
+                buf += at.name;
+                return buf;
+            }
     if (at.sigil != '$' && attrHasTwin(lvl, at)) { buf = std::string(1, at.sigil) + at.name; return buf; }
     return at.name;
 }
+
+// Does the chain of `ci` declare one attribute name twice? 0: no, so a name is
+// its slot's key, whatever routine asks. 1: only as twins of different sigils
+// in one class. 2: two of its classes declare it, so which slot `$!x` is
+// depends on the class whose code says it. Decided once per class.
+int attrsShadowedSlow(const ClassInfo* ci);
+inline int attrsShadowed(const ClassInfo* ci) { return ci->shadowsAttrs >= 0 ? ci->shadowsAttrs : attrsShadowedSlow(ci); }
+
+// What `$!x` means in code written in the class `owner`, for an object of
+// `ci`: the declaration, and the key it is stored under (attrStoreKey's; in
+// `buf`). `name` is the bare name, or "@name" for a twin (VarExpr::attrTwin).
+// A class that declares no such name is not asked about: null, and the
+// most derived declaration is the one meant. Both tiers find it here.
+const ClassAttr* ownAttrIn(const ClassInfo* ci, const std::string& owner, char sigil, std::string_view bare, std::string& buf);
+
+// The class of `ci`'s chain that `owner` names, or null.
+const ClassInfo* chainClassNamed(const ClassInfo* ci, const std::string& owner);
 
 struct AttrLayout {
     std::vector<std::string> keys;   // in store order: least derived level first, declaration order within

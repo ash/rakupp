@@ -2,6 +2,7 @@
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "ChainKernel.h"
+#include "AttrLayout.h"
 #include "InterpreterParts.h"
 #include "RegexCode.h"
 #include "AotModules.h"
@@ -29,7 +30,7 @@ extern std::atomic<bool> g_lexTypeAlias;    // InterpreterOperators.cpp: a type 
 extern std::atomic<int> g_attrInitWatchers;   // InterpreterOperators.cpp: construction is noting
 extern std::atomic<int> g_heldPairs;   // InterpreterCalls.cpp: Pairs declCallLane holds just now
 void noteAttrInit(const ObjectData* od, const Value* slot);   // …the attribute slots it writes
-Value nilResetForAttrSlot(const Value& v, const Value& self, const std::string& an);   // InterpreterBinding.cpp
+Value nilResetForAttrSlot(const Value& v, const Value& self, const std::string& an, const std::string& owner);   // InterpreterBinding.cpp
 void valuePhasersIn(const std::vector<StmtPtr>& stmts, std::vector<BlockExpr*>& out, char want); std::string valuePhaserSlot(const BlockExpr* be);   // InterpreterOperators.cpp
 bool operatorNameDeclared(Interpreter& I, const std::string& name);   // InterpreterOperators.cpp
 bool endsElementCall(const Expr* rv);   // InterpreterCalls.cpp: `@a.first`, `.head`, `.tail`…
@@ -5088,6 +5089,8 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
         // the invocant's attribute
         bool attributive = p.named && p.name.size() > 2 &&
                            (p.name[1] == '!' || p.name[1] == '.');
+        static const std::string noOwner;
+        const std::string& attrOwner = t_bindCallable ? t_bindCallable->ci().pkg : noOwner;   // whose `$!attr` it is
         if (attributive && p.namedKey.empty()) bareName = p.name.substr(2);
         auto attrWrite = [&](const Value& v) {
             if (!attributive) return;
@@ -5096,9 +5099,9 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                     Value av = v;
                     if (p.name[0] == '@') av = coerceArray(av);
                     else if (p.name[0] == '%') av = coerceHash(av);
-                    else av = nilResetForAttrSlot(av, *sp, p.name.substr(2));
-                    checkAttrParamStore(av, *sp, p.name.substr(2), v.t == VT::Nil);
-                    attrParamRef(sp->obj(), p.name, t_bindCallable) = std::move(av);
+                    else av = nilResetForAttrSlot(av, *sp, p.name.substr(2), attrOwner);
+                    checkAttrParamStore(av, *sp, p.name.substr(2), v.t == VT::Nil, attrOwner);
+                    attrParamRef(sp->obj(), p.name, attrOwner) = std::move(av);
                 }
         };
         if (p.slurpy && p.sigil == '$' && !p.subSig) { // `*$f`: the next positional, as it is
@@ -5115,7 +5118,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 // the invocant, as `:$!x` does: `C.new(a => 1).f` is {a => 1}
                 if (p.name.size() > 2 && p.name[1] == '!')
                     if (Value* sp = env->find("self"))
-                        if (sp->t == VT::Object && sp->obj()) attrParamRef(sp->obj(), p.name, t_bindCallable) = h;
+                        if (sp->t == VT::Object && sp->obj()) attrParamRef(sp->obj(), p.name, attrOwner) = h;
                 // `*%opts (Int :date-local-offset($))` — the slurped nameds bind
                 // to the sub-signature too, which types and checks them
                 if (p.subSig) {
@@ -5258,7 +5261,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 // …and `*@!items`, an attributive positional slurpy, the same way
                 if (!capture && p.name.size() > 2 && p.name[1] == '!')
                     if (Value* sp = env->find("self"))
-                        if (sp->t == VT::Object && sp->obj()) attrParamRef(sp->obj(), p.name, t_bindCallable) = coerceArray(a);
+                        if (sp->t == VT::Object && sp->obj()) attrParamRef(sp->obj(), p.name, attrOwner) = coerceArray(a);
                 // capture sub-signature `|c($x, :$y!)` — unpack the slurped
                 // positionals AND the call's named args into the inner params
                 if (p.subSig) {
@@ -5475,9 +5478,9 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                         Value av = v;
                         if (p.name[0] == '@') av = coerceArray(av);
                         else if (p.name[0] == '%') av = coerceHash(av);
-                        else av = nilResetForAttrSlot(av, *sp, p.name.substr(2));
-                        checkAttrParamStore(av, *sp, p.name.substr(2), v.t == VT::Nil);
-                        attrParamRef(sp->obj(), p.name, t_bindCallable) = std::move(av);
+                        else av = nilResetForAttrSlot(av, *sp, p.name.substr(2), attrOwner);
+                        checkAttrParamStore(av, *sp, p.name.substr(2), v.t == VT::Nil, attrOwner);
+                        attrParamRef(sp->obj(), p.name, attrOwner) = std::move(av);
                     }
             }
         } else if (p.subSig) {
@@ -8735,6 +8738,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     // a method invoked via .() takes its invocant as the first positional arg
     if (c.ci().isMethod && !args.empty()) {
         env->define("self", args[0]);
+        noteSelfOwner(*env, args[0], c.ci().pkg);
         args.erase(args.begin());
     }
     // Arity enforcement for NAMED plain user subs (Rakudo rejects these at
@@ -10234,6 +10238,7 @@ bool Interpreter::callPlainMethod(const Value& codeVal, const Value& self, Value
     env->pad.resize(c.ci().padLayout->names.size());
     static const std::string kSelf = "self";
     env->define(kSelf, self);
+    noteSelfOwner(*env, self, c.ci().pkg);
     if (bodyMayUseTopic(c)) env->define("$_", Value::any());   // its own `$_` (bindRoutineParams)
     uint64_t live = bp ? bindByPlanCall(*bp, args, env) : 0;
     for (size_t i = 0; i < np && !bp; i++) {   // bindParams' simple path, as callPlainSub takes it
@@ -10516,7 +10521,7 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
     // that Attribute, and rebinding it to the invocant handed the accessor the
     // object instead ("expected Attribute but got …").
     static const std::string kSelf = "self";   // not a temporary per call
-    if (!c.ci().subAsMethod) env->define(kSelf, self);
+    if (!c.ci().subAsMethod) { env->define(kSelf, self); noteSelfOwner(*env, self, c.ci().pkg); }
     // Parameterized-role value params (role R[$x]/[%h]): a method/submethod of a
     // class that composed such a role must see the bound params in its body. Inject
     // them from the invocant's class MRO (child wins), skipping names the frame will
@@ -11220,16 +11225,19 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 tcx.lastLvalueAttrType.clear();
                 tcx.lastLvalueAttrWhere = nullptr;
                 tcx.lastLvalueAttr = nullptr;
-                if (ve->name[0] == '$' && selfp->obj()->cls)
+                if (ve->name[0] == '$' && selfp->obj()->cls) {
+                    // (`$!x` where two classes declare it: the declaration its own class makes)
+                    const ClassAttr* const own = ve->name[1] == '!' && attrsShadowed(selfp->obj()->cls.get()) ? attrDeclHere(selfp->obj()->cls.get(), '$', ve->attrBare) : nullptr;
                     for (ClassInfo* ci = selfp->obj()->cls.get(); ci; ci = ci->parent.get())
                         for (auto& at : ci->attrs)
-                            if (at.name == ve->attrBare) {
+                            if (at.name == ve->attrBare && (!own || own == &at)) {
                                 if (at.sigil == '$') tcx.lastLvalueAttr = &at;
                                 if (at.sigil == '$' && (nominalDeclType(at.type) || isNativeTypeName(at.type)))
                                     tcx.lastLvalueAttrType = at.type;
                                 if (at.sigil == '$') tcx.lastLvalueAttrWhere = at.where;
                                 goto selfAttrTypeDone;
                             }
+                }
                 // `$.x = 1` is `self.x = 1`: with no attribute AND no method of
                 // that name there is nothing to assign through
                 if (ve->name[1] == '.' && selfp->obj()->cls && !selfp->obj()->attrs.count(ve->attrBare) &&
@@ -11239,15 +11247,8 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                          {"private", Value::boolean(false)}},
                         "No such method '" + ve->attrBare + "' for invocant of type '" + selfp->obj()->cls->name + "'");
                 selfAttrTypeDone:
-                // the sigil-disambiguated twin first (see the read path)
-                Value* slot = nullptr;
-                if (!ve->attrTwin.empty()) {
-                    auto st = selfp->obj()->attrs.find(ve->attrTwin);
-                    if (st != selfp->obj()->attrs.end()) slot = &st->second;
-                }
                 std::string slotBuf;
-                if (!slot) slot = &selfp->obj()->attrs[ve->name[1] == '!' ? attrSlotFor(selfp->obj(), ve->attrBare, slotBuf)
-                                                                          : ve->attrBare];
+                Value* slot = &selfp->obj()->attrs[attrSlotFor(selfp->obj(), ve, slotBuf)];
                 if (ve->name[0] == '$' && ve->name[1] == '.')   // through a read-only accessor: a copy
                     if (Value* c = dotAttrCopy(*this, *selfp, ve->attrBare, slot->deref())) return c;
                 // (an object under construction notes the write for `is required`; `@!a.push` writes no slot)
@@ -11308,8 +11309,10 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                     // walks it the same way
                     for (ClassInfo* c = selfp->obj()->cls.get(); c; c = c->parent.get())
                         for (auto& at : c->attrs)
-                            if (at.name == an && at.sigil == ve->name[0])
-                                return raceNoteAttr(&selfp->obj()->attrs[an], selfp->obj());
+                            if (at.name == an && at.sigil == ve->name[0]) {
+                                std::string buf;
+                                return raceNoteAttr(&selfp->obj()->attrs[attrSlotHere(selfp->obj(), at.sigil, an, buf)], selfp->obj());
+                            }
                 }
             }
         }
@@ -16533,10 +16536,11 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 Value* selfp = tctx().cur->findSelf();
                 if (selfp && selfp->t == VT::Object && selfp->obj() && selfp->obj()->cls) {
                     std::string an = nm.substr(2);
+                    const ClassAttr* const own = nm[1] == '!' && attrsShadowed(selfp->obj()->cls.get()) ? attrDeclHere(selfp->obj()->cls.get(), '$', an) : nullptr;
                     for (ClassInfo* c = selfp->obj()->cls.get(); c; c = c->parent.get()) {
                         bool done = false;
                         for (auto& at : c->attrs)
-                            if (at.name == an) {
+                            if (at.name == an && (!own || own == &at)) {
                                 if (at.defaultTrait) dv = eval(const_cast<Expr*>(at.defaultTrait));
                                 else if (!at.type.empty() && at.type != "Mu" && at.type != "Any")
                                     dv = Value::typeObj(at.type);
@@ -21469,14 +21473,15 @@ Value* Interpreter::plainIntStepSlot(VarExpr* ve) {
         return nullptr;
     Value* selfp = tctx().cur->findSelf();
     if (!selfp || selfp->t != VT::Object || !selfp->obj() || !selfp->obj()->cls) return nullptr;
+    const ClassAttr* const own = attrsShadowed(selfp->obj()->cls.get()) ? attrDeclHere(selfp->obj()->cls.get(), '$', ve->attrBare) : nullptr;
     for (ClassInfo* ci = selfp->obj()->cls.get(); ci; ci = ci->parent.get())
         for (auto& at : ci->attrs)
-            if (at.name == ve->attrBare) {
+            if (at.name == ve->attrBare && (!own || own == &at)) {
                 if (at.sigil != '$' || !at.type.empty() || at.where || at.defaultTrait ||
                     !at.containerIs.empty())
                     return nullptr;
                 std::string buf;
-                const std::string& key = attrSlotFor(selfp->obj(), ve->attrBare, buf);
+                const std::string& key = attrSlotFor(selfp->obj(), ve, buf);
                 auto it = selfp->obj()->attrs.find(key);
                 if (it == selfp->obj()->attrs.end() || !plainIntSlotValue(it->second)) return nullptr;
                 return raceNoteAttr(&it->second, selfp->obj());
@@ -30505,19 +30510,9 @@ Value Interpreter::evalVarExpr(Expr* e) {
                     if (c->methods.count(an)) hasMethod = true;
                 if (hasMethod) return methodCall(*selfp, an, {});
             }
-            // `&!digest` beside `$.digest`: same bare name, different
-            // sigils — the non-$ twin is stored under "&digest" (see
-            // the construction walk), so try that spelling first
-            if (!ve->attrTwin.empty()) {
-                auto st = selfp->obj()->attrs.find(ve->attrTwin);
-                if (st != selfp->obj()->attrs.end()) {
-                    ParStripe rs(*this, &st->second); raceAttr(selfp->obj(), &st->second, RaceAcc::Read); // torn-copy contract
-                    return st->second;
-                }
-            }
+            // (a parent's `$!x` beside the child's, `&!digest` beside `$.digest`: a key of its own)
             std::string slotBuf;
-            const std::string& slotKey = ve->name[1] == '!' ? attrSlotFor(selfp->obj(), an, slotBuf) : an;
-            auto it = selfp->obj()->attrs.find(slotKey);
+            auto it = selfp->obj()->attrs.find(attrSlotFor(selfp->obj(), ve, slotBuf));
             if (it != selfp->obj()->attrs.end()) {
                 // torn-copy contract, the ATTRIBUTE half — `cas($!head,
                 // …)` writes this slot under the same stripe.
@@ -31128,7 +31123,8 @@ Value Interpreter::evalVarExpr(Expr* e) {
                 for (ClassInfo* c = selfp->obj()->cls.get(); c; c = c->parent.get())
                     for (auto& at : c->attrs)
                         if (at.name == an && at.sigil == ve->name[0]) {
-                            auto it = selfp->obj()->attrs.find(an);
+                            std::string buf;
+                            auto it = selfp->obj()->attrs.find(attrSlotHere(selfp->obj(), at.sigil, an, buf));
                             return it != selfp->obj()->attrs.end()
                                  ? it->second : rtTypedDefault("", ve->name[0]);
                         }

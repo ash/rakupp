@@ -2644,7 +2644,7 @@ struct ClassInfo {
     bool awaitingCompose = false;
     bool classRw = false;      // `class C is rw` — what `.^rw` answers
     bool hidden = false;       // `is hidden`: redispatch (nextsame) steps over this class
-    mutable signed char shadowsAttrs = -1; // -1 unknown; 1: two classes in the chain declare one attribute name
+    mutable signed char shadowsAttrs = -1; // -1 unknown; else attrsShadowed's answer (AttrLayout.h)
     std::vector<std::string> hides; // `hides Parent`: …and over that parent, for this class's invocants
     std::vector<std::pair<std::string, Value>> pendingMultis;
     // `state` inside a COMPOSED ROLE method belongs to the composition, not to the
