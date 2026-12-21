@@ -754,10 +754,10 @@ struct Codegen {
         if (!opDeclared(nm)) return "";
         refuseModuleOp(nm);
         if (std::string f = lexOpValue(nm); !f.empty())
-            return "rtValueInfix(RT, " + f + ", " + cesc(op) + ", " + L + ", " + R + ")";
+            return inOrder("rtValueInfix(RT, " + f + ", " + cesc(op) + ", \1, \2)", {L, R});
         if (!userOpFn(nm).empty())
-            return std::string(multiNames.count(nm) ? "rtUserInfix(" : "rtUserInfixPlain(") +
-                   userOpPtr(userOpFn(nm)) + ", " + cesc(op) + ", " + L + ", " + R + ")";
+            return inOrder(std::string(multiNames.count(nm) ? "rtUserInfix(" : "rtUserInfixPlain(") +
+                           userOpPtr(userOpFn(nm)) + ", " + cesc(op) + ", \1, \2)", {L, R});
         return "";
     }
     // The call expression for it, as a plain function pointer. A lambda rather
@@ -1664,7 +1664,7 @@ struct Codegen {
             // position: `while $obj < 10` kept its built-in comparison while the
             // body's `+` had become the user's, so the loop stopped terminating.
             if (it != cmp.end() && !opDeclared("infix:<" + b->written() + ">"))
-                return it->second + "(" + ex(b->lhs.get()) + ", " + ex(b->rhs.get()) + ")";
+                return inOrder(it->second + "(\1, \2)", {ex(b->lhs.get()), ex(b->rhs.get())});
         }
         // a ternary's regex branch, as a condition, matches the topic (rxTernary)
         if (rxTernary(e)) {
@@ -2796,8 +2796,8 @@ struct Codegen {
                 if (plainInt(r->from.get()) && plainInt(r->to.get()))
                     return "Value::range((" + ex(r->from.get()) + ").toInt(), (" + ex(r->to.get()) + ").toInt(), "
                          + (r->exFrom ? "true" : "false") + ", " + (r->exTo ? "true" : "false") + ")";
-                return "rtRangeVal(" + ex(r->from.get()) + ", " + ex(r->to.get()) + ", "
-                     + (r->exFrom ? "true" : "false") + ", " + (r->exTo ? "true" : "false") + ")";
+                return inOrder(std::string("rtRangeVal(\1, \2, ") + (r->exFrom ? "true" : "false") + ", " + (r->exTo ? "true" : "false") + ")",
+                               {ex(r->from.get()), ex(r->to.get())});
             }
             case NK::RegexLit: {
                 requireEngineOnlyRegex(static_cast<RegexLit*>(e)->pattern, "a regex");
@@ -2827,8 +2827,8 @@ struct Codegen {
                 if (!ix->isHash && ix->index && ix->index->kind == NK::Range) {
                     auto* r = static_cast<RangeExpr*>(ix->index.get());
                     if (r->to && r->to->kind == NK::Whatever && r->from && !hasWhatever(r->from.get()))
-                        return "rtSliceFrom(" + ex(ix->base.get()) + ", (" + ex(r->from.get()) + ").toInt(), "
-                             + (r->exFrom ? "true" : "false") + ")"; // @a[$i .. *]
+                        return inOrder(std::string("rtSliceFrom(\1, (\2).toInt(), ") + (r->exFrom ? "true" : "false") + ")",   // @a[$i .. *]
+                                       {ex(ix->base.get()), ex(r->from.get())});
                 }
                 // `@a[$i; $j]` on a shaped array walks a level per index, which is
                 // AT-POS's job — the same one the interpreter calls, so a compiled
@@ -2836,17 +2836,17 @@ struct Codegen {
                 // dimension, `@a[1; *]`, is refused in shapedDims below rather than
                 // answered wrongly.)
                 if (ix->multiDim)
-                    return "RT.dimsGet(" + ex(ix->base.get()) + ", ValueList{"
-                         + multiDimArgs(ix) + "})";
+                    return inOrder("RT.dimsGet(\1, \2)",
+                                   {ex(ix->base.get()), "ValueList{" + multiDimArgs(ix) + "}"});
                 std::string fn = hasWhatever(ix->index.get()) ? "RT.idxW" : "rtIndexGet"; // @a[*-1] / @a[*]
                 // (an array declared native: its word while it is packed)
                 if (fn == "rtIndexGet" && !ix->isHash && nativeArrayBase(ix->base.get()))
-                    return "rtIndexGetP(" + ex(ix->base.get()) + ", " + ex(ix->index.get()) + ")";
+                    return inOrder("rtIndexGetP(\1, \2)", {ex(ix->base.get()), ex(ix->index.get())});
                 if (fn == "rtIndexGet" && (ix->base->kind == NK::VarExpr || ix->base->kind == NK::Index ||   // (scalarAsListIndex's inContainer;
                                            ix->base->kind == NK::Whatever))                          // `*.[1]` reads as `{ $_[1] }`)
                     fn = ix->base->kind == NK::VarExpr && readonlyVars_.count(static_cast<VarExpr*>(ix->base.get())->name) ? "rtIndexGetB" : "rtIndexGetC";
-                return fn + "(" + exVal(ix->base.get()) + ", " + ex(ix->index.get()) + ", "
-                     + (ix->isHash ? "true" : "false") + ")";
+                return inOrder(fn + "(\1, \2, " + (ix->isHash ? "true" : "false") + ")",
+                               {exVal(ix->base.get()), ex(ix->index.get())});
             }
             case NK::NameTerm: {
                 const std::string& n = static_cast<NameTerm*>(e)->name;
@@ -3241,12 +3241,12 @@ struct Codegen {
                             groups += "ValueList{" + items + "}";
                             excl += spine[i]->op == "...^" ? "1" : "0";
                         }
-                        return "RT.seqOpGroups(" + seedOf(spine.front()->lhs.get()) +
-                               ", std::vector<ValueList>{" + groups + "}, std::vector<char>{" + excl + "}, false)";
+                        return inOrder("RT.seqOpGroups(\1, \2, std::vector<char>{" + excl + "}, false)",
+                                       {seedOf(spine.front()->lhs.get()), "std::vector<ValueList>{" + groups + "}"});
                     }
                     std::string L = seedOf(b->lhs.get());
                     std::string R = b->rhs->kind == NK::Whatever ? "Value::whatever()" : exArg(b->rhs.get());
-                    return "rtSeqMinted(RT.seqOp(" + L + ", " + R + ", " + (b->op == "...^" ? "true" : "false") + "))";
+                    return inOrder(std::string("rtSeqMinted(RT.seqOp(\1, \2, ") + (b->op == "...^" ? "true" : "false") + "))", {L, R});
                 }
                 if (b->op.size() > 1 && b->op[0] == 'R' &&
                     (!ascii::isalnum((unsigned char)b->op[1]) || reverseWordOp(b->op))) {
@@ -3260,7 +3260,7 @@ struct Codegen {
                     std::string L = ex(b->lhs.get()), R = ex(b->rhs.get());
                     if (nr % 2 == 0) std::swap(L, R);
                     // (`R×`: the built-in `*` — uniOpWritten)
-                    return std::string(starFn(b)) + "(" + cesc(uniOpFold(b->op.substr(nr))) + ", " + R + ", " + L + ")";
+                    return inOrder(std::string(starFn(b)) + "(" + cesc(uniOpFold(b->op.substr(nr))) + ", \1, \2)", {R, L});
                 }
                 // Smartmatch on two values: the interpreter's rule, not
                 // applyArith's. A Callable matcher has to be INVOKED with the
@@ -3277,7 +3277,7 @@ struct Codegen {
                     // (a BARE `$_` on the right is the topic OUTSIDE the match, read before the left side becomes it: `2 ~~ $_`)
                     const bool tp = exprMayUseTopic(b->rhs.get()) && !(b->rhs->kind == NK::VarExpr && !b->rhs->inParens && static_cast<VarExpr*>(b->rhs.get())->name == "$_");
                     std::string t = gensym("__smt"), L = matcher(b->lhs.get()); if (tp) topics.push_back(t);
-                    std::string R = matcher(b->rhs.get()); if (!tp) return "rtSmartmatch(RT, " + cesc(b->op) + ", " + L + ", " + R + ")"; topics.pop_back();
+                    std::string R = matcher(b->rhs.get()); if (!tp) return inOrder("rtSmartmatch(RT, " + cesc(b->op) + ", \1, \2)", {L, R}); topics.pop_back();
                     return "[&](Value " + t + ") { return rtSmartmatch(RT, " + cesc(b->op) + ", " + t + ", " + R + "); }(" + L + ")";
                 }
                 // The short-circuit infixes pick a SIDE, so each side composes on
@@ -3323,8 +3323,8 @@ struct Codegen {
                 // a NATIVE operation (Ast.h nativeNumericStatic): wraps at 64 bits,
                 // and its value carries the native tags, as the interpreter's does
                 if (nativeNumericStatic(b)) return nativeArithCall(b->op, L, R);
-                if (std::string f = fastBin(b->op); !f.empty()) return f + "(" + L + ", " + R + ")"; // -O
-                return std::string(starFn(b)) + "(" + cesc(knownOp(b->op)) + ", " + L + ", " + R + ")";
+                if (std::string f = fastBin(b->op); !f.empty()) return inOrder(f + "(\1, \2)", {L, R}); // -O
+                return inOrder(std::string(starFn(b)) + "(" + cesc(knownOp(b->op)) + ", \1, \2)", {L, R});
             }
             case NK::InterpStr: {
                 auto* s = static_cast<InterpStr*>(e);
@@ -3458,7 +3458,7 @@ struct Codegen {
                     noteKeptToForeign(c->args);
                 // (a call the program writes: its arguments are checked against the
                 // callee's signature, as the interpreter's evalCall checks them)
-                if (c->callee) return "RT.callCallable(" + exArg(c->callee.get()) + ", " + vl + ", nullptr, false, true)";
+                if (c->callee) return inOrder("RT.callCallable(\1, \2, nullptr, false, true)", {exArg(c->callee.get()), vl});
                 if (codeVars.count(c->name)) // a `my &name = …` variable called by bare name
                     return "RT.callCallable(" + mangleVar("&" + c->name) + ", " + vl + ", nullptr, false, true)";
                 if (envSubs.count(c->name)) {  // a lexical sub registered in the runtime env
@@ -3533,7 +3533,7 @@ struct Codegen {
                     // -O: call the direct-Value overload when the arity/args line up
                     auto fit = fastSubs.find(c->name);
                     if (!slip && fit != fastSubs.end() && (int)c->args.size() == fit->second && simpleArgs(c->args))
-                        return mangleSub(c->name) + "(" + argList(c->args) + ")";
+                        return inOrder(mangleSub(c->name), c->args.size(), [&](size_t i) { return exArg(c->args[i].get()); }, vl);
                     return mangleSub(c->name) + "(" + vl + ")"; // boxed adapter
                 }
                 // -O: true named builtins — a direct C++ call (no ValueList, no
@@ -3620,7 +3620,7 @@ struct Codegen {
                 }
                 if (m->hyper) {
                     if (m->mutate) unsupported(">>.= hyper-mutate");
-                    return "rtHyperMethod(RT, " + ex(m->inv.get()) + ", " + cesc(m->method) + ", " + argsVL(m->args) + ")";
+                    return inOrder("rtHyperMethod(RT, \1, " + cesc(m->method) + ", \2)", {ex(m->inv.get()), argsVL(m->args)});
                 }
                 std::string name = pfx + (m->bang && !curClass_.empty() && m->method.find("::") == std::string::npos ? curClass_ + "::" : std::string()) + m->method;   // (`self!p` names its class)
                 if (m->mutate) { // $x .= meth : rebind the invocant to the result
@@ -3687,10 +3687,10 @@ struct Codegen {
                     if (m->args.empty() && (name == "elems" || name == "defined"))
                         return std::string(name == "elems" ? "rtMElems" : "rtMDefined") + "(RT, " + ex(m->inv.get()) + ")";
                     if (name == "push" && m->args.size() == 1 && simpleArgs(m->args) && !isSlip(m->args[0].get()))
-                        return "rtMPush(RT, " + ex(m->inv.get()) + ", " + emitArg(m->args[0].get()) + ")";
+                        return inOrder("rtMPush(RT, \1, \2)", {ex(m->inv.get()), emitArg(m->args[0].get())});
                 }
-                return (temp ? "rtCallMethodTemp(RT, " : "rtCallMethod(RT, ") + (wcDepth > 0 && hasWhatever(e) ? ex(m->inv.get()) : exArg(m->inv.get())) +
-                       ", " + cesc(name) + (m->args.empty() ? std::string() : ", " + argsVL(m->args)) + ")";
+                return inOrder((temp ? "rtCallMethodTemp(RT, \1, " : "rtCallMethod(RT, \1, ") + cesc(name) + (m->args.empty() ? ")" : ", \2)"),
+                               {wcDepth > 0 && hasWhatever(e) ? ex(m->inv.get()) : exArg(m->inv.get()), m->args.empty() ? std::string() : argsVL(m->args)});
             }
             case NK::Assign: {
                 auto* a = static_cast<Assign*>(e);
@@ -3740,8 +3740,8 @@ struct Codegen {
                 if (p->keyExpr) {
                     auto isVar = [](Expr* x) { return x && x->kind == NK::VarExpr ? "true" : "false"; };
                     // (a regex key is the Regex: `.trans(/\s/ => '_')`, exVal)
-                    return std::string(exprNamesContainer(p->value.get()) ? "(" : "rtPairRO(") + "rtPairOf(" + exVal(p->keyExpr.get()) + ", " + val + ", " + isVar(p->keyExpr.get()) +
-                           ", " + isVar(p->value.get()) + "))";
+                    return std::string(exprNamesContainer(p->value.get()) ? "(" : "rtPairRO(") + inOrder(std::string("rtPairOf(\1, \2, ") + isVar(p->keyExpr.get()) +
+                           ", " + isVar(p->value.get()) + ")", {exVal(p->keyExpr.get()), val}) + ")";
                 }
                 return std::string(exprNamesContainer(p->value.get()) ? "(" : "rtPairRO(") + "Value::pair(" + cesc(p->key) + ", " + val + "))";   // (a value, not a container, refuses `.value = …`)
             }
@@ -5498,8 +5498,8 @@ struct Codegen {
         if (a->op == "=" && tgt->kind == NK::MethodCall && !moduleMode_) {   // (the interpreter's own store: rtAccessorAssign)
             auto* mc = static_cast<MethodCall*>(tgt);
             if (!mc->mutate && !mc->hyper && !mc->meta && mc->args.empty())
-                return "rtAccessorAssign(RT, " + lvalueExpr(mc->inv.get()) + ", " + (mc->methodExpr ? "(" + ex(mc->methodExpr.get()) +
-                       ").toStr()" : cesc(mc->method)) + ", " + rhs + ")";
+                return inOrder("rtAccessorAssign(RT, \1, \2, \3)", {lvalueExpr(mc->inv.get()),
+                               mc->methodExpr ? "(" + ex(mc->methodExpr.get()) + ").toStr()" : cesc(mc->method), rhs});
         }
         if (a->op == "=") return usePlace(tgt, '=') + " = " + coerceFor(tgt, rhs, a->value.get());
         std::string binop = a->op.substr(0, a->op.size() - 1);  // strip '='
@@ -6043,8 +6043,8 @@ struct Codegen {
                 line(ind + 1, "Value " + rv + " = rtRangeVal(Value::integer(0), " + ex(upto->operand.get()) + ", false, true);");
             else {
                 auto* r = static_cast<RangeExpr*>(f->list.get());
-                line(ind + 1, "Value " + rv + " = rtRangeVal(" + ex(r->from.get()) + ", " + ex(r->to.get()) +
-                              ", " + (r->exFrom ? "true" : "false") + ", " + (r->exTo ? "true" : "false") + ");");
+                line(ind + 1, "Value " + rv + " = " + inOrder(std::string("rtRangeVal(\1, \2, ") + (r->exFrom ? "true" : "false") + ", " +
+                              (r->exTo ? "true" : "false") + ")", {ex(r->from.get()), ex(r->to.get())}) + ";");
             }
             // (a fractional range, `0..^2.5`, is no integer range: its elements are listed)
             line(ind + 1, "bool " + isInt + " = (" + rv + ".t == VT::Range && " + rv + ".ofType().empty() && !" + rv + ".rNum());");
@@ -6952,8 +6952,8 @@ struct Codegen {
                     if (k == 'n') { r.c = "((" + a.c + ") " + o + " (" + c.c + "))"; r.k = 'n'; r.tagged = true; return r; }
                     if (o == "%" || o == "div") {
                         const std::string f = o == "%" ? "__nMod" : "__nDiv";
-                        if (nonZeroIntLit(b->rhs.get())) r.c = f + "(" + a.c + ", " + c.c + ")";
-                        else if (!nrSixE_ && !nrGuards_) r.c = f + "Z(" + a.c + ", " + c.c + ")";   // (it may throw)
+                        if (nonZeroIntLit(b->rhs.get())) r.c = inOrder(f + "(\1, \2)", {a.c, c.c});
+                        else if (!nrSixE_ && !nrGuards_) r.c = inOrder(f + "Z(\1, \2)", {a.c, c.c});   // (it may throw)
                         else return r;
                     }
                     else r.c = "((int64_t)((uint64_t)(" + a.c + ") " + o + " (uint64_t)(" + c.c + ")))";
@@ -7955,8 +7955,8 @@ struct Codegen {
     static std::string nativeArithCall(const std::string& op, const std::string& L, const std::string& R) {
         const char* f = op == "+" ? "rtNativeAdd" : op == "-" ? "rtNativeSub" : op == "*" ? "rtNativeMul"
                       : op == "/" ? "rtNativeDiv" : op == "%" ? "rtNativeMod" : op == "div" ? "rtNativeIntDiv" : nullptr;
-        if (f) return std::string(f) + "(" + L + ", " + R + ")";
-        return "rtNativeArith(" + cesc(op) + ", " + L + ", " + R + ")";
+        if (f) return inOrder(std::string(f) + "(\1, \2)", {L, R});
+        return inOrder("rtNativeArith(" + cesc(op) + ", \1, \2)", {L, R});
     }
     // -O: the inline int-fast-path helper for a binary op (empty = use applyArith)
     std::string fastBin(const std::string& op) {

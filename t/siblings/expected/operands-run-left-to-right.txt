@@ -1,0 +1,650 @@
+=== op-add
+| 10
+| order ab
+[exit 0]
+=== op-sub
+| 6
+| order ab
+[exit 0]
+=== op-mul
+| 16
+| order ab
+[exit 0]
+=== op-div
+| 4.0
+| order ab
+[exit 0]
+=== op-mod
+| 0
+| order ab
+[exit 0]
+=== op-pow
+| 64
+| order ab
+[exit 0]
+=== op-idiv
+| 4
+| order ab
+[exit 0]
+=== op-imod
+| 0
+| order ab
+[exit 0]
+=== op-divis
+| Bool::True
+| order ab
+[exit 0]
+=== op-gcd
+| 2
+| order ab
+[exit 0]
+=== op-lcm
+| 8
+| order ab
+[exit 0]
+=== op-cat
+| "82"
+| order ab
+[exit 0]
+=== op-rep
+| "88"
+| order ab
+[exit 0]
+=== op-lt
+| Bool::False
+| order ab
+[exit 0]
+=== op-le
+| Bool::False
+| order ab
+[exit 0]
+=== op-gt
+| Bool::True
+| order ab
+[exit 0]
+=== op-ge
+| Bool::True
+| order ab
+[exit 0]
+=== op-eq
+| Bool::False
+| order ab
+[exit 0]
+=== op-ne
+| Bool::True
+| order ab
+[exit 0]
+=== op-cmp3
+| Order::More
+| order ab
+[exit 0]
+=== op-cmp
+| Order::More
+| order ab
+[exit 0]
+=== op-seq
+| Bool::False
+| order ab
+[exit 0]
+=== op-sne
+| Bool::True
+| order ab
+[exit 0]
+=== op-slt
+| Bool::False
+| order ab
+[exit 0]
+=== op-sgt
+| Bool::True
+| order ab
+[exit 0]
+=== op-leg
+| Order::More
+| order ab
+[exit 0]
+=== op-min
+| 2
+| order ab
+[exit 0]
+=== op-max
+| 8
+| order ab
+[exit 0]
+=== op-eqv
+| Bool::False
+| order ab
+[exit 0]
+=== op-ident
+| Bool::False
+| order ab
+[exit 0]
+=== op-before
+| Bool::False
+| order ab
+[exit 0]
+=== op-after
+| Bool::True
+| order ab
+[exit 0]
+=== op-band
+| 0
+| order ab
+[exit 0]
+=== op-bor
+| 10
+| order ab
+[exit 0]
+=== op-bxor
+| 10
+| order ab
+[exit 0]
+=== op-shl
+| 32
+| order ab
+[exit 0]
+=== op-shr
+| 2
+| order ab
+[exit 0]
+=== op-sband
+| "0"
+| order ab
+[exit 0]
+=== op-range
+| 8..2
+| order ab
+[exit 0]
+=== op-rangex
+| 8..^2
+| order ab
+[exit 0]
+=== op-xrange
+| 8^..2
+| order ab
+[exit 0]
+=== op-pair
+| 8 => 2
+| order ab
+[exit 0]
+=== op-rev
+| -6
+| order ba
+[exit 0]
+=== op-revcat
+| "28"
+| order ba
+[exit 0]
+=== op-zip
+| $(((8, 2),).Seq)
+| order ab
+[exit 0]
+=== op-zipadd
+| $((10,).Seq)
+| order ab
+[exit 0]
+=== op-cross
+| $(((8, 2),).Seq)
+| order ab
+[exit 0]
+=== op-xx
+| $((8, 8).Seq)
+| order baa
+[exit 0]
+=== op-smart
+| Bool::False
+| order ab
+[exit 0]
+=== op-nsmart
+| Bool::True
+| order ab
+[exit 0]
+=== op-elem
+| Bool::False
+| order ab
+[exit 0]
+=== op-union
+[skip unstable]
+=== op-inter
+| set()
+| order ab
+[exit 0]
+=== op-xor
+| Any
+| order ab
+[exit 0]
+=== op-xorw
+| Any
+| order ab
+[exit 0]
+=== op-hyper
+| 10
+| order ab
+[exit 0]
+=== op-nand
+| Bool::True
+| order ab
+[exit 0]
+=== op-seqop
+| $((8, 7, 6, 5, 4, 3, 2).Seq)
+| order ab
+[exit 0]
+=== op-feq
+| Bool::False
+| order ab
+[exit 0]
+=== op-coll
+| Order::More
+| order ab
+[exit 0]
+=== op-unicmp
+| Order::More
+| order ab
+[exit 0]
+=== chain3
+| True
+| order abc
+[exit 0]
+=== chain-eq
+| False
+| order abc
+[exit 0]
+=== three
+| 3
+| order abcd
+[exit 0]
+=== cat3
+| 123
+| order abc
+[exit 0]
+=== cond-lt
+| y
+| order ab
+[exit 0]
+=== cond-eq
+| y
+| order ab
+[exit 0]
+=== cond-seq
+| y
+| order ab
+[exit 0]
+=== unless
+| y
+| order ab
+[exit 0]
+=== ternary
+| 3
+| order abc
+[exit 0]
+=== while
+| 2
+| order ababab
+[exit 0]
+=== method-args
+| 12
+| order ab
+[exit 0]
+=== invocant
+| bc
+| order abc
+[exit 0]
+=== inv-user
+| 12
+| order abc
+[exit 0]
+=== inv-named
+| 12
+| order abc
+[exit 0]
+=== inv-slurpy
+| 2
+| order abc
+[exit 0]
+=== inv-safe
+| bc
+| order ab
+[exit 0]
+=== inv-hyper
+| [0 0 0]
+| order ab
+[exit 0]
+=== inv-join
+| 10-20-30
+| order ab
+[exit 0]
+=== inv-index
+| 3
+| order abc
+[exit 0]
+=== inv-round
+| 7.8
+| order ab
+[exit 0]
+=== inv-fmt
+| 005
+| order ab
+[exit 0]
+=== inv-cat
+| y
+| order abc
+[exit 0]
+=== dynmeth
+| 12
+| order abc
+[exit 0]
+=== sub-args
+| 12
+| order ab
+[exit 0]
+=== native-args
+| 3
+| order ab
+[exit 0]
+=== named-args
+| 12
+| order ab
+[exit 0]
+=== code-args
+| 12
+| order ab
+[exit 0]
+=== code-call
+| 2
+| order ab
+[exit 0]
+=== atan2
+| 0.7853981633974483
+| order ab
+[exit 0]
+=== substr
+| bc
+| order abc
+[exit 0]
+=== index
+| 2
+| order ab
+[exit 0]
+=== sprintf
+| 1-2
+| order abc
+[exit 0]
+=== joinf
+| 1-2
+| order abc
+[exit 0]
+=== maxf
+| 2
+| order ab
+[exit 0]
+=== log2a
+| 3
+| order ab
+[exit 0]
+=== roundf
+| 7.8
+| order ab
+[exit 0]
+=== say2
+| 12
+| order ab
+[exit 0]
+=== splitf
+| (x y)
+| order ab
+[exit 0]
+=== expmod
+| 3
+| order abc
+[exit 0]
+=== interp
+| 1-2-3
+| order abc
+[exit 0]
+=== listlit
+| [1 2 3]
+| order abc
+[exit 0]
+=== arrlit
+| [1 2]
+| order ab
+[exit 0]
+=== hashlit
+| (k l)
+| order abcd
+[exit 0]
+=== hashcomp
+| {k => 2}
+| order ab
+[exit 0]
+=== pairkey
+| :k(2)
+| order ab
+[exit 0]
+=== idx
+| 20
+| order ab
+[exit 0]
+=== hidx
+| 2
+| order ab
+[exit 0]
+=== idx-idx
+| 3
+| order ab
+[exit 0]
+=== idx-multi
+| 3
+| order ab
+[exit 0]
+=== slice
+| (10 30)
+| order ab
+[exit 0]
+=== exists
+| True
+| order ab
+[exit 0]
+=== delete
+| 2
+| order ab
+[exit 0]
+=== push
+| [10 20 30 1 2]
+| order abc
+[exit 0]
+=== pushf
+| [10 20 30 1 2]
+| order abc
+[exit 0]
+=== splice
+| [10 9 30]
+| order abcd
+[exit 0]
+=== unshift
+| [5 10 20 30]
+| order ab
+[exit 0]
+=== asg-idx
+| [10 5 30]
+| order ab
+[exit 0]
+=== asg-hidx
+| 5
+| order ab
+[exit 0]
+=== asg-idx2
+| [[1 2] [9 4]]
+| order abc
+[exit 0]
+=== opasg-idx
+| [10 25 30]
+| order ab
+[exit 0]
+=== opasg-hidx
+| 15
+| order ab
+[exit 0]
+=== opasg-ret
+| [10 25 30]
+| order abc
+[exit 0]
+=== asg-ret
+| [10 5 30]
+| order abc
+[exit 0]
+=== bind-idx
+| [10 5 30]
+| order ab
+[exit 0]
+=== xx-list
+| (1 1)
+| order baa
+[exit 0]
+=== orelse
+| 2
+| order ab
+[exit 0]
+=== range-for
+| 12
+| order ab
+[exit 0]
+=== cfor
+| 0
+| order abb
+[exit 0]
+=== smart-code
+| True
+| order abc
+[exit 0]
+=== match-var
+| m2
+| 477
+| order 
+[exit 0]
+=== dollar-0
+| 4477
+| order 
+[exit 0]
+=== var-then-call
+| 2b2
+| 11
+| order 
+[exit 0]
+=== inc-inc
+| 7
+| 456
+| -5
+| order 
+[exit 0]
+=== shift-shift
+| 4
+| 32
+| 98
+| order 
+[exit 0]
+=== user-infix
+| 1!2
+| order ab
+[exit 0]
+=== user-over
+| 12
+| order ab
+[exit 0]
+=== reduce
+| 6
+| order abc
+[exit 0]
+=== new-args
+| 12
+| order ab
+[exit 0]
+=== attr-inv
+| 0
+| order ab
+[exit 0]
+=== nested
+| 1234
+| order abcd
+[exit 0]
+=== str-num-lane
+| 12
+| 3
+| order abcd
+[exit 0]
+=== try-die
+| dead
+| p
+| order aa
+[exit 0]
+=== nr-int
+| 7 123
+| lt
+| 12345
+| -1 1234567
+| order 
+[exit 0]
+=== nr-num
+| 0.5 124
+| order 
+[exit 0]
+=== nr-str
+| abcabc
+| y
+| abcab
+| order 
+[exit 0]
+=== nr-args
+| 123 123
+| order 
+[exit 0]
+=== typed-args
+| 4923
+| 3923432101210
+| order 
+[exit 0]
+=== rw-args
+| 5
+| [1 7]
+| order abc
+[exit 0]
+=== acc-asg
+| 4
+| 6
+| order abac
+[exit 0]
+=== multi-args
+| is1qsiz2
+| order abcd
+[exit 0]
+=== slip-args
+| 12
+| [1 2 3]
+| order abc
+[exit 0]
+=== lex-sub
+| 23
+| order abcd
+[exit 0]
+=== opasg-attr
+| 7
+| order ab
+[exit 0]
+=== minmax-if
+| y
+| 8
+| 4[6]
+| order 
+[exit 0]
+=== str-build
+| a-bcd
+| order 
+[exit 0]
+=== gather-take
+| [1 => 2 3 => 4 5 => 6]
+| 6
+| order 
+[exit 0]
+=== read-lines
+| 12
+| order 
+[exit 0]

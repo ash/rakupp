@@ -91,3 +91,7 @@ typed-method-signatures/multi-named-typed
 junctions-built-threaded-collapsed/built-junctions
 junctions-built-threaded-collapsed/condition-operand-kinds
 junctions-built-threaded-collapsed/values-objects-and-nested
+operands-run-left-to-right/code-call
+operands-run-left-to-right/op-rev
+operands-run-left-to-right/op-revcat
+operands-run-left-to-right/var-then-call

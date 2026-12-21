@@ -5,6 +5,8 @@
 // functions, kept apart from Codegen.cpp, which is at its size ceiling
 // (tools/source-helpers/budget.txt).
 #include "../Ast.h"
+#include "../AsciiCtype.h"
+#include "../CodegenElem.h"
 #include <functional>
 #include <set>
 #include <string>
@@ -97,6 +99,70 @@ std::string rereadHold(const std::vector<ExprPtr>& items, size_t i, const std::s
         for (size_t k = 0; k + 1 < items.size(); k++)
             if (assignOperand(items[k].get())) pre += rereadInto("__h" + std::to_string(k), items[k].get(), read);
     return h;
+}
+
+// What running an argument's code can do: 0 nothing (a literal), 1 copy a
+// variable, 2 anything (it calls). A variable alone is 0: it is passed by
+// reference, and read once every argument has run.
+static int argumentRuns(const std::string& c) {
+    static const std::set<std::string> kLiteral = {"integer", "number", "str", "boolean", "any", "nil", "whatever"};
+    int runs = 0, names = 0;
+    bool braced = false;
+    for (size_t i = 0; i < c.size();) {
+        const char ch = c[i];
+        if (ch == '"' || ch == '\'') {
+            for (i++; i < c.size() && c[i] != ch; i++) if (c[i] == '\\') i++;
+            i++;
+        } else if (ascii::isalpha((unsigned char)ch) || ch == '_') {
+            size_t j = i;
+            while (j < c.size() && (ascii::isalnum((unsigned char)c[j]) || c[j] == '_')) j++;
+            const std::string w = c.substr(i, j - i);
+            if (j < c.size() && c[j] == '(') {
+                if (!kLiteral.count(w) || i < 7 || c.compare(i - 7, 7, "Value::")) return 2;
+            } else if (w != "Value" && w != "ValueList" && w != "true" && w != "false") names++;
+            i = j;
+        } else if (ascii::isdigit((unsigned char)ch)) {
+            while (i < c.size() && (ascii::isalnum((unsigned char)c[i]) || c[i] == '.')) i++;
+        } else {
+            if (ch == '[' || ch == ';' || ch == '=' || ch == '+' || (ch == '(' && (!i || !ascii::isalnum((unsigned char)c[i - 1])))) return 2;
+            if (ch == '{') braced = true;
+            i++;
+        }
+    }
+    if (names && braced) runs = 1;
+    return runs;
+}
+
+// C++ leaves the order of a call's arguments open. Clang runs them as written,
+// and so does GCC on arm64; GCC on x86-64 runs them from the last to the first,
+// and `@q.shift - @q.shift` compiled there took its operands the wrong way
+// round. A braced list has an order, so where the order can show, the arguments
+// go into one (RtInOrder, Interpreter.h) and from there to the call.
+std::string inOrder(const std::string& call, const std::vector<std::string>& args) {
+    int acting = 0, seen = 0;
+    for (auto& a : args) { const int r = argumentRuns(a); acting += r == 2; seen += r > 0; }
+    const bool ordered = acting && seen > 1;
+    std::string out, params, list;
+    for (char ch : call) {
+        const size_t k = (size_t)ch;
+        if (k < 1 || k > args.size()) { out += ch; continue; }
+        const std::string p = "__o" + std::to_string(k);
+        out += ordered ? "RT_FWD(" + p + ")" : args[k - 1];
+    }
+    if (!ordered) return out;
+    for (size_t k = 1; k <= args.size(); k++) {
+        params += (k > 1 ? ", auto&& __o" : "auto&& __o") + std::to_string(k);
+        list += (k > 1 ? ", " : "") + args[k - 1];
+    }
+    return "RtInOrder{" + list + "}([&](" + params + ") -> decltype(auto) { return " + out + "; })";
+}
+
+std::string inOrder(const std::string& fn, size_t n, const std::function<std::string(size_t)>& arg, const std::string& boxed) {
+    if (n > 8) return fn + "(" + boxed + ")";   // (byte 9 is a tab, no place for an argument)
+    std::string call = fn + "(";
+    std::vector<std::string> args;
+    for (size_t i = 0; i < n; i++) { args.push_back(arg(i)); call += (i ? ", " : "") + std::string(1, (char)(i + 1)); }
+    return inOrder(call + ")", args);
 }
 
 }  // namespace rakupp

@@ -25,6 +25,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <chrono>
 #include <unordered_map>
 #include <unordered_set>
@@ -7206,6 +7207,16 @@ inline Value applyArithValue(const char* op, const Value& l, const Value& r) {
         Interpreter::valueSmartmatch_ = true;
     return applyArith(op, l, r);
 }
+// Arguments that run left to right, whatever the compiler does with a call's:
+// generated code writes `RtInOrder{a, b}([&](auto&& x, auto&& y) { return f(x, y); })`
+// (Codegen's inOrder). The temporaries live until the whole expression is done.
+template <class... A> struct RtInOrder {
+    std::tuple<A&&...> args;
+    explicit RtInOrder(A&&... a) : args(static_cast<A&&>(a)...) {}
+    template <class F> decltype(auto) operator()(F&& f) && { return std::apply(f, std::move(args)); }
+};
+template <class... A> RtInOrder(A&&...) -> RtInOrder<A...>;
+#define RT_FWD(x) static_cast<decltype(x)>(x)
 std::string doSprintf(const std::string& fmt, const ValueList& args, int langRev = 1); // sprintf engine (also used by the Format type)
 // indexing helpers used by native codegen (value-level, with autovivification on write)
 Value  rtIndexGet(const Value& base, const Value& key, bool isHash);

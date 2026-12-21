@@ -1,0 +1,643 @@
+# A compiled program evaluates operands, invocants, arguments and subscripts in
+# the order they are written. C++ leaves the order of a call's arguments open:
+# Clang and arm64 GCC run them as written, GCC on x86-64 from the last to the
+# first, so `@q.shift - @q.shift * @q.shift` was wrong in every --exe binary
+# built there. Fixed 2026-12-21 (Codegen's inOrder, RtInOrder).
+# The class: every expression with two or more parts that can act runs them left
+# to right, whichever tier runs it. A probe marks the order of its parts in $o.
+# The tier runs (--tier=exe) prove it only where g++ on x86-64 builds the
+# binary. The interpreter differs from Rakudo in the five probes on known.txt
+# (`R-` runs its right side first, `g()(…)` the callee, `$x ~ f()` reads $x
+# last), older differences; compiled code answers as Rakudo in all but acc-asg.
+=== op-add
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) + t('b', 2)); say $r.raku;
+say "order $o";
+=== op-sub
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) - t('b', 2)); say $r.raku;
+say "order $o";
+=== op-mul
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) * t('b', 2)); say $r.raku;
+say "order $o";
+=== op-div
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) / t('b', 2)); say $r.raku;
+say "order $o";
+=== op-mod
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) % t('b', 2)); say $r.raku;
+say "order $o";
+=== op-pow
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) ** t('b', 2)); say $r.raku;
+say "order $o";
+=== op-idiv
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) div t('b', 2)); say $r.raku;
+say "order $o";
+=== op-imod
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) mod t('b', 2)); say $r.raku;
+say "order $o";
+=== op-divis
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) %% t('b', 2)); say $r.raku;
+say "order $o";
+=== op-gcd
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) gcd t('b', 2)); say $r.raku;
+say "order $o";
+=== op-lcm
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) lcm t('b', 2)); say $r.raku;
+say "order $o";
+=== op-cat
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) ~ t('b', 2)); say $r.raku;
+say "order $o";
+=== op-rep
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) x t('b', 2)); say $r.raku;
+say "order $o";
+=== op-lt
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) < t('b', 2)); say $r.raku;
+say "order $o";
+=== op-le
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) <= t('b', 2)); say $r.raku;
+say "order $o";
+=== op-gt
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) > t('b', 2)); say $r.raku;
+say "order $o";
+=== op-ge
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) >= t('b', 2)); say $r.raku;
+say "order $o";
+=== op-eq
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) == t('b', 2)); say $r.raku;
+say "order $o";
+=== op-ne
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) != t('b', 2)); say $r.raku;
+say "order $o";
+=== op-cmp3
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) <=> t('b', 2)); say $r.raku;
+say "order $o";
+=== op-cmp
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) cmp t('b', 2)); say $r.raku;
+say "order $o";
+=== op-seq
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) eq t('b', 2)); say $r.raku;
+say "order $o";
+=== op-sne
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) ne t('b', 2)); say $r.raku;
+say "order $o";
+=== op-slt
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) lt t('b', 2)); say $r.raku;
+say "order $o";
+=== op-sgt
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) gt t('b', 2)); say $r.raku;
+say "order $o";
+=== op-leg
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) leg t('b', 2)); say $r.raku;
+say "order $o";
+=== op-min
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) min t('b', 2)); say $r.raku;
+say "order $o";
+=== op-max
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) max t('b', 2)); say $r.raku;
+say "order $o";
+=== op-eqv
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) eqv t('b', 2)); say $r.raku;
+say "order $o";
+=== op-ident
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) === t('b', 2)); say $r.raku;
+say "order $o";
+=== op-before
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) before t('b', 2)); say $r.raku;
+say "order $o";
+=== op-after
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) after t('b', 2)); say $r.raku;
+say "order $o";
+=== op-band
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) +& t('b', 2)); say $r.raku;
+say "order $o";
+=== op-bor
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) +| t('b', 2)); say $r.raku;
+say "order $o";
+=== op-bxor
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) +^ t('b', 2)); say $r.raku;
+say "order $o";
+=== op-shl
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) +< t('b', 2)); say $r.raku;
+say "order $o";
+=== op-shr
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) +> t('b', 2)); say $r.raku;
+say "order $o";
+=== op-sband
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) ~& t('b', 2)); say $r.raku;
+say "order $o";
+=== op-range
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) .. t('b', 2)); say $r.raku;
+say "order $o";
+=== op-rangex
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) ..^ t('b', 2)); say $r.raku;
+say "order $o";
+=== op-xrange
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) ^.. t('b', 2)); say $r.raku;
+say "order $o";
+=== op-pair
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) => t('b', 2)); say $r.raku;
+say "order $o";
+=== op-rev
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) R- t('b', 2)); say $r.raku;
+say "order $o";
+=== op-revcat
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) R~ t('b', 2)); say $r.raku;
+say "order $o";
+=== op-zip
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) Z t('b', 2)); say $r.raku;
+say "order $o";
+=== op-zipadd
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) Z+ t('b', 2)); say $r.raku;
+say "order $o";
+=== op-cross
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) X t('b', 2)); say $r.raku;
+say "order $o";
+=== op-xx
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) xx t('b', 2)); say $r.raku;
+say "order $o";
+=== op-smart
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) ~~ t('b', 2)); say $r.raku;
+say "order $o";
+=== op-nsmart
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) !~~ t('b', 2)); say $r.raku;
+say "order $o";
+=== op-elem
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) (elem) t('b', 2)); say $r.raku;
+say "order $o";
+=== op-union
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) (|) t('b', 2)); say $r.raku;
+say "order $o";
+=== op-inter
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) (&) t('b', 2)); say $r.raku;
+say "order $o";
+=== op-xor
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) ^^ t('b', 2)); say $r.raku;
+say "order $o";
+=== op-xorw
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) xor t('b', 2)); say $r.raku;
+say "order $o";
+=== op-hyper
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) >>+<< t('b', 2)); say $r.raku;
+say "order $o";
+=== op-nand
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) !eqv t('b', 2)); say $r.raku;
+say "order $o";
+=== op-seqop
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) ... t('b', 2)); say $r.raku;
+say "order $o";
+=== op-feq
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) =~= t('b', 2)); say $r.raku;
+say "order $o";
+=== op-coll
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) coll t('b', 2)); say $r.raku;
+say "order $o";
+=== op-unicmp
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $r = (t('a', 8) unicmp t('b', 2)); say $r.raku;
+say "order $o";
+=== chain3
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',1) < t('b',2) < t('c',3);
+say "order $o";
+=== chain-eq
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',1) == t('b',1) == t('c',2);
+say "order $o";
+=== three
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',1) + t('b',2) * t('c',3) - t('d',4);
+say "order $o";
+=== cat3
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',1) ~ t('b',2) ~ t('c',3);
+say "order $o";
+=== cond-lt
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+if t('a',1) < t('b',2) { say 'y' }
+say "order $o";
+=== cond-eq
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say 'y' if t('a',1) == t('b',1);
+say "order $o";
+=== cond-seq
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say 'y' if t('a','q') eq t('b','q');
+say "order $o";
+=== unless
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say 'y' unless t('a',1) > t('b',2);
+say "order $o";
+=== ternary
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',1) < t('b',2) ?? t('c',3) !! t('d',4);
+say "order $o";
+=== while
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $i = 0; while t('a',$i) < t('b',2) { $i++ }; say $i;
+say "order $o";
+=== method-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say C.new.two(t('a',1), t('b',2));
+say "order $o";
+=== invocant
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a','abcdef').substr(t('b',1), t('c',2));
+say "order $o";
+=== inv-user
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',C.new).two(t('b',1), t('c',2));
+say "order $o";
+=== inv-named
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',C.new).nm(a => t('b',1), b => t('c',2));
+say "order $o";
+=== inv-slurpy
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',C.new).m(t('b',1), t('c',2));
+say "order $o";
+=== inv-safe
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a','abc').?substr(t('b',1));
+say "order $o";
+=== inv-hyper
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say ps('a')>>.substr(t('b',1));
+say "order $o";
+=== inv-join
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say ps('a').join(t('b','-'));
+say "order $o";
+=== inv-index
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a','hello').index(t('b','l'), t('c',3));
+say "order $o";
+=== inv-round
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',7.77).round(t('b',0.1));
+say "order $o";
+=== inv-fmt
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',5).fmt(t('b','%03d'));
+say "order $o";
+=== inv-cat
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a','x').subst(t('b','x'), t('c','y'));
+say "order $o";
+=== dynmeth
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $m = 'two'; say t('a',C.new)."$m"(t('b',1), t('c',2));
+say "order $o";
+=== sub-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say two(t('a',1), t('b',2));
+say "order $o";
+=== native-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say nat(t('a',1), t('b',2));
+say "order $o";
+=== named-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say named(a => t('a',1), b => t('b',2));
+say "order $o";
+=== code-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my &f = -> $x, $y { "$x$y" }; say f(t('a',1), t('b',2));
+say "order $o";
+=== code-call
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+sub g { $o ~= 'a'; -> $x { $x } }; say g()(t('b',2));
+say "order $o";
+=== atan2
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say atan2(t('a',1), t('b',1));
+say "order $o";
+=== substr
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say substr(t('a','abcdef'), t('b',1), t('c',2));
+say "order $o";
+=== index
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say index(t('a','abc'), t('b','c'));
+say "order $o";
+=== sprintf
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say sprintf(t('a','%s-%s'), t('b',1), t('c',2));
+say "order $o";
+=== joinf
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say join(t('a','-'), t('b',1), t('c',2));
+say "order $o";
+=== maxf
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say max(t('a',1), t('b',2));
+say "order $o";
+=== log2a
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say log(t('a',8), t('b',2)).round;
+say "order $o";
+=== roundf
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say round(t('a',7.77), t('b',0.1));
+say "order $o";
+=== say2
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',1), t('b',2);
+say "order $o";
+=== splitf
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say split(t('a',','), t('b','x,y'));
+say "order $o";
+=== expmod
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say expmod(t('a',2), t('b',3), t('c',5));
+say "order $o";
+=== interp
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say "{t('a',1)}-{t('b',2)}-{t('c',3)}";
+say "order $o";
+=== listlit
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my @x = t('a',1), t('b',2), t('c',3); say @x;
+say "order $o";
+=== arrlit
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say [t('a',1), t('b',2)];
+say "order $o";
+=== hashlit
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my %x = t('a','k') => t('b',2), t('c','l') => t('d',3); say %x.keys.sort;
+say "order $o";
+=== hashcomp
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say {t('a','k') => t('b',2)};
+say "order $o";
+=== pairkey
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say (t('a','k') => t('b',2)).raku;
+say "order $o";
+=== idx
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say ps('a')[t('b',1)];
+say "order $o";
+=== hidx
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say hs('a'){t('b','b')};
+say "order $o";
+=== idx-idx
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my @m = [1,2],[3,4]; say @m[t('a',1)][t('b',0)];
+say "order $o";
+=== idx-multi
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my @m = [1,2],[3,4]; say @m[t('a',1);t('b',0)];
+say "order $o";
+=== slice
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say @a[t('a',0), t('b',2)];
+say "order $o";
+=== exists
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say hs('a'){t('b','b')}:exists;
+say "order $o";
+=== delete
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say hs('a'){t('b','b')}:delete;
+say "order $o";
+=== push
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+ps('a').push(t('b',1), t('c',2)); say @a;
+say "order $o";
+=== pushf
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+push ps('a'), t('b',1), t('c',2); say @a;
+say "order $o";
+=== splice
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+ps('a').splice(t('b',1), t('c',1), t('d',9)); say @a;
+say "order $o";
+=== unshift
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+ps('a').unshift(t('b',5)); say @a;
+say "order $o";
+=== asg-idx
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+@a[t('a',1)] = t('b',5); say @a;
+say "order $o";
+=== asg-hidx
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+%h{t('a','z')} = t('b',5); say %h<z>;
+say "order $o";
+=== asg-idx2
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my @m = [1,2],[3,4]; @m[t('a',1)][t('b',0)] = t('c',9); say @m;
+say "order $o";
+=== opasg-idx
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+@a[t('a',1)] += t('b',5); say @a;
+say "order $o";
+=== opasg-hidx
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+%h{t('a','a')} ~= t('b',5); say %h<a>;
+say "order $o";
+=== opasg-ret
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+ps('a')[t('b',1)] += t('c',5); say @a;
+say "order $o";
+=== asg-ret
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+ps('a')[t('b',1)] = t('c',5); say @a;
+say "order $o";
+=== bind-idx
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+@a[t('a',1)] := t('b',5); say @a;
+say "order $o";
+=== xx-list
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say (t('a',1) xx t('b',2)).List;
+say "order $o";
+=== orelse
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',Any) // t('b',2);
+say "order $o";
+=== range-for
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+for t('a',1) .. t('b',2) { print $_ }; say '';
+say "order $o";
+=== cfor
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+loop (my $i = t('a',0); $i < t('b',1); $i++) { print $i }; say '';
+say "order $o";
+=== smart-code
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say t('a',5) ~~ (t('b',1)..t('c',9));
+say "order $o";
+=== match-var
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $s = 'zz1'; sub mm { 'g4' ~~ /\d/; 'm' }; 'b2' ~~ /\d/; say mm() ~ $/; sub nn { 'g4' ~~ /\d/; "$/" ~ ('h7' ~~ /\d/) ~ $/ }; say nn();
+say "order $o";
+=== dollar-0
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+sub nn { ('g4' ~~ /(\d)/) ~ $0 ~ ('h7' ~~ /(\d)/) ~ $0 }; say nn();
+say "order $o";
+=== var-then-call
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $x = 1; sub bump { $x++; 'b' }; say $x ~ bump() ~ $x; my $y = 1; sub by { $y = 5; 1 }; say $y + by() + $y;
+say "order $o";
+=== inc-inc
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $i = 1; say $i++ + $i++ * $i++; say $i++ ~ $i ~ ++$i; my @q = 1,2,3; my $j = 0; say @q[$j++] - @q[$j++] * @q[$j++];
+say "order $o";
+=== shift-shift
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my @q = 10, 3, 2; say @q.shift - @q.shift * @q.shift; my @p = 1,2,3; say @p.pop ~ @p.pop; my @w = 9,8; say two(@w.shift, @w.shift);
+say "order $o";
+=== user-infix
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+sub infix:<zog>($a, $b) { "$a!$b" }; say t('a',1) zog t('b',2);
+say "order $o";
+=== user-over
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+class N { has $.n }; multi sub infix:<+>(N $a, N $b) { $a.n ~ $b.n }; say t('a',N.new(n => 1)) + t('b',N.new(n => 2));
+say "order $o";
+=== reduce
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say [-] t('a',9), t('b',2), t('c',1);
+say "order $o";
+=== new-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+class P { has $.x; has $.y }; my $p = P.new(x => t('a',1), y => t('b',2)); say $p.x ~ $p.y;
+say "order $o";
+=== attr-inv
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+class Q { has $.x; method s($n) { $o ~= $n; self } }; my $q = Q.new(x => 3); say $q.s('a').x - $q.s('b').x;
+say "order $o";
+=== nested
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say two(t('a',1) ~ t('b',2), t('c',3) ~ t('d',4));
+say "order $o";
+=== str-num-lane
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my int $z = 0; $z = t('a',3) * t('b',4); say $z; my num $f = t('c',1e0) + t('d',2e0); say $f;
+say "order $o";
+=== try-die
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say (try { t('a',1) + (die 'x') }) // 'dead'; my $r = try { (die t('a','p')) + (die t('b','q')) }; say $!.message;
+say "order $o";
+=== nr-int
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my int $c = 0; sub ni(int $n --> int) { $c = $c * 10 + $n; $n }; my int $r = ni(1) + ni(2) * ni(3); say $r, ' ', $c; say 'lt' if ni(4) < ni(5); say $c; my int $s = ni(6) - ni(7); say $s, ' ', $c;
+say "order $o";
+=== nr-num
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $log = ''; sub nn(num $n --> num) { $log ~= $n; $n }; my num $r = nn(1e0) - nn(2e0) / nn(4e0); say $r, ' ', $log;
+say "order $o";
+=== nr-str
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $log = ''; sub ns(str $n --> str) { $log ~= $n; $n }; my str $r = ns('a') ~ ns('b') ~ ns('c'); say $r, $log; say 'y' if ns('a') lt ns('b'); say $log;
+say "order $o";
+=== nr-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my int $c = 0; sub na(int $n --> int) { $c = $c * 10 + $n; $n }; sub nb(int $a, int $b, int $d --> int) { $a * 100 + $b * 10 + $d }; say nb(na(1), na(2), na(3)), ' ', $c;
+say "order $o";
+=== typed-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my $log = ''; sub ta(Int $n --> Int) { $log ~= $n; $n }; sub tb(Int $a, Int $b, Int $d) { $a - $b - $d }; say tb(ta(9), ta(2), ta(3)), $log; sub rec(Int $n --> Int) { $log ~= $n; $n < 2 ?? $n !! rec($n - 1) + rec($n - 2) }; say rec(4), $log;
+say "order $o";
+=== rw-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+sub rw($x is rw, $y) { $x = $y }; my $z = 1; rw($z, t('a',5)); say $z; my @w = 1,2; rw(@w[t('b',1)], t('c',7)); say @w;
+say "order $o";
+=== acc-asg
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+class A { has $.x is rw }; my $q = A.new; sub gq { $o ~= 'a'; $q }; gq().x = t('b',4); say $q.x; gq().x += t('c',2); say $q.x;
+say "order $o";
+=== multi-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+multi mu(Int $a, Str $b) { "is$a$b" }; multi mu(Str $a, Int $b) { "si$a$b" }; say mu(t('a',1), t('b','q')) ~ mu(t('c','z'), t('d',2));
+say "order $o";
+=== slip-args
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+say two(|t('a',(1,2))); my @z = |t('b',(1,2)), |t('c',(3,)); say @z;
+say "order $o";
+=== lex-sub
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my sub ls($a, $b) { $a - $b }; say ls(t('a',5), t('b',3)) ~ ls(t('c',5), t('d',2));
+say "order $o";
+=== opasg-attr
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+class B { has $.n is rw = 1; method go { $!n += t('a',2) * t('b',3); $!n } }; say B.new.go;
+say "order $o";
+=== minmax-if
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my @q = 5,3,8; say 'y' if @q.shift > @q.shift; say @q.shift min 9; my @r = 4,2,6; my $m = @r.shift max @r.shift; say $m, @r;
+say "order $o";
+=== str-build
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my @q = <a b c d>; my $s = @q.shift ~ '-' ~ @q.shift ~ "{@q.shift}{@q.shift}"; say $s;
+say "order $o";
+=== gather-take
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my @q = 1..6; my @p = gather { while @q > 1 { take @q.shift => @q.shift } }; say @p; my %z = (1..4).map({ $_ => $_ * 2 }); say %z<3>;
+say "order $o";
+=== read-lines
+my $o = ''; sub t($n, $v) { $o ~= $n; $v }; class C { has $.v = 7; method m(*@a) { @a.elems }; method two($a, $b) { "$a$b" }; method nm(:$a, :$b) { "$a$b" } }; sub two($a, $b) { "$a$b" }; sub nat(int $a, int $b) { $a + $b }; sub named(:$a, :$b) { "$a$b" }; my @a = 10, 20, 30; my %h = a => 1, b => 2; sub ps($n) { $o ~= $n; @a }; sub hs($n) { $o ~= $n; %h };
+my @l = <x 1 y 2>; my %z; while @l { %z{@l.shift} = @l.shift }; say %z<x>, %z<y>;
+say "order $o";

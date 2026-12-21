@@ -891,13 +891,16 @@ section('--target=js (JavaScript backend)');
 # condition, `my @a := …`, `\(…)` and sigilless names compile, with a `$!` per
 # routine, mutators named at run time and `.arity` past a default.
 # A compiled program's enum is declared to the runtime: its type object
-# answers from the table of its members (exe-enum-table-native).
+# answers from the table of its members (exe-enum-table-native). Operands and
+# arguments run left to right under a C++ compiler that runs a call's the other
+# way (operands-run-left-to-right-native; GCC on x86-64 does).
 for <next-return-in-expression-native leave-on-every-exit-native named-container-param-absent-native
      match-numifies-exact-native prefix-plus-failure-native attribute-array-assign-native
      list-constant-native exe-pair-subsignature-loop-native exe-buf-whatever-index-native
      threads-own-match-var-native threads-own-error-native routines-own-match-native issue-209-threads-share-a-dir-walking-sub
      exe-eval-literal-native exe-for-topic-parameter-native exe-allomorph-literal-native
-     exe-nested-class-native exe-mechanical-native exe-enum-table-native> -> $name {
+     exe-nested-class-native exe-mechanical-native exe-enum-table-native
+     operands-run-left-to-right-native> -> $name {
     my $bin = $*TMPDIR.add("rakupp-suite-native-$name-$*PID").Str;
     my $p = run($*EXECUTABLE, '--exe', $ROOT.add("t/regression/$name.raku").Str, '-o', $bin, :out, :err);
     $p.out.slurp(:close);
