@@ -1,0 +1,23 @@
+# The sequence operator reads its seeds as Rakudo does: Int and Rat seeds
+# deduce an exact step or ratio whatever their size, a seed equal to the
+# endpoint ends the sequence before any step is needed, the seeds before the
+# deduction window are emitted as they are, an alternating ratio between -1
+# and 0 stops where its terms come in under the endpoint, and a chained
+# segment whose seed is its endpoint adds nothing. Class: the seeds' tests
+# were doubles and in an order of their own.
+=== big-int-arithmetic
+my $a = -1000000000000000000; say ($a, $a - 8 ... $a - 56).elems; my $b = 10000000000000000000; say ($b, $b - 2, $b - 4 ... $b - 6);
+=== big-int-three-seeds-not-geometric
+my $c = 268675205992711278; say ($c, $c + 1, $c + 2 ... *)[3]; say ($c, $c + 1 ... *)[3];
+=== big-int-rat-step
+my $a = 10000000000000000000; say ($a, $a - 0.25 ... $a - 1); say ($a, $a - 2/7 ... $a - 6/7).elems;
+=== seed-equal-to-end
+say (1, 1, 2 ... 2); say (1, 1, 1, 1, 1, 2 ... 2); say (1, 2, 3, 2 ... 2); say (1, 2, 5 ...^ 2);
+=== seeds-before-the-window
+say (1, 4, 4, 4, 3, 2 ... 2); say (9, 1, 2, 3 ... 5); say (9, 1, 2, 3 ... 0); say (1, 9, 8, 7 ... 5); say (0, 1, 2, 3 ... 1);
+=== window-past-the-end
+say (3, 5 ... 2); say (0, 4 ... 2); say (5, 3 ... 10); say (1, 2, 4 ... 100);
+=== alternating-shrinking
+say (1, -0.5, 0.25 ... -0.125); say (1, -0.5, 0.25 ... 0.0625); say (1, -0.5, 0.25 ... 0.1)[^5]; say (1, -2, 4 ... 10); say (1, -2, 4 ... 3);
+=== chain-empty-segment
+say (-6 ... -4 ... -4); say (9 ... 15 ... 15); say (1 ... 3 ... 3 ... 3); say (1 ... 3 ... 1); say (5 ... 5 ... 3); say ('a' ... 'c' ... 'c');

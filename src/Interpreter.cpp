@@ -2641,7 +2641,16 @@ Value Interpreter::seqOp(Value l, Value r, bool exclusive) {
                 bool arith = std::abs((a3 - a2) - (a2 - a1)) <= 1e-9;
                 bool geom  = !arith && a1 != 0 && a2 != 0 &&
                              std::abs(a3 / a2 - a2 / a1) <= 1e-9;
-                if (arith) step = a3 - a2;
+                // Int and Rat seeds are told apart exactly: a, a+1, a+2 at 2**58
+                // is arithmetic, though a*(a+2) and (a+1)**2 are one double
+                auto exactV = [](const Value& v) { return v.t == VT::Int || v.t == VT::Rat; };
+                if (exactV(seed[n3 - 3]) && exactV(seed[n3 - 2]) && exactV(seed[n3 - 1])) {
+                    const Value &e1 = seed[n3 - 3], &e2 = seed[n3 - 2], &e3 = seed[n3 - 1];
+                    arith = applyArith("==", applyArith("-", e3, e2), applyArith("-", e2, e1)).truthy();
+                    geom = !arith && a1 != 0 && a2 != 0 &&
+                           applyArith("==", applyArith("*", e2, e2), applyArith("*", e1, e3)).truthy();
+                }
+                if (arith) step = exactV(seed[n3 - 1]) && exactV(seed[n3 - 2]) ? applyArith("-", seed[n3 - 1], seed[n3 - 2]).toNum() : a3 - a2;
                 else if (geom) { geometric = true; ratio = a3 / a2; }
                 else {
                     // Neither arithmetic nor geometric. WHEN this throws is
@@ -2654,10 +2663,23 @@ Value Interpreter::seqOp(Value l, Value r, bool exclusive) {
                     deduceFailed = true;
                     for (size_t k = 0; k < seed.size(); k++) { if (k) dedFrom += ","; dedFrom += seed[k].toStr(); }
                 }
-            } else if (seed.size() == 2 && numericWindow) step = seed[1].toNum() - seed[0].toNum();
+            } else if (seed.size() == 2 && numericWindow)   // (exactly: 10**18 - 8 and 10**18 are one double)
+                step = (seed[1].t == VT::Int || seed[1].t == VT::Rat) && (seed[0].t == VT::Int || seed[0].t == VT::Rat)
+                     ? applyArith("-", seed[1], seed[0]).toNum() : seed[1].toNum() - seed[0].toNum();
             else if (!endCode && (infinite ? negInf : out.arr()->back().toNum() > endVal)) step = -1;
+            // a bounded endpoint needs the step NOW — unless a seed IS the
+            // endpoint, where the sequence ends before any step is taken:
+            // `1, 1, 2 ... 2` is (1 1 2)
+            if (deduceFailed && !infinite && !endCode && out.arr()) {
+                auto& es = *out.arr();
+                for (size_t k = 0; k < es.size(); k++)
+                    if (es[k].isNumeric() && r.isNumeric() && applyArith("==", es[k], r).truthy()) {
+                        es.resize(exclusive ? k : k + 1);
+                        return out;
+                    }
+            }
             if (deduceFailed && !infinite && !endCode)
-                seqDeduceThrow(dedFrom); // a bounded endpoint needs the step NOW
+                seqDeduceThrow(dedFrom);
         }
         // Non-numeric seeds (Str / object with .succ) step via succ/pred when the
         // endpoint is Whatever or Code: 'a' ... * ; H.new ... *.y > 10
@@ -2752,7 +2774,12 @@ Value Interpreter::seqOp(Value l, Value r, bool exclusive) {
         // endpoint's magnitude and this one beyond it. A wrong-signed element
         // AT the magnitude (`1, -2, 4 ... 2`) means it can never match, and the
         // sequence runs forever, as Rakudo's does.
+        // (…and with a ratio between -1 and 0 the magnitude SHRINKS: crossing
+        // is coming in under the endpoint's — `1, -0.5, 0.25 ... 0.1` stops
+        // after -0.125)
+        const bool seqShrink = seqMagnitude && ratio > -1;
         auto seqPassedEnd = [&](double v, bool hasPrev = false, double prev = 0) {
+            if (seqShrink) return hasPrev && std::fabs(v) < std::fabs(endVal) && std::fabs(prev) > std::fabs(endVal);
             if (seqMagnitude) return hasPrev && std::fabs(v) > std::fabs(endVal) && std::fabs(prev) < std::fabs(endVal);
             return ascending ? v > endVal : v < endVal;
         };
@@ -2939,12 +2966,25 @@ Value Interpreter::seqOp(Value l, Value r, bool exclusive) {
         // seeds unconditionally made Math::NumberTheory's frobenius-solve —
         // `for $first, $first + $step ... $limit` — search branches past its limit
         // and report solutions with negative coefficients.
+        // As Rakudo streams them: a seed EQUAL to the endpoint ends the sequence
+        // there; else the seeds before the deduction window are emitted as they
+        // are, and the window's go up to the first one past the endpoint —
+        // `1, 4, 4, 4, 3, 2 ... 2` is all six, `9, 1, 2, 3 ... 0` is (9).
+        // (Exact for exact types, as the walk below: two Ints 8 apart at 10**18
+        // are one double.)
         if (seqHaveDir) {
             auto& es = *out.arr();
-            for (size_t k = 0; k < es.size(); k++) {
-                double v = es[k].toNum();
-                if (seqPassedEnd(v, k > 0, k > 0 ? es[k - 1].toNum() : 0)) { es.resize(k); return out; }
-                if (v == endVal) { es.resize(exclusive ? k : k + 1); return out; }
+            auto exactPair = [&](const Value& v) { return (v.t == VT::Int || v.t == VT::Rat) && (r.t == VT::Int || r.t == VT::Rat); };
+            for (size_t k = 0; k < es.size(); k++)
+                if (exactPair(es[k]) ? applyArith("==", es[k], r).truthy() : es[k].toNum() == endVal) {
+                    es.resize(exclusive ? k : k + 1); return out;
+                }
+            const size_t w0 = es.size() > dedWin ? es.size() - dedWin : 0;
+            for (size_t k = w0; k < es.size(); k++) {
+                const bool passed = !seqMagnitude && exactPair(es[k])
+                    ? applyArith(ascending ? ">" : "<", es[k], r).truthy()
+                    : seqPassedEnd(es[k].toNum(), k > w0, k > w0 ? es[k - 1].toNum() : 0);
+                if (passed) { es.resize(k); return out; }
             }
         }
         // no direction (a constant `1, 1 ... 1`): a seed AT the endpoint ends it
@@ -2974,7 +3014,7 @@ Value Interpreter::seqOp(Value l, Value r, bool exclusive) {
                 // an alternating geometric sequence already at or beyond the
                 // endpoint's magnitude without having matched it never will:
                 // it runs forever (lazily)
-                if (seqMagnitude && std::fabs(lastV) >= std::fabs(endVal)) {
+                if (seqMagnitude && (seqShrink ? std::fabs(lastV) <= std::fabs(endVal) : std::fabs(lastV) >= std::fabs(endVal))) {
                     Value star; star.t = VT::Whatever;
                     return seqOp(l, star, exclusive);
                 }

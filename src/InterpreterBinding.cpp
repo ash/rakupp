@@ -3223,6 +3223,12 @@ Value Interpreter::seqOpGroups(Value seed, const std::vector<ValueList>& groups,
         // chained group drops that group's endpoint, the one thing `^` can still
         // mean once the segment itself has stopped short.
         size_t from = chained ? (endMatcher ? 1 : (last && i < exclEnd.size() && exclEnd[i] ? 1 : 0)) : 1;
+        // …and a segment whose seed IS its endpoint has already emitted it, as
+        // the group before: `-6 ... -4 ... -4` is (-6 -5 -4), the -4 once
+        if (chained && !endMatcher && i > 0 && from == 0 && cur.t == VT::Array && cur.arr() && !cur.arr()->empty()) {
+            const Value& sv = cur.arr()->back();
+            if (sv.isNumeric() && endpt.isNumeric() ? applyArith("==", sv, endpt).truthy() : sv.toStr() == endpt.toStr()) from = 1;
+        }
         // (a GENERATOR in the group seeds the next segment; it is not a value)
         for (size_t k = from; k < groups[i].size(); k++)
             if (groups[i][k].t != VT::Code) out.arr()->push_back(groups[i][k]);
