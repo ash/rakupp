@@ -100,6 +100,9 @@ curl -fLO https://github.com/ash/rakupp/releases/latest/download/rakupp-linux-x8
 sudo apt install ./rakupp-linux-x86_64.deb
 ```
 
+That installs for every account; `sudo rakupp install --to=site Foo` then
+installs a module for every account too ([For every user](#for-every-user)).
+
 On ARM64 the file is `rakupp-linux-aarch64.deb`. It installs `/usr/bin/rakupp`
 and `/usr/bin/raku++`, the runtime `--exe` links against in `/usr/lib` and
 `/usr/include/rakupp`, and nothing else. There is no `raku` name, because
@@ -127,6 +130,56 @@ curl -fsSL https://raku.online/install.sh | sh
 On FreeBSD and NetBSD, [build from source](#build-from-source) — the one-liner
 says so and prints the three commands rather than downloading something that
 cannot run.
+
+## For every user
+
+The one-liner installs for the account that runs it. For a machine where every
+account should have rakupp, and the same modules, install it once into a
+shared prefix as root:
+
+```sh
+curl -fsSL https://raku.online/install.sh | sudo sh -s -- --dir /opt/rakupp --raku-alias --no-path --yes
+```
+
+`--no-path` because under `sudo` the `PATH` line would go into root's startup
+files and nobody else's. Put the prefix on every account's `PATH` instead. On
+Linux, a file in `/etc/profile.d`:
+
+```sh
+echo 'export PATH="/opt/rakupp/bin:/opt/rakupp/share/rakupp/site/bin:$PATH"' | sudo tee /etc/profile.d/rakupp.sh
+```
+
+On macOS, a file in `/etc/paths.d`:
+
+```sh
+printf '/opt/rakupp/bin\n/opt/rakupp/share/rakupp/site/bin\n' | sudo tee /etc/paths.d/rakupp
+```
+
+The second directory is where commands installed with modules go. A link
+works too: `sudo ln -s /opt/rakupp/bin/rakupp /usr/local/bin/rakupp`, since
+rakupp follows a link to where it really lives.
+
+**Modules for everybody** go into the site store, `/opt/rakupp/share/rakupp/site`,
+which every account's `use` searches after its own `~/.raku`:
+
+```sh
+sudo /opt/rakupp/bin/rakupp install --to=site JSON::Fast
+```
+
+The full path because `sudo` does not read the user's `PATH`. A plain `sudo
+rakupp install Foo` writes root's own `~/.raku`, which no other account
+searches. A user can still install a module into their own `~/.raku`, and
+their copy wins. The site store and `--to=site` arrived after v5.12.0; on
+v5.12.0 and older, `--to=site` is a directory named `site`. More in
+[installing for every user](CLI.md#installing-for-every-user).
+
+To upgrade, run the same one-liner again, or `sudo /opt/rakupp/bin/rakupp
+upgrade`. To remove it, run
+`sudo sh /opt/rakupp/install.sh --uninstall --dir /opt/rakupp`, then delete the
+`PATH` file you added.
+
+The `.deb` is a system-wide install by itself: it puts `rakupp` in `/usr/bin`,
+and its site store is `/usr/share/rakupp/site`.
 
 ## The Unix installer in detail
 

@@ -46,7 +46,9 @@ Neither needs root or an administrator. Each downloads the archive for the
 machine it is running on, checks it against the published SHA-256, unpacks it
 into a per-user prefix, where the engine answers to both `rakupp` and
 `raku++`, asks whether you also want it under the name `raku`, and puts it on
-your `PATH`. Then open a new terminal.
+your `PATH`. Then open a new terminal. To install it once for every account
+on a machine, with modules they all share, see
+[INSTALL.md](docs/guide/INSTALL.md#for-every-user).
 
 ```sh
 rakupp upgrade        # later: replace it with the latest release, in place

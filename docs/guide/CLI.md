@@ -1696,7 +1696,7 @@ user of a rakupp shares. It sits under the installation prefix, the directory
 above rakupp's `bin/`, as Rakudo's `share/perl6/site` does under its own:
 
 ```console
-$ curl -fsSL https://raku.online/install.sh | sudo sh -s -- --yes --dir /opt/rakupp
+$ curl -fsSL https://raku.online/install.sh | sudo sh -s -- --dir /opt/rakupp --no-path --yes
 $ sudo /opt/rakupp/bin/rakupp install --to=site JSON::Fast
 $ /opt/rakupp/bin/rakupp -MJSON::Fast -e 'say to-json [1, 2]'   # as any user
 ```
@@ -1709,7 +1709,8 @@ An account that cannot write it is told so before anything is fetched. Bin
 wrappers go to the store's `bin/`, so `/opt/rakupp/share/rakupp/site/bin` is
 the `PATH` entry for the commands a site install brings. A package build that
 keeps the store somewhere else sets `RAKUPP_SITE` to that directory, for the
-installs and for every user.
+installs and for every user. Putting rakupp itself on every account's `PATH`
+is in [INSTALL.md](INSTALL.md#for-every-user).
 
 `--to=home` names `~/.raku`, and every other `--to` value is a path (`./site`
 for a directory called `site`).
