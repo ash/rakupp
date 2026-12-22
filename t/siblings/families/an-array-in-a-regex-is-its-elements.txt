@@ -1,0 +1,40 @@
+# A `@name` in a regex is the array of that name, its elements an alternation
+# of literals, and the name is read as the lexer reads any variable's: through
+# a `-` (kebab-case), across `::`, beyond ASCII. An empty array matches
+# nothing. Cro::HTTP::Cookie's `token cookie-av:sym<samesite> { :i 'SameSite='
+# @same-site-opts }` would not compile (issue #362): the regex compiler, which
+# the parser asks about unquoted symbols, read the name letter by letter and
+# stopped at the `-`. An empty `@e` was left in the pattern as the text "@e".
+# Under --exe a name beyond ASCII (`@é`, `$é`) was not seen as a variable,
+# so the binary compiled the regex natively and matched without it.
+# The class: every place a regex is written, every form of the atom.
+=== a-literal
+my @same-site-opts = <Strict Lax None>; say "SameSite=lax" ~~ / :i 'SameSite=' @same-site-opts /; say "SameSite=Bogus" ~~ / 'SameSite=' @same-site-opts /
+=== a-grammar-proto-candidate
+my @same-site-opts = <Strict Lax None>; grammar G { token TOP { <cookie-av> }; proto token cookie-av {*}; token cookie-av:sym<samesite> { :i 'SameSite=' @same-site-opts } }; say G.parse("samesite=NONE")
+=== a-token-a-rule-a-regex
+my @a-b = <x y>; my token t { @a-b }; my rule r { @a-b z }; my regex g { @a-b+ }; say "y" ~~ /<t>/; say "x z" ~~ /<r>/; say "xyx" ~~ /<g>/
+=== rx-m-and-substitution
+my @a-b = <x y>; my $r = rx/ @a-b /; say "y" ~~ $r; say "qx" ~~ m/ q @a-b /; my $s = "axb"; $s ~~ s/ @a-b /-/; say $s; say S/ @a-b /=/ given "ay"
+=== quantified
+my @a-b = <x y>; say "xyyx" ~~ / @a-b+ /; say "xy" ~~ /^ @a-b ** 2 $/; say "z" ~~ /^ @a-b? z $/
+=== the-assertion-and-aliased-forms
+my @a-b = <x y+>; say "yyy" ~~ / <@a-b> /; say "zx" ~~ / z <w=@a-b> /; say $<w>.Str
+=== sequential-alternation
+my @a-b = <a ab>; say "ab" ~~ / || @a-b /; say "ab" ~~ / @a-b /
+=== a-captured-array
+my @a-b = <x y>; say "zy" ~~ / z (@a-b) /; say ~$0; say "zx" ~~ / z $<n>=@a-b /; say ~$<n>
+=== an-empty-array
+my @e; say "x" ~~ / x @e /; say "x\@e" ~~ / x @e /; say "x" ~~ / x @e? /; say "ab" ~~ / a [ @e || b ] /
+=== an-empty-kebab-array
+my @e-f; say "x\@e-f" ~~ / x @e-f /; say "x" ~~ / x @e-f* /
+=== a-name-beyond-ascii
+my @é-ü = <q r>; say "r" ~~ / @é-ü /; my @π = <p>; say "pp" ~~ / @π+ /; my $é-ü = "s"; say "as" ~~ / a $é-ü /
+=== an-our-and-a-state-array
+our @o-p = <m n>; say "n" ~~ / @o-p /; sub f { state @s-t = <k>; "k" ~~ / @s-t / }; say f()
+=== an-array-a-scalar-holds
+my $a-ref = [<k l>]; say "l" ~~ / @$a-ref /
+=== a-bound-list
+my @l-m := <a b>; say "b" ~~ / @l-m /; my @n-o = 1..3; say "2" ~~ / @n-o /
+=== the-at-sign-quoted
+say "a\@b" ~~ / a '@' b /; say "a\@b" ~~ / a \@ b /; say "a\@b" ~~ / a "@" b /

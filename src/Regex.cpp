@@ -1774,6 +1774,26 @@ Regex::NodePtr Regex::parseAtom() {
             }
         }
     }
+    // `@name` — an array, an alternation of its elements. The interpreter
+    // splices a non-empty array in before the pattern compiles, so one still
+    // here is an EMPTY array, which matches nothing (Rakudo), or the source
+    // read for its syntax (Parser::checkRegexSymbols). The name is read as the
+    // lexer reads it, through `-` and `::`: read letter by letter, the `-` of
+    // `@same-site-opts` (Cro::HTTP::Cookie) was an unquoted metacharacter.
+    if (c == '@' && !p5_ && uniIdentCharAt(pat_, pos_ + 1, true)) {
+        size_t q = pos_ + 1;
+        while (q < pat_.size()) {
+            if (pat_[q] == ':' && q + 2 < pat_.size() && pat_[q + 1] == ':' && uniIdentCharAt(pat_, q + 2, true)) q += 2;
+            else if (size_t e = uniIdentEnd(pat_, q, false); e > q) q = e;
+            else break;
+        }
+        pos_ = q;
+        auto n = std::make_unique<Node>();   // always fails: `<!>`
+        n->k = K::Look; n->negate = true;
+        auto empty = std::make_unique<Node>(); empty->k = K::Seq;
+        n->kids.push_back(std::move(empty));
+        return n;
+    }
     if ((c == '$' || c == '@' || c == '%') && peek(1) == '<') {
         // named capture: $<name>=(...) / $<name>=[...]; `@<name>=…` is list-valued
         // (occurrences → Array); `%<name>=…` is hash-valued (occurrences → Hash keys).

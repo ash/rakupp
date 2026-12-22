@@ -91,7 +91,7 @@ void requireEngineOnlyRegex(const std::string& pat, const char* what) {
     // regex { a $v } }` matched nothing; the whole routine stays interpreted)
     auto unsupported = [](const std::string& m) { throw CodegenError{m, /*routineWide=*/true}; };
     int cls = 0; bool esc = false;
-    auto identStart = [](char c) { return ascii::isalpha((unsigned char)c) || c == '_'; };
+    auto identStart = [](char c) { return ascii::isalpha((unsigned char)c) || c == '_' || (unsigned char)c >= 0x80; };   // (`$é`, `@é-ü`)
     for (size_t i = 0; i < pat.size(); i++) {
         char c = pat[i];
         if (esc) { esc = false; continue; }
@@ -3810,8 +3810,8 @@ struct Codegen {
     // The same holds for the program's own SUBS, which compile to C++
     // functions: `<?{ check() }>` and `<&check>` died "Undefined routine".
     void requireRuleSeesNoNativeVar(const std::string& pat, const std::string& what) {
-        auto start = [](char c) { return ascii::isalpha((unsigned char)c) || c == '_'; };
-        auto part  = [](char c) { return ascii::isalnum((unsigned char)c) || c == '_'; };
+        auto start = [](char c) { return ascii::isalpha((unsigned char)c) || c == '_' || (unsigned char)c >= 0x80; };
+        auto part  = [](char c) { return ascii::isalnum((unsigned char)c) || c == '_' || (unsigned char)c >= 0x80; };
         auto isSub = [&](const std::string& n) { return userSubs.count(n) || multiNames.count(n); };
         int depth = 0;   // inside a `{ … }` code block (also `<?{…}>`, `**{…}`)
         for (size_t i = 0; i < pat.size(); i++) {

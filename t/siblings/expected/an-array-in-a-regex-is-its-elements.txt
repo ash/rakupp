@@ -1,0 +1,76 @@
+=== a-literal
+| ｢SameSite=lax｣
+| Nil
+[exit 0]
+=== a-grammar-proto-candidate
+| ｢samesite=NONE｣
+|  cookie-av => ｢samesite=NONE｣
+[exit 0]
+=== a-token-a-rule-a-regex
+| ｢y｣
+|  t => ｢y｣
+| ｢x z｣
+|  r => ｢x z｣
+| ｢xyx｣
+|  g => ｢xyx｣
+[exit 0]
+=== rx-m-and-substitution
+| ｢y｣
+| ｢qx｣
+| a-b
+| a=
+[exit 0]
+=== quantified
+| ｢xyyx｣
+| ｢xy｣
+| ｢z｣
+[exit 0]
+=== the-assertion-and-aliased-forms
+| ｢yyy｣
+| ｢zx｣
+|  w => ｢x｣
+| x
+[exit 0]
+=== sequential-alternation
+| ｢a｣
+| ｢ab｣
+[exit 0]
+=== a-captured-array
+| ｢zy｣
+|  0 => ｢y｣
+| y
+| ｢zx｣
+|  n => ｢x｣
+| x
+[exit 0]
+=== an-empty-array
+| Nil
+| Nil
+| ｢x｣
+| ｢ab｣
+[exit 0]
+=== an-empty-kebab-array
+| Nil
+| ｢x｣
+[exit 0]
+=== a-name-beyond-ascii
+| ｢r｣
+| ｢pp｣
+| ｢as｣
+[exit 0]
+=== an-our-and-a-state-array
+| ｢n｣
+| ｢k｣
+[exit 0]
+=== an-array-a-scalar-holds
+| ｢l｣
+[exit 0]
+=== a-bound-list
+| ｢b｣
+| ｢2｣
+[exit 0]
+=== the-at-sign-quoted
+| ｢a@b｣
+| ｢a@b｣
+| ｢a@b｣
+[exit 0]
