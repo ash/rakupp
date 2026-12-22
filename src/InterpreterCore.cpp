@@ -18151,6 +18151,17 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
             od->boxed() = std::move(res);
             return Value::object(od);
         }
+        // …and a Range moved by arithmetic keeps what was mixed into it:
+        // `((2..5) but R) + 5` is 7..10 and still an R, as Rakudo's is
+        if (res.t == VT::Range && (opEq(op, "+") || opEq(op, "-") || opEq(op, "*") || opEq(op, "/") ||
+                                   opEq(op, "\u2212") || opEq(op, "\u00d7") || opEq(op, "\u00f7"))) {
+            const Value& mixed = lu.t == VT::Range && l.t == VT::Object ? l : r;
+            if (mixed.t == VT::Object && mixed.obj() && mixed.obj()->hasBoxed && mixed.obj()->boxed().t == VT::Range) {
+                auto od = makePayload<ObjectData>(*mixed.obj());
+                od->boxed() = std::move(res);
+                return Value::object(od);
+            }
+        }
         return res;
     }
     // negated ops (`!%%`, `!eq`, `!before`, …): apply the base op, negate the Bool.
