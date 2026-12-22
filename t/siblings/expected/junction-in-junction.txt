@@ -1,0 +1,17 @@
+=== junction-alone
+| any(any(1, 2))
+| one(any(1, 2))
+| all(all(1, 2))
+| none(one(1, 2))
+| all(any(7, 8, 9))
+| any(1, 2)
+| any(1, 2)
+| any(1, 2)
+[exit 0]
+=== junction-alone-compares
+| False
+| True
+| True
+| True
+| True
+[exit 0]

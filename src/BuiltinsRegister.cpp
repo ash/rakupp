@@ -909,7 +909,8 @@ void Interpreter::registerBuiltins() {
             Value j = Value::array(); j.setEnumName(name);
             // one-arg rule: any(@a) spreads the single iterable one level;
             // any(x, y, …) keeps each argument as ONE eigenstate (lists whole)
-            if (a.size() == 1 && a[0].t == VT::Array && a[0].arr())
+            // (a JUNCTION is no iterable: `one(7 | 9)` is one(any(7, 9)))
+            if (a.size() == 1 && a[0].t == VT::Array && a[0].arr() && !isJunction(a[0]))
                 for (auto& x : *a[0].arr()) j.arr()->push_back(x);
             else if (a.size() == 1 && a[0].t == VT::Range)
                 for (auto& x : a[0].flatten()) j.arr()->push_back(x);

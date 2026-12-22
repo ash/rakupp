@@ -1,0 +1,7 @@
+# A junction is not an iterable: given alone to any/all/one/none it is one
+# eigenstate, not a list to spread.
+# Class: the one-argument rule spread every Array, and a junction is one here.
+=== junction-alone
+say any(1|2).raku; say one(1|2).raku; say all(1&2).raku; say none(1^2).raku; say all((4 | 5 | 6) + 3).raku; say any(1, 2).raku; say any([1, 2]).raku; say any((1, 2)).raku;
+=== junction-alone-compares
+my $n = 7; say ?(any(1 .. 6) == one($n | 9)); say ?(all((4 | 5 | 6) + 3) == one(7 | 20)); say ?(all((4 | 5 | 6) + 3) == one(9 | 20)); say ?(one(1|2) == 1); say ?(one(1|1) == 1);
