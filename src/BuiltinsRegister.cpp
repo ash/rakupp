@@ -2654,7 +2654,7 @@ void Interpreter::registerBuiltinsPart2() {
         std::string path;
         for (auto& x : a) if (x.t != VT::Pair) { path = I.ioFsPath(x); break; }
         rejectNulPath(path);
-        std::string mode = "r"; bool excl = false;
+        std::string mode = "r"; bool excl = false, writeOnly = false;   // (writeOnly: `:mode<wo>`, which may keep the content)
         bool rwAppend = false;   // `:ra` — read, and every write lands at the end
         for (auto& x : a) if (x.t == VT::Pair) {
             if (x.pairVal() && !x.pairVal()->truthy()) continue;   // `:!w` asks for nothing
@@ -2680,6 +2680,7 @@ void Interpreter::registerBuiltinsPart2() {
                 else if (x.s == "append")   wantApp = on;
             }
             if (!modeAdv.empty() || wantCreate || wantTrunc || wantApp) {
+                writeOnly = modeAdv == "wo";
                 if (modeAdv == "ro") mode = "r";
                 else if (wantApp && modeAdv == "rw") { mode = "rw"; rwAppend = true; }
                 else if (wantApp) mode = "a";
@@ -2766,6 +2767,7 @@ void Interpreter::registerBuiltinsPart2() {
         Value h = Value::makeHash(); h.hashKind = "FileHandle";
         (*h.hash())["path"] = Value::str(path);
         (*h.hash())["mode"] = Value::str(mode);
+        if (writeOnly) (*h.hash())["write-only"] = Value::boolean(true);
         (*h.hash())["buffer"] = Value::str("");
         // here from the start, not inserted by the first write: threads that
         // print to one handle read its hash outside the output lock, and an

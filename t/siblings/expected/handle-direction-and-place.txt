@@ -1,0 +1,27 @@
+=== seek-before-the-start
+| Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; 2
+| Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; 2
+| Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; 2
+| Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; 2
+| Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; Failed to seek in filehandle: 22; 2
+| 300 0
+[exit 0]
+=== direction-of-a-handle
+| r: reads | Failed to write 1 bytes to filehandle: Bad file descriptor
+| mode: reads | Failed to write 1 bytes to filehandle: Bad file descriptor
+| w: Reading from filehandle failed: Bad file descriptor | writes
+| a: Reading from filehandle failed: Bad file descriptor | writes
+| x: Reading from filehandle failed: Bad file descriptor | writes
+| create,mode,truncate: Reading from filehandle failed: Bad file descriptor | writes
+| append,create,mode: Reading from filehandle failed: Bad file descriptor | writes
+| rw: reads | writes
+| update: reads | writes
+| create,mode: reads | writes
+[exit 0]
+=== nl-in-of-several
+| ("1a", "b", "2b", "3a").Seq ("1a", "b", "2b", "3a").Seq ("1a", "b", "2b", "3a").Seq 
+| ("1", "2", "3").Seq
+| ("1foo", "\nfoo").Seq
+| 1foo|
+| foo|Nil
+[exit 0]

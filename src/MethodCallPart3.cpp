@@ -3990,6 +3990,29 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
              m == "comb" || m == "split") && inv.hash()->count("bin") && (*inv.hash())["bin"].truthy())
             throwTypedV("X::IO::BinaryMode", {{"trying", Value::str(m)}},
                         "Cannot do '" + m + "' on a handle in binary mode");
+        // A handle opened to write only does not read, and one opened to read
+        // only does not write: the operating system refuses the descriptor
+        // (EBADF), and Rakudo says so. (Files only: a standard stream, a pipe
+        // and an in-memory handle keep their own rules.)
+        if (!fhClosed(inv) && !inv.hash()->count("std") && !inv.hash()->count("captured") &&
+            !inv.hash()->count("proc-owner") && inv.hash()->count("mode") && inv.hash()->count("path") &&
+            !(*inv.hash())["path"].toStr().empty()) {
+            const std::string mode = (*inv.hash())["mode"].toStr();
+            const bool reads = m == "get" || m == "getline" || m == "lines" || m == "words" || m == "slurp" ||
+                               m == "slurp-rest" || m == "read" || m == "readchars" || m == "getc" || m == "comb" || m == "split";
+            const bool writes = m == "print" || m == "say" || m == "put" || m == "printf" || m == "print-nl" ||
+                                m == "write" || m == "spurt";
+            if ((mode == "w" || mode == "a" || inv.hash()->count("write-only")) && reads)
+                throw RakuError{Value::typeObj("X::AdHoc"), "Reading from filehandle failed: Bad file descriptor"};
+            if (mode == "r" && writes) {
+                long long n = 0;
+                if (m == "write") { for (auto& x : args) n += (long long)x.toStr().size(); }
+                else { for (auto& x : args) if (x.t != VT::Pair) n += (long long)x.toStr().size();
+                       if (m == "say" || m == "put" || m == "print-nl") n += 1; }
+                throw RakuError{Value::typeObj("X::AdHoc"),
+                                "Failed to write " + std::to_string(n) + " bytes to filehandle: Bad file descriptor"};
+            }
+        }
         // `.DESTROY` closes the handle (what the GC would do to an open one)
         if (m == "DESTROY") {
             // …but never a standard handle: `$*OUT.DESTROY` leaves it open
@@ -4828,7 +4851,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 auto sz = std::filesystem::file_size((*inv.hash())["path"].toStr(), ec);
                 want += ec ? 0 : (long long)sz;
             }
-            if (want < 0) want = 0;
+            if (want < 0) throw RakuError{Value::typeObj("X::AdHoc"), "Failed to seek in filehandle: 22"};   // (before the start: EINVAL)
             (*inv.hash())["wpos"] = Value::integer(want);
             return Value::boolean(true);
         }
@@ -4982,9 +5005,10 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 struct stat fs{};
                 if (whence == 1) want += cur;
                 else if (whence == 2 && ::stat((*inv.hash())["path"].toStr().c_str(), &fs) == 0) want += (long long)fs.st_size;
+                if (want < 0) throw RakuError{Value::typeObj("X::AdHoc"), "Failed to seek in filehandle: 22"};   // (before the start: EINVAL)
                 for (const char* k : {"lines", "line-eols", "line-crs", "pos", "seekbase", "fulltext", "slurped", "cps", "cpos", "cpskip", "wend"})
                     inv.hash()->erase(k);
-                (*inv.hash())["bpos"] = Value::integer(std::max(0LL, want));
+                (*inv.hash())["bpos"] = Value::integer(want);
                 return Value::boolean(true);
             }
             // `.seek` / `.tell` — a byte offset over the same line cache the rest
@@ -5037,7 +5061,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                     for (long long i = 0; i < pos0 && i < (long long)ln.size(); i++) cur += (long long)lineBytes((size_t)i);
                     if (whence == 1) want += cur;
                     else if (whence == 2) want += (long long)full.size();
-                    if (want < 0) want = 0;
+                    if (want < 0) throw RakuError{Value::typeObj("X::AdHoc"), "Failed to seek in filehandle: 22"};   // (before the start: EINVAL)
                     Value nl = Value::array(), ne = Value::array();
                     size_t start = std::min<size_t>((size_t)want, full.size());
                     while (start < full.size()) {
@@ -5067,6 +5091,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 } else if (whence == 1) {                    // SeekFromCurrent
                     for (long long i = 0; i < pos0 && i < (long long)ln.size(); i++) want += (long long)lineBytes((size_t)i);
                 }
+                if (want < 0) throw RakuError{Value::typeObj("X::AdHoc"), "Failed to seek in filehandle: 22"};
                 long long off = 0, idx = 0;
                 while (idx < (long long)ln.size() && off < want) { off += (long long)lineBytes((size_t)idx); idx++; }
                 (*inv.hash())["pos"] = Value::integer(idx);

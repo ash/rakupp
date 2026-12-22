@@ -1,0 +1,12 @@
+# A file handle keeps to what it was opened for and where it can stand,
+# as Rakudo's does: a seek before the beginning is EINVAL in every mode;
+# a handle opened to write only does not read and one opened to read only
+# does not write; and every separator of a list nl-in ends a line, the
+# first to be complete where two start at one place.
+# Class: each mode's seek and each reader clamped or ignored on its own.
+=== seek-before-the-start
+my $p = $*TMPDIR.add("sib-seek-$*PID"); $p.spurt(("a".."z").join ~ "0123"); for {}, {:bin}, {:rw}, {:w}, {:a} -> %o { my $h = $p.open(|%o); for (-1, SeekFromBeginning), (-3000, SeekFromCurrent), (-300, SeekFromEnd) -> ($b, $f) { print (try { $h.seek($b, $f); "ok" }) // $!.message, "; " }; $h.seek(2, SeekFromBeginning); say $h.tell; $h.close }; my $h = $p.open; $h.seek(300, SeekFromBeginning); say $h.tell, " ", $h.read(5).elems; $h.close; $p.unlink
+=== direction-of-a-handle
+my $p = $*TMPDIR.add("sib-dir-$*PID"); my $n = 0; for {:r}, {:mode<ro>}, {:w}, {:a}, {:x}, {:mode<wo>, :create, :truncate}, {:mode<wo>, :create, :append}, {:rw}, {:update}, {:mode<rw>, :create} -> %o { my $f = $*TMPDIR.add("sib-dir-$*PID-{$n++}"); $f.spurt("abc") unless %o<x>; my $h = $f.open(|%o); my $r = (try { $h.slurp; "reads" }) // $!.message; my $w = (try { $h.print("x"); $h.flush; "writes" }) // $!.message; say %o.keys.sort.join(","), ": $r | $w"; $h.close; $f.unlink }
+=== nl-in-of-several
+my $p = $*TMPDIR.add("sib-nl-$*PID"); $p.spurt("1ab2b3a"); for <ab a b>, <a ab b>, <b ab a> -> @s { my $h = $p.open(:nl-in(@s), :!chomp); print $h.lines.raku, " "; $h.close }; say ""; $p.spurt("1a2b3"); my $h = $p.open; $h.nl-in = [<a b>]; say $h.lines.raku; $h.close; $p.spurt("1foo2\nfoo3"); $h = IO::Handle.new(:path($p), :nl-in(["2", "3"]), :chomp).open(:rw); say $h.lines.raku; $h.close; $h = $p.open(:nl-in(<2 3>)); say $h.get, "|", $h.get, "|", $h.get.raku; $h.close; $p.unlink
