@@ -5681,8 +5681,8 @@ void collectMentionedS(const Stmt* s, std::set<std::string>& out) {
     }
 }
 
-void Interpreter::predeclareSubClosures(Block* b, Env* env) {
-    if (b->subClosureDecls == 0) return;             // decided already: nothing here
+void Interpreter::predeclareSubClosures(const std::vector<StmtPtr>& stmts, DecidedOnce<signed char>& cache, Env* env) {
+    if (cache == 0) return;                          // decided already: nothing here
     // The `my` declarations at THIS block's statement level, read exactly as the
     // mainline's pre-declare reads its own: a bare declarator, the target of an
     // initialising assignment, or a list of either (`my ($a, $b) = …`).
@@ -5692,7 +5692,7 @@ void Interpreter::predeclareSubClosures(Block* b, Env* env) {
         auto* ve = static_cast<const VarExpr*>(x);
         if (ve->declare && ve->d().declScope == "my" && !ve->name.empty()) decls.push_back(ve);
     };
-    for (auto& s : b->stmts) {
+    for (auto& s : stmts) {
         if (s->kind != NK::ExprStmt) continue;
         const Expr* e = static_cast<const ExprStmt*>(s.get())->e.get();
         if (e && e->kind == NK::Assign) e = static_cast<const Assign*>(e)->target.get();
@@ -5700,9 +5700,9 @@ void Interpreter::predeclareSubClosures(Block* b, Env* env) {
             for (auto& it : static_cast<const ListExpr*>(e)->items) one(it.get());
         else one(e);
     }
-    if (decls.empty()) { b->subClosureDecls = 0; return; }
+    if (decls.empty()) { cache = 0; return; }
     std::set<std::string> mentioned;
-    for (auto& s : b->stmts) {
+    for (auto& s : stmts) {
         if (s->kind != NK::SubDecl) continue;
         auto* sd = static_cast<SubDecl*>(s.get());
         if (sd->isMethod || sd->name.empty()) continue;
@@ -5725,7 +5725,7 @@ void Interpreter::predeclareSubClosures(Block* b, Env* env) {
         try { env->define(ve->name, declInitial(ve, ve->name[0])); }
         catch (RakuError&) {}
     }
-    b->subClosureDecls = any ? 1 : 0;
+    cache = any ? 1 : 0;
 }
 
 // An `our sub` inside a nested bare block is installed in its package at

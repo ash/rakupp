@@ -3218,7 +3218,13 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
             spCallsS(st.get(), mentioned);
             collectMentionedS(st.get(), mentioned);
         }
-        if (anySub && !anyBegin && !hoistedForInit) hoistSubs(prog->stmts);
+        if (anySub && !anyBegin && !hoistedForInit) {
+            hoistSubs(prog->stmts);
+            // …and the `my`s those subs close over exist from the start, as a
+            // block's do: `my @r = foo(); my $a; sub foo { $a++ }`
+            DecidedOnce<signed char> decided{-1};
+            predeclareSubClosures(prog->stmts, decided, tctx().cur.get());
+        }
     }
     // a stub completed further down (`my class S { ... }; S.new; class S {…}`)
     // is the completed type in between, as in a block: the completion is noted

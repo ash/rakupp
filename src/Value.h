@@ -786,6 +786,7 @@ struct CodeInfo : RefCounted {
     const std::vector<Param>* params = nullptr;   // borrowed from AST
     const std::vector<StmtPtr>* body = nullptr;    // borrowed from AST
     mutable DecidedOnce<signed char> hoistNeed{-1};        // see Interpreter::hoistExprDecls (-1 = undecided)
+    mutable DecidedOnce<signed char> subClosureDecls{-1};  // see Interpreter::predeclareSubClosures (-1 = undecided)
     // The body's entry and exit work, as Block::entryWork has it for a block
     // (-1 = not yet scanned): 0 lets a call skip every phaser, CATCH and
     // hoisting step (see bodyEntryWork in InterpreterCore.cpp).

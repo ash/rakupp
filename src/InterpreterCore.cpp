@@ -9036,6 +9036,9 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     // bodyEntryWork): 0 for most routines, which then skip each step below
     const int bodyWork = bodyEntryWork(c);
     if (c.ci().body && (bodyWork & 8)) hasNestedSub = hoistSubs(*c.ci().body); // nested named subs are visible throughout the body
+    // …and the body's `my`s they close over exist from entry, as a block's do:
+    // `my @r = later(); my $v; sub later { $v++ }` in a sub or a pointy block
+    if (hasNestedSub) predeclareSubClosures(*c.ci().body, c.ci().subClosureDecls, tcx.cur.get());
     if (c.ci().body) hoistExprDecls(*c.ci().body, tcx.cur.get(), &c.ci().hoistNeed); // `my` buried in ternary/nqp branches → routine scope
     // an inline CATCH {} anywhere in the body handles exceptions from the whole block
     // (which statement, if any, is a static property — this used to rescan the
@@ -10742,6 +10745,7 @@ Value Interpreter::invokeMethod(const Value& codeVal, const Value& self, ValueLi
     bool hasNestedSub = false;
     const int bodyWork = bodyEntryWork(c);   // decided once, as for a sub (see callCallableRaw)
     if (c.ci().body && (bodyWork & 8)) hasNestedSub = hoistSubs(*c.ci().body); // a method body's nested named subs are visible before their declaration (Template::Mustache's get-template)
+    if (hasNestedSub) predeclareSubClosures(*c.ci().body, c.ci().subClosureDecls, tcx.cur.get());   // (…and what they close over, as a sub's body)
     // A nested sub's closure points at this frame and the frame holds the sub:
     // a cycle the pool cannot reclaim — break it on exit, as the sub path does
     // (300k calls of a method with a helper sub leaked ~1.7 KB each).
