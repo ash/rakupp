@@ -9239,6 +9239,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return ty;
         }
         if (inv.t == VT::Type) return inv; // a (parameterized) type object is its own .WHAT
+        if (inv.t == VT::Nil) return inv;  // …and so is Nil, the type object it is (`Nil.WHAT === Nil`)
         // a CArray instance names its element type inside its own name
         // ("CArray[int32]"); its .WHAT carries the parameter where a
         // `CArray[int32]` written in code keeps it, so the two are `===`
