@@ -4958,6 +4958,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return lz;
         }
         *v.arr() = seed;
+        // a NATIVE array stores each value as its element assignment would:
+        // `array[int8].new(42, 666)` holds 42 and -102, as `my int8 @a` does
+        if (inv.s == "array" && isNativeElemType(v.ofType()))
+            for (size_t k = 0; k < v.arr()->size(); k++) nativeElemStore(v.ofType(), (*v.arr())[k], '=', (long long)k);
         if (!v.isList) nilElemsToDefault(*v.arr(), v);   // (`Array.new(Nil)` is [Any], `Array[Int].new(Nil)` [Int])
         // `List.new(1, 2, my $ = 3)` keeps a CONTAINER it is handed: element 2
         // is that `my $`, assignable through the List, while 1 and 2 are values

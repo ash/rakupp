@@ -1,0 +1,14 @@
+# The subscript methods answer as the subscripts do: what is not there is the
+# element default (the type of a typed container, its `is default` value),
+# DELETE-POS at the end shortens the array as :delete does, and a native array
+# made by .new holds its values as an element assignment would.
+# Class: the method spellings had answers of their own: Any, no shortening,
+# values stored unwrapped.
+=== array-methods
+my Int @a = 33, 666; say @a.AT-POS(2).raku; say @a.AT-POS(5).raku; say @a.DELETE-POS(0); say @a.DELETE-POS(0).raku; say @a.DELETE-POS(4).raku; my @b = 1; say @b.AT-POS(3).raku; say @b.DELETE-POS(3).raku; my @c is default(4) = 1; say @c.AT-POS(3), @c.DELETE-POS(3); say (1, 2).AT-POS(5).raku;
+=== delete-pos-shortens
+my @l = (42, 666).List; my @a = @l; my $r = @a.DELETE-POS(1); say $r, " ", @a.elems; my @h = 1, 2, 3, 4; @h.DELETE-POS(2); say @h.elems; @h.DELETE-POS(3); say @h.elems, " ", @h.raku; my @g = 1, 2; @g.DELETE-POS(0); say @g.elems, " ", @g.raku;
+=== hash-methods
+my Int %h = a => 1; say %h.DELETE-KEY("a"); say %h.DELETE-KEY("a").raku; say %h.DELETE-KEY("e").raku; say %h.AT-KEY("e").raku; my Int %o{Any} = a => 1; say %o.DELETE-KEY("e").raku; say %o.AT-KEY("e").raku; my %q; say %q.DELETE-KEY("e").raku; say %q.AT-KEY("e").raku; my %d is default(3); say %d.AT-KEY("x"), %d.DELETE-KEY("x"); my Str %s; say %s.AT-KEY(1).raku;
+=== native-new-wraps
+my @n := array[int8].new(42, 666); say @n.AT-POS(1); say @n; say @n.raku; say @n.sum; my @u := array[uint8].new(42, 666); say @u.AT-POS(1); my @w := array[int16].new(70000); say @w.AT-POS(0); my @f := array[num].new(1e0, 2e0); say @f; my @i := array[int].new(1, 2); say @i.raku; my @q := array[int].new(1..3); say @q;

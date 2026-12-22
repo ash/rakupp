@@ -1,0 +1,40 @@
+=== array-methods
+| Int
+| Int
+| 33
+| Int
+| Int
+| Any
+| Any
+| 44
+| Nil
+[exit 0]
+=== delete-pos-shortens
+| 666 1
+| 4
+| 2 [1, 2]
+| 2 [Any, 2]
+[exit 0]
+=== hash-methods
+| 1
+| Int
+| Int
+| Int
+| Int
+| Int
+| Any
+| Any
+| 33
+| Str
+[exit 0]
+=== native-new-wraps
+| -102
+| [42 -102]
+| array[int8].new(42, -102)
+| -60
+| 154
+| 4464
+| [1 2]
+| array[int].new(1, 2)
+| [1 2 3]
+[exit 0]

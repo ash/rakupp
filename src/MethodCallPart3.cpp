@@ -2147,8 +2147,16 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         }
         bool in = i < (long long)inv.arr()->size();
         if (m == "EXISTS-POS") return Value::boolean(in && rtSlotExists((*inv.arr())[i]));
-        // (past the end a List has no element default: `(1, 2, 3).AT-POS(5)` is Nil)
-        if (m == "AT-POS") return in && !(*inv.arr())[i].isHole() ? itemizeElem((*inv.arr())[i], inv.isList) : inv.isList ? Value::nil() : Value::any();
+        // What is not there is the element default, as `@a[$i]` reads it:
+        // `Int` for `my Int @a`, the `is default` value, and past the end of a
+        // List, which has no containers, Nil (`(1, 2, 3).AT-POS(5)`)
+        auto missing = [&] {
+            if (inv.isList) return Value::nil();
+            Value dv = typedElemDefault(inv);
+            if (inv.elemDefault()) dv = *inv.elemDefault();
+            return dv.t == VT::Nil ? Value::any() : dv;
+        };
+        if (m == "AT-POS") return in && !(*inv.arr())[i].isHole() ? itemizeElem((*inv.arr())[i], inv.isList) : missing();
         if (m == "ASSIGN-POS") {
             Value v = args.size() > 1 ? args[1] : Value::any();
             if (i >= (1LL << 20)) growToIndexCheck(i);   // (an index past the machine's memory)
@@ -2156,9 +2164,14 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                           (*inv.arr())[i] = rtElementItem(nilElemDefault(v, inv)); }
             return v;
         }
-        // DELETE-POS
-        Value old = in && !(*inv.arr())[i].isHole() ? (*inv.arr())[i] : Value::any();
-        if (in) (*inv.arr())[i] = Value::hole();
+        // DELETE-POS: deleting at the end shortens the array to its last
+        // element, as `@a[$i]:delete` does
+        Value old = in && !(*inv.arr())[i].isHole() ? (*inv.arr())[i] : missing();
+        if (in) {
+            (*inv.arr())[i] = Value::hole();
+            if (!inv.ext() && !inv.isList)
+                while (!inv.arr()->empty() && !rtSlotExists(inv.arr()->back())) inv.arr()->pop_back();
+        }
         return old;
     }
     if (m == "minpairs" || m == "maxpairs") {

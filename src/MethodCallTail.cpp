@@ -1983,7 +1983,14 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         bool objKeyed = inv.objKeyed;
         const bool quant = quantValueType(inv.hashKind.str()) != nullptr;
         // (what one of them answers for an element it does not hold)
-        auto missing = [&] { return !quant ? Value::any() : inv.hashKind[0] == 'S' ? Value::boolean(false) : Value::integer(0); };
+        // (…and a plain hash its element default: `Int` for `my Int %h`, as
+        // `%h<k>` reads it, the `is default` value when it has one)
+        auto missing = [&] {
+            if (quant) return inv.hashKind[0] == 'S' ? Value::boolean(false) : Value::integer(0);
+            if (inv.elemDefault()) return *inv.elemDefault();
+            if (!inv.ofType().empty()) { Value dv = typedElemDefault(inv); if (dv.t != VT::Nil) return dv; }
+            return Value::any();
+        };
         // The payload index for a key. An OBJECT-KEYED hash indexes by IDENTITY,
         // so `1` and `"1"` stay two entries (sheet HM-04); a type object keeps
         // its parenthesised name, which the declaration paths also write.
