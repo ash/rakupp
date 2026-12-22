@@ -17488,7 +17488,7 @@ void Parser::checkRedeclarations(const std::vector<StmtPtr>& stmts, bool unitSco
     std::set<std::string> stubRoles;  // …those of them that are roles
     std::set<std::string> stubClasses;   // …and those that are not (a class is no role to compose)
     std::map<std::string, std::vector<std::string>> roleDoes; // role → the roles it does
-    int catchBlocks = 0;
+    int catchBlocks = 0, controlBlocks = 0;
     std::set<std::string> labels;     // a label names a symbol of this scope
     // …and so does the mainline's own EXPORT package, which a label at its top
     // redeclares (Rakudo). After `unit module` the statements are the
@@ -17514,11 +17514,10 @@ void Parser::checkRedeclarations(const std::vector<StmtPtr>& stmts, bool unitSco
              (mainlineTop && s->label == "EXPORT")))
             throw ParseError("Redeclaration of symbol '" + s->label + "'", s->line,
                              "X::Redeclaration", {{"symbol", s->label}});
-        if (s->kind == NK::Block && static_cast<const Block*>(s.get())->isCatch &&
-            static_cast<const Block*>(s.get())->phaser == "CATCH" &&
-            ++catchBlocks > 1)
-            throw ParseError("Only one CATCH block is allowed in a block", s->line,
-                             "X::Phaser::Multiple", {{"block", "CATCH"}});
+        if (s->kind == NK::Block && static_cast<const Block*>(s.get())->isCatch &&   // (one CATCH, one CONTROL)
+            ++(static_cast<const Block*>(s.get())->phaser == "CATCH" ? catchBlocks : controlBlocks) > 1)
+            throw ParseError("Only one " + static_cast<const Block*>(s.get())->phaser + " block is allowed", s->line,
+                             "X::Phaser::Multiple", {{"block", static_cast<const Block*>(s.get())->phaser}});
         // A named sub term declares its name here as a plain `sub` does, so a
         // second one, a `sub` beside it, or `my &k = sub k {…}` is a redeclaration
         auto termSubs = [&](const Expr* x) {

@@ -2332,8 +2332,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return Value::boolean(false);
         }
         if (m == "not") { (*inv.hash())["handled"] = Value::boolean(true); return Value::boolean(true); }
-        if (m == "handled") return inv.hash()->count("handled") ? (*inv.hash())["handled"] : Value::boolean(false);
+        // (a Bool, whatever was assigned to it: `$f.handled = 1` reads back True)
+        if (m == "handled") return Value::boolean(inv.hash()->count("handled") && (*inv.hash())["handled"].truthy());
         if (m == "self" || m == "Failure") return inv;
+        // `.new` on a Failure (not the type) throws it, as Rakudo's `self!throw`
+        if (m == "new" && args.empty()) return methodCall(inv, "throw", args);
         if ((m == "backtrace" || m == "mess") && args.empty()) return failureBacktrace(inv, m == "mess");
         // Mu's print/say/put take no arguments: `$failure.print: 42` finds no
         // candidate, and the capture it reports holds the Failure itself
@@ -4526,6 +4529,15 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             for (auto& a : args)
                 if (a.t == VT::Str && !a.namedArg) { msg = a.toStr(); haveEx = true;
                     ex = makeTypedEx("X::AdHoc", {{"message", Value::str(msg)}}, msg); break; }
+        // …and any other value is the X::AdHoc's PAYLOAD, as itself:
+        // `Failure.new(42).exception.payload` is the Int 42
+        if (!haveEx)
+            for (auto& a : args)
+                if (!(a.t == VT::Pair && a.namedArg) && a.t != VT::Type && a.t != VT::Nil) {
+                    msg = a.toStr(); haveEx = true;
+                    ex = makeTypedEx("X::AdHoc", {{"payload", unitemized(a)}, {"message", Value::str(msg)}}, msg);
+                    break;
+                }
         if (!haveEx) { Value* be = tctx().cur->find("$!"); if (be && be->t != VT::Nil && be->t != VT::Type && be->t != VT::Any) { ex = *be; haveEx = true; } }
         // …and with no `$!` either it still carries an exception: "Failed"
         if (!haveEx) { msg = "Failed"; ex = makeTypedEx("X::AdHoc", {{"message", Value::str(msg)}}, msg); }

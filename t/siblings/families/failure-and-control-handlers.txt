@@ -1,0 +1,17 @@
+# A Failure made by hand and the CATCH/CONTROL pair, as Rakudo has them:
+# Failure.new($payload) keeps any value as the X::AdHoc's payload, .new on
+# a Failure (not the type) throws it, .handled reads back a Bool; one CONTROL
+# per block as one CATCH; a stray take/emit/done reaches the CONTROL before
+# the CATCH of its block.
+# Class: Failure.new took only a Str; CONTROL was not counted; CATCH ran first.
+=== failure-new-payload
+for 42, 1.5, "x", (1, 2) -> $p { my $f = Failure.new($p); print $f.exception.payload.raku, " ", $f.exception.message, " | "; $f.so }; say "";
+=== failure-instance-new-throws
+for 'foo', 42 -> $p { { CATCH { default { print .^name, " ", .payload.raku, " "; .resume } }; my $b = Failure.new($p); $b.new; print "after " } }; say "";
+=== failure-handled-is-bool
+my $f = (sub { fail 1 })(); print $f.handled.raku, " "; $f.handled = 1; print $f.handled.raku, " "; $f.handled = 0; say $f.handled.raku;
+=== two-phasers-of-a-kind
+for 'do { CATCH {}; CATCH { } }', 'do { CONTROL {}; CONTROL { } }', 'do { CATCH {}; CONTROL { } }; 1' -> $c { try EVAL $c; say $!.^name, " ", ($!.?block // "-"), " ", ($!.?message // "") }
+=== stray-control-to-control-first
+for ('take', { take 1 }, CX::Take), ('emit', { emit 1 }, CX::Emit), ('done', { done }, CX::Done) -> ($n, &c, $type) { my ($ok, $caught) = 0, 0; { c(); CONTROL { when $type { $ok = 1 } }; CATCH { default { $caught = 1 } } }; say "$n $ok $caught" }
+{ take 1; CATCH { default { say "caught ", .^name } } }

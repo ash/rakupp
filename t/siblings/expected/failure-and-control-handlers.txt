@@ -1,0 +1,20 @@
+=== failure-new-payload
+| 42 42 | 1.5 1.5 | "x" x | (1, 2) 1 2 | 
+[exit 0]
+=== failure-instance-new-throws
+| X::AdHoc "foo" after X::AdHoc 42 after 
+[exit 0]
+=== failure-handled-is-bool
+| Bool::False Bool::True Bool::False
+[exit 0]
+=== two-phasers-of-a-kind
+| X::Phaser::Multiple CATCH Only one CATCH block is allowed
+| X::Phaser::Multiple CONTROL Only one CONTROL block is allowed
+| Nil - 
+[exit 0]
+=== stray-control-to-control-first
+| take 1 0
+| emit 1 0
+| done 1 0
+| caught X::ControlFlow
+[exit 0]

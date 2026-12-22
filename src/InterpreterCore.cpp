@@ -1281,9 +1281,10 @@ Value Interpreter::execBlockFull(Block* b, std::shared_ptr<Env> scope, bool sink
     // when that handled it, and the block then returns Nil having left
     // normally. Otherwise LEAVE/UNDO run with the error as `$!`, the `let`s
     // restore, the scope closes, and the caller propagates the error.
-    auto leaveByError = [&](const RakuError& e) -> bool {
-        // `take` outside a gather is CX::Take (and `emit`/`done` outside a
-        // supply CX::Emit/CX::Done), which a CONTROL here may handle
+    // `take` outside a gather is CX::Take (and `emit`/`done` outside a supply
+    // CX::Emit/CX::Done), which a CONTROL here may handle — before a CATCH
+    // here sees it: only one no CONTROL took is the X::ControlFlow a CATCH gets
+    auto strayToControl = [&](const RakuError& e) -> bool {
         const char* cxt = !controlBlk ? nullptr
                         : e.message == "take without gather" ? "CX::Take"
                         : e.message == "emit without supply or react" ? "CX::Emit"
@@ -1299,6 +1300,10 @@ Value Interpreter::execBlockFull(Block* b, std::shared_ptr<Env> scope, bool sink
                 return true;
             }
         }
+        return false;
+    };
+    auto leaveByError = [&](const RakuError& e) -> bool {
+        if (strayToControl(e)) return true;
         {
             struct LE { ExecContext& t; const RakuError* p; ~LE() { t.leaveError = p; } } le{tcx, tcx.leaveError};
             tcx.leaveError = &e;
@@ -1346,6 +1351,7 @@ Value Interpreter::execBlockFull(Block* b, std::shared_ptr<Env> scope, bool sink
                 try { last = execStmtHanding(s.get(), sink || i != lastIdx, err); }
                 catch (RakuError& e) { err.reset(new HandedError{e, std::current_exception()}); }
                 if (err) {
+                    if (catchBlk && controlBlk && strayToControl(err->err)) return Value::nil();
                     if (catchBlk) {
                         int r = 2;
                         switch (catchSeen(catchReg.serial, err->err)) {
