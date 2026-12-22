@@ -19,17 +19,12 @@
 #include <utility>   // std::exchange
 
 namespace rakupp {
-bool isCoreEnumMemberName(const std::string& n);   // Interpreter.cpp: a core enum member, by name (`multi f(Less)`)
-bool reverseWordOp(const std::string& op); // InterpreterCalls.cpp: `Rcmp`, `RR-` — a reverse metaop?
+bool isCoreEnumMemberName(const std::string& n); bool reverseWordOp(const std::string& op);   // Interpreter.cpp: a core enum member, by name (`multi f(Less)`); InterpreterCalls.cpp: `Rcmp`, `RR-` — a reverse metaop?
 
-std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); // InterpreterCalls.cpp
-unsigned bodyImplicitArgs(const std::vector<StmtPtr>& body);                    // …1 = `@_` read, 2 = `%_`
-bool isKnownTypeName(std::string_view n); // InterpreterModules.cpp
-bool isNativeTypeName(const std::string& n); // the native type names (int, num32, str, …)
-std::shared_ptr<Param> signatureParamCopy(const Param& p); // Builtins.cpp
-const std::set<std::string>& testExports(); // CallCheck.cpp: the names `use Test` puts in scope
-bool arithOpKnown(const std::string& op);    // InterpreterOperators.cpp: applyArith knows `op`
-bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // codegen/Operators.cpp
+std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); unsigned bodyImplicitArgs(const std::vector<StmtPtr>& body);   // InterpreterCalls.cpp; …1 = `@_` read, 2 = `%_`
+bool isKnownTypeName(std::string_view n); bool isNativeTypeName(const std::string& n);   // InterpreterModules.cpp; the native type names (int, num32, str, …)
+std::shared_ptr<Param> signatureParamCopy(const Param& p); const std::set<std::string>& testExports();   // Builtins.cpp; CallCheck.cpp: the names `use Test` puts in scope
+bool arithOpKnown(const std::string& op); bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // InterpreterOperators.cpp: applyArith knows `op`; codegen/Operators.cpp
 std::string classRefusal(const ClassDecl*, const std::set<std::string>&); std::string coreDeferRefusal(const ClassDecl*, const std::map<std::string, ClassDecl*>&); bool ancestorDeclares(const ClassDecl*, const std::string& m, const std::map<std::string, ClassDecl*>&, bool& unknown); const char* bufParamRefusal(const Program&, const std::string& src); std::string attrKeyIn(const std::map<std::string, ClassDecl*>&, const std::string& cls, const std::string& var); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&); bool nativeMemoryField(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
 bool multiDefers(const std::vector<SubDecl*>& cands); bool multiOptionalOverlap(const std::vector<SubDecl*>&); bool protoNotCandidate(const SubDecl*); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
                               int (*)(const SubDecl*));   // codegen/MultiOrder.cpp
@@ -42,16 +37,13 @@ const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCal
 bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
 std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
-
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
 const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
-bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
-bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
+bool exprHandsContainer(const Expr* e); bool codegenHasWhatever(Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container; codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
 bool codegenHasStarLit(Expr* e); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
-bool codegenCtlOnPath(const Expr* e, int depth = 0);   // …a `next`/`last`/`return` an operand can lift
-bool codegenCtlWord(const Expr* e);
-bool codegenIsSliceSubscript(const Expr* i);   // …a subscript that names several places
+bool codegenCtlOnPath(const Expr* e, int depth = 0); bool codegenCtlWord(const Expr* e); bool codegenIsSliceSubscript(const Expr* i);   // …a `next`/`last`/`return` an operand can lift; a subscript that names several places
+std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&));   // codegen/CallSites.cpp: a class's `decl`, a call's site
 std::vector<Stmt*> withLiftedClasses(Program& prog); std::string nestedClassRefusal(const Node* cd);   // codegen/NestedClass.cpp
 std::string mainSigBlob(Program& prog); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
 namespace {
@@ -3689,7 +3681,7 @@ struct Codegen {
                     if (name == "push" && m->args.size() == 1 && simpleArgs(m->args) && !isSlip(m->args[0].get()))
                         return inOrder("rtMPush(RT, \1, \2)", {ex(m->inv.get()), emitArg(m->args[0].get())});
                 }
-                return inOrder((temp ? "rtCallMethodTemp(RT, \1, " : "rtCallMethod(RT, \1, ") + cesc(name) + (m->args.empty() ? ")" : ", \2)"),
+                return inOrder((temp ? "rtCallMethodTemp(RT, \1, " + cesc(name) : codegenSiteCall(m, name, cesc)) + (m->args.empty() ? ")" : ", \2)"),
                                {wcDepth > 0 && hasWhatever(e) ? ex(m->inv.get()) : exArg(m->inv.get()), m->args.empty() ? std::string() : argsVL(m->args)});
             }
             case NK::Assign: {
@@ -9804,7 +9796,7 @@ struct Codegen {
     void classRegister(ClassDecl* cd) {
         if (std::string why = classRefusal(cd, classNames); !why.empty() || !(why = coreDeferRefusal(cd, classDecls_)).empty()) unsupported(why);
         std::string ci = gensym("ci");
-        line(1, "{ auto " + ci + " = std::make_shared<ClassInfo>(); " + ci + "->name = " + cesc(cd->name) + ";");
+        line(1, "{ auto " + ci + " = std::make_shared<ClassInfo>(); " + ci + "->name = " + cesc(cd->name) + "; " + ci + "->decl = " + codegenClassDecl(cd, cesc) + ";");   // (decl: the program declared it)
         if (!cd->repr.empty()) line(1, "  " + ci + "->repr = " + cesc(cd->repr) + ";");   // `is repr('CStruct')`, as the interpreter's
         if (!cd->pod.empty()) line(1, "  " + ci + "->pod = " + cesc(cd->pod) + "; " + ci + "->podTrail = " + cesc(cd->podTrail) + ";");
         if (!cd->parent.empty())
@@ -9846,7 +9838,7 @@ struct Codegen {
             for (auto& mp : cd->methods) {
                 if (protoNotCandidate(mp.get())) { multis[methodKey(mp.get())]; continue; } if (mp->isMulti) { multis[methodKey(mp.get())].push_back(mp.get()); continue; }
                 line(1, "  " + ci + "->methods[" + cesc(methodKey(mp.get())) + "] = " + withPod(asSubmethod("([&]()->Value{ Value _c = Value::closure(" +   // (marked a user's, so
-                        methodFn(cd->name, methodKey(mp.get())) + "); _c.code()->ciM().compiledMethod = true;" +   // a list's .gist asks it:
+                        methodFn(cd->name, methodKey(mp.get())) + "); _c.code()->ciM().compiledMethod = true;"   // a list's .gist asks it:
                         " return _c; }())", mp.get()), mp.get()) + ";");   // objMethodStrHook)
             }
             for (auto& kv : multis) {

@@ -385,6 +385,32 @@ Stmt* rtAotStmt(const unsigned char* blob, size_t n) {
     return st;
 }
 
+// The declaration a natively compiled class's ClassInfo points to (Codegen's
+// classRegister): what an interpreted class's `decl` says of it, with each
+// method a name and no body. `decl` is how the engine tells a class the
+// program declared from one the setting or the MOP made, and the lanes that
+// build, read and hold such a class's objects ask it (plainNewClass,
+// plainAccessorClass, readableClass): without one a compiled `.new` took the
+// general build, 2.6x the interpreter's instructions, and an accessor 7.5x.
+ClassDecl* rtClassDecl(const char* name, int line, const char* parent, bool parentIsDoes,
+                       std::initializer_list<const char*> extraParents, std::initializer_list<const char*> roles,
+                       std::initializer_list<const char*> methods) {
+    static std::mutex mu;
+    static std::vector<std::unique_ptr<ClassDecl>> keep;   // program-lifetime, as an interpreted class's AST
+    auto cd = std::make_unique<ClassDecl>();
+    cd->name = name;
+    cd->line = line;
+    cd->parent = parent;
+    cd->parentIsDoes = parentIsDoes;
+    for (const char* p : extraParents) cd->extraParents.push_back(p);
+    for (const char* r : roles) cd->roles.push_back(r);
+    for (const char* m : methods) { auto sd = std::make_unique<SubDecl>(); sd->name = m; cd->methods.push_back(std::move(sd)); }
+    ClassDecl* r = cd.get();
+    std::lock_guard<std::mutex> g(mu);
+    keep.push_back(std::move(cd));
+    return r;
+}
+
 // Run a delegated statement in a scope of its own under the current frame,
 // with the native locals it names copied in — and copied back out, on the way
 // out by any route, so a write the statement made (or made before it died)

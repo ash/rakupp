@@ -252,7 +252,7 @@ void Interpreter::siteMethodFill(const MethodCall* mc, const Value& inv, ClassIn
 // (one body, built twice: `OfType`, for a class's type object, costs a call on
 // an object nothing that way)
 template <bool OfType>
-bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out) {
+bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out, ValueList* given) {
     ObjectData* od = OfType ? nullptr : inv.obj();
     ClassInfo* ci = OfType ? classOfTypeObject(inv) : od ? od->cls.get() : nullptr;
     if (!ci || mc->bang) return false;
@@ -282,18 +282,20 @@ bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out) {
     ExecContext& t = tctx();
     struct RwInvG { ExecContext& t; Expr* prev; ~RwInvG() { t.rwInvocantExpr = prev; } } rwInvG{t, t.rwInvocantExpr};
     t.rwInvocantExpr = mc->inv.get();
-    ValueList args = evalArgs(mc->args);
+    // (a compiled call's arguments come evaluated, with no expressions behind them: rtSiteMethod)
+    ValueList args = given ? std::move(*given) : evalArgs(mc->args);
+    const std::vector<ExprPtr>* argx = given ? nullptr : &mc->args;
     bool junction = false;
     for (auto& x : args) if (x.t == VT::Array && isJunction(x)) { junction = true; break; }
     Value* um = (Value*)(uintptr_t)b;
-    if (RAKUPP_UNLIKELY(junction)) out = methodCall(inv, mc->method, std::move(args), &mc->args);
+    if (RAKUPP_UNLIKELY(junction)) out = methodCall(inv, mc->method, std::move(args), argx);
     else if ((a & 3) == 2) {
         // (as invokeMethodChain hands it on: the built-in a `callsame` in the body falls back to)
         ExecContext::BuiltinFallback fb{&mc->method, &inv, &args, 0};
-        out = invokeMethod(*um, inv, args, &mc->args, /*ownFrame=*/false, /*selfBack=*/nullptr,
+        out = invokeMethod(*um, inv, args, argx, /*ownFrame=*/false, /*selfBack=*/nullptr,
                            /*skipWrappers=*/false, /*whereVerified=*/false, &fb);
     }
-    else out = invokeMethodChain(mc->method, ci, inv, std::move(args), &mc->args, um,
+    else out = invokeMethodChain(mc->method, ci, inv, std::move(args), argx, um,
                                  (ClassInfo*)(uintptr_t)(a & ~uint64_t(7)));
     if (RAKUPP_UNLIKELY(!out.hashKind.empty()) && !junction) {   // (an error tagged to be raised here, as methodCall raises it)
         if (isNoMethod(out)) throwNoMethod(std::move(out));
@@ -303,8 +305,30 @@ bool Interpreter::siteMethodCall(MethodCall* mc, const Value& inv, Value& out) {
     return true;
 }
 
-template bool Interpreter::siteMethodCall<false>(MethodCall*, const Value&, Value&);
-template bool Interpreter::siteMethodCall<true>(MethodCall*, const Value&, Value&);
+template bool Interpreter::siteMethodCall<false>(MethodCall*, const Value&, Value&, ValueList*);
+template bool Interpreter::siteMethodCall<true>(MethodCall*, const Value&, Value&, ValueList*);
+
+// A method call of natively compiled code (`--exe`) on an object, by the
+// interpreter's own site cache (Codegen's codegenSiteCall, codegen/CallSites.cpp).
+// Compiled code has no node to keep a site on, so each call site makes one,
+// once: the method's name and as many stand-in arguments as it passes, which
+// siteMethodFill reads by count and nothing evaluates (the arguments come
+// evaluated). Through methodCall's general path an accessor cost compiled code
+// three times the interpreter's instructions. Everything but an instance takes
+// the general path, as before.
+MethodCall* rtSiteNode(const char* name, size_t nargs) {
+    auto* mc = new MethodCall;   // (one per call site, for the program's life)
+    mc->method = name;
+    for (size_t i = 0; i < nargs; i++) mc->args.push_back(std::make_unique<IntLit>(0));
+    return mc;
+}
+Value rtSiteMethod(Interpreter& I, MethodCall* site, const Value& inv, ValueList args) {
+    if (inv.t == VT::Object) {
+        Value r;
+        if (site->args.size() == args.size() && I.siteMethodCall<false>(site, inv, r, &args)) return r;
+    }
+    return rtCallMethod(I, inv, site->method, std::move(args));
+}
 
 // What a class answers for its instances, 4 and 8: asked before siteMethodCall,
 // and after it has filled the site and left it. A function of its own, called

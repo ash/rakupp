@@ -6048,8 +6048,9 @@ private:
     int typedTreeBool(Binary* b);                  // a comparison subtree as a condition: 1/0, or -1
     bool fusedTypedAssign(Binary* b, Value* slot); // `$x = <typed subtree>`, into the slot
     static signed char plainDeclLane(const VarExpr* v, const Expr* rhs);   // `my $x = EXPR` takes a declaration lane: 6, 16 or 0
-    template <bool OfType> bool siteMethodCall(MethodCall* mc, const Value& inv, Value& out);   // `$obj.name(…)` by what the site knows of the class (SiteCache.cpp)
+    template <bool OfType> bool siteMethodCall(MethodCall* mc, const Value& inv, Value& out, ValueList* given = nullptr);   // `$obj.name(…)` by what the site knows of the class (SiteCache.cpp); `given`: a compiled call's arguments
     void siteMethodFill(const MethodCall* mc, const Value& inv, ClassInfo* ci, SiteEntry& e, uint64_t gen);
+    friend Value rtSiteMethod(Interpreter& I, MethodCall* site, const Value& inv, ValueList args);   // (a compiled call's site)
     bool siteClassAnswer(MethodCall* mc, const Value& inv, Value& out);   // …its `.defined` and `.isa(T)`
     bool attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out);   // `$!x` / `$.x` read from its slot (SiteCache.cpp)
     // …and as assignment targets, the attribute's slot with lvalue()'s records
@@ -7094,6 +7095,12 @@ Value rtStarKey(const Value& base, const Value& key);
 // `$buf.push(…)` (native codegen): a mutator on a Buf/Blob writes its result
 // back into the invocant's variable, as the interpreter's does (AotModules.cpp).
 Value rtMutMethod(Interpreter& I, Value& inv, const char* name, ValueList args);
+// A compiled method call on an object, by the interpreter's own site cache (SiteCache.cpp): the site's node, made once
+MethodCall* rtSiteNode(const char* name, std::size_t nargs);
+Value rtSiteMethod(Interpreter& I, MethodCall* site, const Value& inv, ValueList args = ValueList{});
+// A compiled class's declaration, as an interpreted class's `decl` (AotModules.cpp)
+ClassDecl* rtClassDecl(const char* name, int line, const char* parent, bool parentIsDoes, std::initializer_list<const char*> extraParents,
+                       std::initializer_list<const char*> roles, std::initializer_list<const char*> methods);
 // `$obj.name = v` (native codegen): through the interpreter's own assignment (AotModules.cpp)
 Value rtAccessorAssign(Interpreter& I, Value& inv, const std::string& name, Value v);
 void nativeAttrWidth(Value& v, const std::string& ty);   // a sized native attribute's value, at its width (MethodCallPart3.cpp)
