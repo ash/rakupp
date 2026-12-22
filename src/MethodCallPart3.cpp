@@ -2250,6 +2250,10 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             if (rit != classes_.end() && rit->second->isRole) return Value::boolean(false);
         }
         if (tn == want || want == "Mu") return Value::boolean(true);
+        // a typed container isa its parameterized type: `Set[Str].new.isa(Set[Str])`
+        if ((inv.t == VT::Array || inv.t == VT::Hash) && !inv.ofType().empty() && want.back() == ']' &&
+            want == tn + "[" + inv.ofType() + "]")
+            return Value::boolean(true);
         // (Mu, its type object or an instance of it, is the one thing not Any)
         // …nor is a Junction, or a class declared `is Mu`
         if (want == "Any")

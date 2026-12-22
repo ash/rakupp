@@ -9232,8 +9232,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     if (m == "WHAT") {
         // typed container -> its parameterized type object (Array[Int] / Hash[Int,Str])
         // (a NATIVE array's is `array[int]`, the type its .^name says it is)
+        // (…and a QuantHash its own: `Set[Str].new.WHAT` is Set[Str])
         if ((inv.t == VT::Array || inv.t == VT::Hash) && !inv.ofType().empty()) {
-            Value ty = Value::typeObj(inv.t == VT::Hash ? "Hash"
+            const bool quant = inv.t == VT::Hash && quantValueType(inv.hashKind.str());
+            Value ty = Value::typeObj(quant ? inv.hashKind.str() : inv.t == VT::Hash ? std::string("Hash")
                                       : inv.typeName().rfind("array[", 0) == 0 ? "array" : "Array");
             ty.ofTypeM() = inv.ofType();
             return ty;
