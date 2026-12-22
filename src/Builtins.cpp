@@ -232,6 +232,7 @@ const std::vector<std::string>& typeAncestry(const std::string& t) {
         // (type objects smartmatch through this: `Sub ~~ Routine`)
         {"Sub",       {"Sub","Routine","Block","Code","Callable","Any","Mu"}},
         {"Method",    {"Method","Routine","Block","Code","Callable","Any","Mu"}},
+        {"Regex",     {"Regex","Method","Routine","Block","Code","Callable","Any","Mu"}},   // (a regex IS a Method)
         {"Submethod", {"Submethod","Routine","Block","Code","Callable","Any","Mu"}},
         {"Routine",   {"Routine","Block","Code","Callable","Any","Mu"}},
         {"Block",     {"Block","Code","Callable","Any","Mu"}},

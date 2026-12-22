@@ -1,0 +1,14 @@
+# An operator answers alike in its every form and for its every operand:
+# a whole Num past int64 is its Int to the bit operators, an infix called
+# with one argument is its reduction form whichever way it is spelled
+# (the boolean ones boolify it), `xx` called as a function takes `*` as an
+# endless count, and a regex is a Method, Routine, Block and Code.
+# Class: one form or one operand kind took its own route.
+=== big-num-bits
+my $f = 9223372036854775808e0; say +^$f, " ", $f +< 2, " ", $f +> 1, " ", $f +& 255, " ", ($f +| 0).raku; say +^1e19, " ", 1e19 +< 2; my $g = 2e19; say +^$g, " ", -1e19 +> 3, " ", +^7e0, " ", 1.5e0 +< 1, " ", 2e19 +^ 1
+=== one-argument-infixes
+say infix:<?|>(0), infix:<?&>(1), infix:<?^>(""), infix:<?|>("a"), infix:<?&>(()), infix:<?^>((0,)), infix:<?|>(Int), infix:<?|>(0e0); say infix:<?|>(), infix:<?&>(), infix:<?^>(); say [?|] 0; say [?&] (); say (0,).reduce(&infix:<?|>); say &infix:<?^>(42); say infix:<+>("2").raku, infix:<~>(1).raku, infix:<min>(3), infix:<===>(5), infix:<!eq>(4), infix:<≤>(1), infix:<->(10), infix:<~>(<a b>)
+=== xx-as-a-function
+say &infix:<xx>({ $++ }, *)[^3]; say infix:<xx>({ $++ }, *)[^4]; say infix:<xx>({ $++ }, Inf)[^4]; say infix:<xx>({ $++ }, 4e0); say infix:<xx>({ $++ }, 4); say infix:<xx>(5, *)[^2]; say (3 xx *)[^2]; my $c = * xx *; say $c.WHAT; say ("a" x *)(3); say (* xx 3).WHAT
+=== regex-is-a-method
+my $r = rx/^hello\sworld$/; for Regex, Method, Routine, Block, Code, Callable -> \T { print $r.isa(T), " ", $r ~~ T, "; " }; say ""; say $r.^mro; say Regex.^mro; say Regex ~~ Method, " ", Method ~~ Regex; my token t { a }; say &t.isa(Method), " ", &t.^name; say $r.isa(Sub), " ", $r ~~ Sub
