@@ -3199,17 +3199,23 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
     if (mainlinePH) {
         // (…but a BEGIN runs while the unit is still being compiled, and sees
         // only what is declared ABOVE it: `BEGIN { ohnoes() }; sub ohnoes() { }`
-        // stays an undeclared routine, so a unit with one hoists nothing)
+        // stays an undeclared routine, so a unit where a BEGIN names a sub
+        // further down hoists nothing. A BEGIN that names none — `BEGIN { $a
+        // = 3 }` — leaves the subs to be hoisted as in any unit.)
         // (…and only when some statement ABOVE a sub names it: a sub nobody
         // reaches early is left to its own statement, which keeps what its
         // signature checks — the enum values it may be misspelling — in scope)
         bool anySub = false, anyBegin = false;
-        std::set<std::string> mentioned;
+        std::set<std::string> mentioned, begun;   // (begun: what the BEGINs so far name)
         for (auto& st : prog->stmts) {
             if (!st) continue;
-            if (st->kind == NK::Block && static_cast<Block*>(st.get())->phaser == "BEGIN") anyBegin = true;
+            if (st->kind == NK::Block && static_cast<Block*>(st.get())->phaser == "BEGIN") {
+                spCallsS(st.get(), begun);
+                collectMentionedS(st.get(), begun);
+            }
             if (st->kind == NK::SubDecl) {
                 auto* sd = static_cast<SubDecl*>(st.get());
+                if (!sd->name.empty() && (begun.count(sd->name) || begun.count("&" + sd->name))) anyBegin = true;
                 if (!sd->isMethod && !sd->name.empty() && !sd->isMulti && !sd->isProto &&
                     (mentioned.count(sd->name) || mentioned.count("&" + sd->name)))
                     anySub = true;
