@@ -96,7 +96,6 @@ found-on-the-way/x-range-div0
 found-on-the-way/x-ro-incr
 handle-reads/s-bom-getc-tell
 handle-reads/s-bom-tell
-handle-reads/s-nl-in-multi
 handle-reads/s-proc-chomp-false
 handle-reads/s-proc-eof
 handle-reads/s-proc-getc

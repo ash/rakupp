@@ -779,6 +779,12 @@ static void loadLineCache(Interpreter& I, const Value& inv, bool isStdin) {
             if (!(hasLf && hasCrLf)) sep = (*nit->second.arr())[0].toStr();
         }
     }
+    // …and every separator of a list ends a line (`nl-in = <a b>`), the
+    // earliest first, the shortest where two start at one place (the first to be complete)
+    std::vector<std::string> seps;
+    if (!sep.empty() && nit->second.t == VT::Array && nit->second.arr())
+        for (auto& e : *nit->second.arr()) if (!e.toStr().empty()) seps.push_back(e.toStr());
+    if (seps.empty() && !sep.empty()) seps.push_back(sep);
     Value lines = Value::array();
     // Each line's own terminator, kept beside it: `.chomp = False`
     // asks for the line AS IT WAS, and the split cannot be undone
@@ -801,17 +807,23 @@ static void loadLineCache(Interpreter& I, const Value& inv, bool isStdin) {
         else {
             const long long b = byteCursorToText(inv);
             // (a window ends after a separator nothing joins onto: ASCII, ending in a control)
-            bool cuts = (unsigned char)sep.back() < 0x20;
+            bool cuts = seps.size() == 1 && (unsigned char)sep.back() < 0x20;
             for (char c : sep) cuts = cuts && (unsigned char)c < 0x80;
             content = textFrom(I, inv, b, cuts ? TextCut::AfterSep : TextCut::Whole, sep);
             if (b > 0) (*inv.hash())["seekbase"] = Value::integer(b);
         }
         content = I.decodeTextEnc(content, handleEnc(inv));
-        size_t start = 0, p;
-        while ((p = content.find(sep, start)) != std::string::npos) {
+        size_t start = 0;
+        while (true) {
+            size_t p = std::string::npos; const std::string* hit = nullptr;
+            for (auto& sp : seps) {
+                size_t q = content.find(sp, start);
+                if (q != std::string::npos && (q < p || (q == p && sp.size() < hit->size()))) { p = q; hit = &sp; }
+            }
+            if (!hit) break;
             lines.arr()->push_back(Value::str(content.substr(start, p - start)));
-            eols.arr()->push_back(Value::str(sep));
-            start = p + sep.size();
+            eols.arr()->push_back(Value::str(*hit));
+            start = p + hit->size();
         }
         if (start < content.size()) {
             lines.arr()->push_back(Value::str(content.substr(start)));
