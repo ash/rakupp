@@ -8771,9 +8771,10 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
     // Which callables the check applies to, and the bounds it compares against,
     // are both static — decided on the first call and reread after that. Only
     // the argument tally below is per-call.
-    // A named sub WITHOUT a signature has the empty one — `sub simple { }`
-    // takes nothing — unless its body reads @_ (positionals) or %_ (nameds)
-    if (!c.ci().hadSig && !c.ci().name.empty() && c.ci().name != "MAIN" && !c.ci().isBlock && !c.ci().isMethod && !c.ci().isProto &&
+    // A sub WITHOUT a signature has the empty one — `sub simple { }`, and
+    // `sub { }` as much — takes nothing, unless its body reads @_
+    // (positionals) or %_ (nameds)
+    if (!c.ci().hadSig && c.ci().name != "MAIN" && !c.ci().isBlock && !c.ci().isMethod && !c.ci().isProto &&
         !c.ci().isMultiDispatcher && !c.ci().isWhateverCode && !c.cold().isNative && !c.ci().builtin &&
         c.ci().placeholders.empty() && c.ci().body && !(c.ci().implicitArgs & 1 && c.ci().implicitArgs & 2)) {
         size_t npos = 0; std::string firstNamed;
@@ -8908,6 +8909,11 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         // …and a bare one no positional beyond its topic: `{ $_ }(1, 2)`
         if (arityCheck && c.ci().isBlock && !(c.ci().implicitArgs & 2) && !blockTakesAtArgs(c))
             refuseBlockArgs(args, !c.ci().hadSig);
+        // …and a sub whose signature is the empty one (`sub f() { }`, `sub { }`)
+        // takes no named argument either, as no binder ran to refuse it
+        else if (c.ci().hadSig && !c.ci().isBlock && !c.ci().isMethod && !c.ci().isProto && !c.ci().isMultiDispatcher &&
+                 !c.ci().builtin && !c.cold().isNative && !(c.ci().implicitArgs & 2))
+            refuseUnknownNamed(nullptr, args);
         implicitTopic_local = true;
         // implicit $_ / @_ — NB: no implicit $a/$b (Perl-5 style sort vars are
         // invalid Raku; defining them here shadowed legitimate outer $a/$b in
