@@ -1,6 +1,6 @@
 # What is open
 
-*Started 2026-10-03. Last updated 2026-12-20.*
+*Started 2026-10-03. Last updated 2026-12-22.*
 
 This is the one list of work that has been started and is not finished, across
 every plan in this directory. Each line gives the plan that owns the details
@@ -770,6 +770,20 @@ take them: [COMPILER-TODO.md](COMPILER-TODO.md).
   gate's ten programs and the eight examples, and every one builds with
   CODAL into a `MICROBIT.hex` (`t/microbit/run.raku --codal=DIR`). Next: a
   run on a board, then the radio and `react` / `whenever` (M2).
+- [ ] **Objects and method calls are slower compiled than interpreted**
+  (raku-bench, 2026-12-21, on 49793f99): six kernels that build natively
+  with `--exe` retire far more instructions than the interpreter running the
+  same program, where everything else compiled is 1.5–4× faster:
+  - tools/bench/objects-steady.raku 541M → 36.5G (68×; 0.04 s → 2.5 s)
+  - tools/bench/objects.raku 95M → 3.7G (39×)
+  - mutsu's benchmarks/method-call.raku 44M → 827M (19×)
+  - mutsu's time-parts.raku 5.3×, debug-guard.raku 4.5×, bench-class.raku 3.3×
+
+  Object construction and method dispatch seem to miss the fast paths the
+  interpreter has (the per-class build plan, the method caches), but nothing
+  is profiled yet. This is what puts `--exe` below the interpreter on Raku++'s
+  own kernels (9.5× Rakudo against 10.8×). Next: `sample` both forms of
+  objects-steady and method-call and compare the hot functions.
 - [ ] **What the compiled sibling tiers leave** (GENERALISE-PLAN.md, "the
   compiled lists", 2026-12-10):
   - a junction argument does not always thread the call
