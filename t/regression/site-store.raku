@@ -108,4 +108,29 @@ if !$*DISTRO.is-win {
     check($got, $want, 'a link to the binary answers the real binary\'s site store');
 }
 
+# 8. a relative --to names the same store for a build hook: the hook runs in
+#    the dist's extract directory, and `-I inst#relstore` named nothing there
+#    (no site store here: the dependency is found in relstore or nowhere)
+{
+    my $b = $root.add('built'); $b.add('lib/Site').mkdir;
+    $b.add('META6.json').spurt: q:to/END/;
+        {"name":"Site::Built","version":"0.1","auth":"zef:test","description":"probe",
+         "provides":{"Site::Built":"lib/Site/Built.rakumod"},
+         "depends":["Site::Probe"],"build-depends":["Site::Probe"]}
+        END
+    $b.add('lib/Site/Built.rakumod').spurt: "unit module Site::Built;\n";
+    $b.add('Build.rakumod').spurt:
+        "use Site::Probe;\nclass Build \{ method build(\$) \{ probe() eq 'from site' \} }\n";
+    my $work = $root.add('work'); $work.mkdir;
+    my %env = %*ENV, HOME => $root.add('home-carol').Str, RAKUPP_SITE => $root.add('no-site').Str;
+    my @cmd = $*EXECUTABLE, 'install', '-q', '--no-test', '--to=relstore';
+    my $p = run |@cmd, $d1.Str, :%env, :cwd($work), :out, :err;
+    $p.out.slurp(:close); $p.err.slurp(:close);
+    $p = run |@cmd, $b.Str, :%env, :cwd($work), :out, :err;
+    my $out = $p.out.slurp(:close) ~ $p.err.slurp(:close);
+    check($p.exitcode, 0, 'a build hook sees a relative --to store');
+    note $out.indent(4) if $p.exitcode;
+    check($work.add('relstore/dist').dir.elems, 2, '…and both dists are in it');
+}
+
 say $ok ?? "PASS" !! "FAIL";

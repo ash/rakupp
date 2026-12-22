@@ -380,7 +380,12 @@ sub home-dir(--> IO::Path) {
 # `home` is ~/.raku. Anything else is a path; `./site` is the directory.
 sub store-prefix(Str $to --> Str) {
     return home-dir().add('.raku').Str if $to eq 'home';
-    return $to unless $to eq 'site';
+    # A path is made absolute here, once: the store reaches build hooks and
+    # test suites as `-I inst#<prefix>`, and those run in the distribution's
+    # own extract directory, where a relative path names nothing (`--to=site`
+    # on v5.12.0 was such a path, and OpenSSL's Build.rakumod could not find
+    # the File::Directory::Tree just installed beside it; github issue #363).
+    return $to.IO.absolute unless $to eq 'site';
     CompUnit::RepositoryRegistry.repository-for-name('site').prefix.Str
 }
 
