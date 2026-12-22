@@ -9002,15 +9002,25 @@ bool Interpreter::typeCallCore(const std::string& name, ValueList& args, bool pa
     // that way even when the class has a CALL-ME — `A()` is the coercion
     // where `A.()` is the call — so this comes before every coercer below.
     if (parenned && (!rwArgs || rwArgs->size() == args.size())) {   // (written so: `T(|@none)` is a call with nothing)
-        bool typeArg = args.size() == 1 && args[0].t == VT::Type && !args[0].namedArg &&
-                       args[0].ofType().empty() && args[0].s.find('(') == std::string::npos;
+        // …and only one WRITTEN as a type: `Bool($x)` with $x holding Any is
+        // the call, False, as are a call's result and `::("Int")` (a
+        // sigilless name is not told from a constant here, so it stays a type)
+        const Expr* argE = rwArgs && rwArgs->size() == 1 ? (*rwArgs)[0].get() : nullptr;
+        const NameTerm* argNt = argE && argE->kind == NK::NameTerm && !static_cast<const NameTerm*>(argE)->symbolicStrict
+                                    ? static_cast<const NameTerm*>(argE) : nullptr;
+        bool typeArg = args.size() == 1 && args[0].t == VT::Type && !args[0].namedArg && (!argE || argNt) &&
+                       (args[0].ofType().empty() || argNt) && args[0].s.find('(') == std::string::npos;
+        // (the type as written: `Int(Str:D)`, `Int(Array[Int])`)
+        std::string argText = typeArg ? args[0].typeName() : std::string();
+        if (argNt && typeArg && argNt->defConstraint && argText.find(':') == std::string::npos)
+            argText += argNt->defConstraint == 1 ? ":D" : argNt->defConstraint == 2 ? ":U" : ":_";
         // A name BOUND to a type first — a role's type capture, `T()` in
         // R[Int], is Int(Any), and `T($v)` coerces to Int — ahead of any
         // registered type, which a capture of the same name never is
         {
             Value bt;
             if ((args.empty() || typeArg) && boundTypeFor(*this, name, bt))
-                { out = Value::typeObj(bt.s + "(" + (args.empty() ? std::string("Any") : args[0].s.copyText()) + ")"); return true; }
+                { out = Value::typeObj(bt.s + "(" + (args.empty() ? std::string("Any") : argText) + ")"); return true; }
         }
         // A MODULE or PACKAGE is a type here too. It is registered in
         // pkgKind_ rather than classes_, so `module foo {}; foo()` was
@@ -9021,7 +9031,7 @@ bool Interpreter::typeCallCore(const std::string& name, ValueList& args, bool pa
              subsets_.count(name) || enumPairs_.count(name) || pkgKind_.count(name))) {
             std::string tgt = classes_.count(resolveClassAlias(name))
                                   ? resolveClassAlias(name) : name;
-            { out = Value::typeObj(tgt + "(" + (args.empty() ? std::string("Any") : args[0].s.copyText()) + ")"); return true; }
+            { out = Value::typeObj(tgt + "(" + (args.empty() ? std::string("Any") : argText) + ")"); return true; }
         }
     }
     if (!parenned && args.empty()) return false;   // (a bare name is the type object, not a call)
