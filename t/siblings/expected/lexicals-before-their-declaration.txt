@@ -1,0 +1,30 @@
+=== in-every-kind-of-scope
+| [0 1 2]
+| [0 1]
+| [0 1]
+| [0 1]
+| [0 1]
+| (Any)
+| 4
+[exit 0]
+=== a-value-not-yet-given
+| [0 1 2] 30
+| [0 1 2] 30
+| [none none] 1
+[exit 0]
+=== in-an-eval
+| [0 1 2]
+| [0 1 2]
+| none
+| 1
+| f
+| X::Undeclared::Symbols
+[exit 0]
+=== our-after-an-outer-read
+| X::Redeclaration::Outer
+| X::Redeclaration::Outer
+| X::Redeclaration::Outer
+| 5
+| 1
+| ok
+[exit 0]

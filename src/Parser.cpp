@@ -6191,7 +6191,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
             if (!isKind(Tok::Var)) error("expected variable in declaration");
             std::string dnm = advance().text;
             if (dnm.size() == 1 && std::strchr("$@%&", dnm[0])) dnm += kAnonSlot; // `my ($, $b)`: unnameable, as above
-            if (scope == "my" || scope == "state") noteLexDecl(dnm, pos_ - 1, cur().line);
+            if (scope == "my" || scope == "state" || scope == "our") noteLexDecl(dnm, pos_ - 1, cur().line);   // (`our` names a lexical too)
             auto ve = std::make_unique<VarExpr>(dnm);
             ve->declare = true; ve->dm().declScope = scope;
             // `my ($x?) := ()` — the signature markers. A declaration list binds
@@ -6391,7 +6391,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
             throw ParseError("Illegal post-declaration of dynamic variable '" + vname + "'. Earlier access must "
                              "be written as 'CALLERS::<" + vname + ">' if that's what you meant.",
                              cur().line, "X::Dynamic::Postdeclaration", {{"symbol", vname}});
-        if (scope == "my" || scope == "state") noteLexDecl(vname, pos_ > 0 ? pos_ - 1 : 0, cur().line);
+        if (scope == "my" || scope == "state" || scope == "our") noteLexDecl(vname, pos_ > 0 ? pos_ - 1 : 0, cur().line);
         // `our &infix:<qq> = &c` declares the OPERATOR too: `(1, 2) qq (3, 4)`
         if (vname.size() > 3 && vname[0] == '&' && vname.back() == '>') {
             auto opOf = [&](const char* cat) -> std::string {

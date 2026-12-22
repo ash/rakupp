@@ -1,0 +1,15 @@
+# A named sub is visible through its whole scope, and the `my` variables
+# of that scope it closes over exist from the scope's entry: undefined
+# until their declaration runs, then the same container. This holds for
+# every kind of scope (a block, a do block, a sub, a method, a pointy
+# block, an EVAL), and a block that read an outer name may not then
+# declare one, `my` or `our`.
+# Class: only the bare block and the mainline made those containers early.
+=== in-every-kind-of-scope
+say do { my @r = (^3).map({ later() }); my $v; sub later { $v++ }; @r }; sub t($k) { my @r = foo(), foo(); my $a; sub foo { $a++ }; @r }; say t(1); -> $x { my @r = bar(), bar(); my $b; sub bar { $b++ }; say @r }(1); { my @r = qux(), qux(); my $b; sub qux { $b++ }; say @r }; class C { method m { my @r = q(), q(); my $z = 9; sub q { $z++ }; @r } }; say C.m; if 1 { say baz(); my $c = 4; sub baz { $c }; say baz() }
+=== a-value-not-yet-given
+sub t { my @r = (^3).map({ valued() }); my $v = 30; sub valued { $v++ }; say @r, " ", $v }; t(); t(); my $n = 0; sub u { my @r = w(), w(); my %h = a => 1; sub w { %h<a> // "none" }; say @r, " ", w() }; u()
+=== in-an-eval
+say EVAL q[my @r = foo(), foo(), foo(); my $a; sub foo { $a++ }; @r]; say EVAL q[my @r = bar(), bar(), bar(); my $a = 3; sub bar { $a++ }; @r]; say EVAL q[say f(); my %h = a => 1; sub f { %h<a> // "none" }; f()]; EVAL q[f(); BEGIN { my $q = 1 }; sub f { say "f" }]; say (try EVAL q[BEGIN { ohnoes() }; sub ohnoes() { }]) // $!.^name
+=== our-after-an-outer-read
+for 'sub s($i is copy) { my @a; for 1..3 { @a.push($i); our $i = 1; } }; s(9)', 'my $x = 1; { say $x; our $x = 2 }', 'my $x = 1; { say $x; my $x = 2 }', 'my $z = 1; { our $z = 5; say $z }; say $z' -> $c { say (try { EVAL $c; "ok" }) // $!.^name }
