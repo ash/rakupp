@@ -4214,7 +4214,7 @@ static bool inDeclHeader(const std::vector<Token>& out) {
     return false;
 }
 
-static bool quoteBlockedHere(const std::vector<Token>& out, bool spaced) {
+static bool quoteBlockedHere(const std::vector<Token>& out, bool spaced, bool tightOpen = false) {
     if (out.empty()) return false;
     const Token& pv = out.back();
     if (pv.kind == Tok::Op && (pv.text == "." || pv.text == ".&" || pv.text == "->")) return true;
@@ -4242,7 +4242,9 @@ static bool quoteBlockedHere(const std::vector<Token>& out, bool spaced) {
     // must not open a q{…} quote that swallows the block.
     // …but only where `|` is a PREFIX: after a term it is the junction infix,
     // and `q/a/|q/b/` is two quotes (integration/advent2014-day13.t)
-    if (pv.kind == Tok::Op && (pv.text == "|" || pv.text == "\\") && !spaced) {
+    // …and a quote word with its bracket TIGHT after it is the quote, which no
+    // parameter name is followed by: `(|qw[a b], |qqww[c])` slips two lists
+    if (pv.kind == Tok::Op && (pv.text == "|" || pv.text == "\\") && !spaced && !tightOpen) {
         if (pv.text == "|" && out.size() >= 2) {
             Tok k = out[out.size() - 2].kind;
             if (k == Tok::StrLit || k == Tok::StrInterp || k == Tok::IntLit || k == Tok::NumLit ||
@@ -5381,7 +5383,12 @@ void Lexer::tokenizeImpl(std::vector<Token>& out) {
                   ((peek(1) == '?' || peek(1) == '=' || peek(1) == '~' || peek(1) == ':') &&
                    isIdentStart(peek(2))))) {
                 t = lexOperator(prevIsClearTerm(out));
-            } else if (isIdentStart(c) && !inAngle && !quoteBlockedHere(out, spaced) &&
+            } else if (isIdentStart(c) && !inAngle &&
+                       !quoteBlockedHere(out, spaced, [&] {   // (a bracket tight after the word: `|qw[…]`)
+                           size_t q = pos_;
+                           while (q < src_.size() && ascii::isalpha((unsigned char)src_[q])) q++;
+                           return q < src_.size() && (src_[q] == '[' || src_[q] == '<' || src_.compare(q, 2, "\xC2\xAB") == 0);
+                       }()) &&
                        !declaredInfixWordAfterTerm(out) &&
                        (refreshTermNames(out), tryQuoteForm(t))) {
                 // t set by tryQuoteForm
