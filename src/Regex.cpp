@@ -3870,7 +3870,14 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                 throw RakuError{Value::typeObj("X::AdHoc"), "Too few positionals passed; expected 2 or 3 arguments but got 1"};
             // <at(N)> — zero-width position assertion: current offset must equal N.
             if (n->ruleName == "at") {
-                long target = std::strtol(n->ruleArgs.c_str(), nullptr, 10);
+                // (an argument that is no number literal — `<at($n)>` — is code,
+                // read when the match comes to it)
+                const std::string& ra = n->ruleArgs;
+                const size_t d0 = ra.find_first_not_of(" \t");
+                const bool literal = d0 != std::string::npos && (ascii::isdigit((unsigned char)ra[d0]) || ra[d0] == '-');
+                long target = literal || !st.hooks || !st.hooks->str
+                    ? std::strtol(ra.c_str(), nullptr, 10)
+                    : std::strtol(st.hooks->str(ra, st.named, st.grammar ? st.grammar->currentParams() : kNoParams).c_str(), nullptr, 10);
                 return (pos == target) ? k(pos) : false;
             }
             // built-in char-class rules (<.alpha>, <ident>, <ws>, …) resolve here and

@@ -797,6 +797,8 @@ static void rxRestrictedCheck(const std::string& src) {
         if (c == '$' && i + 1 < src.size() && src[i + 1] == '(') refuse();
         // `<$x>` / `<@x>` would reinterpret a variable AGAIN — only one level is allowed
         if (c == '<' && i + 1 < src.size() && (src[i + 1] == '$' || src[i + 1] == '@')) refuse();
+        // …and `<&name>` calls a routine of the caller's by name
+        if (c == '<' && i + 1 < src.size() && src[i + 1] == '&') refuse();
         if (c == ':' && src.compare(i, 4, ":my ") == 0) refuse();
         if (c == ':' && i + 2 < src.size() && src[i + 1] == ':' && src[i + 2] == '(') refuse();
         if (c == '}') refuse();
@@ -1099,6 +1101,39 @@ std::string Interpreter::interpRegexPattern(const std::string& in) {
                     continue;
                 }
             }
+            // `<&name($t)>` / `<name($t, :n(2))>` / `<&name: $t>` — the
+            // arguments are CODE, evaluated when the call is made: pasting
+            // `$t`'s text there made `<&the($t)>` call a routine named by it
+            if (pat[i] == '<' && !inDq) {
+                size_t j = i + 1;
+                {   // (an alias first: `<c=&the($t)>`)
+                    size_t a = j;
+                    while (a < pat.size() && (ascii::isalnum((unsigned char)pat[a]) || pat[a] == '_' || pat[a] == '-')) a++;
+                    if (a > j && a + 1 < pat.size() && pat[a] == '=' && (pat[a + 1] == '&' || pat[a + 1] == '.' ||
+                                                                         ascii::isalpha((unsigned char)pat[a + 1])))
+                        j = a + 1;
+                }
+                if (j < pat.size() && (pat[j] == '.' || pat[j] == '&')) j++;
+                if (j < pat.size() && pat[j] == '&') j++;
+                const size_t nb = j;
+                while (j < pat.size() && (ascii::isalnum((unsigned char)pat[j]) || pat[j] == '_' || pat[j] == '-' ||
+                                          (pat[j] == ':' && j + 1 < pat.size() && pat[j + 1] == ':') ||
+                                          (pat[j] == ':' && j > nb && pat[j - 1] == ':')))
+                    j++;
+                const bool colonForm = j > nb && j + 1 < pat.size() && pat[j] == ':' && ascii::isspace((unsigned char)pat[j + 1]);
+                if (j > nb && j < pat.size() && (pat[j] == '(' || colonForm)) {
+                    int depth = 0; char q = 0; size_t k = j;
+                    for (; k < pat.size(); k++) {
+                        char x = pat[k];
+                        if (q) { if (x == '\\') k++; else if (x == q) q = 0; continue; }
+                        if (x == '\'' || x == '"') q = x;
+                        else if (x == '(') depth++;
+                        else if (x == ')') depth--;
+                        else if (x == '>' && depth <= 0) break;
+                    }
+                    if (k < pat.size()) { out += pat.substr(i, k - i + 1); i = k; continue; }
+                }
+            }
             // `$( … )` — an expression, matched as its Str. Only an IDENTIFIER
             // was interpolated here, so `$($x.bytes)` was left in the pattern
             // verbatim: the `$` then read as the end anchor and the parenthesis
@@ -1377,14 +1412,36 @@ void Interpreter::lexSubResolver(SubResolver& resolver, std::set<std::string>& l
             const std::string base = us == std::string::npos ? name : name.substr(0, us);
             auto sit = namedRegex_.lower_bound(base + "(");
             if (!base.empty() && sit != namedRegex_.end() && sit->first.compare(0, base.size() + 1, base + "(") == 0) {
-                std::vector<std::string> params;
+                // each parameter: its variable, whether it is NAMED (`:$n`), and
+                // its default (`:$n = 1`), split on the signature's top-level commas
+                struct RxParam { std::string var; bool named = false; std::string def; };
+                std::vector<RxParam> params;
                 const std::string& sig = sit->first;
-                for (size_t q = base.size(); q < sig.size(); q++) {
-                    if (sig[q] != '$' && sig[q] != '@' && sig[q] != '%') continue;
-                    size_t e = q + 1;
-                    while (e < sig.size() && (ascii::isalnum((unsigned char)sig[e]) || sig[e] == '_' || sig[e] == '-')) e++;
-                    if (e > q + 1) params.push_back(sig.substr(q, e - q));
-                    q = e - 1;
+                {
+                    std::vector<std::string> parts; std::string cur; int depth = 0; char q = 0;
+                    const size_t open = sig.find('(', base.size());
+                    for (size_t k = open == std::string::npos ? sig.size() : open + 1; k < sig.size(); k++) {
+                        char x = sig[k];
+                        if (q) { cur += x; if (x == q) q = 0; continue; }
+                        if (x == '\'' || x == '"') { q = x; cur += x; continue; }
+                        if (x == '(' || x == '[' || x == '{') depth++;
+                        if ((x == ')' || x == ']' || x == '}') && depth-- == 0) break;
+                        if (x == ',' && depth == 0) { parts.push_back(cur); cur.clear(); continue; }
+                        cur += x;
+                    }
+                    parts.push_back(cur);
+                    for (auto& part : parts) {
+                        size_t v = part.find_first_of("$@%");
+                        if (v == std::string::npos) continue;
+                        size_t e = v + 1;
+                        while (e < part.size() && (ascii::isalnum((unsigned char)part[e]) || part[e] == '_' || part[e] == '-')) e++;
+                        if (e == v + 1) continue;
+                        RxParam rp; rp.var = part.substr(v, e - v);
+                        rp.named = part.find(':') != std::string::npos && part.find(':') < v;
+                        size_t eq = part.find('=', e);
+                        if (eq != std::string::npos) rp.def = part.substr(eq + 1);
+                        params.push_back(std::move(rp));
+                    }
                 }
                 ValueList av;
                 if (us != std::string::npos) {
@@ -1392,7 +1449,24 @@ void Interpreter::lexSubResolver(SubResolver& resolver, std::set<std::string>& l
                     if (l.arr()) av = *l.arr(); else av.push_back(l);
                 }
                 auto env = makeSlabShared<Env>(); env->parent = tctx().cur;
-                for (size_t k = 0; k < params.size(); k++) env->define(params[k], k < av.size() ? av[k] : Value::any());
+                // a Pair named for a named parameter binds it; the rest bind in order
+                size_t ai = 0;
+                std::vector<bool> used(av.size(), false);
+                for (auto& rp : params) {
+                    Value got; bool have = false;
+                    if (rp.named) {
+                        for (size_t k = 0; k < av.size(); k++)
+                            if (!used[k] && av[k].t == VT::Pair && av[k].s == rp.var.substr(1)) {
+                                got = av[k].pairVal() ? *av[k].pairVal() : Value::boolean(true);
+                                have = true; used[k] = true; break;
+                            }
+                    } else {
+                        while (ai < av.size() && used[ai]) ai++;
+                        if (ai < av.size()) { got = av[ai]; have = true; used[ai] = true; ai++; }
+                    }
+                    if (!have && !rp.def.empty()) { got = evalString(rp.def); have = true; }
+                    env->define(rp.var, have ? got : Value::any());
+                }
                 struct CurRestore { std::shared_ptr<Env>& cur; std::shared_ptr<Env> saved;
                     ~CurRestore() { cur = saved; } } curRestore{tctx().cur, tctx().cur};
                 tctx().cur = env;

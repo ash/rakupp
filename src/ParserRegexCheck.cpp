@@ -353,6 +353,13 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
         // not regex: skip them whole
         if (c == '<' && i + 1 < pat.size()) {
             size_t j = i + 1;
+            {   // (an alias first: `<c=&the($t)>`)
+                size_t a = j;
+                while (a < pat.size() && (ascii::isalnum((unsigned char)pat[a]) || pat[a] == '_' || pat[a] == '-')) a++;
+                if (a > j && a + 1 < pat.size() && pat[a] == '=' && (pat[a + 1] == '&' || pat[a + 1] == '.' ||
+                                                                     ascii::isalpha((unsigned char)pat[a + 1])))
+                    j = a + 1;
+            }
             if (std::strchr("&.?!:", pat[j])) j++;
             // (…and the property sigil after a negation: `<!:name(/SMALL/)>`)
             if (j < pat.size() && (pat[j] == '.' || pat[j] == '!' || pat[j] == '+' || pat[j] == '-' ||

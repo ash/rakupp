@@ -19,8 +19,12 @@ Value rxSelfCallee(const std::string& code);
 // Which of the hooks a pattern's text may call on. Too many do no harm: with
 // no code in the compiled pattern none is called.
 unsigned Interpreter::rxCodeWants(const std::string& p) {
-    if (p.find('{') == std::string::npos)
-        return p.find("<:") != std::string::npos && p.find('(') != std::string::npos ? +RxWants::Test : 0u;   // (`<:Prop(arg)>` is an assertion)
+    if (p.find('{') == std::string::npos) {
+        unsigned w = p.find("<:") != std::string::npos && p.find('(') != std::string::npos ? +RxWants::Test : 0u;   // (`<:Prop(arg)>` is an assertion)
+        // a call argument read when the match comes to it: `<at($n)>`
+        if (p.find("($") != std::string::npos) w |= RxWants::Code;
+        return w;
+    }
     unsigned w = RxWants::Code;
     if (p.find("<{") != std::string::npos) w |= RxWants::Pattern;
     if (p.find("?{") != std::string::npos || p.find("!{") != std::string::npos ||
@@ -96,6 +100,13 @@ void Interpreter::rxCodeHooks(GrammarHooks& h, unsigned wants, RxCodeRun& run) {
         h.runCursor = [this, &run](const std::string& code, long from, long to, const NamedMap& named, const Caps& caps,
                                    const RxCursorCaps& cc, const ParamMap&) {
             runRxCode(run, code, {from, to, named, caps, &cc}, false);
+        };
+    // a `$var` atom a code block of the pattern changes (interpRegexPattern
+    // leaves those for now): its Str when the match comes to it
+    if (wants & RxWants::Code)
+        h.str = [this, &run](const std::string& expr, const NamedMap&, const ParamMap&) -> std::string {
+            if (Value* v = tctx().cur ? tctx().cur->find(expr) : nullptr) return v->toStr();
+            return evalRxCode(expr, true, &run.states).toStr();
         };
     if (wants & RxWants::Test)
         h.assertPassCursor = [this, &run](const std::string& code, long from, long to, const NamedMap& named, const Caps& caps,
