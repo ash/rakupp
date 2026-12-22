@@ -53,7 +53,60 @@ answer correctly is refused and bundled, not compiled.
 
 ## 2. Never slower than the interpreter
 
-No owner yet. The cases on record:
+No owner yet.
+
+The round of 2026-12-22 measured every `tools/bench` program and mutsu's
+benchmarks, compiled against interpreted, by instructions retired (wall
+time moves with other work on the machine). The losses had three causes,
+each a fast tier the interpreter has and compiled code did not:
+
+- **The loop and chain kernels.** A compiled loop (`for` over a Range,
+  `while`, `loop`, `repeat`, a statement-modifier `for`) or a `.map`/`.grep`
+  chain over a Range now asks the interpreter's kernel first:
+  src/codegen/KernelBridge.cpp serializes the statement into the binary and
+  rtKernelLoop/rtKernelChain hand it over with the native locals it reads.
+  A method or sub the loop calls goes along as an interpreted twin the
+  kernel compiles in place (rtMethodTwin, rtSubTwin), with the top-level
+  `constant`s it reads. A loop that names an operator or sub the program
+  declares, one declared twice, or a name of another kind keeps its native
+  code only.
+- **A compiled class had no `decl`,** which is how the engine tells a
+  program's class from the setting's: `.new` took the general build (2.6x
+  the interpreter) and an accessor the general dispatch (7.5x). It has one
+  now (rtClassDecl), and a method call on an object goes through the
+  interpreter's site cache (rtSiteMethod; src/codegen/CallSites.cpp).
+- **Startup.** The `--exe` link exported every C++ symbol, and dyld
+  resolved the weak definitions on each launch: 9.2M of the 31.4M
+  instructions `say 1` retired before `main`. rakupp's own link already
+  hid them (CMakeLists.txt); the `--exe` link does too now.
+
+| Program (instructions, compiled / interpreted) | before | after |
+|---|--:|--:|
+| tools/bench/objects-steady.raku | 68x | 0.97x |
+| tools/bench/objects.raku | 39x | 0.83x |
+| mutsu method-call.raku | 19x | 0.85x |
+| mutsu time-parts.raku | 5.3x | 0.98x |
+| mutsu debug-guard.raku | 4.6x | 0.97x |
+| mutsu bench-class.raku | 3.3x | 0.72x |
+| mutsu bench-startup.raku (`say` once) | 1.21x | 0.88x |
+| tools/bench/intcat.raku | 1.09x | 0.98x |
+
+After it, every one of the 72 programs is at or under the interpreter but
+bench-multi-dispatch (1.02x), which bundles, and the compiled output is the
+interpreted one in all (lines that print a time aside).
+
+What is left:
+
+- [ ] A loop inside a closure (a block, a pointy block, a `{ … }()`) is not
+  bridged: bridgeOff() keeps the kernel to routine and mainline loops.
+- [ ] A sub twin calls no other program sub (its calls resolve in the
+  global scope, where compiled code registers none), so a recursive helper
+  keeps the native loop; a method twin reads no constant.
+- [ ] Programs that bundle (`Compiled (AOT)`) run the interpreter on the
+  carried AST, so they cost what it does plus the load: bench-multi-dispatch
+  1.02x on 2026-12-22.
+
+The older cases on record:
 
 | Case | Compiled | Interpreted | Source |
 |---|--:|--:|---|

@@ -7095,8 +7095,17 @@ Value rtStarKey(const Value& base, const Value& key);
 // `$buf.push(…)` (native codegen): a mutator on a Buf/Blob writes its result
 // back into the invocant's variable, as the interpreter's does (AotModules.cpp).
 Value rtMutMethod(Interpreter& I, Value& inv, const char* name, ValueList args);
+// A native loop run by the interpreter's loop kernel when it takes it, false when it does not (IntKernel.cpp)
+bool rtKernelLoop(Interpreter& I, Stmt* st, const char* const* names, Value** slots, std::size_t n, const Value* range,
+                  const char* const* cnames = nullptr, const Value* const* cvals = nullptr, std::size_t nc = 0);
+Stmt* rtAotStmt(const unsigned char* blob, std::size_t n);   // (AotModules.cpp: the loop's statement, read once)
+// …and a `.map`/`.grep` chain over a Range, run by the interpreter's chain kernel into `out` (ChainKernel.cpp)
+bool rtKernelChain(Interpreter& I, Expr* e, bool eager, const char* const* names, Value** slots, std::size_t n, Value& out);
+Expr* rtAotNode(const unsigned char* blob, std::size_t n);
 // A compiled method call on an object, by the interpreter's own site cache (SiteCache.cpp): the site's node, made once
 MethodCall* rtSiteNode(const char* name, std::size_t nargs);
+Callable* rtMethodTwin(Interpreter& I, const unsigned char* blob, std::size_t n, const char* cls);   // …a compiled method's body, for the kernels (AotModules.cpp)
+Value rtSubTwin(Interpreter& I, const unsigned char* blob, std::size_t n);   // …and a compiled sub's (AotModules.cpp)
 Value rtSiteMethod(Interpreter& I, MethodCall* site, const Value& inv, ValueList args = ValueList{});
 // A compiled class's declaration, as an interpreted class's `decl` (AotModules.cpp)
 ClassDecl* rtClassDecl(const char* name, int line, const char* parent, bool parentIsDoes, std::initializer_list<const char*> extraParents,

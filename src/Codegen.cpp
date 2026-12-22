@@ -43,7 +43,8 @@ bool exprHandsContainer(const Expr* e); bool codegenHasWhatever(Expr* e);   // I
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
 bool codegenHasStarLit(Expr* e); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
 bool codegenCtlOnPath(const Expr* e, int depth = 0); bool codegenCtlWord(const Expr* e); bool codegenIsSliceSubscript(const Expr* i);   // …a `next`/`last`/`return` an operand can lift; a subscript that names several places
-std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&));   // codegen/CallSites.cpp: a class's `decl`, a call's site
+std::string codegenKernelBridge(Stmt* s, const std::string& range, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&), const Program* prog, const std::function<SubDecl*(const std::string&)>& twinSub);   // codegen/KernelBridge.cpp, as are:
+std::string codegenChainBridge(MethodCall* m, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&)); void markEagerChains(Program& prog); std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&)); std::string codegenMethodTwin(SubDecl* md, const std::string& cls, const std::function<bool(const std::string&)>& declared, std::string (*quote)(const std::string&));   // (ChainKernel.cpp); codegen/CallSites.cpp: a class's `decl`, a call's site; KernelBridge.cpp: a method's twin
 std::vector<Stmt*> withLiftedClasses(Program& prog); std::string nestedClassRefusal(const Node* cd);   // codegen/NestedClass.cpp
 std::string mainSigBlob(Program& prog); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
 namespace {
@@ -1351,6 +1352,12 @@ struct Codegen {
     };
     // inside a native closure, which may run after the routine's frame is gone
     bool inClosure() const { return !nestKinds_.empty() || wcDepth > 0; }
+    bool bridgeOff() const { return moduleMode_ || nrMode_ || inClosure() || !laxVars_.empty(); }   // a native loop or `.map`/`.grep` chain asks the interpreter's kernel first, unless (codegen/KernelBridge.cpp)
+    std::function<bool(const std::string&)> declaredName() { return [this](const std::string& n) { return userSubs.count(n) || multiNames.count(n) || codeVars.count(n) || envSubs.count(n) || hiddenRoutines_.count(n) || lexOps_.count(n); }; }
+    std::string kernelBridge(Stmt* s, const std::string& rv) { return bridgeOff() ? "" : codegenKernelBridge(s, rv, declaredName(), mangleVar, cesc, prog_, [this](const std::string& n) -> SubDecl* { auto it = subDecls_.find(n); return it == subDecls_.end() || multiNames.count(n) || codeVars.count(n) || envSubs.count(n) || lexOps_.count(n) ? nullptr : it->second; }); }   // (a sub twin: a top-level sub; codegenKernelBridge checks that nothing shadows it)
+    MethodCall* chainBusy_ = nullptr;   // (the chain emitted again as its bridge's fallback)
+    std::string chainBridged(MethodCall* m) { std::string b = m == chainBusy_ || bridgeOff() ? "" : codegenChainBridge(m, declaredName(), mangleVar, cesc); if (b.empty()) return "";
+        MethodCall* was = std::exchange(chainBusy_, m); std::string n = ex(m); chainBusy_ = was; return "([&]() -> Value { Value __r; if (" + b + ") return __r; return " + n + "; }())"; }
 
     // A subtree the native body cannot evaluate faithfully on its own — an
     // attribute, whose rules (private-slot shadowing, `$.x` as a method call,
@@ -3577,6 +3584,7 @@ struct Codegen {
                 if (m->allMode) unsupported("a .+/.* method call");
                 { bool wide = false; if (const char* why = methodRefusal(m, wide)) throw CodegenError{why, wide}; }   // (Refusals.cpp)
                 refuseRwCall(rwMethodNames_, m->method, m->args);
+                if (std::string b = chainBridged(m); !b.empty()) return b;   // (a chain over a Range: the interpreter's kernel first)
                 // The dispatch-key prefix of the call form: the class method
                 // tables key a private method `!name` and the metamodel `^name`
                 // (classRegister emits the same keys).
@@ -4847,14 +4855,14 @@ struct Codegen {
                 };
                 if (tryUnboxedLoop(s, ind, boxed)) return;   // -O: UNBOX-PLAN.md
                 std::string c = exBool(w->cond.get());
-                line(ind, "while (" + (w->isUntil ? "!" + c : c) + ") {");
+                line(ind, kernelBridge(w, "") + "while (" + (w->isUntil ? "!" + c : c) + ") {");
                 loopBody(w->body.get(), ind + 1, w->label); line(ind, "}");
                 return;
             }
             case NK::RepeatStmt: {
                 auto* r = static_cast<RepeatStmt*>(s);
                 std::string c = exBool(r->cond.get());
-                line(ind, "do {"); loopBody(r->body.get(), ind + 1, r->label);
+                line(ind, kernelBridge(r, "") + "do {"); loopBody(r->body.get(), ind + 1, r->label);
                 line(ind, "} while (" + (r->isUntil ? "!" + c : c) + ");");
                 return;
             }
@@ -4864,7 +4872,7 @@ struct Codegen {
                     line(k, "{");
                     if (l->init) line(k + 1, ex(l->init.get()) + ";");
                     std::string c = l->cond ? exBool(l->cond.get()) : "true";
-                    line(k + 1, "for (; " + c + "; " + (l->incr ? ex(l->incr.get()) : std::string()) + ") {");
+                    line(k + 1, kernelBridge(l, "") + "for (; " + c + "; " + (l->incr ? ex(l->incr.get()) : std::string()) + ") {");
                     loopBody(l->body.get(), k + 2, l->label);
                     line(k + 1, "}");
                     line(k, "}");
@@ -6052,7 +6060,7 @@ struct Codegen {
                                                  + hi + " = " + rv + ".rTo() - (" + rv + ".rExTo() ? 1 : 0); }");
             line(ind + 1, "else { " + lst + " = rtListVal(" + rv + "); " + lo + " = 0; "
                                     + hi + " = (long long)" + lst + ".arr()->size() - 1; }");
-            line(ind + 1, "for (long long " + i + " = " + lo + "; " + i + " <= " + hi + " && (" + big + " < 0 || " + i +
+            line(ind + 1, kernelBridge(f, rv) + "for (long long " + i + " = " + lo + "; " + i + " <= " + hi + " && (" + big + " < 0 || " + i +
                           " == 0 || rtBigRangeStep(" + rv + ", " + bc + ", false) == 1); " + i + "++) {");
             std::string elem = big + " >= 0 ? " + bc + " : " + isInt + " ? Value::integer(" + i + ") : (*" + lst +
                                ".arr())[" + i + "]";
@@ -9838,7 +9846,7 @@ struct Codegen {
             for (auto& mp : cd->methods) {
                 if (protoNotCandidate(mp.get())) { multis[methodKey(mp.get())]; continue; } if (mp->isMulti) { multis[methodKey(mp.get())].push_back(mp.get()); continue; }
                 line(1, "  " + ci + "->methods[" + cesc(methodKey(mp.get())) + "] = " + withPod(asSubmethod("([&]()->Value{ Value _c = Value::closure(" +   // (marked a user's, so
-                        methodFn(cd->name, methodKey(mp.get())) + "); _c.code()->ciM().compiledMethod = true;"   // a list's .gist asks it:
+                        methodFn(cd->name, methodKey(mp.get())) + "); _c.code()->ciM().compiledMethod = true;" + codegenMethodTwin(mp.get(), cd->name, declaredName(), cesc) +   // a list's .gist asks it:
                         " return _c; }())", mp.get()), mp.get()) + ";");   // objMethodStrHook)
             }
             for (auto& kv : multis) {
@@ -10177,7 +10185,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
     g.evalCut_ = evalCut;
     g.labelNames = prog.labelNames;
     g.moduleExports_ = moduleExports;
-    g.prog_ = &prog;
+    g.prog_ = &prog; markEagerChains(prog);   // (a chain an `@x =` reads whole: codegenChainBridge)
     g.magicFacts_ = codegenMagicFacts(prog);
     g.srcText_ = srcText;
     { // every routine name the program declares, at any depth: see hiddenRoutines_

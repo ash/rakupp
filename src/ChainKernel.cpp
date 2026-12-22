@@ -211,4 +211,25 @@ bool Interpreter::tryChainKernel(MethodCall* mc, void* plan, Value& out) {
     return true;
 }
 
+// A chain of natively compiled code (`--exe`), handed to the chain kernel by
+// the bridge Codegen puts in front of it (codegen/KernelBridge.cpp): `e` is
+// the call, serialized into the binary and read back once, and the native
+// locals its stages and its Range read are copied into a scope of their own.
+// The stages only read them, so nothing is copied back. False when the
+// kernel declines: the native call runs instead.
+bool rtKernelChain(Interpreter& I, Expr* e, bool eager, const char* const* names, Value** slots, size_t n, Value& out) {
+    if (!e || e->kind != NK::MethodCall) return false;
+    auto* mc = static_cast<MethodCall*>(e);
+    void* plan = mc->chainPlan.get();
+    if (plan == noChainPlan()) return false;
+    if (eager && !plan) mc->eagerList = true;   // (markEagerChains' mark is not serialized)
+    ExecContext& t = I.tctx();
+    auto scope = makeSlabShared<Env>();
+    scope->parent = t.cur;
+    for (size_t i = 0; i < n; i++) scope->define(names[i], *slots[i]);
+    struct Restore { ExecContext& t; std::shared_ptr<Env> s; ~Restore() { t.cur = std::move(s); } } rs{t, t.cur};
+    t.cur = scope;
+    return I.tryChainKernel(mc, plan, out);
+}
+
 }  // namespace rakupp

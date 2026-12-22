@@ -769,6 +769,7 @@ struct CallableCold {
     bool hasPrimed = false;                           // .assuming wrapper: primedParams is the residual signature
     std::vector<std::shared_ptr<Param>> primedParams; // the residual signature (copies: a primed named param
                                                       // survives with the primed value as its default)
+    struct Callable* (*kernelTwin)() = nullptr;       // a compiled method's body, for the loop kernels alone (rtMethodTwin)
 };
 extern const CallableCold kNoCallableCold;   // Value.cpp: every field at its default
 

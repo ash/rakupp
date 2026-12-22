@@ -196,6 +196,7 @@ set(RAKUPP_CODEGEN "${CMAKE_CURRENT_SOURCE_DIR}/src/Codegen.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/TypeConsts.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/Whatever.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/Reread.cpp"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/KernelBridge.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/CallSites.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/codegen/MagicScope.cpp")
 list(REMOVE_ITEM RAKUPP_SOURCES ${RAKUPP_CODEGEN})

@@ -770,20 +770,23 @@ take them: [COMPILER-TODO.md](COMPILER-TODO.md).
   gate's ten programs and the eight examples, and every one builds with
   CODAL into a `MICROBIT.hex` (`t/microbit/run.raku --codal=DIR`). Next: a
   run on a board, then the radio and `react` / `whenever` (M2).
-- [ ] **Objects and method calls are slower compiled than interpreted**
-  (raku-bench, 2026-12-21, on 49793f99): six kernels that build natively
-  with `--exe` retire far more instructions than the interpreter running the
-  same program, where everything else compiled is 1.5–4× faster:
-  - tools/bench/objects-steady.raku 541M → 36.5G (68×; 0.04 s → 2.5 s)
-  - tools/bench/objects.raku 95M → 3.7G (39×)
-  - mutsu's benchmarks/method-call.raku 44M → 827M (19×)
-  - mutsu's time-parts.raku 5.3×, debug-guard.raku 4.5×, bench-class.raku 3.3×
+- [x] **Objects and method calls are slower compiled than interpreted**
+  (raku-bench, 2026-12-21, on 49793f99; done 2026-12-22). Every loss was a
+  fast tier the interpreter has and compiled code lacked:
+  - the loop and chain kernels: a compiled loop or `.map`/`.grep` chain now
+    asks the interpreter's kernel first (src/codegen/KernelBridge.cpp), with
+    the program's methods and subs as interpreted twins the kernel compiles
+    in place, and the top-level constants they read;
+  - a compiled class had no `decl`, so `.new` and accessors took the general
+    build and dispatch; it has one now, and an object's method call goes
+    through the interpreter's site cache (src/codegen/CallSites.cpp);
+  - startup: the `--exe` link exported every C++ symbol, and dyld resolved
+    the weak ones on each launch (9M instructions of `say 1`'s 31M).
 
-  Object construction and method dispatch seem to miss the fast paths the
-  interpreter has (the per-class build plan, the method caches), but nothing
-  is profiled yet. This is what puts `--exe` below the interpreter on Raku++'s
-  own kernels (9.5× Rakudo against 10.8×). Next: `sample` both forms of
-  objects-steady and method-call and compare the hot functions.
+  objects-steady went from 68x the interpreter's instructions to 0.97x,
+  objects 39x to 0.83x, method-call 19x to 0.85x, debug-guard 4.6x to
+  0.97x, bench-startup 1.21x to 0.88x. COMPILER-TODO.md section 2 has the
+  table and what is left.
 - [ ] **What the compiled sibling tiers leave** (GENERALISE-PLAN.md, "the
   compiled lists", 2026-12-10):
   - a junction argument does not always thread the call

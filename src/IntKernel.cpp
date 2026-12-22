@@ -949,8 +949,13 @@ ClassInfo* Compiler::kernelClass(const NameTerm* nt) {
 int objMethodOf(Interpreter& I, ClassInfo* ic, const std::string& name, size_t nargs, Callable*& mc) {
     mc = nullptr;
     if (Value* um = ic->findMethodForCall(name, I.langRev_ < 2)) {
-        if (um->t != VT::Code || !um->code() || !inlShape(*um->code(), nargs)) return 0;
-        mc = um->code();
+        Callable* c = um->t == VT::Code ? um->code() : nullptr;
+        // a natively compiled method: its body as the interpreter would have
+        // it, which the kernel compiles in place and nothing ever calls
+        // (rtMethodTwin; the method's own wrappers are asked at each entry)
+        if (c && c->ci().compiledMethod) c = c->cold().kernelTwin && c->cold().wrappers.empty() ? c->cold().kernelTwin() : nullptr;
+        if (!c || !inlShape(*c, nargs)) return 0;
+        mc = c;
         return 1;
     }
     if (nargs) return 0;
@@ -5047,6 +5052,60 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     // a `return` ended it: the statement runs now, over what was written back
     if (L->exitSlot >= 0 && fr[L->exitSlot] > 0) exec(L->exits[(size_t)fr[L->exitSlot] - 1], false);
     return true;
+}
+
+// A loop of natively compiled code (`--exe`), handed to the loop kernel by
+// the bridge Codegen puts in front of it (codegen/KernelBridge.cpp): `st` is
+// the loop's own statement, serialized into the binary and read back once, and
+// the native locals it reads are copied into a scope of their own for the
+// kernel to find, and back out when it ran. False when the kernel declines
+// (nothing ran, nothing changed): the native loop runs instead. So a compiled
+// program gets the interpreter's kernels, and is never the slower of the two.
+bool rtKernelLoop(Interpreter& I, Stmt* st, const char* const* names, Value** slots, size_t n, const Value* range,
+                  const char* const* cnames, const Value* const* cvals, size_t nc) {
+    DecidedOnce<unsigned char>* tries = nullptr;
+    PublishedOnce<void*>* slot = st ? loopSlot(st, tries) : nullptr;
+    if (!slot || slot->get() == kNeverKernel || g_noKernels) return false;
+    std::string var;
+    long long lo = 0, hi = 0;
+    if (st->kind == NK::ForStmt) {   // (the interpreter's own tests before its `for` asks: InterpreterCore.cpp)
+        if (!range || range->t != VT::Range || range->rNum() || range->ofType() == "Str" || range->ext() || range->big())
+            return false;
+        if (const RangeEnds* re = rangeEnds(*range))
+            if ((re->from.t == VT::Int && re->from.big()) || (re->to.t == VT::Int && re->to.big())) return false;
+        lo = range->rFrom() + (range->rExFrom() ? 1 : 0);
+        hi = range->rTo() - (range->rExTo() ? 1 : 0);
+        auto* fs = static_cast<ForStmt*>(st);
+        const Param* cp = fs->params.empty() ? nullptr : countedForParam(fs);
+        if (lo > hi || (!fs->params.empty() && !cp) || fs->vars.size() > 1) return false;
+        var = cp ? cp->name : fs->vars.empty() ? "$_" : fs->vars[0];
+    }
+    // The top-level constants a sub twin's body reads (rtSubTwin), where the
+    // kernel folds a term: in the global scope and constantNames_, as the
+    // interpreter's own `constant` puts them. Compiled code keeps them as
+    // statics; only an Int or Bool one folds, and nothing is published while
+    // other threads may read the global scope.
+    if (nc && I.liveWorkers_.load(std::memory_order_acquire) == 0)
+        for (size_t i = 0; i < nc; i++)
+            if ((plainIntValue(*cvals[i]) || plainBoolValue(*cvals[i])) && !I.global_->local(cnames[i])) {
+                I.global_->define(cnames[i], *cvals[i]);
+                I.constantNames_.insert(cnames[i]);
+            }
+    ExecContext& tcx = I.tctx();
+    auto scope = makeSlabShared<Env>();
+    scope->parent = tcx.cur;
+    for (size_t i = 0; i < n; i++) scope->define(names[i], *slots[i]);
+    struct Back {   // (on the way out by any route; the values only when the kernel may have written them; a sub twin's `&name` is never written)
+        ExecContext& t; std::shared_ptr<Env> saved; Env* scope; const char* const* names; Value** slots; size_t n; bool copy;
+        ~Back() {
+            t.cur = std::move(saved);
+            for (size_t i = 0; copy && i < n; i++)
+                if (Value* p = names[i][0] == '&' ? nullptr : scope->local(names[i])) *slots[i] = *p;
+        }
+    } back{tcx, tcx.cur, scope.get(), names, slots, n, true};
+    tcx.cur = scope;
+    back.copy = I.tryLoopKernel(st, var, lo, hi);
+    return back.copy;
 }
 
 }  // namespace rakupp

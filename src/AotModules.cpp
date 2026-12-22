@@ -411,6 +411,52 @@ ClassDecl* rtClassDecl(const char* name, int line, const char* parent, bool pare
     return r;
 }
 
+// A natively compiled method's KERNEL TWIN: its declaration, serialized into
+// the binary by Codegen (codegenMethodTwin, codegen/KernelBridge.cpp), read
+// back and made the Callable an interpreted class would hold for it, closed
+// over the global scope (Codegen gives a twin only to a body that reads
+// nothing but its parameters, `self` and attributes; a sub's, its parameters
+// and top-level constants). The loop kernels compile it in place (objMethodOf,
+// IntKernel.cpp); nothing calls it, so the method keeps its native body
+// everywhere else. Made at the kernel's first ask, once.
+std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body);   // InterpreterCalls.cpp
+static Value twinOf(Interpreter& I, const unsigned char* blob, size_t n, const char* cls) {
+    static std::mutex mu;
+    static std::vector<std::unique_ptr<Program>> keep;
+    static std::vector<Value> codes;
+    auto p = std::make_unique<Program>();
+    deserializeAst(std::string(reinterpret_cast<const char*>(blob), n), *p);
+    if (p->stmts.size() != 1 || p->stmts[0]->kind != NK::SubDecl) return Value::any();
+    auto* md = static_cast<SubDecl*>(p->stmts[0].get());
+    Value code;
+    code.t = VT::Code;
+    code.setCode(makePayload<Callable>());
+    CodeInfo& ci = code.code()->ciM();
+    ci.name = md->name;
+    ci.pkg = cls ? cls : "GLOBAL";
+    ci.params = &md->params;
+    ci.body = &md->body;
+    ci.isMethod = cls != nullptr;
+    ci.hadSig = md->hadSig;
+    ci.declLine = md->line;
+    ci.langRev = I.langRev_;
+    if (md->params.empty()) ci.placeholders = computePlaceholders(md->body);
+    for (auto& ph : ci.placeholders) if (ph == "@_" || ph == "%_") ci.usesArgs = true;
+    code.code()->closure = I.global_;
+    std::lock_guard<std::mutex> g(mu);
+    keep.push_back(std::move(p));
+    codes.push_back(code);
+    return code;
+}
+Callable* rtMethodTwin(Interpreter& I, const unsigned char* blob, size_t n, const char* cls) {
+    Value v = twinOf(I, blob, n, cls);
+    return v.t == VT::Code ? v.code() : nullptr;
+}
+// A program sub's twin, for a bridged loop that calls it (codegenKernelBridge):
+// the loop's scope binds `&name` to it, and the kernel compiles its body there
+// as it would the interpreter's own sub. Nothing ever calls it.
+Value rtSubTwin(Interpreter& I, const unsigned char* blob, size_t n) { return twinOf(I, blob, n, nullptr); }
+
 // Run a delegated statement in a scope of its own under the current frame,
 // with the native locals it names copied in — and copied back out, on the way
 // out by any route, so a write the statement made (or made before it died)
