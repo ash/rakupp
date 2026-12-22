@@ -23,6 +23,24 @@
 
 namespace rakupp {
 
+bool containerName(const Expr* e) {
+    if (!e || e->kind != NK::VarExpr) return false;
+    auto* v = static_cast<const VarExpr*>(e);
+    const std::string& n = v->name;
+    if (v->declare || v->viaPseudoPkg || n.size() < 2 || n[0] != '$') return false;
+    const unsigned char c = (unsigned char)n[1];
+    return c >= 0x80 || ascii::isalpha(c) || c == '_' || c == '/' || c == '!' || c == '*';
+}
+bool quietLeaf(const Expr* e) {   // (whatever this answers no for only puts a reading off)
+    return e->kind == NK::IntLit || e->kind == NK::StrLit || e->kind == NK::NumLit ||
+           (e->kind == NK::VarExpr && !static_cast<const VarExpr*>(e)->declare);
+}
+bool variableReadLate(const std::vector<ExprPtr>& items, size_t i) {
+    if (!containerName(items[i].get())) return false;
+    for (size_t j = i + 1; j < items.size(); j++) if (!quietLeaf(items[j].get())) return true;
+    return false;
+}
+
 // No for literals, variables, closures (made, not run) and the built-in operators over them.
 bool quietExpr(const Expr* e) {
     if (!e) return true;

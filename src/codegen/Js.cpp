@@ -13,6 +13,7 @@
 // the two agree.
 #include "Js.h"
 #include "../AsciiCtype.h"
+#include "../HeldPlaces.h"
 #include "../Lexer.h"
 #include "../Parser.h"
 #include "../Regex.h"
@@ -741,26 +742,50 @@ struct JsGen {
     static bool isNamedArg(Expr* a) { return syntacticNamedPair(a); }
     static bool isSlip(Expr* e) { return e->kind == NK::Unary && static_cast<Unary*>(e)->op == "|" && !static_cast<Unary*>(e)->postfix; }
 
+    // `f($x, bump($x))`: a variable is its container, read once what stands
+    // after it has run (variableReadLate). With one among `as`, every other item
+    // that can act goes into a temporary first, in order, and the whole is
+    // spread from an array built after them.
+    struct Holding {
+        const std::vector<ExprPtr>& as; bool any = false; string pre;
+        explicit Holding(const std::vector<ExprPtr>& a) : as(a) { for (size_t i = 0; i < as.size() && !any; i++) any = late(i); }
+        bool late(size_t i) const {
+            const Expr* e = as[i].get();
+            if (syntacticNamedPair(e)) e = static_cast<const PairExpr*>(e)->value.get();
+            if (!containerName(e)) return false;
+            for (size_t j = i + 1; j < as.size(); j++) if (!quietLeaf(as[j].get())) return true;
+            return false;
+        }
+        string done(const string& items) const { return pre.empty() ? items : "...(" + pre + "[" + items + "])"; }
+    };
+    string held(Holding& h, size_t i, const string& code) {
+        const NK k = h.as[i]->kind;
+        if (!h.any || k == NK::IntLit || k == NK::StrLit || k == NK::NumLit || h.late(i)) return code;
+        string t = tmp();
+        h.pre += t + " = " + code + ", ";
+        return t;
+    }
     // Arguments of a call: positionals, then one trailing R.named([...]) when there are named ones.
     string args(const std::vector<ExprPtr>& as) {
         string pos, named; bool hashSpread = false; string hashSpreadExpr;
-        for (auto& a : as) {
-            Expr* e = a.get();
+        Holding h(as);
+        for (size_t i = 0; i < as.size(); i++) {
+            Expr* e = as[i].get();
             if (isNamedArg(e)) {
                 auto* p = static_cast<PairExpr*>(e);
-                string v = p->value ? exCurry(p->value.get()) : "true";
+                string v = p->value ? held(h, i, exCurry(p->value.get())) : "true";
                 if (!named.empty()) named += ", ";
                 named += "[" + jsStr(p->key) + ", " + v + "]";
                 continue;
             }
             if (isSlip(e)) {
                 Expr* op = static_cast<Unary*>(e)->operand.get();
-                if (op->kind == NK::VarExpr && static_cast<VarExpr*>(op)->name[0] == '%') { hashSpread = true; hashSpreadExpr = ex(op); continue; }
+                if (op->kind == NK::VarExpr && static_cast<VarExpr*>(op)->name[0] == '%') { hashSpread = true; hashSpreadExpr = held(h, i, ex(op)); continue; }
                 if (!pos.empty()) pos += ", ";
                 // `.map(|*)`: not a flattened argument but a WhateverCode that
                 // slips what it is given — `{ |$_ }`
                 if (op->kind == NK::Whatever && !static_cast<WhateverExpr*>(op)->hyper) { pos += "R.wc(((_w1) => R.slip(_w1)), 1)"; continue; }
-                pos += "...R.spreadArgs(" + exCurry(op) + ")";
+                pos += "..." + held(h, i, "R.spreadArgs(" + exCurry(op) + ")");
                 continue;
             }
             if (e->kind == NK::ListExpr && static_cast<ListExpr*>(e)->semicolon) {   // f(1; 2): each segment a List
@@ -771,24 +796,25 @@ struct JsGen {
                 continue;
             }
             if (!pos.empty()) pos += ", ";
-            pos += isItemized(e) ? "R.item(" + exCurry(e) + ")" : exCurry(e);   // a scalar variable passes as its item: a slurpy keeps it whole
+            pos += held(h, i, isItemized(e) ? "R.item(" + exCurry(e) + ")" : exCurry(e));   // a scalar variable passes as its item: a slurpy keeps it whole
         }
         string tail;
         if (hashSpread) tail = "R.namedFromHash(" + hashSpreadExpr + (named.empty() ? "" : ", [" + named + "]") + ")";
         else if (!named.empty()) tail = "R.named([" + named + "])";
-        if (tail.empty()) return pos;
-        return pos.empty() ? tail : pos + ", " + tail;
+        if (tail.empty()) return h.done(pos);
+        return h.done(pos.empty() ? tail : pos + ", " + tail);
     }
     string listItems(const std::vector<ExprPtr>& items, bool asList = false) {   // items of a list literal, slips spliced by the runtime; in a List an itemized element stays an item
         string s;
+        Holding h(items);
         for (size_t i = 0; i < items.size(); i++) {
             if (i) s += ", ";
             Expr* e = items[i].get();
-            if (isSlip(e)) s += "R.slip(" + exCurry(static_cast<Unary*>(e)->operand.get()) + ")";
-            else if (asList && isItemized(e)) s += "R.item(" + exCurry(e) + ")";
-            else s += exCurry(e);
+            if (isSlip(e)) s += held(h, i, "R.slip(" + exCurry(static_cast<Unary*>(e)->operand.get()) + ")");
+            else if (asList && isItemized(e)) s += held(h, i, "R.item(" + exCurry(e) + ")");
+            else s += held(h, i, exCurry(e));
         }
-        return s;
+        return h.done(s);
     }
     // an expression whose value is itemized (a scalar container's content): in list
     // assignment and `for` it contributes ONE element, however iterable it is
@@ -1504,7 +1530,7 @@ struct JsGen {
         if (op == "..^") return "R.range(" + rangeEnd(b->lhs.get()) + ", " + rangeEnd(b->rhs.get()) + ", false, true)";
         if (op == "^..") return "R.range(" + rangeEnd(b->lhs.get()) + ", " + rangeEnd(b->rhs.get()) + ", true, false)";
         if (op == "^..^") return "R.range(" + rangeEnd(b->lhs.get()) + ", " + rangeEnd(b->rhs.get()) + ", true, true)";
-        if (op == "min" || op == "max") return "R.OPS[" + jsStr(op) + "](" + exArg(b->lhs.get()) + ", " + exArg(b->rhs.get()) + ")";
+        if ((op == "min" || op == "max") && !(containerName(b->lhs.get()) && !quietExpr(b->rhs.get()))) return "R.OPS[" + jsStr(op) + "](" + exArg(b->lhs.get()) + ", " + exArg(b->rhs.get()) + ")";
         if (op == "!==" ) return "!R.numeq(" + exArg(b->lhs.get()) + ", " + exArg(b->rhs.get()) + ")";
         if (op == "!eq") return "!R.seq(" + exArg(b->lhs.get()) + ", " + exArg(b->rhs.get()) + ")";
         if (op == "!=:=") return "!R.identical(" + exArg(b->lhs.get()) + ", " + exArg(b->rhs.get()) + ")";
@@ -1517,6 +1543,10 @@ struct JsGen {
         if (op == "!(elem)" || op == "\xe2\x88\x89") return "!R.elem(" + exArg(b->lhs.get()) + ", " + exArg(b->rhs.get()) + ")";
         if (op == "\xe2\x88\x8b" || op == "(cont)") return "R.elem(" + exArg(b->rhs.get()) + ", " + exArg(b->lhs.get()) + ")";
         if (op == "!(cont)" || op == "\xe2\x88\x8c") return "!R.elem(" + exArg(b->rhs.get()) + ", " + exArg(b->lhs.get()) + ")";
+        if (containerName(b->lhs.get()) && !quietExpr(b->rhs.get())) {   // `$i * $i++`: $i is read once the right side has run
+            string r = exArg(b->rhs.get()), t = tmp();
+            return "(" + t + " = " + r + ", " + binop(op, exArg(b->lhs.get()), t, b->line) + ")";
+        }
         return binop(op, exArg(b->lhs.get()), exArg(b->rhs.get()), b->line);
     }
     // `andthen`'s right side sees the left value as $_
@@ -1793,18 +1823,19 @@ struct JsGen {
     // a call to a sub with `is rw` parameters: those arguments travel as boxes
     string rwCall(const string& name, SubInfo& info, Call* c) {
         string s;
+        Holding h(c->args);
         for (size_t i = 0; i < c->args.size(); i++) {
             if (i) s += ", ";
             Expr* a = c->args[i].get();
             bool rw = std::find(info.rwIdx.begin(), info.rwIdx.end(), (int)i) != info.rwIdx.end();
             if (isNamedArg(a) || isSlip(a)) refuse("named or slipped arguments to a sub with is rw parameters", c->line);
-            if (!rw) { s += exArg(a); continue; }
+            if (!rw) { s += held(h, i, exArg(a)); continue; }
             if (a->kind == NK::VarExpr || a->kind == NK::Index) {
                 LV lv = lvalue(a);
                 s += (lv.prep.empty() ? "" : "(" + lv.prep + ", ") + "{ get v() { return " + lv.get + "; }, set v(_x) { " + lv.set("_x") + "; } }" + (lv.prep.empty() ? "" : ")");
-            } else s += "new R.RScalar(" + exArg(a) + ")";
+            } else s += held(h, i, "new R.RScalar(" + exArg(a) + ")");
         }
-        return mangleSub(name) + "(" + s + ")";
+        return mangleSub(name) + "(" + h.done(s) + ")";
     }
     string methodCall(MethodCall* m) {
         if (!m->methodQual.empty()) refuse("a qualified method call (.Class::method)", m->line);

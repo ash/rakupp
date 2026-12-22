@@ -48,7 +48,7 @@ inline std::string elemCall(char use, const std::string& base, const std::string
 bool calmExpr(const Expr* e, const std::function<bool(const std::string&)>& declared);   // (codegen/Operators.cpp)
 // The call `call`, whose \1, \2, … stand for `args`, running them left to
 // right. C++ does not promise that (codegen/Reread.cpp says who breaks it)
-std::string inOrder(const std::string& call, const std::vector<std::string>& args);
+std::string inOrder(const std::string& call, const std::vector<std::string>& args, bool byValue = false);
 // …and `fn` with `n` arguments; `boxed` is their ValueList
 std::string inOrder(const std::string& fn, size_t n, const std::function<std::string(size_t)>& arg, const std::string& boxed);
 // The operators whose own arithmetic starts an undefined left side right

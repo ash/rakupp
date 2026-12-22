@@ -43,6 +43,11 @@ std::set<std::string> declaredOperatorNames(Program& prog);
 // (codegen/Reread.cpp): the infix that reads one again after its right side,
 // and the two shapes that do it — two operands, or a list's items in order.
 bool assignOperand(const Expr* e);
+std::string directCall(const std::string& fn, const std::vector<ExprPtr>& args, const std::function<std::string(Expr*)>& arg,
+                       const std::string& boxed);
+bool lateItem(const std::vector<ExprPtr>& items, size_t i, const std::string& code);
+std::string lateItems(const std::vector<ExprPtr>& items, std::vector<std::string> codes, const char* type,
+                      const std::string& open, const std::string& close);
 bool rereadInfix(const std::string& op, const Expr* lhs);
 std::string rereadOperands(Expr* lhs, const std::string& lc, const std::string& rc,
                            const std::function<std::string(Expr*)>& read, const std::string& applied);

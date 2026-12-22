@@ -1539,18 +1539,17 @@ struct Codegen {
     }
 
     static bool isSlip(Expr* e) { return e->kind == NK::Unary && static_cast<Unary*>(e)->op == "|" && !static_cast<Unary*>(e)->postfix; }
-    std::string argList(const std::vector<ExprPtr>& args, bool natElems = false) {
-        std::string s;
-        for (size_t i = 0; i < args.size(); i++) {
-            if (i) s += ", ";
+    std::string argList(const std::vector<ExprPtr>& args, bool natElems = false, const std::string& open = "", const std::string& close = "") {
+        std::vector<std::string> cs; for (size_t i = 0; i < args.size(); i++) {
             // A |slip in a list literal splices ONE level via listToArray — nested
             // arrays stay single elements (rtSlipShallow marks, doesn't flatten).
             // Deep flattening is call-arg semantics (argsVL/rtSpreadArg), not this.
             // (natElems: a List literal keeps a native element native, natElemArg)
-            s += isSlip(args[i].get()) ? "rtSlipShallow(" + ex(static_cast<Unary*>(args[i].get())->operand.get()) + ")"
-                 : natElems ? natElemArg(args[i].get(), exArg(args[i].get())) : exArg(args[i].get());
+            cs.push_back(isSlip(args[i].get()) ? "rtSlipShallow(" + ex(static_cast<Unary*>(args[i].get())->operand.get()) + ")"
+                 : natElems ? natElemArg(args[i].get(), exArg(args[i].get())) : exArg(args[i].get()));
         }
-        return s;
+        if (open.empty()) { std::string s; for (auto& c : cs) s += (&c != &cs[0] ? ", " : "") + c; return s; }
+        return lateItems(args, cs, "Value", open, close);   // (a variable is read once the items after it have run)
     }
     // An element of a native array goes out as the native it holds, as the
     // interpreter's evalArgs hands it on (rtNatElem; nativeIndexTag)
@@ -1618,16 +1617,17 @@ struct Codegen {
         bool anySlip = false;
         for (auto& a : args) if (isSlipArg(a.get())) anySlip = true;
         if (!anySlip) {
-            std::string s;
-            for (size_t i = 0; i < args.size(); i++) { if (i) s += ", "; s += emitArg(args[i].get()); }
-            return rereadItems(args, "ValueList{" + s + "}", true, [&](Expr* t) { return natElemArg(t, ex(t)); });
+            std::vector<std::string> cs; for (auto& a : args) cs.push_back(emitArg(a.get()));
+            return rereadItems(args, lateItems(args, cs, "ValueList", "ValueList{", "}"), true, [&](Expr* t) { return natElemArg(t, ex(t)); });
         }
-        std::string o = "([&]()->ValueList{ ValueList __as;";
+        std::string o = "([&]()->ValueList{ ValueList __as;", late;
         for (auto& a : args) {
-            if (isSlipArg(a.get())) o += " rtSpreadArg(__as, " + ex(static_cast<Unary*>(a.get())->operand.get()) + ", true);";
-            else o += " __as.push_back(" + emitArg(a.get()) + ");";
+            const size_t i = &a - args.data(); const std::string p = "__p" + std::to_string(i), c = isSlipArg(a.get()) ? "" : emitArg(a.get());
+            if (!c.empty() && lateItem(args, i, c)) { o += " const size_t " + p + " = __as.size(); __as.push_back(Value());"; late += " __as[" + p + "] = " + c + ";"; }
+            else if (isSlipArg(a.get())) o += " rtSpreadArg(__as, " + ex(static_cast<Unary*>(a.get())->operand.get()) + ", true);";
+            else o += " __as.push_back(" + c + ");";
         }
-        return o + " return __as; }())";
+        return o + late + " return __as; }())";
     }
 
     // Expression in boolean context (if/while/ternary conditions). A plain
@@ -3245,7 +3245,7 @@ struct Codegen {
                     }
                     std::string L = seedOf(b->lhs.get());
                     std::string R = b->rhs->kind == NK::Whatever ? "Value::whatever()" : exArg(b->rhs.get());
-                    return inOrder(std::string("rtSeqMinted(RT.seqOp(\1, \2, ") + (b->op == "...^" ? "true" : "false") + "))", {L, R});
+                    return inOrder(std::string("rtSeqMinted(RT.seqOp(\1, \2, ") + (b->op == "...^" ? "true" : "false") + "))", {L, R}, true);
                 }
                 if (b->op.size() > 1 && b->op[0] == 'R' &&
                     (!ascii::isalnum((unsigned char)b->op[1]) || reverseWordOp(b->op))) {
@@ -3532,7 +3532,7 @@ struct Codegen {
                     // -O: call the direct-Value overload when the arity/args line up
                     auto fit = fastSubs.find(c->name);
                     if (!slip && fit != fastSubs.end() && (int)c->args.size() == fit->second && simpleArgs(c->args))
-                        return inOrder(mangleSub(c->name), c->args.size(), [&](size_t i) { return exArg(c->args[i].get()); }, vl);
+                        return directCall(mangleSub(c->name), c->args, [&](Expr* a) { return exArg(a); }, vl);
                     return mangleSub(c->name) + "(" + vl + ")"; // boxed adapter
                 }
                 // -O: true named builtins — a direct C++ call (no ValueList, no
@@ -3747,12 +3747,12 @@ struct Codegen {
             }
             case NK::ListExpr: {
                 auto* le = static_cast<ListExpr*>(e);
-                std::string built = rereadItems(le->items, "listToArray({" + argList(le->items, true) + "})", false, [&](Expr* t) { return natElemArg(t, ex(t)); });
+                std::string built = rereadItems(le->items, argList(le->items, true, "listToArray({", "})"), false, [&](Expr* t) { return natElemArg(t, ex(t)); });
                 // a comma list — parenned or bare — is a List, as the interpreter's
                 // eval has it: `method rgbd { $a, $b, $c }` answers (…), not […]
                 return "([&]()->Value{ Value _l = " + built + "; _l.isList = true; return _l; }())";
             }
-            case NK::HashLit:  return "rtHashLit({" + argList(static_cast<HashLit*>(e)->items) + "})";
+            case NK::HashLit:  return argList(static_cast<HashLit*>(e)->items, false, "rtHashLit({", "})");
             case NK::ArrayLit: {
                 // THE INTERPRETER'S RULE, item by item (Interpreter::composeArrayItem):
                 // each item's value, and what the rule asks of the way it is written.

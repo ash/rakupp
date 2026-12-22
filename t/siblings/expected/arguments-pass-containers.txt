@@ -1,0 +1,368 @@
+=== rw-direct
+| saw 3
+| 4
+[exit 0]
+=== rw-through-rw
+| saw 3
+| 4
+[exit 0]
+=== rw-typed
+| saw 3
+| 4
+[exit 0]
+=== rw-anon
+| saw 3
+| 4
+[exit 0]
+=== readonly
+| saw 3
+| 3
+[exit 0]
+=== copy
+| 4
+| 3
+[exit 0]
+=== raw
+| 3
+[exit 0]
+=== raw-trait
+| 3
+[exit 0]
+=== sigilless-arg
+| saw 3
+[exit 0]
+=== sigilless-value
+| saw 5
+| 5
+[exit 0]
+=== slurpy
+| 5,7,5,7
+[exit 0]
+=== slurpy-raw
+| 3,7
+| 5,7
+[exit 0]
+=== capture-param
+| 3
+[exit 0]
+=== optional
+| 3 7 3
+[exit 0]
+=== named-value
+| 3 7
+| 5 7
+[exit 0]
+=== named-after
+| 3 7
+| 5 7
+[exit 0]
+=== named-colon-var
+| 3 7
+[exit 0]
+=== multi
+| 3
+| s 5
+[exit 0]
+=== multi-by-value
+| three
+[exit 0]
+=== multi-by-type
+| Str
+[exit 0]
+=== method-arg
+| 3
+| 6
+| 6
+[exit 0]
+=== method-colon
+| 3
+[exit 0]
+=== method-indirect
+| 3
+| 5
+| 7
+[exit 0]
+=== constructor
+| 37
+[exit 0]
+=== attribute
+| saw 3
+| saw 5
+| 6
+[exit 0]
+=== accessor-self
+| saw 1
+[exit 0]
+=== accessor
+| saw 3
+[exit 0]
+=== invocant
+| 3
+| yz
+[exit 0]
+=== code-variable
+| saw 3
+| saw 5
+| saw 7
+[exit 0]
+=== block-pointy
+| 3 7
+| 5 7
+[exit 0]
+=== post-increment
+| saw 2
+| saw 3
+| 4
+[exit 0]
+=== pre-increment
+| saw 2
+[exit 0]
+=== assignment
+| saw 9
+| saw 10
+| saw 20
+| 21
+[exit 0]
+=== bind
+| saw 9
+[exit 0]
+=== do-block
+| saw 5
+| saw 5a
+[exit 0]
+=== closure-changes-it
+| saw 8
+| saw 8
+[exit 0]
+=== three-args
+| 3 12 14
+| 5 7 5
+| 7 9 7
+[exit 0]
+=== nested-calls
+| saw 3
+[exit 0]
+=== first-is-expression
+| saw 1
+| saw 3
+| saw 7
+[exit 0]
+=== user-infix
+| saw 3
+[exit 0]
+=== after-a-slip
+| 5 6 3 7
+| 5 7 1
+| 7 5 6 7 7
+[exit 0]
+=== native-int
+| saw 3
+| saw 4
+| saw 40
+| 40
+[exit 0]
+=== native-rw
+| 4
+| 4
+[exit 0]
+=== native-str
+| saw b
+| saw 2
+[exit 0]
+=== element-shift
+| saw 1 1
+| saw 2 3
+| saw 1 1
+[exit 0]
+=== element-index-moves
+| saw 1 0
+| saw 2 3
+[exit 0]
+=== element-changed
+| saw 3
+| saw 3
+[exit 0]
+=== element-changed-rw
+| 4
+| [4 2]
+| 4
+| {a => 4}
+[exit 0]
+=== whole-array
+| 1,2,3
+| 7,8
+| a,b
+| z
+[exit 0]
+=== array-in-scalar
+| 1,2,3
+| 9
+[exit 0]
+=== dynamic-variable
+| saw 5
+[exit 0]
+=== topic
+| saw 2
+| saw 3
+| saw 2
+| saw 3
+| saw 4
+[exit 0]
+=== our-and-state
+| saw 2
+| saw 2saw 3
+[exit 0]
+=== match-variable
+| saw y
+| saw b
+| saw b
+[exit 0]
+=== undefined-then-set
+| 5
+| 1
+[exit 0]
+=== proxy
+| saw 5
+| saw 6
+[exit 0]
+=== list-literal
+| (3 7)
+| [5 7]
+| 7
+[exit 0]
+=== list-literal-many
+| 5,7,5,7,1
+| 7,7,2
+[exit 0]
+=== array-composer
+| [3 7]
+| [6 7 6 5]
+[exit 0]
+=== list-for
+| 3
+| 7
+| 4
+| 3
+[exit 0]
+=== list-return
+| (3 7)
+[exit 0]
+=== pair-value
+| k => 3
+| 5
+| 7
+[exit 0]
+=== builtins
+| [3 7]
+| [5 7]
+| [5 7 7 7]
+| 9
+| 11-7
+| 13 7
+[exit 0]
+=== infix-value
+| 10
+| 57
+| 30
+| 0
+[exit 0]
+=== infix-called
+| 10
+| -2
+[exit 0]
+=== interpolation
+| 1 7 3
+[exit 0]
+=== say-many
+| 373
+| 57
+[exit 0]
+=== hot-loop
+| 49513500
+[exit 0]
+=== hot-loop-rw
+| 9003000
+[exit 0]
+=== decoder
+| [7 8 9]
+| 5
+[exit 0]
+=== hot-loop-infix
+| 8999999000
+| 0
+| 8999999000
+[exit 0]
+=== hot-loop-pre-increment
+| 49516500
+[exit 0]
+=== hot-loop-object
+| 29265000
+[exit 0]
+=== hot-loop-method
+| 49513500
+[exit 0]
+=== hot-loop-substr
+| 301500
+[exit 0]
+=== hot-routine
+| 49450500
+| 8991002000
+[exit 0]
+=== native-in-a-list
+| (2 1)
+| [3 2]
+| (b b)
+[exit 0]
+=== for-loop-list
+| [(3 1) (3 2)]
+| ((4 3))
+[exit 0]
+=== junction-operand
+| True
+| 1
+| 1
+| False
+| Same
+| False
+[exit 0]
+=== logic-keeps-order
+| 5
+| 5
+| 5
+| 1
+| 1
+[exit 0]
+=== range-and-sequence
+| 3..7
+| (5 6 7)
+| (6 6 6 6 6)
+[exit 0]
+=== ternary-and-string
+| bcbc
+| ddd
+[exit 0]
+=== mixed-parens
+| 2 1
+| 3 3
+| 4 1 3
+[exit 0]
+=== reduce
+| 8
+| 44
+[exit 0]
+=== not-declared-yet
+| X::Undeclared
+| X::Undeclared
+| X::Undeclared
+| X::Undeclared
+| X::Undeclared
+| X::Undeclared
+[exit 0]
+=== array-several-and-a-slip
+| [3 5 7]
+| [(1, 2), 7]
+| [Any, 7]
+| [11, [9, 7], 7]
+| [0, 13, (1, 2), 13, 7, 9]
+| [15 15 15 15 15 15 15 15 7]
+[exit 0]

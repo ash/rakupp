@@ -1,0 +1,180 @@
+# A variable passed as an argument is its CONTAINER, read when the routine binds
+# it, after every argument has run: `f($x, bump($x))` shows f what bump left in
+# $x. Raku++ took the value as it reached the argument, and an `is rw` parameter
+# then wrote that old value back over the change (Data::MessagePack's
+# `_unpack-map($b, $pos, _unpack-uint($b, $pos, 2))` read from the wrong place).
+# The class: a plain variable in an argument list or a list is read once the
+# items after it have run. An element (`@a[0]`) keeps the value it had: it has no
+# identity of its own here, and `f(@a[0], @a.shift)` must pass the old one.
+=== rw-direct
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say rw($x, bump($x)); say $x;
+=== rw-through-rw
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub w($p is rw) { rw($p, bump($p)) }; say w($x); say $x;
+=== rw-typed
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; my Int $i = 1; sub w(Int $p is rw) { rw($p, bump($p)) }; say w($i); say $i;
+=== rw-anon
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; my $c = sub ($p is rw) { rw($p, bump($p)) }; say $c($x); say $x;
+=== readonly
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ro($x, bump($x)); say $x;
+=== copy
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub c($p is copy, $n) { $p++; $p }; say c($x, bump($x)); say $x;
+=== raw
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub r(\p, $n) { p }; say r($x, bump($x));
+=== raw-trait
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub r($p is raw, $n) { $p }; say r($x, bump($x));
+=== sigilless-arg
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub w(\q) { ro(q, bump(q)) }; say w($x);
+=== sigilless-value
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; my \k = 5; say ro(k, bump($x)); say k;
+=== slurpy
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub s(*@a) { @a.join(',') }; say s($x, bump($x), $x, bump($x));
+=== slurpy-raw
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub s(**@a) { @a.join(',') }; sub t(+@a) { @a.join(',') }; say s($x, bump($x)); say t($x, bump($x));
+=== capture-param
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub s(|c) { c[0] }; say s($x, bump($x));
+=== optional
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub s($a, $b?, $c = 3) { "$a $b $c" }; say s($x, bump($x));
+=== named-value
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub s(:$a, :$b) { "$a $b" }; say s(a => $x, b => bump($x)); say s(:a($x), :b(bump($x))); say s(:$x, b => 1) // '' if False;
+=== named-after
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub s($a, :$b) { "$a $b" }; say s($x, b => bump($x)); say s($x, :b(bump($x)));
+=== named-colon-var
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub s(:$x, :$b) { "$x $b" }; say s(:$x, b => bump($x));
+=== multi
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; multi m($p is rw, Int $n) { $p }; multi m($p, Str $n) { "s $p" }; say m($x, bump($x)); say m($x, bump($x, 'q'));
+=== multi-by-value
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; multi m(1, $n) { 'one' }; multi m(3, $n) { 'three' }; say m($x, bump($x));
+=== multi-by-type
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub chg($p is rw) { $p = 'str'; 0 }; multi m(Int $a, $n) { 'Int' }; multi m(Str $a, $n) { 'Str' }; say m($x, chg($x));
+=== method-arg
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; class C { method m($p, $n) { $p }; method w($p is rw, $n) { $p++; $p } }; say C.m($x, bump($x)); say C.w($x, bump($x)); say $x;
+=== method-colon
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; class C { method m($p, $n) { $p } }; say C.m: $x, bump($x);
+=== method-indirect
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; class C { method m($p, $n) { $p } }; my $m = 'm'; say C."$m"($x, bump($x)); my $k = method ($p, $n) { $p }; say C.$k($x, bump($x)); say C.?m($x, bump($x));
+=== constructor
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; class C { has $.a; has $.b }; my $c = C.new(a => $x, b => bump($x)); say $c.a, $c.b;
+=== attribute
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; class C { has $.i = 1; method step { $!i += 2; 7 }; method go { ro($!i, self.step) }; method gor { rw($!i, self.step) } }; my $c = C.new; say $c.go; say $c.gor; say $c.i;
+=== accessor-self
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; class C { has $.i = 1; method step { $!i += 2; 7 }; method go { ro($.i, self.step) } }; say C.new.go;
+=== accessor
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; class C { has $.i is rw = 1; method step { $!i += 2; 7 } }; my $c = C.new; say ro($c.i, $c.step);
+=== invocant
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say $x.fmt(bump($x) == 7 ?? '%d' !! 'n'); my $l = 'ab'; say $l.substr(do { $l = 'xyz'; 1 });
+=== code-variable
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; my &f = &ro; say f($x, bump($x)); my $f = &ro; say $f($x, bump($x)); say $f.($x, bump($x));
+=== block-pointy
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say (-> $a, $b { "$a $b" })($x, bump($x)); my $b = { "$^a $^b" }; say $b($x, bump($x));
+=== post-increment
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ro($x, $x++); say rw($x, $x++); say $x;
+=== pre-increment
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ro($x, ++$x);
+=== assignment
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ro($x, ($x = 9)); say ro($x, ($x += 1)); say rw($x, ($x = 20)); say $x;
+=== bind
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ro($x, ($x := 9));
+=== do-block
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ro($x, do { $x = 5; 1 }); say ro($x, ($x ~= 'a'));
+=== closure-changes-it
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub far { $x = 8; 0 }; say ro($x, far()); say ro($x, far);
+=== three-args
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub t($a, $b, $c) { "$a $b $c" }; my $y = 10; say t($x, $y, bump($y) + bump($x)); say t($x, bump($x), $x); say t(bump($x), $x, bump($x));
+=== nested-calls
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ro($x, ro($x, bump($x)));
+=== first-is-expression
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ro($x + 0, bump($x)); say ro(~$x, bump($x)); say ro(($x), bump($x));
+=== user-infix
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub infix:<bmp>($a, $b) { $x += 2; 7 }; say ro($x, 1 bmp 2);
+=== after-a-slip
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub t(*@a) { @a.join(' ') }; my @l = 5, 6; say t(|@l, $x, bump($x)); say t($x, |(bump($x), 1)); say t($x, |@l, $x, bump($x));
+=== native-int
+sub bump(int $p is rw) { $p += 2; 7 }; sub ro($p, $n) { "saw $p" }; my int $i = 1; say ro($i, bump($i)); say ro($i, $i++); say ro($i, ($i = 40)); say $i;
+=== native-rw
+sub bump(int $p is rw) { $p += 2; 7 }; sub two(int $p is rw, $n) { $p++; $p }; my int $i = 1; say two($i, bump($i)); say $i;
+=== native-str
+sub ro($p, $n) { "saw $p" }; my str $s = "a"; say ro($s, ($s = "b")); my num $n = 1e0; say ro($n, ($n = 2e0));
+=== element-shift
+sub ro($p, $n) { "saw $p $n" }; my @a = 1, 2, 3; say ro(@a[0], @a.shift); say ro(@a[0], @a.pop); my %h = a => 1; say ro(%h<a>, %h<a>:delete);
+=== element-index-moves
+sub ro($p, $n) { "saw $p $n" }; my @a = 1, 2, 3; my $i = 0; say ro(@a[$i], $i++); say ro(@a[$i++], @a[$i++]);
+=== element-changed
+sub bump($p is rw) { $p += 2; 7 }; sub ro($p, $n) { "saw $p" }; my @a = 1, 2; say ro(@a[0], bump(@a[0])); my %h = a => 1; say ro(%h<a>, bump(%h<a>));
+=== element-changed-rw
+sub bump($p is rw) { $p += 2; 7 }; sub rw($p is rw, $n) { $p++; $p }; my @a = 1, 2; say rw(@a[0], bump(@a[0])); say @a; my %h = a => 1; say rw(%h<a>, bump(%h<a>)); say %h;
+=== whole-array
+sub s(@p, $n) { @p.join(",") }; my @a = 1, 2; say s(@a, @a.push(3)); say s(@a, (@a = 7, 8)); my %h = a => 1; sub h(%p, $n) { %p.keys.sort.join(",") }; say h(%h, (%h<b> = 2)); say h(%h, (%h = z => 1));
+=== array-in-scalar
+sub s($p, $n) { $p.join(",") }; my $a = [1, 2]; say s($a, $a.push(3)); say s($a, ($a = [9]));
+=== dynamic-variable
+sub ro($p, $n) { "saw $p" }; sub far { $*d = 5; 0 }; my $*d = 1; say ro($*d, far());
+=== topic
+sub ro($p, $n) { "saw $p" }; for 1, 2 -> $v is copy { say ro($v, $v++) }; my @a = 1, 2; for @a { say ro($_, $_++) }; say ro($_, do { 3 }) given 4;
+=== our-and-state
+sub ro($p, $n) { "saw $p" }; our $o = 1; say ro($o, $o++); sub st { state $s = 1; ro($s, $s++) }; say st, st;
+=== match-variable
+sub ro($p, $n) { "saw $p" }; "abc" ~~ /b/; say ro($/, "xyz" ~~ /y/); "abc" ~~ /(b)/; say ro($0, "xyz" ~~ /(y)/); "abc" ~~ /$<n>=(b)/; say ro($<n>, "xyz" ~~ /$<n>=(y)/);
+=== undefined-then-set
+sub ro($p, $n) { $p.raku }; my $u; say ro($u, ($u = 5)); my Int $t; say ro($t, $t++);
+=== proxy
+my $n = 0; my $p := Proxy.new(FETCH => { $n }, STORE => -> $, $v { $n = $v }); sub ro($p, $n) { "saw $p" }; say ro($p, ($p = 5)); say ro($p, ++$n);
+=== list-literal
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ($x, bump($x)); my @l = $x, bump($x); say @l; my ($a, $b) = $x, bump($x); say $a;
+=== list-literal-many
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say ($x, bump($x), $x, bump($x), 1).join(','); say ($x, |(bump($x), 2)).join(',');
+=== array-composer
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say [$x, bump($x)]; say [$x, bump($x), $x, $x++];
+=== list-for
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; for $x, bump($x) { .say }; .say for $x, $x++;
+=== list-return
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; sub r { return $x, bump($x) }; say r();
+=== pair-value
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; my $p = 'k' => $x; bump($x); say $p; say ($x => bump($x)).key; my %h = a => $x, b => bump($x); say %h<a>;
+=== builtins
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; my @b; @b.push($x, bump($x)); say @b; @b = (); @b.append($x, bump($x)); say @b; push @b, $x, bump($x); say @b; say max($x, bump($x)); say join('-', $x, bump($x)); say sprintf('%d %d', $x, bump($x));
+=== infix-value
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say $x + bump($x); say $x ~ bump($x); say $x * $x++; say $x - ($x = 2);
+=== infix-called
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say infix:<+>($x, bump($x)); say &infix:<->($x, bump($x));
+=== interpolation
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say "$x {bump($x)} $x";
+=== say-many
+sub bump($p is rw, $r = 7) { $p += 2; $r }; sub rw($p is rw, $n) { my $s = $p; $p++; "saw $s" }; sub ro($p, $n) { "saw $p" }; my $x = 1; say $x, bump($x), $x; print $x, bump($x), "\n";
+=== hot-loop
+sub two($a, $b) { $a * 10 + $b }; my $t = 0; my $i = 0; while $i < 3000 { $t += two($i, $i++) }; say $t;
+=== hot-loop-rw
+sub nx($p is rw) { $p++; $p }; sub two($p is rw, $n) { $p + $n }; my $t = 0; my $i = 0; while $i < 3000 { $t += two($i, nx($i)) }; say $t;
+=== decoder
+my $b = Blob.new(0, 3, 7, 8, 9); sub u($b, $p is rw, $n) { my $r = 0; for ^$n { $r = $r * 256 + $b[$p++] }; $r }; sub list($b, $p is rw, $n) { my @a; for ^$n { @a.push($b[$p++]) }; @a }; my $at = 0; say list($b, $at, u($b, $at, 2)); say $at;
+=== hot-loop-infix
+my $t = 0; my $i = 0; while $i < 3000 { $t += $i * $i++ }; say $t; $i = 0; $t = 0; while $i < 3000 { $t++ if $i < ++$i }; say $t; my int $n = 0; my int $u = 0; while $n < 3000 { $u = $u + $n * $n++ }; say $u;
+=== hot-loop-pre-increment
+sub two($a, $b) { $a * 10 + $b }; my $t = 0; my $i = 0; while $i < 3000 { my $j = $i; $t += two($j, ++$j); $i++ }; say $t;
+=== hot-loop-object
+class P { has $.x; has $.y; method d($a, $b) { $a * 10 + $b + $!x } }; my $t = 0; my $i = 0; while $i < 3000 { my $p = P.new(x => $i, y => $i++); $t += $p.x + $p.d($i, $i++) }; say $t;
+=== hot-loop-method
+class P { has $!i = 0; has $.t = 0; method two($a, $b) { $a * 10 + $b }; method go { while $!i < 3000 { $!t += self.two($!i, $!i++) }; $!t } }; say P.new.go;
+=== hot-loop-substr
+my $s = "abcdefgh" x 500; my $i = 0; my $t = 0; while $i < 3000 { $t += $s.substr($i, $i++ %% 2 ?? 1 !! 2).ord }; say $t;
+=== hot-routine
+sub two($a, $b) { $a * 10 + $b }; sub r($n is copy) { two($n, --$n) }; my $t = 0; $t += r($_) for ^3000; say $t; sub f($n is copy) { $n * $n-- }; $t = 0; $t += f($_) for ^3000; say $t;
+=== native-in-a-list
+my int $i = 1; say ($i, $i++); say [$i, $i++]; my str $s = "a"; say ($s, ($s = "b"));
+=== for-loop-list
+my $x = 1; my @l = do for 1, 2 { ($x, $x++) }; say @l; sub g { gather { take $x, $x++ } }; say g();
+=== junction-operand
+my $x = 1; say so ($x | 5) == 1; say ($x min $x++); say ($x max --$x); say $x == $x++; say $x cmp ++$x; say $x eqv $x++;
+=== logic-keeps-order
+my $x = 1; say $x && ($x = 5); say $x || ($x = 9); say $x // ($x = 9); my $z = 0; say $z || ++$z; say $z ?? $z++ !! 0;
+=== range-and-sequence
+my $x = 1; sub b { $x += 2; 7 }; say $x .. b(); say ($x ... b()); say $x xx $x++;
+=== ternary-and-string
+my $x = 1; my $s = "a"; say $s x ($s = "bc").chars; say $s ~ ($s = "d") ~ $s;
+=== mixed-parens
+my $x = 1; sub t($a, $b) { "$a $b" }; say t(($x), $x++); say t((($x)), ++$x); say t(($x, 1), $x++);
+=== reduce
+my $x = 2; say [+] $x, $x++, $x; say [~] $x, ++$x;
+=== not-declared-yet
+sub ro($p, $n) { "saw $p" }; sub tried($c) { try EVAL $c; say $! ?? $!.^name !! "ok" }; use MONKEY-SEE-NO-EVAL; tried 'my $r = $foo ~ my $foo'; tried '$foo ~ (my $foo = 3)'; tried 'ro($foo, my $foo = 3)'; tried 'ro($foo, ro((my $foo = 3), 1))'; tried 'my @r = $foo, (my $foo = 3)'; tried 'my $r = [$foo, (my $foo = 3)]';
+=== array-several-and-a-slip
+my $x = 1; sub bump($p is rw) { $p += 2; 7 }; my $l = (1, 2); my $n = Nil; say [$x, |(5, bump($x))]; say [$l, bump($x)].raku; say [$n, bump($x)].raku; say [$x, [$x, bump($x)], bump($x)].raku; say [0, $x, $l, $x, bump($x), 9].raku; say [$x, $x, $x, $x, $x, $x, $x, $x, bump($x)]

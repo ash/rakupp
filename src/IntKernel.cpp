@@ -704,37 +704,56 @@ bool plainContName(const std::string& n, char sigil) {
 }
 
 // Can evaluating `e` change anything? (An assignment or a ++/-- anywhere in it.)
-bool sideEffect(const Expr* e) {
+// With a name, whether it can change that variable.
+bool sideEffect(const Expr* e, const std::string* name = nullptr) {
     if (!e) return false;
+    auto hits = [&](const Expr* t) { return !name || (t && t->kind == NK::VarExpr && static_cast<const VarExpr*>(t)->name == *name); };
     switch (e->kind) {
-        case NK::Assign: return true;
+        case NK::Assign: {
+            auto* a = static_cast<const Assign*>(e);
+            return hits(a->target.get()) || sideEffect(a->target.get(), name) || sideEffect(a->value.get(), name);
+        }
         case NK::Unary: {
             auto* u = static_cast<const Unary*>(e);
-            return u->op == "++" || u->op == "--" || sideEffect(u->operand.get());
+            return ((u->op == "++" || u->op == "--") && hits(u->operand.get())) || sideEffect(u->operand.get(), name);
         }
         case NK::Binary: {
             auto* b = static_cast<const Binary*>(e);
-            return sideEffect(b->lhs.get()) || sideEffect(b->rhs.get());
+            return sideEffect(b->lhs.get(), name) || sideEffect(b->rhs.get(), name);
         }
         case NK::Ternary: {
             auto* t = static_cast<const Ternary*>(e);
-            return sideEffect(t->cond.get()) || sideEffect(t->then.get()) || sideEffect(t->els.get());
+            return sideEffect(t->cond.get(), name) || sideEffect(t->then.get(), name) || sideEffect(t->els.get(), name);
         }
-        case NK::Index: return sideEffect(static_cast<const Index*>(e)->index.get());
+        case NK::Index: return sideEffect(static_cast<const Index*>(e)->index.get(), name);
         case NK::MethodCall: {
             auto* m = static_cast<const MethodCall*>(e);
-            if (m->method == "push") return true;
-            for (auto& a : m->args) if (sideEffect(a.get())) return true;
-            return sideEffect(m->inv.get());
+            if (m->method == "push" && !name) return true;
+            for (auto& a : m->args) if (sideEffect(a.get(), name)) return true;
+            return sideEffect(m->inv.get(), name);
         }
         case NK::InterpStr:
-            for (auto& p : static_cast<const InterpStr*>(e)->parts) if (sideEffect(p.get())) return true;
+            for (auto& p : static_cast<const InterpStr*>(e)->parts) if (sideEffect(p.get(), name)) return true;
             return false;
         case NK::Call:
-            for (auto& a : static_cast<const Call*>(e)->args) if (sideEffect(a.get())) return true;
+            for (auto& a : static_cast<const Call*>(e)->args) if (sideEffect(a.get(), name)) return true;
             return false;
+        case NK::Pair: return sideEffect(static_cast<const PairExpr*>(e)->value.get(), name);
         default: return false;
     }
+}
+
+// `f($i, $i++)`, `$i * $i++`: an operand that is a variable is read once those
+// after it have run (readsLate, InterpreterCore.cpp). A kernel reads it where
+// it stands, so one that a later operand changes is left to the general path.
+bool changedLater(const Expr* e, const Expr* later) {
+    if (e && e->kind == NK::Pair) e = static_cast<const PairExpr*>(e)->value.get();
+    return e && e->kind == NK::VarExpr && sideEffect(later, &static_cast<const VarExpr*>(e)->name);
+}
+bool changedLater(const std::vector<ExprPtr>& args) {
+    for (size_t i = 0; i < args.size(); i++)
+        for (size_t j = i + 1; j < args.size(); j++) if (changedLater(args[i].get(), args[j].get())) return true;
+    return false;
 }
 
 // Does `e` read the variable `name`? (Over the expression kinds a kernel
@@ -1357,6 +1376,7 @@ KNode* Compiler::objNew(IKernel& k, const Callable* c, MethodCall* m, VObj& out)
     ClassInfo* ci = kernelClass(nt);
     if (!ci) return refuse("the class " + nt->name + " (not one made by the plain default .new)");
     const PlainFill* pf = plainFillPlan(*ci);
+    if (changedLater(m->args)) return refuse("an argument a later one changes");
     out.cls = ci;
     out.fresh = true;
     out.attrs.clear();
@@ -1443,6 +1463,7 @@ KNode* Compiler::objExpr(IKernel& k, const Callable* c, Expr* e, VObj& out) {
 KNode* Compiler::objCall(IKernel& k, const Callable* c, const VObj& self, KNode* selfNode, const std::string& name,
                          const std::vector<ExprPtr>* args, VObj* objOut, KT& t) {
     const size_t na = args ? args->size() : 0;
+    if (args && changedLater(*args)) return refuse("an argument a later one changes");
     Callable* mc = nullptr;
     const int kind = L->selfs.size() >= 8 ? 0 : objMethod(self.cls, name, na, mc);
     if (!kind) return refuse("method ." + name + " of an object the loop makes (not an accessor, nor a body to compile in place)");
@@ -1942,6 +1963,9 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             const std::string& op = b->op;
             KOp kop;
             bool logical = false, compare = false, strop = false;
+            if (!opEq(op, "&&") && !opEq(op, "||") && !opEq(op, "and") && !opEq(op, "or") && !opEq(op, "//") &&
+                changedLater(b->lhs.get(), b->rhs.get()))
+                return refuse("an operand a later one changes");
             if (op == "+") kop = KOp::Add;
             else if (op == "-") kop = KOp::Sub;
             else if (op == "*") kop = KOp::Mul;
@@ -2339,6 +2363,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (!L || L->sub || m->methodExpr || m->maybe || m->allMode || m->bang || m->mutate || m->hyper ||
                 m->meta || !m->methodQual.empty() || !m->inv)
                 return refuse("a method call");
+            if (changedLater(m->args)) return refuse("an argument a later one changes");
             const std::string& mn = m->method;
             const size_t na = m->args.size();
             if (objClass(m)) return refuse("an object the loop makes, used as a value");
@@ -2453,6 +2478,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (call->callee || call->name.empty() || callSpecialName(call) || call->dotAmp)
                 return refuse("a call of this form");
             if (call->args.size() > (size_t)kMaxParams) return refuse("a call with many arguments");
+            if (changedLater(call->args)) return refuse("an argument a later one changes");
             // resolved where the generic path resolves it: a routine's own
             // scope outward, or a loop's from where it runs
             const Callable* home = c ? c : L ? L->sub : nullptr;

@@ -23,6 +23,13 @@ void placeNodes(Expr* e, bool ownKey, PlaceNodes& out);
 bool scalarSlotExpr(const Expr* e);
 // Can evaluating it twice be told from evaluating it once?
 bool quietExpr(const Expr* e);
+// A plain variable passed, listed or operated on is its container, read once
+// what stands after it has run (readsLate, InterpreterCore.cpp): whether `e` is
+// a variable whose reading runs no code, whether `e` can be passed over when
+// asking if something after a variable may change it, and both for item `i`.
+bool containerName(const Expr* e);
+bool quietLeaf(const Expr* e);
+bool variableReadLate(const std::vector<ExprPtr>& items, size_t i);
 // Is there any node to hold? 1 on the way, 2 its own key. `calls` counts the invocant of a
 // method call (`$o.me.y`) as well, which only some operations read twice.
 int placeRuns(const Expr* e, bool calls);

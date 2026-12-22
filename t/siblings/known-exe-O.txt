@@ -101,3 +101,6 @@ typed-method-signatures/multi-named-typed
 junctions-built-threaded-collapsed/built-junctions
 junctions-built-threaded-collapsed/condition-operand-kinds
 junctions-built-threaded-collapsed/values-objects-and-nested
+arguments-pass-containers/invocant
+arguments-pass-containers/pair-value
+arguments-pass-containers/sigilless-arg

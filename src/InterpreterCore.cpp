@@ -4,6 +4,7 @@
 #include "ChainKernel.h"
 #include "AttrLayout.h"
 #include "InterpreterParts.h"
+#include "HeldPlaces.h"
 #include "RegexCode.h"
 #include "AotModules.h"
 #include "CallLanes.h"
@@ -22553,6 +22554,50 @@ void Interpreter::rereadAssigned(Expr* e, Value& v) {
     v = std::move(w);
 }
 
+// A plain variable among a call's arguments, a list's items or an infix's
+// operands is its CONTAINER too: `f($x, bump($x))` shows f what bump left in $x.
+// So one with something after it that may run code is read once that has run
+// (`readsLate`: which reading is put off, not done twice). True only of a name
+// whose reading runs no code: not `$.x`, a call, nor `$0`, a part of the match
+// that was. An element is not one of these: `f(@a[0], @a.shift)` passes the
+// element that was there, and a position here does not say which one that is.
+// (containerName, quietLeaf: HeldPlaces.cpp, shared with the compiled tiers)
+// …and one that is there already: `$foo ~ my $foo` reads a $foo nobody has
+// declared, which dies where it stands (S04-declarations/my-6e.t).
+static inline bool containerThere(const Expr* e, Env* cur) {
+    if (!containerName(e)) return false;
+    auto* v = static_cast<const VarExpr*>(e);
+    const unsigned char c = (unsigned char)v->name[1];
+    return v->lexResolved || c == '/' || c == '!' || c == '*' || (cur && (Interpreter::padPtrIn(v, cur) || cur->find(v->name)));
+}
+// The variable an item is, past parentheses around it; null for anything else.
+static Expr* containerRead(Expr* e, Env* cur) {
+    while (e->kind == NK::ListExpr && static_cast<ListExpr*>(e)->parenned && static_cast<ListExpr*>(e)->items.size() == 1)
+        e = static_cast<ListExpr*>(e)->items[0].get();
+    if (e->kind == NK::VarExpr) return containerThere(e, cur) ? e : nullptr;
+    // a sigilless name bound to a variable (`\\p`); a type or a constant reads the same later
+    return e->kind == NK::NameTerm && cur && cur->find(static_cast<NameTerm*>(e)->name) ? e : nullptr;
+}
+// Which items to read once the rest have: (where it goes, the item), a handful
+// without an allocation.
+struct LateReads {
+    std::pair<size_t, size_t> few[6];
+    std::vector<std::pair<size_t, size_t>> more;
+    size_t n = 0;
+    void add(size_t at, size_t item) { if (n < 6) few[n] = {at, item}; else more.push_back({at, item}); n++; }
+    const std::pair<size_t, size_t>& operator[](size_t k) const { return k < 6 ? few[k] : more[k - 6]; }
+};
+static bool readsLate(const std::vector<ExprPtr>& items, size_t i, Env* cur) {
+    const NK k = items[i]->kind;
+    if (k != NK::VarExpr && k != NK::ListExpr && k != NK::NameTerm) return false;
+    for (size_t j = i + 1; j < items.size(); j++)
+        if (!quietLeaf(items[j].get())) return containerRead(items[i].get(), cur) != nullptr;
+    return false;
+}
+static inline bool operandReadsLate(const Binary* b, Env* cur) {
+    return b->lhs->kind == NK::VarExpr && !quietLeaf(b->rhs.get()) && containerThere(b->lhs.get(), cur);
+}
+
 // `X ~~ P`, P a bare type name: what the class or the type's memo answers.
 // Out of evalBinary's line: written there, its temporaries cost the operators
 // that never come to it (a chained comparison, a junction) 72 instructions and more.
@@ -22806,9 +22851,10 @@ Value Interpreter::evalBinary(Binary* b) {
         // line, so this frame carries no Value for it).
         if (!shadowMaybe && b->fastShape == 0 && b->typedTree < 0 && typedTreeDecide(b))
             return typedTreeHandler(*this, b);
-        Value l = eval(b->lhs.get());
+        const bool late = operandReadsLate(b, tctx().cur.get());
+        Value l = late ? Value() : eval(b->lhs.get());
         Value r = eval(b->rhs.get());
-        rereadAssigned(b->lhs.get(), l);
+        if (late) l = eval(b->lhs.get()); else rereadAssigned(b->lhs.get(), l);
         if (shadowMaybe) {
             if (Value* f = lexShadowedInfix(name, l, r)) return callCallable(*f, ValueList{l, r});
             // a user multi over core operands, against the built-in it meets
@@ -23348,8 +23394,9 @@ Value Interpreter::evalBinary(Binary* b) {
   armCat:
     if (opEq(op, "~")) {
         // string concat coerces via .Str; honour a user-defined `method Str`/`gist`
-        Value l = eval(b->lhs.get()), r = eval(b->rhs.get());
-        rereadAssigned(b->lhs.get(), l);
+        const bool late = operandReadsLate(b, tctx().cur.get());
+        Value l = late ? Value() : eval(b->lhs.get()), r = eval(b->rhs.get());
+        if (late) l = eval(b->lhs.get()); else rereadAssigned(b->lhs.get(), l);
         if (l.hashKind == "Proxy") l = deproxy(l);
         if (r.hashKind == "Proxy") r = deproxy(r);
         // A user `multi infix:<~>` over core operands meets the built-in here,
@@ -23720,8 +23767,10 @@ Value Interpreter::evalBinary(Binary* b) {
             if (sn->rhs && sn->rhs->kind == NK::ListExpr &&
                 !static_cast<ListExpr*>(sn->rhs.get())->parenned) grouped = true;
         if (!grouped) {
-            Value l = eval(b->lhs.get());
+            const bool late = operandReadsLate(b, tctx().cur.get());
+            Value l = late ? Value() : eval(b->lhs.get());
             Value r = eval(b->rhs.get());
+            if (late) l = eval(b->lhs.get());
             Value out = seqOp(std::move(l), std::move(r), op.back() == '^');
             if (op.front() == '^') out = seqDropSeed(std::move(out));
             // the sequence operator makes a Seq, and a Seq is read once
@@ -24140,9 +24189,10 @@ Value Interpreter::evalBinary(Binary* b) {
         return applyReduce(op, items);
     }
   generic:
-    Value l = eval(b->lhs.get());
+    const bool late = operandReadsLate(b, tctx().cur.get());
+    Value l = late ? Value() : eval(b->lhs.get());
     Value r = eval(b->rhs.get());
-    rereadAssigned(b->lhs.get(), l);
+    if (late) l = eval(b->lhs.get()); else rereadAssigned(b->lhs.get(), l);
     if (opEq(op, "**") && l.natBits() && !l.natFloat && nativeIntPowNegative(l, r, b->rhs.get()))
         return Value::integer(0);
     if (l.natBits() || r.natBits()) {
@@ -25820,7 +25870,22 @@ ValueList Interpreter::evalArgs(const std::vector<ExprPtr>& exprs) {
     // from empty went 1 → 2 → 4, two allocations for every two-argument call
     args.reserve(exprs.size());
     std::vector<std::pair<size_t, Expr*>> assigned;   // (argument, expression) of an assignment (rereadAssigned)
+    LateReads late;                                    // …and of a variable read after the rest (readsLate)
+    auto readPlain = [&](Expr* a) {
+        Value v = eval(a);
+        // a native `str` variable's value goes out marked native (see
+        // VarExpr::nativeStrRead), for `multi f(str)` over `multi f(Str)`
+        if (v.t == VT::Str && a->kind == NK::VarExpr && static_cast<VarExpr*>(a)->nativeStrRead &&
+            v.hashKind.empty() && !v.isAllomorph())
+            v.natFloat = true;
+        return v;
+    };
     for (auto& a : exprs) {
+        if (exprs.size() > 1 && readsLate(exprs, &a - exprs.data(), tctx().cur.get())) {
+            late.add(args.size(), size_t(&a - exprs.data()));
+            args.emplace_back();
+            continue;
+        }
         if (a->kind == NK::RegexLit && !static_cast<RegexLit*>(a.get())->isM) {
             // a regex literal passed as an argument is a Regex object, not a match
             // (an explicit `m//` still matches: `say (m/b/).Str`)
@@ -25857,12 +25922,7 @@ ValueList Interpreter::evalArgs(const std::vector<ExprPtr>& exprs) {
             // its :by named, `f(|\(('a' => 1)))` keeps its Pair positional.
             spreadSlipArg(*this, args, v);
         } else {
-            Value v = eval(a.get());
-            // a native `str` variable's value goes out marked native (see
-            // VarExpr::nativeStrRead), for `multi f(str)` over `multi f(Str)`
-            if (v.t == VT::Str && a->kind == NK::VarExpr && static_cast<VarExpr*>(a.get())->nativeStrRead &&
-                v.hashKind.empty() && !v.isAllomorph())
-                v.natFloat = true;
+            Value v = readPlain(a.get());
             // …and an element of a native array the native it holds (nativeIndexTag)
             if (a->kind == NK::Index && (v.t == VT::Int || v.t == VT::Num) && !v.natBits()) nativeIndexTag(static_cast<Index*>(a.get()), v);
             // A Proxy reaching a routine as an argument is READ: run its FETCH.
@@ -25885,6 +25945,11 @@ ValueList Interpreter::evalArgs(const std::vector<ExprPtr>& exprs) {
         }
     }
     for (auto [k, e] : assigned) rereadAssigned(e, args[k]);
+    for (size_t k = 0; k < late.n; k++) {
+        Value v = readPlain(exprs[late[k].second].get());
+        if (v.t == VT::Hash && v.hashKind == "Proxy" && v.hash()) v = deproxy(v);
+        args[late[k].first] = std::move(v);
+    }
     return args;
 }
 
@@ -29535,7 +29600,8 @@ struct RatLitParts {
             auto* r = static_cast<RangeExpr*>(e);
             Value from = eval(r->from.get());
             Value to = eval(r->to.get());
-            rereadAssigned(r->from.get(), from);   // `($n += 1) .. …`: read once the end has run
+            if (r->from->kind == NK::VarExpr && !quietLeaf(r->to.get()) && containerName(r->from.get())) from = eval(r->from.get());
+            else rereadAssigned(r->from.get(), from);   // `($n += 1) .. …`: read once the end has run
             // a WhateverCODE endpoint curries the whole range: `1..*-1` is a
             // WhateverCode (bare `1..*` stays an infinite Range). Currying is
             // SYNTAX: a WhateverCode a variable, a call or a subscript hands
@@ -29620,7 +29686,8 @@ struct RatLitParts {
                 // not an infix, and stays a Pair — that is the `p->key` branch
                 // below, which never gets here.
                 Value vv0 = pairValueOf(p->value.get());
-                rereadAssigned(p->keyExpr.get(), kv);   // `($n += 1) => …`: the key is read once the value has run
+                if (p->keyExpr->kind == NK::VarExpr && !quietLeaf(p->value.get()) && containerName(p->keyExpr.get())) kv = eval(p->keyExpr.get());
+                else rereadAssigned(p->keyExpr.get(), kv);   // `($n += 1) => …`: the key is read once the value has run
                 // currying is SYNTACTIC: a `*` written there, not a Whatever a
                 // variable happens to hold (`my $k = *; $k => 1` is a Pair)
                 auto fromVar = [](const Expr* x) { return x && x->kind == NK::VarExpr; };
@@ -30045,6 +30112,14 @@ Value Interpreter::eval(Expr* e) {
             auto endlessTail = [](const Value& src) { return isEndlessTailSource(src); };
             auto lazyTailList = [&](const Value& src) { return lazyTailOver(items, src); };
             std::vector<std::pair<size_t, size_t>> assigned;   // (value, item) of an assignment item (rereadAssigned)
+            LateReads late;                                    // …of a variable read after the rest (readsLate)
+            auto readLate = [&] {
+                for (size_t q = 0; q < late.n; q++) {
+                    const auto [k, li] = late[q];
+                    items[k] = evalValueOf(l->items[li].get());
+                    if (items[k].t == VT::Hash && l->items[li]->kind == NK::VarExpr) items[k].itemized = true;   // (as below)
+                }
+            };
             for (size_t li = 0; li < l->items.size(); li++) {
                 auto& it = l->items[li];
                 const bool lastItem = li + 1 == l->items.size();
@@ -30062,7 +30137,7 @@ Value Interpreter::eval(Expr* e) {
                                  : isSlipCall ? static_cast<MethodCall*>(it.get())->inv.get()
                                  : static_cast<Call*>(it.get())->args[0].get();
                         Value sv = eval(se);
-                        if (endlessTail(sv)) return lazyTailList(sv);
+                        if (endlessTail(sv)) { readLate(); return lazyTailList(sv); }
                         // not endless: splice as the ordinary arms below would
                         if (isSlipOp || sv.t == VT::Array || sv.t == VT::Range) {
                             forceLazy(sv);
@@ -30115,6 +30190,7 @@ Value Interpreter::eval(Expr* e) {
                     }
                     items.push_back(v); continue;
                 }
+                if (readsLate(l->items, li, tctx().cur.get())) { late.add(items.size(), li); items.emplace_back(); continue; }
                 {
                     Value v = evalValueOf(it.get()); // a bare /pat/ list element stays a Regex object
                     // a $-scalar element is ITEMIZED: `%h = ($hashitem,)` must not
@@ -30130,6 +30206,7 @@ Value Interpreter::eval(Expr* e) {
                 }
             }
             for (auto [k, li] : assigned) rereadAssigned(l->items[li].get(), items[k]);
+            readLate();
             Value lout = listToArray(items);
             lout.isList = true; // a comma list — parenned or bare — is a List, .WHAT (List)
             if (keepIt) keepListContainers(l, lout);
@@ -30140,8 +30217,30 @@ Value Interpreter::eval(Expr* e) {
             Value a = Value::array();
             a.isList = l->isList; // word-lists are Lists (flatten in list context)
             const bool lone = l->items.size() == 1;
-            struct Held { Value v; ComposerItem shape; bool slipTail; Expr* e; };
+            struct Held { Value v; ComposerItem shape; bool slipTail, late; Expr* e; };
             std::vector<Held> held;   // the items from the first assignment on (rereadAssigned)
+            // A `$` variable read late keeps its place and is composed into it
+            // once the rest has run: one element, or what a Slip in it holds.
+            // Last to first, so a Slip moves no place still to be filled.
+            LateReads late;
+            auto fillLate = [&] {
+                for (size_t k = late.n; k-- > 0; ) {
+                    Expr* x = l->items[late[k].second].get();
+                    const size_t at = late[k].first, had = a.arr()->size();
+                    composeArrayItem(a, evalValueOf(x), ComposerItem{NK::VarExpr, '$', false, 0}, false, l->fromCommaList, false);
+                    auto& els = *a.arr();
+                    if (els.size() == had + 1) {
+                        Value last = std::move(els.back());
+                        els.pop_back();
+                        els[at] = std::move(last);
+                        continue;
+                    }
+                    std::rotate(els.begin() + at, els.begin() + at + 1, els.end());   // the place kept, to the end and off
+                    els.pop_back();
+                    std::rotate(els.begin() + at, els.begin() + (had - 1), els.end());
+                }
+                late.n = 0;
+            };
             for (auto& it : l->items) {
                 // what the composer's rule asks of the way an item is written (composeArrayItem)
                 ComposerItem shape{it->kind, 0, false, 0};
@@ -30155,17 +30254,26 @@ Value Interpreter::eval(Expr* e) {
                 const bool slipTail = &it == &l->items.back() && !lone && !a.isList && shape.unary == '|';
                 // an element is a VALUE: a bare `/pat/` in `["a", /b+/, 4]` is the
                 // Regex itself, not an immediate match against $_
-                Value v = slipTail ? eval(static_cast<Unary*>(it.get())->operand.get()) : evalValueOf(it.get());
-                // an assignment answers its container, read once the rest has run:
-                // from there on every item is evaluated first and composed after
-                if (!held.empty() || (&it != &l->items.back() && (it->kind == NK::Assign || it->kind == NK::MethodCall) &&
-                                      assignRereadTarget(it.get()))) {
-                    held.push_back({std::move(v), shape, slipTail, it.get()});
+                const bool putOff = readsLate(l->items, &it - l->items.data(), tctx().cur.get());
+                if (putOff && held.empty() && it->kind == NK::VarExpr) {
+                    late.add(a.arr()->size(), &it - l->items.data());
+                    a.arr()->push_back(Value());
                     continue;
                 }
+                Value v = putOff ? Value() : slipTail ? eval(static_cast<Unary*>(it.get())->operand.get()) : evalValueOf(it.get());
+                // an assignment answers its container, read once the rest has run:
+                // from there on every item is evaluated first and composed after
+                if (!held.empty() || putOff || (&it != &l->items.back() && (it->kind == NK::Assign || it->kind == NK::MethodCall) &&
+                                      assignRereadTarget(it.get()))) {
+                    if (held.empty()) held.reserve(l->items.size());
+                    held.push_back({std::move(v), shape, slipTail, putOff, it.get()});
+                    continue;
+                }
+                if (slipTail && late.n) fillLate();
                 if (composeArrayItem(a, std::move(v), shape, lone, l->fromCommaList, slipTail)) return a;
             }
-            for (auto& h : held) rereadAssigned(h.e, h.v);
+            if (late.n) fillLate();
+            for (auto& h : held) { if (h.late) h.v = evalValueOf(h.e); else rereadAssigned(h.e, h.v); }
             for (auto& h : held)
                 if (composeArrayItem(a, std::move(h.v), h.shape, lone, l->fromCommaList, h.slipTail)) return a;
             return a;

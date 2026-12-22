@@ -22,6 +22,7 @@
 #include "Jit.h"
 #include "Ast.h"
 #include "Interpreter.h"
+#include "HeldPlaces.h"
 #include "Value.h"
 #include "cnp/CnpAbi.h"
 #include "cnp/CnpEmit.h"
@@ -1571,9 +1572,10 @@ int Lower::expr(Expr* e) {
                 const std::string& in = static_cast<VarExpr*>(m->inv.get())->name;
                 if (!in.empty() && (in[0] == '@' || in[0] == '%')) sig = in[0];
             }
-            auto bind = [&](Expr* x, const std::string& nm) -> std::unique_ptr<VarExpr> {
+            std::vector<std::pair<Expr*, int>> late;   // (variables read once the arguments after them have run: variableReadLate)
+            auto bind = [&](Expr* x, const std::string& nm, bool putOff = false) -> std::unique_ptr<VarExpr> {
                 int r = temp();
-                exprInto(x, r);
+                if (putOff) late.emplace_back(x, r); else exprInto(x, r);
                 cs.argRegs.push_back(r);
                 cs.argNames.push_back(nm);
                 cs.argNat.push_back(argNatOf(x));
@@ -1603,9 +1605,10 @@ int Lower::expr(Expr* e) {
             } else cs.msynth->inv = bind(m->inv.get(), std::string(1, sig) + "__cnp_inv");
             if (bad()) return 0;
             for (size_t k = 0; k < m->args.size(); k++) {
-                cs.msynth->args.push_back(bind(m->args[k].get(), "$__cnp_arg" + std::to_string(k)));
+                cs.msynth->args.push_back(bind(m->args[k].get(), "$__cnp_arg" + std::to_string(k), variableReadLate(m->args, k)));
                 if (bad()) return 0;
             }
+            for (auto& [x, r] : late) { exprInto(x, r); if (bad()) return 0; }
             int d = temp();
             // `$obj.name` with nothing else about it may be an accessor: the
             // slot answers, or the call behind it does
@@ -1632,12 +1635,15 @@ int Lower::expr(Expr* e) {
                 if (it != inl->end() && it->second->ci().params && it->second->ci().params->size() == c->args.size()) {
                     const Callable& cb = *it->second;
                     std::map<std::string, int> ps;
+                    std::vector<std::pair<Expr*, int>> late;   // (read once the arguments after them have run)
                     for (size_t k = 0; k < c->args.size(); k++) {
                         int r = temp();
-                        exprInto(c->args[k].get(), r);
+                        if (variableReadLate(c->args, k)) late.emplace_back(c->args[k].get(), r);
+                        else exprInto(c->args[k].get(), r);
                         if (bad()) return 0;
                         ps[(*cb.ci().params)[k].name] = r;
                     }
+                    for (auto& [x, r] : late) { exprInto(x, r); if (bad()) return 0; }
                     scopes.push_back(std::move(ps));
                     auto* body = static_cast<ExprStmt*>((*cb.ci().body)[0].get())->e.get();
                     int r = expr(body);
@@ -1650,11 +1656,14 @@ int Lower::expr(Expr* e) {
             cs.synth->name = c->name;
             cs.synth->parenned = c->parenned;
             cs.synth->line = c->line;
+            std::vector<std::pair<Expr*, int>> late;
             for (size_t k = 0; k < c->args.size(); k++) {
-                // each argument into a temp of its own: a later argument that
-                // writes a variable (`f($i, $i++)`) must not change an earlier one
+                // each argument into a temp of its own; a variable is its
+                // container, so one a later argument may write (`f($i, $i++)`)
+                // is read once they have all run (variableReadLate)
                 int r = temp();
-                exprInto(c->args[k].get(), r);
+                if (variableReadLate(c->args, k)) late.emplace_back(c->args[k].get(), r);
+                else exprInto(c->args[k].get(), r);
                 if (bad()) return 0;
                 std::string nm = "$__cnp_arg" + std::to_string(k);
                 cs.argRegs.push_back(r);
@@ -1664,6 +1673,7 @@ int Lower::expr(Expr* e) {
                 ve->line = c->line;
                 cs.synth->args.push_back(std::move(ve));
             }
+            for (auto& [x, r] : late) { exprInto(x, r); if (bad()) return 0; }
             int d = temp();
             int root = -1;
             if (c->name == "sqrt" && c->args.size() == 1) {

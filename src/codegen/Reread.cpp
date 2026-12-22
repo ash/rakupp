@@ -5,6 +5,7 @@
 // functions, kept apart from Codegen.cpp, which is at its size ceiling
 // (tools/source-helpers/budget.txt).
 #include "../Ast.h"
+#include "../HeldPlaces.h"
 #include "../AsciiCtype.h"
 #include "../CodegenElem.h"
 #include <functional>
@@ -15,6 +16,46 @@
 namespace rakupp {
 
 Expr* assignRereadTarget(Expr* e);   // InterpreterCore.cpp: the target, or null
+
+// A plain variable is its container too, read once the items after it have run:
+// `f($x, bump($x))` (readsLate in InterpreterCore.cpp, the same names). `code`
+// is what was emitted for the item: a sigilless name counts when it is a C++
+// variable, not a call.
+static bool containerItem(const Expr* e, const std::string& code) {
+    if (e->kind == NK::Pair && !static_cast<const PairExpr*>(e)->keyExpr) e = static_cast<const PairExpr*>(e)->value.get();
+    if (!e) return false;
+    while (e->kind == NK::ListExpr && static_cast<const ListExpr*>(e)->parenned && static_cast<const ListExpr*>(e)->items.size() == 1)
+        e = static_cast<const ListExpr*>(e)->items[0].get();
+    if (e->kind == NK::NameTerm) return code.find('(') == std::string::npos;
+    return containerName(e);
+}
+bool lateItem(const std::vector<ExprPtr>& items, size_t i, const std::string& code) {
+    for (size_t j = i + 1; j < items.size(); j++)
+        if (!quietLeaf(items[j].get())) return containerItem(items[i].get(), code);
+    return false;
+}
+
+// `open` items `close`, as an expression of type `type`. With a late item among
+// them the others are held in locals first, in order, and the late ones read
+// where the whole is built.
+std::string lateItems(const std::vector<ExprPtr>& items, std::vector<std::string> codes, const char* type,
+                      const std::string& open, const std::string& close) {
+    std::string pre;
+    bool any = false;
+    for (size_t i = 0; i < items.size() && !any; i++) any = lateItem(items, i, codes[i]);
+    std::string s;
+    for (size_t i = 0; i < codes.size(); i++) {
+        const NK k = items[i]->kind;
+        if (any && k != NK::IntLit && k != NK::StrLit && k != NK::NumLit && !lateItem(items, i, codes[i])) {
+            const std::string h = "__a" + std::to_string(i);
+            pre += " Value " + h + " = (" + codes[i] + ");";
+            codes[i] = "std::move(" + h + ")";
+        }
+        s += (i ? ", " : "") + codes[i];
+    }
+    s = open + s + close;
+    return pre.empty() ? s : std::string("([&]()->") + type + "{" + pre + " return " + s + "; }())";
+}
 
 // A method that takes values out of a Seq and neither answers the Seq itself
 // nor hands it to the program: `$t.words.elems` reads a Seq nobody else can, so
@@ -91,8 +132,8 @@ std::string rereadHold(const std::vector<ExprPtr>& items, size_t i, const std::s
                        const std::function<std::string(Expr*)>& read) {
     bool needed = false;
     for (size_t k = 0; k + 1 < items.size(); k++)
-        if (assignOperand(items[k].get()) && assignRereadTarget(items[k].get())) needed = true;
-    if (!needed) return code;
+        if ((assignOperand(items[k].get()) && assignRereadTarget(items[k].get())) || lateItem(items, k, "")) needed = true;
+    if (!needed || lateItem(items, i, code)) return code;   // (a late one: read where it is composed)
     const std::string h = "__h" + std::to_string(i);
     pre += " Value " + h + " = (" + code + ");";
     if (i + 1 == items.size())
@@ -138,10 +179,17 @@ static int argumentRuns(const std::string& c) {
 // and `@q.shift - @q.shift` compiled there took its operands the wrong way
 // round. A braced list has an order, so where the order can show, the arguments
 // go into one (RtInOrder, Interpreter.h) and from there to the call.
-std::string inOrder(const std::string& call, const std::vector<std::string>& args) {
+// A call that takes its arguments by value (`byValue`) would copy a variable
+// before a later argument changed it; through the list it is copied after.
+std::string inOrder(const std::string& call, const std::vector<std::string>& args, bool byValue) {
     int acting = 0, seen = 0;
-    for (auto& a : args) { const int r = argumentRuns(a); acting += r == 2; seen += r > 0; }
-    const bool ordered = acting && seen > 1;
+    bool name = false, changed = false;   // a variable alone, and something acting after one
+    for (auto& a : args) {
+        const int r = argumentRuns(a); acting += r == 2; seen += r > 0;
+        changed = changed || (name && r == 2);
+        name = name || (r == 0 && !a.empty() && (ascii::isalpha((unsigned char)a[0]) || a[0] == '_') && a.find_first_of("(:") == std::string::npos);
+    }
+    const bool ordered = acting && (seen > 1 || (byValue && changed));
     std::string out, params, list;
     for (char ch : call) {
         const size_t k = (size_t)ch;
@@ -157,12 +205,23 @@ std::string inOrder(const std::string& call, const std::vector<std::string>& arg
     return "RtInOrder{" + list + "}([&](" + params + ") -> decltype(auto) { return " + out + "; })";
 }
 
+// A routine called with its arguments as they are (-O). A late variable goes
+// straight into the call, after the locals that hold the rest.
+std::string directCall(const std::string& fn, const std::vector<ExprPtr>& args, const std::function<std::string(Expr*)>& arg,
+                       const std::string& boxed) {
+    std::vector<std::string> cs;
+    for (auto& a : args) cs.push_back(arg(a.get()));
+    for (size_t i = 0; i < args.size(); i++)
+        if (lateItem(args, i, cs[i])) return lateItems(args, cs, "Value", fn + "(", ")");
+    return inOrder(fn, args.size(), [&](size_t i) { return cs[i]; }, boxed);
+}
+
 std::string inOrder(const std::string& fn, size_t n, const std::function<std::string(size_t)>& arg, const std::string& boxed) {
     if (n > 8) return fn + "(" + boxed + ")";   // (byte 9 is a tab, no place for an argument)
     std::string call = fn + "(";
     std::vector<std::string> args;
     for (size_t i = 0; i < n; i++) { args.push_back(arg(i)); call += (i ? ", " : "") + std::string(1, (char)(i + 1)); }
-    return inOrder(call + ")", args);
+    return inOrder(call + ")", args, true);
 }
 
 }  // namespace rakupp
