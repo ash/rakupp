@@ -3220,6 +3220,25 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
         }
         if (anySub && !anyBegin && !hoistedForInit) hoistSubs(prog->stmts);
     }
+    // a stub completed further down (`my class S { ... }; S.new; class S {…}`)
+    // is the completed type in between, as in a block: the completion is noted
+    // as pending, and the stub builds it in its place
+    {
+        std::set<std::string> stubs; bool completes = false;
+        for (auto& st : prog->stmts) {
+            if (!st || st->kind != NK::ClassDecl) continue;
+            auto* cd = static_cast<ClassDecl*>(st.get());
+            if (cd->isAugment || cd->nameExpr || cd->name.empty()) continue;
+            if (cd->isStubDecl) stubs.insert(cd->name);
+            else if (stubs.count(cd->name)) completes = true;
+        }
+        if (completes)
+            for (auto& st : prog->stmts)
+                if (st && st->kind == NK::ClassDecl) {
+                    auto* cd = static_cast<ClassDecl*>(st.get());
+                    if (!cd->isAugment && !cd->nameExpr && !cd->name.empty()) notePendingType(cd);
+                }
+    }
     Value last = Value::nil();   // an empty unit is Nil, as an empty block is
     // the EVAL is a scope of its own for `temp`: `EVAL 'temp $x; ++$x'` leaves
     // $x as it found it
