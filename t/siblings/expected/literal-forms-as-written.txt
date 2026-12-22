@@ -1,0 +1,7 @@
+=== what-an-rx-takes
+| x=Adverb x(2)=Adverb 2x=Adverb g=Adverb global=Adverb nth(2)=Adverb 2nd=Adverb 1st=Adverb c=Adverb continue=Adverb p=Adverb pos=Adverb ov=Adverb overlap=Adverb ex=Adverb exhaustive=Adverb i=ok s=ok r=ok m=ok ignorecase=ok sigspace=ok ratchet=ok ignoremark=ok bytes=Adverb codes=Adverb a=Adverb ii=Adverb mm=Adverb ss=Adverb samecase=Adverb aa=Adverb foo=Adverb !i=ok !s=ok 
+| m:x(2)=ok m:2x=ok m:g=ok m:nth(2)=ok m:2nd=ok m:ov=ok m:ex=ok m:c=ok m:p(0)=ok 
+| Adverb mm not allowed on rx
+| (｢a｣ ｢a｣)
+| bbaa
+[exit 0]

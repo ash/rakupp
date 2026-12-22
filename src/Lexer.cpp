@@ -2811,9 +2811,12 @@ bool Lexer::tryQuoteForm(Token& out) {
     // `open`/`close` are the delimiters as written, a repeated run whole.
     auto quoteFormTail = [&](const std::string& raw, const std::string& open,
                              const std::string& close) -> bool {
-        // `q:x/…/` and `qq:x/…/` are the adverb spellings of qx and qqx
-        if (isExec || adverbs.find(":x ") != std::string::npos ||
-            adverbs.find(":exec ") != std::string::npos) { // qx = literal command, qqx = interpolated command
+        // `q:x/…/` and `qq:x/…/` are the adverb spellings of qx and qqx —
+        // of the plain quotes only: on a regex or a substitution `:x` is a
+        // count (`s:x(2)/a/b/`), or no adverb at all (`rx:x/a/` is refused
+        // below), and never a shell command
+        if (isExec || ((w == "q" || w == "qq" || w == "Q") &&
+                       (adverbs.find(":x ") != std::string::npos || adverbs.find(":exec ") != std::string::npos))) { // qx = literal command, qqx = interpolated command
             // single-quote semantics for qx / q:x (`\\` is one backslash);
             // Qx keeps every backslash, qqx unescapes when it interpolates
             std::string cmd = raw;
@@ -3605,6 +3608,15 @@ bool Lexer::tryQuoteForm(Token& out) {
                                               adverbs[e] == '-'))
                     e++;
                 std::string name = adverbs.substr(nameStart, e - nameStart);
+                // an rx// drives no match, so it takes only what shapes the
+                // pattern — `:i`, `:s`, `:r`, `:m` and their long names (and
+                // `:P5`, which Rakudo refuses there but this engine keeps);
+                // `rx:x/a/`, `rx:2nd/a/` and `rx:samecase/a/` are refused
+                if (w == "rx" && !name.empty() &&
+                    !(name == "i" || name == "ignorecase" || name == "s" || name == "sigspace" || name == "r" ||
+                      name == "ratchet" || name == "m" || name == "ignoremark" || name == "P5" || name == "Perl5"))
+                    throw ParseError("Adverb " + name + " not allowed on rx", line_, "X::Syntax::Regex::Adverb",
+                                     {{"adverb", name}, {"construct", w}});
                 if (name.empty() || (nameStart > ns && (name == "st" || name == "nd" || name == "rd" ||
                                                         name == "th" || name == "x"))) continue;
                 if (!kKnown.count(name))

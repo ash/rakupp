@@ -1,0 +1,7 @@
+# Literal forms read as Rakudo reads them: a number in `\c[…]` in any
+# radix, a colon-radix or underscored number in `< >`, a quote word
+# tight after a prefix `|`, the adverbs an rx takes (and that `:x` on a
+# regex is never a shell command), and a regex statement sunk in EVAL.
+# Class: each form had one spelling handled and its siblings not.
+=== what-an-rx-takes
+for <x x(2) 2x g global nth(2) 2nd 1st c continue p pos ov overlap ex exhaustive i s r m ignorecase sigspace ratchet ignoremark bytes codes a ii mm ss samecase aa foo !i !s> -> $a { print "$a=", ((try EVAL "rx:$a/a/; 'ok'") // $!.^name.subst('X::Syntax::Regex::','')), " " }; say ""; for <x(2) 2x g nth(2) 2nd ov ex c p(0)> -> $a { print "m:$a=", ((try EVAL "my \$_ = 'aaa'; m:$a/a/; 'ok'") // $!.^name), " " }; say ""; say (try EVAL q[rx:mm/a/; "ok"]) // $!.message; $_ = "aaaa"; say m:x(2)/a/; say (S:x(2)/a/b/)
