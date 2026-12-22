@@ -1,0 +1,17 @@
+# A Range's ends are the objects it was given, and its elements come from
+# them: an end past int64 or at its edge, a fractional end beside a star,
+# a whole start written as a Rat or a Num, a role mixed into the range, and
+# words of one length, each position over its own range.
+# Class: every reader took the saturated integer fields for the ends.
+=== big-start-lists
+my $a = 100000000000000000000; say ($a..Inf)[^3]; say ($a..*)[^2]; say ($a^..Inf).head(2); say (9223372036854775806..Inf)[^3]; say ($a..$a+2).list; say ($a..$a+2).reverse; say ($a..$a+2).map(* - $a); say (-$a..-$a+2).list; say ($a..^($a+3)).Array; say (-$a..Inf)[^2]; say ($a..Inf).skip(1).head; say ($a..*).is-lazy, ($a..$a+1).is-lazy; say ($a..Inf)[5]; say ($a ^..^ $a+3).list; say ($a^..Inf).min
+=== edge-start
+my $a = 9223372036854775807; say ($a ^.. Inf)[41]; say ($a..*)[^3]; say ($a..Inf)[41]; say ($a..*).is-lazy, ($a..*).infinite; say (try ($a..*).elems) // "fail"; say ($a..*).raku; say ($a..$a+5).infinite; my @s; @s.push($_) for $a..$a+2; say @s; say 3 ~~ ($a..*)
+=== star-and-a-big-or-fractional-end
+my $b = -10**20; say (*..$b).raku, " ", (*..$b).max, " ", $b - 1 ~~ (*..$b); for "..", "^..", "..^", "^..^" -> $o { my $d = EVAL("*$o 2.5"); print $d.raku, " ", $d.min, " ", $d.max, " ", 2.3 ~~ $d, " ", 2.5 ~~ $d, "; " }; say ""; my $e = EVAL("* .. 2.5e0"); say $e.raku, " ", $e.max.raku; say (2.5^..*).min, " ", (2.5^..*).head, " ", (1^..*).min
+=== whole-start-sums
+say (1.0..^10.5).sum.raku, " ", (1.0..^10.0).sum.raku, " ", (1.5..4).sum.raku, " ", (1.0..4.5e0).sum.raku, " ", (1e0^..4e0).sum.raku, " ", (1..4.5).sum.raku, " ", (1..4e0).sum.raku, " ", sum(1.0..10.0).raku, " ", (7.0..3.0).sum.raku, " ", (0.5..3).sum.raku, " ", (-5e0..^5e0).sum.raku, " ", (3.0..(10**30).Rat).sum
+=== a-mixin-through-arithmetic
+role Meows { method meow { "meow" } }; my $r = (2..5) but Meows; for $r + 5, 5 + $r, $r - 2, $r − 2, $r * 2, 2 * $r, $r × 2, $r / 2, $r ÷ 2 -> $s { print $s.raku, " ", $s.?meow, " ", $s.WHAT.^name, " ", $s.min, "; " }; say ""
+=== words-of-one-length
+say ("aa".."ba").List; say ("ab".."bc").List; say ("az".."ba").elems; say ("ba".."aa").List; say ("a1".."b3").List; say ("aa"..^"ac").List; say ("aa"^.."ba").List; say ("a".."ab").List; say ("Y".."AB").List; say ("ab"..^"bc").List; say ("ab"^..^"bc").List; say ("aa"..^"aa").List; say ("aα".."bγ").List; say ("a!".."b!").List; my @a; @a.push($_) for "ab".."ba"; say @a; say ("ab".."ba")[2], " ", ("ab".."ba").reverse

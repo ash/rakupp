@@ -2416,6 +2416,38 @@ Value Interpreter::rtGather(Value blockClosure) {
     return arr;
 }
 
+// Same-length endpoints walk EACH POSITION over its own range, the rightmost
+// fastest: '000' ... '077' is the octal digits, 'az' ... 'bc' runs z→c
+// downwards under a→b (Rakudo's RangeIter over the chars). `out` already holds
+// `cur`; what follows it is pushed. The `...` sequence and a Str range both
+// walk words of one length this way.
+static void strPositionsCross(const std::string& cur, const std::string& end, bool exclusive, Value& out) {
+    auto cps = [](const std::string& x) {
+        std::vector<uint32_t> v;
+        for (size_t i = 0; i < x.size();) {
+            unsigned char c = x[i]; int n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : 4;
+            v.push_back(u8FirstCp(x.substr(i, n))); i += n;
+        }
+        return v;
+    };
+    std::vector<uint32_t> a = cps(cur), b = cps(end), at = a;
+    const size_t SCAPR = 1000000;
+    for (;;) {
+        // odometer step, rightmost position first
+        size_t k = at.size();
+        while (k-- > 0) {
+            if (at[k] != b[k]) { at[k] += a[k] <= b[k] ? 1 : (uint32_t)-1; break; }
+            at[k] = a[k];
+            if (k == 0) { k = (size_t)-1; break; }
+        }
+        if (k == (size_t)-1) break;
+        std::string sv; for (uint32_t cp : at) sv += cpToU8(cp);
+        if (sv == end && exclusive) break;
+        out.arr()->push_back(Value::str(sv));
+        if (sv == end || out.arr()->size() >= SCAPR) break;
+    }
+}
+
 Value Interpreter::seqOp(Value l, Value r, bool exclusive) {
     // The sequence operator, callable from both evalBinary and native codegen:
     // seed list [, generator closure] ... endpoint|*|Code.
@@ -2555,30 +2587,7 @@ Value Interpreter::seqOp(Value l, Value r, bool exclusive) {
             // rightmost fastest: '000' ... '077' is the octal digits, 'az' ... 'bc'
             // runs z→c downwards under a→b (Rakudo's RangeIter over the chars)
             if (u8CpLen(cur) == u8CpLen(end) && u8CpLen(cur) > 1) {
-                auto cps = [](const std::string& x) {
-                    std::vector<uint32_t> v;
-                    for (size_t i = 0; i < x.size();) {
-                        unsigned char c = x[i]; int n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : 4;
-                        v.push_back(u8FirstCp(x.substr(i, n))); i += n;
-                    }
-                    return v;
-                };
-                std::vector<uint32_t> a = cps(cur), b = cps(end), at = a;
-                const size_t SCAPR = 1000000;
-                for (;;) {
-                    // odometer step, rightmost position first
-                    size_t k = at.size();
-                    while (k-- > 0) {
-                        if (at[k] != b[k]) { at[k] += a[k] <= b[k] ? 1 : (uint32_t)-1; break; }
-                        at[k] = a[k];
-                        if (k == 0) { k = (size_t)-1; break; }
-                    }
-                    if (k == (size_t)-1) break;
-                    std::string sv; for (uint32_t cp : at) sv += cpToU8(cp);
-                    if (sv == end && exclusive) break;
-                    out.arr()->push_back(Value::str(sv));
-                    if (sv == end || out.arr()->size() >= SCAPR) break;
-                }
+                strPositionsCross(cur, end, exclusive, out);
                 return out;
             }
             const size_t SCAP = 1000000;
@@ -3163,10 +3172,9 @@ Value Interpreter::seqDropSeed(Value seq) {
 // `'aa' .. 'bb'` — a MULTI-character string range, as an eager list.
 //
 // Rakudo does not climb by succ here at all: it delegates to the `...` sequence
-// machinery, which cross-products the character positions, so ('ab'..'ba') is
-// ("ab","aa","bb","ba") and not the 26-element succ chain we produce. That is a
-// separate (large) piece of work; what this function owns is the part that is
-// not about ORDER — when the range is EMPTY, and never running away.
+// machinery, which cross-products the character positions of words of one
+// length, so ('ab'..'ba') is ("ab","aa","bb","ba") (strPositionsCross); 6.e's
+// climbs by succ. The rest is about when the range is EMPTY, and never running away.
 //
 //   * the emptiness guard is a plain whole-string compare of the RAW endpoints,
 //     `min gt max`. It used to be length-first, so ("Y".."AB") yielded Y Z AA AB
@@ -3187,6 +3195,16 @@ Value strRangeList(const std::string& min, const std::string& to, bool exFrom, b
     const std::string from = exFrom ? strSucc(min) : min;
     if (from == to) { if (!exTo) arr.arr()->push_back(Value::str(from)); return arr; }
     if (from > to) return arr;
+    // Words of one length vary each position over its own range, as Rakudo's
+    // range does by its `...` sequence: ('aa'..'ba') is ("aa", "ba") and
+    // ('az'..'ba') runs z down to a under a to b. Rakudo's walk keeps the end
+    // even under `..^` once the ends differ: ('ab'..^'bc') is ab ac bb bc.
+    // (Under 6.e it climbs by succ, as below: ('az'..'bc') is az ba bb bc.)
+    if (u8CpLen(from) == u8CpLen(to) && u8CpLen(from) > 1 && !(g_revInterp && g_revInterp->sixE())) {
+        arr.arr()->push_back(Value::str(from));
+        strPositionsCross(from, to, false, arr);
+        return arr;
+    }
     const long long endLen = u8CpLen(to);
     // The SEED is emitted whatever its length; it is each SUCCESSOR that is tested,
     // against BOTH the endpoint and the endpoint's length. ('aa'..'b') is therefore

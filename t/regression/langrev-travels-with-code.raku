@@ -7,10 +7,8 @@
 # sqrt too — even on lines above the `use`. Deliberate divergence, recorded in
 # docs/dev/plans/6E-PLAN.md.
 #
-# Not asserted here: ("az".."bc") still gives 4 elements under 6.d where Rakudo
-# gives 52. 6.d's answer is a per-position cross product, an algorithm this
-# engine does not have (the succ chain it uses is 6.e's), so there is nothing to
-# gate yet. Tracked in the plan.
+# ("az".."bc") is 48 elements under 6.d, a per-position cross product, and 4
+# under 6.e, the succ chain: the 6.d program below asks for both.
 #
 # Contract: exit 0 + last line PASS.
 my @fail;
@@ -34,11 +32,13 @@ use SixERev;
 say sixe-sqrt(-4);
 say sixe-range();
 say (-4).sqrt;
+say ("az".."bc").elems;
 MAIN
 
 my @out = run($*EXECUTABLE, ~$main, :out).out.slurp(:close).lines;
 check @out[0], '0+2i',        'a 6.e module keeps 6.e semantics when a 6.d program calls it';
 check @out[1], 'az,ba,bb,bc', 'including the ones that are not about numbers';
+check @out[3], '48',          'and the 6.d program keeps its own word ranges';
 check @out[2], 'NaN',         'the 6.d mainline is not infected by loading a 6.e module';
 
 $dir.add($_).unlink for <SixERev.rakumod main.raku>;
