@@ -19408,6 +19408,9 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         long long a = bitwiseInt(l), b = bitwiseInt(r);
         return Value::integer(op[1] == '&' ? (a & b) : op[1] == '|' ? (a | b) : (a ^ b));
     }
+    // (a whole Num past int64 shifts as its Int: `1e19 +< 2` saturated at int64's top)
+    if ((opEq(op, "+<") || opEq(op, "+>")))
+        if (Value bi; bigNumAsInt(l, bi)) return applyArith(op, bi, r);
     if (opEq(op, "+<")) { // escalate to BigInt when the result would overflow long long
         bitwiseInt(l); long long sh = shiftCount(r);
         if (sh == LLONG_MIN) return l;   // (-sh is itself: the arms called each other for good; Rakudo answers l)
@@ -24283,6 +24286,7 @@ Value rtPrefixBitNot(const Value& v) {
     // bitwise NOT: -(x+1), exact at any width (SHA-512's Ch reads +^ of a
     // top-bit-set 64-bit word — ~strictInt saturated it to LLONG_MIN and the
     // digest was garbage)
+    if (Value bi; bigNumAsInt(v, bi)) return rtPrefixBitNot(bi);   // (a whole Num past int64 is its Int)
     if (v.big()) {
         BigInt res = BigInt(0) - (*v.big() + BigInt(1));
         return res.fitsLL() ? Value::integer(res.toLL()) : Value::bigint(res);
@@ -25555,6 +25559,7 @@ Value Interpreter::evalUnary(Unary* u) {
             if (opEq(op, "|")) return slipOf(b);
             if (opEq(op, "i")) return I.postfixIPub(b);
             if (opEq(op, "+^")) { // bitwise NOT: -(x+1), exact at any width
+                if (Value bi; bigNumAsInt(b, bi)) return rtPrefixBitNot(bi);
                 if (b.big()) {
                     BigInt res = BigInt(0) - (*b.big() + BigInt(1));
                     return res.fitsLL() ? Value::integer(res.toLL()) : Value::bigint(res);
