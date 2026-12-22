@@ -47,3 +47,11 @@
 | (｢a｣ ｢a｣)
 | bbaa
 [exit 0]
+=== a-sunk-regex-in-an-eval-matches
+| ab
+| bc
+| c
+| died: x
+| [1 2 3]
+| b
+[exit 0]

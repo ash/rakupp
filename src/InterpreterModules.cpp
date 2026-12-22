@@ -3306,9 +3306,12 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
         // reads this very message to keep such a block quiet).
         const bool ownedOutside = mainlinePH && tctx().curLoopFrame != ExecContext::kNoFrame;
         predeclareStmt(s.get());   // the declaration is in scope for its own initialiser
+        // a statement before the last is SUNK, as in any unit: `/a./;` matches
+        // `$_` there (a user EVAL; an internal reparse keeps every value)
+        const bool sunk = mainlinePH && &s != &prog->stmts.back();
         if (snippetStep(ownedOutside, last, [&]() -> int {
-                if (!unitCatch) { last = exec(s.get()); return 0; }
-                try { last = exec(s.get()); }
+                if (!unitCatch) { last = exec(s.get(), sunk); return 0; }
+                try { last = exec(s.get(), sunk); }
                 catch (RakuError& e) {
                     int r = 2;
                     switch (catchSeen(unitCatchReg.serial, e)) {
