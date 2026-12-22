@@ -1,0 +1,42 @@
+# A variable in a regex may be named with its package, `$M::s` or `@M::list`,
+# and is then the variable code would read under that name: a module's, a
+# class's or a package's `our`, a nested package's, one through OUR:: or
+# GLOBAL::. Each form of the atom reads it: bare, `<$…>` and `<@…>`, aliased,
+# inside double quotes, quantified, in a token, `s///` and `rx`. Here such a
+# name matched nothing: the interpolation passes read it up to the `::` and
+# looked the rest up as a lexical. A replacement read them the same way
+# (`s/a/$M::s/` gave "::s"); an array there takes a `.method()` as a scalar
+# does, and with neither that nor a subscript is text, as in any qq string.
+# The class: a variable in a pattern is found as code finds it, whatever its name.
+=== a-module-s-our
+module M { our @list = <m n>; our $s = "v"; }; say "n" ~~ /@M::list/; say "v" ~~ /$M::s/; say "zv" ~~ / z $M::s /
+=== kebab-names
+module M { our $s-x = "w"; our @l-y = <p q>; }; say "w" ~~ /$M::s-x/; say "q" ~~ /@M::l-y/
+=== a-nested-package
+module M { module N { our $deep = "d"; our @deep-a = <e f> } }; say "d" ~~ /$M::N::deep/; say "f" ~~ /@M::N::deep-a/
+=== a-class-and-a-package
+class C { our $cs = "c"; our @ca = <g h> }; package P { our $ps = "z" }; say "c" ~~ /$C::cs/; say "h" ~~ /@C::ca/; say "z" ~~ /$P::ps/
+=== our-and-global
+our $top = "t"; our @top-a = <i j>; say "t" ~~ /$OUR::top/; say "j" ~~ /@OUR::top-a/; say "t" ~~ /$GLOBAL::top/
+=== quantified
+module M { our @list = <m n>; our $s = "ab"; }; say "nmn" ~~ /@M::list+/; say "-abab" ~~ /$M::s+/
+=== the-assertion-forms
+module M { our @list = <m n+>; our $s = "v+"; }; say "xvv" ~~ /x <$M::s>/; say "mnn" ~~ /<@M::list>+/
+=== aliased
+module M { our @list = <m n>; our $s = "v"; }; say "v" ~~ /<w=$M::s>/; say ~$<w>; say "n" ~~ /<w=@M::list>/; say ~$<w>
+=== in-double-quotes
+module M { our $s = "v"; }; say "av" ~~ /a "$M::s"/; say "a v" ~~ /a " $M::s"/
+=== in-a-token
+module M { our @list = <m n>; our $s = "v"; }; grammar G { token TOP { $M::s @M::list } }; say G.parse("vm"); my token t { $M::s+ }; say "vv" ~~ /<t>/
+=== substitution-and-rx
+module M { our $s = "v"; }; my $str = "v-v"; $str ~~ s/$M::s/Q/; say $str; say S:g/$M::s/R/ given "v-v"; say "v" ~~ rx/$M::s/; say "xv" ~~ m/x $M::s/
+=== a-value-set-later
+module M { our $s = "a"; }; my @r; for <a b> -> $w { $M::s = $w; @r.push: ("b" ~~ /$M::s/).Bool }; say @r
+=== a-regex-held-in-it
+module M { our $r = rx/\d+/; }; say "a12" ~~ /a $M::r/; say "a12" ~~ /a <$M::r>/
+=== a-name-nothing-declares
+module M { }; say "x" ~~ /x $M::nope/; say "x" ~~ /x @M::nope/
+=== in-a-replacement
+module M { our $s = "v"; our @a = <x y>; }; my $t = "a-a"; $t ~~ s/a/$M::s/; say $t; $t = "a-a"; $t ~~ s:g/a/@M::a[]/; say $t; $t = "a"; $t ~~ s/a/$M::s.uc()/; say $t; $t = "a"; $t ~~ s/a/@M::a[0]/; say $t; say S/a/<$M::s>/ given "a"; our $ot = "o"; say S/a/$OUR::ot/ given "a"
+=== an-array-in-a-replacement
+my @b = <x y>; my $t = "a"; $t ~~ s/a/@b/; say $t; $t = "a"; $t ~~ s/a/@b.join(",")/; say $t; $t = "a"; $t ~~ s/a/@b[1].uc()/; say $t; $t = "a"; $t ~~ s/a/x@b.y/; say $t; $t = "a"; $t ~~ s/a/@b[]/; say $t; module M { our @a = <p q> }; say S/a/@M::a.join("+")/ given "a"

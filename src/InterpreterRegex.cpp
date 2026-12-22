@@ -236,6 +236,29 @@ static std::string quoteMetaRx(const std::string& s) {
 // caller then treats it as the literal character it must be (`<[{]>`), rather
 // than swallowing the rest.
 static size_t rxCodeBraceEnd(const std::string& p, size_t i) { return Regex::codeBlockEnd(p, i); }
+// A variable's name in a pattern, from its first character at s[i]: through
+// `-` and `'` as uniIdentEnd reads it, and on across `::` into a package's
+// name, as the lexer reads `$M::N::s-x`. Read up to the `::` only, the rest
+// was looked up as a lexical and the variable never found.
+static size_t rxVarNameEnd(const std::string& s, size_t i, bool apos = true) {
+    size_t q = uniIdentEnd(s, i, apos);
+    while (q + 2 < s.size() && s[q] == ':' && s[q + 1] == ':' && uniIdentCharAt(s, q + 2, true))
+        q = uniIdentEnd(s, q + 2, apos);
+    return q;
+}
+// The variable a pattern names, sigil and all: the scope's, or for a name
+// with a package in it (`$M::s`, `@OUR::a`, `$GLOBAL::x`) the one code reads
+// under that name, its value held in `tmp`. Null when nothing has the name.
+static Value* rxFindVar(Interpreter& in, const std::string& name, Value& tmp) {
+    auto& cur = in.tctx().cur;
+    if (!cur) return nullptr;
+    if (Value* v = cur->find(name)) return v;
+    if (name.find("::") == std::string::npos) return nullptr;
+    try { tmp = in.evalString(name); }
+    catch (FeatureNotBuilt&) { throw; }
+    catch (...) { return nullptr; }
+    return &tmp;
+}
 
 // The end of a character-class assertion opened by the `<` at `i` — `<[…]>`,
 // `<-[…]>`, `<+[…]>`, `<?[…]>`, `<![…]>`, `<:L>`, `<-alpha>`, `<[a..z] - [q]>` —
@@ -556,8 +579,9 @@ std::string Interpreter::rxInterpArrays(const std::string& pat) {
         }
         // `@$aref` — the array a scalar holds, interpolated like `@arr`
         if (pat[i] == '@' && i + 2 < pat.size() && pat[i + 1] == '$' && uniIdentCharAt(pat, i + 2, true)) {
-            size_t j = uniIdentEnd(pat, i + 2, false);
-            Value* v = tctx().cur->find("$" + pat.substr(i + 2, j - i - 2));
+            size_t j = rxVarNameEnd(pat, i + 2, false);
+            Value held;
+            Value* v = rxFindVar(*this, "$" + pat.substr(i + 2, j - i - 2), held);
             if (v && v->t == VT::Array && v->arr() && !v->arr()->empty()) {
                 std::vector<std::string> els;
                 for (auto& e : *v->arr()) els.push_back(e.toStr());
@@ -573,8 +597,9 @@ std::string Interpreter::rxInterpArrays(const std::string& pat) {
             }
         }
         if (pat[i] == '@' && i + 1 < pat.size() && uniIdentCharAt(pat, i + 1, true)) {
-            size_t j = uniIdentEnd(pat, i + 1, false);   // `@𝐯` too
-            Value* v = tctx().cur->find("@" + pat.substr(i + 1, j - i - 1));
+            size_t j = rxVarNameEnd(pat, i + 1, false);   // `@𝐯`, `@M::list` too
+            Value held;
+            Value* v = rxFindVar(*this, "@" + pat.substr(i + 1, j - i - 1), held);
             if (v && v->t == VT::Array && v->arr() && !v->arr()->empty()) {
                 // `<@arr>` compiles each element AS A REGEX; a bare `@arr` is an
                 // alternation of LITERALS (issue #15). Same positional rule as
@@ -1189,12 +1214,13 @@ std::string Interpreter::interpRegexPattern(const std::string& in) {
                 // kebab-case names too: `-`/`'` + letter continues the identifier
                 // (`/^ \\h* $comment-char /` — Text::Utils), as rxInterpArrays does;
                 // and a name beyond ASCII is one name (`/$é/`)
-                size_t j = uniIdentEnd(pat, i + 1 + tw);
+                size_t j = rxVarNameEnd(pat, i + 1 + tw);
                 if (!tw && !inDq && setInBlocks.count(pat.substr(i, j - i))) {
                     out += pat.substr(i, j - i); i = j - 1; continue;
                 }
+                Value held;
                 Value* v = dynTw ? findDynamicLenient("$*" + pat.substr(i + 2, j - i - 2))
-                                 : tctx().cur->find("$" + pat.substr(i + 1 + tw, j - i - 1 - tw));
+                                 : rxFindVar(*this, "$" + pat.substr(i + 1 + tw, j - i - 1 - tw), held);
                 Value vRx;   // (a `my token` held in it: regexRoutineAsRegex)
                 if (v && v->t == VT::Code && regexRoutineAsRegex(*v, vRx)) v = &vRx;
                 // a `$*name` nothing declares — and the pattern does not declare
@@ -1346,11 +1372,12 @@ std::string Interpreter::spliceRegexVars(const std::string& pat) {
         if (c == '$' && i + 1 + tw < pat.size() && !(i > 0 && pat[i - 1] == '@') &&
             uniIdentCharAt(pat, i + 1 + tw, true)) {
             // kebab-case names continue through `-`/`'` + letter (same rule as above)
-            size_t j = uniIdentEnd(pat, i + 1 + tw);
+            size_t j = rxVarNameEnd(pat, i + 1 + tw);
             // `<$p>` is the assertion form: it already compiles the value as a
             // regex at match time, so leave it alone.
             bool inAngle = !out.empty() && out.back() == '<' && j < pat.size() && pat[j] == '>';
-            Value* v = tctx().cur->find("$" + pat.substr(i + 1 + tw, j - i - 1 - tw)); // `$^x` binds as `$x`
+            Value held;
+            Value* v = rxFindVar(*this, "$" + pat.substr(i + 1 + tw, j - i - 1 - tw), held); // `$^x` binds as `$x`
             if (v && !inAngle) {
                 if (v->t == VT::Regex) {
                     // An `@array` atom inside the spliced value belongs to the
@@ -2105,10 +2132,11 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
                 size_t j = i + 1;
                 if (realPat[j] == '^' && j + 1 < realPat.size()) j++; // $^a is visible as $a
                 if (uniIdentCharAt(realPat, j, true)) {
-                    const size_t e = uniIdentEnd(realPat, j);
+                    const size_t e = rxVarNameEnd(realPat, j);
                     std::string nm = realPat.substr(j, e - j);
                     j = e;
-                    if (Value* v = tctx().cur->find("$" + nm)) {
+                    Value held;
+                    if (Value* v = rxFindVar(*this, "$" + nm, held)) {
                         // `<$x>` / `<alias=$x>` CALLS the value as a regex, as `~~`
                         // does (interpRegexPattern). Splicing `[ … ]` after the `<`
                         // made `<[ \d+ ]>`, a class that matched ONE character, so
@@ -2500,7 +2528,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
                 // literal text, so Git::Log's record separator became the four
                 // characters `-sep` and two commits came back glued into one.
                 // A name beyond ASCII is one name too (`s/x/$ч/`).
-                size_t j = uniIdentEnd(s, i + 1); std::string nm = s.substr(i + 1, j - i - 1);
+                size_t j = rxVarNameEnd(s, i + 1); std::string nm = s.substr(i + 1, j - i - 1);   // (`$M::s` too)
                 // …with its postfix subscripts, as in any interpolating string:
                 // `s/.*/$t[1]/`, `$h<key>`, `$h{$k}`, chained, then `.method()`
                 size_t k = subscriptsEnd(j);
@@ -2511,12 +2539,13 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
                     catch (FeatureNotBuilt&) { throw; }
                     catch (...) { }   // fall back to the bare variable
                 }
-                if (Value* v = tctx().cur->find("$" + nm)) r += v->toStr();
+                Value held;
+                if (Value* v = rxFindVar(*this, "$" + nm, held)) r += v->toStr();
                 i = j - 1; continue; // interpolate a scalar variable in the replacement
             }
             // `%h<key>` / `%h{$k}` — a hash interpolates only when subscripted
             if (s[i] == '%' && i + 1 < s.size() && uniIdentCharAt(s, i + 1, true)) {
-                size_t j = uniIdentEnd(s, i + 1);
+                size_t j = rxVarNameEnd(s, i + 1);
                 size_t k = subscriptsEnd(j);
                 if (k > j) {
                     try { r += evalString(s.substr(i, k - i)).toStr(); i = k - 1; continue; }
@@ -2526,7 +2555,19 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
             }
             if (s[i] == '@' && i + 1 < s.size() && uniIdentCharAt(s, i + 1, true)) {
                 // the same name rule as `$name` above
-                size_t j = uniIdentEnd(s, i + 1); std::string nm = s.substr(i + 1, j - i - 1);
+                size_t j = rxVarNameEnd(s, i + 1); std::string nm = s.substr(i + 1, j - i - 1);
+                Value held;
+                Value* av = rxFindVar(*this, "@" + nm, held);
+                // `@a.join(",")`, `@a[1].uc()`: a `.method()` after it, as the
+                // `$name` arm above takes one (the array was joined, the call left as text)
+                if (const size_t ch = methodChain(i, subscriptsEnd(j)); ch != i) {
+                    try { r += evalString(s.substr(i, ch - i)).toStr(); i = ch - 1; continue; }
+                    catch (FeatureNotBuilt&) { throw; }
+                    catch (...) { }
+                }
+                // …and with neither nor a subscript it is text, as in any
+                // interpolating string: `s/a/@b/` gives "@b", `s/a/@b[]/` the array
+                if (!(j < s.size() && s[j] == '[')) { r += s.substr(i, j - i); i = j - 1; continue; }
                 // `@arr[expr]` — a non-empty subscript indexes one element (captures
                 // are already bound, so the subscript may use $0/$<name>).
                 if (j < s.size() && s[j] == '[') {
@@ -2536,7 +2577,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
                     size_t ws = subx.find_first_not_of(" \t");
                     if (k < s.size() && ws != std::string::npos) { // non-empty subscript
                         long idx = 0; try { idx = evalString(subx).toInt(); } catch (FeatureNotBuilt&) { throw; } catch (...) {}
-                        if (Value* v = tctx().cur->find("@" + nm)) {
+                        if (Value* v = av) {
                             ValueList fl = v->flatten();
                             if (idx < 0) negIndexThrow(idx); // an interpolated Failure would die anyway
                             if (idx < (long)fl.size()) r += fl[idx].toStr();
@@ -2545,7 +2586,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
                     }
                     if (k + 1 <= s.size()) j = k + 1; // empty `[]` zen slice → whole array
                 }
-                if (Value* v = tctx().cur->find("@" + nm)) { // interpolate an array (space-joined)
+                if (Value* v = av) { // interpolate an array (space-joined)
                     ValueList fl = v->flatten();
                     for (size_t k = 0; k < fl.size(); k++) { if (k) r += ' '; r += fl[k].toStr(); }
                 }

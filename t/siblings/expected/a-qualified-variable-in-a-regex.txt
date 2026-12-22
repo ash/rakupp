@@ -1,0 +1,81 @@
+=== a-module-s-our
+| ｢n｣
+| ｢v｣
+| ｢zv｣
+[exit 0]
+=== kebab-names
+| ｢w｣
+| ｢q｣
+[exit 0]
+=== a-nested-package
+| ｢d｣
+| ｢f｣
+[exit 0]
+=== a-class-and-a-package
+| ｢c｣
+| ｢h｣
+| ｢z｣
+[exit 0]
+=== our-and-global
+| ｢t｣
+| ｢j｣
+| ｢t｣
+[exit 0]
+=== quantified
+| ｢nmn｣
+| ｢abab｣
+[exit 0]
+=== the-assertion-forms
+| ｢xvv｣
+| ｢mnn｣
+[exit 0]
+=== aliased
+| ｢v｣
+|  w => ｢v｣
+| v
+| ｢n｣
+|  w => ｢n｣
+| n
+[exit 0]
+=== in-double-quotes
+| ｢av｣
+| ｢a v｣
+[exit 0]
+=== in-a-token
+| ｢vm｣
+| ｢vv｣
+|  t => ｢vv｣
+[exit 0]
+=== substitution-and-rx
+| Q-v
+| R-R
+| ｢v｣
+| ｢xv｣
+[exit 0]
+=== a-value-set-later
+| [False True]
+[exit 0]
+=== a-regex-held-in-it
+| ｢a12｣
+| ｢a12｣
+[exit 0]
+=== a-name-nothing-declares
+| Nil
+| Nil
+[exit 0]
+=== in-a-replacement
+| v-a
+| x y-x y
+| V
+| x
+| <v>
+| o
+[exit 0]
+=== an-array-in-a-replacement
+| @b
+| x,y
+| Y
+| x@b.y
+| x y
+| p+q
+[exit 0]

@@ -2823,6 +2823,9 @@ Regex::NodePtr Regex::parseAtom() {
             if (ascii::isalnum((unsigned char)p) || p == '_') { var += p; pos_++; }
             else if (p == '-' && (ascii::isalnum((unsigned char)peek(1)) || peek(1) == '_' ||
                                   ((unsigned char)peek(1) >= 0x80 && uniIdentCharAt(pat_, pos_ + 1, true)))) { var += p; pos_++; }   // (`$é-ü`)
+            // `$M::s` — a package's variable is one name (not `$M`, `::`, `s`)
+            else if (p == ':' && peek(1) == ':' && var.size() > nameAt && !ascii::isdigit((unsigned char)var[nameAt]) &&
+                     uniIdentCharAt(pat_, pos_ + 2, true)) { var += "::"; pos_ += 2; }
             // a name beyond ASCII (`$é`, `$𝐯x`), which a digit cannot start
             // (`$١` is a capture, below) and a capture number does not run into
             // (`(a)$0é` is `$0`, then the letter)
