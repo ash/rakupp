@@ -1089,12 +1089,12 @@ void Regex::skipWs() {
             if (neg) pos_++;
             std::string adv;
             while (ascii::isalnum((unsigned char)peek())) adv += pat_[pos_++];
-            if (peek() == '(') { // :i(0) / :i(1) argument form
-                size_t p = pos_ + 1; std::string arg;
-                while (p < pat_.size() && pat_[p] != ')') arg += pat_[p++];
-                if (p < pat_.size()) {
-                    size_t q = arg.find_first_not_of(" \t");
-                    num = (q != std::string::npos && arg.find_first_not_of(" \t0") == std::string::npos) ? 0 : 1;
+            if (peek() == '(') { // :i(0) / :i(1) argument form — DIGITS only, as Rakudo
+                // reads it: `:s(\w+)` and `:i($x)` are the adverb, then a group
+                size_t p = pos_ + 1;
+                while (p < pat_.size() && ascii::isdigit((unsigned char)pat_[p])) p++;
+                if (p > pos_ + 1 && p < pat_.size() && pat_[p] == ')') {
+                    num = pat_.find_first_not_of('0', pos_ + 1) == p ? 0 : 1;
                     pos_ = p + 1;
                 }
             }

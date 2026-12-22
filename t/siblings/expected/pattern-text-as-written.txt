@@ -23,3 +23,19 @@
 | xY
 | xD
 [exit 0]
+=== an-adverb-argument-is-digits
+| Nil
+| Nil
+| Nil
+| ｢Ab｣
+|  0 => ｢Ab｣
+| ｢ab｣
+|  0 => ｢ab｣
+| ｢Ab｣
+| Nil
+| Nil
+| ｢Ab｣
+| ｢foo:=foo｣
+|  0 => ｢foo｣
+|  1 => ｢foo｣
+[exit 0]
