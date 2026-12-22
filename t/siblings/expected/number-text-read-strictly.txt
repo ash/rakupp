@@ -1,0 +1,10 @@
+=== what-an-allomorph-coerces-to
+| ComplexStr: Complex=Complex Int=Any Rat=Any Num=Any Numeric=Complex Real=Any Str=Str
+| IntStr: Complex=Complex Int=Int Rat=Rat Num=Num Numeric=Int Real=Int Str=Str
+| Rat: Complex=Complex Int=Int Rat=Rat Num=Num Numeric=Rat Real=Rat Str=Str
+| NumStr: Complex=Complex Int=Int Rat=Rat Num=Num Numeric=Num Real=Num Str=Str
+| Complex: Complex=Complex Int=Any Rat=Any Num=Any Numeric=Complex Real=Any Str=Str
+| <-18+2i>
+| True
+| True
+[exit 0]

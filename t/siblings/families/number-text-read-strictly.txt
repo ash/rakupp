@@ -1,0 +1,7 @@
+# A string read as a number takes only what a number literal is: a
+# complex one has digits before its i and no blank inside, a zero keeps
+# its sign only as a Num, parse-base needs digits after a point and `_`
+# only between digits, and .Complex of a ComplexStr is the Complex.
+# Class: the readers of number text accepted more than Rakudo does.
+=== what-an-allomorph-coerces-to
+for val("-18+2i"), <3>, <1/2>, <1e0>, <1+2i> -> $v { say $v.^name, ": ", (<Complex Int Rat Num Numeric Real Str>.map({ my $r = try $v."$_"(); $_ ~ "=" ~ ($r.^name) }).join(" ")) }; my $v = val("-18+2i"); say $v.Complex.raku; say $v.Complex eqv Complex.new(-18, 2); say $v.Complex === Complex.new(-18, 2)

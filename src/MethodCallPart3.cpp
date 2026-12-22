@@ -1427,7 +1427,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         }
         if (m == "polar") return Value::array({Value::number(std::abs(z)), Value::number(std::arg(z))});
         if (m == "arg") return Value::number(std::arg(z));
-        if (m == "Complex") return inv;
+        if (m == "Complex") { if (!inv.isAllomorph()) return inv; Value c = inv; c.hashKind.clear(); c.s.clear(); return c; }   // (a ComplexStr's number alone)
         if (m == "isNaN") return Value::boolean(std::isnan(inv.n) || std::isnan(inv.im()));
         // (.Str/.gist/.raku and the Complex→Real coercions are Part2's universal arms)
         if (m == "Stringy") return Value::str(inv.toStr());
