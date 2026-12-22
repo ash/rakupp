@@ -2087,6 +2087,19 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
                 if (realPat[i] == '}' && !inSq && !inDq) { if (braces) braces--; ip += realPat[i]; continue; }
                 if (realPat[i] == '\'' && !braces && !inDq) { inSq = !inSq; ip += realPat[i]; continue; }
                 if (inSq || braces) { ip += realPat[i]; continue; }
+                // `$( … )`, an expression matched as its Str (or spliced, a Regex),
+                // as `~~` reads it: left as written, s/$($h)/x/ replaced nothing
+                if (!inDq && realPat[i] == '$' && i + 1 < realPat.size() && realPat[i + 1] == '(') {
+                    int depth = 0; size_t j = i + 1;
+                    for (; j < realPat.size(); j++)
+                        if (realPat[j] == '(') depth++;
+                        else if (realPat[j] == ')' && --depth == 0) { j++; break; }
+                    if (depth == 0) {
+                        Value v = evalString(realPat.substr(i, j - i));
+                        ip += v.t != VT::Regex ? quoteMetaRx(v.toStr()) : spliceRegexValue(closedRegexSource(v));
+                        i = j - 1; continue;
+                    }
+                }
             }
             if (realPat[i] == '$' && i + 1 < realPat.size()) {
                 size_t j = i + 1;

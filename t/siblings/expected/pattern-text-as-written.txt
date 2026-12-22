@@ -11,3 +11,15 @@
 | X::Syntax::Regex::QuantifierValue
 | X::Syntax::Regex::QuantifierValue
 [exit 0]
+=== an-expression-in-a-substitution
+| xD
+| EcddaDAA
+| ran xD
+| xD
+| xD
+| Bx
+| axb
+| aab
+| xY
+| xD
+[exit 0]
