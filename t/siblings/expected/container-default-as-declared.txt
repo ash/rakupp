@@ -1,0 +1,31 @@
+=== delete-of-a-missing-element
+| True
+| Nil
+| Any
+| 42
+| Nil
+| 1Nil
+| Nil
+| 7
+| Int
+| (Nil, Nil)
+| Nil
+[exit 0]
+=== a-default-that-cannot-fit
+| X::Parameter::Default::TypeCheck Array[Int] Array[Int] | Default value 'foo' will never bind to a variable of type Array[Int]
+| X::Parameter::Default::TypeCheck Array[Int] Array[Int] | Default value 'Nil' will never bind to a variable of type Array[Int]
+| X::Parameter::Default::TypeCheck Hash[Int] Hash[Int] | Default value 'foo' will never bind to a variable of type Hash[Int]
+| X::Parameter::Default::TypeCheck Int Int | Default value 'foo' will never bind to a variable of type Int
+| X::Parameter::Default::TypeCheck Hash[Str,Int] Hash[Str,Int] | Default value '3' will never bind to a variable of type Hash[Str,Int]
+| X::Parameter::Default::TypeCheck Array[Int:D] Array[Int:D] | Default value 'Nil' will never bind to a variable of type Array[Int:D]
+[exit 0]
+=== an-attribute-default-that-cannot-fit
+| X::TypeCheck::Attribute::Default $!a "x" Int | Can never assign default value Str ("x") to attribute '$!a', it expects: Int
+| X::TypeCheck::Attribute::Default @!a "x" Int | Can never assign default value Str ("x") to attribute '@!a', it expects: Int
+| X::TypeCheck::Attribute::Default @!a Nil Int:D | Can never assign default value Nil (Nil) to attribute '@!a', it expects: Int:D
+| X::TypeCheck::Attribute::Default %!h 3 Str | Can never assign default value Int (3) to attribute '%!h', it expects: Str
+| X::TypeCheck::Attribute::Default $!a 3 Int:U | Can never assign default value Int (3) to attribute '$!a', it expects: Int:U
+| 3
+| Nil Nil Nil Nil | Nil
+| X::TypeCheck::Attribute::Default $!a Nil Int | Can never assign default value Nil (Nil) to attribute '$!a', it expects: Int
+[exit 0]

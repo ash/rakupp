@@ -8128,10 +8128,22 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 // the default must fit the declared type — judged here, at
                 // composition, as Rakudo does (a role's type may be a capture
                 // still unbound, so only a class is checked)
-                if (a.defaultTrait && !cd->isRole && a.sigil == '$' && !ca.type.empty()) {
+                // — for every sigil: an array's or a hash's default is one
+                // element's, so it is judged against the element type
+                if (a.defaultTrait && !cd->isRole && !ca.type.empty() && (a.sigil == '$' || a.sigil == '@' || a.sigil == '%')) {
                     Value dv;
                     try { dv = eval(a.defaultTrait.get()); } catch (RakuError&) { dv = Value::any(); }
-                    checkDeclDefault(ca.type, '$', dv, true);
+                    const std::string t = ca.type.substr(0, ca.type.find(','));
+                    const bool smileyFails = (a.defConstraint == 2 && isDefined(dv)) || (a.defConstraint == 1 && !isDefined(dv));
+                    if (!t.empty() && t != "Mu" && t != "Any" && !isNativeTypeName(t) &&
+                        (classes_.count(t) || isKnownTypeName(t)) && (smileyFails || !typeOrSubsetMatches(dv, t))) {
+                        const std::string want = t + (a.defConstraint == 1 ? ":D" : a.defConstraint == 2 ? ":U" : "");
+                        const std::string nm = std::string(1, a.sigil) + "!" + a.name;
+                        throwTypedV("X::TypeCheck::Attribute::Default",
+                                    {{"name", Value::str(nm)}, {"got", dv}, {"expected", Value::typeObj(want)}},
+                                    "Can never assign default value " + dv.typeName() + " (" + typeCheckRepr(dv) +
+                                        ") to attribute '" + nm + "', it expects: " + want);
+                    }
                 }
                 ca.declId = &a;
                 // user traits (`is json-name(…)`) evaluate AFTER the class body

@@ -1,0 +1,12 @@
+# A container's `is default` is what it was declared as, Nil included:
+# what a missing element reads and deletes as, and what the error names
+# when the default cannot fit the declared type.
+# Class: a Nil default was taken for "no default", and the declared type
+# was rendered twice (name and parameter both); an attribute checked
+# only a scalar's default, in its own wording.
+=== delete-of-a-missing-element
+my %a is default(Nil); say (%a<z>:delete) === Nil; say (%a<z>:delete).raku; my %c; say (%c<z>:delete).raku; my %d is default(42); say (%d<z>:delete).raku; my @a is default(Nil); say (@a[5]:delete).raku; my %f is default(Nil) = o => 1; say (%f<o>:delete).raku, (%f<o>:delete).raku; say %a<q>.raku; my @b is default(7); say (@b[3]:delete).raku; my Int @c; say (@c[2]:delete).raku; say (%a<x y>:delete).raku; class A { has %.h is rw is default(Nil) }; my $o = A.new; say ($o.h<k>:delete).raku
+=== a-default-that-cannot-fit
+for q[my Int @a is default("foo")], q[my Int @a is default(Nil)], q[my Int %a is default("foo")], q[my Int $a is default("foo")], q[my Str %h{Int} is default(3)], q[my Int:D @a is default(Nil)] -> $c { try EVAL $c; say $!.^name, " ", $!.expected.raku, " ", $!.expected.^name, " | ", $!.message }
+=== an-attribute-default-that-cannot-fit
+for q[class B { has Int $.a is default("x") }], q[class B2 { has Int @.a is default("x") }], q[class B4 { has Int:D @.a is default(Nil) }], q[class B5 { has Str %.h{Int} is default(3) }], q[class B7 { has Int:U $.a is default(3) }], q[class B8 { has Int @.a is default(3) }; say B8.new.a[2]], q[class B9 { has Int $.a is default(Nil) }] -> $c { try EVAL $c; say $!.^name, " ", $!.?name, " ", $!.?got.raku, " ", $!.?expected.raku, " | ", $!.message }

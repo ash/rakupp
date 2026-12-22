@@ -2081,12 +2081,15 @@ void Interpreter::checkDeclDefault(const std::string& declType, char sigil, cons
     if (!smileyFails && typeOrSubsetMatches(dv, t)) return;
     if (!classes_.count(t) && !isKnownTypeName(t)) return;   // a type we cannot judge
     const std::string elemT = smiley == 'U' || smiley == 'D' ? t + ":" + smiley : t;
-    std::string shown = sigil == '@' ? "Array[" + elemT + "]" : sigil == '%' ? "Hash[" + elemT + "]" : t;
+    // (an object hash names its key type too: `my Str %h{Int}` is a Hash[Str,Int])
+    const size_t comma = declType.find(',');
+    const std::string keyT = sigil == '%' && comma != std::string::npos ? declType.substr(comma + 1) : std::string();
+    const std::string param = keyT.empty() ? elemT : elemT + "," + keyT;
+    std::string shown = sigil == '@' ? "Array[" + elemT + "]" : sigil == '%' ? "Hash[" + param + "]" : t;
     Value expected = Value::typeObj(t);
-    if (sigil == '@' || sigil == '%') {
+    if (sigil == '@' || sigil == '%') {   // (the parameter rides beside the name, as a parameterized type object's does)
         expected = Value::typeObj(sigil == '@' ? "Array" : "Hash");
-        expected.ofTypeM() = t;
-        expected.s = shown;
+        expected.ofTypeM() = param;
     }
     throwTypedV(attr ? "X::TypeCheck::Attribute::Default" : "X::Parameter::Default::TypeCheck",
                 {{"got", dv}, {"expected", expected}},
