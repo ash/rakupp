@@ -20850,7 +20850,8 @@ std::optional<Value> Interpreter::temporalArith(const std::string& op, const Val
             };
             if (l.hashKind == "DateTime" && r.hashKind == "DateTime" &&
                 (opEq(op, "<") || opEq(op, ">") || opEq(op, "<=") || opEq(op, ">=") || opEq(op, "==") || opEq(op, "!=") ||
-                 opEq(op, "<=>") || opEq(op, "-"))) {
+                 opEq(op, "<=>") || opEq(op, "-") || opEq(op, "eqv"))) {
+                // (`eqv` is Rakudo's: the same type, and `==` — the same moment)
                 Value diff = applyArith("-", exactInst(l), exactInst(r));
                 if (opEq(op, "-")) {
                     if (diff.t == VT::Num && std::isfinite(diff.n)) diff = methodCall(diff, "Rat", ValueList{});
@@ -20859,7 +20860,7 @@ std::optional<Value> Interpreter::temporalArith(const std::string& op, const Val
                 int c = diff.toNum() < 0 ? -1 : diff.toNum() > 0 ? 1 : 0;
                 if (opEq(op, "<=>")) return Value::orderVal(c);
                 bool res = opEq(op, "<") ? c < 0 : opEq(op, ">") ? c > 0 : opEq(op, "<=") ? c <= 0
-                         : opEq(op, ">=") ? c >= 0 : opEq(op, "==") ? c == 0 : c != 0;
+                         : opEq(op, ">=") ? c >= 0 : opEq(op, "==") || opEq(op, "eqv") ? c == 0 : c != 0;
                 return Value::boolean(res);
             }
             auto moveDT = [&](const Value& dt, const Value& by, bool minus) {

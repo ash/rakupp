@@ -3860,9 +3860,19 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         }
         if (m == "posix") { // `:real` keeps the fractional seconds
             // a Date stores no clock fields — its posix reading is midnight UTC
+            // A DateTime's is Rakudo's, from its fields: so the leap second
+            // 23:59:60 reads as the midnight after it (whole-second 60)
             long long px = inv.hash()->count("posix")
                 ? fld("posix")
                 : civilToDays(fld("year"), fld("month"), fld("day")) * 86400;
+            if (inv.hashKind == "DateTime" && inv.hash()->count("hour")) {
+                Value sec = inv.hash()->count("second") ? (*inv.hash())["second"] : Value::integer(0);
+                px = civilToDays(fld("year"), fld("month"), fld("day")) * 86400 + fld("hour") * 3600 +
+                     fld("minute") * 60 - fld("timezone") + (long long)std::floor(sec.toNum());
+                // `.posix(True)`: the clock's reading, the timezone left out
+                if (!args.empty() && !(args[0].t == VT::Pair && args[0].namedArg) && args[0].truthy())
+                    px += fld("timezone");
+            }
             for (auto& a : args)
                 if (a.t == VT::Pair && a.s == "real" && (!a.pairVal() || a.pairVal()->truthy())) {
                     Value sec = inv.hash()->count("second") ? (*inv.hash())["second"] : Value::integer(0);
@@ -4201,8 +4211,9 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // exact, like .day-fraction: the day count is an Int and the time of
             // day a Rat, so the sum stays rational
             Value sec = inv.hash()->count("second") ? (*inv.hash())["second"] : Value::integer(0);
+            // (of the MOMENT, as Rakudo's `with self.utc`: the offset comes off)
             Value frac = applyArith("/", applyArith("+", applyArith("+",
-                              Value::integer(fld("hour") * 3600),
+                              Value::integer(fld("hour") * 3600 - fld("timezone")),
                               Value::integer(fld("minute") * 60)), sec),
                           Value::integer(86400));
             // 2440587.5 = the Julian date of the civil epoch 1970-01-01T00:00

@@ -1,0 +1,8 @@
+# A DateTime is a moment, as Rakudo has it: eqv is the same type and the
+# same moment; .posix is worked out from the fields, so 23:59:60 reads as
+# the midnight after it; the Julian dates are of the moment, the offset off.
+# Class: eqv compared stored fields; posix and the Julian date read the clock.
+=== datetime-eqv
+my $dt = DateTime.new(1, :timezone(0)); say DateTime.new(:year(1970), :month(1), :day(1), :hour(0)) eqv $dt.truncated-to("hour"); my ($before, $leap) = DateTime.new("1972-06-30T23:59:59Z"), DateTime.new("1972-06-30T23:59:60Z"); say $before.later(seconds => 1) eqv $leap; say DateTime.new(0) eqv DateTime.new(0, :timezone(3600)); say DateTime.new(0) eqv DateTime.new(1); say DateTime.new(0) eqv Date.new(1970,1,1); class MyDT is DateTime { }; say MyDT.new(0) eqv DateTime.new(0); say DateTime.new(0) eqv MyDT.new(0); say MyDT.new(0) eqv MyDT.new(0);
+=== posix-and-julian
+my $leap = DateTime.new("1972-06-30T23:59:60Z"); say $leap.posix; say $leap.posix(:real); my $dt = DateTime.new(1234567890.5); say $dt.posix, " ", $dt.posix(:real), " ", $dt.in-timezone(3600).posix, " ", $dt.in-timezone(3600).posix(True); for (14891043216.07, -38820), (-35189390650.48, 2880), (0, 0) -> ($p, $tz) { my $t = DateTime.new($p).in-timezone($tz); say $t.julian-date, " ", $t.modified-julian-date, " ", DateTime.new($p).julian-date }

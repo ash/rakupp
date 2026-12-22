@@ -362,6 +362,13 @@ std::optional<Value> Interpreter::dateTimeArith(const std::string& op, const Val
     auto isDT = [&](const Value& v) { return (v.t == VT::Hash && v.hashKind == "DateTime") || dtObj(v); };
     auto real = [](const Value& v) { return v.t == VT::Int || v.t == VT::Num || v.t == VT::Rat; };
     auto number = [&](const Value& v) { return real(v) && v.hashKind != "Duration" && v.hashKind != "Instant"; };
+    // `eqv` with a DateTime of a subclass: the same class, and the same moment
+    // (Rakudo's `$a.WHAT =:= $b.WHAT && $a == $b`)
+    if (op == "eqv" && (dtObj(l) || dtObj(r))) {
+        auto cls = [&](const Value& v) { return dtObj(v) ? v.obj()->cls->name : std::string("DateTime"); };
+        if (!isDT(l) || !isDT(r) || cls(l) != cls(r)) return Value::boolean(false);
+        return applyBinOp("==", methodCall(l, "Instant", ValueList{}), methodCall(r, "Instant", ValueList{}));
+    }
     if (!kNumeric.count(op)) return std::nullopt;
     if ((isDT(l) && number(r)) || (isDT(r) && number(l))) {
         const Value a = isDT(l) ? methodCall(l, "Instant", ValueList{}) : l;
