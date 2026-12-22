@@ -3280,6 +3280,12 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             Value r = methodCall(args[0], "Num", {});
             return r.t == VT::Num ? r : Value::number(r.toNum());
         }
+        // a Complex is its real part only on the real line (.Num dies off it)
+        if (args[0].t == VT::Complex) return methodCall(args[0], "Num", {});
+        // …and an instance of Mu itself has no number in it at all
+        if (args[0].t == VT::Hash && args[0].hashKind == "Mu")
+            throwTypedV("X::Multi::NoMatch", {}, "Cannot resolve caller new(Num:U: Mu:D); none of these signatures matches:\n"
+                        "    (Mu $:: *%attrinit)\n    (Mu $:: $, *@, *%_)\n    (Num $:: *%_)\n    (Num $:: $n, *%_)");
         return Value::number(args[0].toNum());
     }
     // A NATIVE integer type's `.Range` is its exact two's-complement span, and a
@@ -8257,11 +8263,14 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         double tol = toleranceDyn();
         // relative to the real part (see the twin in evalBinary's `<=>` arm); a
         // zero real part has nothing to scale by and uses the bare tolerance
-        // …and the refusal is a Failure (Rakudo's coerce-to-real `fail`s), so
-        // `fails-like { $z.Real }` sees one and a sunk one still throws
+        // …and the refusal from .Real is a Failure (Rakudo's coerce-to-real
+        // `fail`s), so `fails-like { $z.Real }` sees one and a sunk one still
+        // throws; .Num, .Int, .Rat and .FatRat die outright, as Rakudo's do
         if (std::fabs(inv.im()) > tol * (inv.n == 0.0 ? 1.0 : std::fabs(inv.n))) {
-            const std::string msg = "Cannot convert " + cnum::to_string(inv.n) + (inv.im() < 0 ? "" : "+") +
-                                    cnum::to_string(inv.im()) + "i to " + m + ": imaginary part not zero";
+            const std::string msg = "Cannot convert " + inv.toStr() + " to " + m + ": imaginary part not zero";
+            if (m != "Real")
+                throwTypedV("X::Numeric::Real", {{"target", Value::typeObj(m)}, {"source", inv},
+                                                 {"reason", Value::str("imaginary part not zero")}}, msg);
             Value f = armedFailure("X::Numeric::Real", msg);
             if (g_makeTypedEx)
                 (*f.hash())["exception"] = g_makeTypedEx("X::Numeric::Real",

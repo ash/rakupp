@@ -1,0 +1,18 @@
+# What a type object, or a value at the edge of the type tree, is and
+# answers: whether it is Any, what its type is, what it does, and what a
+# coercion of it gives.
+# Class: these questions were answered by name shortcuts that took every
+# argument for a written type, every instance for an Any, every native
+# for a plain Any and every typed hash for a Hash.
+=== a-coercion-of-a-type-object-in-a-variable
+my $x = Any; say Bool($x).raku; $x = Int; say Bool($x).raku; say Int($x).raku; say Str(Any).^name; say Int(Str:D).^name; say Int(Array[Int]).^name; my class C {}; say Str(C).^name; sub f { Int }; say Str(f()).raku; say Int().^name; say Int(Str).^name; sub g(Int(Str) $a) { $a.^name }; say g("4"); for Any, Int, Str -> $v { my $b = ?$v; say $b === Bool($v), $b === (so $v), $b === $v.Bool }
+=== nil-is-its-own-type
+say (Nil.WHAT).raku; say Nil.WHAT === Nil; say Nil === Nil.WHAT; say Nil.WHAT ~~ Nil; say Nil.WHAT.^name; my $w = Nil.WHAT; say $w.raku; say Nil.WHAT.defined; sub n { Nil }; say n().WHAT.raku
+=== an-instance-of-mu-is-no-any
+my $m = Mu.new; say $m ~~ Any; say $m.isa(Any); say Any.ACCEPTS($m); say $m !~~ Any; say Mu.isa(Any); say Mu.isa(Mu); say Int.isa(Any); say 5.isa(Any); class K is Mu {}; say K.isa(Any); say K.new.isa(Any); say K.new ~~ Any; say Mu.new.isa(Mu); say Any.new.isa(Any); say Junction.isa(Any); sub h(Any $v) { 1 }; say (try h($m)) // "refused"; say $m ~~ Mu, ?$m, $m.defined
+=== the-natives-under-their-boxed-types
+for int, int8, uint64, byte, num, num32, str, atomicint -> \T { say T.^name, " ", T.^mro, " ", T ~~ Real, T ~~ Stringy, T ~~ Int, T ~~ Cool, T.^does(Numeric), T.^does(Stringy), T ~~ Str, T.isa(Int), T.isa(Str) }; my int $i = 3; say $i ~~ int, $i.does(Numeric); my str $s = "x"; say $s ~~ Stringy, $s.does(Numeric)
+=== a-typed-quanthash-is-of-its-own-type
+for Set, SetHash, Bag, MixHash -> $T { for Str, Int() -> $K { my $P = $T.^parameterize($K); my %q := $P.new; print %q.isa($P), %q.isa($T), %q.isa(Hash), %q.WHAT === $P, " ", %q.WHAT.raku, " " }; say "" }; say Set[Str].new(<a b>).WHAT.raku; my Int @a; say @a.isa(Array[Int]), @a.isa(Array), @a.isa(Array[Str]); my Int %h; say %h.isa(Hash[Int]), %h.isa(Hash), %h.isa(Hash[Str]), %h.WHAT.raku
+=== a-complex-off-the-real-line-has-no-real-value
+for <Num Int Rat FatRat> -> $m { say $m, " ", (try (1+1i)."$m"().raku) // $!.^name ~ ": " ~ $!.message }; say (1+1i).Real.WHAT.raku; say (try Num(1+1i)) // $!.message; say (try Num.new(1+1i)) // $!.message; say Num.new(2+0i).raku; say (try Int(2-3i)) // $!.message; say (try Num.new(Mu.new)) // $!.^name; say (try (1e0+1e-20i).Num) // $!.message; my class Not {}; say (try Num.new(Not)) // $!.^name

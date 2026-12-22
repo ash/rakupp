@@ -1,0 +1,79 @@
+=== a-coercion-of-a-type-object-in-a-variable
+| Bool::False
+| Bool::False
+| Int
+| Str(Any)
+| Int(Str:D)
+| Int(Array[Int])
+| Str(C)
+| ""
+| Int(Any)
+| Int(Str)
+| Int
+| TrueTrueTrue
+| TrueTrueTrue
+| TrueTrueTrue
+[exit 0]
+=== nil-is-its-own-type
+| Nil
+| True
+| True
+| True
+| Nil
+| Any
+| False
+| Nil
+[exit 0]
+=== an-instance-of-mu-is-no-any
+| False
+| False
+| False
+| True
+| False
+| True
+| True
+| True
+| False
+| False
+| False
+| True
+| True
+| False
+| refused
+| TrueTrueTrue
+[exit 0]
+=== the-natives-under-their-boxed-types
+| int ((int) (Int) (Cool) (Any) (Mu)) TrueFalseTrueTrueTrueFalseFalseTrueFalse
+| int8 ((int8) (Int) (Cool) (Any) (Mu)) TrueFalseTrueTrueTrueFalseFalseTrueFalse
+| uint64 ((uint64) (Int) (Cool) (Any) (Mu)) TrueFalseTrueTrueTrueFalseFalseTrueFalse
+| byte ((byte) (Int) (Cool) (Any) (Mu)) TrueFalseTrueTrueTrueFalseFalseTrueFalse
+| num ((num) (Num) (Cool) (Any) (Mu)) TrueFalseFalseTrueTrueFalseFalseFalseFalse
+| num32 ((num32) (Num) (Cool) (Any) (Mu)) TrueFalseFalseTrueTrueFalseFalseFalseFalse
+| str ((str) (Str) (Cool) (Any) (Mu)) FalseTrueFalseTrueFalseTrueTrueFalseTrue
+| atomicint ((atomicint) (Int) (Cool) (Any) (Mu)) TrueFalseTrueTrueTrueFalseFalseTrueFalse
+| FalseTrue
+| TrueFalse
+[exit 0]
+=== a-typed-quanthash-is-of-its-own-type
+| TrueTrueFalseTrue Set[Str] TrueTrueFalseTrue Set[Int(Any)] 
+| TrueTrueFalseTrue SetHash[Str] TrueTrueFalseTrue SetHash[Int(Any)] 
+| TrueTrueFalseTrue Bag[Str] TrueTrueFalseTrue Bag[Int(Any)] 
+| TrueTrueFalseTrue MixHash[Str] TrueTrueFalseTrue MixHash[Int(Any)] 
+| Set[Str]
+| TrueTrueFalse
+| TrueTrueFalseHash[Int]
+[exit 0]
+=== a-complex-off-the-real-line-has-no-real-value
+| Num X::Numeric::Real: Cannot convert 1+1i to Num: imaginary part not zero
+| Int X::Numeric::Real: Cannot convert 1+1i to Int: imaginary part not zero
+| Rat X::Numeric::Real: Cannot convert 1+1i to Rat: imaginary part not zero
+| FatRat X::Numeric::Real: Cannot convert 1+1i to FatRat: imaginary part not zero
+| Failure
+| Cannot convert 1+1i to Num: imaginary part not zero
+| Cannot convert 1+1i to Num: imaginary part not zero
+| 2e0
+| Cannot convert 2-3i to Int: imaginary part not zero
+| X::Multi::NoMatch
+| 1
+| X::Method::NotFound
+[exit 0]
