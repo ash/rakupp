@@ -3125,6 +3125,23 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
     // walking it. `(1..10**100).sum` (S03-operators/range-int.t) has no other
     // answer: its endpoint does not fit a long long, so the range carries the
     // same sentinel an endless one does and flatten() would hand back a prefix.
+    // …and one whose start is whole but written as a Rat or a Num (`1.0..10.1`,
+    // `1e0^..4e0`): its elements are the whole numbers between, and Rakudo
+    // sums them by its int-bounds, to an Int (55, not 55.0 or 55e0)
+    if (inv.t == VT::Range && m == "sum" && inv.rNum() && args.empty())
+        if (const RangeEnds* re = rangeEnds(inv))
+            if ((re->from.t == VT::Rat || re->from.t == VT::Num) && re->to.isNumeric() &&
+                std::isfinite(re->from.toNum()) && std::isfinite(re->to.toNum())) {
+                ValueList none;
+                Value lo = methodCall(re->from, "floor", none), hi = methodCall(re->to, "floor", none);
+                if (applyArith("==", lo, re->from).truthy()) {
+                    if (inv.rExFrom()) lo = applyArith("+", lo, Value::integer(1));
+                    if (inv.rExTo() && applyArith("==", hi, re->to).truthy()) hi = applyArith("-", hi, Value::integer(1));
+                    Value count = applyArith("+", applyArith("-", hi, lo), Value::integer(1));
+                    if (applyArith("<", count, Value::integer(1)).truthy()) return Value::integer(0);
+                    return applyArith("div", applyArith("*", count, applyArith("+", lo, hi)), Value::integer(2));
+                }
+            }
     if (inv.t == VT::Range && m == "sum" && !inv.rNum() && inv.ofType() != "Str" &&
         !isEndlessRange(inv)) {
         const RangeEnds* re = rangeEnds(inv);
