@@ -1,0 +1,53 @@
+=== nested-index-value
+| (("c", "d"),)
+| (("c", "d"), ("b",))
+| ("b", ("c", "d"), ("a", ("d",)))
+| ("b",)
+| ("d", ("a", "c"))
+| ("b", "c")
+[exit 0]
+=== written-one-part
+| (("c", "d"),)
+| (("b", "c"),)
+| ((Any,), ("b", ("b", "d", "a")))
+[exit 0]
+=== mapped-index-list
+| (Any, "b", Any, "a") [Any, Any, "c", "d", "e", "f"]
+| ((Any,), ("b", (Any, "a")))
+| ((Any,), ("b", (Any, "a")))
+| (1 0)
+[exit 0]
+=== lazy-index-still-stops
+| (a c)
+| (a c)
+| (a)
+| (a b c d)
+| (("b",), ("c", "d")).Seq
+| (("b",), ("c", "d"), ("c",)).Seq
+| (("b",), ("a",), ("d", Any)).Seq
+[exit 0]
+=== adverb-drops-empty-part
+| ((1))
+| ((b))
+| ((1 b))
+| ((1 => b))
+| (1)
+| (1)
+| ((8) (1))
+| ((False) True)
+| ((1 b))
+| ((1, Bool::True, (0, Bool::True)),)
+[exit 0]
+=== slice-bound-to-values
+| Cannot assign to an immutable value [7 8 c]
+| Cannot assign to an immutable value
+| [9 6 3] [5 6 3]
+| [1 6 3]
+[exit 0]
+=== at-name-bound-to-computed-slice
+| A B
+| [A B c]
+| ("A", "B")
+| [a X c d e]
+| A B [a A B d e]
+[exit 0]

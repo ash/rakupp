@@ -1,0 +1,21 @@
+# A slice reads its index list as a value the same way it reads one written
+# out: a list in it is a list in the answer, one alone included; a list made
+# by .map(...).List is not lazy and reads past the end of the array like any
+# other; a lone `lazy` part stops at the end; an adverb leaves out a part with
+# nothing to report; a slice bound to values is not writable; an @-name bound
+# to a slice with computed indices names those places.
+# Class: the value paths flattened or stopped where the written path did not.
+=== nested-index-value
+my @a = <a b c d>; my $i = ((2, 3),); say @a[$i.list].raku; my $j = ((2, 3), (1,)); say @a[$j.list].raku; my $k = (1, 2..3, (0, (3,))); say @a[$k.list].raku; my $q = (1, 5..*); say @a[$q.list].raku; my $w = (*-1, (0, *-2)); say @a[$w.list].raku; my $x = (1, $(2, 3)); say @a[$x.list].raku;
+=== written-one-part
+my @a = <a b c d>; say @a[(2, 3),].raku; say @a[((1, 2),)].raku; say @a[(8,), (1, (1, 3, 0))].raku;
+=== mapped-index-list
+my $i = (8, 1, 6, 0).map(* + 0).List; my @a = <a b c d e f>; say (@a[$i.list]:delete).raku, " ", @a.raku; my $j = ((8,), (1, (6, 0))).map({ $_ }).List; my @b = <a b c d e f>; say (@b[$j.list]:delete).raku; my @c = <a b c d>; say @c[$j.list].raku; say @c[$i.list]:k;
+=== lazy-index-still-stops
+my @c = <a b c d>; say @c[0, 2 ... *]; say @c[(0..*).map(* * 2)]; say @c[lazy 0, 5, 1]; my @i := (0 ... *).cache; say @c[@i]; say @c[1, (lazy 2..3)].map(*.List).raku; say @c[1, (lazy 2..5), 2].map(*.List).raku; say @c[lazy 1, 0, (3, 4)].map(*.List).raku;
+=== adverb-drops-empty-part
+my @a = <a b c>; say @a[(8,), (1,)]:k; say @a[(8,), (1,)]:v; say @a[(8,), (1,)]:kv; say @a[(8,), (1,)]:p; say @a[(8, 9), 1]:k; say @a[1, (8,)]:k; say @a[(8,), (1,)]:!k; say @a[(8,), 1]:exists; my @b = <a b c>; say @b[(8,), (1,)]:delete:kv; my @c = <a b c d e f>; say (@c[(8,), (1, (6, 0))]:delete:exists:kv).raku;
+=== slice-bound-to-values
+my @a = <a b c>; my $i = (0, 1); @a[$i.list] := (7, 8); try { @a[1] = 1 }; say $!.message, " ", @a; my %h; my $k = <x y>; %h{$k.list} := (1, 2); try { %h<x> = 3 }; say $!.message; my @b = 1..3; my $z = (0, 1); @b[$z.list] := (5, 6); my @c = @b; @c[0] = 9; say @c, " ", @b; @b[0]:delete; @b[0] = 1; say @b;
+=== at-name-bound-to-computed-slice
+my @c = <a b c>; my $i = 0; my @s := @c[$i, $i + 1]; my $r = (@s = <A B C D>); say ~$r; say @c; say @s.raku; my @d = <a b c d e>; my $j = 1; my @t := @d[$j, $j + 1]; @t[0] = "X"; say @d; my $r2 = (@t = <A B C D>); say ~$r2, " ", @d;

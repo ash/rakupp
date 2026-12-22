@@ -15186,6 +15186,9 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     }
                     for (size_t i = 0; i < ks.size(); i++) {
                         Value v = i < vals.size() ? vals[i] : Value::any();
+                        // a VALUE bound into a place is no container: assigning there
+                        // dies, as for one element (`@a[0] := 5`)
+                        if (!(v.t == VT::Hash && v.hashKind == proxyKind())) v.readonly = v.immutableBind = true;
                         if (ix->isHash) (*basep->hash())[ks[i].toStr()] = v;
                         else {
                             long long n = ks[i].toInt();
@@ -26609,6 +26612,20 @@ Value itemizeElem(const Value& v, bool fromList = false) {   // (SubscriptCurry.
     return r;
 }
 
+// An index list built by `.map(…).List` is not lazy in Rakudo's sense, only
+// not read yet: read it out (its inner lists too) into a plain List, so the
+// slice paths neither stop it at the end of the array, as they stop a lazy
+// one, nor take a list in it for a single index.
+static void eagerIndexList(Value& v, int depth = 0) {
+    if (v.t != VT::Array || v.itemized || depth > 64) return;
+    if (v.ext() && v.isList && !seqIsLazy(v)) {
+        forceLazy(v);
+        if (v.arr()) { Value plain = Value::array(*v.arr()); plain.isList = true; v = std::move(plain); }
+    }
+    if (!v.ext() && v.arr() && v.isList)
+        for (auto& e : *v.arr()) if (e.t == VT::Array && e.isList && !e.itemized) eagerIndexList(e, depth + 1);
+}
+
 Value Interpreter::evalIndex(Index* idx) {
     if (idx->isHash && !idx->adverb.empty() && idx->fastShape != 0) if (Value r; existsLane(idx, r)) return r;
     // `Mu.[0]` — Mu is below Any, where postcircumfix [] lives: no candidate
@@ -26734,6 +26751,18 @@ Value Interpreter::evalIndex(Index* idx) {
                     [&](const std::vector<ExprPtr>& items, bool lazy) -> Value {
                     Value out = Value::array(); out.isList = true;
                     for (auto& it : items) {
+                        // (`lazy 2..5` is ONE lazy list, read up to the end: one part)
+                        if (const Call* lc = lazyCall(it.get()); lc && lc->args.size() == 1 && lc->args[0] &&
+                            !(lc->args[0]->kind == NK::ListExpr && static_cast<const ListExpr*>(lc->args[0].get())->parenned)) {
+                            Value k = eval(lc->args[0].get());
+                            Value inner = Value::array(); inner.isList = true;
+                            for (auto& e : (k.t == VT::Array || k.t == VT::Range) ? (isEndlessRange(k) ? dimKeysAt(k, size) : k.flatten()) : ValueList{k}) {
+                                if (past(e)) break;
+                                inner.arr()->push_back(one(e));
+                            }
+                            out.arr()->push_back(inner);
+                            continue;
+                        }
                         if (const Call* lc = lazyCall(it.get())) { out.arr()->push_back(level(lc->args, true)); continue; }
                         if (it->kind == NK::ListExpr && static_cast<const ListExpr*>(it.get())->parenned) {
                             out.arr()->push_back(level(static_cast<const ListExpr*>(it.get())->items, false));
@@ -27797,6 +27826,7 @@ Value Interpreter::evalIndex(Index* idx) {
             }
         }
         Value iv = early ? *early : subscriptKey(idx->index.get());
+        if (!idx->isHash) eagerIndexList(iv);
         // A LAZY array reifies up to the index before an adverb looks at it:
         // `my @a = 1...*; @a[2]:delete` must delete the 3 that is there, not a
         // slot nothing has pulled yet — a later read would pull it back fresh
@@ -28107,7 +28137,8 @@ Value Interpreter::evalIndex(Index* idx) {
             std::function<Value(const SliceShape&)> assemble = [&](const SliceShape& s) -> Value {
                 Value lst = Value::array(); lst.isList = true;
                 for (auto& k : s.kids) {
-                    if (!k.leaf) { lst.arr()->push_back(assemble(k)); continue; }
+                    // (a part that reports nothing is left out: `@a[(8,), (1,)]:k` is ((1)))
+                    if (!k.leaf) { Value in = assemble(k); if (!in.arr()->empty()) lst.arr()->push_back(std::move(in)); continue; }
                     if (hi < hits.size()) emit(hits[hi], *lst.arr());
                     hi++;
                 }
@@ -28305,6 +28336,7 @@ Value Interpreter::evalIndex(Index* idx) {
             }
         } else {
             Value iv = early ? std::move(*early) : subscriptKey(idx->index.get());
+            if (!idx->isHash) eagerIndexList(iv);
             // A Range held in a `$` container is ONE item, and an item index is
             // its number: `@a[my $ = ^2]` is `@a[2]` (the elems), not a slice
             // (a FINITE one: an endless `$r = 0..*` keeps slicing to the end,
@@ -28323,6 +28355,43 @@ Value Interpreter::evalIndex(Index* idx) {
             if (iv.t == VT::Array && iv.itemized && iv.arr() && !isJunction(iv) && !idx->isHash &&
                 !iv.ext() && iv.enumType().empty())
                 iv = Value::integer((long long)iv.arr()->size());
+            // A list VALUE with a list or a Range in it is a nested slice, as the
+            // written `@a[1, (2, 3)]` is above: `@a[$i.list]` with $i =
+            // ((2, 3), (1,)) is (("c", "d"), ("b",)), and ((2, 3),) is
+            // (("c", "d"),). Each part answers a list of its own; an endless
+            // Range stops at the end, and is left out when nothing is left.
+            if (base.t == VT::Array && base.arr() && !idx->isHash && iv.t == VT::Array && iv.arr() && iv.isList &&
+                !iv.itemized && !iv.ext() && iv.enumName().empty() && !isJunction(iv)) {
+                auto isPart = [](const Value& v) {
+                    return !v.itemized && (v.t == VT::Range ||
+                        (v.t == VT::Array && v.arr() && v.isList && !v.ext() && v.enumName().empty() && !isJunction(v)));
+                };
+                bool nested = false;
+                for (auto& e : *iv.arr()) if (isPart(e)) { nested = true; break; }
+                if (nested) {
+                    std::function<Value(const Value&)> level = [&](const Value& list) -> Value {
+                        Value out = Value::array(); out.isList = true;
+                        for (auto& e : *list.arr()) {
+                            if (!isPart(e)) {
+                                const long long k = resolveWhat(e);
+                                out.arr()->push_back(k < 0 ? negIndexFailure(k) : methodCall(base, "AT-POS", ValueList{Value::integer(k)}));
+                            }
+                            else if (e.t == VT::Range) {
+                                Value inner = Value::array(); inner.isList = true;
+                                const bool endless = isEndlessRange(e);
+                                for (auto& k : endless ? dimKeysAt(e, n) : e.flatten()) {
+                                    const long long i = resolveWhat(k);
+                                    inner.arr()->push_back(i < 0 ? negIndexFailure(i) : methodCall(base, "AT-POS", ValueList{Value::integer(i)}));
+                                }
+                                if (!endless || !inner.arr()->empty()) out.arr()->push_back(inner);
+                            }
+                            else out.arr()->push_back(level(e));
+                        }
+                        return out;
+                    };
+                    return level(iv);
+                }
+            }
             // Whatever-star index: `@a[*-1]` (WhateverCode called with the length),
             // `@a[*]` (all elements).
             if (iv.t == VT::Code && iv.code() && iv.code()->ci().isWhateverCode)

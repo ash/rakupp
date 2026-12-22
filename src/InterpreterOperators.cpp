@@ -4079,6 +4079,11 @@ bool pureSubscriptBase(const Expr* b) {
             auto* u = static_cast<const Unary*>(b);
             return u->op == "^" && pureSubscriptBase(u->operand.get());
         }
+        case NK::Binary: {   // `@a[$i, $i + 1]`: arithmetic on pure terms reads nothing twice
+            auto* x = static_cast<const Binary*>(b);
+            return (x->op == "+" || x->op == "-" || x->op == "*") &&
+                   pureSubscriptBase(x->lhs.get()) && pureSubscriptBase(x->rhs.get());
+        }
         case NK::ListExpr:
             for (auto& it : static_cast<const ListExpr*>(b)->items)
                 if (!pureSubscriptBase(it.get())) return false;
