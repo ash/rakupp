@@ -25616,6 +25616,11 @@ Value Interpreter::evalUnary(Unary* u) {
     const bool undefOperand = v.t == VT::Any || v.t == VT::Type || v.t == VT::Nil ||
                               (v.t == VT::Array && v.arr() && v.enumName().empty());
     if (opEq(u->op, "+") || opEq(u->op, "-")) {
+        // a Failure throws what it holds; a handled one is NaN (Rakudo's)
+        if (RAKUPP_UNLIKELY(v.t == VT::Hash) && v.hashKind == "Failure") {
+            failureDetonate(v);
+            return Value::number(std::numeric_limits<double>::quiet_NaN());
+        }
         if (!undefOperand) return prefixNumeric(u->op, v);
         UninitNameScope nm(*this, uninitNameOf(u->operand.get()));   // the warning names `$u`
         return prefixNumeric(u->op, v);

@@ -689,7 +689,6 @@ an-object-is-built-the-same-by-its-own-new/an-enum-with-a-role
 a-class-of-a-core-name-is-a-class-like-any-other/a-my-class-in-a-block
 a-class-of-a-core-name-is-a-class-like-any-other/what-an-instance-refuses
 a-built-in-method-answers-the-same-however-the-call-reaches-it/Num-of-a-fraction-and-of-other-digits
-a-built-in-method-answers-the-same-however-the-call-reaches-it/a-Failure-numified-where-a-CATCH-waits
 a-built-in-method-answers-the-same-however-the-call-reaches-it/a-method-added-after-the-call-ran
 a-built-in-method-answers-the-same-however-the-call-reaches-it/a-popped-item-bound-to-a-name
 a-built-in-method-answers-the-same-however-the-call-reaches-it/a-program-s-own-method-of-the-name

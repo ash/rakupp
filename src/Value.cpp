@@ -913,6 +913,9 @@ double Value::toNum() const {
         // a DateTime's instant keeps its fractional seconds — toInt would truncate them
         case VT::Hash:
             if ((hashKind == "Date" || hashKind == "DateTime") && hash()) return dateNumeric(*this);
+            // a (handled) Failure is NaN as a number, as Rakudo's; an unhandled
+            // one has thrown before it is read (prefixNumeric, applyArith)
+            if (hashKind == "Failure") return std::numeric_limits<double>::quiet_NaN();
             if (Value held; proxyHeld(*this, held)) return held.toNum();
             return (double)toInt();
         case VT::Object:   // as in toInt: a boxed built-in numifies as its box

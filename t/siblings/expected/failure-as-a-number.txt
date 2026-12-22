@@ -1,0 +1,12 @@
+=== unhandled-failure-numified-throws
+| Any X::AdHoc | Any X::AdHoc | Any X::AdHoc | Any X::AdHoc | Any X::AdHoc | 
+| Nil X::Numeric::DivideByZero
+| Nil X::Numeric::DivideByZero
+[exit 0]
+=== handled-failure-is-nan
+| NaN
+| NaN
+| NaN
+| NaN
+| Numeric:NaN Int:Int Num:NaN Real:NaN Rat:<0/0> Bool:Bool::False 
+[exit 0]

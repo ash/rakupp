@@ -1,0 +1,8 @@
+# A Failure used as a number, as Rakudo has it: an unhandled one throws
+# what it holds (prefix + and -, arithmetic, the coercions), a handled one
+# is NaN (and .Int the Int type object).
+# Class: a Failure is a hash here, and numified to its size: +$f was 2.
+=== unhandled-failure-numified-throws
+for { +$^f }, { -$^f }, { $^f + 1 }, { $^f.Numeric }, { $^f.Int } -> &c { my $f = Failure.new("x"); my $r = try c($f); print $r.raku, " ", $!.^name, " | " }; say ""; say (try { +(Duration.new(1) % 0) }).raku, " ", $!.^name; say (try { +(1.0 % 0) }).raku, " ", $!.^name;
+=== handled-failure-is-nan
+my $f = Failure.new("x"); $f.so; say (+$f).raku; say (-$f).raku; say ($f + 1).raku; say ($f * 2).raku; for <Numeric Int Num Real Rat Bool> -> $m { print "$m:", (try $f."$m"()).raku, " " }; say "";

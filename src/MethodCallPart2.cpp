@@ -2406,6 +2406,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 auto mm = inv.hash()->find("message");
                 throw RakuError{ex, mm != inv.hash()->end() ? mm->second.toStr() : ex.toStr()};
             }
+            // …and a HANDLED one is Rakudo's NaN as a number (Int: the type object)
+            if (m == "Int") return Value::typeObj("Int");
+            if (m == "Num" || m == "Numeric" || m == "Real")
+                return Value::number(std::numeric_limits<double>::quiet_NaN());
+            if (m == "Rat") return methodCall(Value::number(std::numeric_limits<double>::quiet_NaN()), "Rat", ValueList{});
         }
         if (m == "message" || m == "Str" || m == "gist") {
             auto mm = inv.hash()->find("message");
