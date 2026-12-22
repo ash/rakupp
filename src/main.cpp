@@ -923,6 +923,15 @@ static std::string compileCmd(const std::string& cxx, const std::string& opt,
     // ld64's -x keeps local symbols out of the output — the same table
     // `strip -x` would remove, without a second process.
     if (g_slim.stripSyms) c += " -Wl,-x";
+    // Hide the mangled names, as CMakeLists.txt does for rakupp itself: an
+    // executable that exports C++ globals has weak definitions, and dyld
+    // resolves them on every launch. Measured on `say 1`: 9.2M of the 31.4M
+    // instructions a compiled binary retired before main(), which made
+    // startup-bound programs slower compiled than interpreted. An extension
+    // host's export list already narrows exports to rk_* (and ld64 takes
+    // only one of the two flags).
+    if (extraLink.find("exported_symbols_list") == std::string::npos)
+        c += " '-Wl,-unexported_symbol,__Z*'";
     // --static has nothing to link here: libc++ is part of the OS and Apple
     // ships no static copy. The output already runs on any macOS at or above
     // the deployment target it was built with.
