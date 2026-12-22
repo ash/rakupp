@@ -3326,11 +3326,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         BigInt n = pos.size() > 0 ? pos[0].toBig() : BigInt(0);
         BigInt d = pos.size() > 1 ? pos[1].toBig() : BigInt(1);
         Value v = Value::ratZ(std::move(n), std::move(d));
+        // A Rat whose denominator is wider than 64 bits stays a Rat as it was
+        // built (Rakudo's Rat.new checks nothing): it compares exactly, and
+        // only arithmetic on it spills to Num.
         if (inv.s == "FatRat") v.setFatRat(true);
-        // Rat denominators are capped at uint64 (FatRat is arbitrary): a wider one
-        // degrades to Num at construction too — Rat.new(10**400, 9**999).Str is "0"
-        // (the value underflows a double), matching the arithmetic spill rule.
-        else if (v.ratD() && !v.ratD()->fitsU64()) return Value::number(v.toNum());
         return v;
     }
     // A stand-in for the ecosystem's in-memory read handle — and only while the

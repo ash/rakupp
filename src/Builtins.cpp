@@ -2269,9 +2269,14 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
             if (v.fatRat()) return "FatRat.new(" + n + ", " + d + ")"; // FatRat.raku is explicit
             // Terminating decimal (denominator 2^a·5^b) prints as a decimal literal
             // with a fraction part kept, so EVAL round-trips to Rat: 0.25, -7.0, 0.1.
-            // Anything else (incl. zero-denominator, or a denominator wider than
-            // uint64 — 0.9999999999999999999999.raku) is the <n/d> form.
-            if (v.ratD() && !v.ratD()->isZero() && v.ratD()->fitsU64()) {
+            // Anything else is the <n/d> form: a zero denominator, and a fraction
+            // that is 1e0 as a Num (0.999999999999999999.raku), whose decimal
+            // Rakudo's .base(10, *) gives as "1", which reads back as no Rat.
+            auto nearWhole = [&] {
+                BigInt q, r; BigInt::divmod(v.ratN()->abs(), v.ratD()->abs(), q, r);
+                return BigInt::ratioToDouble(r, v.ratD()->abs()) == 1.0;
+            };
+            if (v.ratN() && v.ratD() && !v.ratD()->isZero() && !nearWhole()) {
                 BigInt den = *v.ratD(); int p2 = 0, p5 = 0; BigInt q, r;
                 while (true) { BigInt::divmod(den, BigInt(2), q, r); if (!r.isZero()) break; den = q; p2++; }
                 while (true) { BigInt::divmod(den, BigInt(5), q, r); if (!r.isZero()) break; den = q; p5++; }

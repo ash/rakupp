@@ -981,7 +981,17 @@ static std::string ratToStr(const BigInt& num, const BigInt& den, bool fat) {
     BigInt n = num.abs(), d = den.abs();
     BigInt whole;
     { BigInt rem; BigInt::divmod(n, d, whole, rem);
-      if (rem.isZero()) return whole.isZero() ? "0" : sign + whole.toString(); } // integer-valued
+      if (rem.isZero()) return whole.isZero() ? "0" : sign + whole.toString(); // integer-valued
+      // A Rat (not a FatRat) looks at its fraction as a Num first: one that is
+      // 1e0 there is the next whole number (0.999999999999999999 is "1"), and
+      // one too small for a Num (a denominator past 64 bits) is no fraction
+      // (with a 64-bit denominator the fraction can only be 1e0 when what it
+      // lacks of 1 is under a 2**53th of it: anything else skips the look)
+      if (!fat && (!d.fitsU64() || d.toU64Wrap() - rem.toU64Wrap() <= (d.toU64Wrap() >> 52))) {
+          const double f = BigInt::ratioToDouble(rem, d);
+          if (f == 1.0) whole = whole + BigInt(1);
+          if (f == 1.0 || (f == 0.0 && !d.fitsU64())) return whole.isZero() ? "0" : sign + whole.toString();
+      } }
     // Rakudo Rational.Str: 6 fractional digits below a denominator of 100000;
     // from there a Rat gets #digits(denominator) + 1 and a FatRat
     // #digits(denominator) + #digits(whole part) + 5 — 6.019220737414433984,
