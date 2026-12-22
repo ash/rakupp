@@ -22,7 +22,7 @@ sub held($desc, &walk, $want, $mib = 40) {
     my $before = T<max-rss>;   # (KiB)
     ck walk(), $want, $desc;
     my $grew = (T<max-rss> - $before) div 1024;
-    if $grew < $mib { say "ok - …and keeps what it read ($grew MiB)" }
+    if $grew < $mib { say "ok - …and keeps what it read" }
     else { $fails++; say "FAIL: $desc grew the peak by $grew MiB" }
 }
 held '1, 2 ... *', { my $c = 0; for 1, 2 ... * { last if $_ > $n; $c++ }; $c }, $n;

@@ -41,12 +41,7 @@ for @*ARGS { if /^ '-j=' (\d+) $/ { $jobs = +$0 } else { @args.push: $_ } }
 my %skip =
     'life.raku' => 'random', 'parallel.raku' => 'threads', 'sleep-sort.raku' => 'threads',
     'echo-server.raku' => 'sockets', 'rand.raku' => 'random',
-    'data-native-random.raku' => 'prints measured randomness statistics',
     'rakupp-upgrade.raku' => 'a filesystem-dependent skip line',
-    # print measured timings (ratios), which differ run to run
-    'lex-shadow-filter-exact.raku' => 'prints a timing ratio',
-    'lookbehind-lexical-token-window.raku' => 'prints timings',
-    'closed-write-handle-registry.raku' => 'prints a measured memory growth',
     # re-runs `$*EXECUTABLE $*PROGRAM-NAME`: compiled, that hands rakupp the binary as source
     'dynamic-var-memo.raku' => 'runs itself again through $*PROGRAM-NAME',
     ;

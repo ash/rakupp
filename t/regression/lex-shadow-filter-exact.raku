@@ -48,7 +48,8 @@ my $unarmed = loop-time();
 EVAL 'my &infix:<tops> = * cmp * == More; my &infix:<precedes> = * cmp * == Less; 1';
 my $armed = loop-time();
 my $ratio = $armed / $unarmed;
-ck $ratio < 2, True, "a `tops`/`precedes` binding leaves `>` `*` `-` fast (ratio {$ratio.fmt('%.2f')})";
+ck $ratio < 2, True, "a `tops`/`precedes` binding leaves `>` `*` `-` fast";
+say "#   armed / unarmed: {$ratio.fmt('%.2f')}" unless $ratio < 2;   # (a figure only on failure: two runs measure two)
 
 # ---- the colliding spellings still mean the built-ins -------------------
 proto sub infix:<tops>($, $) {*}

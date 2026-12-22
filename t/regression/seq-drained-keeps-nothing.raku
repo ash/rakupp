@@ -31,7 +31,7 @@ sub drained($desc, &drain) {
     my $before = T<max-rss>;   # (KiB)
     ck drain(), $want, $desc;
     my $grew = (T<max-rss> - $before) div 1024;
-    if $grew < 180 { say "ok - …and keeps what it drained ($grew MiB)" }
+    if $grew < 180 { say "ok - …and keeps what it drained" }
     else { $fails++; say "FAIL: $desc grew the peak by $grew MiB" }
 }
 drained 'for Seq.new($iterator)', { my $s = 0; for Seq.new(It.new(:$n)) -> %h { $s += %h<a> }; $s };

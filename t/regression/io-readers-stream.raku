@@ -23,7 +23,7 @@ sub held($desc, &read, $want, $mib = 120) {
     my $before = T<max-rss>;   # (KiB)
     ck read(), $want, $desc;
     my $grew = (T<max-rss> - $before) div 1024;
-    if $grew < $mib { say "ok - …as it goes ($grew MiB)" }
+    if $grew < $mib { say "ok - …as it goes" }
     else { $fails++; say "FAIL: $desc grew the peak by $grew MiB" }
 }
 held '$path.lines', { my $n = 0; $n++ for $big.lines; $n }, 300_000, 180;   # (Rakudo's heap grows 120 MiB on its first)

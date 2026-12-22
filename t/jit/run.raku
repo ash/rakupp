@@ -61,9 +61,6 @@ my %skip =
     'sleep-sort.raku'   => 'threads',
     'echo-server.raku'  => 'sockets',
     'rand.raku'         => 'random',
-    # A CSPRNG test that PRINTS its measured statistics: two plain runs of it
-    # disagree with each other, so the comparison says nothing about the tier-up.
-    'data-native-random.raku' => 'prints measured randomness statistics',
     # Hard-links a fixture into $TMPDIR and reports a SKIP line when the link
     # cannot be made — which depends on which filesystem $TMPDIR happens to be
     # on and varies between consecutive runs of the same binary. Measured: the
@@ -77,13 +74,6 @@ my %skip =
     'exe-native-loop-facts.raku' => 'checks --exe -O emission, which RAKUPP_NO_KERNELS=1 changes',
     'exe-native-mainline.raku'   => 'checks --exe -O emission, which RAKUPP_NO_KERNELS=1 changes',
     'exe-native-routines.raku'   => 'checks --exe -O emission, which RAKUPP_NO_KERNELS=1 changes',
-    # These five PRINT a figure they measured (a timing ratio, a growth in KB
-    # or MiB), and two plain runs print different ones.
-    'handle-text-window.raku'                 => 'prints a measured memory growth',
-    'lex-shadow-filter-exact.raku'            => 'prints a measured timing ratio',
-    'lookbehind-lexical-token-window.raku'    => 'prints measured times',
-    'closed-write-handle-registry.raku'       => 'prints a measured memory growth',
-    'io-readers-stream.raku'                  => 'prints a measured memory growth',
     ;
 
 # The cases written for `--jit`, which lowered the same whitelist, and the ones

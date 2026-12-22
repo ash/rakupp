@@ -24,7 +24,7 @@ sub held($desc, &read, $want, $mib) {
     my $before = T<max-rss>;   # (KiB)
     ck read(), $want, $desc;
     my $grew = (T<max-rss> - $before) div 1024;
-    if $grew < $mib { say "ok - …within a window or two ($grew MiB)" }
+    if $grew < $mib { say "ok - …within a window or two" }
     else { $fails++; say "FAIL: $desc grew the peak by $grew MiB" }
 }
 held '.get over 40 MB', {

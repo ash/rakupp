@@ -48,7 +48,7 @@ my $sum = 0;
 for (^$n).map({ my %h = a => $_; %h }) -> %h { $sum += %h<a> }
 my $grew = (T<max-rss> - $before) div 1024;
 ck $sum, $n * ($n - 1) div 2, 'a million and a half Hashes, mapped';
-if $grew < 150 { say "ok - …and none kept ($grew MiB)" }
+if $grew < 150 { say "ok - …and none kept" }
 else { $fails++; say "FAIL: the mapped Hashes grew the peak by $grew MiB" }
 
 say $fails ?? "FAIL ($fails)" !! 'PASS';

@@ -35,7 +35,8 @@ my $before = rss-kb;
 if $before.defined && !$*DISTRO.is-win {
     for ^20000 { my $fh = open $file, :w; $fh.print("x"); $fh.close }
     my $grew = rss-kb() - $before;
-    ck($grew < 16 * 1024, True, "20,000 closed write handles do not stay alive (grew {$grew} KB)");
+    ck($grew < 16 * 1024, True, "20,000 closed write handles do not stay alive");
+    say "#   they grew the process by $grew KB" unless $grew < 16 * 1024;   # (a figure only on failure: two runs measure two)
 }
 else {
     say "ok - # SKIP no ps here";

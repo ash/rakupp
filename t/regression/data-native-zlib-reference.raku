@@ -35,7 +35,7 @@ my @bodies =
     'héllo — ünïcode ✓ 😀'.encode,
     (^500).map({ "line $_: the quick brown fox\n" }).join.encode,
     Buf.new((^40_000).map({ ($_ * 2654435761) +& 0xff })),
-    $*PROGRAM.slurp(:bin),
+    $?FILE.IO.slurp(:bin),                          # this file (`$*PROGRAM` is a compiled binary's own 20 MB)
     ;
 
 # ---- both directions, on every body --------------------------------------

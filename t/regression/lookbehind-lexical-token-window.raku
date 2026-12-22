@@ -45,8 +45,8 @@ elapsed(20);                                 # warm up
 my $small = elapsed(100);
 my $large = elapsed(800);
 my $ratio = $large / ($small max 0.0005);
-say "# 100 → {$small.round(0.001)}s, 800 → {$large.round(0.001)}s, ratio {$ratio.round(0.1)}";
 ck $ratio < 24, True, 'the time grows linearly with the text';
+say "# 100 → {$small.round(0.001)}s, 800 → {$large.round(0.001)}s, ratio {$ratio.round(0.1)}" unless $ratio < 24;   # (only on failure: two runs measure two)
 
 say $fails ?? "FAIL: $fails" !! 'PASS';
 exit $fails ?? 1 !! 0;

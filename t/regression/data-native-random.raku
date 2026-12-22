@@ -67,8 +67,8 @@ ok 0 <= crypt-uniform(10, 8) < 10, 'an explicit $size is honoured';
     my $high = @c[56..199].sum / 144;
     ok $high > 0, 'every bucket is reachable';
     my $ratio = $low / $high;
-    ok 0.85 < $ratio < 1.15,
-       "the low values are not favoured — a modulus would make this 2.0, it is {$ratio.fmt('%.3f')}";
+    ok 0.85 < $ratio < 1.15, 'the low values are not favoured (a modulus would make the ratio 2.0)'
+        or diag "the ratio is {$ratio.fmt('%.3f')}";   # (a figure only on failure: two runs draw two)
 }
 
 # And a plain flatness check over a small bound, wide enough not to be flaky.
@@ -78,8 +78,8 @@ ok 0 <= crypt-uniform(10, 8) < 10, 'an explicit $size is honoured';
     @c[crypt-uniform(8)]++ for ^$n;
     my $expect = $n / 8;
     my $worst = @c.map({ abs($_ - $expect) / $expect }).max;
-    ok $worst < 0.15,
-       "eight buckets over {$n} draws are within 15% of even (worst {($worst*100).fmt('%.1f')}%)";
+    ok $worst < 0.15, "eight buckets over {$n} draws are within 15% of even"
+        or diag "the worst is {($worst*100).fmt('%.1f')}% off";
 }
 
 # ---- 4. it is not returning the same thing twice -------------------------
