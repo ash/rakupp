@@ -7992,13 +7992,16 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 return d;
             };
             // a role-group CANDIDATE is documented by its own declaration, and
-            // the group by its default candidate's
+            // the group by its FIRST candidate's (`^candidates[0]`), whichever
+            // that is — not the default one its methods come from
             if (inv.ext()) {
                 auto rc = std::static_pointer_cast<RoleCandidateRef>(inv.ext());
                 if (rc->ci && !rc->ci->pod.empty()) return typeWhy(rc->ci.get());
             }
             auto it = classes_.find(inv.s);
-            ClassInfo* dc = it != classes_.end() && it->second && it->second->isRole ? it->second->roleGroupDefault()
+            ClassInfo* dc = it != classes_.end() && it->second && it->second->isRole
+                              ? (it->second->roleVariants.empty() || !it->second->roleVariants.front()
+                                     ? it->second.get() : it->second->roleVariants.front().get())
                           : it != classes_.end() ? it->second.get() : nullptr;
             if (dc && !dc->pod.empty()) return typeWhy(dc);
             auto pi = pkgPod_.find(inv.s.copyText()); // a module/package keeps its own

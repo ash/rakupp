@@ -1,0 +1,67 @@
+# A declarator comment is kept wherever the code comes from and however it
+# is bracketed: in EVAL, in a bracket pair of two bytes, over lines after
+# code, as a run of `#=` lines under a parameter; `$=pod` holds one block a
+# declaration, and a role group answers with its first candidate's.
+# Class: each reader of `#|` / `#=` knew a subset of the forms.
+=== in-eval
+use MONKEY-SEE-NO-EVAL; my $w = EVAL "#| lead text\nsub noted \{ }\n#= trail text\n&noted.WHY"; say $w.leading, "|", $w.trailing, "|", $w.WHEREFORE.name; say (EVAL "sub n2 \{ } #= on line\n&n2.WHY").trailing; say (EVAL "my class Noted \{ #= aa\n#= bb\n}\nNoted.WHY").trailing; my ($p, $q) = EVAL "sub one \{ }\n#= A\n#| B\nsub two \{ }\n(&one.WHY, &two.WHY)"; say $p.trailing, " ", $p.leading.defined, " ", $q.leading, " ", $q.trailing.defined; say (EVAL "#| text\n\n\nsub n3 \{ }\n&n3.WHY").leading; say (EVAL "# plain\nsub n4 \{ }\n&n4").WHY.defined
+=== brackets-of-every-kind
+#|«one two»
+sub f { }
+#=«three»
+say &f.WHY.leading, "|", &f.WHY.trailing; say (class { has $.sound = 'baa'; #=«quiet»
+}).^attributes[0].WHY;
+#|«a «b» c»
+sub g { }
+say &g.WHY;
+sub h { } #={
+   over
+  lines
+}
+say &h.WHY; say $=pod.grep(Pod::Block::Declarator).map({ .contents.join.raku }).join("; ");
+=== one-block-a-declaration
+#|{a
+  c}
+sub n { }
+#={b}
+#|{d}
+class K { }
+#={e}
+#|{f}
+enum E <x y>;
+#={g}
+class H {
+#|{h}
+has $.n;
+#={i}
+}
+say $=pod.grep(Pod::Block::Declarator).map({ .contents.join.raku }).join("; "); say &n.WHY.trailing, " ", K.WHY.leading, " ", H.^attributes[0].WHY
+=== parameter-runs
+sub n(
+    #| lead
+    Str $param
+    #= usually
+    #= quiet
+) {}
+say &n.signature.params[0].WHY.leading, "|", &n.signature.params[0].WHY.trailing; say &n.WHY.defined;
+sub f(
+  Str $param, #= first param
+  Str $foo, #= second param
+  Int $other-param
+) {}
+say &f.signature.params.map({ .WHY // "-" }); say $=pod.grep(Pod::Block::Declarator).map({ .contents.join.raku }).join("; ")
+=== role-group
+#| AAA
+my role Box { }
+#| BBB
+my role Box[::T] { }
+say (Box, Box.^candidates[0], Box.^candidates[1]).map({ .WHY // "-" }); say Box.WHY =:= Box.^candidates[0].WHY;
+#| CCC
+role Bin[::T] { }
+#| DDD
+role Bin { }
+say (Bin, Bin.^candidates[0], Bin.^candidates[1]).map({ .WHY // "-" });
+role Q[::T] { }
+#| EEE
+role Q { }
+say (Q, Q.^candidates[0], Q.^candidates[1]).map({ .WHY // "-" });

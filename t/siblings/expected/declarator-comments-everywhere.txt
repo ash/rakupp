@@ -1,0 +1,32 @@
+=== in-eval
+| lead text|trail text|noted
+| on line
+| aa bb
+| A False B False
+| text
+| False
+[exit 0]
+=== brackets-of-every-kind
+| one two|three
+| quiet
+| a «b» c
+| over lines
+| "one two\nthree"; "quiet"; "a «b» c"; "over lines"
+[exit 0]
+=== one-block-a-declaration
+| "a c\nb"; "d\ne"; "f\ng"; "h\ni"
+| b d h
+| i
+[exit 0]
+=== parameter-runs
+| lead|usually quiet
+| False
+| (first param second param -)
+| "lead\nusually quiet"; "first param"; "second param"
+[exit 0]
+=== role-group
+| (AAA AAA BBB)
+| True
+| (CCC CCC DDD)
+| (- - EEE)
+[exit 0]
