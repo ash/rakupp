@@ -1,0 +1,11 @@
+# Role attributes in composition, as Rakudo has them: a role reached by two
+# ways gives its attribute once; the same attribute from two roles is a
+# conflict, whichever role took the class's parent slot and inside a role
+# that does both; a private method in two roles is named without its `!`.
+# Class: the first role sat in the parent slot, out of the duplicate check.
+=== diamond-role-attribute-once
+my role D { has $.v; method foo { $!v } }; my role L does D { }; my role R does D { }; my class C does L does R { }; say C.^attributes; say C.new(v => 3).foo; say C.new(v => 4) ~~ D; my class C2 does R does L does D { }; say C2.^attributes.elems;
+=== same-attribute-two-roles
+for 'my role A { has $.x }; my role B { has $.x }; my class C does A does B { }', 'my role A { has $.x }; my role B { has $.y }; my role B3 { has $.x }; my class C does A does B does B3 { }', 'my role A { has $.x }; my role B { has $.x }; my role AB does A does B { }; my class C does AB { }', 'my role A { has @.x }; my role B { has @.x }; my class C does A does B { }', 'my role A { has $.x }; my role B { has $.y }; my role AB does A does B { }; my class C does AB { }; C.new(x => 1, y => 2).y' -> $c { try EVAL $c; say $!.^name.subst(/'+{' .* '}'/, '') }
+=== unresolved-method-names
+for 'my role A { method !p { 1 } }; my role B { method !p { 2 } }; my class C3 does A does B { }', 'my role A { method p { 1 } }; my role B { method p { 2 } }; my class C3 does A does B { }' -> $c { try EVAL $c; say $!.^name.subst(/'+{' .* '}'/, ''), ": ", $!.message }

@@ -5684,7 +5684,9 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
             const auto& roles = multi ? keyProviders[cn][sk] : providerRoles[cn];
             std::string rl; for (auto r = roles.rbegin(); r != roles.rend(); ++r) rl += (rl.empty() ? "" : ", ") + r->substr(0, r->find('['));
             const std::string tail = " must be resolved by class " + clsName + " because it exists in multiple roles (" + rl + ")";
-            if (!multi) throw RakuError{Value::typeObj("X::Role::Unresolved::Method"), "Method '" + cn + "'" + tail};
+            // (a private method is named without its `!`, as Rakudo names it)
+            if (!multi) throw RakuError{Value::typeObj("X::Role::Unresolved::Method"),
+                                        "Method '" + (cn.size() > 1 && cn[0] == '!' ? cn.substr(1) : cn) + "'" + tail};
             std::string sig = I.methodCall(I.methodCall(*multi, "signature", {}), "raku", {}).toStr();
             if (sig.find(" $:: ") == std::string::npos && sig.size() > 2) sig.insert(2, clsName + " $:: ");
             throw RakuError{Value::typeObj("X::Role::Unresolved::Multi"), "Multi method '" + cn + "' with signature " + sig + "'" + tail};
@@ -7569,6 +7571,21 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
             for (auto& vr : viaParamRoles)
                 if (std::find(composeNames.begin(), composeNames.end(), vr) == composeNames.end())
                     composeNames.push_back(vr);
+            // a role in the parent slot that holds a conflict of its own
+            // (`role AB does A does B`, both with `has $.x`) reports it when a
+            // class composes it, as one composed below does
+            if (!cd->isRole) {
+                std::set<ClassInfo*> seenS;
+                std::function<void(ClassInfo*)> slotConflict = [&](ClassInfo* r) {
+                    if (!r || !r->isRole || !seenS.insert(r).second) return;
+                    if (!r->roleAttrConflict.empty())
+                        throw RakuError{Value::typeObj("X::Role::Attribute::Conflicts"), r->roleAttrConflict};
+                    slotConflict(r->parent.get());
+                    for (auto& p2 : r->extraParents) slotConflict(p2.get());
+                };
+                slotConflict(ci->parent.get());
+                for (auto& p2 : ci->extraParents) slotConflict(p2.get());
+            }
             for (size_t cj = 0; cj < composeNames.size(); cj++) {
                 const std::string& rn = composeNames[cj];
                 auto it = classes_.find(lexicalTypeName(*this, rn));
@@ -7706,9 +7723,41 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                     for (ClassInfo* rcA : roleChain)
                         if (!rcA->roleAttrConflict.empty())
                             throw RakuError{Value::typeObj("X::Role::Attribute::Conflicts"), rcA->roleAttrConflict};
+                // The FIRST role took the parent slot (`class C does A does B`
+                // has A there), so its attributes, and those of the roles it
+                // does, are not in ci->attrs: look there too, or `has $.x` in
+                // both A and B passed, and a role reached by two ways (`L does
+                // D`, `R does D`) gave the class D's attribute twice
+                std::vector<const ClassAttr*> slotAttrs;
+                {
+                    std::set<ClassInfo*> seenS;
+                    std::function<void(ClassInfo*)> walkSlot = [&](ClassInfo* r) {
+                        if (!r || !r->isRole || !seenS.insert(r).second) return;
+                        for (auto& sa : r->attrs) slotAttrs.push_back(&sa);
+                        walkSlot(r->parent.get());
+                        for (auto& p2 : r->extraParents) walkSlot(p2.get());
+                    };
+                    walkSlot(ci->parent.get());
+                    for (auto& p2 : ci->extraParents) walkSlot(p2.get());
+                }
                 for (ClassInfo* rcA : roleChain)
                 for (auto& a : rcA->attrs) {
                     bool dup = false;
+                    for (const ClassAttr* ex : slotAttrs)
+                        if (ex->name == a.name && ex->sigil == a.sigil) {
+                            if (!(ex->declId && a.declId && ex->declId == a.declId) && !cd->isRole)
+                                throw RakuError{Value::typeObj("X::Role::Attribute::Conflicts"),
+                                    "Attribute '" + std::string(1, a.sigil) + "!" + a.name +
+                                    "' conflicts in class '" + clsName + "' composition: declared in both '" +
+                                    rn + "' and another role"};
+                            if (!(ex->declId && a.declId && ex->declId == a.declId) && cd->isRole &&
+                                ci->roleAttrConflict.empty())
+                                ci->roleAttrConflict = "Attribute '" + std::string(1, a.sigil) + "!" + a.name +
+                                    "' conflicts in role '" + clsName + "' composition: declared in both '" +
+                                    clsName + "' and '" + rn + "'";
+                            dup = true; break;
+                        }
+                    if (!dup)
                     for (auto& ex : ci->attrs)
                         if (ex.name == a.name && ex.sigil == a.sigil) {
                             // the same declaration arriving twice (diamond) is fine;

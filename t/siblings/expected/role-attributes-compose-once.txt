@@ -1,0 +1,17 @@
+=== diamond-role-attribute-once
+| (Mu $!v)
+| 3
+| True
+| 1
+[exit 0]
+=== same-attribute-two-roles
+| X::Role::Attribute::Conflicts
+| X::Role::Attribute::Conflicts
+| X::Role::Attribute::Conflicts
+| X::Role::Attribute::Conflicts
+| Nil
+[exit 0]
+=== unresolved-method-names
+| X::Role::Unresolved::Method: Method 'p' must be resolved by class C3 because it exists in multiple roles (B, A)
+| X::Role::Unresolved::Method: Method 'p' must be resolved by class C3 because it exists in multiple roles (B, A)
+[exit 0]
