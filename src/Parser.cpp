@@ -7110,6 +7110,43 @@ static ExprPtr angleWordNumeric(const std::string& wIn) {
             return ni;
         }
     }
+    // digits of `base` in t[from, to), `_` between them: `<0xF_F>`, `<:16<F_F>>`;
+    // past long long the decimal spelling goes to `big` (when one is given)
+    auto radixDigits = [](const std::string& t, size_t from, size_t to, int base, long long& v,
+                          std::string* big = nullptr) -> bool {
+        v = 0; BigInt wide; bool over = false;
+        for (size_t k = from; k < to; k++) {
+            const char c = t[k];
+            if (c == '_') continue;
+            const int dv = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'z' ? c - 'a' + 10
+                         : c >= 'A' && c <= 'Z' ? c - 'A' + 10 : -1;
+            if (dv < 0 || dv >= base) return false;
+            if (!over && v > (std::numeric_limits<long long>::max() - dv) / base) { if (!big) return false; over = true; wide = BigInt(v); }
+            if (over) wide = wide * BigInt((long long)base) + BigInt((long long)dv); else v = v * base + dv;
+        }
+        if (over) *big = wide.toString();
+        return from < to;
+    };
+    // the colon radix form `<:16<FF>>` is an IntStr as `<0xFF>` is, and a
+    // fraction with such a part, `<:13<01>/:13<07>>` or `<:8<17>/2>`, a RatStr
+    auto colonRadix = [&](const std::string& t, long long& v) -> bool {
+        size_t k = 1; int base = 0;
+        if (t.size() < 5 || t[0] != ':' || t.back() != '>') return false;
+        while (k < t.size() && ascii::isdigit((unsigned char)t[k]) && base <= 36) base = base * 10 + (t[k++] - '0');
+        return base >= 2 && base <= 36 && k < t.size() && t[k] == '<' && radixDigits(t, k + 1, t.size() - 1, base, v);
+    };
+    if (long long n, d; !w.empty() && w[0] == ':') {
+        if (colonRadix(w, n)) return std::make_unique<IntLit>(n);
+        const size_t gt = w.find('>'), sl = gt == std::string::npos ? gt : w.find('/', gt);
+        const std::string den = sl == std::string::npos ? "" : w.substr(sl + 1);
+        if (sl != std::string::npos && colonRadix(w.substr(0, sl), n) &&
+            (colonRadix(den, d) || (den.find_first_not_of("0123456789") == std::string::npos && radixDigits(den, 0, den.size(), 10, d))) && d != 0) {
+            long long g = n, h = d; while (h) { long long t = g % h; g = h; h = t; }
+            auto nl = std::make_unique<NumLit>((double)n / (double)d);
+            nl->isRat = true; nl->ratNum = n / g; nl->ratDen = d / g;
+            return nl;
+        }
+    }
     // a rational written with RADIX parts: `<0x01/0x03>` is a Rat
     if (size_t sl = w.find('/'); sl != std::string::npos && sl > 0 && sl + 1 < w.size() &&
         (w.find("0x") != std::string::npos || w.find("0b") != std::string::npos ||
@@ -7125,21 +7162,12 @@ static ExprPtr angleWordNumeric(const std::string& wIn) {
     {
         size_t j = 0; bool rneg = false;
         if (j < w.size() && (w[j] == '+' || w[j] == '-')) { rneg = w[j] == '-'; j++; }
-        if (j + 2 < w.size() && w[j] == '0') {
-            int base = w[j+1] == 'x' ? 16 : w[j+1] == 'o' ? 8 : w[j+1] == 'b' ? 2 : w[j+1] == 'd' ? 10 : 0;
-            if (base) {
-                long long v = 0; bool ok = true;
-                for (size_t k = j + 2; k < w.size(); k++) {
-                    char c = w[k];
-                    if (c == '_') continue; // digit separator
-                    int dv = c >= '0' && c <= '9' ? c - '0'
-                           : c >= 'a' && c <= 'z' ? c - 'a' + 10
-                           : c >= 'A' && c <= 'Z' ? c - 'A' + 10 : -1;
-                    if (dv < 0 || dv >= base) { ok = false; break; }
-                    v = v * base + dv;
-                }
-                if (ok) return std::make_unique<IntLit>(rneg ? -v : v);
-            }
+        const int base = j + 2 < w.size() && w[j] == '0' ? (w[j+1] == 'x' ? 16 : w[j+1] == 'o' ? 8 : w[j+1] == 'b' ? 2 : w[j+1] == 'd' ? 10 : 0) : 0;
+        long long v; std::string big;
+        if (base && radixDigits(w, j + 2, w.size(), base, v, &big)) {
+            auto il = std::make_unique<IntLit>(rneg ? -v : v);
+            if (!big.empty()) il->big = (rneg ? "-" : "") + big;
+            return il;
         }
     }
     size_t i = 0; bool neg = false;
@@ -7147,6 +7175,16 @@ static ExprPtr angleWordNumeric(const std::string& wIn) {
     size_t d0 = i;
     while (i < w.size() && ascii::isdigit((unsigned char)w[i])) i++;
     std::string intPart = w.substr(d0, i - d0);
+    // a whole number with `_` between its digits is one too: `<1_000>` is IntStr 1000
+    if (!intPart.empty() && i < w.size() && w[i] == '_') {
+        std::string digits = intPart; size_t k = i; bool ok = true;
+        while (k < w.size()) {
+            if (w[k] == '_' && k + 1 < w.size() && ascii::isdigit((unsigned char)w[k + 1])) { k++; continue; }
+            if (!ascii::isdigit((unsigned char)w[k])) { ok = false; break; }
+            digits += w[k++];
+        }
+        if (ok) { intPart = digits; i = w.size(); }
+    }
     if (intPart.empty() && !(i < w.size() && w[i] == '.')) return nullptr; // allow <.5>
     auto toLL = [](const std::string& ds, long long& out) -> bool {
         if (ds.size() > 18) return false;
@@ -9084,7 +9122,10 @@ ExprPtr Parser::parsePrimary() {
                         // (they carry an infix), so their .raku round-trips exactly.
                         // In a LIST of words every numeric one is an allomorph:
                         // `<1 2/3 8+9i>` holds a RatStr and a ComplexStr
-                        if (single && !spaced && (w.find('/') != std::string::npos || num->kind == NK::Binary))
+                        // (…but a fraction of colon-radix parts, `<:8<17>/2>`, is
+                        // no such literal, and stays a RatStr, as in Rakudo)
+                        if (single && !spaced && (w.find('/') != std::string::npos || num->kind == NK::Binary) &&
+                            !(w[0] == ':' && num->kind == NK::NumLit))
                             return num;
                         auto al = std::make_unique<AllomorphLit>();
                         al->num = std::move(num); al->str = w;

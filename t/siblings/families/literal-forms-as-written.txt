@@ -5,5 +5,7 @@
 # Class: each form had one spelling handled and its siblings not.
 === a-codepoint-in-any-radix
 say "\c[65]", "\c[0x41]", "\c[0d65]", "\c[0o101]", "\c[0b1000001]", "\c[LATIN SMALL LETTER A]", "\c[65,66]", "\c[0x41,0x42]", "\c65", "\x41", "\c[0x1F600]"; say "A" ~~ /\c[0x41]/; say "AB" ~~ /\c[0x41,0x42]/; say "A" ~~ /<[\c[0x41]]>/; say "A" ~~ /<[\c[0x40]..\c[0x42]]>/; say "\x7f" ~~ /\c[DEL]/
+=== colon-radix-and-underscores-in-angle-words
+for <:13<01>/:13<07>>, <:12<1a>/:12<7b>>, <:16<FF>>, <0x10>, <1_000>, <0b101>, <:2<101>>, <1/2>, <0x10/0x20>, <:8<17>/2>, <1_000_000>, <1__0>, <_1>, <1_>, <:16<F_F>>, <:4<10>/:4<20>> -> $v { say $v.raku }; say <a :16<FF> 3>.raku; say <:16<FF>> + 1; say <1_000> ~ ""; say < :8<17>/2 >.raku
 === what-an-rx-takes
 for <x x(2) 2x g global nth(2) 2nd 1st c continue p pos ov overlap ex exhaustive i s r m ignorecase sigspace ratchet ignoremark bytes codes a ii mm ss samecase aa foo !i !s> -> $a { print "$a=", ((try EVAL "rx:$a/a/; 'ok'") // $!.^name.subst('X::Syntax::Regex::','')), " " }; say ""; for <x(2) 2x g nth(2) 2nd ov ex c p(0)> -> $a { print "m:$a=", ((try EVAL "my \$_ = 'aaa'; m:$a/a/; 'ok'") // $!.^name), " " }; say ""; say (try EVAL q[rx:mm/a/; "ok"]) // $!.message; $_ = "aaaa"; say m:x(2)/a/; say (S:x(2)/a/b/)
