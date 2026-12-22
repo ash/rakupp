@@ -1,0 +1,33 @@
+=== parents-tree-classes
+| [Any, [Mu]]
+| [A, [Any, [Mu]]]
+| ([A, [Any, [Mu]]], [B2, [Any, [Mu]]])
+| ([B, [A, [Any, [Mu]]]], [C, ([A, [Any, [Mu]]], [B2, [Any, [Mu]]])])
+| [D, ([B, [A, [Any, [Mu]]]], [C, ([A, [Any, [Mu]]], [B2, [Any, [Mu]]])])]
+[exit 0]
+=== parents-of-mu-and-is-mu
+| (Mu,) () (Mu,) [Mu]
+| (M,) (M,) (M, Mu) [M, [Mu]]
+| () () () ()
+[exit 0]
+=== parents-tree-builtins
+| Int [Cool, [Any, [Mu]]]
+| Str [Cool, [Any, [Mu]]]
+| Array [List, [Cool, [Any, [Mu]]]]
+| Exception [Any, [Mu]]
+| Any [Mu]
+| Mu ()
+| Cool [Any, [Mu]]
+| Rat [Cool, [Any, [Mu]]]
+| Hash [Map, [Cool, [Any, [Mu]]]]
+| [Int, [Cool, [Any, [Mu]]]]
+| [Exception, [Any, [Mu]]]
+[exit 0]
+=== exception-not-its-own-parent
+| ()
+| (Any,)
+| (Any, Mu)
+| (Exception,)
+| (Exception, Any, Mu)
+| (Exception,)
+[exit 0]

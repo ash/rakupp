@@ -223,6 +223,28 @@ static bool rolifiedMro(const MroNode& n, std::vector<RMroEntry>& out, int depth
 // is the role's, it does the role (and what the role does) but not any one
 // parameterization of it, and its HOW is a ConcreteRoleHOW. Made on demand,
 // one per (consumer, role), so two lookups answer the same type.
+// The parents of a BUILT-IN type as `.^parents(:tree)` nests them, from its
+// immediate parent (`:local`) down: each is `[p, tree-of-p]`, just `[p]`
+// when p has none, so `Int` gives [Cool, [Any, [Mu]]] and Mu the empty list.
+// (One parent each: the built-in ancestry is a line.)
+static Value builtinParentTree(const std::string& name) {
+    std::string parent;
+    bool self = true;
+    for (auto& a : typeAncestry(name)) {
+        if (self) { self = false; if (a != name) { parent = a; break; } continue; }
+        if (!isBuiltinRole(a)) { parent = a; break; }
+    }
+    if (name == "Mu") parent.clear();
+    else if (parent.empty()) parent = name == "Any" ? "Mu" : "Any";
+    Value out = Value::array(); out.isList = true;
+    if (parent.empty()) return out;
+    Value node = Value::array();
+    node.arr()->push_back(Value::typeObj(parent));
+    Value under = builtinParentTree(parent);
+    if (under.t == VT::Array && !under.arr()->empty()) node.arr()->push_back(under);
+    return node;
+}
+
 Value Interpreter::concretizationHandle(ClassInfo* consumer, ClassInfo* role) {
     auto key = std::make_pair((const ClassInfo*)consumer, (const ClassInfo*)role);
     auto hit = concHandles_.find(key);
@@ -5219,11 +5241,15 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     out.arr()->push_back(Value::typeObj(anc[i]));
                 return out;
             }
-            bool all = false, local = false;
+            bool all = false, local = false, tree = false;
             for (auto& a : args) if (a.t == VT::Pair && (!a.pairVal() || a.pairVal()->truthy())) {
                 if (a.s == "all") all = true;
                 else if (a.s == "local") local = true;
+                else if (a.s == "tree") tree = true;
             }
+            // `:tree` nests each parent with its own, as a class's does:
+            // `Int.^parents(:tree)` is [Cool, [Any, [Mu]]]
+            if (tree && !local) return builtinParentTree(inv.s.copyText());
             // `:local` is the immediate parent: `Any.^parents(:local)` is (Mu),
             // `Str.^parents(:local)` is (Cool)
             if (local) {
@@ -6122,31 +6148,48 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         return r;
                     };
                     if (tree) {
+                        // As Rakudo's MultipleInheritance: each parent is
+                        // `[p, tree-of-p]` (just `[p]` when p has none), and a
+                        // tree of ONE parent is that Array itself, of more a List:
+                        // `D.^parents(:tree)` with `D is B is C`, `C is A is B2` is
+                        // ([B, [A, [Any, [Mu]]]], [C, ([A, [Any, [Mu]]], [B2, [Any, [Mu]]])])
+                        auto wrap = [](Value nodes) -> Value {
+                            if (nodes.arr()->size() == 1) return (*nodes.arr())[0];
+                            nodes.isList = true;
+                            return nodes;
+                        };
+                        auto leaf = [](const char* n, Value rest) {
+                            Value node = Value::array();
+                            node.arr()->push_back(Value::typeObj(n));
+                            if (rest.t == VT::Array) node.arr()->push_back(rest);
+                            return node;
+                        };
                         std::function<Value(ClassInfo*)> sub = [&](ClassInfo* c) -> Value {
-                            Value lst = Value::array();
+                            Value nodes = Value::array();
                             auto ps = immediate(c);
-                            if (ps.empty()) {   // the universal tail: [Any, [Mu]]
-                                Value mu = Value::array(); mu.arr()->push_back(Value::typeObj("Mu"));
-                                Value any = Value::array(); any.arr()->push_back(Value::typeObj("Any")); any.arr()->push_back(mu);
-                                lst.arr()->push_back(any);
-                                return lst;
+                            if (ps.empty()) {   // a built-in parent's tree: [Any, [Mu]], or [Mu] for `is Mu`
+                                // (a built-in class may name ITSELF there: Exception)
+                                const std::string np = c->nativeParent.empty() || isStorageRole(c->nativeParent) ||
+                                                       c->nativeParent == c->name ? std::string("Any") : c->nativeParent;
+                                Value under = builtinParentTree(np);
+                                nodes.arr()->push_back(leaf(np.c_str(), under.t == VT::Array && !under.arr()->empty() ? under : Value()));
+                                return nodes;
                             }
                             for (ClassInfo* p : ps) {
                                 Value node = Value::array();
                                 node.arr()->push_back(Value::typeObj(p->name));
-                                Value rest = sub(p);
-                                for (auto& x : *rest.arr()) node.arr()->push_back(x);
-                                lst.arr()->push_back(node);
+                                node.arr()->push_back(wrap(sub(p)));
+                                nodes.arr()->push_back(node);
                             }
-                            return lst;
+                            return nodes;
                         };
-                        Value out = sub(ci.get()); out.isList = true;
-                        return out;
+                        Value nodes = sub(ci.get());
+                        return wrap(nodes);
                     }
                     Value out = Value::array(); out.isList = true;
                     // the built-in parent may be an ANCESTOR's: `grammar GB is GA`
                     // reaches Grammar, Match and Capture through GA
-                    std::string nativeP = ci->nativeParent;
+                    std::string nativeP = ci->nativeParent == ci->name ? std::string() : ci->nativeParent;   // (Exception names itself)
                     if (!ci->isRole) {   // the C3 order, less the class itself
                         auto lin = c3ClassMro(ci.get());
                         for (size_t i = 1; i < lin.size(); i++) {
@@ -6185,7 +6228,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 // a built-in parent answers with its ancestry minus the hidden/
                 // universal tail, matching Rakudo: G.^parents is (Grammar Match
                 // Capture) — no Cool (hidden), no Any/Mu
-                if (out.arr()->empty() && !ci->nativeParent.empty() && !isStorageRole(ci->nativeParent)) {
+                if (out.arr()->empty() && !ci->nativeParent.empty() && !isStorageRole(ci->nativeParent) &&
+                    ci->nativeParent != ci->name) {   // (Exception names itself: its parent is Any)
                     const auto& anc = typeAncestry(ci->nativeParent);
                     if (anc.empty() || anc[0] != ci->nativeParent)
                         out.arr()->push_back(Value::typeObj(ci->nativeParent));
@@ -6193,7 +6237,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                         if (a != "Any" && a != "Mu" && a != "Cool" && !isBuiltinRole(a))
                             out.arr()->push_back(Value::typeObj(a));
                 }
-                if (out.arr()->empty() && !ci->isRole) out.arr()->push_back(Value::typeObj("Any"));
+                if (out.arr()->empty() && !ci->isRole) out.arr()->push_back(Value::typeObj(ci->nativeParent == "Mu" ? "Mu" : "Any"));
                 return out;
             }
             // `R[Int].^curried_role` is R; `.^role_arguments` what it was given

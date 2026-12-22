@@ -1,0 +1,13 @@
+# .^parents in its forms, as Rakudo has them: :tree nests each parent as
+# [p, tree-of-p], one parent alone and more in a List; `is Mu` has Mu as
+# its parent; built-in types have trees too; Exception is not its own parent.
+# Class: :tree flattened a parent's tree into its node; built-ins gave ();
+# Exception's own name stood as its built-in parent.
+=== parents-tree-classes
+class A { }; class B is A { }; class B2 { }; class C is A is B2 { }; class D is B is C { }; class E is D { }; for A, B, C, D, E { say .^parents(:tree).raku }
+=== parents-of-mu-and-is-mu
+class M is Mu { }; class N is M { }; for M, N, Mu { say .^parents(:local).raku, " ", .^parents.raku, " ", .^parents(:all).raku, " ", .^parents(:tree).raku }
+=== parents-tree-builtins
+for Int, Str, Array, Exception, Any, Mu, Cool, Rat, Hash { say .^name, " ", .^parents(:tree).raku }; class G is Grammar { }; class Q is Int { }; class X::Mine is Exception { }; for Q, X::Mine { say .^parents(:tree).raku }
+=== exception-not-its-own-parent
+say Exception.^parents.raku; say Exception.^parents(:local).raku; say Exception.^parents(:all).raku; class X::Mine is Exception { }; say X::Mine.^parents(:local).raku; say X::Mine.^parents(:all).raku; say X::AdHoc.^parents.raku;
