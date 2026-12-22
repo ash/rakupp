@@ -7371,11 +7371,23 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         if (m == "assuming") { // partial application: &f.assuming(a,b)(c) == f(a,b,c)
             Value orig = inv; ValueList pre = args;
             Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
-            code.code()->ciM().builtin = [orig, pre](Interpreter& I, ValueList& a) -> Value {
+            // how many positionals the residual signature takes (-1: no limit
+            // known), set below once it is worked out
+            auto resLimit = std::make_shared<std::pair<long long, long long>>(-1, 0);   // (most, fewest)
+            code.code()->ciM().builtin = [orig, pre, resLimit](Interpreter& I, ValueList& a) -> Value {
                 // a `*` in the priming is a hole: the call's next positional
                 // fills it, so `f.assuming(*, 2)(1)` calls `f(1, 2)`
                 ValueList pos, nam;
                 for (auto& x : a) (x.t == VT::Pair ? nam : pos).push_back(x);
+                // …and what the priming left takes no more than it has room for:
+                // `&f.assuming(1)(2)` with `sub f($a)` is one positional too many
+                if (const auto [most, fewest] = *resLimit; most >= 0 && (long long)pos.size() > most)
+                    throw RakuError{Value::typeObj("X::AdHoc"),
+                        "Too many positionals passed; expected " +
+                        (most == fewest ? std::to_string(most) + (most == 1 ? " argument" : " arguments")
+                                        : std::to_string(fewest) + (most == fewest + 1 ? " or " : " to ") +
+                                              std::to_string(most) + " arguments") +
+                        " but got " + std::to_string(pos.size())};
                 ValueList all; size_t pi = 0;
                 for (auto& p : pre) {
                     if (p.t == VT::Whatever) { if (pi < pos.size()) all.push_back(pos[pi++]); }
@@ -7476,7 +7488,9 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 }
                 // Rakudo doesn't throw when a priming can't bind — it mixes a
                 // Failure into the returned Code, so the call site sees it
-                if (checkBind && bindErr.t == VT::Nil && pos < posArgs.size() && !posSlurpy)
+                // (a bare block's signature is its topic, `;; $_?`: one to prime)
+                const size_t topic = inv.code()->ci().isBlock && !inv.code()->ci().hadSig && src.empty() ? 1 : 0;
+                if (checkBind && bindErr.t == VT::Nil && pos + topic < posArgs.size() && !posSlurpy)
                     bindErr = makeTypedEx("X::AdHoc", {},
                         "Too many positionals passed; expected " + std::to_string(pos) +
                         " arguments but got " + std::to_string(posArgs.size()));
@@ -7490,6 +7504,15 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 if (bindErr.t != VT::Nil)
                     throw RakuError{bindErr, bindErr.obj() && bindErr.obj()->attrs.count("message")
                                              ? bindErr.obj()->attrs["message"].toStr() : "binding failed"};
+                // (not for a method: its priming may bind the invocant first,
+                // which the residual above does not count — `&A::f.assuming($a)`)
+                if (checkBind && !posSlurpy && !inv.code()->ci().isMethod &&
+                    std::none_of(src.begin(), src.end(), [](const Param* q) { return q->invocant; })) {
+                    long long left = topic > posArgs.size() ? (long long)(topic - posArgs.size()) : 0, need = 0;
+                    for (auto& q : code.code()->cold().primedParams)
+                        if (q && !q->named && !q->slurpy && !q->invocant) { left++; if (!q->optional) need++; }
+                    *resLimit = {left, need};
+                }
             }
             return code;
         }
