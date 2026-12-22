@@ -7243,6 +7243,7 @@ inline bool isStarKey(const Value& k) {
 [[noreturn]] void throwStarKeyStore();   // `%h{*} = …`
 [[noreturn]] void throwTypeObjIndex(const Value& key);   // `@a[Int]`
 Value  rtParameterizeType(const Value& type, const Value& param);   // `Type[$T]` at run time: Type[param]
+bool   isTypeParamList(const Value& v);   // `Hash[v, k]`: two or more type objects, for rtParameterizeType
 // `$l ~~ $r` / `$l !~~ $r` once BOTH sides are values. A Callable matcher is
 // INVOKED with the topic — the arm that lives in evalBinary, which emitted code
 // never runs — and everything else goes to the interpreter's own smartmatch,

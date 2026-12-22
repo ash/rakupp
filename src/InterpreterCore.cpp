@@ -27302,7 +27302,7 @@ Value Interpreter::evalIndex(Index* idx) {
     // parameterizing a type at runtime: array[$T] / Hash[$K] — yields Type[param]
     if (base.t == VT::Type && !idx->isHash && idx->index) {
         Value p = subscriptKey(idx->index.get());
-        if (p.t == VT::Type) return rtParameterizeType(base, p);
+        if (p.t == VT::Type || isTypeParamList(p)) return rtParameterizeType(base, p);
     }
     // `X{*}` over anything but a Hash is `X{X.keys}` (whateverKeySlice), the
     // keys and values a class of AT-KEY and `keys` gives too

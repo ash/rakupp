@@ -1,0 +1,16 @@
+=== type-params-in-names
+| (Hash[Int,Str])
+| (Hash[Str,Int])
+| (Hash[Int,Str])
+| (Int)
+| (H[Int,Str])
+| (Str)(Int)
+| True
+| (Array[Int])
+| ((Int) (Str))
+[exit 0]
+=== type-params-class-and-cnp
+| Hash[Int,Str] 1 Str
+| (Rat)
+| True
+[exit 0]

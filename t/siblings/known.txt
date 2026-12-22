@@ -43,12 +43,9 @@ angle-subscript/unbalanced-single-quote-chained
 array-literal-spread/hash-var-in-expression-forms
 array-literal-spread/hyper-map-results
 carray-types/ca-c-types-plain
-carray-types/ca-mixed
 carray-types/ca-pointer-param
 carray-types/ca-sigilless
 carray-types/ca-smiley-runtime
-carray-types/ca-two-runtime
-carray-types/hash2-typecheck
 carray-types/smiley-typecheck
 check-undeclared/c13
 check-unexported/lexical-sub-call
@@ -94,7 +91,6 @@ exe-nested/whatever-forms
 found-on-the-way/x-comma-eq
 found-on-the-way/x-decode-cp1252
 found-on-the-way/x-encode-empty
-found-on-the-way/x-hash2
 found-on-the-way/x-rakuast-stash
 found-on-the-way/x-range-div0
 found-on-the-way/x-ro-incr

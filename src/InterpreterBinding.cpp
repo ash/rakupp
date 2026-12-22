@@ -5368,7 +5368,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     detonateFailureKeyAt(key);
     if (RAKUPP_UNLIKELY(base.isList && !isHash) && base.t == VT::Array && base.seqTok()) rtSeqUse(base, Interpreter::SeqUse::Cache);   // (`$s[0]` keeps a Seq's values)
     if (RAKUPP_UNLIKELY(base.t == VT::Hash && !base.hashKind.empty()) && base.hashKind == "Failure") return base;   // a Failure indexed is the Failure, as evalIndex has it (`@a[-1][0]`)
-    if (base.t == VT::Type && key.t == VT::Type && !isHash) return rtParameterizeType(base, key);   // `CArray[$T]` (#261)
+    if (base.t == VT::Type && !isHash && (key.t == VT::Type || isTypeParamList(key))) return rtParameterizeType(base, key);   // `CArray[$T]` (#261)
     if (RAKUPP_UNLIKELY(key.t == VT::Type) && !isHash && base.t == VT::Array) throwTypeObjIndex(key);
     // a packed array's element from its word, a self-packed one's too (rtIndexGetP's test): arr() below would unpack it for good
     if (!isHash && base.pk_ == PK::Packed && key.t == VT::Int && base.t == VT::Array && base.packedLive() &&

@@ -4305,10 +4305,23 @@ struct NodeCountReport {
 // interpreter's Index and the compiled rtIndexGet both answer it here; the
 // compiled one subscripted the type object instead — Nil, and a NULL handed
 // to C when the type was a CArray (#261).
+// Several at once, `Hash[$V, $K]` / `Hash[v, k]`, are a list of type objects:
+// each is appended in turn, as the written `Hash[Int, Str]` has them.
 Value rtParameterizeType(const Value& type, const Value& param) {
+    if (param.t == VT::Array) {
+        Value ty = type;
+        for (auto& p : *param.arr()) ty = rtParameterizeType(ty, p);
+        return ty;
+    }
     Value ty = Value::typeObj(type.s);
     ty.ofTypeM() = type.ofType().empty() ? param.s.copyText() : type.ofType() + "," + param.s;
     return ty;
+}
+// (the list rtParameterizeType takes: two or more type objects, not an item)
+bool isTypeParamList(const Value& v) {
+    if (!(v.t == VT::Array && v.isList && !v.itemized && !v.ext() && v.arr() && v.arr()->size() >= 2)) return false;
+    for (auto& e : *v.arr()) if (e.t != VT::Type) return false;
+    return true;
 }
 
 
