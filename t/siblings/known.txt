@@ -651,7 +651,6 @@ mu-s-new-goes-through-the-class-s-bless/an-attribute-named-bless
 a-wrapper-stands-before-the-whole-dispatch/new-callsame-twice
 mu-s-new-goes-through-the-class-s-bless/buildall-of-a-built-object
 long-range-reduce/itemized-range-is-one-operand
-long-range-reduce/list-short
 a-compiled-store-asks-its-container/object-assign-answer
 a-compiled-store-asks-its-container/object-at-key-proxy
 a-compiled-store-asks-its-container/positional-store-into-a-hash

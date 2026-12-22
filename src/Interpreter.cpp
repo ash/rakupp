@@ -3306,14 +3306,23 @@ Value rtRangeVal(const Value& from, const Value& toIn, bool exFrom, bool exTo) {
             r.rNumM() = true; r.n = from.toNum(); r.imM() = INFINITY;
             attachRangeEnds(r, from, Value::number(INFINITY));
         }
-        // (a BigInt start is not in the integer fields: `2**64..*` kept int64's max)
-        else if (from.t == VT::Int && from.big()) attachRangeEnds(r, from, Value::number(INFINITY));
+        // (a BigInt start is not in the integer fields: `2**64..*` kept int64's
+        // max; nor is one at their edge, which reads as the endless mark)
+        else if (from.t == VT::Int && (from.big() || rangeRunawayZone(from.i)))
+            attachRangeEnds(r, from, Value::number(INFINITY));
         return r;
     }
     if (from.t == VT::Whatever) {
         Value r = Value::range(-9223372036854775807LL - 1,
                                to.t == VT::Str ? (long long)u8FirstCp(to.s) : to.toInt(), exFrom, exTo);
         if (to.t == VT::Str) attachRangeEnds(r, Value::number(-INFINITY), to);
+        else if (to.t == VT::Int && (to.big() || rangeRunawayZone(to.i)))   // (`*..-10**20`, as above)
+            attachRangeEnds(r, Value::number(-INFINITY), to);
+        // …and a fractional end stays what it is: `*..2.5` holds 2.3 and ends at 2.5, not 2
+        else if ((to.t == VT::Rat || to.t == VT::Num) && std::isfinite(to.toNum())) {
+            r.rNumM() = true; r.n = -INFINITY; r.imM() = to.toNum();
+            attachRangeEnds(r, Value::number(-INFINITY), to);
+        }
         return r;
     }
     // A FRACTIONAL range keeps its real endpoints, exactly as the interpreter's

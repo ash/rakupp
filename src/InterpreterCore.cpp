@@ -27414,7 +27414,8 @@ Value Interpreter::evalIndex(Index* idx) {
     bool endlessArith = false;
     long long endlessLo = 0;
     if (base.t == VT::Range && base.rTo() >= 9000000000000000000LL && !idx->isHash) {
-        endlessArith = !base.rNum() && base.ofType() != "Str";
+        endlessArith = !base.rNum() && base.ofType() != "Str" &&
+                       !(rangeEnds(base) && rangeEnds(base)->from.t == VT::Int);   // (a start `i` cannot hold, or at its edge)
         endlessLo = base.rFrom() + (base.rExFrom() ? 1 : 0);
         base = methodCall(base, "list", {});
     }

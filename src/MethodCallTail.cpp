@@ -2991,6 +2991,56 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             Value o = Value::array({key, raw}); o.isList = true; return o;
         }
     }
+    // A range with an end past int64 (`10**20..Inf`, `10**20..10**20+2`,
+    // `-10**20..5`): its fields saturated at the endless mark, so they are not
+    // its elements, and listing it counted on from int64's top and wrapped
+    // round to the negatives. Its lists step from the carried start, exactly,
+    // as its `for` does (runBigRangeFor): a few elements are a List
+    // (Value::flatten walks the carried ends), more or endlessly many a lazy
+    // Seq that counts up to the carried end.
+    if (inv.t == VT::Range && !inv.rNum()) if (const RangeEnds* bre = rangeEnds(inv)) {
+        const auto big = [](const Value& v) { return v.t == VT::Int && (v.big() || rangeRunawayZone(v.i)); };
+        if (bre->from.t == VT::Int && (big(bre->from) || big(bre->to))) {
+            const bool endless = bre->to.t != VT::Int;   // Inf or *
+            if (m == "is-lazy") return Value::boolean(inv.b || endless);
+            if (m == "min" && args.empty()) return bre->from;
+            Value first = inv.rExFrom() ? applyArith("+", bre->from, Value::integer(1)) : bre->from;
+            bool few = !endless;
+            if (few) {
+                Value n = applyArith("-", bre->to, first);
+                few = !applyArith(">", n, Value::integer((long long)kRangeWalkCap - 2)).truthy();
+            }
+            const bool eagerAsk = m == "list" || m == "List" || m == "Seq" || m == "Array" || m == "eager" ||
+                                  m == "cache" || m == "flat" || m == "values" || m == "reverse" || m == "tail" ||
+                                  m == "kv" || m == "pairs" || m == "antipairs" || m == "join" || m == "rotor" ||
+                                  m == "batch" || m == "Slip" || m == "sort" || m == "unique" || m == "squish";
+            const bool lazyAsk = m == "head" || m == "skip" || m == "map" || m == "grep" || m == "first" ||
+                                 m == "iterator" || m == "lazy" || m == "AT-POS";
+            if (few && (eagerAsk || lazyAsk)) {
+                Value o = Value::array(); o.isList = true;
+                *o.arr() = inv.flatten();
+                if (m == "list" || m == "List" || m == "values") return o;
+                if (m == "Seq") { o.s = "Seq"; return o; }
+                return methodCall(o, m, args);
+            }
+            if (lazyAsk || (eagerAsk && (m == "list" || m == "List" || m == "Seq" || m == "cache" || m == "flat" || m == "values"))) {
+                Value out = Value::array(); out.isList = true; out.s = "Seq";
+                auto st = std::make_shared<LazySeqState>(); st->infinite = endless;
+                auto next = std::make_shared<Value>(first);
+                const Value top = bre->to; const bool exTo = inv.rExTo();
+                st->appendNext = [this, next, top, exTo, endless](ValueList& cache) -> bool {
+                    if (!endless && !applyArith(exTo ? "<" : "<=", *next, top).truthy()) return false;
+                    cache.push_back(*next);
+                    *next = applyArith("+", *next, Value::integer(1));
+                    return true;
+                };
+                out.extM() = st;
+                if (m == "list" || m == "List" || m == "Seq" || m == "cache" || m == "flat" || m == "values" || m == "lazy")
+                    return out;
+                return methodCall(out, m, args);
+            }
+        }
+    }
     if (inv.t == VT::Range && m == "is-lazy")
         return Value::boolean(inv.b || inv.rTo() >= 9000000000000000000LL); // `lazy 1..3` marks .b
     // finite-Range scalar accessors: endpoints (min/max ignore exclusivity), the
@@ -3131,7 +3181,9 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
     if (inv.t == VT::Range && inv.rFrom() <= -9000000000000000000LL && !carriedLow &&
         inv.rTo() < 9000000000000000000LL) {
         if (m == "min")          return Value::number(-INFINITY);
-        if (m == "max")          return Value::integer(inv.rTo());
+        if (m == "max")          return rangeEnds(inv) && (rangeEnds(inv)->to.t == VT::Int || rangeEnds(inv)->to.t == VT::Rat ||
+                                                   rangeEnds(inv)->to.t == VT::Num) ? rangeEnds(inv)->to   // (`*..-10**20`, `*..2.5`)
+                                                                                 : Value::integer(inv.rTo());
         if (m == "excludes-min") return Value::boolean(inv.rExFrom());
         if (m == "excludes-max") return Value::boolean(inv.rExTo());
         if (m == "infinite" || m == "is-lazy") return Value::boolean(true);
@@ -3199,7 +3251,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             return o;
         };
         if (m == "is-lazy" || m == "infinite") return Value::boolean(true);
-        if (m == "min")  return first;
+        if (m == "min")  return rangeEnds(inv)->from;   // (the end as given, as .min is for every range: `2.5^..*` is 2.5)
         if (m == "max")  return Value::number(INFINITY);
         if (m == "head" && args.empty()) return first;
         if (m == "head") return take(std::max(0LL, args[0].toInt()));
