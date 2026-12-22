@@ -440,6 +440,10 @@ void Interpreter::registerBuiltinsPart3() {
     B["uc"] = [](Interpreter& I, ValueList& a) -> Value { return a.empty() ? Value::str("") : rtBUc(I, a[0]); };
     B["lc"] = [](Interpreter& I, ValueList& a) -> Value { return a.empty() ? Value::str("") : rtBLc(I, a[0]); };
     B["tc"] = [](Interpreter& I, ValueList& a) -> Value { return a.empty() ? Value::str("") : rtBTc(I, a[0]); };
+    B["fc"] = [](Interpreter& I, ValueList& a) -> Value {   // (as the method: `fc("ß")` is "ss")
+        ValueList none;
+        return a.empty() ? Value::str("") : I.methodCall(a[0], "fc", none);
+    };
     // `so *` / `not *` curry like operators do (Rakudo: (so *).^name is WhateverCode)
     // (`userOp`: the program's own `prefix:<so>`/`prefix:<not>` candidates, as
     // seen where the `not *…` was WRITTEN — the curried closure runs somewhere

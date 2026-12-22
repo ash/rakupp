@@ -1,0 +1,14 @@
+# The case routines beyond uc/lc/tc, as Rakudo writes them: wordcase runs
+# :filter (tclc) over each match of [ <:L> \w* ]+ % <[ \- ' ]> that smartmatches
+# :where; samecase takes Lu as upper and Ll as lower, with the full mappings;
+# fc is a sub too.
+# Class: wordcase split on whitespace and ignored its arguments; samecase
+# judged a pattern by its 1:1 case mappings.
+=== wordcase-words
+say "ǅ".wordcase; say "ﬁn".wordcase; say "e\x[301]tude".wordcase; say "it's a-b c_d g--M 3X don't-stop €hAJiq _U4O 4_VZi".wordcase; say "hello world".wordcase; say "".wordcase.raku; say "x𝄞y".wordcase; say "ab1c d2".wordcase;
+=== wordcase-filter-where
+say "a".wordcase(:where({ .chars > 3 })); say "abcd ab".wordcase(:where({ .chars > 3 })); say "x𝄞y abc".wordcase(:filter(&uc)); say "aBc de-FG o'neil".wordcase(:where({ .chars > 2 })); say "one two".wordcase(:filter({ .flip })); say "ab cd".wordcase(:where("cd"));
+=== samecase-patterns
+for "ª", "ʰ", "ⅳ", "ß", "ǅ", "ﬁ" { print "X".samecase($_), " " }; say ""; say "ﬁn".samecase("A1"); say "ßa".samecase("Ab"); say "e\x[301]x".samecase("AA").raku; say "5bM€Z1E_𝄞8ft".samecase("ß"); say "RQßsSsßy".samecase("Λ"); say "hello".samecase("AbC"); say "abc".samecase(""); say samecase("abc", "AB");
+=== fc-sub
+say fc("ßA"); say fc("ΣΑΣ"); say fc(""); say fc(42); say "ẞ".fc eq fc("ẞ");

@@ -1,0 +1,36 @@
+=== wordcase-words
+| ǅ
+| Fin
+| Étude
+| It's A-b C_d G--M 3X Don't-stop €Hajiq _U4o 4_Vzi
+| Hello World
+| ""
+| X𝄞Y
+| Ab1c D2
+[exit 0]
+=== wordcase-filter-where
+| a
+| Abcd ab
+| X𝄞Y ABC
+| Abc De-fg O'neil
+| eno owt
+| ab Cd
+[exit 0]
+=== samecase-patterns
+| X X X x X x 
+| FIn
+| SSa
+| "ÉX"
+| 5bm€z1e_𝄞8ft
+| RQSSSSSSSY
+| HeLLO
+| abc
+| ABC
+[exit 0]
+=== fc-sub
+| ssa
+| σασ
+|
+| 42
+| True
+[exit 0]

@@ -3143,11 +3143,14 @@ std::string sameCase(const std::string& s, const std::string& pat) {
     const auto src = utf8cp(s), pc = utf8cp(pat);
     GraphemeMap sg(src, s), pg(pc, pat);
     std::string r;
+    // As Rakudo's: a pattern character of category Lu uppercases the
+    // grapheme, one of Ll lowercases it, any other leaves it; the mapping is
+    // the full one (`ß` under an upper pattern is SS, `ﬁ` is FI)
     for (size_t g = 0; g < sg.count(); g++) {
-        const uint32_t mask = pc[pg.cpAt(std::min(g, pg.count() - 1))];
-        const int how = toLowerCp(mask) != mask ? 1 : toUpperCp(mask) != mask ? 2 : 0;
-        for (size_t k = sg.cpAt(g), e = sg.cpAt(g + 1); k < e; k++)
-            r += cpToUtf8(how == 1 ? toUpperCp(src[k]) : how == 2 ? toLowerCp(src[k]) : src[k]);
+        const std::string gc = uniGeneralCategory(pc[pg.cpAt(std::min(g, pg.count() - 1))]);
+        std::string one;
+        for (size_t k = sg.cpAt(g), e = sg.cpAt(g + 1); k < e; k++) one += cpToUtf8(src[k]);
+        r += gc == "Lu" ? mapCase(one, 1, 0) : gc == "Ll" ? mapCase(one, 0, 0) : one;
     }
     return r;
 }

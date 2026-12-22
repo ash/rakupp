@@ -6081,13 +6081,44 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         (void)widthOf;
         return Value::str(out);
     }
-    if (m == "wordcase") { // titlecase each word (first letter up, rest down)
-        auto cps = utf8cp(inv.toStr());
-        std::string r; bool wordStart = true;
-        for (uint32_t c : cps) {
-            bool ws = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0x0B;
-            if (ws) { r += cpToUtf8(c); wordStart = true; }
-            else { r += cpToUtf8(wordStart ? toUpperCp(c) : toLowerCp(c)); wordStart = false; }
+    // Rakudo's: each match of `[ <:L> \w* ]+ % <[ \- ' ]>` goes through
+    // :filter (tclc), when it smartmatches :where (True). \w is a letter, an
+    // Nd digit or `_`, judged by each grapheme's first character.
+    if (m == "wordcase") {
+        Value filter, where;
+        bool hasFilter = false, hasWhere = false;
+        for (auto& a : args)
+            if (a.t == VT::Pair && a.namedArg && a.pairVal()) {
+                if (a.s == "filter") { filter = *a.pairVal(); hasFilter = true; }
+                else if (a.s == "where") { where = *a.pairVal(); hasWhere = true; }
+            }
+        const std::string src = inv.toStr();
+        auto cps = utf8cp(src);
+        GraphemeMap gm(cps, src);
+        const size_t n = gm.count();
+        auto base = [&](size_t g) { return cps[gm.cpAt(g)]; };
+        auto letter = [&](size_t g) { return uniGeneralCategory(base(g))[0] == 'L'; };
+        auto word = [&](size_t g) { const uint32_t c = base(g); return c == '_' || letter(g) || uniGeneralCategory(c) == "Nd"; };
+        auto text = [&](size_t from, size_t to) {
+            std::string t;
+            for (size_t k = gm.cpAt(from), e = gm.cpAt(to); k < e; k++) t += cpToUtf8(cps[k]);
+            return t;
+        };
+        std::string r;
+        for (size_t g = 0; g < n; ) {
+            if (!letter(g)) { r += text(g, g + 1); g++; continue; }
+            size_t e = g + 1;
+            for (;;) {
+                while (e < n && word(e)) e++;
+                if (e + 1 < n && (base(e) == '-' || base(e) == '\'') && letter(e + 1)) { e += 2; continue; }
+                break;
+            }
+            std::string w = text(g, e);
+            if (!hasWhere || applyArith("~~", Value::str(w), where).truthy())
+                w = hasFilter ? callCallable(filter, ValueList{Value::str(w)}).toStr()
+                                         : mapCase(w, 0, 2);
+            r += w;
+            g = e;
         }
         return Value::str(r);
     }
