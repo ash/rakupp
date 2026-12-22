@@ -20117,9 +20117,11 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
                    (r.s == "Str" || r.s == "Stringy")) ||
                   // A Sub is a Routine and a Block: the type chain is
                   // Block < Code and Sub < Routine < Block, so a plain `sub {}`
-                  // conforms to every one of them.
+                  // conforms to every one of them — but a block, bare or
+                  // pointy, is no Routine, and a WhateverCode is Code alone
                   (l.t == VT::Code && (r.s == "Code" || r.s == "Callable" ||
-                   r.s == "Routine" || r.s == "Block" ||
+                   (r.s == "Block" && !(l.code() && l.code()->ci().isWhateverCode)) ||
+                   (r.s == "Routine" && !(l.code() && (l.code()->ci().isBlock || l.code()->ci().isWhateverCode))) ||
                    (r.s == "Method" && l.code() && l.code()->ci().isMethod && !l.code()->ci().isSubmethod) ||
                    (r.s == "Submethod" && l.code() && l.code()->ci().isSubmethod) ||
                    (r.s == "WhateverCode" && l.code() && l.code()->ci().isWhateverCode))) ||

@@ -9984,9 +9984,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 "Setty", "Baggy", "Mixy", "QuantHash", "Dateish"};
             if (kCoreRoles.count(rn)) res = typeOrSubsetMatches(inv, rn);
         }
-        // a Code value does the Callable/Code/Routine/Block roles
+        // a Code value does the Callable/Code/Block roles, and a routine the
+        // Routine and Sub ones too (a block, bare or pointy, is no Routine)
         if (!res && inv.t == VT::Code &&
-            (rn == "Callable" || rn == "Code" || rn == "Routine" || rn == "Block" || rn == "Sub"))
+            (rn == "Callable" || rn == "Code" || (rn == "Block" && !(inv.code() && inv.code()->ci().isWhateverCode)) ||
+             ((rn == "Routine" || rn == "Sub") && !(inv.code() && (inv.code()->ci().isBlock || inv.code()->ci().isWhateverCode)))))
             res = true;
         return Value::boolean(res);
     }
