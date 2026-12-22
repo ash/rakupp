@@ -14147,10 +14147,10 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
             }
         }
         // `package Foo;` without `unit` is not Raku (see the class path)
+        if (!isKind(Tok::LBrace) && isKind(Tok::Semicolon) && !kindKw.empty() && classDepth_ > 1)
+            throw ParseError("Too late for unit-scoped " + kindKw + " definition;\nPlease use the block form.", cur().line,
+                             "X::UnitScope::TooLate", {{"what", kindKw}});
         if (!isKind(Tok::LBrace) && !isUnit && !unitDecl_ && isKind(Tok::Semicolon) && !kindKw.empty()) {
-            if (classDepth_ > 1)
-                throw ParseError("Too late for semicolon form of " + kindKw + " definition", cur().line,
-                                 "X::UnitScope::TooLate", {{"what", kindKw}});
             throw ParseError("Semicolon form of '" + kindKw + "' without 'unit' is illegal. "
                              "You probably want to use 'unit " + kindKw + "'", cur().line,
                              "X::UnitScope::Invalid", {{"what", kindKw}});
@@ -14332,10 +14332,11 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
     bool braced = isKind(Tok::LBrace);
     // `package Foo;` without `unit` is not Raku: inside another package it is
     // too late for the semicolon form, and at the top it is a Perl-5 habit
+    // (inside another package, with `unit` or without, it is too late)
+    if (!braced && isKind(Tok::Semicolon) && !kindKw.empty() && classDepth_ > 1)
+        throw ParseError("Too late for unit-scoped " + kindKw + " definition;\nPlease use the block form.", cur().line,
+                         "X::UnitScope::TooLate", {{"what", kindKw}});
     if (!braced && !isUnit && !unitDecl_ && isKind(Tok::Semicolon) && !kindKw.empty()) {
-        if (classDepth_ > 1)
-            throw ParseError("Too late for semicolon form of " + kindKw + " definition", cur().line,
-                             "X::UnitScope::TooLate", {{"what", kindKw}});
         throw ParseError("Semicolon form of '" + kindKw + "' without 'unit' is illegal. "
                          "You probably want to use 'unit " + kindKw + "'", cur().line,
                          "X::UnitScope::Invalid", {{"what", kindKw}});
@@ -14381,7 +14382,7 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
             static const std::set<std::string> kOurByDefault = {
                 "class", "role", "grammar", "subset", "enum", "constant", "module", "package"};
             std::string what;
-            if (kOurByDefault.count(cur().text) &&
+            if (kOurByDefault.count(cur().text) && !(peek().kind == Tok::Ident && peek(2).kind == Tok::Semicolon) &&
                 (peek().kind == Tok::Ident || peek().kind == Tok::LBrace || peek().kind == Tok::Var))
                 what = cur().text;
             else if (cur().text == "our") {
