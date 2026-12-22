@@ -18483,6 +18483,9 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
     // PATTERN (`@a ~~ **` holds for any list), not a curry
     if ((opEq(op, "~~") || opEq(op, "!~~")) && r.t == VT::Whatever && r.b) skipCurry = true;
     if (hyperSmartmatchOverCode(op, l, r)) skipCurry = true;
+    // …and `xx` takes a bare `*` as its count, endless, on the value path too:
+    // `infix:<xx>({ $++ }, *)` counts on, as `x xx *` does, and is no curry
+    if (opEq(op, "xx") && r.t == VT::Whatever && !isWhateverish(l)) skipCurry = true;
     // composition COMPOSES Callables — a WhateverCode is one (`&f o *.succ`,
     // Red's `&func o self.last-filter`); only a bare `*` curries it
     if ((opEq(op, "o") || opEq(op, "\xE2\x88\x98")) && l.t == VT::Code && r.t == VT::Code)
