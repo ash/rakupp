@@ -1041,6 +1041,28 @@ std::string Interpreter::interpRegexPattern(const std::string& in) {
         if (p5) s = s.substr(s.find(' ') + 1);
         return s;
     };
+    // A variable a code block of this pattern ASSIGNS (`{ $seen = ~$0 } '-'
+    // $seen`) changes while the match runs: its atom is read when the match
+    // comes to it (a VarMatch), not pasted beforehand with the value it had
+    std::set<std::string> setInBlocks;
+    if (pat.find('{') != std::string::npos)
+        for (size_t i = 0; i < pat.size(); i++) {
+            if (pat[i] == '\\') { i++; continue; }
+            size_t e = pat[i] == '{' ? rxCodeBraceEnd(pat, i) : 0;
+            if (!e) continue;
+            for (size_t k = i + 1; k + 1 < e; k++) {
+                if (pat[k] != '$' || !uniIdentCharAt(pat, k + 1, true)) continue;
+                size_t ne = uniIdentEnd(pat, k + 1), m = ne;
+                while (m < e && (pat[m] == ' ' || pat[m] == '\t')) m++;
+                bool assigns = (m + 1 < e && (pat.compare(m, 2, "++") == 0 || pat.compare(m, 2, "--") == 0)) ||
+                               (m < e && pat[m] == '=' && (m + 1 >= e || (pat[m + 1] != '=' && pat[m + 1] != '>' && pat[m + 1] != '~'))) ||
+                               (m + 1 < e && std::strchr("~+-*/", pat[m]) && pat[m + 1] == '=' && (m + 2 >= e || pat[m + 2] != '='));
+                if (k > i + 1 && (pat[k - 1] == '+' || pat[k - 1] == '-') && k > i + 2 && pat[k - 2] == pat[k - 1]) assigns = true;
+                if (assigns) setInBlocks.insert(pat.substr(k, ne - k));
+                k = ne - 1;
+            }
+            i = e - 1;
+        }
     for (int pass = 0; pass < 8 && rxNeedsScalarPass(pat) && tctx().cur; pass++) {
         std::string out;
         bool inSq = false; // inside '…': a literal span — $vars do NOT interpolate there
@@ -1168,6 +1190,9 @@ std::string Interpreter::interpRegexPattern(const std::string& in) {
                 // (`/^ \\h* $comment-char /` — Text::Utils), as rxInterpArrays does;
                 // and a name beyond ASCII is one name (`/$é/`)
                 size_t j = uniIdentEnd(pat, i + 1 + tw);
+                if (!tw && !inDq && setInBlocks.count(pat.substr(i, j - i))) {
+                    out += pat.substr(i, j - i); i = j - 1; continue;
+                }
                 Value* v = dynTw ? findDynamicLenient("$*" + pat.substr(i + 2, j - i - 2))
                                  : tctx().cur->find("$" + pat.substr(i + 1 + tw, j - i - 1 - tw));
                 Value vRx;   // (a `my token` held in it: regexRoutineAsRegex)
@@ -1286,7 +1311,14 @@ std::string Interpreter::interpRegexPattern(const std::string& in) {
                     // ends the prefix where the variable begins
                     const std::string vname = "$" + pat.substr(i + 1 + tw, j - i - 1 - tw);
                     if (!inDq && pat.find('|') != std::string::npos && !constantNames_.count(vname)) out += "{}";
-                    out += quoteMetaRx(v->toStr()); i = j - 1; continue;
+                    // the text is ONE atom: a quantifier after it (`$t+`,
+                    // `$t ** 2`) repeats all of it, not its last character
+                    const std::string txt = v->toStr();
+                    const bool many = !inDq && txt.size() > 1 && graphemeCount(txt) > 1;
+                    if (many) out += "[";
+                    out += quoteMetaRx(txt);
+                    if (many) out += "]";
+                    i = j - 1; continue;
                 }
             }
             out += pat[i];

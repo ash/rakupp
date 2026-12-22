@@ -1,0 +1,13 @@
+# A variable's text in a pattern is one atom, a call's arguments are code,
+# and a variable a code block of the pattern sets is read when the match
+# comes to it, as Rakudo has them.
+# Class: the scalar pass pasted values character by character, into call
+# arguments and ahead of the blocks that change them.
+=== text-is-one-atom
+my $t = "ab"; say ("-ababab" ~~ / $t+ /).Str; say so "abab" ~~ / ^ $t ** 2 $ /; say ("-abab" ~~ / $t ** 1..2 /).Str; $t = "\\b*b|"; say (("-" ~ $t x 2) ~~ / $t+ /).Str; $t = "a b"; say ("xa ba b" ~~ / $t+ /).Str; my $u = "q"; say ("qqq" ~~ / $u+ /).Str; my $e = ""; say ("ab" ~~ / a $e b /).Str; my @a = "xy"; say ("xyxy" ~~ / ^ @a+ $ /).Str; $t = "é!"; say ("é!é!" ~~ / ^ $t+ $ /).Str
+=== call-arguments-are-code
+my regex the($x) { $x }; my regex many($x, :$n = 1) { [ $x ] ** {$n} }; my regex two($a, $b = "z") { $a $b }; my $t = "ab"; say ("xab" ~~ / <&the($t)> /).Str; say ("xab" ~~ / <&the: $t> /).Str; say ("xababab" ~~ / <&many($t, :n(2))> /).Str; say ("xababab" ~~ / <&many($t)> /).Str; say ("qaz" ~~ / <&two("a")> /).Str; say ("qab" ~~ / <&two("a", "b")> /).Str; my $m = "xab" ~~ / <c=&the($t)> /; say $m<c>.Str; my $n = 2; say ("abcd" ~~ / <at($n)> . /).Str; say ("abcd" ~~ / <.at($n + 1)> /).from
+=== read-when-the-match-comes-to-it
+for <acb acb>, <bacc "">, <ab ab>, <a b> -> ($a, $b) { my $seen = ""; print so("$a-$b" ~~ / ^ (<-[-]>*) { $seen = ~$0 } "-" $seen $ /), " " }; say ""; my $n = 0; say ("aaa" ~~ / a { $n++ } a /).Str, " ", $n; my $x = "z"; say ("qq" ~~ / { $x = "q" } $x+ /).Str; my $w = "b"; say ("ab" ~~ / a { $w ~= "" } $w /).Str
+=== code-in-a-text-under-no-monkey
+no MONKEY-SEE-NO-EVAL; for "\{ 1 }", "<\{ 1 }>", "<alpha(1)>", "<\&foo>", "<::(1)>", "\"\$_\"", "a+", "<alpha>" -> $c { say (try "a" ~~ / <$c> /) ?? "match" !! ($! ?? $!.^name.subst(/"+".*/, "") !! "no match") }

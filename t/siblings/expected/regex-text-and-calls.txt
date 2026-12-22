@@ -1,0 +1,38 @@
+=== text-is-one-atom
+| ababab
+| True
+| abab
+| \b*b|\b*b|
+| a ba b
+| qqq
+| ab
+| xyxy
+| é!é!
+[exit 0]
+=== call-arguments-are-code
+| ab
+| ab
+| abab
+| ab
+| az
+| ab
+| ab
+| c
+| 3
+[exit 0]
+=== read-when-the-match-comes-to-it
+| True False True False 
+| aa 1
+| qq
+| ab
+[exit 0]
+=== code-in-a-text-under-no-monkey
+| X::SecurityPolicy::Eval
+| X::SecurityPolicy::Eval
+| X::SecurityPolicy::Eval
+| X::SecurityPolicy::Eval
+| X::SecurityPolicy::Eval
+| X::SecurityPolicy::Eval
+| match
+| match
+[exit 0]
