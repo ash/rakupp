@@ -378,7 +378,11 @@ static const long long kAll = 4000000000000000000LL; // a `*` / Inf rotor size: 
 // is the one Rakudo's Str!fail-oor builds: `what` is "Position in calling
 // 'index'", the range a Str, no comment, and the message reads "… out of
 // range. Is: -1, should be in 0..3".
-Value outOfRangePos(Interpreter& I, const std::string& method, const Value& got, long long chars) {
+Value outOfRangePos(Interpreter& I, const std::string& method, const Value& gotIn, long long chars) {
+    // a Num position is reported as the Int it makes: `.index("y", 1e34)` got
+    // 9999999999999999455752309870428160 (and an Inf or a NaN, no Int, dies)
+    Value got = gotIn;
+    if (got.t == VT::Num) { got = I.methodCall(gotIn, "Int", ValueList{}); I.sinkValue(got); }
     const std::string what = "Position in calling '" + method + "'";
     const std::string range = "0.." + std::to_string(chars);
     const std::string msg = what + " out of range. Is: " + got.gist() + ", should be in " + range;

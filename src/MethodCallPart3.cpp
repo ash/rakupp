@@ -7369,6 +7369,10 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                 return Value::boolean(bytewise || std::binary_search(gi->begin(), gi->end(), (uint32_t)e));
             }
         }
+        // a Num past any Int (`1e34`) is out of range as a big Int is (and an Inf
+        // or a NaN, no Int at all, dies there)
+        if (pargs.size() > 1 && pargs[1].t == VT::Num && !(std::fabs(pargs[1].n) < 9.2e18))
+            return outOfRangePos(*this, "substr-eq", pargs[1], inv.toStr());
         std::string s = inv.toStr(), n = pargs[0].toStr();
         // `:ignoremark` compares base characters; the fold keeps one character
         // per grapheme, so the POSITION still indexes the original
