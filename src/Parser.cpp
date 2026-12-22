@@ -7142,8 +7142,7 @@ static ExprPtr angleWordNumeric(const std::string& wIn) {
         if (sl != std::string::npos && colonRadix(w.substr(0, sl), n) &&
             (colonRadix(den, d) || (den.find_first_not_of("0123456789") == std::string::npos && radixDigits(den, 0, den.size(), 10, d))) && d != 0) {
             long long g = n, h = d; while (h) { long long t = g % h; g = h; h = t; }
-            auto nl = std::make_unique<NumLit>((double)n / (double)d);
-            nl->isRat = true; nl->ratNum = n / g; nl->ratDen = d / g;
+            auto nl = std::make_unique<NumLit>((double)n / (double)d); nl->isRat = true; nl->ratNum = n / g; nl->ratDen = d / g;
             return nl;
         }
     }
@@ -7160,10 +7159,9 @@ static ExprPtr angleWordNumeric(const std::string& wIn) {
     }
     // radix literal <0o777> / <0x1F> / <0b1010> / <0d42> — IntStr in Rakudo
     {
-        size_t j = 0; bool rneg = false;
+        size_t j = 0; bool rneg = false; long long v; std::string big;
         if (j < w.size() && (w[j] == '+' || w[j] == '-')) { rneg = w[j] == '-'; j++; }
         const int base = j + 2 < w.size() && w[j] == '0' ? (w[j+1] == 'x' ? 16 : w[j+1] == 'o' ? 8 : w[j+1] == 'b' ? 2 : w[j+1] == 'd' ? 10 : 0) : 0;
-        long long v; std::string big;
         if (base && radixDigits(w, j + 2, w.size(), base, v, &big)) {
             auto il = std::make_unique<IntLit>(rneg ? -v : v);
             if (!big.empty()) il->big = (rneg ? "-" : "") + big;
@@ -7859,6 +7857,8 @@ ExprPtr Parser::parsePrimary() {
                 // inline adverb (`/:s^.../`) is part of the pattern — stop
                 if (j >= full.size() || full[j] != ' ') break;
                 std::string adv = full.substr(i + 1, j - i - 1);
+                // (a name only: `/: a/` and `/:s[a ]/` are the pattern's)
+                if (adv.empty() || adv.find_first_not_of("!_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") < adv.find('(')) break;
                 // (a declaration is the pattern's first statement: `/:my $x = 1; a/`)
                 if (adv == "my" || adv == "our" || adv == "state" || adv == "constant" ||
                     adv == "temp" || adv == "let") break;

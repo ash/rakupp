@@ -168,7 +168,7 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
     bool null = t.empty() ||
         (branches == 1 && (t == "[]" || t == "()" || t == "[ ]" || t == "( )"));
     if (!null && branches == 1 && (t.back() == '|' || t.back() == '&') &&
-        (t.size() < 2 || t[t.size() - 2] != '\\'))
+        (t.size() < 2 || t[t.size() - 2] != '\\') && t.find('#') == std::string::npos)   // (a comment: the walk sees)
         null = true;
     if (null)
         throw ParseError("Null regex not allowed", line,
@@ -182,6 +182,7 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
     // operator (another one right after it is an empty branch — `/b | | d/`,
     // `/a &| b/`). A LEADING `|` or `&` in a group is allowed.
     bool atomStart = true, groupStart = true, afterBranch = false;
+    bool leadBar = false;   // the group so far is only a leading `|` (or `||`, `&`, `&&`)
     int branchPrec = -1;
     // what the last thing was, for the quantifier checks: an atom, a quantifier
     // (`a+ +` quantifies nothing), or something that matches nothing to repeat
@@ -271,6 +272,13 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
             continue;
         }
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue;
+        // a comment is nothing, to its line's end: `/a # |\n/` has no empty
+        // branch, and `[ # note\n ]` is an empty group (an embedded #`(…) aside)
+        if (c == '#' && !(i > 0 && pat[i - 1] == '\\') && !(i + 1 < pat.size() && pat[i + 1] == '`')) {
+            const size_t nl = pat.find('\n', i);
+            if (nl == std::string::npos) break;
+            i = nl; continue;
+        }
         // `$<name>=…` / `@<name>=…` / `%<name>=…`: note where the binding's own
         // quantifier may stand (the scan goes on through the binding as before)
         if ((c == '$' || c == '@' || c == '%') && i + 1 < pat.size() && pat[i + 1] == '<') {
@@ -317,6 +325,7 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
             if (afterBranch && prec <= branchPrec)
                 throw ParseError("Null regex not allowed", line, "X::Syntax::Regex::NullRegex", {});
             if (dbl) i++;
+            leadBar = groupStart;
             afterBranch = !groupStart || afterBranch;
             if (afterBranch) branchPrec = prec;
             groupStart = false;
@@ -412,8 +421,9 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
             }
         }
         // `<(` / `)>` are capture markers, not groups — either may stand alone
-        if (c == '<' && i + 1 < pat.size() && pat[i + 1] == '(') { i++; continue; }
-        if (c == ')' && i + 1 < pat.size() && pat[i + 1] == '>') { i++; continue; }
+        // (and either is something in its group: `[ <( ]` is no empty one)
+        if (c == '<' && i + 1 < pat.size() && pat[i + 1] == '(') { i++; groupStart = leadBar = false; continue; }
+        if (c == ')' && i + 1 < pat.size() && pat[i + 1] == '>') { i++; groupStart = leadBar = false; continue; }
         if (c == '[' || c == '(') { atomStart = groupStart = true; afterBranch = false; grpDepth++; continue; }
         // `'[' ~? ']'` — the `~` goal operator takes an atom after it, not a quantifier
         if (c == '~' && !(i + 1 < pat.size() && pat[i + 1] == '~') && !(i > 0 && pat[i - 1] == '~')) {
@@ -473,9 +483,11 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
                     break;
                 }
             if (i >= pat.size()) break;
-            if (pat[i] == ';' || pat[i] == '}') continue;
+            if (pat[i] == ';' || pat[i] == '}') { groupStart = leadBar = false; continue; }   // (`[ :my $x; ]` holds it)
         }
-        if ((c == ']' || c == ')') && afterBranch)
+        // …and so does a group with nothing in it: `[ ]`, `( )`, `[ # note ]`,
+        // or nothing but its leading `|`: `[ | ]` (`[:i]` holds an adverb)
+        if ((c == ']' || c == ')') && (afterBranch || groupStart || (atomStart && leadBar)))
             throw ParseError("Null regex not allowed", line, "X::Syntax::Regex::NullRegex", {});
         if ((c == '*' || c == '+' || c == '?') && atomStart)
             throw ParseError("Quantifier quantifies nothing", line,
@@ -723,6 +735,9 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
             i++;
         }
     }
+    // a last branch with nothing in it: `/a | # note\n/`
+    if (!q && !cls && grpDepth == 0 && (afterBranch || (atomStart && leadBar)))
+        throw ParseError("Null regex not allowed", line, "X::Syntax::Regex::NullRegex", {});
     if (grpDepth > 0)
         throw ParseError("Unable to parse regex; couldn't find final ')'", line, "X::Comp::Group",
                          {{"panic", "X::Comp::AdHoc"}, {"panic-msg", "Unable to parse regex; couldn't find final ')'"}});

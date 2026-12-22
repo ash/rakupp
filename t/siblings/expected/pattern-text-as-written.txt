@@ -39,3 +39,56 @@
 |  0 => ｢foo｣
 |  1 => ｢foo｣
 [exit 0]
+=== nothing-in-a-group-or-a-branch
+| "a [] b"=X::Syntax::Regex::NullRegex
+| "a [ ] b"=X::Syntax::Regex::NullRegex
+| "a ( ) b"=X::Syntax::Regex::NullRegex
+| "[ | ]"=X::Syntax::Regex::NullRegex
+| "( | )"=X::Syntax::Regex::NullRegex
+| " | "=X::Syntax::Regex::NullRegex
+| "a [ || ] b"=X::Syntax::Regex::NullRegex
+| "[ \& ]"=X::Syntax::Regex::NullRegex
+| "a [ | b ]"=ok
+| "a <( )> b"=ok
+| "[:i]"=ok
+| "[ :i ]"=ok
+| "[ :my \$x = 1; ]"=ok
+| "[ # c\n ]"=X::Syntax::Regex::NullRegex
+| "a [ :!s ] b"=ok
+| "a <?before [ ]>"=X::Syntax::Regex::NullRegex
+| "x [ <?> ] y"=ok
+| "x [ \"\" ] y"=ok
+| "x [ <( ] y"=ok
+| "[ :i | a ]"=ok
+| "a # |\n"=ok
+| "a # x | \n b"=ok
+| "[ a # ]\n ]"=ok
+| "a # *\n"=ok
+| "a # (\n b"=ok
+| "a \\# b"=ok
+| "[ )> ]"=ok
+| "a |"=X::Syntax::Regex::NullRegex
+| "a | "=X::Syntax::Regex::NullRegex
+| "a \&"=X::Syntax::Regex::NullRegex
+| "[a] |"=X::Syntax::Regex::NullRegex
+| "a ||"=X::Syntax::Regex::NullRegex
+| "a | # c\n"=X::Syntax::Regex::NullRegex
+| "| a"=ok
+| "a \\| | b"=ok
+| "a \\|"=ok
+| "a | \"\""=ok
+| "a || <?>"=ok
+[exit 0]
+=== a-colon-with-nothing-before-it
+| " : "=X::Syntax::Regex::SolitaryBacktrackControl
+| " : a"=X::Syntax::Regex::SolitaryBacktrackControl
+| ": a"=X::Syntax::Regex::SolitaryBacktrackControl
+| "a | : b"=X::Syntax::Regex::SolitaryBacktrackControl
+| "[ : ]"=X::Syntax::Regex::SolitaryBacktrackControl
+| "a :"=ok
+| "a : b"=ok
+| ":my \$x = 1; a"=ok
+| ":i a"=ok
+| ":  a"=X::Syntax::Regex::SolitaryBacktrackControl
+| ｢AB｣
+[exit 0]
