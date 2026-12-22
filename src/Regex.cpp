@@ -1525,7 +1525,9 @@ Regex::NodePtr Regex::parseQuant() {
             bool upToExcl = false;
             if (peek() == '^' && ascii::isdigit((unsigned char)peek(1))) { pos_++; upToExcl = true; }
             long lo = 0; bool haveLo = false;
-            for (int d; (d = digitHere()) >= 0; ) { lo = lo * 10 + d; haveLo = true; }
+            // (`_` between two digits is nothing: `a ** 1_0` is ten)
+            auto digitSep = [&] { if (peek() == '_' && ascii::isdigit((unsigned char)peek(1))) pos_++; };
+            for (int d; (d = digitHere()) >= 0; digitSep()) { lo = lo * 10 + d; haveLo = true; }
             mn = haveLo ? lo : 0;
             if (upToExcl) { mx = lo - 1; mn = 0; }
             else {
@@ -1536,7 +1538,7 @@ Regex::NodePtr Regex::parseQuant() {
                     bool exHi = false;
                     if (peek() == '^') { pos_++; exHi = true; }
                     if (peek() == '*' || peek() == 'I') { pos_++; mx = -1; }
-                    else { long hi = 0; for (int d; (d = digitHere()) >= 0; ) hi = hi * 10 + d; mx = exHi ? hi - 1 : hi; }
+                    else { long hi = 0; for (int d; (d = digitHere()) >= 0; digitSep()) hi = hi * 10 + d; mx = exHi ? hi - 1 : hi; }
                     if (exLo) mn++;
                 } else {
                     mx = mn;

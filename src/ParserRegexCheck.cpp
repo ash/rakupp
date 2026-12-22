@@ -654,23 +654,32 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
             size_t j = i + 2;
             if (j < pat.size() && (pat[j] == '?' || pat[j] == '!' || pat[j] == ':')) j++; // frugal/greedy/ratchet
             while (j < pat.size() && (pat[j] == ' ' || pat[j] == '\t')) j++;
+            // a run of digits, `_` between two of them being nothing (`a ** 1_0`)
+            const auto digitsEnd = [&](size_t from) {
+                while (from < pat.size() && (ascii::isdigit((unsigned char)pat[from]) ||
+                       (pat[from] == '_' && from > 0 && ascii::isdigit((unsigned char)pat[from - 1]) &&
+                        from + 1 < pat.size() && ascii::isdigit((unsigned char)pat[from + 1])))) from++;
+                return from;
+            };
+            const auto digits = [&](size_t from, size_t to) {
+                std::string d; for (size_t q = from; q < to; q++) if (pat[q] != '_') d += pat[q]; return d;
+            };
             size_t d0 = j;
-            while (j < pat.size() && ascii::isdigit((unsigned char)pat[j])) j++;
+            j = digitsEnd(j);
             // a count no native int holds (`a ** 99999999999999999999` wrapped,
             // and matched or did not as the wrapped number fell), here and at
             // a range's end
             const auto tooBig = [&](size_t from, size_t to) {
-                if (to - from >= 19)
+                if (digits(from, to).size() >= 19)
                     throw ParseError("Quantifier count " + pat.substr(from, to - from) + " does not fit a native integer",
                                      line, "X::Syntax::Regex::QuantifierValue", {});
             };
             tooBig(d0, j);
             // `x **^0` — nothing below zero: an empty range (it was read as `*`)
             if (j == d0 && j < pat.size() && pat[j] == '^') {
-                size_t e = j + 1;
-                while (e < pat.size() && ascii::isdigit((unsigned char)pat[e])) e++;
+                size_t e = digitsEnd(j + 1);
                 tooBig(j + 1, e);
-                if (e > j + 1 && std::stoll(pat.substr(j + 1, e - j - 1)) == 0)
+                if (e > j + 1 && std::stoll(digits(j + 1, e)) == 0)
                     throw ParseError("Range of quantifier cannot be empty", line,
                                      "X::Syntax::Regex::QuantifierValue", {{"empty-range", "True"}});
             }
@@ -700,11 +709,10 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
                                  {{"pre", "/" + pat.substr(0, j + 2)}, {"post", pat.substr(j + 2) + "/"}});
             // `x ** 2..1` — an empty literal range
             if (k == sp2s && k < pat.size() && ascii::isdigit((unsigned char)pat[k])) {
-                size_t e = k;
-                while (e < pat.size() && ascii::isdigit((unsigned char)pat[e])) e++;
+                size_t e = digitsEnd(k);
                 tooBig(k, e);
-                if (sp - d0 < 18 && e - k < 18) {
-                    long long lo = std::stoll(pat.substr(d0, sp - d0)), hi = std::stoll(pat.substr(k, e - k));
+                {   // (tooBig has refused a count of 19 digits or more)
+                    long long lo = std::stoll(digits(d0, sp)), hi = std::stoll(digits(k, e));
                     if (pat[j + 2] == '^') hi--;
                     if (lo > hi)
                         throw ParseError("Range of quantifier cannot be empty", line,

@@ -1,0 +1,13 @@
+=== an-underscore-in-a-count
+| ｢aaaaaaaaaa｣
+| ｢aaaaaaaaaaa｣
+| ｢abababababababababab｣
+| Nil
+| ｢aaaaaaaaaa｣
+| Nil
+| Nil
+| Nil
+| Nil
+| X::Syntax::Regex::QuantifierValue
+| X::Syntax::Regex::QuantifierValue
+[exit 0]
