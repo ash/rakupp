@@ -9942,7 +9942,9 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             for (auto& a : typeAncestry(typeOfVal(inv))) if (a == rn) { res = true; break; }
         // …and the core ROLES as the smartmatch knows them: `Range.does(Positional)`,
         // `%h.does(Associative)`, `Pair.does(Associative)`
-        if (!res && !ci) {
+        // (a native type object's roles are its ancestry's, read above: the
+        // numeric ones do Real and Numeric, `str` does Stringy and no other)
+        if (!res && !ci && !(inv.t == VT::Type && isNativeTypeName(inv.s.copyText()))) {
             static const std::set<std::string> kCoreRoles = {
                 "Positional", "Associative", "Iterable", "Numeric", "Real", "Stringy",
                 "Setty", "Baggy", "Mixy", "QuantHash", "Dateish"};
@@ -9952,14 +9954,6 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         if (!res && inv.t == VT::Code &&
             (rn == "Callable" || rn == "Code" || rn == "Routine" || rn == "Block" || rn == "Sub"))
             res = true;
-        // native numeric type objects do Real/Numeric; native `str` does Stringy
-        if (!res && inv.t == VT::Type) {
-            static const std::set<std::string> natNum = {
-                "int","int8","int16","int32","int64","uint","uint8","uint16","uint32","uint64",
-                "byte","atomicint","num","num32","num64"};
-            if (natNum.count(inv.s.copyText()) && (rn == "Real" || rn == "Numeric")) res = true;
-            else if (inv.s == "str" && rn == "Stringy") res = true;
-        }
         return Value::boolean(res);
     }
     // a DEFINITENESS-constrained type object reports its smiley, and

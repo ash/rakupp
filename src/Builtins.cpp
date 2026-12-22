@@ -306,6 +306,23 @@ const std::vector<std::string>& typeAncestry(const std::string& t) {
         {"NFD",  {"NFD","Uni","Positional","Iterable","Any","Mu"}},
         {"NFKC", {"NFKC","Uni","Positional","Iterable","Any","Mu"}},
         {"NFKD", {"NFKD","Uni","Positional","Iterable","Any","Mu"}},
+        // the native types sit under their boxed type: `int8.^mro` is (int8) (Int) (Cool) (Any) (Mu)
+        {"int", {"int","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"int8", {"int8","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"int16", {"int16","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"int32", {"int32","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"int64", {"int64","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"uint", {"uint","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"uint8", {"uint8","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"uint16", {"uint16","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"uint32", {"uint32","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"uint64", {"uint64","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"byte", {"byte","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"atomicint", {"atomicint","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"num", {"num","Num","Real","Numeric","Cool","Any","Mu"}},
+        {"num32", {"num32","Num","Real","Numeric","Cool","Any","Mu"}},
+        {"num64", {"num64","Num","Real","Numeric","Cool","Any","Mu"}},
+        {"str", {"str","Str","Stringy","Cool","Any","Mu"}},
     };
     static const std::vector<std::string> fallback = {"Any","Mu"};
     auto it = A.find(t);
