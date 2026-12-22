@@ -245,6 +245,15 @@ static Value builtinParentTree(const std::string& name) {
     return node;
 }
 
+// The ISO weekday, 1 (Monday) .. 7 (Sunday), of a day counted from 1970-01-01
+// (a Thursday). Floored, so a day before the epoch, or a year before 1 (where
+// Sakamoto's truncating `y / 4` went wrong), has its own weekday.
+static int isoDayOfWeek(long long days) {
+    long long r = (days + 3) % 7;
+    if (r < 0) r += 7;
+    return (int)r + 1;
+}
+
 Value Interpreter::concretizationHandle(ClassInfo* consumer, ClassInfo* role) {
     auto key = std::make_pair((const ClassInfo*)consumer, (const ClassInfo*)role);
     auto hit = concHandles_.find(key);
@@ -3955,11 +3964,22 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             if (long long tz = fld("timezone")) out += ",:timezone(" + std::to_string(tz) + ")";
             return Value::str(out + ")");
         }
-        if (m == "mm-dd-yyyy" || m == "dd-mm-yyyy") { // US / European date strings
-            char buf[48];
-            if (m == "mm-dd-yyyy") snprintf(buf, sizeof buf, "%02lld-%02lld-%04lld", fld("month"), fld("day"), fld("year"));
-            else                   snprintf(buf, sizeof buf, "%02lld-%02lld-%04lld", fld("day"), fld("month"), fld("year"));
-            return Value::str(buf);
+        // The date in parts, Rakudo's Dateish spellings: each takes the
+        // separator (`$d.dd-mm-yyyy('/')` is 01/01/1600); the year is written
+        // as the ISO form writes it (a sign and more digits off 0..9999)
+        if (m == "mm-dd-yyyy" || m == "dd-mm-yyyy" || m == "yyyy-mm" || m == "mm-dd" ||
+            (m == "yyyy-mm-dd" && !args.empty())) {
+            const std::string sep = !args.empty() && !(args[0].t == VT::Pair && args[0].namedArg) ? args[0].toStr() : std::string("-");
+            const std::string iso = dateGist(*inv.hash(), true);
+            const std::string yy = iso.size() > 6 ? iso.substr(0, iso.size() - 6) : iso;
+            char mm[24], dd[24];
+            snprintf(mm, sizeof mm, "%02lld", fld("month"));
+            snprintf(dd, sizeof dd, "%02lld", fld("day"));
+            if (m == "mm-dd-yyyy") return Value::str(std::string(mm) + sep + dd + sep + yy);
+            if (m == "dd-mm-yyyy") return Value::str(std::string(dd) + sep + mm + sep + yy);
+            if (m == "yyyy-mm")    return Value::str(yy + sep + mm);
+            if (m == "mm-dd")      return Value::str(std::string(mm) + sep + dd);
+            return Value::str(yy + sep + mm + sep + dd);
         }
         if (m == "Str" || m == "gist" || m == "yyyy-mm-dd" || m == "Date") {
             // `$d.Date` on a Date is Rakudo's `self` and keeps the formatter;
@@ -3973,13 +3993,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             if (m == "yyyy-mm-dd") return Value::str(dateGist(*inv.hash(), true));
             return Value::str(inv.toStr());
         }
-        if (m == "day-of-week" || m == "dow") { // 1=Monday .. 7=Sunday (Sakamoto's algorithm)
-            long long y = fld("year"), mo = fld("month"), d = fld("day");
-            static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-            long long yy = (mo < 3) ? y - 1 : y;
-            int sak = (int)(((yy + yy / 4 - yy / 100 + yy / 400 + t[(mo - 1) % 12] + d) % 7 + 7) % 7); // 0=Sun
-            return Value::integer((sak + 6) % 7 + 1);
-        }
+        if (m == "day-of-week" || m == "dow")  // 1=Monday .. 7=Sunday, from the day count
+            return Value::integer(isoDayOfWeek(civilToDays(fld("year"), fld("month"), fld("day"))));
         if ((m == "later" || m == "earlier") && inv.hashKind == "Date") {
             long long sign = (m == "later") ? 1 : -1;
             long long days = 0, months = 0, years = 0;
@@ -4138,15 +4153,12 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         if (m == "week-number" || m == "week-year" || m == "week") {
             long long y = fld("year"), mo = fld("month"), d = fld("day");
             long long ordinal = civilToDays(y, mo, d) - civilToDays(y, 1, 1) + 1;
-            static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-            auto dow = [&](long long yy, long long mm, long long dd) -> int { // 1=Mon..7=Sun
-                long long yr = (mm < 3) ? yy - 1 : yy;
-                int sak = (int)(((yr + yr / 4 - yr / 100 + yr / 400 + t[(mm - 1) % 12] + dd) % 7 + 7) % 7);
-                return (sak + 6) % 7 + 1;
+            auto dow = [](long long yy, long long mm, long long dd) -> int { // 1=Mon..7=Sun
+                return isoDayOfWeek(civilToDays(yy, mm, dd));
             };
-            auto weeksInYear = [](long long yy) -> long long { // ISO 8601: 52 or 53
-                auto p = [](long long a) { return (int)(((a + a / 4 - a / 100 + a / 400) % 7 + 7) % 7); };
-                return (p(yy) == 4 || p(yy - 1) == 3) ? 53 : 52;
+            // ISO 8601: 53 weeks when the year starts or ends on a Thursday
+            auto weeksInYear = [&](long long yy) -> long long {
+                return (dow(yy, 1, 1) == 4 || dow(yy, 12, 31) == 4) ? 53 : 52;
             };
             long long wd = dow(y, mo, d);
             long long week = (10 + ordinal - wd) / 7, wyear = y;
@@ -8553,7 +8565,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             static const std::set<std::string> dateish = {
                 "year", "month", "day", "day-of-week", "day-of-month", "day-of-year",
                 "week", "week-number", "week-year", "days-in-month", "is-leap-year",
-                "daycount", "yyyy-mm-dd", "dd-mm-yyyy", "mm-dd-yyyy",
+                "daycount", "yyyy-mm-dd", "dd-mm-yyyy", "mm-dd-yyyy", "yyyy-mm", "mm-dd",
                 "later", "earlier", "truncated-to", "Str", "gist", "raku", "clone",
                 "DateTime", "Date", "defined", "new" };
             static const std::set<std::string> timeOnly = {

@@ -2902,6 +2902,10 @@ Value Interpreter::seqOp(Value l, Value r, bool exclusive) {
                 } else if (exactStep && (cache.back().t == VT::Int || cache.back().t == VT::Rat ||
                                          cache.back().t == VT::Bool)) {
                     next = applyArith("+", cache.back(), stepV); // stays Rat
+                } else if (cache.back().t == VT::Hash && cache.back().hashKind == "Date") {
+                    // a Date walks by days and stays a Date, with its formatter
+                    // (`$d ... *` is $d.succ and on; Rakudo's)
+                    next = applyArith("+", cache.back(), Value::integer((long long)step));
                 } else {
                     double nv = lastV + step;
                     // an int walk that reaches |2^62| leaves the double-safe
@@ -3056,6 +3060,8 @@ Value Interpreter::seqOp(Value l, Value r, bool exclusive) {
             } else if (exactStep && (out.arr()->back().t == VT::Int || out.arr()->back().t == VT::Rat ||
                                      out.arr()->back().t == VT::Bool)) {
                 next = applyArith("+", out.arr()->back(), stepV); // stays Rat
+            } else if (out.arr()->back().t == VT::Hash && out.arr()->back().hashKind == "Date") {
+                next = applyArith("+", out.arr()->back(), Value::integer((long long)step));   // (as the lazy twin)
             } else {
                 double nv = lastV + step;
                 if (allInt && stepV.t == VT::Int && std::abs(nv) > 4.6e18)
