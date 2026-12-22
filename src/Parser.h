@@ -181,6 +181,23 @@ public:
     // Str :$foo, #= …` used to double as the routine's `-- …` usage suffix;
     // issue #17)
     std::set<int> claimedPodLines_;
+    // the `#=` lines of their own right under `line`, above `closeLine`, that
+    // no parameter claims, joined with a space and marked claimed: a
+    // parameter's trailing comment over two lines is one text
+    std::string podRunBelow(int line, int closeLine, const std::vector<std::pair<size_t, int>>& claims) {
+        std::string out;
+        for (int L = line + 1; L < closeLine && declPod_.count(L) && !declPod_.count(-L) && !claimedPodLines_.count(L); L++) {
+            bool other = false;
+            for (auto& o : claims) if (o.second == L) other = true;
+            if (other) break;
+            out = joinPod(out, declPod_.at(L));
+            claimedPodLines_.insert(L);
+        }
+        return out;
+    }
+    static std::string joinPod(const std::string& a, const std::string& b) {
+        return a.empty() ? b : b.empty() ? a : a + " " + b;
+    }
     // join the run of #= lines starting AT or just below `line`, "" if none;
     // a line a parameter owns ends the run without contributing
     std::string trailingPodFor(int line) const {

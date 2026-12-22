@@ -12754,9 +12754,9 @@ std::vector<Param> Parser::parseSignature(Tok closeTok) {
         for (auto& cl : podClaims)
             if (cl.second < closeLine) {
                 params[cl.first].podLead = params[cl.first].pod; // a `#|` it may also have
-                params[cl.first].pod = declPod_.at(cl.second);
+                claimedPodLines_.insert(cl.second);   // (with the run of `#=` lines under it)
+                params[cl.first].pod = joinPod(declPod_.at(cl.second), podRunBelow(cl.second, closeLine, podClaims));
                 params[cl.first].podTrail = params[cl.first].pod;
-                claimedPodLines_.insert(cl.second);
             }
     }
     // the parameters are declarations of the block that follows (a read of
