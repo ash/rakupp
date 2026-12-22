@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 #include <string>
 
@@ -72,6 +73,18 @@ UniGraphemeJoin uniGraphemeJoin(const char* a, size_t na, const UniNfcJoin& J, c
 int uniCollate(const std::vector<uint32_t>& a, const std::vector<uint32_t>& b); // UCA (DUCET) three-way compare
 int uniCollateLevels(const std::vector<uint32_t>& a, const std::vector<uint32_t>& b, const int lv[4]); // …per Collation level
 int32_t uniCharByName(const std::string& name);            // name -> codepoint, or -1
+// The number in `\c[65]` or `\c[0x41]`: decimal, or with a 0x, 0o, 0b or 0d
+// radix prefix (what a string and a regex both take). `tok` starts with a digit.
+inline long uniEscapeNumber(const std::string& tok) {
+    int base = 10;
+    size_t from = 0;
+    if (tok.size() > 2 && tok[0] == '0') {
+        switch (tok[1]) { case 'x': base = 16; break; case 'o': base = 8; break;
+                          case 'b': base = 2; break; case 'd': base = 10; break; default: break; }
+        if (tok[1] == 'x' || tok[1] == 'o' || tok[1] == 'b' || tok[1] == 'd') from = 2;
+    }
+    return std::strtol(tok.c_str() + from, nullptr, base);
+}
 std::string uniSeqByName(const std::string& name);          // NAMED SEQUENCE -> its UTF-8, or "" (any case)
 std::string uniNameOf(uint32_t cp);                        // codepoint -> name, or ""
 bool uniNumValue(uint32_t cp, long long& num, long long& den);

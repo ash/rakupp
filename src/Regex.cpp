@@ -5194,11 +5194,11 @@ bool Regex::matchAt(const std::string& subject, long pos, RxMatch& out, const Su
 
 // ---- GrammarMatcher: backtrackable grammar engine ------------------------------
 
-// Resolve a `\c[…]` character name: full Unicode name, common control abbreviation, or decimal.
+// Resolve a `\c[…]` character name: full Unicode name, common control abbreviation, or number.
 static int32_t namedCp(const std::string& nm) {
     // a decimal first: no character's name starts with a digit, and `\c65` /
     // `<[\c32..\c126]>` must not need the name table (--slim cuts it)
-    if (!nm.empty() && ascii::isdigit((unsigned char)nm[0])) return (int32_t)std::strtol(nm.c_str(), nullptr, 10);
+    if (!nm.empty() && ascii::isdigit((unsigned char)nm[0])) return (int32_t)uniEscapeNumber(nm);   // (`0x41` too)
     int32_t cp = uniCharByName(nm);
     if (cp >= 0) return cp;
     // names are case-insensitive, as in a string: `/\c[combining ring above]/` (rakudo#5799)
@@ -5211,7 +5211,6 @@ static int32_t namedCp(const std::string& nm) {
         {"SP",0x20},{"SPACE",0x20},{"DEL",0x7F},{"NEL",0x85},{"NBSP",0xA0},
     };
     auto it = ab.find(nm); if (it != ab.end()) return it->second;
-    if (!nm.empty() && ascii::isdigit((unsigned char)nm[0])) return (int32_t)std::strtol(nm.c_str(), nullptr, 10);
     return -1;
 }
 

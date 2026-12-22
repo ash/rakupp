@@ -291,7 +291,7 @@ ExprPtr Parser::parseInterpString(const std::string& rawIn) {
                       }
                       tok = flat; }
                     if (!tok.empty()) {
-                        if (ascii::isdigit((unsigned char)tok[0])) emitCp(strtol(tok.c_str(), nullptr, 10));
+                        if (ascii::isdigit((unsigned char)tok[0])) emitCp(uniEscapeNumber(tok));   // (`0x41` too)
                         else {
                             int32_t cp = uniCharByName(tok);
                             if (cp < 0) { // names are case-insensitive: "\c[arabic number sign]"
