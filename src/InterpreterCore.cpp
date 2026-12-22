@@ -26008,7 +26008,9 @@ Value Interpreter::evalCall(Call* c) {
         for (size_t i = 2; i < args.size(); i++) if (!(args[i].t == VT::Pair && args[i].namedArg)) return false;
         return true;
     };
-    if (special && c->name.rfind("infix:<", 0) == 0 && args.size() >= 2 && (args.size() == 2 || namedFrom2())) {
+    // (the operator as written, `* quack 5`: called by its name, `infix:<+>(*, 42)`,
+    // it takes the star as an argument, as Rakudo's does)
+    if (special && !c->parenned && c->name.rfind("infix:<", 0) == 0 && args.size() >= 2 && (args.size() == 2 || namedFrom2())) {
         auto isW = [](const Value& v) {
             return v.t == VT::Whatever || (v.t == VT::Code && v.code() && v.code()->ci().isWhateverCode);
         };
@@ -26427,6 +26429,9 @@ Value Interpreter::evalCall(Call* c) {
         if (op.size() > 2 && op.front() == '<' && op.back() == '>' && !angleShapedOp(op))
             op = op.substr(1, op.size() - 2); // infix:<<∈>> — double-angle form
         op = normHyperMarkers(op, true); // infix:<»+«>(…) — the hyper spelling as ASCII
+        // …and, called by its name, it does not curry, as `&infix:<+>(*, 42)` does not
+        if (args.size() == 2 && (args[0].t == VT::Whatever || args[1].t == VT::Whatever))
+            refuseWhateverNumeric(op.size() > 1 && op[0] == 'R' ? op.substr(1) : op);
         // `infix:<=>($x, v)` / `infix:<+=>($x, v)` / … — an assignment operator in
         // call form assigns (or metaop-assigns) through its l-value first operand.
         bool isAssign = opEq(op, "=") ||

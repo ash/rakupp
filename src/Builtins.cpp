@@ -4736,6 +4736,18 @@ Value makeSignature(const Callable* c) {
         if (c->ci().implicitArgs & 2) { Param p; p.sigil = '%'; p.name = "%_"; p.slurpy = true; p.slurpyKind = 'f'; synth.push_back(std::move(p)); }
         for (auto& p : synth) ps.push_back(&p);
     }
+    // A WhateverCode takes one raw parameter per star:
+    // `(* + *).signature` is `(Mu \_whatever_arg_1, Mu \_whatever_arg_2)`
+    // (at least one, as its .arity says)
+    if (ps.empty() && c && !c->cold().hasPrimed && c->ci().isWhateverCode) {
+        const long long n = std::max(1LL, c->ci().whateverArity);
+        synth.reserve((size_t)n);
+        for (long long i = 1; i <= n; ++i) {
+            Param p; p.sigil = '\\'; p.name = "_whatever_arg_" + std::to_string(i);
+            synth.push_back(std::move(p));
+        }
+        for (auto& p : synth) ps.push_back(&p);
+    }
     // A multi with no proto answers the proto Rakudo generates for it,
     // `(;; Mu |)`: any capture at all (S06-other/introspection.t)
     if (ps.empty() && protoLess) {

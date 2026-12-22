@@ -1,0 +1,11 @@
+# A star at the edges of currying, as Rakudo has it: `(*)` in parens is the
+# Whatever value; a WhateverCode's signature has a raw parameter per star;
+# an operator called by its name takes a star as an argument.
+# Class: one pair of parens still curried a lone star; the signature was
+# empty; infix:<+>(*, 42) curried.
+=== star-in-parens
+say (5 ~~ (*)).WHAT; say ((*) ~~ 5).WHAT; say (5 eqv (*)); say (*).WHAT; say Mu ~~ (*); say (1..5)[(*)]; say (5 ~~ *).WHAT; say [1,2,3][*-1];
+=== whatevercode-signature
+my @f = *.uc, * + 3, * + *, * + * + *, *.uc.lc, -*; say @f.map({ .signature.params.elems }); say @f.map({ .signature.gist }).join(" "); say so(@f.map({ .signature ~~ Signature:D && ?.signature }).all); say @f.map(*.arity);
+=== operator-by-name-takes-the-star
+sub infix:<quack>($x, $y) { "$x|$y" }; say (* quack 5)(1); say infix:<quack>(*, 5); say (try { infix:<+>(*, 42).sink; 1 }) // $!.^name; say (try { &infix:<+>(*, 42).sink; 1 }) // $!.^name; say infix:<+>(1, 42); say (* + 2)(3);
