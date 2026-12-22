@@ -78,6 +78,7 @@ std::shared_ptr<const Regex> compileRegexCached(const std::string& pat, const st
 void growToIndexCheck(long long i);   // InterpreterCore.cpp: an index past the machine's memory is refused
 Value itemizeElem(const Value& v, bool fromList);   // InterpreterCore.cpp: an element as a subscript hands it out
 bool rxNeedsScalarPass(const std::string& pat);   // InterpreterRegex.cpp: a `$` or a qq `{ … }` to interpolate
+bool classOutsideAny(const Value& arg);   // InterpreterCore.cpp: a class declared `is Mu`, or one derived from it
 std::string rxKindAdverbs(const Value& v);        // …and the adverbs a `token` or a `rule` stands for
 
 namespace {
@@ -2248,7 +2249,12 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             auto rit = classes_.find(want);
             if (rit != classes_.end() && rit->second->isRole) return Value::boolean(false);
         }
-        if (tn == want || want == "Any" || want == "Mu") return Value::boolean(true);
+        if (tn == want || want == "Mu") return Value::boolean(true);
+        // (Mu, its type object or an instance of it, is the one thing not Any)
+        // …nor is a Junction, or a class declared `is Mu`
+        if (want == "Any")
+            return Value::boolean(tn != "Mu" && tn != "Junction" &&
+                                  !((inv.t == VT::Object || inv.t == VT::Type) && classOutsideAny(inv)));
         // a SUBSET isa its refinee chain: `subset S of Int; S.isa(Int)`, and a
         // subset of a subset isa that subset
         if (inv.t == VT::Type && subsets_.count(tn)) {

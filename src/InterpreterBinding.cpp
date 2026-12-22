@@ -2497,6 +2497,8 @@ bool Interpreter::typeMatchesResolved(const Value& v, const std::string& type) {
         return typeMatchesResolved(v, type.substr(6));
     // a USER role named like a core one (`role Numeric { }`) SHADOWS it
     if (v.t != VT::Object && v.t != VT::Type && userShadowsCoreRole(type)) return false;
+    // an instance of Mu itself (`Mu.new`) is of no type below it — not Any
+    if (v.t == VT::Hash && v.hashKind == "Mu") return type == "Mu";
     // Distribution::Path, ::Hash and a repository's own dists report their own
     // names, and every one of them does Distribution
     if (v.t == VT::Hash && v.hashKind == "Distribution" && type == "Distribution") return true;

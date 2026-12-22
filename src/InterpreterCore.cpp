@@ -5767,7 +5767,7 @@ static bool typeParamMatches(const Value& l, const Value& r) {
 
 // A class declared `is Mu` stands outside Any: `class DirectMu is Mu {}` is
 // no Any, nor is anything derived from it
-static bool classOutsideAny(const Value& arg) {
+bool classOutsideAny(const Value& arg) {   // (MethodCallPart3.cpp's .isa too)
     ClassInfo* ci = nullptr;
     if (arg.t == VT::Object && arg.obj()) ci = arg.obj()->cls.get();
     else if (arg.t == VT::Type && g_cbInterp) {
@@ -20099,9 +20099,10 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
             }
             // `Mu ~~ Any` is False: Any sits BELOW Mu, and the Mu type object
             // conforms only to Mu itself (Getopt::Long branches on exactly
-            // this to decide whether a parameter carries a usable type)
+            // this to decide whether a parameter carries a usable type) — and
+            // so does an instance of Mu (`Mu.new ~~ Any` is False too)
             res = (l.typeName() == r.s) ||
-                  (r.s == "Any" && !(l.t == VT::Type && l.s == "Mu") &&
+                  (r.s == "Any" && !(l.t == VT::Type && l.s == "Mu") && !(l.t == VT::Hash && l.hashKind == "Mu") &&
                    !((l.t == VT::Object || l.t == VT::Type) && classOutsideAny(l))) || r.s == "Mu" ||
                   // an enum VALUE does the Enumeration role (and its own type)
                   (!l.enumName().empty() && (r.s == "Enumeration" || r.s == l.enumType().str())) ||
