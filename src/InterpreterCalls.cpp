@@ -1851,6 +1851,11 @@ bool Interpreter::infixOneArgForm(const std::string& op, const Value& a, Value& 
         out = applyReduce(op, one);
         return true;
     }
+    // …and the boolean ones BOOLIFY it: `infix:<?|>(0)` is False, not 0
+    if (opEq(op, "?|") || opEq(op, "?&") || opEq(op, "?^")) {
+        out = Value::boolean(boolify(a));
+        return true;
+    }
     out = a;
     return true;
 }

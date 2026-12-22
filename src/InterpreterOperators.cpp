@@ -3809,6 +3809,9 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
         if (items[0].t == VT::Object) { ValueList none; return methodCall(items[0], "Numeric", none); }
         return applyBinOp("+", items[0], Value::integer(0));
     }
+    // …and the boolean ones BOOLIFY it: `[?|] 0` and `infix:<?^>("")` are False
+    if (items.size() == 1 && (op == "?|" || op == "?&" || op == "?^"))
+        return Value::boolean(boolify(items[0]));
     // …and the one-argument `~` STRINGIFIES: `[~] 1` and `&[~](1)` are "1"
     // (S32-list/unique.t maps with `&[~]`)
     // (a LIST joins its elements, as Rakudo's one-argument candidate does: `ab`)

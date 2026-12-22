@@ -26576,20 +26576,9 @@ Value Interpreter::evalCall(Call* c) {
         // there is no second operand to disagree with — while a folding
         // operator's one-argument form is that argument: `infix:<===>(5)` is
         // True, `infix:<+>(5)` is 5 (Nil-Any sheet NA-47).
-        if (args.size() == 1) {
-            static const std::set<std::string> kChaining = {
-                "<", ">", "<=", ">=", "==", "!=", "===", "!===", "!==",
-                "eq", "ne", "lt", "gt", "le", "ge", "eqv", "!eqv",
-                "=:=", "!=:=", "before", "after", "~~", "!~~", "=~=", "\xE2\x89\x85"};
-            const std::string bop = uniOpFold(op);   // (`infix:<≤>`'s rules are `<=`'s)
-            // (…its negation too: `&infix:<!eq>(42)`, `&[!before](1)`)
-            if (kChaining.count(bop) || (bop.size() > 1 && bop[0] == '!' && kChaining.count(bop.substr(1))))
-                return Value::boolean(true);
-            if (opEq(bop, "+") || opEq(bop, "-") || opEq(bop, "*") || opEq(bop, "/") || opEq(bop, "~")) {   // (`~` joins a list: `ab`)
-                ValueList one{args[0]};
-                return applyReduce(op, one);
-            }
-        }
+        // (the rules are infixOneArgForm's, the Callable's: `infix:<≤>`'s are `<=`'s)
+        if (args.size() == 1)
+            if (Value r; infixOneArgForm(uniOpFold(op), args[0], r)) return r;
         return args.size() == 1 ? args[0] : Value::any();
     }
     if (c->name == "postfix:<i>" && !args.empty()) return postfixI(args[0]);
