@@ -1,0 +1,18 @@
+=== index-takes-a-string-position
+| "ccacaa".index("aa", "6") = Nil
+| "ccacaa".index("aa", "4") = 4
+| "ccacaa".index("aa", "4.5") = 4
+| "aaaa".rindex("aa", "1") = 1
+| "abcabc".rindex("c", "4") = 2
+| "abc".index("c", "x") = X::Str::Numeric
+| "abc".index("c", "2e0") = 2
+| index("abcabc", "b", "2") = 4
+| "abcabc".index("b", "c", :i) = X::Str::Numeric
+| "abc".index("c", <2>) = 2
+| "foobara".index(<a o>, :i) = 1
+| "foobara".rindex(<a o>) = 6
+| "aaaa".index("aa", 4e0) = Nil
+| "aaaa".index("", 4) = 4
+| "céaabc".index("é", "1") = 1
+| rindex("abcabc", "c", "4") = 2
+[exit 0]

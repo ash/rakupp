@@ -6435,37 +6435,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         // and dies; S32-str/{index,starts-with,ends-with}.t assert `dies-ok`, and
         // before this the type stringified to "" and every predicate answered True.
         if (!args.empty() && args[0].t == VT::Type) throwNeedleNoMatch(inv, m, args);
-        // splatted multi-needle: index($s, "a", "o", :i) — several positional
-        // STRING args are all needles (a numeric-looking string is a start pos)
-        {
-            size_t nPos = 0; bool allStrNeedles = true;
-            for (auto& av : args) {
-                if (av.t == VT::Pair) continue;
-                nPos++;
-                if (nPos == 1) continue;
-                bool strNum = false;
-                if (av.t == VT::Str && !av.s.empty()) {
-                    char* end = nullptr;
-                    cnum::strtod(av.s.c_str(), &end);
-                    strNum = end && *end == 0;
-                }
-                if (av.t != VT::Str || strNum) { allStrNeedles = false; break; }
-            }
-            if (nPos >= 2 && allStrNeedles) {
-                Value best; bool have = false;
-                for (auto& nd : args) {
-                    if (nd.t == VT::Pair) continue;
-                    ValueList sub{nd};
-                    for (auto& av : args) if (av.t == VT::Pair) sub.push_back(av);
-                    Value r = methodCall(inv, m, sub);
-                    if (r.t == VT::Int &&
-                        (!have || (m == "index" ? r.i < best.i : r.i > best.i))) {
-                        best = r; have = true;
-                    }
-                }
-                return have ? best : Value::nil();
-            }
-        }
+        // (a second string is a START position, not another needle: two needles
+        // are a LIST of them, `.index(<a o>)`, read just below)
         // a LIST of needles: the best (leftmost for index, rightmost for
         // rindex) position across all of them — but ONLY in the one-argument
         // form. Given a start position too, the candidate taken is the plain
@@ -6497,6 +6468,14 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         // positions are in characters, not bytes; the optional 2nd arg is the
         // start (index) / rightmost-allowed start (rindex) position.
         // `:i`/`:ignorecase` case-folds both sides before comparing.
+        // a position that is a numeric string is its number: `.index("aa", "6")`
+        // (a string that is no number dies, X::Str::Numeric, as a Failure used)
+        if (args.size() > 1 && args[1].t != VT::Pair && !args[1].isNumeric() && args[1].t != VT::Type) {
+            ValueList a2 = args;
+            a2[1] = numifyStrFailure(args[1].toStr());
+            sinkValue(a2[1]);
+            return methodCall(inv, m, a2);
+        }
         bool icase = false, imark = false, smart = false;
         for (auto& av : args)
             if (av.t == VT::Pair) {
@@ -6531,7 +6510,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         if (!icase && !imark &&
             (cowHay ? cowByteIsGraphemeIndex(inv.s) : byteIsGraphemeIndex(hay)) &&
             (cowNdl ? cowByteIsGraphemeIndex(args[0].s) : byteIsGraphemeIndex(ndl)) &&
-            (args.size() <= 1 || !args[1].isNumeric())) {
+            (args.size() <= 1 || args[1].t == VT::Pair)) {   // (no position: `"6"` is one too)
             size_t at = m == "index" ? hay.find(ndl) : backFind(hay, ndl, std::string::npos);
             return at == std::string::npos ? Value::nil() : Value::integer((long long)at);
         }
