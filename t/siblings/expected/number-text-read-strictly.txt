@@ -1,3 +1,33 @@
+=== complex-text-as-written
+| "1+i"=X::Str::Numeric Str
+| "1 +2i"=X::Str::Numeric Str
+| "1+ 2i"=X::Str::Numeric Str
+| "1+2 i"=X::Str::Numeric Str
+| " 1+2i "=1+2i ComplexStr
+| "1-i"=X::Str::Numeric Str
+| "+i"=X::Str::Numeric Str
+| "2+3e1i"=2+30i ComplexStr
+| "1+2.i"=X::Str::Numeric Str
+| "1+.5i"=1+0.5i ComplexStr
+| "1+2i\n"=1+2i ComplexStr
+| "\t1+2i"=1+2i ComplexStr
+| "-i"=X::Str::Numeric Str
+| "3i"=0+3i ComplexStr
+| "1+Inf\\i"=1+Inf\i ComplexStr
+| "NaN\\i"=0+NaN\i ComplexStr
+| "1+2\\i"=1+2i ComplexStr
+| "1-0i"=1+0i ComplexStr
+| " 3i "=0+3i ComplexStr
+[exit 0]
+=== a-signed-zero-in-complex-text
+| 1+0i
+| 0+0i
+| 1-0i
+| 0+0i
+| 1+0i
+| 1-0i
+| -0+1i
+[exit 0]
 === what-an-allomorph-coerces-to
 | ComplexStr: Complex=Complex Int=Any Rat=Any Num=Any Numeric=Complex Real=Any Str=Str
 | IntStr: Complex=Complex Int=Int Rat=Rat Num=Num Numeric=Int Real=Int Str=Str

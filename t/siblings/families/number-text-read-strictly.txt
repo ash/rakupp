@@ -3,5 +3,9 @@
 # its sign only as a Num, parse-base needs digits after a point and `_`
 # only between digits, and .Complex of a ComplexStr is the Complex.
 # Class: the readers of number text accepted more than Rakudo does.
+=== complex-text-as-written
+for "1+i", "1 +2i", "1+ 2i", "1+2 i", " 1+2i ", "1-i", "+i", "2+3e1i", "1+2.i", "1+.5i", "1+2i\n", "\t1+2i", "-i", "3i", "1+Inf\\i", "NaN\\i", "1+2\\i", "1-0i", " 3i " -> $s { say "{$s.raku}=", ((try +$s) // $!.^name), " ", val($s).^name }
+=== a-signed-zero-in-complex-text
+say "1-0i".Numeric; say "-0-0i".Numeric; say val("1-0i"); say val("-0-0i").Complex; say "1-0.0i".Numeric; say "1-0e0i".Numeric; say "-0e0+1i".Numeric
 === what-an-allomorph-coerces-to
 for val("-18+2i"), <3>, <1/2>, <1e0>, <1+2i> -> $v { say $v.^name, ": ", (<Complex Int Rat Num Numeric Real Str>.map({ my $r = try $v."$_"(); $_ ~ "=" ~ ($r.^name) }).join(" ")) }; my $v = val("-18+2i"); say $v.Complex.raku; say $v.Complex eqv Complex.new(-18, 2); say $v.Complex === Complex.new(-18, 2)

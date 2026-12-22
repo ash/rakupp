@@ -953,9 +953,14 @@ Value numifyStr(std::string_view in) {
                 // (Str sheet ST-06, ST-07).
                 if (body.find_first_of("0123456789") == std::string::npos && !backslashI)
                     throw std::runtime_error("not numeric");
+                // and no blank inside it, and no bare sign before the i: "1 +2i",
+                // "1+2 i" and "1+i" are refused, as Rakudo refuses them
+                if (size_t b0 = body.find_first_not_of(" \t\n\r"); b0 != std::string::npos &&
+                    body.find_first_of(" \t\n\r", b0) != std::string::npos)
+                    throw std::runtime_error("not numeric");
                 if (split == std::string::npos) { reStr = "0"; imStr = body.empty() ? "1" : body; }
                 else { reStr = body.substr(0, split); imStr = body.substr(split);
-                       if (imStr == "+" || imStr == "-") imStr += "1"; }
+                       if (imStr == "+" || imStr == "-") throw std::runtime_error("not numeric"); }
                 // …and the same rule applies to the IMAGINARY half on its own:
                 // `"3+Infi"` is refused where `"3+Inf\\i"` is `<3+Inf\\i>`. The
                 // digit in the real part does not vouch for it.
@@ -969,8 +974,9 @@ Value numifyStr(std::string_view in) {
                         size_t b = s.find_first_not_of(" \t");
                         return b != std::string::npos && (s[b] == '-' || s.compare(b, 3, "\u2212") == 0);
                     };
-                    if (re == 0 && negZero(reStr)) re = -0.0;
-                    if (im == 0 && negZero(imStr)) im = -0.0;
+                    // (a Num's: an Int or a Rat zero has none — "1-0i" is 1+0i, "1-0e0i" 1-0i)
+                    if (re == 0 && rv.t == VT::Num && negZero(reStr)) re = -0.0;
+                    if (im == 0 && iv.t == VT::Num && negZero(imStr)) im = -0.0;
                     return Value::complex(re, im);
                 }
             }
