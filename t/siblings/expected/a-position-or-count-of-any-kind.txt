@@ -16,3 +16,19 @@
 | "céaabc".index("é", "1") = 1
 | rindex("abcabc", "c", "4") = 2
 [exit 0]
+=== chop-takes-a-count-of-any-kind
+| "abc".chop("1000000000000000000000000000000") = ""
+| " ".chop(~(10**30)) = ""
+| chop("abc", "1000000000000000000000000000000") = ""
+| "abc".chop("4611686018427387904") = ""
+| "abc".chop(10**30) = ""
+| "abc".chop("1") = "ab"
+| "abc".chop(<2>) = "a"
+| "abc".chop(2.9) = "a"
+| "abc".chop("x") = X::Str::Numeric
+| 1234.chop("2") = "12"
+| "abc".chop("-1") = "abc"
+| "abc".chop(1e30) = ""
+| "abc".chop(2**64) = ""
+| chop(42, 1) = "4"
+[exit 0]

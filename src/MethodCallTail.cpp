@@ -1848,7 +1848,12 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
     if (m == "chop" && (inv.t == VT::Str || inv.t == VT::Match)) {
         const std::string chopSrc = inv.toStr();
         auto cps = utf8cp(chopSrc);
-        long long n = args.empty() ? 1 : a0().toInt();
+        long long n = 1;
+        if (!args.empty()) {   // a count of any kind: `"abc".chop("1000000000000000000000000000000")` is ""
+            Value c = a0();
+            if (c.t == VT::Str && !c.isAllomorph()) { c = numifyStrFailure(c.toStr()); sinkValue(c); }
+            n = c.toNum() >= 9e18 ? std::numeric_limits<long long>::max() : c.toInt();
+        }
         if (n < 0) n = 0;
         // by GRAPHEME, as .flip/.substr/.comb count: "x\x[301]".chop is "" (one cluster), not "x"
         auto starts = uniGraphemeStarts(cps, chopSrc);
