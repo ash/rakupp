@@ -1,0 +1,22 @@
+=== too-late-in-a-package
+| X::UnitScope::TooLate Too late for unit-scoped module definition;
+| X::UnitScope::TooLate Too late for unit-scoped class definition;
+| X::UnitScope::TooLate Too late for unit-scoped package definition;
+| X::UnitScope::TooLate Too late for unit-scoped role definition;
+| X::UnitScope::TooLate Too late for unit-scoped module definition;
+| X::Declaration::OurScopeInRole Cannot declare our-scoped class inside of a role
+| X::UnitScope::TooLate Too late for unit-scoped grammar definition;
+[exit 0]
+=== stub-then-body-in-eval
+| (1 1)
+| (2 2)
+| (3 3 Sc::In::Deep)
+| X::Undeclared::Symbols
+| X::Package::Stubbed
+[exit 0]
+=== subset-over-another-scopes-type
+| (Gd (Gd) True False)
+| Ge
+| Ge
+| X::Undeclared::Symbols
+[exit 0]

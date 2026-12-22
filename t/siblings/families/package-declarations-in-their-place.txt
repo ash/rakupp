@@ -1,0 +1,13 @@
+# Where a package declaration stands decides what it means, as in Rakudo:
+# a semicolon form inside another package is too late, with `unit` or
+# without, even in a role; a stub completed further down is the complete
+# type in between, in EVAL as in a block; a subset may take a name a `my`
+# type of another scope had.
+# Class: each of these leaned on where the declaration was run, not on
+# the scope it stands in.
+=== too-late-in-a-package
+use MONKEY-SEE-NO-EVAL; for "my module A \{ unit module B; 1 + 1 }", "my module A \{ unit class B; 1 + 1 }", "my class A \{ package B; 1 + 1 }", "my grammar A \{ unit role B; 1 }", "my role A \{ module B; 1 }", "my role A \{ class B \{ } }", "my package P \{ unit grammar G; }" -> $c { try EVAL $c; say $! ?? $!.^name ~ " " ~ $!.message.lines[0] !! "ok" }
+=== stub-then-body-in-eval
+use MONKEY-SEE-NO-EVAL; for q[class Sa { ... }; my $o = Sa.new; class Sa { method m { 1 } }; ($o.m, Sa.new.m)], q[my class Sb { ... }; my $o = Sb.new; my class Sb { method m { 2 } }; ($o.m, Sb.new.m)], q[my class Sc::In::Deep { ... }; my $o = Sc::In::Deep.new; class Sc::In::Deep { method m { 3 } }; ($o.m, Sc::In::Deep.new.m, $o.^name)], q[my $x = NotYetc; class NotYetc { }], q[class St { ... }; St.new] -> $c { say (try EVAL $c) // $!.^name }
+=== subset-over-another-scopes-type
+use MONKEY-SEE-NO-EVAL; EVAL q[my class Gd { }; 1]; say EVAL(q[my subset Gd of Int; (Gd.^name, Gd.gist, 5 ~~ Gd, "x" ~~ Gd)]); EVAL q[my role Ge { }; 1]; say EVAL(q[my subset Ge of Int; Ge.^name]); say EVAL(q[my enum Ge <one two>; Ge.^name]); { my class Gx { } }; say (try EVAL q[Gx]) // $!.^name

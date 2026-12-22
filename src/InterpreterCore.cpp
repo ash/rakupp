@@ -29409,7 +29409,8 @@ struct RatLitParts {
                 // type. The declaring scope is declEnv's parent, and it counts
                 // as in scope when it is still on the current chain — the same
                 // walk the redeclaration guard makes.
-                if (known && !isKnownTypeName(rn)) {
+                // (a subset of the name stands over a `my` type of another scope)
+                if (known && !isKnownTypeName(rn) && !subsets_.count(rn)) {
                     auto ci = classes_.find(rn);
                     if (ci != classes_.end() && ci->second->decl && ci->second->decl->isAnonDecl)
                         throw RakuError{Value::typeObj("X::Undeclared::Symbols"),
