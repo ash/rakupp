@@ -2846,6 +2846,8 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
             auto etoks = lexer.tokenize();
             applyL10NSlang(src, etoks);   // `EVAL 'use L10N::AF; …'` reads Afrikaans too
             Parser parser(std::move(etoks));
+            parser.declPod_ = lexer.declPod_;   // `#|` / `#=` declarator pod, as a file keeps it
+            parser.leadPod_ = lexer.leadPod_;
             parser.src_ = &src;         // `EVAL 'use Slang::Date; 2023-01-99'` reads the slang too
             parser.libPaths_ = libPaths_;  // …and resolves it (and any operator scan) on the interpreter's own search path
             parser.strictSep_ = true; // EVAL snippets get "two terms in a row" strictness
