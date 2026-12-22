@@ -38,3 +38,28 @@
 | True
 | True
 [exit 0]
+=== parse-base-reads-a-number
+| 12.: Cannot convert string to number: malformed base-10 number in '12.<HERE>' (indicated by <HERE>)
+| .5: 0.5
+| 1.5: 1.5
+| .: Cannot convert string to number: malformed base-10 number in '.<HERE>' (indicated by <HERE>)
+| 1._5: Cannot convert string to number: malformed base-10 number in '1.<HERE>_5' (indicated by <HERE>)
+| 1.5_: Cannot convert string to number: malformed base-10 number in '1.5<HERE>_' (indicated by <HERE>)
+| -1.: Cannot convert string to number: malformed base-10 number in '-1.<HERE>' (indicated by <HERE>)
+| 1_.5: Cannot convert string to number: malformed base-10 number in '1<HERE>_.5' (indicated by <HERE>)
+| 1z: Cannot convert string to number: malformed base-10 number in '1<HERE>z' (indicated by <HERE>)
+| z: Cannot convert string to number: malformed base-10 number in '<HERE>z' (indicated by <HERE>)
+| +: Cannot convert string to number: malformed base-10 number in '<HERE>+' (indicated by <HERE>)
+| : Cannot convert string to number: malformed base-10 number in '<HERE>' (indicated by <HERE>)
+| +z: Cannot convert string to number: malformed base-10 number in '<HERE>+z' (indicated by <HERE>)
+| -.5: -0.5
+| 1_000: 1000
+| 1__0: Cannot convert string to number: malformed base-10 number in '1<HERE>__0' (indicated by <HERE>)
+| _1: Cannot convert string to number: malformed base-10 number in '<HERE>_1' (indicated by <HERE>)
+| -0: 0
+| 255
+| 1295
+| 0.5
+| X::Str::Numeric
+| Cannot convert string to number: malformed base-10 number in '<HERE>z' (indicated by <HERE>)
+[exit 0]

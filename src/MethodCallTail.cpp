@@ -1709,34 +1709,36 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         auto badDigits = [&]() -> Value {
             // i2 is where the parse stopped; the folded text keeps one byte per
             // character, so it is also the character position in the source
-            const std::string b = std::to_string(base);
-            std::string reason = i2 <= digitsFrom
-                ? "base-" + b + " number must begin with valid digits or '.'"
-                : "malformed base-" + b + " number";
-            std::string shown = source;
+            const std::string reason = "malformed base-" + std::to_string(base) + " number";
+            const std::string& shown = source;
             return typedFailure("X::Str::Numeric",
                 {{"source", Value::str(source)}, {"pos", Value::integer((long long)i2)},
                  {"reason", Value::str(reason)}},
                 "Cannot convert string to number: " + reason + " in '" + shown.substr(0, std::min(i2, shown.size())) +
-                "\xE2\x8F\x8F" + shown.substr(std::min(i2, shown.size())) + "' (indicated by \xE2\x8F\x8F)");
+                "<HERE>" + shown.substr(std::min(i2, shown.size())) + "' (indicated by <HERE>)");
         };
-        BigInt whole(0); bool any = false;
-        for (; i2 < s.size() && s[i2] != '.'; i2++) {
-            if (s[i2] == '_') continue;
-            int d = digval(s[i2]);
-            if (d < 0 || d >= base) return badDigits();
-            whole = whole * BigInt(base) + BigInt(d); any = true;
-        }
-        BigInt fnum(0), fden(1);
-        if (i2 < s.size() && s[i2] == '.') {
-            for (i2++; i2 < s.size(); i2++) {
-                if (s[i2] == '_') continue;
-                int d = digval(s[i2]);
-                if (d < 0 || d >= base) return badDigits();
-                fnum = fnum * BigInt(base) + BigInt(d); fden = fden * BigInt(base); any = true;
+        // a run of digits, `_` only between two of them; false at a stray character
+        auto digitRun = [&](BigInt& acc, BigInt* scale) -> bool {
+            for (; i2 < s.size() && s[i2] != '.'; i2++) {
+                if (s[i2] == '_' && i2 > digitsFrom && digval(s[i2 - 1]) >= 0 && digval(s[i2 - 1]) < base &&
+                    i2 + 1 < s.size() && digval(s[i2 + 1]) >= 0 && digval(s[i2 + 1]) < base) continue;
+                const int d = digval(s[i2]);
+                if (d < 0 || d >= base) return false;
+                acc = acc * BigInt(base) + BigInt(d);
+                if (scale) *scale = *scale * BigInt(base);
             }
+            return true;
+        };
+        BigInt whole(0), fnum(0), fden(1);
+        const size_t wholeFrom = i2;
+        if (!digitRun(whole, nullptr)) { if (i2 == wholeFrom) i2 = 0; return badDigits(); }   // (no digit: at the start)
+        bool any = i2 > wholeFrom;
+        if (i2 < s.size() && s[i2] == '.') {
+            const size_t fracFrom = ++i2;
+            if (!digitRun(fnum, &fden) || i2 == fracFrom) return badDigits();   // `12.` — a point needs digits after it
+            any = true;
         }
-        if (!any) return badDigits();
+        if (!any) { i2 = 0; return badDigits(); }
         if (fden.fitsLL() && fden.toLL() == 1) {
             if (neg) whole = -whole;
             return Value::bigint(whole);

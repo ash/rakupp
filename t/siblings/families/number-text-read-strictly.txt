@@ -9,3 +9,5 @@ for "1+i", "1 +2i", "1+ 2i", "1+2 i", " 1+2i ", "1-i", "+i", "2+3e1i", "1+2.i", 
 say "1-0i".Numeric; say "-0-0i".Numeric; say val("1-0i"); say val("-0-0i").Complex; say "1-0.0i".Numeric; say "1-0e0i".Numeric; say "-0e0+1i".Numeric
 === what-an-allomorph-coerces-to
 for val("-18+2i"), <3>, <1/2>, <1e0>, <1+2i> -> $v { say $v.^name, ": ", (<Complex Int Rat Num Numeric Real Str>.map({ my $r = try $v."$_"(); $_ ~ "=" ~ ($r.^name) }).join(" ")) }; my $v = val("-18+2i"); say $v.Complex.raku; say $v.Complex eqv Complex.new(-18, 2); say $v.Complex === Complex.new(-18, 2)
+=== parse-base-reads-a-number
+for "12.", ".5", "1.5", ".", "1._5", "1.5_", "-1.", "1_.5", "1z", "z", "+", "", "+z", "-.5", "1_000", "1__0", "_1", "-0" -> $s { say "$s: ", ((try $s.parse-base(10)) // $!.message.lines[0]) }; say "ff".parse-base(16); say "z_z".parse-base(36); say "0.1".parse-base(2); say (try "1z.".parse-base(36)) // $!.^name; say (try parse-base("z", 10)) // $!.message
