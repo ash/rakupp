@@ -1,0 +1,46 @@
+=== an-empty-signature-takes-no-named-argument
+| Unexpected named argument 'a' passed
+| Unexpected named argument 'a' passed
+| Unexpected named argument 'foo' passed
+| 1
+| Unexpected named argument 'a' passed
+| 12
+| Unexpected named argument 'foo' passed
+| Unexpected named argument 'foo' passed
+[exit 0]
+=== priming-a-block-or-a-routine
+| 6
+| Too many positionals passed; expected 0 arguments but got 1
+| 8
+| 7
+| 4
+| Too many positionals passed; expected 0 arguments but got 1
+| 1 2 -
+| 1 2 3
+| Too many positionals passed; expected 1 or 2 arguments but got 3
+| 1 2 -
+| 1 2 3 4
+| 3
+| Too many positionals passed; expected 0 to 3 arguments but got 4
+[exit 0]
+=== which-code-is-a-routine-or-a-block
+| FalseFalseFalseFalseTrueTrueTrueFalseFalseFalseTrueTrueTrueFalseFalseTrueTrueTrue
+| TrueTrue
+| refused
+| refused
+| ((WhateverCode) (Code) (Any) (Mu))
+[exit 0]
+=== nil-and-type-objects-warn-as-strings-and-numbers
+| [0 0 0 0 "" "" ""  "" Int]
+| Use of Nil in numeric context
+| Use of Nil in numeric context
+| Use of Nil in numeric context
+| Use of Nil in numeric context
+| Use of Nil in string context
+| Use of uninitialized value of type Int in string context.
+| Use of uninitialized value of type Any in string context.
+| Use of Nil in string context
+| Use of Nil in string context
+| Use of Nil in numeric context
+| c
+[exit 0]

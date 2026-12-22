@@ -31521,10 +31521,12 @@ bool Interpreter::uninitMethodShape(const MethodCall* mc, const Value& inv) {
         if (!mc->args.empty() || builtinExtMethod(inv, m)) return false;
         // EVERY type object's .Str is the empty string with the warning
         // (`Array.Str`, a class's), unless its class writes a Str of its own
-        if (m == "Str" && inv.t == VT::Type) return !typeObjHasOwnStr(inv);
-        return (m == "Str" || m == "Numeric" || m == "Int") && uninitOperand(inv);
+        // (…and .Stringy is the same string)
+        if ((m == "Str" || m == "Stringy") && inv.t == VT::Type) return !typeObjHasOwnStr(inv);
+        return (m == "Str" || m == "Stringy" || m == "Numeric" || m == "Int") && uninitOperand(inv);
     }
-    if (inv.t == VT::Nil && m == "Str" && mc->args.empty()) return true;   // ("Use of Nil in string context")
+    if (inv.t == VT::Nil && mc->args.empty() &&   // ("Use of Nil in string context", "… numeric context")
+        (m == "Str" || m == "Stringy" || m == "Numeric" || m == "Int")) return true;
     if (inv.t == VT::Array && (m[0] == 'j' || m[0] == 's') && (m == "join" || m == "sum") &&
         !inv.packedLive() && inv.arr()) {   // (the name first: arr() unpacks packed words, never undefined)
         for (auto& el : *inv.arr()) if (uninitOperand(el)) return true;

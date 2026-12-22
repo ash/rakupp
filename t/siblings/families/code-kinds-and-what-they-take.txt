@@ -1,0 +1,15 @@
+# What a piece of code is (a Sub is a Routine and a Block, a block is
+# no Routine, a WhateverCode is Code alone) and what it takes: an empty
+# signature takes no named argument, a bare block takes its topic, and
+# a primed routine no more than its priming left. Also the warning an
+# undefined value gives when it is made a string or a number.
+# Class: each answer was a shortcut that took every Code for every
+# kind, or skipped the check when there was no parameter to bind.
+=== an-empty-signature-takes-no-named-argument
+sub f() { 1 }; say (try { f(:a); "ran" }) // $!.message; say (try { (sub () { 1 })(:a); "ran" }) // $!.message; say (try { (sub { 1 })(foo => 1); "ran" }) // $!.message; say (try { (sub { %_.elems })(:a) }) // $!.message; say (try { (sub { @_.elems })(1, :a) }) // $!.message; class A { method m() { 1 }; method n { 2 } }; say A.m(:x), A.n(:y); say (try { (-> { 1 })(foo => 1); "ran" }) // $!.message; say (try { ({ 1 })(foo => 1); "ran" }) // $!.message
+=== priming-a-block-or-a-routine
+my $x = 5; my $f = { $x + $_ }.assuming(1); say $f(); say (try { $f(3) }) // $!.message; say { $_ * 2 }.assuming(4)(); say { 7 }.assuming(1)(); say { $_ // "none" }.assuming()(4); sub g1($a) { $a }; say (try { &g1.assuming(1)(2) }) // $!.message; sub g($a, $b, $c?) { "$a $b {$c // "-"}" }; say &g.assuming(1)(2); say &g.assuming(1)(2, 3); say (try &g.assuming(1)(2,3,4)) // $!.message; say &g.assuming(*, 2)(1); sub h($a, *@r) { "$a @r[]" }; say &h.assuming(1)(2,3,4); sub k(:$n) { $n }; say &k.assuming(n => 3)(); sub g2($a, $b?, $c?, $d?) { 1 }; say (try &g2.assuming(1)(2,3,4,5)) // $!.message
+=== which-code-is-a-routine-or-a-block
+my $p = -> $x { 1 }; my $w = * + 1; say $p ~~ Routine, $p.isa(Routine), $p.does(Routine), { 1 } ~~ Routine, (sub {}) ~~ Routine, (method {}) ~~ Routine, $p !~~ Routine, $w ~~ Routine, $w ~~ Block, $w.does(Block), $w ~~ Code, (sub {}).does(Routine), (sub {}).does(Sub), $p.does(Sub), $p ~~ Sub, (sub {}) ~~ Block, &say ~~ Routine, /a/ ~~ Routine; sub foo { }; say &foo ~~ Routine, &foo.does(Routine); sub r(Routine $v) { 1 }; say (try r($p)) // "refused"; sub b(Block $v) { 1 }; say (try b($w)) // "refused"; say $w.^mro
+=== nil-and-type-objects-warn-as-strings-and-numbers
+my @w; { CONTROL { when CX::Warn { @w.push: .message.lines[0]; .resume } }; my @r = +Nil, -Nil, Nil.Numeric, Nil.Int, Nil.Stringy.raku, Int.Stringy.raku, Any.Stringy.raku, ~Nil, Nil.Str.raku, (+Nil).WHAT.raku; say @r }; .say for @w; class C { method Str { "c" } }; say C.Stringy

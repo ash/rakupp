@@ -773,7 +773,8 @@ Value Interpreter::prefixNumeric(const std::string& op, const Value& v) {
                         "Cannot resolve caller prefix:<" + op + ">(Mu:U); none of these signatures matches:\n    (\\a)"};
     // `+Any` / `-Int`: an undefined value used as a number is 0, with Rakudo's
     // warning (naming where it happened — the routine and the line)
-    if ((op == "+" || op == "-") && (v.t == VT::Any || (v.t == VT::Type && v.s != "IterationEnd")))
+    // (…and Nil, "Use of Nil in numeric context")
+    if ((op == "+" || op == "-") && (v.t == VT::Any || v.t == VT::Nil || (v.t == VT::Type && v.s != "IterationEnd")))
         warnUninitNum(v);
     // an enum's TYPE OBJECT is no count of its members: `+Color` is Color.Numeric,
     // which warns and refuses (InterpreterCalls.cpp's enumTypeObjectMethod)
@@ -2037,11 +2038,11 @@ Value Interpreter::uninitMethodCall(const MethodCall* mc, const Value& inv) {
     if (inv.t != VT::Array) {
         // (a type object's .Numeric/.Int is a candidate of its own, which names nothing)
         UninitNameScope nm(*this, inv.t == VT::Any || m == "Str" ? uninitNameOf(mc->inv.get()) : std::string());
-        if (m == "Str" && (inv.t == VT::Any || !typeObjHasOwnStr(inv))) {
+        if ((m == "Str" || m == "Stringy") && (inv.t == VT::Any || inv.t == VT::Nil || !typeObjHasOwnStr(inv))) {
             warnUninitStr(inv);
             return Value::str("");
         }
-        if (inv.t == VT::Any) { warnUninitNum(inv); return Value::integer(0); }
+        if (inv.t == VT::Any || inv.t == VT::Nil) { warnUninitNum(inv); return Value::integer(0); }
         return methodCall(inv, m, ValueList{});
     }
     std::string name;
