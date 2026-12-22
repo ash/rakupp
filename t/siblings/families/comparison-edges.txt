@@ -1,0 +1,13 @@
+# The comparison operators at their edges: a negated one called with one
+# argument is True, as its base is; a negated link carries on a chain written
+# before it; === sees the type of a Complex; a sigilless name compares by the
+# container it was bound to.
+# Class: each edge was answered by a path that knew the plain operator only.
+=== negated-one-arg
+for q:w[!eq !== !< !> !<= !>= !before !after !lt !gt !le !ge !eqv !=:= !===] -> $op { my &f = EVAL("\&infix:«$op»"); my &g = EVAL("\&[$op]"); say "$op ", (f(42), f(False), g(False), f()).raku }
+=== negated-link-continues-chain
+say so(3 >= 0 eqv 2 after 1 !after 1); say so(1 < 2 !after 3); say so((1 < 2) !after 3); say so(3 !> 3 !> 1); say so(1 < 5 !< 3 < 4); say so(1 < 5 !< 3 < 2); my $x = 0; say so(0 == $x !eq 1); say so(1 == 1 !== 2 == 2); say so(1 == 1 !== 1 == 1); say so("a" lt "b" !eq "b");
+=== complex-identity
+say (3+0i) === 3; say 3 === (3+0i); say (3+0i) === (3+0i); say (3+0i) !=== 3; say (3+0i) eqv 3; my $foo = 3; say (-> $x { $x === $foo })(3+0i); say (2.5+0i) === 2.5; say 3e0 === (3+0i);
+=== sigilless-is-its-container
+my $x = "x"; my \z := $x; say z =:= $x; my \w = 5; say w =:= $x; my @a; my \q := @a; say q =:= @a; my \v := 5; my \u := 5; say v =:= u; my $foo = 1; my $bar = 1; say (-> \p { p =:= $foo })($bar); say (-> \p { p =:= $foo })($foo); say (-> \p, \r { p =:= r })($foo, $bar); say (-> \p, \r { p =:= r })($foo, $foo); say (-> \p, \r { p =:= r })(1, 1); $bar := $foo; say (-> \p { p =:= $foo })($bar);

@@ -1,0 +1,51 @@
+=== negated-one-arg
+| !eq (Bool::True, Bool::True, Bool::True, Bool::True)
+| !== (Bool::True, Bool::True, Bool::True, Bool::True)
+| !< (Bool::True, Bool::True, Bool::True, Bool::True)
+| !> (Bool::True, Bool::True, Bool::True, Bool::True)
+| !<= (Bool::True, Bool::True, Bool::True, Bool::True)
+| !>= (Bool::True, Bool::True, Bool::True, Bool::True)
+| !before (Bool::True, Bool::True, Bool::True, Bool::True)
+| !after (Bool::True, Bool::True, Bool::True, Bool::True)
+| !lt (Bool::True, Bool::True, Bool::True, Bool::True)
+| !gt (Bool::True, Bool::True, Bool::True, Bool::True)
+| !le (Bool::True, Bool::True, Bool::True, Bool::True)
+| !ge (Bool::True, Bool::True, Bool::True, Bool::True)
+| !eqv (Bool::True, Bool::True, Bool::True, Bool::True)
+| !=:= (Bool::True, Bool::True, Bool::True, Bool::True)
+| !=== (Bool::True, Bool::True, Bool::True, Bool::True)
+[exit 0]
+=== negated-link-continues-chain
+| False
+| True
+| True
+| False
+| True
+| False
+| True
+| True
+| False
+| False
+[exit 0]
+=== complex-identity
+| False
+| False
+| True
+| True
+| False
+| False
+| False
+| False
+[exit 0]
+=== sigilless-is-its-container
+| True
+| False
+| True
+| True
+| False
+| True
+| False
+| True
+| True
+| True
+[exit 0]

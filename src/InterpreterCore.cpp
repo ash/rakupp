@@ -8608,7 +8608,9 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
              !opEq(op, "<=") && !opEq(op, ">=") && !opEq(op, "=:=") && !opEq(op, "!==") && !opEq(op, ".=") &&
              // …and the identity/approximation family, which also ENDS in `=`:
              // `&infix:<!===>(1, 2)` was read as an assignment to the literal 1
-             !opEq(op, "===") && !opEq(op, "!===") && !opEq(op, "!=:=") && !opEq(op, "=~=") && !opEq(op, "!=~="));
+             !opEq(op, "===") && !opEq(op, "!===") && !opEq(op, "!=:=") && !opEq(op, "=~=") && !opEq(op, "!=~=") &&
+             // (…and a negated comparison: `&infix:<!<=>(42)` is True, no assignment)
+             !opEq(op, "!<=") && !opEq(op, "!>=") && !opEq(op, "!\xE2\x89\xA4") && !opEq(op, "!\xE2\x89\xA5"));
         if (isAssign) {
             // a TYPED variable checks what `&infix:<=>` hands it, as `=` does
             if (opEq(op, "=") && (*rwArgs)[0] && (*rwArgs)[0]->kind == NK::VarExpr && args.size() > 1) {
@@ -18604,8 +18606,10 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
             if (b == std::complex<double>(0.0, 0.0)) return mk({1.0, 0.0});
             return mk(std::pow(a, b));
         }
-        // eqv is TYPE-aware: an Int is not a Complex, a ComplexStr not an IntStr
-        if (opEq(op, "eqv") && (l.t != r.t || l.hashKind != r.hashKind || (l.isAllomorph() && l.s != r.s)))
+        // eqv and === are TYPE-aware: an Int is not a Complex (`3+0i === 3` is
+        // False), a ComplexStr not an IntStr
+        if ((opEq(op, "eqv") || opEq(op, "===")) &&
+            (l.t != r.t || l.hashKind != r.hashKind || (l.isAllomorph() && l.s != r.s)))
             return Value::boolean(false);
         // identity and eqv see a signed zero (`<-0-0i> === <0-0i>` is False)
         if (opEq(op, "===") || opEq(op, "eqv")) {
@@ -23079,7 +23083,40 @@ Value Interpreter::evalBinary(Binary* b) {
         // slot (`my ($x, $y)` are two containers even while both hold Any).
         // Non-variable operands fall back to type+value identity (`1 =:= 1`).
         bool same;
-        if (b->lhs->kind == NK::VarExpr && b->rhs->kind == NK::VarExpr) {
+        // A SIGILLESS name (`\p`, `my \x := …`) is the container it was bound
+        // to, compared as a variable is: `-> \p { p =:= $foo }($bar)` is False
+        // even while $bar holds what $foo does
+        auto sigillessLocal = [&](const Expr* x) {
+            return x->kind == NK::NameTerm && tctx().cur && tctx().cur->find(static_cast<const NameTerm*>(x)->name);
+        };
+        const bool lSig = sigillessLocal(b->lhs.get()), rSig = sigillessLocal(b->rhs.get());
+        if ((lSig || rSig) && (lSig || b->lhs->kind == NK::VarExpr) && (rSig || b->rhs->kind == NK::VarExpr)) {
+            VarExpr lt(lSig ? static_cast<NameTerm*>(b->lhs.get())->name : std::string());
+            VarExpr rt(rSig ? static_cast<NameTerm*>(b->rhs.get())->name : std::string());
+            Value* lp = nullptr; Value* rp = nullptr;
+            try { lp = lvalue(lSig ? &lt : b->lhs.get()); } catch (RakuError&) {}
+            try { rp = lvalue(rSig ? &rt : b->rhs.get()); } catch (RakuError&) {}
+            same = lp && rp && (lp == rp || containerId(lp) == containerId(rp) ||
+                                ((lp->t == VT::Array || lp->t == VT::Hash) && lp->t == rp->t &&
+                                 lp->pk_ == rp->pk_ && lp->p_ && lp->p_ == rp->p_));
+            // …two names each bound to a VALUE (`my \v := 5; my \u := 5`) hold no
+            // container: they are =:= when the values are the same thing
+            auto linked = [&](const std::string& n) {   // (a parameter bound to the caller's variable)
+                for (std::shared_ptr<Env> en = tctx().cur; en; en = en->parent)
+                    if (Value* raw = en->localRaw(n))   // (a literal argument leaves it read-only: a value)
+                        return raw->isCell() || (!raw->deref()->readonly && en->ex &&
+                               (en->ex->rwLinks.count(n) || en->ex->rwDirect.count(n) || en->ex->rwRoots.count(n)));
+                return false;
+            };
+            if (!same && lSig && rSig && lp && rp && containerId(lp) == lp && containerId(rp) == rp &&
+                !lp->isCell() && !rp->isCell() && !linked(lt.name) && !linked(rt.name)) {
+                Value l = *lp, r = *rp;
+                if (l.t == VT::Type && r.t == VT::Type) same = l.s == r.s && l.ofType() == r.ofType();
+                else if (isRefValue(l) || isRefValue(r)) same = identicalRef(l, r);
+                else same = l.t == r.t && valueEq(l, r);
+            }
+        }
+        else if (b->lhs->kind == NK::VarExpr && b->rhs->kind == NK::VarExpr) {
             Value* lp = nullptr; Value* rp = nullptr;
             // a `&name` with no lexical of its own is the SETTING's routine —
             // possibly one a program bound there (`&CORE::none := &f`). Asked
@@ -26391,7 +26428,9 @@ Value Interpreter::evalCall(Call* c) {
              !opEq(op, "<=") && !opEq(op, ">=") && !opEq(op, "=:=") && !opEq(op, "!==") && !opEq(op, ".=") &&
              // …and the identity/approximation family, which also ENDS in `=`:
              // `&infix:<!===>(1, 2)` was read as an assignment to the literal 1
-             !opEq(op, "===") && !opEq(op, "!===") && !opEq(op, "!=:=") && !opEq(op, "=~=") && !opEq(op, "!=~="));
+             !opEq(op, "===") && !opEq(op, "!===") && !opEq(op, "!=:=") && !opEq(op, "=~=") && !opEq(op, "!=~=") &&
+             // (…and a negated comparison: `&infix:<!<=>(42)` is True, no assignment)
+             !opEq(op, "!<=") && !opEq(op, "!>=") && !opEq(op, "!\xE2\x89\xA4") && !opEq(op, "!\xE2\x89\xA5"));
         if (isAssign && c->args.size() >= 2) {
             if (Value* lv = lvalue(c->args[0].get())) {
                 raceW(lv) = (opEq(op, "=")) ? args[1] : applyBinOp(op.substr(0, op.size() - 1), *lv, args[1]);
@@ -26510,7 +26549,9 @@ Value Interpreter::evalCall(Call* c) {
                 "eq", "ne", "lt", "gt", "le", "ge", "eqv", "!eqv",
                 "=:=", "!=:=", "before", "after", "~~", "!~~", "=~=", "\xE2\x89\x85"};
             const std::string bop = uniOpFold(op);   // (`infix:<≤>`'s rules are `<=`'s)
-            if (kChaining.count(bop)) return Value::boolean(true);
+            // (…its negation too: `&infix:<!eq>(42)`, `&[!before](1)`)
+            if (kChaining.count(bop) || (bop.size() > 1 && bop[0] == '!' && kChaining.count(bop.substr(1))))
+                return Value::boolean(true);
             if (opEq(bop, "+") || opEq(bop, "-") || opEq(bop, "*") || opEq(bop, "/") || opEq(bop, "~")) {   // (`~` joins a list: `ab`)
                 ValueList one{args[0]};
                 return applyReduce(op, one);

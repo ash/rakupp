@@ -3080,8 +3080,7 @@ ExprPtr Parser::parseExpr(int minbp) {
                 advance(); advance(); // ! and the op
                 // A negated COMPARISON chains like its base does: `3 !> 3 !> 1` is
                 // `3 !> 3 && 3 !> 1`, and left-association made it `True !> 1`.
-                auto chain = std::make_unique<ChainExpr>();
-                chain->operands.push_back(std::move(lhs));
+                auto chain = chainToExtend(std::move(lhs), negIn.lbp == BP_COMPARE);
                 chain->ops.push_back("!" + negIn.op);
                 chain->operands.push_back(parseExpr(negIn.lbp + 1));
                 while (negIn.lbp == BP_COMPARE) {

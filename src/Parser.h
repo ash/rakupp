@@ -37,7 +37,10 @@ struct ParseError : std::runtime_error {
 };
 
 struct Expr;
+struct ChainExpr;
 void refuseConstantBind(const Expr* lhs, int line);   // ParserInterp.cpp: `0 := 1` is a compile-time X::Bind
+// ParserInterp.cpp: the chain a negated comparison joins (`a < b !after c`)
+std::unique_ptr<ChainExpr> chainToExtend(std::unique_ptr<Expr> lhs, bool compare);
 
 // Module SOURCES compiled into a binary. `--bundle` parses the main program at
 // run time, and that parse has to scan each `use`d module for the operators it

@@ -1823,14 +1823,19 @@ bool Interpreter::infixOneArgForm(const std::string& op, const Value& a, Value& 
          !opEq(op, "<=") && !opEq(op, ">=") && !opEq(op, "=:=") && !opEq(op, "!==") && !opEq(op, ".=") &&
          // …and the identity/approximation family, which also ENDS in `=`:
          // `&infix:<!===>(1, 2)` was read as an assignment to the literal 1
-         !opEq(op, "===") && !opEq(op, "!===") && !opEq(op, "!=:=") && !opEq(op, "=~=") && !opEq(op, "!=~="));
+         !opEq(op, "===") && !opEq(op, "!===") && !opEq(op, "!=:=") && !opEq(op, "=~=") && !opEq(op, "!=~=") &&
+         // (…and a negated comparison: `&infix:<!<=>(42)` is True, no assignment)
+         !opEq(op, "!<=") && !opEq(op, "!>=") && !opEq(op, "!\xE2\x89\xA4") && !opEq(op, "!\xE2\x89\xA5"));
     if (op.empty() || isAssign || isSetOpStr(op) || opEq(op, ",") || op[0] == 'Z' || op[0] == 'X')
         return false;
     static const std::set<std::string> kChaining = {
         "<", ">", "<=", ">=", "==", "!=", "===", "!===", "!==",
         "eq", "ne", "lt", "gt", "le", "ge", "eqv", "!eqv",
         "=:=", "!=:=", "before", "after", "~~", "!~~", "=~=", "\xE2\x89\x85"};
-    if (kChaining.count(op)) { out = Value::boolean(true); return true; }
+    if (kChaining.count(op) || (op.size() > 1 && op[0] == '!' && kChaining.count(op.substr(1)))) {
+        out = Value::boolean(true);
+        return true;
+    }
     // the arithmetic ones NUMIFY their one argument (`&infix:<+>("2")`
     // is 2, `&infix:<->(10)` still 10 — see applyReduce)
     // …and `~` STRINGIFIES its one (S32-list/unique.t maps with `&[~]`)

@@ -762,6 +762,37 @@ StmtPtr Parser::traceStmt(int id, size_t from, size_t to) {
     return st;
 }
 
+// A negated comparison CONTINUES a chain of comparisons written before it:
+// `3 >= 0 eqv 2 after 1 !after 1` is the four links joined by `&&`, where the
+// chain made so far was taken for one operand (`(3 >= 0 eqv 2 after 1) !after 1`).
+// A chain in parentheses is one operand, and so is anything else.
+std::unique_ptr<ChainExpr> chainToExtend(std::unique_ptr<Expr> lhs, bool compare) {
+    // (parse time only: a short list read once per negated comparison)
+    static const char* const kLinkOps[] = {
+        "<", ">", "<=", ">=", "==", "!=", "eq", "ne", "lt", "gt", "le", "ge",
+        "===", "!==", "!===", "eqv", "!eqv", "=:=", "!=:=",
+        "=~=", "!=~=", "\xE2\x89\x85", "before", "after", "~~", "!~~"};
+    auto isLink = [](const std::string& op) {
+        for (const char* l : kLinkOps) if (op == l) return true;
+        return false;
+    };
+    if (compare && lhs && !lhs->inParens && lhs->kind == NK::ChainExpr)
+        return std::unique_ptr<ChainExpr>(static_cast<ChainExpr*>(lhs.release()));
+    auto chain = std::make_unique<ChainExpr>();
+    if (compare && lhs && !lhs->inParens && lhs->kind == NK::Binary) {
+        auto* b = static_cast<Binary*>(lhs.get());
+        const std::string& op = b->op;
+        if (isLink(op) || (op.size() > 1 && op[0] == '!' && isLink(op.substr(1)))) {
+            chain->operands.push_back(std::move(b->lhs));
+            chain->ops.push_back(op);
+            chain->operands.push_back(std::move(b->rhs));
+            return chain;
+        }
+    }
+    chain->operands.push_back(std::move(lhs));
+    return chain;
+}
+
 // `0 := 1`, `"b" := 1`, `(1 + 2) := 1`: a bind whose left side is a CONSTANT
 // has nothing to bind to, and Rakudo refuses it when it compiles the bind,
 // not when (or whether) it runs. `True := 1` names a term, its own refusal.
