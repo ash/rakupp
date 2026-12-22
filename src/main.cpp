@@ -3270,7 +3270,8 @@ static std::string envOptRefused(const std::vector<std::string>& toks) {
 // What a sandboxed program may still READ under the OS layer (SandboxOs.h):
 // the program file — a backtrace quotes its lines — and every directory the
 // module loader searches: the host's -I, RAKULIB and ROAST, the binary's own
-// rakulib/ (as the Interpreter constructor finds it), and the ~/.raku store.
+// rakulib/ (as the Interpreter constructor finds it), the ~/.raku store and
+// the site store.
 static std::vector<std::string> sandboxReadable(const std::string& fileName, bool haveSrc,
                                                 const std::vector<std::string>& dashI,
                                                 const std::string& exePath) {
@@ -3289,6 +3290,7 @@ static std::vector<std::string> sandboxReadable(const std::string& fileName, boo
             r.push_back(exePath.substr(0, slash) + rel);
     std::string home = platHomeDir();
     if (!home.empty()) r.push_back(home + "/.raku");
+    if (std::string site = rakuppSiteStore(); !site.empty()) r.push_back(site);
     return r;
 }
 
@@ -3488,7 +3490,8 @@ static void printHelp() {
 "\n"
 "Modules (the ecosystem installer; each command alone shows its full usage):\n"
 "  rakupp install MODULE ...    Fetch, test and install into the CURI store\n"
-"                               (~/.raku, shared with zef; --to=PATH for another).\n"
+"                               (~/.raku, shared with zef; --to=PATH for another,\n"
+"                               --to=site for every user of this rakupp).\n"
 "                               Resolves from the zef index, then the REA archive\n"
 "  rakupp uninstall MODULE ...  Remove distributions this installer put there\n"
 "  rakupp reinstall MODULE ...  Uninstall and install fresh, as one command\n"
@@ -3594,6 +3597,9 @@ static void printHelp() {
 "  RAKUPP_REPL=1                Force a REPL session even when stdin is redirected\n"
 "  RAKUPP_HOME=dir              Where --exe finds its runtime (dir/lib + dir/include/rakupp);\n"
 "                               only needed if rakupp is moved away from its build/install tree\n"
+"  RAKUPP_SITE=dir              The store every user shares (default: share/rakupp/site\n"
+"                               in the directory above the binary's bin/); searched\n"
+"                               after ~/.raku; `rakupp install --to=site` writes it\n"
 "  RAKUPP_FFI=0 | /path/to/lib  Disable NativeCall's libffi backend, or point at a\n"
 "                               specific libffi (default: found at runtime, see --ffi-info)\n"
 "  RAKUPP_FFI_TRACE=1           Log every NativeCall crossing to stderr as it happens\n"

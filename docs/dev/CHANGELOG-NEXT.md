@@ -14,6 +14,17 @@ here.*
 
 ### New
 
+- **Modules installed once for every user** (github issue #363): `sudo rakupp
+  install --to=site Foo` writes the site store, `share/rakupp/site` under the
+  directory above rakupp's `bin/` (`/opt/rakupp/share/rakupp/site` for a
+  rakupp in `/opt/rakupp/bin`). Every user's `use` searches it after their own
+  `~/.raku`, so a module installed as root loads for everybody; before, it
+  went to root's `~/.raku` and nobody else found it. `RAKUPP_SITE` names
+  another directory, for a package that keeps it elsewhere. `--to=home` names
+  `~/.raku`, `zef install --to=site` under rakupp writes the same store, and
+  an account that cannot write the target store is told so before anything is
+  fetched.
+
 ### Faster
 
 - **The compiled grammar matcher is the default**: it was behind

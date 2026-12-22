@@ -175,6 +175,9 @@ Value makeCollation();   // a fresh `Collation` (every level on)
 const Value& builtinTraitIsGroup();
 // Installation-repository prefixes, in resolution order.
 const std::vector<std::string>& rakuRepoPrefixes();
+// the store every user of this rakupp shares: $RAKUPP_SITE, else
+// <prefix>/share/rakupp/site (it may not exist yet)
+std::string rakuppSiteStore();
 // the stores a search path names (`inst#…` entries), then the default repositories
 std::vector<std::string> repoPrefixesForPath(const std::vector<std::string>& searchPath);
 int signalNumberOfName(const std::string& n); // Signal-enum name → OS number ("SIGINT"→2), -1 if unknown

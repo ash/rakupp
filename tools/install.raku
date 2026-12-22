@@ -374,6 +374,32 @@ sub home-dir(--> IO::Path) {
     $h
 }
 
+# `--to=site` and `--to=home` name a store, as they do for zef: `site` is the
+# one every user of this rakupp shares (<prefix>/share/rakupp/site, or
+# $RAKUPP_SITE — the engine's CompUnit::RepositoryRegistry knows where), and
+# `home` is ~/.raku. Anything else is a path; `./site` is the directory.
+sub store-prefix(Str $to --> Str) {
+    return home-dir().add('.raku').Str if $to eq 'home';
+    return $to unless $to eq 'site';
+    CompUnit::RepositoryRegistry.repository-for-name('site').prefix.Str
+}
+
+# A command that writes the store finds out it cannot BEFORE it fetches,
+# builds and tests anything: an ordinary user installing into the shared site
+# store is the common case (github issue #363), and the failure it got was a
+# mkdir error from deep inside the write of the first distribution.
+sub ensure-writable(Str $to, Bool :$site) {
+    my $p = $to.IO;
+    try $p.mkdir unless $p.d;
+    return if $p.d && $p.w;
+    note "rakupp: cannot write to the store at $to";
+    note $site
+        ?? "  the site store is shared by every user of this rakupp, and writing it\n"
+         ~ "  takes the account that owns it:  sudo rakupp install --to=site Foo"
+        !! "  give a store you can write:  --to=PATH";
+    exit 1;
+}
+
 sub cache-dir {
     my $d = home-dir().add('.raku').add('rakupp-install');
     $d.mkdir unless $d.d;
@@ -3272,10 +3298,12 @@ sub MAIN(
     Bool :q(:$quiet),          #= only warnings and failures; nothing on success
     Bool :v(:$verbose),        #= show each test file's output as it runs
     Bool :r(:$recursive),      #= a directory's module files at every depth, not only its own
-    Str  :$to = home-dir().add('.raku').Str,  #= the CURI store prefix to write
+    Str  :$to is copy = 'home',  #= the store to write: home (~/.raku), site (every user's) or a PATH
     Bool :$auto,               #= (the engine's) install what a `use` could not find
     Str  :$for = '-e',         #= (with --auto) the program that asked
 ) {
+    my $site = $to eq 'site';
+    $to = store-prefix($to);
     if $auto {
         $QUIET = True;
         CATCH { default { trace("FATAL (auto): " ~ .Str); note .Str.lines[0]; exit 1 } }
@@ -3369,6 +3397,7 @@ sub MAIN(
     if $check {
         exit store-check($to);
     }
+    ensure-writable($to, :$site) if !$dry-run && ($gc || $uninstall || $reinstall || @modules);
     if $gc {
         # the lock, because this REMOVES files another process may be about to
         # reference; --dry-run still takes it, so what it lists is what a real
@@ -3459,6 +3488,8 @@ sub MAIN(
               --refresh        refetch the ecosystem index(es) (else cached 24h);
                                alone: refresh and stop
               --to=PATH        the store prefix to use (default: ~/.raku)
+              --to=site        the store every user of this rakupp shares
+                               (sudo rakupp install --to=site Foo)
               -r, --recursive  a directory's module files at every depth, not only its own
               -q, --quiet      only warnings and failures; nothing on success
                                (with any command, before or after it)

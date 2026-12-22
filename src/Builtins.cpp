@@ -7138,10 +7138,13 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             }
             if (m == "repository-for-name") {
                 std::string nm = args.empty() ? "" : args[0].toStr();
-                // rakupp resolves `use` from ~/.raku, so every writable name maps there;
-                // 'core'/'perl' get the same prefix but hold no CORE dist, so their
-                // candidates come back empty (zef's ignore list ends up empty).
-                Value r = mkCURI(nm, homeDir() + "/.raku");
+                // 'site' is the store every user of this rakupp shares (`zef
+                // install --to=site`, `rakupp install --to=site`). Every other
+                // name maps to ~/.raku: 'core'/'perl' get that prefix but hold
+                // no CORE dist, so their candidates come back empty (zef's
+                // ignore list ends up empty).
+                std::string site = nm == "site" ? rakuppSiteStore() : "";
+                Value r = mkCURI(nm, site.empty() ? homeDir() + "/.raku" : site);
                 r.obj()->attrs["\x01chain"] = Value::boolean(true);
                 return r;
             }
@@ -7652,6 +7655,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                     auto od = makePayload<ObjectData>();
                     od->cls = inv.obj()->cls;   // the Installation class, already in hand
                     std::string nm = pre == homeRepo ? "home"
+                                   : pre == rakuppSiteStore() ? "site"
                                    : pre.size() > 5 && pre.compare(pre.size()-5,5,"/site") == 0 ? "site"
                                    : pre.size() > 7 && pre.compare(pre.size()-7,7,"/vendor") == 0 ? "vendor"
                                    : "inst";

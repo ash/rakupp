@@ -1514,6 +1514,7 @@ rakupp install --gc              # remove the blobs --check calls unreferenced
                                  # (--dry-run lists them and removes nothing)
 rakupp install --refresh         # refetch the cached ecosystem index(es)
 rakupp install --to=PATH Foo     # another store prefix (default ~/.raku)
+rakupp install --to=site Foo     # the store every user of this rakupp shares
 rakupp install -q Foo            # only warnings and failures; nothing on
                                  # success (-q goes with every command here)
 ```
@@ -1686,6 +1687,32 @@ install links `~/.raku/bin/rakupp` to this engine and says so, so the one
 wrapper unless another installed dist still provides a script of that name.
 (Installs from before this existed have no wrappers, and older wrappers
 name `raku`; a `reinstall` of the dist writes them anew.)
+
+### Installing for every user
+
+`~/.raku` belongs to one account: under `sudo`, `rakupp install Foo` writes
+root's, and nobody else finds Foo there. The **site store** is the one every
+user of a rakupp shares. It sits under the installation prefix, the directory
+above rakupp's `bin/`, as Rakudo's `share/perl6/site` does under its own:
+
+```console
+$ curl -fsSL https://raku.online/install.sh | sudo sh -s -- --yes --dir /opt/rakupp
+$ sudo /opt/rakupp/bin/rakupp install --to=site JSON::Fast
+$ /opt/rakupp/bin/rakupp -MJSON::Fast -e 'say to-json [1, 2]'   # as any user
+```
+
+That store is `/opt/rakupp/share/rakupp/site`. Every user's `use` searches it
+after their own `~/.raku`, so a module a user installs for themselves still
+wins. `--to=site` works with every command here (`--list`, `uninstall`,
+`--check`, …), and `zef install --to=site` under rakupp writes the same store.
+An account that cannot write it is told so before anything is fetched. Bin
+wrappers go to the store's `bin/`, so `/opt/rakupp/share/rakupp/site/bin` is
+the `PATH` entry for the commands a site install brings. A package build that
+keeps the store somewhere else sets `RAKUPP_SITE` to that directory, for the
+installs and for every user.
+
+`--to=home` names `~/.raku`, and every other `--to` value is a path (`./site`
+for a directory called `site`).
 
 A distribution with a `Build.rakumod` (zef's build protocol — OpenSSL
 generates its `resources/libraries.json` in one) gets it run before its

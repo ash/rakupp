@@ -157,6 +157,11 @@ these installers write to:
 
 - **`~/.raku`** — your per-user store (the usual place `zef install` and
   `rakupp install` put things).
+- **the site store** — `share/rakupp/site` under the directory that holds
+  rakupp's `bin/` (`/opt/rakupp/share/rakupp/site` for `/opt/rakupp/bin/rakupp`),
+  or wherever `RAKUPP_SITE` points. Every user of that rakupp searches it, so
+  modules installed once with `sudo rakupp install --to=site Foo` load for
+  everybody. See [installing for every user](CLI.md#installing-for-every-user).
 - **rakubrew's stores** — `~/.rakubrew/versions/<version>/install/share/perl6/site`
   and `…/vendor`, for every version rakubrew has installed. (Note the extra
   `install/` level, which the other layouts do not have.)
@@ -266,7 +271,7 @@ lowest:
 | `-I` on the command line | `rakupp -I lib app.raku` | Rakudo-compatible, including the repo spellings — `-I file#/dir` for a plain directory of module files, `-I inst#/path` for an installation store |
 | `RAKULIB` environment variable | `RAKULIB=libs,more rakupp app.raku` | paths separated by `,` or `:` — both accepted |
 | the current directory | `lib/`, `.`, `rakulib/` | the defaults, relative to where you run from; `RAKUPP_NO_CWD_LIB=1` turns them off |
-| installed modules | `~/.raku`, Homebrew Rakudo | the shared store described above |
+| installed modules | `~/.raku`, the site store, Homebrew Rakudo | the shared stores described above |
 
 The name maps to a path in the obvious way — `use My::Shapes;` looks for
 `My/Shapes.rakumod` — and for each search directory Raku++ tries both the

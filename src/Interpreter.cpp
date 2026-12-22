@@ -5079,12 +5079,8 @@ Interpreter::~Interpreter() {
     endPool(); cycleDetach(this);
 }
 
-// The rakulib/ beside the running rakupp, or under its libexec/, where one
-// exists: the interpreter's search path ends with it (the ctor), and a
-// compile's does too (precompSearchPath), so both find the same copy of a
-// module a checkout keeps there.
-std::vector<std::string> rakuppExeRakulibDirs() {
-    std::vector<std::string> out;
+// The running binary's path, as the OS reports it (empty where it cannot).
+static std::string rakuppSelfExe() {
     char buf[4096];
     std::string self;
 #if defined(_WIN32)
@@ -5097,6 +5093,33 @@ std::vector<std::string> rakuppExeRakulibDirs() {
     ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n > 0) { buf[n] = '\0'; self = buf; }
 #endif
+    return self;
+}
+
+// The site store: modules installed once for every user of this rakupp
+// (`sudo rakupp install --to=site Foo`, github issue #363). Where Rakudo keeps
+// share/perl6/site under its prefix, rakupp keeps <prefix>/share/rakupp/site,
+// the prefix being the directory above the binary's bin/ — so a binary in
+// /opt/rakupp/bin has its site store in /opt/rakupp/share/rakupp/site.
+// RAKUPP_SITE names another directory (a distribution package, a test).
+std::string rakuppSiteStore() {
+    if (const char* s = std::getenv("RAKUPP_SITE"); s && *s) return s;
+    std::string self = rakuppSelfExe();
+    auto slash = self.find_last_of("/\\");
+    if (slash == std::string::npos) return "";
+    std::string dir = self.substr(0, slash);
+    auto up = dir.find_last_of("/\\");
+    std::string prefix = up == std::string::npos ? std::string(".") : dir.substr(0, up);
+    return prefix + "/share/rakupp/site";
+}
+
+// The rakulib/ beside the running rakupp, or under its libexec/, where one
+// exists: the interpreter's search path ends with it (the ctor), and a
+// compile's does too (precompSearchPath), so both find the same copy of a
+// module a checkout keeps there.
+std::vector<std::string> rakuppExeRakulibDirs() {
+    std::vector<std::string> out;
+    std::string self = rakuppSelfExe();
     auto slash = self.rfind('/');
     if (slash == std::string::npos) return out;
     const std::string dir = self.substr(0, slash);
@@ -7311,7 +7334,7 @@ void sinkWarnStmt(Stmt* s, bool nilHint, std::vector<std::string>& out) {
     }
 }
 
-// Discover installed Rakudo CompUnit::Repository::Installation prefixes (site/vendor + ~/.raku).
+// Discover installed CompUnit::Repository::Installation prefixes (~/.raku, rakupp's site, Rakudo's site/vendor).
 // The installation repositories, in resolution order (home, then each site
 // and vendor prefix). Exposed so `$*REPO.repo-chain` can report the same
 // chain the loader actually searches.
@@ -7322,6 +7345,12 @@ const std::vector<std::string>& rakuRepoPrefixes() {
     init = true;
     std::vector<std::string>& repos = cached;
     if (std::string home = platHomeDir(); !home.empty()) repos.push_back(home + "/.raku");
+    // …then the site store every user of this rakupp shares, once something
+    // has been installed there (rakuppSiteStore)
+    if (std::string site = rakuppSiteStore(); !site.empty() && (repos.empty() || repos[0] != site)) {
+        struct ::stat st;
+        if (::stat(site.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) repos.push_back(site);
+    }
     // Every per-version Rakudo install we know how to find, each contributing its
     // site and vendor stores:
     //   /usr/local/Cellar/rakudo/<ver>/share/perl6/…      Homebrew (Intel)
