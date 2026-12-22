@@ -659,6 +659,24 @@ void Parser::checkNullRegex(const std::string& pat, int line, int branches) {
                 throw ParseError("Unsupported use of " + old + "; in Raku please use " + repl, line,
                                  "X::Obsolete", {{"old", old}, {"replacement", repl}});
             }
+            // a letter means something or is refused, as Rakudo reads it: `\a`, `\y`
+            // and a `\x` with no hex digit after it are no escapes (`\b`, `\A`, `\z`,
+            // `\Z`, `\Q` and Perl's `\p`, `\G`, `\L`, `\U` are refused elsewhere)
+            if (const char e = pat[i + 1]; ascii::isalpha((unsigned char)e) && !std::strchr("dDeEfFhHnNrRsStTvVwWbBAzZQpPGLU", e)) {
+                const char nx = i + 2 < pat.size() ? pat[i + 2] : 0;
+                if (e == 'K')
+                    throw ParseError("Unsupported use of \\K. In Raku please use: <( for discarding text", line,
+                                     "X::Obsolete", {{"old", "\\K"}, {"replacement", "<( for discarding text"}});
+                const bool ok = ((e == 'x' || e == 'X') && (nx == '[' || ascii::isxdigit((unsigned char)nx))) ||
+                                ((e == 'o' || e == 'O') && (nx == '[' || (nx >= '0' && nx <= '7'))) ||
+                                ((e == 'c' || e == 'C') && (nx == '[' || ascii::isdigit((unsigned char)nx) || (nx >= '?' && nx <= 'Z')));
+                if (!ok) {
+                    ParseError pe((e == 'c' || e == 'C') ? std::string("Unrecognized \\c character")
+                                                         : "Unrecognized backslash sequence: '\\" + std::string(1, e) + "'", line);
+                    pe.exType = "X::Comp::AdHoc";
+                    throw pe;
+                }
+            }
             i++;
             continue;
         }

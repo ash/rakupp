@@ -92,3 +92,26 @@
 | ":  a"=X::Syntax::Regex::SolitaryBacktrackControl
 | ｢AB｣
 [exit 0]
+=== a-backslash-before-a-letter
+| " \\a "=X::Comp::AdHoc:Unrecognized backslash sequence: '\a'
+| " \\c "=X::Comp::AdHoc:Unrecognized \c character
+| " \\cA "=ok
+| " \\c65 "=ok
+| " \\c[65] "=ok
+| " \\x "=X::Comp::AdHoc:Unrecognized backslash sequence: '\x'
+| " \\x41 "=ok
+| " \\x[41] "=ok
+| " \\o101 "=ok
+| " \\o "=X::Comp::AdHoc:Unrecognized backslash sequence: '\o'
+| " \\X41 "=ok
+| " \\c\@ "=ok
+| " \\K "=X::Obsolete:Unsupported use of \K. In Raku please use: <( for discarding text
+| " \\xg "=X::Comp::AdHoc:Unrecognized backslash sequence: '\x'
+| "<[\\a]>"=ok
+| "<[\\y]>"=ok
+| " \\N "=ok
+| "\\c^A"=X::Comp::AdHoc:Unrecognized \c character
+| " \"\\a\" "=ok
+| " '\\y' "=ok
+| a=X::Comp::AdHoc b=X::Obsolete c=X::Comp::AdHoc d=ok e=ok f=ok g=X::Comp::AdHoc h=ok i=X::Comp::AdHoc j=X::Comp::AdHoc k=X::Comp::AdHoc l=X::Comp::AdHoc m=X::Comp::AdHoc n=ok o=X::Comp::AdHoc q=X::Comp::AdHoc r=ok s=ok t=ok u=X::Comp::AdHoc v=ok w=ok x=X::Comp::AdHoc y=X::Comp::AdHoc z=X::Obsolete A=X::Obsolete B=X::Obsolete C=X::Comp::AdHoc D=ok E=ok F=ok H=ok I=X::Comp::AdHoc J=X::Comp::AdHoc K=X::Obsolete M=X::Comp::AdHoc N=ok O=X::Comp::AdHoc Q=X::Obsolete R=ok S=ok T=ok V=ok W=ok X=X::Comp::AdHoc Y=X::Comp::AdHoc Z=X::Obsolete 
+[exit 0]
