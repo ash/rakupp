@@ -94,4 +94,18 @@ if !$*DISTRO.is-win && $*USER ne 'root' {
     check($out.contains('installing'), False, '…before installing anything');
 }
 
+# 7. a link to the binary is the same rakupp with the same site store: the
+#    store hangs off the binary's REAL path (macOS reported the link's own,
+#    so /usr/local/bin/rakupp -> /opt/rakupp/bin/rakupp looked in /usr/local)
+if !$*DISTRO.is-win {
+    my $bin = $root.add('linkbin'); $bin.mkdir;
+    run 'ln', '-s', $*EXECUTABLE.absolute, $bin.add('rakupp').Str;
+    my %env = %*ENV; %env<RAKUPP_SITE>:delete;
+    my $p = run $bin.add('rakupp').Str, '-e',
+        'print CompUnit::RepositoryRegistry.repository-for-name("site").prefix.Str', :%env, :out, :err;
+    my $got = $p.out.slurp(:close); $p.err.slurp(:close);
+    my $want = $*EXECUTABLE.absolute.IO.resolve.parent.parent.add('share/rakupp/site').Str;
+    check($got, $want, 'a link to the binary answers the real binary\'s site store');
+}
+
 say $ok ?? "PASS" !! "FAIL";

@@ -5101,10 +5101,16 @@ static std::string rakuppSelfExe() {
 // share/perl6/site under its prefix, rakupp keeps <prefix>/share/rakupp/site,
 // the prefix being the directory above the binary's bin/ — so a binary in
 // /opt/rakupp/bin has its site store in /opt/rakupp/share/rakupp/site.
-// RAKUPP_SITE names another directory (a distribution package, a test).
+// The binary's REAL path, as findRuntime goes by: a /usr/local/bin/rakupp
+// link to it is the same rakupp with the same store, and macOS reports the
+// link's own path where Linux reports the file's, so unresolved the two
+// systems disagreed. RAKUPP_SITE names another directory (a package, a test).
 std::string rakuppSiteStore() {
     if (const char* s = std::getenv("RAKUPP_SITE"); s && *s) return s;
     std::string self = rakuppSelfExe();
+#ifndef _WIN32
+    if (char rp[PATH_MAX]; !self.empty() && ::realpath(self.c_str(), rp)) self = rp;
+#endif
     auto slash = self.find_last_of("/\\");
     if (slash == std::string::npos) return "";
     std::string dir = self.substr(0, slash);
