@@ -31462,6 +31462,14 @@ Value Interpreter::evalVarExpr(Expr* e) {
 // costly enough that one more call is lost in it.
 // The method calls whose "uninitialized value" warning names a container —
 // tested on every call, so the method name is screened by its first letter.
+// A type object whose class (or a parent) writes `method Str` answers it
+// itself; any other one's .Str warns (uninitMethodShape)
+bool Interpreter::typeObjHasOwnStr(const Value& inv) {
+    if (inv.t != VT::Type) return false;
+    if (inv.s == "IterationEnd") return true;   // (a defined sentinel, kept as a type here: it says its name)
+    auto it = classes_.find(std::string(inv.s.c_str()));
+    return it != classes_.end() && it->second && it->second->findMethod("Str");
+}
 bool Interpreter::uninitMethodShape(const MethodCall* mc, const Value& inv) {
     const std::string& m = mc->method;
     if (m.empty() || mc->meta || mc->hyper || mc->maybe || mc->bang || mc->mutate ||
@@ -31469,8 +31477,13 @@ bool Interpreter::uninitMethodShape(const MethodCall* mc, const Value& inv) {
         return false;
     if (inv.t == VT::Any || inv.t == VT::Type) {
         if (m[0] != 'S' && m[0] != 'N' && m[0] != 'I') return false;
-        return mc->args.empty() && (m == "Str" || m == "Numeric" || m == "Int") && !builtinExtMethod(inv, m) && uninitOperand(inv);
+        if (!mc->args.empty() || builtinExtMethod(inv, m)) return false;
+        // EVERY type object's .Str is the empty string with the warning
+        // (`Array.Str`, a class's), unless its class writes a Str of its own
+        if (m == "Str" && inv.t == VT::Type) return !typeObjHasOwnStr(inv);
+        return (m == "Str" || m == "Numeric" || m == "Int") && uninitOperand(inv);
     }
+    if (inv.t == VT::Nil && m == "Str" && mc->args.empty()) return true;   // ("Use of Nil in string context")
     if (inv.t == VT::Array && (m[0] == 'j' || m[0] == 's') && (m == "join" || m == "sum") &&
         !inv.packedLive() && inv.arr()) {   // (the name first: arr() unpacks packed words, never undefined)
         for (auto& el : *inv.arr()) if (uninitOperand(el)) return true;

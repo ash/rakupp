@@ -3396,6 +3396,8 @@ public:
     }
     void uninitBinaryOperands(struct Binary* b, const std::string& op, Value& l, Value& r);
     bool uninitMethodShape(const struct MethodCall* mc, const Value& inv);
+    bool typeObjHasOwnStr(const Value& inv);   // (InterpreterCore.cpp)
+    [[noreturn]] void throwAttrRequired(const ClassAttr& at);   // (Construct.cpp)
     // `$obj.name`, no arguments, answered as the public attribute's accessor when
     // that is what dispatch would reach (Builtins.cpp); null: the full path decides
     const Value* plainAccessorSlot(const Value& inv, const std::string& m);

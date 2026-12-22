@@ -1,0 +1,23 @@
+=== type-object-str-warns
+| Int:1 Any:1 Array:1 Hash:1 List:1 Str:1 Mu:1 Rat:1 Pair:1 Seq:1 Range:1 Map:1 Set:1 Bag:1 Code:1 Sub:1 Exception:1 Plain:1 Buf:1 Blob:1 Date:1 IO::Path:1 Array[Int]:1 Junction:1 Failure:1 WithStr:0w Kid:0w 
+[exit 0]
+=== nil-str-warns
+| Use of Nil in string context
+| "" 1
+[exit 0]
+=== required-before-default
+| 4 1
+| X::Attribute::Required 1
+| The attribute '@!a' is required, but you did not provide a value for it.
+| 5
+| X::Attribute::Required
+| The attribute '$!p' is required, but you did not provide a value for it.
+| X::Attribute::Required
+[exit 0]
+=== required-from-role
+| The attribute '$!r' is required, but you did not provide a value for it.
+| 1
+| The attribute '%!h' is required, but you did not provide a value for it.
+| The attribute '$!w' is required because a reason,
+| but you did not provide a value for it.
+[exit 0]

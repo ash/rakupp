@@ -2037,7 +2037,7 @@ Value Interpreter::uninitMethodCall(const MethodCall* mc, const Value& inv) {
     if (inv.t != VT::Array) {
         // (a type object's .Numeric/.Int is a candidate of its own, which names nothing)
         UninitNameScope nm(*this, inv.t == VT::Any || m == "Str" ? uninitNameOf(mc->inv.get()) : std::string());
-        if (m == "Str" && (inv.t == VT::Any || !classes_.count(std::string(inv.s.c_str())))) {
+        if (m == "Str" && (inv.t == VT::Any || !typeObjHasOwnStr(inv))) {
             warnUninitStr(inv);
             return Value::str("");
         }

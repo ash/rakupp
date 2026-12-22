@@ -1,0 +1,14 @@
+# Two answers about undefined things that came out too early or not at all:
+# every type object's .Str warns (and Nil's), unless its class writes a Str;
+# and a required attribute with nothing given is refused on its own turn,
+# before a later default runs, naming its own sigil.
+# Class: .Str warned for a short list of core types only; is-required was
+# asked after every default had run.
+=== type-object-str-warns
+class Plain {}; class WithStr { method Str { "w" } }; class Kid is WithStr {}; for Int, Any, Array, Hash, List, Str, Mu, Rat, Pair, Seq, Range, Map, Set, Bag, Code, Sub, Exception, Plain, Buf, Blob, Date, IO::Path, Array[Int], Junction, Failure, WithStr, Kid { my $w = 0; my $s; { $s = .Str; CONTROL { when CX::Warn { $w++; .resume } } }; print "{.^name}:$w$s " }; say "";
+=== nil-str-warns
+my $w = 0; my $s; { $s = Nil.Str; CONTROL { when CX::Warn { $w++; say .message; .resume } } }; say $s.raku, " ", $w;
+=== required-before-default
+my $ran = 0; my class S { has Int:D $.x is required; has Int:D $.y = do { $ran++; self.x + 1 } }; say S.new(x => 3).y, " ", $ran; try { S.new }; say $!.^name, " ", $ran; class R { has @.a is required }; try R.new; say $!.message; class Q { has $.q is required; submethod BUILD(:$!q = 5) {} }; say Q.new.q; class T { has $.t is required; submethod TWEAK { $!t = 1 } }; try T.new; say $!.^name; class P { has $.p is required }; class K is P { has $.k = 1 }; try K.new; say $!.message; class D { has $.d is required = 7 }; try D.new; say $!.^name;
+=== required-from-role
+role Ro { has $.r is required }; class C does Ro { }; try C.new; say $!.message; say C.new(r => 1).r; role Rb { has %.h is required }; class E does Rb { }; try E.new; say $!.message; class W { has $.w is required("a reason") }; try W.new; say $!.message;

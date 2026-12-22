@@ -620,6 +620,15 @@ void Interpreter::AttrBuild::level(size_t lvlIx, Pass pass, Scope& sc) {
         if (provided && (!buildable(at) || ownsBuild(lvlIx))) provided = nullptr;
         const bool hasDefault = at.hasDefVal || at.def || at.buildFn.t == VT::Code;
         if (pass == Given && !provided) continue;
+        // A required attribute with nothing given is refused ON ITS TURN, as
+        // Rakudo's BUILDALL takes them in order: before a later default runs
+        // (`has $.x is required; has $.y = self.x + 1` dies of the x, not of
+        // what y's default makes of it). A class's own BUILD decides later.
+        // (a positional argument is refused first: `C.new(1)` is X::Constructor::Positional)
+        if ((pass == Default || pass == All) && at.required && !provided && !hasDefault &&
+            !ownsBuild(lvlIx) && !attrWritten(*od, od->attrs[slot], at) &&
+            std::all_of(args.begin(), args.end(), [](const Value& a) { return a.t == VT::Pair && a.namedArg; }))
+            I.throwAttrRequired(at);
         if (pass == Default && (provided || !hasDefault || attrWritten(*od, od->attrs[slot], at))) continue;
         if (provided && pass != Seed) {
             // (an `is default` is evaluated in this level's scope, as a default is)
@@ -811,6 +820,16 @@ void Interpreter::AttrBuild::turn(ClassInfo* c, Pass p) {
     if (at == chain.n) return;
     Scope sc(I);
     eachOfTurn(at, [&](size_t l) { level(l, p, sc); });
+}
+
+// X::Attribute::Required for `at`, named with its own sigil ('@!a' for `has @.a`)
+void Interpreter::throwAttrRequired(const ClassAttr& at) {
+    const std::string nm = std::string(1, at.sigil == '@' || at.sigil == '%' ? at.sigil : '$') + "!" + at.name;
+    throwTypedV("X::Attribute::Required",
+                {{"name", Value::str(nm)}, {"why", Value::str(at.requiredWhy)}},
+                "The attribute '" + nm + "' is required" +
+                (at.requiredWhy.empty() ? std::string(", ") : " because " + at.requiredWhy + ",\n") +
+                "but you did not provide a value for it.");
 }
 
 void Interpreter::runAttrDefaults(const PRef<ObjectData>& od, const std::shared_ptr<ClassInfo>& ci, ValueList& args) {
@@ -1010,14 +1029,7 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
                 auto ait = od->attrs.find(at.name);
                 if (ait != od->attrs.end() && attrInitNoted(&*od, &ait->second)) continue;
             }
-            throwTypedV("X::Attribute::Required",
-                        {{"name", Value::str("$!" + at.name)},
-                         {"why", Value::str(at.requiredWhy)}},
-                        "The attribute '$!" + at.name + "' is required" +
-                        (at.requiredWhy.empty()
-                             ? std::string(", ")
-                             : " because " + at.requiredWhy + ",\n") +
-                        "but you did not provide a value for it.");
+            throwAttrRequired(at);
         }
     };
     // A composed role is in the chain only for this step, and its turn comes
