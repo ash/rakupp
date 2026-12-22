@@ -1479,6 +1479,12 @@ void Lexer::skipWhitespaceAndComments() {
                     if (cc < 0x800) { C += (char)(0xC0 | (cc >> 6)); C += (char)(0x80 | (cc & 0x3F)); }
                     else if (cc < 0x10000) { C += (char)(0xE0 | (cc >> 12)); C += (char)(0x80 | ((cc >> 6) & 0x3F)); C += (char)(0x80 | (cc & 0x3F)); }
                     else { C += (char)(0xF0 | (cc >> 18)); C += (char)(0x80 | ((cc >> 12) & 0x3F)); C += (char)(0x80 | ((cc >> 6) & 0x3F)); C += (char)(0x80 | (cc & 0x3F)); }
+                    const char kind = peek(1);   // '`', or a declarator's '|' / '='
+                    if (kind == '=') { // code before a `#=` on its line: see the plain `#=` branch below
+                        size_t b = pos_; bool code = false;
+                        while (b > 0 && src_[b - 1] != '\n') { b--; if (src_[b] != ' ' && src_[b] != '\t') { code = true; break; } }
+                        if (code) declPod_[-startLine] = std::string();
+                    }
                     advance(); advance(); // # `
                     size_t rep = 0;
                     while (!eof() && src_.compare(pos_, O.size(), O) == 0) { for (size_t k = 0; k < O.size(); k++) advance(); rep++; }
@@ -1489,10 +1495,17 @@ void Lexer::skipWhitespaceAndComments() {
                     };
                     auto eat = [&](const std::string& D) { for (size_t k = 0; k < rep * D.size(); k++) advance(); };
                     int d = 1;
+                    std::string txt;   // (a declarator's text: `#|«…»` / `#=«…»`)
                     while (!eof() && d > 0) {
-                        if (runOf(O) >= rep)      { eat(O); d++; }
-                        else if (runOf(C) >= rep) { eat(C); d--; }
+                        if (runOf(O) >= rep)      { eat(O); d++; if (kind != '`') for (size_t k = 0; k < rep; k++) txt += O; }
+                        else if (runOf(C) >= rep) { eat(C); if (--d > 0 && kind != '`') for (size_t k = 0; k < rep; k++) txt += C; }
+                        else if (kind != '`') txt += advance();
                         else advance();
+                    }
+                    if (kind != '`' && d == 0) {
+                        if (!(kind == '|' && declPodUserFormat())) txt = foldDeclaratorDoc(txt);
+                        if (kind == '|') leadPod_[line_] = txt;
+                        else declPod_[startLine] = txt;
                     }
                     if (d > 0) {
                         std::string open, close;

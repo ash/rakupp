@@ -1218,7 +1218,7 @@ ValueList parsePod(const std::string& src, bool strict) {
     auto isDocOpen = [](const std::string& t, size_t mh) -> int {
         if (mh + 2 >= t.size() || t[mh + 2] == ' ' || t[mh + 2] == '\t') return 1;
         const char o = t[mh + 2];
-        return (o == '{' || o == '(' || o == '[' || o == '<') ? 2 : 0;
+        return (o == '{' || o == '(' || o == '[' || o == '<' || t.compare(mh + 2, 2, "\xC2\xAB") == 0) ? 2 : 0;
     };
     // Does this code declare something a pending leading doc belongs to?
     // (Parser::takesLeadingDoc's rule, read off the text: a declarator
@@ -1402,15 +1402,20 @@ ValueList parsePod(const std::string& src, bool strict) {
         // `#|{ … }` / `#={ … }` — a BRACKETED declarator block, possibly over
         // several lines: its trimmed inside is one block
         if (t.size() > 2 && t[0] == '#' && (t[1] == '|' || t[1] == '=') &&
-            (t[2] == '{' || t[2] == '(' || t[2] == '[' || t[2] == '<')) {
+            (t[2] == '{' || t[2] == '(' || t[2] == '[' || t[2] == '<' || t.compare(2, 2, "\xC2\xAB") == 0)) {
             const bool lead = t[1] == '|';
-            char open = t[2], close = open == '{' ? '}' : open == '(' ? ')' : open == '[' ? ']' : '>';
-            std::string body; int d = 1; size_t j = k; size_t pos = 3;
+            // (the pair may be two bytes: `#|«…»`)
+            const std::string open = t[2] == '\xC2' ? "\xC2\xAB" : std::string(1, t[2]);
+            const std::string close = t[2] == '\xC2' ? "\xC2\xBB" : t[2] == '{' ? "}" : t[2] == '(' ? ")" : t[2] == '[' ? "]" : ">";
+            std::string body; int d = 1; size_t j = k; size_t pos = 2 + open.size();
             std::string cur = t;
             while (true) {
                 for (; pos < cur.size(); pos++) {
-                    if (cur[pos] == open) d++;
-                    else if (cur[pos] == close && --d == 0) break;
+                    if (cur.compare(pos, open.size(), open) == 0) { d++; body += open; pos += open.size() - 1; continue; }
+                    if (cur.compare(pos, close.size(), close) == 0) {
+                        if (--d == 0) break;
+                        body += close; pos += close.size() - 1; continue;
+                    }
                     body += cur[pos];
                 }
                 if (d == 0 || j + 1 >= lines.size()) break;
@@ -1420,6 +1425,19 @@ ValueList parsePod(const std::string& src, bool strict) {
             if (lead) {   // one block with the `#|` lines around it, as .WHY has it
                 if (leading == " ") leading.clear();
                 if (!body.empty()) { if (!leading.empty()) leading += leadJoin; leading += body; }
+                k = j;
+                continue;
+            }
+            // right after a LEADING block for the declaration above, it joins
+            // that block, as the one-line `#=` does: `#|{a}` + `#={b}` is one
+            if (!top.empty() && top.back().hash() && top.back().hash()->count("declLine") &&
+                !top.back().hash()->count("trailingPod") &&
+                ((*top.back().hash())["declLine"].toInt() == (long long)k ||
+                 (*top.back().hash())["declLine"].toInt() == (long long)k + 1)) {
+                auto& c = *(*top.back().hash())["contents"].arr();
+                if (!c.empty()) c.back() = Value::str(c.back().toStr() + "\n" + body);
+                addPart(top.back(), "trailing", body);
+                (*top.back().hash())["trailRunEnd"] = Value::integer((long long)j + 1);
                 k = j;
                 continue;
             }
@@ -1508,6 +1526,8 @@ ValueList parsePod(const std::string& src, bool strict) {
                 if ((o == '{' && c == '}') || (o == '(' && c == ')') ||
                     (o == '[' && c == ']') || (o == '<' && c == '>'))
                     x = trim(x.substr(1, x.size() - 2));
+                else if (x.size() >= 4 && x.compare(0, 2, "\xC2\xAB") == 0 && x.compare(x.size() - 2, 2, "\xC2\xBB") == 0)
+                    x = trim(x.substr(2, x.size() - 4));
             }
             return x;
         };
@@ -1516,6 +1536,23 @@ ValueList parsePod(const std::string& src, bool strict) {
             // not inside a string literal: no quote opened before it on the line
             bool quoted = false;
             for (size_t q = 0; q < h; q++) if (t[q] == '\'' || t[q] == '"') quoted = !quoted;
+            // after code, `#={` may run on over the lines below, to its closer
+            std::string trailTxt = unbracket(t.substr(h + 2));
+            size_t trailEnd = k;
+            if (!quoted && h > 0 && h + 2 < t.size() && std::strchr("{([<", t[h + 2])) {
+                const char open = t[h + 2], close = open == '{' ? '}' : open == '(' ? ')' : open == '[' ? ']' : '>';
+                std::string body, cur = t; int d = 1; size_t j = k, pos = h + 3;
+                while (true) {
+                    for (; pos < cur.size(); pos++) {
+                        if (cur[pos] == open) d++;
+                        else if (cur[pos] == close && --d == 0) break;
+                        body += cur[pos];
+                    }
+                    if (d == 0 || j + 1 >= lines.size()) break;
+                    body += '\n'; cur = lines[++j]; pos = 0;
+                }
+                if (d == 0 && j > k) { trailTxt = foldDeclaratorDoc(body); trailEnd = j; }
+            }
             // a whole-line `#=` right under another continues it: `#= multi`
             // then `#= line` is ONE declarator block, "multi line"
             if (!quoted && h == 0 && !top.empty() && top.back().hash() &&
@@ -1540,22 +1577,24 @@ ValueList parsePod(const std::string& src, bool strict) {
                 ((*top.back().hash())["declLine"].toInt() == (long long)k + 1 ||
                  (h == 0 && (*top.back().hash())["declLine"].toInt() == (long long)k))) {
                 auto& c = *(*top.back().hash())["contents"].arr();
-                if (!c.empty()) c.back() = Value::str(c.back().toStr() + "\n" + unbracket(t.substr(h + 2)));
-                addPart(top.back(), "trailing", unbracket(t.substr(h + 2)));
-                (*top.back().hash())["trailRunEnd"] = Value::integer((long long)k + 1);
+                if (!c.empty()) c.back() = Value::str(c.back().toStr() + "\n" + trailTxt);
+                addPart(top.back(), "trailing", trailTxt);
+                (*top.back().hash())["trailRunEnd"] = Value::integer((long long)trailEnd + 1);
+                k = trailEnd;
                 continue;
             }
             if (!quoted) {
                 Value d = mkPod("Pod::Block::Declarator");
-                Value pc = Value::array(); pc.arr()->push_back(Value::str(unbracket(t.substr(h + 2))));
+                Value pc = Value::array(); pc.arr()->push_back(Value::str(trailTxt));
                 (*d.hash())["contents"] = pc;
-                addPart(d, "trailing", unbracket(t.substr(h + 2)));
+                addPart(d, "trailing", trailTxt);
                 // a trailing one documents this line's declaration, or the one
                 // just above when it stands on a line of its own
                 (*d.hash())["declLine"] = Value::integer((long long)k + 1);
                 (*d.hash())["trailingPod"] = Value::boolean(true);
-                (*d.hash())["trailRunEnd"] = Value::integer((long long)k + 1);   // the run's last line so far
+                (*d.hash())["trailRunEnd"] = Value::integer((long long)trailEnd + 1);   // the run's last line so far
                 top.push_back(d);
+                k = trailEnd;
             }
         }
     }
