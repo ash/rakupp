@@ -28173,7 +28173,8 @@ Value Interpreter::evalIndex(Index* idx) {
             // …and on an UNDEFINED container the answer is Nil: there was no
             // hash to take the key out of (`Hash<a>:delete`).
             if (wantDelete && !isDefined(base)) return Value::nil();
-            Value dv = arrayMissingDefault(base); // `is default(v)` / typed element default
+            if (base.elemDefault()) return *base.elemDefault();   // `is default(v)`, Nil included
+            Value dv = arrayMissingDefault(base); // typed element default
             return dv.t == VT::Nil ? Value::any() : dv;
         }
         // slice + adverb: :exists is per-key; the others filter to existing keys
