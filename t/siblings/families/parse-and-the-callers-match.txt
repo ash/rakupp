@@ -1,0 +1,7 @@
+# Under 6.e a grammar's parse, subparse and parsefile leave the caller's
+# $/ as it was, matched or not, from a type object or an instance; under
+# 6.d they set it. Class: every entry to a grammar's parse.
+=== six-e-parse-keeps-the-callers-match
+use v6.e.PREVIEW; grammar G { token TOP { a { print "in: ", ~$/, " " } } }; $/ = 42; G.parse("a"); say $/; $/ = 42; try G.parse("b"); say $/; $/ = 42; G.subparse("ab"); say $/; $/ = 42; G.subparse("b"); say $/; sub f { "q" ~~ /q/; G.parse("a"); ~$/ }; say f(); my $m = G.parse("a"); say $m; $/ = (1, 2); G.new.parse("a"); say $/; $/ = 7; my $f = $*TMPDIR.add("rkp-pf-$*PID"); $f.spurt("a"); G.parsefile($f); say $/; $f.unlink
+=== six-d-parse-sets-it
+grammar G { token TOP { a } }; $/ = 42; G.parse("a"); say $/; $/ = 42; G.subparse("ab"); say $/; sub f { "q" ~~ /q/; G.parse("a"); ~$/ }; say f(); $/ = 7; G.new.parse("a"); say $/

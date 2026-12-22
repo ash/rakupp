@@ -1,0 +1,16 @@
+=== six-e-parse-keeps-the-callers-match
+| in: a 42
+| 42
+| in: a 42
+| 42
+| in: a q
+| in: a ｢a｣
+| in: a (1 2)
+| in: a 7
+[exit 0]
+=== six-d-parse-sets-it
+| ｢a｣
+| ｢a｣
+| a
+| ｢a｣
+[exit 0]

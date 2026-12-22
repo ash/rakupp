@@ -5414,6 +5414,11 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // grammar entry points
             if ((m == "parse" || m == "subparse" || m == "parsefile") && (ci->isGrammar || ci->findRule("TOP"))) {
                 bool sub = (m == "subparse");
+                // under 6.e the parse methods leave the caller's `$/` as it was
+                struct SlashKept { Interpreter& in; bool on; bool had; Value was;
+                    ~SlashKept() { if (on) if (Value* s = in.matchVarSlot()) *s = had ? was : Value::nil(); } };
+                Value* const slash0 = sixE() ? matchVarSlot() : nullptr;
+                SlashKept keptSlash{*this, sixE(), slash0 != nullptr, slash0 ? *slash0 : Value::nil()};
                 // the built-in parse behavior (also the `next` candidate for a user override)
                 auto builtinParse = [this, ci, sub](ValueList a) -> Value {
                     std::string startRule = "TOP"; Value actions; long startPos = 0;   // :pos, in characters
