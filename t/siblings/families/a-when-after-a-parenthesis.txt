@@ -1,0 +1,19 @@
+# Class: a statement keyword after `(` is that statement, wherever the parenthesis stands.
+=== when-in-parens
+say (with 1 { (when Int { True }) });
+=== when-in-given
+my $r = do given 5 { (when Int { 'int' }) }; say $r
+=== when-no-match
+given 'x' { my $v = (when Int { 'int' }); say so $v; say 'after' }
+=== when-expression
+given 7 { say (when * > 5 { 'big' }); }; say 'done'
+=== default-in-parens
+say do given 3 { (default { 'def' }) }
+=== if-unless-for
+say (if 1 { 'a' }); say (unless 0 { 'b' }); say (for 1, 2 { $_ * 2 }); say (given 4 { $_ + 1 }); say (without Int { 'w' })
+=== while-in-parens
+my $i = 0; say (while $i < 3 { $i++ })
+=== when-list
+for 1, 'a' { say do { (when Int { 'I' }); 'other' } }
+=== when-in-return
+sub t($_) { return (when 5 { 'five' }) // 'x' }; say t(5)

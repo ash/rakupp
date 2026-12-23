@@ -169,6 +169,14 @@ struct CtWalk {
 };
 
 } // namespace
+// Is there a `(when … { … })` in the expression, outside any block of its own?
+bool holdsWhenTerm(Expr* e) {
+    if (!e || e->kind == NK::BlockExpr) return false;
+    if (e->kind == NK::Unary && static_cast<Unary*>(e)->op == "when") return true;
+    bool any = false;
+    eachChild(e, [&](ExprPtr& c) { any = any || holdsWhenTerm(c.get()); });
+    return any;
+}
 // Every bare name (a type, a constant, an enum's value) the expression mentions
 void bareNamesIn(ExprPtr& e, std::set<std::string>& out) { CtWalk w; w.names = &out; w.expr(e); }
 namespace {

@@ -810,8 +810,11 @@ bool blockTakesLoopCtl(const Value& fn) {
 // whatever kind of block it is. A `given`, a loop or a routine with none passes
 // it on, and with no such block running it is X::ControlFlow (throwSucceed).
 // A `when` statement modifier is an `if` (Parser), so it never counts.
-static bool ownsWhen(const std::vector<StmtPtr>& ss) {
-    for (auto& s : ss) if (s && s->kind == NK::WhenStmt) return true;
+bool holdsWhenTerm(Expr* e);   // CompileTime.cpp: `my $v = (when Int { … })`
+bool ownsWhen(const std::vector<StmtPtr>& ss) {
+    for (auto& s : ss)
+        if (s && (s->kind == NK::WhenStmt || (s->kind == NK::ExprStmt && holdsWhenTerm(static_cast<ExprStmt*>(s.get())->e.get())) ||
+                  (s->kind == NK::ReturnStmt && holdsWhenTerm(static_cast<ReturnStmt*>(s.get())->value.get())))) return true;
     return false;
 }
 static bool whenHome(Block* b) {
@@ -24477,7 +24480,7 @@ static signed char unaryPath(const std::string& op) {
         "return", "return-rw", "last", "next", "redo", "siglit", "symexists",
         "sym!exists", "capture", "decont", "ctx$", "ctx@", "ctx%", "ctx%{}",
         "BEGIN", "do", "lazydo", "stmtseq", "try", "require", "once", "quietly",
-        "gather"};
+        "gather", "when"};
     if (op.rfind("hyper:", 0) == 0) return 0;
     if (op.size() >= 3 && op.front() == '[' && op.back() == ']') return 0;
     if (EARLY.count(op)) return 0;
@@ -25079,6 +25082,17 @@ Value Interpreter::evalUnary(Unary* u) {
             return jumpOutOfValue(tctx(), u, [&] { return runBlockInPlace(be); });
         }
         return jumpOutOfValue(tctx(), u, [&] { return eval(u->operand.get()); });
+    }
+    // `(when COND { … })`: the statement, in the scope it stands in. Matched, it
+    // ends the block around it, so the expression it is part of goes no further
+    if (opEq(u->op, "when")) {
+        ExecContext& tc = tctx();
+        const Expr* const stmt = tc.curStmtExpr;
+        Value v = exec(static_cast<BlockExpr*>(u->operand.get())->body[0].get());
+        tc.curStmtExpr = stmt;
+        if (!tc.givenCtl || stmt == u) return v;
+        tc.givenCtl = 0;
+        throw BreakGivenEx{std::move(tc.givenV), true};
     }
     if (opEq(u->op, "lazydo")) {
         Value a = Value::seq();

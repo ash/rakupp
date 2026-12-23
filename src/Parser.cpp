@@ -349,6 +349,16 @@ ExprPtr Parser::parseParenStmtHead() {
         auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
         e = std::move(u);
     }
+    // `(when COND { … })` / `(default { … })`: matched, it leaves the block it is
+    // written in, as it would without the parentheses, so it gets none of its own
+    if (!e && ((isIdent("when") && peek().kind != Tok::FatArrow && peek().kind != Tok::Comma &&
+                peek().kind != Tok::RParen && !(peek().kind == Tok::LParen && !peek().spaceBefore)) ||
+               (isIdent("default") && peek().kind == Tok::LBrace))) {
+        auto be = std::make_unique<BlockExpr>();
+        be->body.push_back(parseStatement());
+        auto u = std::make_unique<Unary>(); u->op = "when"; u->operand = std::move(be);
+        e = std::move(u);
+    }
     // …and the TOPICALIZERS. They reach here as statements only when
     // they come FIRST — `(EXPR with X)` is the modifier form and is
     // handled below, after the expression — so position tells the two
