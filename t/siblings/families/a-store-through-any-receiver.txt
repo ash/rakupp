@@ -1,0 +1,49 @@
+# `RECEIVER.attr = LIST`: the attribute's own sigil says how the list is stored, whatever
+# expression gives the object (#342), and that expression runs once, before the right side.
+# Class: an accessor assignment asks the object it reached, not the way it was reached.
+=== a-method-receiver
+class G { has @.c is rw = 1, 2 }; class P { has $!g = G.new; method g() { $!g } }; my $p = P.new; $p.g.c = (%(a => 1),); say $p.g.c.raku
+=== a-method-receiver-in-a-sub
+class G { has @.c is rw = 1, 2 }; class P { has $!g = G.new; method g() { $!g } }; sub f { my $p = P.new; $p.g.c = (3, 4, 5); say $p.g.c.raku }; f
+=== a-hash-attribute
+class G { has %.o is rw }; class P { has $!g = G.new; method g { $!g } }; my $p = P.new; $p.g.o = (a => 1, b => 2); say $p.g.o.sort.raku
+=== a-sub-receiver
+class G { has @.c is rw = 1, 2; has %.o is rw }; my $g = G.new; sub get { $g }; get.c = (7, 8); get().o = (x => 1); say $g.c.raku, $g.o.raku
+=== an-element-receiver
+class G { has @.c is rw = 1, 2 }; my @a = G.new, G.new; @a[1].c = (7, 8); my %h = k => G.new; %h<k>.c = (9,); my $i = 0; @a[$i++].c = (5, 6); say @a.map(*.c.raku), %h<k>.c.raku, $i
+=== parens-and-self
+class G { has @.c is rw = 1, 2; method me { self }; method set { self.me.c = (4, 5); self.c.raku } }; my $g = G.new; say $g.set; ($g).c = (6,); say $g.c.raku; (True ?? $g !! Nil).c = (7, 8); say $g.c.raku
+=== with-arguments
+class G { has @.c is rw = 1, 2 }; class P { has @.g = G.new, G.new; method at($i) { @!g[$i] } }; my $p = P.new; $p.at(1).c = (7, 8); $p.at(0).c = 9, 10; say $p.g.map(*.c.raku)
+=== once-and-first
+class G { has @.c is rw; has $.s is rw }; my @e; my $g = G.new; class P { method g { @e.push('recv'); $g } }; sub r { @e.push('value'); (1, 2) }; P.new.g.c = r; P.new.g.s = r; say @e; say $g.c.raku, $g.s.raku
+=== a-scalar-attribute-keeps-an-item
+class G { has $.s is rw }; class P { has $!g = G.new; method g { $!g } }; my $p = P.new; $p.g.s = (1, 2); say $p.g.s.raku; $p.g.s = [3]; say $p.g.s.raku
+=== an-rw-method
+class G { has @!c = 1, 2; method c is rw { @!c }; method show { @!c.raku } }; class P { has $.g = G.new; method h { $!g } }; my $p = P.new; $p.h.c = (3, 4); say $p.g.show
+=== read-only-stays-so
+class G { has @.c = 1, 2; has $.s = 1 }; class P { has $!g = G.new; method g { $!g } }; my $p = P.new; say (try { $p.g.s = 5; 'stored' }) // 'refused'; say $p.g.s
+=== a-typed-attribute
+class G { has Int @.c is rw }; class P { has $!g = G.new; method g { $!g } }; my $p = P.new; $p.g.c = (1, 2); say $p.g.c.raku; say (try { $p.g.c = ('x',); 'stored' }) // 'refused'
+=== a-pair-s-value
+my %h = a => 1; my $n = 0; class H { method p { $n++; %h.pairs[0] } }; H.new.p.value = 2; say %h.raku, $n
+=== op-assign-and-push
+class G { has @.c is rw = 1, 2; has $.n is rw = 1 }; class P { has $!g = G.new; method g { $!g } }; my $p = P.new; $p.g.n += 4; $p.g.c.push(3); $p.g.n++; say $p.g.n, $p.g.c.raku
+=== three-deep
+class G { has @.c is rw }; class Q { has $!g = G.new; method g { $!g } }; class P { has $!q = Q.new; method q { $!q } }; my $p = P.new; $p.q.g.c = (1, 2, 3); say $p.q.g.c.raku; $p.q.g.c = (4, 5); say $p.q.g.c.raku
+=== a-dynamic-name
+class G { has @.c is rw }; class P { has $!g = G.new; method g { $!g } }; my $p = P.new; my $m = 'c'; $p.g."$m"() = (1, 2); say $p.g.c.raku
+=== a-chain-of-accessors
+class G { has @.c is rw; has %.o is rw; has $.s is rw }; class Q { has $.g = G.new }; class P { has $.q = Q.new; method set { self.q.g.c = (1, 2); $!q.g.o = (a => 1); $.q.g.s = (3, 4) } }; my $p = P.new; $p.set; say $p.q.g.raku; $p.q.g.c = 5, 6; say $p.q.g.c.raku
+=== an-accessor-over-a-method
+class G { has @.c is rw }; class B { has $.g = G.new; method g { note 'x'; $!g } }; class P { has $.b = B.new }; my $n = 0; class C is B { has $.k = G.new; method g { $n++; $!k } }; my $p = P.new(b => C.new); $p.b.g.c = (1, 2); say $n, $p.b.k.c.raku
+=== inside-a-module-shape
+module M { class G { has @.c is rw }; class P { has $!g = G.new; method g { $!g } }; our sub go { my $p = P.new; $p.g.c = (1, 2); $p.g.c } }; say M::go().raku
+=== an-element-by-each-subscript
+class G { has @.c is rw; has $.s is rw; has %.o is rw }; my @a = G.new xx 1; my %h = k => G.new; my $i = 0; my $k = 'k'; my $r = @a; @a[$i].c = (1, 2); @a[0].s = (3, 4); $r[0].o = (a => 1); say @a[0].raku; %h{$k}.c = (5,); %h<k>.s = 6; %h{"k"}.o = :b; say %h<k>.raku; say (try { @a[7].c = (1, 2); 'stored' }) // 'refused'
+=== op-assign-runs-the-receiver-once
+class G { has $.n is rw = 1; has @.c is rw = 1, 2 }; my $g = G.new; my $k = 0; class P { method g { $k++; $g } }; sub get() { $k++; $g }; my $p = P.new; $p.g.n += 4; $p.g.n ~= 'x'; get().n = 7; get().n++; $p.g.n //= 3; $p.g.c[0] = 9; $p.g.c[1]++; say $k, $g.n, $g.c.raku
+=== the-pair-of-an-adverb
+my @a = <A B>; my %h = k => 'A'; (@a[0]:p).value = 'a'; (%h<k>:p).value = 'b'; my $i = 1; (@a[$i++]:p).value = 'z'; ((@a[0]:p)).value ~= 'y'; say @a, %h<k>, $i
+=== the-pairs-of-a-list-refuse
+my $l = (1, 2); say (try { $l.pairs[0].value = 9; 'stored' }) // 'refused'; say (try { (1, 2).pairs.head.value = 9; 'stored' }) // 'refused'; say (try { <a b>.Set.pairs[0].value = 0; 'stored' }) // 'refused'; my %h = a => 1; %h.pairs[0].value = 9; say $l, %h<a>

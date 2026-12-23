@@ -14665,44 +14665,56 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         // as one element. Invocant limited to a variable/self so evaluating it here
         // (a second time, cheaply) cannot double a side effect.
         auto* mc = static_cast<MethodCall*>(a->target.get());
-        // …or a CHAIN of plain attribute accessors ending at one (`$c.obj.arr =
-        // …`): each step is a generated accessor, read straight off the object,
-        // so nothing runs twice
-        std::function<bool(Expr*)> plainAccessorChain = [&](Expr* e) -> bool {
-            if (!e) return false;
-            if (e->kind == NK::VarExpr || e->kind == NK::SelfTerm) return true;
+        // …or a CHAIN of generated accessors from one (`$c.obj.arr = …`): each
+        // step is read straight off the object, and nothing of the program's runs.
+        // Such a receiver is resolved by lvalue() below, which names the attribute's sigil.
+        // (`@a[$i]` and `%h<k>` of a plain Array or Hash are read as quietly)
+        auto plainElem = [&](Expr* e) -> bool {
+            auto* ix = static_cast<Index*>(e);
+            if (ix->multiDim || !ix->adverb.empty() || !ix->base || !ix->index || ix->base->kind != NK::VarExpr ||
+                (ix->index->kind != NK::IntLit && ix->index->kind != NK::StrLit && ix->index->kind != NK::VarExpr)) return false;
+            const Value* b = tctx().cur->find(static_cast<VarExpr*>(ix->base.get())->name);
+            return b && (b->t == VT::Array || (b->t == VT::Hash && b->hashKind.empty()));
+        };
+        auto accessorChain = [&](auto&& self, Expr* e, Value& out) -> bool {
+            if (e->kind == NK::VarExpr || e->kind == NK::SelfTerm) { out = eval(e); return true; }
+            if (e->kind == NK::Index && plainElem(e)) { out = eval(e); return true; }
             if (e->kind != NK::MethodCall) return false;
             auto* m2 = static_cast<MethodCall*>(e);
-            return !m2->meta && !m2->hyper && !m2->bang && !m2->methodExpr && m2->args.empty() &&
-                   !m2->mutate && plainAccessorChain(m2->inv.get());
+            if (m2->meta || m2->hyper || m2->bang || m2->methodExpr || !m2->args.empty() || m2->mutate || !m2->inv ||
+                !self(self, m2->inv.get(), out) || out.t != VT::Object || !out.obj() || !out.obj()->cls ||
+                out.obj()->cls->findMethod(m2->method)) return false;
+            const std::string* slot = nullptr;
+            std::string slotBuf;
+            if (!out.obj()->cls->findAccessorAttr(m2->method, slot, slotBuf)) return false;
+            auto it = out.obj()->attrs.find(*slot);
+            Value next = it != out.obj()->attrs.end() ? it->second : Value::any();
+            out = std::move(next);
+            return true;
         };
-        auto accessorValue = [&](Expr* e) -> Value {
-            std::function<Value(Expr*)> go = [&](Expr* x) -> Value {
-                if (x->kind != NK::MethodCall) return eval(x);
-                auto* m2 = static_cast<MethodCall*>(x);
-                Value iv = go(m2->inv.get());
-                if (iv.t != VT::Object || !iv.obj() || !iv.obj()->cls || iv.obj()->cls->findMethod(m2->method))
-                    throw std::runtime_error("not a plain accessor");
-                const std::string* slot = nullptr;
-                std::string slotBuf;
-                if (!iv.obj()->cls->findAccessorAttr(m2->method, slot, slotBuf))
-                    throw std::runtime_error("not a plain accessor");
-                auto it = iv.obj()->attrs.find(*slot);
-                return it != iv.obj()->attrs.end() ? it->second : Value::any();
-            };
-            return go(e);
+        Value chained;
+        const bool simple = !mc->meta && !mc->hyper && !mc->bang && mc->args.empty() && mc->inv;
+        const bool isChain = simple && !mc->methodExpr &&
+                             (mc->inv->kind == NK::Index ? plainElem(mc->inv.get())
+                              : mc->inv->kind == NK::MethodCall && accessorChain(accessorChain, mc->inv.get(), chained));
+        // …any other receiver (`$p.graph.curves = …`, `@g[$i++].c = …`,
+        // `make().c = …`) runs ONCE, before the right side, and the store is
+        // then the same one on a variable that holds what it answered. Only for
+        // a value that shares what is written to it: a store into the copy of
+        // a plain one would be lost, so that takes the general road below.
+        // (`(@a[0]:p).value = …` too: its Pair stands for the element, which only a place keeps)
+        auto adverbed = [](const Expr* e) {
+            while (e && e->kind == NK::ListExpr && static_cast<const ListExpr*>(e)->items.size() == 1) e = static_cast<const ListExpr*>(e)->items[0].get();
+            return e && e->kind == NK::Index && !static_cast<const Index*>(e)->adverb.empty();
         };
-        if (!mc->meta && !mc->hyper && !mc->bang && mc->args.empty() &&
-            mc->inv->kind == NK::MethodCall && plainAccessorChain(mc->inv.get())) {
-            try {
-                Value invv = accessorValue(mc->inv.get());
-                if (invv.t == VT::Object && invv.obj() && invv.obj()->cls) {
-                    const std::string* slot = nullptr;
-                    std::string slotBuf;
-                    const ClassAttr* at = invv.obj()->cls->findAccessorAttr(mc->method, slot, slotBuf);
-                    if (at && (at->sigil == '@' || at->sigil == '%')) sigil = at->sigil;
-                }
-            } catch (...) {}
+        if (simple && !isChain && opEq(a->op, "=") && !adverbed(mc->inv.get()) &&
+            (mc->inv->kind == NK::MethodCall || mc->inv->kind == NK::Call || mc->inv->kind == NK::Index ||
+             mc->inv->kind == NK::Ternary || mc->inv->kind == NK::ListExpr || mc->inv->kind == NK::NameTerm)) {
+            const Value recv = eval(mc->inv.get());
+            if ((recv.t == VT::Object && recv.obj()) || recv.pairLive() || (recv.t == VT::Pair && recv.pairValRO)) {   // (a List's own pairs hold copies, and refuse)
+                const std::string name = mc->methodExpr ? eval(mc->methodExpr.get()).toStr() : mc->method;
+                return rtAccessorAssign(*this, recv, name, rhsValueOf(a));
+            }
         }
         if (!mc->meta && !mc->hyper && !mc->bang && mc->args.empty() &&
             (mc->inv->kind == NK::VarExpr || mc->inv->kind == NK::SelfTerm)) {
@@ -16227,7 +16239,13 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             }
         }
         tctx().lvalueListSlot = false;   // (set by lvalue: see the X::Bind check below)
+        const bool viaAccessor = a->target->kind == NK::MethodCall && targetSigil == '$';
+        if (viaAccessor) g_lvAttrSigil = 0;
         Value* lv = lvalue(a->target.get());
+        if (viaAccessor && (g_lvAttrSigil == '@' || g_lvAttrSigil == '%')) {   // an `@.a` or `%.h`: a list store
+            targetSigil = g_lvAttrSigil;
+            if (!containerAssign) sigil = targetSigil;
+        }
         // a typed array the store may have grown (undone on refusal)
         Value* growBase = nullptr;
         size_t growSize = 0;

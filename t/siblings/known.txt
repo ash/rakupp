@@ -781,7 +781,6 @@ junctions-built-threaded-collapsed/tags-interned-many
 junctions-built-threaded-collapsed/values-negated-and-other-ops
 quanthash-variables-and-views/the-values-of-a-map
 a-chain-read-whole-is-the-loop-it-means/divide-by-zero
-operands-run-left-to-right/acc-asg
 operands-run-left-to-right/code-call
 operands-run-left-to-right/op-rev
 operands-run-left-to-right/op-revcat
@@ -804,3 +803,4 @@ a-declaration-s-initialiser-names-it/in-a-string
 a-declaration-s-initialiser-names-it/in-a-while-condition
 a-declaration-s-initialiser-names-it/list-declaration
 a-declaration-s-initialiser-names-it/returned
+a-store-through-any-receiver/an-rw-method

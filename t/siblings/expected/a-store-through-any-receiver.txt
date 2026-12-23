@@ -1,0 +1,82 @@
+=== a-method-receiver
+| [{:a(1)},]
+[exit 0]
+=== a-method-receiver-in-a-sub
+| [3, 4, 5]
+[exit 0]
+=== a-hash-attribute
+| (:a(1), :b(2)).Seq
+[exit 0]
+=== a-sub-receiver
+| [7, 8]{:x(1)}
+[exit 0]
+=== an-element-receiver
+| ([5, 6] [7, 8])[9]1
+[exit 0]
+=== parens-and-self
+| [4, 5]
+| [6]
+| [7, 8]
+[exit 0]
+=== with-arguments
+| ([9, 10] [7, 8])
+[exit 0]
+=== once-and-first
+| [recv value recv value]
+| [1, 2]$(1, 2)
+[exit 0]
+=== a-scalar-attribute-keeps-an-item
+| $(1, 2)
+| $[3]
+[exit 0]
+=== an-rw-method
+| [3, 4]
+[exit 0]
+=== read-only-stays-so
+| refused
+| 1
+[exit 0]
+=== a-typed-attribute
+| Array[Int].new(1, 2)
+| refused
+[exit 0]
+=== a-pair-s-value
+| {:a(2)}1
+[exit 0]
+=== op-assign-and-push
+| 6[1, 2, 3]
+[exit 0]
+=== three-deep
+| [1, 2, 3]
+| [4, 5]
+[exit 0]
+=== a-dynamic-name
+| [1, 2]
+[exit 0]
+=== a-chain-of-accessors
+| G.new(c => [1, 2], o => {:a(1)}, s => $(3, 4))
+| [5, 6]
+[exit 0]
+=== an-accessor-over-a-method
+| 1[1, 2]
+[exit 0]
+=== inside-a-module-shape
+| [1, 2]
+[exit 0]
+=== an-element-by-each-subscript
+| G.new(c => [1, 2], s => $(3, 4), o => {:a(1)})
+| G.new(c => [5], s => 6, o => {:b(Bool::True)})
+| refused
+[exit 0]
+=== op-assign-runs-the-receiver-once
+| 78[9, 3]
+[exit 0]
+=== the-pair-of-an-adverb
+| [ay z]b2
+[exit 0]
+=== the-pairs-of-a-list-refuse
+| refused
+| refused
+| refused
+| (1 2)9
+[exit 0]

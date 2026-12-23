@@ -609,7 +609,7 @@ Value rtAotAttrAssign(Interpreter& I, const Value& self, Expr* node, const char*
 // RT.accessorRef does not — a `%` or `@` attribute takes a container
 // assignment, a typed one checks the value, an `is rw` method (`.calc`, an
 // Array's `.tail`) hands out the container it returns.
-Value rtAccessorAssign(Interpreter& I, Value& inv, const std::string& name, Value v) {
+Value rtAccessorAssign(Interpreter& I, const Value& inv, const std::string& name, Value v) {
     static std::mutex mu;
     static std::map<std::string, std::unique_ptr<Assign>> nodes;   // one per method name, kept for good
     Assign* as;

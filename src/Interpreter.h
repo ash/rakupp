@@ -3146,6 +3146,7 @@ public:
     // exported into it (#112). A usage exit's status; -1 when there is none or it ran.
     int runImportedMain();
     Value& accessorRef(Value& base, const std::string& name); // $obj.accessor lvalue (used by codegen)
+    Value& accessorRef(Value&& base, const std::string& name) { return accessorRef(base, name); } // (…of an object a call answered: the slot is the object's)
     Value postfixIPub(Value v) { return postfixI(std::move(v)); } // postfix:<i> (used by codegen)
     void rtUse(const std::string& module, const std::string& arg = "",
                bool isNo = false,
@@ -7123,7 +7124,7 @@ Value rtSiteMethod(Interpreter& I, MethodCall* site, const Value& inv, ValueList
 ClassDecl* rtClassDecl(const char* name, int line, const char* parent, bool parentIsDoes, std::initializer_list<const char*> extraParents,
                        std::initializer_list<const char*> roles, std::initializer_list<const char*> methods);
 // `$obj.name = v` (native codegen): through the interpreter's own assignment (AotModules.cpp)
-Value rtAccessorAssign(Interpreter& I, Value& inv, const std::string& name, Value v);
+Value rtAccessorAssign(Interpreter& I, const Value& inv, const std::string& name, Value v);
 void nativeAttrWidth(Value& v, const std::string& ty);   // a sized native attribute's value, at its width (MethodCallPart3.cpp)
 Value nativeArrayAtWidth(Interpreter& I, Value v);       // …and a native array attribute's elements
 // What a `for` iterates (native codegen): an ITEMIZED list — `for $x` with an

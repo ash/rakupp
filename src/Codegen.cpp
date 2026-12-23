@@ -4929,6 +4929,7 @@ struct Codegen {
         if (star && !use) return "rtIndexRefW(" + base + ", " + exArg(ix->index.get()) + ")";
         return elemCall(use, base, star ? exArg(ix->index.get()) : ex(ix->index.get()), ix->isHash, cesc(elemName(ix)), stepOp.empty() ? "" : cesc(stepOp), !calm(ix->index.get()) && calm(ix->base.get()));
     }
+    std::string receiverExpr(MethodCall* mc) { return mc->inv->kind == NK::MethodCall || mc->inv->kind == NK::Call ? ex(mc->inv.get()) : lvalueExpr(mc->inv.get()); }   // of an accessor store: a call only answers the object, and needs no place
     std::string lvalueExpr(Expr* e) {
         // only the outermost place a step resolves is the one it writes
         const std::string stepOp = std::exchange(stepOp_, std::string()); const char use = std::exchange(elemUse_, 0);   // ('=' an assignment, 'w' op= and steps)
@@ -4999,7 +5000,7 @@ struct Codegen {
                 const std::string nm = mc->methodExpr
                     ? "(" + ex(mc->methodExpr.get()) + ").toStr()"
                     : cesc(mc->method);
-                return "RT.accessorRef(" + lvalueExpr(mc->inv.get()) + ", " + nm + ")";
+                return "RT.accessorRef(" + receiverExpr(mc) + ", " + nm + ")";
             }
         }
         unsupported("assignment to this target");
@@ -5497,8 +5498,7 @@ struct Codegen {
         if (a->op == "=" && tgt->kind == NK::MethodCall && !moduleMode_) {   // (the interpreter's own store: rtAccessorAssign)
             auto* mc = static_cast<MethodCall*>(tgt);
             if (!mc->mutate && !mc->hyper && !mc->meta && mc->args.empty())
-                return inOrder("rtAccessorAssign(RT, \1, \2, \3)", {lvalueExpr(mc->inv.get()),
-                               mc->methodExpr ? "(" + ex(mc->methodExpr.get()) + ").toStr()" : cesc(mc->method), rhs});
+                return inOrder("rtAccessorAssign(RT, \1, \2, \3)", {receiverExpr(mc), mc->methodExpr ? "(" + ex(mc->methodExpr.get()) + ").toStr()" : cesc(mc->method), rhs});
         }
         if (a->op == "=") return usePlace(tgt, '=') + " = " + coerceFor(tgt, rhs, a->value.get());
         std::string binop = a->op.substr(0, a->op.size() - 1);  // strip '='
