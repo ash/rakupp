@@ -1,0 +1,18 @@
+#?args -I ../lib
+# Class: `require` binds what its list names, and never runs the module's `sub EXPORT`.
+=== list
+require Deck <&run-deck>; say run-deck()
+=== in-a-routine
+sub open-it { require Deck <&run-deck>; run-deck() }; say open-it(); say open-it()
+=== indirect
+my $n = 'Deck'; require ::($n) <&run-deck>; say run-deck()
+=== no-list
+require Deck; say ::('Deck').^name; say MY::<&run-deck>:exists
+=== missing-name
+use lib '../lib'; say (try { require Deck <&nope>; 1 }) // $!.^name
+=== use-does-run-it
+use Deck; say Model
+=== export-that-takes-names
+require Names <&own>; say own(); say MY::<&made>:exists
+=== use-with-names
+use Names 'x', 'y'; say made()

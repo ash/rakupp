@@ -4430,8 +4430,8 @@ public:
     // `use Foo::Bar` -> compile lib file into global scope. `quiet` suppresses the
     // not-found warning: a runtime `require` reports failure by THROWING instead
     // (so `try require ::($m)` is silent, as in Rakudo).
-    // `requireForm` marks the `require` spellings: Rakudo runs no `sub EXPORT`
-    // for them, so a failing EXPORT stays a warning there instead of failing
+    // `requireForm` marks the `require` spellings, which run no `sub EXPORT`:
+    // they bind what their own list names, and a failing EXPORT cannot fail
     // the load as it does for `use`/`need`.
     // see eval(): the first of an element assignment's two subscript evaluations
     // parks its result here so the second one does not re-run the user's code.

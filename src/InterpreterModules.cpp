@@ -1369,7 +1369,7 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
             }
         }
         auto it = moduleExportSubs_.find(name);
-        if (doImport && it != moduleExportSubs_.end()) {
+        if (doImport && !requireForm && it != moduleExportSubs_.end()) {   // (Rakudo runs no `sub EXPORT` for a `require`)
             ValueList eargs;
             for (auto& s : importArgs) eargs.push_back(Value::str(s));
             for (auto& v : useExtra) eargs.push_back(v);
@@ -1413,10 +1413,10 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                 //    implementations of that dist patch Rakudo compiler
                 //    internals; rakupp supplies the `:if` adverb natively, so
                 //    the noise would only pollute every dependent's test log.
-                // 3. `require` (the quiet caller, and the bareword form) —
-                //    Rakudo does not run a module's EXPORT for `require` AT
-                //    ALL, in any of its three spellings; measured. rakupp does,
-                //    so a throw here would fail a load Rakudo completes.
+                // 3. a quiet caller, which reports a failed load in its own
+                //    way. (`require` never gets here: no spelling of it runs
+                //    a module's EXPORT, in Rakudo or here. It binds the names
+                //    its own list asks for.)
                 const std::string exType =
                     e.payload.t == VT::Type ? e.payload.s.copyText()
                   : (e.payload.t == VT::Object && e.payload.obj() && e.payload.obj()->cls)
@@ -2082,7 +2082,7 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                 it = moduleEnv->vars.end();
             if (it != moduleEnv->vars.end() && it->second.t == VT::Code)
                 moduleExportSubs_[name] = it->second;   // for repeat `use`s
-            if (doImport && it != moduleEnv->vars.end() && it->second.t == VT::Code) {
+            if (doImport && !requireForm && it != moduleEnv->vars.end() && it->second.t == VT::Code) {
                 ValueList eargs;
                 for (auto& s : importArgs) eargs.push_back(Value::str(s));
                 for (auto& v : useExtra) eargs.push_back(v);

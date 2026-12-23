@@ -1,0 +1,28 @@
+=== list
+| ran
+[exit 0]
+=== in-a-routine
+| ran
+| ran
+[exit 0]
+=== indirect
+| ran
+[exit 0]
+=== no-list
+| Deck
+| False
+[exit 0]
+=== missing-name
+| X::Import::MissingSymbols
+[exit 0]
+=== use-does-run-it
+| 42
+[exit 0]
+=== export-that-takes-names
+| own
+| False
+[exit 0]
+=== use-with-names
+| EXPORT x y
+| made for 2
+[exit 0]
