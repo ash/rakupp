@@ -8118,6 +8118,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return out;
         }
     }
+    if (inv.t == VT::Object || inv.t == VT::Type)
+        if (auto listed = iterableAnswer(inv, m.s, args, rwArgs)) return listed;
     // universal
     bool isFH = (inv.t == VT::Hash && inv.hashKind == "FileHandle");
     // An object deriving the BUILTIN IO::Handle is a handle, not a Mu that

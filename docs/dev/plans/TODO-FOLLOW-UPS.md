@@ -82,6 +82,22 @@ moves to [TODO.md](TODO.md).
   search found nothing until 0e44c5a6 made a user group list the engine's
   candidates too. Done when B is refused as in Rakudo and b-count is 9;
   size it with the TODO.md item, which is the same chain.
+- [ ] **`flat` and `*@a` keep an Iterable object whole** (found 2026-12-23
+  fixing issue #341). Rakudo opens one that is not in a Scalar:
+
+  ```raku
+  class C does Iterable { method iterator { (1, 2).iterator } }
+  my \c = C.new; my $c = C.new;
+  say flat(c, 3);                        # (C.new 3), Rakudo (1 2 3)
+  say flat($c, 3);                       # (C.new 3) in both
+  for C { .print }                       # C, Rakudo 12
+  ```
+
+  An object read from a `$` carries no mark that it was (`itemized` is kept
+  for lists and hashes), so the two calls look the same to `flat`. Done when
+  an argument says whether it came out of a Scalar, and slurpySpread,
+  slurpyLoneIterable and the `flat` routine open the ones that did not;
+  sibling probe an-iterable-iterates-itself/for-and-flat.
 - [ ] **Two enums of one short name are one type** (found 2026-12-23 fixing
   issue #319). An enum's value carries the name it was declared with, without
   its package, so the smartmatch cannot tell two of them apart:

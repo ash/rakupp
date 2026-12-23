@@ -1629,6 +1629,35 @@ std::optional<Value> Interpreter::enumHowMethod(const MName& m, ValueList& args)
     return std::nullopt;
 }
 
+// The list methods an object with an `iterator` of its own answers from that
+// iterator, as Any's and Iterable's do in Rakudo: `.map`, `.skip`, `.sum` ask
+// `self.iterator`, while `.list`, `.elems`, `.reverse`, `.join` and `.kv` take
+// the invocant as ONE item. A class is asked as its instances are, where the
+// method does not need a defined invocant. The answer is read as the iterator
+// goes, so an endless one has a `.head`.
+std::optional<Value> Interpreter::iterableAnswer(const Value& inv, const std::string& m, ValueList& args, const std::vector<ExprPtr>* rwArgs) {
+    enum { Any = 1, Defined = 2, Role = 4 };   // for a class too; for an instance only; for one that does Iterable only
+    static const std::unordered_map<std::string, int> kHow = {
+        {"Seq", Any}, {"map", Any}, {"grep", Any}, {"unique", Any}, {"squish", Any}, {"repeated", Any}, {"skip", Any},
+        {"nodemap", Any}, {"deepmap", Any}, {"duckmap", Any},
+        {"sort", Defined}, {"first", Defined}, {"head", Defined}, {"tail", Defined}, {"batch", Defined},
+        {"rotor", Defined}, {"sum", Defined}, {"min", Defined}, {"max", Defined}, {"minmax", Defined},
+        {"collate", Defined}, {"pairup", Defined}, {"toggle", Defined}, {"slice", Defined},
+        {"classify", Any | Role}, {"lazy", Any | Role}, {"hyper", Any | Role}, {"race", Any | Role},
+        {"flat", Defined | Role}, {"Set", Defined | Role}, {"SetHash", Defined | Role}, {"Bag", Defined | Role},
+        {"BagHash", Defined | Role}, {"Mix", Defined | Role}, {"MixHash", Defined | Role}};
+    const auto how = kHow.find(m);
+    if (how == kHow.end()) return std::nullopt;
+    ClassInfo* c = nullptr;
+    if (inv.t == VT::Object && inv.obj() && !inv.obj()->hasBoxed) c = inv.obj()->cls.get();
+    else if (inv.t == VT::Type && (how->second & Any))
+        if (auto it = classes_.find(inv.s); it != classes_.end()) c = it->second.get();
+    if (!c || !c->findMethod("iterator") || c->findMethod(m) || c->delegatedNames.count(m)) return std::nullopt;
+    if ((how->second & Role) && !isIterableObj(inv)) return std::nullopt;
+    Value seq = methodCall(Value::typeObj("Seq"), "new", ValueList{methodCall(inv, "iterator", {})});
+    return m == "Seq" ? seq : methodCall(seq, m, args, rwArgs);
+}
+
 std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& m,
                                                  ValueList& args,
                                                  const std::vector<ExprPtr>* rwArgs) {

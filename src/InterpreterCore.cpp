@@ -29985,7 +29985,7 @@ bool Interpreter::composeArrayItem(Value& a, Value v, ComposerItem it, bool lone
         // one-arg rule, and only for a class that says it is Iterable.
         if (!callSpread && one && !isHyper &&
             v.t == VT::Object && v.obj() && v.obj()->cls &&
-            v.obj()->cls->findMethod("iterator")) {
+            v.obj()->cls->findMethod("iterator") && isIterableObj(v)) {
             Value src = iterationSourceOf(v);
             if (src.t == VT::Array && src.arr() && !src.itemized) {
                 for (auto& x : *src.arr()) a.arr()->push_back(x);

@@ -1,0 +1,87 @@
+=== role-type-object
+| ().Seq
+| ().Seq
+[exit 0]
+=== class-instance
+| (1, 2, 3).Seq
+| (C.new,)
+| (C.new,)
+| [C.new,]
+| 1
+[exit 0]
+=== class-type-object
+| (1, 2, 3).Seq
+| (C,)
+[exit 0]
+=== methods
+| (4 2 3)
+| (1 2 3)
+| (3 2)
+| 3
+| C<ADDR>
+| (C.new)
+[exit 0]
+=== for-and-flat
+| 12
+| (1 2 3)
+| [1 2]
+[exit 1 ?]
+=== own-seq-kept
+| mine
+[exit 0]
+=== gather-iterator
+| (1, 2).Seq
+| 2
+[exit 0]
+=== custom-iterator
+| (0, 1, 2).Seq
+| (C.new,)
+| slip(C.new,)
+[exit 0]
+=== with-positional
+| (5, 6).Seq
+| (5, 6).Seq
+[exit 0]
+=== iterator-counted
+| $((1, 2).Seq)
+| 1
+[exit 0]
+=== numbers-and-chunks
+| 7131..3
+| (1 2)
+| ((3 1) (1 2))
+| ((3 1) (1 2))
+| (1)
+| 2
+[exit 0]
+=== class-methods
+| (4 2 2 3)
+| (1 1)
+| (3 1 2)
+| (1 2)
+| 1
+| (C)
+[exit 0]
+=== without-the-role
+| 4
+| (4 2)
+| 1
+| (3 1)
+| [D.new]
+[exit 0]
+=== endless
+| (0 1 2)
+| 6
+| (0 2 4)
+[exit 0]
+=== own-methods-win
+| own
+| mapped
+| 2
+[exit 0]
+=== one-in-an-array
+| [C.new,]
+| [C,]
+| [C.new,]
+| 1
+[exit 0]

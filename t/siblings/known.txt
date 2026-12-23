@@ -805,3 +805,4 @@ a-declaration-s-initialiser-names-it/list-declaration
 a-declaration-s-initialiser-names-it/returned
 a-store-through-any-receiver/an-rw-method
 a-return-type-named-in-its-package/two-enums
+an-iterable-iterates-itself/for-and-flat

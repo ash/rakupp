@@ -3514,6 +3514,8 @@ public:
     Value wrapBuiltinMethod(const std::string& type, const std::string& name, const Value& wrapper); // `.wrap` of a core method
     // What an object contributes when assigned to a `%` container: its own
     // `.list`/`.iterator` (declared or `handles`-delegated), if it has one.
+    bool isIterableObj(const Value& v);
+    std::optional<Value> iterableAnswer(const Value& inv, const std::string& m, ValueList& args, const std::vector<ExprPtr>* rwArgs);
     bool objListItems(const Value& v, ValueList& out);
     // A Proxy read as a VALUE answers its FETCH. See the definition in InterpreterCalls.cpp.
     Value deproxy(Value v);

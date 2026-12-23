@@ -1,0 +1,33 @@
+# Class: an object that does Iterable gives its own `iterator`'s values to every list-making method.
+=== role-type-object
+role Foo does Iterable { method iterator { Empty.iterator } }; say Foo.Seq.raku; say Foo.new.Seq.raku
+=== class-instance
+class C does Iterable { method iterator { (1, 2, 3).iterator } }; my $c = C.new; say $c.Seq.raku; say $c.list.raku; say $c.List.raku; say $c.Array.raku; say $c.elems
+=== class-type-object
+class C does Iterable { method iterator { (1, 2, 3).iterator } }; say C.Seq.raku; say C.list.raku
+=== methods
+class C does Iterable { method iterator { (3, 1, 2).iterator } }; my $c = C.new; say $c.map(* + 1); say $c.sort; say $c.grep(* > 1); say $c.head; say $c.join('-'); say $c.reverse
+=== for-and-flat
+class C does Iterable { method iterator { (1, 2).iterator } }; my \c = C.new; for c { print $_ }; say ''; say flat(c, 3); my @a = c; say @a; say [+] c
+=== own-seq-kept
+class C does Iterable { method iterator { (1, 2).iterator }; method Seq { 'mine' } }; say C.new.Seq
+=== gather-iterator
+class C does Iterable { method iterator { gather { take 1; take 2 }.iterator } }; say C.new.Seq.raku; say C.new.Seq.elems
+=== custom-iterator
+class I does Iterator { has $.n = 0; method pull-one { $!n < 3 ?? $!n++ !! IterationEnd } }; class C does Iterable { method iterator { I.new } }; say C.new.Seq.raku; say C.new.list.raku; say C.new.Slip.raku
+=== with-positional
+class C does Iterable does Positional { method iterator { (5, 6).iterator } }; say C.new.Seq.raku; my @b := C.new; say @b.Seq.raku
+=== iterator-counted
+my $n = 0; class C does Iterable { method iterator { $n++; (1, 2).iterator } }; my $s = C.new.Seq; say $s.raku; say $n
+=== numbers-and-chunks
+class C does Iterable { method iterator { (3, 1, 1, 2).iterator } }; my $c = C.new; say $c.sum, $c.min, $c.max, $c.minmax; say $c.skip(2); say $c.batch(2); say $c.rotor(2); say $c.repeated; say $c.Bag{1}
+=== class-methods
+class C does Iterable { method iterator { (3, 1, 1, 2).iterator } }; say C.map(* + 1); say C.grep(1); say C.unique; say C.skip(2); say C.elems; say C.head
+=== without-the-role
+class D { method iterator { (3, 1).iterator } }; say D.new.sum; say D.new.map(* + 1); say D.new.flat.elems; say D.Seq; say [D.new].raku
+=== endless
+class I does Iterator { has $.n = 0; method pull-one { $!n++ } }; class C does Iterable { method iterator { I.new } }; say C.new.head(3); say C.new.first(* > 5); say C.new.map(* * 2)[^3]
+=== own-methods-win
+class C does Iterable { method iterator { (1, 2).iterator }; method sum { 'own' }; method map(&f) { 'mapped' } }; say C.new.sum; say C.new.map({ 1 }); say C.new.max
+=== one-in-an-array
+class C does Iterable { method iterator { (1, 2).iterator } }; say [C.new, ].raku; say [C,].raku; my @a; @a.push(C.new); say @a.raku; say @a.elems

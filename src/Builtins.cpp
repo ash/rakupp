@@ -2513,7 +2513,8 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
                 if (!v.isList && v.arr()->size() == 1 &&
                     ((*v.arr())[0].t == VT::Range || ((*v.arr())[0].t == VT::Array && !isEnumTypeObject((*v.arr())[0]) &&
                                                       !isJunction((*v.arr())[0])) ||
-                     ((*v.arr())[0].t == VT::Hash && ((*v.arr())[0].hashKind.empty() || (*v.arr())[0].hashKind == "Map"))))   // (a Set, a Date, a Pod block is no list)
+                     ((*v.arr())[0].t == VT::Hash && ((*v.arr())[0].hashKind.empty() || (*v.arr())[0].hashKind == "Map")) ||   // (a Set, a Date, a Pod block is no list)
+                     (g_revInterp && g_revInterp->isIterableObj((*v.arr())[0]))))   // (an object of a class that is Iterable, or the class)
                     o += ",";
                 seen.erase(v.arr());
             }
@@ -10315,24 +10316,14 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
                 return grammarParse(c, "", /*subparse=*/false, m, Value());
             }
     }
-    // An ITERABLE object answers the list methods that Rakudo's Iterable role
-    // supplies, by running its own `.iterator`: `glob('*.md').sort` works because
-    // IO::Glob `does Iterable`. Deliberately NOT the whole list surface — Rakudo
-    // splits it, and `.list`/`.elems`/`.reverse`/`.join`/`.kv` on an Iterable
-    // object mean the invocant AS ONE ITEM (checked against Rakudo, one by one).
+    // (an object that only says how it lists: MethodCallPart2's iterableAnswer took the rest)
     if (inv.t == VT::Object && inv.obj() && inv.obj()->cls) {
-        static const std::set<std::string> kIterableMethods = {
-            "sort", "map", "grep", "first", "head", "tail", "unique", "squish",
-            "Seq", "flat" };
-        if (kIterableMethods.count(m)) {
-            bool iterable = inv.obj()->cls->findMethod("iterator") != nullptr;
-            for (ClassInfo* c = inv.obj()->cls.get(); c && !iterable; c = c->parent.get())
-                if (c->doesRole("Iterable")) iterable = true;
-            ValueList items;
-            if (iterable && objListItems(inv, items)) {
-                Value lst = Value::array(); lst.isList = true; *lst.arr() = std::move(items);
-                return methodCall(lst, m, args, rwArgs);
-            }
+        const bool lists = m == "sort" || m == "map" || m == "grep" || m == "first" || m == "head" || m == "tail" ||
+                           m == "unique" || m == "squish" || m == "Seq" || m == "flat";
+        ValueList items;
+        if (lists && isIterableObj(inv) && objListItems(inv, items)) {
+            Value lst = Value::array(); lst.isList = true; *lst.arr() = std::move(items);
+            return methodCall(lst, m, args, rwArgs);
         }
     }
     // A user class deriving the BUILTIN IO::Handle (no ClassInfo behind it)

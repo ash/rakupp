@@ -4213,6 +4213,16 @@ Value Interpreter::evalTakeRw(Call* c) {
     return gatherTake(one, proxy);
 }
 
+// An object of a user class that does Iterable, or such a class itself.
+bool Interpreter::isIterableObj(const Value& v) {
+    const ClassInfo* c = nullptr;
+    if (v.t == VT::Object && v.obj()) c = v.obj()->cls.get();
+    else if (v.t == VT::Type && !classes_.empty())
+        if (auto it = classes_.find(v.s); it != classes_.end()) c = it->second.get();
+    for (; c; c = c->parent.get()) if (c->doesRole("Iterable")) return true;
+    return false;
+}
+
 bool Interpreter::objListItems(const Value& v, ValueList& out) {
     if (v.t != VT::Object || !v.obj() || !v.obj()->cls) return false;
     std::string which;
