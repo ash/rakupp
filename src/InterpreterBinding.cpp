@@ -6921,9 +6921,15 @@ Value rtSlurpyPos(Interpreter& I, const ValueList& a, size_t from, bool boxed, c
         for (auto& e : *o.arr()) if (e.natBits()) dropNativeTags(e);
     return o;
 }
-Value rtSlurpyNamed(const ValueList& a) {
+// The named arguments the parameters before `*%rest` did not take. Each entry of
+// `taken` is one parameter's keys in lookup order: it took the first one passed.
+Value rtSlurpyNamed(const ValueList& a, std::initializer_list<std::initializer_list<const char*>> taken) {
     Value o = Value::makeHash();
     for (auto& v : a) if (isNamedArg(v)) (*o.hash())[v.s] = v.pairVal() ? *v.pairVal() : Value::any();
+    if (!o.hash()->empty())
+        for (auto& keys : taken)
+            for (const char* k : keys)
+                if (rtHasNamed(a, k)) { o.hash()->erase(k); break; }
     return o;
 }
 // `my %h = …` / `%( … )` / `{ … }` for native codegen. ONE definition of what a

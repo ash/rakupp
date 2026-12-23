@@ -4976,12 +4976,16 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
         }
     }
     // `:a(:$b)` given both names binds the innermost, and the others are
-    // nobody's: unexpected, or a slurpy hash's (Rakudo)
+    // nobody's: unexpected, or a slurpy hash's (Rakudo). A slurpy hash gets
+    // what the named parameters BEFORE it did not take: `(*%r, :$a)` has the
+    // `a` in both.
+    std::set<std::string> taken;
     auto passedName = [&](const Param& p, const std::string& bare) {
         auto it = p.aliasBoth && p.name.size() > 1 ? named.find(p.name.substr(1)) : named.end();
         for (size_t k = p.aliasKeys.size(); k-- > 0;)
             if (it == named.end()) it = named.find(p.aliasKeys[k]); else explicitNamed.erase(p.aliasKeys[k]);
         if (it == named.end()) it = named.find(bare); else if (it->first != bare) explicitNamed.erase(bare);
+        if (hasNamedSlurpy && it != named.end()) taken.insert(it->first);
         return it;
     };
     // A default value is evaluated in the param scope being built, so it can refer
@@ -5137,7 +5141,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
         else if (p.slurpy) {
             if (p.sigil == '%') {
                 Value h = Value::makeHash();
-                for (auto& kv : named) if (!explicitNamed.count(kv.first)) (*h.hash())[kv.first] = kv.second;
+                for (auto& kv : named) if (!taken.count(kv.first)) (*h.hash())[kv.first] = kv.second;
                 if (p.isCopy) for (auto& kv : *h.hash()) kv.second.readonly = kv.second.immutableBind = false;
                 env->define(slotName(p, pidx), h);
                 // `submethod BUILD(*%!f)` — an ATTRIBUTIVE slurpy writes through to
@@ -6800,11 +6804,11 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         for (auto& a : args) {
             if (!isNamedArg(a)) continue;
             bool claimed = false;
-            for (auto& q : params)
-                if (q.named && !q.slurpy && !q.name.empty() &&
+            for (const Param* qp = params.data(); qp != &p && !claimed; qp++)   // (by a parameter before it)
+                if (const Param& q = *qp; q.named && !q.slurpy && !q.name.empty() &&
                     (q.name.substr(1) == a.s || q.namedKey == a.s ||
                      std::find(q.aliasKeys.begin(), q.aliasKeys.end(), a.s) != q.aliasKeys.end()))
-                    { claimed = true; break; } // renames and aliases claim too, as bindParams knows
+                    claimed = true; // renames and aliases claim too, as bindParams knows
             if (!claimed) (*h.hash())[a.s] = a.pairVal() ? *a.pairVal() : Value::boolean(true);
         }
         auto env = makeSlabShared<Env>(); env->parent = whereScope;

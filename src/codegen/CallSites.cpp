@@ -10,6 +10,8 @@
 // each call methodCall's general path (raku-bench, 2026-12-22: a `.new` cost
 // 2.6x the interpreter's instructions, an accessor 7.5x).
 #include "../Ast.h"
+#include "../CodegenElem.h"
+#include <algorithm>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -46,4 +48,17 @@ std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::s
            std::to_string(m->args.size()) + "); return __s; }()), \1";
 }
 
+// `:x(:$v)` answers x and v, and `:x(:y(:z($a)))` all three: given several, the
+// innermost wins, as in the interpreter's binder (passedName). `:x($v)` renames,
+// so there the variable's own name does not answer.
+std::vector<std::string> namedParamKeys(const Param& p) {
+    const bool twigil = p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.');
+    const std::string bare = twigil ? p.name.substr(2) : p.name.size() > 1 ? p.name.substr(1) : "";
+    std::vector<std::string> keys;
+    auto add = [&](const std::string& k) { if (std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k); };
+    if (p.aliasBoth && !bare.empty()) add(bare);
+    for (size_t k = p.aliasKeys.size(); k-- > 0;) add(p.aliasKeys[k]);
+    add(p.namedKey.empty() ? bare : p.namedKey);
+    return keys;
+}
 }  // namespace rakupp

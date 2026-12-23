@@ -1,0 +1,33 @@
+# `*%rest` gets the named arguments no other parameter took. Compiled code gave it all of them.
+# Class: a slurpy hash gets what the named parameters written before it did not take, whatever
+# spelling they answer to. One written after it takes nothing away: `(*%r, :$a)` has `a` in both.
+=== sub
+sub f(:$a, *%r) { say $a.raku, %r.sort.raku }; f(a => 1, b => 2); f(b => 2); f(:a, :c(1), :d(2))
+=== required-default-typed
+sub f(:$a!, :$b = 5, Int :$c, *%r) { say $a, $b, $c.raku, %r.sort.raku }; f(a => 1, c => 3, z => 9); f(a => 1, b => 2, y => 8)
+=== renamed
+sub f(:x($v), *%r) { say $v.raku, %r.sort.raku }; f(x => 1, v => 2); f(v => 2)
+=== aliased
+sub f(:x(:$v), *%r) { say $v.raku, %r.sort.raku }; f(x => 1, q => 2); f(v => 2, q => 3); f(x => 1, v => 2)
+=== nested-aliases
+sub f(:x(:y(:z($v))), *%r) { say $v.raku, %r.sort.raku }; f(x => 1, q => 2); f(y => 1); f(z => 1)
+=== containers
+sub f(:@a, :%h, :&c, *%r) { say @a.raku, %h.raku, &c.defined, %r.sort.raku }; f(a => [1], h => %(k => 1), c => { 1 }, d => 4)
+=== passed-on
+sub f(:$a, *%r) { say $a, %r.sort.raku }; sub g(:$n!, *%r) { f(|%r, a => $n); say %r.elems }; g(n => 1, c => 3)
+=== method-and-its-own-slurpy
+class C { method m(:$a, *%r) { say $a, %r.sort.raku }; method o(:$a) { say $a, %_.sort.raku } }; C.new.m(a => 1, b => 2); C.new.o(a => 1, b => 2)
+=== block-and-pointy
+my &p = -> :$a, *%r { say $a, %r.sort.raku }; p(a => 1, b => 2); my &b = { say $:a, %_.sort.raku }; b(a => 1, b => 2)
+=== slurpy-first
+sub f(*%r, :$a) { say $a.raku, %r.sort.raku }; f(a => 1, b => 2); sub g(*@p, *%r, :$a) { say @p, $a, %r.sort.raku }; g(1, 2, a => 3, b => 4)
+=== attributive
+class C { has $.a; has %.o; method m(:$!a, *%!o) { self } }; my $c = C.new.m(a => 1, b => 2); say $c.a, $c.o.sort.raku
+=== multi
+multi f(:$a!, *%r) { say 'a', $a, %r.sort.raku }; multi f(:$b!, *%r) { say 'b', $b, %r.sort.raku }; f(a => 1, c => 2); f(b => 1, c => 2)
+=== in-the-middle
+sub f(:$a, *%r, :$b, :$c = %r.elems) { say %r.sort.raku, $a, $b, $c }; f(a => 1, b => 2, d => 3); f(b => 1)
+=== where-on-the-slurpy
+multi f(:$a, *%r where { !.elems }) { say 'none', $a }; multi f(:$a, *%r where { .elems }) { say 'some', %r.sort.raku }; f(a => 1); f(a => 1, b => 2)
+=== placeholder-block
+my &b = { say $:a, $:c, %_.sort.raku }; b(a => 1, b => 2, c => 3)

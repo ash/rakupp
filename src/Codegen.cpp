@@ -2525,7 +2525,8 @@ struct Codegen {
             }
             const auto npos = std::count_if(phs.begin(), phs.end(), [](const std::string& ph) { return ph.size() > 2 && ph[1] == '^'; });
             if (implicit & 1) line(0, "Value " + mangleVar("@_") + " = rtSlurpyPos(RT, __a, " + std::to_string(npos) + ", true, 'f');");
-            if (implicit & 2) line(0, "Value " + mangleVar("%_") + " = rtSlurpyNamed(__a);");
+            std::string phKeys; for (auto& ph : phs) if (ph.size() > 2 && ph[1] == ':') takeKeys(phKeys, {ph.substr(2)});
+            if (implicit & 2) line(0, "Value " + mangleVar("%_") + " = " + slurpyNamed(phKeys) + ";");
             hoistLexicalSubs(be->body, 0);
             for (size_t i = MagicScope::startBody(be) ? 2 : 0; i < be->body.size(); i++) {
                 Stmt* s = be->body[i].get();
@@ -9584,6 +9585,12 @@ struct Codegen {
     static std::string bindTypedExpr(const std::string& got, const std::string& pd, const Param& p) {
         return "rtBindTyped(" + got + ", " + pd + ", " + typedFastCode(p) + ", [&]() -> Interpreter& { return RT; })";
     }
+    // `*%rest` of the call's `__a`, less what the parameters before it took: `taken` is their keys, `{"a"}, {"v", "x"}`
+    static std::string slurpyNamed(const std::string& taken) { return "rtSlurpyNamed(__a" + (taken.empty() ? "" : ", {" + taken + "}") + ")"; }
+    static void takeKeys(std::string& taken, const std::vector<std::string>& keys) {
+        for (size_t i = 0; i < keys.size(); i++) taken += (i ? ", " : taken.empty() ? "{" : ", {") + cesc(keys[i]);
+        taken += "}";
+    }
     // Emit binding lines that pull each parameter out of the call's `__a`
     // ValueList — handling positional, named, optional/default, and slurpy.
     // hasSelf: `__a[0]` is the invocant (methods), so positionals start at 1.
@@ -9613,6 +9620,7 @@ struct Codegen {
         // (only a top-level sub's direct call copies an `is rw` slot back: subDef)
         const bool rwBack = std::exchange(rwDirect_, false);
         size_t pi = hasSelf ? 1 : 0;
+        std::string taken;   // the keys each named parameter so far answers to: `{"a"}, {"v", "x"}`
         int anon = 0;
         for (const Param& p : ps) {
             // a typed parameter binds through rtBindTyped: its coercion and its
@@ -9654,26 +9662,18 @@ struct Codegen {
             }
             if (p.invocant) { bind("__self"); continue; }
             if (p.slurpy) {
-                bind(p.sigil == '%' ? "rtSlurpyNamed(__a)"
+                bind(p.sigil == '%' ? slurpyNamed(taken)   // (what the named parameters before it left)
                                     : "rtSlurpyPos(RT, __a, " + pos + (p.sigil == '@' ? ", true, " : ", false, ") +
                                       std::to_string((int)p.slurpyKind) + ")");
                 attrParam("true");
                 continue;
             }
             if (p.named) {
-                // Every key this param answers to, in the interpreter's lookup
-                // order: the primary (`:x($v)` renames to x — the var name does
-                // NOT answer), then the var name when `:x(:$v)` aliases both,
-                // then the nested layers of `:x(:y(:z($a)))`. Emitted as a
+                // Every key this param answers to (namedParamKeys), emitted as a
                 // rtHasNamed ternary chain, so `:r(:$string)` binds -r and
                 // --string alike — it used to look up only "string".
-                std::vector<std::string> keys;
-                std::string bare = attributive ? p.name.substr(2) : p.name.size() > 1 ? p.name.substr(1) : "";
-                keys.push_back(p.namedKey.empty() ? bare : p.namedKey);
-                if (p.aliasBoth && !p.namedKey.empty() && !bare.empty() && bare != p.namedKey)
-                    keys.push_back(bare);
-                for (auto& ak : p.aliasKeys)
-                    if (std::find(keys.begin(), keys.end(), ak) == keys.end()) keys.push_back(ak);
+                const std::vector<std::string> keys = namedParamKeys(p);
+                takeKeys(taken, keys);
                 std::string chain;
                 for (size_t i = 0; i + 1 < keys.size(); i++)
                     chain += "rtHasNamed(__a, " + cesc(keys[i]) + ") ? rtNamed(__a, " + cesc(keys[i]) + ") : ";

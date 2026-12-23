@@ -7394,7 +7394,7 @@ Value  rtNamed(const ValueList& a, const std::string& key);    // named arg's va
 bool   rtHasNamed(const ValueList& a, const std::string& key); // is a named arg present?
 Value  rtSlurpyPos(const ValueList& a, size_t from, bool boxed = false);   // positional args [from..] as an Array (natives boxed)
 Value  rtSlurpyPos(Interpreter& I, const ValueList& a, size_t from, bool boxed, char kind);   // …as a `*@`/`+@`/`**@` binds them
-Value  rtSlurpyNamed(const ValueList& a);                      // all named args as a Hash
+Value  rtSlurpyNamed(const ValueList& a, std::initializer_list<std::initializer_list<const char*>> taken = {});   // the named args no parameter before it took, as a Hash
 Value  rtCoerceHash(const Value& v);                           // pair/kv list → Hash (`my %h = a=>1,…`)
 Value  rtCodeStore(const Value& v, const char* name, bool routineRef);         // `my &f = …`: a Callable, Nil → (Callable) (#301)
 Value  rtObjHash(const Value& v);                              // `:{ … }` → object hash (keys keep their type)
