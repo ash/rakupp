@@ -3162,6 +3162,8 @@ public:
                // from the bare pragma once codegen has emitted the call
                const std::vector<std::string>& importArgs = {},
                bool isRequire = false); // `use`/`no`/`require MODULE` (used by codegen)
+    ValueList rtRequireRoutines(const std::string& module,
+                                const std::vector<std::string>& names);
     bool bodyUsesAtUnderscore(const Callable* c);   // does a block's body read @_ (its implicit `*@_`)?
     bool bodyMayUseTopic(const Callable& c);         // may its body, or a parameter's default, touch `$_`? (Interpreter.cpp)
     Value coerceVarValue(const Value& rhs, const std::string& target, const std::string& from,
@@ -3266,7 +3268,8 @@ public:
     // …and a multi an EXPORT sub hands over joins the scope's own group of that
     // name instead of replacing it; true when it did (see the definition)
     bool importJoinsLocalMulti(const std::string& key, const Value& val);
-    void requireSymbolsImported(const std::string& from, const std::vector<std::string>& syms);   // X::Import::MissingSymbols
+    void requireSymbolsImported(const std::string& from, const std::vector<std::string>& syms,
+                                bool localOnly = false);   // X::Import::MissingSymbols
     int importClashesWithLocal(Env* scope, const std::string& key, const Value& val);   // issue #230
     void refuseDeclOverImport(const SubDecl* sd, const std::string& sname, const Value& code);   // …the other order
     [[noreturn]] void throwImportClash(const std::string& key, int clash);             // …its X::Redeclaration
@@ -4644,6 +4647,8 @@ public:
     std::string interpP5Pattern(const std::string& in); // :P5 — $vars splice as raw regex source
     // Bake regex-valued variables into an `rx//` source at construction time.
     std::string spliceRegexVars(const std::string& pat);
+    Value regexWithBindings(const std::string& pattern,
+                            std::initializer_list<std::pair<std::string, Value>> bindings);
     Value substMutate(Value* lv, ValueList sargs);   // `$s.subst-mutate(…)` on its slot (both engines)
     // `topic ~~ any(…)`: each eigenstate matched, collapsed (evalBinary's; rtSmartmatch's)
     Value junctionMatcher(const std::string& op, const Value& lTopic, const Value& r);

@@ -1543,7 +1543,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         if (!rangeEnds(inv) && (inv.rTo() >= 9000000000000000000LL || inv.rFrom() <= -9000000000000000000LL))
             return softly(kBadEnds, "Impossible to get a random number from an infinite range");
         ValueList none;
-        Value loV = methodCall(inv, "min", none), hiV = methodCall(inv, "max", none);
+        Value loV = hasIntMin ? ends->from : methodCall(inv, "min", none);
+        Value hiV = hasIntMax ? ends->to : methodCall(inv, "max", none);
         if (!loV.isNumeric() || !hiV.isNumeric())
             return softly("X::AdHoc",
                           "Can only get a random value on Real values, did you mean .pick?");
@@ -6622,11 +6623,17 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     if (rxIdx < 0)
         for (size_t i = 0; i < args.size(); i++)
             if (args[i].t == VT::Code && args[i].code() && args[i].code()->ci().isRegexRoutine) {
-                auto it = namedRegex_.find(args[i].code()->ci().name);
-                if (it == namedRegex_.end()) continue;
-                args[i] = Value::regex(it->second);
-                if (const std::string& kind = namedRegexKind_.value(it->first); kind == "token" || kind == "rule")
-                    args[i].hashKind = kind;   // (a token ratchets here too)
+                // Two lexical regexes can have the same name. Use the source
+                // of the callable actually passed to this method.
+                Value pattern;
+                if (!regexRoutineAsRegex(args[i], pattern)) {
+                    auto it = namedRegex_.find(args[i].code()->ci().name);
+                    if (it == namedRegex_.end()) continue;
+                    pattern = Value::regex(it->second);
+                    if (const std::string& kind = namedRegexKind_.value(it->first); kind == "token" || kind == "rule")
+                        pattern.hashKind = kind;
+                }
+                args[i] = std::move(pattern);
                 rxIdx = (int)i;
                 break;
             }
