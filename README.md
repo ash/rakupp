@@ -401,6 +401,15 @@ agreements, fixes and features on demand, help moving code from Rakudo,
 performance work and training — from the team that builds it:
 **[raku.online/support](https://raku.online/support/)**.
 
+## Contributing
+
+A pull request to the documentation or the tests may be accepted, when a person
+can review it. One that changes code, in `src/` or anywhere else in the
+repository, is closed without being merged, but the problem behind it is
+accepted: open an issue with a program that shows the problem, and it gets
+fixed. Why, and what a useful issue holds:
+**[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
 ## License
 
 [Artistic License 2.0](LICENSE) — the same license Raku itself uses.
