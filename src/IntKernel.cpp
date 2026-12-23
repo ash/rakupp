@@ -351,6 +351,9 @@ struct Compiler {
 
     bool compileSub(Callable& c, IKernel*& out);
     KNode* expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t);
+    KNode* binop(IKernel& k, const Callable* c, const std::string& op, const std::string& written,
+                 Expr* lhs, Expr* rhs, bool cond, KT& t);
+    KNode* chain(IKernel& k, const Callable* c, ChainExpr* ch, KT& t);
     KNode* stmts(IKernel& k, const Callable& c, const std::vector<StmtPtr>& ss, bool tail);
     KNode* stmt(IKernel& k, const Callable& c, Stmt* s, bool tail);
     // loop kernels
@@ -515,6 +518,9 @@ struct Compiler {
                 return declaresNothing(b->lhs.get()) && declaresNothing(b->rhs.get());
             }
             case NK::Unary: return declaresNothing(static_cast<const Unary*>(e)->operand.get());
+            case NK::ChainExpr:
+                for (auto& o : static_cast<const ChainExpr*>(e)->operands) if (!declaresNothing(o.get())) return false;
+                return true;
             case NK::Call:
                 for (auto& a : static_cast<const Call*>(e)->args) if (!declaresNothing(a.get())) return false;
                 return true;
@@ -721,6 +727,9 @@ bool sideEffect(const Expr* e, const std::string* name = nullptr) {
             auto* b = static_cast<const Binary*>(e);
             return sideEffect(b->lhs.get(), name) || sideEffect(b->rhs.get(), name);
         }
+        case NK::ChainExpr:
+            for (auto& o : static_cast<const ChainExpr*>(e)->operands) if (sideEffect(o.get(), name)) return true;
+            return false;
         case NK::Ternary: {
             auto* t = static_cast<const Ternary*>(e);
             return sideEffect(t->cond.get(), name) || sideEffect(t->then.get(), name) || sideEffect(t->els.get(), name);
@@ -767,6 +776,9 @@ bool mentions(const Expr* e, const std::string& name) {
             return mentions(b->lhs.get(), name) || mentions(b->rhs.get(), name);
         }
         case NK::Unary: return mentions(static_cast<const Unary*>(e)->operand.get(), name);
+        case NK::ChainExpr:
+            for (auto& o : static_cast<const ChainExpr*>(e)->operands) if (mentions(o.get(), name)) return true;
+            return false;
         case NK::Ternary: {
             auto* t = static_cast<const Ternary*>(e);
             return mentions(t->cond.get(), name) || mentions(t->then.get(), name) || mentions(t->els.get(), name);
@@ -1255,6 +1267,9 @@ bool Compiler::objCallIn(const Expr* e) {
     switch (e->kind) {
         case NK::Unary: return objCallIn(static_cast<const Unary*>(e)->operand.get());
         case NK::Binary: return objCallIn(static_cast<const Binary*>(e)->lhs.get()) || objCallIn(static_cast<const Binary*>(e)->rhs.get());
+        case NK::ChainExpr:
+            for (auto& o : static_cast<const ChainExpr*>(e)->operands) if (objCallIn(o.get())) return true;
+            return false;
         case NK::Ternary: {
             auto* t = static_cast<const Ternary*>(e);
             return objCallIn(t->cond.get()) || objCallIn(t->then.get()) || objCallIn(t->els.get());
@@ -1960,129 +1975,9 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
         }
         case NK::Binary: {
             auto* b = static_cast<Binary*>(e);
-            const std::string& op = b->op;
-            KOp kop;
-            bool logical = false, compare = false, strop = false;
-            if (!opEq(op, "&&") && !opEq(op, "||") && !opEq(op, "and") && !opEq(op, "or") && !opEq(op, "//") &&
-                changedLater(b->lhs.get(), b->rhs.get()))
-                return refuse("an operand a later one changes");
-            if (op == "+") kop = KOp::Add;
-            else if (op == "-") kop = KOp::Sub;
-            else if (op == "*") kop = KOp::Mul;
-            else if (op == "/" && L && !L->sub) kop = KOp::NDiv;   // a Num's (two Ints make a Rat)
-            else if (op == "**") kop = KOp::Pow;
-            else if (op == "min") kop = KOp::Min;
-            else if (op == "max") kop = KOp::Max;
-            else if (op == "gcd") kop = KOp::Gcd;
-            else if (op == "lcm") kop = KOp::Lcm;
-            else if (op == "div") kop = KOp::Div;
-            // `mod` is `%` over Ints (floored, the divisor's sign) — Rakudo-checked
-            // with negatives and past int64; a zero divisor bails either way, and
-            // the generic path then throws for `mod` where `%` fails softly.
-            // It was missing, so time-parts' loop never became a kernel.
-            else if (op == "%" || op == "mod") kop = KOp::Mod;
-            else if (op == "%%") { kop = KOp::DivBy; compare = true; }
-            // the bitwise ops take two Ints only: the Rat and Num arms below refuse them
-            else if (op == "+&") kop = KOp::BAnd;
-            else if (op == "+|") kop = KOp::BOr;
-            else if (op == "+^") kop = KOp::BXor;
-            else if (op == "+<") kop = KOp::Shl;
-            else if (op == "+>") kop = KOp::Shr;
-            else if (op == "<") { kop = KOp::Lt; compare = true; }
-            else if (op == "<=") { kop = KOp::Le; compare = true; }
-            else if (op == ">") { kop = KOp::Gt; compare = true; }
-            else if (op == ">=") { kop = KOp::Ge; compare = true; }
-            else if (op == "==") { kop = KOp::Eq; compare = true; }
-            else if (op == "!=") { kop = KOp::Ne; compare = true; }
-            else if ((op == "&&" || op == "and") && cond) { kop = KOp::And; logical = true; }
-            else if ((op == "||" || op == "or") && cond) { kop = KOp::Or; logical = true; }
-            else if (L && op == "~") { kop = KOp::SCat; strop = true; }
-            else if (L && op == "eq") { kop = KOp::SEq; compare = strop = true; }
-            else if (L && op == "ne") { kop = KOp::SNe; compare = strop = true; }
-            else if (L && op == "lt") { kop = KOp::SLt; compare = strop = true; }
-            else if (L && op == "le") { kop = KOp::SLe; compare = strop = true; }
-            else if (L && op == "gt") { kop = KOp::SGt; compare = strop = true; }
-            else if (L && op == "ge") { kop = KOp::SGe; compare = strop = true; }
-            else return refuse("operator " + op);
-            KT lt, rt;
-            KNode* l = logical ? cexpr(k, c, b->lhs.get(), lt) : expr(k, c, b->lhs.get(), false, lt);
-            KNode* r = l ? (logical ? cexpr(k, c, b->rhs.get(), rt) : expr(k, c, b->rhs.get(), false, rt)) : nullptr;
-            if (!r) return nullptr;
-            bool num = false;
-            // a Bool is the Int it numifies to for arithmetic and the numeric
-            // comparisons, as on the generic path; `min`/`max` hand an operand
-            // back whole, so a Bool there stays the generic path's
-            if (!strop && !logical && (lt == KT::Bool || rt == KT::Bool)) {
-                if (kop == KOp::Min || kop == KOp::Max) return refuse("min/max of a Bool");
-                if (lt == KT::Bool) lt = KT::Int;
-                if (rt == KT::Bool) rt = KT::Int;
-            }
-            if (strop) {
-                // two Strs; an Int or Num operand takes its text, as the generic path's does
-                l = asStr(k, l, lt); r = asStr(k, r, rt);
-                if (!l || !r) return refuse("string operator " + op + " on a non-Str");
-            }
-            // a condition's && / || take an Int (true when it is not zero) or a Bool
-            else if (logical) {
-                if (lt == KT::Str || rt == KT::Str || lt == KT::Void || rt == KT::Void)
-                    return refuse("a Str as a condition");
-            }
-            // arithmetic and comparison take Ints, or Nums: an Int meeting a
-            // Num is converted, as the generic path converts it
-            else if (lt == KT::Int && rt == KT::Int && kop != KOp::NDiv) {}
-            // exact: an Int or a Rat on either side (two Ints under `/` make a
-            // Rat), computed exactly; a Num meeting a Rat literal is the Num lane's below
-            else if ((lt == KT::Exact || lt == KT::Int) && (rt == KT::Exact || rt == KT::Int) && L && !L->sub &&
-                     kHasExact) {
-                switch (kop) {
-                    case KOp::Add: kop = KOp::XAdd; break;
-                    case KOp::Sub: kop = KOp::XSub; break;
-                    case KOp::Mul: kop = KOp::XMul; break;
-                    case KOp::NDiv: kop = KOp::XDiv; break;
-                    case KOp::Lt: kop = KOp::XLt; break;
-                    case KOp::Le: kop = KOp::XLe; break;
-                    case KOp::Gt: kop = KOp::XGt; break;
-                    case KOp::Ge: kop = KOp::XGe; break;
-                    case KOp::Eq: kop = KOp::XEq; break;
-                    case KOp::Ne: kop = KOp::XNe; break;
-                    default: return refuse("operator " + op + " on a Rat");
-                }
-                l = asExact(k, l, lt); r = asExact(k, r, rt);
-                noteOp(b->written());
-                KNode* n = k.node(kop); n->a = l; n->b = r;
-                t = compare ? KT::Bool : KT::Exact;
-                return n;
-            }
-            // two Ints under `/` make a Rat; without 128-bit integers there is
-            // no exact lane, and the Num lane below would answer a Num
-            else if (!kHasExact && lt == KT::Int && rt == KT::Int && kop == KOp::NDiv)
-                return refuse("a Rat without 128-bit integers");
-            else if ((lt == KT::Num || lt == KT::Int || ratLitBesideNum(l, lt, rt)) &&
-                     (rt == KT::Num || rt == KT::Int || ratLitBesideNum(r, rt, lt)) && L && !L->sub) {
-                switch (kop) {
-                    case KOp::Add: kop = KOp::NAdd; break;
-                    case KOp::Sub: kop = KOp::NSub; break;
-                    case KOp::Mul: kop = KOp::NMul; break;
-                    case KOp::NDiv: break;
-                    case KOp::Pow: kop = KOp::NPow; break;
-                    case KOp::Lt: kop = KOp::NLt; break;
-                    case KOp::Le: kop = KOp::NLe; break;
-                    case KOp::Gt: kop = KOp::NGt; break;
-                    case KOp::Ge: kop = KOp::NGe; break;
-                    case KOp::Eq: kop = KOp::NEq; break;
-                    case KOp::Ne: kop = KOp::NNe; break;
-                    default: return refuse("operator " + op + " on a Num");
-                }
-                l = asNum(k, l, lt); r = asNum(k, r, rt);
-                num = true;
-            }
-            else return refuse("operator " + op + " on a non-Int");
-            noteOp(b->written());
-            KNode* n = k.node(kop); n->a = l; n->b = r;
-            if (kop == KOp::SCat) { n->slot = L->nstr++; t = KT::Str; }   // the result's temporary
-            else t = (compare || logical) ? KT::Bool : num ? KT::Num : KT::Int;
-            return n;
+            return binop(k, c, b->op, b->written(), b->lhs.get(), b->rhs.get(), cond, t);
         }
+        case NK::ChainExpr: return chain(k, c, static_cast<ChainExpr*>(e), t);
         case NK::Ternary: {
             auto* tn = static_cast<Ternary*>(e);
             KT ct, at, bt;
@@ -2525,6 +2420,179 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
         default:
             return refuse("an expression of this kind");
     }
+}
+
+// `L op R`: arithmetic, a comparison, a string operator, or — in a
+// condition — `&&` / `||`. `written` is the name the operator was written
+// with, what a user's redefinition of it is looked up by.
+KNode* Compiler::binop(IKernel& k, const Callable* c, const std::string& op, const std::string& written,
+                       Expr* lhs, Expr* rhs, bool cond, KT& t) {
+    KOp kop;
+    bool logical = false, compare = false, strop = false;
+    if (!opEq(op, "&&") && !opEq(op, "||") && !opEq(op, "and") && !opEq(op, "or") && !opEq(op, "//") &&
+        changedLater(lhs, rhs))
+        return refuse("an operand a later one changes");
+    if (op == "+") kop = KOp::Add;
+    else if (op == "-") kop = KOp::Sub;
+    else if (op == "*") kop = KOp::Mul;
+    else if (op == "/" && L && !L->sub) kop = KOp::NDiv;   // a Num's (two Ints make a Rat)
+    else if (op == "**") kop = KOp::Pow;
+    else if (op == "min") kop = KOp::Min;
+    else if (op == "max") kop = KOp::Max;
+    else if (op == "gcd") kop = KOp::Gcd;
+    else if (op == "lcm") kop = KOp::Lcm;
+    else if (op == "div") kop = KOp::Div;
+    // `mod` is `%` over Ints (floored, the divisor's sign) — Rakudo-checked
+    // with negatives and past int64; a zero divisor bails either way, and
+    // the generic path then throws for `mod` where `%` fails softly.
+    // It was missing, so time-parts' loop never became a kernel.
+    else if (op == "%" || op == "mod") kop = KOp::Mod;
+    else if (op == "%%") { kop = KOp::DivBy; compare = true; }
+    // the bitwise ops take two Ints only: the Rat and Num arms below refuse them
+    else if (op == "+&") kop = KOp::BAnd;
+    else if (op == "+|") kop = KOp::BOr;
+    else if (op == "+^") kop = KOp::BXor;
+    else if (op == "+<") kop = KOp::Shl;
+    else if (op == "+>") kop = KOp::Shr;
+    else if (op == "<") { kop = KOp::Lt; compare = true; }
+    else if (op == "<=") { kop = KOp::Le; compare = true; }
+    else if (op == ">") { kop = KOp::Gt; compare = true; }
+    else if (op == ">=") { kop = KOp::Ge; compare = true; }
+    else if (op == "==") { kop = KOp::Eq; compare = true; }
+    else if (op == "!=") { kop = KOp::Ne; compare = true; }
+    else if ((op == "&&" || op == "and") && cond) { kop = KOp::And; logical = true; }
+    else if ((op == "||" || op == "or") && cond) { kop = KOp::Or; logical = true; }
+    else if (L && op == "~") { kop = KOp::SCat; strop = true; }
+    else if (L && op == "eq") { kop = KOp::SEq; compare = strop = true; }
+    else if (L && op == "ne") { kop = KOp::SNe; compare = strop = true; }
+    else if (L && op == "lt") { kop = KOp::SLt; compare = strop = true; }
+    else if (L && op == "le") { kop = KOp::SLe; compare = strop = true; }
+    else if (L && op == "gt") { kop = KOp::SGt; compare = strop = true; }
+    else if (L && op == "ge") { kop = KOp::SGe; compare = strop = true; }
+    else return refuse("operator " + op);
+    KT lt, rt;
+    KNode* l = logical ? cexpr(k, c, lhs, lt) : expr(k, c, lhs, false, lt);
+    KNode* r = l ? (logical ? cexpr(k, c, rhs, rt) : expr(k, c, rhs, false, rt)) : nullptr;
+    if (!r) return nullptr;
+    bool num = false;
+    // a Bool is the Int it numifies to for arithmetic and the numeric
+    // comparisons, as on the generic path; `min`/`max` hand an operand
+    // back whole, so a Bool there stays the generic path's
+    if (!strop && !logical && (lt == KT::Bool || rt == KT::Bool)) {
+        if (kop == KOp::Min || kop == KOp::Max) return refuse("min/max of a Bool");
+        if (lt == KT::Bool) lt = KT::Int;
+        if (rt == KT::Bool) rt = KT::Int;
+    }
+    if (strop) {
+        // two Strs; an Int or Num operand takes its text, as the generic path's does
+        l = asStr(k, l, lt); r = asStr(k, r, rt);
+        if (!l || !r) return refuse("string operator " + op + " on a non-Str");
+    }
+    // a condition's && / || take an Int (true when it is not zero) or a Bool
+    else if (logical) {
+        if (lt == KT::Str || rt == KT::Str || lt == KT::Void || rt == KT::Void)
+            return refuse("a Str as a condition");
+    }
+    // arithmetic and comparison take Ints, or Nums: an Int meeting a
+    // Num is converted, as the generic path converts it
+    else if (lt == KT::Int && rt == KT::Int && kop != KOp::NDiv) {}
+    // exact: an Int or a Rat on either side (two Ints under `/` make a
+    // Rat), computed exactly; a Num meeting a Rat literal is the Num lane's below
+    else if ((lt == KT::Exact || lt == KT::Int) && (rt == KT::Exact || rt == KT::Int) && L && !L->sub &&
+             kHasExact) {
+        switch (kop) {
+            case KOp::Add: kop = KOp::XAdd; break;
+            case KOp::Sub: kop = KOp::XSub; break;
+            case KOp::Mul: kop = KOp::XMul; break;
+            case KOp::NDiv: kop = KOp::XDiv; break;
+            case KOp::Lt: kop = KOp::XLt; break;
+            case KOp::Le: kop = KOp::XLe; break;
+            case KOp::Gt: kop = KOp::XGt; break;
+            case KOp::Ge: kop = KOp::XGe; break;
+            case KOp::Eq: kop = KOp::XEq; break;
+            case KOp::Ne: kop = KOp::XNe; break;
+            default: return refuse("operator " + op + " on a Rat");
+        }
+        l = asExact(k, l, lt); r = asExact(k, r, rt);
+        noteOp(written);
+        KNode* n = k.node(kop); n->a = l; n->b = r;
+        t = compare ? KT::Bool : KT::Exact;
+        return n;
+    }
+    // two Ints under `/` make a Rat; without 128-bit integers there is
+    // no exact lane, and the Num lane below would answer a Num
+    else if (!kHasExact && lt == KT::Int && rt == KT::Int && kop == KOp::NDiv)
+        return refuse("a Rat without 128-bit integers");
+    else if ((lt == KT::Num || lt == KT::Int || ratLitBesideNum(l, lt, rt)) &&
+             (rt == KT::Num || rt == KT::Int || ratLitBesideNum(r, rt, lt)) && L && !L->sub) {
+        switch (kop) {
+            case KOp::Add: kop = KOp::NAdd; break;
+            case KOp::Sub: kop = KOp::NSub; break;
+            case KOp::Mul: kop = KOp::NMul; break;
+            case KOp::NDiv: break;
+            case KOp::Pow: kop = KOp::NPow; break;
+            case KOp::Lt: kop = KOp::NLt; break;
+            case KOp::Le: kop = KOp::NLe; break;
+            case KOp::Gt: kop = KOp::NGt; break;
+            case KOp::Ge: kop = KOp::NGe; break;
+            case KOp::Eq: kop = KOp::NEq; break;
+            case KOp::Ne: kop = KOp::NNe; break;
+            default: return refuse("operator " + op + " on a Num");
+        }
+        l = asNum(k, l, lt); r = asNum(k, r, rt);
+        num = true;
+    }
+    else return refuse("operator " + op + " on a non-Int");
+    noteOp(written);
+    KNode* n = k.node(kop); n->a = l; n->b = r;
+    if (kop == KOp::SCat) { n->slot = L->nstr++; t = KT::Str; }   // the result's temporary
+    else t = (compare || logical) ? KT::Bool : num ? KT::Num : KT::Int;
+    return n;
+}
+
+// An operand a chain may read twice: reading it again changes nothing and
+// answers the same — a literal, a variable, an element, or arithmetic of these.
+static bool rereadable(const Expr* e) {
+    if (!e) return false;
+    switch (e->kind) {
+        case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit: return true;
+        case NK::VarExpr: return !static_cast<const VarExpr*>(e)->declare;
+        case NK::Index: {
+            auto* x = static_cast<const Index*>(e);
+            return rereadable(x->base.get()) && rereadable(x->index.get());
+        }
+        case NK::Unary: {
+            auto* u = static_cast<const Unary*>(e);
+            return u->op != "++" && u->op != "--" && rereadable(u->operand.get());
+        }
+        case NK::Binary: {
+            auto* b = static_cast<const Binary*>(e);
+            return rereadable(b->lhs.get()) && rereadable(b->rhs.get());
+        }
+        default: return false;
+    }
+}
+
+// `A op B op C …`: `A op B && B op C && …`, False at the first link that
+// fails without evaluating what follows it. The generic path evaluates each
+// operand once; here an inner operand is evaluated by both its links, so it
+// must be one that reading again cannot tell apart (rereadable).
+KNode* Compiler::chain(IKernel& k, const Callable* c, ChainExpr* ch, KT& t) {
+    const size_t nops = ch->ops.size();
+    if (nops == 0 || ch->operands.size() != nops + 1) return refuse("a chain of this form");
+    for (size_t i = 1; i < nops; i++)
+        if (!rereadable(ch->operands[i].get())) return refuse("a chain whose inner operand is not a plain read");
+    KNode* acc = nullptr;
+    for (size_t i = 0; i < nops; i++) {
+        KT lt;
+        KNode* link = binop(k, c, ch->ops[i], ch->ops[i], ch->operands[i].get(), ch->operands[i + 1].get(), false, lt);
+        if (!link) return nullptr;
+        if (lt != KT::Bool) return refuse("a chain of operator " + ch->ops[i]);
+        if (acc) { KNode* a = k.node(KOp::And); a->a = acc; a->b = link; link = a; }
+        acc = link;
+    }
+    t = KT::Bool;
+    return acc;
 }
 
 // A statement list. `tail`: its value is the routine's (the last statement

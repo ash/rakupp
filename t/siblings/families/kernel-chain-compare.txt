@@ -1,0 +1,53 @@
+# src/IntKernel.cpp: a chained comparison `A op B op C` inside a loop kernel, as `A op B && B op C` (Compiler::chain).
+# The class: a loop kernel compiles a chain of comparisons with each link's own operator, False at the first link that fails without evaluating what follows it, an inner operand evaluated as if once; a chain it cannot keep to that (an inner operand that changes something, a link it has no comparison for) keeps the loop interpreted.
+# From the blog post ruivieira.dev/blog/2026-12-04 (AoC 2026 day 3): `0 <= $br < $h` kept a 2.66-million-pass loop interpreted.
+=== bounds-check
+my $h = 7; my $n = 0; for ^300 -> $i { my $r = $i % 11 - 2; next unless 0 <= $r < $h; $n++ }; say $n;
+=== three-links
+my $n = 0; for ^300 -> $i { my $a = $i % 5; my $b = $i % 7; $n++ if 0 < $a < $b <= 5 }; say $n;
+=== equality-chain
+my $n = 0; for ^300 -> $i { $n++ if $i % 2 == $i % 3 == $i % 5 }; say $n;
+=== not-equal-chain
+my $n = 0; for ^300 -> $i { $n++ if $i % 2 != $i % 3 != $i % 5 }; say $n;
+=== greater-chain
+my $n = 0; for ^300 -> $i { $n++ if 250 > $i >= 100 }; say $n;
+=== chain-as-a-value
+my $n = 0; for ^300 -> $i { my $ok = 10 < $i < 20; $n += $ok }; say $n;
+=== chain-in-a-ternary
+my $s = 0; for ^300 -> $i { $s += 10 < $i < 20 ?? $i !! 1 }; say $s;
+=== chain-in-a-while
+my $i = 0; my $n = 0; while 0 <= $i < 300 { $n += $i; $i++ }; say $n;
+=== string-chain
+my @w = <apple kiwi mango zebra fig>; my $n = 0; for ^300 -> $i { my $s = @w[$i % 5]; $n++ if "b" le $s lt "n" }; say $n;
+=== num-chain
+my $n = 0; for ^300 -> $i { my $x = $i / 7e0; $n++ if 0e0 < $x < 1.5e0 }; say $n;
+=== rat-chain
+my $n = 0; for ^300 -> $i { $n++ if 1 < $i / 3 < 20 }; say $n;
+=== bool-operand
+my $n = 0; for ^300 -> $i { my $b = $i %% 2; $n++ if False < $b <= 1 }; say $n;
+=== unicode-operators
+my $n = 0; for ^300 -> $i { $n++ if 10 ≤ $i < 20 ≤ 30 }; say $n; my $m = 0; for ^300 -> $i { $m++ if 30 ≥ $i ≠ 25 }; say $m;
+=== element-inner-operand
+my @a = (^300).map(* % 13); my $n = 0; for ^300 -> $i { $n++ if 2 <= @a[$i] < 9 }; say $n;
+=== grid-inner-operand
+my @g = [1, 5, 9], [4, 2, 8]; my $n = 0; for ^300 -> $i { $n++ if 0 < @g[$i % 2][$i % 3] < 6 }; say $n;
+=== arithmetic-inner-operand
+my $n = 0; for ^300 -> $i { $n++ if 0 <= $i * 3 - 100 < 400 }; say $n;
+=== inner-operand-with-a-side-effect-runs-once
+my $j = 0; my $n = 0; for ^300 -> $i { $n++ if 0 < $j++ < 1000 }; say "$n $j";
+=== inner-operand-a-call-runs-once
+my $calls = 0; sub f($x) { $calls++; $x % 10 }; my $n = 0; for ^300 -> $i { $n++ if 0 < f($i) < 5 }; say "$n $calls";
+=== last-operand-skipped-after-a-false-link
+my $c = 0; my $n = 0; for ^300 -> $i { $n++ if 100 < $i < ($c += 1) + 1000 }; say "$n $c";
+=== middle-link-false-skips-the-rest
+my $c = 0; for ^300 -> $i { my $x = $i % 10; if 0 < $x < 5 < ($c += 1) { } }; say $c;
+=== user-infix-in-scope
+sub infix:«<»($a, $b) { $a > $b }; my $n = 0; for ^300 -> $i { $n++ if 200 < $i < 100 }; say $n;
+=== chain-with-before
+my $n = 0; for ^300 -> $i { $n++ if 10 before $i before 20 }; say $n;
+=== chain-of-a-declared-variable
+my $n = 0; for ^30 -> $i { $n++ if 0 < (my $t = $i) < 10 }; say $n;
+=== chain-in-a-sub-kernel
+sub inside(Int $x) { 0 <= $x < 10 ?? 1 !! 0 }; my $n = 0; for ^300 -> $i { $n += inside($i % 17) }; say $n;
+=== chain-out-of-int64
+my $n = 0; for ^300 -> $i { $n++ if 0 < $i * 2**62 < 2**70 }; say $n;
