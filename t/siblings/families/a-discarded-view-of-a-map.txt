@@ -1,0 +1,15 @@
+# Class: a List, Array or other view of a lazy map that is thrown away runs no more of the map than making the view did: only a Seq is iterated by sinking it.
+=== views
+sub d($t, @a) { my $m = @a.map({ say "  $t $_"; $_ }); $m }; { d('map', [1]).List }; say 1; d('L', [1]).List; say 2; d('l', [1]).list; say 3; d('c', [1]).cache; say 4; d('seq', [1]).Seq; say 5; d('arr', [1]).Array; say 6; d('it', [1]).item; say 7
+=== further-steps
+sub d($t, @a) { my $m = @a.map({ say "  $t $_"; $_ }); $m }; d('grep', [1]).grep({ say 'g'; True }); say 1; d('gl', [1]).grep({ say 'g'; True }).List; say 2; d('eager', [1]).eager; say 3; d('sorted', [1]).sort.List; say 4; d('rev', [1]).reverse.List; d('flat', [1]).flat.List; say 5; d('head', [1]).head(1).List; say 6; d('twice', [1]).List.List; say 7
+=== gather
+(gather { say 'ga'; take 1 }).List; say 1; gather { say 'gb'; take 1 }; say 2; my $g = gather { say 'gc'; take 1 }; $g.List; say 3
+=== from-a-routine
+sub d($t, @a) { my $m = @a.map({ say "  $t $_"; $_ }); $m }; sub t1(@a --> List) { d('t1', @a).List }; sub t2(@a) { d('t2', @a) }; t1([1]); say 1; t2([1]); say 2; try { t1([1]) }; try t1([1]); say 3; sub u { d('u', [1]).list }; u; say 4
+=== in-blocks
+sub d($t, @a) { my $m = @a.map({ say "  $t $_"; $_ }); $m }; for 1 { d('f', [1]).List }; say 1; if 1 { d('i', [1]).List }; say 2; given 1 { d('g', [1]).List }; say 3; do { d('d', [1]).List }; say 4; my $s = d('var', [1]).List; $s; say 5
+=== in-brackets
+sub d($t, @a) { my $m = @a.map({ say "  $t $_"; $_ }); $m }; [d('lit', [1])]; say 1; (d('par', [1])); say 2; (d('two', [1]), 1); say 3
+=== read-later
+sub d($t, @a) { my $m = @a.map({ say "  $t $_"; $_ }); $m }; my $l = d('k', [1, 2]).List; say 'made'; say $l; say $l.elems

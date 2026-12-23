@@ -9141,6 +9141,7 @@ bool Interpreter::bindParamToCell(const Param& p, const PRef<Value>& cell, std::
 // X::Proc::Unsuccessful (Rakudo's Proc.sink). One rule, wherever the sink is.
 void Interpreter::sinkValue(const Value& r) {
     if (r.t == VT::Object && r.obj() && r.obj()->cls && r.obj()->cls->findMethod("sink")) methodCall(r, "sink", ValueList{});
+    if (r.t == VT::Array && r.ext() && r.s != "Seq") return;   // only a Seq is iterated: a List or Slip made of one is dropped unread
     // A sunk lazy `.map` over an ENDLESS source runs until its block says
     // `last`, as Rakudo iterates any sunk Seq (`(^Inf).map({ last if …; … });`).
     // Nothing keeps what it produces, so the buffer is not left to grow.
