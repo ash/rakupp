@@ -13845,6 +13845,8 @@ StmtPtr Parser::parseEnum() {
                 if (tk.kind == Tok::Op && (tk.text == ">" || tk.text == ">>" || tk.text == "\xC2\xBB")) words = false;
                 if (tk.kind != Tok::LBrace && tk.text.find('{') != std::string::npos) return false;   // code in a string
                 if (tk.kind != Tok::Ident || words || pure.count(tk.text)) continue;
+                const size_t base = tk.text.find_first_not_of("RZX");   // `XR~`, `ZR~`, `Zmin`: a meta-operator
+                if (base != 0 && (base == std::string::npos || pure.count(tk.text.substr(base)))) continue;
                 if (depth > 3 || !sigilless_.count(tk.text) || toks_[k - 1].text == ".") return false;
                 if (given.count(tk.text)) continue;
                 size_t d = b;   // the nearest `constant NAME =` above
