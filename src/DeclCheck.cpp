@@ -697,6 +697,20 @@ bool clearedByImports(std::vector<UndeclaredVar>& cands,
 
 } // namespace
 
+// Does the text name the operator `name` (`infix:<|>>`), in whichever brackets
+// it is written there: `infix:«|>»`, `infix:['|>']`?
+size_t readOpName(const std::string& src, size_t open, std::string& name);   // OperatorNames.cpp
+static bool spellsOperator(const std::string& src, const std::string& name) {
+    const size_t c = name.find(":<");
+    if (c == std::string::npos || name.back() != '>') return false;
+    const std::string cat = name.substr(0, c + 1), op = name.substr(c + 2, name.size() - c - 3);
+    for (size_t p = src.find(cat); p != std::string::npos; p = src.find(cat, p + 1)) {
+        std::string there;
+        if (readOpName(src, p + cat.size(), there) != std::string::npos && there == op) return true;
+    }
+    return false;
+}
+
 // The same blunt scan for a ROUTINE name, for the compile-time call check
 // (CallCheck.cpp): could an imported module be what supplies `name` — a
 // shadowing sub, or multi candidates beside the unit's own? Any doubt answers
@@ -712,7 +726,7 @@ bool importsMaySupplyName(const std::set<std::string>& imports, const std::vecto
         }
         std::string path, src;
         if (!rakuppFindModuleSource(mod, searchPath, path, src, sixE)) return true;
-        if (src.find("sub EXPORT") != std::string::npos || wordAt(src, name)) return true;
+        if (src.find("sub EXPORT") != std::string::npos || wordAt(src, name) || spellsOperator(src, name)) return true;
         // an exported enum's COMPUTED members are named nowhere in its text (#297):
         // `enum Square is export (1..8 X[R~] "a".."h")` supplies `e1`
         for (size_t at = src.find("enum"); at != std::string::npos; at = src.find("enum", at + 4)) {

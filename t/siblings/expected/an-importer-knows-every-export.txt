@@ -1,0 +1,39 @@
+=== pipes
+| 1 <| 2
+| 1 |> 2
+| 1 |+| 2
+[exit 0]
+=== angles
+| 1 <+> 2
+| 1 >>> 2
+| 1 <+-> 2
+[exit 0]
+=== percent-and-equals
+| 1 %%% 2
+| 1 =~~ 2
+| 1 =>> 2
+[exit 0]
+=== core-still-there
+| Less
+| True2
+| 1
+| (2 3)
+| any(1, 2)
+| TrueTrue
+| 1
+[exit 0]
+=== prefixes
+| pre 5
+| plus 5
+| 1 |> 2
+| (1 2 3)
+| any(1, 2)
+[exit 0]
+=== postfixes
+| 120
+| 120
+| post 5
+| False
+| 1 <| 2
+| True
+[exit 0]

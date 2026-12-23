@@ -28,7 +28,8 @@ namespace rakupp {
 bool isCoreEnumMemberName(const std::string& n);   // Interpreter.cpp: `Less`, `Order::More`, `SIGINT`, …
 bool coreRoutineName(const std::string& n);        // InterpreterBinding.cpp: a routine of the setting (`abs`, Test's `ok`)
 bool uniTypeLikeName(const std::string& n);   // Unicode.cpp: `Foo`, `Éx`, `万` read as types, `ч` not
-size_t readOpNameInAngles(const std::string& src, size_t open, std::string& name);   // Lexer.cpp: `<(\<&)>` is `(<&)`
+size_t readOpNameInAngles(const std::string& src, size_t open, std::string& name);   // OperatorNames.cpp: `<(\<&)>` is `(<&)`
+bool coreUnaryOp(const std::string& cat, const std::string& op);   // InterpreterOperators.cpp: CORE has the prefix or postfix `op`
 bool lexesSplitUnlessNoted(const std::string& name, bool term);   // Lexer.cpp: `(<&)` and `⨁⨁` are, `⨁` is not
 std::vector<std::pair<std::string, std::string>> infixTraitsIn(const std::string& decl);   // Lexer.cpp: `is assoc<right>`, …
 std::vector<std::string> precTraitsOfTokens(const std::vector<Token>& t, size_t from, size_t to);   // …and off a declaration's tokens
@@ -1193,213 +1194,6 @@ void Parser::scanDeclaratorsIn(const std::string& src) {
     }
 }
 
-// What a module's text declares that a file using it must know while it is
-// parsed: the answer to every question that is about the text alone. What an
-// importing file makes of it (its operator table, what it has noted already,
-// whether it must be lexed again) is takeModule's, and is worked out per file.
-std::shared_ptr<const ModuleScan> Parser::readModuleText(const std::string& src) {
-    auto m = std::make_shared<ModuleScan>();
-    // A module that declares `sub div` / `sub min` exports a name this file will
-    // otherwise read as the OPERATOR at term position, and `div "txt"` then binds
-    // to nothing. The name has to be known while this file is parsed, the same
-    // reason the operators just below are read off the source; a declaration is
-    // `sub NAME` with NAME word-infix-shaped, optionally behind multi/proto/only.
-    Lexer::scanDeclaredSubNames(src, [&](const std::string& n, size_t at, size_t) {
-        if (isWordInfixName(n)) m->wordInfixSubs.push_back(n);
-        // `Foo { … }` (#198) — a `sub`, not the `class Generic` the scan reports too
-        if (!n.empty() && ascii::isupper((unsigned char)n[0]) && src.compare(at, 3, "sub") == 0) m->capSubs.push_back(n);
-        if (src.compare(at, 3, "sub") == 0) m->subs.push_back(n);
-        // …and that class, role or grammar is a TYPE here, by its whole name:
-        // `for Cro::Iri -> $p { … }` read Cro::Iri as a routine claiming the block
-        if (src.compare(at, 3, "sub") != 0) {
-            size_t b = at, e;
-            while (b < src.size() && !ascii::isspace((unsigned char)src[b])) b++;
-            while (b < src.size() && ascii::isspace((unsigned char)src[b])) b++;
-            for (e = b + n.size(); src.compare(e, 2, "::") == 0 && e + 2 < src.size() && ascii::isalpha((unsigned char)src[e + 2]); )
-                for (e += 2; e < src.size() && (ascii::isalnum((unsigned char)src[e]) || src[e] == '_' || src[e] == '-'); e++) {}
-            m->types.push_back(src.substr(b, e - b));
-        }
-    });
-    Lexer::scanQuoteWordSubNames(src, m->quoteWords);
-    for (size_t pos = 0; pos < src.size(); ) {
-        size_t eol = src.find('\n', pos);
-        std::string line = src.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
-        pos = eol == std::string::npos ? src.size() : eol + 1;
-        size_t i = line.find_first_not_of(" \t");
-        if (i == std::string::npos || line.compare(i, 4, "use ") != 0) continue;
-        i += 4;
-        while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) i++;
-        size_t b = i;
-        while (i < line.size() && (ascii::isalnum((unsigned char)line[i]) || line[i] == '_' || line[i] == '-' ||
-                                   (line[i] == ':' && i + 1 < line.size() && line[i + 1] == ':')))
-            i += line[i] == ':' ? 2 : 1;
-        std::string mod = line.substr(b, i - b);
-        if (mod.empty() || !ascii::isalpha((unsigned char)mod[0])) continue;
-        if (mod == "lib" || mod == "strict" || mod == "v6" || mod == "nqp" || mod == "js" || mod == "JS" || mod == "Test") continue;
-        m->uses.push_back(mod);
-    }
-    // `sub term:<name>` is harvested the same way the operators are: a term is
-    // syntax, so the file that `use`s the module has to know the name while it
-    // is still being PARSED. Lingua::EN::Numbers queries its flag with the term
-    // `no-commas?`, which without this read as the sub `no-commas` and then a
-    // stray `?` ("Confused"). Only the name is needed — the term is a 0-ary sub
-    // by the time it is called.
-    {
-        const std::string needle = "term:<";
-        for (size_t pos = src.find(needle); pos != std::string::npos;
-             pos = src.find(needle, pos + 1)) {
-            size_t b = pos;
-            while (b > 0 && ascii::isspace((unsigned char)src[b - 1])) b--;
-            if (b > 0 && src[b - 1] == '&') { b--; while (b > 0 && ascii::isspace((unsigned char)src[b - 1])) b--; }
-            size_t e = b;
-            while (b > 0 && (ascii::isalnum((unsigned char)src[b - 1]) || src[b - 1] == '_')) b--;
-            const std::string kw = src.substr(b, e - b);
-            if (kw != "sub" && kw != "multi" && kw != "proto" && kw != "only" &&
-                kw != "my" && kw != "our") continue;
-            size_t close = src.find('>', pos + needle.size());
-            if (close == std::string::npos) continue;
-            const std::string name = src.substr(pos + needle.size(), close - pos - needle.size());
-            if (!name.empty() && name.find(' ') == std::string::npos) m->terms.push_back(name);
-        }
-    }
-    for (const char* cat : {"infix", "prefix", "postfix", "circumfix", "postcircumfix"}) {
-        std::string needle = std::string(cat) + ":<";
-        for (size_t pos = src.find(needle); pos != std::string::npos;
-             pos = src.find(needle, pos + 1)) {
-            size_t b = pos;
-            while (b > 0 && ascii::isspace((unsigned char)src[b - 1])) b--;
-            // `my &infix:<加> = sub ($a, $b) {…}` — the operator declared by
-            // ASSIGNMENT to a code variable rather than by `sub`. A module that
-            // builds its operators inside `sub EXPORT` can spell it no other way,
-            // and every one of the natural-language modules does (Chinese, French,
-            // Japanese, Korean, Spanish, ClassicalChinese). Step back over the `&`
-            // and take the scope keyword in place of the routine keyword; the
-            // importing file then knows the operator, which is the whole job of
-            // this scan.
-            if (b > 0 && src[b - 1] == '&') {
-                b--;
-                while (b > 0 && ascii::isspace((unsigned char)src[b - 1])) b--;
-            }
-            bool isDecl = false;
-            for (const char* kw : {"sub", "multi", "proto", "only",
-                                   "my", "our", "state", "has"}) {
-                size_t kl = std::strlen(kw);
-                if (b >= kl && src.compare(b - kl, kl, kw) == 0 &&
-                    (b == kl || !ascii::isalnum((unsigned char)src[b - kl - 1]))) { isDecl = true; break; }
-            }
-            if (!isDecl) continue;
-            std::string name;
-            size_t close = readOpNameInAngles(src, pos + needle.size() - 1, name);   // (`\<` is `<`)
-            if (close == std::string::npos) continue;
-            if (name.empty()) continue;
-            // A `sub` operator reaches the importer only when it is EXPORTED:
-            // `sub infix:<notthere>` with no `is export` stays the module's own,
-            // and `3 notthere 4` is then two terms in a row. (The `my &infix:<…>`
-            // spelling is how `sub EXPORT` builds what it exports — kept.)
-            std::string decl;   // a routine's signature and traits, up to its body
-            bool multi = false;
-            {
-                bool routineKw = false;
-                for (const char* kw : {"sub", "multi", "proto", "only"}) {
-                    size_t kl = std::strlen(kw);
-                    if (b >= kl && src.compare(b - kl, kl, kw) == 0 &&
-                        (b == kl || !ascii::isalnum((unsigned char)src[b - kl - 1]))) {
-                        size_t m = b - kl;   // `multi sub infix:<…>` is a candidate too
-                        while (m > 0 && ascii::isspace((unsigned char)src[m - 1])) m--;
-                        multi = !std::strcmp(kw, "multi") || (m >= 5 && src.compare(m - 5, 5, "multi") == 0);
-                        routineKw = true;
-                        break;
-                    }
-                }
-                if (routineKw) {
-                    size_t bodyAt = src.find('{', close);
-                    size_t stop = bodyAt == std::string::npos ? std::min(src.size(), close + 400)
-                                                              : std::min(bodyAt, close + 400);
-                    decl = src.substr(close, stop - close);
-                    if (decl.find("is export") == std::string::npos) continue;
-                }
-            }
-            m->ops.push_back({cat, name, decl, multi});
-        }
-    }
-    // A SIGILLESS `constant` the module exports is a TERM here, not a listop:
-    // `SPACE ~ $word` is a concatenation, and without this it parsed as a call to
-    // `SPACE` taking `~ $word` — "Undefined routine 'SPACE'" the moment the
-    // importer ran (Text::Utils imports SPACE/EMPTY from Text::Utils::Vars).
-    const std::vector<bool> code = Lexer::codeBytes(src);   // (not `constant X` in pod or a string)
-    for (size_t pos = src.find("constant"); pos != std::string::npos;
-         pos = src.find("constant", pos + 8)) {
-        if (!code[pos]) continue;
-        if (pos && (ascii::isalnum((unsigned char)src[pos - 1]) || src[pos - 1] == '-' ||
-                    src[pos - 1] == '_')) continue;                       // part of a longer word
-        size_t i = pos + 8;
-        if (i >= src.size() || !ascii::isspace((unsigned char)src[i])) continue;
-        while (i < src.size() && (src[i] == ' ' || src[i] == '\t')) i++;
-        if (i >= src.size() || !(ascii::isalpha((unsigned char)src[i]) || src[i] == '_')) continue;
-        size_t b = i;
-        while (i < src.size() && (ascii::isalnum((unsigned char)src[i]) || src[i] == '_' ||
-                                  (src[i] == '-' && i + 1 < src.size() &&
-                                   ascii::isalpha((unsigned char)src[i + 1])))) i++;
-        std::string name = src.substr(b, i - b);
-        // The initializer has to be on the same line, and between the name and
-        // the `=` only traits may appear — anything else means we misread the
-        // declaration (a type name, say), so leave it alone.
-        size_t eq = src.find('=', i), nl = src.find('\n', i);
-        if (eq == std::string::npos || (nl != std::string::npos && nl < eq)) continue;
-        std::string between = src.substr(i, eq - i);
-        if (between.find_first_not_of(" \t") != std::string::npos &&
-            between.find("is ") == std::string::npos) continue;
-        m->sigilless.push_back(name);
-    }
-    // …and so is a member of an ENUM it exports (#297): `use Chess; for a1, e1 { … }`
-    // read `e1 { … }` as a call gobbling the block. The declaration is parsed on
-    // its own, so a computed value list is evaluated as it is in the module.
-    for (size_t pos = src.find("enum"); pos != std::string::npos; pos = src.find("enum", pos + 4)) {
-        if (!code[pos] || pos + 4 >= src.size() || !ascii::isspace((unsigned char)src[pos + 4])) continue;
-        if (pos && (ascii::isalnum((unsigned char)src[pos - 1]) || src[pos - 1] == '-' || src[pos - 1] == '_')) continue;
-        size_t e = pos;
-        for (int nest = 0; e < src.size(); e++) {   // to the `;` that ends it
-            if (!code[e]) continue;
-            const char c = src[e];
-            if (c == '(' || c == '[' || c == '{') nest++;
-            else if (c == ')' || c == ']' || c == '}') { if (!nest) break; nest--; }
-            else if (c == ';' && !nest) break;
-        }
-        const std::string decl = src.substr(pos, e - pos) + ";";
-        if (decl.find("is export") == std::string::npos) continue;
-        try {
-            Lexer lx(decl);
-            Parser one(lx.tokenize());
-            one.src_ = &decl;
-            one.parseProgram();
-            m->sigilless.insert(m->sigilless.end(), one.sigilless_.begin(), one.sigilless_.end());
-            m->declTypes.insert(m->declTypes.end(), one.declTypeNames_.begin(), one.declTypeNames_.end());
-        } catch (...) {}
-    }
-    // Does it hand on names it imported? By `sub EXPORT` or `package EXPORT`
-    // (as code, not in pod), or by exporting a code variable (`our &tr is export
-    // = &Other::tr`). Where a stash is read, what it holds is not in the text.
-    auto wordAt = [&](size_t at, size_t len) {
-        auto part = [](unsigned char c) { return ascii::isalnum(c) || c == '_'; };
-        return (!at || !part(src[at - 1])) && (at + len >= src.size() || !part(src[at + len]));
-    };
-    bool exports = false;
-    for (size_t pos = src.find("EXPORT"); pos != std::string::npos && !exports; pos = src.find("EXPORT", pos + 6))
-        exports = code[pos] && wordAt(pos, 6);
-    for (size_t pos = src.find('&'); pos != std::string::npos && !exports; pos = src.find('&', pos + 1)) {
-        size_t i = pos + 1;
-        while (i < src.size() && (ascii::isalnum((unsigned char)src[i]) || src[i] == '_' || src[i] == '-')) i++;
-        exports = code[pos] && i > pos + 1 && src.compare(i, 10, " is export") == 0;
-    }
-    if (exports || src.find("re-export") != std::string::npos) {
-        m->handsOn = ModuleScan::HandsOn::Named;
-        for (const char* stash : {"EXPORT::", "UNIT::", "MY::", "LEXICAL::", "OUTER::", "CALLER", "::(", ".WHO", "re-export"})
-            if (src.find(stash) != std::string::npos) m->handsOn = ModuleScan::HandsOn::All;
-        if (m->handsOn == ModuleScan::HandsOn::Named) m->text = src;
-    }
-    return m;
-}
-
 bool Parser::takeModule(SeenModule& s, const std::vector<const ModuleScan*>& via, bool names) {
     if (!s.scan || s.full) return false;
     std::string way = names ? "n" : "t";
@@ -1510,7 +1304,8 @@ bool Parser::takeModule(SeenModule& s, const std::vector<const ModuleScan*>& via
             if (userInfix_.count(name))
                 for (auto& tr : traits) applyInfixTrait(name, tr.first, tr.second, multi);
         }
-        else if (asciiOnlyOp(name)) continue;
+        // (one of CORE's own spellings, redeclared, is read as it always was)
+        else if (asciiOnlyOp(name) && coreUnaryOp(c1, name)) continue;
         else {
             if (c1 == "prefix") {
                 regSet('p', userPrefix_, name);

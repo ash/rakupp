@@ -1,0 +1,14 @@
+#?args -I ../lib
+# Class: what a module exports is known while the importing file is parsed, however the module spells it.
+=== pipes
+use PipeOps; say 1 <| 2; say 1 |> 2; say 1 |+| 2
+=== angles
+use PipeOps; say 1 <+> 2; say 1 >>> 2; say 1 <+-> 2
+=== percent-and-equals
+use PipeOps; say 1 %%% 2; say 1 =~~ 2; say 1 =>> 2
+=== core-still-there
+use PipeOps; say 1 <=> 2; say 5 %% 5, 5 % 3; my %h = a => 1; say %h<a>; say (1, 2) >>+>> 1; say 1 | 2; say 3 < 4, 4 > 3; my $x = 1; $x = $x || 2; say $x
+=== prefixes
+use PipeOps; say |>5; say |+|5; say 1 |> 2; my @a = 1, 2; say (|@a, 3); say 1 | 2
+=== postfixes
+use PipeOps; say 5!; my $x = 5; say $x!; say $x<|; say !$x; say 1 <| 2; say 3 != 4

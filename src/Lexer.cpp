@@ -17,6 +17,9 @@
 
 namespace rakupp {
 
+size_t readOpName(const std::string& src, size_t open, std::string& name);           // OperatorNames.cpp
+std::string constantStringFor(const std::string& src, const std::string& var);       // …the string a `constant $x = '…'` has
+
 // `<with'hyphen>` — inside an assertion's NAME an apostrophe between identifier
 // characters belongs to the name (Raku identifiers take `'` and `-`); it opens
 // no string. `raw` is the pattern text read so far, `next` the character after
@@ -780,51 +783,6 @@ std::string qUnescape(const std::string& s, const std::string& open, const std::
     return r;
 }
 
-std::string constantStringFor(const std::string& src, const std::string& var) {
-    const std::string kw = "constant";
-    for (size_t p = src.find(kw); p != std::string::npos; p = src.find(kw, p + 1)) {
-        size_t i = p + kw.size();
-        while (i < src.size() && (src[i] == ' ' || src[i] == '\t')) i++;
-        if (src.compare(i, var.size(), var) != 0) continue;
-        i += var.size();
-        if (i < src.size() && (rakuIdentCont(src[i]) || src[i] == '-')) continue; // a longer name
-        while (i < src.size() && (src[i] == ' ' || src[i] == '\t')) i++;
-        if (i >= src.size() || src[i] != '=') continue;
-        i++;
-        while (i < src.size() && (src[i] == ' ' || src[i] == '\t')) i++;
-        if (i >= src.size() || (src[i] != '"' && src[i] != '\'')) continue;
-        size_t close = src.find(src[i], i + 1);
-        if (close == std::string::npos) continue;
-        return src.substr(i + 1, close - i - 1);
-    }
-    return "";
-}
-
-// A file may DECLARE its own operators and terms, and a spelling that the
-// built-in rules would cut apart has to be one token: `%%%` lexed as `%%` then
-// `%` (so `5 %%% 2` divided by an empty hash), `!≃` as `!` then `≃`, `T+` as
-// the word `T` then plus, `e²ˣ` as `e` squared then a stray `ˣ`. Collect the
-// declared spellings up front, from every bracket form (`<…>`, `«…»`, `<<…>>`,
-// `["…"]`, `[$constant]`), and try them longest first ahead of everything else.
-// A spelling that already lexes as ONE identifier (`infix:<avg>`) is left to the
-// word rules, and a one-codepoint operator is always lexed whole. Only THIS
-// file's declarations are visible here; an imported one still needs its
-// module's own parse.
-// The name an operator declaration spells between `<` (at `open`) and its `>`,
-// read as Rakudo reads it, like a `q` string: a backslash escapes the brackets
-// and itself, so `infix:<(\<&)>` is `(<&)`, `infix:<\>\>>` is `>>` (an escaped
-// `>` does not close it) and `postfix:<\\>` is `\`, and any other backslash
-// stays (`infix:<\o/>` is `\o/`, roast's sub.t). Answers where the `>` is (npos
-// with none). Parser::takeModule reads an imported module's operators with it.
-size_t readOpNameInAngles(const std::string& src, size_t open, std::string& name) {
-    for (size_t k = open + 1; k < src.size(); k++) {
-        if (src[k] == '\\' && k + 1 < src.size() && std::strchr("<>\\", src[k + 1])) { name += src[++k]; continue; }
-        if (src[k] == '>') return k;
-        name += src[k];
-    }
-    return std::string::npos;
-}
-
 // The precedence and associativity traits a declaration of `infix:<…>` writes
 // between its name and its body (`decl`), read off a module's raw source for
 // the file that imports it (Parser::takeModule), as (trait, argument) pairs the
@@ -893,6 +851,16 @@ std::vector<std::string> precTraitsOfTokens(const std::vector<Token>& t, size_t 
     return out;
 }
 
+// A file may DECLARE its own operators and terms, and a spelling that the
+// built-in rules would cut apart has to be one token: `%%%` lexed as `%%` then
+// `%` (so `5 %%% 2` divided by an empty hash), `!≃` as `!` then `≃`, `T+` as
+// the word `T` then plus, `e²ˣ` as `e` squared then a stray `ˣ`. Collect the
+// declared spellings up front, from every bracket form (`<…>`, `«…»`, `<<…>>`,
+// `["…"]`, `[$constant]`), and try them longest first ahead of everything else.
+// A spelling that already lexes as ONE identifier (`infix:<avg>`) is left to the
+// word rules, and a one-codepoint operator is always lexed whole. Only THIS
+// file's declarations are visible here; an imported one still needs its
+// module's own parse.
 void Lexer::scanUserOps() {
     // Only a declaration written as CODE declares: `"our sub term:<$x>"` in a
     // string, or `sub prefix:</>` in pod or a comment, is text (#314)
@@ -975,35 +943,8 @@ void Lexer::scanUserOps() {
             if (!decl || !code[p]) continue;
             size_t o = p + cl;
             std::string name;
-            size_t close = std::string::npos;
-            if (src_.compare(o, 2, "<<") == 0) {
-                close = src_.find(">>", o + 2);
-                if (close != std::string::npos) name = src_.substr(o + 2, close - o - 2);
-            } else if (src_.compare(o, 1, "<") == 0) {
-                close = readOpNameInAngles(src_, o, name);   // (`\<` is `<`)
-            } else if (src_.compare(o, 2, "\xC2\xAB") == 0) {
-                close = src_.find("\xC2\xBB", o + 2);
-                if (close != std::string::npos) name = src_.substr(o + 2, close - o - 2);
-            } else if (src_.compare(o, 1, "[") == 0) {
-                close = src_.find(']', o + 1);
-                if (close != std::string::npos) {
-                    std::string in = src_.substr(o + 1, close - o - 1);
-                    size_t a = in.find_first_not_of(" \t"), z = in.find_last_not_of(" \t");
-                    if (a != std::string::npos) in = in.substr(a, z - a + 1);
-                    if (in.size() >= 2 && (in[0] == '"' || in[0] == '\'') && in.back() == in[0]) {
-                        name = in.substr(1, in.size() - 2);
-                        if (in[0] == '"' && name.find('\\') != std::string::npos) continue; // an escape: the parser decodes it
-                    }
-                    else if (!in.empty() && in[0] == '$')
-                        name = constantStringFor(src_, in);
-                }
-            }
+            const size_t close = readOpName(src_, o, name);
             if (close == std::string::npos) continue;
-            // trim the spaces an angle form may carry: `infix:< ⊕ >`
-            {
-                size_t a = name.find_first_not_of(" \t"), z = name.find_last_not_of(" \t");
-                name = a == std::string::npos ? "" : name.substr(a, z - a + 1);
-            }
             // `sub prefix:</>` (PDF::API6's PDF-name maker, `/'Outlines'`) takes
             // the slash away from the regex literal for the rest of the file.
             // One character, so the table lexes it whole already — what it needs

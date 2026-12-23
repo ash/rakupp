@@ -4291,6 +4291,9 @@ bool callersSees(Interpreter& I, Env* frame, const std::string& name) {
     return false;
 }
 bool corePrefixName(const std::string& n) { return n.size() > 10 && kCorePrefixOps.count(n.substr(9, n.size() - 10)); }
+bool coreUnaryOp(const std::string& cat, const std::string& op) {   // (Parser::takeModule)
+    return (cat == "prefix" ? kCorePrefixOps : kCorePostfixOps).count(op) != 0;
+}
 static const std::set<std::string>* coreOpsOf(const std::string& cat) {
     return cat == "infix" ? &kCoreInfixOps : cat == "prefix" ? &kCorePrefixOps
          : cat == "postfix" ? &kCorePostfixOps : cat == "circumfix" ? &kCoreCircumfixOps
