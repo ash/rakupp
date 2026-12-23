@@ -1,0 +1,28 @@
+# Class: a block with named parameters given ONE thing that is no list (a Match, a Hash, an object)
+# through `if`, `with`, `for`, `given` or a sub-signature takes the names from that thing's Capture.
+=== if-match-named
+grammar G { token TOP { $<rw>=['rw']? $<type>=[\w+] } }; if G.parse('rwint') -> (:$rw, :$type) { say "$rw $type" }
+=== if-match-with-unused
+grammar G { token TOP { $<rw>=['rw']? $<type>=[\w+] } }; if G.parse('int') -> (:$rw, :$type, :$other) { say $rw.raku, ~$type, $other.raku }
+=== if-regex-named
+if 'k=v' ~~ /$<k>=\w '=' $<v>=\w/ -> (:$k, :$v) { say "$k $v" }
+=== if-regex-positional
+if 'k=v' ~~ /(\w) '=' (\w)/ -> ($a, $b) { say "$a $b" }
+=== with-given-for
+my $m = 'k=v' ~~ /$<k>=\w '=' $<v>=\w/; with $m -> (:$k, :$v) { say "$k $v" }; given $m -> (:$k, :$v) { say "$k $v" }; for $m -> (:$k, :$v) { say "$k $v" }
+=== sub-signature
+sub f((:$k, :$v)) { "$k $v" }; say f('k=v' ~~ /$<k>=\w '=' $<v>=\w/)
+=== mixed
+if 'ab=c' ~~ /(\w) $<n>=\w '=' (\w)/ -> ($p, $q, :$n) { say "$p $q $n" }
+=== hash
+if %(a => 1, b => 2) -> (:$a, :$b) { say $a, $b }; with %(a => 1) -> (:$a, :$z) { say $a, $z.raku }
+=== object
+class P { has $.x = 1; has $.y = 2 }; if P.new -> (:$x, :$y) { say $x, $y }; with P.new -> (:$y, *%) { say $y }; sub f((:$x, *%r)) { $x }; say f(P.new)
+=== map-matches
+say ('a=1', 'b=2').map({ $_ ~~ /$<k>=\w '=' $<v>=\d/ }).map(-> (:$k, :$v) { "$v$k" })
+=== renamed
+if 'k=v' ~~ /$<k>=\w '=' $<v>=\w/ -> (:k($key), :v($val)) { say "$key $val" }
+=== while-elsif
+my @w = 'k=v', ''; while @w.shift ~~ /$<k>=\w '=' $<v>=\w/ -> (:$k, :$v) { say "$k $v" }; if 0 { } elsif 'k=v' ~~ /$<k>=\w '='/ -> (:$k) { say ~$k }
+=== nested
+grammar G { token TOP { <a> }; token a { $<x>=\w $<y>=\w } }; if G.parse('pq') -> (:a((:$x, :$y))) { say "$x $y" }

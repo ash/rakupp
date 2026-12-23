@@ -2317,7 +2317,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                                // exactly as a `while` topic is
                         ValueList one{cv};
                         one[0].namedArg = false;
-                        bindParams(*bps, one, scope); linkLoneRwParam(*bps, scope, br.first.get());
+                        bindParams(*bps, one, scope, false, true); linkLoneRwParam(*bps, scope, br.first.get());
                     }
                     else if (!bv.empty() && bv[0] == '*') { // slurpy binder: one-element list
                         Value l = Value::array({cv}); l.isList = false;
@@ -2343,7 +2343,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                                 ps[0].name = "@_"; ps[0].sigil = '@'; ps[0].slurpy = true; ps[0].slurpyKind = 'f';
                                 ValueList one{cv};
                                 one[0].namedArg = false;
-                                bindParams(ps, one, scope);
+                                bindParams(ps, one, scope, false, true);
                             }
                         }
                     }
@@ -2364,7 +2364,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 if (!is->elseParams.empty() && !is->branches.empty()) { // else -> ($a,$b)
                     ValueList one{lastCond};
                     one[0].namedArg = false;
-                    bindParams(is->elseParams, one, scope);
+                    bindParams(is->elseParams, one, scope, false, true);
                 }
                 else if (!is->elseVar.empty() && !is->branches.empty()) { // else -> $x gets the last cond value
                     if (is->elseVar[0] == '*') { Value l = Value::array({lastCond}); scope->define(is->elseVar.substr(1), l); }
@@ -2436,7 +2436,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                     // `for` topic is.
                     ValueList one{cv};
                     one[0].namedArg = false;
-                    bindParams(ws->params, one, scope); linkLoneRwParam(ws->params, scope, ws->cond.get());
+                    bindParams(ws->params, one, scope, false, true); linkLoneRwParam(ws->params, scope, ws->cond.get());
                 }
                 else if (!ws->var.empty()) bindPointyVar(*this, *scope, ws->var, cv); // while EXPR -> $x { }
                 // FIRST runs on the first iteration only. LAST is NOT positional
@@ -2765,7 +2765,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
                               // signature's single argument
         ValueList one{topic};
         one[0].namedArg = false;
-        bindParams(g->params, one, scope); linkLoneRwParam(g->params, scope, g->topic.get());
+        bindParams(g->params, one, scope, false, true); linkLoneRwParam(g->params, scope, g->topic.get());
     }
     // `with EXPR -> $!foo { self }`: an ATTRIBUTIVE binder writes through
     // to self's attribute (S12-methods/attribute-params.t)
@@ -2792,7 +2792,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
             if (!g->elseParams.empty()) {
                 ValueList one{topic};
                 one[0].namedArg = false;
-                bindParams(g->elseParams, one, scope);
+                bindParams(g->elseParams, one, scope, false, true);
             }
             else if (!g->elseVar.empty()) scope->define(g->elseVar, topic); // else -> $pos { }
             if (g->elseOuterTopic && scope->parent) {
@@ -5157,7 +5157,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                         Value na = Value::pair(kv.first, kv.second); na.namedArg = true;
                         inner.push_back(std::move(na));
                     }
-                    { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*p.subSig, inner, env); }
+                    { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*p.subSig, inner, env, false, blockParams); }
                 }
             } else {
                 Value a = Value::array();
@@ -5308,7 +5308,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                         Value na = Value::pair(kv.first, kv.second); na.namedArg = true;
                         inner.push_back(na);
                     }
-                    { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*p.subSig, inner, env); }
+                    { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*p.subSig, inner, env, false, blockParams); }
                     // …and the slurped list must fit it: `*@ids ($, *@)` takes at
                     // least one (Rakudo: "Too few positionals … in sub-signature")
                     size_t got = 0;
@@ -5325,7 +5325,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
         auto destructure = [&](const Param& sp, const Value& v0) {
             bool list = false;
             ValueList inner = subSigCapture(v0, subSigNamedKeys(*sp.subSig), &list);
-            { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*sp.subSig, inner, env); }
+            { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*sp.subSig, inner, env, false, blockParams); }
             // `sub bar([$x, $y, $z])` — after binding (a type error names itself first), the unpacked list must fit the sub-signature
             if (list) {
                 size_t got = 0;
@@ -5530,10 +5530,10 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 Value dv = evalDefault(p.defaultVal.get(), &p);
                 ValueList inner;
                 if (dv.arr()) inner = *dv.arr(); else if (isDefined(dv)) inner.push_back(dv);
-                { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*p.subSig, inner, env); }
+                { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*p.subSig, inner, env, false, blockParams); }
                 if (!p.name.empty()) env->define(slotName(p, pidx), dv);
             }
-            else { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*p.subSig, positional, env); } // no arg → bind inner to (), fills defaults
+            else { struct SSB { int& d; SSB(int& x) : d(x) { d++; } ~SSB() { d--; } } ssb{tctx().subSigBind}; bindParams(*p.subSig, positional, env, false, blockParams); } // no arg → bind inner to (), fills defaults
         } else if (p.defaultVal) {
             Value dv = evalDefault(p.defaultVal.get(), &p);
             // the default binds like an argument would: `Int $x = $str` fails
@@ -6444,6 +6444,7 @@ static bool coercionTakes(const Value& v, const std::string& target, std::string
     }
 }
 
+ValueList matchAsArgs(const Value& m);   // InterpreterBinding.cpp
 static bool subSigArgs(Interpreter& I, const Value& v0, ValueList& out) {
     Value v = v0;
     if (v.t == VT::Object && v.obj() && v.obj()->cls && v.obj()->cls->findMethod("Capture")) {
@@ -6459,6 +6460,7 @@ static bool subSigArgs(Interpreter& I, const Value& v0, ValueList& out) {
         }
         return true;
     }
+    if (v.t == VT::Match) { for (auto& x : matchAsArgs(v)) out.push_back(std::move(x)); return true; }
     if (v.t == VT::Range) { for (auto& x : v.flatten()) out.push_back(x); return true; }
     if (v.t == VT::Hash && v.hash() && (v.hashKind.empty() || v.hashKind == "Map")) {
         for (auto& kv : *v.hash()) { Value n = Value::pair(kv.first, kv.second); n.namedArg = true; out.push_back(n); }

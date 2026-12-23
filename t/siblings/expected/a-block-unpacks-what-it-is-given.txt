@@ -1,0 +1,45 @@
+=== if-match-named
+| rw int
+[exit 0]
+=== if-match-with-unused
+| Match.new(:orig("int"), :from(0), :pos(0))intMu
+[exit 0]
+=== if-regex-named
+| k v
+[exit 0]
+=== if-regex-positional
+| k v
+[exit 0]
+=== with-given-for
+| k v
+| k v
+| k v
+[exit 0]
+=== sub-signature
+| k v
+[exit 0]
+=== mixed
+| a c b
+[exit 0]
+=== hash
+| 12
+| 1Mu
+[exit 0]
+=== object
+| 12
+| 2
+| 1
+[exit 0]
+=== map-matches
+| (1a 2b)
+[exit 0]
+=== renamed
+| k v
+[exit 0]
+=== while-elsif
+| k v
+| k
+[exit 0]
+=== nested
+| p q
+[exit 0]

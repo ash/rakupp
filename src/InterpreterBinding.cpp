@@ -3887,6 +3887,13 @@ Value Interpreter::idxW(const Value& base, Value key, bool isHash) {
 // parameters (`keys`, subSigNamedKeys) from its accessors. The interpreter's
 // binder and a compiled loop's (Codegen's destructure) both bind these.
 // `list` says whether they were a list's, whose count must fit the signature.
+// (a Match is a Capture: `$0`, `$1` … and `$<name>`s, as `$/.list` and `$/.hash` have them)
+ValueList matchAsArgs(const Value& m) {
+    ValueList args;
+    if (m.arr()) args = *m.arr();
+    if (m.hash()) for (auto& kv : *m.hash()) { args.push_back(Value::pair(kv.first, kv.second)); args.back().namedArg = true; }
+    return args;
+}
 std::vector<std::string> Interpreter::subSigNamedKeys(const std::vector<Param>& sig) {
     std::vector<std::string> keys;
     for (auto& ip : sig)
@@ -3908,6 +3915,7 @@ ValueList Interpreter::subSigCapture(const Value& v0, const std::vector<std::str
         for (auto& kv : *v.hash()) { Value na = Value::pair(kv.first, kv.second); na.namedArg = true; inner.push_back(na); }
         return inner;
     }
+    if (v.t == VT::Match) return matchAsArgs(v);
     forceLazy(v);   // (a map or a gather nobody read yet: its elements)
     ValueList inner = (v.t == VT::Array && v.arr()) ? *v.arr()
                     : (v.t == VT::Range) ? v.flatten() : ValueList{v};
