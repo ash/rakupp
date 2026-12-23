@@ -4323,8 +4323,11 @@ void Lexer::refreshTermNames(const std::vector<Token>& out) {
         if (d.kind == Tok::LBrace) { termDepth_++; termScan_++; continue; }
         if (d.kind == Tok::RBrace) {
             if (termDepth_ > 0) termDepth_--;
-            while (!termNames_.empty() && termNames_.back().first > termDepth_)
+            while (!termNames_.empty() && termNames_.back().first > termDepth_) {
+                auto it = termNameCount_.find(termNames_.back().second);
+                if (--it->second == 0) termNameCount_.erase(it);
                 termNames_.pop_back();
+            }
             termScan_++;
             continue;
         }
@@ -4353,14 +4356,14 @@ void Lexer::refreshTermNames(const std::vector<Token>& out) {
             // whole point: PDF::Content::Ops takes `\m` as a CMYK component in one
             // method and writes `m/^Device…/` as a match two hundred lines later.
             termNames_.push_back({termDepth_ + (termParen_ > 0 ? 1 : 0), nm.text});
+            termNameCount_[nm.text]++;
         }
         termScan_++;
     }
 }
 
 bool Lexer::isTermName(const std::string& n) const {
-    for (auto& e : termNames_) if (e.second == n) return true;
-    return false;
+    return termNameCount_.count(n) != 0;
 }
 
 // Is `t` one declared postfix or several in a row? The lexer reads `!!` whole

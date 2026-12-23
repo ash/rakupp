@@ -186,6 +186,9 @@ load 'use-constant',    Q｢constant C@I@ = @I@; sub f@I@() { C@I@ + 1 }｣;
 load 'enum',            Q｢enum E@I@ <A@I@ B@I@>;｣;
 load 'subset',          Q｢subset S@I@ of Int where * > @I@;｣;
 load 'class',           Q｢class C@I@ { has $.a = @I@; method m() { $!a } }｣;
+# (a word before a `%` or a `/`, as in `my %h`, asked the list of the types declared
+# so far, from its start)
+load 'class-hashes',    Q｢class C@I@ { method m() { my %a; my %b; my %c; my %d; my %e; my %f; my %g; my %h; my %i; my %j; 1 } }｣, :n(4000);
 load 'class-attrs',     Q｢class K@I@ { has $.a; has @.b; has %.c; method x { $!a } }｣;
 load 'role',            Q｢role R@I@ { method m() { 1 } }｣;
 load 'class-does-role', Q｢role R@I@ { method m() { 1 } }; class C@I@ does R@I@ { }｣;

@@ -10,6 +10,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 namespace rakupp {
@@ -157,6 +158,9 @@ private:
     // quote keyword that is also one of them is the name. Popped when that scope's
     // `}` goes by, so a `\m` parameter does not cost the file its `m/…/` matches.
     std::vector<std::pair<int, std::string>> termNames_;
+    // …and how many of them carry each name: isTermName is asked at every word
+    // before a `%` or a `/`, and every type a file declares is in the list
+    std::unordered_map<std::string, int> termNameCount_;
     size_t termScan_ = 0;             // how far `out` has been scanned for those declarations
     int termDepth_ = 0;               // brace depth at termScan_
     int termParen_ = 0;               // paren depth at termScan_ (a `\x` inside one is a parameter)
