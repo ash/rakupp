@@ -8,6 +8,18 @@ use PipeOps; say 1 <+> 2; say 1 >>> 2; say 1 <+-> 2
 use PipeOps; say 1 %%% 2; say 1 =~~ 2; say 1 =>> 2
 === core-still-there
 use PipeOps; say 1 <=> 2; say 5 %% 5, 5 % 3; my %h = a => 1; say %h<a>; say (1, 2) >>+>> 1; say 1 | 2; say 3 < 4, 4 > 3; my $x = 1; $x = $x || 2; say $x
+=== constant-same-line
+use Consts; say ONE ~ 'x'
+=== constant-next-line
+use Consts; say TWO ~ 'x'; say THREE ~ 'x'; say FOUR ~ 'x'
+=== constant-comment-between
+use Consts; say FIVE ~ 'x'
+=== constant-bound
+use Consts; say SIX ~ 'x'
+=== constant-scope-line
+use Consts; say SEVEN ~ 'x'
+=== constant-in-a-block
+use Consts; if TWO { say 'yes' }; for TWO, FOUR { .trim.say }
 === prefixes
 use PipeOps; say |>5; say |+|5; say 1 |> 2; my @a = 1, 2; say (|@a, 3); say 1 | 2
 === postfixes

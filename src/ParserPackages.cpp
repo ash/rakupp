@@ -325,21 +325,29 @@ std::shared_ptr<const ModuleScan> Parser::readModuleText(const std::string& src)
                     src[pos - 1] == '_')) continue;                       // part of a longer word
         size_t i = pos + 8;
         if (i >= src.size() || !ascii::isspace((unsigned char)src[i])) continue;
-        while (i < src.size() && (src[i] == ' ' || src[i] == '\t')) i++;
+        // (whitespace, a line's end and a comment may stand anywhere in between)
+        auto blank = [&] { while (i < src.size() && (!code[i] || ascii::isspace((unsigned char)src[i]))) i++; };
+        blank();
         if (i >= src.size() || !(ascii::isalpha((unsigned char)src[i]) || src[i] == '_')) continue;
         size_t b = i;
         while (i < src.size() && (ascii::isalnum((unsigned char)src[i]) || src[i] == '_' ||
                                   (src[i] == '-' && i + 1 < src.size() &&
                                    ascii::isalpha((unsigned char)src[i + 1])))) i++;
         std::string name = src.substr(b, i - b);
-        // The initializer has to be on the same line, and between the name and
-        // the `=` only traits may appear — anything else means we misread the
-        // declaration (a type name, say), so leave it alone.
-        size_t eq = src.find('=', i), nl = src.find('\n', i);
-        if (eq == std::string::npos || (nl != std::string::npos && nl < eq)) continue;
-        std::string between = src.substr(i, eq - i);
-        if (between.find_first_not_of(" \t") != std::string::npos &&
-            between.find("is ") == std::string::npos) continue;
+        // Between the name and the `=` only traits may appear, on any line —
+        // anything else means we misread the declaration, so leave it alone.
+        blank();
+        while (src.compare(i, 2, "is") == 0 && i + 2 < src.size() && ascii::isspace((unsigned char)src[i + 2])) {
+            i += 2; blank();
+            while (i < src.size() && (ascii::isalnum((unsigned char)src[i]) || src[i] == '_' || src[i] == '-')) i++;
+            if (i < src.size() && src[i] == '(')   // `is export(:all)`
+                for (int nest = 0; i < src.size(); i++) {
+                    if (src[i] == '(') nest++;
+                    else if (src[i] == ')' && --nest == 0) { i++; break; }
+                }
+            blank();
+        }
+        if (src.compare(i, 1, "=") != 0 && src.compare(i, 2, ":=") != 0 && src.compare(i, 2, ".=") != 0) continue;
         m->sigilless.push_back(name);
     }
     // …and so is a member of an ENUM it exports (#297): `use Chess; for a1, e1 { … }`

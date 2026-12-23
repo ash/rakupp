@@ -22,6 +22,28 @@
 | TrueTrue
 | 1
 [exit 0]
+=== constant-same-line
+| one x
+[exit 0]
+=== constant-next-line
+| two x
+| three x
+| four x
+[exit 0]
+=== constant-comment-between
+| five x
+[exit 0]
+=== constant-bound
+| six x
+[exit 0]
+=== constant-scope-line
+| seven x
+[exit 0]
+=== constant-in-a-block
+| yes
+| two
+| four
+[exit 0]
 === prefixes
 | pre 5
 | plus 5
