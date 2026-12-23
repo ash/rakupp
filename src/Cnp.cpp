@@ -58,6 +58,7 @@ struct KernelCall {
     std::unique_ptr<Assign> asynth;       // …or `$obj.name OP= V`, the object in argRegs[0], V in argRegs[1]
     std::string method;                   // the method's name, for the fast path
     bool pureMethod = false;              // a side-effect-free builtin method (see isPureMethod)
+    bool sunk = false;                    // a statement of its own: nobody takes its value, so it is sunk
     bool invBack = false;                 // the invocant is a `my` of the loop's: written back after
     std::vector<int> argRegs;
     std::vector<std::string> argNames;    // "" for a loop variable the synth names as itself
@@ -416,6 +417,9 @@ int rk_cnp_call(RkCnpFrame* f, uint64_t site, uint64_t dst) {
     };
     try {
         auto& cs = (*static_cast<std::vector<rakupp::cnp::KernelCall>*>(f->calls))[site];
+        rtUncontained();
+        // (before the reload: a `sink` of the program's own may write the loop's variables)
+        auto drop = [&](const Value& v) { if (cs.sunk) rtSinkCallStmt(I, v); };
         // An interpolation whose parts are no objects reaches no user code
         // (only an object can carry a .Str of its own), so it needs neither
         // the write-back nor the reload a call has: the interpreter's own
@@ -441,7 +445,9 @@ int rk_cnp_call(RkCnpFrame* f, uint64_t site, uint64_t dst) {
             if (inv.t != VT::Object) {
                 ValueList args;
                 for (size_t k = 1; k < cs.argRegs.size(); k++) args.push_back(argValue(f, cs, k));
-                setReg(f, dst, I.methodCall(inv, cs.method, std::move(args)));
+                Value res = I.methodCall(inv, cs.method, std::move(args));
+                drop(res);
+                setReg(f, dst, res);
                 return 0;
             }
         }
@@ -461,6 +467,7 @@ int rk_cnp_call(RkCnpFrame* f, uint64_t site, uint64_t dst) {
             try { res = rtCallB(I, cs.builtin, cs.synth->name.c_str(), std::move(args)); }
             catch (LastEx& e) { if (!e.label.empty()) throw; reload(); f->ctl = 1; return 0; }
             catch (NextEx& e) { if (!e.label.empty()) throw; reload(); f->ctl = 2; return 0; }
+            drop(res);
             reload();
             setReg(f, dst, res);
             return 0;
@@ -488,6 +495,7 @@ int rk_cnp_call(RkCnpFrame* f, uint64_t site, uint64_t dst) {
             Interpreter::tctx().cur = saved; reload(); f->ctl = 2; return 0;
         }
         Interpreter::tctx().cur = saved;
+        drop(res);
         reload();
         if (cs.invBack) setReg(f, (uint64_t)cs.argRegs[0], *env->find(cs.argNames[0]));
         setReg(f, dst, res);
@@ -1894,7 +1902,20 @@ void Lower::stmt(Stmt* s) {
     if (bad() || !s) return;
     switch (s->kind) {
         case NK::EmptyStmt: return;
-        case NK::ExprStmt: { TempMark m(*this); expr(static_cast<ExprStmt*>(s)->e.get()); return; }
+        case NK::ExprStmt: {
+            TempMark m(*this);
+            Expr* e = static_cast<ExprStmt*>(s)->e.get();
+            const size_t had = calls.size();
+            expr(e);
+            // the statement's own call is the last one lowered, its arguments' come
+            // before it; one compiled in place, or a length, has none
+            if (!bad() && calls.size() > had) {
+                KernelCall& c = calls.back();
+                c.sunk = (e->kind == NK::Call && c.synth && c.synth->name == static_cast<Call*>(e)->name) ||
+                         (e->kind == NK::MethodCall && c.msynth && c.msynth->method == static_cast<MethodCall*>(e)->method);
+            }
+            return;
+        }
         case NK::LastStmt:
             if (loops.empty()) { fail("a `last` outside the kernel's loops"); return; }
             loops.back().breaks.push_back(emit(ids().jmp));

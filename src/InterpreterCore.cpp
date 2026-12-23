@@ -941,7 +941,7 @@ void Interpreter::runEnterPhasers(const std::vector<StmtPtr>& stmts, Callable* f
                 tctx().cur->define("\x01enter-tail", ev);
                 if (b->phaser == "FIRST" && firstOnce) firstOnce->state.firstValue = std::make_shared<Value>(ev);
             }
-            else execBlock(b, sc);
+            else execBlock(b, sc, /*sink=*/pass == 1);   // (a FIRST's value is kept, never sunk)
         }   // …on every later pass too, as a hoisted INIT written last is (Rakudo keeps both values)
         else if (pass && &s == &stmts.back() && tctx().cur && ((b->phaser == "FIRST" && !runFirst) || (b->phaser == "INIT" && b->initHoisted))) {
             const Value* lv = b->phaser == "FIRST" ? tctx().cur->find("\x01first-tail") : nullptr;   // (a loop's)
@@ -989,6 +989,11 @@ void Interpreter::runLeavePhasers(const std::vector<StmtPtr>& stmts, bool ok, si
     std::vector<Block*> leaves;
     tctx().leaveReturned = false;
     for (auto& s : stmts) if (s->kind == NK::Block) { auto* b = static_cast<Block*>(s.get());
+        // choosing between KEEP and UNDO asks the block's value whether it is
+        // defined, and a Failure that was asked is handled
+        if ((b->phaser == "KEEP" || b->phaser == "UNDO") && tctx().leaveResult && !tctx().leaveError &&
+            tctx().leaveResult->t == VT::Hash && tctx().leaveResult->hashKind == "Failure")
+            (*tctx().leaveResult->hash())["handled"] = Value::boolean(true);
         if (b->phaser == "LEAVE" || (ok ? b->phaser == "KEEP" : b->phaser == "UNDO")) leaves.push_back(b); }
     // A gather dropped while suspended is unwound, not left: its block's
     // LEAVE phasers stay silent, as they do when Rakudo drops the continuation.
@@ -1038,7 +1043,7 @@ void Interpreter::runLeavePhasers(const std::vector<StmtPtr>& stmts, bool ok, si
         // here swallowed both, so `LEAVE exit 3` was a no-op and the program
         // ran on with exit 0. A `die` does not cut the QUEUE short, though:
         // the remaining LEAVEs still run, and then it propagates.
-        try { execBlock(*it, sc); }
+        try { execBlock(*it, sc, /*sink=*/true); }
         catch (RakuError& le) {
             restoreFlags();
             if (!leaveDied) leaveDied = std::make_unique<RakuError>(le);
@@ -2079,32 +2084,10 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             const unsigned long long refusalsBefore = e->kind == NK::Index ? g_subscriptRefusals : 0;
             if (sink) tc.valContained = false;   // (what an EARLIER statement's block left says nothing of this one: a lazy map runs none)
             Value r = eval(e);
-            // A SUNK `start` (nobody will await it) hands a death to the
-            // scheduler's uncaught_handler, or ends the process (sunkStartBroke)
-            if (sink && e->kind == NK::Call &&
-                r.t == VT::Hash && r.hashKind == "Promise" && r.ext() && defaultScheduler_.t == VT::Hash &&
-                defaultScheduler_.hash() && std::static_pointer_cast<PromiseState>(r.ext())->fromStart) {
-                auto ps = std::static_pointer_cast<PromiseState>(r.ext());
-                Value sched = defaultScheduler_;
-                Interpreter* self = this;
-                auto fire = [ps, sched, self]() { if (ps->broken) self->sunkStartBroke(ps, sched); };
-                bool settled;   // (looking is not an await: .v, no --race edge)
-                { std::lock_guard<std::mutex> lk(ps->m); settled = ps->done.v; if (!settled) ps->thens.push_back(fire); }
-                if (settled) fire();
-            }
-            // Rakudo sink semantics: a discarded FRESH object with a user-defined
-            // `sink` method has it invoked (HTTP::Status registers each instance in
-            // a table via `method sink { @codes[$!code] = self }`, created as bare
-            // `HTTP::Status.new: …` statements). Restricted to a method-call result:
-            // a value read back through a variable or an `is rw` routine is a
-            // container, and MoarVM does not descend a container to sink its
-            // contents (S04-statements/sink.t). The `VT::Object` test short-circuits
-            // for the common non-object result, so only sunk objects pay the probe.
-            // …but not a `.=` — its result went INTO the target (sink.t)
-            if (sink && e->kind == NK::MethodCall && !static_cast<MethodCall*>(e)->mutate &&
-                r.t == VT::Object && r.obj() && r.obj()->cls &&
-                r.obj()->cls->findMethod("sink"))
-                methodCall(r, "sink", ValueList{});
+            // An object of a class with its own `sink` method has it run when it is
+            // thrown away (HTTP::Status registers each instance that way), wherever
+            // it was made: sinkValue. A value still in a container is not descended
+            // into, and neither is a `.=`, whose result went INTO its target.
             // Rakudo sink semantics: SINKING an unhandled Failure detonates it.
             // A bare `$x div 0;` statement is where a soft-failing operation gets
             // to be loud — nothing else looks at the value, so this is the last
@@ -2158,7 +2141,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                     }
                 }
             }
-            if (sink && !contained) sinkValue(r);
+            if (sink && !contained && !(r.t == VT::Object && e->kind == NK::MethodCall && static_cast<MethodCall*>(e)->mutate)) sinkValue(r);
             return r;
         }
         case NK::EmptyStmt: return Value::any();

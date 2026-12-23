@@ -3604,7 +3604,7 @@ void Interpreter::runNextPhasers(const std::vector<StmtPtr>& stmts, const std::s
     // NEXT phasers run in REVERSE declaration order (like LEAVE)
     for (auto it = stmts.rbegin(); it != stmts.rend(); ++it) if ((*it)->kind == NK::Block) {
         auto* b = static_cast<Block*>(it->get());
-        if (b->phaser == "NEXT") { auto sc = makeSlabShared<Env>(); sc->parent = scope; execBlock(b, sc); } }
+        if (b->phaser == "NEXT") { auto sc = makeSlabShared<Env>(); sc->parent = scope; execBlock(b, sc, /*sink=*/true); } }
 }
 // The scope a registered END will run in: the most recent entry of the block
 // that holds it. `for 1..3 -> $i { END say $i }` therefore says 3 — one run,
@@ -3747,7 +3747,7 @@ void Interpreter::runUnitEntryPhasers(const std::vector<StmtPtr>& stmts, Value* 
             if (b->phaser != ph || b->isCatch) continue;
             std::shared_ptr<Env> sc = tctx().cur;   // (a statement form, `ENTER my $x = …`, declares in the unit)
             if (!b->stmtForm) { sc = makeSlabShared<Env>(); sc->parent = tctx().cur; }
-            Value v = execBlock(b, sc);
+            Value v = execBlock(b, sc, /*sink=*/ph[0] == 'E' && (!tail || &st != &stmts.back()));
             if (tail && &st == &stmts.back()) *tail = std::move(v);
             continue; }
         std::vector<BlockExpr*> vp; valuePhasersInStmt(st.get(), vp, 'E');
@@ -3772,7 +3772,7 @@ void Interpreter::runFirstPhasers(const std::vector<StmtPtr>& stmts) {
 }
 void Interpreter::runLastPhasers(const std::vector<StmtPtr>& stmts) {
     for (auto& s : stmts) if (s->kind == NK::Block) { auto* b = static_cast<Block*>(s.get());
-        if (b->phaser == "LAST") { auto sc = makeSlabShared<Env>(); sc->parent = tctx().cur; execBlock(b, sc); } }
+        if (b->phaser == "LAST") { auto sc = makeSlabShared<Env>(); sc->parent = tctx().cur; execBlock(b, sc, /*sink=*/true); } }
 }
 // The `my` names a statement list declares at ITS OWN level (an inner block's
 // declarations belong to that block). Used to give a LEAVE/KEEP/UNDO body the

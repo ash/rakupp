@@ -9140,6 +9140,7 @@ bool Interpreter::bindParamToCell(const Param& p, const PRef<Value>& cell, std::
 // unhandled Failure detonates; a Proc that exited unsuccessfully throws
 // X::Proc::Unsuccessful (Rakudo's Proc.sink). One rule, wherever the sink is.
 void Interpreter::sinkValue(const Value& r) {
+    if (r.t == VT::Object && r.obj() && r.obj()->cls && r.obj()->cls->findMethod("sink")) methodCall(r, "sink", ValueList{});
     // A sunk lazy `.map` over an ENDLESS source runs until its block says
     // `last`, as Rakudo iterates any sunk Seq (`(^Inf).map({ last if …; … });`).
     // Nothing keeps what it produces, so the buffer is not left to grow.
@@ -9171,7 +9172,7 @@ void Interpreter::sinkValue(const Value& r) {
         forceLazy(r); return;
     }
     if (r.t != VT::Hash) return;
-    if (r.hashKind == "Failure") { failureDetonate(r); return; }
+    if (r.hashKind == "Failure") { failureDetonate(r); return; } if (r.hashKind == "Promise") sinkStart(r);
     if (r.hashKind == "Proc") {
         procSettleLive(this, r);   // a child over live pipes ends first
         long long ec = r.hash()->count("exitcode") ? (*r.hash())["exitcode"].toInt() : 0;
@@ -9196,8 +9197,7 @@ void Interpreter::sinkValue(const Value& r) {
 // matched `when`'s where its given, loop or CATCH discards it. Not one still
 // in a container (valContained, as a statement's sink reads it).
 void Interpreter::sinkDiscarded(const Value& r) {
-    if (RAKUPP_UNLIKELY((r.t == VT::Hash && !r.hashKind.empty()) || (r.t == VT::Array && r.ext())) &&
-        !tctx().valContained)
+    if (RAKUPP_UNLIKELY(sinkMatters(r)) && !tctx().valContained)
         sinkValue(r);
 }
 

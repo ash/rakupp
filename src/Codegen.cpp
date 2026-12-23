@@ -4782,12 +4782,12 @@ struct Codegen {
                 if (s == unsunkStmt_) { line(ind, "(void)(" + ex(e) + ");"); return; }   // (see unsunkStmt_)
                 if (e->kind == NK::MethodCall || e->kind == NK::Call ||
                     (e->kind == NK::Unary && static_cast<Unary*>(e)->op == "gather")) {
-                    const bool m = e->kind == NK::MethodCall && !static_cast<MethodCall*>(e)->mutate;   // (rtSinkCallStmt)
+                    const bool m = e->kind == NK::MethodCall && static_cast<MethodCall*>(e)->mutate;   // (rtSinkCallStmt)
                     line(ind, e->kind == NK::Unary ? "rtSinkStmt(RT, " + ex(e) + ");"
                                                    : "rtSinkCallStmt(RT, (rtUncontained(), " + ex(e) + ")" + (m ? ", true);" : ");"));
                     return;
                 }
-                line(ind, exSunk(e) + ";");
+                line(ind, (e->kind == NK::Binary || e->kind == NK::Ternary) && !exprHandsContainer(e) ? "rtSinkStmt(RT, " + exSunk(e) + ");" : exSunk(e) + ";");
                 return;
             }
             case NK::VarDecl: {

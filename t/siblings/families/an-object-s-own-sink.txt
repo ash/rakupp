@@ -1,0 +1,31 @@
+# Class: an object of a class with its own `sink` method has it called wherever the object is thrown away, however it was made.
+=== calls
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; class M { method m($n) { L.new(:$n) }; method v { l(20) } }; l(1); M.new.m(2); M.new.v; L.new(:n(3)); multi mm($a) { l($a) }; mm(4); my &c = &l; c(5); say 'done'
+=== statements
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; if True { l(3) } else { l(4) }; unless False { l(5) }; for 1..2 { l(6) }; my $i = 0; while $i++ < 1 { l(7) }; loop (my $j = 0; $j < 1; $j++) { l(8) }; repeat { l(30) } while False; given 1 { l(13) }; with 1 { l(14) }; given 1 { when 1 { l(15) } }; say 'done'
+=== blocks
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; { l(9) }; try l(10); try { l(11) }; do { l(12) }; my $b = { l(16) }; $b(); quietly l(42); once l(43); say 'done'
+=== routines
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub f { l(18); 5 }; my $x = f(); sub g { l(19) }; g(); sub r { return l(31) }; r(); say 'done'
+=== operators
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; l(22) if 1; l(23) for 1; 1 && l(25); (l(26), l(27)); l(28) || 3; True ?? l(29) !! 0; my $x = 1; $x = $x || 2; say 'done'
+=== kept-in-a-container
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; my $k = l(21); $k; my @a = l(24); my $y = 1 if l(46); sub rwk is rw { $k }; rwk(); $k.self; l(39).n; class H { has $.o is rw }; my $h = H.new; $h.o = l(47); my L $z .= new(:n(48)); $z .= clone; say 'done'
+=== phasers
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub lv { LEAVE l(1); 5 }; say lv(); sub kp { KEEP l(2); 5 }; say kp(); sub un { UNDO l(3); Nil }; say un(); { LEAVE l(4); Nil }; sub en { ENTER l(8); 5 }; say en(); END l(44); say 'done'
+=== loop-phasers
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; for 1 { NEXT l(5); LAST l(6); FIRST l(7); }; for 1..2 { FIRST l(9); NEXT { l(10); l(11) }; say $_ }; say 'done'
+=== phaser-failure
+sub f { fail 'boo' }; sub t($n, &c) { say $n, ' ', (try c()) // 'died: ' ~ $!.message }; t 1, { LEAVE f(); 5 }; t 2, { ENTER f(); 5 }; t 3, { for 1 { NEXT f(); say 'b' }; 5 }; t 4, { for 1 { LAST f(); say 'b' }; 5 }; t 5, { for 1 { FIRST f(); say 'b' }; 5 }
+=== keep-and-undo-ask-the-value
+sub a { UNDO 1; fail 'x' }; my $f = a(); say 'undo ', $f.handled; sub b { KEEP 1; fail 'x' }; $f = b(); say 'keep ', $f.handled; sub c { LEAVE 1; fail 'x' }; $f = c(); say 'leave ', $f.handled; $f.so; a(); b(); say 'alive'; sub d { UNDO say 'u'; +'zz' }; d(); say 'alive2'; sub e { LEAVE 1; fail 'le' }; say (try { e(); 5 }) // $!.message
+=== phaser-lazy-map
+sub h { LEAVE (1, 2).map({ say "m$_" }); 5 }; say h()
+=== a-start
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; start { l(10) }; sleep 0.5; my $p = start { l(11) }; await $p; await start { l(12) }; start { l(34); 1 }; sleep 0.5; start { (1, 2).map({ say "s$_" }) }; sleep 0.5; say 'done'
+=== evals-and-taps
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; EVAL 'l(40)'; EVAL 'l(41); 1'; react { whenever Supply.from-list(1) { l(37) } }; (1..2).map: { l(35) }; my @m = (1..2).map: { l(36); 5 }; say 'done'
+=== no-sink-method
+class P { method Str { say 'S'; 'p' }; method Bool { say 'B'; True } }; P.new; sub p { P.new }; p(); say 'done'
+=== inherited-and-role
+class A { method sink { say 'A ', self.^name } }; class B is A { }; role R { method sink { say 'R' } }; class D does R { }; B.new; D.new; sub q { B.new but role { } }; q(); say 'done'

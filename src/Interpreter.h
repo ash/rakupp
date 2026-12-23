@@ -3051,6 +3051,10 @@ public:
     }
     Value seqOp(Value l, Value r, bool exclusive); // the `...` sequence operator (also used by codegen)
     Value seqDropSeed(Value seq); // `^...`: the sequence without its first element, lazy or not
+    // can sinking `r` do anything (sinkValue)? A plain value costs a compare or two
+    static bool sinkMatters(const Value& r) {
+        return (r.t == VT::Hash && !r.hashKind.empty()) || (r.t == VT::Array && r.ext()) || r.t == VT::Object;
+    }
     void sinkValue(const Value& r);                 // sink a discarded value: Failure detonates, a failed Proc throws
     void sinkReturnedValue(const Value& r);         // ...and a routine's returned value (MAIN's): also runs a user `sink`
     void sinkDiscarded(const Value& r);             // ...and a block's value its taker drops (a tap's, a matched `when`'s)
@@ -5402,6 +5406,7 @@ public:
     void endPool();    // …and are joined (the destructor)
     [[noreturn]] void endOnUnhandled(const RakuError& e);   // the scheduler's end for an unhandled error
     void sunkStartBroke(const std::shared_ptr<PromiseState>& ps, const Value& sched);   // (Interpreter.cpp)
+    void sinkStart(const Value& promise);
     Value cueJob(Value code, double delaySecs, double everySecs, long long times,
                  Value stopF, Value catchF); // $*SCHEDULER.cue — returns a Cancellation
     // Real (wired) tap of a Supply value: on-demand blocks run with emits routed
@@ -7168,12 +7173,8 @@ inline Value rtForList(const Value& v) {
 // (a native int kernel's result) has nothing to sink.
 template <class T> inline void rtSinkStmt(Interpreter&, const T&) {}
 inline void rtSinkStmt(Interpreter& I, const Value& v) {
-    if (RAKUPP_UNLIKELY((v.t == VT::Hash && !v.hashKind.empty()) || (v.t == VT::Array && v.ext()))) I.sinkValue(v);
+    if (RAKUPP_UNLIKELY(Interpreter::sinkMatters(v))) I.sinkValue(v);
 }
-// …and a METHOD call's discarded result that is an object of a class with a
-// `sink` method has it run first, as the interpreter's exec does (HTTP::Status
-// registers each `HTTP::Status.new: …` statement that way)
-void rtSinkUserMethod(Interpreter& I, const Value& v);
 // A CALL's value is sunk only when it did not come out still in a container:
 // a block whose last statement reads or assigns a variable hands its Scalar on
 // (valContained, which the interpreted callee's statements set), and Rakudo
@@ -7182,10 +7183,9 @@ void rtSinkUserMethod(Interpreter& I, const Value& v);
 // so a native callee, which sets none, is sunk as before.
 inline bool rtUncontained() { Interpreter::tctx().valContained = false; return true; }
 template <class T> inline void rtSinkCallStmt(Interpreter&, const T&, bool = false) {}
-inline void rtSinkCallStmt(Interpreter& I, const Value& v, bool method = false) {
-    if (RAKUPP_UNLIKELY(method && v.t == VT::Object)) rtSinkUserMethod(I, v);
-    if (RAKUPP_UNLIKELY((v.t == VT::Hash && !v.hashKind.empty()) || (v.t == VT::Array && v.ext())) &&
-        !Interpreter::tctx().valContained)
+// (`inTarget`: a `.=` statement, whose object went into its target)
+inline void rtSinkCallStmt(Interpreter& I, const Value& v, bool inTarget = false) {
+    if (RAKUPP_UNLIKELY(Interpreter::sinkMatters(v)) && !Interpreter::tctx().valContained && !(inTarget && v.t == VT::Object))
         I.sinkValue(v);
 }
 bool rtForPull(const Value& lst, size_t i);   // the cold half: grow a lazy source

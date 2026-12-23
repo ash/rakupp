@@ -1944,8 +1944,6 @@ void collectPhasersStmt(Stmt* s, const char* want, std::vector<Block*>& out, boo
 // unlike the statement path this needs no "fresh object" test before running a
 // user `sink` method; the rest is the one rule above.
 void Interpreter::sinkReturnedValue(const Value& r) {
-    if (r.t == VT::Object && r.obj() && r.obj()->cls && r.obj()->cls->findMethod("sink"))
-        methodCall(r, "sink", ValueList{});
     sinkValue(r);
 }
 
@@ -4033,10 +4031,6 @@ Value rtSlipShallow(const Value& v) {
         (v.ofType().empty() || !std::isupper((unsigned char)v.ofType()[0])))
         { Value r = v; r.isList = true; r.s = "Slip"; r.itemized = false; return r; }
     return rtSlipOf(v);
-}
-void rtSinkUserMethod(Interpreter& I, const Value& v) {
-    if (v.t == VT::Object && v.obj() && v.obj()->cls && v.obj()->cls->findMethod("sink"))
-        I.methodCall(v, "sink", ValueList{});
 }
 extern void (*g_pullLazy)(const Value&, size_t);   // Value.cpp
 bool rtForPull(const Value& lst, size_t i) {
@@ -6651,6 +6645,24 @@ void Interpreter::sunkStartBroke(const std::shared_ptr<PromiseState>& ps, const 
     RakuError err{ps->cause, ps->causeMsg.empty() ? std::string("Promise broken") : ps->causeMsg};
     if (ps->causeBt) err.bt = ps->causeBt;
     endOnUnhandled(err);
+}
+
+// A SUNK `start` (nobody will await it) sinks what its block answers, where a
+// death is the same unhandled one, and hands its own death to sunkStartBroke
+void Interpreter::sinkStart(const Value& r) {
+    if (!r.ext() || defaultScheduler_.t != VT::Hash || !defaultScheduler_.hash()) return;
+    auto ps = std::static_pointer_cast<PromiseState>(r.ext());
+    if (!ps->fromStart) return;
+    Value sched = defaultScheduler_;
+    Interpreter* self = this;
+    auto fire = [ps, sched, self]() {
+        if (ps->broken) { self->sunkStartBroke(ps, sched); return; }
+        if (!sinkMatters(ps->result)) return;
+        try { self->sinkValue(ps->result); } catch (RakuError& e) { self->endOnUnhandled(e); }
+    };
+    bool settled;   // (looking is not an await: .v, no --race edge)
+    { std::lock_guard<std::mutex> lk(ps->m); settled = ps->done.v; if (!settled) ps->thens.push_back(fire); }
+    if (settled) fire();
 }
 
 Value Interpreter::cueJob(Value code, double delaySecs, double everySecs, long long times,

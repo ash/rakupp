@@ -1,0 +1,124 @@
+=== calls
+| sunk 1
+| sunk 2
+| sunk 20
+| sunk 3
+| sunk 4
+| sunk 5
+| done
+[exit 0]
+=== statements
+| sunk 3
+| sunk 5
+| sunk 6
+| sunk 6
+| sunk 7
+| sunk 8
+| sunk 30
+| sunk 13
+| sunk 14
+| sunk 15
+| done
+[exit 0]
+=== blocks
+| sunk 9
+| sunk 10
+| sunk 11
+| sunk 12
+| sunk 16
+| sunk 42
+| sunk 43
+| done
+[exit 0]
+=== routines
+| sunk 18
+| sunk 19
+| sunk 31
+| done
+[exit 0]
+=== operators
+| sunk 22
+| sunk 23
+| sunk 25
+| sunk 28
+| sunk 29
+| done
+[exit 0]
+=== kept-in-a-container
+| sunk 21
+| done
+[exit 0]
+=== phasers
+| sunk 1
+| 5
+| sunk 2
+| 5
+| sunk 3
+| Nil
+| sunk 4
+| sunk 8
+| 5
+| done
+| sunk 44
+[exit 0]
+=== loop-phasers
+| sunk 5
+| sunk 6
+| 1
+| sunk 10
+| sunk 11
+| 2
+| sunk 10
+| sunk 11
+| done
+[exit 0]
+=== phaser-failure
+| 1 died: boo
+| 2 died: boo
+| b
+| 3 died: boo
+| b
+| 4 died: boo
+| b
+| 5 5
+[exit 0]
+=== keep-and-undo-ask-the-value
+| undo True
+| keep True
+| leave False
+| alive
+| u
+| alive2
+| le
+[exit 0]
+=== phaser-lazy-map
+| m1
+| m2
+| 5
+[exit 0]
+=== a-start
+| sunk 10
+| sunk 11
+| sunk 12
+| sunk 34
+| s1
+| s2
+| done
+[exit 0]
+=== evals-and-taps
+| sunk 40
+| sunk 41
+| sunk 37
+| sunk 36
+| sunk 36
+| done
+[exit 0]
+=== no-sink-method
+| done
+[exit 0]
+=== inherited-and-role
+| A B
+| R
+| A B+{<anon|1>}
+| done
+[exit 0]
