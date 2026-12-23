@@ -27172,7 +27172,7 @@ Value Interpreter::evalIndex(Index* idx) {
         }
     }
 
-    // A user-defined `postcircumfix:<[ ]>` / `postcircumfix:<[; ]>` takes the
+    // A user-defined `postcircumfix:<[ ]>` / `<{ }>` / `<[; ]>` / `<{; }>` takes the
     // subscript over from the built-in one, as it does in Rakudo — there both
     // are candidates of the SAME multi, and the invocant's type picks the
     // winner. rakupp registers a user postcircumfix only for a CUSTOM bracket
@@ -27181,16 +27181,17 @@ Value Interpreter::evalIndex(Index* idx) {
     // compiled and was then never reached. Math::SparseMatrix exports exactly
     // that as its element accessor, and `$m[3;2]` quietly answered Any.
     //
-    // Only an OBJECT base is offered to it: Array/Hash/Str/Buf/CArray keep the
+    // Only an OBJECT base, or a user class's type object, is offered to it, with
+    // a subscript's adverb as the named argument it is: Array/Hash/Str/Buf/CArray keep the
     // built-in subscript, which is both the hot path and what Rakudo's own
     // narrower candidates win anyway. A call matching no candidate falls back
     // to the built-in path — which is what Rakudo's `Any` candidate does.
     auto userPostcircumfix = [&](const Value& baseV, Value& out) -> bool {
-        if (baseV.t != VT::Object || !baseV.obj() || !baseV.obj()->cls) return false;
-        if (!idx->index || !idx->adverb.empty()) return false;
+        if (baseV.t == VT::Object ? !baseV.obj() || !baseV.obj()->cls : baseV.t != VT::Type || !classes_.count(baseV.s)) return false;
+        if (!idx->index || idx->zen || idx->coreOnly) return false;
         if (idx->multiDim && idx->index->kind != NK::ListExpr) return false;
-        Value* fn = extFindRoutine(idx->multiDim ? "&postcircumfix:<[; ]>"
-                                                 : "&postcircumfix:<[ ]>");
+        Value* fn = extFindRoutine(idx->isHash ? (idx->multiDim ? "&postcircumfix:<{; }>" : "&postcircumfix:<{ }>")
+                                               : (idx->multiDim ? "&postcircumfix:<[; ]>" : "&postcircumfix:<[ ]>"));
         if (!fn || fn->t != VT::Code) return false;
         ValueList args{baseV};
         if (idx->multiDim) {
@@ -27199,7 +27200,16 @@ Value Interpreter::evalIndex(Index* idx) {
                 ixs.arr()->push_back(eval(de.get()));
             args.push_back(ixs);
         }
-        else args.push_back(subscriptKey(idx->index.get()));
+        else {
+            args.push_back(subscriptKey(idx->index.get()));
+            if (args[1].t == VT::Array && idx->index->kind == NK::ArrayLit && idx->angleKey)
+                args[1].isList = true;   // (`<a b>` is a List)
+        }
+        if (!idx->adverb.empty()) {
+            const bool off = idx->adverb[0] == '!';
+            Value adv = Value::pair(idx->adverb.substr(off), Value::boolean(!off)); adv.namedArg = true;
+            args.push_back(adv);
+        }
         try { out = callCallable(*fn, args); }
         catch (RakuError& e) {
             if (isMultiNoMatch(e)) return false;
@@ -27374,6 +27384,12 @@ Value Interpreter::evalIndex(Index* idx) {
     // Indexing an unhandled Failure propagates it (`@a[-1][0]` keeps the Failure
     // from the out-of-range outer index rather than reading through it).
     if (base.t == VT::Hash && base.hashKind == "Failure") return base;
+    // A user-written subscript outranks AT-KEY and AT-POS, as its narrower
+    // candidate does in Rakudo (userPostcircumfix)
+    if ((base.t == VT::Object || base.t == VT::Type) && !idx->multiDim) {
+        Value r;
+        if (userPostcircumfix(base, r)) return r;
+    }
     // A Junction BASE autothreads the subscript (Rakudo): `@rows.all.<age> > 30`
     // is a junction of the per-row lookups. Each eigenstate goes through the
     // AT-KEY/AT-POS protocol, so user classes with their own AT-KEY (JSONL's
@@ -27543,8 +27559,6 @@ Value Interpreter::evalIndex(Index* idx) {
     // An object that implements or delegates (`handles`) AT-KEY/AT-POS is
     // subscripted through it: `$obj<k>` == `$obj.AT-KEY("k")`, `$obj[i]` ==
     // `$obj.AT-POS(i)` (zef's config: `class :: { has %.hash handles <AT-KEY …> }`).
-    // …but a user-written `postcircumfix:<[ ]>` outranks AT-POS, as its
-    // narrower candidate does in Rakudo (see userPostcircumfix above).
     // `$buf[1]` on an IterationBuffer. The buffer answers `.AT-POS` already,
     // but it is a tagged HASH here rather than an object, so the AT-POS routing
     // below never saw it and a positional subscript read Any. Array::Sorted::Util
@@ -27576,10 +27590,6 @@ Value Interpreter::evalIndex(Index* idx) {
             }
             return at(k.toInt());
         }
-    }
-    if (base.t == VT::Object && !idx->multiDim) {
-        Value r;
-        if (userPostcircumfix(base, r)) return r;
     }
     if (base.t == VT::Object && base.obj() && base.obj()->cls && !idx->multiDim) {
         std::function<bool(ClassInfo*, const std::string&)> covers =

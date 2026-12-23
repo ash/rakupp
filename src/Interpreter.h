@@ -2477,7 +2477,7 @@ public:
     // evaluation
     Value eval(Expr* e);
     // `base[key]` / `base{key}` over two VALUES, adverbs included; a null key is the zen slice (SubscriptCurry.cpp)
-    Value subscriptOn(const Value& base, const Value* key, bool hash, const std::string& adverb, bool asParameter = false);
+    Value subscriptOn(const Value& base, const Value* key, bool hash, const std::string& adverb, bool asParameter = false, bool coreOnly = false);
     Value dimsGet(const Value& base, ValueList keys);              // compiled `@a[$i; $j]`
     Value dimsSet(Value& base, ValueList keys, const Value& rhs);  // …and `@a[$i; $j] = …`
     // the read a VarExpr of that name is, in the running scope (compiled `&Foo::bar`, `&CORE::say`);

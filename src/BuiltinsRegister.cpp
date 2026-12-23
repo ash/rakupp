@@ -1775,12 +1775,12 @@ static Value postcircumfixByName(Interpreter& I, ValueList& a, bool hash) {
         throw RakuError{Value::typeObj("X::Multi::NoMatch"), "Cannot resolve caller " + name + "(" + sig + "); none of these signatures matches"};
     }
     if (pos.size() == 1 && adv.empty()) return pos[0];
-    if (pos.size() < 3) return I.subscriptOn(pos[0], pos.size() == 2 ? &pos[1] : nullptr, hash, adv);
+    if (pos.size() < 3) return I.subscriptOn(pos[0], pos.size() == 2 ? &pos[1] : nullptr, hash, adv, false, /*coreOnly=*/true);
     const Value& b = pos[0];
     const char bs = b.t == VT::Hash && !b.itemized ? '%' : b.t == VT::Array && !b.itemized ? '@' : '$';
     auto scope = makeSlabShared<Env>(); scope->parent = I.tctx().cur;
     scope->define(std::string(1, bs) + "__pc_base", b);
-    Index ix; ix.line = I.testLine(); ix.isHash = hash; ix.adverb = adv;
+    Index ix; ix.line = I.testLine(); ix.isHash = hash; ix.adverb = adv; ix.coreOnly = true;
     ix.base = std::make_unique<VarExpr>(std::string(1, bs) + "__pc_base");
     if (pos.size() == 1) { ix.zen = true; ix.index = std::make_unique<WhateverExpr>(); }
     else {

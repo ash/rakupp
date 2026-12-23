@@ -1,0 +1,21 @@
+# Class: `postcircumfix:<{ }>` a program defines for a class of its own answers every spelling of the subscript.
+=== spellings
+class Cmd { has @.args }; multi sub postcircumfix:<{ }>(Cmd:D $c, \key) { "sub {key.raku}" }; my $c = Cmd.new; say $c<a>; say $c<a b>; say $c{'z'}; say $c<<a>>; say $c{1}; say $c.<a>; my $k = 'kk'; say $c{$k}; say $c{1, 2}; say $c{'a' ~ 'b'}; say $c<>.^name
+=== whatever-key
+class Cmd { has @.args }; multi sub postcircumfix:<{ }>(Cmd:D $c, \key) { "sub {key.raku}" }; say Cmd.new{*}
+=== interpolated
+class Cmd { has @.args }; multi sub postcircumfix:<{ }>(Cmd:D $c, \key) { "sub {key.raku}" }; my $c = Cmd.new; say "in str: $c<a> {$c<b>}"; say "and $c{'x'}"
+=== hyper-topic-and-map
+class Cmd { has @.args }; multi sub postcircumfix:<{ }>(Cmd:D $c, \key) { "sub {key.raku}" }; my $c = Cmd.new; say ($c, $c)>><a>; .<t>.say given $c; say ($c,).map(*<m>); say $c.&{ $_<w> }; sub f($x) { $x<p> }; say f($c)
+=== adverbs
+class Cmd { has @.args }; multi sub postcircumfix:<{ }>(Cmd:D $c, \key) { "sub {key.raku}" }; multi sub postcircumfix:<{ }>(Cmd:D $c, \key, :$exists!) { "ex {key.raku} $exists" }; my $c = Cmd.new; say $c<a>:exists; say $c<a>:!exists; say (try $c<a>:delete) // 'nodel'
+=== type-object
+class Cmd { }; multi sub postcircumfix:<{ }>(Cmd:U $c, \key) { "type {key.raku}" }; say Cmd<q>
+=== before-at-key
+class A does Associative { method AT-KEY($k) { "ak $k" } }; say A.new<x>; multi sub postcircumfix:<{ }>(A:D $c, \key) { 'user A' }; say A.new<x>; say A.new.AT-KEY('x')
+=== hashes-as-ever
+class H2 is Hash { }; class Cmd { has @.args }; multi sub postcircumfix:<{ }>(Cmd:D $c, \key) { "sub {key.raku}" }; my %h = a => 1; say %h<a>; say %h{'a'}; my $h2 = H2.new; $h2<a> = 3; say $h2<a>; say $h2<a>:exists; say ({:a(2)})<a>; say (a => 7)<a>; class Q { method AT-KEY($k) { "q $k" } }; say Q.new<z>; say &postcircumfix:<{ }>(%h, 'a')
+=== by-name
+class Cmd { has @.args }; multi sub postcircumfix:<{ }>(Cmd:D $c, \key) { "sub {key.raku}" }; say &postcircumfix:<{ }>(Cmd.new, 'n')
+=== square-too
+class V { has @.v = 1, 2, 3 }; multi sub postcircumfix:<[ ]>(V:D $c, \i) { "pos {i.raku}" }; my $v = V.new; say $v[0]; say $v[1, 2]; say (try $v[5]); my @a = 4, 5; say @a[1]

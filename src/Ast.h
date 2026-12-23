@@ -783,6 +783,7 @@ struct Index : Expr { // base[idx] or base{key}
     // which to build. Rides the hole after `semicolonSub`; sizeof unchanged.
     bool angleKey = false;
     bool fatalExempt = false; // see Call::fatalExempt: a subscript is a call (`postcircumfix:<[ ]>`)
+    bool coreOnly = false;    // the built-in subscript itself: no user `postcircumfix` is asked again (never parsed)
     std::string adverb; // :exists / :delete / :k / :v / :kv / :p  (may start with '!')
     // Fast-path shape for `@arr[$i]` / `@arr[0]`, decided once from the syntax:
     // -1 not yet looked at, 0 none, 1 plain lexical base with a plain lexical

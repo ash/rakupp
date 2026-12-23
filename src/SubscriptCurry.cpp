@@ -32,12 +32,12 @@ Value itemizeElem(const Value& v, bool fromList);   // InterpreterCore.cpp: an e
 // is what a curried subscript reads through, and it is how an empty List
 // stays a List (`()[1]` is Nil, an Array's is Any) and a shaped Array keeps
 // its bounds.
-Value Interpreter::subscriptOn(const Value& b, const Value* key, bool hash, const std::string& adverb, bool asParameter) {
+Value Interpreter::subscriptOn(const Value& b, const Value* key, bool hash, const std::string& adverb, bool asParameter, bool coreOnly) {
     if (!key && adverb.empty() && !asParameter) return b;
     const char bs = asParameter ? '$' : b.t == VT::Hash && !b.itemized ? '%' : b.t == VT::Array && !b.itemized ? '@' : '$';
     auto scope = makeSlabShared<Env>(); scope->parent = tctx().cur;
     scope->define(std::string(1, bs) + "__pc_base", b);
-    Index ix; ix.line = testLine(); ix.isHash = hash; ix.adverb = adverb;
+    Index ix; ix.line = testLine(); ix.isHash = hash; ix.adverb = adverb; ix.coreOnly = coreOnly;
     ix.base = std::make_unique<VarExpr>(std::string(1, bs) + "__pc_base");
     if (!key) { ix.zen = true; ix.index = std::make_unique<WhateverExpr>(); }
     // (a `*` for a key is the whole-slice `*` of the syntax, which parts of
