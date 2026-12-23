@@ -639,8 +639,18 @@ void Interpreter::hoistExprDecls(const std::vector<StmtPtr>& stmts, Env* env, De
                 // is the dynamic `env->vars.count` below, which must stay per-call.
                 if (cond && v->declare && v->d().declScope == "my" && !v->name.empty()) {
                     found = true;
-                    if (!env->local(v->name))
-                        env->define(v->name, declInitial(v, v->name[0]));
+                    if (!env->local(v->name)) {
+                        // what the declaration records beside the value (a type,
+                        // `:D`, a `where`, `is default`) holds without it having
+                        // run, so it is made by the declaration itself; one that
+                        // cannot be yet says why where it is written
+                        const VarDeclInfo& d = v->d();
+                        bool made = false;
+                        if (v->name[0] == '$' && tctx().cur.get() == env &&
+                            (!d.declType.empty() || d.declSmiley || d.declWhereExpr || d.declDefault || !d.declCoerce.empty()))
+                            try { made = lvalue(const_cast<VarExpr*>(v)) != nullptr; } catch (RakuError&) {}
+                        if (!made) env->define(v->name, declInitial(v, v->name[0]));
+                    }
                 }
                 if (v->d().declDefault) self(self, v->d().declDefault.get(), cond);
                 break;
@@ -1968,6 +1978,7 @@ Value Interpreter::runBlockInPlace(BlockExpr* be) {
     } restore{tcx, std::move(tcx.cur)};
     tcx.cur = env;
     if (!staticEnvs_.empty()) seedStaticScope(&be->body, env.get());
+    if (be->hoistNeed != 0) hoistExprDecls(be->body, env.get(), &be->hoistNeed);
     Value last = Value::nil();
     const size_t n = be->body.size();
     for (size_t i = 0; i < n; i++) {

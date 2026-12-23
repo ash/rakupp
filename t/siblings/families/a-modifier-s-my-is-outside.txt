@@ -1,0 +1,162 @@
+# A statement modifier has no scope of its own: `my $n = 4 if $y` declares `$n`
+# in the scope around it, declared whether or not the statement runs. Compiled,
+# the local was declared inside the `if`'s braces, and a read after it named
+# nothing (the C++ did not build) or an outer variable of the name. Interpreted,
+# a read after it in a plain block took the outer variable's slot, and a type or
+# a default was not recorded when the statement did not run.
+=== if-in-a-sub
+sub f($y) { my $n = 4 if $y; $n // 'none' }; say f(1), f(0);
+=== unless-in-a-sub
+sub f($y) { my $n = 4 unless $y; $n // 'none' }; say f(1), f(0);
+=== at-file-level
+my $n = 4 if 1; say $n; my $m = 4 if 0; say $m.defined;
+=== in-a-block
+if 1 { my $n = 4 unless 0; say $n };
+=== in-a-loop
+my $s = 0; for ^20 -> $y { my $n = 4 if $y > 3; $s += $n // 1 }; say $s;
+=== in-a-loop-always
+my $s = 0; for ^20 -> $y { my $n = 4 if $y > -1; $s += $n }; say $s;
+=== in-a-while
+my $s = 0; my $i = 0; while $i < 9 { my $n = $i * 2 if $i > 3; $s += $n // 0; $i++ }; say $s;
+=== an-array
+sub f($y) { my @a = 1, 2 if $y; @a.elems }; say f(1), f(0);
+=== a-hash
+sub f($y) { my %h = a => 1 if $y; %h.elems }; say f(1), f(0);
+=== with
+sub f($y) { my $n = $_ + 1 with $y; $n // 'none' }; say f(3), f(Int);
+=== without
+sub f($y) { my $n = 7 without $y; $n // 'none' }; say f(3), f(Int);
+=== given
+sub f($y) { my $n = $_ * 2 given $y; $n }; say f(3);
+=== for
+sub f { my $n = $_ for 1..3; $n }; say f();
+=== while
+sub f { my $i = 0; my $n = $i++ while $i < 3; $n }; say f();
+=== until
+sub f { my $i = 0; my $n = $i++ until $i == 3; $n }; say f();
+=== a-list-of-names
+sub f($y) { my ($a, $b) = 1, 2 if $y; ($a // 'x') ~ ($b // 'y') }; say f(1), f(0);
+=== no-value
+sub f($y) { my $n if $y; $n = 5; $n }; say f(1), f(0);
+=== a-typed-one
+sub f($y) { my Int $n = 4 if $y; $n // $n.^name }; say f(1), f(0);
+=== a-native-one
+sub f($y) { my int $n = 4 if $y; $n }; say f(1), f(0);
+=== inside-an-expression
+sub f($y) { say(my $n = 4) if $y; $n // 'none' }; say f(1), f(0);
+=== a-method-on-it
+sub f($y) { (my $n = 4).succ if $y; $n // 'none' }; say f(1), f(0);
+=== an-op-assignment-after
+sub f($y) { my $n = 4 if $y; $n += 1; $n }; say f(1), f(0);
+=== captured-by-a-closure
+sub f($y) { my $n = 4 if $y; my &g = { $n // 'none' }; g() }; say f(1), f(0);
+=== captured-in-a-loop
+my @c; for 1, 2, 3 -> $y { my $n = $y * 10 if $y != 2; @c.push: { $n // 'none' } }; say @c.map({ $_() }).join(',');
+=== an-outer-of-the-name
+my $n = 9; sub f($y) { my $n = 4 if $y; $n // 'none' }; say f(1), f(0), $n;
+=== fresh-each-time
+my $o = ''; for 1, 0, 1, 0 -> $y { my $n = 4 if $y; $o ~= $n // '-' }; say $o;
+=== an-array-fresh-each-time
+my $o = ''; for 1, 0, 1, 0 -> $y { my @a = 7, 8 if $y; $o ~= @a.elems }; say $o;
+=== the-condition-declares-too
+sub f($y) { my $n = 5 if (my $c = $y); ($n // 'none') ~ $c }; say f(1), f(0);
+=== a-tail-statement
+sub f($y) { my $n = 4 if $y }; say f(1);
+=== in-a-method
+class C { method f($y) { my $n = 4 if $y; $n // 'none' } }; say C.f(1), C.f(0);
+=== a-state
+sub f($y) { state $n = 4 if $y; $n++; $n }; say f(1), f(1);
+=== a-constant-looking-float
+sub f($y) { my $n = 1.5e0 if $y; ($n // 0) + 1 }; say f(1), f(0);
+=== twice-in-a-sub
+sub f($y) { my $n = 1 if $y; my $m = 2 unless $y; ($n // 'x') ~ ($m // 'y') }; say f(1), f(0);
+=== a-sub-reads-it
+my $n = 4 if 1; sub g { $n }; say g(); my $m = 5 if 0; sub h { $m // 'none' }; say h();
+=== an-inner-sub-reads-it
+sub f($y) { my $n = 4 if $y; sub g { $n // 'none' }; g() }; say f(1), f(0);
+=== an-inner-block-of-the-name
+sub f($y) { my $n = 1; my $o = ''; if $y { my $n = 4 if $y > 1; $o = $n // 'none' }; $o ~ $n }; say f(1), f(2);
+=== a-modifier-in-a-modifier
+sub f { my $n = $_ if $_ %% 2 for 1..5; $n // 'none' }; say f();
+=== written-in-a-block-after
+sub f($y) { my $n = 4 if $y; for ^3 { $n++ }; $n }; say f(1), f(0);
+=== a-list-with-an-array
+sub f($y) { my ($a, @b) = 1, 2, 3 if $y; ($a // 'x') ~ @b.elems }; say f(1), f(0);
+=== bare-names
+sub f($y) { my ($a, $b) if $y; $a = 1; $b = 2; $a + $b }; say f(1), f(0);
+=== a-typed-array
+sub f($y) { my Int @a = 1, 2 if $y; @a.elems ~ @a.of.^name }; say f(1), f(0);
+=== a-check-on-a-typed-one
+sub f($y) { my Int $n = 4 if $y; try { $n = 'x' }; $n // 'none' }; say f(1), f(0);
+=== a-bound-one
+sub f($y) { my $n := 4 if $y; $n // 'none' }; say f(1);
+=== a-code-one
+sub f($y) { my &g = { 5 } if $y; g() }; say f(1);
+=== an-outer-of-the-name-in-a-loop
+my $n = 9; my $s = 0; for ^20 -> $y { my $n = 4 if $y > 3; $s += $n // 1 }; say $s, ' ', $n;
+=== a-loop-under-a-modifier-read-after
+my $n = 3; { my $n = $_ * 2 for ^50; say $n }; say $n;
+=== in-a-while-loop-s-sum
+sub f { my $s = 0; my $i = 0; while $i < 50 { my $k = $i if $i %% 2; $s = $s + 1 if $k.defined; $i = $i + 1 }; $s }; say f();
+=== plain-block
+my $n = 9; { my $n = 4 if 1; say $n }; say $n;
+=== plain-block-not-run
+my $n = 9; { my $n = 4 if 0; say $n // 'none' }; say $n;
+=== an-if-block
+my $n = 9; if 1 { my $n = 4 if 0; say $n // 'none' }; say $n;
+=== an-else-block
+my $n = 9; if 0 { } else { my $n = 4 unless 0; say $n // 'none' }; say $n;
+=== a-while-block
+my $n = 9; my $i = 0; while $i++ < 2 { my $n = $i if $i == 1; say $n // 'none' }; say $n;
+=== a-loop-block
+my $n = 9; loop (my $i = 0; $i < 2; $i++) { my $n = 4 if $i; say $n // 'none' }; say $n;
+=== a-repeat-block
+my $n = 9; my $i = 0; repeat { my $n = 4 if $i; say $n // 'none' } while $i++ < 1; say $n;
+=== a-given-block
+my $n = 9; given 1 { my $n = 4 if 0; say $n // 'none' }; say $n;
+=== a-when-block
+my $n = 9; given 1 { when 1 { my $n = 4 if 1; say $n // 'none' } }; say $n;
+=== a-do-block
+my $n = 9; do { my $n = 4 if 1; say $n // 'none' }; say $n;
+=== a-try-block
+my $n = 9; try { my $n = 4 if 0; say $n // 'none' }; say $n;
+=== a-map-block
+my $n = 9; (1, 2).map({ my $n = 4 if $_ == 1; say $n // 'none' }).eager; say $n;
+=== each-modifier-in-a-block
+my $n = 9; { my $n = 4 with 1; say $n }; { my $n = 5 without Any; say $n }; { my $n = $_ given 6; say $n }; { my $n = $_ for 7; say $n }; { my $i = 0; my $n = 8 while $i++ < 1; say $n }; { my $i = 0; my $n = 3 until $i++; say $n }; say $n;
+=== written-in-a-block
+my $n = 9; { my $n = 4 if 0; $n = 5; $n++; say $n }; say $n;
+=== read-further-in
+my $n = 9; { my $n = 4 if 1; { say $n; if 1 { say $n } } }; say $n;
+=== arrays-and-hashes-in-a-block
+my @n = 9; my %h = a => 1; { my @n = 4, 5 if 1; my %h = b => 2 if 0; say @n, %h.elems }; say @n, %h;
+=== a-list-in-a-block
+my ($a, $b) = 8, 9; { my ($a, $b) = 1, 2 if 1; say $a, $b }; say $a, $b;
+=== a-sub-s-own-outer
+sub f { my $n = 9; my $r = ''; for 1, 0 -> $y { my $n = 4 if $y; $r ~= $n // '-' }; $r ~ $n }; say f();
+=== a-parameter-of-the-name
+sub f($n) { my $r = ''; { my $n = 4 if 1; $r ~= $n }; $r ~ $n }; say f(9);
+=== the-reads-after-the-block
+my $n = 9; { my $n = 4 if 1; $n++ }; $n++; say $n;
+=== a-type-without-running
+my Int $n = 4 if 0; try { $n = 'x' }; say $n.raku; $n = 5; $n = Nil; say $n.raku;
+=== a-default-without-running
+my $n is default(7) = 4 if 0; say $n; $n = 5; $n = Nil; say $n;
+=== a-where-without-running
+my $n where { !.defined || $_ < 5 } = 4 if 0; try { $n = 9 }; say $n // 'none'; $n = 3; say $n;
+=== a-type-behind-an-and
+0 and my Int $n = 4; try { $n = 'x' }; say $n.raku;
+=== a-type-in-a-ternary
+my $y = 0; $y ?? (my Int $n = 4) !! 0; try { $n = 'x' }; say $n.raku;
+=== a-do-block-not-run
+my $n = 9; my $r = do { my $n = 4 if 0; $n // 'none' }; say $r, $n;
+=== a-quietly-block
+my $n = 9; quietly { my $n = 4 if 0; say $n // 'none' }; say $n;
+=== an-and-in-a-try
+my $n = 9; try { 0 and my $n = 4; say $n // 'none' }; say $n;
+=== a-try-in-a-loop
+my $n = 9; for 1, 0, 1 -> $y { try { my $n = 4 if $y; print $n // '-' } }; say $n;
+=== a-catch-block
+my $n = 9; try { die 1; CATCH { default { my $n = 4 if 0; say $n // 'none' } } }; say $n;
+=== a-gather-and-a-start
+my $n = 9; say gather { my $n = 4 if 0; take $n // 'none' }; say await start { my $n = 4 if 0; $n // 'none' };

@@ -333,7 +333,7 @@ void Scan::expr(Expr* e) {
             // (and a nested `for`'s `$_`, a local of the kernel: nestedForLoop)
             const bool localTopic = v->name == "$_" && (v->declare || declaredHere(v->name));
             if (!plainScalar(v->name) && !isCounted && !cnpArrayDecl && !localTopic) { fail("variable " + v->name); return; }
-            if (v->declare && declRefused) { fail("a declaration in this loop's header"); return; }
+            if (v->declare && declRefused) { fail("a declaration in this loop's header, or under a modifier"); return; }
             if (v->declare && declIsSlot) { useName(v->name); return; }
             if (v->declare) {
                 // Anything beyond a bare `my $x` changes what an assignment
@@ -527,7 +527,12 @@ void Scan::stmt(Stmt* s) {
                 expr(br.first.get());
                 // A postfix `STMT if COND` has no block of its own: a `my` in it
                 // declares in the ENCLOSING scope, so it must not get one here.
+                // It is declared there whether or not COND holds, undefined when
+                // it does not, which a register is not: refused.
+                const bool was = declRefused;
+                declRefused = was || f->modifier;
                 block(br.second.get(), !f->modifier);
+                declRefused = was;
                 if (!err.empty()) return;
             }
             if (f->elseBlock) block(f->elseBlock.get(), !f->modifier);

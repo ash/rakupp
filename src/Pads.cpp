@@ -877,7 +877,11 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
     // `lvl` is the layout this statement list's own `my`s go into: the owner's
     // at the top, an inline block's own further in, or none (a block with no
     // pad, or one that runs in the scope around it — a statement modifier's
-    // body, a CATCH — whose `my`s stay on the map, unannotated).
+    // body, a CATCH — whose `my`s stay on the map, unannotated). A modifier's
+    // are the enclosing scope's, so what they hide stays hidden when the
+    // statement ends (leave): `my $n = 9; { my $n = 4 if $y; say $n }` read the
+    // outer slot. t/siblings/families/a-modifier-s-my-is-outside.txt.
+    auto leave = [&](size_t mark, bool modifier) { if (!modifier) popTo(mark); };
     auto annStmts = [&](auto&& self, const std::vector<StmtPtr>& ss, const PadLayout* lvl) -> void {
         // an inline body that enters a scope of its own, with its own pad
         auto body = [&](Block* b) { self(self, b->stmts, blockLayout(b)); };
@@ -936,7 +940,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                             for (auto& p : is->branchParams[i]) deactivate(p.name);
                         if (is->modifier) self(self, is->branches[i].second->stmts, nullptr);
                         else body(is->branches[i].second.get());
-                        popTo(mark);
+                        leave(mark, is->modifier);
                     }
                     if (is->elseBlock) {
                         size_t mark = undo.size();
@@ -957,7 +961,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                         for (auto& p : w->params) deactivate(p.name);
                         if (w->modifier) self(self, w->body->stmts, nullptr);
                         else body(w->body.get());
-                        popTo(mark);
+                        leave(mark, w->modifier);
                     }
                     break;
                 }
@@ -998,7 +1002,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                                 if (it != L->byName.end()) activate(n, it->second, L);
                             }
                         self(self, f->body->stmts, L);
-                        popTo(mark);
+                        leave(mark, f->modifier);
                     }
                     break;
                 }
@@ -1024,7 +1028,7 @@ std::shared_ptr<const PadLayout> Interpreter::resolvePads(const std::vector<Stmt
                         for (auto& p : g->params) deactivate(p.name);
                         if (g->modifier) self(self, g->body->stmts, nullptr);
                         else body(g->body.get());
-                        popTo(mark);
+                        leave(mark, g->modifier);
                     }
                     if (g->elseBody) {
                         size_t mark = undo.size();

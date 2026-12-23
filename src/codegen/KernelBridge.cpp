@@ -32,6 +32,8 @@
 
 namespace rakupp {
 
+bool declaresUnderModifier(Stmt* s);   // ModifierDecls.cpp
+
 namespace {
 
 // Is `n` a plain variable name — a sigil and a letter or `_` after it, not a
@@ -45,8 +47,9 @@ bool plainName(const std::string& n) {
 
 struct Scan {
     const std::function<bool(const std::string&)>& declared;
-    std::set<std::string> decl;              // declared inside the loop
-    std::vector<const VarExpr*> uses;        // every other variable read
+    std::set<std::string> decl;              // declared in the scope being walked
+    std::vector<const VarExpr*> uses;        // the variables read there, declared in it or further out
+    std::set<std::string> bound;             // every name a scope inside the loop declared or bound
     bool ok = true;
     bool blocks = false;                     // a chain's stages: a block's `$_` and parameter are its own
     bool routine = false;                    // a method's body: its `return` is its own
@@ -54,32 +57,51 @@ struct Scan {
     std::vector<SubDecl*> subs;              // …the ones it calls
     std::set<std::string> terms;             // every bare name it reads (a constant's, perhaps)
 
-    std::multiset<std::string> bound;        // the binders of the nested bodies being walked
-
-    // A nested body with the names its construct binds, which are its own and
-    // no one else's: the same name read outside it is the program's variable.
-    void body(Node* b, const std::vector<std::string>& names, const std::vector<Param>* params = nullptr) {
-        std::vector<std::string> in = names;
-        if (params)
-            for (auto& p : *params) {
-                if (p.subSig || p.defaultVal || p.whereExpr || p.name.empty()) { ok = false; return; }
-                in.push_back(p.name);
-            }
-        for (auto& n : in) bound.insert(n);
-        walk(b);
-        for (auto& n : in) bound.erase(bound.find(n));
-    }
     void op(const std::string& kind, const std::string& o) {
         if (declared(kind + ":<" + o + ">")) ok = false;
     }
+    // A scope inside the loop: `body` walks it and `binds` are the names its
+    // header binds (`for … -> $x`, `if … -> $x`). What it declares hides an
+    // outer variable of the name inside it and nowhere else, so its reads of
+    // any other name are the enclosing scope's. A statement modifier has no
+    // scope of its own but for what it binds: `leaks` leaves its `my`s outside.
+    void scoped(const std::set<std::string>& binds, bool leaks, const std::function<void()>& body) {
+        std::set<std::string> outerDecl;
+        std::vector<const VarExpr*> outerUses;
+        outerDecl.swap(decl);
+        outerUses.swap(uses);
+        body();
+        bound.insert(binds.begin(), binds.end());
+        bound.insert(decl.begin(), decl.end());
+        for (const VarExpr* v : uses)
+            if (!binds.count(v->name) && (leaks || !decl.count(v->name))) outerUses.push_back(v);
+        if (leaks) outerDecl.insert(decl.begin(), decl.end());
+        decl.swap(outerDecl);
+        uses.swap(outerUses);
+    }
+    // A block with what its header binds: a name, a signature, the topic. A
+    // signature with a check, a default or a nested one is none the kernels take.
+    void block(Block* b, const std::string& var, const std::vector<Param>& params, bool topic, bool leaks = false) {
+        if (!b || !ok) return;
+        if (b->isCatch || !b->phaser.empty()) { ok = false; return; }
+        std::set<std::string> binds;
+        if (!var.empty()) binds.insert(var);
+        if (topic) binds.insert("$_");
+        for (auto& p : params) {
+            if (p.defaultVal || p.whereExpr || p.litVal || p.subSig) { ok = false; return; }
+            binds.insert(p.name);
+        }
+        scoped(binds, leaks, [&] { for (auto& st : b->stmts) walk(st.get()); });
+    }
     void walk(Node* n) {
         if (!n || !ok) return;
+        static const std::vector<Param> none;
         switch (n->kind) {
             case NK::VarExpr: {
                 auto* v = static_cast<VarExpr*>(n);
                 if (v->name.size() > 1 && v->name[0] == '&' && declared(v->name.substr(1))) { ok = false; return; }
                 if (v->declare) decl.insert(v->name);
-                else if (!bound.count(v->name)) uses.push_back(v);
+                else uses.push_back(v);
                 break;
             }
             case NK::Call: {
@@ -113,43 +135,9 @@ struct Scan {
             case NK::BlockExpr: {
                 auto* b = static_cast<BlockExpr*>(n);
                 if (!blocks || b->isSub || !b->phaser.empty()) { ok = false; return; }
-                decl.insert("$_");
-                for (auto& p : b->params) decl.insert(p.name);
-                break;
-            }
-            case NK::ForStmt: {
-                auto* f = static_cast<ForStmt*>(n);
-                walk(f->list.get());
-                body(f->body.get(), f->vars, &f->params);
-                return;
-            }
-            case NK::WhileStmt: {
-                auto* w = static_cast<WhileStmt*>(n);
-                walk(w->cond.get());
-                body(w->body.get(), {w->var}, &w->params);
-                return;
-            }
-            case NK::RepeatStmt: {
-                auto* r = static_cast<RepeatStmt*>(n);
-                walk(r->cond.get());
-                body(r->body.get(), {r->var});
-                return;
-            }
-            case NK::GivenStmt: {
-                auto* g = static_cast<GivenStmt*>(n);
-                walk(g->topic.get());
-                body(g->body.get(), {g->var}, &g->params);
-                body(g->elseBody.get(), {g->elseVar}, &g->elseParams);
-                return;
-            }
-            case NK::IfStmt: {
-                auto* f = static_cast<IfStmt*>(n);
-                for (size_t i = 0; i < f->branches.size(); i++) {
-                    walk(f->branches[i].first.get());
-                    const std::string var = i < f->branchVars.size() ? f->branchVars[i] : i == 0 ? f->thenVar : std::string();
-                    body(f->branches[i].second.get(), {var}, i < f->branchParams.size() ? &f->branchParams[i] : nullptr);
-                }
-                body(f->elseBlock.get(), {f->elseVar}, &f->elseParams);
+                std::set<std::string> binds{"$_"};
+                for (auto& p : b->params) binds.insert(p.name);
+                scoped(binds, false, [&] { forEachAstChild(n, [this](Node* c) { walk(c); }); });
                 return;
             }
             case NK::ReturnStmt: if (routine) break; ok = false; return;
@@ -159,10 +147,45 @@ struct Scan {
             case NK::LastStmt: if (!static_cast<LastStmt*>(n)->target.empty()) { ok = false; return; } break;
             case NK::NextStmt: if (!static_cast<NextStmt*>(n)->target.empty()) { ok = false; return; } break;
             case NK::RedoStmt: ok = false; return;
-            case NK::Block: {
-                auto* b = static_cast<Block*>(n);
-                if (b->isCatch || !b->phaser.empty()) { ok = false; return; }
-                break;
+            case NK::Block: block(static_cast<Block*>(n), "", none, false); return;
+            // the statements whose header binds a name for their block (all else
+            // in a header is read, and declares, in the scope around it)
+            case NK::ForStmt: {
+                auto* f = static_cast<ForStmt*>(n);
+                if (f->destructure || f->vars.size() > 1) { ok = false; return; }
+                walk(f->list.get());
+                block(f->body.get(), f->vars.empty() ? "" : f->vars[0], f->params, f->vars.empty() && f->params.empty(), f->modifier);
+                return;
+            }
+            case NK::IfStmt: {
+                auto* i = static_cast<IfStmt*>(n);
+                for (size_t k = 0; k < i->branches.size(); k++) {
+                    walk(i->branches[k].first.get());
+                    block(i->branches[k].second.get(),
+                          k < i->branchVars.size() && !i->branchVars[k].empty() ? i->branchVars[k] : k ? "" : i->thenVar,
+                          k < i->branchParams.size() ? i->branchParams[k] : none, false, i->modifier);
+                }
+                block(i->elseBlock.get(), i->elseVar, i->elseParams, false);
+                return;
+            }
+            case NK::WhileStmt: {
+                auto* w = static_cast<WhileStmt*>(n);
+                walk(w->cond.get());
+                block(w->body.get(), w->var, w->params, false, w->modifier);
+                return;
+            }
+            case NK::RepeatStmt: {
+                auto* r = static_cast<RepeatStmt*>(n);
+                walk(r->cond.get());
+                block(r->body.get(), r->var, none, false);
+                return;
+            }
+            case NK::GivenStmt: {
+                auto* g = static_cast<GivenStmt*>(n);
+                walk(g->topic.get());
+                block(g->body.get(), g->var, g->params, true, g->modifier);
+                block(g->elseBody.get(), g->elseVar, g->elseParams, !g->elseOuterTopic);
+                return;
             }
             default: break;
         }
@@ -297,6 +320,20 @@ std::string byteList(const std::string& blob) {
 
 }  // namespace
 
+// Does the loop read a variable from outside it whose name a scope inside it
+// declares as well (`for ^9 { if $_ { my $n = 1 }; $s += $n }`)? The unboxed
+// lane has one C++ local for a name, so it cannot hold both.
+bool codegenLoopReusesName(Stmt* s) {
+    const std::function<bool(const std::string&)> none = [](const std::string&) { return false; };
+    Scan sc{none};
+    sc.routine = true;
+    sc.walk(s);
+    if (!sc.ok) return true;
+    for (const VarExpr* v : sc.uses)
+        if (!sc.decl.count(v->name) && sc.bound.count(v->name)) return true;
+    return false;
+}
+
 // The bridge in front of a native loop, as the prefix `if (!(…)) ` of the
 // statement that runs it, or "" when the loop is not one to bridge. `range`
 // is the C++ name of the Value a `for` iterates (the native loop's own, so it
@@ -307,6 +344,7 @@ std::string codegenKernelBridge(Stmt* s, const std::string& range,
                                 const std::function<bool(const std::string&)>& declared,
                                 std::string (*mangleVar)(const std::string&), std::string (*cesc)(const std::string&),
                                 const Program* prog, const std::function<SubDecl*(const std::string&)>& twinSub) {
+    if (declaresUnderModifier(s)) return "";   // (its variable is the program's, and the kernel's copy of it would be lost)
     Scan sc{declared};
     sc.twinSub = &twinSub;
     std::set<std::string> own;   // the loop's own variables

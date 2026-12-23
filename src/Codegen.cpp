@@ -44,7 +44,7 @@ void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts
 bool codegenHasStarLit(Expr* e); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
 bool codegenCtlOnPath(const Expr* e, int depth = 0); bool codegenCtlWord(const Expr* e); bool codegenIsSliceSubscript(const Expr* i);   // …a `next`/`last`/`return` an operand can lift; a subscript that names several places
 std::string codegenKernelBridge(Stmt* s, const std::string& range, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&), const Program* prog, const std::function<SubDecl*(const std::string&)>& twinSub);   // codegen/KernelBridge.cpp, as are:
-std::string codegenChainBridge(MethodCall* m, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&)); void markEagerChains(Program& prog); std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&)); std::string codegenMethodTwin(SubDecl* md, const std::string& cls, const std::function<bool(const std::string&)>& declared, std::string (*quote)(const std::string&));   // (ChainKernel.cpp); codegen/CallSites.cpp: a class's `decl`, a call's site; KernelBridge.cpp: a method's twin
+std::string codegenChainBridge(MethodCall* m, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&)); void markEagerChains(Program& prog); bool codegenLoopReusesName(Stmt* s); std::vector<Block*> modifierBodies(Stmt* s); bool declNamesItself(Expr* e, const char** why); std::vector<std::pair<std::string, std::string>> modifierDecls(Stmt* s, const char** why); bool declaresUnderModifier(Stmt* s); void collectHidingNames(const std::vector<StmtPtr>& body, bool fileLevel, std::set<std::string>& out); std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&)); std::string codegenMethodTwin(SubDecl* md, const std::string& cls, const std::function<bool(const std::string&)>& declared, std::string (*quote)(const std::string&));   // (ChainKernel.cpp); codegen/CallSites.cpp: a class's `decl`, a call's site; KernelBridge.cpp: a method's twin
 std::vector<Stmt*> withLiftedClasses(Program& prog); std::string nestedClassRefusal(const Node* cd);   // codegen/NestedClass.cpp
 std::string mainSigBlob(Program& prog); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
 namespace {
@@ -1693,7 +1693,7 @@ struct Codegen {
     struct LoopLabel { std::string label, nextAt, lastAt; bool usedNext = false, usedLast = false; };
     struct BodyScope {
         Codegen* g;
-        std::set<std::string> savedHoisted, savedSpecials, savedEnvSubs, savedCells, savedCodeVars, savedReads, savedReadonly;
+        std::set<std::string> savedHoisted, savedSpecials, savedEnvSubs, savedCells, savedCodeVars, savedReads, savedReadonly, savedShadow, savedHidden;
         std::vector<std::string> savedCellsLive;
         int savedDepth;
         std::vector<LoopLabel> savedLabels;
@@ -1701,16 +1701,16 @@ struct Codegen {
         BodyScope(Codegen* g_, bool closure) : g(g_),
             savedHoisted(g_->hoisted), savedSpecials(g_->boundSpecials),
             savedEnvSubs(g_->envSubs), savedCells(g_->cellVars_),
-            savedCodeVars(g_->codeVars), savedReads(g_->readCaptures_), savedReadonly(g_->readonlyVars_),
+            savedCodeVars(g_->codeVars), savedReads(g_->readCaptures_), savedReadonly(g_->readonlyVars_), savedShadow(g_->shadowedTop_), savedHidden(g_->hiddenTops_),
             savedCellsLive(g_->cellsLive_), savedDepth(g_->loopDepth_), savedLabels(std::move(g_->loopLabels_)) {
             g->loopDepth_ = 0;               // break/continue never cross a C++ function boundary
             g->loopLabels_.clear();          // …nor does a goto
             savedLexDirect = g->lexDirect_;
-            if (!closure) { g->hoisted.clear(); g->boundSpecials.clear(); g->cellVars_.clear(); g->cellsLive_.clear(); }
-            // a closure inherits the lexical sets (copy-in); additions are discarded on exit
+            g->hoisted.clear(); if (!closure) { g->boundSpecials.clear(); g->cellVars_.clear(); g->cellsLive_.clear(); g->hiddenTops_.clear(); }
+            // a closure inherits the lexical sets (copy-in; not `hoisted`: a `my` in it is its own); additions are discarded on exit
         }
         ~BodyScope() {
-            g->lexDirect_ = std::move(savedLexDirect);
+            g->lexDirect_ = std::move(savedLexDirect); g->shadowedTop_ = std::move(savedShadow); g->hiddenTops_ = std::move(savedHidden);
             g->hoisted = std::move(savedHoisted);
             g->boundSpecials = std::move(savedSpecials);
             g->envSubs = std::move(savedEnvSubs);
@@ -1742,7 +1742,7 @@ struct Codegen {
             if (SubDecl* d = lexical(st.get())) {
                 if (d->isMulti) unsupported("a nested multi sub");
                 // (its Code object is ONE env slot by name: a closure handed out reached the latest instance's)
-                if (moduleMode_ || (!routineRef_.empty() && nestedSubUnsafe(stmts, d, topVars_, outerRoutine_)))
+                if (moduleMode_ || (!routineRef_.empty() && nestedSubUnsafe(stmts, d, globalsHere(), outerRoutine_)))
                     unsupported("a sub declared inside a routine, closing over its variables");
                 // …a sigilless name of the code around it included (`my \q = 1; sub g { q }`): read as a bare term,
                 // which nestedSubUnsafe does not see, and set up here, before `my \q` has run
@@ -1813,7 +1813,7 @@ struct Codegen {
         auto want = [&](const std::string& nm) {
             return nm.size() > 1 && nm[1] != '*' && nm[0] != '&' && !hoisted.count(nm) &&
                    readCaptures_.count(nm) &&            // only what a nested closure reads
-                   !(atTopLevel_ && topVars_.count(nm));
+                   !(topSlot(nm));
         };
         auto declare = [&](const std::string& nm, const std::string& type) {
             if (!want(nm) || !hoisted.insert(nm).second) return;
@@ -1823,7 +1823,7 @@ struct Codegen {
             line(ind, declVar(nm, declInit(type, nm[0])) + "; // slot for a lexical sub installed above");
         };
         for (auto& st : stmts) {
-            Stmt* s = st.get();
+            Stmt* s = st.get(); for (auto& d : modifierDecls(s, nullptr)) declare(d.first, d.second);
             if (s->kind == NK::VarDecl) {
                 auto* d = static_cast<VarDecl*>(s);
                 if (d->scope != "my") continue;
@@ -1870,8 +1870,8 @@ struct Codegen {
                 case NK::IfStmt: { auto* f = static_cast<IfStmt*>(s); for (auto& br : f->branches) { ex(br.first.get()); collectClosureLocals(br.second->stmts, out); } if (f->elseBlock) collectClosureLocals(f->elseBlock->stmts, out); break; }
                 case NK::WhileStmt: case NK::LoopStmt: case NK::RepeatStmt: case NK::ForStmt: case NK::Block: case NK::GivenStmt: case NK::WhenStmt: {
                     // loop/block scopes: their inner `my` doesn't leak, but a `my` here
-                    // is still local to the closure body — collect conservatively.
-                    if (s->kind == NK::Block) collectClosureLocals(static_cast<Block*>(s)->stmts, out);
+                    // is still local to the closure body — collect conservatively. (A modifier's does leak.)
+                    for (Block* mb : modifierBodies(s)) collectClosureLocals(mb->stmts, out); if (s->kind == NK::Block) collectClosureLocals(static_cast<Block*>(s)->stmts, out);
                     break;
                 }
                 default: break;
@@ -1970,10 +1970,13 @@ struct Codegen {
     // *__c_X;`, so [=] captures the shared_ptr and all code (including the -O
     // int lanes) keeps using the plain name through the reference.
     std::set<std::string> cellVars_;   // names needing cells in the current function scope
+    std::set<std::string> hiddenTops_;   // names this function or one around it declares: a file-level variable of the name is out of sight
+    bool globalHere(const std::string& n) const { return topVars_.count(n) && !hiddenTops_.count(n); }
+    bool cellHere(const std::string& n) const { return cellVars_.count(n) && (!topVars_.count(n) || shadowedTop_.count(n)); }   // (the name in reach, not another of the function's)
+    std::set<std::string> globalsHere() const { std::set<std::string> g; for (auto& n : topVars_) if (globalHere(n)) g.insert(n); return g; }
     std::set<std::string> readCaptures_; // names a nested closure merely READS from this scope
-    // Names the function body itself writes, outside every closure. One a
-    // closure reads must be a cell too: by value, the closure would keep the
-    // value the variable had when it was made, and never see a later write.
+    // Names the function body itself writes, outside every closure. One a closure reads
+    // must be a cell too: by value, it would never see a later write.
     std::set<std::string> outerWrites_;
     std::vector<std::string> cellsLive_; // cells declared so far (emission order), Raku names
     // Collect names assigned inside any (transitively) nested closure, that are
@@ -2002,28 +2005,28 @@ struct Codegen {
             if (n == "$_") return; // topics rebind per closure; keep the old error path
             if (n.size() < 2 || !(n[0] == '$' || n[0] == '@' || n[0] == '%')) return;
             if (!(nameLetterAt(n, 1) || n[1] == '_')) return;
-            if (!local.count(n) && !topVars_.count(n)) out.insert(n);
+            if (!local.count(n) && !globalHere(n)) out.insert(n);
         };
-        std::function<void(Expr*)> we = [&](Expr* e) {
+        std::function<void(Stmt*)> ws; std::function<void(Expr*)> we = [&](Expr* e) {
             if (!e) return;
             switch (e->kind) {
                 case NK::VarExpr: {
                     auto* v = static_cast<VarExpr*>(e);
                     if (v->declare) { local.insert(v->name); break; }
-                    // A closure that only READS an enclosing local still needs it
-                    // to be a shared cell when the closure is installed ABOVE the
-                    // declaration (a lexical sub is installed at block entry): a
-                    // by-value capture would freeze the slot as it was — undefined.
-                    if (inClosure && !local.count(v->name) && !topVars_.count(v->name) &&
+                    // A closure that only READS an enclosing local still needs a shared cell when it
+                    // is installed ABOVE the declaration (a lexical sub is installed at block entry):
+                    // a by-value capture would freeze the slot as it was — undefined.
+                    if (inClosure && !local.count(v->name) && !globalHere(v->name) &&
                         v->name.size() > 1 && (v->name[0] == '$' || v->name[0] == '@' || v->name[0] == '%'))
                         readCaptures_.insert(v->name);
                     break; }
                 case NK::Assign: { auto* a = static_cast<Assign*>(e);
                     if (a->op.size() && a->op.back() == '=' && a->op != "==" && a->op != "!=" && a->op != ">=" && a->op != "<=") record(a->target.get());
-                    we(a->target.get()); we(a->value.get()); break; }
+                    if (!inClosure && declNamesItself(a, nullptr)) outerWrites_.insert(static_cast<VarExpr*>(a->target.get())->name); we(a->target.get()); we(a->value.get()); break; }   // (stored after the closures in its initialiser are made)
                 case NK::Unary: { auto* u = static_cast<Unary*>(e);
                     if (u->op == "++" || u->op == "--") record(u->operand.get());
-                    we(u->operand.get()); break; }
+                    if ((u->op == "do" || u->op == "try") && u->operand && u->operand->kind == NK::BlockExpr) for (auto& x : static_cast<BlockExpr*>(u->operand.get())->body) ws(x.get());   // (in place, by reference: no closure)
+                    else we(u->operand.get()); break; }
                 case NK::Binary: { auto* b = static_cast<Binary*>(e); we(b->lhs.get()); we(b->rhs.get()); break; }
                 case NK::Ternary: { auto* t = static_cast<Ternary*>(e); we(t->cond.get()); we(t->then.get()); we(t->els.get()); break; }
                 case NK::Call: { auto* c = static_cast<Call*>(e); if (c->callee) we(c->callee.get()); for (auto& x : c->args) we(x.get()); break; }
@@ -2051,7 +2054,7 @@ struct Codegen {
                 default: break;
             }
         };
-        std::function<void(Stmt*)> ws = [&](Stmt* s) {
+        ws = [&](Stmt* s) {
             if (!s) return;
             switch (s->kind) {
                 case NK::ExprStmt: we(static_cast<ExprStmt*>(s)->e.get()); break;
@@ -2083,8 +2086,8 @@ struct Codegen {
     // Run the analysis at a function-body boundary and install the result.
     void analyzeCells(const std::vector<StmtPtr>& body, const std::set<std::string>& params) {
         std::set<std::string> out;
-        readCaptures_.clear();
-        outerWrites_.clear();
+        for (auto& n : params) { hiddenTops_.insert(n); shadowedTop_.insert(n); }
+        collectHidingNames(body, atTopLevel_ && !inClosure(), hiddenTops_); readCaptures_.clear(); outerWrites_.clear();
         collectMutatedCaptures(body, params, /*inClosure=*/false, out);
         for (auto& n : out) cellVars_.insert(n);
         for (auto& n : readCaptures_) if (outerWrites_.count(n)) cellVars_.insert(n);
@@ -2187,7 +2190,7 @@ struct Codegen {
     std::string declVar(const std::string& rakuName, const std::string& init, bool byRef = false) {
         if (declRecord_) declRecord_->insert(rakuName);   // (emitSeq: what a LEAVE may not read early)
         if (rakuName.size() > 1 && rakuName[0] == '&') codeVars.insert(rakuName.substr(1));   // `f()` and `&f` are it, initialised or not
-        if (mainline_ && !atTopLevel_ && topVars_.count(rakuName)) shadowedTop_.insert(rakuName);   // (topNameHere)
+        if (topVars_.count(rakuName)) shadowedTop_.insert(rakuName);   // (topNameHere)
         if (rakuName.size() > 1 && rakuName[1] == '*') return dynDecl(rakuName) + " = " + init;
         // A sigilless name (`my \x`, `sub f(\x)`, a loop's `-> \k`) is read back
         // as a bare term: the NameTerm case reads the C++ local first, as the
@@ -2290,9 +2293,9 @@ struct Codegen {
         std::set<std::string> params;
         for (auto& p : sigOf(d)) if (!p.name.empty()) insertName(params, p.name);
         checkClosureCapture(d->body, params); // against the OUTER scope's cells
-        std::vector<std::string> outerCells = cellsLive_;
+        std::vector<std::string> outerCells = cellsLive_; const auto outerHidden = hiddenTops_;
         BodyScope __bs{this, /*closure=*/false};
-        cellsLive_ = outerCells;   // outer cells stay reachable (aliased below)
+        cellsLive_ = outerCells; hiddenTops_ = outerHidden;   // outer cells stay reachable (aliased below)
         analyzeCells(d->body, params);
         FrameScope __fs{this}; MagicScope __ms{this, d->body, &d->params};
         std::string body = capture([&]() {
@@ -3029,7 +3032,7 @@ struct Codegen {
                 }
                 if (u->op == "gather") { // gather { … take … } — probe-and-double lazy, like the interp
                     std::string body;
-                    Nest __nest{this, 'b'};   // lazy: the body may run after the routine has returned
+                    Nest __nest{this, 'b'}; CellScope __cs{this}; DeclScope __ds{this};   // lazy: the body may run after the routine has returned
                     LoopJumpBarrier __bar{this};   // …in a lambda of its own: no break/continue/goto out of it
                     gatherDepth_++;   // loops in here check the probe's budget per iteration
                     MagicScope __ms{this, static_cast<Node*>(u->operand.get())};
@@ -3857,15 +3860,14 @@ struct Codegen {
     bool atTopLevel_ = false;         // emitting the mainline (not a sub body)
     // …and the mainline or a block nested in it (a bare block, a `do`/`try`
     // block), outside every routine and closure: a name there is the top-level
-    // variable unless a block between declared its own (shadowedTop_, which
-    // DeclScope keeps), so a loop lane types it from its top-level declaration
-    // (uSeed, floatDeclared). A wrong answer costs only the lane: the slot's
-    // guard sends anything else to the boxed loop.
+    // variable unless a block between declared its own (shadowedTop_, which DeclScope keeps), so a loop lane types
+    // it from its top-level declaration (uSeed, floatDeclared). A wrong answer costs only the lane: the slot's guard.
     bool mainline_ = false;
     std::set<std::string> shadowedTop_;
     bool topNameHere(const std::string& nm) const {
-        return atTopLevel_ || (mainline_ && !curParams_ && !inClosure() && !shadowedTop_.count(nm));
-    }
+        return !shadowedTop_.count(nm) && (atTopLevel_ || (mainline_ && !curParams_ && !inClosure()));
+    }   // …and is a declaration of `nm` here the top-level variable's own? A closure made there (a `map` block, a `gather`) is a scope of its own
+    bool topSlot(const std::string& nm) const { return atTopLevel_ && !inClosure() && topVars_.count(nm); }
 
     void emitPhaserBody(Block* b, int ind) {
         line(ind, "{");
@@ -3992,7 +3994,7 @@ struct Codegen {
         // `.message` inside CATCH would die and mask the original error
         line(ind, "Value " + exv + " = RT.exceptionFor(__e);");
         line(ind, "RT.dynVarRef(\"$!\") = " + exv + ";");
-        topics.push_back(exv);
+        topics.push_back(exv); CellScope __cs{this}; DeclScope __ds{this}; line(ind, "{");   // (as givenStmt)
         for (auto& s : cb->stmts) {
             if (s->kind == NK::WhenStmt) {
                 auto* w = static_cast<WhenStmt*>(s.get());
@@ -4004,7 +4006,7 @@ struct Codegen {
             } else stmt(s.get(), ind);
         }
         topics.pop_back();
-        line(ind, done + ": ;");
+        line(ind, "} " + done + ": ;");
     }
 
     // Emit a statement sequence, honouring phasers (entry first, exit reverse,
@@ -4099,10 +4101,8 @@ struct Codegen {
     // outer counter, the outer loop ran exactly once, and the answer came out a
     // third of the right one. With no diagnostic, in the DEFAULT compile.
     //
-    // A nested block now starts with an empty set, so an inner declaration emits
-    // its own C++ variable inside that block's braces and shadows the outer one
-    // exactly as Raku says it should — while a plain REFERENCE, which never
-    // consults this set, still resolves outward to whatever C++ has in scope.
+    // A nested block now starts with an empty set, so an inner declaration emits its own C++ variable in
+    // that block's braces, while a plain REFERENCE still resolves outward to whatever C++ has in scope.
     // `topVars_` is the same question about the OTHER set. A top-level `my`
     // becomes a C++ global, and `atTopLevel_` stayed true through every nested
     // block of the mainline — so a `my` inside a block that happened to share a
@@ -4113,8 +4113,7 @@ struct Codegen {
     //     { my $j = 100; say "inner $j" }   # inner 100, correctly
     //     say "outer $j";                   # 7 interpreted, 100 compiled
     //
-    // Clearing it at a block boundary is the same rule: `topVars_` answers
-    // "declare or assign" only where the top-level scope actually is.
+    // Clearing it at a block boundary: `topVars_` answers "declare or assign" only at the top level.
     // …and what the block BINDS ends with it: a `my &f` or a lexical sub named
     // after it outlived the braces, which mattered nowhere until an operator
     // could be one — `{ my &infix:<*> = …; … }; 2 * 3` is the built-in again
@@ -4139,15 +4138,16 @@ struct Codegen {
         DeclScope& operator=(const DeclScope&) = delete;
     };
 
-    // the sigilless names a block, loop or closure declares end with it (sigilless_: declVar, NameTerm)
+    // the sigilless names a block, loop or closure declares end with it (sigilless_: declVar, NameTerm), and so do
+    // the shared cells and the hiding of a top-level name that a parameter of it brings (`for … -> $i`)
     struct SigillessScope {
-        Codegen* g; std::set<std::string> saved;
-        explicit SigillessScope(Codegen* c) : g(c), saved(c->sigilless_) {}
-        ~SigillessScope() { g->sigilless_ = std::move(saved); }
+        Codegen* g; std::set<std::string> saved, shadow; CellScope cells;
+        explicit SigillessScope(Codegen* c) : g(c), saved(c->sigilless_), shadow(c->shadowedTop_), cells(c) {}
+        ~SigillessScope() { g->sigilless_ = std::move(saved); g->shadowedTop_ = std::move(shadow); }
     };
-    void block(Block* b, int ind, const std::string* dst = nullptr) { CellScope __cs{this}; DeclScope __ds{this}; SigillessScope __ss{this}; emitSeq(b->stmts, ind, false, dst); }
+    void takeLeaks(const Block* b) { if (auto lk = leaks_.find(b); lk != leaks_.end()) hoisted = lk->second; } void block(Block* b, int ind, const std::string* dst = nullptr) { CellScope __cs{this}; DeclScope __ds{this}; SigillessScope __ss{this}; takeLeaks(b); emitSeq(b->stmts, ind, false, dst); }   // (leaks_: a modifier's block, whose `my`s are declared outside it)
 
-    std::set<std::string> hoisted; // expression-position `my` names pre-declared in this body
+    std::set<std::string> hoisted; std::map<const Block*, std::set<std::string>> leaks_; // expression-position `my` names pre-declared in this body; …and a statement modifier's, per block (hoistModifierDecls)
     std::set<std::string> boundSpecials; // $/ or $! bound as a parameter in the current body (locals win over RT.dynVar)
     std::set<std::string> envSubs;  // lexical subs registered in the runtime env (`sub f {…}` inside a block)
     int loopDepth_ = 0;             // native loops enclosing the emission point IN THIS function body
@@ -4193,13 +4193,13 @@ struct Codegen {
     // per-iteration gather-probe check (loopBody); every other loop — the hot
     // benchmark kernels — emits exactly what it emitted before.
     int gatherDepth_ = 0;
-    void collectExprDecls(Expr* e, std::vector<std::string>& out, bool root = true) {
+    void collectExprDecls(Expr* e, std::vector<std::pair<std::string, std::string>>& out, bool root = true) {
         if (!e) return;
         if (e->kind == NK::Assign) {
             auto* a = static_cast<Assign*>(e);
             if (!root && a->target->kind == NK::VarExpr) {
                 auto* v = static_cast<VarExpr*>(a->target.get());
-                if (v->declare && v->name.size() > 1) out.push_back(v->name);
+                if (v->declare && v->name.size() > 1) out.emplace_back(v->name, v->d().declType);
             }
             collectExprDecls(a->value.get(), out, false);
             return;
@@ -4219,11 +4219,11 @@ struct Codegen {
         }
     }
     void hoistExprDecls(Expr* e, int ind, bool includeRoot = false) {
-        std::vector<std::string> names;
-        collectExprDecls(e, names, /*root=*/!includeRoot);
-        for (auto& n : names)
-            if (hoisted.insert(n).second)
-                line(ind, declVar(n, declInit("", n.empty() ? '$' : n[0])) + "; // hoisted `my` from expression position");
+        std::vector<std::pair<std::string, std::string>> names;   // (with its type, which `0 and my Int $n = 4` gives it unrun)
+        const char* why = nullptr; const bool self = declNamesItself(e, &why); if (why) unsupported(why);
+        collectExprDecls(e, names, /*root=*/!includeRoot && !(self && !topSlot(static_cast<VarExpr*>(static_cast<Assign*>(e)->target.get())->name))); for (auto& n : names)
+            if (hoisted.insert(n.first).second)
+                line(ind, declVar(n.first, declInit(n.second, n.first[0])) + "; // hoisted `my` from expression position");
     }
 
     // A statement of a module routine that the emitter cannot compile is handed
@@ -4526,7 +4526,7 @@ struct Codegen {
     }
     std::string tailValue(Expr* e) {
         // a block's last statement a plain declaration (`lives-ok { my $x = f() }`): declared here, its value the block's
-        if (plainDecl(e)) hoistExprDecls(e, 0, /*includeRoot=*/true);
+        if (plainDecl(e) || declNamesItself(e, nullptr)) hoistExprDecls(e, 0, /*includeRoot=*/true);
         // A block's value read from a container (`{ $p }`, `{ $q = f() }`) is not sunk by the statement that
         // called it, as the interpreter's statement records it (valContained); a routine's value is, whatever
         // its tail, so a routine clears what a block it ran left set (only where some block can set it)
@@ -4541,12 +4541,11 @@ struct Codegen {
         return t;
     }
 
+    void hoistModifierDecls(Stmt* s, int ind) { const char* why = nullptr; auto ds = modifierDecls(s, &why); if (why) unsupported(why); if (ds.empty()) return; std::set<std::string> names; for (auto& d : ds) { names.insert(d.first); if (!(topSlot(d.first)) && hoisted.insert(d.first).second) line(ind, declVar(d.first, declInit(d.second, d.first[0])) + "; // `my` under a statement modifier"); } for (Block* b : modifierBodies(s)) leaks_[b] = names; }   // (codegen/ModifierDecls.cpp)
     void stmtNative(Stmt* s, int ind) {
-        // Pre-declare expression-position `my`s from every expression slot a
-        // statement evaluates — `while (my $line = prompt).defined {…}`,
-        // `if my $m = …`, `for my-producing-list`, `return my $x = …`. Raku
-        // scopes such a `my` to the enclosing block, which is exactly what
-        // hoisting to the current emission point produces.
+        // Pre-declare expression-position `my`s from every expression slot a statement evaluates —
+        // `while (my $line = prompt).defined {…}`, `if my $m = …`, `return my $x = …`. Raku scopes such
+        // a `my` to the enclosing block, which is what hoisting to the current emission point produces.
         switch (s->kind) {
             case NK::ExprStmt:  hoistExprDecls(static_cast<ExprStmt*>(s)->e.get(), ind); break;
             case NK::WhileStmt: { Expr* c = static_cast<WhileStmt*>(s)->cond.get(); hoistExprDecls(c, ind, plainDecl(c)); break; }   // (`while my $l = get $fh`)
@@ -4562,7 +4561,7 @@ struct Codegen {
                 for (auto& br : static_cast<IfStmt*>(s)->branches) hoistExprDecls(br.first.get(), ind, plainDecl(br.first.get()));
                 break;
             default: break;
-        }
+        } hoistModifierDecls(s, ind);
         switch (s->kind) {
             case NK::UseStmt: { // `use Test` / `use lib '…'` / `use Module` — runtime effects
                 auto* u = static_cast<UseStmt*>(s);
@@ -4745,7 +4744,7 @@ struct Codegen {
                     const std::string& nm = dv->name;
                     char sigil = nm.empty() ? '$' : nm[0];
                     std::string sh = shapedInit(dv);            // `my @a[3;2];`
-                    if (atTopLevel_ && topVars_.count(nm)) {
+                    if (topSlot(nm)) {
                         // A global is declared at file scope with a plain default and
                         // initialised here, in program order. A SHAPED one has to be
                         // built here too: its dimensions may be expressions, and the
@@ -4772,7 +4771,7 @@ struct Codegen {
                         for (auto& it : le->items) {
                             const std::string& nm = static_cast<VarExpr*>(it.get())->name;
                             refuseDeclTraits(static_cast<VarExpr*>(it.get()));
-                            if (atTopLevel_ && topVars_.count(nm)) continue; // global
+                            if ((topSlot(nm)) || hoisted.count(nm)) continue; // global, or declared already
                             char sigil = nm.empty() ? '$' : nm[0];
                             line(ind, declVar(nm, declInit(static_cast<VarExpr*>(it.get())->d().declType, sigil)) + ";");
                         }
@@ -5319,25 +5318,25 @@ struct Codegen {
                 // holds: the name takes it as the interpreter's bind does (bindPositional, its checks too)
                 if (dv->name[0] == '@' && !container && dv->d().declType.empty() && !dv->d().declShape) {
                     const std::string b = "rtBindPositional(RT, " + exArg(a->value.get()) + ", " + cesc(dv->name) + ")";
-                    return atTopLevel_ && topVars_.count(dv->name) ? mangleVar(dv->name) + " = " + b : declVar(dv->name, b);
+                    return topSlot(dv->name) ? mangleVar(dv->name) + " = " + b : declVar(dv->name, b);
                 }
                 // …and `my $x := (1, 2)` gives the name the value itself, unitemized (the `=` store itemizes a list)
                 if (dv->name[0] == '$' && !container && dv->name[1] != '*' && dv->d().declType.empty()) {
                     const std::string b = exArg(a->value.get());
-                    return atTopLevel_ && topVars_.count(dv->name) ? mangleVar(dv->name) + " = " + b : declVar(dv->name, b);
+                    return topSlot(dv->name) ? mangleVar(dv->name) + " = " + b : declVar(dv->name, b);
                 }
                 if (dv->name[0] == '@' || dv->name[0] == '%' || (dv->name[0] == '$' && container))
                     throw CodegenError{"binding a declaration to a container (`my " + dv->name + " := …`)",
                                        /*routineWide=*/true};
             }
             if (std::string sh = shapedInit(dv, exArg(a->value.get())); !sh.empty()) // `my @a[3;2] = …`
-                return atTopLevel_ && topVars_.count(dv->name) ? mangleVar(dv->name) + " = " + sh
+                return topSlot(dv->name) ? mangleVar(dv->name) + " = " + sh
                                                                : declVar(dv->name, sh);
             const std::string& nm = static_cast<VarExpr*>(tgt)->name;
             if (nm.size() > 1 && nm[1] == '*') // `my $*X = ..`: dynamics live in the runtime env
                 return dynDecl(nm) + " = " + coerceFor(tgt, exArg(a->value.get()), a->value.get());
             if (nm.size() > 1 && nm[0] == '&') codeVars.insert(nm.substr(1));
-            if (atTopLevel_ && topVars_.count(nm)) // hoisted to a global: assign it
+            if (topSlot(nm)) // hoisted to a global: assign it
                 return mangleVar(nm) + " = " + coerceFor(tgt, exArg(a->value.get()), a->value.get());
             // the slot already exists: a `my` in expression position, or one a
             // lexical sub captured (see hoistLexicalSubs)
@@ -6167,7 +6166,7 @@ struct Codegen {
         }
         if (f->elseBlock) { line(ind, "else {"); blockValue(f->elseBlock.get(), ind + 1, dst); line(ind, "}"); }
     }
-    void givenValue(GivenStmt* g, int ind, const std::string& dst) {
+    void givenValue(GivenStmt* g, int ind, const std::string& dst) { SigillessScope __ss{this};
         ReadonlyScope ro(this);   // (pointyVar)
         if (const char* why = givenRefusal(g, [&](Stmt* s) { return writesTopicS(s); })) unsupported(why);   // (Refusals.cpp)
         if (g->defGuard != 0) { // with / without in value position
@@ -6204,8 +6203,8 @@ struct Codegen {
         const bool own = g->var.empty() || g->var == "$_";
         const std::string wt = own ? topic : curTopicExpr();
         if (own) topics.push_back(topic);
-        const bool home = succeedHomeOpen(g, ind + 1);
-        for (size_t si = 0; si < g->body->stmts.size(); si++) {
+        CellScope __cs{this}; DeclScope __ds{this}; takeLeaks(g->body.get()); line(ind + 1, "{");   // (the block's own scope: a `when` jumps past the end of it)
+        const bool home = succeedHomeOpen(g, ind + 1); for (size_t si = 0; si < g->body->stmts.size(); si++) {
             Stmt* st = g->body->stmts[si].get();
             if (st->kind == NK::WhenStmt) {
                 auto* w = static_cast<WhenStmt*>(st);
@@ -6222,7 +6221,7 @@ struct Codegen {
         }
         if (own) topics.pop_back();
         succeedHomeClose(home, ind + 1, dst);
-        line(ind + 1, done + ": ;");
+        line(ind + 1, "} " + done + ": ;");
         line(ind, "}");
     }
     // A `given` with a `when` of its own is where a `succeed` ends, however far
@@ -6278,8 +6277,8 @@ struct Codegen {
         const bool own = g->var.empty() || g->var == "$_";   // (as the value form above)
         const std::string wt = own ? topic : curTopicExpr();
         if (own) topics.push_back(topic);
-        const bool home = succeedHomeOpen(g, ind + 1);
-        for (auto& st : g->body->stmts) {
+        CellScope __cs{this}; DeclScope __ds{this}; takeLeaks(g->body.get()); line(ind + 1, "{");   // (the block's own scope: a `when` jumps past the end of it)
+        const bool home = succeedHomeOpen(g, ind + 1); for (auto& st : g->body->stmts) {
             if (st->kind == NK::WhenStmt) {
                 auto* w = static_cast<WhenStmt*>(st.get());
                 if (w->isDefault) line(ind + 1, "{");
@@ -6293,7 +6292,7 @@ struct Codegen {
         }
         if (own) topics.pop_back();
         succeedHomeClose(home, ind + 1, "");
-        line(ind + 1, done + ": ;");
+        line(ind + 1, "} " + done + ": ;");
         line(ind, "}");
     }
 
@@ -6475,7 +6474,7 @@ struct Codegen {
                     break;
                 }
                 case NK::IfStmt: {
-                    auto* is = static_cast<const IfStmt*>(s);
+                    auto* is = static_cast<const IfStmt*>(s); if (declaresUnderModifier(const_cast<IfStmt*>(is))) return false;
                     if (!is->thenVar.empty() || !is->elseVar.empty() || !is->elseParams.empty() ||
                         is->branches.empty() || (last && !is->elseBlock) ||
                         (is->isUnless && is->branches.size() > 1))
@@ -8308,7 +8307,7 @@ struct Codegen {
                 auto* v = static_cast<VarExpr*>(e);
                 std::string nm;
                 if (!uScalar(e, nm)) { U.fail(); return; }
-                if (laxVars_.count(nm) || cellVars_.count(nm)) { U.fail(); return; }
+                if (laxVars_.count(nm) || cellHere(nm)) { U.fail(); return; }
                 if (v->declare) {
                     // A bare `my $x;` has no initialiser and therefore no lane
                     // type; only `my $x = E`, which arrives through Assign.
@@ -8334,7 +8333,7 @@ struct Codegen {
                     return;
                 }
                 if (!uScalar(a->target.get(), nm)) { U.fail(); return; }
-                if (laxVars_.count(nm) || cellVars_.count(nm)) { U.fail(); return; }
+                if (laxVars_.count(nm) || cellHere(nm)) { U.fail(); return; }
                 if (U.topics.count(nm)) { U.fail(); return; }   // `for` ALIASES its variable
                 auto* tv = static_cast<VarExpr*>(a->target.get());
                 if (tv->declare) {
@@ -8395,7 +8394,7 @@ struct Codegen {
                 if (u->op == "++" || u->op == "--") {
                     std::string nm;
                     if (!uScalar(u->operand.get(), nm)) { U.fail(); return; }
-                    if (laxVars_.count(nm) || cellVars_.count(nm)) { U.fail(); return; }
+                    if (laxVars_.count(nm) || cellHere(nm)) { U.fail(); return; }
                     if (U.topics.count(nm) || !storeOpen(static_cast<VarExpr*>(u->operand.get()), true)) { U.fail(); return; }
                     U.slots.emplace(nm, uSeed(nm));
                     U.written.insert(nm);
@@ -8462,7 +8461,7 @@ struct Codegen {
 
     void uCollectStmt(Stmt* st, ULoop& U) {
         if (!U.ok || !st) return;
-        if (!st->label.empty()) { U.fail(); return; }
+        if (!st->label.empty() || declaresUnderModifier(st)) { U.fail(); return; }
         switch (st->kind) {
             case NK::EmptyStmt: return;
             case NK::ExprStmt: uCollectExpr(static_cast<ExprStmt*>(st)->e.get(), U); return;
@@ -9350,7 +9349,7 @@ struct Codegen {
         uCollectStmt(loop, U);
         bool arrStores = false;
         for (auto& kv : U.arrs) arrStores = arrStores || kv.second;
-        if (!U.ok || U.slots.empty() || (U.written.empty() && !arrStores)) return false;
+        if (!U.ok || U.slots.empty() || (U.written.empty() && !arrStores) || (!U.local.empty() && codegenLoopReusesName(loop))) return false;
         for (auto& w : U.written) if (readonlyVars_.count(w)) return false;   // the boxed path refuses it
         if (loop->kind == NK::ForStmt)   // …and so its own read-only variable (forStmt marks it)
             for (auto& v : static_cast<ForStmt*>(loop)->vars) if (U.written.count(v)) return false;
@@ -10321,6 +10320,7 @@ std::string transpileToCpp(Program& prog, bool optimize, const std::string& srcP
                 });
         } else if (s->kind == NK::ExprStmt) {
             forEachMyDecl(s, asTopVar); // top-level `my` → C++ global, so subs see it
+        } else if (declaresUnderModifier(s)) { for (auto& d : modifierDecls(s, nullptr)) asTopVar(d.first, d.second);   // (…under a modifier too)
         } else if (s->kind == NK::EnumDecl) {
             auto* ed = static_cast<EnumDecl*>(s);
             g.topDecls_.insert(ed);

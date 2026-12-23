@@ -1,0 +1,100 @@
+# A `my` in a block at file level is the block's, not the file's variable of the
+# name. Compiled, one in a `given`, a CATCH, or a closure (`map`, `gather`,
+# `start`, `quietly`) was stored in the file's: `my $n = 9; given 1 { my $n = 4 };
+# say $n` was 4.
+=== given
+my $n = 9; given 1 { my $n = 4; say $n }; say $n;
+=== given-with-a-when
+my $n = 9; given 1 { my $n = 4; when 1 { say $n } }; say $n;
+=== given-a-my-between-whens
+my $n = 9; for 1, 2, 3 { given $_ { when 1 { say 'one' }; my $n = $_ * 10; when 2 { say $n }; say "rest $n" } }; say $n;
+=== given-as-a-value
+my $n = 9; my $r = do given 1 { my $n = 4; $n + 1 }; say $r, $n;
+=== given-with-a-value-from-when
+my $n = 9; my $r = do given 1 { my $n = 4; when 1 { $n + 1 } }; say $r, $n;
+=== with
+my $n = 9; with 1 { my $n = 4; say $n }; say $n;
+=== map
+my $n = 9; say (1, 2).map({ my $n = $_ * 4; $n }); say $n;
+=== map-undefined-each-time
+my $n = 9; (1, 2).map({ my $n; $n = 4 if $_ == 1; say $n // 'none' }).eager; say $n;
+=== gather
+my $n = 9; say gather { my $n = 4; take $n }; say $n;
+=== start
+my $n = 9; say await start { my $n = 4; $n }; say $n;
+=== quietly
+my $n = 9; quietly { my $n = 4; say $n }; say $n;
+=== a-block-in-a-variable
+my $n = 9; my &f = { my $n = 4; $n }; say f(), $n;
+=== a-pointy-block
+my $n = 9; my &f = -> $x { my $n = $x; $n++; $n }; say f(3), $n;
+=== catch
+my $n = 9; { die 'x'; CATCH { default { say 'c' }; } }; try { die 1; CATCH { my $n = 4; default { say $n } } }; say $n;
+=== arrays-and-hashes
+my @n = 9; my %h = a => 1; given 1 { my @n = 1, 2; my %h; @n.push: 3; say @n, %h.elems }; say (1,).map({ my @n = 5; @n.elems }); say @n, %h;
+=== a-list
+my ($a, $b) = 8, 9; given 1 { my ($a, $b) = 1, 2; say $a, $b }; say (1,).map({ my ($a, $b) = 3, 4; $a + $b }); say $a, $b;
+=== in-a-sub
+sub f { my $n = 9; given 1 { my $n = 4; say $n }; say (1,).map({ my $n = 5; $n }); $n }; say f();
+=== a-loop-in-a-closure
+my $n = 9; my $s = 0; (1, 2).map({ my $n = 0; for ^10 -> $i { $n += $i }; $s += $n }).eager; say $s, ' ', $n;
+=== the-file-s-variable-from-a-closure
+my $n = 9; (1, 2).map({ $n++ }).eager; given 1 { $n++ }; say $n;
+=== a-while-that-declares-around-a-closure
+my @a = 1, 2; while (my $l = @a.shift) { say (5,).map({ my $l = $_; $l }); say $l; last unless @a };
+=== nested-closures
+my $n = 9; say (1, 2).map({ my $n = $_; (1, 2).map({ my $n = 7; $n }).sum + $n }); say $n;
+=== a-typed-one
+my Int $n = 9; given 1 { my Str $n = 'a'; say $n }; say $n; say (1,).map({ my Str $n = 'b'; $n }); say $n;
+=== a-sub-in-a-sub
+my $n = 9; sub f { my $n = 4; sub g { $n }; g() }; say f(), $n;
+=== a-sub-in-a-sub-that-writes
+my $n = 9; sub f { my $n = 4; sub g { $n++ }; g(); $n }; say f(), $n;
+=== a-sub-in-a-sub-with-a-modifier-s
+my $n = 9; sub f($y) { my $n = 4 if $y; sub g { $n // 'none' }; g() }; say f(1), f(0), $n;
+=== a-sub-in-a-sub-reads-a-parameter
+my $n = 9; sub f($n) { sub g { $n }; g() }; say f(4), f(5), $n;
+=== a-sub-in-a-sub-an-array
+my @n = 9; sub f { my @n = 4, 5; sub g { @n.push: 6; @n.elems }; g() }; say f(), @n;
+=== a-sub-in-a-block
+my $n = 9; { my $n = 4; sub g { $n }; say g() }; say $n;
+=== a-sub-in-a-block-that-writes
+my $n = 9; { my $n = 4; sub g { $n += 2 }; g(); g(); say $n }; say $n;
+=== a-sub-in-a-block-an-outer-name
+my $n = 9; { my $m = 4; sub g { $n += $m }; g(); say $n }; say $n;
+=== a-sub-in-a-sub-the-file-s
+my $n = 9; sub f { sub g { $n++ }; g(); { my $n = 1; $n++ }; $n }; say f(), $n;
+=== a-closure-that-writes
+my $n = 9; sub f { my $n = 4; (1, 2).map({ $n++ }).eager; $n }; say f(), $n;
+=== a-closure-that-writes-a-parameter-copy
+my $n = 9; sub f($n is copy) { my &g = { $n++ }; g(); g(); $n }; say f(4), $n;
+=== a-closure-that-reads-a-later-write
+my $n = 9; sub f { my $n = 4; my &g = { $n }; $n = 5; g() }; say f(), $n;
+=== a-closure-in-a-block-that-writes
+my $n = 9; { my $n = 4; my &g = { $n++ }; g(); g(); say $n }; say $n;
+=== a-closure-in-a-loop
+my $i = 9; my @c; for 1..3 -> $i { @c.push: { $i * 10 } }; say @c.map({ $_() }).join(','), $i;
+=== a-counter-a-sub-makes
+my $n = 9; sub counter { my $n = 0; return { ++$n } }; my &a = counter(); my &b = counter(); a(); a(); say a(), b(), $n;
+=== the-file-s-in-a-closure-beside-a-local
+my $n = 9; (1, 2).map({ $n++ }).eager; given 1 { my $n = 4; say $n }; (1, 2).map({ $n++ }).eager; say $n;
+=== a-local-in-one-closure-the-outer-in-another
+sub f { my $n = 1; (1, 2).map({ $n++ }).eager; my @r = (1,).map({ my $n = 7; $n }); "@r[] $n" }; say f();
+=== a-type-of-the-file-s-does-not-reach-in
+my Int $n = 9; sub f { my $n = 4; $n = 'x'; my &g = { $n = 'y' }; g(); $n }; say f(), $n;
+=== a-method-s
+my $n = 9; class C { method m { my $n = 4; (1, 2).map({ $n++ }).eager; $n } }; say C.m, $n;
+=== a-loop-s-parameter-ends-with-it
+my $i = 9; my @o; for ^2 -> $i { my $x = $i; @o.push: { $x + $i } }; say @o.map({ $_() }).join(','), $i;
+=== an-if-s-parameter-ends-with-it
+my $v = 9; my &g; if 5 -> $v { &g = { $v } }; say g(), (1, 2).map({ $v + $_ }), $v;
+=== a-with-s-parameter-ends-with-it
+my $v = 9; my &g; with 5 -> $v { &g = { $v } }; say g(), (1, 2).map({ $v + $_ }), $v;
+=== a-given-s-parameter-ends-with-it
+my $v = 9; my &g; my $r = do given 5 -> $v { &g = { $v }; $v + 1 }; say $r, g(), (1, 2).map({ $v + $_ }), $v;
+=== a-write-in-a-do-block
+my $n = 9; sub f { my $n = 4; my $r = do { $n++; $n * 2 }; my $s = try { $n++; $n }; "$r $s $n" }; say f(), $n;
+=== a-closure-in-a-do-block
+my $n = 9; sub f { my $n = 4; my &g = do { my $m = 1; { $n += $m } }; g(); g(); $n }; say f(), $n;
+=== a-closure-that-has-a-do-block-that-writes
+my $n = 9; sub f { my $n = 4; my &g = { do { $n++ }; try { $n++ } }; g(); g(); $n }; say f(), $n;

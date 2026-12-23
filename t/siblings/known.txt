@@ -797,3 +797,10 @@ arguments-pass-containers/invocant
 a-value-has-no-container-to-compare/a-raw-parameter
 a-value-has-no-container-to-compare/for-over-an-array
 a-value-has-no-container-to-compare/grep-an-array
+a-declaration-s-initialiser-names-it/do-inside-an-expression
+a-declaration-s-initialiser-names-it/from-try
+a-declaration-s-initialiser-names-it/in-a-condition
+a-declaration-s-initialiser-names-it/in-a-string
+a-declaration-s-initialiser-names-it/in-a-while-condition
+a-declaration-s-initialiser-names-it/list-declaration
+a-declaration-s-initialiser-names-it/returned

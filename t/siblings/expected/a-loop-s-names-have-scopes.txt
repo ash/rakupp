@@ -1,0 +1,96 @@
+=== nested-pointy-for
+| 82650
+[exit 0]
+=== a-shaped-array-filled
+| 62
+[exit 0]
+=== three-deep
+| 8568
+[exit 0]
+=== a-typed-parameter
+| 14400
+[exit 0]
+=== the-topic-inside
+| 82650
+[exit 0]
+=== the-topic-outside-and-inside
+| 19060
+[exit 0]
+=== a-modifier-for-inside
+| 82650
+[exit 0]
+=== inside-a-while
+| 8700 20
+[exit 0]
+=== inside-a-loop
+| 82650
+[exit 0]
+=== inside-a-repeat
+| 8700
+[exit 0]
+=== an-if-that-binds
+| 190
+[exit 0]
+=== an-elsif-and-else-that-bind
+| 4070
+[exit 0]
+=== a-given-that-binds
+| 190
+[exit 0]
+=== a-with-that-binds
+| 190
+[exit 0]
+=== a-while-that-binds
+| 120
+[exit 0]
+=== an-outer-of-the-name-before
+| 160 5
+[exit 0]
+=== an-outer-of-the-name-after
+| 160 5
+[exit 0]
+=== an-outer-written-after
+| 60 25
+[exit 0]
+=== a-my-in-an-if
+| 156 7
+[exit 0]
+=== a-my-in-an-if-the-outer-written
+| 16 47
+[exit 0]
+=== a-my-in-an-else
+| 116
+[exit 0]
+=== a-my-in-an-inner-loop
+| 200
+[exit 0]
+=== a-my-under-a-modifier
+| 80
+[exit 0]
+=== the-same-name-in-two-scopes
+| 300
+[exit 0]
+=== a-float
+| 156
+[exit 0]
+=== a-string
+| aaaaba
+[exit 0]
+=== in-a-sub
+| 36100 9
+[exit 0]
+=== in-a-method
+| 72200
+[exit 0]
+=== an-array-filled
+| 60 20
+[exit 0]
+=== a-chain-inside
+| 450
+[exit 0]
+=== a-chain-with-the-name-outside
+| 60
+[exit 0]
+=== a-loop-beside-it-of-the-name
+| 250
+[exit 0]

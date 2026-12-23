@@ -1,0 +1,79 @@
+# `my $c := do { $c := 2 }`: the initialiser names the variable it declares.
+# Compiled, the C++ local was used inside its own initialiser, before it existed:
+# wrong answers, a silent early end or an exception about something else. Counting
+# a `do` body as a closure hid the scalar `do` forms; an array, a sub that calls
+# itself and a method's local were wrong with that too.
+=== bound-from-do
+sub f() { my $c := do { $c := 2 }; $c }; say f();
+=== assigned-from-do
+sub f() { my $c = do { $c = 2; $c + 1 }; $c }; say f();
+=== from-try
+sub f() { my $c = try { $c = 2; $c + 1 }; $c }; say f();
+=== typed
+sub f() { my Int $c = do { $c = 2; $c + 1 }; $c }; say f();
+=== array-pushed-in-do
+sub f() { my @a = do { @a.push(7); @a.push(8); 1, 2 }; @a }; say f();
+=== hash-set-in-do
+sub f() { my %h = do { %h<a> = 1; b => %h<a> }; %h }; say f();
+=== read-in-do
+sub f() { my $c = do { say $c.defined; 3 }; $c }; say f();
+=== if-and-else
+sub f($a) { my $c = do if $a { $c = 5; $c * 2 } else { $c = 6; $c * 3 }; $c }; say f(1), f(0);
+=== given-topic
+sub f() { my $c = do given 4 { $c = $_; $c * 2 }; $c }; say f();
+=== do-inside-an-expression
+sub f() { my $c = 1 + do { $c = 2; $c }; $c }; say f();
+=== in-a-string
+sub f() { my $c = "[{$c // 'u'}]"; $c }; say f();
+=== nested-do
+sub f() { my $c = do { my $d = do { $c = 2 }; $c + $d }; $c }; say f();
+=== do-and-closure
+sub f() { my $c = do { do { $c = 2 }; my $g = { $c++ }; $g(); $c }; $c }; say f();
+=== in-a-bare-block
+{ my $c = do { $c = 2; $c + 1 }; say $c };
+=== hides-a-top-level-name
+my $c = 9; { my $c = do { $c = 2; $c + 1 }; say $c }; say $c;
+=== at-the-top-level
+my $c = do { $c = 2; $c + 1 }; say $c;
+=== in-a-loop-body
+for ^2 { my $c = do { $c = ($c // 0) + $_; $c + 1 }; say $c };
+=== sub-that-calls-itself
+sub f() { my $f = sub ($n) { $n ?? $n * $f($n - 1) !! 1 }; $f(4) }; say f();
+=== hides-an-outer-local
+sub f() { my $c = 4; { my $c = do { $c = 2; $c + 1 }; say $c }; $c }; say f();
+=== in-a-method
+class A { method m { my $c = do { $c = 2; $c + 1 }; $c } }; say A.m;
+=== with-topic
+sub f() { my $c = do with 3 { $c = $_; $c + 1 }; $c }; say f();
+=== list-declaration
+sub f() { my ($a, $b) = do { $a = 5; ($a, 6) }; $a + $b }; say f();
+=== inside-another-declaration
+sub f() { my $c = (my $d = do { $d = 2; $d + 1 }) + 1; $c, $d }; say f();
+=== under-a-modifier
+sub f() { my $c = do { $c = 2; $c + 1 } if True; $c }; say f();
+=== native-int
+sub f() { my int $c = do { $c = 2; $c + 1 }; $c + 1 }; say f();
+=== returned
+sub f() { return my $c = do { $c = 2; $c + 1 } }; say f();
+=== last-statement
+sub f() { my $c := do { $c := 2 } }; say f(); sub g() { my Int $c = do { $c = 2; $c + 1 } }; say g();
+=== in-a-condition
+sub f() { if my $c = do { $c = 2; $c + 1 } { $c * 2 } }; say f();
+=== in-a-while-condition
+sub f() { my $n = 0; while (my $c = do { $n++; $c = $n; $c < 4 }) { }; $n }; say f();
+=== block-that-calls-itself
+sub f() { my $f = -> $n { $n ?? $n + $f($n - 1) !! 0 }; $f(4) }; say f(); { my $g = { $_ ?? 1 + $g($_ - 1) !! 0 }; say $g(5) }
+=== array-of-closures-over-itself
+sub f() { my @a = { @a.elems }, { @a[0]() + 1 }; @a[1]() }; say f();
+=== hash-of-closures-over-itself
+sub f() { my %h = a => { 5 }, b => { %h<a>() + 1 }; %h<b>() }; say f();
+=== closure-reads-it-later
+sub f() { my $c = do { my $g = { $c }; $g }; my $h = $c; $c = 7; $h() }; say f();
+=== loop-closures-each-have-their-own
+sub f() { my @s; for ^3 -> $i { my $c = do { $c = $i; $c + 1 }; @s.push({ $c++ }) }; @s.map({ $_() }).join(',') }; say f();
+=== in-a-map-block
+say (1, 2).map({ my $c = do { $c = $_; $c * 3 }; $c }).join(',');
+=== in-a-gather
+say (gather { my $c = do { $c = 2; $c + 1 }; take $c }).join(',');
+=== shaped-array
+sub f() { my @a[2] = do { @a.elems.say; 1, 2 }; @a.join(',') }; say f();

@@ -105,3 +105,7 @@ a-value-has-no-container-to-compare/a-raw-parameter
 a-value-has-no-container-to-compare/a-routine
 a-value-has-no-container-to-compare/a-variable-assigned-a-value
 a-value-has-no-container-to-compare/given-a-variable
+a-declaration-s-initialiser-names-it/do-inside-an-expression
+a-declaration-s-initialiser-names-it/from-try
+a-declaration-s-initialiser-names-it/in-a-string
+a-declaration-s-initialiser-names-it/in-a-while-condition

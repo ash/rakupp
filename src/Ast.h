@@ -1179,6 +1179,7 @@ struct BlockExpr : Expr {
     // -1 = not yet decided. The layout is written before the flag publishes it.
     mutable std::shared_ptr<const PadLayout> inPlaceLayout;
     mutable PublishedOnce<signed char> inPlace{-1};
+    mutable DecidedOnce<signed char> hoistNeed{-1};   // as Block's: does it declare under a modifier or in a branch?
     BlockExpr(): Expr(NK::BlockExpr) {}
     ~BlockExpr() override {
         if (void* t = closureTmpl.load(std::memory_order_acquire))
