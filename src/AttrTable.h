@@ -173,7 +173,8 @@ public:
     bool entriesAliased() const { return x_ && x_->entriesAliased(); }
 };
 
-// the layout's id lives in the padding: an object is no bigger for it
-static_assert(sizeof(AttrTable) == 2 * sizeof(void*), "AttrTable grew");
+// the layout's id lives in the padding, where pointers are 64-bit: an object is
+// no bigger for it there. A 32-bit build has no padding to hide it in
+static_assert(sizeof(void*) < 8 || sizeof(AttrTable) == 2 * sizeof(void*), "AttrTable grew");
 
 } // namespace rakupp
