@@ -3755,9 +3755,10 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
     // Step budget: bounds catastrophic backtracking and unbounded CPS recursion.
     // ~8M steps is far beyond any real match on a short subject yet trips in well
     // under a second on patterns like /[a*]* b/ against a long non-matching
-    // string. It grows with the subject, 16 steps a byte: a fixed 8M made a
-    // match over 400,000 records of 20 bytes fail as no match at all (#250).
-    if (++st.steps > 8000000 + 16 * (long)st.s.size()) throw StepLimitExceeded{};
+    // string. It grows with the subject, 16 steps a byte (MState::stepLimit): a
+    // fixed 8M made a match over 400,000 records of 20 bytes fail as no match
+    // at all (#250).
+    if (++st.steps > st.stepLimit) throw StepLimitExceeded{};
     long len = (long)st.s.size();
     switch (n->k) {
         case K::Nop: return k(pos);
@@ -4657,41 +4658,6 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                     }
                     return k(q);
                 };
-                // Whether the repetition can capture, and an exact undo of what
-                // its iterations captured: the possessive grab below and the deep
-                // run after it both commit iterations before trying what follows.
-                signed char capt = n->repCaptures.load(std::memory_order_relaxed);
-                if (capt < 0) {
-                    capt = (subtreeCaptures(child) || subtreeCaptures(sep)) ? 1 : 0;
-                    n->repCaptures.store(capt, std::memory_order_relaxed);
-                }
-                struct CapMark {
-                    std::vector<std::pair<long, long>> caps;
-                    GrammarHooks::NamedMap named;
-                    std::vector<std::pair<std::string, size_t>> kids;
-                    std::map<int, std::vector<std::pair<long, long>>> reps;
-                };
-                auto takeMark = [&](CapMark& m) {
-                    m.caps = st.caps; m.named = st.named; m.reps = st.capReps;
-                    m.kids.clear(); m.kids.reserve(st.children.size());
-                    for (auto& ce : st.children) m.kids.emplace_back(ce.first, ce.second.size());
-                };
-                auto restoreMark = [&](CapMark& m) {
-                    st.caps = std::move(m.caps); st.named = std::move(m.named);
-                    st.capReps = std::move(m.reps);
-                    // occurrences only ever go on at the END of a name's list,
-                    // so cutting each list back to its marked length (and
-                    // dropping names that were not there) is an exact undo
-                    size_t j = 0;
-                    for (auto it = st.children.begin(); it != st.children.end(); ) {
-                        while (j < m.kids.size() && m.kids[j].first < it->first) j++;
-                        if (j < m.kids.size() && m.kids[j].first == it->first) {
-                            it->second.resize(m.kids[j].second);
-                            ++it;
-                        }
-                        else it = st.children.erase(it);
-                    }
-                };
                 if (greedy && !n->forceBack && (ratchet_ || n->possessive)) {
                     // possessive: grab as many children as possible (each at its greedy
                     // longest), then commit — never give any back. This is `:ratchet`
@@ -4705,6 +4671,38 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                     // `<m>?` handed its `$<m>` to the branch that won, as an extra
                     // list element (issue #98). Mark the capture state first and
                     // put it back on failure.
+                    signed char capt = n->repCaptures.load(std::memory_order_relaxed);
+                    if (capt < 0) {
+                        capt = (subtreeCaptures(child) || subtreeCaptures(sep)) ? 1 : 0;
+                        n->repCaptures.store(capt, std::memory_order_relaxed);
+                    }
+                    struct CapMark {
+                        std::vector<std::pair<long, long>> caps;
+                        GrammarHooks::NamedMap named;
+                        std::vector<std::pair<std::string, size_t>> kids;
+                        std::map<int, std::vector<std::pair<long, long>>> reps;
+                    };
+                    auto takeMark = [&](CapMark& m) {
+                        m.caps = st.caps; m.named = st.named; m.reps = st.capReps;
+                        m.kids.clear(); m.kids.reserve(st.children.size());
+                        for (auto& ce : st.children) m.kids.emplace_back(ce.first, ce.second.size());
+                    };
+                    auto restoreMark = [&](CapMark& m) {
+                        st.caps = std::move(m.caps); st.named = std::move(m.named);
+                        st.capReps = std::move(m.reps);
+                        // occurrences only ever go on at the END of a name's list,
+                        // so cutting each list back to its marked length (and
+                        // dropping names that were not there) is an exact undo
+                        size_t j = 0;
+                        for (auto it = st.children.begin(); it != st.children.end(); ) {
+                            while (j < m.kids.size() && m.kids[j].first < it->first) j++;
+                            if (j < m.kids.size() && m.kids[j].first == it->first) {
+                                it->second.resize(m.kids[j].second);
+                                ++it;
+                            }
+                            else it = st.children.erase(it);
+                        }
+                    };
                     CapMark mark;
                     if (capt) takeMark(mark);
                     auto unwind = [&]() { if (capt) restoreMark(mark); };
@@ -4763,73 +4761,33 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                     unwind();
                     return false;
                 }
-                // Iterative greedy for a deterministic single-atom child
-                // (Lit/Any/Class, no separator): grab as far as possible collecting
-                // stop positions, then try the continuation longest-first. The
-                // recursive form below spends one C++ stack frame per repetition,
-                // which overflowed the stack on long runs — `/\d+/` over a few
-                // million chars crashed with SIGBUS. An atom matches exactly one way
-                // per position, so iterating is behaviourally identical.
-                if (greedy && !sep &&
-                    (child->k == K::Lit || child->k == K::Any || child->k == K::Class)) {
-                    // Positions after 0,1,2,… atoms. A stack buffer holds the common
-                    // short match with ZERO heap allocation (the regex hot path is
-                    // many tiny matches); only a genuinely long run spills to the
-                    // heap — and that run was previously a stack-overflow crash, so
-                    // the one allocation is well spent.
-                    constexpr int INLINE = 512;
-                    long inlineStops[INLINE];
-                    int ni = 0;
-                    std::vector<long> spill;
-                    inlineStops[ni++] = p;
-                    long q = p, c = count;
-                    while (mx < 0 || c < mx) {
+                // A run of one atom (Lit/Any/Class, no separator) in a loop: the
+                // recursion below spends a C++ stack frame per repetition, which
+                // overflowed on long runs — `/\d+/` over a few million chars, and
+                // `.*? 'Hello'` with the Hello 500,000 characters on (#250). An
+                // atom matches exactly one way per position, so iterating is the
+                // same search: greedy tries what follows longest first (out of
+                // line, for its buffer of stops), frugal after 0, 1, 2, … atoms.
+                const bool atom = !sep && (child->k == K::Lit || child->k == K::Any || child->k == K::Class);
+                if (atom && greedy) return repAtomGreedy(n, mn, mx, count, p, st, k);
+                if (atom) {
+                    for (long q = p, c = count;; ) {
+                        if (c >= mn && k(q)) return true;
+                        if (mx >= 0 && c >= mx) return false;
                         long np = -1;
-                        matchOne(q, [&](long r) { np = r; return true; });
-                        if (np < 0 || np == q) break; // no more / zero-width
+                        matchNode(child, st, q, [&](long r) { np = r; return true; });
+                        if (np < 0) return false;
+                        if (np == q && (mx < 0 || p5_))                    // as `more` below
+                            return p5_ && c + 1 >= mn && k(np);
                         q = np; c++;
-                        if (ni < INLINE) inlineStops[ni++] = q; else spill.push_back(q);
                     }
-                    long nStops = ni + (long)spill.size();
-                    for (long i = nStops - 1; i >= 0; i--) { // greedy: longest first
-                        long cnt = count + i;
-                        long posAt = i < ni ? inlineStops[i] : spill[i - ni];
-                        if (cnt >= mn && finish(posAt, cnt)) return true;
-                    }
-                    return false;
                 }
-                // A LONG run of a group the paths above do not take — `[.*? 'k'
-                // \s* (\d+)]*` over a million records — costs a C++ stack frame
-                // (several) per iteration below, and overflowed even the main
-                // thread's 1 GiB (issue #250). The recursion's FIRST attempt is to
-                // follow each iteration's first match as deep as it goes and then
-                // try what follows; at depth kDeepRep that attempt is made here in
-                // a loop instead. If what follows fails, the captures go back and
-                // the recursion explores the alternatives as before — once per
-                // repetition, at this depth only, so a failing run costs one extra
-                // walk, not one per level.
+                // Past the 256th iteration of any other run, the search goes on
+                // in a loop over an explicit stack of iterations (repDeep): the
+                // recursion below costs several C++ frames an iteration, and a
+                // million records overflowed even the main thread's 1 GiB (#250).
                 constexpr long kDeepRep = 256;
-                if (greedy && count == kDeepRep) {
-                    CapMark mark;
-                    if (capt) takeMark(mark);
-                    long c = count, q = p;
-                    bool zeroWidth = false;
-                    while (mx < 0 || c < mx) {
-                        long np = -1;
-                        auto grab = [&](long r) { np = r; return true; };
-                        if (sep && c > 0) {
-                            auto viaSep = [&](long sp) { return matchNode(child, st, sp, grab); };
-                            matchNode(sep, st, q, viaSep);
-                        } else
-                            matchNode(child, st, q, grab);
-                        if (np < 0) break;
-                        if (np == q && mx >= 0 && !p5_) { c++; continue; }   // (a bounded zero-width run repeats to its max: below)
-                        if (np == q) { zeroWidth = true; break; }   // (the recursion's own rule decides)
-                        q = np; c++;
-                    }
-                    if (!zeroWidth && c >= mn && finish(q, c)) return true;
-                    if (capt) restoreMark(mark);
-                }
+                if (count == kDeepRep) return repDeep(n, mn, mx, count, p, st, k);
                 if (greedy) {
                     if (mx < 0 || count < mx) {
                         auto more = [&](long np) {
@@ -5002,6 +4960,220 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
     return false;
 }
 
+// A greedy run of one atom (Lit/Any/Class, no separator) for matchNode's `rep`:
+// grab as far as it goes, keeping the position after each atom, then try what
+// follows longest first. Out of line, so its buffer of stops is not in every
+// frame of the recursion that calls it. The buffer holds the common short run
+// with ZERO heap allocation (the regex hot path is many tiny matches); only a
+// long run spills to the heap.
+[[gnu::noinline]]
+bool Regex::repAtomGreedy(const Node* n, long mn, long mx, long count, long p,
+                          MState& st, const FnRef& k) const {
+    const Node* child = n->kids[0].get();
+    constexpr int INLINE = 512;
+    long inlineStops[INLINE];
+    int ni = 0;
+    std::vector<long> spill;
+    inlineStops[ni++] = p;
+    long q = p, c = count;
+    while (mx < 0 || c < mx) {
+        long np = -1;
+        matchNode(child, st, q, [&](long r) { np = r; return true; });
+        if (np < 0 || np == q) break; // no more / zero-width
+        q = np; c++;
+        if (ni < INLINE) inlineStops[ni++] = q; else spill.push_back(q);
+    }
+    long nStops = ni + (long)spill.size();
+    for (long i = nStops - 1; i >= 0; i--) { // greedy: longest first
+        long posAt = i < ni ? inlineStops[i] : spill[i - ni];
+        if (count + i >= mn && k(posAt)) return true;
+    }
+    return false;
+}
+
+// Can a match of `n` from one position end in one place only? Then a run that
+// backtracks into an iteration of it knows, without matching it again, that
+// there is no other way. Anything not understood answers no.
+bool Regex::singleEnd(const Node* n) const {
+    if (!n) return true;
+    switch (n->k) {
+        case K::Lit: case K::Any: case K::Class: case K::AnchorStart: case K::AnchorEnd:
+        case K::WBLeft: case K::WBRight: case K::Nop: case K::Look: case K::Code:
+        case K::CapStart: case K::CapEnd:
+            return true;
+        case K::Seq: case K::Group:
+            for (auto& kd : n->kids) if (!singleEnd(kd.get())) return false;
+            return true;
+        case K::Rep: // possessive, or a fixed count of something that ends in one place
+            if (!n->repCode.empty() || (n->sep && n->sepTrail)) return false;
+            if (n->greedy && !n->forceBack && (ratchet_ || n->possessive)) return true;
+            return n->min == n->max && singleEnd(n->kids[0].get()) && singleEnd(n->sep.get());
+        default: // Alt, Conj, Subrule, VarMatch, CondRef
+            return false;
+    }
+}
+
+// A repetition's run past its kDeepRep-th iteration, for matchNode's `rep`
+// (#250). The recursion there spends several C++ frames an iteration, and a
+// million records overflowed even the main thread's 1 GiB; from here on the
+// same search goes on in a loop over an explicit stack of iterations, in the
+// recursion's order. Greedy: one more iteration, each of the child's matches in
+// turn, deepest first, and what follows only when no iteration more can match.
+// Frugal: what follows first, then one more iteration. A frame is where an
+// iteration starts, how many of the child's matches from there have been tried,
+// and the capture state on the way in. Going back into a frame asks the child
+// for its next match by matching it again and passing over the ones tried —
+// unless the child can end in one place only, and has no next match to give.
+//
+// A frame's capture state is kept as values (the flat slots, the named spans,
+// `<( )>`) and as lengths (the occurrence lists, which only grow at their end),
+// so going back to a frame undoes exactly what the iterations after it did.
+// What the recursion does not undo when it backtracks (the LTM bookkeeping in
+// firstCode and litPrefix) is not undone here either.
+[[gnu::noinline]]
+bool Regex::repDeep(const Node* n, long mn, long mx, long c0, long p0,
+                    MState& st, const FnRef& k) const {
+    const Node* child = n->kids[0].get();
+    const Node* sep = n->sep.get(); // every iteration here is past the first, so it has one
+    const bool greedy = n->greedy;
+    auto finish = [&](long q, long cnt) -> bool { // `%%`: a trailing separator first
+        if (sep && n->sepTrail && cnt > 0) {
+            auto viaK = [&](long sp) { return k(sp); };
+            if (matchNode(sep, st, q, viaK)) return true;
+        }
+        return k(q);
+    };
+    // the end of the alt-th way (from 0) one more iteration matches from q, or -1
+    auto nth = [&](long q, long alt) -> long {
+        long seen = 0, got = -1;
+        auto pick = [&](long r) { if (seen++ < alt) return false; got = r; return true; };
+        if (sep) {
+            auto viaSep = [&](long sp) { return matchNode(child, st, sp, pick); };
+            matchNode(sep, st, q, viaSep);
+        } else
+            matchNode(child, st, q, pick);
+        return got;
+    };
+    const bool single = singleEnd(child) && singleEnd(sep);
+    signed char capt = n->repCaptures.load(std::memory_order_relaxed);
+    if (capt < 0) {
+        capt = (subtreeCaptures(child) || subtreeCaptures(sep)) ? 1 : 0;
+        n->repCaptures.store(capt, std::memory_order_relaxed);
+    }
+    struct Frame {
+        long p, alt; bool done;
+        long capFrom, capTo;
+        size_t caps, named, reps, kids; // where its marks begin in the books below
+    };
+    std::vector<Frame> fr;
+    std::vector<std::pair<long, long>> bCaps;
+    std::vector<std::pair<std::string, std::pair<long, long>>> bNamed;
+    std::vector<std::pair<int, size_t>> bReps;
+    std::vector<std::pair<std::string, size_t>> bKids;
+    // Frugal over a child that ends in one place goes back to no frame but the
+    // first, so only the first keeps books.
+    const bool books = capt && (greedy || !single);
+    auto push = [&](long p) {
+        fr.push_back({p, 0, false, st.capFrom, st.capTo, bCaps.size(), bNamed.size(), bReps.size(), bKids.size()});
+        if (!books && !(capt && fr.size() == 1)) return;
+        bCaps.insert(bCaps.end(), st.caps.begin(), st.caps.end());
+        for (auto& e : st.named) bNamed.emplace_back(e.first, e.second);
+        for (auto& e : st.capReps) bReps.emplace_back(e.first, e.second.size());
+        for (auto& e : st.children) bKids.emplace_back(e.first, e.second.size());
+    };
+    auto restore = [&](size_t i) {
+        const Frame& f = fr[i];
+        st.capFrom = f.capFrom; st.capTo = f.capTo;
+        if (!capt) return;
+        const bool last = i + 1 == fr.size();
+        st.caps.assign(bCaps.begin() + (long)f.caps, bCaps.begin() + (long)(last ? bCaps.size() : fr[i + 1].caps));
+        st.named.clear();
+        for (size_t j = f.named, e = last ? bNamed.size() : fr[i + 1].named; j < e; j++)
+            st.named[bNamed[j].first] = bNamed[j].second;
+        // a list cut back to its length then; one that was not there, dropped
+        size_t j = f.reps, e = last ? bReps.size() : fr[i + 1].reps;
+        for (auto it = st.capReps.begin(); it != st.capReps.end(); ) {
+            while (j < e && bReps[j].first < it->first) j++;
+            if (j < e && bReps[j].first == it->first) { it->second.resize(bReps[j].second); ++it; }
+            else it = st.capReps.erase(it);
+        }
+        j = f.kids; e = last ? bKids.size() : fr[i + 1].kids;
+        for (auto it = st.children.begin(); it != st.children.end(); ) {
+            while (j < e && bKids[j].first < it->first) j++;
+            if (j < e && bKids[j].first == it->first) { it->second.resize(bKids[j].second); ++it; }
+            else it = st.children.erase(it);
+        }
+    };
+    auto pop = [&]() {
+        const Frame& f = fr.back();
+        bCaps.resize(f.caps); bNamed.resize(f.named); bReps.resize(f.reps); bKids.resize(f.kids);
+        fr.pop_back();
+    };
+    push(p0);
+    bool dirty = false;       // the state is not that of the frame on top
+    bool skipFinish = false;  // the search's first `what follows` was already tried
+    // Greedy, over a child that runs no code: first the recursion's own first
+    // attempt with no books kept — every iteration's first match, as deep as it
+    // goes, then what follows — so a run that matches costs what it did. If
+    // what follows fails, the search starts over from the frame on the way in;
+    // its first descent is this one, so its first `what follows` is not tried
+    // again. (A child that runs code walks once, keeping books.)
+    if (greedy && !hasEffects(child) && !hasEffects(sep)) {
+        long c = c0, q = p0;
+        bool zeroWidth = false;
+        while (mx < 0 || c < mx) {
+            long np = nth(q, 0);
+            if (np < 0) break;
+            if (np == q && mx >= 0 && !p5_) { c++; continue; } // (a bounded zero-width run repeats to its max)
+            if (np == q) { zeroWidth = true; break; } // (the search below decides)
+            q = np; c++;
+        }
+        if (!zeroWidth && c >= mn) {
+            if (finish(q, c)) return true;
+            skipFinish = true;
+        }
+        dirty = c != c0 || zeroWidth;
+    }
+    if (!greedy && c0 >= mn && finish(p0, c0)) return true;
+    for (;;) {
+        long c = c0 + (long)fr.size() - 1;
+        if (!fr.back().done && (mx < 0 || c < mx)) {
+            if (dirty) { restore(fr.size() - 1); dirty = false; }
+            long e = nth(fr.back().p, fr.back().alt);
+            if (e >= 0) {
+                fr.back().alt++;
+                if (single) fr.back().done = true;
+                // (a zero-width iteration under a BOUNDED quantifier is one more,
+                // as Rakudo counts them: rakudo#4752)
+                if (e != fr.back().p || (mx >= 0 && !p5_)) {
+                    push(e);
+                    if (!greedy && c + 1 >= mn && finish(e, c + 1)) return true;
+                    continue;
+                }
+                // a zero-width match under `*` or `+`: Perl admits it as ONE
+                // final iteration, Raku never (as `more` in matchNode)
+                dirty = true;
+                if (p5_ && c + 1 >= mn && finish(e, c + 1)) return true;
+                continue;
+            }
+            fr.back().done = true; // no more ways from here; the child put things back
+        }
+        if (greedy && c >= mn) {
+            if (skipFinish) skipFinish = false;
+            else {
+                if (dirty) { restore(fr.size() - 1); dirty = false; }
+                if (finish(fr.back().p, c)) return true;
+            }
+        }
+        if (fr.size() == 1) {
+            if (dirty) restore(0);
+            return false;
+        }
+        pop();
+        dirty = true;
+    }
+}
+
 // Call an inline sub-pattern (`<$var>` / `<alias=$var>`) as a subrule: match it in
 // a FRESH frame, then — when the assertion is aliased — record that frame as one
 // nested sub-match under the alias before running the caller's continuation. The
@@ -5094,7 +5266,7 @@ bool Regex::searchSpan(const std::string& subject, long startPos, long& from, lo
 
 bool Regex::searchIn(MState& st, long startPos, long& from, long& to) const {
     const std::string& subject = st.s;
-    long budget = 0; // shared across start positions: a whole search is bounded, not each attempt
+    int64_t budget = 0; // shared across start positions: a whole search is bounded, not each attempt
     // Attempts start on GRAPHEME boundaries: a match never begins inside a
     // character, so `"\c[SYRIAC ABBREVIATION MARK, ARABIC NUMBER SIGN]"` — one
     // grapheme — has no ARABIC NUMBER SIGN to find. ASCII steps by one byte,
@@ -5169,7 +5341,7 @@ std::vector<RxMatch> Regex::searchExhaustive(const std::string& subject, const S
                                              const GrammarHooks* hooks) const {
     std::vector<RxMatch> results;
     if (!ok_ || !root_) return results;
-    long budget = 0;
+    int64_t budget = 0;
     if (reqLitAbsent(subject, 0)) return results;
     for (long start = 0; start <= (long)subject.size(); start++) {
         if (pfFirstOn_ && (start >= (long)subject.size() || !pfStart((unsigned char)subject[start]))) continue;

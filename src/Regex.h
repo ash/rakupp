@@ -506,6 +506,7 @@ private:
     std::shared_ptr<std::set<std::string>> listNames_; // subrule capture keys under a repetition quantifier
     std::shared_ptr<std::set<std::string>> hashNames_; // `%<name>=…` hash-valued capture keys
     static bool subtreeCaptures(const Node* n); // does anything under here capture?
+    bool singleEnd(const Node* n) const;  // can a match of it from one position end in one place only?
     void collectListNames(const Node* n); // walk a quantified atom, gathering capturing subrule keys
     void markRepeatedNames();             // …and the names a single path can reach twice
     void countCaptureNames(const Node* n, std::map<std::string, int>& out);
@@ -622,7 +623,12 @@ public:
         // `<.panic>` at the end of `a` must rank, then commit to `b`.)
         int probeAbove = 0;
         long litPrefix = -1;                               // end pos of the leading literal-atom run from startPos (-1 = not started)
-        long steps = 0;                                    // backtracking step budget (guards catastrophic patterns)
+        // Backtracking step budget (guards catastrophic patterns): 8M, and 16
+        // a byte of subject, so a long subject is not cut off for its length
+        // (#250). 64-bit even where `long` is not: 16 a byte overflowed 32
+        // bits at 134 MB, and every match on such a subject failed at once.
+        int64_t steps = 0;
+        int64_t stepLimit = 8000000 + 16 * (int64_t)s.size();
         const void* aliasMoreDone = nullptr;               // the <a=b=rule> node whose extra names are being filed
         // Bare `{…}` blocks QUEUED rather than run where they appear: the matcher
         // is CPS + backtracking, so a block sitting on a branch that is later
@@ -642,6 +648,10 @@ public:
     struct BadEscape { std::string seq; };      // an unknown `\x` letter escape — a compile error, not the letter
     bool matchNode(const Node* n, MState& st, long pos, const FnRef& k) const;
     bool searchIn(MState& st, long startPos, long& from, long& to) const;   // the loop both searches run
+    // A repetition's run, out of matchNode's recursion: a greedy run of one
+    // atom, and any run past its 256th iteration (see Regex.cpp).
+    bool repAtomGreedy(const Node* n, long mn, long mx, long count, long p, MState& st, const FnRef& k) const;
+    bool repDeep(const Node* n, long mn, long mx, long count, long p, MState& st, const FnRef& k) const;
     // How wide a match of the pattern can be: `lo`/`hi` in BYTES, and `chars`, the
     // most characters (graphemes) it spans; -1 = unbounded/unknown. A lookbehind
     // needs `chars` because a one-character rule (`<.alnum>`) is 1..n bytes: with

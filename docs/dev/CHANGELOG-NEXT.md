@@ -209,6 +209,15 @@ here.*
   parentheses in a multi, a `$*C` parameter under `--exe -O`, and `EVAL 'use
   M'` where the running machine does not have M: the binary carries it.
 
+- **A long run of a regex group gives repetitions back without overflowing
+  the stack** (#250): v5.12.0 matched `[ … ]*` over 100,000 records only when
+  the first attempt succeeded. `('ab' x 200_000) ~~ /^ [ab]* ab $/` died with
+  SIGBUS, and so did a long frugal run, `[ab]*? c`. Past the 256th repetition
+  the search now goes on in a loop, in the same order. A block in the group
+  runs once a repetition, where each one past the 256th ran twice when what
+  followed failed. The step budget is counted in 64 bits: a 32-bit `long`
+  overflowed on a subject of 134 MB.
+
 ### Behaves like Rakudo
 
 - **Math::Matrix and Chemistry::Stoichiometry install** (#320): Math::Matrix did
