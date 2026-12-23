@@ -45,9 +45,17 @@ say something worth quoting.
 | 17 November 2026 | [Raku Weekly 2026.46](https://rakuweekly.blog/2026/11/17/2026-46-secure-release/) | Elizabeth Mattijsen | a section on commercial support for Raku++; MicroBit |
 | 23 November 2026 | [Raku Weekly 2026.47](https://rakuweekly.blog/2026/11/23/2026-47-foundation-models/) | Elizabeth Mattijsen | the slides of the London Perl & Raku Workshop talk |
 | 29 November 2026 | [YAPC::Tokyo 2026](https://64p.org/talks/20261129-yapc-tokyo-mutsu/index.html), a talk | tokuhirom | the mutsu talk: a section on Raku++, mutsu's bench CI measuring against it, and its integer kernels as the idea behind mutsu's native kernels |
+| 30 November 2026 | [mutsu 1.0.0 のあと、パフォーマンスチューニングに全振りした](https://blog.64p.org/entry/2026/11/30/224904) on tokuhirom's blog | tokuhirom | three days of tuning mutsu after 1.0.0; the ten benchmark rows it still loses to Raku++ |
 | 2 December 2026 | [Raku Advent Calendar, Day 2](https://raku-advent.blog/2026/12/02/day-2-ringing-in-the-greetings/) | Richard Hainsworth | Raku++ compiling the docs site's greeting selector to JavaScript; Raku++ and mutsu as the year's gifts |
 | 8 December 2026 | [Raku Advent Calendar, Day 8](https://raku-advent.blog/2026/12/08/2027-is-prime-year/) | Anton Antonov | a brute-force search for expressions equal to 2027, run on Raku++; its speed against Rakudo and mutsu |
 | 8 December 2026 | [Raku Weekly 2026.49](https://rakuweekly.blog/2026/12/08/2026-49-first-advents/) | Elizabeth Mattijsen | a new standing section, *Raku++ Developments*, beside *Rakudo Core Developments*; Math::Factorial |
+| 12 December 2026 | [Raku Advent Calendar, Day 12](https://raku-advent.blog/2026/12/12/day-12-mutsu-1-0-raku-implemented-in-rust/) | tokuhirom | the mutsu 1.0 post: Raku++ as the engine that answered the `$*VM.name` problem the same way, and that is far ahead on JSON |
+| 14 December 2026 | [Raku Weekly 2026.50](https://rakuweekly.blog/2026/12/14/2026-50-second-advents/) | Elizabeth Mattijsen | *Raku++ Developments*: v5.12.0, JSON parsing, `--jit` removed; the Day 9 and Day 14 posts |
+| 16 December 2026 | [Raku Advent Calendar, Day 16](https://raku-advent.blog/2026/12/16/day-16-rakudo-vs-raku-vs-mutsu/) | Anton Antonov | *Rakudo vs Raku++ vs Mutsu*: 14 application benchmarks, Raku++ the fastest on 13 and behind Rakudo on one |
+| 18 December 2026 | [Raku Advent Calendar, Day 18](https://raku-advent.blog/2026/12/18/day-18-6-e-then-what/) | Elizabeth Mattijsen | Raku++ as one of four implementations, in a post on what comes after 6.e |
+| 21 December 2026 | [Raku Advent Calendar, Day 21](https://raku-advent.blog/2026/12/21/what-the-hal-is-a-meta-harness/) | Nigel Hamilton | 321, an agent meta-harness in Raku, compiled into a standalone executable with Raku++ |
+| 22 December 2026 | [Raku Weekly 2026.51](https://rakuweekly.blog/2026/12/22/2026-51-third-advents/) | Elizabeth Mattijsen | *Raku++ Developments*: speed, recursion, Test::Laws and RakuLaws; mutsu's gains on Anton Antonov's benchmarks |
+| 23 December 2026 | [Raku Advent Calendar, Day 23](https://raku-advent.blog/2026/12/23/day-23-debra/) | Patrick Böker | Debra, a debugger that needs MoarVM and so cannot debug under Raku++ |
 
 ## Raku Weekly News
 
@@ -179,6 +187,26 @@ slides (below), but does not name Raku++ itself, so it has no row.
   Day 6 Advent post is in the calendar list,
   [Math::Factorial](https://raku.land/zef:ash/Math::Factorial) among the new
   modules and Webraku among the updated ones.
+- [**2026.50 Second Advents**](https://rakuweekly.blog/2026/12/14/2026-50-second-advents/)
+  (14 December 2026) — *Raku++ Developments* reports
+  [v5.12.0](https://github.com/ash/rakupp/releases/tag/v5.12.0): speed,
+  parity with Rakudo, JSON parsing at roughly 15 times Rakudo's speed,
+  NativeCall fixes, fewer differences between interpreted and compiled
+  programs, and `--jit` removed in favour of `--cnp`. It links the
+  [week's report](news/2026/2026-12-13.md) in full. The Day 9 and Day 14
+  Advent posts are in the calendar list.
+- [**2026.51 Third Advents**](https://rakuweekly.blog/2026/12/22/2026-51-third-advents/)
+  (22 December 2026) — *Raku++ Developments* has the speed of `.sort`, `.map`
+  and `.grep`, deeper recursion, `state`, `once`, `$/` and `$!` as in Rakudo,
+  and [RakuLaws](https://github.com/ash/RakuLaws) with its 10,000+ laws.
+  [Test::Laws](https://raku.land/zef:ash/Test::Laws) and
+  [Math::Factorial](https://raku.land/zef:ash/Math::Factorial) are among the
+  new modules, and the Day 15 and Day 22 posts in the calendar list. *Mutsu
+  Developments* names Raku++ too: on Anton Antonov's benchmarks, measured
+  again on 20 December, mutsu is ahead of Raku++ on 4 of 14, where a week
+  earlier it was ahead on none. The issue also introduces
+  [MicroRaku](https://opsbr.github.io/microraku/), a new implementation for
+  small boards.
 
 ## perlancar, August 2026
 
@@ -313,6 +341,19 @@ There is no criticism of Raku++ in it. The wider talk is about building a
 Raku with AI on top of Roast, the docs and Rakudo's own code, and it closes
 on thanks to Larry and the Raku community.
 
+## tokuhirom's tuning post, November 2026
+
+[*mutsu 1.0.0 のあと、パフォーマンスチューニングに全振りした*](https://blog.64p.org/entry/2026/11/30/224904)
+(30 November 2026, in Japanese; roughly, *After mutsu 1.0.0, all in on
+performance tuning*) covers the three days after the release. Its account of
+where mutsu stands counts the benchmark rows it still loses: two to Rakudo and
+ten to Raku++.
+
+The ten are four JSON::Fast programs (from 10.5 to 44 times slower), string
+concatenation (2.5), RIPEMD rounds (1.92) and four regex programs (1.08 to
+1.43). The post adds that Raku++ implements JSON::Fast natively, so those four
+rows do not compare one engine with another.
+
 ## Richard Hainsworth's Advent post, December 2026
 
 [*Day 2 — Ringing in the Greetings*](https://raku-advent.blog/2026/12/02/day-2-ringing-in-the-greetings/)
@@ -374,6 +415,77 @@ rather than coming from it. The references cite our Day 6 post.
 It is the first entry in this file where somebody ran a long computation of
 their own on Raku++ and published the result. There is no criticism of
 Raku++ in it.
+
+## tokuhirom's Advent post, December 2026
+
+[*Day 12 — mutsu 1.0: Raku, implemented in Rust*](https://raku-advent.blog/2026/12/12/day-12-mutsu-1-0-raku-implemented-in-rust/)
+(12 December 2026) introduces mutsu to the Raku community. Raku++ comes up in
+three places:
+
+- **The name of the VM.** A test helper that accepts only `moar` or `jvm` in
+  `$*VM.name` never runs under Raku++ or mutsu, and the post asks module
+  authors to probe for the feature they need instead. mutsu reports its own
+  name and offers `MUTSU_VM_NAME=moar` as a way out. Raku++ "hit the same
+  wall", the post says, and chose the same shape of answer: it calls itself
+  `cpp`, has `RAKUPP_VM_NAME`, and its installer retries a suite that stops
+  on the name.
+- **Speed.** Against Raku++, mutsu's JSON programs lose heavily, because
+  Raku++ answers them natively.
+- **Plans.** Between releases: tune what still loses to Rakudo or Raku++, and
+  keep up with where both go next.
+
+There is no criticism of Raku++ in it.
+
+## Anton Antonov's comparison, December 2026
+
+[*Day 16 — Rakudo vs Raku++ vs Mutsu*](https://raku-advent.blog/2026/12/16/day-16-rakudo-vs-raku-vs-mutsu/)
+(16 December 2026) is the first entry in this file with a benchmark suite of
+somebody else's, run on all three engines. It presents
+[Raku Application Benchmarks](https://github.com/antononcube/Raku-Application-Benchmarks),
+14 scripts from the author's own work in mathematics, data science and machine
+learning: clustering, graphs, grammars, integration, tries, quantile
+regression, chemistry. The post sets them against the engines' own suites,
+Raku++'s included, which it calls large collections of localized, per-feature
+benchmarks.
+
+In the table of 15 December, Raku++ has the shortest time on 13 of the 14; the
+post says it is the fastest on almost all components. The margin runs from 1.78
+seconds against Rakudo's 1.86 (`Trie-creation-native`) to 0.25 against 34.98
+(`Brute-force-expressions-search`). The one it loses is `Trie-creation`: 27.3
+seconds, where Rakudo takes 16.66 and mutsu 52.48.
+
+The post notes that mutsu's numbers change the most from day to day. They did:
+by 20 December mutsu was ahead of Raku++ on 4 of the 14, as Raku Weekly 2026.51
+reports. The author also
+[posted it to Hacker News](https://news.ycombinator.com/item?id=50919150).
+
+## Nigel Hamilton's Advent post, December 2026
+
+[*Day 21 — What the HAL Is a Meta-Harness?*](https://raku-advent.blog/2026/12/21/what-the-hal-is-a-meta-harness/)
+(21 December 2026) presents [321](https://321.do), a command-line tool in Raku
+that sends an AI agent on a mission through whichever harness suits it. Raku++
+is how it ships: 321, like the author's IZ4, is compiled into a standalone
+executable using Raku++, and the post gives both ways to get it,
+`rakupp install Do321` and
+`rakupp -I lib --aot --standalone bin/321 -o dist/321`.
+
+On [Hacker News](https://news.ycombinator.com/item?id=50988576) the author adds
+that the project switched from Go to Raku++, "one of the fast new
+implementations of Raku". Both programs are in
+[live/ADOPTIONS.md](live/ADOPTIONS.md).
+
+## In passing on the Advent Calendar, December 2026
+
+- [*Day 18 — 6.e: Then What?*](https://raku-advent.blog/2026/12/18/day-18-6-e-then-what/)
+  (18 December 2026), by Elizabeth Mattijsen, asks how the language should be
+  steered after 6.e. When the first Raku Steering Council was formed there was
+  one implementation; the post now counts four: Rakudo, Raku++, mutsu and
+  MicroRaku.
+- [*Day 23 — Debra*](https://raku-advent.blog/2026/12/23/day-23-debra/) (23 December 2026), by
+  Patrick Böker, presents [Debra](https://raku.land/zef:patrickb/Debra), a
+  terminal debugger. It relies on the MoarVM debug server, so it works only
+  with Rakudo; the post says plainly that Raku++ and mutsu can't be used with
+  it, and that work on it began well before either appeared.
 
 ## Adding an entry
 
