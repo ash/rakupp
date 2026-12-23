@@ -1,0 +1,132 @@
+=== fallback-list-methods
+| grep FB(grep 0)
+| head FB(head 0)
+| tail FB(tail 0)
+| sort FB(sort 0)
+| join FB(join 0)
+| sum FB(sum 0)
+| map FB(map 0)
+| first FB(first 0)
+| elems FB(elems 0)
+| list FB(list 0)
+| flat FB(flat 0)
+| keys FB(keys 0)
+| values FB(values 0)
+| pairs FB(pairs 0)
+| kv FB(kv 0)
+| reverse FB(reverse 0)
+| pick FB(pick 0)
+| roll FB(roll 0)
+| unique FB(unique 0)
+| min FB(min 0)
+| max FB(max 0)
+| reduce FB(reduce 0)
+| Array FB(Array 0)
+| List FB(List 0)
+| Seq FB(Seq 0)
+| hash FB(hash 0)
+| Set FB(Set 0)
+| Bag FB(Bag 0)
+| push FB(push 0)
+| pop FB(pop 0)
+| shift FB(shift 0)
+| end FB(end 0)
+| cache FB(cache 0)
+| classify FB(classify 0)
+| any FB(any 0)
+| all FB(all 0)
+| none FB(none 0)
+| one FB(one 0)
+| tree FB(tree 0)
+| eager FB(eager 0)
+| skip FB(skip 0)
+| rotor FB(rotor 0)
+| batch FB(batch 0)
+| antipairs FB(antipairs 0)
+| are FB(are 0)
+| toggle FB(toggle 0)
+[exit 0]
+=== fallback-cool-methods
+| lines FB(lines 0)
+| words FB(words 0)
+| chars FB(chars 0)
+| uc FB(uc 0)
+| comb FB(comb 0)
+| trim FB(trim 0)
+| abs FB(abs 0)
+| sqrt FB(sqrt 0)
+| Num FB(Num 0)
+| Rat FB(Rat 0)
+| IO FB(IO 0)
+| e FB(e 0)
+| slurp FB(slurp 0)
+| f FB(f 0)
+| d FB(d 0)
+| open FB(open 0)
+| match FB(match 0)
+| subst FB(subst 0)
+| contains FB(contains 0)
+| index FB(index 0)
+| fmt FB(fmt 0)
+| readlink FB(readlink 0)
+| nl-out FB(nl-out 0)
+| print-nl FB(print-nl 0)
+| hyper FB(hyper 0)
+| race FB(race 0)
+| throw FB(throw 0)
+| keep FB(keep 0)
+| result FB(result 0)
+[exit 0]
+=== what-mu-has
+| Sh
+| True
+| True
+| False
+| ｢Sh｣
+| Sh
+| ｢Sh｣
+| Sh
+| True
+| Sh
+| Sh
+[exit 0]
+=== arguments-and-type
+| own
+| FB(head 0)
+| FB(head 0)
+| FB(grep 1)
+| FB(head 1)
+| FB(head 2)
+| FB(grep 0)
+[exit 0]
+=== no-fallback
+| own
+| X::Method::NotFound
+| X::Method::NotFound
+| X::Method::NotFound
+| nil
+| X::Method::NotFound
+[exit 0]
+=== metamethods
+| (Mu)
+| (M Mu)
+| (a q)
+| ($!a)
+| 1
+| 0
+| q
+| Perl6::Metamodel::ClassHOW
+| M
+| any()
+[exit 0]
+=== delegates-all
+| (1 2 3)
+| 3
+| 3
+[exit 0]
+=== an-ordinary-class
+| 1
+| FB foo
+| P
+| 1
+[exit 0]

@@ -1,0 +1,17 @@
+# Class: a class that is Mu and not Any has none of the methods Any gives: they are its FALLBACK's, or no method at all.
+=== fallback-list-methods
+class Sh is Mu { method FALLBACK($name, |c) { "FB($name {c.elems})" } }; my $s = Sh.new; for <grep head tail sort join sum map first elems list flat keys values pairs kv reverse pick roll unique min max reduce Array List Seq hash Set Bag push pop shift end cache classify any all none one tree eager skip rotor batch antipairs are toggle> -> $m { say $m, ' ', (try $s."$m"()) // 'ERR' }
+=== fallback-cool-methods
+class Sh is Mu { method FALLBACK($name, |c) { "FB($name {c.elems})" } }; my $s = Sh.new; for <lines words chars uc comb trim abs sqrt Num Rat IO e slurp f d open match subst contains index fmt readlink nl-out print-nl hyper race throw keep result> -> $m { say $m, ' ', (try $s."$m"()) // 'ERR' }
+=== what-mu-has
+class Sh is Mu { method FALLBACK($name, |c) { "FB($name {c.elems})" } }; my $s = Sh.new; say $s.^name; say $s.defined; say $s.so; say $s.not; say $s.gist ~~ /Sh/; say $s.item.^name; say $s.WHICH ~~ /Sh/; say $s.clone.^name; say $s.isa(Sh); say $s.self.^name; say Sh.new.WHAT.^name
+=== arguments-and-type
+class Sh is Mu { method FALLBACK($name, |c) { "FB($name {c.elems})" }; method own { 'own' } }; class K is Sh { }; say K.new.own; say K.new.head; say Sh.head; say Sh.grep(1); my $s = Sh.new; say $s.head: 3; say $s.head(1, 2); say $s.?grep
+=== no-fallback
+class N is Mu { method own { 'own' } }; say N.new.own; say (try N.new.grep(1)) // $!.^name; say (try N.new.head) // $!.^name; say (try N.head) // $!.^name; say (N.new.?grep // 'nil'); say (try N.new.elems) // $!.^name
+=== metamethods
+class M is Mu { has $.a; method q { 1 } }; say M.^parents(:all).map(*.^name); say M.^mro.map(*.^name); say M.^methods(:local).map(*.name).grep(* ne 'POPULATE').sort; say M.^attributes.map(*.name); say M.^can('q').elems; say M.new.^parents.elems; say M.^find_method('q').name; say M.HOW.^name; say M.^name; say any(M.^parents).gist
+=== delegates-all
+class W is Mu { has $.i handles * = [3, 1, 2] }; my $w = W.new; say $w.sort; say $w.elems; say $w.head
+=== an-ordinary-class
+class P { method FALLBACK($n, |) { "FB $n" } }; my $p = P.new; say $p.elems; say $p.foo; say $p.head.^name; class Q { }; say Q.new.list.elems

@@ -400,7 +400,34 @@ void Interpreter::retypeNamesake(const std::string& type, Value* slot, Env* de, 
 // are NOT Cool. A name the kind owns itself stays its own (a Supply's `lines`,
 // a Date's `IO` and `succ`). Every other kind of value, and every other name,
 // is left to the ladder.
+//
+// …and an object (or type object) of a class outside Any, `class C is Mu`: it
+// has Mu's methods and its own, so every other name is its `handles *`'s or its
+// FALLBACK's, or no method at all.
+static bool outsideAny(const ClassInfo* c) {
+    for (; c; c = c->parent.get()) {
+        if (!c->extraParents.empty() || c->isGrammar) return false;
+        if (!c->parent) return c->nativeParent == "Mu";
+    }
+    return false;
+}
+static bool muHasMethod(const std::string& m) {   // (Mu.^methods, as Rakudo has them)
+    static constexpr std::string_view kMu[] = {   // (sorted: a binary search)
+        "ACCEPTS", "BUILDALL", "BUILD_LEAST_DERIVED", "Bool", "CREATE", "Capture", "DEFINITE", "DUMP",
+        "DUMP-OBJECT-ATTRS", "DUMP-PIECES", "HOW", "INSTANTIATE-GENERIC", "Int", "Numeric", "POPULATE", "REPR",
+        "Real", "Str", "Stringy", "VAR", "WALK", "WHAT", "WHERE", "WHICH", "WHO", "WHY", "bless", "can",
+        "clone", "defined", "does", "emit", "gist", "gistseen", "is-generic", "is-lazy", "isa", "item",
+        "iterator", "new", "not", "note", "perl", "perlseen", "print", "put", "raku", "rakuseen", "return",
+        "return-rw", "say", "self", "set_why", "sink", "so", "split", "take"};
+    return std::binary_search(std::begin(kMu), std::end(kMu), std::string_view(m)) || m.compare(0, 9, "dispatch:") == 0 || (!m.empty() && (m[0] == '^' || m[0] == '!'));
+}
 bool Interpreter::typeLacksMethod(const Value& inv, const MName& m) {
+    if (inv.t == VT::Object || inv.t == VT::Type) {
+        const ClassInfo* c = nullptr;
+        if (inv.t == VT::Object) c = inv.obj() ? inv.obj()->cls.get() : nullptr;
+        else if (auto it = classes_.find(inv.s); it != classes_.end()) c = it->second.get();
+        if (c && outsideAny(c) && !muHasMethod(m.s) && !const_cast<ClassInfo*>(c)->findMethod(m)) return true;
+    }
     const char* kind = "";   // the method table's name for the kind, where it has one
     bool cool = false;       // Cool, but neither a number nor a string: only `succ`/`pred` are not its
     switch (inv.t) {

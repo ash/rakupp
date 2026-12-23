@@ -6943,7 +6943,8 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
     }
     const Value& inv = *invp;
     if (inv.t == VT::Type && !skipOwn && !opEq(mName, "new")) if (auto r = methodCallOwnType(inv, mName, args, rwArgs)) return std::move(*r);   // (a user class's type object: its own methods first)
-    if (RAKUPP_UNLIKELY(typeLacksMethod(inv, m))) return methodCallUnresolved(inv, m, args, rwArgs);   // (a Cool method on a value that is not Cool, `.succ` on a list)
+    if (!skipOwn && RAKUPP_UNLIKELY(typeLacksMethod(inv, m))) { if (auto r = catchAllDelegation(inv, m, args, rwArgs)) return std::move(*r); return methodCallUnresolved(inv, m, args, rwArgs);   // (a Cool method on a value that is not Cool, `.succ` on a list)
+    }
     // A grammar CURSOR — the `self` of a method reached through `<.method>`
     // (issue #64) — answers its grammar's RULES as method calls (`self.b`,
     // `self.expr($x)`: matched in the running parse, at the cursor's position),
@@ -10250,6 +10251,28 @@ Value createBuiltinInstance(Interpreter& I, const Value& type) {
     return v;
 }
 
+// The X::Method::NotFound of `m` on `inv`, tagged for methodCall to throw
+static Value noSuchMethod(Interpreter& I, const Value& inv, const MName& m) {
+    // A private call arrives as its DISPATCH KEY — `!wrong`, which is what the
+    // class method tables are keyed by (`md->isPrivate ? "!" + name : name`).
+    // The exception reports the method as it was WRITTEN, and says which kind
+    // of call it was: roast's S12-methods/private.t asks for
+    // `method => 'wrong', private => &so`, and Rakudo's message names the kind
+    // too. Only the key is prefixed — a Raku method name cannot begin with `!`.
+    const bool priv = m.size() > 1 && m[0] == '!';
+    const std::string name = priv ? m.substr(1) : (const std::string&)m;
+    // returned, for methodCall to throw (kNoMethodTag, Interpreter.h)
+    static const IStr kTag(Interpreter::kNoMethodTag);
+    Value ex = I.makeTypedEx("X::Method::NotFound",
+                           {{"method",   Value::str(name)},
+                            {"typename", Value::str(plainTypeName(inv.typeName()))},
+                            {"private",  Value::boolean(priv)}},
+                           std::string("No such ") + (priv ? "private " : "") + "method '" +
+                               (const std::string&)m + "' for invocant of type '" + plainTypeName(inv.typeName()) + "'");
+    ex.hashKind = kTag;
+    return ex;
+}
+
 Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueList& args,
                                         const std::vector<ExprPtr>* rwArgs) {
     // fallthrough: unknown method — but any method call on Nil returns Nil
@@ -10272,7 +10295,8 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
         for (auto& a : args) fargs.push_back(a);
         return invokeMethod(*fb, inv, fargs);
     };
-    const bool anyHas = tabledTypeHasMethod("Any", m) > 0;
+    const bool lacks = typeLacksMethod(inv, m);
+    const bool anyHas = !lacks && tabledTypeHasMethod("Any", m) > 0;
     if (!anyHas) if (Value* fb = fallback()) return callFallback(fb);
     // …and the fallbacks `.^add_fallback` registered, for the invocant's type
     // or any class it inherits from: the first whose condition takes the name
@@ -10296,6 +10320,8 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
             }
         }
     }
+    // …and nothing below, which answers for Any, is asked about a class outside it
+    if (lacks && (inv.t == VT::Object || inv.t == VT::Type)) return noSuchMethod(*this, inv, m);
     // A grammar's RULE is also a method: `G.new.some-rule` is legal Raku. With no
     // string to match it starts on an empty cursor and fails, so Rakudo hands back
     // a falsy Cursor. Answer an undefined Match, which is falsy and matches
@@ -10530,24 +10556,7 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
     if (std::getenv("RAKUPP_TRACE"))
         std::cerr << "[NoMethod] ." << m << " on " << inv.typeName()
                   << " at " << (srcFile_.empty() ? "?" : srcFile_) << ":" << curLine_ << "\n";
-    // A private call arrives as its DISPATCH KEY — `!wrong`, which is what the
-    // class method tables are keyed by (`md->isPrivate ? "!" + name : name`).
-    // The exception reports the method as it was WRITTEN, and says which kind
-    // of call it was: roast's S12-methods/private.t asks for
-    // `method => 'wrong', private => &so`, and Rakudo's message names the kind
-    // too. Only the key is prefixed — a Raku method name cannot begin with `!`.
-    const bool priv = m.size() > 1 && m[0] == '!';
-    const std::string name = priv ? m.substr(1) : (const std::string&)m;
-    // returned, for methodCall to throw (kNoMethodTag, Interpreter.h)
-    static const IStr kTag(kNoMethodTag);
-    Value ex = makeTypedEx("X::Method::NotFound",
-                           {{"method",   Value::str(name)},
-                            {"typename", Value::str(plainTypeName(inv.typeName()))},
-                            {"private",  Value::boolean(priv)}},
-                           std::string("No such ") + (priv ? "private " : "") + "method '" +
-                               (const std::string&)m + "' for invocant of type '" + plainTypeName(inv.typeName()) + "'");
-    ex.hashKind = kTag;
-    return ex;
+    return noSuchMethod(*this, inv, m);
 }
 
 void Interpreter::throwNoMethod(Value ex) {
