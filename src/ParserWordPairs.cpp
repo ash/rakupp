@@ -102,6 +102,24 @@ void Parser::inheritSyntax(Parser& p) const {
     p.inEmbedded_ = true;                // (`"$!name"` in a method reaches the attribute)
     p.routineDepth_ = routineDepth_;     // `"{&?ROUTINE.name}"` inside a sub names that sub
     p.selfDepth_ = selfDepth_;
+    // …and what the names in it were declared as, so `"{ H{$k} }"` subscripts this
+    // unit's `constant H` and calls its `sub H`. Only the names the snippet has: a
+    // unit may know thousands, and hold as many snippets.
+    auto known = [](const std::set<std::string>& from, std::set<std::string>& to, const std::string& n) {
+        if (from.count(n)) to.insert(n);
+    };
+    for (size_t k = 0; k < p.toks_.size(); k++) {
+        if (p.toks_[k].kind != Tok::Ident) continue;
+        const std::string& n = p.toks_[k].text;
+        for (const std::string& s : {n, k + 1 < p.toks_.size() ? n + p.toks_[k + 1].text : n}) {   // (`no-commas?` is one name)
+            known(sigilless_, p.sigilless_, s);
+            known(sigillessRO_, p.sigillessRO_, s);
+            known(termSubs_, p.termSubs_, s);
+        }
+        known(declaredSubNames_, p.declaredSubNames_, n);
+        known(declTypeNames_, p.declTypeNames_, n);
+        known(usedTypeNames_, p.usedTypeNames_, n);
+    }
 }
 
 ExprPtr Parser::parseEmbeddedExpr(const std::string& src, bool ownScope) {

@@ -1,0 +1,46 @@
+=== constant-hash
+| 1 ra 2 ra 3 ra 4 ra 5 ra
+[exit 0]
+=== constant-hash-spaces
+| ra
+| rax
+| RA
+| ra
+[exit 0]
+=== constant-array
+| q p r 3
+[exit 0]
+=== nested-constant
+| deep deep deep
+[exit 0]
+=== sigilless
+| sl sl
+| 9
+[exit 0]
+=== module-constant
+| mod
+| mod
+[exit 0]
+=== sub-call
+| sub
+[exit 0]
+=== heredoc-and-qq
+| ra
+| ra end
+[exit 0]
+=== constant-in-a-routine
+| rarb
+[exit 0]
+=== exists-adverb
+| True False
+[exit 0]
+=== slice
+| 1 2 3
+[exit 0]
+=== enum-and-type
+| X 0 2
+| Str
+[exit 0]
+=== regex-code
+| hit ra
+[exit 0]

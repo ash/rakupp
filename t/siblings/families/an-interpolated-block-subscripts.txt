@@ -1,0 +1,30 @@
+# Class: the code in a string's `{ }` is read as the same code is outside a string: a subscript, an
+# adverb, a nested block or string in it included.
+=== constant-hash
+constant WHY = %( a => 'ra' ); my $k = 'a'; my %c = w => 'a'; say "1 {WHY{$k}} 2 {WHY{%c<w>}} 3 {WHY<a>} 4 {WHY{'a'}} 5 {WHY{"a"}}"
+=== constant-hash-spaces
+constant WHY = %( a => 'ra' ); my $k = 'a'; say "{ WHY{$k} }"; say "{WHY{$k} ~ 'x'}"; say "{WHY{$k}.uc}"; say "{lc WHY{$k}}"
+=== constant-array
+constant L = <p q r>; my $i = 1; say "{L[$i]} {L[0]} {L[*-1]} {L.elems}"
+=== nested-constant
+constant T = %( a => %( b => 'deep' ) ); my ($x, $y) = <a b>; say "{T{$x}{$y}} {T<a><b>} {T{$x}<b>}"
+=== sigilless
+my \h = %( a => 'sl' ); my $k = 'a'; say "{h{$k}} {h<a>}"; sub f(\o, $k) { "{o{$k}}" }; say f({ z => 9 }, 'z')
+=== module-constant
+module M { our constant H = %( k => 'mod' ) }; my $k = 'k'; say "{M::H{$k}}"; say "{M::H<k>}"
+=== sub-call
+sub h() { %( a => 'sub' ) }; my $k = 'a'; say "{h(){$k}}"; say "{h{$k}}" if False; say "{h<a>}" if False
+=== heredoc-and-qq
+constant WHY = %( a => 'ra' ); my $k = 'a'; say qq[{WHY{$k}}]; print qq:to/X/;
+  {WHY{$k}} end
+  X
+=== constant-in-a-routine
+sub f($k) { constant W = %( a => 'ra', b => 'rb' ); "{W{$k}}" }; say f('a'), f('b')
+=== exists-adverb
+constant WHY = %( a => 'ra' ); my $k = 'a'; say "{WHY{$k}:exists} {WHY{'z'}:exists}"
+=== slice
+constant WHY = %( a => 1, b => 2 ); say "{WHY{<a b>}} {WHY{'a','b'}.sum}"
+=== enum-and-type
+enum E <X Y>; say "{E::X} {X.value} {E.enums.elems}"; say "{Int} {Int.^name}" if False; say "{Str.^name}"
+=== regex-code
+constant WHY = %( a => 'ra' ); my $k = 'a'; say 'xraz' ~~ / {} "ra" / ?? "hit {WHY{$k}}" !! 'no'
