@@ -643,7 +643,7 @@ static InfixInfo classifyInfixUncached(const Token& t) {
                 {"unicmp", BP_COMPARE}, {"coll", BP_COMPARE},
                 {"div", BP_MUL}, {"mod", BP_MUL}, {"gcd", BP_MUL}, {"lcm", BP_MUL},
                 {"min", BP_OROR}, {"max", BP_OROR}, {"x", BP_REPLICATE}, {"xx", BP_REPLICATE},
-                {"minmax", BP_ZIP},
+                {"minmax", BP_ZIP}, {"o", BP_RANGE},
                 {"and", BP_AND}, {"andthen", BP_AND}, {"notandthen", BP_AND},
                 {"or", BP_OR}, {"xor", BP_OR}, {"orelse", BP_OR},
             };
@@ -669,7 +669,7 @@ static InfixInfo classifyInfixUncached(const Token& t) {
             static const std::set<std::string> wordBase = {
                 "cmp", "leg", "eqv", "eq", "ne", "lt", "gt", "le", "ge", "before",
                 "after", "unicmp", "coll", "min", "max", "minmax", "gcd", "lcm",
-                "div", "mod", "x", "xx", "and", "or", "andthen", "orelse", "but", "does"};
+                "div", "mod", "x", "xx", "and", "or", "xor", "andthen", "orelse", "notandthen", "but", "does", "o"};
             if (i > 0 && i < o.size() && wordBase.count(o.substr(i))) {
                 in.valid = true; in.lbp = BP_ZIP; return in;
             }

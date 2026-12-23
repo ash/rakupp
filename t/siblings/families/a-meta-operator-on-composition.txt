@@ -1,0 +1,17 @@
+# Class: R, X and Z and the reduction take the function composition `o` as any infix.
+=== reversed
+sub f($n) { $n + 2 }; sub g($n) { $n * 2 }; my &c = &f Ro &g; say c 10; say (&f o &g)(10)
+=== reversed-unicode
+sub f($n) { $n + 2 }; sub g($n) { $n * 2 }; my &c = &f R∘ &g; say c(10)
+=== reduce
+my &c = [o] { $_ + 1 }, { $_ * 2 }, { $_ - 3 }; say c(10); my &d = [∘] { $_ + 1 }, { $_ * 2 }; say d(10)
+=== reduce-reversed
+my &c = [Ro] { $_ + 1 }, { $_ * 2 }; say c(10)
+=== cross-and-zip
+my @f = { $_ + 1 }, { $_ * 2 }; my @g = { $_ - 3 }, { $_ * 10 }; say (@f Xo @g).map({ $_(5) }); say (@f Zo @g).map({ $_(5) })
+=== assign
+my &c = { $_ + 1 }; my $d = { $_ * 2 }; $d o= { $_ + 1 }; say $d(10)
+=== double
+sub f($n) { $n + 2 }; sub g($n) { $n * 2 }; say (&f RRo &g)(10)
+=== a-sub-named-o
+sub o($x) { "o$x" }; say o(3); say o 4

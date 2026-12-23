@@ -1,0 +1,28 @@
+=== reversed
+| 24
+| 22
+[exit 0]
+=== reversed-unicode
+| 24
+[exit 0]
+=== reduce
+| 15
+| 21
+[exit 0]
+=== reduce-reversed
+| 22
+[exit 0]
+=== cross-and-zip
+| (3 51 4 100)
+| (3 100)
+[exit 0]
+=== assign
+| 22
+[exit 0]
+=== double
+| 22
+[exit 0]
+=== a-sub-named-o
+| o3
+| o4
+[exit 0]

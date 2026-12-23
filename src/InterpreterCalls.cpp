@@ -5506,7 +5506,7 @@ bool reverseWordOp(const std::string& op) {
     static const std::set<std::string> bases = {
         "cmp", "leg", "eqv", "eq", "ne", "lt", "gt", "le", "ge", "before", "after",
         "unicmp", "coll", "div", "mod", "gcd", "lcm", "min", "max", "minmax", "x", "xx",
-        "and", "or", "xor", "andthen", "orelse", "notandthen"};
+        "and", "or", "xor", "andthen", "orelse", "notandthen", "o"};
     // the Rs STACK: `RRxx` is a real (if pointless) spelling, and each one
     // reverses again — so count the run rather than looking at just the first
     size_t i = 0; while (i < op.size() && op[i] == 'R') i++;
