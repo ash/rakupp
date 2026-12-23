@@ -23229,6 +23229,23 @@ Value Interpreter::evalBinary(Binary* b) {
             return x->kind == NK::NameTerm && tctx().cur && tctx().cur->find(static_cast<const NameTerm*>(x)->name);
         };
         const bool lSig = sigillessLocal(b->lhs.get()), rSig = sigillessLocal(b->rhs.get());
+        auto linked = [&](const std::string& n) {   // (a parameter bound to the caller's variable)
+            for (std::shared_ptr<Env> en = tctx().cur; en; en = en->parent)
+                if (Value* raw = en->localRaw(n))   // (a literal argument leaves it read-only: a value)
+                    return raw->isCell() || (!raw->deref()->readonly && en->ex &&
+                           (en->ex->rwLinks.count(n) || en->ex->rwDirect.count(n) || en->ex->rwRoots.count(n)));
+            return false;
+        };
+        // A name bound to a VALUE holds no container, so there is only the value
+        // to compare: a sigilless one, a `$x := <value>`, and a `$_` over a
+        // list's items or a bare value, whose slot nothing else shares
+        auto holdsValue = [&](const Expr* x, bool sig, const Value* p) {
+            if (containerId(p) != p) return false;
+            if (sig) return !linked(static_cast<const NameTerm*>(x)->name);
+            const std::string& n = static_cast<const VarExpr*>(x)->name;
+            if (n[0] == '&') return p->t == VT::Code;   // (a routine, with no Scalar between)
+            return n == "$_" ? !linked(n) : n[0] == '$' && (valueBoundVar(n) || p->immutableBind);
+        };
         if ((lSig || rSig) && (lSig || b->lhs->kind == NK::VarExpr) && (rSig || b->rhs->kind == NK::VarExpr)) {
             VarExpr lt(lSig ? static_cast<NameTerm*>(b->lhs.get())->name : std::string());
             VarExpr rt(rSig ? static_cast<NameTerm*>(b->rhs.get())->name : std::string());
@@ -23238,17 +23255,10 @@ Value Interpreter::evalBinary(Binary* b) {
             same = lp && rp && (lp == rp || containerId(lp) == containerId(rp) ||
                                 ((lp->t == VT::Array || lp->t == VT::Hash) && lp->t == rp->t &&
                                  lp->pk_ == rp->pk_ && lp->p_ && lp->p_ == rp->p_));
-            // …two names each bound to a VALUE (`my \v := 5; my \u := 5`) hold no
-            // container: they are =:= when the values are the same thing
-            auto linked = [&](const std::string& n) {   // (a parameter bound to the caller's variable)
-                for (std::shared_ptr<Env> en = tctx().cur; en; en = en->parent)
-                    if (Value* raw = en->localRaw(n))   // (a literal argument leaves it read-only: a value)
-                        return raw->isCell() || (!raw->deref()->readonly && en->ex &&
-                               (en->ex->rwLinks.count(n) || en->ex->rwDirect.count(n) || en->ex->rwRoots.count(n)));
-                return false;
-            };
-            if (!same && lSig && rSig && lp && rp && containerId(lp) == lp && containerId(rp) == rp &&
-                !lp->isCell() && !rp->isCell() && !linked(lt.name) && !linked(rt.name)) {
+            // …two names each bound to a VALUE (`my \v := 5; my \u := 5`) are
+            // =:= when the values are the same thing
+            if (!same && lp && rp && !lp->isCell() && !rp->isCell() &&
+                holdsValue(b->lhs.get(), lSig, lp) && holdsValue(b->rhs.get(), rSig, rp)) {
                 Value l = *lp, r = *rp;
                 if (l.t == VT::Type && r.t == VT::Type) same = l.s == r.s && l.ofType() == r.ofType();
                 else if (isRefValue(l) || isRefValue(r)) same = identicalRef(l, r);
@@ -23297,8 +23307,7 @@ Value Interpreter::evalBinary(Binary* b) {
             // the payload there made it True.
             // two variables each BOUND to a value (`my $a := Int; my $b :=
             // Int`) have no containers: they are =:= when the values are
-            else if (lp && rp && valueBoundVar(static_cast<VarExpr*>(b->lhs.get())->name) &&
-                     valueBoundVar(static_cast<VarExpr*>(b->rhs.get())->name)) {
+            else if (lp && rp && lp != rp && holdsValue(b->lhs.get(), false, lp) && holdsValue(b->rhs.get(), false, rp)) {
                 Value l = *lp, r = *rp;
                 if (l.t == VT::Type && r.t == VT::Type) same = l.s == r.s && l.ofType() == r.ofType();
                 else if (l.t == VT::Object && r.t == VT::Object) same = l.obj() && l.obj() == r.obj();

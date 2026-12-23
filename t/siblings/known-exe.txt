@@ -100,3 +100,8 @@ mro-every-walk-is-c3/can-every-class
 arguments-pass-containers/invocant
 arguments-pass-containers/pair-value
 arguments-pass-containers/sigilless-arg
+a-value-has-no-container-to-compare/a-parameter
+a-value-has-no-container-to-compare/a-raw-parameter
+a-value-has-no-container-to-compare/a-routine
+a-value-has-no-container-to-compare/a-variable-assigned-a-value
+a-value-has-no-container-to-compare/given-a-variable

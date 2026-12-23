@@ -1,0 +1,41 @@
+# src/InterpreterCore.cpp: `=:=` between a sigilless name and a variable that was bound to a value.
+# The class: a name bound to a value (a topic over a list's items or a bare value, `$x := VALUE`, a `&` name) holds no container, so `=:=` compares the values; a variable of its own is still a container and never `=:=` to one.
+# From the nightly CI run of 2026-12-23: `my \t = v.WHAT; $types.grep({ t =:= $_ })` found nothing, so the Python binding boxed every Rat.
+=== grep-a-list-in-a-variable
+my $l = (Int, Num, Rat); my \t = 3.14.WHAT; say $l.grep({ t =:= $_ }).elems; say $l.grep({ $_ =:= t }).elems;
+=== grep-a-literal-list
+my \t = 3.WHAT; say (Int, Rat).grep({ t =:= $_ }).elems;
+=== map-and-first
+my \t = 3.14.WHAT; say (Int, Rat).map({ t =:= $_ }); say (Int, Rat).first({ t =:= $_ }).^name;
+=== negated
+my \t = 3.14.WHAT; say (Int, Rat).map({ t !=:= $_ });
+=== for-over-a-list
+my \t = 3.14.WHAT; for (Int, Rat) { say t =:= $_ };
+=== given-a-type
+my \t = 3.14.WHAT; given Rat { say t =:= $_ }; given Int { say t =:= $_ };
+=== given-a-variable
+my \t = 3.14.WHAT; my $v = Rat; given $v { say t =:= $_ }; for $v { say t =:= $_ };
+=== an-alias-of-the-variable
+my $v = Rat; my \a = $v; say a =:= $v; given $v { say a =:= $_ };
+=== a-variable-bound-to-a-value
+my \t = 3.14.WHAT; my $b := Rat; say t =:= $b; say (Int, Rat).map({ $b =:= $_ });
+=== a-variable-assigned-a-value
+my \t = 3.14.WHAT; my $v = Rat; say t =:= $v;
+=== a-parameter
+my \t = 3.14.WHAT; sub f($x) { t =:= $x }; sub g(\x) { t =:= x }; say f(Rat), g(Rat);
+=== a-raw-parameter
+my \t = 3.14.WHAT; sub h($x is raw) { t =:= $x }; say h(Rat);
+=== a-routine
+sub f { }; sub g { }; my \c = &f; say c =:= &f, c =:= &g;
+=== an-array
+my @a = 1, 2; my \a = @a; say a =:= @a; say (@a, [1, 2]).map({ a =:= $_ });
+=== an-object
+class O { }; my $o = O.new; my \o = $o<>; say ($o<>, O.new).map({ o =:= $_ });
+=== a-number
+my \n = 2; say (1, 2).map({ n =:= $_ });
+=== the-topic-itself
+given 5 { say $_ =:= $_ }; given Rat { say $_ =:= $_ };
+=== grep-an-array
+my @a = Int, Rat; my \t = 3.14.WHAT; say @a.grep({ t =:= $_ }).elems;
+=== for-over-an-array
+my @a = Int, Rat; my \t = 3.14.WHAT; for @a { say t =:= $_ };

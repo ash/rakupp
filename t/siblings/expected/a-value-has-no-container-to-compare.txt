@@ -1,0 +1,67 @@
+=== grep-a-list-in-a-variable
+| 1
+| 1
+[exit 0]
+=== grep-a-literal-list
+| 1
+[exit 0]
+=== map-and-first
+| (False True)
+| Rat
+[exit 0]
+=== negated
+| (True False)
+[exit 0]
+=== for-over-a-list
+| False
+| True
+[exit 0]
+=== given-a-type
+| True
+| False
+[exit 0]
+=== given-a-variable
+| False
+| False
+[exit 0]
+=== an-alias-of-the-variable
+| True
+| True
+[exit 0]
+=== a-variable-bound-to-a-value
+| True
+| (False True)
+[exit 0]
+=== a-variable-assigned-a-value
+| False
+[exit 0]
+=== a-parameter
+| FalseTrue
+[exit 0]
+=== a-raw-parameter
+| True
+[exit 0]
+=== a-routine
+| TrueFalse
+[exit 0]
+=== an-array
+| True
+| (True False)
+[exit 0]
+=== an-object
+| (True False)
+[exit 0]
+=== a-number
+| (False True)
+[exit 0]
+=== the-topic-itself
+| True
+| True
+[exit 0]
+=== grep-an-array
+| 0
+[exit 0]
+=== for-over-an-array
+| False
+| False
+[exit 0]

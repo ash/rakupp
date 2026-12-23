@@ -794,3 +794,6 @@ arguments-pass-containers/element-changed
 arguments-pass-containers/element-changed-rw
 arguments-pass-containers/for-loop-list
 arguments-pass-containers/invocant
+a-value-has-no-container-to-compare/a-raw-parameter
+a-value-has-no-container-to-compare/for-over-an-array
+a-value-has-no-container-to-compare/grep-an-array
