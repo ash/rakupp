@@ -1,0 +1,37 @@
+# Class: `next`, `last`, `redo` and `return` leave from wherever a value was being made: a `do` block,
+# an operand of `//`, `||`, `&&`, `or`, `?? !!`, an argument, an element. What was waiting for the
+# value (a store, a call, an initializer) does not happen.
+=== do-after-defined-or-hash
+my @f; for 1..3 -> $x { my %h = ($x == 2 ?? Nil !! %(n => $x)) // do { @f.push('skip'); next }; @f.push(%h<n>) }; say @f
+=== do-after-defined-or-array
+my @f; for 1..3 -> $x { my @h = ($x == 2 ?? Nil !! ($x,)) // do { @f.push('skip'); next }; @f.push(@h[0]) }; say @f
+=== do-after-defined-or-scalar
+my @f; for 1..3 -> $x { my $h = ($x == 2 ?? Nil !! $x) // do { @f.push('skip'); next }; @f.push($h) }; say @f
+=== or-and-last
+my @f; for 1..4 -> $x { my %h = $x < 3 && %(n => $x) || do { last }; @f.push(%h<n>) }; say @f
+=== low-or
+my @f; for 1..3 -> $x { my $v = $x == 2 ?? Nil !! $x; $v orelse do { @f.push('skip'); next }; @f.push($v) }; say @f
+=== ternary
+my @f; for 1..3 -> $x { my $v = $x == 2 ?? do { next } !! $x; @f.push($v) }; say @f; my @g; for 1..3 -> $x { my @v = $x == 2 ?? do { next } !! ($x, $x); @g.push(@v.elems) }; say @g
+=== plain-do
+my @f; for 1..3 -> $x { my %h = do { next if $x == 2; n => $x }; @f.push(%h<n>) }; say @f
+=== do-if
+my @f; for 1..3 -> $x { my @v = do if $x == 2 { next } else { ($x,) }; @f.push(@v[0]) }; say @f
+=== argument
+sub f(*@a) { 'got' ~ @a.elems }; my @f; for 1..3 -> $x { @f.push(f($x, $x == 2 ?? do { next } !! 0)) }; say @f
+=== element-and-attribute
+class C { has $.v }; my @f; for 1..3 -> $x { my %h = a => 1; %h<b> = ($x == 2 ?? Nil !! $x) // do { next }; my $o = C.new(v => $x == 3 ?? do { next } !! 1); @f.push(%h<b>, $o.v) }; say @f
+=== while-loop
+my $i = 0; my @f; while $i++ < 4 { my %h = ($i == 2 ?? Nil !! %(n => $i)) // do { next }; @f.push(%h<n>) }; say @f
+=== labelled
+my @f; OUT: for 1..3 -> $x { for 1..2 -> $y { my %h = ($x == 2 ?? Nil !! %(n => $y)) // do { next OUT }; @f.push($x * 10 + %h<n>) } }; say @f
+=== return-in-do
+sub r($x) { my %h = ($x ?? Nil !! %(:1n)) // do { return 'early' }; 'late' ~ %h<n> }; say r(0), r(1); sub s($x) { my @a = $x || do { return 'e' }; @a.elems }; say s(5), s(0)
+=== map-block
+say (1..3).map({ my %h = ($_ == 2 ?? Nil !! %(n => $_)) // do { next }; %h<n> })
+=== declared-types
+my @f; for 1..3 -> $x { my Int $v = ($x == 2 ?? Nil !! $x) // do { next }; my Int @w = $x == 3 ?? do { next } !! $x; @f.push($v, @w[0]) }; say @f
+=== repeat-and-loop
+my @f; loop (my $i = 0; $i < 4; $i++) { my %h = ($i == 1 ?? Nil !! %(n => $i)) // do { next }; @f.push(%h<n>) }; say @f; my $j = 0; repeat { my @v = $j == 1 ?? do { next } !! ($j,); @f.push(@v[0]) } while ++$j < 3; say @f
+=== assign-later
+my @f; my %h; my @a; for 1..3 -> $x { %h = ($x == 2 ?? Nil !! %(n => $x)) // do { next }; @a = $x == 3 ?? do { next } !! $x; @f.push(%h<n>, @a[0]) }; say @f, %h, @a

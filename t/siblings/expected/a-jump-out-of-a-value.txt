@@ -1,0 +1,54 @@
+=== do-after-defined-or-hash
+| [1 skip 3]
+[exit 0]
+=== do-after-defined-or-array
+| [1 skip 3]
+[exit 0]
+=== do-after-defined-or-scalar
+| [1 skip 3]
+[exit 0]
+=== or-and-last
+| [1 2]
+[exit 0]
+=== low-or
+| [1 skip 3]
+[exit 0]
+=== ternary
+| [1 3]
+| [2 2]
+[exit 0]
+=== plain-do
+| [1 3]
+[exit 0]
+=== do-if
+| [1 3]
+[exit 0]
+=== argument
+| [got2 got2]
+[exit 0]
+=== element-and-attribute
+| [1 1]
+[exit 0]
+=== while-loop
+| [1 3 4]
+[exit 0]
+=== labelled
+| [11 12 31 32]
+[exit 0]
+=== return-in-do
+| late1early
+| 1e
+[exit 0]
+=== map-block
+| (1 3)
+[exit 0]
+=== declared-types
+| [1 1]
+[exit 0]
+=== repeat-and-loop
+| [0 2 3]
+| [0 2 3 0 2]
+[exit 0]
+=== assign-later
+| [1 1]{n => 3}[1]
+[exit 0]

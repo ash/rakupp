@@ -12951,7 +12951,7 @@ static bool ctlOnRhsPath(const Expr* e, int depth = 0) {
             case NK::Unary: {
                 const std::string& op = static_cast<const Unary*>(e)->op;
                 return opEq(op, "next") || opEq(op, "last") || opEq(op, "redo") ||
-                       opEq(op, "return") || opEq(op, "return-rw");
+                       opEq(op, "return") || opEq(op, "return-rw") || opEq(op, "do");
             }
             case NK::Binary: {
                 auto* b = static_cast<const Binary*>(e);
@@ -24418,6 +24418,29 @@ static bool ctlOnPath(const ExecContext& tc, const Expr* e, const Expr* u, int d
 static bool ctlOnStmtPath(const ExecContext& tc, const Expr* u) {
     return ctlOnPath(tc, tc.curStmtExpr, u, 0);
 }
+// A `do`'s block shares the frame of the code around it, so a `next`, `last`,
+// `redo` or `return` STATEMENT in it raises the flag. The flag may stay up only
+// where nothing uses the value the `do` answers (ctlOnStmtPath); anywhere else
+// (`f(do { next })`, `$x + do { return }`) the jump goes on as the exception.
+template <class Run>
+static Value jumpOutOfValue(ExecContext& tc, const Expr* u, Run run) {
+    const Expr* const stmt = tc.curStmtExpr;
+    const bool before = tc.loopCtl || tc.returning;
+    Value v = run();
+    tc.curStmtExpr = stmt;
+    if ((!tc.loopCtl && !tc.returning) || before || ctlOnStmtPath(tc, u)) return v;
+    if (tc.returning) {
+        tc.returning = false;
+        throw ReturnEx{std::move(tc.returnV)};
+    }
+    const int c = std::exchange(tc.loopCtl, 0);
+    const std::string* label = std::exchange(tc.loopCtlLabel, nullptr);
+    const std::string to = label ? *label : std::string();
+    tc.givenCtl = 0;
+    if (c == 1) throw NextEx{to};
+    if (c == 2) throw LastEx{to};
+    throw RedoEx{to};
+}
 
 // Where evalUnary answers an operator (Unary::evalPath). The arms at the top of
 // evalUnary each test `u->op` against their own spelling, so every operator
@@ -25034,9 +25057,10 @@ Value Interpreter::evalUnary(Unary* u) {
                         "Placeholder variable '" + ph +
                         "' may not be used here because the surrounding block does not take a signature");
             }
-            return runsInPlace(be) ? runBlockInPlace(be) : callCallable(makeClosure(be), {});
+            if (!runsInPlace(be)) return callCallable(makeClosure(be), {});
+            return jumpOutOfValue(tctx(), u, [&] { return runBlockInPlace(be); });
         }
-        return eval(u->operand.get());
+        return jumpOutOfValue(tctx(), u, [&] { return eval(u->operand.get()); });
     }
     if (opEq(u->op, "lazydo")) {
         Value a = Value::seq();
