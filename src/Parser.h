@@ -682,6 +682,7 @@ public:
     void noteGobbleSite(const Expr* cond);
     int stopColumn(int line) const;   // a parse error's column, where the parse stopped (ParserWordPairs.cpp)
     bool inEmbedded_ = false; // parsing an interpolated `"{…}"`/`"$!x"` piece of a larger unit
+    int codeDepth_ = 0;      // nesting of code blocks, a routine's or not, inside the nearest package body
     int routineDepth_ = 0;   // nesting of sub/method bodies (&?ROUTINE legality)
     int selfDepth_ = 0;      // nesting of method/submethod bodies: a `self` a nested sub's `$!x` parameter binds into
 public:

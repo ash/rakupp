@@ -267,6 +267,8 @@ struct VarDeclInfo {
     bool declBare = false;       // the statement is ONLY this declaration (no initializer)
     bool declHasWhere = false;   // `my Int:D $x where …` — Rakudo asks no initializer then // …and it came from `use variables`, not the declaration
     bool declMyConstant = false; // `my constant` — lexical only; a bare/`our` constant is also a package symbol
+    bool declInCode = false;     // a constant written in a routine or a block, which its code enters many times
+    std::shared_ptr<struct Value> constOnce;   // …and what it holds, once made (Interpreter::nestedConstant; not serialized)
     std::string readType;        // a USE's: the type the nearest declaration of its name gave it (VarExpr::lexResolved)
     char readSmiley = 0;         // …and its `:D`/`:U`, and its `where` (a compiled store checks them: Codegen::scalarStore)
     std::shared_ptr<struct Expr> readWhereOwn;

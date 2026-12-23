@@ -5889,7 +5889,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
         std::string nm = advance().text;
         sigilless_.insert(nm);
         auto ve = std::make_unique<VarExpr>(nm);
-        ve->declare = true; ve->dm().declScope = scope;
+        ve->declare = true; ve->dm().declScope = scope; ve->dm().declInCode = codeDepth_ > 0 && scope == "constant";
         lastIsExport_ = false; lastExportTags_.clear();
         skipTraits(scope != "has", &ve->dm().declDefault);
         takeExportTrait(ve.get());
@@ -6404,7 +6404,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
             else if (std::string o3 = opOf("postfix"); !o3.empty()) regSet('P', userPostfix_, o3);
         }
         auto ve = std::make_unique<VarExpr>(vname);
-        ve->declare = true; ve->dm().declScope = scope; ve->dm().declType = type; ve->dm().declCoerce = coerceTo;
+        ve->declare = true; ve->dm().declScope = scope; ve->dm().declInCode = codeDepth_ > 0 && scope == "constant"; ve->dm().declType = type; ve->dm().declCoerce = coerceTo;
         ve->dm().declStubType = stubType;
         ve->dm().declCoerceFrom = coerceFrom;
         ve->dm().declTypeExpr = std::move(typeExpr);
@@ -6591,7 +6591,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
         // prefix, giving "Undefined routine 'CSI'" (Terminal::ANSI does this).
         sigilless_.insert(cname);
         auto ve = std::make_unique<VarExpr>(cname);
-        ve->declare = true; ve->dm().declScope = scope;
+        ve->declare = true; ve->dm().declScope = scope; ve->dm().declInCode = codeDepth_ > 0 && scope == "constant";
         lastIsExport_ = false; lastExportTags_.clear();
         skipTraits();
         // `constant \COLORS is export(:colors) = …` — the trait was skipped and
@@ -6610,7 +6610,7 @@ ExprPtr Parser::parseDeclarator(const std::string& scope) {
         (isKind(Tok::Var) && cur().text.size() == 1)) {
         std::string sig = advance().text;
         auto ve = std::make_unique<VarExpr>(sig + freshAnonSlot());
-        ve->declare = true; ve->dm().declScope = scope; ve->dm().declType = type;
+        ve->declare = true; ve->dm().declScope = scope; ve->dm().declInCode = codeDepth_ > 0 && scope == "constant"; ve->dm().declType = type;
         if (declSmiley && declSmiley != '_') ve->dm().declSmiley = declSmiley;   // `my Int:D % = …`, as a named one
         // anonymous object hash `my %{Str:D} is default(…)` — the braced key type
         if (sig == "%" && isKind(Tok::LBrace) && peek().kind == Tok::Ident) {
@@ -11250,7 +11250,7 @@ std::unique_ptr<Block> Parser::parseBlock() {
         kwShadowMark{kwShadow_, kwShadow_.size()};
     noteKwSubsAhead();   // `{ sub next($x) {…}; next 1 }` — the block's own routine
     size_t opMark = opUndo_.size(); // user operators are lexically scoped
-    monkeyScopes_.push_back(0);
+    monkeyScopes_.push_back(0); codeDepth_++;
     scalarDeclTypes_.emplace_back();
     nativeIntDecl_.emplace_back();
     for (auto& pn : pendingParamNative_) nativeIntDecl_.back()[pn.first] = pn.second;
@@ -11290,7 +11290,7 @@ std::unique_ptr<Block> Parser::parseBlock() {
     }
     checkRedeclarations(blk->stmts);
     checkPlaceholderOrder(openAt);
-    monkeyScopes_.pop_back();
+    monkeyScopes_.pop_back(); codeDepth_--;
     scalarDeclTypes_.pop_back();
     if (nativeIntDecl_.size() > 1) nativeIntDecl_.pop_back();
     if (scalarDeclType_.size() > 1) scalarDeclType_.pop_back();
@@ -14076,10 +14076,10 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
     struct PopConst { std::vector<std::set<std::string>>& v; bool on; ~PopConst() { if (on && v.size() > 1) v.pop_back(); } }
         popConst{constNamesScoped_, ownConstScope};
     struct DepthGuard {
-        int& d;
-        DepthGuard(int& x) : d(x) { d++; }
-        ~DepthGuard() { d--; }
-    } classDepthGuard(classDepth_);
+        int &d, &code; const int was;   // (a package body starts its own count of code blocks)
+        DepthGuard(int& x, int& c) : d(x), code(c), was(c) { d++; code = 0; }
+        ~DepthGuard() { d--; code = was; }
+    } classDepthGuard(classDepth_, codeDepth_);
     auto cd = std::make_unique<ClassDecl>();
     // the class whose body is being parsed, for a `has` nested in one of its subs
     classDeclStack_.push_back(cd.get());

@@ -9496,6 +9496,7 @@ bool Interpreter::constantInitIsStatic(const Expr* e, const std::set<std::string
         default: return false;
     }
 }
+bool unitHasNestedConstants(const std::vector<StmtPtr>& stmts);   // InterpreterOperators.cpp
 bool Interpreter::bindConstantEarly(Stmt* s, std::set<std::string>& bound) {
     if (!s || s->kind != NK::ExprStmt) return false;
     Expr* e = static_cast<ExprStmt*>(s)->e.get();
@@ -9876,7 +9877,7 @@ int Interpreter::run(Program& prog) {
         // past a module's `use`, which loads when the mainline reaches it, nor a
         // `unit module` header, whose package the mainline enters.
         std::set<Stmt*> constEarly;
-        if (beginP.empty() && checkP.empty() && initP.empty()) {}
+        if (beginP.empty() && checkP.empty() && initP.empty() && !unitHasNestedConstants(prog.stmts)) {}
         else {
             std::set<std::string> bound;
             bool open = true;
@@ -9885,6 +9886,7 @@ int Interpreter::run(Program& prog) {
                 Stmt* s = st.get();
                 if (bi < beginP.size() && s == static_cast<Stmt*>(beginP[bi])) { runBegin(beginP[bi++]); continue; }
                 if (!open || !s) continue;
+                if (!ctValues_) bindNestedConstants(s, tctx().cur);   // (…and those its routines and blocks hold)
                 if (s->kind == NK::UseStmt && !isPragmaName(static_cast<UseStmt*>(s)->module)) open = false;
                 else if (s->kind == NK::ClassDecl && static_cast<ClassDecl*>(s)->isPackage &&
                          !static_cast<ClassDecl*>(s)->bracedBody) open = false;

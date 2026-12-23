@@ -942,6 +942,7 @@ struct StaticPhaserRec {
     std::string kind;
     Block* blk = nullptr;          // statement form
     BlockExpr* be = nullptr;       // expression form
+    Assign* constant = nullptr;    // (kind CONSTANT: a constant's declaration, bindNestedConstants)
     std::vector<const std::vector<StmtPtr>*> chain;   // enclosing scopes, outermost first
 };
 static void spWalkBody(const std::vector<StmtPtr>& body, std::vector<const std::vector<StmtPtr>*>& chain,
@@ -963,14 +964,17 @@ static void spWalkExpr(Expr* e, std::vector<const std::vector<StmtPtr>*>& chain,
                 if (!be->phaser.empty()) {
                     // (a TERM at the top level too: nothing else runs it before the
                     // mainline, where `say "x"; my $v = INIT …` printed x first)
-                    out.push_back({be->phaser, nullptr, be, chain});
+                    out.push_back({be->phaser, nullptr, be, nullptr, chain});
                     return;   // its own body belongs to that one run
                 }
             }
             spWalkExpr(u->operand.get(), chain, out);
             return;
         }
-        case NK::Assign: { auto* a = static_cast<Assign*>(e); spWalkExpr(a->target.get(), chain, out); spWalkExpr(a->value.get(), chain, out); return; }
+        case NK::Assign: { auto* a = static_cast<Assign*>(e);
+            if (a->target && a->target->kind == NK::VarExpr && static_cast<VarExpr*>(a->target.get())->d().declInCode && !chain.empty())
+                out.push_back({"CONSTANT", nullptr, nullptr, a, chain});
+            spWalkExpr(a->target.get(), chain, out); spWalkExpr(a->value.get(), chain, out); return; }
         case NK::Binary: { auto* b = static_cast<Binary*>(e); spWalkExpr(b->lhs.get(), chain, out); spWalkExpr(b->rhs.get(), chain, out); return; }
         case NK::Call: { auto* c = static_cast<Call*>(e); spWalkExpr(c->callee.get(), chain, out); for (auto& a : c->args) spWalkExpr(a.get(), chain, out); return; }
         case NK::MethodCall: { auto* m = static_cast<MethodCall*>(e); spWalkExpr(m->inv.get(), chain, out); for (auto& a : m->args) spWalkExpr(a.get(), chain, out); return; }
@@ -1000,7 +1004,7 @@ static void spWalkStmt(Stmt* s, std::vector<const std::vector<StmtPtr>*>& chain,
                 // BEGIN c); what it reaches that this pass cannot model — an
                 // EVAL string, a routine declared around it — the filter in
                 // runStaticPhasers leaves for the run-time path, as before.
-                if (!chain.empty() && !b->initHoisted) out.push_back({b->phaser, b, nullptr, chain});
+                if (!chain.empty() && !b->initHoisted) out.push_back({b->phaser, b, nullptr, nullptr, chain});
                 return;
             }
             if (b->isCatch || !b->phaser.empty()) return;
@@ -1111,6 +1115,93 @@ bool unitHasNestedPhasers(const std::vector<StmtPtr>& stmts) {
     return false;
 }
 
+// ---- constants inside routines and blocks -----------------------------------
+// A constant is made ONCE, when it is compiled: before the mainline, and in
+// source order with the unit's own constants. What it reads is therefore not
+// initialized yet: a parameter is undefined, and so is a `my $x = 1` around it,
+// which a later run of that `my` sets whatever the constant did to it.
+void bareNamesIn(ExprPtr& e, std::set<std::string>& out);   // CompileTime.cpp
+bool unitHasNestedConstants(const std::vector<StmtPtr>& stmts) {
+    std::vector<StaticPhaserRec> recs;
+    std::vector<const std::vector<StmtPtr>*> chain;
+    for (auto& s : stmts) spWalkStmt(s.get(), chain, recs);
+    for (auto& r : recs) if (r.constant) return true;
+    return false;
+}
+// Make the ones statement S holds, each in a scope that stands in for those
+// around it. One that cannot be made yet (it calls a routine its own scope
+// declares, or names a type the mainline has still to declare or load) is made
+// where it is first reached, and reports there what it dies of.
+void Interpreter::bindNestedConstants(Stmt* s, const std::shared_ptr<Env>& unitEnv) {
+    std::vector<StaticPhaserRec> recs;
+    std::vector<const std::vector<StmtPtr>*> chain;
+    t_spParams.clear();
+    spWalkStmt(s, chain, recs);
+    std::unordered_map<const void*, std::shared_ptr<Env>> made;
+    for (auto& r : recs) {
+        if (!r.constant) continue;
+        std::shared_ptr<Env> env = unitEnv;
+        std::set<std::string> calls;
+        spCallsE(r.constant->value.get(), calls);
+        bool wait = calls.count("EVAL") || calls.count("\x01other");
+        for (auto* scope : r.chain) {
+            for (auto& st : *scope)
+                if (st && st->kind == NK::SubDecl && calls.count(static_cast<SubDecl*>(st.get())->name)) wait = true;
+            // (a scope a BEGIN has set variables in is that one)
+            if (auto se = staticEnvs_.find(scope); se != staticEnvs_.end()) { env = se->second; continue; }
+            auto& e = made[scope];
+            if (!e) {
+                e = makeSlabShared<Env>(); e->parent = env;
+                if (auto pi = t_spParams.find(scope); pi != t_spParams.end())
+                    for (auto* p : pi->second) e->define(p->name, typedDefault(p->type, p->sigil));
+                std::vector<const VarExpr*> decls;
+                spDeclaredIn(*scope, decls);
+                for (auto* v : decls) e->define(v->name, typedDefault(v->d().declType, v->name[0]));
+            }
+            env = e;
+        }
+        if (wait) continue;
+        struct Back { std::shared_ptr<Env>& c; std::shared_ptr<Env> was; ~Back() { c = was; } } back{tctx().cur, tctx().cur};
+        tctx().cur = env;
+        std::set<std::string> names;
+        bareNamesIn(r.constant->value, names);
+        Value known;
+        for (auto& n : names)
+            if (!env->find(n) && !env->find("&" + n) && !isKnownTypeName(n) && !classes_.count(n) && !subsets_.count(n) &&
+                !coreEnumValueRef(n) && !nameTermConstant(n, known) && !builtinRef(n)) wait = true;
+        if (wait) continue;
+        try { evalAssign(r.constant, /*sink=*/true); }
+        catch (RakuError&) {}
+    }
+}
+// `constant X = …` where the program reaches it: X takes the value it was made
+// with, the same object each time. False for the full path, which makes it: no
+// value yet, and then this is called again and keeps the one it left.
+bool Interpreter::nestedConstant(Assign* a, bool sink, Value& out) {
+    auto* v = static_cast<VarExpr*>(a->target.get());
+    auto kept = [&] { std::lock_guard<std::mutex> lk(beginCacheMu_); return v->d().constOnce; };
+    std::shared_ptr<Value> once = kept();
+    if (!once) {
+        static thread_local const Assign* making = nullptr;
+        if (making == a) return false;
+        struct Back { const Assign* was; ~Back() { making = was; } } back{making};
+        making = a;
+        out = evalAssign(a, sink);
+        const Value* now = tctx().cur ? tctx().cur->find(v->name) : nullptr;
+        if (!now) return true;
+        std::lock_guard<std::mutex> lk(beginCacheMu_);
+        if (!v->d().constOnce) v->dm().constOnce = std::make_shared<Value>(*now);
+        return true;
+    }
+    tctx().keepListOf = nullptr;
+    Value* slot = lvalue(v);
+    { SlotStripe ws(*this, slot, RaceAcc::Write); *slot = *once; }
+    slot->readonly = true;
+    if (v->name[0] == '$') tctx().cur->x().varConstant.insert(v->name);
+    out = sink ? Value::any() : *slot;
+    return true;
+}
+
 // The phasers in TERM position that a scope's own statements hold — `my $v =
 // ENTER …`, `say FIRST $_` — not a nested block's, which does its own entry
 // work. `want` 'E': ENTER and FIRST; 'F': FIRST alone (a loop's first
@@ -1200,6 +1291,7 @@ void Interpreter::runStaticPhasers(const std::vector<StmtPtr>& stmts, const std:
     std::vector<const std::vector<StmtPtr>*> chain;
     t_spParams.clear();
     for (auto& s : stmts) spWalkStmt(s.get(), chain, recs);
+    recs.erase(std::remove_if(recs.begin(), recs.end(), [](const StaticPhaserRec& r) { return r.constant; }), recs.end());
     if (recs.empty()) return;
     // A MAINLINE variable declared bare (`my $hist;`) is pre-declared before
     // any of this runs, and its declaration does not reset what a phaser put
@@ -1229,25 +1321,14 @@ void Interpreter::runStaticPhasers(const std::vector<StmtPtr>& stmts, const std:
         std::set<std::string> ment;
         if (r.blk) collectMentionedB(r.blk, ment);
         else for (auto& st : r.be->body) collectMentionedS(st.get(), ment);
-        std::set<std::string> declared, initialized;
+        std::set<std::string> declared;
         for (auto* scope : r.chain) {
             std::vector<const VarExpr*> decls;
             spDeclaredIn(*scope, decls);
             for (auto* v : decls) declared.insert(v->name);
             if (auto pi = t_spParams.find(scope); pi != t_spParams.end()) for (auto* p : pi->second) declared.insert(p->name);
-            // a variable its scope INITIALIZES (`my $foo = 42`) keeps the phaser
-            // in place: what reads it later (a `constant`, evaluated at compile
-            // time in Rakudo) would see the initializer where it should see the
-            // phaser's value
-            for (auto& st : *scope)
-                if (st && st->kind == NK::ExprStmt) {
-                    const Expr* e = static_cast<const ExprStmt*>(st.get())->e.get();
-                    if (e && e->kind == NK::Assign && static_cast<const Assign*>(e)->target &&
-                        (static_cast<const Assign*>(e)->op == "=" || static_cast<const Assign*>(e)->op == ":=") &&
-                        static_cast<const Assign*>(e)->target->kind == NK::VarExpr &&
-                        static_cast<const VarExpr*>(static_cast<const Assign*>(e)->target.get())->declare)
-                        initialized.insert(static_cast<const VarExpr*>(static_cast<const Assign*>(e)->target.get())->name);
-                }
+            // (one its scope INITIALIZES, `my $foo = 42`, too: a constant around it
+            // reads what the phaser left, and the initializer then sets it afresh)
         }
         {   // no EVAL, and no routine the enclosing scopes declare
             std::set<std::string> calls;
@@ -1264,7 +1345,6 @@ void Interpreter::runStaticPhasers(const std::vector<StmtPtr>& stmts, const std:
             if (n.size() < 2 || !std::strchr("$@%", n[0])) continue;
             if (!(nameLetterAt(n, 1) || n[1] == '_')) continue;   // $*x, $!x, $/, $_ …
             if (n == "$_") continue;
-            if (initialized.count(n) && r.kind != "INIT") return true;   // an INIT's value is then wiped, as in Rakudo
             if (declared.count(n)) continue;
             if (unitIsLive && unitEnv && unitEnv->find(n)) continue;
             if ((unitBare.count(n) || (r.kind == "INIT" && init.count(n))) && unitEnv->find(n)) continue;

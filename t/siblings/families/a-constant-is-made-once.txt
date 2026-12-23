@@ -1,0 +1,41 @@
+# Class: a `constant` is made once, when its code is compiled, wherever it stands.
+=== side-effect-count
+my $i = 0; sub f { constant $x = ++$i; $x }; say f() for ^3; say "i=$i"
+=== init-before-calls
+sub f { constant $x = do { print 'init '; 42 }; $x }; print 'call '; print f() for ^3; say ''
+=== in-a-loop-block
+for ^3 { constant X = do { print 'init '; 7 }; print X }; say ''
+=== in-a-method
+class C { method m { constant T = do { print 'init '; (1..5).sum }; T } }; my $c = C.new; print $c.m for ^3; say ''
+=== a-parameter
+sub f($n) { constant $x = $n; $x }; say f(1).raku; say f(2).raku
+=== same-object
+sub f { constant O = Array.new(1, 2); O }; say f() =:= f(); f().push(3); say f()
+=== nested-routines
+sub o { sub i { constant K = do { print 'init '; 3 }; K }; i() + i() }; say o() + o()
+=== never-called
+sub f { constant K = do { print 'init '; 3 }; K }; say 'end'
+=== uses-an-earlier-constant
+sub f { constant A = 2; constant B = A * do { print 'init '; 3 }; B }; say f() + f()
+=== list-and-hash
+sub f { constant @l = do { print 'init '; 1, 2 }; constant %h = a => 1; @l.elems + %h<a> }; say f() + f()
+=== uses-a-routine
+sub helper { print 'help '; 5 }; sub f { constant H = helper(); H }; say f() + f()
+=== in-a-closure
+my @c = (1..3).map: -> $n { sub { constant Q = do { print 'init '; 4 }; Q + $n } }; say @c.map({ $_() })
+=== in-a-pointy-block-and-if
+my $b = -> $x { constant Z = do { print 'init '; 1 }; Z + $x }; say $b(1), $b(2); if 1 { constant W = 5; say W }
+=== recursion
+sub r($n) { constant S = do { print 'init '; 1 }; $n ?? S + r($n - 1) !! 0 }; say r(4)
+=== every-sigil
+sub f { constant $s = 'a'; constant @l = 1, 2; constant %h = a => 1; constant &g = { 9 }; "$s @l[] %h<a> " ~ g() }; say f(); say f()
+=== stays-constant
+sub f { constant $c = 5; my $r = try { $c = 6; 1 }; ($c, $r // 'refused') }; say f(); say f()
+=== in-threads
+sub f { constant T = 11; T }; say await((^4).map({ start f() })).sum
+=== in-an-eval
+say EVAL 'sub q { constant W = 4; W }; q() + q()'
+=== names-declared-around-it
+{ enum F::B <c d>; my constant Y = F::B::c; say Y === F::B::c }; { class Q { has $.n }; constant Z = Q.new(n => 3); say Z.n }
+=== after-a-begin
+{ my $foo = 42; BEGIN { $foo = 23 }; constant T = $foo; say T, ' ', $foo }

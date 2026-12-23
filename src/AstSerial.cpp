@@ -426,7 +426,7 @@ template <class IO> void visit(IO& io, VarExpr& n)  {
     // became a package symbol, `my ::foo $x` held Any, and a bare `my S $s`
     // of a subset with no type object to start from held one
     F(io, d.declSmiley); F(io, d.declCoerceFrom); F(io, d.stateInParens);
-    F(io, d.declMyConstant); F(io, d.declStubType); F(io, d.declBare);
+    F(io, d.declMyConstant); F(io, d.declInCode); F(io, d.declStubType); F(io, d.declBare);
     // …and a use's of its declaration's `:D`/`:U` and `where`, which a routine
     // compiled from here checks its stores by
     F(io, d.readSmiley); ioSharedExpr(io, d.readWhereOwn);

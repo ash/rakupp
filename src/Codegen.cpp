@@ -5305,10 +5305,10 @@ struct Codegen {
             for (auto& it : static_cast<ListExpr*>(tgt)->items) checkWritable(it.get());
         if (tgt->kind == NK::VarExpr && static_cast<VarExpr*>(tgt)->declare) { // `my $x = ..`
             auto* dv = static_cast<VarExpr*>(tgt);
-            refuseDeclTraits(dv);
-            // a routine's `constant X = …` may be named where only the runtime looks — `Buf[X]`, a type's
-            // argument — and a native local is not there (a top level's is a global it finds)
-            if (dv->d().declScope == "constant" && !atTopLevel_ && !dv->name.empty() && !std::strchr("$@%&", dv->name[0]))
+            refuseDeclTraits(dv); if (dv->d().declScope == "constant") readonlyVars_.insert(dv->name);   // (a write to one is refused where it runs)
+            // a routine's `constant X = …` may be named where only the runtime looks (`Buf[X]`), and is made once: all but `$X = LITERAL`
+            if (dv->d().declScope == "constant" && ((!atTopLevel_ && !dv->name.empty() && !std::strchr("$@%&", dv->name[0])) ||
+                (dv->d().declInCode && !(a->value && a->value->kind <= NK::BoolLit && a->value->kind != NK::InterpStr))))
                 unsupported("a constant inside a routine or block");
             // `my $b := $q` / `my @a := @b` alias a container, which a C++ local
             // cannot: as a copy, a later write to $q (or a push to @b) did not

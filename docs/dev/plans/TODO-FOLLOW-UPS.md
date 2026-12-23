@@ -917,7 +917,7 @@ moves to [TODO.md](TODO.md).
   # lib/M.rakumod: unit module M; constant DATA is export = 'data.txt'.IO.slurp;
   use M; say DATA;                       # the binary reads data.txt at start
   class C { constant X = 'data.txt'.IO.slurp }   # so does this one
-  sub f { constant Y = 'data.txt'.IO.slurp; Y }  # and this, at each call
+  sub f { constant Y = 'data.txt'.IO.slurp; Y }  # and this, once at start
   ```
 
   Rakudo's precompiled module keeps all three. computeCompileTimeValues

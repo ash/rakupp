@@ -4102,6 +4102,8 @@ public:
     std::unordered_map<const void*, std::shared_ptr<Env>> staticEnvs_;
     std::unordered_set<const void*> staticSeeded_;
     std::unordered_map<const void*, Value> staticPhaserVal_;
+    void bindNestedConstants(Stmt* s, const std::shared_ptr<Env>& unitEnv);
+    bool nestedConstant(Assign* a, bool sink, Value& out);
     void runStaticPhasers(const std::vector<StmtPtr>& stmts, const std::shared_ptr<Env>& unitEnv, bool unitIsLive);
     void seedStaticScope(const void* key, Env* env);
     std::string subsetTypeOfVar(const std::string& nm); // the SUBSET a `my Even $x` was declared with, or ""

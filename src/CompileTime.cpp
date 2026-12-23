@@ -105,6 +105,7 @@ struct CtWalk {
     std::vector<StmtPtr*> topBegins;
     std::vector<Block*> nestedBegins;
     int line = 0;                    // the statement's, for a node that has none
+    std::set<std::string>* names = nullptr;   // set: the bare names mentioned go here, and no site ends the walk
 
     void program(Program& p) { for (auto& s : p.stmts) stmt(s, true); }
     void body(std::vector<StmtPtr>& v) { for (auto& s : v) stmt(s, false); }
@@ -113,8 +114,18 @@ struct CtWalk {
         Expr* e = ep.get();
         if (!e) return;
         const int at = e->line ? e->line : line;
-        if (Assign* a = constDecl(e)) { sites.push_back({'C', at, &a->value, a, nullptr, plainLiteral(a->value.get())}); return; }
-        if (isBeginValue(e)) {
+        if (names) {
+            if (e->kind == NK::NameTerm) {
+                auto* n = static_cast<NameTerm*>(e);
+                names->insert(n->name);
+                for (size_t i = 0, j; i < n->ofType.size(); i = j + 1) {   // (`Array[Foo,Bar]`)
+                    j = std::min(n->ofType.find_first_of(",[]() ", i), n->ofType.size());
+                    if (j > i) names->insert(n->ofType.substr(i, j - i));
+                }
+            }
+        }
+        else if (Assign* a = constDecl(e)) { sites.push_back({'C', at, &a->value, a, nullptr, plainLiteral(a->value.get())}); return; }
+        if (!names && isBeginValue(e)) {
             auto* u = static_cast<Unary*>(e);
             sites.push_back({'B', at, &ep, u, u->op == "do" ? u->operand.get() : nullptr, false});
             return;
@@ -156,6 +167,11 @@ struct CtWalk {
         }
     }
 };
+
+} // namespace
+// Every bare name (a type, a constant, an enum's value) the expression mentions
+void bareNamesIn(ExprPtr& e, std::set<std::string>& out) { CtWalk w; w.names = &out; w.expr(e); }
+namespace {
 
 // The unit's own variables: what a top-level `my`/`our` declares, and a
 // top-level `BEGIN my $x = …` (a `&` one too: set, it holds code, and keeps

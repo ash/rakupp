@@ -13094,6 +13094,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                 signed char cls = 0;
                 // `my $x = f() // next`: no lane — the full path guards the store, so the `next` need not throw (coopStoreShape)
                 if (coopStoreShape(a)) {}
+                else if (a->target && a->target->kind == NK::VarExpr && static_cast<VarExpr*>(a->target.get())->d().declInCode) cls = 25;
                 else if (a->target && a->target->kind == NK::VarExpr && !a->userOp && opEq(a->op, "=") &&
                          (cls = plainDeclLane(static_cast<VarExpr*>(a->target.get()), a->value.get())) != 0)
                     {}   // 6, 16 for a method call on the right, 17 for `my Int $x`
@@ -13141,6 +13142,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                 if ((sv == 7 && packedElemStore(a, out)) || (a->op.size() == 1 ? elemStoreLane(a, out, sink) : elemOpLane(a, out, sink))) return sink ? Value::any() : out;
             }
             else if (sv == 24) { if (Value* slot = hashAssignLane(a)) return slotOut(slot, sink); }
+            else if (sv == 25) { Value out; if (nestedConstant(a, sink, out)) return out; }
             else if (sv == 8) {
                 // (null: nothing was evaluated, and the full path below decides)
                 if (Value* slot = attrAssignLane(a)) {
