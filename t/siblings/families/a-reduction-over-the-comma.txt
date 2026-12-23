@@ -1,0 +1,21 @@
+# Class: `[Z,]`, `[X,]`, `[,]` and `[R,]` reduce with the comma, as `[Z]` and `[X]` do.
+=== zip
+say [Z] (1, 2), (3, 4); say [Z,] (1, 2), (3, 4)
+=== cross
+say [X] (1, 2), (3, 4); say [X,] (1, 2), (3, 4)
+=== plain
+say [,] 1, 2, 3; say ([,] 1, 2, 3).raku
+=== reversed
+say [R,] 1, 2, 3; say [RZ,] (1, 2), (3, 4)
+=== three
+say [Z,] (1, 2), (3, 4), (5, 6); say [X,] (1, 2), (3, 4), (5, 6)
+=== called
+say [Z,]((1, 2), (3, 4)); my @a = (1, 2), (3, 4); say [Z,] @a; say [Z,] @a[0], @a[1]
+=== triangular
+say [\,] 1, 2, 3; say [\Z,] (1, 2), (3, 4)
+=== infix
+say (1, 2) Z, (3, 4); say (1, 2) X, (3, 4); say (1, 2) RZ, (3, 4)
+=== still-an-array
+constant K = 3; say [K,].raku; my \z = 4; say [z,].raku; say [Int,].raku
+=== with-op
+say [Z+] (1, 2), (3, 4); say [Z=>] <a b>, (1, 2)

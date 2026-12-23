@@ -3799,10 +3799,12 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
         // the LIST infixes (`X~`, `Z~`, `minmax`) scan as the reduction of each
         // PREFIX, a lone list in a prefix standing for its own elements (the
         // one-argument rule): [\X~](<a b c>, <1 2 3>) is (("abc",), <a1 … c3>)
-        if (op == "minmax" || (op.size() > 1 && (op[0] == 'X' || op[0] == 'Z') &&
-                               !ascii::isalnum((unsigned char)op[1]))) {
+        // (`[\RZ]` takes the growing prefixes of the ORIGINAL list, as `[\R,]` does)
+        if (op == "minmax" || op == "X" || op == "Z" ||
+            (op.size() > 1 && (op[0] == 'X' || op[0] == 'Z') && !ascii::isalnum((unsigned char)op[1]))) {
             for (size_t k = 0; k < items.size(); k++) {
-                ValueList pre(items.begin(), items.begin() + k + 1);
+                ValueList pre(revMeta && op.size() == 1 ? items.end() - k - 1 : items.begin(),
+                              revMeta && op.size() == 1 ? items.end() : items.begin() + k + 1);
                 if (pre.size() == 1 && pre[0].t == VT::Array && pre[0].arr()) pre = pre[0].flatten();
                 out.arr()->push_back(applyReduce(op, pre));
             }

@@ -8714,7 +8714,7 @@ ExprPtr Parser::parsePrimary() {
                 // ONLY as the run's FIRST token: `[-x]` is an array literal and `[:!a]` a pair.
                 int j = 2;
                 while (peek(j).text != "]" && !peek(j).spaceBefore &&
-                       (peek(j).kind == Tok::Op ||
+                       (peek(j).kind == Tok::Op || (j == 2 && identReduce && peek(j).kind == Tok::FatArrow) ||   // (`[Z=>]`)
                         (peek(j).kind == Tok::Ident && !peek(j).text.empty() &&
                          ascii::islower((unsigned char)peek(j).text[0]) &&
                          j == 2 && peek(1).kind == Tok::Op && peek(1).text == "!"))) j++;
@@ -8856,6 +8856,20 @@ ExprPtr Parser::parsePrimary() {
                     advance(); // ]
                     auto u = std::make_unique<Unary>();
                     u->op = "[\\" + innerOp + "]";
+                    u->operand = reduceOperand();
+                    return u;
+                }
+            }
+            // …and `[Z,]`, `[X,]`, `[\Z,]`: what a zip or a cross makes of its items
+            // unless told otherwise, so `[Z]`
+            {
+                const int m = peek(1).kind == Tok::Op && peek(1).text == "\\" ? 2 : 1;
+                if (peek(m).kind == Tok::Ident && peek(m).text.find_first_not_of("RZX") == std::string::npos &&
+                    peek(m).text.find_first_of("ZX") != std::string::npos &&
+                    peek(m + 1).kind == Tok::Comma && peek(m + 2).kind == Tok::RBracket) {
+                    auto u = std::make_unique<Unary>();
+                    u->op = (m == 2 ? "[\\" : "[") + peek(m).text + "]";
+                    for (int k = 0; k < m + 3; k++) advance();
                     u->operand = reduceOperand();
                     return u;
                 }
