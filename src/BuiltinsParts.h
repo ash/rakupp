@@ -154,6 +154,21 @@ struct SpawnStdio {
 // re-enter the interpreter and run a `whenever` block.
 using ChildChunkSink = std::function<void(bool isErr, const char* data, size_t n)>;
 
+// Who reads a child's captured streams (0 stdout, 1 stderr): shared by the
+// worker that drains them and by the taps and descriptor claims the program
+// makes meanwhile (ProcStreams.cpp).
+struct StreamHold {
+    std::mutex m;
+    int fds[2] = {-1, -1};            // the read ends, while they are open
+    bool tapped[2] = {false, false}, claimed[2] = {false, false};
+    // Is the stream to be left unread for now? `mine` turns false when the
+    // descriptor is the program's for good: not to be closed by the worker.
+    bool leaves(int which, int fd, bool childGone, bool& mine);
+    void closing(int which);          // the worker closes it: no claim from here on
+    int claim(int which);             // the descriptor, or -1
+    void tap(int which);
+};
+
 // A started-but-unreaped child.
 struct SpawnedChild {
     long long pid = 0; // 0 = the spawn failed
@@ -170,6 +185,7 @@ struct SpawnedChild {
     bool reaped = false;                   // the zombie sweep already waitpid()ed it…
     int rawStatus = 0;                     // …and this is the status it collected
     bool ownPgroup = false;                // setpgid'd, so -pid names its group (see below)
+    std::shared_ptr<StreamHold> hold;      // a Proc::Async's: streams nobody reads yet stay in their pipes
 #endif
 };
 

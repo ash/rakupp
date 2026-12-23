@@ -742,18 +742,30 @@ static void spawnChildFinish(SpawnedChild& sc, double timeoutSec,
     int fd = sc.outFd, efd = sc.errFd;
     bool oEof = (fd < 0), eEof = (efd < 0);
     bool abandoned = false;
+    int nap = 1;   // (while a stream is left unread, its tap and the child's end are looked for)
     while (!oEof || !eEof) {
         struct pollfd pfds[2]; int nf = 0;
-        if (!oEof) { pfds[nf] = {fd, POLLIN, 0}; nf++; }
-        if (!eEof) { pfds[nf] = {efd, POLLIN, 0}; nf++; }
-        poll(pfds, nf, 50);
-        if (!oEof) for (;;) {
+        bool leaveO = false, leaveE = false, mine = true;
+        if (sc.hold) {
+            if (!oEof && (leaveO = sc.hold->leaves(0, fd, sc.reaped, mine)) && !mine) { oEof = true; fd = -1; }
+            if (!eEof && (leaveE = sc.hold->leaves(1, efd, sc.reaped, mine)) && !mine) { eEof = true; efd = -1; }
+            if (oEof && eEof) break;
+        }
+        if (!oEof && !leaveO) { pfds[nf] = {fd, POLLIN, 0}; nf++; }
+        if (!eEof && !leaveE) { pfds[nf] = {efd, POLLIN, 0}; nf++; }
+        poll(pfds, nf, leaveO || leaveE ? nap : 50);
+        if (leaveO || leaveE) {
+            nap = std::min(nap * 2, 10);
+            int st = 0; pid_t r = sc.reaped ? 0 : waitpid(pid, &st, WNOHANG);
+            if (r == pid || (r < 0 && errno == ECHILD)) { sc.reaped = true; sc.rawStatus = r == pid ? st : 0; }
+        }
+        if (!oEof && !leaveO) for (;;) {
             ssize_t n = read(fd, buf, sizeof buf);
             if (n > 0) { out.append(buf, (size_t)n); deliver(false, buf, (size_t)n); continue; }
             if (n == 0) oEof = true;
             break;
         }
-        if (!eEof) for (;;) {
+        if (!eEof && !leaveE) for (;;) {
             ssize_t n = read(efd, buf, sizeof buf);
             if (n > 0) { if (errOut) errOut->append(buf, (size_t)n); deliver(true, buf, (size_t)n); continue; }
             if (n == 0) eEof = true;
@@ -812,6 +824,7 @@ static void spawnChildFinish(SpawnedChild& sc, double timeoutSec,
     }
     else { while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {} } // reap; retry on EINTR
     if (!timedout && !abandoned) exitCode = procStatusFold(status); // 256+N for a signal; the stores split it
+    if (sc.hold) { sc.hold->closing(0); sc.hold->closing(1); }
     if (fd >= 0) close(fd);
     if (efd >= 0) close(efd);
 #endif
@@ -1881,10 +1894,11 @@ void Interpreter::runProcPromise(Value& promise, double timeoutSec) {
             if (t == proc.hash()->end() || !t->second.arr() || t->second.arr()->empty())
                 (*proc.hash())[std::string("ended-") + k] = Value::boolean(true);
         }
+        (*proc.hash())["streams-ended"] = Value::boolean(true);
         outTaps = viewTaps("taps");
         errTaps = viewTaps("taps-err");
     }
-    procReadySettle(proc, /*final=*/true);
+    procReadySettle(proc, /*final=*/true); procDescriptorSettle(proc);
     finishTaps("taps", outTaps);
     finishTaps("taps-err", errTaps);
     {

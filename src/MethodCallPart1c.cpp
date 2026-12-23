@@ -1574,17 +1574,10 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
         }
     }
     // `$proc.stdout.native-descriptor` — a Promise of the descriptor the
-    // stream travels on. An uncaptured stream is the child's inherited copy of
-    // OURS, so that is the answer: 1 for stdout, 2 for stderr.
+    // stream travels on: our end of the child's pipe
     if (inv.t == VT::Hash && inv.hashKind == "Supply" && inv.hash() && inv.hash()->count("proc") &&
         m == "native-descriptor") {
-        auto ps = std::make_shared<PromiseState>();
-        Value p = Value::makeHash(); p.hashKind = "Promise"; p.extM() = ps;
-        const bool err = inv.hash()->count("stream") && (*inv.hash())["stream"].toStr() == "stderr";
-        ps->done = true; ps->result = Value::integer(err ? 2 : 1);
-        (*p.hash())["status"] = Value::str("Kept");
-        (*p.hash())["result"] = ps->result;
-        return p;
+        return procDescriptor((*inv.hash())["proc"], inv.hash()->count("stream") && (*inv.hash())["stream"].toStr() == "stderr");
     }
     if (inv.t == VT::Hash && inv.hashKind == "Proc::Async") {
         // From .start on, the process's worker (runProcPromise) writes this
@@ -1734,6 +1727,15 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
 #endif
                 if (sc.pid) {
                     (*inv.hash())["pid"] = Value::integer(sc.pid);
+#if !defined(_WIN32)
+                    if (sc.outFd >= 0 || sc.errFd >= 0) {   // a stream nobody has tapped stays in its pipe
+                        sc.hold = std::make_shared<StreamHold>();
+                        sc.hold->fds[0] = sc.outFd; sc.hold->fds[1] = sc.errFd;
+                        sc.hold->tapped[0] = tapped("taps"); sc.hold->tapped[1] = tapped("taps-err");
+                        Value hv = Value::makeHash(); hv.extM() = sc.hold;
+                        (*inv.hash())["stream-hold"] = hv;
+                    }
+#endif
                     long long tok;
                     { std::lock_guard<std::mutex> lk(g_spawnedM);
 #if !defined(_WIN32)
@@ -1767,7 +1769,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             // whoever waits for `.ready` goes on from here, and a `.then` of it
             // runs: outside the process's lock, which that code may want
             releaseProc();
-            procReadySettle(inv);
+            procReadySettle(inv); procDescriptorSettle(inv);
             if (spawned) {
                 Value lazyP = pr;
                 Value drive; drive.t = VT::Code; drive.setCode(makePayload<Callable>());

@@ -467,6 +467,7 @@ void Interpreter::checkAttrParamStore(Value& v, const Value& self, const std::st
 // reads the stream flavour and the :done/:quit callbacks from it (TAP relays
 // stderr with `.act({…}, :done({…}), :quit({…}))`, which used to lose both).
 std::string procSpawnMissing(const Value& proc);
+void procStreamTapped(const Value& proc, int which);   // (ProcStreams.cpp)
 void Interpreter::registerProcStreamTap(const Value& inv, Value cb, Value done, Value quit) {
     if (!(inv.t == VT::Hash && inv.hash() && inv.hash()->count("proc"))) return;
     Value proc = (*inv.hash())["proc"];
@@ -606,6 +607,8 @@ void Interpreter::registerProcStreamTap(const Value& inv, Value cb, Value done, 
         ParStripe g(*this, proc.hash());
         if (!proc.hash()->count(key)) (*proc.hash())[key] = Value::array();
         (*proc.hash())[key].arr()->push_back(rec);
+        if (merged) procStreamTapped(proc, 1);
+        procStreamTapped(proc, std::string(key) == "taps-err");
         if (merged) {
             if (!proc.hash()->count("taps-err")) (*proc.hash())["taps-err"] = Value::array();
             (*proc.hash())["taps-err"].arr()->push_back(rec2);
@@ -7933,6 +7936,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     // IO::Socket::INET connection/listener methods.
     if (inv.t == VT::Hash && inv.hashKind == "Socket") {
         int fd = (int)(*inv.hash())["fd"].toInt();
+        if (m == "native-descriptor") return Value::integer(fd);
         if (m == "accept") {
             bool p = gilPark(); int cfd = ::accept(fd, nullptr, nullptr); gilUnpark(p);
             if (cfd < 0) return Value::nil();

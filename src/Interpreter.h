@@ -5471,6 +5471,8 @@ public:
     // Settle the promise a Proc::Async's `.ready` gave out from what is known
     // of the process now; `final`: the spawn has been tried, no PID will come.
     void procReadySettle(const Value& proc, bool final = false);
+    Value procDescriptor(const Value& proc, bool err);   // `$proc.stdout.native-descriptor` (ProcStreams.cpp)
+    void procDescriptorSettle(const Value& proc);
     // `.then` on an anyof/allof: run `fn` once the combinator settles, at once
     // if it already has (see the definition for how the members are watched).
     void thenCombinator(const Value& combo, std::function<void()> fn);

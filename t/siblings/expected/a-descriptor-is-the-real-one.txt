@@ -1,0 +1,31 @@
+=== sockets
+| True
+| True
+| TrueTrue
+| 3 3
+| True
+[exit 0]
+=== process-stream
+| Promise Planned
+| True
+| done
+[exit 0]
+=== process-stream-read
+| 6
+| "hello\n"
+| done
+[exit 0]
+=== both-streams
+| True True True
+| err
+[exit 0]
+=== tapped-stream
+| True
+| tapped
+[exit 0]
+=== after-the-start
+| X::Proc::Async::TapBeforeSpawn
+[exit 0]
+=== tapped-late
+| late
+[exit 0]

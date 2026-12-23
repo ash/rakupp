@@ -1,0 +1,15 @@
+# Class: `native-descriptor` answers the descriptor the handle, socket or process stream really has.
+=== sockets
+my $l = IO::Socket::INET.new(:listen, :localhost<127.0.0.1>, :localport(0)); say $l.native-descriptor ~~ Int; say $l.native-descriptor > 2; my $c = IO::Socket::INET.new(:host<127.0.0.1>, :port($l.localport)); my $a = $l.accept; say $c.native-descriptor > 2, $a.native-descriptor > 2; say set($l, $c, $a).elems, ' ', ($l, $c, $a).map(*.native-descriptor).unique.elems; say ?IO::Socket::INET.^find_method('native-descriptor')
+=== process-stream
+my $p = Proc::Async.new('echo', 'hi'); my $s = $p.stdout; my $d = $s.native-descriptor; say $d.^name, ' ', $d.status; my $r = $p.start; say (await $d) > 2; await $r; say 'done'
+=== process-stream-read
+use NativeCall; sub c_read(int32, Buf, size_t --> ssize_t) is native is symbol('read') { * }; my $p = Proc::Async.new('echo', 'hello'); my $s = $p.stdout(:bin); my $r = $p.start; my $fd = await $s.native-descriptor; my $b = Buf.allocate(100); my $n = c_read($fd, $b, 100); say $n; say $b.subbuf(0, max($n, 0)).decode.raku; await $r; say 'done'
+=== both-streams
+my $q = Proc::Async.new('sh', '-c', 'echo out; echo err >&2'); my $o = $q.stdout(:bin); my $e = $q.stderr; my $got = ''; $e.tap({ $got ~= $_ }); my $w = $q.start; my $of = await $o.native-descriptor; my $ef = await $e.native-descriptor; say $of > 2, ' ', $ef > 2, ' ', $of != $ef; await $w; print $got
+=== tapped-stream
+my $t = Proc::Async.new('echo', 'tapped'); my $s = $t.stdout; $s.tap({ print $_ }); my $r = $t.start; say (await $s.native-descriptor) > 2; await $r
+=== after-the-start
+my $z = Proc::Async.new('true'); await $z.start; say (try $z.stdout.native-descriptor) // $!.^name
+=== tapped-late
+my $p = Proc::Async.new('echo', 'late'); my $s = $p.stdout; my $r = $p.start; sleep 0.2; my $g = ''; $s.tap({ $g ~= $_ }); await $r; print $g
