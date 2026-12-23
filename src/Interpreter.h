@@ -4904,6 +4904,8 @@ public:
     std::string qualifyDeclType(const std::string& t, const std::string& inPkg = "") {
         if (t.empty()) return t;
         if (t.find("::") != std::string::npos) return t;
+        // (a package's own subset, though another package has one of that name)
+        if (!inPkg.empty() && !subsets_.empty() && subsets_.count(t) && subsets_.count(inPkg + "::" + t)) return inPkg + "::" + t;
         if (classes_.count(t) || subsets_.count(t)) return t;  // an exact name still wins
         // the DECLARING type first (a method of `unit class RetUse` sees
         // RetUse::Line), then the enclosing package prefix

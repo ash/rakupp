@@ -1,0 +1,24 @@
+# Class: a type's short name in a package means that package's type, enum and subset included, though
+# another package has one of the same name.
+=== enum-return
+module G { enum Color <White Black>; sub c(Int $p --> Color) is export { $p ?? Black !! White } }; module P { class Color { } }; import G; say c(0).raku
+=== enum-param
+module G { enum Color <White Black>; our sub t(Color $c) { $c.key } ; our sub m { t(Black) } }; module P { class Color { } }; say G::m()
+=== enum-class-first
+module P { class Color { has $.v = 3 }; our sub mk(--> Color) { Color.new } }; module G { enum Color <White Black>; our sub c(--> Color) { Black } }; say G::c(); say P::mk().v
+=== enum-attribute
+module G { enum Color <White Black>; class Piece { has Color $.c = Black } }; module P { class Color { } }; say G::Piece.new.c, G::Piece.new(c => G::White).c
+=== enum-variable-and-smartmatch
+module G { enum Color <White Black>; our sub v { my Color $c = White; $c ~~ Color } }; module P { class Color { }; our sub v { my Color $c = Color.new; $c ~~ Color } }; say G::v(), P::v()
+=== enum-multi
+module G { enum Color <White Black>; multi sub k(Color $c) { 'enum' }; multi sub k($c) { 'any' }; our sub r { k(Black) ~ k(1) } }; module P { class Color { } }; say G::r()
+=== two-enums
+module A { enum Color <White Black>; our sub c(--> Color) { Black } }; module B { enum Color <Red Blue>; our sub c(--> Color) { Blue } }; say A::c(), B::c(), A::c() ~~ A::Color, A::c() ~~ B::Color
+=== subset-and-class
+module A { subset Small of Int where * < 5; our sub s(Int $x --> Small) { $x } }; module B { class Small { } }; say A::s(3); say (try A::s(9)) // 'refused'
+=== two-subsets
+module A { subset Small of Int where * < 5; our sub s(Int $x --> Small) { $x } }; module B { subset Small of Str where *.chars < 3; our sub s(Str $x --> Small) { $x } }; say A::s(3), B::s('ab'); say (try A::s(9)) // 'refused', (try B::s('abcd')) // 'refused'
+=== refused-still
+module G { enum Color <White Black>; our sub c($p --> Color) { $p } }; module P { class Color { } }; say (try G::c(P::Color.new)) // 'refused'; say (try G::c(3)) // 'refused'; say G::c(G::Black)
+=== top-level-enum
+enum Color <White Black>; sub c(--> Color) { Black }; module P { class Color { }; our sub c(--> Color) { Color.new } }; say c(); say P::c().^name

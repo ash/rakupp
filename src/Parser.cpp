@@ -9304,7 +9304,7 @@ ExprPtr Parser::parsePrimary() {
             // after `class A::B` is not one, A::B having declared the package
             if (!t.flag && !name.empty() && ascii::isupper((unsigned char)name[0]) &&
                 name.find("::") == std::string::npos && peek().kind != Tok::FatArrow &&
-                !declClassDecls_.count(name) && !earlyTypeUse_.count(name) &&
+                !declClassDecls_.count(name) && !earlyTypeUse_.count(name) && !declTypeNames_.count(name) &&
                 [&] { auto it = declTypeNames_.lower_bound(name + "::"); return it == declTypeNames_.end() || it->rfind(name + "::", 0) != 0; }())
                 earlyTypeUse_[name] = t.line;
             // A slang's sigilless variable (Slang::Emoji's 👍, flagged by the lexer's

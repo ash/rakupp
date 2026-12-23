@@ -82,6 +82,20 @@ moves to [TODO.md](TODO.md).
   search found nothing until 0e44c5a6 made a user group list the engine's
   candidates too. Done when B is refused as in Rakudo and b-count is 9;
   size it with the TODO.md item, which is the same chain.
+- [ ] **Two enums of one short name are one type** (found 2026-12-23 fixing
+  issue #319). An enum's value carries the name it was declared with, without
+  its package, so the smartmatch cannot tell two of them apart:
+
+  ```raku
+  module A { enum Color <White Black>; our sub c { Black } }
+  module B { enum Color <Red Blue> }
+  say A::c() ~~ B::Color;                                # True, Rakudo False
+  ```
+
+  `enumPairs_` is keyed the same way, so the second declaration also replaces
+  the first one's pair list. Done when an enum's identity is its qualified name
+  and only what is shown is short; sibling probe
+  a-return-type-named-in-its-package/two-enums.
 - [ ] **A constant's initializer calls a routine declared below it** (found
   2026-10-29 fixing issue #196, f303f0c0; on v5.5.0 too):
 

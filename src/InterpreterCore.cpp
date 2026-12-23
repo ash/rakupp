@@ -9659,6 +9659,20 @@ Value Interpreter::checkRetType(const Callable& c, Value v) {
     // RetUse` whose `--> Line` means RetUse::Line cannot be resolved at
     // declaration time, because the class registers its methods before its
     // nested declarations run. At the call everything is registered.
+    // …and an ENUM the routine's own scope has under that name is what it means,
+    // whatever class another package gave the name to
+    if (!enumPairs_.empty() && c.closure && v.t != VT::Nil && !(v.t == VT::Hash && v.hashKind == "Failure")) {
+        const std::string en = retTypeName(c.cold().retType);
+        const Value* tv = enumPairs_.count(en) && !classes_.count(en) ? c.closure->find(en) : nullptr;
+        if (tv && tv->t == VT::Array && !tv->enumType().empty() && tv->enumName().empty()) {
+            const char sm = retTypeSmiley(c.cold().retType);
+            const bool type = v.t == VT::Array && v.enumName().empty();   // (the enum itself, undefined)
+            if (v.enumType() == tv->enumType() && !(sm == 'D' && type) && !(sm == 'U' && !type)) return v;
+            throwTypedV("X::TypeCheck::Return", {{"got", v}, {"expected", *tv}},
+                        "Type check failed for return value; expected " + en + (sm ? std::string(":") + sm : "") +
+                        " but got " + v.typeName() + " (" + typeCheckRepr(v) + ")");
+        }
+    }
     std::string retName = resolveClassAlias(qualifyDeclType(c.cold().retType, c.ci().pkg));
     // A `constant` bound to a type object NAMES a type: `my constant DH = Pointer;
     // sub get_dh2048() returns DH {…}`. Nothing registers such a name as a class,
