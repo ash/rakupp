@@ -1,0 +1,7 @@
+# Class: many gathers may be suspended at once, each on a stack of its own, and deep recursion inside one is refused, not fatal.
+=== many
+my @live; for 1..300 -> $i { my $it = (gather { take $i; take $i * 2 }).iterator; $it.pull-one; @live.push($it) }; say @live.elems; say @live.map(*.pull-one).sum
+=== deep
+sub deep($n) { $n ?? 1 + deep($n - 1) !! 0 }; my $g = gather { take 1; take deep(2000) }; say $g.List
+=== nested
+sub walk($n) { gather { take $n; if $n { take $_ for walk($n - 1) } } }; say walk(20).List

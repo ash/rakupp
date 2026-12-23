@@ -1846,6 +1846,8 @@ void GatherCoro::entry(void* p) {
 static thread_local std::vector<GatherCoro*>* t_gatherGraveyard = nullptr;
 
 static void gatherRun(Interpreter& I, GatherCoro* g) {
+    if (!g->co.prepare())
+        throw RakuError{Value::typeObj("X::AdHoc"), "Cannot start a gather: no address space is left for its stack"};
     gatherSwapIn(I, g->regs);
     g->co.resume();
     gatherSwapOut(I, g->regs);

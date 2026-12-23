@@ -29,6 +29,7 @@
 #  include <windows.h>
 #else
 #  include <sys/mman.h>
+#  include <sys/resource.h>
 #  include <unistd.h>
 #endif
 
@@ -55,6 +56,9 @@ namespace rakupp {
 // inside a gather's block must not hit the recursion guard much earlier than
 // it would outside one. Only the pages actually touched are ever committed.
 static constexpr size_t kReserve = size_t(256) << 20;
+// …and the least a stack is worth having: the recursion guard goes by the size
+// a stack really has (stackUsable), so a small one refuses deep recursion earlier.
+static constexpr size_t kReserveLeast = size_t(2) << 20;
 // A stack the pool hands out again keeps whatever it had committed, so the
 // pool stays small.
 static constexpr size_t kPoolMax = 16;
@@ -319,6 +323,23 @@ static size_t pageSize() {
 }
 static size_t guardSize() { return pageSize() * (pageSize() >= 16384 ? 4 : 16); }  // 64 KiB either way
 
+// What to reserve for one stack. A process whose address space is limited
+// (`ulimit -v`) pays for a reservation as if it were memory, so there a stack
+// takes a small share of the limit, and many can live side by side.
+static size_t stackReserve() {
+    static const size_t bytes = [] {
+#ifdef RLIMIT_AS
+        struct rlimit rl;
+        if (getrlimit(RLIMIT_AS, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY) {
+            const size_t share = (size_t)(rl.rlim_cur / 256) & ~(pageSize() * 16 - 1);
+            return share < kReserveLeast ? kReserveLeast : share > kReserve ? kReserve : share;
+        }
+#endif
+        return kReserve;
+    }();
+    return bytes;
+}
+
 static CoroStack* stackNew() {
     int flags = MAP_PRIVATE | MAP_ANON;
 #ifdef MAP_NORESERVE
@@ -327,12 +348,17 @@ static CoroStack* stackNew() {
 #ifdef MAP_STACK
     flags |= MAP_STACK;
 #endif
-    void* m = mmap(nullptr, kReserve, PROT_READ | PROT_WRITE, flags, -1, 0);
+    size_t size = stackReserve();
+    void* m = mmap(nullptr, size, PROT_READ | PROT_WRITE, flags, -1, 0);
+    while (m == MAP_FAILED && size > kReserveLeast) {   // no room for that much: less
+        size = size / 2 < kReserveLeast ? kReserveLeast : size / 2;
+        m = mmap(nullptr, size, PROT_READ | PROT_WRITE, flags, -1, 0);
+    }
     if (m == MAP_FAILED) return nullptr;
     mprotect(m, guardSize(), PROT_NONE);
     auto* s = new CoroStack;
     s->map = static_cast<char*>(m);
-    s->mapSize = kReserve;
+    s->mapSize = size;
     char* top = s->map + s->mapSize;
     top = reinterpret_cast<char*>(reinterpret_cast<uintptr_t>(top) & ~uintptr_t(15));
     s->sp = coroFreshContext(top, s);
@@ -393,12 +419,7 @@ static CoroStack* stackAcquire() {
         t_pool.free.pop_back();
         return s;
     }
-    CoroStack* s = stackNew();
-    if (!s) {
-        std::fprintf(stderr, "rakupp: cannot allocate a coroutine stack\n");
-        std::abort();
-    }
-    return s;
+    return stackNew();
 }
 // Only a stack parked in the run loop (its coroutine finished) can be reused.
 static void stackRelease(CoroStack* s) {
@@ -436,15 +457,23 @@ void coroRunLoop(CoroStack* s) {
 // ---- Coro ------------------------------------------------------------------
 Coro::~Coro() {
     if (!stack_) return;
-    if (finished_) stackRelease(stack_);
+    if (finished_ || !started_) stackRelease(stack_);
     else stackFree(stack_);   // suspended: its frames are abandoned (see Coro.h)
     stack_ = nullptr;
+}
+
+bool Coro::prepare() {
+    if (!started_ && !stack_) stack_ = stackAcquire();
+    return stack_ != nullptr;
 }
 
 void Coro::resume() {
     if (finished_ || running_) return;
     if (!started_) {
-        stack_ = stackAcquire();
+        if (!prepare()) {
+            std::fprintf(stderr, "rakupp: cannot allocate a coroutine stack\n");
+            std::abort();
+        }
         stack_->current = this;
         started_ = true;
         owner_ = std::this_thread::get_id();
@@ -494,6 +523,7 @@ namespace rakupp {
 struct CoroStack {};
 void coroRunLoop(CoroStack*) {}
 Coro::~Coro() {}
+bool Coro::prepare() { return true; }
 void Coro::resume() { std::fprintf(stderr, "rakupp: no coroutines on this platform\n"); std::abort(); }
 void Coro::yield() {}
 char* Coro::stackTop() const { return nullptr; }

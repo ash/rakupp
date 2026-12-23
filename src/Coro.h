@@ -52,6 +52,9 @@ public:
     Coro(const Coro&) = delete;
     Coro& operator=(const Coro&) = delete;
 
+    // Take the stack the first resume() needs. False when there is no address
+    // space for one, which the caller can still report; resume() cannot.
+    bool prepare();
     // Run until the coroutine calls yield() or its entry returns.
     void resume();
     // From inside the coroutine: back to the resume() that ran it.
