@@ -1,0 +1,11 @@
+# Class: an `&` attribute nobody set holds the Callable type object.
+=== private-and-public
+class H { has &!f; has &.g; has &.h = { 5 }; method f { &!f }; method s { &!f = { 3 }; &!f() } }; my $h = H.new; say $h.f; say $h.f.^name; say $h.g; say $h.g.^name; say $h.h.(); say $h.s; say $h.f.^name; say H.new(:g({ 7 })).g.(); say H.new.f.defined; say H.new.f // 'undef'
+=== typed
+class T { has Callable &.t; has Int &.i }; my $t = T.new; say $t.t.^name; say $t.i.^name
+=== nil-and-bless
+class T { has &.r }; say T.new(:r(Nil)).r.^name; say T.bless.r.^name
+=== inherited-and-composed
+class T { has &.r }; class U is T { }; say U.new.r.^name; role R { has &!z; method z { &!z } }; class V does R { }; say V.new.z.^name
+=== used-as-a-default
+class W { has &.cb; method go { &!cb ?? &!cb() !! 'none' }; method o { (&!cb // { 9 })() } }; say W.new.go; say W.new.o; class X2 { has &.b; has $.n = 2; submethod TWEAK { &!b //= { $!n } } }; say X2.new.b.()

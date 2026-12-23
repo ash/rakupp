@@ -256,10 +256,15 @@ void Interpreter::runBuildChain(ClassInfo* ci, const Value& self, const ValueLis
 // constant) stays with that name. Copying the mark left `C.new(x => v)` and
 // `.clone(x => v)` with an attribute that `$!x = …` could not write.
 extern const std::set<std::string> kQuantHashKinds = {"Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
+// What an `&` attribute holds until something is assigned: the Callable type
+// object, of its return type when it declares one (`has Int &.f`: Callable[Int])
+Value unsetCallable(const ClassAttr& a) {
+    return Value::typeObj(a.type.empty() ? std::string("Callable") : "Callable[" + a.type + "]");
+}
 Value nilResetForAttr(const Value& v, const ClassAttr& a) {
     if (v.t != VT::Nil) { Value r = v; r.readonly = r.immutableBind = false; return r; }
     if (a.sigil == '%') return v;   // `%!h = Nil` is refused, as any lone value is (coerceToSigil)
-    Value d = a.sigil == '&' ? Value::typeObj("Callable") : nominalDeclType(a.type) ? Value::typeObj(a.type) : Value::any();
+    Value d = a.sigil == '&' ? unsetCallable(a) : nominalDeclType(a.type) ? Value::typeObj(a.type) : Value::any();
     if (a.sigil == '@') { Value r = Value::array(); r.arr()->push_back(d); return r; }   // `@!a = Nil` is ONE element, the default
     return d;
 }
@@ -658,7 +663,7 @@ void Interpreter::AttrBuild::level(size_t lvlIx, Pass pass, Scope& sc) {
             // `has Str @.data` silently took Ints (issue #63).
             seed = at.sigil == '@' || at.sigil == '%'
                        ? rtTypedDefault(typeOf(at).c_str(), at.sigil)
-                       : Value::any();
+                       : at.sigil == '&' ? unsetCallable(at) : Value::any();
             if (at.objKeyed && seed.t == VT::Hash) seed.objKeyed = true;
             if (at.sigil == '$' && !at.type.empty()) {
                 if (at.type == "atomicint" || at.type == "byte" ||

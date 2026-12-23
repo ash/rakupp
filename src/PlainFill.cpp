@@ -39,7 +39,9 @@ bool PlainFill::same(const PlainFill& o) const {
 // starts as Any), or an Int or Num literal. Any other default is evaluated in
 // the class's scope with `self` bound, which is runAttrDefaults' to do.
 // …and for a typed attribute (`kind`): its type object, or a literal of that type.
+Value unsetCallable(const ClassAttr& a);   // (Construct.cpp)
 static Value noDefault(const ClassAttr& at, char kind) {
+    if (at.sigil == '&') return unsetCallable(at);
     return kind == 's' ? Value::str("") : kind == 'n' ? Value::number(0) : kind ? Value::typeObj(at.type) : Value::any();
 }
 static bool literalDefault(const ClassAttr& at, char kind, Value& out) {
