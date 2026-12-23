@@ -3034,19 +3034,23 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 if (m == "Seq") { o.s = "Seq"; return o; }
                 return methodCall(o, m, args);
             }
-            if (lazyAsk || (eagerAsk && (m == "list" || m == "List" || m == "Seq" || m == "cache" || m == "flat" || m == "values"))) {
+            const bool down = m == "reverse" && !endless && args.empty();   // (from its last element, as lazily)
+            if (down || lazyAsk || (eagerAsk && (m == "list" || m == "List" || m == "Seq" || m == "cache" || m == "flat" || m == "values"))) {
                 Value out = Value::array(); out.isList = true; out.s = "Seq";
-                auto st = std::make_shared<LazySeqState>(); st->infinite = endless;
-                auto next = std::make_shared<Value>(first);
-                const Value top = bre->to; const bool exTo = inv.rExTo();
-                st->appendNext = [this, next, top, exTo, endless](ValueList& cache) -> bool {
-                    if (!endless && !applyArith(exTo ? "<" : "<=", *next, top).truthy()) return false;
+                auto st = std::make_shared<LazySeqState>(); st->infinite = endless; st->finiteSource = down;
+                const bool exTo = inv.rExTo();
+                const Value last = down && exTo ? applyArith("-", bre->to, Value::integer(1)) : bre->to;
+                auto next = std::make_shared<Value>(down ? last : first);
+                const Value stop = down ? first : bre->to;
+                const char* within = down ? ">=" : exTo ? "<" : "<=";
+                st->appendNext = [this, next, stop, within, down, endless](ValueList& cache) -> bool {
+                    if (!endless && !applyArith(within, *next, stop).truthy()) return false;
                     cache.push_back(*next);
-                    *next = applyArith("+", *next, Value::integer(1));
+                    *next = applyArith(down ? "-" : "+", *next, Value::integer(1));
                     return true;
                 };
                 out.extM() = st;
-                if (m == "list" || m == "List" || m == "Seq" || m == "cache" || m == "flat" || m == "values" || m == "lazy")
+                if (m == "list" || m == "List" || m == "Seq" || m == "cache" || m == "flat" || m == "values" || m == "lazy" || down)
                     return out;
                 return methodCall(out, m, args);
             }

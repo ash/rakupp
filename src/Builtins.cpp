@@ -2389,7 +2389,8 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
             // `-2..^40` where its own .min and .max already said -2e0 and 40e0.
             // gist has always spelled these; .raku only did it for Strs.
             if (const RangeEnds* re = rangeEnds(v))
-                return rakuRepr(re->from, depth + 1, seen) + (v.rExFrom() ? "^" : "") + ".." +
+                return rangeIsUpto(v, *re) ? "^" + rakuRepr(re->to, depth + 1, seen) :
+                       rakuRepr(re->from, depth + 1, seen) + (v.rExFrom() ? "^" : "") + ".." +
                        (v.rExTo() ? "^" : "") + rakuRepr(re->to, depth + 1, seen);
             // an endless endpoint is Inf, not the long long it is parked in, and
             // `^Inf` keeps the long form (0..^Inf) — gist already spells both

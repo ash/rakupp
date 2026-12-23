@@ -1,0 +1,28 @@
+# `^N` with N at the edge of int64 or past it is as finite as `^5` (#349).
+# Class: a range that carries its end objects is infinite only when an end is.
+=== raku-and-gist
+for 2**62, 2**63 - 1, 2**63, 2**64, 9*10**18 { print (^$_).raku, " ", (^$_).gist, "; " }; say ""; say (^Inf).raku, " ", (^Inf).gist
+=== long-form-stays
+say (0..2**64).raku; say (0^..2**64).raku; say (0^..^2**64).raku; say (1..^2**64).raku; say (0..^2**64).raku; say (0..^2**64).gist; say (0.0..^2**64).raku; say (-2**64..^0).raku; say (2**64..^2**65).raku
+=== rand-finite
+for ^2**63, ^2**64, 0..2**63, 1..2**64, -2**64..0, -2**64..2**64, 0..9223372036854775807, 2**64..2**65 -> $r { my $x = $r.rand; print $x.^name, " ", $r.min <= $x <= $r.max, "; " }; say ""
+=== rand-refused
+for ^Inf, 0..Inf, 1..*, -Inf..0, *..5, 2**64..Inf, 2**64..2**64, 2**65..2**64 -> $r { my $x = $r.rand; print $x.^name, " ", $x.exception.^name, "; "; $x.so }; say ""
+=== questions
+for ^2**63, ^2**64 -> $r { print $r.is-lazy, $r.infinite, " ", $r.elems, " ", $r.max, " ", $r.min, " ", $r.excludes-max, " ", 5 ~~ $r, " ", 2**70 ~~ $r, " ", $r.pick ~~ $r, " ", $r.bounds, "; " }; say ""
+=== int-rand-forms
+say (^2**64).roll(3).elems; say (^2**64).pick(2).elems; say (2**64).rand < 2**64; say (^2**64).pick.^name
+=== from-a-variable-and-shifted
+my $n = 2**63; say (^$n + 1).raku; say (^$n).reverse.head; say (^$n) eqv (0..^$n); say (^$n).WHICH eq (0..^$n).WHICH; my @r = (^$n)[2, 5]; say @r
+=== backwards
+say (^2**64).reverse.head(2); say (2**64..2**65).reverse.head(2)
+=== backwards-below-zero
+say (-2**64..^0).reverse.head(3); say (0..^2**63).reverse.head
+=== backwards-by-index
+say (0..^2**63).reverse[1]
+=== backwards-is-lazy
+say (^2**64).reverse.is-lazy
+=== last-of-all
+say (^2**64).tail
+=== rand-in-exe-shape
+sub draw(Int $n) { my $x = (^$n).rand; 0 <= $x < $n }; say draw(2**63), draw(2**100), draw(10)

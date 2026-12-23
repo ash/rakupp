@@ -1538,7 +1538,9 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             return f;
         };
         static const char* kBadEnds = "X::Range::Rand::InvalidEndpoints";
-        if (inv.rTo() >= 9000000000000000000LL || inv.rFrom() <= -9000000000000000000LL)
+        // (only for a range without carried ends: one that has them answers
+        // .min/.max from those, and an infinite one is refused below)
+        if (!rangeEnds(inv) && (inv.rTo() >= 9000000000000000000LL || inv.rFrom() <= -9000000000000000000LL))
             return softly(kBadEnds, "Impossible to get a random number from an infinite range");
         ValueList none;
         Value loV = methodCall(inv, "min", none), hiV = methodCall(inv, "max", none);

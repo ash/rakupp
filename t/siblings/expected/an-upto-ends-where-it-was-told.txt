@@ -1,0 +1,56 @@
+=== raku-and-gist
+| ^4611686018427387904 ^4611686018427387904; ^9223372036854775807 ^9223372036854775807; ^9223372036854775808 ^9223372036854775808; ^18446744073709551616 ^18446744073709551616; ^9000000000000000000 ^9000000000000000000; 
+| 0..^Inf 0..^Inf
+[exit 0]
+=== long-form-stays
+| 0..18446744073709551616
+| 0^..18446744073709551616
+| 0^..^18446744073709551616
+| 1..^18446744073709551616
+| ^18446744073709551616
+| ^18446744073709551616
+| 0.0..^18446744073709551616
+| -18446744073709551616..^0
+| 18446744073709551616..^36893488147419103232
+[exit 0]
+=== rand-finite
+| Num True; Num True; Num True; Num True; Num True; Num True; Num True; Num True; 
+[exit 0]
+=== rand-refused
+| Failure X::Range::Rand::InvalidEndpoints; Failure X::Range::Rand::InvalidEndpoints; Failure X::Range::Rand::InvalidEndpoints; Failure X::Range::Rand::InvalidEndpoints; Failure X::Range::Rand::InvalidEndpoints; Failure X::Range::Rand::InvalidEndpoints; Failure X::Range::Rand::InvalidEndpoints; Failure X::Range::Rand::InvalidEndpoints; 
+[exit 0]
+=== questions
+| FalseFalse 9223372036854775808 9223372036854775808 0 True True False True 0 9223372036854775808; FalseFalse 18446744073709551616 18446744073709551616 0 True True False True 0 18446744073709551616; 
+[exit 0]
+=== int-rand-forms
+| 3
+| 2
+| True
+| Int
+[exit 0]
+=== from-a-variable-and-shifted
+| 1..^9223372036854775809
+| 9223372036854775807
+| True
+| True
+| [2 5]
+[exit 0]
+=== backwards
+| (18446744073709551615 18446744073709551614)
+| (36893488147419103232 36893488147419103231)
+[exit 0]
+=== backwards-below-zero
+| (-1 -2 -3)
+| 9223372036854775807
+[exit 0]
+=== backwards-by-index
+| 9223372036854775806
+[exit 0]
+=== backwards-is-lazy
+| False
+[exit 0]
+=== last-of-all
+[skip timeout]
+=== rand-in-exe-shape
+| TrueTrueTrue
+[exit 0]

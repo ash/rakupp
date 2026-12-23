@@ -1515,7 +1515,8 @@ std::string Value::gist() const {
             // themselves: `1/2 .. 1/3` is 0.5..<1/3>, not 0..0
             if (const RangeEnds* re = rangeEnds(*this))
                 if (g_rakuRepr)
-                    return g_rakuRepr(re->from) + exF + ".." + exT + g_rakuRepr(re->to);
+                    return rangeIsUpto(*this, *re) ? "^" + g_rakuRepr(re->to)
+                                                   : g_rakuRepr(re->from) + exF + ".." + exT + g_rakuRepr(re->to);
             if (rNum()) return Value::number(n).toStr() + exF + ".." + exT + Value::number(im()).toStr();
             // an endpoint that ran away is Inf, not the long long it is parked in:
             // `(1..*).gist` is 1..Inf (Rakudo), not 1..9223372036854775807

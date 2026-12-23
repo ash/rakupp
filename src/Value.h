@@ -2350,6 +2350,11 @@ inline bool isStrEndsRange(const Value& v) {
 inline void attachRangeEnds(Value& r, Value from, Value to) {
     r.extM() = std::make_shared<RangeEnds>(RangeEnds{std::move(from), std::move(to)});
 }
+// `^N`, for the readers that spell a range by the ends it carries: the Int
+// zero up to and without an Int, however `0..^N` was written.
+inline bool rangeIsUpto(const Value& r, const RangeEnds& re) {
+    return !r.rExFrom() && r.rExTo() && re.from.t == VT::Int && !re.from.big() && re.from.i == 0 && re.to.t == VT::Int;
+}
 // A Range's integer fields read an end at or past ±9e18 as "runs away": the
 // int64 extremes are how `1..*` and `1..Inf` are stored, and how an end too
 // big for the field saturates. An end WRITTEN in that zone — `1..(2**63-1)` —
