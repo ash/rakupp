@@ -1,0 +1,13 @@
+# Class: a handle class that supplies READ answers bytes when it is asked for them.
+=== slurp-bin
+class Chunks is IO::Handle { has @.chunks; method READ(\bytes) { @!chunks ?? @!chunks.shift !! Buf.new }; method EOF { !@!chunks } }; my $h = Chunks.new(chunks => [Buf.new(104, 105), Buf.new(33)]); $h.encoding(Nil); my $d = $h.slurp(:bin); say $d.^name; say $d.raku; say $h.eof
+=== slurp-in-binary-mode
+class Chunks is IO::Handle { has @.chunks; method READ(\bytes) { @!chunks ?? @!chunks.shift !! Buf.new }; method EOF { !@!chunks } }; my $h = Chunks.new(chunks => [Buf.new(104, 105), Buf.new(33)]); $h.encoding(Nil); say $h.slurp.raku
+=== slurp-as-text
+class Chunks is IO::Handle { has @.chunks; method READ(\bytes) { @!chunks ?? @!chunks.shift !! Buf.new }; method EOF { !@!chunks } }; my $h = Chunks.new(chunks => [Buf.new(104, 105), Buf.new(33)]); $h.encoding('utf8'); say $h.slurp.raku
+=== slurp-not-bin
+class Chunks is IO::Handle { has @.chunks; method READ(\bytes) { @!chunks ?? @!chunks.shift !! Buf.new }; method EOF { !@!chunks } }; my $h = Chunks.new(chunks => [Buf.new(104, 105), Buf.new(33)]); $h.encoding('utf8'); say $h.slurp(:!bin).raku
+=== read-then-slurp
+class Chunks is IO::Handle { has @.chunks; method READ(\bytes) { @!chunks ?? @!chunks.shift !! Buf.new }; method EOF { !@!chunks } }; my $h = Chunks.new(chunks => [Buf.new(104, 105), Buf.new(33)]); $h.encoding(Nil); say $h.read(1).raku; say $h.slurp(:bin).raku
+=== empty
+class Z is IO::Handle { method READ(\b) { Buf.new }; method EOF { True } }; my $h = Z.new; $h.encoding(Nil); say $h.slurp(:bin).elems

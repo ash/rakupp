@@ -8171,10 +8171,15 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         auto keepText = [&](const std::string& text) {   // the undecoded rest, as bytes again
             setBuf(text);
         };
+        auto binary = [&]() {   // (`.encoding(Nil)`)
+            auto enc = attrs.find("__io-encoding");
+            return enc != attrs.end() && enc->second.t == VT::Nil;
+        };
         if (m == "eof") return Value::boolean(getBuf().empty() && classEof());
         if (m == "read") {
             long long n = args.empty() ? 65536 : args[0].toInt();
             std::string b(getBuf());
+            if (b.empty() && binary()) return invokeMethod(*rm, inv, ValueList{Value::integer(n)});   // (READ's own answer, whatever its size)
             while ((long long)b.size() < n && !classEof()) {
                 Value r = invokeMethod(*rm, inv, ValueList{Value::integer(n - (long long)b.size())});
                 if (!isBytes(r) || r.s.str().empty()) break;
@@ -8184,6 +8189,15 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             setBuf(b.substr(take));
             Value out = Value::str(b.substr(0, take)); out.hashKind = "Buf"; out.ofTypeM() = "uint8";
             return out;
+        }
+        if (m == "slurp") {   // `:bin`, or a handle in binary mode, answers the bytes
+            bool bin = binary();
+            for (auto& a : args) if (a.t == VT::Pair && a.s == "bin") bin = !a.pairVal() || a.pairVal()->truthy();
+            if (bin) {
+                Value out = Value::str(drain()); out.hashKind = "Buf"; out.ofTypeM() = "uint8";
+                setBuf("");
+                return out;
+            }
         }
         std::string text = decode(drain());
         if (m == "slurp" || m == "words" || m == "split" || m == "comb") {
