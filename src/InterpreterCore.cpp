@@ -2378,7 +2378,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 ws->hasStateCache = (mayHaveStateDecl(ws->cond.get()) || mayHaveStateDecl(ws->body.get())) ? 1 : 0;
             LoopStateFrame lsf{tctx(), !ws->modifier && ws->hasStateCache != 0};
             bool firstIter = true;
-            std::shared_ptr<Env> scope; // reused across iterations unless captured
+            std::shared_ptr<Env> scope; ScopeLetGo letGo{scope}; // reused across iterations unless captured
             const bool bareCond = ws->params.empty() && ws->var.empty();
             // a body of plain Int / Str arithmetic runs as a loop kernel
             // (IntKernel.cpp), as a `for` over a Range does
@@ -2473,7 +2473,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 else match = rtWhenMatch(*this, topic, cv); // one rule, shared with native codegen
             }
             if (match) {
-                auto scope = makeSlabShared<Env>(); scope->parent = tctx().cur;
+                auto scope = makeSlabShared<Env>(); ScopeLetGo letGo{scope}; scope->parent = tctx().cur;
                 Value bv;
                 try {
                     struct WhenNest { WhenNest() { t_hot.poll.whenNest++; } ~WhenNest() { t_hot.poll.whenNest--; } } wn;
@@ -2515,7 +2515,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 // …and so, from here, does a C-style loop (see WhileStmt)
                 if (!col && tryLoopKernel(s, std::string(), 0, 0)) { tctx().cur = saved; return Value::nil(); }
                 bool firstIter = true;
-                std::shared_ptr<Env> scope; // reused across iterations unless captured
+                std::shared_ptr<Env> scope; ScopeLetGo letGo{scope}; // reused across iterations unless captured
                 const bool flatB = flatLoopBody(ls->body.get());
                 // --cnp (CNP-PLAN.md) — as in WhileStmt, and unreachable without
                 // the flag. The kernel for a C-style loop carries `cond` and
@@ -2554,7 +2554,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             // a body of plain Int / Str arithmetic runs as a loop kernel, as a `while` does
             if (r->var.empty() && tryLoopKernel(s, std::string(), 0, 0)) return Value::nil();
             bool firstIter = true;
-            std::shared_ptr<Env> scope; // reused across iterations unless captured
+            std::shared_ptr<Env> scope; ScopeLetGo letGo{scope}; // reused across iterations unless captured
             Value lastCond = Value::any();   // what `-> $x` binds: the previous condition
             for (;;) {
                 if (!scope || scope.use_count() > 1) { if (scope) scope->cycleNoteKeptSlots(); scope = makeSlabShared<Env>(); scope->parent = tctx().cur; }
@@ -2693,7 +2693,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
         if (hadTopic) env->vars["$_"] = savedTopic; else env->vars.erase("$_");
         return r;
     }
-    auto scope = makeSlabShared<Env>(); scope->parent = tctx().cur;
+    auto scope = makeSlabShared<Env>(); ScopeLetGo letGo{scope}; scope->parent = tctx().cur;
     // the same aliasing as the modifier form above: `given $str { s/x/y/ }`
     // rewrites $str
     Value* topicSlot = topicAliasSlot(g->topic.get(), skip || bound); ElemHome topicHome; topicHome.take(tctx(), topicSlot);
@@ -2928,7 +2928,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     auto it0 = h->find(keys[i]);
                     if (it0 == h->end()) continue; // removed by an earlier iteration
                     Value w = it0->second;
-                    auto scope = makeSlabShared<Env>();
+                    auto scope = makeSlabShared<Env>(); ScopeLetGo letGo{scope};
                     scope->parent = tctx().cur; attachBlockPad(fs->body.get(), scope.get());   // (see freshScope)
                     Value pv; // pairs mode: shared pairVal carries mutations back
                     if (vmode == 1) scope->define(tvar, w);
@@ -3008,7 +3008,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             if (!src && kvMode && !derefSigil && vn.size() > 1 && vn[0] == '$') {
                 Value pv = eval(le);
                 if (pv.t == VT::Pair && pv.pairValS() && !pv.pairValRO) {
-                    auto scope = makeSlabShared<Env>();
+                    auto scope = makeSlabShared<Env>(); ScopeLetGo letGo{scope};
                     scope->parent = tctx().cur;
                     Value k = pv.pairKeyV();
                     if (!(fs->varTraits.size() > 0 && (fs->varTraits[0] & ForStmt::VT_RW))) k.readonly = true;
@@ -3058,7 +3058,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 (*arr)[at] = std::move(v);
             };
             for (size_t i = 0; i < total; i += step) {
-                auto scope = makeSlabShared<Env>();
+                auto scope = makeSlabShared<Env>(); ScopeLetGo letGo{scope};
                 scope->parent = tctx().cur;
                 if (kvMode) {
                     bindVar(scope.get(), 0, Value::integer((long long)i));
@@ -3086,7 +3086,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             for (size_t i = 0; i < keys.size(); i++) {
                 auto it0 = h->find(keys[i]);
                 if (it0 == h->end()) continue;
-                auto scope = makeSlabShared<Env>();
+                auto scope = makeSlabShared<Env>(); ScopeLetGo letGo{scope};
                 scope->parent = tctx().cur;
                 {
                     Value kv0 = hashEntryKey(*src, it0->first, it0->second);
@@ -3646,7 +3646,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         // nothing captured the previous iteration's scope (a closure would
         // hold a reference, bumping use_count); in that case we allocate a
         // fresh Env so each closure keeps its own binding — exact semantics.
-        std::shared_ptr<Env> scope;
+        std::shared_ptr<Env> scope; ScopeLetGo letGo{scope};
         auto freshScope = [&]() {
             if (!scope || scope.use_count() > 1) {
                 if (scope) scope->cycleNoteKeptSlots();
@@ -4230,7 +4230,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             }
         };
         for (size_t i = 0; haveItem(i) && dropRead(i); i += np) {
-            auto scope = makeSlabShared<Env>(); scope->parent = tctx().cur;
+            auto scope = makeSlabShared<Env>(); ScopeLetGo letGo{scope}; scope->parent = tctx().cur;
             // a short LAST chunk binds what there is: defaults fill in,
             // a required parameter left over is an arity error
             ValueList row;
@@ -4289,7 +4289,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
     // `-> ($a,$b,$c)`: each element is unpacked into the vars (one item/iteration).
     if (fs->destructure && !fs->vars.empty()) {
         for (size_t i = 0; haveItem(i) && dropRead(i); i++) {
-            auto scope = makeSlabShared<Env>(); scope->parent = tctx().cur;
+            auto scope = makeSlabShared<Env>(); ScopeLetGo letGo{scope}; scope->parent = tctx().cur;
             ValueList row = at(i).t == VT::Array ? *at(i).arr() : at(i).flatten();
             for (size_t k = 0; k < fs->vars.size(); k++)
                 scope->define(fs->vars[k], k < row.size() ? row[k] : Value::any());
@@ -4302,7 +4302,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
     // One scope for every iteration, as the single-variable path keeps: a
     // closure that captured the last one bumps its use_count, and gets it to
     // keep while this takes a fresh one.
-    std::shared_ptr<Env> scope;
+    std::shared_ptr<Env> scope; ScopeLetGo letGo{scope};
     for (size_t i = 0; haveItem(i) && dropRead(i); i += nvars) {
         if (!scope || scope.use_count() > 1) {
             if (scope) scope->cycleNoteKeptSlots();

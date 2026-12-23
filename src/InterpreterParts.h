@@ -89,6 +89,14 @@ static inline char** rakupp_environ() { return environ; }
 #endif
 
 namespace rakupp {
+
+// A block scope's owner is done with it, however it leaves. When a routine made
+// in the scope keeps it, the two may be a cycle nothing else will find, so what
+// it holds is offered to the collector here; a scope nobody kept simply dies.
+struct ScopeLetGo {
+    const std::shared_ptr<Env>& scope;
+    ~ScopeLetGo() { if (scope && scope.use_count() > 1) scope->cycleNoteKeptSlots(); }
+};
 std::vector<ClassInfo*> c3Linearize(ClassInfo* c, bool& ok);
 static bool hasMultipleInheritance(ClassInfo* c);
 bool seqIsLazy(const Value& v);   // lazy as Rakudo means it, not merely unpulled

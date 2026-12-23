@@ -9375,7 +9375,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
 [[gnu::noinline]] Value Interpreter::execBareBlock(Block* b, bool sink, std::unique_ptr<HandedError>* handOff) {
     if (b->endSlot >= 0 || !b->phaser.empty() || b->stmts.empty() || tctx().protoDepth > 0)
         return execBareBlockRare(b, sink);
-    auto scope = makeSlabShared<Env>();
+    auto scope = makeSlabShared<Env>(); ScopeLetGo letGo{scope};
     scope->parent = tctx().cur;
     scope->btBlock = true; scope->btLine = b->line;   // a frame of its own in `.backtrace.list`
     return execBlock(b, scope, sink, handOff); // a sunk bare block sinks its final value too
