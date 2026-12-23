@@ -1,0 +1,53 @@
+=== race-for
+| 2
+[exit 0]
+=== hyper-for
+| 2
+[exit 0]
+=== array-and-list-sources
+| 3
+| 2
+[exit 0]
+=== kinds-crossed
+| 3
+| 3
+[exit 0]
+=== through-map-and-grep
+| 3
+| 3
+[exit 0]
+=== held-in-a-name
+| 3
+[exit 0]
+=== one-batch-one-worker
+| 1
+| 1
+| 1
+[exit 0]
+=== values-in-order
+[exit 1 X::Syntax::Confused]
+=== an-earlier-list-s-settings
+| {64 => 50}
+[exit 0]
+=== an-earlier-list-s-workers
+| {True => 10}
+[exit 0]
+=== an-earlier-hash-s-settings
+| {64 => 50}
+[exit 0]
+=== a-map-s-settings
+| {64 => 50}
+[exit 0]
+=== two-over-one-array
+| 7 64
+[exit 0]
+=== the-array-itself-asked-nothing
+| True
+[exit 0]
+=== asked-again
+| 7 7 7 7 True
+[exit 0]
+=== copied-and-passed
+| 7 True
+| 7
+[exit 0]

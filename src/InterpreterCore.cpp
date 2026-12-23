@@ -3682,7 +3682,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             long long hi = listv.rTo() - (listv.rExTo() ? 1 : 0);
             // (an endless range is not handed out: only a `last` ends it)
             if (hyperLoop && hi >= lo && (unsigned long long)hi - (unsigned long long)lo < (1ULL << 32)) {
-                runHyperLoop(fs, (size_t)((unsigned long long)hi - (unsigned long long)lo) + 1,
+                runHyperLoop(fs, listv, (size_t)((unsigned long long)hi - (unsigned long long)lo) + 1,
                     [&](size_t i, const std::shared_ptr<Env>& sc) {
                         sc->define(var, topicInt(lo + (long long)i));
                         return true;
@@ -4045,7 +4045,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                 // the body changed it.
                 ValueList snap;
                 { ParStripe es(*this, arr.get()); raceLen(arr.get(), RaceAcc::Read); snap = *arr; }
-                runHyperLoop(fs, n0,
+                runHyperLoop(fs, listv, n0,
                     [&](size_t k, const std::shared_ptr<Env>& sc) {
                         const size_t pk = P(k);
                         if (pk >= snap.size()) return false;

@@ -4192,14 +4192,14 @@ void Interpreter::runParallel(size_t n, size_t batch, size_t degreeWanted,
     }
 }
 
-// `hyper for` / `race for`, over runParallel: batches of 64 to as many workers
-// as the machine has cores less one (Rakudo's `.hyper` defaults). Each
+// `hyper for` / `race for`, over runParallel, as the source asked: else batches
+// of 64 to all the cores but one (Rakudo's `.hyper` defaults). Each
 // iteration binds its loop variable in its worker's scope and runs the body
 // through runLoopBody, as the serial loop does — so `next`, `redo`, a `when`
 // and the collected value behave as they do there. That scope also holds the
 // worker's own `$/`: a match in the body would otherwise write the enclosing
 // routine's from several threads at once.
-void Interpreter::runHyperLoop(ForStmt* fs, size_t n, const HyperBind& bind,
+void Interpreter::runHyperLoop(ForStmt* fs, const Value& source, size_t n, const HyperBind& bind,
                                const HyperBind& writeBack, ValueList* collect) {
     auto loopScope = tctx().cur;
     Block* body = fs->body.get();
@@ -4208,8 +4208,8 @@ void Interpreter::runHyperLoop(ForStmt* fs, size_t n, const HyperBind& bind,
     // the loop still reads the same inside it
     Value outerMatch = Value::nil();
     if (loopScope) if (Value* m = loopScope->find("$/")) outerMatch = *m;
-    const bool flat = flatLoopBody(body);   // (asked here: it caches on the node)
-    runParallel(n, 64, 0, [&]() -> ParIter {
+    const bool flat = flatLoopBody(body); const auto cfg = hyperCfgOf(source);   // (asked here: it caches on the node)
+    runParallel(n, cfg.first > 0 ? (size_t)cfg.first : 64, cfg.second > 0 ? (size_t)cfg.second : 0, [&]() -> ParIter {
         // One scope per worker, kept across its iterations as the serial loop
         // keeps one: a scope per iteration made every worker bump the one
         // shared parent's reference count, and seven cores contending for that

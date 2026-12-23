@@ -1,0 +1,37 @@
+# `race for` and `hyper for` run in the batches and on the number of workers their source
+# asked for (#347), and what a source asked for is that source's alone: the settings were kept
+# by the address of its storage, and the next list at that address answered them.
+# Class: a HyperSeq's or RaceSeq's :batch and :degree belong to it, for every reader of them.
+# (each probe counts the most iterations under way at once)
+=== race-for
+my $l = Lock.new; my $a = 0; my $p = 0; sub v { $l.protect: { $a++; $p max= $a }; sleep 0.1; $l.protect: { $a-- } }; race for (1..6).race(:batch(1), :degree(2)) { v }; say $p
+=== hyper-for
+my $l = Lock.new; my $a = 0; my $p = 0; sub v { $l.protect: { $a++; $p max= $a }; sleep 0.1; $l.protect: { $a-- } }; hyper for (1..6).hyper(:batch(1), :degree(2)) -> $x { v }; say $p
+=== array-and-list-sources
+my $l = Lock.new; my $a = 0; my $p = 0; sub v { $l.protect: { $a++; $p max= $a }; sleep 0.1; $l.protect: { $a-- } }; my @a = 1..6; race for @a.race(:batch(1), :degree(3)) { v }; say $p; $p = 0; race for (1, 2, 3, 4).race(:batch(1), :degree(2)) { v }; say $p
+=== kinds-crossed
+my $l = Lock.new; my $a = 0; my $p = 0; sub v { $l.protect: { $a++; $p max= $a }; sleep 0.1; $l.protect: { $a-- } }; my @a = 1..6; hyper for @a.race(:batch(1), :degree(3)) { v }; say $p; $p = 0; race for @a.hyper(:batch(1), :degree(3)) { v }; say $p
+=== through-map-and-grep
+my $l = Lock.new; my $a = 0; my $p = 0; sub v { $l.protect: { $a++; $p max= $a }; sleep 0.1; $l.protect: { $a-- } }; race for (1..6).race(:batch(1), :degree(3)).map(* + 1) { v }; say $p; $p = 0; race for (1..6).race(:batch(1), :degree(3)).grep(* > 0) { v }; say $p
+=== held-in-a-name
+my $l = Lock.new; my $a = 0; my $p = 0; sub v { $l.protect: { $a++; $p max= $a }; sleep 0.1; $l.protect: { $a-- } }; my \r = (1..6).race(:batch(1), :degree(3)); race for r { v }; say $p
+=== one-batch-one-worker
+my $l = Lock.new; my $a = 0; my $p = 0; sub v { $l.protect: { $a++; $p max= $a }; sleep 0.05; $l.protect: { $a-- } }; race for (1..4).race(:batch(4), :degree(4)) { v }; say $p; $p = 0; race for (1..4).race(:batch(1), :degree(1)) { v }; say $p; $p = 0; race for (1..4).race(:degree(4)) { v }; say $p
+=== values-in-order
+my @r = do hyper for (1..6).hyper(:batch(1), :degree(3)) -> $i { sleep (7 - $i) / 100; $i * 2 }; say @r; my @a = 1..4; $_++ race for @a.race(:batch(1), :degree(2)); say @a
+=== an-earlier-list-s-settings
+my %b; for ^50 { (1..4).race(:batch(7), :degree(1)).elems; %b{(1..4).race.configuration.batch}++ }; say %b
+=== an-earlier-list-s-workers
+my $l = Lock.new; my %s; for ^10 { (1..130).race(:batch(1000), :degree(1)).elems; my $a = 0; my $p = 0; race for (1..130).race { $l.protect: { $a++; $p max= $a }; sleep 0.001; $l.protect: { $a-- } }; %s{$p > 1}++ }; say %s
+=== an-earlier-hash-s-settings
+my %h = a => 1, b => 2; my %b; for ^50 { %h.race(:batch(7), :degree(1)).elems; %b{%h.race.configuration.batch}++ }; say %b
+=== a-map-s-settings
+my %b; for ^50 { (1..4).race(:batch(7), :degree(1)).map(* + 1).elems; %b{(1..4).race.map(* + 1).configuration.batch}++ }; say %b
+=== two-over-one-array
+my @a = 1..4; my \x = @a.race(:batch(7)); my \y = @a.race; say x.configuration.batch, " ", y.configuration.batch
+=== the-array-itself-asked-nothing
+my $l = Lock.new; my @a = 1..130; @a.race(:batch(1000), :degree(1)); my $a = 0; my $p = 0; race for @a { $l.protect: { $a++; $p max= $a }; sleep 0.001; $l.protect: { $a-- } }; say $p > 1
+=== asked-again
+my \x = (1..9).race(:batch(7), :degree(2)); say x.race.configuration.batch, " ", x.hyper.configuration.batch, " ", x.race(:batch(3)).configuration.batch, " ", x.configuration.batch, " ", x.raku eq x.race(:batch(7), :degree(2)).raku
+=== copied-and-passed
+sub f(\s) { s.configuration.batch }; my $x = (1..9).race(:batch(7)); say f($x), " ", $x.configuration.degree == (1..9).race.configuration.degree; my @l = $x,; say @l[0].configuration.batch

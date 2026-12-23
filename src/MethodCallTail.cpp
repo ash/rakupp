@@ -594,18 +594,18 @@ static bool mapBlockReturnsOut(const Value& fn) {
 bool mayHaveStateDecl(const Stmt* s);
 
 std::pair<long long, long long> Interpreter::hyperCfgOf(const Value& v) {
-    if (v.t != VT::Array || v.pk_ != PK::List) return {-1, -1};
-    std::lock_guard<std::mutex> lk(hyperCfgMu_);
-    auto it = hyperCfg_.find((const void*)v.arr());
-    return it == hyperCfg_.end() ? std::make_pair(-1LL, -1LL) : it->second;
+    if (v.t != VT::Array || (v.s != "HyperSeq" && v.s != "RaceSeq")) return {-1, -1};
+    return {v.rFrom() > 0 ? v.rFrom() : -1, v.rTo() > 0 ? v.rTo() : -1};
 }
 
-// (-1, -1 — nothing asked — forgets what was recorded for that storage)
-void Interpreter::hyperCfgSet(const Value& v, std::pair<long long, long long> cfg) {
-    if (v.t != VT::Array || v.pk_ != PK::List) return;
-    std::lock_guard<std::mutex> lk(hyperCfgMu_);
-    if (cfg.first < 0 && cfg.second < 0) hyperCfg_.erase((const void*)v.arr());
-    else hyperCfg_[(const void*)v.arr()] = cfg;
+// The settings are the VALUE's, in the two fields a Range keeps its ends in
+// and a list leaves at 0: they go where the sequence goes and end with it.
+// Never by its storage: an Array's `.race` shares the array's, and a freed
+// list's address is the next one's.
+void Interpreter::hyperCfgSet(Value& v, std::pair<long long, long long> cfg) {
+    if (v.t != VT::Array || (cfg.first < 0 && cfg.second < 0 && !v.rFrom() && !v.rTo())) return;
+    v.rFromM() = std::max(0LL, cfg.first);
+    v.rToM() = std::max(0LL, cfg.second);
 }
 
 // `.map` / `.grep` on a HyperSeq or RaceSeq: the block runs on worker threads,
@@ -3431,8 +3431,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         const char* seqKind = m == "hyper" ? "HyperSeq" : m == "race" ? "RaceSeq" : "";
         // `.hyper(:batch(42), :degree(16))` — what it was ASKED is what the
         // workers use and what `.configuration` answers (hyperize reads it
-        // straight back: `@a.&hyperize(42).configuration.batch`). It is kept
-        // per element storage (hyperCfg_).
+        // straight back: `@a.&hyperize(42).configuration.batch`). The answer
+        // carries it (hyperCfgSet).
         long long batch = -1, degree = -1;
         if (m != "serial")
             for (auto& a : args)
@@ -3455,12 +3455,12 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             return o;
         }
         // An Array's HyperSeq SHARES its storage — a write to `$_` in its
-        // `.map` reaches the array — so a `.hyper` that asks nothing clears
-        // what an earlier one over the same array asked
+        // `.map` reaches the array. A sequence asked again keeps the settings it has
+        const bool again = inv.s == "HyperSeq" || inv.s == "RaceSeq";
         Value o = inv; o.isList = true; o.itemized = false;
         if (*seqKind) o.s = seqKind;
         else if (o.s == "HyperSeq" || o.s == "RaceSeq") o.s = "Seq";   // `.serial`
-        if (m != "serial" && inv.t == VT::Array) hyperCfgSet(o, {batch, degree});
+        if (m != "serial" && !again) hyperCfgSet(o, {batch, degree});
         return o;
     }
     // `.all`/`.any`/`.one`/`.none` on a single (non-container) value → a one-element
