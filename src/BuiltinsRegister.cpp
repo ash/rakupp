@@ -312,6 +312,19 @@ void rtFatalFailure(Interpreter&, const Value& v) { failureDetonate(v); }
     throw ReturnEx{std::move(v), id};
 }
 
+// Test's view of a value: an object answers with its own `Bool`, and a Callable
+// one is run through its `CALL-ME`. (A Regex is no condition here: boolify would
+// match it against the caller's topic.)
+static bool isTrue(Interpreter& I, const Value& v) {
+    return v.t == VT::Object || v.t == VT::Type || isJunction(v) ? I.boolify(v) : v.truthy();
+}
+static bool runnable(const Value& v) {
+    return v.t == VT::Code || (v.t == VT::Object && v.obj() && v.obj()->cls && v.obj()->cls->findMethod("CALL-ME"));
+}
+static Value runIt(Interpreter& I, const Value& v) {
+    return v.t == VT::Code ? I.callCallable(v, {}) : I.methodCall(v, "CALL-ME", ValueList{});
+}
+
 void Interpreter::registerBuiltins() {
     auto& B = builtins_;
 
@@ -948,12 +961,12 @@ void Interpreter::registerBuiltins() {
         return Value::boolean(true);
     };
     B["ok"] = [](Interpreter& I, ValueList& a) -> Value {
-        bool c = !a.empty() && a[0].truthy();
+        bool c = !a.empty() && isTrue(I, a[0]);
         I.emitTest(c, testDesc(a, 1), testDirective(a));
         return Value::boolean(c);
     };
     B["nok"] = [](Interpreter& I, ValueList& a) -> Value {
-        bool c = a.empty() || !a[0].truthy();
+        bool c = a.empty() || !isTrue(I, a[0]);
         I.emitTest(c, testDesc(a, 1), testDirective(a));
         return Value::boolean(c);
     };
@@ -1123,6 +1136,8 @@ void Interpreter::registerBuiltins() {
             // string shortcut below compared against the text "any(…)"
             if ((isJunction(x) || isJunction(y)) && op != "~~" && op != "!~~")
                 c = applyArith(op, x, y).truthy();
+            else if ((x.t == VT::Object || y.t == VT::Object) && (op == "eq" || op == "ne"))
+                c = I.boolify(I.applyBinOpPublic(op, x, y));   // (through the object's own `Str`)
             else if (bothNum && op == "==") c = x.toNum() == y.toNum();
             else if (bothNum && op == "!=") c = x.toNum() != y.toNum();
             else if (bothNum && op == "<") c = x.toNum() < y.toNum();
@@ -1190,10 +1205,10 @@ void Interpreter::registerBuiltins() {
     B["dies-ok"] = [](Interpreter& I, ValueList& a) -> Value {
         int callLine = I.testLine(); // the block runs first; report OUR line, not its
         bool died = false;
-        if (!a.empty() && a[0].t == VT::Code) {
+        if (!a.empty() && runnable(a[0])) {
             // the block's value is SUNK, and sinking an unhandled Failure throws it —
             // `dies-ok { $c.to-string('bogus') }` over a routine that `fail`s (Color)
-            try { I.sinkValue(I.callCallable(a[0], {})); } // a sunk Failure or failed Proc throws
+            try { I.sinkValue(runIt(I, a[0])); } // a sunk Failure or failed Proc throws
             catch (RakuError&) { died = true; }
             // a loop-control exception with no enclosing loop is a death (X::ControlFlow);
             // inside one it ESCAPES to it, recording no test (Rakudo)
@@ -1208,8 +1223,8 @@ void Interpreter::registerBuiltins() {
     B["lives-ok"] = [](Interpreter& I, ValueList& a) -> Value {
         int callLine = I.testLine();
         bool lived = true;
-        if (!a.empty() && a[0].t == VT::Code) {
-            try { I.sinkValue(I.callCallable(a[0], {})); } // a sunk Failure or failed Proc throws
+        if (!a.empty() && runnable(a[0])) {
+            try { I.sinkValue(runIt(I, a[0])); } // a sunk Failure or failed Proc throws
             catch (RakuError&) { lived = false; }
             // loop control with no loop is a death, as dies-ok counts it; inside
             // one it escapes to it (see dies-ok)
@@ -1446,7 +1461,7 @@ void Interpreter::registerBuiltins() {
             try {
                 // the block's result is SUNK — `throws-like { run … }` throws through Proc.sink
                 if (a.empty()) {}
-                else if (a[0].t == VT::Code) I.sinkValue(I.callCallable(a[0], {}));
+                else if (runnable(a[0])) I.sinkValue(runIt(I, a[0]));
                 else if (a[0].t == VT::Str) I.sinkValue(I.evalOwnScope(a[0].s.copyText()));
                 // …and anything else has ALREADY been evaluated, so what arrived
                 // is whatever it produced: a Failure that has not detonated yet
@@ -1527,7 +1542,7 @@ void Interpreter::registerBuiltins() {
             };
             try {
                 if (a.empty()) {}
-                else if (a[0].t == VT::Code) res = I.callCallable(a[0], {});
+                else if (runnable(a[0])) res = runIt(I, a[0]);
                 else if (a[0].t == VT::Str) res = I.evalOwnScope(a[0].s.copyText());
             }
             // `fail` in a bare block unwinds as the return of the enclosing
@@ -2937,14 +2952,14 @@ void Interpreter::registerBuiltinsPart2() {
     B["subtest"] = [](Interpreter& I, ValueList& a) -> Value {
         Value code; std::string desc;
         for (auto& v : a) {
-            if (v.t == VT::Code) code = v;
+            if (runnable(v)) code = v;
             else if (v.t == VT::Str) desc = v.s;
             // `subtest "title" => {…}` — the Pair form runs its body like any
             // other (it was once left unrun; every such subtest passed VACUOUSLY,
             // which inflated whole dist suites — AttrX::Mooish's most of all)
             else if (v.t == VT::Pair && v.pairVal()) {
                 desc = v.s;
-                if (v.pairVal()->t == VT::Code) code = *v.pairVal();
+                if (runnable(*v.pairVal())) code = *v.pairVal();
             }
         }
         struct SubMark {
@@ -2953,7 +2968,7 @@ void Interpreter::registerBuiltinsPart2() {
             ~SubMark() { I.subtestIsSub_.pop_back(); }
         } mark{I, code.t == VT::Code && code.code() && !code.code()->ci().isBlock};
         return Value::boolean(I.runSubtestFrame(desc, [&]() {
-            if (code.t == VT::Code) I.callCallable(code, {});
+            if (runnable(code)) runIt(I, code);
         }));
     };
     B["done-testing"] = [](Interpreter& I, ValueList&) -> Value {

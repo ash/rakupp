@@ -1,0 +1,13 @@
+# Class: the routines of Test take their operand as Raku code would: an object by its own `Bool`, `Str` and `CALL-ME`.
+=== bool
+use Test; class F { method Bool { say 'B'; False } }; class T { method Bool { say 'T'; True } }; nok F.new, 'a'; ok T.new, 'b'; say (ok T.new, 'c').raku; say (nok F.new, 'd').raku; ok all(T.new, True), 'e'
+=== other-truths
+use Test; class O is Mu { method Bool { False } }; nok O.new, 'mu'; class P { }; ok P.new, 'plain'; nok P, 'type object'; class E is Int { method Bool { True } }; ok E.new(0), 'int sub'; my $z = 0 but True; ok $z, 'but'; ok 1 | 0, 'any'; nok 1 & 0, 'all'; nok '', 'empty'; ok '0', 'zero text'; nok (), 'list'; nok Any, 'any'
+=== role-bool
+use Test; role R { method Bool { False } }; class C does R { }; nok C.new, 'role'; class D is C { }; nok D.new, 'inherited'; nok 5 but R, 'mixin'; class S { has $.x; method Bool { ?$!x } }; ok S.new(:x), 'x'; nok S.new, 'no x'
+=== callable
+use Test; class C does Callable { method CALL-ME(|) { die 'called' } }; class CL does Callable { method CALL-ME(|c) { say 'called ', c.elems; 1 } }; dies-ok C.new, 'f'; lives-ok CL.new, 'g'; throws-like C.new, X::AdHoc, 'h'; throws-like { C.new.() }, X::AdHoc, 'i'
+=== callable-subtest
+use Test; class CL does Callable { method CALL-ME(|c) { ok 1, 'inside'; 1 } }; subtest 'x', CL.new; subtest CL.new, 'y'
+=== strings
+use Test; class S { method Str { 'str' } }; is S.new, 'str', 'is'; isnt S.new, 'x', 'isnt'; cmp-ok S.new, 'eq', 'str', 'eq'; cmp-ok S.new, 'ne', 'x', 'ne'; cmp-ok 'str', 'eq', S.new, 'other side'; like S.new, /str/, 'like'; unlike S.new, /q/, 'unlike'

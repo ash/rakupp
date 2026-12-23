@@ -1,0 +1,68 @@
+=== bool
+| B
+| ok 1 - a
+| T
+| ok 2 - b
+| T
+| ok 3 - c
+| Bool::True
+| B
+| ok 4 - d
+| Bool::True
+| T
+| ok 5 - e
+[exit 0]
+=== other-truths
+| ok 1 - mu
+| ok 2 - plain
+| ok 3 - type object
+| ok 4 - int sub
+| ok 5 - but
+| ok 6 - any
+| ok 7 - all
+| ok 8 - empty
+| ok 9 - zero text
+| ok 10 - list
+| ok 11 - any
+[exit 0]
+=== role-bool
+| ok 1 - role
+| ok 2 - inherited
+| ok 3 - mixin
+| ok 4 - x
+| ok 5 - no x
+[exit 0]
+=== callable
+| ok 1 - f
+| called 0
+| ok 2 - g
+| # Subtest: h
+|     1..2
+|     ok 1 - code dies
+|     ok 2 - right exception type (X::AdHoc)
+| ok 3 - h
+| # Subtest: i
+|     1..2
+|     ok 1 - code dies
+|     ok 2 - right exception type (X::AdHoc)
+| ok 4 - i
+[exit 0]
+=== callable-subtest
+| # Subtest: x
+|     ok 1 - inside
+|     1..1
+| ok 1 - x
+| # Subtest: y
+|     ok 1 - inside
+|     1..1
+| ok 2 - y
+[exit 0]
+=== strings
+| ok 1 - is
+| ok 2 - isnt
+| ok 3 - eq
+| ok 4 - ne
+| ok 5 - other side
+| ok 6 - like
+| ok 7 - unlike
+[exit 0]
