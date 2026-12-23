@@ -1,0 +1,11 @@
+# Class: `.^methods` of Kernel, Distro and VM lists what the type has, as `.^can` does.
+=== all
+for VM, Kernel, Distro -> \T { my @a = T.^methods(:all).map(*.name); say T.^name; for <request-garbage-collection gist name elems signals is-win config version> -> $m { say "  $m ", ?@a.grep($m) } }
+=== own
+for VM, Kernel, Distro -> \T { my @a = T.^methods.map(*.name); for <request-garbage-collection name elems desc auth> -> $m { say T.^name, " $m ", ?@a.grep($m) } }
+=== local
+for VM, Kernel, Distro -> \T { say T.^name, ' ', T.^methods(:local).map(*.name).unique.elems }
+=== instance
+say ?$*VM.^methods(:all).first(*.name eq 'request-garbage-collection'); say ?$*KERNEL.^methods.first(*.name eq 'hostname'); say ?$*DISTRO.^methods.first(*.name eq 'is-win')
+=== called-through-it
+my $m = VM.^methods.first(*.name eq 'name'); say $m($*VM) eq $*VM.name

@@ -33,6 +33,7 @@ long long hostFreeMemory();
 long long processCpuMicros();
 // Rakudo's own methods of Kernel, Distro and VM: 1 one of them, -1 not, 0 not one of these types
 int systemicHasMethod(const std::string& type, const std::string& method);
+const std::set<std::string>* systemicMethods(const std::string& type);   // null: not one of them
 std::string hostMachine(bool arch);   // $*KERNEL.hardware (uname -m) / .arch (uname -p)
 // A promise's `.then` continuations, taken from its state under that state's
 // lock and run when this goes out of scope. Declared BEFORE any lock the

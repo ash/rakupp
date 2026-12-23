@@ -9011,8 +9011,9 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 {"Range", {"Range", "Cool", "Any", "Mu"}}, {"Seq", {"Seq", "Cool", "Any", "Mu"}},
             };
             std::string tn = tobj.t == VT::Type ? tobj.s.copyText() : inv.typeName();
-            auto mro = kCoreMro.find(tn);
-            if (mro != kCoreMro.end()) {
+            auto coreMro = kCoreMro.find(tn);
+            const std::set<std::string>* systemic = systemicMethods(tn);   // Kernel, Distro, VM: the table `.can` reads
+            if (coreMro != kCoreMro.end() || systemic) {
                 // (.^method_table is the LOCAL table as a Hash, name => Method)
                 bool all = false, local = mm == "method_names" || mm == "method_table";
                 for (auto& a : args) if (a.t == VT::Pair) {
@@ -9021,12 +9022,14 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 }
                 Value o = Value::array(); o.isList = true;
                 std::set<std::string> seen;
-                for (const char* cls : mro->second) {
+                for (const char* cls : systemic ? std::vector<const char*>{tn.c_str(), "Any", "Mu"} : coreMro->second) {
                     std::string c = cls;
                     if (!all && c != tn && (c == "Any" || c == "Mu")) break;
                     auto tm = kCoreMethods.find(c);
-                    if (tm != kCoreMethods.end())
-                        for (const char* mn : tm->second) {
+                    std::vector<const char*> names;
+                    if (tm != kCoreMethods.end()) names = tm->second;
+                    else if (systemic) for (auto& n : *systemic) names.push_back(n.c_str());
+                        for (const char* mn : names) {
                             if (!seen.insert(mn).second) continue;
                             if (mm == "method_names") { o.arr()->push_back(Value::str(mn)); continue; }
                             Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());

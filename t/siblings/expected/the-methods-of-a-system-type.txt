@@ -1,0 +1,59 @@
+=== all
+| VM
+|   request-garbage-collection True
+|   gist True
+|   name True
+|   elems True
+|   signals False
+|   is-win False
+|   config True
+|   version True
+| Kernel
+|   request-garbage-collection False
+|   gist True
+|   name True
+|   elems True
+|   signals True
+|   is-win False
+|   config False
+|   version True
+| Distro
+|   request-garbage-collection False
+|   gist True
+|   name True
+|   elems True
+|   signals False
+|   is-win True
+|   config False
+|   version True
+[exit 0]
+=== own
+| VM request-garbage-collection True
+| VM name True
+| VM elems False
+| VM desc True
+| VM auth True
+| Kernel request-garbage-collection False
+| Kernel name True
+| Kernel elems False
+| Kernel desc True
+| Kernel auth True
+| Distro request-garbage-collection False
+| Distro name True
+| Distro elems False
+| Distro desc True
+| Distro auth True
+[exit 0]
+=== local
+| VM 18
+| Kernel 23
+| Distro 13
+[exit 0]
+=== instance
+| True
+| True
+| True
+[exit 0]
+=== called-through-it
+| True
+[exit 0]

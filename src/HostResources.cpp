@@ -121,7 +121,7 @@ std::string hostMachine(bool arch) {
 
 // Rakudo 2026.09's own methods of each (beyond Any's and Mu's), for `.can`
 // and for telling a method one of them lacks from one Any answers
-int systemicHasMethod(const std::string& type, const std::string& method) {
+const std::set<std::string>* systemicMethods(const std::string& type) {
     static const std::map<std::string, std::set<std::string>> kOwn = {
         {"Kernel", {
             "POPULATE", "Str", "arch", "archname", "auth", "bits", "cpu-cores", "cpu-cores-but-one", "cpu-usage",
@@ -139,7 +139,11 @@ int systemicHasMethod(const std::string& type, const std::string& method) {
         }},
     };
     auto it = kOwn.find(type);
-    return it == kOwn.end() ? 0 : it->second.count(method) ? 1 : -1;
+    return it == kOwn.end() ? nullptr : &it->second;
+}
+int systemicHasMethod(const std::string& type, const std::string& method) {
+    const auto* own = systemicMethods(type);
+    return !own ? 0 : own->count(method) ? 1 : -1;
 }
 
 // `Distro.new(:name<x>, …)`, `Kernel.new(…)`: a platform to stand in for the
