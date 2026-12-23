@@ -1364,7 +1364,7 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                     const bool lexicalRoutine = !se.key.empty() && se.key[0] == '&' && tctx().cur.get() != global_.get();
                     if (want && (lexicalRoutine ? importMayReplace(tctx().cur.get(), se.key) : !mainlineSubNames_.count(se.key)) &&
                         !importWouldShadowRoutine(se.key, se.value))
-                        tctx().cur->define(se.key, se.value);
+                        importSymbol(tctx().cur.get(), se.key, se.value);
                 }
             }
         }
@@ -1682,6 +1682,7 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
             for (auto& kv : moduleEnv->vars) {
                 const std::string& k = kv.first;
                 if (k == "&EXPORT") continue; // per-module export protocol sub — never republished
+                if (moduleEnv->xr().imported.count(k)) continue; // …nor what a `use` in it brought in
                 if (!k.empty() && k[0] != '&' &&
                     (exportedSyms.count(k) || ownTerms.count(k) ||
                      (!kv.second.enumType().empty() && ownEnums.count(kv.second.enumType().str()))))
@@ -1840,10 +1841,7 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                             if (tg == "MANDATORY" || (tg == "DEFAULT" ? !selectiveOnly : requestedTags.count(tg) != 0))
                                 want = true;
                     if (!want) continue;
-                    // (never a copy over the live view an `our` publishes)
-                    if (Value* g = global_->local(r.sym))
-                        if (g->t == VT::Hash && g->hashKind == "Proxy") continue;
-                    global_->define(r.sym, r.v);
+                    importSymbol(saved.get(), r.sym, r.v);   // …into the scope the `use` stands in
                 }
             // A module may fill its EXPORT::TAG packages by hand instead of (or
             // beside) `is export`:

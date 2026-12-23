@@ -1,0 +1,57 @@
+# Class: what a `use` brings in belongs to the scope the `use` stands in. A constant, type, enum,
+# subset or variable imported by the program is not seen by the modules it loads, one imported by a
+# module is seen by neither the program nor another module, and a type name in a signature, a return
+# type or an attribute means what the file that wrote it imported.
+#?args -I ../lib
+=== constants-of-one-name
+use UsesA; use UsesB;
+say from-a(); say from-b();
+=== type-of-another-package
+use Names;
+say runtime-registry().name;
+=== core-names-both-ways
+use Checker; use Mine;
+check(-> $v { $v }); say typed(-> $v { $v }); say today(); say later(); say Block.new.who; say Mine::Block.new.who; say Date.new.who;
+=== core-names-loaded-first
+use Mine; use Checker;
+check(-> $v { $v }); say typed(-> $v { $v }); say today(); say Block.new.who;
+sub f(Block $b) { $b.who }; say f(mk()); say EVAL 'Block.new.who';
+=== through-a-module
+use Wants; use Checker;
+say wants(); say ret().who; check(-> $v { $v }); say Block.^name; my Block $b = -> { 1 }; say $b();
+=== two-modules-two-blocks
+use Wants; use UsesTwo; use Checker;
+say wants(); say two(); say typed({ 1 });
+=== in-a-block
+{ use Mine; say Block.new.who; }
+say Block.^name;
+=== in-a-routine
+sub inner { use Mine; Block.new.who }
+use Checker;
+say inner(); check(-> $v { $v }); say (-> { 1 }) ~~ Block;
+=== type-from-a-module-it-uses
+use Maker;
+say width(make());
+=== variables-enums-subsets
+use Vars; use OwnVars;
+say own(); say hue(Red); $shared = 5; say seen(); bump; say $shared, @list; say Holder.new(h => Green).h, Holder.new.lim; say (try Holder.new(s => 9)) // 'refused';
+=== block-import-ends
+{ use Vars; say LIMIT, $shared; bump }; { use Vars; say $shared }; say (try EVAL 'LIMIT') // 'refused'; my $shared = 3; say $shared;
+=== one-name-two-types
+use UseOne; use UseOther;
+my $a = one-make(); my $b = other-make();
+say $a.n, $b.n; say one-take($a), other-take($b); say one-is($a), one-is($b), other-is($a), other-is($b);
+say one-var($a), other-var($b); say one-multi($a), one-multi($b), other-multi($a), other-multi($b);
+=== one-name-two-types-refused
+use UseOne; use UseOther;
+my $a = one-make(); my $b = other-make();
+say OneBox.new(i => $a).i.n, OtherBox.new(i => $b).i.n; say OtherBox.new.put($b).n, OneBox.new.put($a).n; say other-list($b, $b), one-list($a);
+for { one-take($b) }, { other-take($a) }, { one-var($b) }, { other-var($a) }, { OneBox.new(i => $b) }, { OtherBox.new(i => $a) }, { one-list($b) }, { OtherBox.new.put($a) } { say (try { .(); 'took it' }) // 'refused' }
+=== a-module-does-not-see-the-programs
+use Vars; use Bare; say evals('LIMIT'), evals('Green'), evals('$shared'); say LIMIT, Green
+=== the-program-does-not-see-a-modules
+use OwnVars; say own(); say (try EVAL 'LIMIT') // 'refused'; say (try EVAL 'Green') // 'refused'; my $shared = 9; say $shared; say own().tail
+=== qualified-names-stay
+use Mine; use Wants; say Mine::Block.new.who; say Mine::Block.^name; say wants()
+=== used-again-in-a-block
+use Mine; { use Two; say Block.new.who }; say Block.new.who

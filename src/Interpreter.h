@@ -673,6 +673,9 @@ struct EnvExtras {
     // out with callable_for_phaser can run first, and Rakudo's pad has them
     // from compile time): the first `state $s = 0` still initialises them.
     std::set<std::string> statePreseeded;
+    // What a `use` standing in this scope brought in (Interpreter::importSymbol):
+    // the scope's own to read, and never a module's to publish on
+    std::set<std::string> imported;
 };
 
 // The hash and the key compare of a scope's variable map (and of a pad
@@ -4364,6 +4367,7 @@ public:
     struct PkgExport { std::string sym; std::vector<std::string> tags; Value v; };
     std::map<std::string, std::vector<PkgExport>> pkgExports_;   // what exportSymbol put in each package's EXPORT
     std::unordered_set<std::string> exportSymbolNames_;           // …by global name (not a hand-built tag's)
+    void importSymbol(Env* into, const std::string& sym, const Value& v);   // (InterpreterBinding.cpp)
     std::vector<PkgExport>* loadExports_ = nullptr;   // everything the module being loaded exports, once each
     Value hyperQualifiedCall(const std::string& method, ClassInfo* qual, const Value& inv, ValueList& args);
     void refuseUnknownQualifier(const std::string& qual, const std::string& method, const Value& inv);

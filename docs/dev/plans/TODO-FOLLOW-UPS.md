@@ -46,14 +46,12 @@ moves to [TODO.md](TODO.md).
   importClashesWithLocal (InterpreterModules.cpp) judges routines only: a
   `my &f` is not hoisted, so it lands on the import afterwards, and a pad may
   hold its slot before the `use` runs. Variables come in through
-  importPackageExports, which skips a local; types through the import loops.
-  Found 2026-11-08 (with b8d8799d): a module's exported variables and types are
-  not lexical imports at all. loadModuleImpl publishes them to global_ even
-  from a block, so `{ use M }; say $shared` says 1 and `K` is M::K after
-  the block, where Rakudo refuses both as undeclared, and a `my $shared` in
-  the block is a different variable from the one the import made. And
-  `my $shared = 7; use M; say $shared` says 1 (the import wins). A lexical
-  road for them is the first step; the clash check follows from it.
+  importPackageExports, which skips a local; types through importSymbol
+  (InterpreterBinding.cpp), which leaves a block's or a module's own
+  declaration alone. In the mainline `my $shared = 7; use M; say $shared`
+  still says 1: the import wins there. Since 2026-12-23 a module's exported
+  variables and types are lexical imports, so the clash check has the scope it
+  needs.
 
 - [ ] **A module sees what the program imported before it** (found
   2026-10-28 while fixing issue #211, 0e44c5a6; on v5.5.0 too):
@@ -76,7 +74,9 @@ moves to [TODO.md](TODO.md).
 
   It is TODO.md's "Module code can name the program's lexicals" for
   imports: a module's unit scope chains to `global_`, and a `use` in the
-  program's mainline defines its imports there. Issue #211 was this
+  program's mainline defines its imports there. (Operators, and since
+  2026-12-23 constants, variables, types and enums, are hidden from the modules
+  by a hole in moduleRoot_; routines are what is left.) Issue #211 was this
   reaching NativeLibs: Cro::HTTP::Router's `is` multis, imported by the
   app, were the `&trait_mod:<is>` NativeLibs' EXPORT searched, and the
   search found nothing until 0e44c5a6 made a user group list the engine's

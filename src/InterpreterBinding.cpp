@@ -2458,6 +2458,34 @@ static std::string mapTypeArgs(const std::string& t, F&& f) {
     return out;
 }
 
+// An import is lexical: `sym` is `v` in the scope the `use` stands in, and no
+// other unit sees it. The program's own scope is global_, the root of every
+// module's, so there the name also gets a hole in moduleRoot_ (as an operator
+// does: hideProgramOperator), and a module finds its own import or the core
+// type. A type declared outside any package is GLOBAL's, and is found there too.
+void Interpreter::importSymbol(Env* into, const std::string& sym, const Value& v) {
+    if (!into) into = global_.get();
+    const bool routine = !sym.empty() && sym[0] == '&';
+    const bool globals = v.t == VT::Type && v.s == sym;
+    // (a variable is its CONTAINER: a write to it is the module's)
+    const PRef<Value> cell = cellOfProxy(&v);
+    const Value bound = cell ? Value::cellHolder(cell) : v;
+    if (into == global_.get()) {
+        // (never a copy over the live view an `our` publishes)
+        const Value* g = routine ? nullptr : global_->local(sym);
+        if (!g || g->t != VT::Hash || g->hashKind != "Proxy") global_->define(sym, bound);
+        if (routine || globals) return;
+        if (!moduleRoot_) { moduleRoot_ = makeSlabShared<Env>(); moduleRoot_->parent = global_; }
+        moduleRoot_->vars[sym] = Value::cellHolder(PRef<Value>());
+        return;
+    }
+    if (routine) { into->define(sym, v); return; }
+    if (globals && !global_->local(sym)) global_->define(sym, v);
+    if (into->local(sym) && !into->xr().imported.count(sym)) return;   // the scope's own declaration
+    into->define(sym, bound);
+    into->x().imported.insert(sym);
+}
+
 const std::string& Interpreter::typeAliasTarget(const std::string& name) {
     {
         std::lock_guard<std::mutex> lk(typeAliasMu_);

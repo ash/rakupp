@@ -9562,6 +9562,7 @@ Value Interpreter::checkRetType(const Callable& c, Value v) {
         }
         if (fits && (!(k & 4) || isDefined(v))) return v;
     }
+    TypeScopeGuard written(c.closure.get());   // (a core type's name a class took: as the routine's own scope reads it)
     // `--> T` where T is a type capture of the signature is the type it bound
     // for this call (the routine's own scope is still curRoutineEnv here):
     // `ret_T(Rat:D, Rat)` fails the definedness, `--> T:D()` coerces into it

@@ -364,7 +364,15 @@ bool kernelTypeNameTaken() {
 const std::string& Interpreter::paramTypeFor(const Param* p, const Value& cand) {
     if (!p->typeIsSetting && touched(Touch::CoreName) && cand.t == VT::Code && cand.code())
         if (const std::string* own = ownNamesake(p->type, cand.code()->closure.get())) return *own;
-    return p->aliasTarget ? *p->aliasTarget : *(p->aliasTarget = p->typeIsSetting ? &p->type : &typeAliasTarget(p->type));
+    if (p->aliasTarget) return *p->aliasTarget;
+    if (p->typeIsSetting) return *(p->aliasTarget = &p->type);
+    // (two modules may each import an `Item` of their own, so the routine's scope
+    // is asked before the answer every scope shares)
+    if (cand.t == VT::Code && cand.code() && cand.code()->closure && !p->type.empty() &&
+        !classes_.count(p->type) && !subsets_.count(p->type) && !settingNameTaken(p->type))
+        if (const Value* tv = cand.code()->closure->find(p->type); tv && tv->t == VT::Type && tv->ofType().empty())
+            if (auto it = classes_.find(tv->s); it != classes_.end() && it->second) return *(p->aliasTarget = &it->second->name);
+    return *(p->aliasTarget = &typeAliasTarget(p->type));
 }
 
 // A mainline `my Int $x` is predeclared when its scope is entered, before a

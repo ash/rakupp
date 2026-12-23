@@ -1,0 +1,106 @@
+=== constants-of-one-name
+| hello from A
+| hello from B
+[exit 0]
+=== type-of-another-package
+| the harness registry
+[exit 0]
+=== core-names-both-ways
+| True
+| True
+| typed ok
+| 2026-01-02
+| Block
+| mine
+| mine
+| my date
+[exit 0]
+=== core-names-loaded-first
+| True
+| True
+| typed ok
+| 2026-01-02
+| mine
+| mine
+| mine
+[exit 0]
+=== through-a-module
+| mine
+| mine
+| True
+| True
+| Block
+| 1
+[exit 0]
+=== two-modules-two-blocks
+| mine
+| two
+| typed ok
+[exit 0]
+=== in-a-block
+| mine
+| Block
+[exit 0]
+=== in-a-routine
+| mine
+| True
+| True
+| True
+[exit 0]
+=== type-from-a-module-it-uses
+| 3
+[exit 0]
+=== variables-enums-subsets
+| (10 Green True False 1)
+| Red
+| (5 2)
+| 6[1 2 9]
+| Green10
+| refused
+[exit 0]
+=== block-import-ends
+| 101
+| 2
+| refused
+| 3
+[exit 0]
+=== one-name-two-types
+| 12
+| one1other2
+| TrueFalseFalseTrue
+| 12
+| itemanyanyitem
+[exit 0]
+=== one-name-two-types-refused
+| 12
+| 21
+| 21
+| refused
+| refused
+| refused
+| refused
+| refused
+| refused
+| refused
+| refused
+[exit 0]
+=== a-module-does-not-see-the-programs
+| refusedrefusedrefused
+| 10Green
+[exit 0]
+=== the-program-does-not-see-a-modules
+| (10 Green True False 1)
+| refused
+| refused
+| 9
+| 1
+[exit 0]
+=== qualified-names-stay
+| mine
+| Mine::Block
+| mine
+[exit 0]
+=== used-again-in-a-block
+| two
+| mine
+[exit 0]
