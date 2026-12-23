@@ -151,7 +151,7 @@ std::optional<Value> Interpreter::methodCallPart1b(const Value& inv, const MName
                             "Don't know how many elements a C array returned from a library has"};
         long long addr = (*inv.hash())["addr"].toInt();
         std::string of = inv.hash()->count("of") ? (*inv.hash())["of"].toStr() : "int64";
-        if (m == "AT-POS" || m == "[]") return ncClassElem(ncReadElem(addr, of, args.empty() ? 0 : args[0].toInt()), nullptr, of, args.empty() ? 0 : args[0].toInt());
+        if (m == "AT-POS" || m == "[]") return ncElemAt(inv, args.empty() ? 0 : args[0].toInt());
         if (m == "Numeric" || m == "Int") return Value::integer(addr);
         if (m == "defined") return Value::boolean(true);   // as for Pointer above
         if (m == "Bool") return Value::boolean(addr != 0);
@@ -266,7 +266,7 @@ std::optional<Value> Interpreter::methodCallPart1b(const Value& inv, const MName
         long long n = w > 0 ? (long long)(inv.s.size() / (size_t)w) : 0;
         Value out = Value::array(); out.isList = (m != "Array");
         for (long long i = 0; i < n; i++)
-            out.arr()->push_back(ncClassElem(ncReadElem((long long)(uintptr_t)inv.s.data(), et, i), &inv, et, i));
+            out.arr()->push_back(ncLocalAt(inv, i));
         if (m == "Seq") out.s = "Seq";
         static const std::set<std::string> direct = {"list", "values", "List", "Array", "Seq"};
         if (direct.count(m)) return out;

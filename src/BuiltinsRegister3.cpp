@@ -1021,6 +1021,9 @@ void Interpreter::registerBuiltinsPart5() {
                 "where one is DECLARED — `sub f(&cb (Pointer, uint32 --> int64)) is native(...)` — so pass "
                 "the routine as that argument instead"};
         long long addr = Interpreter::ncRawAddr(a[1]);
+        // NULL cast to anything that is a pointer is the type object, undefined
+        if (!addr && a[0].t == VT::Type &&
+            (Interpreter::ncIsPointerElem(t) || I.classes_.count(t) || I.classes_.count(I.resolveClassAlias(t)))) return a[0];
         if (t == "Pointer" || t.rfind("Pointer[", 0) == 0) return I.ncMakePointer(t, (void*)(intptr_t)addr);
         if (t == "CArray"  || t.rfind("CArray[", 0)  == 0) return I.ncMakeLiveCArray(t, (void*)(intptr_t)addr);
         if (t == "Str") return Value::str(addr ? std::string((const char*)(intptr_t)addr) : "");

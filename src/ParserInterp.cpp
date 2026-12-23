@@ -22,6 +22,7 @@
 #include <vector>
 
 namespace rakupp {
+bool isKnownTypeName(std::string_view n); // InterpreterModules.cpp
 
 // Call from inside a `catch (...)` around an interpolation's sub-parse.
 //
@@ -675,6 +676,17 @@ ExprPtr Parser::parseInterpString(const std::string& rawIn) {
                 var += raw[j++];
                 for (size_t l; j < n && identContAt(j, l); ) { var.append(raw, j, l); j += l; }
             }
+            // …and so does `::` with a name after it: `"$Foo::Bar::x"` is the
+            // package's variable, as in code. A `::` with none after it is text.
+            for (size_t l; var.size() > 1 && (nameLetterAt(var, 1) || var[1] == '_') && j + 2 < n && raw[j] == ':' &&
+                           raw[j + 1] == ':' && !ascii::isdigit((unsigned char)raw[j + 2]) && identContAt(j + 2, l); ) {
+                var += "::"; j += 2;
+                for (;;) {
+                    for (size_t k; j < n && identContAt(j, k); ) { var.append(raw, j, k); j += k; }
+                    if (!identJoinsAt(j)) break;
+                    var += raw[j++];
+                }
+            }
             bool hadPostfix = scanChain(j, var);
             // @arr/%hash only interpolate when followed by a postcircumfix/method
             if ((sig == '@' || sig == '%') && !hadPostfix) { lit += var; i = j; continue; }
@@ -823,6 +835,13 @@ void refuseConstantBind(const Expr* lhs, int line) {
                          "X::Bind::Rebind", {{"target", t}});
     }
     if (constant(lhs)) throw ParseError("Cannot use bind operator with this left-hand side", line, "X::Bind", {});
+}
+
+
+bool Parser::declaredRoleOfCoreType(const std::string& role) const {
+    auto it = declClassDecls_.find(role);
+    return it != declClassDecls_.end() && it->second && it->second->isRole && peek().kind == Tok::Ident &&
+           peek(2).kind == Tok::RBracket && isKnownTypeName(peek().text) && !declClassDecls_.count(peek().text);
 }
 
 } // namespace rakupp

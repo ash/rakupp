@@ -1,0 +1,8 @@
+# `nqp::base_I` was no op. The class: the bigint ops NativeCall-near modules
+# reach for answer as MoarVM's.
+=== the-bases
+use nqp; say nqp::base_I(nqp::decont(255), 16); say nqp::base_I(nqp::decont(255), 2); say nqp::base_I(nqp::decont(255), 10); say nqp::base_I(nqp::decont(35), 36);
+=== a-big-one
+use nqp; my Int $h = 2 ** 200; my $d := nqp::decont($h); say nqp::base_I($d, 16); say nqp::chars(nqp::base_I($d, 2)); say nqp::base_I($d, 10);
+=== negative-and-zero
+use nqp; say nqp::base_I(nqp::decont(-255), 16); say nqp::base_I(nqp::decont(0), 2); say nqp::base_I(nqp::decont(-(2 ** 70)), 16);

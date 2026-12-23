@@ -426,6 +426,8 @@ private:
     // unit's own classes are all known (a real class of that name makes it fine)
     struct CaptureParent { std::string parent, child; int line; };
     std::vector<CaptureParent> captureParents_;
+    // at the `[` of `R[Int] $x`: is it a role the unit declared, over ONE core type?
+    bool declaredRoleOfCoreType(const std::string& role) const;   // ParserInterp.cpp
     std::map<std::string, const ClassDecl*> declClassDecls_; // class/package/module decls by name (for `T of U` checks)
     std::map<std::string, int> earlyTypeUse_;
     std::vector<std::string> exportPkgStack_; // braced module/package bodies being parsed

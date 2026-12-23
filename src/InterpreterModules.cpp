@@ -3505,11 +3505,11 @@ std::vector<std::string> Interpreter::replNames() const {
 void Interpreter::maybeDieOnFail() {
     if (dieOnFail_ < 0) dieOnFail_ = envFlag("RAKU_TEST_DIE_ON_FAIL") ? 1 : 0;
     if (!dieOnFail_ || todoSubtestDepth_ > 0) return;
-    std::cerr << "Stopping test suite, because value of RAKU_TEST_DIE_ON_FAIL "
+    testErr() << "Stopping test suite, because value of RAKU_TEST_DIE_ON_FAIL "
                  "environment variable is set to a true value.\n";
     if (planned_ >= 0)
-        std::cerr << "# You planned " << planned_ << " tests, but ran " << testNum_ << ".\n";
-    std::cerr << "# Looks like you failed " << failCount_ << " test" << (failCount_ == 1 ? "" : "s")
+        testErr() << "# You planned " << planned_ << " tests, but ran " << testNum_ << ".\n";
+    testErr() << "# Looks like you failed " << failCount_ << " test" << (failCount_ == 1 ? "" : "s")
               << " of " << testNum_ << "\n";
     bailedOut_ = true; // suppress the trailing auto-plan
     throw ExitEx{255};
@@ -3519,6 +3519,7 @@ void Interpreter::emitTest(bool ok, const std::string& desc, const std::string& 
                            const std::string& extraDiag) {
     // In parallel mode a worker may emit test results concurrently with the main
     // thread; serialise the counters + TAP line so nothing interleaves or races.
+    TestHold hold(*this);
     std::unique_lock<std::mutex> plk(sharedMut_, std::defer_lock);
     if (parallelMode_) plk.lock();
     std::string directive = directive_;
@@ -3540,9 +3541,9 @@ void Interpreter::emitTest(bool ok, const std::string& desc, const std::string& 
     // Test does, so a harness reading the TAP sees why
     auto todoFailDiag = [&](const std::string& ind) {
         if (ok || directive.rfind("TODO", 0) != 0) return;
-        if (desc.empty()) std::cout << ind << "# Failed test at " << srcFile_ << " line " << curLine_ << "\n";
-        else std::cout << ind << "# Failed test '" << desc << "'\n" << ind << "# at " << srcFile_ << " line " << curLine_ << "\n";
-        std::cout << std::flush;
+        if (desc.empty()) testOut() << ind << "# Failed test at " << srcFile_ << " line " << curLine_ << "\n";
+        else testOut() << ind << "# Failed test '" << desc << "'\n" << ind << "# at " << srcFile_ << " line " << curLine_ << "\n";
+        testOut() << std::flush;
     };
     if (subtestDepth_ > 0) {
         // in a TODO subtest a failure — TODO-marked or not — fails the subtest
@@ -3553,24 +3554,24 @@ void Interpreter::emitTest(bool ok, const std::string& desc, const std::string& 
         std::string d2 = desc;
         for (size_t i = 0; (i = d2.find('\n', i)) != std::string::npos; i += 1 + ind.size() + 2)
             d2.replace(i, 1, "\n" + ind + "# ");
-        std::cout << ind << (ok ? "ok " : "not ok ") << testNum_;
-        if (isSkip) std::cout << " - # " << directive;
+        testOut() << ind << (ok ? "ok " : "not ok ") << testNum_;
+        if (isSkip) testOut() << " - # " << directive;
         else {
-            std::cout << " - " << d2;
-            if (!directive.empty()) std::cout << " # " << directive;
+            testOut() << " - " << d2;
+            if (!directive.empty()) testOut() << " # " << directive;
         }
-        std::cout << "\n" << std::flush;   // see the top-level line below
+        testOut() << "\n" << std::flush;   // see the top-level line below
         todoFailDiag(ind);
         if (realFail) {
             // Rakudo's two-line form when there is a description, indented as
             // the subtest's own lines are
             const int ln = testAssertLine_ ? testAssertLine_ : (int)curLine_;
-            if (desc.empty()) std::cerr << ind << "# Failed test at " << srcFile_ << " line " << ln << "\n";
-            else std::cerr << ind << "# Failed test '" << desc << "'\n" << ind << "# at " << srcFile_ << " line " << ln << "\n";
+            if (desc.empty()) testErr() << ind << "# Failed test at " << srcFile_ << " line " << ln << "\n";
+            else testErr() << ind << "# Failed test '" << desc << "'\n" << ind << "# at " << srcFile_ << " line " << ln << "\n";
             for (size_t b = 0; b < extraDiag.size();) {
                 size_t e = extraDiag.find('\n', b);
                 if (e == std::string::npos) e = extraDiag.size() - 1;
-                std::cerr << ind << extraDiag.substr(b, e - b + 1);
+                testErr() << ind << extraDiag.substr(b, e - b + 1);
                 b = e + 1;
             }
             maybeDieOnFail();
@@ -3590,14 +3591,14 @@ void Interpreter::emitTest(bool ok, const std::string& desc, const std::string& 
     // Flushed per result: on a pipe stdout is block-buffered, so a file the
     // harness kills at its timeout lost every result it had already reported
     // (the `[TIME] 0/0` lines — scheduler tests that pass 26/26 standalone)
-    std::cout << os.str() << "\n" << std::flush;
+    testOut() << os.str() << "\n" << std::flush;
     todoFailDiag("");
     if (realFail) {
         failCount_++;
         const int ln = testAssertLine_ ? testAssertLine_ : (int)curLine_;
-        if (desc.empty()) std::cerr << "# Failed test at " << srcFile_ << " line " << ln << "\n";
-        else std::cerr << "# Failed test '" << desc << "'\n# at " << srcFile_ << " line " << ln << "\n";
-        if (!extraDiag.empty()) std::cerr << extraDiag;
+        if (desc.empty()) testErr() << "# Failed test at " << srcFile_ << " line " << ln << "\n";
+        else testErr() << "# Failed test '" << desc << "'\n# at " << srcFile_ << " line " << ln << "\n";
+        if (!extraDiag.empty()) testErr() << extraDiag;
         maybeDieOnFail();
     }
 }
@@ -3610,7 +3611,7 @@ void Interpreter::runNextPhasers(const std::vector<StmtPtr>& stmts, const std::s
 // The scope a registered END will run in: the most recent entry of the block
 // that holds it. `for 1..3 -> $i { END say $i }` therefore says 3 — one run,
 // the last iteration's $i — exactly as Rakudo's per-entry closure clone does.
-void Interpreter::captureEndScope(Block* b) {
+void Interpreter::captureEndScope(Block* b, const std::vector<StmtPtr>* body) {
     // `END my $x = …` DECLARES in the ENCLOSING scope, and Rakudo's pad carries
     // that slot from compile time — so code around the phaser can name $x
     // (undefined) although the body only runs at exit. The same repair
@@ -3625,7 +3626,7 @@ void Interpreter::captureEndScope(Block* b) {
     std::lock_guard<std::mutex> g(endPhaserMut_); // any thread may enter the block
     if (b->endSlot >= 0 && (size_t)b->endSlot < endPhasers_.size()) {
         endPhasers_[b->endSlot].env = tctx().cur;
-        endPhasers_[b->endSlot].entered = true;
+        endPhasers_[b->endSlot].entered = true; if (body) endPhasers_[b->endSlot].body = body;
     }
 }
 // One entry of the report an END's exception earns: the type and message on the
@@ -3659,6 +3660,8 @@ void Interpreter::runEndBody(const EndPhaser& e) {
     // expression detonates here rather than being dropped undetonated —
     // `END { $dir.IO.spurt("x") }` on a directory that has been removed is the
     // whole shape issue #71 was reported for, and it said nothing at all.
+    // …and a `my` of that scope the block was left before is there, unset
+    if (e.entered && e.body) declareSkippedLexicals(*e.body, e.env.get());
     if (e.entered && e.blk->stmtForm) { execBlock(e.blk, e.env, /*sink=*/true); return; }
     auto sc = makeSlabShared<Env>(); sc->parent = e.env;
     // NEVER ENTERED: the block holding this phaser did not run, so the
@@ -8563,6 +8566,11 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
             // of the methods it was supposed to have. The parse-time half of this
             // is in checkRedeclarations: a stub is a promise to the compilation
             // unit, not to the block it stands in.
+            // (the parser refuses the same of a class written whole)
+            auto refuseEmptyStruct = [&](const ClassInfo& c, const ClassDecl& d) {
+                if (c.repr == "CStruct" && !d.isStubDecl && !d.isRole && d.attrs.empty() && d.parent.empty() && d.extraParents.empty() && d.roles.empty())
+                    throwTypedV("X::Comp::AdHoc", {}, "Class " + clsName + " has no attributes, which is illegal with the CStruct representation.");
+            };
             bool stubOverCompleted = false;
             if (cd->isStubDecl) {
                 // …and a stub whose COMPLETION is further down the same scope
@@ -8595,8 +8603,10 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                                     !(ex->second->decl && ex->second->decl->isStubDecl);
                 // …and the completion built here never passes through the
                 // stub, so the forward declaration's repr (below) would be lost
-                if (builtNow && stubOverCompleted && ex->second->repr.empty() && !ci->repr.empty())
+                if (stubOverCompleted && ex->second->repr.empty() && !ci->repr.empty()) {
                     ex->second->repr = ci->repr;
+                    if (ex->second->decl) refuseEmptyStruct(*ex->second, *ex->second->decl);
+                }
             }
             // A FORWARD DECLARATION carries the REPRESENTATION, and the body
             // that follows does not repeat it: `class FT_Library is
@@ -8609,8 +8619,10 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
             if (ci->repr.empty()) {
                 auto prev = classes_.find(clsName);
                 if (prev != classes_.end() && prev->second && prev->second->decl &&
-                    prev->second->decl->isStubDecl && !prev->second->repr.empty())
+                    prev->second->decl->isStubDecl && !prev->second->repr.empty()) {
                     ci->repr = prev->second->repr;
+                    refuseEmptyStruct(*ci, *cd);
+                }
             }
             // a ROLE declared again under the same name with another signature is
             // one more candidate of its group (`role R {}` beside `role R[$x] {}`);
@@ -10129,12 +10141,12 @@ int Interpreter::testRunEnd(int code, bool exited) {
     // stderr otherwise, as Rakudo's Test does. Test reports from an END, and a
     // `die` does not stop an END: the summary follows the error message.
     if (usedTest_ && planned_ >= 0 && testNum_ != planned_ && !bailedOut_)
-        (testNum_ == 0 ? std::cout : std::cerr)
+        (testNum_ == 0 ? testOut() : testErr())
             << "# You planned " << planned_ << " test" << (planned_ == 1 ? "" : "s")
             << ", but ran " << testNum_ << "\n" << std::flush;
     // Rakudo's end-of-run summary when some tests failed.
     if (usedTest_ && failCount_ > 0 && !bailedOut_) {
-        std::cerr << "# Looks like you failed " << failCount_ << " test" << (failCount_ == 1 ? "" : "s")
+        testErr() << "# Looks like you failed " << failCount_ << " test" << (failCount_ == 1 ? "" : "s")
                   << " of " << testNum_ << "\n";
     }
     // Rakudo test exit status, as its Test's END sets it: the number of failed

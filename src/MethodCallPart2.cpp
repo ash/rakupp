@@ -2323,9 +2323,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                             if (raw->t == VT::Hash && raw->hashKind == "Proxy") v = *raw;
                     }
                     if (sigil == '@' && v.t == VT::Range) { Value a = Value::array(); *a.arr() = v.flatten(); a.isList = true; v = a; }
-                    obj.obj()->attrs[*slot] = v;
+                    if (!ncAttrSet(obj, an, v)) obj.obj()->attrs[*slot] = v;
                     return v;
                 }
+                if (auto r = ncStructFieldGet(obj, an, /*field=*/true)) return std::move(*r);
                 auto it = obj.obj()->attrs.find(*slot);
                 if (it != obj.obj()->attrs.end()) return it->second;
                 // uninitialised: the attribute's declared default kind
@@ -2512,6 +2513,14 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // the block; a declarator block's `.Str` and `.gist` are its text (`~&f.WHY`), as toStr's
         if (m == "Str" || m == "raku" || m == "gist") return Value::str(m == "raku" ? podRaku(inv) : inv.toStr());
     }
+    if (inv.t == VT::Type && (m == "new" || m == "bless") && (inv.s == "Kernel" || inv.s == "Distro") && !classes_.count(inv.s))
+        return systemicNew(inv.s.copyText(), args);
+    if (inv.t == VT::Type && m == "request-garbage-collection" && inv.s == "VM" && !classes_.count(inv.s)) {
+        cycleCollectNow(); runPendingDestroys();   // (asked of the type, as of `$*VM` below)
+        return Value::nil();
+    }
+    if (inv.t == VT::Hash && (inv.hashKind == "Kernel" || inv.hashKind == "Distro") && m != "name" && inv.hash()->count(m.s))
+        return (*inv.hash())[m.s];   // an attribute it was built with (systemicNew)
     if ((inv.t == VT::Type && inv.s == "Kernel") ||
         (inv.t == VT::Hash && inv.hashKind == "Kernel")) {
         if (m == "endian") { // all supported targets are little-endian
@@ -2640,7 +2649,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         }
         // `$*VM.request-garbage-collection` — the one hook Raku offers to ask
         // for finalization. Runs the pending-DESTROY sweep (see Interpreter.h).
-        if (m == "request-garbage-collection") { cycleCollectNow(); runPendingDestroys(); return Value::boolean(true); }
+        if (m == "request-garbage-collection") { cycleCollectNow(); runPendingDestroys(); return Value::nil(); }
 #if defined(__APPLE__)
         if (inv.hashKind == "Distro") { // what Rakudo reads off `sw_vers` — see macDistro()
             if (m == "auth")    return Value::str("Apple Inc.");
@@ -5156,6 +5165,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             auto it = classes_.find(resolveClassAlias(inv.s));
             if (it == classes_.end()) return createBuiltinInstance(*this, inv);
             if (m.skipOwn || !it->second->findMethod("CREATE")) {
+                if (const std::string& rp = it->second->repr; rp == "CStruct" || rp == "CPPStruct" || rp == "CUnion")
+                    return ncAllocStruct(it->second);   // (what C reads is there from the start)
                 auto od = makePayload<ObjectData>();
                 od->cls = it->second;
                 for (auto* c = it->second.get(); c; c = c->parent.get())
@@ -5954,14 +5965,31 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 }
                 return out;
             }
-            // .^private_method_table: the class's OWN private methods, name =>
-            // Method (without the `!`). Red scans it for row phasers
-            // (`method !before-create is before-create { … }`).
-            if (m == "private_method_table") {
-                Value out = Value::makeHash();
-                for (auto& kv : ci->methods)
-                    if (kv.first.size() > 1 && kv.first[0] == '!')
-                        (*out.hash())[kv.first.substr(1)] = kv.second;
+            // The class's OWN private methods, those its roles gave it among them
+            // (a class of one role has it for a parent), and none inherited:
+            // `.^private_method_table`, name => Method without the `!` (Red scans
+            // it for row phasers, `method !before-create is before-create { … }`),
+            // `.^private_method_names`, and `.^find_private_method('p')`, Mu when
+            // there is none.
+            if (m == "private_method_table" || m == "private_method_names" || m == "find_private_method") {
+                std::map<std::string, Value> own;
+                std::function<void(const ClassInfo*)> take = [&](const ClassInfo* c) {
+                    for (auto& kv : c->methods)
+                        if (kv.first.size() > 1 && kv.first[0] == '!') own.emplace(kv.first.substr(1), kv.second);
+                    if (c->parent && c->parent->isRole) take(c->parent.get());
+                    for (auto& p : c->extraParents) if (p && p->isRole) take(p.get());
+                };
+                take(&*ci);
+                if (m == "find_private_method") {
+                    auto it = own.find(args.empty() ? std::string() : args[0].toStr());
+                    return it == own.end() ? Value::typeObj("Mu") : it->second;
+                }
+                const bool names = m == "private_method_names";
+                Value out = names ? Value::array() : Value::makeHash();
+                if (names) out.isList = true;
+                for (auto& kv : own)
+                    if (names) out.arr()->push_back(Value::str(kv.first));
+                    else (*out.hash())[kv.first] = kv.second;
                 return out;
             }
             // `.^submethod_table` — name => Submethod for the type's own submethods (and those its roles composed in, which 6.e no longer does)
@@ -6599,13 +6627,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 // still costs three strlen'd comparisons here without the guard.
                 if (!ci->repr.empty() &&
                     (ci->repr == "CStruct" || ci->repr == "CPPStruct" || ci->repr == "CUnion")) {
-                    long long size = Interpreter::ncStructSize(ci.get());
-                    void* mem = calloc(1, size ? (size_t)size : 1);
-                    auto od = makePayload<ObjectData>();
-                    od->cls = ci;
-                    od->attrs["__native_ptr"] = Value::integer((long long)(uintptr_t)mem);
-                    od->attrs["__cstruct_owned"] = Value::boolean(true);
-                    Value self = Value::object(od);
+                    Value self = ncAllocStruct(ci);
                     if (!ci->methods.count("BUILD")) for (auto& arg : args) if (arg.t == VT::Pair && arg.pairVal()) {
                         std::string type; long long off = Interpreter::ncFieldOffset(ci.get(), arg.s.copyText(), type);
                         if (off >= 0) ncStoreStructField(self, arg.s.copyText(), type, off, *arg.pairVal());
@@ -7141,7 +7163,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 const Value* pv = a.pairVal();
                 const bool wasNil = pv && pv->t == VT::Nil;
                 auto twiddle = [&](const ClassAttr& at, const std::string& slot) {
-                    Value v = nilResetForAttr(pv ? *pv : Value::any(), at);
+                    // (what the twiddle HOLDS, item or not: `clone(a => $array)` is its elements, where `new` assigns the item)
+                    Value v = unitemized(nilResetForAttr(pv ? *pv : Value::any(), at));
                     if (wasNil && at.defaultTrait && at.sigil == '$') v = eval(const_cast<Expr*>(at.defaultTrait));
                     std::string held;
                     checkAttrStore(*this, v, at, roleTypeIn(ci.get(), at.type, held), wasNil, ci->declEnv.get());
@@ -9610,7 +9633,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // neither side answers would bounce between this forward and the
             // .HOW fallback in the `^` ladder forever.
             "roles_to_compose", "attributes", "methods", "parents", "roles", "mro", "name",
-            "declares_method", "method_table", "private_method_table", "attribute_table", "lookup", "find_method"};
+            "declares_method", "method_table", "private_method_table", "private_method_names", "attribute_table", "lookup", "find_method", "find_private_method"};
         if (howOps.count(m)) {
             // `HOW.foo(type)` IS `type.^foo` — but the `^` ladder's last resort is
             // to ask the .HOW back, so a name the metaclass INHERITS rather than
@@ -9937,6 +9960,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         if (rn == "Enumeration" && !howInv)   // an enum does, its type and its members (Bool is stored natively)
             if (const std::string en = enumNameOf(inv); !en.empty()) return Value::boolean(en != "Bool");
         if (rn.find('\x01') != std::string::npos) return Value::boolean(typeOrSubsetMatches(inv, rn));   // a pun, as `~~`
+        if (rn == "NativeCall::Native") return Value::boolean(typeOrSubsetMatches(inv, rn));   // (typeMatchesArg knows a native routine)
         // a SUBSET answers by its constraint: `1.does(PosReal)` is True
         if (args[0].t == VT::Type && subsets_.count(rn))
             return Value::boolean(typeOrSubsetMatches(inv, rn));

@@ -77,4 +77,29 @@ bool Interpreter::ncMemberElemRead(Index* idx, Value& out) {
     out = ncReadElem(addr, of, k.toInt());
     return true;
 }
+
+// `S.new` and `S.CREATE` of a CStruct, CPPStruct or CUnion: an object over
+// zeroed native memory of the struct's size, its own to free.
+Value Interpreter::ncAllocStruct(const std::shared_ptr<ClassInfo>& ci) {
+    const long long size = ncStructSize(ci.get());
+    void* mem = calloc(1, size ? (size_t)size : 1);
+    auto od = makePayload<ObjectData>();
+    od->cls = ci;
+    od->attrs["__native_ptr"] = Value::integer((long long)(uintptr_t)mem);
+    od->attrs["__cstruct_owned"] = Value::boolean(true);
+    return Value::object(od);
+}
+
+// `$attr.set_value($struct, $v)`: a field of an object in native memory is
+// written there. False for any other object, and for an inline member (`HAS`),
+// which is the outer struct's own bytes and has no value to replace.
+bool Interpreter::ncAttrSet(Value& obj, const std::string& name, const Value& v) {
+    if (obj.t != VT::Object || !obj.obj() || !obj.obj()->cls || obj.obj()->cls->repr.empty() ||
+        !obj.obj()->attrs.count("__native_ptr")) return false;
+    std::string type;
+    const long long off = ncFieldOffset(obj.obj()->cls.get(), name, type);
+    if (off < 0 || type.rfind("HAS ", 0) == 0) return false;
+    ncStoreStructField(obj, name, type, off, v);
+    return true;
+}
 } // namespace rakupp

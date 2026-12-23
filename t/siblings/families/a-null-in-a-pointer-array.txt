@@ -1,0 +1,24 @@
+# An element of a CArray whose elements are pointers, read out of memory a
+# struct or C owns: a NULL is the undefined element type, an address is one of
+# that type. A `CArray[Pointer]` view of a struct answered a CArray[int64], and
+# a NULL one, defined (Notcurses::Native's test of its struct-owned strings).
+=== a-null-pointer
+use NativeCall; class O is repr('CStruct') { has Pointer $.p }; my $p = nativecast(CArray[Pointer], O.new)[0]; say $p.defined; say $p.^name;
+=== a-null-of-each-kind
+use NativeCall; class O is repr('CStruct') { has Pointer $.p }; my $s = O.new; for CArray[Str], CArray[CArray[uint8]], CArray[O] -> $t { my $e = nativecast($t, $s)[0]; say $e.defined, $e.^name.split('::').tail };
+=== an-address
+use NativeCall; class O is repr('CStruct') { has Pointer $.p; has Pointer $.q; method set { $!p := Pointer.new(4096); self } }; my $v := nativecast(CArray[Pointer], O.new.set); say $v[0].^name, +$v[0]; say $v[0].defined, $v[1].defined;
+=== through-the-method
+use NativeCall; class O is repr('CStruct') { has Pointer $.p }; my $v := nativecast(CArray[Pointer], O.new); say $v.AT-POS(0).defined; say $v[0, 0].map(*.defined);
+=== in-an-array-of-one-s-own
+use NativeCall; my $l = CArray[Pointer].new; $l[0] = Pointer; say $l[0].defined; $l[1] = Pointer.new(64); say +$l[1], $l[1].defined; $l[2] = Pointer.new(0); say $l[2].defined;
+=== allocated-and-untouched
+use NativeCall; my $l = CArray[Pointer].allocate(2); say $l[0].defined, $l[0].^name; say +$l[1];
+=== allocated-carrays
+use NativeCall; my $c = CArray[CArray[uint8]].allocate(2); say $c[0].defined, $c[0].^name;
+=== a-string-of-null
+use NativeCall; say nativecast(Str, Pointer).defined; say nativecast(CArray[uint8], Pointer).defined;
+=== a-cast-of-null
+use NativeCall; class O is repr('CStruct') { has int32 $.a }; class H is repr('CPointer') { }; for Pointer, Pointer.new(0) -> $p { for Str, CArray[uint8], O, H, Pointer, Pointer[int32] -> $t { my $v = nativecast($t, $p); say $v.defined, $v.^name.split('::').tail } };
+=== walked
+use NativeCall; my $l = CArray[Pointer].new; $l[0] = Pointer.new(64); $l[1] = Pointer; say $l.list.map(*.defined); say $l.list[0].^name; my @s; for $l.list -> $p { @s.push: $p.^name }; say @s;

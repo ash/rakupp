@@ -2787,6 +2787,7 @@ public:
     Value ncMakeLiveCArray(const std::string& type, void* p);// CArray[T] over native memory
     static int ncElemSize(const std::string& ofType); // byte width of a CArray element (pointers are 8)
     static bool ncIsPointerElem(const std::string& ofType); // element is itself a pointer (Pointer/Str/CArray)
+    Value ncPtrElem(Value el, const std::string& of, const Value* arr = nullptr, long long index = 0);
     static Value ncReadElem(long long addr, const std::string& ofType, long long index); // read one native element
     static void ncWriteElem(long long addr, const std::string& ofType, long long index, const Value& val);
     // An element of a struct's own `has CArray[T]` member, at the address the
@@ -2866,7 +2867,9 @@ public:
     static long long ncFieldOffset(ClassInfo* ci, const std::string& field, std::string& type); // CStruct field byte offset
     // `$s.field` on a native-backed CStruct/CUnion with no method of that name:
     // the field's value, read from native memory; nothing when it is not one
-    std::optional<Value> ncStructFieldGet(const Value& inv, const std::string& m);
+    std::optional<Value> ncStructFieldGet(const Value& inv, const std::string& m, bool field = false);   // field: `$!m`, whatever methods there are
+    Value ncAllocStruct(const std::shared_ptr<ClassInfo>& ci);   // a zeroed struct in native memory (NativeCallFields.cpp)
+    bool ncAttrSet(Value& obj, const std::string& name, const Value& v);
     static long long ncStructSize(ClassInfo* ci);   // CStruct total padded size
     static long long ncStructAlign(ClassInfo* ci);  // …and the alignment it imposes on its container
     // Width + alignment one member contributes (a `HAS` member is the inner struct itself)
@@ -3316,6 +3319,7 @@ public:
     std::optional<Value> nominalizeType(const Value& t);
     // $*KERNEL / $*DISTRO / $*VM: a method no arm answered — `.raku`, `.WHAT`, …; nullopt
     // for Any's other methods, else X::Method::NotFound (HostResources.cpp)
+    static Value systemicNew(const std::string& kind, const ValueList& args);   // `Distro.new(:name<x>)` (HostResources.cpp)
     std::optional<Value> systemicMeta(const Value& inv, const std::string& m);
     // …and what happens to a name no segment claimed: FALLBACK, `.^add_fallback`,
     // Any's last-resort answers, else X::Method::NotFound. Also entered directly
@@ -5902,7 +5906,7 @@ private:
     // gave it — the block holding the phaser never ran, so the containers
     // Rakudo's compile-time pad would have do not exist and the body has to be
     // run leniently rather than die on a name that is merely unreachable.
-    struct EndPhaser { Block* blk; std::shared_ptr<Env> env; std::vector<int> key; bool entered; };
+    struct EndPhaser { Block* blk; std::shared_ptr<Env> env; std::vector<int> key; bool entered; const std::vector<StmtPtr>* body = nullptr; };   // body: the statements of the scope `env` is, once entered
     std::vector<EndPhaser> endPhasers_;
     // Every ROUTINE body that lexically holds an END, and which ENDs — so
     // calling it re-captures the phasers nested anywhere inside, not only its
@@ -5930,7 +5934,14 @@ private:
         explicit EndUnitScope(Interpreter& i, bool atSourcePosition = true);
         ~EndUnitScope();
     };
-    void captureEndScope(Block* b);  // reaching/entering a registered END: remember the scope
+    // where Test writes (TestOutput.cpp)
+    struct TestSinks;
+    std::shared_ptr<TestSinks> testSinks_;
+    void openTestSinks();
+    std::ostream& testOut();
+    std::ostream& testErr();
+    struct TestHold { Interpreter& I; TestHold(Interpreter& i); ~TestHold(); };
+    void captureEndScope(Block* b, const std::vector<StmtPtr>* body = nullptr);  // reaching/entering a registered END: remember the scope
     void captureBodyEnds(Callable& c);  // …every END inside a routine body, on the call
     void runEndBody(const EndPhaser& e);   // one END phaser, in the scope it captured
     std::string renderEndError(const RakuError& e);  // one entry of the END-block report

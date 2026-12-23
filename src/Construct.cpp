@@ -298,6 +298,7 @@ const std::string& roleTypeIn(ClassInfo* ci, const std::string& t, std::string& 
 // `Hash[Array, Key]` from the object hash Cro's router hands its RouteHandler,
 // and refusing a value Rakudo takes is worse than taking one it refuses.
 // `scope` is where the class was declared, for reading the type NAME there.
+int paramTypeObjFits(const Value& v, const std::string& type);   // InterpreterCore.cpp
 void checkAttrStore(Interpreter& I, Value& v, const ClassAttr& at,
                     const std::string& ty, bool wasNil, Env* scope) {
     if (at.sigil == '&') {   // holds a Callable, whatever its return type
@@ -309,7 +310,7 @@ void checkAttrStore(Interpreter& I, Value& v, const ClassAttr& at,
         return;
     }
     if (at.sigil != '$' || ty.empty() || ty == "Mu") return;
-    if (ty.find('[') != std::string::npos) return;
+    if (ty.find('[') != std::string::npos && paramTypeObjFits(v, ty) != 0) return;   // (but a type object is: `Array[Str]` is no Array[Int])
     if (v.t == VT::Hash && v.hashKind == "Proxy") return;
     // a NATIVE attribute takes only what unboxes to it. NativeCall's long/size_t
     // aliases are not asked here; a lowercase name that is no native at all

@@ -1,0 +1,11 @@
+# NativeCall's names for C's integer types (`long`, `size_t`, `bool`) are Ints,
+# as the sized ones are, and say how wide and whether unsigned they are. A type
+# object of one was no Int (Notcurses::Native measures its structs' fields).
+=== smartmatched
+use NativeCall; for long, ulong, longlong, ulonglong, size_t, ssize_t, bool, uint8, int32 -> $t { say $t ~~ Int, $t ~~ Num, $t ~~ Str };
+=== unsigned-and-how-wide
+use NativeCall; for long, ulong, longlong, ulonglong, size_t, ssize_t, bool, uint8 -> $t { say $t.^unsigned, $t.^nativesize };
+=== an-attribute-s-type
+use NativeCall; class T is repr('CStruct') { has long $.a; has size_t $.b; has num64 $.c }; say T.^attributes.map({ .type ~~ Int });
+=== passed-as-one
+use NativeCall; sub f(Int $x) { $x.defined }; for long, size_t, int32 -> $t { say f($t) }; multi m(Int) { 'int' }; multi m(Num) { 'num' }; say m(size_t), m(num64); say long.isa(Int), size_t.does(Real);

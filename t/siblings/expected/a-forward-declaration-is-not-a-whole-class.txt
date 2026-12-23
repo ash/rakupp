@@ -1,0 +1,41 @@
+=== a-cstruct-stub
+| 42
+| CStruct4
+[exit 0]
+=== a-stub-with-each-yada
+| 12
+| 48
+[exit 0]
+=== an-exported-one
+| 4
+| 9
+[exit 0]
+=== a-stub-trusted
+| 6
+[exit 0]
+=== a-stub-named-before-it-is-whole
+| 3
+| S
+[exit 0]
+=== a-stub-of-the-other-reprs
+| 8
+| CUnionCPointer
+[exit 0]
+=== the-repr-given-twice
+[exit 1 X::TooLateForREPR]
+=== still-refused-when-whole-and-empty
+[exit 1 X::Comp::AdHoc]
+=== still-refused-when-completed-empty
+[exit 1 X::Comp::AdHoc]
+=== a-stub-that-inherits
+| 2
+[exit 0]
+=== in-a-module
+| CStruct16
+| 3
+| CStruct
+[exit 0]
+=== in-a-package-and-a-class
+| CStruct
+| CPointer
+[exit 0]

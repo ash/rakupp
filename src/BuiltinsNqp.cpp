@@ -1696,6 +1696,10 @@ Value rtNqpOp(NqpOpc op, ValueList& v) {
                         return Value::integer(a < b ? -1 : a > b ? 1 : 0); }
         // `isbig_I` asks whether the value needs more than a native int
         case O::IsBigI: return Value::integer(!v.empty() && v[0].big() ? 1 : 0);
+        case O::BaseBigI: {
+            ValueList base{v.size() > 1 ? v[1] : Value::integer(10)};
+            return g_cbInterp ? g_cbInterp->methodCall(v.empty() ? Value::integer(0) : v[0], "base", base) : Value::nil();
+        }
         case O::ToStrBigI: return Value::str(v.empty() ? std::string("0") : v[0].toStr());
         case O::FromStrBigI: {
             BigInt b = BigInt::fromString(v.empty() ? std::string("0") : v[0].toStr());

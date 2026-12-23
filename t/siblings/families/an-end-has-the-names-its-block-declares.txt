@@ -1,0 +1,29 @@
+# `my $s = …; END { $s … }` in a block left before the `my` said the variable
+# was not declared.
+# The class: an END sees every name of the blocks around it, unset ones too.
+=== left-before-the-declaration
+class A { submethod TWEAK { die 'early' if True; my $self = self; END { say 'end ', $self.defined } } }; try A.new; say 'main';
+=== a-return-before-it
+sub f { return 1; my $x = 5; END { say 'x ', $x.defined } }; say f;
+=== each-sigil
+sub f { return 1; my @a = 1, 2; my %h = a => 1; my $s = 'x'; END { say @a.elems, %h.elems, $s.raku } }; say f;
+=== a-typed-one
+sub f { return 1; my Int $i = 5; my Str @s = 'a'; my $d is default(7) = 1; END { say $i.raku, @s.raku } }; say f;
+=== never-called
+sub f { my $x = 5; END { say 'x ', $x.defined } }; say 'main';
+=== called-to-the-end
+sub f { my $x = 5; END { say 'x ', $x } }; f; say 'main';
+=== a-later-call-left-early
+sub f($n) { return if $n > 1; my $x = $n; END { say 'x ', $x.raku } }; f(1); f(2); say 'main';
+=== a-block-within
+sub f { { return 1; my $y = 2; END { say 'y ', $y.defined } } }; say f;
+=== in-a-list-declaration
+sub f { return 1; my ($p, $q) = 1, 2; END { say $p.defined, $q.defined } }; say f;
+=== the-mainline-died
+try { die 'x'; my $z = 3; END { say 'z ', $z.defined } }; say 'main';
+=== a-parameter-is-there
+sub f($n) { return 1; my $x = 2; END { say $n, $x.defined } }; say f(4);
+=== the-outer-of-the-same-name
+my $x = 'outer'; sub f { return 1; my $x = 'inner'; END { say $x.raku } }; say f;
+=== a-name-that-is-nowhere
+sub f { END { say $nope } }; say 'main';

@@ -2848,7 +2848,7 @@ struct Codegen {
                                {exVal(ix->base.get()), ex(ix->index.get())});
             }
             case NK::NameTerm: {
-                const std::string& n = static_cast<NameTerm*>(e)->name;
+                const std::string& n = static_cast<NameTerm*>(e)->name; if (n == "NativeCall::Native") unsupported("a routine asked about NativeCall::Native");
                 if ((sigilless_.count(n) || topVars_.count(n)) && static_cast<NameTerm*>(e)->ofType.empty() && !static_cast<NameTerm*>(e)->defConstraint)
                     return mangleVar(n);   // a sigilless local (declVar), or a top level's global: before `tau` or `e`
                 // A PARAMETERIZED type — Buf[int8], Array[Int], a role pun Q[Int].

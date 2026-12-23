@@ -263,6 +263,24 @@ here.*
   arguments of `.new` go to BUILD and are no longer stored into the fields
   first, as for any class. `S.new(n => 5)` with an empty BUILD leaves `n` at 0.
 
+- **A module's own bindings and structs, as Selkie and Notcurses::Native
+  use them**:
+  - `long`, `size_t`, `bool` and C's other integer names are Ints, and say
+    their width.
+  - `sub f(CArray[uint8] $x)` takes the type object `CArray[uint8]`.
+  - A NULL read from an array of pointers is the undefined element type, and
+    a `CArray[Pointer]` view answers Pointers.
+  - `$attr.set_value($struct, 5)` writes the struct's memory.
+  - `&c-sub.does(NativeCall::Native)` is True for a native routine.
+  - `class S is repr('CStruct') { ... }` may be declared ahead of its body.
+  - `nqp::base_I` works.
+- **`"$Foo::x"` in a string reads the package's variable**, `.clone(a =>
+  $array)` on an `@` attribute takes the array's elements,
+  `.^find_private_method` answers, `Distro.new(:name<x>)` builds a stand-in
+  platform, and an `END` sees every name its block declares.
+- **Test writes to the process's own handles**: a `$*OUT` replaced in a
+  module's INIT hid every test line.
+
 ### Platforms and packaging
 
 - **The macOS download compiles loops under `--cnp`**: it is a universal

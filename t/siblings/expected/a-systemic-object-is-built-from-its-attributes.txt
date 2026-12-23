@@ -1,0 +1,33 @@
+=== a-name
+| fx
+| k
+| DistroKernel
+[exit 0]
+=== stood-in-for-the-real-one
+| fxk
+| TrueTrue
+| False
+[exit 0]
+=== its-other-attributes
+| me r1 ; words
+| False
+| a1 h1 r2
+[exit 0]
+=== a-version
+| v1.2
+| v3.4
+[exit 0]
+=== windows-by-name
+| True
+| False
+[exit 0]
+=== two-reads-of-one
+| False
+| True
+| True
+[exit 0]
+=== what-the-vm-type-answers
+| False
+| False
+| False
+[exit 0]

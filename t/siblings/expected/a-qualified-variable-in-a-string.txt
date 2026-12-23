@@ -1,0 +1,55 @@
+=== a-scalar
+| dy
+| a dy b
+| (dy)
+| dy.lib
+| dy, dy
+[exit 0]
+=== a-package-in-a-package
+| (5)
+| 6!
+[exit 0]
+=== arrays-and-hashes
+| 1 2
+| 1
+| k	3
+| 3
+| @Foo::a and %Foo::h
+[exit 0]
+=== subscripts-and-methods
+| 2
+| v
+| ABC
+| abc.uc
+[exit 0]
+=== hyphens-and-apostrophes
+| 7
+| 7-
+| <7>
+[exit 0]
+=== our-and-my-and-global
+| 1
+| 2
+| 1
+[exit 0]
+=== other-quotes
+| dy
+| dy
+| dy
+| $Foo::x
+| dy
+|
+[exit 0]
+=== a-single-colon-is-text
+| 1: y
+| 1:
+| 1::y
+[exit 0]
+=== a-constant
+| 5
+| 6
+[exit 0]
+=== a-name-that-is-nowhere
+| start
+| 0
+[exit 0]

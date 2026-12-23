@@ -1,0 +1,16 @@
+# `C.^find_private_method('p')` was no method at all.
+# The class: the private table is asked as the public one is.
+=== found-and-called
+class B { method !p($x) { $x + 1 }; method q { 1 } }; my &m = B.HOW.find_private_method(B, 'p'); say m(B.new, 1); say B.^find_private_method('p').name; say B.^find_private_method('p').^name;
+=== not-there
+class B { method !p { 1 }; method q { 1 } }; say B.^find_private_method('nope').defined; say B.^find_private_method('q').defined; say B.^find_private_method('!p').defined; say B.^find_private_method('nope') =:= Mu;
+=== not-inherited
+class A { method !p { 1 } }; class B is A { }; say B.^find_private_method('p').defined; say A.^find_private_method('p').defined;
+=== from-a-role
+role R { method !p { 'r' } }; class A does R { }; say A.^find_private_method('p')(A.new); say A.^private_method_table.keys.sort; role Q { method !q { 'q' } }; class B does R does Q { method !o { 1 } }; say B.^private_method_table.keys.sort; say B.^find_private_method('q')(B.new); class C is A { }; say C.^find_private_method('p').defined;
+=== a-multi-and-an-instance
+class A { method !p(Int $x) { 'i' ~ $x } }; my $m = A.^find_private_method('p'); say $m(A, 1); say A.new.^find_private_method('p').defined;
+=== the-table-beside-it
+class A { method !p { 1 }; method !q { 2 } }; say A.^private_method_table.keys.sort; say A.^private_method_names.sort;
+=== a-core-class
+say Int.^find_private_method('nope').defined;

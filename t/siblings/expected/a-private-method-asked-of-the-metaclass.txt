@@ -1,0 +1,33 @@
+=== found-and-called
+| 2
+| p
+| Method
+[exit 0]
+=== not-there
+| False
+| False
+| False
+| True
+[exit 0]
+=== not-inherited
+| False
+| True
+[exit 0]
+=== from-a-role
+| r
+| (p)
+| (o p q)
+| q
+| False
+[exit 0]
+=== a-multi-and-an-instance
+| i1
+| True
+[exit 0]
+=== the-table-beside-it
+| (p q)
+| (p q)
+[exit 0]
+=== a-core-class
+| False
+[exit 0]

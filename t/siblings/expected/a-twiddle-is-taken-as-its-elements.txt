@@ -1,0 +1,52 @@
+=== an-array-in-a-scalar
+| []
+| [1, 2]
+| [3, 4]
+| [9]
+[exit 0]
+=== however-the-pair-is-made
+| [1, 2]
+| [1, 2]
+| [1, 2]
+| [5, 6]
+| [1, 2]
+| [1, 2]
+[exit 0]
+=== lists-and-seqs
+| [1, 2]
+| [1, 2]
+| [1, 2]
+| [2, 3]
+| [1, 2, 3]
+| [7]
+[exit 0]
+=== the-elements-keep-their-items
+| [[1, 2], [3, 4]]
+| [[1, 2],]
+| 1
+[exit 0]
+=== a-hash
+| {:x(1)}
+| {:y(2)}
+| (:a(1), :b(2)).Seq
+[exit 0]
+=== a-scalar-keeps-its-item
+| [1, 2]
+| True
+| 2
+[exit 0]
+=== a-typed-array
+| 2
+| X::TypeCheck::Assignment
+[exit 0]
+=== new-assigns-the-item
+| [[1, 2],]
+| [[1, 2],]
+| [1, 2]
+[exit 0]
+=== the-copy-is-its-own
+| $[1, 2][1, 2, 3]
+[exit 0]
+=== an-inherited-attribute
+| [1, 2]
+[exit 0]

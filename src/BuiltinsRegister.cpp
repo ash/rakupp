@@ -937,14 +937,14 @@ void Interpreter::registerBuiltins() {
                 throw RakuError{Value::typeObj("X::AdHoc"),
                     "Cannot use `plan skip-all` inside a subtest whose body is a Block; make it a Sub"};
             I.planned_ = 0;
-            std::cout << std::string(4 * I.subtestDepth_, ' ') << "1..0 # SKIP " << reason << "\n" << std::flush;
+            I.testOut() << std::string(4 * I.subtestDepth_, ' ') << "1..0 # SKIP " << reason << "\n" << std::flush;
             throw ReturnEx{Value::nil()};
         }
-        if (skipAll) { I.planned_ = 0; std::cout << "1..0 # SKIP " << reason << "\n" << std::flush; throw ExitEx{0}; }
+        if (skipAll) { I.planned_ = 0; I.testOut() << "1..0 # SKIP " << reason << "\n" << std::flush; throw ExitEx{0}; }
         // `plan *` means "no plan" — the count comes from done-testing, and nothing
         // is printed up front (File::Which's suite opens with it)
         if (!a.empty() && a[0].t == VT::Whatever) return Value::boolean(true);
-        if (!a.empty()) { I.planned_ = a[0].toInt(); std::cout << std::string(4 * I.subtestDepth_, ' ') << "1.." << I.planned_ << "\n"; }
+        if (!a.empty()) { I.planned_ = a[0].toInt(); I.testOut() << std::string(4 * I.subtestDepth_, ' ') << "1.." << I.planned_ << "\n"; }
         return Value::boolean(true);
     };
     B["ok"] = [](Interpreter& I, ValueList& a) -> Value {
@@ -1091,7 +1091,7 @@ void Interpreter::registerBuiltins() {
         bool c = a.size() >= 2 && applyArith("eqv", cached(a[0]), cached(a[1])).truthy();
         I.emitTest(c, testDesc(a, 2), testDirective(a)); // adverbs are not the description
         if (!c && a.size() >= 2) { // failure diagnostics (stderr), Rakudo-style
-            std::cerr << "# expected: " << rakuRepr(a[1]) << "\n"
+            I.testErr() << "# expected: " << rakuRepr(a[1]) << "\n"
                       << "#      got: " << rakuRepr(a[0]) << "\n";
         }
         return Value::boolean(c);
@@ -1171,7 +1171,7 @@ void Interpreter::registerBuiltins() {
     };
     B["pass"] = [](Interpreter& I, ValueList& a) -> Value { I.emitTest(true, a.empty() ? "" : a[0].toStr()); return Value::boolean(true); };
     B["flunk"] = [](Interpreter& I, ValueList& a) -> Value { I.emitTest(false, a.empty() ? "" : a[0].toStr()); return Value::boolean(false); };
-    B["diag"] = [](Interpreter&, ValueList& a) -> Value { std::cerr << "# " << (a.empty() ? "" : a[0].toStr()) << "\n"; return Value::boolean(true); };
+    B["diag"] = [](Interpreter& I, ValueList& a) -> Value { I.testErr() << "# " << (a.empty() ? "" : a[0].toStr()) << "\n"; return Value::boolean(true); };
     B["skip"] = [](Interpreter& I, ValueList& a) -> Value {
         // the COUNT comes second and is a whole number: `skip 2, 'reason'` has
         // its arguments backwards, and Test says so rather than skipping
@@ -1441,7 +1441,7 @@ void Interpreter::registerBuiltins() {
         bool verdict = I.runSubtestFrame(reason, [&]() {
             const int n = 2 + (int)matchers.size();
             I.planned_ = n;   // the plan is printed BEFORE the code runs, as Test.rakumod's is
-            std::cout << std::string(4 * I.subtestDepth_, ' ') << "1.." << n << "\n";
+            I.testOut() << std::string(4 * I.subtestDepth_, ' ') << "1.." << n << "\n";
             bool threw = false; Value thrown;
             try {
                 // the block's result is SUNK — `throws-like { run … }` throws through Proc.sink
@@ -1518,7 +1518,7 @@ void Interpreter::registerBuiltins() {
             reason = "did we fails-like " + (type.t == VT::Type ? type.s.copyText() : type.typeName()) + "?";
         bool verdict = I.runSubtestFrame(reason, [&]() {
             I.planned_ = 2;
-            std::cout << std::string(4 * I.subtestDepth_, ' ') << "1..2\n";
+            I.testOut() << std::string(4 * I.subtestDepth_, ' ') << "1..2\n";
             Value res;
             auto threw = [&](const std::string& what) {
                 const std::string m = "expected code to fail but it threw " + what + " instead";
@@ -1859,7 +1859,7 @@ void Interpreter::registerBuiltinsPart2() {
         }
         I.curLine_ = line;
         I.emitTest(lived, a.size() > 1 ? a[1].toStr() : "");
-        if (!lived) std::cerr << "# Error: " << why << "\n";   // Rakudo's diag of what died
+        if (!lived) I.testErr() << "# Error: " << why << "\n";   // Rakudo's diag of what died
         return Value::boolean(lived);
     };
     B["eval-dies-ok"] = [](Interpreter& I, ValueList& a) -> Value {
@@ -2958,7 +2958,7 @@ void Interpreter::registerBuiltinsPart2() {
     };
     B["done-testing"] = [](Interpreter& I, ValueList&) -> Value {
         if (I.planned_ < 0) {
-            std::cout << std::string(4 * I.subtestDepth_, ' ') << "1.." << I.testNum_ << "\n";
+            I.testOut() << std::string(4 * I.subtestDepth_, ' ') << "1.." << I.testNum_ << "\n";
             // A subtest's count closes its block. At the top the run stays
             // planless, as Rakudo's $no_plan does: a test after it is no missed
             // plan (exit 0, no "You planned"), and a second call prints again.
@@ -2973,7 +2973,7 @@ void Interpreter::registerBuiltinsPart2() {
     B["bail-out"] = [](Interpreter& I, ValueList& a) -> Value {
         std::string reason;
         for (auto& v : a) if (v.t != VT::Pair) { reason = v.toStr(); break; }
-        std::cout << "Bail out!" << (reason.empty() ? "" : " " + reason) << "\n" << std::flush;
+        I.testOut() << "Bail out!" << (reason.empty() ? "" : " " + reason) << "\n" << std::flush;
         I.bailedOut_ = true;
         throw ExitEx{255};
     };

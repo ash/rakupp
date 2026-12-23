@@ -138,7 +138,6 @@ our-write/method-hash-in-class
 our-write/method-in-class-where-does-it-go
 our-write/method-in-grammar
 our-write/method-read-of-our-after-write-from-body
-our-write/qualified-interp-declared
 our-write/read-back-via-our-inside
 our-write/role-body
 our-write/role-body-runs-eagerly
@@ -173,7 +172,6 @@ proxy-fetch/raw-param-direct-call
 proxy-fetch/return-through-plain-sub
 proxy-fetch/rw-param
 proxy-fetch/slurpy-param
-qualified-miss/interpolation
 rakuast-names/ra-bare
 rakuast-names/ra-can
 rakuast-names/ra-experimental-pack
@@ -327,13 +325,6 @@ undef-in-list/at-sign-coercer-forms
 undef-in-list/dollar-var-holding-type-objects
 undef-in-list/failure-list
 undef-in-list/hash-miss-ctx
-undef-in-list/interp-arr
-undef-in-list/interp-bracket
-undef-in-list/interp-checks
-undef-in-list/interp-class-var
-undef-in-list/interp-hash
-undef-in-list/interp-plain
-undef-in-list/interp-square
 undef-in-list/list-of-type-object
 undef-in-list/methods-on-undefined-2
 undef-in-list/methods-on-undefined-3
@@ -391,7 +382,6 @@ type-name-is-a-term/a-word-infix
 type-name-is-a-term/glued-parens
 regex-source-unquoted-symbol/alone
 regex-source-unquoted-symbol/at-the-start
-regex-source-unquoted-symbol/escaped
 undeclared-routine-anywhere/in-a-catch-block
 undeclared-routine-anywhere/in-a-gather-block
 undeclared-routine-anywhere/in-a-leave-phaser
@@ -535,7 +525,6 @@ buf-param-grown/placeholder-sub
 defer-to-core/accepts
 defer-to-core/implicit-Bool
 undefined-code-var/attribute
-private-stub-in-role/find-private-method
 reduce-named-arguments/one-list-and-a-named-max
 reduce-named-arguments/one-range-and-a-named
 object-list-view/assigned-as-one-item
@@ -582,7 +571,6 @@ subset-param-rank/smiley-where-second
 when-against-a-literal/int-subclass
 when-against-a-literal/mixin-matcher
 when-against-a-literal/str-mixin
-struct-member-carray/attribute-under-hiding-method
 struct-member-carray/slice-held-range
 struct-member-carray/subscript-then-value
 carray-element-is-a-container/local-for-rw
@@ -674,7 +662,6 @@ a-class-check-asks-the-class/a-role-type-object-and-its-pun
 a-class-check-asks-the-class/isa-forms
 a-multi-call-is-as-plain-as-its-candidate/a-candidate-added-later
 a-multi-call-is-as-plain-as-its-candidate/a-literal-and-a-where
-a-multi-call-is-as-plain-as-its-candidate/a-typed-array-argument
 a-multi-call-is-as-plain-as-its-candidate/a-where-that-dies
 a-multi-call-is-as-plain-as-its-candidate/an-argument-with-a-role-mixed-in
 a-multi-call-is-as-plain-as-its-candidate/an-enum-argument
@@ -801,7 +788,6 @@ operands-run-left-to-right/op-revcat
 a-class-is-built-at-its-turn/defined-default
 a-class-is-built-at-its-turn/shaped
 a-default-is-assigned-to-its-type/coerce-from
-a-default-is-assigned-to-its-type/parameterized
 a-default-is-assigned-to-its-type/set-build
 arguments-pass-containers/accessor
 arguments-pass-containers/element-changed

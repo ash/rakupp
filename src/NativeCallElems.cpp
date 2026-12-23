@@ -182,8 +182,7 @@ Value Interpreter::ncElemAt(const Value& arr, long long i) {
     const std::string of = ncOfType(arr, &addr);
     Value el = ncReadElem(addr, of, i);
     if (arr.hashKind == "CArray") el = ncClassElem(std::move(el), nullptr, of, i);
-    if (ncIsPointerElem(of) && el.t == VT::Int) return ncMakeLiveCArray(of, (void*)(intptr_t)el.toInt());
-    return el;
+    return ncPtrElem(std::move(el), of);
 }
 
 bool Interpreter::ncIsPlace(const Value& v) {

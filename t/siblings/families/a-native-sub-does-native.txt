@@ -1,0 +1,13 @@
+# `&c-sub.does(NativeCall::Native)` was False, so a module that lists its own
+# bindings found none.
+# The class: a routine made native is asked for the role as any mixed-in one.
+=== declared-native
+use NativeCall; sub getpid(--> int32) is native { * }; sub plain { 1 }; say &getpid.does(NativeCall::Native); say &plain.does(NativeCall::Native); say &getpid ~~ NativeCall::Native; say &plain ~~ NativeCall::Native;
+=== still-a-routine
+use NativeCall; sub getpid(--> int32) is native { * }; say &getpid ~~ Routine, &getpid ~~ Sub, &getpid ~~ Callable; say &getpid.name; say getpid() == $*PID;
+=== through-a-variable
+use NativeCall; sub getpid(--> int32) is native { * }; my $f = &getpid; say $f.does(NativeCall::Native); my @l = &getpid, &say; say @l.grep(*.does(NativeCall::Native)).elems;
+=== with-a-symbol
+use NativeCall; sub me(--> int32) is native is symbol('getpid') { * }; say &me.does(NativeCall::Native); say me() == $*PID;
+=== a-native-method
+use NativeCall; class C { method getpid(--> int32) is native { * } }; say C.^find_method('getpid').does(NativeCall::Native); say 1.does(NativeCall::Native);

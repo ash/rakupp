@@ -1,0 +1,15 @@
+# `$attr.set_value($struct, 5)` on a CStruct kept the value beside the struct:
+# C, and a cast of the object, read the old bytes.
+# The class: an attribute's meta-object writes and reads where the class does.
+=== each-field
+use NativeCall; class S is repr('CStruct') { has int64 $.a; has int64 $.b }; my $s = S.CREATE; my $at = S.^attributes.first(*.name eq '$!b'); $at.set_value($s, 0x5A); say $s.b; say nativecast(CArray[int64], $s)[1]; say nativecast(CArray[uint8], $s)[8]; say $at.get_value($s);
+=== on-a-built-one
+use NativeCall; class S is repr('CStruct') { has int32 $.a; has num64 $.n; has uint8 $.c }; my $s = S.new(a => 1, n => 2e0, c => 3); my %a = S.^attributes.map({ .name => $_ }); %a<$!a>.set_value($s, 7); %a<$!n>.set_value($s, 1.5e0); %a<$!c>.set_value($s, 9); say $s.a, ' ', $s.n, ' ', $s.c; say nativecast(CArray[int32], $s)[0]; say nativecast(CArray[num64], $s)[1]; say nativecast(CArray[uint8], $s)[16];
+=== what-c-wrote-is-read
+use NativeCall; class S is repr('CStruct') { has int32 $.a; has int32 $.b }; my $s = S.new(a => 1, b => 2); nativecast(CArray[int32], $s)[1] = 42; say $s.b; say S.^attributes.first(*.name eq '$!b').get_value($s);
+=== a-method-s-write
+use NativeCall; class S is repr('CStruct') { has int32 $.a is rw; method set($v) { $!a = $v } }; my $s = S.CREATE; $s.set(5); say nativecast(CArray[int32], $s)[0]; $s.a = 6; say nativecast(CArray[int32], $s)[0];
+=== a-pointer-field
+use NativeCall; class S is repr('CStruct') { has Pointer $.p; has int64 $.n }; my $s = S.CREATE; S.^attributes.first(*.name eq '$!p').set_value($s, Pointer.new(0x10)); say nativecast(CArray[int64], $s)[0]; say +$s.p;
+=== an-ordinary-class
+class C { has $.x; has @.a }; my $c = C.new(x => 1); C.^attributes[0].set_value($c, 5); say $c.x; say C.^attributes[0].get_value($c);

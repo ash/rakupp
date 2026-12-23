@@ -142,6 +142,28 @@ int systemicHasMethod(const std::string& type, const std::string& method) {
     return it == kOwn.end() ? 0 : it->second.count(method) ? 1 : -1;
 }
 
+// `Distro.new(:name<x>, …)`, `Kernel.new(…)`: a platform to stand in for the
+// real one. What it was given is kept under its own name and answered from
+// there; the rest is answered as for the real one, by the name where that
+// decides (`.is-win`). A name it has no attribute for is ignored, as in `new`.
+Value Interpreter::systemicNew(const std::string& kind, const ValueList& args) {
+    const bool kernel = kind == "Kernel";
+    auto attribute = [&](std::string_view n) {
+        return n == "name" || n == "auth" || n == "version" || n == "signature" || n == "desc" || n == "release" ||
+               (kernel ? n == "hardware" || n == "arch" || n == "bits" : n == "path-sep");
+    };
+    Value h = Value::makeHash(); h.hashKind = kind;
+    (*h.hash())["name"] = Value::str("unknown");
+    (*h.hash())["\x01built"] = Value::boolean(true);   // an object of its own: `.WHICH` is this one's
+    for (auto& a : args) {
+        if (a.t != VT::Pair || !a.namedArg)
+            throw RakuError{Value::typeObj("X::Constructor::Positional"),
+                            "Default constructor for '" + kind + "' only takes named arguments"};
+        if (attribute(a.s)) (*h.hash())[a.s.copyText()] = a.pairVal() ? *a.pairVal() : Value::boolean(true);
+    }
+    return h;
+}
+
 // What a $*KERNEL / $*DISTRO / $*VM method no arm of its own answered gets
 // here, from the end of their block in MethodCallPart2.cpp. It used to be a
 // lenient accessor that answered the NAME for any method at all, so `.raku`,
@@ -195,7 +217,7 @@ std::optional<Value> Interpreter::systemicMeta(const Value& inv, const std::stri
     if (m == "not") return Value::boolean(false);
     if (m == "elems") return Value::integer(1);
     if (m == "item") return inv;
-    if (m == "WHICH") { Value w = Value::str(kind + "|" + name); w.hashKind = "ObjAt"; return w; }
+    if (m == "WHICH") { Value w = Value::str(kind + "|" + (inv.hash()->count("\x01built") ? std::to_string((unsigned long long)(uintptr_t)inv.hash()) : name)); w.hashKind = "ObjAt"; return w; }
     Value one = Value::array(); one.isList = true; one.arr()->push_back(inv);
     if (m == "list" || m == "cache" || m == "flat") return one;
     // …and Any's list methods, as on the list of one it is (`.keys` is (0,))

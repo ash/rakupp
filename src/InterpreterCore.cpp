@@ -954,7 +954,7 @@ void Interpreter::captureBodyEnds(Callable& c) {
             c.ci().endsScan = c.ci().endsWithin ? 1 : 0;   // …and this release publishes it
         }
     }
-    if (c.ci().endsScan.get() == 1) for (Block* b : *c.ci().endsWithin) captureEndScope(b);
+    if (c.ci().endsScan.get() == 1) for (Block* b : *c.ci().endsWithin) captureEndScope(b, c.ci().body);
 }
 // The `temp`s a scope pushed since `mark`, restored in reverse — its exit's
 // last step, with or without LEAVE phasers before it (see runLeavePhasers).
@@ -1275,7 +1275,7 @@ Value Interpreter::execBlockFull(Block* b, std::shared_ptr<Env> scope, bool sink
     if (b->hoistNeed != 0) hoistExprDecls(b->stmts, blockEnv, &b->hoistNeed);
     // The ENDs this block holds bind to THIS entry — the innermost scope that
     // actually ran wins, so `for 1..3 -> $i { END say $i }` says 3.
-    for (Block* e : b->endsWithin) captureEndScope(e);
+    for (Block* e : b->endsWithin) captureEndScope(e, &b->stmts);
     if (entryWork & 2) runEnterPhasers(b->stmts, nullptr, entryWork & 64);
     // The unsuccessful exit: an exception leaves the block. A `take`/`emit`/
     // `done` outside its construct goes to this block's CONTROL first — true
@@ -5856,10 +5856,12 @@ static bool isCoolValue(const Value& v) {
 // nominal predicate and `~~` to say no, so a value this engine represents its
 // own way errs toward being taken. Nil resets the slot, and a Failure or a
 // Proxy keeps the old leniency.
+int paramTypeObjFits(const Value& v, const std::string& type);   // below
 bool builtinTypeRefuses(Interpreter& I, const std::string& nm, const Value& rhs,
                         const std::string& want) {
     if (nm.empty() || nm[0] != '$' || rhs.t == VT::Nil) return false;
     if (rhs.t == VT::Hash && (rhs.hashKind == "Failure" || rhs.hashKind == "Proxy")) return false;
+    if (rhs.t == VT::Type && want.back() == ']') return paramTypeObjFits(rhs, want) == 0;   // `my Array[Int] $a = Array[Str]`
     // Any is everything but Mu and Junction, and a class declared `is Mu`
     if (want == "Any") {
         if (isJunction(rhs)) return true;
@@ -5891,9 +5893,58 @@ bool builtinTypeRefuses(Interpreter& I, const std::string& nm, const Value& rhs,
     if (typeMatchesArg(rhs, want) || mine()) return false;
     return !I.boolify(I.smartmatchValue("~~", rhs, Value::typeObj(want)));
 }
+// Does `v` fit `type`, a PARAMETERIZED type? 1 or 0 as `~~` answers, -1 when this
+// does not say: `type` is not parameterized, or its parameter is no core type (an
+// alias or a short name, which only a match settles). It speaks for a type object
+// given a core type (`CArray[uint8] $x` and an unset field of one), a typed array,
+// and an object or a type object given a role of the program's own (`R[Int] $x`).
+int paramTypeObjFits(const Value& v, const std::string& type) {
+    if ((v.t != VT::Type && v.t != VT::Object && v.t != VT::Array) || type.size() < 4 || type.back() != ']') return -1;
+    const size_t br = type.find('[');
+    if (br == std::string::npos || br == 0) return -1;
+    // `Array[Bool]` takes an Array whose element type is Bool (what
+    // `Array[Array[Bool]].new($(Array[Bool].new(…)))` checks)
+    if (v.t == VT::Array) {
+        const std::string base = type.substr(0, br), param = type.substr(br + 1, type.size() - br - 2);
+        if (!v.enumName().empty() || !(base == "Array" || base == "Positional" || (base == "List" && v.isList))) return -1;
+        const std::string& et = v.ofType();
+        if (et.empty() || et.find(',') != std::string::npos) return param == "Mu";
+        return et == param || typeMatchesArg(Value::typeObj(et), param);
+    }
+    auto own = [](const std::string& n) -> const ClassInfo* {
+        if (!g_matchClasses) return nullptr;
+        auto it = g_matchClasses->find(n);
+        return it == g_matchClasses->end() ? nullptr : it->second.get();
+    };
+    const std::string base = type.substr(0, br), param = type.substr(br + 1, type.size() - br - 2);
+    if (const ClassInfo* rc = own(base)) {
+        if (!rc->isRole || !isKnownTypeName(param)) return -1;
+        // the parameterizations of that role it does, by the names composing them left
+        int fit = -1;
+        const std::string lead = base + "[";
+        auto ask = [&](const std::string& n) {
+            if (n.compare(0, lead.size(), lead) != 0 || n.back() != ']') return;
+            if (roleArgAccepts(n.substr(lead.size(), n.size() - lead.size() - 1), param)) fit = 1;
+            else if (fit < 0) fit = 0;
+        };
+        std::function<void(const ClassInfo*)> walk = [&](const ClassInfo* c) {
+            for (auto& n : c->doneRoles) ask(n);
+            if (c->parent) walk(c->parent.get());
+            for (auto& p : c->extraParents) if (p) walk(p.get());
+        };
+        if (v.t == VT::Type) ask(v.typeName());
+        if (const ClassInfo* c = v.t == VT::Type ? own(v.s.copyText()) : v.obj() ? v.obj()->cls.get() : nullptr) { ask(c->name); walk(c); }
+        return fit;
+    }
+    if (v.t != VT::Type || !isKnownTypeName(base) || own(v.s.copyText())) return -1;
+    Value want = Value::typeObj(base); want.ofTypeM() = param;
+    if (typeNameConforms(v.s.copyText(), base, v.ofType(), param) && typeParamMatches(v, want)) return 1;
+    return isKnownTypeName(param) || isNativeTypeName(param) ? 0 : -1;
+}
 bool typeMatchesArg(const Value& arg, const std::string& type) {
     if (type == "Any" && (arg.t == VT::Object || arg.t == VT::Type) && classOutsideAny(arg)) return false;
     if (type.empty() || type == "Any" || type == "Mu") return true;
+    if (const int fit = paramTypeObjFits(arg, type); fit >= 0) return fit == 1;
     // a `Junction $j` candidate takes the junction whole (`multi f(Junction $)`)
     if (type == "Junction") return isJunction(arg) || (arg.t == VT::Type && arg.s == "Junction");
     // `CORE::v6c::PseudoStash` / `CORE::v6e::PseudoStash`: the revision's own
@@ -5932,6 +5983,7 @@ bool typeMatchesArg(const Value& arg, const std::string& type) {
     // below: the mixin records whatever name the trait_mod had in scope (the module
     // spells it `Constraint`) while the caller may ask fully qualified
     // (`Path::Finder::Constraint`).
+    if (arg.t == VT::Code && type == "NativeCall::Native") return arg.code() && arg.code()->cold().isNative;   // (`is native` mixes it in)
     if (arg.t == VT::Code && arg.code() && arg.code()->mixins.p && !arg.code()->mixins.p->roles.empty()) {
         auto tail = type.rfind("::") == std::string::npos
                   ? type : type.substr(type.rfind("::") + 2);
@@ -6272,7 +6324,9 @@ bool typeMatchesArg(const Value& arg, const std::string& type) {
             auto known = [](const std::string& n) {
                 return isKnownTypeName(n) || (g_matchClasses && g_matchClasses->count(n) > 0);
             };
-            return !(known(ln) && known(type));
+            // (a native scalar's name is one too: `num64` is no Int)
+            const bool native = ln != "array" && ln != "void" && isNativeTypeName(ln);
+            return !((native || known(ln)) && known(type));
         }
         // NIL is undefined of its OWN type: it conforms to Nil and to Cool (and
         // to Any/Mu, answered at the top) and to nothing else, which is what
@@ -16821,7 +16875,9 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                                  // …the name as the declaring scope reads it
                                  (userTypeRefuses(rhs, dtn) &&
                                   !lexicalAliasAccepts(en, dtn, rhs)) ||
-                                 (!core && builtinTypeRefuses(*this, nm, rhs, dtn))))
+                                 (!core && (builtinTypeRefuses(*this, nm, rhs, dtn) ||
+                                            // (a parameterized type's name and its parameter)
+                                            (nm[0] == '$' && rhs.t == VT::Type && !dty.ofType().empty() && paramTypeObjFits(rhs, dtn + "[" + dty.ofType() + "]") == 0)))))
                                 throwTypedV("X::TypeCheck::Assignment",
                                     {{"got", rhs},
                                      {"expected", Value::typeObj(dty.s)},
@@ -20159,7 +20215,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
                 res = typeMatchesArg(l, r.s.copyText());
             // …and a ROUTINE answering for a role a trait_mod mixed into it in
             // place (`$method does Constraint($p)` — Path::Finder's `is constraint`)
-            if (!res && l.t == VT::Code && l.code() && l.code()->mixins.p && !l.code()->mixins.p->roles.empty())
+            if (!res && l.t == VT::Code && l.code() && (l.code()->cold().isNative || (l.code()->mixins.p && !l.code()->mixins.p->roles.empty())))
                 res = typeMatchesArg(l, r.s.copyText());
             // TYPE ~~ TYPE: consult the type ancestry (Array ~~ Positional,
             // array[int] ~~ Positional[int], Mix ~~ Associative, …)
@@ -27319,7 +27375,7 @@ Value Interpreter::evalIndex(Index* idx) {
                     long long i = e.toInt();
                     if (i < 0 || (lim >= 0 && i >= lim)) { out.arr()->push_back(Value::any()); continue; }
                     Value el = ncReadElem(addr, et, i);
-                    out.arr()->push_back(base.hashKind == "CArray" ? ncClassElem(std::move(el), live ? nullptr : &base, et, i) : el);
+                    out.arr()->push_back(base.hashKind == "CArray" ? ncPtrElem(ncClassElem(std::move(el), live ? nullptr : &base, et, i), et, live ? nullptr : &base, i) : el);
                 }
                 return out;
             }
@@ -27327,8 +27383,7 @@ Value Interpreter::evalIndex(Index* idx) {
             long long i = kv.toInt();
             Value el = ncReadElem(liveAddr, of, i);
             if (base.hashKind == "CArray") el = ncClassElem(std::move(el), nullptr, of, i);
-            if (ncIsPointerElem(of) && el.t == VT::Int) return ncMakeLiveCArray(of, (void*)(intptr_t)el.toInt());
-            return el;
+            return ncPtrElem(std::move(el), of);
         }
     }
     // parameterizing a ROLE at runtime: P[%defaults].new — an anonymous pun of
@@ -30891,7 +30946,8 @@ Value Interpreter::evalVarExpr(Expr* e) {
                  selfp->obj()->cls->repr == "CPPStruct" ||
                  selfp->obj()->cls->repr == "CUnion") &&
                 selfp->obj()->attrs.count("__native_ptr")) {
-                try { return methodCall(*selfp, an, {}); } catch (RakuError&) {}
+                // (the FIELD, though the class has a method of its name)
+                if (auto r = ncStructFieldGet(*selfp, an, /*field=*/true)) return std::move(*r);
             }
             // `$.name` is `self.name`: a METHOD call, always. The attribute
             // read is only a shortcut for the generated accessor, so it must

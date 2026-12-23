@@ -12207,13 +12207,13 @@ std::vector<Param> Parser::parseSignature(Tok closeTok) {
                 // A NativeCall type keeps its parameter: `CArray[uint8]` names an
                 // element width the marshalling needs — the callback signature
                 // `&cb (CArray[uint8], uint8 …)` of IO::Socket::Async::SSL's ALPN
-                // selector read its bytes eight at a time without it. Other
-                // parameterised types stay bare here, as they always were.
+                // selector read its bytes eight at a time without it. So does a declared
+                // role of one core type (`R[Int] $x`); others stay bare, as they always were.
                 bool keep = p.type == "CArray" || p.type == "Pointer" ||
                             // …and a built-in container, as its `of` spelling does
                             // (`Array[Int] $x` IS `Array of Int $x`)
                             p.type == "Array" || p.type == "Hash" || p.type == "List" ||
-                            p.type == "Positional" || p.type == "Associative";
+                            p.type == "Positional" || p.type == "Associative" || declaredRoleOfCoreType(p.type);
                 const bool natArr = p.type == "array";
                 std::string inner;
                 int depth = 0;
@@ -15356,8 +15356,8 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
                                          {{"method", c.first}, {"typename", cd->name}, {"private", "True"}});
         }
     }
-    // `class Foo is repr('CStruct') { }` — a struct of nothing, which Rakudo refuses (rakudo#2673)
-    if (cd->repr == "CStruct" && cd->attrs.empty() && cd->parent.empty() && cd->extraParents.empty() && cd->roles.empty() && !cd->isRole)
+    // `class Foo is repr('CStruct') { }` — a struct of nothing, which Rakudo refuses (rakudo#2673); a `{ ... }` has its body to come
+    if (cd->repr == "CStruct" && !cd->isStubDecl && cd->attrs.empty() && cd->parent.empty() && cd->extraParents.empty() && cd->roles.empty() && !cd->isRole)
         throw ParseError("Class " + cd->name + " has no attributes, which is illegal with the CStruct representation.", pos_ > 0 ? toks_[pos_ - 1].line : cur().line, "X::AdHoc", {});
     return cd;
 }
@@ -18184,7 +18184,7 @@ ExprPtr Parser::makeNqpOp(const std::string& op, std::vector<ExprPtr>& args) {
         {"bitand_I", NqpOpc::BitandBigI}, {"bitor_I", NqpOpc::BitorBigI},
         {"bitxor_I", NqpOpc::BitxorBigI},
         {"bitshiftl_I", NqpOpc::BitshiftlBigI}, {"bitshiftr_I", NqpOpc::BitshiftrBigI},
-        {"isbig_I", NqpOpc::IsBigI}, {"tostr_I", NqpOpc::ToStrBigI},
+        {"isbig_I", NqpOpc::IsBigI}, {"base_I", NqpOpc::BaseBigI}, {"tostr_I", NqpOpc::ToStrBigI},
         {"fromstr_I", NqpOpc::FromStrBigI}, {"sqrt_n", NqpOpc::SqrtN},
     };
     auto it = k.find(op);

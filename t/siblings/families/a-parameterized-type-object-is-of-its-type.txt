@@ -1,0 +1,37 @@
+# `sub f(CArray[uint8] $x) { }; f(CArray[uint8])` died on the type check, so an
+# unset CArray attribute could not be handed on.
+# The class: a parameter asks a parameterized type object the question `~~` asks.
+=== a-carray-type-object
+use NativeCall; sub f(CArray[uint8] $x) { $x.defined }; say f(CArray[uint8]); say f(CArray[uint8].new(1)); for 1 { f(CArray[int32]); CATCH { default { say .^name } } }; for 1 { f(CArray); CATCH { default { say .^name } } };
+=== an-unset-struct-field
+use NativeCall; class O is repr('CStruct') { has CArray[uint8] $!n; has Pointer[int32] $!p; method g { f($!n) }; method h { p($!p) } }; sub f(CArray[uint8] $s) { $s.defined }; sub p(Pointer[int32] $s) { $s.defined }; say O.new.g; say O.new.h;
+=== an-unset-attribute-and-variable
+use NativeCall; class P { has CArray[uint8] $!n; method g { f($!n) }; method h { $!n = CArray[uint8]; f($!n) } }; sub f(CArray[uint8] $s) { $s.defined }; say P.new.g, P.new.h; my CArray[uint8] $z; say f($z);
+=== a-pointer-type-object
+use NativeCall; sub f(Pointer[uint8] $x) { $x.defined }; say f(Pointer[uint8]); for 1 { f(Pointer[int32]); CATCH { default { say .^name } } }; sub g(Pointer $x) { $x.defined }; say g(Pointer[uint8]), g(Pointer);
+=== a-nested-carray
+use NativeCall; sub f(CArray[CArray[uint8]] $x) { $x.defined }; say f(CArray[CArray[uint8]]); for 1 { f(CArray[uint8]); CATCH { default { say .^name } } };
+=== a-bare-carray-parameter
+use NativeCall; sub f(CArray $x) { $x.defined }; say f(CArray[uint8]), f(CArray), f(CArray[int32].new(1));
+=== an-array-type-object
+sub f(Array[Int] $x) { $x.defined }; say f(Array[Int]); say f(Array[Int].new(1)); for 1 { f(Array[Str]); CATCH { default { say .^name } } }; for 1 { f(Array); CATCH { default { say .^name } } };
+=== a-positional-of-a-type
+sub f(Positional[Cool] $x) { $x.defined }; say f(Array[Int]); say f(Array[Cool]); my $bare = Array; my $int = Int; for 1 { f($bare); CATCH { default { say .^name } } }; for 1 { f($int); CATCH { default { say .^name } } };
+=== a-hash-type-object
+sub f(Hash[Int] $x) { $x.defined }; say f(Hash[Int]); for 1 { f(Hash[Str]); CATCH { default { say .^name } } }; for 1 { f(Hash); CATCH { default { say .^name } } };
+=== definedness-smileys
+use NativeCall; sub d(CArray[uint8]:D $x) { 'd' }; sub u(CArray[uint8]:U $x) { 'u' }; say u(CArray[uint8]); say d(CArray[uint8].new(1)); for 1 { d(CArray[uint8]); CATCH { default { say .^name } } }; for 1 { u(CArray[uint8].new(1)); CATCH { default { say .^name } } };
+=== a-multi
+use NativeCall; multi m(CArray[uint8] $x) { 'u8' }; multi m(CArray[int32] $x) { 'i32' }; multi m(Any $x) { 'any' }; say m(CArray[uint8]), m(CArray[int32]), m(CArray[int64]), m(CArray), m(Int);
+=== a-multi-on-arrays
+multi n(Array[Int] $x) { 'aint' }; multi n(Array[Str] $x) { 'astr' }; multi n($x) { 'any' }; say n(Array[Int]), n(Array[Str]), n(Array), n(Array[Int].new(1)), n(Array[Str].new);
+=== stored-in-a-typed-variable
+my Array[Int] $w; for 1 { $w = Array[Str]; CATCH { default { say .^name } } }; for 1 { $w = Array; CATCH { default { say .^name } } }; $w = Array[Int]; say $w.defined; class K { has Array[Int] $.a is rw }; for 1 { K.new(a => Array[Str]); CATCH { default { say .^name } } }; say K.new(a => Array[Int]).a.defined;
+=== a-method-a-block-and-a-return
+use NativeCall; class C { method m(CArray[uint8] $x) { $x.defined } }; say C.m(CArray[uint8]); my $b = -> CArray[uint8] $x { $x.defined }; say $b(CArray[uint8]); sub r(--> CArray[uint8]) { CArray[uint8] }; say r().defined; my CArray[uint8] $v = CArray[uint8]; say $v.defined; for 1 { $v = CArray[int32]; CATCH { default { say .^name } } };
+=== a-role-of-one-s-own
+role R[::T] { }; class A does R[Int] { }; sub f(R[Int] $x) { $x.defined }; say f(A); say f(A.new); say f(R[Int]); for 1 { f(R[Str]); CATCH { default { say .^name } } };
+=== a-role-parameter-of-an-object
+role R[::T] { }; class A does R[Int] { }; class B does R[Str] { }; sub f(R[Int] $x) { 'f' }; say f(A.new); my $b = B.new; for 1 { f($b); CATCH { default { say .^name } } }; multi g(R[Int] $x) { 'int' }; multi g(R[Str] $x) { 'str' }; say g(A.new), g($b), g(A), g(B); sub w(R[Cool] $x) { 'w' }; say w(A.new); class C is A { }; say f(C.new);
+=== a-typed-variable-of-a-native-array
+use NativeCall; my CArray[uint8] $v; for 1 { $v = CArray[int32]; CATCH { default { say .^name } } }; for 1 { $v = Int; CATCH { default { say .^name } } }; $v = CArray[uint8].new(1, 2); say $v[1];

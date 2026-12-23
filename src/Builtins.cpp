@@ -47,7 +47,7 @@ bool Interpreter::runSubtestFrame(const std::string& desc,
     long savedFailCount = I.failCount_;
     // the "# Subtest: <name>" banner, at the ENCLOSING level's indent —
     // the TAP module's strict Sub-Test parser keys nested blocks off it
-    std::cout << std::string(4 * I.subtestDepth_, ' ')
+    I.testOut() << std::string(4 * I.subtestDepth_, ' ')
               << "# Subtest" << (desc.empty() ? "" : ": " + desc) << "\n";
     I.subtestDepth_++;
     std::string savedTodoSubReason = I.todoSubtestReason_;
@@ -68,13 +68,13 @@ bool Interpreter::runSubtestFrame(const std::string& desc,
         // silently marking the subtest failed hid a "No such private
         // method '!cursor_init'" for a whole String::Utils run
         I.subtestFailed_ = true;
-        std::cerr << std::string(4 * I.subtestDepth_, ' ') << "# " << e.message << "\n";
+        I.testErr() << std::string(4 * I.subtestDepth_, ' ') << "# " << e.message << "\n";
     }
     I.todoRemaining_ = savedTodoLeft; I.todoReason_ = savedTodoWhy;
     // …and a plan that was not met fails the subtest, as Test.pm6's does
     // ("planned 3 tests, but ran 0" is how a loop that never ran shows)
     if (I.planned_ >= 0 && I.testNum_ != I.planned_) {
-        std::cerr << std::string(4 * I.subtestDepth_, ' ') << "# Looks like you planned "
+        I.testErr() << std::string(4 * I.subtestDepth_, ' ') << "# Looks like you planned "
                   << I.planned_ << " test" << (I.planned_ == 1 ? "" : "s") << ", but ran "
                   << I.testNum_ << "\n";
         I.subtestFailed_ = true;
@@ -83,7 +83,7 @@ bool Interpreter::runSubtestFrame(const std::string& desc,
     // no plan declared inside: the subtest's own trailing plan line closes
     // its block ("    1..N"), exactly as done-testing would have printed it
     if (I.planned_ < 0)
-        std::cout << std::string(4 * I.subtestDepth_, ' ') << "1.." << I.testNum_ << "\n";
+        I.testOut() << std::string(4 * I.subtestDepth_, ' ') << "1.." << I.testNum_ << "\n";
     if (todod) I.todoSubtestDepth_--;
     I.todoSubtestReason_ = savedTodoSubReason;
     I.subtestDepth_--;
@@ -319,6 +319,14 @@ const std::vector<std::string>& typeAncestry(const std::string& t) {
         {"uint64", {"uint64","Int","Real","Numeric","Cool","Any","Mu"}},
         {"byte", {"byte","Int","Real","Numeric","Cool","Any","Mu"}},
         {"atomicint", {"atomicint","Int","Real","Numeric","Cool","Any","Mu"}},
+        // …and so do NativeCall's names for C's integers
+        {"long", {"long","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"ulong", {"ulong","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"longlong", {"longlong","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"ulonglong", {"ulonglong","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"size_t", {"size_t","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"ssize_t", {"ssize_t","Int","Real","Numeric","Cool","Any","Mu"}},
+        {"bool", {"bool","Int","Real","Numeric","Cool","Any","Mu"}},
         {"num", {"num","Num","Real","Numeric","Cool","Any","Mu"}},
         {"num32", {"num32","Num","Real","Numeric","Cool","Any","Mu"}},
         {"num64", {"num64","Num","Real","Numeric","Cool","Any","Mu"}},
@@ -8779,7 +8787,10 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 {"int8", {8, 0}}, {"int16", {16, 0}}, {"int32", {32, 0}}, {"int64", {64, 0}},
                 {"uint8", {8, 1}}, {"uint16", {16, 1}}, {"uint32", {32, 1}}, {"uint64", {64, 1}},
                 {"byte", {8, 1}}, {"atomicint", {-8, 0}}, {"num32", {32, 0}}, {"num64", {64, 0}},
-                {"int", {0, 0}}, {"uint", {0, 1}}, {"num", {0, 0}}};
+                {"int", {0, 0}}, {"uint", {0, 1}}, {"num", {0, 0}},
+                // (C's own types: Rakudo's negative codes for "as wide as C has it")
+                {"long", {-4, 0}}, {"ulong", {-4, 1}}, {"longlong", {-5, 0}}, {"ulonglong", {-5, 1}},
+                {"size_t", {-6, 1}}, {"ssize_t", {-6, 0}}, {"bool", {-7, 0}}};
             auto ni = kNat.find(inv.s.str());
             if (ni != kNat.end()) {
                 if (mm == "unsigned") return Value::integer(ni->second.second);
@@ -8808,6 +8819,10 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 for (const char* r : *rs) out.arr()->push_back(Value::typeObj(r));
                 return out;
             }
+        }
+        // a core type's private methods are not modelled: Rakudo's answer for none
+        if (!(tobj.t == VT::Type && classes_.count(tobj.s)) && tobj.t != VT::Object) {
+            if (mm == "find_private_method") return Value::typeObj("Mu");
         }
         if ((mm == "lookup" || mm == "find_method") &&
             !(tobj.t == VT::Type && classes_.count(tobj.s))) {
@@ -10143,13 +10158,13 @@ std::optional<Value> privateCallFirst(Interpreter& I, const Value& inv, const st
 // native memory at the field's computed offset. (Writes go through the
 // assignment path.) Only for a repr('CStruct') class the accessor doesn't
 // otherwise define a real method for.
-std::optional<Value> Interpreter::ncStructFieldGet(const Value& inv, const std::string& m) {
+std::optional<Value> Interpreter::ncStructFieldGet(const Value& inv, const std::string& m, bool field) {
     if (!(inv.t == VT::Object && inv.obj() && inv.obj()->cls && !inv.obj()->cls->repr.empty() &&
           (inv.obj()->cls->repr == "CStruct" || inv.obj()->cls->repr == "CPPStruct" ||
            inv.obj()->cls->repr == "CUnion")))
         return std::nullopt;
     auto np = inv.obj()->attrs.find("__native_ptr");
-    if (np != inv.obj()->attrs.end() && !inv.obj()->cls->findMethod(m)) {
+    if (np != inv.obj()->attrs.end() && (field || !inv.obj()->cls->findMethod(m))) {
         std::string type; long long off = Interpreter::ncFieldOffset(inv.obj()->cls.get(), m, type);
         if (off >= 0) {
             long long base = np->second.toInt();

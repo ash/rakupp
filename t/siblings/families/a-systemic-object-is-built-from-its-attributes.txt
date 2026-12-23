@@ -1,0 +1,17 @@
+# `Distro.new(:name<x>)` was no method, so a program could not stand in a
+# platform of its own for `$*DISTRO`.
+# The class: Kernel, Distro and VM are built, read and put in place as any object.
+=== a-name
+say Distro.new(:name<fx>).name; say Kernel.new(:name<k>).name; say Distro.new(:name<fx>).^name, Kernel.new(:name<k>).^name;
+=== stood-in-for-the-real-one
+my $d = Distro.new(:name<fx>); my $k = Kernel.new(:name<k>); { my $*DISTRO = $d; my $*KERNEL = $k; say $*DISTRO.name, $*KERNEL.name; say $*DISTRO === $d, $*KERNEL === $k }; say $*DISTRO.name eq 'fx';
+=== its-other-attributes
+my $d = Distro.new(:name<fx>, :auth<me>, :release<r1>, :path-sep<;>, :desc<words>); say $d.auth, ' ', $d.release, ' ', $d.path-sep, ' ', $d.desc; say $d.is-win; my $k = Kernel.new(:name<k>, :arch<a1>, :hardware<h1>, :release<r2>); say $k.arch, ' ', $k.hardware, ' ', $k.release;
+=== a-version
+say Distro.new(:name<fx>, :version(v1.2)).version; say Kernel.new(:name<k>, :version(v3.4)).version;
+=== windows-by-name
+say Distro.new(:name<mswin32>).is-win; say Distro.new(:name<macos>).is-win;
+=== two-reads-of-one
+say Kernel.new(:name<k>) === Kernel.new(:name<k>); my $k = Kernel.new(:name<k>); say $k === $k; say Distro.new(:name<a>).defined;
+=== what-the-vm-type-answers
+say VM.request-garbage-collection.defined; say $*VM.request-garbage-collection.defined; say VM.defined;

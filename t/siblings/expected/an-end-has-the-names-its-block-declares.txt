@@ -1,0 +1,50 @@
+=== left-before-the-declaration
+| main
+| end False
+[exit 0]
+=== a-return-before-it
+| 1
+| x False
+[exit 0]
+=== each-sigil
+| 1
+| 00Any
+[exit 0]
+=== a-typed-one
+| 1
+| IntArray[Str].new()
+[exit 0]
+=== never-called
+| main
+| x False
+[exit 0]
+=== called-to-the-end
+| main
+| x 5
+[exit 0]
+=== a-later-call-left-early
+| main
+| x Any
+[exit 0]
+=== a-block-within
+| 1
+| y False
+[exit 0]
+=== in-a-list-declaration
+| 1
+| FalseFalse
+[exit 0]
+=== the-mainline-died
+| main
+| z False
+[exit 0]
+=== a-parameter-is-there
+| 1
+| 4False
+[exit 0]
+=== the-outer-of-the-same-name
+| 1
+| Any
+[exit 0]
+=== a-name-that-is-nowhere
+[exit 1 X::Undeclared]

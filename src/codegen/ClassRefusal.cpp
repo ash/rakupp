@@ -44,6 +44,8 @@ std::string classRefusal(const ClassDecl* cd, const std::set<std::string>& progr
     for (auto& st : cd->body)
         if (st && (st->kind == NK::ClassDecl || st->kind == NK::EnumDecl || st->kind == NK::SubsetDecl))
             return "a type declared inside a class body";
+    // (its completion takes the repr from here, or is refused for giving one)
+    if (cd->isStubDecl && !cd->repr.empty()) return "a forward declaration with a representation";
     // A native-memory class (`is repr('CStruct')`) keeps its fields in that
     // memory, and the interpreter reads and writes `$!a` there; a compiled
     // method's `$!a` reads the object's own map, which a field written

@@ -2490,6 +2490,7 @@ const std::string& Interpreter::typeAliasTarget(const std::string& name) {
     return keep(std::move(target));
 }
 
+int paramTypeObjFits(const Value& v, const std::string& type);   // InterpreterCore.cpp
 bool Interpreter::typeMatchesResolved(const Value& v, const std::string& type) {
     // `CORE::Int`: the setting's Int (see typeAliasTarget)
     if (type.size() > 6 && type.compare(0, 6, "CORE::") == 0 && !classes_.count(type) &&
@@ -2522,20 +2523,6 @@ bool Interpreter::typeMatchesResolved(const Value& v, const std::string& type) {
     // `Color $c`): the lenient tail of typeMatchesArg cannot tell, because a
     // user enum's name is no type it knows
     if (v.t == VT::Type && enumPairs_.count(type) && !classes_.count(type)) return v.s == type;
-    // a PARAMETERIZED container type: `Array[Bool]` takes an Array whose element
-    // type is Bool (what `Array[Array[Bool]].new($(Array[Bool].new(…)))` checks)
-    if (v.t == VT::Array && type.size() > 2 && type.back() == ']' && v.enumName().empty()) {
-        size_t br = type.find('[');
-        if (br != std::string::npos) {
-            std::string base = type.substr(0, br), param = type.substr(br + 1, type.size() - br - 2);
-            if (base == "Array" || base == "Positional" || (base == "List" && v.isList)) {
-                const std::string& et = v.ofType();
-                if (et.empty() || et.find(',') != std::string::npos) return param == "Mu";
-                if (et == param) return true;
-                return typeMatchesArg(Value::typeObj(et), param);
-            }
-        }
-    }
     // …and the enum TYPE by its package-qualified name: `has Cro::WebSocket::
     // Message::Opcode $.opcode` names the enum `package Cro::WebSocket::Message
     // { enum Opcode … }` declared, whose values carry only the short name. The
@@ -2548,6 +2535,7 @@ bool Interpreter::typeMatchesResolved(const Value& v, const std::string& type) {
         if (tv && tv->t == VT::Array && tv->enumName().empty() && tv->enumType() == v.enumType()) return true;
     }
     if (v.t != VT::Type) return typeMatchesArg(v, type);
+    if (const int fit = paramTypeObjFits(v, type); fit >= 0) return fit == 1;
     auto resolve = [&](std::string n) {
         size_t br = n.find('[');
         if (br != std::string::npos) n = n.substr(0, br);
@@ -5586,18 +5574,14 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         if (i < 0 || (i + 1) * w > (long long)base.s.size()) return Value::any();
         Value el = Interpreter::ncReadElem((long long)(uintptr_t)base.s.data(), et, i);
         if (g_cbInterp) el = g_cbInterp->ncClassElem(std::move(el), &base, et, i);
-        if (Interpreter::ncIsPointerElem(et) && el.t == VT::Int && g_cbInterp)
-            return g_cbInterp->ncMakeLiveCArray(et, (void*)(intptr_t)el.toInt());
-        return el;
+        return g_cbInterp ? g_cbInterp->ncPtrElem(std::move(el), et, &base, i) : el;
     }
     if (base.t == VT::Hash && (base.hashKind == "CArray" || base.hashKind == "Pointer") &&
         base.hash() && base.hash()->count("addr")) {
         std::string of = base.hash()->count("of") ? base.hash()->at("of").toStr() : "int64";
         Value el = Interpreter::ncReadElem(base.hash()->at("addr").toInt(), of, key.toInt());
         if (base.hashKind == "CArray" && g_cbInterp) el = g_cbInterp->ncClassElem(std::move(el), nullptr, of, key.toInt());
-        if (Interpreter::ncIsPointerElem(of) && el.t == VT::Int && g_cbInterp)
-            return g_cbInterp->ncMakeLiveCArray(of, (void*)(intptr_t)el.toInt());
-        return el;
+        return g_cbInterp ? g_cbInterp->ncPtrElem(std::move(el), of) : el;
     }
     // past an Array's end is its default — (Any) untyped — as the interpreter's
     // read has it; a List's (no containers) is Nil
@@ -7518,8 +7502,25 @@ Value Interpreter::ncClassElem(Value el, const Value* arr, const std::string& t,
     o.obj()->cls = ci; o.obj()->attrs["__native_ptr"] = Value::integer(p);
     return o;
 }
+// An element that is itself a pointer, from the address in its slot: a Pointer,
+// or a CArray to read through (`$out[0][^$n]`). A NULL is the undefined element
+// type, except in a CArray the program made (`arr`), where a slot nothing was
+// stored in is a pointer to 0 (Rakudo's rule for each).
+Value Interpreter::ncPtrElem(Value el, const std::string& of, const Value* arr, long long index) {
+    if (el.t != VT::Int || !ncIsPointerElem(of)) return el;
+    const long long p = el.toInt();
+    const bool pointer = of.compare(0, 7, "Pointer") == 0;
+    if (!p) {
+        bool null = !arr;
+        if (!null && arr->ext()) null = std::static_pointer_cast<NcCArrayKeep>(arr->ext())->objs.count(index) > 0;
+        if (null) return Value::typeObj(of);
+    }
+    void* at = (void*)(intptr_t)p;
+    return pointer ? ncMakePointer(of, at) : ncMakeLiveCArray(of, at);
+}
 void Interpreter::ncKeepClassElem(Value& arr, long long index, const Value& v) {
-    if (v.t == VT::Object && v.obj()) ncCArrayKeep(arr).objs[index] = v;
+    if ((v.t == VT::Object && v.obj()) || (v.t == VT::Type && ncIsPointerElem(arr.enumName().str())))
+        ncCArrayKeep(arr).objs[index] = v;   // (a type object stored in a slot of pointers is read back)
     else if (arr.ext()) ncCArrayKeep(arr).objs.erase(index);
 }
 Value Interpreter::ncLocalAt(const Value& arr, long long i) {
@@ -7538,12 +7539,7 @@ Value Interpreter::ncLocalAt(const Value& arr, long long i) {
     // an element that is ITSELF a pointer stays usable as one, so
     // `$out[0][^$n]` can read through what a native call wrote there
     // (a Str element already came back dereferenced — leave it be)
-    // …but an UNTYPED pointer element (`CArray[Pointer]`, C's `void **`) is a
-    // Pointer, as Rakudo reads it — there is nothing to index through
-    // (NULL included: an element is `Pointer.new(0)`, unlike a NULL field)
-    if (et == "Pointer" && el.t == VT::Int) return ncMakePointer(et, (void*)(intptr_t)el.toInt());
-    if (ncIsPointerElem(et) && el.t == VT::Int) return ncMakeLiveCArray(et, (void*)(intptr_t)el.toInt());
-    return el;
+    return ncPtrElem(std::move(el), et, &arr, i);
 }
 void Interpreter::ncLocalAssign(Value& arr, long long i, const Value& v) {
     if (i < 0) return;
@@ -7559,7 +7555,7 @@ void Interpreter::ncLocalAssign(Value& arr, long long i, const Value& v) {
     }
     else {
         ncWriteElem((long long)(uintptr_t)arr.s.data(), et, i, v);
-        if (ncElemClass(et)) ncKeepClassElem(arr, i, v);
+        if (ncElemClass(et) || ncIsPointerElem(et)) ncKeepClassElem(arr, i, v);
     }
 }
 // Value::toStr's view of a CArray built here: its elements, space-joined

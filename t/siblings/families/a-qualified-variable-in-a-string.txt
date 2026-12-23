@@ -1,0 +1,24 @@
+# `"$Foo::x"` said `$Foo` is not declared: the string stopped at the `::`.
+# The class: a string reads a variable's name as code does, packages and all.
+=== a-scalar
+module Foo { our $x = 'dy' }; say "$Foo::x"; say "a $Foo::x b"; say "($Foo::x)"; say "$Foo::x.lib"; say "$Foo::x, $Foo::x";
+=== a-package-in-a-package
+module Foo::Bar { our $x = 5; module In { our $y = 6 } }; say "($Foo::Bar::x)"; say "$Foo::Bar::In::y!";
+=== arrays-and-hashes
+module Foo { our @a = 1, 2; our %h = k => 3 }; say "@Foo::a[]"; say "@Foo::a[0]"; say "%Foo::h{}"; say "%Foo::h<k>"; say "@Foo::a and %Foo::h";
+=== subscripts-and-methods
+module Foo { our $l = [1, 2]; our $h = { k => 'v' }; our $s = 'abc' }; say "$Foo::l[1]"; say "$Foo::h<k>"; say "$Foo::s.uc()"; say "$Foo::s.uc";
+=== hyphens-and-apostrophes
+module Foo-Bar { our $my-x = 7 }; say "$Foo-Bar::my-x"; say "$Foo-Bar::my-x-"; say "<$Foo-Bar::my-x>";
+=== our-and-my-and-global
+our $g = 1; say "$OUR::g"; my $m = 2; say "$MY::m"; say "$GLOBAL::g";
+=== other-quotes
+module Foo { our $x = 'dy' }; say qq[$Foo::x]; say "{$Foo::x}"; say q:s[$Foo::x]; say '$Foo::x'; say qq:to/END/;
+    $Foo::x
+    END
+=== a-single-colon-is-text
+my $x = 1; say "$x: y"; say "$x:"; say "{$x}::y";
+=== a-constant
+module Foo { our constant $k = 5; our constant k2 = 6 }; say "$Foo::k"; say "{Foo::k2}";
+=== a-name-that-is-nowhere
+module Foo { }; say 'start'; say "$Foo::nope".chars;

@@ -1,0 +1,18 @@
+# A `$*OUT` a module replaced in its INIT took `say` but not Test's lines, so a
+# test file printed nothing.
+# The class: Test writes to the process's handles as they stand at its first
+# line, and stays with them.
+=== replaced-before-the-plan
+use Test; my $f = $*TMPDIR.add("tw-{$*PID}-a"); my $o = $*OUT; $*OUT = $f.open(:w); plan 2; ok 1, 'a'; subtest 's', { plan 1; ok 1, 'in' }; $*OUT.close; $*OUT = $o; print $f.slurp.indent(2); $f.unlink;
+=== replaced-after-the-plan
+use Test; plan 1; my $f = $*TMPDIR.add("tw-{$*PID}-b"); my $o = $*OUT; $*OUT = $f.open(:w); ok 1, 'a'; $*OUT.close; $*OUT = $o; say 'in the file: ', $f.slurp.chars; $f.unlink;
+=== a-dynamic-of-its-own-is-not-asked
+use Test; my $f = $*TMPDIR.add("tw-{$*PID}-c"); { my $*OUT = $f.open(:w); plan 1; ok 1, 'a'; say 'said'; $*OUT.close }; say 'in the file: ', $f.slurp.indent(2); $f.unlink;
+=== an-object-with-print
+use Test; my @l; my $o = $*OUT; $*OUT = class { method print(*@a) { @l.push(@a.join); True }; method say(*@a) { @l.push(@a.join ~ "\n"); True }; method flush { True } }.new; plan 1; ok 1, 'a'; $*OUT = $o; say @l.join.raku;
+=== done-testing-skip-and-todo
+use Test; my $f = $*TMPDIR.add("tw-{$*PID}-d"); my $o = $*OUT; $*OUT = $f.open(:w); ok 1, 'a'; skip 'why', 1; todo 'later', 1; ok 1, 'b'; diag 'aside' if 0; done-testing; $*OUT.close; $*OUT = $o; print $f.slurp.indent(2); $f.unlink;
+=== replaced-in-an-init
+use Test; my $f; my $o; INIT { $f = $*TMPDIR.add("tw-{$*PID}-e"); $o = $*OUT; $*OUT = $f.open(:w) }; plan 1; ok 1, 'a'; $*OUT.close; $*OUT = $o; say $*TMPDIR.add("tw-{$*PID}-e").slurp.indent(2); $*TMPDIR.add("tw-{$*PID}-e").unlink;
+=== a-failure-goes-with-the-errors
+use Test; my $f = $*TMPDIR.add("tw-{$*PID}-f"); my $o = $*ERR; $*ERR = $f.open(:w); plan 1; ok 0, 'a'; diag 'aside'; $*ERR.flush; $*ERR = $o; print $f.slurp.lines.grep(/ 'Failed test' | 'aside' /).join("\n").indent(2); say ''; $f.unlink;

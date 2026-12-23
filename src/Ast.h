@@ -900,6 +900,7 @@ enum class NqpOpc : uint16_t {
     // it after this header, so `O::GetMessage` named nothing on Windows
     NewException, SetExMessage, SetExType, SetPayload, GetExMessage, GetExType, GetPayload, ThrowOp, Where,
     TimeN,                                     // nqp::time_n — seconds as a Num (GLib::Timeout)
+    BaseBigI,   // base_I: an integer written in a base
 };
 struct NqpOp : Expr {
     NqpOpc op;

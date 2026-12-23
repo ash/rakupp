@@ -1,0 +1,27 @@
+# `class S is repr('CStruct') { ... }` was refused as a struct of no attributes.
+# The class: a check on a whole class body waits for the body; a declaration of
+# the name alone is judged only when the class is written out (without the `is repr`, which Rakudo takes once).
+=== a-cstruct-stub
+use NativeCall; class S is repr('CStruct') { ... }; class T is repr('CStruct') { has Pointer $.s; has int32 $.n }; class S { has int32 $.a }; say S.new(a => 4).a, T.new(n => 2).n; say S.REPR, nativesizeof(S);
+=== a-stub-with-each-yada
+use NativeCall; class A is repr('CStruct') { !!! }; class B is repr('CStruct') { ??? }; class A { has int32 $.a }; class B { has int64 $.b }; say A.new(a => 1).a, B.new(b => 2).b; say nativesizeof(A), nativesizeof(B);
+=== an-exported-one
+use NativeCall; class S is repr('CStruct') is export { ... }; class S { has int32 $.a }; say S.new(a => 4).a; my $s = S.new(a => 9); say nativecast(CArray[int32], $s)[0];
+=== a-stub-trusted
+use NativeCall; class O is repr('CStruct') { ... }; class S is repr('CStruct') { trusts O; has int32 $.a; method !p { $!a } }; class O { has int32 $.k; method q(S $s) { $s!S::p + $!k } }; say O.new(k => 1).q(S.new(a => 5));
+=== a-stub-named-before-it-is-whole
+use NativeCall; class S is repr('CStruct') { ... }; sub f(S $s) { $s.a }; class T is repr('CStruct') { has S $.s; method t { S } }; class S { has int32 $.a }; say f(S.new(a => 3)); say T.new.t.^name;
+=== a-stub-of-the-other-reprs
+use NativeCall; class U is repr('CUnion') { ... }; class U { has int32 $.a; has int64 $.b }; class P is repr('CPointer') { ... }; class P { }; say nativesizeof(U); say U.REPR, P.REPR;
+=== the-repr-given-twice
+use NativeCall; class S is repr('CStruct') { ... }; class S is repr('CStruct') { has int32 $.a }; say S.new(a => 4).a;
+=== still-refused-when-whole-and-empty
+use NativeCall; class S is repr('CStruct') { }; say S.new.defined;
+=== still-refused-when-completed-empty
+use NativeCall; class S is repr('CStruct') { ... }; class S { }; say 'made';
+=== a-stub-that-inherits
+use NativeCall; class S is repr('CStruct') { has int32 $.a }; class T is repr('CStruct') { ... }; class T is S { has int32 $.b }; say T.new(a => 1, b => 2).b;
+=== in-a-module
+use NativeCall; module M { class O is repr('CStruct') is export { ... }; class T is repr('CStruct') { trusts O; has int32 $.t }; class O { has int32 $.a; has int64 $.b } }; say M::O.REPR, nativesizeof(M::O); say M::O.new(a => 3).a; import M; say O.REPR;
+=== in-a-package-and-a-class
+use NativeCall; package P { class Q is repr('CStruct') { ... }; class Q { has int32 $.a } }; say P::Q.REPR; class K { class I is repr('CPointer') { ... }; class I { } }; say K::I.REPR;
