@@ -796,7 +796,27 @@ moves to [TODO.md](TODO.md).
   say @r;     # rakupp: [1 2]   Rakudo: [2 2] — each element is the one $c
   ```
 
+- [ ] **A `&` container forgets its type in three places** (found 2026-12-23
+  finishing #301): a plain unset `has &.x` answers Callable, these do not.
+
+  ```raku
+  my Int &v; say &v.^name;                     # rakupp: Int   Rakudo: Callable[Int]
+  class A { has &.r is rw }; my $o = A.new; $o.r = Nil;
+  say $o.r.^name;                              # rakupp: Any   Rakudo: Callable
+  class B { has &.u is default({ 7 }) };
+  say B.new.u.^name;                           # rakupp: Callable   Rakudo: Block
+  ```
+
 ## Processes and diagnostics
+
+- [ ] **`await` returns where Rakudo waits for ever** (found 2026-12-23 fixing
+  #372): a Proc::Async whose output is captured but never tapped, and is
+  bigger than a pipe holds, never ends under Rakudo. Here the output is read
+  once 8 KiB of it wait (src/ProcStreams.cpp), so the `await` returns. Left
+  so on purpose; it is written down because the two differ.
+
+- [ ] **On Windows `.native-descriptor` of a child's stream is 1 or 2**, not
+  the pipe's own (same origin).
 
 - [ ] **Issue #211's other two reports** (open 2026-10-28; 0e44c5a6 fixed
   its NativeLibs warning). A Cro app using DBIish:
