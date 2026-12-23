@@ -47,6 +47,23 @@ struct JsModuleUnit {
 std::string transpileToJs(Program& prog, const JsOptions& opt, std::string* dts = nullptr, std::string* map = nullptr,
                           std::vector<JsModuleUnit>* modules = nullptr);   // dts: the TypeScript declarations of a --module; map: the source map JSON
 
+// The modules a --target=js program `use`s, parsed and in an order the output
+// can run them in: each after every module it `use`s itself. collectModuleGraph
+// found `mods` and their sources; its order is only roughly dependencies-first,
+// and here a class or a constant must exist before the module that names it
+// runs. `JS` is the interop stub the emitter answers itself.
+std::vector<JsModuleUnit> jsModuleUnits(const Program& prog, const std::vector<BundledModule>& mods,
+                                        const std::vector<std::string>& searchPath);
+
+// The whole of `--target=js` for one source text: parse it, collect the modules
+// it `use`s from `searchPath`, and transpile them into one program. It is what
+// the command line and the WebAssembly build's rakupp_transpile_js both call, so that
+// a browser writes the bytes `rakupp --target=js` writes. Fills
+// `opt.moduleExports`. Throws ParseError, or CodegenError as transpileToJs does.
+std::string transpileSourceToJs(const std::string& src, const std::string& srcName, JsOptions& opt,
+                                const std::vector<std::string>& searchPath,
+                                std::string* dts = nullptr, std::string* map = nullptr);
+
 // The runtime, assembled from src/js-rt/*.js (generated: src/JsRuntimeSrc.cpp).
 std::string jsRuntimeSource();
 // The runtime as an ES module (the sidecar `-o` writes next to the program).

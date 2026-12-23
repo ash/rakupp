@@ -23,10 +23,13 @@
 // interpreter's recursion guard measures the real stack and throws X::Recursion
 // before it overflows, so this is safe.
 
+#include "CallCheck.h"
+#include "DeclCheck.h"
 #include "DocLinks.h"
 #include "Highlight.h"
-#include "Lsp.h"
+#include "Interpreter.h"
 #include "Lexer.h"
+#include "Lsp.h"
 #include "Parser.h"
 #include "codegen/Js.h"
 #include <rakupp/rakupp.h>
@@ -35,8 +38,57 @@
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include <memory>
+#include <sstream>
 #include <string>
 #include <unistd.h>
+#include <vector>
+
+namespace {
+
+// rakupp_transpile_js's results, each valid until the next call.
+std::string g_jsOut, g_jsMap, g_jsErr;
+
+// What a build checks before it compiles: an undeclared variable, a call that
+// can never work. The command line's declCheckGate, which lives in main.cpp
+// and so is not in this build, without its L10N step. The report is the one the
+// CLI prints, taken off stderr so that the caller has it as a string. True when
+// the program was refused.
+bool refusedByChecks(const std::string& src, const std::string& name,
+                     const std::vector<std::string>& searchPath, std::string& report) {
+    using namespace rakupp;
+    if (!declCheckEnabled() && !callCheckEnabled()) return false;
+    Program prog;
+    try {
+        Lexer lexer(src);
+        lexer.tolerant_ = true;
+        Parser parser(lexer.tokenize());
+        parser.libPaths_ = searchPath;
+        parser.srcFile_ = name;
+        parser.src_ = &src;
+        prog = parser.parseProgram();
+    } catch (const ParseError&) { return false; }   // the build itself reports it
+    std::ostringstream captured;
+    std::streambuf* was = std::cerr.rdbuf(captured.rdbuf());
+    bool refused = false;
+    if (declCheckEnabled()) {
+        auto us = findUndeclaredVars(prog, src, searchPath);
+        if (!us.empty()) { reportUndeclaredVars(us, name, src); refused = true; }
+    }
+    if (!refused && callCheckEnabled()) {
+        std::unique_ptr<Interpreter> setting;
+        auto dc = findDoomedCalls(prog, searchPath, [&](const std::string& n) {
+            if (!setting) setting = std::make_unique<Interpreter>();
+            return setting->builtinRef(n) != nullptr;
+        });
+        if (!dc.empty()) { reportDoomedCalls(dc, name, src); refused = true; }
+    }
+    std::cerr.rdbuf(was);
+    report = captured.str();
+    return refused;
+}
+
+} // namespace
 
 extern "C" {
 
@@ -157,6 +209,69 @@ const char* rakupp_to_js(const char* src) {
     }
     return out.c_str();
 }
+
+// Transpile a Raku program to JavaScript, in the browser: the bytes
+// `rakupp --target=js --standalone SRC -o OUT.js` writes, from the same code
+// (rakupp::transpileSourceToJs, src/codegen/Js.h). Nothing of the program
+// runs, beyond what parsing it runs.
+//
+//   src        the program, UTF-8
+//   src_path   the name the output carries for it; null or "" is "-e"
+//   lib_paths  the directories of THIS build's file system to find `use`d
+//              modules in, one per line, as -I gives them; null or "" is none.
+//              The page writes the modules there first (Module.FS).
+//   map_url    the source map's name, which the output's last line then points
+//              at, as `-o OUT.js` makes it OUT.js.map; null or "" leaves the
+//              line out. The map itself is rakupp_transpile_js_map().
+//
+// Returns the JavaScript, or "" with the reason in rakupp_transpile_js_error(): the
+// CLI's own report when a variable is not declared or a call can never work, a
+// parse error, or the construct that is outside the JavaScript core.
+//
+// A program is tens of kilobytes and the output hundreds, so pass `src` as a
+// pointer (stringToNewUTF8, then _free) rather than through ccall's 'string',
+// which copies onto the stack.
+//
+// Deliberately NOT part of rakupp.h, as highlighting is not: a tool built on
+// the compiler, not part of embedding the language.
+EMSCRIPTEN_KEEPALIVE
+const char* rakupp_transpile_js(const char* src, const char* src_path, const char* lib_paths, const char* map_url) {
+    using namespace rakupp;
+    g_jsOut.clear(); g_jsMap.clear(); g_jsErr.clear();
+    const std::string source = src ? src : "";
+    const std::string name = src_path && *src_path ? src_path : "-e";
+    std::vector<std::string> libs;
+    {
+        std::istringstream lines(lib_paths ? lib_paths : "");
+        for (std::string dir; std::getline(lines, dir); ) if (!dir.empty()) libs.push_back(dir);
+    }
+    if (refusedByChecks(source, name, libs, g_jsErr)) return g_jsOut.c_str();
+    JsOptions jo;
+    jo.srcPath = name;
+    jo.srcText = source;
+    jo.version = RAKUPP_VERSION;
+    jo.standalone = true;
+    if (map_url && *map_url) jo.mapUrl = map_url;
+    try {
+        g_jsOut = transpileSourceToJs(source, name, jo, libs, nullptr, &g_jsMap);
+    } catch (const ParseError& e) {
+        g_jsErr = "===SORRY!=== Parse error at line " + std::to_string(e.line) + ": " + e.what();
+    } catch (const CodegenError& e) {
+        g_jsErr = e.msg + " — outside the JavaScript core";
+    } catch (const std::exception& e) {
+        g_jsErr = std::string("internal error: ") + e.what();
+    }
+    if (!g_jsErr.empty()) { g_jsOut.clear(); g_jsMap.clear(); }
+    return g_jsOut.c_str();
+}
+
+// Why the last rakupp_transpile_js returned "", or "" when it returned a program.
+EMSCRIPTEN_KEEPALIVE
+const char* rakupp_transpile_js_error() { return g_jsErr.c_str(); }
+
+// The source map of the last rakupp_transpile_js, as `-o OUT.js` writes OUT.js.map.
+EMSCRIPTEN_KEEPALIVE
+const char* rakupp_transpile_js_map() { return g_jsMap.c_str(); }
 
 // The Raku++ version string, for the playground footer / cache-busting.
 EMSCRIPTEN_KEEPALIVE

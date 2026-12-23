@@ -14,6 +14,7 @@
 #include "Js.h"
 #include "../AsciiCtype.h"
 #include "../HeldPlaces.h"
+#include "../Interpreter.h"   // collectModuleGraph, for transpileSourceToJs
 #include "../Lexer.h"
 #include "../Parser.h"
 #include "../Regex.h"
@@ -3624,6 +3625,64 @@ std::string jsWasmWrapper(const std::string& src, const JsOptions& opt) {
 })();
 )JS";
     return o.str();
+}
+
+// ---- one source text to one program ----------------------------------------
+// What the command line's --target=js and the WebAssembly build's rakupp_transpile_js
+// share (declared in Js.h).
+static void jsUseNames(const std::vector<StmtPtr>& ss, std::vector<std::string>& out) {
+    for (auto& sp : ss) {
+        if (sp->kind == NK::UseStmt) { auto* u = static_cast<UseStmt*>(sp.get()); if (!u->isNo && !u->module.empty()) out.push_back(u->module); }
+        if (sp->kind == NK::ClassDecl) jsUseNames(static_cast<ClassDecl*>(sp.get())->body, out);
+    }
+}
+std::vector<JsModuleUnit> jsModuleUnits(const Program& prog, const std::vector<BundledModule>& mods,
+                                        const std::vector<std::string>& searchPath) {
+    std::map<std::string, Program> parsed;
+    for (auto& m : mods) {
+        if (m.name == "JS" || m.src.empty()) continue;
+        Lexer lx(m.src);
+        Parser parser(lx.tokenize());
+        parser.libPaths_ = searchPath;
+        parser.srcFile_ = m.name;
+        parsed[m.name] = parser.parseProgram();
+    }
+    std::vector<JsModuleUnit> out;
+    std::set<std::string> done, onPath;
+    std::function<void(const std::string&)> visit = [&](const std::string& name) {
+        auto it = parsed.find(name);
+        if (it == parsed.end() || done.count(name) || onPath.count(name)) return;   // a cycle: Raku refuses it, the loader reports it
+        onPath.insert(name);
+        std::vector<std::string> uses;
+        jsUseNames(it->second.stmts, uses);
+        for (auto& u : uses) visit(u);
+        onPath.erase(name);
+        done.insert(name);
+        out.push_back({ name, std::move(it->second) });
+    };
+    std::vector<std::string> top;
+    jsUseNames(prog.stmts, top);
+    for (auto& u : top) visit(u);
+    for (auto& m : mods) visit(m.name);   // anything reached only through a nested `use`
+    return out;
+}
+
+std::string transpileSourceToJs(const std::string& src, const std::string& srcName, JsOptions& opt,
+                                const std::vector<std::string>& searchPath,
+                                std::string* dts, std::string* map) {
+    Lexer lexer(src);
+    lexer.tolerant_ = true;
+    Parser parser(lexer.tokenize());
+    parser.declPod_ = lexer.declPod_;  // `#=` param descriptions — the usage option list
+    parser.leadPod_ = lexer.leadPod_;  // `#|` leading declarator pod (.WHY, MAIN's description)
+    parser.src_ = &src;
+    parser.libPaths_ = searchPath;
+    parser.srcFile_ = srcName;
+    Program prog = parser.parseProgram();
+    std::vector<ModuleSkip> skips; std::set<std::string> natives;
+    auto mods = collectModuleGraph(prog, parser.libPaths_, &opt.moduleExports, &skips, &natives, nullptr, nullptr, /*evalUses=*/false);
+    std::vector<JsModuleUnit> units = jsModuleUnits(prog, mods, searchPath);
+    return transpileToJs(prog, opt, dts, map, &units);
 }
 
 } // namespace rakupp

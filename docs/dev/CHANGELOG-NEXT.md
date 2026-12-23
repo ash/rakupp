@@ -25,6 +25,11 @@ here.*
   an account that cannot write the target store is told so before anything is
   fetched.
 
+- **Raku.js transpiles a program with its modules and a source map**:
+  `rakupp_transpile_js(source, name, lib_paths, map_url)` writes what
+  `rakupp --target=js --standalone` writes, and refuses with the command
+  line's own report. `rakupp_to_js(source)` stays as it was.
+
 ### Faster
 
 - **The compiled grammar matcher is the default**: it was behind

@@ -129,10 +129,32 @@ and no network, and it dies with the instance:
 | `rakupp_version()` | the interpreter's version string |
 | `rakupp_highlight(source)` | the source as highlighted HTML, from `rakupp`'s own tokenizer |
 | `rakupp_doc_links(source)` | every construct linked to its docs.raku.org page, as the JSON `rakupp --doc-links --json` prints; spans in UTF-16 units (`from`/`to`) |
+| `rakupp_transpile_js(source, name, lib_paths, map_url)` | the program transpiled to JavaScript: the bytes `rakupp --target=js --standalone` writes. `""` when it is refused, with the reason in `rakupp_transpile_js_error()`; the source map is `rakupp_transpile_js_map()` |
 
 `rakupp_run` is **synchronous** and runs a whole program, so call it from a Web
 Worker unless you know every program is short — on the main thread it freezes
 the page for the duration.
+
+`rakupp_transpile_js` is `--target=js` without a command line: a page can turn Raku
+into a script and offer it for download, and nothing of the program runs
+while it does. `lib_paths` is the directories of the build's own file system
+to find `use`d modules in, one per line, so the page writes them there first.
+`map_url` names the source map on the output's last line, or `""` leaves the
+line out. The source goes in as a pointer, since `ccall`'s `'string'` copies
+onto the stack:
+
+```js
+mod.FS.mkdir('/app');
+mod.FS.writeFile('/app/Shape.rakumod', shapeSource);
+const p  = mod.stringToNewUTF8(source);
+const js = mod.UTF8ToString(mod.ccall('rakupp_transpile_js', 'number',
+    ['number', 'string', 'string', 'string'], [p, '/app/app.raku', '/app', '']));
+mod._free(p);
+if (!js) console.error(mod.ccall('rakupp_transpile_js_error', 'string', [], []));
+```
+
+What it accepts and what it refuses is the JavaScript backend's own answer:
+[JS.md](../docs/guide/JS.md).
 
 **[TUTORIAL.md](TUTORIAL.md) is the guide to this**: multi-line sources,
 feeding input, getting results back into your page, and a complete working
@@ -166,9 +188,9 @@ with it. Flags, environment variables and the smoke test are in
 
 | File | Purpose |
 |------|---------|
-| `rakupp_web.cpp` | The entry point — exports `rakupp_run` / `rakupp_version` / `rakupp_highlight` / `rakupp_doc_links` over the interpreter's existing `rakupp::rakuppRun()`. |
+| `rakupp_web.cpp` | The entry point — exports `rakupp_run` / `rakupp_version` / `rakupp_highlight` / `rakupp_doc_links` / `rakupp_transpile_js` over the interpreter's existing `rakupp::rakuppRun()`. |
 | `build.sh` | Compiles `../src/*.cpp` (minus `main.cpp`) + `rakupp_web.cpp` to `playground/rakujs.{js,wasm}`. Bootstraps Emscripten if absent. |
 | `gen-examples.raku` | Generates `playground/examples.js` from `../examples/*.raku` — run with `rakupp` itself, so Raku.js generates its own data with the interpreter it ships. |
 | `playground/` | The self-contained playground page (`index.html` + `worker.js`) and the built engine. |
-| `smoke.cjs` | Runs the showcase interpreters through a Node-loadable build, so a browser-only crash is caught in CI. |
+| `smoke.cjs` | Runs the showcase interpreters through a Node-loadable build, so a browser-only crash is caught in CI, and runs the programs `rakupp_transpile_js` writes. |
 | `bench-runtime.cjs`, `bench.js` | The Node/Bun benchmark harness behind the numbers in [INTERNALS.md](INTERNALS.md#performance-vs-native-and-node-vs-bun-vs-browser). |
