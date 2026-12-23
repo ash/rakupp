@@ -29,6 +29,7 @@ raku.online — those are ours and belong in
 | [**xc**](https://github.com/hjxkyw/xc) | hjxkyw | compiles a business language to TL++, the language of the TOTVS Protheus platform, with a compiler written in Raku and run by rakupp |
 | [**Raku full-stack skills**](https://github.com/ealvar3z/dotfiles/tree/master/prompts/.codex/skills/raku-full-stack-dev) | e. alvarez | teaches a coding agent to build Raku applications for Raku++, web backends included |
 | [**raku-webview**](https://github.com/dontlaugh/raku-webview) | Coleman McFarland | calls Raku subs from the page of a desktop webview, through the C++ binding and a prebuilt `librakupp` |
+| [**OneFit-Engine**](https://github.com/fitteia/OneFit-Engine) | Pedro Sebastião | ships a scientific curve-fitting tool as native packages for Debian and macOS, compiled with a fork of Raku++ |
 
 ## RakuppLink — the Wolfram binding as an official paclet
 
@@ -307,12 +308,46 @@ Three things the binding does not offer, it does by hand:
   neither direction; the repository has a writer of its own and a JSON
   library for reading.
 
+## OneFit-Engine — curve fitting for scientists, as native packages
+
+[**OneFit-Engine**](https://github.com/fitteia/OneFit-Engine) (Artistic-2.0) is
+the fitting core of fitteia, created and maintained by Pedro Sebastião: a Raku
+command-line tool, with an optional web service on Cro, that fits model
+functions to experimental data. Raku reads the data and the models, runs the
+fits in parallel and draws the results; CERN's MINUIT, called through generated
+C, does the minimisation. It comes in three versions, on Rakudo, on Raku++ and
+in Go, and a source install uses Rakudo.
+
+The Raku++ version, `onefite-rakupp` or `ofepp` for short, is how the Raku code
+reaches people as a package. Release 1.3.9 has Debian packages for amd64 and
+ARM64 and an archive for Apple Silicon, built with `rakupp --exe --standalone`.
+The build reads the executable's manifest and stops if Raku++ fell back from
+native code to bundling. `onefite test parity` runs the same fits through the
+versions installed and compares parameters, uncertainties, chi-squared and
+MINUIT's status, with the Rakudo version as the reference.
+
+It is the first entry here built from a fork. Compiling a program of this size
+to native code took work on the compiler, so the packages pin a commit of
+[fitteia/rakupp](https://github.com/fitteia/rakupp), 18 commits on top of ours
+of 16 December. What its author met is reported here:
+
+- [#340](https://github.com/ash/rakupp/issues/340), a regex in `Cro::HTTP::Cookie` that did not parse.
+  Release 1.3.9 patches the module; the engine has been fixed since, in
+  [f5ce8c09](https://github.com/ash/rakupp/commit/f5ce8c09).
+- [#345](https://github.com/ash/rakupp/issues/345), `.race` running serially when its block holds a word
+  list, closed; and [#347](https://github.com/ash/rakupp/issues/347), `race for` and `hyper for` ignoring
+  `:batch` and `:degree`, open.
+- [#342](https://github.com/ash/rakupp/issues/342), assignment into a nested array attribute;
+  [#349](https://github.com/ash/rakupp/issues/349), `^N` with a very large `N`; and
+  [#350](https://github.com/ash/rakupp/issues/350), an exported class hiding a core type in another
+  module. All three are open.
+
 ## What they have in common
 
 Nearly every one of these pins a snapshot. The playground vendors a July
 build, the Guix channel a v1.2.0 tag, the koans, `321` and `iz4` a v4.0.1
 release by checksum, `xc` a v5.2.1 release by checksum, raku-webview a v5.12.0 release by
-checksum, and the
+checksum, OneFit-Engine a commit of its own fork, and the
 paclet carries its own copy of RakuLang.wl (v1.0.3's code is the file as
 fb9009bc left it), written against the C ABI in
 [include/rakupp/rakupp.h](../include/rakupp/rakupp.h), linking whatever
@@ -327,5 +362,5 @@ are the exception: they pin nothing, and tell the agent to check whatever
 
 None of this is under our control. Rows can move or disappear without notice;
 the links are what they were on the date each was last checked —
-**2026-12-11** for raku-webview, **2026-10-31** for RakuppLink, **2026-10-04** for xc and the agent skills, **2026-10-03** for 321 and iz4, **2026-09-28** for Raku Koans, **2026-08-28** for
+**2026-12-23** for OneFit-Engine, **2026-12-11** for raku-webview, **2026-10-31** for RakuppLink, **2026-10-04** for xc and the agent skills, **2026-10-03** for 321 and iz4, **2026-09-28** for Raku Koans, **2026-08-28** for
 the rest.
