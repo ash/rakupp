@@ -64,6 +64,11 @@ struct Site;
 // Range — the interpreter asks about the third only from the counted fast path
 // that already walks a machine integer from `lo` to `hi`, so what tiers up is
 // that counter and not the general `for`.
+//
+// Also null once the loop's site is settled — refused, or its build failed —
+// since neither ever changes: a refused loop then costs a later entry exactly
+// what it costs with the flag off, rather than two calls per iteration (with
+// `--cnp` on, 1.5% of issue #47's `divisors`, a loop entered 6000 times).
 Site* siteFor(Stmt* loop);
 
 // Entering / leaving a candidate loop, so a tripped counter can attribute the
@@ -80,12 +85,17 @@ struct LoopGuard {
     Site* site;
     explicit LoopGuard(Site* s) : site(s) { if (site) pushLoop(site); }
     ~LoopGuard() { if (site) popLoop(site); }
+    // Stop asking for the rest of this loop: the site is settled (see tick).
+    void drop() { popLoop(site); site = nullptr; }
     LoopGuard(const LoopGuard&) = delete;
     LoopGuard& operator=(const LoopGuard&) = delete;
 };
 
-// One iteration went by. Trips the threshold and requests a compile.
-void tick(Site* s);
+// One iteration went by. Trips the threshold and requests a compile. False
+// once the site is settled, so the loop running it drops its guard and the
+// iterations it has left ask nothing — the same for a refusal as siteFor's
+// null is for the entries after it.
+bool tick(Site* s);
 
 // Is a kernel published and ready to enter? A cheap atomic load, for the one
 // call site that must build a frame before it can call `runIfReady` at all.

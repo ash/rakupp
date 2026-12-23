@@ -82,6 +82,22 @@ here.*
   in Raku 5% (1,000,000!) to 9% (10,000!) less. `+&`, `+|` and `+^` on big Ints
   multiply to convert to binary and back, and take 19% less at 110,000 bits.
 
+- **A loop kernel compiles a chained comparison**: a bounds check written
+  `0 <= $r < $h` kept its loop interpreted, where `0 <= $r && $r < $h`
+  compiled. A chain now compiles link by link, stopping at the first false
+  link. A chain whose inner operand has a side effect or calls something
+  stays interpreted.
+- **A loop kernel reads an element of a container of Bools**: a grid built
+  from `$cell eq '#'` kept its loop interpreted, as the kernel took only
+  containers of Ints or Strs. A loop that stores into one stays interpreted.
+  With the chain above, part two of an Advent of Code 2026 day 3 solution
+  (ruivieira.dev/blog/2026-12-04) went from 3.9 s to 0.19 s when this was
+  written (Rakudo: 10 s).
+- **A loop `--cnp` has refused stops asking**: a refusal never changes, but
+  every iteration made two calls to find that out, about 1 ns each time. The
+  loop now stops asking at that iteration, and later entries do not ask at
+  all. Issue #47's `divisors` was 1.5% slower under `--cnp` for it.
+
 ### Fixed: silent wrong answers
 
 - **A `Whatever` subscript takes every key, wherever it came from**: `%h{$k}`

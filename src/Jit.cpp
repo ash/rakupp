@@ -1044,10 +1044,17 @@ void configure(const Options& o) {
          std::to_string(g_opt.threshold));
 }
 
+// Refused, or its build failed. Neither state is ever left, so a settled site
+// is one the interpreter can stop asking about (Jit.h, siteFor and tick).
+static bool settled(const Site* s) {
+    int st = s->state.load(std::memory_order_acquire);
+    return st == StIneligible || st == StFailed;
+}
+
 Site* siteFor(Stmt* loop) {
     if (loop->kind != NK::WhileStmt && loop->kind != NK::LoopStmt &&
         loop->kind != NK::ForStmt) return nullptr;
-    if (Site* s = (Site*)loop->jitSite.get()) return s;
+    if (Site* s = (Site*)loop->jitSite.get()) return settled(s) ? nullptr : s;
     // Two threads can meet the same loop node at once under RAKUPP_PARALLEL.
     // `publish` is a compare-exchange, so exactly one Site is ever installed and
     // the loser frees the one it built rather than leaking it — the same shape
@@ -1097,12 +1104,13 @@ static bool stmtContains(const Stmt* st, const Stmt* inner) {
     }
 }
 
-void tick(Site* s) {
-    if (!s) return;
+bool tick(Site* s) {
+    if (!s) return false;
     int st = s->state.load(std::memory_order_acquire);
-    if (st == StIneligible || st == StFailed || st == StCompiling || st == StReady) return;
+    if (st == StIneligible || st == StFailed) return false;
+    if (st == StCompiling || st == StReady) return true;
     unsigned n = s->count.fetch_add(1, std::memory_order_relaxed) + 1;
-    if (n <= g_opt.threshold) return;
+    if (n <= g_opt.threshold) return true;
     // Hot. Pick the OUTERMOST eligible candidate on this thread's loop stack —
     // in a nest the inner loop is what trips and the outer one is what is worth
     // compiling, because an outer kernel subsumes every loop inside it. An
@@ -1128,16 +1136,17 @@ void tick(Site* s) {
         // interpreted). So the loop that tripped gets a kernel of its own as
         // well.
         if (cs == StCompiling || cs == StReady) {
-            if (c == s) return;
+            if (c == s) return true;
             break;
         }
     }
     if (!target) {
         if (s->state.load(std::memory_order_acquire) == StNew) examine(s);
-        if (s->state.load(std::memory_order_acquire) != StEligible) return;
+        if (s->state.load(std::memory_order_acquire) != StEligible) return !settled(s);
         target = s;
     }
     startCompile(target);
+    return !settled(s);
 }
 
 // A pad layout's index for a slot's name, remembered per thread. Both halves

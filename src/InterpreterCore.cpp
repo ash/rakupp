@@ -2397,7 +2397,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                     // entry point for a kernel. That is on-stack replacement
                     // for free: entering here IS entering at the top.
                     if (jit::runIfReady(__jg.site, *this, tctx().cur.get())) break;
-                    jit::tick(__jg.site);
+                    if (!jit::tick(__jg.site)) __jg.drop();
                 }
                 Value cv;
                 bool c;
@@ -2528,7 +2528,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 for (;;) {
                     if (__jg.site) {
                         if (jit::runIfReady(__jg.site, *this, tctx().cur.get())) break;
-                        jit::tick(__jg.site);
+                        if (!jit::tick(__jg.site)) __jg.drop();
                     }
                     if (ls->cond) {
                         int fb = tryCondBool(ls->cond.get()); // TARG lever B
@@ -3728,7 +3728,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     if (jit::runIfReady(__jg.site, *this, kframe.get()))
                         return forResult();
                 }
-                if (__jg.site) jit::tick(__jg.site);
+                if (__jg.site && !jit::tick(__jg.site)) __jg.drop();
                 if (flat && topic && scope.use_count() == 1) {
                     *topic = topicInt(k);
                     cycleMaybeCollect();   // (a flat body clears no scope: the safe point is here)
@@ -3893,7 +3893,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     kframe->define(var, Value::any());
                     if (jit::runIfReady(__jg.site, *this, kframe.get())) return forResult();
                 }
-                if (__jg.site) jit::tick(__jg.site);
+                if (__jg.site && !jit::tick(__jg.site)) __jg.drop();
                 Value el;
                 if (!elemAt(i, el)) break;
                 if (flat && topic && scope.use_count() == 1) {
@@ -4088,7 +4088,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     kframe->define(var, var[0] == '@' ? Value::array() : Value::any());
                     if (jit::runIfReady(__jg.site, *this, kframe.get())) return forResult();
                 }
-                if (__jg.site) jit::tick(__jg.site);
+                if (__jg.site && !jit::tick(__jg.site)) __jg.drop();
                 const size_t pi = P(i);
                 if (flat && topic && scope.use_count() == 1) {
                     cycleMaybeCollect();   // (a flat body clears no scope: the safe point is here)
