@@ -1,0 +1,33 @@
+# src/codegen/KernelBridge.cpp: a compiled loop with another construct in it that binds a name.
+# The class: what an inner `for`, `if`, `with` or `given` binds is its body's own; the kernel bridge of the outer loop reads from outside only the names the program declares there, and a name the inner body shadows is still read where it is not shadowed.
+# From the nightly CI run of 2026-12-23: `for ^2 -> $y { for ^3 -> $x { … } }` wrote C++ that named `$x` outside its loop, so --exe fell back to bundling.
+=== for-in-for
+my $c = 0; my @g; for ^2 -> $y { for ^3 -> $x { $c++; @g[$y * 3 + $x] = $c } }; say @g;
+=== for-in-for-in-a-sub
+sub f() { my $s = 0; for ^50 -> $i { for ^20 -> $j { $s += $i * $j } }; $s }; say f();
+=== three-deep
+my $s = 0; for ^9 -> $i { for ^8 -> $j { for ^7 -> $k { $s += $i * $j + $k } } }; say $s;
+=== typed-inner-variable
+my $s = 0; for ^50 -> $i { for ^20 -> Int $j { $s += $i * $j } }; say $s;
+=== shadowed-read-before
+my $x = 5; my $s = 0; for ^50 -> $i { $s += $x; for ^20 -> $x { $s += $x } }; say $s;
+=== shadowed-read-after
+my $x = 5; my $s = 0; for ^50 -> $i { for ^20 -> $x { $s += $x }; $s += $x }; say $s;
+=== shadowed-in-its-own-range
+my $x = 5; my $s = 0; for ^50 -> $i { for ^$x -> $x { $s += $x } }; say $s;
+=== shadowed-by-a-my
+my $x = 5; my $s = 0; for ^50 -> $i { if $i %% 2 { my $x = 100; $s += $x }; $s += $x }; say $s;
+=== if-binds
+my $s = 0; for ^50 -> $i { if $i % 7 -> $r { $s += $r } else { $s++ } }; say $s;
+=== with-binds
+my $s = 0; for ^50 -> $i { with $i -> $q { $s += $q } }; say $s;
+=== given-binds
+my $s = 0; for ^50 -> $i { given $i -> $q { $s += $q } }; say $s;
+=== inner-topic
+my $s = 0; for ^50 { for ^20 { $s += $_ }; $s += $_ }; say $s;
+=== for-in-while
+my $s = 0; my $i = 0; while $i < 50 { for ^20 -> $j { $s += $i * $j }; $i++ }; say $s;
+=== for-in-loop
+my $s = 0; loop (my $i = 0; $i < 50; $i++) { for ^20 -> $j { $s += $i * $j } }; say $s;
+=== for-in-repeat
+my $s = 0; my $i = 0; repeat { for ^20 -> $j { $s += $i * $j }; $i++ } while $i < 50; say $s;

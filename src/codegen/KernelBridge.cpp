@@ -54,6 +54,21 @@ struct Scan {
     std::vector<SubDecl*> subs;              // …the ones it calls
     std::set<std::string> terms;             // every bare name it reads (a constant's, perhaps)
 
+    std::multiset<std::string> bound;        // the binders of the nested bodies being walked
+
+    // A nested body with the names its construct binds, which are its own and
+    // no one else's: the same name read outside it is the program's variable.
+    void body(Node* b, const std::vector<std::string>& names, const std::vector<Param>* params = nullptr) {
+        std::vector<std::string> in = names;
+        if (params)
+            for (auto& p : *params) {
+                if (p.subSig || p.defaultVal || p.whereExpr || p.name.empty()) { ok = false; return; }
+                in.push_back(p.name);
+            }
+        for (auto& n : in) bound.insert(n);
+        walk(b);
+        for (auto& n : in) bound.erase(bound.find(n));
+    }
     void op(const std::string& kind, const std::string& o) {
         if (declared(kind + ":<" + o + ">")) ok = false;
     }
@@ -64,7 +79,7 @@ struct Scan {
                 auto* v = static_cast<VarExpr*>(n);
                 if (v->name.size() > 1 && v->name[0] == '&' && declared(v->name.substr(1))) { ok = false; return; }
                 if (v->declare) decl.insert(v->name);
-                else uses.push_back(v);
+                else if (!bound.count(v->name)) uses.push_back(v);
                 break;
             }
             case NK::Call: {
@@ -101,6 +116,41 @@ struct Scan {
                 decl.insert("$_");
                 for (auto& p : b->params) decl.insert(p.name);
                 break;
+            }
+            case NK::ForStmt: {
+                auto* f = static_cast<ForStmt*>(n);
+                walk(f->list.get());
+                body(f->body.get(), f->vars, &f->params);
+                return;
+            }
+            case NK::WhileStmt: {
+                auto* w = static_cast<WhileStmt*>(n);
+                walk(w->cond.get());
+                body(w->body.get(), {w->var}, &w->params);
+                return;
+            }
+            case NK::RepeatStmt: {
+                auto* r = static_cast<RepeatStmt*>(n);
+                walk(r->cond.get());
+                body(r->body.get(), {r->var});
+                return;
+            }
+            case NK::GivenStmt: {
+                auto* g = static_cast<GivenStmt*>(n);
+                walk(g->topic.get());
+                body(g->body.get(), {g->var}, &g->params);
+                body(g->elseBody.get(), {g->elseVar}, &g->elseParams);
+                return;
+            }
+            case NK::IfStmt: {
+                auto* f = static_cast<IfStmt*>(n);
+                for (size_t i = 0; i < f->branches.size(); i++) {
+                    walk(f->branches[i].first.get());
+                    const std::string var = i < f->branchVars.size() ? f->branchVars[i] : i == 0 ? f->thenVar : std::string();
+                    body(f->branches[i].second.get(), {var}, i < f->branchParams.size() ? &f->branchParams[i] : nullptr);
+                }
+                body(f->elseBlock.get(), {f->elseVar}, &f->elseParams);
+                return;
             }
             case NK::ReturnStmt: if (routine) break; ok = false; return;
             case NK::SubDecl: case NK::ClassDecl: case NK::EnumDecl: case NK::SubsetDecl:

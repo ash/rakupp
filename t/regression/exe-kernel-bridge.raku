@@ -63,6 +63,12 @@ ck case9(), '01234567891011', '…appends Ints to a string';
 sub case10 { my $big = 0; $big += $_ * 9223372036854775807 for ^3; $big }
 ck case10(), 27670116110564327421, '…outgrows 64 bits';
 
+# an inner loop's variable is its own: the bridge once asked for it outside
+sub nested { my $s = 0; for ^50 -> $i { for ^20 -> $j { $s += $i * $j } }; $s }
+ck nested(), 232750, 'a for loop in a for loop';
+sub shadowed { my $x = 5; my $s = 0; for ^50 -> $i { $s += $x; for ^20 -> $x { $s += $x } }; $s }
+ck shadowed(), 9750, '…whose variable shadows one the outer loop reads';
+
 ck (^10).map(* * 2).sum, 90, 'a .map chain summed';
 ck (1..20).grep(* %% 3).map(* + 1).sum, 69, 'a .grep/.map chain summed';
 my @b = (^5).map(* * 3);
