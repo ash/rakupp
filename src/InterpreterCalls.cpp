@@ -6047,6 +6047,8 @@ void Interpreter::dispatchCacheRecord(Callable& c, uint32_t pattern, const Value
     e->win[pattern].store((int8_t)(best - c.cold().candidates.data()), std::memory_order_relaxed);
 }
 
+bool Interpreter::dispatchByShape(Callable& c) { return dispatchCandidatesCacheable(c, classes_, subsets_) == 1; }
+
 void Interpreter::dispatchCacheStore(Callable& c, const Value* self, const ValueList& as, const Value* best) {
     const uint32_t ncand = (uint32_t)c.cold().candidates.size();
     if (c.ci().dispatchCacheable < 0 || c.ci().dispatchCacheN != ncand) {

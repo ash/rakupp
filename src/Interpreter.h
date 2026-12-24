@@ -2553,6 +2553,7 @@ public:
     bool tryIntKernel(Callable& c, ValueList& args, int callDepth, Value& out);
     // …and a loop statement as a loop kernel (a `for` over lo..hi, a `while`,
     // a C-style `loop` past its init); false = nothing ran, run the loop
+    bool loopKernelWaits(Stmt* loop);
     bool tryLoopKernel(Stmt* loop, const std::string& var, long long lo, long long hi, const struct ChainPlan* chain = nullptr);
     // SPEED-PLAN S3a: a `.map`/`.grep` chain over a Range, read whole, as one
     // loop kernel (ChainKernel.cpp); false: run it the ordinary way
@@ -5691,6 +5692,8 @@ public:
     struct ProtoCtx { std::function<Value(ValueList)> dispatch; ValueList args; };
     // the group's bodied proto, when it has real candidates to dispatch to (else null)
     const Value* protoBodyOf(const Callable& c);
+    bool dispatchByShape(Callable& c);   // the arguments' types alone decide a dispatch of `c`
+    bool multiPickByShape(const Value& codeVal, const ValueList& as, bool method, const Value*& best);   // (MultiDispatch.cpp)
     Value protoRedispatch(); // the `{*}` dispatch point inside a proto body
     Value callProtoBody(const Value& proto, const std::function<Value(ValueList)>& dispatch,
                         ValueList args, const std::vector<ExprPtr>* rwArgs);

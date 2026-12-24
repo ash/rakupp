@@ -147,6 +147,27 @@ static PlainFill buildPlan(ClassInfo* ci) {
     return pf;
 }
 
+bool readableAttrNames(ClassInfo* ci, std::vector<std::string>& names) {
+    ClassInfo* buf[8];
+    size_t n = 0;
+    if (!ci || !ci->decl || ci->isRole || ci->awaitingCompose) return false;
+    for (ClassInfo* c = ci; c; c = c->parent.get()) {
+        if (n == 8 || !c->repr.empty() || !c->nativeParent.empty()) return false;
+        buf[n++] = c;
+        for (auto& p : c->extraParents) if (p && !p->isRole) return false;
+    }
+    const std::vector<ClassInfo*> spill;
+    const AttrChainView chain{buf, &spill, n};
+    for (size_t i = 0; i < n; i++)
+        for (auto& at : buf[i]->attrs) {
+            std::string keyBuf;
+            if (attrStoreKey(chain, i, at, keyBuf) != at.name) return false;
+            for (auto& have : names) if (have == at.name) return false;
+            names.push_back(at.name);
+        }
+    return true;
+}
+
 const PlainFill* plainFillPlan(ClassInfo& ci) {
     const uint64_t key = g_symbolGen.load(std::memory_order_relaxed) + 1;
     const PlainFill* have = ci.plainFill.get();

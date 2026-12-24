@@ -113,3 +113,8 @@ a-declaration-s-initialiser-names-it/do-inside-an-expression
 a-declaration-s-initialiser-names-it/from-try
 a-declaration-s-initialiser-names-it/in-a-string
 a-declaration-s-initialiser-names-it/in-a-while-condition
+kernel-calls-in-place/multi-method-ambiguous
+kernel-calls-in-place/multi-method-narrower
+kernel-calls-in-place/nqp-argument-a-later-one-steps
+kernel-calls-in-place/sub-rw-of-a-literal
+kernel-calls-in-place/sub-rw-two-names-one-variable

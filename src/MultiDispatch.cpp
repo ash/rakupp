@@ -423,6 +423,39 @@ Value Interpreter::dispatchMultiSub(const Value& codeVal, ValueList args, const 
     return multiSubStep(ch, std::move(args));
 }
 
+// Which candidate takes a call of this shape, for a caller that compiles the
+// call instead of making it (IntKernel.cpp): true with the winner, or, for a
+// sub, with null when none fits; false where a dispatch may depend on more than
+// the arguments' types, runs a proto's body, or would die.
+bool Interpreter::multiPickByShape(const Value& codeVal, const ValueList& as, bool method, const Value*& best) {
+    best = nullptr;
+    Callable& c = *codeVal.code();
+    if (!c.ci().isMultiDispatcher || !c.cold().wrappers.empty() || !dispatchByShape(c) || protoBodyOf(c)) return false;
+    ScoreVec bestS, vecS;
+    std::vector<int>& bestVec = bestS.v; std::vector<int>& vec = vecS.v;
+    int bestScore = -1, nMatched = 0;
+    const Value* matched[8];
+    for (auto& cand : c.cold().candidates) {
+        if (!cand.code()) return false;
+        // (a proto's own signature bounds the call: only one that takes anything)
+        if (cand.code()->ci().isProto) {
+            for (auto& p : *cand.code()->ci().params) if (!p.slurpy || p.sigil == '%') return false;
+            continue;
+        }
+        for (auto& p : *cand.code()->ci().params) if (p.invocant) return false;
+        vec.clear();
+        const int s = scoreCandidate(cand, as, &vec);
+        if (candidateBeats(*this, cand, vec, s, false, best, bestVec, bestScore, false)) { bestScore = s; best = &cand; bestVec = vec; }
+        if (s >= 0 && nMatched < 8) matched[nMatched++] = &cand;
+    }
+    if (bestScore < 0) { best = nullptr; return !method; }
+    if (nMatched > 1) {
+        try { throwIfAmbiguous(c, best, matched, nMatched, as); }
+        catch (const RakuError&) { best = nullptr; return false; }
+    }
+    return true;
+}
+
 // …and of a multi method
 Value Interpreter::multiMethodStep(MultiChain& ch, ValueList as) {
     const Value& codeVal = ch.code;

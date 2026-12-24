@@ -2383,11 +2383,13 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             // a body of plain Int / Str arithmetic runs as a loop kernel
             // (IntKernel.cpp), as a `for` over a Range does
             if (!col && bareCond && tryLoopKernel(s, std::string(), 0, 0)) return Value::nil();
+            bool again = !col && bareCond && loopKernelWaits(s);   // …or the rest of it, after one iteration
             // --cnp (CNP-PLAN.md). Everything below is unreachable without the
             // flag: jit::on() is a plain bool that is false in every default
             // run, so the loop pays one never-taken branch per iteration.
             jit::LoopGuard __jg(jit::on() ? jit::siteFor(s) : nullptr);
             for (;;) {
+                if (again && !firstIter) { again = false; if (tryLoopKernel(s, std::string(), 0, 0)) break; }
                 if (__jg.site) {
                     // A while loop keeps its whole state in variables, so the
                     // top of an iteration — before the condition — is a valid
@@ -2514,6 +2516,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 if (ls->init) eval(ls->init.get());
                 // …and so, from here, does a C-style loop (see WhileStmt)
                 if (!col && tryLoopKernel(s, std::string(), 0, 0)) { tctx().cur = saved; return Value::nil(); }
+                bool again = !col && loopKernelWaits(s);
                 bool firstIter = true;
                 std::shared_ptr<Env> scope; ScopeLetGo letGo{scope}; // reused across iterations unless captured
                 const bool flatB = flatLoopBody(ls->body.get());
@@ -2523,6 +2526,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 // variables it declared are bound as slots instead.
                 jit::LoopGuard __jg(jit::on() ? jit::siteFor(s) : nullptr);
                 for (;;) {
+                    if (again && !firstIter) { again = false; if (tryLoopKernel(s, std::string(), 0, 0)) break; }
                     if (__jg.site) {
                         if (jit::runIfReady(__jg.site, *this, tctx().cur.get())) break;
                         if (!jit::tick(__jg.site)) __jg.drop();
@@ -3681,6 +3685,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             // whose ends are machine integers (one that carries its endpoint
             // objects, a BigInt among them, is not walked by lo/hi alone)
             if (!col && !listv.ext() && !listv.big() && tryLoopKernel(fs, var, lo, hi)) return forResult();
+            const bool again = !col && !listv.ext() && !listv.big() && loopKernelWaits(fs);
             // Flat body (see flatLoopBody): one scope, ONE topic map
             // node, overwritten in place — no clear and no re-emplace
             // per iteration. A closure capturing the scope bumps
@@ -3713,6 +3718,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             // exists to remove.
             std::shared_ptr<Env> kframe;
             for (k = lo; k <= hi; k++) {
+                if (again && k == lo + 1 && tryLoopKernel(fs, var, k, hi)) return forResult();   // (as in WhileStmt)
                 if (__jg.site && jit::isReady(__jg.site)) {
                     if (!kframe) {
                         kframe = makeSlabShared<Env>();
