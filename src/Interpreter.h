@@ -5692,8 +5692,17 @@ public:
     struct ProtoCtx { std::function<Value(ValueList)> dispatch; ValueList args; };
     // the group's bodied proto, when it has real candidates to dispatch to (else null)
     const Value* protoBodyOf(const Callable& c);
-    bool dispatchByShape(Callable& c);   // the arguments' types alone decide a dispatch of `c`
-    bool multiPickByShape(const Value& codeVal, const ValueList& as, bool method, const Value*& best);   // (MultiDispatch.cpp)
+    int dispatchByShape(Callable& c);   // 1: the arguments' types alone decide a dispatch of `c`; 2: with the outcomes of its candidates' `where`s and literals; else 0
+    // What decides a dispatch for arguments of one shape: the `where`s and
+    // literals of the candidates that fit it, in declaration order, and the
+    // winner for each pattern of their outcomes (bit i: tests[i] passed; null: no candidate, or an ambiguous call).
+    struct MultiTests {
+        struct Test { const Value* cand; const Param* p; size_t arg; };
+        std::vector<Test> tests;
+        std::vector<const Value*> win;   // 1 << tests.size() of them
+        bool died = false;               // some null in `win` is a call that dies, not one no candidate takes
+    };
+    bool multiPickByShape(Callable& c, const ValueList& as, MultiTests& out);   // (MultiDispatch.cpp)
     Value protoRedispatch(); // the `{*}` dispatch point inside a proto body
     Value callProtoBody(const Value& proto, const std::function<Value(ValueList)>& dispatch,
                         ValueList args, const std::vector<ExprPtr>* rwArgs);

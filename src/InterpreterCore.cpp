@@ -8494,8 +8494,15 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         !tcx.pendingArgWriter && !tcx.noAutothread && !tcx.loopPhaserCtl && !tcx.forceRoutineFrame &&
         (!tcx.rwInvocantExpr || unlent || lentDeclined(tcx, codeVal)) && !loopBody && staticEnvs_.empty()) {
         Callable& pc = *codeVal.code();
-        if (pc.ci().isMultiDispatcher && !pc.ci().isMethod)
+        if (pc.ci().isMultiDispatcher && !pc.ci().isMethod) {
+            Value kv;   // (a multi of Ints that compiles whole, as a sub's kernel below)
+            if (pc.ci().intKernel.state.load(std::memory_order_relaxed) != 0 && tryIntKernel(pc, args, tcx.callDepth, kv)) {
+                t_fatalTry = false;
+                tcx.valContained = false;
+                return kv;
+            }
             return dispatchMultiSub(codeVal, std::move(args), rwArgs, /*lane=*/true);
+        }
         // A body of closed integer arithmetic runs as an integer kernel
         // (IntKernel.cpp), from the first call: the kernel's own shape test
         // is static, so it needs nothing a first call settles. Its arguments

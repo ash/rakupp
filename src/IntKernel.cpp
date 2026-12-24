@@ -57,6 +57,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <numeric>
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>   // _AddressOfReturnAddress
@@ -154,6 +155,8 @@ enum class KOp : uint8_t {
     CAddTo, CSubTo, CMulTo, CSApp,
     CPreInc, CPreDec, CPostInc, CPostDec,
     CPush, SCPush,        // @a.push(a)
+    CPop, SCPop,          // @a.pop as an Int / a Str (`slot`: a string temporary)
+    Bail, SBail,          // give up: a multi call no candidate takes (the walk says so)
     OMake,                // object slot `slot` = a new object of mk's class, from the frame (OBJECT-KERNEL-PLAN 5b)
     OCopy,                // object slot `slot` = object slot `lit`
     OPush,                // @a.push(object slot `slot`)
@@ -186,6 +189,7 @@ constexpr int kMaxParams = 6;
 
 constexpr int kMaxFrame = 32;   // a sub kernel's parameters and `my`s
 
+struct PickFact;
 struct IKernel {
     Callable* owner = nullptr;
     int nparams = 0;
@@ -208,6 +212,11 @@ struct IKernel {
     std::vector<IKernel*> graph;           // every kernel reachable, this included
     std::vector<std::string> binOps;       // every infix spelling the graph uses
     bool usesPrefix = false;               // any prefix `-` / `!` / `not`
+    // a multi's: what its dispatch chose when this was compiled, and the symbol
+    // generation that was last confirmed under (multiHolds)
+    bool failed = false;                   // it does not compile, though the session that tried goes on
+    std::shared_ptr<PickFact> multi;
+    std::atomic<uint64_t> multiGen{0};
 
     KNode* node(KOp op) { nodes.emplace_back(new KNode{}); nodes.back()->op = op; return nodes.back().get(); }
     KNode** list(size_t n) { lists.emplace_back(new KNode*[n]); return lists.back().get(); }
@@ -231,7 +240,9 @@ enum class KT { Int, Bool, Str, Void, Num, Exact };
 // slot, by the type its value
 // has when the kernel is compiled — which is the type it must still have at
 // every later entry.
-struct LSym { std::string name; KT t; int slot; bool ro; int obj = -1; };   // (obj: an object held as slots, LoopCx::vobjs)
+// (obj: an object held as slots, LoopCx::vobjs; src: an `@` or `%` parameter,
+// the container of that name in srcScope — null: the loop's own scope)
+struct LSym { std::string name; KT t; int slot; bool ro; int obj = -1; std::string src{}; Env* srcScope = nullptr; };
 // An object the loop makes and never lets out (objNew): no ObjectData, only
 // its attributes, each a slot of the frame with the type of what it was given
 // (Void: never given, which reads as Any and so is not read here).
@@ -263,7 +274,9 @@ struct ObjFact { ClassInfo* ci; std::string name; size_t nargs; int kind; Callab
 // Which candidate of a multi (`mc`, the dispatcher) takes arguments of these
 // kernel types: `pick`, or null for a multi sub none of whose candidates does,
 // where the built-in answers. Asked again as an ObjFact is.
-struct PickFact { Callable* mc; size_t ncand; std::vector<KT> ats; const Callable* pick; };
+// (win: per pattern of the outcomes of its candidates' `where`s and literals,
+// Interpreter::MultiTests)
+struct PickFact { Callable* mc; size_t ncand; std::vector<KT> ats; std::vector<const Callable*> win; };
 // An object of the program the loop only reads (`$p.len2` with `$p` made
 // before the loop): its class, and its attributes copied into slots at each
 // entry, each of the type it had when the kernel was compiled.
@@ -281,11 +294,18 @@ struct LOuterObj { std::string name; ClassInfo* ci; uint64_t serial; VObj o; int
 // back, `$c.add(1).add(2)` — so the answer IS the invocant's slots, not a copy)
 struct InlRet { ClassInfo* cls = nullptr; bool have = false; KT t = KT::Void; int slot = -1; VObj obj; bool direct = false; };
 // (`nat`: a full-width native's, `int` or `num` — see nativeInt64Value)
-struct LOuter { std::string name; KT t; int slot; bool written; bool nat = false; };
+// (scope: where a body compiled in place finds the name, its routine's own
+// scope; null for a name of the loop's)
+struct LOuter { std::string name; KT t; int slot; bool written; bool nat = false; Env* scope = nullptr; };
+// One variable (or container) under a second name: `name` in `scope` is what
+// `at` in LoopCx::outer (conts) is. Asked again at each entry.
+struct LAlias { Env* scope; std::string name; size_t at; bool cont; };
+// A routine a body compiled in place calls: `key` in that body's own scope.
+struct BodyCall { Env* scope; std::string key; Callable* c; };
 // A container of the program the loop reads or writes in place: `@a` or `%h`,
 // and the kind of element it holds (Int or Str, from its contents or from the
 // first value the loop stores; Void while neither has said).
-struct LCont { std::string name; bool hash; KT elem; bool written; bool packed = false; bool pushed = false; bool objs = false; bool grid = false; int oobj = -1; std::string attr{}; };   // (oobj, attr: the `@!attr` / `%!attr` of an object of the program, only read)   // (grid: an Array of Arrays of Ints, read as `@g[i][j]` only)   // (objs: holds or is pushed objects; no element of it is read)   // (packed: a Num array's words; pushed: `.push`ed onto)
+struct LCont { std::string name; bool hash; KT elem; bool written; bool packed = false; bool pushed = false; bool objs = false; bool grid = false; int oobj = -1; std::string attr{}; Env* scope = nullptr; unsigned stores = 0; bool alone = false; };   // (stores: written to so far, as compiled; alone: written where the order of a read and the write is told by the container's index here, so no two may be one container)   // (oobj, attr: the `@!attr` / `%!attr` of an object of the program, only read)   // (grid: an Array of Arrays of Ints, read as `@g[i][j]` only)   // (objs: holds or is pushed objects; no element of it is read)   // (packed: a Num array's words; pushed: `.push`ed onto)
 struct LoopCx {
     Env* env = nullptr;                      // where the loop's free names resolve (this entry)
     // other threads are live (PARALLEL-SCALING-PLAN P5): a variable another
@@ -296,6 +316,19 @@ struct LoopCx {
     std::vector<std::vector<LSym>> scopes;   // the kernel's own: loop variables and `my`s
     std::vector<LOuter> outer;               // variables of the program, copied in and out
     std::vector<LCont> conts;                // containers of the program, used in place
+    std::vector<LAlias> aliases;
+    std::vector<BodyCall> bodyCalls;
+    // per body in `bodies`: nobody takes its value, nor any enclosing one's, so
+    // no expression is being worked out around it that a write could be told from
+    std::vector<char> sunk;
+    // Containers an element of which the statement being compiled has read, and
+    // those the statements around the calls it is in had read before the call:
+    // a store into one of these from a call whose value is taken is refused
+    // (`@a[0] + f()` where f writes @a[0]: the walk's operand is the element itself).
+    std::vector<int> readNow, readBefore;
+    bool lateWrite = false;
+    // …and each body's own scope as it was, asked again at each entry
+    std::vector<std::pair<const Callable*, std::shared_ptr<Env>>> homes;
     int nint = 0, nstr = 0;                  // frame sizes, temporaries included
     int loops = 0;                           // loops enclosing the statement being compiled
     int givens = 0;                          // `given`s enclosing it, inside the innermost loop
@@ -317,7 +350,8 @@ struct LoopCx {
         return false;
     }
     std::string why;                         // the first thing refused, for the trace
-    int whatever = -1;                       // the slot a `*` reads: a chain stage's argument (lchain), else none
+    int whatever = -1;                       // the slot a `*` reads: a chain stage's argument (lchain) or a `where`'s, else none
+    KT whateverT = KT::Int;                  // …and its type
     // objects held as slots, and the methods compiled in place for them
     std::vector<VObj> vobjs;                 // the ones a `my` names (LSym::obj)
     std::vector<const VObj*> selfs;          // the invocants of the method bodies being compiled, innermost last
@@ -356,6 +390,7 @@ struct Compiler {
     // the interpreter's `constant` names, while no other thread can be adding
     // to them (null otherwise: a constant term then refuses)
     const std::unordered_set<std::string>* constants = nullptr;
+    Interpreter* interp = nullptr;
 
     bool compileSub(Callable& c, IKernel*& out);
     KNode* expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t);
@@ -381,19 +416,113 @@ struct Compiler {
     KNode* objExpr(IKernel& k, const Callable* c, Expr* e, VObj& out);
     KNode* objNew(IKernel& k, const Callable* c, MethodCall* m, VObj& out);
     KNode* objCall(IKernel& k, const Callable* c, const VObj& self, KNode* selfNode, const std::string& name,
-                   const std::vector<ExprPtr>* args, VObj* objOut, KT& t);
+                   const std::vector<ExprPtr>* args, VObj* objOut, KT& t, bool sink = false);
     KNode* attrVar(IKernel& k, const Callable* c, VarExpr* v, KT& t);
-    KNode* inlBody(IKernel& k, const Callable* c, Callable* mc, const VObj& self, std::vector<LSym> params, VObj* objOut, KT& t, bool sink = false);
+    KNode* inlBody(IKernel& k, Callable* mc, const VObj& self, std::vector<LSym> params, const std::vector<char>& given,
+                   VObj* objOut, KT& t, bool sink, std::vector<KNode*>& seq);
+    bool compileMulti(Callable& c, IKernel& k);
+    // One argument into the parameter that takes it (`p`: null for a multi's, not chosen yet)
+    bool bindArg(IKernel& k, const Callable* c, const Param* p, Expr* ae, bool sink, bool anyRw, std::vector<KNode*>& seq, LSym& out);
+    KNode* multiBodies(IKernel& k, const Interpreter::MultiTests& mt, const VObj& self, const std::vector<LSym>& args, bool isSub, KT& t, bool sink);
+    KNode* paramTest(IKernel& k, const Param& p, const LSym& arg);
+    template <class Leaf>
+    KNode* testTree(IKernel& k, const std::vector<KNode*>& tests, size_t nwin, KT t, Leaf&& leaf, size_t i = 0, uint32_t bits = 0);
+    // `seq`, then `val`, the value of the whole
+    KNode* seqVal(IKernel& k, std::vector<KNode*>& seq, KNode* val, KT t) {
+        if (!val || seq.empty()) return val;
+        if (seq.size() >= 255) return refuse("a call with too many parts");
+        // (a Seq answers its last statement's int64, and an exact number's
+        // denominator stays where that statement left it; a Str's road is SSeq)
+        seq.push_back(val);
+        KNode* n = k.node(t == KT::Str ? KOp::SSeq : KOp::Seq);
+        n->kids = k.list(seq.size()); n->nargs = (uint8_t)seq.size();
+        for (size_t i = 0; i < seq.size(); i++) n->kids[i] = seq[i];
+        return n;
+    }
+    // The scope the names of the body being compiled in place resolve from:
+    // its routine's own. Null in the loop itself, whose names are L->env's.
+    Env* bodyEnv() const {
+        if (!L || L->bodies.empty()) return nullptr;
+        const Callable* b = L->bodies.back();
+        return b->closure ? b->closure.get() : global;
+    }
+    // The variable of the program `name` is there, when it has a slot already
+    LOuter* outerNamed(Env* scope, const std::string& name) {
+        for (auto& o : L->outer) if (o.scope == scope && o.name == name) return &o;
+        for (auto& a : L->aliases) if (!a.cont && a.scope == scope && a.name == name) return &L->outer[a.at];
+        return nullptr;
+    }
+    // `name`, a variable of the program, is written here. From a body compiled
+    // in place only where no value is being worked out around the call, and
+    // not where a parameter reads the very slot (it was given the variable,
+    // and holds the value it had then).
+    bool markOuterWritten(const std::string& name) {
+        Env* const bs = bodyEnv();
+        LOuter* o = outerNamed(bs, name);
+        if (!o) return true;
+        if (bs) {
+            if (!L->sunk.back()) { refuse("a variable of the program written by a call whose value is taken: " + name); return false; }
+            for (auto& sc : L->scopes)
+                for (auto& s : sc)
+                    if (s.ro && s.obj < 0 && s.src.empty() && s.slot == o->slot && (s.t == KT::Str) == (o->t == KT::Str)) {
+                        refuse("a variable of the program written while a parameter reads it: " + name);
+                        return false;
+                    }
+        }
+        o->written = true;
+        return true;
+    }
+    void wroteCont(LCont& ct) {
+        ct.written = true;
+        ct.stores++;
+        const int ci = (int)(&ct - L->conts.data());
+        if (!L->bodies.empty()) ct.alone = true;
+        for (int x : L->readBefore) L->lateWrite = L->lateWrite || x == ci;
+    }
+    void homed(const Callable* mc) {
+        for (auto& h : L->homes) if (h.first == mc) return;
+        L->homes.push_back({mc, mc->closure});
+    }
+    void readCont(int ci) { L->readNow.push_back(ci); }
+    int attrCont(const VarExpr* v, bool hash, std::string& why);
     void inlined(const Value& v) {
         for (auto& x : L->inlined) if (x.code() == v.code()) return;
         L->inlined.push_back(v);
     }
-    bool pickCand(const Value& multi, bool method, const std::vector<KT>& ats, const Value*& cand);
+    bool pickCand(const Value& multi, const std::vector<KT>& ats, Interpreter::MultiTests& mt);
     KNode* subCall(IKernel& k, const Callable* c, Call* call, const Value& f, bool sink, KT& t);
     KNode* nqpOp(IKernel& k, const Callable* c, NqpOp* q, KT& t);
     int objCont(const std::string& name, const std::string& attr, bool hash, std::string& why);
+    int gridOf(const std::string& name, Value& cv, std::string& why);
     int contOf(const std::string& name, Value& cv, bool hash, std::string& why);
     bool sinkCall = false;   // the call about to be compiled is a statement: nobody takes its value
+    // Where an attempt to compile something started, to go back to when it
+    // failed and another way is tried (what it found out about the program stays).
+    struct Held {
+        size_t scopes, vobjs, selfs, bodies, rets, sunk, floor;
+        int loops, givens;
+        bool inModifier;
+        const std::vector<StmtPtr>* stmtsNow; const std::vector<StmtPtr>* givenBody;
+        explicit Held(const LoopCx& x) : scopes(x.scopes.size()), vobjs(x.vobjs.size()), selfs(x.selfs.size()),
+            bodies(x.bodies.size()), rets(x.rets.size()), sunk(x.sunk.size()), floor(x.floor), loops(x.loops), givens(x.givens),
+            inModifier(x.inModifier), stmtsNow(x.stmtsNow), givenBody(x.givenBody) {}
+        void back(LoopCx& x) const {
+            x.scopes.resize(scopes); x.vobjs.resize(vobjs); x.selfs.resize(selfs); x.bodies.resize(bodies);
+            x.rets.resize(rets); x.sunk.resize(sunk); x.floor = floor; x.loops = loops; x.givens = givens;
+            x.inModifier = inModifier; x.stmtsNow = stmtsNow; x.givenBody = givenBody;
+        }
+    };
+    // `&name` is called here: found again at each entry, from the loop's scope
+    // or the body's own
+    void calledAs(IKernel& k, const std::string& key, Callable* f) {
+        if (Env* const bs = bodyEnv()) {
+            for (auto& b : L->bodyCalls) if (b.scope == bs && b.key == key) return;
+            L->bodyCalls.push_back({bs, key, f});
+            return;
+        }
+        for (auto& kc : k.calls) if (kc.first == key) return;
+        k.calls.push_back({key, f});
+    }
     ClassInfo* objClassIn(Callable* mc, ClassInfo* ic, const std::vector<ExprPtr>& args);
     bool objClassStmts(const std::vector<StmtPtr>& ss, bool tail, ClassInfo*& cls, int& seen);
     bool objCopy(IKernel& k, const VObj& from, const VObj& to, std::vector<KNode*>& seq);
@@ -448,9 +577,8 @@ struct Compiler {
         return n;
     }
     // containers (task 1)
-    int cont(const std::string& name, bool hash, std::string& why);
+    int cont(std::string name, bool hash, std::string& why, bool grid = false);
     KNode* contRef(IKernel& k, const Callable* c, Index* ix, KOp op, KT& elem);
-    int gridCont(const std::string& name, std::string& why);
     KNode* gridRef(IKernel& k, const Callable* c, Index* ix, KT& t);
     // An Int or a Str as a string (an Int's text is what `~` and interpolation
     // make of it); null for anything else.
@@ -863,8 +991,21 @@ bool inlSafe(const Expr* e) {
         case NK::VarExpr: {
             auto* v = static_cast<const VarExpr*>(e);
             return (plainVarRead(v) || ((nativeVarRead(v) || nativeStrVarRead(v)) && v->attrBare.empty())) &&
-                   (v->attrBare.empty() ? plainScalarName(v->name)
-                                                           : v->name[0] == '$' && v->attrTwin.empty());
+                   (v->attrBare.empty() ? plainScalarName(v->name) || plainContName(v->name, '@') || plainContName(v->name, '%')
+                                        : v->name[0] == '$' ? v->attrTwin.empty() : v->name.size() > 2 && v->name[1] == '!');
+        }
+        case NK::NameTerm: return true;   // (which: a top-level constant, expr())
+        case NK::ChainExpr:
+            for (auto& o : static_cast<const ChainExpr*>(e)->operands) if (!inlSafe(o.get())) return false;
+            return true;
+        case NK::Call: {   // (of what: subCall, or a kernel of its own)
+            auto* c = static_cast<const Call*>(e);
+            if (c->callee || c->name.empty() || c->dotAmp) return false;
+            for (auto& a : c->args)
+                if (!a || (a->kind == NK::Pair ? !syntacticNamedPair(a.get()) || !inlSafe(static_cast<const PairExpr*>(a.get())->value.get())
+                                               : !inlSafe(a.get())))
+                    return false;
+            return true;
         }
         case NK::Binary: return inlSafe(static_cast<const Binary*>(e)->lhs.get()) && inlSafe(static_cast<const Binary*>(e)->rhs.get());
         // `"…"`: every double-quoted literal is one, interpolating or not
@@ -873,7 +1014,8 @@ bool inlSafe(const Expr* e) {
             return true;
         case NK::Unary: {
             auto* u = static_cast<const Unary*>(e);
-            if (u->op == "++" || u->op == "--") {   // of the body's own variable, or `$!x`
+            if (u->op == "++" || u->op == "--") {   // of a variable, `$!x`, or an element
+                if (u->operand && u->operand->kind == NK::Index) return inlSafe(u->operand.get());
                 auto* ov = u->operand && u->operand->kind == NK::VarExpr ? static_cast<const VarExpr*>(u->operand.get()) : nullptr;
                 return ov && (plainVarRead(ov) || (nativeVarRead(ov) && ov->attrBare.empty())) && (ov->attrBare.empty() ? plainScalarName(ov->name)
                                                  : ov->name.size() > 2 && ov->name[0] == '$' && ov->name[1] == '!' && ov->attrTwin.empty());
@@ -892,8 +1034,8 @@ bool inlSafe(const Expr* e) {
             const bool isNew = m->inv->kind == NK::NameTerm;
             if (isNew ? m->method != "new" : !inlSafe(m->inv.get())) return false;
             for (auto& a : m->args) {
-                if (!a || (a->kind == NK::Pair) != isNew) return false;
-                if (!inlSafe(isNew ? static_cast<const PairExpr*>(a.get())->value.get() : a.get())) return false;
+                if (!a || (isNew && a->kind != NK::Pair) || (a->kind == NK::Pair && !syntacticNamedPair(a.get()))) return false;
+                if (!inlSafe(a->kind == NK::Pair ? static_cast<const PairExpr*>(a.get())->value.get() : a.get())) return false;
             }
             return true;
         }
@@ -902,6 +1044,7 @@ bool inlSafe(const Expr* e) {
             if (a->userOp || a->containerSigil || !a->target || !inlSafe(a->value.get())) return false;
             if (a->target->kind == NK::MethodCall)   // `self.x = E`, `$o.x = E`: an `is rw` accessor
                 return static_cast<const MethodCall*>(a->target.get())->args.empty() && inlSafe(a->target.get());
+            if (a->target->kind == NK::Index) return inlSafe(a->target.get());   // `@a[E] = …`: a container's element
             if (a->target->kind != NK::VarExpr) return false;
             auto* tv = static_cast<const VarExpr*>(a->target.get());
             return tv->attrBare.empty() ? plainScalarName(tv->name)   // (…or `$!x = E`)
@@ -910,10 +1053,9 @@ bool inlSafe(const Expr* e) {
         case NK::NqpOp:
             for (auto& a : static_cast<const NqpOp*>(e)->args) if (!inlSafe(a.get())) return false;
             return true;   // (which ops: nqpOp)
-        case NK::Index: {   // `@!a[EXPR]`, `%!h{EXPR}`, read
+        case NK::Index: {   // `@a[EXPR]`, `%h{EXPR}`, `@!a[EXPR]`, `@g[EXPR][EXPR]`
             auto* ix = static_cast<const Index*>(e);
-            auto* bv = ix->base && ix->base->kind == NK::VarExpr ? static_cast<const VarExpr*>(ix->base.get()) : nullptr;
-            return bv && plainVarRead(bv) && !bv->attrBare.empty() && bv->name.size() > 2 && bv->name[1] == '!' &&
+            return ix->base && (ix->base->kind == NK::VarExpr || ix->base->kind == NK::Index) && inlSafe(ix->base.get()) &&
                    ix->index && inlSafe(ix->index.get());
         }
         default: return false;
@@ -974,15 +1116,53 @@ bool inlShape(const Callable& c, size_t nargs, bool isSub = false, bool cand = f
         c.cold().hasPrimed || i.retRw || !((c.cold().retType.empty() && !i.retLiteral) || (isSub && nilSub(c))) || !c.cold().wrappers.empty())
         return false;
     const size_t np = i.params ? i.params->size() : 0;
-    if (np != nargs || np > (size_t)kMaxParams) return false;
+    if (nargs > np || np > (size_t)kMaxParams) return false;
     for (size_t k = 0; k < np; k++) {
         auto& p = (*i.params)[k];
-        if (p.sigil != '$' || p.named || p.slurpy || p.optional || p.invocant || p.isCopy || (p.isRw && !isSub) || p.isRaw ||
-            p.defaultVal || p.subSig || p.litVal || p.whereExpr || p.hadWhere || p.defConstraint > 1 || p.coerce ||
-            p.typeCapture || p.codeSig || !p.captureName.empty() || !plainScalarName(p.name))
+        const bool cont = p.sigil == '@' || p.sigil == '%';
+        if ((p.sigil != '$' && !cont) || p.slurpy || p.invocant || p.isCopy || (p.isRw && !isSub) || p.isRaw ||
+            p.subSig || (p.litVal && !cand) || (p.whereExpr && !cand) || (p.hadWhere && !p.whereExpr) || p.defConstraint > 1 || p.coerce ||
+            p.typeCapture || p.codeSig || !p.captureName.empty() || !p.shapeDims.empty())
             return false;
+        // `:$by`: under its own name only
+        if (p.named && (cont || !plainScalarName(p.name) || p.aliasBoth || !p.aliasKeys.empty() ||
+                        !(p.namedKey.empty() || p.namedKey == p.name.substr(1))))
+            return false;
+        if (cont && (!p.type.empty() || p.defaultVal || p.isRw || !plainContName(p.name, p.sigil))) return false;
+        // (a multi's candidate may leave one unnamed: `f(0)`, `f(Int $ where …)`)
+        if (!cont && !plainScalarName(p.name) && !(cand && p.name.size() < 2)) return false;
+        if (p.defaultVal && (p.isRw || !inlSafe(p.defaultVal.get()))) return false;
     }
     return inlSafeStmts(*i.body, 0, nilTail(c));
+}
+// A `where` a kernel can ask: an expression with no effect, whose `*`s `stars`
+// counts. A `*` curries an operator of numbers and nothing else here, and none
+// is looked for in a block (`inBlock`), where it would make a closure.
+bool whereSafe(const Expr* e, bool inBlock, int& stars) {
+    if (!e) return false;
+    switch (e->kind) {
+        case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit: return true;
+        case NK::Whatever:
+            stars++;
+            return !inBlock && !static_cast<const WhateverExpr*>(e)->hyper && !static_cast<const WhateverExpr*>(e)->curryClosed;
+        case NK::InterpStr:
+            for (auto& p : static_cast<const InterpStr*>(e)->parts) if (!p || p->kind != NK::StrLit) return false;
+            return true;
+        case NK::VarExpr: return plainVarRead(static_cast<const VarExpr*>(e)) && static_cast<const VarExpr*>(e)->attrBare.empty();
+        case NK::Unary: {
+            auto* u = static_cast<const Unary*>(e);
+            return !u->postfix && (u->op == "-" || (inBlock && (u->op == "!" || u->op == "not"))) && whereSafe(u->operand.get(), inBlock, stars);
+        }
+        case NK::Binary: {
+            auto* b = static_cast<const Binary*>(e);
+            static const char* const ops[] = {"+", "-", "*", "div", "%", "mod", "%%", "==", "!=", "<", "<=", ">", ">=",
+                                              "eq", "ne", "lt", "le", "gt", "ge"};
+            bool ok = inBlock && (b->op == "&&" || b->op == "||" || b->op == "and" || b->op == "or");
+            for (const char* o : ops) ok = ok || b->op == o;
+            return ok && !b->curryClosed && whereSafe(b->lhs.get(), inBlock, stars) && whereSafe(b->rhs.get(), inBlock, stars);
+        }
+        default: return false;
+    }
 }
 // (one expression: compiled as a value, with no slot for it)
 inline Expr* inlOneExpr(const Callable& c) {
@@ -1002,6 +1182,36 @@ inline Expr* inlOneExpr(const Callable& c) {
     return e;
 }
 
+// Which parameter each argument is for (`to`), a named one by its name; and
+// which parameters are given one. False when an argument has no parameter, or
+// a parameter with no default has no argument.
+bool mapArgs(const std::vector<Param>& ps, const std::vector<ExprPtr>& args, std::vector<int>& to, std::vector<char>& given) {
+    to.assign(args.size(), -1);
+    given.assign(ps.size(), 0);
+    size_t at = 0;
+    for (size_t i = 0; i < args.size(); i++) {
+        const Expr* a = args[i].get();
+        if (!a) return false;
+        size_t k = 0;
+        if (a->kind == NK::Pair) {
+            if (!syntacticNamedPair(a) || static_cast<const PairExpr*>(a)->keyExpr || !static_cast<const PairExpr*>(a)->value) return false;
+            const std::string& key = static_cast<const PairExpr*>(a)->key;
+            while (k < ps.size() && !(ps[k].named && ps[k].name.compare(1, std::string::npos, key) == 0)) k++;
+        }
+        else {
+            while (at < ps.size() && ps[at].named) at++;
+            k = at++;
+        }
+        if (k >= ps.size() || given[k]) return false;
+        given[k] = 1;
+        to[i] = (int)k;
+    }
+    for (size_t k = 0; k < ps.size(); k++) if (!given[k] && !ps[k].defaultVal) return false;
+    return true;
+}
+// (an argument's value: a named one's is its Pair's)
+inline Expr* argValue(const ExprPtr& a) { return a->kind == NK::Pair ? static_cast<PairExpr*>(a.get())->value.get() : a.get(); }
+
 // A parameter's type, when it is one the argument's kernel type already is
 bool paramTakes(const std::string& type, KT t) {
     return type.empty() || type == "Any" || type == "Mu" || (type == "Cool" && t != KT::Bool) ||
@@ -1018,15 +1228,28 @@ bool candTakes(const std::string& type, KT t) {
 Value kindSample(KT t) {
     return t == KT::Int ? Value::integer(1) : t == KT::Num ? Value::number(1) : t == KT::Str ? Value::str("a") : Value::boolean(true);
 }
-// The candidate a multi's own dispatch would choose for arguments of these
-// types (multiPickByShape). False where that depends on more than the types.
-bool pickByKinds(Interpreter& I, const Value& multi, bool method, const std::vector<KT>& ats, const Value*& cand) {
+// What a multi's own dispatch would choose for arguments of these types
+// (multiPickByShape). False where that depends on more than the types and what
+// its candidates' `where`s and literals say.
+bool pickByKinds(Interpreter& I, Callable& multi, const std::vector<KT>& ats, Interpreter::MultiTests& mt) {
     ValueList as;
     for (KT t : ats) {
         if (t != KT::Int && t != KT::Num && t != KT::Str && t != KT::Bool) return false;
         as.push_back(kindSample(t));
     }
-    return I.multiPickByShape(multi, as, method, cand);
+    return I.multiPickByShape(multi, as, mt);
+}
+std::vector<const Callable*> winners(const Interpreter::MultiTests& mt) {
+    std::vector<const Callable*> w;
+    for (auto* v : mt.win) w.push_back(v ? v->code() : nullptr);
+    return w;
+}
+// Is it still what a dispatch would choose? (moved: the symbol generation has)
+bool pickHolds(Interpreter& I, const PickFact& pf, bool moved) {
+    if (pf.mc->cold().candidates.size() != pf.ncand) return false;
+    if (!moved) return true;
+    Interpreter::MultiTests mt;
+    return pickByKinds(I, *pf.mc, pf.ats, mt) && winners(mt) == pf.win;
 }
 
 // The class a bare name is in scope `e`, when `NAME.new(…)` there is the plain
@@ -1107,13 +1330,11 @@ int Compiler::objMethod(ClassInfo* ic, const std::string& name, size_t nargs, Ca
     return kind;
 }
 
-// The candidate of `multi` for these argument types, noted as a fact of the
-// kernel. False (cand null) when they do not decide it; true with cand null
-// when a multi sub has none for them.
-bool Compiler::pickCand(const Value& multi, bool method, const std::vector<KT>& ats, const Value*& cand) {
-    cand = nullptr;
-    if (!pickByKinds(*const_cast<Interpreter*>(L->interp), multi, method, ats, cand)) return false;
-    L->picks.push_back({multi.code(), multi.code()->cold().candidates.size(), ats, cand ? cand->code() : nullptr});
+// What decides a call of `multi` with these argument types, noted as a fact of
+// the kernel. False when more than the types, `where`s and literals does.
+bool Compiler::pickCand(const Value& multi, const std::vector<KT>& ats, Interpreter::MultiTests& mt) {
+    if (!pickByKinds(*const_cast<Interpreter*>(L->interp), *multi.code(), ats, mt) || mt.died) return false;
+    L->picks.push_back({multi.code(), multi.code()->cold().candidates.size(), ats, winners(mt)});
     inlined(multi);
     return true;
 }
@@ -1201,10 +1422,15 @@ ClassInfo* Compiler::objClass(Expr* e) {
             VObj self; self.cls = ic;
             const size_t nv = L->vobjs.size();
             std::vector<LSym> params;
+            std::vector<int> to;
+            std::vector<char> given;
+            static const std::vector<Param> none;
+            const std::vector<Param>& ps = mc->ci().params ? *mc->ci().params : none;
+            if (!mapArgs(ps, m->args, to, given)) return nullptr;
             for (size_t i = 0; i < m->args.size(); i++)
-                if (ClassInfo* ac = objClass(m->args[i].get())) {
+                if (ClassInfo* ac = objClass(argValue(m->args[i]))) {
                     L->vobjs.push_back(VObj{ac, {}});
-                    params.push_back({(*mc->ci().params)[i].name, KT::Void, -1, true, (int)L->vobjs.size() - 1});
+                    params.push_back({ps[(size_t)to[i]].name, KT::Void, -1, true, (int)L->vobjs.size() - 1});
                 }
             const size_t floor0 = L->floor;
             L->scopes.push_back(std::move(params)); L->floor = L->scopes.size() - 1;
@@ -1597,14 +1823,43 @@ KNode* Compiler::objExpr(IKernel& k, const Callable* c, Expr* e, VObj& out) {
 }
 
 // The body of `mc` in place, over its parameters' slots: the node that answers
-// its value, or with `objOut` the object it answers.
-KNode* Compiler::inlBody(IKernel& k, const Callable* c, Callable* mc, const VObj& self, std::vector<LSym> params, VObj* objOut, KT& t, bool sink) {
+// its value, or with `objOut` the object it answers. A parameter not `given`
+// an argument takes its default, worked out in `seq`, after the arguments.
+KNode* Compiler::inlBody(IKernel& k, Callable* mc, const VObj& self, std::vector<LSym> params, const std::vector<char>& given,
+                         VObj* objOut, KT& t, bool sink, std::vector<KNode*>& seq0) {
     KNode* val = nullptr;
+    // (bodies in bodies in bodies multiply)
+    if (k.nodes.size() > 20000) return refuse("a body too large to compile in place");
+    struct Reads {
+        LoopCx& x; std::vector<int> now, before;
+        ~Reads() { x.readNow = std::move(now); x.readBefore = std::move(before); }
+    } reads{*L, L->readNow, L->readBefore};
+    if (!(sink && (L->sunk.empty() || L->sunk.back()))) L->readBefore.insert(L->readBefore.end(), L->readNow.begin(), L->readNow.end());
+    L->readNow.clear();
+    homed(mc);
     // the body sees its parameters and its invocant, and no name of the caller's
     const size_t floor0 = L->floor;
-    L->scopes.push_back(std::move(params)); L->floor = L->scopes.size() - 1;
+    L->scopes.emplace_back(); L->floor = L->scopes.size() - 1;
     L->selfs.push_back(&self); L->bodies.push_back(mc);
-    if (!mc->ci().isMethod && (nilSub(*mc) || (sink && !anyReturn(*mc->ci().body)))) {   // statements alone, and no value
+    L->sunk.push_back(sink && (L->sunk.empty() || L->sunk.back()));
+    bool dfl = true;
+    for (size_t i = 0; dfl && i < params.size(); i++) {
+        if (!given[i]) {   // (it sees the parameters before it)
+            const Param& p = (*mc->ci().params)[i];
+            KT dt;
+            KNode* dn = expr(k, nullptr, p.defaultVal.get(), false, dt);
+            if (!dn) dfl = false;
+            else if (dt == KT::Void || !paramTakes(p.type, dt)) { refuse("a default parameter " + p.name + " would check"); dfl = false; }
+            else {
+                int slot;
+                seq0.push_back(keep(k, dn, dt, slot));
+                params[i] = {p.name, dt, slot, true};
+            }
+        }
+        if (dfl) L->scopes.back().push_back(std::move(params[i]));
+    }
+    if (!dfl) L->rets.push_back(nullptr);
+    else if (nilSub(*mc) || (sink && !objOut && !anyReturn(*mc->ci().body))) {   // statements alone, and no value
         const bool sm = L->inModifier;
         const int sl = L->loops, sg = L->givens;
         L->inModifier = false; L->loops = L->givens = 0;
@@ -1621,7 +1876,7 @@ KNode* Compiler::inlBody(IKernel& k, const Callable* c, Callable* mc, const VObj
     }
     else if (Expr* body = inlOneExpr(*mc)) {
         L->rets.push_back(nullptr);
-        val = objOut ? objExpr(k, c, body, *objOut) : expr(k, c, body, false, t);
+        val = objOut ? objExpr(k, nullptr, body, *objOut) : expr(k, nullptr, body, false, t);
     }
     else {
         // statements: run to their end or to a `return` (Inl takes the
@@ -1648,16 +1903,202 @@ KNode* Compiler::inlBody(IKernel& k, const Callable* c, Callable* mc, const VObj
         }
         else refuse("a method compiled in place whose ends disagree");
     }
-    L->rets.pop_back(); L->bodies.pop_back(); L->selfs.pop_back();
+    L->rets.pop_back(); L->bodies.pop_back(); L->selfs.pop_back(); L->sunk.pop_back();
     L->floor = floor0; L->scopes.pop_back();
+    if (L->lateWrite) return refuse("a call that stores into a container its statement has read");
     return val;
+}
+
+// One argument of a call compiled in place: its value into a slot of its own
+// (`seq`), a variable's own slot, the slots of an object the loop holds, or
+// the container an `@a` or `%h` names.
+bool Compiler::bindArg(IKernel& k, const Callable* c, const Param* p, Expr* ae, bool sink, bool anyRw,
+                       std::vector<KNode*>& seq, LSym& out) {
+    auto no = [&](const std::string& why) { refuse(why); return false; };
+    const std::string pname = p ? p->name : std::string();
+    if (ae->kind == NK::VarExpr && !static_cast<VarExpr*>(ae)->name.empty() &&
+        (static_cast<VarExpr*>(ae)->name[0] == '@' || static_cast<VarExpr*>(ae)->name[0] == '%')) {
+        auto* v = static_cast<VarExpr*>(ae);
+        if (!p || p->sigil != v->name[0] || !plainVarRead(v) || !v->attrBare.empty() || !plainContName(v->name, v->name[0]))
+            return no("container " + v->name + " as an argument of this kind");
+        const LSym* s = lookup(v->name);
+        if (s && s->src.empty()) return no("container " + v->name + " as an argument of this kind");
+        out = {pname, KT::Void, -1, true, -1, s ? s->src : v->name, s ? s->srcScope : bodyEnv()};
+        return true;
+    }
+    if (p && p->sigil != '$') return no("an argument of this kind to parameter " + pname);
+    if (ClassInfo* ac = objClass(ae)) {   // an object the loop holds as slots: the parameter names them
+        if (!p || p->isRw || !(p->type.empty() || p->type == "Any" || p->type == "Mu" || p->type == ac->name))
+            return no("an argument parameter " + pname + " would check");
+        VObj av;
+        KNode* an = objExpr(k, c, ae, av);
+        if (!an) return false;
+        if (an->op != KOp::Lit) seq.push_back(an);
+        L->vobjs.push_back(std::move(av));
+        out = {pname, KT::Void, -1, true, (int)L->vobjs.size() - 1};
+        return true;
+    }
+    KT at;
+    KNode* an = expr(k, c, ae, false, at);
+    if (!an) return false;
+    if (at == KT::Void) return no("an argument with no value");
+    if (p && !paramTakes(p->type, at)) return no("an argument parameter " + pname + " would check");
+    const bool var = ae->kind == NK::VarExpr && static_cast<VarExpr*>(ae)->attrBare.empty() &&
+                     (an->op == KOp::Param || an->op == KOp::SVar || an->op == KOp::XVar);
+    int slot;
+    if (p && p->isRw) {
+        // the variable itself. Only for a call nobody takes the value of:
+        // an expression around it would see the change in an order of its own
+        auto* v = static_cast<VarExpr*>(ae);
+        const bool nat = var && (v->nativeIntRead || v->nativeNumRead || v->nativeStrRead);
+        const bool natp = nativeIntTypeName(p->type) || p->type == "num";
+        if (!sink || !var || nat != natp || (at != KT::Int && at != KT::Num)) return no("an `is rw` argument of this kind");
+        if (const LSym* s = lookup(v->name)) { if (s->ro) return no("a loop variable given to an `is rw` parameter"); }
+        else if (!markOuterWritten(v->name)) return false;
+        slot = an->slot;
+    }
+    // a variable is read where it is, unless an `is rw` parameter may be it too
+    else if (var && (!anyRw || at == KT::Str)) slot = an->slot;
+    else seq.push_back(keep(k, an, at, slot));
+    out = {pname, at, slot, !(p && p->isRw)};
+    return true;
+}
+
+// What a parameter's literal or `where` says of its argument, read from the
+// argument's slot: a condition. The names it reads are the candidate's own
+// (the scope multiBodies or compileMulti has set up).
+KNode* Compiler::paramTest(IKernel& k, const Param& p, const LSym& arg) {
+    KNode* av = slotRead(k, arg.t, arg.slot);
+    if (p.litVal) {   // (literalParamAccepts)
+        if (p.whereExpr) return refuse("a literal parameter with a `where`");
+        KNode* n = nullptr;
+        if (p.litVal->kind == NK::IntLit && arg.t == KT::Int && static_cast<IntLit*>(p.litVal.get())->big.empty()) {
+            n = k.node(KOp::Eq); n->b = k.node(KOp::Lit); n->b->lit = static_cast<IntLit*>(p.litVal.get())->v;
+        }
+        else if (p.litVal->kind == NK::StrLit && arg.t == KT::Str && !static_cast<StrLit*>(p.litVal.get())->wordQuote) {
+            n = k.node(KOp::SEq); n->b = k.slit(static_cast<StrLit*>(p.litVal.get())->v);
+        }
+        else return refuse("a literal parameter of this kind");
+        n->a = av;
+        return n;
+    }
+    Expr* e = p.whereExpr.get();
+    int stars = 0;
+    KT t = KT::Void;
+    KNode* n = nullptr;
+    if (e->kind == NK::BlockExpr) {   // `where { $_ > 0 }`: its one expression, `$_` being the argument
+        auto* b = static_cast<BlockExpr*>(e);
+        if (b->isSub || b->isMethodTerm || b->isSubmethodTerm || !b->termName.empty() || !b->retType.empty() || b->retRw ||
+            !b->userTraits.empty() || !b->phaser.empty() || !b->params.empty() || b->isPointy || b->body.size() != 1 ||
+            b->body[0]->kind != NK::ExprStmt)
+            return refuse("a `where` block of this shape");
+        e = static_cast<ExprStmt*>(b->body[0].get())->e.get();
+        if (!whereSafe(e, true, stars) || stars) return refuse("a `where` of this kind");
+        L->scopes.back().push_back({"$_", arg.t, arg.slot, true});
+        n = cexpr(k, nullptr, e, t);
+        L->scopes.back().pop_back();
+    }
+    else {
+        if (!whereSafe(e, false, stars) || stars > 1) return refuse("a `where` of this kind");
+        const int w = L->whatever;
+        const KT wt = L->whateverT;
+        L->whatever = stars ? arg.slot : -1; L->whateverT = arg.t;
+        n = cexpr(k, nullptr, e, t);
+        L->whatever = w; L->whateverT = wt;
+        // (with no `*` it is matched against, and only a Bool answers for itself)
+        if (n && !stars && t != KT::Bool) return refuse("a `where` that is matched against");
+    }
+    if (n && (t == KT::Str || t == KT::Void)) return refuse("a `where` that is a Str");
+    return n;
+}
+
+// `leaf(bits)` under the outcomes of `tests`, asked in order and only while the
+// answer still depends on them. A leaf is asked for once for each pattern of
+// all of them; two equal ones need no test.
+template <class Leaf>
+KNode* Compiler::testTree(IKernel& k, const std::vector<KNode*>& tests, size_t nwin, KT t, Leaf&& leaf, size_t i, uint32_t bits) {
+    KNode* const one = leaf(bits);
+    bool same = true;
+    for (uint32_t rest = 0; same && (bits | rest << i) < nwin; rest++) same = leaf(bits | rest << i) == one;
+    if (same) return one;
+    KNode* yes = testTree(k, tests, nwin, t, leaf, i + 1, bits | 1u << i);
+    KNode* no = testTree(k, tests, nwin, t, leaf, i + 1, bits);
+    if (yes == no) return yes;
+    KNode* n = k.node(t == KT::Str ? KOp::SCond : t == KT::Void ? KOp::If : KOp::Cond);
+    n->a = tests[i]; n->b = yes; n->c = no;
+    return n;
+}
+
+// A multi's call in place: the body of each candidate that can win, under the
+// tests that say which does. `args`: a slot for each argument, unnamed.
+KNode* Compiler::multiBodies(IKernel& k, const Interpreter::MultiTests& mt, const VObj& self, const std::vector<LSym>& args,
+                             bool isSub, KT& t, bool sink) {
+    for (auto* w : mt.win) for (auto* b : L->bodies) if (w && b == w->code()) return refuse("a multi that calls itself");
+    // each positional parameter of a candidate with the argument it takes
+    auto named = [&](const Callable& cc, std::vector<LSym>& ps, std::vector<char>& given) {
+        ps.clear(); given.clear();
+        size_t at = 0;
+        for (auto& p : *cc.ci().params) {
+            if (p.named || at >= args.size()) { ps.push_back({}); given.push_back(0); if (!p.defaultVal) return false; continue; }
+            if (p.sigil != '$' || p.isRw || (!p.litVal && !candTakes(p.type, args[at].t))) return false;
+            ps.push_back(args[at++]);
+            ps.back().name = p.name;
+            given.push_back(1);
+        }
+        return at == args.size();
+    };
+    std::vector<LSym> ps;
+    std::vector<char> given;
+    std::vector<KNode*> tests;
+    for (auto& tt : mt.tests) {
+        Callable* cc = tt.cand->code();
+        if (!named(*cc, ps, given)) return refuse("a multi's candidate with an argument a parameter would check");
+        const size_t floor0 = L->floor;
+        L->scopes.emplace_back(); L->floor = L->scopes.size() - 1;
+        for (size_t i = 0; i < ps.size() && i <= tt.arg; i++) if (given[i]) L->scopes.back().push_back(ps[i]);
+        L->selfs.push_back(&self); L->bodies.push_back(cc); L->sunk.push_back(0); L->rets.push_back(nullptr);
+        homed(cc);
+        KNode* n = paramTest(k, *tt.p, args[tt.arg]);
+        L->rets.pop_back(); L->sunk.pop_back(); L->bodies.pop_back(); L->selfs.pop_back();
+        L->floor = floor0; L->scopes.pop_back();
+        if (!n) return nullptr;
+        inlined(*tt.cand);
+        tests.push_back(n);
+    }
+    std::vector<std::pair<const Value*, KNode*>> bodies;
+    bool have = false;
+    t = KT::Void;
+    for (auto* w : mt.win) {
+        bool seen = false;
+        for (auto& b : bodies) seen = seen || b.first == w;
+        if (seen) continue;
+        if (!w) { bodies.push_back({w, nullptr}); continue; }
+        Callable* cc = w->code();
+        if (!inlShape(*cc, args.size(), isSub, true)) return refuse("a multi's candidate that is no body to compile in place: " + cc->ci().name);
+        if (!named(*cc, ps, given)) return refuse("a multi's candidate with an argument a parameter would check");
+        std::vector<KNode*> seq;
+        KT bt = KT::Void;
+        KNode* n = inlBody(k, cc, self, ps, given, nullptr, bt, sink, seq);
+        n = seqVal(k, seq, n, bt);
+        if (!n) return nullptr;
+        if (have && bt != t) return refuse("a multi whose candidates answer values of two types");
+        have = true;
+        t = bt;
+        inlined(*w);
+        bodies.push_back({w, n});
+    }
+    for (auto& b : bodies) if (!b.first) b.second = k.node(t == KT::Str ? KOp::SBail : KOp::Bail);
+    return testTree(k, tests, mt.win.size(), t, [&](uint32_t bits) {
+        for (auto& b : bodies) if (b.first == mt.win[bits]) return b.second;
+        return (KNode*)nullptr;
+    });
 }
 
 // `.NAME(ARGS)` on an object held as slots, `selfNode` having filled them:
 // an accessor is the slot, a method its body in place — its value, or, with
 // `objOut`, the object it answers.
 KNode* Compiler::objCall(IKernel& k, const Callable* c, const VObj& self, KNode* selfNode, const std::string& name,
-                         const std::vector<ExprPtr>* args, VObj* objOut, KT& t) {
+                         const std::vector<ExprPtr>* args, VObj* objOut, KT& t, bool sink) {
     const size_t na = args ? args->size() : 0;
     if (args && changedLater(*args)) return refuse("an argument a later one changes");
     Callable* mc = nullptr;
@@ -1675,71 +2116,40 @@ KNode* Compiler::objCall(IKernel& k, const Callable* c, const VObj& self, KNode*
     }
     else {
         std::vector<LSym> params;
-        const Value* cand = nullptr;
+        std::vector<char> given;
         if (kind == 3) {   // a multi: the arguments first, whose types say which candidate it is
             std::vector<KT> ats;
             for (size_t i = 0; i < na; i++) {
                 Expr* ae = (*args)[i].get();
                 if (!ae || ae->kind == NK::Pair || objClass(ae)) return refuse("an argument of this kind to a multi method");
-                KT at;
-                KNode* an = expr(k, c, ae, false, at);
-                if (!an) return nullptr;
-                if (at == KT::Void) return refuse("an argument with no value");
-                int slot;
-                seq.push_back(keep(k, an, at, slot));
-                ats.push_back(at);
-                params.push_back({std::string(), at, slot, true});
+                params.emplace_back();
+                if (!bindArg(k, c, nullptr, ae, false, false, seq, params.back())) return nullptr;
+                ats.push_back(params.back().t);
             }
             const Value* um = self.cls->findMethodForCall(name);
-            if (!um || !pickCand(*um, true, ats, cand) || !cand) return refuse("a multi method whose candidate the types do not decide: " + name);
-            mc = cand->code();
-            for (auto* b : L->bodies) if (b == mc) return refuse("a multi method that calls itself");
-            if (!inlShape(*mc, na, false, true)) return refuse("a multi method's candidate that is no body to compile in place: " + name);
-            for (size_t i = 0; i < na; i++) {
-                auto& p = (*mc->ci().params)[i];
-                if (!candTakes(p.type, params[i].t)) return refuse("an argument parameter " + p.name + " would check");
-                params[i].name = p.name;
-            }
+            Interpreter::MultiTests mt;
+            if (objOut || !um || !pickCand(*um, ats, mt)) return refuse("a multi method whose candidate the types do not decide: " + name);
+            val = multiBodies(k, mt, self, params, false, t, sink);
+            if (!val) return nullptr;
         }
-        for (size_t i = 0; kind == 1 && i < na; i++) {
-            auto& p = (*mc->ci().params)[i];
-            Expr* ae = (*args)[i].get();
-            if (!ae || ae->kind == NK::Pair) return refuse("a named argument to a method compiled in place");
-            if (ClassInfo* ac = objClass(ae)) {   // an object the loop holds as slots: the parameter names them
-                if (!(p.type.empty() || p.type == "Any" || p.type == "Mu" || p.type == ac->name))
-                    return refuse("an argument parameter " + p.name + " would check");
-                VObj av;
-                KNode* an = objExpr(k, c, ae, av);
-                if (!an) return nullptr;
-                if (an->op != KOp::Lit) seq.push_back(an);
-                L->vobjs.push_back(std::move(av));
-                params.push_back({p.name, KT::Void, -1, true, (int)L->vobjs.size() - 1});
-                continue;
-            }
-            KT at;
-            KNode* an = expr(k, c, ae, false, at);
-            if (!an) return nullptr;
-            if (at == KT::Void || !paramTakes(p.type, at)) return refuse("an argument parameter " + p.name + " would check");
-            int slot;
-            seq.push_back(keep(k, an, at, slot));
-            params.push_back({p.name, at, slot, true});
+        else {
+            static const std::vector<Param> none;
+            static const std::vector<ExprPtr> noArgs;
+            const std::vector<Param>& ps = mc->ci().params ? *mc->ci().params : none;
+            const std::vector<ExprPtr>& as = args ? *args : noArgs;
+            std::vector<int> to;
+            if (!mapArgs(ps, as, to, given)) return refuse("a call of method ." + name + " with arguments its signature does not simply take");
+            params.resize(ps.size());
+            for (size_t i = 0; i < na; i++)
+                if (!bindArg(k, c, &ps[(size_t)to[i]], argValue(as[i]), false, false, seq, params[(size_t)to[i]])) return nullptr;
+            val = inlBody(k, mc, self, std::move(params), given, objOut, t, sink, seq);
+            if (!val) return nullptr;
+            if (Value* um = self.cls->findMethodForCall(name)) inlined(*um);
         }
-        val = inlBody(k, c, mc, self, std::move(params), objOut, t);
-        if (!val) return nullptr;
-        if (!objOut && t == KT::Void) return refuse("a method compiled in place that answers no value");
-        if (cand) inlined(*cand);
-        else if (Value* um = self.cls->findMethodForCall(name)) inlined(*um);
+        if (!objOut && t == KT::Void && !sink) return refuse("a method compiled in place that answers no value");
     }
     if (objOut) t = KT::Void;
-    if (seq.empty()) return val;
-    // (a Seq answers its last statement's int64, and an exact number's
-    // denominator stays where that statement left it; a Str's road is SSeq)
-    if (seq.size() >= 255) return refuse("a method call with too many parts");
-    seq.push_back(val);
-    KNode* n = k.node(t == KT::Str ? KOp::SSeq : KOp::Seq);
-    n->kids = k.list(seq.size()); n->nargs = (uint8_t)seq.size();
-    for (size_t i = 0; i < seq.size(); i++) n->kids[i] = seq[i];
-    return n;
+    return seqVal(k, seq, val, t);
 }
 
 // `$!x` / `$.x` in a method body compiled in place: the invocant's slot, or
@@ -1757,18 +2167,56 @@ KNode* Compiler::attrVar(IKernel& k, const Callable* c, VarExpr* v, KT& t) {
 // scope: a plain container (plainContainer) whose first element says what
 // the loop will find in it, a plain Int or a plain Str. -1 when it cannot be
 // used, with `why` saying so.
-int Compiler::cont(const std::string& name, bool hash, std::string& why) {
+// What makes two names one container: `my @b := @a` is a second cell over the
+// same elements.
+const void* contBody(const Value& v) {
+    return v.t == VT::Hash ? (const void*)v.hash() : v.pk_ == PK::Packed ? (const void*)v.packed() : (const void*)v.arr();
+}
+// The name may be a parameter's, which was given the container of another name
+// (LSym::src), or a body's own, found from its routine's scope. `grid`: read as
+// a grid (gridCont), which a container also read as a list is not.
+int Compiler::cont(std::string name, bool hash, std::string& why, bool grid) {
+    Env* scope = bodyEnv();
+    if (const LSym* s = lookup(name)) {
+        if (s->src.empty()) { why = "container " + name; return -1; }
+        scope = s->srcScope;
+        name = s->src;
+    }
+    auto known = [&](size_t i) {
+        if (L->conts[i].grid == grid) return (int)i;
+        why = "container " + name + " read both as a grid and as a list";
+        return -1;
+    };
     for (size_t i = 0; i < L->conts.size(); i++)
-        if (L->conts[i].name == name) {
-            if (L->conts[i].grid) { why = "container " + name + " read both as a grid and as a list"; return -1; }
-            return (int)i;
-        }
+        if (L->conts[i].oobj < 0 && L->conts[i].scope == scope && L->conts[i].name == name) return known(i);
+    for (auto& a : L->aliases) if (a.cont && a.scope == scope && a.name == name) return known(a.at);
     if (!plainContName(name, hash ? '%' : '@')) { why = "container " + name; return -1; }
     // (another thread may hold the same Array: see tryLoopKernel)
     if (L->threads) { why = "container " + name + " while other threads are live"; return -1; }
-    Value* raw = L->env->findRaw(name);
+    Value* raw = (scope ? scope : L->env)->findRaw(name);
     if (!raw) { why = "container " + name + " is not in scope"; return -1; }
-    return contOf(name, *raw->deref(), hash, why);
+    Value* const cell = raw->deref();
+    // one container under the loop's name for it and a body's is one here too
+    for (size_t i = 0; i < L->conts.size(); i++) {
+        if (L->conts[i].oobj >= 0 || (!scope && !L->conts[i].scope)) continue;
+        const Value* r2 = (L->conts[i].scope ? L->conts[i].scope : L->env)->findRaw(L->conts[i].name);
+        if (!r2 || r2->deref()->t != cell->t || contBody(*r2->deref()) != contBody(*cell)) continue;
+        L->aliases.push_back({scope, name, i, true});
+        return known(i);
+    }
+    const int ci = grid ? gridOf(name, *cell, why) : contOf(name, *cell, hash, why);
+    if (ci >= 0) L->conts[ci].scope = scope;
+    return ci;
+}
+// `@!a` / `%!h` in a method body compiled in place: that of an object of the
+// program (one the loop makes has no container to be read in place).
+int Compiler::attrCont(const VarExpr* v, bool hash, std::string& why) {
+    const VObj* self = L->selfs.empty() ? nullptr : L->selfs.back();
+    if (!self || !self->cls || v->attrBare.empty() || v->name.size() < 3 || v->name[1] != '!' || self->owner > kOuterOwner) {
+        why = "a container in a method compiled in place";
+        return -1;
+    }
+    return objCont(L->oobjs[kOuterOwner - self->owner].name, v->attrBare, hash, why);
 }
 // …and the `@!attr` of `name`, an object of the program: the same container,
 // only read, found again at each entry through the object
@@ -1820,18 +2268,7 @@ int Compiler::contOf(const std::string& name, Value& cv, bool hash, std::string&
 // element again (GGet), as CGet checks an element, so a ragged or mixed grid
 // only bails where it is. A container is a grid or a list in one loop, not
 // both.
-int Compiler::gridCont(const std::string& name, std::string& why) {
-    for (size_t i = 0; i < L->conts.size(); i++)
-        if (L->conts[i].name == name) {
-            if (L->conts[i].grid) return (int)i;
-            why = "container " + name + " read both as a grid and as a list";
-            return -1;
-        }
-    if (!plainContName(name, '@')) { why = "container " + name; return -1; }
-    if (L->threads) { why = "container " + name + " while other threads are live"; return -1; }
-    Value* raw = L->env->findRaw(name);
-    if (!raw) { why = "container " + name + " is not in scope"; return -1; }
-    Value& cv = *raw->deref();
+int Compiler::gridOf(const std::string& name, Value& cv, std::string& why) {
     cv.packedSettle();
     if (cv.pk_ == PK::Packed || !plainContainer(cv, false)) {
         why = "container " + name + " of a kind a plain store would not honour";
@@ -1860,9 +2297,9 @@ KNode* Compiler::gridRef(IKernel& k, const Callable* c, Index* ix, KT& t) {
         in->base->kind != NK::VarExpr)
         return refuse("a subscript of this form");
     auto* bv = static_cast<VarExpr*>(in->base.get());
-    if (bv->declare || bv->name.empty() || bv->name[0] != '@') return refuse("a subscript of something not an @ variable");
+    if (bv->declare || bv->name.empty() || bv->name[0] != '@' || !bv->attrBare.empty()) return refuse("a subscript of something not an @ variable");
     std::string why;
-    const int ci = gridCont(bv->name, why);
+    const int ci = cont(bv->name, false, why, true);
     if (ci < 0) return refuse(why);
     if (sideEffect(in->index.get()) || sideEffect(ix->index.get())) return refuse("a subscript with a side effect");
     if (objCallIn(in->index.get()) || objCallIn(ix->index.get())) return refuse("a grid subscript that calls a method");
@@ -1891,14 +2328,7 @@ KNode* Compiler::contRef(IKernel& k, const Callable* c, Index* ix, KOp op, KT& e
     if (bv->declare || bv->name.empty() || bv->name[0] != (hash ? '%' : '@'))
         return refuse("a subscript of something not an @ or % variable");
     std::string why;
-    int ci = -1;
-    if (!L->selfs.empty()) {   // a method body's own: `@!a` of an object of the program
-        const VObj& self = *L->selfs.back();
-        if (bv->attrBare.empty() || bv->name[1] != '!' || self.owner > kOuterOwner || op != KOp::CGet)
-            return refuse("a container in a method compiled in place");
-        ci = objCont(L->oobjs[kOuterOwner - self.owner].name, bv->attrBare, hash, why);
-    }
-    else ci = cont(bv->name, hash, why);
+    const int ci = bv->attrBare.empty() ? cont(bv->name, hash, why) : attrCont(bv, hash, why);
     if (ci < 0) return refuse(why);
     if (sideEffect(ix->index.get())) return refuse("a subscript with a side effect");
     if (objCallIn(ix->index.get())) {
@@ -1913,6 +2343,7 @@ KNode* Compiler::contRef(IKernel& k, const Callable* c, Index* ix, KOp op, KT& e
     else if (kt != KT::Int) return refuse("a subscript neither an Int nor a hash's Str");
     KNode* n = k.node(op); n->lit = ci; n->a = key; n->nargs = fl;
     elem = L->conts[ci].elem;
+    if (op != KOp::CSet) readCont(ci);
     return n;
 }
 
@@ -1921,8 +2352,8 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
     switch (e->kind) {
         case NK::Whatever: {   // a WhateverCode's argument, in a chain stage (lchain)
             if (!L || L->whatever < 0) return refuse("a Whatever");
-            KNode* n = k.node(KOp::Param); n->slot = L->whatever; t = KT::Int;
-            return n;
+            t = L->whateverT;
+            return slotRead(k, t, L->whatever);
         }
         case NK::IntLit: {
             auto* l = static_cast<IntLit*>(e);
@@ -1946,9 +2377,9 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 resolveFailed = true;
                 return refuse("the term " + nt->name + " while other threads are live");
             }
-            if (!nt->ofType.empty() || nt->defConstraint || !constants->count(nt->name) || (L && !L->selfs.empty()))
+            if (!nt->ofType.empty() || nt->defConstraint || !constants->count(nt->name))
                 return refuse("the term " + nt->name);
-            const Callable* home = c ? c : L ? L->sub : nullptr;
+            const Callable* home = c ? c : !L ? nullptr : L->bodies.empty() ? L->sub : L->bodies.back();
             Env* scope = home ? (home->closure ? home->closure.get() : global) : L ? L->env : nullptr;
             Env* owner = nullptr;
             const Value* p = scope ? scope->findRaw(nt->name, &owner) : nullptr;
@@ -2051,19 +2482,29 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             KT st;
             int slot;
             if (s && s->obj >= 0) return refuse("an object the loop makes, used as a value: " + v->name);
+            if (s && !s->src.empty()) return refuse("container " + v->name + " used as a value");
             if (s) { st = s->t; slot = s->slot; }
             else {
                 if (L->sub) return refuse("variable " + v->name + " from outside the sub");
-                if (!L->selfs.empty()) return refuse("variable " + v->name + " from outside a method compiled in place");
-                // a variable of the program: copied into the frame at entry
-                const LOuter* o = nullptr;
-                for (auto& x : L->outer) if (x.name == v->name) o = &x;
+                // a variable of the program, found from the loop's scope or a
+                // body's own: copied into the frame at entry
+                Env* const bs = bodyEnv();
+                const LOuter* o = outerNamed(bs, v->name);
                 if (!o) {
-                    for (auto& x : L->oobjs) if (x.name == v->name) return refuse("an object of the program, used as a value: " + v->name);
+                    if (!bs) for (auto& x : L->oobjs) if (x.name == v->name) return refuse("an object of the program, used as a value: " + v->name);
                     if (!plainScalarName(v->name)) return refuse("variable " + v->name);
                     Env* owner = nullptr;
-                    Value* raw = L->env->findRaw(v->name, &owner);
+                    Value* raw = (bs ? bs : L->env)->findRaw(v->name, &owner);
                     if (!raw) return refuse("variable " + v->name + " is not in scope");
+                    // (one variable under the loop's name for it and a body's has one slot)
+                    for (size_t i = 0; !o && i < L->outer.size(); i++) {
+                        if (!bs && !L->outer[i].scope) continue;
+                        const Value* r2 = (L->outer[i].scope ? L->outer[i].scope : L->env)->findRaw(L->outer[i].name);
+                        if (!r2 || r2->deref() != raw->deref()) continue;
+                        L->aliases.push_back({bs, v->name, i, false});
+                        o = &L->outer[i];
+                    }
+                    if (!o) {
                     // while other threads are live, one that can reach the
                     // variable may be storing into it: looked at under its stripe
                     const Value* cvp = raw->deref();
@@ -2091,8 +2532,9 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                     else if (plainStrValue(cv)) { vt = KT::Str; slot = L->nstr++; }
                     else if (plainBoolValue(cv)) { vt = KT::Bool; slot = L->nint++; }   // 0 or 1
                     else return refuse("variable " + v->name + " holds neither a plain Int, Rat, Num, Str nor Bool");
-                    L->outer.push_back({v->name, vt, slot, false, nat});
+                    L->outer.push_back({v->name, vt, slot, false, nat, bs});
                     o = &L->outer.back();
+                    }
                 }
                 st = o->t; slot = o->slot;
             }
@@ -2128,7 +2570,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 if (!n) return nullptr;
                 LCont& ct = L->conts[n->lit];
                 if (et == KT::Str || et == KT::Bool || ct.packed) return refuse("++/-- on a Str, a Bool or a packed element");
-                ct.elem = KT::Int; ct.written = true;
+                ct.elem = KT::Int; wroteCont(ct);
                 n->op = u->postfix ? (u->op == "++" ? KOp::CPostInc : KOp::CPostDec)
                                    : (u->op == "++" ? KOp::CPreInc : KOp::CPreDec);
                 if (!u->postfix) prefix = true;
@@ -2148,7 +2590,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 if (ot != KT::Int && ot != KT::Num && ot != KT::Exact) return refuse("++/-- on a Str or a Bool");
                 const std::string& nm = static_cast<VarExpr*>(u->operand.get())->name;
                 if (const LSym* s = lookup(nm)) { if (s->ro) return refuse("++/-- on a loop variable"); }
-                else for (auto& o : L->outer) if (o.name == nm) o.written = true;
+                else if (static_cast<VarExpr*>(u->operand.get())->attrBare.empty() && !markOuterWritten(nm)) return nullptr;
                 if (!u->postfix) prefix = true;
                 L->usesInc = true;
                 const bool num = ot == KT::Num, ex = ot == KT::Exact;
@@ -2199,16 +2641,19 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 // an element store, in place (logged first: see contSlot)
                 KT et, vt;
                 KNode* n = contRef(k, c, static_cast<Index*>(a->target.get()), KOp::CSet, et);
+                const unsigned stores = n ? L->conts[(size_t)n->lit].stores : 0;
                 if (!n) return nullptr;
                 const int ci = (int)n->lit;
                 KNode* v = expr(k, c, a->value.get(), false, vt);
                 if (!v) return nullptr;
+                // (the walk works out the subscript, the element and the value in an order of its own)
+                if (stores != L->conts[ci].stores) return refuse("an element store whose value stores into the same container");
                 LCont& ct = L->conts[ci];
                 if (ct.elem == KT::Bool) return refuse("a store into a container of Bools");
                 KOp op;
                 if (ct.packed) {   // a packed Num array takes a Num as its word, and nothing else
                     if (a->op != "=" || vt != KT::Num) return refuse("a store into a packed array of this form");
-                    ct.written = true;
+                    wroteCont(ct);
                     n->op = KOp::PNSet; n->b = v;
                     t = KT::Num;
                     return n;
@@ -2231,7 +2676,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                     noteOp("~");
                 }
                 else return refuse("element assignment " + a->op + " on these types");
-                ct.written = true;
+                wroteCont(ct);
                 n->op = op; n->b = v;
                 t = ct.elem == KT::Str ? KT::Void : KT::Int;
                 return n;
@@ -2447,7 +2892,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             }
             else return refuse("assignment operator " + a->op + " on these types");
             if (const LSym* s = lookup(tv->name)) { if (s->ro) return refuse("an assignment to a loop variable"); }
-            else for (auto& o : L->outer) if (o.name == tv->name) o.written = true;
+            else if (!markOuterWritten(tv->name)) return nullptr;
             KNode* n = k.node(kop); n->slot = tn->slot; n->a = v;
             t = tt == KT::Str ? KT::Void : tt;
             return n;
@@ -2459,6 +2904,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             // only while no `augment` has touched a built-in type, which is
             // how a program could give Str its own.
             auto* m = static_cast<MethodCall*>(e);
+            const bool sink = std::exchange(sinkCall, false);
             if (!L || L->sub || m->methodExpr || m->maybe || m->allMode || !bangInlinable(m) || m->mutate || m->hyper ||
                 m->meta || !m->methodQual.empty() || !m->inv)
                 return refuse("a method call");
@@ -2469,17 +2915,15 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (objClass(m->inv.get())) {   // a method of an object held as slots
                 VObj self;
                 KNode* sn = objExpr(k, c, m->inv.get(), self);
-                return sn ? objCall(k, c, self, sn, mn, &m->args, nullptr, t) : nullptr;
+                return sn ? objCall(k, c, self, sn, mn, &m->args, nullptr, t, sink) : nullptr;
             }
-            if (!L->selfs.empty() && m->inv->kind == NK::VarExpr && static_cast<VarExpr*>(m->inv.get())->name[0] != '$')
-                return refuse("a container in a method compiled in place");
             if (m->inv->kind == NK::VarExpr) {
-                // `@a.elems`, `%h.elems`, `@a.push(EXPR)` on a container in place
+                // `@a.elems`, `%h.elems`, `@a.push(EXPR)`, `@a.pop` on a container in place
                 auto* iv = static_cast<VarExpr*>(m->inv.get());
                 if (!iv->declare && !iv->name.empty() && (iv->name[0] == '@' || iv->name[0] == '%')) {
                     const bool hash = iv->name[0] == '%';
                     std::string why;
-                    const int ci = cont(iv->name, hash, why);
+                    const int ci = iv->attrBare.empty() ? cont(iv->name, hash, why) : attrCont(iv, hash, why);
                     if (ci < 0) return refuse(why);
                     L->usesMethods = true;
                     if (mn == "elems" && !na) {
@@ -2515,9 +2959,19 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                         if (ct.packed) return refuse(".push onto a packed Num array");
                         if (vt != KT::Int && vt != KT::Str) return refuse(".push of this type");
                         if (ct.elem != KT::Void && ct.elem != vt) return refuse("a push that would change a container's element type");
-                        ct.elem = vt; ct.written = ct.pushed = true;
+                        ct.elem = vt; wroteCont(ct); ct.pushed = true;
                         KNode* n = k.node(vt == KT::Str ? KOp::SCPush : KOp::CPush); n->lit = ci; n->a = v;
                         t = KT::Void;
+                        return n;
+                    }
+                    if (mn == "pop" && !hash && !na) {
+                        LCont& ct = L->conts[ci];
+                        if (ct.elem == KT::Void && !ct.objs) return refuse("container " + ct.name + " holds neither a plain Int nor a plain Str yet");
+                        if (ct.packed || (ct.elem != KT::Int && ct.elem != KT::Str)) return refuse(".pop of a container of this kind");
+                        wroteCont(ct); ct.pushed = ct.alone = true;   // (it takes the Array as a list, as a push does)
+                        t = ct.elem;
+                        KNode* n = k.node(t == KT::Str ? KOp::SCPop : KOp::CPop); n->lit = ci;
+                        if (t == KT::Str) n->slot = L->nstr++;
                         return n;
                     }
                     return refuse("method ." + mn + " of a container");
@@ -2583,7 +3037,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (changedLater(call->args)) return refuse("an argument a later one changes");
             // resolved where the generic path resolves it: a routine's own
             // scope outward, or a loop's from where it runs
-            const Callable* home = c ? c : L ? L->sub : nullptr;
+            const Callable* home = c ? c : !L ? nullptr : L->bodies.empty() ? L->sub : L->bodies.back();
             Env* scope = home ? (home->closure ? home->closure.get() : global) : L ? L->env : nullptr;
             if (!scope) return refuse("a call with nowhere to resolve it");
             const std::string key = "&" + call->name;
@@ -2591,33 +3045,51 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (!f || f->t != VT::Code || !f->code()) { resolveFailed = true; return refuse("a call to " + call->name); }
             Callable& callee = *f->code();
             const bool sink = std::exchange(sinkCall, false);
-            if (L && !L->sub && callee.ci().isMultiDispatcher) return subCall(k, c, call, *f, sink, t);
+            const bool inLoop = L && !L->sub;
+            const bool multi = callee.ci().isMultiDispatcher;
+            // In place first for a multi (its candidates are small, and take any
+            // types): one that calls itself is a kernel of its own, or none.
+            if (inLoop && multi) {
+                const Held held(*L);
+                const std::string why = L->why;
+                if (KNode* n = subCall(k, c, call, *f, sink, t)) return n;
+                if (callSpecialName(call) || L->again) return nullptr;
+                held.back(*L);
+                L->why = why;
+            }
             if (callSpecialName(call)) return refuse("a call of this form");
-            if ((int)call->args.size() != (callee.ci().params ? (int)callee.ci().params->size() : -1))
-                return refuse("a call with the wrong number of arguments");
+            bool ints = multi || (int)call->args.size() == (callee.ci().params ? (int)callee.ci().params->size() : -1);
+            for (auto& a : call->args) ints = ints && a && a->kind != NK::Pair;
             IKernel* ck = nullptr;
-            {
+            if (ints) {
                 LoopCx* saved = L;   // the callee is compiled on its own
                 L = nullptr;
-                const bool ok = compileSub(callee, ck);
+                ints = compileSub(callee, ck) && ck->nparams == (int)call->args.size();
                 L = saved;
-                if (!ok) {
-                    if (L && !L->sub && inlShape(callee, call->args.size(), true)) return subCall(k, c, call, *f, sink, t);
-                    resolveFailed = true;
-                    return refuse("a call to " + call->name + ", which is no kernel");
-                }
             }
-            k.scope = scope;
-            bool known = false;
-            for (auto& kc : k.calls) known = known || kc.first == key;
-            if (!known) k.calls.push_back({key, &callee});
             KNode** kids = k.list(call->args.size() ? call->args.size() : 1);
-            for (size_t i = 0; i < call->args.size(); i++) {
-                Expr* ae = call->args[i].get();
-                if (!ae || ae->kind == NK::Pair) return nullptr;
-                KT at;
-                kids[i] = expr(k, c, ae, false, at);
-                if (!kids[i] || at != KT::Int) return nullptr;
+            if (ints) {
+                std::optional<Held> held;
+                if (L) held.emplace(*L);
+                for (size_t i = 0; ints && i < call->args.size(); i++) {
+                    KT at;
+                    kids[i] = expr(k, c, call->args[i].get(), false, at);
+                    ints = kids[i] && at == KT::Int;
+                }
+                if (!ints && (!inLoop || multi || L->again)) return nullptr;
+                if (!ints) { held->back(*L); L->why.clear(); }
+            }
+            if (!ints) {   // (…or with arguments that are no Ints)
+                if (inLoop && !multi && inlShape(callee, call->args.size(), true)) return subCall(k, c, call, *f, sink, t);
+                resolveFailed = true;
+                return refuse("a call to " + call->name + ", which is no kernel");
+            }
+            if (inLoop) calledAs(k, key, &callee);
+            else {
+                k.scope = scope;
+                bool known = false;
+                for (auto& kc : k.calls) known = known || kc.first == key;
+                if (!known) k.calls.push_back({key, &callee});
             }
             KNode* n = k.node(KOp::Call);
             n->callee = ck; n->kids = kids; n->nargs = (uint8_t)call->args.size();
@@ -2694,85 +3166,57 @@ KNode* Compiler::nqpOp(IKernel& k, const Callable* c, NqpOp* q, KT& t) {
 // built-in one. `&f` is found again at each entry (k.calls).
 KNode* Compiler::subCall(IKernel& k, const Callable* c, Call* call, const Value& f, bool sink, KT& t) {
     const Interpreter* I = L->interp;
-    if (!I || L->threads || I->anyRevSwitch_ || L->selfs.size() >= 8 || !L->selfs.empty()) return refuse("a call to " + call->name + ", which is no kernel");
+    if (!I || L->threads || I->anyRevSwitch_ || L->selfs.size() >= 8) return refuse("a call to " + call->name + ", which is no kernel");
     Callable* mc = f.code();
     const bool multi = mc->ci().isMultiDispatcher;
+    for (auto* b : L->bodies) if (b == mc) return refuse("a sub that calls itself: " + call->name);
     const size_t na = call->args.size();
-    k.scope = L->env;
     const std::string key = "&" + call->name;
-    auto called = [&] {
-        for (auto& kc : k.calls) if (kc.first == key) return;
-        k.calls.push_back({key, f.code()});
-        inlined(f);
-    };
-    for (auto& a : call->args) if (!a || a->kind == NK::Pair || objClass(a.get())) return refuse("an argument of this kind to " + call->name);
-    const Value* cand = nullptr;
+    auto called = [&] { calledAs(k, key, f.code()); inlined(f); };
     const std::string& nm = call->name;
-    if (multi && na == 2 && nm.size() > 8 && nm.compare(0, 7, "infix:<") == 0 && nm.back() == '>') {
-        // (`infix:<×>`'s built-in is `*`: uniOpWritten)
-        const std::string op = uniOpFold(nm.substr(7, nm.size() - 8));
-        KT ats[2] = {KT::Void, KT::Void};
-        KNode* n = binop(k, c, op, op, call->args[0].get(), call->args[1].get(), false, t, ats);
-        if (!n) return nullptr;
-        if (!pickCand(f, false, {ats[0], ats[1]}, cand)) return refuse("a multi whose candidate the types do not decide: " + nm);
-        if (cand) return refuse("a user's operator: " + nm);
-        called();
-        return n;
-    }
     std::vector<KNode*> seq;
-    std::vector<LSym> params;
-    std::vector<KT> ats;
-    bool anyRw = false;
-    for (size_t i = 0; !multi && i < na; i++) anyRw = anyRw || (*mc->ci().params)[i].isRw;
-    for (size_t i = 0; i < na; i++) {
-        Expr* ae = call->args[i].get();
-        const Param* p = multi ? nullptr : &(*mc->ci().params)[i];
-        KT at;
-        KNode* an = expr(k, c, ae, false, at);
-        if (!an) return nullptr;
-        if (at == KT::Void) return refuse("an argument with no value");
-        const bool var = ae->kind == NK::VarExpr && (an->op == KOp::Param || an->op == KOp::SVar || an->op == KOp::XVar);
-        int slot;
-        if (p && p->isRw) {
-            // the variable itself. Only for a call nobody takes the value of:
-            // an expression around it would see the change in an order of its own
-            auto* v = static_cast<VarExpr*>(ae);
-            const bool nat = var && (v->nativeIntRead || v->nativeNumRead || v->nativeStrRead);
-            const bool natp = nativeIntTypeName(p->type) || p->type == "num";
-            if (!sink || !var || nat != natp || (at != KT::Int && at != KT::Num)) return refuse("an `is rw` argument of this kind");
-            if (const LSym* s = lookup(v->name)) { if (s->ro) return refuse("a loop variable given to an `is rw` parameter"); }
-            else for (auto& o : L->outer) if (o.name == v->name) o.written = true;
-            slot = an->slot;
-        }
-        // a variable is read where it is, unless an `is rw` parameter may be it too
-        else if (var && (!anyRw || at == KT::Str)) slot = an->slot;
-        else seq.push_back(keep(k, an, at, slot));
-        ats.push_back(at);
-        params.push_back({p ? p->name : std::string(), at, slot, !(p && p->isRw)});
-    }
-    if (multi) {
-        if (!pickCand(f, false, ats, cand) || !cand) return refuse("a multi whose candidate the types do not decide: " + nm);
-        mc = cand->code();
-        if (!inlShape(*mc, na, true, true)) return refuse("a multi's candidate that is no body to compile in place: " + nm);
-    }
-    for (size_t i = 0; i < na; i++) {
-        auto& p = (*mc->ci().params)[i];
-        if (!(multi ? candTakes(p.type, ats[i]) : paramTakes(p.type, ats[i]))) return refuse("an argument parameter " + p.name + " would check");
-        params[i].name = p.name;
-    }
     static const VObj nobody{};   // (a sub has no invocant: no class, no attributes)
-    KNode* val = inlBody(k, c, mc, nobody, std::move(params), nullptr, t, sink);
+    KNode* val = nullptr;
+    if (multi) {
+        for (auto& a : call->args) if (!a || a->kind == NK::Pair || objClass(a.get())) return refuse("an argument of this kind to " + nm);
+        Interpreter::MultiTests mt;
+        if (na == 2 && nm.size() > 8 && nm.compare(0, 7, "infix:<") == 0 && nm.back() == '>') {
+            // (`infix:<×>`'s built-in is `*`: uniOpWritten)
+            const std::string op = uniOpFold(nm.substr(7, nm.size() - 8));
+            KT ats[2] = {KT::Void, KT::Void};
+            KNode* n = binop(k, c, op, op, call->args[0].get(), call->args[1].get(), false, t, ats);
+            if (!n) return nullptr;
+            if (!pickCand(f, {ats[0], ats[1]}, mt)) return refuse("a multi whose candidate the types do not decide: " + nm);
+            for (auto* w : mt.win) if (w) return refuse("a user's operator: " + nm);
+            called();
+            return n;
+        }
+        std::vector<LSym> params(na);
+        std::vector<KT> ats;
+        for (size_t i = 0; i < na; i++) {
+            if (!bindArg(k, c, nullptr, call->args[i].get(), false, false, seq, params[i])) return nullptr;
+            ats.push_back(params[i].t);
+        }
+        if (!pickCand(f, ats, mt)) return refuse("a multi whose candidate the types do not decide: " + nm);
+        val = multiBodies(k, mt, nobody, params, true, t, sink);
+    }
+    else {
+        static const std::vector<Param> none;
+        const std::vector<Param>& ps = mc->ci().params ? *mc->ci().params : none;
+        std::vector<int> to;
+        std::vector<char> given;
+        if (!mapArgs(ps, call->args, to, given)) return refuse("a call to " + nm + " with arguments its signature does not simply take");
+        bool anyRw = false;
+        for (auto& p : ps) anyRw = anyRw || p.isRw;
+        std::vector<LSym> params(ps.size());
+        for (size_t i = 0; i < na; i++)
+            if (!bindArg(k, c, &ps[(size_t)to[i]], argValue(call->args[i]), sink, anyRw, seq, params[(size_t)to[i]])) return nullptr;
+        val = inlBody(k, mc, nobody, std::move(params), given, nullptr, t, sink, seq);
+    }
     if (!val) return nullptr;
     called();
-    if (cand) inlined(*cand);
     if (t == KT::Void && !sink) return refuse("a call to " + nm + ", which answers no value");
-    if (seq.empty()) return val;
-    if (seq.size() >= 255) return refuse("a call with too many parts");
-    seq.push_back(val);
-    KNode* n = k.node(t == KT::Str ? KOp::SSeq : KOp::Seq);
-    n->kids = k.list(seq.size()); n->nargs = (uint8_t)seq.size();
-    for (size_t i = 0; i < seq.size(); i++) n->kids[i] = seq[i];
-    return n;
+    return seqVal(k, seq, val, t);
 }
 
 // `L op R`: arithmetic, a comparison, a string operator, or — in a
@@ -3115,6 +3559,7 @@ KNode* Compiler::lrange(IKernel& k, Expr* e, KNode*& hi) {
 
 KNode* Compiler::lstmt(IKernel& k, Stmt* s) {
     if (!s) return refuse("an empty statement");
+    struct Reads { std::vector<int>& r; std::vector<int> was; ~Reads() { r = std::move(was); } } reads{L->readNow, std::exchange(L->readNow, {})};
     if (!s->label.empty()) return refuse("a label");
     KT t;
     switch (s->kind) {
@@ -3130,7 +3575,7 @@ KNode* Compiler::lstmt(IKernel& k, Stmt* s) {
                 VObj drop;
                 return objExpr(k, nullptr, se, drop);
             }
-            sinkCall = se && se->kind == NK::Call;
+            sinkCall = se && (se->kind == NK::Call || se->kind == NK::MethodCall);
             KNode* n = expr(k, nullptr, se, false, t);
             sinkCall = false;
             if (n && t == KT::Str) return refuse("a string in sink context");
@@ -3368,9 +3813,10 @@ KNode* Compiler::ltail(IKernel& k, const std::vector<StmtPtr>& ss) {
 // placeholders and no `@_`/`%_`. The body's half of the test is the compile
 // itself, which accepts no CATCH, phaser or declaration it cannot model, so
 // nothing a first call works out is needed here.
-bool kernelShape(const Callable& c) {
+// (cand: a multi's candidate, whose literals and `where`s compileMulti asks about)
+bool kernelShape(const Callable& c, bool cand = false) {
     if (c.ci().isBlock || c.ci().isMethod || c.ci().builtin || c.cold().isNative || c.ci().isMultiDispatcher ||
-        c.ci().isMultiCandidate || c.ci().isProto || c.ci().isWhateverCode || c.ci().isRegexRoutine || c.cold().deprecated || c.ci().isCached ||
+        (c.ci().isMultiCandidate && !cand) || c.ci().isProto || c.ci().isWhateverCode || c.ci().isRegexRoutine || c.cold().deprecated || c.ci().isCached ||
         c.ci().testAssertion || !c.ci().hadSig || !c.ci().params || !c.ci().body || c.ci().body->empty() ||
         !c.ci().placeholders.empty() || c.ci().usesArgs || c.ci().implicitArgs || c.cold().hasPrimed ||
         c.ci().retLiteral || c.ci().retRw || c.ci().params->size() > (size_t)kMaxParams)
@@ -3387,11 +3833,42 @@ bool kernelShape(const Callable& c) {
     // generic path then does the 64-bit wrap a native int does.
     for (auto& p : *c.ci().params)
         if (p.sigil != '$' || p.named || p.slurpy || p.optional || p.invocant ||
-            p.isRw || p.isRaw || p.defaultVal || p.subSig || p.litVal || p.whereExpr ||
-            p.hadWhere || p.defConstraint == 2 || p.coerce || p.typeCapture || p.codeSig ||
-            !p.captureName.empty() || !(p.type.empty() || p.type == "Int" || nativeIntTypeName(p.type)) ||
-            p.name.size() < 2 || (p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.')))
+            p.isRw || p.isRaw || p.defaultVal || p.subSig || ((p.litVal || p.whereExpr || p.hadWhere) && !cand) ||
+            (p.hadWhere && !p.whereExpr) || p.defConstraint == 2 || p.coerce || p.typeCapture || p.codeSig ||
+            !p.captureName.empty() ||
+            !(p.type.empty() || p.type == "Int" || nativeIntTypeName(p.type) || (cand && candTakes(p.type, KT::Int))) ||
+            (p.name.size() < 2 && !cand) || (p.name.size() > 2 && (p.name[1] == '!' || p.name[1] == '.')))
             return false;
+    return true;
+}
+
+// …and a multi: candidates of one number of `$` parameters each, and at most a
+// proto that only hands on (whose own signature multiPickByShape looks at)
+bool multiShape(const Callable& c) {
+    if (c.ci().isMethod || !c.ci().isMultiDispatcher || c.ci().builtin || c.cold().candidates.empty()) return false;
+    size_t np = 0;
+    bool any = false;
+    for (auto& v : c.cold().candidates) {
+        if (!v.code()) return false;
+        if (v.code()->ci().isProto) continue;
+        if (!v.code()->ci().params || v.code()->ci().builtin || !v.code()->ci().body) return false;
+        const size_t n = v.code()->ci().params->size();
+        if (!n || n > (size_t)kMaxParams || (any && n != np)) return false;
+        np = n;
+        any = true;
+    }
+    return any;
+}
+// Would a dispatch still choose as it did when this was compiled?
+bool multiHolds(Interpreter& I, IKernel& k) {
+    const PickFact& pf = *k.multi;
+    auto& cands = pf.mc->cold().candidates;
+    if (cands.size() != pf.ncand) return false;
+    for (auto& v : cands) if (!v.code() || !v.code()->cold().wrappers.empty()) return false;
+    const uint64_t gen = g_symbolGen.load(std::memory_order_relaxed);
+    if (gen == k.multiGen.load(std::memory_order_relaxed)) return true;
+    if (!pickHolds(I, pf, true)) return false;
+    k.multiGen.store(gen, std::memory_order_relaxed);
     return true;
 }
 
@@ -3403,15 +3880,30 @@ bool Compiler::compileSub(Callable& c, IKernel*& out) {
         out = static_cast<IKernel*>(slot.k.load(std::memory_order_acquire));
         // a kernel being built by THIS session (recursion) is fine; one being
         // built by another thread is not ours to link to
-        for (auto* s : session) if (s == out) return true;
+        for (auto* s : session) if (s == out) return !s->failed;
         return st == 1 && out;
     }
     if (st == 0) return false;
-    if (!kernelShape(c)) return false;
+    const bool multi = c.ci().isMultiDispatcher;
+    if (multi ? !multiShape(c) : !kernelShape(c)) return false;
     signed char expect = -1;
     if (!slot.state.compare_exchange_strong(expect, 2, std::memory_order_acq_rel)) return false;
     auto* k = new IKernel;
     k->owner = &c;
+    const size_t mine = session.size();
+    // A kernel compiled since may call this one: none of them stands without it.
+    auto settle = [&] {
+        if (k->body) return true;
+        for (size_t i = mine; i < session.size(); i++) session[i]->failed = true;
+        return false;
+    };
+    if (multi) {
+        slot.k.store(k, std::memory_order_release);
+        session.push_back(k);
+        if (!compileMulti(c, *k)) k->body = nullptr;
+        out = k;
+        return settle();
+    }
     k->nparams = k->nframe = (int)c.ci().params->size();
     for (int i = 0; i < k->nparams; i++)
         if (nativeIntTypeName((*c.ci().params)[i].type)) k->natParams |= 1u << i;
@@ -3437,7 +3929,78 @@ bool Compiler::compileSub(Callable& c, IKernel*& out) {
         if (cx.nint > kMaxFrame) k->body = nullptr;
     }
     out = k;
-    return k->body != nullptr;
+    return settle();
+}
+
+// A multi of Ints as a kernel of its own, so that it can call itself (`fact(0)`,
+// `fact(Int $n)`): the tests that say which candidate takes the arguments, and
+// that candidate's body, all on one frame. What a dispatch would choose is a
+// fact of the kernel (multiHolds).
+bool Compiler::compileMulti(Callable& c, IKernel& k) {
+    auto& cands = c.cold().candidates;
+    size_t np = 0;
+    for (auto& v : cands) if (!v.code()->ci().isProto) np = v.code()->ci().params->size();
+    k.nparams = k.nframe = (int)np;
+    k.multi.reset(new PickFact{&c, cands.size(), std::vector<KT>(np, KT::Int), {}});
+    Interpreter::MultiTests mt;
+    if (!interp || !pickByKinds(*interp, c, k.multi->ats, mt)) return false;
+    k.multi->win = winners(mt);
+    k.multiGen.store(g_symbolGen.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    // (one scope for every candidate: a kernel resolves its calls from one)
+    const Env* home = nullptr;
+    bool first = true;
+    auto fits = [&](const Value& v) {
+        const Callable& cc = *v.code();
+        const Env* e = cc.closure ? cc.closure.get() : global;
+        if (!first && e != home) return false;
+        first = false;
+        home = e;
+        return kernelShape(cc, true) && cc.ci().params->size() == np;
+    };
+    LoopCx* const saved = L;
+    auto on = [&](const Callable& cc, LoopCx& cx) {
+        cx.sub = &cc;
+        cx.interp = interp;
+        cx.nint = (int)np;
+        cx.scopes.emplace_back();
+        for (size_t i = 0; i < np; i++) cx.scopes.back().push_back({(*cc.ci().params)[i].name, KT::Int, (int)i, !(*cc.ci().params)[i].isCopy});
+        L = &cx;
+    };
+    std::vector<KNode*> tests;
+    for (auto& tt : mt.tests) {
+        LoopCx cx;
+        if (!fits(*tt.cand)) return false;
+        on(*tt.cand->code(), cx);
+        KNode* n = paramTest(k, *tt.p, {std::string(), KT::Int, (int)tt.arg, true});
+        L = saved;
+        if (!n || cx.nint != (int)np) return false;
+        tests.push_back(n);
+    }
+    std::vector<std::pair<const Value*, KNode*>> bodies;
+    for (auto* w : mt.win) {
+        bool seen = false;
+        for (auto& b : bodies) seen = seen || b.first == w;
+        if (seen) continue;
+        if (!w) { bodies.push_back({w, k.node(KOp::Bail)}); continue; }
+        if (!fits(*w)) return false;
+        const Callable& cc = *w->code();
+        L = nullptr;
+        KNode* n = stmts(k, cc, *cc.ci().body, true);
+        if (!n && !resolveFailed) {
+            LoopCx cx;
+            on(cc, cx);
+            n = ltail(k, *cc.ci().body);
+            k.nframe = std::max(k.nframe, cx.nint);
+        }
+        L = saved;
+        if (!n || k.nframe > kMaxFrame) return false;
+        bodies.push_back({w, n});
+    }
+    k.body = testTree(k, tests, mt.win.size(), KT::Int, [&](uint32_t bits) {
+        for (auto& b : bodies) if (b.first == mt.win[bits]) return b.second;
+        return (KNode*)nullptr;
+    });
+    return k.body != nullptr;
 }
 
 void collectGraph(IKernel* k, std::vector<IKernel*>& g) {
@@ -3461,7 +4024,7 @@ void collectGraph(IKernel* k, std::vector<IKernel*>& g) {
 // the write: a bail replays the log backwards, which leaves every container
 // exactly as it was, and the loop then runs the ordinary way from the start.
 struct CUndo {
-    enum Kind : uint8_t { Elem, Size, HSet, HNew } kind;
+    enum Kind : uint8_t { Elem, Size, HSet, HNew, Pop } kind;   // (Pop: the element `old`, taken off the end, from index idx)
     uint16_t ci;          // the container (KConts::conts)
     void* c;              // Elem, Size: the ValueList; HSet: the element (a hash entry never moves
                           // while the hash lives, ValueHash's contract); HNew: the ValueHash
@@ -4267,6 +4830,7 @@ void compactUndo(KConts& cc) {
     for (auto it = cc.undo.rbegin(); it != cc.undo.rend(); ++it) {
         if (auto* l = cc.savedList[it->ci].get()) {
             if (it->kind == CUndo::Elem) (*l)[it->idx] = std::move(it->old);
+            else if (it->kind == CUndo::Pop) l->push_back(std::move(it->old));
             else l->resize(it->idx);
         }
         else if (auto* h = cc.savedHash[it->ci].get()) {
@@ -4286,6 +4850,7 @@ void undoContainers(KConts& cc) {
             case CUndo::Elem: (*static_cast<ValueList*>(it->c))[it->idx] = std::move(it->old); break;
             case CUndo::Size: static_cast<ValueList*>(it->c)->resize(it->idx); break;
             case CUndo::HSet: *static_cast<Value*>(it->c) = std::move(it->old); break;
+            case CUndo::Pop: static_cast<ValueList*>(it->c)->push_back(std::move(it->old)); break;
             case CUndo::HNew: static_cast<ValueHash*>(it->c)->erase(*it->key); break;
         }
     }
@@ -4546,6 +5111,39 @@ int64_t cpushFn(const KNode* n, int64_t* fr, KRun& R) {
     a.push_back(Value::integer(v));
     return 0;
 }
+// `.pop`: one from an empty Array is a Failure, which the walk makes
+inline bool popped(const KNode* n, KRun& R, bool (*plain)(const Value&), Value& out) {
+    if (R.bail) return false;
+    ValueList& a = *R.cc->conts[n->lit]->arr();
+    if (a.empty() || !plain(a.back())) { R.bail = true; return false; }
+    out = a.back();
+    if (logging(*R.cc, (int)n->lit)) {
+        // (off first: the log may be compacted here, from the container as it now is)
+        const size_t at = a.size() - 1;
+        a.pop_back();
+        logWrite(*R.cc, (int)n->lit, {CUndo::Pop, 0, &a, at, nullptr, out});
+    }
+    else a.pop_back();
+    return true;
+}
+int64_t cpopFn(const KNode* n, int64_t*, KRun& R) {
+    Value v;
+    return popped(n, R, [](const Value& x) { return plainIntValue(x); }, v) ? v.i : 0;
+}
+const std::string& scpopFn(const KNode* n, int64_t*, KRun& R) {
+    std::string& out = R.sfr[n->slot];
+    Value v;
+    if (!popped(n, R, [](const Value& x) { return plainStrValue(x); }, v)) { out.clear(); unshare(n->slot, R); return out; }
+    out = v.s.str();
+    unshare(n->slot, R);
+    return out;
+}
+int64_t bailFn(const KNode*, int64_t*, KRun& R) { R.bail = true; return 0; }
+const std::string& sbailFn(const KNode*, int64_t*, KRun& R) {
+    static const std::string none;
+    R.bail = true;
+    return none;
+}
 // An object made as its `.new` makes it (plainFillRun, the arguments being
 // the slots): nothing of the program runs, so a bail only drops it.
 int64_t omakeFn(const KNode* n, int64_t* fr, KRun& R) {
@@ -4726,6 +5324,10 @@ void link(KNode* n) {
         case KOp::CSApp: n->fn = csappFn; break;
         case KOp::CPush: n->fn = cpushFn; break;
         case KOp::SCPush: n->fn = scpushFn; break;
+        case KOp::CPop: n->fn = cpopFn; break;
+        case KOp::SCPop: n->sfn = scpopFn; break;
+        case KOp::Bail: n->fn = bailFn; break;
+        case KOp::SBail: n->sfn = sbailFn; break;
         case KOp::OMake: n->fn = omakeFn; break;
         case KOp::OCopy: n->fn = ocopyFn; break;
         case KOp::OPush: n->fn = opushFn; break;
@@ -4848,6 +5450,10 @@ struct LKernel {
     std::vector<ObjFact> facts;
     std::vector<PickFact> picks;
     std::vector<Value> inlined;
+    std::vector<LAlias> aliases;
+    std::vector<BodyCall> bodyCalls;
+    std::vector<std::pair<const Callable*, std::shared_ptr<Env>>> homes;
+    bool alone = false;             // (LCont::alone)
     std::vector<LOuterObj> oobjs;   // objects of the program it reads, their attributes copied in at entry
     int nobj = 0;                   // object slots
     std::vector<std::unique_ptr<MakePlan>> makes;
@@ -4913,7 +5519,7 @@ bool writableCell(const Value& v, Env* owner, const std::string& name, KT t = KT
 // their own), null for a loop.
 void finishSession(Compiler& cc, bool ok, const Callable* asker) {
     for (auto* k : cc.session) {
-        if (ok) {
+        if (ok && !k->failed) {
             collectGraph(k, k->graph);
             link(k->body);
             k->binOps = cc.ops;
@@ -4936,11 +5542,12 @@ void finishSession(Compiler& cc, bool ok, const Callable* asker) {
 // one that compiled it, whose scope root->scope is, may be another closure, or
 // gone. (Its self-call entry is that closure too: the caller asks about the
 // entering one's wrappers.)
-bool callsBound(const std::vector<IKernel*>& graph, const IKernel* root = nullptr, Env* rootScope = nullptr) {
+bool callsBound(Interpreter& I, const std::vector<IKernel*>& graph, const IKernel* root = nullptr, Env* rootScope = nullptr) {
     for (auto* g : graph) {
+        if (g->multi && !multiHolds(I, *g)) return false;
         for (auto* o : g->calleeOwners)
             if ((!root || o != root->owner) && !o->cold().wrappers.empty()) return false;
-        Env* const scope = g == root ? rootScope : g->scope;
+        Env* const scope = g == root && !g->multi ? rootScope : g->scope;
         for (auto& kc : g->calls) {
             const Value* f = scope ? scope->find(kc.first) : nullptr;
             if (!f || f->t != VT::Code || f->code() != kc.second) return false;
@@ -4960,12 +5567,12 @@ bool Interpreter::tryIntKernel(Callable& c, ValueList& args, int callDepth, Valu
     if (st == 0 || st == 2) return false;
     if (st < 0) {
         // most routines fail the static test: settle those without the lock
-        if (!kernelShape(c)) { c.ci().intKernel.state.store(0, std::memory_order_relaxed); return false; }
+        const bool multi = c.ci().isMultiDispatcher;
+        if (multi ? !multiShape(c) : !kernelShape(c)) { c.ci().intKernel.state.store(0, std::memory_order_relaxed); return false; }
         // a closure made from a body that already has a kernel (or never
         // will) takes that verdict: closures are rebuilt from the AST on
         // every evaluation, and compiling each one cost more than it ran
-        auto& home = (*c.ci().body)[0]->kernelHome;
-        if (void* h = home.get()) {
+        if (void* h = multi ? nullptr : (*c.ci().body)[0]->kernelHome.get()) {
             if (h == kNeverKernel) { c.ci().intKernel.state.store(0, std::memory_order_relaxed); return false; }
             signed char expect = -1;
             if (c.ci().intKernel.state.compare_exchange_strong(expect, 2, std::memory_order_acq_rel)) {
@@ -4987,6 +5594,7 @@ bool Interpreter::tryIntKernel(Callable& c, ValueList& args, int callDepth, Valu
             CompilingHere ch;
             Compiler cc;
             cc.global = global_.get();
+            cc.interp = this;
             if (liveWorkers_.load(std::memory_order_acquire) == 0) cc.constants = &constantNames_;
             IKernel* root = nullptr;
             const bool ok = cc.compileSub(c, root) && root == static_cast<IKernel*>(c.ci().intKernel.k.load());
@@ -4994,12 +5602,12 @@ bool Interpreter::tryIntKernel(Callable& c, ValueList& args, int callDepth, Valu
             if (!ok && c.ci().intKernel.state.load() != 0) c.ci().intKernel.state.store(0, std::memory_order_release);
             // what depends on the body alone is shared through its AST: a
             // kernel that calls nothing, or a verdict the syntax gave
-            auto& home = (*c.ci().body)[0]->kernelHome;
-            if (ok && root->callees.empty()) {
-                if (home.publish(root) == root) c.ci().intKernel.borrowed.store(true, std::memory_order_relaxed);
+            if (multi) {}
+            else if (ok && root->callees.empty()) {
+                if ((*c.ci().body)[0]->kernelHome.publish(root) == root) c.ci().intKernel.borrowed.store(true, std::memory_order_relaxed);
             }
             else if (!ok && !cc.resolveFailed)
-                home.publish(kNeverKernel);
+                (*c.ci().body)[0]->kernelHome.publish(kNeverKernel);
             if (g_kernelTrace)
                 std::fprintf(stderr, "kernel: %s %s\n", c.ci().name.empty() ? "<anon>" : c.ci().name.c_str(),
                              ok ? "compiled" : "declined");
@@ -5012,14 +5620,14 @@ bool Interpreter::tryIntKernel(Callable& c, ValueList& args, int callDepth, Valu
         if (st != 1) return false;
     }
     auto* k = static_cast<IKernel*>(c.ci().intKernel.k.load(std::memory_order_acquire));
-    if (!k || args.size() != (size_t)k->nparams) return false;
+    if (!k || args.size() != (size_t)k->nparams || (k->multi && k->owner != &c)) return false;
     int64_t a[kMaxFrame];
     for (size_t i = 0; i < args.size(); i++) {
         if (!((k->natParams >> i) & 1 ? nativeIntArg(args[i]) : plainIntArg(args[i]))) return false;
         a[i] = args[i].i;
     }
     if (!c.cold().wrappers.empty() ||
-        !callsBound(k->graph, k, c.closure ? c.closure.get() : global_.get())) return false;
+        !callsBound(*this, k->graph, k, c.closure ? c.closure.get() : global_.get())) return false;
     for (auto& op : k->binOps)
         if (opShadowed(op)) return false;
     if ((k->usesPrefix && g_userPrefixShadow.load(std::memory_order_relaxed)) || kernelTypeNameTaken()) return false;   // (…or a scope bound `Int` or its kin: a kernel reads those names as the core types)
@@ -5108,6 +5716,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
                 cx.loops = 1;
                 cc = Compiler{};
                 cc.global = global_.get();
+                cc.interp = this;
                 if (!threads) cc.constants = &constantNames_;
                 cc.L = &cx;
                 body = root = nullptr;
@@ -5280,6 +5889,10 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
             lk2->facts = std::move(cx.facts);
             lk2->picks = std::move(cx.picks);
             lk2->inlined = cx.inlined;
+            lk2->aliases = std::move(cx.aliases);
+            lk2->bodyCalls = std::move(cx.bodyCalls);
+            lk2->homes = std::move(cx.homes);
+            for (auto& ct : lk2->conts) lk2->alone = lk2->alone || ct.alone;
             lk2->symGen.store(g_symbolGen.load(std::memory_order_relaxed), std::memory_order_relaxed);
             slot->publish(lk2);
             h = lk2;
@@ -5303,7 +5916,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
         if (!f || f->t != VT::Code || f->code() != kc.second)
             return notEntered("a call that finds another routine:", kc.first);
     }
-    if (!callsBound(L->k.graph)) return notEntered("a sub it calls is wrapped or re-bound");
+    if (!callsBound(*this, L->k.graph)) return notEntered("a sub it calls is wrapped or re-bound");
     if (L->usesPrefix && g_userPrefixShadow.load(std::memory_order_relaxed))
         return notEntered("the program declares a prefix operator");
     if (L->usesMethods && touched(Touch::Ext)) return notEntered("a built-in type is augmented"); if (kernelTypeNameTaken()) return notEntered("a scope bound a core type's name");
@@ -5337,14 +5950,14 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
         // …and the candidates it settled are still the ones a dispatch would choose
         const uint64_t gen = g_symbolGen.load(std::memory_order_relaxed);
         const bool moved = gen != L->symGen.load(std::memory_order_relaxed);
-        for (auto& pf : L->picks) {
-            const Value* now = nullptr;
-            if (pf.mc->cold().candidates.size() != pf.ncand) return notEntered("a multi with other candidates");
-            if (!moved) continue;
-            Value mv;
-            for (auto& x : L->inlined) if (x.code() == pf.mc) mv = x;
-            if (!pickByKinds(*this, mv, mv.code()->ci().isMethod, pf.ats, now) || (now ? now->code() : nullptr) != pf.pick)
-                return notEntered("a multi whose choice has changed");
+        for (auto& pf : L->picks)
+            if (!pickHolds(*this, pf, moved)) return notEntered("a multi whose choice has changed");
+        // …and each body still closes over the scope its names were found in
+        for (auto& h : L->homes)
+            if (h.first->closure != h.second) return notEntered("a routine it compiled in place has another scope");
+        for (auto& bc : L->bodyCalls) {
+            const Value* f = bc.scope->find(bc.key);
+            if (!f || f->t != VT::Code || f->code() != bc.c) return notEntered("a call that finds another routine:", bc.key);
         }
     }
     if (!L->classes.empty() || !L->inlined.empty())
@@ -5360,7 +5973,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     for (size_t i = 0; i < no; i++) {
         const LOuter& o = L->outer[i];
         Env* owner = nullptr;
-        Value* cell = outerCell(env, o.name, &owner);
+        Value* cell = outerCell(o.scope ? o.scope : env, o.name, &owner);
         if (!cell) return notEntered("no variable", o.name);
         if (threads) {   // before anything reads it: another thread may be writing it
             std::string why;
@@ -5394,7 +6007,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
                 if (auto it = ov->obj()->attrs.find(L->conts[i].attr); it != ov->obj()->attrs.end() && it->second.deref() == &it->second)
                     cell = &it->second;
         }
-        else cell = outerCell(env, L->conts[i].name, &owner);
+        else cell = outerCell(L->conts[i].scope ? L->conts[i].scope : env, L->conts[i].name, &owner);
         if (!cell) return notEntered("no container", L->conts[i].name);
         cell->packedSettle();
         const LCont& lc = L->conts[i];
@@ -5406,6 +6019,22 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
                             !(!lc.hash && lc.elem == KT::Int && plainPackedWords(*cell, false)))
             return notEntered("a container of another kind:", lc.name);
         conts[i] = cell;
+    }
+    // (`@a[0] = @b.pop` with the two one Array: the walk has the element before the
+    // pop; and one a push takes as a list may have been packed under another name too, asked above)
+    for (size_t i = 0; i < nc; i++) {
+        conts[i]->packedSettle();
+        if (L->conts[i].packed && conts[i]->pk_ != PK::Packed) return notEntered("a container of another kind:", L->conts[i].name);
+        for (size_t j = 0; L->alone && j < i; j++)
+            if (conts[j]->t == conts[i]->t && contBody(*conts[j]) == contBody(*conts[i]))
+                return notEntered("two names for one container:", L->conts[i].name);
+    }
+    for (auto& al : L->aliases) {
+        Env* owner = nullptr;
+        const Value* cell = outerCell(al.scope ? al.scope : env, al.name, &owner);
+        const Value* at = (al.cont ? conts : cells)[al.at];
+        if (cell != at && !(al.cont && cell && cell->t == at->t && contBody(*cell) == contBody(*at)))
+            return notEntered("two names no longer of one variable:", al.name);
     }
     // …and the objects it reads: each still an instance of the class it was
     // compiled for, each attribute it has a slot for still of that type
@@ -5499,7 +6128,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     KRun R;
     R.stackFloor = nullptr;
     R.depthLeft = 0;
-    if (!L->calls.empty()) {
+    if (!L->k.callees.empty()) {
         R.stackFloor = kernelStackFloor(stackHere());
         R.depthLeft = kCallDepthBackstop - tctx().callDepth - 1;
         if (R.depthLeft <= 0) return false;

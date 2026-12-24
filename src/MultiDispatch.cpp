@@ -424,17 +424,16 @@ Value Interpreter::dispatchMultiSub(const Value& codeVal, ValueList args, const 
 }
 
 // Which candidate takes a call of this shape, for a caller that compiles the
-// call instead of making it (IntKernel.cpp): true with the winner, or, for a
-// sub, with null when none fits; false where a dispatch may depend on more than
-// the arguments' types, runs a proto's body, or would die.
-bool Interpreter::multiPickByShape(const Value& codeVal, const ValueList& as, bool method, const Value*& best) {
-    best = nullptr;
-    Callable& c = *codeVal.code();
+// call instead of making it (IntKernel.cpp): the winner, scored as a dispatch
+// scores it, for every pattern the outcomes of the candidates' `where`s and
+// literals can make — one pattern, the empty one, where they have none. False
+// where a dispatch may depend on more than that, or runs a proto's body.
+bool Interpreter::multiPickByShape(Callable& c, const ValueList& as, MultiTests& out) {
+    out = MultiTests{};
     if (!c.ci().isMultiDispatcher || !c.cold().wrappers.empty() || !dispatchByShape(c) || protoBodyOf(c)) return false;
-    ScoreVec bestS, vecS;
-    std::vector<int>& bestVec = bestS.v; std::vector<int>& vec = vecS.v;
-    int bestScore = -1, nMatched = 0;
-    const Value* matched[8];
+    // the candidates that fit when every test passes, and where each one's tests start
+    struct Fit { const Value* cand; size_t off, n; };
+    std::vector<Fit> fits;
     for (auto& cand : c.cold().candidates) {
         if (!cand.code()) return false;
         // (a proto's own signature bounds the call: only one that takes anything)
@@ -443,15 +442,36 @@ bool Interpreter::multiPickByShape(const Value& codeVal, const ValueList& as, bo
             continue;
         }
         for (auto& p : *cand.code()->ci().params) if (p.invocant) return false;
-        vec.clear();
-        const int s = scoreCandidate(cand, as, &vec);
-        if (candidateBeats(*this, cand, vec, s, false, best, bestVec, bestScore, false)) { bestScore = s; best = &cand; bestVec = vec; }
-        if (s >= 0 && nMatched < 8) matched[nMatched++] = &cand;
+        WhereAssume all; all.bits = ~uint64_t(0);
+        if (scoreCandidate(cand, as, nullptr, nullptr, &all) < 0) continue;
+        const size_t off = out.tests.size();
+        size_t i = 0;
+        for (auto& p : *cand.code()->ci().params) {
+            if (p.named || p.slurpy) continue;
+            if (p.whereExpr || p.litVal) out.tests.push_back({&cand, &p, i});
+            i++;
+        }
+        fits.push_back({&cand, off, out.tests.size() - off});
     }
-    if (bestScore < 0) { best = nullptr; return !method; }
-    if (nMatched > 1) {
-        try { throwIfAmbiguous(c, best, matched, nMatched, as); }
-        catch (const RakuError&) { best = nullptr; return false; }
+    if (out.tests.size() > 6 || fits.size() > 8) return false;   // (as the dispatch cache's where-aware entries)
+    ScoreVec bestS, vecS;
+    std::vector<int>& bestVec = bestS.v; std::vector<int>& vec = vecS.v;
+    for (uint32_t bits = 0; bits < (1u << out.tests.size()); bits++) {
+        const Value* best = nullptr;
+        int bestScore = -1, nMatched = 0;
+        const Value* matched[8];
+        for (auto& f : fits) {
+            WhereAssume wa; wa.bits = (bits >> f.off) & ((1u << f.n) - 1);
+            vec.clear();
+            const int s = scoreCandidate(*f.cand, as, &vec, nullptr, &wa);
+            if (candidateBeats(*this, *f.cand, vec, s, false, best, bestVec, bestScore, false)) { bestScore = s; best = f.cand; bestVec = vec; }
+            if (s >= 0) matched[nMatched++] = f.cand;
+        }
+        if (nMatched > 1) {
+            try { throwIfAmbiguous(c, best, matched, nMatched, as); }
+            catch (const RakuError&) { best = nullptr; out.died = true; }
+        }
+        out.win.push_back(best);
     }
     return true;
 }

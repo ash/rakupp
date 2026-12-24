@@ -114,3 +114,6 @@ kernel-calls-in-place/multi-method-narrower
 kernel-calls-in-place/nqp-argument-a-later-one-steps
 kernel-calls-in-place/sub-rw-of-a-literal
 kernel-calls-in-place/sub-rw-two-names-one-variable
+kernel-calls-in-calls/named-required
+kernel-calls-in-calls/named-unknown
+kernel-calls-in-calls/rw-and-outer

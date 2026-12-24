@@ -56,23 +56,36 @@ whose candidate the argument types decide, a sub with `Str`, native or `is rw`
 parameters, and a read of `@!a[…]`, all compiled in place. `objnew` compiles
 because a loop whose variable was unset asks again after one iteration.
 
+`multiwhere` is 0.04 since the same evening: a multi chosen by a `where` or a
+literal compiles too (below).
+
 **The walk itself is no faster.** A loop the kernels still decline runs as
-before. Ten small loops in the same style, timed once under load with the
-plain build, show what is left (÷ Rakudo):
+before. Ten small loops in the same style showed what was left; eight compile
+now. Timed on 2026-12-24 with builds without a profile, ten times the
+iterations, the median of three before and six after (÷ Rakudo):
 
-| still on the walk | |
-|---|---:|
-| a sub that calls another sub on a `Str` | 2.3 |
-| a sub given an array | 1.7 |
-| a sub with a named argument | 1.3 |
-| a multi with a literal parameter, recursive | 1.2 |
-| `@!a.push` and `.pop` in a method | 1.0 |
-| a sub that reads an outer variable | 1.0 |
-| a multi on two classes, called on list elements | 0.8 |
-| a method on each object of a list | 0.4 |
+| loop | before | now |
+|---|---:|---:|
+| a sub that calls another sub on a `Str` | 3.74 | 0.04 |
+| a sub given an array | 2.14 | 0.05 |
+| a sub with a named argument | 1.92 | 0.04 |
+| a multi with a literal parameter, recursive | 1.51 | 0.07 |
+| a sub that reads an outer variable | 1.45 | 0.02 |
+| `@!a.push` and `.pop` in a method | 1.41 | 0.06 |
+| `multiwhere-steady` | 1.08 | 0.04 |
+| a multi on two classes, called on list elements | 1.04 | 1.06 |
+| a method on each object of a list | 0.42 | 0.42 |
+| methods that write an attribute, public and private | 0.02 | 0.01 |
 
-(The other two, methods that write an attribute through a private method,
-compile, at 0.02.)
+The multi on two classes is the one still on the walk and no faster than
+Rakudo: a kernel holds no list of objects. `sharedappend` reads 1.01 on the
+same build, where the profile-guided one read 0.83. **The table to publish is
+still to be taken** on the release build, once the branch is merged.
+
+Also still on the walk, and not timed: a call whose value is taken while it
+writes a variable of the program, a parameter with an alias (`:width($w)`), an
+optional one left out, `for` over an array parameter, and a multi of `Str`s
+that calls itself.
 
 ---
 

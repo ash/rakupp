@@ -1,0 +1,227 @@
+# src/IntKernel.cpp: a call inside a body compiled in place, and what such a body reads, writes and is given (subCall, inlBody, bindArg, multiBodies, compileMulti).
+# The class: a body compiled in place sees its own routine's scope, not the loop's; its arguments bind as the binder binds them (named, defaulted, an `@a` as the very container); a write it makes is seen in the order the walk makes it; and a multi's `where`s and literals choose the candidate a dispatch would. Anything else declines the loop.
+# Each loop runs long enough to compile, and its result depends on every iteration.
+=== nested-sub
+sub g(Str $s) { $s.chars }; sub f(Str $s) { g($s) + g("ab") }; my $s = "abc"; my $t = 0; for ^300 -> $i { $t += f($s) }; say $t;
+=== nested-three-deep
+sub h($s) { $s ~ "!" }; sub g($s) { h($s) ~ "?" }; sub f($s) { g($s).chars }; my $t = 0; for ^300 -> $i { $t += f("x$i") }; say $t;
+=== nested-sub-in-method
+sub g(Str $s) { $s.chars }; class K { method m(Str $s) { g($s) * 2 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m("a" ~ $i) }; say $t;
+=== nested-name-of-the-callees-scope
+sub g($x) { $x.chars }; my $r = do { sub g($x) { 100 }; sub f($x) { g($x) }; my $t = 0; for ^300 -> $i { $t += f("ab") }; $t }; say $r;
+=== nested-name-the-loop-hides
+sub g(Str $x) { 1 }; sub f(Str $x) { g($x) }; { my sub g(Str $x) { 1000 }; my $t = 0; for ^300 -> $i { $t += f("a") + g("b") }; say $t }
+=== nested-same-variable-names
+sub g($a, $b) { $a ~ $b }; sub f($a, $b) { g($b, $a) ~ $a }; my $a = "x"; my $b = "y"; my $s = ""; for ^300 -> $i { $s = f($a, $b) ~ $i }; say $s;
+=== nested-mutual-recursion
+sub even(Str $s) { $s eq "" ?? 1 !! odd($s.substr(1)) }; sub odd(Str $s) { $s eq "" ?? 0 !! even($s.substr(1)) }; my $t = 0; for ^60 -> $i { $t += even("a" x ($i % 9)) }; say $t;
+=== int-sub-called-both-ways
+sub f($x) { $x.chars }; my $s = "abc"; my $t = 0; for ^300 -> $i { $t += f($s) }; say $t; say f(12); say f("hello");
+=== int-kernel-links-a-failed-one
+sub g($x) { f2($x) }; sub f2($x) { $x > 100 ?? g($x) !! $x.chars }; my $t = 0; for ^300 -> $i { $t += f2("7") }; say $t; say g(12); say f2(5);
+=== closure-reads
+my $k = 3; sub f($x) { $x * $k }; my $t = 0; for ^300 -> $i { $t += f($i) }; say $t; $k = 5; $t = 0; for ^300 -> $i { $t += f($i) }; say $t;
+=== closure-reads-what-the-loop-writes
+my $k = 0; sub f($x) { $x + $k }; my $t = 0; for ^300 -> $i { $k = $i; $t += f(1) }; say $t; say $k;
+=== closure-reads-a-hidden-name
+my $k = 3; sub f($x) { $x * $k }; my $t = 0; { my $k = 1000; for ^300 -> $i { $t += f($i) + $k } }; say $t;
+=== closure-of-a-factory
+sub mk($n) { sub ($x) { $x + $n } }; my $t = 0; for 1, 10 -> $n { my &g = mk($n); for ^300 -> $i { $t += g($i) } }; say $t;
+=== closure-re-entered
+sub run($n) { my $k = $n; my sub f($x) { $x * $k }; my $t = 0; for ^300 -> $i { $t += f($i) }; $t }; say run(1), " ", run(2), " ", run(3);
+=== closure-writes-in-sink
+my $n = 0; sub bump($x) { $n += $x }; for ^300 -> $i { bump($i) }; say $n;
+=== closure-writes-value-taken
+my $n = 0; sub nx($x) { $n = $n + $x; $n }; my $t = 0; for ^300 -> $i { $t += nx($i) }; say "$t $n";
+=== closure-writes-beside-a-read
+my $n = 1; sub nx() { $n = $n + 1; $n }; my $t = 0; for ^300 -> $i { $t += $n * nx() }; say "$t $n";
+=== closure-writes-its-argument
+my $n = 0; my $t = 0; sub w($x) { $n = 7; $t += $x }; for ^300 -> $i { $n = $i; w($n) }; say "$t $n";
+=== closure-writes-nested
+my $n = 0; sub a(Str $s) { $n += $s.chars }; sub b(Str $s) { a($s); a("zz") }; for ^300 -> $i { b("abc") }; say $n;
+=== closure-writes-nested-value
+my $n = 0; sub a(Str $s) { $n += 1; $s.chars }; sub b(Str $s) { a($s) + $n }; my $t = 0; for ^300 -> $i { $t += b("abc") }; say "$t $n";
+=== closure-type-changes
+my $k = 3; sub f($x) { $x ~ $k }; my $s = ""; for ^300 -> $i { $s = f("a") }; say $s; $k = "str"; for ^300 -> $i { $s = f("b") }; say $s;
+=== array-parameter
+sub f(@a, $i) { @a[$i] + @a.elems }; my @x = 1..10; my $t = 0; for ^300 -> $i { $t += f(@x, $i % 10) }; say $t;
+=== array-parameter-pushes
+sub f(@a, $i) { @a.push($i) }; my @x; for ^300 -> $i { f(@x, $i) }; say @x.elems, " ", @x[299];
+=== array-parameter-stores
+sub f(@a, $i) { @a[$i] = $i * 2 }; my @x = 0 xx 10; for ^300 -> $i { f(@x, $i % 10) }; say @x;
+=== array-parameter-nested
+sub g(@b, $i) { @b[$i] }; sub f(@a, $i) { g(@a, $i) + 1 }; my @b = 100, 200; my @x = 5, 6; my $t = 0; for ^300 -> $i { $t += f(@x, $i % 2) + g(@b, 0) }; say $t;
+=== array-parameter-under-two-names
+sub f(@a, @b, $i) { @a[0] = $i; @b[0] }; my @x = 1, 2; my $t = 0; for ^300 -> $i { $t += f(@x, @x, $i) }; say $t;
+=== array-parameter-of-an-outer
+my @x = 1, 2, 3; sub f(@a) { @x.push(4); @a.elems }; my $t = 0; for ^300 -> $i { $t += f(@x) }; say $t;
+=== array-parameter-typed
+sub f(Int @a, $i) { @a[$i] }; my Int @x = 1, 2, 3; my $t = 0; for ^300 -> $i { $t += f(@x, $i % 3) }; say $t;
+=== array-given-a-list
+sub f(@a) { @a.elems }; my $t = 0; for ^300 -> $i { $t += f((1, 2, 3)) + f([1, 2]) }; say $t;
+=== hash-parameter
+sub f(%h, $k) { %h{$k} + %h.elems }; my %x = a => 1, b => 2; my $t = 0; for ^300 -> $i { $t += f(%x, $i %% 2 ?? "a" !! "b") }; say $t;
+=== hash-parameter-writes
+sub f(%h, $k) { %h{$k}++ }; my %x; for ^300 -> $i { f(%x, $i % 5) }; say %x.sort.map({ .key ~ "=" ~ .value }).join(",");
+=== element-beside-a-writing-call
+my @a = 1, 2, 3; sub w($i) { @a[0] = $i; 1 }; my $t = 0; for ^300 -> $i { $t += @a[0] * 10 + w($i) }; say $t;
+=== element-given-with-a-writing-call
+my @a = 1, 2, 3; sub w($i) { @a[0] = $i; 1 }; sub two($x, $y) { $x * 10 + $y }; my $t = 0; for ^300 -> $i { $t += two(@a[0], w($i)) }; say $t;
+=== element-store-of-a-pushing-call
+my @a = 0; sub p($i) { @a.push($i); $i }; for ^300 -> $i { @a[@a.elems] = p($i) }; say @a.elems, " ", @a[*-1];
+=== pop-into-an-element
+my @a = ^400; for ^300 -> $i { @a[0] = @a.pop }; say @a.elems, " ", @a[0];
+=== pop-the-last-into-itself
+my @a = 1, 2; my @o; for ^50 -> $i { @a = 5, 6; @a[1] = @a.pop; @o.push(@a.elems) }; say @o.sum;
+=== pop-into-another-name
+my @a = ^400; my @b := @a; for ^300 -> $i { @a[0] = @b.pop }; say @a.elems, " ", @a[0];
+=== pop-empties
+my @a = ^100; my $t = 0; try { for ^300 -> $i { my $x = @a.pop; $t += $x } }; say $t; say $! ?? "died" !! "lived"; say @a.elems;
+=== pop-of-mixed
+my @a = 1, 2.5, 3, "x", 5; my $s = ""; for ^5 -> $i { $s ~= @a.pop ~ "," }; say $s;
+=== pop-strings
+my @a = (^200).map(~*); my $s = 0; for ^200 -> $i { $s += @a.pop.chars }; say $s, " ", @a.elems;
+=== pop-after-a-late-bail
+my @a = 1; my $t = 0; my $big = 1; for ^70 -> $i { @a.push($i); @a.push($i + 1); $t += @a.pop; $big = $big * 2 }; say @a.elems, " ", @a[*-1], " $t $big";
+=== pop-many-then-bail
+my @a = ^5000; my $b = 1; my $t = 0; for ^4000 -> $i { $t += @a.pop; $b = $i < 3900 ?? 1 !! $b * 3 }; say @a.elems, " ", @a[*-1], " $t $b";
+=== stack-class
+class S { has @!a; method push($x) { @!a.push($x) }; method pop { @!a.pop }; method n { @!a.elems } }; my $s = S.new; my $t = 0; for ^300 -> $i { $s.push($i); $s.push($i * 2); $t += $s.pop }; say $t, " ", $s.n;
+=== stack-class-two-objects
+class S { has @!a; method push($x) { @!a.push($x) }; method pop { @!a.pop }; method n { @!a.elems } }; my $s = S.new; my $r = S.new; my $q = $s; my $t = 0; for ^300 -> $i { $s.push($i); $r.push($i * 2); $q.push(1); $t += $s.pop + $r.pop }; say $t, " ", $s.n, " ", $r.n;
+=== stack-class-typed
+class S { has Int @!a; method push($x) { @!a.push($x) }; method n { @!a.elems } }; my $s = S.new; for ^300 -> $i { $s.push($i) }; say $s.n; try { $s.push("x") }; say $! ?? "died" !! "lived";
+=== counter-hash-attribute
+class C { has %!c; method add($k) { %!c{$k}++ }; method get($k) { %!c{$k} } }; my $c = C.new; for ^300 -> $i { $c.add("k" ~ $i % 3) }; say $c.get("k0"), $c.get("k1"), $c.get("k2");
+=== attribute-element-beside-a-writing-call
+class S { has @!a = 1, 2; method w($i) { @!a[0] = $i; 1 }; method m($i) { @!a[0] * 10 + self.w($i) } }; my $s = S.new; my $t = 0; for ^300 -> $i { $t += $s.m($i) }; say $t;
+=== scalar-and-array-attribute-of-one-name
+class S { has $!a = 7; has @!a = 1, 2; method m($i) { @!a[$i] + $!a } }; my $s = S.new; my $t = 0; for ^300 -> $i { $t += $s.m($i % 2) }; say $t;
+=== named-default
+sub f($x, :$by = 2) { $x * $by }; my $t = 0; for ^300 -> $i { $t += f($i) + f($i, by => 3) + f($i, :by(4)) }; say $t;
+=== named-first
+sub f($x, :$by = 2) { $x * $by }; my $t = 0; for ^300 -> $i { $t += f(:by($i), 5) }; say $t;
+=== named-short
+sub f($x, :$by) { $x * $by }; my $by = 9; my $t = 0; for ^300 -> $i { $t += f($i, :$by) }; say $t;
+=== named-missing
+sub f($x, :$by) { $by.defined ?? 1 !! $x }; my $t = 0; for ^300 -> $i { $t += f($i) }; say $t;
+=== named-unknown
+sub f($x, :$by = 1) { $x }; my $t = 0; try { for ^300 -> $i { $t += f($i, :zz(1)) } }; say $t; say $! ?? "died" !! "lived";
+=== named-typed
+sub f($x, Int :$by = 2) { $x * $by }; my $t = 0; try { for ^300 -> $i { $t += f($i, by => "3") } }; say $t; say $! ?? "died" !! "lived";
+=== named-alias
+sub f($x, :width($w) = 2) { $x * $w }; my $t = 0; for ^300 -> $i { $t += f($i, width => 3) + f($i) }; say $t;
+=== named-required
+sub f($x, :$by!) { $x * $by }; my $t = 0; try { for ^300 -> $i { $t += f($i) } }; say $t; say $! ?? "died" !! "lived";
+=== named-method
+class K { method m($x, :$by = 2) { $x * $by } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) + $k.m($i, :by(5)) + $k.m($i, :zz(1)) }; say $t;
+=== default-positional
+sub f($x, $y = 10) { $x + $y }; my $t = 0; for ^300 -> $i { $t += f($i) + f($i, 1) }; say $t;
+=== default-reads-a-parameter
+sub f($x, $y = $x * 2, $z = $y + 1) { $x + $y + $z }; my $t = 0; for ^300 -> $i { $t += f($i) + f($i, 1) }; say $t;
+=== default-reads-an-outer
+my $d = 4; sub f($x, $y = $d) { $x + $y }; my $t = 0; { my $d = 1000; for ^300 -> $i { $t += f($i) } }; say $t;
+=== default-calls
+sub g($s) { $s.chars }; sub f($x, $y = g($x)) { $y * 2 }; my $t = 0; for ^300 -> $i { $t += f("a" ~ $i) }; say $t;
+=== default-optional
+sub f($x, $y?) { $y.defined ?? $x + $y !! $x }; my $t = 0; for ^300 -> $i { $t += f($i) + f($i, 1) }; say $t;
+=== default-same-name-outside
+my $x = 100; sub f($a, $x = $x) { $a }; my $t = 0; for ^300 -> $i { $t += f($i, 1) }; say $t;
+=== arguments-out-of-order-with-effects
+my $s = ""; sub e($x) { $s ~= $x; 1 }; sub f($a, :$n = 0, :$m = 0) { $a + $n + $m }; my $t = 0; for ^30 -> $i { $t += f(e("a"), m => e("b"), n => e("c")) }; say $t, $s.substr(0, 9);
+=== too-many-arguments
+sub f($x) { $x }; my $t = 0; my &g = &f; try { for ^300 -> $i { $t += g($i, "a") } }; say $t; say $! ?? "died" !! "lived";
+=== object-argument
+class P { has $.x }; sub f($p, $n) { $p.x + $n }; my $p = P.new(x => 5); my $t = 0; for ^300 -> $i { $t += f($p, $i) }; say $t;
+=== object-argument-made-there
+class P { has $.x }; sub f($p) { $p.x * 2 }; my $t = 0; for ^300 -> $i { $t += f(P.new(x => $i)) }; say $t;
+=== object-argument-written
+class P { has $.x is rw }; sub f($p) { $p.x = $p.x + 1 }; my $p = P.new(x => 0); for ^300 -> $i { f($p) }; say $p.x;
+=== object-argument-typed
+class P { has $.x }; class Q is P { }; sub f(P $p) { $p.x }; my $q = Q.new(x => 3); my $t = 0; for ^300 -> $i { $t += f($q) }; say $t;
+=== multi-literal-recursion
+multi fact(0) { 1 }; multi fact(Int $n) { $n * fact($n - 1) }; my $t = 0; for ^300 -> $i { $t += fact($i % 12) }; say $t; say fact(25);
+=== multi-literals-fib
+multi fib(0) { 0 }; multi fib(1) { 1 }; multi fib(Int $n) { fib($n - 1) + fib($n - 2) }; say fib(20); my $t = 0; for ^20 -> $i { $t += fib($i) }; say $t;
+=== multi-where-recursion
+multi c(Int $n where * %% 2) { $n == 0 ?? 0 !! 1 + c($n div 2) }; multi c(Int $n) { $n == 1 ?? 0 !! 1 + c(3 * $n + 1) }; my $t = 0; for 1..200 -> $i { $t += c($i) }; say $t;
+=== multi-where-overlap
+multi f(Int $n where * > 10) { 1 }; multi f(Int $n where * > 5) { 2 }; multi f(Int $n) { 3 }; my $t = 0; for ^300 -> $i { $t = $t * 3 % 1009 + f($i % 20) }; say $t;
+=== multi-where-overlap-reversed
+multi f(Int $n) { 3 }; multi f(Int $n where * > 5) { 2 }; multi f(Int $n where * > 10) { 1 }; my $t = 0; for ^300 -> $i { $t = $t * 3 % 1009 + f($i % 20) }; say $t;
+=== multi-where-block
+multi f(Int $n where { $_ > 3 && $_ < 9 }) { $n }; multi f(Int $n) { 100 }; my $t = 0; for ^300 -> $i { $t += f($i % 12) }; say $t;
+=== multi-where-reads-an-outer
+my $lim = 5; multi f(Int $n where * > $lim) { 1 }; multi f(Int $n) { 10 }; my $t = 0; for ^300 -> $i { $t += f($i % 12) }; say $t; $lim = 8; for ^300 -> $i { $t += f($i % 12) }; say $t;
+=== multi-where-reads-a-parameter
+multi f(Int $a, Int $b where * > $a) { 1 }; multi f(Int $a, Int $b) { 10 }; my $t = 0; for ^300 -> $i { $t += f($i % 7, $i % 5) }; say $t;
+=== multi-where-no-candidate
+multi f(Int $n where * < 50) { $n }; my $t = 0; try { for ^300 -> $i { $t += f($i) } }; say $t; say $!.^name;
+=== multi-literal-ambiguous
+multi f(1, Int $b) { 1 }; multi f(Int $a, 1) { 2 }; multi f(Int $a, Int $b) { 3 }; my $t = 0; try { for ^300 -> $i { $t += f($i, 2) + f($i + 2, 1) } }; say $t; say f(2, 1), f(1, 2);
+=== multi-literal-string
+multi f("a") { 1 }; multi f("b") { 2 }; multi f(Str $s) { $s.chars * 10 }; my $t = 0; for ^300 -> $i { $t += f($i %% 3 ?? "a" !! $i %% 2 ?? "b" !! "cc") }; say $t;
+=== multi-where-method
+class K { multi method m(Int $x where * > 2) { $x }; multi method m(0) { 50 }; multi method m(Int $x) { 0 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i % 6) }; say $t;
+=== multi-returns-differ
+multi f(0) { "zero" }; multi f(Int $n) { $n }; my $s = ""; for ^30 -> $i { $s ~= f($i % 3) }; say $s;
+=== multi-by-arity-recursion
+multi s(Int $n) { s($n, 0) }; multi s(Int $n, Int $a) { $n == 0 ?? $a !! s($n - 1, $a + $n) }; my $t = 0; for ^100 -> $i { $t += s($i) }; say $t;
+=== multi-overflow
+multi p(0) { 1 }; multi p(Int $n) { 3 * p($n - 1) }; say p(60); my $t = 0; for ^50 -> $i { $t += p($i) }; say $t;
+=== multi-given-another-type
+multi f(0) { 1 }; multi f(Int $n) { 2 }; multi f(Str $n) { 3 }; multi f($n) { 4 }; say (f(0), f(1), f("0"), f(0.0), f(0e0), f(True)).join(",");
+=== multi-wrapped
+multi f(0) { 1 }; multi f(Int $n) { 2 }; my $t = 0; for ^100 -> $i { $t += f($i) }; &f.wrap(-> $n { 1000 + callsame }); $t += f(3); say $t;
+=== multi-deep-recursion
+multi d(0) { 0 }; multi d(Int $n) { 1 + d($n - 1) }; say d(900);
+=== multi-candidate-added
+multi f(Int $n) { 1 }; my $t = 0; for ^2 -> $r { for ^300 -> $i { $t += f($i) } }; use MONKEY; say $t; EVAL 'multi f(Int $n where * > 5) { 7 }; my $u = 0; for ^300 -> $i { $u += f($i) }; say $u';
+=== rw-nested
+sub inc($x is rw) { $x = $x + 1 }; sub two($y is rw) { inc($y); inc($y) }; my $n = 0; for ^300 -> $i { two($n) }; say $n;
+=== rw-and-outer
+my $n = 0; sub f($x is rw) { $x = $x + 1; $n = $n + 10 }; for ^300 -> $i { f($n) }; say $n;
+=== if-with-writing-bodies
+my @log; my $n = 0; sub f($x) { if $x %% 3 { @log.push($x) }; if $x > 200 { $n += $x } }; for ^300 -> $i { f($i) }; say @log.elems, " $n";
+=== early-return
+sub f(Str $s, $n) { return 0 if $n < 3; return $s.chars if $n < 6; $n }; sub g(Str $s, $n) { f($s, $n) + f("abcd", $n + 1) }; my $t = 0; for ^300 -> $i { $t += g("ab", $i % 10) }; say $t;
+=== two-names-loop-reads-body-writes
+my @a = 1, 2, 3; my @b := @a; sub w($i) { @a[0] = $i; 1 }; my $t = 0; for ^300 -> $i { $t += @b[0] * 10 + w($i) }; say $t;
+=== two-names-the-body-binds
+my @a = 1, 2, 3; sub mk() { my @c := @a; sub ($i) { @c.push($i); @c.elems } }; my &g = mk; my $t = 0; for ^300 -> $i { $t += g($i) + @a.elems }; say $t;
+=== two-names-hash
+my %a = x => 1; my %b := %a; sub w($i) { %a<x> = $i; 1 }; my $t = 0; for ^300 -> $i { $t += %b<x> * 10 + w($i) }; say $t;
+=== two-names-from-a-later-entry
+sub run(@a, @b) { my sub w($i) { @a[0] = $i; 1 }; my $t = 0; for ^300 -> $i { $t += @b[0] * 10 + w($i) }; $t }; my @x = 1, 2; my @y = 3, 4; say run(@x, @y); say run(@x, @x);
+=== where-of-a-subset-type
+subset Pos of Int where * > 0; multi f(Pos $n) { 1 }; multi f(Int $n) { 10 }; my $t = 0; for ^300 -> $i { $t += f($i - 150) }; say $t;
+=== where-a-bare-value
+multi f(Int $n where 3) { 1 }; multi f(Int $n) { 10 }; my $t = 0; for ^300 -> $i { $t += f($i % 5) }; say $t;
+=== where-a-range
+multi f(Int $n where 2..3) { 1 }; multi f(Int $n) { 10 }; my $t = 0; for ^300 -> $i { $t += f($i % 5) }; say $t;
+=== where-calls
+sub ok($x) { $x > 2 }; multi f(Int $n where { ok($_) }) { 1 }; multi f(Int $n) { 10 }; my $t = 0; for ^300 -> $i { $t += f($i % 5) }; say $t;
+=== where-num-and-str
+multi f(Num $n where * > 1.5e0) { 1 }; multi f(Num $n) { 10 }; multi f(Str $s where * eq "a") { 100 }; multi f(Str $s) { 1000 }; my $t = 0; for ^300 -> $i { $t += f($i * 1e-2) + f($i %% 2 ?? "a" !! "b") }; say $t;
+=== where-division-by-zero
+multi f(Int $n where { 10 % $_ == 0 }) { 1 }; multi f(Int $n) { 10 }; my $t = 0; try { for ^100 -> $i { $t += f(99 - $i) } }; say $t; say $! ?? "died" !! "lived";
+=== literal-negative
+multi f(-1) { 1 }; multi f(Int $n) { 10 }; my $t = 0; for ^300 -> $i { $t += f($i % 5 - 2) }; say $t;
+=== multi-slurpy-beside
+multi f(0) { 1 }; multi f(Int $n) { 2 }; multi f(*@a) { 3 }; my $t = 0; for ^300 -> $i { $t += f($i % 3) }; say $t;
+=== multi-default-beside
+multi f(Int $n, Int $m = 5) { $n + $m }; multi f(0) { 1000 }; my $t = 0; for ^300 -> $i { $t += f($i % 3) }; say $t;
+=== multi-writes-an-outer-in-its-body
+my $c = 0; multi f(0) { $c += 1 }; multi f(Int $n) { $c += 10 }; for ^300 -> $i { f($i % 3) }; say $c;
+=== multi-of-two-scopes
+multi f(Int $n where * > 100) { 1 }; { multi f(Int $n) { 5 }; my $t = 0; for ^300 -> $i { $t += f($i) }; say $t }
+=== multi-is-copy
+multi f(Int $n is copy where * > 3) { $n = $n + 1; $n }; multi f(Int $n) { 0 }; my $t = 0; for ^300 -> $i { $t += f($i % 7) }; say $t;
+=== multi-return-type
+multi f(Int $n where * > 3 --> Int) { $n }; multi f(Int $n --> Str) { "x" }; my $s = ""; for ^30 -> $i { $s ~= f($i % 7) }; say $s;
+=== multi-return-type-fails
+multi f(0 --> Str) { 5 }; multi f(Int $n --> Int) { $n }; my $t = 0; try { for ^30 -> $i { $t += f(29 - $i) } }; say $t; say $! ?? "died" !! "lived";
+=== sub-of-a-loop-variable
+my $t = 0; for ^300 -> $i { my $m = $i * 2; my sub f($x) { $x + $m }; $t += f(1) }; say $t;
+=== argument-changed-in-the-body
+my @s = "a", "b"; sub f($x) { @s[0] = "zz"; $x }; my $r = ""; for ^10 -> $i { @s[0] = "a$i"; $r ~= f(@s[0]) }; say $r;
