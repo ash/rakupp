@@ -14,6 +14,9 @@
 # `--cpp`: under it the test passes without running.
 unless $*RAKU.compiler.name eq 'Raku++' { say 'PASS'; exit 0 }
 
+# (t/jit runs this file with the kernels off, which --cpp and --exe would obey)
+%*ENV<RAKUPP_NO_KERNELS>:delete;
+
 my %prog =
     mandel => q:to/END/,
         my $count = 0; my $n = 0;
