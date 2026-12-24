@@ -19,6 +19,7 @@
       * -Uninstall removes the prefix and restores the PATH it found
       * a release without the archive is named, with one that has it, and a
         version that does not exist is called that
+      * `rakupp upgrade` replaces the install, run as rakupp.exe and as raku.exe
 
     It writes to HKCU\Environment and puts the value it found back at the end,
     so it is safe to run on a real machine -- but it is a machine-level change
@@ -197,6 +198,27 @@ try {
     ok ((Answer $raku2) -eq '42') 'the script-block form installs a working raku' (Answer $raku2)
     ok (Test-Path -LiteralPath (Join-Path $prefix2 'install-windows.ps1')) 'it leaves a copy of itself with no file to copy from'
     ok ((Get-RawUserPath) -eq $want) '-NoPath left the user PATH alone' (Get-RawUserPath)
+
+    # ---- rakupp upgrade ----------------------------------------------------
+    # For real, over the network, with the tool inside the engine under test:
+    # it goes "up" to a published release. The running .exe is in the bin\ that
+    # is replaced, under either name, which only Windows minds.
+    $exe2  = Join-Path $prefix2 'bin\rakupp.exe'
+    $note2 = Join-Path $prefix2 'rakupp-install.json'
+    foreach ($name in @('rakupp', 'raku')) {
+        $rc = Invoke-Installer @{ Archive = $Archive; Dir = $prefix2; RakuAlias = $true; NoPath = $true; Yes = $true }
+        $r  = Get-Content -Raw -LiteralPath $note2 | ConvertFrom-Json
+        ok ($r.asset -eq (Split-Path $Archive -Leaf) -and $r.raku_symlink -eq $true) 'the install left a receipt' ($r | Out-String)
+        $before = (Get-FileHash -LiteralPath $exe2).Hash
+        $out = (& (Join-Path $prefix2 "bin\$name.exe") upgrade --version v5.13.0 --force 2>&1 | Out-String)
+        ok ($LASTEXITCODE -eq 0) "$name upgrade exits 0" $out
+        $after2 = (Get-FileHash -LiteralPath $exe2).Hash
+        ok ($after2 -ne $before) 'rakupp.exe is another file now' $out
+        ok ((& $exe2 --version | Out-String).StartsWith('Raku++ 5.13.0 ')) 'the release that was asked for' $out
+        ok ((Answer $raku2) -eq '42' -and (Get-FileHash -LiteralPath $raku2).Hash -eq $after2) 'the raku name is the new engine' $out
+        ok ((Get-Content -Raw -LiteralPath $note2 | ConvertFrom-Json).version -eq '5.13.0') 'the receipt has the new version'
+        ok (-not (Test-Path -LiteralPath (Join-Path $prefix2 '.rakupp-upgrade'))) 'no staging directory is left'
+    }
 
     # ---- a release that lacks the archive ----------------------------------
     # There will be no v99.0.0, so that one asks the real GitHub, and the 404

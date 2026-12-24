@@ -122,8 +122,15 @@ jobs:
           $out = (& $exe t.raku | Out-String).Trim()
           if ($out -ne 'primes to 100: 25') { Write-Host "::error::a program printed [$out]"; exit 1 }
 
+      # Windows upgrades itself from v5.14.0 on: before that the installer left
+      # no receipt and the tool could not replace the bin\ it was running from.
+      # t/windows/install.ps1 tries it on every build.
       - name: The release before it, then rakupp upgrade
         run: |
+          if ([version] $env:PREV.TrimStart('v') -lt [version] '5.14.0') {
+            Write-Host "::notice::$env:PREV cannot upgrade itself on Windows; not tried"
+            exit 0
+          }
           $dir = "$env:RUNNER_TEMP\before"
           & ([scriptblock]::Create((irm https://raku.online/install-windows.ps1))) -Version $env:PREV -Dir $dir -NoPath -Yes
           if ($LASTEXITCODE -ne 0) { exit 1 }

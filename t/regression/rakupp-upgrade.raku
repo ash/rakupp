@@ -125,13 +125,16 @@ if $lacking {
     my $web   = $tmp.add('web');
     my $asked = $tmp.add('asked');
     my $fake  = $tmp.add('fakebin');
+    my $served = $tmp.add('served');
+    $served.mkdir;
     $fake.mkdir;
-    $fake.add('curl').spurt(q:to/SH/.subst('WEB', $web.absolute, :g).subst('ASKED', $asked.absolute, :g));
+    $fake.add('curl').spurt(q:to/SH/.subst('WEB', $web.absolute, :g).subst('ASKED', $asked.absolute, :g).subst('SERVED', $served.absolute, :g));
         #!/bin/sh
-        fmt=
+        fmt= out=
         while [ $# -gt 0 ]; do
             case $1 in
-                -o|--proto|--max-time) shift ;;
+                -o) out=$2; shift ;;
+                --proto|--max-time) shift ;;
                 -w) fmt=$2; shift ;;
                 https://*) url=$1 ;;
             esac
@@ -139,6 +142,8 @@ if $lacking {
         done
         echo "$url" >> "ASKED"
         grep -qxF "$url" "WEB" || { echo "curl: (22) error: 404" >&2; exit 22; }
+        file=SERVED/${url##*/}
+        [ ! -f "$file" ] || [ "$out" = /dev/null ] || cp "$file" "$out"
         [ -z "$fmt" ] || printf 'https://github.com/ash/rakupp/releases/tag/v99.1.0'
         SH
     $fake.add('curl').chmod(0o755);
@@ -166,6 +171,44 @@ if $lacking {
     ($rc, $out) = upgrade($lacking, '--version', 'v99.1.0');
     check($rc != 0 && $out.contains('download failed') && !$out.contains('has no'),
           'no network is a failed download, not a missing archive', $out.trim);
+
+    # ---- the swap: bin/ goes file by file, the rest entry by entry ----------
+    # An archive whose engine does not run, then one whose engine does.
+    my $prefix = $tmp.add('lacking');
+    my $bin    = $prefix.add('bin');
+    sub publish($engine) {
+        my $pay = $tmp.add('pay');
+        rmtree($pay);
+        $pay.add('rakupp/bin').mkdir;
+        $pay.add('rakupp/lib').mkdir;
+        $pay.add('rakupp/lib/marker').spurt('new');
+        $engine($pay.add('rakupp/bin/rakupp'));
+        run 'tar', '-czf', $served.add($asset).absolute, '-C', $pay.absolute, 'rakupp';
+        use Digest::Native;
+        $served.add("$asset.sha256").spurt(sha256-hex($served.add($asset).slurp(:bin)));
+    }
+    sub leftovers() { $prefix.dir.map(*.basename).grep(*.starts-with('.rakupp')).join(' ') }
+    $web.spurt(($GH, "$GH/tag/v99.1.0", "$GH/download/v99.1.0/$asset",
+                "$GH/download/v99.1.0/$asset.sha256").join("\n") ~ "\n");
+    $prefix.add('lib').mkdir;
+    $prefix.add('lib/marker').spurt('old');
+    $bin.add('old-tool').spurt('old');
+
+    publish(-> $to { $to.spurt("#!/bin/sh\necho no\n"); $to.chmod(0o755) });
+    ($rc, $out) = upgrade($lacking, '--version', 'v99.1.0');
+    check($rc != 0 && $out.contains('the previous one is back'), 'an engine that does not run is refused', $out.trim);
+    check($bin.add('old-tool').e && $prefix.add('lib/marker').slurp eq 'old', 'and everything is back');
+    check((run $lacking.absolute, '-e', 'print 42', :out).out.slurp(:close) eq '42', 'and the old engine runs');
+    check(leftovers() eq '', 'and nothing is left behind', leftovers());
+
+    publish(-> $to { run 'cp', '-p', $rakupp, $to.absolute });
+    ($rc, $out) = upgrade($lacking, '--version', 'v99.1.0');
+    check($rc == 0, 'an engine that runs is installed', $out.trim);
+    check($prefix.add('lib/marker').slurp eq 'new', 'with its lib/');
+    check(!$bin.add('old-tool').e, 'and what only the old bin/ had is gone');
+    check($bin.add('raku++').l, 'and raku++ is made');
+    check($prefix.add('rakupp-install.json').slurp.contains('99.1.0'), 'and the receipt says so');
+    check(leftovers() eq '', 'with nothing left behind', leftovers());
 }
 
 # ---- no receipt: refuse, and say what WOULD work ---------------------------

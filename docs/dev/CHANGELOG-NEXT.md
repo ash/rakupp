@@ -42,6 +42,11 @@ here.*
   a second time, and a release published in between was installed under the
   older one's number. A failed upgrade no longer leaves `.rakupp-upgrade` in
   the prefix.
+- **`rakupp upgrade` works on Windows.** It refused every install there,
+  because `install-windows.ps1` left no record for it to read. An install from
+  before this release needs its last re-run of the one-liner:
+
+      irm https://raku.online/install-windows.ps1 | iex
 
 ### Tools
 

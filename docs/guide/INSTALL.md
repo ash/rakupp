@@ -309,7 +309,9 @@ overwriting it:
 
 | Where it came from | What updates it |
 |---|---|
-| the one-liner, either platform | `rakupp upgrade`, or re-run the one-liner |
+| the one-liner, macOS, Linux and the BSDs | `rakupp upgrade`, or re-run the one-liner |
+| the one-liner, Windows | re-run the one-liner; from v5.14.0 on, also `rakupp upgrade` |
+| the Windows wizard | the new release's wizard |
 | Homebrew | `brew upgrade rakupp` |
 | the `.deb` | the new release's `.deb`, through `sudo apt install ./…` again |
 | Nix | `nix profile upgrade --no-write-lock-file rakupp` |

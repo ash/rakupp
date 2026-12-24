@@ -542,6 +542,22 @@ function Invoke-RakuppInstall {
         Say "installed the name raku ($aliasHow)"
     }
 
+    # ---- the receipt -------------------------------------------------------
+    # `rakupp upgrade` replaces only an install that has one, and takes from it
+    # which archive to fetch. tools/install.sh writes the same file. The raku
+    # name is recorded as what is THERE: with -NoRakuAlias an earlier one stays.
+    # No BOM, which Set-Content -Encoding UTF8 adds in Windows PowerShell.
+    $receipt = [ordered] @{
+        installed_by = 'install-windows.ps1'
+        version      = [regex]::Match($ver, '[0-9]+(\.[0-9]+)+').Value
+        asset        = [System.IO.Path]::GetFileName($zip)
+        prefix       = $Dir
+        repo         = $Repo
+        raku_symlink = [bool] (Test-Path -LiteralPath $Alias)
+        installed_at = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+    }
+    [System.IO.File]::WriteAllText((Join-Path $Dir 'rakupp-install.json'), ($receipt | ConvertTo-Json) + "`n")
+
     # ---- PATH --------------------------------------------------------------
     $pathState = 'not changed (-NoPath)'
     if (-not $NoPath) {
