@@ -6,6 +6,7 @@
 #include "AstSerial.h"
 #include <functional>
 #include <memory>
+#include <optional>
 #include <climits>
 #include <cmath>
 #include <cstdio>
