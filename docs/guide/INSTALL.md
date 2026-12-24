@@ -169,7 +169,7 @@ sudo /opt/rakupp/bin/rakupp install --to=site JSON::Fast
 The full path because `sudo` does not read the user's `PATH`. A plain `sudo
 rakupp install Foo` writes root's own `~/.raku`, which no other account
 searches. A user can still install a module into their own `~/.raku`, and
-their copy wins. The site store and `--to=site` arrived after v5.12.0; on
+their copy wins. The site store and `--to=site` are new in v5.13.0; on
 v5.12.0 and older, `--to=site` is a directory named `site`. More in
 [installing for every user](CLI.md#installing-for-every-user).
 
@@ -444,7 +444,7 @@ docker run --rm -v "$PWD:/work" ghcr.io/ash/rakupp script.raku
 echo 'say 1 + 2' | docker run --rm -i ghcr.io/ash/rakupp
 ```
 
-The tags are `latest`, the version (`5.12.0`) and the minor (`5.12`). The image
+The tags are `latest`, the version (`5.13.0`) and the minor (`5.13`). The image
 is the release archive for its architecture, checked against the published
 SHA-256 and unpacked into `/opt/rakupp` on `debian:bookworm-slim`, with the
 names `raku++` and `raku` beside `rakupp`. Nothing in it is built separately,

@@ -13,19 +13,19 @@ WebAssembly, no server required. It is not a fork of Rakudo and shares no code
 with it; it targets the *language*, measured against
 [**Roast**](https://github.com/Raku/roast), the official Raku test suite.
 
-**Status:** the current release is **v5.12.0** (2026-12-09).
+**Status:** the current release is **v5.13.0** (2026-12-24).
 
-| | v5.12.0 | Measured on |
+| | v5.13.0 | Measured on |
 |---|---:|---|
-| Roast files fully passing, of 1,425* | **1,425** | v5.12.0 |
-| Roast tests, skip and todo left out* | **219,395 of 219,395** | v5.12.0 |
-| Local regression suite | **2,519** | v5.12.0 |
+| Roast files fully passing, of 1,425* | **1,425** | v5.13.0 |
+| Roast tests, skip and todo left out* | **219,402 of 219,402** | v5.13.0 |
+| Local regression suite | **2,553** | v5.13.0 |
 | Official documentation examples byte-identical on both engines | **1,006** | v5.0.0 |
 | Module battery, each against its own suite | **44 of 59** | v5.3.0 |
 | [Ecosystem](https://raku.online/modules/ecosystem/) distributions passing their own tests | **1,182 of 2,584** | v5.9.0 |
 
-\* At Roast `cf28a323c`. Four files fail tests added to Roast since
-([CHANGELOG](CHANGELOG.md)).
+\* At Roast `f0516eb8a` (2026-11-27). What is new in this release is in the
+[CHANGELOG](CHANGELOG.md).
 
 See also [how the tests are counted](docs/status/COUNTING.md) and the
 [performance charts](https://raku.online/spec/dashboard/). Next is v6, which is
