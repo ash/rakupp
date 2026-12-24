@@ -235,6 +235,62 @@ try {
     $SelfText = [string] $sb
 } catch { }
 
+# Asks for an address; answers the HTTP status, 0 when nobody answered.
+function Get-HttpStatus ([string] $url) {
+    try { return [int] (Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing).StatusCode }
+    catch {
+        $r = $null
+        try { $r = $_.Exception.Response } catch { }
+        if ($r) { return [int] $r.StatusCode }
+        return 0
+    }
+}
+
+# The download failed. When GitHub says there is no such file, say that, and
+# name a release that has it. Anything else is the network's doing and gets the
+# plain message. tools/install.sh's download_failed is the same thing.
+function Get-DownloadAdvice ([string] $url, [string] $tag, [string] $why) {
+    $releases = "https://github.com/$Repo/releases"
+    if ((Get-HttpStatus $url) -ne 404) { return "download failed: $why" }
+
+    if ($tag -and (Get-HttpStatus "$releases/tag/$tag") -eq 404) {
+        return "there is no release $tag. The releases are listed at`n    $releases"
+    }
+    if (-not $tag) {
+        # Where /releases/latest lands names the tag. Windows PowerShell and
+        # PowerShell 7 keep that address in different places.
+        try {
+            $b = (Invoke-WebRequest -Uri "$releases/latest" -Method Head -UseBasicParsing).BaseResponse
+            $u = ''
+            if ($b.PSObject.Properties['ResponseUri']) { $u = [string] $b.ResponseUri }
+            elseif ($b.RequestMessage) { $u = [string] $b.RequestMessage.RequestUri }
+            if ($u -match '/releases/tag/([^/]+)$') { $tag = $Matches[1] }
+        } catch { }
+    }
+    $named = $tag
+    if (-not $named) { $named = 'the latest release' }
+    $m = "$named has no $Asset.`n    It may still be on its way."
+
+    # The newest release that does have it, from the releases feed.
+    try {
+        $feed = (Invoke-WebRequest -Uri "$releases.atom" -UseBasicParsing).Content
+        # Windows PowerShell hands back bytes for a type it does not call text.
+        if ($feed -is [byte[]]) { $feed = [Text.Encoding]::UTF8.GetString($feed) }
+        $n = 0
+        foreach ($hit in [regex]::Matches($feed, 'releases/tag/(v[0-9][0-9.]*)"')) {
+            $old = $hit.Groups[1].Value
+            if ($old -eq $tag) { continue }
+            $n++
+            if ($n -gt 3) { break }
+            if ((Get-HttpStatus "$releases/download/$old/$Asset") -eq 200) {
+                return "$m To install $old, which has it:`n" +
+                    "        & ([scriptblock]::Create((irm https://raku.online/install-windows.ps1))) -Version $old"
+            }
+        }
+    } catch { }
+    return "$m The releases are listed at`n    $releases"
+}
+
 function Invoke-RakuppInstall {
     [CmdletBinding()]
     param(
@@ -344,6 +400,7 @@ function Invoke-RakuppInstall {
         else {
             # The /releases/latest/download/ and /releases/download/<tag>/
             # redirects need no API call: no token, no 60-per-hour rate limit.
+            $tag = ''
             if ($Version) {
                 $tag = $Version.Trim()
                 if ($tag -notmatch '^v') { $tag = "v$tag" }
@@ -361,7 +418,7 @@ function Invoke-RakuppInstall {
             $zip = Join-Path $tmp $Asset
             Say "downloading $url"
             try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing }
-            catch { Fail "download failed: $($_.Exception.Message)" }
+            catch { Fail (Get-DownloadAdvice $url $tag $_.Exception.Message) }
 
             if ($SkipChecksum) { Note 'checksum not verified (-SkipChecksum)' }
             else {

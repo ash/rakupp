@@ -25,6 +25,9 @@
 #     Nix, Guix or distribution rakupp is that package manager's business, and
 #     a refusal that exited 0 would let a script believe it had upgraded.
 #
+#  4. A MISSING ARCHIVE IS EXPLAINED, and the install stays as it was. A curl
+#     of our own on PATH plays GitHub for those rows.
+#
 # Contract: exit 0 + last line PASS.
 my @fail;
 my $rakupp = $*EXECUTABLE.absolute;
@@ -108,6 +111,61 @@ if $managed {
 }
 else {
     say '# skip: could not hard-link a fixture (a $TMPDIR on another filesystem?)';
+}
+
+# ---- a release that lacks this archive -------------------------------------
+# The curl here knows the addresses in $web and answers 404 (exit 22) to every
+# other. It also writes down what it was asked for: the download has to come
+# from the tag the tool was told about, not from latest/download.
+my $lacking = $*DISTRO.is-win ?? Nil
+    !! fixture('lacking', receipt => managed-receipt($tmp.add('lacking').absolute));
+if $lacking {
+    my $GH    = 'https://github.com/ash/rakupp/releases';
+    my $asset = 'rakupp-macos-universal.tar.gz';
+    my $web   = $tmp.add('web');
+    my $asked = $tmp.add('asked');
+    my $fake  = $tmp.add('fakebin');
+    $fake.mkdir;
+    $fake.add('curl').spurt(q:to/SH/.subst('WEB', $web.absolute, :g).subst('ASKED', $asked.absolute, :g));
+        #!/bin/sh
+        fmt=
+        while [ $# -gt 0 ]; do
+            case $1 in
+                -o|--proto|--max-time) shift ;;
+                -w) fmt=$2; shift ;;
+                https://*) url=$1 ;;
+            esac
+            shift
+        done
+        echo "$url" >> "ASKED"
+        grep -qxF "$url" "WEB" || { echo "curl: (22) error: 404" >&2; exit 22; }
+        [ -z "$fmt" ] || printf 'https://github.com/ash/rakupp/releases/tag/v99.1.0'
+        SH
+    $fake.add('curl').chmod(0o755);
+
+    my $old-path = %*ENV<PATH>;
+    %*ENV<PATH> = $fake.absolute ~ ':' ~ $old-path;
+    LEAVE %*ENV<PATH> = $old-path if $old-path;
+
+    $web.spurt(($GH, "$GH/latest", "$GH/tag/v99.1.0").join("\n") ~ "\n");
+    my ($rc, $out) = upgrade($lacking);
+    check($rc != 0, 'a release without the archive fails the upgrade', "exit $rc");
+    check($out.contains("v99.1.0 has no $asset"), 'and says what is missing', $out.trim);
+    check($out.contains("rakupp $running is still installed"), 'and that nothing changed', $out.trim);
+    check($asked.lines.first("$GH/download/v99.1.0/$asset").defined,
+          'the download is from the tag it was told about', $asked.slurp);
+    check(!$asked.slurp.contains('latest/download'), 'and not from latest/download', $asked.slurp);
+    check($lacking.e && !$tmp.add('lacking').add('.rakupp-upgrade').e,
+          'the engine is there and the staging directory is not');
+
+    ($rc, $out) = upgrade($lacking, '--version', 'v98.0.0');
+    check($rc != 0 && $out.contains('there is no release v98.0.0'),
+          'a version that does not exist is called that', $out.trim);
+
+    $web.spurt('');
+    ($rc, $out) = upgrade($lacking, '--version', 'v99.1.0');
+    check($rc != 0 && $out.contains('download failed') && !$out.contains('has no'),
+          'no network is a failed download, not a missing archive', $out.trim);
 }
 
 # ---- no receipt: refuse, and say what WOULD work ---------------------------

@@ -26,6 +26,9 @@
 #     and a glibc too old for the archive is named as the cause
 #   * an unsupported platform prints the source build and fails, rather than
 #     downloading something that cannot run
+#   * a release without this machine's archive is named, with the newest one
+#     that has it; a version that does not exist is called that; and a network
+#     that does not answer is not blamed on the release
 #   * a musl Linux (Alpine) is sent the musl archive and a glibc one the glibc
 #     archive -- each build fails to start on the other libc
 #
@@ -316,6 +319,56 @@ if grep -q 'riscv64 (musl)' "$ROOT/out5" && grep -q 'cmake' "$ROOT/out5"
     then ok 1 'and is told it is the musl build that is missing'
     else ok 0 'and is told it is the musl build that is missing' "$(head -3 "$ROOT/out5")"
 fi
+
+# ---- a release that lacks the archive --------------------------------------
+# A curl of our own plays GitHub: it knows the addresses in $ROOT/web, answers
+# 404 (exit 22) to every other, and says where /releases/latest leads. An
+# empty web is a machine with no network.
+GH=https://github.com/ash/rakupp/releases
+mkdir -p "$ROOT/webbin"
+cat > "$ROOT/webbin/uname" <<'EOT'
+#!/bin/sh
+case "$1" in -s) echo Darwin ;; -m) echo arm64 ;; esac
+EOT
+cat > "$ROOT/webbin/curl" <<EOT
+#!/bin/sh
+out= fmt=
+while [ \$# -gt 0 ]; do
+    case \$1 in
+        -o) out=\$2; shift ;;
+        -w) fmt=\$2; shift ;;
+        --proto|--max-time) shift ;;
+        https://*) url=\$1 ;;
+    esac
+    shift
+done
+grep -qxF "\$url" "$ROOT/web" || exit 22
+case \$url in *.atom) cat "$ROOT/feed" > "\$out" ;; esac
+[ -z "\$fmt" ] || printf '%s' "$GH/tag/v9.2.0"
+EOT
+chmod +x "$ROOT/webbin/uname" "$ROOT/webbin/curl"
+printf '<link href="%s"/>\n' "$GH/tag/v9.2.0" "$GH/tag/v9.2.0-rc1" "$GH/tag/v9.1.0" "$GH/tag/v9.0.0" > "$ROOT/feed"
+from_web() { # args... -> $ROOT/out9, RC
+    env -i HOME="$ROOT/home9" PATH="$ROOT/webbin:/usr/bin:/bin" TMPDIR="$ROOT" sh "$INSTALLER" \
+        --yes --no-path --dir "$ROOT/home9/.rakupp" "$@" > "$ROOT/out9" 2>&1 && RC=0 || RC=$?
+    sed 's/^/# /' < "$ROOT/out9"
+}
+says() { # text what
+    if [ "$RC" != 0 ] && grep -qF -- "$1" "$ROOT/out9"; then ok 1 "$2"; else ok 0 "$2" "exit $RC"; fi
+}
+MAC=rakupp-macos-universal.tar.gz
+printf '%s\n' "$GH" "$GH/latest" "$GH.atom" "$GH/tag/v9.2.0" "$GH/download/v9.0.0/$MAC" > "$ROOT/web"
+from_web
+says "v9.2.0 has no $MAC" 'a latest release without the archive is named'
+says 'sh -s -- --version v9.0.0' 'with the newest release that has it'
+[ -e "$ROOT/home9/.rakupp" ] && ok 0 'and nothing is installed' || ok 1 'and nothing is installed'
+from_web --version 9.2.0
+says "v9.2.0 has no $MAC" 'so is one asked for by name'
+from_web --version v99.0.0
+says 'there is no release v99.0.0' 'a version that does not exist is called that'
+: > "$ROOT/web"
+from_web
+says "download failed: $GH/latest/download/$MAC" 'no network is a failed download, not a missing archive'
 
 echo "1..$N"
 if [ "$BAD" -gt 0 ]; then echo "# $BAD of $N checks failed"; exit 1; fi

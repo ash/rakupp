@@ -17,6 +17,8 @@
         an installer that writes PATH back through
         [Environment]::GetEnvironmentVariable(...,'User') would silently expand
       * -Uninstall removes the prefix and restores the PATH it found
+      * a release without the archive is named, with one that has it, and a
+        version that does not exist is called that
 
     It writes to HKCU\Environment and puts the value it found back at the end,
     so it is safe to run on a real machine -- but it is a machine-level change
@@ -195,6 +197,37 @@ try {
     ok ((Answer $raku2) -eq '42') 'the script-block form installs a working raku' (Answer $raku2)
     ok (Test-Path -LiteralPath (Join-Path $prefix2 'install-windows.ps1')) 'it leaves a copy of itself with no file to copy from'
     ok ((Get-RawUserPath) -eq $want) '-NoPath left the user PATH alone' (Get-RawUserPath)
+
+    # ---- a release that lacks the archive ----------------------------------
+    # There will be no v99.0.0, so that one asks the real GitHub, and the 404
+    # is a real one in whichever PowerShell this is. *>&1 because the message
+    # goes to the host.
+    $out = (& $Installer -Version v99.0.0 -Dir $prefix2 -NoPath -Yes *>&1 | Out-String)
+    ok ($global:LASTEXITCODE -ne 0 -and $out.Contains('there is no release v99.0.0')) 'a version that does not exist is called that' $out
+
+    # Every release has the archive, so a release without it is played: a
+    # function wins over the cmdlet of the same name, in the installer too.
+    $gh = 'https://github.com/ash/rakupp/releases'
+    $global:RakuppGateWeb = @("$gh/latest", "$gh.atom", "$gh/tag/v9.2.0",
+                              "$gh/download/v9.0.0/rakupp-windows-x64.zip")
+    function global:Invoke-WebRequest {
+        param([string] $Uri, [string] $OutFile, [string] $Method, [switch] $UseBasicParsing)
+        if ($global:RakuppGateWeb -notcontains $Uri) {
+            $e = New-Object System.Exception 'The remote server returned an error: (404) Not Found.'
+            $e | Add-Member -NotePropertyName Response -NotePropertyValue ([pscustomobject] @{ StatusCode = 404 })
+            throw $e
+        }
+        $root = 'https://github.com/ash/rakupp/releases'
+        return [pscustomobject] @{
+            StatusCode   = 200
+            Content      = (@('v9.2.0', 'v9.1.0', 'v9.0.0') | ForEach-Object { "<link href=`"$root/tag/$_`"/>" }) -join "`n"
+            BaseResponse = [pscustomobject] @{ ResponseUri = "$root/tag/v9.2.0" }
+        }
+    }
+    try { $out = (& $Installer -Dir $prefix2 -NoPath -Yes *>&1 | Out-String) }
+    finally { Remove-Item function:global:Invoke-WebRequest -ErrorAction SilentlyContinue }
+    ok ($global:LASTEXITCODE -ne 0 -and $out.Contains('v9.2.0 has no rakupp-windows-x64.zip')) 'a release without the archive is named' $out
+    ok ($out.Contains('-Version v9.0.0')) 'with the newest release that has it' $out
 }
 finally {
     Set-RawUserPath $orig

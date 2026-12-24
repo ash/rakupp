@@ -195,6 +195,28 @@ sub fetch(Str $url, IO::Path $to --> Nil) {
     die "download failed: $url\n    {$err.trim}" unless $p.exitcode == 0 && $to.e;
 }
 
+# The archive did not come. When GitHub answers and says there is no such file,
+# that is worth a better sentence than curl's: a release can be missing one
+# platform's archive, and nothing on this machine is wrong or has changed.
+sub there-is(Str $url --> Bool) {
+    my $p = run 'curl', '-fsSIL', '--proto', '=https', '--max-time', '30',
+                '-o', ($*DISTRO.is-win ?? 'NUL' !! '/dev/null'), $url, :out, :err;
+    $p.out.slurp(:close);
+    $p.err.slurp(:close);
+    return $p.exitcode == 0;
+}
+
+sub why-no-archive(Str $url, Str $tag, Str $asset, Str $current --> Str) {
+    my $releases = "https://github.com/{REPO}/releases";
+    return Str if !there-is($releases) || there-is($url);
+    return "there is no release $tag. rakupp $current is still installed.\n"
+         ~ "    The releases are listed at $releases"
+        unless there-is("$releases/tag/$tag");
+    return "$tag has no $asset.\n"
+         ~ "    It may still be on its way. rakupp $current is still installed;\n"
+         ~ "    try again later.";
+}
+
 sub unpack(IO::Path $archive, IO::Path $into --> Nil) {
     $into.mkdir;
     # bsdtar reads a zip as happily as a tarball, and Windows has shipped it as
@@ -391,8 +413,10 @@ sub MAIN(
     # not a bug report: a backtrace through a tool they cannot edit, and did
     # not know was Raku, tells them nothing they can act on. The message is
     # what matters, and exit 1 is what a script reads.
+    my $stage;      # out here because `exit` below runs no LEAVE
     CATCH {
         default {
+            rmtree($stage);
             oops("rakupp upgrade: {.message}");
             exit 1;
         }
@@ -458,19 +482,24 @@ sub MAIN(
     die "no release archive for {$*KERNEL.name}/{$*KERNEL.hardware} — build from source instead"
         without $asset;
 
-    my $down = $version ?? "download/$tag" !! "latest/download";
-    my $url  = "https://github.com/{REPO}/releases/$down/$asset";
+    # From the tag it was told about, never from latest/download: that would ask
+    # GitHub a second time, and a release published in between would be
+    # installed under the name of the one before it.
+    my $url  = "https://github.com/{REPO}/releases/download/$tag/$asset";
 
     sweep-old($prefix);
 
-    my $stage = $prefix.add('.rakupp-upgrade');
+    $stage = $prefix.add('.rakupp-upgrade');
     rmtree($stage);
     $stage.mkdir;
     LEAVE rmtree($stage);
 
     step "downloading $url";
     my $archive = $stage.add($asset);
-    fetch($url, $archive);
+    unless try { fetch($url, $archive); True } {
+        my $why = $!.message;
+        die why-no-archive($url, $tag, $asset, $current) // $why;
+    }
 
     # The engine's own SHA-256 — no shasum, no sha256sum, no certutil, and so
     # nothing that can be missing on the machine being upgraded.

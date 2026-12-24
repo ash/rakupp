@@ -8,7 +8,7 @@ what changed, what it measured and how, with the commit — so the entry starts
 from this page. Move each item into CHANGELOG.md at the tag and delete it
 here.*
 
-*Covered so far: nothing since v5.13.0.*
+*Covered so far: the release and installer work of 24 December.*
 
 ---
 
@@ -23,6 +23,25 @@ here.*
 ### Behaves like Rakudo
 
 ### Platforms and packaging
+
+- **A release becomes public complete.** Every build used to attach its own
+  files, and the first to finish made the release the latest one. For v5.13.0
+  the install command then answered 404 on Linux for up to an hour and on macOS
+  for five. Now one job publishes when every file is there, and until then the
+  installers give the release before.
+- **The installers explain a missing archive.** `install.sh`,
+  `install-windows.ps1` and `rakupp upgrade` say which file the release lacks,
+  or that the version does not exist, where they printed curl's error. The two
+  installers name the newest release that has the file:
+
+      rakupp install: v5.14.0 has no rakupp-linux-x86_64.tar.gz.
+          It may still be on its way. To install v5.13.0, which has it:
+              curl -fsSL https://raku.online/install.sh | sh -s -- --version v5.13.0
+
+- `rakupp upgrade` downloads the release it announced. It asked for "latest"
+  a second time, and a release published in between was installed under the
+  older one's number. A failed upgrade no longer leaves `.rakupp-upgrade` in
+  the prefix.
 
 ### Tools
 

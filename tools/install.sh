@@ -239,6 +239,54 @@ fetch_to() { # url dest
     fi
 }
 
+# Is there anything at this address?
+there_is() { # url
+    if have curl; then
+        curl -fsSIL --proto '=https' --tlsv1.2 --max-time 30 -o /dev/null "$1" 2>/dev/null
+    else
+        wget -q --spider "$1" 2>/dev/null
+    fi
+}
+
+# The download failed. When GitHub answers and the archive is not there, say
+# that, and name a release that has it: "error: 404" left a user to guess
+# whether the release, the machine or the command was wrong. Anything else is
+# the network's doing, and gets the plain message.
+download_failed() { # url tag-or-empty asset
+    _releases="https://github.com/$REPO/releases"
+    if ! there_is "$_releases" || there_is "$1"; then fail "download failed: $1"; fi
+
+    _tag=$2
+    if [ -n "$_tag" ] && ! there_is "$_releases/tag/$_tag"; then
+        fail "there is no release $_tag. The releases are listed at
+    $_releases"
+    fi
+    if [ -z "$_tag" ] && have curl; then
+        # Where /releases/latest lands names the tag.
+        _tag=$(curl -fsSIL --proto '=https' --tlsv1.2 --max-time 30 -o /dev/null \
+                    -w '%{url_effective}' "$_releases/latest" 2>/dev/null || true)
+        case "$_tag" in */releases/tag/*) _tag=${_tag##*/} ;; *) _tag='' ;; esac
+    fi
+    printf 'rakupp install: %s has no %s.\n' "${_tag:-the latest release}" "$3" >&2
+
+    # The newest release that does have it, from the releases feed: the API
+    # would do, and allows a shared address 60 questions an hour.
+    _n=0
+    if fetch_to "$_releases.atom" "$TMP/feed" 2>/dev/null; then
+        for _old in $(grep -o 'releases/tag/v[0-9][0-9.]*"' "$TMP/feed" | sed 's|.*/||; s|"||'); do
+            [ "$_old" != "$_tag" ] || continue
+            _n=$((_n + 1)); [ "$_n" -le 3 ] || break
+            if there_is "$_releases/download/$_old/$3"; then
+                printf '    It may still be on its way. To install %s, which has it:\n' "$_old" >&2
+                printf '        curl -fsSL %s | sh -s -- --version %s\n' "$SITE" "$_old" >&2
+                exit 1
+            fi
+        done
+    fi
+    printf '    It may still be on its way. The releases are listed at\n    %s\n' "$_releases" >&2
+    exit 1
+}
+
 sha256_of() { # file -> lowercase hex, or empty when no tool on this box can
     if   have shasum;    then shasum -a 256 "$1" | awk '{print $1}'
     elif have sha256sum; then sha256sum "$1"     | awk '{print $1}'
@@ -547,6 +595,7 @@ do_install() {
         # The /releases/latest/download/ and /releases/download/<tag>/
         # redirects need no API call: no token, and no 60-per-hour rate limit
         # to run into on a shared address.
+        _tag=''
         if [ -n "$VERSION" ]; then
             _tag=$VERSION
             case "$_tag" in v*) ;; *) _tag="v$_tag" ;; esac
@@ -556,7 +605,7 @@ do_install() {
         fi
         TARBALL="$TMP/$ASSET"
         say "downloading $URL"
-        fetch_to "$URL" "$TARBALL" || fail "download failed: $URL"
+        fetch_to "$URL" "$TARBALL" || download_failed "$URL" "$_tag" "$ASSET"
 
         if [ "$SKIP_SUM" = 1 ]; then
             note 'checksum not verified (--skip-checksum)'
