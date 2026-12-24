@@ -6654,11 +6654,13 @@ signed char Interpreter::decideStateFrame(Callable& c) {
     c.ci().stateFrameNeed = v;
     return v;
 }
+// (declared here and not in the function: MSVC gives a block-scope declaration
+// the global namespace, and the link fails)
+bool ownsWhen(const std::vector<StmtPtr>& ss);   // InterpreterCore.cpp
 bool Interpreter::runsInPlace(BlockExpr* be) {
     signed char v = be->inPlace;
     if (v >= 0) return v == 1;
     // (a body with a `when` of its own is where a `succeed` ends: the call takes it)
-    bool ownsWhen(const std::vector<StmtPtr>& ss);   // InterpreterCore.cpp
     const bool ok = be->params.empty() && !be->isSub && !be->isPointy && be->phaser.empty() &&
                     !ownsWhen(be->body) && !stmtsMayUseState<true>(be->body);
     // the layout the call would have attached (attachPads, same arguments, so
