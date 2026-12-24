@@ -124,6 +124,8 @@ The same items grouped by theme, with a complexity estimate for each:
   parent (where `private-rw-link` and `private-stash` also segfault), so the
   private-slot work is not what they find. They hit the sites `ub-torn-values`
   hits, which is why that program has been skipped under TSan since August.
+  The 13th, `private-hyper-for`, joined them on 2026-12-24: its `hyper for`
+  ran on one thread up to v5.12.0 and runs on several now.
   `%tsan-parallel-reads` in `t/stress/run.raku` tolerates their reports and
   still fails a case when a store held no lock (f13d2620 fixed the two
   races of that kind: the relaxed `liveWorkers_` gate and `Promise.status`).
