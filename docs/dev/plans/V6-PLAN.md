@@ -19,6 +19,63 @@ machine before any batch is judged against them.*
 
 ---
 
+## What v6.0.0 waits for (decided 2026-12-24)
+
+**Only the first number below, speed parity with Rakudo, holds the release.**
+The second and third are met. The others, native coverage under `--exe`,
+compile and load time (a warm Cro among them) and `use` in the web editions,
+are postponed to a release after v6.0.0 or to v7. Their phases stay here as
+written.
+
+**The first number is met on the development machine.** Measured on
+2026-12-24 on the M4, load about 2, profile-guided builds against Rakudo
+2026.11, the median of six. Each kernel is perf-guard's with ten times the
+iterations, and an empty program's time is taken off both sides:
+
+| kernel | v5.13.0 ÷ Rakudo | now ÷ Rakudo |
+|---|---:|---:|
+| `subcall` | 7.20 | 0.16 |
+| `multimeth` | 5.20 | 0.20 |
+| `privmeth` | 4.22 | 0.14 |
+| `attrread` | 2.55 | 0.13 |
+| `strpass` | 2.54 | 0.08 |
+| `multidecline` | 2.52 | 0.11 |
+| `objnew` | 1.03 | 0.06 |
+| `multiwhere` | 0.96 | 0.96 |
+| `sharedappend` | 0.83 | 0.83 |
+| `junction` | 0.62 | 0.63 |
+| `junctionwide` | 0.36 | 0.38 |
+| `method` | 0.16 | 0.15 |
+
+The remaining perf-guard kernels were timed at their shipped size only. With
+the empty program's time taken off, each took at most 0.45 of Rakudo's.
+
+The six that stood above 2 had one cause: the loop kernels declined the loop,
+so each call ran on the walk. The kernels now take a private method, a multi
+whose candidate the argument types decide, a sub with `Str`, native or `is rw`
+parameters, and a read of `@!a[…]`, all compiled in place. `objnew` compiles
+because a loop whose variable was unset asks again after one iteration.
+
+**The walk itself is no faster.** A loop the kernels still decline runs as
+before. Ten small loops in the same style, timed once under load with the
+plain build, show what is left (÷ Rakudo):
+
+| still on the walk | |
+|---|---:|
+| a sub that calls another sub on a `Str` | 2.3 |
+| a sub given an array | 1.7 |
+| a sub with a named argument | 1.3 |
+| a multi with a literal parameter, recursive | 1.2 |
+| `@!a.push` and `.pop` in a method | 1.0 |
+| a sub that reads an outer variable | 1.0 |
+| a multi on two classes, called on list elements | 0.8 |
+| a method on each object of a list | 0.4 |
+
+(The other two, methods that write an attribute through a private method,
+compile, at 0.02.)
+
+---
+
 ## The numbers a stranger can re-measure
 
 1. **Every perf-guard kernel at or below Rakudo's time, at steady state.** The
