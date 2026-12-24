@@ -1,0 +1,44 @@
+=== sieve-of-ints
+| (2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59)
+[exit 0]
+=== sieve-of-nums
+| (2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59)
+[exit 0]
+=== sieve-of-bigs
+| True50
+[exit 0]
+=== rat-bound
+| True1001
+[exit 0]
+=== rat-counter
+| 1 50.5
+[exit 0]
+=== bool-operand
+| True20
+[exit 0]
+=== outgrows-64-bits
+| 2503155504993241601315571986085849True
+[exit 0]
+=== inner-outgrows-64-bits
+| 7509466514979724803946715958257547
+[exit 0]
+=== inner-num-argument
+| 11029.5
+| 11034
+| 11029.5
+[exit 0]
+=== last-leaves-the-inner-only
+| 130
+[exit 0]
+=== next-in-the-inner
+| 191
+[exit 0]
+=== zero-divisor-in-the-inner
+| True-5Nil
+[exit 0]
+=== until-and-repeat
+| 35
+[exit 0]
+=== three-deep
+| 420
+[exit 0]

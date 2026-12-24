@@ -95,8 +95,26 @@ After it, every one of the 72 programs is at or under the interpreter but
 bench-multi-dispatch (1.02x), which bundles, and the compiled output is the
 interpreted one in all (lines that print a time aside).
 
+The bridge took too much at first: an outer loop went to the kernel whole
+even when the loop inside it had a faster native form. Since 2026-12-24 a
+loop keeps its native code when its time goes to lanes on machine words
+(codegenBridgeUnlessFast), and a lane that refuses its values hands the loop
+to the kernel, not to the boxed form:
+
+| Program (instructions) | bridge first | now |
+|---|--:|--:|
+| tools/optbench/sieve.raku, `-O` | 1220M | 629M |
+| tools/optbench/nummath.raku | 419M | 258M |
+| tools/optbench/nummath.raku, `-O` | 418M | 109M |
+| tools/optbench/arrayidx.raku | 2821M | 941M |
+| tools/optbench/arrayidx.raku, `-O` | 1671M | 941M |
+
 What is left:
 
+- [ ] How often an inner loop turns is a guess (FastLoop::loop takes four
+  turns to pay for the boxed work around it). An outer loop kept native round
+  an inner one whose lane then refuses its values (a Num passed to an untyped
+  parameter) cost 1.3x the bridged form under `-O` on 2026-12-24.
 - [ ] A loop inside a closure (a block, a pointy block, a `{ … }()`) is not
   bridged: bridgeOff() keeps the kernel to routine and mainline loops.
 - [ ] A sub twin calls no other program sub (its calls resolve in the

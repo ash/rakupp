@@ -1,0 +1,31 @@
+# src/codegen/KernelBridge.cpp, codegenBridgeUnlessFast: which form of a compiled loop runs.
+# The class: a loop gives the same answer from its native lanes, its boxed form and the interpreter's kernel, whatever kind of number its variables turn out to hold.
+# From the v5.13.0 measurements of 2026-12-24: the bridge ran a sieve and a Mandelbrot count slower than their own lanes; the lanes now keep such loops, and must hand over when a value is not theirs.
+=== sieve-of-ints
+sub f($n) { my $p = True; my $d = 2; while $d * $d <= $n { if $n %% $d { $p = False; last }; $d++ }; $p }; say (2..60).grep({ f($_) });
+=== sieve-of-nums
+sub f($n) { my $p = True; my $d = 2; while $d * $d <= $n { if $n %% $d { $p = False; last }; $d++ }; $p }; say (2..60).grep({ f($_.Num) });
+=== sieve-of-bigs
+my $n = 100000000000000000039; my $p = True; my $d = 2; while $d < 50 { if $n %% $d { $p = False; last }; $d++ }; say $p, $d;
+=== rat-bound
+my $x = 1000.5; my $hit = False; my $i = 0; while $i < $x { if $i > 999 { $hit = True }; $i++ }; say $hit, $i;
+=== rat-counter
+my $hit = 0; my $i = 1/2; while $i < 100 { if $i > 50 { $hit = 1; last }; $i++ }; say $hit, " ", $i;
+=== bool-operand
+my $b = True; my $n = 0; my $s = False; while $n < 20 { if $n > $b { $s = True }; $n++ }; say $s, $n;
+=== outgrows-64-bits
+my $x = 1; my $n = 0; my $big = False; while $n < 70 { $x *= 3; if $n > 60 { $big = True }; $n++ }; say $x, $big;
+=== inner-outgrows-64-bits
+my $t = 0; my $n = 0; while $n < 3 { my $x = 1; my $i = 0; while $i < 70 { $x = $x * 3; $i = $i + 1 }; $t = $t + $x; $n = $n + 1 }; say $t;
+=== inner-num-argument
+sub f($n, $k) { my $t = 0; for ^$n -> $i { my $s = $k; my $j = 0; while $j < 50 { $s = $s + $j; $j++ }; $t = $t + $s }; $t }; say f(9, 0.5e0); say f(9, 1); say f(9, 1/2);
+=== last-leaves-the-inner-only
+my $c = 0; for 1..30 -> $n { my $d = 1; while $d < 20 { if $d * $d > $n { last }; $d++ }; $c = $c + $d }; say $c;
+=== next-in-the-inner
+my $c = 0; my $n = 0; while $n < 12 { my $o = 0; for 1..20 -> $d { next if $n %% $d; $o++ }; $c = $c + $o; $n++ }; say $c;
+=== zero-divisor-in-the-inner
+my $d = 5; my $h = False; try { while $d > -5 { if 100 %% $d { $h = True }; $d-- } }; say $h, $d, $!.^name;
+=== until-and-repeat
+my $i = 0; my $f = 0; until $i > 20 { if $i %% 7 { $f = 7 }; $i++ }; repeat { if $i %% 5 { $f = 5 }; $i-- } while $i > 3; say $i, $f;
+=== three-deep
+my $s = 0; my $a = 0; while $a < 5 { my $b = 0; while $b < 6 { my $c = 0; while $c < 7 { $s = $s + $a * $b - $c; $c = $c + 1 }; $b = $b + 1 }; $a = $a + 1 }; say $s;

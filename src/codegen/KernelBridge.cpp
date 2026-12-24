@@ -17,6 +17,8 @@
 // (native code, which the kernel cannot see and would take for the
 // built-ins), and it leaves only by its own end (no `return`, no label). A
 // loop the kernel could never take costs one test of its decision per entry.
+// Nor is a loop bridged whose time goes to code faster than the kernel
+// (codegenBridgeUnlessFast).
 // Free functions, kept apart from Codegen.cpp, which is at its size ceiling
 // (tools/source-helpers/budget.txt).
 #include "../Ast.h"
@@ -332,6 +334,180 @@ bool codegenLoopReusesName(Stmt* s) {
     for (const VarExpr* v : sc.uses)
         if (!sc.decl.count(v->name) && sc.bound.count(v->name)) return true;
     return false;
+}
+
+namespace {
+
+// Is a loop's native form the faster one? `laned` answers for a loop emitted
+// as an unboxed lane and, under -O, for a statement or condition emitted as a
+// guarded int lane: both are C++ on machine words, which the kernel's own ops
+// do not match, while everything boxed is slower than the kernel.
+struct FastLoop {
+    const std::function<bool(const Node*)>& laned;
+
+    static bool scalar(const Expr* e) {
+        return e && e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name[0] == '$';
+    }
+    static bool literal(const Expr* e) {
+        return e && (e->kind == NK::IntLit || e->kind == NK::NumLit || e->kind == NK::BoolLit);
+    }
+    static bool isLoop(const Stmt* s) {
+        return s->kind == NK::ForStmt || s->kind == NK::WhileStmt || s->kind == NK::LoopStmt || s->kind == NK::RepeatStmt;
+    }
+    static const Block* bodyOf(const Stmt* s) {
+        switch (s->kind) {
+            case NK::ForStmt: return static_cast<const ForStmt*>(s)->body.get();
+            case NK::WhileStmt: return static_cast<const WhileStmt*>(s)->body.get();
+            case NK::LoopStmt: return static_cast<const LoopStmt*>(s)->body.get();
+            case NK::RepeatStmt: return static_cast<const RepeatStmt*>(s)->body.get();
+            default: return nullptr;
+        }
+    }
+    // `for ^3 { … }`: too few turns for the inner loop to outweigh what is
+    // around it, which the kernel runs faster.
+    static bool fewTurns(const Stmt* s) {
+        if (s->kind != NK::ForStmt) return false;
+        const Expr* l = static_cast<const ForStmt*>(s)->list.get();
+        const Expr *from = nullptr, *to = nullptr;
+        if (l && l->kind == NK::Range) { from = static_cast<const RangeExpr*>(l)->from.get(); to = static_cast<const RangeExpr*>(l)->to.get(); }
+        else if (l && l->kind == NK::Unary && static_cast<const Unary*>(l)->op == "^") to = static_cast<const Unary*>(l)->operand.get();
+        if (!to || to->kind != NK::IntLit || (from && from->kind != NK::IntLit)) return false;
+        const long long a = from ? static_cast<const IntLit*>(from)->v : 0, b = static_cast<const IntLit*>(to)->v;
+        return b < 16 || (a > 0 && b - a < 16);
+    }
+    bool cond(const Expr* e) const {
+        if (!e || laned(e) || scalar(e) || e->kind == NK::BoolLit) return true;
+        if (e->kind == NK::Binary) {
+            auto* b = static_cast<const Binary*>(e);
+            return (b->op == "&&" || b->op == "||") && cond(b->lhs.get()) && cond(b->rhs.get());
+        }
+        return e->kind == NK::Unary && static_cast<const Unary*>(e)->op == "!" && cond(static_cast<const Unary*>(e)->operand.get());
+    }
+    // An innermost loop's statement: a lane, or a literal into a scalar.
+    bool cheap(const Stmt* s) const {
+        switch (s->kind) {
+            case NK::EmptyStmt: case NK::LastStmt: case NK::NextStmt: return true;
+            case NK::ExprStmt: {
+                const Expr* e = static_cast<const ExprStmt*>(s)->e.get();
+                if (!e || laned(e)) return true;
+                auto* a = e->kind == NK::Assign ? static_cast<const Assign*>(e) : nullptr;
+                return a && a->op == "=" && scalar(a->target.get()) && literal(a->value.get());
+            }
+            case NK::Block: return cheap(static_cast<const Block*>(s));
+            case NK::IfStmt: {
+                auto* i = static_cast<const IfStmt*>(s);
+                for (auto& b : i->branches) if (!cond(b.first.get()) || !cheap(b.second.get())) return false;
+                return cheap(i->elseBlock.get());
+            }
+            default: return false;
+        }
+    }
+    bool cheap(const Block* b) const {
+        if (b) for (auto& st : b->stmts) if (!cheap(st.get())) return false;
+        return true;
+    }
+    // Plain arithmetic on scalars around an inner loop. A call, a string or an
+    // array there is work the kernel may do many times faster.
+    static bool arith(const Expr* e) {
+        if (!e || scalar(e) || literal(e) || e->kind == NK::NameTerm) return true;
+        if (e->kind == NK::Assign) {
+            auto* a = static_cast<const Assign*>(e);
+            return a->op != "~=" && a->op != "x=" && scalar(a->target.get()) && arith(a->value.get());
+        }
+        if (e->kind == NK::Unary) {
+            auto* u = static_cast<const Unary*>(e);
+            return (u->op == "-" || u->op == "+" || u->op == "!" || u->op == "++" || u->op == "--") && arith(u->operand.get());
+        }
+        if (e->kind != NK::Binary) return false;
+        static const std::set<std::string> ops = {"+", "-", "*", "/", "%", "**", "div", "mod", "%%", "<", "<=", ">", ">=",
+                                                  "==", "!=", "&&", "||", "and", "or"};
+        auto* b = static_cast<const Binary*>(e);
+        return ops.count(b->op) && arith(b->lhs.get()) && arith(b->rhs.get());
+    }
+    // What stands around the inner loops; `inner` counts the operations of
+    // those every turn reaches (one under an `if` may never run).
+    bool around(const Block* b, bool always, int& inner) const {
+        if (b) for (auto& st : b->stmts) if (!around(st.get(), always, inner)) return false;
+        return true;
+    }
+    bool around(const Stmt* s, bool always, int& inner) const {
+        if (isLoop(s)) {
+            if (!loop(s)) return false;
+            if (always && !fewTurns(s)) inner += ops(s, false);
+            return true;
+        }
+        switch (s->kind) {
+            case NK::EmptyStmt: case NK::LastStmt: case NK::NextStmt: return true;
+            case NK::ExprStmt: return arith(static_cast<const ExprStmt*>(s)->e.get());
+            case NK::Block: return around(static_cast<const Block*>(s), always, inner);
+            case NK::IfStmt: {
+                auto* i = static_cast<const IfStmt*>(s);
+                for (auto& b : i->branches) if (!arith(b.first.get()) || !around(b.second.get(), false, inner)) return false;
+                return around(i->elseBlock.get(), false, inner);
+            }
+            default: return false;
+        }
+    }
+    // The operations written under `n`; with `boxed`, only those that run on
+    // boxed Values, and none of an inner loop's.
+    int ops(const Node* n, bool boxed) const {
+        if (!n || (boxed && laned(n))) return 0;
+        int c = n->kind == NK::Binary || n->kind == NK::Unary || n->kind == NK::Assign;
+        forEachAstChild(const_cast<Node*>(n), [&](Node* k) {
+            if (!(boxed && (k->kind == NK::ForStmt || k->kind == NK::WhileStmt || k->kind == NK::LoopStmt || k->kind == NK::RepeatStmt)))
+                c += ops(k, boxed);
+        });
+        return c;
+    }
+    bool loop(const Stmt* s) const {
+        if (laned(s)) return true;
+        const Expr* c = s->kind == NK::WhileStmt ? static_cast<const WhileStmt*>(s)->cond.get()
+                      : s->kind == NK::RepeatStmt ? static_cast<const RepeatStmt*>(s)->cond.get()
+                      : s->kind == NK::LoopStmt ? static_cast<const LoopStmt*>(s)->cond.get() : nullptr;
+        // (a `loop`'s step is emitted boxed, in the C++ `for`'s header)
+        const bool step = s->kind == NK::LoopStmt && static_cast<const LoopStmt*>(s)->incr;
+        if (!step && cond(c) && cheap(bodyOf(s))) return true;
+        // An inner loop's turns are not known here: four are taken to pay for
+        // as many boxed operations around it as it has of its own.
+        int inner = 0;
+        return arith(c) && around(bodyOf(s), true, inner) && inner && inner * 4 >= ops(s, true);
+    }
+    // The scalars from outside `s` that its int lanes read: a lane is the fast
+    // one only while they hold Ints (`$i < 1000.5` runs its boxed form).
+    void laneReads(const Node* n, bool in, std::set<std::string>& reads, std::set<std::string>& own) const {
+        if (!n) return;
+        in = in || laned(n);
+        if (n->kind == NK::VarExpr) {
+            auto* v = static_cast<const VarExpr*>(n);
+            if (v->declare) own.insert(v->name);
+            else if (in && v->name[0] == '$') reads.insert(v->name);
+        }
+        forEachAstChild(const_cast<Node*>(n), [&](Node* k) { laneReads(k, in, reads, own); });
+    }
+};
+
+}  // namespace
+
+// `bridge` (codegenKernelBridge's) for a loop just emitted, or what its native
+// form leaves of it: "" when that beats the kernel, which otherwise took the
+// whole of it, inner loops and all, and ran a Mandelbrot count or a sieve 2-4x
+// slower than the lanes inside. A loop of int lanes, whose Ints are not known
+// to be Ints until it runs, asks them first and the kernel when one is not.
+std::string codegenBridgeUnlessFast(const Stmt* loop, const std::string& bridge, std::string (*mangleVar)(const std::string&),
+                                    const std::function<bool(const Node*)>& laned) {
+    const FastLoop f{laned};
+    if (bridge.empty() || !f.loop(loop)) return bridge;
+    std::set<std::string> reads, own;
+    if (loop->kind == NK::ForStmt) {
+        auto* fs = static_cast<const ForStmt*>(loop);
+        own.insert(fs->vars.empty() ? "$_" : fs->vars[0]);
+        for (auto& p : fs->params) own.insert(p.name);
+    }
+    int inner = 0;
+    if (!f.laned(loop) && !(f.around(FastLoop::bodyOf(loop), true, inner) && inner)) f.laneReads(loop, false, reads, own);
+    std::string ints;
+    for (auto& n : reads) if (!own.count(n)) ints += (ints.empty() ? "" : " && ") + ("rtIntBox(" + mangleVar(n) + ")");
+    return ints.empty() ? "" : "if ((" + ints + ") || " + bridge.substr(4);   // (`if (!(…)) `)
 }
 
 // The bridge in front of a native loop, as the prefix `if (!(…)) ` of the

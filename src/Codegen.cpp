@@ -44,7 +44,7 @@ void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts
 bool codegenHasStarLit(Expr* e); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
 bool codegenCtlOnPath(const Expr* e, int depth = 0); bool codegenCtlWord(const Expr* e); bool codegenIsSliceSubscript(const Expr* i);   // …a `next`/`last`/`return` an operand can lift; a subscript that names several places
 std::string codegenKernelBridge(Stmt* s, const std::string& range, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&), const Program* prog, const std::function<SubDecl*(const std::string&)>& twinSub);   // codegen/KernelBridge.cpp, as are:
-std::string codegenChainBridge(MethodCall* m, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&)); void markEagerChains(Program& prog); bool codegenLoopReusesName(Stmt* s); std::vector<Block*> modifierBodies(Stmt* s); bool declNamesItself(Expr* e, const char** why); std::vector<std::pair<std::string, std::string>> modifierDecls(Stmt* s, const char** why); bool declaresUnderModifier(Stmt* s); void collectHidingNames(const std::vector<StmtPtr>& body, bool fileLevel, std::set<std::string>& out); std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&)); std::string codegenMethodTwin(SubDecl* md, const std::string& cls, const std::function<bool(const std::string&)>& declared, std::string (*quote)(const std::string&));   // (ChainKernel.cpp); codegen/CallSites.cpp: a class's `decl`, a call's site; KernelBridge.cpp: a method's twin
+std::string codegenChainBridge(MethodCall* m, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&)); void markEagerChains(Program& prog); bool codegenLoopReusesName(Stmt* s); std::string codegenBridgeUnlessFast(const Stmt* loop, const std::string& bridge, std::string (*mangle)(const std::string&), const std::function<bool(const Node*)>& laned); std::vector<Block*> modifierBodies(Stmt* s); bool declNamesItself(Expr* e, const char** why); std::vector<std::pair<std::string, std::string>> modifierDecls(Stmt* s, const char** why); bool declaresUnderModifier(Stmt* s); void collectHidingNames(const std::vector<StmtPtr>& body, bool fileLevel, std::set<std::string>& out); std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&)); std::string codegenMethodTwin(SubDecl* md, const std::string& cls, const std::function<bool(const std::string&)>& declared, std::string (*quote)(const std::string&));   // (ChainKernel.cpp); codegen/CallSites.cpp: a class's `decl`, a call's site; KernelBridge.cpp: a method's twin
 std::vector<Stmt*> withLiftedClasses(Program& prog); std::string nestedClassRefusal(const Node* cd);   // codegen/NestedClass.cpp
 std::string mainSigBlob(Program& prog); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
 namespace {
@@ -1355,6 +1355,8 @@ struct Codegen {
     bool bridgeOff() const { return moduleMode_ || nrMode_ || inClosure() || !laxVars_.empty(); }   // a native loop or `.map`/`.grep` chain asks the interpreter's kernel first, unless (codegen/KernelBridge.cpp)
     std::function<bool(const std::string&)> declaredName() { return [this](const std::string& n) { return userSubs.count(n) || multiNames.count(n) || codeVars.count(n) || envSubs.count(n) || hiddenRoutines_.count(n) || lexOps_.count(n); }; }
     std::string kernelBridge(Stmt* s, const std::string& rv) { return bridgeOff() ? "" : codegenKernelBridge(s, rv, declaredName(), mangleVar, cesc, prog_, [this](const std::string& n) -> SubDecl* { auto it = subDecls_.find(n); return it == subDecls_.end() || multiNames.count(n) || codeVars.count(n) || envSubs.count(n) || lexOps_.count(n) ? nullptr : it->second; }); }   // (a sub twin: a top-level sub; codegenKernelBridge checks that nothing shadows it)
+    std::set<const Node*> laned_; int laneFallback_ = 0;   // the loops, statements and conditions emitted as lanes on machine words. Below: the bridge of the loop emitted while it lives, written ahead of the loop unless those lanes beat the kernel (in a lane's fallback they have just been refused)
+    struct Bridged { Codegen* g; Stmt* s; int ind; std::string b; std::ostringstream was; Bridged(Codegen* g_, Stmt* s_, int i, const std::string& rv = "") : g(g_), s(s_), ind(i), b(g_->kernelBridge(s_, rv)) { was.swap(g->out); } ~Bridged() { was.swap(g->out); if (!g->laneFallback_) b = codegenBridgeUnlessFast(s, b, mangleVar, [this](const Node* n) { return g->laned_.count(n) > 0; }); if (!b.empty()) g->line(ind, b); g->out << was.str(); } };
     MethodCall* chainBusy_ = nullptr;   // (the chain emitted again as its bridge's fallback)
     std::string chainBridged(MethodCall* m) { std::string b = m == chainBusy_ || bridgeOff() ? "" : codegenChainBridge(m, declaredName(), mangleVar, cesc); if (b.empty()) return "";
         MethodCall* was = std::exchange(chainBusy_, m); std::string n = ex(m); chainBusy_ = was; return "([&]() -> Value { Value __r; if (" + b + ") return __r; return " + n + "; }())"; }
@@ -1639,7 +1641,7 @@ struct Codegen {
         if (optimize_) {
             Lane L;
             std::string c = laneBool(e, L);
-            if (!c.empty()) {
+            if (!c.empty()) { laned_.insert(e);
                 std::string out = "([&]() -> bool { do { ";
                 if (!L.guards.empty()) out += "if (!(" + joinAnd(L.guards) + ")) break; ";
                 for (auto& s : L.steps) out += s + " ";
@@ -4680,8 +4682,8 @@ struct Codegen {
                     return;
                 }
                 // -O int lanes: statement-position int assignment / ++ / -- on plain scalars
-                if (optimize_ && e->kind == NK::Assign && tryLaneAssign(static_cast<Assign*>(e), ind)) return;
-                if (optimize_ && e->kind == NK::Unary && tryLaneIncDec(static_cast<Unary*>(e), ind)) return;
+                if (optimize_ && e->kind == NK::Assign && tryLaneAssign(static_cast<Assign*>(e), ind)) { laned_.insert(e); return; }
+                if (optimize_ && e->kind == NK::Unary && tryLaneIncDec(static_cast<Unary*>(e), ind)) { laned_.insert(e); return; }
                 // `$x++;` / `++$x;` as a statement: the value nobody reads — the
                 // old one a postfix form copies out, the new one either form
                 // returns — is not made at all
@@ -4848,21 +4850,17 @@ struct Codegen {
             case NK::WhileStmt: {
                 auto* w = static_cast<WhileStmt*>(s);
                 if (!w->var.empty() || !w->params.empty()) unsupported("while EXPR -> $x"); // incl. pointy signatures
-                auto boxed = [&]() {
-                    std::string c = exBool(w->cond.get());
-                    line(ind + 1, "while (" + (w->isUntil ? "!" + c : c) + ") {");
-                    loopBody(w->body.get(), ind + 2, w->label); line(ind + 1, "}");
+                auto boxed = [&](int k) {
+                    std::string c = exBool(w->cond.get()); Bridged br(this, w, k);
+                    line(k, "while (" + (w->isUntil ? "!" + c : c) + ") {"); loopBody(w->body.get(), k + 1, w->label); line(k, "}");
                 };
-                if (tryUnboxedLoop(s, ind, boxed)) return;   // -O: UNBOX-PLAN.md
-                std::string c = exBool(w->cond.get());
-                line(ind, kernelBridge(w, "") + "while (" + (w->isUntil ? "!" + c : c) + ") {");
-                loopBody(w->body.get(), ind + 1, w->label); line(ind, "}");
-                return;
+                if (tryUnboxedLoop(s, ind, [&]() { boxed(ind + 1); })) return;   // -O: UNBOX-PLAN.md
+                boxed(ind); return;
             }
             case NK::RepeatStmt: {
                 auto* r = static_cast<RepeatStmt*>(s);
                 std::string c = exBool(r->cond.get());
-                line(ind, kernelBridge(r, "") + "do {"); loopBody(r->body.get(), ind + 1, r->label);
+                Bridged br(this, r, ind); line(ind, "do {"); loopBody(r->body.get(), ind + 1, r->label);
                 line(ind, "} while (" + (r->isUntil ? "!" + c : c) + ");");
                 return;
             }
@@ -4872,9 +4870,9 @@ struct Codegen {
                     line(k, "{");
                     if (l->init) line(k + 1, ex(l->init.get()) + ";");
                     std::string c = l->cond ? exBool(l->cond.get()) : "true";
-                    line(k + 1, kernelBridge(l, "") + "for (; " + c + "; " + (l->incr ? ex(l->incr.get()) : std::string()) + ") {");
+                    std::optional<Bridged> br; br.emplace(this, l, k + 1); line(k + 1, "for (; " + c + "; " + (l->incr ? ex(l->incr.get()) : std::string()) + ") {");
                     loopBody(l->body.get(), k + 2, l->label);
-                    line(k + 1, "}");
+                    line(k + 1, "}"); br.reset();
                     line(k, "}");
                 };
                 // The fallback re-runs the WHOLE loop, init included, because the
@@ -6060,7 +6058,7 @@ struct Codegen {
                                                  + hi + " = " + rv + ".rTo() - (" + rv + ".rExTo() ? 1 : 0); }");
             line(ind + 1, "else { " + lst + " = rtListVal(" + rv + "); " + lo + " = 0; "
                                     + hi + " = (long long)" + lst + ".arr()->size() - 1; }");
-            line(ind + 1, kernelBridge(f, rv) + "for (long long " + i + " = " + lo + "; " + i + " <= " + hi + " && (" + big + " < 0 || " + i +
+            std::optional<Bridged> br; br.emplace(this, f, ind + 1, rv); line(ind + 1, "for (long long " + i + " = " + lo + "; " + i + " <= " + hi + " && (" + big + " < 0 || " + i +
                           " == 0 || rtBigRangeStep(" + rv + ", " + bc + ", false) == 1); " + i + "++) {");
             std::string elem = big + " >= 0 ? " + bc + " : " + isInt + " ? Value::integer(" + i + ") : (*" + lst +
                                ".arr())[" + i + "]";
@@ -6068,7 +6066,7 @@ struct Codegen {
             if (topicLoop) topics.push_back(topic);
             loopBody(f->body.get(), ind + 2, f->label);
             if (topicLoop) topics.pop_back();
-            line(ind + 1, "}");
+            line(ind + 1, "}"); br.reset();
         } else {
             std::string lst = gensym("__lst"), el = gensym("__e");
             std::string fi = gensym("__fi"), src = gensym("__src"), ae = gensym("__ae"), nt = gensym("__nt");
@@ -9532,7 +9530,7 @@ struct Codegen {
         out.swap(saved);
         if (!good) return false;            // nothing was written; the caller emits as before
         out << lane;
-        emitBoxed();
+        laneFallback_++; emitBoxed(); laneFallback_--; laned_.insert(loop);
         line(ind, "} }");                   // the fallback, then the scope the lane opened
         return true;
     }
