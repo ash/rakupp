@@ -1132,6 +1132,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: sh tools/ci-publish.sh release "$GITHUB_REF_NAME" "${{ needs.release-meta.outputs.latest }}" files
 
+  # The README's install commands, on every platform, against what was just
+  # published. Red here means that users cannot install the release. A patch of
+  # an older minor is not what those commands give, so it is not asked.
+  installed:
+    name: what users install
+    needs: [publish, release-meta]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.release-meta.outputs.latest == 'true'
+    uses: ./.github/workflows/installed.yml
+    with:
+      expect: ${{ github.ref_name }}
+
   # The container image, ghcr.io/ash/rakupp, for linux/amd64 and linux/arm64.
   # The Dockerfile builds nothing: it downloads the tag's rakupp-linux-<arch>
   # archive from the release `publish` just made, checks the .sha256 and

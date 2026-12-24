@@ -1,0 +1,135 @@
+name: what users install
+
+# Runs the install commands from the README against the public addresses: the
+# installer raku.online serves, the archives of the latest release, and
+# `rakupp upgrade` from the release before it. release.yml tests the archives
+# it built, before they are public; nothing else tests the address, the copy of
+# the installer and the archive together, and on 2026-12-24 users met a 404
+# there first (docs/dev/plans/RELEASE-PLAN.md).
+#
+# It builds nothing and takes a few minutes. A red run here means that people
+# cannot install Raku++ right now.
+#   - after a release: release.yml calls it, and the tag is what users must get;
+#   - every night, for whatever release is the latest;
+#   - by hand, with a version that users should be getting. One that does not
+#     exist turns it red, which is how to see that it can.
+
+on:
+  workflow_call:
+    inputs:
+      expect: { type: string, required: true }
+  schedule:
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+    inputs:
+      expect:
+        description: The release users should get (empty for the latest)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  which:
+    name: which release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      want: ${{ steps.which.outputs.want }}
+      prev: ${{ steps.which.outputs.prev }}
+    steps:
+      - id: which
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECT: ${{ inputs.expect }}
+        run: |
+          latest() {
+            curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$GITHUB_REPOSITORY/releases/latest" | sed 's|.*/||'
+          }
+          want=${EXPECT:-$(latest)}
+          # Right after a release the redirect may lag. Give it two minutes;
+          # the jobs below say so if it never moves.
+          for i in 1 2 3 4 5 6 7 8; do
+            [ "$(latest)" = "$want" ] && break
+            sleep 15
+          done
+          # the newest release below it
+          prev=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts \
+                    --exclude-pre-releases --json tagName --jq '.[].tagName' |
+                 grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | { cat; echo "$want"; } | sort -Vu |
+                 grep -xF -B1 -- "$want" | head -1)
+          echo "users should get $want; the release before it is $prev"
+          echo "want=$want" >> "$GITHUB_OUTPUT"
+          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+
+  posix:
+    name: ${{ matrix.name }}
+    needs: which
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,    name: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, name: linux-aarch64 }
+          - { os: macos-latest,     name: macos }
+          - { os: ubuntu-latest,    name: alpine, alpine: true }
+    env:
+      WANT: ${{ needs.which.outputs.want }}
+      PREV: ${{ needs.which.outputs.prev }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install and upgrade
+        if: matrix.alpine != true
+        run: sh tools/ci-installed.sh "$WANT" "$PREV"
+
+      # A bare Alpine with curl, which is what the command needs of it.
+      - name: Install and upgrade (Alpine)
+        if: matrix.alpine
+        run: |
+          sh tools/ci-pull.sh alpine:3.21 rakupp-alpine > /dev/null
+          docker run --rm -v "$PWD/tools:/tools:ro" rakupp-alpine \
+            sh -c 'apk add -q curl && sh /tools/ci-installed.sh "$1" "$2"' sh "$WANT" "$PREV"
+
+  windows:
+    name: windows (${{ matrix.shell }})
+    needs: which
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    env:
+      WANT: ${{ needs.which.outputs.want }}
+      PREV: ${{ needs.which.outputs.prev }}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: The install command, as the README has it
+        run: |
+          irm https://raku.online/install-windows.ps1 | iex
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $exe = "$env:LOCALAPPDATA\Programs\rakupp\bin\rakupp.exe"
+          $v = (& $exe --version | Out-String)
+          Write-Host $v
+          if (-not $v.StartsWith("Raku++ $($env:WANT.TrimStart('v')) ")) { Write-Host "::error::$env:WANT was due"; exit 1 }
+          Set-Content -Encoding ASCII -Path t.raku -Value 'say "primes to 100: ", (1..100).grep(*.is-prime).elems;'
+          $out = (& $exe t.raku | Out-String).Trim()
+          if ($out -ne 'primes to 100: 25') { Write-Host "::error::a program printed [$out]"; exit 1 }
+
+      - name: The release before it, then rakupp upgrade
+        run: |
+          $dir = "$env:RUNNER_TEMP\before"
+          & ([scriptblock]::Create((irm https://raku.online/install-windows.ps1))) -Version $env:PREV -Dir $dir -NoPath -Yes
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $exe = "$dir\bin\rakupp.exe"
+          & $exe upgrade
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $v = (& $exe --version | Out-String)
+          Write-Host $v
+          if (-not $v.StartsWith("Raku++ $($env:WANT.TrimStart('v')) ")) { Write-Host "::error::the upgrade gave this, and $env:WANT was due"; exit 1 }

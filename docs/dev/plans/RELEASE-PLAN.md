@@ -2,7 +2,10 @@
 
 *Written 2026-12-24, on the day of v5.13.0, before any change to the
 workflow. The steps of a release are in [RELEASING.md](../RELEASING.md); this
-is about what those steps leave to luck. Nothing here is started.*
+is about what those steps leave to luck. Steps 1 to 3 were written the same
+day and have not run on GitHub yet: the trial run before the next release
+(`gh workflow run release.yml`) is the first test of the `publish` job, and the
+Windows half of steps 2 and 3 has been run nowhere.*
 
 ## Why now
 
@@ -29,16 +32,19 @@ this one because the user wrote to us.
 
 | | What | When |
 |---|---|---|
-| 1 | Publish a release only when it is complete | before the next release |
-| 2 | Run the real install commands after publishing, and every night | before the next release |
-| 3 | An installer that explains a missing archive | before the next release |
+| 1 | Publish a release only when it is complete | written, to be tried on GitHub |
+| 2 | Run the real install commands after publishing, and every night | written, to be tried on GitHub |
+| 3 | An installer that explains a missing archive | written; reaches raku.online with the next release |
 | 4 | A release candidate before each minor release | to decide |
 | 5 | Rules for changes that break programs | to decide |
 | 6 | Homebrew and PyPI without hand work | later |
 
 ## 1. Publish only when complete
 
-Five steps in `release.yml` say "Attach to Release", and each may create the
+*Written: the `publish` job in `release.yml`, `tools/ci-publish.sh`,
+`tools/release-files.txt`, and a gate for them, `t/unix/publish.sh`.*
+
+Five steps in `release.yml` said "Attach to Release", and each could create the
 release. Instead:
 
 - each build uploads its files as a workflow artifact and touches no release;
@@ -61,6 +67,9 @@ not here.
 
 ## 2. Test what users run
 
+*Written: `.github/workflows/installed.yml` and `tools/ci-installed.sh`. The
+script passes on macOS for v5.13.0 and fails for v99.0.0.*
+
 A workflow, started after `publish` and every night, on Linux x86-64 and
 arm64, Alpine, macOS and Windows:
 
@@ -77,14 +86,17 @@ pointed at a version that does not exist.
 
 ## 3. An installer that explains itself
 
-When the latest release has no archive for the machine, `install.sh` and
-`install-windows.ps1` print the curl error only. They should say:
+*Written, with checks in `t/unix/install.sh`, `t/windows/install.ps1` and
+`t/regression/rakupp-upgrade.raku`.*
+
+When the latest release had no archive for the machine, `install.sh` and
+`install-windows.ps1` printed the curl error only. They should say:
 
     rakupp install: v5.14.0 has no rakupp-linux-x86_64.tar.gz.
     It may still be on its way. To install the release before it:
         curl -fsSL https://raku.online/install.sh | sh -s -- --version v5.13.0
 
-`tools/upgrade.raku` asks for the latest tag and then downloads from
+`tools/upgrade.raku` asked for the latest tag and then downloaded from
 `latest/download`, two questions that may get different answers. It should
 download from the tag it was given, and leave the installed version in place
 with the same message when the archive is missing.
