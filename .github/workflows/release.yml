@@ -1,13 +1,15 @@
 name: build & release
 
 # Builds rakupp on every target platform and, when a v* tag is pushed,
-# attaches the packaged binaries to a GitHub Release.
+# publishes the packaged binaries as a GitHub Release. The builds only hand
+# their files over, as workflow artifacts; the `publish` job makes the release
+# once all of them are there, so a release is public complete or not at all.
 #   - macOS   : universal binary (arm64 + x86_64), Apple Clang
 #   - Linux   : x86_64, GCC, statically linked libstdc++/libgcc for portability
 #   - Linux musl (Alpine): x86_64 + aarch64, built on Alpine (the linux-musl job)
 #   - Windows : x64, native MSVC
 #   - OpenBSD : x86_64, base clang/libc++ (packaged by the openbsd job below)
-# The `wasm` job additionally attaches the Raku.js WebAssembly build (playground
+# The `wasm` job additionally packages the Raku.js WebAssembly build (playground
 # bundle + ready-to-open browser showcases) so users don't need Emscripten.
 #
 # NOT on an ordinary push: every leg builds for ten minutes and then runs every
@@ -30,7 +32,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # needed to create/update the Release on a tag
+  contents: read    # `publish` alone writes, and asks for it itself
 
 # What ships for macOS and Linux is profile-guided (PGO): the workloads take a
 # fifth less time (docs/dev/findings/pgo-2026-12-21). tools/pgo-profile.sh makes
@@ -48,11 +50,10 @@ jobs:
   # older minor (v5.3.1 once v5.4.0 exists; docs/dev/RELEASING.md) must not
   # become the repository's "latest" release: install.sh and every
   # releases/latest/download/ link follow it, and ghcr.io's :latest is the
-  # same promise. softprops/action-gh-release marks a release latest by
-  # default, so every attach step below passes this answer as make_latest, and
-  # the docker job adds :latest only when it is true. A tag with a suffix
-  # (v6.0.0-rc1) is never the newest. Off a tag the answer is unused.
-  # Every job that attaches needs this one, so it runs every time.
+  # same promise. GitHub marks a new release latest by default, so the publish
+  # job passes this answer on, and the docker job adds :latest only when it is
+  # true. A tag with a suffix (v6.0.0-rc1) is never the newest. Off a tag the
+  # answer is unused.
   release-meta:
     name: release metadata
     runs-on: ubuntu-latest
@@ -72,6 +73,10 @@ jobs:
             echo "this tag: $GITHUB_REF_NAME; the newest release tag: $newest; latest: $latest"
           fi
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+      # What `publish` runs an hour from now, against made-up files.
+      - name: The publishing script's own gate
+        run: sh t/unix/publish.sh
 
   build:
     name: ${{ matrix.name }}
@@ -1073,33 +1078,69 @@ jobs:
             rakulang-*.whl
           if-no-files-found: error
 
-      # Versioned copies beside the stable names: tools/ci-versioned-assets.sh.
-      - name: Versioned copies of the release assets
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: sh tools/ci-versioned-assets.sh "$GITHUB_REF_NAME" rakupp-${{ matrix.name }}.* rakupp-setup-windows-x64.*
 
-      - name: Attach to Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
+  # Makes the release. It needs every build, so with one missing it does not
+  # run: nothing is published, and `latest`, which install.sh,
+  # install-windows.ps1 and `rakupp upgrade` follow, stays on the release
+  # before. `gh run rerun ID --failed` then runs the missing build and, after
+  # it, this. Until v5.13.0 each build attached its own files, and the first
+  # one to finish made the release latest while the others were still building.
+  #
+  # A run by hand does everything but the last step, so the list of files
+  # (tools/release-files.txt) is tried before the tag needs it. The nightly run
+  # builds no Raku.js, so it has nothing complete to check.
+  publish:
+    name: publish the release
+    needs: [release-meta, build, wasm, openbsd, linux-riscv64, linux-musl]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # to create the release
+    steps:
+      - uses: actions/checkout@v7
+
+      # Two downloads: the engine pair (rakujs-wasm) is not a release file.
+      - name: The archives, installers, packages and wheels
+        uses: actions/download-artifact@v8
         with:
-          make_latest: ${{ needs.release-meta.outputs.latest }}
-          files: |
-            rakupp-${{ matrix.name }}.*
-            rakupp-setup-windows-x64.*
-            rakulang-*.whl
-            versioned/*
+          pattern: rakupp-*
+          path: files
+          merge-multiple: true
+
+      - name: The Raku.js zips
+        uses: actions/download-artifact@v8
+        with:
+          name: rakujs-release-zips
+          path: files
+
+      - name: Is every file here?
+        run: |
+          version=$(sed -n 's/^project(.*VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)
+          if [ "${{ startsWith(github.ref, 'refs/tags/v') }}" = true ]; then
+            case $GITHUB_REF_NAME in
+              "v$version" | "v$version"-*) ;;     # v6.0.0-rc1 is built from 6.0.0
+              *) echo "::error::the tag is $GITHUB_REF_NAME and CMakeLists.txt says $version"; exit 1 ;;
+            esac
+          fi
+          ls -l files
+          sh tools/ci-publish.sh check "$GITHUB_REF_NAME" "$version" files
+
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh tools/ci-publish.sh release "$GITHUB_REF_NAME" "${{ needs.release-meta.outputs.latest }}" files
 
   # The container image, ghcr.io/ash/rakupp, for linux/amd64 and linux/arm64.
   # The Dockerfile builds nothing: it downloads the tag's rakupp-linux-<arch>
-  # archive from the release the build job above just attached it to, checks
-  # the .sha256 and unpacks it -- so the image is the archive, byte for byte.
+  # archive from the release `publish` just made, checks the .sha256 and
+  # unpacks it -- so the image is the archive, byte for byte.
   #
-  # `needs: build` is load-bearing on a tag: the archives exist only once every
-  # leg has attached its own, and a red leg skips this job rather than
-  # publishing an image that is missing an architecture (v5.1.0's linux-aarch64
-  # leg failed and shipped no archive -- an image that day would have been
-  # amd64 only, under a tag that promises both).
+  # On a tag it needs `publish`: the archives have a public address only then,
+  # and a red build means no release and no image (v5.1.0's linux-aarch64 leg
+  # failed and shipped no archive -- an image that day would have been amd64
+  # only, under a tag that promises both).
   #
   # In the nightly run it still runs, against the latest release and without pushing, so
   # a broken Dockerfile shows up before a tag needs it. The amd64 image is
@@ -1112,8 +1153,13 @@ jobs:
   # settings (RELEASING.md).
   docker:
     name: docker image (ghcr.io)
-    needs: [build, release-meta]
-    if: github.event_name != 'workflow_dispatch'   # a tag, or the nightly run
+    needs: [build, publish, release-meta]
+    # A tag, once published, or the nightly run, which has no publish job:
+    # `!cancelled()` because a skipped need would otherwise skip this one too.
+    if: >-
+      ${{ !cancelled() && (
+            (startsWith(github.ref, 'refs/tags/v') && needs.publish.result == 'success') ||
+            (github.event_name == 'schedule' && needs.build.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1312,13 +1358,6 @@ jobs:
           path: rakujs-*.zip*
           if-no-files-found: error
 
-      - name: Attach to Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          make_latest: ${{ needs.release-meta.outputs.latest }}
-          files: rakujs-*.zip*
-
       # The Google Sheets add-on's project, pushed to its Apps Script project
       # and frozen as a numbered version named after the tag. Nobody gets that
       # version until it is entered in the Marketplace SDK's App Configuration
@@ -1358,7 +1397,7 @@ jobs:
   # This job also PACKAGES the build (amd64 install layout) so OpenBSD is a
   # downloadable release asset like the other platforms. The tarball is produced
   # inside the guest, then copied back to the host workspace (vmactions copyback)
-  # for upload / release attachment on tags.
+  # for upload, and `publish` puts it in the release.
   openbsd:
     name: openbsd (build + smoke + package)
     needs: release-meta
@@ -1401,7 +1440,7 @@ jobs:
             ls -l "$pkg" "$pkg.sha256"
 
       # Files created in the guest workspace are copied back to the host by
-      # vmactions (copyback), so they're here for upload / release attach.
+      # vmactions (copyback), so they're here for the upload.
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
@@ -1409,20 +1448,6 @@ jobs:
           path: rakupp-openbsd-x86_64.tar.gz*
           if-no-files-found: error
 
-      # Versioned copies beside the stable names: tools/ci-versioned-assets.sh.
-      - name: Versioned copies of the release assets
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: sh tools/ci-versioned-assets.sh "$GITHUB_REF_NAME" rakupp-openbsd-x86_64.tar.gz*
-
-      - name: Attach to Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          make_latest: ${{ needs.release-meta.outputs.latest }}
-          files: |
-            rakupp-openbsd-x86_64.tar.gz*
-            versioned/*
 
   # Linux on RISC-V (riscv64), cross-compiled. GitHub has no RISC-V runner,
   # and building for one does not need one: Clang on this x86-64 runner targets
@@ -1547,20 +1572,6 @@ jobs:
           path: rakupp-linux-riscv64.tar.gz*
           if-no-files-found: error
 
-      # Versioned copies beside the stable names: tools/ci-versioned-assets.sh.
-      - name: Versioned copies of the release assets
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: sh tools/ci-versioned-assets.sh "$GITHUB_REF_NAME" rakupp-linux-riscv64.tar.gz*
-
-      - name: Attach to Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          make_latest: ${{ needs.release-meta.outputs.latest }}
-          files: |
-            rakupp-linux-riscv64.tar.gz*
-            versioned/*
 
   # Alpine, and every other Linux whose libc is musl. The linux-* archives the
   # build job makes are glibc builds, and on a musl system they do not start
@@ -1708,20 +1719,6 @@ jobs:
           path: rakupp-${{ matrix.name }}.tar.gz*
           if-no-files-found: error
 
-      # Versioned copies beside the stable names: tools/ci-versioned-assets.sh.
-      - name: Versioned copies of the release assets
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: sh tools/ci-versioned-assets.sh "$GITHUB_REF_NAME" rakupp-${{ matrix.name }}.tar.gz*
-
-      - name: Attach to Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          make_latest: ${{ needs.release-meta.outputs.latest }}
-          files: |
-            rakupp-${{ matrix.name }}.tar.gz*
-            versioned/*
 
   # `curl -fsSL https://raku.online/install.sh | sh` is the headline install
   # command in the README, in docs/guide/INSTALL.md and on the front page — and

@@ -1,0 +1,30 @@
+# Every file a release has, one pattern a line. The publish job in
+# .github/workflows/release.yml checks what the builds made against this list
+# (tools/ci-publish.sh): each line must match exactly one file and each file
+# must be on a line, or nothing is published.
+#
+# @V@ is the version (5.14.0), @TAG@ the tag (v5.14.0; on a run by hand, the
+# branch). A .sha256 is expected beside every file but a wheel. The versioned
+# copies (rakupp-5.14.0-linux-x86_64.tar.gz) are made from these, not listed.
+#
+# A new platform is a line here and an entry in ASSETS in tools/upgrade.raku.
+rakupp-macos-universal.tar.gz
+rakupp-linux-x86_64.tar.gz
+rakupp-linux-x86_64.deb
+rakupp-linux-aarch64.tar.gz
+rakupp-linux-aarch64.deb
+rakupp-linux-riscv64.tar.gz
+rakupp-linux-x86_64-musl.tar.gz
+rakupp-linux-aarch64-musl.tar.gz
+rakupp-openbsd-x86_64.tar.gz
+rakupp-windows-x64.zip
+rakupp-windows-x64-mingw.zip
+rakupp-setup-windows-x64.exe
+rakulang-@V@-py3-none-macosx_*_universal2.whl
+rakulang-@V@-py3-none-manylinux_*_x86_64.whl
+rakulang-@V@-py3-none-manylinux_*_aarch64.whl
+rakulang-@V@-py3-none-win_amd64.whl
+rakujs-@TAG@.zip
+rakujs-showcase-web-@TAG@.zip
+rakujs-excel-@TAG@.zip
+rakujs-google-sheets-@TAG@.zip
