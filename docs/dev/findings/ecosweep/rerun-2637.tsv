@@ -1,0 +1,32 @@
+name	version	released	verdict	detail	seconds	exit	first-error
+AccountableBagHash	0.0.8	2026-09-15	self-fail		0.8	1	FAILED: 01-basic.rakutest | # Failed test 'can we increment'
+Air::Plugin::Hilite	0.0.10	2026-04-30	self-fail		1.6	1	FAILED: 01-basic.rakutest | ===SORRY!=== Parse error at line 922: Error while compiling module Rainbow::RakuGrammar (line 922): Unrecognized regex metacharacter - (must be quoted to match literally)
+Air::Plugin::Rakudoc	0.0.1	2026-05-29	self-fail		1.9	1	FAILED: 01-basic.rakutest | ===SORRY!=== Parse error at line 922: Error while compiling module Rainbow::RakuGrammar (line 922): Unrecognized regex metacharacter - (must be quoted to match literally)
+App::Rak::Markdown	0.0.5	2026-05-28	pass		6.3	0	
+Bits	0.0.9	2026-12-08	self-fail		0.8	1	FAILED: 01-basic.t | # Failed test '64bit ok'
+Config::DataLang::Refine	0.7.6	2024-04-05	self-fail		0.7	1	FAILED: 100-refine-toml.rakutest | ===SORRY!=== Parse error at line 126: Error while compiling module Config::TOML::Parser::Grammar (line 126): Unrecognized regex metacharacter - (must be quoted to match literally)
+Cro::HTTP	0.8.13	2026-06-02	self-fail		3.6	1	FAILED: http-request.rakutest | # Failed test 'lang cookie header should be parsed for HTTP 2'
+Cro::RPC::JSON	0.1.6	2021-11-10	timeout		120	142	
+Dist::META	0.0.4	2022-12-12	self-fail		1.2	1	FAILED: 00-sanity.t | ===SORRY!=== Error while compiling /var/folders/zb/lb353xdn1vx4mby2_kr7hv0c0000gn/T/rakupp-install-96130-Dist--META/raku-dist-meta/t/00-sanity.t
+EBNF::Grammar	0.1.6	2024-07-04	dep-fail	FunctionalParsers	5.4	1	FAILED: 14-ebnf-mermaid-js-generation.rakutest | No such method 'make-mmd-node' for invocant of type 'FunctionalParsers::EBNF::Actions::MermaidJS::Graph'
+File::file	0.0.1	2023-07-20	self-fail		0.8	1	FAILED: 02-file.t | Failed to change the working directory to '': does not exist
+FunctionalParsers	0.1.11	2026-10-16	self-fail		4.9	1	FAILED: 14-ebnf-mermaid-js-generation.rakutest | No such method 'make-mmd-node' for invocant of type 'FunctionalParsers::EBNF::Actions::MermaidJS::Graph'
+GTK::Simple	0.3.0	2023-02-25	self-fail		0.9	1	FAILED: 02-export-subs.rakutest | ===SORRY!=== Error while compiling /var/folders/zb/lb353xdn1vx4mby2_kr7hv0c0000gn/T/rakupp-install-96198-GTK--Simple/dist/t/02-export-subs.rakutest
+Github::PublicKeys	0.2.0	2023-07-12	self-fail		0.8	1	FAILED: 02-lives-ok.t | # Failed test at /var/folders/zb/lb353xdn1vx4mby2_kr7hv0c0000gn/T/rakupp-install-96208-Github--PublicKeys/Github-PublicKeys-0.2.0/t/02-lives-ok.t line 5
+HexDump::Tiny	0.6	2022-02-19	timeout		120	142	
+Hilite	0.2.8	2026-05-12	self-fail		1.1	1	FAILED: 01-basic.rakutest | ===SORRY!=== Parse error at line 922: Error while compiling module Rainbow::RakuGrammar (line 922): Unrecognized regex metacharacter - (must be quoted to match literally)
+Hilite::Simple	0.0.5	2025-12-04	self-fail		1	1	FAILED: 01-basic.rakutest | ===SORRY!=== Parse error at line 922: Error while compiling module Rainbow::RakuGrammar (line 922): Unrecognized regex metacharacter - (must be quoted to match literally)
+Inline::BASIC	0.0.2	2025-06-17	self-fail		0.8	1	FAILED: 01-basic.rakutest | # Failed test 'Variables and addition work'
+JSON::Native	0.2.0	2026-11-16	self-fail		1.2	1	FAILED: 01-parse.t | # json-backend: engine
+Kubernetes	0.0.3	2026-06-28	self-fail		0.8	1	FAILED: 01-kubernetes.rakutest | # Failed test 'empty name rejected on K8sResource'
+LWP::Simple	0.110	2026-10-29	self-fail		41.8	1	FAILED: get-w3-redirect.t | No such method 'match' for invocant of type 'Any'
+LocalTime	0.0.3	2024-02-22	pass		1.1	0	
+Math::SparseMatrix	0.0.17	2026-11-22	self-fail		1.8	1	FAILED: 08-CSC-creation.rakutest | # No such method 'to-csc' for invocant of type 'Math::SparseMatrix'
+OpenRouter::API	0.2.1	2026-10-24	dep-fail	Cro::HTTP	3.5	1	FAILED: http-request.rakutest | # Failed test 'lang cookie header should be parsed for HTTP 2'
+RPi::Device::PiGlow	0.0.5	2022-08-07	self-fail		1.4	1	FAILED: 010-use.t | # Failed test 'Can load "RPi::Device::PiGlow" ok'
+Rakuast::RakuDoc::Render	1.2.3	2026-12-12	self-fail		2.2	1	FAILED: 05-sanity-test.rakutest | # Failed test 'Module Plugin::HTML::Hilite can be used'
+Sparky::Minimal	0.0.4	2026-11-27	self-fail		1.5	1	FAILED: 00-use.t | Could not find Sparky::Minimal::Sqlite in:
+Template::Mustache	1.2.7	2026-09-16	self-fail		1.9	1	FAILED: 06-logging.rakutest | No such method 'CALL-ME' for invocant of type 'Nil'
+Test::Coverage	0.0.8	2025-07-14	self-fail		0.9	1	FAILED: 01-basic.rakutest | Type check failed in binding; expected Callable but got Format ({:arity(1), :code(&F...)
+URI	0.3.8	2024-11-17	self-fail		0.8	1	FAILED: authority.rakutest | Type check failed for return value; expected URI::Authority but got Any (Any)
+fornax	0.2.0	2021-11-25	self-fail		1	1	FAILED: 00-basic.rakutest | # Failed test 'The module can be use-d ok: Fornax::CLI'

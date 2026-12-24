@@ -66,6 +66,7 @@ the `- YYYY-MM-DD: N of M` shape in every sweep write-up):
 - 2026-09-15: 989 of 2,529
 - 2026-09-17: 1,006 of 2,529
 - 2026-11-18: 1,182 of 2,584
+- 2026-12-25: 1,283 of 2,629
 
 The points from 2026-09-12 on are **boards** rather than fresh whole-ecosystem
 runs: every distribution carries a verdict, but only the dists a cycle touched
@@ -655,3 +656,55 @@ take options only before their positional, as `sweep-fresh.raku` does.
 The Rakudo figure to compare against is unchanged: 1,791 of 2,529 on
 2026-09-16 ([RAKUDO-BASELINE-2026-09-16](ecosweep/RAKUDO-BASELINE-2026-09-16.md));
 the baseline was not re-run.
+
+## Sitting nine (2026-12-25, main before v6.0.0): 1,283 of 2,629
+
+The whole index on `5.13.0-12-g8469172f`, a plain Release build without the
+release's profile. The REA index of 2026-12-24 lists **2,637 dists**. Eight are
+not counted: Test::Selector, quarantined as in every sitting, and the seven that
+need DuckDB's source build (Alien::Libduckdb, DB::DuckDB, Red::Driver::DuckDB,
+App::DuckETL, Arrow::IPC, Duckula, Rakuish), so 2,629 were measured. Method as
+in sitting eight: two shards, two stores, each seeded with 488 modules (462
+installed), 120 s per dist, `nice -n 10`. Seeding took 14 minutes and the sweep
+64. Per-dist results: [ecosweep/sweep-2637.tsv](ecosweep/sweep-2637.tsv); the
+31 that had stopped passing, tested again alone:
+[ecosweep/rerun-2637.tsv](ecosweep/rerun-2637.tsv). Two of them passed then
+(LocalTime, App::Rak::Markdown), and the table counts them as passing.
+
+| verdict | dists | 2026-11-18 |
+|---|---:|---:|
+| **pass** | **1,283** | 1,182 |
+| self-fail | 994 | 1,050 |
+| dep-fail | 189 | 198 |
+| other | 68 | 67 |
+| dep-build-fail | 44 | 34 |
+| build-fail | 31 | 32 |
+| timeout | 19 | 20 |
+| fetch-fail | 1 | 1 |
+
+**1,182 → 1,283 is 104 conversions, 29 regressions and 26 passes among the
+46 measured dists new to the index.** Some of the conversions are this machine:
+the eleven Homebrew libraries sitting eight missed were installed first.
+FreeType, fontconfig, HarfBuzz and GTK are still absent here, and the dists that
+need them fail for that.
+
+**24 of the 29 regressions are the engine's.** The 29 were run on builds of
+v5.9.0, v5.11.0, v5.12.0 and v5.13.0 against copies of the same store. These 24
+pass on v5.11.0:
+
+- broken by v5.12.0 (18): Air::Plugin::Hilite, Air::Plugin::Rakudoc,
+  Config::DataLang::Refine, Cro::HTTP, Dist::META, EBNF::Grammar, File::file,
+  FunctionalParsers, GTK::Simple, Github::PublicKeys, Hilite, Hilite::Simple,
+  Inline::BASIC, OpenRouter::API, RPi::Device::PiGlow,
+  Rakuast::RakuDoc::Render, Test::Coverage, fornax.
+- broken by v5.13.0 (6): AccountableBagHash, JSON::Native, Kubernetes,
+  Math::SparseMatrix, Template::Mustache, URI.
+
+Inline::BASIC and AccountableBagHash fail by a wrong value, not an error. The
+other five do not pass on any of the builds tried, or only time out: Bits and
+Sparky::Minimal have new releases, LWP::Simple, HexDump::Tiny and Cro::RPC::JSON
+do not. The Gnome:: family stopped building for a reason of its own: the build
+script of Gnome::N 0.1.57 runs `ldconfig`, which macOS lacks, and a Rakudo
+running the same step dies the same way.
+
+The Rakudo baseline (1,791 of 2,529, 2026-09-16) was not re-run.
