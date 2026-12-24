@@ -225,7 +225,8 @@ exploring Raku++:
   browser playground offering rakupp as one of four runtimes, a koans site in
   fourteen languages whose Raku koans Raku.js grades, a Guix channel, an agent
   runtime and an invariants tool shipped as standalone files built by Raku++, a
-  scientific curve-fitting tool in native packages.
+  scientific curve-fitting tool in native packages, a Rocky Linux guide that
+  installs it as the Raku for RISC-V.
 
 ## Run Raku in the browser — Raku.js
 
