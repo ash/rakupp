@@ -940,6 +940,25 @@ minor's patch.
 
    **Never move a tag that has already been published.** Cut a new patch
    version instead.
+
+   **From the tag until the last archive is up, the install command fails.**
+   The first leg to finish creates the release and marks it latest, and
+   `install.sh`, `install-windows.ps1` and `rakupp upgrade` follow latest. A
+   platform whose leg is still running answers 404. At v5.13.0 a user met this
+   on linux-x86_64 within minutes, and the macOS leg never got a runner from
+   GitHub ("The job was not acquired by Runner"), so its archive had to wait
+   for a rerun. Until it is fixed:
+
+   - tell anyone who asks to use the previous release:
+     `curl -fsSL https://raku.online/install.sh | sh -s -- --version vX.Y.Z`;
+   - when the run ends, restart the legs that failed or were cancelled:
+     `gh run rerun RUN-ID --failed`. The `docker` job waits for all of them;
+   - update raku.online only when every archive is there.
+
+   - [ ] **To do before the next release:** in `release.yml`, every "Attach to
+     Release" step passes `make_latest: false`, and one last job that needs all
+     the legs marks the release latest, if `release-meta` says it is the newest.
+     Then latest stays on the previous release until the new one is complete.
 5. **Bump the Homebrew tap** —
    [ash/homebrew-rakupp](https://github.com/ash/homebrew-rakupp), a separate
    repository that nothing here and nothing in CI touches.
