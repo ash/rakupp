@@ -955,10 +955,9 @@ minor's patch.
      `gh run rerun RUN-ID --failed`. The `docker` job waits for all of them;
    - update raku.online only when every archive is there.
 
-   - [ ] **To do before the next release:** in `release.yml`, every "Attach to
-     Release" step passes `make_latest: false`, and one last job that needs all
-     the legs marks the release latest, if `release-meta` says it is the newest.
-     Then latest stays on the previous release until the new one is complete.
+   - [ ] **To do before the next release:** steps 1 to 3 of
+     [RELEASE-PLAN.md](plans/RELEASE-PLAN.md), so that latest stays on the
+     previous release until the new one is complete.
 5. **Bump the Homebrew tap** —
    [ash/homebrew-rakupp](https://github.com/ash/homebrew-rakupp), a separate
    repository that nothing here and nothing in CI touches.
