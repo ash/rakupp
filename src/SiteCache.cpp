@@ -119,7 +119,7 @@ Value* Interpreter::selfAttrLvalueLane(const VarExpr* ve, Value& self, bool asIn
     ExecContext& tcx = tctx();   // (what the general path records: the attribute, its type, its `where`)
     tcx.lastLvalueAttrType.clear();
     if (nominalDeclType(at->type) || isNativeTypeName(at->type)) tcx.lastLvalueAttrType = at->type;
-    tcx.lastLvalueAttrWhere = at->where;
+    tcx.lastLvalueAttrWhere = at->where; tcx.lastLvalueAttrDefault = at->defaultTrait; tcx.lastLvalueAttrCls = ci;
     tcx.lastLvalueAttr = at;
     if (!asInvocant && g_attrInitWatchers.load(std::memory_order_relaxed)) noteAttrInit(od, slot);
     return raceNoteAttr(slot, od);

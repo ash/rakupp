@@ -182,6 +182,8 @@ bool argIsNeverContainer(const Expr* e) {
 // `DEFINITE` and `so` are NOT routed here — Rakudo keeps both on the
 // representation, and the probe in t/regression/lizmat-nqp-ops.raku pins that.
 bool Interpreter::topicDefined(const Value& v) {
+    // (a container is asked for what it holds: `with $!a` where `$!a` has an alias)
+    if (v.t == VT::Hash && v.hashKind == proxyKind() && v.hash()) return topicDefined(deproxy(v));
     // A junction answers by collapsing: `with (1, Any).all` is not taken, and
     // `(Any, Any).any // 5` is 5 (Rakudo).
     if (v.t == VT::Array && v.arr() &&
@@ -2959,7 +2961,8 @@ bool Interpreter::bindAttrAlias(Assign* a, bool sigilDeclBind) {
     try { srcSlot = lvalue(sv); } catch (RakuError&) { srcSlot = nullptr; }
     tctx().rwMirror.clear();
     tctx().rwMirrorSigil = 0;
-    const std::string attrType = tctx().lastLvalueAttrType;   // `has Int $.a`: the alias checks it too
+    const ClassAttr* const at = tctx().lastLvalueAttr;   // `has Int $.a`: the alias checks it too
+    ClassInfo* const cls = tctx().lastLvalueAttrCls;
     tctx().lastLvalueAttr = nullptr;
     tctx().lastLvalueAttrType.clear();
     tctx().lastLvalueAttrDefault = nullptr;
@@ -2967,18 +2970,16 @@ bool Interpreter::bindAttrAlias(Assign* a, bool sigilDeclBind) {
     if (!cell && srcSlot && ncIsPlace(*srcSlot)) { Value p = *srcSlot; *lvalue(tv) = p; return true; }   // (a CStruct's number field)
     if (!cell && srcSlot && !srcSlot->isCell() && !(srcSlot->t == VT::Hash && srcSlot->hashKind == "Proxy")) {
         cell = makePayload<Value>(*srcSlot);
-        *srcSlot = makeSharedCellProxy(cell);
+        Value shared = makeSharedCellProxy(cell);
+        if (at) keptAttrTags(*at, cls, shared);
+        *srcSlot = std::move(shared);
     }
     if (!cell) return false;
+    const Value alias = keptTyped(*srcSlot) ? *srcSlot : Value::cellHolder(cell);
     Value* blv = lvalue(tv);
     Value* traw = tctx().cur->findRaw(tv->name);
-    if (traw && traw->deref() == blv) *traw = Value::cellHolder(cell);
-    else *blv = makeSharedCellProxy(cell);
-    if (!attrType.empty() && attrType != "Mu" && attrType != "Any") {
-        Env* own = nullptr;
-        if (tctx().cur->findRaw(tv->name, &own) && own)
-            own->x().varDefault[tv->name] = Value::typeObj(attrType);
-    }
+    if (traw && traw->deref() == blv) *traw = alias;
+    else *blv = alias.isCell() ? makeSharedCellProxy(cell) : alias;
     return true;
 }
 
@@ -3506,6 +3507,41 @@ bool Interpreter::keptVarTags(Env* own, const std::string& nm, Value& proxy) {
     l.push_back(Value::str(std::move(coerce)));
     l.push_back(Value::str(std::move(from)));
     l.push_back(Value::boolean(core));
+    l.push_back(std::move(wc));
+    proxy.hash()->addFresh(kKeptKey().s, kKeptKey().h, std::move(g));
+    return true;
+}
+// …and the record of an ATTRIBUTE's container: `has Int $.a` handed out by
+// `method a is rw { $!a }`, or bound by `my $x := $!a`, stays what it was
+// declared, whoever stores into it and by which name. (A native attribute's
+// type rides on its value, as a native variable's does.)
+bool Interpreter::keptAttrTags(const ClassAttr& at, ClassInfo* cls, Value& proxy) {
+    const Expr* const dflt = at.defaultTrait;
+    if (at.sigil != '$' || !proxy.hash() || isNativeTypeName(at.type)) return false;
+    const std::string type = at.type == "Any" || at.type == "Mu" ? std::string() : at.type;
+    if (type.empty() && !dflt && !at.where && !at.defConstraint) return false;
+    Value wc = Value::any();
+    if (at.where) {
+        const std::string nm = "$!" + at.name;
+        const Expr* we = at.where;
+        wc.t = VT::Code; wc.setCode(makePayload<Callable>());
+        std::weak_ptr<ClassInfo> home;   // (not the class itself: the alias may outlive it)
+        if (cls) if (auto it = classes_.find(cls->name); it != classes_.end() && it->second.get() == cls) home = it->second;
+        wc.code()->ciM().builtin = [we, nm, home](Interpreter& I, ValueList& a) -> Value {
+            if (!a.empty() && !I.attrWhereOk(we, a[0], home.lock().get())) I.rtWhereRefused(a[0], nm.c_str());
+            return Value::any();
+        };
+    }
+    Value g = Value::array();
+    ValueList& l = *g.arr();
+    l.reserve(8);
+    l.push_back(Value::str("$!" + at.name));
+    l.push_back(dflt ? evalAttrDefaultIn(dflt, cls) : type.empty() ? Value::any() : Value::typeObj(type));
+    l.push_back(Value::str(type));
+    l.push_back(Value::str(at.defConstraint == 1 ? "D" : at.defConstraint == 2 ? "U" : ""));
+    l.push_back(Value::str(at.coerce ? type : std::string()));
+    l.push_back(Value::str(""));
+    l.push_back(Value::boolean(type == "Int" || type == "Num" || type == "Rat" || type == "Complex" || type == "Str" || type == "Bool"));
     l.push_back(std::move(wc));
     proxy.hash()->addFresh(kKeptKey().s, kKeptKey().h, std::move(g));
     return true;
@@ -9370,6 +9406,7 @@ Value rtSmartmatch(Interpreter& I, const char* op, const Value& l, const Value& 
     return I.smartmatchValue(op, l, r);
 }
 bool rtWhenMatch(Interpreter& I, const Value& topic, const Value& cond) {
+    if (Value held; proxyHeld(topic, held)) return rtWhenMatch(I, held, cond);   // (a topic that is a container: `given $!size { when Callable { … } }`)
     if (int m = plainLiteralMatch(topic, cond); m >= 0) return m;   // (no Bool to make and read back)
     return rtSmartmatch(I, "~~", topic, cond).truthy();
 }

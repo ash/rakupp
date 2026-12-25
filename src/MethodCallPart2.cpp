@@ -450,6 +450,7 @@ void Interpreter::checkAttrParamStore(Value& v, const Value& self, const std::st
     if (at->sigil == '@' || at->sigil == '%') { v = typedAttrContainer(*this, std::move(v), *at, ci); return; }
     std::string held;
     checkAttrStore(*this, v, *at, roleTypeIn(ci, at->type, held), wasNil, ci->declEnv.get());
+    if (at->where && !wasNil && !attrWhereOk(at->where, v, ci)) rtWhereRefused(v, ("$!" + bare).c_str());
 }
 
 // Park a tap on a Proc::Async stream Supply ({proc, stream, split?, bin?}).

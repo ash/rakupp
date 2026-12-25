@@ -212,13 +212,18 @@ Named Interpreter::accessorContainer(const Value& obj, const std::string& name, 
 // What an `is rw` routine answers. Its place is found by the one call; a plain
 // slot becomes a container the slot and the reader share, as `:=` leaves one.
 Named Interpreter::answeredContainer(Expr* call, Value& val, Value& cont) {
+    auto& tcx = tctx();
+    tcx.lastLvalueAttr = nullptr; tcx.lastLvalueAttrCls = nullptr;
     Value* p = lvalue(call);
+    const ClassAttr* const at = tcx.lastLvalueAttr;   // (`method a is rw { $!a }`: the container keeps its type)
+    tcx.lastLvalueAttr = nullptr; tcx.lastLvalueAttrDefault = nullptr;
     if (!p) return Named::Unknown;
     if (isProxy(*p)) { cont = *p; val = deproxy(*p); return Named::Found; }
     val = *p;
     if ((val.t == VT::Array || val.t == VT::Hash) && !val.itemized) return Named::Unknown;   // (its elements are)
     if (p->readonly || p->immutableBind) return Named::None;
     cont = makeSharedCellProxy(makePayload<Value>(*p));
+    if (at) keptAttrTags(*at, tcx.lastLvalueAttrCls, cont);
     *p = cont;
     return Named::Found;
 }
@@ -547,8 +552,9 @@ bool Interpreter::givenPlace(GivenStmt* g) {
     const int t = givenTakes(g);
     if (t != 2) return t == 1;
     const auto& n = static_cast<VarExpr*>(g->topic.get())->name;
-    const Value* raw = n[0] == '$' && n != "$_" ? tctx().cur->findRaw(n) : nullptr;
-    return raw && isProxy(*raw) && !keptTyped(*raw);
+    if (n[0] == '$' && n[1] == '!' && n.size() > 2) return true;   // (an attribute's type is its container's)
+    const Value* raw = n[0] == '$' ? tctx().cur->findRaw(n) : nullptr;
+    return raw && isProxy(*raw) && (n == "$_" || !keptTyped(*raw));
 }
 
 ValueList Interpreter::heldValues(const ValueList& items) {

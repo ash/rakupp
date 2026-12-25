@@ -3120,7 +3120,7 @@ public:
     // IO::Path.new($f, :CWD($dir)).e to the wrong directory (BuiltinsSupply.cpp).
     std::string ioFsPath(const Value& v);
     std::string logicalCwd_; // chdir/indir's logical cwd; empty = getcwd rules
-    bool attrWhereOk(const void* whereExpr, const Value& v); // `has $.x where {…}` constraint
+    bool attrWhereOk(const void* whereExpr, const Value& v, ClassInfo* cls = nullptr); // `has $.x where {…}` constraint
     bool mainNamedAnywhere(); // %*SUB-MAIN-OPTS<named-anywhere> in force at MAIN dispatch (used by codegen)
     Value mainOption(const std::string& key);
     // Resolve one command-line word against the PROGRAM's scope: true (with the
@@ -3741,6 +3741,7 @@ public:
     void noteKeptVarType(const struct Expr* item, Value& proxy);     // …a typed variable's, with its type
     Value keptTypedStore(const Value& proxy, Value v);               // …which a store through it checks
     bool keptTyped(const Value& proxy) const;                         // …does it carry one?
+    bool keptAttrTags(const struct ClassAttr& at, ClassInfo* cls, Value& proxy);   // …or with an attribute's
     bool keptVarTags(Env* own, const std::string& nm, Value& proxy);  // …tag it with `nm`'s, if typed
     Value scalarAliasOf(Env* own, const std::string& nm, const PRef<Value>& cell);   // an alias of `nm`: its cell, or a kept Proxy
     Value keptScalarRecord(const Value& proxy, const Value& value);  // …and its `.VAR` (Nil: none)

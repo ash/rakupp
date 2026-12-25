@@ -4997,23 +4997,6 @@ Value* Interpreter::findDynamicLenient(const std::string& name) {
     return nullptr;
 }
 
-// Evaluate an attribute's `where {…}` constraint against a candidate value:
-// a Code is called with the value (and $_ bound), anything else smartmatches.
-bool Interpreter::attrWhereOk(const void* whereExpr, const Value& v) {
-    if (!whereExpr) return true;
-    auto env = makeSlabShared<Env>(); env->parent = tctx().cur;
-    env->define("$_", v);
-    auto saved = tctx().cur; tctx().cur = env;
-    bool ok = true;
-    try {
-        Value cv = eval(const_cast<Expr*>(static_cast<const Expr*>(whereExpr)));
-        if (cv.t == VT::Code && cv.code()) ok = boolify(callCallable(cv, ValueList{v}));
-        else ok = boolify(smartmatchValue("~~", v, cv));
-    } catch (...) { tctx().cur = saved; throw; }
-    tctx().cur = saved;
-    return ok;
-}
-
 Value& Interpreter::dynVarRef(const std::string& name) {
     if (name.size() == 14 && name == "$*RAT-OVERFLOW") ratnum::overflowNamed = true;   // compiled code names it (RatNum.h)
     if (isMagical(name)) return ownMagical(name);   // compiled code's `$!`, and an assignment to `$/`

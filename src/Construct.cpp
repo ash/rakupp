@@ -289,6 +289,36 @@ const std::string& roleTypeIn(ClassInfo* ci, const std::string& t, std::string& 
     return t;
 }
 
+// An attribute's `where {…}` asked of a value: a Code is called with it (and `$_`
+// bound), anything else smartmatches. For an attribute of `cls` the clause is
+// read where it was written, in the class or in the role it came from, with the
+// role's parameters bound: `role R[$min] { has $.n where * > $min }`.
+bool Interpreter::attrWhereOk(const void* whereExpr, const Value& v, ClassInfo* cls) {
+    if (!whereExpr) return true;
+    auto env = makeSlabShared<Env>(); env->parent = tctx().cur;
+    auto has = [&](ClassInfo* c) {
+        for (auto& at : c->attrs) if (at.where == whereExpr) return true;
+        return false;
+    };
+    for (ClassInfo* c = cls; c; c = c->parent.get()) {
+        for (auto& b : c->roleParamBindings)
+            if (!b.first.empty() && !env->local(b.first)) env->define(b.first, b.second);
+        if (env->parent != tctx().cur || !has(c)) continue;
+        if (c->declEnv) env->parent = c->declEnv;
+        c->eachRole([&](ClassInfo* r) { if (!has(r) || !r->declEnv) return false; env->parent = r->declEnv; return true; });
+    }
+    env->define("$_", v);
+    auto saved = tctx().cur; tctx().cur = env;
+    bool ok = true;
+    try {
+        Value cv = eval(const_cast<Expr*>(static_cast<const Expr*>(whereExpr)));
+        if (cv.t == VT::Code && cv.code()) ok = boolify(callCallable(cv, ValueList{v}));
+        else ok = boolify(smartmatchValue("~~", v, cv));
+    } catch (...) { tctx().cur = saved; throw; }
+    tctx().cur = saved;
+    return ok;
+}
+
 // A value given BY NAME — to the default constructor, `bless` or `.clone` — is
 // ASSIGNED to its `$` attribute, so it has to pass what `$!name = value` would.
 // This asked only seven core types and the subsets, and only of a DEFINED
@@ -1062,7 +1092,7 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
             if (!at.where) continue;
             auto wit = od->attrs.find(attrStoreKey(attrs.chain, ci2, at, slotBuf));
             if (wit == od->attrs.end() || !defined(wit->second)) continue;
-            if (!attrWhereOk(at.where, wit->second))
+            if (!attrWhereOk(at.where, wit->second, ci.get()))
                 throwTypedV("X::TypeCheck::Assignment", {{"got", wit->second}},
                     "Type check failed on attribute '$!" + at.name +
                     "'; the value does not satisfy its where constraint");

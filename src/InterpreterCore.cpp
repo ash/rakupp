@@ -11343,7 +11343,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 // (`$.method = $m.uc` with `has RequestMethod $.method is rw`
                 // must throw on a value outside the subset — HTTP::Request)
                 tcx.lastLvalueAttrType.clear();
-                tcx.lastLvalueAttrWhere = nullptr;
+                tcx.lastLvalueAttrWhere = tcx.lastLvalueAttrDefault = nullptr;
                 tcx.lastLvalueAttr = nullptr;
                 if (ve->name[0] == '$' && selfp->obj()->cls) {
                     // (`$!x` where two classes declare it: the declaration its own class makes)
@@ -11354,7 +11354,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                                 if (at.sigil == '$') tcx.lastLvalueAttr = &at;
                                 if (at.sigil == '$' && (nominalDeclType(at.type) || isNativeTypeName(at.type)))
                                     tcx.lastLvalueAttrType = at.type;
-                                if (at.sigil == '$') tcx.lastLvalueAttrWhere = at.where;
+                                if (at.sigil == '$') { tcx.lastLvalueAttrWhere = at.where; tcx.lastLvalueAttrDefault = at.defaultTrait; tcx.lastLvalueAttrCls = selfp->obj()->cls.get(); }
                                 goto selfAttrTypeDone;
                             }
                 }
@@ -12562,7 +12562,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                         if (target->sigil == '$') {
                             if (nominalDeclType(target->type))
                                 tcx.lastLvalueAttrType = target->type;
-                            tcx.lastLvalueAttrWhere = target->where;
+                            tcx.lastLvalueAttrWhere = target->where; tcx.lastLvalueAttrCls = d->obj()->cls.get();
                             tcx.lastLvalueAttr = target;
                         }
                         return &d->obj()->attrs[to];
@@ -16571,7 +16571,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             tctx().lastLvalueAttrWhere) {
             const void* w = tctx().lastLvalueAttrWhere;
             tctx().lastLvalueAttrWhere = nullptr;
-            if (!attrWhereOk(w, rhs))
+            if (!attrWhereOk(w, rhs, tctx().lastLvalueAttrCls))
                 throwTypedV("X::TypeCheck::Assignment", {{"got", rhs}},
                             "Type check failed in assignment" + attrTarget() +
                             "; expected <anon> but got " + gotRepr(rhs));
