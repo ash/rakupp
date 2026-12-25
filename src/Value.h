@@ -902,7 +902,7 @@ struct CodeInfo : RefCounted {
     // Code the program wrote: interpreted, or compiled by --exe, whose body is a
     // builtin carrying the signature rtSig gave it, a block's flag or
     // placeholders, or compiledMethod. (A `*` curry is the engine's either way.)
-    bool programCode() const { return !builtin || compiledMethod || params || isBlock || !placeholders.empty(); }
+    bool programCode() const { return !builtin || compiledMethod || params || isBlock || implicitArgs || !placeholders.empty(); }
     std::vector<std::string> placeholders;         // $^a auto-params (sorted), then $:n nameds (source order)
     // A compiled block whose body is ONE `<=>`/`cmp`/`leg` between its two
     // parameters: 1/2/3 for the operator, negative when they are named the

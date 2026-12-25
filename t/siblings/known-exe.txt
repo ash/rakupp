@@ -3,7 +3,6 @@
 # The gate passes these and fails on any other divergence. A probe that starts
 # to agree must come off this list (--tier=exe --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe --accept FAMILY).
-chained-import/re-export-sub
 junction-argument-autothreads/multi-sub
 reduce-named-arguments/slipped-hash
 reduce-named-arguments/slipped-pair
@@ -20,15 +19,9 @@ set-result-carries-elements/one-operand-bag-big
 set-result-carries-elements/one-operand-big
 positionals-bind-the-same-on-every-call/a-class-typed-parameter-refuses
 positionals-bind-the-same-on-every-call/a-default-that-names-itself
-positionals-bind-the-same-on-every-call/a-named-argument-nobody-asked-for
 positionals-bind-the-same-on-every-call/mu-and-junctions
-named-arguments-bind-the-same-on-every-call/a-name-nobody-asked-for
-named-arguments-bind-the-same-on-every-call/a-slurpy-hash-beside
-named-arguments-bind-the-same-on-every-call/an-alias
 named-arguments-bind-the-same-on-every-call/both-names-of-an-alias-at-once
-named-arguments-bind-the-same-on-every-call/errors-say-the-same
 named-arguments-bind-the-same-on-every-call/mu-and-junctions
-named-arguments-bind-the-same-on-every-call/several-names-nobody-asked-for
 named-arguments-bind-the-same-on-every-call/the-same-name-twice
 named-arguments-bind-the-same-on-every-call/a-method-given-what-does-not-fit
 pointy-blocks-bind-the-same-on-every-call/a-parameter-nobody-passed
@@ -46,7 +39,6 @@ a-compiled-op-assign-runs-its-right-side-first/nested-right-side-dies
 a-place-runs-its-subscripts-once/order-a-variable-invocant
 a-place-runs-its-subscripts-once/push-a-buf
 a-place-runs-its-subscripts-once/push-the-sub
-a-place-runs-its-subscripts-once/subst-an-attribute
 a-reader-hands-on-the-element-it-was-given/a-match-as-the-source
 a-class-check-asks-the-class/a-user-defined
 a-class-check-asks-the-class/a-user-isa-and-WHAT
@@ -78,8 +70,6 @@ calls-on-a-class/refusals
 native-attributes/num-refused
 native-attributes/str-refused
 objects-in-containers/prefix-on-object
-objects-in-containers/typed-attribute-hash-set
-objects-in-containers/whole-hash-copy-readonly
 so-not-and-exists/user-prefix-not
 so-not-and-exists/user-prefix-so
 so-not-and-exists/values
@@ -89,14 +79,7 @@ typed-method-signatures/multi-named-typed
 junctions-built-threaded-collapsed/built-junctions
 junctions-built-threaded-collapsed/condition-operand-kinds
 junctions-built-threaded-collapsed/values-objects-and-nested
-operands-run-left-to-right/code-call
-operands-run-left-to-right/op-rev
-operands-run-left-to-right/op-revcat
 a-sealed-name-finds-what-the-scopes-hold/type-before-declaration
-a-class-reaches-its-own-attribute/hash-assign-each-its-own
-a-class-is-built-at-its-turn/parameter-not-passed
-a-default-is-assigned-to-its-type/version-regex-pair
-mro-every-walk-is-c3/can-every-class
 arguments-pass-containers/invocant
 arguments-pass-containers/pair-value
 arguments-pass-containers/sigilless-arg
@@ -114,8 +97,6 @@ kernel-calls-in-place/multi-method-narrower
 kernel-calls-in-place/nqp-argument-a-later-one-steps
 kernel-calls-in-place/sub-rw-of-a-literal
 kernel-calls-in-place/sub-rw-two-names-one-variable
-kernel-calls-in-calls/named-required
-kernel-calls-in-calls/named-unknown
 kernel-calls-in-calls/rw-and-outer
 a-glued-brace-subscripts-what-the-program-declares/in-a-class-below-its-method
 names-a-module-hands-over/an-exception-compared

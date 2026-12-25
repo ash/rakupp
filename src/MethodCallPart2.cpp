@@ -7431,7 +7431,9 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             };
             // residual signature: params the priming bound disappear; the rest
             // (unbound positional tail, unbound nameds, slurpies) remain
-            if (inv.code()->ci().params || inv.code()->cold().hasPrimed) {
+            // (a bare block compiled natively lists no parameters: its topic is counted below)
+            const bool bareNative = inv.code()->ci().builtin && inv.code()->ci().isBlock && !(inv.code()->ci().implicitArgs & 1);
+            if (inv.code()->ci().params || inv.code()->cold().hasPrimed || bareNative) {
                 ValueList posArgs; std::map<std::string, Value> namedBound;
                 for (auto& a : pre) {
                     if (a.t == VT::Pair) namedBound[a.s.copyText()] = a.pairVal() ? *a.pairVal() : Value::any();

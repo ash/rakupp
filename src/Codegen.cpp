@@ -22,7 +22,7 @@
 namespace rakupp {
 bool isCoreEnumMemberName(const std::string& n); bool reverseWordOp(const std::string& op);   // Interpreter.cpp: a core enum member, by name (`multi f(Less)`); InterpreterCalls.cpp: `Rcmp`, `RR-` — a reverse metaop?
 
-std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); unsigned bodyImplicitArgs(const std::vector<StmtPtr>& body);   // InterpreterCalls.cpp; …1 = `@_` read, 2 = `%_`
+std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); unsigned bodyImplicitArgs(const std::vector<StmtPtr>& body); std::string codegenNamesCheck(const std::vector<Param>& ps, const std::vector<StmtPtr>& body, std::string (*cesc)(const std::string&));   // InterpreterCalls.cpp; …1 = `@_` read, 2 = `%_`
 bool isKnownTypeName(std::string_view n); bool isNativeTypeName(const std::string& n);   // InterpreterModules.cpp; the native type names (int, num32, str, …)
 std::shared_ptr<Param> signatureParamCopy(const Param& p); const std::set<std::string>& testExports();   // Builtins.cpp; CallCheck.cpp: the names `use Test` puts in scope
 bool arithOpKnown(const std::string& op); bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // InterpreterOperators.cpp: applyArith knows `op`; codegen/Operators.cpp
@@ -2566,8 +2566,8 @@ struct Codegen {
         if (!phs.empty() || implicit)
             return "([&]()->Value{ Value _c = " + mk + "; _c.code()->ciM().placeholders = {" + placeholderList(phs) +
                    "};" + implicitSet + cmpShapeSet(cmpShapeOf(be, phs)) + " return _c; }())";
-        if (be->params.empty() && !be->isPointy && !(be->isSub && be->sigParens))
-            return be->isSub ? mk : "([&]()->Value{ Value _c = " + mk + ";" + implicitSet + " return _c; }())";
+        if (be->params.empty() && !be->isPointy && !be->isSub)   // (a `sub { }` has the empty signature `sub () { }` writes)
+            return "([&]()->Value{ Value _c = " + mk + ";" + implicitSet + " return _c; }())";
         std::string sc = sigWrap(mk, be->params, "", be->retType,
                                  (be->isSub ? 0u : (unsigned)RSC_BLOCK) |
                                  (be->isPointy || !be->params.empty() ? (unsigned)RSC_HADSIG : 0u));
@@ -5596,7 +5596,7 @@ struct Codegen {
         // destination twice and so can never multiply over it, and rtMul's inline
         // small-Int case is the first thing applyArith tests anyway, so
         // applyArithInto gives up nothing and gains the BigInt in-place path.
-        if (std::string f = fastBin(binop); !f.empty() && binop != "*" && (opStartsItself(binop) || calm(a->value.get())))
+        if (std::string f = fastBin(binop); !f.empty() && binop != "*" && tgt->kind != NK::MethodCall && (opStartsItself(binop) || calm(a->value.get())))
             return lhs + " = " + f + "(" + (opStartsItself(binop) ? lhs : "rtOpLeft(" + lhs + ", " + cesc(binop) + ")") + ", " + rhs + ")"; // -O
         // applyArithInto, not `lhs = applyArith(...)`: same result, but the
         // destination is named once, so a BigInt accumulator can be multiplied
@@ -7937,7 +7937,7 @@ struct Codegen {
     static bool simpleSig(const std::vector<Param>& ps) {
         for (const Param& p : ps)
             if (p.named || p.slurpy || p.invocant || p.defaultVal || p.subSig || p.isRw || p.litVal || (p.name.size() < 2 && !p.type.empty()) || (p.name.size() > 1 && p.name[1] == '*') ||
-                (p.sigil != '$' && p.sigil != '@' && p.sigil != '%') || p.whereExpr || p.defConstraint)
+                (p.sigil != '$' && p.sigil != '@' && p.sigil != '%') || p.whereExpr || p.defConstraint || p.typeCapture || p.typeFromCapture || !p.captureName.empty())
                 return false;
         return true;
     }
@@ -9834,7 +9834,7 @@ struct Codegen {
                 const bool literal = de->kind == NK::IntLit || de->kind == NK::NumLit || de->kind == NK::StrLit ||
                                      de->kind == NK::BoolLit || de->kind == NK::AllomorphLit;
                 d += literal ? " __at.hasDefVal = true; __at.defVal = " + ex(a.def.get()) + ";"
-                             : " __at.buildFn = Value::closure([=](ValueList&)->Value{ return " + ex(a.def.get()) + "; });";
+                             : " __at.buildFn = Value::closure([=](ValueList&)->Value{ return " + (rxValueLit(a.def.get()) ? rxValue(a.def.get()) : ex(a.def.get())) + "; });";
             }
             d += " " + ci + "->attrs.push_back(__at); }";
             line(1, d);
@@ -9845,7 +9845,7 @@ struct Codegen {
             for (auto& mp : cd->methods) {
                 if (protoNotCandidate(mp.get())) { multis[methodKey(mp.get())]; continue; } if (mp->isMulti) { multis[methodKey(mp.get())].push_back(mp.get()); continue; }
                 line(1, "  " + ci + "->methods[" + cesc(methodKey(mp.get())) + "] = " + withPod(asSubmethod("([&]()->Value{ Value _c = Value::closure(" +   // (marked a user's, so
-                        methodFn(cd->name, methodKey(mp.get())) + "); _c.code()->ciM().compiledMethod = true;" + codegenMethodTwin(mp.get(), cd->name, declaredName(), cesc) +   // a list's .gist asks it:
+                        methodFn(cd->name, methodKey(mp.get())) + "); _c.code()->ciM().compiledMethod = true; _c.code()->ciM().pkg = " + cesc(cd->name) + ";" + codegenMethodTwin(mp.get(), cd->name, declaredName(), cesc) +   // a list's .gist asks it:
                         " return _c; }())", mp.get()), mp.get()) + ";");   // objMethodStrHook)
             }
             for (auto& kv : multis) {
@@ -10064,7 +10064,7 @@ struct Codegen {
         struct OuterR { const SubDecl*& r; const SubDecl* s; ~OuterR() { r = s; } } __or{outerRoutine_, std::exchange(outerRoutine_, d)};
         { int req, max; bool unb, words;   // (its own arity check: rtArityCheck, emitted by bodyDef)
           arityCheck_ = arityOf(d, req, max, unb, words) ? "rtArityCheck(__a, " + std::to_string(req) + ", " + std::to_string(max) + ", " +
-                        (unb ? "true" : "false") + ", " + (words ? "true" : "false") + ");" : std::string(); }
+                        (unb ? "true" : "false") + ", " + (words ? "true" : "false") + ");" + codegenNamesCheck(sigOf(d), d->body, cesc) : std::string(); }
         struct ClearAC { std::string& s; ~ClearAC() { s.clear(); } } __cac{arityCheck_};
         bodyDef(mangleSub(d->name), sigOf(d), d->body, fastSubs.count(d->name) > 0,
                 kernelSubs_.count(d->name) ? d->name : std::string(), d->retType);

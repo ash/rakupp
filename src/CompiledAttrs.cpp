@@ -78,6 +78,8 @@ void rtAttrParam(Interpreter& I, const Value& self, const std::string& pname, co
     if (self.t != VT::Object || !self.obj()) return;
     if (!passed) {
         if (g_attrInitWatchers.load(std::memory_order_relaxed)) I.attrParamRef(self.obj(), pname, owner);
+        // (…and what it is given is Any, which a typed one refuses)
+        if (pname[0] == '$') { Value none = Value::any(); I.checkAttrParamStore(none, self, pname.substr(2), false, owner); }
         return;
     }
     const std::string bare = pname.substr(2);

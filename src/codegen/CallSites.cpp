@@ -61,4 +61,24 @@ std::vector<std::string> namedParamKeys(const Param& p) {
     add(p.namedKey.empty() ? bare : p.namedKey);
     return keys;
 }
+
+// The check of a compiled routine's named arguments, emitted after its arity
+// check: the names it takes, `,a,b,`, and those it cannot do without, each
+// `,name=key,key`. Nothing for one that takes any name (`*%h`, `|c`, `%_`).
+unsigned bodyImplicitArgs(const std::vector<StmtPtr>& body);   // InterpreterCalls.cpp
+std::string codegenNamesCheck(const std::vector<Param>& ps, const std::vector<StmtPtr>& body, std::string (*cesc)(const std::string&)) {
+    if (bodyImplicitArgs(body) & 2) return "";
+    std::string takes = ",", must;
+    for (auto& p : ps) {
+        if (p.sigil == '|' || (p.slurpy && (p.sigil == '%' || p.sigil == '\\'))) return "";
+        if (!p.named) continue;
+        const std::vector<std::string> keys = namedParamKeys(p);
+        for (auto& k : keys) takes += k + ",";
+        if (!p.required || keys.empty()) continue;
+        must += (!p.namedKey.empty() ? p.namedKey : p.name.size() > 1 ? p.name.substr(1) : keys[0]) + "=";
+        for (auto& k : keys) must += k + ",";
+        must += ";";
+    }
+    return " rtNamesCheck(__a, " + cesc(takes) + ", " + cesc(must) + ");";
+}
 }  // namespace rakupp

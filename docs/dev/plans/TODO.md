@@ -290,6 +290,11 @@ The same items grouped by theme, with a complexity estimate for each:
   prints `False`, where Rakudo prints the match. The declaration runs when
   the match comes to it, and `<SIGN>` was looked up before. It was a parse
   error until v6.0.0.
+- [ ] **`--exe` does not check a program's calls before it runs** (found
+  2026-12-25): `say 1; say foo(1)` is refused by the interpreter before it
+  starts, as in Rakudo, and compiles without a word; the binary prints 1 and
+  then dies. `checkUndeclaredCalls` needs the program's imports, which only a
+  run has. `type-before-declaration` on the compiled siblings' lists is this.
 - [ ] **`--exe` does not embed a module that only a block uses** (found
   2026-12-25): `try { use M; f }; say $!.message`, built with `-I lib` and
   run without it, prints `Could not find M in: lib`. A `use` at the top of

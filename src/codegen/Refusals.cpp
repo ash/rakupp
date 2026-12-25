@@ -131,6 +131,8 @@ const char* methodRefusal(const MethodCall* m, bool& routineWide) {
     // native code keeps none (main.cpp keeps such a program's routines interpreted)
     if (m->method == "backtrace") return ".backtrace";
     if (m->method == "mess") return ".mess";
+    // …and `.resume` goes on after the `die`, whose C++ frames are gone here
+    if (m->method == "resume") return ".resume";
     routineWide = false;
     // a wrapper must see every call, and a native call reaches the body directly
     if (m->method == "wrap") return ".wrap";

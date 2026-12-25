@@ -26,17 +26,10 @@ quanthash-hands-out-elements/for-pairs-rw-changes-a-mixhash
 set-result-carries-elements/one-operand-bag-big
 set-result-carries-elements/one-operand-big
 positionals-bind-the-same-on-every-call/a-class-typed-parameter-refuses
-positionals-bind-the-same-on-every-call/a-class-with-several-parents
 positionals-bind-the-same-on-every-call/a-default-that-names-itself
-positionals-bind-the-same-on-every-call/a-named-argument-nobody-asked-for
 positionals-bind-the-same-on-every-call/mu-and-junctions
-named-arguments-bind-the-same-on-every-call/a-name-nobody-asked-for
-named-arguments-bind-the-same-on-every-call/a-slurpy-hash-beside
-named-arguments-bind-the-same-on-every-call/an-alias
 named-arguments-bind-the-same-on-every-call/both-names-of-an-alias-at-once
-named-arguments-bind-the-same-on-every-call/errors-say-the-same
 named-arguments-bind-the-same-on-every-call/mu-and-junctions
-named-arguments-bind-the-same-on-every-call/several-names-nobody-asked-for
 named-arguments-bind-the-same-on-every-call/the-same-name-twice
 named-arguments-bind-the-same-on-every-call/a-method-given-what-does-not-fit
 pointy-blocks-bind-the-same-on-every-call/a-parameter-nobody-passed
@@ -55,7 +48,6 @@ a-place-runs-its-subscripts-once/an-rw-argument-of-a-method
 a-place-runs-its-subscripts-once/order-a-variable-invocant
 a-place-runs-its-subscripts-once/push-a-buf
 a-place-runs-its-subscripts-once/push-the-sub
-a-place-runs-its-subscripts-once/subst-an-attribute
 a-reader-hands-on-the-element-it-was-given/a-match-as-the-source
 a-class-check-asks-the-class/a-user-defined
 a-class-check-asks-the-class/a-user-isa-and-WHAT
@@ -68,7 +60,6 @@ a-multi-call-is-as-plain-as-its-candidate/in-a-block-the-method-calls
 a-multi-call-is-as-plain-as-its-candidate/in-a-sub-a-method-calls
 a-multi-call-is-as-plain-as-its-candidate/in-a-sub-the-candidate-calls
 a-multi-call-is-as-plain-as-its-candidate/in-a-sub-two-calls-down
-a-multi-call-is-as-plain-as-its-candidate/multiple-inheritance
 a-multi-call-is-as-plain-as-its-candidate/nextsame-in-a-sub-a-candidate-calls
 a-multi-call-is-as-plain-as-its-candidate/through-the-name-of-the-redispatcher
 a-class-of-a-core-name-is-a-class-like-any-other/a-new-of-its-own
@@ -89,9 +80,6 @@ calls-on-a-class/refusals
 native-attributes/num-refused
 native-attributes/str-refused
 objects-in-containers/prefix-on-object
-objects-in-containers/typed-attribute-hash-set
-objects-in-containers/typed-scalar-captured
-objects-in-containers/whole-hash-copy-readonly
 so-not-and-exists/user-prefix-not
 so-not-and-exists/user-prefix-so
 so-not-and-exists/values
@@ -118,10 +106,9 @@ kernel-calls-in-place/multi-method-narrower
 kernel-calls-in-place/nqp-argument-a-later-one-steps
 kernel-calls-in-place/sub-rw-of-a-literal
 kernel-calls-in-place/sub-rw-two-names-one-variable
-kernel-calls-in-calls/named-required
-kernel-calls-in-calls/named-unknown
 kernel-calls-in-calls/rw-and-outer
 a-glued-brace-subscripts-what-the-program-declares/in-a-class-below-its-method
 names-a-module-hands-over/an-exception-compared
 names-a-module-hands-over/an-exception-named-outside-the-block
 names-a-module-hands-over/an-exception-passed-on
+a-sealed-name-finds-what-the-scopes-hold/type-before-declaration

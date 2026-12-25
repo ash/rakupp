@@ -57,6 +57,38 @@ Value Interpreter::subscriptOn(const Value& b, const Value* key, bool hash, cons
     return eval(&ix);
 }
 
+// Compiled `@a[1, (2, 3)]`: a list or a Range among the keys is a slice of its
+// own, which the interpreter's subscript reads. One declared `lazy` ends with
+// the array, so it is read here, as far as the array goes.
+bool rtNestedSlice(Interpreter& I, const Value& base, const Value& key, Value& out) {
+    if (base.t != VT::Array || !base.arr() || key.t != VT::Array || !key.arr() || !key.isList || key.itemized || isJunction(key)) return false;
+    const long long n = (long long)base.arr()->size();
+    const auto declared = [](const Value& v) {
+        return v.t == VT::Array && v.arr() && v.ext() && static_cast<LazySeqState*>(v.ext().get())->declaredLazy;
+    };
+    if (key.ext() && !declared(key)) return false;
+    const auto read = [&](const Value& v) {
+        if (!declared(v)) return v;
+        Value plain = Value::array(); plain.isList = true;
+        auto st = std::static_pointer_cast<LazySeqState>(v.ext());
+        for (size_t i = 0; i < v.arr()->size() || (st->appendNext && st->appendNext(*v.arr()) && i < v.arr()->size()); i++) {
+            const Value& k = (*v.arr())[i];
+            if (k.t == VT::Int && !k.big() && k.i >= n) break;
+            plain.arr()->push_back(k);
+        }
+        return plain;
+    };
+    Value plain = read(key);
+    bool nested = false;
+    for (Value& k : *plain.arr())
+        if (k.t == VT::Range || (k.t == VT::Array && k.arr() && k.enumName().empty())) { nested = true; break; }
+    if (!nested) return false;
+    Value keys = Value::array(); keys.isList = true;
+    for (const Value& k : *plain.arr()) keys.arr()->push_back(read(k));
+    out = I.subscriptOn(base, &keys, false, "");
+    return true;
+}
+
 // Compiled `@a[$i; $j]`, read and written. One position per dimension is
 // AT-POS's and ASSIGN-POS's own job; a dimension that turns out to hold a `*`,
 // a list or a Range makes it a slice, over the positions the interpreter's

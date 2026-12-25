@@ -7340,6 +7340,8 @@ Value  rtCapture(ValueList parts, bool many);   // `\(…)` of values, compiled
 bool   rtMutName(const std::string& n);   // a mutator rtMutMethod takes
 [[noreturn]] void rtArityFail(const ValueList& a, int req, int max, bool unbounded, bool words);   // a compiled routine's arity, checked inline: a named Pair is no positional
 inline void rtArityCheck(const ValueList& a, int req, int max, bool unbounded, bool words) { int pos = 0, pr = 0; for (auto& v : a) if (v.t != VT::Pair) pos++; else pr += !v.namedArg; if (pos + pr < req || (!unbounded && pos > max)) rtArityFail(a, req, max, unbounded, words); }
+void rtNamesFail(const ValueList& a, const char* takes, const char* must);   // …its named arguments (codegenNamesCheck): an unknown one, a required one missing
+inline void rtNamesCheck(const ValueList& a, const char* takes, const char* must) { bool ask = *must; for (size_t i = 0; !ask && i < a.size(); i++) ask = a[i].t == VT::Pair && a[i].namedArg; if (ask) rtNamesFail(a, takes, must); }
 inline Value rtTailContained(Value v) { Interpreter::tctx().valContained = true; return v; }   // a block's value read from a container: not sunk
 inline Value rtTailBare(Value v) { Interpreter::tctx().valContained = false; return v; }   // a routine's value: the caller sinks it
 // …a subscript that REFUSED in this statement never reached a container (evalStmt's refusalsBefore): its Failure is sunk

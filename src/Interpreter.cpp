@@ -1613,6 +1613,7 @@ Value rtNativeNeg(const Value& v) {
 // compiled arithmetic on one is: the warning prefixNumeric gives would name
 // "line 0", since compiled code carries no line.
 Value rtNegSlow(Interpreter& I, const Value& v) {
+    if (v.t == VT::Hash && v.hashKind == "Failure") return I.methodCall(v, "Numeric", ValueList{});   // (NaN once handled, else it throws)
     if (v.t == VT::Any || v.t == VT::Type || v.t == VT::Nil) return applyArith("-", Value::integer(0), v);
     if (isJunction(v)) {
         Value out = Value::array(); out.setEnumName(v.enumName());
@@ -1631,6 +1632,7 @@ Value rtPlus(Interpreter& I, const Value& v) {
         if (v.t == VT::Num) return Value::number(v.n);
     }
     if (v.t == VT::Any || v.t == VT::Type || v.t == VT::Nil) return applyArith("+", Value::integer(0), v);
+    if (v.t == VT::Hash && v.hashKind == "Failure") return I.methodCall(v, "Numeric", ValueList{});
     if (isJunction(v)) {
         Value out = Value::array(); out.setEnumName(v.enumName());
         for (auto& e : *v.arr()) out.arr()->push_back(I.prefixNumeric("+", e));
@@ -3300,6 +3302,8 @@ Value rtRangeVal(const Value& from, const Value& toIn, bool exFrom, bool exTo) {
     // `'A'..∞` is `'A'..*`: a string range with no top
     Value to = toIn;
     if (from.t == VT::Str && to.t == VT::Num && std::isinf(to.n) && to.n > 0) to.t = VT::Whatever;
+    // …and `10**20..Inf` is `10**20..*`, whose start the integer fields do not hold
+    if (from.t == VT::Int && (from.big() || rangeRunawayZone(from.i)) && to.t == VT::Num && std::isinf(to.n) && to.n > 0) to = Value::whatever();
     if (from.t == VT::Str && to.t == VT::Str) {
         if (u8CpLen(from.s) == 1 && u8CpLen(to.s) == 1) {
             Value rr = Value::range(u8FirstCp(from.s), u8FirstCp(to.s), exFrom, exTo);
@@ -3536,6 +3540,24 @@ bool rtMutName(const std::string& n) {
 // $b unbound. The same tally and wording: a Pair passed positionally counts
 // toward the too-few test, a named one toward neither; `words` is whether a
 // real slurpy makes the expectation "at least N".
+// The named arguments of a compiled routine, as the interpreter's binder and
+// refuseUnknownNamed judge them: a required one first, then a name nobody takes.
+void rtNamesFail(const ValueList& a, const char* takes, const char* must) {
+    auto passed = [&](std::string_view k) {
+        return std::any_of(a.begin(), a.end(), [&](const Value& v) { return v.t == VT::Pair && v.namedArg && v.s.str() == k; });
+    };
+    for (std::string_view m(must); !m.empty();) {   // `name=key,key,;`
+        const size_t eq = m.find('='), end = m.find(';');
+        bool got = false;
+        for (std::string_view ks = m.substr(eq + 1, end - eq - 1); !ks.empty() && !got; ks.remove_prefix(ks.find(',') + 1))
+            got = passed(ks.substr(0, ks.find(',')));
+        if (!got) throw RakuError{Value::typeObj("X::AdHoc"), "Required named parameter '" + std::string(m.substr(0, eq)) + "' not passed"};
+        m.remove_prefix(end + 1);
+    }
+    for (auto& v : a)
+        if (v.t == VT::Pair && v.namedArg && !std::strstr(takes, ("," + std::string(v.s.str()) + ",").c_str()))
+            throw RakuError{Value::typeObj("X::AdHoc"), "Unexpected named argument '" + std::string(v.s.str()) + "' passed"};
+}
 void rtArityFail(const ValueList& a, int req, int max, bool unbounded, bool words) {
     int posStrict = 0, pairish = 0;
     for (auto& v : a) { if (v.t == VT::Pair && v.namedArg) continue; if (v.t == VT::Pair) pairish++; else posStrict++; }

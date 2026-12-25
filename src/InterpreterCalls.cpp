@@ -9350,6 +9350,7 @@ Value Interpreter::varNamed(const std::string& name, unsigned marks, const std::
 // interpreter's store does, so the other name sees it. A Hash no one else
 // holds takes the new one.
 Value rtHashAssignTo(Value& lv, Value h) {
+    if (lv.t == VT::Hash && !lv.ofType().empty() && g_cbInterp && h.t == VT::Hash) { g_cbInterp->hashStore(lv, h, true, "%"); return lv; }   // (each value checked against its type)
     if (lv.t != VT::Hash || lv.payloadUnique() || !lv.hash() || h.t != VT::Hash || !h.hash() || lv.hash() == h.hash()) return h;
     auto c = h.payloadUnique() ? std::move(*h.hash()) : *h.hash();   // (a fresh one is moved, not copied)
     *lv.hash() = std::move(c);

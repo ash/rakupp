@@ -5376,6 +5376,7 @@ Value rtUndefBoundIndex(const Value& base, const Value& key) {
         return g_cbInterp->scalarAsListIndex(base, key, "", false);
     return rtIndexGet(base, key, false);
 }
+bool rtNestedSlice(Interpreter& I, const Value& base, const Value& key, Value& out);   // SubscriptCurry.cpp
 Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     detonateFailureKeyAt(key);
     if (RAKUPP_UNLIKELY(base.isList && !isHash) && base.t == VT::Array && base.seqTok()) rtSeqUse(base, Interpreter::SeqUse::Cache);   // (`$s[0]` keeps a Seq's values)
@@ -5414,6 +5415,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         nativeSlice(out);
         return out;
     }
+    if (Value nested; key.t == VT::Array && key.ext() && !isHash && g_cbInterp && rtNestedSlice(*g_cbInterp, base, key, nested)) return nested;
     // a key that is a list still to be read — `0, 1 ... *`, a gather, a lazy
     // map — is read as the interpreter's subscript reads it, as far as the base
     // goes: flattened, it was what had been read so far
@@ -5424,6 +5426,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         // (a scalar's slice is its one-item list's: it fails as a whole — scalarAsListIndex)
         if (!isHash && g_cbInterp && rtScalarAsListBase(base)) return g_cbInterp->scalarAsListIndex(base, key, "", false);
         Value out = Value::array(); out.isList = true;
+        if (Value nested; !isHash && g_cbInterp && rtNestedSlice(*g_cbInterp, base, key, nested)) return nested;   // `@a[1, (2, 3)]` (SubscriptCurry.cpp)
         const ValueList ks = key.flatten(); const long long lazyEnd = key.b && !isHash && base.t == VT::Array && base.arr() ? (long long)base.arr()->size() : -1;
         for (auto& k : ks) { if (lazyEnd >= 0 && k.t == VT::Int && !k.big() && k.i >= lazyEnd) break;
                              // (a star among several keys is one key, as evalIndex's slice has it)
@@ -5517,7 +5520,8 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
             // `(1.5..Inf)[2]` 3.5, `("a"..*)[3]` "d", `(-Inf..0)[1]` -Inf
             const RangeEnds* re = rangeEnds(base);
             const bool arith = !base.rNum() && base.ofType() != "Str" && degenRange(base) == DegenRange::No &&
-                               (!re || re->from.t == VT::Int);
+                               (!re || (re->from.t == VT::Int && !re->from.big())) &&
+                               base.rFrom() < 9223372036854775807LL;   // (a start past int64 is counted by `.list`)
             const long long lo = base.rFrom() + (base.rExFrom() ? 1 : 0);
             if (arith && key.isNumeric() && !key.big()) {
                 long long i = key.toInt();
