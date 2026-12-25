@@ -1,0 +1,28 @@
+# ClassInfo::eachRole, findInC3: `class C does R1 does R2 is P` had no method of R2 (GTK::Simple, Dist::META).
+# The class: the order in which a class names its roles and its parent changes nothing: every role is composed, and the parent is inherited.
+=== two-roles-then-parent
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; class C does R1 does R2 is P { }; my $c = C.new; say $c.a, $c.b, $c.p; say C.^mro.map(*.^name); say C.^roles.map(*.^name);
+=== one-role-then-parent
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; class C does R1 is P { }; say C.new.a, C.new.p; say C.^mro.map(*.^name);
+=== parent-first
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; class C is P does R1 does R2 { }; say C.new.a, C.new.b, C.new.p;
+=== parent-between
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; class C does R1 is P does R2 { }; say C.new.a, C.new.b, C.new.p;
+=== own-method-wins
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; class C does R2 does R1 is P { method a { "own" } }; say C.new.a, C.new.b, C.new.p;
+=== one-role-calls-the-other
+role F::Common { method mk { "mk" }; has @.r }; role F::Tr { method tr { self.mk } }; class F::AST { }; class F::Graph does F::Common does F::Tr is F::AST { }; say F::Graph.new.tr; say F::Graph.mk;
+=== a-role-inside-the-class-s-name
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; role N::T::R1 { method a { "na" } }; class N::T does N::T::R1 is P { }; say N::T.new.a, N::T.new.p;
+=== required-method
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; role Ab { method z {...}; method y { self.z } }; class C does R1 does Ab is P { method z { "z" } }; say C.new.y, C.new.a, C.a;
+=== attributes
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; role At { has $.v = 3; method w { $!v } }; class C does At does R1 is P { }; say C.new.w, C.new(v => 4).v, C.new.a;
+=== a-parameterized-role
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; role Par[::T] { method t { T.^name } }; class C does Par[Int] does R1 is P { }; say C.new.t, C.new.a, C.new.p;
+=== a-role-doing-a-role
+class P { }; role S1 { method s { "s1" } }; role S2 does S1 { method s2 { self.s } }; class C does S1 does S2 is P { }; say C.new.s2;
+=== also
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; class C { also does R1; also does R2; also is P; }; say C.new.a, C.new.b, C.new.p; class D does R1 does R2 { also is P }; say D.new.a, D.new.b, D.new.p;
+=== multis-in-a-role
+role R1 { method a { "a" } }; role R2 { method b { "b" } }; class P { method p { "p" } }; role X1 { proto method m($) {*}; multi method m(Int) { "i" }; multi method m(Str) { "s" } }; class C does X1 does R1 is P { }; say C.m(1), C.m("x");
