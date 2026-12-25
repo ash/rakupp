@@ -52,6 +52,8 @@ void rakuAstMaterialize() {}
 void dumpRakuAst(Interpreter&, const std::string&, std::ostream&, bool, bool, bool) {
     featureMissing("eval", "`--rakuast`");
 }
+// The sources of the modules an interpreter carries: no parser, no use for them.
+const std::string* rakuppEmbeddedModuleSource(const std::string&) { return nullptr; }
 // `--fmt` parses its input and re-parses its own output for the semantic gate,
 // so a binary with the parser cut cannot format.
 FmtResult formatSource(const std::string&) {

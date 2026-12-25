@@ -7304,94 +7304,11 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             (m == "files" || m == "candidates" || m == "installed")) {
             Value e = Value::array(); e.isList = true; e.s = "Seq"; return e;
         }
-        // …and it RESOLVES like any repository: a short-name asked for by a
-        // DependencySpecification answers a CompUnit when this tree holds the
-        // module, and Nil when it does not. Without an arm of its own the call
-        // fell through to IO::Path's `.resolve` and came back as a PATH, so
-        // `isa-ok compunit($class, $dir), CompUnit` failed for Identity::Utils
-        // and the five identity modules beside it. The tree is searched the two
-        // ways a source repository is laid out — `<prefix>/Foo/Bar.rakumod` and
-        // `<prefix>/lib/Foo/Bar.rakumod` — plus the dist's own META6 provides.
+        // …and it RESOLVES like any repository (curfsUnit). Without an arm of its
+        // own the call fell through to IO::Path's `.resolve` and came back as a PATH
         if (inv.t == VT::Object && inv.obj() && inv.obj()->cls &&
-            inv.obj()->cls->name == "CompUnit::Repository::FileSystem" &&
-            (m == "resolve" || m == "need")) {
-            std::string want;
-            if (!args.empty()) {
-                if (args[0].t == VT::Str) want = args[0].s;
-                else if (args[0].t == VT::Hash && args[0].hash()) {
-                    auto it = args[0].hash()->find("short-name");
-                    if (it != args[0].hash()->end()) want = it->second.toStr();
-                }
-            }
-            if (want.empty()) return Value::nil();
-            auto& at = inv.obj()->attrs;
-            std::string prefix = at.count("prefix") ? at["prefix"].toStr() : "";
-            std::string rel = want;
-            for (size_t p = rel.find("::"); p != std::string::npos; p = rel.find("::"))
-                rel.replace(p, 2, "/");
-            auto exists = [](const std::string& path) {
-                struct stat st;
-                return ::stat(path.c_str(), &st) == 0 && !S_ISDIR(st.st_mode);
-            };
-            // Rakudo looks under the prefix ITSELF (`<prefix>/Foo/Bar.rakumod`),
-            // and a prefix that is a distribution root — with a META6.json —
-            // goes through that file's `provides` instead. A `lib/` guess is
-            // NOT part of it: a bare dist root with no META6 resolves nothing
-            // there, and this answers the same.
-            bool found = false;
-            std::string foundPath;
-            for (const char* ext : {".rakumod", ".pm6", ".pm"})
-                if (exists(prefix + "/" + rel + ext)) { found = true; foundPath = prefix + "/" + rel + ext; break; }
-            if (!found && exists(prefix + "/META6.json")) {
-                std::ifstream mf(prefix + "/META6.json");
-                std::string meta((std::istreambuf_iterator<char>(mf)), std::istreambuf_iterator<char>());
-                // "Foo::Bar" : "lib/Foo/Bar.rakumod" — take the path it names and
-                // check the file is really there, so a stale provides entry does
-                // not answer for a module the tree no longer holds.
-                size_t kp = meta.find("\"" + want + "\"");
-                if (kp != std::string::npos) {
-                    size_t c = meta.find(':', kp + want.size() + 2);
-                    size_t q1 = c == std::string::npos ? std::string::npos : meta.find('"', c);
-                    size_t q2 = q1 == std::string::npos ? std::string::npos : meta.find('"', q1 + 1);
-                    if (q2 != std::string::npos)
-                        found = exists(prefix + "/" + meta.substr(q1 + 1, q2 - q1 - 1));
-                }
-            }
-            if (!found) {
-                if (m == "need") {   // (resolve answers Nil; need, like any repository's, dies)
-                    auto nx = at.find("next-repo");
-                    if (nx != at.end() && nx->second.t == VT::Object) return methodCall(nx->second, m, args);
-                    throwTypedV("X::CompUnit::UnsatisfiedDependency", {{"specification", args[0]}},
-                                "Could not find " + want + " in:\n    file#" + prefix);
-                }
-                return Value::nil();
-            }
-            // the SAME CompUnit each time the repository is asked (Rakudo caches
-            // what it loaded): `$curlf.need(…) === $curlf.need(…)`
-            {
-                auto cit = inv.obj()->attrs.find("\x01cu:" + want);
-                if (cit != inv.obj()->attrs.end()) return cit->second;
-            }
-            if (m == "need") {
-                // the repository's OWN tree is where the module is: search it first
-                libPaths_.insert(libPaths_.begin(), prefix);
-                struct RtLoad { int& d; RtLoad(int& x) : d(x) { d++; } ~RtLoad() { d--; } } rtLoad{runtimeLoadDepth_};
-                try { loadModule(want, {}, /*doImport=*/false, false, "", false, /*mergeGlobals=*/false); }
-                catch (...) { libPaths_.erase(libPaths_.begin()); throw; }
-                libPaths_.erase(libPaths_.begin());
-            }
-            Value cu = Value::makeHash(); cu.hashKind = "CompUnit";
-            (*cu.hash())["from"] = Value::str("Raku");
-            (*cu.hash())["short-name"] = Value::str(want);
-            (*cu.hash())["repo"] = inv;
-            // A repository made on the spot — not one on the `$*REPO` chain —
-            // loads its unit from SOURCE: Rakudo answers False here whatever the
-            // module says (S22-package-format/local.t), where `$*REPO.need`
-            // below precompiles it
-            (*cu.hash())["precompiled"] = Value::boolean(false);
-            inv.obj()->attrs["\x01cu:" + want] = cu;
-            return cu;
-        }
+            inv.obj()->cls->name == "CompUnit::Repository::FileSystem" && (m == "resolve" || m == "need"))
+            return curfsUnit(inv, m == "need", args);
         if (inv.t == VT::Object && inv.obj() && inv.obj()->cls &&
             (inv.obj()->cls->name == "CompUnit::Repository::Installation" ||
              inv.obj()->cls->name == "CompUnit::Repository::Staging")) {
@@ -7767,6 +7684,8 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 Value cu = Value::makeHash(); cu.hashKind = "CompUnit";
                 (*cu.hash())["short-name"] = Value::str(want);
                 (*cu.hash())["repo"] = inv;
+                // (one it loaded is there, wherever the loader had it from)
+                if (!locateUnit(*cu.hash(), want, args[0]) && m == "resolve") return Value::nil();
                 (*cu.hash())["precompiled"] = Value::boolean(unitPrecompilable(want, libPaths_));
                 // `.loaded` lists what this repository has handed out
                 if (m == "need" && inv.t == VT::Object && inv.obj()) {
@@ -8327,6 +8246,15 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                          {"private", Value::boolean(false)}},
                         "No such method '" + (const std::string&)m + "' for invocant of type '" + tyName + "'");
     }
+    // `Compiler.id`, asked of the type: the running compiler's, as `$*RAKU.compiler.id`
+    if (inv.t == VT::Type && inv.s == "Compiler" && m == "id") return Value::str(RAKUPP_VERSION);
+    // CompUnit.new(:short-name<Foo>, :repo-id(…), :repo(…)) — one made by hand
+    if (inv.t == VT::Type && inv.s == "CompUnit" && m == "new") {
+        Value o = Value::makeHash(); o.hashKind = "CompUnit";
+        (*o.hash())["precompiled"] = Value::boolean(false);
+        for (auto& a : args) if (a.t == VT::Pair && a.pairVal()) (*o.hash())[a.s] = *a.pairVal();
+        return o;
+    }
     // CompUnit — what `$*REPO.need(…)` answers. A module loaded from source is
     // held in the precomp cache (a serialized tree) once compiled, so it
     // reports itself precompiled.
@@ -8337,6 +8265,16 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             return it != h.end() ? it->second : Value::boolean(true);
         }
         if (m == "from") return Value::str("Raku");
+        // names the unit in its repository: 40 hex digits, the same each time
+        // it is asked for (a precompilation store files what it holds by it)
+        if (m == "repo-id") {
+            auto it = h.find("repo-id");
+            if (it != h.end()) return it->second;
+            auto str = [&](const char* k) { auto f = h.find(k); return f != h.end() ? f->second.toStr() : std::string(); };
+            auto repo = h.find("repo");
+            return h["repo-id"] = Value::str(sha1hex(str("short-name") + "\n" + str("version") + "\n" +
+                (repo != h.end() && repo->second.t == VT::Object ? methodCall(repo->second, "prefix", ValueList{}).toStr() : std::string())));
+        }
         // the unit's handle: its GLOBALish package is the one every loaded
         // unit merges into here
         if (m == "handle") {
@@ -8347,7 +8285,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         }
         if (m == "short-name" || m == "repo" || m == "version" || m == "distribution") {
             auto it = h.find(m.s);
-            return it != h.end() ? it->second : Value::any();
+            return it != h.end() ? it->second : m == "version" ? Value::typeObj("Version") : Value::any();
         }
         if (m == "Str" || m == "gist") {
             auto it = h.find("short-name");

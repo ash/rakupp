@@ -5870,6 +5870,12 @@ public:
     bool distFieldMatches(const std::string& field, const Value& matcher, bool isAuth, bool starIsWildcard);
     // CompUnit::Repository::FileSystem: the one distribution its tree is
     Value curfsDistribution(ObjectData& repo);
+    // …and what its `.resolve` and `.need` answer for a module: a CompUnit, or
+    // the next repository's answer
+    Value curfsUnit(const Value& repo, bool need, ValueList& args);
+    // Which folder of the search path, or which store, holds the module `spec`
+    // names: its repository, distribution and version go into `cu`
+    bool locateUnit(ValueMap& cu, const std::string& name, const Value& spec);
     // CompUnit::Repository::Installation: the stored dists providing `spec`'s
     // short-name that satisfy its matchers, newest first
     ValueList curiCandidates(const std::string& prefix, const Value& spec);

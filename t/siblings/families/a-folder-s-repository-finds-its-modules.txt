@@ -1,0 +1,39 @@
+# A repository opened on a folder answered Nil for the very module the folder's
+# distribution is named after: the META6.json was searched as text, and the
+# first mention of `Fold::Er` is its "name". And no CompUnit had a `repo-id`.
+# The class: what a CompUnit::Repository::FileSystem resolves and loads, and
+# what the CompUnit it hands out says.
+=== resolve
+sub r($d) { CompUnit::Repository::FileSystem.new(:prefix("../dists/$d".IO.absolute)) }; sub s($n, *%m) { CompUnit::DependencySpecification.new(:short-name($n), |%m) }; for <meta Fold::Er>, <meta Fold::Second>, <meta Fold::Gone>, <meta Nope>, <bare Fold::Er>, <bare Nope>, <odd Odd>, <nolib Fold::Er>, <nolib lib::Fold::Er> -> ($d, $n) { say "$d $n ", r($d).resolve(s($n)).^name }
+=== need
+sub r($d) { CompUnit::Repository::FileSystem.new(:prefix("../dists/$d".IO.absolute)) }; sub s($n, *%m) { CompUnit::DependencySpecification.new(:short-name($n), |%m) }; for <meta Fold::Er>, <meta Fold::Second>, <odd Odd> -> ($d, $n) { my $c = r($d).need(s($n)); say $c.^name, " ", $c.short-name }
+=== need-bare
+my $r = CompUnit::Repository::FileSystem.new(:prefix("../dists/bare".IO.absolute)); say $r.need(CompUnit::DependencySpecification.new(:short-name<Fold::Er>)).short-name
+=== need-missing
+my $r = CompUnit::Repository::FileSystem.new(:prefix("../dists/meta".IO.absolute)); $r.need(CompUnit::DependencySpecification.new(:short-name<Nope>)); CATCH { default { say .^name } }
+=== matchers
+sub r($d) { CompUnit::Repository::FileSystem.new(:prefix("../dists/$d".IO.absolute)) }; sub s($n, *%m) { CompUnit::DependencySpecification.new(:short-name($n), |%m) }; for {:version-matcher(v1.2)}, {:version-matcher(v1.0+)}, {:version-matcher(v2+)}, {:auth-matcher<zef:sib>}, {:auth-matcher<zef:no>}, {:api-matcher<1>}, {:api-matcher<2>} -> %m { say %m.sort.gist, " ", r("meta").resolve(s("Fold::Er", |%m)).defined }; say r("bare").resolve(s("Fold::Er", :version-matcher(v2+))).defined
+=== next-repo
+my $n = CompUnit::Repository::FileSystem.new(:prefix("../dists/odd".IO.absolute)); my $r = CompUnit::Repository::FileSystem.new(:prefix("../dists/meta".IO.absolute), :next-repo($n)); my $c = $r.resolve(CompUnit::DependencySpecification.new(:short-name<Odd>)); say $c.^name; say $c.repo.prefix.basename
+=== comp-unit
+my $r = CompUnit::Repository::FileSystem.new(:prefix("../dists/meta".IO.absolute)); my $s = CompUnit::DependencySpecification.new(:short-name<Fold::Er>); for $r.resolve($s), $r.need($s) -> $c { say $c.repo-id.^name, " ", $c.repo-id.chars, " ", so $c.repo-id ~~ /^ <xdigit>+ $/; say $c.repo.^name; say $c.repo.prefix.basename; say $c.distribution.^name; say $c.distribution.meta<name>; say $c.precompiled; say $c.version.^name, " ", $c.version.defined; say ~$c }
+=== repo-id-tells-units-apart
+my $r = CompUnit::Repository::FileSystem.new(:prefix("../dists/meta".IO.absolute)); my ($a, $b) = <Fold::Er Fold::Second>.map: { $r.resolve(CompUnit::DependencySpecification.new(:short-name($_))) }; say $a.repo-id eq $b.repo-id; say $a.repo-id eq $r.resolve(CompUnit::DependencySpecification.new(:short-name<Fold::Er>)).repo-id
+=== the-default-chain
+my $s = CompUnit::DependencySpecification.new(:short-name<Test>); for $*REPO.resolve($s), $*REPO.need($s) -> $c { say $c.repo-id.chars, " ", $c.repo-id.^name, " ", $c.short-name }
+=== made-by-hand
+my $c = CompUnit.new(:short-name<X>, :repo-id<abc>, :repo($*REPO)); say $c.repo-id; say $c.short-name; say $c.^name; say $c.precompiled
+=== any-matcher
+my $r = CompUnit::Repository::FileSystem.new(:prefix("../dists/meta".IO.absolute)); say $r.resolve(CompUnit::DependencySpecification.new(:short-name<Fold::Er>, :auth-matcher(True), :version-matcher(True), :api-matcher(True))).defined
+=== the-same-unit
+my $r = CompUnit::Repository::FileSystem.new(:prefix("../dists/meta".IO.absolute)); my $s = CompUnit::DependencySpecification.new(:short-name<Fold::Er>); say $r.need($s) === $r.need($s)
+=== compiler-id
+say Compiler.id eq $*RAKU.compiler.id; say Compiler.id.^name; say Compiler.new.id eq Compiler.id
+=== the-chain-says-where
+use lib "../dists/bare".IO.absolute; my $s = CompUnit::DependencySpecification.new(:short-name<Fold::Er>); for $*REPO.resolve($s), $*REPO.need($s) -> $c { say $c.repo.^name; say $c.repo.prefix.basename; say $c.repo.prefix.is-absolute; say $c.distribution.^name; say $c.repo-id.chars }
+=== the-chain-has-no-such-module
+sub s($n, *%m) { CompUnit::DependencySpecification.new(:short-name($n), |%m) }; use lib "../dists/bare".IO.absolute; say $*REPO.resolve(s("Nope::Never")).defined; say $*REPO.resolve(s("Fold::Er")).defined
+=== the-chain-s-own-modules
+for <Test NativeCall> { my $c = $*REPO.resolve(CompUnit::DependencySpecification.new(:short-name($_))); say $c.short-name, " ", $c.distribution.meta<name> }
+=== a-file-written-since
+my $d = $*TMPDIR.add("sib-late-{$*PID}"); $d.mkdir; my $r = CompUnit::Repository::FileSystem.new(:prefix($d.absolute)); sub s($n) { CompUnit::DependencySpecification.new(:short-name($n)) }; say $r.resolve(s("SibLate")).defined; $d.add("SibLate.rakumod").spurt("unit module SibLate;"); say $r.need(s("SibLate")).short-name; .unlink for $d.dir(test => /rakumod/)

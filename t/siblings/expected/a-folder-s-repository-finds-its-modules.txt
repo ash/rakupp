@@ -1,0 +1,103 @@
+=== resolve
+| meta Fold::Er CompUnit
+| meta Fold::Second CompUnit
+| meta Fold::Gone CompUnit
+| meta Nope Nil
+| bare Fold::Er CompUnit
+| bare Nope Nil
+| odd Odd CompUnit
+| nolib Fold::Er Nil
+| nolib lib::Fold::Er CompUnit
+[exit 0]
+=== need
+| CompUnit Fold::Er
+| CompUnit Fold::Second
+| CompUnit Odd
+[exit 0]
+=== need-bare
+| Fold::Er
+[exit 0]
+=== need-missing
+| X::CompUnit::UnsatisfiedDependency
+[exit 0]
+=== matchers
+| (version-matcher => v1.2) True
+| (version-matcher => v1.0+) True
+| (version-matcher => v2+) False
+| (auth-matcher => zef:sib) True
+| (auth-matcher => zef:no) False
+| (api-matcher => 1) True
+| (api-matcher => 2) False
+| True
+[exit 0]
+=== next-repo
+| CompUnit
+| odd
+[exit 0]
+=== comp-unit
+| Str 40 True
+| CompUnit::Repository::FileSystem
+| meta
+| CompUnit::Repository::Distribution
+| Fold::Er
+| False
+| Version False
+| Fold::Er
+| Str 40 True
+| CompUnit::Repository::FileSystem
+| meta
+| CompUnit::Repository::Distribution
+| Fold::Er
+| False
+| Version False
+| Fold::Er
+[exit 0]
+=== repo-id-tells-units-apart
+| False
+| True
+[exit 0]
+=== the-default-chain
+| 40 Str Test
+| 40 Str Test
+[exit 0]
+=== made-by-hand
+| abc
+| X
+| CompUnit
+| False
+[exit 0]
+=== any-matcher
+| True
+[exit 0]
+=== the-same-unit
+| True
+[exit 0]
+=== compiler-id
+| True
+| Str
+| True
+[exit 0]
+=== the-chain-says-where
+| CompUnit::Repository::FileSystem
+| bare
+| True
+| CompUnit::Repository::Distribution
+| 40
+| CompUnit::Repository::FileSystem
+| bare
+| True
+| CompUnit::Repository::Distribution
+| 40
+[exit 0]
+=== the-chain-has-no-such-module
+| False
+| True
+[exit 0]
+=== the-chain-s-own-modules
+| Test rakudo
+| NativeCall rakudo
+[exit 0]
+=== a-file-written-since
+| False
+| SibLate
+[exit 0]

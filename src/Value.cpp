@@ -1232,6 +1232,7 @@ std::string Value::toStr() const {
             if (hashKind == "Format" && hash() && hash()->count("fmt")) return hash()->at("fmt").toStr();
             // An IO::Handle Strs as its PATH — `"foo".IO.open.Str` is "foo".
             // Without this it fell through to the key\tvalue dump below.
+            if (hashKind == "CompUnit" && hash() && hash()->count("short-name")) return hash()->at("short-name").toStr();
             if (hashKind == "FileHandle" && hash() && hash()->count("path"))
                 return hash()->at("path").toStr();
             // a standard handle has no path field — it Strs as the name of the
@@ -1547,6 +1548,10 @@ std::string Value::gist() const {
             if (hashKind == "Scalar" && hash()) { // a .VAR container gists as its value
                 auto it = hash()->find("value");
                 return it != hash()->end() ? it->second.gist() : "(Any)";
+            }
+            if (hashKind == "CompUnit" && hash()) {   // the module's name
+                auto n = hash()->find("short-name");
+                return n != hash()->end() ? n->second.toStr() : std::string();
             }
             // Same story as Proc below: an IO::Handle had no rendering of its own,
             // so `say $fh` and `$fh.Str` dumped buffer/mode/path as a hash. Rakudo
