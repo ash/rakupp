@@ -1,0 +1,20 @@
+# chdirJoin: `chdir "";` died (Config::DataLang::Refine).
+# The class: `chdir`, `indir`, `&*chdir` and `IO::Path.chdir` join the path they are given onto the directory in one way: `..` takes a part off, `.` adds none, an empty path stays where it is.
+=== empty
+mkdir "a"; mkdir "a/b"; my $d = $*CWD.Str; sub r($x) { say $x ~~ Failure ?? $x.exception.^name !! $x.Str.subst($d, "D") }; r chdir ""; r $*CWD; r chdir "a"; r chdir ""; r chdir ""; r $*CWD;
+=== parts
+mkdir "a"; mkdir "a/b"; my $d = $*CWD.Str; sub r($x) { say $x ~~ Failure ?? $x.exception.^name !! $x.Str.subst($d, "D") }; r chdir "a"; r chdir "b"; r chdir ".."; r chdir "b/"; r chdir "./"; r chdir "."; r $*CWD;
+=== slashes
+mkdir "a"; mkdir "a/b"; my $d = $*CWD.Str; sub r($x) { say $x ~~ Failure ?? $x.exception.^name !! $x.Str.subst($d, "D") }; r chdir "a//b/"; r chdir "../../a"; r $*CWD;
+=== sunk
+mkdir "a"; mkdir "a/b"; my $d = $*CWD.Str; sub r($x) { say $x ~~ Failure ?? $x.exception.^name !! $x.Str.subst($d, "D") }; { chdir ""; say "lives"; CATCH { default { say "died" } } }; { chdir "nosuch"; say "after"; CATCH { default { say .^name } } }
+=== indir
+mkdir "a"; mkdir "a/b"; my $d = $*CWD.Str; sub r($x) { say $x ~~ Failure ?? $x.exception.^name !! $x.Str.subst($d, "D") }; r indir("a", { $*CWD }); r indir("a/", { $*CWD }); r indir("a/..", { $*CWD }); try indir("", { 5 }); say $!.defined;
+=== io-path
+mkdir "a"; mkdir "a/b"; my $d = $*CWD.Str; sub r($x) { say $x ~~ Failure ?? $x.exception.^name !! $x.Str.subst($d, "D") }; r $d.IO.chdir("a/"); r $d.IO.chdir("a"); r $d.IO.chdir("./a/../a");
+=== paths-after-it
+mkdir "a"; mkdir "a/b"; my $d = $*CWD.Str; sub r($x) { say $x ~~ Failure ?? $x.exception.^name !! $x.Str.subst($d, "D") }; chdir "a"; say "b".IO.e; r $*CWD.add("b"); r "b".IO.absolute; r ".".IO.absolute;
+=== the-process-one
+try &*chdir(""); say $!.defined;
+=== from-the-root
+r($_) for chdir("/tmp//"), chdir("/"), chdir(".."); sub r($x) { say $x.Str };

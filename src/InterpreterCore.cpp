@@ -26361,6 +26361,7 @@ Value Interpreter::evalCall(Call* c) {
         if (!isDefined(f) && c->callee->kind == NK::VarExpr &&
             static_cast<VarExpr*>(c->callee.get())->name == "&*chdir" && !tctx().cur->find("&*chdir")) {
             ValueList args = evalArgs(c->args);
+            if (!args.empty() && args[0].t == VT::Str && args[0].s.empty()) methodCall(args[0], "IO", ValueList{});   // (it dies on '')
             return builtins_["chdir"](*this, args);
         }
         // `&name(…)` where `&name` was never declared is an UNDECLARED ROUTINE,

@@ -129,13 +129,13 @@ void Interpreter::registerBuiltinsPart3() {
         // (the checks are Rakudo's; the process follows along when it can, so
         // relative file operations keep resolving — `chdir $file, :!d` moves
         // only $*CWD, as Rakudo's always does)
-        std::string abs = to.empty() || to[0] == '/' ? to : logicalJoin(old, to);
+        std::string abs = chdirJoin(old, to);
         if (std::string why = chdirRefusal(abs, a); !why.empty())
             return I.ioFailure("X::IO::Chdir",
                                {{"path", Value::str(a[0].toStr())}, {"os-error", Value::str(why)}},
                                "Failed to change the working directory to '" + a[0].toStr() + "': " + why);
         (void)::chdir(abs.c_str());
-        I.logicalCwd_ = logicalJoin(old, to);
+        I.logicalCwd_ = abs;
         // Rakudo's answer is the new cwd as an absolute IO::Path, based where you were
         Value p = Value::str(I.logicalCwd_); p.hashKind = "IO"; p.ofTypeM() = old;
         // …and it IS `$*CWD = …`: a `$*CWD` the caller can see (`temp $*CWD`,
@@ -221,7 +221,8 @@ void Interpreter::registerBuiltinsPart3() {
         char buf[4096];
         std::string from = getcwd(buf, sizeof buf) ? buf : ".";
         std::string base = I.cwdName(), oldLogical = I.logicalCwd_;
-        std::string abs = to.empty() || to[0] == '/' ? to : logicalJoin(base, to);
+        if (to.empty()) I.methodCall(Value::str(to), "IO", {});   // (`''.IO` refuses it; `chdir ''` does not ask)
+        const std::string abs = to[0] == '/' ? to : logicalJoin(base, to);
         // a Failure, not a throw: `indir($maybe, {…}) // handle-it` is how a
         // caller copes with a directory that is not there, and the os-error
         // is what tells the refusals apart
@@ -229,7 +230,7 @@ void Interpreter::registerBuiltinsPart3() {
             return I.ioFailure("X::IO::Chdir",
                                {{"path", Value::str(to)}, {"os-error", Value::str(why)}},
                                "Failed to change the working directory to '" + to + "': " + why);
-        const std::string logical = logicalJoin(base, to);  // $*CWD keeps the caller's spelling
+        const std::string logical = I.methodCall(I.methodCall(Value::str(to), "IO", {}), "absolute", {}).toStr();  // $*CWD keeps the caller's spelling, `a/..` too
         if (!worker) {
             (void)::chdir(abs.c_str());   // the process follows when it can (see chdir)
             I.logicalCwd_ = logical;

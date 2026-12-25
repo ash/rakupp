@@ -77,6 +77,7 @@ std::string sameCase(const std::string& s, const std::string& pat);   // Builtin
 std::shared_ptr<const Regex> compileRegexCached(const std::string& pat, const std::string& flags);   // InterpreterCore.cpp
 void growToIndexCheck(long long i);   // InterpreterCore.cpp: an index past the machine's memory is refused
 Value itemizeElem(const Value& v, bool fromList);   // InterpreterCore.cpp: an element as a subscript hands it out
+std::string chdirJoin(const std::string& base, const std::string& p);   // BuiltinsSupply.cpp
 bool rxNeedsScalarPass(const std::string& pat);   // InterpreterRegex.cpp: a `$` or a qq `{ … }` to interpolate
 bool classOutsideAny(const Value& arg);   // InterpreterCore.cpp: a class declared `is Mu`, or one derived from it
 std::string rxKindAdverbs(const Value& v);        // …and the adverbs a `token` or a `rule` stands for
@@ -3366,17 +3367,11 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         // result must be an existing directory, which is what makes this
         // usable as "descend if you can"; `:!d` skips the test.
         if (m == "chdir" && inv.hashKind == "IO") {
-            std::string base = inv.toStr(), arg = args.empty() ? "" : args[0].toStr();
+            const std::string arg = args.empty() ? "" : args[0].toStr();
             bool wantD = true;
             for (auto& a : args)
                 if (a.t == VT::Pair && a.s == "d") wantD = !a.pairVal() || a.pairVal()->truthy();
-            std::string joined;
-            if (!arg.empty() && arg[0] == '/') joined = arg;
-            else {
-                while (base.size() > 1 && base.back() == '/') base.pop_back();
-                joined = base + "/" + arg;
-            }
-            joined = methodCall(asIO(joined), "cleanup", ValueList{}).toStr();
+            const std::string joined = chdirJoin(methodCall(inv, "absolute", ValueList{}).toStr(), arg);
             if (wantD) {
                 struct stat st{};
                 if (::stat(ioFsPath(asIO(joined)).c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
