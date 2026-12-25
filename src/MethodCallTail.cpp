@@ -4362,7 +4362,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 // the classifier may be a Callable (called), a Hash (indexed by the
                 // element), or an Array (indexed by the element as position)
                 Value k;
-                if (mapper.t == VT::Code) k = callCallable(mapper, {v});
+                if (mapper.t == VT::Code) k = deproxy(callCallable(mapper, {v}));
                 else if (mapper.t == VT::Hash && mapper.hash()) { auto it = mapper.hash()->find(v.toStr()); k = it != mapper.hash()->end() ? it->second : Value::any(); }
                 else if (mapper.t == VT::Array && mapper.arr()) { long long i = v.toInt(); k = (i >= 0 && i < (long long)mapper.arr()->size()) ? (*mapper.arr())[i] : Value::any(); }
                 else k = v;
@@ -4375,8 +4375,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     ValueList p;
                     if (kv.t == VT::Array && kv.arr() && !kv.itemized && !kv.arr()->empty() &&
                         !isJunction(kv))   // a Junction is ONE key (classify.t)
-                        for (auto& e : *kv.arr()) p.push_back(e);
-                    else p.push_back(kv);
+                        for (auto& e : *kv.arr()) p.push_back(deproxy(e));
+                    else p.push_back(deproxy(kv));
                     return p;
                 };
                 // categorize's classifier returns a LIST OF categories (each of
@@ -5250,7 +5250,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     // O(n log n) times instead of O(n): the documented
                     // `(0..0x1FFFF).sort(*.uniname.chars)` took 49s against Rakudo's 1.2s.
                     ValueList keys(items.size());
-                    for (size_t i = 0; i < items.size(); i++) keys[i] = callCallable(blk, {items[i]});
+                    for (size_t i = 0; i < items.size(); i++) keys[i] = deproxy(callCallable(blk, {items[i]}));
                     if (!sortByNativeInt(keys, order))
                         mergeQuietly(keys, [&](size_t x, size_t y) { return valueCmp(keys[x], keys[y]) > 0; });
                 }

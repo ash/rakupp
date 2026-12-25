@@ -629,7 +629,7 @@ std::string dateGist(const ValueMap& h, bool isDate) {
 // A CONTAINER (a Proxy: a bound hash value, `%h<k> := $v` or `my $x := %h<k>`)
 // converts as what it HOLDS, as it gists (Value::gist): `%h.Str`, `%h.Bag`
 // read its own FETCH/STORE keys instead. False when there is nothing to read.
-static bool proxyHeld(const Value& v, Value& out) {
+bool proxyHeld(const Value& v, Value& out) {
     if (!(v.hashKind == "Proxy" && v.hash() && g_deproxy)) return false;
     out = g_deproxy(v);
     return !(out.t == VT::Hash && out.hashKind == "Proxy");
@@ -2272,6 +2272,13 @@ bool objectStructEqv(const Value& a, const Value& b,
 Value applyArith(const std::string& op, const Value& l, const Value& r);
 static int valueCmpImpl(const Value& a, const Value& b);
 int valueCmp(const Value& a, const Value& b) {
+    // (an item of `($n, $s)` is the variable's container: what it holds is compared)
+    if (a.isCell() || b.isCell()) return a.deref() && b.deref() ? valueCmp(*a.deref(), *b.deref()) : 0;
+    if (a.t == VT::Hash || b.t == VT::Hash) {
+        Value ha, hb;
+        const bool pa = proxyHeld(a, ha), pb = proxyHeld(b, hb);
+        if (pa || pb) return valueCmp(pa ? ha : a, pb ? hb : b);
+    }
     int c = valueCmpImpl(a, b);
     // two ALLOMORPHS of equal value order by their STRINGS: IntStr 123 "00123"
     // sorts before IntStr 123 "123" (Rakudo's Allomorph cmp)

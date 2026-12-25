@@ -2180,6 +2180,7 @@ bool valueEq(const Value& a, const Value& b);   // numeric/str smart equality
 bool objectStructEqv(const Value& a, const Value& b,
                      bool (*eq)(const Value&, const Value&));
 int valueCmp(const Value& a, const Value& b);   // for <=> / cmp
+bool proxyHeld(const Value& v, Value& out);      // what a Proxy container holds; false for any other value
 // The text of a NativeCall Pointer / live CArray: `Pointer[int32]<0x1f4>`, and
 // `<NULL>` for the null one. Hex, as Rakudo prints it and as every C debugger
 // does — this is an ADDRESS, and it is read to be compared with one.

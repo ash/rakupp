@@ -324,6 +324,7 @@ bool exprNamesContainer(const Expr* e) {
 // Str key simply does not find an Int one, so `%h<1>:exists` is False.
 // The payload index for one key of an object hash. See hashSubKey below.
 std::string objHashIndex(const Value& k) {
+    if (Value held; proxyHeld(k, held)) return objHashIndex(held);
     if (k.t == VT::Type) return "(" + k.s + ")";
     if (k.t == VT::Array && !k.enumType().empty() && k.enumName().empty())
         return "(" + std::string(k.enumType().str()) + ")";
