@@ -1,0 +1,14 @@
+# `&f.file` of a module's routine left out the " (Module)" Rakudo puts after the
+# path, which Identity::Utils looks for to decide what to export. The class: a
+# file is named the same by `$?FILE`, a routine, a backtrace frame and callframe.
+#?args -I ../lib
+=== routines
+use FileOf; for &foo, &blk, K.^lookup('m'), K.^find_method('s'), &mm.candidates[1] { say .file.IO.basename; say .file.starts-with("/") };
+=== const
+use FileOf; say const() eq &foo.file; say const().IO.basename;
+=== frames
+use FileOf; say frame-of-me().IO.basename; say annotated().IO.basename; say frame-of-caller() eq callframe(0).file; say frame-of-caller().contains("FileOf"); say in-backtrace().IO.basename;
+=== exception
+use FileOf; dies(); CATCH { default { say .backtrace.list.map(*.file).grep(*.contains("FileOf")).head.IO.basename } }
+=== the-program-s-own
+sub own { callframe(0).file }; say &own.file.contains("("); say own().contains("("); say &own.line;

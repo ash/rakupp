@@ -604,8 +604,6 @@ void Interpreter::registerBuiltinsPart3() {
         // `callframe($_) or last` ends (MoarVM#562)
         if (lvl > (long long)fr.size() + 1) return Value::nil();
         Value f = Value::makeHash(); f.hashKind = "CallFrame";
-        (*f.hash())["file"] = Value::str(I.srcFileAbs_.empty() ? I.srcFile_ : I.srcFileAbs_);
-        (*f.hash())["prog"] = Value::str(I.srcFile_);   // as the program was named (`.gist`)
         // level 0 is where we are now (the current statement's line); each further
         // level steps out one activation, taking that call's own line with it
         size_t idx = fr.size();                 // frames_[idx-1] is the innermost
@@ -619,6 +617,12 @@ void Interpreter::registerBuiltinsPart3() {
         if (idx > 0) code = fr[idx - 1].code;
         (*f.hash())["line"] = Value::integer(line);
         if (code) (*f.hash())["code"] = *code;
+        // the file the frame's code was written in, a module's for a module's sub
+        const std::string mainFile = I.srcFileAbs_.empty() ? I.srcFile_ : I.srcFileAbs_;
+        std::string file = code && code->code() ? code->code()->ci().declFile.str() : std::string();
+        if (file.empty()) file = I.curDeclFile();
+        (*f.hash())["file"] = Value::str(file);
+        if (file == mainFile) (*f.hash())["prog"] = Value::str(I.srcFile_);   // as the program was named (`.gist`)
         // `.my` — that frame's lexicals, as a live stash (only an `is dynamic`
         // one may be written through it)
         {

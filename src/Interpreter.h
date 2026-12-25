@@ -5802,6 +5802,9 @@ public:
     std::string curDeclFile_;         // file whose top level is executing (module load switches it)
     size_t curDeclDepth_ = 0;         // callFrames depth when curDeclFile_ was set: a frame above it is a routine entered since
     std::map<std::string, std::string> unitNameOfFile_; // module source path → the name it was loaded as ($?FILE's " (Name)")
+    // a file as `$?FILE`, `&f.file` and a frame's `.file` name it: a module's
+    // path is absolute and followed by " (Name)"
+    std::string unitFileName(const std::string& file);
     std::string fileConstNow();       // $?FILE: the file the executing code was WRITTEN in
     std::string declFileNow();        // the file a routine declared NOW was WRITTEN in
     // the file whose top level is executing — the program, or a module/EVALFILE

@@ -1,0 +1,31 @@
+=== routines
+| FileOf.rakumod (FileOf)
+| True
+| FileOf.rakumod (FileOf)
+| True
+| FileOf.rakumod (FileOf)
+| True
+| FileOf.rakumod (FileOf)
+| True
+| FileOf.rakumod (FileOf)
+| True
+[exit 0]
+=== const
+| True
+| FileOf.rakumod (FileOf)
+[exit 0]
+=== frames
+| FileOf.rakumod (FileOf)
+| FileOf.rakumod (FileOf)
+| True
+| False
+| FileOf.rakumod (FileOf)
+[exit 0]
+=== exception
+| FileOf.rakumod (FileOf)
+[exit 0]
+=== the-program-s-own
+| False
+| False
+| 1
+[exit 0]

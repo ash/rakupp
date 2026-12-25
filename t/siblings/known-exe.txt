@@ -101,3 +101,4 @@ a-write-to-a-typed-rw-name-reaches-the-variable/in-a-loop
 a-write-to-a-typed-rw-name-reaches-the-variable/is-raw
 proc-input-ends-with-its-process/no-handle-stays-when-it-is-killed
 proc-input-ends-with-its-process/no-handle-stays-when-the-process-fails
+a-module-s-code-names-its-file-and-its-module/const

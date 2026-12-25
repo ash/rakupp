@@ -7597,6 +7597,19 @@ Value Interpreter::makeDistribution(Value meta, const std::string& prefix, const
     return d;
 }
 
+std::string Interpreter::unitFileName(const std::string& f) {
+    std::string unit;
+    {
+        std::unique_lock<std::mutex> kl(sharedMut_, std::defer_lock); if (parallelMode_) kl.lock();
+        auto it = unitNameOfFile_.find(f);
+        if (it != unitNameOfFile_.end()) unit = it->second;
+    }
+    if (unit.empty()) return f;
+    std::error_code ec;
+    std::string abs = std::filesystem::absolute(f, ec).lexically_normal().string();
+    return (ec ? f : abs) + " (" + unit + ")";
+}
+
 bool Interpreter::distFieldMatches(const std::string& field, const Value& matcher, bool isAuth, bool starIsWildcard) {
     if (matcher.t == VT::Bool) return matcher.truthy();
     // a Junction matcher threads: each of its values is a matcher in turn

@@ -4304,6 +4304,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         }
     }
     if (inv.t == VT::Hash && inv.hashKind == "BacktraceFrame" && inv.hash()) {
+        if (m == "file")
+            if (auto it = inv.hash()->find("file"); it != inv.hash()->end()) return Value::str(unitFileName(it->second.toStr()));
         if (m == "file" || m == "line" || m == "code") {
             auto it = inv.hash()->find(m.s);
             return it != inv.hash()->end() ? it->second : Value::any();
@@ -4376,6 +4378,13 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     // A CallFrame (from `callframe`): .file / .line / .code, and `<unit>` as the
     // code's name at mainline, where there is no enclosing routine.
     if (inv.t == VT::Hash && inv.hashKind == "CallFrame" && inv.hash()) {
+        if (m == "annotations") {   // the same two, as a Hash
+            Value h = Value::makeHash();
+            for (const char* k : {"file", "line"}) (*h.hash())[k] = methodCall(inv, k, ValueList{});
+            return h;
+        }
+        if (m == "file")
+            if (auto it = inv.hash()->find("file"); it != inv.hash()->end()) return Value::str(unitFileName(it->second.toStr()));
         if (m == "file" || m == "line") {
             auto it = inv.hash()->find(m.s);
             return it != inv.hash()->end() ? it->second : Value::any();
@@ -4384,7 +4393,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             auto it = inv.hash()->find("my");
             if (it != inv.hash()->end()) return it->second;
         }
-        if (m == "code" || m == "callframe" || m == "my" || m == "annotations") {
+        if (m == "code" || m == "callframe" || m == "my") {
             auto it = inv.hash()->find("code");
             if (m == "code") {
                 if (it != inv.hash()->end()) return it->second;
@@ -7397,7 +7406,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // so without them the module exported nothing at all.
         if ((m == "file" || m == "line") && args.empty()) {
             if (m == "line") return Value::integer(inv.code()->ci().declLine);
-            const std::string& f = inv.code()->ci().declFile;
+            const std::string f = unitFileName(inv.code()->ci().declFile);
             // a routine the runtime made up has no declaration site of its own;
             // Rakudo names the setting for those, and so do we
             return Value::str(f.empty() ? std::string("SETTING::src/core.c/") : f);
