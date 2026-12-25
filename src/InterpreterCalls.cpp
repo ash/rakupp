@@ -2957,6 +2957,21 @@ bool Interpreter::bindAttrAlias(Assign* a, bool sigilDeclBind) {
         (nameLetterAt(tv->name, 1) || tv->name[1] == '_');
     if (!(sn.size() > 2 && sn[0] == '$' && sn[1] == '!' && (lexTarget || sigilDeclBind) && !sv->declare))
         return false;
+    PRef<Value> cell;
+    Value* const srcSlot = attrContainer(sv, cell);
+    if (!cell && srcSlot && ncIsPlace(*srcSlot)) { Value p = *srcSlot; *lvalue(tv) = p; return true; }   // (a CStruct's number field)
+    if (!cell) return false;
+    const Value alias = keptTyped(*srcSlot) ? *srcSlot : Value::cellHolder(cell);
+    Value* blv = lvalue(tv);
+    Value* traw = tctx().cur->findRaw(tv->name);
+    if (traw && traw->deref() == blv) *traw = alias;
+    else *blv = alias.isCell() ? makeSharedCellProxy(cell) : alias;
+    return true;
+}
+// The slot of the attribute `$!a`, made to hold a container others can share:
+// a Proxy over `cell`, with the type it was declared. (`cell` stays empty for
+// one that has a Proxy of its own, or is a CStruct's field.)
+Value* Interpreter::attrContainer(VarExpr* sv, PRef<Value>& cell) {
     Value* srcSlot = nullptr;
     try { srcSlot = lvalue(sv); } catch (RakuError&) { srcSlot = nullptr; }
     tctx().rwMirror.clear();
@@ -2966,21 +2981,14 @@ bool Interpreter::bindAttrAlias(Assign* a, bool sigilDeclBind) {
     tctx().lastLvalueAttr = nullptr;
     tctx().lastLvalueAttrType.clear();
     tctx().lastLvalueAttrDefault = nullptr;
-    PRef<Value> cell = srcSlot ? cellOfProxy(srcSlot) : nullptr;
-    if (!cell && srcSlot && ncIsPlace(*srcSlot)) { Value p = *srcSlot; *lvalue(tv) = p; return true; }   // (a CStruct's number field)
-    if (!cell && srcSlot && !srcSlot->isCell() && !(srcSlot->t == VT::Hash && srcSlot->hashKind == "Proxy")) {
+    cell = srcSlot ? cellOfProxy(srcSlot) : nullptr;
+    if (!cell && srcSlot && !ncIsPlace(*srcSlot) && !srcSlot->isCell() && !(srcSlot->t == VT::Hash && srcSlot->hashKind == "Proxy")) {
         cell = makePayload<Value>(*srcSlot);
         Value shared = makeSharedCellProxy(cell);
         if (at) keptAttrTags(*at, cls, shared);
         *srcSlot = std::move(shared);
     }
-    if (!cell) return false;
-    const Value alias = keptTyped(*srcSlot) ? *srcSlot : Value::cellHolder(cell);
-    Value* blv = lvalue(tv);
-    Value* traw = tctx().cur->findRaw(tv->name);
-    if (traw && traw->deref() == blv) *traw = alias;
-    else *blv = alias.isCell() ? makeSharedCellProxy(cell) : alias;
-    return true;
+    return srcSlot;
 }
 
 // `$x := my $c` / `@b[1] := my $c = 4`: the right side DECLARES the container it

@@ -19,6 +19,9 @@
 #include "InterpreterParts.h"
 #include "BuiltinsShared.h"
 #include "HeldPlaces.h"
+#include <algorithm>
+#include <atomic>
+#include <mutex>
 
 namespace rakupp {
 
@@ -83,12 +86,41 @@ Value wholeTopic(Value held, Env* scope) {
     scope->x().topicBindsArray = true;
     return held;
 }
+// An attribute's container that is read by the attribute's name, for as long
+// as something holds it. `$!y := …` gives the attribute another container,
+// and this one has to stay what it was: shareNamedAttr looks it up here.
+struct NamedAttrUse {
+    const void* obj;
+    std::string name;
+    ValueHash* proxy = nullptr;
+    static std::mutex& lock() { static std::mutex m; return m; }
+    static std::vector<NamedAttrUse*>& live() { static auto* const v = new std::vector<NamedAttrUse*>; return *v; }
+    static std::atomic<size_t>& count() { static std::atomic<size_t> n{0}; return n; }
+    NamedAttrUse(const void* o, std::string n) : obj(o), name(std::move(n)) {
+        std::lock_guard<std::mutex> g(lock());
+        live().push_back(this);
+        count()++;
+    }
+    ~NamedAttrUse() {
+        std::lock_guard<std::mutex> g(lock());
+        auto& v = live();
+        v.erase(std::remove(v.begin(), v.end(), this), v.end());
+        count()--;
+    }
+    NamedAttrUse(const NamedAttrUse&) = delete;
+    NamedAttrUse& operator=(const NamedAttrUse&) = delete;
+};
+
 // A variable by its name, where it has no cell to share (`$!y`, `$*d`, an
 // `@a` or a `%h` whole, a parameter linked to its argument)
 Value nameProxy(Interpreter& I, const std::string& name) {
     const std::shared_ptr<Env> scope = I.tctx().cur;
     Interpreter::escapeName(scope.get(), name);
-    auto read = [scope, ve = std::make_shared<VarExpr>(name)](Interpreter& I) -> Value {
+    std::shared_ptr<NamedAttrUse> use;
+    if (name.size() > 2 && name[0] == '$' && name[1] == '!')
+        if (const Value* self = scope->findSelf(); self && self->t == VT::Object && self->obj())
+            use = std::make_shared<NamedAttrUse>(self->obj(), name);
+    auto read = [scope, use, ve = std::make_shared<VarExpr>(name)](Interpreter& I) -> Value {
         struct CurG { ExecContext& t; std::shared_ptr<Env> was; ~CurG() { t.cur = std::move(was); } } g{I.tctx(), I.tctx().cur};
         I.tctx().cur = scope;
         return I.eval(ve.get());
@@ -97,7 +129,9 @@ Value nameProxy(Interpreter& I, const std::string& name) {
         return filledProxy(read, name[0], name);
     auto st = std::make_shared<HeldAssign>(std::make_unique<VarExpr>(name));
     st->scope = scope;
-    return placeProxy(read, [st](Interpreter& I, const Value& v) { st->run(I, v); });
+    Value p = placeProxy(read, [st](Interpreter& I, const Value& v) { st->run(I, v); });
+    if (use) use->proxy = p.hash();
+    return p;
 }
 // `$o.y`, `$.y` of an attribute that is written through its accessor
 Value accessorProxy(const Value& obj, const std::string& name) {
@@ -190,6 +224,27 @@ Named Interpreter::namedVariable(const VarExpr* ve, Value& val, Value& cont) {
         return Named::Unknown;
     cont = nameProxy(*this, n);
     return Named::Found;
+}
+
+// `$!y := …` is about to give the attribute another container. A topic that
+// reads the present one by name (`given $!y { $!y := $_ }`) becomes that
+// container first; it would follow the name to the new one, and to itself.
+void Interpreter::shareNamedAttr(VarExpr* ve) {
+    if (!NamedAttrUse::count().load(std::memory_order_relaxed)) return;
+    const Value* self = tctx().cur->findSelf();
+    if (!self || self->t != VT::Object || !self->obj()) return;
+    std::vector<ValueHash*> held;
+    {
+        std::lock_guard<std::mutex> g(NamedAttrUse::lock());
+        for (auto* u : NamedAttrUse::live())
+            if (u->obj == self->obj() && u->name == ve->name && u->proxy) held.push_back(u->proxy);
+    }
+    if (held.empty()) return;
+    PRef<Value> cell;
+    const Value* slot = attrContainer(ve, cell);
+    if (!slot || !isProxy(*slot)) return;
+    const Value now = *slot;
+    for (auto* h : held) if (h != now.hash()) *h = *now.hash();
 }
 
 // The attribute a generated accessor answers: written through it when it is

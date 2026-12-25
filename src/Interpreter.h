@@ -3748,6 +3748,7 @@ public:
     struct Expr* listLiteralItem(struct Index* ix); // `($a, 42)[k]`'s item k, or null
     PRef<Value> exprVarCell(const struct Expr* e, bool* boundToValue = nullptr, Env* scope = nullptr); // the cell of the variable `e` names (in `scope`)
     bool bindAttrAlias(struct Assign* a, bool sigilDeclBind); // `my $x := $!a` / `my \x = $!a` (InterpreterCalls.cpp)
+    Value* attrContainer(struct VarExpr* sv, PRef<Value>& cell); void shareNamedAttr(struct VarExpr* ve); // `$!a`'s slot, to share; before `$!a := …` (NamedContainers.cpp)
     bool bindToDeclared(struct Assign* a, bool sink, Value& out); // `@b[1] := my $c`: declare, then bind (InterpreterCalls.cpp)
     const void* containerId(const Value* slot); // what `=:=` compares (see InterpreterCalls.cpp)
     void assignContainerPrologue(struct Assign* a, bool isBind); // evalAssign's `:=` / `f() =` arms

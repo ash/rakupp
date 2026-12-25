@@ -13018,6 +13018,8 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
     if (RAKUPP_UNLIKELY(ratnum::recording) && ratnum::enter(a)) return ratnum::store(*this, a, sink);   // --rat=check
     // `$b := $b` binds a name to the container it already has: nothing
     // changes (an alias of an element made a Proxy of itself: X::Recursion)
+    if (opEq(a->op, ":=") && a->target && a->target->kind == NK::VarExpr)
+        if (auto* tv = static_cast<VarExpr*>(a->target.get()); tv->name.size() > 2 && tv->name[0] == '$' && tv->name[1] == '!') shareNamedAttr(tv);
     if (opEq(a->op, ":=") && a->target && a->target->kind == NK::VarExpr && a->value && a->value->kind == NK::VarExpr) {
         auto* tv = static_cast<VarExpr*>(a->target.get());
         if (!tv->declare && tv->name.size() > 1 && tv->name[0] == '$' &&

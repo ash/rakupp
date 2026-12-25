@@ -1,0 +1,53 @@
+# The topic of `given $!t` is the attribute's container. `$!t := …` gives the attribute another one: the topic keeps the first, and `$!t := $_` binds the attribute to the container it has.
+=== with-topic
+class A { has $.t is rw = 3; has Int $.i = 3; method m { with $!t { $!t := $_ }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== given-then-a-store
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!t { $!t := $_; $_ = 5 }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== bound-to-a-literal
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!t { $!t := 5; $_ } }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== bound-to-a-lexical
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!t { my $q = 5; $!t := $q; $_ = 7 }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== the-topic-stays
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!t { my $q = 5; $!t := $q; $_ = 7; $_ } }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== for-topic
+class A { has $.t is rw = 3; has Int $.i = 3; method m { for $!t { $!t := $_ }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== through-a-raw-method
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!t { self.b($_) }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== through-a-rw-method
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!t { self.r($_) }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== the-attribute-itself-to-a-method
+class A { has $.t is rw = 3; has Int $.i = 3; method m { self.b($!t); $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== through-a-lexical
+class A { has $.t is rw = 3; has Int $.i = 3; method m { my $a := $!t; $!t := $a; $a = 6; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== to-itself
+class A { has $.t is rw = 3; has Int $.i = 3; method m { $!t := $!t; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== for-rw-variable
+class A { has $.t is rw = 3; has Int $.i = 3; method m { for $!t -> $x is rw { $!t := $x }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== for-writable-variable
+class A { has $.t is rw = 3; has Int $.i = 3; method m { for $!t <-> $x { $!t := $x; $x = 4 }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== another-attribute
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!i { $!t := $_; $_ = 4 }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== typed-topic-stays-typed
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!i { $!i := $_; try $_ = 'x'; $! ?? 'died' !! 'lived' } }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== typed-attribute-stays-typed
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!i { $!i := $_; try $!i = 'x'; $! ?? 'died' !! 'lived' } }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== a-block-of-map
+class A { has $.t is rw = 3; has Int $.i = 3; method m { ($!t, $!i).map({ $!t := $_ if $_ ~~ Int }); $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== given-modifier
+class A { has $.t is rw = 3; has Int $.i = 3; method m { $!t := $_ given $!t; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== with-modifier
+class A { has $.t is rw = 3; has Int $.i = 3; method m { $!t := $_ with $!t; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== a-literal-modifier
+class A { has $.t is rw = 3; has Int $.i = 3; method m { $!t := $_ given 5; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== a-lexical-modifier
+class A { has $.t is rw = 3; has Int $.i = 3; method m { my $z = 4; $!t := $_ given $z; $z = 6; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== an-element-modifier
+class A { has $.t is rw = 3; has Int $.i = 3; method m { my @z = 4, 5; $!t := $_ given @z[1]; @z[1] = 6; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== nested-given
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!t { given $_ { $!t := $_ } }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== nested-for
+class A { has $.t is rw = 3; has Int $.i = 3; method m { given $!t { for $_ { $!t := $_; $_ = 4 } }; $!t }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== a-dynamic
+class A { has $.t is rw = 3; has Int $.i = 3; method m { my $*d = 4; given $*d { $*d := $_ }; $*d }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
+=== a-dynamic-rebound
+class A { has $.t is rw = 3; has Int $.i = 3; method m { my $*d = 4; given $*d { my $q = 5; $*d := $q; $_ } }; method b($v is raw) { $!t := $v }; method r($v is rw) { $!t := $v } }; my $o = A.new; say $o.m; say $o.t; $o.t = 8; say $o.t; say $o.clone.t;
