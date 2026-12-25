@@ -2105,14 +2105,23 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             // object the caller holds. The copy shares it rather than duplicating it.
             Value invLocal = inv;
             Value* cur = &invLocal;
+            Value ofRange;
             for (size_t d = 0; d < nidx; d++) {
                 long long ix = args[d].toInt();
                 const bool leaf = d + 1 == nidx;
+                // (a Seq, or a list still being made, is read as far as this index; a Range has its elements)
+                if (!writes && cur->t == VT::Array) { seqUse(*cur, SeqUse::Cache); readLazyForIndex(*cur, args[d], false); }
+                else if (cur->t == VT::Range && (m == "AT-POS" || m == "EXISTS-POS")) {
+                    Value el = rtIndexGet(*cur, args[d], false);
+                    if (leaf) return m == "AT-POS" ? el : Value::boolean(isDefined(el));
+                    ofRange = std::move(el); cur = &ofRange;
+                    continue;
+                }
                 bool have = cur->t == VT::Array && cur->arr() && ix < (long long)cur->arr()->size();
                 if (!have) {
                     if (!writes) {
                         if (m == "EXISTS-POS") return Value::boolean(false);
-                        return Value::any();
+                        return cur->isList ? Value::nil() : Value::any();   // (a List has no containers)
                     }
                     // an unshaped structure autovivifies on a write, like `@a[1][2] = 9`
                     if (!(cur->t == VT::Array && cur->arr())) *cur = Value::array({});

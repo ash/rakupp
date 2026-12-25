@@ -4423,6 +4423,7 @@ std::vector<ValueList> Interpreter::expandDimTuples(const Value& root, const Val
             kb = callCallable(k0, ValueList{Value::integer(
                      node.t == VT::Array && node.arr() ? (long long)node.arr()->size() : 0)});
         const Value& k = isSliceBlock(k0) ? kb : k0;
+        if (node.t == VT::Array) { seqUse(node, SeqUse::Cache); readLazyForIndex(node, k, false); }   // (a Seq, as the plain read has it)
         if (k.t == VT::Whatever) {
             if (node.t == VT::Array && node.arr())
                 for (long long i = 0; i < (long long)node.arr()->size(); i++) emit1(Value::integer(i));

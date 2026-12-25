@@ -27261,15 +27261,19 @@ Value Interpreter::evalIndex(Index* idx) {
                 // a Match's are its named captures under {}, positional ones under []
                 bool isM = node.t == VT::Match, mH = isM && idx->isHash;
                 Value dv = dimKey(de);
+                // (a Seq, or a list still being made, is read as far as this dim asks, and keeps what it gave)
+                if (node.t == VT::Array && !idx->isHash) { seqUse(node, SeqUse::Cache); readLazyForIndex(node, dv, false); }
                 if (dv.t == VT::Whatever) {
                     anyMulti = true;
                     if (node.t == VT::Array || (isM && !mH)) { if (node.arr()) for (auto& el : *node.arr()) walk(el, d + 1); }
                     else if (node.t == VT::Range) for (auto& el : node.flatten()) walk(el, d + 1);
-                    else if ((node.t == VT::Hash || mH) && node.hash()) for (auto& kv : *node.hash()) walk(kv.second, d + 1);
+                    else if ((idx->isHash && node.t == VT::Hash) || mH) { if (node.hash()) for (auto& kv : *node.hash()) walk(kv.second, d + 1); }
+                    else if (!idx->isHash) walk(node, d + 1);   // (`(1, 2)[*;*]`: a value is a list of itself)
                     return;
                 }
                 // a Callable dim resolves against this level (arrays: called with elems)
                 if (dv.t == VT::Code && dv.code()) {
+                    if (!sixE()) anyMulti = true;   // (`@a[*-1;0]` answers a list, as a slice does; in 6.e the element)
                     if (node.t == VT::Array && node.arr())
                         dv = whateverPos(dv, (long long)node.arr()->size());
                     else dv = callCallable(dv, ValueList{node});
@@ -27295,12 +27299,13 @@ Value Interpreter::evalIndex(Index* idx) {
                         long long i = k.toInt(), n = (long long)node.arr()->size();
                         if (i < 0) { walk(negIndexFailure(i), d + 1); continue; }
                         shapedBoundsCheck(shape, d, i);
-                        walk(i < n ? (*node.arr())[i] : Value::any(), d + 1);
+                        walk(i < n ? (*node.arr())[i] : node.isList ? Value::nil() : Value::any(), d + 1);   // (a List has no containers)
                     }
                     else if (node.t == VT::Hash && node.hash()) {
                         auto it = node.hash()->find(k.toStr());
                         walk(it != node.hash()->end() ? it->second : Value::any(), d + 1);
                     }
+                    else if (node.t == VT::Range) walk(rtIndexGet(node, k, false), d + 1);
                     // Indexing a SCALAR element again is the element itself —
                     // a non-Iterable is a one-item list, so `@a[0;0]` on
                     // `my @a = 1, 2` is 1, not Any (sheet LA-19).
