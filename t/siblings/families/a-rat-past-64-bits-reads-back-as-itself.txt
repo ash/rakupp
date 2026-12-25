@@ -1,0 +1,14 @@
+# Rat.raku with a denominator over 64 bits: `Rat.new(1, 10**20).raku` was a decimal Rakudo does not write (Math::SparseMatrix).
+# The class: `.raku` spells a Rat as a decimal only when that decimal is the same Rat; past 64 bits its fraction goes through a Num, and `<n/d>` is written where the digits of that do not spell it.
+=== powers-of-ten
+say Rat.new(1, 10**$_).raku for 18, 19, 20, 25, 30;
+=== powers-of-two
+say Rat.new(1, 2**$_).raku for 63, 64, 65, 70, 100;
+=== powers-of-five
+say Rat.new(1, 5**30).raku; say Rat.new(1, 2**10 * 5**30).raku;
+=== with-a-numerator
+say Rat.new(3**60, 2**70).raku; say Rat.new(7, 2**65).raku; say Rat.new(123, 10**20).raku;
+=== negative
+say Rat.new(-1, 10**20).raku; say Rat.new(-1, 2**70).raku;
+=== read-back
+use MONKEY; for 10**20, 2**70, 5**30 { my $r = Rat.new(1, $_); say EVAL($r.raku) == $r }

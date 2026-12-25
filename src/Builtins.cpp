@@ -2317,6 +2317,12 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
                 BigInt q, r; BigInt::divmod(v.ratN()->abs(), v.ratD()->abs(), q, r);
                 return BigInt::ratioToDouble(r, v.ratD()->abs()) == 1.0;
             };
+            auto numSpells = [&](const std::string& decimals) {
+                BigInt q, r; BigInt::divmod(v.ratN()->abs(), v.ratD()->abs(), q, r);
+                double f = BigInt::ratioToDouble(r, v.ratD()->abs()), t = 0;
+                for (char c : decimals) { t = f * 10; f = t - std::floor(t); if (std::floor(t) != c - '0') return false; }
+                return f == 0;
+            };
             if (v.ratN() && v.ratD() && !v.ratD()->isZero() && !nearWhole()) {
                 BigInt den = *v.ratD(); int p2 = 0, p5 = 0; BigInt q, r;
                 while (true) { BigInt::divmod(den, BigInt(2), q, r); if (!r.isZero()) break; den = q; p2++; }
@@ -2333,7 +2339,8 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
                     std::string out = digits.substr(0, digits.size() - k) + "." +
                                       (k ? digits.substr(digits.size() - k) : "0");
                     if (!k) out = digits + ".0";
-                    return (neg ? "-" : "") + out;
+                    // …and past 64 bits that fraction IS a Num: its digits must spell this very Rat (1/2**70 does, 1/10**20 not)
+                    if (v.ratD()->fitsU64() || numSpells(digits.substr(digits.size() - k))) return (neg ? "-" : "") + out;
                 }
             }
             return "<" + n + "/" + d + ">";
