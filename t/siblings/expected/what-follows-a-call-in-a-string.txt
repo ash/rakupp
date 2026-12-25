@@ -1,0 +1,33 @@
+=== method
+| A-B-x
+| 4 y
+| 4
+[exit 0]
+=== method-without-parentheses
+| A::B.uc A::B. A::B.gz A::B.tar.gz
+[exit 0]
+=== subscript
+| b a c 7 7 Bx a b c [1]
+[exit 0]
+=== argument-with-a-parenthesis
+| <)>! <(> <9>.
+| <Q>
+[exit 0]
+=== two-calls-and-a-variable
+| A-B-1.2.tar.gz
+[exit 0]
+=== a-method-variable
+| AB ab.&m
+[exit 0]
+=== no-call
+[exit 1 X::Undeclared::Symbols]
+=== other-quotes
+| AB
+| AB end
+|
+| AB $x
+| &n(1).uc()
+[exit 0]
+=== variables-beside-it
+| A-B-A::B.gz 1.gz 2.gz 1.gz
+[exit 0]
