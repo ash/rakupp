@@ -23488,8 +23488,9 @@ Value Interpreter::evalBinary(Binary* b) {
         !reverseWordOp(op) && tctx().cur) {
         size_t i = 0; while (i < op.size() && op[i] == 'R') i++;
         if (i < op.size() && tctx().cur->find("&infix:<" + op.substr(i) + ">")) {
+            if (i % 2) { Value r = eval(b->rhs.get()), l = eval(b->lhs.get()); return applyBinOp(op.substr(i), r, l); }
             Value l = eval(b->lhs.get()), r = eval(b->rhs.get());
-            return (i % 2) ? applyBinOp(op.substr(i), r, l) : applyBinOp(op.substr(i), l, r);
+            return applyBinOp(op.substr(i), l, r);
         }
     }
     if (op.size() > 1 && op[0] == 'R' && (!ascii::isalnum((unsigned char)op[1]) || reverseWordOp(op))) {
@@ -23512,8 +23513,10 @@ Value Interpreter::evalBinary(Binary* b) {
         if (kThunking.count(base))
             return swap ? shortCircuitOp(base, b->rhs.get(), b->lhs.get())
                         : shortCircuitOp(base, b->lhs.get(), b->rhs.get());
+        // (…and the right side runs first: `a() R- b()` is `b() - a()`)
+        if (swap) { Value r = eval(b->rhs.get()), l = eval(b->lhs.get()); return applyBinOp(base, r, l); }
         Value l = eval(b->lhs.get()), r = eval(b->rhs.get());
-        return swap ? applyBinOp(base, r, l) : applyBinOp(base, l, r);
+        return applyBinOp(base, l, r);
     }
   armCat:
     if (opEq(op, "~")) {
@@ -26262,6 +26265,10 @@ Value Interpreter::evalCall(Call* c) {
         if (v.t == VT::Array) v.b = true;   // .is-lazy
         return v;
     }
+    // what is called is found before its arguments run: `g()(t())` calls `g`
+    // first. (A plain variable is read after them, below.)
+    const bool calleeFirst = c->callee && (c->callee->kind == NK::Call || c->callee->kind == NK::MethodCall || c->callee->kind == NK::Index) && !c->args.empty();
+    Value called; if (calleeFirst) called = eval(c->callee.get());
     ValueList args = [&] { RaceQuiet rq(special && (c->name == "cas" || c->name.rfind("atomic-", 0) == 0)); return evalArgs(c->args); }();
     // Whatever-curry over USER-DEFINED infixes: `* quack 5` / `5 quack *` /
     // `* quack *` build a WhateverCode, exactly like built-in binaries
@@ -26361,7 +26368,7 @@ Value Interpreter::evalCall(Call* c) {
             if (!cu->operand && (opEq(cu->op, "next") || opEq(cu->op, "last") || opEq(cu->op, "redo")))
                 loopControlWith(opEq(cu->op, "next") ? 1 : opEq(cu->op, "last") ? 2 : 3, evalArgs(c->args));
         }
-        Value f = eval(c->callee.get());
+        Value f = calleeFirst ? std::move(called) : eval(c->callee.get());
         // `&*chdir(…)` — PROCESS's chdir, which moves the process as well as
         // $*CWD; the built-in chdir already does both
         if (!isDefined(f) && c->callee->kind == NK::VarExpr &&
