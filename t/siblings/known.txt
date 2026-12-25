@@ -806,3 +806,4 @@ kernel-calls-in-calls/where-division-by-zero
 a-glued-brace-subscripts-what-the-program-declares/a-core-one-takes-the-block
 a-regex-knows-its-variables-by-their-whole-name/an-apostrophe-in-the-name
 a-regex-knows-its-variables-by-their-whole-name/a-token-declared-inside
+a-nested-topic-writes-the-outer-one/a-named-inner-one

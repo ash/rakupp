@@ -39,7 +39,7 @@ bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHol
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
 std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
-const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
+const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); bool isTopicVar(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e); bool codegenHasWhatever(Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container; codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
 bool codegenHasStarLit(Expr* e); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
@@ -5756,7 +5756,7 @@ struct Codegen {
     // bare `s///`? Within closures too: they see the same `$_`.
     bool writesTopicE(Expr* e) {
         if (!e) return false;
-        auto topic = [](Expr* t) { return t && t->kind == NK::VarExpr && static_cast<VarExpr*>(t)->name == "$_"; };
+        const auto topic = isTopicVar;
         switch (e->kind) {
             case NK::Assign: { auto* a = static_cast<Assign*>(e); return topic(a->target.get()) || writesTopicE(a->value.get()) || writesTopicE(a->target.get()); }
             case NK::Unary: { auto* u = static_cast<Unary*>(e); return ((u->op == "++" || u->op == "--") && topic(u->operand.get())) || writesTopicE(u->operand.get()); }
@@ -5800,11 +5800,12 @@ struct Codegen {
                 return false; }
             case NK::ForStmt: { auto* f = static_cast<ForStmt*>(s);
                 if (writesTopicE(f->list.get())) return true;
-                // a topic-form `for` rebinds `$_` for its body; a pointy one does not
-                if (f->vars.empty() && f->params.empty()) return false;
+                // a topic-form `for` rebinds `$_` for its body (`for $_` to this same one); a pointy one does not
+                if (f->vars.empty() && f->params.empty() && !isTopicVar(f->list.get())) return false;
                 for (auto& x : f->body->stmts) if (writesTopicS(x.get())) return true;
                 return false; }
-            case NK::GivenStmt: return writesTopicE(static_cast<GivenStmt*>(s)->topic.get());   // rebinds `$_` inside
+            case NK::GivenStmt: { auto* g = static_cast<GivenStmt*>(s);   // rebinds `$_` inside, `given $_` to this same one
+                return writesTopicE(g->topic.get()) || (isTopicVar(g->topic.get()) && givenRefusal(g, [&](Stmt* x) { return writesTopicS(x); })); }
             case NK::WhenStmt: { auto* w = static_cast<WhenStmt*>(s);
                 if (writesTopicE(w->cond.get())) return true;
                 for (auto& x : w->body->stmts) if (writesTopicS(x.get())) return true;

@@ -1,0 +1,40 @@
+=== given-in-given
+| 6
+[exit 0]
+=== three-deep
+| 6
+[exit 0]
+=== with-in-with
+| 6
+[exit 0]
+=== given-in-for
+| 6
+[exit 0]
+=== for-in-given
+| 6
+[exit 0]
+=== for-in-for
+| 6
+[exit 0]
+=== modifier-in-an-if
+| 6
+[exit 0]
+=== a-lexical-in-a-method
+| 6
+[exit 0]
+=== an-element-in-a-method
+| [6 7]
+[exit 0]
+=== in-a-sub
+| [6 7]
+[exit 0]
+=== at-the-top
+| 6
+| [10 12]
+[exit 0]
+=== the-inner-one-is-another
+| 5
+[exit 0]
+=== a-named-inner-one
+| 6
+[exit 0]

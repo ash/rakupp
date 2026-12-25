@@ -1,0 +1,27 @@
+# `given $_` and `for $_` inside a block that has a topic bind the same container: a write in there is a write to what the outer block was given.
+=== given-in-given
+class A { has Int $.a = 5; method m { given $!a { given $_ { $_++ } }; $!a } }; say A.new.m;
+=== three-deep
+class A { has Int $.a = 5; method m { given $!a { given $_ { given $_ { $_ = 6 } } }; $!a } }; say A.new.m;
+=== with-in-with
+class A { has Int $.a = 5; method m { with $!a { with $_ { $_++ } }; $!a } }; say A.new.m;
+=== given-in-for
+class A { has Int $.a = 5; method m { for $!a { given $_ { $_++ } }; $!a } }; say A.new.m;
+=== for-in-given
+class A { has Int $.a = 5; method m { given $!a { for $_ { $_++ } }; $!a } }; say A.new.m;
+=== for-in-for
+class A { has Int $.a = 5; method m { for $!a { for $_ { $_++ } }; $!a } }; say A.new.m;
+=== modifier-in-an-if
+class A { has Int $.a = 5; method m { given $!a { if 1 { $_++ given $_ } }; $!a } }; say A.new.m;
+=== a-lexical-in-a-method
+class A { method m { my $x = 5; given $x { given $_ { $_++ } }; $x } }; say A.new.m;
+=== an-element-in-a-method
+class A { method m { my @x = 5, 6; for @x { given $_ { $_++ } }; @x } }; say A.new.m;
+=== in-a-sub
+sub f { my @x = 5, 6; for @x { for $_ { $_++ } }; @x }; say f();
+=== at-the-top
+my $x = 5; given $x { given $_ { $_++ } }; say $x; my @x = 5, 6; for @x { given $_ { $_ *= 2 } }; say @x;
+=== the-inner-one-is-another
+class A { has Int $.a = 5; method m { given $!a { given my $z = 3 { $_++ } }; $!a } }; say A.new.m;
+=== a-named-inner-one
+class A { has Int $.a = 5; method m { given $!a { given $_ -> $y is rw { $y++ } }; $!a } }; say A.new.m;

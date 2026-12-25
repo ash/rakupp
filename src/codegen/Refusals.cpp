@@ -518,6 +518,7 @@ const char* shapedStoreRefusal(const std::vector<StmtPtr>& stmts) {
 // a write changed that copy: `given $s { s/a/X/ }` left $s as it was, and
 // `given 3 { $_ = 4 }` ran, where the interpreter aliases the variable and
 // refuses a value. `writesTopic` is Codegen::writesTopicS.
+bool isTopicVar(const Expr* e) { return e && e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name == "$_"; }
 const char* givenRefusal(const GivenStmt* g, const std::function<bool(Stmt*)>& writesTopic) {
     if (!g->params.empty() || !g->elseParams.empty()) return "given/with EXPR -> ($a, $b) destructuring binder";
     auto writes = [&](const Block* b) {
