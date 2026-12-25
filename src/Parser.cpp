@@ -2,6 +2,7 @@
 #include "Sandbox.h"
 #include "AsciiCtype.h"
 #include "Parser.h"
+#include "OuterHops.h"
 #include <iostream>
 // set by checkNullRegex when it sees `/%h/` (see RegexLit::reservedHash)
 thread_local bool g_rxReservedHash = false;   // set by checkNullRegex (ParserRegexCheck.cpp)
@@ -334,7 +335,7 @@ ExprPtr Parser::parseParenStmtHead() {
             }
             auto be = std::make_unique<BlockExpr>();
             be->body.push_back(std::move(st));
-            auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+            outerhops::doWrapper(*be); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
             e = std::move(u);
         }
     }
@@ -347,7 +348,7 @@ ExprPtr Parser::parseParenStmtHead() {
         auto st = parseIf(isUnless);
         auto be = std::make_unique<BlockExpr>();
         be->body.push_back(std::move(st));
-        auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+        outerhops::doWrapper(*be); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
         e = std::move(u);
     }
     // `(when COND { … })` / `(default { … })`: matched, it leaves the block it is
@@ -372,7 +373,7 @@ ExprPtr Parser::parseParenStmtHead() {
         auto st = parseStatement();
         auto be = std::make_unique<BlockExpr>();
         be->body.push_back(std::move(st));
-        auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+        outerhops::doWrapper(*be); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
         e = std::move(u);
     }
     return e;
@@ -8150,6 +8151,7 @@ ExprPtr Parser::parsePrimary() {
                     for (auto& c : comps) chain += (chain.empty() ? "" : "::") + c;
                     auto c = std::make_unique<Call>();
                     c->name = "__pseudo-stash";
+                    outerhops::seen = true;
                     c->line = ln;
                     c->args.push_back(std::make_unique<StrLit>(chain));
                     auto ix = std::make_unique<Index>();
@@ -8192,6 +8194,7 @@ ExprPtr Parser::parsePrimary() {
                 if (hops) {
                     auto c = std::make_unique<Call>();
                     c->name = "__sym-lookup";
+                    outerhops::seen = true;
                     c->line = ln;
                     c->args.push_back(std::make_unique<StrLit>(
                         stripPseudoPkg(raw.substr(0, head) + raw.substr(p))));
@@ -8343,7 +8346,7 @@ ExprPtr Parser::parsePrimary() {
                     gs->body->stmts.push_back(std::move(es));
                     auto be = std::make_unique<BlockExpr>();
                     be->body.push_back(std::move(gs));
-                    auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+                    outerhops::doWrapper(*be, true); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
                     e = std::move(u);
                 } else {
                     bool neg = (mod == "unless");
@@ -8388,7 +8391,7 @@ ExprPtr Parser::parsePrimary() {
                 }
                 auto be = std::make_unique<BlockExpr>();
                 be->body.push_back(std::move(fs));
-                auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+                outerhops::doWrapper(*be); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
                 e = std::move(u);
                 continue;
             }
@@ -8405,7 +8408,7 @@ ExprPtr Parser::parsePrimary() {
                 ws->body->stmts.push_back(std::move(es));
                 auto be = std::make_unique<BlockExpr>();
                 be->body.push_back(std::move(ws));
-                auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+                outerhops::doWrapper(*be); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
                 e = std::move(u);
                 continue;
             }
@@ -8419,7 +8422,7 @@ ExprPtr Parser::parsePrimary() {
                 gs->body->stmts.push_back(std::move(es));
                 auto be = std::make_unique<BlockExpr>();
                 be->body.push_back(std::move(gs));
-                auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+                outerhops::doWrapper(*be, true); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
                 e = std::move(u);
                 continue;
             }
@@ -9561,6 +9564,7 @@ ExprPtr Parser::parsePrimary() {
                     if (loopPrefix && (name == "hyper" || name == "race") && st && st->kind == NK::ForStmt)
                         static_cast<ForStmt*>(st.get())->hyper = name == "hyper" ? 'h' : 'r';
                     be->body.push_back(std::move(st));
+                    outerhops::doWrapper(*be);
                     u->operand = std::move(be);
                 } else {
                     // A statement prefix takes the WHOLE remaining expression —
@@ -9595,6 +9599,7 @@ ExprPtr Parser::parsePrimary() {
                 auto st = parseStatement();
                 markLoopAsExpr(st.get());
                 be->body.push_back(std::move(st));
+                outerhops::doWrapper(*be);
                 u->operand = std::move(be);
                 return u;
             }
@@ -9913,6 +9918,7 @@ ExprPtr Parser::parsePrimary() {
                         const std::string adv = advance().text; // exists | p
                         auto c = std::make_unique<Call>();
                         c->name = adv == "p" ? "__sym-pair" : "__sym-exists";
+                        outerhops::seen = true;
                         if (keyExpr) c->args.push_back(std::move(keyExpr));
                         else         c->args.push_back(std::make_unique<StrLit>(sym));
                         // each OUTER in the chain steps one scope out before looking
@@ -9936,6 +9942,7 @@ ExprPtr Parser::parsePrimary() {
                     if (outerHops) {
                         auto c = std::make_unique<Call>();
                         c->name = "__sym-lookup";
+                        outerhops::seen = true;
                         if (keyExpr) c->args.push_back(std::move(keyExpr));
                         else         c->args.push_back(std::make_unique<StrLit>(sym));
                         c->args.push_back(std::make_unique<IntLit>(outerHops));
@@ -10028,6 +10035,7 @@ ExprPtr Parser::parsePrimary() {
                 !isOp("<") && !isKind(Tok::LBrace) && !isKind(Tok::LParen)) {
                 auto c = std::make_unique<Call>();
                 c->name = "__pseudo-stash";
+                outerhops::seen = true;
                 c->args.push_back(std::make_unique<StrLit>(name.substr(0, name.size() - 2)));
                 return c;
             }
@@ -15567,7 +15575,7 @@ ExprPtr Parser::applyExprModifiers(ExprPtr e, bool leaveRest) {
             gs->body = std::make_unique<Block>();
             gs->body->stmts.push_back(std::move(es));
             auto be = std::make_unique<BlockExpr>(); be->body.push_back(std::move(gs));
-            auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+            outerhops::doWrapper(*be, true); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
             e = std::move(u);
             continue;
         }
@@ -15593,7 +15601,7 @@ ExprPtr Parser::applyExprModifiers(ExprPtr e, bool leaveRest) {
                 fs->body->stmts.push_back(std::move(es));
             }
             auto blk = std::make_unique<BlockExpr>(); blk->body.push_back(std::move(fs));
-            auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(blk);
+            outerhops::doWrapper(*blk); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(blk);
             e = std::move(u);
             continue;
         }
@@ -15605,7 +15613,7 @@ ExprPtr Parser::applyExprModifiers(ExprPtr e, bool leaveRest) {
             auto es = std::make_unique<ExprStmt>(); es->e = std::move(e);
             ws->body->stmts.push_back(std::move(es));
             auto be = std::make_unique<BlockExpr>(); be->body.push_back(std::move(ws));
-            auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+            outerhops::doWrapper(*be); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
             e = std::move(u);
             continue;
         }
@@ -15617,7 +15625,7 @@ ExprPtr Parser::applyExprModifiers(ExprPtr e, bool leaveRest) {
             gs->body = std::make_unique<Block>();
             gs->body->stmts.push_back(std::move(es));
             auto be = std::make_unique<BlockExpr>(); be->body.push_back(std::move(gs));
-            auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
+            outerhops::doWrapper(*be, true); auto u = std::make_unique<Unary>(); u->op = "do"; u->operand = std::move(be);
             e = std::move(u);
             continue;
         }
@@ -15761,6 +15769,7 @@ StmtPtr Parser::applyModifiers(StmtPtr s) {
             }
             fs->modifier = true; // plain `EXPR for LIST`: no implicit block
             fs->body = wrapStmt(std::move(s));
+            outerhops::forModifier(*fs);
             return fs;
         }
         if (kw == "given") {
