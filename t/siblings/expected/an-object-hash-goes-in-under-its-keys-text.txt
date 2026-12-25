@@ -1,0 +1,82 @@
+=== a-map-variable
+| ("0" => 1, "2" => 3, :a(42)).Seq
+| 1
+| 3
+[exit 0]
+=== a-map-variable-alone
+| ("0" => 1, "2" => 3).Seq
+| (Str)
+[exit 0]
+=== map-new
+| ("0" => 1, "2" => 3).Seq
+| ("0" => 1, "2" => 3, :b(2)).Seq
+[exit 0]
+=== hash-new
+| {"5" => "x"}
+| x
+[exit 0]
+=== coerced
+| Map.new(("5" => "x"))
+| x
+| {"5" => "x"}
+[exit 0]
+=== in-a-list
+| ("5" => "x", :a(1)).Seq
+| ("5" => "x", :a(1)).Seq
+| x
+[exit 0]
+=== the-hash-function
+| {"5" => "x"}
+| ("5" => "x", :a(1)).Seq
+[exit 0]
+=== assigned
+| {"5" => "x"}
+| ("5" => "x", :a(1)).Seq
+[exit 0]
+=== its-pairs
+| Map.new(("5" => "x"))
+| {"5" => "x"}
+| {"5" => "x"}
+| Map.new(("5" => "x"))
+| {"5" => "x"}
+| x
+[exit 0]
+=== mapped-pairs
+| {"5" => "x"}
+| Map.new(("5" => "x"))
+| {"5" => "x"}
+| {"5" => "x"}
+[exit 0]
+=== other-keys
+| ("1.5" => "r", :True("b")).Seq
+| Map.new((:kay(1)))
+| 1
+[exit 0]
+=== into-another-object-hash
+| (Int)
+| (Int)
+[exit 0]
+=== pushed
+| {"5" => "x"}
+| {"5" => "x"}
+| {"5" => "x"}
+[exit 0]
+=== classify
+| ("1" => $["a"], "2" => $["bb", "cc"]).Seq
+| $["bb", "cc"]
+[exit 0]
+=== the-keys-are-strings
+| Str
+| Str
+| Str
+| Str
+| Str
+| Str
+| Str
+[exit 0]
+=== a-pair-as-a-value
+| {"5" => 1 => 2}
+| Int
+| Map.new(("5" => 1 => 2))
+| Map.new(("5" => 1 => 2))
+[exit 0]

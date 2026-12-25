@@ -810,3 +810,6 @@ an-attribute-bound-to-its-own-topic/bound-to-a-literal
 names-a-module-hands-over/an-exception-compared
 names-a-module-hands-over/an-exception-named-outside-the-block
 a-map-variable-keeps-its-values/empty
+an-object-hash-goes-in-under-its-keys-text/classify
+an-object-hash-goes-in-under-its-keys-text/other-keys
+an-object-hash-goes-in-under-its-keys-text/a-pair-as-a-value

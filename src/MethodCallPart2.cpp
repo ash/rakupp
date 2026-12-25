@@ -34,6 +34,8 @@
 // "not handled here".
 
 namespace rakupp {
+void mergeHash(Value& plain, const Value& from);   // Interpreter.cpp
+Value pairPlainValue(const Value& pair);
 // a role a class composes for its storage: its nativeParent, and no ancestor
 static bool isStorageRole(const std::string& n) { return n == "Setty" || n == "Baggy" || n == "Mixy"; }
 const std::vector<std::string>* builtinExAttrOrder(const std::string& t);   // a built-in exception's attribute order (InterpreterOperators.cpp)
@@ -5111,7 +5113,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // and `Hash.new(%other)` — zef's list-installed builds its rows that way);
             // it used to be paired up as a KEY, so the hash came back empty
             if (items[k].t == VT::Hash && items[k].hash() && !items[k].itemized) {   // (a type with parameters checks each value, as a store does)
-                for (auto& kv : *items[k].hash()) if (inv.ofType().empty()) (*v.hash())[kv.first] = kv.second; else { checkElemType(v, kv.second); methodCall(v, "ASSIGN-KEY", ValueList{hashEntryKey(items[k], kv.first, kv.second), kv.second}); }
+                if (inv.ofType().empty()) mergeHash(v, items[k]);
+                else for (auto& kv : *items[k].hash()) { checkElemType(v, kv.second); methodCall(v, "ASSIGN-KEY", ValueList{hashEntryKey(items[k], kv.first, kv.second), kv.second}); }
                 continue;
             }
             // …and so does an OBJECT doing Associative: `Hash.new(self)` is how the
@@ -5129,8 +5132,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 continue;
             }
             if (items[k].t == VT::Pair)
-                put(items[k].pairKeyV(),
-                    items[k].pairVal() ? *items[k].pairVal() : Value::any());
+                put(items[k].pairKeyV(), pairPlainValue(items[k]));
             else if (k + 1 < items.size()) { put(items[k], items[k + 1]); k++; }
             else throwHashOddNumber((long long)v.hash()->size(), items[k]); // (it dropped the key)
         }

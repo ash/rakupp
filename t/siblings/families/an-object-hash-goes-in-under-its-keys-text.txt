@@ -1,0 +1,33 @@
+# An object hash (`my %o{Any}`) put into a Hash or a Map with Str keys goes in under the text of its keys, whichever way it is put there.
+=== a-map-variable
+my %o{Any} = 0, 1, 2, 3; my %m is Map = %o, a => 42; say %m.sort(*.key).raku; say %m<0>; say %m{2};
+=== a-map-variable-alone
+my %o{Any} = 0, 1, 2, 3; my %m is Map = %o; say %m.sort(*.key).raku; say %m.keys.map(*.^name).sort.unique;
+=== map-new
+my %o{Any} = 0, 1, 2, 3; say Map.new(%o).sort(*.key).raku; say Map.new((%o, (b => 2))).sort(*.key).raku;
+=== hash-new
+my %o{Int} = 5 => 'x'; say Hash.new(%o).raku; say Hash.new(%o){5};
+=== coerced
+my %o{Int} = 5 => 'x'; say %o.Map.raku; say %o.Map<5>; my %h = %o.Map; say %h.raku;
+=== in-a-list
+my %o{Int} = 5 => 'x'; say (%o, a => 1).Hash.sort(*.key).raku; say (%o, a => 1).Map.sort(*.key).raku; say (%o, a => 1).hash<5>;
+=== the-hash-function
+my %o{Int} = 5 => 'x'; say hash(%o).raku; say %(%o, a => 1).sort(*.key).raku;
+=== assigned
+my %o{Int} = 5 => 'x'; my %h = %o; say %h.raku; my %g = %o, a => 1; say %g.sort(*.key).raku;
+=== its-pairs
+my %o{Int} = 5 => 'x'; say %o.pairs.Map.raku; say %o.pairs.Hash.raku; my %h = %o.pairs; say %h.raku; say Map.new(|%o.pairs).raku; say %(%o.pairs).raku; my %m is Map = %o.pairs; say %m<5>;
+=== mapped-pairs
+my %o{Int} = 5 => 'x'; say %o.map({ $_ }).Hash.raku; say %o.pairs.grep({ True }).Map.raku; say %o.sort.hash.raku; my %h = %o.map({ .key => .value }); say %h.raku;
+=== other-keys
+my %o{Mu} = (1.5) => 'r', (True) => 'b'; say Map.new(%o).sort(*.key).raku; class K { method Str { 'kay' } }; my %k{K} = K.new => 1; say %k.Map.raku; say Map.new(%k)<kay>;
+=== into-another-object-hash
+my %o{Int} = 5 => 'x'; my %p{Any} = %o; say %p.keys.map(*.^name); my %q{Any} = %o, 6 => 'y'; say %q.keys.map(*.^name).unique;
+=== pushed
+my %o{Int} = 5 => 'x'; my %h; %h.push(%o.pairs); say %h.raku; my %g; %g.append: %o; say %g.raku; %g = |%g, |%o; say %g.raku;
+=== classify
+my %o := <a bb cc>.classify(*.chars); say Map.new(%o).sort(*.key).raku; say %o.Hash{2}.raku;
+=== the-keys-are-strings
+my %o{Int} = 5 => 'x'; my %h = %o.pairs; say %h.keys[0].^name; my %p; %p.push: %o.pairs; say %p.keys[0].^name; say %o.pairs.Map.keys[0].^name; say Hash.new(%o).keys[0].^name; say Map.new(|%o.pairs).keys[0].^name; say %o.Map.pairs[0].key.^name; my %a; %a.append: %o; say %a.keys[0].^name;
+=== a-pair-as-a-value
+my %o{Int} = 5 => (1 => 2); my %h = %o; say %h.raku; my %g = a => (1 => 2); say %g<a>.key.^name; say Map.new(%o).raku; say %o.pairs.Map.raku;

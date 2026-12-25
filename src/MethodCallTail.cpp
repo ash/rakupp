@@ -5590,7 +5590,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         if (m == "Map" && inv.t == VT::Hash) { // %h.Map — an immutable view (detached copy)
             if (inv.hashKind == "Map") return inv; // a Map's .Map is the Map ITSELF, not a copy
             Value h = Value::makeHash();
-            if (inv.hash()) *h.hash() = quantValueType(inv.hashKind.str()) ? quantAsPlain(inv) : *inv.hash();
+            if (inv.objKeyed) mergeHash(h, inv);
+            else if (inv.hash()) *h.hash() = quantValueType(inv.hashKind.str()) ? quantAsPlain(inv) : *inv.hash();
             // …and a Map's values are BARE: the Hash's Scalar containers do not come
             // along (`Foo.new(|%args.Map)` fills `has @.a` from the Array; S32-hash/map.t)
             if (h.hash()) for (auto& kv : *h.hash()) kv.second.itemized = false;
@@ -5609,10 +5610,10 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 // first one up with the second as key => value made nonsense
                 // of it.
                 if (items[k].t == VT::Hash && items[k].hash()) {
-                    for (auto& kv : *items[k].hash()) (*h.hash())[kv.first] = kv.second;
+                    mergeHash(h, items[k]);
                 }
                 else if (items[k].t == VT::Pair)
-                    (*h.hash())[items[k].s] = items[k].pairVal() ? *items[k].pairVal() : Value::any();
+                    (*h.hash())[pairKeyText(items[k])] = pairPlainValue(items[k]);
                 else if (k + 1 < items.size()) {
                     std::string key = items[k].toStr(); // sequenced explicitly: in `m[f(k)] = g(++k)`
                     (*h.hash())[key] = items[++k];        // the RHS would evaluate before the key!
@@ -5640,7 +5641,11 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 if (a.t == VT::Pair) { flat.push_back(a); continue; }
                 if (a.t == VT::Hash && a.hash()) {
                     if (!a.hashKind.empty() && quantValueType(a.hashKind.str())) { flat.push_back(a); continue; }   // (a Bag is one item)
-                    for (auto& kv : *a.hash()) flat.push_back(Value::pair(kv.first, kv.second));
+                    for (auto& kv : *a.hash()) {
+                        Value p = Value::pair(kv.first, kv.second);
+                        if (a.objKeyed) { p.setPairKey(hashEntryKey(a, kv.first, kv.second)); p.pairVal()->pairKeyRawM().reset(); }
+                        flat.push_back(std::move(p));
+                    }
                     continue;
                 }
                 if (a.t == VT::Array || a.t == VT::Range) { for (auto& x : a.flatten()) flat.push_back(x); continue; }
@@ -5655,7 +5660,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 const Value& a = flat[fi];
                 std::string key; Value val;
                 if (a.t == VT::Pair) {
-                    key = a.s; val = a.pairVal() ? *a.pairVal() : Value::any();
+                    key = pairKeyText(a); val = pairPlainValue(a);
                 } else {
                     if (fi + 1 >= flat.size()) {
                         std::string msg = "Trailing item in Hash." + m.s;

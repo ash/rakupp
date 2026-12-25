@@ -798,6 +798,9 @@ Value coerceArray(const Value& v, bool nativeTarget = false, bool storeNil = fal
 Value coerceArrayTake(Value& v, bool nativeTarget = false, bool storeNil = false);   // …taking a uniquely owned buffer
 Value coerceArrayBare(const Value& v, bool nativeTarget = false, bool storeNil = false);   // …for a List: no element is itemized
 Value coerceHash(const Value& v, bool store = false, bool objKeyed = false);
+Value pairPlainValue(const Value& pair);           // …and its value there
+std::string pairKeyText(const Value& pair);       // the Str a pair's key is in a plain hash (Interpreter.cpp)
+void mergeHash(Value& plain, const Value& from);   // `from`'s entries into a hash with Str keys (Interpreter.cpp)
 extern Interpreter* g_cbInterp;
 
 // the live interpreter's class registry, for free-function smartmatch on user

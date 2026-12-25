@@ -4636,6 +4636,34 @@ static void itemizeHashValues(Value& h) {
             e.itemized = true;
     }
 }
+// A pair that came out of an object hash has the identity of its key for `s`
+std::string pairKeyText(const Value& p) {
+    if (p.hasPairKey() && std::string_view(p.s.str()).find_first_of("|(<") != std::string_view::npos) {   // (every identity has one)
+        const Value k = p.pairKeyV();
+        if (k.t != VT::Str && p.s == objHashIndex(k)) return k.toStr();
+    }
+    return p.s.copyText();
+}
+// …and its value has the key beside it, which a plain hash would answer from `.keys`
+Value pairPlainValue(const Value& p) {
+    Value v = p.pairVal() ? *p.pairVal() : Value::any();
+    if (v.t != VT::Pair && v.hasPairKey()) v.pairKeyRawM().reset();
+    return v;
+}
+// `from`'s entries go into `plain`, a hash whose keys are Strs. An OBJECT hash's
+// (`my %o{Any}`) are stored under the identity of the key, "Int|0", with the
+// key beside the value; they go in under the key's Str.
+void mergeHash(Value& plain, const Value& from) {
+    if (!from.hash()) return;
+    auto& to = *plain.hash();
+    for (auto& kv : *from.hash()) {
+        if (!from.objKeyed) { to[kv.first] = kv.second; continue; }
+        Value val = kv.second;
+        std::string k = val.hasPairKey() ? val.nonStrKey().toStr() : kv.first;
+        val.pairKeyRawM().reset();
+        to[k] = std::move(val);
+    }
+}
 Value coerceHash(const Value& v, bool store, bool objKeyed) {
     forceLazy(v);   // `my %h = gather { take … }`: the gather's pairs
     // a CAPTURE's hash is its NAMED part only: `%(\( (:a(2)) ))` is empty
@@ -4660,14 +4688,7 @@ Value coerceHash(const Value& v, bool store, bool objKeyed) {
             }
             // an OBJECT hash stored into a plain one: its keys become Strs
             // (`my %n = %obj-hash` — Rakudo stringifies them)
-            else if (store && v.objKeyed && !objKeyed) {
-                for (auto& kv : *v.hash()) {
-                    Value val = kv.second;
-                    std::string k = val.hasPairKey() ? val.nonStrKey().toStr() : kv.first;
-                    val.pairKeyRawM().reset();
-                    (*h.hash())[k] = std::move(val);
-                }
-            }
+            else if (store && v.objKeyed && !objKeyed) mergeHash(h, v);
             else {
                 *h.hash() = *v.hash();
                 if (store) for (auto& kv : *h.hash()) decontCopied(kv.second);
@@ -4699,7 +4720,7 @@ Value coerceHash(const Value& v, bool store, bool objKeyed) {
     };
     for (size_t i = 0; i < items.size(); i++) {
         if (items[i].t == VT::Pair) {
-            Value pv = items[i].pairVal() ? *items[i].pairVal() : Value::any();
+            Value pv = pairPlainValue(items[i]);
             const std::shared_ptr<Value> pk = items[i].pairKeyShared();
             // a JUNCTION key autothreads: `'W'|'W*' => X` stores X under BOTH
             // 'W' and 'W*', as Rakudo does when a Junction is assigned as a key
@@ -4715,23 +4736,15 @@ Value coerceHash(const Value& v, bool store, bool objKeyed) {
             // remembers the key's own spelling)
             Value realK = pk ? *pk : Value::str(items[i].s);
             if (objKeyed) pv.setPairKey(realK);
-            (*h.hash())[keyStr(realK, items[i].s)] = pv;
+            (*h.hash())[objKeyed ? objHashIndex(realK) : pairKeyText(items[i])] = pv;
         } else if (items[i].t == VT::Hash && items[i].hash() &&
                    (items[i].hashKind.empty() || items[i].hashKind == "Map") && !items[i].itemized) {
             // a plain (non-itemized) Hash or Map in the list MERGES its pairs (a
             // Set or a Bag stays one item, its Str the key, as in Rakudo)
             // (`%( $<authority>.ast, path => … )` in Cro::Uri) — it is not a key.
             // An ITEMIZED $hashitem stays whole (S02 assigning-refs).
-            for (auto& kv : *items[i].hash()) {
-                // (an OBJECT hash's entries go in under their keys' Str form)
-                if (items[i].objKeyed && !objKeyed) {
-                    Value val = kv.second;
-                    std::string k = val.hasPairKey() ? val.nonStrKey().toStr() : kv.first;
-                    val.pairKeyRawM().reset();
-                    (*h.hash())[k] = std::move(val);
-                }
-                else (*h.hash())[kv.first] = kv.second;
-            }
+            if (!objKeyed) mergeHash(h, items[i]);
+            else for (auto& kv : *items[i].hash()) (*h.hash())[kv.first] = kv.second;
         } else if (i + 1 < items.size()) {
             // flat k,v pairing — an OBJECT hash keys type objects by "(Name)"
             // here too (`my %type2allo{Any} = Int, IntStr, …` in roast's val.t)
