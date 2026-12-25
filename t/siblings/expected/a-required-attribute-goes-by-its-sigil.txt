@@ -1,0 +1,19 @@
+=== code
+| The attribute '&!use' is required, but you did not provide a value for it.
+| &!use
+[exit 0]
+=== private-code
+| The attribute '&!u' is required, but you did not provide a value for it.
+[exit 0]
+=== the-other-sigils
+| The attribute '$!a' is required, but you did not provide a value for it.
+| The attribute '@!b' is required, but you did not provide a value for it.
+| The attribute '%!c' is required, but you did not provide a value for it.
+[exit 0]
+=== with-a-reason
+| The attribute '&!u' is required because why,
+| but you did not provide a value for it.
+[exit 0]
+=== in-a-role
+| The attribute '&!u' is required, but you did not provide a value for it.
+[exit 0]

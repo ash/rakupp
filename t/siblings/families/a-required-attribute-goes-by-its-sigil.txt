@@ -1,0 +1,11 @@
+# X::Attribute::Required names the attribute with the sigil it was declared with.
+=== code
+class S { has &.use is rw is required }; try S.new; say $!.message; say $!.name;
+=== private-code
+class S { has &!u is required }; try S.new; say $!.message;
+=== the-other-sigils
+class A { has $.a is required }; class B { has @.b is required }; class C { has %.c is required }; for A, B, C { try .new; say $!.message }
+=== with-a-reason
+class S { has &.u is required('why') }; try S.new; say $!.message;
+=== in-a-role
+role R { has &.u is required }; class S does R { }; try S.new; say $!.message;

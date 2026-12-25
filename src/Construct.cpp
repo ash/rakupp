@@ -851,7 +851,7 @@ void Interpreter::AttrBuild::turn(ClassInfo* c, Pass p) {
 
 // X::Attribute::Required for `at`, named with its own sigil ('@!a' for `has @.a`)
 void Interpreter::throwAttrRequired(const ClassAttr& at) {
-    const std::string nm = std::string(1, at.sigil == '@' || at.sigil == '%' ? at.sigil : '$') + "!" + at.name;
+    const std::string nm = std::string(1, at.sigil == '@' || at.sigil == '%' || at.sigil == '&' ? at.sigil : '$') + "!" + at.name;
     throwTypedV("X::Attribute::Required",
                 {{"name", Value::str(nm)}, {"why", Value::str(at.requiredWhy)}},
                 "The attribute '" + nm + "' is required" +
