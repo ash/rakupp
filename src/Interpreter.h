@@ -5866,6 +5866,8 @@ public:
     // CompUnit::Repository::Installation: the stored dists providing `spec`'s
     // short-name that satisfy its matchers, newest first
     ValueList curiCandidates(const std::string& prefix, const Value& spec);
+    // the `core` repository's one distribution, if `spec` (null: any) asks for it
+    ValueList coreDists(const Value* spec);
     // `$repo.need` of an explicit store loads THIS dist's source (see loadModuleImpl)
     struct PinnedInstall { std::string name, repo, distId, srcId; };
     std::optional<PinnedInstall> pinnedInstall_;

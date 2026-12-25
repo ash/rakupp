@@ -7173,9 +7173,9 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 std::string nm = args.empty() ? "" : args[0].toStr();
                 // 'site' is the store every user of this rakupp shares (`zef
                 // install --to=site`, `rakupp install --to=site`). Every other
-                // name maps to ~/.raku: 'core'/'perl' get that prefix but hold
-                // no CORE dist, so their candidates come back empty (zef's
-                // ignore list ends up empty).
+                // name maps to ~/.raku. 'core' gets that prefix too, but holds
+                // only the engine's own distribution (coreDists), which provides
+                // no `CORE`: zef's ignore list ends up empty, as under Rakudo.
                 std::string site = nm == "site" ? rakuppSiteStore() : "";
                 Value r = mkCURI(nm, site.empty() ? homeDir() + "/.raku" : site);
                 r.obj()->attrs["\x01chain"] = Value::boolean(true);
@@ -7469,12 +7469,13 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             // A store answers what it holds, `.candidates` and `.files`, whether the
             // program named it or it is home, site or vendor on the default chain:
             // HTTP::Tiny asks the chain for IO::Socket::SSL before an https request.
-            // (`core` is on the chain too; the loader never searches it, so it holds nothing.)
+            // (`core` is on the chain too; it holds the engine's own distribution alone.)
+            const bool core = chain && name == "core";
             const bool lists = m == "candidates" || m == "files";
             if (lists || (!chain && (m == "resolve" || m == "need" || m == "uninstall"))) {
                 if (lists) {
                     Value e = Value::array(); e.isList = true; e.s = "Seq";
-                    if (args.empty() || (chain && name == "core")) return e;
+                    if (args.empty()) return e;
                     // `$name, :ver, :auth, :api` is the specification spelled out,
                     // and `.files` looks under `:name` when it is given one
                     Value spec = args[0];
@@ -7487,7 +7488,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                             if (k) (*spec.hash())[k] = *a.pairVal();
                         }
                     }
-                    ValueList cands = curiCandidates(prefix, spec);
+                    ValueList cands = core ? coreDists(&spec) : curiCandidates(prefix, spec);
                     if (m == "candidates") { *e.arr() = std::move(cands); return e; }
                     // (a file is answered by its dist's meta, with <source> where the file is)
                     const std::string want = args[0].toStr();
@@ -7719,14 +7720,13 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 if (e.arr()->empty()) e.arr()->push_back(inv);
                 return e;
             }
-            // `$curi.installed` — the distributions written under this repo. Each
-            // `dist/<id>` file is the dist's META as JSON (that is what .install
-            // writes), so the listing is those, parsed, as Distribution objects.
-            // zef's `list --installed` walks this; answering an empty list made it
-            // print nothing at all.
+            // `$curi.installed` — the distributions written under this repo, as zef's
+            // `list --installed` walks them. Each `dist/<id>` file is a dist's META as
+            // JSON (what .install writes): those, parsed, as Distribution objects.
             if (m == "installed") {
                 Value e = Value::array(); e.isList = true; e.s = "Seq";
-                if (DIR* dd = opendir((prefix + "/dist").c_str())) {
+                if (core) *e.arr() = coreDists(nullptr);
+                else if (DIR* dd = opendir((prefix + "/dist").c_str())) {
                     while (struct dirent* de = readdir(dd)) {
                         std::string n = de->d_name;
                         if (n == "." || n == "..") continue;

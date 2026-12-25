@@ -7756,6 +7756,45 @@ ValueList Interpreter::curiCandidates(const std::string& prefix, const Value& sp
     return out;
 }
 
+// Rakudo's `core` repository holds one distribution, the compiler's own, whose
+// `provides` are the modules shipped with it. Here they are part of the engine,
+// so there is no store to read: the list names those of Rakudo's that `use`
+// finds in this engine, and no file has a checksum to tell.
+ValueList Interpreter::coreDists(const Value* spec) {
+    static const char* const kModules[] = {"NativeCall", "NativeCall::Types", "Pod::To::Text", "Telemetry",
+                                           "Test", "experimental", "newline", "snapper"};
+    static const char* const kAuth = "Yet Another Society";
+    if (spec) {
+        Value want = *spec, verM = Value::boolean(true), authM = verM, apiM = verM;
+        if (spec->t == VT::Hash && spec->hash()) {
+            auto g = [&](const char* k, Value& into) { auto it = spec->hash()->find(k); if (it != spec->hash()->end()) into = it->second; };
+            want = Value::any();
+            g("short-name", want); g("version-matcher", verM); g("auth-matcher", authM); g("api-matcher", apiM);
+        }
+        const std::string name = want.toStr();
+        // (a distribution is found by its own name as well as by a module's)
+        if ((name != "rakudo" && std::find(std::begin(kModules), std::end(kModules), name) == std::end(kModules)) ||
+            !distFieldMatches(kAuth, authM, true, false) || !distFieldMatches(kOracleEra, verM, false, false) ||
+            !distFieldMatches("0", apiM, false, false)) return {};
+    }
+    Value provides = Value::makeHash();
+    for (std::string name : kModules) {
+        std::string path = name;
+        for (size_t p; (p = path.find("::")) != std::string::npos; ) path.replace(p, 2, "/");
+        Value file = Value::makeHash();
+        (*file.hash())["lib/" + path + ".rakumod"] = Value::makeHash();
+        (*provides.hash())[name] = file;
+    }
+    Value meta = Value::makeHash();
+    (*meta.hash())["name"] = Value::str("rakudo");
+    (*meta.hash())["auth"] = Value::str(kAuth);
+    (*meta.hash())["ver"] = methodCall(Value::typeObj("Version"), "new", ValueList{Value::str(kOracleEra)});
+    (*meta.hash())["api"] = methodCall(Value::typeObj("Version"), "new", ValueList{});
+    (*meta.hash())["files"] = Value::makeHash();
+    (*meta.hash())["provides"] = provides;
+    return {makeDistribution(meta, "", "CompUnit::Repository::Installation::InstalledDistribution", false)};
+}
+
 Value Interpreter::buildDistribution(const std::string& distRoot) {
     // ALWAYS an object: a source tree with no META6.json still has a
     // $?DISTRIBUTION in Rakudo (whose .meta<anything> is a quiet Nil), and

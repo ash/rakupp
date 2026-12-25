@@ -1,0 +1,43 @@
+=== installed
+| core
+| 1
+| rakudo|Yet Another Society
+| Version
+| Version
+| 0
+| False
+[exit 0]
+=== provides
+| Test (lib/Test.rakumod)
+| NativeCall (lib/NativeCall.rakumod)
+| NativeCall::Types (lib/NativeCall/Types.rakumod)
+| Pod::To::Text (lib/Pod/To/Text.rakumod)
+| Telemetry (lib/Telemetry.rakumod)
+| experimental (lib/experimental.rakumod)
+| newline (lib/newline.rakumod)
+| snapper (lib/snapper.rakumod)
+| False
+[exit 0]
+=== candidates
+| (rakudo)
+| 0
+| 1
+| 0
+[exit 0]
+=== candidates-matched
+| 1
+| 0
+| 1
+| 0
+| 1
+| 0
+[exit 0]
+=== files
+| 0
+| 0
+[exit 0]
+=== as-a-module-reads-it
+| Yet Another Society
+| Map
+| lib/Test.rakumod
+[exit 0]
