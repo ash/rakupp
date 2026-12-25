@@ -7374,22 +7374,26 @@ const std::vector<std::string>& rakuRepoPrefixes() {
     // site and vendor stores:
     //   /usr/local/Cellar/rakudo/<ver>/share/perl6/…      Homebrew (Intel)
     //   /opt/homebrew/Cellar/rakudo/<ver>/share/perl6/…   Homebrew (arm64)
-    //   ~/.rakubrew/versions/<ver>/install/share/perl6/…  rakubrew (issue #21)
-    // rakubrew nests an extra `install/` level, which is why its stores are named
-    // separately rather than folded into the Cellar loop.
+    //   ~/.rakubrew/versions/<ver>/install/share/perl6/…  rakubrew, built there
+    //   ~/.rakubrew/versions/<ver>/share/perl6/…          rakubrew, without the install/ level
+    // Only a store that exists is listed: a version has one rakubrew layout or the other.
     std::vector<std::pair<std::string, std::string>> roots = {
         {"/usr/local/Cellar/rakudo", "/share/perl6/"},
         {"/opt/homebrew/Cellar/rakudo", "/share/perl6/"},
     };
     if (std::string home = platHomeDir(); !home.empty())
-        roots.push_back({home + "/.rakubrew/versions", "/install/share/perl6/"});
+        for (const char* tail : {"/install/share/perl6/", "/share/perl6/"})
+            roots.push_back({home + "/.rakubrew/versions", tail});
     for (auto& [root, tail] : roots) {
         if (DIR* d = opendir(root.c_str())) {
             while (struct dirent* e = readdir(d)) {
                 std::string v = e->d_name;
                 if (v == "." || v == "..") continue;
-                repos.push_back(root + "/" + v + tail + "site");
-                repos.push_back(root + "/" + v + tail + "vendor");
+                for (const char* kind : {"site", "vendor"}) {
+                    const std::string store = root + "/" + v + tail + kind;
+                    struct ::stat st;
+                    if (::stat(store.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) repos.push_back(store);
+                }
             }
             closedir(d);
         }

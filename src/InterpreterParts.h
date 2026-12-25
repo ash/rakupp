@@ -872,14 +872,26 @@ static inline std::string repoSpecDir(const std::string& entry) {
     if (entry.compare(0, 5, "file#") == 0) return entry.substr(5);
     return entry;
 }
-// The store prefixes one lookup consults: inst# entries from the search path
-// first (an explicit `use lib` / -I outranks the machine's defaults), then
-// the default repos (~/.raku, the Rakudo Cellar stores).
+// A plain directory entry that is itself an installation store (it holds the
+// three directories every CURI has) is one without the inst# too. It stays a
+// directory as well: ~/.raku may have a lib/ of its own. `file#` says "only a
+// directory", so it never gets here.
+static inline bool dirIsStore(const std::string& dir) {
+    for (const char* sub : {"/short", "/sources", "/dist"}) {
+        struct ::stat st;
+        if (::stat((dir + sub).c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+    }
+    return true;
+}
+// The store prefixes one lookup consults: the stores on the search path first
+// (an explicit `use lib` / -I / RAKULIB outranks the machine's defaults), then
+// the default repos (~/.raku, the Rakudo installs' stores).
 static inline std::vector<std::string> repoPrefixesFor(const std::vector<std::string>& searchPath) {
     std::vector<std::string> repos;
     std::string pre;
     for (auto& e : searchPath)
         if (repoSpecStore(e, pre)) repos.push_back(pre);
+        else if (e.compare(0, 5, "file#") != 0 && dirIsStore(e)) repos.push_back(e);
     for (auto& r : rakuRepoPrefixes()) repos.push_back(r);
     return repos;
 }
