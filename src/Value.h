@@ -1232,6 +1232,11 @@ struct MatchData {
     // A FAILED match, as a failed `.subparse` answers (rakudo#1243): false, and
     // `#<failed match>` as its gist. Rakudo's has a pos (`.to`) of -3, before its `.from`.
     bool failed = false;
+    // `Match!cursor_init`'s cursor, which has matched nothing yet: its .from
+    // (-1: a search starts at .pos, else a match is tried there) and .pos count
+    // CHARACTERS, as a failed match's .from does
+    bool fresh = false;
+    std::shared_ptr<Value> rx;       // the regex a cursor was called with: CURSOR_MORE goes on with it
     // A LAZY match (a grammar parse without actions, by the compiled matcher):
     // pos and named are not built yet, and matchForce builds this one level
     // of them when either is first asked for. Every reader goes through

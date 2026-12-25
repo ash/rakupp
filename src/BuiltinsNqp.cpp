@@ -1411,8 +1411,9 @@ Value rtNqpOp(NqpOpc op, ValueList& v) {
             // (`nqp::getattr_i($cursor, Match, '$!pos')` in String::Utils'
             // replace); pos is -3 when the cursor matched nothing (MoarVM's value)
             if (v[0].t == VT::Match) {
-                if (nm == "$!from" || nm == "from") return Value::integer(v[0].rFrom());
-                if (nm == "$!pos"  || nm == "pos")  return Value::integer(v[0].rTo());
+                // (as the methods answer them: in characters)
+                if (nm == "$!from" || nm == "from") return g_cbInterp->methodCall(v[0], "from", ValueList{});
+                if (nm == "$!pos"  || nm == "pos")  return g_cbInterp->methodCall(v[0], "pos", ValueList{});
             }
             // a concrete role's metaobject knows the role it was made from
             if (nm == "@!roles" && v[0].t == VT::Object && v[0].obj())

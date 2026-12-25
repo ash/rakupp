@@ -4659,6 +4659,10 @@ public:
     // shares; and the bare answer, for a caller that keeps no Match and
     // publishes no `$/`. All of them run a prepared regex where there can be
     // one (RegexPlan.cpp).
+    // a cursor over `target` that has matched nothing, at character `pos`; and
+    // a regex called on a cursor, or on a match, which it searches on from
+    Value freshCursor(std::shared_ptr<void> target, long long pos, bool search);
+    Value callCursor(const Value& rx, const Value& cursor);
     Value regexMatchOn(const Value& topic, std::string_view pattern, const Value* rxVal = nullptr, bool all = false);
     bool regexMatchPrepared(const Value& topic, std::string_view pattern, const Value* rxVal, bool all, Value& out);
     bool regexAccepts(const Value& topic, std::string_view pattern, const Value* rxVal = nullptr);

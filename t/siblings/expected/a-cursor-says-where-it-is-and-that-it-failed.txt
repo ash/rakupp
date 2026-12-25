@@ -1,0 +1,59 @@
+=== found
+| (3, 2, 3, Bool::True, "3")
+| (2, 1, 2, Bool::True, "b")
+| (3, 2, 3, Bool::True, "3")
+| (0, 0, 0, Bool::True, "")
+[exit 0]
+=== failed
+| (-3, 3, -3, Bool::False, Bool::True, "Match")
+| (-3, 3, -3, Bool::False, Bool::True, "Match")
+| (-3, 0, -3, Bool::False, Bool::True, "Match")
+| (-3, 0, -3, Bool::False, Bool::True, "Match")
+| (-3, 9, -3, Bool::False, Bool::True, "Match")
+| (-3, 7, -3, Bool::False, Bool::True, "Match")
+| #<failed match>
+[exit 0]
+=== fresh
+| (2, -1, 2, Bool::True)
+| (2, 2, 2, Bool::True)
+| (0, 0, 0, Bool::True)
+| (9, -1, 9, Bool::True)
+[exit 0]
+=== not-ascii
+| 5 4 éüab3é4
+| 5 4 éüab3é4
+| 5 4 éüab3é4
+| 5 4 éüab3é4
+| 5 4 éüab3é4
+| 7 6 éüab3é4
+| 7 6 éüab3é4
+| 4
+[exit 0]
+=== the-whole-string-is-seen
+| 3
+| 2
+| False
+| False
+[exit 0]
+=== more
+| 0 1
+| 1 2
+| 3 4
+| False 4
+[exit 0]
+=== more-after-an-empty-one
+| 0 0
+| 1 2
+| 2 2
+| 3 3
+| 4
+[exit 0]
+=== on-a-match
+| 3
+| 4
+| False
+[exit 0]
+=== by-nqp
+| 3 2
+| -3
+[exit 0]

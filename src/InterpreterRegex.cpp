@@ -1910,6 +1910,36 @@ Value Interpreter::matchFromNode(const ParseNode& c, const std::string& subject,
 // loop quadratic with a large constant (476G instructions for 20k tokens). An
 // ASCII prefix with no CR is answered by its length; elsewhere an ASCII byte
 // that an ASCII byte follows is one grapheme, and only the rest is walked.
+Value Interpreter::freshCursor(std::shared_ptr<void> target, long long pos, bool search) {
+    Value cur = Value::matchVal("", search ? -1 : (long)pos, (long)pos);
+    cur.mdW().fresh = true;
+    cur.extM() = target ? std::move(target) : std::make_shared<std::string>();
+    return cur;
+}
+
+// The match is made in the WHOLE subject, never in the rest of it cut off at
+// the cursor: `^`, `<<` and a lookbehind see what stands before the position.
+Value Interpreter::callCursor(const Value& rx, const Value& cursor) {
+    if (cursor.md() && cursor.md()->failed) return cursor;
+    std::shared_ptr<void> subject = cursor.ext() ? cursor.ext() : std::make_shared<std::string>(cursor.s.copyText());
+    const std::string& text = *std::static_pointer_cast<std::string>(subject);
+    // (a match already made is searched on from its end)
+    const bool search = !(cursor.md() && cursor.md()->fresh) || cursor.rFrom() < 0;
+    const long long pos = std::max(0LL, methodCall(cursor, "pos", ValueList{}).toInt());
+    const long long chars = subjectGraphemeOffset(subject, text.size());
+    Value m;
+    if (pos <= chars) m = regexMatch(text, (search ? ":c(" : ":p(") + std::to_string(pos) + ") " + std::string(rx.s.str()), &rx);
+    // (no match may be a FALSE Match, not Nil: test the truth of it)
+    const bool hit = m.t == VT::Match && m.truthy();
+    // Rakudo's failed one: .pos is -3, and .from where the search gave up
+    Value cur = hit ? Value::matchVal(m.s.copyText(), m.rFrom(), m.rTo())
+                    : Value::matchVal("", (long)(search ? std::max(pos, chars) : pos), -3);
+    cur.extM() = subject;
+    cur.mdW().failed = !hit;
+    cur.mdW().rx = std::make_shared<Value>(rx);
+    return cur;
+}
+
 size_t graphemeToByte(const std::string& s, long long chars) {
     const size_t n = s.size();
     if (chars <= 0 || !n) return 0;

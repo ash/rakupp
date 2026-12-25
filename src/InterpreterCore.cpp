@@ -8475,27 +8475,11 @@ Value Interpreter::callNonCode(const Value& codeVal, ValueList args, const std::
     // `Fez::CLI::<&MAIN>('checkbuild')` finds no &MAIN there (the multis
     // are my-scoped) and Rakudo happily coerces instead (issue #37).
     if (codeVal.t == VT::Any && !args.empty()) return args[0];
-    // A Regex is Callable: `$rx($str)` is `$str ~~ $rx`. Called on a CURSOR
-    // — the Match that `Match!cursor_init($str, :c($n))` hands out, which is
-    // how String::Utils' replace/replace-all walk a haystack — it matches
-    // from the cursor's position and answers a Match whose pos is -3 when
-    // nothing matched (MoarVM's value, Rakudo-verified); the regex rides
-    // along (named slot "\x01rx") so CURSOR_MORE can continue it.
+    // A Regex is Callable: `$rx($str)` is `$str ~~ $rx`, and on a Match it
+    // goes on from there (callCursor).
     if (codeVal.t == VT::Regex && !args.empty()) {
         const Value& a0 = args[0];
-        if (a0.t == VT::Match) {
-            std::string orig = a0.ext() ? *std::static_pointer_cast<std::string>(a0.ext()) : a0.s.copyText();
-            long long start = a0.rFrom() < 0 ? 0 : a0.rFrom();
-            if (start > (long long)orig.size()) start = (long long)orig.size();
-            Value m = regexMatch(orig.substr((size_t)start), codeVal.s, &codeVal);
-            // (no match is a FALSE Match here, not Nil — test the truth of it)
-            Value cur = m.t == VT::Match && m.truthy()
-                ? Value::matchVal(m.s.copyText(), start + m.rFrom(), start + m.rTo())
-                : Value::matchVal("", start, -3);   // -3: MoarVM's "matched nothing" pos (Rakudo-verified)
-            cur.extM() = std::make_shared<std::string>(orig);
-            if (cur.md() && cur.hash()) (*cur.hash())["\x01rx"] = codeVal;
-            return cur;
-        }
+        if (a0.t == VT::Match) return callCursor(codeVal, a0);
         return regexMatchOn(a0, codeVal.s, &codeVal);
     }
     throwTypedV("X::Method::NotFound",
