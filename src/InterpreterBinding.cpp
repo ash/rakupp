@@ -5675,6 +5675,7 @@ bool rtTypeMatch(const Value& v, const std::string& type) {
     // …and a Failure IS a Nil (that is why `$f // $default` works on one), so it
     // matches Nil and Nil's own ancestors (Nil-Any sheet NA-10).
     if (v.hashKind == "Failure" && (type == "Nil" || type == "Cool")) return true;
+    if (v.hashKind == "Format") for (auto& a : typeAncestry("Format")) if (a == type) return true;   // (a Str that can be called)
     // …and the QuantHash roles: a Set is Setty, a Bag Baggy, a Mix Mixy (CBOR::Simple
     // encodes a Set with the set tag by exactly this test)
     if (v.t == VT::Hash && !v.hashKind.empty()) {

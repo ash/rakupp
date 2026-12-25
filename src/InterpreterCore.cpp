@@ -7056,7 +7056,9 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             // (return-type dispatch logged as a gap).
             // (a Regex is a Callable too: `rak(/ pattern /, :paths(…))` binds
             // `&pattern` in rak's multis)
-            if (pos[i].t != VT::Code && pos[i].t != VT::Regex && !isCallableTypeObj(pos[i])) return -1;
+            // (…and so is whatever else does Callable: a Format, an object of a class that does it)
+            if (pos[i].t != VT::Code && pos[i].t != VT::Regex && !isCallableTypeObj(pos[i]) &&
+                (!isDefined(pos[i]) || !typeOrSubsetMatches(pos[i], "Callable"))) return -1;
             // …and that implied Callable is a NOMINAL type: narrower than `Any:D
             // $obj`, whose smiley weighs only against another Any. Cro::RPC::JSON's
             // `json-rpc(&block, …)` lost a block to its `json-rpc(Any:D $obj, …)`

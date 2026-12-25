@@ -213,6 +213,7 @@ const std::vector<std::string>& typeAncestry(const std::string& t) {
         {"Real",    {"Real","Numeric","Cool","Any","Mu"}},
         {"Numeric", {"Numeric","Cool","Any","Mu"}},
         {"Str",     {"Str","Stringy","Cool","Any","Mu"}},              // Str does Stringy
+        {"Format",  {"Format","Str","Stringy","Cool","Callable","Any","Mu"}},   // a Str that formats when called
         {"Bool",    {"Bool","Int","Real","Numeric","Cool","Any","Mu"}}, // Bool IS an Int (an Int-backed enum): True.isa(Int), Bool.^mro
         {"Cool",    {"Cool","Any","Mu"}},
         // Nil is a Cool — which is what makes its inherited list and string
