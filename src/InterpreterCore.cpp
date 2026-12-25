@@ -11489,6 +11489,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             curPkgEnv_ && curPkgEnv_->packageFrame) {
             const std::string key = rawNm.substr(0, 1) + rawNm.substr(6);
             if (Value* p = curPkgEnv_->local(key)) return p;
+            if (key[0] != '&') if (Value* p = ourWriteSlot(key)) return p;   // `$OUR::x = …`'s slot: the frame publishes only the variables it declares
             return &curPkgEnv_->define(key, Value::any());
         }
         // `$CALLER::_++` / `CALLER::<$x> = …` write the CALLER's variable, in

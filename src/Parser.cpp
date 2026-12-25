@@ -10293,7 +10293,7 @@ ExprPtr Parser::parsePrimary() {
             if (listopOk && typeTerm && !(isKind(Tok::LParen) && !cur().spaceBefore)) listopOk = false;
             // `now` and `time` are TERMS, never listops: `now +300` is now + 300
             if (listopOk && (name == "now" || name == "time") && cur().kind != Tok::LParen) listopOk = false;
-            if (listopOk && isKind(Tok::LBrace) && !cur().spaceBefore && (declaredSubNames_.count(name) || capSubNames_.count(name))) listopOk = false;   // `T{"max-rss"}`: a TIGHT brace subscripts the call's answer (rakudo#5144)
+            if (listopOk && isKind(Tok::LBrace) && !cur().spaceBefore && (declaredSubNames_.count(name) || capSubNames_.count(name) || !coreRoutineName(name))) listopOk = false;   // `T{"max-rss"}`: a TIGHT brace subscripts the call's answer (rakudo#5144), wherever the sub is declared
             // …and so, before a block or a pointy, are `rand`, `i` and `Empty`: the
             // block is the statement's (`if rand { … }`), as in Rakudo
             if (listopOk && (isKind(Tok::LBrace) || isOp("->") || isOp("<->")) && (name == "rand" || name == "i" ||
@@ -13483,6 +13483,16 @@ StmtPtr Parser::parseSub(bool isMulti, bool isProto, bool asMethod) {
     return s;
 }
 
+// A type declared here, by its own name and by the names its packages give it:
+// `Font` in `module M { module N {` is `N::Font` and `M::N::Font` too, unless `my`.
+void Parser::noteDeclType(const std::string& name) {
+    declTypeNames_.insert(name);
+    const bool lexical = std::exchange(declIsMy_, false);   // (what its body declares is not `my`)
+    if (lexical || pkgStack_.empty() || pkgStack_.back().first.empty()) return;
+    const std::string full = pkgStack_.back().first + "::" + name;
+    for (size_t at = 0; full.size() - at > name.size(); at = full.find("::", at) + 2) declTypeNames_.insert(full.substr(at));
+}
+
 StmtPtr Parser::parseSubset() {
     // 'subset' already consumed:  subset NAME [of TYPE] [where EXPR] ;
     auto sd = std::make_unique<SubsetDecl>();
@@ -13490,7 +13500,7 @@ StmtPtr Parser::parseSubset() {
     if (isKind(Tok::Ident)) sd->name = advance().text;
     // `subset :: of Int where …` has no name: Rakudo calls it <anon>
     else if (isOp("::")) { advance(); sd->name = "<anon>"; sd->isAnon = true; }
-    if (!sd->name.empty() && !sd->isAnon) declTypeNames_.insert(sd->name);
+    if (!sd->name.empty() && !sd->isAnon) noteDeclType(sd->name);
     // `of` and traits come in EITHER order — Cro writes `of Str is export`,
     // JSON::Class writes `is export of Mu` — and a trait may carry a tag list
     // (`is export(:TAG)`), which must be consumed with it or it desyncs the
@@ -13622,7 +13632,7 @@ StmtPtr Parser::parseEnum() {
             if (wasIs && !exp) ed->traits.push_back(std::move(st));
         }
     }
-    if (!ed->name.empty()) declTypeNames_.insert(ed->name);
+    if (!ed->name.empty()) noteDeclType(ed->name);
     // enum MEMBERS are bare-name terms too. A word-list (`<Red Green>`) is
     // statically visible; anything computed makes the whole unit opaque —
     // over-lenient beats a false "Undeclared name".
@@ -13946,7 +13956,7 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
             expectKind(Tok::RParen, "expected ')' after ::( name expression");
         }
     }
-    if (!cd->name.empty()) { declTypeNames_.insert(cd->name); declClassDecls_[cd->name] = cd.get(); }
+    if (!cd->name.empty()) { noteDeclType(cd->name); declClassDecls_[cd->name] = cd.get(); }
     if (cd->nameExpr) declTypesOpaque_ = true; // the declared name is a run-time value
     // name adverbs: `module M:ver<0.19>:auth<zef:x>:api<2> { … }` — without
     // this, the `:` failed the brace check and the package took the UNIT-form
@@ -16110,7 +16120,9 @@ StmtPtr Parser::parseStatementImpl() {
                 bool wasMy = (kw == "my");
                 advance(); // strip scope/unit; re-dispatch on the declaration keyword
                 bool savedUnit = unitDecl_; unitDecl_ = wasUnit;
+                declIsMy_ = wasMy;
                 StmtPtr st = parseStatement();
+                declIsMy_ = false;
                 unitDecl_ = savedUnit;
                 // `my class`/`my grammar` is lexically scoped — the runtime
                 // redeclaration guard exempts it (a later EVAL may declare the

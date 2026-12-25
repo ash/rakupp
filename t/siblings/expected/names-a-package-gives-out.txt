@@ -1,0 +1,37 @@
+=== computed-subs
+| fa
+| fb
+[exit 0]
+=== computed-variables
+| 5427
+[exit 0]
+=== subs-made-from-classes
+| foo
+| foo
+[exit 0]
+=== constants-before-the-unit
+| 2
+| 5
+| (a b)
+| 8
+[exit 0]
+=== types-by-their-full-name
+| 4
+| t
+| 4
+| 4
+| 4
+| oq
+| Nested::Font
+[exit 0]
+=== a-role-by-its-full-name
+| rl
+[exit 0]
+=== packages-in-packages
+| def
+[exit 0]
+=== enums-and-subsets
+| ok
+[exit 0]
+=== a-name-nobody-has
+[exit 1 X::Parameter::InvalidType]

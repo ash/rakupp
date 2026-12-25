@@ -1,0 +1,14 @@
+# Parser::parsePrimary: `get-t{$k}` with `sub get-t` declared further down took the braces for an argument (Hilite, Rakuast::RakuDoc::Render).
+# The class: `name{…}` with nothing between is a subscript of what the routine answers, declared above, below or in a class. (Raku++ still lets a core list operator take the block, `map{ … }, 1, 2`, which Rakudo refuses.)
+=== declared-above
+sub tab { state %h = red => 1, blue => 2; %h }; say tab{"red"}:exists; say tab{"x"}:exists; say tab{"blue"};
+=== declared-below
+say tab{"red"}:exists; say tab{"x"}:exists; sub tab { state %h = red => 1; %h }
+=== in-a-class-below-its-method
+class T { method e($k) { get-t{$k}:exists }; sub get-t(--> Hash) { { a => 1 } } }; say T.e("a"), T.e("b");
+=== in-a-subset-s-where
+class T { subset S of Str where { get-t{$_}:exists }; sub get-t(--> Hash) { { a => 1 } }; method s($x) { $x ~~ S } }; say T.s("a"); say T.s("b");
+=== angles-too
+sub ctab-x { my %h = red => 1; %h }; say ctab-x<red>:exists; say ctab-x<red>:p; say ctab-x{"red"}:p;
+=== a-core-one-takes-the-block
+say map{ $_ + 1 }, 1, 2; say grep{ $_ > 1 }, 1, 2;

@@ -420,6 +420,8 @@ private:
     // recorded as parseClass/parseSubset/parseEnum see them, handed to the
     // Program at the end of parseProgram.
     std::set<std::string> declTypeNames_;
+    bool declIsMy_ = false;                    // the declaration being read is `my …`: lexical, no package has it
+    void noteDeclType(const std::string& name);
     std::set<std::string> usedTypeNames_;      // …and those a `use`d module declares (takeModule): parse-time only
     std::set<std::string> typeCaptureNames_;   // `::T` in a signature: a type VARIABLE, no class
     // a class declared `is T` where T is only a capture so far — checked once the

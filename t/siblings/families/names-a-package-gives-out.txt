@@ -1,0 +1,21 @@
+# DeclCheck.cpp, Parser::noteDeclType, `OUR::{'$x'} := …`: a name exported through a computed `OUR::{…}`, a constant written before `unit class`, and `A::B` named inside `A` were refused before the run (Hilite::Simple, Github::PublicKeys, Air::Plugin::Rakudoc, Rakuast::RakuDoc::Render).
+# The class: the check that runs before the program knows every name a module gives out, however it is filed and by whichever of its package-qualified spellings; what it cannot read it lets pass.
+#?args -I ../lib
+=== computed-subs
+use Subs :a, :b; say fa(); say fb;
+=== computed-variables
+use Subs :e; say $sv, $dyn, $plain;
+=== subs-made-from-classes
+use Classes :subs; say foo.hi; say foo().hi;
+=== constants-before-the-unit
+use Before; say %pe<b>; say KK; say @ph; say $ourv;
+=== types-by-their-full-name
+use Nested; my $f = Nested::Font.new; say Nested::Ctx.new.s($f); say Nested::Ctx.t($f); say Nested::Ctx.o.n; say Nested::Ctx.new(att => $f).att.n; say q($f); say Nested::oq($f); say Nested::Font.^name;
+=== a-role-by-its-full-name
+use Nested; class RR does Nested::Rl { }; say Nested::Ctx.r(RR.new);
+=== packages-in-packages
+use Nested; my $d = Nested::In::Deep.new; say Nested::In::Use.d($d), Nested::In::Use.e($d), Nested::In::Use.f($d);
+=== enums-and-subsets
+module A { enum E <a b>; subset U of Int; class Q { method m(A::E $x, A::U $y) { "ok" } } }; say A::Q.m(A::a, 5);
+=== a-name-nobody-has
+sub f(M::Z $x) { }; module M { class K { } }

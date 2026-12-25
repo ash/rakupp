@@ -117,3 +117,4 @@ kernel-calls-in-place/sub-rw-two-names-one-variable
 kernel-calls-in-calls/named-required
 kernel-calls-in-calls/named-unknown
 kernel-calls-in-calls/rw-and-outer
+a-glued-brace-subscripts-what-the-program-declares/in-a-class-below-its-method
