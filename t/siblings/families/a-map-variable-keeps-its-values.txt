@@ -1,0 +1,27 @@
+# `my %m is Map = …` keeps what it is given, as Map.new does: a list stays a list, with no container around it.
+=== a-list
+my %m is Map = a => <A B>, b => [1, 2], c => 5; say %m<a>.raku; say %m<b>.raku; say %m<c>.raku; my @x = %m<a>; say +@x;
+=== loops-over-it
+my %m is Map = a => <A B>; for %m<a> { .say }; say %m.map({ .value.raku });
+=== pairs-in-parentheses
+my %m is Map = (a => <A B>), (b => [3, 4]); say %m<a>.raku; say %m<b>.raku;
+=== from-a-hash
+my %h = a => <A B>, n => [1]; my %m is Map = %h; say %m<a>.raku, %m<n>.raku; say %m.^name;
+=== from-pairs
+my %h = a => <A B>; my %m is Map = %h.pairs; say %m<a>.raku; my %q is Map = %h.map({ .key => .value }); say %q<a>.raku;
+=== from-a-seq
+my %m is Map = (^3).map({ $_ => ($_, 1) }); say %m<1>.raku; say %m.elems;
+=== keys-and-values
+my %m is Map = 'a', 1, 'b', 2; say %m.sort;
+=== an-odd-one
+my %m is Map = 'a', 1, 'b'; say %m.sort;
+=== empty
+my %m is Map; say %m.elems; say %m.raku;
+=== no-second-store
+my %m is Map = a => 1; %m<b> = 2; say %m;
+=== into-an-attribute
+class S { has @.w }; my %a is Map = w => <A B>; say S.new(|%a).w.elems; my %b = w => <A B>; say S.new(|%b).w.elems; say S.new(|Map.new((w => <A B>))).w.elems;
+=== into-a-slurpy
+sub g(*%o) { my @v = %o<w>; +@v }; my %a is Map = w => <A B>; my %b = w => <A B>; say g(|%a); say g(|%b); say g(w => <A B>);
+=== into-a-parameter
+sub f(%z) { %z<a>.raku }; my %m is Map = a => <A B>; say f(%m);

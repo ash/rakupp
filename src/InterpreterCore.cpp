@@ -16735,13 +16735,16 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                                 "Type check failed in binding; " + out);
                 }
             }
-            hashStore(*lv, rhs, opEq(a->op, "="), targetName('%'));   // (InterpreterCalls.cpp, beside arrayStore)
             // `my %h is Map = …` — the initialiser is the only fill a Map
-            // takes; from here on it is immutable (a re-assignment dies)
-            if (opEq(a->op, "=") && a->target->kind == NK::VarExpr && lv->t == VT::Hash) {
-                auto* tv = static_cast<VarExpr*>(a->target.get());
-                if (tv->declare && tv->d().containerIs == "Map") lv->hashKind = "Map";
-            }
+            // takes; from here on it is immutable (a re-assignment dies). Its
+            // values are no containers: the list in `w => <a b>` stays a list
+            // (`@.w` filled from `%h<w>` has two items), as Map.new keeps it
+            const bool newMap = opEq(a->op, "=") && a->target->kind == NK::VarExpr && lv->t == VT::Hash &&
+                static_cast<VarExpr*>(a->target.get())->declare && static_cast<VarExpr*>(a->target.get())->d().containerIs == "Map";
+            Value made = newMap ? methodCall(Value::typeObj("Map"), "new", ValueList{rhs}) : Value::any();
+            if (made.t == VT::Hash && made.hash()) lv->setHash(made.hashS());
+            else hashStore(*lv, rhs, opEq(a->op, "="), targetName('%'));   // (InterpreterCalls.cpp, beside arrayStore)
+            if (newMap) lv->hashKind = "Map";
         }
         else if (rhs.t == VT::Nil && opEq(a->op, "=") && a->target->kind == NK::Index) {
             // Storing Nil into an ELEMENT restores that element's default, the

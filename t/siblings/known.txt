@@ -810,3 +810,4 @@ a-nested-topic-writes-the-outer-one/a-named-inner-one
 an-attribute-bound-to-its-own-topic/a-literal-modifier
 an-attribute-bound-to-its-own-topic/an-element-modifier
 an-attribute-bound-to-its-own-topic/bound-to-a-literal
+a-map-variable-keeps-its-values/empty
