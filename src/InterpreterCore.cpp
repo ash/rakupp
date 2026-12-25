@@ -25560,7 +25560,7 @@ Value Interpreter::evalUnary(Unary* u) {
                     if (has) {
                         Value bv = *bp;                 // methodCall may invalidate bp
                         Value k = eval(ix->index.get());
-                        Value old = methodCall(bv, gm, ValueList{k});
+                        Value old = deproxy(methodCall(bv, gm, ValueList{k}));   // (what a Proxy holds now: the store changes it)
                         Value nv = old.t == VT::Bool ? Value::boolean(opEq(u->op, "++"))
                                  : old.t == VT::Str  ? (opEq(u->op, "++") ? Value::str(strSucc(old.s)) : old)
                                  : applyArith(opEq(u->op, "++") ? "+" : "-",

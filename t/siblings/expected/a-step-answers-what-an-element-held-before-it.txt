@@ -1,0 +1,40 @@
+=== postfix-key
+| 1
+| 2
+| 2
+| 1
+[exit 0]
+=== prefix-key
+| 2
+| 1
+| 1
+[exit 0]
+=== postfix-position
+| 1
+| 2
+| 2
+| [2 1]
+[exit 0]
+=== in-a-list
+| [1 2]
+[exit 0]
+=== a-new-key
+| 0
+| 1
+[exit 0]
+=== assigning-operators
+| 4
+| 4x
+| 4x
+| 10
+| [1 10]
+[exit 0]
+=== a-string-steps
+| az
+| ba
+[exit 0]
+=== a-proxy-variable
+| 3
+| 4
+| 5
+[exit 0]

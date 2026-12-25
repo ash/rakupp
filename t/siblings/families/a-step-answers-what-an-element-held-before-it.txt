@@ -1,0 +1,18 @@
+# evalUnary, `$obj<k>++`: it answered the Proxy AT-KEY gave, which by then held the new value (AccountableBagHash).
+# The class: a step or an assigning operator on an element of an object whose AT-KEY or AT-POS answers a Proxy works on what the Proxy holds, and a postfix answers that value.
+=== postfix-key
+my %s = a => 1; my @s = 1, 2; class K { method AT-KEY($k) is raw { Proxy.new(FETCH => { %s{$k} }, STORE => -> $, $v { %s{$k} = $v }) }; method ASSIGN-KEY($k, $v) { %s{$k} = $v }; method AT-POS($k) is raw { Proxy.new(FETCH => { @s[$k] }, STORE => -> $, $v { @s[$k] = $v }) }; method ASSIGN-POS($k, $v) { @s[$k] = $v } }; my $o = K.new; say $o<a>++; say $o<a>; say $o<a>--; say $o<a>;
+=== prefix-key
+my %s = a => 1; my @s = 1, 2; class K { method AT-KEY($k) is raw { Proxy.new(FETCH => { %s{$k} }, STORE => -> $, $v { %s{$k} = $v }) }; method ASSIGN-KEY($k, $v) { %s{$k} = $v }; method AT-POS($k) is raw { Proxy.new(FETCH => { @s[$k] }, STORE => -> $, $v { @s[$k] = $v }) }; method ASSIGN-POS($k, $v) { @s[$k] = $v } }; my $o = K.new; say ++$o<a>; say --$o<a>; say $o<a>;
+=== postfix-position
+my %s = a => 1; my @s = 1, 2; class K { method AT-KEY($k) is raw { Proxy.new(FETCH => { %s{$k} }, STORE => -> $, $v { %s{$k} = $v }) }; method ASSIGN-KEY($k, $v) { %s{$k} = $v }; method AT-POS($k) is raw { Proxy.new(FETCH => { @s[$k] }, STORE => -> $, $v { @s[$k] = $v }) }; method ASSIGN-POS($k, $v) { @s[$k] = $v } }; my $o = K.new; say $o[0]++; say $o[0]; say $o[1]--; say @s;
+=== in-a-list
+my %s = a => 1; my @s = 1, 2; class K { method AT-KEY($k) is raw { Proxy.new(FETCH => { %s{$k} }, STORE => -> $, $v { %s{$k} = $v }) }; method ASSIGN-KEY($k, $v) { %s{$k} = $v }; method AT-POS($k) is raw { Proxy.new(FETCH => { @s[$k] }, STORE => -> $, $v { @s[$k] = $v }) }; method ASSIGN-POS($k, $v) { @s[$k] = $v } }; my $o = K.new; my @r = $o<a>++, $o<a>++; say @r;
+=== a-new-key
+my %s = a => 1; my @s = 1, 2; class K { method AT-KEY($k) is raw { Proxy.new(FETCH => { %s{$k} }, STORE => -> $, $v { %s{$k} = $v }) }; method ASSIGN-KEY($k, $v) { %s{$k} = $v }; method AT-POS($k) is raw { Proxy.new(FETCH => { @s[$k] }, STORE => -> $, $v { @s[$k] = $v }) }; method ASSIGN-POS($k, $v) { @s[$k] = $v } }; my $o = K.new; say $o<n>++; say $o<n>;
+=== assigning-operators
+my %s = a => 1; my @s = 1, 2; class K { method AT-KEY($k) is raw { Proxy.new(FETCH => { %s{$k} }, STORE => -> $, $v { %s{$k} = $v }) }; method ASSIGN-KEY($k, $v) { %s{$k} = $v }; method AT-POS($k) is raw { Proxy.new(FETCH => { @s[$k] }, STORE => -> $, $v { @s[$k] = $v }) }; method ASSIGN-POS($k, $v) { @s[$k] = $v } }; my $o = K.new; say $o<a> += 3; say ($o<a> ~= "x"); say $o<a>; say $o[1] *= 5; say @s;
+=== a-string-steps
+my %s = a => 1; my @s = 1, 2; class K { method AT-KEY($k) is raw { Proxy.new(FETCH => { %s{$k} }, STORE => -> $, $v { %s{$k} = $v }) }; method ASSIGN-KEY($k, $v) { %s{$k} = $v }; method AT-POS($k) is raw { Proxy.new(FETCH => { @s[$k] }, STORE => -> $, $v { @s[$k] = $v }) }; method ASSIGN-POS($k, $v) { @s[$k] = $v } }; my $o = K.new; %s<s> = "az"; say $o<s>++; say $o<s>;
+=== a-proxy-variable
+my $g = 3; my $p := Proxy.new(FETCH => { $g }, STORE => -> $, $v { $g = $v }); say $p++; say $p; say ++$p;

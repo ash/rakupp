@@ -5455,11 +5455,11 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         }
         return out;
     }
-    // An object with its OWN AT-POS / AT-KEY answers its subscripts, as the
-    // interpreter's does: a native module body reading `$o[1]` got Nil.
+    // An object answers by its OWN AT-POS / AT-KEY, else (`class C is Hash`) by the Hash or Array it is
     if (base.t == VT::Object && base.obj() && base.obj()->cls && g_cbInterp &&
         base.obj()->cls->findMethod(isHash ? "AT-KEY" : "AT-POS"))
         return g_cbInterp->methodCall(base, isHash ? "AT-KEY" : "AT-POS", ValueList{key});
+    if (base.t == VT::Object && base.obj() && base.obj()->hasBoxed) return rtIndexGet(base.obj()->boxed(), key, isHash);
     if (isHash) {
         if ((base.t == VT::Hash || base.t == VT::Match) && base.hash()) { // Match: named captures
             // type-object keys follow the object-keyed rule (hashSubKey)
