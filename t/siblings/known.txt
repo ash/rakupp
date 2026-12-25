@@ -514,7 +514,6 @@ module-scanned-again/block-scope
 module-scanned-again/eval-again
 chained-import/inner-use
 chained-import/re-export-package
-chained-import/re-export-sub
 buf-param-grown/assigned-is-shared
 buf-param-grown/block-placeholder
 buf-param-grown/placeholder-sub
@@ -813,3 +812,4 @@ a-map-variable-keeps-its-values/empty
 an-object-hash-goes-in-under-its-keys-text/classify
 an-object-hash-goes-in-under-its-keys-text/other-keys
 an-object-hash-goes-in-under-its-keys-text/a-pair-as-a-value
+proc-input-ends-with-its-process/the-start-of-a-program-that-is-not-there-breaks
