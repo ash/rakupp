@@ -290,6 +290,10 @@ The same items grouped by theme, with a complexity estimate for each:
   prints `False`, where Rakudo prints the match. The declaration runs when
   the match comes to it, and `<SIGN>` was looked up before. It was a parse
   error until v6.0.0.
+- [ ] **`--exe` does not embed a module that only a block uses** (found
+  2026-12-25): `try { use M; f }; say $!.message`, built with `-I lib` and
+  run without it, prints `Could not find M in: lib`. A `use` at the top of
+  the file is embedded.
 - [ ] **`.raku` and `.gist` of a RakuAST node print only the class name**
   (found 2026-11-29 against Rakudo 2026.11):
   `say q{'abc'.rindex(<a b>, 1)}.AST` prints `RakuAST::StatementList.new`

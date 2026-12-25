@@ -4838,6 +4838,8 @@ public:
         const std::string& n = c->name;
         return !n.empty() && (unsigned char)n[0] - 'A' < 26u && f.t == VT::Code && f.code() && !f.code()->ci().builtin && settingTypeName(n);
     }
+    // the name an EXPORT map's key goes by here: a term `&term:<today>` is called by `&today`
+    static std::string importedName(const std::string& k) { return k.size() > 8 && k.compare(0, 7, "&term:<") == 0 && k.back() == '>' ? "&" + k.substr(7, k.size() - 8) : k; }
     const std::string& resolveClassAlias(const std::string& n) { const std::string* a = classAliasOf(n); return a ? *a : n; }
     std::string_view resolveClassAlias(std::string_view n) { const std::string* a = classAliasOf(n); return a ? std::string_view(*a) : n; }
     // what resolveClassAlias answers when that is not `n` itself, else null
