@@ -17859,6 +17859,13 @@ bool Parser::nqpConstValue(const std::string& name, long long& out) {
         {"CONTROL_RETURN", 32}, {"CONTROL_TAKE", 128}, {"CONTROL_WARN", 256},
         {"CONTROL_SUCCEED", 512}, {"CONTROL_PROCEED", 1024}, {"CONTROL_EMIT", 16384},
         {"CONTROL_DONE", 32768},
+        // the slots nqp::getrusage fills
+        {"RUSAGE_UTIME_SEC", 0}, {"RUSAGE_UTIME_MSEC", 1}, {"RUSAGE_STIME_SEC", 2},
+        {"RUSAGE_STIME_MSEC", 3}, {"RUSAGE_MAXRSS", 4}, {"RUSAGE_IXRSS", 5},
+        {"RUSAGE_IDRSS", 6}, {"RUSAGE_ISRSS", 7}, {"RUSAGE_MINFLT", 8}, {"RUSAGE_MAJFLT", 9},
+        {"RUSAGE_NSWAP", 10}, {"RUSAGE_INBLOCK", 11}, {"RUSAGE_OUBLOCK", 12},
+        {"RUSAGE_MSGSND", 13}, {"RUSAGE_MSGRCV", 14}, {"RUSAGE_NSIGNALS", 15},
+        {"RUSAGE_NVCSW", 16}, {"RUSAGE_NIVCSW", 17},
     };
     auto it = k.find(name);
     if (it == k.end()) return false;
@@ -17878,6 +17885,14 @@ ExprPtr Parser::makeNqpOp(const std::string& op, std::vector<ExprPtr>& args) {
         t->then = std::move(args[1]);
         t->els  = args.size() == 3 ? std::move(args[2]) : ExprPtr(nilTerm());
         return t;
+    }
+    // nqp::cas($container, $expected, $new) is what Raku's own `cas` does with
+    // three arguments: it needs the container, which only a call can reach
+    if (op == "cas" && args.size() == 3) {
+        auto c = std::make_unique<Call>();
+        c->name = "cas";
+        c->args = std::move(args);
+        return c;
     }
     if (op == "unless" && (args.size() == 2 || args.size() == 3)) {
         auto t = std::make_unique<Ternary>();
@@ -18022,6 +18037,26 @@ ExprPtr Parser::makeNqpOp(const std::string& op, std::vector<ExprPtr>& args) {
         {"bitshiftl_I", NqpOpc::BitshiftlBigI}, {"bitshiftr_I", NqpOpc::BitshiftrBigI},
         {"isbig_I", NqpOpc::IsBigI}, {"base_I", NqpOpc::BaseBigI}, {"tostr_I", NqpOpc::ToStrBigI},
         {"fromstr_I", NqpOpc::FromStrBigI}, {"sqrt_n", NqpOpc::SqrtN},
+        {"add_n", NqpOpc::AddN}, {"sub_n", NqpOpc::SubN}, {"mul_n", NqpOpc::MulN},
+        {"div_n", NqpOpc::DivN}, {"mod_n", NqpOpc::ModN}, {"neg_n", NqpOpc::NegN},
+        {"abs_n", NqpOpc::AbsN}, {"pow_n", NqpOpc::PowN}, {"floor_n", NqpOpc::FloorN},
+        {"ceil_n", NqpOpc::CeilN}, {"islt_n", NqpOpc::IsltN}, {"isle_n", NqpOpc::IsleN},
+        {"isgt_n", NqpOpc::IsgtN}, {"isge_n", NqpOpc::IsgeN}, {"exp_n", NqpOpc::ExpN},
+        {"log_n", NqpOpc::LogN}, {"sin_n", NqpOpc::SinN}, {"cos_n", NqpOpc::CosN},
+        {"tan_n", NqpOpc::TanN}, {"asin_n", NqpOpc::AsinN}, {"acos_n", NqpOpc::AcosN},
+        {"atan_n", NqpOpc::AtanN}, {"atan2_n", NqpOpc::Atan2N}, {"sinh_n", NqpOpc::SinhN},
+        {"cosh_n", NqpOpc::CoshN}, {"tanh_n", NqpOpc::TanhN}, {"inf", NqpOpc::InfN},
+        {"neginf", NqpOpc::NegInfN}, {"nan", NqpOpc::NanN}, {"neg_i", NqpOpc::NegI},
+        {"abs_i", NqpOpc::AbsI}, {"bitneg_i", NqpOpc::BitnegI}, {"gcd_i", NqpOpc::GcdI},
+        {"lcm_i", NqpOpc::LcmI}, {"pow_i", NqpOpc::PowI}, {"bitneg_I", NqpOpc::BitnegBigI},
+        {"lc", NqpOpc::Lc}, {"uc", NqpOpc::Uc}, {"tc", NqpOpc::Tc}, {"tclc", NqpOpc::Tclc},
+        {"fc", NqpOpc::Fc}, {"eqatic", NqpOpc::Eqatic}, {"eqatim", NqpOpc::Eqatim},
+        {"eqaticim", NqpOpc::Eqaticim}, {"radix", NqpOpc::Radix}, {"radix_I", NqpOpc::RadixBigI},
+        {"ord", NqpOpc::Ord}, {"ordfirst", NqpOpc::Ord}, {"getrusage", NqpOpc::GetRUsage},
+        {"gethllsym", NqpOpc::GetHllSym}, {"findmethod", NqpOpc::FindMethod},
+        {"tryfindmethod", NqpOpc::TryFindMethod}, {"p6box_n", NqpOpc::BoxN},
+        {"p6box_i", NqpOpc::BoxI}, {"die", NqpOpc::Die},
+        {"sleep", NqpOpc::Sleep}, {"ishash", NqpOpc::IsHash},
     };
     auto it = k.find(op);
     if (it == k.end()) return nullptr;

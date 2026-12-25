@@ -1,0 +1,39 @@
+# Modules died on "Undefined routine 'nqp::add_n'" (Point), 'nqp::lc'
+# (uniname-words), 'nqp::getrusage' (P5times) and others. The class: an nqp op
+# whose neighbours are known is known too, and answers as MoarVM's.
+=== num-arithmetic
+use nqp; say nqp::add_n(1e0, 2e0); say nqp::sub_n(1e0, 0.1e0); say nqp::mul_n(3, 2); say nqp::div_n(7, 2); say nqp::neg_n(0e0); say nqp::abs_n(-3e0); say nqp::pow_n(2e0, 0.5e0); say nqp::add_n(1, 2).^name;
+=== num-division-by-zero
+use nqp; say nqp::div_n(1e0, 0e0); say nqp::div_n(-1e0, 0e0); say nqp::div_n(0e0, 0e0); say nqp::mod_n(7e0, 0e0); say nqp::mod_n(-7e0, 2e0); say nqp::mod_n(7e0, -2e0); say nqp::mod_n(5e0, Inf);
+=== num-rounding-and-order
+use nqp; say nqp::floor_n(-2.5e0); say nqp::ceil_n(-2.5e0); say nqp::islt_n(1e0, 2e0); say nqp::isle_n(2e0, 2e0); say nqp::isgt_n(NaN, 1e0); say nqp::isge_n(NaN, NaN);
+=== num-functions
+use nqp; say nqp::exp_n(0e0); say nqp::log_n(0e0); say nqp::log_n(-1e0); say nqp::sin_n(0e0); say nqp::cos_n(0e0); say nqp::asin_n(2e0); say nqp::atan2_n(0e0, 1e0); say nqp::inf(); say nqp::neginf(); say nqp::nan();
+=== int-ops-wrap
+use nqp; my int $m = -9223372036854775807 - 1; say nqp::neg_i($m); say nqp::abs_i($m); say nqp::neg_i(5); say nqp::bitneg_i(5); say nqp::bitneg_I(5, Int); say nqp::pow_i(2, 64); say nqp::pow_i(-2, 3); say nqp::pow_i(-1, -3); say nqp::gcd_i(-12, 18); say nqp::lcm_i(-4, 6); say nqp::lcm_i(0, 5);
+=== case-change
+use nqp; say nqp::lc("ÀB"); say nqp::lc("ΑΣ ΣΑ"); say nqp::uc("straße"); say nqp::tc("ﬀoo bar"); say nqp::tclc("ǆABC"); say nqp::fc("Straße"); say nqp::lc("").chars;
+=== eqat-from-the-end
+use nqp; say nqp::eqat("ABC", "C", -1); say nqp::eqat("ABC", "A", -5); say nqp::eqat("ABC", "B", -5); say nqp::eqat("äBC", "C", -1); say nqp::eqat("ABC", "", 3); say nqp::eqat("ABC", "", 4);
+=== eqat-folded
+use nqp; say nqp::eqatic("ABC", "b", 1); say nqp::eqatic("ABC", "bcd", 1); say nqp::eqatic("ABC", "c", -1); say nqp::eqatic("xßy", "SS", 1); say nqp::eqatic("xSSy", "ß", 1); say nqp::eqatic("sß", "ss", 0); say nqp::eqatic("ABC", "", 4); say nqp::eqatim("xéy", "e", 1); say nqp::eqatim("xéy", "E", 1); say nqp::eqaticim("xÉy", "e", 1);
+=== radix
+use nqp; sub r(\b, \s, \p, \f) { my $r := nqp::radix(b, s, p, f); say join " ", nqp::atpos($r, 0), nqp::atpos($r, 1), nqp::atpos($r, 2) }; r(10, "12abc", 0, 0); r(10, "abc", 0, 0); r(16, "xFFz", 1, 0); r(10, "1_000", 0, 0); r(10, "1__0", 0, 0); r(10, "_10", 0, 0); r(10, "10_", 0, 0); r(10, "٣٤", 0, 0); r(36, "Zz", 0, 0); r(10, "12", 5, 0); r(2, "12", 0, 0);
+=== radix-flags
+use nqp; sub r(\b, \s, \p, \f) { my $r := nqp::radix(b, s, p, f); say join " ", nqp::atpos($r, 0), nqp::atpos($r, 1), nqp::atpos($r, 2) }; r(10, "-12", 0, 0); r(10, "-12", 0, 2); r(10, "+12", 0, 2); r(10, "−5", 0, 2); r(10, "12", 0, 1); r(10, "-12", 0, 3); r(10, "1200", 0, 4); r(10, "-1200", 0, 6); r(10, "000", 0, 4); r(10, "--1", 0, 2);
+=== radix-past-64-bits
+use nqp; my $a := nqp::radix(10, "99999999999999999999", 0, 0); say nqp::atpos($a, 0); my $b := nqp::radix_I(10, "99999999999999999999", 0, 0, Int); say nqp::atpos($b, 0); my $c := nqp::radix_I(16, "-ff", 0, 2, Int); say nqp::atpos($c, 0);
+=== ord
+use nqp; say nqp::ord("abc"); say nqp::ord("abc", 1); say nqp::ord(""); say nqp::ord("abc", 5); say nqp::ordfirst("é");
+=== boxed-num-and-int
+use nqp; say nqp::p6box_n(1e0).^name; say nqp::p6box_i(5) + 1;
+=== a-method-by-name
+use nqp; class A { method foo { 42 } }; say nqp::findmethod(A, "foo")(A); say nqp::findmethod(Int, "abs")(-5); say nqp::isnull(nqp::tryfindmethod(5, "nosuch")); say nqp::findmethod("abc", "uc")("abc");
+=== resource-usage
+use nqp; my int @r = 1, 2, 3; nqp::getrusage(@r); say @r.elems; say nqp::atpos_i(@r, nqp::const::RUSAGE_UTIME_SEC) < 60; say nqp::const::RUSAGE_STIME_MSEC, " ", nqp::const::RUSAGE_NIVCSW;
+=== hll-symbols
+use nqp; say nqp::isnull(nqp::gethllsym("nope", "nope")); my $c := nqp::gethllsym("default", "SysConfig").rakudo-build-config; say so $c<version> ~~ /^ \d**4 "." \d\d /; say $c<nosuch>.defined;
+=== compare-and-swap
+use nqp; my $a = False; say nqp::cas($a, False, True); say $a; say nqp::cas($a, False, 5); say $a; class G { has $!g = 1; method m { say nqp::cas($!g, 1, 2); say $!g } }; G.new.m;
+=== die-and-sleep
+use nqp; try nqp::die("x"); say $!.message; say $!.^name; say nqp::sleep(0.01e0); say nqp::ishash(nqp::hash("a", 1)); say nqp::ishash(nqp::list(1));

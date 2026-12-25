@@ -3,6 +3,10 @@
 // One of the parts BuiltinsParts.h lists; what they share is declared there.
 #include "BuiltinsParts.h"
 #include "Sandbox.h"
+#include "IntOps.h"
+#include "Unicode.h"
+#include <cmath>
+#include <limits>
 #include <mutex>
 #include <unordered_map>
 
@@ -837,6 +841,7 @@ Value rtNqpOp(NqpOpc op, ValueList& v) {
                ? g_deproxy(v[i]) : v[i];
     };
     auto I = [&](size_t i) -> long long { return i < v.size() ? held(i).toInt() : 0; };
+    auto N = [&](size_t i) -> double { return i < v.size() ? held(i).toNum() : 0.0; };
     // The bignum `_I` ops want the WHOLE argument, not a native-int view of it:
     // reading a 10^25 operand through I() would silently truncate it.
     auto A0 = [&]() -> Value { return v.empty() ? Value::integer(0) : held(0); };
@@ -957,7 +962,8 @@ Value rtNqpOp(NqpOpc op, ValueList& v) {
             const std::string_view h = hc0.str();
             const std::string_view nd = ndc0.str();
             long long at = I(2);
-            if (at < 0) return Value::integer(0);
+            // a negative position counts from the end, and stops at the start
+            if (at < 0) at = std::max(0LL, at + (long long)(cowAllAscii(hc0) ? h.size() : utf8cp(h).size()));
             size_t want = (size_t)at + nd.size();
             if (cowAllAscii(hc0) && cowAllAscii(ndc0))
                 return Value::integer(want <= h.size() && h.compare((size_t)at, nd.size(), nd) == 0 ? 1 : 0);
@@ -1057,6 +1063,33 @@ Value rtNqpOp(NqpOpc op, ValueList& v) {
                 if (hit) return Value::integer(i);
             }
             return Value::integer(-1);
+        }
+        // `eqat` ignoring case, marks, or both. A character may fold to several
+        // (`ß` is `ss`), so the haystack is folded one character at a time, and
+        // the needle has to end where a character does: `sß` has no `ss` at 0.
+        case O::Eqatic:
+        case O::Eqatim:
+        case O::Eqaticim: {
+            std::string hs(S(0).str()), nds(S(1).str());
+            const bool fold = op != O::Eqatim;
+            if (op != O::Eqatic) { hs = markFold(hs); nds = markFold(nds); }
+            const std::vector<uint32_t> hc = utf8cp(hs);
+            std::vector<uint32_t> want;
+            for (uint32_t c : utf8cp(nds)) {
+                if (!fold) { want.push_back(c); continue; }
+                for (uint32_t f : uniCaseMap(c, 3)) want.push_back(f);
+            }
+            long long at = I(2);
+            if (at < 0) at = std::max(0LL, at + (long long)hc.size());
+            if (at > (long long)hc.size()) return Value::integer(0);
+            size_t i = (size_t)at, j = 0;
+            for (; j < want.size() && i < hc.size(); i++) {
+                std::vector<uint32_t> one{hc[i]};
+                if (fold) one = uniCaseMap(hc[i], 3);
+                for (uint32_t f : one)
+                    if (j >= want.size() || want[j++] != f) return Value::integer(0);
+            }
+            return Value::integer(j == want.size() ? 1 : 0);
         }
         case O::Index: {
             const CowStr& hcs = S(0);
@@ -1713,6 +1746,158 @@ Value rtNqpOp(NqpOpc op, ValueList& v) {
         case O::BoxI: return Value::integer(I(0));
         case O::BoxN: return Value::number(v.empty() ? 0.0 : v[0].toNum());
         case O::SqrtN: return Value::number(std::sqrt(v.empty() ? 0.0 : v[0].toNum()));
+        // the native num family: IEEE doubles throughout, so x/0 is Inf and
+        // 0/0 NaN; mod_n floors as Raku's `%` does, and by 0 is its left side
+        case O::AddN: return Value::number(N(0) + N(1));
+        case O::SubN: return Value::number(N(0) - N(1));
+        case O::MulN: return Value::number(N(0) * N(1));
+        case O::DivN: return Value::number(N(0) / N(1));
+        case O::ModN: {
+            const double a = N(0), b = N(1);
+            return Value::number(b == 0 ? a : a - b * std::floor(a / b));
+        }
+        case O::NegN:   return Value::number(-N(0));
+        case O::AbsN:   return Value::number(std::fabs(N(0)));
+        case O::PowN:   return Value::number(std::pow(N(0), N(1)));
+        case O::FloorN: return Value::number(std::floor(N(0)));
+        case O::CeilN:  return Value::number(std::ceil(N(0)));
+        case O::IsltN:  return Value::integer(N(0) <  N(1));
+        case O::IsleN:  return Value::integer(N(0) <= N(1));
+        case O::IsgtN:  return Value::integer(N(0) >  N(1));
+        case O::IsgeN:  return Value::integer(N(0) >= N(1));
+        case O::ExpN:   return Value::number(std::exp(N(0)));
+        case O::LogN:   return Value::number(std::log(N(0)));
+        case O::SinN:   return Value::number(std::sin(N(0)));
+        case O::CosN:   return Value::number(std::cos(N(0)));
+        case O::TanN:   return Value::number(std::tan(N(0)));
+        case O::AsinN:  return Value::number(std::asin(N(0)));
+        case O::AcosN:  return Value::number(std::acos(N(0)));
+        case O::AtanN:  return Value::number(std::atan(N(0)));
+        case O::Atan2N: return Value::number(std::atan2(N(0), N(1)));
+        case O::SinhN:  return Value::number(std::sinh(N(0)));
+        case O::CoshN:  return Value::number(std::cosh(N(0)));
+        case O::TanhN:  return Value::number(std::tanh(N(0)));
+        case O::InfN:    return Value::number(std::numeric_limits<double>::infinity());
+        case O::NegInfN: return Value::number(-std::numeric_limits<double>::infinity());
+        case O::NanN:    return Value::number(std::numeric_limits<double>::quiet_NaN());
+        // int leaves: they wrap at 64 bits, so the arithmetic is unsigned
+        case O::NegI: return Value::integer((long long)(0ull - (unsigned long long)I(0)));
+        case O::AbsI: return Value::integer((long long)magU(I(0)));
+        case O::BitnegI: return Value::integer(~I(0));
+        case O::BitnegBigI: return applyArith("-", Value::integer(-1), A0());
+        case O::GcdI: case O::LcmI: {
+            const long long x = I(0), y = I(1);
+            unsigned long long a = magU(x), b = magU(y);
+            while (b) { const unsigned long long t = a % b; a = b; b = t; }
+            if (op == O::GcdI) return Value::integer((long long)a);
+            if (!a) return Value::integer(0);
+            const unsigned long long m = magU(x) / a * magU(y);
+            return Value::integer((long long)((x < 0) != (y < 0) ? 0ull - m : m));
+        }
+        case O::PowI: { // by a negative power 0, whatever the base
+            long long e = I(1);
+            unsigned long long b = (unsigned long long)I(0), r = e < 0 ? 0 : 1;
+            for (; e > 0; e >>= 1, b *= b) if (e & 1) r *= b;
+            return Value::integer((long long)r);
+        }
+        case O::Lc:   return Value::str(mapCase(std::string(S(0).str()), 0, 0));
+        case O::Uc:   return Value::str(mapCase(std::string(S(0).str()), 1, 0));
+        case O::Tc:   return Value::str(mapCase(std::string(S(0).str()), 2, 0)); // every character, unlike Str.tc
+        case O::Tclc: return Value::str(mapCase(std::string(S(0).str()), 0, 2));
+        case O::Fc:   return Value::str(mapCase(std::string(S(0).str()), 3, 0));
+        // nqp::radix(base, str, pos, flags): the number written at `pos`, as
+        // [value, digits read, position after it], and [0, 0, -1] for none. The
+        // flags: 1 negates, 2 takes a leading sign, 4 drops trailing zeros. A `_`
+        // may stand between two digits. radix_I is the same without the wrap.
+        case O::Radix: case O::RadixBigI: {
+            const long long base = I(0), flags = I(3);
+            if (base > 36) throw RakuError{Value::typeObj("X::AdHoc"),
+                "Cannot convert radix of " + std::to_string(base) + " (max 36)"};
+            const std::vector<uint32_t> cp = utf8cp(S(1).str());
+            auto digit = [&](long long i) -> int {
+                if (i < 0 || i >= (long long)cp.size()) return -1;
+                uint32_t c = cp[(size_t)i];
+                if (c >= 0xFF21 && c <= 0xFF5A) c -= 0xFEE0;     // the fullwidth letters
+                int d = c >= '0' && c <= '9' ? (int)(c - '0') : c >= 'a' && c <= 'z' ? (int)(c - 'a' + 10)
+                      : c >= 'A' && c <= 'Z' ? (int)(c - 'A' + 10) : c < 128 ? -1 : uniDigitValue(c);
+                return d < base ? d : -1;
+            };
+            long long p = I(2);
+            bool neg = flags & 1;
+            if ((flags & 2) && p >= 0 && p < (long long)cp.size() &&
+                (cp[(size_t)p] == '-' || cp[(size_t)p] == '+' || cp[(size_t)p] == 0x2212)) {
+                neg = neg || cp[(size_t)p] != '+';
+                p++;
+            }
+            std::vector<int> ds;
+            if (base == 1 && p >= 0 && p < (long long)cp.size() && cp[(size_t)p] == '0') { ds.push_back(0); p++; }
+            else for (int d = digit(p); d >= 0; ) {
+                ds.push_back(d); p++;
+                d = digit(p);
+                if (d < 0 && p < (long long)cp.size() && cp[(size_t)p] == '_' && (d = digit(p + 1)) >= 0) p++;
+            }
+            Value out = Value::array();
+            auto put = [&](Value v0, long long n, long long at) {
+                out.arr()->push_back(std::move(v0));
+                out.arr()->push_back(Value::integer(n));
+                out.arr()->push_back(Value::integer(at));
+                return out;
+            };
+            if (ds.empty()) return put(Value::integer(0), 0, -1);
+            if (flags & 4) while (!ds.empty() && ds.back() == 0) ds.pop_back();
+            unsigned long long u = 0;
+            Value big = Value::integer(0);
+            for (int d : ds) {
+                if (op == O::Radix) u = u * (unsigned long long)base + (unsigned long long)d;
+                else big = applyArith("+", applyArith("*", big, Value::integer(base)), Value::integer(d));
+            }
+            if (op == O::Radix) return put(Value::integer((long long)(neg ? 0ull - u : u)), (long long)ds.size(), p);
+            return put(neg ? applyArith("-", Value::integer(0), big) : big, (long long)ds.size(), p);
+        }
+        case O::Ord: {   // nqp::ord(str, at = 0), and -1 where there is no character
+            const std::vector<uint32_t> cp = utf8cp(S(0).str());
+            const long long at = I(1);
+            return Value::integer(at >= 0 && at < (long long)cp.size() ? (long long)cp[(size_t)at] : -1);
+        }
+        case O::Die: throw RakuError{Value::typeObj("X::AdHoc"), std::string(S(0).str())};
+        case O::Sleep: { // answers the seconds it was given
+            const double secs = N(0);
+            if (g_cbInterp && secs > 0) g_cbInterp->sleepYield(secs);
+            return Value::number(secs);
+        }
+        // (a Raku Hash answers 1 as well, as an Array does to nqp::islist: here
+        // the storage and the object around it are one value)
+        case O::IsHash: return Value::integer(!v.empty() && v[0].t == VT::Hash && v[0].hashKind.empty() ? 1 : 0);
+        // nqp::getrusage(@a) — the array is filled, whatever it held before
+        case O::GetRUsage: {
+            if (v.empty() || v[0].t != VT::Array || !v[0].arr()) return Value::nil();
+            long long f[18];
+            processRUsage(f);
+            v[0].arr()->clear();
+            for (long long x : f) v[0].arr()->push_back(Value::integer(x));
+            return Value::nil();
+        }
+        // nqp::gethllsym('default', 'SysConfig') — the one HLL symbol there is an
+        // object for: its `rakudo-build-config` says which compiler this is
+        // (Rakudo::CORE::META, and so Ecosystem). Any other is null.
+        case O::GetHllSym: {
+            if (S(0).str() != "default" || S(1).str() != "SysConfig") return Value::nil();
+            Value r = Value::makeHash();
+            r.hashKind = "SysConfig";
+            (*r.hash())["version"] = Value::str(kOracleEra);
+            (*r.hash())["implementation"] = Value::str("Raku++");
+            return r;
+        }
+        // nqp::findmethod(x, name) — the method itself, for a call with an
+        // invocant of the caller's. A missing one dies here, and is null for try-.
+        case O::FindMethod: case O::TryFindMethod: {
+            if (v.size() < 2 || !g_cbInterp) return Value::nil();
+            Value m = g_cbInterp->methodCall(held(0), "^find_method", ValueList{Value::str(S(1).str())});
+            if (m.truthy()) return m;
+            if (op == O::TryFindMethod) return Value::nil();
+            throw RakuError{Value::typeObj("X::AdHoc"),
+                "Cannot find method '" + std::string(S(1).str()) + "' on object of type " + held(0).typeName()};
+        }
         // nqp::pop — the generic tail take (PopS is the string-typed spelling,
         // and the _i/_n forms are the same op on the same storage here).
         case O::Pop: {

@@ -202,9 +202,9 @@ references to `rtNqpOp` or any nqp machinery.
 
 ## What is covered
 
-176 opcodes, reached under 196 spellings in the parser's table — `unbox_s`,
-`unbox_i`, `decont_s` and `hllize` are all the one `Decont` — plus `nqp::if`
-and `nqp::unless`, which have no opcode. They were chosen from the actual
+232 opcodes, reached under 255 spellings in the parser's table — `unbox_s`,
+`unbox_i`, `decont_s` and `hllize` are all the one `Decont` — plus `nqp::if`,
+`nqp::unless` and `nqp::cas`, which have no opcode. They were chosen from the actual
 inventory of the modules in the ecosystem compatibility battery. The table
 below is the shape of the coverage rather than the whole list — read
 `NqpOpc` in `src/Ast.h` for that:
@@ -212,18 +212,19 @@ below is the shape of the coverage rather than the whole list — read
 | Group | Ops |
 |---|---|
 | **Control (lazy)** | `if` `unless` `while` `until` `repeat_while` `repeat_until` `stmts` `ifnull` `handle` |
-| **Integer** (int64, no bignum promotion) | `iseq_i` `isne_i` `islt_i` `isle_i` `isge_i` `isgt_i` `cmp_i` `add_i` `sub_i` `mul_i` `div_i` `mod_i` `not_i` `bitand_i` `bitor_i` `bitxor_i` `bitshiftl_i` `bitshiftr_i` |
-| **Bignum** (the `_I` family) | `add_I` `sub_I` `mul_I` `div_I` `mod_I` `pow_I` `gcd_I` `lcm_I` `neg_I` `abs_I` `cmp_I` `iseq_I` `isbig_I` `tostr_I` `fromstr_I` and the bit ops |
-| **String** (codepoint-indexed) | `ordat` `eqat` `substr` `chars` `concat` `join` `index` `rindex` `indexic` `flip` `split` `x` `chr` `iseq_s` `cmp_s` `strfromcodes` `strtocodes` `findcclass` `findnotcclass` `iscclass` |
+| **Integer** (int64, no bignum promotion) | `iseq_i` `isne_i` `islt_i` `isle_i` `isge_i` `isgt_i` `cmp_i` `add_i` `sub_i` `mul_i` `div_i` `mod_i` `not_i` `bitand_i` `bitor_i` `bitxor_i` `bitshiftl_i` `bitshiftr_i` `bitneg_i` `neg_i` `abs_i` `gcd_i` `lcm_i` `pow_i` |
+| **Num** (IEEE doubles) | `add_n` `sub_n` `mul_n` `div_n` `mod_n` `neg_n` `abs_n` `pow_n` `sqrt_n` `floor_n` `ceil_n` `iseq_n` `isne_n` `islt_n` `isle_n` `isgt_n` `isge_n` `cmp_n` `exp_n` `log_n` `sin_n` and the other functions, `inf` `neginf` `nan` |
+| **Bignum** (the `_I` family) | `add_I` `sub_I` `mul_I` `div_I` `mod_I` `pow_I` `gcd_I` `lcm_I` `neg_I` `abs_I` `cmp_I` `iseq_I` `isbig_I` `tostr_I` `fromstr_I` `radix_I` and the bit ops |
+| **String** (codepoint-indexed) | `ordat` `eqat` `substr` `chars` `concat` `join` `index` `rindex` `indexic` `flip` `split` `x` `chr` `iseq_s` `cmp_s` `strfromcodes` `strtocodes` `findcclass` `findnotcclass` `iscclass` `lc` `uc` `tc` `tclc` `fc` `eqatic` `eqatim` `eqaticim` `ord` `radix` |
 | **List** | `list` `list_i` `list_s` `elems` `atpos` `atpos_i` `bindpos` `push` `push_i` `push_s` `pop` `pop_s` `shift` `shift_i` `splice` |
-| **Hash** | `hash` `bindkey` `atkey` `existskey` `deletekey` |
-| **Object / attr** | `create` `clone` `istype` `can` `what` `where` `eqaddr` `isconcrete` `getattr` `bindattr` `p6bindattrinvres` `null` `isnull` `decont` `box_i` `isnanorinf` |
+| **Hash** | `hash` `bindkey` `atkey` `existskey` `deletekey` `ishash` |
+| **Object / attr** | `create` `clone` `istype` `can` `what` `where` `eqaddr` `isconcrete` `getattr` `bindattr` `p6bindattrinvres` `null` `isnull` `decont` `box_i` `isnanorinf` `findmethod` `tryfindmethod` `cas` |
 | **Buffers** | `readuint` `readint` `readnum` `writeuint` `writeint` `writenum` `slice` `decode` `setelems` |
 | **Files** | `open` `readfh` `closefh` `stat` `lstat` `stat_time` `opendir` `nextfiledir` `closedir` `filereadable` `fileislink` `readlink` |
 | **Unicode properties** | `unipropcode` `unipvalcode` `getuniprop_str` `getuniprop_bool` `getuniprop_int` `matchuniprop` `hasuniprop` |
-| **Exceptions** | `newexception` `setmessage` `setextype` `setpayload` `getmessage` `getextype` `getpayload` `throw` |
-| **Other** | `getcomp` `sha1` `time` `print` `say` `lock` `unlock` `hllbool` |
-| **Constants** | `const::CCLASS_*` `NORMALIZE_*` `BINARY_*` `STAT_*` `CONTROL_*` |
+| **Exceptions** | `newexception` `setmessage` `setextype` `setpayload` `getmessage` `getextype` `getpayload` `throw` `die` |
+| **Other** | `getcomp` `gethllsym` (`SysConfig` only) `getrusage` `sha1` `time` `sleep` `print` `say` `lock` `unlock` `hllbool` |
+| **Constants** | `const::CCLASS_*` `NORMALIZE_*` `BINARY_*` `STAT_*` `CONTROL_*` `RUSAGE_*` |
 
 The `_i` integer ops use plain `int64` semantics, matching NQP's native
 integers — **no overflow to bignum** — and string ops index by codepoint
