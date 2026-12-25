@@ -155,6 +155,10 @@ bool Regex::hasEffects(const Node* n) {
 // subrule counts only as one of the built-in classes and word tests, called by
 // its plain name: builtinRuleMatch answers -2 for a name it does not know.
 static long builtinRuleMatch(const std::string& nm, const std::string& s, long pos, long len);
+size_t Regex::varNameStart(const std::string& s, size_t i) {
+    if (uniIdentCharAt(s, i + 1, true)) return i + 1;
+    return i + 2 < s.size() && (s[i + 1] == '*' || s[i + 1] == '.') && uniIdentCharAt(s, i + 2, true) ? i + 2 : 0;
+}
 bool Regex::aloneNode(const Node* n, bool& rules, bool* code) {
     if (!n) return true;
     if (n->k == K::VarMatch || n->k == K::CondRef) return false;
@@ -1016,6 +1020,27 @@ void Regex::skipRegexComment() {
     while (!eof() && peek() != '\n') pos_++;
 }
 
+size_t Regex::declEnd(const std::string& p, size_t i) {
+    for (; i < p.size(); i++) {
+        char c = p[i];
+        if (c == '\\') { i++; continue; }
+        if (c == '\'' || c == '"') {
+            char q = c;
+            for (i++; i < p.size(); i++) { if (p[i] == '\\') { i++; continue; } if (p[i] == q) break; }
+            continue;
+        }
+        if (c == '{') {
+            size_t e = codeBlockEnd(p, i);
+            if (!e) return 0;
+            i = e - 1;
+            while (e < p.size() && (p[e] == ' ' || p[e] == '\t' || p[e] == '\r')) e++;
+            if (e < p.size() && p[e] == '\n') return e + 1;   // (a `}` that ends its line ends the declaration, as in any code)
+            continue;
+        }
+        if (c == ';') return i + 1;
+    }
+    return 0;
+}
 size_t Regex::codeBlockEnd(const std::string& p, size_t i) {
     const size_t n = p.size();
     auto identCh = [](char ch) { return ascii::isalnum((unsigned char)ch) || ch == '_'; };
@@ -1704,22 +1729,9 @@ Regex::NodePtr Regex::parseAtom() {
         std::string code = takeCodeBlock();   // (`{ $x = '}' }`: a brace in a string is the code's)
         auto cn = std::make_unique<Node>(); cn->k = K::Code; cn->lit = code; cn->runOnly = true; cn->ltmStop = true; return cn;
     }
-    auto declAt = [&](const char* kw) {
-        size_t L = std::strlen(kw);
-        return pat_.compare(pos_ + 1, L, kw) == 0 && pos_ + 1 + L < pat_.size() &&
-               (pat_[pos_ + 1 + L] == ' ' || pat_[pos_ + 1 + L] == '\t' || pat_[pos_ + 1 + L] == '\n');
-    };
-    if (c == ':' && (declAt("our") || declAt("constant") || declAt("state"))) {
-        // `:our $x = …;` and friends — code up to the `;`, run for effect
-        pos_++;
-        std::string code;
-        while (!eof() && peek() != ';' && peek() != '}' && peek() != '>') code += pat_[pos_++];
-        if (peek() == ';') pos_++;
-        if (code.compare(0, 9, "constant ") == 0) code = "my " + code.substr(9);
-        auto cn = std::make_unique<Node>(); cn->k = K::Code; cn->lit = code; cn->runOnly = true; return cn;
-    }
     // `:my $x [= …];` — a declaration statement, with any of the declarators
-    // (`:temp $a = 5;` was read as an adverb and then as literal text)
+    // (`:temp $a = 5;` was read as an adverb and then as literal text): code up
+    // to its `;`, whatever the initializer is written with (`<x yy>`, `{a => 1}`)
     if (c == ':' && [&] {
             for (const char* d : {"my", "our", "state", "constant", "temp", "let"}) {
                 const size_t n = std::strlen(d);
@@ -1729,8 +1741,9 @@ Regex::NodePtr Regex::parseAtom() {
         }()) {
         pos_++; // ':'
         std::string code;
-        while (!eof() && peek() != ';' && peek() != '}' && peek() != '>') code += pat_[pos_++];
-        if (peek() == ';') pos_++;
+        if (const size_t e = declEnd(pat_, pos_)) { code = pat_.substr(pos_, e - 1 - pos_); pos_ = e; }
+        else while (!eof() && peek() != '}' && peek() != '>') code += pat_[pos_++];
+        if (code.compare(0, 9, "constant ") == 0) code = "my " + code.substr(9);
         auto cn = std::make_unique<Node>(); cn->k = K::Code; cn->lit = code; cn->runOnly = true; return cn;
     }
     if (c == ':') { // ratchet / backtrack-control marker (`:`, `::`, `:!`) — rakupp is greedy: no-op
@@ -1760,7 +1773,7 @@ Regex::NodePtr Regex::parseAtom() {
         size_t q = pos_ + 1;
         while (q < pat_.size()) {
             if (pat_[q] == ':' && q + 2 < pat_.size() && pat_[q + 1] == ':' && uniIdentCharAt(pat_, q + 2, true)) q += 2;
-            else if (size_t e = uniIdentEnd(pat_, q, false); e > q) q = e;
+            else if (size_t e = uniIdentEnd(pat_, q, true); e > q) q = e;
             else break;
         }
         size_t e = q;
@@ -1780,11 +1793,11 @@ Regex::NodePtr Regex::parseAtom() {
     // read for its syntax (Parser::checkRegexSymbols). The name is read as the
     // lexer reads it, through `-` and `::`: read letter by letter, the `-` of
     // `@same-site-opts` (Cro::HTTP::Cookie) was an unquoted metacharacter.
-    if (c == '@' && !p5_ && uniIdentCharAt(pat_, pos_ + 1, true)) {
-        size_t q = pos_ + 1;
+    if (c == '@' && !p5_ && varNameStart(pat_, pos_)) {
+        size_t q = varNameStart(pat_, pos_);
         while (q < pat_.size()) {
             if (pat_[q] == ':' && q + 2 < pat_.size() && pat_[q + 1] == ':' && uniIdentCharAt(pat_, q + 2, true)) q += 2;
-            else if (size_t e = uniIdentEnd(pat_, q, false); e > q) q = e;
+            else if (size_t e = uniIdentEnd(pat_, q, true); e > q) q = e;
             else break;
         }
         pos_ = q;
@@ -2028,28 +2041,30 @@ Regex::NodePtr Regex::parseAtom() {
         node->k = K::Class; node->icase = curIcase_;
         // char class, possibly composed: `[..]`, `-[..]`, `+[..]`, `<+alpha>`, `<+[A]+alpha>`.
         // (A bare `<-name>` is the negated-subrule branch further down, not this.)
-        // `<-space-[\"]>`: a leading NEGATED builtin class that goes on to compose
-        // with a bracket. The negated-subrule branch below can chain `-name`/`+name`
-        // but has no bracket member, so it would drop the `-[\"]` silently; route it
-        // here instead, where a leading `-` sets `negate` and the bracket subtracts.
+        // `<-space-[\"]>`, `<-d -[\\] -[\x00..\x1F]>`: a leading NEGATED name, a
+        // built-in class or a rule of the grammar, that goes on to compose with a
+        // bracket, next to it or after more names. The negated-subrule branch below
+        // chains `-name`/`+name` but has no bracket member, so that is read here.
         // A bare `<-space>` (no bracket to follow) keeps the old path.
         auto negFlagComposes = [&]() -> bool {
-            if (peek() != '-' || !(ascii::isalpha((unsigned char)peek(1)) || peek(1) == '_')) return false;
+            if (peek() != '-') return false;
             size_t q = pos_ + 1;
-            std::string nm;
-            while (q < pat_.size() && (ascii::isalnum((unsigned char)pat_[q]) || pat_[q] == '_' ||
-                                       (pat_[q] == '-' && q + 1 < pat_.size() &&
-                                        (ascii::isalnum((unsigned char)pat_[q + 1]) || pat_[q + 1] == '_'))))
-                nm += pat_[q++];
-            if (ruleFlag(nm).empty()) return false;
-            while (q < pat_.size() && (pat_[q] == ' ' || pat_[q] == '\t')) q++;
-            if (q < pat_.size() && pat_[q] == '[') return true;
-            if (q + 1 < pat_.size() && (pat_[q] == '+' || pat_[q] == '-')) {
-                size_t r = q + 1;
-                while (r < pat_.size() && (pat_[r] == ' ' || pat_[r] == '\t')) r++;
-                return r < pat_.size() && pat_[r] == '[';
+            auto blanks = [&]() { while (q < pat_.size() && std::strchr(" \t\n\r", pat_[q])) q++; };
+            for (;;) {
+                blanks();
+                const size_t from = q;
+                while (q < pat_.size() && (ascii::isalnum((unsigned char)pat_[q]) || pat_[q] == '_' ||
+                                           (pat_[q] == '-' && q > from && q + 1 < pat_.size() &&
+                                            (ascii::isalnum((unsigned char)pat_[q + 1]) || pat_[q + 1] == '_'))))
+                    q++;
+                if (q == from) return false;
+                blanks();
+                if (q < pat_.size() && pat_[q] == '[') return true;
+                if (q >= pat_.size() || (pat_[q] != '+' && pat_[q] != '-')) return false;
+                q++;
+                blanks();
+                if (q < pat_.size() && pat_[q] == '[') return true;
             }
-            return false;
         };
         // `<- [a..z]>` — whitespace is insignificant in a regex, so a blank may sit
         // between the sign and the bracket. Requiring them adjacent meant `<- [x]>`
@@ -2083,6 +2098,7 @@ Regex::NodePtr Regex::parseAtom() {
             // can't fold into class flags — collect them and build a composite:
             //   [ <!minus1> <!-subtracted-bracket> [ base-class | <plus1> | <plus2> ] ]
             std::vector<std::string> plusSubs, minusSubs;
+            std::string negFirst;   // `<-rule …>`: the base is any character the rule does not match
             // `+:Prop` / `-:Prop` members, kept as Unicode properties
             std::vector<std::string> plusProps, minusProps;
             std::unique_ptr<Node> negBracket; // `- [..]` after the first member: a subtraction
@@ -2111,7 +2127,7 @@ Regex::NodePtr Regex::parseAtom() {
                         if (!negBracket) { negBracket = std::make_unique<Node>(); negBracket->k = K::Class; negBracket->icase = curIcase_; }
                         parseClassBodyMember(negBracket.get());
                     }
-                    else if (node->negate) parseClassBodyMember(posExtraNode());
+                    else if (node->negate || !negFirst.empty()) parseClassBodyMember(posExtraNode());
                     else parseClassBodyMember(node.get());
                 }
                 else { // +rule / -rule member (builtin, unicode property, or USER token)
@@ -2153,9 +2169,10 @@ Regex::NodePtr Regex::parseAtom() {
                     else if (!fl.empty()) {
                         if (op == '-' && first) { node->negate = true; node->classFlags += fl; }
                         else if (op == '-') node->negClassFlags += fl;
-                        else if (node->negate) posExtraNode()->classFlags += fl;
+                        else if (node->negate || !negFirst.empty()) posExtraNode()->classFlags += fl;
                         else node->classFlags += fl;
                     }
+                    else if (!nm.empty() && nm[0] != ':' && op == '-' && first) negFirst = nm;
                     else if (!nm.empty() && nm[0] != ':')
                         (op == '+' ? plusSubs : minusSubs).push_back(nm); // user-defined token part
                 }
@@ -2163,7 +2180,7 @@ Regex::NodePtr Regex::parseAtom() {
                 if (eof()) break;
             }
             if (peek() == '>') pos_++;
-            if (plusSubs.empty() && minusSubs.empty() && plusProps.empty() && minusProps.empty() && !negBracket && !posExtra) return node; // plain class (fast path)
+            if (plusSubs.empty() && minusSubs.empty() && plusProps.empty() && minusProps.empty() && negFirst.empty() && !negBracket && !posExtra) return node; // plain class (fast path)
             auto mkSub = [&](const std::string& rn) {
                 auto s = std::make_unique<Node>();
                 s->k = K::Subrule; s->ruleName = rn; s->ruleCapture = false; s->icase = curIcase_;
@@ -2185,7 +2202,19 @@ Regex::NodePtr Regex::parseAtom() {
             for (auto& ms : minusSubs) seq->kids.push_back(mkNegLook(mkSub(ms)));
             for (auto& mp : minusProps) seq->kids.push_back(mkNegLook(mkProp(mp)));
             if (negBracket) seq->kids.push_back(mkNegLook(std::move(negBracket)));
-            bool haveBase = node->negate || !node->ranges.empty() || !node->cpRanges.empty() || !node->classFlags.empty() ||
+            if (!negFirst.empty()) {   // (what `+member`s add is there whatever the rule says)
+                auto fall = std::make_unique<Node>(); fall->k = K::Seq;
+                fall->kids.push_back(mkNegLook(mkSub(negFirst)));
+                if (!node->negClassFlags.empty()) {
+                    auto nc = std::make_unique<Node>();
+                    nc->k = K::Class; nc->icase = curIcase_; nc->classFlags = node->negClassFlags;
+                    fall->kids.push_back(mkNegLook(std::move(nc)));
+                }
+                auto any = std::make_unique<Node>(); any->k = K::Any;
+                fall->kids.push_back(std::move(any));
+                node = std::move(fall);
+            }
+            bool haveBase = node->k == K::Seq || node->negate || !node->ranges.empty() || !node->cpRanges.empty() || !node->classFlags.empty() ||
                             !node->clusterMembers.empty();
             // a subtracted built-in (`- lower`) with no base class to carry it
             if (!haveBase && !node->negClassFlags.empty()) {
@@ -2816,7 +2845,8 @@ Regex::NodePtr Regex::parseAtom() {
         std::string var = "$";
         // `$*name` — a DYNAMIC variable, never the end anchor quantified
         // (Template::Mustache's `/$*LEFT '>' … $*RIGHT/`; a grammar's `:my $*Q`)
-        if (peek() == '*' && uniIdentCharAt(pat_, pos_ + 1, true)) { var += '*'; pos_++; }
+        // …and `$.name`, the attribute's accessor
+        if (!p5_ && (peek() == '*' || peek() == '.') && uniIdentCharAt(pat_, pos_ + 1, true)) var += pat_[pos_++];
         const size_t nameAt = var.size();
         while (!eof()) {
             char p = peek();

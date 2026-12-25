@@ -708,6 +708,14 @@ public:
     // `#` comment or in a nested regex's character class (`<["}]>`) is not the
     // block's. Every scanner that has to step over such a block asks this.
     static size_t codeBlockEnd(const std::string& p, size_t i);
+    // Where the NAME of the variable at `i` (its sigil) begins in a pattern: past
+    // the twigil of `$*x`, `@*x`, `$.x`, `@.x`. 0 when no variable is named there
+    // (`$` the anchor, `@` an unquoted character). Every reader of a pattern asks
+    // here, so a variable one of them knows is one the others do.
+    static size_t varNameStart(const std::string& s, size_t i);
+    // The end of the declaration (`:my …;`, `:temp …;`, `:let …;`) at `i`: code that
+    // ends at its `;`, or at a `}` that ends the line. 0 when it never terminates.
+    static size_t declEnd(const std::string& p, size_t i);
     // Total byte length of the marker starting at `i`, or 0 if there is none.
     static size_t spliceSpan(const std::string& s, size_t i) {
         if (i >= s.size() || s[i] != '\x01' || i + 2 >= s.size()) return 0;

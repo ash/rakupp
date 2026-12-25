@@ -240,20 +240,34 @@ static size_t rxCodeBraceEnd(const std::string& p, size_t i) { return Regex::cod
 // `-` and `'` as uniIdentEnd reads it, and on across `::` into a package's
 // name, as the lexer reads `$M::N::s-x`. Read up to the `::` only, the rest
 // was looked up as a lexical and the variable never found.
-static size_t rxVarNameEnd(const std::string& s, size_t i, bool apos = true) {
-    size_t q = uniIdentEnd(s, i, apos);
+static size_t rxVarNameEnd(const std::string& s, size_t i) {
+    size_t q = uniIdentEnd(s, i, true);
     while (q + 2 < s.size() && s[q] == ':' && s[q + 1] == ':' && uniIdentCharAt(s, q + 2, true))
-        q = uniIdentEnd(s, q + 2, apos);
+        q = uniIdentEnd(s, q + 2, true);
     return q;
+}
+// Does the text written so far end in the `<` that opens an assertion, so that
+// a variable and a `>` after it are `<$x>`, a call? The second `<` of `<<`
+// does not: `<<$x>>` is the variable between two word boundaries. An escaped
+// `\<` is a character and opens nothing.
+static bool rxOpensAngle(const std::string& out) {
+    size_t b = out.size(), n = 0;
+    while (b > 0 && out[b - 1] == '<') { b--; n++; }
+    size_t slashes = 0;
+    while (b > slashes && out[b - 1 - slashes] == '\\') slashes++;
+    if (n && slashes % 2) n--;
+    return n % 2 == 1;
 }
 // The variable a pattern names, sigil and all: the scope's, or for a name
 // with a package in it (`$M::s`, `@OUR::a`, `$GLOBAL::x`) the one code reads
-// under that name, its value held in `tmp`. Null when nothing has the name.
+// under that name, its value held in `tmp`; so for `$.x`, and `$*x` is found as
+// any dynamic variable is. Null when nothing has the name.
 static Value* rxFindVar(Interpreter& in, const std::string& name, Value& tmp) {
     auto& cur = in.tctx().cur;
     if (!cur) return nullptr;
     if (Value* v = cur->find(name)) return v;
-    if (name.find("::") == std::string::npos) return nullptr;
+    if (name.size() > 2 && name[1] == '*') return in.findDynamicLenient(name);
+    if (name.find("::") == std::string::npos && !(name.size() > 2 && name[1] == '.')) return nullptr;
     try { tmp = in.evalString(name); }
     catch (FeatureNotBuilt&) { throw; }
     catch (...) { return nullptr; }
@@ -297,22 +311,8 @@ static void rxAppendQqText(std::string& out, const std::string& s) {
     }
 }
 
-// …and of a `:my …;` / `:temp …;` / `:let …;` declaration, which is code with a
-// `;` for a terminator instead of braces. 0 when it never terminates.
-static size_t rxDeclEnd(const std::string& p, size_t i) {
-    for (; i < p.size(); i++) {
-        char c = p[i];
-        if (c == '\\') { i++; continue; }
-        if (c == '\'' || c == '"') {
-            char q = c;
-            for (i++; i < p.size(); i++) { if (p[i] == '\\') { i++; continue; } if (p[i] == q) break; }
-            continue;
-        }
-        if (c == '{') { size_t e = rxCodeBraceEnd(p, i); if (!e) return 0; i = e - 1; continue; }
-        if (c == ';') return i + 1;
-    }
-    return 0;
-}
+// …and of a `:my …;` declaration, as the engine's parser reads it (Regex::declEnd)
+static size_t rxDeclEnd(const std::string& p, size_t i) { return Regex::declEnd(p, i); }
 
 // A grammar rule's ARRAY atoms — `@names`, `@$ref`, `@( expr )`, and each of
 // them aliased as `<alias=…>` — are an alternation of the elements' LITERAL
@@ -366,12 +366,9 @@ std::string grammarArrayAtoms(const std::string& pat) {
             if (d != 0) { out += c; continue; }
         }
         else {
-            if (pat[j] == '$') j++;
-            if (j >= pat.size() || !(ascii::isalpha((unsigned char)pat[j]) || pat[j] == '_')) { out += c; continue; }
-            while (j < pat.size() && (ascii::isalnum((unsigned char)pat[j]) || pat[j] == '_' ||
-                   (pat[j] == '-' && j + 1 < pat.size() && ascii::isalpha((unsigned char)pat[j + 1])) ||
-                   (pat[j] == ':' && j + 2 < pat.size() && pat[j + 1] == ':' && ascii::isalpha((unsigned char)pat[j + 2]))))
-                j += pat[j] == ':' ? 2 : 1;
+            j = Regex::varNameStart(pat, pat[j] == '$' ? j : i);
+            if (!j) { out += c; j = i; continue; }
+            j = rxVarNameEnd(pat, j);
             // `@a=( … )` binds a capture to the variable: not an atom
             size_t e = j;
             while (e < pat.size() && (pat[e] == ' ' || pat[e] == '\t')) e++;
@@ -579,7 +576,7 @@ std::string Interpreter::rxInterpArrays(const std::string& pat) {
         }
         // `@$aref` — the array a scalar holds, interpolated like `@arr`
         if (pat[i] == '@' && i + 2 < pat.size() && pat[i + 1] == '$' && uniIdentCharAt(pat, i + 2, true)) {
-            size_t j = rxVarNameEnd(pat, i + 2, false);
+            size_t j = rxVarNameEnd(pat, i + 2);
             Value held;
             Value* v = rxFindVar(*this, "$" + pat.substr(i + 2, j - i - 2), held);
             if (v && v->t == VT::Array && v->arr() && !v->arr()->empty()) {
@@ -596,15 +593,17 @@ std::string Interpreter::rxInterpArrays(const std::string& pat) {
                 continue;
             }
         }
-        if (pat[i] == '@' && i + 1 < pat.size() && uniIdentCharAt(pat, i + 1, true)) {
-            size_t j = rxVarNameEnd(pat, i + 1, false);   // `@𝐯`, `@M::list` too
+        if (const size_t at = pat[i] == '@' ? Regex::varNameStart(pat, i) : 0) {
+            size_t j = rxVarNameEnd(pat, at);   // `@𝐯`, `@M::list` too
+            const std::string arrName = pat.substr(i, j - i);
             Value held;
-            Value* v = rxFindVar(*this, "@" + pat.substr(i + 1, j - i - 1), held);
+            Value* v = rxFindVar(*this, arrName, held);
+            if (!v && arrName[1] == '*' && pat.find(":my") == std::string::npos) dynNotFoundThrow(arrName);
             if (v && v->t == VT::Array && v->arr() && !v->arr()->empty()) {
                 // `<@arr>` compiles each element AS A REGEX; a bare `@arr` is an
                 // alternation of LITERALS (issue #15). Same positional rule as
                 // the scalar form.
-                bool inAngle = !out.empty() && out.back() == '<' && j < pat.size() && pat[j] == '>';
+                bool inAngle = rxOpensAngle(out) && j < pat.size() && pat[j] == '>';
                 if (inAngle)   // `<@a>` holding a hash — reserved, whichever element it is
                     for (auto& e : *v->arr())
                         if (e.t == VT::Hash && (e.hashKind.empty() || e.hashKind == "Hash"))
@@ -1209,6 +1208,9 @@ std::string Interpreter::interpRegexPattern(const std::string& in) {
                          uniIdentCharAt(pat, i + 2, true)) ? 1 : 0;
             // …and `$*name` is a DYNAMIC variable, looked up by its full name
             const bool dynTw = tw && pat[i + 1] == '*';
+            // …`$.name`, what the object's accessor answers
+            if (pat[i] == '$' && pat.compare(i + 1, 1, ".") == 0 && Regex::varNameStart(pat, i)) tw = 1;
+            const bool ownTw = tw && pat[i + 1] == '.';
             if (pat[i] == '$' && i + 1 + tw < pat.size() && !(i > 0 && pat[i - 1] == '@') &&   // `@$aref` is the array pass's
                 uniIdentCharAt(pat, i + 1 + tw, true)) {
                 // kebab-case names too: `-`/`'` + letter continues the identifier
@@ -1220,7 +1222,7 @@ std::string Interpreter::interpRegexPattern(const std::string& in) {
                 }
                 Value held;
                 Value* v = dynTw ? findDynamicLenient("$*" + pat.substr(i + 2, j - i - 2))
-                                 : rxFindVar(*this, "$" + pat.substr(i + 1 + tw, j - i - 1 - tw), held);
+                                 : rxFindVar(*this, "$" + pat.substr(i + 1 + (ownTw ? 0 : tw), j - i - 1 - (ownTw ? 0 : tw)), held);
                 Value vRx;   // (a `my token` held in it: regexRoutineAsRegex)
                 if (v && v->t == VT::Code && regexRoutineAsRegex(*v, vRx)) v = &vRx;
                 // a `$*name` nothing declares — and the pattern does not declare
@@ -1236,7 +1238,7 @@ std::string Interpreter::interpRegexPattern(const std::string& in) {
                 // the variable — anything else keeps the literal meaning. In a
                 // double-quoted span the angles are text: `"<$k>"` matches
                 // `<abc>` (issue #188)
-                bool inAngle = !inDq && !out.empty() && out.back() == '<' && j < pat.size() && pat[j] == '>';
+                bool inAngle = !inDq && rxOpensAngle(out) && j < pat.size() && pat[j] == '>';
                 if (v && inAngle) {
                     out.pop_back();                 // drop the '<'
                     // A CALL, not a paste: the value matches in its own capture
@@ -1375,7 +1377,7 @@ std::string Interpreter::spliceRegexVars(const std::string& pat) {
             size_t j = rxVarNameEnd(pat, i + 1 + tw);
             // `<$p>` is the assertion form: it already compiles the value as a
             // regex at match time, so leave it alone.
-            bool inAngle = !out.empty() && out.back() == '<' && j < pat.size() && pat[j] == '>';
+            bool inAngle = rxOpensAngle(out) && j < pat.size() && pat[j] == '>';
             Value held;
             Value* v = rxFindVar(*this, "$" + pat.substr(i + 1 + tw, j - i - 1 - tw), held); // `$^x` binds as `$x`
             if (v && !inAngle) {
@@ -2131,8 +2133,9 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
             if (realPat[i] == '$' && i + 1 < realPat.size()) {
                 size_t j = i + 1;
                 if (realPat[j] == '^' && j + 1 < realPat.size()) j++; // $^a is visible as $a
-                if (uniIdentCharAt(realPat, j, true)) {
-                    const size_t e = rxVarNameEnd(realPat, j);
+                const size_t at = j > i + 1 ? j : Regex::varNameStart(realPat, i);   // (`$*x`, `$.x`: the twigil is the name's)
+                if (at && uniIdentCharAt(realPat, at, true)) {
+                    const size_t e = rxVarNameEnd(realPat, at);
                     std::string nm = realPat.substr(j, e - j);
                     j = e;
                     Value held;
@@ -2144,7 +2147,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
                         size_t cut = std::string::npos;
                         std::string alias;
                         if (!p5 && !inDq && j < realPat.size() && realPat[j] == '>' && !ip.empty()) {
-                            if (ip.back() == '<') cut = ip.size() - 1;
+                            if (rxOpensAngle(ip)) cut = ip.size() - 1;
                             else if (ip.back() == '=') {
                                 size_t e = ip.size() - 1;
                                 while (e > 0 && (ascii::isalnum((unsigned char)ip[e - 1]) || ip[e - 1] == '_' || ip[e - 1] == '-')) e--;
