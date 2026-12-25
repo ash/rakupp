@@ -1,0 +1,3 @@
+name	version	released	verdict	detail	seconds	exit	first-error
+P5each	0.0.8	2021-09-09	pass		134.6	0	
+OpenSSL::Socket	0.1.0	2026-11-30	self-fail		12.5	1	FAILED: thread-stress.rakutest | Oops ( ne [string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string 6][string …

@@ -22,7 +22,7 @@ with it; it targets the *language*, measured against
 | Local regression suite | **2,553** | v5.13.0 |
 | Official documentation examples byte-identical on both engines | **1,006** | v5.0.0 |
 | Module battery, each against its own suite | **44 of 59** | v5.3.0 |
-| [Ecosystem](https://raku.online/modules/ecosystem/) distributions passing their own tests | **1,283 of 2,629** | main, 2026-12-25 |
+| [Ecosystem](https://raku.online/modules/ecosystem/) distributions passing their own tests | **1,313 of 2,629** | main, 2026-12-25 |
 
 \* At Roast `f0516eb8a` (2026-11-27). What is new in this release is in the
 [CHANGELOG](CHANGELOG.md).
