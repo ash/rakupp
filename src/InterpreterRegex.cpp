@@ -3136,7 +3136,14 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         CursorSelf(const CursorSelf&) = delete;
         CursorSelf& operator=(const CursorSelf&) = delete;
     };
-    auto runCode = [this, &input, &gm, cursorAt, homes, argTab, parseCode, states, pendingMakes, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
+    // (as in any block, all but the last statement are sunk: `{ @p.map({ … }); … }` runs its map)
+    auto runStmts = [this](const RuleCode& rc) -> Value {
+        Value last = Value::any();
+        const auto& stmts = rc.prog->stmts;
+        for (size_t i = 0; i < stmts.size(); i++) last = exec(stmts[i].get(), i + 1 != stmts.size());
+        return last;
+    };
+    auto runCode = [this, runStmts, &input, &gm, cursorAt, homes, argTab, parseCode, states, pendingMakes, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
                                              const NamedMap& named, const ParamMap& params,
                                              const std::vector<std::pair<long, long>>* caps = nullptr,
                                              const RxCursorCaps* cc = nullptr) -> Value {
@@ -3233,7 +3240,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         }
         Value makeTarget; tctx().makeTargets.push_back(&makeTarget); // capture an inline `make`
         Value last = Value::any();
-        try { RxCodeScope scope(*this, code, rc.facts, cc && cc->block, states.get()); for (auto& s : rc.prog->stmts) last = exec(s.get()); }
+        try { RxCodeScope scope(*this, code, rc.facts, cc && cc->block, states.get()); last = runStmts(rc); }
         catch (FeatureNotBuilt&) { tctx().makeTargets.pop_back(); throw; } // a stub fired INSIDE the block: loud
         catch (RakuError& e) { if (!regexBlockErrorStaysQuiet(e)) { tctx().makeTargets.pop_back(); throw; } } // a `die` in a grammar block LEAVES the parse (Rakudo); a quiet one falls to the pop below
         catch (ExitEx&) { tctx().makeTargets.pop_back(); throw; }          // (an `exit` in a rule's block leaves too: it was swallowed below, and the parse went on)
@@ -3598,7 +3605,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
                 setMatchVar(mv);
                 CursorSelf cursorSelf(cursorAt(pn.from, nullptr), tctx().cur.get());
                 tctx().makeTargets.push_back(&mv);
-                try { RxCodeScope scope(*this, code, rc.facts, true, states.get()); for (auto& s : rc.prog->stmts) exec(s.get()); }
+                try { RxCodeScope scope(*this, code, rc.facts, true, states.get()); runStmts(rc); }
                 catch (const RakuError& e) {
                     if (std::getenv("RAKUPP_DEBUG_MAKE"))
                         fprintf(stderr, "[make] threw: %s\n", e.message.c_str());

@@ -244,7 +244,8 @@ Value Interpreter::runKept(KeptCode& k) {
     Value last = Value::nil();
     for (auto& s : prog->stmts) {
         predeclareStmt(s.get());
-        if (snippetStep(ownedOutside, last, [&] { last = exec(s.get()); return 0; })) return last;
+        const bool sunk = &s != &prog->stmts.back();   // (as evalString has it the first time)
+        if (snippetStep(ownedOutside, last, [&] { last = exec(s.get(), sunk); return 0; })) return last;
     }
     return last;
 }
