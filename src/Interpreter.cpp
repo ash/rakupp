@@ -1277,8 +1277,6 @@ const Interpreter::GenericRoleBody* Interpreter::genericRoleBody(const ClassDecl
     auto hit = genericRoleBodies_.find(cd);
     if (hit != genericRoleBodies_.end()) return &hit->second;
     GenericRoleBody g;
-    const size_t n = cd->body.size();
-    g.generic.assign(n, 0);
     for (auto& p : cd->roleParams) {
         if (!p.name.empty()) {
             g.names.insert(p.name);
@@ -1287,6 +1285,19 @@ const Interpreter::GenericRoleBody* Interpreter::genericRoleBody(const ClassDecl
         if (p.typeCapture && !p.type.empty()) g.names.insert(p.type);
         if (!p.captureName.empty()) g.names.insert(p.captureName);
     }
+    scanRoleBody(cd, g, /*byClass=*/false);
+    return &(genericRoleBodies_[cd] = std::move(g));
+}
+
+// Fills `g` from its seed, g.names. `byClass`: the seed is `::?CLASS`
+// (classRoleBody), which a reference spells with the role's name behind it.
+void Interpreter::scanRoleBody(const ClassDecl* cd, GenericRoleBody& g, bool byClass) {
+    const size_t n = cd->body.size();
+    g.generic.assign(n, 0);
+    auto naming = [&](NameScan& ns) {
+        if (byClass && std::any_of(ns.refs.begin(), ns.refs.end(), [](const std::string& r) { return r.rfind("::?CLASS", 0) == 0; }))
+            ns.refs.insert("::?CLASS");
+    };
     std::vector<NameScan> scans(n);
     std::vector<char> eligible(n, 0);
     for (size_t i = 0; i < n; i++) {
@@ -1312,6 +1323,7 @@ const Interpreter::GenericRoleBody* Interpreter::genericRoleBody(const ClassDecl
         }
         eligible[i] = 1;
         scans[i].stmt(st);
+        naming(scans[i]);
     }
     for (bool changed = true; changed;) {
         changed = false;
@@ -1319,7 +1331,7 @@ const Interpreter::GenericRoleBody* Interpreter::genericRoleBody(const ClassDecl
             if (!eligible[i] || g.generic[i]) continue;
             // a statement whose names are decided at run time (EVAL, `::('…')`)
             // may name a generic lexical: it runs where those exist
-            bool uses = scans[i].dynamic && !scans[i].decls.empty();
+            bool uses = !byClass && scans[i].dynamic && !scans[i].decls.empty();
             for (auto& r : scans[i].refs)
                 if (!uses && taintedName(g.names, r)) { uses = true; break; }
             // …and a declaration a generic statement USES is per
@@ -1347,10 +1359,9 @@ const Interpreter::GenericRoleBody* Interpreter::genericRoleBody(const ClassDecl
         if (!st || st->kind != NK::SubDecl) continue;
         auto* sd = static_cast<const SubDecl*>(st.get());
         if (!(sd->isMulti || sd->isProto || sd->isMethod) || sd->name.empty()) continue;
-        NameScan ns; ns.stmt(st.get());
+        NameScan ns; ns.stmt(st.get()); naming(ns);
         for (auto& r : ns.refs) if (taintedName(g.names, r)) { g.groups.insert(sd->name); g.any = true; break; }
     }
-    return &(genericRoleBodies_[cd] = std::move(g));
 }
 
 // One parameterization's run of its role's generic statements: in a scope of
@@ -1371,6 +1382,15 @@ bool Interpreter::runGenericRoleBody(const std::shared_ptr<ClassInfo>& conc, Cla
     env->x().pkgPrefix = role->name + "::";
     for (auto& b : conc->roleParamBindings)
         if (!b.first.empty() && !env->local(b.first)) env->define(b.first, b.second);
+    runRoleStatements(env, role, *g);
+    for (auto& a : conc->attrs) applyContainerElemType(a);
+    conc->declEnv = env;
+    return true;
+}
+
+// The marked statements of `role`'s body, run in `env`.
+void Interpreter::runRoleStatements(const std::shared_ptr<Env>& env, ClassInfo* role, const GenericRoleBody& gb) {
+    const GenericRoleBody* g = &gb;
     struct Restore {
         Interpreter& I;
         std::shared_ptr<Env> cur;
@@ -1418,9 +1438,6 @@ bool Interpreter::runGenericRoleBody(const std::shared_ptr<ClassInfo>& conc, Cla
     for (size_t i = 0; i < body.size() && i < g->generic.size(); i++)
         if (g->generic[i] && body[i] && !isSub(body[i].get())) exec(body[i].get());
     markConcrete();
-    for (auto& a : conc->attrs) applyContainerElemType(a);
-    conc->declEnv = env;
-    return true;
 }
 
 // See Interpreter.h. Looked up the way a composition names its parent: the

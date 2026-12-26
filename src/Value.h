@@ -2646,6 +2646,7 @@ struct ClassInfo {
     std::set<std::string> roleSubmethodsHidden; // …of those, the ones a 6.e role or class leaves out of .^submethod_table
     Value howObj; // persistent .HOW metaobject — `T.HOW does SomeRole` mixins must stick (Method::Also)
     std::shared_ptr<Env> declEnv; // scope the type was declared in (for evaluating attr defaults)
+    std::shared_ptr<Env> perClassEnv; // a role's copy for one class: where its body's `::?CLASS` statements run (RoleBodyPerClass.cpp)
     ClassDecl* decl = nullptr; // the AST declaration (program-lifetime) — carries roleParams for parameterized roles
     // the OTHER declarations of a parametric role group (`role R {}`, `role R[$x] {}`,
     // …), earliest first; this ClassInfo is the latest. `does R[a, b]` picks by arity.

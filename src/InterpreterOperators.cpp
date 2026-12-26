@@ -244,6 +244,17 @@ Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsI
                     return;
                 }
     };
+    // (a role whose body declares something per class has it run for this one)
+    RolesForClass forClass;
+    for (ClassInfo*& role : roleInfos) {
+        auto it = classes_.find(role->name);
+        if (it == classes_.end() || it->second.get() != role) continue;
+        auto mine = roleForClass(it->second, forClass);
+        if (mine.get() == role) continue;
+        role = mine.get();
+        nc->composedRoles.push_back(std::move(mine));
+    }
+    if (!nc->composedRoles.empty()) { classes_[nc->name] = nc; runRolesForClass(nc.get(), nc->name); }
     for (ClassInfo* role : roleInfos) {
         // what the mixin brings was declared where the ROLE was: its rules'
         // code calls the role's lexical subs (a slang's `^mixin`ed tokens)

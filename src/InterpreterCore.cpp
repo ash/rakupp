@@ -32207,8 +32207,8 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
                     " because it is not inherited or done by " + inv.typeName());
             ValueList ma = evalArgs(mc->args);
             ClassInfo* qual = cit->second.get();
-            // A PARAMETRIC role qualifier names whichever parameterization
-            // of it the invocant's type composed (`self.R::m` in a class
+            // A PARAMETRIC role qualifier (or one whose body runs per class)
+            // names whichever copy the invocant's type composed (`self.R::m` in a class
             // that does R[Str]) — the nearest class first, its own roles
             // before the roles they do. Two parameterizations at one level
             // are Rakudo's "Ambiguous concretization lookup".
@@ -32217,7 +32217,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
             // — and falls back to the invocant's when the caller has
             // no such role, or its one lacks the method.
             if (qual->isRole && qual->decl &&
-                (!qual->decl->roleParams.empty() || !qual->roleVariants.empty())) {
+                (!qual->decl->roleParams.empty() || !qual->roleVariants.empty() || classRoleBody(qual->decl))) {
                 ClassInfo* conc = nullptr;
                 for (Env* en = tctx().cur.get(); en; en = en->parent.get())
                     if (auto t = en->xr().pkgType.lock()) {

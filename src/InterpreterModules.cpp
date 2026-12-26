@@ -753,69 +753,6 @@ static const SubsetDecl* bodyDeclaresSubset(const ClassDecl* cd, const std::stri
     return nullptr;
 }
 
-// Which role-body statements act on the consuming class: a plain expression
-// statement (a declaration stays where the role's methods can see it) that
-// names `::?CLASS`. Rakudo runs the whole body per composition; Air::Component
-// and Cromponent mix their meta role in with `::?CLASS.HOW does …`, which run
-// once on the ROLE left every class that composes them without its `.^`
-// methods (`.^add-cromponent-routes`).
-const std::vector<char>& Interpreter::roleClassStatements(const ClassDecl* cd) {
-    auto hit = roleClassStmts_.find(cd);
-    if (hit != roleClassStmts_.end()) return hit->second;
-    std::vector<char> mask(cd->body.size(), 0);
-    if (cd->isRole)
-        for (size_t i = 0; i < cd->body.size(); i++) {
-            const Stmt* st = cd->body[i].get();
-            if (!st || st->kind != NK::ExprStmt) continue;
-            const Expr* e = static_cast<const ExprStmt*>(st)->e.get();
-            const Expr* tgt = e && e->kind == NK::Assign ? static_cast<const Assign*>(e)->target.get() : e;
-            if (!tgt || (tgt->kind == NK::VarExpr && static_cast<const VarExpr*>(tgt)->declare)) continue;
-            NameScan ns; ns.stmt(st);
-            for (auto& r : ns.refs)
-                if (r.rfind("::?CLASS", 0) == 0) { mask[i] = 1; break; }
-        }
-    return roleClassStmts_[cd] = std::move(mask);
-}
-
-// …and their run for one class: for every role it composes (and the roles
-// those compose), in a scope of its own under the role body's, with `self`
-// the class — which is what the `::?CLASS` marker reads in a role. A role
-// constructed as itself (`Tabs.new`: here a role is its own pun) is the class,
-// and its own statements are among them.
-void Interpreter::runRoleClassStatements(ClassInfo* cls, const std::string& clsName) {
-    std::vector<ClassInfo*> roles;
-    std::set<const ClassDecl*> seen;
-    std::function<void(ClassInfo*)> walk = [&](ClassInfo* r) {
-        if (!r || !r->isRole) return;
-        if (r->decl && !seen.insert(r->decl).second) return;
-        roles.push_back(r);
-        walk(r->parent.get());
-        for (auto& p : r->extraParents) walk(p.get());
-        for (auto& c : r->composedRoles) walk(c.get());
-    };
-    if (cls->isRole) walk(cls);
-    for (auto& r : cls->composedRoles) walk(r.get());
-    if (cls->parent) walk(cls->parent.get());
-    for (auto& p : cls->extraParents) walk(p.get());
-    for (ClassInfo* r : roles) {
-        if (!r->decl) continue;
-        const std::vector<char>& mask = roleClassStatements(r->decl);
-        if (std::find(mask.begin(), mask.end(), 1) == mask.end()) continue;
-        const GenericRoleBody* g = genericRoleBody(r->decl);   // those run per parameterization
-        auto env = makeSlabShared<Env>();
-        env->parent = r->declEnv ? r->declEnv : global_;
-        roleClassSelf_.push_back(Value::typeObj(clsName));
-        env->selfSlot = &roleClassSelf_.back();
-        auto saved = tctx().cur;
-        tctx().cur = env;
-        struct Restore { ExecContext& t; std::shared_ptr<Env> s; std::shared_ptr<Env> e;
-            ~Restore() { t.cur = s; e->selfSlot = nullptr; } } restore{tctx(), saved, env};
-        for (size_t i = 0; i < mask.size() && i < r->decl->body.size(); i++)
-            if (mask[i] && !(g && i < g->generic.size() && g->generic[i]))
-                exec(r->decl->body[i].get());
-    }
-}
-
 // Rakudo's EXPORT_SYMBOL, for one package: `sym` goes in `pkg::EXPORT::TAG`
 // for each tag it names (DEFAULT when none) and ALL. Every package a symbol
 // is declared within gets it (recordPackageExports passes it outward), and a
@@ -7193,11 +7130,12 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
             // cache keys one; an argument without a stable identity is not.
             std::map<const ClassInfo*, ValueList> concArgv;
             std::map<std::string, std::shared_ptr<ClassInfo>> concSeen;
+            RolesForClass forClass;   // the roles whose body runs for this class (RoleBodyPerClass.cpp)
             auto concretizeOccurrence = [&](const std::shared_ptr<ClassInfo>& role, const std::string& written,
                                             size_t k) -> std::shared_ptr<ClassInfo> {
                 if ((cd->isRole && !cd->roleParams.empty()) || !role || !role->isRole || !role->decl ||
                     role->decl->roleParams.empty())
-                    return role;
+                    return cd->isRole ? role : roleForClass(role, forClass);
                 ValueList argv;
                 size_t seen = 0;
                 try {
@@ -7221,6 +7159,7 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                     if (hit != concSeen.end()) return hit->second;
                 }
                 auto conc = concretizeRole(role, argv, role->declEnv);
+                if (!cd->isRole) conc = roleForClass(conc, forClass);
                 if (conc != role) concArgv[conc.get()] = std::move(argv);
                 if (!key.empty()) concSeen[key] = conc;
                 return conc;
@@ -8891,11 +8830,18 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
                 // (and a role's statements on its consuming class wait for one:
                 // runRoleClassStatements)
                 const std::vector<char>* forClass = cd->isRole ? &roleClassStatements(cd) : nullptr;
+                // …and what it DECLARES by `::?CLASS` is each class's own
+                // (roleForClass). It runs here as well, for a role used as itself,
+                // where it may well fail: the role is not the class it asks about
+                const GenericRoleBody* perClass = classRoleBody(cd);
                 try {
                     for (size_t bi = 0; bi < cd->body.size(); bi++) {
                         if (forClass && bi < forClass->size() && (*forClass)[bi]) continue;
                         if (!grb || bi >= grb->generic.size() || !grb->generic[bi] ||
-                            (cd->body[bi] && cd->body[bi]->kind == NK::SubDecl)) exec(cd->body[bi].get());
+                            (cd->body[bi] && cd->body[bi]->kind == NK::SubDecl)) {
+                            if (!perClass || !perClass->generic[bi]) exec(cd->body[bi].get());
+                            else try { exec(cd->body[bi].get()); } catch (RakuError&) {}
+                        }
                     }
                 }
                 catch (...) { tctx().cur = saved; tctx().pkgPrefix = savedPrefix; throw; }

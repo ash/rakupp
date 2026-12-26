@@ -1,0 +1,76 @@
+# `role R { my $n = ::?CLASS.^name; method n { $n } }`: what a role's body
+# declares by the class that composes it is that class's own.
+=== each-class-its-own
+role R { my $n = ::?CLASS.^name; method n { $n } }; class C does R { }; class D does R { }; say C.n, D.n, C.n
+=== through-another-variable
+role R { my $n = ::?CLASS.^name; my $m = "<$n>"; method n { $m } }; class C does R { }; class D does R { }; say C.n, D.n, C.n
+=== a-counter-beside-it
+role R { my $n = ::?CLASS.^name; my $c = 0; method n { $n ~ ++$c } }; class C does R { }; class D does R { }; say C.n, D.n, C.n
+=== a-sub-of-the-body
+role R { my $n = ::?CLASS.^name; my sub f { $n }; method n { f } }; class C does R { }; class D does R { }; say C.n, D.n
+=== named-in-the-sub
+role R { my sub f { ::?CLASS.^name }; method n { f } }; class C does R { }; class D does R { }; say C.n, D.n
+=== multis
+role R { my $n = ::?CLASS.^name; multi method n(Int) { $n ~ "i" }; multi method n(Str) { $n ~ "s" } }; class C does R { }; class D does R { }; say C.n(1), D.n("a")
+=== an-attribute-s-default
+role R { my $n = ::?CLASS.^name; has $.x = $n }; class C does R { }; class D does R { }; say C.new.x, D.new.x
+=== a-private-method
+role R { my $n = ::?CLASS.^name; method !p { $n }; method n { self!p } }; class C does R { }; class D does R { }; say C.n, D.n
+=== anonymous-class-and-the-role-itself
+role R { my $n = ::?CLASS.^name; method n { $n } }; say (class :: does R { }).n.chars > 0; say R.new.n
+=== mixed-into-a-value
+role R { my $n = ::?CLASS.^name; method n { $n } }; my $x = 5 but R; say $x.n
+=== mixed-into-an-object
+role R { my $n = ::?CLASS.^name; method n { $n } }; class A { }; my $x = A.new; $x does R; say $x.n; say (A.new but R).n; say (A but R).n
+=== with-a-parameter
+role R[$p] { my $n = ::?CLASS.^name; method n { $n ~ $p } }; class C does R[1] { }; class D does R[1] { }; say C.n, D.n
+=== with-a-parameter-in-it
+role R[$p] { my $n = ::?CLASS.^name ~ $p; my $q = $p x 2; method n { $n ~ $q } }; class C does R[1] { }; class D does R[2] { }; say C.n, D.n
+=== a-role-that-does-it
+role R { my $n = ::?CLASS.^name; method n { $n } }; role S does R { }; class C does S { }; class D does S { }; say C.n, D.n
+=== two-roles-that-do-it
+role R { my $n = ::?CLASS.^name; method n { $n } }; role A does R { }; role B does R { }; class C does A does B { }; class D does B does A { }; say C.n, D.n
+=== a-second-role
+role R { my $n = ::?CLASS.^name; method n { $n } }; role S { method s { 1 } }; class C does S does R { }; class D is Hash does S does R { }; say C.n, D.n, C.s
+=== a-subclass
+role R { my $n = ::?CLASS.^name; method n { $n } }; class C does R { }; class D is C { }; class E is C does R { }; say D.n, E.n, C.n
+=== a-hash-it-fills
+role R { my %h; my $n = (%h{::?CLASS.^name} = 1); method n { %h.keys.sort } }; class C does R { }; class D does R { }; say C.n; say D.n
+=== assigned-later
+role R { my $n; $n = ::?CLASS.^name; method n { $n } }; class C does R { }; class D does R { }; say C.n, D.n
+=== qualified-call
+role R { my $n = ::?CLASS.^name; method n { $n } }; class C does R { method n { "own" ~ self.R::n } }; say C.n
+=== written-by-a-method
+role R { my $n = ::?CLASS.^name; method n { $n }; method set($v) { $n = $v } }; class C does R { }; class D does R { }; C.set(5); say C.n, D.n
+=== the-type-itself
+role R { my $n = ::?CLASS; method n { $n } }; class C does R { }; say C.n === C; say C ~~ R; say C.^roles; say C.new.does(R)
+=== a-token
+role R { my $w = ::?CLASS.^name.chars; token t { <{ "a" x $w }> }; }; grammar GG does R { token TOP { <t> } }; say GG.parse("aa")
+=== tweak
+role R { my $n = ::?CLASS.^name; submethod TWEAK { say $n } }; class C does R { }; class D does R { }; C.new; D.new
+=== state
+role R { my $n = ::?CLASS.^name; method n { state $s = $n; $s } }; class C does R { }; class D does R { }; say C.n, D.n
+=== a-required-method
+role R { my $n = ::?CLASS.^name; method n { $n }; method m { ... } }; class C does R { method m { 1 } }; say C.n, C.m
+=== imported-and-nested
+module M { role R is export { my $n = ::?CLASS.^name; method n { $n } } }; import M; class C does R { }; package P { class Q does R { } }; say C.n, P::Q.n
+=== in-a-loop
+for 1..2 -> $i { role R { my $n = ::?CLASS.^name; method n { $n ~ $i } }; my class C does R { }; say C.n }
+=== bound-and-a-closure
+role R { my $n = ::?CLASS.^name; my $m := $n; my &f = { $n }; method n { $m ~ f() } }; class C does R { }; class D does R { }; say C.n, D.n
+=== typed-and-a-constant
+role R { my Str $n = ::?CLASS.^name; my constant K = 3; method n { $n ~ K } }; class C does R { }; say C.n
+=== dollar-class
+role R { my $n = $?CLASS.^name; method n { $n } }; class C does R { }; say C.n
+=== dollar-class-in-a-method
+role R { method n { $?CLASS.^name } }; class C does R { }; say C.n
+=== the-class-s-attributes
+role R { my @a = ::?CLASS.^attributes.map(*.name); method n() { @a } }; class C does R { has $.x; has $.y }; class D does R { }; say C.n; say D.n
+=== a-list-declaration
+role R { my ($a, $b) = ::?CLASS.^name, 2; method n { "$a$b" } }; class C does R { }; class D does R { }; say C.n, D.n
+=== every-variable-of-the-body
+role R { my $n = ::?CLASS.^name; my constant K = [1]; my @l = 1, 2; method n { @l.push(9); $n ~ K ~ @l } }; class C does R { }; class D does R { }; say C.n, D.n, C.n
+=== types-in-the-body
+role R { my $n = ::?CLASS.^name; my class In { method v { 4 } }; my enum E <a b>; method n { $n ~ In.v ~ b } }; class C does R { }; say C.n
+=== an-expression-alone
+role M { method hi { "hi" } }; role R { ::?CLASS.HOW does M; my $n = ::?CLASS.^name; method n { $n } }; class C does R { }; class D does R { }; say C.HOW.hi; say D.n

@@ -2964,6 +2964,19 @@ public:
     std::deque<Value> roleClassSelf_;   // the `self` each such run reads ::?CLASS from
     std::set<const ClassInfo*> rolePunsRun_; // roles constructed as their own pun, statements run
     const GenericRoleBody* genericRoleBody(const ClassDecl* cd);
+    void scanRoleBody(const ClassDecl* cd, GenericRoleBody& g, bool byClass);
+    void runRoleStatements(const std::shared_ptr<Env>& env, ClassInfo* role, const GenericRoleBody& g);
+    // The same for `::?CLASS`: a role body's declarations made per composing
+    // class (RoleBodyPerClass.cpp)
+    struct RolesForClass {
+        std::map<const ClassInfo*, std::shared_ptr<ClassInfo>> roles;
+        std::map<Env*, std::shared_ptr<Env>> scopes;
+    };
+    std::map<const ClassDecl*, GenericRoleBody> classRoleBodies_;
+    const GenericRoleBody* classRoleBody(const ClassDecl* cd);
+    std::shared_ptr<ClassInfo> roleForClass(const std::shared_ptr<ClassInfo>& role, RolesForClass& done);
+    void recloseOver(ClassInfo* c, const std::map<Env*, std::shared_ptr<Env>>& scopes);
+    void runRolesForClass(ClassInfo* cls, const std::string& clsName);
     // Runs `role`'s generic statements for the parameterization `conc`, whose
     // roleParamBindings are already bound. Makes conc->declEnv that scope.
     // Answers false when the role has none.
