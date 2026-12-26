@@ -31,3 +31,13 @@ my %o := <a bb cc>.classify(*.chars); say Map.new(%o).sort(*.key).raku; say %o.H
 my %o{Int} = 5 => 'x'; my %h = %o.pairs; say %h.keys[0].^name; my %p; %p.push: %o.pairs; say %p.keys[0].^name; say %o.pairs.Map.keys[0].^name; say Hash.new(%o).keys[0].^name; say Map.new(|%o.pairs).keys[0].^name; say %o.Map.pairs[0].key.^name; my %a; %a.append: %o; say %a.keys[0].^name;
 === a-pair-as-a-value
 my %o{Int} = 5 => (1 => 2); my %h = %o; say %h.raku; my %g = a => (1 => 2); say %g<a>.key.^name; say Map.new(%o).raku; say %o.pairs.Map.raku;
+=== filled-an-element-at-a-time
+my %a{Date}; %a{Date.new("2025-04-20")} = 1; my %b = %a; say %b.keys.raku; say %b<2025-04-20>; my $d = Date.new("2025-04-20"); my %c{Date} = %a; say %c{$d}; say %c.keys[0].^name
+=== an-element-at-a-time-by-every-way-in
+my %a{Date}; %a{Date.new("2025-04-20")} = 1; for { my %b = %a; %b }(), Hash.new(%a), %a.Map, hash(%a), Map.new(%a), %a.Hash, %a.pairs.hash, %(%a.pairs) -> $x { say $x.^name, " ", $x.keys.map(*.raku) }; my %c; %c.push(%a); say %c.keys.raku; my %m is Map = %a; say %m.keys.raku; my %q = x => 1, %a; say %q.keys.sort.raku
+=== an-element-at-a-time-into-a-composer
+my %a{Date}; %a{Date.new("2025-04-20")} = 1; my $h = { %a }; say $h.keys.raku; my $g = { %a, x => 2 }; say $g.keys.sort.raku; my %z = |%a; say %z.keys.raku; sub f(%h) { my %n = %h; %n.keys.raku }; say f(%a)
+=== an-object-with-a-str-of-its-own
+class P { has $.n; method Str { "P$!n" } }; my %a{P}; %a{P.new(n => 1)} = 1; my %b = %a; say %b.keys; my %c{IO::Path}; %c{"x/y".IO} = 2; my %d = %c; say %d.keys; my %f = %a.pairs; say %f.keys
+=== scalar-keys-an-element-at-a-time
+my %a{Any}; %a{$_} = 1 for Date.new("2025-04-20"), 1, 1.5, "s", 2i, True, v1.2, DateTime.new("2025-04-20T00:00:00Z"), Duration.new(3), Order::Less, 10**30, 1e3; my %b = %a; .say for %b.keys.sort

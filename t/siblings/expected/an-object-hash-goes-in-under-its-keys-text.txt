@@ -80,3 +80,47 @@
 | Map.new(("5" => 1 => 2))
 | Map.new(("5" => 1 => 2))
 [exit 0]
+=== filled-an-element-at-a-time
+| ("2025-04-20",).Seq
+| 1
+| 1
+| Date
+[exit 0]
+=== an-element-at-a-time-by-every-way-in
+| Hash ("2025-04-20")
+| Hash ("2025-04-20")
+| Map ("2025-04-20")
+| Hash ("2025-04-20")
+| Map ("2025-04-20")
+| Hash[Any,Date] (Date.new(2025,4,20))
+| Hash ("2025-04-20")
+| Hash ("2025-04-20")
+| ("2025-04-20",).Seq
+| ("2025-04-20",).Seq
+| ("2025-04-20", "x").Seq
+[exit 0]
+=== an-element-at-a-time-into-a-composer
+| ("2025-04-20",).Seq
+| ("2025-04-20", "x").Seq
+| ("2025-04-20",).Seq
+| ("2025-04-20",).Seq
+[exit 0]
+=== an-object-with-a-str-of-its-own
+| (P1)
+| (x/y)
+| (P1)
+[exit 0]
+=== scalar-keys-an-element-at-a-time
+| 0+2i
+| 1
+| 1.2
+| 1.5
+| 1000
+| 1000000000000000000000000000000
+| 2025-04-20
+| 2025-04-20T00:00:00Z
+| 3
+| Less
+| True
+| s
+[exit 0]

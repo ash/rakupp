@@ -30510,7 +30510,8 @@ Value Interpreter::eval(Expr* e) {
                 if (v.t == VT::Array) { for (auto& x : *v.arr()) items.arr()->push_back(x); }
                 // `{ a => 1, %more }` — a hash operand spreads its pairs into the literal
                 // (but NOT a typed/kind hash — Set/Bag/Map keep their identity as a value)
-                else if (v.t == VT::Hash && v.hash() && v.hashKind.empty()) { for (auto& kv : *v.hash()) items.arr()->push_back(Value::pair(kv.first, kv.second)); }
+                // (an OBJECT hash's under the Str of each key: this composes a plain one)
+                else if (v.t == VT::Hash && v.hash() && v.hashKind.empty()) { if (v.objKeyed) { Value h = Value::makeHash(); mergeHash(h, v); v = h; } for (auto& kv : *v.hash()) items.arr()->push_back(Value::pair(kv.first, kv.second)); }
                 else items.arr()->push_back(v);
             }
             return coerceHash(items, /*store=*/true);   // `%(1, 2, 3)` is the odd-number error

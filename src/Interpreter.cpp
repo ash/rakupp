@@ -4637,11 +4637,18 @@ static void itemizeHashValues(Value& h) {
             e.itemized = true;
     }
 }
+// The Str a key is in a plain hash: an object's own `.Str`, and a type object's
+// is the empty one
+static std::string plainKeyText(const Value& k) {
+    std::string own;
+    if (g_userStr && g_userStr(k, own)) return own;
+    return k.t == VT::Any || k.t == VT::Type ? std::string() : k.toStr();
+}
 // A pair that came out of an object hash has the identity of its key for `s`
 std::string pairKeyText(const Value& p) {
     if (p.hasPairKey() && std::string_view(p.s.str()).find_first_of("|(<") != std::string_view::npos) {   // (every identity has one)
         const Value k = p.pairKeyV();
-        if (k.t != VT::Str && p.s == objHashIndex(k)) return k.toStr();
+        if (k.t == VT::Object || (k.t != VT::Str && p.s == objHashIndex(k))) return plainKeyText(k);
     }
     return p.s.copyText();
 }
@@ -4660,7 +4667,7 @@ void mergeHash(Value& plain, const Value& from) {
     for (auto& kv : *from.hash()) {
         if (!from.objKeyed) { to[kv.first] = kv.second; continue; }
         Value val = kv.second;
-        std::string k = val.hasPairKey() ? val.nonStrKey().toStr() : kv.first;
+        std::string k = plainKeyText(hashEntryKey(from, kv.first, val));   // (the hash or the value remembers it)
         val.pairKeyRawM().reset();
         to[k] = std::move(val);
     }
