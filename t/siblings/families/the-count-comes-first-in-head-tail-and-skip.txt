@@ -1,0 +1,17 @@
+# `head(2)` answered 2: the only argument was taken for the values. It is the
+# count, as in `head(2, 5, 6)`, so the answer is an empty Seq. And `skip`, a
+# routine of the language and not only of Test, was undeclared without `use Test`.
+=== no-values
+say head(2).raku; say tail(2).raku; say skip(2).raku; say head("0").raku
+=== values
+say head(2,5).raku; say tail(1,5,6).raku; say skip(1,5,6).raku
+=== a-list
+say head(2,(1,2,3)).raku; say tail(2,(1,2,3)).raku; say skip(2,(1,2,3)).raku; say head(5, 1..3).raku
+=== two-lists
+say head(2,[1,2,3],[4]).raku; say skip(1,[1,2,3],[4]).raku
+=== from-the-end
+say head(*-1,(1,2,3)).raku; say tail(*-1,(1,2,3)).raku; say skip(*,1).raku; say skip(*-1,(1,2,3)).raku
+=== an-array
+my @a = 1..5; say head(2, @a).raku; say tail(2, @a).raku; say skip(2, @a).raku
+=== with-test
+use Test; skip "why"; skip "why", 2; done-testing

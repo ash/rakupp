@@ -381,8 +381,8 @@ const char* gatedModuleOf(const std::string& n) {
     static const std::set<std::string> test = {
         "plan", "done-testing", "ok", "nok", "is", "isnt", "is-approx", "cmp-ok", "like", "unlike",
         "isa-ok", "does-ok", "can-ok", "use-ok", "dies-ok", "lives-ok", "eval-dies-ok", "eval-lives-ok",
-        "throws-like", "fails-like", "is-deeply", "diag", "skip", "skip-rest", "todo", "pass", "flunk",
-        "subtest", "bail-out"};
+        "throws-like", "fails-like", "is-deeply", "diag", "skip-rest", "todo", "pass", "flunk",
+        "subtest", "bail-out"};   // (not `skip`: the list routine of that name needs no module)
     static const std::set<std::string> nativeCall = {
         "nativecast", "cglobal", "nativesizeof", "explicitly-manage", "refresh"};
     return test.count(n) ? "Test" : nativeCall.count(n) ? "NativeCall" : nullptr;

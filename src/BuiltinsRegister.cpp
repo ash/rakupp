@@ -3109,11 +3109,10 @@ void Interpreter::registerBuiltinsPart2() {
             return I.methodCall(inv, nm, rest);
         };
     // head/tail sub forms take the count FIRST: head(5, @list) → @list.head(5);
-    // the one-arg form is the method with no count (first/last element).
+    // the count is REQUIRED, so `head(2)` is the head of no values: an empty Seq.
     for (auto nm : {"head", "tail"})
         B[nm] = [nm](Interpreter& I, ValueList& a) -> Value {
             if (a.empty()) return Value::nil();
-            if (a.size() == 1) { ValueList none; return I.methodCall(a[0], nm, none); }
             Value n = a[0];
             ValueList rest(a.begin() + 1, a.end());
             ValueList ma{n}; return I.methodCall(slurpyValues(rest), nm, ma);
@@ -3136,8 +3135,10 @@ void Interpreter::registerBuiltinsPart2() {
         B["skip"] = [testSkip](Interpreter& I, ValueList& a) -> Value {
             // (`skip 2, 'reason'` — a lone STRING after the number — is Test's, with
             // its arguments backwards: it dies rather than skipping a list)
+            // (…and a count alone is the list form, of no values, unless Test is in scope)
             const bool listForm =
-                a.size() >= 2 && !(a.size() == 2 && a[1].t == VT::Str) &&
+                (a.size() >= 2 ? !(a.size() == 2 && a[1].t == VT::Str)
+                               : a.size() == 1 && !(I.tctx().cur && I.tctx().cur->find("\x01import:Test"))) &&
                 (a[0].t == VT::Int || a[0].t == VT::Num || a[0].t == VT::Rat ||
                  a[0].t == VT::Whatever || a[0].t == VT::Code);
             if (!listForm) return testSkip(I, a);
