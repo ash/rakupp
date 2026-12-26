@@ -3880,6 +3880,7 @@ Value Interpreter::rtNameTerm(const std::string& n) {
     // (`G.parse($s, :actions(A))` in a native routine): built now, as the
     // NameTerm eval builds it — the stub type object had no methods
     if (!classes_.count(n)) materializePendingType(n);
+    if (Value member; enumMemberThrough(n, member)) return member;
     return Value::typeObj(n);
 }
 // A site of a core type name the program binds nowhere (Codegen::stableNameTerm)

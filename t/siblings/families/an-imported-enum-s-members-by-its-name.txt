@@ -1,0 +1,33 @@
+# `EType::Holiday` of an enum that came with a module was no such symbol, and
+# `EType::<Holiday>` was undefined: the importer has the type and the bare names,
+# but no name `EType::Holiday` of its own. (Broken since the 5.5 releases.)
+=== a-member
+#?args -I ../lib
+use Ev; say EType::Holiday; say EType::Birth.value; say Holiday
+=== by-subscript
+#?args -I ../lib
+use Ev; say EType::<Holiday>; say EType::<Birth>.^name
+=== a-full-name
+#?args -I ../lib
+use Ev; say Ev::EType::Holiday; my EType $x = EType::Birth; say $x
+=== a-default-and-a-match
+#?args -I ../lib
+use Ev; sub f(EType :$e = EType::Birth) { $e }; say f; say f(e => EType::Holiday); given Holiday { when EType::Birth { say 1 }; when EType::Holiday { say 2 } }
+=== the-same-value
+#?args -I ../lib
+use Ev; say EType::Holiday === Holiday; say EType::Holiday ~~ EType; say EType::Holiday + 1; say EType::Unknown.so
+=== in-a-routine-and-a-class
+#?args -I ../lib
+use Ev; class C { has EType $.t = EType::Holiday; method m { EType::Birth } }; say C.new.t; say C.new.m; sub s { EType::Holiday }; say s
+=== string-values
+#?args -I ../lib
+use Ev; say Tone::High; say Tone::High.value; say Tone::Low eq "l"
+=== no-such-member
+#?args -I ../lib
+use Ev; say (try EVAL "EType::Nope").defined; say EType::<Nope>.defined
+=== a-class-s-enum
+#?args -I ../lib
+class C { enum K is export (P => 1, Q => 2); our enum L (R => 1) }; say C::K::P; say C::P; say C::L::R; import C; say K::P; say P
+=== a-package-s-enum
+#?args -I ../lib
+package Q { enum K is export <P Z> }; import Q; say K::Z; say Q::K::Z

@@ -5405,6 +5405,29 @@ const Value* Interpreter::enumMemberNamed(const std::string& type, const std::st
     return coreEnumValueRef(type + "::" + key);
 }
 
+// `E::Member` where E is an enum this scope was GIVEN: a module's importer has
+// the type object and the bare members, not a name for each `E::Member`, and
+// the enum's own names are its module's. The type object lists its members.
+bool enumMemberThrough(const std::string& name, Value& out) {
+    const size_t at = name.rfind("::");
+    if (at == std::string::npos || at == 0 || !g_revInterp || !g_revInterp->tctx().cur) return false;
+    const Value* e = g_revInterp->tctx().cur->find(name.substr(0, at));
+    if (!e || !isEnumTypeObject(*e)) return false;
+    const std::string key = name.substr(at + 2), type = std::string(e->enumType().str());
+    long long idx = 0;
+    for (auto& p : *e->arr()) {
+        if (p.t != VT::Pair || p.s.str() != key) { idx++; continue; }
+        if (const Value* m = g_revInterp->enumMemberNamed(type, key)) { out = *m; return true; }
+        const Value val = p.pairVal() ? *p.pairVal() : Value::integer(idx);
+        if (val.t == VT::Int && val.big()) { out = val; out.setEnumName(key); }
+        else out = Value::enumVal(key, val.t == VT::Int ? val.toInt() : idx);
+        if (val.t != VT::Int) out.setPairVal(makePayload<Value>(val));   // (as declareEnum makes it)
+        out.setEnumType(type);
+        return true;
+    }
+    return false;
+}
+
 // A method on an enum's TYPE OBJECT that is not Enumeration's own (`.keys`,
 // `.pairs`, `.pick`… read the members, in MethodCallPart2.cpp): it is Any's
 // on a type object, as in Rakudo. Empty when the method is not one of these.

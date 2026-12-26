@@ -1,0 +1,27 @@
+=== a-member
+[exit 1 X::CompUnit::UnsatisfiedDependency]
+=== by-subscript
+[exit 1 X::CompUnit::UnsatisfiedDependency]
+=== a-full-name
+[exit 1 X::CompUnit::UnsatisfiedDependency]
+=== a-default-and-a-match
+[exit 1 X::CompUnit::UnsatisfiedDependency]
+=== the-same-value
+[exit 1 X::CompUnit::UnsatisfiedDependency]
+=== in-a-routine-and-a-class
+[exit 1 X::CompUnit::UnsatisfiedDependency]
+=== string-values
+[exit 1 X::CompUnit::UnsatisfiedDependency]
+=== no-such-member
+[exit 1 X::CompUnit::UnsatisfiedDependency]
+=== a-class-s-enum
+| P
+| P
+| R
+| P
+| P
+[exit 0]
+=== a-package-s-enum
+| Z
+| Z
+[exit 0]

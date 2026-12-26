@@ -29781,6 +29781,7 @@ struct RatLitParts {
                 if ((opEq(n, "Format") || opEq(n, "Formatter") || opEq(n, "Formatter::Syntax")) && !sixE())
                     throw RakuError{Value::typeObj("X::Undeclared::Symbols"),
                                     "Undeclared name '" + n + "' (it arrived with 6.e)"};
+                if (Value member; !known && enumMemberThrough(n, member)) return member;
                 if (!known) {
                     // Known PARSE gaps stay lenient: constructs the parser does
                     // not yet understand leak their keyword as a bare term, and
@@ -31049,6 +31050,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
                 if (sit != it->second->end()) return sit->second;
             }
         }
+        if (Value member; enumMemberThrough(nm, member)) return member;   // `E::<Member>` of an imported enum
         return Value::any(); // an unset slot is undefined, not an error
     }
     // An ATTRIBUTE (`$!x`, `@.y`) is answered here, ahead of the hundred-odd

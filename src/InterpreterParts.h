@@ -800,6 +800,7 @@ Value coerceArrayBare(const Value& v, bool nativeTarget = false, bool storeNil =
 Value coerceHash(const Value& v, bool store = false, bool objKeyed = false);
 Value pairPlainValue(const Value& pair);           // …and its value there
 std::string pairKeyText(const Value& pair);       // the Str a pair's key is in a plain hash (Interpreter.cpp)
+bool enumMemberThrough(const std::string& name, Value& out);   // `E::Member` by what E is here (InterpreterCalls.cpp)
 void mergeHash(Value& plain, const Value& from);   // `from`'s entries into a hash with Str keys (Interpreter.cpp)
 extern Interpreter* g_cbInterp;
 
