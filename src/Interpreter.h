@@ -7173,6 +7173,7 @@ inline Value rtListItself(Value v) {
     return RAKUPP_UNLIKELY(v.t == VT::Array && v.isList && v.s == "Seq") ? rtSeqAsList(*rtCbInterp(), std::move(v)) : v;
 }
 bool isJunction(const Value& v);   // (InterpreterCore.cpp)
+bool rtSigilFits(const Value& av, char sigil);   // may an untyped `@`/`%`/`&` parameter take it?
 inline Value rtForList(const Value& v) {
     if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil ||   // (`for Nil { }` runs once, as interpreted)
         RAKUPP_UNLIKELY(v.t == VT::Array && !v.enumName().empty() && isJunction(v)))        // (…and over a junction, which is one value)

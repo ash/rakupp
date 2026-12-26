@@ -9244,9 +9244,9 @@ static bool spreadsToPairs(const Value& e) {
 // its own Scalar container: `f([[1,2],[3,4]])` binds two Arrays, not four
 // Ints, while `f((1,(2,3)))` binds three Ints. A SLIP flattens even when
 // itemized — that is the whole of what a Slip is for. Every other itemized
-// value is left whole.
+// value is left whole, and so is a JUNCTION, whose eigenstates are not elements.
 void slurpySpread(const Value& x, ValueList& out) {
-    if (!(isSlipValue(x) || spreadsToPairs(x) || (!x.itemized && (x.t == VT::Array || x.t == VT::Range)))) {
+    if (isJunction(x) || !(isSlipValue(x) || spreadsToPairs(x) || (!x.itemized && (x.t == VT::Array || x.t == VT::Range)))) {
         out.push_back(x);
         return;
     }
@@ -9273,7 +9273,7 @@ void slurpySpread(const Value& x, ValueList& out) {
         const bool containers = !v.isList && !isSlipValue(v);
         for (auto& e : *v.arr()) {                   // one level, then decide
             if (!containers && (isSlipValue(e) || spreadsToPairs(e) ||
-                                (!e.itemized && (e.t == VT::Range || (e.t == VT::Array && e.arr())))))
+                                (!e.itemized && (e.t == VT::Range || (e.t == VT::Array && e.arr() && !isJunction(e))))))
                 spread(e);
             else out.push_back(e);
         }
@@ -9286,7 +9286,8 @@ void slurpySpread(const Value& x, ValueList& out) {
 // iterating is not flattening — and a lone Hash its Pairs. Anything else, or
 // more than one argument, binds as it came.
 bool slurpyLoneIterable(const Value& x) {
-    return isSlipValue(x) || spreadsToPairs(x) || (!x.itemized && (x.t == VT::Array || x.t == VT::Range));
+    return isSlipValue(x) || spreadsToPairs(x) ||
+           (!x.itemized && ((x.t == VT::Array && !isJunction(x)) || x.t == VT::Range));   // (a junction is one value)
 }
 void slurpyLoneElements(const Value& only, ValueList& out) {
     forceLazy(only);   // a gather: its elements

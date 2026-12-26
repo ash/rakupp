@@ -41,4 +41,42 @@ std::string autothreadMask(const std::vector<Param>& ps, bool block) {
     return mask ? std::to_string(mask) + "ULL" : std::string();
 }
 
+// A multi threads the DISPATCH: each eigenstate picks its own candidate
+// (`f(1|"x")` beside `multi f(Int)` and `multi f(Str)`). "" when some candidate
+// takes every junction whole, else the statement that does it.
+std::string multiAutothread(const std::vector<SubDecl*>& cands, const std::string& fn) {
+    uint64_t mask = 0, whole = 0;
+    for (const SubDecl* c : cands) {
+        unsigned pos = 0;
+        for (const Param& p : c->params) {
+            if (p.named || p.invocant) continue;
+            if (pos >= 64) break;
+            if (p.slurpy) { whole |= ~uint64_t(0) << pos; break; }
+            (takesJunctionWhole(p, false) && !isNativeTypeName(p.type) ? whole : mask) |= uint64_t(1) << pos;
+            pos++;
+        }
+    }
+    mask &= ~whole;
+    if (!mask) return std::string();
+    const std::string m = std::to_string(mask) + "ULL";
+    return "if (rtJunctionArg(__a, " + m + ")) return rtAutothread(__a, " + m +
+           ", [&](ValueList& __t) { return " + fn + "(__t); }); ";
+}
+
+// An untyped `@`, `%` or `&` parameter is a guard too: without one, the `@n` of
+// `multi method m(@n)` took `.m(5)` from the `Int $n` declared after it.
+std::string multiSigilGuard(const Param& p, const std::string& arg) {
+    if (!p.type.empty() || (p.sigil != '@' && p.sigil != '%' && p.sigil != '&')) return std::string();
+    return " && rtSigilFits(" + arg + ", '" + std::string(1, p.sigil) + "')";
+}
+
+// Could this candidate's guard let a junction by? The threading goes in front
+// of the first that could, so a call the typed ones take pays nothing for it.
+bool multiCandLoose(const SubDecl& c) {
+    for (const Param& p : c.params)
+        if (!p.named && !p.litVal && p.type != "Int" && p.type != "Str" && p.type != "Num" && p.type != "Rat" && p.type != "Bool")
+            return true;
+    return false;
+}
+
 } // namespace rakupp

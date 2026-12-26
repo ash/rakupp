@@ -1,0 +1,46 @@
+=== beside-an-array-candidate
+| any("int1", "int2")
+| any("int1", "int2")
+[exit 0]
+=== declared-the-other-way-round
+| any("int1", "int2")
+[exit 0]
+=== through-a-proto-with-a-named-argument
+| any("int1True", "int2True")
+[exit 0]
+=== beside-a-hash-or-a-block
+| any("int1", "int2")
+[exit 0]
+=== each-part-its-own-candidate
+| all("int1", "strx", "arr")
+[exit 0]
+=== a-type-an-array-passes-for
+| any("int1", "int2")
+| any("int", "int")
+| any("int", "int")
+[exit 0]
+=== a-mu-candidate-takes-it-whole
+| "mu Junction"
+[exit 0]
+=== an-untyped-candidate
+| any("any Int", "any Int")
+[exit 0]
+=== parts-that-are-lists
+| any("big", "arr")
+[exit 0]
+=== nested
+| any("int1", all("int2", "int3"))
+[exit 0]
+=== one-candidate
+| any(10, 20)
+| (any(10, 20),).Seq
+[exit 0]
+=== a-method
+| any("int1", "int2")
+[exit 0]
+=== a-literal-candidate
+| any("zero", "int3")
+[exit 0]
+=== two-junctions
+| all(any("1-3", "2-3"), any("1-4", "2-4"))
+[exit 0]

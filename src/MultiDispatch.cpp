@@ -304,9 +304,11 @@ Value Interpreter::multiSubStep(MultiChain& ch, ValueList as) {
             return Value::nil();
         }
         // no candidate takes the Junction itself — autothread over it
-        // (recursively, so `mstest(1&2 | 3)` threads down to the leaves)
+        // (recursively, so `mstest(1&2 | 3)` threads down to the leaves), an
+        // all/none one before an any/one, whatever its position
+        for (int pass = 0; pass < 2; pass++)
         for (size_t ai = 0; ai < as.size(); ai++) {
-            if (!isJunction(as[ai])) continue;
+            if (!isJunction(as[ai]) || (pass == 0) != (as[ai].enumName() == "all" || as[ai].enumName() == "none")) continue;
             Value out = Value::array(); out.setEnumName(as[ai].enumName());
             for (auto& e : *as[ai].arr()) {
                 ValueList a2 = as; a2[ai] = e;

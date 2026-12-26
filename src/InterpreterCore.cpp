@@ -6945,6 +6945,12 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         // down already knew the type relation; only the bind did not.)
         if (p->sigil == '$' && (p->type.empty() || p->type == "Any") &&
             !p->coerce && !p->subSig && !p->litVal && isJunction(pos[i])) return -1;
+        // …nor to an `@`, `%` or `&` parameter, nor to a type its array of
+        // eigenstates happens to pass for (Positional, Iterable, List, Array,
+        // Cool): `multi f(@n)` beside `multi f(Int $n)` died on `f(1|2)`.
+        if (RAKUPP_UNLIKELY(pos[i].t == VT::Array && !pos[i].enumName().empty()) && isJunction(pos[i]) &&
+            (p->sigil != '$' || (!p->type.empty() && p->type != "Mu" && p->type != "Junction" &&
+                                 !p->coerce && typeMatchesArg(pos[i], p->type)))) return -1;
         if (p->litVal) { // literal parameter: arg must equal the literal
             if (assume) {   // (an outcome the dispatch cache knows)
                 if (!((assume->bits >> assume->next++) & 1) || !literalKindFits(*p, pos[i])) return -1;
@@ -7184,12 +7190,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         else if ((p->sigil == '@' || p->sigil == '%') &&
                  (p->type.empty() || p->type == "Any" || p->type == "Mu")) {
             const Value& av = pos[i];
-            bool ok = p->sigil == '@'
-                          ? (typeMatchesArg(av, "Positional") || av.t == VT::Range ||
-                             (av.t == VT::Type && (av.s == "Positional" || av.s == "Array" || av.s == "List")))
-                          : (typeMatchesArg(av, "Associative") || av.t == VT::Pair ||   // a Pair is Associative
-                             (av.t == VT::Type && (av.s == "Associative" || av.s == "Hash" || av.s == "Map")));
-            if (!ok) return -1;
+            if (!rtSigilFits(av, p->sigil)) return -1;
             // Outranks a coercion parameter, which scores 2 by accepting anything
             // convertible: `read(@paths)` must beat `read(IO() $path)` for a list.
             score += 6;
@@ -8657,6 +8658,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
                 seen++;
             }
             if (p && (p->type == "Mu" || p->type == "Junction" || p->slurpy || paramNativeKind(*p) != NatKind::None)) continue;
+            if (!p) continue;   // (one too many, or the implicit `*@_` holds it)
             // a subset OF Mu takes the junction whole too: its `where` sees it
             if (p && !p->type.empty()) {
                 std::string t = p->type; int guard = 0;
@@ -17524,6 +17526,19 @@ Value setCoerceOne(const std::string& op, const Value& v) {
     SetReps reps; auto w = setWeights(v, tier, reps);
     return setWrap(w, tier, keepsFlavour && isMutableQuantHash(v), reps);
 }
+// What an untyped `@`, `%` or `&` parameter takes: the interpreter's candidates
+// and a compiled dispatcher's guards ask the same question.
+bool rtSigilFits(const Value& av, char sigil) {
+    if (isJunction(av)) return false;
+    if (sigil == '@')
+        return typeMatchesArg(av, "Positional") || av.t == VT::Range ||
+               (av.t == VT::Type && (av.s == "Positional" || av.s == "Array" || av.s == "List"));
+    if (sigil == '%')
+        return typeMatchesArg(av, "Associative") || av.t == VT::Pair ||   // a Pair is Associative
+               (av.t == VT::Type && (av.s == "Associative" || av.s == "Hash" || av.s == "Map"));
+    return sigil != '&' || rtTypeMatch(av, "Callable");
+}
+
 bool isJunction(const Value& v) {
     return v.t == VT::Array && (v.enumName() == "any" || v.enumName() == "all" || v.enumName() == "one" || v.enumName() == "none");
 }

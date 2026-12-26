@@ -4456,7 +4456,7 @@ void Interpreter::runDestroyChain(const PRef<ObjectData>& od) {
 // Slip to splice, a lazy tail, shape, or a shared buffer takes the copying
 // path, whose semantics stay authoritative.
 Value rtArrayVal(Value&& v) {
-    if (v.t == VT::Nil || v.pk_ == PK::Packed || holdsSlip(v)) return rtArrayVal(static_cast<const Value&>(v));
+    if (v.t == VT::Nil || v.pk_ == PK::Packed || holdsSlip(v) || isJunction(v)) return rtArrayVal(static_cast<const Value&>(v));   // (a junction is one element)
     return coerceArrayTake(v, false, /*storeNil=*/true);   // (its buffer, when nothing else holds it)
 }
 bool isNativeScalarName(const std::string& t) {
@@ -4506,7 +4506,7 @@ static Value coerceArrayAs(const Value& v, bool nativeTarget, bool storeNil, boo
         Value r = Value::array(v.blobList()); r.isList = false; return r;
     }
     if (v.t == VT::Array) {
-        if (v.itemized) { // an itemized Array is ONE element: `my @row = @m[0]` is [[...],]
+        if (v.itemized || isJunction(v)) { // an itemized Array is ONE element: `my @row = @m[0]` is [[...],] (a junction too)
             Value r = Value::array(); r.arr()->push_back(v); return r;
         }
         if (v.ext()) { // a lazy seq stays lazy; a finite gather does not

@@ -289,6 +289,7 @@ static Value lazyArrayCopy(const Value& inv) {
 // 0 keeps `x` whole whatever it is, a negative count never runs out. An
 // element kept whole is not read at all (a gather inside stays unpulled).
 static void flatOneInto(const Value& x, bool ofArray, bool hammer, ValueList& out, long long levels = -1) {
+    if (isJunction(x)) { out.push_back(x); return; }   // one value: its eigenstates are not elements
     if (levels != 0 && (hammer || (!ofArray && !x.itemized))) {
         const long long below = levels < 0 ? -1 : levels - 1;
         if (x.t == VT::Array && x.arr()) {

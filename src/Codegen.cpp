@@ -37,7 +37,7 @@ const char* builtinRefusal(const std::string& name, bool inTopic); const char* c
 const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
 bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
-std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
+std::string autothreadMask(const std::vector<Param>& ps, bool block), multiAutothread(const std::vector<SubDecl*>& cands, const std::string& fn); bool multiCandLoose(const SubDecl& c); std::string multiSigilGuard(const Param& p, const std::string& arg);   // codegen/Autothread.cpp
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
 const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); bool isTopicVar(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e); bool codegenHasWhatever(Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container; codegen/Whatever.cpp: does `e` curry over a `*` it holds
@@ -9881,7 +9881,7 @@ struct Codegen {
                             guard += " && rtNatArg(rtPos(__a, " + std::to_string(pi) + "), '" + nk + "')";
                         else if (!pp.type.empty())
                             guard += " && rtTypeMatch(rtPos(__a, " + std::to_string(pi) + "), " + cesc(pp.type) + ")";
-                        pi++;
+                        guard += multiSigilGuard(pp, "rtPos(__a, " + std::to_string(pi) + ")"); pi++;
                     }
                     d += " if (" + guard + ") return " + methodCandFn(cd->name, kv.first, (int)k) + "(__a);";
                 }
@@ -10099,7 +10099,7 @@ struct Codegen {
         });
         if (std::string why = multiOrderRefusal(cands, {prog_}, natParamCount); !why.empty()) unsupported(why);
         line(0, "static Value " + mangleSub(name) + "(ValueList __a) {");
-        line(1, "size_t __n = rtPosCount(__a);");
+        line(1, "size_t __n = rtPosCount(__a);"); std::string thr = multiAutothread(cands, mangleSub(name));   // (a Junction threads the DISPATCH)
         for (SubDecl* c : cands) {
             // arity guard: required positionals set the floor; optional/default params
             // raise the ceiling; a slurpy removes the ceiling entirely
@@ -10137,9 +10137,9 @@ struct Codegen {
                     guard += std::string(" && (") + (fast ? "rtTypedFast(" + arg + ", " + fast + ") || " : "") +
                              "rtTypeMatch(" + arg + ", " + staticStr(t) + "))";
                 }
-                pi++;
+                guard += multiSigilGuard(p, arg); pi++;
             }
-            line(1, "if (" + guard + ") return " + mangleSub(name) + "__" + std::to_string(idx[c]) + "(__a);");
+            line(1, (multiCandLoose(*c) ? std::exchange(thr, {}) : std::string()) + "if (" + guard + ") return " + mangleSub(name) + "__" + std::to_string(idx[c]) + "(__a);");
         }
         std::vector<std::string> cs(cands.size());   // (declaration order, each carrying its signature)
         for (SubDecl* c : cands)
@@ -10147,7 +10147,7 @@ struct Codegen {
                                  std::to_string(idx[c]) + "(__c); })", c->params, name, c->retType, c->hadSig ? RSC_HADSIG : 0u);
         std::string cl;
         for (auto& c : cs) cl += (cl.empty() ? "" : ", ") + c;
-        line(1, "RT.rtMultiNoMatch(" + cesc(name) + ", ValueList{" + cl + "}, __a);");
+        line(1, thr + "RT.rtMultiNoMatch(" + cesc(name) + ", ValueList{" + cl + "}, __a);");
         line(0, "}");
     }
 };
