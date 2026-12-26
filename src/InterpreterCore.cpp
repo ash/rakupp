@@ -14285,7 +14285,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         Value proxy;
         if (substrRwProxyOf(a->value.get(), proxy)) {
             Value* lv = lvalue(a->target.get());
-            raceW(lv) = proxy;
+            slotStore(lv, proxy);
             return proxy;
         }
     }
@@ -14321,7 +14321,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                         lst.arr()->push_back(arrOk ? makeArraySlotProxy(bp->arrS(), (size_t)k.i)
                                                    : makeHashSlotProxy(bp->hashS(), hashSubKey(k, bp)));
                     Value* lv = lvalue(a->target.get());
-                    raceW(lv) = lst;
+                    slotStore(lv, lst);
                     return lst;
                 }
             }
@@ -14341,7 +14341,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             if (lv) {
                 Value rhs = rhsOf(a); lv = home.now(lv);
                 std::string bin = a->op.substr(0, a->op.size() - 1);   // "+=" -> "+"
-                raceW(lv) = opEq(a->op, "=") ? rhs : applyBinOp(bin, *lv, rhs);
+                Value held;
+                slotStore(lv, opEq(a->op, "=") ? rhs : applyBinOp(bin, slotView(lv, held), rhs));
                 return slotOut(lv, sink);
             }
         }
@@ -14576,10 +14577,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 }
                 Value* lv = lvalue(it.get());
                 if (ve->name[0] == '@')   // (a named the right side lacks is an empty array, as the hash below)
-                    raceW(lv) = coerceArray(v.t == VT::Any ? Value::array() : v, isNativeScalarName(lv->ofType()));
+                    slotStore(lv, coerceArray(v.t == VT::Any ? Value::array() : v, isNativeScalarName(lv->ofType())));
                 else if (ve->name[0] == '%')   // (a named the right side lacks is an empty hash)
-                    raceW(lv) = coerceHash(v.t == VT::Any ? Value::array() : v, /*store=*/true, lv->objKeyed);
-                else *lv = v;
+                    slotStore(lv, coerceHash(v.t == VT::Any ? Value::array() : v, /*store=*/true, lv->objKeyed));
+                else slotStore(lv, v);
             }
             return sink ? Value::any() : rhs;
         }
@@ -15684,7 +15685,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                         Value* lv = lvalue(item);
                         if (lv->readonly) throwNotWritable(*lv);
                         if (item->kind == NK::VarExpr) enforceTypedAssign(static_cast<VarExpr*>(item)->name, v);
-                        raceW(lv) = std::move(v);
+                        slotStore(lv, std::move(v));
                     }
                     return sink ? Value::any() : rv;
                 }
@@ -15756,7 +15757,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 b.arr()->push_back(eval(it.get()));
             }
             Value* lv = lvalue(a->target.get());
-            raceW(lv) = b;
+            slotStore(lv, b);
             return slotOut(lv, sink);
         }
         // `my \x = $ = 5` / `my \x = my $y = 3`: the right side DECLARES the
@@ -16740,7 +16741,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                                 "might happen to contain elements of the\ncorrect type.");
                     }
                 }
-                raceW(lv) = rhs;
+                slotStore(lv, rhs);
                 // (the hash, not the item a `$` held: `for %h` walks it. An attribute keeps the item, as Rakudo's does)
                 if (const std::string n = targetName('%'); n.size() < 2 || n[1] != '!') lv->itemized = false;
                 return slotOut(lv, sink);
@@ -16752,7 +16753,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             // next line calls `.convert-function` on it.
             if (opEq(a->op, ":=") && rhs.t == VT::Object && rhs.obj() && rhs.obj()->cls &&
                 typeOrSubsetMatches(rhs, "Associative"))
-                { *lv = rhs; return slotOut(lv, sink); }
+                { slotStore(lv, rhs); return slotOut(lv, sink); }
             // `my %h := 1` — a bind gives the NAME the value itself, and a
             // %-name takes only an Associative (Rakudo: X::TypeCheck::Binding,
             // with a word more for a list that might hold pairs)
@@ -16813,7 +16814,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             Value* bp = nullptr;
             if (ix->base->kind == NK::VarExpr) bp = lvalue(ix->base.get());
             else if (plainAccessor) { try { bp = lvalue(ix->base.get()); } catch (RakuError&) {} }
-            raceW(lv) = bp ? nilElemDefault(rhs, *bp) : Value::typeObj("Any");   // (the one rule for a stored Nil)
+            slotStore(lv, bp ? nilElemDefault(rhs, *bp) : Value::typeObj("Any"));   // (the one rule for a stored Nil)
         }
         else if (rhs.t == VT::Nil && opEq(a->op, "=") && a->target->kind == NK::VarExpr &&
                  // (`my \x = Nil` and `constant c = Nil` BIND: there is no
@@ -16887,7 +16888,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     }
                     if (en->local(nm)) break;
                 }
-            raceW(lv) = dv;
+            slotStore(lv, std::move(dv));   // (an attribute of an object threads share: torn-copy contract)
         }
         else {
             // typed container: enforce the constraint on assignment for the core
@@ -17082,7 +17083,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         Value* lv = lvalue(a->target.get());
         if (lv->t == VT::Hash && lv->hashKind == proxyKind() && lv->hash()) { Value p = *lv, r = rhsOf(a); return proxyStoreHeld(p, applyBinOp(base, deproxy(p), r)); }
         Value r = rhsOf(a);
-        raceW(lv) = applyBinOp(base, *lv, r);
+        Value held;
+        slotStore(lv, applyBinOp(base, slotView(lv, held), r));
         return slotOut(lv, sink);
     }
     // `A R= B` is plain assignment with the roles swapped: `B = A`.
@@ -21396,7 +21398,7 @@ Value Interpreter::sliceStore(Value& base, const Value& keys, ValueList ks, cons
             long long j = ks[i].toInt();
             if (j < 0) negIndexThrow(j); // (this skipped the key and kept the rest of the assignment)
             if ((long long)j >= (1LL << 20)) growToIndexCheck((long long)j);   // (an index past the machine's memory)
-            if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1, Value::hole());
+            { ParStripe grow(*this, bp->arr()); if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1, Value::hole()); }
             storeThrough((*bp->arr())[j], v);
         }
         out.arr()->push_back(std::move(took));
@@ -25741,8 +25743,8 @@ Value Interpreter::evalUnary(Unary* u) {
                 return u->postfix ? oldp : newp;
             }
         }
-        Value oldv = *lv;
-        Value newv = stepValue(*lv, opEq(u->op, "++"));
+        Value oldv = slotRead(lv);
+        Value newv = stepValue(oldv, opEq(u->op, "++"));
         // postfix on an undefined Bool returns False (the S03 "postfix on
         // undefined returns the type's zero" rule), not the type object, and
         // an undefined `my Num $v` steps from 0e0
@@ -25764,7 +25766,7 @@ Value Interpreter::evalUnary(Unary* u) {
             coerceElemValue(*this, want, newv, '+');
             checkElemType(want, newv, containerNameOf(ixt->base.get(), ixt->isHash ? '%' : '@'));
         }
-        raceW(lv) = newv;
+        slotStore(lv, newv);
         if (anyRwLinks_) rwWriteThrough(u->operand.get()); // ++/-- on a linked rw param
         // BagHash/SetHash/MixHash element ++/--: a weight reaching 0 (or below)
         // removes the key entirely (`%h<a>--` deletes a 1-weighted item)
@@ -26586,7 +26588,7 @@ Value Interpreter::evalCall(Call* c) {
                     ParStripe ps(*this, lv->hash());
                     lv->hash()->clear();
                 }
-                else *lv = (sig == '@') ? Value::array() : (sig == '%') ? Value::makeHash() : dv;
+                else slotStore(lv, (sig == '@') ? Value::array() : (sig == '%') ? Value::makeHash() : dv);
             }
             return Value::any();
         }
@@ -28358,8 +28360,9 @@ Value Interpreter::evalIndex(Index* idx) {
                     }
                 }
                 else if (base.t == VT::Hash && base.hash()) {
+                    ParStripe es(*this, base.hash());   // (another thread may be adding or deleting a key)
                     auto it = base.hash()->find(key);
-                    if (it != base.hash()->end()) { exists = true; val = it->second; }
+                    if (it != base.hash()->end()) { exists = true; val = slotRead(&it->second); }
                 }
                 // a Pair is Associative on its ONE key
                 else if (base.t == VT::Pair && key == base.s) {
@@ -28438,7 +28441,7 @@ Value Interpreter::evalIndex(Index* idx) {
             if (idx->isHash) {
                 raceKeys(base.hash(), RaceAcc::Write);
                 const std::string k = h.skey.empty() ? h.keyV.toStr() : h.skey;
-                base.hash()->erase(k);
+                { ParStripe es(*this, base.hash()); base.hash()->erase(k); }   // (h.val holds the value: nothing is destroyed here)
                 if (base.hashKind == "Stash" && !base.s.empty()) stashDeleteSymbol(base.s.copyText(), k);
             }
             else { long long ai = h.keyV.toInt();
@@ -32504,7 +32507,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
             // assigned element does: `%h<a>.push: "x"; %h<a>.raku` is `$["x"]` —
             // and so does a `$` variable: `my $x; $x.push(1); $x.raku` is `$[1]`
             if (lv->t == VT::Array && scalarSlotExpr(mc->inv.get())) lv->itemized = true;
-            inv = *lv;
+            inv = slotRead(lv);
         }
         else inv = Value::array(); // no container: still act on a fresh Array
     }
