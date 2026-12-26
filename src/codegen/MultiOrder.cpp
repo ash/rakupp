@@ -162,6 +162,26 @@ bool multiOptionalOverlap(const std::vector<SubDecl*>& cands) {
     return false;
 }
 
+// The order a native dispatcher tries a multi's candidates in, a sub's or a
+// method's: those with NATIVE parameters first, then by how many parameters are
+// literals or typed. (A method's were tried as declared, so `multi method m($n)`
+// took `.m(5)` from the `Int $n` after it.) What this cannot settle,
+// multiOrderRefusal hands to the interpreter.
+std::vector<size_t> multiCandOrder(const std::vector<SubDecl*>& cands, int (*natCount)(const SubDecl*)) {
+    auto spec = [](const SubDecl* s) {
+        int n = 0;
+        for (auto& p : s->params) if (!p.invocant) n += p.litVal ? 2 : !p.type.empty() ? 1 : 0;
+        return n;
+    };
+    std::vector<size_t> order(cands.size());
+    for (size_t k = 0; k < order.size(); k++) order[k] = k;
+    std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) {
+        if (natCount(cands[x]) != natCount(cands[y])) return natCount(cands[x]) > natCount(cands[y]);
+        return spec(cands[x]) > spec(cands[y]);
+    });
+    return order;
+}
+
 std::string multiOrderRefusal(const std::vector<SubDecl*>& sorted, const std::vector<const Program*>& units,
                               int (*natCount)(const SubDecl*)) {
     if (multiDefers(sorted))

@@ -37,7 +37,7 @@ const char* builtinRefusal(const std::string& name, bool inTopic); const char* c
 const char* methodRefusal(const MethodCall* m, bool& routineWide); bool fatalCallSite(Expr* e); bool isLeaveBlock(const Stmt* s); const char* routineRefusal(const std::vector<SubTraitSpec>& traits, const std::vector<Param>& ps, const std::string& srcText);
 bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHoldsVariable(const std::vector<ExprPtr>& args);
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
-std::string autothreadMask(const std::vector<Param>& ps, bool block), multiAutothread(const std::vector<SubDecl*>& cands, const std::string& fn); bool multiCandLoose(const SubDecl& c); std::string multiSigilGuard(const Param& p, const std::string& arg);   // codegen/Autothread.cpp
+std::string autothreadMask(const std::vector<Param>& ps, bool block), multiAutothread(const std::vector<SubDecl*>& cands, const std::string& fn); bool multiCandLoose(const SubDecl& c); std::vector<size_t> multiCandOrder(const std::vector<SubDecl*>& cands, int (*natCount)(const SubDecl*)); std::string multiSigilGuard(const Param& p, const std::string& arg);   // codegen/Autothread.cpp
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
 const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); bool isTopicVar(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e); bool codegenHasWhatever(Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container; codegen/Whatever.cpp: does `e` curry over a `*` it holds
@@ -9852,16 +9852,14 @@ struct Codegen {
                 if (const char* why = undecidableMulti(cd, kv.first, kv.second))
                     unsupported(std::string("a multi method with ") + why +
                                 " (" + cd->name + "." + kv.first + ")");
-                // dispatcher: try candidates in declaration order; arity floor from
+                // dispatcher: try candidates the narrowest first; arity floor from
                 // required params (excluding self), ceiling unless slurpy; typed/literal
                 // params guard with rtTypeMatch/eqv
                 std::string d = "  " + ci + "->methods[" + cesc(kv.first) + "] = Value::closure([](ValueList& __a)->Value{ size_t __n = __a.size() > 0 ? rtPosCount(__a, 1) : 0;";
-                // (the candidates with NATIVE parameters first, as multiDef orders them)
-                std::vector<size_t> order(kv.second.size());
-                for (size_t k = 0; k < order.size(); k++) order[k] = k;
-                std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) {
-                    return natParamCount(kv.second[x]) > natParamCount(kv.second[y]);
-                });
+                // (…in the order multiDef gives a sub's: natives, literals, typed, untyped)
+                const std::vector<size_t> order = multiCandOrder(kv.second, natParamCount);
+                { std::vector<SubDecl*> sorted; for (size_t k : order) sorted.push_back(kv.second[k]);
+                  if (std::string why = multiOrderRefusal(sorted, {prog_}, natParamCount); !why.empty()) unsupported(why + " (" + cd->name + "." + kv.first + ")"); }
                 for (size_t k : order) {
                     SubDecl* c = kv.second[k];
                     size_t req = 0, opt = 0; bool slurpy = false;
@@ -10092,11 +10090,7 @@ struct Codegen {
         // specificity: literal params (base cases) beat typed params beat untyped —
         // after the NATIVE ones, which a native argument takes over every boxed
         // candidate and a boxed one never takes at all (rtNatArg, scoreCandidate)
-        std::stable_sort(cands.begin(), cands.end(), [](SubDecl* a, SubDecl* b) {
-            auto spec = [](SubDecl* s) { int n = 0; for (auto& p : s->params) n += p.litVal ? 2 : !p.type.empty() ? 1 : 0; return n; };
-            if (natParamCount(a) != natParamCount(b)) return natParamCount(a) > natParamCount(b);
-            return spec(a) > spec(b);
-        });
+        { std::vector<SubDecl*> sorted; for (size_t k : multiCandOrder(cands, natParamCount)) sorted.push_back(cands[k]); cands.swap(sorted); }
         if (std::string why = multiOrderRefusal(cands, {prog_}, natParamCount); !why.empty()) unsupported(why);
         line(0, "static Value " + mangleSub(name) + "(ValueList __a) {");
         line(1, "size_t __n = rtPosCount(__a);"); std::string thr = multiAutothread(cands, mangleSub(name));   // (a Junction threads the DISPATCH)
