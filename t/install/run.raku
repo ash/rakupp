@@ -821,6 +821,26 @@ check %built<exit> == 0 && %built<err>.contains('installed Gate::Built'),
 my %built-gone = installer('--uninstall', 'Gate::Built');
 check %built-gone<exit> == 0, '…and uninstalls cleanly before the M6 choreography';
 
+# A suite that starts a program of its own: the program `use`s a dependency
+# that is only in the `--to` store, and is told of it by the environment
+# (shorten-sub-commands)..
+my $spawn = path-dist($ws.add('Spawn-Demo'), 'Spawn::Demo');
+$spawn.add('META6.json').spurt($spawn.add('META6.json').slurp.subst('"depends": []', '"depends": ["Gate::Demo"]'));
+$spawn.add('t').mkdir;
+$spawn.add('t/child').spurt("use Gate::Demo; print 'child loaded it';\n");
+$spawn.add('t/01-child.rakutest').spurt(q:to/END/);
+    my $p = run $*EXECUTABLE.absolute, $*PROGRAM.sibling('child').Str, :out, :err;
+    my $got = $p.out.slurp(:close);
+    note $p.err.slurp(:close);
+    print "1..1\n", $got eq 'child loaded it' ?? "ok 1\n" !! "not ok 1\n";
+    exit $got eq 'child loaded it' ?? 0 !! 1;
+    END
+my %spawn = installer-p('--to=' ~ $paths.add('spawn-store'), 'Spawn-Demo', :cwd($ws.Str),
+                        :index($tmp.add('index.json')));
+check %spawn<exit> == 0 && %spawn<err>.contains('installed Spawn::Demo'),
+      'test gate: a program the suite starts finds the --to store too'
+          ~ (%spawn<exit> ?? " ({%spawn<err>.lines.tail(3).join(' / ')})" !! '');
+
 # The Timezones::ZoneInfo shape: a Build.pm6 that is no class at all, only a
 # `sub MAIN` that writes a resource and exits. zef `require`s the file by its
 # path, which runs its MAIN; `use Build` ran the mainline alone and then

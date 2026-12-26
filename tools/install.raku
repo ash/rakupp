@@ -1651,7 +1651,7 @@ sub run-build-hook(%e, $root, Str $prefix --> Bool) {
             exit(($r === False) ?? 1 !! 0);
             END
         my $p = run $*EXECUTABLE.absolute, '-I', "inst#$prefix", '-I', $root.IO.Str,
-                    '-e', $prog, :out, :err, :cwd($root);
+                    '-e', $prog, :out, :err, :cwd($root), :env(child-env($prefix));
         $p.out.slurp(:close);
         my $err = $p.err.slurp(:close);
         if $p.exitcode != 0 {
@@ -1680,7 +1680,7 @@ sub run-build-hook(%e, $root, Str $prefix --> Bool) {
                 vm-toolchain-shim()
                   ~ "require '$file'; "
                   ~ 'my $r = ::(\'Build\').new.build($*CWD.Str); exit(($r === False) ?? 1 !! 0)',
-                :out, :err, :cwd($root), :env(child-env());
+                :out, :err, :cwd($root), :env(child-env($prefix));
     my $out = $p.out.slurp(:close);
     my $err = $p.err.slurp(:close);
     if $p.exitcode != 0 {
@@ -1722,8 +1722,8 @@ sub test-shim-dir(--> Str) {
 }
 
 # The environment a build hook or a test file runs in: this engine's own `raku`
-# first on PATH, everything else inherited.
-sub child-env(--> Hash) {
+# first on PATH, the store being installed into, everything else inherited.
+sub child-env(Str $prefix --> Hash) {
     my $d = test-shim-dir();
     my %env = %*ENV;
     %env<PATH> = $d ~ ':' ~ (%env<PATH> // '') if $d;
@@ -1732,6 +1732,14 @@ sub child-env(--> Hash) {
     # would pass on this engine only because the engine filled in its META.
     # Nothing here passes --auto, but a RAKUPP_OPT the user set might.
     %env<RAKUPP_DEPS> = '0';
+    # The hook or test file has the store as `-I`, but a program IT starts has
+    # not: shorten-sub-commands' suite runs scripts that `use` its dependency,
+    # and with `--to=PATH` they did not find what this plan had just installed.
+    # The stores every rakupp looks in need no telling.
+    unless $prefix eq any(store-prefix('home'), store-prefix('site')) {
+        my $own = %env<RAKULIB> // '';
+        %env<RAKULIB> = $own ?? "$own,inst#$prefix" !! "inst#$prefix";
+    }
     %env
 }
 
@@ -1745,7 +1753,7 @@ sub run-dist-tests(%e, $root, Str $prefix) {
     }
     progress("testing %e<name>: {@tests.elems} file{@tests.elems == 1 ?? '' !! 's'}");
     trace("tests: {@tests.elems} file{@tests.elems == 1 ?? '' !! 's'}");
-    my $failed = run-suite($root, $prefix, @tests, child-env());
+    my $failed = run-suite($root, $prefix, @tests, child-env($prefix));
     # A suite that stops on `$*VM.name` — LibraryMake's tests its own build
     # recipe and dies "Unknown VM; don't know how to build" on anything but
     # `moar` or `jvm` — runs once more answering `moar`, the dialect the build
@@ -1756,7 +1764,7 @@ sub run-dist-tests(%e, $root, Str $prefix) {
     if $failed && $failed<vm-name> && (%*ENV<RAKUPP_VM_NAME> // '') ne 'moar' {
         progress("%e<name> stops on \$*VM.name, which is `cpp` here: testing it again as `moar`");
         trace("tests: {$failed<file>} stopped on \$*VM.name — the suite again with RAKUPP_VM_NAME=moar");
-        my %env = child-env();
+        my %env = child-env($prefix);
         %env<RAKUPP_VM_NAME> = 'moar';
         $failed = run-suite($root, $prefix, @tests, %env);
         trace("tests: green with RAKUPP_VM_NAME=moar") unless $failed;
