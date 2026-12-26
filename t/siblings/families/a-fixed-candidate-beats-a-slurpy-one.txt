@@ -1,0 +1,61 @@
+# Two candidates whose positional types tie: the one with no positional slurpy
+# takes the call, whatever named parameters either declares. The named, a
+# `where` on it and the declaration order are weighed only after that.
+=== a-slurpy-with-an-optional-named
+multi f() { "none" }; multi f(+@w, :$any) { "slurpy" }; say f; say f(); say f(:any); say f(1); say f([])
+=== the-slurpy-declared-first
+multi f(+@w, :$any) { "slurpy" }; multi f() { "none" }; say f; say f(); say f(:any)
+=== a-flattening-slurpy
+multi f() { "none" }; multi f(*@w, :$any) { "slurpy" }; say f; say f(1)
+=== a-list-of-lists-slurpy
+multi f() { "none" }; multi f(**@w, :$any) { "slurpy" }; say f; say f(1)
+=== a-capture
+multi f() { "none" }; multi f(|c, :$any) { "capture" }; say f; say f(1)
+=== after-a-positional
+multi f($a) { "one" }; multi f($a, *@w, :$any) { "slurpy" }; say f(1); say f(1, :any); say f(1, 2)
+=== after-a-positional-slurpy-first
+multi f($a, *@w, :$any) { "slurpy" }; multi f($a) { "one" }; say f(1); say f(1, :any); say f(1, 2)
+=== after-a-typed-positional
+multi f(Int $a) { "one" }; multi f(Int $a, *@w, :$any) { "slurpy" }; say f(1); say f(1, :any)
+=== a-narrower-type-before-the-slurpy
+multi f($a) { "one" }; multi f(Int $a, *@w, :$any) { "slurpy" }; say f(1); say f("x")
+=== a-smiley-before-the-slurpy
+multi f(Int $a) { "one" }; multi f(Int:D $a, *@w, :$any) { "slurpy" }; say f(1)
+=== a-where-before-the-slurpy
+multi f(Int $a) { "one" }; multi f(Int $a where * > 0, *@w, :$any) { "slurpy" }; say f(1); say f(-1)
+=== a-required-named
+multi f() { "none" }; multi f(+@w, :$p!) { "req" }; say f; say f(:p); say f(1, :p)
+=== a-required-named-both-take
+multi f(:$p) { "opt" }; multi f(*@w, :$p!) { "req" }; say f; say f(:p); say f(1, :p)
+=== a-required-named-and-any-named
+multi f(*%h) { "named" }; multi f(*@w, :$p!) { "req" }; say f(:p); say f(:q)
+=== a-required-named-after-a-positional
+multi f($a, *%h) { "one" }; multi f($a, *@w, :$p!) { "req" }; say f(1, :p); say f(1)
+=== both-with-nameds
+multi f(:$any) { "none" }; multi f(*@w, :$any, :$more) { "slurpy" }; say f; say f(:any); say f(:more)
+=== a-named-where
+multi f() { "none" }; multi f(*@w, :$any where { !$_ }) { "slurpy" }; say f; say f(1)
+=== an-optional-positional
+multi f($x?) { "opt" }; multi f(*@w, :$any) { "slurpy" }; say f; say f(1); say f(1, 2)
+=== an-optional-positional-slurpy-first
+multi f(*@w, :$any) { "slurpy" }; multi f($x?) { "opt" }; say f; say f(1); say f(1, 2)
+=== a-method
+class A { multi method f() { "none" }; multi method f(+@w, :$any) { "slurpy" } }; say A.f; say A.f(:any); say A.f(1)
+=== a-method-slurpy-first
+class A { multi method f(+@w, :$any) { "slurpy" }; multi method f() { "none" } }; say A.f; say A.f(:any); say A.f(1)
+=== a-method-s-required-named
+class A { multi method f() { "none" }; multi method f(*@w, :$p!) { "req" } }; say A.f; say A.f(:p); say A.f(1, :p)
+=== a-method-s-capture-with-a-required-named
+class A { multi method f(Int $a) { "one" }; multi method f(Int $a, |c, :$p!) { "req" } }; say A.f(1); say A.f(1, :p)
+=== a-submethod-new
+class A { has $.w; multi method new() { self.bless(w => "none") }; multi method new(*@w, :$any) { self.bless(w => "slurpy") } }; say A.new.w; say A.new(1).w
+=== the-next-candidate
+multi f() { "none, " ~ callsame() }; multi f(+@w, :$any) { "slurpy" }; say f
+=== a-proto-of-everything
+my proto sub f(|) {*}; my multi sub f() { "none" }; my multi sub f(Str:D $s) { "str" }; my multi sub f(+@w, :$any) { "slurpy" }; my multi sub f(Str:D $s, :$partial!) { "str partial" }; my multi sub f(+@w, :$partial!, :$any) { "slurpy partial" }; my multi sub f(Regex:D $r) { "regex" }; say f; say f("a"); say f("a", :partial); say f("a", "b"); say f(<a b>, :partial, :any); say f(/a/); say f("a", :any)
+=== the-default-trait
+multi f() { "none" }; multi f(*@w, :$any) is default { "slurpy" }; say f
+=== an-operator
+multi prefix:<§>($a) { "one" }; multi prefix:<§>($a, *@w, :$any) { "slurpy" }; say §1
+=== called-again
+multi f() { "none" }; multi f(*@w, :$any) { "slurpy" }; for ^3 { say f(), " ", f(1), " ", f(:any) }

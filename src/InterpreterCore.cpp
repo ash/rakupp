@@ -7770,6 +7770,16 @@ static bool sameShapeForTypeRank(const Value& a, const Value& b) {
     size_t na, nb;
     return count(ca, na) && count(cb, nb) && na == nb && na > 0;
 }
+// Whether two candidates' scores agree at every position of the call (the
+// kMeta pair at the end is about named parameters, not a position).
+static bool samePositions(const std::vector<int>& a, const std::vector<int>& b) {
+    auto count = [](const std::vector<int>& v) {
+        const size_t n = v.size();
+        return n >= 2 && v[n - 2] == kMeta ? n - 2 : n;
+    };
+    const size_t n = count(a);
+    return n == count(b) && std::equal(a.begin(), a.begin() + n, b.begin());
+}
 // Whether `cand` (scored s, vec) takes the call from the best so far: a better
 // score, a tie by every score that the narrower TYPE breaks, or the `is default`
 // and `is rw` tie rules — which never take a call from a better or a narrower
@@ -7787,6 +7797,11 @@ bool candidateBeats(Interpreter& I, const Value& cand, const std::vector<int>& v
         if (candidateNarrowerByType(I, cand, *best)) return true;
         if (candidateNarrowerByType(I, *best, cand)) return false;
     }
+    // …and where every position ties, the candidate with no positional slurpy
+    // takes the call from one that has it (bit 1 of the score), before a named
+    // parameter, an `is default` or the declaration order is asked: `f()` goes
+    // to `multi f()`, not to `multi f(*@w, :$any)`.
+    if ((s ^ bestScore) & 2 && samePositions(vec, bestVec)) return s & 2;
     const int sc = s & ~1, sb = bestScore & ~1;   // (bit 0 is the exact-arity flag, read last)
     if (betterCandidate(vec, sc, bestVec, sb)) return true;
     if (sc == sb && vec == bestVec && candidateNarrowerByType(I, cand, *best)) return true;
