@@ -14982,6 +14982,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         }
         if (invE) {
             Value* bp = lvalue(invE);
+            // a name bound to a typed variable holds a Proxy over it (`Str $s is rw`):
+            // the text it reads is spliced, and stored back through it
+            Value* through = nullptr; Value throughText;
+            if (bp && bp->t == VT::Hash && bp->hashKind == "Proxy") { through = bp; throughText = deproxy(*bp); bp = &throughText; }
             // an allomorph edits its STRING face, and is a plain Str after
             // (`<42>.substr-rw(0, 1) = "3"` leaves "32", a Str — as Rakudo)
             // (…and any Cool number the same way: `<42+0i>` is a Complex)
@@ -15045,6 +15049,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 size_t b0 = byteAt(from), b1 = byteAt(from + len);
                 bp->s = bp->s.substr(0, b0) + rhs.toStr() + bp->s.substr(b1);
                 if (mixinSlot) *mixinSlot = spliceStr(*mixinSlot, 0, -1, *bp);
+                if (through) storeThrough(*through, throughText);
                 rwWriteThrough(invE);
                 return sink ? Value::any() : rhs;
             }
@@ -21211,8 +21216,11 @@ Value Interpreter::junctionMatcher(const std::string& op, const Value& lTopic, c
 // `$s.subst-mutate(…)` on the invocant's slot: substitutes IN PLACE and
 // answers the Match. The MethodCall eval and --exe's compiled call share it.
 Value Interpreter::substMutate(Value* lv, ValueList sargs) {
+    // (a name bound to a typed variable — `Str $s is rw`, `$r := $x` — holds a
+    // Proxy of it: the text is read and stored through that)
+    const Value held = deproxy(*lv);
     // an object's own method: `class A { method subst-mutate($x) {…} }`
-    if (lv->t == VT::Object) return methodCall(*lv, "subst-mutate", std::move(sargs));
+    if (held.t == VT::Object) return methodCall(held, "subst-mutate", std::move(sargs));
     // the adverbs are NAMED, wherever they are written: `:g` or a
     // slipped `|(nth => 1..3)` may come before the pattern
     ValueList posArgs, adv;
@@ -21230,10 +21238,10 @@ Value Interpreter::substMutate(Value* lv, ValueList sargs) {
     else if (!posArgs.empty()) { pat = posArgs[0].toStr(); literal = true; }
     Value replArg = posArgs.size() > 1 ? posArgs[1] : Value::str("");
     long nsub = 0; Value mres;
-    std::string out = substSelect(lv->toStr(), pat, &replArg, adv, nsub, literal, nullptr, &mres);
+    std::string out = substSelect(held.toStr(), pat, &replArg, adv, nsub, literal, nullptr, &mres);
     // nothing matched, nothing changed: the container keeps what
     // it held (an Int stays an Int, as in Rakudo)
-    if (nsub) raceW(lv) = Value::str(out);
+    if (nsub) storeThrough(*lv, Value::str(out));
     return mres;
 }
 

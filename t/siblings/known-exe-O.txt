@@ -111,3 +111,5 @@ names-a-module-hands-over/an-exception-compared
 names-a-module-hands-over/an-exception-named-outside-the-block
 names-a-module-hands-over/an-exception-passed-on
 a-sealed-name-finds-what-the-scopes-hold/type-before-declaration
+a-write-to-a-typed-rw-name-reaches-the-variable/in-a-loop
+a-write-to-a-typed-rw-name-reaches-the-variable/is-raw

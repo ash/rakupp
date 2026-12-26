@@ -102,3 +102,5 @@ a-glued-brace-subscripts-what-the-program-declares/in-a-class-below-its-method
 names-a-module-hands-over/an-exception-compared
 names-a-module-hands-over/an-exception-named-outside-the-block
 names-a-module-hands-over/an-exception-passed-on
+a-write-to-a-typed-rw-name-reaches-the-variable/in-a-loop
+a-write-to-a-typed-rw-name-reaches-the-variable/is-raw

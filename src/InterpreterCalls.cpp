@@ -3749,7 +3749,7 @@ Value Interpreter::substrRwProxy(std::shared_ptr<Env> owner, const std::string& 
     store.code()->ciM().builtin = [owner, vname, cur, from, len](Interpreter& I, ValueList& sa) -> Value {
         Value nv = sa.empty() ? Value::str("") : sa.back();
         Value out = I.spliceStr(cur(I), from, len, nv);
-        if (Value* p = owner->local(vname)) { ParStripe ws(I, p); I.raceW(p) = out; }
+        if (Value* p = owner->local(vname)) { ParStripe ws(I, p); I.storeThrough(*p, out); }
         return nv;
     };
     (*proxy.hash())["FETCH"] = fetch;

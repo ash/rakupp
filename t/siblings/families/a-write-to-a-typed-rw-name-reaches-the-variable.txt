@@ -1,0 +1,28 @@
+# `sub f(Str $s is rw) { $s.subst-mutate(…) }` changed nothing: a name bound to
+# a typed variable holds a container of its own over it, and this write went to
+# a copy. So did `s///` and `.substr-rw(0, 1) = …`.
+# The class: every way to change a `Str` through such a name.
+=== subst-mutate
+sub c(Str $s is rw) { $s.subst-mutate("a","b",:g) }; my Str $x = "aaa"; c($x); say $x; my $y = "aaa"; c($y); say $y
+=== subst-mutate-answers
+sub c(Str $s is rw) { say $s.subst-mutate(/a/,"b") }; my Str $x = "aaa"; c($x); say $x
+=== an-untyped-parameter
+sub e($s is rw) { $s.subst-mutate("b","c",:g) }; my Str $x = "bbb"; e($x); say $x
+=== s-slashes
+sub g(Str $s is rw) { $s ~~ s:g/c/d/ }; my Str $x = "ccc"; g($x); say $x; sub h(Str $s is rw) { $s ~~ s/d/<$/>/ }; h($x); say $x
+=== tr
+sub g(Str $s is rw) { $s ~~ tr/a..c/A..C/ }; my Str $x = "abc"; g($x); say $x
+=== substr-rw
+sub i(Str $s is rw) { $s.substr-rw(0,1) = "Q"; substr-rw($s, 1, 1) = "R" }; my Str $x = "aaa"; i($x); say $x
+=== is-raw
+sub h(Str $s is raw) { $s.subst-mutate("d","e") }; my Str $x = "ddd"; h($x); say $x
+=== an-element
+sub c(Str $s is rw) { $s.subst-mutate("a","b",:g); $s.substr-rw(0,1) = "Z" }; my Str @a = "aaa"; c(@a[0]); say @a; my Str %h = k => "aaa"; c(%h<k>); say %h
+=== a-bound-name
+my Str $x = "aaa"; my $r := $x; $r ~~ s/a/b/; $r.subst-mutate("a","c"); $r.substr-rw(2,1) = "d"; say $x
+=== in-a-loop
+sub c(Str $s is rw, :%t) { for %t.keys.sort -> $a { $s.subst-mutate($a, %t{$a}, :g) } }; my Str $x = "alpha beta"; c($x, t => { alpha => "A", beta => "B" }); say $x
+=== in-a-block
+sub e(Str $s is rw) { { $s.=uc }() }; my Str $x = "aaa"; e($x); say $x; sub f(Int $i is rw) { for 1..3 { $i++ } }; my Int $n = 1; f($n); say $n
+=== the-type-is-kept
+sub c(Str $s is rw) { $s = 5 }; my Str $x = "a"; try c($x); say $!.^name; say $x
