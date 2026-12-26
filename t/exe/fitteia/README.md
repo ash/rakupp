@@ -1,9 +1,9 @@
 # Fitteia compiler fixtures
 
-Run all cases with Python 3.9 or later and an installed Raku++ compiler:
+Run all cases with Perl 5.16 or later and an installed Raku++ compiler:
 
 ```sh
-python3 t/exe/fitteia/run.py /path/to/bin/rakupp
+perl t/exe/fitteia/run.pl /path/to/bin/rakupp
 ```
 
 Append one or more fixture names without the `.raku` suffix to run a
