@@ -235,6 +235,10 @@ set(RAKUPP_TOOLS "${CMAKE_CURRENT_BINARY_DIR}/EmbeddedTools.cpp")
 set(RAKUPP_TOOLS_STAMP "${CMAKE_CURRENT_BINARY_DIR}/EmbeddedTools.stamp")
 add_custom_command(
   OUTPUT "${RAKUPP_TOOLS_STAMP}"
+  # Ninja plans the whole build before it starts: not told that this rule also
+  # writes the .cpp, it linked the old one, and an edited installer reached the
+  # binary one build late.
+  BYPRODUCTS "${RAKUPP_TOOLS}"
   # No inner quotes: VERBATIM passes each argument through as written.
   COMMAND "${CMAKE_COMMAND}"
           -DSRC_DIR=${CMAKE_CURRENT_SOURCE_DIR}
