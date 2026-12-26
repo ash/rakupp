@@ -237,6 +237,7 @@ void Regex::firstOf(const Node* n, FirstInfo& out) const {
         case K::Rep:
             if (n->kids.empty()) { out.nullable = true; return; }
             firstOf(n->kids[0].get(), out);
+            if (out.nullable && n->sep) firstOf(n->sep.get(), out);   // an empty item, then the separator
             if (n->min == 0 || !n->repCode.empty()) out.nullable = true;
             return;
         case K::Group:
@@ -4784,6 +4785,9 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                         // a BOUNDED quantifier Rakudo repeats it to the maximum, each
                         // capture recorded: `<same> ** 2..4` is four (rakudo#4752)
                         if (np == q && mx >= 0) { cnt++; continue; }
+                        // (a first empty item before a SEPARATOR ends nothing: `<v>* % ','`
+                        // over ",a" is an empty item, then "a")
+                        if (np == q && sep && cnt == 0) { cnt++; continue; }
                         if (np == q) { if (!sep && cnt < mn) cnt = mn; break; }
                         q = np; cnt++;
                     }
@@ -4822,8 +4826,9 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                     if (mx < 0 || count < mx) {
                         auto more = [&](long np) {
                             // (a zero-width iteration under a BOUNDED quantifier is one
-                            // more, as Rakudo counts them: `<same> ** 2..4`, rakudo#4752)
-                            if (np != p || (mx >= 0 && !p5_)) return self(self, count + 1, np);
+                            // more, as Rakudo counts them: `<same> ** 2..4`, rakudo#4752;
+                            // so is a first one with a separator to come)
+                            if (np != p || (mx >= 0 && !p5_) || (sep && count == 0)) return self(self, count + 1, np);
                             // zero-width child match: Perl admits it as ONE final
                             // iteration — `(]*)?\1` participates with an empty
                             // capture (re_tests 1327). Raku rejects it under `*` and `+`.
@@ -4837,7 +4842,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                     if (count >= mn && finish(p, count)) return true;
                     if (mx < 0 || count < mx) {
                         auto more = [&](long np) {
-                            if (np != p || (mx >= 0 && !p5_)) return self(self, count + 1, np);
+                            if (np != p || (mx >= 0 && !p5_) || (sep && count == 0)) return self(self, count + 1, np);
                             return p5_ && count + 1 >= mn && finish(np, count + 1);
                         };
                         return matchOne(p, more);

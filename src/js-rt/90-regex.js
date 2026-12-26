@@ -324,7 +324,7 @@ function rep(n, st, pos, k) {
     };
     const matchOne = (p, count, kk) => {
         if (count > 0 && n.sep) return m(n.sep, st, p, (q) => m(kid, st, q, (r) => r === p && count > 0 ? false : kk(r)));
-        return m(kid, st, p, (r) => (r === p && !st.rx.tree.p5) ? false : kk(r));
+        return m(kid, st, p, (r) => (r === p && !st.rx.tree.p5 && !n.sep) ? false : kk(r));   // (an empty first item before a separator is one)
     };
     // possessive / ratchet: take as many as possible, never give back
     if (!n.frugal && (n.possessive || st.ratchet)) {

@@ -1,0 +1,40 @@
+# `<x>* % ','`: an item that matches nothing is an item, the first one as well
+# as any other, with `:ratchet` and without, greedy and frugal.
+=== first
+say ",,a" ~~ /^ [ (<[a]>*) ]* % ',' $/
+=== first-ratchet
+say ",,a" ~~ /^:r [ (<[a]>*) ]* % ',' $/
+=== plus
+say ",a," ~~ /^ [ (<[a]>*) ]+ % ',' $/; say ",a," ~~ /^:r [ (<[a]>*) ]+ % ',' $/
+=== a-trailing-separator
+say ",a," ~~ /^ [ (<[a]>*) ]+ %% ',' $/; say ",a," ~~ /^:r [ (<[a]>*) ]+ %% ',' $/
+=== all-empty
+say ",," ~~ /^ [ (<[a]>*) ]+ % ',' $/; say ",," ~~ /^:r [ (<[a]>*) ]+ % ',' $/
+=== one-empty
+say "" ~~ /^:r [ (<[a]>*) ]* % ',' $/; say "x" ~~ /^:r [ (<[a]>*) ]* % ',' x/; say "x" ~~ /^ [ (<[a]>*) ]* % ',' x/
+=== frugal
+say "x" ~~ /^ [ (<[a]>*) ]+? % ',' x/; say ",x" ~~ /^ [ (<[a]>*) ]+? % ',' x/; say "a,x" ~~ /^ [ (<[a]>*) ]+? % ',' x/
+=== then-a-literal
+say ",x" ~~ /^ [ (<[a]>*) ]+ % ',' x/; say ",ax" ~~ /^:r [ (<[a]>*) ]+ % ',' x/; say "b,x" ~~ / [ (<[a]>*) ]+ % ',' x/
+=== counted
+say ",,a" ~~ /^:r [ (<[a]>*) ] ** 1..* % ',' $/; say ",,a" ~~ /^ [ (<[a]>*) ] ** 2..* % ',' $/; say ",a" ~~ /^:r [ (<[a]>*) ] ** 3..* % ',' $/
+=== no-match-after
+say "y" ~~ /^ [ (<[a]>*) ]* % ',' $/; say "y" ~~ /^:r [ (<[a]>*) ]* % ',' $/; say ",y" ~~ /^:r [ (<[a]>*) ]+ % ',' /
+=== a-zero-width-item
+say "xy" ~~ /^:r x [ (<?>) ]* % ',' y/; say "x,y" ~~ /^:r x [ (<!before y>) ]* % ',' ',' y/
+=== nested-lists
+say ",a;;b" ~~ /^:r [ [ (<[ab]>*) ]* % ',' ]+ % ';' $/
+=== many
+say (",a" x 300) ~~ /^ [ (<[a]>*) ]* % ',' $/ ?? $0.elems !! "no"; say (",a" x 300) ~~ /^:r [ (<[a]>*) ]* % ',' $/ ?? $0.elems !! "no"
+=== token
+grammar G { token TOP { <v>* % ',' }; token v { \w* } }; say G.parse(",a,,b"); say G.parse(""); say G.parse(",")
+=== token-plus-trailing
+grammar G { token TOP { <v>+ %% ',' }; token v { \w* } }; say G.parse(",a,"); say G.parse(",")
+=== rule
+grammar G { rule TOP { <v>+ % ',' }; token v { \w* } }; say G.parse(", ,b,")
+=== regex
+grammar G { regex TOP { <v>* % ',' }; regex v { \w* } }; say G.parse(",a,,b")
+=== an-alternative-that-is-empty
+grammar G { token TOP { [ <v> || <e> ]+ % ',' }; token v { \w+ }; token e { <?> } }; say G.parse(",b,")
+=== items-with-text-are-as-before
+say "a,b" ~~ /^:r [ (<[ab]>+) ]* % ',' $/; say ",a" ~~ /^:r [ (<[ab]>+) ]* % ',' $/; say "ab" ~~ /^:r [ (<[ab]>) ]+ % '' $/

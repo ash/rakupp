@@ -5442,7 +5442,7 @@ function rep(n, st, pos, k) {
     };
     const matchOne = (p, count, kk) => {
         if (count > 0 && n.sep) return m(n.sep, st, p, (q) => m(kid, st, q, (r) => r === p && count > 0 ? false : kk(r)));
-        return m(kid, st, p, (r) => (r === p && !st.rx.tree.p5) ? false : kk(r));
+        return m(kid, st, p, (r) => (r === p && !st.rx.tree.p5 && !n.sep) ? false : kk(r));   // (an empty first item before a separator is one)
     };
     // possessive / ratchet: take as many as possible, never give back
     if (!n.frugal && (n.possessive || st.ratchet)) {
@@ -5587,9 +5587,9 @@ function subrule(n, st, pos, k) {
     }
     if (name === 'sym') { const sym = st.curSym; if (sym == null || !s.startsWith(sym, pos)) return false; const sub = new RMatch(s, pos, pos + sym.length); return record(sub, pos + sym.length); }
     if (n.rec) return callRule({ rx: st.rx, kind: st.rx.tree.ratchet ? 'token' : 'regex' }, name, n, st, pos, record);
-    if (n.inline) return callRule({ rx: new RRegex(n.inline), kind: 'regex' }, name, n, st, pos, record);
 )RKJS",
-R"RKJS(    // lexical `my regex NAME`, then the grammar's own rules, then a method, then the builtins
+R"RKJS(    if (n.inline) return callRule({ rx: new RRegex(n.inline), kind: 'regex' }, name, n, st, pos, record);
+    // lexical `my regex NAME`, then the grammar's own rules, then a method, then the builtins
     const lex = namedRegexes.get(name);
     const rule = st.ctx.grammar ? findRule(st.ctx.grammar, name) : null;
     if (rule && !rule.proto) return callRule(rule, name, n, st, pos, record);
@@ -5838,11 +5838,11 @@ function parseRxString(src, ic) {
         if (src[i] === ':') bad('an adverb'); break;
     }
     const root = alt();
-    if (i < src.length) bad(`the character '${src[i]}'`);
+)RKJS",
+R"RKJS(    if (i < src.length) bad(`the character '${src[i]}'`);
     const tree = { root, ncaps }; if (icase) tree.icase = 1;
     return tree;
-)RKJS",
-R"RKJS(}
+}
 function runSearch(s, rxo, ctx, startPos) {
     const st = new RxState(s, rxo, ctx);
     for (let start = startPos; start <= s.length; start++) {
