@@ -4031,8 +4031,6 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             };
             // (a live source is walked serially: only this thread may grow it)
             if (hyperLoop && !live && n0 > 0) {
-                const auto cfg = (listv.s == "HyperSeq" || listv.s == "RaceSeq")
-                    ? hyperCfgOf(listv) : std::make_pair(-1LL, -1LL);
                 // The workers bind from a SNAPSHOT of the elements, taken once
                 // here. Reading the live storage needs the array's stripe, and
                 // seven workers taking that one lock twice an iteration ran the
@@ -4061,7 +4059,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                             if ((*arr)[pk].t == VT::Array && arrayElemSrc) (*arr)[pk].itemized = false;
                         }
                         return true;
-                    }) : HyperBind(), col, cfg);
+                    }) : HyperBind(), col);
                 return forResult();
             }
             ForWalk walk(listv, arr, (bool)lzst);

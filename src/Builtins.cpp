@@ -2406,7 +2406,6 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
                 return rangeIsUpto(v, *re) ? "^" + rakuRepr(re->to, depth + 1, seen) :
                        rakuRepr(re->from, depth + 1, seen) + (v.rExFrom() ? "^" : "") + ".." +
                        (v.rExTo() ? "^" : "") + rakuRepr(re->to, depth + 1, seen);
-            }
             // an endless endpoint is Inf, not the long long it is parked in, and
             // `^Inf` keeps the long form (0..^Inf) — gist already spells both
             if (v.rTo() >= 9000000000000000000LL || v.rFrom() <= -9000000000000000000LL)

@@ -8,6 +8,8 @@ namespace rakupp {
 
 bool isP5Pattern(std::string_view pat);
 std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body);
+std::vector<Block*> modifierBodies(Stmt* s);
+bool declNamesItself(Expr* e, const char** why);
 
 // A pattern the embedded engine can run correctly WITHOUT the surrounding
 // compiled frame. In a native binary the engine resolves variables and code
@@ -70,7 +72,7 @@ void requireEngineOnlyRegex(const std::string& pat, const char* what,
                 scalarReads->insert(pat.substr(i, end - i));
                 i = end - 1;
             } else if (identStart(n) || n == '*' || n == '!' || n == '.' || n == '?' ||
-                       (scalarReads && (n == '^' || (unsigned char)n >= 128)))
+                       (unsigned char)n >= 128 || (scalarReads && n == '^'))
                 unsupported(std::string(what) + " that interpolates a variable (" +
                             std::string(1, c) + " — native locals live outside the engine's scope): " + pat);
         }
@@ -384,6 +386,7 @@ struct ClosureScan {
                 case NK::WhileStmt: case NK::LoopStmt: case NK::RepeatStmt: case NK::ForStmt: case NK::Block: case NK::GivenStmt: case NK::WhenStmt: {
                     // loop/block scopes: their inner `my` doesn't leak, but a `my` here
                     // is still local to the closure body — collect conservatively.
+                    for (Block* body : modifierBodies(s)) collectClosureLocals(body->stmts, out);
                     if (s->kind == NK::Block) collectClosureLocals(static_cast<Block*>(s)->stmts, out);
                     break;
                 }
@@ -465,6 +468,7 @@ struct ClosureScan {
             if (!(nameLetterAt(n, 1) || n[1] == '_')) return;
             if (!local.count(n) && !topVars_.count(n)) out.insert(n);
         };
+        std::function<void(Stmt*)> ws;
         std::function<void(Expr*)> we = [&](Expr* e) {
             if (!e) return;
             switch (e->kind) {
@@ -481,10 +485,18 @@ struct ClosureScan {
                     break; }
                 case NK::Assign: { auto* a = static_cast<Assign*>(e);
                     if (a->op.size() && a->op.back() == '=' && a->op != "==" && a->op != "!=" && a->op != ">=" && a->op != "<=") record(a->target.get());
+                    // A closure in the initializer observes this slot after it is assigned.
+                    if (!inClosure && declNamesItself(a, nullptr))
+                        captures.outerWrites.insert(static_cast<VarExpr*>(a->target.get())->name);
                     we(a->target.get()); we(a->value.get()); break; }
                 case NK::Unary: { auto* u = static_cast<Unary*>(e);
                     if (u->op == "++" || u->op == "--") record(u->operand.get());
-                    we(u->operand.get()); break; }
+                    if ((u->op == "do" || u->op == "try") && u->operand && u->operand->kind == NK::BlockExpr) {
+                        for (auto& statement : static_cast<BlockExpr*>(u->operand.get())->body) ws(statement.get());
+                    } else {
+                        we(u->operand.get());
+                    }
+                    break; }
                 case NK::Binary: { auto* b = static_cast<Binary*>(e); we(b->lhs.get()); we(b->rhs.get()); break; }
                 case NK::Ternary: { auto* t = static_cast<Ternary*>(e); we(t->cond.get()); we(t->then.get()); we(t->els.get()); break; }
                 case NK::Call: { auto* c = static_cast<Call*>(e); if (c->callee) we(c->callee.get()); for (auto& x : c->args) we(x.get()); break; }
@@ -512,7 +524,7 @@ struct ClosureScan {
                 default: break;
             }
         };
-        std::function<void(Stmt*)> ws = [&](Stmt* s) {
+        ws = [&](Stmt* s) {
             if (!s) return;
             switch (s->kind) {
                 case NK::ExprStmt: we(static_cast<ExprStmt*>(s)->e.get()); break;

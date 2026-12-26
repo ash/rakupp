@@ -1686,7 +1686,7 @@ struct Codegen {
     void checkClosureCapture(const std::vector<StmtPtr>& body, const std::set<std::string>& seedLocal) {
         std::set<std::string> local = seedLocal;
         for (auto& n : cellVars_) local.insert(n); // promoted: mutation is fine
-        if (closureAssignsCaptured(body, std::move(local), topVars_))
+        if (closureAssignsCaptured(body, std::move(local), globalsHere()))
             unsupported("a closure that mutates a captured local variable");
     }
 

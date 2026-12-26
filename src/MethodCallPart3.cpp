@@ -1543,8 +1543,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         if (!rangeEnds(inv) && (inv.rTo() >= 9000000000000000000LL || inv.rFrom() <= -9000000000000000000LL))
             return softly(kBadEnds, "Impossible to get a random number from an infinite range");
         ValueList none;
-        Value loV = hasIntMin ? ends->from : methodCall(inv, "min", none);
-        Value hiV = hasIntMax ? ends->to : methodCall(inv, "max", none);
+        Value loV = methodCall(inv, "min", none), hiV = methodCall(inv, "max", none);
         if (!loV.isNumeric() || !hiV.isNumeric())
             return softly("X::AdHoc",
                           "Can only get a random value on Real values, did you mean .pick?");
