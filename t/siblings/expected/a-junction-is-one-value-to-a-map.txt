@@ -1,0 +1,59 @@
+=== the-block-gets-it-whole
+| Seq
+| called all(1, 2, 3)
+| 1
+[exit 0]
+=== the-answer-is-a-list
+| 1
+| (any(2, 3),).Seq
+| (any(2, 3),).Seq
+[exit 0]
+=== a-comparison-of-pairs
+| True
+| True
+| (any(any(Bool::True, Bool::False), any(Bool::False, Bool::False)),).Seq
+[exit 0]
+=== it-is-lazy
+| Seq
+| Nil
+| False
+[exit 0]
+=== other-methods-thread
+| any(().Seq, (2,).Seq, (3,).Seq)
+| any("1", "2", "3")
+| any(1, 2, 3)
+| any(1, 2, 3)
+[exit 0]
+=== a-position
+| any(1, 3)
+| any(2, 4)
+| any(2, 4)
+| True
+| any(Any, Any)
+[exit 0]
+=== a-slice
+| (any(1, 3), any(2, 4))
+| any((1, 2), (3, 4))
+| any(2, 4)
+| any((2,), (4,))
+| any([1, 2], [3, 4])
+[exit 0]
+=== a-key
+| all(1, 3)
+| all(2, 4)
+| all((1, 2), (3, 4))
+| all(Any, Any)
+| True
+[exit 0]
+=== in-a-topic
+| any(any(Bool::True, Bool::False), any(Bool::False, Bool::False))
+| any(any(Bool::True, Bool::False), any(Bool::False, Bool::False))
+[exit 0]
+=== in-an-array
+| any(2, 4)
+| any([1, 2], [3, 4])
+[exit 0]
+=== an-array-keeps-its-element
+| 21
+| 34
+[exit 0]

@@ -8258,14 +8258,12 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         // `(any 0, "").defined` is True while `.Bool` is False.
         if (m == "defined") {
             Value j = Value::array(); j.setEnumName(inv.enumName());
-            j.setArr(makePayload<ValueList>());
             for (auto& el : *inv.arr()) j.arr()->push_back(Value::boolean(defined(el)));
             return Value::boolean(j.truthy());
         }
         if (m == "THREAD" && !args.empty()) {
             // shallow map: the block sees each eigenstate whole (junctions included)
             Value out = Value::array(); out.setEnumName(inv.enumName());
-            out.setArr(makePayload<ValueList>());
             for (auto& el : *inv.arr()) {
                 ValueList one{el};
                 tctx().noAutothread = true;
@@ -8273,9 +8271,10 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             }
             return out;
         }
+        // `.map` is a map over ONE item, the junction, which the block gets whole
+        if (m == "map" && !args.empty()) return methodCall(Value::list(ValueList{inv}), m, args, rwArgs);
         if (junctionInvocantThreads(inv, m)) {
             Value out = Value::array(); out.setEnumName(inv.enumName());
-            out.setArr(makePayload<ValueList>());
             for (auto& el : *inv.arr()) out.arr()->push_back(methodCall(el, m, args, rwArgs));
             return out;
         }

@@ -7172,8 +7172,10 @@ inline Value rtListItself(Value v) {
     v.itemized = false;
     return RAKUPP_UNLIKELY(v.t == VT::Array && v.isList && v.s == "Seq") ? rtSeqAsList(*rtCbInterp(), std::move(v)) : v;
 }
+bool isJunction(const Value& v);   // (InterpreterCore.cpp)
 inline Value rtForList(const Value& v) {
-    if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil)   // (`for Nil { }` runs once, as interpreted)
+    if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil ||   // (`for Nil { }` runs once, as interpreted)
+        RAKUPP_UNLIKELY(v.t == VT::Array && !v.enumName().empty() && isJunction(v)))        // (…and over a junction, which is one value)
         { Value a = Value::array(); a.arr()->push_back(v); return a; }
     if (RAKUPP_UNLIKELY(v.t == VT::Array && v.isList && v.seqTok())) rtSeqUse(v, Interpreter::SeqUse::Iterate);
     // A source the interpreter's `for` iterates LIVE (execForStmt's liveSt,
@@ -7708,6 +7710,7 @@ inline void rtIndexStore(Interpreter& I, Value& base, const Value& key, Value v)
 // long way; anything else as rtIndexGet. (Codegen asks for these two only
 // for an array declared native: an ordinary one pays nothing for them.)
 Value rtIndexGet(const Value& base, const Value& key, bool isHash);
+Value junctionSubscript(Interpreter& I, const Value& base, const Value& key, bool isHash);   // (InterpreterCore.cpp)
 bool  rtScalarAsListBase(const Value& base);   // (InterpreterBinding.cpp)
 Value rtUndefBoundIndex(const Value& base, const Value& key);   // (InterpreterBinding.cpp)
 // …of a subscript whose base is a variable or an element: an undefined type

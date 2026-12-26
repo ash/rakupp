@@ -3402,6 +3402,7 @@ Value rtRangeVal(const Value& from, const Value& toIn, bool exFrom, bool exTo) {
 Value rtSliceFrom(const Value& base, long long from, bool exFrom) {
     Value out = Value::array(); out.isList = true;
     if (from < 0) return out;
+    if (g_cbInterp && isJunction(base)) return junctionSubscript(*g_cbInterp, base, Value::range(from, INT64_MAX, exFrom, false), false);
     if (base.t == VT::Array && base.arr() && !base.ext()) {   // (a lazy one is read as far as it goes, below)
         long long n = (long long)base.arr()->size();
         for (long long i = from + (exFrom ? 1 : 0); i < n; i++) out.arr()->push_back((*base.arr())[i]);

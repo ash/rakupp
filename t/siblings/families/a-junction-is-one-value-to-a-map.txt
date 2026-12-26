@@ -1,0 +1,27 @@
+# `$junction.map: { … }` ran the block for each part and answered a Junction.
+# A map of a junction is a map of ONE value: a Seq whose block gets the junction
+# whole, which is how `so (@a Z @b).all.map({ .[0] == .[1] })` reads.
+# The class: a subscript of a junction threads, `$j[0]` as `$j.AT-POS(0)`, and
+# does not reach the list the junction keeps its parts in.
+=== the-block-gets-it-whole
+my $j = (1,2,3).all; my $s = $j.map({ say "called ", .raku; 7 }); say $s.^name; say $s.elems
+=== the-answer-is-a-list
+say (1,2).all.map({ $_ }).elems; say (1,2).any.map({ $_ + 1 }).raku; say (1,2).any.map(* + 1).raku
+=== a-comparison-of-pairs
+say so ((1,1),(2,2)).all.map({ .[0] == .[1] }); say so ((1,1),(2,3)).all.map({ .[0] == .[1] }); say ((1,1),(2,3)).any.map({ .[0] == .[1] }).raku
+=== it-is-lazy
+my $s = (1,2).all.map({ die "x" }); say $s.^name; say (try so $s).raku; say $s.Bool
+=== other-methods-thread
+my $j = (1,2,3).any; say $j.grep(* > 1).raku; say $j.Str.raku; say $j.abs.raku; say $j.first.raku
+=== a-position
+my $j = ([1,2],[3,4]).any; say $j[0].raku; say $j.[1].raku; my $i = 1; say $j[$i].raku; say ($j[0] == 3).so; say $j[5].raku
+=== a-slice
+my $j = ([1,2],[3,4]).any; say $j[0,1].raku; say $j[*].raku; say $j[*-1].raku; say $j[1..*].raku; say $j[].raku
+=== a-key
+my $h = ({a=>1,b=>2},{a=>3,b=>4}).all; say $h<a>.raku; my $k = "b"; say $h{$k}.raku; say $h<a b>.raku; say $h<zz>.raku; say so $h<a> > 0
+=== in-a-topic
+for ((1,1),(2,3)).any { say (.[0] == .[1]).raku }; my &f = { .[0] == .[1] }; say f(((1,1),(2,3)).any).raku
+=== in-an-array
+my $j = ([1,2],[3,4]).any; my @a = $j; say @a[0][1].raku; say @a[0].raku
+=== an-array-keeps-its-element
+my @a = 1,2; my $i = 1; say @a[$i], @a[0]; my $b = [3,4]; say $b[0], $b[$i]

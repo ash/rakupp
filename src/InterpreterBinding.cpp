@@ -3858,6 +3858,7 @@ Value Interpreter::whateverKeySlice(const Value& base) {
 }
 
 Value Interpreter::idxW(const Value& base, Value key, bool isHash) {
+    if (RAKUPP_UNLIKELY(base.t == VT::Array && !base.enumName().empty()) && isJunction(base)) return junctionSubscript(*this, base, key, isHash);
     if (!isHash && base.t == VT::Array) seqUse(base, SeqUse::Cache); readLazyForIndex(base, key, isHash);
     // a `but`/`does` mixin over a Hash/Array delegates subscripting to the box
     if (base.t == VT::Object && base.obj() && base.obj()->hasBoxed)
@@ -5379,6 +5380,7 @@ Value rtUndefBoundIndex(const Value& base, const Value& key) {
 bool rtNestedSlice(Interpreter& I, const Value& base, const Value& key, Value& out);   // SubscriptCurry.cpp
 Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     detonateFailureKeyAt(key);
+    if (RAKUPP_UNLIKELY(base.t == VT::Array && !base.enumName().empty()) && g_cbInterp && isJunction(base)) return junctionSubscript(*g_cbInterp, base, key, isHash);
     if (RAKUPP_UNLIKELY(base.isList && !isHash) && base.t == VT::Array && base.seqTok()) rtSeqUse(base, Interpreter::SeqUse::Cache);   // (`$s[0]` keeps a Seq's values)
     if (RAKUPP_UNLIKELY(base.t == VT::Hash && !base.hashKind.empty()) && base.hashKind == "Failure") return base;   // a Failure indexed is the Failure, as evalIndex has it (`@a[-1][0]`)
     if (base.t == VT::Type && !isHash && (key.t == VT::Type || isTypeParamList(key))) return rtParameterizeType(base, key);   // `CArray[$T]` (#261)

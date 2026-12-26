@@ -2871,6 +2871,31 @@ static void seqAsItsList(Interpreter& I, Value& v, const std::string& name) {
 }
 Value rtSeqAsList(Interpreter& I, Value v) { seqAsItsList(I, v, "@"); return v; }
 Interpreter* rtCbInterp() { return g_cbInterp; }
+// A subscript of a JUNCTION: a junction of each eigenstate's, `[*]`, `[1..*]`,
+// `[*-1]` and `<a b>` giving its slice; a LIST of positions is a list of
+// junctions, one a position. (Compiled code's too: rtIndexGet.)
+Value junctionSubscript(Interpreter& I, const Value& base, const Value& key, bool isHash) {
+    const bool list = key.t == VT::Array && !isJunction(key);
+    if (list && !isHash) {
+        Value each = Value::array(); each.isList = true;
+        for (auto& k : *key.arr()) each.arr()->push_back(junctionSubscript(I, base, k, false));
+        return each;
+    }
+    const bool one = !list && key.t != VT::Whatever && key.t != VT::Range && key.t != VT::Code;
+    Value out = Value::array(); out.setEnumName(base.enumName());
+    for (auto& el : *base.arr())
+        out.arr()->push_back(one ? I.methodCall(el, isHash ? "AT-KEY" : "AT-POS", ValueList{key}) : rtIndexGet(el, key, isHash));
+    return out;
+}
+// An `@` or `%` loop variable binds the array or hash ITSELF, not the item
+// container it came in: `for %h.kv -> $k, @rows` then iterates @rows' elements,
+// as a sub's `@rows` would. A Seq is the List it caches into (bindAtParam), so
+// the body may read it as often as it likes.
+static void loopListItself(Interpreter& I, Value& v, const std::string& name) {
+    if (name.empty() || (name[0] != '@' && name[0] != '%') || (v.t != VT::Array && v.t != VT::Hash)) return;
+    v.itemized = false;
+    seqAsItsList(I, v, name);
+}
 static bool atVar(const Expr* e) {
     return e->kind == NK::VarExpr && !static_cast<const VarExpr*>(e)->name.empty() && static_cast<const VarExpr*>(e)->name[0] == '@';
 }
@@ -27184,7 +27209,8 @@ Value Interpreter::evalIndex(Index* idx) {
             // a plain, fully materialised Array: no lazy/extended state, no
             // Failure or other kinded value, nothing with its own AT-POS
             if (bp->t == VT::Array && bp->arr() && !bp->ext() && bp->hashKind.empty() &&
-                !bp->elemDefault()) { // `is default(v)` arrays take the general path (a hole answers v)
+                !bp->elemDefault() && // `is default(v)` arrays take the general path (a hole answers v)
+                !isJunction(*bp)) {   // …and a junction threads the subscript, below
                 long long i = idx->litIdx;
                 bool have = idx->fastShape == 2;
                 if (!have) {
@@ -27446,14 +27472,12 @@ Value Interpreter::evalIndex(Index* idx) {
     // A Junction BASE autothreads the subscript (Rakudo): `@rows.all.<age> > 30`
     // is a junction of the per-row lookups. Each eigenstate goes through the
     // AT-KEY/AT-POS protocol, so user classes with their own AT-KEY (JSONL's
-    // Line) thread the same as plain Hashes. Adverbed/slice subscripts on a
-    // junction stay unsupported rather than half-threaded.
+    // Line) thread the same as plain Hashes. `[*]`, `[1..*]`, `[*-1]` and
+    // `<a b>` thread whole, each eigenstate giving its slice; a LIST of positions
+    // (`[0, 1]`) is a list of junctions, one a position. An adverb is not threaded.
     if (isJunction(base) && idx->index && idx->adverb.empty()) {
         Value iv = subscriptKey(idx->index.get());
-        Value out = Value::array(); out.setEnumName(base.enumName());
-        for (auto& el : *base.arr())
-            out.arr()->push_back(methodCall(el, idx->isHash ? "AT-KEY" : "AT-POS", ValueList{iv}));
-        return out;
+        return junctionSubscript(*this, base, iv, idx->isHash);
     }
     // IO::Path::Parts is Positional AS WELL AS Associative: `$parts<volume>` is the
     // string, `$parts[0]` the volume PAIR, and `$parts[]` all three in DECLARATION
