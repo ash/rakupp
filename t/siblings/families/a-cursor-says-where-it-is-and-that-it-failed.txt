@@ -1,0 +1,22 @@
+# `$regex($cursor)` that matched nothing answered a true Match at position 0, so
+# Map::Match took it for a match. The class: the cursor protocol String::Utils
+# and Map::Match drive. A cursor of `:c` searches, one of `:p` matches where it
+# stands, both in the whole string, counted in characters.
+=== found
+my $ci := Match.^lookup("!cursor_init"); sub s($c) { say ($c.pos, $c.from, $c.to, $c.Bool, ~$c).raku }; s /\d/($ci(Match, "ab3", :0c)); s /b/($ci(Match, "ab3", :1p)); s /(\d)/($ci(Match, "ab3", :1c)); s /x?/($ci(Match, "ab3", :0p));
+=== failed
+my $ci := Match.^lookup("!cursor_init"); sub s($c) { say ($c.pos, $c.from, $c.to, $c.Bool, $c.defined, $c.^name).raku }; s /\d/($ci(Match, "ab3", :3c)); s /x/($ci(Match, "ab3", :0c)); s /x/($ci(Match, "", :0c)); s /b/($ci(Match, "ab3", :0p)); s /b/($ci(Match, "ab3", :9c)); s /b/($ci(Match, "ab3", :7p)); say /x/($ci(Match, "ab3", :0c)).gist;
+=== fresh
+my $ci := Match.^lookup("!cursor_init"); sub s($c) { say ($c.pos, $c.from, $c.to, $c.Bool).raku }; s $ci(Match, "ab3", :2c); s $ci(Match, "ab3", :2p); s $ci(Match, "ab3"); s $ci(Match, "ab3", :9c);
+=== not-ascii
+my $ci := Match.^lookup("!cursor_init"); my $s = "éüab3é4"; for 0..6 -> $n { my $c := /\d/($ci(Match, $s, :c($n))); say $c.pos, " ", $c.from, " ", $c.orig }; say /b/($ci(Match, $s, :3p)).pos;
+=== the-whole-string-is-seen
+my $ci := Match.^lookup("!cursor_init"); say /<<b/($ci(Match, "ab b", :1c)).from; say /<?after a>b/($ci(Match, "ab", :1p)).pos; say /^b/($ci(Match, "ab", :1p)).Bool; say /<!after a>b/($ci(Match, "ab", :1c)).Bool;
+=== more
+my $ci := Match.^lookup("!cursor_init"); my $cm := Match.^lookup("CURSOR_MORE"); my $c := /\w/($ci(Match, "éb-c", :0c)); while $c.pos >= 0 { say $c.from, " ", $c.pos; $c := $cm($c) }; say $c.Bool, " ", $c.from;
+=== more-after-an-empty-one
+my $ci := Match.^lookup("!cursor_init"); my $cm := Match.^lookup("CURSOR_MORE"); my $c := /x*/($ci(Match, "éxb", :0c)); while $c.pos >= 0 { say $c.from, " ", $c.pos; $c := $cm($c) }; say $c.from;
+=== on-a-match
+sub m { "éb3é4".match(/b/) }; say /\d/(m).pos; say /4/(m).from; say /b/(m).Bool;
+=== by-nqp
+use nqp; my $ci := Match.^lookup("!cursor_init"); my $c := /\d/($ci(Match, "éb3", :0c)); say nqp::getattr_i($c, Match, '$!pos'), " ", nqp::getattr_i($c, Match, '$!from'); my $f := /x/($ci(Match, "éb3", :0c)); say nqp::getattr_i($f, Match, '$!pos');

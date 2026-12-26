@@ -1,0 +1,153 @@
+=== num-arithmetic
+| 3
+| 0.9
+| 6
+| 3.5
+| -0
+| 3
+| 1.4142135623730951
+| Num
+[exit 0]
+=== num-division-by-zero
+| Inf
+| -Inf
+| NaN
+| 7
+| 1
+| -1
+| NaN
+[exit 0]
+=== num-rounding-and-order
+| -3
+| -2
+| 1
+| 1
+| 0
+| 0
+[exit 0]
+=== num-functions
+| 1
+| -Inf
+| NaN
+| 0
+| 1
+| NaN
+| 0
+| Inf
+| -Inf
+| NaN
+[exit 0]
+=== int-ops-wrap
+| -9223372036854775808
+| -9223372036854775808
+| -5
+| -6
+| -6
+| 0
+| -8
+| 0
+| 6
+| -12
+| 0
+[exit 0]
+=== case-change
+| àb
+| ας σα
+| STRASSE
+| FfOO BAR
+| ǅabc
+| strasse
+| 0
+[exit 0]
+=== eqat-from-the-end
+| 1
+| 1
+| 0
+| 1
+| 1
+| 0
+[exit 0]
+=== eqat-folded
+| 1
+| 0
+| 1
+| 1
+| 1
+| 0
+| 0
+| 1
+| 0
+| 1
+[exit 0]
+=== radix
+| 12 2 2
+| 0 0 -1
+| 255 2 3
+| 1000 4 5
+| 1 1 1
+| 0 0 -1
+| 10 2 2
+| 34 2 2
+| 1295 2 2
+| 0 0 -1
+| 1 1 1
+[exit 0]
+=== radix-flags
+| 0 0 -1
+| -12 2 3
+| 12 2 3
+| -5 1 2
+| -12 2 2
+| -12 2 3
+| 12 2 4
+| -12 2 5
+| 0 0 3
+| 0 0 -1
+[exit 0]
+=== radix-past-64-bits
+| 7766279631452241919
+| 99999999999999999999
+| -255
+[exit 0]
+=== ord
+| 97
+| 98
+| -1
+| -1
+| 233
+[exit 0]
+=== boxed-num-and-int
+| Num
+| 6
+[exit 0]
+=== a-method-by-name
+| 42
+| 5
+| 1
+| ABC
+[exit 0]
+=== resource-usage
+| 18
+| True
+| 3 17
+[exit 0]
+=== hll-symbols
+| 1
+| True
+| False
+[exit 0]
+=== compare-and-swap
+| False
+| True
+| True
+| True
+| 1
+| 2
+[exit 0]
+=== die-and-sleep
+| x
+| X::AdHoc
+| 0.01
+| 1
+| 0
+[exit 0]

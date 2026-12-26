@@ -3456,16 +3456,7 @@ std::string Interpreter::fileConstNow() {
     // a program with no file — -e code, stdin — answers its plain name, as
     // Rakudo does (the cwd-prefixed form is for backtrace .file lookups)
     if (f == srcFileAbs_ && !srcFile_.empty() && srcFile_[0] == '-') return srcFile_;
-    std::string unit;
-    {
-        std::unique_lock<std::mutex> kl(sharedMut_, std::defer_lock); if (parallelMode_) kl.lock();
-        auto it = unitNameOfFile_.find(f);
-        if (it != unitNameOfFile_.end()) unit = it->second;
-    }
-    if (unit.empty()) return f;
-    std::error_code ec;
-    std::string abs = std::filesystem::absolute(f, ec).lexically_normal().string();
-    return (ec ? f : abs) + " (" + unit + ")";
+    return unitFileName(f);
 }
 
 void Interpreter::replStart(std::vector<std::string> args) {

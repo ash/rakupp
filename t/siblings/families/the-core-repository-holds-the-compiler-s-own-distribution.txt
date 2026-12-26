@@ -1,0 +1,16 @@
+# The `core` repository listed the modules installed in ~/.raku, and answered
+# `.candidates` with nothing. Rakudo::CORE::META looks there for the compiler's
+# own distribution and died. The class: `core` holds one distribution, the
+# compiler's, whatever is asked about it.
+=== installed
+my $c = CompUnit::RepositoryRegistry.repository-for-name("core"); say $c.name; say $c.installed.elems; for $c.installed { say .meta<name>, "|", .meta<auth>; say .meta<ver>.^name; say .meta<api>.^name; say .meta<files>.elems; say .meta<version>.defined }
+=== provides
+my $m = CompUnit::RepositoryRegistry.repository-for-name("core").installed.head.meta; for <Test NativeCall NativeCall::Types Pod::To::Text Telemetry experimental newline snapper> { say $_, " ", $m<provides>{$_}.keys }; say $m<provides><JSON::Fast>:exists;
+=== candidates
+my $c = CompUnit::RepositoryRegistry.repository-for-name("core"); say $c.candidates("Test").map(*.meta<name>); say $c.candidates("CORE").elems; say $c.candidates("rakudo").elems; say $c.candidates("No::Such").elems;
+=== candidates-matched
+my $c = CompUnit::RepositoryRegistry.repository-for-name("core"); say $c.candidates("Test", :ver<2020+>).elems; say $c.candidates("Test", :ver<9999+>).elems; say $c.candidates("Test", :auth("Yet Another Society")).elems; say $c.candidates("Test", :auth<zef:x>).elems; say $c.candidates(CompUnit::DependencySpecification.new(:short-name<Test>)).elems; say $c.candidates(CompUnit::DependencySpecification.new(:short-name<Test>, :version-matcher(v9999+))).elems;
+=== files
+my $c = CompUnit::RepositoryRegistry.repository-for-name("core"); say $c.files("bin/none").elems; say $c.files("lib/Test.rakumod").elems;
+=== as-a-module-reads-it
+my %m = .installed.map({ .meta<> if .meta<auth> eq "perl" | "Yet Another Society" }).head with CompUnit::RepositoryRegistry.repository-for-name("core"); say %m<auth>; my $p = (.map({ .key => .value.keys.head }).Map with %m<provides>); say $p.^name; say $p<Test>;

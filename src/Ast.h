@@ -905,6 +905,19 @@ enum class NqpOpc : uint16_t {
     TimeN,                                     // nqp::time_n — seconds as a Num (GLib::Timeout)
     BaseBigI,   // base_I: an integer written in a base
     Unshift,    // nqp::unshift and its _i/_n/_s spellings
+    // appended: the native num family beside the int one, whole — a module that
+    // needs one of these needs its neighbours (Point uses five)
+    AddN, SubN, MulN, DivN, ModN, NegN, AbsN, PowN, FloorN, CeilN,
+    IsltN, IsleN, IsgtN, IsgeN,
+    ExpN, LogN, SinN, CosN, TanN, AsinN, AcosN, AtanN, Atan2N, SinhN, CoshN, TanhN,
+    InfN, NegInfN, NanN,
+    NegI, AbsI, BitnegI, GcdI, LcmI, PowI, BitnegBigI, // the int leaves still missing
+    Lc, Uc, Tc, Tclc, Fc,                      // case change on a str
+    Eqatic, Eqatim, Eqaticim,                  // eqat ignoring case, marks, both
+    Radix, RadixBigI,                          // [value, digits, position] of a number in a str
+    Ord,                                       // nqp::ord(str, at = 0)
+    GetRUsage, GetHllSym, FindMethod, TryFindMethod,
+    Die, Sleep, IsHash,
 };
 struct NqpOp : Expr {
     NqpOpc op;

@@ -1,0 +1,23 @@
+# `"&f(1).subst('a', 'b')"` printed the method call as text. The class: a
+# routine call in a string goes on as a variable does — a method with its
+# parentheses, a subscript, a chain of them — and stops where one would.
+=== method
+sub n($i) { "A::B" }; say "&n(1).subst('::','-',:g)-x"; say "&n(1).chars() y"; say "&n(1).lc().uc().chars()"
+=== method-without-parentheses
+sub n($i) { "A::B" }; my $e = "gz"; say "&n(1).uc &n(1). &n(1).$e &n(1).tar.gz"
+=== subscript
+sub l($i) { <a b c> }; sub h($i) { %( a => 7 ) }; say "&l(1)[1] &l(1)[0,2] &h(1)<a> &h(1){'a'} &l(1)[1].uc()x &l(1) [1]"
+=== argument-with-a-parenthesis
+sub n($i) { "<$i>" }; say "&n(')')! &n('(') &n((1 + 2) * 3)."; say "&n("q").uc()"
+=== two-calls-and-a-variable
+sub n($i) { "A::B" }; sub v($i) { "1.2" }; my str $e = "tar.gz"; my $i = 1; say "&n($i).subst('::','-',:g)-&v($i).$e"
+=== a-method-variable
+sub n($i) { "ab" }; my &m = { .uc }; say "&n(1).&m() &n(1).&m"
+=== no-call
+sub n($i = 1) { "ab" }; say "&n &n.uc() R&D(x) a & b"
+=== other-quotes
+sub n($i) { "ab" }; say qq{&n(1).uc()}; say qq:to/END/; say Q:f{&n(1).uc() $x}; say Q:s{&n(1).uc()};
+  &n(1).uc() end
+  END
+=== variables-beside-it
+my $n = "A::B"; my @a = 1, 2; my %h = a => 1; my $e = "gz"; say "$n.subst('::','-')-$n.$e @a[0].$e @a.elems().$e %h<a>.$e"

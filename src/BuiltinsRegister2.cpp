@@ -604,8 +604,6 @@ void Interpreter::registerBuiltinsPart3() {
         // `callframe($_) or last` ends (MoarVM#562)
         if (lvl > (long long)fr.size() + 1) return Value::nil();
         Value f = Value::makeHash(); f.hashKind = "CallFrame";
-        (*f.hash())["file"] = Value::str(I.srcFileAbs_.empty() ? I.srcFile_ : I.srcFileAbs_);
-        (*f.hash())["prog"] = Value::str(I.srcFile_);   // as the program was named (`.gist`)
         // level 0 is where we are now (the current statement's line); each further
         // level steps out one activation, taking that call's own line with it
         size_t idx = fr.size();                 // frames_[idx-1] is the innermost
@@ -619,6 +617,12 @@ void Interpreter::registerBuiltinsPart3() {
         if (idx > 0) code = fr[idx - 1].code;
         (*f.hash())["line"] = Value::integer(line);
         if (code) (*f.hash())["code"] = *code;
+        // the file the frame's code was written in, a module's for a module's sub
+        const std::string mainFile = I.srcFileAbs_.empty() ? I.srcFile_ : I.srcFileAbs_;
+        std::string file = code && code->code() ? code->code()->ci().declFile.str() : std::string();
+        if (file.empty()) file = I.curDeclFile();
+        (*f.hash())["file"] = Value::str(file);
+        if (file == mainFile) (*f.hash())["prog"] = Value::str(I.srcFile_);   // as the program was named (`.gist`)
         // `.my` — that frame's lexicals, as a live stash (only an `is dynamic`
         // one may be written through it)
         {
@@ -662,7 +666,18 @@ void Interpreter::registerBuiltinsPart3() {
             e = e->parent.get();
         return e;
     };
-    B["__sym-exists"] = [symEnv](Interpreter& I, ValueList& a) -> Value {
+    // `OUTER::MY::<$x>:exists` and `:p`: that ONE scope, as the lookup without
+    // the adverb (`__sym-lookup`)
+    auto symInOuter = [](Interpreter& I, ValueList& a, const std::string& n, bool& found) -> Value {
+        ValueList la{Value::str(n), a[1]};
+        Value v = I.builtins_["__sym-lookup"](I, la);
+        found = v.t != VT::Nil;
+        return v;
+    };
+    auto countsOut = [](ValueList& a) {
+        return a.size() > 2 && a[1].toInt() > 0 && (a[2].toStr() == "MY" || a[2].toStr() == "OUTER");
+    };
+    B["__sym-exists"] = [symEnv, symInOuter, countsOut](Interpreter& I, ValueList& a) -> Value {
         if (a.empty()) return Value::boolean(false);
         const std::string n = a[0].toStr();
         // `SETTING::{'&say'}:exists` asks the core: its routines and types,
@@ -695,6 +710,7 @@ void Interpreter::registerBuiltinsPart3() {
                 return I.pseudoStashCall("EXISTS-KEY", st, ka);
             }
         }
+        if (countsOut(a)) { bool found; symInOuter(I, a, n, found); return Value::boolean(found); }
         Env* e = symEnv(I, a, 1);
         if (e && e->find(n)) return Value::boolean(true);
         Value v;   // (what `use Test` imported: see importedBuiltinSym)
@@ -705,9 +721,10 @@ void Interpreter::registerBuiltinsPart3() {
     // NOTHING (an empty list, which flattens away) when it is not — that is what
     // makes `@names.map: { UNIT::{"&$_"}:p }` build a Map of just the symbols
     // that exist.
-    B["__sym-pair"] = [symEnv](Interpreter& I, ValueList& a) -> Value {
+    B["__sym-pair"] = [symEnv, symInOuter, countsOut](Interpreter& I, ValueList& a) -> Value {
         if (a.empty()) return Value::list({});
         const std::string n = a[0].toStr();
+        if (countsOut(a)) { bool found; Value v = symInOuter(I, a, n, found); return found ? Value::pair(n, v) : Value::list({}); }
         Env* e = symEnv(I, a, 1);
         if (e) if (Value* v = e->find(n)) return Value::pair(n, *v);
         Value v;

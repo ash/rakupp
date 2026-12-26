@@ -1,0 +1,2 @@
+{ "name": "Fold::Er", "version": "1.2", "auth": "zef:sib", "api": "1", "perl": "6.d", "description": "Fold::Second is here too",
+  "provides": { "Fold::Er": "lib/Fold/Er.rakumod", "Fold::Second": "lib/Fold/Second.rakumod", "Fold::Gone": "lib/Fold/Gone.rakumod" } }

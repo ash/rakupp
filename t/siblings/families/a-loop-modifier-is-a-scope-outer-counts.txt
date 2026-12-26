@@ -1,0 +1,34 @@
+# `say OUTER::MY::<&foo>.^name for 1` answered Nil: a statement-modifier `for`
+# is a scope of its own, and Raku++ runs its expression without one. The class:
+# every statement the parser builds from another with a scope more or a scope
+# fewer than Raku's own, and the lookups that count scopes in it.
+=== for
+my $x = 5; { my $x = 6; say OUTER::<$x> for 1; say $OUTER::x for 1; say OUTER::MY::<$x> for 1; say OUTER::OUTER::<$x> for 1; say OUTERS::<$x> for 1 }
+=== for-with-a-computed-name
+sub foo { 1 }; say OUTER::MY::{"&$_"}.name for <foo>; say OUTER::{"&$_"}.name for <foo>; say OUTER::MY::{"&$_"}:exists for <foo bar>; say OUTER::MY::{"&$_"}:!exists for <foo bar>
+=== for-topic
+$_ = 3; say OUTER::<$_>, $_ for 1, 2; { say OUTER::<$_> for 1 }; for 7 { say OUTER::<$_> for 1 }; say OUTER::MY::<$_> for 1
+=== for-that-declares
+my $x = 5; { my $x = 6; my $z = OUTER::<$x> for 1; say $z }
+=== for-stash
+my $x = 5; say OUTER::.keys.grep(q[$x]).elems for 1; say OUTER::MY::.keys.grep(q[$x]).elems for 1
+=== for-in-a-routine
+my $x = 5; sub f { my $x = 7; say OUTER::<$x> for 1; say OUTER::<$x>; OUTER::<$x> for 1 }; say f.raku
+=== for-over-a-block
+my $x = 4; { my $x = 5; { my $x = 6; -> $q { say OUTER::<$x> } for 1; { say OUTER::<$x> } for 1; -> $q { say OUTER::OUTER::<$x> } for 1; { say OUTER::OUTER::<$x> } for 1; -> { 1 } for (); (map { OUTER::OUTER::<$x> }, 1)[0].say for 1 } }
+=== for-around-another-modifier
+my $x = 5; { my $x = 6; say OUTER::<$x> if 1 for 1; say OUTER::<$x> with 1 for 1; say OUTER::<$x> unless 0 for 1 }
+=== nested-for
+my $x = 4; { my $x = 5; { my $x = 6; for 1 { say OUTER::OUTER::<$x> for 1; say OUTER::OUTER::OUTER::<$x> for 1 } } }
+=== the-other-modifiers
+my $x = 5; { my $x = 6; my $i = 0; say OUTER::<$x> if 1; say OUTER::<$x> unless 0; say OUTER::<$x> with 1; say OUTER::<$x> given 1; say OUTER::<$x> while $i++ < 1; say OUTER::<$x> without Any }
+=== the-list-is-outside
+my $x = 5; { my $x = 6; say $_ for OUTER::<$x>; say 1 if OUTER::<$x> == 5; say (1 if OUTER::<$x> == 5); say ($_ for OUTER::<$x>); say do for OUTER::<$x> { $_ } }
+=== in-parentheses
+my $x = 4; { my $x = 5; { my $x = 6; say (OUTER::<$x> for 1); say (OUTER::OUTER::<$x> for 1); say (OUTER::<$x> with 1); say (OUTER::<$x> given 1); say (OUTER::<$x> if 1); say (OUTER::<$x> if 1 for 1); my $i = 0; say (OUTER::<$x> while $i++ < 1) } }
+=== in-other-brackets
+my $x = 4; { my $x = 5; { my $x = 6; say [OUTER::<$x> for 1]; say @(OUTER::<$x> for 1); say [OUTER::<$x> with 1] } }
+=== after-do
+my $x = 4; { my $x = 5; { my $x = 6; say do OUTER::<$x> for 1; say do OUTER::<$x> with 1; say do for 1 { OUTER::<$x> }; say do if 1 { OUTER::<$x> }; say do given 1 { OUTER::<$x> }; say (for 1 { OUTER::<$x> }); say (if 1 { OUTER::<$x> }) } }
+=== exists-asks-one-scope
+sub f { 1 }; my $x; { say OUTER::MY::<&f>:exists; say OUTER::<$x>:exists; say OUTER::<$nope>:exists; { say OUTER::<$x>:exists; say OUTER::MY::<&f>:!exists; say (OUTER::MY::<&f>:p).elems; say (OUTER::OUTER::MY::<&f>:p).key } }

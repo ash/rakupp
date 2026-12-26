@@ -1262,6 +1262,11 @@ struct Codegen {
         return rxValueLit(t->then.get()) || rxValueLit(t->els.get()) ||
                rxTernary(t->then.get()) || rxTernary(t->els.get());
     }
+    // Is a statement's value thrown away with something to do for it? Whatever
+    // made it, unless it is still in a container; a step hands back a number.
+    static bool sinksValue(Expr* e) {
+        return !exprHandsContainer(e) && !(e->kind == NK::Unary && (static_cast<Unary*>(e)->op == "++" || static_cast<Unary*>(e)->op == "--"));
+    }
     // A statement's expression, whose value nobody reads. Sink context reaches
     // a ternary's branches, so a regex branch matches `$_`, as in Rakudo:
     // `$_ = 'abc'; False ?? /q/ !! /c/;` sets `$/`.
@@ -4481,14 +4486,12 @@ struct Codegen {
                     }
                 }
                 if (s == unsunkStmt_) { line(ind, "(void)(" + ex(e) + ");"); return; }   // (see unsunkStmt_)
-                if (e->kind == NK::MethodCall || e->kind == NK::Call ||
-                    (e->kind == NK::Unary && static_cast<Unary*>(e)->op == "gather")) {
+                if (e->kind == NK::MethodCall || e->kind == NK::Call || e->kind == NK::NameTerm) {   // (a NameTerm: a sub named without parentheses)
                     const bool m = e->kind == NK::MethodCall && static_cast<MethodCall*>(e)->mutate;   // (rtSinkCallStmt)
-                    line(ind, e->kind == NK::Unary ? "rtSinkStmt(RT, " + ex(e) + ");"
-                                                   : "rtSinkCallStmt(RT, (rtUncontained(), " + ex(e) + ")" + (m ? ", true);" : ");"));
-                    return;
-                }
-                line(ind, (e->kind == NK::Binary || e->kind == NK::Ternary) && !exprHandsContainer(e) ? "rtSinkStmt(RT, " + exSunk(e) + ");" : exSunk(e) + ";");
+                    line(ind, "rtSinkCallStmt(RT, (rtUncontained(), " + ex(e) + ")" + (m ? ", true);" : ");"));
+                } else if (e->kind == NK::Index)   // (contained, unless it refused)
+                    line(ind, "{ const auto __rf = g_subscriptRefusals; rtSinkRefusedStmt(RT, " + ex(e) + ", __rf); }");
+                else line(ind, sinksValue(e) ? "rtSinkStmt(RT, " + exSunk(e) + ");" : exSunk(e) + ";");
                 return;
             }
             case NK::VarDecl: {

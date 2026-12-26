@@ -4664,6 +4664,10 @@ public:
     // shares; and the bare answer, for a caller that keeps no Match and
     // publishes no `$/`. All of them run a prepared regex where there can be
     // one (RegexPlan.cpp).
+    // a cursor over `target` that has matched nothing, at character `pos`; and
+    // a regex called on a cursor, or on a match, which it searches on from
+    Value freshCursor(std::shared_ptr<void> target, long long pos, bool search);
+    Value callCursor(const Value& rx, const Value& cursor);
     Value regexMatchOn(const Value& topic, std::string_view pattern, const Value* rxVal = nullptr, bool all = false);
     bool regexMatchPrepared(const Value& topic, std::string_view pattern, const Value* rxVal, bool all, Value& out);
     bool regexAccepts(const Value& topic, std::string_view pattern, const Value* rxVal = nullptr);
@@ -5803,6 +5807,9 @@ public:
     std::string curDeclFile_;         // file whose top level is executing (module load switches it)
     size_t curDeclDepth_ = 0;         // callFrames depth when curDeclFile_ was set: a frame above it is a routine entered since
     std::map<std::string, std::string> unitNameOfFile_; // module source path → the name it was loaded as ($?FILE's " (Name)")
+    // a file as `$?FILE`, `&f.file` and a frame's `.file` name it: a module's
+    // path is absolute and followed by " (Name)"
+    std::string unitFileName(const std::string& file);
     std::string fileConstNow();       // $?FILE: the file the executing code was WRITTEN in
     std::string declFileNow();        // the file a routine declared NOW was WRITTEN in
     // the file whose top level is executing — the program, or a module/EVALFILE
@@ -5868,9 +5875,17 @@ public:
     bool distFieldMatches(const std::string& field, const Value& matcher, bool isAuth, bool starIsWildcard);
     // CompUnit::Repository::FileSystem: the one distribution its tree is
     Value curfsDistribution(ObjectData& repo);
+    // …and what its `.resolve` and `.need` answer for a module: a CompUnit, or
+    // the next repository's answer
+    Value curfsUnit(const Value& repo, bool need, ValueList& args);
+    // Which folder of the search path, or which store, holds the module `spec`
+    // names: its repository, distribution and version go into `cu`
+    bool locateUnit(ValueMap& cu, const std::string& name, const Value& spec);
     // CompUnit::Repository::Installation: the stored dists providing `spec`'s
     // short-name that satisfy its matchers, newest first
     ValueList curiCandidates(const std::string& prefix, const Value& spec);
+    // the `core` repository's one distribution, if `spec` (null: any) asks for it
+    ValueList coreDists(const Value* spec);
     // `$repo.need` of an explicit store loads THIS dist's source (see loadModuleImpl)
     struct PinnedInstall { std::string name, repo, distId, srcId; };
     std::optional<PinnedInstall> pinnedInstall_;
@@ -7222,6 +7237,12 @@ template <class T> inline void rtSinkCallStmt(Interpreter&, const T&, bool = fal
 inline void rtSinkCallStmt(Interpreter& I, const Value& v, bool inTarget = false) {
     if (RAKUPP_UNLIKELY(Interpreter::sinkMatters(v)) && !Interpreter::tctx().valContained && !(inTarget && v.t == VT::Object))
         I.sinkValue(v);
+}
+// A subscript's value is its container's, unless the subscript REFUSED in this
+// very statement (g_subscriptRefusals): that Failure stands for no element.
+template <class T> inline void rtSinkRefusedStmt(Interpreter&, const T&, unsigned long long) {}
+inline void rtSinkRefusedStmt(Interpreter& I, const Value& v, unsigned long long before) {
+    if (RAKUPP_UNLIKELY(g_subscriptRefusals != before) && v.t == VT::Hash && v.hashKind == "Failure") I.sinkValue(v);
 }
 bool rtForPull(const Value& lst, size_t i);   // the cold half: grow a lazy source
 inline bool rtForHas(const Value& lst, size_t i) {

@@ -41,7 +41,7 @@ $dir.mkdir;
 my $mod = $dir.add('BtProbe.rakumod');
 $mod.spurt("unit module BtProbe;\nour \@WHERE = Backtrace.new.list.map(*.file);\n");
 my $p = run($*EXECUTABLE.absolute, '-I', $dir.absolute, '-e',
-            'use BtProbe; say @BtProbe::WHERE.grep(*.ends-with("BtProbe.rakumod")).elems',
+            'use BtProbe; say @BtProbe::WHERE.grep(*.ends-with("BtProbe.rakumod (BtProbe)")).elems',
             :out, :err);
 my $got = $p.out.slurp(:close).chomp; $p.err.slurp(:close);
 @fail.push("module mainline names the module, got '$got'") unless $got.Int > 0;

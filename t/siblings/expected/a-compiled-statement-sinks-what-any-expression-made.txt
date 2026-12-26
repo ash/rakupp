@@ -1,0 +1,246 @@
+=== a-bare-name
+| sunk 0
+| sunk 0
+| done
+[exit 0]
+=== a-bare-name-in-loops
+| sunk 0
+| sunk 0
+| sunk 0
+| sunk 0
+| sunk 0
+| sunk 0
+| sunk 0
+| done
+[exit 0]
+=== a-bare-name-in-branches
+| sunk 0
+| sunk 0
+| sunk 0
+| sunk 0
+| sunk 0
+| sunk 0
+| sunk 0
+| done
+[exit 0]
+=== a-bare-name-is-rw
+| done
+[exit 0]
+=== a-bare-name-ends-a-routine
+| sunk 0
+| sunk 0
+| done
+[exit 0]
+=== try-an-expression
+| sunk 1
+| sunk 2
+| sunk 2
+| sunk 0
+| done
+[exit 0]
+=== try-a-block
+| sunk 1
+| sunk 2
+| sunk 2
+| sunk 3
+| sunk 4
+| done
+[exit 0]
+=== try-that-dies
+| sunk 1
+| x
+| y
+| done
+[exit 0]
+=== try-with-a-catch
+| sunk 1
+| caught
+| sunk 2
+| done
+[exit 0]
+=== try-keeps-a-container
+| done
+[exit 0]
+=== try-handed-on
+| 123
+| sunk 3
+| done
+[exit 0]
+=== do-an-expression
+| sunk 1
+| sunk 2
+| sunk 2
+| sunk 0
+| done
+[exit 0]
+=== do-a-block
+| sunk 1
+| sunk 2
+| sunk 2
+| sunk 3
+| sunk 4
+| done
+[exit 0]
+=== do-a-statement
+| sunk 1
+| sunk 2
+| sunk 3
+| done
+[exit 0]
+=== do-keeps-a-container
+| done
+[exit 0]
+=== do-handed-on
+| 12
+| sunk 3
+| done
+[exit 0]
+=== quietly-and-once
+| sunk 1
+| sunk 2
+| sunk 3
+| sunk 3
+| sunk 3
+| done
+[exit 0]
+=== a-modifier
+| sunk 1
+| sunk 1
+| sunk 2
+| sunk 2
+| sunk 3
+| sunk 4
+| done
+[exit 0]
+=== a-bare-block
+| sunk 1
+| sunk 0
+| sunk 2
+| sunk 2
+| done
+[exit 0]
+=== a-nested-prefix
+| sunk 1
+| sunk 2
+| sunk 3
+| done
+[exit 0]
+=== a-parenthesized-call
+| sunk 1
+| sunk 0
+| sunk 2
+| done
+[exit 0]
+=== an-operator
+[exit 1 X::Syntax::ConditionalOperator::SecondPartGobbled]
+=== a-method
+| sunk 1
+| sunk 0
+| sunk 1
+| sunk 1
+| sunk 1
+| sunk 1
+| sunk 1
+| done
+[exit 0]
+=== a-closure
+| sunk 1
+| sunk 1
+| sunk 0
+| sunk 0
+| sunk 0
+| done
+[exit 0]
+=== a-user-operator
+| sunk 1
+| sunk 2
+| sunk 3
+| done
+[exit 0]
+=== a-multi
+| sunk 1
+| sunk 2
+| sunk 3
+| sunk 1
+| sunk 4
+| done
+[exit 0]
+=== a-returned-value
+| sunk 1
+| sunk 1
+| sunk 1
+| sunk 1
+| sunk 2
+| done
+[exit 0]
+=== failure-by-a-bare-name
+| x
+[exit 0]
+=== failure-out-of-fail
+| x
+| x
+[exit 0]
+=== failure-out-of-try
+| 5
+| 6
+[exit 0]
+=== failure-out-of-do
+| x
+| x
+[exit 0]
+=== failure-out-of-a-prefix
+| X::Str::Numeric
+| X::Str::Numeric
+| 7
+[exit 0]
+=== failure-kept
+| lived
+| False
+[exit 0]
+=== failure-of-a-subscript
+| X::AdHoc
+[exit 0]
+=== proc-out-of-try
+| X::Proc::Unsuccessful
+[exit 0]
+=== proc-out-of-do
+| X::Proc::Unsuccessful
+[exit 0]
+=== proc-out-of-a-sub
+| X::Proc::Unsuccessful
+| X::Proc::Unsuccessful
+[exit 0]
+=== proc-kept
+| 11
+[exit 0]
+=== a-lazy-map
+| m1
+| m2
+| m1
+| m2
+| m1
+| m2
+| m3
+| m4
+| done
+[exit 0]
+=== a-gather
+| g
+| g
+| g
+| h
+| done
+[exit 0]
+=== a-lazy-map-kept
+| made
+| m1
+| m2
+| [1 2]
+| done
+[exit 0]
+=== a-plain-value
+| 6
+[exit 0]
+=== a-word-that-is-a-term
+| 2
+[exit 0]

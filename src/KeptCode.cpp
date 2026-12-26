@@ -30,7 +30,8 @@ bool oneOf(std::string_view w, const char* list) {   // `list`: words, each with
 
 // Reads a snippet's facts off its text and, for `words`, the names that may be
 // a routine's or a term's in it. It need not know Raku: a word inside a
-// string is one name too many to ask about, no more.
+// string is one name too many to ask about, no more. Of a text that is not kept
+// no name is asked, and none is listed: it may be long, and the list is searched.
 CodeFacts codeFacts(const std::string& s, std::vector<std::string>* words) {
     CodeFacts f;
     if (s.size() > 4096) f.keep = false;
@@ -63,7 +64,7 @@ CodeFacts codeFacts(const std::string& s, std::vector<std::string>* words) {
                 if (w == "my") f.declares = true;
                 else if (oneOf(w, " state once ff fff ")) f.stateful = true;
                 else if (w == "self") { f.self = true; if (e < s.size() && s[e] == '!') f.priv = true; }
-                else if (words && !oneOf(w, " if else elsif unless for given when default while until do True False ") &&
+                else if (words && f.keep && !oneOf(w, " if else elsif unless for given when default while until do True False ") &&
                          std::find(words->begin(), words->end(), w) == words->end())
                     words->emplace_back(w);
                 if (w == "EVAL") f.self = f.cursor = true;

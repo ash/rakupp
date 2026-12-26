@@ -2699,7 +2699,7 @@ Value Interpreter::proxyStoreHeld(const Value& proxy, const Value& v) {
 // a list assignment wrote the slot outright, unbinding `$c` instead.
 void Interpreter::storeThrough(Value& slot, const Value& v) {
     if (slot.t == VT::Hash && slot.hashKind == proxyKind() && slot.hash()) { Value p = slot; proxyStore(p, v); }
-    else raceW(&slot) = v;   // (a list assignment's scalar, or an element: the classifier decides)
+    else slotStore(&slot, v);   // (a list assignment's scalar, or an element: the classifier decides)
 }
 
 Value Interpreter::makePathProxy(std::shared_ptr<Env> scope, Expr* path) {
@@ -8532,9 +8532,9 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
             proxyStore(stored, v);
             return deproxy(stored);
         }
-        raceW(lv) = std::move(v);
+        slotStore(lv, std::move(v));
         if (nb) wrapNative(*lv, nb, ns, nf);
-        return *lv;
+        return slotRead(lv);
     }
     return v;
 }

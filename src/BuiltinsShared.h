@@ -31,6 +31,7 @@ class Interpreter;
 long long hostTotalMemory();
 long long hostFreeMemory();
 long long processCpuMicros();
+void processRUsage(long long (&f)[18]);
 // Rakudo's own methods of Kernel, Distro and VM: 1 one of them, -1 not, 0 not one of these types
 int systemicHasMethod(const std::string& type, const std::string& method);
 const std::set<std::string>* systemicMethods(const std::string& type);   // null: not one of them

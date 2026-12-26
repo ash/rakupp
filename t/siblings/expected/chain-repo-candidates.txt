@@ -90,3 +90,8 @@
 === core
 | 0
 [exit 0]
+=== the-module-s-source
+| True
+| True
+| True
+[exit 0]

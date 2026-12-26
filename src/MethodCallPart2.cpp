@@ -4304,6 +4304,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         }
     }
     if (inv.t == VT::Hash && inv.hashKind == "BacktraceFrame" && inv.hash()) {
+        if (m == "file")
+            if (auto it = inv.hash()->find("file"); it != inv.hash()->end()) return Value::str(unitFileName(it->second.toStr()));
         if (m == "file" || m == "line" || m == "code") {
             auto it = inv.hash()->find(m.s);
             return it != inv.hash()->end() ? it->second : Value::any();
@@ -4376,6 +4378,13 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     // A CallFrame (from `callframe`): .file / .line / .code, and `<unit>` as the
     // code's name at mainline, where there is no enclosing routine.
     if (inv.t == VT::Hash && inv.hashKind == "CallFrame" && inv.hash()) {
+        if (m == "annotations") {   // the same two, as a Hash
+            Value h = Value::makeHash();
+            for (const char* k : {"file", "line"}) (*h.hash())[k] = methodCall(inv, k, ValueList{});
+            return h;
+        }
+        if (m == "file")
+            if (auto it = inv.hash()->find("file"); it != inv.hash()->end()) return Value::str(unitFileName(it->second.toStr()));
         if (m == "file" || m == "line") {
             auto it = inv.hash()->find(m.s);
             return it != inv.hash()->end() ? it->second : Value::any();
@@ -4384,7 +4393,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             auto it = inv.hash()->find("my");
             if (it != inv.hash()->end()) return it->second;
         }
-        if (m == "code" || m == "callframe" || m == "my" || m == "annotations") {
+        if (m == "code" || m == "callframe" || m == "my") {
             auto it = inv.hash()->find("code");
             if (m == "code") {
                 if (it != inv.hash()->end()) return it->second;
@@ -7397,7 +7406,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // so without them the module exported nothing at all.
         if ((m == "file" || m == "line") && args.empty()) {
             if (m == "line") return Value::integer(inv.code()->ci().declLine);
-            const std::string& f = inv.code()->ci().declFile;
+            const std::string f = unitFileName(inv.code()->ci().declFile);
             // a routine the runtime made up has no declaration site of its own;
             // Rakudo names the setting for those, and so do we
             return Value::str(f.empty() ? std::string("SETTING::src/core.c/") : f);
@@ -9151,6 +9160,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     }
     if (inv.t == VT::Match && inv.md() && inv.md()->failed && (m == "from" || m == "to" || m == "pos"))
         return Value::integer(m == "from" ? inv.rFrom() : -3);   // a failed .subparse: where it started (in characters), and Rakudo's -3
+    if (inv.t == VT::Match && inv.md() && inv.md()->fresh && (m == "from" || m == "to" || m == "pos"))
+        return Value::integer(m == "from" ? inv.rFrom() : inv.rTo());
     if (inv.t == VT::Match && (m == "from")) return graphemeOff(inv, inv.rFrom());
     if (inv.t == VT::Match && (m == "to")) return graphemeOff(inv, inv.rTo());
     // `.pos` is where the engine has got to — meaningful on a match IN PROGRESS
@@ -9350,34 +9361,25 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
     }
     // `Match!cursor_init($target, :c($n))` — reached through
     // `Match.^lookup("!cursor_init")`, the cursor String::Utils' replace starts
-    // from: a Match over $target that has matched nothing yet (pos -3, as
-    // MoarVM spells it) at position $n. A Regex called on it matches from
-    // there (see callCallable).
+    // from: a Match over $target that has matched nothing yet, at position $n.
+    // A Regex called on it searches from there, or with `:p($n)` (and with
+    // neither) matches there and nowhere else (see callCursor).
     if (inv.t == VT::Type && inv.s == "Match" && m == "!cursor_init") {
-        std::string target; long long c = 0; bool haveTarget = false;
+        std::string target; long long at = 0; bool haveTarget = false, search = false;
         for (auto& a : args) {
-            if (a.t == VT::Pair && a.s == "c") c = a.pairVal() ? a.pairVal()->toInt() : 0;
+            if (a.t == VT::Pair && (a.s == "c" || a.s == "p")) { search = a.s == "c"; at = a.pairVal() ? a.pairVal()->toInt() : 0; }
             else if (a.t != VT::Pair && !haveTarget) { target = a.toStr(); haveTarget = true; }
         }
-        Value cur = Value::matchVal("", c, -3);   // -3: MoarVM's "matched nothing" pos
-        cur.extM() = std::make_shared<std::string>(target);
-        return cur;
+        return freshCursor(std::make_shared<std::string>(target), at, search);
     }
     // `$cursor.CURSOR_MORE` (via `Match.^lookup("CURSOR_MORE")`) — the next
     // match of the same regex after this one; an empty match steps one on
     if (inv.t == VT::Match && m == "CURSOR_MORE") {
-        Value rx;
-        if (inv.md() && inv.hash()) {
-            auto it = inv.md()->named->find("\x01rx");
-            if (it != inv.md()->named->end()) rx = it->second;
-        }
-        long long next = inv.rTo() < 0 ? inv.rFrom()
-                       : inv.rTo() == inv.rFrom() ? inv.rTo() + 1 : inv.rTo();
-        Value cur = Value::matchVal("", next, -3);
-        cur.extM() = inv.ext();
-        if (rx.t != VT::Regex) return cur;
-        ValueList one{cur};
-        return callCallable(rx, std::move(one));
+        if (inv.md() && inv.md()->failed) return inv;
+        const long long from = methodCall(inv, "from", ValueList{}).toInt(), to = methodCall(inv, "pos", ValueList{}).toInt();
+        Value cur = freshCursor(inv.ext(), to == from ? to + 1 : to, true);
+        if (!inv.md() || !inv.md()->rx) return cur;
+        return callCursor(*inv.md()->rx, cur);
     }
     // `Rakudo::Iterator.OneValue($x)` / `.Empty` — the two ready-made iterators
     // paths hands back for a lone file and for nothing (Rakudo's internal

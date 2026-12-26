@@ -51,3 +51,5 @@ use Home; at-home q{say so $*REPO.can('candidates'); say so $*REPO.^can('files')
 use Home; at-home q{use Sib::Chain; say chain-ver(); say $*REPO.candidates('Sib::Chain').head.meta<ver>};
 === core
 use Home; at-home q{say CompUnit::RepositoryRegistry.repository-for-name('core').candidates('CORE').elems};
+=== the-module-s-source
+use Home; at-home q{my $s = CompUnit::DependencySpecification.new(:short-name<Sib::Chain>); my $c = $*REPO.resolve($s); my $f = $c.repo.prefix.add("sources").add($c.distribution.meta<source>); say $f.e; say $f.slurp.contains("Sib::Chain"); say $*REPO.candidates($s).head.meta<source> eq $c.distribution.meta<source>};

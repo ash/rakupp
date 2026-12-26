@@ -7621,6 +7621,19 @@ Value Interpreter::makeDistribution(Value meta, const std::string& prefix, const
     return d;
 }
 
+std::string Interpreter::unitFileName(const std::string& f) {
+    std::string unit;
+    {
+        std::unique_lock<std::mutex> kl(sharedMut_, std::defer_lock); if (parallelMode_) kl.lock();
+        auto it = unitNameOfFile_.find(f);
+        if (it != unitNameOfFile_.end()) unit = it->second;
+    }
+    if (unit.empty()) return f;
+    std::error_code ec;
+    std::string abs = std::filesystem::absolute(f, ec).lexically_normal().string();
+    return (ec ? f : abs) + " (" + unit + ")";
+}
+
 bool Interpreter::distFieldMatches(const std::string& field, const Value& matcher, bool isAuth, bool starIsWildcard) {
     if (matcher.t == VT::Bool) return matcher.truthy();
     // a Junction matcher threads: each of its values is a matcher in turn
@@ -7718,6 +7731,114 @@ Value Interpreter::curfsDistribution(ObjectData& repo) {
     return dist;
 }
 
+bool Interpreter::locateUnit(ValueMap& cu, const std::string& name, const Value& spec) {
+    // the folders first, then the stores, as the loader goes
+    for (auto& entry : std::vector<std::string>(libPaths_)) {
+        std::string store;
+        if (repoSpecStore(entry, store)) continue;
+        std::string dir = repoSpecDir(entry);
+        if (dir.empty()) continue;
+        if (dir[0] != '/') dir = dir == "." ? cwdName() : cwdName() + "/" + dir;
+        while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+        // (`lib` inside a distribution: its META6.json, beside it, decides)
+        if (dir.size() > 4 && dir.compare(dir.size() - 4, 4, "/lib") == 0) {
+            const std::string root = dir.substr(0, dir.size() - 4);
+            struct stat st;
+            if (::stat((root + "/META6.json").c_str(), &st) == 0) dir = root;
+        }
+        Value repo = methodCall(Value::typeObj("CompUnit::Repository::FileSystem"), "new",
+                                ValueList{Value::pair("prefix", Value::str(dir))});
+        const Value found = methodCall(repo, "candidates", ValueList{spec});
+        if (!found.arr() || found.arr()->empty()) continue;
+        cu["repo"] = repo;
+        cu["distribution"] = found.arr()->front();
+        return true;
+    }
+    std::vector<std::string> stores;
+    for (auto& entry : libPaths_) { std::string store; if (repoSpecStore(entry, store)) stores.push_back(store); }
+    for (auto& pre : rakuRepoPrefixes()) stores.push_back(pre);
+    for (auto& pre : stores) {
+        ValueList found = curiCandidates(pre, spec);
+        if (found.empty()) continue;
+        cu["repo"] = makeCuri("inst", pre, Value::any());
+        cu["version"] = methodCall(Value::typeObj("Version"), "new", ValueList{Value::str(found.front().hash()->at("\x01ver").toStr())});
+        cu["distribution"] = found.front();
+        return true;
+    }
+    ValueList own = coreDists(&spec);
+    if (!own.empty()) { cu["distribution"] = own.front(); return true; }
+    // …and what this binary holds or the engine answers itself has neither
+    return rakuppEmbeddedModuleSource(name) || embeddedModules().count(name) || rakuppCompilerAnswersModule(name) ||
+           name == "Rakupp::Ext";
+}
+
+// The module is there when the tree's distribution provides it and fits the
+// spec's matchers, which is what `.candidates` asks. The META6.json is what
+// says so when there is one, whether or not the file it names exists; without
+// one it is the files under the prefix ITSELF, and no `lib/` is guessed at.
+Value Interpreter::curfsUnit(const Value& repo, bool need, ValueList& args) {
+    std::string want;
+    if (!args.empty()) {
+        if (args[0].t == VT::Str) want = args[0].s;
+        else if (args[0].t == VT::Hash && args[0].hash()) {
+            auto it = args[0].hash()->find("short-name");
+            if (it != args[0].hash()->end()) want = it->second.toStr();
+        }
+    }
+    if (want.empty()) return Value::nil();
+    auto& at = repo.obj()->attrs;
+    const std::string prefix = at.count("prefix") ? at["prefix"].toStr() : std::string();
+    Value cands = methodCall(repo, "candidates", args);
+    if (cands.arr() && cands.arr()->empty() && at.count("\x01dist")) {
+        // a tree with no META6.json is the files in it, and one written since
+        // the repository last looked is there too
+        std::string file = prefix + "/" + want;
+        for (size_t p; (p = file.find("::", prefix.size())) != std::string::npos; ) file.replace(p, 2, "/");
+        struct stat st;
+        bool there = false;
+        for (const char* ext : {".rakumod", ".pm6", ".pm"}) there = there || ::stat((file + ext).c_str(), &st) == 0;
+        if (there && ::stat((prefix + "/META6.json").c_str(), &st) != 0) {
+            at.erase("\x01dist");
+            cands = methodCall(repo, "candidates", args);
+        }
+    }
+    if (!cands.arr() || cands.arr()->empty()) {
+        auto nx = at.find("next-repo");
+        if (nx != at.end() && nx->second.t == VT::Object) return methodCall(nx->second, need ? "need" : "resolve", args);
+        if (!need) return Value::nil();
+        throwTypedV("X::CompUnit::UnsatisfiedDependency", {{"specification", args[0]}},
+                    "Could not find " + want + " in:\n    file#" + prefix);
+    }
+    const Value dist = cands.arr()->front();
+    // the SAME CompUnit each time the repository is asked for one it loaded:
+    // `$curlf.need(…) === $curlf.need(…)`
+    const std::string key = "\x01cu:" + want, loaded = "\x01in:" + want;
+    if (need && !at.count(loaded)) {
+        // the repository's OWN tree is where the module is: search it first
+        struct Lib {
+            std::vector<std::string>& v;
+            Lib(std::vector<std::string>& l, const std::string& p) : v(l) { v.insert(v.begin(), p); }
+            ~Lib() { v.erase(v.begin()); }
+        } lib{libPaths_, prefix};
+        struct RtLoad { int& d; RtLoad(int& x) : d(x) { d++; } ~RtLoad() { d--; } } rtLoad{runtimeLoadDepth_};
+        loadModule(want, {}, /*doImport=*/false, false, "", false, /*mergeGlobals=*/false);
+        at[loaded] = Value::boolean(true);
+    }
+    auto hit = at.find(key);
+    if (hit != at.end()) return hit->second;
+    Value cu = Value::makeHash(); cu.hashKind = "CompUnit";
+    (*cu.hash())["from"] = Value::str("Raku");
+    (*cu.hash())["short-name"] = Value::str(want);
+    (*cu.hash())["repo"] = repo;
+    (*cu.hash())["distribution"] = dist;
+    // A repository made on the spot — not one on the `$*REPO` chain — loads its
+    // unit from SOURCE: Rakudo answers False here whatever the module says
+    // (S22-package-format/local.t), where `$*REPO.need` precompiles it
+    (*cu.hash())["precompiled"] = Value::boolean(false);
+    at[key] = cu;
+    return cu;
+}
+
 ValueList Interpreter::curiCandidates(const std::string& prefix, const Value& spec) {
     std::string want;
     Value verM = Value::boolean(true), authM = Value::boolean(true), apiM = Value::boolean(true);
@@ -7771,6 +7892,8 @@ ValueList Interpreter::curiCandidates(const std::string& prefix, const Value& sp
             if (it != meta.hash()->end() && ((it->second.t == VT::Str && it->second.hashKind.empty()) || it->second.t == VT::Int))
                 try { it->second = methodCall(Value::typeObj("Version"), "new", ValueList{Value::str(it->second.toStr())}); } catch (RakuError&) {}
         }
+        // …and names the file under `sources/` that holds the module asked for
+        (*meta.hash())["source"] = Value::str(c.src);
         Value d = makeDistribution(meta, prefix, "CompUnit::Repository::Installation::LazyDistribution", false);
         (*d.hash())["dist-id"] = Value::str(c.id);
         (*d.hash())["\x01src"] = Value::str(c.src);
@@ -7778,6 +7901,45 @@ ValueList Interpreter::curiCandidates(const std::string& prefix, const Value& sp
         out.push_back(d);
     }
     return out;
+}
+
+// Rakudo's `core` repository holds one distribution, the compiler's own, whose
+// `provides` are the modules shipped with it. Here they are part of the engine,
+// so there is no store to read: the list names those of Rakudo's that `use`
+// finds in this engine, and no file has a checksum to tell.
+ValueList Interpreter::coreDists(const Value* spec) {
+    static const char* const kModules[] = {"NativeCall", "NativeCall::Types", "Pod::To::Text", "Telemetry",
+                                           "Test", "experimental", "newline", "snapper"};
+    static const char* const kAuth = "Yet Another Society";
+    if (spec) {
+        Value want = *spec, verM = Value::boolean(true), authM = verM, apiM = verM;
+        if (spec->t == VT::Hash && spec->hash()) {
+            auto g = [&](const char* k, Value& into) { auto it = spec->hash()->find(k); if (it != spec->hash()->end()) into = it->second; };
+            want = Value::any();
+            g("short-name", want); g("version-matcher", verM); g("auth-matcher", authM); g("api-matcher", apiM);
+        }
+        const std::string name = want.toStr();
+        // (a distribution is found by its own name as well as by a module's)
+        if ((name != "rakudo" && std::find(std::begin(kModules), std::end(kModules), name) == std::end(kModules)) ||
+            !distFieldMatches(kAuth, authM, true, false) || !distFieldMatches(kOracleEra, verM, false, false) ||
+            !distFieldMatches("0", apiM, false, false)) return {};
+    }
+    Value provides = Value::makeHash();
+    for (std::string name : kModules) {
+        std::string path = name;
+        for (size_t p; (p = path.find("::")) != std::string::npos; ) path.replace(p, 2, "/");
+        Value file = Value::makeHash();
+        (*file.hash())["lib/" + path + ".rakumod"] = Value::makeHash();
+        (*provides.hash())[name] = file;
+    }
+    Value meta = Value::makeHash();
+    (*meta.hash())["name"] = Value::str("rakudo");
+    (*meta.hash())["auth"] = Value::str(kAuth);
+    (*meta.hash())["ver"] = methodCall(Value::typeObj("Version"), "new", ValueList{Value::str(kOracleEra)});
+    (*meta.hash())["api"] = methodCall(Value::typeObj("Version"), "new", ValueList{});
+    (*meta.hash())["files"] = Value::makeHash();
+    (*meta.hash())["provides"] = provides;
+    return {makeDistribution(meta, "", "CompUnit::Repository::Installation::InstalledDistribution", false)};
 }
 
 Value Interpreter::buildDistribution(const std::string& distRoot) {

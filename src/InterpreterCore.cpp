@@ -2107,7 +2107,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             auto* es = static_cast<ExprStmt*>(s);
             if (es->yieldsContainer < 0) es->yieldsContainer = exprYieldsContainer(e) ? 1 : 0;
             bool contained = es->yieldsContainer == 1 ||
-                             ((e->kind == NK::Call || e->kind == NK::MethodCall) && tc.valContained);
+                             ((e->kind == NK::Call || e->kind == NK::MethodCall || e->kind == NK::NameTerm) && tc.valContained);
             // …except that a subscript which REFUSED never reached a container:
             // `$str<k>` on a non-Associative is a Failure standing in for the
             // element slot, not the slot itself, so sinking it detonates the way
@@ -7778,6 +7778,16 @@ static bool sameShapeForTypeRank(const Value& a, const Value& b) {
     size_t na, nb;
     return count(ca, na) && count(cb, nb) && na == nb && na > 0;
 }
+// Whether two candidates' scores agree at every position of the call (the
+// kMeta pair at the end is about named parameters, not a position).
+static bool samePositions(const std::vector<int>& a, const std::vector<int>& b) {
+    auto count = [](const std::vector<int>& v) {
+        const size_t n = v.size();
+        return n >= 2 && v[n - 2] == kMeta ? n - 2 : n;
+    };
+    const size_t n = count(a);
+    return n == count(b) && std::equal(a.begin(), a.begin() + n, b.begin());
+}
 // Whether `cand` (scored s, vec) takes the call from the best so far: a better
 // score, a tie by every score that the narrower TYPE breaks, or the `is default`
 // and `is rw` tie rules — which never take a call from a better or a narrower
@@ -7795,6 +7805,11 @@ bool candidateBeats(Interpreter& I, const Value& cand, const std::vector<int>& v
         if (candidateNarrowerByType(I, cand, *best)) return true;
         if (candidateNarrowerByType(I, *best, cand)) return false;
     }
+    // …and where every position ties, the candidate with no positional slurpy
+    // takes the call from one that has it (bit 1 of the score), before a named
+    // parameter, an `is default` or the declaration order is asked: `f()` goes
+    // to `multi f()`, not to `multi f(*@w, :$any)`.
+    if ((s ^ bestScore) & 2 && samePositions(vec, bestVec)) return s & 2;
     const int sc = s & ~1, sb = bestScore & ~1;   // (bit 0 is the exact-arity flag, read last)
     if (betterCandidate(vec, sc, bestVec, sb)) return true;
     if (sc == sb && vec == bestVec && candidateNarrowerByType(I, cand, *best)) return true;
@@ -8483,27 +8498,11 @@ Value Interpreter::callNonCode(const Value& codeVal, ValueList args, const std::
     // `Fez::CLI::<&MAIN>('checkbuild')` finds no &MAIN there (the multis
     // are my-scoped) and Rakudo happily coerces instead (issue #37).
     if (codeVal.t == VT::Any && !args.empty()) return args[0];
-    // A Regex is Callable: `$rx($str)` is `$str ~~ $rx`. Called on a CURSOR
-    // — the Match that `Match!cursor_init($str, :c($n))` hands out, which is
-    // how String::Utils' replace/replace-all walk a haystack — it matches
-    // from the cursor's position and answers a Match whose pos is -3 when
-    // nothing matched (MoarVM's value, Rakudo-verified); the regex rides
-    // along (named slot "\x01rx") so CURSOR_MORE can continue it.
+    // A Regex is Callable: `$rx($str)` is `$str ~~ $rx`, and on a Match it
+    // goes on from there (callCursor).
     if (codeVal.t == VT::Regex && !args.empty()) {
         const Value& a0 = args[0];
-        if (a0.t == VT::Match) {
-            std::string orig = a0.ext() ? *std::static_pointer_cast<std::string>(a0.ext()) : a0.s.copyText();
-            long long start = a0.rFrom() < 0 ? 0 : a0.rFrom();
-            if (start > (long long)orig.size()) start = (long long)orig.size();
-            Value m = regexMatch(orig.substr((size_t)start), codeVal.s, &codeVal);
-            // (no match is a FALSE Match here, not Nil — test the truth of it)
-            Value cur = m.t == VT::Match && m.truthy()
-                ? Value::matchVal(m.s.copyText(), start + m.rFrom(), start + m.rTo())
-                : Value::matchVal("", start, -3);   // -3: MoarVM's "matched nothing" pos (Rakudo-verified)
-            cur.extM() = std::make_shared<std::string>(orig);
-            if (cur.md() && cur.hash()) (*cur.hash())["\x01rx"] = codeVal;
-            return cur;
-        }
+        if (a0.t == VT::Match) return callCursor(codeVal, a0);
         return regexMatchOn(a0, codeVal.s, &codeVal);
     }
     throwTypedV("X::Method::NotFound",
@@ -14296,7 +14295,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         Value proxy;
         if (substrRwProxyOf(a->value.get(), proxy)) {
             Value* lv = lvalue(a->target.get());
-            raceW(lv) = proxy;
+            slotStore(lv, proxy);
             return proxy;
         }
     }
@@ -14332,7 +14331,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                         lst.arr()->push_back(arrOk ? makeArraySlotProxy(bp->arrS(), (size_t)k.i)
                                                    : makeHashSlotProxy(bp->hashS(), hashSubKey(k, bp)));
                     Value* lv = lvalue(a->target.get());
-                    raceW(lv) = lst;
+                    slotStore(lv, lst);
                     return lst;
                 }
             }
@@ -14352,7 +14351,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             if (lv) {
                 Value rhs = rhsOf(a); lv = home.now(lv);
                 std::string bin = a->op.substr(0, a->op.size() - 1);   // "+=" -> "+"
-                raceW(lv) = opEq(a->op, "=") ? rhs : applyBinOp(bin, *lv, rhs);
+                Value held;
+                slotStore(lv, opEq(a->op, "=") ? rhs : applyBinOp(bin, slotView(lv, held), rhs));
                 return slotOut(lv, sink);
             }
         }
@@ -14587,10 +14587,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 }
                 Value* lv = lvalue(it.get());
                 if (ve->name[0] == '@')   // (a named the right side lacks is an empty array, as the hash below)
-                    raceW(lv) = coerceArray(v.t == VT::Any ? Value::array() : v, isNativeScalarName(lv->ofType()));
+                    slotStore(lv, coerceArray(v.t == VT::Any ? Value::array() : v, isNativeScalarName(lv->ofType())));
                 else if (ve->name[0] == '%')   // (a named the right side lacks is an empty hash)
-                    raceW(lv) = coerceHash(v.t == VT::Any ? Value::array() : v, /*store=*/true, lv->objKeyed);
-                else *lv = v;
+                    slotStore(lv, coerceHash(v.t == VT::Any ? Value::array() : v, /*store=*/true, lv->objKeyed));
+                else slotStore(lv, v);
             }
             return sink ? Value::any() : rhs;
         }
@@ -15695,7 +15695,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                         Value* lv = lvalue(item);
                         if (lv->readonly) throwNotWritable(*lv);
                         if (item->kind == NK::VarExpr) enforceTypedAssign(static_cast<VarExpr*>(item)->name, v);
-                        raceW(lv) = std::move(v);
+                        slotStore(lv, std::move(v));
                     }
                     return sink ? Value::any() : rv;
                 }
@@ -15767,7 +15767,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 b.arr()->push_back(eval(it.get()));
             }
             Value* lv = lvalue(a->target.get());
-            raceW(lv) = b;
+            slotStore(lv, b);
             return slotOut(lv, sink);
         }
         // `my \x = $ = 5` / `my \x = my $y = 3`: the right side DECLARES the
@@ -16751,7 +16751,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                                 "might happen to contain elements of the\ncorrect type.");
                     }
                 }
-                raceW(lv) = rhs;
+                slotStore(lv, rhs);
                 // (the hash, not the item a `$` held: `for %h` walks it. An attribute keeps the item, as Rakudo's does)
                 if (const std::string n = targetName('%'); n.size() < 2 || n[1] != '!') lv->itemized = false;
                 return slotOut(lv, sink);
@@ -16763,7 +16763,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             // next line calls `.convert-function` on it.
             if (opEq(a->op, ":=") && rhs.t == VT::Object && rhs.obj() && rhs.obj()->cls &&
                 typeOrSubsetMatches(rhs, "Associative"))
-                { *lv = rhs; return slotOut(lv, sink); }
+                { slotStore(lv, rhs); return slotOut(lv, sink); }
             // `my %h := 1` — a bind gives the NAME the value itself, and a
             // %-name takes only an Associative (Rakudo: X::TypeCheck::Binding,
             // with a word more for a list that might hold pairs)
@@ -16824,7 +16824,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             Value* bp = nullptr;
             if (ix->base->kind == NK::VarExpr) bp = lvalue(ix->base.get());
             else if (plainAccessor) { try { bp = lvalue(ix->base.get()); } catch (RakuError&) {} }
-            raceW(lv) = bp ? nilElemDefault(rhs, *bp) : Value::typeObj("Any");   // (the one rule for a stored Nil)
+            slotStore(lv, bp ? nilElemDefault(rhs, *bp) : Value::typeObj("Any"));   // (the one rule for a stored Nil)
         }
         else if (rhs.t == VT::Nil && opEq(a->op, "=") && a->target->kind == NK::VarExpr &&
                  // (`my \x = Nil` and `constant c = Nil` BIND: there is no
@@ -16898,7 +16898,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     }
                     if (en->local(nm)) break;
                 }
-            raceW(lv) = dv;
+            slotStore(lv, std::move(dv));   // (an attribute of an object threads share: torn-copy contract)
         }
         else {
             // typed container: enforce the constraint on assignment for the core
@@ -17093,7 +17093,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         Value* lv = lvalue(a->target.get());
         if (lv->t == VT::Hash && lv->hashKind == proxyKind() && lv->hash()) { Value p = *lv, r = rhsOf(a); return proxyStoreHeld(p, applyBinOp(base, deproxy(p), r)); }
         Value r = rhsOf(a);
-        raceW(lv) = applyBinOp(base, *lv, r);
+        Value held;
+        slotStore(lv, applyBinOp(base, slotView(lv, held), r));
         return slotOut(lv, sink);
     }
     // `A R= B` is plain assignment with the roles swapped: `B = A`.
@@ -21407,7 +21408,7 @@ Value Interpreter::sliceStore(Value& base, const Value& keys, ValueList ks, cons
             long long j = ks[i].toInt();
             if (j < 0) negIndexThrow(j); // (this skipped the key and kept the rest of the assignment)
             if ((long long)j >= (1LL << 20)) growToIndexCheck((long long)j);   // (an index past the machine's memory)
-            if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1, Value::hole());
+            { ParStripe grow(*this, bp->arr()); if ((long long)bp->arr()->size() <= j) bp->arr()->resize(j + 1, Value::hole()); }
             storeThrough((*bp->arr())[j], v);
         }
         out.arr()->push_back(std::move(took));
@@ -25752,8 +25753,8 @@ Value Interpreter::evalUnary(Unary* u) {
                 return u->postfix ? oldp : newp;
             }
         }
-        Value oldv = *lv;
-        Value newv = stepValue(*lv, opEq(u->op, "++"));
+        Value oldv = slotRead(lv);
+        Value newv = stepValue(oldv, opEq(u->op, "++"));
         // postfix on an undefined Bool returns False (the S03 "postfix on
         // undefined returns the type's zero" rule), not the type object, and
         // an undefined `my Num $v` steps from 0e0
@@ -25775,7 +25776,7 @@ Value Interpreter::evalUnary(Unary* u) {
             coerceElemValue(*this, want, newv, '+');
             checkElemType(want, newv, containerNameOf(ixt->base.get(), ixt->isHash ? '%' : '@'));
         }
-        raceW(lv) = newv;
+        slotStore(lv, newv);
         if (anyRwLinks_) rwWriteThrough(u->operand.get()); // ++/-- on a linked rw param
         // BagHash/SetHash/MixHash element ++/--: a weight reaching 0 (or below)
         // removes the key entirely (`%h<a>--` deletes a 1-weighted item)
@@ -26597,7 +26598,7 @@ Value Interpreter::evalCall(Call* c) {
                     ParStripe ps(*this, lv->hash());
                     lv->hash()->clear();
                 }
-                else *lv = (sig == '@') ? Value::array() : (sig == '%') ? Value::makeHash() : dv;
+                else slotStore(lv, (sig == '@') ? Value::array() : (sig == '%') ? Value::makeHash() : dv);
             }
             return Value::any();
         }
@@ -28369,8 +28370,9 @@ Value Interpreter::evalIndex(Index* idx) {
                     }
                 }
                 else if (base.t == VT::Hash && base.hash()) {
+                    ParStripe es(*this, base.hash());   // (another thread may be adding or deleting a key)
                     auto it = base.hash()->find(key);
-                    if (it != base.hash()->end()) { exists = true; val = it->second; }
+                    if (it != base.hash()->end()) { exists = true; val = slotRead(&it->second); }
                 }
                 // a Pair is Associative on its ONE key
                 else if (base.t == VT::Pair && key == base.s) {
@@ -28449,7 +28451,7 @@ Value Interpreter::evalIndex(Index* idx) {
             if (idx->isHash) {
                 raceKeys(base.hash(), RaceAcc::Write);
                 const std::string k = h.skey.empty() ? h.keyV.toStr() : h.skey;
-                base.hash()->erase(k);
+                { ParStripe es(*this, base.hash()); base.hash()->erase(k); }   // (h.val holds the value: nothing is destroyed here)
                 if (base.hashKind == "Stash" && !base.s.empty()) stashDeleteSymbol(base.s.copyText(), k);
             }
             else { long long ai = h.keyV.toInt();
@@ -32515,7 +32517,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
             // assigned element does: `%h<a>.push: "x"; %h<a>.raku` is `$["x"]` —
             // and so does a `$` variable: `my $x; $x.push(1); $x.raku` is `$[1]`
             if (lv->t == VT::Array && scalarSlotExpr(mc->inv.get())) lv->itemized = true;
-            inv = *lv;
+            inv = slotRead(lv);
         }
         else inv = Value::array(); // no container: still act on a fresh Array
     }

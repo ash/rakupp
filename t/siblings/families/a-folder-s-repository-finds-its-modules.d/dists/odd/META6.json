@@ -1,0 +1,1 @@
+{ "provides": { "Odd": "src/place.rakumod" }, "name": "Odd", "version": "0.1" }

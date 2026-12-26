@@ -558,21 +558,22 @@ ExprPtr Parser::parseInterpString(const std::string& rawIn) {
                 for (size_t l; j < n && identContAt(j, l); ) { fname.append(raw, j, l); j += l; }
             }
             if (j < n && raw[j] == '(') {
-                int depth = 1; size_t k2 = j + 1; std::string argsrc;
-                while (k2 < n && depth > 0) {
-                    if (raw[k2] == '(') depth++;
-                    else if (raw[k2] == ')') { depth--; if (depth == 0) break; }
-                    argsrc += raw[k2]; k2++;
-                }
-                flush();
-                // The `&` goes back in. Re-parsing the call WITHOUT it made the
+                // The `&` stays in. Re-parsing the call WITHOUT it made the
                 // interpolated spelling mean something else than the same text
                 // in code: `&` says "the routine of this name", and dropping it
                 // let a TYPE of that name answer instead once a bare `Bar(…)`
                 // started resolving to the type's coercion.
-                try { result->parts.push_back(embedAt(i, "&" + fname + "(" + argsrc + ")")); }
+                std::string call = "&" + fname + "(";
+                int depth = 1;
+                size_t k2 = interpCallArgsEnd(raw, j + 1, depth, call);
+                if (depth > 0) call += std::string((size_t)depth, ')');
+                // …and what follows a call follows it in a string too:
+                // `"&f(1).uc()"`, `"&f(1)[0]"`; a `.uc` with no `()` is text
+                scanChain(k2, call);
+                flush();
+                try { result->parts.push_back(embedAt(i, call)); }
                 catch (...) { rethrowIfObsolete(); }
-                i = k2 + 1;
+                i = k2;
                 continue;
             }
             // `"@&code[]"` / `"%&code{}"` — a SIGIL contextualizer on the routine,

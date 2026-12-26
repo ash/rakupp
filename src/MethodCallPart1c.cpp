@@ -563,6 +563,12 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
     if (inv.t == VT::Type && inv.s == "Raku" && m == "legacy")
         return Value::boolean(!slangHost_); // False inside a slang's scratch host: its actions take the RakuAST branch
     // IO::String / Text::IO::String: an in-memory read handle over a string.
+    // nqp::gethllsym('default', 'SysConfig').rakudo-build-config: a Hash
+    if (inv.t == VT::Hash && inv.hashKind == "SysConfig" && m == "rakudo-build-config") {
+        Value cfg = Value::makeHash();
+        *cfg.hash() = *inv.hash();
+        return cfg;
+    }
     // $*RAKU / $?RAKU and their .compiler — the runtime/implementation introspection object
     if (inv.t == VT::Hash && (inv.hashKind == "Raku" || inv.hashKind == "Compiler")) {
         bool isComp = inv.hashKind == "Compiler";
