@@ -1,0 +1,15 @@
+=== not-equal
+| True
+| False
+[exit 0]
+=== others
+| True
+| m
+[exit 0]
+=== in-a-variable
+| ne
+[exit 0]
+=== nobody-has-it
+| X::Method::NotFound
+| X::Method::NotFound
+[exit 0]

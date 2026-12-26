@@ -32115,7 +32115,8 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
         // `.$var` INVOKES what the variable holds, never a lookup by name ("No such method 'CALL-ME' for string 'uc'")
         if (mc->methodExpr->kind == NK::VarExpr) methodVarInvocable(*this, mv);
         // …and `."$name"()` names a public method, never a private one: `self."!$n"()` is Rakudo's X::Method::NotFound
-        if (mv.t == VT::Str && mv.s.size() > 1 && mv.s[0] == '!')
+        // (`."!="($b)` names the method "!=", which a class may well have)
+        if (mv.t == VT::Str && mv.s.size() > 1 && mv.s[0] == '!' && !ascii::ispunct((unsigned char)mv.s[1]))
             throwTypedV("X::Method::NotFound", {{"method", mv}, {"typename", Value::str(inv.typeName())}, {"private", Value::boolean(false)}},
                         "No such method '" + mv.toStr() + "' for invocant of type '" + inv.typeName() + "'. Method name starts with '!', did you mean 'self!\"" + mv.toStr().substr(1) + "\"()'?");
         // A TYPE OBJECT is invocable too: Rakudo compiles `.$foo` to `$foo($invocant)`, so `$value.$ct` with

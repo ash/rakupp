@@ -1,0 +1,10 @@
+# `$v."!="($w)`: a string names any public method, "!=" among them. A `!` before
+# a letter is a private method's, which a string does not reach.
+=== not-equal
+class V { has $.a; }; V.^add_method: "!=", { $^x.a !== $^y.a }; my $v = V.new(a => 1); say $v."!="(V.new(a => 2)); say $v."!="($v)
+=== others
+class V { has $.a; }; V.^add_method: "<=", { $^x.a <= $^y.a }; V.^add_method: "~~", { "m" }; my $v = V.new(a => 1); say $v."<="($v); say $v."~~"()
+=== in-a-variable
+class V { }; V.^add_method: "!=", { "ne" }; my $n = "!="; say V."$n"()
+=== nobody-has-it
+class V { method go { try { self."!zip"() }; $!.^name } }; say V.new.go; say (try { V."!="(3) }) // $!.^name
