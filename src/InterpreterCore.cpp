@@ -16538,6 +16538,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 else if (rhs.t == VT::Object && rhs.obj() && rhs.obj()->cls &&
                          rhs.obj()->cls->findMethod("pairs")) {
                     Value ps = methodCall(const_cast<Value&>(rhs), "pairs", ValueList{});
+                    forceLazy(ps);   // (Hash::Agnostic's `.pairs` is a `.map`, which has read nothing yet)
                     if (ps.t == VT::Array && ps.arr())
                         for (auto& p : *ps.arr()) sargs.push_back(p);
                     else
@@ -27025,6 +27026,7 @@ Value Interpreter::evalIndex(Index* idx) {
             else if (base.t == VT::Range) walk(base);
             else {
                 Value l = methodCall(base, "list", ValueList{});
+                forceLazy(l);
                 if (l.t == VT::Array && l.arr()) for (auto& e : *l.arr()) out.arr()->push_back(e);
             }
             return out;

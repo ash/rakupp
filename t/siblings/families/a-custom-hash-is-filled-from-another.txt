@@ -1,0 +1,9 @@
+# `my %copy is Hash::Ordered = %other`, with %other a Hash::Ordered too, left
+# %copy empty: the pairs of the other come from its own `.pairs`, a `.map` that
+# has read nothing until it is asked, and the assignment looked without asking.
+=== a-lazy-pairs
+class H does Associative does Iterable { has %!h; has @!k; method STORE(*@v, :$INITIALIZE) { %!h = (); @!k = (); for @v { @!k.push(.key); %!h{.key} = .value }; self }; method iterator { self.pairs.iterator }; method keys { @!k }; method AT-KEY($k) { %!h{$k} }; method pairs { @!k.map({ $_ => %!h{$_} }) } }; my %a is H = z => 1, a => 2; my %b is H = %a; say %b.keys; say %b<a>; my %c is H; %c = %b; say %c.keys
+=== a-gathered-pairs
+class H does Associative does Iterable { has %!h; has @!k; method STORE(*@v, :$INITIALIZE) { %!h = (); @!k = (); for @v { @!k.push(.key); %!h{.key} = .value }; self }; method iterator { self.pairs.iterator }; method keys { @!k }; method AT-KEY($k) { %!h{$k} }; method pairs { gather { take $_ => %!h{$_} for @!k } } }; my %a is H = z => 1, a => 2; my %b is H = %a; say %b.keys
+=== a-list-of-pairs
+class H does Associative does Iterable { has %!h; has @!k; method STORE(*@v, :$INITIALIZE) { %!h = (); @!k = (); for @v { @!k.push(.key); %!h{.key} = .value }; self }; method iterator { self.pairs.iterator }; method keys { @!k }; method AT-KEY($k) { %!h{$k} }; method pairs { @!k.map({ $_ => %!h{$_} }).List } }; my %a is H = z => 1, a => 2; my %b is H = %a; say %b.keys; my %p = x => 1; my %e is H = %p; say %e.keys
