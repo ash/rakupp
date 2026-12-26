@@ -17918,6 +17918,9 @@ ExprPtr Parser::makeNqpOp(const std::string& op, std::vector<ExprPtr>& args) {
         {"atpos_u", NqpOpc::AtposI}, {"hllbool", NqpOpc::HllBool},
         {"bindpos", NqpOpc::Bindpos}, {"bindpos_i", NqpOpc::BindposI},
         {"push", NqpOpc::Push}, {"push_i", NqpOpc::PushI}, {"push_s", NqpOpc::PushS},
+        {"push_n", NqpOpc::Push}, {"unshift", NqpOpc::Unshift}, {"unshift_i", NqpOpc::Unshift},
+        {"unshift_s", NqpOpc::Unshift}, {"unshift_n", NqpOpc::Unshift},
+        {"shift_s", NqpOpc::Shift}, {"shift_n", NqpOpc::Shift},
         {"pop_s", NqpOpc::PopS}, {"shift_i", NqpOpc::ShiftI}, {"splice", NqpOpc::Splice},
         {"hash", NqpOpc::Hash}, {"bindkey", NqpOpc::Bindkey},
         // the read side of the same surface — HTML::Entity::Fast reads its table

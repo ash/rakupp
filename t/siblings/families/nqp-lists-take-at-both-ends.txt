@@ -1,0 +1,10 @@
+# `nqp::unshift` and its typed spellings were no such op, nor was `nqp::shift_s`.
+# A list op has the forms `_i`, `_n` and `_s`, and works at either end.
+=== strings
+use nqp; my str @a; nqp::push_s(@a,"b"); nqp::unshift_s(@a,"a"); say @a; say nqp::shift_s(@a); say nqp::pop_s(@a); say @a.elems
+=== integers
+use nqp; my int @i; nqp::push_i(@i,2); nqp::unshift_i(@i,1); say @i; say nqp::shift_i(@i), nqp::pop_i(@i)
+=== numbers
+use nqp; my num @i; nqp::push_n(@i,2e0); nqp::unshift_n(@i,1e0); say @i; say nqp::shift_n(@i)
+=== objects
+use nqp; my $l := nqp::list(1,2); nqp::unshift($l, 0); say nqp::elems($l); say nqp::shift($l); say nqp::atpos($l, 0)
