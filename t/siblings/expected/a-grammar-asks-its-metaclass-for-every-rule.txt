@@ -1,0 +1,29 @@
+=== the-start-rule
+| find TOP
+| True
+[exit 0]
+=== a-parse-that-fails
+| find TOP
+| False
+[exit 0]
+=== the-captures-of-the-start-rule
+| find TOP
+| find word
+| 1ab-cd
+| 1
+| 2
+| -cd
+[exit 0]
+=== an-action-of-the-start-rule
+| find TOP
+| find word
+| AB!
+[exit 0]
+=== a-subparse
+| find TOP
+| aa
+[exit 0]
+=== another-start-rule
+| find word
+| xyz
+[exit 0]

@@ -9257,6 +9257,9 @@ static void refuseRoleClashes(Interpreter& I, const std::string& clsName, const 
             // Rakudo's per-composition run of a role body does them, before
             // the class's own compose below
             if (!cd->isRole) runRoleClassStatements(ci.get(), clsName);
+            if (ci->methods.count("find_method") || ci->methods.count("^find_method")) {   // (foundByHow, CustomHow.cpp)
+                haveCustomHows_ = true; touch(Touch::Hows);
+            }
             metaComposeHooks(ci.get(), cd, clsName, composedForHooks, concArgv);
             // Composition hook: a role mixed into the class's persistent .HOW (via a
             // method trait — Method::Also's AliasableClassHOW) may define `compose`;

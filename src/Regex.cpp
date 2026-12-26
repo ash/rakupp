@@ -6423,7 +6423,8 @@ bool GrammarMatcher::parse(const std::string& input, const std::string& top, boo
     hwPos = -1; hwRule.clear(); // fresh highwater per parse (G1 diagnostics)
     // A proto rule used as the entry point (`.parse(:rule('lit'))`) dispatches to its
     // candidates with LTM, exactly as a `<lit>` subrule call would.
-    if (protos.count(top)) {
+    // (…and a grammar that finds its rules by itself is asked for this one too)
+    if (protos.count(top) || hooks.viaHow) {
         Regex::MState st{input, {}, {}, {}, nullptr, this};
         st.startPos = startPos; st.hooks = &hooks;
         long endPos = -1;

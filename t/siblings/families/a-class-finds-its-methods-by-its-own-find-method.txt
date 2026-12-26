@@ -1,0 +1,22 @@
+# `method ^find_method` in a class, or `find_method` in its metaclass: a method
+# call asks it for the code to run, for a type and for an object alike.
+=== a-method-nobody-declared
+class Foo { method ^find_method(Mu \o, Str $n) { my $r = method (|c) { "got $n" }; $r }; method bar { "bar" } }; say Foo.foo; say Foo.bar; say Foo.new.^name
+=== with-arguments
+class Foo { method ^find_method(Mu \o, $n) { method (|c) { "$n " ~ c.elems ~ (c<a> // "") } } }; say Foo.zork(1, 2); say Foo.zork(1, :a<x>)
+=== a-block-takes-the-object
+class Foo { method ^find_method(Mu \o, $n) { -> $s, |c { "Z" ~ c.elems ~ $s.^name } } }; say Foo.zork(1)
+=== a-name-in-a-variable
+class Foo { method ^find_method(Mu \o, $n) { method (|c) { "Z$n" } } }; my $m = "zork"; say Foo."$m"(); say Foo.?zork
+=== hidden-by-nil
+class Foo { method ^find_method(Mu \o, $n) { $n eq "zork" ?? Nil !! callsame }; method zork { 5 } }; say (try { Foo.zork }) // $!.^name; say (try { Foo.new.zork }) // $!.^name
+=== a-metaclass
+class H is Metamodel::ClassHOW { method find_method(Mu \o, $n, |) is raw { $n eq 'x' ?? (-> |c { "found" ~ c.elems }) !! callsame }; method publish_method_cache(|) { } }; my \T = H.new_type(:name<T>); T.^add_method('x', method { "plain" }); T.^add_method('y', method ($a) { "y$a" }); T.^compose; say T.new.x; say T.x(1); say T.new.y(3); say T.new.^name
+=== a-metaclass-and-a-method-nobody-declared
+class H is Metamodel::ClassHOW { method find_method(Mu \o, $n, |) is raw { $n eq 'x' ?? (-> |c { "found" ~ c.elems }) !! callsame }; method publish_method_cache(|) { } }; my \T = H.new_type(:name<T>); T.^compose; say T.new.x
+=== a-metaclass-wraps-the-method
+class H is Metamodel::ClassHOW { method find_method(Mu \o, $n, |) is raw { my $m = callsame; $n eq 'x' ?? (-> \s, |c { "<" ~ $m(s, |c) ~ ">" }) !! $m }; method publish_method_cache(|) { } }; my \T = H.new_type(:name<T>); T.^add_method('x', method ($n) { "plain$n" }); T.^compose; say T.new.x(4)
+=== a-metaclass-with-its-cache
+class H is Metamodel::ClassHOW { method find_method(Mu \o, $n, |) is raw { $n eq 'x' ?? (-> |c { "found" }) !! callsame } }; my \T = H.new_type(:name<T>); T.^add_method('x', method { "plain" }); T.^compose; say T.new.x
+=== a-method-of-that-name-in-a-plain-class
+class Foo { has $.k = 1; method find_method($n) { "mine $n" }; method b { $.k + 1 } }; my $f = Foo.new; say $f.find_method("b"); say $f.b; say Foo.^find_method("b").name

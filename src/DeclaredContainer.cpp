@@ -10,8 +10,12 @@
 
 namespace rakupp {
 
-static const std::set<std::string> kBlobTypes = {
-    "Blob", "Buf", "blob8", "blob16", "blob32", "blob64", "buf8", "buf16", "buf32", "buf64"};
+bool isBlobTypeName(const std::string& t) {
+    const size_t n = t.rfind("blob", 0) == 0 ? 4 : t.rfind("buf", 0) == 0 ? 3 : 0;
+    if (!n) return t == "Blob" || t == "Buf";
+    const std::string w = t.substr(n);
+    return w == "8" || w == "16" || w == "32" || w == "64";
+}
 
 // The container `type` names for a variable of that sigil, holding `given`
 // (null: nothing yet). False when `type` is no container of its own here: an
@@ -37,7 +41,7 @@ bool declaredContainer(Interpreter& I, const std::string& type, char sigil, cons
         out = I.methodCall(Value::typeObj("Map"), "new", given ? ValueList{*given} : ValueList{});
         return true;
     }
-    if (sigil == '@' && kBlobTypes.count(type)) {
+    if (sigil == '@' && isBlobTypeName(type)) {
         out = I.methodCall(Value::typeObj(type), "new", given ? given->flatten() : ValueList{});
         return true;
     }

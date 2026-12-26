@@ -14724,8 +14724,7 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
                         // plain Hash. Only a capitalised name or a Blob's, so `is rw` and the
                         // other lowercase traits are untouched.
                         const std::string& tn = cur().text;
-                        static const std::set<std::string> blobs = {"blob8", "blob16", "blob32", "blob64", "buf8", "buf16", "buf32", "buf64"};
-                        if (!tn.empty() && (ascii::isupper((unsigned char)tn[0]) || blobs.count(tn))) {
+                        if (!tn.empty() && (ascii::isupper((unsigned char)tn[0]) || isBlobTypeName(tn))) {
                             std::string full = tn;
                             advance();
                             // QUALIFIED names keep their `::segment`s — the

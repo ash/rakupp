@@ -4752,6 +4752,15 @@ public:
     std::shared_ptr<CustomHowType> customHowOf(const Value& v);
     bool customHowMethod(const Value& inv, const std::string& m, ValueList& args, Value& out);
     int customHowMatch(const Value& l, const Value& r);
+    // …and a class whose `find_method` is the program's own (also gated by haveCustomHows_)
+    struct PlainFindMethod {   // while it lives, `.^find_method` is the engine's
+        std::set<std::string>& s; bool mine;
+        explicit PlainFindMethod(ExecContext& t) : s(t.metaForwarding), mine(s.insert("find_method").second) {}
+        ~PlainFindMethod() { if (mine) s.erase("find_method"); }
+        PlainFindMethod(const PlainFindMethod&) = delete;
+    };
+    Value askFindMethod(ClassInfo* ci, Value* meta, const std::string& name, Value& own);
+    bool foundByHow(const Value& inv, const std::string& m, ValueList& args, const std::vector<ExprPtr>* rwArgs, Value& out);
     bool customIsType(const Value& obj, const Value& type);
     // Package-relative SHORT names: registering a qualified class `URI::Path`
     // aliases its tail `Path` -> `URI::Path` (first wins; a real class of the

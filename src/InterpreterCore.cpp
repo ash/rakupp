@@ -31933,7 +31933,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
         if (mc->plainShape == 1 && !(tctx().bindRawTails && opEq(mc->method, "value"))) {
             preInv.emplace(eval(mc->inv.get()));
             const Value& iv = *preInv;
-            if (iv.t == VT::Object && iv.obj() && iv.obj()->cls)
+            if (iv.t == VT::Object && iv.obj() && iv.obj()->cls && !haveCustomHows_.load(std::memory_order_relaxed))
                 if (const Value* slot = plainAccessorSlot(iv, mc->method)) {
                     Value res = [&] { ParStripe rs(*this, slot); raceAttr(iv.obj(), slot, RaceAcc::Read); return *slot; }();   // torn-copy contract
                     seqMint(res, iv);

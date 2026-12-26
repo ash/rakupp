@@ -6341,6 +6341,9 @@ std::optional<Value> methodViaOwnList(Interpreter& I, const Value& inv, const st
                                       const std::vector<ExprPtr>* rwArgs);   // MethodCallEntry.cpp
 Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList args, const std::vector<ExprPtr>* rwArgs,
                               bool skipOwn, bool noMethodBack) {
+    // (a class with a `find_method` of its own: CustomHow.cpp)
+    if (RAKUPP_UNLIKELY(haveCustomHows_.load(std::memory_order_relaxed)) && !skipOwn && (inv.t == VT::Type || inv.t == VT::Object))
+        if (Value out; foundByHow(inv, m, args, rwArgs, out)) return out;
     // A plain class's construction, past the general path's special cases
     // (ClassLanes.cpp)
     if ((inv.t == VT::Type || inv.t == VT::Object) && !skipOwn && m.size() >= 3 && m.size() <= 5 && (opEq(m, "new") || opEq(m, "bless")))
@@ -8684,7 +8687,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         {
             std::string tn = inv.t == VT::Type ? inv.s.copyText() : inv.typeName();
             auto cit2 = classes_.find(tn);
-            if (cit2 != classes_.end() && cit2->second)
+            if (cit2 != classes_.end() && cit2->second && !(mm == "find_method" && tctx().metaForwarding.count(mm)))
                 if (Value* umm = cit2->second->findMethod("^" + mm)) {
                     Value tobj2 = Value::typeObj(tn);
                     ValueList a2; a2.reserve(args.size() + 1);

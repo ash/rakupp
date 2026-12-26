@@ -1798,14 +1798,25 @@ Value Interpreter::substApply(Value* target, const std::string& pattern, const s
 void Interpreter::matchValueToNode(const Value& mv, long offset, ParseNode& node) {
     node.from = offset + mv.rFrom();
     node.to   = offset + mv.rTo();
-    // positional captures: one span each (a list-valued one keeps its last)
-    if (mv.arr())
+    // positional captures: one span each, and every occurrence of a list-valued one
+    if (mv.arr()) {
+        std::set<int> listed;
+        std::map<int, std::vector<std::pair<long, long>>> reps;
         for (auto& p : *mv.arr()) {
             const Value* one = &p;
-            if (p.t == VT::Array && p.arr() && !p.arr()->empty()) one = &p.arr()->back();
+            if (p.t == VT::Array && p.arr()) {
+                const int at = (int)node.caps.size();
+                listed.insert(at);
+                for (auto& e : *p.arr()) if (e.t == VT::Match) reps[at].push_back({offset + e.rFrom(), offset + e.rTo()});
+                if (!p.arr()->empty()) one = &p.arr()->back();
+            }
             if (one->t == VT::Match) node.caps.push_back({offset + one->rFrom(), offset + one->rTo()});
             else node.caps.push_back({-1, -1});
         }
+        if (!listed.empty()) node.listCaps = std::make_shared<const std::set<int>>(std::move(listed));
+        if (!reps.empty())
+            node.capReps = std::make_shared<const std::map<int, std::vector<std::pair<long, long>>>>(std::move(reps));
+    }
     if (!mv.hash()) return;
     auto kids = std::make_shared<ChildMap>();
     auto lists = std::make_shared<std::set<std::string>>();
@@ -3441,12 +3452,10 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     // `EXPORTHOW.WHO.<grammar>` supersede — a profiler): every call the
     // grammar's own rules and methods answer is resolved through it
     // (GrammarHooks::viaHow).
-    bool howFind = false;
-    if (g->howObj.t == VT::Object && g->howObj.obj())
-        for (ClassInfo* c = g->howObj.obj()->cls.get(); c && !howFind; c = c->parent.get())
-            howFind = c->methods.count("find_method") > 0;
+    Value* howMeta = nullptr;
+    const bool howFind = classFindsByHow(g, howMeta);
     gm.hooks.viaHow = howFind;
-    gm.hooks.callMethod = [this, g, runCode, cursorAt, targetStr, qualGrammar, howFind](
+    gm.hooks.callMethod = [this, g, runCode, cursorAt, targetStr, qualGrammar, howFind, howMeta](
             const std::string& name, const std::string& args, long pos,
             const NamedMap& named, const std::vector<std::pair<long, long>>& caps,
             const ParamMap& params, RxCursorCall& call, long& endOut, ParseNode& nodeOut) -> int {
@@ -3458,13 +3467,8 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // first argument — a wrapper then calls the original on that cursor.
         Value howCode;
         if (howFind && (method || g->findRule(name))) {
-            const Value tobj = Value::typeObj(g->name);
-            Value own = methodCall(tobj, "^find_method", ValueList{Value::str(name)});
-            {
-                RedispatchFn rc(ValueList{tobj, Value::str(name)}, [own](ValueList) { return own; });
-                RedispatchPush pushed(rc);
-                howCode = methodCall(g->howObj, "find_method", ValueList{tobj, Value::str(name)});
-            }
+            Value own;
+            howCode = askFindMethod(g, howMeta, name, own);
             if (howCode.t != VT::Code || !howCode.code()) return 0;
         }
         if (!method && howCode.t != VT::Code) {

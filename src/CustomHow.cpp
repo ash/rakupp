@@ -173,4 +173,71 @@ bool Interpreter::customHowMethod(const Value& inv, const std::string& m, ValueL
     return false;
 }
 
+// ---- a class whose `find_method` is the program's own --------------------------
+//
+// `method ^find_method($type, $name)` in the class, or a metaclass with a
+// `find_method` (`class H is Metamodel::ClassHOW`, an EXPORTHOW): every method
+// call on the class or an object of it asks that method for the code to run.
+// `callsame` in it answers what the engine would have found.
+
+// Does the class have one? In `meta`, its own `^find_method`; null when the metaclass's
+bool classFindsByHow(ClassInfo* ci, Value*& meta) {
+    meta = nullptr;
+    if (!ci || ci->isRole) return false;
+    meta = ci->findMethod("^find_method");
+    return meta || howHas(ci->howObj, "find_method");
+}
+
+// What its find_method answers for `name`; `own` gets the engine's own answer.
+Value Interpreter::askFindMethod(ClassInfo* ci, Value* meta, const std::string& name, Value& own) {
+    const Value tobj = Value::typeObj(ci->name);
+    {
+        PlainFindMethod plain(tctx());
+        own = methodCall(tobj, "^find_method", ValueList{Value::str(name)});
+    }
+    ValueList asked{tobj, Value::str(name)};
+    RedispatchFn rc(asked, [own](ValueList) { return own; });
+    RedispatchPush pushed(rc);
+    if (meta) return invokeMethod(*meta, tobj, asked, nullptr);
+    return methodCall(ci->howObj, "find_method", asked);
+}
+
+// The call `inv.m(args)`, when inv's class finds its methods by itself and the
+// answer is not the method the engine would run anyway.
+bool Interpreter::foundByHow(const Value& inv, const std::string& m, ValueList& args, const std::vector<ExprPtr>* rwArgs, Value& out) {
+    const bool lookup = m == "^find_method";
+    if (m.empty() || (!lookup && (m[0] == '^' || m[0] == '!')) ||
+        opEq(m, "WHAT") || opEq(m, "HOW") || opEq(m, "WHO") || opEq(m, "WHERE") || opEq(m, "VAR") || opEq(m, "DEFINITE") || opEq(m, "REPR"))
+        return false;   // (macros, not methods)
+    ClassInfo* ci = nullptr;
+    if (inv.t == VT::Object && inv.obj()) ci = inv.obj()->cls.get();
+    else if (inv.t == VT::Type) {
+        auto it = classes_.find(inv.s);
+        if (it != classes_.end()) ci = it->second.get();
+    }
+    Value* meta;
+    if (!classFindsByHow(ci, meta)) return false;
+    Value own;
+    if (lookup) {
+        if (args.size() != 1 || tctx().metaForwarding.count("find_method")) return false;
+        out = askFindMethod(ci, meta, args[0].toStr(), own);
+        return true;
+    }
+    Value found = askFindMethod(ci, meta, m, own);
+    if (found.t != VT::Code || !found.code()) {
+        if (own.t != VT::Code) return false;   // (neither knows it: a built-in method, or none)
+        throwTypedV("X::Method::NotFound",
+                    {{"method", Value::str(m)}, {"typename", Value::str(inv.typeName())}, {"private", Value::boolean(false)}},
+                    "No such method '" + m + "' for invocant of type '" + inv.typeName() + "'");
+    }
+    if (own.t == VT::Code && own.code() == found.code()) return false;
+    const Callable& code = *found.code();
+    if (code.ci().isMethod && !code.ci().builtin) out = invokeMethod(found, inv, std::move(args), rwArgs);
+    else {
+        args.insert(args.begin(), inv);
+        out = callCallable(found, std::move(args));
+    }
+    return true;
+}
+
 } // namespace rakupp

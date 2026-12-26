@@ -1,0 +1,40 @@
+=== a-method-nobody-declared
+| got foo
+| got bar
+| Str
+[exit 0]
+=== with-arguments
+| zork 2
+| zork 1x
+[exit 0]
+=== a-block-takes-the-object
+| Z1Foo
+[exit 0]
+=== a-name-in-a-variable
+| Zzork
+| Zzork
+[exit 0]
+=== hidden-by-nil
+| X::Method::NotFound
+| X::Method::NotFound
+[exit 0]
+=== a-metaclass
+| found1
+| found2
+| y3
+| T
+[exit 0]
+=== a-metaclass-and-a-method-nobody-declared
+| found1
+[exit 0]
+=== a-metaclass-wraps-the-method
+| <plain4>
+[exit 0]
+=== a-metaclass-with-its-cache
+| found
+[exit 0]
+=== a-method-of-that-name-in-a-plain-class
+| mine b
+| 2
+| b
+[exit 0]

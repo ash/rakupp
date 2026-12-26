@@ -5434,7 +5434,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // — answers the `.^name(…)` call on its type. Rakudo hands the type in
             // as the first positional (the invocant is the HOW), which is the
             // signature every such method is written to (Parameterizable).
-            if (Value* umm = ci->findMethod("^" + m.s)) {
+            if (Value* umm = m == "find_method" && tctx().metaForwarding.count("find_method") ? nullptr : ci->findMethod("^" + m.s)) {
                 ValueList a2; a2.reserve(args.size() + 1);
                 a2.push_back(inv);
                 for (auto& x : args) a2.push_back(x);

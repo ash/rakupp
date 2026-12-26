@@ -1,0 +1,15 @@
+# A metaclass with a `find_method` (a grammar profiler, a tracer) is asked for
+# the rule a parse starts at too, not only for the ones that rule calls.
+#?args -I ../lib
+=== the-start-rule
+use RuleLog; grammar G { token TOP { a } }; say so G.parse("a")
+=== a-parse-that-fails
+use RuleLog; grammar G { token TOP { a } }; say so G.parse("b")
+=== the-captures-of-the-start-rule
+use RuleLog; grammar G { token TOP { (\d) (\w)+ <word> }; token word { '-' \w+ } }; my $m = G.parse("1ab-cd"); say ~$m; say ~$m[0]; say $m[1].elems; say ~$m<word>
+=== an-action-of-the-start-rule
+use RuleLog; grammar G { token TOP { <word> }; token word { \w+ } }; class A { method TOP($/) { make $<word>.made ~ "!" }; method word($/) { make $/.uc } }; say G.parse("ab", :actions(A)).made
+=== a-subparse
+use RuleLog; grammar G { token TOP { a+ } }; say ~G.subparse("aab")
+=== another-start-rule
+use RuleLog; grammar G { token TOP { a+ }; token word { \w+ } }; say ~G.parse("xyz", :rule<word>)
